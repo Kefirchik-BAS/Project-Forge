@@ -337,7 +337,7 @@ internal sealed partial class GraphEditorWindow : Window
     /// <summary>Localizes the supported node and port labels, preserving the stable type identifiers on disk.</summary>
     internal static string NodeLabel(string type) => T(type switch
     {
-        GraphNodeTypes.Start => "GraphStart", GraphNodeTypes.MovementStart => "GraphMovementStart", GraphNodeTypes.MovementStop => "GraphMovementStop", GraphNodeTypes.TriggerEnter => "GraphTrigger", GraphNodeTypes.TriggerExit => "GraphTriggerExit", GraphNodeTypes.ContactEnter => "GraphContactEnter", GraphNodeTypes.ContactExit => "GraphContactExit", GraphNodeTypes.SensorEnter => "GraphSensorEnter", GraphNodeTypes.SensorExit => "GraphSensorExit", GraphNodeTypes.Timer => "GraphTimer", GraphNodeTypes.KeyDown => "GraphKeyDown", GraphNodeTypes.KeyUp => "GraphKeyUp", GraphNodeTypes.UiClick => "GraphUiClick",
+        GraphNodeTypes.Start => "GraphStart", GraphNodeTypes.MovementStart => "GraphMovementStart", GraphNodeTypes.MovementStop => "GraphMovementStop", GraphNodeTypes.TriggerEnter => "GraphTrigger", GraphNodeTypes.TriggerExit => "GraphTriggerExit", GraphNodeTypes.ContactEnter => "GraphContactEnter", GraphNodeTypes.ContactExit => "GraphContactExit", GraphNodeTypes.ContactEnter3D => "GraphContactEnter3D", GraphNodeTypes.ContactExit3D => "GraphContactExit3D", GraphNodeTypes.SensorEnter => "GraphSensorEnter", GraphNodeTypes.SensorExit => "GraphSensorExit", GraphNodeTypes.Timer => "GraphTimer", GraphNodeTypes.KeyDown => "GraphKeyDown", GraphNodeTypes.KeyUp => "GraphKeyUp", GraphNodeTypes.UiClick => "GraphUiClick",
         GraphNodeTypes.Message => "GraphMessage", GraphNodeTypes.MessageInt => "GraphMessageInt",
         GraphNodeTypes.ClearMessage => "GraphClearMessage", GraphNodeTypes.SetInt => "GraphSet",
         GraphNodeTypes.AddInt => "GraphAdd", GraphNodeTypes.SubtractInt => "GraphSubtract",
@@ -644,7 +644,7 @@ internal sealed partial class GraphEditorWindow : Window
         if (node.NodeTypeId == GraphNodeTypes.BranchRay2D)
             return (_scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "entity_id"))?.Name ?? T("GraphMissing"))
                 + " → " + (_scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "other_entity_id"))?.Name ?? T("GraphMissing"));
-        if (node.NodeTypeId is GraphNodeTypes.BranchRay3D or GraphNodeTypes.BranchLastContact3D or GraphNodeTypes.BranchPersistentContact3D)
+        if (node.NodeTypeId is GraphNodeTypes.BranchRay3D or GraphNodeTypes.BranchLastContact3D or GraphNodeTypes.BranchPersistentContact3D || GraphNodeTypes.IsContactEvent3D(node.NodeTypeId))
         {
             var objects = ScenePrimitives3D.Read(_scene);
             return (objects.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "from_3d_id")).Name ?? T("GraphMissing"))
@@ -960,10 +960,11 @@ internal sealed partial class GraphEditorWindow : Window
             _inspector.Children.Add(preview);
             UpdatePreview();
         }
-        else if (node.NodeTypeId is GraphNodeTypes.BranchRay3D or GraphNodeTypes.BranchLastContact3D or GraphNodeTypes.BranchPersistentContact3D)
+        else if (node.NodeTypeId is GraphNodeTypes.BranchRay3D or GraphNodeTypes.BranchLastContact3D or GraphNodeTypes.BranchPersistentContact3D || GraphNodeTypes.IsContactEvent3D(node.NodeTypeId))
         {
             bool persistent=node.NodeTypeId==GraphNodeTypes.BranchPersistentContact3D;
-            bool contact=persistent||node.NodeTypeId==GraphNodeTypes.BranchLastContact3D;
+            bool contactEvent=GraphNodeTypes.IsContactEvent3D(node.NodeTypeId);
+            bool contact=persistent||contactEvent||node.NodeTypeId==GraphNodeTypes.BranchLastContact3D;
             var choices = ScenePrimitives3D.Read(_scene).Where(e => e.Enabled&&(!contact||e.Body.HasValue))
                 .Select(e => new Choice(e.Id, e.Name + " (" + e.Id.ToString("N")[..8] + ")")).ToArray();
             var targets = choices.Where(c => c.Id != SceneGraphDraft.ReadId(node, "from_3d_id")).ToArray();
@@ -1000,7 +1001,7 @@ internal sealed partial class GraphEditorWindow : Window
                     HorizontalAlignment=HorizontalAlignment.Stretch};
                 _inspector.Children.Add(Label(T("GraphPersistentContactSet")));_inspector.Children.Add(contactSetChoice);
             }
-            _inspector.Children.Add(Label(T(persistent?"GraphPersistentContact3DHelp":contact?"GraphContact3DHelp":"GraphRay3DHelp")));
+            _inspector.Children.Add(Label(T(contactEvent?"GraphContactEvent3DHelp":persistent?"GraphPersistentContact3DHelp":contact?"GraphContact3DHelp":"GraphRay3DHelp")));
         }
         else if (node.NodeTypeId==GraphNodeTypes.BranchGround3D)
         {

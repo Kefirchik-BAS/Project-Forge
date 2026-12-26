@@ -180,9 +180,69 @@ public partial class MainWindow
         Console.WriteLine("3D persistent graph: localized palette, mode inspector and undo, copied UUID and source isolation PASS");
     }
 
+    /// <summary>Event-only world: catch up at 12 FPS without a timer, report each real Jolt transition exactly once.</summary>
+    private static void VerifyContact3DEventCatchUp(DirectoryInfo root)
+    {
+        var floor=new ScenePrimitive3D(Guid.NewGuid(),"Floor",true,"cube",new(0,-.5f,0),Vector3.Zero,new(8,1,8),0x445566);
+        floor=floor with {Body=SceneBody3D.DefaultFor(floor)};
+        var ball=new ScenePrimitive3D(Guid.NewGuid(),"Ball",true,"sphere",new(0,2,0),Vector3.Zero,Vector3.One,0xCC8844);
+        ball=ball with {Body=SceneBody3D.DefaultFor(ball) with {Motion="dynamic",Density=1}};
+        var ids=new HashSet<Guid>{floor.Id,ball.Id};
+        var draft=SceneGraphDraft.Create("3D contact event only",[],sceneObjects3D:ids,physicalBodies3D:ids,dynamicBodies3D:new(){ball.Id});
+        var start=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
+        var end=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.End).Id;
+        draft.Remove(draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Message).Id);draft.Connect(start,"out",end);
+        var begins=draft.AddVariable("Begins",0);var ends=draft.AddVariable("Ends",0);
+        foreach(var (type,variable) in new[]{(GraphNodeTypes.ContactEnter3D,begins),(GraphNodeTypes.ContactExit3D,ends)})
+        {
+            var entry=draft.AddNode(type,40,300);draft.SetProperties(entry,"",ball.Id,0,otherEntity:floor.Id);
+            var count=draft.AddNode(GraphNodeTypes.AddInt,300,300);draft.SetProperties(count,"",variable,1);
+            draft.Connect(entry,"out",count);draft.Connect(count,"out",end);
+        }
+        var graph=draft.Compile();bool jolt=Environment.GetEnvironmentVariable("FORGE_TEST_JOLT")=="1";
+        // An event-only graph without live physics must fault, not quietly fabricate a transition.
+        using(var absent=EngineRuntimeService.StartScene(root.FullName,[],null,100,SceneMovementKeys.Default,graph:graph))
+        {
+            absent.Update(5.0/60);
+            if(absent.InspectLogic() is not {Error:var fault,Variables:var empty}||fault?.Contains("GRAPH_PHYSICS")!=true||
+                empty.Any(v=>v.Value!=0))throw new Exception("Unavailable 3D event dispatched a false transition");
+        }
+        EngineRuntimeService world;
+        try{world=EngineRuntimeService.StartScene(root.FullName,[],null,100,SceneMovementKeys.Default,graph:graph,scene3D:[floor,ball]);}
+        catch(NotSupportedException) when(!jolt){return;}
+        using(world)
+        {
+            int Count(Guid variable)=>world.InspectLogic()!.Variables.Single(v=>v.Id==variable).Value;
+            if(EngineRuntimeService.QueryNativeAbiMinor()<26||!jolt)
+            {
+                world.Update(5.0/60);
+                if(world.InspectLogic()?.Error?.Contains("GRAPH_PHYSICS")!=true||Count(begins)!=0||Count(ends)!=0)
+                    throw new Exception("Unavailable 3D event produced a transition");
+                return;
+            }
+            if(graph.HasTimers||graph.HasKeyBindings||graph.HasUiBindings)throw new Exception("Event catch-up fixture must be event-only");
+            for(int i=0;i<72;i++)world.Update(5.0/60);
+            var pair=GraphContactPair.Create(ball.Id,floor.Id);
+            if(Count(begins)!=1||Count(ends)!=0||world.InspectLogic() is not {EventType:"GraphContactEnter3D",Error:null} began||
+                began.EntityId!=pair.First||began.OtherEntityId!=pair.Second||
+                !world.TryQueryScene3DLastStepContacts(new Scene3DObjectId(ball.Id),out var raw)||raw.Length!=0)
+                throw new Exception("3D event-only catch-up lost/duplicated a landing or sleep");
+            if(!world.TryWriteScene3DBody(new Scene3DObjectId(ball.Id),ProjectForge.ManagedRuntime.ScenePhysics3DCommandKind.Velocity,new(0,8,0)))
+                throw new Exception("3D event-only launch");
+            for(int i=0;i<3;i++)world.Update(5.0/60);
+            if(Count(ends)!=1||Count(begins)!=1||world.InspectLogic() is not {EventType:"GraphContactExit3D",Error:null} exited||
+                exited.EntityId!=pair.First||exited.OtherEntityId!=pair.Second)
+                throw new Exception("3D event-only catch-up lost/duplicated exit");
+            for(int i=0;i<72;i++)world.Update(5.0/60);
+            if(Count(begins)!=2||Count(ends)!=1)throw new Exception("3D event-only catch-up second landing");
+        }
+        Console.WriteLine("3D contact events: real event-only catch-up at 12 FPS, debug pair, no timer or sleep duplicates PASS");
+    }
+
     /// <summary>Exercise persistent contact HUD, true transition counts, keyboard/button launch and exact standalone export.</summary>
     private async Task VerifyPersistentContactLabAsync(DirectoryInfo root)
     {
+        VerifyContact3DEventCatchUp(root);
         if(!ProjectTemplateChoice.Items.OfType<ComboBoxItem>().Any(item=>item.Name=="Template3DPersistentContactLabOption"))
             throw new Exception("Persistent contact lab missing from start screen");
         var project=await _projectService.Create3DPersistentContactLabAsync(root.FullName,"Постоянные контакты");
@@ -200,9 +260,58 @@ public partial class MainWindow
         if(items.Length!=3||labels.Length!=4||hud.Buttons.Length!=1||
             graph.Document.GraphId==otherGraph.Document.GraphId||items.Select(p=>p.Id).Intersect(ScenePrimitives3D.Read(duplicate).Select(p=>p.Id)).Any()||
             !ProjectService.GraphContactReferences3D(graph.Document).SetEquals([sphere.Id,floor.Id])||
-            graph.Document.Nodes.Count(n=>n.NodeTypeId==GraphNodeTypes.BranchPersistentContact3D)!=4||
+            graph.Document.Nodes.Count(n=>n.NodeTypeId==GraphNodeTypes.BranchPersistentContact3D)!=2||
+            graph.Document.Nodes.Count(n=>GraphNodeTypes.IsContactEvent3D(n.NodeTypeId))!=2||
+            !graph.Compiled.ContactPairs3D.SequenceEqual([GraphContactPair.Create(sphere.Id,floor.Id)])||graph.Compiled.ContactPairs.Length!=0||
             !File.ReadAllText(Path.Combine(directory,"README.md")).Contains("ABI 1.26"))
             throw new Exception("Persistent lab template independence, graph, HUD or instructions");
+        var pair=GraphContactPair.Create(sphere.Id,floor.Id);
+        var reversed=new GraphContactPair(pair.Second,pair.First);
+        var instance=graph.Compiled.Instantiate();
+        if(!instance.HasContactEvent3D(reversed,true)||!instance.HasContactEvent3D(reversed,false)||
+            instance.HasContactEvent3D(reversed with {Sensor=true},true)||
+            instance.ContactChanged(pair,true,GraphCompiler.MaxNodes).Trace.Length!=0)
+            throw new Exception("3D contact event identity or 2D isolation");
+        var copy=await _projectService.DuplicateSceneAsync(project,Path.GetFileName(scene.SceneFilePath),"Копия событий 3D");
+        var copyGraph=await ProjectService.LoadSceneGraphAsync(project,copy)??throw new Exception("3D event copied graph");
+        if(!ProjectService.GraphContactReferences3D(copyGraph.Document).SetEquals(ProjectService.GraphPhysicalBodies3D(copy))||
+            ProjectService.GraphContactReferences3D(copyGraph.Document).Overlaps([sphere.Id,floor.Id])||
+            copyGraph.Compiled.ContactPairs3D.Length!=1)
+            throw new Exception("3D event copy remap");
+        var draft=new SceneGraphDraft(graph.Document,[],sceneObjects3D:ProjectService.GraphObjects3D(scene),
+            dynamicBodies3D:ProjectService.GraphDynamicBodies3D(scene),physicalBodies3D:ProjectService.GraphPhysicalBodies3D(scene),
+            sceneButtons:ProjectService.GraphButtons(scene));
+        var entry=graph.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.ContactEnter3D);
+        try{draft.AddNode(GraphNodeTypes.ContactEnter3D,0,0);throw new Exception("Reversed duplicate 3D event accepted");}
+        catch(InvalidOperationException error) when(error.Message==EditorLocalization.Get("GraphContactEvent3DInvalid")){}
+        draft.SetProperties(entry.Id,"",floor.Id,0,otherEntity:sphere.Id);
+        if(!draft.Compile().ContactPairs3D.SequenceEqual([pair])||!draft.CanUndo)
+            throw new Exception("3D event reversed edit");
+        draft.Undo(false);
+        if(!draft.Compile().ContactPairs3D.SequenceEqual([pair]))
+            throw new Exception("3D event reversed edit/undo");
+        var dialog=new GraphEditorWindow(project,scene,await ProjectService.ReadSceneGraphSourceAsync(project,scene));var opened=dialog.ShowDialog<bool>(this);
+        try
+        {
+            await Task.Delay(150);
+            var category=dialog.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="GraphPaletteCategory");
+            var palette=dialog.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="GraphPaletteType");
+            category.SelectedIndex=1;
+            dialog.GetVisualDescendants().OfType<TextBox>().Single(t=>t.Name=="GraphPaletteSearch").Text=GraphNodeTypes.ContactEnter3D;
+            await Task.Delay(50);
+            if(palette.Items.Count!=1||palette.SelectedItem?.ToString()!=EditorLocalization.Get("GraphContactEnter3D"))
+                throw new Exception("3D contact event palette category");
+            dialog.GetVisualDescendants().OfType<TextBox>().Single(t=>t.Name=="FindGraphNodeText").Text=entry.Id.ToString("D");
+            await Task.Delay(40);
+            dialog.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==EditorLocalization.Get("GraphFindGo"))
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(60);
+            if(dialog.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="Contact3DFromInput").Items.Count!=2||
+                dialog.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="Contact3DToInput").Items.Count!=1||
+                dialog.GetVisualDescendants().OfType<ComboBox>().Any(c=>c.Name=="PersistentContact3DSetInput"))
+                throw new Exception("3D contact event inspector physical endpoints");
+        }
+        finally{dialog.Close(false);await opened;}
         var priorProject=_currentProject;var priorScene=_currentScene;
         bool jolt=Environment.GetEnvironmentVariable("FORGE_TEST_JOLT")=="1";
         try

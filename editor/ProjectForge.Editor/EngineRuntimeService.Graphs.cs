@@ -31,7 +31,11 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphRay3
     private string _logicEvent = "";
     private Guid? _logicEventEntity, _logicOtherEntity;
     private GraphContactPair[] _graphContactPairs = [];
+    private GraphContactPair[] _graphContactPairs3D = [];
+    private readonly Dictionary<(Guid,Physics3DContactSet),Scene3DObjectId[]> _contactSnapshots3D = new();
+    private readonly List<(GraphContactPair Pair,bool Entered)> _contactTransitions3D = new();
     private HashSet<GraphContactPair> _activeGraphContacts = [];
+    private bool HasGraphContactBindings3D => _logic is not null && _graphContactPairs3D.Length != 0;
     private bool HasGraphContactBindings => _logic is not null && _graphContactPairs.Length != 0;
     private string? _logicEventKey;
     private LogicDebugSnapshot? _logicStoppedSnapshot;
@@ -54,6 +58,7 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphRay3
         HasLogicGraph = graph is not null;
         _logicHasHealth = graph?.HasHealthCommands == true;
         _graphContactPairs = graph?.ContactPairs ?? [];
+        _graphContactPairs3D = graph?.ContactPairs3D ?? [];
         _activeGraphContacts = [];
     }
 
@@ -321,6 +326,43 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphRay3
                 }
         }
         catch (GraphDiagnosticException error) { StopFaultedLogic(error); }
+    }
+
+    /// <summary>Read real native transition snapshots before dispatching any 3D pair event, with exits first.</summary>
+    private void ObserveLogicContacts3D(uint steps)
+    {
+        if(steps==0||!HasGraphContactBindings3D||GameEnded||PendingScene is not null||_logic is not {} graph)return;
+        try
+        {
+            // Complete the read phase before effects can mutate the world. One query per selected source/set.
+            for(int phase=0;phase<2;phase++)
+            {
+                bool entered=phase==1;
+                var set=entered?Physics3DContactSet.Began:Physics3DContactSet.Ended;
+                foreach(var pair in _graphContactPairs3D)
+                {
+                    if(!graph.HasContactEvent3D(pair,entered))continue;
+                    if(!TryResolveScene3DBody(new Scene3DObjectId(pair.Second),out _,out _))
+                        throw new GraphDiagnosticException("GRAPH_PHYSICS",graph.GraphId,null,"3D contact event body unavailable.");
+                    var key=(pair.First,set);
+                    if(!_contactSnapshots3D.TryGetValue(key,out var contacts))
+                    {
+                        if(!TryQueryScene3DContacts(new Scene3DObjectId(pair.First),set,out contacts))
+                            throw new GraphDiagnosticException("GRAPH_PHYSICS",graph.GraphId,null,"3D contact event snapshot unavailable.");
+                        _contactSnapshots3D.Add(key,contacts);
+                    }
+                    if(contacts.Contains(new Scene3DObjectId(pair.Second)))_contactTransitions3D.Add((pair,entered));
+                }
+            }
+            foreach(var (pair,entered) in _contactTransitions3D)
+            {
+                if(GameEnded||PendingScene is not null)return;
+                ApplyLogicResult(graph.ContactChanged3D(pair,entered,_logicBudget,CaptureGraphGameSnapshot()),
+                    entered?"GraphContactEnter3D":"GraphContactExit3D",pair.First,otherEntity:pair.Second);
+            }
+        }
+        catch(GraphDiagnosticException error){StopFaultedLogic(error);}
+        finally{_contactSnapshots3D.Clear();_contactTransitions3D.Clear();}
     }
 
     /// <summary>Advances graph timers by actual fixed ticks, not wall time. All events consume the shared update budget.</summary>

@@ -47,8 +47,8 @@ public sealed partial class ProjectService
         }
         var state=Pair(GraphNodeTypes.BranchPersistentContact3D,0,300,120);
         var rawState=Pair(GraphNodeTypes.BranchLastContact3D,0,1050,120);
-        var begin=Pair(GraphNodeTypes.BranchPersistentContact3D,1,1600,120);
-        var finish=Pair(GraphNodeTypes.BranchPersistentContact3D,2,2150,120);
+        var begin=Pair(GraphNodeTypes.ContactEnter3D,0,1600,500);
+        var finish=Pair(GraphNodeTypes.ContactExit3D,0,1600,680);
         var timer=draft.AddNode(GraphNodeTypes.Timer,40,300);draft.SetProperties(timer,"",null,1,repeat:true);
         draft.Connect(start,"out",state);draft.Connect(timer,"out",state);
         foreach(var hit in new[]{true,false})
@@ -59,13 +59,15 @@ public sealed partial class ProjectService
             var tint=Node(GraphNodeTypes.SetColor3D,800,y,floor.Id,hit?0x68C69B:0x526B83);
             draft.Connect(state,port,set);draft.Connect(set,"out",tint);draft.Connect(tint,"out",rawState);
             var setRaw=Node(GraphNodeTypes.SetInt,1325,y,raw,hit?1:0);
-            draft.Connect(rawState,port,setRaw);draft.Connect(setRaw,"out",begin);
+            draft.Connect(rawState,port,setRaw);draft.Connect(setRaw,"out",end);
         }
-        var incrementBegin=Node(GraphNodeTypes.AddInt,1875,50,begins,1);
-        var incrementEnd=Node(GraphNodeTypes.AddInt,2425,50,ends,1);
-        draft.Connect(begin,"true",incrementBegin);draft.Connect(incrementBegin,"out",finish);draft.Connect(begin,"false",finish);
-        draft.Connect(finish,"true",incrementEnd);draft.Connect(incrementEnd,"out",end);draft.Connect(finish,"false",end);
-        draft.Move(end,2700,120);
+        // Transition counters are separate event roots, not polled conditions.
+        var incrementBegin=Node(GraphNodeTypes.AddInt,1875,500,begins,1);
+        var incrementEnd=Node(GraphNodeTypes.AddInt,1875,680,ends,1);
+        var eventEnd=draft.AddNode(GraphNodeTypes.End,2150,600);
+        draft.Connect(begin,"out",incrementBegin);draft.Connect(incrementBegin,"out",eventEnd);
+        draft.Connect(finish,"out",incrementEnd);draft.Connect(incrementEnd,"out",eventEnd);
+        draft.Move(end,1600,120);
         // Launch only on an active pair; the keyboard and HUD share the same physically bounded action.
         var key=draft.AddNode(GraphNodeTypes.KeyDown,40,520);draft.SetProperties(key,"J",null,0);
         var click=Node(GraphNodeTypes.UiClick,40,700,launch.Id,0);
