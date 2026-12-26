@@ -14,22 +14,31 @@ internal static class InspectorWorkspaceSmoke
         var otherObject = key with { Entity = Guid.NewGuid() };
         try
         {
+            Directory.CreateDirectory(root);
+            File.WriteAllText(path, """{"Version":1,"Objects":[]}""");
             var profile = new InspectorWorkspacePreferences(path);
+            if (InspectorWorkspacePreferences.FavoriteSections.Any(profile.IsFavorite) ||
+                profile.SetFavorites(["bad-section"]) || !profile.SetFavorites(["HeadingTransform", "LightHeading"]) ||
+                profile.SetFavorites(["LightHeading", "HeadingTransform"]))
+                throw new Exception("Inspector legacy favorites and validation");
             if (profile.HasOverrides(key) || profile.IsRevealed(key, "LightHeading") ||
                 profile.Reveal(default, "LightHeading") || profile.Reveal(key, "HeadingObject") ||
                 !profile.Reveal(key, "LightHeading") || !profile.Reveal(key, "ColliderHeader") ||
                 profile.Reveal(key, "LightHeading") || !profile.Reveal(otherScene, "ParticleHeading") ||
                 !profile.TrySave()) throw new Exception("Inspector reveal or profile write");
             var reloaded = new InspectorWorkspacePreferences(path);
-            if (!reloaded.IsRevealed(key, "LightHeading") || !reloaded.IsRevealed(key, "ColliderHeader") ||
+            if (!reloaded.IsFavorite("HeadingTransform") || !reloaded.IsFavorite("LightHeading") || reloaded.IsFavorite("HeadingObject") ||
+                !reloaded.IsRevealed(key, "LightHeading") || !reloaded.IsRevealed(key, "ColliderHeader") ||
                 !reloaded.IsRevealed(otherScene, "ParticleHeading") || reloaded.HasOverrides(otherProject) ||
                 reloaded.HasOverrides(otherObject) || reloaded.IsRevealed(otherScene, "ColliderHeader"))
                 throw new Exception("Inspector restart or identity isolation");
             if (!reloaded.Reset(key) || reloaded.Reset(key) || !reloaded.TrySave())
                 throw new Exception("Inspector reset");
             reloaded = new(path);
-            if (reloaded.HasOverrides(key) || !reloaded.HasOverrides(otherScene) ||
+            if (reloaded.HasOverrides(key) || !reloaded.HasOverrides(otherScene) || !reloaded.IsFavorite("LightHeading") ||
                 Directory.EnumerateFiles(root).Count() != 1) throw new Exception("Inspector atomic replacement");
+            if (!reloaded.SetFavorites([]) || !reloaded.TrySave() || new InspectorWorkspacePreferences(path).IsFavorite("LightHeading"))
+                throw new Exception("Inspector favorites clear");
             File.WriteAllText(path, "{broken");
             if (new InspectorWorkspacePreferences(path).HasOverrides(otherScene))
                 throw new Exception("Inspector corrupt data");
@@ -37,7 +46,8 @@ internal static class InspectorWorkspaceSmoke
             if (new InspectorWorkspacePreferences(path).HasOverrides(otherScene))
                 throw new Exception("Inspector oversized data");
             var failure = new InspectorWorkspacePreferences(Path.Combine(path, "impossible.json"));
-            if (!failure.Reveal(key, "LightHeading") || failure.TrySave() || !failure.IsRevealed(key, "LightHeading"))
+            if (!failure.Reveal(key, "LightHeading") || !failure.SetFavorites(["HeadingObject"]) || failure.TrySave() ||
+                !failure.IsRevealed(key, "LightHeading") || !failure.IsFavorite("HeadingObject"))
                 throw new Exception("Inspector unwritable profile");
             var bounded = new InspectorWorkspacePreferences(path);
             if (!bounded.Reveal(key, "LightHeading")) throw new Exception("Inspector bounded initial");

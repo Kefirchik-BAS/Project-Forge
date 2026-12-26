@@ -8,7 +8,7 @@ internal readonly record struct InspectorObjectKey(Guid Project, Guid Scene, Gui
     internal bool Valid => Project != Guid.Empty && Scene != Guid.Empty && Entity != Guid.Empty;
 }
 
-/// <summary>Explicitly revealed optional cards; never changes components or project files. UI-thread owned.</summary>
+/// <summary>Explicitly revealed optional cards and favorite sections; never changes components or project files. UI-thread owned.</summary>
 internal sealed class InspectorWorkspacePreferences
 {
     internal const int MaxObjects = 2048;
@@ -19,8 +19,16 @@ internal sealed class InspectorWorkspacePreferences
         "HeadingSpriteAssets", "SpritePresentationHeading", "DecorHeading", "PlayerHeading",
         "CameraHeading", "ColliderHeader", "LightHeading", "ParticleHeading", "HeadingAnimation"
     };
+    // Stable identifiers, independent of language and project; only tagged inspector sections are allowed.
+    internal static IReadOnlyList<string> FavoriteSections { get; } = Array.AsReadOnly(new[]
+    {
+        "HeadingObject", "SpritePresentationHeading", "DecorHeading", "PlayerHeading", "CameraHeading",
+        "ColliderHeader", "HeadingTransform", "HeadingSpriteAssets", "LightHeading",
+        "ParticleHeading", "HeadingAnimation"
+    });
+    private readonly HashSet<string> _favorites = new(StringComparer.Ordinal);
     private sealed record Entry(InspectorObjectKey Object, string[] Cards);
-    private sealed record Document(int Version, Entry[] Objects);
+    private sealed record Document(int Version, Entry[] Objects, string[]? Favorites = null);
     private readonly string? _path;
     private readonly Dictionary<InspectorObjectKey, HashSet<string>> _cards = new();
     private readonly LinkedList<InspectorObjectKey> _recent = new();
@@ -57,6 +65,10 @@ internal sealed class InspectorWorkspacePreferences
             if (count > MaxBytes) return;
             var document = JsonSerializer.Deserialize<Document>(bytes.AsSpan(0, count));
             if (document is not { Version: Version, Objects: not null } || document.Objects.Length > MaxObjects) return;
+            // Existing version-1 profiles have no Favorites property. Invalid favorite data does not erase reveals.
+            if (document.Favorites is { } favorites && favorites.Length <= FavoriteSections.Count)
+                foreach (var card in favorites)
+                    if (FavoriteSections.Contains(card, StringComparer.Ordinal)) _favorites.Add(card);
             foreach (var entry in document.Objects)
             {
                 if (entry is null || !entry.Object.Valid || entry.Cards is null ||
@@ -67,6 +79,21 @@ internal sealed class InspectorWorkspacePreferences
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or ArgumentException) { }
+    }
+
+    /// <summary>Read the local favorite set independently of object identity.</summary>
+    internal bool IsFavorite(string section) => _favorites.Contains(section);
+
+    /// <summary>Replace favorites with an explicit bounded selection, ignoring no-op or unsupported changes.</summary>
+    internal bool SetFavorites(IEnumerable<string> sections)
+    {
+        var desired = sections.Take(FavoriteSections.Count + 1).ToArray();
+        if (desired.Length > FavoriteSections.Count || desired.Any(key => !FavoriteSections.Contains(key, StringComparer.Ordinal)))
+            return false;
+        if (_favorites.SetEquals(desired)) return false;
+        _favorites.Clear();
+        _favorites.UnionWith(desired);
+        return true;
     }
 
     /// <summary>Whether this particular optional card was explicitly revealed for the object.</summary>
@@ -115,7 +142,7 @@ internal sealed class InspectorWorkspacePreferences
             Directory.CreateDirectory(parent);
             if (File.Exists(_path) && (File.GetAttributes(_path) & FileAttributes.ReparsePoint) != 0) return false;
             var entries = _recent.Select(key => new Entry(key, _cards[key].Order(StringComparer.Ordinal).ToArray())).ToArray();
-            var bytes = JsonSerializer.SerializeToUtf8Bytes(new Document(Version, entries));
+            var bytes = JsonSerializer.SerializeToUtf8Bytes(new Document(Version, entries, FavoriteSections.Where(IsFavorite).ToArray()));
             if (bytes.Length > MaxBytes) return false;
             temporary = _path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
