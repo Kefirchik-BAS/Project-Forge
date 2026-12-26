@@ -20,11 +20,15 @@ public partial class MainWindow
         PrefabFilesList.ItemsSource = files;
         PrefabFilesList.SelectedItem = files.FirstOrDefault(file => file == selected);
         InsertPrefabButton.IsEnabled = InsertLinkedPrefabButton.IsEnabled = PrefabFilesList.SelectedItem is string;
+        RefreshPrefabReplacementAction();
     }
 
     /// <summary>Enables insertion only if a template was selected.</summary>
-    private void OnPrefabSelectionChanged(object? sender, SelectionChangedEventArgs e) =>
+    private void OnPrefabSelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
         InsertPrefabButton.IsEnabled = InsertLinkedPrefabButton.IsEnabled = PrefabFilesList.SelectedItem is string;
+        RefreshPrefabReplacementAction();
+    }
 
     /// <summary>Refreshes the project template list without modifying scene history.</summary>
     private void OnRefreshPrefabsClick(object? sender, RoutedEventArgs e) =>
@@ -56,7 +60,7 @@ public partial class MainWindow
             ReportError(EditorLocalization.Get("PrefabFailed"), error);
             return false;
         }
-        finally { IsEnabled = true; _switching = false; }
+        finally { IsEnabled = true; _switching = false; RefreshPrefabReplacementAction(); }
     }
 
     /// <summary>Handles insertion into the active scene.</summary>
@@ -92,7 +96,7 @@ public partial class MainWindow
             ReportError(EditorLocalization.Get("PrefabFailed"), error);
             return false;
         }
-        finally { IsEnabled = true; _switching = false; }
+        finally { IsEnabled = true; _switching = false; RefreshPrefabReplacementAction(); }
     }
 
     /// <summary>Verify the same project-local sprite and atlas dependencies used by normal insertion.</summary>
@@ -150,7 +154,7 @@ public partial class MainWindow
             ReportError(EditorLocalization.Get("LinkedPrefabRefreshFailed"), error);
             return false;
         }
-        finally { IsEnabled = true; _switching = false; }
+        finally { IsEnabled = true; _switching = false; RefreshPrefabReplacementAction(); }
     }
 
     /// <summary>Remove just the association, leaving the materialized object and all relationships intact.</summary>
@@ -168,6 +172,7 @@ public partial class MainWindow
     {
         SavePrefabButton.IsEnabled = entity is not null && entity.ParentId is null &&
             _currentScene is not null && !_currentScene.Entities.Any(item => item.ParentId == entity.Id);
+        RefreshPrefabReplacementAction();
         LinkedPrefabPanel.IsVisible = entity?.PrefabInstance is not null;
         bool editable = entity?.PrefabInstance is not null && !_fixedObjects.Contains(entity.Id);
         RefreshLinkedPrefabButton.IsEnabled = DetachLinkedPrefabButton.IsEnabled = editable;

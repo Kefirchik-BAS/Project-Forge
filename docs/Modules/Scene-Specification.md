@@ -125,6 +125,20 @@ the materialized components are sufficient when the template is absent.
 Property-level override editing, linked hierarchies and variants remain future
 work; a group-level override intentionally preserves the coupled group.
 
+### Explicit prefab source replacement
+
+An independent standalone, unlocked 2D object may replace the explicitly
+selected existing prefab source. The confirmation shows root values and changed
+component type IDs. The source asset name, prefab UUID and root UUID are kept;
+linked instances cannot be used directly for this operation. The entire candidate
+and resource references are validated. The exact previous bytes are checked
+again after confirmation and after staging, then a same-folder atomic replacement
+keeps those bytes in a uniquely named `<filename>.<guid>.bak`. The catalog ignores
+backup and temporary files. Missing, ambiguous or changed sources fail closed.
+No scene data, automatic refresh, or scene undo entry is created. Identical
+replacement requires no write. Keep the existing source separately before manually
+restoring a backup with the editor closed.
+
 ## 8. Error and recovery model
 
 Stable error categories include InvalidScene, SchemaMismatch, MissingAsset, MissingEntityReference, PrefabCycle, InvalidOverride, PermissionDenied, IoFailure, Cancelled and TransactionFailure.
