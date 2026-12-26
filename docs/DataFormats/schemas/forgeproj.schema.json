@@ -100,6 +100,81 @@
     "metadata": {
       "type": "object",
       "additionalProperties": true
+    },
+    "materials": {
+      "type": "array",
+      "maxItems": 128,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "tint",
+          "opacity",
+          "blend"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "not": {
+              "const": "00000000-0000-0000-0000-000000000000"
+            }
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "pattern": "\\S",
+            "not": {
+              "pattern": "[\\x00-\\x1F\\x7F-\\x9F]"
+            }
+          },
+          "tint": {
+            "type": "string",
+            "pattern": "^#[0-9A-Fa-f]{6}$"
+          },
+          "opacity": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "blend": {
+            "type": "integer",
+            "enum": [
+              0,
+              1
+            ]
+          },
+          "physics": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "density",
+              "friction",
+              "bounce"
+            ],
+            "properties": {
+              "density": {
+                "type": "number",
+                "minimum": 0.01,
+                "maximum": 1000
+              },
+              "friction": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 10
+              },
+              "bounce": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            }
+          }
+        }
+      }
     }
   }
 }
