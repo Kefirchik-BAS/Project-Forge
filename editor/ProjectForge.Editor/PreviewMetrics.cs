@@ -24,7 +24,7 @@ internal sealed class PreviewMetrics
     };
 
     /// <summary>Ignore pauses and normalize CPU time over all available logical cores.</summary>
-    internal void Frame(HudDocument layout, bool paused)
+    internal void Frame(HudDocument layout, bool paused, bool countFrame = true)
     {
         if (!ReferenceEquals(layout, _layout))
         {
@@ -36,6 +36,8 @@ internal sealed class PreviewMetrics
             Reset();
         }
         if (!_enabled || paused) { if (_start != 0) Reset(); return; }
+        // Resize, camera panning and debugger refreshes do not represent animation-clock frames.
+        if (!countFrame) return;
         long now = Stopwatch.GetTimestamp();
         bool first = _start == 0;
         double seconds = Stopwatch.GetElapsedTime(_start, now).TotalSeconds;

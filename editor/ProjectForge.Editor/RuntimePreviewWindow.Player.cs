@@ -118,6 +118,8 @@ internal sealed partial class RuntimePreviewWindow
         {
             try
             {
+                _canvas.Children.Clear();
+                _spriteVisuals.Clear();
                 _runtimeService.Dispose();
                 _runtimeService = startWorld(level, checkpoint, session);
                 current = level;
@@ -176,7 +178,7 @@ internal sealed partial class RuntimePreviewWindow
                 ReplaceWorld(catalog.Single(level => level.SceneId == destination), null, _runtimeService.SessionState);
                 return;
             }
-            Render(_runtimeService.CaptureSnapshot(), frame.StepsExecuted / 60.0);
+            Render(_runtimeService.CaptureSnapshot(), frame.StepsExecuted / 60.0, frameTick: true);
         };
         Opened += (_, _) =>
         {

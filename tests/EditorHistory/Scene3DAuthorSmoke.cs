@@ -63,8 +63,16 @@ public partial class MainWindow
                 throw new Exception("Primitive undo");
             Click("Scene3DRedo");await Task.Delay(40);
             if(!canvas.Items.SequenceEqual(added))throw new Exception("Primitive redo changed IDs");
-            Control<TextBox>("Scene3DSearch").Text="cylinder";await Task.Delay(40);
-            if(Control<ListBox>("Scene3DObjects").Items.Count!=1)throw new Exception("Primitive raw-kind search");
+            var search=Control<TextBox>("Scene3DSearch");
+            var list=Control<ListBox>("Scene3DObjects");
+            search.Text="cylinder";
+            // Avalonia queues TextChanged; a slow Windows runner can render before dispatching it.
+            // Wait for the exact filtered UUID, not merely a fixed wall-clock delay or a row count.
+            bool CylinderFiltered()=>search.Text=="cylinder"&&list.Items.Count==1&&
+                list.Items[0] is ListBoxItem {Tag: Guid id}&&id==added[1].Id&&canvas.Selected==added[1].Id;
+            var searchWait=System.Diagnostics.Stopwatch.StartNew();
+            while(!CylinderFiltered()&&searchWait.Elapsed<TimeSpan.FromSeconds(3))await Task.Delay(20);
+            if(!CylinderFiltered())throw new Exception($"Primitive raw-kind search: query={search.Text}, rows={list.Items.Count}, selected={canvas.Selected}");
             // The new modes are appended, preserving the existing five indexes.
             var bodyMode=Control<ComboBox>("Scene3DBodyMode");
             bodyMode.SelectedIndex=5;await Task.Delay(40);

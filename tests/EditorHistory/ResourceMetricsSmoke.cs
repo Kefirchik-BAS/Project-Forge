@@ -46,6 +46,9 @@ internal static class ResourceMetricsSmoke
         if(metrics.Read(HudValueSource.SystemCpu) is not null)
             throw new Exception("Initial CPU sample has no delta");
         Thread.Sleep(520);
+        metrics.Frame(test,false,countFrame:false);
+        if (metrics.Read(HudValueSource.Fps) is not null)
+            throw new Exception("Auxiliary render counted as preview frame");
         metrics.Frame(test,false);
         if (live.Cpu is not null && metrics.Read(HudValueSource.SystemCpu) is not (>=0 and <=100) ||
             live.Memory is not null && metrics.Read(HudValueSource.SystemMemoryUsedMiB) is not >=0 ||
