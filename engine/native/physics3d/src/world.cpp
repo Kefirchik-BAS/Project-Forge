@@ -9,6 +9,7 @@
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Body/BodyFilter.h>
 #include <Jolt/Physics/Body/BodyLock.h>
+#include <Jolt/Physics/Constraints/DistanceConstraint.h>
 #include <Jolt/Physics/Collision/CastResult.h>
 #include <Jolt/Physics/Collision/ContactListener.h>
 #include <Jolt/Physics/Collision/CollideShape.h>
@@ -183,6 +184,12 @@ bool valid(const BodyDescription& d) noexcept {
     return positive_range(d.half_extent.x,0.025f,10.0f) &&
         positive_range(d.half_extent.y,0.025f,10.0f) && positive_range(d.half_extent.z,0.025f,10.0f);
 }
+// Bound solver inputs; never silently turn an invalid spring into a rigid constraint.
+bool valid(const DistanceJointDescription& d) noexcept {
+    return d.first&&d.second&&d.first!=d.second&&bounded(d.anchor_first,100.0f)&&bounded(d.anchor_second,100.0f)&&
+        positive_range(d.rest_length,0.025f,200.0f)&&
+        ((d.hertz==0&&d.damping_ratio==0)||(positive_range(d.hertz,0.1f,30.0f)&&positive_range(d.damping_ratio,0,1)));
+}
 JPH::Vec3 vector(Vec3 v) noexcept { return {v.x,v.y,v.z}; }
 JPH::RVec3 position(Vec3 v) noexcept { return {v.x,v.y,v.z}; }
 JPH::Quat rotation(Quaternion q) noexcept { return JPH::Quat(q.x,q.y,q.z,q.w).Normalized(); }
@@ -207,6 +214,8 @@ struct World::Impl {
     JPH::PhysicsSystem system;
     struct Entry { JPH::BodyID backend; MotionType motion; bool sensor; };
     std::unordered_map<BodyId,Entry> bodies;
+    struct JointEntry { JPH::Ref<JPH::TwoBodyConstraint> backend; DistanceJointDescription description; };
+    std::unordered_map<JointId,JointEntry> joints;
     std::uint64_t ticks{};
     bool healthy{true};
 
@@ -215,14 +224,25 @@ struct World::Impl {
         system.SetGravity(vector(gravity));
         system.SetContactListener(&contact_observer);
         bodies.reserve(max_bodies);
+        joints.reserve(max_distance_joints);
     }
     ~Impl() {
         system.SetContactListener(nullptr);
+        // Constraints retain solver body pointers. Release them before destroying any bodies.
+        for (const auto& pair:joints) system.RemoveConstraint(pair.second.backend);
+        joints.clear();
         auto& api=system.GetBodyInterface();
         for (const auto& pair:bodies) {
             api.RemoveBody(pair.second.backend);
             api.DestroyBody(pair.second.backend);
         }
+    }
+
+    // Wake the surviving dynamic body before removing a constraint, including when a body dies.
+    void remove_joint(std::unordered_map<JointId,JointEntry>::iterator it) {
+        if(healthy)system.GetBodyInterface().ActivateConstraint(it->second.backend);
+        system.RemoveConstraint(it->second.backend);
+        joints.erase(it);
     }
 
     // Forget a structural removal immediately. No transition may refer to a dead/reused backend slot.
@@ -348,6 +368,11 @@ bool World::destroy(BodyId id) {
     const auto entry=impl_->bodies.find(id);
     if (entry==impl_->bodies.end()) return false;
     auto& api=impl_->system.GetBodyInterface();
+    for (auto it=impl_->joints.begin();it!=impl_->joints.end();) {
+        const auto& d=it->second.description;
+        if(d.first==id||d.second==id) {auto dead=it++;impl_->remove_joint(dead);}
+        else ++it;
+    }
     impl_->forget_contacts(entry->second.backend);
     api.RemoveBody(entry->second.backend);
     api.DestroyBody(entry->second.backend);
@@ -587,6 +612,57 @@ bool World::pair_snapshot(BodyId id,ContactSet set,bool sensor_pairs,std::vector
     out=std::move(result);
     return true;
 }
+
+// Construct the solver-owned constraint only after all public inputs and both lifetimes validate.
+JointId World::create_distance_joint(const DistanceJointDescription& description) {
+    if(!impl_->healthy||impl_->joints.size()>=max_distance_joints||!valid(description))return 0;
+    const auto first=impl_->bodies.find(description.first),second=impl_->bodies.find(description.second);
+    if(first==impl_->bodies.end()||second==impl_->bodies.end()||first->second.sensor||second->second.sensor||
+        (first->second.motion==MotionType::Static&&second->second.motion==MotionType::Static))return 0;
+    JPH::DistanceConstraintSettings settings;
+    settings.mSpace=JPH::EConstraintSpace::LocalToBodyCOM;
+    settings.mPoint1=position(description.anchor_first);settings.mPoint2=position(description.anchor_second);
+    settings.mMinDistance=settings.mMaxDistance=description.rest_length;
+    settings.mLimitsSpringSettings=JPH::SpringSettings(JPH::ESpringMode::FrequencyAndDamping,description.hertz,description.damping_ratio);
+    const auto id=allocate_id();
+    if(!id)return 0;
+    auto& api=impl_->system.GetBodyInterface();
+    JPH::Ref<JPH::TwoBodyConstraint> constraint=api.CreateConstraint(&settings,first->second.backend,second->second.backend);
+    if(!constraint.GetPtr())return 0;
+    try {
+        impl_->joints.emplace(id,Impl::JointEntry{constraint,description});
+    } catch(...) {return 0;}
+    try {
+        impl_->system.AddConstraint(constraint);
+    } catch(...) {
+        // Registration can fail allocating the manager slot; release our detached record.
+        impl_->joints.erase(id);
+        return 0;
+    }
+    api.ActivateConstraint(constraint);
+    return id;
+}
+bool World::destroy_joint(JointId id) {
+    const auto it=impl_->joints.find(id);
+    if(!impl_->healthy||it==impl_->joints.end())return false;
+    impl_->remove_joint(it);
+    return true;
+}
+// Read actual transformed anchors from the solved bodies, not the initial authored poses.
+std::optional<DistanceJointState> World::distance_joint_state(JointId id) const {
+    const auto it=impl_->joints.find(id);
+    if(!impl_->healthy||it==impl_->joints.end())return std::nullopt;
+    const auto& d=it->second.description;
+    const auto& api=impl_->system.GetBodyInterface();
+    const auto& first=impl_->bodies.at(d.first);const auto& second=impl_->bodies.at(d.second);
+    const auto a=api.GetCenterOfMassPosition(first.backend)+api.GetRotation(first.backend)*vector(d.anchor_first);
+    const auto b=api.GetCenterOfMassPosition(second.backend)+api.GetRotation(second.backend)*vector(d.anchor_second);
+    const auto length=static_cast<float>((b-a).Length());
+    const auto world_first=from_position(a),world_second=from_position(b);
+    if(!finite(world_first)||!finite(world_second)||!std::isfinite(length))return std::nullopt;
+    return DistanceJointState{d.first,d.second,world_first,world_second,d.rest_length,length,d.hertz,d.damping_ratio};
+}
+std::size_t World::distance_joint_count() const noexcept {return impl_->joints.size();}
 
 bool World::step() {
     if (!impl_->healthy || impl_->ticks==std::numeric_limits<std::uint64_t>::max()) return false;
