@@ -345,7 +345,7 @@ public partial class MainWindow
             await Task.Delay(150);
             var view=_runtimePreview??throw new Exception("Missing F5 window");
             var canvas=view.GetVisualDescendants().OfType<Scene3DCanvas>().Single();
-            if(canvas.Items.Length!=4||canvas.Bounds.Width<=0||canvas.Lighting!=exportLight)throw new Exception("F5 did not show 3D draft");
+            if(canvas.Items.Length!=4||canvas.Bounds.Width<=0||canvas.Lighting!=exportLight||!ReferenceEquals(view.PreparedSceneMesh,canvas.PreparedMesh))throw new Exception("F5 did not show 3D draft");
             CaptureTestWindow(view,"3d-runtime-preview");
             if(Environment.GetEnvironmentVariable("FORGE_TEST_NATIVE_PREVIEW")=="1")
             {

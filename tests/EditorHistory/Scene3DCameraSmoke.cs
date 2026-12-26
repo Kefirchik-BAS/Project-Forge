@@ -45,8 +45,20 @@ public partial class MainWindow
             litColors.Count(t=>t.Rgb==0xFFFFFF)!=6||litColors.Count(t=>t.Rgb==0x3F3F3F)!=8||
             litMesh.Vertices.Length!=litColors.Length*3)
             throw new Exception("Lighting contrast or legacy compatibility");
+        if(!litMesh.Faces.SequenceEqual(litColors))throw new Exception("Shared software mesh changed face order or colours");
         if(!litMesh.Vertices.Select(v=>v.Rgba).SequenceEqual(litColors.SelectMany(t=>Enumerable.Repeat(((uint)t.Rgb<<8)|255,3))))
             throw new Exception("Software/native lighting colours differ");
+        // Visibility affects both backends identically without changing auto-fit bounds.
+        var hiddenPlane=plane with {RenderHidden=true,Position=new(8,0,0)};
+        var fullBatch=new SceneMeshBatch([white,hiddenPlane with {RenderHidden=false}],lighting:light);
+        var maskedBatch=new SceneMeshBatch([white,hiddenPlane],lighting:light);
+        if(!maskedBatch.Faces.SequenceEqual(ScenePrimitives3D.Triangles([white,hiddenPlane],lighting:light))||
+            maskedBatch.Indices.Length!=36||maskedBatch.Camera(800,600).EyeX!=fullBatch.Camera(800,600).EyeX||
+            maskedBatch.Camera(800,600).TargetX!=fullBatch.Camera(800,600).TargetX)
+            throw new Exception("Shared mesh visibility changed faces or camera fit");
+        var hiddenBatch=new SceneMeshBatch([hiddenPlane],lighting:light);
+        if(!hiddenBatch.HasGeometry||!hiddenBatch.IsEmpty||hiddenBatch.Faces.Count!=0)
+            throw new Exception("Hidden-only scene lost its camera geometry");
         var lightScene=SceneLighting3D.Write(baseline,light);
         if(SceneLighting3D.Read(lightScene)!=light||SceneLighting3D.Read(SceneLighting3D.Write(lightScene,null)) is not null)
             throw new Exception("3D lighting roundtrip");
