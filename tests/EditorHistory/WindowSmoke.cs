@@ -6778,6 +6778,96 @@ public partial class MainWindow
         HierarchyTreeToggle.IsChecked = false;
     }
 
+    /// <summary>Immediate relatives can be selected in flat/tree views without changing locks or scene history.</summary>
+    private async Task VerifyHierarchyRelativeSelectionAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Hierarchy relatives");
+        await ShowProjectAsync(project);
+        ForgeSceneEntity Make(string name, Guid? parent = null) => ForgeSceneTransform2D.Write(
+            new ForgeSceneEntity { Id = Guid.NewGuid(), Name = name, ParentId = parent }, new ForgeTransform2D(0, 0, 0, 1, 1));
+        var parent = Make("Parent"); var child = Make("Child", parent.Id);
+        var sibling = Make("Sibling", parent.Id); var grandchild = Make("Grandchild", child.Id);
+        var other = Make("Other"); var otherChild = Make("Other child", other.Id);
+        _currentScene = _currentScene! with { Entities = [parent, child, sibling, grandchild, other, otherChild] };
+        RefreshHierarchy(parent.Id);
+        if (!await SaveCurrentAsync()) throw new Exception("Relative selection fixture save");
+        ResetHistory(); RefreshHierarchy(parent.Id);
+        var baseline = _currentScene;
+        _hiddenObjects.Add(sibling.Id); _fixedObjects.Add(sibling.Id);
+        HierarchyTreeToggle.IsChecked = true;
+        ToggleHierarchyCollapse(parent.Id);
+        if (!HierarchySelectChildrenButton.IsEnabled || HierarchySelectParentButton.IsEnabled)
+            throw new Exception("Root navigation availability");
+        SceneHierarchySearch.Text = "Parent"; await Task.Delay(30);
+        HierarchySelectChildrenButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (!SelectedIds().ToHashSet().SetEquals(new[] { child.Id, sibling.Id }) ||
+            !string.IsNullOrEmpty(SceneHierarchySearch.Text) || _collapsedHierarchyParents.Contains(parent.Id))
+            throw new Exception("Children selection skipped hidden record or retained search/fold");
+        if (!HierarchySelectParentButton.IsEnabled || !HierarchySelectChildrenButton.IsEnabled)
+            throw new Exception("Mixed children navigation availability");
+        HierarchySelectParentButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (_selectedEntityId != parent.Id || HierarchySelectParentButton.IsEnabled)
+            throw new Exception("Parent navigation did not deduplicate");
+        NavigateSelection(-1);
+        if (!SelectedIds().ToHashSet().SetEquals(new[] { child.Id, sibling.Id }))
+            throw new Exception("Relative selection missing from selection history");
+        HierarchySelectChildrenButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (_selectedEntityId != grandchild.Id || HierarchySelectChildrenButton.IsEnabled)
+            throw new Exception("Direct child navigation included wrong depth");
+        HierarchyTreeToggle.IsChecked = false;
+        RefreshHierarchy(selectionIds: [child.Id, otherChild.Id, other.Id]);
+        HierarchySelectParentButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (!SelectedIds().ToHashSet().SetEquals(new[] { parent.Id, other.Id }))
+            throw new Exception("Multiple parent selection in flat view");
+        HierarchySelectChildrenButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (!SelectedIds().ToHashSet().SetEquals(new[] { child.Id, sibling.Id, otherChild.Id }) ||
+            !ReferenceEquals(baseline, _currentScene) || UndoMenu.IsEnabled || !_hiddenObjects.Contains(sibling.Id) ||
+            !_fixedObjects.Contains(sibling.Id)) throw new Exception("Relative selection changed scene, history or locks");
+        RefreshHierarchy(otherChild.Id);
+        if (SelectHierarchyRelatives(false) || _selectedEntityId != otherChild.Id) throw new Exception("Empty navigation changed selection");
+    }
+
+    /// <summary>Name, UUID and path filtering share the same selection and viewport semantics in the tree and flat list.</summary>
+    private async Task VerifyHierarchyPathSearchAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Hierarchy path search");
+        await ShowProjectAsync(project);
+        ForgeSceneEntity Make(string name, Guid? parent = null) => ForgeSceneTransform2D.Write(
+            new ForgeSceneEntity { Id = Guid.NewGuid(), Name = name, ParentId = parent }, new ForgeTransform2D(0, 0, 0, 1, 1));
+        var a = Make("Сад"); var b = Make("Дом"); var child = Make("Кристалл", a.Id);
+        var duplicate = Make("Кристалл", b.Id); var leaf = Make("Свет", child.Id);
+        _currentScene = _currentScene! with { Entities = [a, b, child, duplicate, leaf] };
+        RefreshHierarchy(a.Id);
+        if (!await SaveCurrentAsync()) throw new Exception("Path search fixture save");
+        ResetHistory(); RefreshHierarchy(a.Id);
+        var baseline = _currentScene;
+        HierarchyTreeToggle.IsChecked = true;
+        ToggleHierarchyCollapse(a.Id);
+        async Task Query(string query, params Guid[] expected)
+        {
+            SceneHierarchySearch.Text = query; await Task.Delay(35);
+            if (!SceneHierarchyList.Items.Cast<ForgeSceneEntity>().Select(e => e.Id).ToHashSet().SetEquals(expected))
+                throw new Exception("Hierarchy search mismatch: " + query);
+        }
+        await Query("кРиСтАлЛ", child.Id, duplicate.Id);
+        await Query("путь:САД / кристалл", child.Id, leaf.Id);
+        if (!_collapsedHierarchyParents.Contains(a.Id)) throw new Exception("Path search changed folds");
+        await Query("path:дом/кристалл", duplicate.Id);
+        await Query("uuid:" + child.Id.ToString("D").ToUpperInvariant(), child.Id);
+        await Query("UUID:" + leaf.Id.ToString("N"), leaf.Id);
+        await Query("uuid:zz", []);
+        await Query("path:сад/пусто", []);
+        await Query("дом", b.Id); // Plain names must not match descendants by ancestor name.
+        HierarchyTreeToggle.IsChecked = false;
+        await Query("path:САД/КРИСТАЛЛ/СВЕТ", leaf.Id);
+        var matches = HierarchySearch2D.Create(_currentScene!.Entities, SceneHierarchySearch.Text!);
+        if (!matches(leaf) || matches(child) || matches(duplicate)) throw new Exception("Shared viewport predicate mismatch");
+        RefreshHierarchy(duplicate.Id);
+        if (!string.IsNullOrEmpty(SceneHierarchySearch.Text) || _selectedEntityId != duplicate.Id ||
+            !ReferenceEquals(baseline, _currentScene) || UndoMenu.IsEnabled)
+            throw new Exception("Path filter navigation changed document");
+    }
+
     /// <summary>Full editor CI proves linked instances remain playable from materialized data with their source absent.</summary>
     private async Task VerifyLinkedPrefabRuntimeAsync()
     {
@@ -8428,6 +8518,8 @@ public partial class MainWindow
             await VerifyBranchPrefabAsync(root);
             await VerifyBranchPrefabRevisionsAsync(root);
             await VerifyHierarchyCollapseAsync(root);
+            await VerifyHierarchyRelativeSelectionAsync(root);
+            await VerifyHierarchyPathSearchAsync(root);
             await VerifyPrefabBackupRestoreAsync(root);
             await VerifyPrefabOverrideResetAsync(root);
             await VerifyPrefabBatchRefreshAsync(root);
