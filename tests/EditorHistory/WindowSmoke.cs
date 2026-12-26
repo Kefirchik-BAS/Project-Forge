@@ -6148,6 +6148,138 @@ public partial class MainWindow
             throw new Exception("Restored template did not refresh linked groups explicitly");
     }
 
+    /// <summary>Exercise real parent selection, tree presentation, lock/cycle safeguards and preservation of world-space authored data.</summary>
+    private async Task VerifyHierarchyOrganizerAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Hierarchy organizer");
+        await ShowProjectAsync(project);
+        ForgeSceneEntity Make(string name, double x) => ForgeSceneTransform2D.Write(new ForgeSceneEntity
+            { Id = Guid.NewGuid(), Name = name }, new ForgeTransform2D(x, x / 2, 0, 1, 1));
+        var parentA = Make("Parent A", 10);
+        var child = Make("Child", 20) with { ParentId = parentA.Id };
+        var parentB = Make("Parent B", 30);
+        var grandchild = Make("Grandchild", 40) with { ParentId = child.Id };
+        var locked = Make("Locked root", 50);
+        var original = new[] { parentA, child, parentB, grandchild, locked };
+        _currentScene = _currentScene! with { Entities = original };
+        RefreshHierarchy(child.Id);
+        if (!await SaveCurrentAsync()) throw new Exception("Hierarchy fixture save");
+        ResetHistory(); RefreshHierarchy(child.Id);
+        var before = _currentScene;
+        if (!ChangeHierarchyParentButton.IsEnabled) throw new Exception("Parent action unavailable");
+        Guid[] Order() => SceneHierarchyList.Items.Cast<ForgeSceneEntity>().Select(entity => entity.Id).ToArray();
+        if (!Order().SequenceEqual(original.Reverse().Select(entity => entity.Id))) throw new Exception("Flat layer order changed");
+        HierarchyTreeToggle.IsChecked = true;
+        if (!Order().SequenceEqual(new[] { locked.Id, parentB.Id, parentA.Id, child.Id, grandchild.Id }) ||
+            !ReferenceEquals(before, _currentScene) || UndoMenu.IsEnabled || _selectedEntityId != child.Id)
+            throw new Exception("Tree mode order/selection/history");
+        SceneHierarchySearch.Text = "Grandchild";
+        await Task.Delay(30); RefreshHierarchy(grandchild.Id, preserveFilter: true);
+        if (!Order().SequenceEqual(new[] { grandchild.Id }) || _selectedEntityId != grandchild.Id)
+            throw new Exception("Tree search did not preserve matching object");
+        SceneHierarchySearch.Text = "";
+        await Task.Delay(30); RefreshHierarchy(locked.Id); OnViewStateClick(LockButton, new RoutedEventArgs());
+        if (ChangeHierarchyParentButton.IsEnabled || await ChangeHierarchyParentAsync())
+            throw new Exception("Locked hierarchy source offered");
+        Guid[] selected = [child.Id, grandchild.Id];
+        RefreshHierarchy(selectionIds: selected);
+        ForgeSceneEntity Entity(Guid id) => _currentScene!.Entities.Single(entity => entity.Id == id);
+        async Task<HierarchyParentWindow> Open()
+        {
+            for (int i = 0; i < 100; i++)
+            {
+                if (OwnedWindows.OfType<HierarchyParentWindow>().FirstOrDefault(w => w.IsVisible) is { } w) return w;
+                await Task.Delay(20);
+            }
+            throw new Exception("Parent preview did not open");
+        }
+        T Find<T>(HierarchyParentWindow window, string name) where T : Control =>
+            window.GetLogicalDescendants().OfType<T>().Single(x => x.Name == name);
+        void Click(HierarchyParentWindow window, string name) => Find<Button>(window, name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        HierarchyParentChoice[] Choices(HierarchyParentWindow window) =>
+            Find<ListBox>(window, "HierarchyParentChoices").Items.Cast<HierarchyParentChoice>().ToArray();
+        void Choose(HierarchyParentWindow window, Guid? id) =>
+            Find<ListBox>(window, "HierarchyParentChoices").SelectedItem = Choices(window).Single(choice => choice.ParentId == id);
+        var pending = ChangeHierarchyParentAsync(); var preview = await Open();
+        var choices = Choices(preview);
+        if (Find<Button>(preview, "HierarchyParentApply").IsEnabled ||
+            choices.Length != 3 || choices.Any(choice => choice.ParentId == child.Id || choice.ParentId == grandchild.Id || choice.ParentId == locked.Id) ||
+            Find<TextBlock>(preview, "HierarchyParentSummary").Text != EditorLocalization.Format("HierarchyParentSummary", 1, child.Name))
+            throw new Exception("Incorrect parent options or selected branch roots");
+        Choose(preview, parentA.Id);
+        if (Find<Button>(preview, "HierarchyParentApply").IsEnabled) throw new Exception("Identical parent enabled");
+        Find<TextBox>(preview, "HierarchyParentSearch").Text = parentB.Id.ToString("D");
+        await Task.Delay(30);
+        if (Choices(preview).Length != 2 || !Choices(preview).Any(choice => choice.ParentId == parentB.Id))
+            throw new Exception("Parent UUID search");
+        Click(preview, "HierarchyParentCancel");
+        if (await pending || !ReferenceEquals(before, _currentScene) || UndoMenu.IsEnabled)
+            throw new Exception("Cancelled hierarchy edit changed data");
+
+        pending = ChangeHierarchyParentAsync(); preview = await Open(); Choose(preview, parentB.Id);
+        RefreshHierarchy(parentA.Id); Click(preview, "HierarchyParentApply");
+        if (await pending || !ReferenceEquals(before, _currentScene) || UndoMenu.IsEnabled)
+            throw new Exception("Stale hierarchy selection committed");
+        RefreshHierarchy(selectionIds: selected);
+        pending = ChangeHierarchyParentAsync(); preview = await Open(); Choose(preview, parentB.Id);
+        _fixedObjects.Add(parentB.Id); Click(preview, "HierarchyParentApply");
+        if (await pending || !ReferenceEquals(before, _currentScene) || UndoMenu.IsEnabled)
+            throw new Exception("Stale locked destination committed");
+        _fixedObjects.Remove(parentB.Id);
+
+        pending = ChangeHierarchyParentAsync(); preview = await Open(); Choose(preview, parentB.Id);
+        Click(preview, "HierarchyParentApply");
+        if (!await pending || Entity(child.Id).ParentId != parentB.Id || Entity(grandchild.Id).ParentId != child.Id ||
+            !SelectedIds().ToHashSet().SetEquals(selected) || !_currentScene!.Entities.Select(e => e.Id).SequenceEqual(original.Select(e => e.Id)) ||
+            original.Any(entity => !ReferenceEquals(entity.Components, Entity(entity.Id).Components)) ||
+            !Order().SequenceEqual(new[] { locked.Id, parentB.Id, child.Id, grandchild.Id, parentA.Id }))
+            throw new Exception("Reparent changed poses, nested links, order or selection");
+        var changed = _currentScene;
+        MoveHistory(false);
+        if (!ReferenceEquals(before, _currentScene) || UndoMenu.IsEnabled) throw new Exception("Parent change undo is not one step");
+        MoveHistory(true);
+        if (!ReferenceEquals(changed, _currentScene) || Entity(child.Id).ParentId != parentB.Id)
+            throw new Exception("Parent change redo");
+        HierarchyTreeToggle.IsChecked = false;
+        if (!Order().SequenceEqual(original.Reverse().Select(e => e.Id)) || !ReferenceEquals(changed, _currentScene))
+            throw new Exception("Returning to flat view changed layer order");
+
+        try { SceneHierarchy2D.Reparent(_currentScene!.Entities, new HashSet<Guid> { parentB.Id }, grandchild.Id, _fixedObjects);
+            throw new Exception("Cycle destination accepted"); } catch (InvalidDataException) { }
+        try { ProjectService.ValidateLinkedPrefabScene([parentA with { ParentId = child.Id }, child]);
+            throw new Exception("Parent cycle accepted"); } catch (InvalidDataException) { }
+        try { ProjectService.ValidateLinkedPrefabScene([parentA with { ParentId = parentA.Id }]);
+            throw new Exception("Self-parent accepted"); } catch (InvalidDataException) { }
+        var deep = new List<ForgeSceneEntity>();
+        for (int i = 0; i <= SceneHierarchy2D.MaxDepth; i++)
+            deep.Add(Make("Depth " + i, 0) with { ParentId = deep.Count == 0 ? null : deep[^1].Id });
+        if (SceneHierarchy2D.TreeRows(deep.ToArray())[^1].Depth != SceneHierarchy2D.MaxDepth)
+            throw new Exception("Valid depth boundary rejected");
+        deep.Add(Make("Too deep", 0) with { ParentId = deep[^1].Id });
+        try { SceneHierarchy2D.Validate(deep.ToArray()); throw new Exception("Depth limit ignored"); }
+        catch (InvalidDataException) { }
+
+        if (!await SaveCurrentAsync()) throw new Exception("Hierarchy save after reparent");
+        await ShowProjectAsync(project);
+        if (Entity(child.Id).ParentId != parentB.Id || Entity(grandchild.Id).ParentId != child.Id ||
+            original.Any(entity => ForgeSceneTransform2D.Read(entity) != ForgeSceneTransform2D.Read(Entity(entity.Id))))
+            throw new Exception("Hierarchy and world transforms did not persist");
+        OnRunClick(this, new RoutedEventArgs());
+        try
+        {
+            await Task.Delay(150);
+            var frame = _runtimeService?.CaptureSnapshot() ?? throw new Exception("Hierarchy runtime unavailable");
+            if (original.Any(entity => frame.Single(e => e.Id == entity.Id).Transform != ForgeSceneTransform2D.Read(entity)))
+                throw new Exception("Organizational parent unexpectedly changed runtime position");
+        }
+        finally { StopRuntime(); }
+        RefreshHierarchy(selectionIds: selected);
+        pending = ChangeHierarchyParentAsync(); preview = await Open(); Choose(preview, null); Click(preview, "HierarchyParentApply");
+        if (!await pending || Entity(child.Id).ParentId != null || Entity(grandchild.Id).ParentId != child.Id)
+            throw new Exception("Unparent did not preserve internal branch");
+        if (!await SaveCurrentAsync()) throw new Exception("Hierarchy detach save");
+    }
+
     /// <summary>Full editor CI proves linked instances remain playable from materialized data with their source absent.</summary>
     private async Task VerifyLinkedPrefabRuntimeAsync()
     {
@@ -7792,6 +7924,7 @@ public partial class MainWindow
             await VerifyGroupPhysicsAsync(root);
             await VerifyPinnedInspectorAsync(root);
             await VerifySelectionNavigationAsync(root);
+            await VerifyHierarchyOrganizerAsync(root);
             await VerifyPrefabBackupRestoreAsync(root);
             await VerifyPrefabOverrideResetAsync(root);
             await VerifyPrefabBatchRefreshAsync(root);
