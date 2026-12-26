@@ -28,6 +28,10 @@ internal sealed partial class EngineRuntimeService : IDisposable
     public string? RendererBackendName => _rendererBackendName;
     // Preserve painter order across both preview backends.
     private readonly List<(Guid Key, ulong Value, string Name)> _entityHandles = new();
+    // Bounded by this World's fixed entity catalog; immutable entries never escape as writable state.
+    private readonly Dictionary<ulong, RuntimeEntitySnapshot> _snapshotCache = new();
+    private readonly Dictionary<ulong, (byte[] Bytes, string? Path)> _spritePathCache = new();
+    private static readonly uint Transform2DSize = (uint)Marshal.SizeOf<ForgeAbiTransform2D>();
     public int ActiveObjectCount => _entityHandles.Count + NativeScene3DCount;
     internal SceneTileMap TileMap { get; private set; } = SceneTileMap.Empty;
     internal bool DepthSortEnabled { get; private set; }
@@ -476,25 +480,27 @@ internal sealed partial class EngineRuntimeService : IDisposable
         foreach (var pair in _entityHandles)
         {
             if (IsConsumedPickup(pair.Key)) continue;
-            var transform = new ForgeAbiTransform2D
-            {
-                StructSize = (uint)Marshal.SizeOf<ForgeAbiTransform2D>()
-            };
+            var transform = new ForgeAbiTransform2D { StructSize = Transform2DSize };
             var result = ForgeNative.GetEntityTransform2D(_engine, _world, pair.Value, ref transform);
             if (result != 0) ThrowIfFailed(result, $"Forge_GetEntityTransform2D({pair.Key})");
 
-            snapshots.Add(new RuntimeEntitySnapshot(
-                pair.Key,
-                new ForgeTransform2D(
-                    transform.PositionX,
-                    transform.PositionY,
-                    transform.RotationDegrees,
-                    transform.ScaleX,
-                    transform.ScaleY),
-                ReadSpriteAssetPath(pair.Value), pair.Name, !_hiddenVisuals.Contains(pair.Key),
-                _presentations.TryGetValue(pair.Key, out var presentation) ? presentation : null,
-                _spriteAnimations.TryGetValue(pair.Value,out var cursor)?cursor.CurrentRegion:
-                _spriteRegions.TryGetValue(pair.Key,out var region)?region:null));
+            var pose = new ForgeTransform2D(transform.PositionX, transform.PositionY,
+                transform.RotationDegrees, transform.ScaleX, transform.ScaleY);
+            string? path = ReadSpriteAssetPath(pair.Value);
+            bool visible = !_hiddenVisuals.Contains(pair.Key);
+            SceneSpritePresentation? presentation = _presentations.TryGetValue(pair.Key, out var authored) ? authored : null;
+            TileSourceRect? region = _spriteAnimations.TryGetValue(pair.Value, out var cursor) ? cursor.CurrentRegion :
+                _spriteRegions.TryGetValue(pair.Key, out var staticRegion) ? staticRegion : null;
+            // Every capture still reads the native ABI and current runtime presentation. Reuse an immutable
+            // record only when every mutable field matches; the returned list belongs only to this capture.
+            if (!_snapshotCache.TryGetValue(pair.Value, out var snapshot) || snapshot.Transform != pose ||
+                snapshot.SpriteAssetPath != path || snapshot.Visible != visible ||
+                snapshot.Presentation != presentation || snapshot.Region != region)
+            {
+                snapshot = new RuntimeEntitySnapshot(pair.Key, pose, path, pair.Name, visible, presentation, region);
+                _snapshotCache[pair.Value] = snapshot;
+            }
+            snapshots.Add(snapshot);
         }
 
         return snapshots;
@@ -508,12 +514,21 @@ internal sealed partial class EngineRuntimeService : IDisposable
         const int Capacity = 4096;
         byte* buffer = stackalloc byte[Capacity];
         var result = ForgeNative.GetEntitySprite2D(_engine, _world, entity, (IntPtr)buffer, Capacity, out var actualBytes);
-        if (result == 5) return null;
+        if (result == 5)
+        {
+            _spritePathCache.Remove(entity);
+            return null;
+        }
         ThrowIfFailed(result, "Forge_GetEntitySprite2D");
         if (actualBytes == 0 || actualBytes > Capacity)
             throw new InvalidDataException("Native Sprite2D path length is invalid.");
-        var path = Marshal.PtrToStringUTF8((IntPtr)buffer, checked((int)actualBytes));
-        return ForgeSceneSprite2D.IsValidAssetPath(path) ? path : null;
+        // Native remains authoritative even if a script or animation changed the component since the last frame.
+        var bytes = new ReadOnlySpan<byte>(buffer, checked((int)actualBytes));
+        if (_spritePathCache.TryGetValue(entity, out var cached) && bytes.SequenceEqual(cached.Bytes)) return cached.Path;
+        var path = Marshal.PtrToStringUTF8((IntPtr)buffer, bytes.Length);
+        if (!ForgeSceneSprite2D.IsValidAssetPath(path)) path = null;
+        _spritePathCache[entity] = (bytes.ToArray(), path);
+        return path;
     }
 
     /// <summary>
@@ -570,6 +585,8 @@ internal sealed partial class EngineRuntimeService : IDisposable
 
         // Script cleanup must precede World destruction so OnDisable/OnDestroy can still read live identities.
         _behaviourRuntime?.Dispose();
+        _snapshotCache.Clear();
+        _spritePathCache.Clear();
         if (_rendererActive && _engine != 0)
         {
             // Engine shutdown also owns renderer teardown if the native child host is closing concurrently.

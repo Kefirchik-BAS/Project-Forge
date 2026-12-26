@@ -145,3 +145,6 @@ Stable ECS diagnostic categories include invalid/stale/cross-world entity handle
 The World::set_component(entity, value) API replaces an existing component value without changing the entity's archetype signature. It uses copy-first construction and a noexcept move into the existing storage row. When a World is Running or Paused, the operation is accepted only at a safe point: no scheduler callback may be active and no structural commands may be pending.
 
 The native ABI runtime registers stable forge.transform2d and forge.sprite2d component IDs. Transform2D stores position, rotation and positive scale as five little-endian IEEE-754 values. Sprite2D stores a bounded UTF-8 project-relative path restricted to PNG/JPEG files beneath Assets/Sprites. Both components have schema-versioned serializers for World snapshots.
+
+
+ECS-Perf (managed preview): each capture still reads the current native Transform2D and Sprite2D ABI. The world-local cache compares exact UTF-8 bytes before reusing a validated path, and reuses an immutable entity record only while transform, visibility, presentation and sprite region/path remain equal. Each capture owns its list; old records remain unchanged, and disposal clears both caches. The cache is bounded by the fixed active entity catalog and does not change the native snapshot serialization contract.

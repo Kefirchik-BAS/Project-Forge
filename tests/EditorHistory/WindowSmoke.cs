@@ -5470,9 +5470,78 @@ public partial class MainWindow
             throw new Exception("Graph opacity mutated source");
     }
 
+    /// <summary>Live native reads retain immutable identities without allowing old frames to change.</summary>
+    private static void VerifyRuntimeSnapshotReuse(string directory)
+    {
+        const string asset = "Assets/Sprites/test.png";
+        string nextAsset = $"Assets/Sprites/кадр-{Guid.NewGuid():N}.png";
+        string nextFile = Path.Combine(directory, nextAsset);
+        File.Copy(Path.Combine(directory, asset), nextFile);
+        try
+        {
+            var left = new TileSourceRect(0, 0, 1, 1);
+            var right = new TileSourceRect(1, 0, 1, 1);
+            var animated = new SceneSpriteAnimation([asset, nextAsset, nextAsset], 60, true,
+                Regions: [left, left, right]).Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Кадр" });
+            var player = ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Player" },
+                ForgeTransform2D.Default);
+            var stationary = ForgeSceneSprite2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Static" }, asset);
+            ForgeSceneEntity[] entities = [animated, player, stationary];
+            using (var world = EngineRuntimeService.StartScene(directory, entities, player, 100, "WASD"))
+            {
+                var first = world.CaptureSnapshot();
+                var stable = world.CaptureSnapshot();
+                if (ReferenceEquals(first, stable) || first.Count != 3 || !first.Zip(stable).All(pair => ReferenceEquals(pair.First, pair.Second)) ||
+                    first[0].SpriteAssetPath != asset || first[0].Region != left || first[1].SpriteAssetPath is not null)
+                    throw new Exception("Unchanged ECS snapshot identity or independent collection");
+                world.SetPaused(true);
+                world.Step();
+                var second = world.CaptureSnapshot();
+                if (second[0].SpriteAssetPath != nextAsset || second[0].Region != left || ReferenceEquals(first[0], second[0]) ||
+                    !ReferenceEquals(first[1], second[1]) || !ReferenceEquals(first[2], second[2]))
+                    throw new Exception("Native UTF-8 animation path did not invalidate just its own snapshot");
+                world.SetPreviewFocus(true);
+                world.SetMovementKey(3, true);
+                world.Step();
+                var third = world.CaptureSnapshot();
+                if (third[0].Region != right || ReferenceEquals(second[0], third[0]) ||
+                    !ReferenceEquals(second[0].SpriteAssetPath, third[0].SpriteAssetPath) ||
+                    third[1].Transform.PositionX <= first[1].Transform.PositionX || ReferenceEquals(second[1], third[1]) ||
+                    !ReferenceEquals(first[2], third[2]) || first[0].SpriteAssetPath != asset || first[0].Region != left ||
+                    second[0].SpriteAssetPath != nextAsset || second[0].Region != left || first[1].Transform != ForgeTransform2D.Default)
+                    throw new Exception("Changed region/movement or immutable previous snapshot");
+                var again = world.CaptureSnapshot();
+                if (!third.Zip(again).All(pair => ReferenceEquals(pair.First, pair.Second)))
+                    throw new Exception("Stable changed state was not reused");
+            }
+            // Same authored UUIDs in a new native world must be read anew, not share a previous world's cache.
+            using (var fresh = EngineRuntimeService.StartScene(directory, entities, player, 100, "WASD"))
+            {
+                var state = fresh.CaptureSnapshot();
+                if (state[0].SpriteAssetPath != asset || state[0].Region != left || state[1].Transform != ForgeTransform2D.Default)
+                    throw new Exception("Snapshot cache leaked across worlds");
+            }
+            // Measure actual allocated managed bytes after warmup; no timing-sensitive CI threshold.
+            var crowd = Enumerable.Range(0, 128).Select(index => ForgeSceneSprite2D.Write(
+                new ForgeSceneEntity { Id = Guid.NewGuid(), Name = $"Static {index}" }, asset)).ToArray();
+            using var batch = EngineRuntimeService.StartScene(directory, crowd, null, 100, "WASD");
+            var original = batch.CaptureSnapshot();
+            for (int i = 0; i < 20; i++) _ = batch.CaptureSnapshot();
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            IReadOnlyList<RuntimeEntitySnapshot>? latest = null;
+            for (int i = 0; i < 100; i++) latest = batch.CaptureSnapshot();
+            long perFrame = (GC.GetAllocatedBytesForCurrentThread() - before) / 100;
+            if (latest is null || !original.Zip(latest).All(pair => ReferenceEquals(pair.First, pair.Second)))
+                throw new Exception("Static batch allocated new snapshot records");
+            Console.WriteLine($"ECS snapshot cache: 128 static entities, {perFrame} managed bytes per capture; UTF-8/region/pose/old frame/world isolation PASS");
+        }
+        finally { File.Delete(nextFile); }
+    }
+
     /// <summary>F5 reads the effective appearance while retaining the real native entity transform and camera center.</summary>
     private static async Task VerifySpritePresentationRuntimeAsync(string directory)
     {
+        VerifyRuntimeSnapshotReuse(directory);
         const string asset = "Assets/Sprites/test.png";
         var pose = new ForgeTransform2D(10, 20, 15, 1, 1);
         var appearance = new SceneSpritePresentation(50, 50, 0, 50);
