@@ -2,6 +2,7 @@ using Avalonia.Input;
 using Avalonia.VisualTree;
 using System.Security.AccessControl;
 using System.Security.Principal;
+using System.Security.Cryptography;
 using System.Text.Json;
 using ProjectForge.VisualLogic;
 using ProjectForge.GameUI;
@@ -14,6 +15,44 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Verify the actual published dependency closure and notice hashes survive the real game export.</summary>
+    private static void VerifyExportedNotices(string runtime, string game, bool published)
+    {
+        string source=Path.Combine(runtime,"Editor","ThirdPartyNotices");
+        string target=Path.Combine(game,"Editor","ThirdPartyNotices");
+        var notices=Directory.GetFiles(source,"*",SearchOption.AllDirectories)
+            .Select(path=>Path.GetRelativePath(source,path)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var copied=Directory.GetFiles(target,"*",SearchOption.AllDirectories)
+            .Select(path=>Path.GetRelativePath(target,path)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if(notices.Count==0 || !notices.SetEquals(copied) ||
+            notices.Any(relative=>!File.ReadAllBytes(Path.Combine(source,relative)).SequenceEqual(File.ReadAllBytes(Path.Combine(target,relative)))))
+            throw new Exception("Exported runtime notices were missing or changed");
+        if(!published) return;
+        using var deps=JsonDocument.Parse(File.ReadAllBytes(Path.Combine(runtime,"Editor","ProjectForge.Editor.deps.json")));
+        using var index=JsonDocument.Parse(File.ReadAllBytes(Path.Combine(target,"index.json")));
+        var expected=deps.RootElement.GetProperty("libraries").EnumerateObject()
+            .Where(item=>item.Value.GetProperty("type").GetString()!="project").Select(item=>item.Name).ToHashSet(StringComparer.Ordinal);
+        var actual=new HashSet<string>(StringComparer.Ordinal);
+        var referenced=new HashSet<string>(StringComparer.OrdinalIgnoreCase){"index.json"};
+        foreach(var package in index.RootElement.GetProperty("Packages").EnumerateArray())
+        {
+            if(!actual.Add(package.GetProperty("Package").GetString()+"/"+package.GetProperty("Version").GetString()))
+                throw new Exception("Duplicate package notice entry");
+            var files=package.GetProperty("Notices");
+            if(files.GetArrayLength()==0) throw new Exception("Published dependency lacks notices");
+            foreach(var file in files.EnumerateArray())
+            {
+                string relative=file.GetProperty("File").GetString()!.Replace('/',Path.DirectorySeparatorChar);
+                if(!notices.Contains(relative)) throw new Exception("Unknown indexed notice");
+                var hash=Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(Path.Combine(target,relative)))).ToLowerInvariant();
+                if(hash!=file.GetProperty("Sha256").GetString()) throw new Exception("Invalid notice hash");
+                referenced.Add(relative);
+            }
+        }
+        if(!actual.SetEquals(expected) || !referenced.SetEquals(notices))
+            throw new Exception("Notice index does not cover the published dependency closure");
+    }
+
     /// <summary>Edit a copied adventure through actual dialogs, F5/F6, then export from a different active scene.</summary>
     private async Task VerifyEditedAdventureExportAsync(DirectoryInfo root, string? publishedRuntime = null, string? exportParent = null)
     {
@@ -169,7 +208,10 @@ public partial class MainWindow
             Directory.CreateDirectory(Path.Combine(runtimeRoot,"Editor"));
             File.WriteAllText(Path.Combine(runtimeRoot,"Project Forge.exe"),"fixture");
             File.WriteAllText(Path.Combine(runtimeRoot,"Engine","forge_abi.dll"),"fixture");
-            File.WriteAllText(Path.Combine(runtimeRoot,"Engine","runtime-files.txt"),"");
+            var noticeFixture=Path.Combine(runtimeRoot,"Editor","ThirdPartyNotices","Fixture");
+            Directory.CreateDirectory(noticeFixture);
+            File.WriteAllText(Path.Combine(noticeFixture,"LICENSE.txt"),"Nested notice fixture");
+            File.WriteAllLines(Path.Combine(runtimeRoot,"Engine","runtime-files.txt"),["ThirdPartyNotices/Fixture/LICENSE.txt"]);
         }
         var parent=exportParent ?? Path.Combine(root.FullName,"Export");
         Directory.CreateDirectory(parent);
@@ -177,6 +219,7 @@ public partial class MainWindow
         catch(InvalidDataException) { }
         if(Directory.EnumerateFileSystemEntries(parent).Any()) throw new Exception("Invalid export left partial output");
         string exe=await ProjectService.ExportGameAsync(runtimeRoot,parent,project,active,main.SceneId);
+        VerifyExportedNotices(runtimeRoot,Path.GetDirectoryName(exe)!,publishedRuntime is not null);
         var data=Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj");
         var exported=await _projectService.OpenAsync(data);
         var levels=await _projectService.LoadSceneCatalogAsync(exported);
