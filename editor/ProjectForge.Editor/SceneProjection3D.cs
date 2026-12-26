@@ -66,13 +66,30 @@ internal sealed class SceneProjection3D
     /// <summary>Clip and project one triangle; returns null when fully outside the view.</summary>
     internal (Point[] Points,float Depth)? Triangle(Vector3 a,Vector3 b,Vector3 c)
     {
-        var polygon=new List<Vector3>{View(a),View(b),View(c)};
-        polygon=Clip(polygon,v=>v.Z-_near);polygon=Clip(polygon,v=>_far-v.Z);
-        polygon=Clip(polygon,v=>v.X+v.Z*_tanX);polygon=Clip(polygon,v=>v.Z*_tanX-v.X);
-        polygon=Clip(polygon,v=>v.Y+v.Z*_tanY);polygon=Clip(polygon,v=>v.Z*_tanY-v.Y);
-        if(polygon.Count<3)return null;
-        return (polygon.Select(v=>new Point(_width*.5*(1+Math.Clamp(v.X/(v.Z*_tanX),-1,1)),
-            _height*.5*(1-Math.Clamp(v.Y/(v.Z*_tanY),-1,1)))).ToArray(),polygon.Average(v=>v.Z));
+        a=View(a);b=View(b);c=View(c);
+        if(!Finite(a)||!Finite(b)||!Finite(c))return null;
+        int outsideA=OutsideMask(a),outsideB=OutsideMask(b),outsideC=OutsideMask(c);
+        // A shared outside plane rejects the triangle without allocating or clipping.
+        if((outsideA&outsideB&outsideC)!=0)return null;
+        if((outsideA|outsideB|outsideC)==0)
+            return ([Screen(a),Screen(b),Screen(c)],(float)(((double)a.Z+b.Z+c.Z)/3));
+
+        // A convex triangle normally gains at most one vertex per plane (3 + 6).
+        // Even alternating inside/outside signs can add at most floor(n/2) per plane:
+        // 3 -> 4 -> 6 -> 9 -> 13 -> 19 -> 28, so 32 also covers numerical degeneracies.
+        // Only the final visible screen polygon is allocated.
+        Span<Vector3> input=stackalloc Vector3[32],output=stackalloc Vector3[32];
+        input[0]=a;input[1]=b;input[2]=c;int count=3;
+        for(int plane=0;plane<6;plane++)
+        {
+            count=Clip(input[..count],output,plane);
+            if(count==0)return null;
+            var swap=input;input=output;output=swap;
+        }
+        if(count<3)return null;
+        var points=new Point[count];double depth=0;
+        for(int i=0;i<count;i++){points[i]=Screen(input[i]);depth+=input[i].Z;}
+        return (points,(float)(depth/count));
     }
 
     /// <summary>Clip and project one wire segment against the same six planes as solid faces.</summary>
@@ -112,18 +129,33 @@ internal sealed class SceneProjection3D
         var v=world-_eye;return new(Vector3.Dot(v,_right),Vector3.Dot(v,_up),Vector3.Dot(v,_forward));
     }
 
-    /// <summary>Sutherland-Hodgman clipping for one signed plane; no perspective divide on the near side.</summary>
-    private static List<Vector3> Clip(List<Vector3> input,Func<Vector3,float> distance)
+    /// <summary>Bit set for each plane excluding the vertex; the same signed distances feed clipping.</summary>
+    private int OutsideMask(Vector3 v)
     {
-        if(input.Count==0)return input;
-        var output=new List<Vector3>(input.Count+1);var last=input[^1];float old=distance(last);
+        float x=v.Z*_tanX,y=v.Z*_tanY;
+        return (!(v.Z-_near>=0)?1:0)|(!(_far-v.Z>=0)?2:0)|
+            (!(v.X+x>=0)?4:0)|(!(x-v.X>=0)?8:0)|
+            (!(v.Y+y>=0)?16:0)|(!(y-v.Y>=0)?32:0);
+    }
+
+    /// <summary>Signed distance to each of the six frustum planes, in the original clipping order.</summary>
+    private float Distance(Vector3 v,int plane)=>plane switch
+    {
+        0=>v.Z-_near,1=>_far-v.Z,2=>v.X+v.Z*_tanX,3=>v.Z*_tanX-v.X,
+        4=>v.Y+v.Z*_tanY,_=>v.Z*_tanY-v.Y
+    };
+
+    /// <summary>Sutherland-Hodgman clipping into a bounded caller-owned polygon, before perspective division.</summary>
+    private int Clip(ReadOnlySpan<Vector3> input,Span<Vector3> output,int plane)
+    {
+        int count=0;var last=input[^1];float old=Distance(last,plane);
         foreach(var next in input)
         {
-            float d=distance(next);bool inside=d>=0,previous=old>=0;
-            if(inside!=previous)output.Add(Vector3.Lerp(last,next,Math.Clamp(old/(old-d),0,1)));
-            if(inside)output.Add(next);
+            float d=Distance(next,plane);bool inside=d>=0,previous=old>=0;
+            if(inside!=previous)output[count++]=Vector3.Lerp(last,next,Math.Clamp(old/(old-d),0,1));
+            if(inside)output[count++]=next;
             last=next;old=d;
         }
-        return output;
+        return count;
     }
 }

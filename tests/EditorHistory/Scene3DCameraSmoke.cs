@@ -9,9 +9,85 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Check the optimized polygon against the former list-based six-plane algorithm.</summary>
+    private static void VerifySceneProjectionContract()
+    {
+        const double width=800,height=600;
+        var random=new Random(731);
+        int visible=0,rejected=0,clipped=0;
+        foreach(var camera in new[]{new SceneCamera3D(new(0,0,5),Vector3.Zero,60,1,10),
+            new SceneCamera3D(new(3,4,8),new(1,-2,0),75,.1f,30)})
+        {
+            var native=camera.Native();
+            var projection=new SceneProjection3D(native,width,height);
+            var forward=Vector3.Normalize(camera.Target-camera.Eye);
+            var right=Vector3.Normalize(Vector3.Cross(forward,Vector3.UnitY));
+            var up=Vector3.Cross(right,forward);
+            float tanY=MathF.Tan(native.VerticalFovDegrees*MathF.PI/360),tanX=tanY*(float)(width/height);
+            Vector3 View(Vector3 world){var v=world-camera.Eye;return new(Vector3.Dot(v,right),Vector3.Dot(v,up),Vector3.Dot(v,forward));}
+            Func<Vector3,float>[] planes=[v=>v.Z-native.NearPlane,v=>native.FarPlane-v.Z,
+                v=>v.X+v.Z*tanX,v=>v.Z*tanX-v.X,v=>v.Y+v.Z*tanY,v=>v.Z*tanY-v.Y];
+            (Point[] Points,float Depth)? Reference(Vector3 a,Vector3 b,Vector3 c)
+            {
+                var polygon=new List<Vector3>{View(a),View(b),View(c)};
+                foreach(var distance in planes)
+                {
+                    if(polygon.Count==0)return null;
+                    var output=new List<Vector3>(polygon.Count+1);var last=polygon[^1];float old=distance(last);
+                    foreach(var next in polygon)
+                    {
+                        float d=distance(next);bool inside=d>=0,previous=old>=0;
+                        if(inside!=previous)output.Add(Vector3.Lerp(last,next,Math.Clamp(old/(old-d),0,1)));
+                        if(inside)output.Add(next);
+                        last=next;old=d;
+                    }
+                    polygon=output;
+                }
+                if(polygon.Count<3)return null;
+                return (polygon.Select(v=>new Point(width*.5*(1+Math.Clamp(v.X/(v.Z*tanX),-1,1)),
+                    height*.5*(1-Math.Clamp(v.Y/(v.Z*tanY),-1,1)))).ToArray(),polygon.Average(v=>v.Z));
+            }
+            Vector3 Sample()=>camera.Eye+forward*(float)(random.NextDouble()*45-5)+
+                right*(float)(random.NextDouble()*60-30)+up*(float)(random.NextDouble()*60-30);
+            void Check(Vector3 a,Vector3 b,Vector3 c)
+            {
+                var expected=Reference(a,b,c);var actual=projection.Triangle(a,b,c);
+                if(expected.HasValue!=actual.HasValue)throw new Exception("3D optimized clipping visibility differs");
+                if(actual is not { } polygon){rejected++;return;}
+                var reference=expected!.Value;
+                if(polygon.Points.Length!=reference.Points.Length||Math.Abs(polygon.Depth-reference.Depth)>1e-5||
+                    !polygon.Points.Zip(reference.Points).All(p=>Math.Abs(p.First.X-p.Second.X)<1e-5&&Math.Abs(p.First.Y-p.Second.Y)<1e-5))
+                    throw new Exception("3D optimized projection changed depth, winding or points");
+                visible++;if(polygon.Points.Length!=3)clipped++;
+            }
+            for(int i=0;i<2000;i++)
+            {
+                var a=Sample();var b=Sample();var c=Sample();
+                Check(a,b,c);
+                // Small triangles exercise the fully visible and common-outside-plane fast paths.
+                Check(a,a+right*.05f,a+up*.08f);
+            }
+            // Exact near/far and side-plane boundaries, including coincident vertices.
+            foreach(float depth in new[]{native.NearPlane,native.FarPlane,1,2})
+            {
+                var center=camera.Eye+forward*depth;var edge=center+right*(depth*tanX);
+                Check(center,edge,center+up*(depth*tanY));
+                Check(edge,edge+right,edge-up);
+            }
+            var far=camera.Eye-forward*10;
+            for(int i=0;i<32;i++)projection.Triangle(far,far+right,far+up);
+            long allocated=GC.GetAllocatedBytesForCurrentThread();
+            for(int i=0;i<1024;i++)if(projection.Triangle(far,far+right,far+up) is not null)
+                throw new Exception("Behind-camera triangle");
+            if(GC.GetAllocatedBytesForCurrentThread()!=allocated)throw new Exception("Rejected triangles allocated clipping buffers");
+        }
+        if(visible<100||rejected<100||clipped<100)throw new Exception("Insufficient projection oracle coverage");
+    }
+
     /// <summary>Exercise camera validation and six-plane clipping, nested authoring, history and game framing.</summary>
     private async Task VerifyScene3DCameraAsync(DirectoryInfo root)
     {
+        VerifySceneProjectionContract();
         var p=new SceneCamera3D(new(0,0,5),Vector3.Zero,60,1,10);
         var projection=new SceneProjection3D(p.Native(),800,600);
         var clipped=projection.Triangle(new(-1,-1,3),new(1,-1,3),new(0,.1f,4.9f));
