@@ -29,8 +29,11 @@ bool verify_physics3d(ForgeEngineHandle engine)
 #if !defined(FORGE_EXPECT_JOLT)
     auto cylinder=box; cylinder.shape=FORGE_PHYSICS3D_CYLINDER;
     auto capsule=box;capsule.shape=FORGE_PHYSICS3D_CAPSULE;
+    ForgePhysics3DFilterDesc filter{sizeof(filter),7,255,0};
     return Forge_QueryPhysics3DGround(engine,0,&ground_query,&ground_hit)==FORGE_UNSUPPORTED && ground_hit.entity==123 &&
         Forge_AttachPhysicsBody3DConstrained(engine,0,0,&capsule,&motion,5)==FORGE_UNSUPPORTED &&
+        Forge_AttachPhysicsBody3DFiltered(engine,0,0,&capsule,&motion,5,&filter)==FORGE_UNSUPPORTED &&
+        Forge_AttachPhysicsBody3DFiltered(engine,0,0,nullptr,nullptr,0,nullptr)==FORGE_UNSUPPORTED &&
         Forge_AttachPhysicsBody3D(engine,0,0,&capsule)==FORGE_UNSUPPORTED &&
         Forge_AttachPhysicsBody3DWithMotion(engine,0,0,&capsule,&motion)==FORGE_UNSUPPORTED &&
         Forge_AttachPhysicsBody3D(engine,0,0,&cylinder)==FORGE_UNSUPPORTED &&
@@ -304,6 +307,59 @@ bool verify_physics3d(ForgeEngineHandle engine)
     if (Forge_GetPhysicsBody3DState(engine,world,sphere,&state)!=FORGE_BUFFER_TOO_SMALL || state.position_y!=previous.position_y)
         return false;
     state.struct_size=sizeof(state);
+    // ABI 1.27: filter rejects invalid descriptors without partial publication.
+    ForgeWorldHandle filtered_world{};
+    ForgeWorldConfig filter_config{sizeof(filter_config),FORGE_WORLD_KIND_3D,1.0/60.0,4,1,0};
+    ForgeEntityHandle filtered_floor{}, accepted{}, rejected{}, rejected_reverse{};
+    auto filter_floor_desc=box;filter_floor_desc.motion=FORGE_PHYSICS_STATIC;filter_floor_desc.shape=FORGE_PHYSICS3D_BOX;
+    filter_floor_desc.half_x=4;filter_floor_desc.half_y=.5f;filter_floor_desc.half_z=4;
+    auto filter_body_desc=box;filter_body_desc.shape=FORGE_PHYSICS3D_BOX;
+    filter_body_desc.half_x=.5f;filter_body_desc.half_y=.5f;filter_body_desc.half_z=.5f;
+    ForgePhysics3DMotionDesc rest{sizeof(rest),0,0,0,.05f,.05f};
+    ForgePhysics3DFilterDesc floor_filter{sizeof(floor_filter),7,1U<<2,0};
+    ForgePhysics3DFilterDesc body_filter{sizeof(body_filter),2,1U<<7,0};
+    auto invalid_filter=body_filter;invalid_filter.collision_layer=8;
+    auto large_mask=body_filter;large_mask.collision_mask=256;
+    auto reserved_filter=body_filter;reserved_filter.reserved=1;
+    auto small_filter=body_filter;small_filter.struct_size=4;
+    auto zero_mask=body_filter;zero_mask.collision_mask=0;
+    auto reverse_filter=body_filter;reverse_filter.collision_layer=1;
+    ForgeTransform3D filtered_pose{sizeof(filtered_pose),0,-3,1.05,0,0,0,0,1,1,1};
+    if(Forge_CreateWorld(engine,&filter_config,&filtered_world)!=FORGE_OK||
+        Forge_EnablePhysics3D(engine,filtered_world,&gravity)!=FORGE_OK||
+        Forge_CreateEntity3D(engine,filtered_world,nullptr,&floor_pose,&filtered_floor)!=FORGE_OK||
+        Forge_CreateEntity3D(engine,filtered_world,nullptr,&filtered_pose,&accepted)!=FORGE_OK||
+        Forge_AttachPhysicsBody3DFiltered(engine,filtered_world,filtered_floor,&filter_floor_desc,&rest,0,&floor_filter)!=FORGE_OK||
+        Forge_AttachPhysicsBody3DFiltered(engine,filtered_world,accepted,&filter_body_desc,&rest,0,nullptr)!=FORGE_INVALID_ARGUMENT||
+        Forge_AttachPhysicsBody3DFiltered(engine,filtered_world,accepted,&filter_body_desc,nullptr,0,&body_filter)!=FORGE_INVALID_ARGUMENT||
+        Forge_AttachPhysicsBody3DFiltered(engine,filtered_world,accepted,&filter_body_desc,&rest,0,&small_filter)!=FORGE_BUFFER_TOO_SMALL||
+        Forge_AttachPhysicsBody3DFiltered(engine,filtered_world,accepted,&filter_body_desc,&rest,0,&invalid_filter)!=FORGE_INVALID_ARGUMENT||
+        Forge_AttachPhysicsBody3DFiltered(engine,filtered_world,accepted,&filter_body_desc,&rest,0,&large_mask)!=FORGE_INVALID_ARGUMENT||
+        Forge_AttachPhysicsBody3DFiltered(engine,filtered_world,accepted,&filter_body_desc,&rest,0,&reserved_filter)!=FORGE_INVALID_ARGUMENT||
+        Forge_GetPhysicsBody3DState(engine,filtered_world,accepted,&state)!=FORGE_NOT_FOUND||
+        Forge_AttachPhysicsBody3DFiltered(engine,filtered_world,accepted,&filter_body_desc,&rest,7,&body_filter)!=FORGE_OK||
+        Forge_AttachPhysicsBody3DFiltered(engine,filtered_world,accepted,&filter_body_desc,&rest,0,&body_filter)!=FORGE_CONFLICT) return false;
+    filtered_pose.position_x=0;
+    if(Forge_CreateEntity3D(engine,filtered_world,nullptr,&filtered_pose,&rejected)!=FORGE_OK||
+        Forge_AttachPhysicsBody3DFiltered(engine,filtered_world,rejected,&filter_body_desc,&rest,0,&zero_mask)!=FORGE_OK) return false;
+    filtered_pose.position_x=3;
+    if(Forge_CreateEntity3D(engine,filtered_world,nullptr,&filtered_pose,&rejected_reverse)!=FORGE_OK||
+        Forge_AttachPhysicsBody3DFiltered(engine,filtered_world,rejected_reverse,&filter_body_desc,&rest,0,&reverse_filter)!=FORGE_OK) return false;
+    ForgePhysics3DGroundQuery filter_ground{sizeof(filter_ground),1,accepted,.7f,.5f};
+    ground_hit.struct_size=sizeof(ground_hit);
+    if(Forge_QueryPhysics3DGround(engine,filtered_world,&filter_ground,&ground_hit)!=FORGE_OK||ground_hit.entity!=filtered_floor) return false;
+    filter_ground.source_entity=rejected;
+    if(Forge_QueryPhysics3DGround(engine,filtered_world,&filter_ground,&ground_hit)!=FORGE_OK||ground_hit.hit) return false;
+    ForgePhysics3DSegmentQuery filter_ray{sizeof(filter_ray),2,0,0,4,0,0,-1,0};
+    segment_hit.struct_size=sizeof(segment_hit);
+    if(Forge_QueryPhysics3DSegment(engine,filtered_world,&filter_ray,&segment_hit)!=FORGE_OK||segment_hit.entity!=rejected) return false;
+    for(int tick=0;tick<90;++tick) if(Forge_UpdateWorld(engine,filtered_world,1.0/60.0,&frame)!=FORGE_OK) return false;
+    if(Forge_GetPhysicsBody3DState(engine,filtered_world,accepted,&state)!=FORGE_OK||std::abs(state.position_y-.5f)>.07f||
+        Forge_GetPhysicsBody3DState(engine,filtered_world,rejected,&state)!=FORGE_OK||state.position_y>=-1||
+        Forge_GetPhysicsBody3DState(engine,filtered_world,rejected_reverse,&state)!=FORGE_OK||state.position_y>=-1||
+        Forge_GetPhysicsBody3DContacts(engine,filtered_world,filtered_floor,FORGE_CONTACT3D_ACTIVE,contact_hits.data(),4,&contact_count)!=FORGE_OK||
+        contact_count!=1||contact_hits[0]!=accepted||Forge_DestroyWorld(engine,filtered_world)!=FORGE_OK) return false;
+
     // A coordinate overflow faults synchronization without publishing a partial pose.
     ForgeTransform3D edge_pose{sizeof(edge_pose),0,99.9,0,0,0,0,0,1,1,1};
     ForgeEntityHandle edge{};
@@ -896,7 +952,7 @@ int main()
     }
 
     if (version.struct_size != sizeof(ForgeApiVersion) ||
-        version.abi_major != 1 || version.abi_minor != 26 ||
+        version.abi_major != 1 || version.abi_minor != 27 ||
         version.engine_major != 0 || version.engine_minor != 1 || version.engine_patch != 0)
     {
         std::cerr << "Forge_GetApiVersion returned unexpected version fields.\n";

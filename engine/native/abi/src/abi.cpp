@@ -225,7 +225,7 @@ extern "C" ForgeResult FORGE_CALL Forge_GetApiVersion(ForgeApiVersion* out_versi
     const ForgeApiVersion version{
         static_cast<std::uint32_t>(sizeof(ForgeApiVersion)),
         1,
-        26,
+        27,
         FORGE_ENGINE_VERSION_MAJOR,
         FORGE_ENGINE_VERSION_MINOR,
         FORGE_ENGINE_VERSION_PATCH
@@ -1448,10 +1448,11 @@ extern "C" ForgeResult FORGE_CALL Forge_EnablePhysics3D(
 #endif
 }
 
-// Share validation and creation between the 1.17, 1.18 and 1.24 attach entrypoints.
+// Share validation and creation between all additive Physics3D attach entrypoints.
 static ForgeResult attach_physics_body3d(
     ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity,
-    const ForgePhysics3DBodyDesc* description, const ForgePhysics3DMotionDesc* motion, uint32_t rotation_locks=0) {
+    const ForgePhysics3DBodyDesc* description, const ForgePhysics3DMotionDesc* motion, uint32_t rotation_locks=0,
+    uint32_t collision_layer=0, uint32_t collision_mask=255) {
 #if defined(FORGE_PHYSICS_HAS_JOLT)
     using namespace forge::physics3d;
     if (!description) return physics3d_error(FORGE_INVALID_ARGUMENT,"Physics3D: body description is null.");
@@ -1483,6 +1484,7 @@ static ForgeResult attach_physics_body3d(
         body.density=description->density; body.friction=description->friction;
         body.restitution=description->restitution; body.gravity_factor=description->gravity_factor;
         body.rotation_locks=rotation_locks;
+        body.collision_layer=collision_layer; body.collision_mask=collision_mask;
         if (motion) {
             body.angular_velocity={motion->angular_velocity_x,motion->angular_velocity_y,motion->angular_velocity_z};
             body.linear_damping=motion->linear_damping; body.angular_damping=motion->angular_damping;
@@ -1494,7 +1496,7 @@ static ForgeResult attach_physics_body3d(
         return FORGE_OK;
     });
 #else
-    return unsupported_physics3d(engine,world,entity,description,motion,rotation_locks);
+    return unsupported_physics3d(engine,world,entity,description,motion,rotation_locks,collision_layer,collision_mask);
 #endif
 }
 
@@ -1521,6 +1523,21 @@ extern "C" ForgeResult FORGE_CALL Forge_AttachPhysicsBody3DConstrained(
     return attach_physics_body3d(engine,world,entity,description,motion,rotation_locks);
 #else
     return unsupported_physics3d(engine,world,entity,description,motion,rotation_locks);
+#endif
+}
+
+extern "C" ForgeResult FORGE_CALL Forge_AttachPhysicsBody3DFiltered(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity,
+    const ForgePhysics3DBodyDesc* description, const ForgePhysics3DMotionDesc* motion, uint32_t rotation_locks,
+    const ForgePhysics3DFilterDesc* filter) {
+#if defined(FORGE_PHYSICS_HAS_JOLT)
+    if (!motion || !filter) return physics3d_error(FORGE_INVALID_ARGUMENT,"Physics3D: motion or filter description is null.");
+    if (filter->struct_size<sizeof(*filter)) return physics3d_error(FORGE_BUFFER_TOO_SMALL,"Physics3D: filter description is undersized.");
+    if (filter->reserved || filter->collision_layer>7 || filter->collision_mask>255)
+        return physics3d_error(FORGE_INVALID_ARGUMENT,"Physics3D: invalid collision layer, mask or reserved field.");
+    return attach_physics_body3d(engine,world,entity,description,motion,rotation_locks,filter->collision_layer,filter->collision_mask);
+#else
+    return unsupported_physics3d(engine,world,entity,description,motion,rotation_locks,filter);
 #endif
 }
 
