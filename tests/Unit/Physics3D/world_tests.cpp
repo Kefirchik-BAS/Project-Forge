@@ -89,6 +89,60 @@ int main() {
     invalid_layer=allowed_desc;invalid_layer.collision_mask=256;
     require(!filtered.create(invalid_layer),"invalid category mask rejected");
 
+    // A real Jolt static trigger reports separate transitions and never responds as a solid.
+    World triggers;
+    auto trigger=ground();trigger.sensor=true;trigger.position={0,2,0};trigger.half_extent={4,.3f,2};
+    trigger.collision_layer=7;trigger.collision_mask=1U<<2;
+    const auto volume=triggers.create(trigger);
+    const auto trigger_floor=triggers.create(ground());
+    auto passing=box({-2,3.05f,0});passing.collision_layer=2;
+    const auto entrant=triggers.create(passing);
+    auto rejected=passing;rejected.position={2,3.05f,0};rejected.collision_mask=1;
+    const auto excluded=triggers.create(rejected);
+    auto reverse=passing;reverse.position={0,3.05f,0};reverse.collision_layer=1;
+    const auto reverse_excluded=triggers.create(reverse);
+    auto dynamic_sensor=passing;dynamic_sensor.sensor=true;
+    require(volume&&trigger_floor&&entrant&&excluded&&reverse_excluded&&!triggers.create(dynamic_sensor),"static-only sensor flag");
+    std::vector<BodyId> trigger_pairs{999};
+    require(triggers.sensor_contacts(volume,ContactSet::Active,trigger_pairs)&&trigger_pairs.empty(),"initial trigger snapshot empty");
+    GroundHit trigger_support;SegmentHit trigger_ray;
+    require(triggers.query_ground({entrant,.7f,.5f,1},trigger_support)&&!trigger_support.body,
+        "sensor cannot support character");
+    require(!triggers.query_ground({volume,.7f,.5f,1},trigger_support)&&!trigger_support.body,"sensor source has no support");
+    require(triggers.query_segment({{0,3,0},{0,-1,0},1,0},trigger_ray)&&trigger_ray.body==trigger_floor,
+        "solid ray passes sensor to actual floor");
+    require(triggers.query_sphere_overlap({{0,2,0},.2f,1,0},trigger_pairs)&&trigger_pairs.empty(),
+        "solid overlap excludes trigger volume");
+    unsigned entered=0,ended=0;bool saw_active=false;
+    for(unsigned tick=0;tick<150;++tick) {
+        advance(triggers,1);
+        require(triggers.sensor_contacts(volume,ContactSet::Began,trigger_pairs),"trigger enter snapshot");
+        if(!trigger_pairs.empty()) { require(trigger_pairs==std::vector<BodyId>{entrant},"mutual category filtering");++entered;
+            require(triggers.sensor_contacts(entrant,ContactSet::Began,trigger_pairs)&&trigger_pairs==std::vector<BodyId>{volume},"symmetric enter"); }
+        require(triggers.sensor_contacts(volume,ContactSet::Active,trigger_pairs),"trigger active snapshot");
+        if(!trigger_pairs.empty()) { require(trigger_pairs==std::vector<BodyId>{entrant},"only accepted body inside");saw_active=true;
+            require(triggers.contacts(entrant,ContactSet::Active,trigger_pairs)&&trigger_pairs.empty()&&
+                triggers.last_step_contacts(entrant,trigger_pairs)&&trigger_pairs.empty(),"dynamic side solid contacts exclude sensor"); }
+        require(triggers.sensor_contacts(volume,ContactSet::Ended,trigger_pairs),"trigger exit snapshot");
+        if(!trigger_pairs.empty()) { require(trigger_pairs==std::vector<BodyId>{entrant},"matching exit");++ended; }
+        require(triggers.last_step_contacts(volume,trigger_pairs)&&trigger_pairs.empty()&&
+            triggers.contacts(volume,ContactSet::Active,trigger_pairs)&&trigger_pairs.empty(),"solid contacts never include sensors");
+    }
+    require(entered==1&&ended==1&&saw_active&&near(triggers.state(entrant)->position.y,.5f,.07f)&&
+        near(triggers.state(excluded)->position.y,.5f,.07f)&&near(triggers.state(reverse_excluded)->position.y,.5f,.07f),"trigger enter/exit exactly once; all bodies rest on real floor");
+    require(triggers.contacts(entrant,ContactSet::Active,trigger_pairs)&&trigger_pairs==std::vector<BodyId>{trigger_floor},"solid floor contact retained");
+    World sleeping_trigger;
+    trigger.position={0,.5f,0};trigger.half_extent={2,.5f,2};trigger.collision_mask=255;
+    const auto sleep_volume=sleeping_trigger.create(trigger);
+    const auto sleep_floor=sleeping_trigger.create(ground());
+    const auto sleeper=sleeping_trigger.create(box({0,1.2f,0}));
+    require(sleep_volume&&sleep_floor&&sleeper,"sleep trigger setup");advance(sleeping_trigger,300);
+    require(sleeping_trigger.sensor_contacts(sleeper,ContactSet::Active,trigger_pairs)&&trigger_pairs==std::vector<BodyId>{sleep_volume}&&
+        sleeping_trigger.sensor_contacts(sleeper,ContactSet::Ended,trigger_pairs)&&trigger_pairs.empty(),"sleep does not generate false sensor exit");
+    require(sleeping_trigger.destroy(sleep_volume)&&sleeping_trigger.sensor_contacts(sleeper,ContactSet::Active,trigger_pairs)&&trigger_pairs.empty(),
+        "destroy sensor purges all pairs");
+    trigger_pairs={999};require(!sleeping_trigger.sensor_contacts(sleep_volume,ContactSet::Active,trigger_pairs)&&trigger_pairs==std::vector<BodyId>{999},"stale trigger output untouched");
+
     // Contacts refer to the last completed Jolt solve, not a geometric overlap or durable sleep pair.
     World contact_world;
     const auto contact_floor=contact_world.create(ground());
