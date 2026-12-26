@@ -694,6 +694,11 @@
             </StackPanel>
           </Grid>
           <Button x:Name="ApplyTransformButton" Content="{DynamicResource ButtonApplyTransform}" IsEnabled="False" Click="OnApplyTransformClick" />
+          <WrapPanel Orientation="Horizontal">
+            <Button x:Name="TransformCopyButton" Content="{DynamicResource InspectorTransformCopy}" ToolTip.Tip="{DynamicResource InspectorTransformCopyHelp}" IsEnabled="False" Margin="0,0,4,4" Click="OnCopyInspectorTransformClick"/>
+            <Button x:Name="TransformPasteButton" Content="{DynamicResource InspectorTransformPaste}" ToolTip.Tip="{DynamicResource InspectorTransformPasteHelp}" IsEnabled="False" Margin="0,0,4,4" Click="OnPasteInspectorTransformClick"/>
+            <Button x:Name="TransformResetButton" Content="{DynamicResource InspectorTransformReset}" ToolTip.Tip="{DynamicResource InspectorTransformResetHelp}" IsEnabled="False" Margin="0,0,4,4" Click="OnResetInspectorTransformClick"/>
+          </WrapPanel>
           </StackPanel></Expander></Border>
           <Border Classes="card" Padding="12"><Expander IsExpanded="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Tag="HeadingSpriteAssets" ToolTip.Tip="{DynamicResource HelpHeadingSpriteAssets}"><Expander.Header><StackPanel Orientation="Horizontal" Spacing="8"><PathIcon Width="16" Height="16" Data="M3,4 L21,4 21,20 3,20 Z M4,17 L10,10 14,15 17,12 21,17"/><TextBlock Text="{DynamicResource HeadingSpriteAssets}" VerticalAlignment="Center"/><Button Content="?" Padding="5,1" Tag="HeadingSpriteAssets" Click="OnInspectorHelpClick" ToolTip.Tip="{DynamicResource HelpHeadingSpriteAssets}" AutomationProperties.Name="{DynamicResource HelpTitle}"/></StackPanel></Expander.Header><StackPanel Spacing="7">
           <TextBlock x:Name="SelectedSpriteAssetText" Text="{DynamicResource NoSpriteAssigned}" TextWrapping="Wrap" FontSize="11" Foreground="#B3BAC9"/>

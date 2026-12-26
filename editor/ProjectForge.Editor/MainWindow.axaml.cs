@@ -753,33 +753,13 @@ public partial class MainWindow : Window
     /// </summary>
     private void OnApplyTransformClick(object? sender, RoutedEventArgs e)
     {
-        if (ProtectedSelection()) return;
-        if (_currentScene is null || !_selectedEntityId.HasValue)
-        {
-            SetStatus("Select an object before editing its transform.");
-            return;
-        }
-
+        if (!TryInspectorTransformTarget(true, out _, out _, out var identity)) return;
         if (!TryReadTransformInputs(out var transform))
         {
-            SetStatus("Enter valid numeric transform values. Scale must be greater than zero and at most 10.");
+            SetStatus(EditorLocalization.Get("InspectorTransformInvalid"));
             return;
         }
-
-        var selectedId = _selectedEntityId.Value;
-        RememberScene();
-        _currentScene = _currentScene with
-        {
-            Entities = _currentScene.Entities
-                .Select(entity => entity.Id == selectedId
-                    ? ForgeSceneTransform2D.Write(entity, transform)
-                    : entity)
-                .ToArray()
-        };
-
-        RefreshHierarchy(selectedId);
-        Log($"Updated 2D transform for object {selectedId}.");
-        SetStatus("Transform updated. Save the project to persist the change.");
+        ApplyInspectorTransform(identity, transform, InspectorTransformPart.All);
     }
 
     /// <summary>
@@ -1299,15 +1279,8 @@ public partial class MainWindow : Window
             return false;
         }
 
-        if (!double.IsFinite(x) || !double.IsFinite(y) || Math.Abs(x) > 10000 || Math.Abs(y) > 10000 ||
-            !double.IsFinite(rotation) || !double.IsFinite(scaleX) || !double.IsFinite(scaleY) ||
-            scaleX <= 0 || scaleY <= 0 || scaleX > 10 || scaleY > 10)
-        {
-            return false;
-        }
-
         transform = new ForgeTransform2D(x, y, rotation, scaleX, scaleY);
-        return true;
+        return IsInspectorTransformValid(transform);
     }
 
     /// <summary>
@@ -1334,6 +1307,7 @@ public partial class MainWindow : Window
         TransformScaleXInput.IsEnabled = enabled;
         TransformScaleYInput.IsEnabled = enabled;
         ApplyTransformButton.IsEnabled = enabled;
+        RefreshInspectorTransformActions(enabled);
     }
 
     /// <summary>

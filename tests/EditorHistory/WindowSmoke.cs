@@ -1,3 +1,4 @@
+using System.Globalization;
 using Avalonia.Input;
 using Avalonia.VisualTree;
 using Avalonia.LogicalTree;
@@ -4811,6 +4812,116 @@ public partial class MainWindow
         RefreshHierarchy(copy);
     }
 
+    /// <summary>Exercise real transform copy/paste/reset menus in isolated scenes, including precision, undo, guards and project boundaries.</summary>
+    private async Task VerifyInspectorTransformToolsAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Transform tools");
+        await ShowProjectAsync(project);
+        void SetPose(ForgeTransform2D pose)
+        {
+            TransformXInput.Text = pose.PositionX.ToString("R", CultureInfo.InvariantCulture);
+            TransformYInput.Text = pose.PositionY.ToString("R", CultureInfo.InvariantCulture);
+            TransformRotationInput.Text = pose.RotationDegrees.ToString("R", CultureInfo.InvariantCulture);
+            TransformScaleXInput.Text = pose.ScaleX.ToString("R", CultureInfo.InvariantCulture);
+            TransformScaleYInput.Text = pose.ScaleY.ToString("R", CultureInfo.InvariantCulture);
+            ApplyTransformButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        }
+        ForgeSceneEntity Entity(Guid id) => _currentScene!.Entities.Single(e => e.Id == id);
+        ForgeTransform2D Pose(Guid id) => ForgeSceneTransform2D.Read(Entity(id));
+        async Task Action(bool reset, InspectorTransformPart part)
+        {
+            var menu = BuildInspectorTransformMenu(reset) ?? throw new Exception("Transform menu not available");
+            menu.Open(reset ? TransformResetButton : TransformPasteButton);
+            await Task.Delay(30);
+            if (!menu.IsOpen || menu.Items.Count != 4) throw new Exception("Transform menu did not open");
+            menu.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, part)).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            menu.Close();
+        }
+        var copied = new ForgeTransform2D(123.456789, -34.567891, 17.123456, 1.234567, 0.7654321);
+        var target = new ForgeTransform2D(-90.1234, 45.6789, -35.6543, 0.8, 1.2);
+        OnAddObjectClick(this, new RoutedEventArgs());
+        Guid sourceId = _selectedEntityId!.Value;
+        SetPose(copied);
+        OnAddObjectClick(this, new RoutedEventArgs());
+        Guid targetId = _selectedEntityId!.Value;
+        SetPose(target);
+        // Retain a real unrelated component and entity metadata when changing the transform.
+        var presentation = SceneSpritePresentation.Default with { OpacityPercent = 72 };
+        _currentScene = _currentScene! with { Entities = _currentScene!.Entities.Select(e => e.Id == targetId ? presentation.Write(e) : e).ToArray() };
+        RefreshHierarchy(targetId);
+        if (!await SaveCurrentAsync()) throw new Exception("Transform fixture save");
+        ResetHistory();
+        RefreshHierarchy(sourceId);
+        var baseline = _currentScene!;
+        var source = Entity(sourceId);
+        var targetBefore = Entity(targetId);
+        // An unapplied field edit and a rounded display cannot change the copied value.
+        TransformXInput.Text = "9999";
+        TransformCopyButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (_inspectorTransformClipboard?.Value != copied || UndoMenu.IsEnabled || !ReferenceEquals(baseline, _currentScene))
+            throw new Exception("Copy uses authored precision and is not an edit");
+        RefreshHierarchy(targetId);
+        await Action(false, InspectorTransformPart.Rotation);
+        var rotated = target with { RotationDegrees = copied.RotationDegrees };
+        if (Pose(targetId) != rotated || Entity(sourceId) != source || SceneSpritePresentation.Read(Entity(targetId)) != presentation ||
+            Entity(targetId).Name != targetBefore.Name || Entity(targetId).Id != targetId || !UndoMenu.IsEnabled)
+            throw new Exception("Partial paste changed unrelated fields");
+        MoveHistory(false);
+        if (!ReferenceEquals(baseline, _currentScene) || UndoMenu.IsEnabled || !RedoMenu.IsEnabled) throw new Exception("Paste undo grouping");
+        MoveHistory(true);
+        if (Pose(targetId) != rotated) throw new Exception("Paste redo");
+        var afterRotate = _currentScene;
+        await Action(true, InspectorTransformPart.Scale);
+        var unit = rotated with { ScaleX = 1, ScaleY = 1 };
+        if (Pose(targetId) != unit) throw new Exception("Reset selected fields");
+        MoveHistory(false);
+        if (!ReferenceEquals(afterRotate, _currentScene)) throw new Exception("Reset undo grouping");
+        await Action(false, InspectorTransformPart.All);
+        if (Pose(targetId) != copied || SceneSpritePresentation.Read(Entity(targetId)) != presentation) throw new Exception("Full pose paste");
+        var full = _currentScene;
+        await Action(false, InspectorTransformPart.All);
+        if (!ReferenceEquals(full, _currentScene)) throw new Exception("Identical paste must not create a scene");
+        MoveHistory(false);
+        if (!ReferenceEquals(afterRotate, _currentScene)) throw new Exception("Identical paste must not record undo");
+        MoveHistory(true);
+        var stale = BuildInspectorTransformMenu(true)!;
+        RefreshHierarchy(sourceId);
+        stale.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, InspectorTransformPart.All)).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        if (!ReferenceEquals(full, _currentScene)) throw new Exception("Stale transform menu targeted a different object");
+        RefreshHierarchy(targetId);
+        OnViewStateClick(LockButton, new RoutedEventArgs());
+        if (!TransformCopyButton.IsEnabled || TransformPasteButton.IsEnabled || TransformResetButton.IsEnabled ||
+            BuildInspectorTransformMenu(true) is not null || BuildInspectorTransformMenu(false) is not null || !ReferenceEquals(full, _currentScene))
+            throw new Exception("Locked transform write was available");
+        OnViewStateClick(UnlockAll, new RoutedEventArgs());
+        RefreshHierarchy(selectionIds: [sourceId, targetId]);
+        if (TransformCopyButton.IsEnabled || TransformPasteButton.IsEnabled || TransformResetButton.IsEnabled || BuildInspectorTransformMenu(true) is not null)
+            throw new Exception("Group must not silently edit one member");
+        RefreshHierarchy(targetId);
+        TransformScaleXInput.Text = "NaN";
+        ApplyTransformButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (!ReferenceEquals(full, _currentScene)) throw new Exception("Invalid typed transform was applied");
+        await Action(true, InspectorTransformPart.All);
+        if (Pose(targetId) != ForgeTransform2D.Default || SceneSpritePresentation.Read(Entity(targetId)) != presentation)
+            throw new Exception("Reset whole transform");
+        MoveHistory(false);
+        if (!ReferenceEquals(full, _currentScene) || !await SaveCurrentAsync()) throw new Exception("Full reset undo/save");
+        // A project-scoped value survives scene changes, but never crosses project opening.
+        if (!await SwitchSceneAsync(() => _projectService.CreateSceneAsync(project, "Transform second"))) throw new Exception("Transform second scene");
+        OnAddObjectClick(this, new RoutedEventArgs());
+        var secondId = _selectedEntityId!.Value;
+        var secondPose = Pose(secondId);
+        await Action(false, InspectorTransformPart.Position);
+        if (Pose(secondId) != (secondPose with { PositionX = copied.PositionX, PositionY = copied.PositionY }) || !await SaveCurrentAsync())
+            throw new Exception("Same-project pose buffer");
+        var other = await _projectService.CreateAsync(root.FullName, "Transform other project");
+        await ShowProjectAsync(other);
+        OnAddObjectClick(this, new RoutedEventArgs());
+        if (_inspectorTransformClipboard is not null || TransformPasteButton.IsEnabled || BuildInspectorTransformMenu(false) is not null)
+            throw new Exception("Transform buffer crossed project boundaries");
+        if (!await SaveCurrentAsync()) throw new Exception("Other project save");
+    }
+
     /// <summary>Verify the real favorite editor, intersecting filters, optional cards and unchanged scene/history.</summary>
     private async Task VerifyInspectorFavoritesAsync()
     {
@@ -6087,6 +6198,7 @@ public partial class MainWindow
                 return;
             }
             CaptureEditorView("home");
+            await VerifyInspectorTransformToolsAsync(root);
             var project = await _projectService.CreateAsync(root.FullName, "Тест предпросмотра");
             await ShowProjectAsync(project);
             var initial = _currentScene!.Entities.Length;
