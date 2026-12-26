@@ -552,7 +552,7 @@ public partial class MainWindow : Window
             if (AdvanceRuntimeLevel()) return;
             if (_runtimePreview?.IsVisible == true)
             {
-                _runtimePreview.Render(_runtimeService.CaptureSnapshot(), update.StepsExecuted / 60.0);
+                _runtimePreview.Render(_runtimeService.CaptureSnapshot(), update.StepsExecuted / 60.0, frameTick: true);
             }
             _runtimeFrameCount++;
             _runtimeFixedStepCount += update.StepsExecuted;

@@ -146,6 +146,7 @@ internal sealed partial class RuntimePreviewWindow : Window
     private bool _nativeRendererActive;
     private readonly ProjectBitmapCache _bitmapCache;
     private readonly SpriteTintCache _spriteTints = new();
+    private readonly PreviewSpriteVisualPool _spriteVisuals = new();
     private IReadOnlyList<RuntimeEntitySnapshot> _lastSnapshot = Array.Empty<RuntimeEntitySnapshot>();
     private double _cameraZoom = 1.0;
     private Point _cameraOffset = new(0, 0);
@@ -412,13 +413,13 @@ internal sealed partial class RuntimePreviewWindow : Window
     /// <summary>
     /// Draws a frame from Transform2D and Sprite2D values read directly from the native ECS World.
     /// </summary>
-    public void Render(IReadOnlyList<RuntimeEntitySnapshot> entities, double cameraSeconds = 0)
+    public void Render(IReadOnlyList<RuntimeEntitySnapshot> entities, double cameraSeconds = 0, bool frameTick = false)
     {
         RefreshScene3D();
         RefreshLogicDebugger();
         RefreshScriptDebugger();
         _authoredHud.SetDocument(_runtimeService.Hud);
-        _metrics.Frame(_runtimeService.Hud, _paused || IsNativeRendererVisible);
+        _metrics.Frame(_runtimeService.Hud, _paused || _runtimeService.GameEnded || IsNativeRendererVisible, frameTick);
         _authoredHud.RefreshValues();
         _authoredHud.RefreshVisibility();
         _authoredHud.IsVisible = _nativeHost?.IsVisible != true;
@@ -443,6 +444,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         }
 
         _canvas.Children.Clear();
+        _spriteVisuals.BeginFrame();
         _spriteTints.BeginFrame();
         if (_scene3DPreview is null && !_gameMode) DrawGrid();
         if (_runtimeService.TileMap.HasBackground)
@@ -452,6 +454,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         {
             if (_runtimeService.ShouldDrawRuntimeSprite(entity)) DrawEntity(entity);
         }
+        _spriteVisuals.EndFrame();
         DrawParticles();
         if (_runtimeService.TileMap.HasForeground)
             _canvas.Children.Add(new TileMapCanvas(_runtimeService.TileMap,CameraCenter,_cameraZoom,GetBitmap,true)
@@ -689,53 +692,12 @@ internal sealed partial class RuntimePreviewWindow : Window
         var width = Math.Clamp(size.Width * transform.ScaleX * _cameraZoom, 8, 640);
         var height = Math.Clamp(size.Height * transform.ScaleY * _cameraZoom, 8, 640);
 
-        Control content = bitmap is null
-            ? new Viewbox
-            {
-                Stretch = Stretch.Uniform,
-                StretchDirection = StretchDirection.DownOnly,
-                Margin = new Thickness(2),
-                Child = new TextBlock
-                {
-                    Text = tintUnavailable ? EditorLocalization.Get("SpriteTintUnavailable") :
-                        entity.SpriteAssetPath is null ? entity.Name : EditorLocalization.Get("PreviewMissingSprite"),
-                    Foreground = Brushes.White,
-                    FontSize = 11,
-                    MaxWidth = Math.Max(64, width - 6),
-                    TextAlignment = TextAlignment.Center,
-                    TextWrapping = TextWrapping.Wrap
-                }
-            }
-            : new Image
-            {
-                Source = SceneSpriteRegion.Image(bitmap,entity.Region),
-                RenderTransform = appearance.ImageMirror(),
-                RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative),
-                // The base dimensions already preserve the asset ratio; authored X/Y scale may differ.
-                Stretch = Stretch.Fill,
-                Margin = new Thickness(0),
-                IsHitTestVisible = false
-            };
-
-        if (content is Image image) appearance.ApplyBlend(image);
-        var marker = new Border
-        {
-            Width = width,
-            Height = height,
-            Background = bitmap is not null ? Brushes.Transparent : new SolidColorBrush(Color.Parse("#416074")),
-            BorderBrush = new SolidColorBrush(Color.Parse("#9AC1CD")),
-            BorderThickness = bitmap is not null ? new Thickness(0) : new Thickness(1),
-            CornerRadius = bitmap is not null ? new CornerRadius(0) : new CornerRadius(3),
-            Opacity = appearance.Opacity,
-            RenderTransform = new RotateTransform(transform.RotationDegrees),
-            RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative),
-            Child = content,
-            Tag = entity.Id,
-            IsHitTestVisible = false
-        };
-
-        Canvas.SetLeft(marker, _canvas.Bounds.Width / 2 + _cameraOffset.X + position.X * _cameraZoom - width / 2);
-        Canvas.SetTop(marker, _canvas.Bounds.Height / 2 + _cameraOffset.Y + position.Y * _cameraZoom - height / 2);
+        string fallback = bitmap is not null ? "" : tintUnavailable ? EditorLocalization.Get("SpriteTintUnavailable") :
+            entity.SpriteAssetPath is null ? entity.Name : EditorLocalization.Get("PreviewMissingSprite");
+        var center = new Point(_canvas.Bounds.Width / 2 + _cameraOffset.X + position.X * _cameraZoom,
+            _canvas.Bounds.Height / 2 + _cameraOffset.Y + position.Y * _cameraZoom);
+        var marker = _spriteVisuals.Update(entity.Id, bitmap, entity.Region, fallback, appearance,
+            width, height, transform.RotationDegrees, center);
         _canvas.Children.Add(marker);
     }
 
@@ -850,6 +812,7 @@ internal sealed partial class RuntimePreviewWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         _canvas.Children.Clear();
+        _spriteVisuals.Clear();
         DisposeLightBitmap();
         _spriteTints.Dispose();
         _bitmapCache.Dispose();

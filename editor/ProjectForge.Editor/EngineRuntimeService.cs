@@ -480,9 +480,8 @@ internal sealed partial class EngineRuntimeService : IDisposable
             {
                 StructSize = (uint)Marshal.SizeOf<ForgeAbiTransform2D>()
             };
-            ThrowIfFailed(
-                ForgeNative.GetEntityTransform2D(_engine, _world, pair.Value, ref transform),
-                $"Forge_GetEntityTransform2D({pair.Key})");
+            var result = ForgeNative.GetEntityTransform2D(_engine, _world, pair.Value, ref transform);
+            if (result != 0) ThrowIfFailed(result, $"Forge_GetEntityTransform2D({pair.Key})");
 
             snapshots.Add(new RuntimeEntitySnapshot(
                 pair.Key,
@@ -502,39 +501,19 @@ internal sealed partial class EngineRuntimeService : IDisposable
     }
 
     /// <summary>
-    /// Reads an optional Sprite2D asset path using the ABI's bounded size-query pattern.
+    /// Reads an optional Sprite2D path in one bounded native call, avoiding per-frame unmanaged allocation.
     /// </summary>
-    private string? ReadSpriteAssetPath(ulong entity)
+    private unsafe string? ReadSpriteAssetPath(ulong entity)
     {
-        var query = ForgeNative.GetEntitySprite2D(_engine, _world, entity, IntPtr.Zero, 0, out var requiredBytes);
-        if (query == 5)
-        {
-            return null;
-        }
-        if (query != 6 || requiredBytes == 0 || requiredBytes > 4096)
-        {
-            ThrowIfFailed(query, "Forge_GetEntitySprite2D(size query)");
+        const int Capacity = 4096;
+        byte* buffer = stackalloc byte[Capacity];
+        var result = ForgeNative.GetEntitySprite2D(_engine, _world, entity, (IntPtr)buffer, Capacity, out var actualBytes);
+        if (result == 5) return null;
+        ThrowIfFailed(result, "Forge_GetEntitySprite2D");
+        if (actualBytes == 0 || actualBytes > Capacity)
             throw new InvalidDataException("Native Sprite2D path length is invalid.");
-        }
-
-        var buffer = Marshal.AllocHGlobal(checked((int)requiredBytes));
-        try
-        {
-            ThrowIfFailed(
-                ForgeNative.GetEntitySprite2D(_engine, _world, entity, buffer, requiredBytes, out var actualBytes),
-                "Forge_GetEntitySprite2D");
-            if (actualBytes != requiredBytes)
-            {
-                throw new InvalidDataException("Native Sprite2D path length changed during the read.");
-            }
-
-            var path = Marshal.PtrToStringUTF8(buffer, checked((int)actualBytes));
-            return ForgeSceneSprite2D.IsValidAssetPath(path) ? path : null;
-        }
-        finally
-        {
-            Marshal.FreeHGlobal(buffer);
-        }
+        var path = Marshal.PtrToStringUTF8((IntPtr)buffer, checked((int)actualBytes));
+        return ForgeSceneSprite2D.IsValidAssetPath(path) ? path : null;
     }
 
     /// <summary>

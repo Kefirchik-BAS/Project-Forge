@@ -5490,6 +5490,39 @@ public partial class MainWindow
                 Math.Abs(Canvas.GetLeft(marker) + marker.Width / 2 - (canvas.Bounds.Width / 2 - 40)) > 1e-6 ||
                 Math.Abs(Canvas.GetTop(marker) + marker.Height / 2 - (canvas.Bounds.Height / 2 + 20)) > 1e-6)
                 throw new Exception("F5 parallax or opacity not rendered");
+            var originalImage = (Image)marker.Child!;
+            var originalSource = originalImage.Source;
+            preview.Render(snapshot);
+            if (!ReferenceEquals(marker, canvas.Children.OfType<Border>().Single(item => Equals(item.Tag, sprite.Id))) ||
+                !ReferenceEquals(originalImage, marker.Child) || !ReferenceEquals(originalImage.Source, originalSource))
+                throw new Exception("F5 rebuilt unchanged sprite visuals");
+            var animated = snapshot.Select(item => item.Id == sprite.Id ? item with
+            {
+                Transform = new ForgeTransform2D(15, 20, 45, 1, 1),
+                Presentation = appearance with { OpacityPercent = 75, MirrorFlags = 1 }
+            } : item).ToArray();
+            preview.Render(animated);
+            if (!ReferenceEquals(marker, canvas.Children.OfType<Border>().Single(item => Equals(item.Tag, sprite.Id))) ||
+                !ReferenceEquals(originalImage, marker.Child) || marker.Opacity != 0.75 ||
+                marker.RenderTransform is not Avalonia.Media.RotateTransform { Angle: 45 } ||
+                originalImage.RenderTransform is not Avalonia.Media.ScaleTransform { ScaleX: -1 })
+                throw new Exception("F5 retained visual not updated");
+            preview.Render(animated.Select(item => item.Id == sprite.Id ? item with { Region = new TileSourceRect(0, 0, 1, 1) } : item).ToArray());
+            if (!ReferenceEquals(originalImage, marker.Child) || ReferenceEquals(originalImage.Source, originalSource) || originalImage.Source is null)
+                throw new Exception("F5 sprite region did not refresh in reused image");
+            preview.Render(snapshot.Select(item => item.Id == sprite.Id ? item with { SpriteAssetPath = "Assets/Sprites/missing.png" } : item).ToArray());
+            if (marker.Child is not Viewbox { Child: TextBlock missing } || missing.Text != EditorLocalization.Get("PreviewMissingSprite"))
+                throw new Exception("F5 reused image for missing sprite");
+            preview.Render(snapshot);
+            if (marker.Child is not Image { Source: not null } || marker.BorderThickness != new Thickness(0))
+                throw new Exception("F5 did not restore sprite marker after missing asset");
+            preview.Render(snapshot.Where(item => item.Id != sprite.Id).ToArray());
+            if (canvas.Children.OfType<Border>().Any(item => Equals(item.Tag, sprite.Id)))
+                throw new Exception("F5 absent entity retained in visual tree");
+            preview.Render(snapshot);
+            var recreated = canvas.Children.OfType<Border>().Single(item => Equals(item.Tag, sprite.Id));
+            if (ReferenceEquals(marker, recreated) || recreated.Opacity != 0.5 || recreated.Child is not Image { RenderTransform: null })
+                throw new Exception("F5 reused stale visual after entity removal");
         }
         finally { preview.Close(); }
     }
