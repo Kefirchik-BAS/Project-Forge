@@ -2,9 +2,10 @@ using System.Text.Json;
 
 namespace ProjectForge.Editor;
 
-/// <summary>Local pane sizes, visibility and placement grid options; no authored scene state.</summary>
+/// <summary>Local pane sizes, placement, visibility and grid options; Left and Right retain the historical hierarchy/inspector widths, even when swapped.</summary>
 internal sealed record PanelSizes(double Left = 235, double Right = 270, double Bottom = 175, int Step = 16,
-    bool Snap = false, bool Visible = true, bool Hierarchy = true, bool Inspector = true, bool Output = true)
+    bool Snap = false, bool Visible = true, bool Hierarchy = true, bool Inspector = true, bool Output = true,
+    bool SwapSides = false, bool OutputAcrossWidth = false)
 {
     /// <summary>Keep the scene usable even if a preference was saved with an old or invalid size.</summary>
     internal PanelSizes Normalized() => this with
