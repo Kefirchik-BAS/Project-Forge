@@ -37,7 +37,7 @@ internal sealed class Scene3DWindow : Window
     private readonly Button _apply = new() { Name="Scene3DApply" };
     private readonly TextBlock _status = new() { TextWrapping=TextWrapping.Wrap, Foreground=Brushes.Orange };
     private readonly Button _focusSelection=new(){Name="Scene3DFocusSelection",Margin=new Thickness(0,0,4,4)};
-    private readonly Scene3DCanvas _canvas = new() { Name="Scene3DPreview", ClipToBounds=true, MinHeight=250 };
+    private readonly Scene3DCanvas _canvas = new() { Name="Scene3DPreview", ClipToBounds=true, MinHeight=250,Focusable=true };
     private readonly StackPanel _fields = new() { Spacing=6 };
     private bool _refreshing;
     private Guid? _selectedId;
@@ -82,6 +82,7 @@ internal sealed class Scene3DWindow : Window
         var cylinder=Button("Scene3DCylinder","Scene3DAddCylinder");cylinder.Click+=(_,_)=>Add("cylinder");
         var remove=Button("ButtonDelete","Scene3DDelete");remove.Click+=(_,_)=>RemoveSelected();
         var copy=Button("Scene3DCopy","Scene3DCopy");copy.Click+=(_,_)=>Duplicate();
+        ToolTip.SetTip(copy,T("Scene3DCopyShortcut"));ToolTip.SetTip(remove,T("Scene3DDeleteShortcut"));
         var import=Button("Scene3DImportObj","Scene3DImportObj");
         import.Click+=async(_,_)=>
         {
@@ -191,6 +192,7 @@ internal sealed class Scene3DWindow : Window
         var fit=Button("ButtonFitView","Scene3DFit");
         _focusSelection.Content=T("Scene3DFocusSelection");
         _focusSelection.IsEnabled=false;
+        ToolTip.SetTip(_focusSelection,T("Scene3DFocusShortcut"));
         _moveXZ.Content=T("Scene3DMoveXZ");
         _snapXZ.ItemsSource=new[]{T("Scene3DNoSnap"),"0.1 m","0.5 m","1 m"};
         _snapXZ.SelectedIndex=0;
@@ -221,12 +223,13 @@ internal sealed class Scene3DWindow : Window
         foreach(var slider in new[]{orbit,elevation,zoom})
             slider.PropertyChanged+=(_,e)=>{if(e.Property==Slider.ValueProperty)UpdateFreeView();};
         fit.Click+=(_,_)=>{EndNavigation();orbit.Value=30;elevation.Value=SceneMeshBatch.DefaultElevation;zoom.Value=1;_canvas.Pan=Vector3.Zero;_canvas.FocusRadius=null;_canvas.FocusCenter=null;UpdateFreeView();};
-        _focusSelection.Click+=(_,_)=>
+        void FocusSelection()
         {
             EndNavigation();
             if(!CommitFields()||!_canvas.FocusSelected())return;
             zoom.Value=1;UpdateFreeView();
-        };
+        }
+        _focusSelection.Click+=(_,_)=>FocusSelection();
         var gameView=new CheckBox { Name="Scene3DGameView",Content=T("Scene3DGameView"),
             IsEnabled=_camera.HasValue,IsChecked=_camera.HasValue };
         void EndNavigation()
@@ -258,11 +261,24 @@ internal sealed class Scene3DWindow : Window
         _redoDraft.Click+=(_,_)=>{EndNavigation();MoveDraftHistory(true);};
         KeyDown+=(_,e)=>
         {
-            // TextBox owns its normal character undo; the draft shortcut applies outside text fields.
-            if(e.Handled||e.Source is TextBox||e.Source is Visual visual&&visual.GetVisualAncestors().OfType<TextBox>().Any()||
-                e.KeyModifiers!=KeyModifiers.Control||
-                e.Key is not(Key.Z or Key.Y))return;
-            EndNavigation();MoveDraftHistory(e.Key==Key.Y);e.Handled=true;
+            // TextBox owns editing, including native undo/delete; do not steal input from other controls.
+            if(e.Handled||_importing||e.Source is TextBox||e.Source is Visual visual&&visual.GetVisualAncestors().OfType<TextBox>().Any())return;
+            if(e.KeyModifiers==KeyModifiers.Control&&e.Key is Key.Z or Key.Y)
+            {EndNavigation();MoveDraftHistory(e.Key==Key.Y);e.Handled=true;return;}
+            if(e.Source is not Visual source||!(ReferenceEquals(source,_canvas)||ReferenceEquals(source,_list)||
+                source.GetVisualAncestors().Any(v=>ReferenceEquals(v,_list))))return;
+            if(e.KeyModifiers==KeyModifiers.Control&&e.Key==Key.D)
+            {
+                EndNavigation();Duplicate();e.Handled=true;
+            }
+            else if(e.KeyModifiers==KeyModifiers.None&&e.Key==Key.Delete)
+            {
+                EndNavigation();if(CommitFields())RemoveSelected();e.Handled=true;
+            }
+            else if(e.KeyModifiers==KeyModifiers.None&&e.Key==Key.F&&_canvas.CanFocusSelected)
+            {
+                FocusSelection();e.Handled=true;
+            }
         };
         _snapXZ.SelectionChanged+=(_,_)=>{if(_objectDrag is not null)EndNavigation();UpdateGrid();};
         _plane.SelectionChanged+=(_,_)=>{if(_objectDrag is not null)EndNavigation();UpdateGrid();};
@@ -278,6 +294,7 @@ internal sealed class Scene3DWindow : Window
                 e.Pointer.Capture(_canvas);e.Handled=true;return;
             }
             if(!point.Properties.IsLeftButtonPressed)return;
+            _canvas.Focus();
             if(_moveXZ.IsChecked==true && _canvas.Camera is null)
             {
                 if(BeginObjectDrag(point.Position))
@@ -517,12 +534,27 @@ internal sealed class Scene3DWindow : Window
         RecordDraft(before);RefreshList(n);
     }
 
-    /// <summary>Duplicate the selected draft with a fresh scene-local ID.</summary>
+    /// <summary>Choose a distinct name across both dimensions, trimming safely to the authoring limit.</summary>
+    private string CopyName(string original)
+    {
+        var occupied=_draft.Select(p=>p.Name).Concat(_source.Entities.Select(e=>e.Name)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        for(int i=2;i<=occupied.Count+2;i++)
+        {
+            string suffix=" ("+i.ToString(CultureInfo.InvariantCulture)+")";
+            int length=Math.Min(original.Length,80-suffix.Length);
+            if(length>0&&char.IsHighSurrogate(original[length-1]))length--;
+            string candidate=original[..length].TrimEnd()+suffix;
+            if(!occupied.Contains(candidate))return candidate;
+        }
+        throw new InvalidOperationException("No unique 3D copy name.");
+    }
+
+    /// <summary>Duplicate the selected draft with a fresh ID, unique name and one metre inward at a scene boundary.</summary>
     private void Duplicate()
     {
         int i=SelectedDraftIndex();if(i<0||_draft.Count>=ScenePrimitives3D.Limit||!CommitFields())return;
         var before=CaptureDraft();
-        var p=_draft[i];_draft.Add(p with { Id=Guid.NewGuid(),Position=p.Position with { X=Math.Clamp(p.Position.X+1,-100,100) } });
+        var p=_draft[i];_draft.Add(p with { Id=Guid.NewGuid(),Name=CopyName(p.Name),Position=p.Position with { X=p.Position.X<=99?p.Position.X+1:p.Position.X-1 } });
         if(!ProjectMeshAssets.WithinBudget(_draft,_meshAssets)){_draft.RemoveAt(_draft.Count-1);_assetStatus.Text=T("Scene3DMeshBudget");return;}
         RecordDraft(before);RefreshList(_draft.Count-1);
     }
