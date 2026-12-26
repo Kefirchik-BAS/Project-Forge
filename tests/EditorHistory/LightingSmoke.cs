@@ -123,10 +123,73 @@ public partial class MainWindow
         return pixels;
     }
 
+    /// <summary>Verify strict radial/directional encodings, cone orientation/penumbra/shadow/cache and real native rotation.</summary>
+    private static void VerifySpotlightRasterAndRuntime()
+    {
+        var entity=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Фонарь",Enabled=true},
+            new ForgeTransform2D(2,2,0,1,1));
+        var radial=new PointLight2D(120,100,0xFFFFFF,0);
+        var spot=radial with{ConeDegrees=90};
+        var old=SceneLighting2D.Write(entity,radial);
+        var authored=SceneLighting2D.Write(entity,spot);
+        var component=authored.Components.Single(c=>c.TypeId==SceneLighting2D.TypeId);
+        if(old.Components.Single(c=>c.TypeId==SceneLighting2D.TypeId).SchemaVersion!=1||component.SchemaVersion!=2||
+            SceneLighting2D.Read(JsonSerializer.Deserialize<ForgeSceneEntity>(JsonSerializer.SerializeToUtf8Bytes(authored))!)!=spot||
+            SceneLighting2D.Write(authored,radial).Components.Single(c=>c.TypeId==SceneLighting2D.TypeId).SchemaVersion!=1)
+            throw new Exception("2D cone serialization or radial migration");
+        foreach(object invalid in new object[]{9,360,361,"90"})
+        {
+            var changed=authored with{Components=authored.Components.Select(c=>c.TypeId==SceneLighting2D.TypeId?
+                c with{Data=new(c.Data){["cone_degrees"]=invalid}}:c).ToArray()};
+            try{SceneLighting2D.Read(changed);throw new Exception("Invalid v2 angular light accepted");}catch(InvalidDataException){}
+        }
+        var view=new Rect(-320,-200,640,400);var map=new LightMap2D();
+        var source=new LightSource2D(2,2,spot);
+        byte Alpha(byte[] p,int dx,int dy)=>p[((50+dy)*LightMap2D.Width+80+dx)*4+3];
+        byte[] right=map.Get(view,0,[source])!;
+        if(Alpha(right,10,0)>100||Alpha(right,-10,0)!=255||Alpha(right,0,10)!=255||
+            Alpha(right,10,9)<=Alpha(right,10,0)||Alpha(right,10,9)>=255||Alpha(right,0,0)!=0||
+            !ReferenceEquals(right,map.Get(view,0,[source])))
+            throw new Exception("2D cone direction, soft edge, apex or stable cache");
+        byte[] down=map.Get(view,0,[source with{RotationDegrees=90}])!;
+        if(Alpha(down,0,10)>100||Alpha(down,10,0)!=255||ReferenceEquals(right,down))throw new Exception("2D cone rotation/cache");
+        var blocker=new ShadowBox2D(8,24).ToWorld(new ForgeTransform2D(22,2,0,1,1));
+        byte[] occluded=map.Get(view,0,[source],[blocker])!;
+        if(Alpha(occluded,10,0)!=255||Alpha(occluded,2,0)>100)throw new Exception("2D cone shadow");
+        var broad=map.Get(view,0,[source with{Settings=spot with{ConeDegrees=270}}])!;
+        if(Alpha(broad,0,10)>100||Alpha(broad,-10,0)!=255)throw new Exception("Wide cone angular sign");
+        var spin=new SceneDecorBehaviour("rotate",90,0);
+        var circular=spin.Write(SceneLighting2D.Write(entity with{Id=Guid.NewGuid()},radial));
+        string directory=Path.Combine(Path.GetTempPath(),"forge-spot-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            using var world=EngineRuntimeService.StartScene(directory,[spin.Write(authored),circular],null,1,SceneMovementKeys.Default);
+            world.SetPaused(true);
+            var before=world.CaptureLights(world.CaptureSnapshot());
+            if(before.Length!=2||before.Any(s=>s.RotationDegrees!=0))throw new Exception("Initial cone pose");
+            for(int i=0;i<60;i++)world.Step();
+            var after=world.CaptureLights(world.CaptureSnapshot());
+            if(Math.Abs(after.Single(s=>s.Settings.ConeDegrees==90).RotationDegrees-90)>.01||
+                after.Single(s=>s.Settings.ConeDegrees==360).RotationDegrees!=0)
+                throw new Exception("Spotlight did not follow actual native rotation, or radial rotation invalidated cache");
+        }
+        finally{Directory.Delete(directory,true);}
+        Console.WriteLine("2D spotlight: v1/v2, smooth angular mask and occlusion, wide cone, live native rotation and radial cache PASS");
+    }
+
+    private static Task VerifySpotlightRasterAndRuntimeAsync()
+    {
+        VerifyLightingRasterOptimization();
+        VerifySpotlightRasterAndRuntime();
+        return Task.CompletedTask;
+    }
+
     /// <summary>Deterministic mask, actual authoring, validation, history, prefab and live world light overlay.</summary>
     private async Task<Guid> VerifyLightingAuthoringAsync(ForgeProjectManifest project)
     {
         VerifyLightingRasterOptimization();
+        VerifySpotlightRasterAndRuntime();
         var mask = new LightMap2D();
         var view = new Rect(-320, -200, 640, 400);
         var white = new PointLight2D(120, 100, 0xFFFFFF, 0);
@@ -179,6 +242,18 @@ public partial class MainWindow
         if (SceneLighting2D.Read(Current()).HasValue) throw new Exception("Point light undo");
         MoveHistory(true);
         if (SceneLighting2D.Read(Current()) != settings) throw new Exception("Point light redo");
+        LightConeInput.Text="9";OnPointLightClick(ApplyPointLight,new RoutedEventArgs());
+        if(SceneLighting2D.Read(Current())!=settings)throw new Exception("Invalid authored cone accepted");
+        LightConeInput.Text="90";OnPointLightClick(ApplyPointLight,new RoutedEventArgs());
+        if(SceneLighting2D.Read(Current())!=(settings with{ConeDegrees=90})||
+            !SceneCanvas.Children.OfType<Avalonia.Controls.Shapes.Line>().Any(line=>line.Name=="LightConeGuide"&&!line.IsHitTestVisible))
+            throw new Exception("2D cone inspector or sector guide");
+        MoveHistory(false);
+        if(SceneLighting2D.Read(Current())!=settings||LightConeInput.Text!="360")throw new Exception("Cone undo");
+        MoveHistory(true);
+        if(LightConeInput.Text!="90")throw new Exception("Cone redo");
+        LightConeInput.Text="360";OnPointLightClick(ApplyPointLight,new RoutedEventArgs());
+        if(SceneLighting2D.Read(Current())!=settings)throw new Exception("Return to radial authoring");
         _fixedObjects.Add(source.Id);
         OnPointLightClick(RemovePointLight, new RoutedEventArgs());
         _fixedObjects.Remove(source.Id);
