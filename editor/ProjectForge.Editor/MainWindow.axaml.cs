@@ -284,6 +284,7 @@ public partial class MainWindow : Window
         ClearSpriteCache();
         ClearObjectClipboard();
         _currentProject = null;
+        ClearPinnedInspector();
         ResetHistory();
         _savedScene = null;
         _currentScene = null;
@@ -1079,6 +1080,7 @@ public partial class MainWindow : Window
         ClearSpriteCache();
         ClearObjectClipboard();
         _currentProject = project;
+        ClearPinnedInspector();
         ResetHistory();
         _savedScene = scene;
         _currentScene = scene;
@@ -1362,6 +1364,7 @@ public partial class MainWindow : Window
     /// </summary>
     private void RenderScene()
     {
+        RefreshPinnedInspector();
         SceneCanvas.Children.Clear();
         _spriteTints.BeginFrame();
         RenderSceneGrid();
