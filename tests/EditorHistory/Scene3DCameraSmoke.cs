@@ -235,7 +235,7 @@ public partial class MainWindow
             SceneCamera3D.Read(SceneCamera3D.Write(authored,null)) is not null)
             throw new Exception("Camera default/explicit roundtrip");
         foreach(var invalid in new[]{p with { Eye=Vector3.Zero },p with { Eye=new(0,5,0) },p with { Fov=1 },
-            p with { Far=.5f },p with { Eye=new(float.NaN,0,0) },p with { FollowId=Guid.Empty },p with { FollowId=Guid.NewGuid() }})
+            p with { Far=.5f },p with { Eye=new(float.NaN,0,0) },p with { FollowId=Guid.Empty },p with { FollowId=Guid.NewGuid() },p with {HorizontalFollow=true}})
         {
             try{SceneCamera3D.Write(baseline,invalid);throw new Exception("Invalid perspective camera accepted");}
             catch(InvalidDataException){}
@@ -367,7 +367,17 @@ public partial class MainWindow
         if(Find<Button>(camera,"Scene3DCameraApply").IsEnabled)throw new Exception("Camera dialog accepted invalid FOV");
         Find<TextBox>(camera,"Scene3DCameraNumber6").Text="75";await Task.Delay(60);
         Find<ComboBox>(camera,"Scene3DCameraFollow").SelectedIndex=1;
-        var draft=p with { Fov=75,FollowId=cube.Id };
+        Find<CheckBox>(camera,"Scene3DCameraHorizontalFollow").IsChecked=true;
+        var draft=p with { Fov=75,FollowId=cube.Id,HorizontalFollow=true };
+        var fullFollow=draft with{HorizontalFollow=false};
+        var legacy=SceneCamera3D.Write(ScenePrimitives3D.Write(baseline,[cube]),fullFollow);
+        if(SceneCamera3D.Read(legacy)!=fullFollow||
+            ((JsonElement)legacy.Settings[SceneCamera3D.Key]!).GetProperty("version").GetInt32()!=2||
+            fullFollow.FollowDisplacement(new(2,3,-4)).Eye!=fullFollow.Eye+new Vector3(2,3,-4))
+            throw new Exception("Legacy full-axis camera follow changed");
+        var translated=draft.FollowDisplacement(new(2,3,-4));
+        if(translated.Eye!=draft.Eye+new Vector3(2,0,-4)||translated.Target!=draft.Target+new Vector3(2,0,-4))
+            throw new Exception("Horizontal camera follow changed height");
         if(!Find<Button>(camera,"Scene3DCameraApply").IsEnabled||Find<Scene3DCanvas>(camera,"Scene3DCameraPreview").Camera!=draft)
             throw new Exception("Camera preview did not update");
         Click(camera,"Scene3DCameraApply");await Task.Delay(100);
@@ -431,9 +441,9 @@ public partial class MainWindow
         if(restoredDraft.Items.Single().Id!=cube.Id||restoredDraft.Camera?.FollowId!=cube.Id)
             throw new Exception("Local delete undo did not restore camera target");
         Click(removal,"Scene3DRedo");await Task.Delay(40);
-        if(restoredDraft.Items.Length!=0||restoredDraft.Camera?.FollowId is not null)throw new Exception("Local delete redo camera target");
+        if(restoredDraft.Items.Length!=0||restoredDraft.Camera?.FollowId is not null||restoredDraft.Camera?.HorizontalFollow==true)throw new Exception("Local delete redo camera target");
         Click(removal,"Scene3DApply");await Task.Delay(100);
-        if(ScenePrimitives3D.Read(_currentScene!).Length!=0||SceneCamera3D.Read(_currentScene!)?.FollowId is not null)
+        if(ScenePrimitives3D.Read(_currentScene!).Length!=0||SceneCamera3D.Read(_currentScene!)?.FollowId is not null||SceneCamera3D.Read(_currentScene!)?.HorizontalFollow==true)
             throw new Exception("Removing followed 3D object did not clear camera reference");
         MoveHistory(false);if(!ReferenceEquals(beforeRemove,_currentScene))throw new Exception("Follow removal undo");
         var beforeLight=_currentScene;

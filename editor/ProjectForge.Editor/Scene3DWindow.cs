@@ -558,7 +558,7 @@ internal sealed class Scene3DWindow : Window
         int row=_list.SelectedIndex;
         if(_camera is { } camera&&camera.FollowId==_draft[i].Id)
         {
-            _camera=camera with { FollowId=null };
+            _camera=camera with { FollowId=null,HorizontalFollow=false };
             if(_canvas.Camera is not null)_canvas.Camera=_camera;
         }
         _draft.RemoveAt(i);

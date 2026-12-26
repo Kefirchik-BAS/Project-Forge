@@ -5,10 +5,10 @@ using System.Text.Json;
 namespace ProjectForge.Editor;
 
 /// <summary>Optional authored world-space perspective camera; absent setting retains fit-all framing.</summary>
-internal readonly record struct SceneCamera3D(Vector3 Eye, Vector3 Target, float Fov, float Near, float Far, Guid? FollowId=null)
+internal readonly record struct SceneCamera3D(Vector3 Eye, Vector3 Target, float Fov, float Near, float Far, Guid? FollowId=null,bool HorizontalFollow=false)
 {
     internal const string Key="forge.camera3d";
-    internal bool IsValid => FollowId!=Guid.Empty&&Bounded(Eye)&&Bounded(Target)&&Fov is >=15 and <=100&&Near is >=.01f and <=100&&
+    internal bool IsValid => (!HorizontalFollow||FollowId.HasValue)&&FollowId!=Guid.Empty&&Bounded(Eye)&&Bounded(Target)&&Fov is >=15 and <=100&&Near is >=.01f and <=100&&
         Far>Near+.01f&&Far<=10000&&Vector3.DistanceSquared(Eye,Target)>=.0025f&&
         Vector3.Cross(Vector3.Normalize(Target-Eye),Vector3.UnitY).LengthSquared()>=.0001f;
 
@@ -21,7 +21,7 @@ internal readonly record struct SceneCamera3D(Vector3 Eye, Vector3 Target, float
             UpY=1,VerticalFovDegrees=Fov,NearPlane=Near,FarPlane=Far };
     }
 
-    /// <summary>Read strict v1/v2 authored values; null means automatic framing.</summary>
+    /// <summary>Read strict v1/v2/v3 authored values; null means automatic framing.</summary>
     internal static SceneCamera3D? Read(ForgeSceneManifest scene)
     {
         if(scene.Settings is null||!scene.Settings.TryGetValue(Key,out var raw))return null;
@@ -29,10 +29,11 @@ internal readonly record struct SceneCamera3D(Vector3 Eye, Vector3 Target, float
         {
             if(raw is not JsonElement j||j.ValueKind!=JsonValueKind.Object)throw Invalid();
             int version=j.GetProperty("version").GetInt32();
-            if(version is not (1 or 2)||j.EnumerateObject().Count()!=(version==2?7:6))throw Invalid();
+            if(version is not (1 or 2 or 3)||j.EnumerateObject().Count()!=(version==3?8:version==2?7:6))throw Invalid();
             var camera=new SceneCamera3D(Vector(j.GetProperty("eye")),Vector(j.GetProperty("target")),
                 j.GetProperty("fov").GetSingle(),j.GetProperty("near").GetSingle(),j.GetProperty("far").GetSingle(),
-                version==2?j.GetProperty("follow_id").GetGuid():null);
+                version>=2?j.GetProperty("follow_id").GetGuid():null,version==3&&j.GetProperty("horizontal_follow").GetBoolean());
+            if(version==3&&!camera.HorizontalFollow)throw Invalid();
             return camera.IsValid&&HasTarget(scene,camera)?camera:throw Invalid();
         }
         catch(Exception ex) when(ex is InvalidOperationException or KeyNotFoundException or FormatException or OverflowException)
@@ -49,7 +50,9 @@ internal readonly record struct SceneCamera3D(Vector3 Eye, Vector3 Target, float
             if(!c.IsValid||!HasTarget(scene,c))throw Invalid();
             var eye=new[]{c.Eye.X,c.Eye.Y,c.Eye.Z};var target=new[]{c.Target.X,c.Target.Y,c.Target.Z};
             settings[Key]=c.FollowId is Guid follow
-                ?JsonSerializer.SerializeToElement(new {version=2,eye,target,fov=c.Fov,near=c.Near,far=c.Far,follow_id=follow})
+                ?c.HorizontalFollow
+                    ?JsonSerializer.SerializeToElement(new {version=3,eye,target,fov=c.Fov,near=c.Near,far=c.Far,follow_id=follow,horizontal_follow=true})
+                    :JsonSerializer.SerializeToElement(new {version=2,eye,target,fov=c.Fov,near=c.Near,far=c.Far,follow_id=follow})
                 :JsonSerializer.SerializeToElement(new {version=1,eye,target,fov=c.Fov,near=c.Near,far=c.Far});
         }
         return scene with { Settings=settings };
@@ -59,6 +62,7 @@ internal readonly record struct SceneCamera3D(Vector3 Eye, Vector3 Target, float
     internal SceneCamera3D FollowDisplacement(Vector3 delta)
     {
         if(FollowId is null)return this;
+        if(HorizontalFollow)delta.Y=0;
         var min=new Vector3(-1000)-Vector3.Min(Eye,Target);
         var max=new Vector3(1000)-Vector3.Max(Eye,Target);
         delta=Vector3.Clamp(delta,min,max);
