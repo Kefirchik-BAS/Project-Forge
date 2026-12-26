@@ -29,13 +29,37 @@ public partial class MainWindow
         var sentinel=new Scene3DObjectId(Guid.NewGuid());var buffer=new[]{sentinel,sentinel};
         if(world.TryGetSensorContacts3D(source,Physics3DContactSet.Active,buffer,out int count)||count!=0||buffer[0]!=sentinel)
             throw new Exception("Sensor SDK before 3D world");
+        var ids=new HashSet<Guid>{ball.Id,zone.Id};
+        var author=SceneGraphDraft.Create("Sensor contact graph",[],sceneObjects3D:ids,dynamicBodies3D:new(){ball.Id},physicalBodies3D:ids);
+        var start=author.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
+        var end=author.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.End).Id;
+        author.Remove(author.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Message).Id);
+        var branch=author.AddNode(GraphNodeTypes.BranchSensorContact3D,200,40);
+        var hit=author.AddNode(GraphNodeTypes.Message,420,40);author.SetProperties(hit,"hit",null,0);
+        var miss=author.AddNode(GraphNodeTypes.Message,420,160);author.SetProperties(miss,"miss",null,0);
+        var timer=author.AddNode(GraphNodeTypes.Timer,40,220);author.SetProperties(timer,"",null,1,repeat:true);
+        author.Connect(timer,"out",branch);author.Connect(start,"out",branch);
+        author.Connect(branch,"true",hit);author.Connect(branch,"false",miss);author.Connect(hit,"out",end);author.Connect(miss,"out",end);
+        var programs=new Dictionary<Physics3DContactSet,CompiledGraph>();
+        foreach(var set in Enum.GetValues<Physics3DContactSet>())
+        {
+            author.SetProperties(branch,"",ball.Id,(int)set,otherEntity:zone.Id);
+            programs[set]=author.Compile();
+        }
+        void Graph(Physics3DContactSet set,bool expected)
+        {
+            var result=programs[set].Instantiate().Start(new GraphGameSnapshot(100,0,0){SensorContact3DReader=runtime});
+            if(result.Message!=(expected?"hit":"miss"))throw new Exception("Native sensor contact graph result");
+        }
         bool enabled=EngineRuntimeService.QueryNativeAbiMinor()>=28&&Environment.GetEnvironmentVariable("FORGE_TEST_JOLT")=="1";
         try{runtime.ConfigureScene3D([ball,zone,floor]);}
         catch(NotSupportedException) when(!enabled)
         {
             if(world.TryGetSensorContacts3D(source,Physics3DContactSet.Began,buffer,out count)||count!=0||buffer[0]!=sentinel)
                 throw new Exception("Unavailable sensor SDK fabricated result");
-            Console.WriteLine("3D sensor SDK: unsupported backend, no buffer write PASS");return;
+            try{Graph(Physics3DContactSet.Active,false);throw new Exception("OFF trigger graph treated as miss");}
+            catch(GraphDiagnosticException error) when(error.Code=="GRAPH_PHYSICS"){}
+            Console.WriteLine("3D sensor SDK/graph: unsupported backend, no buffer write PASS");return;
         }
         if(!enabled)throw new Exception("Unexpected trigger support");
         runtime.SetPaused(true);
@@ -49,6 +73,7 @@ public partial class MainWindow
                 (n==1?buffer[0]!=target:buffer[0]!=sentinel))throw new Exception("Sensor SDK partner mapping/capacity");
             return n;
         }
+        foreach(var set in Enum.GetValues<Physics3DContactSet>())Graph(set,false);
         int began=0,ended=0;bool active=false;
         for(int i=0;i<180;i++)
         {
@@ -64,7 +89,8 @@ public partial class MainWindow
             }
             if(exit!=0&&(!world.TryGetSensorContacts3D(target,Physics3DContactSet.Ended,buffer,out count)||count!=1||buffer[0]!=source))
                 throw new Exception("Sensor SDK symmetric exit");
-            if(Read(Physics3DContactSet.Active)>0)active=true;
+            bool inside=Read(Physics3DContactSet.Active)>0;active|=inside;
+            Graph(Physics3DContactSet.Active,inside);Graph(Physics3DContactSet.Began,entry!=0);Graph(Physics3DContactSet.Ended,exit!=0);
             if(!world.TryGetContacts3D(target,Physics3DContactSet.Active,buffer,out count)||count!=0||
                 !world.TryGetLastStepContacts3D(target,buffer,out count)||count!=0)
                 throw new Exception("Sensor leaked into solid SDK");
@@ -79,7 +105,14 @@ public partial class MainWindow
         runtime.Dispose();
         if(world.TryGetSensorContacts3D(ground,Physics3DContactSet.Active,buffer,out count)||count!=0||buffer[0]!=sentinel)
             throw new Exception("Sensor SDK read after disposal");
-        Console.WriteLine("3D sensor SDK: real Jolt Enter/Exit, separate solid contacts, symmetry, capacity and lifetime PASS");
+        using var authored=EngineRuntimeService.StartScene(root.FullName,[anchor],null,100,SceneMovementKeys.Default,
+            graph:programs[Physics3DContactSet.Active],scene3D:[ball,zone,floor]);
+        if(authored.LogicStatus!="miss")throw new Exception("Authored trigger graph initial miss");
+        authored.SetPaused(true);bool graphInside=false;
+        for(int i=0;i<180;i++){authored.Step();graphInside|=authored.LogicStatus=="hit";}
+        if(!graphInside||authored.LogicStatus!="miss"||authored.InspectLogic()?.Error is not null)
+            throw new Exception("Authored trigger graph missed entry or exit");
+        Console.WriteLine("3D sensor SDK/graph: real Jolt Enter/Exit, separate solid contacts, symmetry, capacity and lifetime PASS");
     }
 
     /// <summary>Exercise ABI 1.26 through the actual editor/SDK bridge, without a renderer or a fake solver.</summary>
@@ -250,6 +283,56 @@ public partial class MainWindow
             (await ProjectService.ReadSceneGraphSourceAsync(project,scene))?.Digest!=saved.Digest)
             throw new Exception("Persistent graph copied endpoints/mode or source changed");
         Console.WriteLine("3D persistent graph: localized palette, mode inspector and undo, copied UUID and source isolation PASS");
+    }
+
+    /// <summary>Verify palette, editor mode selection/undo and copied scene endpoint protection.</summary>
+    private async Task VerifySensorContactGraphEditorAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.Create3DContactLabAsync(root.FullName,"Проверка триггеров 3D");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        var items=ScenePrimitives3D.Read(scene).Select(p=>p.Body is {Motion:"static"} body?p with{Body=body with{Sensor=true}}:p).ToArray();
+        scene=ScenePrimitives3D.Write(scene,items);await _projectService.SaveSceneAsync(project,scene);
+        var original=await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Contact lab graph missing");
+        var branch=original.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.BranchLastContact3D);
+        var document=original.Document with {Nodes=original.Document.Nodes.Select(n=>n.Id==branch.Id?n with
+        {NodeTypeId=GraphNodeTypes.BranchSensorContact3D,Properties=new(n.Properties){["contact_set"]=System.Text.Json.JsonSerializer.SerializeToElement(1)}}:n).ToArray()};
+        var saved=await ProjectService.SaveSceneGraphAsync(project,scene,document,original.Digest);
+        var source=await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Sensor graph missing");
+        var bodies=ProjectService.GraphPhysicalBodies3D(scene);
+        if(!ProjectService.GraphContactReferences3D(source.Document).SetEquals(bodies)||!ProjectService.GraphReferences3D(source.Document).SetEquals(bodies))
+            throw new Exception("Sensor graph reference protection");
+        var dialog=new GraphEditorWindow(project,scene,source);var opened=dialog.ShowDialog<bool>(this);
+        try
+        {
+            await Task.Delay(150);
+            Button Find(string key)=>dialog.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==EditorLocalization.Get(key));
+            var category=dialog.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="GraphPaletteCategory");
+            var palette=dialog.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="GraphPaletteType");
+            category.SelectedIndex=3;
+            dialog.GetVisualDescendants().OfType<TextBox>().Single(t=>t.Name=="GraphPaletteSearch").Text=GraphNodeTypes.BranchSensorContact3D;
+            await Task.Delay(60);
+            if(palette.Items.Count!=1||palette.SelectedItem?.ToString()!=EditorLocalization.Get("GraphSensorContact3DCondition"))
+                throw new Exception("Sensor graph palette exact ID");
+            dialog.GetVisualDescendants().OfType<TextBox>().Single(t=>t.Name=="FindGraphNodeText").Text=branch.Id.ToString("D");
+            await Task.Delay(45);Find("GraphFindGo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(65);
+            ComboBox Mode()=>dialog.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="PersistentContact3DSetInput");
+            if(Mode().SelectedIndex!=1||dialog.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="Contact3DFromInput").Items.Count!=2||
+                dialog.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="Contact3DToInput").Items.Count!=1)
+                throw new Exception("Sensor graph inspector mode/endpoints");
+            Mode().SelectedIndex=2;Find("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(65);
+            if(Mode().SelectedIndex!=2)throw new Exception("Sensor graph mode edit");
+            Find("GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(65);
+            if(Mode().SelectedIndex!=1)throw new Exception("Sensor graph mode undo");
+        }
+        finally{dialog.Close(false);await opened;}
+        var copy=await _projectService.DuplicateSceneAsync(project,Path.GetFileName(scene.SceneFilePath),"Копия триггеров 3D");
+        var graph=await ProjectService.LoadSceneGraphAsync(project,copy)??throw new Exception("Sensor graph copy missing");
+        if(!ProjectService.GraphContactReferences3D(graph.Document).SetEquals(ProjectService.GraphPhysicalBodies3D(copy))||
+            ProjectService.GraphContactReferences3D(graph.Document).Overlaps(bodies)||
+            SceneGraphDraft.ReadValue(graph.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.BranchSensorContact3D),"contact_set")!="1"||
+            (await ProjectService.ReadSceneGraphSourceAsync(project,scene))?.Digest!=saved.Digest)
+            throw new Exception("Sensor graph copied endpoints/mode or source changed");
+        Console.WriteLine("3D sensor graph: localized palette, mode inspector and undo, copied UUID and source isolation PASS");
     }
 
     /// <summary>Event-only world: catch up at 12 FPS without a timer, report each real Jolt transition exactly once.</summary>
@@ -567,6 +650,7 @@ public partial class MainWindow
         VerifyPersistentContacts3D(root);
         VerifySensorSdk3D(root);
         await VerifyPersistentContactGraphEditorAsync(root);
+        await VerifySensorContactGraphEditorAsync(root);
         await VerifyPersistentContactLabAsync(root);
         await VerifyCollisionFilterLabAsync(root);
         if(!ProjectTemplateChoice.Items.OfType<ComboBoxItem>().Any(item=>item.Name=="Template3DContactLabOption"))

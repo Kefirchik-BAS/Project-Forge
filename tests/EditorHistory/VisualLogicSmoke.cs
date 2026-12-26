@@ -47,6 +47,14 @@ internal static class VisualLogicSmoke
         {Last=query;contacting=contact;return available;}
     }
 
+    /// <summary>Independent trigger provider so an ordinary solid query cannot satisfy this node.</summary>
+    private sealed class SensorContact3DReader(bool available,bool contact):IGraphSensorContact3DReader
+    {
+        internal GraphSensorContact3DQuery Last;
+        public bool TryReadSensorContact3D(in GraphSensorContact3DQuery query,out bool contacting)
+        {Last=query;contacting=contact;return available;}
+    }
+
     /// <summary>Test-only last-step contact provider distinguishing absence from unavailable.</summary>
     private sealed class LastContact3DReader(bool available,bool contact):IGraphLastContact3DReader
     {
@@ -281,6 +289,26 @@ internal static class VisualLogicSmoke
             Reject(()=>persistentUnavailable.Start(new GraphGameSnapshot(100,0,0){PersistentContact3DReader=new PersistentContact3DReader(false,true)}),"GRAPH_PHYSICS");
             if(persistentUnavailable.ReadInt(variable)!=10)throw new Exception("Unavailable persistent contact committed transaction");
             Reject(()=>GraphCompiler.Compile(persistentGraph,sceneObjects3D:rayEntities,physicalBodies3D:new HashSet<Guid>{from}),"GRAPH_REFERENCE");
+        }
+        foreach(int setMode in new[]{0,1,2,-1,3})
+        {
+            var sensor=contact3D with{NodeTypeId=GraphNodeTypes.BranchSensorContact3D,
+                Properties=new(contact3D.Properties){["contact_set"]=JsonSerializer.SerializeToElement(setMode)}};
+            var sensorGraph=contactGraph with{Nodes=contactGraph.Nodes.Select(n=>n.Id==sensor.Id?sensor:n).ToArray()};
+            if(!GraphNodeTypes.ValidPersistentContactSet(setMode))
+            {Reject(()=>GraphCompiler.Compile(sensorGraph,sceneObjects3D:rayEntities,physicalBodies3D:rayEntities),"GRAPH_TYPE");continue;}
+            var program=GraphCompiler.Compile(GraphJson.Parse(GraphJson.Serialize(sensorGraph)),sceneObjects3D:rayEntities,physicalBodies3D:rayEntities);
+            foreach(bool present in new[]{true,false})
+            {
+                var provider=new SensorContact3DReader(true,present);
+                var dispatch=program.Instantiate().Start(new GraphGameSnapshot(100,0,0){SensorContact3DReader=provider,PersistentContact3DReader=new PersistentContact3DReader(true,!present)});
+                if(dispatch.Message!=(present?"Собрано":"Ещё один")||provider.Last!=new GraphSensorContact3DQuery(from,to,setMode))
+                    throw new Exception("Sensor contact graph mode and branch");
+            }
+            var sensorUnavailable=program.Instantiate();
+            Reject(()=>sensorUnavailable.Start(new GraphGameSnapshot(100,0,0){SensorContact3DReader=new SensorContact3DReader(false,true),PersistentContact3DReader=new PersistentContact3DReader(true,true)}),"GRAPH_PHYSICS");
+            if(sensorUnavailable.ReadInt(variable)!=10)throw new Exception("Unavailable trigger committed graph transaction");
+            Reject(()=>GraphCompiler.Compile(sensorGraph,sceneObjects3D:rayEntities,physicalBodies3D:new HashSet<Guid>{from}),"GRAPH_REFERENCE");
         }
         var ground3D=Node(GraphNodeTypes.BranchGround3D,("object_3d_id",from),("mask",3),("distance_mm",120),("normal_percent",65));
         var groundGraph=contactGraph with{GraphId=Guid.NewGuid(),Nodes=[start,set,ground3D,win,keep,end],
