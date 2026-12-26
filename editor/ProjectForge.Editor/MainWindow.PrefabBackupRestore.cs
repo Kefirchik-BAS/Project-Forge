@@ -10,7 +10,7 @@ public partial class MainWindow
     /// <summary>Choose and compare a backup, then restore confirmed exact bytes while preserving the previous revision.</summary>
     private async Task<bool> RestorePrefabBackupAsync()
     {
-        if (_currentProject is not { } project || _selectedPrefabVersion != 1 || PrefabFilesList.SelectedItem is not string file ||
+        if (_currentProject is not { } project || _selectedPrefabVersion is not (1 or 2) || PrefabFilesList.SelectedItem is not string file ||
             _saving || _switching || _confirming || _dragEntityId.HasValue || _marquee is not null) return false;
         var scene = _currentScene;
         bool ScopeMatches() => ReferenceEquals(project, _currentProject) && ReferenceEquals(scene, _currentScene) &&
@@ -27,13 +27,13 @@ public partial class MainWindow
             IsEnabled = false;
             var plan = await _projectService.PreparePrefabBackupRestoreAsync(project, file, chosen.FileName);
             if (!ScopeMatches()) { SetStatus(EditorLocalization.Get("ReplacePrefabStale")); return false; }
-            ValidatePrefabAssets(project, plan.Revision.After.Root);
+            foreach (var member in plan.Revision.After.OrderedEntities()) ValidatePrefabAssets(project, member);
             if (!plan.Revision.Changed) { SetStatus(EditorLocalization.Get("PrefabBackupUnchanged")); return true; }
             IsEnabled = true;
             if (!await new PrefabSourceReplaceWindow(plan.Revision, chosen.FileName).ShowDialog<bool>(this)) return false;
             if (!ScopeMatches()) { SetStatus(EditorLocalization.Get("ReplacePrefabStale")); return false; }
             IsEnabled = false;
-            ValidatePrefabAssets(project, plan.Revision.After.Root);
+            foreach (var member in plan.Revision.After.OrderedEntities()) ValidatePrefabAssets(project, member);
             var backup = await _projectService.ApplyPrefabBackupRestoreAsync(project, plan);
             RefreshPrefabs(file);
             SetStatus(EditorLocalization.Format("PrefabBackupRestored", backup ?? ""));
