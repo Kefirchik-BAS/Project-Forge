@@ -14,7 +14,10 @@ public partial class MainWindow
     }
 
     /// <summary>Edit the library or assign its selected material as one undoable scene change.</summary>
-    private async void OnMaterialsClick(object? sender, RoutedEventArgs args)
+    private async void OnMaterialsClick(object? sender, RoutedEventArgs args) => await EditMaterialsAsync();
+
+    /// <summary>Optionally select an existing library material while preserving the actual object assignment.</summary>
+    private async Task EditMaterialsAsync(Guid? selected = null)
     {
         if (_currentProject is not { } project || _dragEntityId.HasValue || _switching || _saving || _confirming) return;
         var scene = _currentScene;
@@ -23,7 +26,7 @@ public partial class MainWindow
         try
         {
             var result = await new MaterialLibraryWindow(project.Materials, canAssign,
-                entity is null ? null : SceneMaterials.Read(entity)).ShowDialog<MaterialLibraryWindow.Result?>(this);
+                entity is null ? null : SceneMaterials.Read(entity), selected).ShowDialog<MaterialLibraryWindow.Result?>(this);
             if (result is null || !ReferenceEquals(project, _currentProject) || !ReferenceEquals(scene, _currentScene)) return;
             SceneMaterials.Validate(result.Materials);
             var nextProject = project with { Materials = result.Materials };

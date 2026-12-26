@@ -4811,6 +4811,82 @@ public partial class MainWindow
         RefreshHierarchy(copy);
     }
 
+    /// <summary>Exercise the real unified catalog, search, preview and navigation without authoring edits.</summary>
+    private async Task VerifyResourceBrowserAsync(ForgeProjectManifest project, string asset)
+    {
+        var scene = _currentScene;
+        var selection = _selectedEntityId;
+        var panels = CapturePanels();
+        var root = Path.GetDirectoryName(project.ProjectFilePath)!;
+        var audioPath = Path.Combine(root, "Assets", "Audio", "resource-smoke.wav");
+        var graphFolder = Path.Combine(root, "Scripts", "Logic");
+        var orphanId = Guid.NewGuid();
+        var graphPath = Path.Combine(graphFolder, orphanId.ToString("N") + ".forgeGraph");
+        Directory.CreateDirectory(Path.GetDirectoryName(audioPath)!);
+        Directory.CreateDirectory(graphFolder);
+        File.WriteAllText(audioPath, "catalog does not decode WAVs");
+        File.WriteAllText(graphPath, "orphan");
+        try
+        {
+            var dialog = BuildResourceBrowser(project);
+            var result = dialog.ShowDialog<ProjectResourceEntry?>(this);
+            T Find<T>(string name) where T : Control => dialog.GetLogicalDescendants().OfType<T>().Single(c => c.Name == name);
+            var list = Find<ListBox>("ResourceResults");
+            var search = Find<TextBox>("ResourceSearch");
+            var category = Find<ComboBox>("ResourceCategory");
+            var open = Find<Button>("ResourceOpen");
+            var refresh = Find<Button>("ResourceRefresh");
+            async Task WaitFor(Func<bool> ready, string error)
+            {
+                for (int i=0; i<100; i++)
+                { if (ready()) return; await Task.Delay(20); }
+                throw new Exception(error);
+            }
+            await WaitFor(() => refresh.IsEnabled && list.Items.Count != 0, "Resource browser refresh timeout");
+            if (!list.Items.OfType<ProjectResourceEntry>().Any(e => e.RelativePath == asset) ||
+                !list.Items.OfType<ProjectResourceEntry>().Any(e => e.Kind == ProjectResourceKind.Audio) ||
+                !list.Items.OfType<ProjectResourceEntry>().Any(e => e.Kind == ProjectResourceKind.Scene))
+                throw new Exception("Unified catalog missing entries");
+            search.Text = orphanId.ToString("N");
+            await WaitFor(() => list.Items.Count == 1 && list.Items.OfType<ProjectResourceEntry>().Single().Identity == orphanId,
+                "Graph path lookup");
+            list.SelectedIndex = 0;
+            await WaitFor(() => Find<TextBlock>("ResourceDetails").Text?.Contains(orphanId.ToString("N")) == true,
+                "Orphan graph details");
+            if (open.IsEnabled) throw new Exception("Orphan graph must not open");
+            search.Text = "resource-smoke";
+            await WaitFor(() => list.Items.Count == 1 && list.Items.OfType<ProjectResourceEntry>().Single().Kind == ProjectResourceKind.Audio,
+                "Audio metadata lookup");
+            list.SelectedIndex = 0;
+            await WaitFor(() => open.IsEnabled, "Audio metadata result");
+            File.Delete(audioPath);
+            refresh.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitFor(() => refresh.IsEnabled && list.Items.Count == 0 && !open.IsEnabled,
+                "Removed resource remained selected");
+            search.Text = Path.GetFileName(asset).ToUpperInvariant();
+            category.SelectedIndex = 1; // Sprites
+            await WaitFor(() => list.Items.Count == 1 && list.Items.OfType<ProjectResourceEntry>().Single().RelativePath == asset,
+                "Sprite category search");
+            var entry = list.Items.OfType<ProjectResourceEntry>().Single();
+            search.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.Down });
+            await WaitFor(() => open.IsEnabled && Find<Image>("ResourcePreview").Source is not null,
+                "Unified resource sprite preview");
+            search.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.Enter });
+            if (await result.WaitAsync(TimeSpan.FromSeconds(5)) != entry) throw new Exception("Unified browser returned wrong entry");
+            ApplyPanelProfile(panels with { Hierarchy = false });
+            await NavigateResourceAsync(project, entry);
+            if (!LeftGrip.IsVisible || SpriteAssetsList.SelectedItem is not SpriteAssetEntry selected ||
+                selected.AssetPath != asset || !ReferenceEquals(scene, _currentScene) || selection != _selectedEntityId)
+                throw new Exception("Resource navigation must select the existing library without changing the scene");
+        }
+        finally
+        {
+            ApplyPanelProfile(panels);
+            if (File.Exists(audioPath)) File.Delete(audioPath);
+            if (File.Exists(graphPath)) File.Delete(graphPath);
+        }
+    }
+
     /// <summary>Exercises the selected resource preview, filename filter, refresh and one-click placement.</summary>
     private async Task VerifySpriteBrowserAsync(string asset, string target)
     {
@@ -6157,6 +6233,7 @@ public partial class MainWindow
             RefreshSpriteAssets(asset);
             if (!AssignSpriteButton.IsEnabled || SpriteAssetsList.Items.Count != 1)
                 throw new Exception("Sprite resource listing");
+            await VerifyResourceBrowserAsync(project, asset);
             await VerifySpriteBrowserAsync(asset, target);
             await VerifySpritePresentationRuntimeAsync(Path.GetDirectoryName(project.ProjectFilePath)!);
             OnAssignSpriteClick(this, new RoutedEventArgs());

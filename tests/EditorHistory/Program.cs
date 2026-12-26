@@ -20,6 +20,7 @@ if (history.CanUndo || history.CanRedo) throw new Exception("Project isolation")
 InspectorWorkspaceSmoke.Run();
 WorkspaceLayoutProfilesSmoke.Run();
 WorkspaceShortcutsSmoke.Run();
+ProjectResourceCatalogSmoke.Run();
 GridBrushSmoke.Run();
 ParticleSmoke.Run();
 

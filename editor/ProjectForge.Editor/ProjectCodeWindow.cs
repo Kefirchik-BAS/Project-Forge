@@ -14,7 +14,7 @@ internal sealed partial class ProjectCodeWindow : Window
     private readonly string _directory;
     private readonly ComboBox _files = new();
     private readonly TextBox _source = new() { AcceptsReturn = true, AcceptsTab = true, TextWrapping = TextWrapping.NoWrap,
-        FontFamily = new FontFamily("Consolas, Menlo, monospace"), HorizontalAlignment = HorizontalAlignment.Stretch,
+        FontFamily = SourceFont(), HorizontalAlignment = HorizontalAlignment.Stretch,
         VerticalAlignment = VerticalAlignment.Stretch };
     private readonly ListBox _outline = new();
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap };
@@ -26,6 +26,14 @@ internal sealed partial class ProjectCodeWindow : Window
         public override string ToString() => Line + " · " + Name;
     }
 
+    /// <summary>Choose an installed monospace face, falling back to the editor default if unavailable.</summary>
+    private static FontFamily SourceFont()
+    {
+        var preferred = OperatingSystem.IsWindows() ? "Consolas" : OperatingSystem.IsMacOS() ? "Menlo" : "DejaVu Sans Mono";
+        var font = new FontFamily(preferred);
+        return FontManager.Current.TryGetGlyphTypeface(new Typeface(font), out _) ? font : FontFamily.Default;
+    }
+
     /// <summary>Recognize common C# type and method declarations for navigation.</summary>
     [GeneratedRegex(@"(?m)^\s*(?:(?:public|private|internal|protected|static|sealed|abstract|partial|async|override|virtual|readonly)\s+)*(?:(?:class|struct|interface|enum|record)\s+(?<name>[A-Za-z_][\w]*)|(?:[\w.<>,?\[\]]+)\s+(?<name>[A-Za-z_][\w]*)\s*\()", RegexOptions.CultureInvariant)]
     private static partial Regex Declarations();
@@ -33,7 +41,7 @@ internal sealed partial class ProjectCodeWindow : Window
     private static partial Regex FileName();
 
     /// <summary>Open only top-level C# files under the project's Scripts directory.</summary>
-    internal ProjectCodeWindow(ForgeProjectManifest project)
+    internal ProjectCodeWindow(ForgeProjectManifest project, string? selectedFile = null)
     {
         _directory = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(project.ProjectFilePath))!, "Scripts");
         Title = EditorLocalization.Get("CodeTitle"); Width = 900; Height = 620; MinWidth = 610; MinHeight = 380;
@@ -75,6 +83,11 @@ internal sealed partial class ProjectCodeWindow : Window
             { e.Cancel = true; _status.Text = EditorLocalization.Get("CodeSaveBeforeClose"); }
         };
         RefreshFiles();
+        if (selectedFile is not null && _files.Items.OfType<string>().Contains(selectedFile, StringComparer.Ordinal))
+        {
+            _files.SelectedItem = selectedFile;
+            OpenSelected();
+        }
     }
 
     /// <summary>Reject linked directories and files so editing stays inside the project.</summary>
