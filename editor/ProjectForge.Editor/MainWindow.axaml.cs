@@ -166,6 +166,7 @@ public partial class MainWindow : Window
             bool sphereLab3D = _currentProject is null && ProjectTemplateChoice.SelectedIndex == 18;
             bool graphDecor3D = _currentProject is null && ProjectTemplateChoice.SelectedIndex == 21;
             bool characterLab3D = _currentProject is null && ProjectTemplateChoice.SelectedIndex == 20;
+            bool persistentContactLab3D = _currentProject is null && ProjectTemplateChoice.SelectedItem is ComboBoxItem {Name:"Template3DPersistentContactLabOption"};
             bool contactLab3D = _currentProject is null && ProjectTemplateChoice.SelectedIndex == 19;
             bool nightGardenExample = _currentProject is null && ProjectTemplateChoice.SelectedIndex == 14;
             if ((contactExample || rayExample || areaExample || jointExample || motionExample) && BundledTemplate("Box2D") is null)
@@ -176,9 +177,11 @@ public partial class MainWindow : Window
                 2 => BundledTemplate("Adventure"),
                 _ => null
             } : null;
-            if (_currentProject is null && ProjectTemplateChoice.SelectedIndex > 0 && !lab3D && !physicsLab3D && !rayLab3D && !sphereLab3D && !contactLab3D && !characterLab3D && !graphDecor3D && template is null)
+            if (_currentProject is null && ProjectTemplateChoice.SelectedIndex > 0 && !lab3D && !physicsLab3D && !rayLab3D && !sphereLab3D && !contactLab3D && !persistentContactLab3D && !characterLab3D && !graphDecor3D && template is null)
                 throw new IOException(EditorLocalization.Get("TemplateUnavailable"));
-            var project = await SwitchAsync(() => graphDecor3D
+            var project = await SwitchAsync(() => persistentContactLab3D
+                ? _projectService.Create3DPersistentContactLabAsync(parent.Path.LocalPath,projectName)
+                : graphDecor3D
                 ? _projectService.Create3DGraphDecorAsync(parent.Path.LocalPath,projectName)
                 : characterLab3D
                 ? _projectService.Create3DCharacterLabAsync(parent.Path.LocalPath,projectName)

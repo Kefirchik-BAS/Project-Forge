@@ -180,11 +180,115 @@ public partial class MainWindow
         Console.WriteLine("3D persistent graph: localized palette, mode inspector and undo, copied UUID and source isolation PASS");
     }
 
+    /// <summary>Exercise persistent contact HUD, true transition counts, keyboard/button launch and exact standalone export.</summary>
+    private async Task VerifyPersistentContactLabAsync(DirectoryInfo root)
+    {
+        if(!ProjectTemplateChoice.Items.OfType<ComboBoxItem>().Any(item=>item.Name=="Template3DPersistentContactLabOption"))
+            throw new Exception("Persistent contact lab missing from start screen");
+        var project=await _projectService.Create3DPersistentContactLabAsync(root.FullName,"Постоянные контакты");
+        var other=await _projectService.Create3DPersistentContactLabAsync(root.FullName,"Копия лаборатории");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        var duplicate=await _projectService.LoadMainSceneAsync(other);
+        var graph=await ProjectService.LoadSceneGraphAsync(project,scene)??throw new Exception("Persistent lab graph");
+        var otherGraph=await ProjectService.LoadSceneGraphAsync(other,duplicate)??throw new Exception("Persistent lab duplicate graph");
+        var items=ScenePrimitives3D.Read(scene);
+        var sphere=items.Single(p=>p.Body is {Motion:"dynamic"});
+        var floor=items.Single(p=>p.Body is {Motion:"static"});
+        var hud=SceneHud.Read(scene);
+        var labels=hud.Texts.Where(t=>t.Binding is not null).ToArray();
+        var directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        if(items.Length!=3||labels.Length!=4||hud.Buttons.Length!=1||
+            graph.Document.GraphId==otherGraph.Document.GraphId||items.Select(p=>p.Id).Intersect(ScenePrimitives3D.Read(duplicate).Select(p=>p.Id)).Any()||
+            !ProjectService.GraphContactReferences3D(graph.Document).SetEquals([sphere.Id,floor.Id])||
+            graph.Document.Nodes.Count(n=>n.NodeTypeId==GraphNodeTypes.BranchPersistentContact3D)!=4||
+            !File.ReadAllText(Path.Combine(directory,"README.md")).Contains("ABI 1.26"))
+            throw new Exception("Persistent lab template independence, graph, HUD or instructions");
+        var priorProject=_currentProject;var priorScene=_currentScene;
+        bool jolt=Environment.GetEnvironmentVariable("FORGE_TEST_JOLT")=="1";
+        try
+        {
+            _currentProject=project;_currentScene=scene;
+            try{StartRuntimeLevel(scene,[scene],null,new Dictionary<Guid,SceneGraphAsset>{{scene.SceneId,graph}});}
+            catch(NotSupportedException e) when(!jolt&&e.Message==EditorLocalization.Get("Scene3DPhysicsUnavailable")){return;}
+            await Task.Delay(150);
+            var view=_runtimePreview??throw new Exception("Persistent lab F5 window");
+            var world=_runtimeService??throw new Exception("Persistent lab world");
+            if(!jolt||EngineRuntimeService.QueryNativeAbiMinor()<26)
+            {
+                if(world.InspectLogic()?.Error?.Contains("GRAPH_PHYSICS")!=true)
+                    throw new Exception("Persistent lab unavailable treated as miss");
+                return;
+            }
+            view.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.F7});
+            if(!_runtimePaused)throw new Exception("Persistent lab F7 did not pause");
+            world.SetPreviewFocus(true);
+            void Run(int steps){for(int i=0;i<steps;i++)world.Step();}
+            int Value(int index)=>world.ReadHudValue(labels[index].Binding!)??-1;
+            void AssertValues(int active,int raw,int begins,int ends)
+            {
+                var values=Enumerable.Range(0,4).Select(Value).ToArray();
+                if(!values.SequenceEqual(new[]{active,raw,begins,ends})||world.InspectLogic()?.Error is not null||
+                    world.CaptureScene3D().Single(p=>p.Id==floor.Id).Rgb!=(active==1?0x68C69B:0x526B83))
+                    throw new Exception("Persistent lab HUD/tint: "+string.Join("/",values));
+                view.Render(world.CaptureSnapshot());
+                foreach(var (label,v) in labels.Zip(values))
+                    if(!view.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text==ProjectForge.GameUI.HudLayout.DisplayText(label,v)))
+                        throw new Exception("Persistent lab visible HUD value");
+            }
+            // An early launch must do nothing while separated.
+            if(!world.SetGraphKey("J",true))throw new Exception("Persistent lab launch key");
+            Run(1);world.SetGraphKey("J",false);Run(1);
+            AssertValues(0,0,0,0);
+            Run(360);AssertValues(1,0,1,0);
+            CaptureTestWindow(view,"3d-persistent-contact-sleep");
+            if(!world.SetGraphKey("J",true))throw new Exception("Persistent lab launch from sleep");
+            Run(1);world.SetGraphKey("J",false);Run(12);
+            AssertValues(0,0,1,1);
+            Run(360);AssertValues(1,0,2,1);
+            var button=view.GetVisualDescendants().OfType<Button>().Single(b=>Equals(b.Tag,hud.Buttons.Single().Id));
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Run(13);
+            AssertValues(0,0,2,2);
+            Run(360);AssertValues(1,0,3,2);
+            if((await ProjectService.ReadSceneGraphSourceAsync(project,scene))?.Digest!=graph.Digest||
+                !ScenePrimitives3D.Read(await _projectService.LoadMainSceneAsync(project)).SequenceEqual(items))
+                throw new Exception("Persistent lab F5 changed authored content");
+        }
+        finally{StopRuntime();_currentProject=priorProject;_currentScene=priorScene;ResetHistory();RefreshHierarchy();}
+        string package=Path.Combine(root.FullName,"Persistent lab package"),output=Path.Combine(root.FullName,"Persistent lab export");
+        Directory.CreateDirectory(Path.Combine(package,"Engine"));Directory.CreateDirectory(Path.Combine(package,"Editor"));Directory.CreateDirectory(output);
+        File.WriteAllText(Path.Combine(package,"Project Forge.exe"),"fixture");
+        File.WriteAllText(Path.Combine(package,"Engine","forge_abi.dll"),"fixture");
+        File.WriteAllText(Path.Combine(package,"Engine","runtime-files.txt"),"");
+        File.WriteAllText(Path.Combine(package,"jolt.txt"),"MIT test fixture");
+        string exe=await ProjectService.ExportGameAsync(package,output,project,scene);
+        var exported=await _projectService.OpenAsync(Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj"));
+        var exportedScene=await _projectService.LoadMainSceneAsync(exported);
+        var exportedGraph=await ProjectService.LoadSceneGraphAsync(exported,exportedScene);
+        if(exportedGraph?.Digest!=graph.Digest||!ScenePrimitives3D.Read(exportedScene).SequenceEqual(items)||
+            !SceneHud.Read(exportedScene).Texts.SequenceEqual(hud.Texts))
+            throw new Exception("Persistent lab export changed authored scene, graph or HUD");
+        var game=RuntimePreviewWindow.OpenGame(exported.ProjectFilePath,Path.Combine(root.FullName,"Persistent lab saves"));
+        try
+        {
+            game.Show();
+            bool Visible(int index,int value)=>game.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text==ProjectForge.GameUI.HudLayout.DisplayText(labels[index],value));
+            for(int i=0;i<100&&!Visible(2,1);i++)await Task.Delay(50);
+            if(!Visible(0,1)||!Visible(2,1)||game.GetVisualDescendants().OfType<CheckBox>().Any(c=>c.Name=="Physics3DContactToggle"))
+                throw new Exception("Persistent lab standalone HUD or leaked F8");
+            game.GetVisualDescendants().OfType<Button>().Single(b=>Equals(b.Tag,hud.Buttons.Single().Id)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            for(int i=0;i<100&&!Visible(3,1);i++)await Task.Delay(50);
+            if(!Visible(3,1))throw new Exception("Persistent lab standalone launch did not create an exit");
+        }
+        finally{game.Close();}
+        Console.WriteLine("3D persistent contact lab: independent projects, actual Jolt sleep/launch/three landings, HUD, exact export and standalone PASS");
+    }
+
     /// <summary>Exercise the last-step contact sample in actual F5 and exported standalone windows.</summary>
     private async Task VerifyContact3DLabAsync(DirectoryInfo root)
     {
         VerifyPersistentContacts3D(root);
         await VerifyPersistentContactGraphEditorAsync(root);
+        await VerifyPersistentContactLabAsync(root);
         if(!ProjectTemplateChoice.Items.OfType<ComboBoxItem>().Any(item=>item.Name=="Template3DContactLabOption"))
             throw new Exception("Contact lab missing from start screen");
         var project=await _projectService.Create3DContactLabAsync(root.FullName,"Лаборатория контактов");

@@ -45,6 +45,10 @@ public sealed partial class ProjectService
     internal Task<ForgeProjectManifest> Create3DContactLabAsync(string parentDirectory,string projectName)=>
         CreateCoreAsync(parentDirectory,projectName,BuiltInProjectKind.Contact3D);
 
+    /// <summary>Stage a local laboratory comparing raw and persistent Jolt contacts and transition counts.</summary>
+    internal Task<ForgeProjectManifest> Create3DPersistentContactLabAsync(string parentDirectory,string projectName)=>
+        CreateCoreAsync(parentDirectory,projectName,BuiltInProjectKind.PersistentContact3D);
+
     /// <summary>Create an independent physical character course with no external assets.</summary>
     internal Task<ForgeProjectManifest> Create3DCharacterLabAsync(string parentDirectory,string projectName)=>
         CreateCoreAsync(parentDirectory,projectName,BuiltInProjectKind.Character3D);
@@ -53,7 +57,7 @@ public sealed partial class ProjectService
     internal Task<ForgeProjectManifest> Create3DGraphDecorAsync(string parentDirectory,string projectName)=>
         CreateCoreAsync(parentDirectory,projectName,BuiltInProjectKind.GraphDecor3D);
 
-    private enum BuiltInProjectKind { Empty, Geometry3D, Physics3D, Ray3D, Sphere3D, Contact3D, Character3D, GraphDecor3D }
+    private enum BuiltInProjectKind { Empty, Geometry3D, Physics3D, Ray3D, Sphere3D, Contact3D, Character3D, GraphDecor3D, PersistentContact3D }
 
     /// <summary>Stage an independent built-in project before publishing its directory.</summary>
     private async Task<ForgeProjectManifest> CreateCoreAsync(string parentDirectory, string projectName, BuiltInProjectKind kind)
@@ -107,6 +111,7 @@ public sealed partial class ProjectService
                 BuiltInProjectKind.Ray3D => await Build3DRayLabAsync(stagingDirectory,project,scene),
                 BuiltInProjectKind.Sphere3D => await Build3DSphereLabAsync(stagingDirectory,project,scene),
                 BuiltInProjectKind.Contact3D => await Build3DContactLabAsync(stagingDirectory,project,scene),
+                BuiltInProjectKind.PersistentContact3D => await Build3DPersistentContactLabAsync(stagingDirectory,project,scene),
                 BuiltInProjectKind.Character3D => await Build3DCharacterLabAsync(stagingDirectory,project,scene),
                 BuiltInProjectKind.GraphDecor3D => await Build3DGraphDecorAsync(stagingDirectory,project,scene),
                 _ => scene
