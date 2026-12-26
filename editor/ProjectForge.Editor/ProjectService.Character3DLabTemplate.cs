@@ -15,7 +15,7 @@ public sealed partial class ProjectService
         var player=new ScenePrimitive3D(Guid.NewGuid(),EditorLocalization.Get("Character3DLabPlayer"),true,"cylinder",
             new(-4,1.05f,2),Vector3.Zero,new(1,2,1),0x6CE1E6,
             Body:new SceneBody3D("dynamic","capsule",new(.5f),.5f,Vector3.Zero,700,.2f,0,1,RotationLocks:5),
-            Character:SceneCharacter3D.Default);
+            Character:SceneCharacter3D.Default with{Acceleration=24,Braking=36});
         var items=new[]{
             player,Box("Physics3DLabFloor",new(0,-.5f,0),new(12,1,10),0x35495E),
             Box("Physics3DLabWall",new(-5.8f,1,0),new(.4f,2,10),0x637A91),

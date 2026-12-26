@@ -24,7 +24,8 @@ internal sealed class Scene3DWindow : Window
     private readonly TextBox _controlSpeed = new() { Name="Scene3DControlSpeed" };
     private readonly Button _characterToggle=new(){Name="Scene3DCharacterToggle"};
     private readonly StackPanel _characterFields=new(){Spacing=4};
-    private readonly TextBox _characterWalk=new(){Name="Scene3DCharacterWalk"},_characterJump=new(){Name="Scene3DCharacterJump"};
+    private readonly TextBox _characterWalk=new(){Name="Scene3DCharacterWalk"},_characterJump=new(){Name="Scene3DCharacterJump"},
+        _characterAcceleration=new(){Name="Scene3DCharacterAcceleration"},_characterBraking=new(){Name="Scene3DCharacterBraking"};
     private readonly ComboBox _bodyMode = new() {Name="Scene3DBodyMode"};
     private readonly StackPanel _bodyFields = new() {Spacing=4};
     private readonly StackPanel _rotationLockFields = new() {Spacing=4};
@@ -164,6 +165,8 @@ internal sealed class Scene3DWindow : Window
         _fields.Children.Add(_characterToggle);
         _characterFields.Children.Add(Label(T("Scene3DCharacterWalk")));_characterFields.Children.Add(_characterWalk);
         _characterFields.Children.Add(Label(T("Scene3DCharacterJump")));_characterFields.Children.Add(_characterJump);
+        _characterFields.Children.Add(Label(T("Scene3DCharacterAcceleration")));_characterFields.Children.Add(_characterAcceleration);
+        _characterFields.Children.Add(Label(T("Scene3DCharacterBraking")));_characterFields.Children.Add(_characterBraking);
         _characterFields.Children.Add(Label(T("Scene3DCharacterHelp")));
         _fields.Children.Add(_characterFields);
         _fields.Children.Add(Label(T("Scene3DRgb")));_fields.Children.Add(_rgb);_fields.Children.Add(_status);
@@ -340,7 +343,7 @@ internal sealed class Scene3DWindow : Window
         Content=layout;
         _list.SelectionChanged+=(_,_)=>ChangeSelection();
         _search.TextChanged+=(_,_)=>ChangeSearch();
-        foreach(var field in _numbers.Concat(_bodyNumbers).Append(_name).Append(_rgb).Append(_controlSpeed).Append(_characterWalk).Append(_characterJump))
+        foreach(var field in _numbers.Concat(_bodyNumbers).Append(_name).Append(_rgb).Append(_controlSpeed).Append(_characterWalk).Append(_characterJump).Append(_characterAcceleration).Append(_characterBraking))
         {
             field.TextChanged+=(_,_)=>CommitFields(field);
             field.LostFocus+=(_,_)=>{if(_historyField==field)_historyField=null;};
@@ -655,6 +658,8 @@ internal sealed class Scene3DWindow : Window
             var character=p.Character??SceneCharacter3D.Default;
             _characterWalk.Text=character.WalkSpeed.ToString("G9",CultureInfo.InvariantCulture);
             _characterJump.Text=character.JumpSpeed.ToString("G9",CultureInfo.InvariantCulture);
+            _characterAcceleration.Text=character.Acceleration.ToString("G9",CultureInfo.InvariantCulture);
+            _characterBraking.Text=character.Braking.ToString("G9",CultureInfo.InvariantCulture);
             var b=p.Body??SceneBody3D.DefaultFor(p);
             _bodyMode.SelectedIndex=p.Body is null?0:(b.Shape switch {"box"=>1,"sphere"=>3,"cylinder"=>5,_=>7})+(b.Motion=="dynamic"?1:0);
             UpdateBodyFieldVisibility();
@@ -722,7 +727,9 @@ internal sealed class Scene3DWindow : Window
         {
             valid&=float.TryParse((_characterWalk.Text??"").Replace(',','.'),NumberStyles.Float,CultureInfo.InvariantCulture,out float walk);
             valid&=float.TryParse((_characterJump.Text??"").Replace(',','.'),NumberStyles.Float,CultureInfo.InvariantCulture,out float jump);
-            character=new(walk,jump);
+            valid&=float.TryParse((_characterAcceleration.Text??"").Replace(',','.'),NumberStyles.Float,CultureInfo.InvariantCulture,out float acceleration);
+            valid&=float.TryParse((_characterBraking.Text??"").Replace(',','.'),NumberStyles.Float,CultureInfo.InvariantCulture,out float braking);
+            character=new(walk,jump,acceleration,braking);
         }
         var candidate=_draft[i] with { Name=(_name.Text??"").Trim(),Enabled=_enabled.IsChecked==true,
             Position=new(values[0],values[1],values[2]),Rotation=new(values[3],values[4],values[5]),
