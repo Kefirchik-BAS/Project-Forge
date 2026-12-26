@@ -5480,7 +5480,13 @@ public partial class MainWindow
             new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Appearance" }, pose), asset));
         var target = ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Camera target" },
             new ForgeTransform2D(100, -40, 0, 1, 1));
-        using var session = new EngineRuntimeService(directory, [sprite, target]);
+        target = SceneBox2D.Write(target, new SceneBox2D(32, 32));
+        sprite = SceneParticleEmitter.Write(sprite, new ProjectForge.Gameplay.ParticleEmitterSettings(
+            60, 120, 10, 0, 0, 0, 8, 0xFFFFFF));
+        var tiles = new SceneTileMap(32, [new TileCell(0, 0, asset), new TileCell(1, 0, asset, Layer: 2)]);
+        using var session = EngineRuntimeService.StartScene(directory, [sprite, target], null, 100, "WASD",
+            tileMap: tiles, ambientLight: 35);
+        session.Update(1.0 / 60);
         var preview = new RuntimePreviewWindow(directory, session, new SceneCamera(target.Id, 1));
         try
         {
@@ -5502,12 +5508,53 @@ public partial class MainWindow
                 Math.Abs(Canvas.GetLeft(marker) + marker.Width / 2 - (canvas.Bounds.Width / 2 - 40)) > 1e-6 ||
                 Math.Abs(Canvas.GetTop(marker) + marker.Height / 2 - (canvas.Bounds.Height / 2 + 20)) > 1e-6)
                 throw new Exception("F5 parallax or opacity not rendered");
+            var layers = canvas.Children.OfType<TileMapCanvas>().ToArray();
+            var particles = canvas.Children.OfType<ParticleCanvas>().Single();
+            var lighting = canvas.Children.OfType<Image>().Single(item => Equals(item.Tag, "forge.light-overlay"));
+            if (layers.Length != 2 || layers[0].Foreground || !layers[1].Foreground ||
+                canvas.Children.IndexOf(layers[0]) >= canvas.Children.IndexOf(marker) ||
+                canvas.Children.IndexOf(marker) >= canvas.Children.IndexOf(particles) ||
+                canvas.Children.IndexOf(particles) >= canvas.Children.IndexOf(layers[1]) ||
+                canvas.Children.IndexOf(layers[1]) >= canvas.Children.IndexOf(lighting))
+                throw new Exception("F5 painter order across layers");
+            int changes = 0, detached = 0;
+            canvas.Children.CollectionChanged += (_, _) => changes++;
+            marker.DetachedFromVisualTree += (_, _) => detached++;
             var originalImage = (Image)marker.Child!;
             var originalSource = originalImage.Source;
             preview.Render(snapshot);
             if (!ReferenceEquals(marker, canvas.Children.OfType<Border>().Single(item => Equals(item.Tag, sprite.Id))) ||
                 !ReferenceEquals(originalImage, marker.Child) || !ReferenceEquals(originalImage.Source, originalSource))
                 throw new Exception("F5 rebuilt unchanged sprite visuals");
+            if (changes != 0 || detached != 0 || !canvas.Children.OfType<TileMapCanvas>().SequenceEqual(layers) ||
+                !ReferenceEquals(particles, canvas.Children.OfType<ParticleCanvas>().Single()) ||
+                !ReferenceEquals(lighting, canvas.Children.OfType<Image>().Single(item => Equals(item.Tag, "forge.light-overlay"))))
+                throw new Exception("F5 unchanged frame altered its visual tree");
+            var reordered = snapshot.Select(item => item.Id == sprite.Id ? item with
+                { Presentation = appearance with { RenderLayer = -1 } } : item).ToArray();
+            preview.Render(reordered);
+            if (!canvas.Children.OfType<Border>().Where(item => item.Tag is Guid).Select(item => (Guid)item.Tag!)
+                .SequenceEqual([sprite.Id, target.Id]) ||
+                !canvas.GetVisualChildren().OfType<Border>().Where(item => item.Tag is Guid).Select(item => (Guid)item.Tag!)
+                    .SequenceEqual([sprite.Id, target.Id]) ||
+                !ReferenceEquals(marker, canvas.Children.OfType<Border>().Single(item => Equals(item.Tag, sprite.Id))))
+                throw new Exception("F5 retained canvas painter order did not change");
+            preview.Render(snapshot);
+            preview.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.F8 });
+            if (!preview.PhysicsVisible || preview.VisibleParts != 1)
+                throw new Exception("F5 retained physics layer missing");
+            var debugLayer = canvas.Children.Last();
+            int beforeStablePhysics = changes;
+            preview.Render(snapshot);
+            if (!ReferenceEquals(debugLayer, canvas.Children.Last()) || changes != beforeStablePhysics)
+                throw new Exception("F5 stable physics layer rebuilt its visual tree");
+            preview.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.F8 });
+            if (preview.PhysicsVisible || canvas.Children.Contains(debugLayer))
+                throw new Exception("F5 hidden physics layer remained attached");
+            session.Update(1.0 / 60);
+            preview.Render(session.CaptureSnapshot());
+            if (!ReferenceEquals(particles, canvas.Children.OfType<ParticleCanvas>().Single()) || particles.Count != 2)
+                throw new Exception("F5 retained particle layer did not update its snapshot");
             var animated = snapshot.Select(item => item.Id == sprite.Id ? item with
             {
                 Transform = new ForgeTransform2D(15, 20, 45, 1, 1),

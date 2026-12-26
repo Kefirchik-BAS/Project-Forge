@@ -118,8 +118,7 @@ internal sealed partial class RuntimePreviewWindow
         {
             try
             {
-                _canvas.Children.Clear();
-                _spriteVisuals.Clear();
+                ClearWorldVisuals();
                 _runtimeService.Dispose();
                 _runtimeService = startWorld(level, checkpoint, session);
                 current = level;

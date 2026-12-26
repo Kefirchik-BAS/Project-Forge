@@ -9,6 +9,15 @@ namespace ProjectForge.Editor;
 internal sealed class TileMapCanvas(SceneTileMap map, Point cameraCenter, double zoom, Func<string, Bitmap?> bitmap, bool foreground=false) : Control
 {
     internal bool Foreground => foreground;
+
+    /// <summary>Update viewport geometry without replacing the immutable tile map or re-drawing a stationary view.</summary>
+    internal void SetView(Point center, double scale)
+    {
+        if (cameraCenter == center && zoom == scale) return;
+        cameraCenter = center;
+        zoom = scale;
+        InvalidateVisual();
+    }
     /// <summary>Render project-local images at exact grid extents, with missing assets visibly marked.</summary>
     public override void Render(DrawingContext context)
     {

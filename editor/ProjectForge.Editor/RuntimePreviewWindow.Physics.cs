@@ -11,6 +11,7 @@ internal sealed partial class RuntimePreviewWindow
     {
         Margin = new Thickness(10, 2), IsVisible = false, TextWrapping = TextWrapping.Wrap, FontSize = 12
     };
+    private PhysicsLayer? _physicsLayer;
     internal bool PhysicsVisible { get; private set; }
     internal int VisibleParts { get; private set; }
     internal int VisibleJoints { get; private set; }
@@ -61,13 +62,13 @@ internal sealed partial class RuntimePreviewWindow
         RefreshSegmentInspector();
         RefreshSphereInspector();
         RefreshContactInspector();
-        if (!PhysicsVisible) return;
-        var layer = new PhysicsLayer
-        {
-            Width = _canvas.Bounds.Width, Height = _canvas.Bounds.Height, IsHitTestVisible = false,
-            Origin = new Point(_canvas.Bounds.Width / 2 + _cameraOffset.X, _canvas.Bounds.Height / 2 + _cameraOffset.Y),
-            Zoom = _cameraZoom
-        };
+        if (!PhysicsVisible) { _physicsLayer = null; return; }
+        var layer = _physicsLayer ??= new PhysicsLayer { IsHitTestVisible = false };
+        layer.Width = _canvas.Bounds.Width;
+        layer.Height = _canvas.Bounds.Height;
+        layer.Origin = new Point(_canvas.Bounds.Width / 2 + _cameraOffset.X, _canvas.Bounds.Height / 2 + _cameraOffset.Y);
+        layer.Zoom = _cameraZoom;
+        layer.Shapes.Clear(); layer.Routes.Clear(); layer.Joints.Clear(); layer.Motion.Clear();
         foreach (var item in _lastSnapshot)
         {
             if (_runtimeService.PreviewGeometry(item) is not { } entry) continue;
@@ -79,7 +80,8 @@ internal sealed partial class RuntimePreviewWindow
         VisibleJoints = layer.Joints.Count;
         layer.Motion.AddRange(_runtimeService.PreviewMotion(_lastSnapshot));
         VisibleMotionVectors = layer.Motion.Count(m => m.Velocity.Length > .02);
-        _canvas.Children.Add(layer);
+        layer.InvalidateVisual();
+        _visualFrame.Add(layer);
         _physicsStats.Text = EditorLocalization.Format("ShapeStats", (object)VisibleParts) + _runtimeService.BodyDiagnostics() + (VisibleJoints == 0 ? "" : EditorLocalization.Format("JointStats", (object)VisibleJoints) +
             "  " + string.Join(" · ", layer.Joints.Take(4).Select(j =>
                 $"{(j.Spring ? "↔" : "○")} {j.Length:0.0}/{j.RestLength:0.0}")) +

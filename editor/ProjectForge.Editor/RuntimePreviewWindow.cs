@@ -147,6 +147,9 @@ internal sealed partial class RuntimePreviewWindow : Window
     private readonly ProjectBitmapCache _bitmapCache;
     private readonly SpriteTintCache _spriteTints = new();
     private readonly PreviewSpriteVisualPool _spriteVisuals = new();
+    private readonly PreviewVisualFrame _visualFrame = new();
+    private SceneTileMap? _tileLayerMap;
+    private TileMapCanvas? _backgroundTiles, _foregroundTiles;
     private IReadOnlyList<RuntimeEntitySnapshot> _lastSnapshot = Array.Empty<RuntimeEntitySnapshot>();
     private double _cameraZoom = 1.0;
     private Point _cameraOffset = new(0, 0);
@@ -443,24 +446,28 @@ internal sealed partial class RuntimePreviewWindow : Window
             return;
         }
 
-        _canvas.Children.Clear();
+        _visualFrame.Begin();
         _spriteVisuals.BeginFrame();
-        _spriteTints.BeginFrame();
+        _spriteTints.BeginFrame(retainPrevious: true);
         if (_scene3DPreview is null && !_gameMode) DrawGrid();
-        if (_runtimeService.TileMap.HasBackground)
-            _canvas.Children.Add(new TileMapCanvas(_runtimeService.TileMap, CameraCenter, _cameraZoom, GetBitmap)
-                { Width=_canvas.Bounds.Width, Height=_canvas.Bounds.Height, IsHitTestVisible=false });
+        var tileMap = _runtimeService.TileMap;
+        if (!ReferenceEquals(_tileLayerMap, tileMap))
+        {
+            _tileLayerMap = tileMap;
+            _backgroundTiles = _foregroundTiles = null;
+        }
+        if (tileMap.HasBackground) DrawTiles(ref _backgroundTiles, false);
         foreach (var entity in _runtimeService.DrawOrder(_lastSnapshot))
         {
             if (_runtimeService.ShouldDrawRuntimeSprite(entity)) DrawEntity(entity);
         }
-        _spriteVisuals.EndFrame();
         DrawParticles();
-        if (_runtimeService.TileMap.HasForeground)
-            _canvas.Children.Add(new TileMapCanvas(_runtimeService.TileMap,CameraCenter,_cameraZoom,GetBitmap,true)
-                {Width=_canvas.Bounds.Width,Height=_canvas.Bounds.Height,IsHitTestVisible=false});
+        if (tileMap.HasForeground) DrawTiles(ref _foregroundTiles, true);
         DrawLighting();
         DrawPhysics();
+        _visualFrame.Apply(_canvas.Children);
+        _spriteVisuals.EndFrame();
+        _spriteTints.EndFrame();
     }
 
     /// <summary>Record CPU-side animation work once the view preparation returns.</summary>
@@ -641,7 +648,20 @@ internal sealed partial class RuntimePreviewWindow : Window
         _gridLayer.Width = _canvas.Bounds.Width;
         _gridLayer.Height = _canvas.Bounds.Height;
         _gridLayer.SetView(_cameraOffset.X, _cameraOffset.Y, _cameraZoom);
-        _canvas.Children.Add(_gridLayer);
+        _visualFrame.Add(_gridLayer);
+    }
+
+    /// <summary>Retain immutable background/foreground layers until the scene map changes.</summary>
+    private void DrawTiles(ref TileMapCanvas? layer, bool foreground)
+    {
+        layer ??= new TileMapCanvas(_runtimeService.TileMap, CameraCenter, _cameraZoom, GetBitmap, foreground)
+            { IsHitTestVisible = false };
+        bool resized = layer.Width != _canvas.Bounds.Width || layer.Height != _canvas.Bounds.Height;
+        layer.Width = _canvas.Bounds.Width;
+        layer.Height = _canvas.Bounds.Height;
+        layer.SetView(CameraCenter, _cameraZoom);
+        if (resized) layer.InvalidateVisual();
+        _visualFrame.Add(layer);
     }
 
     private readonly PreviewGridLayer _gridLayer = new() { IsHitTestVisible = false };
@@ -701,7 +721,7 @@ internal sealed partial class RuntimePreviewWindow : Window
             _canvas.Bounds.Height / 2 + _cameraOffset.Y + position.Y * _cameraZoom);
         var marker = _spriteVisuals.Update(entity.Id, bitmap, entity.Region, fallback, appearance,
             width, height, transform.RotationDegrees, center);
-        _canvas.Children.Add(marker);
+        _visualFrame.Add(marker);
     }
 
     /// <summary>
@@ -809,13 +829,26 @@ internal sealed partial class RuntimePreviewWindow : Window
     /// </summary>
     private Bitmap? GetBitmap(string assetPath) => _bitmapCache.Get(assetPath);
 
+    /// <summary>Detach world visuals before replacing the native world or disposing decoded images.</summary>
+    private void ClearWorldVisuals()
+    {
+        _visualFrame.Clear(_canvas.Children);
+        _spriteVisuals.Clear();
+        _spriteTints.BeginFrame();
+        _tileLayerMap = null;
+        _backgroundTiles = _foregroundTiles = null;
+        _particleLayer = null;
+        _physicsLayer = null;
+        if (_lightOverlay is not null) _lightOverlay.Source = null;
+        _lightOverlay = null;
+    }
+
     /// <summary>
     /// Releases cached GPU-backed/decoded image resources when the preview window closes.
     /// </summary>
     protected override void OnClosed(EventArgs e)
     {
-        _canvas.Children.Clear();
-        _spriteVisuals.Clear();
+        ClearWorldVisuals();
         DisposeLightBitmap();
         _spriteTints.Dispose();
         _bitmapCache.Dispose();

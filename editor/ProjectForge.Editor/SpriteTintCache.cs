@@ -8,12 +8,21 @@ namespace ProjectForge.Editor;
 internal sealed class SpriteTintCache(long budget = 128L * 1024 * 1024, int entryLimit = 512) : IDisposable
 {
     private readonly Dictionary<(Bitmap Source, int Rgb), (Bitmap Image, long Bytes)> _images = new();
-    private readonly HashSet<(Bitmap Source, int Rgb)> _used = new();
+    private HashSet<(Bitmap Source, int Rgb)> _used = new();
+    private HashSet<(Bitmap Source, int Rgb)> _previousUsed = new();
     private long _bytes;
     internal int Count => _images.Count;
 
-    /// <summary>Call after detaching previous frame controls; protects every image referenced by the new frame.</summary>
-    internal void BeginFrame() => _used.Clear();
+    /// <summary>Protect the new frame, and optionally the still-attached previous frame until reconciliation.</summary>
+    internal void BeginFrame(bool retainPrevious = false)
+    {
+        _previousUsed.Clear();
+        if (retainPrevious) (_previousUsed, _used) = (_used, _previousUsed);
+        _used.Clear();
+    }
+
+    /// <summary>Release protection of old-only images after the previous controls have been updated or removed.</summary>
+    internal void EndFrame() => _previousUsed.Clear();
 
     /// <summary>White uses the original image, other colors reuse a derived image; null explicitly reports capacity or format failure.</summary>
     internal Bitmap? Get(Bitmap source, int rgb)
@@ -30,7 +39,7 @@ internal sealed class SpriteTintCache(long budget = 128L * 1024 * 1024, int entr
         long bytes = (long)source.PixelSize.Width * source.PixelSize.Height * 4;
         if (bytes <= 0 || bytes > budget || entryLimit <= 0) return null;
         // Never dispose an image that current frame controls may still be using.
-        foreach (var old in _images.Keys.Where(k => !_used.Contains(k)).ToArray())
+        foreach (var old in _images.Keys.Where(k => !_used.Contains(k) && !_previousUsed.Contains(k)).ToArray())
         {
             if (_bytes + bytes <= budget && _images.Count < entryLimit) break;
             Remove(old);
@@ -89,6 +98,7 @@ internal sealed class SpriteTintCache(long budget = 128L * 1024 * 1024, int entr
     {
         if (!_images.Remove(key, out var entry)) return;
         _used.Remove(key);
+        _previousUsed.Remove(key);
         _bytes -= entry.Bytes;
         entry.Image.Dispose();
     }
@@ -99,6 +109,7 @@ internal sealed class SpriteTintCache(long budget = 128L * 1024 * 1024, int entr
         foreach (var entry in _images.Values) entry.Image.Dispose();
         _images.Clear();
         _used.Clear();
+        _previousUsed.Clear();
         _bytes = 0;
     }
 }

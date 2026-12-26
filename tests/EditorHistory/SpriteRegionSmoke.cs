@@ -563,7 +563,11 @@ public partial class MainWindow
             if (first is null || !ReferenceEquals(first, cache.Get(original, 0x80A040)) ||
                 cache.Get(original, 0x010203) is not null || cache.Count != 1)
                 throw new Exception("Tint cache reused or evicted current-frame resources incorrectly");
-            cache.BeginFrame();
+            cache.BeginFrame(retainPrevious: true);
+            if (cache.Get(original, 0x010203) is not null || cache.Count != 1)
+                throw new Exception("Still-attached previous tint was evicted");
+            cache.EndFrame();
+            cache.BeginFrame(retainPrevious: true);
             if (cache.Get(original, 0x010203) is null || cache.Count != 1)
                 throw new Exception("Tint cache did not reclaim detached-frame resources");
             cache.RemoveSource(original);

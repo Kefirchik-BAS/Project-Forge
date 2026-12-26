@@ -9,6 +9,15 @@ namespace ProjectForge.Editor;
 internal sealed class ParticleCanvas(ParticleSnapshot[] particles, Point center, double zoom) : Control
 {
     internal int Count => particles.Length;
+
+    /// <summary>Replace the immutable particle snapshot and redraw only this layer.</summary>
+    internal void SetFrame(ParticleSnapshot[] snapshot, Point camera, double scale)
+    {
+        particles = snapshot;
+        center = camera;
+        zoom = scale;
+        InvalidateVisual();
+    }
     public override void Render(DrawingContext context)
     {
         base.Render(context);
@@ -34,6 +43,7 @@ internal sealed class ParticleCanvas(ParticleSnapshot[] particles, Point center,
 internal sealed partial class RuntimePreviewWindow
 {
     private readonly Dictionary<ParticleShape, ulong> _particleTextures = new();
+    private ParticleCanvas? _particleLayer;
     /// <summary>Diagnostic handle: zero before upload or after renderer teardown.</summary>
     internal ulong NativeParticleMaskHandle(ParticleShape shape) => _particleTextures.GetValueOrDefault(shape);
 
@@ -63,7 +73,7 @@ internal sealed partial class RuntimePreviewWindow
     /// <summary>Draw particles between entity sprites and foreground tiles, matching the native draw order.</summary>
     private void DrawParticles()
     {
-        if (_runtimeService.ParticleCount == 0) return;
+        if (_runtimeService.ParticleCount == 0) { _particleLayer = null; return; }
         var center = CameraCenter;
         var view = _canvas.Bounds;
         double zoom = CameraZoom;
@@ -73,9 +83,11 @@ internal sealed partial class RuntimePreviewWindow
         int reserved = _lastSnapshot.Count(_runtimeService.ShouldDrawRuntimeSprite) +
             map.Visible(visible, false).Count() + map.Visible(visible, true).Count() + (LightPixels(visible) is null ? 0 : 1);
         var particles = ParticlesForView(visible, reserved);
-        if (particles.Length > 0) _canvas.Children.Add(new ParticleCanvas(particles, center, zoom)
-        {
-            Width = view.Width, Height = view.Height, IsHitTestVisible = false
-        });
+        if (particles.Length == 0) { _particleLayer = null; return; }
+        _particleLayer ??= new ParticleCanvas(particles, center, zoom) { IsHitTestVisible = false };
+        _particleLayer.Width = view.Width;
+        _particleLayer.Height = view.Height;
+        _particleLayer.SetFrame(particles, center, zoom);
+        _visualFrame.Add(_particleLayer);
     }
 }

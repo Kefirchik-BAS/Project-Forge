@@ -11,6 +11,7 @@ internal sealed partial class RuntimePreviewWindow
 {
     private readonly LightMap2D _lightMap = new();
     private WriteableBitmap? _lightBitmap;
+    private Image? _lightOverlay;
     private byte[]? _avaloniaLightPixels;
     private byte[]? _nativeLightPixels;
     private ulong _nativeLightTexture;
@@ -29,10 +30,15 @@ internal sealed partial class RuntimePreviewWindow
         var visible = new Rect(center.X - size.Width / (2 * zoom), center.Y - size.Height / (2 * zoom),
             size.Width / zoom, size.Height / zoom);
         var pixels = LightPixels(visible);
-        if (pixels is null) return;
+        if (pixels is null)
+        {
+            _lightOverlay = null;
+            return;
+        }
         _lightBitmap ??= new WriteableBitmap(new PixelSize(LightMap2D.Width, LightMap2D.Height),
             new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
-        if (!ReferenceEquals(pixels, _avaloniaLightPixels))
+        bool changed = !ReferenceEquals(pixels, _avaloniaLightPixels);
+        if (changed)
         {
             int stride = LightMap2D.Width * 4;
             var premul = new byte[pixels.Length];
@@ -50,10 +56,16 @@ internal sealed partial class RuntimePreviewWindow
             _avaloniaLightPixels = pixels;
         }
         // World-only overlay above foreground tiles, before debug shapes; HUD remains outside the world canvas.
-        var overlay = new Image { Source = _lightBitmap, Width = size.Width, Height = size.Height,
-            Stretch = Stretch.Fill, IsHitTestVisible = false, Tag = "forge.light-overlay" };
-        RenderOptions.SetBitmapInterpolationMode(overlay, BitmapInterpolationMode.HighQuality);
-        _canvas.Children.Add(overlay);
+        if (_lightOverlay is null)
+        {
+            _lightOverlay = new Image { Source = _lightBitmap, Stretch = Stretch.Fill,
+                IsHitTestVisible = false, Tag = "forge.light-overlay" };
+            RenderOptions.SetBitmapInterpolationMode(_lightOverlay, BitmapInterpolationMode.HighQuality);
+        }
+        _lightOverlay.Width = size.Width;
+        _lightOverlay.Height = size.Height;
+        if (changed) _lightOverlay.InvalidateVisual();
+        _visualFrame.Add(_lightOverlay);
     }
 
     /// <summary>Reuses the device texture for static masks, replacing/destroying only outside a native frame.</summary>
