@@ -772,11 +772,23 @@ internal static class LocalAiSmoke
     {
         var handler=new FixtureHandler();
         var window=new LocalAiWindow(scene,new LocalAiClient(handler));
+        window.Width=550;window.Height=650;
         window.Show();await WaitUntil(()=>window.IsVisible,"Advisor modal visible");
         T Find<T>(string name) where T:Control=>window.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
         void Click(string name)=>Find<Button>(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         try
         {
+            var options=Find<ScrollViewer>("LocalAiOptions");var actions=Find<StackPanel>("LocalAiActions");var answer=Find<TextBox>("LocalAiAnswer");
+            await WaitUntil(()=>options.Viewport.Height>0&&answer.Bounds.Height>=100&&actions.Bounds.Height>0,"Compact advisor layout measured");
+            if(options.Extent.Height<=options.Viewport.Height||actions.Bounds.Top<options.Bounds.Bottom-1||
+                answer.Bounds.Top<actions.Bounds.Bottom-1||answer.Bounds.Bottom>Find<Grid>("LocalAiBody").Bounds.Height+1)
+                throw new Exception("Compact advisor controls or answer clipped");
+            var fixedActions=actions.Bounds;var fixedAnswer=answer.Bounds;
+            options.Offset=new Avalonia.Vector(0,options.Extent.Height-options.Viewport.Height);
+            await WaitUntil(()=>options.Offset.Y>0,"Compact advisor scroll");
+            if(actions.Bounds!=fixedActions||answer.Bounds!=fixedAnswer)
+                throw new Exception("Compact advisor scrolling moved action or answer pane");
+            options.Offset=default;
             var send=Find<Button>("LocalAiSend");var question=Find<TextBox>("LocalAiQuestion");
             if(handler.Gets!=0||handler.Posts!=0||send.IsEnabled)throw new Exception("Advisor opened with automatic I/O");
             Click("LocalAiConnect");

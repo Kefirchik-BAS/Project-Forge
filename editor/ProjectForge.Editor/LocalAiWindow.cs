@@ -74,13 +74,21 @@ internal sealed class LocalAiWindow : Window
         ToolTip.SetTip(_rememberEndpoint,T("LocalAiRememberEndpointHelp"));ToolTip.SetTip(_resetEndpoint,T("LocalAiResetEndpointHelp"));
         _question.PlaceholderText=T("LocalAiQuestionHint");
         var close=new Button {Name="LocalAiClose",Content=T("InspectClose")};
-        var toolbar=new WrapPanel {Children={_provider,Label("127.0.0.1 :"),_port,_connect,_cancel,close}};
+        var toolbar=new WrapPanel {Children={_provider,Label("127.0.0.1 :"),_port,_connect}};
         var contextOptions=new WrapPanel {Children={_contextEnabled,_labels,_graphEnabled,Label(T("LocalAiFocusLabel")),_focus}};
         var heading=new StackPanel {Spacing=7,Children={
             Label(T("LocalAiHelp")),toolbar,new WrapPanel{Children={Label(T("LocalAiSelectModel")),_models,_modelLabel,_rememberEndpoint,_resetEndpoint}},contextOptions,Label(T("LocalAiPreviewLabel")),_preview,
-            new WrapPanel{Children={Label(T("LocalAiQuestionLabel")),_budget}},_question,new WrapPanel{Children={_send,_move,_create,_layout,_layoutMap,_apply,_status}},Label(T("LocalAiAnswerLabel"))}};
-        var body=new DockPanel{Margin=new Thickness(14),LastChildFill=true};
-        DockPanel.SetDock(heading,Dock.Top);body.Children.Add(heading);body.Children.Add(_answer);
+            new WrapPanel{Children={Label(T("LocalAiQuestionLabel")),_budget}},_question}};
+        // The growing settings area must scroll on smaller displays; keep all actions, cancellation and answer outside it.
+        var options=new ScrollViewer{Name="LocalAiOptions",Content=heading,
+            VerticalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled};
+        var actions=new StackPanel{Name="LocalAiActions",Spacing=4,Margin=new Thickness(0,8,0,4),Children={
+            new WrapPanel{Children={_send,_move,_create,_layout,_layoutMap,_apply,_cancel,close}},
+            _status,Label(T("LocalAiAnswerLabel"))}};
+        var body=new Grid{Name="LocalAiBody",Margin=new Thickness(14),RowDefinitions=new RowDefinitions("3*,Auto,2*")};
+        Grid.SetRow(options,0);Grid.SetRow(actions,1);Grid.SetRow(_answer,2);
+        body.Children.Add(options);body.Children.Add(actions);body.Children.Add(_answer);
         Content=body;
 
         _port.TextChanged+=(_,_)=>
