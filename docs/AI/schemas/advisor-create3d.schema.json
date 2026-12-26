@@ -55,5 +55,35 @@
       "minimum": 0,
       "maximum": 16777215
     }
+  },
+  "$defs": {
+    "entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "kind",
+        "position",
+        "scale",
+        "rgb"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "#/properties/name"
+        },
+        "kind": {
+          "$ref": "#/properties/kind"
+        },
+        "position": {
+          "$ref": "#/properties/position"
+        },
+        "scale": {
+          "$ref": "#/properties/scale"
+        },
+        "rgb": {
+          "$ref": "#/properties/rgb"
+        }
+      }
+    }
   }
 }

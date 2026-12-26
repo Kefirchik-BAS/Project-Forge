@@ -7442,6 +7442,673 @@
       "layer": "schema",
       "expected": "fail",
       "instance": null
+    },
+    {
+      "id": "advisor-layout3d-valid",
+      "schema": "docs/AI/schemas/advisor-layout3d.schema.json",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "schema": "forge.advisor.layout3d.v1",
+        "objects": [
+          {
+            "name": "Стена",
+            "kind": "cube",
+            "position": [
+              1,
+              2,
+              -3
+            ],
+            "scale": [
+              2,
+              0.5,
+              1
+            ],
+            "rgb": 123456
+          },
+          {
+            "name": "Площадка",
+            "kind": "plane",
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              4,
+              1,
+              4
+            ],
+            "rgb": 16777215
+          }
+        ]
+      }
+    },
+    {
+      "id": "advisor-layout3d-six",
+      "schema": "docs/AI/schemas/advisor-layout3d.schema.json",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "schema": "forge.advisor.layout3d.v1",
+        "objects": [
+          {
+            "name": "Фигура 0",
+            "kind": "cube",
+            "position": [
+              1,
+              2,
+              -3
+            ],
+            "scale": [
+              2,
+              0.5,
+              1
+            ],
+            "rgb": 123456
+          },
+          {
+            "name": "Фигура 1",
+            "kind": "plane",
+            "position": [
+              1,
+              2,
+              -3
+            ],
+            "scale": [
+              2,
+              0.5,
+              1
+            ],
+            "rgb": 123456
+          },
+          {
+            "name": "Фигура 2",
+            "kind": "sphere",
+            "position": [
+              1,
+              2,
+              -3
+            ],
+            "scale": [
+              2,
+              0.5,
+              1
+            ],
+            "rgb": 123456
+          },
+          {
+            "name": "Фигура 3",
+            "kind": "cylinder",
+            "position": [
+              1,
+              2,
+              -3
+            ],
+            "scale": [
+              2,
+              0.5,
+              1
+            ],
+            "rgb": 123456
+          },
+          {
+            "name": "Фигура 4",
+            "kind": "cube",
+            "position": [
+              1,
+              2,
+              -3
+            ],
+            "scale": [
+              2,
+              0.5,
+              1
+            ],
+            "rgb": 123456
+          },
+          {
+            "name": "Фигура 5",
+            "kind": "plane",
+            "position": [
+              1,
+              2,
+              -3
+            ],
+            "scale": [
+              2,
+              0.5,
+              1
+            ],
+            "rgb": 123456
+          }
+        ]
+      }
+    },
+    {
+      "id": "advisor-layout3d-one",
+      "schema": "docs/AI/schemas/advisor-layout3d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "schema": "forge.advisor.layout3d.v1",
+        "objects": [
+          {
+            "name": "Стена",
+            "kind": "cube",
+            "position": [
+              1,
+              2,
+              -3
+            ],
+            "scale": [
+              2,
+              0.5,
+              1
+            ],
+            "rgb": 123456
+          }
+        ]
+      }
+    },
+    {
+      "id": "advisor-layout3d-seven",
+      "schema": "docs/AI/schemas/advisor-layout3d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "schema": "forge.advisor.layout3d.v1",
+        "objects": [
+          {
+            "name": "Стена",
+            "kind": "cube",
+            "position": [
+              1,
+              2,
+              -3
+            ],
+            "scale": [
+              2,
+              0.5,
+              1
+            ],
+            "rgb": 123456
+          },
+          {
+            "name": "Площадка",
+            "kind": "plane",
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              4,
+              1,
+              4
+            ],
+            "rgb": 16777215
+          },
+          {
+            "name": "Фигура 0",
+            "kind": "cube",
+            "position": [
+              1,
+              2,
+              -3
+            ],
+            "scale": [
+              2,
+              0.5,
+              1
+            ],
+            "rgb": 123456
+          },
+          {
+            "name": "Фигура 1",
+            "kind": "plane",
+            "position": [
+              1,
+              2,
+              -3
+            ],
+            "scale": [
+              2,
+              0.5,
+              1
+            ],
+            "rgb": 123456
+          },
+          {
+            "name": "Фигура 2",
+            "kind": "sphere",
+            "position": [
+              1,
+              2,
+              -3
+            ],
+            "scale": [
+              2,
+              0.5,
+              1
+            ],
+            "rgb": 123456
+          },
+          {
+            "name": "Фигура 3",
+            "kind": "cylinder",
+            "position": [
+              1,
+              2,
+              -3
+            ],
+            "scale": [
+              2,
+              0.5,
+              1
+            ],
+            "rgb": 123456
+          },
+          {
+            "name": "Фигура 4",
+            "kind": "cube",
+            "position": [
+              1,
+              2,
+              -3
+            ],
+            "scale": [
+              2,
+              0.5,
+              1
+            ],
+            "rgb": 123456
+          }
+        ]
+      }
+    },
+    {
+      "id": "advisor-layout3d-duplicate",
+      "schema": "docs/AI/schemas/advisor-layout3d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "schema": "forge.advisor.layout3d.v1",
+        "objects": [
+          {
+            "name": "Стена",
+            "kind": "cube",
+            "position": [
+              1,
+              2,
+              -3
+            ],
+            "scale": [
+              2,
+              0.5,
+              1
+            ],
+            "rgb": 123456
+          },
+          {
+            "name": "Стена",
+            "kind": "cube",
+            "position": [
+              1,
+              2,
+              -3
+            ],
+            "scale": [
+              2,
+              0.5,
+              1
+            ],
+            "rgb": 123456
+          }
+        ]
+      }
+    },
+    {
+      "id": "advisor-layout3d-asset",
+      "schema": "docs/AI/schemas/advisor-layout3d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "schema": "forge.advisor.layout3d.v1",
+        "objects": [
+          {
+            "name": "Стена",
+            "kind": "cube",
+            "position": [
+              1,
+              2,
+              -3
+            ],
+            "scale": [
+              2,
+              0.5,
+              1
+            ],
+            "rgb": 123456
+          },
+          {
+            "name": "Площадка",
+            "kind": "plane",
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              4,
+              1,
+              4
+            ],
+            "rgb": 16777215,
+            "asset": "a.obj"
+          }
+        ]
+      }
+    },
+    {
+      "id": "advisor-layout3d-invalid-scale",
+      "schema": "docs/AI/schemas/advisor-layout3d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "schema": "forge.advisor.layout3d.v1",
+        "objects": [
+          {
+            "name": "Стена",
+            "kind": "cube",
+            "position": [
+              1,
+              2,
+              -3
+            ],
+            "scale": [
+              2,
+              0.5,
+              1
+            ],
+            "rgb": 123456
+          },
+          {
+            "name": "Площадка",
+            "kind": "plane",
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0,
+              1,
+              1
+            ],
+            "rgb": 16777215
+          }
+        ]
+      }
+    },
+    {
+      "id": "advisor-layout3d-invalid-position",
+      "schema": "docs/AI/schemas/advisor-layout3d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "schema": "forge.advisor.layout3d.v1",
+        "objects": [
+          {
+            "name": "Стена",
+            "kind": "cube",
+            "position": [
+              1,
+              2,
+              -3
+            ],
+            "scale": [
+              2,
+              0.5,
+              1
+            ],
+            "rgb": 123456
+          },
+          {
+            "name": "Площадка",
+            "kind": "plane",
+            "position": [
+              101,
+              0,
+              0
+            ],
+            "scale": [
+              4,
+              1,
+              4
+            ],
+            "rgb": 16777215
+          }
+        ]
+      }
+    },
+    {
+      "id": "advisor-layout3d-nested-schema",
+      "schema": "docs/AI/schemas/advisor-layout3d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "schema": "forge.advisor.layout3d.v1",
+        "objects": [
+          {
+            "name": "Стена",
+            "kind": "cube",
+            "position": [
+              1,
+              2,
+              -3
+            ],
+            "scale": [
+              2,
+              0.5,
+              1
+            ],
+            "rgb": 123456
+          },
+          {
+            "name": "Площадка",
+            "kind": "plane",
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              4,
+              1,
+              4
+            ],
+            "rgb": 16777215,
+            "schema": "forge.advisor.create3d.v1"
+          }
+        ]
+      }
+    },
+    {
+      "id": "advisor-layout3d-bad-kind",
+      "schema": "docs/AI/schemas/advisor-layout3d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "schema": "forge.advisor.layout3d.v1",
+        "objects": [
+          {
+            "name": "Стена",
+            "kind": "cube",
+            "position": [
+              1,
+              2,
+              -3
+            ],
+            "scale": [
+              2,
+              0.5,
+              1
+            ],
+            "rgb": 123456
+          },
+          {
+            "name": "Площадка",
+            "kind": "obj",
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              4,
+              1,
+              4
+            ],
+            "rgb": 16777215
+          }
+        ]
+      }
+    },
+    {
+      "id": "advisor-layout3d-rotation",
+      "schema": "docs/AI/schemas/advisor-layout3d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "schema": "forge.advisor.layout3d.v1",
+        "objects": [
+          {
+            "name": "Стена",
+            "kind": "cube",
+            "position": [
+              1,
+              2,
+              -3
+            ],
+            "scale": [
+              2,
+              0.5,
+              1
+            ],
+            "rgb": 123456
+          },
+          {
+            "name": "Площадка",
+            "kind": "plane",
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              4,
+              1,
+              4
+            ],
+            "rgb": 16777215,
+            "rotation": [
+              0,
+              0,
+              0
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "advisor-layout3d-missing-rgb",
+      "schema": "docs/AI/schemas/advisor-layout3d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "schema": "forge.advisor.layout3d.v1",
+        "objects": [
+          {
+            "name": "Стена",
+            "kind": "cube",
+            "position": [
+              1,
+              2,
+              -3
+            ],
+            "scale": [
+              2,
+              0.5,
+              1
+            ],
+            "rgb": 123456
+          },
+          {
+            "name": "Площадка",
+            "kind": "plane",
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              4,
+              1,
+              4
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "advisor-layout3d-extra-envelope",
+      "schema": "docs/AI/schemas/advisor-layout3d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "schema": "forge.advisor.layout3d.v1",
+        "objects": [
+          {
+            "name": "Стена",
+            "kind": "cube",
+            "position": [
+              1,
+              2,
+              -3
+            ],
+            "scale": [
+              2,
+              0.5,
+              1
+            ],
+            "rgb": 123456
+          },
+          {
+            "name": "Площадка",
+            "kind": "plane",
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              4,
+              1,
+              4
+            ],
+            "rgb": 16777215
+          }
+        ],
+        "command": "save"
+      }
+    },
+    {
+      "id": "advisor-layout3d-refusal",
+      "schema": "docs/AI/schemas/advisor-layout3d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": null
     }
   ]
 }

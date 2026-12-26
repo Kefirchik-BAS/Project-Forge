@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace ProjectForge.Editor;
 
 /// <summary>Fixed local model request modes. Model messages cannot select a mode or acquire tools.</summary>
-internal enum LocalAiRequestKind { Advice, Move2D, Create2D, Layout2D, Create3D }
+internal enum LocalAiRequestKind { Advice, Move2D, Create2D, Layout2D, Create3D, Layout3D }
 internal enum LocalAiObjectKind { Empty, Solid, Trigger }
 
 /// <summary>Strict single-root 2D entity proposal. No model-supplied ID, parent, resource, path or executable fields.</summary>

@@ -120,6 +120,7 @@ internal static class LocalAiSmoke
         await VerifyCreateDraftAsync(scene);
         await VerifyLayoutDraftAsync(scene);
         await VerifyCreate3DDraftAsync(scene);
+        await VerifyLayout3DDraftAsync(scene);
         await VerifyOllamaAsync(scene,context);
         if(realLoopback)await VerifyLoopbackAsync();
     }
@@ -309,7 +310,7 @@ internal static class LocalAiSmoke
         try
         {
             var toggle=Find<CheckBox>("LocalAiGraphEnabled");var preview=Find<TextBox>("LocalAiContextPreview");
-            if(!toggle.IsVisible||toggle.IsChecked==true||preview.Text?.Contains("\"graph\"")==true||handler.Gets!=0||Find<Button>("LocalAiCreate3DDraft").IsVisible||Find<Button>("LocalAiCreate3DVisual").IsVisible)
+            if(!toggle.IsVisible||toggle.IsChecked==true||preview.Text?.Contains("\"graph\"")==true||handler.Gets!=0||Find<Button>("LocalAiCreate3DDraft").IsVisible||Find<Button>("LocalAiCreate3DVisual").IsVisible||Find<Button>("LocalAiLayout3DDraft").IsVisible)
                 throw new Exception("Advisor graph not opt-in");
             toggle.IsChecked=true;
             await WaitUntil(()=>preview.Text?.Contains("\"graph\"")==true,"Graph preview included");
@@ -705,6 +706,57 @@ internal static class LocalAiSmoke
         if(ollama.Chats!=before)throw new Exception("3D draft transmitted without context");
     }
 
+    /// <summary>Both fixed API modes, real group preview, and explicit atomic confirmation.</summary>
+    private static async Task VerifyLayout3DDraftAsync(ForgeSceneManifest scene)
+    {
+        var draft=LocalAiCreate3DSmoke.VerifyLayout(scene);string valid=LocalAiCreate3DSmoke.LayoutReply;
+        var handler=new FixtureHandler{Answer=JsonSerializer.Serialize(new{choices=new[]{new{finish_reason="stop",message=new{role="assistant",content=valid}}}})};
+        int applies=0;ForgeSceneManifest current=scene;
+        var window=new LocalAiWindow(scene,new LocalAiClient(handler),applyLayout3D:p=>{applies++;if(!p.TryPlan(current,out var result,out _))return false;current=result;return true;});
+        window.Show();await WaitUntil(()=>window.IsVisible,"3D layout window");
+        T Find<T>(string name) where T:Control=>window.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        void Click(string name)=>Find<Button>(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        try
+        {
+            var button=Find<Button>("LocalAiLayout3DDraft");var apply=Find<Button>("LocalAiApplyPosition");var visual=Find<Button>("LocalAiCreate3DVisual");
+            if(!button.IsVisible||button.IsEnabled||apply.IsEnabled||visual.IsVisible)throw new Exception("3D layout initial state");
+            Click("LocalAiConnect");Find<TextBox>("LocalAiQuestion").Text="Создай платформу и колонну";
+            await WaitUntil(()=>button.IsEnabled,"3D layout ready");Click("LocalAiLayout3DDraft");await WaitUntil(()=>apply.IsEnabled,"3D layout checked");
+            if(!visual.IsEnabled||!visual.IsVisible||Find<Button>("LocalAiLayoutMap").IsVisible||applies!=0||!ReferenceEquals(current,scene)||
+                !Find<TextBox>("LocalAiAnswer").Text!.Contains("Колонна")||(apply.Content as string)!=EditorLocalization.Get("LocalAiApplyLayout3D"))throw new Exception("3D layout preview or premature apply");
+            using(var doc=JsonDocument.Parse(handler.LastBody!))
+                if(doc.RootElement.GetProperty("messages")[0].GetProperty("content").GetString()!=LocalAiLayout3DDraft.SystemPrompt||doc.RootElement.GetProperty("max_tokens").GetInt32()!=LocalAiLayout3DDraft.MaxAnswerTokens||doc.RootElement.TryGetProperty("tools",out _))throw new Exception("3D layout fixed request");
+            int requests=handler.Gets+handler.Posts;Click("LocalAiCreate3DVisual");
+            await WaitUntil(()=>window.OwnedWindows.OfType<LocalAiCreate3DPreviewWindow>().Any(),"3D group view");
+            var view=window.OwnedWindows.OfType<LocalAiCreate3DPreviewWindow>().Single();
+            try
+            {
+                var canvas=view.GetVisualDescendants().OfType<Scene3DCanvas>().Single(x=>x.Name=="LocalAi3DCanvas");
+                await WaitUntil(()=>canvas.Bounds.Width>0&&canvas.Bounds.Height>0,"3D group layout arranged");
+                var items=canvas.Items;var mesh=canvas.PreparedMesh;var initial=canvas.ViewCamera();
+                if(items.Length!=2||mesh is null||mesh.IsEmpty||canvas.Assets is not null||!items.SequenceEqual(draft.Objects.Select((d,j)=>d.Primitive(items[j].Id)))||
+                    !view.GetVisualDescendants().OfType<TextBlock>().Single(x=>x.Name=="LocalAi3DDetails").Text!.Contains("Платформа"))throw new Exception("3D group geometry or private resources");
+                view.GetVisualDescendants().OfType<Button>().Single(x=>x.Name=="LocalAi3DRight").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if(canvas.ViewCamera().EyeX==initial.EyeX||!ReferenceEquals(mesh,canvas.PreparedMesh)||applies!=0||handler.Gets+handler.Posts!=requests)throw new Exception("3D group orbit side effect");
+            }
+            finally{view.Close();}
+            var context=Find<CheckBox>("LocalAiContextEnabled");context.IsChecked=false;
+            await WaitUntil(()=>!button.IsEnabled&&!apply.IsEnabled&&!visual.IsVisible,"3D group invalidated");
+            context.IsChecked=true;await WaitUntil(()=>button.IsEnabled,"3D disposition ready");Click("LocalAiLayout3DDraft");await WaitUntil(()=>apply.IsEnabled,"3D group again");
+            Click("LocalAiApplyPosition");await WaitUntil(()=>!window.IsVisible,"3D group confirmed");
+            if(applies!=1||ScenePrimitives3D.Read(current).Length!=ScenePrimitives3D.Read(scene).Length+2||!ReferenceEquals(current.Entities,scene.Entities))throw new Exception("3D group callback not atomic");
+        }
+        finally{window.Close();}
+        var ollama=new OllamaFixture{Answer=JsonSerializer.Serialize(new{model="qwen3.5:9b",done=true,done_reason="stop",message=new{role="assistant",content=valid}})};
+        using var native=new LocalAiClient(ollama);var model=(await native.DiscoverModelsAsync(LocalAiProvider.Ollama,11434,CancellationToken.None)).Single(x=>x.Id=="qwen3.5:9b");
+        var captured=LocalAiContext.Capture(scene,false);var reply=await native.AskAsync(model,"Создай планировку 3D",captured,CancellationToken.None,LocalAiRequestKind.Layout3D);
+        if(!LocalAiLayout3DDraft.TryParse(reply,captured,out var other)||other is null||!other.Objects.SequenceEqual(draft.Objects))throw new Exception("Ollama 3D layout");
+        using var request=JsonDocument.Parse(ollama.LastBody!);
+        if(request.RootElement.GetProperty("messages")[0].GetProperty("content").GetString()!=LocalAiLayout3DDraft.SystemPrompt||request.RootElement.GetProperty("options").GetProperty("num_predict").GetInt32()!=LocalAiLayout3DDraft.MaxAnswerTokens||request.RootElement.TryGetProperty("tools",out _))throw new Exception("Ollama 3D layout scope");
+        int before=ollama.Chats;await Expect(LocalAiFailure.InvalidQuestion,()=>native.AskAsync(model,"Создай планировку",null,CancellationToken.None,LocalAiRequestKind.Layout3D));
+        if(ollama.Chats!=before)throw new Exception("3D layout transmitted without context");
+    }
+
     /// <summary>Native Ollama fixtures verify that no project data is sent until all local-only proofs pass.</summary>
     private static async Task VerifyOllamaAsync(ForgeSceneManifest scene,LocalAiContext context)
     {
@@ -1093,6 +1145,15 @@ public partial class MainWindow
             host.MoveHistory(true);
             if(ScenePrimitives3D.Read(host._currentScene!)[^1].Id!=id3d||host._history.CanRedo)
                 throw new Exception("3D create stable Redo");
+            var after3D=host._currentScene!;
+            var group3D=LocalAiLayout3DProposal.Create(after3D,LocalAiCreate3DSmoke.VerifyLayout(after3D))!;
+            if(!host.ApplyLocalAiLayout3D(project,group3D)||host.ApplyLocalAiLayout3D(project,group3D)||!ReferenceEquals(host._currentScene!.Entities,after3D.Entities))
+                throw new Exception("Trusted 3D layout host or replay");
+            var groupIds=ScenePrimitives3D.Read(host._currentScene!).TakeLast(2).Select(x=>x.Id).ToArray();
+            host.MoveHistory(false);
+            if(!ReferenceEquals(host._currentScene,after3D)||!host._history.CanRedo)throw new Exception("3D layout single Undo");
+            host.MoveHistory(true);
+            if(!ScenePrimitives3D.Read(host._currentScene!).TakeLast(2).Select(x=>x.Id).SequenceEqual(groupIds)||host._history.CanRedo)throw new Exception("3D layout stable Redo");
         }
         finally{host._currentProject=null;host._currentScene=null;host.Close();}
     }
