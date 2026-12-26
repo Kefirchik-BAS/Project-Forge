@@ -1,0 +1,166 @@
+name: Полная экспериментальная Windows-сборка
+run-name: "Полный preview · ${{ github.event.pull_request.title || github.event.head_commit.message || github.ref_name }}"
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/full-stack-preview.yml"
+      - "scripts/package-full-preview.ps1"
+      - "scripts/package-editor.ps1"
+      - "scripts/package-physics-demo.ps1"
+      - "CMakeLists.txt"
+      - "cmake/Forge*.cmake"
+      - "cmake/shaderc_wgsl_disabled.cpp"
+      - "third_party/manifest.json"
+      - "third_party/licenses/**"
+      - "tools/DistributionNotices/**"
+  pull_request:
+    paths:
+      - ".github/workflows/full-stack-preview.yml"
+      - "scripts/package-full-preview.ps1"
+      - "scripts/package-editor.ps1"
+      - "scripts/package-physics-demo.ps1"
+      - "CMakeLists.txt"
+      - "cmake/Forge*.cmake"
+      - "cmake/shaderc_wgsl_disabled.cpp"
+      - "third_party/manifest.json"
+      - "third_party/licenses/**"
+      - "tools/DistributionNotices/**"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: full-preview-${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+jobs:
+  full-preview:
+    name: GPU + Box2D + Jolt + miniaudio / Windows x64
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Восстановление закреплённого компилятора шейдеров
+        id: shadercache
+        uses: actions/cache@v4
+        with:
+          path: out/forge-tools/shaderc.exe
+          key: shaderc-v1-windows-2022-msvc-x64-release-${{ hashFiles('CMakeLists.txt', 'cmake/ForgeBgfx.cmake', 'cmake/shaderc_wgsl_disabled.cpp') }}
+      - name: Единый ABI с рендерером и двумя физическими бэкендами
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $params = @()
+          if ('${{ steps.shadercache.outputs.cache-hit }}' -eq 'true' -and (Test-Path out/forge-tools/shaderc.exe -PathType Leaf)) {
+            $params += "-DFORGE_HOST_SHADERC:FILEPATH=$PWD/out/forge-tools/shaderc.exe"
+          }
+          cmake -S . -B out/full-preview -A x64 -DBUILD_TESTING=ON -DFORGE_ENABLE_BGFX_RENDERER=ON -DFORGE_ENABLE_BGFX_SHADER_COMPILER=ON -DFORGE_ENABLE_BOX2D=ON -DFORGE_ENABLE_JOLT=ON @params
+          $env:CL = '/MP2'
+          cmake --build out/full-preview --config Release --target forge_renderer_smoke forge_physics2d_tests forge_physics3d_tests forge_abi_version_tests forge_abi_header_c_test forge_abi_layout_tests forge_abi_shared --parallel 2
+          if (!(Test-Path out/forge-tools/shaderc.exe -PathType Leaf)) {
+            New-Item -ItemType Directory -Force out/forge-tools | Out-Null
+            Copy-Item out/full-preview/_deps/forge_bgfx-build/cmake/bgfx/Release/shaderc.exe out/forge-tools/shaderc.exe
+          }
+      - name: Проверка того же ABI через D3D11 и оба решателя
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ((Get-FileHash out/full-preview/bin/forge_abi.dll).Hash -ne (Get-FileHash out/full-preview/renderer-smoke/forge_abi.dll).Hash) {
+            throw 'Проверка GPU получила другой ABI'
+          }
+          out/full-preview/renderer-smoke/forge_renderer_smoke.exe
+          ctest --test-dir out/full-preview -C Release -R "forge_physics(2d|3d)_world|core.abi.version_query|core.abi.layout|core.abi.c_header" --output-on-failure --no-tests=error
+      - name: Сборка и проверка аудио без устройства
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          cmake -S engine/native/audio -B out/audio -A x64 -DBUILD_TESTING=ON
+          cmake --build out/audio --config Release --parallel 4
+          ctest --test-dir out/audio -C Release --output-on-failure --no-tests=error
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: Проверка управляемого аудиобэкенда
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          dotnet build tests/EditorHistory/EditorHistory.csproj -c Release
+          Copy-Item out/audio/Release/forge_audio.dll tests/EditorHistory/bin/Release/net10.0/
+          $env:FORGE_TEST_AUDIO = '1'
+          dotnet run --project tests/EditorHistory/EditorHistory.csproj -c Release --no-build
+      - name: Реальное окно редактора со всеми бэкендами
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          New-Item -ItemType Directory -Force out/build/windows-msvc/bin | Out-Null
+          Copy-Item out/full-preview/bin/forge_abi.dll out/build/windows-msvc/bin/forge_abi.dll
+          ./scripts/package-physics-demo.ps1
+          dotnet build editor/ProjectForge.Editor/ProjectForge.Editor.csproj -c Debug -p:ForgeEditorTest=true -p:ForgeGpuDiagnostics=true -o out/full-test
+          Copy-Item out/audio/Release/forge_audio.dll out/full-test/forge_audio.dll
+          if ((Get-FileHash out/full-preview/bin/forge_abi.dll).Hash -ne (Get-FileHash out/full-test/forge_abi.dll).Hash) {
+            throw 'Редактор получил другой ABI'
+          }
+          $env:FORGE_TEST_BOX2D = '1'
+          $env:FORGE_TEST_JOLT = '1'
+          $env:FORGE_TEST_NATIVE_PREVIEW = '1'
+          $p = Start-Process out/full-test/ProjectForge.Editor.exe -PassThru -RedirectStandardError "$env:RUNNER_TEMP/full-preview.err"
+          if (!$p.WaitForExit(240000)) {
+            $p.Kill(); $p.WaitForExit()
+            Get-Content "$env:RUNNER_TEMP/full-preview.err"
+            throw 'Превышено время комплексной проверки редактора'
+          }
+          Get-Content "$env:RUNNER_TEMP/full-preview.err"
+          if ($p.ExitCode -ne 0) { throw "Ошибка комплексной проверки: $($p.ExitCode)" }
+      - name: Сборка полного пакета с проверкой SHA-256 и запуска
+        shell: pwsh
+        run: ./scripts/package-full-preview.ps1 -Abi out/full-preview/bin/forge_abi.dll -Audio out/audio/Release/forge_audio.dll
+      - name: Экспорт игры из полного пакета и реальный запуск Game.exe
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $env:FORGE_TEST_EDIT_EXPORT_ONLY = '1'
+          $env:FORGE_TEST_PACKAGED_ROOT = (Resolve-Path out/editor/full-preview-windows-x64).Path
+          $env:FORGE_TEST_EDIT_EXPORT_PARENT = Join-Path (Get-Location) 'out/full-preview-export'
+          $p = Start-Process out/full-test/ProjectForge.Editor.exe -PassThru -RedirectStandardError "$env:RUNNER_TEMP/full-export.err"
+          if (!$p.WaitForExit(60000)) {
+            $p.Kill(); $p.WaitForExit()
+            Get-Content "$env:RUNNER_TEMP/full-export.err" -ErrorAction SilentlyContinue
+            throw 'Превышено время проверки экспорта'
+          }
+          Get-Content "$env:RUNNER_TEMP/full-export.err"
+          if ($p.ExitCode -ne 0) { throw "Ошибка полного экспорта: $($p.ExitCode)" }
+          $game = Join-Path $env:FORGE_TEST_EDIT_EXPORT_PARENT 'Game'
+          foreach ($file in @('Engine/forge_abi.dll','box2d.txt','jolt.txt','Editor/forge_audio.dll','Editor/miniaudio-license.txt','Editor/ThirdPartyNotices/index.json')) {
+            if ((Get-FileHash -LiteralPath (Join-Path $game $file)).Hash -ne (Get-FileHash -LiteralPath (Join-Path $env:FORGE_TEST_PACKAGED_ROOT $file)).Hash) {
+              throw "Нарушена целостность экспортируемого файла $file"
+            }
+          }
+          $launcher = Start-Process (Join-Path $game 'Game.exe') -PassThru
+          $window = $null
+          try {
+            foreach ($i in 1..40) {
+              Start-Sleep -Milliseconds 500
+              $child = Get-CimInstance Win32_Process -Filter "ParentProcessId = $($launcher.Id) AND Name = 'ProjectForge.Editor.exe'"
+              if (!$child) { continue }
+              $window = Get-Process -Id $child.ProcessId
+              if ($window.MainWindowTitle -eq 'Экспедиция — проверка экспорта' -and $window.Responding) {
+                if (!$window.CloseMainWindow() -or !$window.WaitForExit(10000)) { throw 'Не удалось закрыть экспортированную игру' }
+                if (!$launcher.WaitForExit(5000) -or $launcher.ExitCode -ne 0) { throw 'Сбой Game.exe' }
+                return
+              }
+            }
+            throw 'Не запустилась игра из полного пакета'
+          } finally {
+            if ($window -and !$window.HasExited) { $window.Kill() }
+            if (!$launcher.HasExited) { $launcher.Kill() }
+          }
+      - name: Публикация отдельного экспериментального пакета
+        uses: actions/upload-artifact@v4
+        with:
+          name: project-forge-full-preview-windows-x64-${{ github.run_number }}
+          path: out/editor/full-preview-windows-x64/
+          if-no-files-found: error
+          retention-days: 14
