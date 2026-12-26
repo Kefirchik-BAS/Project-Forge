@@ -132,7 +132,7 @@ internal sealed class ObjectLayerEditorWindow : Window
     {
         if (!e.GetCurrentPoint(_view).Properties.IsLeftButtonPressed) return;
         var p = e.GetPosition(_view); var r = BoundsFor(Layer);
-        int index = Array.FindIndex(Handles(r), h => (h - p).Length <= 10);
+        int index = Array.FindIndex(Handles(r), h => (h.X - p.X) * (h.X - p.X) + (h.Y - p.Y) * (h.Y - p.Y) <= 100);
         if (index < 0 && !r.Contains(p)) return;
         _handle = index; _start = p; _startRect = r; _startPose = _pose; _startBox = _box;
         _drag = true; e.Pointer.Capture(_view); e.Handled = true;
