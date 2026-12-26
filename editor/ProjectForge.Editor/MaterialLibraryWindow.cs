@@ -30,7 +30,7 @@ internal sealed class MaterialLibraryWindow : Window
     private bool _loading;
 
     /// <summary>Build a local draft; no project data is written until the dialog is accepted.</summary>
-    internal MaterialLibraryWindow(ForgeMaterial[] materials, bool canAssign, Guid? current)
+    internal MaterialLibraryWindow(ForgeMaterial[] materials, bool canAssign, Guid? current, Guid? selected = null)
     {
         SceneMaterials.Validate(materials);
         _materials = materials.Length == 0 ? SceneMaterials.Templates.Select(Create).ToList() : materials.ToList();
@@ -72,7 +72,8 @@ internal sealed class MaterialLibraryWindow : Window
         _tint.TextChanged += (_, _) => Preview();
         _opacity.PropertyChanged += (_, e) => { if (e.Property == Slider.ValueProperty) Preview(); };
         _blend.SelectionChanged += (_, _) => Preview();
-        int index = current.HasValue ? _materials.FindIndex(m => m.Id == current) : -1;
+        var initial = selected ?? current;
+        int index = initial.HasValue ? _materials.FindIndex(m => m.Id == initial) : -1;
         Refresh(index < 0 ? 0 : index);
     }
 

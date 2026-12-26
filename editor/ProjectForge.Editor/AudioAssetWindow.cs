@@ -23,7 +23,7 @@ internal sealed class AudioAssetWindow : Window
     private readonly Button _pause = new() { Content = EditorLocalization.Get("AudioPause"), IsEnabled = false };
     private readonly Button _stop = new() { Content = EditorLocalization.Get("AudioStop"), IsEnabled = false };
 
-    internal AudioAssetWindow(string root)
+    internal AudioAssetWindow(string root, string? selected = null)
     {
         _root = root;
         Title = EditorLocalization.Get("AudioAssets");
@@ -49,7 +49,7 @@ internal sealed class AudioAssetWindow : Window
         Grid.SetRow(_details, 2); layout.Children.Add(_details);
         Content = layout;
         Closing += (_, args) => { if (_busy) args.Cancel = true; };
-        Opened += async (_, _) => await RefreshAsync();
+        Opened += async (_, _) => await RefreshAsync(selected);
         Closed += (_, _) => ReleasePlayback();
     }
 
