@@ -111,6 +111,112 @@ public partial class MainWindow
             throw new Exception("Light graph modified authored source");
         Console.WriteLine("Light graph: bounded intensity/ambient, variable timer, inspector undo, copy remap, live mask and source isolation PASS");
         await VerifyLightConeGraphAsync(root);
+        await VerifyLightPropertiesGraphAsync(root);
+    }
+
+    /// <summary>Uses the real graph inspector, cloned scene and native live RGBA to check the full light property set.</summary>
+    private async Task VerifyLightPropertiesGraphAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Граф параметров света");
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        var pose = new ForgeTransform2D(0,0,45,1,1);
+        var settings = new PointLight2D(180,88,0xC0CAFF,30);
+        var lamp = SceneLighting2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity
+            { Id = Guid.NewGuid(), Name = "Лампа", Enabled = true }, pose), settings);
+        var other = SceneLighting2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity
+            { Id = Guid.NewGuid(), Name = "Другой свет", Enabled = true }, pose with { PositionX = 900 }), settings);
+        var plain = ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id=Guid.NewGuid(),Name="Без света",Enabled=true },pose);
+        scene = SceneLighting2D.WriteAmbient(scene with { Entities = [lamp,other,plain] },0);
+        await _projectService.SaveSceneAsync(project,scene);
+        var draft = SceneGraphDraft.Create("Свет",[],sceneEntities:ProjectService.GraphEntities(scene),sceneLights:ProjectService.GraphLights(scene));
+        var entries = new[]
+        {
+            (Type:GraphNodeTypes.SetLightRadius, Key:"radius", Value:64, Dynamic:240, Invalid:15, Error:"GraphLightRadiusInvalid", Input:"LightRadiusInput", Operand:"LightRadiusOperandInput", Text:"64", Edit:"90"),
+            (Type:GraphNodeTypes.SetLightColor, Key:"rgb", Value:0xFF0000, Dynamic:0x0000FF, Invalid:0x1000000, Error:"GraphTintInvalid", Input:"LightColorInput", Operand:"LightColorOperandInput", Text:"FF0000", Edit:"00FF00"),
+            (Type:GraphNodeTypes.SetLightTint, Key:"percent", Value:80, Dynamic:25, Invalid:101, Error:"GraphLightPercentInvalid", Input:"LightTintInput", Operand:"LightTintOperandInput", Text:"80", Edit:"15")
+        };
+        var start=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
+        var message=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Message).Id;
+        var end=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.End).Id;
+        var timer=draft.AddNode(GraphNodeTypes.Timer,0,300);draft.SetProperties(timer,"",null,1,repeat:false);
+        Guid constantPrevious=start, variablePrevious=timer;
+        var authoredNodes=new List<Guid>();
+        foreach(var entry in entries)
+        {
+            var variable=draft.AddVariable(entry.Key,entry.Dynamic);
+            var constant=draft.AddNode(entry.Type,250+authoredNodes.Count*250,40);
+            draft.SetProperties(constant,"",lamp.Id,entry.Value);
+            draft.Connect(constantPrevious,"out",constant);constantPrevious=constant;
+            var dynamic=draft.AddNode(entry.Type,250+authoredNodes.Count*250,300);
+            draft.SetProperties(dynamic,"",lamp.Id,entry.Value,operandVariable:variable);
+            draft.Connect(variablePrevious,"out",dynamic);variablePrevious=dynamic;
+            authoredNodes.Add(constant);
+            var original=draft.Document;
+            try { draft.SetProperties(constant,"",plain.Id,entry.Value);throw new Exception("Non-light target accepted"); }
+            catch(InvalidOperationException e) when(e.Message==EditorLocalization.Get("GraphVisualTargetInvalid")) {}
+            try { draft.SetProperties(constant,"",lamp.Id,entry.Invalid);throw new Exception("Invalid light property accepted"); }
+            catch(InvalidOperationException e) when(e.Message==EditorLocalization.Get(entry.Error)) {}
+            if(!ReferenceEquals(draft.Document,original))throw new Exception("Invalid property changed graph");
+        }
+        draft.Connect(constantPrevious,"out",message);draft.Connect(variablePrevious,"out",end);
+        var asset=await ProjectService.SaveSceneGraphAsync(project,scene,draft.Document,null);
+        var sourceGraph=await ProjectService.ReadSceneGraphSourceAsync(project,scene);
+        var dialog=new GraphEditorWindow(project,scene,sourceGraph);
+        var opened=dialog.ShowDialog<bool>(this);
+        try
+        {
+            await Task.Delay(150);
+            Button Find(string key)=>dialog.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==EditorLocalization.Get(key));
+            for(int i=0;i<entries.Length;i++)
+            {
+                var entry=entries[i];
+                dialog.GetVisualDescendants().OfType<TextBox>().Single(b=>b.Name=="FindGraphNodeText").Text=authoredNodes[i].ToString("D");
+                await Task.Delay(75);Find("GraphFindGo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(75);
+                TextBox Input()=>dialog.GetVisualDescendants().OfType<TextBox>().Single(b=>b.Name==entry.Input);
+                ComboBox Operand()=>dialog.GetVisualDescendants().OfType<ComboBox>().Single(b=>b.Name==entry.Operand);
+                if(Input().Text!=entry.Text||!Input().IsEnabled||Operand().Items.Count!=4)throw new Exception("Light property inspector initial");
+                Input().Text=entry.Edit;Find("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(60);
+                if(Input().Text!=entry.Edit)throw new Exception("Light property inspector apply");
+                Find("GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(60);
+                if(Input().Text!=entry.Text)throw new Exception("Light property inspector undo");
+            }
+            dialog.Close(false);await opened;
+        }
+        finally { if(dialog.IsVisible)dialog.Close(false); }
+        var copy=await _projectService.DuplicateSceneAsync(project,Path.GetFileName(scene.SceneFilePath),"Копия света");
+        var copied=await ProjectService.LoadSceneGraphAsync(project,copy);
+        var copiedLamp=copy.Entities.Single(e=>e.Name==lamp.Name);
+        if(copied is null||copiedLamp.Id==lamp.Id||SceneLighting2D.Read(copiedLamp)!=settings||
+           copied.Document.Nodes.Count(n=>entries.Any(e=>e.Type==n.NodeTypeId))!=6||
+           copied.Document.Nodes.Where(n=>entries.Any(e=>e.Type==n.NodeTypeId)).Any(n=>SceneGraphDraft.ReadId(n,"entity_id")!=copiedLamp.Id))
+            throw new Exception("Light property scene clone remap");
+        byte[] source=File.ReadAllBytes(scene.SceneFilePath);
+        var directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        using(var world=EngineRuntimeService.StartScene(directory,scene.Entities,null,1,SceneMovementKeys.Default,graph:asset.Compiled,ambientLight:0))
+        {
+            world.SetPaused(true);
+            var view=new Rect(-320,-200,640,400);var map=new LightMap2D();
+            byte[] Mask(PointLight2D expected)
+            {
+                var snapshots=world.CaptureSnapshot();var lights=world.CaptureLights(snapshots);
+                if(lights.Single(l=>l.X==0).Settings!=expected||lights.Single(l=>l.X==900).Settings!=settings||
+                   snapshots.Single(e=>e.Id==lamp.Id).Transform!=pose||world.InspectLogic()?.Error is not null)
+                    throw new Exception("Light property changed another authored field or source");
+                return map.Get(view,0,lights)!;
+            }
+            int center=(50*LightMap2D.Width+80)*4,far=(50*LightMap2D.Width+110)*4;
+            var first=Mask(settings with {Radius=64,Rgb=0xFF0000,Tint=80});
+            if(first[center]<=first[center+2]||first[far+3]!=255)throw new Exception("Initial radius/color RGBA");
+            world.Step();
+            var second=Mask(settings with {Radius=240,Rgb=0x0000FF,Tint=25});
+            if(second[center+2]<=second[center]||second[center+2]>=first[center]||second[far+3]>=255)
+                throw new Exception("Dynamic radius/color/tint RGBA");
+        }
+        using(var fresh=EngineRuntimeService.StartScene(directory,scene.Entities,null,1,SceneMovementKeys.Default,ambientLight:0))
+            if(fresh.CaptureLights(fresh.CaptureSnapshot()).Any(l=>l.Settings!=settings))throw new Exception("Light property escaped world");
+        if(!source.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath))||(await ProjectService.ReadSceneGraphSourceAsync(project,scene))?.Digest!=sourceGraph?.Digest)
+            throw new Exception("Light property changed source documents");
+        Console.WriteLine("Light properties: radius, RGB, tint inspector/undo, graph remap, native RGBA and isolation PASS");
     }
 
     /// <summary>Edits a cone graph in the real inspector, exercises live radial/directional switching and preserves source state.</summary>
