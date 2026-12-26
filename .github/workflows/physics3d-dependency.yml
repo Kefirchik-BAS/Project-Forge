@@ -3,6 +3,8 @@ on:
   push:
     branches: [main]
     paths:
+      - "tools/DistributionNotices/**"
+      - "third_party/licenses/managed/**"
       - "CMakeLists.txt"
       - "cmake/ForgeJolt.cmake"
       - "cmake/ForgeBox2D.cmake"
@@ -33,6 +35,8 @@ on:
       - ".github/workflows/physics3d-dependency.yml"
   pull_request:
     paths:
+      - "tools/DistributionNotices/**"
+      - "third_party/licenses/managed/**"
       - "CMakeLists.txt"
       - "cmake/ForgeJolt.cmake"
       - "cmake/ForgeBox2D.cmake"

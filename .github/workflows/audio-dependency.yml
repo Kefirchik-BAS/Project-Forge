@@ -4,6 +4,8 @@ on:
     branches: [main]
   pull_request:
     paths:
+      - "tools/DistributionNotices/**"
+      - "third_party/licenses/managed/**"
       - "engine/native/audio/**"
       - "engine/managed/ProjectForge.Audio/**"
       - "editor/ProjectForge.Editor/AudioAssetWindow.cs"

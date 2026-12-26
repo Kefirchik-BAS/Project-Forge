@@ -90,6 +90,9 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Контракт упаковки уведомлений сторонних зависимостей
+        run: dotnet run --project tools/DistributionNotices/DistributionNotices.csproj -c Release -- --self-test
+
       - name: Упаковка редактора и проверка запуска главного окна Windows
         shell: pwsh
         run: ./scripts/package-editor.ps1

@@ -7,12 +7,12 @@
 
 | Dependency | Role | Candidate line | Source | License status | Integration status |
 |---|---|---|---|---|---|
-| .NET SDK/Runtime | Managed runtime and C# SDK | .NET 10 LTS; patch updated within supported line | https://dotnet.microsoft.com/en-us/platform/support/policy | Verify official runtime/package notices at packaging | Not built in Forge |
-| Avalonia | Editor UI | 12.x stable | https://github.com/AvaloniaUI/Avalonia | Verify package and transitive notices at lock time | Not built in Forge |
+| .NET SDK/Runtime | Managed runtime and C# SDK | .NET 10 LTS; patch updated within supported line | https://dotnet.microsoft.com/en-us/platform/support/policy | MIT; exact runtime-pack license and notices in distribution index | Self-contained Windows package |
+| Avalonia | Editor UI | 12.2.2 | https://github.com/AvaloniaUI/Avalonia | MIT; native/transitive notices included separately | Windows editor and runtime |
 | bgfx | Renderer backend | pinned upstream commit required | https://github.com/bkaradzic/bgfx | BSD-2-Clause upstream; verify bundled tools separately | Not built in Forge |
 | Box2D | 2D physics | 3.2.0 candidate, exact archive locked | https://github.com/erincatto/box2d | MIT, see third_party/licenses/box2d.txt | Experimental opt-in native adapter; tested in separate CI packages, not final release-approved |
 | Jolt Physics | 3D physics | 5.7.0 candidate, exact archive locked | https://github.com/jrouwe/JoltPhysics | MIT, see third_party/licenses/jolt.txt | Experimental opt-in native adapter; combined Windows CI package candidate, not final release-approved |
-| miniaudio | Audio backend | stable upstream revision to be selected | https://github.com/mackron/miniaudio | Public domain / MIT dual license; verify distribution notices | Not built in Forge |
+| miniaudio | Audio backend | 0.11.26, pinned commit | https://github.com/mackron/miniaudio | MIT-0 selected; third_party/licenses/miniaudio.txt | Optional audio backend in combined Windows package |
 | SQLite | Local asset index | stable supported release | https://www.sqlite.org/ | Public domain; verify bundled extensions separately | Not built in Forge |
 | CMake | Native build orchestration | supported stable release | https://cmake.org/ | Verify installer/tool distribution notices | Not built in Forge |
 | MSVC Build Tools | Windows C++ compiler | supported Visual Studio 2022+ toolset | https://visualstudio.microsoft.com/downloads/ | Microsoft license terms apply | Not built in Forge |
@@ -61,11 +61,11 @@ No dependency is described as malware-free or safe solely because it is popular 
 
 ## 5. Current status
 
-The inventory is a planning document. No third-party source archives or binaries were downloaded or executed as part of this documentation pass. Exact versions and hashes are deliberately not fabricated. The first dependency lock is a deliverable of the build-infrastructure milestone after source review and clean-build validation.
+This inventory distinguishes the built runtime packages, optional components and remaining candidates. Actual package reviews and locked source versions are recorded in the native manifest and the Windows package notice index. Neither the inventory nor the index declares legal approval of Forge or unrelated user assets.
 
 ## 6. Machine-readable admission manifest
 
-The repository now has an empty machine-readable inventory at `third_party/manifest.json`, governed by `third_party/manifest.schema.json` and the SEM-DEP-001 semantic rule. The validator checks canonical unique package IDs, exact dependency resolution, acyclicity, HTTPS origin, existing repository-contained license/patch paths and required hash/provenance metadata. The manifest intentionally contains zero engine/runtime packages: no candidate has been promoted to an accepted dependency.
+The repository has a machine-readable native dependency inventory at `third_party/manifest.json`, governed by `third_party/manifest.schema.json` and the SEM-DEP-001 semantic rule. The validator checks canonical unique package IDs, exact dependency resolution, acyclicity, HTTPS origin, existing repository-contained license/patch paths and required hash/provenance metadata. The manifest contains the pinned Box2D, Jolt and miniaudio candidates; the managed NuGet closure is separately derived from the published deps.json.
 
 CI-only Python packages used by the validator are a separate toolchain, locked by hashes in `requirements-ci.txt` and reviewed in `Validation-Toolchain-Provenance.md`; they are not Forge runtime dependencies.
 
@@ -74,5 +74,5 @@ CI-only Python packages used by the validator are a separate toolchain, locked b
 - The first desktop editor shell pins `Avalonia`, `Avalonia.Desktop` and `Avalonia.Themes.Fluent` to 12.2.2; no floating package versions are used.
 - Canonical source: https://github.com/AvaloniaUI/Avalonia; the 12.2.2 release is published at https://github.com/AvaloniaUI/Avalonia/releases and its release commit is shown as signed by the upstream maintainer.
 - NuGet package pages identify the official Avalonia packages and MIT license: https://www.nuget.org/packages/Avalonia/12.2.2 and https://www.nuget.org/packages/Avalonia.Desktop/12.2.2.
-- Avalonia's upstream repository states that the framework is MIT-licensed. The editor uses only the framework and Fluent theme packages; no editor plugins or third-party binaries are bundled.
-- **Validation status: candidate / integration prototype only.** The NuGet archives, transitive package closure, archive SHA-256 values and package signatures have not yet been independently inspected in this environment. This is not a malware-free or release-approval claim. Before shipping a release, capture the restore lock, inspect the exact package contents and transitive notices, calculate archive hashes, and complete the dependency manifest.
+- Avalonia's upstream repository states that the framework is MIT-licensed. The editor also ships platform/native and transitive libraries such as ANGLE, HarfBuzzSharp, SkiaSharp, MicroCom.Runtime and Tmds.DBus.Protocol. Their exact restored versions are checked during packaging.
+- **Distribution notice packaging:** see [Windows runtime notices](Windows-Runtime-Notices.md). The package index captures exact published dependency versions and actual notice hashes. This is not a package-signature, malware-free or project-wide rights claim.
