@@ -24,6 +24,19 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphRay3
 
     private SceneAudioPlayback? _sceneAudio;
     private readonly HashSet<Guid> _hiddenVisuals = new();
+    /// <summary>Change only preview visibility for a known entity, leaving authored data untouched.</summary>
+    internal void SetPreviewVisibility(Guid id, bool visible)
+    {
+        if (!_entityHandles.Any(entity => entity.Key == id)) return;
+        if (visible) _hiddenVisuals.Remove(id); else _hiddenVisuals.Add(id);
+    }
+
+    /// <summary>Reveal preview visuals without exposing internal tile bodies.</summary>
+    internal void RevealPreviewObjects()
+    {
+        foreach (var id in _entityHandles.Select(entity => entity.Key)) _hiddenVisuals.Remove(id);
+    }
+
     private int _logicBudget = GraphCompiler.MaxNodes;
     private string? _logicMessage, _logicFault;
     private bool _logicHasHealth;

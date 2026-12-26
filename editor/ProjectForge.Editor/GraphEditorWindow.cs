@@ -12,6 +12,14 @@ namespace ProjectForge.Editor;
 internal sealed partial class GraphEditorWindow : Window
 {
     private const double CardWidth = 210, CardHeight = 142;
+    private double NodeWidth(string type) => _workspace.Style(type).Width;
+    private double NodeHeight(string type)
+    {
+        var layout = _workspace.Layout(type);
+        int rows = Math.Max(layout.Count(p => p.EndsWith(":left", StringComparison.Ordinal)),
+            layout.Count(p => p.EndsWith(":right", StringComparison.Ordinal)));
+        return Math.Max(_workspace.Style(type).Height, 100 + 24 * rows);
+    }
     private readonly SceneGraphDraft _draft;
     private GraphWorkspacePreferences _workspace = GraphWorkspacePreferences.Load();
     private readonly ForgeProjectManifest _project;
@@ -375,8 +383,8 @@ internal sealed partial class GraphEditorWindow : Window
         if (_selected is Guid selected && _draft.Find(selected) is null) _selected = null;
         _originX = 25 - Math.Min(0, _draft.Document.Nodes.Select(n => n.Position.X).DefaultIfEmpty().Min());
         _originY = 25 - Math.Min(0, _draft.Document.Nodes.Select(n => n.Position.Y).DefaultIfEmpty().Min());
-        _canvas.Width = Math.Max(1500, _draft.Document.Nodes.Select(n => n.Position.X + _originX + CardWidth + 250).DefaultIfEmpty().Max());
-        _canvas.Height = Math.Max(1000, _draft.Document.Nodes.Select(n => n.Position.Y + _originY + CardHeight + 250).DefaultIfEmpty().Max());
+        _canvas.Width = Math.Max(1500, _draft.Document.Nodes.Select(n => n.Position.X + _originX + NodeWidth(n.NodeTypeId) + 250).DefaultIfEmpty().Max());
+        _canvas.Height = Math.Max(1000, _draft.Document.Nodes.Select(n => n.Position.Y + _originY + NodeHeight(n.NodeTypeId) + 250).DefaultIfEmpty().Max());
         _canvas.Children.Clear(); _cards.Clear(); _lines.Clear();
         foreach (var node in _draft.Document.Nodes) AddCard(node);
         DrawEdges();
@@ -399,7 +407,7 @@ internal sealed partial class GraphEditorWindow : Window
         var view = _scroll.Viewport;
         if (view.Width > 0 && view.Height > 0 && _cards.Count > 0 &&
             !_cards.Values.Any(card => new Rect(offset.X, offset.Y, view.Width, view.Height).Contains(
-                new Point((Canvas.GetLeft(card) + CardWidth / 2)*_zoom, (Canvas.GetTop(card) + CardHeight / 2)*_zoom))))
+                new Point((Canvas.GetLeft(card) + card.Width / 2)*_zoom, (Canvas.GetTop(card) + card.Height / 2)*_zoom))))
             GoToStart();
         _undo.IsEnabled = _draft.CanUndo; _redo.IsEnabled = _draft.CanRedo;
         _status.Text = _armed is { } output
@@ -474,22 +482,24 @@ internal sealed partial class GraphEditorWindow : Window
     /// <summary>Renders each node as a card with fixed-position ports and a draggable header.</summary>
     private void AddCard(GraphNode node)
     {
+        var style = _workspace.Style(node.NodeTypeId);
+        double width = style.Width, height = NodeHeight(node.NodeTypeId);
         var card = new Border
         {
-            Width = CardWidth, Height = CardHeight, CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(2),
+            Width = width, Height = height, CornerRadius = new CornerRadius(style.Shape == "rounded" ? 8 : 0), BorderThickness = new Thickness(2),
             Background = new SolidColorBrush(Color.Parse("#2D3445")), ClipToBounds = true
         };
         var content = new Canvas();
         card.Child = content;
         var header = new Border
         {
-            Width = CardWidth - 4, Height = 34, Background = new SolidColorBrush(Color.Parse(SceneGraphDraft.IsEvent(node.NodeTypeId) ? "#715441" : "#374D69")),
-            Child = new TextBlock { Text = NodeLabel(node.NodeTypeId), Margin = new Thickness(8, 5), FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis },
+            Width = width - 4, Height = 34, Background = new SolidColorBrush(Color.Parse(SceneGraphDraft.IsEvent(node.NodeTypeId) ? "#715441" : "#374D69")),
+            Child = new TextBlock { Text = NodeLabel(node.NodeTypeId), Margin = new Thickness(8, 5), FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap },
         };
         content.Children.Add(header);
         var summary = new TextBlock
         {
-            Width = CardWidth - 20, Height = 35, FontSize = 11, Text = Summary(node),
+            Width = width - 20, Height = 35, FontSize = 11, Text = Summary(node),
             TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis
         };
         Canvas.SetLeft(summary, 8); Canvas.SetTop(summary, 38); content.Children.Add(summary);
@@ -504,22 +514,24 @@ internal sealed partial class GraphEditorWindow : Window
                 HorizontalContentAlignment = outgoing ? HorizontalAlignment.Right : HorizontalAlignment.Left,
                 Background = port.Id == "false" ? new SolidColorBrush(Color.Parse("#7E454D")) :
                     new SolidColorBrush(Color.Parse("#3D655E")) };
-            var anchor = _workspace.Anchor(node.NodeTypeId, port.Id, CardWidth, CardHeight);
+            var anchor = _workspace.Anchor(node.NodeTypeId, port.Id, width, height);
             var side = _workspace.Layout(node.NodeTypeId).Single(p => p.StartsWith(port.Id + ":", StringComparison.Ordinal)).Split(':')[1];
             if (side is "top" or "bottom")
             {
-                button.Width = 62; button.Height = 22;
+                button.Width = Math.Min(width / Math.Max(1, _workspace.Layout(node.NodeTypeId).Count(p => p.EndsWith(":" + side, StringComparison.Ordinal))), 140); button.Height = 22;
                 button.HorizontalContentAlignment = HorizontalAlignment.Center;
-                Canvas.SetLeft(button, Math.Clamp(anchor.X - 31, 0, CardWidth - 62));
-                Canvas.SetTop(button, side == "top" ? 0 : CardHeight - 22);
+                Canvas.SetLeft(button, Math.Clamp(anchor.X - button.Width / 2, 0, width - button.Width));
+                Canvas.SetTop(button, side == "top" ? 0 : height - 22);
             }
             else
             {
-                button.Width = 92; button.Height = 22;
-                Canvas.SetLeft(button, side == "right" ? CardWidth - 94 : 2);
+                button.Width = Math.Min(160, (width - 8) / 2); button.Height = 22;
+                Canvas.SetLeft(button, side == "right" ? width - button.Width - 2 : 2);
                 Canvas.SetTop(button, anchor.Y - 11);
                 button.HorizontalContentAlignment = side == "right" ? HorizontalAlignment.Right : HorizontalAlignment.Left;
             }
+            button.ClipToBounds = true;
+            ToolTip.SetTip(button, PortLabel(port.Id));
             button.Click += (_, _) =>
             {
                 _selected = node.Id;
@@ -531,6 +543,17 @@ internal sealed partial class GraphEditorWindow : Window
         }
         Canvas.SetLeft(card, node.Position.X + _originX); Canvas.SetTop(card, node.Position.Y + _originY);
         _canvas.Children.Add(card); _cards.Add(node.Id, card);
+        var menu = new ContextMenu();
+        void Item(string key, Action action, bool enabled = true)
+        {
+            var item = new MenuItem { Header = T(key), IsEnabled = enabled };
+            item.Click += (_, _) => { _selected = node.Id; action(); };
+            menu.Items.Add(item);
+        }
+        Item("GraphNodeAppearance", () => EditNodeAppearance(node.NodeTypeId));
+        Item("GraphDuplicateNode", () => TryEdit(DuplicateSelection), _draft.CanDuplicate(node.Id));
+        Item("GraphDeleteNode", () => { _draft.Remove(node.Id); _selected = null; _armed = null; Refresh(); });
+        card.ContextMenu = menu;
         Point start = default; bool dragging = false;
         header.PointerPressed += (_, e) =>
         {
@@ -744,8 +767,8 @@ internal sealed partial class GraphEditorWindow : Window
             var source = _draft.Find(edge.FromNodeId);
             var target = _draft.Find(edge.ToNodeId);
             if (source is null || target is null) continue;
-            var sa = _workspace.Anchor(source.NodeTypeId, edge.FromPortId, CardWidth, CardHeight);
-            var ta = _workspace.Anchor(target.NodeTypeId, edge.ToPortId, CardWidth, CardHeight);
+            var sa = _workspace.Anchor(source.NodeTypeId, edge.FromPortId, NodeWidth(source.NodeTypeId), NodeHeight(source.NodeTypeId));
+            var ta = _workspace.Anchor(target.NodeTypeId, edge.ToPortId, NodeWidth(target.NodeTypeId), NodeHeight(target.NodeTypeId));
             var a = new Point(Canvas.GetLeft(from) + sa.X, Canvas.GetTop(from) + sa.Y);
             var b = new Point(Canvas.GetLeft(to) + ta.X, Canvas.GetTop(to) + ta.Y);
             var line = new Line { StartPoint = a, EndPoint = b, StrokeThickness = 2.5,
@@ -1595,8 +1618,8 @@ internal sealed partial class GraphEditorWindow : Window
         var view=_scroll.Viewport;
         if (_cards.Count==0 || view.Width<=48 || view.Height<=48) return;
         double left=_cards.Values.Min(Canvas.GetLeft),top=_cards.Values.Min(Canvas.GetTop);
-        double width=_cards.Values.Max(Canvas.GetLeft)+CardWidth-left;
-        double height=_cards.Values.Max(Canvas.GetTop)+CardHeight-top;
+        double width=_cards.Values.Max(c => Canvas.GetLeft(c) + c.Width)-left;
+        double height=_cards.Values.Max(c => Canvas.GetTop(c) + c.Height)-top;
         SetGraphZoom(Math.Min(1,Math.Min((view.Width-40)/width,(view.Height-40)/height)));
         _scroll.Offset=new Vector(Math.Max(0,left*_zoom-20),Math.Max(0,top*_zoom-20));
     }

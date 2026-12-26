@@ -792,6 +792,12 @@ internal sealed partial class RuntimePreviewWindow : Window
     /// </summary>
     private void OnCanvasPointerPressed(object? sender, PointerPressedEventArgs e)
     {
+        if (e.GetCurrentPoint(_canvas).Properties.IsRightButtonPressed && !_gameMode && !IsNativeRendererVisible)
+        {
+            ShowPreviewMenu(e.GetPosition(_canvas));
+            e.Handled = true;
+            return;
+        }
         if (!e.GetCurrentPoint(_canvas).Properties.IsMiddleButtonPressed) return;
         ReleaseFollowCamera();
         _isPanning = true;
