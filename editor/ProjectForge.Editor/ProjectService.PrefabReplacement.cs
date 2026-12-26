@@ -15,6 +15,7 @@ public sealed partial class ProjectService
         if (entity.ParentId.HasValue || entity.PrefabInstance is not null)
             throw new InvalidDataException("Choose an independent standalone object for source replacement.");
         var source = await ReadPrefabSourceAsync(project, file).ConfigureAwait(false);
+        RequireSinglePrefab(source.Manifest);
         _ = await ResolvePrefabAsync(project, source.Manifest.PrefabId).ConfigureAwait(false);
         var replacement = source.Manifest with { Root = entity with
             { Id = source.Manifest.Root.Id, ParentId = null, PrefabInstance = null } };
@@ -32,6 +33,7 @@ public sealed partial class ProjectService
         if (project.ProjectId != plan.ProjectId || !string.Equals(project.ProjectFilePath, plan.ProjectPath, StringComparison.Ordinal))
             throw new InvalidDataException("Prefab replacement belongs to another project.");
         if (!plan.Changed) return null;
+        RequireSinglePrefab(plan.Before); RequireSinglePrefab(plan.After);
         ValidatePrefab(plan.After);
         if (plan.Before.PrefabId != plan.After.PrefabId || plan.Before.Root.Id != plan.After.Root.Id ||
             plan.Before.Name != plan.After.Name || plan.ReplacementBytes.Length > MaxPrefabBytes ||

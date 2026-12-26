@@ -6416,6 +6416,164 @@ public partial class MainWindow
         _hiddenObjects.Clear(); _fixedObjects.Clear(); RefreshHierarchy(parent.Id);
     }
 
+    /// <summary>Verify version-two branch saving/insertion from the real editor, legacy isolation, asset scans and whole-tree identities.</summary>
+    private async Task VerifyBranchPrefabAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Branch templates");
+        string directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+        const string asset = "Assets/Sprites/branch.png";
+        File.Copy(Path.GetFullPath("samples/2D-Demo/Assets/Sprites/crystal.png"), Path.Combine(directory, asset));
+        await ShowProjectAsync(project);
+        ForgeSceneEntity Make(string name, double x, Guid? parent = null, bool enabled = true) => ForgeSceneTransform2D.Write(
+            new ForgeSceneEntity { Id = Guid.NewGuid(), Name = name, ParentId = parent, Enabled = enabled },
+            new ForgeTransform2D(x, x / 2, 0, 1, 1));
+        var outer = Make("Outer", 0);
+        var parent = Make("Parent", 10, outer.Id);
+        var child = ForgeSceneSprite2D.Write(Make("Child", 20, parent.Id), asset);
+        var grandchild = Make("Grandchild", 30, child.Id, false);
+        var original = new[] { grandchild, outer, child, parent };
+        _currentScene = _currentScene! with { Entities = original };
+        RefreshHierarchy(parent.Id);
+        if (!await SaveCurrentAsync()) throw new Exception("Branch prefab fixture save");
+        ResetHistory(); RefreshHierarchy(parent.Id);
+        var baseline = _currentScene!;
+        string scenePath = baseline.SceneFilePath;
+        var sceneBytes = await File.ReadAllBytesAsync(scenePath);
+        PrefabNameInput.Text = "Branch";
+        if (!SaveBranchPrefabButton.IsVisible || !SaveBranchPrefabButton.IsEnabled || SavePrefabButton.IsEnabled ||
+            !await SavePrefabAsync(true) || !ReferenceEquals(baseline, _currentScene) || UndoMenu.IsEnabled ||
+            !Enumerable.SequenceEqual(sceneBytes, await File.ReadAllBytesAsync(scenePath)))
+            throw new Exception("Branch prefab save UI mutated the scene");
+        string file = (string)PrefabFilesList.SelectedItem!;
+        string path = Path.Combine(directory, "Prefabs", file);
+        var options = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower, WriteIndented = true };
+        var originalBytes = await File.ReadAllBytesAsync(path);
+        var manifest = JsonSerializer.Deserialize<ForgePrefabManifest>(originalBytes, options)!;
+        var source = await _projectService.ReadPrefabEntitiesAsync(project, file);
+        if (manifest.SchemaVersion != 2 || manifest.RootIndex != 2 || manifest.Children?.Length != 2 ||
+            !source.Select(e => e.Name).SequenceEqual(new[] { "Grandchild", "Child", "Parent" }) ||
+            source[2].ParentId is not null || source[1].ParentId != source[2].Id || source[0].ParentId != source[1].Id ||
+            source.Any(e => original.Any(o => o.Id == e.Id) || e.PrefabInstance != null) || source[0].Enabled ||
+            ForgeSceneSprite2D.ReadAssetPath(source[1]) != asset || !InsertPrefabButton.IsEnabled || InsertLinkedPrefabButton.IsEnabled ||
+            RestorePrefabBackupButton.IsEnabled || ReplacePrefabSourceButton.IsEnabled ||
+            PrefabKindText.Text != EditorLocalization.Get("PrefabBranchKind"))
+            throw new Exception("Branch manifest, kind or unsupported action availability");
+        async Task Reject(Func<Task> action, string error)
+        {
+            try { await action(); } catch (InvalidDataException) { return; }
+            throw new Exception(error);
+        }
+        await Reject(async () => { _ = await _projectService.InstantiatePrefabAsync(project, file); }, "Legacy API truncated branch");
+        await Reject(async () => { _ = await _projectService.InstantiateLinkedPrefabAsync(project, file); }, "Branch accepted linked insertion");
+        await Reject(async () => { _ = await _projectService.PreparePrefabReplacementAsync(project, file, outer); }, "Single source replacement accepted branch");
+        if (await InsertPrefabAsync(true) || !ReferenceEquals(baseline, _currentScene) || UndoMenu.IsEnabled)
+            throw new Exception("Branch linked rejection made scene edit");
+        var badPath = Path.Combine(directory, "Prefabs", "Broken branch.forgePrefab");
+        var linked = new ForgePrefabInstance { PrefabId = manifest.PrefabId };
+        foreach (var bad in new[]
+        {
+            manifest with { RootIndex = 3 },
+            manifest with { SchemaVersion = 1 },
+            manifest with { Children = [manifest.Children![0] with { ParentId = Guid.NewGuid() }, manifest.Children[1]] },
+            manifest with { Children = [manifest.Children![0] with { Id = manifest.Root.Id }, manifest.Children[1]] },
+            manifest with { Children = [manifest.Children![0] with { ParentId = null }, manifest.Children[1]] },
+            manifest with { Children = [manifest.Children![0] with { ParentId = manifest.Children[0].Id }, manifest.Children[1]] },
+            manifest with { Children = [manifest.Children![0] with { PrefabInstance = linked }, manifest.Children[1]] }
+        })
+        {
+            await File.WriteAllTextAsync(badPath, JsonSerializer.Serialize(bad, options));
+            await Reject(async () => { _ = await _projectService.InstantiatePrefabEntitiesAsync(project, Path.GetFileName(badPath)); }, "Malformed branch accepted");
+        }
+        File.Delete(badPath);
+        // Existing v1 source and linked actions still work when a v2 source is present in the same UUID catalog.
+        string single = await _projectService.CreatePrefabAsync(project, "Single", outer);
+        var singleBytes = await File.ReadAllBytesAsync(Path.Combine(directory, "Prefabs", single));
+        using (var json = JsonDocument.Parse(singleBytes))
+            if (json.RootElement.TryGetProperty("children", out _) || json.RootElement.TryGetProperty("root_index", out _))
+                throw new Exception("Version-one wire format changed");
+        RefreshPrefabs(single);
+        if (!InsertLinkedPrefabButton.IsEnabled || !await InsertPrefabAsync(true)) throw new Exception("V1 linked insertion with branch catalog");
+        MoveHistory(false);
+        if (!ReferenceEquals(baseline, _currentScene)) throw new Exception("V1 undo after branch source");
+        RefreshPrefabs(file);
+        if (!await InsertPrefabAsync()) throw new Exception("Branch insert UI failed");
+        var copies = _currentScene!.Entities[^3..];
+        if (copies.Any(e => source.Any(o => o.Id == e.Id) || original.Any(o => o.Id == e.Id) || e.PrefabInstance != null) ||
+            copies[2].ParentId != null || copies[1].ParentId != copies[2].Id || copies[0].ParentId != copies[1].Id ||
+            _selectedEntityId != copies[2].Id || !copies.Select(ForgeSceneTransform2D.Read).SequenceEqual(source.Select(ForgeSceneTransform2D.Read)) ||
+            !source.Select(e => e.Enabled).SequenceEqual(copies.Select(e => e.Enabled)))
+            throw new Exception("Branch insertion nesting, identity, pose or selection");
+        var inserted = _currentScene;
+        MoveHistory(false);
+        if (!ReferenceEquals(baseline, _currentScene) || UndoMenu.IsEnabled || !File.Exists(path)) throw new Exception("Branch insert not one undo");
+        MoveHistory(true);
+        if (!ReferenceEquals(inserted, _currentScene)) throw new Exception("Branch redo");
+        if (!await InsertPrefabAsync()) throw new Exception("Second branch insertion");
+        var second = _currentScene!.Entities[^3..];
+        if (second.Any(e => copies.Any(o => o.Id == e.Id)) || second[0].ParentId != second[1].Id || second[1].ParentId != second[2].Id)
+            throw new Exception("Branch copies share identities");
+        MoveHistory(false);
+        if (!await SaveCurrentAsync()) throw new Exception("Branch scene persistence");
+        await ShowProjectAsync(project);
+        if (_currentScene!.Entities.Single(e => e.Id == copies[0].Id).ParentId != copies[1].Id)
+            throw new Exception("Copied nesting lost on reopen");
+
+        // A missing child resource is reported by read-only audits and rejects the whole insertion.
+        var missingRoot = Make("Missing root", 50);
+        var missingChild = ForgeSceneSprite2D.Write(Make("Missing child", 60, missingRoot.Id), "Assets/Sprites/absent-branch.png");
+        string missing = await _projectService.CreateBranchPrefabAsync(project, "Missing branch", [missingRoot, missingChild], missingRoot.Id);
+        var audit = await _projectService.InspectSpriteAssetsAsync(project);
+        var inspected = await _projectService.InspectProjectAsync(project);
+        if (audit.Single(r => r.AssetPath.EndsWith("/absent-branch.png")).Status != AssetAuditStatus.MissingOrUnsafe ||
+            !audit.Single(r => r.AssetPath.EndsWith("/absent-branch.png")).References.Any(r => r.Contains("Prefabs/" + missing)) ||
+            !inspected.Issues.Any(r => r.Code == "PI_SPRITE_MISSING" && r.Location.Contains(missing)))
+            throw new Exception("Branch child resource not audited");
+        RefreshPrefabs(missing); var unchanged = _currentScene;
+        if (await InsertPrefabAsync() || !ReferenceEquals(unchanged, _currentScene) || UndoMenu.IsEnabled)
+            throw new Exception("Missing child sprite allowed partial insert");
+        File.Delete(Path.Combine(directory, "Prefabs", missing));
+
+        // Internal native-physics joint targets are copied, not bound to the source scene.
+        var anchor = SceneBox2D.Write(Make("Anchor", 60), new SceneBox2D(10, 10));
+        var body = SceneBox2D.Write(Make("Body", 90, anchor.Id), new SceneBox2D(10, 10, Dynamic: true));
+        body = SceneDistanceJoint2D.Write(body, new SceneDistanceJoint2D(anchor.Id, Length: 30));
+        string jointFile = await _projectService.CreateBranchPrefabAsync(project, "Joint branch", [body, anchor], anchor.Id);
+        var joints = await _projectService.InstantiatePrefabEntitiesAsync(project, jointFile);
+        if (SceneDistanceJoint2D.Read(joints[0])?.Target != joints[1].Id || joints[0].ParentId != joints[1].Id || joints[1].Id == anchor.Id)
+            throw new Exception("Branch joint remap");
+        var external = SceneBox2D.Write(Make("External", 100), new SceneBox2D(10, 10));
+        var externalBody = SceneDistanceJoint2D.Write(body, new SceneDistanceJoint2D(external.Id, Length: 20));
+        await Reject(async () => { _ = await _projectService.CreateBranchPrefabAsync(project, "External joint", [anchor, externalBody, external], anchor.Id); },
+            "External joint silently removed");
+        var linkedChild = (await _projectService.InstantiateLinkedPrefabAsync(project, single)) with { ParentId = parent.Id };
+        await Reject(async () => { _ = await _projectService.CreateBranchPrefabAsync(project, "Linked branch", [outer, parent, linkedChild], parent.Id); },
+            "Branch saved nested linked metadata");
+        var target = await _projectService.CreateSceneAsync(project, "Archive target");
+        var portalRoot = Make("Portal root", 70);
+        var portalChild = SceneBox2D.Write(Make("Portal child", 80, portalRoot.Id),
+            new SceneBox2D(10, 10, IsTrigger: true, TriggerAction: 7, TargetScene: target.SceneId));
+        string portal = await _projectService.CreateBranchPrefabAsync(project, "Portal branch", [portalRoot, portalChild], portalRoot.Id);
+        await Reject(() => _projectService.ArchiveSceneAsync(project, _currentScene!, target.SceneId), "Branch child portal did not block archive");
+        if (!File.Exists(target.SceneFilePath)) throw new Exception("Branch portal archive changed scene");
+        File.Delete(Path.Combine(directory, "Prefabs", portal));
+        var cloned = await _projectService.CreateFromTemplateAsync(root.FullName, "Branch project clone", directory);
+        if (!Enumerable.SequenceEqual(originalBytes, await File.ReadAllBytesAsync(Path.Combine(Path.GetDirectoryName(cloned.ProjectFilePath)!, "Prefabs", file))) ||
+            (await _projectService.InstantiatePrefabEntitiesAsync(cloned, file)).Length != 3)
+            throw new Exception("Project template omitted branch source");
+        // Source absence must not prevent materialized branch runtime.
+        File.Delete(path);
+        OnRunClick(this, new RoutedEventArgs());
+        try
+        {
+            await Task.Delay(150);
+            var frame = _runtimeService?.CaptureSnapshot() ?? throw new Exception("Branch prefab F5 unavailable");
+            if (frame.Any(e => e.Id == copies[0].Id) || frame.Single(e => e.Id == copies[1].Id).Transform != ForgeSceneTransform2D.Read(copies[1]) ||
+                frame.Single(e => e.Id == copies[2].Id).Transform != ForgeSceneTransform2D.Read(copies[2]))
+                throw new Exception("Branch prefab F5 materialized poses");
+        }
+        finally { StopRuntime(); }
+    }
+
     /// <summary>Full editor CI proves linked instances remain playable from materialized data with their source absent.</summary>
     private async Task VerifyLinkedPrefabRuntimeAsync()
     {
@@ -8063,6 +8221,7 @@ public partial class MainWindow
             await VerifyHierarchyOrganizerAsync(root);
             await VerifyHierarchyTransformAsync(root);
             await VerifyHierarchyBranchSelectionAsync(root);
+            await VerifyBranchPrefabAsync(root);
             await VerifyPrefabBackupRestoreAsync(root);
             await VerifyPrefabOverrideResetAsync(root);
             await VerifyPrefabBatchRefreshAsync(root);

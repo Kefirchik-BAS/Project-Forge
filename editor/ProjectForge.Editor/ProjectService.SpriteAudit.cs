@@ -46,8 +46,8 @@ public sealed partial class ProjectService
         if (prefabs.Length > 4096) throw new InvalidDataException("Sprite audit prefab limit (4096).");
         foreach (string file in prefabs)
         {
-            var entity = await InstantiatePrefabAsync(project, file).ConfigureAwait(false);
-            RecordEntity(entity, "Prefabs/" + file + " · " + entity.Name);
+            foreach (var entity in await ReadPrefabEntitiesAsync(project, file).ConfigureAwait(false))
+                RecordEntity(entity, "Prefabs/" + file + " · " + entity.Name);
         }
 
         // Match the sprite browser's direct-file scope. Referenced nested paths are checked too,

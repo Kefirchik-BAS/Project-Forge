@@ -337,10 +337,11 @@ public sealed partial class ProjectService
                         ValidatePrefab(prefab);
                         if (!prefabIds.Add(prefab.PrefabId)) Issue("PI_PREFAB_ID", location, "InspectPrefabDuplicate");
                         else prefabs++;
-                        foreach (var asset in SceneAnimationLibrary.AllFrames(prefab.Root).Append(ForgeSceneSprite2D.ReadAssetPath(prefab.Root))
+                        var prefabEntities = prefab.OrderedEntities();
+                        foreach (var asset in prefabEntities.SelectMany(entity => SceneAnimationLibrary.AllFrames(entity).Append(ForgeSceneSprite2D.ReadAssetPath(entity)))
                             .OfType<string>().Distinct(StringComparer.Ordinal))
                             if (ReferenceMissing(asset)) Issue("PI_SPRITE_MISSING", location + " · " + asset, "InspectSpriteMissing");
-                        foreach(var id in SceneSpriteRegion.InvalidAssets(directory,[prefab.Root]))
+                        foreach(var id in SceneSpriteRegion.InvalidAssets(directory,prefabEntities))
                             Issue("PI_SPRITE_REGION",location+" · "+id,"SpriteRegionInvalid");
                     }
                     catch (Exception error) when (IsInspectionInputError(error))

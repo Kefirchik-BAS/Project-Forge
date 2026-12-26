@@ -44,6 +44,7 @@ public sealed partial class ProjectService
     /// <summary>Require the same source identity, root UUID and asset name before allowing any rollback.</summary>
     private static void ValidateBackupIdentity(ForgePrefabManifest current, ForgePrefabManifest backup)
     {
+        RequireSinglePrefab(current); RequireSinglePrefab(backup);
         if (current.PrefabId != backup.PrefabId || current.Root.Id != backup.Root.Id || current.Name != backup.Name)
             throw new InvalidDataException("Backup does not belong to this prefab source.");
     }
@@ -53,6 +54,7 @@ public sealed partial class ProjectService
         string sourceFile, string backupFile)
     {
         var current = await ReadPrefabSourceAsync(project, sourceFile).ConfigureAwait(false);
+        RequireSinglePrefab(current.Manifest);
         _ = await ResolvePrefabAsync(project, current.Manifest.PrefabId).ConfigureAwait(false);
         var backup = await ReadPrefabBackupAsync(project, sourceFile, backupFile).ConfigureAwait(false);
         ValidateBackupIdentity(current.Manifest, backup.Manifest);

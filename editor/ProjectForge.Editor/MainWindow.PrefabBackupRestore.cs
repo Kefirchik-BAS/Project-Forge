@@ -10,7 +10,7 @@ public partial class MainWindow
     /// <summary>Choose and compare a backup, then restore confirmed exact bytes while preserving the previous revision.</summary>
     private async Task<bool> RestorePrefabBackupAsync()
     {
-        if (_currentProject is not { } project || PrefabFilesList.SelectedItem is not string file ||
+        if (_currentProject is not { } project || _selectedPrefabVersion != 1 || PrefabFilesList.SelectedItem is not string file ||
             _saving || _switching || _confirming || _dragEntityId.HasValue || _marquee is not null) return false;
         var scene = _currentScene;
         bool ScopeMatches() => ReferenceEquals(project, _currentProject) && ReferenceEquals(scene, _currentScene) &&

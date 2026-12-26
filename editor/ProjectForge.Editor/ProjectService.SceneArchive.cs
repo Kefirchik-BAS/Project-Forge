@@ -91,8 +91,8 @@ public sealed partial class ProjectService
             if ((File.GetAttributes(path) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0 ||
                 (bytes += new FileInfo(path).Length) > ArchiveBytesLimit)
                 throw new InvalidDataException(EditorLocalization.Get("SceneArchiveIncomplete"));
-            var prefab = await InstantiatePrefabAsync(project, Path.GetFileName(path)).ConfigureAwait(false);
-            if (SceneBox2D.Read(prefab) is { IsTrigger: true, TriggerAction: 7, TargetScene: Guid target } && target == sceneId)
+            var prefab = await ReadPrefabEntitiesAsync(project, Path.GetFileName(path)).ConfigureAwait(false);
+            if (prefab.Any(entity => SceneBox2D.Read(entity) is { IsTrigger: true, TriggerAction: 7, TargetScene: Guid target } && target == sceneId))
                 throw new InvalidDataException(EditorLocalization.Format("SceneArchivePrefabReference", Path.GetFileName(path)));
         }
     }
