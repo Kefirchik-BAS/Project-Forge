@@ -689,6 +689,10 @@
                 <TextBlock Text="{DynamicResource LightTintLabel}" FontSize="11" TextWrapping="Wrap" VerticalAlignment="Center"/>
                 <TextBox x:Name="LightTintInput" Grid.Column="1" Text="25" MaxLength="3" IsEnabled="False"/>
               </Grid>
+              <Grid ColumnDefinitions="*,72" ColumnSpacing="6" ToolTip.Tip="{DynamicResource LightConeHelp}">
+                <TextBlock Text="{DynamicResource LightConeLabel}" FontSize="11" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                <TextBox x:Name="LightConeInput" Grid.Column="1" Text="360" MaxLength="3" IsEnabled="False"/>
+              </Grid>
               <TextBlock x:Name="LightStatus" Text="{DynamicResource LightNone}" FontSize="11" TextWrapping="Wrap"/>
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
                 <Button x:Name="ApplyPointLight" Content="{DynamicResource LightApply}" Click="OnPointLightClick" IsEnabled="False"/>
