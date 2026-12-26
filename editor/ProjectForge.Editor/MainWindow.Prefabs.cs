@@ -1,10 +1,12 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using System.Text.Json;
 
 namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    private int? _selectedPrefabVersion;
     /// <summary>Displays prefab assets shared by all scenes in the open project.</summary>
     private void RefreshPrefabs(string? selected = null)
     {
@@ -19,14 +21,29 @@ public partial class MainWindow
         }
         PrefabFilesList.ItemsSource = files;
         PrefabFilesList.SelectedItem = files.FirstOrDefault(file => file == selected);
-        InsertPrefabButton.IsEnabled = InsertLinkedPrefabButton.IsEnabled = RestorePrefabBackupButton.IsEnabled = PrefabFilesList.SelectedItem is string;
-        RefreshPrefabReplacementAction();
+        RefreshPrefabFileActions();
     }
 
     /// <summary>Enables insertion only if a template was selected.</summary>
     private void OnPrefabSelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
-        InsertPrefabButton.IsEnabled = InsertLinkedPrefabButton.IsEnabled = RestorePrefabBackupButton.IsEnabled = PrefabFilesList.SelectedItem is string;
+        RefreshPrefabFileActions();
+    }
+
+    /// <summary>Describe the selected source kind and disable unsupported single-object actions for a branch.</summary>
+    private void RefreshPrefabFileActions()
+    {
+        _selectedPrefabVersion = null;
+        bool selected = PrefabFilesList.SelectedItem is string;
+        if (_currentProject is { } project && PrefabFilesList.SelectedItem is string file)
+            try { _selectedPrefabVersion = _projectService.ReadPrefabVersion(project, file); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or JsonException)
+            { Log(error.Message); }
+        InsertPrefabButton.IsEnabled = selected;
+        InsertLinkedPrefabButton.IsEnabled = RestorePrefabBackupButton.IsEnabled = _selectedPrefabVersion == 1;
+        PrefabKindText.IsVisible = selected;
+        PrefabKindText.Text = EditorLocalization.Get(_selectedPrefabVersion switch
+        { 1 => "PrefabSingleKind", 2 => "PrefabBranchKind", _ => "PrefabUnknownKind" });
         RefreshPrefabReplacementAction();
     }
 
@@ -37,22 +54,32 @@ public partial class MainWindow
     /// <summary>Handles saving a selected standalone object as a reusable project asset.</summary>
     private async void OnSavePrefabClick(object? sender, RoutedEventArgs e) => await SavePrefabAsync();
 
+    /// <summary>Explicitly save the selected parent and every descendant as one independent template.</summary>
+    private async void OnSaveBranchPrefabClick(object? sender, RoutedEventArgs e) => await SavePrefabAsync(true);
+
     /// <summary>Writes the snapshot without requiring the scene itself to be saved.</summary>
-    private async Task<bool> SavePrefabAsync()
+    private async Task<bool> SavePrefabAsync(bool branch = false)
     {
         if (_currentProject is not { } project || _currentScene is not { } scene ||
             _switching || _confirming || _saving || _dragEntityId.HasValue) return false;
         var entity = scene.Entities.FirstOrDefault(item => item.Id == _selectedEntityId);
-        if (entity is null || scene.Entities.Any(item => item.ParentId == entity.Id)) return false;
+        if (entity is null || (branch ? !scene.Entities.Any(item => item.ParentId == entity.Id) :
+            entity.ParentId.HasValue || scene.Entities.Any(item => item.ParentId == entity.Id))) return false;
         _switching = true;
         IsEnabled = false;
         try
         {
             var name = PrefabNameInput.Text?.Trim() ?? "";
-            var file = await _projectService.CreatePrefabAsync(project, name, entity);
+            string file;
+            if (branch)
+            {
+                foreach (var member in SceneHierarchy2D.Subtree(scene.Entities, entity.Id)) ValidatePrefabAssets(project, member);
+                file = await _projectService.CreateBranchPrefabAsync(project, name, scene.Entities, entity.Id);
+            }
+            else file = await _projectService.CreatePrefabAsync(project, name, entity);
             RefreshPrefabs(file);
             PrefabNameInput.Text = "";
-            SetStatus(EditorLocalization.Get("PrefabSaved"));
+            SetStatus(EditorLocalization.Get(branch ? "PrefabBranchSaved" : "PrefabSaved"));
             return true;
         }
         catch (Exception error)
@@ -69,7 +96,7 @@ public partial class MainWindow
     /// <summary>Explicitly insert a snapshot retaining its source UUID.</summary>
     private async void OnInsertLinkedPrefabClick(object? sender, RoutedEventArgs e) => await InsertPrefabAsync(true);
 
-    /// <summary>Loads a fresh copy first, then appends it with a single undoable scene transaction.</summary>
+    /// <summary>Load and validate every member before appending the complete copy with one undoable scene transaction.</summary>
     private async Task<bool> InsertPrefabAsync(bool linked = false)
     {
         if (_currentProject is not { } project || _currentScene is not { } scene ||
@@ -79,16 +106,18 @@ public partial class MainWindow
         IsEnabled = false;
         try
         {
-            var entity = linked ? await _projectService.InstantiateLinkedPrefabAsync(project, file)
-                : await _projectService.InstantiatePrefabAsync(project, file);
-            ValidatePrefabAssets(project, entity);
-            if (!ReferenceEquals(project, _currentProject) || !ReferenceEquals(scene, _currentScene)) return false;
-            var entities = scene.Entities.Append(entity).ToArray();
-            if (linked) ProjectService.ValidateLinkedPrefabScene(entities);
+            ForgeSceneEntity[] copies = linked ? [await _projectService.InstantiateLinkedPrefabAsync(project, file)]
+                : await _projectService.InstantiatePrefabEntitiesAsync(project, file);
+            foreach (var copy in copies) ValidatePrefabAssets(project, copy);
+            if (!ReferenceEquals(project, _currentProject) || !ReferenceEquals(scene, _currentScene) ||
+                !string.Equals(PrefabFilesList.SelectedItem as string, file, StringComparison.Ordinal)) return false;
+            var entities = scene.Entities.Concat(copies).ToArray();
+            ProjectService.ValidateLinkedPrefabScene(entities);
             RememberScene();
             _currentScene = scene with { Entities = entities };
-            RefreshHierarchy(entity.Id);
-            SetStatus(EditorLocalization.Get(linked ? "LinkedPrefabInserted" : "PrefabInserted"));
+            RefreshHierarchy(copies.Single(copy => copy.ParentId is null).Id);
+            SetStatus(copies.Length > 1 ? EditorLocalization.Format("PrefabBranchInserted", copies.Length) :
+                EditorLocalization.Get(linked ? "LinkedPrefabInserted" : "PrefabInserted"));
             return true;
         }
         catch (Exception error)
@@ -172,6 +201,15 @@ public partial class MainWindow
     {
         SavePrefabButton.IsEnabled = entity is not null && entity.ParentId is null &&
             _currentScene is not null && !_currentScene.Entities.Any(item => item.ParentId == entity.Id);
+        bool hasBranch = entity is not null && _currentScene is { } scene && scene.Entities.Any(item => item.ParentId == entity.Id);
+        SaveBranchPrefabButton.IsVisible = hasBranch;
+        if (hasBranch)
+        {
+            var members = SceneHierarchy2D.Subtree(_currentScene!.Entities, entity!.Id);
+            SaveBranchPrefabButton.IsEnabled = members.Length <= ProjectService.MaxPrefabBranchEntities &&
+                members.All(item => item.PrefabInstance is null);
+        }
+        else SaveBranchPrefabButton.IsEnabled = false;
         RefreshPrefabReplacementAction();
         LinkedPrefabPanel.IsVisible = entity?.PrefabInstance is not null;
         bool editable = entity?.PrefabInstance is not null && !_fixedObjects.Contains(entity.Id);
