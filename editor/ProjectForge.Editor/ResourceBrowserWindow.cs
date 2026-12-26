@@ -21,6 +21,7 @@ internal sealed class ResourceBrowserWindow : Window
     private readonly Func<Task<ProjectResourceSnapshot>> _load;
     private readonly Func<ProjectResourceEntry, Bitmap?> _preview;
     private readonly Func<ProjectResourceEntry, bool> _canOpen;
+    private readonly Action<ProjectResourceEntry>? _activate;
     private readonly ComboBox _category = new() { Name = "ResourceCategory", Width = 160 };
     private readonly TextBox _search = new() { Name = "ResourceSearch", MaxLength = 200 };
     private readonly ListBox _list = new() { Name = "ResourceResults" };
@@ -39,11 +40,11 @@ internal sealed class ResourceBrowserWindow : Window
 
     /// <summary>Build a searchable list with a bounded selected-sprite preview and explicit navigation.</summary>
     internal ResourceBrowserWindow(Func<Task<ProjectResourceSnapshot>> load, Func<ProjectResourceEntry, Bitmap?> preview,
-        Func<ProjectResourceEntry, bool> canOpen)
+        Func<ProjectResourceEntry, bool> canOpen, Action<ProjectResourceEntry>? activate = null)
     {
-        _load = load; _preview = preview; _canOpen = canOpen;
+        _load = load; _preview = preview; _canOpen = canOpen; _activate = activate;
         string T(string key) => EditorLocalization.Get(key);
-        Title = T("ResourceBrowser"); Width = 760; Height = 520; MinWidth = 540; MinHeight = 365;
+        Title = T(activate is null ? "ResourceBrowser" : "ResourceBrowserFloating"); Width = 760; Height = 520; MinWidth = 540; MinHeight = 365;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         var root = new Grid { Margin = new Thickness(12), RowDefinitions = new("Auto,Auto,*,Auto"), RowSpacing = 9 };
         var filters = new Grid { ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = 8 };
@@ -177,9 +178,11 @@ internal sealed class ResourceBrowserWindow : Window
         if (!_canOpen(entry)) _details.Text += "\n" + EditorLocalization.Get("ResourceNoNavigation");
     }
 
-    /// <summary>Return only a current, actionable entry; the shell rechecks project identity and file location.</summary>
+    /// <summary>Return a modal selection or activate it in a floating window; the shell rechecks identity and path.</summary>
     private void Accept()
     {
-        if (!_busy && _list.SelectedItem is ProjectResourceEntry entry && _canOpen(entry)) Close(entry);
+        if (_closed || _busy || _list.SelectedItem is not ProjectResourceEntry entry || !_canOpen(entry)) return;
+        if (_activate is null) Close(entry);
+        else _activate(entry);
     }
 }
