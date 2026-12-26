@@ -143,7 +143,8 @@ public:
     // removes cached manifolds when bodies sleep. Derive pair deltas only after successful Update.
 };
 
-std::atomic<BodyId> next_id{1};
+// Use the upper half of the opaque ID space, disjoint from native Physics2D.
+std::atomic<BodyId> next_id{BodyId{1}<<63};
 // Do not wrap: zero is an explicit exhaustion/failure sentinel.
 BodyId allocate_id() noexcept {
     auto id = next_id.load(std::memory_order_relaxed);

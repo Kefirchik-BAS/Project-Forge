@@ -544,3 +544,13 @@ Existing `Forge_AttachPhysicsBody3D` and `Forge_AttachPhysicsBody3DWithMotion` a
 |---|---|
 | Forge_AttachPhysicsSensor3D | Atomically attach a static, non-solid sensor volume using existing body and filter descriptors. Invalid shape, motion, mask, reserved or size fails without publication; Jolt OFF unsupported. |
 | Forge_GetPhysicsBody3DSensorContacts | Separate Active/Began/Ended sensor pairs for either participant. Sorted live handles; same capacity and non-consuming rules as existing solid contact query. Jolt OFF unsupported. |
+
+### Physics3D distance joints (ABI 1.29)
+
+| Symbol | Contract |
+|---|---|
+| Forge_CreatePhysicsDistanceJoint3D | Create a fixed-distance or damped spring constraint between two live attached solid entities in the same 3D world. 64-byte description, local COM anchors and SI values. On failure the output handle is unchanged; 512 joint limit. |
+| Forge_DestroyPhysicsJoint3D | Release a live world-owned opaque 3D joint. Does not remove either attached body. Stale/foreign handles fail. |
+| Forge_GetPhysicsDistanceJoint3D | Read actual world-space anchors, current length and both live entity handles into 64-byte state, without advancing. Output untouched on failure. |
+
+All three are exported with Jolt OFF and return FORGE_UNSUPPORTED without reading or writing caller buffers. Existing ABI layouts and joint2D functions unchanged.

@@ -19,6 +19,13 @@ int main()
     static_assert(sizeof(ForgePhysics3DFilterDesc)==16 && alignof(ForgePhysics3DFilterDesc)==4 &&
         offsetof(ForgePhysics3DFilterDesc,collision_layer)==4 && offsetof(ForgePhysics3DFilterDesc,collision_mask)==8 &&
         offsetof(ForgePhysics3DFilterDesc,reserved)==12);
+    static_assert(sizeof(ForgePhysics3DJointHandle)==8);
+    static_assert(sizeof(ForgePhysics3DDistanceJointDesc)==64 && alignof(ForgePhysics3DDistanceJointDesc)==8 &&
+        offsetof(ForgePhysics3DDistanceJointDesc,first_entity)==8 && offsetof(ForgePhysics3DDistanceJointDesc,anchor_first_x)==24 &&
+        offsetof(ForgePhysics3DDistanceJointDesc,rest_length)==48 && offsetof(ForgePhysics3DDistanceJointDesc,reserved2)==60);
+    static_assert(sizeof(ForgePhysics3DDistanceJointState)==64 && alignof(ForgePhysics3DDistanceJointState)==8 &&
+        offsetof(ForgePhysics3DDistanceJointState,world_anchor_second_x)==36 &&
+        offsetof(ForgePhysics3DDistanceJointState,current_length)==52 && offsetof(ForgePhysics3DDistanceJointState,damping_ratio)==60);
     static_assert(sizeof(ForgePhysics3DSphereQuery)==32 && offsetof(ForgePhysics3DSphereQuery,center_x)==16);
     static_assert(sizeof(ForgePhysics3DSegmentQuery)==40 && offsetof(ForgePhysics3DSegmentQuery,start_x)==16);
     static_assert(sizeof(ForgePhysics3DSegmentHit)==48 && offsetof(ForgePhysics3DSegmentHit,fraction)==16);

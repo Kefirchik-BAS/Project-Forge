@@ -459,6 +459,95 @@ bool verify_physics3d(ForgeEngineHandle engine)
 #endif
 }
 
+/// ABI 1.29: real Jolt constraint lifetimes, opaque handles and prefix-safe output.
+bool verify_physics3d_joints(ForgeEngineHandle engine)
+{
+    ForgePhysics3DDistanceJointDesc desc{sizeof(desc),0,1,2,0,0,0,0,0,0,2,0,0,0};
+    ForgePhysics3DJointHandle handle=99;ForgePhysics3DDistanceJointState state{};
+    state.struct_size=sizeof(state);state.current_length=77;
+#if !defined(FORGE_EXPECT_JOLT)
+    return Forge_CreatePhysicsDistanceJoint3D(engine,0,&desc,&handle)==FORGE_UNSUPPORTED&&handle==99&&
+        Forge_CreatePhysicsDistanceJoint3D(engine,0,nullptr,nullptr)==FORGE_UNSUPPORTED&&
+        Forge_GetPhysicsDistanceJoint3D(engine,0,handle,&state)==FORGE_UNSUPPORTED&&state.current_length==77&&
+        Forge_GetPhysicsDistanceJoint3D(engine,0,handle,nullptr)==FORGE_UNSUPPORTED&&
+        Forge_DestroyPhysicsJoint3D(engine,0,handle)==FORGE_UNSUPPORTED;
+#else
+    ForgeWorldConfig config{sizeof(config),FORGE_WORLD_KIND_3D,1.0/60.0,4,1,0};
+    ForgePhysics3DConfig gravity{sizeof(gravity),0,-9.81f,0};
+    ForgeWorldHandle world{},other{},flat{};
+    if(Forge_CreateWorld(engine,&config,&world)!=FORGE_OK||Forge_CreateWorld(engine,&config,&other)!=FORGE_OK)return false;
+    config.world_kind=FORGE_WORLD_KIND_2D;
+    if(Forge_CreateWorld(engine,&config,&flat)!=FORGE_OK||
+        Forge_CreatePhysicsDistanceJoint3D(engine,world,&desc,&handle)!=FORGE_INVALID_STATE||handle!=99||
+        Forge_CreatePhysicsDistanceJoint3D(engine,flat,&desc,&handle)!=FORGE_INVALID_STATE||handle!=99||
+        Forge_EnablePhysics3D(engine,world,&gravity)!=FORGE_OK||Forge_EnablePhysics3D(engine,other,&gravity)!=FORGE_OK)return false;
+    ForgeTransform3D first_pose{sizeof(first_pose),0,0,5,0,0,0,90,1,1,1};
+    ForgeTransform3D bob_pose{sizeof(bob_pose),0,0,4,0,0,0,0,1,1,1};
+    ForgePhysics3DBodyDesc fixed{sizeof(fixed),FORGE_PHYSICS_STATIC,FORGE_PHYSICS3D_BOX,0,.2f,.2f,.2f,.5f,0,0,0,1,.5f,0,1};
+    auto body=fixed;body.motion=FORGE_PHYSICS_DYNAMIC;body.half_x=body.half_y=body.half_z=.3f;
+    ForgeEntityHandle anchor{},bob{},missing{},sensor{},foreign{};
+    ForgePhysics3DFilterDesc filter{sizeof(filter),0,255,0};
+    if(Forge_CreateEntity3D(engine,world,nullptr,&first_pose,&anchor)!=FORGE_OK||
+        Forge_CreateEntity3D(engine,world,nullptr,&bob_pose,&bob)!=FORGE_OK||
+        Forge_CreateEntity3D(engine,world,nullptr,&bob_pose,&missing)!=FORGE_OK||
+        Forge_CreateEntity3D(engine,world,nullptr,&first_pose,&sensor)!=FORGE_OK||
+        Forge_CreateEntity3D(engine,other,nullptr,&bob_pose,&foreign)!=FORGE_OK||
+        Forge_AttachPhysicsBody3D(engine,world,anchor,&fixed)!=FORGE_OK||
+        Forge_AttachPhysicsBody3D(engine,world,bob,&body)!=FORGE_OK||
+        Forge_AttachPhysicsSensor3D(engine,world,sensor,&fixed,&filter)!=FORGE_OK||
+        Forge_AttachPhysicsBody3D(engine,other,foreign,&body)!=FORGE_OK)return false;
+    desc.first_entity=anchor;desc.second_entity=bob;desc.anchor_first_x=1;
+    auto invalid=desc;invalid.second_entity=missing;
+    if(Forge_CreatePhysicsDistanceJoint3D(engine,world,&invalid,&handle)!=FORGE_NOT_FOUND||handle!=99)return false;
+    invalid=desc;invalid.second_entity=foreign;
+    if(Forge_CreatePhysicsDistanceJoint3D(engine,world,&invalid,&handle)!=FORGE_INVALID_HANDLE||handle!=99)return false;
+    invalid=desc;invalid.first_entity=sensor;
+    if(Forge_CreatePhysicsDistanceJoint3D(engine,world,&invalid,&handle)!=FORGE_INVALID_ARGUMENT||handle!=99)return false;
+    invalid=desc;invalid.second_entity=anchor;
+    if(Forge_CreatePhysicsDistanceJoint3D(engine,world,&invalid,&handle)!=FORGE_INVALID_ARGUMENT||handle!=99)return false;
+    invalid=desc;invalid.struct_size=4;
+    if(Forge_CreatePhysicsDistanceJoint3D(engine,world,&invalid,&handle)!=FORGE_BUFFER_TOO_SMALL||handle!=99)return false;
+    invalid=desc;invalid.reserved2=1;
+    if(Forge_CreatePhysicsDistanceJoint3D(engine,world,&invalid,&handle)!=FORGE_INVALID_ARGUMENT||handle!=99)return false;
+    invalid=desc;invalid.hertz=std::numeric_limits<float>::quiet_NaN();
+    if(Forge_CreatePhysicsDistanceJoint3D(engine,world,&invalid,&handle)!=FORGE_INVALID_ARGUMENT||handle!=99||
+        Forge_CreatePhysicsDistanceJoint3D(engine,world,nullptr,&handle)!=FORGE_INVALID_ARGUMENT||
+        Forge_CreatePhysicsDistanceJoint3D(engine,world,&desc,nullptr)!=FORGE_INVALID_ARGUMENT)return false;
+    if(Forge_CreatePhysicsDistanceJoint3D(engine,world,&desc,&handle)!=FORGE_OK||!handle||handle==99||
+        (handle>>63)!=1||Forge_GetPhysicsDistanceJoint3D(engine,world,handle,&state)!=FORGE_OK||
+        state.first_entity!=anchor||state.second_entity!=bob||std::abs(state.world_anchor_first_x)>.001f||
+        std::abs(state.world_anchor_first_y-6)>.001f||std::abs(state.current_length-2)>.001f||state.reserved!=0)return false;
+    auto untouched=state;untouched.current_length=77;untouched.struct_size=4;
+    if(Forge_GetPhysicsDistanceJoint3D(engine,world,handle,&untouched)!=FORGE_BUFFER_TOO_SMALL||untouched.current_length!=77)return false;
+    untouched.struct_size=sizeof(untouched);
+    if(Forge_GetPhysicsDistanceJoint3D(engine,other,handle,&untouched)!=FORGE_INVALID_HANDLE||untouched.current_length!=77||
+        Forge_GetPhysicsDistanceJoint3D(engine,world,1,&untouched)!=FORGE_INVALID_HANDLE||untouched.current_length!=77||
+        Forge_DestroyPhysicsJoint3D(engine,other,handle)!=FORGE_INVALID_HANDLE)return false;
+    ForgeUpdateResult frame{};frame.struct_size=sizeof(frame);
+    if(Forge_SetPhysicsBody3DVelocity(engine,world,bob,2,0,0)!=FORGE_OK)return false;
+    for(int tick=0;tick<45;++tick)if(Forge_UpdateWorld(engine,world,1.0/60.0,&frame)!=FORGE_OK)return false;
+    ForgeTransform3D solved{};solved.struct_size=sizeof(solved);
+    if(Forge_GetPhysicsDistanceJoint3D(engine,world,handle,&state)!=FORGE_OK||std::abs(state.current_length-2)>.03f||
+        std::abs(state.world_anchor_second_x)<.2f||Forge_GetEntityTransform3D(engine,world,bob,&solved)!=FORGE_OK||
+        std::abs(solved.position_x-state.world_anchor_second_x)>.001||std::abs(solved.position_y-state.world_anchor_second_y)>.001)return false;
+    if(Forge_DestroyPhysicsJoint3D(engine,world,handle)!=FORGE_OK||Forge_DestroyPhysicsJoint3D(engine,world,handle)!=FORGE_INVALID_HANDLE||
+        Forge_GetPhysicsDistanceJoint3D(engine,world,handle,&untouched)!=FORGE_INVALID_HANDLE||untouched.current_length!=77)return false;
+    ForgePhysics3DJointHandle elastic{};desc.hertz=4;desc.damping_ratio=.7f;
+    if(Forge_CreatePhysicsDistanceJoint3D(engine,world,&desc,&elastic)!=FORGE_OK||elastic==handle||
+        Forge_GetPhysicsDistanceJoint3D(engine,world,elastic,&state)!=FORGE_OK||state.hertz!=4||state.damping_ratio!=.7f||
+        Forge_DetachPhysicsBody3D(engine,world,bob)!=FORGE_OK||
+        Forge_GetPhysicsDistanceJoint3D(engine,world,elastic,&untouched)!=FORGE_INVALID_HANDLE||untouched.current_length!=77||
+        Forge_AttachPhysicsBody3D(engine,world,bob,&body)!=FORGE_OK||
+        Forge_CreatePhysicsDistanceJoint3D(engine,world,&desc,&handle)!=FORGE_OK||handle==elastic||
+        Forge_DestroyEntity(engine,world,anchor)!=FORGE_OK||
+        Forge_GetPhysicsDistanceJoint3D(engine,world,handle,&untouched)!=FORGE_INVALID_HANDLE||untouched.current_length!=77||
+        Forge_UpdateWorld(engine,world,1.0/60.0,&frame)!=FORGE_OK)return false;
+    if(Forge_DestroyWorld(engine,world)!=FORGE_OK||Forge_GetPhysicsDistanceJoint3D(engine,world,handle,&untouched)!=FORGE_INVALID_HANDLE||
+       Forge_DestroyWorld(engine,other)!=FORGE_OK||Forge_DestroyWorld(engine,flat)!=FORGE_OK)return false;
+    return true;
+#endif
+}
+
 /// @brief Exercises mixed 2D/3D Worlds, explicit creation, atomic validation and handle lifetime.
 bool verify_transform3d(ForgeEngineHandle engine)
 {
@@ -1023,7 +1112,7 @@ int main()
     }
 
     if (version.struct_size != sizeof(ForgeApiVersion) ||
-        version.abi_major != 1 || version.abi_minor != 28 ||
+        version.abi_major != 1 || version.abi_minor != 29 ||
         version.engine_major != 0 || version.engine_minor != 1 || version.engine_patch != 0)
     {
         std::cerr << "Forge_GetApiVersion returned unexpected version fields.\n";
@@ -1175,6 +1264,10 @@ int main()
     if (!verify_physics3d(engine)) {
         std::cerr << "Physics3D ABI integration failed.\n";
         return 81;
+    }
+    if (!verify_physics3d_joints(engine)) {
+        std::cerr << "Physics3D distance joint ABI integration failed.\n";
+        return 82;
     }
     if (!verify_transform3d(engine)) {
         std::cerr << "Transform3D ABI lifecycle test failed.\n";

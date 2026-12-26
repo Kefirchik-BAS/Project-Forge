@@ -123,6 +123,20 @@ int main(void)
     uint32_t sensor_count = 73;
     const ForgeResult sensor_query = Forge_GetPhysicsBody3DSensorContacts(0, 0, 0, FORGE_CONTACT3D_ACTIVE, NULL, 0, &sensor_count);
     if ((sensor_query != FORGE_INVALID_HANDLE && sensor_query != FORGE_UNSUPPORTED) || sensor_count != 73) return 9;
+    _Static_assert(sizeof(ForgePhysics3DDistanceJointDesc)==64, "Physics3D joint description ABI");
+    _Static_assert(sizeof(ForgePhysics3DDistanceJointState)==64, "Physics3D joint state ABI");
+    _Static_assert(offsetof(ForgePhysics3DDistanceJointDesc,anchor_first_x)==24, "Physics3D local anchors ABI");
+    _Static_assert(offsetof(ForgePhysics3DDistanceJointState,current_length)==52, "Physics3D joint length ABI");
+    ForgePhysics3DDistanceJointDesc joint_desc={0};
+    joint_desc.struct_size=(uint32_t)sizeof(joint_desc);joint_desc.first_entity=1;joint_desc.second_entity=2;
+    ForgePhysics3DJointHandle joint=99;
+    ForgePhysics3DDistanceJointState joint_state={0};joint_state.struct_size=(uint32_t)sizeof(joint_state);joint_state.current_length=44;
+    ForgeResult joint_create=Forge_CreatePhysicsDistanceJoint3D(0,0,&joint_desc,&joint);
+    ForgeResult joint_read=Forge_GetPhysicsDistanceJoint3D(0,0,joint,&joint_state);
+    ForgeResult joint_destroy=Forge_DestroyPhysicsJoint3D(0,0,joint);
+    if ((joint_create!=FORGE_INVALID_HANDLE&&joint_create!=FORGE_UNSUPPORTED)||joint!=99||
+        (joint_read!=FORGE_INVALID_HANDLE&&joint_read!=FORGE_UNSUPPORTED)||joint_state.current_length!=44||
+        (joint_destroy!=FORGE_INVALID_HANDLE&&joint_destroy!=FORGE_UNSUPPORTED)) return 10;
     ForgeApiVersion version = {0};
     version.struct_size = (uint32_t)sizeof(version);
     if (Forge_GetApiVersion(&version) != FORGE_OK)
@@ -130,7 +144,7 @@ int main(void)
         return 1;
     }
 
-    if (version.abi_major != 1 || version.abi_minor != 28 ||
+    if (version.abi_major != 1 || version.abi_minor != 29 ||
         version.engine_major != 0 || version.engine_minor != 1 || version.engine_patch != 0)
     {
         return 2;

@@ -65,7 +65,8 @@ bool valid(const DistanceJointDescription& joint) {
 // Reserve monotonically increasing IDs without ever wrapping to a reused ID.
 BodyId allocate_id() {
     auto id = next_id.load(std::memory_order_relaxed);
-    while (id != std::numeric_limits<BodyId>::max()) {
+    // Reserve the upper half for Physics3D so opaque joint handles cannot alias across backends.
+    while (id < (BodyId{1}<<63)) {
         if (next_id.compare_exchange_weak(id, id + 1, std::memory_order_relaxed)) return id;
     }
     return 0;
