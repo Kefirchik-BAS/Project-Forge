@@ -1,12 +1,13 @@
 using System.Numerics;
 using ProjectForge.GameUI;
+using ProjectForge.VisualLogic;
 
 namespace ProjectForge.Editor;
 
 public sealed partial class ProjectService
 {
     /// <summary>Build a simple bounded Jolt obstacle course with a fully editable capsule controller.</summary>
-    private static async Task<ForgeSceneManifest> Build3DCharacterLabAsync(string stage,ForgeSceneManifest scene)
+    private static async Task<ForgeSceneManifest> Build3DCharacterLabAsync(string stage,ForgeProjectManifest project,ForgeSceneManifest scene)
     {
         ScenePrimitive3D Box(string label,Vector3 position,Vector3 size,int color,bool dynamic=false)=>
             new(Guid.NewGuid(),EditorLocalization.Get(label),true,"cube",position,Vector3.Zero,size,color,
@@ -28,12 +29,36 @@ public sealed partial class ProjectService
         };
         scene=ScenePrimitives3D.Write(scene with{Name=EditorLocalization.Get("Template3DCharacterLab")},items);
         scene=SceneCamera3D.Write(scene,new SceneCamera3D(new(10,11,14),new(0,0,0),52,.1f,80));
+        // Bind a visible HUD value to the same actual support query used by the controller.
+        var draft=SceneGraphDraft.Create(scene.Name,[],sceneObjects3D:GraphObjects3D(scene),
+            physicalBodies3D:GraphPhysicalBodies3D(scene));
+        var start=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
+        var end=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.End).Id;
+        draft.Remove(draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Message).Id);
+        var state=draft.AddVariable(EditorLocalization.Get("Character3DLabSupport"),-1);
+        var branch=draft.AddNode(GraphNodeTypes.BranchGround3D,300,120);
+        draft.SetProperties(branch,"",player.Id,3,secondaryValue:120,tertiaryValue:65);
+        var timer=draft.AddNode(GraphNodeTypes.Timer,40,300);
+        draft.SetProperties(timer,"",null,1,repeat:true);
+        draft.Connect(start,"out",branch);draft.Connect(timer,"out",branch);
+        void SupportBranch(string port,int value,int y)
+        {
+            var set=draft.AddNode(GraphNodeTypes.SetInt,550,y);
+            draft.SetProperties(set,"",state,value);
+            draft.Connect(branch,port,set);draft.Connect(set,"out",end);
+        }
+        SupportBranch("true",1,65);SupportBranch("false",0,260);
+        draft.Move(end,840,160);
         scene=SceneHud.Write(scene,new HudDocument{Version=1,Texts=[
             new HudText{Id=Guid.NewGuid(),Text=scene.Name,Anchor=HudAnchor.TopLeft,OffsetX=18,OffsetY=16,
                 Width=480,Height=40,FontSize=24,Color="#DEFAF6"},
+            new HudText{Id=Guid.NewGuid(),Text=EditorLocalization.Get("Character3DLabSupport")+": ",Anchor=HudAnchor.TopLeft,
+                OffsetX=18,OffsetY=56,Width=480,Height=36,FontSize=19,Color="#F4E2AC",
+                Binding=new HudBinding{Source=HudValueSource.GraphInt,VariableId=state}},
             new HudText{Id=Guid.NewGuid(),Text=EditorLocalization.Get("Scene3DCharacterHelp"),Anchor=HudAnchor.BottomLeft,
                 OffsetX=18,OffsetY=16,Width=740,Height=50,FontSize=17,Color="#C4D7EB"}
         ]});
+        await SaveSceneGraphAsync(project with{ProjectFilePath=Path.Combine(stage,"Project.forgeproj")},scene,draft.Document,null);
         await File.WriteAllTextAsync(Path.Combine(stage,"README.md"),"# "+scene.Name+"\n\n"+EditorLocalization.Get("Character3DLabInstructions")+"\n");
         return scene;
     }
