@@ -153,9 +153,13 @@ public static class GraphNodeTypes
     public const string ReadPosition3D = "forge.transform3d.read_position_int";
     public const string SetPosition3D = "forge.transform3d.set_position";
     public const string Translate3D = "forge.transform3d.translate";
+    public const string SetScale3D = "forge.transform3d.set_scale";
 
-    /// <summary>Both 3D position commands share the same ownership restriction.</summary>
+    /// <summary>Identify the position and displacement commands independently from scale.</summary>
     public static bool IsPosition3DCommand(string type) => type is SetPosition3D or Translate3D;
+
+    /// <summary>Free 3D transform commands share the same ownership restriction.</summary>
+    public static bool IsFreeTransform3DCommand(string type) => type is SetPosition3D or Translate3D or SetScale3D;
 
     /// <summary>Signed displacement in tenths of metres; a zero vector does not move an object.</summary>
     public static bool ValidTranslation3D(int x,int y,int z) => ValidPosition3D(x,y,z)&&(x!=0||y!=0||z!=0);
@@ -165,6 +169,13 @@ public static class GraphNodeTypes
     {
         static bool Axis(int? axis)=>!axis.HasValue||axis.Value is >=-1000 and <=1000;
         return Axis(x)&&Axis(y)&&Axis(z)&&(!relative||x!=0||y!=0||z!=0);
+    }
+
+    /// <summary>Scale percentages corresponding to the authored nondegenerate 0.05…20 scale bounds.</summary>
+    public static bool ValidScale3DConstants(int? x,int? y,int? z)
+    {
+        static bool Axis(int? axis)=>!axis.HasValue||axis.Value is >=5 and <=2000;
+        return Axis(x)&&Axis(y)&&Axis(z);
     }
 
     /// <summary>Absolute signed coordinates in tenths of metres within the authored ±100 m bounds.</summary>
@@ -262,7 +273,7 @@ public static class GraphNodeTypes
         return type switch
         {
             Start or TriggerEnter or TriggerExit or ContactEnter or ContactExit or SensorEnter or SensorExit or Timer or KeyDown or KeyUp or UiClick or MovementStart or MovementStop => [Output("out")],
-            Message or MessageInt or ClearMessage or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or PlayerSpeed or ApplyImpulse2D or SetVelocity2D or SetAngularVelocity2D or ApplyAngularImpulse2D or BreakJoint2D or CreateJoint2D or Win or Lose or ChangeScene or SetVisible or SetOpacity or SetMirror or SetTint or SetColor3D or SetVisible3D or SetVelocity3D or SetAngularVelocity3D or ApplyImpulse3D or ApplyAngularImpulse3D or ParticleBurst or SetLightIntensity or SetAmbientLight or SetPosition2D or SetRotation2D or Translate2D or Rotate2D or SetScale2D or ReadTransform2D or ReadPosition3D or SetPosition3D or Translate3D or ReadLinearSpeed3D or ReadAngularSpeed3D or ReadSphereCount3D or ControlAnimation or SelectAnimation or SetHudVisible or StoreSessionInt or LoadSessionInt or ReadGameInt or PlayAudio or StopAudio or SetAudioVolume or FollowCamera or ZoomCamera or ResetCamera => [Input(), Output("out")],
+            Message or MessageInt or ClearMessage or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or PlayerSpeed or ApplyImpulse2D or SetVelocity2D or SetAngularVelocity2D or ApplyAngularImpulse2D or BreakJoint2D or CreateJoint2D or Win or Lose or ChangeScene or SetVisible or SetOpacity or SetMirror or SetTint or SetColor3D or SetVisible3D or SetVelocity3D or SetAngularVelocity3D or ApplyImpulse3D or ApplyAngularImpulse3D or ParticleBurst or SetLightIntensity or SetAmbientLight or SetPosition2D or SetRotation2D or Translate2D or Rotate2D or SetScale2D or ReadTransform2D or ReadPosition3D or SetPosition3D or Translate3D or SetScale3D or ReadLinearSpeed3D or ReadAngularSpeed3D or ReadSphereCount3D or ControlAnimation or SelectAnimation or SetHudVisible or StoreSessionInt or LoadSessionInt or ReadGameInt or PlayAudio or StopAudio or SetAudioVolume or FollowCamera or ZoomCamera or ResetCamera => [Input(), Output("out")],
             BranchIntGe or BranchIntGt or BranchIntLe or BranchIntLt or BranchIntEq or BranchIntNe or BranchRay2D or BranchRay3D or BranchLastContact3D or BranchGround3D or BranchSphere3D or BranchArea2D or BranchJointLength2D or BranchBodySpeed2D or BranchLinearSpeed3D or BranchAngularSpeed3D => [Input(), Output("true"), Output("false")],
             End => [Input()],
             _ => throw new ArgumentOutOfRangeException(nameof(type))
@@ -270,7 +281,7 @@ public static class GraphNodeTypes
     }
 }
 
-internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible, StoreSessionInt, LoadSessionInt, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ReadGameInt, ControlAnimation, SelectAnimation, PlayerSpeed, ApplyImpulse2D, SetOpacity, SetLightIntensity, SetAmbientLight, BranchRay, BranchRay3D, BranchArea, BranchJointLength, BreakJoint, CreateJoint, SetVelocity2D, BranchBodySpeed, SetAngularVelocity2D, ApplyAngularImpulse2D, SetPosition2D, SetRotation2D, Translate2D, Rotate2D, SetScale2D, ReadTransform2D, SetMirror, ParticleBurst, SetTint, SetColor3D, SetVisible3D, SetVelocity3D, SetAngularVelocity3D, ApplyImpulse3D, ApplyAngularImpulse3D, BranchLinearSpeed3D, BranchAngularSpeed3D, ReadLinearSpeed3D, ReadAngularSpeed3D, BranchSphere3D, ReadSphereCount3D, BranchLastContact3D, BranchGround3D, ReadPosition3D, SetPosition3D, Translate3D }
+internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible, StoreSessionInt, LoadSessionInt, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ReadGameInt, ControlAnimation, SelectAnimation, PlayerSpeed, ApplyImpulse2D, SetOpacity, SetLightIntensity, SetAmbientLight, BranchRay, BranchRay3D, BranchArea, BranchJointLength, BreakJoint, CreateJoint, SetVelocity2D, BranchBodySpeed, SetAngularVelocity2D, ApplyAngularImpulse2D, SetPosition2D, SetRotation2D, Translate2D, Rotate2D, SetScale2D, ReadTransform2D, SetMirror, ParticleBurst, SetTint, SetColor3D, SetVisible3D, SetVelocity3D, SetAngularVelocity3D, ApplyImpulse3D, ApplyAngularImpulse3D, BranchLinearSpeed3D, BranchAngularSpeed3D, ReadLinearSpeed3D, ReadAngularSpeed3D, BranchSphere3D, ReadSphereCount3D, BranchLastContact3D, BranchGround3D, ReadPosition3D, SetPosition3D, Translate3D, SetScale3D }
 internal readonly record struct Instruction(Guid Node, Op Code, int Next, int FalseNext, int Slot, int Value, string? Message, Guid Target = default, int OperandSlot = -1, bool LoopAudio = false, Guid SecondaryTarget = default, int SecondaryValue = 0, bool IncludeRaySensors = false, int AreaHalfWidth = 0, int AreaHalfHeight = 0, GraphJointCreation? JointCreation = null, int SecondaryOperandSlot = -1, int TertiaryValue = 0, int TertiaryOperandSlot = -1);
 internal readonly record struct TimerEntry(Guid Node, int Instruction, int IntervalTicks, bool Repeat);
 
@@ -518,6 +529,7 @@ public static class GraphCompiler
                 GraphNodeTypes.ReadPosition3D => Op.ReadPosition3D,
                 GraphNodeTypes.SetPosition3D => Op.SetPosition3D,
                 GraphNodeTypes.Translate3D => Op.Translate3D,
+                GraphNodeTypes.SetScale3D => Op.SetScale3D,
                 GraphNodeTypes.ControlAnimation => Op.ControlAnimation,
                 GraphNodeTypes.SelectAnimation => Op.SelectAnimation,
                 GraphNodeTypes.SetHudVisible => Op.SetHudVisible,
@@ -874,34 +886,37 @@ public static class GraphCompiler
                     firstVariable ? null : value, !pair || secondVariable ? null : secondaryValue))
                     throw Error("GRAPH_TYPE", node.Id, "Transform constant is outside its authored range or a zero relative shift.");
             }
-            else if(op is Op.SetPosition3D or Op.Translate3D)
+            else if(op is Op.SetPosition3D or Op.Translate3D or Op.SetScale3D)
             {
                 bool variableX=node.Properties.ContainsKey("operand_variable_id");
                 bool variableY=node.Properties.ContainsKey("secondary_operand_variable_id");
                 bool variableZ=node.Properties.ContainsKey("tertiary_operand_variable_id");
-                string keyX=variableX?"operand_variable_id":"x_tenths";
-                string keyY=variableY?"secondary_operand_variable_id":"y_tenths";
-                string keyZ=variableZ?"tertiary_operand_variable_id":"z_tenths";
+                bool scale=op==Op.SetScale3D;
+                string keyX=variableX?"operand_variable_id":scale?"x_percent":"x_tenths";
+                string keyY=variableY?"secondary_operand_variable_id":scale?"y_percent":"y_tenths";
+                string keyZ=variableZ?"tertiary_operand_variable_id":scale?"z_percent":"z_tenths";
                 Exact(node,"object_3d_id",keyX,keyY,keyZ);
                 target=Identity(node,"object_3d_id");
                 if((sceneObjects3D is not null&&!sceneObjects3D.Contains(target))||
                     (positionTargets3D is not null&&!positionTargets3D.Contains(target))||
                     (physicalBodies3D is not null&&physicalBodies3D.Contains(target))||
                     (dynamicBodies3D is not null&&dynamicBodies3D.Contains(target)))
-                    throw Error("GRAPH_REFERENCE",node.Id,"Position command requires an enabled 3D object without physics or movement controller.");
+                    throw Error("GRAPH_REFERENCE",node.Id,"Transform command requires an enabled 3D object without physics or movement controller.");
                 int ResolveAxis(string key,bool isVariable,out int axisSlot)
                 {
                     axisSlot=-1;
                     if(!isVariable)return IntValue(node,key);
                     if(!slots.TryGetValue(Identity(node,key),out axisSlot))
-                        throw Error("GRAPH_REFERENCE",node.Id,"3D position variable does not exist.");
+                        throw Error("GRAPH_REFERENCE",node.Id,"3D transform variable does not exist.");
                     return 0;
                 }
                 value=ResolveAxis(keyX,variableX,out operandSlot);
                 secondaryValue=ResolveAxis(keyY,variableY,out secondaryOperandSlot);
                 tertiaryValue=ResolveAxis(keyZ,variableZ,out tertiaryOperandSlot);
-                if(!GraphNodeTypes.ValidPosition3DConstants(op==Op.Translate3D,variableX?null:value,variableY?null:secondaryValue,variableZ?null:tertiaryValue))
-                    throw Error("GRAPH_TYPE",node.Id,"3D position or displacement must be within ±1000 tenths of metres; relative displacement cannot be zero.");
+                bool valid=scale
+                    ?GraphNodeTypes.ValidScale3DConstants(variableX?null:value,variableY?null:secondaryValue,variableZ?null:tertiaryValue)
+                    :GraphNodeTypes.ValidPosition3DConstants(op==Op.Translate3D,variableX?null:value,variableY?null:secondaryValue,variableZ?null:tertiaryValue);
+                if(!valid)throw Error("GRAPH_TYPE",node.Id,scale?"3D scale must be within 5…2000 percent.":"3D position or displacement must be within ±1000 tenths of metres; relative displacement cannot be zero.");
             }
             else if (GraphNodeTypes.IsMotion3D(node.NodeTypeId))
             {
