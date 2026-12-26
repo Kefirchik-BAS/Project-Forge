@@ -63,6 +63,9 @@ internal sealed class HudEditorWindow : Window
             new(new HudBinding { Source = HudValueSource.FrameTime }, T("GenreFrameTime"), 167),
             new(new HudBinding { Source = HudValueSource.Cpu }, T("GenreCpu"), 12),
             new(new HudBinding { Source = HudValueSource.Memory }, T("GenreMemory"), 512),
+            new(new HudBinding { Source = HudValueSource.SystemCpu }, T("GenreSystemCpu"), 32),
+            new(new HudBinding { Source = HudValueSource.SystemMemoryPercent }, T("GenreSystemMemoryPercent"), 48),
+            new(new HudBinding { Source = HudValueSource.SystemMemoryUsedMiB }, T("GenreSystemMemoryUsed"), 8192),
             new(new HudBinding { Source = HudValueSource.SessionInt }, T("HudSessionBinding"), 0)
         };
         foreach (var variable in variables ?? [])

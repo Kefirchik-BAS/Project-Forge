@@ -130,7 +130,7 @@ internal sealed class HudPreviewCanvas : Canvas
                 SetLeft(grid, placement.X); SetTop(grid, placement.Y); Children.Add(grid);
                 continue;
             }
-            bool diagnostic = item.Binding?.Source is HudValueSource.Fps or HudValueSource.FrameTime or HudValueSource.Cpu or HudValueSource.Memory;
+            bool diagnostic = item.Binding is { } binding && HudLayout.IsDiagnosticSource(binding.Source);
             var box = new Border
             {
                 Tag = item.Id, IsHitTestVisible = false,

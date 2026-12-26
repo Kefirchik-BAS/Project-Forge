@@ -3,21 +3,24 @@ using ProjectForge.GameUI;
 
 namespace ProjectForge.Editor;
 
-/// <summary>Samples preview updates and the host process only for diagnostic layouts.</summary>
+/// <summary>Samples preview cadence, process resources and system resources only for requested diagnostics.</summary>
 internal sealed class PreviewMetrics
 {
     private HudDocument? _layout;
-    private bool _enabled;
+    private bool _enabled, _processEnabled, _systemEnabled;
     private long _start;
     private int _frames;
     private double? _previousCpu;
-    private int? _fps, _tenths, _cpu, _memory;
+    private SystemResourceSampler.CpuTime? _previousSystemCpu;
+    private int? _fps, _tenths, _cpu, _memory, _systemCpu, _systemMemoryPercent, _systemMemoryUsed;
 
     /// <summary>Return the most recent complete half-second sample.</summary>
     internal int? Read(HudValueSource source) => source switch
     {
         HudValueSource.Fps => _fps, HudValueSource.FrameTime => _tenths,
-        HudValueSource.Cpu => _cpu, HudValueSource.Memory => _memory, _ => null
+        HudValueSource.Cpu => _cpu, HudValueSource.Memory => _memory,
+        HudValueSource.SystemCpu => _systemCpu, HudValueSource.SystemMemoryPercent => _systemMemoryPercent,
+        HudValueSource.SystemMemoryUsedMiB => _systemMemoryUsed, _ => null
     };
 
     /// <summary>Ignore pauses and normalize CPU time over all available logical cores.</summary>
@@ -26,11 +29,13 @@ internal sealed class PreviewMetrics
         if (!ReferenceEquals(layout, _layout))
         {
             _layout = layout;
-            _enabled = layout.Texts.Concat(layout.Meters).Any(t => t.Binding?.Source is
-                HudValueSource.Fps or HudValueSource.FrameTime or HudValueSource.Cpu or HudValueSource.Memory);
-            _start = 0;
+            var bindings = layout.Texts.Concat(layout.Meters).Select(t => t.Binding).OfType<HudBinding>().ToArray();
+            _enabled = bindings.Any(b => HudLayout.IsDiagnosticSource(b.Source));
+            _processEnabled = bindings.Any(b => b.Source is HudValueSource.Cpu or HudValueSource.Memory);
+            _systemEnabled = bindings.Any(b => HudLayout.IsSystemResourceSource(b.Source));
+            Reset();
         }
-        if (!_enabled || paused) { _start = 0; return; }
+        if (!_enabled || paused) { if (_start != 0) Reset(); return; }
         long now = Stopwatch.GetTimestamp();
         bool first = _start == 0;
         double seconds = Stopwatch.GetElapsedTime(_start, now).TotalSeconds;
@@ -42,20 +47,39 @@ internal sealed class PreviewMetrics
         _fps = first ? null : (int)Math.Round(_frames / seconds);
         _tenths = first ? null : (int)Math.Round(seconds * 10000 / _frames);
         _memory = _cpu = null;
-        try
+        if (_processEnabled)
         {
-            using var process = Process.GetCurrentProcess();
-            _memory = (int)(process.WorkingSet64 / 1048576);
-            double current = process.TotalProcessorTime.TotalSeconds;
-            if (!first && _previousCpu is double previous)
-                _cpu = (int)Math.Clamp(Math.Round((current - previous) * 100 / seconds / Environment.ProcessorCount), 0, 100);
-            _previousCpu = current;
+            try
+            {
+                using var process = Process.GetCurrentProcess();
+                _memory = (int)Math.Clamp(process.WorkingSet64 / 1048576, 0, int.MaxValue);
+                double current = process.TotalProcessorTime.TotalSeconds;
+                if (!first && _previousCpu is double previous)
+                    _cpu = (int)Math.Clamp(Math.Round((current - previous) * 100 / seconds / Environment.ProcessorCount), 0, 100);
+                _previousCpu = current;
+            }
+            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or NotSupportedException)
+            {
+                _previousCpu = null;
+            }
         }
-        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or NotSupportedException)
+        if (_systemEnabled)
         {
-            _previousCpu = null;
+            var sample = SystemResourceSampler.Read();
+            _systemCpu = !first && _previousSystemCpu is { } previous && sample.Cpu is { } current
+                ? SystemResourceSampler.CpuPercent(previous, current) : null;
+            _previousSystemCpu = sample.Cpu;
+            _systemMemoryPercent = sample.Memory?.UsedPercent;
+            _systemMemoryUsed = sample.Memory?.UsedMiB;
         }
         _start = now;
         _frames = 0;
+    }
+
+    /// <summary>Clear both display and baselines on pause, layout change or native rendering.</summary>
+    private void Reset()
+    {
+        _start = 0; _frames = 0; _previousCpu = null; _previousSystemCpu = null;
+        _fps = _tenths = _cpu = _memory = _systemCpu = _systemMemoryPercent = _systemMemoryUsed = null;
     }
 }
