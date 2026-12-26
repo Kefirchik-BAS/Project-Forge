@@ -45,6 +45,7 @@
           <MenuItem Header="{DynamicResource MenuDuplicate}" Click="OnEditClick" />
           <MenuItem x:Name="SelectVisibleMenu" Header="{DynamicResource SelectVisibleMenu}" Click="OnEditClick"/>
           <Separator/>
+          <MenuItem x:Name="GroupTransformMenu" Header="{DynamicResource GroupTransformTitle}" IsEnabled="False" Click="OnGroupTransformClick"/>
           <MenuItem x:Name="ArrangeRow" Header="{DynamicResource ArrangeRow}" Click="OnArrangeClick"/>
           <MenuItem x:Name="ArrangeColumn" Header="{DynamicResource ArrangeColumn}" Click="OnArrangeClick"/>
           <MenuItem x:Name="SpaceX" Header="{DynamicResource SpaceX}" Click="OnArrangeClick"/>
@@ -379,6 +380,7 @@
             <ToggleButton x:Name="InspectorFavoritesOnly" HorizontalAlignment="Stretch" Content="{DynamicResource InspectorFavoritesOnlyLabel}" ToolTip.Tip="{DynamicResource InspectorFavoritesHint}" AutomationProperties.Name="{DynamicResource InspectorFavoritesOnlyLabel}" IsEnabled="False" Click="OnInspectorFavoritesOnlyClick"/>
             <Button x:Name="InspectorFavoritesConfigure" Grid.Column="1" Content="⋯" Padding="8,4" ToolTip.Tip="{DynamicResource InspectorFavoritesConfigure}" AutomationProperties.Name="{DynamicResource InspectorFavoritesConfigure}" IsEnabled="False" Click="OnInspectorFavoritesConfigureClick"/>
           </Grid>
+          <Button x:Name="GroupTransformButton" Content="{DynamicResource GroupTransformTitle}" IsVisible="False" IsEnabled="False" Click="OnGroupTransformClick" HorizontalAlignment="Stretch" ToolTip.Tip="{DynamicResource GroupTransformHelp}"/>
           <TextBlock x:Name="InspectorSearchStatus" IsVisible="False" FontSize="11" Foreground="#AAB4C8" TextWrapping="Wrap"/>
           <Button x:Name="EditObjectLayersButton" Content="{DynamicResource EditObjectLayers}" HorizontalAlignment="Stretch" IsEnabled="False" Click="OnEditObjectLayersButton"/>
           <Button x:Name="AttachVisualScript" Content="{DynamicResource AttachScript}" Click="OnAttachVisualScriptClick" ToolTip.Tip="{DynamicResource ScriptHelp}"/>

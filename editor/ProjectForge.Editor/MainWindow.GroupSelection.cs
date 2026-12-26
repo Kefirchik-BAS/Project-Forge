@@ -27,6 +27,7 @@ public partial class MainWindow
                 SelectedObjectIdText.Text = EditorLocalization.Format("SelectionGroup", _groupSelection.Length);
         }
         UpdateLayerButtons();
+        RefreshGroupTransformActions();
         UpdateSpriteAssignButton();
     }
 

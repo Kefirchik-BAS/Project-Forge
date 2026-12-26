@@ -9,11 +9,7 @@ public partial class MainWindow
     private (Guid Project, ForgeTransform2D Value)? _inspectorTransformClipboard;
 
     /// <summary>Use the same finite authoring limits for typed, copied and reset transforms.</summary>
-    private static bool IsInspectorTransformValid(ForgeTransform2D transform) =>
-        double.IsFinite(transform.PositionX) && Math.Abs(transform.PositionX) <= 10000 &&
-        double.IsFinite(transform.PositionY) && Math.Abs(transform.PositionY) <= 10000 &&
-        double.IsFinite(transform.RotationDegrees) && double.IsFinite(transform.ScaleX) &&
-        double.IsFinite(transform.ScaleY) && transform.ScaleX is > 0 and <= 10 && transform.ScaleY is > 0 and <= 10;
+    private static bool IsInspectorTransformValid(ForgeTransform2D transform) => InspectorTransformRules.IsValid(transform);
 
     /// <summary>Merge only the chosen fields; all other authored values retain their full precision.</summary>
     private static ForgeTransform2D WithInspectorTransformPart(ForgeTransform2D current, ForgeTransform2D values, InspectorTransformPart part) => part switch
