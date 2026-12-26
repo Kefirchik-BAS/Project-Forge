@@ -62,9 +62,9 @@ public sealed partial class ProjectService
     internal static HashSet<Guid> GraphPositionTargets3D(ForgeSceneManifest scene) =>
         ScenePrimitives3D.Read(scene).Where(IsGraphPosition3DTarget).Select(p=>p.Id).ToHashSet();
 
-    /// <summary>Authored graph position targets may not be transferred to another subsystem while referenced.</summary>
+    /// <summary>Authored free 3D transform targets may not be transferred to another subsystem while referenced.</summary>
     internal static HashSet<Guid> GraphPositionReferences3D(GraphDocument graph) =>
-        (graph.Nodes??[]).Where(n=>n is not null&&n.Properties is not null&&GraphNodeTypes.IsPosition3DCommand(n.NodeTypeId))
+        (graph.Nodes??[]).Where(n=>n is not null&&n.Properties is not null&&GraphNodeTypes.IsFreeTransform3DCommand(n.NodeTypeId))
             .Select(n=>SceneGraphDraft.ReadId(n,"object_3d_id")).OfType<Guid>().ToHashSet();
 
     /// <summary>Solver contact conditions require enabled physical 3D authoring records (static or dynamic).</summary>
@@ -87,7 +87,7 @@ public sealed partial class ProjectService
 
     /// <summary>Read 3D references independently from 2D entity IDs, including incomplete graph drafts.</summary>
     internal static HashSet<Guid> GraphReferences3D(GraphDocument graph) =>
-        (graph.Nodes ?? []).Where(n => n is not null && n.Properties is not null && (n.NodeTypeId is GraphNodeTypes.BranchRay3D or GraphNodeTypes.BranchLastContact3D or GraphNodeTypes.BranchGround3D or GraphNodeTypes.SetColor3D or GraphNodeTypes.SetVisible3D or GraphNodeTypes.ReadPosition3D or GraphNodeTypes.SetPosition3D or GraphNodeTypes.Translate3D || GraphNodeTypes.IsSphere3D(n.NodeTypeId) || GraphNodeTypes.IsDynamicBody3DNode(n.NodeTypeId)))
+        (graph.Nodes ?? []).Where(n => n is not null && n.Properties is not null && (n.NodeTypeId is GraphNodeTypes.BranchRay3D or GraphNodeTypes.BranchLastContact3D or GraphNodeTypes.BranchGround3D or GraphNodeTypes.SetColor3D or GraphNodeTypes.SetVisible3D or GraphNodeTypes.ReadPosition3D or GraphNodeTypes.SetPosition3D or GraphNodeTypes.Translate3D or GraphNodeTypes.SetScale3D || GraphNodeTypes.IsSphere3D(n.NodeTypeId) || GraphNodeTypes.IsDynamicBody3DNode(n.NodeTypeId)))
             .SelectMany(n => n.NodeTypeId is GraphNodeTypes.BranchRay3D or GraphNodeTypes.BranchLastContact3D
                 ? new[] { SceneGraphDraft.ReadId(n, "from_3d_id"), SceneGraphDraft.ReadId(n, "to_3d_id") }
                 : new[] { SceneGraphDraft.ReadId(n, "object_3d_id") })

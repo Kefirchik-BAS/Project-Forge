@@ -527,6 +527,19 @@ internal static class VisualLogicSmoke
         Reject(()=>GraphCompiler.Compile(SpatialChain(spatialVariableTranslate with{Properties=new(spatialVariableTranslate.Properties)
             {["x_tenths"]=JsonSerializer.SerializeToElement(1001)}})),"GRAPH_TYPE");
 
+        var spatialScale=Node(GraphNodeTypes.SetScale3D,("object_3d_id",from),("operand_variable_id",variable),("y_percent",125),
+            ("tertiary_operand_variable_id",spatialZ));
+        var scale3DCommand=GraphCompiler.Compile(SpatialChain(writePositionX,writePositionZ,spatialScale),positionTargets3D:positionCommandSet)
+            .Instantiate().Start().Commands.Single();
+        if(scale3DCommand is not {Kind:GraphGameCommandKind.SetScale3D,Value:2000,SecondaryValue:125,TertiaryValue:5}||scale3DCommand.EntityId!=from)
+            throw new Exception("Variable 3D scale bounds");
+        foreach(int invalid in new[]{0,4,2001,int.MaxValue})
+            Reject(()=>GraphCompiler.Compile(SpatialChain(spatialScale with{Properties=new(spatialScale.Properties)
+                {["y_percent"]=JsonSerializer.SerializeToElement(invalid)}})),"GRAPH_TYPE");
+        Reject(()=>GraphCompiler.Compile(SpatialChain(spatialScale),physicalBodies3D:positionCommandSet),"GRAPH_REFERENCE");
+        Reject(()=>GraphCompiler.Compile(SpatialChain(spatialScale with{Properties=new(spatialScale.Properties)
+            {["x_percent"]=JsonSerializer.SerializeToElement(100)}})),"GRAPH_PROPERTY");
+
         // A complete count is committed only with the event; an unavailable sphere is not a false branch.
         var sphereRead=Node(GraphNodeTypes.ReadSphereCount3D,("object_3d_id",from),("mask",2),("radius_tenths",11),("variable_id",variable));
         var sphereBranch=Node(GraphNodeTypes.BranchSphere3D,("object_3d_id",from),("mask",2),("radius_tenths",11));

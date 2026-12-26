@@ -394,7 +394,8 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphRay3
                     break;
                 case GraphGameCommandKind.SetPosition3D:
                 case GraphGameCommandKind.Translate3D:
-                    ApplyGraphPosition3D(command);
+                case GraphGameCommandKind.SetScale3D:
+                    ApplyGraphFreeTransform3D(command);
                     break;
                 case GraphGameCommandKind.SetPosition2D:
                 case GraphGameCommandKind.SetRotation2D:
@@ -507,11 +508,13 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphRay3
         throw new GraphDiagnosticException("GRAPH_TRANSFORM", _logic?.GraphId ?? Guid.Empty, null, "Object transform unavailable or owned by another subsystem.");
     }
 
-    /// <summary>Write only the native XYZ position of a free, enabled spatial object, preserving rotation, scale and presentation.</summary>
-    private void ApplyGraphPosition3D(GraphGameCommand command)
+    /// <summary>Write only selected native pose fields of a free, enabled spatial object, preserving independent fields and presentation.</summary>
+    private void ApplyGraphFreeTransform3D(GraphGameCommand command)
     {
         bool relative=command.Kind==GraphGameCommandKind.Translate3D;
-        bool valid=relative?GraphNodeTypes.ValidTranslation3D(command.Value,command.SecondaryValue,command.TertiaryValue):GraphNodeTypes.ValidPosition3D(command.Value,command.SecondaryValue,command.TertiaryValue);
+        bool scale=command.Kind==GraphGameCommandKind.SetScale3D;
+        bool valid=scale?GraphNodeTypes.ValidScale3DConstants(command.Value,command.SecondaryValue,command.TertiaryValue):
+            relative?GraphNodeTypes.ValidTranslation3D(command.Value,command.SecondaryValue,command.TertiaryValue):GraphNodeTypes.ValidPosition3D(command.Value,command.SecondaryValue,command.TertiaryValue);
         if(!_disposed&&_world3D!=0&&command.EntityId is Guid id&&valid&&
             _scene3DHandles.TryGetValue(id,out ulong handle)&&
             _scene3DSnapshot.Any(p=>p.Id==id&&ProjectService.IsGraphPosition3DTarget(p)))
@@ -521,13 +524,20 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphRay3
                 native.StructSize==System.Runtime.InteropServices.Marshal.SizeOf<ForgeAbiTransform3D>()&&native.Reserved==0)
             {
                 // Each command samples the live pose left by the preceding command, including fractional coordinates.
-                native.X=relative?Math.Clamp(native.X+command.Value/10.0,-100,100):command.Value/10.0;
-                native.Y=relative?Math.Clamp(native.Y+command.SecondaryValue/10.0,-100,100):command.SecondaryValue/10.0;
-                native.Z=relative?Math.Clamp(native.Z+command.TertiaryValue/10.0,-100,100):command.TertiaryValue/10.0;
+                if(scale)
+                {
+                    native.ScaleX=command.Value/100.0;native.ScaleY=command.SecondaryValue/100.0;native.ScaleZ=command.TertiaryValue/100.0;
+                }
+                else
+                {
+                    native.X=relative?Math.Clamp(native.X+command.Value/10.0,-100,100):command.Value/10.0;
+                    native.Y=relative?Math.Clamp(native.Y+command.SecondaryValue/10.0,-100,100):command.SecondaryValue/10.0;
+                    native.Z=relative?Math.Clamp(native.Z+command.TertiaryValue/10.0,-100,100):command.TertiaryValue/10.0;
+                }
                 if(ForgeNative.SetEntityTransform3D(_engine,_world3D,handle,ref native)==0)return;
             }
         }
-        throw new GraphDiagnosticException("GRAPH_TRANSFORM",_logic?.GraphId??Guid.Empty,null,"3D position target unavailable or owned by another subsystem.");
+        throw new GraphDiagnosticException("GRAPH_TRANSFORM",_logic?.GraphId??Guid.Empty,null,"3D transform target unavailable or owned by another subsystem.");
     }
 
     /// <summary>Dispatch bounded SI vectors only to live Jolt bodies using the SDK host bridge.</summary>
