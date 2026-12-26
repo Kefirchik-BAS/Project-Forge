@@ -11,7 +11,7 @@ public partial class MainWindow
         project = null!; scene = null!; entity = null!; file = "";
         if (_currentProject is not { } currentProject || _currentScene is not { } currentScene ||
             _selectedEntityId is not Guid id || _groupSelection.Length > 1 || _fixedObjects.Contains(id) ||
-            PrefabFilesList.SelectedItem is not string sourceFile ||
+            _selectedPrefabVersion != 1 || PrefabFilesList.SelectedItem is not string sourceFile ||
             currentScene.Entities.FirstOrDefault(e => e.Id == id && e.ParentId is null && e.PrefabInstance is null) is not { } target ||
             currentScene.Entities.Any(e => e.ParentId == id)) return false;
         project = currentProject; scene = currentScene; entity = target; file = sourceFile;
