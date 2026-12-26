@@ -74,7 +74,7 @@ public sealed partial class ProjectService
 
     /// <summary>Read 3D references independently from 2D entity IDs, including incomplete graph drafts.</summary>
     internal static HashSet<Guid> GraphReferences3D(GraphDocument graph) =>
-        (graph.Nodes ?? []).Where(n => n is not null && n.Properties is not null && (n.NodeTypeId is GraphNodeTypes.BranchRay3D or GraphNodeTypes.BranchLastContact3D or GraphNodeTypes.BranchGround3D or GraphNodeTypes.SetColor3D or GraphNodeTypes.SetVisible3D || GraphNodeTypes.IsSphere3D(n.NodeTypeId) || GraphNodeTypes.IsDynamicBody3DNode(n.NodeTypeId)))
+        (graph.Nodes ?? []).Where(n => n is not null && n.Properties is not null && (n.NodeTypeId is GraphNodeTypes.BranchRay3D or GraphNodeTypes.BranchLastContact3D or GraphNodeTypes.BranchGround3D or GraphNodeTypes.SetColor3D or GraphNodeTypes.SetVisible3D or GraphNodeTypes.ReadPosition3D || GraphNodeTypes.IsSphere3D(n.NodeTypeId) || GraphNodeTypes.IsDynamicBody3DNode(n.NodeTypeId)))
             .SelectMany(n => n.NodeTypeId is GraphNodeTypes.BranchRay3D or GraphNodeTypes.BranchLastContact3D
                 ? new[] { SceneGraphDraft.ReadId(n, "from_3d_id"), SceneGraphDraft.ReadId(n, "to_3d_id") }
                 : new[] { SceneGraphDraft.ReadId(n, "object_3d_id") })

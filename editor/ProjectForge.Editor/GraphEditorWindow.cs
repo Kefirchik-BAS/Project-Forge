@@ -325,7 +325,7 @@ internal sealed partial class GraphEditorWindow : Window
     internal static int PaletteCategory(string type) => type.Split('.')[1] switch
     {
         "event"=>1, "flow" or "variable" or "session"=>2, "physics2d" or "physics3d"=>3,
-        "sprite" or "animation" or "transform2d" or "light2d" or "particle2d" or "material3d"=>4, "game" or "player"=>5,
+        "sprite" or "animation" or "transform2d" or "transform3d" or "light2d" or "particle2d" or "material3d"=>4, "game" or "player"=>5,
         "camera"=>6, "ui"=>7, "audio"=>8, _=>0
     };
 
@@ -350,7 +350,7 @@ internal sealed partial class GraphEditorWindow : Window
         GraphNodeTypes.ResetCamera => "GraphCameraReset",
         GraphNodeTypes.SelectAnimation => "GraphAnimationSelect", GraphNodeTypes.ControlAnimation => "GraphAnimationControl", GraphNodeTypes.SetVisible => "GraphSetVisible", GraphNodeTypes.SetOpacity => "GraphSetOpacity", GraphNodeTypes.SetMirror => "GraphSetMirror", GraphNodeTypes.SetTint => "GraphSetTint", GraphNodeTypes.SetColor3D => "GraphSetColor3D", GraphNodeTypes.SetVisible3D => "GraphSetVisible3D", GraphNodeTypes.SetVelocity3D => "GraphSetVelocity3D", GraphNodeTypes.SetAngularVelocity3D => "GraphSetAngularVelocity3D", GraphNodeTypes.ApplyImpulse3D => "GraphApplyImpulse3D", GraphNodeTypes.ApplyAngularImpulse3D => "GraphApplyAngularImpulse3D", GraphNodeTypes.ParticleBurst => "GraphParticleBurst", GraphNodeTypes.SetLightIntensity => "GraphSetLightIntensity", GraphNodeTypes.SetAmbientLight => "GraphSetAmbientLight", GraphNodeTypes.SetPosition2D => "GraphSetPosition", GraphNodeTypes.SetRotation2D => "GraphSetRotation", GraphNodeTypes.Translate2D => "GraphTranslate", GraphNodeTypes.Rotate2D => "GraphRotate", GraphNodeTypes.SetScale2D => "GraphSetScale", GraphNodeTypes.SetHudVisible => "GraphSetHudVisible",
         GraphNodeTypes.PlayAudio => "GraphAudioPlay", GraphNodeTypes.StopAudio => "GraphAudioStop", GraphNodeTypes.SetAudioVolume => "GraphAudioGain",
-        GraphNodeTypes.ReadGameInt => "GraphReadGame", GraphNodeTypes.ReadTransform2D => "GraphPoseRead", GraphNodeTypes.ReadLinearSpeed3D => "GraphReadLinearSpeed3D", GraphNodeTypes.ReadAngularSpeed3D => "GraphReadAngularSpeed3D", GraphNodeTypes.StoreSessionInt => "GraphStoreSession", GraphNodeTypes.LoadSessionInt => "GraphLoadSession", _ => type
+        GraphNodeTypes.ReadGameInt => "GraphReadGame", GraphNodeTypes.ReadTransform2D => "GraphPoseRead", GraphNodeTypes.ReadPosition3D => "GraphPosition3DRead", GraphNodeTypes.ReadLinearSpeed3D => "GraphReadLinearSpeed3D", GraphNodeTypes.ReadAngularSpeed3D => "GraphReadAngularSpeed3D", GraphNodeTypes.StoreSessionInt => "GraphStoreSession", GraphNodeTypes.LoadSessionInt => "GraphLoadSession", _ => type
     });
     /// <summary>Shows localized navigation-key names while preserving stable physical identifiers in source.</summary>
     internal static string KeyLabel(string key) => key switch
@@ -581,6 +581,12 @@ internal sealed partial class GraphEditorWindow : Window
         "scale_x_percent"=>"GraphPoseScaleX","scale_y_percent"=>"GraphPoseScaleY",_=>"GraphMissing"
     });
 
+    /// <summary>Three position axes with explicitly displayed tenth-metre units.</summary>
+    private static string Position3DFieldLabel(string source)=>T(source switch
+    {
+        "position_x"=>"GraphPosition3DX","position_y"=>"GraphPosition3DY","position_z"=>"GraphPosition3DZ",_=>"GraphMissing"
+    });
+
     private string Summary(GraphNode node)
     {
         if (node.NodeTypeId == GraphNodeTypes.Message) return SceneGraphDraft.ReadValue(node, "text");
@@ -596,6 +602,10 @@ internal sealed partial class GraphEditorWindow : Window
         if (GraphNodeTypes.IsSpeedRead3D(node.NodeTypeId))
             return (ScenePrimitives3D.Read(_scene).FirstOrDefault(e=>e.Id==SceneGraphDraft.ReadId(node,"object_3d_id")).Name ?? T("GraphMissing"))
                 + " → " + (_draft.Document.Variables.FirstOrDefault(v=>v.Id==SceneGraphDraft.ReadId(node,"variable_id"))?.Name ?? T("GraphMissing"));
+        if(node.NodeTypeId==GraphNodeTypes.ReadPosition3D)
+            return (ScenePrimitives3D.Read(_scene).FirstOrDefault(e=>e.Id==SceneGraphDraft.ReadId(node,"object_3d_id")).Name??T("GraphMissing"))+
+                " · "+Position3DFieldLabel(SceneGraphDraft.ReadValue(node,"source"))+" → "+
+                (_draft.Document.Variables.FirstOrDefault(v=>v.Id==SceneGraphDraft.ReadId(node,"variable_id"))?.Name??T("GraphMissing"));
         if (node.NodeTypeId == GraphNodeTypes.ReadTransform2D)
             return (_scene.Entities.FirstOrDefault(e=>e.Id==SceneGraphDraft.ReadId(node,"entity_id"))?.Name ?? T("GraphMissing")) +
                 " · " + PoseFieldLabel(SceneGraphDraft.ReadValue(node,"source")) + " → " +
@@ -818,6 +828,23 @@ internal sealed partial class GraphEditorWindow : Window
             _inspector.Children.Add(Label(T("GraphMotion3DTargetInvalid")));_inspector.Children.Add(reference);
             _inspector.Children.Add(Label(T("GraphVariableName")));_inspector.Children.Add(otherChoice);
             _inspector.Children.Add(Label(T(node.NodeTypeId==GraphNodeTypes.ReadAngularSpeed3D?"GraphReadAngularSpeed3DHelp":"GraphReadLinearSpeed3DHelp")));
+        }
+        else if(node.NodeTypeId==GraphNodeTypes.ReadPosition3D)
+        {
+            var choices=ScenePrimitives3D.Read(_scene).Where(p=>p.Enabled)
+                .Select(p=>new Choice(p.Id,p.Name+" ("+p.Id.ToString("N")[..8]+")")).ToArray();
+            reference=new ComboBox{Name="ReadPosition3DTargetInput",ItemsSource=choices,
+                SelectedIndex=Array.FindIndex(choices,c=>c.Id==SceneGraphDraft.ReadId(node,"object_3d_id")),HorizontalAlignment=HorizontalAlignment.Stretch};
+            var variables=_draft.Document.Variables.Select(v=>new Choice(v.Id,v.Name)).ToArray();
+            otherChoice=new ComboBox{Name="ReadPosition3DVariableInput",ItemsSource=variables,
+                SelectedIndex=Array.FindIndex(variables,c=>c.Id==SceneGraphDraft.ReadId(node,"variable_id")),HorizontalAlignment=HorizontalAlignment.Stretch};
+            var axes=new[]{"position_x","position_y","position_z"}.Select(axis=>new KeyOption(axis,Position3DFieldLabel(axis))).ToArray();
+            keyChoice=new ComboBox{Name="ReadPosition3DAxisInput",ItemsSource=axes,
+                SelectedIndex=Array.FindIndex(axes,c=>c.Key==SceneGraphDraft.ReadValue(node,"source")),HorizontalAlignment=HorizontalAlignment.Stretch};
+            _inspector.Children.Add(Label(T("GraphPosition3DTarget")));_inspector.Children.Add(reference);
+            _inspector.Children.Add(Label(T("GraphPoseField")));_inspector.Children.Add(keyChoice);
+            _inspector.Children.Add(Label(T("GraphVariableName")));_inspector.Children.Add(otherChoice);
+            _inspector.Children.Add(Label(T("GraphPosition3DHelp")));
         }
         else if (node.NodeTypeId == GraphNodeTypes.ReadTransform2D)
         {
