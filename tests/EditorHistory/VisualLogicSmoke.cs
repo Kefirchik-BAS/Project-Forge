@@ -99,6 +99,14 @@ internal static class VisualLogicSmoke
         {Last=id;sample=position;return available;}
     }
 
+    /// <summary>Portable spatial orientation/scale provider with explicit availability.</summary>
+    private sealed class Pose3DReader(bool available,GraphPose3DSample pose):IGraphPose3DReader
+    {
+        internal Guid Last;
+        public bool TryReadPose3D(Guid id,out GraphPose3DSample sample)
+        {Last=id;sample=pose;return available;}
+    }
+
     /// <summary>Portable pose source with controlled availability and captured identity.</summary>
     private sealed class TransformReader(bool available,GraphTransformSample pose):IGraphTransformReader
     {
@@ -444,6 +452,36 @@ internal static class VisualLogicSmoke
             foreach(var (key,badValue,error) in new (string,object,string)[]{("source","scale_x","GRAPH_TYPE"),("source",3,"GRAPH_TYPE"),
                 ("variable_id",Guid.NewGuid(),"GRAPH_REFERENCE"),("extra",1,"GRAPH_PROPERTY")})
                 Reject(()=>GraphCompiler.Compile(positionGraph with{Nodes=[start,set,positionNode with{Properties=new(positionNode.Properties){[key]=JsonSerializer.SerializeToElement(badValue)}},end]}),error);
+        }
+
+        // Independent orientation/scale reads use native Euler degrees and percent, not 2D or position fallback.
+        foreach(var (field,expected) in new[]{("rotation_x_degrees",-13),("rotation_y_degrees",26),("rotation_z_degrees",0),
+            ("scale_x_percent",125),("scale_y_percent",50),("scale_z_percent",200)})
+        {
+            var poseNode=Node(GraphNodeTypes.ReadPose3D,("object_3d_id",from),("variable_id",variable),("source",field));
+            var poseGraph=speedConditionGraph with {GraphId=Guid.NewGuid(),Nodes=[start,set,poseNode,end],
+                Connections=[Connect(start,"out",set),Connect(set,"out",poseNode),Connect(poseNode,"out",end)]};
+            var program=GraphCompiler.Compile(GraphJson.Parse(GraphJson.Serialize(poseGraph)),sceneObjects3D:new HashSet<Guid>{from},dynamicBodies3D:new HashSet<Guid>());
+            var poseReader=new Pose3DReader(true,new(-12.5,25.5,0,1.25,.5,2));
+            var poseInstance=program.Instantiate();poseInstance.Start(new GraphGameSnapshot(100,0,0){Pose3DReader=poseReader});
+            if(poseInstance.ReadInt(variable)!=expected||poseReader.Last!=from)throw new Exception("3D pose read");
+            foreach(var bad in new[]{new Pose3DReader(false,default),new Pose3DReader(true,new(double.NaN,0,0,1,1,1)),
+                new Pose3DReader(true,new(double.MaxValue,double.MaxValue,double.MaxValue,double.MaxValue,double.MaxValue,double.MaxValue)),
+                new Pose3DReader(true,new(0,0,0,1,0,1))})
+            {
+                var fault=program.Instantiate();
+                try{fault.Start(new GraphGameSnapshot(100,0,0){Pose3DReader=bad});throw new Exception("Invalid 3D pose succeeded");}
+                catch(GraphDiagnosticException exception) when(exception.Code=="GRAPH_TRANSFORM"&&exception.NodeId==poseNode.Id){}
+                if(fault.ReadInt(variable)!=10)throw new Exception("Failed 3D pose committed previous writes");
+            }
+            var poseUnavailable=program.Instantiate();
+            Reject(()=>poseUnavailable.Start(new GraphGameSnapshot(100,0,0){Position3DReader=new Position3DReader(true,new(1,2,3)),
+                TransformReader=new TransformReader(true,new(1,2,3,1,1))}),"GRAPH_TRANSFORM");
+            if(poseUnavailable.ReadInt(variable)!=10)throw new Exception("3D pose fallback or partial commit");
+            Reject(()=>GraphCompiler.Compile(poseGraph,sceneObjects3D:new HashSet<Guid>()),"GRAPH_REFERENCE");
+            foreach(var (key,badValue,error) in new (string,object,string)[]{("source","position_x","GRAPH_TYPE"),("source",3,"GRAPH_TYPE"),
+                ("variable_id",Guid.NewGuid(),"GRAPH_REFERENCE"),("extra",1,"GRAPH_PROPERTY")})
+                Reject(()=>GraphCompiler.Compile(poseGraph with{Nodes=[start,set,poseNode with{Properties=new(poseNode.Properties){[key]=JsonSerializer.SerializeToElement(badValue)}},end]}),error);
         }
 
         // A spatial position command is bounded, separate from 2D and never claims a solver target.
