@@ -163,6 +163,58 @@ public partial class MainWindow
         var hiddenBatch=new SceneMeshBatch([hiddenPlane],lighting:light);
         if(!hiddenBatch.HasGeometry||!hiddenBatch.IsEmpty||hiddenBatch.Faces.Count!=0)
             throw new Exception("Hidden-only scene lost its camera geometry");
+        // Scene-scoped pose reuse must match a fresh batch for movement, hiding, reordering and replacement.
+        var cacheAssets=new Dictionary<string,ObjTriangle[]>();
+        var poseCache=new SceneMeshPoseCache(cacheAssets,light);
+        var original=poseCache.Build([white,plane]);
+        if(poseCache.GeometryBuilds!=2||!original.Faces.SequenceEqual(litColors))
+            throw new Exception("Initial pose geometry differs");
+        var moved=plane with {Position=new(2,1,-1),Rotation=new(30,40,50)};
+        var changed=poseCache.Build([white,moved]);
+        var fresh=new SceneMeshBatch([white,moved],lighting:light);
+        if(poseCache.GeometryBuilds!=3||!changed.Faces.SequenceEqual(fresh.Faces)||
+            !original.Faces.SequenceEqual(litColors)||!changed.Indices.SequenceEqual(fresh.Indices)||
+            !changed.Vertices.SequenceEqual(fresh.Vertices))
+            throw new Exception("Unchanged object was rebuilt or moved geometry changed old frame");
+        var hiddenMoved=moved with {RenderHidden=true};
+        var reordered=poseCache.Build([hiddenMoved,white]);
+        var freshReordered=new SceneMeshBatch([hiddenMoved,white],lighting:light);
+        if(poseCache.GeometryBuilds!=3||!reordered.Faces.SequenceEqual(freshReordered.Faces)||
+            !reordered.Camera(800,600).Equals(freshReordered.Camera(800,600)))
+            throw new Exception("Visibility/reorder invalidated pose geometry or camera");
+        var onlyCube=poseCache.Build([white,moved with {Enabled=false}]);
+        if(poseCache.GeometryBuilds!=3||onlyCube.Faces.Count!=12)
+            throw new Exception("Disabled object retained stale geometry");
+        var restoredPoseMesh=poseCache.Build([white,moved]);
+        if(poseCache.GeometryBuilds!=4||!restoredPoseMesh.Faces.SequenceEqual(fresh.Faces))
+            throw new Exception("Re-enabled object not rebuilt correctly");
+        var replaced=new SceneMeshPoseCache(cacheAssets,null).Build([white,moved]);
+        if(!replaced.Faces.SequenceEqual(new SceneMeshBatch([white,moved]).Faces))
+            throw new Exception("Scene replacement reused old lighting");
+        var denseA=white with {Kind="cylinder"};var denseB=plane with {Kind="cylinder"};
+        var movingCache=new SceneMeshPoseCache(cacheAssets,light);
+        movingCache.Build([denseA,denseB]);
+        var movingA=denseA with {Position=Vector3.UnitX};
+        var movingB=denseB with {Position=Vector3.UnitZ};
+        var allMoving=movingCache.Build([movingA,movingB]);
+        if(movingCache.GeometryBuilds!=4||!allMoving.Faces.SequenceEqual(new SceneMeshBatch([movingA,movingB],lighting:light).Faces))
+            throw new Exception("Mostly-moving fallback differs from full geometry");
+        movingCache.Build([movingA,movingB]);
+        if(movingCache.GeometryBuilds!=6)throw new Exception("Pose cache did not warm after movement stopped");
+        movingCache.Build([movingA,movingB]);
+        if(movingCache.GeometryBuilds!=6)throw new Exception("Settled pose cache failed to reuse geometry");
+
+        const string meshPath="Assets/Meshes/test.obj";
+        var obj=white with {Id=Guid.NewGuid(),Kind="obj",AssetPath=meshPath};
+        var objAssets=new Dictionary<string,ObjTriangle[]> { [meshPath]=[new ObjTriangle(Vector3.Zero,Vector3.UnitX,Vector3.UnitY)] };
+        var objCache=new SceneMeshPoseCache(objAssets,light);
+        var objFirst=objCache.Build([obj]);
+        if(objFirst.Faces.Count!=1||objCache.GeometryBuilds!=1||
+            !objCache.Build([obj]).Faces.SequenceEqual(new SceneMeshBatch([obj],objAssets,light).Faces)||objCache.GeometryBuilds!=1)
+            throw new Exception("Unchanged OBJ geometry was rebuilt");
+        var replacement=new Dictionary<string,ObjTriangle[]> { [meshPath]=[new ObjTriangle(Vector3.Zero,Vector3.UnitZ,Vector3.UnitY)] };
+        if(new SceneMeshPoseCache(replacement,light).Build([obj]).Faces.SequenceEqual(objFirst.Faces))
+            throw new Exception("New scene retained previous OBJ geometry");
         var lightScene=SceneLighting3D.Write(baseline,light);
         if(SceneLighting3D.Read(lightScene)!=light||SceneLighting3D.Read(SceneLighting3D.Write(lightScene,null)) is not null)
             throw new Exception("3D lighting roundtrip");

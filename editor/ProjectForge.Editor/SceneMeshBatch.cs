@@ -16,8 +16,14 @@ internal sealed class SceneMeshBatch
 
     /// <summary>Generate a bounded batch of opaque face-coloured triangles with stable ordering.</summary>
     internal SceneMeshBatch(ScenePrimitive3D[] items,IReadOnlyDictionary<string,ObjTriangle[]>? assets=null,SceneLighting3D? lighting=null)
+        :this(items,ScenePrimitives3D.Triangles(items,assets,lighting,includeHidden:true).Take(ProjectMeshAssets.MaxSceneTriangles+1).ToArray()){}
+
+    /// <summary>Assemble already transformed world-space faces without changing the visible subset or camera bounds.</summary>
+    internal static SceneMeshBatch FromGeometry(ScenePrimitive3D[] items,(Vector3 A,Vector3 B,Vector3 C,int Rgb,Guid Id)[] geometry)
+        =>new(items,geometry);
+
+    private SceneMeshBatch(ScenePrimitive3D[] items,(Vector3 A,Vector3 B,Vector3 C,int Rgb,Guid Id)[] geometry)
     {
-        var geometry=ScenePrimitives3D.Triangles(items,assets,lighting,includeHidden:true).Take(ProjectMeshAssets.MaxSceneTriangles+1).ToArray();
         if(geometry.Length>ProjectMeshAssets.MaxSceneTriangles)throw new InvalidDataException("Scene 3D triangle limit exceeded.");
         HasGeometry=geometry.Length>0;
         var hidden=items.Where(p=>p.RenderHidden).Select(p=>p.Id).ToHashSet();
@@ -68,5 +74,66 @@ internal sealed class SceneMeshBatch
             VerticalFovDegrees=2*MathF.Atan(1/1.6f)*180/MathF.PI,
             NearPlane=.01f,FarPlane=distance+pan.Length()+_radius*2+10
         };
+    }
+}
+
+/// <summary>Runtime scene-scoped cache: loaded OBJ arrays and lighting stay fixed until scene replacement.
+/// Rebuild only objects whose authored geometry or runtime pose changed, not the entire world.</summary>
+internal sealed class SceneMeshPoseCache(IReadOnlyDictionary<string,ObjTriangle[]> assets,SceneLighting3D? lighting)
+{
+    private sealed record Entry(ScenePrimitive3D Key,int Budget,(Vector3 A,Vector3 B,Vector3 C,int Rgb,Guid Id)[]? Faces);
+    private Dictionary<Guid,Entry> _entries=new();
+    internal long GeometryBuilds { get; private set; }
+
+    /// <summary>Keep at most one face sequence per enabled object and preserve the original scene order.</summary>
+    internal SceneMeshBatch Build(ScenePrimitive3D[] items)
+    {
+        var next=new Dictionary<Guid,Entry>(items.Length);
+        int budget=0,unchanged=0;
+        foreach(var item in items)
+        {
+            if(!item.Enabled)continue;
+            // Hidden objects still contribute geometry to camera fit; their visibility is applied by the batch.
+            var key=item with { RenderHidden=false };
+            if(_entries.TryGetValue(item.Id,out var entry)&&entry.Key==key)unchanged+=entry.Budget;
+            else entry=new(key,ProjectMeshAssets.TriangleBudget(key,assets),null);
+            budget+=entry.Budget;
+            if(budget>ProjectMeshAssets.MaxSceneTriangles)throw new InvalidDataException("Scene 3D triangle limit exceeded.");
+            next.Add(item.Id,entry);
+        }
+        // When most geometry is moving, generating one full stream avoids per-object arrays and copies.
+        // Keep only pose keys so a scene that later becomes static can enter the cached path again.
+        if(_entries.Count>0&&unchanged*2<budget)
+        {
+            var fresh=new SceneMeshBatch(items,assets,lighting);
+            GeometryBuilds+=next.Count;
+            foreach(var item in items)
+                if(next.TryGetValue(item.Id,out var entry)&&entry.Faces is not null)next[item.Id]=entry with { Faces=null };
+            _entries=next;
+            return fresh;
+        }
+        int count=0;
+        foreach(var item in items)
+        {
+            if(!next.TryGetValue(item.Id,out var entry))continue;
+            if(entry.Faces is null)
+            {
+                var faces=ScenePrimitives3D.Triangles([entry.Key],assets,lighting,includeHidden:true)
+                    .Take(ProjectMeshAssets.MaxSceneTriangles-count+1).ToArray();
+                entry=entry with { Faces=faces };next[item.Id]=entry;GeometryBuilds++;
+            }
+            count+=entry.Faces.Length;
+            if(count>ProjectMeshAssets.MaxSceneTriangles)throw new InvalidDataException("Scene 3D triangle limit exceeded.");
+        }
+        var geometry=new (Vector3 A,Vector3 B,Vector3 C,int Rgb,Guid Id)[count];
+        int offset=0;
+        foreach(var item in items)
+        {
+            if(!next.TryGetValue(item.Id,out var entry))continue;
+            entry.Faces!.CopyTo(geometry,offset);offset+=entry.Faces.Length;
+        }
+        var batch=SceneMeshBatch.FromGeometry(items,geometry);
+        _entries=next;
+        return batch;
     }
 }

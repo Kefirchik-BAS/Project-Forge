@@ -62,6 +62,7 @@ internal sealed partial class RuntimePreviewWindow : Window
     private readonly Button _nativeRendererButton;
     private readonly Grid _viewportGrid;
     private SceneMeshBatch? _sceneMesh;
+    private SceneMeshPoseCache? _sceneMeshPoseCache;
     private SceneCamera3D? _sceneCamera, _authoredSceneCamera;
     private SceneLighting3D? _sceneLighting;
     private System.Numerics.Vector3 _cameraFollowOrigin;
@@ -93,6 +94,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         _scene3DAssets = stagedAssets;
         _sceneCamera = _authoredSceneCamera = scene is null ? null : SceneCamera3D.Read(scene);
         _sceneLighting = scene is null ? null : SceneLighting3D.Read(scene);
+        _sceneMeshPoseCache = new SceneMeshPoseCache(stagedAssets,_sceneLighting);
         _cameraFollowOrigin = _authoredSceneCamera?.FollowId is Guid follow
             ? items.Single(p=>p.Id==follow).Position : default;
         _scene3DConfigured = true;
@@ -115,7 +117,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         if (_authoredSceneCamera is { } camera && camera.FollowId is Guid follow &&
             items.FirstOrDefault(p=>p.Id==follow) is { Enabled:true } target)
             _sceneCamera=camera.FollowDisplacement(target.Position-_cameraFollowOrigin);
-        _sceneMesh = new SceneMeshBatch(items,_scene3DAssets,_sceneLighting);
+        _sceneMesh = (_sceneMeshPoseCache ?? throw new InvalidOperationException("Unconfigured 3D mesh cache.")).Build(items);
         if (!_sceneMesh.HasGeometry) _sceneMesh = null;
         if (_sceneMesh is null && _scene3DPreview is not null)
         {
