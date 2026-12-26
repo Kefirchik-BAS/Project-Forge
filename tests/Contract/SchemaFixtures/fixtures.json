@@ -8920,6 +8920,893 @@
         },
         "entities": []
       }
+    },
+    {
+      "id": "scene.valid.primitives3d.sensor.v13.mixed",
+      "schema": "docs/DataFormats/schemas/forgeScene.schema.json",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "format": "forge-scene",
+        "schema_version": 1,
+        "scene_id": "11111111-1111-4111-8111-111111111111",
+        "name": "3D scene",
+        "settings": {
+          "forge.primitives3d": {
+            "version": 13,
+            "items": [
+              {
+                "id": "22222222-2222-4222-8222-222222222222",
+                "name": "Cube",
+                "enabled": true,
+                "kind": "cube",
+                "position": [
+                  0,
+                  1,
+                  2
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  1,
+                  1,
+                  1
+                ],
+                "rgb": 16711935,
+                "asset": null,
+                "angular_velocity": [
+                  0,
+                  0,
+                  0
+                ],
+                "control_speed": 0,
+                "body": {
+                  "motion": "dynamic",
+                  "shape": "capsule",
+                  "half_extent": [
+                    0.5,
+                    0.5,
+                    0.5
+                  ],
+                  "radius": 0.5,
+                  "velocity": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "density": 1000,
+                  "friction": 0.5,
+                  "restitution": 0,
+                  "gravity_factor": 1,
+                  "angular_velocity": [
+                    0,
+                    3,
+                    0
+                  ],
+                  "linear_damping": 0.5,
+                  "angular_damping": 0.1,
+                  "rotation_locks": 5,
+                  "collision_layer": 7,
+                  "collision_mask": 0,
+                  "sensor": false
+                },
+                "character": {
+                  "walk_speed": 4,
+                  "jump_speed": 5,
+                  "acceleration": 24,
+                  "braking": 36,
+                  "jump_buffer_ms": 120,
+                  "coyote_ms": 100,
+                  "camera_relative": true
+                }
+              },
+              {
+                "id": "33333333-3333-4333-8333-333333333333",
+                "name": "Trigger",
+                "enabled": true,
+                "kind": "cube",
+                "position": [
+                  0,
+                  1,
+                  2
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  1,
+                  1,
+                  1
+                ],
+                "rgb": 16711935,
+                "asset": null,
+                "angular_velocity": [
+                  0,
+                  0,
+                  0
+                ],
+                "control_speed": 0,
+                "body": {
+                  "motion": "static",
+                  "shape": "box",
+                  "half_extent": [
+                    0.5,
+                    0.5,
+                    0.5
+                  ],
+                  "radius": 0.5,
+                  "velocity": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "density": 1000,
+                  "friction": 0.5,
+                  "restitution": 0,
+                  "gravity_factor": 1,
+                  "angular_velocity": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "linear_damping": 0.05,
+                  "angular_damping": 0.05,
+                  "rotation_locks": 0,
+                  "collision_layer": 7,
+                  "collision_mask": 0,
+                  "sensor": true
+                },
+                "character": null
+              }
+            ]
+          }
+        },
+        "entities": []
+      }
+    },
+    {
+      "id": "scene.invalid.primitives3d.sensor.v13.dynamic",
+      "schema": "docs/DataFormats/schemas/forgeScene.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "format": "forge-scene",
+        "schema_version": 1,
+        "scene_id": "11111111-1111-4111-8111-111111111111",
+        "name": "3D scene",
+        "settings": {
+          "forge.primitives3d": {
+            "version": 13,
+            "items": [
+              {
+                "id": "22222222-2222-4222-8222-222222222222",
+                "name": "Cube",
+                "enabled": true,
+                "kind": "cube",
+                "position": [
+                  0,
+                  1,
+                  2
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  1,
+                  1,
+                  1
+                ],
+                "rgb": 16711935,
+                "asset": null,
+                "angular_velocity": [
+                  0,
+                  0,
+                  0
+                ],
+                "control_speed": 0,
+                "body": {
+                  "motion": "dynamic",
+                  "shape": "capsule",
+                  "half_extent": [
+                    0.5,
+                    0.5,
+                    0.5
+                  ],
+                  "radius": 0.5,
+                  "velocity": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "density": 1000,
+                  "friction": 0.5,
+                  "restitution": 0,
+                  "gravity_factor": 1,
+                  "angular_velocity": [
+                    0,
+                    3,
+                    0
+                  ],
+                  "linear_damping": 0.5,
+                  "angular_damping": 0.1,
+                  "rotation_locks": 5,
+                  "collision_layer": 7,
+                  "collision_mask": 0,
+                  "sensor": true
+                },
+                "character": {
+                  "walk_speed": 4,
+                  "jump_speed": 5,
+                  "acceleration": 24,
+                  "braking": 36,
+                  "jump_buffer_ms": 120,
+                  "coyote_ms": 100,
+                  "camera_relative": true
+                }
+              },
+              {
+                "id": "33333333-3333-4333-8333-333333333333",
+                "name": "Trigger",
+                "enabled": true,
+                "kind": "cube",
+                "position": [
+                  0,
+                  1,
+                  2
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  1,
+                  1,
+                  1
+                ],
+                "rgb": 16711935,
+                "asset": null,
+                "angular_velocity": [
+                  0,
+                  0,
+                  0
+                ],
+                "control_speed": 0,
+                "body": {
+                  "motion": "static",
+                  "shape": "box",
+                  "half_extent": [
+                    0.5,
+                    0.5,
+                    0.5
+                  ],
+                  "radius": 0.5,
+                  "velocity": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "density": 1000,
+                  "friction": 0.5,
+                  "restitution": 0,
+                  "gravity_factor": 1,
+                  "angular_velocity": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "linear_damping": 0.05,
+                  "angular_damping": 0.05,
+                  "rotation_locks": 0,
+                  "collision_layer": 7,
+                  "collision_mask": 0,
+                  "sensor": true
+                },
+                "character": null
+              }
+            ]
+          }
+        },
+        "entities": []
+      }
+    },
+    {
+      "id": "scene.invalid.primitives3d.sensor.v13.missing",
+      "schema": "docs/DataFormats/schemas/forgeScene.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "format": "forge-scene",
+        "schema_version": 1,
+        "scene_id": "11111111-1111-4111-8111-111111111111",
+        "name": "3D scene",
+        "settings": {
+          "forge.primitives3d": {
+            "version": 13,
+            "items": [
+              {
+                "id": "22222222-2222-4222-8222-222222222222",
+                "name": "Cube",
+                "enabled": true,
+                "kind": "cube",
+                "position": [
+                  0,
+                  1,
+                  2
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  1,
+                  1,
+                  1
+                ],
+                "rgb": 16711935,
+                "asset": null,
+                "angular_velocity": [
+                  0,
+                  0,
+                  0
+                ],
+                "control_speed": 0,
+                "body": {
+                  "motion": "dynamic",
+                  "shape": "capsule",
+                  "half_extent": [
+                    0.5,
+                    0.5,
+                    0.5
+                  ],
+                  "radius": 0.5,
+                  "velocity": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "density": 1000,
+                  "friction": 0.5,
+                  "restitution": 0,
+                  "gravity_factor": 1,
+                  "angular_velocity": [
+                    0,
+                    3,
+                    0
+                  ],
+                  "linear_damping": 0.5,
+                  "angular_damping": 0.1,
+                  "rotation_locks": 5,
+                  "collision_layer": 7,
+                  "collision_mask": 0,
+                  "sensor": false
+                },
+                "character": {
+                  "walk_speed": 4,
+                  "jump_speed": 5,
+                  "acceleration": 24,
+                  "braking": 36,
+                  "jump_buffer_ms": 120,
+                  "coyote_ms": 100,
+                  "camera_relative": true
+                }
+              },
+              {
+                "id": "33333333-3333-4333-8333-333333333333",
+                "name": "Trigger",
+                "enabled": true,
+                "kind": "cube",
+                "position": [
+                  0,
+                  1,
+                  2
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  1,
+                  1,
+                  1
+                ],
+                "rgb": 16711935,
+                "asset": null,
+                "angular_velocity": [
+                  0,
+                  0,
+                  0
+                ],
+                "control_speed": 0,
+                "body": {
+                  "motion": "static",
+                  "shape": "box",
+                  "half_extent": [
+                    0.5,
+                    0.5,
+                    0.5
+                  ],
+                  "radius": 0.5,
+                  "velocity": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "density": 1000,
+                  "friction": 0.5,
+                  "restitution": 0,
+                  "gravity_factor": 1,
+                  "angular_velocity": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "linear_damping": 0.05,
+                  "angular_damping": 0.05,
+                  "rotation_locks": 0,
+                  "collision_layer": 7,
+                  "collision_mask": 0
+                },
+                "character": null
+              }
+            ]
+          }
+        },
+        "entities": []
+      }
+    },
+    {
+      "id": "scene.invalid.primitives3d.sensor.v13.number",
+      "schema": "docs/DataFormats/schemas/forgeScene.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "format": "forge-scene",
+        "schema_version": 1,
+        "scene_id": "11111111-1111-4111-8111-111111111111",
+        "name": "3D scene",
+        "settings": {
+          "forge.primitives3d": {
+            "version": 13,
+            "items": [
+              {
+                "id": "22222222-2222-4222-8222-222222222222",
+                "name": "Cube",
+                "enabled": true,
+                "kind": "cube",
+                "position": [
+                  0,
+                  1,
+                  2
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  1,
+                  1,
+                  1
+                ],
+                "rgb": 16711935,
+                "asset": null,
+                "angular_velocity": [
+                  0,
+                  0,
+                  0
+                ],
+                "control_speed": 0,
+                "body": {
+                  "motion": "dynamic",
+                  "shape": "capsule",
+                  "half_extent": [
+                    0.5,
+                    0.5,
+                    0.5
+                  ],
+                  "radius": 0.5,
+                  "velocity": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "density": 1000,
+                  "friction": 0.5,
+                  "restitution": 0,
+                  "gravity_factor": 1,
+                  "angular_velocity": [
+                    0,
+                    3,
+                    0
+                  ],
+                  "linear_damping": 0.5,
+                  "angular_damping": 0.1,
+                  "rotation_locks": 5,
+                  "collision_layer": 7,
+                  "collision_mask": 0,
+                  "sensor": false
+                },
+                "character": {
+                  "walk_speed": 4,
+                  "jump_speed": 5,
+                  "acceleration": 24,
+                  "braking": 36,
+                  "jump_buffer_ms": 120,
+                  "coyote_ms": 100,
+                  "camera_relative": true
+                }
+              },
+              {
+                "id": "33333333-3333-4333-8333-333333333333",
+                "name": "Trigger",
+                "enabled": true,
+                "kind": "cube",
+                "position": [
+                  0,
+                  1,
+                  2
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  1,
+                  1,
+                  1
+                ],
+                "rgb": 16711935,
+                "asset": null,
+                "angular_velocity": [
+                  0,
+                  0,
+                  0
+                ],
+                "control_speed": 0,
+                "body": {
+                  "motion": "static",
+                  "shape": "box",
+                  "half_extent": [
+                    0.5,
+                    0.5,
+                    0.5
+                  ],
+                  "radius": 0.5,
+                  "velocity": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "density": 1000,
+                  "friction": 0.5,
+                  "restitution": 0,
+                  "gravity_factor": 1,
+                  "angular_velocity": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "linear_damping": 0.05,
+                  "angular_damping": 0.05,
+                  "rotation_locks": 0,
+                  "collision_layer": 7,
+                  "collision_mask": 0,
+                  "sensor": 1
+                },
+                "character": null
+              }
+            ]
+          }
+        },
+        "entities": []
+      }
+    },
+    {
+      "id": "scene.invalid.primitives3d.sensor.v13.legacy",
+      "schema": "docs/DataFormats/schemas/forgeScene.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "format": "forge-scene",
+        "schema_version": 1,
+        "scene_id": "11111111-1111-4111-8111-111111111111",
+        "name": "3D scene",
+        "settings": {
+          "forge.primitives3d": {
+            "version": 12,
+            "items": [
+              {
+                "id": "22222222-2222-4222-8222-222222222222",
+                "name": "Cube",
+                "enabled": true,
+                "kind": "cube",
+                "position": [
+                  0,
+                  1,
+                  2
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  1,
+                  1,
+                  1
+                ],
+                "rgb": 16711935,
+                "asset": null,
+                "angular_velocity": [
+                  0,
+                  0,
+                  0
+                ],
+                "control_speed": 0,
+                "body": {
+                  "motion": "dynamic",
+                  "shape": "capsule",
+                  "half_extent": [
+                    0.5,
+                    0.5,
+                    0.5
+                  ],
+                  "radius": 0.5,
+                  "velocity": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "density": 1000,
+                  "friction": 0.5,
+                  "restitution": 0,
+                  "gravity_factor": 1,
+                  "angular_velocity": [
+                    0,
+                    3,
+                    0
+                  ],
+                  "linear_damping": 0.5,
+                  "angular_damping": 0.1,
+                  "rotation_locks": 5,
+                  "collision_layer": 7,
+                  "collision_mask": 0,
+                  "sensor": false
+                },
+                "character": {
+                  "walk_speed": 4,
+                  "jump_speed": 5,
+                  "acceleration": 24,
+                  "braking": 36,
+                  "jump_buffer_ms": 120,
+                  "coyote_ms": 100,
+                  "camera_relative": true
+                }
+              },
+              {
+                "id": "33333333-3333-4333-8333-333333333333",
+                "name": "Trigger",
+                "enabled": true,
+                "kind": "cube",
+                "position": [
+                  0,
+                  1,
+                  2
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  1,
+                  1,
+                  1
+                ],
+                "rgb": 16711935,
+                "asset": null,
+                "angular_velocity": [
+                  0,
+                  0,
+                  0
+                ],
+                "control_speed": 0,
+                "body": {
+                  "motion": "static",
+                  "shape": "box",
+                  "half_extent": [
+                    0.5,
+                    0.5,
+                    0.5
+                  ],
+                  "radius": 0.5,
+                  "velocity": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "density": 1000,
+                  "friction": 0.5,
+                  "restitution": 0,
+                  "gravity_factor": 1,
+                  "angular_velocity": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "linear_damping": 0.05,
+                  "angular_damping": 0.05,
+                  "rotation_locks": 0,
+                  "collision_layer": 7,
+                  "collision_mask": 0,
+                  "sensor": true
+                },
+                "character": null
+              }
+            ]
+          }
+        },
+        "entities": []
+      }
+    },
+    {
+      "id": "scene.invalid.primitives3d.sensor.v13.velocity",
+      "schema": "docs/DataFormats/schemas/forgeScene.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "format": "forge-scene",
+        "schema_version": 1,
+        "scene_id": "11111111-1111-4111-8111-111111111111",
+        "name": "3D scene",
+        "settings": {
+          "forge.primitives3d": {
+            "version": 13,
+            "items": [
+              {
+                "id": "22222222-2222-4222-8222-222222222222",
+                "name": "Cube",
+                "enabled": true,
+                "kind": "cube",
+                "position": [
+                  0,
+                  1,
+                  2
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  1,
+                  1,
+                  1
+                ],
+                "rgb": 16711935,
+                "asset": null,
+                "angular_velocity": [
+                  0,
+                  0,
+                  0
+                ],
+                "control_speed": 0,
+                "body": {
+                  "motion": "dynamic",
+                  "shape": "capsule",
+                  "half_extent": [
+                    0.5,
+                    0.5,
+                    0.5
+                  ],
+                  "radius": 0.5,
+                  "velocity": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "density": 1000,
+                  "friction": 0.5,
+                  "restitution": 0,
+                  "gravity_factor": 1,
+                  "angular_velocity": [
+                    0,
+                    3,
+                    0
+                  ],
+                  "linear_damping": 0.5,
+                  "angular_damping": 0.1,
+                  "rotation_locks": 5,
+                  "collision_layer": 7,
+                  "collision_mask": 0,
+                  "sensor": false
+                },
+                "character": {
+                  "walk_speed": 4,
+                  "jump_speed": 5,
+                  "acceleration": 24,
+                  "braking": 36,
+                  "jump_buffer_ms": 120,
+                  "coyote_ms": 100,
+                  "camera_relative": true
+                }
+              },
+              {
+                "id": "33333333-3333-4333-8333-333333333333",
+                "name": "Trigger",
+                "enabled": true,
+                "kind": "cube",
+                "position": [
+                  0,
+                  1,
+                  2
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  1,
+                  1,
+                  1
+                ],
+                "rgb": 16711935,
+                "asset": null,
+                "angular_velocity": [
+                  0,
+                  0,
+                  0
+                ],
+                "control_speed": 0,
+                "body": {
+                  "motion": "static",
+                  "shape": "box",
+                  "half_extent": [
+                    0.5,
+                    0.5,
+                    0.5
+                  ],
+                  "radius": 0.5,
+                  "velocity": [
+                    1,
+                    0,
+                    0
+                  ],
+                  "density": 1000,
+                  "friction": 0.5,
+                  "restitution": 0,
+                  "gravity_factor": 1,
+                  "angular_velocity": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "linear_damping": 0.05,
+                  "angular_damping": 0.05,
+                  "rotation_locks": 0,
+                  "collision_layer": 7,
+                  "collision_mask": 0,
+                  "sensor": true
+                },
+                "character": null
+              }
+            ]
+          }
+        },
+        "entities": []
+      }
     }
   ]
 }

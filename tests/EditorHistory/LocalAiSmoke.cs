@@ -281,12 +281,12 @@ internal static class LocalAiSmoke
                 throw new Exception("Advisor safe 3D focus");
         }
         var physical=ScenePrimitives3D.Read(crowded).Single();
-        physical=physical with{Body=SceneBody3D.DefaultFor(physical) with{CollisionLayer=7,CollisionMask=4}};
+        physical=physical with{Body=SceneBody3D.DefaultFor(physical) with{CollisionLayer=7,CollisionMask=4,Sensor=true}};
         var filtered=LocalAiContext.Capture(ScenePrimitives3D.Write(crowded,[physical]),false,choices.Single(x=>x.Is3D));
         using(var json=JsonDocument.Parse(filtered.Json))
         {
             var body=json.RootElement.GetProperty("focus").GetProperty("body");
-            if(body.GetProperty("collision_layer").GetUInt32()!=7||body.GetProperty("collision_mask").GetUInt32()!=4||
+            if(body.GetProperty("collision_layer").GetUInt32()!=7||body.GetProperty("collision_mask").GetUInt32()!=4||!body.GetProperty("sensor").GetBoolean()||
                 filtered.Json.Contains(physical.Id.ToString())||filtered.Json.Contains("SECRET"))
                 throw new Exception("Advisor focused 3D collision filter or privacy");
         }

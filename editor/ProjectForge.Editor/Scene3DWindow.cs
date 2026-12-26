@@ -31,6 +31,7 @@ internal sealed class Scene3DWindow : Window
     private readonly ComboBox _bodyMode = new() {Name="Scene3DBodyMode"};
     private readonly StackPanel _bodyFields = new() {Spacing=4};
     private readonly StackPanel _rotationLockFields = new() {Spacing=4};
+    private readonly CheckBox _sensor=new(){Name="Scene3DBodySensor"};
     private readonly ComboBox _collisionLayer=new(){Name="Scene3DBodyCollisionLayer"};
     private readonly CheckBox[] _collisionMask=Enumerable.Range(0,8).Select(i=>new CheckBox
         {Name="Scene3DBodyCollisionMask"+i,Content=(i+1).ToString(CultureInfo.InvariantCulture)}).ToArray();
@@ -165,6 +166,8 @@ internal sealed class Scene3DWindow : Window
         _bodyMode.ItemsSource=new[]{"Scene3DBodyNone","Scene3DBodyStaticBox","Scene3DBodyDynamicBox","Scene3DBodyStaticSphere","Scene3DBodyDynamicSphere","Scene3DBodyStaticCylinder","Scene3DBodyDynamicCylinder","Scene3DBodyStaticCapsule","Scene3DBodyDynamicCapsule"}.Select(T).ToArray();
         _fields.Children.Add(Label(T("Scene3DBody")));_fields.Children.Add(_bodyMode);
         _bodyFields.Children.Add(Label(T("Scene3DBodyHelp")));
+        _sensor.Content=T("Scene3DBodySensor");
+        _bodyFields.Children.Add(_sensor);
         string[] labels=["Scene3DBodyHalfX","Scene3DBodyHalfY","Scene3DBodyHalfZ","Scene3DBodyRadius",
             "Scene3DBodyVX","Scene3DBodyVY","Scene3DBodyVZ","Scene3DBodyDensity","Scene3DBodyFriction","Scene3DBodyRestitution","Scene3DBodyGravity","Scene3DBodyOmegaX","Scene3DBodyOmegaY","Scene3DBodyOmegaZ","Scene3DBodyLinearDamping","Scene3DBodyAngularDamping"];
         for(int i=0;i<labels.Length;i++)
@@ -423,10 +426,16 @@ internal sealed class Scene3DWindow : Window
         _characterCameraRelative.IsCheckedChanged+=(_,_)=>CommitFields();
         foreach(var checkbox in _rotationLocks)checkbox.IsCheckedChanged+=(_,_)=>CommitFields();
         _collisionLayer.SelectionChanged+=(_,_)=>CommitFields();
+        _sensor.IsCheckedChanged+=(_,_)=>CommitFields();
         foreach(var checkbox in _collisionMask)checkbox.IsCheckedChanged+=(_,_)=>CommitFields();
         _bodyMode.SelectionChanged+=(_,_)=>
         {
             UpdateBodyFieldVisibility();
+            // Switching away from static body must not retain a hidden sensor flag.
+            if(!_refreshing&&!_sensor.IsVisible)
+            {
+                _refreshing=true;_sensor.IsChecked=false;_refreshing=false;
+            }
             // Switching to a static/no-body mode must not retain invisible rotation locks.
             if(!_refreshing&&!_rotationLockFields.IsVisible)
             {
@@ -851,6 +860,7 @@ internal sealed class Scene3DWindow : Window
             var b=p.Body??SceneBody3D.DefaultFor(p);
             _bodyMode.SelectedIndex=p.Body is null?0:(b.Shape switch {"box"=>1,"sphere"=>3,"cylinder"=>5,_=>7})+(b.Motion=="dynamic"?1:0);
             UpdateBodyFieldVisibility();
+            _sensor.IsChecked=b.Sensor;
             for(int j=0;j<3;j++)_rotationLocks[j].IsChecked=(b.RotationLocks&(1u<<j))!=0;
             _collisionLayer.SelectedIndex=(int)b.CollisionLayer;
             for(int j=0;j<8;j++)_collisionMask[j].IsChecked=(b.CollisionMask&(1u<<j))!=0;
@@ -873,7 +883,7 @@ internal sealed class Scene3DWindow : Window
         else
         {
             var body=item.Body??SceneBody3D.DefaultFor(item);
-            body=body with {Motion="dynamic",Shape="capsule",RotationLocks=body.RotationLocks|5,
+            body=body with {Motion="dynamic",Shape="capsule",Sensor=false,RotationLocks=body.RotationLocks|5,
                 AngularVelocity=new(0,body.AngularVelocity.Y,0),GravityFactor=Math.Max(.1f,body.GravityFactor),
                 Restitution=0};
             var candidate=item with {Rotation=new(0,item.Rotation.Y,0),AngularVelocity=Vector3.Zero,
@@ -889,6 +899,7 @@ internal sealed class Scene3DWindow : Window
     {
         _bodyFields.IsVisible=_bodyMode.SelectedIndex>0;
         _rotationLockFields.IsVisible=_bodyMode.SelectedIndex>0&&_bodyMode.SelectedIndex%2==0;
+        _sensor.IsVisible=_bodyMode.SelectedIndex>0&&_bodyMode.SelectedIndex%2!=0;
     }
 
     /// <summary>Set all collision-mask bits as one reversible inspector edit.</summary>
@@ -922,7 +933,7 @@ internal sealed class Scene3DWindow : Window
             valid&=_collisionLayer.SelectedIndex is >=0 and <8;
             if(_bodyMode.SelectedIndex%2==0)for(int j=0;j<3;j++)if(_rotationLocks[j].IsChecked==true)locks|=1u<<j;
             body=new(_bodyMode.SelectedIndex is 1 or 3 or 5 or 7?"static":"dynamic",_bodyMode.SelectedIndex switch {<=2=>"box",<=4=>"sphere",<=6=>"cylinder",_=>"capsule"},
-                new(b[0],b[1],b[2]),b[3],new(b[4],b[5],b[6]),b[7],b[8],b[9],b[10],new(b[11],b[12],b[13]),b[14],b[15],locks,(uint)_collisionLayer.SelectedIndex,mask);
+                new(b[0],b[1],b[2]),b[3],new(b[4],b[5],b[6]),b[7],b[8],b[9],b[10],new(b[11],b[12],b[13]),b[14],b[15],locks,(uint)_collisionLayer.SelectedIndex,mask,_sensor.IsVisible&&_sensor.IsChecked==true);
         }
         SceneCharacter3D? character=null;
         if(_draft[i].Character.HasValue&&body is {Motion:"dynamic",Shape:"capsule"})
@@ -968,7 +979,7 @@ internal sealed class Scene3DWindow : Window
         _canvas.InvalidateVisual();
     }
 
-    private static string Display(ScenePrimitive3D p)=>(p.Enabled?"":"○ ")+p.Name+" · "+T(p.Kind switch {"cube"=>"Scene3DCube","plane"=>"Scene3DPlane","sphere"=>"Scene3DSphere","cylinder"=>"Scene3DCylinder",_=>"Scene3DMesh"})+(p.Body is { } b?" · "+T(b.Motion=="dynamic"?"Scene3DBodyDynamic":"Scene3DBodyStatic"):"");
+    private static string Display(ScenePrimitive3D p)=>(p.Enabled?"":"○ ")+p.Name+" · "+T(p.Kind switch {"cube"=>"Scene3DCube","plane"=>"Scene3DPlane","sphere"=>"Scene3DSphere","cylinder"=>"Scene3DCylinder",_=>"Scene3DMesh"})+(p.Body is { } b?" · "+T(b.Sensor?"Scene3DBodySensorShort":b.Motion=="dynamic"?"Scene3DBodyDynamic":"Scene3DBodyStatic"):"");
     private static string T(string key)=>EditorLocalization.Get(key);
     private static TextBlock Label(string text)=>new() { Text=text,Foreground=new SolidColorBrush(Color.Parse("#B3BAC9")),TextWrapping=TextWrapping.Wrap };
     private static Button Button(string key,string name)=>new() { Content=T(key),Name=name,Margin=new Thickness(0,0,4,4) };
@@ -1234,7 +1245,7 @@ internal sealed class Scene3DCanvas : Control
             VisibleContactSegments+=count;
         }
         Draw(_items.Where(p=>p.Id==probe.Source),Brushes.OrangeRed);
-        Draw(_items.Where(p=>hits.Contains(p.Id)),probe.Mode==3?Brushes.Violet:Brushes.Lime);
+        Draw(_items.Where(p=>hits.Contains(p.Id)),probe.Mode is 3 or 6?Brushes.Violet:probe.Mode>=4?Brushes.MediumPurple:Brushes.Lime);
     }
 
     /// <summary>Draw the true support point and unit normal, never a fake center ray.</summary>
@@ -1267,7 +1278,8 @@ internal sealed class Scene3DCanvas : Control
             if(count>0)context.DrawGeometry(null,new Pen(brush,1.4),geometry);
             return count;
         }
-        VisibleBodySegments=Draw(_items.Where(p=>p.Body is {Motion:"static"}).SelectMany(SceneColliderWire3D.Segments),Brushes.Cyan)
+        VisibleBodySegments=Draw(_items.Where(p=>p.Body is {Motion:"static",Sensor:false}).SelectMany(SceneColliderWire3D.Segments),Brushes.Cyan)
+            +Draw(_items.Where(p=>p.Body is {Sensor:true}).SelectMany(SceneColliderWire3D.Segments),Brushes.MediumPurple)
             +Draw(_items.Where(p=>p.Body is {Motion:"dynamic"}).SelectMany(SceneColliderWire3D.Segments),Brushes.Gold);
         VisibleVelocitySegments=Draw(BodyDiagnostics.Where(b=>b.Dynamic).SelectMany(b=>SceneColliderWire3D.VelocitySegments(b.Position,b.Velocity)),Brushes.Magenta);
     }
