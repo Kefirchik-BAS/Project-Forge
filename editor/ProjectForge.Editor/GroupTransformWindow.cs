@@ -10,14 +10,13 @@ namespace ProjectForge.Editor;
 /// <summary>Collects group transform expressions and returns an atomic, validated plan; never writes the scene.</summary>
 internal sealed class GroupTransformWindow : Window
 {
-    internal sealed record Target(Guid Id, string Name, ForgeTransform2D Pose);
-    private readonly Target[] _targets;
+    private readonly GroupTransformTarget[] _targets;
     private readonly Dictionary<Field, TextBox> _fields = new();
     private readonly TextBlock _error = new() { Name = "GroupTransformError", TextWrapping = TextWrapping.Wrap, Foreground = Brushes.Salmon };
     private readonly Button _apply = new() { Name = "GroupTransformApply", IsEnabled = false, IsDefault = true };
 
     /// <summary>Display the group's shared or mixed values and independent optional arithmetic fields.</summary>
-    internal GroupTransformWindow(Target[] targets)
+    internal GroupTransformWindow(GroupTransformTarget[] targets)
     {
         _targets = targets;
         string T(string key) => EditorLocalization.Get(key);
@@ -47,7 +46,7 @@ internal sealed class GroupTransformWindow : Window
         panel.Children.Add(_error);
         _apply.Content = T("ButtonApplyTransform");
         _apply.Click += (_, _) => Apply();
-        var cancel = new Button { Name = "GroupTransformCancel", Content = T("WorkspaceProfileClose"), IsCancel = true };
+        var cancel = new Button { Name = "GroupTransformCancel", Content = T("Cancel"), IsCancel = true };
         cancel.Click += (_, _) => Close();
         panel.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
             Spacing = 8, Children = { _apply, cancel } });
@@ -89,6 +88,7 @@ internal sealed class GroupTransformWindow : Window
             }
             if (next != target.Pose) changes.Add(target.Id, next);
         }
+        _apply.IsEnabled = false;
         Close(changes);
     }
 }
