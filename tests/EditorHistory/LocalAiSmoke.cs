@@ -34,6 +34,7 @@ internal static class LocalAiSmoke
     internal static async Task RunAsync(bool realLoopback=true)
     {
         var scene=Fixture();
+        VerifyFocus(scene);
         var context=LocalAiContext.Capture(scene,false);
         var named=LocalAiContext.Capture(scene,true);
         foreach(var value in new[]{context.Json,named.Json})
@@ -111,6 +112,45 @@ internal static class LocalAiSmoke
         await VerifyModalAsync(scene);
         await VerifyOllamaAsync(scene,context);
         if(realLoopback)await VerifyLoopbackAsync();
+    }
+
+    /// <summary>Focus retains explicit numeric facts even when ordinary samples are trimmed; hidden IDs and private values stay absent.</summary>
+    private static void VerifyFocus(ForgeSceneManifest scene)
+    {
+        var entity=ForgeSceneTransform2D.Write(scene.Entities[0],new(123.4567,-8,45,2,3));
+        entity=SceneBox2D.Write(entity,new SceneBox2D(4,6,Layer:3,CollidesWith:5,Dynamic:true));
+        var crowded=scene with{Entities=Enumerable.Range(0,40).Select(i=>scene.Entities[1] with{Id=Guid.NewGuid(),Name="Декор "+i}).Append(entity).ToArray()};
+        var choices=LocalAiContext.FocusChoices(crowded,entity.Id);
+        if(choices[0].Id!=entity.Id||choices[0].Is3D||choices.Length!=42)throw new Exception("Advisor focus choice ordering");
+        var focus=LocalAiContext.Capture(crowded,false,choices[0]);
+        using(var json=JsonDocument.Parse(focus.Json))
+        {
+            var root=json.RootElement;var value=root.GetProperty("focus");var transform=value.GetProperty("transform");var box=value.GetProperty("collider");
+            if(root.GetProperty("schema").GetString()!="forge.advisor.scene.v2"||value.GetProperty("dimension").GetString()!="2d"||
+                transform.GetProperty("x").GetDouble()!=123.457||box.GetProperty("width").GetDouble()!=4||
+                box.GetProperty("collides_with").GetInt32()!=5||!box.GetProperty("dynamic").GetBoolean()||
+                value.TryGetProperty("label",out _)||focus.Json.Contains(entity.Id.ToString())||focus.Json.Contains("SECRET")||
+                focus.Json.Contains("PRIVATE")||focus.Json.Contains("Игрок")||!root.GetProperty("truncated").GetBoolean()||
+                Encoding.UTF8.GetByteCount(focus.Json)>LocalAiContext.MaxBytes)
+                throw new Exception("Advisor safe 2D focus");
+        }
+        var focus3d=LocalAiContext.Capture(crowded,true,choices.Single(x=>x.Is3D));
+        using(var json=JsonDocument.Parse(focus3d.Json))
+        {
+            var f=json.RootElement.GetProperty("focus");
+            if(f.GetProperty("kind").GetString()!="cube"||f.GetProperty("label").GetString()!="Куб"||
+                f.GetProperty("scale")[0].GetDouble()!=1||focus3d.Json.Contains(choices.Single(x=>x.Is3D).Id.ToString()))
+                throw new Exception("Advisor safe 3D focus");
+        }
+        var missing=choices[0] with{Id=Guid.NewGuid()};
+        try{LocalAiContext.Capture(crowded,false,missing);throw new Exception("Advisor silently lost focus");}
+        catch(InvalidDataException){}
+        var malformed=entity with{Components=[new ForgeSceneComponent{TypeId="forge.transform2d",
+            Data=new(){["position_x"]=double.NaN,["position_y"]="SECRET",["rotation_degrees"]=double.PositiveInfinity}}]};
+        var invalid=LocalAiContext.Capture(scene with{Entities=[malformed]},false,choices[0]);
+        using(var json=JsonDocument.Parse(invalid.Json))
+            if(json.RootElement.GetProperty("focus").GetProperty("transform").EnumerateObject().Any()||invalid.Json.Contains("SECRET"))
+                throw new Exception("Advisor focus malformed numeric data");
     }
 
     /// <summary>Native Ollama fixtures verify that no project data is sent until all local-only proofs pass.</summary>
@@ -267,8 +307,16 @@ internal static class LocalAiSmoke
             question.Text="Что улучшить?";
             try{await WaitUntil(()=>send.IsEnabled,"Advisor send enabled");}
             catch(Exception error){throw new Exception($"Advisor send enabled: model={Find<TextBlock>("LocalAiModel").Text}; port={Find<TextBox>("LocalAiPort").Text}; question={question.Text}; status={Find<TextBlock>("LocalAiStatus").Text}; context={Find<TextBox>("LocalAiContextPreview").Text}; budget={Find<TextBlock>("LocalAiQuestionBudget").Text}; connect={Find<Button>("LocalAiConnect").IsEnabled}; cancel={Find<Button>("LocalAiCancel").IsEnabled}",error);}
-            Find<CheckBox>("LocalAiLabels").IsChecked=true;
+            var focus=Find<ComboBox>("LocalAiFocus");
             var preview=Find<TextBox>("LocalAiContextPreview");
+            if(focus.ItemCount!=4||preview.Text?.Contains("\"focus\"")==true)
+                throw new Exception("Advisor focus not opt-in");
+            focus.SelectedIndex=3;
+            await WaitUntil(()=>preview.Text?.Contains("\"dimension\":\"3d\"")==true,"Advisor focused 3D preview");
+            Find<CheckBox>("LocalAiContextEnabled").IsChecked=false;
+            await WaitUntil(()=>!focus.IsEnabled&&preview.Text==EditorLocalization.Get("LocalAiContextOff"),"Advisor focus context disabled");
+            Find<CheckBox>("LocalAiContextEnabled").IsChecked=true;
+            Find<CheckBox>("LocalAiLabels").IsChecked=true;
             if(preview.Text is null||!preview.Text.Contains("Игрок"))throw new Exception("Advisor label preview");
             string expected=preview.Text;
             Click("LocalAiSend");

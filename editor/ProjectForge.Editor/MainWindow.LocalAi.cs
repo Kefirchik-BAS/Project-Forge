@@ -8,6 +8,6 @@ public partial class MainWindow
     private async void OnLocalAiClick(object? sender,RoutedEventArgs args)
     {
         if(_currentProject is null||_currentScene is not { } scene||_switching||_saving||_confirming)return;
-        await new LocalAiWindow(scene,new LocalAiClient()).ShowDialog(this);
+        await new LocalAiWindow(scene,new LocalAiClient(),_selectedEntityId).ShowDialog(this);
     }
 }

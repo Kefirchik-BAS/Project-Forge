@@ -18,6 +18,7 @@ internal sealed class LocalAiWindow : Window
     private readonly TextBox _port=new(){Name="LocalAiPort",Text="8080",MaxLength=5,Width=90};
     private readonly TextBlock _modelLabel=new(){Name="LocalAiModel",TextWrapping=TextWrapping.Wrap};
     private readonly CheckBox _contextEnabled=new(){Name="LocalAiContextEnabled",IsChecked=true};
+    private readonly ComboBox _focus=new(){Name="LocalAiFocus",MinWidth=180,MaxWidth=440};
     private readonly CheckBox _labels=new(){Name="LocalAiLabels",IsChecked=false};
     private readonly TextBox _preview=new(){Name="LocalAiContextPreview",IsReadOnly=true,AcceptsReturn=true,TextWrapping=TextWrapping.Wrap,Height=130};
     private readonly TextBox _question=new(){Name="LocalAiQuestion",AcceptsReturn=true,TextWrapping=TextWrapping.Wrap,Height=76,MaxLength=LocalAiClient.MaxQuestionBytes};
@@ -32,18 +33,22 @@ internal sealed class LocalAiWindow : Window
     private bool _closed,_disposed;
 
     /// <summary>Present explicit connection, context preview, question, plain-text answer and cancellation controls.</summary>
-    internal LocalAiWindow(ForgeSceneManifest scene,LocalAiClient client)
+    internal LocalAiWindow(ForgeSceneManifest scene,LocalAiClient client,Guid? selected2D=null)
     {
         _scene=scene;_client=client;
         Title=T("LocalAiTitle");Width=850;Height=780;MinWidth=550;MinHeight=650;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
         if(OperatingSystem.IsWindows())FontFamily=new FontFamily("Segoe UI");
         _contextEnabled.Content=T("LocalAiIncludeContext");_labels.Content=T("LocalAiIncludeLabels");
+        try{_focus.ItemsSource=new object[]{T("LocalAiNoFocus")}.Concat(LocalAiContext.FocusChoices(scene,selected2D)).ToArray();}
+        catch(InvalidDataException){_focus.ItemsSource=new object[]{T("LocalAiNoFocus")};}
+        _focus.SelectedIndex=0;
+        ToolTip.SetTip(_focus,T("LocalAiFocusHelp"));
         _connect.Content=T("LocalAiConnect");_send.Content=T("LocalAiSend");_cancel.Content=T("LocalAiCancel");
         _question.PlaceholderText=T("LocalAiQuestionHint");
         var close=new Button {Name="LocalAiClose",Content=T("InspectClose")};
         var toolbar=new WrapPanel {Children={_provider,Label("127.0.0.1 :"),_port,_connect,_cancel,close}};
-        var contextOptions=new WrapPanel {Children={_contextEnabled,_labels}};
+        var contextOptions=new WrapPanel {Children={_contextEnabled,_labels,Label(T("LocalAiFocusLabel")),_focus}};
         var heading=new StackPanel {Spacing=7,Children={
             Label(T("LocalAiHelp")),toolbar,new WrapPanel{Children={Label(T("LocalAiSelectModel")),_models,_modelLabel}},contextOptions,Label(T("LocalAiPreviewLabel")),_preview,
             new WrapPanel{Children={Label(T("LocalAiQuestionLabel")),_budget}},_question,new WrapPanel{Children={_send,_status}},Label(T("LocalAiAnswerLabel"))}};
@@ -74,6 +79,7 @@ internal sealed class LocalAiWindow : Window
         _question.TextChanged+=(_,_)=>RefreshControls();
         _contextEnabled.IsCheckedChanged+=(_,_)=>RefreshContext();
         _labels.IsCheckedChanged+=(_,_)=>RefreshContext();
+        _focus.SelectionChanged+=(_,_)=>RefreshContext();
         _connect.Click+=async(_,_)=>await ConnectAsync();
         _send.Click+=async(_,_)=>await AskAsync();
         _cancel.Click+=(_,_)=>{if(_active is { } active){_cancel.IsEnabled=false;active.Cancel();}};
@@ -89,7 +95,7 @@ internal sealed class LocalAiWindow : Window
         _context=null;
         if(_contextEnabled.IsChecked==true)
         {
-            try{_context=LocalAiContext.Capture(_scene,_labels.IsChecked==true);_preview.Text=_context.Json;}
+            try{_context=LocalAiContext.Capture(_scene,_labels.IsChecked==true,_focus.SelectedItem as LocalAiFocusChoice);_preview.Text=_context.Json;}
             catch(InvalidDataException){_preview.Text=T("LocalAiContextInvalid");}
         }
         else _preview.Text=T("LocalAiContextOff");
@@ -107,6 +113,7 @@ internal sealed class LocalAiWindow : Window
         _provider.IsEnabled=_port.IsEnabled=_contextEnabled.IsEnabled=_question.IsEnabled=idle;
         _models.IsEnabled=idle&&_models.ItemCount>0;
         _labels.IsEnabled=idle&&_contextEnabled.IsChecked==true;
+        _focus.IsEnabled=idle&&_contextEnabled.IsChecked==true&&_focus.ItemCount>1;
         _connect.IsEnabled=idle&&ReadPort(out _);
         _send.IsEnabled=idle&&ReadPort(out int port)&&_model?.Port==port&&
             _model.Provider==_selectedProvider&&LocalAiClient.IsQuestionValid(_question.Text)&&(_contextEnabled.IsChecked!=true||_context is not null);
