@@ -1422,6 +1422,14 @@ public partial class MainWindow : Window
                 Child = CreateSceneMarkerContent(entity)
             };
 
+            if (SceneMaterials.Read(entity).HasValue && marker.Child is not Image)
+            {
+                var appearance = SceneSpritePresentation.Read(entity) ?? SceneSpritePresentation.Default;
+                marker.Background = new SolidColorBrush(Color.FromRgb((byte)(appearance.TintRgb >> 16),
+                    (byte)(appearance.TintRgb >> 8), (byte)appearance.TintRgb));
+                marker.Opacity = entity.Enabled ? appearance.Opacity : appearance.Opacity * .55;
+            }
+
             // Additive images must blend with the scene, not an opaque editor selection fill.
             if (marker.Child is Image && SceneSpritePresentation.Read(entity)?.IsAdditive == true)
                 marker.Background = Brushes.Transparent;

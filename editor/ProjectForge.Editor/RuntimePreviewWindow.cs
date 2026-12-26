@@ -757,7 +757,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         string fallback = bitmap is not null ? "" : tintUnavailable ? EditorLocalization.Get("SpriteTintUnavailable") :
             entity.SpriteAssetPath is null ? entity.Name : EditorLocalization.Get("PreviewMissingSprite");
         var marker = _spriteVisuals.Update(entity.Id, bitmap, entity.Region, fallback, appearance,
-            width, height, transform.RotationDegrees, center);
+            width, height, transform.RotationDegrees, center, entity.HasMaterial);
         _visualFrame.Add(marker);
     }
 

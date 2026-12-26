@@ -8,6 +8,7 @@ public partial class MainWindow
     /// <summary>Shows the authored appearance independently of the object's true world pose.</summary>
     private void RefreshSpritePresentation(ForgeSceneEntity? entity)
     {
+        RefreshMaterialInspector(entity);
         var authored = entity is null ? null : SceneSpritePresentation.Read(entity);
         var settings = authored ?? SceneSpritePresentation.Default;
         SpriteOpacityInput.Text = settings.OpacityPercent.ToString(CultureInfo.InvariantCulture);
@@ -51,6 +52,10 @@ public partial class MainWindow
         }
         if (next == SceneSpritePresentation.Default ? !before.HasValue : before == next) return;
         var updated = next.Write(entity);
+        // Direct edits to shared appearance make the object independent.
+        var previous = before ?? SceneSpritePresentation.Default;
+        if (previous.TintRgb != next.TintRgb || previous.OpacityPercent != next.OpacityPercent || previous.BlendMode != next.BlendMode)
+            updated = SceneMaterials.Detach(updated);
         RememberScene();
         _currentScene = scene with { Entities = scene.Entities.Select(item => item.Id == entity.Id ? updated : item).ToArray() };
         RefreshHierarchy(entity.Id);
