@@ -230,6 +230,38 @@ int main() {
     require(cylinder_state&&near(cylinder_state->position.y,2,0.08f)&&std::abs(cylinder_state->velocity.y)<0.2f,
         "dynamic cylinder settles upright on plane");
 
+    // Capsule uses the half-length between spherical cap centres, not the total half-height.
+    World capsules({0,0,0});
+    auto capsule=cylinder;capsule.shape=ShapeType::Capsule;
+    const auto capsule_id=capsules.create(capsule);
+    require(capsule_id!=0,"static capsule created");
+    SegmentHit capsule_hit;
+    require(capsules.query_segment({{0,4,0},{0,-4,0},1,0},capsule_hit)&&
+        capsule_hit.body==capsule_id&&near(capsule_hit.point.y,3,.005f)&&near(capsule_hit.normal.y,1,.005f),
+        "capsule pole includes radius");
+    require(capsules.query_segment({{.8f,4,0},{.8f,-4,0},1,0},capsule_hit)&&
+        capsule_hit.body==capsule_id&&near(capsule_hit.point.y,2.6f,.005f),"rounded caps are not flat cylinders");
+    require(capsules.query_segment({{3,0,0},{0,0,0},1,0},capsule_hit)&&capsule_hit.body==capsule_id&&
+        near(capsule_hit.point.x,1,.005f),"capsule side radius");
+    require(capsules.query_sphere_overlap({{.9f,2.9f,0},.1f,1,0},cylinder_overlap)&&
+        cylinder_overlap.empty(),"capsule excludes space outside rounded cap");
+    require(capsules.query_sphere_overlap({{0,2.9f,0},.1f,1,0},cylinder_overlap)&&
+        cylinder_overlap==std::vector<BodyId>{capsule_id},"capsule true cap overlap");
+    auto bad_capsule=capsule;bad_capsule.radius=0;
+    require(capsules.create(bad_capsule)==0,"reject zero capsule radius");
+    bad_capsule=capsule;bad_capsule.half_extent.y=std::numeric_limits<float>::quiet_NaN();
+    require(capsules.create(bad_capsule)==0,"reject nonfinite capsule length");
+    World capsule_drop;
+    require(capsule_drop.create(ground())!=0,"capsule ground");
+    auto falling_capsule=capsule;falling_capsule.motion=MotionType::Dynamic;
+    falling_capsule.rotation={0,0,std::sqrt(.5f),std::sqrt(.5f)};falling_capsule.position={0,5,0};
+    auto falling_capsule_id=capsule_drop.create(falling_capsule);
+    require(falling_capsule_id!=0,"dynamic horizontal capsule");
+    advance(capsule_drop,240);
+    const auto capsule_state=capsule_drop.state(falling_capsule_id);
+    require(capsule_state&&near(capsule_state->position.y,1,.08f)&&std::abs(capsule_state->velocity.y)<.2f,
+        "rotated dynamic capsule settles on its cylindrical side");
+
     // Reject invalid descriptions, cross-world and stale handles without altering live bodies.
     auto bad=controlled;bad.half_extent.x=0;
     require(empty.create(bad)==0,"zero half extent");

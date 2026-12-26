@@ -512,3 +512,7 @@ Reserved fields must be zero; undersized structures fail with BUFFER_TOO_SMALL. 
 ### Physics3D cylinder (ABI 1.22)
 
 Existing `Forge_AttachPhysicsBody3D` and `Forge_AttachPhysicsBody3DWithMotion` accept `FORGE_PHYSICS3D_CYLINDER` (3). No new symbols or struct layouts. Local Y half-height and XZ radius define the true solver shape.
+
+### Physics3D capsule (ABI 1.23)
+
+Existing `Forge_AttachPhysicsBody3D` and `Forge_AttachPhysicsBody3DWithMotion` accept `FORGE_PHYSICS3D_CAPSULE` (4). Local Y half-length between cap centres and radius define the true solver capsule; total height is twice their sum. No new symbols or struct layouts.

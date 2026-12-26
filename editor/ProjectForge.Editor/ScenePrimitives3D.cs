@@ -8,7 +8,7 @@ internal readonly record struct SceneBody3D(string Motion,string Shape,Vector3 H
     Vector3 Velocity,float Density,float Friction,float Restitution,float GravityFactor,
     Vector3 AngularVelocity=default,float LinearDamping=.05f,float AngularDamping=.05f)
 {
-    internal bool IsValid => (Motion is "static" or "dynamic") && (Shape is "box" or "sphere" or "cylinder") &&
+    internal bool IsValid => (Motion is "static" or "dynamic") && (Shape is "box" or "sphere" or "cylinder" or "capsule") &&
         InRange(HalfExtent,.025f,10) && Radius is >= .025f and <= 10 && InRange(Velocity,-100,100) &&
         InRange(AngularVelocity,-25,25) && LinearDamping is >=0 and <=10 && AngularDamping is >=0 and <=10 &&
         (Motion=="dynamic" || (Velocity==Vector3.Zero && !HasMotionExtension)) && Density is >= .1f and <= 10000 &&
