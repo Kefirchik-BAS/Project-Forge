@@ -4,10 +4,22 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
-    /// <summary>Open a project-scoped read-only assistant for the current editor scene without contacting a model automatically.</summary>
+    /// <summary>Open a project-scoped local assistant for the current editor scene without contacting a model automatically.</summary>
     private async void OnLocalAiClick(object? sender,RoutedEventArgs args)
     {
-        if(_currentProject is null||_currentScene is not { } scene||_switching||_saving||_confirming)return;
-        await new LocalAiWindow(scene,new LocalAiClient(),_selectedEntityId).ShowDialog(this);
+        if(_currentProject is not { } project||_currentScene is not { } scene||_switching||_saving||_confirming)return;
+        await new LocalAiWindow(scene,new LocalAiClient(),_selectedEntityId,
+            applyPosition:proposal=>ApplyLocalAiPosition(project,proposal)).ShowDialog(this);
+    }
+    /// <summary>Trusted editor-owned Apply boundary: recheck context and protection; one normal undoable in-memory edit.</summary>
+    private bool ApplyLocalAiPosition(ForgeProjectManifest project,LocalAiPositionProposal proposal)
+    {
+        if(!ReferenceEquals(_currentProject,project)||_currentScene is not { } current||_switching||_saving||_confirming||
+            _dragEntityId.HasValue||_isPanning||_marquee is not null||_brushStroke is not null||
+            !proposal.TryPlan(current,_fixedObjects,_hiddenObjects,out var result))return false;
+        RememberScene();_currentScene=result;
+        RefreshHierarchy(proposal.TargetId,preserveFilter:true);
+        SetStatus(EditorLocalization.Get("LocalAiAppliedPosition"));
+        return true;
     }
 }

@@ -16,6 +16,8 @@ internal sealed class LocalAiWindow : Window
     private readonly LocalAiClient _client;
     private readonly GraphDocument? _graphSnapshot;
     private readonly Guid? _selectedGraphNode;
+    private readonly Func<LocalAiPositionProposal,bool>? _applyPosition;
+    private LocalAiPositionProposal? _proposal;
     private readonly ComboBox _provider=new(){Name="LocalAiProvider",ItemsSource=new[]{"llama.cpp","Ollama"},SelectedIndex=0,MinWidth=105};
     private readonly ComboBox _models=new(){Name="LocalAiModels",MinWidth=180,MaxWidth=550};
     private readonly TextBox _port=new(){Name="LocalAiPort",Text="8080",MaxLength=5,Width=90};
@@ -29,7 +31,7 @@ internal sealed class LocalAiWindow : Window
     private readonly TextBox _answer=new(){Name="LocalAiAnswer",IsReadOnly=true,AcceptsReturn=true,TextWrapping=TextWrapping.Wrap,MinHeight=100};
     private readonly TextBlock _status=new(){Name="LocalAiStatus",TextWrapping=TextWrapping.Wrap};
     private readonly TextBlock _budget=new(){Name="LocalAiQuestionBudget"};
-    private readonly Button _connect=new(){Name="LocalAiConnect"},_send=new(){Name="LocalAiSend"},_cancel=new(){Name="LocalAiCancel"},_move=new(){Name="LocalAiMoveDraft"};
+    private readonly Button _connect=new(){Name="LocalAiConnect"},_send=new(){Name="LocalAiSend"},_cancel=new(){Name="LocalAiCancel"},_move=new(){Name="LocalAiMoveDraft"},_apply=new(){Name="LocalAiApplyPosition"};
     private LocalAiModel? _model;
     private LocalAiProvider _selectedProvider=LocalAiProvider.LlamaCpp;
     private LocalAiContext? _context;
@@ -38,9 +40,9 @@ internal sealed class LocalAiWindow : Window
 
     /// <summary>Present explicit connection, context preview, question, plain-text answer and cancellation controls.</summary>
     internal LocalAiWindow(ForgeSceneManifest scene,LocalAiClient client,Guid? selected2D=null,
-        GraphDocument? graphSnapshot=null,Guid? selectedGraphNode=null)
+        GraphDocument? graphSnapshot=null,Guid? selectedGraphNode=null,Func<LocalAiPositionProposal,bool>? applyPosition=null)
     {
-        _scene=scene;_client=client;_graphSnapshot=graphSnapshot;_selectedGraphNode=selectedGraphNode;
+        _scene=scene;_client=client;_graphSnapshot=graphSnapshot;_selectedGraphNode=selectedGraphNode;_applyPosition=graphSnapshot is null?applyPosition:null;
         Title=T("LocalAiTitle");Width=850;Height=780;MinWidth=550;MinHeight=650;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
         if(OperatingSystem.IsWindows())FontFamily=new FontFamily("Segoe UI");
@@ -53,13 +55,15 @@ internal sealed class LocalAiWindow : Window
         ToolTip.SetTip(_focus,T("LocalAiFocusHelp"));
         _connect.Content=T("LocalAiConnect");_send.Content=T("LocalAiSend");_cancel.Content=T("LocalAiCancel");_move.Content=T("LocalAiMoveDraft");
         ToolTip.SetTip(_move,T("LocalAiMoveDraftHelp"));_move.IsVisible=graphSnapshot is null;
+        _apply.IsVisible=_applyPosition is not null;_apply.Content=T("LocalAiApplyPosition");
+        ToolTip.SetTip(_apply,T("LocalAiApplyPositionHelp"));
         _question.PlaceholderText=T("LocalAiQuestionHint");
         var close=new Button {Name="LocalAiClose",Content=T("InspectClose")};
         var toolbar=new WrapPanel {Children={_provider,Label("127.0.0.1 :"),_port,_connect,_cancel,close}};
         var contextOptions=new WrapPanel {Children={_contextEnabled,_labels,_graphEnabled,Label(T("LocalAiFocusLabel")),_focus}};
         var heading=new StackPanel {Spacing=7,Children={
             Label(T("LocalAiHelp")),toolbar,new WrapPanel{Children={Label(T("LocalAiSelectModel")),_models,_modelLabel}},contextOptions,Label(T("LocalAiPreviewLabel")),_preview,
-            new WrapPanel{Children={Label(T("LocalAiQuestionLabel")),_budget}},_question,new WrapPanel{Children={_send,_move,_status}},Label(T("LocalAiAnswerLabel"))}};
+            new WrapPanel{Children={Label(T("LocalAiQuestionLabel")),_budget}},_question,new WrapPanel{Children={_send,_move,_apply,_status}},Label(T("LocalAiAnswerLabel"))}};
         var body=new DockPanel{Margin=new Thickness(14),LastChildFill=true};
         DockPanel.SetDock(heading,Dock.Top);body.Children.Add(heading);body.Children.Add(_answer);
         Content=body;
@@ -92,6 +96,7 @@ internal sealed class LocalAiWindow : Window
         _connect.Click+=async(_,_)=>await ConnectAsync();
         _send.Click+=async(_,_)=>await AskAsync();
         _move.Click+=async(_,_)=>await AskAsync(moveDraft:true);
+        _apply.Click+=(_,_)=>ApplyPosition();
         _cancel.Click+=(_,_)=>{if(_active is { } active){_cancel.IsEnabled=false;active.Cancel();}};
         close.Click+=(_,_)=>Close();
         Closed+=(_,_)=>{_closed=true;if(_active is { } active)active.Cancel();else DisposeClient();};
@@ -102,6 +107,7 @@ internal sealed class LocalAiWindow : Window
     /// <summary>Use the document snapshot already displayed in the editor; only the exact preview can be included.</summary>
     private void RefreshContext()
     {
+        _proposal=null;
         if(_draftDisplayed){_draftDisplayed=false;_answer.Text="";_status.Text=T("LocalAiIdle");}
         _context=null;
         if(_contextEnabled.IsChecked==true)
@@ -131,6 +137,7 @@ internal sealed class LocalAiWindow : Window
         _send.IsEnabled=idle&&ReadPort(out int port)&&_model?.Port==port&&
             _model.Provider==_selectedProvider&&LocalAiClient.IsQuestionValid(_question.Text)&&(_contextEnabled.IsChecked!=true||_context is not null);
         _move.IsEnabled=_send.IsEnabled&&_graphSnapshot is null&&LocalAiMoveDraft.TryOrigin(_context,out _,out _);
+        _apply.IsEnabled=idle&&_applyPosition is not null&&_proposal is not null;
         _cancel.IsEnabled=!idle&&!_closed&&_active?.IsCancellationRequested==false;
     }
 
@@ -171,7 +178,7 @@ internal sealed class LocalAiWindow : Window
             !LocalAiClient.IsQuestionValid(_question.Text)||(_contextEnabled.IsChecked==true&&_context is null))return;
         var question=_question.Text!;var context=_contextEnabled.IsChecked==true?_context:null;
         if(moveDraft&&(_graphSnapshot is not null||!LocalAiMoveDraft.TryOrigin(context,out _,out _)))return;
-        _answer.Text="";_draftDisplayed=false;
+        _answer.Text="";_draftDisplayed=false;_proposal=null;
         var active=Begin("LocalAiThinking");
         try
         {
@@ -184,6 +191,11 @@ internal sealed class LocalAiWindow : Window
                     if(LocalAiMoveDraft.TryParse(reply,context,out var draft))
                     {
                         _answer.Text=EditorLocalization.Format("LocalAiMoveDraftPreview",draft.BeforeX,draft.BeforeY,draft.X,draft.Y);
+                        if(_applyPosition is not null)
+                        {
+                            _proposal=LocalAiPositionProposal.Create(_scene,_focus.SelectedItem as LocalAiFocusChoice,draft);
+                            if(_proposal is { } p)_answer.Text=EditorLocalization.Format("LocalAiApplyPositionPreview",p.BeforeX,p.BeforeY,p.X,p.Y);
+                        }
                         _draftDisplayed=true;_status.Text=T("LocalAiMoveDraftReady");
                     }
                     else _status.Text=T("LocalAiMoveDraftInvalid");
@@ -208,6 +220,15 @@ internal sealed class LocalAiWindow : Window
         }
         catch(Exception){if(!_closed)_status.Text=T("LocalAiUnexpected");}
         finally{End(active);}
+    }
+
+    /// <summary>Explicit user action only; discard the one-shot proposal before trusted host revalidation.</summary>
+    private void ApplyPosition()
+    {
+        if(_closed||_active is not null||_applyPosition is null||_proposal is not { } proposal)return;
+        _proposal=null;RefreshControls();
+        if(_applyPosition(proposal)){Close();return;}
+        _status.Text=T("LocalAiApplyPositionRejected");
     }
 
     /// <summary>Create one cancellable task and update the window immediately.</summary>
