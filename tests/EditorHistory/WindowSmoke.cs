@@ -5908,6 +5908,13 @@ public partial class MainWindow
             if (SceneCanvas.Bounds.Width >= oldWidth || SceneCanvas.Bounds.Height >= oldHeight)
                 throw new Exception("Viewport did not resize");
             CaptureEditorView("resized");
+            var savedPanels = CapturePanels();
+            OnFocusSceneClick(this, new RoutedEventArgs());
+            if (LeftGrip.IsVisible || RightGrip.IsVisible || OutputGrip.IsVisible || columns[0].Width.Value != 0)
+                throw new Exception("Scene focus did not hide panes");
+            OnFocusSceneClick(this, new RoutedEventArgs());
+            if (CapturePanels() != savedPanels || !InspectorScrollViewer.IsVisible || !OutputPanelBorder.IsVisible)
+                throw new Exception("Scene focus did not restore panes");
             OnResetPanels(this, new RoutedEventArgs());
             await Task.Delay(150);
             if (columns[0].Width.Value != 235 || columns[4].Width.Value != 270 || rows[2].Height.Value != 175)
