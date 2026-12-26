@@ -115,6 +115,7 @@ internal static class LocalAiSmoke
         await VerifyModalAsync(scene);
         await VerifyGraphModalAsync(scene,graph);
         await VerifyMoveDraftAsync(scene);
+        await VerifyPositionApplyAsync(scene);
         await VerifyOllamaAsync(scene,context);
         if(realLoopback)await VerifyLoopbackAsync();
     }
@@ -311,6 +312,53 @@ internal static class LocalAiSmoke
         int before=ollama.Chats;
         await Expect(LocalAiFailure.InvalidQuestion,()=>native.AskAsync(models[1],"Вопрос",null,CancellationToken.None,moveDraft:true));
         if(ollama.Chats!=before)throw new Exception("Draft transmitted without focus");
+    }
+
+    /// <summary>Host-bound proposal preserves every unrelated value; only explicit click can invoke the one-shot callback.</summary>
+    private static async Task VerifyPositionApplyAsync(ForgeSceneManifest scene)
+    {
+        var original=ForgeSceneTransform2D.Write(scene.Entities[0],new(2.56789,-4,45,2,3));
+        var component=original.Components.Single(c=>c.TypeId=="forge.transform2d");
+        component.Data["extension"]="preserve";
+        scene=scene with{Entities=[original,scene.Entities[1]]};
+        var choice=LocalAiContext.FocusChoices(scene,original.Id)[0];
+        var draft=new LocalAiMoveDraft(2.568,-4,12.5,-3);
+        var proposal=LocalAiPositionProposal.Create(scene,choice,draft)??throw new Exception("Position host binding");
+        var empty=new HashSet<Guid>();var protectedSet=new HashSet<Guid>{original.Id};
+        if(proposal.BeforeX!=2.56789||proposal.TargetId!=original.Id||proposal.TryPlan(scene,protectedSet,empty,out _)||
+            proposal.TryPlan(scene,empty,protectedSet,out _)||proposal.TryPlan(scene with{Name="new snapshot"},empty,empty,out _)||
+            LocalAiPositionProposal.Create(scene with{Entities=[original,original]},choice,draft) is not null||
+            LocalAiPositionProposal.Create(scene,choice,draft with{X=double.NaN}) is not null)
+            throw new Exception("Position proposal scope or protection");
+        component.Data["position_x"]=2.5678;
+        if(proposal.TryPlan(scene,empty,empty,out _))throw new Exception("Position proposal accepted changed exact coordinate");
+        component.Data["position_x"]=2.56789;
+        if(!proposal.TryPlan(scene,empty,empty,out var plan)||ForgeSceneTransform2D.Read(plan.Entities[0])!=new ForgeTransform2D(12.5,-3,45,2,3)||
+            !ReferenceEquals(plan.Entities[1],scene.Entities[1])||!ReferenceEquals(plan.Entities[0].Components[0],original.Components[0])||
+            (plan.Entities[0].Components.Single(c=>c.TypeId=="forge.transform2d").Data["extension"] as string)!="preserve"||
+            ForgeSceneTransform2D.Read(original).PositionX!=2.56789||proposal.TryPlan(plan,empty,empty,out _))
+            throw new Exception("Position plan changed unrelated state or allowed replay");
+        const string valid="""{"schema":"forge.advisor.move2d.v1","x":12.5,"y":-3}""";
+        var handler=new FixtureHandler{Answer=JsonSerializer.Serialize(new{choices=new[]{new{finish_reason="stop",message=new{role="assistant",content=valid}}}})};
+        int applies=0;ForgeSceneManifest current=scene;
+        var window=new LocalAiWindow(scene,new LocalAiClient(handler),original.Id,applyPosition:p=>
+        { applies++;if(!p.TryPlan(current,empty,empty,out var result))return false;current=result;return true; });
+        window.Show();await WaitUntil(()=>window.IsVisible,"Apply position window");
+        T Find<T>(string name) where T:Control=>window.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        void Click(string name)=>Find<Button>(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        try
+        {
+            var apply=Find<Button>("LocalAiApplyPosition");
+            if(!apply.IsVisible||apply.IsEnabled)throw new Exception("Apply before preview");
+            Click("LocalAiConnect");Find<ComboBox>("LocalAiFocus").SelectedIndex=1;Find<TextBox>("LocalAiQuestion").Text="Позиция 12.5, -3";
+            await WaitUntil(()=>Find<Button>("LocalAiMoveDraft").IsEnabled,"Create position preview");
+            Click("LocalAiMoveDraft");await WaitUntil(()=>apply.IsEnabled,"Explicit Apply enabled");
+            if(applies!=0||!ReferenceEquals(current,scene)||Find<TextBox>("LocalAiAnswer").Text!=EditorLocalization.Format("LocalAiApplyPositionPreview",2.56789,-4d,12.5,-3d))
+                throw new Exception("Apply happened before confirmation or preview inaccurate");
+            Click("LocalAiApplyPosition");await WaitUntil(()=>!window.IsVisible,"Apply closed modal");
+            if(applies!=1||ForgeSceneTransform2D.Read(current.Entities[0]).PositionX!=12.5)throw new Exception("Explicit single apply");
+        }
+        finally{window.Close();}
     }
 
     /// <summary>Native Ollama fixtures verify that no project data is sent until all local-only proofs pass.</summary>
@@ -627,7 +675,35 @@ public partial class MainWindow
             if(File.Exists(Path.Combine(Path.GetDirectoryName(project.ProjectFilePath)!,ProjectService.SceneGraphRelative(_currentScene!.SceneId))))
                 throw new Exception("Advisor graph toolbar saved a draft");
             await LocalAiSmoke.RunAsync();
+            VerifyLocalAiHostApply(project);
         }
         finally{_currentProject=oldProject;_currentScene=oldScene;}
+    }
+
+    /// <summary>Exercise the actual trusted MainWindow apply boundary and normal undo/redo on a fresh isolated editor.</summary>
+    private static void VerifyLocalAiHostApply(ForgeProjectManifest project)
+    {
+        var host=new MainWindow();
+        var scene=LocalAiSmoke.Fixture();
+        var original=ForgeSceneTransform2D.Write(scene.Entities[0],new(2.56789,-4,45,2,3));
+        scene=scene with{Entities=[original,scene.Entities[1]]};
+        host._currentProject=project;host._currentScene=scene;
+        var focus=LocalAiContext.FocusChoices(scene,original.Id)[0];
+        var proposal=LocalAiPositionProposal.Create(scene,focus,new(2.568,-4,12.5,-3))!;
+        try
+        {
+            host._fixedObjects.Add(original.Id);
+            if(host.ApplyLocalAiPosition(project,proposal)||host._history.CanUndo)throw new Exception("Locked apply recorded history");
+            host._fixedObjects.Clear();
+            if(!host.ApplyLocalAiPosition(project,proposal)||!host._history.CanUndo||
+                ForgeSceneTransform2D.Read(host._currentScene!.Entities[0]).PositionX!=12.5||
+                host.ApplyLocalAiPosition(project,proposal))throw new Exception("Trusted position apply/history");
+            host.MoveHistory(false);
+            if(!ReferenceEquals(host._currentScene,scene)||host._history.CanUndo||!host._history.CanRedo)throw new Exception("Position apply undo");
+            host.MoveHistory(true);
+            if(ForgeSceneTransform2D.Read(host._currentScene!.Entities[0]).PositionX!=12.5||host._history.CanRedo)
+                throw new Exception("Position apply redo");
+        }
+        finally{host._currentProject=null;host._currentScene=null;host.Close();}
     }
 }
