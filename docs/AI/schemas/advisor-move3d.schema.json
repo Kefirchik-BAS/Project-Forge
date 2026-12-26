@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://project-forge.dev/schemas/advisor-move3d.schema.json",
+  "title": "Project Forge local advisor 3D position draft",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "position"],
+  "properties": {
+    "schema": {"const": "forge.advisor.move3d.v1"},
+    "position": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number", "minimum": -100, "maximum": 100}}
+  }
+}

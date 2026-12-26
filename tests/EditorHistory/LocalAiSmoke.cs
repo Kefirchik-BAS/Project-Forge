@@ -122,6 +122,7 @@ internal static class LocalAiSmoke
         await VerifyLayoutDraftAsync(scene);
         await VerifyCreate3DDraftAsync(scene);
         await VerifyLayout3DDraftAsync(scene);
+        await VerifyMove3DDraftAsync(scene);
         await VerifyOllamaAsync(scene,context);
         if(realLoopback)await VerifyLoopbackAsync();
     }
@@ -750,6 +751,78 @@ internal static class LocalAiSmoke
         if(ollama.Chats!=before)throw new Exception("3D draft transmitted without context");
     }
 
+    /// <summary>Both local providers, exact XYZ confirmation, rejected physical/hidden/animated targets and no mutation before Apply.</summary>
+    private static async Task VerifyMove3DDraftAsync(ForgeSceneManifest scene)
+    {
+        var old=ScenePrimitives3D.Read(scene)[0] with{Position=new(1.23456f,2,-3),Rotation=new(12,34,56),Scale=new(1,2,3)};
+        var neighbor=old with{Id=Guid.NewGuid(),Name="Neighbor"};
+        scene=ScenePrimitives3D.Write(scene,[old,neighbor]);
+        var choice=LocalAiContext.FocusChoices(scene,null).Single(c=>c.Id==old.Id);
+        var context=LocalAiContext.Capture(scene,false,choice);
+        const string valid="""{"schema":"forge.advisor.move3d.v1","position":[-4.25,5,6]}""";
+        if(!LocalAiMove3DDraft.TryParse(new(valid,false),context,out var draft)||draft.Before!=new Vector3(1.235f,2,-3)||draft.Position!=new Vector3(-4.25f,5,6))
+            throw new Exception("3D position draft");
+        foreach(string invalid in new[]{"null",valid+"{}",valid.Replace("move3d.v1","move3d.v2"),valid.Replace("-4.25","-100.00001"),
+            valid.Replace("-4.25","1e999"),valid.Replace("-4.25","\"4\""),valid.Replace("5,6","5"),valid.Replace("5,6","5,6,7"),
+            valid.Replace("\"position\":","\"id\":\"x\",\"position\":"),valid.Replace("\"position\":","\"position\":[1,2,3],\"position\":"),
+            new string(' ',513)+valid})
+            if(LocalAiMove3DDraft.TryParse(new(invalid,false),context,out _))throw new Exception("Invalid 3D position accepted");
+        if(LocalAiMove3DDraft.TryParse(new(valid,true),context,out _)||LocalAiMove3DDraft.TryOrigin(null,out _)||
+            LocalAiMove3DDraft.TryOrigin(LocalAiContext.Capture(scene,false,graph:GraphFixture()),out _))
+            throw new Exception("3D position context protection");
+        foreach(var blocked in new[]{old with{Enabled=false},old with{Body=SceneBody3D.DefaultFor(old)},old with{AngularVelocity=new(0,1,0)},old with{ControlSpeed=1},
+            old with{Kind="obj",AssetPath="Assets/Meshes/test.obj"}})
+        {
+            var protectedScene=ScenePrimitives3D.Write(scene,[blocked]);
+            if(LocalAiMove3DProposal.Eligible(protectedScene,choice)||LocalAiMove3DProposal.Create(protectedScene,choice,draft) is not null)
+                throw new Exception("Protected 3D primitive accepted");
+        }
+        var proposal=LocalAiMove3DProposal.Create(scene,choice,draft)??throw new Exception("3D position host proposal");
+        if(proposal.Before!=old.Position||proposal.TryPlan(scene with{Name="changed"},new HashSet<Guid>(),new HashSet<Guid>(),out _)||
+            proposal.TryPlan(scene,new HashSet<Guid>{old.Id},new HashSet<Guid>(),out _)||
+            !proposal.TryPlan(scene,new HashSet<Guid>(),new HashSet<Guid>(),out var moved)||
+            !ReferenceEquals(moved.Entities,scene.Entities)||!ScenePrimitives3D.Read(moved).SequenceEqual(new[]{old with{Position=draft.Position},neighbor})||
+            proposal.TryPlan(moved,new HashSet<Guid>(),new HashSet<Guid>(),out _))throw new Exception("3D position exact host plan");
+        var handler=new FixtureHandler{Answer=JsonSerializer.Serialize(new{choices=new[]{new{finish_reason="stop",message=new{role="assistant",content=valid}}}})};
+        int applies=0;ForgeSceneManifest current=scene;
+        var window=new LocalAiWindow(scene,new LocalAiClient(handler),applyMove3D:p=>
+        {applies++;if(!p.TryPlan(current,new HashSet<Guid>(),new HashSet<Guid>(),out var result))return false;current=result;return true;});
+        window.Show();await WaitUntil(()=>window.IsVisible,"Move3D modal");
+        T Find<T>(string name) where T:Control=>window.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        void Click(string name)=>Find<Button>(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        try
+        {
+            var move=Find<Button>("LocalAiMoveDraft");var apply=Find<Button>("LocalAiApplyPosition");var focus=Find<ComboBox>("LocalAiFocus");
+            Click("LocalAiConnect");Find<TextBox>("LocalAiQuestion").Text="Измени позицию XYZ";
+            await WaitUntil(()=>Find<Button>("LocalAiSend").IsEnabled,"Move3D model ready");
+            if(move.IsEnabled)throw new Exception("Move without focus");
+            focus.SelectedItem=focus.Items.OfType<LocalAiFocusChoice>().Single(x=>x.Id==old.Id);
+            await WaitUntil(()=>move.IsEnabled,"Move3D focus ready");
+            Click("LocalAiMoveDraft");await WaitUntil(()=>apply.IsEnabled,"Move3D preview ready");
+            if((apply.Content as string)!=EditorLocalization.Get("LocalAiApplyMove3D")||!ReferenceEquals(current,scene)||applies!=0||
+                Find<TextBox>("LocalAiAnswer").Text!=EditorLocalization.Format("LocalAiMove3DPreview",old.Position.X,old.Position.Y,old.Position.Z,draft.Position.X,draft.Position.Y,draft.Position.Z))
+                throw new Exception("Move3D exact preview or premature apply");
+            using(var doc=JsonDocument.Parse(handler.LastBody!))
+                if(doc.RootElement.GetProperty("messages")[0].GetProperty("content").GetString()!=LocalAiMove3DDraft.SystemPrompt||doc.RootElement.TryGetProperty("tools",out _))
+                    throw new Exception("Move3D model scope");
+            focus.SelectedIndex=0;await WaitUntil(()=>!move.IsEnabled&&!apply.IsEnabled&&string.IsNullOrEmpty(Find<TextBox>("LocalAiAnswer").Text),"Move3D stale cleared");
+            focus.SelectedItem=focus.Items.OfType<LocalAiFocusChoice>().Single(x=>x.Id==old.Id);
+            await WaitUntil(()=>move.IsEnabled,"Move3D focus again");
+            Click("LocalAiMoveDraft");await WaitUntil(()=>apply.IsEnabled,"Move3D draft again");Click("LocalAiApplyPosition");
+            await WaitUntil(()=>!window.IsVisible,"Move3D confirmed");
+            if(applies!=1||!ScenePrimitives3D.Read(current).SequenceEqual(ScenePrimitives3D.Read(moved)))throw new Exception("Move3D callback");
+        }
+        finally{window.Close();}
+        var ollama=new OllamaFixture{Answer=JsonSerializer.Serialize(new{model="qwen3.5:9b",done=true,done_reason="stop",message=new{role="assistant",content=valid}})};
+        using var native=new LocalAiClient(ollama);
+        var model=(await native.DiscoverModelsAsync(LocalAiProvider.Ollama,11434,CancellationToken.None)).Single(x=>x.Id=="qwen3.5:9b");
+        var reply=await native.AskAsync(model,"Позиция XYZ",context,CancellationToken.None,LocalAiRequestKind.Move3D);
+        if(!LocalAiMove3DDraft.TryParse(reply,context,out var other)||other!=draft)throw new Exception("Ollama move3D");
+        int chats=ollama.Chats;
+        await Expect(LocalAiFailure.InvalidQuestion,()=>native.AskAsync(model,"Позиция XYZ",null,CancellationToken.None,LocalAiRequestKind.Move3D));
+        if(ollama.Chats!=chats)throw new Exception("Move3D request without focus");
+    }
+
     /// <summary>Both fixed API modes, real group preview, and explicit atomic confirmation.</summary>
     private static async Task VerifyLayout3DDraftAsync(ForgeSceneManifest scene)
     {
@@ -1199,6 +1272,18 @@ public partial class MainWindow
             if(!ReferenceEquals(host._currentScene,after3D)||!host._history.CanRedo)throw new Exception("3D layout single Undo");
             host.MoveHistory(true);
             if(!ScenePrimitives3D.Read(host._currentScene!).TakeLast(2).Select(x=>x.Id).SequenceEqual(groupIds)||host._history.CanRedo)throw new Exception("3D layout stable Redo");
+            var afterGroup=host._currentScene!;
+            var target=ScenePrimitives3D.Read(afterGroup)[0];
+            var move=LocalAiMove3DProposal.Create(afterGroup,LocalAiContext.FocusChoices(afterGroup,null).Single(x=>x.Id==target.Id),new(target.Position,new(3,4,5)))!;
+            host._hiddenObjects.Add(target.Id);
+            if(host.ApplyLocalAiMove3D(project,move))throw new Exception("Move3D hidden protection");
+            host._hiddenObjects.Clear();
+            if(!host.ApplyLocalAiMove3D(project,move)||host.ApplyLocalAiMove3D(project,move)||ScenePrimitives3D.Read(host._currentScene!)[0]!=(target with{Position=new(3,4,5)}))
+                throw new Exception("Move3D trusted host");
+            host.MoveHistory(false);
+            if(!ReferenceEquals(host._currentScene,afterGroup)||!host._history.CanRedo)throw new Exception("Move3D single Undo");
+            host.MoveHistory(true);
+            if(ScenePrimitives3D.Read(host._currentScene!)[0].Position!=new Vector3(3,4,5)||host._history.CanRedo)throw new Exception("Move3D stable Redo");
         }
         finally{host._currentProject=null;host._currentScene=null;host.Close();}
     }
