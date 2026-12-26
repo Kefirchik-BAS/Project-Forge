@@ -49,7 +49,11 @@ public sealed partial class ProjectService
     internal Task<ForgeProjectManifest> Create3DCharacterLabAsync(string parentDirectory,string projectName)=>
         CreateCoreAsync(parentDirectory,projectName,BuiltInProjectKind.Character3D);
 
-    private enum BuiltInProjectKind { Empty, Geometry3D, Physics3D, Ray3D, Sphere3D, Contact3D, Character3D }
+    /// <summary>Create an independent no-physics 3D visual graph decoration template.</summary>
+    internal Task<ForgeProjectManifest> Create3DGraphDecorAsync(string parentDirectory,string projectName)=>
+        CreateCoreAsync(parentDirectory,projectName,BuiltInProjectKind.GraphDecor3D);
+
+    private enum BuiltInProjectKind { Empty, Geometry3D, Physics3D, Ray3D, Sphere3D, Contact3D, Character3D, GraphDecor3D }
 
     /// <summary>Stage an independent built-in project before publishing its directory.</summary>
     private async Task<ForgeProjectManifest> CreateCoreAsync(string parentDirectory, string projectName, BuiltInProjectKind kind)
@@ -104,6 +108,7 @@ public sealed partial class ProjectService
                 BuiltInProjectKind.Sphere3D => await Build3DSphereLabAsync(stagingDirectory,project,scene),
                 BuiltInProjectKind.Contact3D => await Build3DContactLabAsync(stagingDirectory,project,scene),
                 BuiltInProjectKind.Character3D => await Build3DCharacterLabAsync(stagingDirectory,project,scene),
+                BuiltInProjectKind.GraphDecor3D => await Build3DGraphDecorAsync(stagingDirectory,project,scene),
                 _ => scene
             };
             await WriteJsonAtomicallyAsync(Path.Combine(stagingDirectory, "Project.forgeproj"), project);
