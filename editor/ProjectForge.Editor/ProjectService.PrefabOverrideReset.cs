@@ -27,6 +27,7 @@ public sealed partial class ProjectService
             .ConfigureAwait(false))[plan.Source.PrefabId];
         if (Convert.ToHexStringLower(SHA256.HashData(current.Bytes)) != plan.Revision)
             throw new InvalidDataException("Prefab source changed after preview.");
-        return PrefabInstanceRules.ResetLocalOverrides(plan.Entity, current.Manifest, selected);
+        var result = PrefabInstanceRules.ResetLocalOverrides(plan.Entity, current.Manifest, selected);
+        return selected.Contains("visual") ? SceneMaterials.ResolvePrefabEntity(result, project.Materials) : result;
     }
 }
