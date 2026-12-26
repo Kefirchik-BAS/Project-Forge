@@ -19,14 +19,14 @@ public partial class MainWindow
         }
         PrefabFilesList.ItemsSource = files;
         PrefabFilesList.SelectedItem = files.FirstOrDefault(file => file == selected);
-        InsertPrefabButton.IsEnabled = InsertLinkedPrefabButton.IsEnabled = PrefabFilesList.SelectedItem is string;
+        InsertPrefabButton.IsEnabled = InsertLinkedPrefabButton.IsEnabled = RestorePrefabBackupButton.IsEnabled = PrefabFilesList.SelectedItem is string;
         RefreshPrefabReplacementAction();
     }
 
     /// <summary>Enables insertion only if a template was selected.</summary>
     private void OnPrefabSelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
-        InsertPrefabButton.IsEnabled = InsertLinkedPrefabButton.IsEnabled = PrefabFilesList.SelectedItem is string;
+        InsertPrefabButton.IsEnabled = InsertLinkedPrefabButton.IsEnabled = RestorePrefabBackupButton.IsEnabled = PrefabFilesList.SelectedItem is string;
         RefreshPrefabReplacementAction();
     }
 
