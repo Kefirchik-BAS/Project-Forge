@@ -152,6 +152,13 @@ public static class GraphNodeTypes
     public const string ReadTransform2D = "forge.transform2d.read_int";
     public const string ReadPosition3D = "forge.transform3d.read_position_int";
     public const string SetPosition3D = "forge.transform3d.set_position";
+    public const string Translate3D = "forge.transform3d.translate";
+
+    /// <summary>Both 3D position commands share the same ownership restriction.</summary>
+    public static bool IsPosition3DCommand(string type) => type is SetPosition3D or Translate3D;
+
+    /// <summary>Signed displacement in tenths of metres; a zero vector does not move an object.</summary>
+    public static bool ValidTranslation3D(int x,int y,int z) => ValidPosition3D(x,y,z)&&(x!=0||y!=0||z!=0);
 
     /// <summary>Absolute signed coordinates in tenths of metres within the authored ±100 m bounds.</summary>
     public static bool ValidPosition3D(int x,int y,int z) =>
@@ -248,7 +255,7 @@ public static class GraphNodeTypes
         return type switch
         {
             Start or TriggerEnter or TriggerExit or ContactEnter or ContactExit or SensorEnter or SensorExit or Timer or KeyDown or KeyUp or UiClick or MovementStart or MovementStop => [Output("out")],
-            Message or MessageInt or ClearMessage or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or PlayerSpeed or ApplyImpulse2D or SetVelocity2D or SetAngularVelocity2D or ApplyAngularImpulse2D or BreakJoint2D or CreateJoint2D or Win or Lose or ChangeScene or SetVisible or SetOpacity or SetMirror or SetTint or SetColor3D or SetVisible3D or SetVelocity3D or SetAngularVelocity3D or ApplyImpulse3D or ApplyAngularImpulse3D or ParticleBurst or SetLightIntensity or SetAmbientLight or SetPosition2D or SetRotation2D or Translate2D or Rotate2D or SetScale2D or ReadTransform2D or ReadPosition3D or SetPosition3D or ReadLinearSpeed3D or ReadAngularSpeed3D or ReadSphereCount3D or ControlAnimation or SelectAnimation or SetHudVisible or StoreSessionInt or LoadSessionInt or ReadGameInt or PlayAudio or StopAudio or SetAudioVolume or FollowCamera or ZoomCamera or ResetCamera => [Input(), Output("out")],
+            Message or MessageInt or ClearMessage or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or PlayerSpeed or ApplyImpulse2D or SetVelocity2D or SetAngularVelocity2D or ApplyAngularImpulse2D or BreakJoint2D or CreateJoint2D or Win or Lose or ChangeScene or SetVisible or SetOpacity or SetMirror or SetTint or SetColor3D or SetVisible3D or SetVelocity3D or SetAngularVelocity3D or ApplyImpulse3D or ApplyAngularImpulse3D or ParticleBurst or SetLightIntensity or SetAmbientLight or SetPosition2D or SetRotation2D or Translate2D or Rotate2D or SetScale2D or ReadTransform2D or ReadPosition3D or SetPosition3D or Translate3D or ReadLinearSpeed3D or ReadAngularSpeed3D or ReadSphereCount3D or ControlAnimation or SelectAnimation or SetHudVisible or StoreSessionInt or LoadSessionInt or ReadGameInt or PlayAudio or StopAudio or SetAudioVolume or FollowCamera or ZoomCamera or ResetCamera => [Input(), Output("out")],
             BranchIntGe or BranchIntGt or BranchIntLe or BranchIntLt or BranchIntEq or BranchIntNe or BranchRay2D or BranchRay3D or BranchLastContact3D or BranchGround3D or BranchSphere3D or BranchArea2D or BranchJointLength2D or BranchBodySpeed2D or BranchLinearSpeed3D or BranchAngularSpeed3D => [Input(), Output("true"), Output("false")],
             End => [Input()],
             _ => throw new ArgumentOutOfRangeException(nameof(type))
@@ -256,7 +263,7 @@ public static class GraphNodeTypes
     }
 }
 
-internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible, StoreSessionInt, LoadSessionInt, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ReadGameInt, ControlAnimation, SelectAnimation, PlayerSpeed, ApplyImpulse2D, SetOpacity, SetLightIntensity, SetAmbientLight, BranchRay, BranchRay3D, BranchArea, BranchJointLength, BreakJoint, CreateJoint, SetVelocity2D, BranchBodySpeed, SetAngularVelocity2D, ApplyAngularImpulse2D, SetPosition2D, SetRotation2D, Translate2D, Rotate2D, SetScale2D, ReadTransform2D, SetMirror, ParticleBurst, SetTint, SetColor3D, SetVisible3D, SetVelocity3D, SetAngularVelocity3D, ApplyImpulse3D, ApplyAngularImpulse3D, BranchLinearSpeed3D, BranchAngularSpeed3D, ReadLinearSpeed3D, ReadAngularSpeed3D, BranchSphere3D, ReadSphereCount3D, BranchLastContact3D, BranchGround3D, ReadPosition3D, SetPosition3D }
+internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible, StoreSessionInt, LoadSessionInt, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ReadGameInt, ControlAnimation, SelectAnimation, PlayerSpeed, ApplyImpulse2D, SetOpacity, SetLightIntensity, SetAmbientLight, BranchRay, BranchRay3D, BranchArea, BranchJointLength, BreakJoint, CreateJoint, SetVelocity2D, BranchBodySpeed, SetAngularVelocity2D, ApplyAngularImpulse2D, SetPosition2D, SetRotation2D, Translate2D, Rotate2D, SetScale2D, ReadTransform2D, SetMirror, ParticleBurst, SetTint, SetColor3D, SetVisible3D, SetVelocity3D, SetAngularVelocity3D, ApplyImpulse3D, ApplyAngularImpulse3D, BranchLinearSpeed3D, BranchAngularSpeed3D, ReadLinearSpeed3D, ReadAngularSpeed3D, BranchSphere3D, ReadSphereCount3D, BranchLastContact3D, BranchGround3D, ReadPosition3D, SetPosition3D, Translate3D }
 internal readonly record struct Instruction(Guid Node, Op Code, int Next, int FalseNext, int Slot, int Value, string? Message, Guid Target = default, int OperandSlot = -1, bool LoopAudio = false, Guid SecondaryTarget = default, int SecondaryValue = 0, bool IncludeRaySensors = false, int AreaHalfWidth = 0, int AreaHalfHeight = 0, GraphJointCreation? JointCreation = null, int SecondaryOperandSlot = -1, int TertiaryValue = 0);
 internal readonly record struct TimerEntry(Guid Node, int Instruction, int IntervalTicks, bool Repeat);
 
@@ -503,6 +510,7 @@ public static class GraphCompiler
                 GraphNodeTypes.ReadTransform2D => Op.ReadTransform2D,
                 GraphNodeTypes.ReadPosition3D => Op.ReadPosition3D,
                 GraphNodeTypes.SetPosition3D => Op.SetPosition3D,
+                GraphNodeTypes.Translate3D => Op.Translate3D,
                 GraphNodeTypes.ControlAnimation => Op.ControlAnimation,
                 GraphNodeTypes.SelectAnimation => Op.SelectAnimation,
                 GraphNodeTypes.SetHudVisible => Op.SetHudVisible,
@@ -859,7 +867,7 @@ public static class GraphCompiler
                     firstVariable ? null : value, !pair || secondVariable ? null : secondaryValue))
                     throw Error("GRAPH_TYPE", node.Id, "Transform constant is outside its authored range or a zero relative shift.");
             }
-            else if(op==Op.SetPosition3D)
+            else if(op is Op.SetPosition3D or Op.Translate3D)
             {
                 Exact(node,"object_3d_id","x_tenths","y_tenths","z_tenths");
                 target=Identity(node,"object_3d_id");
@@ -869,8 +877,8 @@ public static class GraphCompiler
                     (dynamicBodies3D is not null&&dynamicBodies3D.Contains(target)))
                     throw Error("GRAPH_REFERENCE",node.Id,"Position command requires an enabled 3D object without physics or movement controller.");
                 value=IntValue(node,"x_tenths");secondaryValue=IntValue(node,"y_tenths");tertiaryValue=IntValue(node,"z_tenths");
-                if(!GraphNodeTypes.ValidPosition3D(value,secondaryValue,tertiaryValue))
-                    throw Error("GRAPH_TYPE",node.Id,"3D position coordinates must be within ±1000 tenths of metres.");
+                if(op==Op.Translate3D?!GraphNodeTypes.ValidTranslation3D(value,secondaryValue,tertiaryValue):!GraphNodeTypes.ValidPosition3D(value,secondaryValue,tertiaryValue))
+                    throw Error("GRAPH_TYPE",node.Id,"3D position or displacement must be within ±1000 tenths of metres; relative displacement cannot be zero.");
             }
             else if (GraphNodeTypes.IsMotion3D(node.NodeTypeId))
             {
