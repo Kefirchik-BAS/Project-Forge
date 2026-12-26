@@ -4920,6 +4920,52 @@ public partial class MainWindow
         if (_inspectorTransformClipboard is not null || TransformPasteButton.IsEnabled || BuildInspectorTransformMenu(false) is not null)
             throw new Exception("Transform buffer crossed project boundaries");
         if (!await SaveCurrentAsync()) throw new Exception("Other project save");
+        // A separate fixture in a new project exercises numeric expressions through the real Apply button.
+        Guid expressionId = _selectedEntityId!.Value;
+        var precise = new ForgeTransform2D(123.456789, 0.123456, -17.234567, 1.25, 0.7654321);
+        SetPose(precise);
+        if (!await SaveCurrentAsync()) throw new Exception("Expression fixture save");
+        ResetHistory();
+        RefreshHierarchy(expressionId);
+        var expressionBaseline = _currentScene;
+        if (TransformScaleYInput.Text != "0.7654321") throw new Exception("Inspector truncated unedited numeric precision");
+        TransformXInput.Text = "+=(2+3)*4";
+        TransformYInput.Text = "-(2+3)*4";
+        TransformRotationInput.Text = "90/2";
+        TransformScaleXInput.Text = "*=1,5";
+        ApplyTransformButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var calculated = precise with { PositionX = precise.PositionX + 20, PositionY = -20, RotationDegrees = 45, ScaleX = 1.875 };
+        if (Pose(expressionId) != calculated || TransformScaleYInput.Text != "0.7654321" ||
+            TransformXInput.Text != calculated.PositionX.ToString("R", CultureInfo.InvariantCulture))
+            throw new Exception("Numeric expressions were not evaluated atomically or lost precision");
+        MoveHistory(false);
+        if (!ReferenceEquals(expressionBaseline, _currentScene) || UndoMenu.IsEnabled || Pose(expressionId) != precise)
+            throw new Exception("Numeric expression undo grouping");
+        MoveHistory(true);
+        var evaluated = _currentScene;
+        TransformXInput.Text = "-=100";
+        TransformScaleXInput.Text = "1/0";
+        ApplyTransformButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (!ReferenceEquals(evaluated, _currentScene)) throw new Exception("Partial invalid expression edit");
+        RefreshHierarchy(expressionId);
+        TransformXInput.Text = "9999+2";
+        ApplyTransformButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (!ReferenceEquals(evaluated, _currentScene)) throw new Exception("Expression exceeded authored position bounds");
+        RefreshHierarchy(expressionId);
+        TransformScaleXInput.Text = "*=10";
+        ApplyTransformButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (!ReferenceEquals(evaluated, _currentScene)) throw new Exception("Expression exceeded authored scale bounds");
+        RefreshHierarchy(expressionId);
+        TransformXInput.Text = "+=0";
+        ApplyTransformButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (!ReferenceEquals(evaluated, _currentScene) || TransformXInput.Text != calculated.PositionX.ToString("R", CultureInfo.InvariantCulture))
+            throw new Exception("No-op expression should normalize display without editing");
+        MoveHistory(false);
+        if (!ReferenceEquals(expressionBaseline, _currentScene) || UndoMenu.IsEnabled) throw new Exception("Invalid or no-op expression recorded history");
+        MoveHistory(true);
+        if (Pose(expressionId) != calculated || !await SaveCurrentAsync()) throw new Exception("Expression redo/save");
+        await ShowProjectAsync(other);
+        if (Pose(expressionId) != calculated) throw new Exception("Calculated numbers did not persist");
     }
 
     /// <summary>Verify the real favorite editor, intersecting filters, optional cards and unchanged scene/history.</summary>

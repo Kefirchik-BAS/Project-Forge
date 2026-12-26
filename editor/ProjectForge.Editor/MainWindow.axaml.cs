@@ -753,8 +753,8 @@ public partial class MainWindow : Window
     /// </summary>
     private void OnApplyTransformClick(object? sender, RoutedEventArgs e)
     {
-        if (!TryInspectorTransformTarget(true, out _, out _, out var identity)) return;
-        if (!TryReadTransformInputs(out var transform))
+        if (!TryInspectorTransformTarget(true, out _, out var entity, out var identity)) return;
+        if (!TryReadTransformInputs(ForgeSceneTransform2D.Read(entity), out var transform))
         {
             SetStatus(EditorLocalization.Get("InspectorTransformInvalid"));
             return;
@@ -1265,16 +1265,16 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Parses the inspector values using invariant decimal notation and enforces safe transform bounds.
+    /// Parses all expressions against the same authored transform and enforces safe transform bounds before any edit.
     /// </summary>
-    private bool TryReadTransformInputs(out ForgeTransform2D transform)
+    private bool TryReadTransformInputs(ForgeTransform2D current, out ForgeTransform2D transform)
     {
         transform = ForgeTransform2D.Default;
-        if (!double.TryParse(TransformXInput.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) ||
-            !double.TryParse(TransformYInput.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var y) ||
-            !double.TryParse(TransformRotationInput.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var rotation) ||
-            !double.TryParse(TransformScaleXInput.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var scaleX) ||
-            !double.TryParse(TransformScaleYInput.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var scaleY))
+        if (!InspectorNumberExpression.TryEvaluate(TransformXInput.Text, current.PositionX, out var x) ||
+            !InspectorNumberExpression.TryEvaluate(TransformYInput.Text, current.PositionY, out var y) ||
+            !InspectorNumberExpression.TryEvaluate(TransformRotationInput.Text, current.RotationDegrees, out var rotation) ||
+            !InspectorNumberExpression.TryEvaluate(TransformScaleXInput.Text, current.ScaleX, out var scaleX) ||
+            !InspectorNumberExpression.TryEvaluate(TransformScaleYInput.Text, current.ScaleY, out var scaleY))
         {
             return false;
         }
@@ -1288,11 +1288,11 @@ public partial class MainWindow : Window
     /// </summary>
     private void UpdateTransformInspector(ForgeTransform2D transform)
     {
-        TransformXInput.Text = transform.PositionX.ToString("0.##", CultureInfo.InvariantCulture);
-        TransformYInput.Text = transform.PositionY.ToString("0.##", CultureInfo.InvariantCulture);
-        TransformRotationInput.Text = transform.RotationDegrees.ToString("0.##", CultureInfo.InvariantCulture);
-        TransformScaleXInput.Text = transform.ScaleX.ToString("0.##", CultureInfo.InvariantCulture);
-        TransformScaleYInput.Text = transform.ScaleY.ToString("0.##", CultureInfo.InvariantCulture);
+        TransformXInput.Text = transform.PositionX.ToString("R", CultureInfo.InvariantCulture);
+        TransformYInput.Text = transform.PositionY.ToString("R", CultureInfo.InvariantCulture);
+        TransformRotationInput.Text = transform.RotationDegrees.ToString("R", CultureInfo.InvariantCulture);
+        TransformScaleXInput.Text = transform.ScaleX.ToString("R", CultureInfo.InvariantCulture);
+        TransformScaleYInput.Text = transform.ScaleY.ToString("R", CultureInfo.InvariantCulture);
         SetTransformInspectorEnabled(true);
     }
 

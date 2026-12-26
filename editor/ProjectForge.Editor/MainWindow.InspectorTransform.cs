@@ -74,7 +74,12 @@ public partial class MainWindow
         var current = ForgeSceneTransform2D.Read(entity);
         var next = WithInspectorTransformPart(current, values, part);
         if (!IsInspectorTransformValid(next)) { SetStatus(EditorLocalization.Get("InspectorTransformInvalid")); return; }
-        if (next == current) { SetStatus(EditorLocalization.Get("InspectorTransformUnchanged")); return; }
+        if (next == current)
+        {
+            UpdateTransformInspector(current);
+            SetStatus(EditorLocalization.Get("InspectorTransformUnchanged"));
+            return;
+        }
         var replacement = ForgeSceneTransform2D.Write(entity, next);
         RememberScene();
         _currentScene = scene with { Entities = scene.Entities.Select(item => item.Id == entity.Id ? replacement : item).ToArray() };
