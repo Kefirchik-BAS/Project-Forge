@@ -11,7 +11,7 @@ internal sealed class SceneGraphDraft
         GraphNodeTypes.Start, GraphNodeTypes.MovementStart, GraphNodeTypes.MovementStop, GraphNodeTypes.TriggerEnter, GraphNodeTypes.Message, GraphNodeTypes.MessageInt, GraphNodeTypes.ClearMessage, GraphNodeTypes.SetInt,
         GraphNodeTypes.AddInt, GraphNodeTypes.SubtractInt, GraphNodeTypes.MultiplyInt, GraphNodeTypes.DivideInt, GraphNodeTypes.ModuloInt,
         GraphNodeTypes.BranchIntGe, GraphNodeTypes.BranchIntGt, GraphNodeTypes.BranchIntLe, GraphNodeTypes.BranchIntLt,
-        GraphNodeTypes.BranchIntEq, GraphNodeTypes.BranchIntNe, GraphNodeTypes.BranchRay2D, GraphNodeTypes.BranchRay3D, GraphNodeTypes.BranchSphere3D, GraphNodeTypes.ReadSphereCount3D, GraphNodeTypes.BranchArea2D, GraphNodeTypes.BranchJointLength2D, GraphNodeTypes.BranchBodySpeed2D, GraphNodeTypes.BranchLinearSpeed3D, GraphNodeTypes.BranchAngularSpeed3D, GraphNodeTypes.ReadLinearSpeed3D, GraphNodeTypes.ReadAngularSpeed3D, GraphNodeTypes.BreakJoint2D, GraphNodeTypes.CreateJoint2D, GraphNodeTypes.End,
+        GraphNodeTypes.BranchIntEq, GraphNodeTypes.BranchIntNe, GraphNodeTypes.BranchRay2D, GraphNodeTypes.BranchRay3D, GraphNodeTypes.BranchLastContact3D, GraphNodeTypes.BranchSphere3D, GraphNodeTypes.ReadSphereCount3D, GraphNodeTypes.BranchArea2D, GraphNodeTypes.BranchJointLength2D, GraphNodeTypes.BranchBodySpeed2D, GraphNodeTypes.BranchLinearSpeed3D, GraphNodeTypes.BranchAngularSpeed3D, GraphNodeTypes.ReadLinearSpeed3D, GraphNodeTypes.ReadAngularSpeed3D, GraphNodeTypes.BreakJoint2D, GraphNodeTypes.CreateJoint2D, GraphNodeTypes.End,
         GraphNodeTypes.ChangeHealth, GraphNodeTypes.PlayerSpeed, GraphNodeTypes.ApplyImpulse2D, GraphNodeTypes.SetVelocity2D, GraphNodeTypes.SetAngularVelocity2D, GraphNodeTypes.ApplyAngularImpulse2D, GraphNodeTypes.ReadGameInt, GraphNodeTypes.Win, GraphNodeTypes.Lose, GraphNodeTypes.TriggerExit, GraphNodeTypes.Timer, GraphNodeTypes.ChangeScene, GraphNodeTypes.KeyDown, GraphNodeTypes.KeyUp, GraphNodeTypes.SetVisible, GraphNodeTypes.SetOpacity, GraphNodeTypes.SetMirror, GraphNodeTypes.SetTint, GraphNodeTypes.SetColor3D, GraphNodeTypes.SetVisible3D, GraphNodeTypes.SetVelocity3D, GraphNodeTypes.SetAngularVelocity3D, GraphNodeTypes.ApplyImpulse3D, GraphNodeTypes.ApplyAngularImpulse3D, GraphNodeTypes.ParticleBurst, GraphNodeTypes.SetLightIntensity, GraphNodeTypes.SetAmbientLight, GraphNodeTypes.SetPosition2D, GraphNodeTypes.SetRotation2D, GraphNodeTypes.Translate2D, GraphNodeTypes.Rotate2D, GraphNodeTypes.SetScale2D, GraphNodeTypes.ReadTransform2D, GraphNodeTypes.UiClick, GraphNodeTypes.SetHudVisible, GraphNodeTypes.StoreSessionInt, GraphNodeTypes.LoadSessionInt, GraphNodeTypes.PlayAudio, GraphNodeTypes.StopAudio, GraphNodeTypes.SetAudioVolume,
         GraphNodeTypes.FollowCamera, GraphNodeTypes.ZoomCamera, GraphNodeTypes.ResetCamera, GraphNodeTypes.ControlAnimation, GraphNodeTypes.SelectAnimation, GraphNodeTypes.ContactEnter, GraphNodeTypes.ContactExit, GraphNodeTypes.SensorEnter, GraphNodeTypes.SensorExit
     ];
@@ -28,6 +28,7 @@ internal sealed class SceneGraphDraft
     private readonly HashSet<Guid> _sceneEmitters;
     private readonly HashSet<Guid> _sceneObjects3D;
     private readonly HashSet<Guid> _dynamicBodies3D;
+    private readonly HashSet<Guid> _physicalBodies3D;
     private readonly HashSet<Guid> _solidBodies;
     private readonly IReadOnlyDictionary<Guid, IReadOnlySet<Guid>> _animationClips;
     private readonly EditHistory<GraphDocument> _history = new();
@@ -36,7 +37,7 @@ internal sealed class SceneGraphDraft
     internal bool CanRedo => _history.CanRedo;
 
     /// <summary>Rejects unsupported source versions without changing their files. Known incomplete graphs can be repaired.</summary>
-    internal SceneGraphDraft(GraphDocument document, HashSet<Guid> triggers, HashSet<Guid>? sceneTargets = null, HashSet<Guid>? sceneEntities = null, HashSet<Guid>? sceneButtons = null, HashSet<Guid>? hudElements = null, HashSet<Guid>? sceneAnimations = null, IReadOnlyDictionary<Guid, IReadOnlySet<Guid>>? animationClips = null, HashSet<Guid>? dynamicBodies = null, HashSet<Guid>? solidBodies = null, HashSet<Guid>? angularBodies = null, HashSet<Guid>? transformTargets = null, HashSet<Guid>? sceneLights = null, HashSet<Guid>? sceneEmitters = null, HashSet<Guid>? sceneObjects3D = null, HashSet<Guid>? dynamicBodies3D = null)
+    internal SceneGraphDraft(GraphDocument document, HashSet<Guid> triggers, HashSet<Guid>? sceneTargets = null, HashSet<Guid>? sceneEntities = null, HashSet<Guid>? sceneButtons = null, HashSet<Guid>? hudElements = null, HashSet<Guid>? sceneAnimations = null, IReadOnlyDictionary<Guid, IReadOnlySet<Guid>>? animationClips = null, HashSet<Guid>? dynamicBodies = null, HashSet<Guid>? solidBodies = null, HashSet<Guid>? angularBodies = null, HashSet<Guid>? transformTargets = null, HashSet<Guid>? sceneLights = null, HashSet<Guid>? sceneEmitters = null, HashSet<Guid>? sceneObjects3D = null, HashSet<Guid>? dynamicBodies3D = null, HashSet<Guid>? physicalBodies3D = null)
     {
         if (document.Format != "forge-graph" || document.SchemaVersion != 1 || document.GraphId == Guid.Empty ||
             document.Nodes is null || document.Nodes.Length > GraphCompiler.MaxNodes ||
@@ -67,18 +68,19 @@ internal sealed class SceneGraphDraft
         _sceneEmitters = sceneEmitters ?? [];
         _sceneObjects3D = sceneObjects3D ?? [];
         _dynamicBodies3D = dynamicBodies3D ?? [];
+        _physicalBodies3D = physicalBodies3D ?? [];
         _solidBodies = solidBodies ?? [];
     }
 
     /// <summary>Creates a complete, runnable first draft with a start event and a visible message.</summary>
-    internal static SceneGraphDraft Create(string name, HashSet<Guid> triggers, HashSet<Guid>? sceneTargets = null, HashSet<Guid>? sceneEntities = null, HashSet<Guid>? sceneButtons = null, HashSet<Guid>? hudElements = null, HashSet<Guid>? sceneAnimations = null, IReadOnlyDictionary<Guid, IReadOnlySet<Guid>>? animationClips = null, HashSet<Guid>? dynamicBodies = null, HashSet<Guid>? solidBodies = null, HashSet<Guid>? angularBodies = null, HashSet<Guid>? transformTargets = null, HashSet<Guid>? sceneLights = null, HashSet<Guid>? sceneEmitters = null, HashSet<Guid>? sceneObjects3D = null, HashSet<Guid>? dynamicBodies3D = null)
+    internal static SceneGraphDraft Create(string name, HashSet<Guid> triggers, HashSet<Guid>? sceneTargets = null, HashSet<Guid>? sceneEntities = null, HashSet<Guid>? sceneButtons = null, HashSet<Guid>? hudElements = null, HashSet<Guid>? sceneAnimations = null, IReadOnlyDictionary<Guid, IReadOnlySet<Guid>>? animationClips = null, HashSet<Guid>? dynamicBodies = null, HashSet<Guid>? solidBodies = null, HashSet<Guid>? angularBodies = null, HashSet<Guid>? transformTargets = null, HashSet<Guid>? sceneLights = null, HashSet<Guid>? sceneEmitters = null, HashSet<Guid>? sceneObjects3D = null, HashSet<Guid>? dynamicBodies3D = null, HashSet<Guid>? physicalBodies3D = null)
     {
         var label = string.IsNullOrWhiteSpace(name) ? "Logic" : name[..Math.Min(name.Length, 120)];
         var draft = new SceneGraphDraft(new GraphDocument
         {
             Format = "forge-graph", SchemaVersion = 1, GraphId = Guid.NewGuid(), Name = label,
             Variables = [], Functions = [], Events = [], Nodes = [], Connections = [], ExposedParameters = []
-        }, triggers, sceneTargets, sceneEntities, sceneButtons, hudElements, sceneAnimations, animationClips, dynamicBodies, solidBodies, angularBodies, transformTargets, sceneLights, sceneEmitters, sceneObjects3D, dynamicBodies3D);
+        }, triggers, sceneTargets, sceneEntities, sceneButtons, hudElements, sceneAnimations, animationClips, dynamicBodies, solidBodies, angularBodies, transformTargets, sceneLights, sceneEmitters, sceneObjects3D, dynamicBodies3D, physicalBodies3D);
         var start = draft.AddNode(GraphNodeTypes.Start, 40, 50);
         var message = draft.AddNode(GraphNodeTypes.Message, 276, 50);
         var end = draft.AddNode(GraphNodeTypes.End, 512, 50);
@@ -97,7 +99,7 @@ internal sealed class SceneGraphDraft
 
     internal void Undo(bool redo) => Document = _history.Move(Document, redo);
     internal GraphNode? Find(Guid id) => Document.Nodes.FirstOrDefault(n => n.Id == id);
-    internal CompiledGraph Compile() => GraphCompiler.Compile(Document, _triggers, _sceneTargets, _sceneEntities, _sceneButtons, _hudElements, _sceneAnimations, _animationClips, _dynamicBodies, _solidBodies, _angularBodies, _transformTargets, _sceneLights, _sceneEmitters, _sceneObjects3D, _dynamicBodies3D);
+    internal CompiledGraph Compile() => GraphCompiler.Compile(Document, _triggers, _sceneTargets, _sceneEntities, _sceneButtons, _hudElements, _sceneAnimations, _animationClips, _dynamicBodies, _solidBodies, _angularBodies, _transformTargets, _sceneLights, _sceneEmitters, _sceneObjects3D, _dynamicBodies3D, _physicalBodies3D);
 
     /// <summary>Creates a bounded local Int32 declaration with a stable identity.</summary>
     internal Guid AddVariable(string name, int value)
@@ -228,6 +230,13 @@ internal sealed class SceneGraphDraft
             properties["from_3d_id"] = JsonSerializer.SerializeToElement(endpoints[0]);
             properties["to_3d_id"] = JsonSerializer.SerializeToElement(endpoints[1]);
             properties["mask"] = JsonSerializer.SerializeToElement(3);
+        }
+        else if(type==GraphNodeTypes.BranchLastContact3D)
+        {
+            var endpoints=_physicalBodies3D.OrderBy(id=>id).Take(2).ToArray();
+            if(endpoints.Length!=2)throw new InvalidOperationException(EditorLocalization.Get("GraphContact3DInvalid"));
+            properties["from_3d_id"]=JsonSerializer.SerializeToElement(endpoints[0]);
+            properties["to_3d_id"]=JsonSerializer.SerializeToElement(endpoints[1]);
         }
         else if (GraphNodeTypes.IsSphere3D(type))
         {
@@ -509,6 +518,13 @@ internal sealed class SceneGraphDraft
             properties["from_3d_id"] = JsonSerializer.SerializeToElement(from);
             properties["to_3d_id"] = JsonSerializer.SerializeToElement(to);
             properties["mask"] = JsonSerializer.SerializeToElement(value);
+        }
+        else if(node.NodeTypeId==GraphNodeTypes.BranchLastContact3D)
+        {
+            if(reference is not Guid from||otherEntity is not Guid to||from==to||!_physicalBodies3D.Contains(from)||!_physicalBodies3D.Contains(to))
+                throw new InvalidOperationException(EditorLocalization.Get("GraphContact3DInvalid"));
+            properties["from_3d_id"]=JsonSerializer.SerializeToElement(from);
+            properties["to_3d_id"]=JsonSerializer.SerializeToElement(to);
         }
         else if (GraphNodeTypes.IsSphere3D(node.NodeTypeId))
         {
@@ -792,7 +808,7 @@ internal sealed class SceneGraphDraft
         if (!CanAddCameraZone(trigger)) throw new InvalidOperationException(EditorLocalization.Get("GraphZoneUnavailable"));
         if (Document.Connections.Length + 4 > GraphCompiler.MaxNodes * 2)
             throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"));
-        var next = new SceneGraphDraft(Document, _triggers, _sceneTargets, _sceneEntities, _sceneButtons, _hudElements, _sceneAnimations, _animationClips, _dynamicBodies, _solidBodies, _angularBodies, _transformTargets, _sceneLights, _sceneEmitters, _sceneObjects3D, _dynamicBodies3D);
+        var next = new SceneGraphDraft(Document, _triggers, _sceneTargets, _sceneEntities, _sceneButtons, _hudElements, _sceneAnimations, _animationClips, _dynamicBodies, _solidBodies, _angularBodies, _transformTargets, _sceneLights, _sceneEmitters, _sceneObjects3D, _dynamicBodies3D, _physicalBodies3D);
         double y = 50;
         while (Document.Nodes.Any(n => n.Position.X is > -185 and < 785 && n.Position.Y > y - 160 && n.Position.Y < y + 340))
             y += 180;
@@ -937,7 +953,7 @@ internal sealed class SceneGraphDraft
     {
         if (recipe is < 0 or > 2 || text.Length is < 1 or > 280 || threshold is < 1 or > 1000000)
             throw new InvalidOperationException(EditorLocalization.Get("GraphRecipeInvalid"));
-        var next = new SceneGraphDraft(Document, _triggers, _sceneTargets, _sceneEntities, _sceneButtons, _hudElements, _sceneAnimations, _animationClips, _dynamicBodies, _solidBodies, _angularBodies, _transformTargets, _sceneLights, _sceneEmitters, _sceneObjects3D, _dynamicBodies3D);
+        var next = new SceneGraphDraft(Document, _triggers, _sceneTargets, _sceneEntities, _sceneButtons, _hudElements, _sceneAnimations, _animationClips, _dynamicBodies, _solidBodies, _angularBodies, _transformTargets, _sceneLights, _sceneEmitters, _sceneObjects3D, _dynamicBodies3D, _physicalBodies3D);
         double y = Document.Nodes.Length == 0 ? 50 : Document.Nodes.Max(n => n.Position.Y) + 190;
         if (y > 99800 || Document.Connections.Length + 5 > GraphCompiler.MaxNodes * 2)
             throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"));
@@ -978,7 +994,7 @@ internal sealed class SceneGraphDraft
         if (existing is not null) return existing.Id;
         if (Document.Connections.Length + 2 > GraphCompiler.MaxNodes * 2)
             throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"));
-        var next = new SceneGraphDraft(Document, _triggers, _sceneTargets, _sceneEntities, _sceneButtons, _hudElements, _sceneAnimations, _animationClips, _dynamicBodies, _solidBodies, _angularBodies, _transformTargets, _sceneLights, _sceneEmitters, _sceneObjects3D, _dynamicBodies3D);
+        var next = new SceneGraphDraft(Document, _triggers, _sceneTargets, _sceneEntities, _sceneButtons, _hudElements, _sceneAnimations, _animationClips, _dynamicBodies, _solidBodies, _angularBodies, _transformTargets, _sceneLights, _sceneEmitters, _sceneObjects3D, _dynamicBodies3D, _physicalBodies3D);
         double y = Document.Nodes.Length == 0 ? 50 : Document.Nodes.Max(n => n.Position.Y) + 180;
         if (y > 100000) throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"));
         var entry = next.AddNode(GraphNodeTypes.TriggerEnter, 40, y);

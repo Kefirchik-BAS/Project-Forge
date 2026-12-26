@@ -11,6 +11,121 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Verify closed procedural geometry, exact scene budget, editor actions and save/reopen.</summary>
+    private async Task VerifyScene3DBuiltInShapesAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateAsync(root.FullName,"Сфера и цилиндр");
+        var baseline=await _projectService.LoadMainSceneAsync(project);
+        var sphere=new ScenePrimitive3D(Guid.NewGuid(),"Сфера",true,"sphere",new(-1,0,0),Vector3.Zero,Vector3.One,0x6CE1E6);
+        var cylinder=new ScenePrimitive3D(Guid.NewGuid(),"Цилиндр",true,"cylinder",new(1,0,0),Vector3.Zero,Vector3.One,0xB8B8FF);
+        var disabled=sphere with{Id=Guid.NewGuid(),Enabled=false};
+        var hidden=cylinder with{Id=Guid.NewGuid(),RenderHidden=true};
+        var shapes=new[]{sphere,cylinder};
+        var local=ScenePrimitives3D.Triangles([sphere,cylinder,disabled,hidden]).ToArray();
+        if(local.Length!=SceneBuiltInMeshes.SphereTriangleCount+SceneBuiltInMeshes.CylinderTriangleCount||
+            local.Count(t=>t.Id==sphere.Id)!=224||local.Count(t=>t.Id==cylinder.Id)!=64||
+            local.Any(t=>Vector3.Cross(t.B-t.A,t.C-t.A).LengthSquared()<=1e-10f))
+            throw new Exception("Procedural triangle counts or degenerate faces");
+        foreach(var shape in shapes)
+        {
+            var triangles=local.Where(t=>t.Id==shape.Id).ToArray();
+            if(triangles.Any(t=>Vector3.Dot(Vector3.Cross(t.B-t.A,t.C-t.A),t.A+t.B+t.C-3*shape.Position)<=0))
+                throw new Exception("Procedural face winding");
+            var points=triangles.SelectMany(t=>new[]{t.A,t.B,t.C}).ToArray();
+            var min=points.Aggregate(Vector3.Min);var max=points.Aggregate(Vector3.Max);
+            if(Vector3.Distance(max-min,Vector3.One)>.001f)
+                throw new Exception("Procedural unit dimensions");
+        }
+        var batch=new SceneMeshBatch(shapes);
+        if(batch.Indices.Length!=local.Length*3||batch.Vertices.Length!=local.Length*3||
+            !ProjectMeshAssets.WithinBudget(Enumerable.Repeat(sphere,36),new Dictionary<string,ObjTriangle[]>())||
+            ProjectMeshAssets.WithinBudget(Enumerable.Repeat(sphere,37),new Dictionary<string,ObjTriangle[]>()))
+            throw new Exception("Procedural CPU/GPU geometry budget");
+        if(SceneBody3D.DefaultFor(sphere).Shape!="sphere"||SceneBody3D.DefaultFor(sphere).Radius!=.5f||
+            SceneBody3D.DefaultFor(cylinder).Shape!="cylinder"||SceneBody3D.DefaultFor(cylinder with{Scale=new(2,1,3)}).Radius!=1||
+            (sphere with{AssetPath="Assets/Meshes/invalid.obj"}).IsValid)
+            throw new Exception("Independent explicit collider or prohibited asset");
+        var priorProject=_currentProject;var priorScene=_currentScene;
+        _currentProject=project;_currentScene=baseline;
+        try
+        {
+            OnScene3DClick(this,new RoutedEventArgs());await Task.Delay(150);
+            var dialog=OwnedWindows.OfType<Scene3DWindow>().Single();
+            T Control<T>(string name) where T:Control=>dialog.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+            void Click(string name)=>Control<Button>(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var canvas=Control<Scene3DCanvas>("Scene3DPreview");
+            Click("Scene3DAddSphere");Click("Scene3DAddCylinder");await Task.Delay(50);
+            var added=canvas.Items.ToArray();
+            if(added.Length!=2||added[0].Kind!="sphere"||added[1].Kind!="cylinder"||canvas.Selected!=added[1].Id)
+                throw new Exception("New primitive actions or selection");
+            Click("Scene3DUndo");await Task.Delay(40);
+            if(canvas.Items.Length!=1||canvas.Items[0].Id!=added[0].Id)
+                throw new Exception("Primitive undo");
+            Click("Scene3DRedo");await Task.Delay(40);
+            if(!canvas.Items.SequenceEqual(added))throw new Exception("Primitive redo changed IDs");
+            Control<TextBox>("Scene3DSearch").Text="cylinder";await Task.Delay(40);
+            if(Control<ListBox>("Scene3DObjects").Items.Count!=1)throw new Exception("Primitive raw-kind search");
+            // The new modes are appended, preserving the existing five indexes.
+            var bodyMode=Control<ComboBox>("Scene3DBodyMode");
+            bodyMode.SelectedIndex=5;await Task.Delay(40);
+            if(canvas.Items[1].Body is not {Shape:"cylinder",Motion:"static"}||
+                !Control<Button>("Scene3DApply").IsEnabled)throw new Exception("Static cylinder inspector mode");
+            bodyMode.SelectedIndex=6;await Task.Delay(40);
+            if(canvas.Items[1].Body is not {Shape:"cylinder",Motion:"dynamic"})
+                throw new Exception("Dynamic cylinder inspector mode");
+            var radius=Control<TextBox>("Scene3DBodyNumber3");
+            radius.Text="0";await Task.Delay(40);
+            if(Control<Button>("Scene3DApply").IsEnabled)throw new Exception("Zero cylinder radius accepted");
+            radius.Text="0.5";await Task.Delay(40);
+            if(!Control<Button>("Scene3DApply").IsEnabled)throw new Exception("Valid cylinder edit rejected");
+            bodyMode.SelectedIndex=0;await Task.Delay(40);
+            Click("Scene3DApply");await Task.Delay(100);
+            if(!ScenePrimitives3D.Read(_currentScene!).SequenceEqual(added))throw new Exception("Applied primitive draft");
+            await _projectService.SaveSceneAsync(project,_currentScene!);
+            var reopened=await _projectService.LoadMainSceneAsync(project);
+            if(!ScenePrimitives3D.Read(reopened).SequenceEqual(added)||Directory.EnumerateFiles(Path.Combine(
+                Path.GetDirectoryName(project.ProjectFilePath)!,"Assets","Meshes")).Any())
+                throw new Exception("Primitive re-open or unwanted generated assets");
+            using var world=EngineRuntimeService.StartScene(Path.GetDirectoryName(project.ProjectFilePath)!,reopened.Entities,null,100,"WASD",
+                scene3D:ScenePrimitives3D.Read(reopened));
+            if(!world.CaptureScene3D().SequenceEqual(added))throw new Exception("Runtime primitive authoring roundtrip");
+            var physical=cylinder with{Position=Vector3.Zero,Scale=new(4,5,6),Body=SceneBody3D.DefaultFor(cylinder) with
+                {Radius=1,HalfExtent=new(.5f,2,.5f)}};
+            var wire=SceneColliderWire3D.Segments(physical).ToArray();
+            var endpoints=wire.SelectMany(e=>new[]{e.A,e.B}).ToArray();
+            if(wire.Length!=52||Vector3.Distance(endpoints.Aggregate(Vector3.Max)-endpoints.Aggregate(Vector3.Min),new(2,4,2))>.001f)
+                throw new Exception("Cylinder wire dimensions incorrectly use render scale");
+            var physicalScene=ScenePrimitives3D.Write(reopened,[physical]);
+            await _projectService.SaveSceneAsync(project,physicalScene);
+            var physicalReopened=await _projectService.LoadMainSceneAsync(project);
+            if(ScenePrimitives3D.Read(physicalReopened).Single()!=physical)
+                throw new Exception("Cylinder scene persistence");
+            bool supported=EngineRuntimeService.QueryNativeAbiMinor()>=22 &&
+                Environment.GetEnvironmentVariable("FORGE_TEST_JOLT")=="1";
+            try {world.ConfigureScene3D([physical]);}
+            catch(NotSupportedException ex) when(!supported)
+            {
+                if(EngineRuntimeService.QueryNativeAbiMinor() is >=17 and <22 &&
+                    ex.Message!=EditorLocalization.Get("Scene3DPhysicsCylinderUnavailable"))
+                    throw new Exception("Legacy cylinder diagnostic",ex);
+                if(!world.CaptureScene3D().SequenceEqual(added))
+                    throw new Exception("Cylinder rejection mutated current world");
+                return;
+            }
+            if(!supported||!world.TryQueryScene3DSegment(new(0,3,0),new(0,-3,0),1,null,out var cap)||
+                cap.Entity!=physical.Id||Math.Abs(cap.Point.Y-2)>.005f||
+                !world.TryQueryScene3DSegment(new(.9f,3,.9f),new(.9f,-3,.9f),1,null,out var corner)||corner.Entity is not null||
+                !world.TryQueryScene3DSphere(new(new(.9f,0,.9f),.1f,Raycast3DMask.Static),out var hits)||hits.Length!=0)
+                throw new Exception("Cylinder runtime geometry or ABI gating");
+        }
+        finally
+        {
+            foreach(var dialog in OwnedWindows.OfType<Scene3DWindow>().ToArray())dialog.Close();
+            _currentProject=priorProject;_currentScene=priorScene;ResetHistory();RefreshHierarchy();
+        }
+        Console.WriteLine("Built-in 3D sphere/cylinder: closed geometry, budget, authoring, history, save and runtime PASS");
+    }
+
     /// <summary>Exercise filtered 3D selection by UUID, invalid-input guards and editing the correct draft.</summary>
     private async Task VerifyScene3DSearchAsync(DirectoryInfo root)
     {
@@ -650,6 +765,8 @@ public partial class MainWindow
                 sdkWorld.TryOverlapSphere3D(overlapQuery,overlapOutput,out overlapCount)||overlapCount!=0||
                 sdkWorld.TryGetLastStepContacts3D(body3D,contactOutput,out contactCount)||contactCount!=0)
                 throw new Exception("Disposed SDK 3D world");
+            await VerifyContactInspectorAsync(directory,_currentScene!,floor.Id,cube.Id,contactsSupported);
+            await VerifyContactGraphAsync(project,_currentScene!,floor.Id,cube.Id,contactsSupported);
             var game=RuntimePreviewWindow.OpenGame(Path.Combine(exportRoot,"Data","Project.forgeproj"),Path.Combine(root.FullName,"Jolt saves"));
             try
             {
@@ -660,6 +777,8 @@ public partial class MainWindow
                        view.Items.Any(p=>p.Id==cube.Id && p.Position.Y<3.95f))break;
                     await Task.Delay(50);
                 }
+                if(game.GetVisualDescendants().OfType<Control>().Any(c=>c.Name=="Physics3DContactPanel"))
+                    throw new Exception("Contact diagnostics leaked into standalone game");
                 var live=game.GetVisualDescendants().OfType<Scene3DCanvas>().Single().Items.Single(p=>p.Id==cube.Id);
                 if(live.Position.Y>=3.95f || live.Body is not {Shape:"sphere"})throw new Exception("Exported game did not simulate 3D physics");
             }
@@ -670,6 +789,116 @@ public partial class MainWindow
         {
             _currentProject=priorProject;_currentScene=priorScene;ResetHistory();RefreshHierarchy();
         }
+    }
+
+    /// <summary>Author, copy, inspect and execute a last-step contact branch with real Jolt and legacy diagnostics.</summary>
+    private async Task VerifyContactGraphAsync(ForgeProjectManifest project,ForgeSceneManifest scene,Guid floor,Guid cube,bool supported)
+    {
+        await _projectService.SaveSceneAsync(project,scene);
+        var draft=SceneGraphDraft.Create("Контакты 3D",[],sceneObjects3D:ProjectService.GraphObjects3D(scene),
+            physicalBodies3D:ProjectService.GraphPhysicalBodies3D(scene));
+        var start=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
+        var yes=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Message).Id;
+        var end=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.End).Id;
+        var branch=draft.AddNode(GraphNodeTypes.BranchLastContact3D,260,200);
+        var no=draft.AddNode(GraphNodeTypes.Message,520,260);var timer=draft.AddNode(GraphNodeTypes.Timer,40,220);
+        draft.SetProperties(branch,"",cube,0,otherEntity:floor);
+        draft.SetProperties(yes,"Контакт есть",null,0);draft.SetProperties(no,"Нет контакта",null,0);
+        draft.SetProperties(timer,"",null,1,repeat:true);
+        draft.Disconnect(start,"out");draft.Connect(start,"out",branch);draft.Connect(timer,"out",branch);
+        draft.Connect(branch,"true",yes);draft.Connect(branch,"false",no);draft.Connect(no,"out",end);
+        var saved=draft.Document;
+        try{draft.SetProperties(branch,"",cube,0,otherEntity:cube);throw new Exception("Self contact accepted");}
+        catch(InvalidOperationException e) when(e.Message==EditorLocalization.Get("GraphContact3DInvalid")){}
+        if(!ReferenceEquals(saved,draft.Document))throw new Exception("Invalid contact draft mutated");
+        var asset=await ProjectService.SaveSceneGraphAsync(project,scene,saved,null);
+        var source=await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Contact graph source");
+        if(!ProjectService.GraphContactReferences3D(source.Document).SetEquals([floor,cube]))throw new Exception("Contact graph references");
+        var dialog=new GraphEditorWindow(project,scene,source);var opened=dialog.ShowDialog<bool>(this);
+        try
+        {
+            await Task.Delay(150);
+            dialog.GetVisualDescendants().OfType<TextBox>().Single(b=>b.Name=="FindGraphNodeText").Text=branch.ToString("D");
+            await Task.Delay(45);dialog.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==EditorLocalization.Get("GraphFindGo")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(60);
+            var first=dialog.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="Contact3DFromInput");
+            var second=dialog.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="Contact3DToInput");
+            if(first.Items.Count!=2||second.Items.Count!=1||!first.SelectedItem!.ToString()!.Contains("Падающий куб")||
+                !second.SelectedItem!.ToString()!.Contains("Пол"))throw new Exception("Contact graph inspector body restriction");
+        }
+        finally{dialog.Close(false);await opened;}
+        var copy=await _projectService.DuplicateSceneAsync(project,Path.GetFileName(scene.SceneFilePath),"Копия контактов");
+        var copied=await ProjectService.LoadSceneGraphAsync(project,copy)??throw new Exception("Contact graph copy");
+        if(!ProjectService.GraphContactReferences3D(copied.Document).SetEquals(ProjectService.GraphPhysicalBodies3D(copy)))
+            throw new Exception("Contact graph copy UUID references");
+        using var world=EngineRuntimeService.StartScene(Path.GetDirectoryName(project.ProjectFilePath)!,scene.Entities,null,100,"WASD",
+            graph:asset.Compiled,scene3D:ScenePrimitives3D.Read(scene));
+        if(!supported)
+        {if(world.InspectLogic()?.Error?.Contains("GRAPH_PHYSICS")!=true)throw new Exception("Old ABI contact graph did not diagnose");return;}
+        if(world.LogicStatus!="Нет контакта")throw new Exception("Initial last-contact graph false branch");
+        world.SetPaused(true);bool hit=false;
+        for(int i=0;i<150&&!hit;i++){world.Step();hit=world.LogicStatus=="Контакт есть";}
+        if(!hit)throw new Exception("Last-contact graph real Jolt true branch");
+    }
+
+    /// <summary>Exercise the editor-only contact picker and real paused Jolt output, including old ABI and reset.</summary>
+    private async Task VerifyContactInspectorAsync(string directory,ForgeSceneManifest scene,Guid floor,Guid cube,bool supported)
+    {
+        using var world=new EngineRuntimeService(directory,scene.Entities);
+        var preview=new RuntimePreviewWindow(directory,world,SceneCamera.Default);
+        try
+        {
+            preview.SetScene3D(scene);preview.Show();world.SetPaused(true);
+            preview.Render(world.CaptureSnapshot());
+            preview.RaiseEvent(new Avalonia.Input.KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Avalonia.Input.Key.F8});
+            T Find<T>(string name) where T:Control=>preview.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+            var toggle=Find<CheckBox>("Physics3DContactToggle");var body=Find<ComboBox>("Physics3DContactBody");
+            var result=Find<TextBlock>("Physics3DContactResult");var panel=Find<StackPanel>("Physics3DContactPanel");
+            var canvas=preview.GetVisualDescendants().OfType<Scene3DCanvas>().Single();
+            toggle.IsChecked=true;await Task.Delay(50);
+            if(!panel.IsVisible||body.Items.Count!=2)throw new Exception("Contact inspector enabled bodies only");
+            body.SelectedItem=body.Items.OfType<ComboBoxItem>().Single(item=>Equals(item.Tag,cube));
+            await Task.Delay(50);
+            if(!supported)
+            {
+                if(result.Text!=EditorLocalization.Get("Physics3DContactUnavailable")||canvas.ContactProbe.HasValue)
+                    throw new Exception("Old ABI contact diagnostics falsely reported a miss");
+            }
+            else
+            {
+                if(result.Text!=EditorLocalization.Get("Physics3DContactEmpty")||canvas.ContactProbe is not {Hits.Length:0} initial||initial.Source!=cube)
+                    throw new Exception("Initial contact diagnostics");
+                bool hit=false;
+                for(int i=0;i<150&&!hit;i++)
+                {
+                    world.Step();
+                    if(!world.TryQueryScene3DLastStepContacts(new Scene3DObjectId(cube),out var contacts))
+                        throw new Exception("Contact inspector solver unavailable");
+                    hit=contacts.Any(p=>p.Value==floor);
+                }
+                if(!hit)throw new Exception("No real contact for F8 inspection");
+                preview.Render(world.CaptureSnapshot());
+                var expectedName=ScenePrimitives3D.Read(scene).Single(p=>p.Id==floor).Name;
+                Paint(canvas);
+                if(canvas.ContactProbe is not { } sample||sample.Source!=cube||!sample.Hits.SequenceEqual([floor])||
+                    canvas.VisibleContactSegments==0||!(result.Text??"").Contains(expectedName)||
+                    !Equals((body.SelectedItem as ComboBoxItem)?.Tag,cube))
+                    throw new Exception("Contact inspector live names, wire or selection");
+                body.SelectedItem=body.Items.OfType<ComboBoxItem>().Single(item=>Equals(item.Tag,floor));
+                await Task.Delay(30);
+                if(canvas.ContactProbe is not { } reversed||reversed.Source!=floor||!reversed.Hits.SequenceEqual([cube]))
+                    throw new Exception("Contact inspector counterpart selection");
+            }
+            preview.RaiseEvent(new Avalonia.Input.KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Avalonia.Input.Key.F8});
+            Paint(canvas);
+            if(panel.IsVisible||canvas.ContactProbe.HasValue||canvas.VisibleContactSegments!=0||result.Text!="")
+                throw new Exception("Contact inspector hidden stale result");
+            preview.RaiseEvent(new Avalonia.Input.KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Avalonia.Input.Key.F8});
+            preview.SetScene3D(scene);preview.Render(world.CaptureSnapshot());
+            if(toggle.IsChecked==true||result.Text!=""||preview.GetVisualDescendants().OfType<Scene3DCanvas>().Single().ContactProbe.HasValue)
+                throw new Exception("Contact inspector scene reset");
+        }
+        finally{preview.Close();}
     }
 
     /// <summary>Exercise v6 rotation/damping authoring, exact persistence and actual native motion.</summary>

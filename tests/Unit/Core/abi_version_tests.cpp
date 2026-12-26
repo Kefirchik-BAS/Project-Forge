@@ -25,7 +25,10 @@ bool verify_physics3d(ForgeEngineHandle engine)
     ForgePhysics3DBodyState state{};
     state.struct_size=sizeof(state);
 #if !defined(FORGE_EXPECT_JOLT)
-    return Forge_EnablePhysics3D(engine,0,&gravity)==FORGE_UNSUPPORTED &&
+    auto cylinder=box; cylinder.shape=FORGE_PHYSICS3D_CYLINDER;
+    return Forge_AttachPhysicsBody3D(engine,0,0,&cylinder)==FORGE_UNSUPPORTED &&
+        Forge_AttachPhysicsBody3DWithMotion(engine,0,0,&cylinder,&motion)==FORGE_UNSUPPORTED &&
+        Forge_EnablePhysics3D(engine,0,&gravity)==FORGE_UNSUPPORTED &&
         Forge_AttachPhysicsBody3D(engine,0,0,&box)==FORGE_UNSUPPORTED &&
         Forge_GetPhysicsBody3DState(engine,0,0,&state)==FORGE_UNSUPPORTED &&
         Forge_DetachPhysicsBody3D(engine,0,0)==FORGE_UNSUPPORTED &&
@@ -190,6 +193,28 @@ bool verify_physics3d(ForgeEngineHandle engine)
         Forge_SetWorldPaused(engine,world,1)!=FORGE_OK || Forge_StepWorld(engine,world)!=FORGE_OK ||
         Forge_GetEntityTransform3D(engine,world,spinner,&pose)!=FORGE_OK || pose.rotation_y_degrees<.5 ||
         Forge_SetWorldPaused(engine,world,0)!=FORGE_OK) return false;
+    // ABI 1.22 keeps the original descriptor layout and uses only cylinder radius and half_y.
+    ForgeEntityHandle cylinder_entity{};
+    ForgeTransform3D cylinder_pose{sizeof(cylinder_pose),0,15,3,0,0,0,0,5,6,7};
+    auto cylinder=box; cylinder.shape=FORGE_PHYSICS3D_CYLINDER;
+    cylinder.motion=FORGE_PHYSICS_STATIC;cylinder.half_x=0;cylinder.half_y=2;cylinder.half_z=0;cylinder.radius=1;
+    auto bad_cylinder=cylinder;bad_cylinder.half_y=0;
+    ForgePhysics3DSegmentQuery cylinder_segment{sizeof(cylinder_segment),1,0,15,6,0,15,0,0};
+    ForgePhysics3DSegmentHit cylinder_hit{};cylinder_hit.struct_size=sizeof(cylinder_hit);
+    if (Forge_CreateEntity3D(engine,world,nullptr,&cylinder_pose,&cylinder_entity)!=FORGE_OK ||
+        Forge_AttachPhysicsBody3D(engine,world,cylinder_entity,&bad_cylinder)!=FORGE_INVALID_ARGUMENT ||
+        Forge_AttachPhysicsBody3D(engine,world,cylinder_entity,&cylinder)!=FORGE_OK ||
+        Forge_QueryPhysics3DSegment(engine,world,&cylinder_segment,&cylinder_hit)!=FORGE_OK ||
+        cylinder_hit.entity!=cylinder_entity || std::abs(cylinder_hit.point_y-5)>.005f) return false;
+    cylinder_segment.start_x=cylinder_segment.end_x=15.9f;
+    cylinder_segment.start_z=cylinder_segment.end_z=.9f;
+    if (Forge_QueryPhysics3DSegment(engine,world,&cylinder_segment,&cylinder_hit)!=FORGE_OK || cylinder_hit.hit ||
+        Forge_DetachPhysicsBody3D(engine,world,cylinder_entity)!=FORGE_OK) return false;
+    cylinder.motion=FORGE_PHYSICS_DYNAMIC;
+    if (Forge_AttachPhysicsBody3DWithMotion(engine,world,cylinder_entity,&cylinder,&motion)!=FORGE_OK ||
+        Forge_GetPhysicsBody3DState(engine,world,cylinder_entity,&state)!=FORGE_OK ||
+        std::abs(state.angular_velocity_y-3)>.001f ||
+        Forge_DetachPhysicsBody3D(engine,world,cylinder_entity)!=FORGE_OK) return false;
     const auto previous=state;state.struct_size=1;
     if (Forge_GetPhysicsBody3DState(engine,world,sphere,&state)!=FORGE_BUFFER_TOO_SMALL || state.position_y!=previous.position_y)
         return false;
@@ -786,7 +811,7 @@ int main()
     }
 
     if (version.struct_size != sizeof(ForgeApiVersion) ||
-        version.abi_major != 1 || version.abi_minor != 21 ||
+        version.abi_major != 1 || version.abi_minor != 22 ||
         version.engine_major != 0 || version.engine_minor != 1 || version.engine_patch != 0)
     {
         std::cerr << "Forge_GetApiVersion returned unexpected version fields.\n";

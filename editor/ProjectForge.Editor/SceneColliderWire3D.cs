@@ -9,7 +9,7 @@ internal static class SceneColliderWire3D
     private static readonly (int A,int B)[] Edges=
         [(0,1),(1,3),(3,2),(2,0),(4,5),(5,7),(7,6),(6,4),(0,4),(1,5),(2,6),(3,7)];
 
-    /// <summary>Return world-space box edges or three great circles using the same pose order as the mesh.</summary>
+    /// <summary>Return world-space box edges, cylinder rings and sides, or three great circles using the same pose order as the mesh.</summary>
     internal static IEnumerable<(Vector3 A,Vector3 B)> Segments(ScenePrimitive3D item)
     {
         if(!item.Enabled || item.Body is not {IsValid:true} body)yield break;
@@ -22,6 +22,22 @@ internal static class SceneColliderWire3D
                 corners[i]=Vector3.Transform(new Vector3((i&1)==0?-body.HalfExtent.X:body.HalfExtent.X,
                     (i&2)==0?-body.HalfExtent.Y:body.HalfExtent.Y,(i&4)==0?-body.HalfExtent.Z:body.HalfExtent.Z),rotation);
             foreach(var edge in Edges)yield return(corners[edge.A],corners[edge.B]);
+        }
+        else if(body.Shape=="cylinder")
+        {
+            // Nominal cylinder rings and four generating lines, in local Y coordinates.
+            Vector3 Point(int i,float y)
+            {
+                float angle=2*MathF.PI*(i%CircleSegments)/CircleSegments;
+                return Vector3.Transform(new Vector3(body.Radius*MathF.Cos(angle),y,body.Radius*MathF.Sin(angle)),rotation);
+            }
+            for(int i=0;i<CircleSegments;i++)
+            {
+                yield return(Point(i,-body.HalfExtent.Y),Point(i+1,-body.HalfExtent.Y));
+                yield return(Point(i,body.HalfExtent.Y),Point(i+1,body.HalfExtent.Y));
+            }
+            for(int i=0;i<CircleSegments;i+=CircleSegments/4)
+                yield return(Point(i,-body.HalfExtent.Y),Point(i,body.HalfExtent.Y));
         }
         else
         {

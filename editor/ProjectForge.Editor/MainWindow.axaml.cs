@@ -164,6 +164,7 @@ public partial class MainWindow : Window
             bool physicsLab3D = _currentProject is null && ProjectTemplateChoice.SelectedIndex == 16;
             bool rayLab3D = _currentProject is null && ProjectTemplateChoice.SelectedIndex == 17;
             bool sphereLab3D = _currentProject is null && ProjectTemplateChoice.SelectedIndex == 18;
+            bool contactLab3D = _currentProject is null && ProjectTemplateChoice.SelectedIndex == 19;
             bool nightGardenExample = _currentProject is null && ProjectTemplateChoice.SelectedIndex == 14;
             if ((contactExample || rayExample || areaExample || jointExample || motionExample) && BundledTemplate("Box2D") is null)
                 throw new NotSupportedException(EditorLocalization.Get("PhysicsBuildRequired"));
@@ -173,9 +174,11 @@ public partial class MainWindow : Window
                 2 => BundledTemplate("Adventure"),
                 _ => null
             } : null;
-            if (_currentProject is null && ProjectTemplateChoice.SelectedIndex > 0 && !lab3D && !physicsLab3D && !rayLab3D && !sphereLab3D && template is null)
+            if (_currentProject is null && ProjectTemplateChoice.SelectedIndex > 0 && !lab3D && !physicsLab3D && !rayLab3D && !sphereLab3D && !contactLab3D && template is null)
                 throw new IOException(EditorLocalization.Get("TemplateUnavailable"));
-            var project = await SwitchAsync(() => sphereLab3D
+            var project = await SwitchAsync(() => contactLab3D
+                ? _projectService.Create3DContactLabAsync(parent.Path.LocalPath,projectName)
+                : sphereLab3D
                 ? _projectService.Create3DSphereLabAsync(parent.Path.LocalPath,projectName)
                 : rayLab3D
                 ? _projectService.Create3DRayLabAsync(parent.Path.LocalPath,projectName)

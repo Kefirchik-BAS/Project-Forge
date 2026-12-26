@@ -103,6 +103,7 @@ internal sealed partial class RuntimePreviewWindow
         };
         DetachSegmentInspector();
         DetachSphereInspector();
+        DetachContactInspector();
         var layout = (Grid)Content!;
         layout.Children[0].IsVisible = false;
         foreach (var control in new Control[] { _pause, _step, _stop, _followCameraButton, _physicsButton, _movementHint, _logicDebugButton, _logicDebugPanel, _scriptDebugButton, _scriptDebugPanel })

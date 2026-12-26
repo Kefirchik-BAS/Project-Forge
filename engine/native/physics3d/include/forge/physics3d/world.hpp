@@ -22,12 +22,12 @@ struct Quaternion {
     bool operator==(const Quaternion&) const = default;
 };
 enum class MotionType { Static, Dynamic };
-enum class ShapeType { Box, Sphere };
+enum class ShapeType { Box, Sphere, Cylinder };
 
 struct BodyDescription {
     MotionType motion{MotionType::Static};
     ShapeType shape{ShapeType::Box};
-    Vec3 half_extent{0.5f,0.5f,0.5f};
+    Vec3 half_extent{0.5f,0.5f,0.5f}; // cylinder uses Y half-height and radius below
     float radius{0.5f};
     Vec3 position{};
     Quaternion rotation{};

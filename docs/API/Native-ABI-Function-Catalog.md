@@ -508,3 +508,7 @@ Reserved fields must be zero; undersized structures fail with BUFFER_TOO_SMALL. 
 | Function | Contract |
 |---|---|
 | `Forge_GetPhysicsBody3DLastStepContacts` | Live 3D body → sorted unique counterpart handles from last completed solve, max 256. Empty success; undersized capacity returns count only. Sleeping/inactive pairs may be absent, not a persistent collision event. Jolt OFF: `FORGE_UNSUPPORTED`. |
+
+### Physics3D cylinder (ABI 1.22)
+
+Existing `Forge_AttachPhysicsBody3D` and `Forge_AttachPhysicsBody3DWithMotion` accept `FORGE_PHYSICS3D_CYLINDER` (3). No new symbols or struct layouts. Local Y half-height and XZ radius define the true solver shape.

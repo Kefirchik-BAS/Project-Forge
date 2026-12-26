@@ -8,7 +8,7 @@ internal readonly record struct SceneBody3D(string Motion,string Shape,Vector3 H
     Vector3 Velocity,float Density,float Friction,float Restitution,float GravityFactor,
     Vector3 AngularVelocity=default,float LinearDamping=.05f,float AngularDamping=.05f)
 {
-    internal bool IsValid => (Motion is "static" or "dynamic") && (Shape is "box" or "sphere") &&
+    internal bool IsValid => (Motion is "static" or "dynamic") && (Shape is "box" or "sphere" or "cylinder") &&
         InRange(HalfExtent,.025f,10) && Radius is >= .025f and <= 10 && InRange(Velocity,-100,100) &&
         InRange(AngularVelocity,-25,25) && LinearDamping is >=0 and <=10 && AngularDamping is >=0 and <=10 &&
         (Motion=="dynamic" || (Velocity==Vector3.Zero && !HasMotionExtension)) && Density is >= .1f and <= 10000 &&
@@ -20,9 +20,9 @@ internal readonly record struct SceneBody3D(string Motion,string Shape,Vector3 H
         v.X>=lower && v.X<=upper && v.Y>=lower && v.Y<=upper && v.Z>=lower && v.Z<=upper;
 
     /// <summary>Reasonable initial dimensions, with a thin explicit collider for a visual plane.</summary>
-    internal static SceneBody3D DefaultFor(ScenePrimitive3D item) => new("static","box",
+    internal static SceneBody3D DefaultFor(ScenePrimitive3D item) => new("static",item.Kind switch {"sphere"=>"sphere","cylinder"=>"cylinder",_=>"box"},
         item.Kind=="plane" ? new(item.Scale.X/2,.05f,item.Scale.Z/2) : item.Scale/2,
-        MathF.Min(item.Scale.X,MathF.Min(item.Scale.Y,item.Scale.Z))/2,Vector3.Zero,1000,.5f,0,1);
+        (item.Kind=="cylinder"?MathF.Min(item.Scale.X,item.Scale.Z):MathF.Min(item.Scale.X,MathF.Min(item.Scale.Y,item.Scale.Z)))/2,Vector3.Zero,1000,.5f,0,1);
 }
 
 /// <summary>A scene-local primitive; angles are degrees, applied X then Y then Z. RenderHidden is a runtime-only override and is never serialized.</summary>
@@ -30,7 +30,7 @@ internal readonly record struct ScenePrimitive3D(Guid Id, string Name, bool Enab
     Vector3 Position, Vector3 Rotation, Vector3 Scale, int Rgb, string? AssetPath=null, Vector3 AngularVelocity=default, float ControlSpeed=0, SceneBody3D? Body=null, bool RenderHidden=false)
 {
     internal bool IsValid => Id != Guid.Empty && !string.IsNullOrWhiteSpace(Name) && Name.Length <= 80 &&
-        !Name.Any(char.IsControl) && ((Kind is "cube" or "plane" && AssetPath is null)||(Kind=="obj"&&ProjectMeshAssets.IsPath(AssetPath))) && InRange(Position,-100,100) &&
+        !Name.Any(char.IsControl) && ((Kind is "cube" or "plane" or "sphere" or "cylinder" && AssetPath is null)||(Kind=="obj"&&ProjectMeshAssets.IsPath(AssetPath))) && InRange(Position,-100,100) &&
         InRange(Rotation,-360,360) && InRange(AngularVelocity,-360,360) && ControlSpeed is >= 0 and <= 20 && InRange(Scale,.05f,20) && Rgb is >= 0 and <= 0xFFFFFF &&
         (Body is null || (Body.Value.IsValid && AngularVelocity==Vector3.Zero && ControlSpeed==0));
 
@@ -187,6 +187,19 @@ internal static class ScenePrimitives3D
                         float light=lighting?.Factor(Vector3.Normalize(cross))??(.48f+.52f*MathF.Abs(Vector3.Dot(Vector3.Normalize(cross),Vector3.Normalize(new(.5f,1,.65f)))));
                         yield return (a,b,c,Shade(primitive.Rgb,light),primitive.Id);
                     }
+                continue;
+            }
+            if (SceneBuiltInMeshes.TryGet(primitive.Kind,out var builtIn))
+            {
+                foreach(var triangle in builtIn)
+                {
+                    var a=Vector3.Transform(triangle.A,matrix);var b=Vector3.Transform(triangle.B,matrix);var c=Vector3.Transform(triangle.C,matrix);
+                    var cross=Vector3.Cross(b-a,c-a);
+                    if(cross.LengthSquared()<=1e-20f)continue;
+                    var normal=Vector3.Normalize(cross);
+                    float light=lighting?.Factor(normal)??(.48f+.52f*MathF.Abs(Vector3.Dot(normal,Vector3.Normalize(new(.5f,1,.65f)))));
+                    yield return (a,b,c,Shade(primitive.Rgb,light),primitive.Id);
+                }
                 continue;
             }
             if (primitive.Kind == "plane")
