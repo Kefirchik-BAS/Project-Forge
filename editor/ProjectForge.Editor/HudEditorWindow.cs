@@ -66,6 +66,8 @@ internal sealed class HudEditorWindow : Window
             new(new HudBinding { Source = HudValueSource.SystemCpu }, T("GenreSystemCpu"), 32),
             new(new HudBinding { Source = HudValueSource.SystemMemoryPercent }, T("GenreSystemMemoryPercent"), 48),
             new(new HudBinding { Source = HudValueSource.SystemMemoryUsedMiB }, T("GenreSystemMemoryUsed"), 8192),
+            new(new HudBinding { Source = HudValueSource.NvidiaGpu }, T("GenreNvidiaGpu"), 45),
+            new(new HudBinding { Source = HudValueSource.NvidiaVramUsedMiB }, T("GenreNvidiaVram"), 4096),
             new(new HudBinding { Source = HudValueSource.SessionInt }, T("HudSessionBinding"), 0)
         };
         foreach (var variable in variables ?? [])

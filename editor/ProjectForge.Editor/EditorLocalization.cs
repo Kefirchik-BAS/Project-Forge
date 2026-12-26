@@ -111,6 +111,8 @@ internal static class EditorLocalization
             ["GenreSystemCpu"] = ("CPU системы, %", "System CPU, %"),
             ["GenreSystemMemoryPercent"] = ("ОЗУ системы, %", "System RAM, %"),
             ["GenreSystemMemoryUsed"] = ("ОЗУ занято, МиБ", "Used RAM, MiB"),
+            ["GenreNvidiaGpu"] = ("GPU NVIDIA 0, %", "GPU NVIDIA 0, %"),
+            ["GenreNvidiaVram"] = ("VRAM NVIDIA 0, МиБ", "VRAM NVIDIA 0, MiB"),
             ["GenreAdventure"] = ("Приключение", "Adventure"),
             ["GenreTemplates"] = ("Шаблоны HUD", "HUD templates"),
             ["GenreInsert"] = ("Добавить в HUD", "Add to HUD"),

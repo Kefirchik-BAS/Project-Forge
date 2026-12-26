@@ -33,6 +33,8 @@ internal static class GenreHud
             case "Tester":
                 Label("Fps", tl, 16, 16, "#87F2CF", Bind(HudValueSource.Fps), 16);
                 Label("FrameTime", tl, 16, 48, "#FFFFFF", Bind(HudValueSource.FrameTime), 16);
+                Label("NvidiaGpu", bl, 16, 208, "#87D9FF", Bind(HudValueSource.NvidiaGpu), 16);
+                Label("NvidiaVram", bl, 16, 176, "#FFFFFF", Bind(HudValueSource.NvidiaVramUsedMiB), 16);
                 Label("SystemCpu", bl, 16, 144, "#87D9FF", Bind(HudValueSource.SystemCpu), 16);
                 Label("SystemMemoryPercent", bl, 16, 112, "#FFFFFF", Bind(HudValueSource.SystemMemoryPercent), 16);
                 Label("SystemMemoryUsed", bl, 16, 80, "#FFFFFF", Bind(HudValueSource.SystemMemoryUsedMiB), 16);

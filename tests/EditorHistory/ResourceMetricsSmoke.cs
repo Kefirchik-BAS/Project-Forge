@@ -33,7 +33,7 @@ internal static class ResourceMetricsSmoke
             !HudLayout.IsDiagnosticSource(HudValueSource.SystemMemoryUsedMiB) ||
             HudLayout.IsDiagnosticSource(HudValueSource.Health) || HudLayout.DisplayText(test.Texts[0],null)!="CPU —")
             throw new Exception("System resource HUD binding");
-        foreach (var source in new[] { HudValueSource.SystemCpu, HudValueSource.SystemMemoryPercent, HudValueSource.SystemMemoryUsedMiB })
+        foreach (var source in new[] { HudValueSource.SystemCpu, HudValueSource.SystemMemoryPercent, HudValueSource.SystemMemoryUsedMiB, HudValueSource.NvidiaGpu, HudValueSource.NvidiaVramUsedMiB })
         {
             var resourceDoc = test with { Texts = [test.Texts[0] with { Binding = new HudBinding { Source = source } }] };
             var roundTrip = System.Text.Json.JsonSerializer.Deserialize<HudDocument>(System.Text.Json.JsonSerializer.Serialize(resourceDoc));
@@ -57,6 +57,35 @@ internal static class ResourceMetricsSmoke
         metrics.Frame(test,true);
         if(metrics.Read(HudValueSource.SystemMemoryUsedMiB) is not null||metrics.Read(HudValueSource.Fps) is not null)
             throw new Exception("Paused HUD must clear stale samples");
-        Console.WriteLine("System resource HUD: real OS counters, Linux parsing, delta, layout, pause and missing values PASS");
+        var gpu = NvidiaResourceSampler.Normalize(55, new(8UL * 1048576, 3UL * 1048576, 5UL * 1048576));
+        if (gpu is not { Available: true, GpuPercent: 55, VramUsedMiB: 5 } ||
+            NvidiaResourceSampler.Normalize(101, new(2, 0, 3)).Available ||
+            NvidiaResourceSampler.Normalize(null, new(1, 1, 0)) is not { GpuPercent: null, VramUsedMiB: 0 } ||
+            !HudLayout.IsGpuResourceSource(HudValueSource.NvidiaGpu) || !HudLayout.IsDiagnosticSource(HudValueSource.NvidiaVramUsedMiB))
+            throw new Exception("GPU resource normalization or binding");
+        var driver = NvidiaResourceSampler.Read();
+        if (driver.GpuPercent is int utilization && utilization is <0 or >100 ||
+            driver.VramUsedMiB is int used && used <0 || !OperatingSystem.IsWindows() && driver.Available)
+            throw new Exception("GPU driver counter bounds or unsupported platform");
+        using var release = new ManualResetEventSlim();
+        int calls = 0;
+        var probe = new AsyncGpuResourceSampler(() =>
+        {
+            int call = Interlocked.Increment(ref calls);
+            if (call == 1 && !release.Wait(TimeSpan.FromSeconds(5))) return default;
+            return new(true, call == 1 ? 99 : 42, 500);
+        });
+        if (probe.Poll().GpuPercent is not null) throw new Exception("GPU probe blocked for initial sample");
+        probe.Reset(); release.Set();
+        var wait = System.Diagnostics.Stopwatch.StartNew();
+        NvidiaResourceSampler.Sample reading;
+        do
+        {
+            reading = probe.Poll();
+            if (reading.GpuPercent == 99) throw new Exception("GPU stale sample crossed reset");
+            if (reading.GpuPercent != 42) Thread.Sleep(20);
+        } while (reading.GpuPercent != 42 && wait.Elapsed < TimeSpan.FromSeconds(5));
+        if (reading.GpuPercent != 42 || reading.VramUsedMiB != 500) throw new Exception("GPU background sample not published");
+        Console.WriteLine("System resource HUD: real OS counters, Linux parsing, delta, layout, pause, optional GPU normalization and background lifecycle PASS");
     }
 }

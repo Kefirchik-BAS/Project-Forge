@@ -32,6 +32,7 @@
     <ProjectReference Include="../../engine/managed/ProjectForge.ManagedRuntime/ProjectForge.ManagedRuntime.csproj" />
     <Compile Include="../../editor/ProjectForge.Editor/GridBrushStroke.cs" Link="GridBrushStroke.cs" />
     <Compile Include="../../editor/ProjectForge.Editor/SystemResourceSampler.cs" Link="SystemResourceSampler.cs" />
+    <Compile Include="../../editor/ProjectForge.Editor/NvidiaResourceSampler.cs" Link="NvidiaResourceSampler.cs" />
     <Compile Include="../../editor/ProjectForge.Editor/PreviewMetrics.cs" Link="PreviewMetrics.cs" />
     <Compile Include="../../editor/ProjectForge.Editor/EditHistory.cs" Link="EditHistory.cs" />
     <Compile Include="../../editor/ProjectForge.Editor/ForgeUpdater.cs" Link="ForgeUpdater.cs" />
