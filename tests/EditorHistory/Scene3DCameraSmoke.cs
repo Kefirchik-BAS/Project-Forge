@@ -111,6 +111,34 @@ public partial class MainWindow
         hitCanvas.Measure(new Size(500,350));hitCanvas.Arrange(new Rect(0,0,500,350));
         if(hitCanvas.Pick(new Point(250,175))!=cube.Id||hitCanvas.Pick(new Point(2,2)) is not null)
             throw new Exception("3D picking depth, disabled object or blank viewport");
+        long builds=hitCanvas.ProjectionBuilds;
+        hitCanvas.Selected=cube.Id;
+        Paint(hitCanvas);
+        hitCanvas.Selected=back.Id;
+        Paint(hitCanvas);
+        if(hitCanvas.ProjectionBuilds!=builds||hitCanvas.Pick(new Point(250,175))!=cube.Id)
+            throw new Exception("Static painting, picking or selection rebuilt the projected frame");
+        hitCanvas.Camera=p with { Eye=new(8,0,5),Target=new(8,0,0) };
+        if(hitCanvas.Pick(new Point(250,175)) is not null||hitCanvas.ProjectionBuilds!=++builds)
+            throw new Exception("Camera change retained stale projected faces");
+        hitCanvas.Camera=p;
+        hitCanvas.Measure(new Size(600,400));hitCanvas.Arrange(new Rect(0,0,600,400));
+        if(hitCanvas.Pick(new Point(300,200))!=cube.Id||hitCanvas.ProjectionBuilds!=++builds)
+            throw new Exception("Viewport size or camera restoration retained stale faces");
+        hitCanvas.Items=[back,cube with {RenderHidden=true},hidden];
+        if(hitCanvas.Pick(new Point(300,200))!=back.Id||hitCanvas.ProjectionBuilds!=++builds)
+            throw new Exception("Geometry visibility retained a stale projected face");
+        hitCanvas.Lighting=new SceneLighting3D(.25f,.75f,0,90);
+        Paint(hitCanvas);
+        if(hitCanvas.ProjectionBuilds!=++builds||hitCanvas.Pick(new Point(300,200))!=back.Id)
+            throw new Exception("Lighting change did not replace cached drawing resources");
+        var equal=cube with {Id=Guid.NewGuid()};
+        hitCanvas.Items=[cube,equal];
+        if(hitCanvas.Pick(new Point(300,200))!=equal.Id||hitCanvas.ProjectionBuilds!=++builds)
+            throw new Exception("Equal-depth painter order changed");
+        hitCanvas.Items=[equal,cube];
+        if(hitCanvas.Pick(new Point(300,200))!=cube.Id||hitCanvas.ProjectionBuilds!=++builds)
+            throw new Exception("Reordered equal-depth faces retained stale picking order");
         var light=new SceneLighting3D(.25f,.75f,0,90);
         var white=cube with {Rgb=0xFFFFFF};
         var plane=white with {Id=Guid.NewGuid(),Kind="plane"};
