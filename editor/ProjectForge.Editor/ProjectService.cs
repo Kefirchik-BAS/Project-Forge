@@ -302,6 +302,7 @@ public sealed partial class ProjectService
                 }
             }
 
+            PrefabInstanceRules.Validate(entity.PrefabInstance);
             _ = SceneBox2D.Read(entity);
             _ = SceneDistanceJoint2D.Read(entity);
             var spriteComponents = entity.Components
@@ -453,6 +454,9 @@ public sealed record ForgeSceneEntity
     public bool Enabled { get; init; } = true;
     /// <summary>Gets the serialized component collection.</summary>
     public ForgeSceneComponent[] Components { get; init; } = [];
+    /// <summary>Optional authoring link; game data is already materialized in Components.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ForgePrefabInstance? PrefabInstance { get; init; }
 
     /// <summary>
     /// Returns the object name for display in the hierarchy list.

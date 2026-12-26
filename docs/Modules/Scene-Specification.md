@@ -94,8 +94,36 @@ edit. The source template and its sprite asset are not deleted by undo.
 The editor rejects nonempty overrides/dependencies, parent/child objects,
 unsupported components and redirected files; missing sprite files block insertion.
 Old projects acquire the directory on first template creation. This is a copy
-workflow, not a linked prefab runtime instance. AssetId-based resolution, nested
-prefabs, linked instance identity, overrides and unpacking remain pending.
+workflow, not a linked prefab runtime instance.
+
+### SCENE-08 — linked standalone 2D snapshots
+
+A scene entity may additionally carry an optional `prefab_instance` record:
+schema version 1, non-empty `prefab_id`, and exactly five SHA-256 baseline
+signatures (visual, physics, decoration, particles, lighting). It is editor
+metadata, separate from runtime components. Ordinary insertion still creates an
+unlinked copy. Linked insertion resolves the source ID uniquely in the direct
+project prefab catalog; a renamed file with the same ID remains valid.
+Missing, duplicate, malformed or oversized sources fail closed. Existing
+prefab roots cannot themselves have a linked instance.
+
+Explicit refresh compares each current group to the last observed source
+signature. Inherited groups receive additions, changes and removals from the
+current source; changed local groups remain intact. The visual group couples
+sprite, atlas region, animation, presentation and local material. Lighting
+couples light and shadow. Physics, decoration and particles each form a separate
+group. Name, transform, enabled state, hierarchy, UUID and unrelated components
+are always instance-local. Source signatures compare sorted component types
+and recursively sorted JSON object keys; array order and exact JSON number
+representation are retained. The baseline advances even if an override is
+preserved; an override equal to the latest source is inherited again.
+Refresh checks sprite resources, full scene constraints, current selection and
+editor locks before one undoable edit. Detach removes only the link and is
+undoable. Saving an object as a new independent prefab removes any link from
+the source root. There is no implicit refresh at load, preview or export:
+the materialized components are sufficient when the template is absent.
+Property-level override editing, linked hierarchies and variants remain future
+work; a group-level override intentionally preserves the coupled group.
 
 ## 8. Error and recovery model
 

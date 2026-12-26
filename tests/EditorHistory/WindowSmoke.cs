@@ -5557,6 +5557,154 @@ public partial class MainWindow
             throw new Exception("History leaked across scenes");
     }
 
+    /// <summary>Verify linked insertion, three-way group refresh, local overrides, persistence, source resolution and detach.</summary>
+    private async Task VerifyLinkedPrefabAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Linked templates");
+        await ShowProjectAsync(project);
+        var sourcePose = new ForgeTransform2D(15, 20, 0, 1, 1);
+        var sourceBox = new SceneBox2D(42, 24, Layer: 2, CollidesWith: 7);
+        var sourceVisual = SceneSpritePresentation.Default with { TintRgb = 0x112233, OpacityPercent = 80 };
+        var sourceDecor = new SceneDecorBehaviour("rotate", 20, 0);
+        var source = sourceDecor.Write(sourceVisual.Write(SceneBox2D.Write(
+            ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Template object" }, sourcePose), sourceBox)));
+        string file = await _projectService.CreatePrefabAsync(project, "Linked source", source);
+        string folder = Path.Combine(Path.GetDirectoryName(project.ProjectFilePath)!, "Prefabs");
+        string path = Path.Combine(folder, file);
+        var options = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower, WriteIndented = true };
+        var original = JsonSerializer.Deserialize<ForgePrefabManifest>(await File.ReadAllTextAsync(path), options)!;
+        var copy = await _projectService.InstantiatePrefabAsync(project, file);
+        if (copy.PrefabInstance != null || copy.Id == original.Root.Id) throw new Exception("Old copy workflow changed");
+        RefreshPrefabs(file);
+        if (!InsertLinkedPrefabButton.IsEnabled || !await InsertPrefabAsync(true)) throw new Exception("Linked insertion");
+        var a = _selectedEntityId!.Value;
+        if (!await InsertPrefabAsync(true)) throw new Exception("Second linked insertion");
+        var b = _selectedEntityId!.Value;
+        ForgeSceneEntity Entity(Guid id) => _currentScene!.Entities.Single(e => e.Id == id);
+        if (a == b || a == original.Root.Id || b == original.Root.Id ||
+            Entity(a).PrefabInstance?.PrefabId != original.PrefabId || Entity(b).PrefabInstance?.PrefabId != original.PrefabId ||
+            !LinkedPrefabPanel.IsVisible || LinkedPrefabId.Text != original.PrefabId.ToString("D") ||
+            PrefabInstanceRules.CountOverrides(Entity(b)) != 0)
+            throw new Exception("Linked identities/baseline/inspector");
+        MoveHistory(false);
+        if (_currentScene!.Entities.Any(e => e.Id == b) || !File.Exists(path)) throw new Exception("Linked insertion undo");
+        MoveHistory(true);
+        if (Entity(b).PrefabInstance?.PrefabId != original.PrefabId) throw new Exception("Linked insertion redo");
+
+        var localPose = new ForgeTransform2D(125.125, -55.5, 17, 1.25, 0.8);
+        var localVisual = sourceVisual with { TintRgb = 0xAABBCC, OpacityPercent = 35 };
+        _currentScene = _currentScene! with { Entities = _currentScene!.Entities.Select(e =>
+            e.Id == b ? SceneDecorBehaviour.Remove(localVisual.Write(ForgeSceneTransform2D.Write(e, localPose))) with
+                { Name = "Local B", Enabled = false } : e).ToArray() };
+        RefreshHierarchy(b);
+        if (PrefabInstanceRules.CountOverrides(Entity(b)) != 2 || !LinkedPrefabOverrideStatus.Text!.Contains("2"))
+            throw new Exception("Local group overrides not reported");
+        if (!await SaveCurrentAsync()) throw new Exception("Linked initial save");
+        ResetHistory(); RefreshHierarchy(b);
+        var beforeSource = _currentScene;
+        // Reorder only source JSON properties/components, preserving the identical values.
+        var reordered = original with { Root = original.Root with { Components = original.Root.Components.Reverse()
+            .Select(c => c with { Data = c.Data.Reverse().ToDictionary(x => x.Key, x => x.Value) }).ToArray() } };
+        await File.WriteAllTextAsync(path, JsonSerializer.Serialize(reordered, options));
+        if (!await RefreshLinkedPrefabAsync() || !ReferenceEquals(beforeSource, _currentScene) || UndoMenu.IsEnabled)
+            throw new Exception("Canonical digest treated property order as a change");
+        var latestVisual = sourceVisual with { TintRgb = 0x00FFAA, OpacityPercent = 65 };
+        var latestBox = sourceBox with { Width = 84, Layer = 4 };
+        var light = new PointLight2D(190, 75, 0x123456, 25);
+        var latestDecor = sourceDecor with { Rate = 50 };
+        var latestRoot = SceneLighting2D.Write(latestDecor.Write(latestVisual.Write(SceneBox2D.Write(
+            ForgeSceneTransform2D.Write(original.Root, sourcePose with { PositionX = 900 }), latestBox))), light)
+            with { Name = "Source renamed", Enabled = false };
+        var latest = original with { Name = "Updated source", Root = latestRoot };
+        await File.WriteAllTextAsync(path, JsonSerializer.Serialize(latest, options));
+        string renamed = Path.Combine(folder, "Renamed template.forgePrefab");
+        File.Move(path, renamed); path = renamed;
+        // UUID resolution deliberately refuses duplicates rather than selecting a filename.
+        string duplicate = Path.Combine(folder, "Duplicate.forgePrefab");
+        File.Copy(path, duplicate);
+        if (await RefreshLinkedPrefabAsync() || !ReferenceEquals(beforeSource, _currentScene) || UndoMenu.IsEnabled)
+            throw new Exception("Duplicate source changed linked object");
+        File.Delete(duplicate);
+        OnViewStateClick(LockButton, new RoutedEventArgs());
+        if (RefreshLinkedPrefabButton.IsEnabled || DetachLinkedPrefabButton.IsEnabled ||
+            await RefreshLinkedPrefabAsync()) throw new Exception("Linked refresh ignores editor lock");
+        OnViewStateClick(UnlockAll, new RoutedEventArgs());
+        if (!await RefreshLinkedPrefabAsync()) throw new Exception("Linked refresh after source rename");
+        var updatedB = _currentScene;
+        if (Entity(b).Name != "Local B" || Entity(b).Enabled || ForgeSceneTransform2D.Read(Entity(b)) != localPose ||
+            SceneSpritePresentation.Read(Entity(b)) != localVisual || SceneDecorBehaviour.Read(Entity(b)) != null ||
+            SceneBox2D.Read(Entity(b)) != latestBox || SceneLighting2D.Read(Entity(b)) != light ||
+            PrefabInstanceRules.CountOverrides(Entity(b)) != 2 || _selectedEntityId != b ||
+            SceneBox2D.Read(Entity(a)) != sourceBox)
+            throw new Exception("Refresh did not preserve local groups and update inherited groups atomically");
+        MoveHistory(false);
+        if (!ReferenceEquals(beforeSource, _currentScene) || SceneLighting2D.Read(Entity(b)) != null || UndoMenu.IsEnabled)
+            throw new Exception("Linked refresh undo");
+        MoveHistory(true);
+        if (!ReferenceEquals(updatedB, _currentScene)) throw new Exception("Linked refresh redo");
+        if (!await RefreshLinkedPrefabAsync() || !ReferenceEquals(updatedB, _currentScene))
+            throw new Exception("Identical linked refresh changed document");
+        RefreshHierarchy(a);
+        if (!await RefreshLinkedPrefabAsync() || SceneSpritePresentation.Read(Entity(a)) != latestVisual ||
+            SceneDecorBehaviour.Read(Entity(a)) != latestDecor || SceneBox2D.Read(Entity(a)) != latestBox ||
+            ForgeSceneTransform2D.Read(Entity(a)) != sourcePose || Entity(a).Name != source.Name || !Entity(a).Enabled)
+            throw new Exception("Unmodified groups did not inherit changed source");
+        latest = latest with { Root = SceneDecorBehaviour.Remove(SceneLighting2D.Write(latest.Root, null)) };
+        await File.WriteAllTextAsync(path, JsonSerializer.Serialize(latest, options));
+        if (!await RefreshLinkedPrefabAsync() || SceneDecorBehaviour.Read(Entity(a)) != null ||
+            SceneLighting2D.Read(Entity(a)) != null || PrefabInstanceRules.CountOverrides(Entity(a)) != 0)
+            throw new Exception("Inherited group removal");
+        RefreshHierarchy(b);
+        if (!await RefreshLinkedPrefabAsync() || SceneLighting2D.Read(Entity(b)) != null ||
+            PrefabInstanceRules.CountOverrides(Entity(b)) != 1)
+            throw new Exception("Override converging to latest source");
+        // Source removal is non-destructive: materialized components persist and can still be detached.
+        string absent = path + ".bak"; File.Move(path, absent);
+        var beforeMissing = _currentScene;
+        if (await RefreshLinkedPrefabAsync() || !ReferenceEquals(beforeMissing, _currentScene))
+            throw new Exception("Missing source wrote scene");
+        if (!await SaveCurrentAsync()) throw new Exception("Save linked scene without source");
+        await ShowProjectAsync(project);
+        RefreshHierarchy(b);
+        if (Entity(b).PrefabInstance?.PrefabId != original.PrefabId || Entity(b).Name != "Local B" ||
+            ForgeSceneTransform2D.Read(Entity(b)) != localPose || SceneSpritePresentation.Read(Entity(b)) != localVisual ||
+            SceneBox2D.Read(Entity(b)) != latestBox || PrefabInstanceRules.CountOverrides(Entity(b)) != 1)
+            throw new Exception("Linked snapshot persistence");
+        var saved = _currentScene;
+        DetachLinkedPrefabButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (Entity(b).PrefabInstance != null || LinkedPrefabPanel.IsVisible || SceneBox2D.Read(Entity(b)) != latestBox ||
+            Entity(a).PrefabInstance?.PrefabId != original.PrefabId || ForgeSceneTransform2D.Read(Entity(b)) != localPose)
+            throw new Exception("Detach changed materialized data");
+        MoveHistory(false);
+        if (!ReferenceEquals(saved, _currentScene) || !LinkedPrefabPanel.IsVisible) throw new Exception("Undo detach");
+        MoveHistory(true);
+        if (Entity(b).PrefabInstance != null) throw new Exception("Redo detach");
+
+        // A linked object's snapshot can be used as a new independent source, without a nested link.
+        string independent = await _projectService.CreatePrefabAsync(project, "Independent snapshot", Entity(a));
+        if ((await _projectService.InstantiatePrefabAsync(project, independent)).PrefabInstance != null)
+            throw new Exception("Linked source copied nested metadata");
+        // Reject malformed metadata in the scene contract, rather than silently discarding it.
+        var invalid = Entity(a) with { PrefabInstance = Entity(a).PrefabInstance! with { Baseline = new() } };
+        try { ProjectService.ValidateLinkedPrefabScene([invalid]); throw new Exception("Invalid linked metadata accepted"); }
+        catch (InvalidDataException) { }
+    }
+
+    /// <summary>Full editor CI proves linked instances remain playable from materialized data with their source absent.</summary>
+    private async Task VerifyLinkedPrefabRuntimeAsync()
+    {
+        if (_currentScene is not { } scene) throw new Exception("Linked runtime fixture missing");
+        var enabled = scene.Entities.Where(e => e.Enabled).Select(e => e.Id).ToHashSet();
+        OnRunClick(this, new RoutedEventArgs());
+        try
+        {
+            await Task.Delay(150);
+            if (_runtimeService is null || !_runtimeService.CaptureSnapshot().Select(e => e.Id).ToHashSet().SetEquals(enabled))
+                throw new Exception("Linked source availability affected the runtime snapshot");
+        }
+        finally { StopRuntime(); }
+    }
+
     /// <summary>Exercise real multi-object transform editing with mixed values, atomic validation and a single undo.</summary>
     private async Task VerifyGroupTransformAsync(DirectoryInfo root)
     {
@@ -7186,6 +7334,8 @@ public partial class MainWindow
             await VerifyGroupPhysicsAsync(root);
             await VerifyPinnedInspectorAsync(root);
             await VerifySelectionNavigationAsync(root);
+            await VerifyLinkedPrefabAsync(root);
+            await VerifyLinkedPrefabRuntimeAsync();
             await VerifyFloatingResourceBrowserAsync(root);
             var project = await _projectService.CreateAsync(root.FullName, "Тест предпросмотра");
             await ShowProjectAsync(project);

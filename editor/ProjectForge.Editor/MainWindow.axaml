@@ -232,6 +232,7 @@
             <Button x:Name="InsertPrefabButton" Content="{DynamicResource InsertPrefab}" IsEnabled="False" Click="OnInsertPrefabClick" HorizontalAlignment="Stretch" />
             <Button Grid.Column="1" Content="↻" ToolTip.Tip="{DynamicResource RefreshPrefabs}" Click="OnRefreshPrefabsClick" />
           </Grid>
+          <Button x:Name="InsertLinkedPrefabButton" Content="{DynamicResource InsertLinkedPrefab}" IsEnabled="False" Click="OnInsertLinkedPrefabClick" HorizontalAlignment="Stretch" ToolTip.Tip="{DynamicResource LinkedPrefabHelp}"/>
           </StackPanel></Expander>
           <Border Height="1" Background="#363D50" Margin="0,5" />
           <Expander Header="{DynamicResource HeadingFiles}" IsExpanded="True" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"><StackPanel Spacing="6">
@@ -434,6 +435,15 @@
           <TextBox x:Name="SelectedObjectNameInput" IsEnabled="False" />
           <Button x:Name="ApplyObjectNameButton" Content="{DynamicResource ButtonApplyName}" IsEnabled="False" Click="OnApplyObjectNameClick" />
           <TextBlock x:Name="SelectedObjectIdText" Text="{DynamicResource NothingSelected}" FontSize="10" Foreground="#B3BAC9" TextWrapping="Wrap" />
+          <Border x:Name="LinkedPrefabPanel" Classes="card" Padding="8" IsVisible="False">
+            <StackPanel Spacing="6">
+              <TextBlock Text="{DynamicResource LinkedPrefabHeading}" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="#B7A1FF"/>
+              <SelectableTextBlock x:Name="LinkedPrefabId" FontSize="10" TextWrapping="Wrap"/>
+              <TextBlock x:Name="LinkedPrefabOverrideStatus" FontSize="11" TextWrapping="Wrap"/>
+              <Button x:Name="RefreshLinkedPrefabButton" Content="{DynamicResource RefreshLinkedPrefab}" IsEnabled="False" Click="OnRefreshLinkedPrefabClick" HorizontalAlignment="Stretch" ToolTip.Tip="{DynamicResource LinkedPrefabHelp}"/>
+              <Button x:Name="DetachLinkedPrefabButton" Content="{DynamicResource DetachLinkedPrefab}" IsEnabled="False" Click="OnDetachLinkedPrefabClick" HorizontalAlignment="Stretch"/>
+            </StackPanel>
+          </Border>
           </StackPanel></Expander></Border>
           <Border Classes="card" Padding="8">
             <StackPanel Spacing="5">
