@@ -74,6 +74,18 @@ Unloaded → ResolvingReferences → Instantiating → Active → Quiescing → 
 - A failed load does not publish a partially instantiated scene as active.
 - Multiple open editor documents may exist, but each runtime World has an explicit active-scene policy.
 
+### Organizational hierarchy 2D
+
+The editor offers a tree view of existing parent UUID relationships while
+preserving flat draw order and world-space transforms. Reparent selected roots
+only: selected descendants of those roots keep their internal links. The
+destination must exist outside the moved subtrees and not be editor-locked;
+null means the scene root. Validate parent chains iteratively, reject missing
+parents, self-parenting, cycles and depth exceeding 128. Whole-tree validation
+also runs during scene load/save; valid previous records require no migration.
+Reparent preserves all components and entity order, and uses one undo transaction.
+This slice deliberately does not inherit parent transforms in runtime.
+
 ## 7. Prefab rules
 
 - Prefab identity is a stable AssetId; file path is not identity.
