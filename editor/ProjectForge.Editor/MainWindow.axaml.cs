@@ -73,6 +73,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        RefreshWorkspaceShortcutLabels();
         Opened += (_, _) => { RefreshInspectorHints(); RefreshEditorHints(); };
         // Keep the composition overlay independent from scene input and history.
         CamAspect.SelectionChanged += (_, _) => DrawCameraGuide();
@@ -308,7 +309,7 @@ public partial class MainWindow : Window
     /// <summary>Switches the interface to English from Settings.</summary>
     private void OnEnglishLanguageClick(object? sender, RoutedEventArgs e) => ApplyLanguage("en");
     /// <summary>Applies and persists a language choice independently of the active project.</summary>
-    private void ApplyLanguage(string language) { EditorPreferences.SaveLanguage(language); EditorLocalization.Apply(language); RefreshWorkspaceProfileMenu(); RefreshBuildBadge(); RefreshInspectorHints(); RefreshEditorHints(); RefreshParameterMenu(_currentScene?.Entities.FirstOrDefault(e => e.Id == _selectedEntityId)); RefreshGridMenu(); _changingLanguage = true; WelcomeLanguageSelector.SelectedIndex = language == "en" ? 1 : 0; _changingLanguage = false; if (ProjectNameInput.Text is "My First Game" or "Моя первая игра" or "") ProjectNameInput.Text = EditorLocalization.Get("DefaultProjectName"); if (_runtimeService is not null) PauseRuntimeButton.Content = EditorLocalization.Get(_runtimePaused ? "ButtonResume" : "ButtonPause"); _runtimePreview?.ApplyLanguage(); RefreshHierarchy(selectionIds: SelectedIds()); ApplySpriteFilter((SpriteAssetsList.SelectedItem as SpriteAssetEntry)?.AssetPath); }
+    private void ApplyLanguage(string language) { EditorPreferences.SaveLanguage(language); EditorLocalization.Apply(language); RefreshWorkspaceShortcutLabels(); RefreshWorkspaceProfileMenu(); RefreshBuildBadge(); RefreshInspectorHints(); RefreshEditorHints(); RefreshParameterMenu(_currentScene?.Entities.FirstOrDefault(e => e.Id == _selectedEntityId)); RefreshGridMenu(); _changingLanguage = true; WelcomeLanguageSelector.SelectedIndex = language == "en" ? 1 : 0; _changingLanguage = false; if (ProjectNameInput.Text is "My First Game" or "Моя первая игра" or "") ProjectNameInput.Text = EditorLocalization.Get("DefaultProjectName"); if (_runtimeService is not null) PauseRuntimeButton.Content = EditorLocalization.Get(_runtimePaused ? "ButtonResume" : "ButtonPause"); _runtimePreview?.ApplyLanguage(); RefreshHierarchy(selectionIds: SelectedIds()); ApplySpriteFilter((SpriteAssetsList.SelectedItem as SpriteAssetEntry)?.AssetPath); }
     /// <summary>Shows only the project launcher until a project is opened.</summary>
     private void SetProjectOpenState(bool open)
     {
@@ -1531,10 +1532,9 @@ public partial class MainWindow : Window
             e.Handled = true;
             return;
         }
-        if (_layoutOpen && e.Key == Key.P && e.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Shift))
+        if (HandleWorkspaceShortcut(e))
         {
             e.Handled = true;
-            OnPaletteClick(this, new RoutedEventArgs());
             return;
         }
         var control = e.KeyModifiers.HasFlag(KeyModifiers.Control);
@@ -1562,12 +1562,6 @@ public partial class MainWindow : Window
             e.Handled = true;
             return;
         }
-        if (e.Key == Key.F11 && e.KeyModifiers == KeyModifiers.None && _layoutOpen)
-        {
-            OnFocusSceneClick(this, new RoutedEventArgs());
-            e.Handled = true;
-            return;
-        }
         if (e.Key == Key.F5 && e.KeyModifiers.HasFlag(KeyModifiers.Shift) && _runtimeService is not null)
         {
             OnStopClick(this, new RoutedEventArgs());
@@ -1592,12 +1586,7 @@ public partial class MainWindow : Window
             e.Handled = true;
             return;
         }
-        if (e.Key == Key.F && _currentProject is not null)
-        {
-            OnFitViewClick(this, new RoutedEventArgs());
-            e.Handled = true;
-        }
-        else if (e.Key == Key.Delete && SelectedIds().Length != 0)
+        if (e.Key == Key.Delete && SelectedIds().Length != 0)
         {
             OnDeleteObjectClick(this, new RoutedEventArgs());
             e.Handled = true;
