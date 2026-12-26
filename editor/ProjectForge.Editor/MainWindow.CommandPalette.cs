@@ -29,6 +29,7 @@ public partial class MainWindow
         yield return Tool("ResourceBrowser", "ресурсы файлы assets resources browser", OnResourceBrowserClick);
         yield return Tool("ResourceBrowserFloating", "ресурсы вынос окно floating assets browser", OnFloatingResourceBrowserClick);
         yield return Tool("MaterialsTitle", "материалы materials", OnMaterialsClick);
+        if (ChangeHierarchyParentButton.IsEnabled) yield return Tool("HierarchyParentTitle", "иерархия родитель объект reparent hierarchy organize", OnChangeHierarchyParentClick);
         if (RefreshSelectedPrefabsButton.IsEnabled) yield return Tool("PrefabBatchSelected", "обновить выбранные шаблоны batch refresh selected prefabs", OnRefreshSelectedPrefabsClick);
         if (RefreshScenePrefabsButton.IsEnabled) yield return Tool("PrefabBatchScene", "обновить все шаблоны сцены batch refresh scene prefabs", OnRefreshScenePrefabsClick);
         if (RestorePrefabBackupButton.IsEnabled) yield return Tool("PrefabBackupTitle", "резервные копии шаблона восстановить prefab backup restore", OnRestorePrefabBackupClick);
