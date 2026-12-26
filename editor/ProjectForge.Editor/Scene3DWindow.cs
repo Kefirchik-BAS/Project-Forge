@@ -693,7 +693,6 @@ internal sealed class Scene3DWindow : Window
 internal sealed class Scene3DCanvas : Control
 {
     private ScenePrimitive3D[] _items=[];
-    private (Vector3 A,Vector3 B,Vector3 C,int Rgb,Guid Id)[] _triangles=[];
     private SceneMeshBatch? _mesh;
     internal IReadOnlyDictionary<string,ObjTriangle[]>? Assets { get; set; }
     internal ScenePrimitive3D[] Items
@@ -711,9 +710,17 @@ internal sealed class Scene3DCanvas : Control
     /// <summary>Rebuild identical face colours and bounds after geometry or lighting changes.</summary>
     private void RebuildMesh()
     {
-        _triangles=ScenePrimitives3D.Triangles(_items,Assets,_lighting).Take(ProjectMeshAssets.MaxSceneTriangles).ToArray();
         _mesh=new SceneMeshBatch(_items,Assets,_lighting);InvalidateVisual();
     }
+    /// <summary>Bind the runtime's already generated immutable batch without regenerating faces or vertices.</summary>
+    internal void UsePreparedMesh(ScenePrimitive3D[] items,IReadOnlyDictionary<string,ObjTriangle[]> assets,
+        SceneLighting3D? lighting,SceneMeshBatch mesh)
+    {
+        _items=items;Assets=assets;_lighting=lighting;_mesh=mesh;InvalidateVisual();
+    }
+
+    /// <summary>Geometry shared by all runtime preview backends, also used by picking.</summary>
+    internal SceneMeshBatch? PreparedMesh => _mesh;
     internal SceneCamera3D? Camera { get; set; }
     internal Guid? Selected { get; set; }
     internal float Angle { get; set; }=30;
@@ -916,7 +923,7 @@ internal sealed class Scene3DCanvas : Control
     {
         if(Bounds.Width<1||Bounds.Height<1||_mesh is null||_mesh.IsEmpty)return [];
         var projection=new SceneProjection3D(ViewCamera(),Bounds.Width,Bounds.Height);
-        return _triangles.Select(t=>(t.Rgb,t.Id,Polygon:projection.Triangle(t.A,t.B,t.C)))
+        return _mesh.Faces.Select(t=>(t.Rgb,t.Id,Polygon:projection.Triangle(t.A,t.B,t.C)))
             .Where(t=>t.Polygon.HasValue).OrderByDescending(t=>t.Polygon!.Value.Depth);
     }
 

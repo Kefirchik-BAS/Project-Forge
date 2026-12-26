@@ -71,6 +71,7 @@ internal sealed partial class RuntimePreviewWindow : Window
     private ScenePrimitive3D[] _renderedScene3D = [];
     private IReadOnlyDictionary<string, ObjTriangle[]> _scene3DAssets = new Dictionary<string, ObjTriangle[]>();
     internal int NativeScene3DCount => _runtimeService.NativeScene3DCount;
+    internal SceneMeshBatch? PreparedSceneMesh => _sceneMesh;
 
     /// <summary>Load scene meshes and a separate native 3D World, replacing the previous scene.</summary>
     internal void SetScene3D(ForgeSceneManifest? scene) => AttachScene3D(scene, configure: true);
@@ -128,10 +129,8 @@ internal sealed partial class RuntimePreviewWindow : Window
                 _scene3DPreview = new Scene3DCanvas { IsHitTestVisible=false,ClipToBounds=true };
                 _viewportGrid.Children.Insert(0,_scene3DPreview);
             }
-            _scene3DPreview.Assets = _scene3DAssets;
             _scene3DPreview.Camera = _sceneCamera;
-            _scene3DPreview.Lighting = _sceneLighting;
-            _scene3DPreview.Items = items;
+            _scene3DPreview.UsePreparedMesh(items,_scene3DAssets,_sceneLighting,_sceneMesh);
             _scene3DPreview.IsVisible = _nativeHost?.IsVisible != true;
         }
         _canvas.Background = _scene3DPreview is null ? new SolidColorBrush(Color.Parse("#242834")) : Brushes.Transparent;

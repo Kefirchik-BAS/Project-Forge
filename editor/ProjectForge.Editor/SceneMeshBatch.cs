@@ -8,6 +8,7 @@ internal sealed class SceneMeshBatch
 {
     internal ForgeMeshVertex3D[] Vertices { get; }
     internal ushort[] Indices { get; }
+    internal IReadOnlyList<(Vector3 A,Vector3 B,Vector3 C,int Rgb,Guid Id)> Faces { get; }
     private readonly Vector3 _center;
     private readonly float _radius;
     internal bool IsEmpty => Indices.Length == 0;
@@ -21,18 +22,25 @@ internal sealed class SceneMeshBatch
         HasGeometry=geometry.Length>0;
         var hidden=items.Where(p=>p.RenderHidden).Select(p=>p.Id).ToHashSet();
         var triangles=hidden.Count==0?geometry:geometry.Where(t=>!hidden.Contains(t.Id)).ToArray();
+        Faces=Array.AsReadOnly(triangles);
         Vertices=new ForgeMeshVertex3D[triangles.Length*3];Indices=new ushort[Vertices.Length];
         int i=0;var min=new Vector3(float.MaxValue);var max=new Vector3(float.MinValue);
         // Fit the active world, not a transient visibility subset; even the last hidden object keeps camera framing.
         foreach(var triangle in geometry)
-            foreach(var p in new[]{triangle.A,triangle.B,triangle.C})
-            {min=Vector3.Min(min,p);max=Vector3.Max(max,p);}
+        {
+            min=Vector3.Min(min,Vector3.Min(triangle.A,Vector3.Min(triangle.B,triangle.C)));
+            max=Vector3.Max(max,Vector3.Max(triangle.A,Vector3.Max(triangle.B,triangle.C)));
+        }
         foreach(var triangle in triangles)
-            foreach(var p in new[]{triangle.A,triangle.B,triangle.C})
-            {
-                Vertices[i]=new(p.X,p.Y,p.Z,((uint)triangle.Rgb<<8)|255);
-                Indices[i]=checked((ushort)i);i++;
-            }
+        {
+            var rgba=((uint)triangle.Rgb<<8)|255;
+            AddVertex(triangle.A,rgba);AddVertex(triangle.B,rgba);AddVertex(triangle.C,rgba);
+        }
+        void AddVertex(Vector3 p,uint rgba)
+        {
+            Vertices[i]=new(p.X,p.Y,p.Z,rgba);
+            Indices[i]=checked((ushort)i);i++;
+        }
         _center=HasGeometry?(min+max)/2:Vector3.Zero;
         _radius=HasGeometry?Math.Max(1,Vector3.Distance(min,max)/2):1;
     }
