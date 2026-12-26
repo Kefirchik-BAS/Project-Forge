@@ -6801,6 +6801,351 @@
         "x": 0,
         "y": 0
       }
+    },
+    {
+      "id": "advisor-layout2d-valid",
+      "schema": "docs/AI/schemas/advisor-layout2d.schema.json",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "schema": "forge.advisor.layout2d.v1",
+        "objects": [
+          {
+            "name": "Стена",
+            "kind": "solid",
+            "x": 0,
+            "y": 0,
+            "width": 128,
+            "height": 16
+          },
+          {
+            "name": "Зона",
+            "kind": "trigger",
+            "x": 0,
+            "y": 64,
+            "width": 64,
+            "height": 32
+          }
+        ]
+      }
+    },
+    {
+      "id": "advisor-layout2d-six",
+      "schema": "docs/AI/schemas/advisor-layout2d.schema.json",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "schema": "forge.advisor.layout2d.v1",
+        "objects": [
+          {
+            "name": "Объект 0",
+            "kind": "empty",
+            "x": 0,
+            "y": 1
+          },
+          {
+            "name": "Объект 1",
+            "kind": "empty",
+            "x": 1,
+            "y": 1
+          },
+          {
+            "name": "Объект 2",
+            "kind": "empty",
+            "x": 2,
+            "y": 1
+          },
+          {
+            "name": "Объект 3",
+            "kind": "empty",
+            "x": 3,
+            "y": 1
+          },
+          {
+            "name": "Объект 4",
+            "kind": "empty",
+            "x": 4,
+            "y": 1
+          },
+          {
+            "name": "Объект 5",
+            "kind": "empty",
+            "x": 5,
+            "y": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "advisor-layout2d-one",
+      "schema": "docs/AI/schemas/advisor-layout2d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "schema": "forge.advisor.layout2d.v1",
+        "objects": [
+          {
+            "name": "Стена",
+            "kind": "solid",
+            "x": 0,
+            "y": 0,
+            "width": 128,
+            "height": 16
+          }
+        ]
+      }
+    },
+    {
+      "id": "advisor-layout2d-seven",
+      "schema": "docs/AI/schemas/advisor-layout2d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "schema": "forge.advisor.layout2d.v1",
+        "objects": [
+          {
+            "name": "Объект 0",
+            "kind": "empty",
+            "x": 0,
+            "y": 1
+          },
+          {
+            "name": "Объект 1",
+            "kind": "empty",
+            "x": 1,
+            "y": 1
+          },
+          {
+            "name": "Объект 2",
+            "kind": "empty",
+            "x": 2,
+            "y": 1
+          },
+          {
+            "name": "Объект 3",
+            "kind": "empty",
+            "x": 3,
+            "y": 1
+          },
+          {
+            "name": "Объект 4",
+            "kind": "empty",
+            "x": 4,
+            "y": 1
+          },
+          {
+            "name": "Объект 5",
+            "kind": "empty",
+            "x": 5,
+            "y": 1
+          },
+          {
+            "name": "Объект 6",
+            "kind": "empty",
+            "x": 6,
+            "y": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "advisor-layout2d-duplicate",
+      "schema": "docs/AI/schemas/advisor-layout2d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "schema": "forge.advisor.layout2d.v1",
+        "objects": [
+          {
+            "name": "Стена",
+            "kind": "solid",
+            "x": 0,
+            "y": 0,
+            "width": 128,
+            "height": 16
+          },
+          {
+            "name": "Стена",
+            "kind": "solid",
+            "x": 0,
+            "y": 0,
+            "width": 128,
+            "height": 16
+          }
+        ]
+      }
+    },
+    {
+      "id": "advisor-layout2d-extra-key",
+      "schema": "docs/AI/schemas/advisor-layout2d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "schema": "forge.advisor.layout2d.v1",
+        "objects": [
+          {
+            "name": "Стена",
+            "kind": "solid",
+            "x": 0,
+            "y": 0,
+            "width": 128,
+            "height": 16
+          },
+          {
+            "name": "Зона",
+            "kind": "trigger",
+            "x": 0,
+            "y": 64,
+            "width": 64,
+            "height": 32
+          }
+        ],
+        "scene": "other"
+      }
+    },
+    {
+      "id": "advisor-layout2d-wrong-version",
+      "schema": "docs/AI/schemas/advisor-layout2d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "schema": "forge.advisor.layout2d.v2",
+        "objects": [
+          {
+            "name": "Стена",
+            "kind": "solid",
+            "x": 0,
+            "y": 0,
+            "width": 128,
+            "height": 16
+          },
+          {
+            "name": "Зона",
+            "kind": "trigger",
+            "x": 0,
+            "y": 64,
+            "width": 64,
+            "height": 32
+          }
+        ]
+      }
+    },
+    {
+      "id": "advisor-layout2d-entry-schema",
+      "schema": "docs/AI/schemas/advisor-layout2d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "schema": "forge.advisor.layout2d.v1",
+        "objects": [
+          {
+            "name": "Стена",
+            "kind": "solid",
+            "x": 0,
+            "y": 0,
+            "width": 128,
+            "height": 16,
+            "schema": "forge.advisor.create2d.v1"
+          },
+          {
+            "name": "Зона",
+            "kind": "trigger",
+            "x": 0,
+            "y": 64,
+            "width": 64,
+            "height": 32
+          }
+        ]
+      }
+    },
+    {
+      "id": "advisor-layout2d-entry-id",
+      "schema": "docs/AI/schemas/advisor-layout2d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "schema": "forge.advisor.layout2d.v1",
+        "objects": [
+          {
+            "name": "Стена",
+            "kind": "solid",
+            "x": 0,
+            "y": 0,
+            "width": 128,
+            "height": 16,
+            "id": "other"
+          },
+          {
+            "name": "Зона",
+            "kind": "trigger",
+            "x": 0,
+            "y": 64,
+            "width": 64,
+            "height": 32
+          }
+        ]
+      }
+    },
+    {
+      "id": "advisor-layout2d-invalid-size",
+      "schema": "docs/AI/schemas/advisor-layout2d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "schema": "forge.advisor.layout2d.v1",
+        "objects": [
+          {
+            "name": "Стена",
+            "kind": "solid",
+            "x": 0,
+            "y": 0,
+            "width": 513,
+            "height": 16
+          },
+          {
+            "name": "Зона",
+            "kind": "trigger",
+            "x": 0,
+            "y": 64,
+            "width": 64,
+            "height": 32
+          }
+        ]
+      }
+    },
+    {
+      "id": "advisor-layout2d-invalid-name",
+      "schema": "docs/AI/schemas/advisor-layout2d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "schema": "forge.advisor.layout2d.v1",
+        "objects": [
+          {
+            "name": "../file",
+            "kind": "solid",
+            "x": 0,
+            "y": 0,
+            "width": 128,
+            "height": 16
+          },
+          {
+            "name": "Зона",
+            "kind": "trigger",
+            "x": 0,
+            "y": 64,
+            "width": 64,
+            "height": 32
+          }
+        ]
+      }
+    },
+    {
+      "id": "advisor-layout2d-refusal",
+      "schema": "docs/AI/schemas/advisor-layout2d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": null
     }
   ]
 }

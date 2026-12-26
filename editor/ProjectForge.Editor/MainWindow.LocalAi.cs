@@ -10,7 +10,8 @@ public partial class MainWindow
         if(_currentProject is not { } project||_currentScene is not { } scene||_switching||_saving||_confirming)return;
         await new LocalAiWindow(scene,new LocalAiClient(),_selectedEntityId,
             applyPosition:proposal=>ApplyLocalAiPosition(project,proposal),
-            applyCreate:proposal=>ApplyLocalAiCreate(project,proposal)).ShowDialog(this);
+            applyCreate:proposal=>ApplyLocalAiCreate(project,proposal),
+            applyLayout:proposal=>ApplyLocalAiLayout(project,proposal)).ShowDialog(this);
     }
     /// <summary>Trusted editor-owned Apply boundary: recheck context and protection; one normal undoable in-memory edit.</summary>
     private bool ApplyLocalAiPosition(ForgeProjectManifest project,LocalAiPositionProposal proposal)
@@ -33,6 +34,18 @@ public partial class MainWindow
         RememberScene();_currentScene=result;
         RefreshHierarchy(id);
         SetStatus(EditorLocalization.Get("LocalAiCreatedObject"));
+        return true;
+    }
+
+    /// <summary>Apply a whole group in one normal undoable scene edit, with no partial output or automatic save.</summary>
+    private bool ApplyLocalAiLayout(ForgeProjectManifest project,LocalAiLayoutProposal proposal)
+    {
+        if(!ReferenceEquals(_currentProject,project)||_currentScene is not { } current||_switching||_saving||_confirming||
+            _dragEntityId.HasValue||_isPanning||_marquee is not null||_brushStroke is not null||
+            !proposal.TryPlan(current,out var result,out var ids))return false;
+        RememberScene();_currentScene=result;
+        RefreshHierarchy(selectionIds:ids);
+        SetStatus(EditorLocalization.Get("LocalAiAppliedLayout"));
         return true;
     }
 

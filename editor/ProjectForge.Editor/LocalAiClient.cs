@@ -180,14 +180,16 @@ internal sealed class LocalAiClient : IDisposable
             LocalAiRequestKind.Advice=>SystemMessage,
             LocalAiRequestKind.Move2D when LocalAiMoveDraft.TryOrigin(context,out _,out _)=>LocalAiMoveDraft.SystemPrompt,
             LocalAiRequestKind.Create2D when LocalAiCreateDraft.ValidContext(context)=>LocalAiCreateDraft.SystemPrompt,
+            LocalAiRequestKind.Layout2D when LocalAiLayoutDraft.ValidContext(context)=>LocalAiLayoutDraft.SystemPrompt,
             _=>throw new LocalAiException(LocalAiFailure.InvalidQuestion)
         };
         bool draft=kind!=LocalAiRequestKind.Advice;
+        int maxTokens=kind==LocalAiRequestKind.Layout2D?LocalAiLayoutDraft.MaxAnswerTokens:MaxAnswerTokens;
         if(!IsQuestionValid(question))throw new LocalAiException(LocalAiFailure.InvalidQuestion);
         if(context is not null&&Encoding.UTF8.GetByteCount(context.Json)>LocalAiContext.MaxBytes)
             throw new LocalAiException(LocalAiFailure.Limit);
         if(model.Provider==LocalAiProvider.Ollama)
-            return await AskOllamaAsync(model,question,context,cancellation,prompt,draft).ConfigureAwait(false);
+            return await AskOllamaAsync(model,question,context,cancellation,prompt,draft,maxTokens).ConfigureAwait(false);
         if(model.Provider!=LocalAiProvider.LlamaCpp||await DiscoverAsync(model.Port,cancellation).ConfigureAwait(false)!=model)
             throw new LocalAiException(LocalAiFailure.ModelChanged);
         cancellation.ThrowIfCancellationRequested();
@@ -195,7 +197,7 @@ internal sealed class LocalAiClient : IDisposable
         var messages=new[]{new {role="system",content=prompt},new {role="user",content=userMessage}};
         var body=JsonSerializer.Serialize(new
         {
-            model=model.Id,messages,stream=false,max_tokens=MaxAnswerTokens,
+            model=model.Id,messages,stream=false,max_tokens=maxTokens,
             chat_template_kwargs=new{enable_thinking=false}
         });
         using var request=new HttpRequestMessage(HttpMethod.Post,Endpoint(model.Port,"/v1/chat/completions"))
@@ -215,7 +217,7 @@ internal sealed class LocalAiClient : IDisposable
     }
 
     /// <summary>Use the native Ollama chat API only after explicit local-only and installed-manifest revalidation.</summary>
-    private async Task<LocalAiReply> AskOllamaAsync(LocalAiModel model,string question,LocalAiContext? context,CancellationToken cancellation,string prompt,bool draft)
+    private async Task<LocalAiReply> AskOllamaAsync(LocalAiModel model,string question,LocalAiContext? context,CancellationToken cancellation,string prompt,bool draft,int maxTokens)
     {
         await VerifyOllamaModelAsync(model,cancellation).ConfigureAwait(false);
         cancellation.ThrowIfCancellationRequested();
@@ -223,7 +225,7 @@ internal sealed class LocalAiClient : IDisposable
         var body=JsonSerializer.Serialize(new
         {
             model=model.Id,messages=new[]{new{role="system",content=prompt},new{role="user",content=userMessage}},
-            stream=false,think=false,options=new{num_predict=MaxAnswerTokens,num_ctx=4096}
+            stream=false,think=false,options=new{num_predict=maxTokens,num_ctx=4096}
         });
         using var request=new HttpRequestMessage(HttpMethod.Post,Endpoint(model.Port,"/api/chat"))
         {Content=new StringContent(body,Encoding.UTF8,"application/json")};
