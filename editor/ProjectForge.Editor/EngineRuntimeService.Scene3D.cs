@@ -24,6 +24,7 @@ internal sealed partial class EngineRuntimeService
     internal bool HasScene3DCharacter=>_world3D!=0&&_scene3DSnapshot.Any(p=>p.Enabled&&p.Character.HasValue);
     internal bool CanJump3D=>_world3D!=0&&_scene3DSnapshot.Any(p=>p.Enabled&&p.Character is {JumpSpeed:>0});
     private bool _jump3DQueued;
+    private readonly Dictionary<Guid,CharacterJumpGrace3D> _characterJumpGrace=new();
 
     /// <summary>Stage native poses independently of the 2D World, then replace the previous scene atomically.</summary>
     internal void ConfigureScene3D(ScenePrimitive3D[] items, string keys=SceneMovementKeys.Default)
@@ -372,12 +373,22 @@ internal sealed partial class EngineRuntimeService
             var id=new Scene3DObjectId(item.Id);
             if(!TryReadScene3DBody(id,out var body))throw new InvalidOperationException("3D character body unavailable.");
             float vertical=body.Velocity.Y;
-            if(jump&&settings.JumpSpeed>0&&vertical<=.1f)
+            if(_hasFocus&&settings.JumpSpeed>0)
             {
-                var query=new GroundProbe3DQuery(id,.12f,.65f);
-                if(!TryQueryScene3DGround(in query,out var ground))
-                    throw new InvalidOperationException("3D character ground probe unavailable.");
-                if(ground.HasHit)vertical=settings.JumpSpeed;
+                _characterJumpGrace.TryGetValue(item.Id,out var grace);
+                bool eligible=vertical<=.1f;
+                bool supported=false;
+                // Legacy characters only probe for a press; buffered input and coyote time opt into additional queries.
+                if(eligible&&(jump||grace.HasPending||settings.CoyoteMs>0))
+                {
+                    var query=new GroundProbe3DQuery(id,.12f,.65f);
+                    if(!TryQueryScene3DGround(in query,out var ground))
+                        throw new InvalidOperationException("3D character ground probe unavailable.");
+                    supported=ground.HasHit;
+                }
+                if(grace.Advance(jump,supported,eligible,settings.JumpBufferMs,settings.CoyoteMs))
+                    vertical=settings.JumpSpeed;
+                if(settings.HasJumpGrace)_characterJumpGrace[item.Id]=grace;
             }
             var horizontal=new Vector3(body.Velocity.X,0,body.Velocity.Z);
             var target=direction*settings.WalkSpeed;
@@ -434,6 +445,7 @@ internal sealed partial class EngineRuntimeService
         if (_world3D != 0 && _engine != 0) _ = ForgeNative.DestroyWorld(_engine, _world3D);
         _world3D = 0;
         _jump3DQueued=false;
+        _characterJumpGrace.Clear();
         _scene3DHandles.Clear();
         _scene3DSnapshot = [];
     }

@@ -89,6 +89,7 @@ internal sealed partial class EngineRuntimeService
         if (active) return;
         ClearGraphInput();
         _jumpHeld = _jumpQueued = _jump3DQueued = false;
+        _characterJumpGrace.Clear();
         _bufferTicks = _graceTicks = 0;
         _keys = 0;
         _resetFocus = true;
