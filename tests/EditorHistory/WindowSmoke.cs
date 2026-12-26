@@ -5192,6 +5192,139 @@ public partial class MainWindow
             throw new Exception("Group runtime save/reopen");
     }
 
+    /// <summary>Verify group per-bit filtering, dynamic-body expressions, legacy shapes, atomic history and mixed component selection.</summary>
+    private async Task VerifyGroupPhysicsAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Group physics tools");
+        await ShowProjectAsync(project);
+        var ids = new Guid[6];
+        for (int i = 0; i < ids.Length; i++)
+        {
+            OnAddObjectClick(this, new RoutedEventArgs()); ids[i] = _selectedEntityId!.Value;
+        }
+        var a = ids[0]; var b = ids[1]; var c = ids[2]; var d = ids[3]; var e = ids[4]; var f = ids[5];
+        var group = ids.Take(5).ToArray();
+        var boxA = new SceneBox2D(38, 21, new string('1', 256), OffsetX: 3, OffsetY: -2,
+            Layer: 2, CollidesWith: 1, Dynamic: true, Density: 1.5, Friction: 0.4,
+            Bounce: 0.1, Gravity: 0.5, LinearDamping: 2, InitialVelocityX: 10, InitialAngularVelocity: 1.25);
+        var boxB = new SceneBox2D(24, 30, Layer: 3, CollidesWith: 2, Dynamic: true, Density: 600,
+            Friction: 0.8, Bounce: 0.3, Gravity: -1, FixedRotation: true);
+        var boxC = new SceneBox2D(40, 20, OffsetX: -4, Layer: 5, CollidesWith: 8,
+            IsTrigger: true, TriggerAction: 4, TriggerAmount: 37);
+        var boxD = new SceneBox2D(14, 17);
+        var boxF = new SceneBox2D(77, 42, Layer: 7, CollidesWith: 32, OneWay: true);
+        var appearance = SceneSpritePresentation.Default with { OpacityPercent = 65, RenderLayer = 3 };
+        var pose = new ForgeTransform2D(1.23456789, -4.98765432, 0, 1.5, 0.75);
+        SceneBox2D? Shape(Guid id) => id == a ? boxA : id == b ? boxB : id == c ? boxC : id == d ? boxD : id == f ? boxF : null;
+        _currentScene = _currentScene! with { Entities = _currentScene!.Entities.Select(entity =>
+            ForgeSceneTransform2D.Write(SceneBox2D.Write(entity.Id == a ? appearance.Write(entity) : entity, Shape(entity.Id)), pose)).ToArray() };
+        RefreshHierarchy(selectionIds: group);
+        if (!await SaveCurrentAsync()) throw new Exception("Group physics fixture save");
+        ResetHistory(); RefreshHierarchy(selectionIds: group);
+        var baseline = _currentScene!;
+        ForgeSceneEntity Entity(Guid id) => _currentScene!.Entities.Single(item => item.Id == id);
+        SceneBox2D? Box(Guid id) => SceneBox2D.Read(Entity(id));
+        ForgeSceneComponent Component(Guid id) => Entity(id).Components.Single(item => item.TypeId == SceneBox2D.TypeId);
+        var missing = Entity(e); var unrelated = Entity(f); var triggerComponent = Component(c);
+        if (Component(d).SchemaVersion != 1) throw new Exception("Legacy fixture");
+        async Task WaitFor(Func<bool> ready, string error)
+        {
+            for (int i = 0; i < 100; i++) { if (ready()) return; await Task.Delay(20); }
+            throw new Exception(error);
+        }
+        async Task<GroupPhysicsWindow> Open()
+        {
+            GroupPhysicsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitFor(() => OwnedWindows.OfType<GroupPhysicsWindow>().Any(w => w.IsVisible), "Group physics dialog unavailable");
+            return OwnedWindows.OfType<GroupPhysicsWindow>().Single(w => w.IsVisible);
+        }
+        T Find<T>(GroupPhysicsWindow dialog, string name) where T : Control =>
+            dialog.GetLogicalDescendants().OfType<T>().Single(x => x.Name == name);
+        async Task Apply(GroupPhysicsWindow dialog)
+        {
+            var action = Find<Button>(dialog, "GroupPhysicsApply");
+            await WaitFor(() => action.IsEnabled, "Group physics apply disabled");
+            action.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitFor(() => !dialog.IsVisible && !_confirming, "Group physics dialog did not finish");
+        }
+        if (!GroupPhysicsButton.IsEnabled || !GroupPhysicsMenu.IsEnabled) throw new Exception("Group physics action unavailable");
+        var dialog = await Open();
+        var density = Find<TextBox>(dialog, "GroupPhysicsDensity");
+        var apply = Find<Button>(dialog, "GroupPhysicsApply");
+        var layer = Find<ComboBox>(dialog, "GroupPhysicsLayer");
+        var bit1 = Find<ComboBox>(dialog, "GroupPhysicsFilter1");
+        var bit3 = Find<ComboBox>(dialog, "GroupPhysicsFilter3");
+        if (Find<TextBlock>(dialog, "GroupPhysicsCount").Text != EditorLocalization.Format("GroupPhysicsCount", 5, 4, 2) ||
+            density.PlaceholderText != EditorLocalization.Get("GroupTransformMixed") || apply.IsEnabled ||
+            bit1.SelectedIndex != 0 || layer.SelectedIndex != 0)
+            throw new Exception("Group physics neutral/mixed/count");
+        Find<Button>(dialog, "GroupPhysicsAll").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (Enumerable.Range(1, 8).Any(i => Find<ComboBox>(dialog, "GroupPhysicsFilter" + i).SelectedIndex != 2))
+            throw new Exception("Group physics all mask preset");
+        Find<Button>(dialog, "GroupPhysicsNone").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (Enumerable.Range(1, 8).Any(i => Find<ComboBox>(dialog, "GroupPhysicsFilter" + i).SelectedIndex != 1))
+            throw new Exception("Group physics empty mask preset");
+        Find<Button>(dialog, "GroupPhysicsKeep").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (Enumerable.Range(1, 8).Any(i => Find<ComboBox>(dialog, "GroupPhysicsFilter" + i).SelectedIndex != 0))
+            throw new Exception("Group physics keep mask preset");
+        layer.SelectedIndex = 4;
+        bit1.SelectedIndex = 1; bit3.SelectedIndex = 2;
+        density.Text = "*=2"; // B exceeds 1000, so no filter or body edits may be applied.
+        Find<TextBox>(dialog, "GroupPhysicsFriction").Text = "1/5";
+        Find<TextBox>(dialog, "GroupPhysicsLinearDamping").Text = "+=1";
+        await WaitFor(() => apply.IsEnabled, "Group physics pending apply");
+        apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await WaitFor(() => !string.IsNullOrWhiteSpace(Find<TextBlock>(dialog, "GroupPhysicsError").Text), "Group physics rejection missing");
+        if (!ReferenceEquals(baseline, _currentScene) || !dialog.IsVisible || UndoMenu.IsEnabled)
+            throw new Exception("Invalid body field applied a partial collision edit");
+        density.Text = "+=0,5";
+        await Apply(dialog);
+        var expectedA = boxA with { Layer = 4, CollidesWith = 4, Density = 2, Friction = 0.2, LinearDamping = 3 };
+        var expectedB = boxB with { Layer = 4, CollidesWith = 6, Density = 600.5, Friction = 0.2, LinearDamping = 1 };
+        var expectedC = boxC with { Layer = 4, CollidesWith = 12 };
+        var expectedD = boxD with { Layer = 4, CollidesWith = 254 };
+        if (Box(a) != expectedA || Box(b) != expectedB || Box(c) != expectedC || Box(d) != expectedD ||
+            Box(e).HasValue || Entity(e) != missing || Entity(f) != unrelated ||
+            SceneSpritePresentation.Read(Entity(a)) != appearance || ids.Any(id => ForgeSceneTransform2D.Read(Entity(id)) != pose) ||
+            !SelectedIds().ToHashSet().SetEquals(group) || Component(c).SchemaVersion != triggerComponent.SchemaVersion ||
+            triggerComponent.Data.Where(pair => pair.Key is not ("layer" or "collides_with"))
+                .Any(pair => !Equals(pair.Value, Component(c).Data[pair.Key])) ||
+            Component(d).SchemaVersion != 2)
+            throw new Exception("Group physics filter/dynamic values, legacy upgrade, shape, trigger or untouched object");
+        var changed = _currentScene!;
+        MoveHistory(false);
+        if (!ReferenceEquals(baseline, _currentScene) || UndoMenu.IsEnabled || Box(a) != boxA || Component(d).SchemaVersion != 1)
+            throw new Exception("Group physics atomic undo");
+        MoveHistory(true);
+        if (!ReferenceEquals(changed, _currentScene)) throw new Exception("Group physics redo");
+        dialog = await Open(); Find<ComboBox>(dialog, "GroupPhysicsLayer").SelectedIndex = 4;
+        await Apply(dialog);
+        if (!ReferenceEquals(changed, _currentScene)) throw new Exception("Group physics no-op");
+        MoveHistory(false);
+        if (!ReferenceEquals(baseline, _currentScene)) throw new Exception("Group physics no-op history");
+        MoveHistory(true);
+        dialog = await Open();
+        Find<ComboBox>(dialog, "GroupPhysicsLayer").SelectedIndex = 8;
+        Find<Button>(dialog, "GroupPhysicsCancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await WaitFor(() => !dialog.IsVisible && !_confirming, "Group physics cancel");
+        if (!ReferenceEquals(changed, _currentScene)) throw new Exception("Group physics cancel changed scene");
+        RefreshHierarchy(selectionIds: [c, d, e]);
+        dialog = await Open();
+        if (Find<TextBox>(dialog, "GroupPhysicsDensity").IsEnabled ||
+            Find<TextBlock>(dialog, "GroupPhysicsCount").Text != EditorLocalization.Format("GroupPhysicsCount", 3, 2, 0))
+            throw new Exception("Static/trigger group must not expose dynamic fields");
+        Find<Button>(dialog, "GroupPhysicsCancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await WaitFor(() => !dialog.IsVisible && !_confirming, "Static group physics cancel");
+        RefreshHierarchy(e); OnViewStateClick(LockButton, new RoutedEventArgs()); RefreshHierarchy(selectionIds: group);
+        if (GroupPhysicsButton.IsEnabled || GroupPhysicsMenu.IsEnabled) throw new Exception("Group physics must respect any locked member");
+        OnViewStateClick(UnlockAll, new RoutedEventArgs());
+        if (!GroupPhysicsButton.IsEnabled || !await SaveCurrentAsync()) throw new Exception("Group physics unlock/save");
+        await ShowProjectAsync(project);
+        if (Box(a) != expectedA || Box(b) != expectedB || Box(c) != expectedC || Box(d) != expectedD ||
+            Box(e).HasValue || Box(f) != boxF || GroupPhysicsButton.IsVisible || GroupPhysicsMenu.IsEnabled)
+            throw new Exception("Group physics save and reopen");
+    }
+
     /// <summary>Exercise real multi-object transform editing with mixed values, atomic validation and a single undo.</summary>
     private async Task VerifyGroupTransformAsync(DirectoryInfo root)
     {
@@ -6818,6 +6951,7 @@ public partial class MainWindow
             await VerifyGroupPivotAsync(root);
             await VerifyGroupAppearanceAsync(root);
             await VerifyGroupRuntimeStateAsync(root);
+            await VerifyGroupPhysicsAsync(root);
             await VerifyFloatingResourceBrowserAsync(root);
             var project = await _projectService.CreateAsync(root.FullName, "Тест предпросмотра");
             await ShowProjectAsync(project);
