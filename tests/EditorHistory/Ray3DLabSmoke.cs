@@ -776,6 +776,66 @@ public partial class MainWindow
                 !ScenePrimitives3D.Read(await service.LoadMainSceneAsync(project)).SequenceEqual([cube,spinner,control,physical,disabled]))
                 throw new Exception("3D position command changed authored source");
             Console.WriteLine("3D graph absolute position: live native pose, deferred reads, UI, ownership, remap PASS.");
+
+            // Test relative commands in the same scene without changing the saved absolute-graph fixture.
+            var offsets=new SceneGraphDraft(saved,[],sceneEntities:ProjectService.GraphEntities(scene),
+                sceneObjects3D:ProjectService.GraphObjects3D(scene),physicalBodies3D:ProjectService.GraphPhysicalBodies3D(scene),positionTargets3D:targets);
+            offsets.Remove(set);
+            var first=offsets.AddNode(GraphNodeTypes.Translate3D,250,120);
+            var second=offsets.AddNode(GraphNodeTypes.Translate3D,480,120);
+            offsets.SetProperties(first,"",cube.Id,1,secondaryValue:-2,tertiaryValue:1000);
+            offsets.SetProperties(second,"",cube.Id,2,secondaryValue:1,tertiaryValue:3);
+            offsets.SetProperties(read,"position_y",cube.Id,0,otherEntity:value);
+            offsets.Connect(start,"out",first);offsets.Connect(first,"out",second);offsets.Connect(second,"out",read);
+            var relativeSource=offsets.Document;
+            try{offsets.SetProperties(first,"",cube.Id,0);throw new Exception("Zero 3D translation accepted");}
+            catch(InvalidOperationException exception) when(exception.Message==EditorLocalization.Get("GraphTranslate3DRangeInvalid")){}
+            try{offsets.SetProperties(first,"",physical.Id,1);throw new Exception("3D body translation accepted");}
+            catch(InvalidOperationException exception) when(exception.Message==EditorLocalization.Get("GraphPosition3DTargetInvalid")){}
+            if(!ReferenceEquals(relativeSource,offsets.Document)||!ProjectService.GraphPositionReferences3D(relativeSource).SetEquals([cube.Id])||
+                !ProjectService.GraphReferences3D(relativeSource).SetEquals([cube.Id])||GraphEditorWindow.PaletteCategory(GraphNodeTypes.Translate3D)!=4)
+                throw new Exception("Relative 3D graph references");
+            offsets.SetProperties(first,"",spinner.Id,1);offsets.Undo(false);
+            if(!ReferenceEquals(relativeSource,offsets.Document))throw new Exception("Relative 3D edit undo");
+            var relativeAsset=await ProjectService.SaveSceneGraphAsync(project,scene,offsets.Document,source.Digest);
+            var relativeSaved=await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Relative graph source");
+            var relativeDialog=new GraphEditorWindow(project,scene,relativeSaved);relativeDialog.Show();
+            try
+            {
+                await Task.Delay(150);
+                relativeDialog.GetVisualDescendants().OfType<TextBox>().Single(b=>b.Name=="FindGraphNodeText").Text=first.ToString("D");
+                await Task.Delay(50);
+                relativeDialog.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==EditorLocalization.Get("GraphFindGo")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Task.Delay(80);
+                var picker=relativeDialog.GetVisualDescendants().OfType<ComboBox>().Single(b=>b.Name=="Position3DTargetInput");
+                if(picker.Items.Count!=2||picker.SelectedItem?.ToString()?.Contains(cube.Name)!=true||
+                    relativeDialog.GetVisualDescendants().OfType<TextBox>().Single(b=>b.Name=="Position3DZInput").Text!="1000")
+                    throw new Exception("Relative 3D inspector");
+            }
+            finally{relativeDialog.Close();}
+            var relativeCopy=await service.DuplicateSceneAsync(project,Path.GetFileName(scene.SceneFilePath),"Копия сдвига");
+            var copyGraph=await ProjectService.LoadSceneGraphAsync(project,relativeCopy)??throw new Exception("Relative copied graph");
+            var copyTarget=ScenePrimitives3D.Read(relativeCopy).Single(p=>p.Name==cube.Name).Id;
+            if(copyTarget==cube.Id||!ProjectService.GraphPositionReferences3D(copyGraph.Document).SetEquals([copyTarget]))
+                throw new Exception("Relative 3D UUID remap");
+            using(var world=EngineRuntimeService.StartScene(directory,scene.Entities,null,100,"WASD",graph:relativeAsset.Compiled,scene3D:[cube,spinner,control,disabled]))
+            {
+                int Value()=>world.InspectLogic()!.Variables.Single(v=>v.Id==value).Value;
+                var moved=world.CaptureScene3D().Single(p=>p.Id==cube.Id);
+                if(Vector3.Distance(moved.Position,new(-.95f,1.9f,100))>1e-5f||
+                    (moved with{Position=cube.Position})!=cube||Value()!=20||world.InspectLogic()?.Error is not null)
+                    throw new Exception("Sequential relative 3D movement lost fraction, clamp, pose or deferred read");
+                world.SetPaused(true);world.Step();
+                if(Value()!=19)throw new Exception("Relative 3D pose was not visible next event");
+            }
+            using(var owned=EngineRuntimeService.StartScene(directory,scene.Entities,null,100,"WASD",graph:relativeAsset.Compiled,scene3D:[cube with{ControlSpeed=1}]))
+                if(owned.InspectLogic()?.Error?.Contains("GRAPH_TRANSFORM")!=true||owned.CaptureScene3D().Single().Position!=cube.Position)
+                    throw new Exception("Relative command wrote a controlled pose");
+            if((await ProjectService.ReadSceneGraphSourceAsync(project,scene))?.Digest!=relativeSaved.Digest||
+                !ScenePrimitives3D.Read(await service.LoadMainSceneAsync(project)).SequenceEqual([cube,spinner,control,physical,disabled]))
+                throw new Exception("Relative runtime changed authoring files");
+            Console.WriteLine("3D graph relative movement: sequential commands, fraction, clamp, ownership, inspector and remap PASS.");
+
         }
         finally{Directory.Delete(root,true);}
     }

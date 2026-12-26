@@ -393,6 +393,7 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphRay3
                     SetHudVisible(hudId, command.Visible);
                     break;
                 case GraphGameCommandKind.SetPosition3D:
+                case GraphGameCommandKind.Translate3D:
                     ApplyGraphPosition3D(command);
                     break;
                 case GraphGameCommandKind.SetPosition2D:
@@ -509,8 +510,9 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphRay3
     /// <summary>Write only the native XYZ position of a free, enabled spatial object, preserving rotation, scale and presentation.</summary>
     private void ApplyGraphPosition3D(GraphGameCommand command)
     {
-        if(!_disposed&&_world3D!=0&&command.EntityId is Guid id&&
-            GraphNodeTypes.ValidPosition3D(command.Value,command.SecondaryValue,command.TertiaryValue)&&
+        bool relative=command.Kind==GraphGameCommandKind.Translate3D;
+        bool valid=relative?GraphNodeTypes.ValidTranslation3D(command.Value,command.SecondaryValue,command.TertiaryValue):GraphNodeTypes.ValidPosition3D(command.Value,command.SecondaryValue,command.TertiaryValue);
+        if(!_disposed&&_world3D!=0&&command.EntityId is Guid id&&valid&&
             _scene3DHandles.TryGetValue(id,out ulong handle)&&
             _scene3DSnapshot.Any(p=>p.Id==id&&ProjectService.IsGraphPosition3DTarget(p)))
         {
@@ -518,7 +520,10 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphRay3
             if(ForgeNative.GetEntityTransform3D(_engine,_world3D,handle,ref native)==0&&
                 native.StructSize==System.Runtime.InteropServices.Marshal.SizeOf<ForgeAbiTransform3D>()&&native.Reserved==0)
             {
-                native.X=command.Value/10.0;native.Y=command.SecondaryValue/10.0;native.Z=command.TertiaryValue/10.0;
+                // Each command samples the live pose left by the preceding command, including fractional coordinates.
+                native.X=relative?Math.Clamp(native.X+command.Value/10.0,-100,100):command.Value/10.0;
+                native.Y=relative?Math.Clamp(native.Y+command.SecondaryValue/10.0,-100,100):command.SecondaryValue/10.0;
+                native.Z=relative?Math.Clamp(native.Z+command.TertiaryValue/10.0,-100,100):command.TertiaryValue/10.0;
                 if(ForgeNative.SetEntityTransform3D(_engine,_world3D,handle,ref native)==0)return;
             }
         }

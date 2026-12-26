@@ -474,6 +474,23 @@ internal static class VisualLogicSmoke
         Reject(()=>positionRollbackInstance.Start(),"GRAPH_TRANSFORM");
         if(positionRollbackInstance.ReadInt(variable)!=10)throw new Exception("Failed event committed before 3D position command");
 
+        // Relative 3D commands compile and dispatch in order, not as absolute poses.
+        var translate=Node(GraphNodeTypes.Translate3D,("object_3d_id",from),("x_tenths",1),("y_tenths",-20),("z_tenths",0));
+        var translateGraph=positionCommandGraph with {Nodes=[start,positionCommand,translate,end],
+            Connections=[Connect(start,"out",positionCommand),Connect(positionCommand,"out",translate),Connect(translate,"out",end)]};
+        var translatedCommands=GraphCompiler.Compile(GraphJson.Parse(GraphJson.Serialize(translateGraph)),sceneObjects3D:positionCommandSet,
+            positionTargets3D:positionCommandSet).Instantiate().Start().Commands;
+        if(translatedCommands.Length!=2||translatedCommands[0].Kind!=GraphGameCommandKind.SetPosition3D||
+            translatedCommands[1] is not {Kind:GraphGameCommandKind.Translate3D,Value:1,SecondaryValue:-20,TertiaryValue:0}||translatedCommands[1].EntityId!=from)
+            throw new Exception("3D translation command ordering");
+        var zeroTranslation=translate with{Properties=new(translate.Properties){["x_tenths"]=JsonSerializer.SerializeToElement(0),["y_tenths"]=JsonSerializer.SerializeToElement(0)}};
+        Reject(()=>GraphCompiler.Compile(translateGraph with{Nodes=[start,positionCommand,zeroTranslation,end]}),"GRAPH_TYPE");
+        foreach(string axis in new[]{"x_tenths","y_tenths","z_tenths"})
+            Reject(()=>GraphCompiler.Compile(translateGraph with{Nodes=[start,positionCommand,translate with{Properties=new(translate.Properties)
+                {[axis]=JsonSerializer.SerializeToElement(1001)}},end]}),"GRAPH_TYPE");
+        Reject(()=>GraphCompiler.Compile(translateGraph,positionTargets3D:new HashSet<Guid>(),sceneObjects3D:positionCommandSet),"GRAPH_REFERENCE");
+        Reject(()=>GraphCompiler.Compile(translateGraph,physicalBodies3D:positionCommandSet),"GRAPH_REFERENCE");
+
         // A complete count is committed only with the event; an unavailable sphere is not a false branch.
         var sphereRead=Node(GraphNodeTypes.ReadSphereCount3D,("object_3d_id",from),("mask",2),("radius_tenths",11),("variable_id",variable));
         var sphereBranch=Node(GraphNodeTypes.BranchSphere3D,("object_3d_id",from),("mask",2),("radius_tenths",11));
