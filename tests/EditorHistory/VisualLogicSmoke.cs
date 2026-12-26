@@ -491,6 +491,42 @@ internal static class VisualLogicSmoke
         Reject(()=>GraphCompiler.Compile(translateGraph,positionTargets3D:new HashSet<Guid>(),sceneObjects3D:positionCommandSet),"GRAPH_REFERENCE");
         Reject(()=>GraphCompiler.Compile(translateGraph,physicalBodies3D:positionCommandSet),"GRAPH_REFERENCE");
 
+        // All three axes can select independent local Int32 operands from the same transaction.
+        Guid spatialY=Guid.NewGuid(),spatialZ=Guid.NewGuid();
+        var writePositionX=Node(GraphNodeTypes.SetInt,("variable_id",variable),("value",int.MaxValue));
+        var writePositionY=Node(GraphNodeTypes.SetInt,("variable_id",spatialY),("value",-20));
+        var writePositionZ=Node(GraphNodeTypes.SetInt,("variable_id",spatialZ),("value",int.MinValue));
+        var spatialVariablePosition=Node(GraphNodeTypes.SetPosition3D,("object_3d_id",from),("operand_variable_id",variable),
+            ("secondary_operand_variable_id",spatialY),("tertiary_operand_variable_id",spatialZ));
+        var spatialVariableTranslate=Node(GraphNodeTypes.Translate3D,("object_3d_id",from),("x_tenths",0),
+            ("secondary_operand_variable_id",spatialY),("tertiary_operand_variable_id",spatialZ));
+        var zeroPositionY=Node(GraphNodeTypes.SetInt,("variable_id",spatialY),("value",0));
+        var zeroPositionZ=Node(GraphNodeTypes.SetInt,("variable_id",spatialZ),("value",0));
+        GraphDocument SpatialChain(params GraphNode[] chain)
+        {
+            GraphNode[] nodes=[start,..chain,end];
+            return positionCommandGraph with {Variables=[..graph.Variables,
+                new GraphVariable{Id=spatialY,Name="Spatial Y",DataType="Int32",DefaultValue=JsonSerializer.SerializeToElement(2)},
+                new GraphVariable{Id=spatialZ,Name="Spatial Z",DataType="Int32",DefaultValue=JsonSerializer.SerializeToElement(3)}],
+                Nodes=nodes,Connections=nodes.Zip(nodes.Skip(1),(a,b)=>Connect(a,"out",b)).ToArray()};
+        }
+        var spatialVariableGraph=SpatialChain(writePositionX,writePositionY,writePositionZ,spatialVariablePosition,spatialVariableTranslate,zeroPositionY,zeroPositionZ,
+            spatialVariableTranslate with{Id=Guid.NewGuid()});
+        var spatialVariableCommands=GraphCompiler.Compile(GraphJson.Parse(GraphJson.Serialize(spatialVariableGraph)),positionTargets3D:positionCommandSet)
+            .Instantiate().Start().Commands;
+        if(spatialVariableCommands.Length!=2||spatialVariableCommands[0] is not {Kind:GraphGameCommandKind.SetPosition3D,Value:1000,SecondaryValue:-20,TertiaryValue:-1000}||
+            spatialVariableCommands[1] is not {Kind:GraphGameCommandKind.Translate3D,Value:0,SecondaryValue:-20,TertiaryValue:-1000})
+            throw new Exception("Variable spatial command clamp, current values or zero skip");
+        foreach(var (variableKey,literalKey) in new[]{("operand_variable_id","x_tenths"),("secondary_operand_variable_id","y_tenths"),("tertiary_operand_variable_id","z_tenths")})
+        {
+            Reject(()=>GraphCompiler.Compile(SpatialChain(spatialVariablePosition with{Properties=new(spatialVariablePosition.Properties)
+                {[variableKey]=JsonSerializer.SerializeToElement(Guid.NewGuid())}})),"GRAPH_REFERENCE");
+            Reject(()=>GraphCompiler.Compile(SpatialChain(spatialVariablePosition with{Properties=new(spatialVariablePosition.Properties)
+                {[literalKey]=JsonSerializer.SerializeToElement(1)}})),"GRAPH_PROPERTY");
+        }
+        Reject(()=>GraphCompiler.Compile(SpatialChain(spatialVariableTranslate with{Properties=new(spatialVariableTranslate.Properties)
+            {["x_tenths"]=JsonSerializer.SerializeToElement(1001)}})),"GRAPH_TYPE");
+
         // A complete count is committed only with the event; an unavailable sphere is not a false branch.
         var sphereRead=Node(GraphNodeTypes.ReadSphereCount3D,("object_3d_id",from),("mask",2),("radius_tenths",11),("variable_id",variable));
         var sphereBranch=Node(GraphNodeTypes.BranchSphere3D,("object_3d_id",from),("mask",2),("radius_tenths",11));

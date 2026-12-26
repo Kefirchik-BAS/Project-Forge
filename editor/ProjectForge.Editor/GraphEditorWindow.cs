@@ -622,7 +622,7 @@ internal sealed partial class GraphEditorWindow : Window
                 (_draft.Document.Variables.FirstOrDefault(v => v.Id == SceneGraphDraft.ReadId(node, "variable_id"))?.Name ?? T("GraphMissing")) + "]";
         if (GraphNodeTypes.IsMotion3D(node.NodeTypeId)||GraphNodeTypes.IsPosition3DCommand(node.NodeTypeId))
             return (ScenePrimitives3D.Read(_scene).FirstOrDefault(e=>e.Id==SceneGraphDraft.ReadId(node,"object_3d_id")).Name ?? T("GraphMissing"))
-                + $" · ({SceneGraphDraft.ReadValue(node,"x_tenths")}, {SceneGraphDraft.ReadValue(node,"y_tenths")}, {SceneGraphDraft.ReadValue(node,"z_tenths")}) ×0.1";
+                + $" · ({TransformOperandLabel(node,"x_tenths","operand_variable_id")}, {TransformOperandLabel(node,"y_tenths","secondary_operand_variable_id")}, {TransformOperandLabel(node,"z_tenths","tertiary_operand_variable_id")}) ×0.1";
         if (node.NodeTypeId is GraphNodeTypes.ApplyImpulse2D or GraphNodeTypes.SetVelocity2D)
             return (_scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "entity_id"))?.Name ?? T("GraphMissing")) +
                 $" · ({SceneGraphDraft.ReadValue(node, "x_tenths")}, {SceneGraphDraft.ReadValue(node, "y_tenths")})";
@@ -772,7 +772,7 @@ internal sealed partial class GraphEditorWindow : Window
             _inspector.Children.Add(Label(T("GraphSelectHelp"))); return;
         }
         _inspector.Children.Add(Label(NodeLabel(node.NodeTypeId), true));
-        TextBox? text = null, number = null, secondaryNumber = null, tertiaryNumber = null, areaWidthInput = null, areaHeightInput = null, jointHertzInput = null, jointDampingInput = null; ComboBox? reference = null, keyChoice = null, operandChoice = null, secondaryOperandChoice = null, clipChoice = null, otherChoice = null, ray3DMaskChoice = null; CheckBox? repeatTimer = null, visualFlag = null, loopAudio = null, jointCollideFlag = null;
+        TextBox? text = null, number = null, secondaryNumber = null, tertiaryNumber = null, areaWidthInput = null, areaHeightInput = null, jointHertzInput = null, jointDampingInput = null; ComboBox? reference = null, keyChoice = null, operandChoice = null, secondaryOperandChoice = null, tertiaryOperandChoice = null, clipChoice = null, otherChoice = null, ray3DMaskChoice = null; CheckBox? repeatTimer = null, visualFlag = null, loopAudio = null, jointCollideFlag = null;
         if (node.NodeTypeId == GraphNodeTypes.Message)
         {
             _inspector.Children.Add(Label(T("GraphMessage")));
@@ -1382,12 +1382,29 @@ internal sealed partial class GraphEditorWindow : Window
                 GraphNodeTypes.SetAngularVelocity3D => "GraphAngularVelocity3DHelp",
                 GraphNodeTypes.ApplyImpulse3D => "GraphImpulse3DHelp",
                 _ => "GraphAngularImpulse3DHelp" })));
-            TextBox Axis(string axis,string key)
+            (TextBox Input,ComboBox? Source) Axis(string axis,string key,string variableKey)
             {
-                var input=new TextBox {Name=(position?"Position3D":"Motion3D")+axis+"Input",Text=SceneGraphDraft.ReadValue(node,key),MaxLength=7};
-                _inspector.Children.Add(Label(axis+" ×0.1"));_inspector.Children.Add(input);return input;
+                string raw=SceneGraphDraft.ReadValue(node,key);
+                var input=new TextBox {Name=(position?"Position3D":"Motion3D")+axis+"Input",Text=raw.Length==0?"0":raw,MaxLength=7};
+                _inspector.Children.Add(Label(axis+" ×0.1"));
+                ComboBox? source=null;
+                var variable=SceneGraphDraft.ReadId(node,variableKey)??Guid.Empty;
+                if(position&&(_draft.Document.Variables.Length>0||variable!=Guid.Empty))
+                {
+                    var operands=new[]{new Choice(Guid.Empty,T("GraphOperandConstant"))}
+                        .Concat(_draft.Document.Variables.Select(v=>new Choice(v.Id,v.Name))).ToArray();
+                    source=new ComboBox{Name="Position3D"+axis+"OperandInput",ItemsSource=operands,
+                        SelectedIndex=Array.FindIndex(operands,c=>c.Id==variable),HorizontalAlignment=HorizontalAlignment.Stretch};
+                    input.IsEnabled=source.SelectedItem is Choice{Id:var selected}&&selected==Guid.Empty;
+                    source.SelectionChanged+=(sender,_)=>input.IsEnabled=(sender as ComboBox)?.SelectedItem is Choice{Id:var picked}&&picked==Guid.Empty;
+                    _inspector.Children.Add(source);
+                }
+                _inspector.Children.Add(input);return(input,source);
             }
-            number=Axis("X","x_tenths"); secondaryNumber=Axis("Y","y_tenths"); tertiaryNumber=Axis("Z","z_tenths");
+            if(position&&_draft.Document.Variables.Length>0)_inspector.Children.Add(Label(T("GraphPosition3DVariableHelp")));
+            (number,operandChoice)=Axis("X","x_tenths","operand_variable_id");
+            (secondaryNumber,secondaryOperandChoice)=Axis("Y","y_tenths","secondary_operand_variable_id");
+            (tertiaryNumber,tertiaryOperandChoice)=Axis("Z","z_tenths","tertiary_operand_variable_id");
         }
         else if (node.NodeTypeId is GraphNodeTypes.ApplyImpulse2D or GraphNodeTypes.SetVelocity2D)
         {
@@ -1487,6 +1504,10 @@ internal sealed partial class GraphEditorWindow : Window
             if (secondaryOperandChoice is not null && secondaryOperand is null)
                 throw new InvalidOperationException(T("GraphVariableInvalid"));
             secondaryOperand = secondaryOperand == Guid.Empty ? null : secondaryOperand;
+            Guid? tertiaryOperand=(tertiaryOperandChoice?.SelectedItem as Choice)?.Id;
+            if(tertiaryOperandChoice is not null&&tertiaryOperand is null)
+                throw new InvalidOperationException(T("GraphVariableInvalid"));
+            tertiaryOperand=tertiaryOperand==Guid.Empty?null:tertiaryOperand;
             if (number is not null && operand is null)
             {
                 bool tint = node.NodeTypeId is GraphNodeTypes.SetTint or GraphNodeTypes.SetColor3D;
@@ -1496,7 +1517,7 @@ internal sealed partial class GraphEditorWindow : Window
             if (ray3DMaskChoice is not null) value = ray3DMaskChoice.SelectedIndex + 1;
             if (secondaryNumber is not null && secondaryOperand is null && !int.TryParse(secondaryNumber.Text, out secondaryValue))
                 throw new InvalidOperationException(T("GraphIntInvalid"));
-            if (tertiaryNumber is not null && !int.TryParse(tertiaryNumber.Text, out tertiaryValue))
+            if (tertiaryNumber is not null && tertiaryOperand is null && !int.TryParse(tertiaryNumber.Text, out tertiaryValue))
                 throw new InvalidOperationException(T("GraphIntInvalid"));
             if (areaWidthInput is not null && (!int.TryParse(areaWidthInput.Text, out areaWidth) ||
                 !int.TryParse(areaHeightInput?.Text, out areaHeight)))
@@ -1504,7 +1525,7 @@ internal sealed partial class GraphEditorWindow : Window
             if (jointHertzInput is not null && (!int.TryParse(jointHertzInput.Text,out jointHertz) ||
                 !int.TryParse(jointDampingInput?.Text,out jointDamping)))
                 throw new InvalidOperationException(T("GraphIntInvalid"));
-            _draft.SetProperties(id, (keyChoice?.SelectedItem as KeyOption)?.Key ?? text?.Text ?? "", (reference?.SelectedItem as Choice)?.Id, value, repeatTimer?.IsChecked == true, operand, visualFlag?.IsChecked == true, loopAudio?.IsChecked == true, animationClipId: (clipChoice?.SelectedItem as Choice)?.Id, secondaryValue: secondaryValue, otherEntity: (otherChoice?.SelectedItem as Choice)?.Id, areaHalfWidth: areaWidth, areaHalfHeight: areaHeight, jointHertzTenths: jointHertz, jointDampingPercent: jointDamping, jointCollideConnected: jointCollideFlag?.IsChecked == true, secondaryOperandVariable:secondaryOperand, tertiaryValue:tertiaryValue);
+            _draft.SetProperties(id, (keyChoice?.SelectedItem as KeyOption)?.Key ?? text?.Text ?? "", (reference?.SelectedItem as Choice)?.Id, value, repeatTimer?.IsChecked == true, operand, visualFlag?.IsChecked == true, loopAudio?.IsChecked == true, animationClipId: (clipChoice?.SelectedItem as Choice)?.Id, secondaryValue: secondaryValue, otherEntity: (otherChoice?.SelectedItem as Choice)?.Id, areaHalfWidth: areaWidth, areaHalfHeight: areaHeight, jointHertzTenths: jointHertz, jointDampingPercent: jointDamping, jointCollideConnected: jointCollideFlag?.IsChecked == true, secondaryOperandVariable:secondaryOperand, tertiaryValue:tertiaryValue, tertiaryOperandVariable:tertiaryOperand);
             Refresh();
         })));
     }

@@ -336,6 +336,7 @@ internal static class EditorLocalization
             ["GraphTranslate3D"] = ("Сместить объект 3D", "Translate 3D object"),
             ["GraphTranslate3DHelp"] = ("Сдвиг X/Y/Z в десятых метра (−1000…1000), не все оси нулевые. Мировые оси, предел ±100 м; сохраняет дробную позицию, поворот и масштаб.", "World-space X/Y/Z displacement in tenths of a metre (−1000…1000), not all zero. Clamped to ±100 m; preserves fractional position, rotation and scale."),
             ["GraphTranslate3DRangeInvalid"] = ("Сдвиг X/Y/Z: целые от −1000 до 1000, не все нули.", "X/Y/Z displacement: integers from −1000 to 1000, not all zero."),
+            ["GraphPosition3DVariableHelp"] = ("Каждая ось: число или Int32-переменная. Значения переменных ограничиваются −1000…1000; нулевой сдвиг пропускается.", "Each axis: constant or Int32 variable. Variable values clamp to −1000…1000; a zero displacement is skipped."),
             ["GraphPosition3DSet"] = ("Задать координаты 3D", "Set 3D position"),
             ["GraphPosition3DSetHelp"] = ("Абсолютные X/Y/Z в десятых метра (−1000…1000). Сохраняет поворот и масштаб; нельзя двигать тело физики или объект с управлением.", "Absolute X/Y/Z in tenths of a metre (−1000…1000). Rotation and scale stay unchanged; physics bodies and controlled objects are excluded."),
             ["GraphPosition3DTargetInvalid"] = ("Выберите включённый объект 3D без тела физики и управления.", "Select an enabled 3D object without physics or movement control."),

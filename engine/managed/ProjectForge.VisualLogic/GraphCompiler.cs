@@ -160,6 +160,13 @@ public static class GraphNodeTypes
     /// <summary>Signed displacement in tenths of metres; a zero vector does not move an object.</summary>
     public static bool ValidTranslation3D(int x,int y,int z) => ValidPosition3D(x,y,z)&&(x!=0||y!=0||z!=0);
 
+    /// <summary>Validate known literal axes; graph-variable axes are constrained at dispatch, and a fully literal zero displacement is invalid.</summary>
+    public static bool ValidPosition3DConstants(bool relative,int? x,int? y,int? z)
+    {
+        static bool Axis(int? axis)=>!axis.HasValue||axis.Value is >=-1000 and <=1000;
+        return Axis(x)&&Axis(y)&&Axis(z)&&(!relative||x!=0||y!=0||z!=0);
+    }
+
     /// <summary>Absolute signed coordinates in tenths of metres within the authored ±100 m bounds.</summary>
     public static bool ValidPosition3D(int x,int y,int z) =>
         x is >=-1000 and <=1000 && y is >=-1000 and <=1000 && z is >=-1000 and <=1000;
@@ -264,7 +271,7 @@ public static class GraphNodeTypes
 }
 
 internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible, StoreSessionInt, LoadSessionInt, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ReadGameInt, ControlAnimation, SelectAnimation, PlayerSpeed, ApplyImpulse2D, SetOpacity, SetLightIntensity, SetAmbientLight, BranchRay, BranchRay3D, BranchArea, BranchJointLength, BreakJoint, CreateJoint, SetVelocity2D, BranchBodySpeed, SetAngularVelocity2D, ApplyAngularImpulse2D, SetPosition2D, SetRotation2D, Translate2D, Rotate2D, SetScale2D, ReadTransform2D, SetMirror, ParticleBurst, SetTint, SetColor3D, SetVisible3D, SetVelocity3D, SetAngularVelocity3D, ApplyImpulse3D, ApplyAngularImpulse3D, BranchLinearSpeed3D, BranchAngularSpeed3D, ReadLinearSpeed3D, ReadAngularSpeed3D, BranchSphere3D, ReadSphereCount3D, BranchLastContact3D, BranchGround3D, ReadPosition3D, SetPosition3D, Translate3D }
-internal readonly record struct Instruction(Guid Node, Op Code, int Next, int FalseNext, int Slot, int Value, string? Message, Guid Target = default, int OperandSlot = -1, bool LoopAudio = false, Guid SecondaryTarget = default, int SecondaryValue = 0, bool IncludeRaySensors = false, int AreaHalfWidth = 0, int AreaHalfHeight = 0, GraphJointCreation? JointCreation = null, int SecondaryOperandSlot = -1, int TertiaryValue = 0);
+internal readonly record struct Instruction(Guid Node, Op Code, int Next, int FalseNext, int Slot, int Value, string? Message, Guid Target = default, int OperandSlot = -1, bool LoopAudio = false, Guid SecondaryTarget = default, int SecondaryValue = 0, bool IncludeRaySensors = false, int AreaHalfWidth = 0, int AreaHalfHeight = 0, GraphJointCreation? JointCreation = null, int SecondaryOperandSlot = -1, int TertiaryValue = 0, int TertiaryOperandSlot = -1);
 internal readonly record struct TimerEntry(Guid Node, int Instruction, int IntervalTicks, bool Repeat);
 
 /// <summary>Canonical unordered solid contact, or directed sensor/visitor pair.</summary>
@@ -525,7 +532,7 @@ public static class GraphCompiler
             bool branch = GraphNodeTypes.IsBranch(node.NodeTypeId) || op is Op.BranchRay or Op.BranchRay3D or Op.BranchLastContact3D or Op.BranchGround3D or Op.BranchSphere3D or Op.BranchArea or Op.BranchJointLength or Op.BranchBodySpeed or Op.BranchLinearSpeed3D or Op.BranchAngularSpeed3D;
             int next = op == Op.End ? -1 : Next(node, branch ? "true" : "out");
             int other = branch ? Next(node, "false") : -1;
-            int slot = -1, value = 0, operandSlot = -1, secondaryValue = 0, areaHalfWidth = 0, areaHalfHeight = 0, secondaryOperandSlot = -1, tertiaryValue = 0;
+            int slot = -1, value = 0, operandSlot = -1, secondaryValue = 0, areaHalfWidth = 0, areaHalfHeight = 0, secondaryOperandSlot = -1, tertiaryValue = 0, tertiaryOperandSlot = -1;
             string? message = null;
             Guid target = Guid.Empty, secondaryTarget = Guid.Empty;
             bool loopAudio = false, raySensors = false;
@@ -869,15 +876,31 @@ public static class GraphCompiler
             }
             else if(op is Op.SetPosition3D or Op.Translate3D)
             {
-                Exact(node,"object_3d_id","x_tenths","y_tenths","z_tenths");
+                bool variableX=node.Properties.ContainsKey("operand_variable_id");
+                bool variableY=node.Properties.ContainsKey("secondary_operand_variable_id");
+                bool variableZ=node.Properties.ContainsKey("tertiary_operand_variable_id");
+                string keyX=variableX?"operand_variable_id":"x_tenths";
+                string keyY=variableY?"secondary_operand_variable_id":"y_tenths";
+                string keyZ=variableZ?"tertiary_operand_variable_id":"z_tenths";
+                Exact(node,"object_3d_id",keyX,keyY,keyZ);
                 target=Identity(node,"object_3d_id");
                 if((sceneObjects3D is not null&&!sceneObjects3D.Contains(target))||
                     (positionTargets3D is not null&&!positionTargets3D.Contains(target))||
                     (physicalBodies3D is not null&&physicalBodies3D.Contains(target))||
                     (dynamicBodies3D is not null&&dynamicBodies3D.Contains(target)))
                     throw Error("GRAPH_REFERENCE",node.Id,"Position command requires an enabled 3D object without physics or movement controller.");
-                value=IntValue(node,"x_tenths");secondaryValue=IntValue(node,"y_tenths");tertiaryValue=IntValue(node,"z_tenths");
-                if(op==Op.Translate3D?!GraphNodeTypes.ValidTranslation3D(value,secondaryValue,tertiaryValue):!GraphNodeTypes.ValidPosition3D(value,secondaryValue,tertiaryValue))
+                int ResolveAxis(string key,bool isVariable,out int axisSlot)
+                {
+                    axisSlot=-1;
+                    if(!isVariable)return IntValue(node,key);
+                    if(!slots.TryGetValue(Identity(node,key),out axisSlot))
+                        throw Error("GRAPH_REFERENCE",node.Id,"3D position variable does not exist.");
+                    return 0;
+                }
+                value=ResolveAxis(keyX,variableX,out operandSlot);
+                secondaryValue=ResolveAxis(keyY,variableY,out secondaryOperandSlot);
+                tertiaryValue=ResolveAxis(keyZ,variableZ,out tertiaryOperandSlot);
+                if(!GraphNodeTypes.ValidPosition3DConstants(op==Op.Translate3D,variableX?null:value,variableY?null:secondaryValue,variableZ?null:tertiaryValue))
                     throw Error("GRAPH_TYPE",node.Id,"3D position or displacement must be within ±1000 tenths of metres; relative displacement cannot be zero.");
             }
             else if (GraphNodeTypes.IsMotion3D(node.NodeTypeId))
@@ -1030,7 +1053,7 @@ public static class GraphCompiler
                     throw Error("GRAPH_REFERENCE", node.Id, "Event trigger is missing from this scene.");
             }
             else Exact(node);
-            instructions[i] = new(node.Id, op, next, other, slot, value, message, target, operandSlot, loopAudio, secondaryTarget, secondaryValue, raySensors, areaHalfWidth, areaHalfHeight, jointCreation, secondaryOperandSlot, tertiaryValue);
+            instructions[i] = new(node.Id, op, next, other, slot, value, message, target, operandSlot, loopAudio, secondaryTarget, secondaryValue, raySensors, areaHalfWidth, areaHalfHeight, jointCreation, secondaryOperandSlot, tertiaryValue, tertiaryOperandSlot);
         }
 
         var audio = instructions.Where(i => i.Code is Op.PlayAudio or Op.StopAudio or Op.SetAudioVolume)
