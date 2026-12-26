@@ -1178,6 +1178,28 @@ internal static class VisualLogicSmoke
         Reject(()=>GraphCompiler.Compile(contacts3D with {Nodes=contacts3D.Nodes.Append(reversed3D).ToArray(),
             Events=contacts3D.Events.Append(Entry(reversed3D)).ToArray(),Connections=contacts3D.Connections.Append(Connect(reversed3D,"out",end)).ToArray()}),"GRAPH_EVENT");
 
+        var sensorEnter3D=Node(GraphNodeTypes.SensorEnter3D,("from_3d_id",actorId),("to_3d_id",supportId));
+        var sensorExit3D=Node(GraphNodeTypes.SensorExit3D,("from_3d_id",supportId),("to_3d_id",actorId));
+        var all3D=contacts3D with{Nodes=contacts3D.Nodes.Concat(new[]{sensorEnter3D,sensorExit3D}).ToArray(),
+            Events=contacts3D.Events.Concat(new[]{Entry(sensorEnter3D),Entry(sensorExit3D)}).ToArray(),
+            Connections=contacts3D.Connections.Concat(new[]{Connect(sensorEnter3D,"out",movingMessage),Connect(sensorExit3D,"out",idleMessage)}).ToArray()};
+        var all3DCompiled=GraphCompiler.Compile(GraphJson.Parse(GraphJson.Serialize(all3D)),sceneEntities:solidContacts,
+            dynamicBodies:dynamicContacts,solidBodies:solidContacts,sceneObjects3D:solidContacts,physicalBodies3D:solidContacts);
+        var sensor3D=GraphContactPair.Create3D(actorId,supportId,true);
+        var sensorInstance3D=all3DCompiled.Instantiate();sensorInstance3D.Start();
+        if(!all3DCompiled.ContactPairs3D.SequenceEqual([pair,sensor3D])||!all3DCompiled.ContactPairs.SequenceEqual([pair])||
+            !sensorInstance3D.HasContactEvent3D(new(supportId,actorId){Sensor=true},true)||
+            sensorInstance3D.ContactChanged3D(new(supportId,actorId){Sensor=true},true,256).Message!="Движение"||
+            sensorInstance3D.ContactChanged3D(sensor3D,false,256).Message!="Покой"||
+            sensorInstance3D.ContactChanged3D(pair,true,256).Message!="Покой"||
+            sensorInstance3D.ContactChanged(sensor3D,true,256).Trace.Length!=0)
+            throw new Exception("3D sensor event symmetry or solid/2D isolation");
+        Reject(()=>sensorInstance3D.ContactChanged3D(sensor3D,true,1),"GRAPH_BUDGET");
+        var duplicate3D=Node(GraphNodeTypes.SensorEnter3D,("from_3d_id",supportId),("to_3d_id",actorId));
+        Reject(()=>GraphCompiler.Compile(all3D with{Nodes=all3D.Nodes.Append(duplicate3D).ToArray(),
+            Events=all3D.Events.Append(Entry(duplicate3D)).ToArray(),Connections=all3D.Connections.Append(Connect(duplicate3D,"out",end)).ToArray()}),"GRAPH_EVENT");
+        Reject(()=>GraphCompiler.Compile(all3D,sceneObjects3D:solidContacts,physicalBodies3D:dynamicContacts),"GRAPH_REFERENCE");
+
         var sensorId = Guid.NewGuid();
         var sensorEnter = Node(GraphNodeTypes.SensorEnter, ("entity_id", sensorId), ("other_entity_id", actorId));
         var sensorExit = Node(GraphNodeTypes.SensorExit, ("entity_id", sensorId), ("other_entity_id", actorId));
