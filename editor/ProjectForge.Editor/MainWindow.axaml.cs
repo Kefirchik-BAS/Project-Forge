@@ -312,7 +312,7 @@ public partial class MainWindow : Window
     /// <summary>Switches the interface to English from Settings.</summary>
     private void OnEnglishLanguageClick(object? sender, RoutedEventArgs e) => ApplyLanguage("en");
     /// <summary>Applies and persists a language choice independently of the active project.</summary>
-    private void ApplyLanguage(string language) { CloseFloatingResourceBrowser(); EditorPreferences.SaveLanguage(language); EditorLocalization.Apply(language); RefreshWorkspaceShortcutLabels(); RefreshWorkspaceProfileMenu(); RefreshBuildBadge(); RefreshInspectorHints(); RefreshEditorHints(); RefreshParameterMenu(_currentScene?.Entities.FirstOrDefault(e => e.Id == _selectedEntityId)); RefreshGridMenu(); _changingLanguage = true; WelcomeLanguageSelector.SelectedIndex = language == "en" ? 1 : 0; _changingLanguage = false; if (ProjectNameInput.Text is "My First Game" or "Моя первая игра" or "") ProjectNameInput.Text = EditorLocalization.Get("DefaultProjectName"); if (_runtimeService is not null) PauseRuntimeButton.Content = EditorLocalization.Get(_runtimePaused ? "ButtonResume" : "ButtonPause"); _runtimePreview?.ApplyLanguage(); RefreshHierarchy(selectionIds: SelectedIds()); RefreshPrefabFileActions(); ApplySpriteFilter((SpriteAssetsList.SelectedItem as SpriteAssetEntry)?.AssetPath); }
+    private void ApplyLanguage(string language) { CloseFloatingResourceBrowser(); EditorPreferences.SaveLanguage(language); EditorLocalization.Apply(language); RefreshWorkspaceShortcutLabels(); RefreshWorkspaceProfileMenu(); RefreshBuildBadge(); RefreshInspectorHints(); RefreshEditorHints(); RefreshParameterMenu(_currentScene?.Entities.FirstOrDefault(e => e.Id == _selectedEntityId)); RefreshGridMenu(); _changingLanguage = true; WelcomeLanguageSelector.SelectedIndex = language == "en" ? 1 : 0; _changingLanguage = false; if (ProjectNameInput.Text is "My First Game" or "Моя первая игра" or "") ProjectNameInput.Text = EditorLocalization.Get("DefaultProjectName"); if (_runtimeService is not null) PauseRuntimeButton.Content = EditorLocalization.Get(_runtimePaused ? "ButtonResume" : "ButtonPause"); _runtimePreview?.ApplyLanguage(); _hierarchyTreeTemplate = null; RefreshHierarchy(selectionIds: SelectedIds()); RefreshPrefabFileActions(); ApplySpriteFilter((SpriteAssetsList.SelectedItem as SpriteAssetEntry)?.AssetPath); }
     /// <summary>Shows only the project launcher until a project is opened.</summary>
     private void SetProjectOpenState(bool open)
     {
@@ -1127,13 +1127,14 @@ public partial class MainWindow : Window
                 SceneHierarchySearch.Text = "";
                 query = "";
             }
-            var visible = OrderedHierarchyEntities(all).Where(entity => MatchesHierarchySearch(entity, query)).ToArray();
+            var visible = OrderedHierarchyEntities(all, query, requested).Where(entity => MatchesHierarchySearch(entity, query)).ToArray();
             selected = visible.Where(e => requested.Contains(e.Id)).ToArray();
             SceneHierarchyList.ItemsSource = visible;
             SceneHierarchyList.SelectedItems!.Clear();
             foreach (var entity in selected) SceneHierarchyList.SelectedItems.Add(entity);
             SceneObjectCountText.Text = query.Length == 0
-                ? EditorLocalization.Format("ObjectCount", all.Length)
+                ? visible.Length == all.Length ? EditorLocalization.Format("ObjectCount", all.Length) :
+                    EditorLocalization.Format("HierarchyVisibleCount", visible.Length, all.Length)
                 : EditorLocalization.Format("FilteredObjectCount", visible.Length, all.Length);
         }
         finally { _refreshingHierarchy = false; }
