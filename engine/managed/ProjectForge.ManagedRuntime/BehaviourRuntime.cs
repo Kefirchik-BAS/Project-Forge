@@ -87,6 +87,17 @@ public interface ISceneSensorContacts3DReader
     bool TryReadSensorContacts3D(Scene3DObjectId objectId,Physics3DContactSet set,out Scene3DObjectId[] objects);
 }
 
+/// <summary>Optional host adapter for distinct temporary 3D constraint tokens; no native handles.</summary>
+public interface ISceneDistanceJoint3DHost
+{
+    /// <summary>Create one live 3D constraint and return a nonzero runtime token.</summary>
+    bool TryCreateDistanceJoint3D(in DistanceJoint3DDescription description,out Guid token);
+    /// <summary>Read the current complete solver sample for this token without stepping.</summary>
+    bool TryReadDistanceJoint3D(Guid token,out DistanceJoint3DState state);
+    /// <summary>Release the exact live constraint represented by the token.</summary>
+    bool TryDestroyDistanceJoint3D(Guid token);
+}
+
 /// <summary>Optional host adapter for immutable live native 3D physics body samples.</summary>
 public interface IScenePhysics3DReader
 {
@@ -381,6 +392,32 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
             if(destination.Length<requiredCount)return false;
             ids.AsSpan().CopyTo(destination);return true;
         }
+
+        /// <summary>Create a validated joint in the current scene; both endpoints must be live and distinct.</summary>
+        public bool TryCreateDistanceJoint3D(in DistanceJoint3DDescription description,out DistanceJoint3DHandle joint)
+        {
+            joint=default;
+            if(!description.IsValid||!TryGetPhysicsBody3D(description.First,out var first)||
+                !TryGetPhysicsBody3D(description.Second,out var second)||
+                (first.Motion!=PhysicsBody3DMotion.Dynamic&&second.Motion!=PhysicsBody3DMotion.Dynamic)||
+                owner._world is not ISceneDistanceJoint3DHost host||!host.TryCreateDistanceJoint3D(in description,out var token)||token==Guid.Empty)return false;
+            joint=new(this,token);return true;
+        }
+
+        /// <summary>World-view identity and current simulation-thread guard precede all solver access.</summary>
+        public bool TryReadDistanceJoint3D(DistanceJoint3DHandle joint,out DistanceJoint3DState state)
+        {
+            state=default;
+            if(owner._disposed||Environment.CurrentManagedThreadId!=owner._ownerThread||owner._world.WorldId!=Id||
+                !joint.BelongsTo(this)||owner._world is not ISceneDistanceJoint3DHost host||
+                !host.TryReadDistanceJoint3D(joint.Token,out var sample)||!sample.IsValid)return false;
+            state=sample;return true;
+        }
+
+        /// <summary>Release precisely the constraint created by this world view, not a body.</summary>
+        public bool TryDestroyDistanceJoint3D(DistanceJoint3DHandle joint)=>
+            !owner._disposed&&Environment.CurrentManagedThreadId==owner._ownerThread&&owner._world.WorldId==Id&&
+            joint.BelongsTo(this)&&owner._world is ISceneDistanceJoint3DHost host&&host.TryDestroyDistanceJoint3D(joint.Token);
 
         /// <summary>Validate the world, exact 3D UUID, owner thread and immutable body state.</summary>
         public bool TryGetPhysicsBody3D(Scene3DObjectId objectId, out PhysicsBody3DState state)

@@ -517,6 +517,7 @@ internal sealed partial class EngineRuntimeService
         _world3D = 0;
         _jump3DQueued=false;
         _characterJumpGrace.Clear();
+        _sceneDistanceJoints3D.Clear();
         _scene3DHandles.Clear();
         _scene3DSnapshot = [];
         _scene3DInputCamera = null;
