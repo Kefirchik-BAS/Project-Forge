@@ -1774,6 +1774,355 @@ public partial class MainWindow
         dialog.Close();
     }
 
+    /// <summary>Material usage includes saved/unsaved scenes, archived objects, all branch members and exact prefab revisions without mutation.</summary>
+    private async Task VerifyMaterialAuditAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Material usage");
+        ForgeMaterial Material(string name) => new() { Id = Guid.NewGuid(), Name = name, Tint = "#82CFE8", Opacity = 45 };
+        var used = Material("Saved"); var unsaved = Material("Unsaved"); var archive = Material("Archive");
+        var childMaterial = Material("Branch child"); var revision = Material("Backup only"); var unused = Material("Unused");
+        var missing = Material("Missing");
+        project = project with { Materials = [used, unsaved, archive, childMaterial, revision, unused] };
+        await _projectService.SaveAsync(project);
+        ForgeSceneEntity Make(string name, ForgeMaterial? material = null, Guid? parent = null)
+        {
+            var entity = ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = name, ParentId = parent, Enabled = false },
+                new ForgeTransform2D(0, 0, 0, 1, 1));
+            return material is null ? entity : SceneMaterials.Assign(entity, material);
+        }
+        var main = await _projectService.LoadMainSceneAsync(project);
+        var savedObject = Make("Disk", used);
+        main = main with { Entities = [savedObject] };
+        await _projectService.SaveSceneAsync(project, main);
+        var archiveScene = await _projectService.CreateSceneAsync(project, "Archived material");
+        archiveScene = archiveScene with { Entities = [Make("Archived", archive)] };
+        await _projectService.SaveSceneAsync(project, archiveScene);
+        await _projectService.ArchiveSceneAsync(project, main, archiveScene.SceneId);
+        var parent = Make("Branch root"); var child = Make("Branch child", childMaterial, parent.Id);
+        string branch = await _projectService.CreateBranchPrefabAsync(project, "Material branch", [parent, child], parent.Id);
+        string single = await _projectService.CreatePrefabAsync(project, "Material revision", Make("Old material", revision));
+        var plan = await _projectService.PreparePrefabReplacementAsync(project, single, Make("New value"));
+        string backup = Path.GetFileName((await _projectService.ApplyPrefabReplacementAsync(project, plan))!);
+        var active = main with { Entities = [Make("Editor", unsaved), Make("Unknown", missing)] };
+        string directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+        var before = Directory.GetFiles(directory, "*", SearchOption.AllDirectories).ToDictionary(path => path, File.ReadAllBytes);
+        var rows = await _projectService.InspectMaterialsAsync(project, active);
+        AssetAuditEntry Row(ForgeMaterial material) => rows.Single(r => r.AssetPath.EndsWith(material.Id.ToString("D")));
+        bool Has(ForgeMaterial material, string scope) => Row(material).Status == AssetAuditStatus.Used &&
+            Row(material).References.Any(reference => reference.StartsWith(scope, StringComparison.Ordinal));
+        if (!Has(used, "Scenes/Main.forgeScene") || !Has(unsaved, "Scenes/Main.forgeScene [" + EditorLocalization.Get("MaterialAuditActive") + "]") ||
+            !Has(archive, "Scenes/Archive/") || !Has(childMaterial, "Prefabs/" + branch) ||
+            !Has(revision, "Prefabs/" + backup) || Row(unused).Status != AssetAuditStatus.NoKnownReferences ||
+            Row(missing).Status != AssetAuditStatus.MissingOrUnsafe ||
+            !Row(missing).References.Any(r => r.Contains("Unknown")) ||
+            before.Any(pair => !File.ReadAllBytes(pair.Key).SequenceEqual(pair.Value)) ||
+            Directory.GetFiles(directory, "*", SearchOption.AllDirectories).Length != before.Count)
+            throw new Exception("Material reference coverage or audit mutation");
+        var savedRows = await _projectService.InspectMaterialsAsync(project);
+        if (savedRows.Any(r => r.AssetPath.EndsWith(missing.Id.ToString("D"))) ||
+            savedRows.Single(r => r.AssetPath.EndsWith(unsaved.Id.ToString("D"))).Status != AssetAuditStatus.NoKnownReferences)
+            throw new Exception("Material audit saved/unsaved distinction");
+        var dialog = new AssetAuditWindow(rows, AssetAuditKind.Material);
+        dialog.Show(this); await Task.Delay(60);
+        var list = dialog.GetVisualDescendants().OfType<ListBox>().Single(control => control.Name == "AssetAuditList");
+        var search = dialog.GetVisualDescendants().OfType<TextBox>().Single(control => control.Name == "AssetAuditSearch");
+        search.Text = childMaterial.Id.ToString("D");
+        await Task.Delay(30);
+        if (list.Items.Count != 1 || !dialog.GetVisualDescendants().OfType<TextBox>().Single(control => control.Name == "AssetAuditDetail").Text!.Contains(branch))
+            throw new Exception("Material audit report search");
+        dialog.Close();
+        await ShowProjectAsync(project);
+        _currentScene = active; RefreshHierarchy();
+        var reportTask = ShowMaterialAuditAsync();
+        AssetAuditWindow? actual = null;
+        for (int i = 0; i < 100 && actual is null; i++)
+        {
+            await Task.Delay(20);
+            actual = OwnedWindows.OfType<AssetAuditWindow>().FirstOrDefault(w => w.IsVisible);
+        }
+        if (actual is null || actual.Title != EditorLocalization.Get("MaterialAudit"))
+            throw new Exception("Material audit command did not open report");
+        actual.Close(); await reportTask;
+        if (!ReferenceEquals(active, _currentScene)) throw new Exception("Material audit UI changed scene");
+        string bad = Path.Combine(directory, "Prefabs", "Broken.forgePrefab");
+        await File.WriteAllTextAsync(bad, "{broken");
+        bool rejected = false;
+        try { _ = await _projectService.InspectMaterialsAsync(project, active); }
+        catch (Exception error) when (error is JsonException or InvalidDataException) { rejected = true; }
+        if (!rejected) throw new Exception("Incomplete audit falsely labelled unused materials");
+    }
+
+    /// <summary>Single and branch templates preserve material identity, and library appearance changes are not local prefab overrides.</summary>
+    private async Task VerifyMaterialPrefabAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Materials in prefab");
+        var first = new ForgeMaterial { Id = Guid.NewGuid(), Name = "Glass", Tint = "#82CFE8", Opacity = 45 };
+        var second = new ForgeMaterial { Id = Guid.NewGuid(), Name = "Fire", Tint = "#FF8038", Opacity = 80, Blend = 1 };
+        project = project with { Materials = [first, second] };
+        await _projectService.SaveAsync(project);
+        ForgeSceneEntity Make(string name, Guid? parent = null) => ForgeSceneTransform2D.Write(
+            new ForgeSceneEntity { Id = Guid.NewGuid(), Name = name, ParentId = parent }, new ForgeTransform2D(0, 0, 0, 1, 1));
+        var parent = Make("Parent"); var child = SceneMaterials.Assign(Make("Child", parent.Id), first);
+        var source = SceneMaterials.Assign(Make("Single"), first);
+        string branch = await _projectService.CreateBranchPrefabAsync(project, "Branch material", [parent, child], parent.Id);
+        string single = await _projectService.CreatePrefabAsync(project, "Single material", source);
+        var instance = await _projectService.InstantiateLinkedPrefabAsync(project, single);
+        if (SceneMaterials.Read(instance) != first.Id || PrefabInstanceRules.CountOverrides(instance) != 0)
+            throw new Exception("Linked material initial signature");
+        var updated = first with { Tint = "#112233", Opacity = 60, Blend = 1 };
+        project = project with { Materials = [updated, second] };
+        await _projectService.SaveAsync(project);
+        var resolved = SceneMaterials.ResolvePrefabEntity(instance, project.Materials);
+        if (PrefabInstanceRules.CountOverrides(resolved) != 0 ||
+            SceneSpritePresentation.Read(resolved) is not { TintRgb: 0x112233, OpacityPercent: 60, BlendMode: 1 })
+            throw new Exception("Material cache became local override");
+        var branchCopies = await _projectService.InstantiatePrefabEntitiesAsync(project, branch);
+        var singleCopy = await _projectService.InstantiatePrefabAsync(project, single);
+        if (SceneMaterials.Read(branchCopies[1]) != first.Id || branchCopies[1].ParentId != branchCopies[0].Id ||
+            SceneSpritePresentation.Read(branchCopies[1]) is not { TintRgb: 0x112233, OpacityPercent: 60, BlendMode: 1 } ||
+            SceneSpritePresentation.Read(singleCopy) is not { TintRgb: 0x112233 })
+            throw new Exception("Prefab used stale material cache");
+        // Source changes inherit, but a locally chosen different material remains an override.
+        var replacement = await _projectService.PreparePrefabReplacementAsync(project, single, SceneMaterials.Assign(Make("Replacement"), second));
+        await _projectService.ApplyPrefabReplacementAsync(project, replacement);
+        var refresh = await _projectService.RefreshLinkedPrefabAsync(project, resolved);
+        if (SceneMaterials.Read(refresh.Entity) != second.Id || PrefabInstanceRules.CountOverrides(refresh.Entity) != 0 ||
+            SceneSpritePresentation.Read(refresh.Entity) is not { TintRgb: 0xFF8038, OpacityPercent: 80, BlendMode: 1 })
+            throw new Exception("Prefab did not inherit changed material ID");
+        var local = SceneMaterials.Assign(refresh.Entity, updated);
+        var held = await _projectService.RefreshLinkedPrefabAsync(project, local);
+        if (SceneMaterials.Read(held.Entity) != updated.Id || PrefabInstanceRules.CountOverrides(held.Entity) != 1)
+            throw new Exception("Local material override lost");
+        var reset = await _projectService.PreparePrefabOverrideResetAsync(project, held.Entity);
+        var restored = await _projectService.ApplyPrefabOverrideResetAsync(project, reset, new HashSet<string> { "visual" });
+        if (SceneMaterials.Read(restored) != second.Id || PrefabInstanceRules.CountOverrides(restored) != 0)
+            throw new Exception("Material override reset");
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        var batch = await _projectService.PreparePrefabBatchRefreshAsync(project, scene with { Entities = [resolved] }, new HashSet<Guid> { resolved.Id });
+        if (batch.Changed != 1 || SceneMaterials.Read(batch.Entities.Single()) != second.Id)
+            throw new Exception("Batch refresh did not resolve material");
+        bool rejected = false;
+        try { _ = await _projectService.InstantiatePrefabEntitiesAsync(project with { Materials = [second] }, branch); }
+        catch (InvalidDataException) { rejected = true; }
+        if (!rejected) throw new Exception("Branch inserted with missing material");
+    }
+
+    /// <summary>Search and duplicate in the actual material draft window; invalid edits cannot be hidden and cancel writes nothing.</summary>
+    private async Task VerifyMaterialLibrarySearchCopyAsync()
+    {
+        var glass = new ForgeMaterial { Id = Guid.NewGuid(), Name = "Стекло", Tint = "#82CFE8", Opacity = 45 };
+        var wood = new ForgeMaterial { Id = Guid.NewGuid(), Name = "Дерево", Tint = "#C58B55", Opacity = 100 };
+        var metal = new ForgeMaterial { Id = Guid.NewGuid(), Name = "Металл", Tint = "#B6C8D9", Opacity = 100 };
+        var materials = new[] { glass, wood, metal };
+        var window = new MaterialLibraryWindow(materials, true, glass.Id);
+        var task = window.ShowDialog<MaterialLibraryWindow.Result?>(this);
+        await Task.Delay(60);
+        T Find<T>(string name) where T : Control => window.GetVisualDescendants().OfType<T>().Single(x => x.Name == name);
+        var search = Find<TextBox>("MaterialLibrarySearch"); var list = Find<ListBox>("MaterialLibraryList");
+        var name = Find<TextBox>("MaterialLibraryName"); var tint = Find<TextBox>("MaterialLibraryTint");
+        var duplicate = Find<Button>("MaterialLibraryDuplicate"); var assign = Find<Button>("MaterialLibraryAssign");
+        var add = Find<Button>("MaterialLibraryAdd");
+        if (list.Items.Count != 3 || name.Text != glass.Name || !assign.IsEnabled) throw new Exception("Initial material selection");
+        tint.Text = "#INVALID";
+        search.Text = "дерево"; await Task.Delay(40);
+        if (!string.IsNullOrEmpty(search.Text) || name.Text != glass.Name || list.Items.Count != 3)
+            throw new Exception("Invalid draft was hidden by filter");
+        tint.Text = "#112233";
+        search.Text = wood.Id.ToString("N"); await Task.Delay(40);
+        if (list.Items.Count != 1 || name.Text != wood.Name || tint.Text != wood.Tint)
+            throw new Exception("UUID search selected wrong source row");
+        name.Text = "Дерево тёмное"; tint.Text = "#334455";
+        var opacity = Find<Slider>("MaterialLibraryOpacity"); opacity.Value = 72;
+        duplicate.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Task.Delay(40);
+        if (!string.IsNullOrEmpty(search.Text) || list.Items.Count != 4 ||
+            !name.Text!.Contains(EditorLocalization.Get("MaterialCopySuffix")) || tint.Text != "#334455" || opacity.Value != 72)
+            throw new Exception("Duplicate lost draft values or filter not cleared");
+        var duplicateName = name.Text;
+        search.Text = "несуществующий материал"; await Task.Delay(40);
+        if (list.Items.Count != 0 || assign.IsEnabled || duplicate.IsEnabled || !add.IsEnabled || name.IsEnabled)
+            throw new Exception("Empty material search availability");
+        add.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(40);
+        if (list.Items.Count != 5 || !string.IsNullOrEmpty(search.Text) || !assign.IsEnabled)
+            throw new Exception("Add from empty filter");
+        search.Text = duplicateName; await Task.Delay(40);
+        if (list.Items.Count != 1 || name.Text != duplicateName)
+            throw new Exception("Copy not searchable");
+        assign.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var result = await task ?? throw new Exception("Material draft not accepted");
+        var copy = result.Materials.Single(m => m.Name == duplicateName);
+        if (result.Materials.Length != 5 || result.Assign != copy.Id || materials.Any(m => m.Id == copy.Id) ||
+            copy.Tint != "#334455" || copy.Opacity != 72 ||
+            result.Materials.Single(m => m.Id == wood.Id).Name != "Дерево тёмное" ||
+            result.Materials.Single(m => m.Id == glass.Id).Tint != "#112233" || materials[0] != glass || materials[1] != wood)
+            throw new Exception("Material draft copy changed original identities or values");
+        var cancelled = new MaterialLibraryWindow(materials, true, metal.Id);
+        var cancelTask = cancelled.ShowDialog<MaterialLibraryWindow.Result?>(this); await Task.Delay(60);
+        cancelled.GetVisualDescendants().OfType<Button>().Single(x => x.Name == "MaterialLibraryDuplicate")
+            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        cancelled.GetVisualDescendants().OfType<Button>().Single(x => x.Name == "MaterialLibraryCancel")
+            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (await cancelTask is not null || materials.Length != 3) throw new Exception("Cancelled copy modified source");
+    }
+
+    /// <summary>Physical material presets copy only density/friction/restitution to an existing dynamic body through the actual editor command.</summary>
+    private async Task VerifyMaterialPhysicsAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Physics material preset");
+        var visual = new ForgeMaterial { Id = Guid.NewGuid(), Name = "Visual", Tint = "#82CFE8", Opacity = 45 };
+        var preset = new ForgeMaterial { Id = Guid.NewGuid(), Name = "Physical", Tint = "#C58B55", Physics = new(0.7, 0.6, 0.1) };
+        project = project with { Materials = [visual, preset] };
+        await _projectService.SaveAsync(project);
+        await ShowProjectAsync(project);
+        var originalShape = new SceneBox2D(30, 40, OffsetX: 2, Layer: 3, CollidesWith: 7, Dynamic: true,
+            Density: 2, Friction: 0.35, Bounce: 0.2, Gravity: 2, FixedRotation: true, LinearDamping: 0.2, InitialVelocityX: 3);
+        var entity = SceneBox2D.Write(SceneMaterials.Assign(ForgeSceneTransform2D.Write(
+            new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Body" }, new ForgeTransform2D(10, 20, 0, 1, 1)), visual), originalShape);
+        if (SceneBox2D.Read(SceneMaterials.Assign(entity, preset)) != originalShape)
+            throw new Exception("Visual assignment changed body");
+        _currentScene = _currentScene! with { Entities = [entity] };
+        RefreshHierarchy(entity.Id);
+        if (!await SaveCurrentAsync()) throw new Exception("Physics preset fixture save");
+        ResetHistory(); RefreshHierarchy(entity.Id);
+        var baseline = _currentScene;
+        async Task<MaterialLibraryWindow> Open()
+        {
+            for (int i = 0; i < 100; i++)
+            {
+                if (OwnedWindows.OfType<MaterialLibraryWindow>().FirstOrDefault(w => w.IsVisible) is { } w) return w;
+                await Task.Delay(20);
+            }
+            throw new Exception("Material library did not open");
+        }
+        var task = EditMaterialsAsync(preset.Id); var window = await Open();
+        T Find<T>(string name) where T : Control => window.GetVisualDescendants().OfType<T>().Single(x => x.Name == name);
+        var apply = Find<Button>("MaterialLibraryApplyPhysics");
+        if (!apply.IsEnabled || Find<CheckBox>("MaterialLibraryPhysics").IsChecked != true ||
+            Find<NumericUpDown>("MaterialLibraryDensity").Value != 0.7m) throw new Exception("Physical fields not loaded");
+        Find<NumericUpDown>("MaterialLibraryDensity").Value = 3.25m;
+        Find<NumericUpDown>("MaterialLibraryFriction").Value = 0.75m;
+        Find<NumericUpDown>("MaterialLibraryBounce").Value = 0.4m;
+        apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await task;
+        var expected = originalShape with { Density = 3.25, Friction = 0.75, Bounce = 0.4 };
+        var changed = _currentScene!.Entities.Single();
+        if (SceneBox2D.Read(changed) != expected || SceneMaterials.Read(changed) != visual.Id ||
+            SceneSpritePresentation.Read(changed) != SceneSpritePresentation.Read(entity) ||
+            _currentProject!.Materials.Single(m => m.Id == preset.Id).Physics != new ForgeMaterialPhysics(3.25, 0.75, 0.4) ||
+            !UndoMenu.IsEnabled) throw new Exception("Physics preset changed unrelated fields or not saved");
+        MoveHistory(false);
+        if (!ReferenceEquals(baseline, _currentScene) || SceneBox2D.Read(_currentScene!.Entities.Single()) != originalShape)
+            throw new Exception("Physics material was not one scene undo");
+        MoveHistory(true);
+        if (!await SaveCurrentAsync()) throw new Exception("Physics preset save");
+        var persisted = await _projectService.OpenAsync(project.ProjectFilePath);
+        var reloaded = await _projectService.LoadMainSceneAsync(persisted);
+        if (SceneBox2D.Read(reloaded.Entities.Single()) != expected || persisted.Materials.Single(m => m.Id == preset.Id).Physics != new ForgeMaterialPhysics(3.25, 0.75, 0.4))
+            throw new Exception("Physics preset persistence");
+        // Library edits and visual reassignment do not become an automatic live physics link.
+        var future = preset with { Physics = new(10, 1, 1) };
+        var resolved = SceneMaterials.Resolve(reloaded, [visual, future]);
+        if (SceneBox2D.Read(resolved.Entities.Single()) != expected) throw new Exception("Library applied physics implicitly");
+        _fixedObjects.Add(entity.Id); RefreshHierarchy(entity.Id);
+        var lockedTask = EditMaterialsAsync(preset.Id); window = await Open();
+        if (Find<Button>("MaterialLibraryApplyPhysics").IsEnabled) throw new Exception("Locked body offered physics application");
+        Find<Button>("MaterialLibraryCancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await lockedTask;
+        _fixedObjects.Remove(entity.Id);
+        var staticEntity = SceneBox2D.Write(entity, new SceneBox2D(30, 40));
+        foreach (var target in new[] { staticEntity, entity with { Components = entity.Components.Where(c => c.TypeId != SceneBox2D.TypeId).ToArray() } })
+        {
+            bool rejected = false;
+            try { _ = SceneMaterials.ApplyPhysics(target, preset); } catch (InvalidDataException) { rejected = true; }
+            if (!rejected) throw new Exception("Physics preset created or converted a collider");
+        }
+        foreach (var invalid in new[] { new ForgeMaterialPhysics(0, 0.4, 0), new ForgeMaterialPhysics(1, double.NaN, 0), new ForgeMaterialPhysics(1, 0.4, 1.1) })
+        {
+            bool rejected = false;
+            try { SceneMaterials.Validate([preset with { Physics = invalid }]); } catch (InvalidDataException) { rejected = true; }
+            if (!rejected) throw new Exception("Invalid physics preset accepted");
+        }
+        if (JsonSerializer.Serialize(visual).Contains("Physics", StringComparison.Ordinal)) throw new Exception("Legacy material emitted null physics");
+    }
+
+    /// <summary>Verify mixed group material presets, preview, locks, no-op history and persistent physical values.</summary>
+    private async Task VerifyGroupMaterialPhysicsAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Group physics presets");
+        var visual = new ForgeMaterial { Id = Guid.NewGuid(), Name = "Visual", Tint = "#82CFE8", Opacity = 45 };
+        var preset = new ForgeMaterial { Id = Guid.NewGuid(), Name = "Physical", Tint = "#C58B55", Physics = new(3.25, 0.75, 0.4) };
+        project = project with { Materials = [visual, preset] };
+        await _projectService.SaveAsync(project); await ShowProjectAsync(project);
+        var pose = new ForgeTransform2D(10, 20, 45, 1, 1);
+        var dynamicA = new SceneBox2D(30, 40, OffsetX: 2, Layer: 3, CollidesWith: 7, Dynamic: true, Density: 2, Gravity: 2);
+        var dynamicB = dynamicA with { Width = 45, FixedRotation = true, InitialVelocityX = 12 };
+        SceneBox2D?[] shapes = [dynamicA, dynamicB, new SceneBox2D(30, 40), new SceneBox2D(30, 40, IsTrigger: true), null, dynamicB];
+        var entities = shapes.Select((shape, index) => SceneBox2D.Write(SceneMaterials.Assign(ForgeSceneTransform2D.Write(
+            new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Body " + index }, pose), visual), shape)).ToArray();
+        var group = entities.Take(5).Select(e => e.Id).ToArray();
+        _currentScene = _currentScene! with { Entities = entities };
+        RefreshHierarchy(selectionIds: group);
+        if (!await SaveCurrentAsync()) throw new Exception("Group material physics save");
+        ResetHistory(); RefreshHierarchy(selectionIds: group);
+        var baseline = _currentScene!;
+        var originals = baseline.Entities.ToArray();
+        async Task<GroupMaterialsWindow> Open()
+        {
+            GroupMaterialsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            for (int i = 0; i < 100; i++)
+            {
+                if (OwnedWindows.OfType<GroupMaterialsWindow>().FirstOrDefault(w => w.IsVisible) is { } w) return w;
+                await Task.Delay(20);
+            }
+            throw new Exception("Group material window unavailable");
+        }
+        T Find<T>(GroupMaterialsWindow w, string name) where T : Control => w.GetVisualDescendants().OfType<T>().Single(x => x.Name == name);
+        async Task Apply(GroupMaterialsWindow w)
+        {
+            var list = Find<ListBox>(w, "GroupMaterialsList");
+            var button = Find<Button>(w, "GroupMaterialsPhysics");
+            if (button.IsEnabled) throw new Exception("Non-physical selection enabled physics");
+            list.SelectedItem = list.Items.Cast<object>().Single(x => x.ToString() == preset.Name);
+            if (!button.IsEnabled || !Find<TextBlock>(w, "GroupMaterialsSummary").Text!.Contains(
+                EditorLocalization.Format("GroupMaterialsPhysicsPreview", 3.25, 0.75, 0.4, 2, 3)))
+                throw new Exception("Group physics applicability preview");
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            for (int i = 0; i < 100 && (w.IsVisible || _confirming); i++) await Task.Delay(20);
+        }
+        await Apply(await Open());
+        var changed = _currentScene!;
+        for (int i = 0; i < originals.Length; i++)
+        {
+            var e = changed.Entities[i];
+            if (i < 2)
+            {
+                if (SceneBox2D.Read(e) != (shapes[i]!.Value with { Density = 3.25, Friction = 0.75, Bounce = 0.4 }) ||
+                    SceneMaterials.Read(e) != visual.Id || SceneSpritePresentation.Read(e) != SceneSpritePresentation.Read(originals[i]) ||
+                    ForgeSceneTransform2D.Read(e) != pose) throw new Exception("Group material physics changed unrelated fields");
+            }
+            else if (!ReferenceEquals(e, originals[i])) throw new Exception("Ineligible or unselected object changed");
+        }
+        MoveHistory(false);
+        if (!ReferenceEquals(baseline, _currentScene)) throw new Exception("Group preset undo");
+        MoveHistory(true);
+        if (!ReferenceEquals(changed, _currentScene)) throw new Exception("Group preset redo");
+        await Apply(await Open());
+        if (!ReferenceEquals(changed, _currentScene)) throw new Exception("Group material physics no-op");
+        RefreshHierarchy(group[0]); OnViewStateClick(LockButton, new RoutedEventArgs()); RefreshHierarchy(selectionIds: group);
+        if (GroupMaterialsButton.IsEnabled) throw new Exception("Locked group material physics");
+        OnViewStateClick(UnlockAll, new RoutedEventArgs());
+        RefreshHierarchy(selectionIds: group.Skip(2).ToArray());
+        var staticWindow = await Open();
+        var staticList = Find<ListBox>(staticWindow, "GroupMaterialsList");
+        staticList.SelectedItem = staticList.Items.Cast<object>().Single(x => x.ToString() == preset.Name);
+        if (Find<Button>(staticWindow, "GroupMaterialsPhysics").IsEnabled) throw new Exception("Static-only group offered physics");
+        Find<Button>(staticWindow, "GroupMaterialsCancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        for (int i = 0; i < 100 && _confirming; i++) await Task.Delay(20);
+        if (!await SaveCurrentAsync()) throw new Exception("Group applied preset save");
+        await ShowProjectAsync(project);
+        if (SceneBox2D.Read(_currentScene!.Entities[0]) != SceneBox2D.Read(changed.Entities[0]) ||
+            SceneBox2D.Read(_currentScene.Entities[1]) != SceneBox2D.Read(changed.Entities[1]) ||
+            !_currentProject!.Materials.SequenceEqual(project.Materials)) throw new Exception("Group material physics persistence");
+    }
+
     /// <summary>Inspection is read-only, overlays the active scene, and isolates broken files from healthy scenes.</summary>
     private async Task VerifyProjectInspectionAsync(DirectoryInfo root)
     {
@@ -4378,6 +4727,11 @@ public partial class MainWindow
         await VerifyDecorBehavioursAsync(root);
         await VerifyDecorExampleAsync(root);
         await VerifySpriteAuditAsync(root);
+        await VerifyMaterialAuditAsync(root);
+        await VerifyMaterialPrefabAsync(root);
+        await VerifyMaterialLibrarySearchCopyAsync();
+        await VerifyMaterialPhysicsAsync(root);
+        await VerifyGroupMaterialPhysicsAsync(root);
         await VerifyProjectInspectionAsync(root);
         await VerifyLocalAiAsync(root);
         await VerifyPlayerSpeedGraphAsync(root);
