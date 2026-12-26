@@ -103,6 +103,7 @@ public partial class MainWindow
         }
         if (selected)
         {
+            Add("EditObjectLayers", OnEditObjectLayers, SelectedIds().Length == 1 && !SelectedIds().Any(_fixedObjects.Contains));
             Add("FocusObjectsMenu", FocusSelection);
             Add("MenuDuplicate", DuplicateSelection);
             Add("CopyObjectsMenu", () => CopySelection(false));
