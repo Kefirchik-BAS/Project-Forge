@@ -33,6 +33,8 @@ internal sealed class HudEditorWindow : Window
     private HudText[] Items => _draft.Texts.Concat(_draft.Images).Concat(_draft.Meters).Concat(_draft.Buttons).ToArray();
     private readonly TextBox _color = new() { MaxLength = 7 };
     private readonly TextBlock _status = new() { Foreground = Brushes.Gold, TextWrapping = TextWrapping.Wrap };
+    private readonly TextBox _rotation = new() { Text = "0" };
+    private readonly HudManipulationLayer _manipulation = new();
     private readonly HudPreviewCanvas _preview = new();
     private readonly Button _remove, _apply;
     private bool _refreshing;
@@ -117,6 +119,7 @@ internal sealed class HudEditorWindow : Window
         Field("HudAnchor", _anchor);
         string[] labels = ["HudX", "HudY", "HudWidth", "HudHeight", "HudFont"];
         for (int i = 0; i < labels.Length; i++) Field(labels[i], _numbers[i]);
+        Field("HudRotation", _rotation);
         Field("HudColor", _color);
         Field("HudBackground", _background);
         Field("HudMeterFill", _fill);
@@ -129,8 +132,33 @@ internal sealed class HudEditorWindow : Window
         fields.Children.Add(_apply);
         var scroll = new ScrollViewer { Content = fields, VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto };
         Grid.SetColumn(scroll, 1); Grid.SetRow(scroll, 1); grid.Children.Add(scroll);
-        var sample = new Border { Background = new SolidColorBrush(Color.Parse("#202635")), ClipToBounds = true, Child = _preview };
+        var previewStack = new Grid { RowDefinitions = new RowDefinitions("Auto,*") };
+        var snap = new CheckBox { Content = T("HudSnap"), IsChecked = false };
+        ToolTip.SetTip(snap, T("HudSnapHelp"));
+        snap.IsCheckedChanged += (_, _) => _manipulation.Snap = snap.IsChecked == true;
+        previewStack.Children.Add(snap);
+        var viewport = new Grid { ClipToBounds = true };
+        viewport.Children.Add(_preview); viewport.Children.Add(_manipulation);
+        ToolTip.SetTip(_manipulation, T("HudMouseHelp"));
+        Grid.SetRow(viewport, 1); previewStack.Children.Add(viewport);
+        var sample = new Border { Background = new SolidColorBrush(Color.Parse("#202635")), ClipToBounds = true, Child = previewStack };
         Grid.SetColumn(sample, 2); Grid.SetRow(sample, 1); grid.Children.Add(sample);
+        _manipulation.Document = () => _draft;
+        _manipulation.Selected = () => _list.SelectedIndex >= 0 ? Items[_list.SelectedIndex].Id : null;
+        _manipulation.Select = id =>
+        {
+            if (_list.SelectedIndex >= 0 && Items[_list.SelectedIndex].Id == id) return Apply();
+            if (!Apply()) return false;
+            int index = Array.FindIndex(Items, item => item.Id == id);
+            if (index < 0) return false;
+            _list.SelectedIndex = index; return true;
+        };
+        _manipulation.Change = item =>
+        {
+            _draft = WithItems(Items.Select(old => old.Id == item.Id ? item : old));
+            _preview.SetDocument(_draft); LoadSelection();
+        };
+        _manipulation.SizeChanged += (_, _) => _manipulation.InvalidateVisual();
         var footer = new StackPanel { Spacing = 5 };
         footer.Children.Add(_status);
         var actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
@@ -212,6 +240,7 @@ internal sealed class HudEditorWindow : Window
         _refreshing = false;
         LoadSelection();
         _preview.SetDocument(_draft);
+        _manipulation.InvalidateVisual();
     }
 
     /// <summary>Loads one applied element, leaving all other draft elements untouched.</summary>
@@ -227,6 +256,7 @@ internal sealed class HudEditorWindow : Window
         _asset.IsEnabled = _stretch.IsEnabled = selected && Items[index] is HudImage;
         if (!selected)
         {
+            _rotation.Text = "0";
             _text.Text = _color.Text = _background.Text = _fill.Text = _minimum.Text = _maximum.Text = "";
             _anchor.SelectedIndex = -1;
             _binding.SelectedIndex = -1;
@@ -247,6 +277,7 @@ internal sealed class HudEditorWindow : Window
         _fill.Text = item is HudMeter m ? m.Fill : "";
         _minimum.Text = item is HudMeter min ? min.Minimum.ToString(CultureInfo.InvariantCulture) : "";
         _maximum.Text = item is HudMeter max ? max.Maximum.ToString(CultureInfo.InvariantCulture) : "";
+        _rotation.Text = item.Rotation.ToString(CultureInfo.InvariantCulture);
         _text.Text = item.Text; _anchor.SelectedIndex = (int)item.Anchor; _color.Text = item.Color;
         double[] values = [item.OffsetX, item.OffsetY, item.Width, item.Height, item.FontSize];
         for (int i = 0; i < values.Length; i++) _numbers[i].Text = values[i].ToString(CultureInfo.InvariantCulture);
@@ -266,12 +297,15 @@ internal sealed class HudEditorWindow : Window
             if (!double.TryParse(_numbers[i].Text, NumberStyles.Float, CultureInfo.InvariantCulture, out values[i]) &&
                 !double.TryParse(_numbers[i].Text, NumberStyles.Float, CultureInfo.CurrentCulture, out values[i]))
             { _status.Text = T("HudInvalid"); return false; }
+        if (!double.TryParse(_rotation.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out double rotation) ||
+            !double.IsFinite(rotation) || rotation is < -180 or > 180)
+        { _status.Text = T("HudInvalid"); return false; }
         var elements = Items;
         var binding = (_binding.SelectedItem as BindingChoice)?.Binding;
         if (binding?.Source == HudValueSource.SessionInt)
             binding = binding with { SessionKey = _sessionKey.Text };
         elements[index] = elements[index] with { Text = _text.Text ?? "", Anchor = (HudAnchor)_anchor.SelectedIndex,
-            OffsetX = values[0], OffsetY = values[1], Width = values[2], Height = values[3], FontSize = values[4], Color = _color.Text ?? "", Binding = binding };
+            OffsetX = values[0], OffsetY = values[1], Width = values[2], Height = values[3], FontSize = values[4], Rotation = rotation, Color = _color.Text ?? "", Binding = binding };
         if (elements[index] is HudButton button) elements[index] = button with { Background = _background.Text ?? "" };
         if (elements[index] is HudMeter meter)
         {
