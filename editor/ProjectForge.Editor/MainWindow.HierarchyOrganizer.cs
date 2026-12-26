@@ -52,7 +52,27 @@ public partial class MainWindow
         var selected = SelectedIds();
         ChangeHierarchyParentButton.IsEnabled = _currentScene is not null && selected.Length > 0 && !selected.Any(_fixedObjects.Contains);
         RefreshHierarchyTransformAction();
+        if (HierarchySelectBranchButton is not null)
+            HierarchySelectBranchButton.IsEnabled = selected.Length == 1 && _currentScene is { } scene &&
+                scene.Entities.Any(entity => entity.ParentId == selected[0]);
     }
+
+    /// <summary>Select the complete branch (including hidden/locked records) without altering the scene.</summary>
+    private bool SelectHierarchyBranch()
+    {
+        if (_currentScene is not { } scene || _saving || _switching || _confirming ||
+            _dragEntityId.HasValue || _marquee is not null) return false;
+        var selected = SelectedIds();
+        if (selected.Length != 1 || !scene.Entities.Any(entity => entity.ParentId == selected[0])) return false;
+        var branch = SceneHierarchy2D.Subtree(scene.Entities, selected[0]);
+        // Refresh clears a query that excludes any selected UUID so the whole branch is visible in the list.
+        RefreshHierarchy(selectionIds: branch.Select(entity => entity.Id).ToArray());
+        SetStatus(EditorLocalization.Format("HierarchySelectBranchStatus", branch.Length));
+        return true;
+    }
+
+    /// <summary>Route the panel, command palette and context menu to the same selection operation.</summary>
+    private void OnHierarchySelectBranchClick(object? sender, RoutedEventArgs args) => SelectHierarchyBranch();
 
     /// <summary>Open a parent-change preview for the current selection.</summary>
     private async void OnChangeHierarchyParentClick(object? sender, RoutedEventArgs args) => await ChangeHierarchyParentAsync();
