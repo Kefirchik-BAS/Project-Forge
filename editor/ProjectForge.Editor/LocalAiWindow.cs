@@ -23,6 +23,7 @@ internal sealed class LocalAiWindow : Window
     private LocalAiPositionProposal? _proposal;
     private LocalAiCreateProposal? _createProposal;
     private LocalAiLayoutProposal? _layoutProposal;
+    private LocalAiLayoutDraft? _layoutPreview;
     private readonly ComboBox _provider=new(){Name="LocalAiProvider",ItemsSource=new[]{"llama.cpp","Ollama"},SelectedIndex=0,MinWidth=105};
     private readonly ComboBox _models=new(){Name="LocalAiModels",MinWidth=180,MaxWidth=550};
     private readonly TextBox _port=new(){Name="LocalAiPort",Text="8080",MaxLength=5,Width=90};
@@ -36,7 +37,7 @@ internal sealed class LocalAiWindow : Window
     private readonly TextBox _answer=new(){Name="LocalAiAnswer",IsReadOnly=true,AcceptsReturn=true,TextWrapping=TextWrapping.Wrap,MinHeight=100};
     private readonly TextBlock _status=new(){Name="LocalAiStatus",TextWrapping=TextWrapping.Wrap};
     private readonly TextBlock _budget=new(){Name="LocalAiQuestionBudget"};
-    private readonly Button _connect=new(){Name="LocalAiConnect"},_send=new(){Name="LocalAiSend"},_cancel=new(){Name="LocalAiCancel"},_move=new(){Name="LocalAiMoveDraft"},_apply=new(){Name="LocalAiApplyPosition"},_create=new(){Name="LocalAiCreateDraft"},_layout=new(){Name="LocalAiLayoutDraft"},_rememberEndpoint=new(){Name="LocalAiRememberEndpoint"},_resetEndpoint=new(){Name="LocalAiResetEndpoint"};
+    private readonly Button _connect=new(){Name="LocalAiConnect"},_send=new(){Name="LocalAiSend"},_cancel=new(){Name="LocalAiCancel"},_move=new(){Name="LocalAiMoveDraft"},_apply=new(){Name="LocalAiApplyPosition"},_create=new(){Name="LocalAiCreateDraft"},_layout=new(){Name="LocalAiLayoutDraft"},_rememberEndpoint=new(){Name="LocalAiRememberEndpoint"},_resetEndpoint=new(){Name="LocalAiResetEndpoint"},_layoutMap=new(){Name="LocalAiLayoutMap"};
     private LocalAiModel? _model;
     private LocalAiProvider _selectedProvider=LocalAiProvider.LlamaCpp;
     private LocalAiContext? _context;
@@ -67,6 +68,7 @@ internal sealed class LocalAiWindow : Window
         _layout.IsVisible=graphSnapshot is null;_layout.Content=T("LocalAiLayoutDraft");ToolTip.SetTip(_layout,T("LocalAiLayoutDraftHelp"));
         _apply.IsVisible=_applyPosition is not null||_applyCreate is not null||_applyLayout is not null;_apply.Content=T("LocalAiApplyPosition");
         ToolTip.SetTip(_apply,T("LocalAiApplyPositionHelp"));
+        _layoutMap.Content=T("LocalAiLayoutMap");ToolTip.SetTip(_layoutMap,T("LocalAiLayoutMapHelp"));
         _rememberEndpoint.Content=T("LocalAiRememberEndpoint");_resetEndpoint.Content=T("LocalAiResetEndpoint");
         _rememberEndpoint.IsVisible=_resetEndpoint.IsVisible=endpointPreferences is not null;
         ToolTip.SetTip(_rememberEndpoint,T("LocalAiRememberEndpointHelp"));ToolTip.SetTip(_resetEndpoint,T("LocalAiResetEndpointHelp"));
@@ -76,7 +78,7 @@ internal sealed class LocalAiWindow : Window
         var contextOptions=new WrapPanel {Children={_contextEnabled,_labels,_graphEnabled,Label(T("LocalAiFocusLabel")),_focus}};
         var heading=new StackPanel {Spacing=7,Children={
             Label(T("LocalAiHelp")),toolbar,new WrapPanel{Children={Label(T("LocalAiSelectModel")),_models,_modelLabel,_rememberEndpoint,_resetEndpoint}},contextOptions,Label(T("LocalAiPreviewLabel")),_preview,
-            new WrapPanel{Children={Label(T("LocalAiQuestionLabel")),_budget}},_question,new WrapPanel{Children={_send,_move,_create,_layout,_apply,_status}},Label(T("LocalAiAnswerLabel"))}};
+            new WrapPanel{Children={Label(T("LocalAiQuestionLabel")),_budget}},_question,new WrapPanel{Children={_send,_move,_create,_layout,_layoutMap,_apply,_status}},Label(T("LocalAiAnswerLabel"))}};
         var body=new DockPanel{Margin=new Thickness(14),LastChildFill=true};
         DockPanel.SetDock(heading,Dock.Top);body.Children.Add(heading);body.Children.Add(_answer);
         Content=body;
@@ -114,6 +116,7 @@ internal sealed class LocalAiWindow : Window
         _create.Click+=async(_,_)=>await AskAsync(LocalAiRequestKind.Create2D);
         _layout.Click+=async(_,_)=>await AskAsync(LocalAiRequestKind.Layout2D);
         _apply.Click+=(_,_)=>ApplyProposal();
+        _layoutMap.Click+=async(_,_)=>await ShowLayoutMapAsync();
         _cancel.Click+=(_,_)=>{if(_active is { } active){_cancel.IsEnabled=false;active.Cancel();}};
         close.Click+=(_,_)=>Close();
         Closed+=(_,_)=>{_closed=true;if(_active is { } active)active.Cancel();else DisposeClient();};
@@ -124,7 +127,7 @@ internal sealed class LocalAiWindow : Window
     /// <summary>Use the document snapshot already displayed in the editor; only the exact preview can be included.</summary>
     private void RefreshContext()
     {
-        _proposal=null;_createProposal=null;_layoutProposal=null;
+        _proposal=null;_createProposal=null;_layoutProposal=null;_layoutPreview=null;
         if(_draftDisplayed){_draftDisplayed=false;_answer.Text="";_status.Text=T("LocalAiIdle");}
         _context=null;
         if(_contextEnabled.IsChecked==true)
@@ -159,6 +162,7 @@ internal sealed class LocalAiWindow : Window
         _move.IsEnabled=_send.IsEnabled&&_graphSnapshot is null&&LocalAiMoveDraft.TryOrigin(_context,out _,out _);
         _create.IsEnabled=_send.IsEnabled&&_graphSnapshot is null&&LocalAiCreateDraft.ValidContext(_context);
         _layout.IsEnabled=_send.IsEnabled&&_graphSnapshot is null&&LocalAiLayoutDraft.ValidContext(_context);
+        _layoutMap.IsVisible=_layoutPreview is not null;_layoutMap.IsEnabled=idle&&_layoutPreview is not null;
         bool createReady=_applyCreate is not null&&_createProposal is not null,layoutReady=_applyLayout is not null&&_layoutProposal is not null;
         _apply.IsEnabled=idle&&(layoutReady||createReady||_applyPosition is not null&&_proposal is not null);
         _apply.Content=T(layoutReady?"LocalAiApplyLayout":createReady?"LocalAiApplyCreate":"LocalAiApplyPosition");
@@ -223,7 +227,7 @@ internal sealed class LocalAiWindow : Window
         if(kind==LocalAiRequestKind.Move2D&&(_graphSnapshot is not null||!LocalAiMoveDraft.TryOrigin(context,out _,out _)))return;
         if(kind==LocalAiRequestKind.Create2D&&(_graphSnapshot is not null||!LocalAiCreateDraft.ValidContext(context)))return;
         if(kind==LocalAiRequestKind.Layout2D&&(_graphSnapshot is not null||!LocalAiLayoutDraft.ValidContext(context)))return;
-        _answer.Text="";_draftDisplayed=false;_proposal=null;_createProposal=null;_layoutProposal=null;
+        _answer.Text="";_draftDisplayed=false;_proposal=null;_createProposal=null;_layoutProposal=null;_layoutPreview=null;
         var active=Begin("LocalAiThinking");
         try
         {
@@ -260,6 +264,7 @@ internal sealed class LocalAiWindow : Window
                 {
                     if(LocalAiLayoutDraft.TryParse(reply,context,out var draft)&&draft is not null)
                     {
+                        _layoutPreview=draft;
                         var rows=draft.Objects.Select(d=>EditorLocalization.Format("LocalAiLayoutRow",d.Name,ObjectPreset(d),d.X,d.Y,ObjectSize(d)));
                         _answer.Text=EditorLocalization.Format("LocalAiLayoutPreview",draft.Objects.Count,string.Join("\n",rows));
                         if(_applyLayout is not null)_layoutProposal=LocalAiLayoutProposal.Create(_scene,draft);
@@ -287,6 +292,13 @@ internal sealed class LocalAiWindow : Window
         }
         catch(Exception){if(!_closed)_status.Text=T("LocalAiUnexpected");}
         finally{End(active);}
+    }
+
+    /// <summary>Show an optional diagram of validated objects only, without invoking the model or mutating the scene.</summary>
+    private async Task ShowLayoutMapAsync()
+    {
+        if(_closed||_active is not null||_layoutPreview is not { } draft)return;
+        await new LocalAiLayoutPreviewWindow(draft).ShowDialog(this);
     }
 
     /// <summary>Localized names and sizes are host-rendered from checked numeric fields, never raw model text.</summary>

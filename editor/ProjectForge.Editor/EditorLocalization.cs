@@ -1118,6 +1118,8 @@ internal static class EditorLocalization
             ["LocalAiLayoutDraft"] = ("Черновик планировки 2D", "Draft 2D layout"),
             ["LocalAiLayoutDraftHelp"] = ("Опишите небольшую группу из 2–6 объектов, например стены и зону. Сначала покажется полный проверенный список; подтверждение создаёт всю группу или ничего.", "Describe a small group of 2–6 objects, such as walls and a zone. First see the validated list; confirmation creates the whole group or nothing."),
             ["LocalAiLayoutRow"] = ("• {0}: {1}; X={2:G}, Y={3:G}; {4}", "• {0}: {1}; X={2:G}, Y={3:G}; {4}"),
+            ["LocalAiLayoutMap"] = ("Схема планировки", "Layout diagram"),
+            ["LocalAiLayoutMapHelp"] = ("Только новые объекты, без текущей сцены. Размеры и расстояния масштабированы одинаково; X направлена вправо, Y вниз. Номера обозначают центры (при наложении сверяйтесь со списком). Сцена не изменена.", "New objects only, not the existing scene. Sizes and distances use one scale; X points right, Y down. Numbers mark centers (use the list for overlaps). Scene unchanged."),
             ["LocalAiLayoutPreview"] = ("Новые корневые объекты ({0}):\n{1}\n\nБез спрайтов и логики. Пока ничего не изменено.", "New root objects ({0}):\n{1}\n\nNo sprites or logic. Nothing has changed yet."),
             ["LocalAiLayoutReady"] = ("Вся планировка проверена. Проект не изменён.", "Entire layout validated. Project unchanged."),
             ["LocalAiLayoutConflict"] = ("Группа не добавлена: конфликт имён, лимит или изменённая сцена. Ничего не применено.", "Group not added: name conflict, limit or changed scene. Nothing applied."),
