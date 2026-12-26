@@ -225,7 +225,7 @@ extern "C" ForgeResult FORGE_CALL Forge_GetApiVersion(ForgeApiVersion* out_versi
     const ForgeApiVersion version{
         static_cast<std::uint32_t>(sizeof(ForgeApiVersion)),
         1,
-        27,
+        28,
         FORGE_ENGINE_VERSION_MAJOR,
         FORGE_ENGINE_VERSION_MINOR,
         FORGE_ENGINE_VERSION_PATCH
@@ -1452,7 +1452,7 @@ extern "C" ForgeResult FORGE_CALL Forge_EnablePhysics3D(
 static ForgeResult attach_physics_body3d(
     ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity,
     const ForgePhysics3DBodyDesc* description, const ForgePhysics3DMotionDesc* motion, uint32_t rotation_locks=0,
-    uint32_t collision_layer=0, uint32_t collision_mask=255) {
+    uint32_t collision_layer=0, uint32_t collision_mask=255, bool sensor=false) {
 #if defined(FORGE_PHYSICS_HAS_JOLT)
     using namespace forge::physics3d;
     if (!description) return physics3d_error(FORGE_INVALID_ARGUMENT,"Physics3D: body description is null.");
@@ -1484,7 +1484,7 @@ static ForgeResult attach_physics_body3d(
         body.density=description->density; body.friction=description->friction;
         body.restitution=description->restitution; body.gravity_factor=description->gravity_factor;
         body.rotation_locks=rotation_locks;
-        body.collision_layer=collision_layer; body.collision_mask=collision_mask;
+        body.collision_layer=collision_layer; body.collision_mask=collision_mask; body.sensor=sensor;
         if (motion) {
             body.angular_velocity={motion->angular_velocity_x,motion->angular_velocity_y,motion->angular_velocity_z};
             body.linear_damping=motion->linear_damping; body.angular_damping=motion->angular_damping;
@@ -1496,7 +1496,7 @@ static ForgeResult attach_physics_body3d(
         return FORGE_OK;
     });
 #else
-    return unsupported_physics3d(engine,world,entity,description,motion,rotation_locks,collision_layer,collision_mask);
+    return unsupported_physics3d(engine,world,entity,description,motion,rotation_locks,collision_layer,collision_mask,sensor);
 #endif
 }
 
@@ -1538,6 +1538,21 @@ extern "C" ForgeResult FORGE_CALL Forge_AttachPhysicsBody3DFiltered(
     return attach_physics_body3d(engine,world,entity,description,motion,rotation_locks,filter->collision_layer,filter->collision_mask);
 #else
     return unsupported_physics3d(engine,world,entity,description,motion,rotation_locks,filter);
+#endif
+}
+
+/// Attach only a static non-solid volume; no existing solid entrypoint changes meaning.
+extern "C" ForgeResult FORGE_CALL Forge_AttachPhysicsSensor3D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity,
+    const ForgePhysics3DBodyDesc* description,const ForgePhysics3DFilterDesc* filter) {
+#if defined(FORGE_PHYSICS_HAS_JOLT)
+    if (!filter) return physics3d_error(FORGE_INVALID_ARGUMENT,"Physics3D: sensor filter description is null.");
+    if (filter->struct_size<sizeof(*filter)) return physics3d_error(FORGE_BUFFER_TOO_SMALL,"Physics3D: sensor filter description is undersized.");
+    if (filter->reserved || filter->collision_layer>7 || filter->collision_mask>255)
+        return physics3d_error(FORGE_INVALID_ARGUMENT,"Physics3D: invalid sensor layer, mask or reserved field.");
+    return attach_physics_body3d(engine,world,entity,description,nullptr,0,filter->collision_layer,filter->collision_mask,true);
+#else
+    return unsupported_physics3d(engine,world,entity,description,filter);
 #endif
 }
 
@@ -1794,6 +1809,24 @@ extern "C" ForgeResult FORGE_CALL Forge_GetPhysicsBody3DContacts(
         std::vector<forge::physics3d::BodyId> contacts;
         if(!target.physics3d->contacts(id,static_cast<forge::physics3d::ContactSet>(contact_set),contacts))
             return physics3d_error(FORGE_INVALID_STATE,"Physics3D: persistent contact snapshot unavailable.");
+        return copy_physics3d_contacts(target,entity,contacts,buffer,capacity,required_count);
+    });
+#else
+    return unsupported_physics3d(engine,world,entity,contact_set,buffer,capacity,required_count);
+#endif
+}
+
+/// Copy only non-solid sensor pairs; the existing solid contact APIs remain independent.
+extern "C" ForgeResult FORGE_CALL Forge_GetPhysicsBody3DSensorContacts(
+    ForgeEngineHandle engine,ForgeWorldHandle world,ForgeEntityHandle entity,uint32_t contact_set,
+    ForgeEntityHandle* buffer,uint32_t capacity,uint32_t* required_count) {
+#if defined(FORGE_PHYSICS_HAS_JOLT)
+    if(contact_set>FORGE_CONTACT3D_ENDED||!required_count||(!buffer&&capacity!=0)||capacity>forge::physics3d::max_bodies)
+        return physics3d_error(FORGE_INVALID_ARGUMENT,"Physics3D: invalid sensor contact query.");
+    return with_physics3d_body(engine,world,entity,[&](WorldSession& target,forge::physics3d::BodyId id) {
+        std::vector<forge::physics3d::BodyId> contacts;
+        if(!target.physics3d->sensor_contacts(id,static_cast<forge::physics3d::ContactSet>(contact_set),contacts))
+            return physics3d_error(FORGE_INVALID_STATE,"Physics3D: sensor contact snapshot unavailable.");
         return copy_physics3d_contacts(target,entity,contacts,buffer,capacity,required_count);
     });
 #else

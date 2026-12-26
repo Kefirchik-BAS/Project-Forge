@@ -537,3 +537,10 @@ Existing `Forge_AttachPhysicsBody3D` and `Forge_AttachPhysicsBody3DWithMotion` a
 | Function | Contract |
 |---|---|
 | Forge_AttachPhysicsBody3DFiltered | Atomic body/motion/rotation-lock attach, with 16-byte filter descriptor; layer 0–7, mask 0–255, reserved 0. Old attach defaults 0/255; Jolt OFF unsupported. |
+
+### Physics3D static sensors (ABI 1.28)
+
+| Symbol | Contract |
+|---|---|
+| Forge_AttachPhysicsSensor3D | Atomically attach a static, non-solid sensor volume using existing body and filter descriptors. Invalid shape, motion, mask, reserved or size fails without publication; Jolt OFF unsupported. |
+| Forge_GetPhysicsBody3DSensorContacts | Separate Active/Began/Ended sensor pairs for either participant. Sorted live handles; same capacity and non-consuming rules as existing solid contact query. Jolt OFF unsupported. |
