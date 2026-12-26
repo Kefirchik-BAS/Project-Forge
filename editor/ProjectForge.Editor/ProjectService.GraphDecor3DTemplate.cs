@@ -31,6 +31,9 @@ public sealed partial class ProjectService
             positionTargets3D:GraphPositionTargets3D(scene));
         var phase=draft.AddVariable(EditorLocalization.Get("GraphDecorPhase"),0);
         var measured=draft.AddVariable(EditorLocalization.Get("GraphDecor3DMeasured"),-24);
+        var pulse=draft.AddVariable(EditorLocalization.Get("GraphDecor3DPulse"),70);
+        var measuredYaw=draft.AddVariable(EditorLocalization.Get("GraphDecor3DYaw"),30);
+        var measuredScale=draft.AddVariable(EditorLocalization.Get("GraphDecor3DScale"),70);
         var message=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Message).Id;
         draft.SetProperties(message,EditorLocalization.Get("GraphDecor3DHint"),null,0);
         Guid Node(string type,int x,int y,Guid? target,int number,int secondary=0,int tertiary=0)
@@ -47,30 +50,48 @@ public sealed partial class ProjectService
         draft.SetProperties(timer,"",null,3,repeat:true);
         var read=draft.AddNode(GraphNodeTypes.ReadPosition3D,260,230);
         draft.SetProperties(read,"position_x",slider.Id,0,otherEntity:measured);
-        var branch=Node(GraphNodeTypes.BranchIntGe,520,230,phase,48);
-        var left=Node(GraphNodeTypes.Translate3D,780,180,slider.Id,-1);
-        var right=Node(GraphNodeTypes.Translate3D,780,370,slider.Id,1);
-        var advance=Node(GraphNodeTypes.AddInt,1040,280,phase,1);
-        var wrap=Node(GraphNodeTypes.BranchIntGe,1300,280,phase,96);
-        var zero=Node(GraphNodeTypes.SetInt,1560,180,phase,0);
-        var end=draft.AddNode(GraphNodeTypes.End,1820,280);
-        Link(timer,read,branch);draft.Connect(branch,"true",left);draft.Connect(branch,"false",right);
-        Link(left,advance,wrap);Link(right,advance);
-        draft.Connect(wrap,"true",zero);draft.Connect(wrap,"false",end);Link(zero,end);
+        // Observe native yaw and scale before the same event changes the spinner's horizontal size.
+        var yaw=draft.AddNode(GraphNodeTypes.ReadPose3D,520,230);
+        draft.SetProperties(yaw,"rotation_y_degrees",spinner.Id,0,otherEntity:measuredYaw);
+        var scaleRead=draft.AddNode(GraphNodeTypes.ReadPose3D,780,230);
+        draft.SetProperties(scaleRead,"scale_x_percent",spinner.Id,0,otherEntity:measuredScale);
+        var branch=Node(GraphNodeTypes.BranchIntGe,1040,230,phase,48);
+        var left=Node(GraphNodeTypes.Translate3D,1300,180,slider.Id,-1);
+        var right=Node(GraphNodeTypes.Translate3D,1300,370,slider.Id,1);
+        var shrink=Node(GraphNodeTypes.SubtractInt,1560,180,pulse,1);
+        var grow=Node(GraphNodeTypes.AddInt,1560,370,pulse,1);
+        var advance=Node(GraphNodeTypes.AddInt,1820,280,phase,1);
+        var wrap=Node(GraphNodeTypes.BranchIntGe,2080,280,phase,96);
+        var zero=Node(GraphNodeTypes.SetInt,2340,180,phase,0);
+        var scale=draft.AddNode(GraphNodeTypes.SetScale3D,2600,280);
+        draft.SetProperties(scale,"",spinner.Id,0,secondaryValue:110,operandVariable:pulse,tertiaryOperandVariable:pulse);
+        var end=draft.AddNode(GraphNodeTypes.End,2860,280);
+        Link(timer,read,yaw,scaleRead,branch);draft.Connect(branch,"true",left);draft.Connect(branch,"false",right);
+        Link(left,shrink,advance,wrap);Link(right,grow,advance);
+        draft.Connect(wrap,"true",zero);draft.Connect(wrap,"false",scale);Link(zero,scale,end);
         // R and HUD click use one reset chain; the authored rotating pose remains independent.
         var key=draft.AddNode(GraphNodeTypes.KeyDown,0,610);draft.SetProperties(key,"R",null,0);
         var click=Node(GraphNodeTypes.UiClick,0,790,reset.Id,0);
         var resetPosition=Node(GraphNodeTypes.SetPosition3D,260,700,slider.Id,-24,13,0);
-        var resetPhase=Node(GraphNodeTypes.SetInt,520,700,phase,0);
-        var resetMeasured=Node(GraphNodeTypes.SetInt,780,700,measured,-24);
-        var resetEnd=draft.AddNode(GraphNodeTypes.End,1040,700);
-        Link(key,resetPosition,resetPhase,resetMeasured,resetEnd);Link(click,resetPosition);
+        var resetScale=Node(GraphNodeTypes.SetScale3D,520,700,spinner.Id,70,110,70);
+        var resetPhase=Node(GraphNodeTypes.SetInt,780,700,phase,0);
+        var resetPulse=Node(GraphNodeTypes.SetInt,1040,700,pulse,70);
+        var resetMeasured=Node(GraphNodeTypes.SetInt,1300,700,measured,-24);
+        var resetMeasuredScale=Node(GraphNodeTypes.SetInt,1560,700,measuredScale,70);
+        var resetYaw=draft.AddNode(GraphNodeTypes.ReadPose3D,1820,700);
+        draft.SetProperties(resetYaw,"rotation_y_degrees",spinner.Id,0,otherEntity:measuredYaw);
+        var resetEnd=draft.AddNode(GraphNodeTypes.End,2080,700);
+        Link(key,resetPosition,resetScale,resetPhase,resetPulse,resetMeasured,resetMeasuredScale,resetYaw,resetEnd);Link(click,resetPosition);
         scene=SceneHud.Write(scene,new HudDocument{Version=1,Buttons=[reset],Texts=[
             new HudText{Id=Guid.NewGuid(),Text=scene.Name,Anchor=HudAnchor.TopLeft,OffsetX=18,OffsetY=16,Width=490,Height=42,FontSize=24,Color="#DEFAF6"},
             new HudText{Id=Guid.NewGuid(),Text=EditorLocalization.Get("GraphDecorPhase")+": ",Anchor=HudAnchor.TopLeft,OffsetX=18,OffsetY=60,Width=340,Height=35,FontSize=19,Color="#F4E2AC",
                 Binding=new HudBinding{Source=HudValueSource.GraphInt,VariableId=phase}},
             new HudText{Id=Guid.NewGuid(),Text=EditorLocalization.Get("GraphDecor3DMeasured")+": ",Anchor=HudAnchor.TopLeft,OffsetX=18,OffsetY=96,Width=340,Height=35,FontSize=19,Color="#C4D7EB",
                 Binding=new HudBinding{Source=HudValueSource.GraphInt,VariableId=measured}},
+            new HudText{Id=Guid.NewGuid(),Text=EditorLocalization.Get("GraphDecor3DYaw")+": ",Anchor=HudAnchor.TopLeft,OffsetX=18,OffsetY=132,Width=340,Height=35,FontSize=19,Color="#C4D7EB",
+                Binding=new HudBinding{Source=HudValueSource.GraphInt,VariableId=measuredYaw}},
+            new HudText{Id=Guid.NewGuid(),Text=EditorLocalization.Get("GraphDecor3DScale")+": ",Anchor=HudAnchor.TopLeft,OffsetX=18,OffsetY=168,Width=340,Height=35,FontSize=19,Color="#C4D7EB",
+                Binding=new HudBinding{Source=HudValueSource.GraphInt,VariableId=measuredScale}},
             new HudText{Id=Guid.NewGuid(),Text=EditorLocalization.Get("GraphDecor3DHint"),Anchor=HudAnchor.BottomLeft,OffsetX=18,OffsetY=16,Width=740,Height=48,FontSize=17,Color="#C4D7EB"}
         ]});
         await SaveSceneGraphAsync(project with{ProjectFilePath=Path.Combine(stage,"Project.forgeproj")},scene,draft.Document,null);
