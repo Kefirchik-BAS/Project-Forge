@@ -86,14 +86,15 @@ internal sealed partial class RuntimePreviewWindow : Window
     {
         var items = scene is null ? Array.Empty<ScenePrimitive3D>() : ScenePrimitives3D.Read(scene);
         var stagedAssets = ProjectMeshAssets.Load(_projectDirectory,items);
-        if (configure) _runtimeService.ConfigureScene3D(items,SceneMovementKeys.Read(scene));
+        var camera=scene is null?null:SceneCamera3D.Read(scene);
+        if (configure) _runtimeService.ConfigureScene3D(items,SceneMovementKeys.Read(scene),camera);
         else if (!_runtimeService.CaptureScene3D().Select(p => p.Id).SequenceEqual(items.Select(p => p.Id)))
             throw new InvalidOperationException("Prepared 3D scene differs from the view.");
         ResetSegmentInspector();
         ResetSphereInspector();
         ResetContactInspector();
         _scene3DAssets = stagedAssets;
-        _sceneCamera = _authoredSceneCamera = scene is null ? null : SceneCamera3D.Read(scene);
+        _sceneCamera = _authoredSceneCamera = camera;
         _sceneLighting = scene is null ? null : SceneLighting3D.Read(scene);
         _sceneMeshPoseCache = new SceneMeshPoseCache(stagedAssets,_sceneLighting);
         _cameraFollowOrigin = _authoredSceneCamera?.FollowId is Guid follow

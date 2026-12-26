@@ -73,6 +73,18 @@ internal readonly record struct SceneCamera3D(Vector3 Eye, Vector3 Target, float
         return moved.IsValid?moved:this;
     }
 
+    /// <summary>Rotate normalized world-axis keyboard input into the authored camera's horizontal forward/right basis.
+    /// Following and smoothing translate both endpoints equally, so the authored heading cannot drift.</summary>
+    internal Vector3 HorizontalMovement(Vector3 direction)
+    {
+        var forward=Target-Eye;forward.Y=0;
+        // A valid Y-up camera cannot point vertically; keep world axes for defensive invalid data.
+        if(!float.IsFinite(forward.LengthSquared())||forward.LengthSquared()<.00000001f)return direction;
+        forward=Vector3.Normalize(forward);
+        var right=Vector3.Cross(forward,Vector3.UnitY);
+        return direction.X*right-direction.Z*forward;
+    }
+
     /// <summary>Track the bounded target with an exponential half-life on simulation time; manual redraws do not advance it.</summary>
     internal SceneCamera3D TrackDisplacement(Vector3 delta, SceneCamera3D? previous, double elapsed)
     {

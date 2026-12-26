@@ -13,6 +13,7 @@ internal sealed partial class EngineRuntimeService
     private ulong _world3D;
     private Dictionary<Guid, ulong> _scene3DHandles = new();
     private ScenePrimitive3D[] _scene3DSnapshot = [];
+    private SceneCamera3D? _scene3DInputCamera;
 
     internal int NativeScene3DCount => _scene3DHandles.Count;
     internal bool SupportsNativeScene3D => NativeAbiMinor() >= 16;
@@ -43,7 +44,7 @@ internal sealed partial class EngineRuntimeService
     }
 
     /// <summary>Stage native poses independently of the 2D World, then replace the previous scene atomically.</summary>
-    internal void ConfigureScene3D(ScenePrimitive3D[] items, string keys=SceneMovementKeys.Default)
+    internal void ConfigureScene3D(ScenePrimitive3D[] items, string keys=SceneMovementKeys.Default, SceneCamera3D? inputCamera=null)
     {
         ThrowIfDisposed();
         var snapshot = items.ToArray();
@@ -51,6 +52,7 @@ internal sealed partial class EngineRuntimeService
         if (snapshot.Length > ScenePrimitives3D.Limit || snapshot.Any(p => !p.IsValid) ||
             snapshot.Select(p => p.Id).Distinct().Count() != snapshot.Length)
             throw new InvalidDataException("Invalid 3D scene pose collection.");
+        if(inputCamera is { } camera&&!camera.IsValid)throw new InvalidDataException("Invalid 3D input camera.");
         bool needsPhysics=snapshot.Any(p=>p.Enabled && p.Body.HasValue);
         if(needsPhysics && NativeAbiMinor()<17)
             throw new NotSupportedException(EditorLocalization.Get("Scene3DPhysicsUnavailable"));
@@ -69,6 +71,7 @@ internal sealed partial class EngineRuntimeService
         {
             ReleaseWorld3D();
             _scene3DSnapshot = snapshot;
+            _scene3DInputCamera = inputCamera;
             return;
         }
 
@@ -127,6 +130,7 @@ internal sealed partial class EngineRuntimeService
             _world3D = staged;
             _scene3DHandles = handles;
             _scene3DSnapshot = snapshot;
+            _scene3DInputCamera = inputCamera;
             if (_controlledEntity == 0) MovementKeys = validKeys;
             staged = 0;
         }
@@ -407,7 +411,8 @@ internal sealed partial class EngineRuntimeService
                 if(settings.HasJumpGrace)_characterJumpGrace[item.Id]=grace;
             }
             var horizontal=new Vector3(body.Velocity.X,0,body.Velocity.Z);
-            var target=direction*settings.WalkSpeed;
+            var move=settings.CameraRelative&&_scene3DInputCamera is { } camera?camera.HorizontalMovement(direction):direction;
+            var target=move*settings.WalkSpeed;
             // Rate limiting uses measured solver velocity, preserves Y, and is bypassed on focus loss.
             float rate=direction==Vector3.Zero?settings.Braking:settings.Acceleration;
             if(_hasFocus&&rate>0)
@@ -464,6 +469,7 @@ internal sealed partial class EngineRuntimeService
         _characterJumpGrace.Clear();
         _scene3DHandles.Clear();
         _scene3DSnapshot = [];
+        _scene3DInputCamera = null;
     }
 }
 
