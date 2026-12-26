@@ -5370,6 +5370,13 @@ public partial class MainWindow
             {
                 if (!world.DepthSortEnabled || world.DrawOrder(world.CaptureSnapshot()).Last().Id != lower.Id)
                     throw new Exception("Initial runtime depth order");
+                var frame = world.CaptureSnapshot();
+                var reversed = new RuntimeSnapshotFrame(frame.OrderBy(item => item.Id == lower.Id ? 0 : 1).ToList());
+                var sorted = world.DrawOrder(reversed);
+                if (sorted.Last().Id != lower.Id || !ReferenceEquals(sorted, world.DrawOrder(reversed)))
+                    throw new Exception("Immutable depth order cache");
+                var newFrame = new RuntimeSnapshotFrame(frame.ToList());
+                if (ReferenceEquals(sorted, world.DrawOrder(newFrame))) throw new Exception("Stale depth order cache");
                 world.SetPaused(true);
                 world.SetPreviewFocus(true);
                 world.SetMovementKey(2, true);
