@@ -131,3 +131,58 @@ public sealed class MoveDecoration : GameBehaviour
         });
     }
 }
+
+
+/// <summary>Moves a non-physical NPC back and forth along the authored horizontal axis.</summary>
+public sealed class PatrolDecoration : GameBehaviour
+{
+    private readonly double _speed, _distance;
+    private double _origin, _phase;
+
+    /// <summary>Configure speed and patrol distance in world units.</summary>
+    public PatrolDecoration(double speed, double distance)
+    {
+        if (!double.IsFinite(speed) || speed is < 1 or > 1000 || !double.IsFinite(distance) || distance is < 1 or > 500)
+            throw new ArgumentOutOfRangeException(nameof(speed));
+        _speed = speed; _distance = distance;
+    }
+
+    /// <summary>Remember the authored position as the start of the patrol.</summary>
+    protected override void OnStart() => _origin = Entity.Get<Transform2D>().X;
+
+    /// <summary>Advance a bounded triangular wave at constant speed.</summary>
+    protected override void OnFixedUpdate(float seconds)
+    {
+        _phase = (_phase + _speed * seconds) % (2 * _distance);
+        double offset = _phase <= _distance ? _phase : 2 * _distance - _phase;
+        var pose = Entity.Get<Transform2D>();
+        Entity.Set(pose with { X = Math.Clamp(_origin + offset, -10000, 10000) });
+    }
+}
+
+/// <summary>Moves a non-physical NPC toward the player inside a configurable detection radius.</summary>
+public sealed class ChaseDecoration : GameBehaviour
+{
+    private readonly EntityId _target;
+    private readonly double _speed, _radius;
+
+    /// <summary>Configure the target, speed and detection radius.</summary>
+    public ChaseDecoration(EntityId target, double speed, double radius)
+    {
+        if (target.Value == Guid.Empty || !double.IsFinite(speed) || speed is < 1 or > 1000 ||
+            !double.IsFinite(radius) || radius is < 1 or > 500) throw new ArgumentOutOfRangeException(nameof(speed));
+        _target = target; _speed = speed; _radius = radius;
+    }
+
+    /// <summary>Approach the live target without overshooting; stop outside the detection radius.</summary>
+    protected override void OnFixedUpdate(float seconds)
+    {
+        if (_target == Entity.Id || !World.TryGetEntity(_target, out var target) || !target.TryGet(out Transform2D destination)) return;
+        var pose = Entity.Get<Transform2D>();
+        double dx = destination.X - pose.X, dy = destination.Y - pose.Y;
+        double distance = Math.Sqrt(dx * dx + dy * dy);
+        if (distance <= 0.001 || distance > _radius) return;
+        double step = Math.Min(distance, _speed * seconds) / distance;
+        Entity.Set(pose with { X = Math.Clamp(pose.X + dx * step, -10000, 10000), Y = Math.Clamp(pose.Y + dy * step, -10000, 10000) });
+    }
+}

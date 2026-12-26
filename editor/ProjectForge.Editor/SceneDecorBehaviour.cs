@@ -12,6 +12,7 @@ internal readonly record struct SceneDecorBehaviour(string Mode, double Rate, do
     {
         "rotate" => double.IsFinite(Rate) && Math.Abs(Rate) <= 720 && Amplitude == 0,
         "orbit" => double.IsFinite(Rate) && Math.Abs(Rate) <= 720 && double.IsFinite(Amplitude) && Amplitude is >= 1 and <= 500,
+        "patrol" or "chase" => double.IsFinite(Rate) && Rate is >= 1 and <= 1000 && double.IsFinite(Amplitude) && Amplitude is >= 1 and <= 500,
         "input_move" => double.IsFinite(Rate) && Rate is >= 1 and <= 1000 && Amplitude == 0,
         "bob" => double.IsFinite(Rate) && Rate is >= .1 and <= 5 && double.IsFinite(Amplitude) && Amplitude is >= 1 and <= 500,
         _ => false
@@ -22,7 +23,7 @@ internal readonly record struct SceneDecorBehaviour(string Mode, double Rate, do
     {
         var component = entity.Components.FirstOrDefault(c => c.TypeId == TypeId);
         if (component is null) return null;
-        if (component.SchemaVersion is not (1 or 2 or 3) || component.Data.Count != 3 ||
+        if (component.SchemaVersion is not (1 or 2 or 3 or 4) || component.Data.Count != 3 ||
             !component.Data.TryGetValue("mode", out var raw) ||
             !component.Data.TryGetValue("rate", out var rate) ||
             !component.Data.TryGetValue("amplitude", out var amplitude))
@@ -39,7 +40,7 @@ internal readonly record struct SceneDecorBehaviour(string Mode, double Rate, do
     }
 
     /// <summary>Only the newly introduced modes use independent schema versions.</summary>
-    private int Version => Mode switch { "orbit" => 2, "input_move" => 3, _ => 1 };
+    private int Version => Mode switch { "orbit" => 2, "input_move" => 3, "patrol" or "chase" => 4, _ => 1 };
 
     /// <summary>Reads strictly numeric fields from authored data or JSON, never strings.</summary>
     private static double Number(object? raw) => raw switch
@@ -68,6 +69,8 @@ internal readonly record struct SceneDecorBehaviour(string Mode, double Rate, do
     /// <summary>Creates only an explicitly allowed engine-provided behaviour.</summary>
     internal GameBehaviour? Create(Guid? center) => Mode switch
     {
+        "patrol" when IsValid => new PatrolDecoration(Rate, Amplitude),
+        "chase" when IsValid => center is Guid player && player != Guid.Empty ? new ChaseDecoration(new EntityId(player), Rate, Amplitude) : null,
         "rotate" when IsValid => new RotateDecoration(Rate),
         "input_move" when IsValid => new MoveDecoration(Rate),
         "bob" when IsValid => new BobDecoration(Rate, Amplitude),

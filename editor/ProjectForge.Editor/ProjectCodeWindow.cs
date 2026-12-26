@@ -1,0 +1,176 @@
+using System.Text;
+using System.Text.RegularExpressions;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+
+namespace ProjectForge.Editor;
+
+/// <summary>A bounded project source editor with a declaration outline. It never executes source files.</summary>
+internal sealed partial class ProjectCodeWindow : Window
+{
+    private readonly string _directory;
+    private readonly ComboBox _files = new();
+    private readonly TextBox _source = new() { AcceptsReturn = true, AcceptsTab = true, TextWrapping = TextWrapping.NoWrap,
+        FontFamily = new FontFamily("Consolas, Menlo, monospace"), HorizontalAlignment = HorizontalAlignment.Stretch,
+        VerticalAlignment = VerticalAlignment.Stretch };
+    private readonly ListBox _outline = new();
+    private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly TextBox _name = new() { PlaceholderText = EditorLocalization.Get("CodeFileName"), MaxLength = 64 };
+    private string? _path, _original;
+    private bool _loading;
+    private sealed record Declaration(string Name, int Offset, int Line)
+    {
+        public override string ToString() => Line + " · " + Name;
+    }
+
+    /// <summary>Recognize common C# type and method declarations for navigation.</summary>
+    [GeneratedRegex(@"(?m)^\s*(?:(?:public|private|internal|protected|static|sealed|abstract|partial|async|override|virtual|readonly)\s+)*(?:(?:class|struct|interface|enum|record)\s+(?<name>[A-Za-z_][\w]*)|(?:[\w.<>,?\[\]]+)\s+(?<name>[A-Za-z_][\w]*)\s*\()", RegexOptions.CultureInvariant)]
+    private static partial Regex Declarations();
+    [GeneratedRegex(@"^[A-Za-z_][A-Za-z0-9_]{0,62}\.cs$", RegexOptions.CultureInvariant)]
+    private static partial Regex FileName();
+
+    /// <summary>Open only top-level C# files under the project's Scripts directory.</summary>
+    internal ProjectCodeWindow(ForgeProjectManifest project)
+    {
+        _directory = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(project.ProjectFilePath))!, "Scripts");
+        Title = EditorLocalization.Get("CodeTitle"); Width = 900; Height = 620; MinWidth = 610; MinHeight = 380;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        var root = new Grid { Margin = new Thickness(12), RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 10 };
+        var bar = new WrapPanel { Orientation = Orientation.Horizontal };
+        _files.Width = 210; bar.Children.Add(_files); bar.Children.Add(_name);
+        Button Button(string key, Action action)
+        {
+            var b = new Button { Content = EditorLocalization.Get(key), Margin = new Thickness(4, 0) };
+            b.Click += (_, _) => action(); return b;
+        }
+        bar.Children.Add(Button("CodeOpen", OpenSelected));
+        bar.Children.Add(Button("CodeNew", CreateFile));
+        bar.Children.Add(Button("ButtonSave", Save));
+        bar.Children.Add(Button("CodeDiscard", () =>
+        {
+            if (_path is null) return;
+            _loading = true; _source.Text = _original; _loading = false;
+            RefreshOutline(); _status.Text = EditorLocalization.Get("CodeDiscarded");
+        }));
+        root.Children.Add(bar);
+        var body = new Grid { ColumnDefinitions = new ColumnDefinitions("205,*"), ColumnSpacing = 10 };
+        var nav = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), RowSpacing = 6 };
+        nav.Children.Add(new TextBlock { Text = EditorLocalization.Get("CodeOutline"), FontWeight = FontWeight.SemiBold });
+        Grid.SetRow(_outline, 1); nav.Children.Add(_outline); body.Children.Add(nav);
+        Grid.SetColumn(_source, 1); body.Children.Add(_source); Grid.SetRow(body, 1); root.Children.Add(body);
+        Grid.SetRow(_status, 2); root.Children.Add(_status); Content = root;
+        _source.TextChanged += (_, _) => { if (!_loading) { RefreshOutline(); _status.Text = EditorLocalization.Get("CodeDirty"); } };
+        _outline.SelectionChanged += (_, _) =>
+        {
+            if (_outline.SelectedItem is not Declaration d) return;
+            _source.CaretIndex = Math.Min(d.Offset, _source.Text?.Length ?? 0); _source.Focus();
+        };
+        KeyDown += (_, e) => { if (e.Key == Key.S && e.KeyModifiers.HasFlag(KeyModifiers.Control)) { Save(); e.Handled = true; } };
+        Closing += (_, e) =>
+        {
+            if (_path is not null && _source.Text != _original)
+            { e.Cancel = true; _status.Text = EditorLocalization.Get("CodeSaveBeforeClose"); }
+        };
+        RefreshFiles();
+    }
+
+    /// <summary>Reject linked directories and files so editing stays inside the project.</summary>
+    private bool SafePath(string path)
+    {
+        if (Directory.Exists(_directory) && (File.GetAttributes(_directory) & FileAttributes.ReparsePoint) != 0) return false;
+        return Path.GetDirectoryName(Path.GetFullPath(path)) == Path.GetFullPath(_directory) &&
+            (!File.Exists(path) || (File.GetAttributes(path) & FileAttributes.ReparsePoint) == 0);
+    }
+
+    /// <summary>Refresh the file selector without traversing subdirectories.</summary>
+    private void RefreshFiles()
+    {
+        try
+        {
+            if (Directory.Exists(_directory) && (File.GetAttributes(_directory) & FileAttributes.ReparsePoint) != 0)
+                throw new IOException("Scripts");
+            _files.ItemsSource = Directory.Exists(_directory) ? Directory.GetFiles(_directory, "*.cs").Where(SafePath)
+                .Select(p => Path.GetFileName(p)).Where(n => n is not null && FileName().IsMatch(n)).OrderBy(n => n).ToArray() : Array.Empty<string>();
+            _files.SelectedIndex = 0;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _status.Text = e.Message; }
+    }
+
+    /// <summary>Open a selected file only after the current buffer has been saved.</summary>
+    private void OpenSelected()
+    {
+        if (_path is not null && _source.Text != _original) { _status.Text = EditorLocalization.Get("CodeSaveBeforeSwitch"); return; }
+        if (_files.SelectedItem is not string name || !FileName().IsMatch(name)) return;
+        try
+        {
+            string path = Path.Combine(_directory, name);
+            if (!SafePath(path) || new FileInfo(path).Length > 262144) throw new IOException(name);
+            _loading = true; _source.Text = _original = File.ReadAllText(path); _path = path;
+            RefreshOutline(); _status.Text = name;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _status.Text = e.Message; }
+        finally { _loading = false; }
+    }
+
+    /// <summary>Create an editable C# source file with an exclusive write.</summary>
+    private void CreateFile()
+    {
+        if (_path is not null && _source.Text != _original) { _status.Text = EditorLocalization.Get("CodeSaveBeforeSwitch"); return; }
+        string name = (_name.Text ?? "").Trim();
+        if (!name.EndsWith(".cs", StringComparison.Ordinal)) name += ".cs";
+        if (!FileName().IsMatch(name)) { _status.Text = EditorLocalization.Get("CodeFileName"); return; }
+        try
+        {
+            string path = Path.Combine(_directory, name);
+            if (!SafePath(path)) throw new IOException(name);
+            Directory.CreateDirectory(_directory);
+            using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            using (var writer = new StreamWriter(stream, new UTF8Encoding(false)))
+                writer.Write("// Project Forge · C#\nnamespace Game;\n\npublic sealed class " + Path.GetFileNameWithoutExtension(name) + "\n{\n}\n");
+            RefreshFiles(); _files.SelectedItem = name; OpenSelected();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _status.Text = e.Message; }
+    }
+
+    /// <summary>Reject external changes and replace the saved file atomically.</summary>
+    private void Save()
+    {
+        if (_path is null) return;
+        string text = _source.Text ?? "";
+        if (Encoding.UTF8.GetByteCount(text) > 262144) { _status.Text = EditorLocalization.Get("CodeTooLarge"); return; }
+        string temporary = _path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            if (!SafePath(_path) || !File.Exists(_path) || File.ReadAllText(_path) != _original)
+            { _status.Text = EditorLocalization.Get("CodeChanged"); return; }
+            File.WriteAllText(temporary, text, new UTF8Encoding(false)); File.Move(temporary, _path, true);
+            _original = text; _status.Text = EditorLocalization.Get("CodeSaved");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _status.Text = e.Message; }
+        finally { File.Delete(temporary); }
+    }
+
+    /// <summary>Rebuild the outline from the current buffer without compiling it.</summary>
+    private void RefreshOutline()
+    {
+        string text = _source.Text ?? "";
+        if (text.Length > 262144) { _outline.ItemsSource = null; return; }
+        _outline.ItemsSource = Declarations().Matches(text).Select(m =>
+        {
+            var name = m.Groups["name"];
+            return new Declaration(name.Value, name.Index, 1 + text.AsSpan(0, name.Index).Count('\n'));
+        }).Take(1000).ToArray();
+    }
+}
+
+public partial class MainWindow
+{
+    /// <summary>Open the source editor for the active project.</summary>
+    private async void OnCodeEditorClick(object? sender, Avalonia.Interactivity.RoutedEventArgs args)
+    {
+        if (_currentProject is { } project) await new ProjectCodeWindow(project).ShowDialog(this);
+    }
+}

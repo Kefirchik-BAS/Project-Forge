@@ -2,6 +2,8 @@
 
 [Готовые функции и ограничения](PROJECT-STATUS.md) · [Обновление Windows и возврат к исходной версии](Modules/Editor-Updates.md)
 
+[Инспектор, механики и скрипты](Modules/Editor-Workspace-Help.md)
+
 ## Текущий статус
 
 | Документ | Статус | Назначение |
