@@ -3,6 +3,7 @@
 #if defined(FORGE_SPRITES)
 #include <forge/renderer/renderer.hpp>
 #include <forge/renderer/camera3d.hpp>
+#include "sprite_batch_contract.hpp"
 #endif
 #include <chrono>
 #include <cstdint>
@@ -385,6 +386,7 @@ int main() {
 
 #if defined(FORGE_SPRITES)
         verify_camera3d();
+        verify_sprite_batch();
         verify_mesh_batch3d();
         // Exercise the C++ facade independently after the C ABI has released the device.
         std::string diagnostic;
@@ -405,6 +407,12 @@ int main() {
         batch[1].texture = 0;
         if (device->draw_sprites({}, batch, diagnostic)) throw std::runtime_error("Invalid sprite");
         batch[1].texture = atlas;
+        auto clipped = batch[0]; clipped.x = 100000;
+        if (!device->draw_sprites({}, std::span<const forge::renderer::Sprite2D>(&clipped, 1), diagnostic))
+            throw std::runtime_error("Fully clipped native batch failed");
+        clipped.texture = 0;
+        if (device->draw_sprites({}, std::span<const forge::renderer::Sprite2D>(&clipped, 1), diagnostic))
+            throw std::runtime_error("Clipped invalid texture bypassed validation");
         batch[1].u1 = -0.5F;
         if (device->draw_sprites({}, batch, diagnostic)) throw std::runtime_error("Invalid sprite UV rectangle");
         batch[1].u1 = 1.0F;

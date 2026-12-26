@@ -6,6 +6,7 @@
 #include <string>
 #include <thread>
 #include <unordered_map>
+#include <vector>
 
 namespace forge::renderer {
 
@@ -78,6 +79,7 @@ private:
     std::uint16_t program_{0xFFFFU};
     std::uint16_t sampler_{0xFFFFU};
     std::unordered_map<std::uint64_t, std::uint16_t> textures_;
+    std::vector<Sprite2D> sprite_scratch_; // Owner-thread storage reused only when filtering or sorting is needed.
 };
 
 } // namespace forge::renderer
