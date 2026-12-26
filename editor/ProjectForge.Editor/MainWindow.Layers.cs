@@ -112,6 +112,7 @@ public partial class MainWindow
                 Add("GroupPivotTitle", () => OnGroupPivotClick(this, new RoutedEventArgs()), GroupPivotMenu.IsEnabled);
                 Add("GroupAppearanceTitle", () => OnGroupAppearanceClick(this, new RoutedEventArgs()), GroupAppearanceMenu.IsEnabled);
                 Add("GroupMaterialsTitle", () => OnGroupMaterialsClick(this, new RoutedEventArgs()), GroupMaterialsMenu.IsEnabled);
+                Add("GroupPhysicsTitle", () => OnGroupPhysicsClick(this, new RoutedEventArgs()), GroupPhysicsMenu.IsEnabled);
                 Add("GroupEnableTitle", () => OnGroupEnableClick(this, new RoutedEventArgs()), GroupEnableMenu.IsEnabled);
                 Add("GroupDisableTitle", () => OnGroupDisableClick(this, new RoutedEventArgs()), GroupDisableMenu.IsEnabled);
             }
