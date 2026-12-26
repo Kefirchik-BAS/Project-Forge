@@ -85,9 +85,9 @@ public partial class MainWindow
         var rect = BoxBounds(point);
         if (rect.Width >= 3 || rect.Height >= 3)
         {
-            var query = SceneHierarchySearch.Text?.Trim() ?? "";
+            var matches = HierarchySearch2D.Create(_currentScene.Entities, SceneHierarchySearch.Text ?? "");
             foreach (var item in _currentScene.Entities)
-                if (CanPick(item.Id) && MatchesHierarchySearch(item, query) && rect.Contains(ScreenCenter(ForgeSceneTransform2D.Read(item))))
+                if (CanPick(item.Id) && matches(item) && rect.Contains(ScreenCenter(ForgeSceneTransform2D.Read(item))))
                     ids.Add(item.Id);
         }
         RefreshHierarchy(preserveFilter: true, selectionIds: ids.ToArray());

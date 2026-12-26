@@ -32,6 +32,8 @@ public partial class MainWindow
         if (SaveBranchPrefabButton.IsEnabled) yield return Tool("SaveBranchPrefab", "сохранить ветвь шаблон префаб branch prefab save", OnSaveBranchPrefabClick);
         if (HierarchyCollapseAllButton.IsEnabled && HierarchyCollapseActions.IsVisible) yield return Tool("HierarchyCollapseAll", "дерево свернуть ветви collapse hierarchy", OnHierarchyCollapseAllClick);
         if (HierarchyExpandAllButton.IsEnabled && HierarchyCollapseActions.IsVisible) yield return Tool("HierarchyExpandAll", "дерево раскрыть ветви expand hierarchy", OnHierarchyExpandAllClick);
+        if (HierarchySelectParentButton.IsEnabled) yield return Tool("HierarchySelectParent", "выделить родитель уровень вверх select parent ascend", OnHierarchySelectParentClick);
+        if (HierarchySelectChildrenButton.IsEnabled) yield return Tool("HierarchySelectChildren", "выделить прямые дети потомки select children descend", OnHierarchySelectChildrenClick);
         if (HierarchySelectBranchButton.IsEnabled) yield return Tool("HierarchySelectBranch", "выделить ветвь потомки select branch subtree", OnHierarchySelectBranchClick);
         if (HierarchyTransformButton.IsEnabled) yield return Tool("HierarchyTransformTitle", "иерархия ветвь потомки поворот масштаб subtree transform branch pivot", OnHierarchyTransformClick);
         if (ChangeHierarchyParentButton.IsEnabled) yield return Tool("HierarchyParentTitle", "иерархия родитель объект reparent hierarchy organize", OnChangeHierarchyParentClick);

@@ -58,8 +58,8 @@ public partial class MainWindow
                 arrow.Click += (_, args) => { args.Handled = true; ToggleHierarchyCollapse(entity.Id); };
                 row.Children.Add(arrow);
             }
-            if (entity.ParentId is Guid parent && _hierarchyParents.TryGetValue(parent, out var owner))
-                ToolTip.SetTip(text, EditorLocalization.Format("HierarchyParentTip", owner.Name, parent.ToString("D"), depth));
+            ToolTip.SetTip(text, EditorLocalization.Format("HierarchyPathTip",
+                HierarchySearch2D.PathOf(entity, _hierarchyParents), entity.Id.ToString("D"), depth));
             return row;
         });
         if (!ReferenceEquals(SceneHierarchyList.ItemTemplate, _hierarchyTreeTemplate))
@@ -82,6 +82,7 @@ public partial class MainWindow
         var selected = SelectedIds();
         ChangeHierarchyParentButton.IsEnabled = _currentScene is not null && selected.Length > 0 && !selected.Any(_fixedObjects.Contains);
         RefreshHierarchyTransformAction();
+        RefreshHierarchyRelativeSelectionActions();
         if (HierarchySelectBranchButton is not null)
             HierarchySelectBranchButton.IsEnabled = selected.Length == 1 && _currentScene is { } scene &&
                 scene.Entities.Any(entity => entity.ParentId == selected[0]);

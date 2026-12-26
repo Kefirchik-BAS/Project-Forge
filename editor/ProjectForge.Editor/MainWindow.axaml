@@ -174,7 +174,7 @@
           </Grid>
           <TextBlock Text="{DynamicResource HierarchySearch}" FontSize="10" Foreground="#B3BAC9" />
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="5">
-            <TextBox x:Name="SceneHierarchySearch" AutomationProperties.Name="{DynamicResource HierarchySearch}" />
+            <TextBox x:Name="SceneHierarchySearch" AutomationProperties.Name="{DynamicResource HierarchySearch}" ToolTip.Tip="{DynamicResource HierarchySearchHelp}" />
             <Button Grid.Column="1" Content="×" ToolTip.Tip="{DynamicResource ClearHierarchySearch}" Click="OnClearHierarchySearch" />
           </Grid>
           <Grid ColumnDefinitions="*,*" ColumnSpacing="5">
@@ -193,6 +193,10 @@
           <Grid ColumnDefinitions="*,*" ColumnSpacing="5">
             <Button x:Name="HierarchySelectBranchButton" Content="{DynamicResource HierarchySelectBranch}" IsEnabled="False" Padding="4" HorizontalAlignment="Stretch" Click="OnHierarchySelectBranchClick" ToolTip.Tip="{DynamicResource HierarchySelectBranchHelp}"/>
             <Button x:Name="HierarchyTransformButton" Grid.Column="1" Content="{DynamicResource HierarchyTransformShort}" IsEnabled="False" Padding="4" HorizontalAlignment="Stretch" Click="OnHierarchyTransformClick" ToolTip.Tip="{DynamicResource HierarchyTransformHelp}"/>
+          </Grid>
+          <Grid ColumnDefinitions="*,*" ColumnSpacing="5">
+            <Button x:Name="HierarchySelectParentButton" Content="{DynamicResource HierarchySelectParent}" IsEnabled="False" Padding="4" HorizontalAlignment="Stretch" Click="OnHierarchySelectParentClick" ToolTip.Tip="{DynamicResource HierarchySelectParentHelp}"/>
+            <Button x:Name="HierarchySelectChildrenButton" Grid.Column="1" Content="{DynamicResource HierarchySelectChildren}" IsEnabled="False" Padding="4" HorizontalAlignment="Stretch" Click="OnHierarchySelectChildrenClick" ToolTip.Tip="{DynamicResource HierarchySelectChildrenHelp}"/>
           </Grid>
           <Grid x:Name="HierarchyCollapseActions" ColumnDefinitions="*,*" ColumnSpacing="5" IsVisible="False">
             <Button x:Name="HierarchyCollapseAllButton" Content="{DynamicResource HierarchyCollapseAll}" IsEnabled="False" Padding="4" HorizontalAlignment="Stretch" Click="OnHierarchyCollapseAllClick"/>
