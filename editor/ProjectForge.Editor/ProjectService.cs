@@ -341,13 +341,7 @@ public sealed partial class ProjectService
         SceneParticleEmitter.ValidateScene(entities);
         SceneLighting2D.Validate(entities);
         SceneShadow2D.Validate(entities);
-        foreach (var entity in entities)
-        {
-            if (entity.ParentId.HasValue && !ids.Contains(entity.ParentId.Value))
-            {
-                throw new InvalidDataException($"Entity '{entity.Name}' references a parent that does not exist.");
-            }
-        }
+        _ = SceneHierarchy2D.Validate(entities);
     }
 
     /// <summary>
