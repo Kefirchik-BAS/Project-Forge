@@ -493,12 +493,56 @@ def validate_dependency_manifest(manifest: dict, root: Path) -> list[dict]:
     return diagnostics
 
 
+def validate_prefab_branch(instance: dict) -> list[dict]:
+    """Version-two source membership: exactly one root, unique IDs, all chains end at that root."""
+    if instance.get("schema_version") != 2:
+        return []
+    diagnostics: list[dict] = []
+    root = instance["root"]
+    children = instance["children"]
+    if instance["root_index"] > len(children):
+        add_diagnostic(diagnostics, "SEM-PREFAB-001", "/root_index", "Root index exceeds the stored branch layer range.")
+    entities = [root, *children]
+    by_id = {}
+    for index, entity in enumerate(entities):
+        entity_id = entity["id"].lower()
+        path = "/root" if index == 0 else f"/children/{index - 1}"
+        if entity_id in by_id:
+            add_diagnostic(diagnostics, "SEM-PREFAB-002", path + "/id", "Duplicate prefab entity UUID.")
+        else:
+            by_id[entity_id] = entity
+    if diagnostics:
+        return diagnostics
+    root_id = root["id"].lower()
+    for index, child in enumerate(children):
+        path = f"/children/{index}/parent_id"
+        seen = {child["id"].lower()}
+        cursor = child["parent_id"].lower()
+        depth = 1
+        while cursor != root_id:
+            if cursor in seen:
+                add_diagnostic(diagnostics, "SEM-PREFAB-003", path, "Prefab branch has a parent cycle.")
+                break
+            if cursor not in by_id:
+                add_diagnostic(diagnostics, "SEM-PREFAB-004", path, "Prefab parent is outside the branch.")
+                break
+            seen.add(cursor)
+            cursor = by_id[cursor]["parent_id"].lower()
+            depth += 1
+        else:
+            if depth > 128:
+                add_diagnostic(diagnostics, "SEM-PREFAB-005", path, "Prefab branch exceeds depth 128.")
+    return diagnostics
+
+
 def validate_semantics(instance: dict, schema_path: str, root: Path) -> list[dict]:
     """Dispatch an already schema-valid document to its format-specific semantic validator."""
     if schema_path.endswith("ipc-envelope.schema.json"):
         return validate_ipc_sequence(instance.get("sequence"))
     if schema_path.endswith("forgeGraph.schema.json"):
         return validate_graph(instance)
+    if schema_path.endswith("forgePrefab.schema.json"):
+        return validate_prefab_branch(instance)
     if schema_path.endswith("module-registry.schema.json"):
         return validate_module_registry(instance, root)
     if schema_path == "third_party/manifest.schema.json":
