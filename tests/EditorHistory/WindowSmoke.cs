@@ -6280,6 +6280,95 @@ public partial class MainWindow
         if (!await SaveCurrentAsync()) throw new Exception("Hierarchy detach save");
     }
 
+    /// <summary>Exercise real branch transform dialog, exact parent pivot, hidden/disabled members, locks and F5.</summary>
+    private async Task VerifyHierarchyTransformAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Hierarchy branch transform");
+        await ShowProjectAsync(project);
+        ForgeSceneEntity Make(string name, double x, double y, Guid? parent = null, bool enabled = true) =>
+            ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = name, ParentId = parent, Enabled = enabled },
+                new ForgeTransform2D(x, y, 0, 1, 1));
+        var parent = Make("Parent", 10, 20);
+        var child = Make("Child", 14, 20, parent.Id);
+        var grandchild = Make("Grandchild", 14, 23, child.Id, false);
+        var other = Make("Other", 50, 60);
+        var original = new[] { grandchild, other, parent, child };
+        _currentScene = _currentScene! with { Entities = original };
+        RefreshHierarchy(parent.Id);
+        if (!await SaveCurrentAsync()) throw new Exception("Branch fixture save");
+        ResetHistory(); RefreshHierarchy(parent.Id);
+        var before = _currentScene;
+        if (!HierarchyTransformButton.IsEnabled || !SceneHierarchy2D.Subtree(original, parent.Id).Select(x => x.Id)
+            .SequenceEqual(new[] { grandchild.Id, parent.Id, child.Id })) throw new Exception("Branch membership or order");
+        RefreshHierarchy(other.Id);
+        if (HierarchyTransformButton.IsEnabled || await TransformHierarchyBranchAsync()) throw new Exception("Leaf branch offered");
+        RefreshHierarchy(parent.Id); _hiddenObjects.Add(child.Id); _fixedObjects.Add(grandchild.Id);
+        RefreshHierarchy(parent.Id);
+        if (HierarchyTransformButton.IsEnabled || await TransformHierarchyBranchAsync()) throw new Exception("Locked inactive descendant not protected");
+        _fixedObjects.Clear(); RefreshHierarchy(parent.Id);
+        SceneHierarchySearch.Text = "Parent"; await Task.Delay(30); RefreshHierarchy(parent.Id, preserveFilter: true);
+        async Task<GroupPivotWindow> Open()
+        {
+            for (int i = 0; i < 100; i++)
+            {
+                if (OwnedWindows.OfType<GroupPivotWindow>().FirstOrDefault(w => w.IsVisible) is { } w) return w;
+                await Task.Delay(20);
+            }
+            throw new Exception("Branch transform preview did not open");
+        }
+        T Find<T>(GroupPivotWindow window, string name) where T : Control =>
+            window.GetLogicalDescendants().OfType<T>().Single(x => x.Name == name);
+        void Click(GroupPivotWindow window, string name) => Find<Button>(window, name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        void Input(GroupPivotWindow window, string name, string value) => Find<TextBox>(window, "GroupPivot" + name).Text = value;
+        async Task Apply(GroupPivotWindow window)
+        {
+            for (int i = 0; i < 100 && !Find<Button>(window, "GroupPivotApply").IsEnabled; i++) await Task.Delay(20);
+            if (!Find<Button>(window, "GroupPivotApply").IsEnabled) throw new Exception("Branch apply unavailable");
+            Click(window, "GroupPivotApply");
+        }
+        var pending = TransformHierarchyBranchAsync(); var dialog = await Open();
+        if (dialog.Title != EditorLocalization.Get("HierarchyTransformTitle") || Find<TextBlock>(dialog, "GroupPivotCenter").Text !=
+            EditorLocalization.Format("HierarchyTransformCenter", "10", "20")) throw new Exception("Incorrect branch pivot");
+        Input(dialog, "Scale", "10000000"); await Apply(dialog);
+        for (int i = 0; i < 100 && string.IsNullOrEmpty(Find<TextBlock>(dialog, "GroupPivotError").Text); i++) await Task.Delay(20);
+        if (!dialog.IsVisible || string.IsNullOrEmpty(Find<TextBlock>(dialog, "GroupPivotError").Text))
+            throw new Exception("Invalid branch bounds accepted");
+        Click(dialog, "GroupPivotCancel");
+        if (await pending || !ReferenceEquals(before, _currentScene) || UndoMenu.IsEnabled) throw new Exception("Branch cancel changed data");
+        pending = TransformHierarchyBranchAsync(); dialog = await Open(); Input(dialog, "ShiftX", "0"); await Apply(dialog);
+        if (!await pending || !ReferenceEquals(before, _currentScene) || UndoMenu.IsEnabled) throw new Exception("Branch no-op made history");
+        pending = TransformHierarchyBranchAsync(); dialog = await Open(); Input(dialog, "ShiftX", "5");
+        _fixedObjects.Add(grandchild.Id); await Apply(dialog);
+        if (await pending || !ReferenceEquals(before, _currentScene) || UndoMenu.IsEnabled) throw new Exception("Stale descendant lock bypassed");
+        _fixedObjects.Clear(); RefreshHierarchy(parent.Id, preserveFilter: true);
+        pending = TransformHierarchyBranchAsync(); dialog = await Open(); Input(dialog, "ShiftX", "5"); Input(dialog, "ShiftY", "-2");
+        Input(dialog, "Angle", "90"); Input(dialog, "Scale", "2"); await Apply(dialog);
+        ForgeSceneEntity Entity(Guid id) => _currentScene!.Entities.Single(e => e.Id == id);
+        if (!await pending || ForgeSceneTransform2D.Read(Entity(parent.Id)) != new ForgeTransform2D(15, 18, 90, 2, 2) ||
+            ForgeSceneTransform2D.Read(Entity(child.Id)) != new ForgeTransform2D(15, 26, 90, 2, 2) ||
+            ForgeSceneTransform2D.Read(Entity(grandchild.Id)) != new ForgeTransform2D(9, 26, 90, 2, 2) ||
+            !ReferenceEquals(other, Entity(other.Id)) || Entity(grandchild.Id).Enabled || Entity(grandchild.Id).ParentId != child.Id ||
+            Entity(child.Id).ParentId != parent.Id || !_currentScene!.Entities.Select(e => e.Id).SequenceEqual(original.Select(e => e.Id)) ||
+            _selectedEntityId != parent.Id || SceneHierarchySearch.Text != "Parent") throw new Exception("Whole branch transform incorrect");
+        var changed = _currentScene; MoveHistory(false);
+        if (!ReferenceEquals(before, _currentScene) || UndoMenu.IsEnabled) throw new Exception("Branch transform undo not atomic");
+        MoveHistory(true); if (!ReferenceEquals(changed, _currentScene)) throw new Exception("Branch transform redo");
+        SceneHierarchySearch.Text = ""; _hiddenObjects.Clear(); RefreshHierarchy(parent.Id);
+        if (!await SaveCurrentAsync()) throw new Exception("Branch transform save");
+        await ShowProjectAsync(project);
+        if (ForgeSceneTransform2D.Read(Entity(child.Id)) != new ForgeTransform2D(15, 26, 90, 2, 2)) throw new Exception("Branch pose persistence");
+        OnRunClick(this, new RoutedEventArgs());
+        try
+        {
+            await Task.Delay(150);
+            var frame = _runtimeService?.CaptureSnapshot() ?? throw new Exception("Branch F5 unavailable");
+            if (frame.Any(e => e.Id == grandchild.Id) || frame.Single(e => e.Id == child.Id).Transform != ForgeSceneTransform2D.Read(Entity(child.Id)) ||
+                frame.Single(e => e.Id == parent.Id).Transform != ForgeSceneTransform2D.Read(Entity(parent.Id)))
+                throw new Exception("Branch runtime world pose mismatch");
+        }
+        finally { StopRuntime(); }
+    }
+
     /// <summary>Full editor CI proves linked instances remain playable from materialized data with their source absent.</summary>
     private async Task VerifyLinkedPrefabRuntimeAsync()
     {
@@ -7925,6 +8014,7 @@ public partial class MainWindow
             await VerifyPinnedInspectorAsync(root);
             await VerifySelectionNavigationAsync(root);
             await VerifyHierarchyOrganizerAsync(root);
+            await VerifyHierarchyTransformAsync(root);
             await VerifyPrefabBackupRestoreAsync(root);
             await VerifyPrefabOverrideResetAsync(root);
             await VerifyPrefabBatchRefreshAsync(root);

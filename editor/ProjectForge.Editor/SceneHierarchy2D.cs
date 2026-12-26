@@ -56,6 +56,27 @@ internal static class SceneHierarchy2D
         return rows.ToArray();
     }
 
+    /// <summary>Resolve a complete branch in stored order, independent of filters, visibility and activity.</summary>
+    internal static ForgeSceneEntity[] Subtree(ForgeSceneEntity[] entities, Guid root)
+    {
+        var rows = TreeRows(entities);
+        var ids = new HashSet<Guid>();
+        bool found = false;
+        int depth = 0;
+        foreach (var row in rows)
+        {
+            if (!found)
+            {
+                if (row.Entity.Id != root) continue;
+                found = true; depth = row.Depth;
+            }
+            else if (row.Depth <= depth) break;
+            ids.Add(row.Entity.Id);
+        }
+        if (!found) throw new InvalidDataException("Hierarchy branch root is missing.");
+        return entities.Where(entity => ids.Contains(entity.Id)).ToArray();
+    }
+
     /// <summary>Keep only selected roots; a selected descendant travels with any selected ancestor.</summary>
     internal static Guid[] MoveRoots(ForgeSceneEntity[] entities, IReadOnlySet<Guid> selected)
     {

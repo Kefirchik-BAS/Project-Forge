@@ -76,6 +76,9 @@ Unloaded → ResolvingReferences → Instantiating → Active → Quiescing → 
 
 ### Organizational hierarchy 2D
 
+Explicit branch transformation resolves a single selected parent and every descendant in stored order, independent of filters or activity. It applies the existing validated uniform scale/rotation/translation plan around the parent's world origin to each world pose, protecting any locked member, stale selection and invalid result. The atomic edit leaves relationships, scene order and unrelated components unchanged; it does not introduce runtime inheritance.
+
+
 The editor offers a tree view of existing parent UUID relationships while
 preserving flat draw order and world-space transforms. Reparent selected roots
 only: selected descendants of those roots keep their internal links. The

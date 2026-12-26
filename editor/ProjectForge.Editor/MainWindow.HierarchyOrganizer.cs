@@ -51,6 +51,7 @@ public partial class MainWindow
         if (ChangeHierarchyParentButton is null) return;
         var selected = SelectedIds();
         ChangeHierarchyParentButton.IsEnabled = _currentScene is not null && selected.Length > 0 && !selected.Any(_fixedObjects.Contains);
+        RefreshHierarchyTransformAction();
     }
 
     /// <summary>Open a parent-change preview for the current selection.</summary>
