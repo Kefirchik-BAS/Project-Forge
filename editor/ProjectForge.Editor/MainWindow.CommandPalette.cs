@@ -27,6 +27,7 @@ public partial class MainWindow
         yield return Tool("CodeTitle", "код скрипты code scripts c#", OnCodeEditorClick);
         yield return Tool("HudEditor", "интерфейс игры hud ui", OnSceneHudClick);
         yield return Tool("ResourceBrowser", "ресурсы файлы assets resources browser", OnResourceBrowserClick);
+        yield return Tool("ResourceBrowserFloating", "ресурсы вынос окно floating assets browser", OnFloatingResourceBrowserClick);
         yield return Tool("MaterialsTitle", "материалы materials", OnMaterialsClick);
         if (SceneArchiveButton.IsEnabled)
             yield return Tool("SceneArchive", "архив сцен scene archive", OnSceneArchiveClick);
