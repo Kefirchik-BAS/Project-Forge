@@ -6,6 +6,13 @@ on:
   push:
     branches: [main]
     paths:
+      - "editor/ProjectForge.Editor/LightMap2D.cs"
+      - "editor/ProjectForge.Editor/EngineRuntimeService.Lighting.cs"
+      - "editor/ProjectForge.Editor/SceneLighting2D.cs"
+      - "editor/ProjectForge.Editor/ProjectService.NightGardenTemplate.cs"
+      - "tests/EditorHistory/LightingSmoke.cs"
+      - "tests/EditorHistory/NightGardenSmoke.cs"
+      - "tests/EditorHistory/LightGraphSmoke.cs"
       - "tools/DistributionNotices/**"
       - "third_party/licenses/managed/**"
       - "third_party/licenses/renderer/**"
@@ -16,6 +23,13 @@ on:
       - ".github/workflows/renderer-dependency.yml"
   pull_request:
     paths:
+      - "editor/ProjectForge.Editor/LightMap2D.cs"
+      - "editor/ProjectForge.Editor/EngineRuntimeService.Lighting.cs"
+      - "editor/ProjectForge.Editor/SceneLighting2D.cs"
+      - "editor/ProjectForge.Editor/ProjectService.NightGardenTemplate.cs"
+      - "tests/EditorHistory/LightingSmoke.cs"
+      - "tests/EditorHistory/NightGardenSmoke.cs"
+      - "tests/EditorHistory/LightGraphSmoke.cs"
       - "tools/DistributionNotices/**"
       - "third_party/licenses/managed/**"
       - "third_party/licenses/renderer/**"
@@ -95,14 +109,16 @@ jobs:
           Copy-Item out/renderer/renderer-smoke/forge_abi.dll out/build/windows-msvc/bin/forge_abi.dll
           dotnet build editor/ProjectForge.Editor/ProjectForge.Editor.csproj -c Debug -p:ForgeEditorTest=true -p:ForgeGpuDiagnostics=true -o out/test-window
           $env:FORGE_TEST_NATIVE_PREVIEW = '1'
-          $p = Start-Process out/test-window/ProjectForge.Editor.exe -PassThru -RedirectStandardError "$env:RUNNER_TEMP/gpu.err"
+          $p = Start-Process out/test-window/ProjectForge.Editor.exe -PassThru -RedirectStandardError "$env:RUNNER_TEMP/gpu.err" -RedirectStandardOutput "$env:RUNNER_TEMP/gpu.out"
           # The GPU transition runs after the full editor authoring suite; retain a bounded process wait.
-          if (!$p.WaitForExit(120000)) {
+          if (!$p.WaitForExit(240000)) {
             $p.Kill()
             $p.WaitForExit()
+            Get-Content "$env:RUNNER_TEMP/gpu.out" -Tail 80 -ErrorAction SilentlyContinue
             Get-Content "$env:RUNNER_TEMP/gpu.err"
             throw 'Превышено время проверки нативного предпросмотра'
           }
+          Get-Content "$env:RUNNER_TEMP/gpu.out" -Tail 80 -ErrorAction SilentlyContinue
           Get-Content "$env:RUNNER_TEMP/gpu.err"
           if ($p.ExitCode -ne 0) { throw "Ошибка нативного предпросмотра $($p.ExitCode)" }
       - name: Сборка диагностической версии редактора Windows
