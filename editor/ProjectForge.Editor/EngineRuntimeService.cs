@@ -37,10 +37,16 @@ internal sealed partial class EngineRuntimeService : IDisposable
     internal SceneTileMap TileMap { get; private set; } = SceneTileMap.Empty;
     internal bool DepthSortEnabled { get; private set; }
 
+    private RuntimeSnapshotFrame? _sortedSource;
+    private RuntimeEntitySnapshot[]? _sortedFrame;
+    private bool _sortedDepth;
+
     /// <summary>Shared stable back-to-front order; already ordered lists avoid a sort and its temporary buffers.</summary>
     internal IEnumerable<RuntimeEntitySnapshot> DrawOrder(IReadOnlyList<RuntimeEntitySnapshot> snapshots)
     {
         bool depthSort = DepthSortEnabled;
+        if (snapshots is RuntimeSnapshotFrame frame && ReferenceEquals(frame, _sortedSource) &&
+            _sortedFrame is not null && _sortedDepth == depthSort) return _sortedFrame;
         int priorLayer = int.MinValue;
         double priorDepth = double.NaN;
         for (int i = 0; i < snapshots.Count; i++)
@@ -50,8 +56,16 @@ internal sealed partial class EngineRuntimeService : IDisposable
             int layer = appearance.RenderLayer;
             double depth = depthSort ? appearance.Depth(item.Transform) : 0;
             if (layer < priorLayer || (layer == priorLayer && depth.CompareTo(priorDepth) < 0))
-                return snapshots.OrderBy(value => value.Presentation?.RenderLayer ?? 0)
+            {
+                var sorted = snapshots.OrderBy(value => value.Presentation?.RenderLayer ?? 0)
                     .ThenBy(value => depthSort ? (value.Presentation ?? SceneSpritePresentation.Default).Depth(value.Transform) : 0);
+                if (snapshots is not RuntimeSnapshotFrame immutable) return sorted;
+                // Only world-owned immutable frames may be cached. A new frame or depth setting invalidates it.
+                _sortedFrame = sorted.ToArray();
+                _sortedSource = immutable;
+                _sortedDepth = depthSort;
+                return _sortedFrame;
+            }
             priorLayer = layer;
             priorDepth = depth;
         }
@@ -622,6 +636,8 @@ internal sealed partial class EngineRuntimeService : IDisposable
         _snapshotCache.Clear();
         _spritePathCache.Clear();
         _snapshotFrame = null;
+        _sortedSource = null;
+        _sortedFrame = null;
         if (_rendererActive && _engine != 0)
         {
             // Engine shutdown also owns renderer teardown if the native child host is closing concurrently.
