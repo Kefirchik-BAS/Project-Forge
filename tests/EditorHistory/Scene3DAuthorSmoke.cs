@@ -505,6 +505,9 @@ public partial class MainWindow
             if(sdkWorld.TryOverlapSphere3D(overlapQuery,overlapOutput,out int overlapCount)||overlapCount!=0||
                 overlapOutput[0]!=overlapSentinel)throw new Exception("SDK overlap before world");
             var body3D=new Scene3DObjectId(cube.Id);
+            var contactOutput=new Scene3DObjectId[]{overlapSentinel,overlapSentinel};
+            if(sdkWorld.TryGetLastStepContacts3D(body3D,contactOutput,out int contactCount)||contactCount!=0||contactOutput[0]!=overlapSentinel)
+                throw new Exception("SDK contacts before 3D world");
             if(sdkWorld.TryGetPhysicsBody3D(body3D,out var missingBody)||missingBody!=default||
                 sdkWorld.TrySetPhysicsVelocity3D(body3D,Vector3.One))throw new Exception("SDK body without scene world");
             bool expected=Environment.GetEnvironmentVariable("FORGE_TEST_JOLT")=="1";
@@ -569,6 +572,12 @@ public partial class MainWindow
             // The SDK exposes actual solver state and native commands, not the authoring mirror.
             runtime.SetPaused(true);
             var floor3D=new Scene3DObjectId(floor.Id);
+            bool contactsSupported=EngineRuntimeService.QueryNativeAbiMinor()>=21;
+            if(sdkWorld.TryGetLastStepContacts3D(body3D,contactOutput,out contactCount)!=contactsSupported||
+                contactCount!=0||contactOutput[0]!=overlapSentinel||
+                sdkWorld.TryGetLastStepContacts3D(new(disabled.Id),contactOutput,out contactCount)||contactCount!=0||
+                sdkWorld.TryGetLastStepContacts3D(new(sdkAnchor.Id),contactOutput,out contactCount)||contactCount!=0)
+                throw new Exception("SDK contacts capability/initial/disabled/2D source");
             if(!sdkWorld.TryGetPhysicsBody3D(body3D,out var liveBody)||liveBody.Motion!=PhysicsBody3DMotion.Dynamic||
                 liveBody.Position!=cube.Position||liveBody.Velocity!=Vector3.Zero||liveBody.Orientation!=Quaternion.Identity||
                 !sdkWorld.TryGetPhysicsBody3D(floor3D,out var liveFloor)||liveFloor.Motion!=PhysicsBody3DMotion.Static||
@@ -607,7 +616,22 @@ public partial class MainWindow
                 sdkMoved.Object.Value!=cube.Id || Math.Abs(sdkMoved.Point.Y-step.Position.Y-.6f)>.005f))
                 throw new Exception("SDK 3D query did not observe fixed step");
             runtime.SetPaused(false);
-            for(int i=0;i<180;i++)runtime.Update(1.0/60);
+            bool contactsSeen=false;
+            for(int i=0;i<180;i++)
+            {
+                runtime.Update(1.0/60);
+                if(!contactsSupported||contactsSeen)continue;
+                if(!sdkWorld.TryGetLastStepContacts3D(body3D,contactOutput,out contactCount))
+                    throw new Exception("Live 3D contact query failed");
+                if(contactCount==0)continue;
+                if(contactCount!=1||contactOutput[0]!=floor3D||contactOutput[1]!=overlapSentinel||
+                    sdkWorld.TryGetLastStepContacts3D(body3D,Span<Scene3DObjectId>.Empty,out contactCount)||contactCount!=1||
+                    !sdkWorld.TryGetLastStepContacts3D(floor3D,contactOutput,out contactCount)||contactCount!=1||
+                    contactOutput[0]!=body3D||contactOutput[1]!=overlapSentinel)
+                    throw new Exception("Live 3D contact count/atomic output/symmetry");
+                contactsSeen=true;
+            }
+            if(contactsSupported&&!contactsSeen)throw new Exception("No real Jolt contact observed in drop");
             var landed=runtime.CaptureScene3D().Single(p=>p.Id==cube.Id);
             if(Math.Abs(landed.Position.Y-.6f)>.05f || landed.Scale!=Vector3.One)
                 throw new Exception("Physics3D sphere did not land on the cube floor");
@@ -617,12 +641,14 @@ public partial class MainWindow
             runtime.ConfigureScene3D([]);
             if(runtime.NativeScene3DCount!=0||sdkWorld.TryRaycast3D(sdkQuery,out absent3D)||absent3D!=default||
                 sdkWorld.TryGetPhysicsBody3D(body3D,out missingBody)||missingBody!=default||sdkWorld.TrySetPhysicsVelocity3D(body3D,Vector3.One)||
-                sdkWorld.TryOverlapSphere3D(overlapQuery,overlapOutput,out overlapCount)||overlapCount!=0)
+                sdkWorld.TryOverlapSphere3D(overlapQuery,overlapOutput,out overlapCount)||overlapCount!=0||
+                sdkWorld.TryGetLastStepContacts3D(body3D,contactOutput,out contactCount)||contactCount!=0)
                 throw new Exception("Physics3D world did not clear");
             runtime.Dispose();
             if(sdkWorld.TryRaycast3D(sdkQuery,out absent3D)||absent3D!=default||
                 sdkWorld.TryGetPhysicsBody3D(body3D,out missingBody)||missingBody!=default||sdkWorld.TryApplyPhysicsAngularImpulse3D(body3D,Vector3.One)||
-                sdkWorld.TryOverlapSphere3D(overlapQuery,overlapOutput,out overlapCount)||overlapCount!=0)
+                sdkWorld.TryOverlapSphere3D(overlapQuery,overlapOutput,out overlapCount)||overlapCount!=0||
+                sdkWorld.TryGetLastStepContacts3D(body3D,contactOutput,out contactCount)||contactCount!=0)
                 throw new Exception("Disposed SDK 3D world");
             var game=RuntimePreviewWindow.OpenGame(Path.Combine(exportRoot,"Data","Project.forgeproj"),Path.Combine(root.FullName,"Jolt saves"));
             try
