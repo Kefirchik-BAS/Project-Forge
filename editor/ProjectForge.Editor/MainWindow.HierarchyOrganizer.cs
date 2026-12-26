@@ -10,32 +10,62 @@ public partial class MainWindow
     private FuncDataTemplate<ForgeSceneEntity>? _hierarchyTreeTemplate;
     private Dictionary<Guid, int> _hierarchyDepths = [];
     private Dictionary<Guid, ForgeSceneEntity> _hierarchyParents = [];
+    private HashSet<Guid> _hierarchyParentIds = [];
+    private HashSet<Guid> _renderedCollapsedParents = [];
+    private bool _renderedHierarchySearch;
 
-    /// <summary>Keep the original entity records and flat order unless the optional tree view is selected.</summary>
-    private ForgeSceneEntity[] OrderedHierarchyEntities(ForgeSceneEntity[] entities)
+    /// <summary>Keep flat layer order or display the tree, revealing requested UUIDs and ignoring folds during search.</summary>
+    private ForgeSceneEntity[] OrderedHierarchyEntities(ForgeSceneEntity[] entities, string query, IReadOnlySet<Guid> requested)
     {
         if (HierarchyTreeToggle.IsChecked != true)
         {
             if (SceneHierarchyList.ItemTemplate is not null) SceneHierarchyList.ItemTemplate = null;
+            RefreshHierarchyCollapseActions(false, false);
             return entities.Reverse().ToArray();
         }
         var rows = SceneHierarchy2D.TreeRows(entities);
-        _hierarchyDepths = rows.ToDictionary(row => row.Entity.Id, row => row.Depth);
-        _hierarchyParents = entities.ToDictionary(entity => entity.Id);
-        // Recycled containers may temporarily have null content. Reuse the same template, with current depth data.
-        _hierarchyTreeTemplate ??= new FuncDataTemplate<ForgeSceneEntity>((entity, _) =>
+        var depths = rows.ToDictionary(row => row.Entity.Id, row => row.Depth);
+        var byId = entities.ToDictionary(entity => entity.Id);
+        var parentIds = entities.Where(entity => entity.ParentId.HasValue).Select(entity => entity.ParentId!.Value).ToHashSet();
+        bool searching = query.Length > 0;
+        _collapsedHierarchyParents.IntersectWith(parentIds);
+        if (!searching) RevealHierarchyAncestors(byId, requested);
+        bool changed = _hierarchyTreeTemplate is null || _renderedHierarchySearch != searching ||
+            !_renderedCollapsedParents.SetEquals(_collapsedHierarchyParents) || !_hierarchyParentIds.SetEquals(parentIds) ||
+            _hierarchyParents.Count != byId.Count || byId.Any(pair => !_hierarchyParents.TryGetValue(pair.Key, out var previous) ||
+                previous.ParentId != pair.Value.ParentId || previous.Name != pair.Value.Name ||
+                _hierarchyDepths.GetValueOrDefault(pair.Key) != depths[pair.Key]);
+        _hierarchyDepths = depths; _hierarchyParents = byId; _hierarchyParentIds = parentIds;
+        _renderedHierarchySearch = searching; _renderedCollapsedParents = _collapsedHierarchyParents.ToHashSet();
+        // Keep a stable template for ordinary refreshes. When folding/parentage changes, rebuild stale row visuals.
+        if (changed) _hierarchyTreeTemplate = new FuncDataTemplate<ForgeSceneEntity>((entity, _) =>
         {
-            if (entity is null) return new TextBlock();
+            if (entity is null) return new TextBlock(); // Recycled containers may temporarily have null content.
             int depth = _hierarchyDepths.GetValueOrDefault(entity.Id);
-            var text = new TextBlock { Text = (depth > 0 ? "↳ " : "") + entity.ToString(),
-                Margin = new Thickness(Math.Min(depth, 10) * 12, 0, 0, 0) };
+            var row = new Grid { ColumnDefinitions = new("24,*"), Margin = new Thickness(Math.Min(depth, 10) * 12, 0, 0, 0) };
+            var text = new TextBlock { Text = entity.ToString(), VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
+            Grid.SetColumn(text, 1); row.Children.Add(text);
+            if (_hierarchyParentIds.Contains(entity.Id))
+            {
+                bool closed = _renderedCollapsedParents.Contains(entity.Id);
+                var arrow = new Button { Content = closed ? "▸" : "▾", Tag = entity.Id, Padding = new Thickness(0),
+                    Width = 22, Height = 20, Focusable = false, IsEnabled = !_renderedHierarchySearch,
+                    HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+                    VerticalContentAlignment = Avalonia.Layout.VerticalAlignment.Center };
+                string label = EditorLocalization.Get(closed ? "HierarchyExpandBranch" : "HierarchyCollapseBranch");
+                Avalonia.Automation.AutomationProperties.SetName(arrow, label);
+                ToolTip.SetTip(arrow, label);
+                arrow.Click += (_, args) => { args.Handled = true; ToggleHierarchyCollapse(entity.Id); };
+                row.Children.Add(arrow);
+            }
             if (entity.ParentId is Guid parent && _hierarchyParents.TryGetValue(parent, out var owner))
                 ToolTip.SetTip(text, EditorLocalization.Format("HierarchyParentTip", owner.Name, parent.ToString("D"), depth));
-            return text;
+            return row;
         });
         if (!ReferenceEquals(SceneHierarchyList.ItemTemplate, _hierarchyTreeTemplate))
             SceneHierarchyList.ItemTemplate = _hierarchyTreeTemplate;
-        return rows.Select(row => row.Entity).ToArray();
+        RefreshHierarchyCollapseActions(true, searching);
+        return (searching ? rows : SceneHierarchy2D.VisibleTreeRows(rows, _collapsedHierarchyParents)).Select(row => row.Entity).ToArray();
     }
 
     /// <summary>Tree view changes only presentation; keep the exact selection and filter.</summary>

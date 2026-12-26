@@ -76,6 +76,8 @@ Unloaded → ResolvingReferences → Instantiating → Active → Quiescing → 
 
 ### Organizational hierarchy 2D
 
+The editor tree has scene-local presentation-only folds, independent of layer order, visibility, locks and undo history. Search temporarily ignores folds; navigating to a selected descendant reveals its ancestors. Folding a selected descendant transfers its selection to the collapsing parent. The flat list ignores folds and scene changes clear them.
+
 Explicit branch transformation resolves a single selected parent and every descendant in stored order, independent of filters or activity. It applies the existing validated uniform scale/rotation/translation plan around the parent's world origin to each world pose, protecting any locked member, stale selection and invalid result. The atomic edit leaves relationships, scene order and unrelated components unchanged; it does not introduce runtime inheritance.
 
 

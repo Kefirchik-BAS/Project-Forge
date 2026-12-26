@@ -56,6 +56,20 @@ internal static class SceneHierarchy2D
         return rows.ToArray();
     }
 
+    /// <summary>Hide only descendants of folded rows; the original depth-first rows and entity records stay unchanged.</summary>
+    internal static SceneHierarchyRow[] VisibleTreeRows(SceneHierarchyRow[] rows, IReadOnlySet<Guid> collapsed)
+    {
+        var visible = new List<SceneHierarchyRow>(rows.Length);
+        int hiddenBelow = int.MaxValue;
+        foreach (var row in rows)
+        {
+            if (hiddenBelow != int.MaxValue && row.Depth > hiddenBelow) continue;
+            hiddenBelow = collapsed.Contains(row.Entity.Id) ? row.Depth : int.MaxValue;
+            visible.Add(row);
+        }
+        return visible.ToArray();
+    }
+
     /// <summary>Resolve a complete branch in stored order, independent of filters, visibility and activity.</summary>
     internal static ForgeSceneEntity[] Subtree(ForgeSceneEntity[] entities, Guid root)
     {
