@@ -125,6 +125,18 @@ the materialized components are sufficient when the template is absent.
 Property-level override editing, linked hierarchies and variants remain future
 work; a group-level override intentionally preserves the coupled group.
 
+### Selective reset of local groups
+
+Explicit reset lists only groups whose current signature differs from their
+last source baseline. In the confirmation, choose the local groups to replace
+with current source components and see added, removed and changed component
+types. No group is checked by default. On confirmation, resolve the exact
+source revision again; replace only chosen group data and baseline signatures,
+even if the group already matches the current source. Other inherited or local
+groups and their baselines remain untouched until another explicit operation.
+Keep identity, transform, state, hierarchy and unrelated components. Validate
+resources and the full scene, apply with one undo, never write the source.
+
 ### Batch refresh of linked prefab instances
 
 The editor can refresh selected links or all unlocked links in the active scene.
