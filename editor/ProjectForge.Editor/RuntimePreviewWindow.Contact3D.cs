@@ -57,7 +57,8 @@ internal sealed partial class RuntimePreviewWindow
         int selected=Math.Max(0,_contactMode.SelectedIndex);
         _contactUpdating=true;
         _contactMode.ItemsSource=new[]{EditorLocalization.Get("Physics3DContactRaw"),EditorLocalization.Get("GraphPersistentContactActive"),
-            EditorLocalization.Get("GraphPersistentContactBegan"),EditorLocalization.Get("GraphPersistentContactEnded")};
+            EditorLocalization.Get("GraphPersistentContactBegan"),EditorLocalization.Get("GraphPersistentContactEnded"),
+            EditorLocalization.Get("Physics3DSensorActive"),EditorLocalization.Get("Physics3DSensorBegan"),EditorLocalization.Get("Physics3DSensorEnded")};
         _contactMode.SelectedIndex=selected;
         _contactUpdating=false;
         RefreshContactInspector();
@@ -100,7 +101,7 @@ internal sealed partial class RuntimePreviewWindow
         int mode=Math.Max(0,_contactMode.SelectedIndex);
         if((_contactBody.SelectedItem as ComboBoxItem)?.Tag is not Guid id||
             !TryReadContactMode(id,mode,out var hits))
-            _contactResult.Text=EditorLocalization.Get(mode==0?"Physics3DContactUnavailable":"Physics3DPersistentContactUnavailable");
+            _contactResult.Text=EditorLocalization.Get(mode==0?"Physics3DContactUnavailable":mode>=4?"Scene3DPhysicsSensorUnavailable":"Physics3DPersistentContactUnavailable");
         else
         {
             var ids=hits.Select(h=>h.Value).ToArray();
@@ -126,7 +127,8 @@ internal sealed partial class RuntimePreviewWindow
     {
         hits=[];
         return mode==0?_runtimeService.TryQueryScene3DLastStepContacts(new Scene3DObjectId(id),out hits):
-            mode is >=1 and <=3&&_runtimeService.TryQueryScene3DContacts(new Scene3DObjectId(id),(Physics3DContactSet)(mode-1),out hits);
+            mode is >=1 and <=3?_runtimeService.TryQueryScene3DContacts(new Scene3DObjectId(id),(Physics3DContactSet)(mode-1),out hits):
+            mode is >=4 and <=6&&_runtimeService.TryQueryScene3DSensorContacts(new Scene3DObjectId(id),(Physics3DContactSet)(mode-4),out hits);
     }
 
     /// <summary>Show authored filter eligibility separately from actual native contact snapshots.</summary>
@@ -156,6 +158,8 @@ internal sealed partial class RuntimePreviewWindow
     {
         if((_contactBody.SelectedItem as ComboBoxItem)?.Tag is not Guid id)
         {_groundResult.Text=EditorLocalization.Get("Physics3DGroundUnavailable");return;}
+        if(_renderedScene3D.FirstOrDefault(p=>p.Id==id).Body is {Sensor:true})
+        {_groundResult.Text=EditorLocalization.Get("Physics3DSensorNoSupport");return;}
         var query=new GroundProbe3DQuery(new Scene3DObjectId(id),.12f,.65f);
         if(!_runtimeService.TryQueryScene3DGround(in query,out var ground))
         {_groundResult.Text=EditorLocalization.Get("Physics3DGroundUnavailable");return;}
@@ -189,5 +193,5 @@ internal sealed partial class RuntimePreviewWindow
         (source==_contactPanel||_contactPanel.IsVisualAncestorOf(source));
 }
 
-/// <summary>Transient selected collider, counterpart identities and diagnostic mode (0 raw, 1 active, 2 began, 3 ended).</summary>
+/// <summary>Transient selected collider, counterpart identities and diagnostic mode (0 raw, 1–3 solid, 4–6 sensor Active/Began/Ended).</summary>
 internal readonly record struct Scene3DContactProbe(Guid Source,Guid[] Hits,int Mode=0);

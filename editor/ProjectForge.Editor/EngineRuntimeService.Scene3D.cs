@@ -22,6 +22,7 @@ internal sealed partial class EngineRuntimeService
     internal bool SupportsPhysics3DCapsule => NativeAbiMinor() >= 23;
     internal bool SupportsPhysics3DRotationLocks => NativeAbiMinor() >= 24;
     internal bool SupportsPhysics3DCollisionFilters => NativeAbiMinor() >= 27;
+    internal bool SupportsPhysics3DSensors => NativeAbiMinor() >= 28;
     internal bool HasScene3DMovement => _world3D != 0 && _scene3DSnapshot.Any(p=>p.Enabled && (p.ControlSpeed>0||p.Character.HasValue));
     internal bool HasScene3DCharacter=>_world3D!=0&&_scene3DSnapshot.Any(p=>p.Enabled&&p.Character.HasValue);
     internal bool CanJump3D=>_world3D!=0&&_scene3DSnapshot.Any(p=>p.Enabled&&p.Character is {JumpSpeed:>0});
@@ -65,6 +66,8 @@ internal sealed partial class EngineRuntimeService
             throw new NotSupportedException(EditorLocalization.Get("Scene3DPhysicsCapsuleUnavailable"));
         if(snapshot.Any(p=>p.Enabled && p.Body is {RotationLocks:>0}) && !SupportsPhysics3DRotationLocks)
             throw new NotSupportedException(EditorLocalization.Get("Scene3DPhysicsRotationLocksUnavailable"));
+        if(snapshot.Any(p=>p.Enabled&&p.Body is {Sensor:true})&&!SupportsPhysics3DSensors)
+            throw new NotSupportedException(EditorLocalization.Get("Scene3DPhysicsSensorUnavailable"));
         if(snapshot.Any(p=>p.Enabled&&p.Body is {HasCollisionFilter:true})&&!SupportsPhysics3DCollisionFilters)
             throw new NotSupportedException(EditorLocalization.Get("Scene3DPhysicsCollisionFilterUnavailable"));
         if(snapshot.Any(p=>p.Enabled&&p.Character.HasValue)&&NativeAbiMinor()<25)
@@ -108,7 +111,13 @@ internal sealed partial class EngineRuntimeService
                     if(item.Body is { } body)
                     {
                         var desc=ForgeAbiPhysics3DBodyDesc.From(body);
-                        if(body.HasCollisionFilter)
+                        if(body.Sensor)
+                        {
+                            var filter=ForgeAbiPhysics3DFilterDesc.From(body);
+                            ThrowIfFailed(ForgeNative.AttachPhysicsSensor3D(_engine,staged,handle,ref desc,ref filter),
+                                $"Forge_AttachPhysicsSensor3D({item.Id})");
+                        }
+                        else if(body.HasCollisionFilter)
                         {
                             var motion=ForgeAbiPhysics3DMotionDesc.From(body);
                             var filter=ForgeAbiPhysics3DFilterDesc.From(body);
@@ -262,7 +271,7 @@ internal sealed partial class EngineRuntimeService
         if(result.Hit!=0)
         {
             Guid bound=_scene3DHandles.FirstOrDefault(pair=>pair.Value==result.Entity).Key;
-            if(bound==Guid.Empty || !_scene3DSnapshot.Any(p=>p.Id==bound && p.Enabled && p.Body.HasValue))return false;
+            if(bound==Guid.Empty || !_scene3DSnapshot.Any(p=>p.Id==bound && p.Enabled && p.Body is {Sensor:false}))return false;
             entity=bound;
         }
         else if(result.Entity!=0 || result.Fraction!=1 || normal!=Vector3.Zero)return false;
@@ -275,7 +284,7 @@ internal sealed partial class EngineRuntimeService
     {
         ThrowIfDisposed();hit=default;
         if(_world3D==0||NativeAbiMinor()<25||!query.IsValid||
-            !TryResolveScene3DBody(query.Source,out ulong source,out _))return false;
+            !TryResolveScene3DBody(query.Source,out ulong source,out var sourceBody)||sourceBody.Sensor)return false;
         var native=new ForgeAbiPhysics3DGroundQuery
         {
             StructSize=(uint)Marshal.SizeOf<ForgeAbiPhysics3DGroundQuery>(),Mask=(uint)query.Mask,
@@ -289,7 +298,7 @@ internal sealed partial class EngineRuntimeService
         if(result.Hit==0)return result.Entity==0&&result.Fraction==1&&point==Vector3.Zero&&normal==Vector3.Zero;
         if(result.Entity==source||result.Entity==0)return false;
         var bound=new Scene3DObjectId(_scene3DHandles.FirstOrDefault(pair=>pair.Value==result.Entity).Key);
-        if(!TryResolveScene3DBody(bound,out ulong live,out var body)||live!=result.Entity||
+        if(!TryResolveScene3DBody(bound,out ulong live,out var body)||live!=result.Entity||body.Sensor||
             (native.Mask&(body.Motion=="dynamic"?2u:1u))==0)return false;
         var sample=new GroundProbe3DHit(true,bound,result.Fraction,point,normal);
         if(!sample.IsValidFor(in query))return false;
@@ -318,7 +327,7 @@ internal sealed partial class EngineRuntimeService
             ulong handle=handles[i];
             if(handle==0||handle==ignored||(i>0&&handles[i-1]>=handle))return false;
             var bound=new Scene3DObjectId(_scene3DHandles.FirstOrDefault(pair=>pair.Value==handle).Key);
-            if(!TryResolveScene3DBody(bound,out ulong live,out var body)||live!=handle||
+            if(!TryResolveScene3DBody(bound,out ulong live,out var body)||live!=handle||body.Sensor||
                 (native.Mask&(body.Motion=="dynamic"?2u:1u))==0)return false;
             result[i]=bound;
         }
@@ -340,28 +349,38 @@ internal sealed partial class EngineRuntimeService
             ulong handle=handles[i];
             if(handle==0||handle==source||(i>0&&handles[i-1]>=handle))return false;
             var bound=new Scene3DObjectId(_scene3DHandles.FirstOrDefault(pair=>pair.Value==handle).Key);
-            if(!TryResolveScene3DBody(bound,out ulong live,out _)||live!=handle)return false;
+            if(!TryResolveScene3DBody(bound,out ulong live,out var other)||live!=handle||other.Sensor)return false;
             result[i]=bound;
         }
         objects=result;return true;
     }
 
     /// <summary>Read ABI 1.26 persistent contact handles and resolve the complete sorted unique 3D scene sample.</summary>
-    internal unsafe bool TryQueryScene3DContacts(Scene3DObjectId objectId,Physics3DContactSet set,out Scene3DObjectId[] objects)
+    internal bool TryQueryScene3DContacts(Scene3DObjectId objectId,Physics3DContactSet set,out Scene3DObjectId[] objects)=>
+        TryQueryScene3DPairs(objectId,set,false,out objects);
+
+    /// <summary>Read separate ABI 1.28 non-solid sensor pairs using the same snapshot validation.</summary>
+    internal bool TryQueryScene3DSensorContacts(Scene3DObjectId objectId,Physics3DContactSet set,out Scene3DObjectId[] objects)=>
+        TryQueryScene3DPairs(objectId,set,true,out objects);
+
+    /// <summary>Resolve either complete ordered solver pair snapshot; reject unexpected pair kind.</summary>
+    private unsafe bool TryQueryScene3DPairs(Scene3DObjectId objectId,Physics3DContactSet set,bool sensor,out Scene3DObjectId[] objects)
     {
         ThrowIfDisposed();objects=[];
-        if(_world3D==0||NativeAbiMinor()<26||set is not (Physics3DContactSet.Active or Physics3DContactSet.Began or Physics3DContactSet.Ended)||!TryResolveScene3DBody(objectId,out ulong source,out _))return false;
+        if(_world3D==0||NativeAbiMinor()<(sensor?28:26)||set is not (Physics3DContactSet.Active or Physics3DContactSet.Began or Physics3DContactSet.Ended)||!TryResolveScene3DBody(objectId,out ulong source,out var sourceBody))return false;
         const int Capacity=256;
         ulong* handles=stackalloc ulong[Capacity];
-        if(ForgeNative.GetPhysicsBody3DContacts(_engine,_world3D,source,(uint)set,(IntPtr)handles,Capacity,out uint count)!=0||
-            count>=Capacity)return false;
+        uint count;
+        var code=sensor?ForgeNative.GetPhysicsBody3DSensorContacts(_engine,_world3D,source,(uint)set,(IntPtr)handles,Capacity,out count):
+            ForgeNative.GetPhysicsBody3DContacts(_engine,_world3D,source,(uint)set,(IntPtr)handles,Capacity,out count);
+        if(code!=0||count>=Capacity)return false;
         var result=new Scene3DObjectId[count];
         for(int i=0;i<result.Length;i++)
         {
             ulong handle=handles[i];
             if(handle==0||handle==source||(i>0&&handles[i-1]>=handle))return false;
             var bound=new Scene3DObjectId(_scene3DHandles.FirstOrDefault(pair=>pair.Value==handle).Key);
-            if(!TryResolveScene3DBody(bound,out ulong live,out _)||live!=handle)return false;
+            if(!TryResolveScene3DBody(bound,out ulong live,out var other)||live!=handle||(sourceBody.Sensor||other.Sensor)!=sensor)return false;
             result[i]=bound;
         }
         objects=result;return true;
@@ -565,6 +584,11 @@ internal static partial class ForgeNative
     internal static partial uint AttachPhysicsBody3DFiltered(ulong engine,ulong world,ulong entity,ref ForgeAbiPhysics3DBodyDesc desc,
         ref ForgeAbiPhysics3DMotionDesc motion,uint rotationLocks,ref ForgeAbiPhysics3DFilterDesc filter);
 
+    [LibraryImport("forge_abi",EntryPoint="Forge_AttachPhysicsSensor3D")]
+    [UnmanagedCallConv(CallConvs=new[]{typeof(CallConvCdecl)})]
+    internal static partial uint AttachPhysicsSensor3D(ulong engine,ulong world,ulong entity,ref ForgeAbiPhysics3DBodyDesc desc,
+        ref ForgeAbiPhysics3DFilterDesc filter);
+
     [LibraryImport("forge_abi",EntryPoint="Forge_AttachPhysicsBody3DWithMotion")]
     [UnmanagedCallConv(CallConvs=new[]{typeof(CallConvCdecl)})]
     internal static partial uint AttachPhysicsBody3DWithMotion(ulong engine,ulong world,ulong entity,ref ForgeAbiPhysics3DBodyDesc desc,ref ForgeAbiPhysics3DMotionDesc motion);
@@ -705,6 +729,12 @@ internal static partial class ForgeNative
     [LibraryImport("forge_abi",EntryPoint="Forge_GetPhysicsBody3DContacts")]
     [UnmanagedCallConv(CallConvs=new[]{typeof(CallConvCdecl)})]
     internal static partial uint GetPhysicsBody3DContacts(ulong engine,ulong world,ulong entity,uint set,
+        IntPtr buffer,uint capacity,out uint requiredCount);
+
+    /// <summary>Read sensor partners, distinct from solver solid contacts.</summary>
+    [LibraryImport("forge_abi",EntryPoint="Forge_GetPhysicsBody3DSensorContacts")]
+    [UnmanagedCallConv(CallConvs=new[]{typeof(CallConvCdecl)})]
+    internal static partial uint GetPhysicsBody3DSensorContacts(ulong engine,ulong world,ulong entity,uint set,
         IntPtr buffer,uint capacity,out uint requiredCount);
 }
 

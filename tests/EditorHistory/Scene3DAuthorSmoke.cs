@@ -613,6 +613,149 @@ public partial class MainWindow
         Console.WriteLine("3D collision filters: authoring, undo, v12, Jolt, F5 and standalone PASS");
     }
 
+    /// <summary>Author a static trigger in the real inspector, save strict v13 and verify native/F5/export behaviour.</summary>
+    private async Task VerifyScene3DSensorsAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateAsync(root.FullName,"3D триггеры");
+        var baseline=await _projectService.LoadMainSceneAsync(project);
+        var volume=new ScenePrimitive3D(Guid.NewGuid(),"Зона",true,"cube",new(0,2,0),Vector3.Zero,new(8,.6f,4),0x9875CF);
+        volume=volume with{Body=SceneBody3D.DefaultFor(volume) with{CollisionLayer=7,CollisionMask=4}};
+        var floor=new ScenePrimitive3D(Guid.NewGuid(),"Пол",true,"cube",new(0,-.5f,0),Vector3.Zero,new(8,1,8),0x465968);
+        floor=floor with{Body=SceneBody3D.DefaultFor(floor)};
+        var visitor=new ScenePrimitive3D(Guid.NewGuid(),"Посетитель",true,"cube",new(-2,3.05f,0),Vector3.Zero,Vector3.One,0x68C69B);
+        visitor=visitor with{Body=SceneBody3D.DefaultFor(visitor) with{Motion="dynamic",CollisionLayer=2}};
+        var masked=visitor with{Id=Guid.NewGuid(),Name="Запрет",Position=new(2,3.05f,0),Body=visitor.Body!.Value with{CollisionMask=1}};
+        var old=ScenePrimitives3D.Write(baseline,[volume,floor,visitor,masked]);
+        var desired=new[]{volume with{Body=volume.Body!.Value with{Sensor=true}},floor,visitor,masked};
+        int Version(ForgeSceneManifest scene)=>((JsonElement)scene.Settings![ScenePrimitives3D.Key]!).GetProperty("version").GetInt32();
+        if(Version(old)!=12||ScenePrimitives3D.Read(old).Any(p=>p.Body is {Sensor:true}))throw new Exception("Legacy body acquired sensor");
+        var priorProject=_currentProject;var priorScene=_currentScene;
+        _currentProject=project;_currentScene=old;
+        bool supported=EngineRuntimeService.QueryNativeAbiMinor()>=28&&Environment.GetEnvironmentVariable("FORGE_TEST_JOLT")=="1";
+        try
+        {
+            OnScene3DClick(this,new RoutedEventArgs());await Task.Delay(150);
+            var modal=OwnedWindows.OfType<Scene3DWindow>().Single();
+            T Control<T>(string name) where T:Control=>modal.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+            void Click(string name)=>Control<Button>(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var canvas=Control<Scene3DCanvas>("Scene3DPreview");
+            var list=Control<ListBox>("Scene3DObjects");
+            var sensor=Control<CheckBox>("Scene3DBodySensor");var mode=Control<ComboBox>("Scene3DBodyMode");
+            if(!sensor.IsEffectivelyVisible||sensor.IsChecked==true)throw new Exception("Legacy/static trigger checkbox");
+            sensor.IsChecked=true;await Task.Delay(40);
+            if(canvas.Items[0]!=desired[0]||!list.Items.OfType<ListBoxItem>().First().Content!.ToString()!.Contains(EditorLocalization.Get("Scene3DBodySensorShort")))
+                throw new Exception("Trigger checkbox or label");
+            Click("Scene3DUndo");if(canvas.Items[0]!=volume||sensor.IsChecked==true)throw new Exception("Trigger undo");
+            Click("Scene3DRedo");if(canvas.Items[0]!=desired[0]||sensor.IsChecked!=true)throw new Exception("Trigger redo");
+            mode.SelectedIndex=2;await Task.Delay(40);
+            if(sensor.IsEffectivelyVisible||canvas.Items[0].Body is not{Motion:"dynamic",Sensor:false})throw new Exception("Dynamic conversion retained trigger");
+            Click("Scene3DUndo");if(canvas.Items[0]!=desired[0]||sensor.IsChecked!=true)throw new Exception("Conversion undo did not recover sensor");
+            list.SelectedIndex=2;await Task.Delay(40);
+            if(sensor.IsEffectivelyVisible)throw new Exception("Dynamic body shows trigger checkbox");
+            Click("Scene3DApply");await Task.Delay(100);
+            var authored=_currentScene!;
+            if(Version(authored)!=13||!ScenePrimitives3D.Read(authored).SequenceEqual(desired))throw new Exception("v13 authored data");
+            await _projectService.SaveSceneAsync(project,authored);
+            var reopened=await _projectService.LoadMainSceneAsync(project);
+            if(!ScenePrimitives3D.Read(reopened).SequenceEqual(desired)||Version(reopened)!=13)throw new Exception("Trigger roundtrip");
+            var copy=await _projectService.DuplicateSceneAsync(project,"Main.forgeScene","Копия триггеров");
+            if(!ScenePrimitives3D.Read(copy).Select(p=>p.Body).SequenceEqual(desired.Select(p=>p.Body))||
+                ScenePrimitives3D.Read(copy).Select(p=>p.Id).Intersect(desired.Select(p=>p.Id)).Any())throw new Exception("Trigger copy");
+            if(Version(ScenePrimitives3D.Write(baseline,[volume,floor,visitor]))!=12)throw new Exception("False sensor should preserve older version");
+            var invalid=System.Text.Json.Nodes.JsonNode.Parse(((JsonElement)authored.Settings![ScenePrimitives3D.Key]!).GetRawText())!;
+            invalid["items"]![0]!["body"]!.AsObject().Remove("sensor");
+            try{ScenePrimitives3D.Read(authored with{Settings=new(authored.Settings){[ScenePrimitives3D.Key]=JsonSerializer.SerializeToElement(invalid)}});throw new Exception("v13 missing field accepted");}
+            catch(InvalidDataException){}
+            if((visitor with{Body=visitor.Body!.Value with{Sensor=true}}).IsValid)throw new Exception("Dynamic sensor accepted");
+            string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+            using var runtime=EngineRuntimeService.StartScene(directory,baseline.Entities,null,100,"WASD",scene3D:[visitor with{Body=null}]);
+            var initial=runtime.CaptureScene3D();
+            try{runtime.ConfigureScene3D(desired);}
+            catch(NotSupportedException ex) when(!supported)
+            {
+                if(EngineRuntimeService.QueryNativeAbiMinor() is >=27 and <28&&ex.Message!=EditorLocalization.Get("Scene3DPhysicsSensorUnavailable"))
+                    throw new Exception("Legacy sensor diagnostic",ex);
+                if(!runtime.CaptureScene3D().SequenceEqual(initial))throw new Exception("Rejected trigger replaced prior world");
+                Console.WriteLine("3D triggers: v13, modal and unsupported backend PASS");return;
+            }
+            if(!supported)throw new Exception("Trigger started without ABI 1.28/Jolt");
+            if(!runtime.TryQueryScene3DSegment(new(0,3,0),new(0,-1,0),1,null,out var ray)||ray.Entity!=floor.Id||
+                !runtime.TryQueryScene3DSphere(new(new(0,2,0),.2f,Raycast3DMask.Static),out var hits)||hits.Length!=0)
+                throw new Exception("Trigger obstructed solid queries");
+            var query=new GroundProbe3DQuery(new(visitor.Id),.7f,.5f,Raycast3DMask.Static);
+            if(!runtime.TryQueryScene3DGround(query,out var ground)||ground.HasHit||runtime.TryQueryScene3DGround(query with{Source=new(volume.Id)},out _))
+                throw new Exception("Trigger was physical support");
+            runtime.Dispose();
+            StartPreview(directory,reopened.Entities,false,runtimeScene:reopened);
+            try
+            {
+                await Task.Delay(100);var view=_runtimePreview!;var world=_runtimeService!;world.SetPaused(true);
+                view.Render(world.CaptureSnapshot());view.RaiseEvent(new Avalonia.Input.KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Avalonia.Input.Key.F8});
+                var toggle=view.GetVisualDescendants().OfType<CheckBox>().Single(c=>c.Name=="Physics3DContactToggle");toggle.IsChecked=true;
+                var picker=view.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="Physics3DContactBody");
+                var set=view.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="Physics3DContactMode");
+                picker.SelectedItem=picker.Items.OfType<ComboBoxItem>().Single(i=>Equals(i.Tag,volume.Id));
+                var previewCanvas=view.GetVisualDescendants().OfType<Scene3DCanvas>().Single();
+                var groundText=view.GetVisualDescendants().OfType<TextBlock>().Single(c=>c.Name=="Physics3DGroundResult");
+                if(groundText.Text!=EditorLocalization.Get("Physics3DSensorNoSupport"))throw new Exception("F8 trigger support explanation");
+                int began=0,ended=0;bool active=false;
+                for(int i=0;i<150;i++)
+                {
+                    world.Step();
+                    if(!world.TryQueryScene3DSensorContacts(new(volume.Id),Physics3DContactSet.Began,out var enters)||
+                        !world.TryQueryScene3DSensorContacts(new(volume.Id),Physics3DContactSet.Ended,out var exits)||
+                        !world.TryQueryScene3DSensorContacts(new(volume.Id),Physics3DContactSet.Active,out var inside))throw new Exception("Trigger native snapshot");
+                    if(enters.Length>0)
+                    {
+                        began++;if(!enters.Select(x=>x.Value).SequenceEqual([visitor.Id]))throw new Exception("Mask ignored during entry");
+                        view.Render(world.CaptureSnapshot());set.SelectedIndex=5;
+                        if(previewCanvas.ContactProbe is not{Mode:5} started||!started.Hits.SequenceEqual([visitor.Id]))throw new Exception("F8 trigger entry");
+                    }
+                    if(inside.Length>0)
+                    {
+                        active=true;view.Render(world.CaptureSnapshot());set.SelectedIndex=4;
+                        if(previewCanvas.ContactProbe is not{Mode:4} overlap||!overlap.Hits.SequenceEqual([visitor.Id]))throw new Exception("F8 trigger active");
+                    }
+                    if(exits.Length>0)
+                    {
+                        ended++;view.Render(world.CaptureSnapshot());set.SelectedIndex=6;
+                        if(previewCanvas.ContactProbe is not{Mode:6} exited||!exited.Hits.SequenceEqual([visitor.Id]))throw new Exception("F8 trigger exit");
+                    }
+                }
+                if(began!=1||ended!=1||!active||!world.TryReadScene3DBody(new(visitor.Id),out var a)||Math.Abs(a.Position.Y-.5f)>.07f||
+                    !world.TryReadScene3DBody(new(masked.Id),out var b)||Math.Abs(b.Position.Y-.5f)>.07f||
+                    !world.TryQueryScene3DContacts(new(volume.Id),Physics3DContactSet.Active,out var solids)||solids.Length!=0)
+                    throw new Exception("Trigger did not pass through to real floor");
+                CaptureTestWindow(view,"3d-sensor-f8");
+            }
+            finally{StopRuntime();}
+            string package=Path.Combine(root.FullName,"Sensor package"),output=Path.Combine(root.FullName,"Sensor export");
+            Directory.CreateDirectory(Path.Combine(package,"Engine"));Directory.CreateDirectory(Path.Combine(package,"Editor"));Directory.CreateDirectory(output);
+            File.WriteAllText(Path.Combine(package,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(package,"Engine","forge_abi.dll"),"fixture");
+            File.WriteAllText(Path.Combine(package,"Engine","runtime-files.txt"),"");File.WriteAllText(Path.Combine(package,"jolt.txt"),"MIT test fixture");
+            string exe=await ProjectService.ExportGameAsync(package,output,project,reopened);
+            var exported=await _projectService.OpenAsync(Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj"));
+            if(!ScenePrimitives3D.Read(await _projectService.LoadMainSceneAsync(exported)).SequenceEqual(desired))throw new Exception("Sensor export data");
+            var game=RuntimePreviewWindow.OpenGame(exported.ProjectFilePath,Path.Combine(root.FullName,"Sensor saves"));
+            try
+            {
+                game.Show();var gameCanvas=game.GetVisualDescendants().OfType<Scene3DCanvas>().Single();
+                bool Solved()=>gameCanvas.Items.Any(p=>p.Id==visitor.Id&&Math.Abs(p.Position.Y-.5f)<.07f)&&
+                    gameCanvas.Items.Any(p=>p.Id==masked.Id&&Math.Abs(p.Position.Y-.5f)<.07f);
+                for(int i=0;i<100&&!Solved();i++)await Task.Delay(50);
+                if(!Solved()||game.GetVisualDescendants().OfType<StackPanel>().Any(p=>p.Name=="Physics3DContactPanel"))
+                    throw new Exception("Standalone trigger or leaked diagnostic");
+            }
+            finally{game.Close();}
+        }
+        finally
+        {
+            foreach(var dialog in OwnedWindows.OfType<Scene3DWindow>().ToArray())dialog.Close();
+            StopRuntime();_currentProject=priorProject;_currentScene=priorScene;ResetHistory();RefreshHierarchy();
+        }
+        Console.WriteLine("3D triggers: v13, inspector, undo, Jolt events, F8 and standalone PASS");
+    }
+
     /// <summary>Exercise filtered 3D selection by UUID, invalid-input guards and editing the correct draft.</summary>
     private async Task VerifyScene3DSearchAsync(DirectoryInfo root)
     {
@@ -1794,7 +1937,7 @@ public partial class MainWindow
             var result=Find<TextBlock>("Physics3DContactResult");var groundResult=Find<TextBlock>("Physics3DGroundResult");var panel=Find<StackPanel>("Physics3DContactPanel");
             var canvas=preview.GetVisualDescendants().OfType<Scene3DCanvas>().Single();
             toggle.IsChecked=true;await Task.Delay(50);
-            if(!panel.IsVisible||body.Items.Count!=2||mode.Items.Count!=4||mode.SelectedIndex!=0)throw new Exception("Contact inspector enabled bodies only");
+            if(!panel.IsVisible||body.Items.Count!=2||mode.Items.Count!=7||mode.SelectedIndex!=0)throw new Exception("Contact inspector enabled bodies only");
             body.SelectedItem=body.Items.OfType<ComboBoxItem>().Single(item=>Equals(item.Tag,cube));
             await Task.Delay(50);
             bool groundSupported=EngineRuntimeService.QueryNativeAbiMinor()>=25;

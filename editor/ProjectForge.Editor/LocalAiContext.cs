@@ -119,7 +119,7 @@ internal sealed class LocalAiContext
                 body=p.Body is { } body?new {motion=body.Motion,shape=body.Shape,half_extent=Vector(body.HalfExtent),
                     radius=Round(body.Radius),density=Round(body.Density),friction=Round(body.Friction),
                     restitution=Round(body.Restitution),gravity=Round(body.GravityFactor),
-                    collision_layer=body.CollisionLayer,collision_mask=body.CollisionMask}:null,
+                    collision_layer=body.CollisionLayer,collision_mask=body.CollisionMask,sensor=body.Sensor}:null,
                 character=p.Character is { } ch?new {walk_speed=Round(ch.WalkSpeed),jump_speed=Round(ch.JumpSpeed),camera_relative=ch.CameraRelative}:null
             };
         }
