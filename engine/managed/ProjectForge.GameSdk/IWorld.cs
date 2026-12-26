@@ -65,6 +65,15 @@ public interface IWorld
     bool TryGetSensorContacts3D(Scene3DObjectId objectId,Physics3DContactSet set,Span<Scene3DObjectId> destination,out int requiredCount)
     { requiredCount=0; return false; }
 
+    /// <summary>Create a temporary 3D solver distance constraint (ABI 1.29+), without changing the saved scene.</summary>
+    bool TryCreateDistanceJoint3D(in DistanceJoint3DDescription description,out DistanceJoint3DHandle joint)
+    {joint=default;return false;}
+    /// <summary>Read one exact runtime constraint, including while paused. Failure returns default.</summary>
+    bool TryReadDistanceJoint3D(DistanceJoint3DHandle joint,out DistanceJoint3DState state)
+    {state=default;return false;}
+    /// <summary>Release one live constraint on the owning simulation thread; both bodies are retained.</summary>
+    bool TryDestroyDistanceJoint3D(DistanceJoint3DHandle joint)=>false;
+
     /// <summary>Read the current solver body's real pose and velocities, including while paused.
     /// Returns false/default for a disabled, unknown, nonphysical or unavailable object.</summary>
     bool TryGetPhysicsBody3D(Scene3DObjectId objectId, out PhysicsBody3DState state) { state=default; return false; }

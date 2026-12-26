@@ -10,6 +10,66 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Real managed joint lifecycle, separate scene UUIDs and current-world token ownership.</summary>
+    private static void VerifyDistanceJointSdk3D(DirectoryInfo root)
+    {
+        var pin=new ScenePrimitive3D(Guid.NewGuid(),"Опора",true,"cube",new(0,5,0),new(0,0,90),new(.4f),0x445566);
+        pin=pin with{Body=SceneBody3D.DefaultFor(pin)};
+        var bob=new ScenePrimitive3D(Guid.NewGuid(),"Маятник",true,"sphere",new(0,4,0),Vector3.Zero,new(.6f),0xCC8844);
+        bob=bob with{Body=SceneBody3D.DefaultFor(bob) with{Motion="dynamic",Density=1}};
+        var sensor=pin with{Id=Guid.NewGuid(),Name="Зона",Body=pin.Body!.Value with{Sensor=true}};
+        var anchor=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="SDK anchor",Enabled=true},new ForgeTransform2D(0,0,0,1,1));
+        using var runtime=new EngineRuntimeService(root.FullName,[anchor,anchor with{Id=bob.Id}]);
+        var probe=new NativeBehaviourProbe();runtime.AttachTrustedBehaviour(anchor.Id,probe);var world=probe.WorldAccess;
+        var description=new DistanceJoint3DDescription(new(pin.Id),new(bob.Id),2,new(1,0,0));
+        if(!description.IsValid||(description with{Hertz=float.NaN}).IsValid||(description with{DampingRatio=.5f}).IsValid||
+            (description with{Second=description.First}).IsValid||world.TryCreateDistanceJoint3D(description,out var unready)||unready.IsValid)
+            throw new Exception("3D joint SDK pre-world validation");
+        bool jolt=Environment.GetEnvironmentVariable("FORGE_TEST_JOLT")=="1";
+        bool supported=jolt&&EngineRuntimeService.QueryNativeAbiMinor()>=29;
+        try{runtime.ConfigureScene3D([pin,bob,sensor]);}
+        catch(NotSupportedException) when(!jolt)
+        {
+            if(world.TryCreateDistanceJoint3D(description,out var none)||none.IsValid)throw new Exception("Unavailable Jolt created joint");
+            Console.WriteLine("3D joint SDK: unavailable native guard PASS");return;
+        }
+        if(!supported)
+        {
+            if(world.TryCreateDistanceJoint3D(description,out var none)||none.IsValid)throw new Exception("Old ABI created joint");
+            Console.WriteLine("3D joint SDK: legacy ABI guard PASS");return;
+        }
+        runtime.SetPaused(true);
+        if(world.TryCreateDistanceJoint3D(description with{First=new(sensor.Id)},out _)||
+            world.TryCreateDistanceJoint3D(description with{Second=new(Guid.NewGuid())},out _)||
+            !world.TryCreateDistanceJoint3D(description,out var handle)||!handle.IsValid||handle.WorldId!=world.Id||
+            !world.TryReadDistanceJoint3D(handle,out var state)||state.First!=description.First||state.Second!=description.Second||
+            Vector3.Distance(state.WorldAnchorFirst,new(0,6,0))>.001f||MathF.Abs(state.CurrentLength-2)>.001f)
+            throw new Exception("3D joint SDK real creation and rotated COM anchors");
+        if(!world.TrySetPhysicsVelocity3D(description.Second,new(2,0,0)))throw new Exception("Drive SDK pendulum");
+        for(int i=0;i<45;i++)runtime.Step();
+        if(!world.TryReadDistanceJoint3D(handle,out state)||MathF.Abs(state.CurrentLength-2)>.03f||MathF.Abs(state.WorldAnchorSecond.X)<.2f)
+            throw new Exception("3D SDK pendulum not constrained");
+        if(Task.Run(()=>handle.IsValid||world.TryDestroyDistanceJoint3D(handle)||world.TryCreateDistanceJoint3D(description,out _)).GetAwaiter().GetResult())
+            throw new Exception("Joint SDK crossed simulation thread");
+        if(!world.TryDestroyDistanceJoint3D(handle)||handle.IsValid||world.TryReadDistanceJoint3D(handle,out state)||state!=default||
+            !world.TryCreateDistanceJoint3D(description with{Hertz=3,DampingRatio=.7f},out var spring)||!spring.IsValid||
+            !world.TryReadDistanceJoint3D(spring,out state)||state.Hertz!=3||state.DampingRatio!=.7f)
+            throw new Exception("3D SDK spring lifecycle");
+        runtime.ConfigureScene3D([pin,bob]);
+        if(spring.IsValid||world.TryDestroyDistanceJoint3D(spring)||!world.TryCreateDistanceJoint3D(description,out var next)||!next.IsValid)
+            throw new Exception("Scene replacement leaked previous joint");
+        runtime.Dispose();
+        if(next.IsValid||world.TryDestroyDistanceJoint3D(next)||world.TryReadDistanceJoint3D(next,out state)||state!=default)
+            throw new Exception("Disposed SDK joint retained");
+        using var foreignRuntime=new EngineRuntimeService(root.FullName,[anchor]);
+        foreignRuntime.ConfigureScene3D([pin,bob]);var foreignProbe=new NativeBehaviourProbe();
+        foreignRuntime.AttachTrustedBehaviour(anchor.Id,foreignProbe);var foreign=foreignProbe.WorldAccess;
+        if(foreign.TryReadDistanceJoint3D(next,out var stale)||stale!=default||foreign.TryDestroyDistanceJoint3D(next)||
+            !foreign.TryCreateDistanceJoint3D(description,out var foreignJoint)||!foreignJoint.IsValid)
+            throw new Exception("New world reused previous 3D joint token");
+        Console.WriteLine("3D distance joint SDK: real Jolt, rotated anchors, pendulum, spring, thread and generation guards PASS");
+    }
+
     /// <summary>Exercise the independent native sensor SDK on a real passing dynamic body.</summary>
     private static void VerifySensorSdk3D(DirectoryInfo root)
     {
@@ -859,6 +919,7 @@ public partial class MainWindow
     private async Task VerifyContact3DLabAsync(DirectoryInfo root)
     {
         VerifyPersistentContacts3D(root);
+        VerifyDistanceJointSdk3D(root);
         VerifySensorSdk3D(root);
         await VerifyPersistentContactGraphEditorAsync(root);
         await VerifySensorContactGraphEditorAsync(root);
