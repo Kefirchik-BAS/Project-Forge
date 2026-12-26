@@ -9,7 +9,7 @@ namespace ProjectForge.Editor;
 internal sealed record LogicDebugSnapshot(string EventType, Guid? EntityId, GraphTraceNode[] Trace,
     GraphVariableValue[] Variables, string? Message, string? Error, string? Key = null, Guid? OtherEntityId = null);
 
-internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphRay3DReader, IGraphSphere3DReader, IGraphLastContact3DReader, IGraphGround3DReader, IGraphAreaReader, IGraphJointReader, IGraphBodySpeedReader, IGraphBodySpeed3DReader, IGraphTransformReader, IGraphPosition3DReader, IGraphPose3DReader
+internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphRay3DReader, IGraphSphere3DReader, IGraphLastContact3DReader, IGraphPersistentContact3DReader, IGraphGround3DReader, IGraphAreaReader, IGraphJointReader, IGraphBodySpeedReader, IGraphBodySpeed3DReader, IGraphTransformReader, IGraphPosition3DReader, IGraphPose3DReader
 {
     private GraphInstance? _logic;
     private (bool Reset, Guid? Target, int? Percent) _pendingCamera;
@@ -59,7 +59,7 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphRay3
 
     /// <summary>One event sees current committed gameplay counters, never a partial deferred command sequence.</summary>
     private GraphGameSnapshot CaptureGraphGameSnapshot() => new(PlayerHealth, CollectedCount, GoalCount, _controlledEntity == 0 ? 0 : _movementSpeedPercent, _playerWasMoving)
-        { RayReader = _physicsEnabled ? this : null, Ray3DReader = _world3D != 0 ? this : null, Sphere3DReader = _world3D != 0 ? this : null, LastContact3DReader = _world3D != 0 ? this : null, Ground3DReader = _world3D != 0 ? this : null, AreaReader = _physicsEnabled ? this : null, JointReader = _physicsEnabled ? this : null, BodySpeedReader = _physicsEnabled ? this : null, BodySpeed3DReader = _world3D != 0 ? this : null, TransformReader = this, Position3DReader = _world3D != 0 ? this : null, Pose3DReader = _world3D != 0 ? this : null };
+        { RayReader = _physicsEnabled ? this : null, Ray3DReader = _world3D != 0 ? this : null, Sphere3DReader = _world3D != 0 ? this : null, LastContact3DReader = _world3D != 0 ? this : null, PersistentContact3DReader = _world3D != 0 ? this : null, Ground3DReader = _world3D != 0 ? this : null, AreaReader = _physicsEnabled ? this : null, JointReader = _physicsEnabled ? this : null, BodySpeedReader = _physicsEnabled ? this : null, BodySpeed3DReader = _world3D != 0 ? this : null, TransformReader = this, Position3DReader = _world3D != 0 ? this : null, Pose3DReader = _world3D != 0 ? this : null };
 
     /// <summary>Read any existing native object pose, without taking ownership away from physics, input or scripts.</summary>
     bool IGraphTransformReader.TryReadTransform(Guid entity,out GraphTransformSample sample)
@@ -120,6 +120,16 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphRay3
         contacting=false;
         if(_disposed||query.From==query.To||!TryResolveScene3DBody(new Scene3DObjectId(query.To),out _,out _)||
             !TryQueryScene3DLastStepContacts(new Scene3DObjectId(query.From),out var hits))return false;
+        contacting=hits.Contains(new Scene3DObjectId(query.To));return true;
+    }
+
+    /// <summary>Read the selected persistent pair set using the actual ABI-backed scene identities.</summary>
+    bool IGraphPersistentContact3DReader.TryReadPersistentContact3D(in GraphPersistentContact3DQuery query,out bool contacting)
+    {
+        contacting=false;
+        if(_disposed||query.From==query.To||!GraphNodeTypes.ValidPersistentContactSet(query.Set)||
+            !TryResolveScene3DBody(new Scene3DObjectId(query.To),out _,out _)||
+            !TryQueryScene3DContacts(new Scene3DObjectId(query.From),(Physics3DContactSet)query.Set,out var hits))return false;
         contacting=hits.Contains(new Scene3DObjectId(query.To));return true;
     }
 
