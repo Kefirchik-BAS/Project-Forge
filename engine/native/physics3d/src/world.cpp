@@ -119,7 +119,11 @@ bool valid(const BodyDescription& d) noexcept {
         !positive_range(d.restitution,0.0f,1.0f) || !positive_range(d.gravity_factor,0.0f,4.0f)) return false;
     if (!bounded(d.angular_velocity,25.0f) || !positive_range(d.linear_damping,0,10) ||
         !positive_range(d.angular_damping,0,10)) return false;
-    if (d.motion==MotionType::Static && (d.velocity!=Vec3{} || d.angular_velocity!=Vec3{} ||
+    if ((d.rotation_locks&~7U)!=0 ||
+        ((d.rotation_locks&1U)!=0 && d.angular_velocity.x!=0) ||
+        ((d.rotation_locks&2U)!=0 && d.angular_velocity.y!=0) ||
+        ((d.rotation_locks&4U)!=0 && d.angular_velocity.z!=0)) return false;
+    if (d.motion==MotionType::Static && (d.rotation_locks!=0 || d.velocity!=Vec3{} || d.angular_velocity!=Vec3{} ||
         d.linear_damping!=0.05f || d.angular_damping!=0.05f)) return false;
     if (d.shape==ShapeType::Sphere) return positive_range(d.radius,0.025f,10.0f);
     if (d.shape==ShapeType::Cylinder || d.shape==ShapeType::Capsule) return positive_range(d.radius,0.025f,10.0f) &&
@@ -230,6 +234,10 @@ BodyId World::create(const BodyDescription& description) {
     settings.mAngularVelocity=vector(description.angular_velocity);
     settings.mLinearDamping=description.linear_damping;
     settings.mAngularDamping=description.angular_damping;
+    // Jolt constrains the solver itself in world coordinates, not only the displayed pose.
+    if (description.rotation_locks&1U) settings.mAllowedDOFs&=~JPH::EAllowedDOFs::RotationX;
+    if (description.rotation_locks&2U) settings.mAllowedDOFs&=~JPH::EAllowedDOFs::RotationY;
+    if (description.rotation_locks&4U) settings.mAllowedDOFs&=~JPH::EAllowedDOFs::RotationZ;
     settings.mMotionQuality=dynamic?JPH::EMotionQuality::LinearCast:JPH::EMotionQuality::Discrete;
     auto& api=impl_->system.GetBodyInterface();
     const auto id=allocate_id();

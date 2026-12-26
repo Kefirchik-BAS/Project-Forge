@@ -39,6 +39,7 @@ struct BodyDescription {
     Vec3 angular_velocity{}; // radians/s
     float linear_damping{0.05f};
     float angular_damping{0.05f};
+    std::uint32_t rotation_locks{}; // bit 0/1/2 locks world angular X/Y/Z; translation stays free
 };
 
 struct BodyState {
@@ -84,7 +85,7 @@ public:
     [[nodiscard]] std::optional<BodyState> state(BodyId id) const;
     [[nodiscard]] std::size_t body_count() const noexcept;
     [[nodiscard]] std::uint64_t tick() const noexcept;
-    // Dynamic bodies only. Teleport, character motion and constraints follow later.
+    // Dynamic bodies only. Rotation locks are set at creation; teleports and character motion follow later.
     bool set_velocity(BodyId id, Vec3 velocity);
     bool apply_impulse(BodyId id, Vec3 impulse);
     bool set_angular_velocity(BodyId id, Vec3 radians_per_second);

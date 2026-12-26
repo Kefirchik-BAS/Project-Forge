@@ -262,6 +262,38 @@ int main() {
     require(capsule_state&&near(capsule_state->position.y,1,.08f)&&std::abs(capsule_state->velocity.y)<.2f,
         "rotated dynamic capsule settles on its cylindrical side");
 
+    // World-space X/Z rotation locks allow yaw while keeping an initially upright capsule upright.
+    World locked_world;
+    require(locked_world.create(ground())!=0,"rotation-lock floor");
+    auto walker=capsule;walker.motion=MotionType::Dynamic;walker.position={0,5,0};
+    walker.rotation_locks=5;walker.radius=.5f;walker.half_extent.y=.5f;
+    auto invalid_lock=walker;invalid_lock.rotation_locks=8;
+    require(locked_world.create(invalid_lock)==0,"reject unknown rotation lock bit");
+    invalid_lock=walker;invalid_lock.angular_velocity.x=1;
+    require(locked_world.create(invalid_lock)==0,"reject locked initial angular speed");
+    invalid_lock=walker;invalid_lock.motion=MotionType::Static;
+    require(locked_world.create(invalid_lock)==0,"reject static rotation lock");
+    auto walker_id=locked_world.create(walker);
+    require(walker_id!=0,"create rotation-locked capsule");
+    require(locked_world.set_angular_velocity(walker_id,{3,2,-4}),"accept finite command and use solver locks");
+    auto upright=locked_world.state(walker_id);
+    require(upright&&near(upright->angular_velocity.x,0,.001f)&&near(upright->angular_velocity.y,2,.001f)&&near(upright->angular_velocity.z,0,.001f),
+        "locked angular components are zero immediately");
+    require(locked_world.apply_angular_impulse(walker_id,{100,0,100}),"locked angular impulse");
+    advance(locked_world,240);
+    upright=locked_world.state(walker_id);
+    require(upright&&near(upright->position.y,1,.08f)&&near(upright->rotation.x,0,.001f)&&near(upright->rotation.z,0,.001f)&&
+        std::abs(upright->velocity.y)<.2f,"locked capsule remains upright after ground contact");
+    World fixed_rotation({0,0,0});
+    auto fixed_body=walker;fixed_body.position={0,0,0};fixed_body.rotation_locks=7;
+    auto fixed_id=fixed_rotation.create(fixed_body);
+    require(fixed_id&&fixed_rotation.set_angular_velocity(fixed_id,{3,3,3})&&fixed_rotation.apply_angular_impulse(fixed_id,{50,50,50})&&
+        fixed_rotation.set_velocity(fixed_id,{2,0,1}),"all rotation axes locked, translation free");
+    advance(fixed_rotation,60);
+    const auto fixed_state=fixed_rotation.state(fixed_id);
+    require(fixed_state&&fixed_state->rotation==Quaternion{}&&fixed_state->angular_velocity==Vec3{}&&fixed_state->position.x>1.8f&&fixed_state->position.z>.9f,
+        "full rotation lock preserves orientation without freezing position");
+
     // Reject invalid descriptions, cross-world and stale handles without altering live bodies.
     auto bad=controlled;bad.half_extent.x=0;
     require(empty.create(bad)==0,"zero half extent");

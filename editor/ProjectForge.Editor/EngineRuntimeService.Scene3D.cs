@@ -19,6 +19,7 @@ internal sealed partial class EngineRuntimeService
     internal bool SupportsPhysics3DMotion => NativeAbiMinor() >= 18;
     internal bool SupportsPhysics3DCylinder => NativeAbiMinor() >= 22;
     internal bool SupportsPhysics3DCapsule => NativeAbiMinor() >= 23;
+    internal bool SupportsPhysics3DRotationLocks => NativeAbiMinor() >= 24;
     internal bool HasScene3DMovement => _world3D != 0 && _scene3DSnapshot.Any(p=>p.Enabled && p.ControlSpeed>0);
 
     /// <summary>Stage native poses independently of the 2D World, then replace the previous scene atomically.</summary>
@@ -39,6 +40,8 @@ internal sealed partial class EngineRuntimeService
             throw new NotSupportedException(EditorLocalization.Get("Scene3DPhysicsCylinderUnavailable"));
         if(snapshot.Any(p=>p.Enabled && p.Body is {Shape:"capsule"}) && !SupportsPhysics3DCapsule)
             throw new NotSupportedException(EditorLocalization.Get("Scene3DPhysicsCapsuleUnavailable"));
+        if(snapshot.Any(p=>p.Enabled && p.Body is {RotationLocks:>0}) && !SupportsPhysics3DRotationLocks)
+            throw new NotSupportedException(EditorLocalization.Get("Scene3DPhysicsRotationLocksUnavailable"));
         // Older engines retain the existing static 3D rendering path and never load 1.16 symbols.
         if (!SupportsNativeScene3D || !snapshot.Any(p => p.Enabled))
         {
@@ -77,7 +80,13 @@ internal sealed partial class EngineRuntimeService
                     if(item.Body is { } body)
                     {
                         var desc=ForgeAbiPhysics3DBodyDesc.From(body);
-                        if(body.HasMotionExtension)
+                        if(body.RotationLocks!=0)
+                        {
+                            var motion=ForgeAbiPhysics3DMotionDesc.From(body);
+                            ThrowIfFailed(ForgeNative.AttachPhysicsBody3DConstrained(_engine,staged,handle,ref desc,ref motion,body.RotationLocks),
+                                $"Forge_AttachPhysicsBody3DConstrained({item.Id})");
+                        }
+                        else if(body.HasMotionExtension)
                         {
                             var motion=ForgeAbiPhysics3DMotionDesc.From(body);
                             ThrowIfFailed(ForgeNative.AttachPhysicsBody3DWithMotion(_engine,staged,handle,ref desc,ref motion),
@@ -401,6 +410,9 @@ internal static partial class ForgeNative
     [LibraryImport("forge_abi",EntryPoint="Forge_AttachPhysicsBody3DWithMotion")]
     [UnmanagedCallConv(CallConvs=new[]{typeof(CallConvCdecl)})]
     internal static partial uint AttachPhysicsBody3DWithMotion(ulong engine,ulong world,ulong entity,ref ForgeAbiPhysics3DBodyDesc desc,ref ForgeAbiPhysics3DMotionDesc motion);
+    [LibraryImport("forge_abi",EntryPoint="Forge_AttachPhysicsBody3DConstrained")]
+    [UnmanagedCallConv(CallConvs=new[]{typeof(CallConvCdecl)})]
+    internal static partial uint AttachPhysicsBody3DConstrained(ulong engine,ulong world,ulong entity,ref ForgeAbiPhysics3DBodyDesc desc,ref ForgeAbiPhysics3DMotionDesc motion,uint rotationLocks);
 
 
     /// <summary>Create one explicit 3D entity in a native World using a borrowed UUID and pose.</summary>

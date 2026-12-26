@@ -24,6 +24,8 @@ internal sealed class Scene3DWindow : Window
     private readonly TextBox _controlSpeed = new() { Name="Scene3DControlSpeed" };
     private readonly ComboBox _bodyMode = new() {Name="Scene3DBodyMode"};
     private readonly StackPanel _bodyFields = new() {Spacing=4};
+    private readonly StackPanel _rotationLockFields = new() {Spacing=4};
+    private readonly CheckBox[] _rotationLocks = "XYZ".Select(c=>new CheckBox {Name="Scene3DBodyLock"+c,Content=c.ToString()}).ToArray();
     private readonly TextBox[] _bodyNumbers = Enumerable.Range(0,16).Select(i=>new TextBox {Name="Scene3DBodyNumber"+i}).ToArray();
     private readonly TextBox _rgb = new() { Name="Scene3DColor", MaxLength=7 };
     private readonly Button _apply = new() { Name="Scene3DApply" };
@@ -149,6 +151,11 @@ internal sealed class Scene3DWindow : Window
             row.Children.Add(Label(T(labels[i])));Grid.SetColumn(_bodyNumbers[i],1);row.Children.Add(_bodyNumbers[i]);
             _bodyFields.Children.Add(row);
         }
+        _rotationLockFields.Children.Add(Label(T("Scene3DBodyRotationLocks")));
+        var locks=new WrapPanel();foreach(var checkbox in _rotationLocks)locks.Children.Add(checkbox);
+        _rotationLockFields.Children.Add(locks);
+        var lockHelp=Label(T("Scene3DBodyRotationLocksHelp"));lockHelp.TextWrapping=TextWrapping.Wrap;
+        _rotationLockFields.Children.Add(lockHelp);_bodyFields.Children.Add(_rotationLockFields);
         _fields.Children.Add(_bodyFields);
         _fields.Children.Add(Label(T("Scene3DRgb")));_fields.Children.Add(_rgb);_fields.Children.Add(_status);
         _search.PlaceholderText=T("Scene3DSearch");
@@ -330,7 +337,17 @@ internal sealed class Scene3DWindow : Window
             field.LostFocus+=(_,_)=>{if(_historyField==field)_historyField=null;};
         }
         _enabled.IsCheckedChanged+=(_,_)=>CommitFields();
-        _bodyMode.SelectionChanged+=(_,_)=>{_bodyFields.IsVisible=_bodyMode.SelectedIndex>0;CommitFields();};
+        foreach(var checkbox in _rotationLocks)checkbox.IsCheckedChanged+=(_,_)=>CommitFields();
+        _bodyMode.SelectionChanged+=(_,_)=>
+        {
+            UpdateBodyFieldVisibility();
+            // Switching to a static/no-body mode must not retain invisible rotation locks.
+            if(!_refreshing&&!_rotationLockFields.IsVisible)
+            {
+                _refreshing=true;foreach(var checkbox in _rotationLocks)checkbox.IsChecked=false;_refreshing=false;
+            }
+            CommitFields();
+        };
         RefreshList(_draft.Count>0?0:-1);
         RefreshHistoryButtons();
     }
@@ -626,12 +643,20 @@ internal sealed class Scene3DWindow : Window
             _controlSpeed.Text=p.ControlSpeed.ToString("G9",CultureInfo.InvariantCulture);
             var b=p.Body??SceneBody3D.DefaultFor(p);
             _bodyMode.SelectedIndex=p.Body is null?0:(b.Shape switch {"box"=>1,"sphere"=>3,"cylinder"=>5,_=>7})+(b.Motion=="dynamic"?1:0);
-            _bodyFields.IsVisible=_bodyMode.SelectedIndex>0;
+            UpdateBodyFieldVisibility();
+            for(int j=0;j<3;j++)_rotationLocks[j].IsChecked=(b.RotationLocks&(1u<<j))!=0;
             float[] body=[b.HalfExtent.X,b.HalfExtent.Y,b.HalfExtent.Z,b.Radius,b.Velocity.X,b.Velocity.Y,b.Velocity.Z,
                 b.Density,b.Friction,b.Restitution,b.GravityFactor,b.AngularVelocity.X,b.AngularVelocity.Y,b.AngularVelocity.Z,b.LinearDamping,b.AngularDamping];
             for(int j=0;j<body.Length;j++)_bodyNumbers[j].Text=body[j].ToString("G9",CultureInfo.InvariantCulture);
         }
         _status.Text="";_apply.IsEnabled=true;_refreshing=false;RefreshPreview();RefreshHistoryButtons();
+    }
+
+    /// <summary>Rotation-lock axes are meaningful only for a dynamic solver body.</summary>
+    private void UpdateBodyFieldVisibility()
+    {
+        _bodyFields.IsVisible=_bodyMode.SelectedIndex>0;
+        _rotationLockFields.IsVisible=_bodyMode.SelectedIndex>0&&_bodyMode.SelectedIndex%2==0;
     }
 
     /// <summary>Update live only for a complete valid edit; invalid drafts cannot be applied.</summary>
@@ -650,8 +675,10 @@ internal sealed class Scene3DWindow : Window
         {
             var b=new float[16];
             for(int j=0;j<b.Length;j++)valid &= float.TryParse((_bodyNumbers[j].Text??"").Replace(',','.'),NumberStyles.Float,CultureInfo.InvariantCulture,out b[j]);
+            uint locks=0;
+            if(_bodyMode.SelectedIndex%2==0)for(int j=0;j<3;j++)if(_rotationLocks[j].IsChecked==true)locks|=1u<<j;
             body=new(_bodyMode.SelectedIndex is 1 or 3 or 5 or 7?"static":"dynamic",_bodyMode.SelectedIndex switch {<=2=>"box",<=4=>"sphere",<=6=>"cylinder",_=>"capsule"},
-                new(b[0],b[1],b[2]),b[3],new(b[4],b[5],b[6]),b[7],b[8],b[9],b[10],new(b[11],b[12],b[13]),b[14],b[15]);
+                new(b[0],b[1],b[2]),b[3],new(b[4],b[5],b[6]),b[7],b[8],b[9],b[10],new(b[11],b[12],b[13]),b[14],b[15],locks);
         }
         var candidate=_draft[i] with { Name=(_name.Text??"").Trim(),Enabled=_enabled.IsChecked==true,
             Position=new(values[0],values[1],values[2]),Rotation=new(values[3],values[4],values[5]),
