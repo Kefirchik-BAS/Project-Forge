@@ -8,12 +8,14 @@ public partial class MainWindow
     // Scene edits replace entity records, so the clipboard retains the original snapshot.
     private ForgeSceneEntity[] _objectClipboard = [];
     private Guid? _clipboardScene;
+    private readonly Scene3DClipboard _scene3DClipboard=new();
 
     /// <summary>Project-relative asset references must not cross project boundaries.</summary>
     private void ClearObjectClipboard()
     {
         _objectClipboard = [];
         _clipboardScene = null;
+        _scene3DClipboard.Clear();
         PasteObjectsMenu.IsEnabled = PasteOriginalMenu.IsEnabled = false;
     }
 

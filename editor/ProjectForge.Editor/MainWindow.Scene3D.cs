@@ -8,7 +8,7 @@ public sealed partial class MainWindow
     private async void OnScene3DClick(object? sender,RoutedEventArgs args)
     {
         if(_currentScene is not { } scene||_switching||_confirming||_saving||_dragEntityId.HasValue||_runtimeService is not null)return;
-        var result=await new Scene3DWindow(scene,_currentProject is null?null:Path.GetDirectoryName(_currentProject.ProjectFilePath)).ShowDialog<ForgeSceneManifest?>(this);
+        var result=await new Scene3DWindow(scene,_currentProject is null?null:Path.GetDirectoryName(_currentProject.ProjectFilePath),_scene3DClipboard,_currentProject?.ProjectId).ShowDialog<ForgeSceneManifest?>(this);
         if(result is null||!ReferenceEquals(scene,_currentScene)||
             (ScenePrimitives3D.Read(scene).SequenceEqual(ScenePrimitives3D.Read(result))&&SceneCamera3D.Read(scene)==SceneCamera3D.Read(result)&&SceneLighting3D.Read(scene)==SceneLighting3D.Read(result)))return;
         // A 3D object can now be an authored graph endpoint. Never silently disable or delete such a reference.
