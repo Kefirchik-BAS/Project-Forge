@@ -5458,6 +5458,105 @@ public partial class MainWindow
             throw new Exception("Pinned inspector leaked into another scene");
     }
 
+    /// <summary>Navigate exact single/group UUID selections independently of document undo and camera state.</summary>
+    private async Task VerifySelectionNavigationAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Selection navigation");
+        await ShowProjectAsync(project);
+        OnAddObjectClick(this, new RoutedEventArgs()); var a = _selectedEntityId!.Value;
+        OnAddObjectClick(this, new RoutedEventArgs()); var b = _selectedEntityId!.Value;
+        OnAddObjectClick(this, new RoutedEventArgs()); var c = _selectedEntityId!.Value;
+        _currentScene = _currentScene! with { Entities = _currentScene!.Entities.Select(e =>
+            e with { Name = e.Id == a ? "Alpha" : e.Id == b ? "Beta" : "Gamma" }).ToArray() };
+        RefreshHierarchy();
+        if (!await SaveCurrentAsync()) throw new Exception("Selection navigation save");
+        ResetHistory(); RefreshHierarchy();
+        var baseline = _currentScene;
+        var zoom = _cameraZoom; var offset = _cameraOffset;
+        void IsSelection(params Guid[] ids)
+        {
+            if (!SelectedIds().Order().SequenceEqual(ids.Order())) throw new Exception("Selection navigation UUID mismatch");
+        }
+        void Back() => PreviousSelectionButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        void Forward() => NextSelectionButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (PreviousSelectionMenu.IsEnabled || NextSelectionMenu.IsEnabled) throw new Exception("Empty selection history");
+        RefreshHierarchy(a); RefreshHierarchy(b); RefreshHierarchy(selectionIds: [a,c]);
+        var count = _selectionNavigation.Count;
+        RefreshHierarchy(selectionIds: [c,a]);
+        if (_selectionNavigation.Count != count || NextSelectionMenu.IsEnabled || !PreviousSelectionMenu.IsEnabled)
+            throw new Exception("Duplicate selection recorded or direction not available");
+        Back(); IsSelection(b);
+        Back(); IsSelection(a);
+        Back(); IsSelection();
+        if (PreviousSelectionMenu.IsEnabled) throw new Exception("History escaped lower boundary");
+        Forward(); IsSelection(a);
+        Forward(); IsSelection(b);
+        Forward(); IsSelection(a,c);
+        if (NextSelectionMenu.IsEnabled || !ReferenceEquals(baseline, _currentScene) || UndoMenu.IsEnabled ||
+            _cameraZoom != zoom || _cameraOffset != offset)
+            throw new Exception("Navigation changed document/history/camera");
+        RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.Left, KeyModifiers = KeyModifiers.Alt });
+        IsSelection(b);
+        InspectorSearch.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.Left, KeyModifiers = KeyModifiers.Alt });
+        IsSelection(b);
+        RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.Right, KeyModifiers = KeyModifiers.Alt });
+        IsSelection(a,c);
+        var shortcutDialog = BuildWorkspaceShortcutsDialog();
+        shortcutDialog.Show(); await Task.Delay(50);
+        ComboBox ChordBox(string name) => shortcutDialog.GetLogicalDescendants().OfType<ComboBox>().Single(x => x.Name == name);
+        Button ShortcutApply() => shortcutDialog.GetLogicalDescendants().OfType<Button>().Single(x => x.Name == "ShortcutApply");
+        void Chord(string box, string chord)
+        {
+            var control = ChordBox(box);
+            control.SelectedItem = control.Items.OfType<ShortcutChoice>().Single(x => x.Chord == chord);
+        }
+        Chord("ShortcutPreviousSelection", "Alt+Right");
+        if (ShortcutApply().IsEnabled) throw new Exception("Selection shortcut conflict accepted");
+        Chord("ShortcutPreviousSelection", "F3");
+        Chord("ShortcutNextSelection", "");
+        Chord("ShortcutFocusScene", "Alt+Left");
+        ShortcutApply().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.Left, KeyModifiers = KeyModifiers.Alt });
+        IsSelection(a,c);
+        if (!_focusScene) throw new Exception("Alt chord reassigned to workspace focus did not work");
+        RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.Left, KeyModifiers = KeyModifiers.Alt });
+        if (_focusScene) throw new Exception("Reassigned Alt chord did not restore workspace");
+        RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.F3 });
+        IsSelection(b);
+        RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.Right, KeyModifiers = KeyModifiers.Alt });
+        IsSelection(b);
+        if (!PreviousSelectionMenu.Header!.ToString()!.Contains("F3") || NextSelectionMenu.Header!.ToString()!.Contains("Alt+Right"))
+            throw new Exception("Selection shortcut labels");
+        _workspaceShortcuts.TryApply(new()); RefreshWorkspaceShortcutLabels();
+        _confirming = true; NavigateSelection(-1); _confirming = false; IsSelection(b);
+        RefreshHierarchy(c); IsSelection(c);
+        if (NextSelectionMenu.IsEnabled) throw new Exception("New selection must branch forward history");
+        SceneHierarchySearch.Text = "Gamma";
+        await Task.Delay(50);
+        Back(); IsSelection(b);
+        if (!string.IsNullOrEmpty(SceneHierarchySearch.Text)) throw new Exception("Navigation did not reveal filtered target");
+        // Removal leaves old UUID states in history, but traversal skips missing objects and groups.
+        RefreshHierarchy(c); RefreshHierarchy(selectionIds: [a,c]); RefreshHierarchy(b);
+        RememberScene();
+        _currentScene = _currentScene! with { Entities = _currentScene!.Entities.Where(e => e.Id != c).ToArray() };
+        RefreshHierarchy(b);
+        Back(); IsSelection(a);
+        if (!UndoMenu.IsEnabled || RedoMenu.IsEnabled || _currentScene.Entities.Any(e => e.Id == c))
+            throw new Exception("Navigation used document undo or restored a deleted object");
+        MoveHistory(false); IsSelection(b);
+        if (!ReferenceEquals(baseline, _currentScene) || !RedoMenu.IsEnabled) throw new Exception("Document undo independent");
+        Back(); IsSelection(a);
+        if (!RedoMenu.IsEnabled) throw new Exception("Scene redo lost during navigation");
+        ClearSelectionNavigation(); RefreshHierarchy(a);
+        for (int i = 0; i < SelectionNavigationCapacity + 10; i++) RefreshHierarchy(i % 2 == 0 ? b : a);
+        if (_selectionNavigation.Count != SelectionNavigationCapacity ||
+            _selectionNavigationIndex != SelectionNavigationCapacity - 1) throw new Exception("Unbounded selection history");
+        if (!await SwitchSceneAsync(() => _projectService.CreateSceneAsync(project, "New selection scope")))
+            throw new Exception("Selection navigation scene switch");
+        if (PreviousSelectionMenu.IsEnabled || NextSelectionMenu.IsEnabled || _selectionNavigation.Count > 1)
+            throw new Exception("History leaked across scenes");
+    }
+
     /// <summary>Exercise real multi-object transform editing with mixed values, atomic validation and a single undo.</summary>
     private async Task VerifyGroupTransformAsync(DirectoryInfo root)
     {
@@ -7086,6 +7185,7 @@ public partial class MainWindow
             await VerifyGroupRuntimeStateAsync(root);
             await VerifyGroupPhysicsAsync(root);
             await VerifyPinnedInspectorAsync(root);
+            await VerifySelectionNavigationAsync(root);
             await VerifyFloatingResourceBrowserAsync(root);
             var project = await _projectService.CreateAsync(root.FullName, "Тест предпросмотра");
             await ShowProjectAsync(project);

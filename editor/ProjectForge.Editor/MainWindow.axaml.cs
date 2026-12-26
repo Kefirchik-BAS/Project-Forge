@@ -73,6 +73,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        AddHandler(KeyDownEvent, OnSelectionNavigationKeyDown, RoutingStrategies.Tunnel);
         RefreshWorkspaceShortcutLabels();
         Opened += (_, _) => { RefreshInspectorHints(); RefreshEditorHints(); };
         // Keep the composition overlay independent from scene input and history.

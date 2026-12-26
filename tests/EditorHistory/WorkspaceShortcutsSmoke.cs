@@ -8,13 +8,14 @@ internal static class WorkspaceShortcutsSmoke
         var root = Path.Combine(Path.GetTempPath(), "forge-shortcuts-" + Guid.NewGuid().ToString("N"));
         var path = Path.Combine(root, "bindings.json");
         var defaults = new WorkspaceShortcutBindings();
-        var changed = defaults with { FocusScene = "F2", FitScene = "", FocusSelection = "Ctrl+Shift+F" };
+        var changed = defaults with { FocusScene = "F2", FitScene = "", FocusSelection = "Ctrl+Shift+F", PreviousSelection = "F3", NextSelection = "" };
 
         try
         {
             var prefs = new WorkspaceShortcuts(path);
             if (prefs.Bindings != defaults || !defaults.IsValid() || !prefs.TryApply(changed) ||
-                prefs.TryApply(changed with { Palette = "F2" }) || prefs.Bindings != changed ||
+                prefs.TryApply(changed with { Palette = "F2" }) ||
+                prefs.TryApply(changed with { NextSelection = "F3" }) || prefs.Bindings != changed ||
                 !prefs.TryApply(changed with { FocusSelection = "" }) ||
                 prefs.TryApply(changed with { Palette = "F5" }) ||
                 prefs.TryApply(changed with { Palette = "Ctrl+Shift+S" }) ||
@@ -25,6 +26,9 @@ internal static class WorkspaceShortcutsSmoke
             if (prefs.Bindings != changed || !prefs.TryApply(defaults) || !prefs.TrySave() ||
                 new WorkspaceShortcuts(path).Bindings != defaults || Directory.EnumerateFiles(root).Count() != 1)
                 throw new Exception("Workspace shortcut atomic restart/reset");
+            File.WriteAllText(path, """{"Version":1,"Bindings":{"Palette":"Ctrl+Shift+P","FocusScene":"F2","FitScene":"","FocusSelection":"Ctrl+Shift+F"}}""");
+            if (new WorkspaceShortcuts(path).Bindings != changed with { PreviousSelection = "Alt+Left", NextSelection = "Alt+Right" })
+                throw new Exception("Legacy four-shortcut profile migration");
             File.WriteAllText(path, """{"Version":1,"Bindings":{"Palette":"F11","FocusScene":"F11","FitScene":"F","FocusSelection":"Shift+F"}}""");
             if (new WorkspaceShortcuts(path).Bindings != defaults)
                 throw new Exception("Workspace shortcut conflict fallback");

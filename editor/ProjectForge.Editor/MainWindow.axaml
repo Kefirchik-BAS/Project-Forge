@@ -45,6 +45,9 @@
           <MenuItem Header="{DynamicResource MenuDuplicate}" Click="OnEditClick" />
           <MenuItem x:Name="SelectVisibleMenu" Header="{DynamicResource SelectVisibleMenu}" Click="OnEditClick"/>
           <Separator/>
+          <MenuItem x:Name="PreviousSelectionMenu" Header="{DynamicResource PreviousSelection}" IsEnabled="False" Click="OnPreviousSelectionClick"/>
+          <MenuItem x:Name="NextSelectionMenu" Header="{DynamicResource NextSelection}" IsEnabled="False" Click="OnNextSelectionClick"/>
+          <Separator/>
           <MenuItem x:Name="PinCurrentInspectorMenu" Header="{DynamicResource PinCurrentInspector}" IsEnabled="False" Click="OnPinCurrentInspectorClick"/>
           <MenuItem x:Name="EditPinnedInspectorMenu" Header="{DynamicResource PinnedTransformTitle}" IsEnabled="False" Click="OnEditPinnedInspectorClick"/>
           <MenuItem x:Name="FindPinnedInspectorMenu" Header="{DynamicResource FindPinnedInspector}" IsEnabled="False" Click="OnFindPinnedInspectorClick"/>
@@ -179,6 +182,10 @@
             <Button x:Name="LockButton" Grid.Column="1" Content="{DynamicResource LockObjects}" IsEnabled="False" Padding="4" HorizontalAlignment="Stretch" Click="OnViewStateClick"/>
           </Grid>
           <TextBlock x:Name="LayerState" IsVisible="False" FontSize="11" Foreground="#FFAB74" TextWrapping="Wrap"/>
+          <Grid ColumnDefinitions="*,*" ColumnSpacing="5">
+            <Button x:Name="PreviousSelectionButton" Content="{DynamicResource PreviousSelectionShort}" AutomationProperties.Name="{DynamicResource PreviousSelection}" IsEnabled="False" Padding="4" HorizontalAlignment="Stretch" ToolTip.Tip="{DynamicResource SelectionNavigationHelp}" Click="OnPreviousSelectionClick"/>
+            <Button x:Name="NextSelectionButton" Grid.Column="1" Content="{DynamicResource NextSelectionShort}" AutomationProperties.Name="{DynamicResource NextSelection}" IsEnabled="False" Padding="4" HorizontalAlignment="Stretch" ToolTip.Tip="{DynamicResource SelectionNavigationHelp}" Click="OnNextSelectionClick"/>
+          </Grid>
           <ListBox x:Name="SceneHierarchyList" SelectionMode="Multiple" Height="176" Background="Transparent" BorderThickness="0" Foreground="#C5D1DE" SelectionChanged="OnHierarchySelectionChanged" />
           </StackPanel></Expander>
           <Border Height="1" Background="#363D50" Margin="0,5" />

@@ -2,20 +2,21 @@ using System.Text.Json;
 
 namespace ProjectForge.Editor;
 
-/// <summary>Four editor navigation bindings, independent of game input and authored project data.</summary>
+/// <summary>Six editor navigation bindings, independent of game input and authored project data.</summary>
 internal sealed record WorkspaceShortcutBindings(string Palette = "Ctrl+Shift+P", string FocusScene = "F11",
-    string FitScene = "F", string FocusSelection = "Shift+F")
+    string FitScene = "F", string FocusSelection = "Shift+F",
+    string PreviousSelection = "Alt+Left", string NextSelection = "Alt+Right")
 {
     /// <summary>Only keys without conflicts with fixed file, editing and runtime commands are offered.</summary>
     internal static IReadOnlyList<string> Choices { get; } = Array.AsReadOnly(
-        new[] { "", "F", "Shift+F", "F1", "F2", "F3", "F4", "F11", "F12" }
+        new[] { "", "F", "Shift+F", "F1", "F2", "F3", "F4", "F11", "F12", "Alt+Left", "Alt+Right" }
             .Concat("ABCDEFGHIJKLMNOPQRSTUVWXYZ".Where(c => !"NOSVZ".Contains(c)).Select(c => "Ctrl+Shift+" + c))
             .ToArray());
 
     /// <summary>Validate the complete map atomically; an empty chord disables only its command.</summary>
     internal bool IsValid()
     {
-        string[] values = [Palette, FocusScene, FitScene, FocusSelection];
+        string[] values = [Palette, FocusScene, FitScene, FocusSelection, PreviousSelection, NextSelection];
         return values.All(v => v is not null && Choices.Contains(v, StringComparer.Ordinal)) &&
             values.Where(v => v.Length > 0).Distinct(StringComparer.Ordinal).Count() ==
             values.Count(v => v.Length > 0);
