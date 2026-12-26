@@ -478,6 +478,12 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphRay3
                         throw new GraphDiagnosticException("GRAPH_LIGHT", _logic?.GraphId ?? Guid.Empty, null, "Point light target unavailable.");
                     _pointLights[lightTarget] = light with { Intensity = Math.Clamp(command.Value, 0, 100) };
                     break;
+                case GraphGameCommandKind.SetLightCone when command.EntityId is Guid coneTarget:
+                    if (!_pointLights.TryGetValue(coneTarget, out var coneLight))
+                        throw new GraphDiagnosticException("GRAPH_LIGHT", _logic?.GraphId ?? Guid.Empty, null, "Point light target unavailable.");
+                    // Only the live cone changes; CaptureLights uses actual ECS rotation for a directional cone.
+                    _pointLights[coneTarget] = coneLight with { ConeDegrees = Math.Clamp(command.Value, 10, 360) };
+                    break;
                 case GraphGameCommandKind.SetVisible when command.EntityId is Guid entityId:
                     // Rendering only: ECS identity, camera target, physics and trigger state are unchanged.
                     if (command.Visible) _hiddenVisuals.Remove(entityId);
