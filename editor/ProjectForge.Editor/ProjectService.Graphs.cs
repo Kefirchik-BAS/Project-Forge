@@ -54,6 +54,19 @@ public sealed partial class ProjectService
     internal static HashSet<Guid> GraphObjects3D(ForgeSceneManifest scene) =>
         ScenePrimitives3D.Read(scene).Where(p => p.Enabled).Select(p => p.Id).ToHashSet();
 
+    /// <summary>Only enabled, nonphysical and non-controlled 3D objects may accept absolute graph positions. Independent angular animation is allowed.</summary>
+    internal static bool IsGraphPosition3DTarget(ScenePrimitive3D item) =>
+        item.Enabled&&item.Body is null&&item.Character is null&&item.ControlSpeed==0;
+
+    /// <summary>Scene-local UUIDs whose position is not owned by a solver or movement controller.</summary>
+    internal static HashSet<Guid> GraphPositionTargets3D(ForgeSceneManifest scene) =>
+        ScenePrimitives3D.Read(scene).Where(IsGraphPosition3DTarget).Select(p=>p.Id).ToHashSet();
+
+    /// <summary>Authored graph position targets may not be transferred to another subsystem while referenced.</summary>
+    internal static HashSet<Guid> GraphPositionReferences3D(GraphDocument graph) =>
+        (graph.Nodes??[]).Where(n=>n is not null&&n.Properties is not null&&n.NodeTypeId==GraphNodeTypes.SetPosition3D)
+            .Select(n=>SceneGraphDraft.ReadId(n,"object_3d_id")).OfType<Guid>().ToHashSet();
+
     /// <summary>Solver contact conditions require enabled physical 3D authoring records (static or dynamic).</summary>
     internal static HashSet<Guid> GraphPhysicalBodies3D(ForgeSceneManifest scene) =>
         ScenePrimitives3D.Read(scene).Where(p=>p.Enabled&&p.Body.HasValue).Select(p=>p.Id).ToHashSet();
@@ -74,7 +87,7 @@ public sealed partial class ProjectService
 
     /// <summary>Read 3D references independently from 2D entity IDs, including incomplete graph drafts.</summary>
     internal static HashSet<Guid> GraphReferences3D(GraphDocument graph) =>
-        (graph.Nodes ?? []).Where(n => n is not null && n.Properties is not null && (n.NodeTypeId is GraphNodeTypes.BranchRay3D or GraphNodeTypes.BranchLastContact3D or GraphNodeTypes.BranchGround3D or GraphNodeTypes.SetColor3D or GraphNodeTypes.SetVisible3D or GraphNodeTypes.ReadPosition3D || GraphNodeTypes.IsSphere3D(n.NodeTypeId) || GraphNodeTypes.IsDynamicBody3DNode(n.NodeTypeId)))
+        (graph.Nodes ?? []).Where(n => n is not null && n.Properties is not null && (n.NodeTypeId is GraphNodeTypes.BranchRay3D or GraphNodeTypes.BranchLastContact3D or GraphNodeTypes.BranchGround3D or GraphNodeTypes.SetColor3D or GraphNodeTypes.SetVisible3D or GraphNodeTypes.ReadPosition3D or GraphNodeTypes.SetPosition3D || GraphNodeTypes.IsSphere3D(n.NodeTypeId) || GraphNodeTypes.IsDynamicBody3DNode(n.NodeTypeId)))
             .SelectMany(n => n.NodeTypeId is GraphNodeTypes.BranchRay3D or GraphNodeTypes.BranchLastContact3D
                 ? new[] { SceneGraphDraft.ReadId(n, "from_3d_id"), SceneGraphDraft.ReadId(n, "to_3d_id") }
                 : new[] { SceneGraphDraft.ReadId(n, "object_3d_id") })
@@ -169,7 +182,7 @@ public sealed partial class ProjectService
         SceneHud.ValidateBindings(scene, source?.Document);
         if (source is null) return null;
         targets ??= await ResolveGraphTargetsAsync(project, scene, source.Document).ConfigureAwait(false);
-        var compiled = GraphCompiler.Compile(source.Document, GraphTriggers(scene), targets, GraphEntities(scene), GraphButtons(scene), GraphHudElements(scene), GraphAnimations(scene), GraphAnimationClips(scene), GraphDynamicBodies(scene), GraphSolidBodies(scene), GraphAngularBodies(scene), GraphTransformTargets(scene), GraphLights(scene), GraphEmitters(scene), GraphObjects3D(scene), GraphDynamicBodies3D(scene), GraphPhysicalBodies3D(scene));
+        var compiled = GraphCompiler.Compile(source.Document, GraphTriggers(scene), targets, GraphEntities(scene), GraphButtons(scene), GraphHudElements(scene), GraphAnimations(scene), GraphAnimationClips(scene), GraphDynamicBodies(scene), GraphSolidBodies(scene), GraphAngularBodies(scene), GraphTransformTargets(scene), GraphLights(scene), GraphEmitters(scene), GraphObjects3D(scene), GraphDynamicBodies3D(scene), GraphPhysicalBodies3D(scene), GraphPositionTargets3D(scene));
         ProjectAudioAssets.ValidateGraphClips(Path.GetDirectoryName(Path.GetFullPath(project.ProjectFilePath))!, compiled);
         return new(source.Document, source.Bytes, compiled);
     }
@@ -204,7 +217,7 @@ public sealed partial class ProjectService
         SceneHud.ValidateBindings(scene, document);
         var bytes = GraphJson.Serialize(document);
         var targets = await ResolveGraphTargetsAsync(project, scene, document).ConfigureAwait(false);
-        var compiled = GraphCompiler.Compile(document, GraphTriggers(scene), targets, GraphEntities(scene), GraphButtons(scene), GraphHudElements(scene), GraphAnimations(scene), GraphAnimationClips(scene), GraphDynamicBodies(scene), GraphSolidBodies(scene), GraphAngularBodies(scene), GraphTransformTargets(scene), GraphLights(scene), GraphEmitters(scene), GraphObjects3D(scene), GraphDynamicBodies3D(scene), GraphPhysicalBodies3D(scene));
+        var compiled = GraphCompiler.Compile(document, GraphTriggers(scene), targets, GraphEntities(scene), GraphButtons(scene), GraphHudElements(scene), GraphAnimations(scene), GraphAnimationClips(scene), GraphDynamicBodies(scene), GraphSolidBodies(scene), GraphAngularBodies(scene), GraphTransformTargets(scene), GraphLights(scene), GraphEmitters(scene), GraphObjects3D(scene), GraphDynamicBodies3D(scene), GraphPhysicalBodies3D(scene), GraphPositionTargets3D(scene));
         ProjectAudioAssets.ValidateGraphClips(Path.GetDirectoryName(Path.GetFullPath(project.ProjectFilePath))!, compiled);
         var path = GraphFilePath(project, scene.SceneId, true);
         var current = await ReadSceneGraphSourceAsync(project, scene).ConfigureAwait(false);

@@ -392,6 +392,9 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphRay3
                 case GraphGameCommandKind.SetHudVisible when command.HudElementId is Guid hudId:
                     SetHudVisible(hudId, command.Visible);
                     break;
+                case GraphGameCommandKind.SetPosition3D:
+                    ApplyGraphPosition3D(command);
+                    break;
                 case GraphGameCommandKind.SetPosition2D:
                 case GraphGameCommandKind.SetRotation2D:
                 case GraphGameCommandKind.Translate2D:
@@ -501,6 +504,25 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphRay3
             }
         }
         throw new GraphDiagnosticException("GRAPH_TRANSFORM", _logic?.GraphId ?? Guid.Empty, null, "Object transform unavailable or owned by another subsystem.");
+    }
+
+    /// <summary>Write only the native XYZ position of a free, enabled spatial object, preserving rotation, scale and presentation.</summary>
+    private void ApplyGraphPosition3D(GraphGameCommand command)
+    {
+        if(!_disposed&&_world3D!=0&&command.EntityId is Guid id&&
+            GraphNodeTypes.ValidPosition3D(command.Value,command.SecondaryValue,command.TertiaryValue)&&
+            _scene3DHandles.TryGetValue(id,out ulong handle)&&
+            _scene3DSnapshot.Any(p=>p.Id==id&&ProjectService.IsGraphPosition3DTarget(p)))
+        {
+            var native=new ForgeAbiTransform3D{StructSize=(uint)System.Runtime.InteropServices.Marshal.SizeOf<ForgeAbiTransform3D>()};
+            if(ForgeNative.GetEntityTransform3D(_engine,_world3D,handle,ref native)==0&&
+                native.StructSize==System.Runtime.InteropServices.Marshal.SizeOf<ForgeAbiTransform3D>()&&native.Reserved==0)
+            {
+                native.X=command.Value/10.0;native.Y=command.SecondaryValue/10.0;native.Z=command.TertiaryValue/10.0;
+                if(ForgeNative.SetEntityTransform3D(_engine,_world3D,handle,ref native)==0)return;
+            }
+        }
+        throw new GraphDiagnosticException("GRAPH_TRANSFORM",_logic?.GraphId??Guid.Empty,null,"3D position target unavailable or owned by another subsystem.");
     }
 
     /// <summary>Dispatch bounded SI vectors only to live Jolt bodies using the SDK host bridge.</summary>

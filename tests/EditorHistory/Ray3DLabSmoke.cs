@@ -682,6 +682,104 @@ public partial class MainWindow
         finally{Directory.Delete(root,true);}
     }
 
+    /// <summary>Absolute live 3D position preserves native rotation/scale, respects ownership and is deferred to the event boundary.</summary>
+    private static async Task VerifyPosition3DSetGraphAsync()
+    {
+        string root=Path.Combine(Path.GetTempPath(),"forge-position-set3d-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var service=new ProjectService();var project=await service.CreateAsync(root,"Перемещение 3D");
+            var scene=await service.LoadMainSceneAsync(project);
+            var cube=new ScenePrimitive3D(Guid.NewGuid(),"Свободный куб",true,"cube",new(-1.25f,2,3),new(10,-20,30),new(1.5f,.5f,2),0x55AAEE);
+            var spinner=cube with{Id=Guid.NewGuid(),Name="Вращение",AngularVelocity=new(0,30,0)};
+            var control=cube with{Id=Guid.NewGuid(),Name="Управление",ControlSpeed=3};
+            var physical=cube with{Id=Guid.NewGuid(),Name="Коллайдер",Body=SceneBody3D.DefaultFor(cube)};
+            var disabled=cube with{Id=Guid.NewGuid(),Name="Отключён",Enabled=false};
+            var twoD=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=cube.Id,Name="2D alias",Enabled=true},
+                new ForgeTransform2D(8,3,0,1,1));
+            scene=ScenePrimitives3D.Write(scene with{Entities=[twoD]},[cube,spinner,control,physical,disabled]);
+            await service.SaveSceneAsync(project,scene);
+            var targets=ProjectService.GraphPositionTargets3D(scene);
+            if(!targets.SetEquals([cube.Id,spinner.Id]))throw new Exception("3D position eligibility");
+            var draft=SceneGraphDraft.Create(scene.Name,[],sceneEntities:ProjectService.GraphEntities(scene),
+                sceneObjects3D:ProjectService.GraphObjects3D(scene),physicalBodies3D:ProjectService.GraphPhysicalBodies3D(scene),positionTargets3D:targets);
+            var start=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
+            var end=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.End).Id;
+            draft.Remove(draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Message).Id);
+            var value=draft.AddVariable("X",0);
+            var set=draft.AddNode(GraphNodeTypes.SetPosition3D,260,120);
+            draft.SetProperties(set,"",cube.Id,20,secondaryValue:-15,tertiaryValue:35);
+            var read=draft.AddNode(GraphNodeTypes.ReadPosition3D,480,120);
+            draft.SetProperties(read,"position_x",cube.Id,0,otherEntity:value);
+            var timer=draft.AddNode(GraphNodeTypes.Timer,40,300);draft.SetProperties(timer,"",null,1,repeat:true);
+            draft.Connect(start,"out",set);draft.Connect(set,"out",read);draft.Connect(read,"out",end);draft.Connect(timer,"out",read);
+            var saved=draft.Document;
+            foreach(Guid invalid in new[]{control.Id,physical.Id,disabled.Id})
+            {
+                try{draft.SetProperties(set,"",invalid,0);throw new Exception("Graph moved owned 3D object");}
+                catch(InvalidOperationException exception) when(exception.Message==EditorLocalization.Get("GraphPosition3DTargetInvalid")){}
+            }
+            try{draft.SetProperties(set,"",cube.Id,1001);throw new Exception("Outside 3D position accepted");}
+            catch(InvalidOperationException exception) when(exception.Message==EditorLocalization.Get("GraphPosition3DRangeInvalid")){}
+            if(!ReferenceEquals(saved,draft.Document)||!ProjectService.GraphPositionReferences3D(saved).SetEquals([cube.Id])||
+                !ProjectService.GraphReferences3D(saved).SetEquals([cube.Id])||GraphEditorWindow.PaletteCategory(GraphNodeTypes.SetPosition3D)!=4)
+                throw new Exception("3D position graph reference protection");
+            draft.SetProperties(set,"",spinner.Id,0);draft.Undo(false);
+            if(!ReferenceEquals(saved,draft.Document))throw new Exception("3D position edit undo");
+            draft.Undo(true);if(SceneGraphDraft.ReadId(draft.Find(set)!,"object_3d_id")!=spinner.Id)throw new Exception("3D position edit redo");
+            draft.Undo(false);
+            var asset=await ProjectService.SaveSceneGraphAsync(project,scene,draft.Document,null);
+            var source=await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("3D position setter source");
+            var dialog=new GraphEditorWindow(project,scene,source);dialog.Show();
+            try
+            {
+                await Task.Delay(150);
+                dialog.GetVisualDescendants().OfType<TextBox>().Single(b=>b.Name=="FindGraphNodeText").Text=set.ToString("D");
+                await Task.Delay(50);
+                dialog.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==EditorLocalization.Get("GraphFindGo")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Task.Delay(80);
+                var picker=dialog.GetVisualDescendants().OfType<ComboBox>().Single(b=>b.Name=="Position3DTargetInput");
+                if(picker.Items.Count!=2||picker.SelectedItem?.ToString()?.Contains(cube.Name)!=true)throw new Exception("3D position inspector eligibility");
+                string? Axis(string axis)=>dialog.GetVisualDescendants().OfType<TextBox>().Single(b=>b.Name=="Position3D"+axis+"Input").Text;
+                if(Axis("X")!="20"||Axis("Y")!="-15"||Axis("Z")!="35")throw new Exception("3D position inspector values");
+            }
+            finally{dialog.Close();}
+            var copy=await service.DuplicateSceneAsync(project,Path.GetFileName(scene.SceneFilePath),"Копия перемещения");
+            var copied=await ProjectService.LoadSceneGraphAsync(project,copy)??throw new Exception("3D position setter copy");
+            var copiedId=ScenePrimitives3D.Read(copy).Single(p=>p.Name==cube.Name).Id;
+            if(copiedId==cube.Id||!ProjectService.GraphPositionReferences3D(copied.Document).SetEquals([copiedId])||
+                !ProjectService.GraphReferences3D(copied.Document).SetEquals([copiedId]))throw new Exception("3D position setter copy UUID");
+            string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+            using(var world=EngineRuntimeService.StartScene(directory,scene.Entities,null,100,"WASD",graph:asset.Compiled,scene3D:[cube,spinner,control,disabled]))
+            {
+                if(!world.SupportsNativeScene3D)
+                {if(world.InspectLogic()?.Error?.Contains("GRAPH_TRANSFORM")!=true)throw new Exception("Legacy native position setter unavailable");return;}
+                int Value()=>world.InspectLogic()!.Variables.Single(v=>v.Id==value).Value;
+                var moved=world.CaptureScene3D().Single(p=>p.Id==cube.Id);
+                if(moved!=(cube with{Position=new(2,-1.5f,3.5f)})||Value()!=-13||world.InspectLogic()?.Error is not null)
+                    throw new Exception("3D position command lost pose fields or read became immediate");
+                world.SetPaused(true);world.Step();
+                if(Value()!=20||world.CaptureSnapshot().Single().Transform!=ForgeSceneTransform2D.Read(twoD))
+                    throw new Exception("3D position command did not become visible on next event");
+            }
+            using(var owned=EngineRuntimeService.StartScene(directory,scene.Entities,null,100,"WASD",graph:asset.Compiled,scene3D:[cube with{ControlSpeed=1}]))
+                if(owned.InspectLogic()?.Error?.Contains("GRAPH_TRANSFORM")!=true||owned.CaptureScene3D().Single().Position!=cube.Position)
+                    throw new Exception("Runtime transferred the movement controller's pose");
+            if(Environment.GetEnvironmentVariable("FORGE_TEST_JOLT")=="1")
+            {
+                using var bodyWorld=EngineRuntimeService.StartScene(directory,scene.Entities,null,100,"WASD",graph:asset.Compiled,scene3D:[cube with{Body=physical.Body}]);
+                if(bodyWorld.InspectLogic()?.Error?.Contains("GRAPH_TRANSFORM")!=true||bodyWorld.CaptureScene3D().Single().Position!=cube.Position)
+                    throw new Exception("Runtime wrote the physical body's pose");
+            }
+            if((await ProjectService.ReadSceneGraphSourceAsync(project,scene))?.Digest!=source.Digest||
+                !ScenePrimitives3D.Read(await service.LoadMainSceneAsync(project)).SequenceEqual([cube,spinner,control,physical,disabled]))
+                throw new Exception("3D position command changed authored source");
+            Console.WriteLine("3D graph absolute position: live native pose, deferred reads, UI, ownership, remap PASS.");
+        }
+        finally{Directory.Delete(root,true);}
+    }
+
     /// <summary>Verify the last hidden mesh keeps the 3D view and camera, and the graph cannot alias a 2D object.</summary>
     private async Task VerifyVisible3DGraphAsync(DirectoryInfo root)
     {

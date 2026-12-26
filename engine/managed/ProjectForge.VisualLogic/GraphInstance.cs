@@ -1,7 +1,7 @@
 namespace ProjectForge.VisualLogic;
 
 /// <summary>Only these bounded game commands can leave the graph runtime.</summary>
-public enum GraphGameCommandKind { ChangeHealth, Win, Lose, ChangeScene, SetVisible, SetHudVisible, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ControlAnimation, SelectAnimation, PlayerSpeed, ApplyImpulse2D, SetOpacity, BreakJoint2D, CreateJoint2D, SetVelocity2D, SetAngularVelocity2D, ApplyAngularImpulse2D, SetPosition2D, SetRotation2D, Translate2D, Rotate2D, SetScale2D, SetLightIntensity, SetAmbientLight, SetMirror, ParticleBurst, SetTint, SetColor3D, SetVisible3D, SetVelocity3D, SetAngularVelocity3D, ApplyImpulse3D, ApplyAngularImpulse3D }
+public enum GraphGameCommandKind { ChangeHealth, Win, Lose, ChangeScene, SetVisible, SetHudVisible, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ControlAnimation, SelectAnimation, PlayerSpeed, ApplyImpulse2D, SetOpacity, BreakJoint2D, CreateJoint2D, SetVelocity2D, SetAngularVelocity2D, ApplyAngularImpulse2D, SetPosition2D, SetRotation2D, Translate2D, Rotate2D, SetScale2D, SetLightIntensity, SetAmbientLight, SetMirror, ParticleBurst, SetTint, SetColor3D, SetVisible3D, SetVelocity3D, SetAngularVelocity3D, ApplyImpulse3D, ApplyAngularImpulse3D, SetPosition3D }
 
 /// <summary>Allowlisted sprite playback actions, independent of entity pose, visibility and game pause.</summary>
 public enum GraphAnimationAction { Pause = 0, Resume = 1, Restart = 2 }
@@ -399,6 +399,7 @@ public sealed class GraphInstance
                     case Op.ParticleBurst: commands.Add(new(GraphGameCommandKind.ParticleBurst, Math.Clamp(operand, 0, GraphNodeTypes.MaxParticleBurst), EntityId: instruction.Target)); break;
                     case Op.SetLightIntensity: commands.Add(new(GraphGameCommandKind.SetLightIntensity, Math.Clamp(operand, 0, 100), EntityId: instruction.Target)); break;
                     case Op.SetAmbientLight: commands.Add(new(GraphGameCommandKind.SetAmbientLight, Math.Clamp(operand, 0, 100))); break;
+                    case Op.SetPosition3D: commands.Add(new(GraphGameCommandKind.SetPosition3D,instruction.Value,EntityId:instruction.Target,SecondaryValue:instruction.SecondaryValue,TertiaryValue:instruction.TertiaryValue)); break;
                     case Op.SetVelocity3D: commands.Add(new(GraphGameCommandKind.SetVelocity3D, instruction.Value, EntityId: instruction.Target, SecondaryValue: instruction.SecondaryValue, TertiaryValue: instruction.TertiaryValue)); break;
                     case Op.SetAngularVelocity3D: commands.Add(new(GraphGameCommandKind.SetAngularVelocity3D, instruction.Value, EntityId: instruction.Target, SecondaryValue: instruction.SecondaryValue, TertiaryValue: instruction.TertiaryValue)); break;
                     case Op.ApplyImpulse3D: commands.Add(new(GraphGameCommandKind.ApplyImpulse3D, instruction.Value, EntityId: instruction.Target, SecondaryValue: instruction.SecondaryValue, TertiaryValue: instruction.TertiaryValue)); break;
