@@ -16,6 +16,7 @@ public partial class MainWindow
         _objectClipboard = [];
         _clipboardScene = null;
         _scene3DClipboard.Clear();
+        ClearInspectorTransformClipboard();
         PasteObjectsMenu.IsEnabled = PasteOriginalMenu.IsEnabled = false;
     }
 
