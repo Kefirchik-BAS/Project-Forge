@@ -9,7 +9,9 @@
 namespace forge::physics3d {
 
 using BodyId = std::uint64_t;
+using JointId = std::uint64_t;
 inline constexpr std::size_t max_bodies = 256;
+inline constexpr std::size_t max_distance_joints = 512;
 inline constexpr float fixed_delta = 1.0f / 60.0f;
 
 // Metres, seconds, kilograms. Rotations use a normalized XYZW quaternion in a Y-up frame.
@@ -89,6 +91,21 @@ struct SphereOverlapQuery {
     BodyId ignore{};
 };
 
+// Fixed distance between two body-local centre-of-mass anchors in metres. A positive
+// frequency enables a damped spring; zero frequency and damping are a rigid constraint.
+// The bodies retain their existing collision filter, with no joint-specific collision override.
+struct DistanceJointDescription {
+    BodyId first{}, second{};
+    Vec3 anchor_first{}, anchor_second{};
+    float rest_length{1.0f};
+    float hertz{}, damping_ratio{};
+};
+struct DistanceJointState {
+    BodyId first{}, second{};
+    Vec3 world_anchor_first{}, world_anchor_second{};
+    float rest_length{}, current_length{}, hertz{}, damping_ratio{};
+};
+
 // Independent owner-thread world. No Jolt types cross this boundary.
 // IDs are process-unique, nonzero and never reused. Invalid, foreign and stale IDs are rejected.
 class World final {
@@ -129,6 +146,12 @@ public:
     // Separate non-solid sensor/dynamic pairs; same tick and sleep semantics as contacts.
     // Any live source can query its sensor partners; static solids have none.
     bool sensor_contacts(BodyId id, ContactSet set, std::vector<BodyId>& out) const;
+    // Owned, distinct solid bodies; at least one dynamic. Invalid, stale or foreign IDs fail.
+    // The joint is removed before either body is destroyed. Creation/removal wakes dynamic bodies.
+    [[nodiscard]] JointId create_distance_joint(const DistanceJointDescription& description);
+    bool destroy_joint(JointId id);
+    [[nodiscard]] std::optional<DistanceJointState> distance_joint_state(JointId id) const;
+    [[nodiscard]] std::size_t distance_joint_count() const noexcept;
     // Exactly one 1/60 s solve. A backend failure is sticky: no further states or mutations are published.
     bool step();
 
