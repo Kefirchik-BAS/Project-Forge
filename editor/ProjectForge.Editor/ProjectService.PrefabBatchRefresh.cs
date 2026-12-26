@@ -29,7 +29,7 @@ public sealed partial class ProjectService
         var sources = await ResolvePrefabSourcesAsync(project,
             targets.Select(entity => entity.PrefabInstance!.PrefabId).ToHashSet()).ConfigureAwait(false);
         var rows = targets.Select(entity => new PrefabBatchRefreshRow(entity,
-            PrefabInstanceRules.Refresh(entity, sources[entity.PrefabInstance!.PrefabId].Manifest))).ToArray();
+            ResolvePrefabRefresh(project, PrefabInstanceRules.Refresh(entity, sources[entity.PrefabInstance!.PrefabId].Manifest)))).ToArray();
         var changed = rows.Where(row => row.Changed).ToDictionary(row => row.Before.Id, row => row.Result.Entity);
         var entities = scene.Entities.Select(entity => changed.GetValueOrDefault(entity.Id, entity)).ToArray();
         ValidateLinkedPrefabScene(entities);
