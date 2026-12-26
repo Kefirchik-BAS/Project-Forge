@@ -26,6 +26,22 @@ internal sealed partial class EngineRuntimeService
     private bool _jump3DQueued;
     private readonly Dictionary<Guid,CharacterJumpGrace3D> _characterJumpGrace=new();
 
+    /// <summary>Inspect the selected live controller without consuming input or querying the physical solver.</summary>
+    internal bool TryReadScene3DCharacterJump(Scene3DObjectId id,out CharacterJumpGrace3DStatus status)
+    {
+        status=default;
+        if(_world3D==0||!_scene3DHandles.ContainsKey(id.Value))return false;
+        foreach(var item in _scene3DSnapshot)
+        {
+            if(item.Id!=id.Value||!item.Enabled||item.Character is not { } settings)continue;
+            _characterJumpGrace.TryGetValue(item.Id,out var grace);
+            status=new(settings.JumpBufferMs,settings.CoyoteMs,grace.BufferTicks,grace.CoyoteTicks,
+                _hasFocus&&_jump3DQueued&&settings.JumpSpeed>0);
+            return true;
+        }
+        return false;
+    }
+
     /// <summary>Stage native poses independently of the 2D World, then replace the previous scene atomically.</summary>
     internal void ConfigureScene3D(ScenePrimitive3D[] items, string keys=SceneMovementKeys.Default)
     {

@@ -713,7 +713,12 @@ public partial class MainWindow
                 if(airborne.Velocity.Y<-.5f&&!support.HasHit&&airborne.Position.Y<1.38f)
                 {
                     exampleWorld.SetJumpKey(true);exampleWorld.SetJumpKey(false);
+                    if(!exampleWorld.TryReadScene3DCharacterJump(exampleId,out var queued)||!queued.PressQueued||
+                        queued.BufferMs!=120||queued.CoyoteMs!=100)
+                        throw new Exception("Jump diagnostic did not read queued press");
                     exampleWorld.Step();
+                    if(!exampleWorld.TryReadScene3DCharacterJump(exampleId,out var pending)||pending.PressQueued||pending.BufferTicks<=0)
+                        throw new Exception("Jump diagnostic did not read live buffer");
                     if(!exampleWorld.TryReadScene3DBody(exampleId,out airborne)||airborne.Velocity.Y>0)
                         throw new Exception("Buffered jump launched before support");
                     for(int j=0;j<10;j++)
@@ -727,8 +732,15 @@ public partial class MainWindow
                 exampleWorld.Step();
             }
             if(!buffered)throw new Exception("Buffered press did not launch after actual support");
+            if(!exampleWorld.TryReadScene3DCharacterJump(exampleId,out var consumed)||consumed.BufferTicks!=0||consumed.CoyoteTicks!=0)
+                throw new Exception("Jump diagnostic retained consumed input");
             for(int i=0;i<150&&Support()!=1;i++)exampleWorld.Step();
             if(Support()!=1)throw new Exception("Character lab HUD did not report landing");
+            exampleWorld.SetJumpKey(true);exampleWorld.SetJumpKey(false);exampleWorld.SetPreviewFocus(false);
+            if(!exampleWorld.TryReadScene3DCharacterJump(exampleId,out var cleared)||cleared.PressQueued||cleared.BufferTicks!=0||cleared.CoyoteTicks!=0)
+                throw new Exception("Character jump diagnostic retained focus-lost state");
+            if(exampleWorld.TryReadScene3DCharacterJump(new Scene3DObjectId(Guid.NewGuid()),out _))
+                throw new Exception("Character jump diagnostic accepted an unknown UUID");
         }
         if(EngineRuntimeService.QueryNativeAbiMinor()>=25&&Environment.GetEnvironmentVariable("FORGE_TEST_JOLT")=="1")
         {
@@ -754,6 +766,9 @@ public partial class MainWindow
                 if(!ground.HasHit){left=true;break;}
             }
             if(!left)throw new Exception("Coyote lab did not leave ledge");
+            if(!edgeWorld.TryReadScene3DCharacterJump(walkerId,out var edgeStatus)||edgeStatus.CoyoteTicks<=0||
+                edgeWorld.TryReadScene3DCharacterJump(new Scene3DObjectId(ledge.Id),out _))
+                throw new Exception("Coyote diagnostic or non-character filter");
             edgeWorld.SetMovementKey(3,false);
             edgeWorld.SetJumpKey(true);edgeWorld.SetJumpKey(false);edgeWorld.Step();
             if(!edgeWorld.TryReadScene3DBody(walkerId,out var jumped)||jumped.Velocity.Y<3.5f)
@@ -887,6 +902,19 @@ public partial class MainWindow
                 view.Render(previewRuntime.CaptureSnapshot(),.2);
                 if(Vector3.Distance(cameraCanvas.Camera!.Value.Eye,desired.Eye)>=Vector3.Distance(liveCamera.Eye,desired.Eye))
                     throw new Exception("F5 camera did not converge while target stationary");
+                view.RaiseEvent(new Avalonia.Input.KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Avalonia.Input.Key.F8});
+                var toggle=view.GetVisualDescendants().OfType<CheckBox>().Single(c=>c.Name=="Physics3DContactToggle");
+                var choice=view.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="Physics3DContactBody");
+                var jumpTiming=view.GetVisualDescendants().OfType<TextBlock>().Single(c=>c.Name=="Physics3DCharacterJumpResult");
+                toggle.IsChecked=true;choice.SelectedItem=choice.Items.OfType<ComboBoxItem>().Single(i=>Equals(i.Tag,player.Id));
+                view.Render(previewRuntime.CaptureSnapshot());
+                if(!jumpTiming.IsVisible||jumpTiming.Text!=EditorLocalization.Format("Physics3DCharacterJumpTiming",0,0,0,0,EditorLocalization.Get("Physics3DCharacterJumpNotQueued")))
+                    throw new Exception("F8 selected character timing");
+                choice.SelectedItem=choice.Items.OfType<ComboBoxItem>().Single(i=>Equals(i.Tag,floor.Id));
+                view.Render(previewRuntime.CaptureSnapshot());
+                if(jumpTiming.IsVisible||jumpTiming.Text!="")throw new Exception("F8 stale non-character jump timing");
+                view.RaiseEvent(new Avalonia.Input.KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Avalonia.Input.Key.F8});
+                previewRuntime.SetPreviewFocus(true);
                 previewRuntime.SetJumpKey(true);previewRuntime.SetJumpKey(false);
                 for(int j=0;j<20;j++)previewRuntime.Update(1.0/60);
                 view.Render(previewRuntime.CaptureSnapshot());
@@ -907,6 +935,8 @@ public partial class MainWindow
             try
             {
                 game.Show();
+                if(game.GetVisualDescendants().OfType<TextBlock>().Any(c=>c.Name=="Physics3DCharacterJumpResult"))
+                    throw new Exception("F8 jump timing leaked into standalone game");
                 for(int j=0;j<80&&!game.GetVisualDescendants().OfType<Scene3DCanvas>().Any();j++)await Task.Delay(50);
                 var gameCanvas=game.GetVisualDescendants().OfType<Scene3DCanvas>().Single();
                 game.RaiseEvent(new Avalonia.Input.KeyEventArgs{RoutedEvent=KeyDownEvent,PhysicalKey=Avalonia.Input.PhysicalKey.D});
