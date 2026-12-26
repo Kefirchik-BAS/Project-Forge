@@ -49,6 +49,15 @@ public partial class MainWindow
                 referenced.Add(relative);
             }
         }
+        if(index.RootElement.TryGetProperty("RendererNotices",out var renderer))
+            foreach(var file in renderer.EnumerateArray())
+            {
+                string relative=file.GetProperty("File").GetString()!.Replace('/',Path.DirectorySeparatorChar);
+                if(!notices.Contains(relative)) throw new Exception("Unknown indexed renderer notice");
+                var hash=Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(Path.Combine(target,relative)))).ToLowerInvariant();
+                if(hash!=file.GetProperty("Sha256").GetString()) throw new Exception("Invalid renderer notice hash");
+                referenced.Add(relative);
+            }
         if(!actual.SetEquals(expected) || !referenced.SetEquals(notices))
             throw new Exception("Notice index does not cover the published dependency closure");
     }
