@@ -394,10 +394,71 @@ public partial class MainWindow
         Console.WriteLine("3D contact events: real event-only catch-up at 12 FPS, debug pair, no timer or sleep duplicates PASS");
     }
 
+    /// <summary>Observe mixed solid and sensor pairs at 12 FPS without timers or duplicate transitions.</summary>
+    private static void VerifySensor3DEventCatchUp(DirectoryInfo root)
+    {
+        var ball=new ScenePrimitive3D(Guid.Parse("00000000-0000-0000-0000-000000000001"),"Ball",true,"sphere",new(0,4,0),Vector3.Zero,Vector3.One,0xCC8844);
+        ball=ball with{Body=SceneBody3D.DefaultFor(ball) with{Motion="dynamic",Density=1}};
+        var zone=new ScenePrimitive3D(Guid.Parse("00000000-0000-0000-0000-000000000002"),"Zone",true,"cube",new(0,2,0),Vector3.Zero,new(8,.6f,4),0x9875CF);
+        zone=zone with{Body=SceneBody3D.DefaultFor(zone) with{Sensor=true}};
+        var floor=new ScenePrimitive3D(Guid.Parse("00000000-0000-0000-0000-000000000003"),"Floor",true,"cube",new(0,-.5f,0),Vector3.Zero,new(8,1,8),0x445566);
+        floor=floor with{Body=SceneBody3D.DefaultFor(floor)};
+        var ids=new HashSet<Guid>{floor.Id,ball.Id,zone.Id};
+        var draft=SceneGraphDraft.Create("3D sensor events",[],sceneObjects3D:ids,physicalBodies3D:ids,dynamicBodies3D:new(){ball.Id});
+        var start=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
+        var end=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.End).Id;
+        draft.Remove(draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Message).Id);draft.Connect(start,"out",end);
+        var begins=draft.AddVariable("Sensor begins",0);var ends=draft.AddVariable("Sensor ends",0);
+        var contacts=draft.AddVariable("Solid landing",0);var falsePairs=draft.AddVariable("Wrong pair kind",0);
+        foreach(var (type,variable,target) in new[]{(GraphNodeTypes.SensorEnter3D,begins,zone.Id),(GraphNodeTypes.SensorExit3D,ends,zone.Id),
+            (GraphNodeTypes.ContactEnter3D,contacts,floor.Id),(GraphNodeTypes.ContactEnter3D,falsePairs,zone.Id),(GraphNodeTypes.SensorEnter3D,falsePairs,floor.Id)})
+        {
+            var entry=draft.AddNode(type,40,300);draft.SetProperties(entry,"",ball.Id,0,otherEntity:target);
+            var count=draft.AddNode(GraphNodeTypes.AddInt,300,300);draft.SetProperties(count,"",variable,1);
+            draft.Connect(entry,"out",count);draft.Connect(count,"out",end);
+        }
+        var graph=draft.Compile();
+        using(var absent=EngineRuntimeService.StartScene(root.FullName,[],null,100,SceneMovementKeys.Default,graph:graph))
+        {
+            absent.Update(5.0/60);
+            if(absent.InspectLogic() is not{Error:var fault,Variables:var empty}||fault?.Contains("GRAPH_PHYSICS")!=true||empty.Any(v=>v.Value!=0))
+                throw new Exception("Unavailable 3D trigger dispatched a false event");
+        }
+        bool jolt=Environment.GetEnvironmentVariable("FORGE_TEST_JOLT")=="1"&&EngineRuntimeService.QueryNativeAbiMinor()>=28;
+        EngineRuntimeService world;
+        try{world=EngineRuntimeService.StartScene(root.FullName,[],null,100,SceneMovementKeys.Default,graph:graph,scene3D:[floor,ball,zone]);}
+        catch(NotSupportedException) when(!jolt){Console.WriteLine("3D sensor events: unsupported backend guard PASS");return;}
+        using(world)
+        {
+            if(!jolt||graph.HasTimers||graph.HasKeyBindings||graph.HasUiBindings)throw new Exception("Unexpected trigger backend or timer binding");
+            int Count(Guid variable)=>world.InspectLogic()!.Variables.Single(v=>v.Id==variable).Value;
+            bool observedEnter=false,observedExit=false;
+            for(int i=0;i<72;i++)
+            {
+                world.Update(5.0/60);
+                var debug=world.InspectLogic();
+                if(debug?.Error is not null)throw new Exception(debug.Error);
+                if(debug is{EventType:"GraphSensorEnter3D",EntityId:var first,OtherEntityId:var second})
+                    observedEnter|=first==ball.Id&&second==zone.Id;
+                if(debug is{EventType:"GraphSensorExit3D",EntityId:var a,OtherEntityId:var b})
+                    observedExit|=a==ball.Id&&b==zone.Id;
+            }
+            if(Count(begins)!=1||Count(ends)!=1||Count(contacts)!=1||Count(falsePairs)!=0||!observedEnter||!observedExit)
+                throw new Exception($"3D trigger catch-up lost/duplicated transition or mixed kinds: {Count(begins)}/{Count(ends)}/{Count(contacts)}/{Count(falsePairs)}");
+            if(!world.TryWriteScene3DBody(new Scene3DObjectId(ball.Id),ProjectForge.ManagedRuntime.ScenePhysics3DCommandKind.Velocity,new(0,8,0)))
+                throw new Exception("3D trigger event-only relaunch");
+            for(int i=0;i<72;i++)world.Update(5.0/60);
+            if(Count(begins)!=3||Count(ends)!=3||Count(contacts)!=2||Count(falsePairs)!=0)
+                throw new Exception($"3D trigger event-only re-entry: {Count(begins)}/{Count(ends)}/{Count(contacts)}/{Count(falsePairs)}");
+        }
+        Console.WriteLine("3D trigger events: catch-up at 12 FPS, real repeated crossings, separate snapshot kinds PASS");
+    }
+
     /// <summary>Exercise persistent contact HUD, true transition counts, keyboard/button launch and exact standalone export.</summary>
     private async Task VerifyPersistentContactLabAsync(DirectoryInfo root)
     {
         VerifyContact3DEventCatchUp(root);
+        VerifySensor3DEventCatchUp(root);
         if(!ProjectTemplateChoice.Items.OfType<ComboBoxItem>().Any(item=>item.Name=="Template3DPersistentContactLabOption"))
             throw new Exception("Persistent contact lab missing from start screen");
         var project=await _projectService.Create3DPersistentContactLabAsync(root.FullName,"Постоянные контакты");

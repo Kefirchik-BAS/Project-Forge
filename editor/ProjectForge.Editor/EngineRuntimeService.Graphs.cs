@@ -32,7 +32,7 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphRay3
     private Guid? _logicEventEntity, _logicOtherEntity;
     private GraphContactPair[] _graphContactPairs = [];
     private GraphContactPair[] _graphContactPairs3D = [];
-    private readonly Dictionary<(Guid,Physics3DContactSet),Scene3DObjectId[]> _contactSnapshots3D = new();
+    private readonly Dictionary<(Guid,Physics3DContactSet,bool),Scene3DObjectId[]> _contactSnapshots3D = new();
     private readonly List<(GraphContactPair Pair,bool Entered)> _contactTransitions3D = new();
     private HashSet<GraphContactPair> _activeGraphContacts = [];
     private bool HasGraphContactBindings3D => _logic is not null && _graphContactPairs3D.Length != 0;
@@ -354,10 +354,10 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphRay3
                     if(!graph.HasContactEvent3D(pair,entered))continue;
                     if(!TryResolveScene3DBody(new Scene3DObjectId(pair.Second),out _,out _))
                         throw new GraphDiagnosticException("GRAPH_PHYSICS",graph.GraphId,null,"3D contact event body unavailable.");
-                    var key=(pair.First,set);
+                    var key=(pair.First,set,pair.Sensor);
                     if(!_contactSnapshots3D.TryGetValue(key,out var contacts))
                     {
-                        if(!TryQueryScene3DContacts(new Scene3DObjectId(pair.First),set,out contacts))
+                        if(!(pair.Sensor?TryQueryScene3DSensorContacts(new Scene3DObjectId(pair.First),set,out contacts):TryQueryScene3DContacts(new Scene3DObjectId(pair.First),set,out contacts)))
                             throw new GraphDiagnosticException("GRAPH_PHYSICS",graph.GraphId,null,"3D contact event snapshot unavailable.");
                         _contactSnapshots3D.Add(key,contacts);
                     }
@@ -368,7 +368,7 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphRay3
             {
                 if(GameEnded||PendingScene is not null)return;
                 ApplyLogicResult(graph.ContactChanged3D(pair,entered,_logicBudget,CaptureGraphGameSnapshot()),
-                    entered?"GraphContactEnter3D":"GraphContactExit3D",pair.First,otherEntity:pair.Second);
+                    pair.Sensor?(entered?"GraphSensorEnter3D":"GraphSensorExit3D"):(entered?"GraphContactEnter3D":"GraphContactExit3D"),pair.First,otherEntity:pair.Second);
             }
         }
         catch(GraphDiagnosticException error){StopFaultedLogic(error);}

@@ -516,3 +516,7 @@ VL-19: `forge.animation.select_clip` (v1), Flow in/out, exact UUID properties `e
 ### VL-58 — условие пересечения 3D-триггера
 
 `forge.physics3d.branch_sensor_contact`: два разных включённых физических 3D UUID (`from_3d_id`, `to_3d_id`), `contact_set` 0 Active, 1 Began, 2 Ended; порты true/false. Отдельный native ABI 1.28 провайдер, не IGraphPersistentContact3DReader. Недоступность возвращает GRAPH_PHYSICS и отменяет транзакцию; включённые твёрдые тела без триггера дают false. Начало/конец — непотребляемые снимки последнего fixed tick. Копирование сцены переназначает оба UUID.
+
+### VL-59 — события входа и выхода 3D-триггера
+
+`forge.event.sensor_enter_3d` и `forge.event.sensor_exit_3d` используют два разных физических UUID и отдельный kind в канонической 3D паре. ABI 1.28: события читаются только после каждого реального fixed tick; полный read phase, затем выходы перед входами в стабильном порядке. Снимки по source/set/kind, не смешиваются с solid-контактами или 2D UUID. Недоступная физика создаёт GRAPH_PHYSICS, а не ложный выход.
