@@ -194,6 +194,10 @@
             <Button x:Name="HierarchySelectBranchButton" Content="{DynamicResource HierarchySelectBranch}" IsEnabled="False" Padding="4" HorizontalAlignment="Stretch" Click="OnHierarchySelectBranchClick" ToolTip.Tip="{DynamicResource HierarchySelectBranchHelp}"/>
             <Button x:Name="HierarchyTransformButton" Grid.Column="1" Content="{DynamicResource HierarchyTransformShort}" IsEnabled="False" Padding="4" HorizontalAlignment="Stretch" Click="OnHierarchyTransformClick" ToolTip.Tip="{DynamicResource HierarchyTransformHelp}"/>
           </Grid>
+          <Grid x:Name="HierarchyCollapseActions" ColumnDefinitions="*,*" ColumnSpacing="5" IsVisible="False">
+            <Button x:Name="HierarchyCollapseAllButton" Content="{DynamicResource HierarchyCollapseAll}" IsEnabled="False" Padding="4" HorizontalAlignment="Stretch" Click="OnHierarchyCollapseAllClick"/>
+            <Button x:Name="HierarchyExpandAllButton" Grid.Column="1" Content="{DynamicResource HierarchyExpandAll}" IsEnabled="False" Padding="4" HorizontalAlignment="Stretch" Click="OnHierarchyExpandAllClick"/>
+          </Grid>
           <ListBox x:Name="SceneHierarchyList" SelectionMode="Multiple" Height="176" Background="Transparent" BorderThickness="0" Foreground="#C5D1DE" SelectionChanged="OnHierarchySelectionChanged" />
           </StackPanel></Expander>
           <Border Height="1" Background="#363D50" Margin="0,5" />
