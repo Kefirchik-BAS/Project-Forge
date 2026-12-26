@@ -39,6 +39,14 @@ internal static class VisualLogicSmoke
         }
     }
 
+    /// <summary>Test-only last-step contact provider distinguishing absence from unavailable.</summary>
+    private sealed class LastContact3DReader(bool available,bool contact):IGraphLastContact3DReader
+    {
+        internal GraphLastContact3DQuery Last;
+        public bool TryReadLastContact3D(in GraphLastContact3DQuery query,out bool contacting)
+        {Last=query;contacting=contact;return available;}
+    }
+
     /// <summary>Portable independent spherical overlap provider with bounded count and explicit availability.</summary>
     private sealed class Sphere3DReader(bool available,int count) : IGraphSphere3DReader
     {
@@ -204,6 +212,24 @@ internal static class VisualLogicSmoke
         if (yes3D.Message!="Собрано" || no3D.Message!="Ещё один" || !yes3D.Trace.Contains(ray3D.Id) ||
             hit3D.Calls!=1 || miss3D.Calls!=1 || hit3D.Last!=new GraphRay3DQuery(from,to,2))
             throw new Exception("3D graph hit/miss or mask");
+        var contact3D=Node(GraphNodeTypes.BranchLastContact3D,("from_3d_id",from),("to_3d_id",to));
+        var contactGraph=rayGraph3D with{GraphId=Guid.NewGuid(),Nodes=[start,set,contact3D,win,keep,end],
+            Connections=[Connect(start,"out",set),Connect(set,"out",contact3D),Connect(contact3D,"true",win),
+                Connect(contact3D,"false",keep),Connect(win,"out",end),Connect(keep,"out",end)]};
+        var contactProgram=GraphCompiler.Compile(GraphJson.Parse(GraphJson.Serialize(contactGraph)),sceneObjects3D:rayEntities,physicalBodies3D:rayEntities);
+        foreach(bool contact in new[]{true,false})
+        {
+            var provider=new LastContact3DReader(true,contact);
+            var dispatch=contactProgram.Instantiate().Start(new GraphGameSnapshot(100,0,0){LastContact3DReader=provider});
+            if(dispatch.Message!=(contact?"Собрано":"Ещё один")||provider.Last!=new GraphLastContact3DQuery(from,to))
+                throw new Exception("Last-step contact branch");
+        }
+        var noContactBackend=contactProgram.Instantiate();
+        Reject(()=>noContactBackend.Start(new GraphGameSnapshot(100,0,0){LastContact3DReader=new LastContact3DReader(false,true)}),"GRAPH_PHYSICS");
+        if(noContactBackend.ReadInt(variable)!=10)throw new Exception("Unavailable contact committed variables");
+        Reject(()=>GraphCompiler.Compile(contactGraph,sceneObjects3D:rayEntities,physicalBodies3D:new HashSet<Guid>{from}),"GRAPH_REFERENCE");
+        Reject(()=>GraphCompiler.Compile(contactGraph with{Nodes=contactGraph.Nodes.Select(n=>n.Id==contact3D.Id?n with{Properties=new(n.Properties)
+            {["to_3d_id"]=JsonSerializer.SerializeToElement(from)}}:n).ToArray()}),"GRAPH_REFERENCE");
         var unavailable3D=compiled3D.Instantiate();
         Reject(() => unavailable3D.Start(new GraphGameSnapshot(100,0,0) {RayReader=hitReader}), "GRAPH_PHYSICS");
         Reject(() => unavailable3D.Start(new GraphGameSnapshot(100,0,0) {Ray3DReader=new Ray3DReader(false,true)}), "GRAPH_PHYSICS");

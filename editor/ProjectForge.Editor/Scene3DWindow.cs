@@ -69,6 +69,8 @@ internal sealed class Scene3DWindow : Window
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
         var cube=Button("Scene3DCube","Scene3DAddCube");cube.Click+=(_,_)=>Add("cube");
         var plane=Button("Scene3DPlane","Scene3DAddPlane");plane.Click+=(_,_)=>Add("plane");
+        var sphere=Button("Scene3DSphere","Scene3DAddSphere");sphere.Click+=(_,_)=>Add("sphere");
+        var cylinder=Button("Scene3DCylinder","Scene3DAddCylinder");cylinder.Click+=(_,_)=>Add("cylinder");
         var remove=Button("ButtonDelete","Scene3DDelete");remove.Click+=(_,_)=>RemoveSelected();
         var copy=Button("Scene3DCopy","Scene3DCopy");copy.Click+=(_,_)=>Duplicate();
         var import=Button("Scene3DImportObj","Scene3DImportObj");
@@ -105,7 +107,7 @@ internal sealed class Scene3DWindow : Window
         _undoDraft.Content=T("GraphUndo");_redoDraft.Content=T("GraphRedo");
         ToolTip.SetTip(_undoDraft,T("Scene3DUndoHelp")+" (Ctrl+Z)");
         ToolTip.SetTip(_redoDraft,T("Scene3DRedoHelp")+" (Ctrl+Y)");
-        var buttons=new WrapPanel { Children={cube,plane,import,library,copy,remove,_undoDraft,_redoDraft} };
+        var buttons=new WrapPanel { Children={cube,plane,sphere,cylinder,import,library,copy,remove,_undoDraft,_redoDraft} };
         _enabled.Content=T("CheckEnabled");
         _fields.Children.Add(Label(T("LabelName")));_fields.Children.Add(_name);_fields.Children.Add(_enabled);
         _replaceMesh.Content=T("Scene3DReplaceMesh");
@@ -136,7 +138,7 @@ internal sealed class Scene3DWindow : Window
             _fields.Children.Add(grid);
         }
         _fields.Children.Add(Label(T("Scene3DControlSpeed")));_fields.Children.Add(_controlSpeed);
-        _bodyMode.ItemsSource=new[]{"Scene3DBodyNone","Scene3DBodyStaticBox","Scene3DBodyDynamicBox","Scene3DBodyStaticSphere","Scene3DBodyDynamicSphere"}.Select(T).ToArray();
+        _bodyMode.ItemsSource=new[]{"Scene3DBodyNone","Scene3DBodyStaticBox","Scene3DBodyDynamicBox","Scene3DBodyStaticSphere","Scene3DBodyDynamicSphere","Scene3DBodyStaticCylinder","Scene3DBodyDynamicCylinder"}.Select(T).ToArray();
         _fields.Children.Add(Label(T("Scene3DBody")));_fields.Children.Add(_bodyMode);
         _bodyFields.Children.Add(Label(T("Scene3DBodyHelp")));
         string[] labels=["Scene3DBodyHalfX","Scene3DBodyHalfY","Scene3DBodyHalfZ","Scene3DBodyRadius",
@@ -460,9 +462,9 @@ internal sealed class Scene3DWindow : Window
         if(_draft.Count>=ScenePrimitives3D.Limit||!CommitFields())return;
         var before=CaptureDraft();
         int n=_draft.Count;bool plane=kind=="plane";
-        _draft.Add(new(Guid.NewGuid(),T(plane?"Scene3DPlane":"Scene3DCube")+" "+(n+1),true,kind,
+        _draft.Add(new(Guid.NewGuid(),T(kind switch {"plane"=>"Scene3DPlane","sphere"=>"Scene3DSphere","cylinder"=>"Scene3DCylinder",_=>"Scene3DCube"})+" "+(n+1),true,kind,
             plane?new(0,-.52f,0):new(n%5,0,n/5%5),Vector3.Zero,
-            plane?new(8,1,8):Vector3.One,plane?0x4C647B:0xE89652));
+            plane?new(8,1,8):Vector3.One,kind switch {"plane"=>0x4C647B,"sphere"=>0x6CE1E6,"cylinder"=>0xB8B8FF,_=>0xE89652}));
         if(!ProjectMeshAssets.WithinBudget(_draft,_meshAssets)){_draft.RemoveAt(n);_assetStatus.Text=T("Scene3DMeshBudget");return;}
         RecordDraft(before);RefreshList(n);
     }
@@ -623,7 +625,7 @@ internal sealed class Scene3DWindow : Window
             _rgb.Text=p.Rgb.ToString("X6");
             _controlSpeed.Text=p.ControlSpeed.ToString("G9",CultureInfo.InvariantCulture);
             var b=p.Body??SceneBody3D.DefaultFor(p);
-            _bodyMode.SelectedIndex=p.Body is null?0:b.Shape=="box"?(b.Motion=="static"?1:2):(b.Motion=="static"?3:4);
+            _bodyMode.SelectedIndex=p.Body is null?0:(b.Shape switch {"box"=>1,"sphere"=>3,_=>5})+(b.Motion=="dynamic"?1:0);
             _bodyFields.IsVisible=_bodyMode.SelectedIndex>0;
             float[] body=[b.HalfExtent.X,b.HalfExtent.Y,b.HalfExtent.Z,b.Radius,b.Velocity.X,b.Velocity.Y,b.Velocity.Z,
                 b.Density,b.Friction,b.Restitution,b.GravityFactor,b.AngularVelocity.X,b.AngularVelocity.Y,b.AngularVelocity.Z,b.LinearDamping,b.AngularDamping];
@@ -648,7 +650,7 @@ internal sealed class Scene3DWindow : Window
         {
             var b=new float[16];
             for(int j=0;j<b.Length;j++)valid &= float.TryParse((_bodyNumbers[j].Text??"").Replace(',','.'),NumberStyles.Float,CultureInfo.InvariantCulture,out b[j]);
-            body=new(_bodyMode.SelectedIndex is 1 or 3?"static":"dynamic",_bodyMode.SelectedIndex<=2?"box":"sphere",
+            body=new(_bodyMode.SelectedIndex is 1 or 3 or 5?"static":"dynamic",_bodyMode.SelectedIndex switch {<=2=>"box",<=4=>"sphere",_=>"cylinder"},
                 new(b[0],b[1],b[2]),b[3],new(b[4],b[5],b[6]),b[7],b[8],b[9],b[10],new(b[11],b[12],b[13]),b[14],b[15]);
         }
         var candidate=_draft[i] with { Name=(_name.Text??"").Trim(),Enabled=_enabled.IsChecked==true,
@@ -681,7 +683,7 @@ internal sealed class Scene3DWindow : Window
         _canvas.InvalidateVisual();
     }
 
-    private static string Display(ScenePrimitive3D p)=>(p.Enabled?"":"○ ")+p.Name+" · "+T(p.Kind switch {"cube"=>"Scene3DCube","plane"=>"Scene3DPlane",_=>"Scene3DMesh"})+(p.Body is { } b?" · "+T(b.Motion=="dynamic"?"Scene3DBodyDynamic":"Scene3DBodyStatic"):"");
+    private static string Display(ScenePrimitive3D p)=>(p.Enabled?"":"○ ")+p.Name+" · "+T(p.Kind switch {"cube"=>"Scene3DCube","plane"=>"Scene3DPlane","sphere"=>"Scene3DSphere","cylinder"=>"Scene3DCylinder",_=>"Scene3DMesh"})+(p.Body is { } b?" · "+T(b.Motion=="dynamic"?"Scene3DBodyDynamic":"Scene3DBodyStatic"):"");
     private static string T(string key)=>EditorLocalization.Get(key);
     private static TextBlock Label(string text)=>new() { Text=text,Foreground=new SolidColorBrush(Color.Parse("#B3BAC9")),TextWrapping=TextWrapping.Wrap };
     private static Button Button(string key,string name)=>new() { Content=T(key),Name=name,Margin=new Thickness(0,0,4,4) };
@@ -750,6 +752,8 @@ internal sealed class Scene3DCanvas : Control
     internal SceneBody3DDiagnostic[] BodyDiagnostics { get; set; }=[];
     internal Scene3DSegmentProbe? SegmentProbe {get;set;}
     internal Scene3DSphereProbe? SphereProbe {get;set;}
+    internal Scene3DContactProbe? ContactProbe {get;set;}
+    internal int VisibleContactSegments {get;private set;}
     internal int VisibleSphereSegments {get;private set;}
     internal int VisibleProbeSegments {get;private set;}
     internal int VisibleBodySegments {get;private set;}
@@ -760,7 +764,7 @@ internal sealed class Scene3DCanvas : Control
     public override void Render(DrawingContext context)
     {
         base.Render(context);context.FillRectangle(new SolidColorBrush(Color.Parse("#18202D")),new Rect(Bounds.Size));
-        VisibleBodySegments=0;VisibleVelocitySegments=0;VisibleProbeSegments=0;VisibleSphereSegments=0;VisibleGridSegments=0;
+        VisibleBodySegments=0;VisibleVelocitySegments=0;VisibleProbeSegments=0;VisibleSphereSegments=0;VisibleContactSegments=0;VisibleGridSegments=0;
         if(Bounds.Width<1||Bounds.Height<1||_mesh is null||!_mesh.HasGeometry)return;
         foreach(var t in ProjectFaces())
         {
@@ -775,6 +779,7 @@ internal sealed class Scene3DCanvas : Control
         if(ShowBodies)DrawBodyWire(context);
         if(SegmentProbe is { } probe)DrawSegmentProbe(context,probe);
         if(SphereProbe is { } sphere)DrawSphereProbe(context,sphere);
+        if(ContactProbe is { } contacts)DrawContactProbe(context,contacts);
     }
 
     /// <summary>Draw a bounded world-plane reference grid centered at the selected origin, frozen while a drag is active.</summary>
@@ -863,6 +868,25 @@ internal sealed class Scene3DCanvas : Control
         Draw(Circles(),probe.Hits.Length>0?Brushes.Lime:Brushes.Goldenrod,2);
         var ids=probe.Hits.ToHashSet();
         Draw(_items.Where(p=>ids.Contains(p.Id)).SelectMany(SceneColliderWire3D.Segments),Brushes.Lime,2.4);
+    }
+
+    /// <summary>Highlight the selected body and exact published counterparts in separate colors.</summary>
+    private void DrawContactProbe(DrawingContext context,Scene3DContactProbe probe)
+    {
+        var projection=new SceneProjection3D(ViewCamera(),Bounds.Width,Bounds.Height);
+        var hits=probe.Hits.ToHashSet();
+        void Draw(IEnumerable<ScenePrimitive3D> items,IBrush brush)
+        {
+            var geometry=new StreamGeometry();int count=0;
+            using(var g=geometry.Open())
+                foreach(var (a,b) in items.SelectMany(SceneColliderWire3D.Segments))
+                    if(projection.Segment(a,b) is { } line)
+                    {g.BeginFigure(line.A,false);g.LineTo(line.B);g.EndFigure(false);count++;}
+            if(count>0)context.DrawGeometry(null,new Pen(brush,2.8),geometry);
+            VisibleContactSegments+=count;
+        }
+        Draw(_items.Where(p=>p.Id==probe.Source),Brushes.OrangeRed);
+        Draw(_items.Where(p=>hits.Contains(p.Id)),Brushes.Lime);
     }
 
     /// <summary>Batch clipped static/dynamic outlines and live velocity arrows into three non-interactive paths.</summary>

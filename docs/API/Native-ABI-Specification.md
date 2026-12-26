@@ -11,7 +11,7 @@ ABI предназначен для контролируемого вызова 
 
 ## 2. ABI versioning
 
-- ABI version: MAJOR.MINOR. Current implemented additive surface: 1.21.
+- ABI version: MAJOR.MINOR. Current implemented additive surface: 1.22.
 - Engine Host публикует ABI version при старте.
 - Managed bootstrap запрашивает ApiInfo до любого другого вызова.
 - Несовпадающий MAJOR — отказ загрузки.
@@ -302,3 +302,7 @@ Forge_QueryPhysics3DSegment accepts ForgePhysics3DSegmentQuery (40 bytes; size, 
 ### Native Physics3D last-step contacts (ABI 1.21)
 
 `Forge_GetPhysicsBody3DLastStepContacts(engine, world, entity, buffer, capacity, required_count)` reports sorted unique live counterpart Entity handles from Jolt's last successfully completed solve, for one attached 3D body. No tick or wake is performed. Before the first step, an empty list is successful. Inactive/sleeping pairs may be absent; the solver cache may include speculative contacts. This is neither a geometric overlap nor persistent collision enter/exit state. Destroyed/detached bodies are not published, even prior to the next tick. Capacity is bounded by 256 handles; a null buffer with zero capacity can discover the count, undersize writes only `required_count`, other error paths leave both outputs unchanged. Foreign/stale handles, a missing body, invalid world and failed solver return errors. Builds without Jolt retain the symbol and return `FORGE_UNSUPPORTED`.
+
+### Native Physics3D cylinder (ABI 1.22)
+
+Shape code 3 adds a local Y-axis circular cylinder for both existing attach entrypoints. Only radius and half_y define its pre-scaled dimensions (0.025–10 m each); render scale and unused half_x/half_z do not affect the solver. Existing layouts and entrypoints are unchanged. Jolt uses the convex cylinder for contacts, segment hits and sphere overlap. Disabled builds return FORGE_UNSUPPORTED; clients must require ABI minor 22 before sending code 3.

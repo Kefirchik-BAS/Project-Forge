@@ -221,7 +221,7 @@ public sealed partial class ProjectService
                             try { SceneHud.ValidateBindings(scene, source.Document); }
                             catch (InvalidDataException) { Issue("PI_HUD_BINDING", location, "InspectHudBinding"); }
                             var compiled = GraphCompiler.Compile(source.Document, GraphTriggers(scene), GraphSceneTargets(scene, catalog),
-                                GraphEntities(scene), GraphButtons(scene), GraphHudElements(scene), GraphAnimations(scene), GraphAnimationClips(scene), GraphDynamicBodies(scene), GraphSolidBodies(scene), GraphAngularBodies(scene), GraphTransformTargets(scene), GraphLights(scene), GraphEmitters(scene), GraphObjects3D(scene), GraphDynamicBodies3D(scene));
+                                GraphEntities(scene), GraphButtons(scene), GraphHudElements(scene), GraphAnimations(scene), GraphAnimationClips(scene), GraphDynamicBodies(scene), GraphSolidBodies(scene), GraphAngularBodies(scene), GraphTransformTargets(scene), GraphLights(scene), GraphEmitters(scene), GraphObjects3D(scene), GraphDynamicBodies3D(scene), GraphPhysicalBodies3D(scene));
                             long pcmBytes = 0;
                             foreach (var clip in compiled.AudioAssets)
                             {

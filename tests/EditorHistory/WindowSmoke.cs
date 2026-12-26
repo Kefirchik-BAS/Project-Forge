@@ -4305,6 +4305,7 @@ public partial class MainWindow
         VerifyUpdateArchive(root.FullName);
         VerifyGpuMeshDemo();
         await VerifyScene3DSearchAsync(root);
+        await VerifyScene3DBuiltInShapesAsync(root);
         await VerifyScene3DAuthorAsync(root);
         await VerifyScene3DPhysicsAsync(root);
         await VerifyRay3DGraphAsync(root);
@@ -4315,6 +4316,7 @@ public partial class MainWindow
         await VerifySpeed3DGraphAsync(root);
         await VerifySphere3DGraphAsync(root);
         await VerifySphere3DLabAsync(root);
+        await VerifyContact3DLabAsync(root);
         await VerifyPhysics3DLabAsync(root);
         await VerifyScene3DMotionAsync(root);
         await VerifyScene3DCameraAsync(root);

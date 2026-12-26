@@ -199,7 +199,7 @@ public sealed partial class ProjectService
             graphCopy = graphCopy with
             {
                 GraphId = Guid.NewGuid(),
-                Nodes = graphCopy.Nodes.Select(node => node.NodeTypeId == GraphNodeTypes.BranchRay3D
+                Nodes = graphCopy.Nodes.Select(node => node.NodeTypeId is GraphNodeTypes.BranchRay3D or GraphNodeTypes.BranchLastContact3D
                     ? node with
                     {
                         Properties = new(node.Properties)

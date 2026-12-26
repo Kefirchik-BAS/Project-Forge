@@ -37,6 +37,7 @@ internal sealed partial class RuntimePreviewWindow
         _physicsStats.IsVisible = PhysicsVisible && _physicsButton.IsEnabled;
         RefreshSegmentInspector();
         RefreshSphereInspector();
+        RefreshContactInspector();
     }
 
     /// <summary>Batch all compound collider outlines into one non-interactive visual.</summary>
@@ -59,6 +60,7 @@ internal sealed partial class RuntimePreviewWindow
         }
         RefreshSegmentInspector();
         RefreshSphereInspector();
+        RefreshContactInspector();
         if (!PhysicsVisible) return;
         var layer = new PhysicsLayer
         {

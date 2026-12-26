@@ -88,6 +88,7 @@ internal sealed partial class RuntimePreviewWindow : Window
             throw new InvalidOperationException("Prepared 3D scene differs from the view.");
         ResetSegmentInspector();
         ResetSphereInspector();
+        ResetContactInspector();
         _scene3DAssets = stagedAssets;
         _sceneCamera = _authoredSceneCamera = scene is null ? null : SceneCamera3D.Read(scene);
         _sceneLighting = scene is null ? null : SceneLighting3D.Read(scene);
@@ -273,6 +274,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         footer.Children.Add(_physicsStats);
         BuildSegmentInspector(footer);
         BuildSphereInspector(footer);
+        BuildContactInspector(footer);
         Activated += (_, _) => _runtimeService.SetPreviewFocus(true);
         Deactivated += (_, _) => _runtimeService.SetPreviewFocus(false);
         AddHandler(KeyDownEvent, OnMovementKey, RoutingStrategies.Tunnel);
@@ -292,6 +294,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         RefreshPhysicsButton();
         LocalizeSegmentInspector();
         LocalizeSphereInspector();
+        LocalizeContactInspector();
         RefreshCameraInspection();
         RefreshLogicDebugger(force: true);
         RefreshScriptDebugger(force: true);
@@ -332,7 +335,7 @@ internal sealed partial class RuntimePreviewWindow : Window
     /// <summary>Normalizes keys only inside this window. Physical codes keep WASD working in Russian layout.</summary>
     private void OnMovementKey(object? sender, KeyEventArgs e)
     {
-        if(IsSegmentInput(e)||IsSphereInput(e))return;
+        if(IsSegmentInput(e)||IsSphereInput(e)||IsContactInput(e))return;
         bool down = e.RoutedEvent == KeyDownEvent;
         // Pause/end menus own keyboard navigation; paused movement input must not consume their keys.
         // SetPreviewFocus(false) already clears all held game keys when entering pause.

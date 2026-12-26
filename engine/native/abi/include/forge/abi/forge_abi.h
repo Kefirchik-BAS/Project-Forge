@@ -259,6 +259,8 @@ FORGE_API ForgeResult FORGE_CALL Forge_GetEntityTransform3D(
 /// Only static and dynamic bodies are supported. Calls return FORGE_UNSUPPORTED without Jolt.
 #define FORGE_PHYSICS3D_BOX    ((uint32_t)1)
 #define FORGE_PHYSICS3D_SPHERE ((uint32_t)2)
+/// ABI 1.22: Y-axis cylinder, half_y and radius only.
+#define FORGE_PHYSICS3D_CYLINDER ((uint32_t)3)
 
 typedef struct ForgePhysics3DConfig {
     uint32_t struct_size;
@@ -283,7 +285,7 @@ typedef struct ForgePhysics3DBodyState {
 /// @brief Enables a 60 Hz solver in a 3D World; no implicit bodies are created.
 FORGE_API ForgeResult FORGE_CALL Forge_EnablePhysics3D(
     ForgeEngineHandle engine, ForgeWorldHandle world, const ForgePhysics3DConfig* config);
-/// @brief Attaches one explicit box/sphere to a Transform3D entity in the enabled World.
+/// @brief Attaches one explicit box/sphere/cylinder to a Transform3D entity in the enabled World.
 FORGE_API ForgeResult FORGE_CALL Forge_AttachPhysicsBody3D(
     ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity,
     const ForgePhysics3DBodyDesc* description);

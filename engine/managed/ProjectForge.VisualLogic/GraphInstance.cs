@@ -44,6 +44,16 @@ public interface IGraphRayReader
 /// <summary>Finite segment between scene-local 3D object identities, not 2D entities.</summary>
 public readonly record struct GraphRay3DQuery(Guid From, Guid To, int Mask);
 
+/// <summary>Two authored physical 3D objects, queried against the last completed solver step.</summary>
+public readonly record struct GraphLastContact3DQuery(Guid From,Guid To);
+
+/// <summary>Read completed Jolt solve contacts; not a persistent overlap or enter/exit event.</summary>
+public interface IGraphLastContact3DReader
+{
+    /// <summary>Return true for a completed query and distinguish absence from unavailable backend.</summary>
+    bool TryReadLastContact3D(in GraphLastContact3DQuery query,out bool contacting);
+}
+
 /// <summary>Sphere centred on a live 3D object; attached source collider is ignored by the host.</summary>
 public readonly record struct GraphSphere3DQuery(Guid Center,int RadiusTenths,int Mask);
 
@@ -133,6 +143,7 @@ public readonly record struct GraphGameSnapshot(int Health, int Collected, int G
 
     /// <summary>Optional spherical overlap provider from the scene's live 3D solver.</summary>
     public IGraphSphere3DReader? Sphere3DReader { get; init; }
+    public IGraphLastContact3DReader? LastContact3DReader { get; init; }
 
     /// <summary>Optional world-local area provider; unavailable does not mean empty.</summary>
     public IGraphAreaReader? AreaReader { get; init; }
@@ -432,6 +443,13 @@ public sealed class GraphInstance
                             throw new GraphDiagnosticException("GRAPH_PHYSICS", _graph.GraphId, instruction.Node, "3D segment query unavailable.");
                         index = intersected ? instruction.Next : instruction.FalseNext;
                         continue;
+                    }
+                    case Op.BranchLastContact3D:
+                    {
+                        var query=new GraphLastContact3DQuery(instruction.Target,instruction.SecondaryTarget);
+                        if(game?.LastContact3DReader is not { } reader||!reader.TryReadLastContact3D(in query,out bool contacting))
+                            throw new GraphDiagnosticException("GRAPH_PHYSICS",_graph.GraphId,instruction.Node,"3D last-step contacts unavailable.");
+                        index=contacting?instruction.Next:instruction.FalseNext;continue;
                     }
                     case Op.BranchSphere3D:
                     case Op.ReadSphereCount3D:

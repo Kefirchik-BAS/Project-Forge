@@ -250,7 +250,7 @@ public partial class MainWindow
     /// <summary>Test independent sphere template, real F5 controls, HUD and exported preview.</summary>
     private async Task VerifySphere3DLabAsync(DirectoryInfo root)
     {
-        if(ProjectTemplateChoice.Items.OfType<ComboBoxItem>().LastOrDefault()?.Name!="Template3DSphereLabOption")
+        if(!ProjectTemplateChoice.Items.OfType<ComboBoxItem>().Any(item=>item.Name=="Template3DSphereLabOption"))
             throw new Exception("Sphere lab missing from start screen");
         var project=await _projectService.Create3DSphereLabAsync(root.FullName,"Лаборатория сферической области");
         var other=await _projectService.Create3DSphereLabAsync(root.FullName,"Копия сферической области");

@@ -15,6 +15,7 @@
 #include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
+#include <Jolt/Physics/Collision/Shape/CylinderShape.h>
 
 #include <algorithm>
 #include <atomic>
@@ -111,7 +112,7 @@ bool normalized(Quaternion q) noexcept {
 }
 bool valid(const BodyDescription& d) noexcept {
     if (d.motion!=MotionType::Static && d.motion!=MotionType::Dynamic) return false;
-    if (d.shape!=ShapeType::Box && d.shape!=ShapeType::Sphere) return false;
+    if (d.shape!=ShapeType::Box && d.shape!=ShapeType::Sphere && d.shape!=ShapeType::Cylinder) return false;
     if (!bounded(d.position,100.0f) || !bounded(d.velocity,100.0f) || !normalized(d.rotation) ||
         !positive_range(d.density,0.1f,10000.0f) || !positive_range(d.friction,0.0f,1.0f) ||
         !positive_range(d.restitution,0.0f,1.0f) || !positive_range(d.gravity_factor,0.0f,4.0f)) return false;
@@ -120,6 +121,8 @@ bool valid(const BodyDescription& d) noexcept {
     if (d.motion==MotionType::Static && (d.velocity!=Vec3{} || d.angular_velocity!=Vec3{} ||
         d.linear_damping!=0.05f || d.angular_damping!=0.05f)) return false;
     if (d.shape==ShapeType::Sphere) return positive_range(d.radius,0.025f,10.0f);
+    if (d.shape==ShapeType::Cylinder) return positive_range(d.radius,0.025f,10.0f) &&
+        positive_range(d.half_extent.y,0.025f,10.0f);
     return positive_range(d.half_extent.x,0.025f,10.0f) &&
         positive_range(d.half_extent.y,0.025f,10.0f) && positive_range(d.half_extent.z,0.025f,10.0f);
 }
@@ -190,6 +193,14 @@ BodyId World::create(const BodyDescription& description) {
         const auto half=description.half_extent;
         const float convex=std::min({0.05f,half.x*0.25f,half.y*0.25f,half.z*0.25f});
         JPH::BoxShapeSettings settings(vector(half),convex);
+        settings.mDensity=description.density;
+        auto created=settings.Create();
+        if (created.HasError()) return 0;
+        shape=created.Get();
+    } else if (description.shape==ShapeType::Cylinder) {
+        // Fit the convex margin inside the authored Y half-height and XZ radius.
+        const float convex=std::min({0.05f,description.radius*0.25f,description.half_extent.y*0.25f});
+        JPH::CylinderShapeSettings settings(description.half_extent.y,description.radius,convex);
         settings.mDensity=description.density;
         auto created=settings.Create();
         if (created.HasError()) return 0;

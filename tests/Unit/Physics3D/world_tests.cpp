@@ -194,6 +194,42 @@ int main() {
     require(stopped && stopped->position.x<2.1f && stopped->position.x>1.7f && std::abs(stopped->velocity.x)<0.1f,
         "moving sphere collides with wall, no pass-through");
 
+    // Cylinders use local Y half-height and circular XZ cross-section, not a box approximation.
+    World cylinders({0,0,0});
+    auto cylinder=ground();
+    cylinder.shape=ShapeType::Cylinder; cylinder.position={0,0,0};
+    cylinder.radius=1; cylinder.half_extent={0,2,0};
+    const auto cylinder_id=cylinders.create(cylinder);
+    require(cylinder_id!=0,"static cylinder created");
+    SegmentHit cylinder_hit;
+    require(cylinders.query_segment({{0,3,0},{0,-3,0},1,0},cylinder_hit)&&
+        cylinder_hit.body==cylinder_id&&near(cylinder_hit.point.y,2,0.005f)&&near(cylinder_hit.normal.y,1,0.005f),
+        "cylinder cap hit matches half height");
+    require(cylinders.query_segment({{3,0,0},{0,0,0},1,0},cylinder_hit)&&
+        cylinder_hit.body==cylinder_id&&near(cylinder_hit.point.x,1,0.005f)&&near(cylinder_hit.normal.x,1,0.005f),
+        "cylinder side hit matches radius");
+    require(cylinders.query_segment({{0.9f,3,0.9f},{0.9f,-3,0.9f},1,0},cylinder_hit)&&cylinder_hit.body==0,
+        "cylinder box corner misses");
+    std::vector<BodyId> cylinder_overlap;
+    require(cylinders.query_sphere_overlap({{0,1.9f,0},0.1f,1,0},cylinder_overlap)&&
+        cylinder_overlap==std::vector<BodyId>{cylinder_id},"cylinder cap overlaps");
+    require(cylinders.query_sphere_overlap({{0.9f,0,0.9f},0.1f,1,0},cylinder_overlap)&&
+        cylinder_overlap.empty(),"cylinder curved side excludes box corner");
+    auto invalid_cylinder=cylinder; invalid_cylinder.radius=0;
+    require(cylinders.create(invalid_cylinder)==0,"reject zero cylinder radius");
+    invalid_cylinder=cylinder; invalid_cylinder.half_extent.y=std::numeric_limits<float>::quiet_NaN();
+    require(cylinders.create(invalid_cylinder)==0,"reject nonfinite cylinder height");
+    World cylinder_drop;
+    require(cylinder_drop.create(ground())!=0,"cylinder ground");
+    auto falling_cylinder=cylinder; falling_cylinder.motion=MotionType::Dynamic;
+    falling_cylinder.position={0,5,0};
+    auto falling_cylinder_id=cylinder_drop.create(falling_cylinder);
+    require(falling_cylinder_id!=0,"dynamic cylinder");
+    advance(cylinder_drop,240);
+    const auto cylinder_state=cylinder_drop.state(falling_cylinder_id);
+    require(cylinder_state&&near(cylinder_state->position.y,2,0.08f)&&std::abs(cylinder_state->velocity.y)<0.2f,
+        "dynamic cylinder settles upright on plane");
+
     // Reject invalid descriptions, cross-world and stale handles without altering live bodies.
     auto bad=controlled;bad.half_extent.x=0;
     require(empty.create(bad)==0,"zero half extent");

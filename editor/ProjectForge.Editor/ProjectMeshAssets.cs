@@ -127,7 +127,7 @@ internal static class ProjectMeshAssets
         int count=0;
         foreach(var p in items)
         {
-            count+=p.Kind switch {"cube"=>12,"plane"=>2,"obj" when p.AssetPath is { } path&&assets.TryGetValue(path,out var triangles)=>triangles.Length,_=>0};
+            count+=p.Kind switch {"cube"=>12,"plane"=>2,"sphere"=>SceneBuiltInMeshes.SphereTriangleCount,"cylinder"=>SceneBuiltInMeshes.CylinderTriangleCount,"obj" when p.AssetPath is { } path&&assets.TryGetValue(path,out var triangles)=>triangles.Length,_=>0};
             if(count>MaxSceneTriangles)return false;
         }
         return true;
