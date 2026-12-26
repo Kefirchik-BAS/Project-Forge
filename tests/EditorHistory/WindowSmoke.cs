@@ -3526,6 +3526,15 @@ public partial class MainWindow
         if (appearance.Style(GraphNodeTypes.BranchIntGe).Width != 420 ||
             new GraphWorkspacePreferences.NodeAppearance(1, double.NaN, "unknown").Valid)
             throw new Exception("Graph node appearance validation");
+        var nodeId = Guid.NewGuid();
+        var individual = new GraphWorkspacePreferences
+        {
+            NodeStyles = new() { [GraphNodeTypes.BranchIntGe] = new(420, 260, "rectangle") },
+            NodeOverrides = new() { [nodeId] = new(320, 220) }
+        };
+        if (individual.Style(GraphNodeTypes.BranchIntGe, nodeId).Width != 320 ||
+            individual.Style(GraphNodeTypes.BranchIntGe, Guid.NewGuid()).Width != 420)
+            throw new Exception("Individual graph node size");
         var branchLayout = new GraphWorkspacePreferences
         {
             PortLayouts = new() { [GraphNodeTypes.BranchIntGe] = ["in:top", "false:bottom", "true:bottom"] }

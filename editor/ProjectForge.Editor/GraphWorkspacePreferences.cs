@@ -10,6 +10,7 @@ internal sealed record GraphWorkspacePreferences
     private static readonly string SettingsPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ProjectForge", "graph-workspace.json");
 
+    public Dictionary<Guid, NodeAppearance> NodeOverrides { get; init; } = new();
     public Dictionary<string, NodeAppearance> NodeStyles { get; init; } = new();
 
     internal sealed record NodeAppearance(double Width = 260, double Height = 190, string Shape = "rounded")
@@ -24,6 +25,10 @@ internal sealed record GraphWorkspacePreferences
     internal NodeAppearance Style(string type) =>
         NodeStyles.TryGetValue(type, out var style) && style is { Valid: true } ? style : new();
 
+    /// <summary>Prefer an individual node's presentation over its type default.</summary>
+    internal NodeAppearance Style(string type, Guid id) =>
+        NodeOverrides.TryGetValue(id, out var style) && style is { Valid: true } ? style : Style(type);
+
     public int[] HiddenCategories { get; init; } = [];
     public string[] Favorites { get; init; } = [];
     public Dictionary<string, string[]> PortLayouts { get; init; } = new();
@@ -35,9 +40,10 @@ internal sealed record GraphWorkspacePreferences
         {
             if (!File.Exists(SettingsPath) || new FileInfo(SettingsPath).Length > 65536) return new();
             var value = JsonSerializer.Deserialize<GraphWorkspacePreferences>(File.ReadAllText(SettingsPath));
-            if (value is null || value.HiddenCategories is null || value.Favorites is null || value.PortLayouts is null || value.NodeStyles is null) return new();
+            if (value is null || value.HiddenCategories is null || value.Favorites is null || value.PortLayouts is null || value.NodeStyles is null || value.NodeOverrides is null) return new();
             return value with
             {
+                NodeOverrides = value.NodeOverrides.Where(p => p.Key != Guid.Empty && p.Value is { Valid: true }).ToDictionary(p => p.Key, p => p.Value),
                 NodeStyles = value.NodeStyles.Where(p => SceneGraphDraft.Types.Contains(p.Key) && p.Value is { Valid: true })
                     .ToDictionary(p => p.Key, p => p.Value),
                 HiddenCategories = value.HiddenCategories.Where(n => n is >= 1 and <= 8).Distinct().ToArray(),
