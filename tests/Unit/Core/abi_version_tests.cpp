@@ -34,6 +34,8 @@ bool verify_physics3d(ForgeEngineHandle engine)
         Forge_AttachPhysicsBody3DConstrained(engine,0,0,&capsule,&motion,5)==FORGE_UNSUPPORTED &&
         Forge_AttachPhysicsBody3DFiltered(engine,0,0,&capsule,&motion,5,&filter)==FORGE_UNSUPPORTED &&
         Forge_AttachPhysicsBody3DFiltered(engine,0,0,nullptr,nullptr,0,nullptr)==FORGE_UNSUPPORTED &&
+        Forge_AttachPhysicsSensor3D(engine,0,0,&capsule,&filter)==FORGE_UNSUPPORTED &&
+        Forge_AttachPhysicsSensor3D(engine,0,0,nullptr,nullptr)==FORGE_UNSUPPORTED &&
         Forge_AttachPhysicsBody3D(engine,0,0,&capsule)==FORGE_UNSUPPORTED &&
         Forge_AttachPhysicsBody3DWithMotion(engine,0,0,&capsule,&motion)==FORGE_UNSUPPORTED &&
         Forge_AttachPhysicsBody3D(engine,0,0,&cylinder)==FORGE_UNSUPPORTED &&
@@ -51,6 +53,8 @@ bool verify_physics3d(ForgeEngineHandle engine)
         Forge_OverlapPhysicsSphere3D(engine,0,&overlap,overlap_hits.data(),4,&overlap_count)==FORGE_UNSUPPORTED &&
         Forge_GetPhysicsBody3DLastStepContacts(engine,0,0,overlap_hits.data(),4,&overlap_count)==FORGE_UNSUPPORTED &&
         Forge_GetPhysicsBody3DContacts(engine,0,0,FORGE_CONTACT3D_ACTIVE,overlap_hits.data(),4,&overlap_count)==FORGE_UNSUPPORTED &&
+        Forge_GetPhysicsBody3DSensorContacts(engine,0,0,FORGE_CONTACT3D_ACTIVE,overlap_hits.data(),4,&overlap_count)==FORGE_UNSUPPORTED &&
+        Forge_GetPhysicsBody3DSensorContacts(engine,0,0,99,nullptr,1,nullptr)==FORGE_UNSUPPORTED &&
         overlap_count==77 && overlap_hits[0]==99;
 #else
     ForgeWorldConfig config{sizeof(config),FORGE_WORLD_KIND_3D,1.0/60.0,4,1,0};
@@ -359,6 +363,73 @@ bool verify_physics3d(ForgeEngineHandle engine)
         Forge_GetPhysicsBody3DState(engine,filtered_world,rejected_reverse,&state)!=FORGE_OK||state.position_y>=-1||
         Forge_GetPhysicsBody3DContacts(engine,filtered_world,filtered_floor,FORGE_CONTACT3D_ACTIVE,contact_hits.data(),4,&contact_count)!=FORGE_OK||
         contact_count!=1||contact_hits[0]!=accepted||Forge_DestroyWorld(engine,filtered_world)!=FORGE_OK) return false;
+
+    // ABI 1.28: static sensor acquisition is atomic and never changes solid query semantics.
+    ForgeWorldHandle sensor_world{};ForgeEntityHandle sensor{}, sensor_floor{}, entering{}, masked{};
+    ForgeTransform3D sensor_pose{sizeof(sensor_pose),0,0,2,0,0,0,0,1,1,1};
+    ForgeTransform3D entry_pose{sizeof(entry_pose),0,-2,3.05,0,0,0,0,1,1,1};
+    auto volume_desc=filter_floor_desc;volume_desc.half_y=.3f;
+    auto visitor_desc=filter_body_desc;visitor_desc.motion=FORGE_PHYSICS_DYNAMIC;
+    auto visitor_filter=body_filter;visitor_filter.collision_mask=255;
+    auto masked_filter=visitor_filter;masked_filter.collision_mask=1;
+    if(Forge_CreateWorld(engine,&filter_config,&sensor_world)!=FORGE_OK||
+       Forge_EnablePhysics3D(engine,sensor_world,&gravity)!=FORGE_OK||
+       Forge_CreateEntity3D(engine,sensor_world,nullptr,&sensor_pose,&sensor)!=FORGE_OK||
+       Forge_AttachPhysicsSensor3D(engine,sensor_world,sensor,nullptr,&floor_filter)!=FORGE_INVALID_ARGUMENT||
+       Forge_AttachPhysicsSensor3D(engine,sensor_world,sensor,&volume_desc,nullptr)!=FORGE_INVALID_ARGUMENT||
+       Forge_AttachPhysicsSensor3D(engine,sensor_world,sensor,&volume_desc,&small_filter)!=FORGE_BUFFER_TOO_SMALL||
+       Forge_AttachPhysicsSensor3D(engine,sensor_world,sensor,&volume_desc,&invalid_filter)!=FORGE_INVALID_ARGUMENT||
+       Forge_AttachPhysicsSensor3D(engine,sensor_world,sensor,&volume_desc,&large_mask)!=FORGE_INVALID_ARGUMENT||
+       Forge_AttachPhysicsSensor3D(engine,sensor_world,sensor,&volume_desc,&reserved_filter)!=FORGE_INVALID_ARGUMENT||
+       Forge_AttachPhysicsSensor3D(engine,sensor_world,sensor,&visitor_desc,&floor_filter)!=FORGE_INVALID_ARGUMENT||
+       Forge_GetPhysicsBody3DState(engine,sensor_world,sensor,&state)!=FORGE_NOT_FOUND||
+       Forge_AttachPhysicsSensor3D(engine,sensor_world,sensor,&volume_desc,&floor_filter)!=FORGE_OK||
+       Forge_AttachPhysicsSensor3D(engine,sensor_world,sensor,&volume_desc,&floor_filter)!=FORGE_CONFLICT||
+       Forge_CreateEntity3D(engine,sensor_world,nullptr,&floor_pose,&sensor_floor)!=FORGE_OK||
+       Forge_AttachPhysicsBody3D(engine,sensor_world,sensor_floor,&filter_floor_desc)!=FORGE_OK||
+       Forge_CreateEntity3D(engine,sensor_world,nullptr,&entry_pose,&entering)!=FORGE_OK||
+       Forge_AttachPhysicsBody3DFiltered(engine,sensor_world,entering,&visitor_desc,&rest,0,&visitor_filter)!=FORGE_OK)return false;
+    entry_pose.position_x=2;
+    if(Forge_CreateEntity3D(engine,sensor_world,nullptr,&entry_pose,&masked)!=FORGE_OK||
+       Forge_AttachPhysicsBody3DFiltered(engine,sensor_world,masked,&visitor_desc,&rest,0,&masked_filter)!=FORGE_OK)return false;
+    contact_hits={99,98,97,96};contact_count=77;
+    if(Forge_GetPhysicsBody3DSensorContacts(engine,sensor_world,sensor,3,contact_hits.data(),4,&contact_count)!=FORGE_INVALID_ARGUMENT||
+       Forge_GetPhysicsBody3DSensorContacts(engine,sensor_world,sensor,0,nullptr,1,&contact_count)!=FORGE_INVALID_ARGUMENT||
+       Forge_GetPhysicsBody3DSensorContacts(engine,sensor_world,sensor,0,contact_hits.data(),257,&contact_count)!=FORGE_INVALID_ARGUMENT||
+       Forge_GetPhysicsBody3DSensorContacts(engine,sensor_world,foreign,0,contact_hits.data(),4,&contact_count)!=FORGE_INVALID_HANDLE||
+       contact_count!=77||contact_hits[0]!=99)return false;
+    for(uint32_t mode=0;mode<3;++mode)if(Forge_GetPhysicsBody3DSensorContacts(engine,sensor_world,sensor,mode,nullptr,0,&contact_count)!=FORGE_OK||contact_count!=0)return false;
+    ForgePhysics3DSegmentQuery sensor_ray{sizeof(sensor_ray),1,0,0,3,0,0,-1,0};
+    if(Forge_QueryPhysics3DSegment(engine,sensor_world,&sensor_ray,&segment_hit)!=FORGE_OK||segment_hit.entity!=sensor_floor)return false;
+    ForgePhysics3DGroundQuery sensor_ground{sizeof(sensor_ground),1,entering,.7f,.5f};
+    if(Forge_QueryPhysics3DGround(engine,sensor_world,&sensor_ground,&ground_hit)!=FORGE_OK||ground_hit.hit)return false;
+    unsigned sensor_enters=0,sensor_exits=0;bool sensor_active=false;
+    for(int tick=0;tick<150;++tick) {
+        if(Forge_UpdateWorld(engine,sensor_world,1.0/60.0,&frame)!=FORGE_OK)return false;
+        contact_hits={99,98,97,96};
+        if(Forge_GetPhysicsBody3DSensorContacts(engine,sensor_world,sensor,FORGE_CONTACT3D_BEGAN,contact_hits.data(),4,&contact_count)!=FORGE_OK)return false;
+        if(contact_count) {
+            ++sensor_enters;
+            if(contact_count!=1||contact_hits[0]!=entering||contact_hits[1]!=98||
+               Forge_GetPhysicsBody3DSensorContacts(engine,sensor_world,sensor,FORGE_CONTACT3D_BEGAN,nullptr,0,&contact_count)!=FORGE_BUFFER_TOO_SMALL||contact_count!=1||
+               Forge_GetPhysicsBody3DSensorContacts(engine,sensor_world,entering,FORGE_CONTACT3D_BEGAN,contact_hits.data(),4,&contact_count)!=FORGE_OK||
+               contact_count!=1||contact_hits[0]!=sensor||contact_hits[1]!=98)return false;
+        }
+        if(Forge_GetPhysicsBody3DSensorContacts(engine,sensor_world,sensor,FORGE_CONTACT3D_ACTIVE,contact_hits.data(),4,&contact_count)!=FORGE_OK)return false;
+        if(contact_count){if(contact_count!=1||contact_hits[0]!=entering)return false;sensor_active=true;}
+        if(Forge_GetPhysicsBody3DSensorContacts(engine,sensor_world,sensor,FORGE_CONTACT3D_ENDED,contact_hits.data(),4,&contact_count)!=FORGE_OK)return false;
+        if(contact_count){if(contact_count!=1||contact_hits[0]!=entering)return false;++sensor_exits;}
+        if(Forge_GetPhysicsBody3DContacts(engine,sensor_world,sensor,FORGE_CONTACT3D_ACTIVE,nullptr,0,&contact_count)!=FORGE_OK||contact_count!=0||
+           Forge_GetPhysicsBody3DLastStepContacts(engine,sensor_world,sensor,nullptr,0,&contact_count)!=FORGE_OK||contact_count!=0)return false;
+    }
+    if(sensor_enters!=1||sensor_exits!=1||!sensor_active||
+       Forge_GetPhysicsBody3DState(engine,sensor_world,entering,&state)!=FORGE_OK||std::abs(state.position_y-.5f)>.07f||
+       Forge_GetPhysicsBody3DState(engine,sensor_world,masked,&state)!=FORGE_OK||std::abs(state.position_y-.5f)>.07f||
+       Forge_DetachPhysicsBody3D(engine,sensor_world,sensor)!=FORGE_OK||
+       Forge_GetPhysicsBody3DSensorContacts(engine,sensor_world,sensor,0,contact_hits.data(),4,&contact_count)!=FORGE_NOT_FOUND||
+       Forge_AttachPhysicsBody3D(engine,sensor_world,sensor,&volume_desc)!=FORGE_OK||
+       Forge_GetPhysicsBody3DSensorContacts(engine,sensor_world,sensor,0,nullptr,0,&contact_count)!=FORGE_OK||contact_count!=0||
+       Forge_DestroyWorld(engine,sensor_world)!=FORGE_OK)return false;
 
     // A coordinate overflow faults synchronization without publishing a partial pose.
     ForgeTransform3D edge_pose{sizeof(edge_pose),0,99.9,0,0,0,0,0,1,1,1};
@@ -952,7 +1023,7 @@ int main()
     }
 
     if (version.struct_size != sizeof(ForgeApiVersion) ||
-        version.abi_major != 1 || version.abi_minor != 27 ||
+        version.abi_major != 1 || version.abi_minor != 28 ||
         version.engine_major != 0 || version.engine_minor != 1 || version.engine_patch != 0)
     {
         std::cerr << "Forge_GetApiVersion returned unexpected version fields.\n";

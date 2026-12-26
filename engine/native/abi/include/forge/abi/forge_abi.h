@@ -335,6 +335,11 @@ FORGE_API ForgeResult FORGE_CALL Forge_AttachPhysicsBody3DFiltered(
     ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity,
     const ForgePhysics3DBodyDesc* description, const ForgePhysics3DMotionDesc* motion, uint32_t rotation_locks,
     const ForgePhysics3DFilterDesc* filter);
+/// ABI 1.28: attach a static non-solid sensor volume atomically with an explicit category/mask.
+/// Description must be static; no initial motion or rotation locks. Existing attach APIs remain solid.
+FORGE_API ForgeResult FORGE_CALL Forge_AttachPhysicsSensor3D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity,
+    const ForgePhysics3DBodyDesc* description, const ForgePhysics3DFilterDesc* filter);
 /// @brief Replaces a dynamic body's world-space angular velocity (radians/s).
 FORGE_API ForgeResult FORGE_CALL Forge_SetPhysicsBody3DAngularVelocity(
     ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity, float x, float y, float z);
@@ -410,6 +415,12 @@ typedef enum ForgePhysics3DContactSet {
     FORGE_CONTACT3D_ENDED = 2
 } ForgePhysics3DContactSet;
 FORGE_API ForgeResult FORGE_CALL Forge_GetPhysicsBody3DContacts(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity, uint32_t contact_set,
+    ForgeEntityHandle* buffer, uint32_t capacity, uint32_t* required_count);
+
+/// ABI 1.28: non-solid sensor pairs using the same Active/Began/Ended and capacity contract.
+/// Either attached participant is a valid source. Solid contacts and spatial queries exclude sensors.
+FORGE_API ForgeResult FORGE_CALL Forge_GetPhysicsBody3DSensorContacts(
     ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity, uint32_t contact_set,
     ForgeEntityHandle* buffer, uint32_t capacity, uint32_t* required_count);
 
