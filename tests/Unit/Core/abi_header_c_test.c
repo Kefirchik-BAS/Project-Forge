@@ -111,6 +111,8 @@ int main(void)
     _Static_assert(offsetof(ForgePhysics3DSphereQuery, center_x)==16, "Physics3D sphere center offset");
     _Static_assert(sizeof(ForgePhysics3DSegmentQuery)==40, "Physics3D query ABI");
     _Static_assert(sizeof(ForgePhysics3DSegmentHit)==48, "Physics3D hit ABI");
+    _Static_assert(sizeof(ForgePhysics3DGroundQuery)==24, "Physics3D ground query ABI");
+    _Static_assert(sizeof(ForgePhysics3DGroundHit)==48, "Physics3D ground hit ABI");
     ForgeApiVersion version = {0};
     version.struct_size = (uint32_t)sizeof(version);
     if (Forge_GetApiVersion(&version) != FORGE_OK)
@@ -118,7 +120,7 @@ int main(void)
         return 1;
     }
 
-    if (version.abi_major != 1 || version.abi_minor != 24 ||
+    if (version.abi_major != 1 || version.abi_minor != 25 ||
         version.engine_major != 0 || version.engine_minor != 1 || version.engine_patch != 0)
     {
         return 2;

@@ -19,6 +19,8 @@ int main()
     static_assert(sizeof(ForgePhysics3DSphereQuery)==32 && offsetof(ForgePhysics3DSphereQuery,center_x)==16);
     static_assert(sizeof(ForgePhysics3DSegmentQuery)==40 && offsetof(ForgePhysics3DSegmentQuery,start_x)==16);
     static_assert(sizeof(ForgePhysics3DSegmentHit)==48 && offsetof(ForgePhysics3DSegmentHit,fraction)==16);
+    static_assert(sizeof(ForgePhysics3DGroundQuery)==24 && offsetof(ForgePhysics3DGroundQuery,distance)==16);
+    static_assert(sizeof(ForgePhysics3DGroundHit)==48 && offsetof(ForgePhysics3DGroundHit,fraction)==16);
     static_assert(offsetof(ForgePhysics3DBodyState, rotation_w)==32);
     static_assert(offsetof(ForgePhysics3DBodyState, angular_velocity_x)==48);
     static_assert(sizeof(ForgeUuid) == 16 && alignof(ForgeUuid) == 1);

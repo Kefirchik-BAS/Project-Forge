@@ -32,6 +32,10 @@ public interface IWorld
     /// </summary>
     bool TryRaycast3D(in Raycast3DQuery query, out Raycast3DHit hit) { hit = default; return false; }
 
+    /// <summary>Read the current collider's nearest downward support on ABI 1.25+.
+    /// True includes a completed miss; false is unsupported or invalid. No simulation step is taken.</summary>
+    bool TryProbeGround3D(in GroundProbe3DQuery query,out GroundProbe3DHit hit) {hit=default;return false;}
+
     /// <summary>Reads all live 3D colliders overlapping the sphere (including sleeping bodies).
     /// True means complete, including an empty result. False with requiredCount greater than the span length
     /// means retry with more space; other failures keep count zero. No failure writes the destination.

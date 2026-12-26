@@ -21,13 +21,16 @@ bool verify_physics3d(ForgeEngineHandle engine)
     ForgePhysics3DSegmentQuery segment{sizeof(segment),3,0,0,8,0,0,-2,0};
     ForgePhysics3DSphereQuery overlap{sizeof(overlap),3,0,0,2,0,3};
     std::array<ForgeEntityHandle,4> overlap_hits{99,98,97,96};uint32_t overlap_count=77;
+    ForgePhysics3DGroundQuery ground_query{sizeof(ground_query),1,0,.1f,.5f};
+    ForgePhysics3DGroundHit ground_hit{};ground_hit.struct_size=sizeof(ground_hit);ground_hit.entity=123;
     ForgePhysics3DSegmentHit segment_hit{};segment_hit.struct_size=sizeof(segment_hit);
     ForgePhysics3DBodyState state{};
     state.struct_size=sizeof(state);
 #if !defined(FORGE_EXPECT_JOLT)
     auto cylinder=box; cylinder.shape=FORGE_PHYSICS3D_CYLINDER;
     auto capsule=box;capsule.shape=FORGE_PHYSICS3D_CAPSULE;
-    return Forge_AttachPhysicsBody3DConstrained(engine,0,0,&capsule,&motion,5)==FORGE_UNSUPPORTED &&
+    return Forge_QueryPhysics3DGround(engine,0,&ground_query,&ground_hit)==FORGE_UNSUPPORTED && ground_hit.entity==123 &&
+        Forge_AttachPhysicsBody3DConstrained(engine,0,0,&capsule,&motion,5)==FORGE_UNSUPPORTED &&
         Forge_AttachPhysicsBody3D(engine,0,0,&capsule)==FORGE_UNSUPPORTED &&
         Forge_AttachPhysicsBody3DWithMotion(engine,0,0,&capsule,&motion)==FORGE_UNSUPPORTED &&
         Forge_AttachPhysicsBody3D(engine,0,0,&cylinder)==FORGE_UNSUPPORTED &&
@@ -249,6 +252,26 @@ bool verify_physics3d(ForgeEngineHandle engine)
         Forge_GetPhysicsBody3DState(engine,world,cylinder_entity,&state)!=FORGE_OK ||
         std::abs(state.angular_velocity_x)>.001f || std::abs(state.angular_velocity_z)>.001f || std::abs(state.angular_velocity_y-2)>.001f ||
         Forge_DetachPhysicsBody3D(engine,world,cylinder_entity)!=FORGE_OK) return false;
+    // Actual volume sweep and explicit ABI errors, with live ECS identity and no partial writes.
+    ForgeEntityHandle probe{};
+    ForgeTransform3D probe_pose{sizeof(probe_pose),0,3,1.05,0,0,0,0,1,1,1};
+    auto probe_desc=capsule;probe_desc.radius=.5f;probe_desc.half_y=.5f;
+    if(Forge_CreateEntity3D(engine,world,nullptr,&probe_pose,&probe)!=FORGE_OK||
+        Forge_AttachPhysicsBody3DConstrained(engine,world,probe,&probe_desc,&motion,xz)!=FORGE_OK) return false;
+    ground_query.source_entity=probe;
+    if(Forge_QueryPhysics3DGround(engine,world,&ground_query,&ground_hit)!=FORGE_OK||ground_hit.hit!=1||
+        ground_hit.entity!=floor||std::abs(ground_hit.fraction-.5f)>.04f||std::abs(ground_hit.normal_y-1)>.005f||
+        std::abs(ground_hit.point_y)>.005f) return false;
+    ground_query.source_entity=foreign;
+    if(Forge_QueryPhysics3DGround(engine,world,&ground_query,&ground_hit)!=FORGE_INVALID_HANDLE||ground_hit.entity!=floor) return false;
+    ground_query.source_entity=probe;ground_query.distance=0;
+    if(Forge_QueryPhysics3DGround(engine,world,&ground_query,&ground_hit)!=FORGE_INVALID_ARGUMENT||ground_hit.entity!=floor) return false;
+    ground_query.distance=.02f;
+    if(Forge_QueryPhysics3DGround(engine,world,&ground_query,&ground_hit)!=FORGE_OK||ground_hit.hit||ground_hit.entity||
+        ground_hit.fraction!=1||ground_hit.normal_y!=0||ground_hit.point_y!=0) return false;
+    ground_hit.struct_size=1;
+    if(Forge_QueryPhysics3DGround(engine,world,&ground_query,&ground_hit)!=FORGE_BUFFER_TOO_SMALL||ground_hit.fraction!=1||
+        Forge_DestroyEntity(engine,world,probe)!=FORGE_OK) return false;
     const auto previous=state;state.struct_size=1;
     if (Forge_GetPhysicsBody3DState(engine,world,sphere,&state)!=FORGE_BUFFER_TOO_SMALL || state.position_y!=previous.position_y)
         return false;
@@ -845,7 +868,7 @@ int main()
     }
 
     if (version.struct_size != sizeof(ForgeApiVersion) ||
-        version.abi_major != 1 || version.abi_minor != 24 ||
+        version.abi_major != 1 || version.abi_minor != 25 ||
         version.engine_major != 0 || version.engine_minor != 1 || version.engine_patch != 0)
     {
         std::cerr << "Forge_GetApiVersion returned unexpected version fields.\n";

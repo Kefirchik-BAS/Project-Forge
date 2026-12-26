@@ -12,6 +12,7 @@
 #include <Jolt/Physics/Collision/CastResult.h>
 #include <Jolt/Physics/Collision/CollideShape.h>
 #include <Jolt/Physics/Collision/RayCast.h>
+#include <Jolt/Physics/Collision/ShapeCast.h>
 #include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
@@ -352,6 +353,54 @@ bool World::query_segment(const SegmentQuery& query, SegmentHit& out) const {
             result.normal=from_vector(lock.GetBody().GetWorldSpaceSurfaceNormal(best->mSubShapeID2,point));
             if (!finite(result.normal)) return false;
         }
+    }
+    out=result;
+    return true;
+}
+// Sweep the source collider, not a ray at its centre or a visual bounding box.
+bool World::query_ground(const GroundQuery& query, GroundHit& out) const {
+    if (!impl_->healthy || !positive_range(query.distance,.005f,2.0f) ||
+        !positive_range(query.min_normal_y,.05f,1.0f) || query.mask==0 || (query.mask&~3U)!=0) return false;
+    const auto source=impl_->bodies.find(query.source);
+    if (source==impl_->bodies.end()) return false;
+    const auto& api=impl_->system.GetBodyInterface();
+    const auto shape=api.GetShape(source->second.backend);
+    if (!shape) return false;
+    const auto start=api.GetCenterOfMassTransform(source->second.backend);
+    const auto origin=start.GetTranslation();
+    const JPH::RShapeCast cast(shape.GetPtr(),JPH::Vec3::sOne(),start,{0,-query.distance,0});
+    class LayerFilter final : public JPH::ObjectLayerFilter {
+    public:
+        explicit LayerFilter(std::uint32_t bits):mask(bits) {}
+        bool ShouldCollide(JPH::ObjectLayer layer) const override {
+            return layer<=dynamic_layer && (mask&(layer==static_layer?1U:2U))!=0;
+        }
+    private:
+        std::uint32_t mask;
+    } layers(query.mask);
+    const JPH::IgnoreSingleBodyFilter ignored(source->second.backend);
+    JPH::ShapeCastSettings settings;
+    settings.mUseShrunkenShapeAndConvexRadius=true;
+    settings.mReturnDeepestPoint=true; // existing ground contact can be reported at fraction zero
+    JPH::AllHitCollisionCollector<JPH::CastShapeCollector> collector;
+    collector.mHits.reserve(max_bodies);
+    impl_->system.GetNarrowPhaseQuery().CastShape(cast,settings,origin,collector,{},layers,ignored);
+    GroundHit result;
+    for (const auto& hit:collector.mHits) {
+        if (!std::isfinite(hit.mFraction) || hit.mFraction<0 || hit.mFraction>1) continue;
+        // The penetration axis points from cast shape to counterpart. Negate it for ground normal.
+        const auto axis=hit.mPenetrationAxis;
+        if (!std::isfinite(axis.LengthSq()) || axis.LengthSq()<1e-12f) continue;
+        const auto normal=from_vector(-axis.Normalized());
+        if (!finite(normal) || normal.y<query.min_normal_y) continue;
+        const auto entry=std::find_if(impl_->bodies.begin(),impl_->bodies.end(),
+            [&hit](const auto& item){return item.second.backend==hit.mBodyID2;});
+        if (entry==impl_->bodies.end() || entry==source) return false;
+        const auto point=from_position(origin+hit.mContactPointOn2);
+        if (!finite(point)) return false;
+        if (!result.body || hit.mFraction<result.fraction ||
+            (hit.mFraction==result.fraction && entry->first<result.body))
+            result={entry->first,hit.mFraction,point,normal};
     }
     out=result;
     return true;

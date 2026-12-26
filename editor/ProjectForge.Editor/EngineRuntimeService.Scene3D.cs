@@ -234,6 +234,32 @@ internal sealed partial class EngineRuntimeService
         return true;
     }
 
+    /// <summary>Read one actual collider sweep from ABI 1.25, resolving only live scene-local counterparts.</summary>
+    internal bool TryQueryScene3DGround(in GroundProbe3DQuery query,out GroundProbe3DHit hit)
+    {
+        ThrowIfDisposed();hit=default;
+        if(_world3D==0||NativeAbiMinor()<25||!query.IsValid||
+            !TryResolveScene3DBody(query.Source,out ulong source,out _))return false;
+        var native=new ForgeAbiPhysics3DGroundQuery
+        {
+            StructSize=(uint)Marshal.SizeOf<ForgeAbiPhysics3DGroundQuery>(),Mask=(uint)query.Mask,
+            SourceEntity=source,Distance=query.Distance,MinNormalY=query.MinNormalY
+        };
+        var result=new ForgeAbiPhysics3DGroundHit{StructSize=(uint)Marshal.SizeOf<ForgeAbiPhysics3DGroundHit>()};
+        if(ForgeNative.QueryPhysics3DGround(_engine,_world3D,ref native,ref result)!=0||
+            result.StructSize!=Marshal.SizeOf<ForgeAbiPhysics3DGroundHit>()||result.Hit>1||result.Reserved!=0)return false;
+        var point=new Vector3(result.PointX,result.PointY,result.PointZ);
+        var normal=new Vector3(result.NormalX,result.NormalY,result.NormalZ);
+        if(result.Hit==0)return result.Entity==0&&result.Fraction==1&&point==Vector3.Zero&&normal==Vector3.Zero;
+        if(result.Entity==source||result.Entity==0)return false;
+        var bound=new Scene3DObjectId(_scene3DHandles.FirstOrDefault(pair=>pair.Value==result.Entity).Key);
+        if(!TryResolveScene3DBody(bound,out ulong live,out var body)||live!=result.Entity||
+            (native.Mask&(body.Motion=="dynamic"?2u:1u))==0)return false;
+        var sample=new GroundProbe3DHit(true,bound,result.Fraction,point,normal);
+        if(!sample.IsValidFor(in query))return false;
+        hit=sample;return true;
+    }
+
     /// <summary>Capture one complete ABI 1.20 sphere query; resolve and validate every live 3D handle.</summary>
     internal unsafe bool TryQueryScene3DSphere(in SphereOverlap3DQuery query,out Scene3DObjectId[] objects)
     {
@@ -542,4 +568,30 @@ internal static partial class ForgeNative
     [UnmanagedCallConv(CallConvs=new[]{typeof(CallConvCdecl)})]
     internal static partial uint GetPhysicsBody3DLastStepContacts(ulong engine,ulong world,ulong entity,
         IntPtr buffer,uint capacity,out uint requiredCount);
+}
+
+/// <summary>ABI 1.25 bounded downward cast of a live attached body (24 bytes).</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct ForgeAbiPhysics3DGroundQuery
+{
+    internal uint StructSize,Mask;
+    internal ulong SourceEntity;
+    internal float Distance,MinNormalY;
+}
+
+/// <summary>ABI 1.25 support result (48 bytes).</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct ForgeAbiPhysics3DGroundHit
+{
+    internal uint StructSize,Hit;
+    internal ulong Entity;
+    internal float Fraction,PointX,PointY,PointZ,NormalX,NormalY,NormalZ;
+    internal uint Reserved;
+}
+internal static partial class ForgeNative
+{
+    /// <summary>Read actual supporting collider geometry without stepping the world.</summary>
+    [LibraryImport("forge_abi",EntryPoint="Forge_QueryPhysics3DGround")]
+    [UnmanagedCallConv(CallConvs=new[]{typeof(CallConvCdecl)})]
+    internal static partial uint QueryPhysics3DGround(ulong engine,ulong world,ref ForgeAbiPhysics3DGroundQuery query,ref ForgeAbiPhysics3DGroundHit hit);
 }

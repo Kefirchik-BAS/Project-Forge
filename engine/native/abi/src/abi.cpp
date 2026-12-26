@@ -225,7 +225,7 @@ extern "C" ForgeResult FORGE_CALL Forge_GetApiVersion(ForgeApiVersion* out_versi
     const ForgeApiVersion version{
         static_cast<std::uint32_t>(sizeof(ForgeApiVersion)),
         1,
-        24,
+        25,
         FORGE_ENGINE_VERSION_MAJOR,
         FORGE_ENGINE_VERSION_MINOR,
         FORGE_ENGINE_VERSION_PATCH
@@ -1631,6 +1631,34 @@ extern "C" ForgeResult FORGE_CALL Forge_QueryPhysics3DSegment(
                 if (binding.second==hit.body) { entity=binding.first; break; }
             if (!entity || !target.entities.contains(entity) || !target.world->is_alive(target.entities.at(entity)))
                 return physics3d_error(FORGE_INVALID_STATE,"Physics3D: segment hit binding unavailable.");
+        }
+        *out_hit={sizeof(*out_hit),entity?1U:0U,entity,hit.fraction,
+            hit.point.x,hit.point.y,hit.point.z,hit.normal.x,hit.normal.y,hit.normal.z,0};
+        return FORGE_OK;
+    });
+#else
+    return unsupported_physics3d(engine,world,query,out_hit);
+#endif
+}
+
+extern "C" ForgeResult FORGE_CALL Forge_QueryPhysics3DGround(
+    ForgeEngineHandle engine, ForgeWorldHandle world, const ForgePhysics3DGroundQuery* query,
+    ForgePhysics3DGroundHit* out_hit) {
+#if defined(FORGE_PHYSICS_HAS_JOLT)
+    if (!query || !out_hit) return physics3d_error(FORGE_INVALID_ARGUMENT,"Physics3D: ground query or output is null.");
+    if (query->struct_size<sizeof(*query) || out_hit->struct_size<sizeof(*out_hit))
+        return physics3d_error(FORGE_BUFFER_TOO_SMALL,"Physics3D: ground query or output undersized.");
+    return with_physics3d_body(engine,world,query->source_entity,[&](WorldSession& target,forge::physics3d::BodyId source) {
+        forge::physics3d::GroundHit hit{};
+        if (!target.physics3d->query_ground({source,query->distance,query->min_normal_y,query->mask},hit))
+            return physics3d_error(FORGE_INVALID_ARGUMENT,"Physics3D: invalid ground query.");
+        ForgeEntityHandle entity{};
+        if (hit.body) {
+            for (const auto& binding:target.physics3d_bodies)
+                if (binding.second==hit.body) {entity=binding.first;break;}
+            if (!entity || entity==query->source_entity || !target.entities.contains(entity) ||
+                !target.world->is_alive(target.entities.at(entity)))
+                return physics3d_error(FORGE_INVALID_STATE,"Physics3D: ground hit binding unavailable.");
         }
         *out_hit={sizeof(*out_hit),entity?1U:0U,entity,hit.fraction,
             hit.point.x,hit.point.y,hit.point.z,hit.normal.x,hit.normal.y,hit.normal.z,0};
