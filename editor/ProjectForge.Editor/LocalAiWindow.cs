@@ -29,12 +29,12 @@ internal sealed class LocalAiWindow : Window
     private readonly TextBox _answer=new(){Name="LocalAiAnswer",IsReadOnly=true,AcceptsReturn=true,TextWrapping=TextWrapping.Wrap,MinHeight=100};
     private readonly TextBlock _status=new(){Name="LocalAiStatus",TextWrapping=TextWrapping.Wrap};
     private readonly TextBlock _budget=new(){Name="LocalAiQuestionBudget"};
-    private readonly Button _connect=new(){Name="LocalAiConnect"},_send=new(){Name="LocalAiSend"},_cancel=new(){Name="LocalAiCancel"};
+    private readonly Button _connect=new(){Name="LocalAiConnect"},_send=new(){Name="LocalAiSend"},_cancel=new(){Name="LocalAiCancel"},_move=new(){Name="LocalAiMoveDraft"};
     private LocalAiModel? _model;
     private LocalAiProvider _selectedProvider=LocalAiProvider.LlamaCpp;
     private LocalAiContext? _context;
     private CancellationTokenSource? _active;
-    private bool _closed,_disposed;
+    private bool _closed,_disposed,_draftDisplayed;
 
     /// <summary>Present explicit connection, context preview, question, plain-text answer and cancellation controls.</summary>
     internal LocalAiWindow(ForgeSceneManifest scene,LocalAiClient client,Guid? selected2D=null,
@@ -51,14 +51,15 @@ internal sealed class LocalAiWindow : Window
         catch(InvalidDataException){_focus.ItemsSource=new object[]{T("LocalAiNoFocus")};}
         _focus.SelectedIndex=0;
         ToolTip.SetTip(_focus,T("LocalAiFocusHelp"));
-        _connect.Content=T("LocalAiConnect");_send.Content=T("LocalAiSend");_cancel.Content=T("LocalAiCancel");
+        _connect.Content=T("LocalAiConnect");_send.Content=T("LocalAiSend");_cancel.Content=T("LocalAiCancel");_move.Content=T("LocalAiMoveDraft");
+        ToolTip.SetTip(_move,T("LocalAiMoveDraftHelp"));_move.IsVisible=graphSnapshot is null;
         _question.PlaceholderText=T("LocalAiQuestionHint");
         var close=new Button {Name="LocalAiClose",Content=T("InspectClose")};
         var toolbar=new WrapPanel {Children={_provider,Label("127.0.0.1 :"),_port,_connect,_cancel,close}};
         var contextOptions=new WrapPanel {Children={_contextEnabled,_labels,_graphEnabled,Label(T("LocalAiFocusLabel")),_focus}};
         var heading=new StackPanel {Spacing=7,Children={
             Label(T("LocalAiHelp")),toolbar,new WrapPanel{Children={Label(T("LocalAiSelectModel")),_models,_modelLabel}},contextOptions,Label(T("LocalAiPreviewLabel")),_preview,
-            new WrapPanel{Children={Label(T("LocalAiQuestionLabel")),_budget}},_question,new WrapPanel{Children={_send,_status}},Label(T("LocalAiAnswerLabel"))}};
+            new WrapPanel{Children={Label(T("LocalAiQuestionLabel")),_budget}},_question,new WrapPanel{Children={_send,_move,_status}},Label(T("LocalAiAnswerLabel"))}};
         var body=new DockPanel{Margin=new Thickness(14),LastChildFill=true};
         DockPanel.SetDock(heading,Dock.Top);body.Children.Add(heading);body.Children.Add(_answer);
         Content=body;
@@ -90,6 +91,7 @@ internal sealed class LocalAiWindow : Window
         _graphEnabled.IsCheckedChanged+=(_,_)=>RefreshContext();
         _connect.Click+=async(_,_)=>await ConnectAsync();
         _send.Click+=async(_,_)=>await AskAsync();
+        _move.Click+=async(_,_)=>await AskAsync(moveDraft:true);
         _cancel.Click+=(_,_)=>{if(_active is { } active){_cancel.IsEnabled=false;active.Cancel();}};
         close.Click+=(_,_)=>Close();
         Closed+=(_,_)=>{_closed=true;if(_active is { } active)active.Cancel();else DisposeClient();};
@@ -100,6 +102,7 @@ internal sealed class LocalAiWindow : Window
     /// <summary>Use the document snapshot already displayed in the editor; only the exact preview can be included.</summary>
     private void RefreshContext()
     {
+        if(_draftDisplayed){_draftDisplayed=false;_answer.Text="";_status.Text=T("LocalAiIdle");}
         _context=null;
         if(_contextEnabled.IsChecked==true)
         {
@@ -127,6 +130,7 @@ internal sealed class LocalAiWindow : Window
         _connect.IsEnabled=idle&&ReadPort(out _);
         _send.IsEnabled=idle&&ReadPort(out int port)&&_model?.Port==port&&
             _model.Provider==_selectedProvider&&LocalAiClient.IsQuestionValid(_question.Text)&&(_contextEnabled.IsChecked!=true||_context is not null);
+        _move.IsEnabled=_send.IsEnabled&&_graphSnapshot is null&&LocalAiMoveDraft.TryOrigin(_context,out _,out _);
         _cancel.IsEnabled=!idle&&!_closed&&_active?.IsCancellationRequested==false;
     }
 
@@ -160,22 +164,35 @@ internal sealed class LocalAiWindow : Window
         finally{End(active);}
     }
 
-    /// <summary>Send one standalone question and the displayed optional scene snapshot; reply is never interpreted as an action.</summary>
-    private async Task AskAsync()
+    /// <summary>Send one standalone question and the displayed optional scene snapshot; a movement draft is validated for preview only, never executed.</summary>
+    private async Task AskAsync(bool moveDraft=false)
     {
         if(_closed||_active is not null||_model is not { } model||!ReadPort(out int port)||model.Port!=port||model.Provider!=_selectedProvider||
             !LocalAiClient.IsQuestionValid(_question.Text)||(_contextEnabled.IsChecked==true&&_context is null))return;
         var question=_question.Text!;var context=_contextEnabled.IsChecked==true?_context:null;
-        _answer.Text="";
+        if(moveDraft&&(_graphSnapshot is not null||!LocalAiMoveDraft.TryOrigin(context,out _,out _)))return;
+        _answer.Text="";_draftDisplayed=false;
         var active=Begin("LocalAiThinking");
         try
         {
-            var reply=await _client.AskAsync(model,question,context,active.Token);
+            var reply=await _client.AskAsync(model,question,context,active.Token,moveDraft);
             active.Token.ThrowIfCancellationRequested();
             if(!_closed)
             {
-                _answer.Text=reply.Text;
-                _status.Text=T(reply.Truncated?"LocalAiTruncated":"LocalAiAnswered");
+                if(moveDraft)
+                {
+                    if(LocalAiMoveDraft.TryParse(reply,context,out var draft))
+                    {
+                        _answer.Text=EditorLocalization.Format("LocalAiMoveDraftPreview",draft.BeforeX,draft.BeforeY,draft.X,draft.Y);
+                        _draftDisplayed=true;_status.Text=T("LocalAiMoveDraftReady");
+                    }
+                    else _status.Text=T("LocalAiMoveDraftInvalid");
+                }
+                else
+                {
+                    _answer.Text=reply.Text;
+                    _status.Text=T(reply.Truncated?"LocalAiTruncated":"LocalAiAnswered");
+                }
             }
         }
         catch(OperationCanceledException){if(!_closed)_status.Text=T("LocalAiCancelled");}

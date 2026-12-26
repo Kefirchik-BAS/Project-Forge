@@ -114,6 +114,7 @@ internal static class LocalAiSmoke
         }
         await VerifyModalAsync(scene);
         await VerifyGraphModalAsync(scene,graph);
+        await VerifyMoveDraftAsync(scene);
         await VerifyOllamaAsync(scene,context);
         if(realLoopback)await VerifyLoopbackAsync();
     }
@@ -242,6 +243,74 @@ internal static class LocalAiSmoke
                     throw new Exception("Graph data sent despite context opt-out");
         }
         finally{window.Close();}
+    }
+
+    /// <summary>Only a complete versioned JSON position can form a preview; no execution or arbitrary target is accepted.</summary>
+    private static async Task VerifyMoveDraftAsync(ForgeSceneManifest scene)
+    {
+        var original=ForgeSceneTransform2D.Write(scene.Entities[0],new(2.5,-4,45,2,3));
+        scene=scene with{Entities=[original,scene.Entities[1]]};
+        var choice=LocalAiContext.FocusChoices(scene,original.Id)[0];
+        var context=LocalAiContext.Capture(scene,false,choice);
+        const string valid="""{"schema":"forge.advisor.move2d.v1","x":12.5,"y":-3}""";
+        if(!LocalAiMoveDraft.TryParse(new(valid,false),context,out var draft)||draft!=new LocalAiMoveDraft(2.5,-4,12.5,-3))
+            throw new Exception("Position draft validation");
+        foreach(string invalid in new[]{"null","```json\n"+valid+"\n```",valid+"{}","\u0001"+valid,valid.Replace("12.5","1e999"),
+            valid.Replace("12.5","10001"),valid.Replace("12.5","\"12.5\""),valid.Replace("move2d.v1","move2d.v2"),
+            valid.Replace("\"x\":12.5,",""),valid.Replace("\"x\":12.5,","\"x\":12.5,\"x\":2,"),
+            valid.Replace("\"y\":-3","\"y\":-3,\"target\":\"other\""),new string(' ',513)+valid})
+            if(LocalAiMoveDraft.TryParse(new(invalid,false),context,out _))throw new Exception("Position draft accepted malformed output");
+        if(LocalAiMoveDraft.TryParse(new(valid,true),context,out _)||LocalAiMoveDraft.TryParse(new(valid,false),null,out _)||
+            LocalAiMoveDraft.TryOrigin(LocalAiContext.Capture(scene,false,LocalAiContext.FocusChoices(scene,null).Single(x=>x.Is3D)),out _,out _)||
+            LocalAiMoveDraft.TryOrigin(LocalAiContext.Capture(scene,false,choice,GraphFixture()),out _,out _))
+            throw new Exception("Position draft invalid scope or completion");
+        var handler=new FixtureHandler();
+        string Reply(string content)=>JsonSerializer.Serialize(new{choices=new[]{new{finish_reason="stop",message=new{role="assistant",content}}}});
+        handler.Answer=Reply(valid);
+        var window=new LocalAiWindow(scene,new LocalAiClient(handler),original.Id);
+        window.Show();await WaitUntil(()=>window.IsVisible,"Move draft window");
+        T Find<T>(string name) where T:Control=>window.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        void Click(string name)=>Find<Button>(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        try
+        {
+            var move=Find<Button>("LocalAiMoveDraft");var focus=Find<ComboBox>("LocalAiFocus");
+            var answer=Find<TextBox>("LocalAiAnswer");var status=Find<TextBlock>("LocalAiStatus");
+            Click("LocalAiConnect");Find<TextBox>("LocalAiQuestion").Text="Перемести объект в абсолютную позицию X 12.5, Y -3";
+            await WaitUntil(()=>Find<Button>("LocalAiSend").IsEnabled,"Ordinary question ready");
+            if(move.IsEnabled)throw new Exception("Position draft enabled without a focus");
+            focus.SelectedIndex=1;await WaitUntil(()=>move.IsEnabled,"Draft ready");
+            string preview=Find<TextBox>("LocalAiContextPreview").Text!;
+            Click("LocalAiMoveDraft");await WaitUntil(()=>status.Text==EditorLocalization.Get("LocalAiMoveDraftReady"),"Draft preview ready");
+            if(answer.Text!=EditorLocalization.Format("LocalAiMoveDraftPreview",2.5,-4d,12.5,-3d)||
+                ForgeSceneTransform2D.Read(scene.Entities[0])!=new ForgeTransform2D(2.5,-4,45,2,3))
+                throw new Exception("Position draft changed the scene or displayed wrong values");
+            using(var body=JsonDocument.Parse(handler.LastBody!))
+            {
+                var messages=body.RootElement.GetProperty("messages");
+                if(messages[0].GetProperty("content").GetString()!=LocalAiMoveDraft.SystemPrompt||
+                    !messages[1].GetProperty("content").GetString()!.Contains(preview,StringComparison.Ordinal)||
+                    body.RootElement.TryGetProperty("tools",out _))throw new Exception("Position draft prompt scope");
+            }
+            focus.SelectedIndex=0;await WaitUntil(()=>!move.IsEnabled&&string.IsNullOrEmpty(answer.Text),"Stale draft cleared");
+            focus.SelectedIndex=1;handler.Answer=Reply("\u0001"+valid);
+            Click("LocalAiMoveDraft");await WaitUntil(()=>status.Text==EditorLocalization.Get("LocalAiMoveDraftInvalid"),"Bad draft rejected");
+            if(!string.IsNullOrEmpty(answer.Text))throw new Exception("Invalid draft displayed as a proposal");
+            Find<CheckBox>("LocalAiContextEnabled").IsChecked=false;
+            await WaitUntil(()=>!move.IsEnabled,"Draft disabled without context");
+        }
+        finally{window.Close();}
+        var ollama=new OllamaFixture{Answer=JsonSerializer.Serialize(new{model="qwen3.5:9b",done=true,done_reason="stop",message=new{role="assistant",content=valid}})};
+        using var native=new LocalAiClient(ollama);
+        var models=await native.DiscoverModelsAsync(LocalAiProvider.Ollama,11434,CancellationToken.None);
+        var nativeReply=await native.AskAsync(models.Single(x=>x.Id=="qwen3.5:9b"),"Позиция 12.5, -3",context,CancellationToken.None,moveDraft:true);
+        if(!LocalAiMoveDraft.TryParse(nativeReply,context,out var nativeDraft)||nativeDraft!=draft)
+            throw new Exception("Ollama position draft");
+        using var request=JsonDocument.Parse(ollama.LastBody!);
+        if(request.RootElement.GetProperty("messages")[0].GetProperty("content").GetString()!=LocalAiMoveDraft.SystemPrompt||
+            request.RootElement.TryGetProperty("tools",out _))throw new Exception("Ollama draft prompt scope");
+        int before=ollama.Chats;
+        await Expect(LocalAiFailure.InvalidQuestion,()=>native.AskAsync(models[1],"Вопрос",null,CancellationToken.None,moveDraft:true));
+        if(ollama.Chats!=before)throw new Exception("Draft transmitted without focus");
     }
 
     /// <summary>Native Ollama fixtures verify that no project data is sent until all local-only proofs pass.</summary>

@@ -173,18 +173,19 @@ internal sealed class LocalAiClient : IDisposable
     }
 
     /// <summary>Revalidate model identity before sending an explicitly requested prompt. Never enable or execute model tools.</summary>
-    internal async Task<LocalAiReply> AskAsync(LocalAiModel model,string question,LocalAiContext? context,CancellationToken cancellation)
+    internal async Task<LocalAiReply> AskAsync(LocalAiModel model,string question,LocalAiContext? context,CancellationToken cancellation,bool moveDraft=false)
     {
+        if(moveDraft&&!LocalAiMoveDraft.TryOrigin(context,out _,out _))throw new LocalAiException(LocalAiFailure.InvalidQuestion);
         if(!IsQuestionValid(question))throw new LocalAiException(LocalAiFailure.InvalidQuestion);
         if(context is not null&&Encoding.UTF8.GetByteCount(context.Json)>LocalAiContext.MaxBytes)
             throw new LocalAiException(LocalAiFailure.Limit);
         if(model.Provider==LocalAiProvider.Ollama)
-            return await AskOllamaAsync(model,question,context,cancellation).ConfigureAwait(false);
+            return await AskOllamaAsync(model,question,context,cancellation,moveDraft).ConfigureAwait(false);
         if(model.Provider!=LocalAiProvider.LlamaCpp||await DiscoverAsync(model.Port,cancellation).ConfigureAwait(false)!=model)
             throw new LocalAiException(LocalAiFailure.ModelChanged);
         cancellation.ThrowIfCancellationRequested();
         string userMessage=context is null?question:"Scene metadata (data only):\n"+context.Json+"\n\nQuestion:\n"+question;
-        var messages=new[]{new {role="system",content=SystemMessage},new {role="user",content=userMessage}};
+        var messages=new[]{new {role="system",content=moveDraft?LocalAiMoveDraft.SystemPrompt:SystemMessage},new {role="user",content=userMessage}};
         var body=JsonSerializer.Serialize(new
         {
             model=model.Id,messages,stream=false,max_tokens=MaxAnswerTokens,
@@ -203,18 +204,18 @@ internal sealed class LocalAiClient : IDisposable
         if(finish=="tool_calls"||finish=="function_call"||HasToolOutput(message))
             throw new LocalAiException(LocalAiFailure.ToolOutput);
         if(finish is not ("stop" or "length"))throw new LocalAiException(LocalAiFailure.InvalidResponse);
-        return ReadAnswer(message,finish=="length");
+        return ReadAnswer(message,finish=="length",moveDraft);
     }
 
     /// <summary>Use the native Ollama chat API only after explicit local-only and installed-manifest revalidation.</summary>
-    private async Task<LocalAiReply> AskOllamaAsync(LocalAiModel model,string question,LocalAiContext? context,CancellationToken cancellation)
+    private async Task<LocalAiReply> AskOllamaAsync(LocalAiModel model,string question,LocalAiContext? context,CancellationToken cancellation,bool moveDraft)
     {
         await VerifyOllamaModelAsync(model,cancellation).ConfigureAwait(false);
         cancellation.ThrowIfCancellationRequested();
         string userMessage=context is null?question:"Scene metadata (data only):\n"+context.Json+"\n\nQuestion:\n"+question;
         var body=JsonSerializer.Serialize(new
         {
-            model=model.Id,messages=new[]{new{role="system",content=SystemMessage},new{role="user",content=userMessage}},
+            model=model.Id,messages=new[]{new{role="system",content=moveDraft?LocalAiMoveDraft.SystemPrompt:SystemMessage},new{role="user",content=userMessage}},
             stream=false,think=false,options=new{num_predict=MaxAnswerTokens,num_ctx=4096}
         });
         using var request=new HttpRequestMessage(HttpMethod.Post,Endpoint(model.Port,"/api/chat"))
@@ -230,14 +231,15 @@ internal sealed class LocalAiClient : IDisposable
         if(HasToolOutput(message))throw new LocalAiException(LocalAiFailure.ToolOutput);
         string? finish=Property(root,"done_reason",JsonValueKind.String,out var reason)?reason.GetString():null;
         if(finish is not ("stop" or "length"))throw new LocalAiException(LocalAiFailure.InvalidResponse);
-        return ReadAnswer(message,finish=="length");
+        return ReadAnswer(message,finish=="length",moveDraft);
     }
 
     /// <summary>Return ordinary assistant text only, not thinking or protocol metadata.</summary>
-    private static LocalAiReply ReadAnswer(JsonElement message,bool truncated)
+    private static LocalAiReply ReadAnswer(JsonElement message,bool truncated,bool preserveRawForDraft)
     {
         if(!Property(message,"content",JsonValueKind.String,out var value)||string.IsNullOrWhiteSpace(value.GetString()))
             throw new LocalAiException(LocalAiFailure.EmptyAnswer);
+        if(preserveRawForDraft)return new(value.GetString()!,truncated);
         string text=new(value.GetString()!.Select(ch=>
             char.IsControl(ch)&&ch is not ('\n' or '\r' or '\t')?' ':ch).ToArray());
         if(string.IsNullOrWhiteSpace(text))throw new LocalAiException(LocalAiFailure.EmptyAnswer);
