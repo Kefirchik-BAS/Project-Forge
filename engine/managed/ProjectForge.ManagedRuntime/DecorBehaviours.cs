@@ -188,7 +188,7 @@ public sealed class ChaseDecoration : GameBehaviour
 }
 
 /// <summary>Trusted example of bidirectional Visual Logic/C# communication through one play session.</summary>
-public sealed class SessionRotateDecoration : GameBehaviour
+public sealed class SessionRotateDecoration : GameBehaviour, IGraphIntSignalReceiver
 {
     private readonly string _speedKey, _angleKey;
 
@@ -222,6 +222,14 @@ public sealed class SessionRotateDecoration : GameBehaviour
             if (!Entity.TrySet(pose with { RotationDegrees = angle }) || !Entity.TryGet(out pose)) return;
         }
         Publish(pose.RotationDegrees);
+    }
+
+    /// <summary>Explicit C# entry point for the graph's integer angle signal. Preserve the rest of the pose and publish the actual angle.</summary>
+    public bool ReceiveGraphIntSignal(string signal,int value)
+    {
+        if(signal!="rotation.set_angle"||!Entity.TryGet<Transform2D>(out var pose))return false;
+        if(!Entity.TrySet(pose with {RotationDegrees=Math.IEEERemainder((double)value,360)})||!Entity.TryGet(out pose))return false;
+        Publish(pose.RotationDegrees);return true;
     }
 
     /// <summary>Use the actual native pose and preserve a bounded Int32 representation; no fabricated result on failure.</summary>

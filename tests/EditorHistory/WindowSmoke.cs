@@ -6332,10 +6332,12 @@ public partial class MainWindow
     {
         var hud=SceneHud.Read(scene);var speed=hud.Texts.Single(x=>x.Binding?.Source==HudValueSource.SessionInt).Binding!;
         var angle=hud.Texts.Single(x=>x.Binding?.Source==HudValueSource.GraphInt).Binding!;
-        using var world=EngineRuntimeService.StartScene(directory,scene.Entities,null,1,SceneMovementKeys.Default,graph:graph,hud:hud);
+        // The graph Start calls C# before binding initialization: the authored 37° pose must become 0° after attach.
+        var entities=scene.Entities.Select(e=>ForgeSceneTransform2D.Write(e,ForgeSceneTransform2D.Read(e) with {RotationDegrees=37})).ToArray();
+        using var world=EngineRuntimeService.StartScene(directory,entities,null,1,SceneMovementKeys.Default,graph:graph,hud:hud);
         world.SetPaused(true);world.SetPreviewFocus(true);
         double Rotation()=>world.CaptureSnapshot().Single().Transform.RotationDegrees;
-        if(world.BehaviourCount!=1||world.ReadHudValue(speed)!=90||world.SessionState.Read("Demo.Angle")!=0)
+        if(world.BehaviourCount!=1||world.ReadHudValue(speed)!=90||world.SessionState.Read("Demo.Angle")!=0||Rotation()!=0)
             throw new Exception("Session lab start graph or authored C# binding");
         for(int i=0;i<60;i++)world.Step();
         if(Math.Abs(Rotation()-90)>.05||world.SessionState.Read("Demo.Angle")!=90||
@@ -6346,10 +6348,15 @@ public partial class MainWindow
         double stopped=Rotation();world.Step();world.Step();
         if(world.ReadHudValue(speed)!=0||Rotation()!=stopped||world.ReadHudValue(angle)!=90)
             throw new Exception("Session lab stop command");
+        if(!world.QueueHudClick(hud.Buttons.Single(b=>b.Text==EditorLocalization.Get("SessionLabResetAngle")).Id))
+            throw new Exception("C# signal button route");
+        world.Step();world.Step();
+        if(Rotation()!=0||world.ReadHudValue(speed)!=0||world.ReadHudValue(angle)!=0||world.SessionState.Read("Demo.Angle")!=0)
+            throw new Exception("C# signal reset or feedback");
         if(!world.SetGraphKey("2",true))throw new Exception("Session lab reverse key");
         world.Step();world.SetGraphKey("2",false);
         for(int i=1;i<60;i++)world.Step();
-        if(world.ReadHudValue(speed)!=-90||Math.Abs(Rotation())>.05||world.SessionState.Read("Demo.Angle")!=0||
+        if(world.ReadHudValue(speed)!=-90||Math.Abs(Rotation()+90)>.05||world.SessionState.Read("Demo.Angle")!=-90||
             world.InspectLogic()?.Error is not null||world.BehaviourCount!=1)
             throw new Exception("Session lab reverse command or graph diagnostics");
     }
@@ -6364,7 +6371,7 @@ public partial class MainWindow
         var rotor=scene.Entities.Single();var expected=new SceneDecorBehaviour("session_rotate",0,0,SpeedKey:"Demo.Speed",AngleKey:"Demo.Angle");
         var component=rotor.Components.Single(c=>c.TypeId==SceneDecorBehaviour.TypeId);
         if(SceneDecorBehaviour.Read(rotor)!=expected||component.SchemaVersion!=6||ScenePlayer.Read(scene).Id.HasValue||
-            SceneBox2D.Read(rotor) is not null||SceneHud.Read(scene).Buttons.Length!=3||
+            SceneBox2D.Read(rotor) is not null||SceneHud.Read(scene).Buttons.Length!=4||
             TemplateSessionLabOption.IsEnabled!=TemplateDemoOption.IsEnabled||
             TemplateSessionLabOption.Content?.ToString()!=EditorLocalization.Get("TemplateSessionLab"))
             throw new Exception("Session lab authoring shape");
@@ -6401,6 +6408,7 @@ public partial class MainWindow
         await VerifySessionKeyCatalogAsync(project,scene,new SceneGraphSource(graph.Document,graph.Bytes));
         await VerifySessionDebuggerAsync(project,scene,graph.Document);
         await VerifyDirectSessionAuthoringAsync(project,scene,new SceneGraphSource(graph.Document,graph.Bytes));
+        await VerifyGraphSignalAuthoringAsync(project,scene,new SceneGraphSource(graph.Document,graph.Bytes));
         VerifySessionLabWorld(Path.GetDirectoryName(project.ProjectFilePath)!,scene,graph.Compiled);
         // Normal F5 on a selected rotor must not turn it into the fallback controlled player.
         StartRuntimeLevel(scene,[scene],null,new() {[scene.SceneId]=graph});
@@ -6457,6 +6465,13 @@ public partial class MainWindow
         var exportedScene=await _projectService.LoadMainSceneAsync(exported);
         var exportedGraph=await ProjectService.LoadSceneGraphAsync(exported,exportedScene)??throw new Exception("Session lab exported graph");
         VerifySessionLabWorld(Path.GetDirectoryName(exported.ProjectFilePath)!,exportedScene,exportedGraph.Compiled);
+        var copied=await _projectService.DuplicateSceneAsync(project,Path.GetFileName(scene.SceneFilePath),"CSharp-signal-copy");
+        var copiedGraph=await ProjectService.LoadSceneGraphAsync(project,copied)??throw new Exception("Copied C# signal graph missing");
+        var copiedId=copied.Entities.Single().Id;
+        if(copiedId==rotor.Id||copiedGraph.Document.Nodes.Where(n=>n.NodeTypeId==GraphNodeTypes.SendBehaviourInt)
+            .Any(n=>SceneGraphDraft.ReadId(n,"entity_id")!=copiedId))
+            throw new Exception("C# signal scene copy did not remap target");
+        VerifySessionLabWorld(Path.GetDirectoryName(project.ProjectFilePath)!,copied,copiedGraph.Compiled);
         var afterGraph=await ProjectService.ReadSceneGraphSourceAsync(project,scene);
         if(!saved.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath))||!source.SequenceEqual(File.ReadAllBytes(sourcePath))||
             afterGraph is null||!afterGraph.Bytes.SequenceEqual(sourceGraph))
@@ -6518,6 +6533,36 @@ public partial class MainWindow
                 throw new Exception("Search did not recover capped key or mutated session");
         }
         finally{preview.Close();}
+    }
+
+    /// <summary>Verify the C# signal authoring endpoint and exact target protection in the real graph window.</summary>
+    private async Task VerifyGraphSignalAuthoringAsync(ForgeProjectManifest project,ForgeSceneManifest scene,SceneGraphSource source)
+    {
+        var node=source.Document.Nodes.First(n=>n.NodeTypeId==GraphNodeTypes.SendBehaviourInt);
+        var target=scene.Entities.Single();
+        if(!ProjectService.GraphBehaviourSignals(scene).SetEquals([target.Id])||
+            ProjectService.GraphBehaviourSignals(scene with {Entities=[target with {Enabled=false}]}).Count!=0)
+            throw new Exception("Signal target catalogue");
+        var dialog=new GraphEditorWindow(project,scene,source,initialNode:node.Id);
+        var opened=dialog.ShowDialog<bool>(this);
+        try
+        {
+            await Task.Delay(100);
+            T Find<T>(string name) where T:Control=>dialog.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+            Button Action(string key)=>dialog.GetVisualDescendants().OfType<Button>().Single(x=>x.Content?.ToString()==EditorLocalization.Get(key));
+            if(Find<ComboBox>("GraphSignalTarget").Items.Count!=1||Find<TextBox>("GraphSignalLiteral").Text!="0")
+                throw new Exception("Signal inspector target or literal");
+            Find<TextBox>("GraphSignalLiteral").Text="135";
+            Action("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
+            if(Find<TextBox>("GraphSignalLiteral").Text!="135"||!Action("GraphUndo").IsEnabled)
+                throw new Exception("Signal literal apply");
+            Action("GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
+            if(Find<TextBox>("GraphSignalLiteral").Text!="0")throw new Exception("Signal undo");
+            Find<ComboBox>("GraphSignalOperand").SelectedIndex=1;
+            Action("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
+            if(Find<TextBox>("GraphSignalLiteral").IsEnabled)throw new Exception("Signal variable literal protection");
+        }
+        finally{if(dialog.IsVisible)dialog.Close(false);await opened;}
     }
 
     /// <summary>Direct session operations expose an exact key, operation and either a literal or variable; inline changes stay one undo.</summary>

@@ -97,6 +97,14 @@ public sealed partial class ProjectService
     internal static HashSet<Guid> GraphLights(ForgeSceneManifest scene) =>
         scene.Entities.Where(entity => entity.Enabled && SceneLighting2D.Read(entity).HasValue).Select(entity => entity.Id).ToHashSet();
 
+    /// <summary>Only enabled, non-physical authored session-rotation behaviours expose the angle signal.</summary>
+    internal static HashSet<Guid> GraphBehaviourSignals(ForgeSceneManifest scene)
+    {
+        Guid? player=ScenePlayer.Read(scene).Id;
+        return scene.Entities.Where(e=>e.Enabled&&e.Id!=player&&SceneBox2D.Read(e) is null&&
+            SceneDecorBehaviour.Read(e) is {Mode:"session_rotate"}).Select(e=>e.Id).ToHashSet();
+    }
+
     /// <summary>Particle burst commands may target only enabled authored emitters.</summary>
     internal static HashSet<Guid> GraphEmitters(ForgeSceneManifest scene) =>
         scene.Entities.Where(entity => entity.Enabled && SceneParticleEmitter.Read(entity).HasValue).Select(entity => entity.Id).ToHashSet();
@@ -194,7 +202,7 @@ public sealed partial class ProjectService
         SceneHud.ValidateBindings(scene, source?.Document);
         if (source is null) return null;
         targets ??= await ResolveGraphTargetsAsync(project, scene, source.Document).ConfigureAwait(false);
-        var compiled = GraphCompiler.Compile(source.Document, GraphTriggers(scene), targets, GraphEntities(scene), GraphButtons(scene), GraphHudElements(scene), GraphAnimations(scene), GraphAnimationClips(scene), GraphDynamicBodies(scene), GraphSolidBodies(scene), GraphAngularBodies(scene), GraphTransformTargets(scene), GraphLights(scene), GraphEmitters(scene), GraphObjects3D(scene), GraphDynamicBodies3D(scene), GraphPhysicalBodies3D(scene), GraphPositionTargets3D(scene), GraphAnimationMarkers(scene), GraphHudTexts(scene));
+        var compiled = GraphCompiler.Compile(source.Document, GraphTriggers(scene), targets, GraphEntities(scene), GraphButtons(scene), GraphHudElements(scene), GraphAnimations(scene), GraphAnimationClips(scene), GraphDynamicBodies(scene), GraphSolidBodies(scene), GraphAngularBodies(scene), GraphTransformTargets(scene), GraphLights(scene), GraphEmitters(scene), GraphObjects3D(scene), GraphDynamicBodies3D(scene), GraphPhysicalBodies3D(scene), GraphPositionTargets3D(scene), GraphAnimationMarkers(scene), GraphHudTexts(scene), GraphBehaviourSignals(scene));
         ProjectAudioAssets.ValidateGraphClips(Path.GetDirectoryName(Path.GetFullPath(project.ProjectFilePath))!, compiled,
             SceneMaterials.AudioVoices(scene.Entities, project.Materials, compiled).Values.Select(v => v.AssetPath));
         return new(source.Document, source.Bytes, compiled);
@@ -230,7 +238,7 @@ public sealed partial class ProjectService
         SceneHud.ValidateBindings(scene, document);
         var bytes = GraphJson.Serialize(document);
         var targets = await ResolveGraphTargetsAsync(project, scene, document).ConfigureAwait(false);
-        var compiled = GraphCompiler.Compile(document, GraphTriggers(scene), targets, GraphEntities(scene), GraphButtons(scene), GraphHudElements(scene), GraphAnimations(scene), GraphAnimationClips(scene), GraphDynamicBodies(scene), GraphSolidBodies(scene), GraphAngularBodies(scene), GraphTransformTargets(scene), GraphLights(scene), GraphEmitters(scene), GraphObjects3D(scene), GraphDynamicBodies3D(scene), GraphPhysicalBodies3D(scene), GraphPositionTargets3D(scene), GraphAnimationMarkers(scene), GraphHudTexts(scene));
+        var compiled = GraphCompiler.Compile(document, GraphTriggers(scene), targets, GraphEntities(scene), GraphButtons(scene), GraphHudElements(scene), GraphAnimations(scene), GraphAnimationClips(scene), GraphDynamicBodies(scene), GraphSolidBodies(scene), GraphAngularBodies(scene), GraphTransformTargets(scene), GraphLights(scene), GraphEmitters(scene), GraphObjects3D(scene), GraphDynamicBodies3D(scene), GraphPhysicalBodies3D(scene), GraphPositionTargets3D(scene), GraphAnimationMarkers(scene), GraphHudTexts(scene), GraphBehaviourSignals(scene));
         ProjectAudioAssets.ValidateGraphClips(Path.GetDirectoryName(Path.GetFullPath(project.ProjectFilePath))!, compiled,
             SceneMaterials.AudioVoices(scene.Entities, project.Materials, compiled).Values.Select(v => v.AssetPath));
         var path = GraphFilePath(project, scene.SceneId, true);

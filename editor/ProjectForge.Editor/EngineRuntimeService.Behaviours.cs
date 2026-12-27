@@ -1,3 +1,4 @@
+using ProjectForge.VisualLogic;
 using ProjectForge.GameSdk;
 using ProjectForge.ManagedRuntime;
 
@@ -6,6 +7,10 @@ namespace ProjectForge.Editor;
 internal sealed partial class EngineRuntimeService
 {
     private BehaviourRuntime? _behaviourRuntime;
+    private readonly Dictionary<Guid,Guid> _authoredSignalBindings=new();
+    private readonly List<GraphGameCommand> _earlyBehaviourSignals=new();
+    private bool _behaviourSignalsReady;
+
     private bool _behaviourPaused;
     private const float ScriptFixedSeconds = 1f / 60;
 
@@ -376,8 +381,30 @@ internal sealed partial class EngineRuntimeService
             if (!entity.Enabled || entity.Id == player || entity.Id == _controlledId || _boxes.ContainsKey(entity.Id))
                 continue;
             if (SceneDecorBehaviour.Read(entity) is { } settings && settings.Create(_controlledId,TileMap.CellSize) is { } behaviour)
-                AttachTrustedBehaviour(entity.Id, behaviour);
+            {
+                var binding=AttachTrustedBehaviour(entity.Id, behaviour);
+                if(behaviour is IGraphIntSignalReceiver)_authoredSignalBindings.Add(entity.Id,binding);
+            }
         }
+        // The graph Start may run before C# OnCreate. Deliver only its committed signals,
+        // in order, after the exact authored binding has been attached.
+        _behaviourSignalsReady=true;
+        foreach(var signal in _earlyBehaviourSignals)ApplyBehaviourSignal(signal);
+        _earlyBehaviourSignals.Clear();
+    }
+
+    /// <summary>Route only explicit typed signals to the exact authored behaviour, never arbitrary attached scripts.</summary>
+    private void ApplyBehaviourSignal(GraphGameCommand command)
+    {
+        if(command.EntityId is not Guid entity||command.BehaviourSignal!=GraphNodeTypes.RotationSetAngleSignal)return;
+        if(!_behaviourSignalsReady)
+        {
+            if(_earlyBehaviourSignals.Count>=GraphCompiler.MaxNodes)
+                throw new InvalidOperationException("Initial graph signal budget exceeded.");
+            _earlyBehaviourSignals.Add(command);return;
+        }
+        if(_authoredSignalBindings.TryGetValue(entity,out var binding))
+            _behaviourRuntime?.TrySendGraphIntSignal(binding,command.BehaviourSignal,command.Value);
     }
 
     /// <summary>Host-only revision and binding count, read without allocating a frame snapshot.</summary>
