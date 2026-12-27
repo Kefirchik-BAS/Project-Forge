@@ -60,6 +60,16 @@ public static class GraphNodeTypes
     public const string BranchIntEq = "forge.flow.branch_int_eq";
     public const string BranchIntNe = "forge.flow.branch_int_ne";
     public const string BranchRay2D = "forge.physics2d.branch_ray";
+    /// <summary>Read-only reachability through authored solid tile cells between live 2D entity positions.</summary>
+    public const string BranchTileRoute2D = "forge.navigation2d.branch_tile_route";
+    /// <summary>Read the shortest number of cell-to-cell steps into an Int32, or -1 for a completed miss.</summary>
+    public const string ReadTileRouteLength2D = "forge.navigation2d.read_tile_route_length";
+    /// <summary>Both navigation nodes use two live entity IDs and bounded padding.</summary>
+    public static bool IsTileRoute2D(string type)=>type is BranchTileRoute2D or ReadTileRouteLength2D;
+
+    /// <summary>Maximum extra search cells around the current endpoints.</summary>
+    public static bool ValidTileRoutePadding(int padding) => padding is >=0 and <=16;
+
     public const string BranchGround3D = "forge.physics3d.branch_ground_support";
     /// <summary>Ground sweep distance in millimetres and minimum upward normal in percent.</summary>
     public static bool ValidGround3D(int distanceMm,int normalPercent,int mask) =>
@@ -317,15 +327,15 @@ public static class GraphNodeTypes
         return type switch
         {
             Start or TriggerEnter or TriggerExit or ContactEnter or ContactExit or ContactEnter3D or ContactExit3D or SensorEnter3D or SensorExit3D or SensorEnter or SensorExit or Timer or KeyDown or KeyUp or UiClick or MovementStart or MovementStop or AnimationCompleted or AnimationMarker or FunctionEntry => [Output("out")],
-            CallFunction or Message or MessageInt or ClearMessage or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or PlayerSpeed or ApplyImpulse2D or SetVelocity2D or SetAngularVelocity2D or ApplyAngularImpulse2D or BreakJoint2D or CreateJoint2D or Win or Lose or ChangeScene or SetVisible or SetOpacity or SetMirror or SetTint or SetColor3D or SetVisible3D or SetVelocity3D or SetAngularVelocity3D or ApplyImpulse3D or ApplyAngularImpulse3D or ParticleBurst or SetLightIntensity or SetLightCone or SetLightRadius or SetLightColor or SetLightTint or SetAmbientLight or SetPosition2D or SetRotation2D or Translate2D or Rotate2D or SetScale2D or ReadTransform2D or ReadPosition3D or ReadPose3D or SetPosition3D or Translate3D or SetScale3D or SetRotation3D or Rotate3D or ReadLinearSpeed3D or ReadAngularSpeed3D or ReadSphereCount3D or ControlAnimation or SelectAnimation or ReadAnimationState or SetHudVisible or StoreSessionInt or LoadSessionInt or ReadGameInt or PlayAudio or PlayMaterialAudio or StopAudio or SetAudioVolume or FollowCamera or ZoomCamera or ResetCamera => [Input(), Output("out")],
-            BranchAnimationClip or BranchIntGe or BranchIntGt or BranchIntLe or BranchIntLt or BranchIntEq or BranchIntNe or BranchRay2D or BranchRay3D or BranchLastContact3D or BranchPersistentContact3D or BranchSensorContact3D or BranchGround3D or BranchSphere3D or BranchArea2D or BranchJointLength2D or BranchBodySpeed2D or BranchLinearSpeed3D or BranchAngularSpeed3D => [Input(), Output("true"), Output("false")],
+            CallFunction or ReadTileRouteLength2D or Message or MessageInt or ClearMessage or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or PlayerSpeed or ApplyImpulse2D or SetVelocity2D or SetAngularVelocity2D or ApplyAngularImpulse2D or BreakJoint2D or CreateJoint2D or Win or Lose or ChangeScene or SetVisible or SetOpacity or SetMirror or SetTint or SetColor3D or SetVisible3D or SetVelocity3D or SetAngularVelocity3D or ApplyImpulse3D or ApplyAngularImpulse3D or ParticleBurst or SetLightIntensity or SetLightCone or SetLightRadius or SetLightColor or SetLightTint or SetAmbientLight or SetPosition2D or SetRotation2D or Translate2D or Rotate2D or SetScale2D or ReadTransform2D or ReadPosition3D or ReadPose3D or SetPosition3D or Translate3D or SetScale3D or SetRotation3D or Rotate3D or ReadLinearSpeed3D or ReadAngularSpeed3D or ReadSphereCount3D or ControlAnimation or SelectAnimation or ReadAnimationState or SetHudVisible or StoreSessionInt or LoadSessionInt or ReadGameInt or PlayAudio or PlayMaterialAudio or StopAudio or SetAudioVolume or FollowCamera or ZoomCamera or ResetCamera => [Input(), Output("out")],
+            BranchAnimationClip or BranchIntGe or BranchIntGt or BranchIntLe or BranchIntLt or BranchIntEq or BranchIntNe or BranchRay2D or BranchTileRoute2D or BranchRay3D or BranchLastContact3D or BranchPersistentContact3D or BranchSensorContact3D or BranchGround3D or BranchSphere3D or BranchArea2D or BranchJointLength2D or BranchBodySpeed2D or BranchLinearSpeed3D or BranchAngularSpeed3D => [Input(), Output("true"), Output("false")],
             End or ReturnFunction => [Input()],
             _ => throw new ArgumentOutOfRangeException(nameof(type))
         };
     }
 }
 
-internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible, StoreSessionInt, LoadSessionInt, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ReadGameInt, ControlAnimation, SelectAnimation, BranchAnimationClip, ReadAnimationState, PlayerSpeed, ApplyImpulse2D, SetOpacity, SetLightIntensity, SetAmbientLight, BranchRay, BranchRay3D, BranchArea, BranchJointLength, BreakJoint, CreateJoint, SetVelocity2D, BranchBodySpeed, SetAngularVelocity2D, ApplyAngularImpulse2D, SetPosition2D, SetRotation2D, Translate2D, Rotate2D, SetScale2D, ReadTransform2D, SetMirror, ParticleBurst, SetTint, SetColor3D, SetVisible3D, SetVelocity3D, SetAngularVelocity3D, ApplyImpulse3D, ApplyAngularImpulse3D, BranchLinearSpeed3D, BranchAngularSpeed3D, ReadLinearSpeed3D, ReadAngularSpeed3D, BranchSphere3D, ReadSphereCount3D, BranchLastContact3D, BranchPersistentContact3D, BranchSensorContact3D, BranchGround3D, ReadPosition3D, ReadPose3D, SetPosition3D, Translate3D, SetScale3D, SetRotation3D, Rotate3D, SetLightCone, SetLightRadius, SetLightColor, SetLightTint, PlayMaterialAudio, CallFunction, ReturnFunction }
+internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible, StoreSessionInt, LoadSessionInt, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ReadGameInt, ControlAnimation, SelectAnimation, BranchAnimationClip, ReadAnimationState, PlayerSpeed, ApplyImpulse2D, SetOpacity, SetLightIntensity, SetAmbientLight, BranchRay, BranchTileRoute, ReadTileRouteLength, BranchRay3D, BranchArea, BranchJointLength, BreakJoint, CreateJoint, SetVelocity2D, BranchBodySpeed, SetAngularVelocity2D, ApplyAngularImpulse2D, SetPosition2D, SetRotation2D, Translate2D, Rotate2D, SetScale2D, ReadTransform2D, SetMirror, ParticleBurst, SetTint, SetColor3D, SetVisible3D, SetVelocity3D, SetAngularVelocity3D, ApplyImpulse3D, ApplyAngularImpulse3D, BranchLinearSpeed3D, BranchAngularSpeed3D, ReadLinearSpeed3D, ReadAngularSpeed3D, BranchSphere3D, ReadSphereCount3D, BranchLastContact3D, BranchPersistentContact3D, BranchSensorContact3D, BranchGround3D, ReadPosition3D, ReadPose3D, SetPosition3D, Translate3D, SetScale3D, SetRotation3D, Rotate3D, SetLightCone, SetLightRadius, SetLightColor, SetLightTint, PlayMaterialAudio, CallFunction, ReturnFunction }
 internal readonly record struct Instruction(Guid Node, Op Code, int Next, int FalseNext, int Slot, int Value, string? Message, Guid Target = default, int OperandSlot = -1, bool LoopAudio = false, Guid SecondaryTarget = default, int SecondaryValue = 0, bool IncludeRaySensors = false, int AreaHalfWidth = 0, int AreaHalfHeight = 0, GraphJointCreation? JointCreation = null, int SecondaryOperandSlot = -1, int TertiaryValue = 0, int TertiaryOperandSlot = -1, FunctionCallBindings? FunctionBindings = null);
 internal readonly record struct TimerEntry(Guid Node, int Instruction, int IntervalTicks, bool Repeat);
 
@@ -562,6 +572,8 @@ public static class GraphCompiler
                 GraphNodeTypes.BranchIntEq => Op.BranchEq,
                 GraphNodeTypes.BranchIntNe => Op.BranchNe,
                 GraphNodeTypes.BranchRay2D => Op.BranchRay,
+                GraphNodeTypes.BranchTileRoute2D => Op.BranchTileRoute,
+                GraphNodeTypes.ReadTileRouteLength2D => Op.ReadTileRouteLength,
                 GraphNodeTypes.BranchRay3D => Op.BranchRay3D,
                 GraphNodeTypes.BranchGround3D => Op.BranchGround3D,
                 GraphNodeTypes.BranchLastContact3D => Op.BranchLastContact3D,
@@ -637,7 +649,7 @@ public static class GraphCompiler
                 GraphNodeTypes.ReadGameInt => Op.ReadGameInt,
                 _ => throw Error("GRAPH_NODE_TYPE", node.Id, "Unsupported node.")
             };
-            bool branch = GraphNodeTypes.IsBranch(node.NodeTypeId) || op is Op.BranchAnimationClip or Op.BranchRay or Op.BranchRay3D or Op.BranchLastContact3D or Op.BranchPersistentContact3D or Op.BranchSensorContact3D or Op.BranchGround3D or Op.BranchSphere3D or Op.BranchArea or Op.BranchJointLength or Op.BranchBodySpeed or Op.BranchLinearSpeed3D or Op.BranchAngularSpeed3D;
+            bool branch = GraphNodeTypes.IsBranch(node.NodeTypeId) || op is Op.BranchAnimationClip or Op.BranchRay or Op.BranchTileRoute or Op.BranchRay3D or Op.BranchLastContact3D or Op.BranchPersistentContact3D or Op.BranchSensorContact3D or Op.BranchGround3D or Op.BranchSphere3D or Op.BranchArea or Op.BranchJointLength or Op.BranchBodySpeed or Op.BranchLinearSpeed3D or Op.BranchAngularSpeed3D;
             int next = op is Op.End or Op.ReturnFunction ? -1 : Next(node, branch ? "true" : "out");
             int other = branch ? Next(node, "false") : -1;
             int slot = -1, value = 0, operandSlot = -1, secondaryValue = 0, areaHalfWidth = 0, areaHalfHeight = 0, secondaryOperandSlot = -1, tertiaryValue = 0, tertiaryOperandSlot = -1;
@@ -671,6 +683,23 @@ public static class GraphCompiler
                     if (GraphNodeTypes.RequiresNonZero(node.NodeTypeId) && value == 0)
                         throw Error("GRAPH_DIVIDE_ZERO", node.Id, "Divisor must not be zero.");
                 }
+            }
+            else if (op is Op.BranchTileRoute or Op.ReadTileRouteLength)
+            {
+                if(op==Op.ReadTileRouteLength)
+                {
+                    Exact(node,"entity_id","other_entity_id","padding_cells","variable_id");
+                    if(!slots.TryGetValue(Identity(node,"variable_id"),out slot))
+                        throw Error("GRAPH_REFERENCE",node.Id,"Tile route length requires an Int32 variable.");
+                }
+                else Exact(node, "entity_id", "other_entity_id", "padding_cells");
+                target=Identity(node,"entity_id");
+                secondaryTarget=Identity(node,"other_entity_id");
+                if(target==secondaryTarget||(sceneEntities is not null&&(!sceneEntities.Contains(target)||!sceneEntities.Contains(secondaryTarget))))
+                    throw Error("GRAPH_REFERENCE",node.Id,"Tile route requires two different enabled scene entities.");
+                value=IntValue(node,"padding_cells");
+                if(!GraphNodeTypes.ValidTileRoutePadding(value))
+                    throw Error("GRAPH_TYPE",node.Id,"Tile route padding must be 0–16 cells.");
             }
             else if (op == Op.BranchRay)
             {
