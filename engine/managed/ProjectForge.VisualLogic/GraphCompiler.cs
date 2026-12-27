@@ -110,6 +110,9 @@ public static class GraphNodeTypes
     /// <summary>Jolt query mask: static (1), dynamic (2), or both (3).</summary>
     public static bool ValidRay3DMask(int mask) => mask is >= 1 and <= 3;
     public const string End = "forge.flow.end";
+    public const string FunctionEntry = "forge.function.entry";
+    public const string CallFunction = "forge.function.call";
+    public const string ReturnFunction = "forge.function.return";
     public const string ChangeHealth = "forge.game.change_health";
     public const string PlayerSpeed = "forge.player.speed_percent";
     public const string ApplyImpulse2D = "forge.physics2d.apply_impulse";
@@ -313,16 +316,16 @@ public static class GraphNodeTypes
         static GraphPort Output(string id) => new() { Id = id, Direction = "output", DataType = "Flow", Cardinality = "single" };
         return type switch
         {
-            Start or TriggerEnter or TriggerExit or ContactEnter or ContactExit or ContactEnter3D or ContactExit3D or SensorEnter3D or SensorExit3D or SensorEnter or SensorExit or Timer or KeyDown or KeyUp or UiClick or MovementStart or MovementStop or AnimationCompleted or AnimationMarker => [Output("out")],
-            Message or MessageInt or ClearMessage or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or PlayerSpeed or ApplyImpulse2D or SetVelocity2D or SetAngularVelocity2D or ApplyAngularImpulse2D or BreakJoint2D or CreateJoint2D or Win or Lose or ChangeScene or SetVisible or SetOpacity or SetMirror or SetTint or SetColor3D or SetVisible3D or SetVelocity3D or SetAngularVelocity3D or ApplyImpulse3D or ApplyAngularImpulse3D or ParticleBurst or SetLightIntensity or SetLightCone or SetLightRadius or SetLightColor or SetLightTint or SetAmbientLight or SetPosition2D or SetRotation2D or Translate2D or Rotate2D or SetScale2D or ReadTransform2D or ReadPosition3D or ReadPose3D or SetPosition3D or Translate3D or SetScale3D or SetRotation3D or Rotate3D or ReadLinearSpeed3D or ReadAngularSpeed3D or ReadSphereCount3D or ControlAnimation or SelectAnimation or ReadAnimationState or SetHudVisible or StoreSessionInt or LoadSessionInt or ReadGameInt or PlayAudio or PlayMaterialAudio or StopAudio or SetAudioVolume or FollowCamera or ZoomCamera or ResetCamera => [Input(), Output("out")],
+            Start or TriggerEnter or TriggerExit or ContactEnter or ContactExit or ContactEnter3D or ContactExit3D or SensorEnter3D or SensorExit3D or SensorEnter or SensorExit or Timer or KeyDown or KeyUp or UiClick or MovementStart or MovementStop or AnimationCompleted or AnimationMarker or FunctionEntry => [Output("out")],
+            CallFunction or Message or MessageInt or ClearMessage or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or PlayerSpeed or ApplyImpulse2D or SetVelocity2D or SetAngularVelocity2D or ApplyAngularImpulse2D or BreakJoint2D or CreateJoint2D or Win or Lose or ChangeScene or SetVisible or SetOpacity or SetMirror or SetTint or SetColor3D or SetVisible3D or SetVelocity3D or SetAngularVelocity3D or ApplyImpulse3D or ApplyAngularImpulse3D or ParticleBurst or SetLightIntensity or SetLightCone or SetLightRadius or SetLightColor or SetLightTint or SetAmbientLight or SetPosition2D or SetRotation2D or Translate2D or Rotate2D or SetScale2D or ReadTransform2D or ReadPosition3D or ReadPose3D or SetPosition3D or Translate3D or SetScale3D or SetRotation3D or Rotate3D or ReadLinearSpeed3D or ReadAngularSpeed3D or ReadSphereCount3D or ControlAnimation or SelectAnimation or ReadAnimationState or SetHudVisible or StoreSessionInt or LoadSessionInt or ReadGameInt or PlayAudio or PlayMaterialAudio or StopAudio or SetAudioVolume or FollowCamera or ZoomCamera or ResetCamera => [Input(), Output("out")],
             BranchAnimationClip or BranchIntGe or BranchIntGt or BranchIntLe or BranchIntLt or BranchIntEq or BranchIntNe or BranchRay2D or BranchRay3D or BranchLastContact3D or BranchPersistentContact3D or BranchSensorContact3D or BranchGround3D or BranchSphere3D or BranchArea2D or BranchJointLength2D or BranchBodySpeed2D or BranchLinearSpeed3D or BranchAngularSpeed3D => [Input(), Output("true"), Output("false")],
-            End => [Input()],
+            End or ReturnFunction => [Input()],
             _ => throw new ArgumentOutOfRangeException(nameof(type))
         };
     }
 }
 
-internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible, StoreSessionInt, LoadSessionInt, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ReadGameInt, ControlAnimation, SelectAnimation, BranchAnimationClip, ReadAnimationState, PlayerSpeed, ApplyImpulse2D, SetOpacity, SetLightIntensity, SetAmbientLight, BranchRay, BranchRay3D, BranchArea, BranchJointLength, BreakJoint, CreateJoint, SetVelocity2D, BranchBodySpeed, SetAngularVelocity2D, ApplyAngularImpulse2D, SetPosition2D, SetRotation2D, Translate2D, Rotate2D, SetScale2D, ReadTransform2D, SetMirror, ParticleBurst, SetTint, SetColor3D, SetVisible3D, SetVelocity3D, SetAngularVelocity3D, ApplyImpulse3D, ApplyAngularImpulse3D, BranchLinearSpeed3D, BranchAngularSpeed3D, ReadLinearSpeed3D, ReadAngularSpeed3D, BranchSphere3D, ReadSphereCount3D, BranchLastContact3D, BranchPersistentContact3D, BranchSensorContact3D, BranchGround3D, ReadPosition3D, ReadPose3D, SetPosition3D, Translate3D, SetScale3D, SetRotation3D, Rotate3D, SetLightCone, SetLightRadius, SetLightColor, SetLightTint, PlayMaterialAudio }
+internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible, StoreSessionInt, LoadSessionInt, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ReadGameInt, ControlAnimation, SelectAnimation, BranchAnimationClip, ReadAnimationState, PlayerSpeed, ApplyImpulse2D, SetOpacity, SetLightIntensity, SetAmbientLight, BranchRay, BranchRay3D, BranchArea, BranchJointLength, BreakJoint, CreateJoint, SetVelocity2D, BranchBodySpeed, SetAngularVelocity2D, ApplyAngularImpulse2D, SetPosition2D, SetRotation2D, Translate2D, Rotate2D, SetScale2D, ReadTransform2D, SetMirror, ParticleBurst, SetTint, SetColor3D, SetVisible3D, SetVelocity3D, SetAngularVelocity3D, ApplyImpulse3D, ApplyAngularImpulse3D, BranchLinearSpeed3D, BranchAngularSpeed3D, ReadLinearSpeed3D, ReadAngularSpeed3D, BranchSphere3D, ReadSphereCount3D, BranchLastContact3D, BranchPersistentContact3D, BranchSensorContact3D, BranchGround3D, ReadPosition3D, ReadPose3D, SetPosition3D, Translate3D, SetScale3D, SetRotation3D, Rotate3D, SetLightCone, SetLightRadius, SetLightColor, SetLightTint, PlayMaterialAudio, CallFunction, ReturnFunction }
 internal readonly record struct Instruction(Guid Node, Op Code, int Next, int FalseNext, int Slot, int Value, string? Message, Guid Target = default, int OperandSlot = -1, bool LoopAudio = false, Guid SecondaryTarget = default, int SecondaryValue = 0, bool IncludeRaySensors = false, int AreaHalfWidth = 0, int AreaHalfHeight = 0, GraphJointCreation? JointCreation = null, int SecondaryOperandSlot = -1, int TertiaryValue = 0, int TertiaryOperandSlot = -1);
 internal readonly record struct TimerEntry(Guid Node, int Instruction, int IntervalTicks, bool Repeat);
 
@@ -439,7 +442,7 @@ public static class GraphCompiler
         if (graph.Format != "forge-graph" || graph.SchemaVersion != 1 || graph.GraphId == Guid.Empty ||
             string.IsNullOrWhiteSpace(graph.Name) || graph.Name.Length > 120 || graph.Nodes is null || graph.Nodes.Length is < 1 or > MaxNodes ||
             graph.Variables is null || graph.Variables.Length > MaxVariables || graph.Events is null || graph.Events.Length is < 1 or > MaxEvents ||
-            graph.Connections is null || graph.Connections.Length > MaxNodes * 2 || graph.Functions is not { Length: 0 } ||
+            graph.Connections is null || graph.Connections.Length > MaxNodes * 2 || graph.Functions is null || graph.Functions.Length > GraphFunction.MaxFunctions ||
             graph.ExposedParameters is not { Length: 0 })
             throw Error("GRAPH_FORMAT", null, "Unsupported or out-of-bounds graph document.");
         var ids = new HashSet<Guid>();
@@ -483,6 +486,17 @@ public static class GraphCompiler
             nodes.Add(node.Id, i);
             ports.Add(node.Id, table);
         }
+        var functionEntries = new Dictionary<Guid, int>();
+        var functionEntryNodes = new HashSet<int>();
+        var functionNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var source in graph.Functions)
+        {
+            if (!GraphFunction.TryRead(source, out var function) || function is null || !Unique(function.Id) ||
+                !functionNames.Add(function.Name) || !nodes.TryGetValue(function.EntryNodeId, out int entry) ||
+                graph.Nodes[entry].NodeTypeId != GraphNodeTypes.FunctionEntry || !functionEntryNodes.Add(entry))
+                throw Error("GRAPH_FUNCTION", function?.EntryNodeId, "Invalid, duplicate or unsupported local function declaration.");
+            functionEntries.Add(function.Id, entry);
+        }
         var edges = new Dictionary<(Guid Node, string Port), int>();
         var inputs = new HashSet<(Guid From, string Port, Guid To)>();
         foreach (var edge in graph.Connections)
@@ -522,7 +536,7 @@ public static class GraphCompiler
             var node = graph.Nodes[i];
             var op = node.NodeTypeId switch
             {
-                GraphNodeTypes.Start or GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit or GraphNodeTypes.ContactEnter or GraphNodeTypes.ContactExit or GraphNodeTypes.ContactEnter3D or GraphNodeTypes.ContactExit3D or GraphNodeTypes.SensorEnter3D or GraphNodeTypes.SensorExit3D or GraphNodeTypes.SensorEnter or GraphNodeTypes.SensorExit or GraphNodeTypes.Timer or GraphNodeTypes.KeyDown or GraphNodeTypes.KeyUp or GraphNodeTypes.UiClick or GraphNodeTypes.MovementStart or GraphNodeTypes.MovementStop or GraphNodeTypes.AnimationCompleted or GraphNodeTypes.AnimationMarker => Op.Entry,
+                GraphNodeTypes.Start or GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit or GraphNodeTypes.ContactEnter or GraphNodeTypes.ContactExit or GraphNodeTypes.ContactEnter3D or GraphNodeTypes.ContactExit3D or GraphNodeTypes.SensorEnter3D or GraphNodeTypes.SensorExit3D or GraphNodeTypes.SensorEnter or GraphNodeTypes.SensorExit or GraphNodeTypes.Timer or GraphNodeTypes.KeyDown or GraphNodeTypes.KeyUp or GraphNodeTypes.UiClick or GraphNodeTypes.MovementStart or GraphNodeTypes.MovementStop or GraphNodeTypes.AnimationCompleted or GraphNodeTypes.AnimationMarker or GraphNodeTypes.FunctionEntry => Op.Entry,
                 GraphNodeTypes.Message => Op.Message,
                 GraphNodeTypes.MessageInt => Op.MessageInt,
                 GraphNodeTypes.ClearMessage => Op.ClearMessage,
@@ -556,6 +570,8 @@ public static class GraphCompiler
                 GraphNodeTypes.BreakJoint2D => Op.BreakJoint,
                 GraphNodeTypes.CreateJoint2D => Op.CreateJoint,
                 GraphNodeTypes.End => Op.End,
+                GraphNodeTypes.CallFunction => Op.CallFunction,
+                GraphNodeTypes.ReturnFunction => Op.ReturnFunction,
                 GraphNodeTypes.ChangeHealth => Op.ChangeHealth,
                 GraphNodeTypes.PlayerSpeed => Op.PlayerSpeed,
                 GraphNodeTypes.ApplyImpulse2D => Op.ApplyImpulse2D,
@@ -613,14 +629,21 @@ public static class GraphCompiler
                 _ => throw Error("GRAPH_NODE_TYPE", node.Id, "Unsupported node.")
             };
             bool branch = GraphNodeTypes.IsBranch(node.NodeTypeId) || op is Op.BranchAnimationClip or Op.BranchRay or Op.BranchRay3D or Op.BranchLastContact3D or Op.BranchPersistentContact3D or Op.BranchSensorContact3D or Op.BranchGround3D or Op.BranchSphere3D or Op.BranchArea or Op.BranchJointLength or Op.BranchBodySpeed or Op.BranchLinearSpeed3D or Op.BranchAngularSpeed3D;
-            int next = op == Op.End ? -1 : Next(node, branch ? "true" : "out");
+            int next = op is Op.End or Op.ReturnFunction ? -1 : Next(node, branch ? "true" : "out");
             int other = branch ? Next(node, "false") : -1;
             int slot = -1, value = 0, operandSlot = -1, secondaryValue = 0, areaHalfWidth = 0, areaHalfHeight = 0, secondaryOperandSlot = -1, tertiaryValue = 0, tertiaryOperandSlot = -1;
             string? message = null;
             Guid target = Guid.Empty, secondaryTarget = Guid.Empty;
             bool loopAudio = false, raySensors = false;
             GraphJointCreation? jointCreation = null;
-            if (GraphNodeTypes.IsInteger(node.NodeTypeId))
+            if (op == Op.CallFunction)
+            {
+                Exact(node, "function_id");
+                target = Identity(node, "function_id");
+                if (!functionEntries.TryGetValue(target, out other))
+                    throw Error("GRAPH_REFERENCE", node.Id, "Local function does not exist.");
+            }
+            else if (GraphNodeTypes.IsInteger(node.NodeTypeId))
             {
                 bool variableOperand = node.Properties.ContainsKey("operand_variable_id");
                 Exact(node, "variable_id", variableOperand ? "operand_variable_id" : "value");
@@ -1240,20 +1263,43 @@ public static class GraphCompiler
             else if (entry.EventTypeId == GraphNodeTypes.UiClick && uiClicks.TryAdd(instructions[index].Target, index)) { }
             else throw Error("GRAPH_EVENT", entry.EntryNodeId, "Unsupported or duplicate event type/target.");
         }
-        // Tri-colour DFS rejects every cycle and any unreachable source node. The fixed node cap bounds recursion.
+        // An event may share its continuation with another event; function bodies must be independent scopes.
+        // Follow only flow edges here: a call's FalseNext stores its separate entry, not an ordinary branch.
+        var owners = Enumerable.Repeat(-2, instructions.Length).ToArray();
+        void AssignScope(int index, int owner)
+        {
+            if (index < 0) return;
+            if (owners[index] != -2)
+            {
+                if (owners[index] != owner)
+                    throw Error("GRAPH_FUNCTION_SCOPE", instructions[index].Node, "Function and event flow cannot share source nodes.");
+                return;
+            }
+            owners[index] = owner;
+            var instruction = instructions[index];
+            if (owner == -1 && instruction.Code == Op.ReturnFunction || owner >= 0 && instruction.Code == Op.End)
+                throw Error("GRAPH_FUNCTION_SCOPE", instruction.Node, "Function paths must return; event paths must end.");
+            AssignScope(instruction.Next, owner);
+            if (instruction.Code != Op.CallFunction) AssignScope(instruction.FalseNext, owner);
+        }
+        foreach (int entry in entries) AssignScope(entry, -1);
+        foreach (int entry in functionEntryNodes) AssignScope(entry, entry);
+        // Tri-colour DFS follows both continuations and call targets, rejecting ordinary cycles and all recursive call chains.
+        // The global node cap bounds recursion and declared function count bounds the runtime return stack.
         var colour = new byte[instructions.Length];
         void Visit(int index)
         {
             if (index < 0 || colour[index] == 2) return;
-            if (colour[index] == 1) throw Error("GRAPH_CYCLE", instructions[index].Node, "Execution contains a cycle.");
+            if (colour[index] == 1) throw Error("GRAPH_CYCLE", instructions[index].Node, "Execution contains a cycle or recursive function call.");
             colour[index] = 1;
             Visit(instructions[index].Next);
             Visit(instructions[index].FalseNext);
             colour[index] = 2;
         }
         foreach (int entry in entries) Visit(entry);
-        for (int i = 0; i < colour.Length; i++)
-            if (colour[i] == 0) throw Error("GRAPH_UNREACHABLE", instructions[i].Node, "Node is not reachable from an event.");
+        foreach (int entry in functionEntryNodes) Visit(entry);
+        for (int i = 0; i < owners.Length; i++)
+            if (owners[i] == -2) throw Error("GRAPH_UNREACHABLE", instructions[i].Node, "Node is not reachable from an event or function.");
         return new(graph.GraphId, instructions, slots, values.ToArray(), start, triggers, exits, contactEntries, contactExits, contactEntries3D, contactExits3D,
             graph.Variables.ToDictionary(v => v.Id, v => v.Name), graph.Nodes.ToDictionary(n => n.Id, n => n.NodeTypeId), timers.ToArray(), keyDowns, keyUps, uiClicks, movementStart, movementStop, animationCompletions, markerEntries);
     }
