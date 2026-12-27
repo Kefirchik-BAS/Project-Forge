@@ -6,7 +6,7 @@ using Avalonia.Media.Imaging;
 
 namespace ProjectForge.Editor;
 
-/// <summary>Assigns existing materials or clears their references for a group without editing the shared library.</summary>
+/// <summary>Assigns existing materials, copies physical presets or clears references without editing the shared library.</summary>
 internal sealed class GroupMaterialsWindow : Window
 {
     private sealed record Row(ForgeMaterial Material, string Label)
@@ -18,6 +18,8 @@ internal sealed class GroupMaterialsWindow : Window
     private readonly ListBox _list = new() { Name = "GroupMaterialsList", MinHeight = 120 };
     private readonly Border _swatch = new() { Name = "GroupMaterialsSwatch", Height = 50, CornerRadius = new CornerRadius(5) };
     private readonly TextBlock _summary = new() { Name = "GroupMaterialsSummary", TextWrapping = TextWrapping.Wrap };
+    private readonly Button _physics = new() { Name = "GroupMaterialsPhysics", IsEnabled = false };
+    private readonly int _dynamicCount;
     private readonly Button _assign = new() { Name = "GroupMaterialsAssign", IsEnabled = false };
 
     /// <summary>List stable material identities and preview the assignment; no templates or project writes occur here.</summary>
@@ -25,8 +27,9 @@ internal sealed class GroupMaterialsWindow : Window
     {
         SceneMaterials.Validate(materials);
         _entities = entities;
+        _dynamicCount = entities.Count(e => SceneBox2D.Read(e) is { Dynamic: true, IsTrigger: false });
         string T(string key) => EditorLocalization.Get(key);
-        Title = T("GroupMaterialsTitle"); Width = 520; Height = 490; MinWidth = 440; MinHeight = 400;
+        Title = T("GroupMaterialsTitle"); Width = 520; Height = 550; MinWidth = 440; MinHeight = 440;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         var ids = entities.Select(SceneMaterials.Read).ToArray();
         int linked = ids.Count(id => id.HasValue);
@@ -50,12 +53,13 @@ internal sealed class GroupMaterialsWindow : Window
         var preview = new StackPanel { Spacing = 5, Children = { _swatch, _summary } };
         Grid.SetRow(preview, 2); layout.Children.Add(preview);
         _assign.Content = T("GroupMaterialsAssign"); _assign.Click += (_, _) => Assign();
+        _physics.Content = T("MaterialPhysicsApply"); _physics.Click += (_, _) => ApplyPhysics();
         var detach = new Button { Name = "GroupMaterialsDetach", Content = T("GroupMaterialsDetach"), IsEnabled = linked > 0 };
         detach.Click += (_, _) => Detach();
         var cancel = new Button { Name = "GroupMaterialsCancel", Content = T("Cancel"), IsCancel = true };
         cancel.Click += (_, _) => Close();
         var buttons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
-        foreach (var b in new[] { _assign, detach, cancel }) { b.Margin = new Thickness(3); buttons.Children.Add(b); }
+        foreach (var b in new[] { _assign, _physics, detach, cancel }) { b.Margin = new Thickness(3); buttons.Children.Add(b); }
         Grid.SetRow(buttons, 3); layout.Children.Add(buttons); Content = layout;
         _list.SelectionChanged += (_, _) => RefreshPreview();
         _list.SelectedItem = common.Length == 1 && common[0].HasValue ? rows.FirstOrDefault(r => r.Material.Id == common[0]) : null;
@@ -67,7 +71,7 @@ internal sealed class GroupMaterialsWindow : Window
     {
         if (_list.SelectedItem is not Row row)
         {
-            _assign.IsEnabled = false; _swatch.Background = null; _summary.Text = ""; return;
+            _assign.IsEnabled = _physics.IsEnabled = false; _swatch.Background = null; _summary.Text = ""; return;
         }
         var material = row.Material;
         SceneSpritePresentation.TryParseTint(material.Tint, out int rgb);
@@ -76,6 +80,10 @@ internal sealed class GroupMaterialsWindow : Window
             EditorLocalization.Get(material.Blend == 0 ? "MaterialNormal" : "MaterialAdditive"));
         RenderOptions.SetBitmapBlendingMode(_swatch, material.Blend == 0 ? BitmapBlendingMode.SourceOver : BitmapBlendingMode.Plus);
         _assign.IsEnabled = true;
+        _physics.IsEnabled = material.Physics is not null && _dynamicCount > 0;
+        if (material.Physics is { } preset)
+            _summary.Text += "\n" + EditorLocalization.Format("GroupMaterialsPhysicsPreview",
+                preset.Density, preset.Friction, preset.Bounce, _dynamicCount, _entities.Length - _dynamicCount);
     }
 
     /// <summary>Assign color, opacity and blend by stable ID; preserve visual fields outside the material and omit exact no-ops.</summary>
@@ -93,6 +101,20 @@ internal sealed class GroupMaterialsWindow : Window
             changes.Add(entity.Id, SceneMaterials.Assign(entity, material));
         }
         _assign.IsEnabled = false; Close(changes);
+    }
+
+    /// <summary>Copy only three physical fields to eligible existing dynamic bodies; leave other selected objects untouched.</summary>
+    private void ApplyPhysics()
+    {
+        if (!_physics.IsEnabled || _list.SelectedItem is not Row row) return;
+        var changes = new Dictionary<Guid, ForgeSceneEntity>();
+        foreach (var entity in _entities)
+        {
+            if (SceneBox2D.Read(entity) is not { Dynamic: true, IsTrigger: false }) continue;
+            var updated = SceneMaterials.ApplyPhysics(entity, row.Material);
+            if (!ReferenceEquals(updated, entity)) changes.Add(entity.Id, updated);
+        }
+        _physics.IsEnabled = false; Close(changes);
     }
 
     /// <summary>Retain the cached appearance, removing only the material link of selected linked objects.</summary>

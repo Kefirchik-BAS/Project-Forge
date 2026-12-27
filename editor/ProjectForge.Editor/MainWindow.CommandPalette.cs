@@ -28,6 +28,7 @@ public partial class MainWindow
         yield return Tool("HudEditor", "интерфейс игры hud ui", OnSceneHudClick);
         yield return Tool("ResourceBrowser", "ресурсы файлы assets resources browser", OnResourceBrowserClick);
         yield return Tool("ResourceBrowserFloating", "ресурсы вынос окно floating assets browser", OnFloatingResourceBrowserClick);
+        yield return Tool("MaterialAudit", "проверка материалов ссылки material usage audit", OnMaterialAuditClick);
         yield return Tool("MaterialsTitle", "материалы materials", OnMaterialsClick);
         if (SaveBranchPrefabButton.IsEnabled) yield return Tool("SaveBranchPrefab", "сохранить ветвь шаблон префаб branch prefab save", OnSaveBranchPrefabClick);
         if (HierarchyCollapseAllButton.IsEnabled && HierarchyCollapseActions.IsVisible) yield return Tool("HierarchyCollapseAll", "дерево свернуть ветви collapse hierarchy", OnHierarchyCollapseAllClick);

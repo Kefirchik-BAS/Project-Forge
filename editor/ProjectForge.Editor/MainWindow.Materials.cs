@@ -13,6 +13,23 @@ public partial class MainWindow
         MaterialOpenInspector.IsEnabled = _currentProject is not null;
     }
 
+    /// <summary>Open a bounded material-reference report including saved and unsaved snapshots, archives and prefab backups.</summary>
+    private async void OnMaterialAuditClick(object? sender, RoutedEventArgs args) => await ShowMaterialAuditAsync();
+
+    /// <summary>Keep the project and scene scope stable while scanning; never change authoring data.</summary>
+    private async Task ShowMaterialAuditAsync()
+    {
+        if (_currentProject is not { } project || _switching || _saving || _confirming || _dragEntityId.HasValue) return;
+        try
+        {
+            var active = _currentScene;
+            var entries = await Task.Run(() => _projectService.InspectMaterialsAsync(project, active));
+            if (!ReferenceEquals(project, _currentProject) || !ReferenceEquals(active, _currentScene)) return;
+            await new AssetAuditWindow(entries, AssetAuditKind.Material).ShowDialog(this);
+        }
+        catch (Exception error) { ReportError(EditorLocalization.Get("MaterialAudit"), error); }
+    }
+
     /// <summary>Edit the library or assign its selected material as one undoable scene change.</summary>
     private async void OnMaterialsClick(object? sender, RoutedEventArgs args) => await EditMaterialsAsync();
 
@@ -26,8 +43,11 @@ public partial class MainWindow
         try
         {
             var result = await new MaterialLibraryWindow(project.Materials, canAssign,
-                entity is null ? null : SceneMaterials.Read(entity), selected).ShowDialog<MaterialLibraryWindow.Result?>(this);
+                entity is null ? null : SceneMaterials.Read(entity), selected,
+                canAssign && SceneBox2D.Read(entity!) is { Dynamic: true, IsTrigger: false }).ShowDialog<MaterialLibraryWindow.Result?>(this);
             if (result is null || !ReferenceEquals(project, _currentProject) || !ReferenceEquals(scene, _currentScene)) return;
+            if ((result.Assign.HasValue || result.Detach || result.ApplyPhysics.HasValue) &&
+                (entity is null || !canAssign || _groupSelection.Length > 1 || _selectedEntityId != entity.Id || _fixedObjects.Contains(entity.Id))) return;
             SceneMaterials.Validate(result.Materials);
             var nextProject = project with { Materials = result.Materials };
             var nextScene = scene is null ? null : SceneMaterials.Resolve(scene, result.Materials);
@@ -36,8 +56,9 @@ public partial class MainWindow
                 var current = nextScene.Entities.First(e => e.Id == entity.Id);
                 var updated = result.Assign is Guid id
                     ? SceneMaterials.Assign(current, result.Materials.First(m => m.Id == id))
-                    : result.Detach ? SceneMaterials.Detach(current) : current;
-                if (updated != current && (result.Assign.HasValue || result.Detach && SceneMaterials.Read(current).HasValue))
+                    : result.Detach ? SceneMaterials.Detach(current) :
+                    result.ApplyPhysics is Guid physics ? SceneMaterials.ApplyPhysics(current, result.Materials.First(m => m.Id == physics)) : current;
+                if (updated != current && (result.Assign.HasValue || result.ApplyPhysics.HasValue || result.Detach && SceneMaterials.Read(current).HasValue))
                     nextScene = nextScene with { Entities = nextScene.Entities.Select(e => e.Id == current.Id ? updated : e).ToArray() };
             }
             if (!project.Materials.SequenceEqual(result.Materials))
@@ -50,7 +71,7 @@ public partial class MainWindow
                 RememberScene(); _currentScene = nextScene; RefreshHierarchy(selectionIds: SelectedIds());
             }
             RefreshMaterialInspector(_currentScene?.Entities.FirstOrDefault(e => e.Id == _selectedEntityId));
-            SetStatus(EditorLocalization.Get("MaterialSaved"));
+            SetStatus(EditorLocalization.Get(result.ApplyPhysics.HasValue ? "MaterialPhysicsApplied" : "MaterialSaved"));
         }
         catch (Exception error) { ReportError(EditorLocalization.Get("MaterialsTitle"), error); }
     }

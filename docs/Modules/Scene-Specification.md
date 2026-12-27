@@ -74,6 +74,15 @@ Unloaded → ResolvingReferences → Instantiating → Active → Quiescing → 
 - A failed load does not publish a partially instantiated scene as active.
 - Multiple open editor documents may exist, but each runtime World has an explicit active-scene policy.
 
+### Material references in prefab templates
+
+Both v1 and v2 templates accept the validated project-local `forge.material2d` component.
+Insertion and linked refresh resolve the current material's tint, opacity and blend independently
+of authored pose, layer, parallax and mirror settings. Missing material IDs block template insertion.
+In a linked visual-group signature the cached color/opacity/blend are normalized when a material
+reference exists; a change to the material UUID or non-material visual fields is still a local override.
+Revision backups retain exact authored bytes; the library itself is not changed by prefab operations.
+
 ### Organizational hierarchy 2D
 
 The editor tree has scene-local presentation-only folds, independent of layer order, visibility, locks and undo history. Search temporarily ignores folds; navigating to a selected descendant reveals its ancestors. Folding a selected descendant transfers its selection to the collapsing parent. The flat list ignores folds and scene changes clear them.

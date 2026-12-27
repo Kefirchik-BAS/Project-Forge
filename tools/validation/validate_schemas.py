@@ -541,6 +541,16 @@ def validate_semantics(instance: dict, schema_path: str, root: Path) -> list[dic
         return validate_ipc_sequence(instance.get("sequence"))
     if schema_path.endswith("forgeGraph.schema.json"):
         return validate_graph(instance)
+    if schema_path.endswith("forgeproj.schema.json"):
+        diagnostics: list[dict] = []
+        seen: set[str] = set()
+        for index, material in enumerate(instance.get("materials", [])):
+            material_id = material["id"].lower()
+            if material_id in seen:
+                add_diagnostic(diagnostics, "SEM-PROJECT-MATERIAL-001", f"/materials/{index}/id",
+                               "Duplicate project material UUID.")
+            seen.add(material_id)
+        return diagnostics
     if schema_path.endswith("forgePrefab.schema.json"):
         return validate_prefab_branch(instance)
     if schema_path.endswith("module-registry.schema.json"):

@@ -157,7 +157,8 @@ public sealed partial class ProjectService
     /// <summary>Instantiate a complete independent copy, preserving internal links and world-space poses.</summary>
     internal async Task<ForgeSceneEntity[]> InstantiatePrefabEntitiesAsync(ForgeProjectManifest project, string fileName)
     {
-        var result = RemapPrefabEntities(await ReadPrefabEntitiesAsync(project, fileName).ConfigureAwait(false));
+        var result = RemapPrefabEntities(await ReadPrefabEntitiesAsync(project, fileName).ConfigureAwait(false))
+            .Select(entity => SceneMaterials.ResolvePrefabEntity(entity, project.Materials)).ToArray();
         ValidateSceneEntities(result);
         return result;
     }
@@ -167,7 +168,7 @@ public sealed partial class ProjectService
     {
         var prefab = await LoadPrefabAsync(project, fileName).ConfigureAwait(false);
         RequireSinglePrefab(prefab);
-        return prefab.Root with { Id = Guid.NewGuid(), ParentId = null };
+        return SceneMaterials.ResolvePrefabEntity(prefab.Root with { Id = Guid.NewGuid(), ParentId = null }, project.Materials);
     }
 
     /// <summary>Version-two branches are independent copies; single-object linked APIs cannot consume them.</summary>
@@ -237,7 +238,7 @@ public sealed partial class ProjectService
         var source = await LoadPrefabAsync(project, fileName).ConfigureAwait(false);
         RequireSinglePrefab(source);
         var resolved = await ResolvePrefabAsync(project, source.PrefabId).ConfigureAwait(false);
-        return PrefabInstanceRules.Instantiate(resolved);
+        return SceneMaterials.ResolvePrefabEntity(PrefabInstanceRules.Instantiate(resolved), project.Materials);
     }
 
     /// <summary>Resolve a single source by UUID rather than filename.</summary>
@@ -277,7 +278,14 @@ public sealed partial class ProjectService
         var link = entity.PrefabInstance ?? throw new InvalidDataException("Object has no prefab link.");
         PrefabInstanceRules.Validate(link);
         var source = await ResolvePrefabAsync(project, link.PrefabId).ConfigureAwait(false);
-        return PrefabInstanceRules.Refresh(entity, source);
+        return ResolvePrefabRefresh(project, PrefabInstanceRules.Refresh(entity, source));
+    }
+
+    /// <summary>Material caches are resolved after a source merge; other groups retain their exact authored values.</summary>
+    private static PrefabRefreshResult ResolvePrefabRefresh(ForgeProjectManifest project, PrefabRefreshResult result)
+    {
+        var resolved = SceneMaterials.ResolvePrefabEntity(result.Entity, project.Materials);
+        return ReferenceEquals(result.Entity, resolved) ? result : result with { Entity = resolved };
     }
 
     /// <summary>Validate a materialized refresh in its scene, retaining all cross-object constraints.</summary>
@@ -307,7 +315,7 @@ public sealed partial class ProjectService
         foreach (var component in entity.Components)
         {
             if (branch && component.TypeId == SceneDistanceJoint2D.TypeId) continue;
-            if (component.TypeId == SceneSpriteAnimation.TypeId || component.TypeId == SceneBox2D.TypeId || component.TypeId == SceneDecorBehaviour.TypeId || component.TypeId == SceneSpritePresentation.TypeId || component.TypeId == SceneSpriteRegion.TypeId || component.TypeId == SceneParticleEmitter.TypeId || component.TypeId == SceneLighting2D.TypeId || component.TypeId == SceneShadow2D.TypeId) continue; // Validated by ValidateSceneEntities.
+            if (component.TypeId == SceneSpriteAnimation.TypeId || component.TypeId == SceneBox2D.TypeId || component.TypeId == SceneDecorBehaviour.TypeId || component.TypeId == SceneSpritePresentation.TypeId || component.TypeId == SceneMaterials.TypeId || component.TypeId == SceneSpriteRegion.TypeId || component.TypeId == SceneParticleEmitter.TypeId || component.TypeId == SceneLighting2D.TypeId || component.TypeId == SceneShadow2D.TypeId) continue; // Validated by ValidateSceneEntities.
             if (component.SchemaVersion != 1 ||
                 component.TypeId is not ("forge.transform2d" or "forge.sprite2d"))
                 throw new InvalidDataException("Prefab contains an unsupported component.");
