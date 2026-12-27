@@ -521,3 +521,7 @@ VL-19: `forge.animation.select_clip` (v1), Flow in/out, exact UUID properties `e
 ### VL-59 — события входа и выхода 3D-триггера
 
 `forge.event.sensor_enter_3d` и `forge.event.sensor_exit_3d` используют два разных физических UUID и отдельный kind в канонической 3D паре. ABI 1.28: события читаются только после каждого реального fixed tick; полный read phase, затем выходы перед входами в стабильном порядке. Снимки по source/set/kind, не смешиваются с solid-контактами или 2D UUID. Недоступная физика создаёт GRAPH_PHYSICS, а не ложный выход.
+
+### Animation completion event
+
+`forge.event.animation_completed` (version 1, out) requires exactly `entity_id`, `clip_id`, corresponding to an enabled animated entity and its authored named clip. One event per entity/clip pair; no payload. An edge is generated only when a one-shot cursor crosses its full duration, after all animations and movement have advanced. Automatic completion links switch first; graph completion actions may override the target before timers. Events are ordered by entity UUID and clip UUID and share the fixed-tick execution budget. No repeated event while the final frame is held, no loop event, no event from a cancelled/paused clip. Restart or re-entering the clip permits another genuine completion. A graph may subscribe to a loop but will not receive a completion until it becomes one-shot. Scene copy remaps the entity UUID, preserves the entity-local clip UUID, and recompiles references. Reference diagnostics reject missing and disabled animated entities/clips.

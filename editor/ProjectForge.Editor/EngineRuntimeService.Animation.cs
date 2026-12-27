@@ -6,6 +6,7 @@ namespace ProjectForge.Editor;
 internal sealed partial class EngineRuntimeService
 {
     private bool _hasCompletionTransitions;
+    private readonly List<(Guid Entity, Guid Clip)> _completedAnimationEvents = new();
     private readonly Dictionary<ulong, SpriteAnimationCursor> _spriteAnimations = new();
     private readonly Dictionary<ulong, (SceneAnimationLibrary Library, Guid Active)> _animationLibraries = new();
 
@@ -31,6 +32,7 @@ internal sealed partial class EngineRuntimeService
     /// <summary>Updates the live ECS component only when its visible frame actually changes.</summary>
     private void AdvanceSpriteAnimations(uint executedSteps, bool moving)
     {
+        _completedAnimationEvents.Clear();
         if (executedSteps == 0) return;
         // An edge displays the new clip's initial pose for this tick. Explicit graph selection
         // is preserved until the next edge, rather than overwritten on every held input tick.
@@ -43,16 +45,43 @@ internal sealed partial class EngineRuntimeService
         {
             if (switched && handle == _controlledEntity) continue;
             var previous = cursor.Current;
+            bool finishedBefore = cursor.Finished;
             cursor.Advance(executedSteps, moving && handle == _controlledEntity);
             if (previous != cursor.Current) SetSpriteFrame(handle, cursor.Current);
-            if (cursor.Finished && _animationLibraries.TryGetValue(handle, out var current) &&
-                current.Library.Find(current.Active)?.NextId is Guid next)
-                (transitions ??= new()).Add((handle, next));
+            if (!finishedBefore && cursor.Finished && _animationLibraries.TryGetValue(handle, out var current))
+            {
+                if (current.Library.Find(current.Active)?.NextId is Guid next)
+                    (transitions ??= new()).Add((handle, next));
+                if (_logic is { HasAnimationCompletionBindings: true } graph)
+                {
+                    Guid entity = _entityHandles.FirstOrDefault(item => item.Value == handle).Key;
+                    if (entity != Guid.Empty && graph.HasAnimationCompletion(entity, current.Active))
+                        _completedAnimationEvents.Add((entity, current.Active));
+                }
+            }
         }
         // Replace cursors only after enumeration. A new clip displays its initial frame on this tick.
         if (transitions is not null)
             foreach (var transition in transitions)
                 SelectSpriteAnimation(transition.Handle, transition.Clip);
+    }
+
+    /// <summary>Dispatch recorded one-shot edges after all animation cursors and movement have advanced.</summary>
+    private void ObserveLogicAnimationCompleted()
+    {
+        if (_completedAnimationEvents.Count == 0 || _logic is not { } graph) return;
+        _completedAnimationEvents.Sort((a,b) => a.Entity != b.Entity ? a.Entity.CompareTo(b.Entity) : a.Clip.CompareTo(b.Clip));
+        try
+        {
+            foreach (var completion in _completedAnimationEvents)
+            {
+                if (GameEnded || PendingScene is not null || _logic != graph) break;
+                ApplyLogicResult(graph.AnimationCompleted(completion.Entity, completion.Clip, _logicBudget, CaptureGraphGameSnapshot()),
+                    "GraphAnimationCompleted", completion.Entity, sourceClipId: completion.Clip);
+            }
+        }
+        catch (GraphDiagnosticException error) { StopFaultedLogic(error); }
+        finally { _completedAnimationEvents.Clear(); }
     }
 
     /// <summary>Apply a graph's validated animation action to the same live native Sprite2D cursor.</summary>

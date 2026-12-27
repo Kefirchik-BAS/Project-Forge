@@ -8,7 +8,7 @@ internal sealed class SceneGraphDraft
 {
     internal static readonly string[] Types =
     [
-        GraphNodeTypes.Start, GraphNodeTypes.MovementStart, GraphNodeTypes.MovementStop, GraphNodeTypes.TriggerEnter, GraphNodeTypes.Message, GraphNodeTypes.MessageInt, GraphNodeTypes.ClearMessage, GraphNodeTypes.SetInt,
+        GraphNodeTypes.Start, GraphNodeTypes.MovementStart, GraphNodeTypes.MovementStop, GraphNodeTypes.AnimationCompleted, GraphNodeTypes.TriggerEnter, GraphNodeTypes.Message, GraphNodeTypes.MessageInt, GraphNodeTypes.ClearMessage, GraphNodeTypes.SetInt,
         GraphNodeTypes.AddInt, GraphNodeTypes.SubtractInt, GraphNodeTypes.MultiplyInt, GraphNodeTypes.DivideInt, GraphNodeTypes.ModuloInt,
         GraphNodeTypes.BranchIntGe, GraphNodeTypes.BranchIntGt, GraphNodeTypes.BranchIntLe, GraphNodeTypes.BranchIntLt,
         GraphNodeTypes.BranchIntEq, GraphNodeTypes.BranchIntNe, GraphNodeTypes.BranchRay2D, GraphNodeTypes.BranchRay3D, GraphNodeTypes.BranchLastContact3D, GraphNodeTypes.BranchPersistentContact3D, GraphNodeTypes.BranchSensorContact3D, GraphNodeTypes.BranchGround3D, GraphNodeTypes.BranchSphere3D, GraphNodeTypes.ReadSphereCount3D, GraphNodeTypes.BranchArea2D, GraphNodeTypes.BranchJointLength2D, GraphNodeTypes.BranchBodySpeed2D, GraphNodeTypes.BranchLinearSpeed3D, GraphNodeTypes.BranchAngularSpeed3D, GraphNodeTypes.ReadLinearSpeed3D, GraphNodeTypes.ReadAngularSpeed3D, GraphNodeTypes.BreakJoint2D, GraphNodeTypes.CreateJoint2D, GraphNodeTypes.End,
@@ -143,7 +143,7 @@ internal sealed class SceneGraphDraft
     internal static bool IsContactEvent(string type) => GraphNodeTypes.IsPairEvent(type);
     internal static bool IsKeyEvent(string type) => type is GraphNodeTypes.KeyDown or GraphNodeTypes.KeyUp;
     internal static bool IsMovementEvent(string type) => type is GraphNodeTypes.MovementStart or GraphNodeTypes.MovementStop;
-    internal static bool IsEvent(string type) => type is GraphNodeTypes.Start or GraphNodeTypes.Timer or GraphNodeTypes.UiClick || IsMovementEvent(type) || IsTrigger(type) || IsContactEvent(type) || GraphNodeTypes.IsContactEvent3D(type) || IsKeyEvent(type);
+    internal static bool IsEvent(string type) => type is GraphNodeTypes.Start or GraphNodeTypes.Timer or GraphNodeTypes.UiClick or GraphNodeTypes.AnimationCompleted || IsMovementEvent(type) || IsTrigger(type) || IsContactEvent(type) || GraphNodeTypes.IsContactEvent3D(type) || IsKeyEvent(type);
     internal static Guid? ReadId(GraphNode node, string key) =>
         node.Properties.TryGetValue(key, out var item) && item.ValueKind == JsonValueKind.String && item.TryGetGuid(out var id) ? id : null;
     internal static string ReadValue(GraphNode node, string key) =>
@@ -165,6 +165,11 @@ internal sealed class SceneGraphDraft
         return Document.Nodes.Any(node=>node.Id!=except&&node.NodeTypeId==type&&
             ReadId(node,"from_3d_id") is Guid a&&ReadId(node,"to_3d_id") is Guid b&&GraphContactPair.Create(a,b)==pair);
     }
+
+    /// <summary>Completion subscriptions are unique for each entity-scoped clip identity.</summary>
+    private bool AnimationCompletionUsed(Guid entity, Guid clip, Guid? except = null) =>
+        Document.Nodes.Any(node => node.Id != except && node.NodeTypeId == GraphNodeTypes.AnimationCompleted &&
+            ReadId(node, "entity_id") == entity && ReadId(node, "clip_id") == clip);
 
     /// <summary>Creates a node with its exact version-one ports and an event entry when appropriate.</summary>
     internal Guid AddNode(string type, double x, double y)
@@ -386,12 +391,14 @@ internal sealed class SceneGraphDraft
             properties["element_id"] = JsonSerializer.SerializeToElement(element);
             properties["visible"] = JsonSerializer.SerializeToElement(false);
         }
-        else if (type == GraphNodeTypes.SelectAnimation)
+        else if (type is GraphNodeTypes.SelectAnimation or GraphNodeTypes.AnimationCompleted)
         {
-            var entity = _animationClips.Where(item => item.Value.Count > 0).OrderBy(item => item.Key).FirstOrDefault();
-            if (entity.Key == Guid.Empty) throw new InvalidOperationException(EditorLocalization.Get("GraphAnimationClipInvalid"));
-            properties["entity_id"] = JsonSerializer.SerializeToElement(entity.Key);
-            properties["clip_id"] = JsonSerializer.SerializeToElement(entity.Value.OrderBy(id => id).First());
+            var pair = _animationClips.OrderBy(item => item.Key)
+                .SelectMany(item => item.Value.Order().Select(clip => (Entity: item.Key, Clip: clip)))
+                .FirstOrDefault(pair => type == GraphNodeTypes.SelectAnimation || !AnimationCompletionUsed(pair.Entity, pair.Clip));
+            if (pair.Entity == Guid.Empty) throw new InvalidOperationException(EditorLocalization.Get("GraphAnimationClipInvalid"));
+            properties["entity_id"] = JsonSerializer.SerializeToElement(pair.Entity);
+            properties["clip_id"] = JsonSerializer.SerializeToElement(pair.Clip);
         }
         else if (type == GraphNodeTypes.ControlAnimation)
         {
@@ -725,9 +732,10 @@ internal sealed class SceneGraphDraft
             properties["element_id"] = JsonSerializer.SerializeToElement(element);
             properties["visible"] = JsonSerializer.SerializeToElement(visible);
         }
-        else if (node.NodeTypeId == GraphNodeTypes.SelectAnimation)
+        else if (node.NodeTypeId is GraphNodeTypes.SelectAnimation or GraphNodeTypes.AnimationCompleted)
         {
-            if (reference is not Guid entity || animationClipId is not Guid clip || !_animationClips.TryGetValue(entity, out var clips) || !clips.Contains(clip))
+            if (reference is not Guid entity || animationClipId is not Guid clip || !_animationClips.TryGetValue(entity, out var clips) || !clips.Contains(clip) ||
+                (node.NodeTypeId == GraphNodeTypes.AnimationCompleted && AnimationCompletionUsed(entity, clip, id)))
                 throw new InvalidOperationException(EditorLocalization.Get("GraphAnimationClipInvalid"));
             properties["entity_id"] = JsonSerializer.SerializeToElement(entity);
             properties["clip_id"] = JsonSerializer.SerializeToElement(clip);

@@ -209,6 +209,8 @@ internal static class EditorLocalization
             ["GraphAnimationSelect"] = ("Выбрать клип анимации", "Select animation clip"),
             ["GraphAnimationClip"] = ("Клип", "Clip"),
             ["GraphAnimationClipInvalid"] = ("Выберите активный объект и один из его клипов.", "Choose an enabled entity and one of its clips."),
+            ["GraphAnimationCompleted"] = ("Клип завершён", "Animation clip completed"),
+            ["GraphAnimationCompletedHelp"] = ("Событие одноразового клипа после последнего интервала. Цикл не завершает клип; перезапуск или повторный вход снова разрешают событие.", "One-shot clip completion after its last interval. Loops do not complete; restart or re-entry can fire again."),
             ["GraphAnimationSelectHelp"] = ("Другой клип начинается с начального кадра. Повторный выбор текущего не сбрасывает фазу; для этого используйте перезапуск.", "A different clip starts from its initial frame. Selecting the current clip again keeps its phase; use restart to reset."),
             ["GraphAnimationControl"] = ("Управлять анимацией", "Control animation"),
             ["GraphAnimationTarget"] = ("Объект с анимацией", "Animated entity"),
