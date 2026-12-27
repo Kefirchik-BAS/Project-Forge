@@ -36,4 +36,23 @@ public partial class MainWindow
         catch (Exception error) { ReportError(EditorLocalization.Get("RecoveryTitle"), error); }
         finally { _confirming = false; }
     }
+    /// <summary>Read and extract an explicitly selected recovery file without saving, replacing, or navigating the active scene.</summary>
+    private async void OnExtractRecoveryClick(object? sender, RoutedEventArgs args)
+    {
+        if (_saving || _switching || _confirming || _dragEntityId.HasValue || _isPanning ||
+            _brushStroke is not null || _marquee is not null || _currentProject is not { } project) return;
+        _confirming = true;
+        try
+        {
+            var dialog = new RecoveryExtractWindow(project, () => ReferenceEquals(project, _currentProject));
+            await dialog.ShowDialog(this);
+            if (dialog.WrittenPath is { } path)
+            {
+                string message = EditorLocalization.Format("RecoveryExtractStatus", path);
+                SetStatus(message); Log(message);
+            }
+        }
+        catch (Exception error) { ReportError(EditorLocalization.Get("RecoveryExtractTitle"), error); }
+        finally { _confirming = false; }
+    }
 }

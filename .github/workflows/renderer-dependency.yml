@@ -109,15 +109,18 @@ jobs:
           Copy-Item out/renderer/renderer-smoke/forge_abi.dll out/build/windows-msvc/bin/forge_abi.dll
           dotnet build editor/ProjectForge.Editor/ProjectForge.Editor.csproj -c Debug -p:ForgeEditorTest=true -p:ForgeGpuDiagnostics=true -o out/test-window
           $env:FORGE_TEST_NATIVE_PREVIEW = '1'
+          $timer = [Diagnostics.Stopwatch]::StartNew()
           $p = Start-Process out/test-window/ProjectForge.Editor.exe -PassThru -RedirectStandardError "$env:RUNNER_TEMP/gpu.err" -RedirectStandardOutput "$env:RUNNER_TEMP/gpu.out"
-          # The GPU transition runs after the full editor authoring suite; retain a bounded process wait.
-          if (!$p.WaitForExit(240000)) {
+          # Переход на GPU проверяется после полной оконной проверки; предел остаётся конечным.
+          if (!$p.WaitForExit(360000)) {
             $p.Kill()
             $p.WaitForExit()
+            Write-Host "Проверка окна: $($timer.Elapsed.TotalSeconds) с (лимит 360 с)"
             Get-Content "$env:RUNNER_TEMP/gpu.out" -Tail 80 -ErrorAction SilentlyContinue
             Get-Content "$env:RUNNER_TEMP/gpu.err"
             throw 'Превышено время проверки нативного предпросмотра'
           }
+          Write-Host "Проверка окна: $($timer.Elapsed.TotalSeconds) с"
           Get-Content "$env:RUNNER_TEMP/gpu.out" -Tail 80 -ErrorAction SilentlyContinue
           Get-Content "$env:RUNNER_TEMP/gpu.err"
           if ($p.ExitCode -ne 0) { throw "Ошибка нативного предпросмотра $($p.ExitCode)" }

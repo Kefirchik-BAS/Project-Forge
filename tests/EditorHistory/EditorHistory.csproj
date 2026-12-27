@@ -13,6 +13,7 @@
     <Compile Remove="CollectibleScriptSmoke.cs" />
     <Compile Remove="ObjectiveGateSmoke.cs" />
     <Compile Remove="ConsumableRecipeSmoke.cs" />
+    <Compile Remove="MissionHudRecipeSmoke.cs" />
     <Compile Remove="SceneArchiveSmoke.cs" />
     <Compile Remove="GraphTransformSmoke.cs" />
     <Compile Remove="TileMapSmoke.cs" />

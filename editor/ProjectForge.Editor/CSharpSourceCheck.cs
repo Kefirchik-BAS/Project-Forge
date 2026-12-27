@@ -8,11 +8,11 @@ namespace ProjectForge.Editor;
 internal sealed record CSharpSourceSnapshot(string Name, string Text);
 
 internal enum CSharpCheckStatus { Success, CompilerError, SdkMissing, NoSources, InvalidSources, Cancelled, TimedOut, Unavailable }
-internal sealed record CSharpCheckResult(CSharpCheckStatus Status, string Diagnostics = "", string SdkVersion = "", CSharpBehaviourCatalog? Behaviours = null);
+internal sealed record CSharpCheckResult(CSharpCheckStatus Status, string Diagnostics = "", string SdkVersion = "", CSharpBehaviourCatalog? Behaviours = null, byte[]? TrialAssembly = null);
 
 /// <summary>Explicit offline C# source validation with an installed .NET 10 SDK.
 /// Direct csc invocation uses only framework/Forge references, no project, MSBuild targets,
-/// analyzers, generators, NuGet, or user assembly loading. Output is temporary and discarded.</summary>
+/// analyzers, generators, NuGet, or user assembly loading. Output is temporary and discarded; a separate explicit trial preparation can retain bounded bytes in memory.</summary>
 internal static class CSharpSourceCheck
 {
     internal const int MaxSources = 64;
@@ -78,7 +78,7 @@ internal static class CSharpSourceCheck
     }
 
     /// <summary>Check a bounded snapshot in a generated temporary directory; discard the DLL even on success.</summary>
-    internal static async Task<CSharpCheckResult> CheckAsync(IReadOnlyList<CSharpSourceSnapshot> sources, CancellationToken cancellationToken)
+    internal static async Task<CSharpCheckResult> CheckAsync(IReadOnlyList<CSharpSourceSnapshot> sources, CancellationToken cancellationToken, bool prepareTrial = false)
     {
         if (sources.Count == 0) return new(CSharpCheckStatus.NoSources);
         if (!ValidSources(sources)) return new(CSharpCheckStatus.InvalidSources);
@@ -136,8 +136,20 @@ internal static class CSharpSourceCheck
                 .Replace(temporary + Path.DirectorySeparatorChar, "", StringComparison.Ordinal);
             if (diagnostics.Length > MaxDiagnostics) diagnostics = diagnostics[..MaxDiagnostics] + "\n…";
             if (process.ExitCode != 0) return new(CSharpCheckStatus.CompilerError, diagnostics, compiler.Version);
-            var behaviours = CSharpBehaviourCatalog.Read(Path.Combine(temporary, "Check.dll"), limit.Token);
-            return new(CSharpCheckStatus.Success, diagnostics, compiler.Version, behaviours);
+            string assemblyPath = Path.Combine(temporary, "Check.dll");
+            var behaviours = CSharpBehaviourCatalog.Read(assemblyPath, limit.Token);
+            byte[]? trial = null;
+            // Normal checks never retain output. The explicit trial path still does not load it.
+            if (prepareTrial && behaviours.Complete && behaviours.Names.Length > 0)
+            {
+                using var stream = new FileStream(assemblyPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+                if (stream.Length is < 1 or > CSharpBehaviourTrial.MaxAssemblyBytes)
+                    return new(CSharpCheckStatus.Unavailable, diagnostics, compiler.Version);
+                trial = new byte[checked((int)stream.Length)];
+                await stream.ReadExactlyAsync(trial, limit.Token);
+                if (stream.ReadByte() != -1) return new(CSharpCheckStatus.Unavailable, diagnostics, compiler.Version);
+            }
+            return new(CSharpCheckStatus.Success, diagnostics, compiler.Version, behaviours, trial);
         }
         catch (OperationCanceledException)
         {

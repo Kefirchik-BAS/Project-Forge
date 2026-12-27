@@ -9,6 +9,162 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Real native fixed-step particles, software F5 preparation, exact selected samples and actual Skia canvas pixels.</summary>
+    private static void BenchmarkParticleSnapshotF5()
+    {
+        const int frames = 40, trials = 5;
+        foreach (var (name, emitterCount, nearCount, life) in new[]
+        {
+            ("small", 1, 1, 16), ("dense-all-visible", 4, 4, 240),
+            ("dense-mixed", 4, 1, 240), ("dense-offscreen", 4, 0, 240)
+        })
+        {
+            string directory = Path.Combine(Path.GetTempPath(), "forge-particle-view-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(Path.Combine(directory, "Assets", "Sprites"));
+            try
+            {
+                using var sprite = new SkiaSharp.SKBitmap(16, 16);
+                sprite.Erase(new SkiaSharp.SKColor(70, 120, 160));
+                using var data = sprite.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+                string asset = GeneratedSpriteFile.Create(directory, "particle-workload", data);
+                int nextId = 0;
+                ForgeSceneEntity Object(string title, double x, double y, bool image)
+                {
+                    var entity = ForgeSceneTransform2D.Write(new ForgeSceneEntity
+                    { Id = new Guid(++nextId, 0, 0, new byte[8]), Name = title, Enabled = true },
+                        new ForgeTransform2D(x, y, 0, .35, .35));
+                    return image ? ForgeSceneSprite2D.Write(entity, asset) : entity;
+                }
+                var actor = Object("Camera actor", 0, 0, true);
+                var objects = new List<ForgeSceneEntity> { actor };
+                for (int n = 0; n < 64; n++) objects.Add(Object("Room prop", -350 + n % 16 * 45, -140 + n / 16 * 90, true));
+                for (int n = 0; n < emitterCount; n++)
+                {
+                    double x = n < nearCount ? -120 + n * 70 : 4000 + n * 70;
+                    objects.Add(SceneParticleEmitter.Write(Object("Emitter", x, -60 + n * 35, false),
+                        new ParticleEmitterSettings(120, life, 30, 0, 360, 0, 12, 0xFFA000 - n * 0x102000,
+                            3, 0x4080FF, (ParticleShape)(n % 3))));
+                }
+                using var world = EngineRuntimeService.StartScene(directory, objects.ToArray(), actor, 120, "WASD");
+                world.SetPaused(true);
+                for (int i = 0; i < 64; i++) world.Step();
+                int total = emitterCount == 1 ? 32 : ParticleSimulation.ParticleLimit;
+                int expectedVisible = emitterCount == 1 ? 32 : nearCount * ParticleSimulation.PerEmitterLimit;
+                if (world.ParticleCount != total) throw new Exception("Actual simulation did not fill expected particle count.");
+                var preview = new RuntimePreviewWindow(directory, world, new SceneCamera(actor.Id, 1));
+                preview.Show();
+                try
+                {
+                    Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                    preview.SetPlaybackState(false);
+                    world.SetPreviewFocus(true);
+                    preview.Render(world.CaptureSnapshot());
+                    Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                    var marker = preview.GetVisualDescendants().OfType<Border>().Single(c => Equals(c.Tag, actor.Id));
+                    var canvas = (Canvas)marker.Parent!;
+                    if (canvas.Bounds.Width < 100 || canvas.Bounds.Height < 100 || preview.IsNativeRendererVisible)
+                        throw new Exception("Actual software viewport not prepared.");
+                    ulong hash = 14695981039346656037UL;
+                    void Add(byte[] bytes) { foreach (byte value in bytes) hash = unchecked((hash ^ value) * 1099511628211UL); }
+                    ParticleSnapshot[] Legacy(ParticleSnapshot[] full, Rect bounds, int capacity) => full.Where(p => bounds.Intersects(
+                        new Rect(p.X - p.Size / 2.0, p.Y - p.Size / 2.0, p.Size, p.Size))).Take(capacity).ToArray();
+                    void CheckFrame(bool raster)
+                    {
+                        var c = preview.CameraCenter; double zoom = preview.CameraZoom;
+                        var visible = new Rect(c.X - canvas.Bounds.Width / (2 * zoom), c.Y - canvas.Bounds.Height / (2 * zoom),
+                            canvas.Bounds.Width / zoom, canvas.Bounds.Height / zoom);
+                        var full = world.CaptureParticles(); var savedFull = full.ToArray();
+                        var selected = preview.ParticleViewForTest(visible, ParticleSimulation.ParticleLimit);
+                        var expected = Legacy(full, visible, ParticleSimulation.ParticleLimit);
+                        var layer = canvas.Children.OfType<ParticleCanvas>().SingleOrDefault();
+                        if (full.Length != total || expected.Length != expectedVisible || !selected.SequenceEqual(expected) ||
+                            (layer?.Count ?? 0) != expectedVisible || layer is not null && canvas.Children.IndexOf(layer) <= canvas.Children.IndexOf(marker))
+                            throw new Exception("Software selection count, immutable order or painter order changed.");
+                        var entire = new Rect(-1000, -1000, 7000, 2000);
+                        foreach (int reserved in new[] { 0, 4094, 4095, 4096, 4200 })
+                        {
+                            var actual = preview.NativeParticleViewForTest(entire, reserved);
+                            if (!actual.SequenceEqual(Legacy(full, entire, Math.Clamp(4096 - reserved, 0, ParticleSimulation.ParticleLimit))))
+                                throw new Exception("Native command reservation or actual selected order changed.");
+                        }
+                        // Selecting the distant region after the visible one must never overwrite either published snapshot.
+                        var far = new Rect(3500, -500, 1400, 1000);
+                        if (!preview.ParticleViewForTest(far, ParticleSimulation.ParticleLimit).SequenceEqual(Legacy(full, far, ParticleSimulation.ParticleLimit)) ||
+                            !selected.SequenceEqual(expected) || !full.SequenceEqual(savedFull) || !world.CaptureParticles().SequenceEqual(full))
+                            throw new Exception("Particle scratch escaped or advanced simulation.");
+                        foreach (var particle in selected)
+                        {
+                            Add(particle.Emitter.ToByteArray()); Add(BitConverter.GetBytes(particle.X)); Add(BitConverter.GetBytes(particle.Y));
+                            Add(BitConverter.GetBytes(particle.Size)); Add(BitConverter.GetBytes(particle.Rgba)); Add(BitConverter.GetBytes((int)particle.Shape));
+                        }
+                        if (!raster) return;
+                        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                        using var bitmap = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)canvas.Bounds.Width, (int)canvas.Bounds.Height));
+                        bitmap.Render(canvas);
+                        using var stream = new MemoryStream();
+                        bitmap.Save(stream, new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+                        using var pixels = SkiaSharp.SKBitmap.Decode(stream.ToArray());
+                        if (pixels is null || pixels.Width < 100 || pixels.Height < 100 || pixels.Pixels.Distinct().Take(3).Count() < 3)
+                            throw new Exception("Actual Skia world canvas did not render.");
+                        Add(pixels.Bytes);
+                    }
+                    (double Update, double View, long Alloc) Run(bool check)
+                    {
+                        long update = 0, view = 0, allocated = 0;
+                        var origin = preview.CameraCenter;
+                        for (int f = 0; f < frames; f++)
+                        {
+                            world.SetMovementKey(3, f < frames / 2); world.SetMovementKey(1, f >= frames / 2);
+                            long a = System.Diagnostics.Stopwatch.GetTimestamp();
+                            world.Step(); var snapshot = world.CaptureSnapshot();
+                            long b = System.Diagnostics.Stopwatch.GetTimestamp(), before = GC.GetAllocatedBytesForCurrentThread();
+                            preview.Render(snapshot, 1.0 / 60, frameTick: true, frameTimestamp: b);
+                            long end = System.Diagnostics.Stopwatch.GetTimestamp();
+                            allocated += GC.GetAllocatedBytesForCurrentThread() - before;
+                            update += b - a; view += end - b;
+                            if (check)
+                            {
+                                if (f == frames / 2 - 1 && Math.Abs(preview.CameraCenter.X - origin.X) < 20)
+                                    throw new Exception("Actual camera did not move.");
+                                CheckFrame(f == 0 || f == frames / 2 - 1 || f == frames - 1);
+                            }
+                        }
+                        world.SetMovementKey(3, false); world.SetMovementKey(1, false);
+                        double scale = 1000.0 / System.Diagnostics.Stopwatch.Frequency / frames;
+                        return (update * scale, view * scale, allocated / frames);
+                    }
+                    var initialCamera = preview.CameraCenter;
+                    Run(true);
+                    if (Math.Abs(preview.CameraCenter.X - initialCamera.X) > .001) throw new Exception("Camera did not return.");
+                    for (int n = 0; n < 3; n++) { Run(false); Avalonia.Threading.Dispatcher.UIThread.RunJobs(); }
+                    var samples = new (double Update, double View, long Alloc)[trials];
+                    for (int n = 0; n < trials; n++) { samples[n] = Run(false); Avalonia.Threading.Dispatcher.UIThread.RunJobs(); }
+                    Console.WriteLine(FormattableString.Invariant($"{name}: {objects.Count} ECS entities, particles {total}/{expectedVisible} visible, {canvas.Bounds.Width:F0}x{canvas.Bounds.Height:F0}, checksum {hash:X16}; update+snapshot {samples.Select(x => x.Update).Order().ElementAt(trials / 2):F3} ms; software view {samples.Select(x => x.View).Order().ElementAt(trials / 2):F3} ms; view alloc {samples.Select(x => x.Alloc).Order().ElementAt(trials / 2)} B/frame"));
+                    // Time the actual same selection routine separately, using the current real simulation
+                    // and a repeated camera-query sequence; do not time the native ticks or UI controls here.
+                    const int queries = 1000;
+                    var views = Enumerable.Range(0, 40).Select(i => new Rect(-canvas.Bounds.Width / 2 + i * 2 - 40,
+                        -canvas.Bounds.Height / 2, canvas.Bounds.Width, canvas.Bounds.Height)).ToArray();
+                    (double Ms, long Alloc) SelectParticles()
+                    {
+                        int sum = 0;
+                        long before = GC.GetAllocatedBytesForCurrentThread(), start = System.Diagnostics.Stopwatch.GetTimestamp();
+                        for (int q = 0; q < queries; q++) sum += preview.ParticleViewForTest(views[q % views.Length], ParticleSimulation.ParticleLimit).Length;
+                        long end = System.Diagnostics.Stopwatch.GetTimestamp(), allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+                        if (sum != expectedVisible * queries) throw new Exception("Repeated real particle selection count changed.");
+                        return ((end - start) * 1000.0 / System.Diagnostics.Stopwatch.Frequency / queries, allocated / queries);
+                    }
+                    for (int n = 0; n < 3; n++) _ = SelectParticles();
+                    var selection = Enumerable.Range(0, trials).Select(_ => SelectParticles()).ToArray();
+                    Console.WriteLine(FormattableString.Invariant($"{name}: selection-only {selection.Select(x => x.Ms).Order().ElementAt(trials / 2):F6} ms/query; selection alloc {selection.Select(x => x.Alloc).Order().ElementAt(trials / 2)} B/query"));
+                }
+                finally { preview.Close(); }
+            }
+            finally { Directory.Delete(directory, true); }
+        }
+        Console.WriteLine("Actual F5 particle selection, previous immutable snapshot, native reserved command order and Skia pixels PASS");
+    }
+
     /// <summary>Actual inspector dialog, validation, history, prefab, native fixed ticks, pause and renderer snapshot.</summary>
     private async Task<Guid> VerifyParticleAuthoringAsync(ForgeProjectManifest project)
     {
@@ -163,4 +319,13 @@ public partial class MainWindow
         Console.WriteLine("Particle emitter: real RU inspector, strict component, undo/redo, protected selection, prefab, native pose, pause/step, actual Avalonia layer PASS");
         return source.Id;
     }
+}
+
+internal sealed partial class RuntimePreviewWindow
+{
+    /// <summary>Inspect the actual software selection for exact order and immutable-frame regression tests.</summary>
+    internal ParticleSnapshot[] ParticleViewForTest(Rect visible, int capacity) => ParticlesForView(visible, capacity);
+
+    /// <summary>Inspect the same reserved command selection used by the native renderer, without a GPU.</summary>
+    internal ParticleSnapshot[] NativeParticleViewForTest(Rect visible, int reserved) => NativeParticlesForView(visible, reserved);
 }

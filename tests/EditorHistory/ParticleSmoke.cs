@@ -47,10 +47,23 @@ internal static class ParticleSmoke
         for (int tick = 0; tick < 300; tick++) cap.Advance(_ => new ParticleOrigin(0, 0, 0));
         if (cap.Count != ParticleSimulation.ParticleLimit || cap.Capture().GroupBy(p => p.Emitter)
             .Any(g => g.Count() > ParticleSimulation.PerEmitterLimit)) throw new Exception("Particle budgets exceeded");
+        var full = cap.Capture();
+        var retained = full.ToArray();
+        var scratch = new ParticleSnapshot[ParticleSimulation.ParticleLimit + 1];
+        scratch[^1] = first;
+        if (cap.CopySnapshotTo(scratch) != full.Length || !scratch.AsSpan(0, full.Length).SequenceEqual(full) || scratch[^1] != first)
+            throw new Exception("Caller-owned snapshot order, length or untouched tail");
+        var tooSmall = new ParticleSnapshot[] { first };
+        try { cap.CopySnapshotTo(tooSmall); throw new Exception("Undersized particle snapshot accepted"); } catch (ArgumentException) { }
+        if (tooSmall[0] != first) throw new Exception("Undersized snapshot partially modified destination");
         for (int tick = 0; tick < 300; tick++) cap.Advance(_ => null);
-        if (cap.Count != 0) throw new Exception("Full budget did not drain");
+        if (cap.Count != 0 || cap.CopySnapshotTo(scratch) != 0 || !full.SequenceEqual(retained) ||
+            !scratch.AsSpan(0, full.Length).SequenceEqual(retained))
+            throw new Exception("Full budget drain or previous immutable snapshot changed");
         cap.Advance(_ => new ParticleOrigin(0, 0, 0));
-        if (cap.Count != ParticleSimulation.EmitterLimit * 2) throw new Exception("Skipped spawns created backlog");
+        if (cap.Count != ParticleSimulation.EmitterLimit * 2 || cap.CopySnapshotTo(scratch) != cap.Count ||
+            !scratch.AsSpan(0, cap.Count).SequenceEqual(cap.Capture()) || !full.SequenceEqual(retained))
+            throw new Exception("Skipped spawns created backlog or caller-owned reuse mutated previous snapshot");
         if (ProjectForge.VisualLogic.GraphNodeTypes.MaxParticleBurst != ParticleSimulation.PerEmitterLimit)
             throw new Exception("Particle graph and simulation burst limits disagree");
         var burst = new ParticleSimulation();

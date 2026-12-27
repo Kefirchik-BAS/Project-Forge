@@ -22,7 +22,7 @@ internal sealed partial class ProjectCodeWindow
     {
         ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 6, IsVisible = false
     };
-    private Button? _checkButton, _cancelCheckButton;
+    private Button? _checkButton, _cancelCheckButton, _trialButton;
     private CancellationTokenSource? _sourceCheckCancellation;
     private Dictionary<string, string>? _checkedSourceTexts;
     private string? _lastCheckText;
@@ -126,6 +126,10 @@ internal sealed partial class ProjectCodeWindow
         _checkButton.Click += async (_, _) => await CheckSourceSnapshotAsync();
         _cancelCheckButton.Click += (_, _) => _sourceCheckCancellation?.Cancel();
         bar.Children.Add(_checkButton); bar.Children.Add(_cancelCheckButton);
+        _trialButton = new Button { Name = "CodeTrialButton", Content = EditorLocalization.Get("TrialOpen"), Margin = new Thickness(4, 0) };
+        ToolTip.SetTip(_trialButton, EditorLocalization.Get("TrialOpenHint"));
+        _trialButton.Click += async (_, _) => await PrepareTrialAsync();
+        bar.Children.Add(_trialButton);
     }
 
     /// <summary>Read bounded top-level files and overlay unsaved active/background buffers without saving them.</summary>
@@ -182,6 +186,7 @@ internal sealed partial class ProjectCodeWindow
         using var cancel = new CancellationTokenSource();
         _sourceCheckCancellation = cancel;
         if (_checkButton is not null) _checkButton.IsEnabled = false;
+        if (_trialButton is not null) _trialButton.IsEnabled = false;
         if (_cancelCheckButton is not null) _cancelCheckButton.IsEnabled = true;
         _checkDiagnostics.IsVisible = true;
         _checkDiagnostics.Text = EditorLocalization.Get("CodeCheckRunning");
@@ -197,6 +202,7 @@ internal sealed partial class ProjectCodeWindow
         {
             _sourceCheckCancellation = null;
             if (_checkButton is not null) _checkButton.IsEnabled = true;
+            if (_trialButton is not null) _trialButton.IsEnabled = true;
             if (_cancelCheckButton is not null) _cancelCheckButton.IsEnabled = false;
         }
         if (!IsVisible) return;

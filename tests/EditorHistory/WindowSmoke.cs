@@ -12684,6 +12684,7 @@ public partial class MainWindow
         await VerifyCollectibleRecipeAsync(root);
         await VerifyObjectiveGateRecipeAsync(root);
         await VerifyConsumableRecipeAsync(root);
+        await VerifyMissionHudRecipeAsync(root);
         await VerifyGraphTimelineAsync(root);
         await VerifyScriptTimelineAsync(root);
         await VerifyHudTextGraphAsync(root);
@@ -16957,6 +16958,12 @@ public partial class MainWindow
             // Test the same selection routine used by RenderSprites, independent of GPU availability.
             var near = new Rect(-200, -200, 400, 400);
             var entire = new Rect(-1000, -1000, 6000, 2000);
+            var retainedNear = preview.ParticleViewForTest(near, ProjectForge.Gameplay.ParticleSimulation.ParticleLimit);
+            var expectedNear = before.Where(p => near.Intersects(new Rect(p.X - p.Size / 2.0, p.Y - p.Size / 2.0, p.Size, p.Size))).ToArray();
+            if (!retainedNear.SequenceEqual(expectedNear) || !preview.NativeParticleViewForTest(entire, 0).SequenceEqual(before) ||
+                !preview.NativeParticleViewForTest(near, 4094).SequenceEqual(expectedNear.Take(2)) ||
+                !retainedNear.SequenceEqual(expectedNear))
+                throw new Exception("Particle selection order or published snapshot changed on scratch reuse");
             if (preview.NativeParticleCountForTest(near, 0) != 384 ||
                 preview.NativeParticleCountForTest(entire, 0) != 512 ||
                 preview.NativeParticleCountForTest(near, 4094) != 2 ||

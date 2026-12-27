@@ -43,4 +43,7 @@ internal sealed partial class EngineRuntimeService
 
     /// <summary>Snapshot for both render paths, isolated from the checkpoint and native ECS state.</summary>
     internal ParticleSnapshot[] CaptureParticles() => _particles.Capture();
+
+    /// <summary>Copy live render samples into a preview-owned buffer, preserving immutable ordinary captures.</summary>
+    internal int CopyParticleSnapshotTo(Span<ParticleSnapshot> destination) => _particles.CopySnapshotTo(destination);
 }

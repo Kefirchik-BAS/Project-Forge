@@ -11,7 +11,7 @@ namespace ProjectForge.Editor;
 /// <summary>A bounded project source editor with a declaration outline. It never executes source files.</summary>
 internal sealed partial class ProjectCodeWindow : Window
 {
-    private readonly string _directory;
+    private readonly string _directory, _projectPath;
     private readonly ComboBox _files = new() { Name = "CodeFiles" };
     private readonly TextBox _source = new() { Name = "CodeSource", AcceptsReturn = true, AcceptsTab = true, TextWrapping = TextWrapping.NoWrap,
         FontFamily = SourceFont(), HorizontalAlignment = HorizontalAlignment.Stretch,
@@ -63,7 +63,8 @@ internal sealed partial class ProjectCodeWindow : Window
     /// <summary>Open only top-level C# files under the project's Scripts directory.</summary>
     internal ProjectCodeWindow(ForgeProjectManifest project, string? selectedFile = null)
     {
-        _directory = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(project.ProjectFilePath))!, "Scripts");
+        _projectPath = Path.GetFullPath(project.ProjectFilePath);
+        _directory = Path.Combine(Path.GetDirectoryName(_projectPath)!, "Scripts");
         Title = EditorLocalization.Get("CodeTitle"); Width = 900; Height = 620; MinWidth = 610; MinHeight = 380;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         var root = new Grid { Margin = new Thickness(12), RowDefinitions = new RowDefinitions("Auto,*,Auto,Auto"), RowSpacing = 10 };

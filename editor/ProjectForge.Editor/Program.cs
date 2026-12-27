@@ -17,6 +17,8 @@ internal static class Program
         try
         {
             ConfigureRedirectedDiagnostics();
+            if (args is ["--script-trial-worker", var request, var digest]) return CSharpBehaviourTrial.RunWorker(request, digest);
+            if (args.Length > 0 && args[0] == "--script-trial-worker") return 2;
             return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
         }
         catch (Exception error)

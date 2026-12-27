@@ -147,6 +147,14 @@ public sealed class ParticleSimulation
     public ParticleSnapshot[] Capture()
     {
         var result = new ParticleSnapshot[Count];
+        CopySnapshotTo(result);
+        return result;
+    }
+
+    /// <summary>Copy the same ordered snapshot into caller-owned storage without allocating or advancing simulation.</summary>
+    public int CopySnapshotTo(Span<ParticleSnapshot> destination)
+    {
+        if (destination.Length < Count) throw new ArgumentException("Particle snapshot destination is too small.", nameof(destination));
         int index = 0;
         foreach (var emitter in _emitters)
         foreach (var p in emitter.Particles)
@@ -157,9 +165,9 @@ public sealed class ParticleSimulation
             int duration = Math.Max(1, settings.LifetimeTicks - 1);
             int size = Interpolate(settings.Size, settings.FinalSize, p.Age, duration);
             int rgb = InterpolateRgb(settings.Rgb, settings.FinalRgb, p.Age, duration);
-            result[index++] = new ParticleSnapshot(emitter.Id, p.X, p.Y, size, ((uint)rgb << 8) | alpha, settings.Shape);
+            destination[index++] = new ParticleSnapshot(emitter.Id, p.X, p.Y, size, ((uint)rgb << 8) | alpha, settings.Shape);
         }
-        return result;
+        return index;
     }
 
     /// <summary>Deterministic integer-channel interpolation, rounded to the nearest value (half upward).</summary>

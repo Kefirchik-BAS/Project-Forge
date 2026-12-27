@@ -122,9 +122,18 @@ jobs:
           ./scripts/package-physics-demo.ps1
           $env:FORGE_TEST_BOX2D = '1'
           $env:FORGE_TEST_JOLT = '1'
-          $p = Start-Process out/test-window/ProjectForge.Editor.exe -PassThru -RedirectStandardError "$env:RUNNER_TEMP/window.err"
-          # Оба физических бэкенда выполняют полный набор оконных тестов; 180 с уже приводили к тайм-ауту #380. Все проверки остаются обязательными, предел совпадает с основным Windows CI.
-          if (!$p.WaitForExit(240000)) { $p.Kill(); $p.WaitForExit(); Get-Content "$env:RUNNER_TEMP/window.err"; throw 'Превышено время проверки' }
+          $timer = [Diagnostics.Stopwatch]::StartNew()
+          $p = Start-Process out/test-window/ProjectForge.Editor.exe -PassThru -RedirectStandardError "$env:RUNNER_TEMP/window.err" -RedirectStandardOutput "$env:RUNNER_TEMP/window.out"
+          # Полный оконный сценарий с обоими физическими бэкендами; единый конечный предел.
+          if (!$p.WaitForExit(360000)) {
+            $p.Kill(); $p.WaitForExit()
+            Write-Host "Проверка окна: $($timer.Elapsed.TotalSeconds) с (лимит 360 с)"
+            Get-Content "$env:RUNNER_TEMP/window.out" -Tail 80 -ErrorAction SilentlyContinue
+            Get-Content "$env:RUNNER_TEMP/window.err" -ErrorAction SilentlyContinue
+            throw 'Превышено время проверки'
+          }
+          Write-Host "Проверка окна: $($timer.Elapsed.TotalSeconds) с"
+          Get-Content "$env:RUNNER_TEMP/window.out" -Tail 80 -ErrorAction SilentlyContinue
           Get-Content "$env:RUNNER_TEMP/window.err"
           if ($p.ExitCode -ne 0) { throw "Ошибка проверки 3D-физики $($p.ExitCode)" }
 

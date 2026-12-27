@@ -70,16 +70,18 @@ jobs:
           dotnet build editor/ProjectForge.Editor/ProjectForge.Editor.csproj -c Debug -p:ForgeEditorTest=true -o out/test-window
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $env:FORGE_CAPTURE_WINDOWS = '1'
+          $timer = [Diagnostics.Stopwatch]::StartNew()
           $p = Start-Process out/test-window/ProjectForge.Editor.exe -PassThru -RedirectStandardError "$env:RUNNER_TEMP/window.err" -RedirectStandardOutput "$env:RUNNER_TEMP/window.out"
-          # The growing real-window suite includes fixed UI waits and complete game export flows.
-          # Allow slow hosted runners to finish; retain a hard timeout and collect diagnostics.
-          if (!$p.WaitForExit(240000)) {
+          # Полный оконный сценарий включает ожидания UI и экспорт; на медленных runners 240 с недостаточно.
+          if (!$p.WaitForExit(360000)) {
             $p.Kill()
             $p.WaitForExit()
+            Write-Host "Проверка окна: $($timer.Elapsed.TotalSeconds) с (лимит 360 с)"
             Get-Content "$env:RUNNER_TEMP/window.out" -Tail 80 -ErrorAction SilentlyContinue
             Get-Content "$env:RUNNER_TEMP/window.err" -ErrorAction SilentlyContinue
             throw 'Превышено время проверки окна'
           }
+          Write-Host "Проверка окна: $($timer.Elapsed.TotalSeconds) с"
           Get-Content "$env:RUNNER_TEMP/window.out" -Tail 80 -ErrorAction SilentlyContinue
           Get-Content "$env:RUNNER_TEMP/window.err"
           if ($p.ExitCode -ne 0) { throw "Ошибка проверки сцены $($p.ExitCode)" }

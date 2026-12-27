@@ -1,5 +1,8 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text;
+using ProjectForge.VisualLogic;
 using Avalonia.Controls;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
@@ -208,6 +211,7 @@ public partial class MainWindow
         if (HasChanges) throw new Exception("Save revision fixture left dirty editor state.");
         CaptureEditorView("save-revision-protection");
         await VerifyRecoveryCopyAsync(root);
+        await VerifyRecoveryExtractionAsync(root);
     }
 
     /// <summary>A conflicted in-memory scene can be explicitly preserved, without blessing or modifying either source.</summary>
@@ -433,6 +437,248 @@ public partial class MainWindow
             throw new Exception("Recovery state leaked into a reopened scene.");
         Console.WriteLine("Draft recovery: actual conflict, menu/shortcut, cancel, invalid/redirected/existing destination, exact JSON, no-overwrite, undo/redo, missing source and RU/EN PASS");
     }
+    /// <summary>Inspect a real recovery envelope and publish only its exact nested scene; never touch the original project.</summary>
+    private async Task VerifyRecoveryExtractionAsync(DirectoryInfo root)
+    {
+        static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static T Find<T>(Window window, string name) where T : Control =>
+            window.GetVisualDescendants().OfType<T>().Single(control => control.Name == name);
+        static async Task Until(Func<bool> done, string message)
+        {
+            for (int i = 0; i < 250; i++) { if (done()) return; await Task.Delay(20); }
+            throw new Exception(message);
+        }
+        static void SameFile(string path, byte[] expected)
+        {
+            if (!File.ReadAllBytes(path).SequenceEqual(expected)) throw new Exception("Recovery extraction changed source: " + path);
+        }
+
+        string copies = Directory.CreateDirectory(Path.Combine(root.FullName, "Extraction copies")).FullName;
+        var project = await _projectService.CreateAsync(root.FullName, "Recovery extraction");
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        var entity = new SceneSpritePresentation(80, 50, 0).Write(ForgeSceneTransform2D.Write(
+            new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Graph-owned entity" }, new(10, 20, 0, 1, 1)));
+        await _projectService.SaveSceneAsync(project, scene with { Entities = [entity] });
+        scene = await _projectService.LoadMainSceneAsync(project);
+        var graph = SceneGraphDraft.Create("Recovery binding fixture", [], sceneEntities: ProjectService.GraphEntities(scene));
+        var start = graph.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Start).Id;
+        var messageNode = graph.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Message).Id;
+        var opacity = graph.AddNode(GraphNodeTypes.SetOpacity, 240, 40);
+        graph.SetProperties(opacity, "", entity.Id, 0);
+        graph.Connect(start, "out", opacity); graph.Connect(opacity, "out", messageNode);
+        await ProjectService.SaveSceneGraphAsync(project, scene, graph.Document, null);
+        string manifest = project.ProjectFilePath, scenePath = scene.SceneFilePath;
+        string graphPath = Path.Combine(Path.GetDirectoryName(manifest)!, ProjectService.SceneGraphRelative(scene.SceneId));
+        byte[] manifestBytes = File.ReadAllBytes(manifest), graphBytes = File.ReadAllBytes(graphPath);
+        var draft = SceneCheckpointAutosave.Write(scene with { Name = "Recovered scene", Entities = [] }, true);
+        string recoveryPath = Path.Combine(copies, "draft" + ProjectService.RecoveryExtension);
+        await ProjectService.SaveSceneRecoveryCopyAsync(project, draft, scene.SourceRevision, recoveryPath);
+        // Same UUID, new source bytes, and a real existing graph bound to the entity missing in the recovered draft.
+        await _projectService.SaveSceneAsync(project, scene with { Name = "External scene version" });
+        byte[] externalBytes = File.ReadAllBytes(scenePath);
+        await ShowProjectAsync(project);
+        var active = _currentProject!;
+        var activeScene = _currentScene!;
+        string? activeRevision = _savedSceneRevision;
+        if (!RecoveryExtractMenu.IsEnabled || HasChanges) throw new Exception("Extraction unavailable on a clean open project.");
+        byte[] recoveryBytes = File.ReadAllBytes(recoveryPath);
+        using var envelope = JsonDocument.Parse(recoveryBytes);
+        byte[] exactScene = Encoding.UTF8.GetBytes(envelope.RootElement.GetProperty("scene").GetRawText());
+
+        async Task<RecoveryExtractWindow> Open()
+        {
+            RecoveryExtractMenu.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            await Until(() => OwnedWindows.OfType<RecoveryExtractWindow>().Any(w => w.IsVisible), "Recovery extraction dialog unavailable.");
+            return OwnedWindows.OfType<RecoveryExtractWindow>().Single(w => w.IsVisible);
+        }
+        async Task CloseDialog(RecoveryExtractWindow dialog)
+        {
+            Click(Find<Button>(dialog, "RecoveryExtractClose"));
+            await Until(() => !dialog.IsVisible && !_confirming, "Recovery extraction dialog did not close.");
+        }
+        async Task Inspect(RecoveryExtractWindow dialog, string source, bool allowed)
+        {
+            Find<TextBox>(dialog, "RecoveryExtractSource").Text = source;
+            Click(Find<Button>(dialog, "RecoveryExtractInspect"));
+            await Until(() => Find<TextBlock>(dialog, "RecoveryExtractMessage").Text ==
+                EditorLocalization.Get(allowed ? "RecoveryExtractReady" : "RecoveryExtractBlocked"),
+                "Recovery inspection did not provide the expected identity result.");
+        }
+
+        var dialog = await Open();
+        var output = Find<TextBox>(dialog, "RecoveryExtractOutput");
+        var extract = Find<Button>(dialog, "RecoveryExtractSave");
+        if (output.IsEnabled || extract.IsEnabled) throw new Exception("Extraction enabled before inspection.");
+        await Inspect(dialog, recoveryPath, true);
+        string summary = Find<TextBox>(dialog, "RecoveryExtractSummary").Text!;
+        var comparisonLabel = Find<TextBlock>(dialog, "RecoveryExtractComparison");
+        if (!comparisonLabel.IsVisible || comparisonLabel.Text?.Contains(EditorLocalization.Get("RecoveryExtractDifferent")) != true ||
+            !comparisonLabel.Text.Contains(EditorLocalization.Get("RecoveryExtractSame")) ||
+            !summary.Contains(scene.SceneId.ToString("D")) || !summary.Contains(project.ProjectId.ToString("D")) ||
+            !summary.Contains(scene.SourceRevision!) || !summary.Contains(activeRevision!) ||
+            !summary.Contains(EditorLocalization.Get("RecoveryExtractDifferent")) ||
+            !Find<TextBlock>(dialog, "RecoveryExtractWarnings").Text!.Contains(EditorLocalization.Get("RecoveryExtractGraphWarning")) || extract.IsEnabled)
+            throw new Exception("Recovery comparison omitted source identities, digests, graph warning, or approval gate.");
+        CaptureTestWindow(dialog, "recovery-extract-inspection");
+        await CloseDialog(dialog);
+        if (Directory.EnumerateFiles(copies, "*.forgeScene").Any() || !ReferenceEquals(activeScene, _currentScene))
+            throw new Exception("Inspection/cancel extracted a file or changed the editor.");
+
+        dialog = await Open();
+        output = Find<TextBox>(dialog, "RecoveryExtractOutput");
+        extract = Find<Button>(dialog, "RecoveryExtractSave");
+        var acknowledge = Find<CheckBox>(dialog, "RecoveryExtractAcknowledge");
+        var feedback = Find<TextBlock>(dialog, "RecoveryExtractMessage");
+        await Inspect(dialog, recoveryPath, true);
+        string forbidden = Path.Combine(Path.GetDirectoryName(manifest)!, "Scenes", "forbidden.forgeScene");
+        output.Text = forbidden; acknowledge.IsChecked = true; Click(extract);
+        await Until(() => feedback.Text?.Contains(EditorLocalization.Get("RecoveryOutsideProject")) == true, "Extraction accepted a project path.");
+        if (File.Exists(forbidden)) throw new Exception("Extraction wrote inside the source project.");
+
+        await Inspect(dialog, recoveryPath, true);
+        string staleOutput = Path.Combine(copies, "stale.forgeScene");
+        output.Text = staleOutput; acknowledge.IsChecked = true;
+        // Exact bytes change, even though the envelope's semantic contents are unchanged.
+        File.AppendAllText(recoveryPath, "\n ");
+        recoveryBytes = File.ReadAllBytes(recoveryPath);
+        Click(extract);
+        await Until(() => feedback.Text?.Contains(EditorLocalization.Get("RecoveryExtractChanged")) == true, "Changed recovery file was not rejected.");
+        if (File.Exists(staleOutput) || extract.IsEnabled) throw new Exception("Stale extraction published or retained old approval.");
+
+        await Inspect(dialog, recoveryPath, true);
+        string destination = Path.Combine(copies, "Извлечённая сцена.forgeScene");
+        output.Text = destination; acknowledge.IsChecked = true; Click(extract);
+        await Until(() => dialog.WrittenPath == destination && output.IsReadOnly, "Exact scene extraction did not complete.");
+        if (!output.IsEnabled) throw new Exception("Extracted path cannot be selected/copied.");
+        CaptureTestWindow(dialog, "recovery-extract-success");
+        await CloseDialog(dialog);
+        SameFile(destination, exactScene);
+        SameFile(manifest, manifestBytes); SameFile(scenePath, externalBytes); SameFile(graphPath, graphBytes); SameFile(recoveryPath, recoveryBytes);
+        if (!ReferenceEquals(activeScene, _currentScene) || _savedSceneRevision != activeRevision || HasChanges ||
+            StatusText.Text?.Contains(destination, StringComparison.Ordinal) != true)
+            throw new Exception("Extraction altered the editor or failed to report the new path.");
+
+        // Actual service checks: mismatched projects / scenes, malformed and oversized documents, stale graph and no-overwrite publication.
+        var valid = await ProjectService.InspectRecoveryAsync(active, recoveryPath);
+        if (!valid.CanExtract || !valid.Warnings.Contains("RecoveryExtractGraphWarning"))
+            throw new Exception("Recovery graph binding check was bypassed.");
+        var other = await _projectService.CreateAsync(root.FullName, "Other recovery project");
+        if ((await ProjectService.InspectRecoveryAsync(other, recoveryPath)).CanExtract)
+            throw new Exception("Recovery was accepted against a different project UUID.");
+        var replacement = JsonNode.Parse(externalBytes)!;
+        replacement["scene_id"] = Guid.NewGuid().ToString();
+        File.WriteAllText(scenePath, replacement.ToJsonString());
+        try
+        {
+            if ((await ProjectService.InspectRecoveryAsync(active, recoveryPath)).CanExtract)
+                throw new Exception("Recovery accepted a replaced source scene UUID.");
+        }
+        finally { File.WriteAllBytes(scenePath, externalBytes); }
+
+        async Task RejectInput(string path)
+        {
+            bool refused = false;
+            try { _ = await ProjectService.InspectRecoveryAsync(active, path); }
+            catch (Exception error) when (error is IOException or InvalidDataException or JsonException or ArgumentException or InvalidOperationException)
+            { refused = true; }
+            if (!refused) throw new Exception("Invalid recovery input accepted.");
+        }
+        string invalid = Path.Combine(copies, "invalid" + ProjectService.RecoveryExtension);
+        var malformed = JsonNode.Parse(recoveryBytes)!;
+        malformed["scene_id"] = Guid.NewGuid().ToString();
+        File.WriteAllText(invalid, malformed.ToJsonString());
+        await RejectInput(invalid);
+        File.WriteAllText(invalid, "{\"format\":\"forge-scene-recovery\"," + Encoding.UTF8.GetString(recoveryBytes)[1..]);
+        await RejectInput(invalid);
+        using (var large = new FileStream(invalid, FileMode.Create, FileAccess.Write))
+            large.SetLength(ProjectService.RecoveryReadLimit + 1L);
+        await RejectInput(invalid);
+        File.Delete(invalid);
+
+        string existing = Path.Combine(copies, "existing.forgeScene");
+        File.WriteAllBytes(existing, [9, 8, 7]);
+        async Task RejectOutput(RecoveryExtractPreview preview, string path)
+        {
+            bool refused = false;
+            try { _ = await ProjectService.ExtractRecoverySceneAsync(active, preview, path); }
+            catch (IOException) { refused = true; }
+            if (!refused) throw new Exception("Unsafe or stale extraction published.");
+        }
+        await RejectOutput(valid, existing); SameFile(existing, [9, 8, 7]);
+        string changedGraphOutput = Path.Combine(copies, "graph-stale.forgeScene");
+        File.AppendAllText(graphPath, "\n ");
+        byte[] changedGraph = File.ReadAllBytes(graphPath);
+        await RejectOutput(valid, changedGraphOutput);
+        if (File.Exists(changedGraphOutput)) throw new Exception("Changed graph revision was ignored.");
+        SameFile(graphPath, changedGraph);
+        var latest = await ProjectService.InspectRecoveryAsync(active, recoveryPath);
+        string concurrent = Path.Combine(copies, "concurrent.forgeScene");
+        async Task<bool> Race()
+        {
+            try { await ProjectService.ExtractRecoverySceneAsync(active, latest, concurrent); return true; }
+            catch (IOException) { return false; }
+        }
+        var winners = await Task.WhenAll(Race(), Race());
+        if (winners.Count(w => w) != 1) throw new Exception("Concurrent extraction overwrote a file.");
+        SameFile(concurrent, exactScene);
+
+        // A missing scene remains recoverable as a standalone file; no automatic destination is recreated.
+        File.Delete(scenePath);
+        try
+        {
+            var missing = await ProjectService.InspectRecoveryAsync(active, recoveryPath);
+            if (!missing.CanExtract || !missing.Warnings.Contains("RecoveryExtractSceneUnavailable"))
+                throw new Exception("Missing original scene could not be preserved.");
+            string missingOutput = Path.Combine(copies, "missing-source.forgeScene");
+            await ProjectService.ExtractRecoverySceneAsync(active, missing, missingOutput);
+            SameFile(missingOutput, exactScene);
+            if (File.Exists(scenePath)) throw new Exception("Extraction recreated the original scene.");
+        }
+        finally { File.WriteAllBytes(scenePath, externalBytes); }
+
+        // A destination directory reparse point cannot be followed even if its target is in the test fixture.
+        string physical = Directory.CreateDirectory(Path.Combine(copies, "physical")).FullName;
+        string link = Path.Combine(copies, "redirect");
+        bool linked = false;
+        try
+        {
+            try { Directory.CreateSymbolicLink(link, physical); linked = true; }
+            catch (Exception error) when (OperatingSystem.IsWindows() && error is IOException or UnauthorizedAccessException or PlatformNotSupportedException) { }
+            if (linked)
+            {
+                string linkedSource = Path.Combine(physical, "link" + ProjectService.RecoveryExtension);
+                File.WriteAllBytes(linkedSource, recoveryBytes);
+                await RejectInput(Path.Combine(link, Path.GetFileName(linkedSource)));
+                latest = await ProjectService.InspectRecoveryAsync(active, recoveryPath);
+                await RejectOutput(latest, Path.Combine(link, "unsafe.forgeScene"));
+                if (Directory.EnumerateFiles(physical, "*.forgeScene").Any())
+                    throw new Exception("Extraction followed a redirected destination.");
+            }
+        }
+        finally { if (linked) Directory.Delete(link); }
+
+        // English dialog and visible mismatch, not just translated dictionary entries.
+        await ShowProjectAsync(other);
+        try
+        {
+            EditorLocalization.Apply("en");
+            dialog = await Open();
+            await Inspect(dialog, recoveryPath, false);
+            if (dialog.Title != "Extract scene draft" ||
+                Find<Button>(dialog, "RecoveryExtractSave").Content?.ToString() != "Extract scene" ||
+                !Find<TextBlock>(dialog, "RecoveryExtractWarnings").Text!.Contains(EditorLocalization.Get("RecoveryExtractWrongProject")) ||
+                Find<Button>(dialog, "RecoveryExtractSave").IsEnabled)
+                throw new Exception("Recovery extraction English/mismatch workflow failed.");
+            await CloseDialog(dialog);
+        }
+        finally { EditorLocalization.Apply("ru"); }
+
+        SameFile(manifest, manifestBytes); SameFile(scenePath, externalBytes); SameFile(graphPath, changedGraph); SameFile(recoveryPath, recoveryBytes);
+        if (Directory.EnumerateFiles(copies, "*.tmp", SearchOption.AllDirectories).Any())
+            throw new Exception("Recovery extraction left a staging file.");
+        Console.WriteLine("Recovery extraction: actual inspection, UUID/revisions, graph warning, cancel/approval, no-overwrite/stale/symlink, exact JSON, missing source and RU/EN PASS");
+    }
+
 }
 
 public sealed partial class ProjectService

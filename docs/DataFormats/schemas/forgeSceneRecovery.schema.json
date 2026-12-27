@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://project-forge.dev/schemas/forgeSceneRecovery.schema.json",
+  "title": "Forge Scene Draft Recovery",
+  "description": "A preservation envelope, not a directly loadable scene or project. Identity equality between envelope and scene is checked by the reader.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "schema_version",
+    "project_id",
+    "project_name",
+    "scene_id",
+    "scene_name",
+    "source_scene_file",
+    "base_project_sha256",
+    "base_scene_sha256",
+    "created_utc",
+    "scene"
+  ],
+  "properties": {
+    "format": {
+      "const": "forge-scene-recovery"
+    },
+    "schema_version": {
+      "const": 1
+    },
+    "project_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "project_name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "scene_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "scene_name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "source_scene_file": {
+      "type": "string",
+      "minLength": 12,
+      "maxLength": 260,
+      "pattern": "^[^/\\\\:*?\"<>|]+\\.[fF][oO][rR][gG][eE][sS][cC][eE][nN][eE]$"
+    },
+    "base_project_sha256": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9A-Fa-f]{64}$"
+    },
+    "base_scene_sha256": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9A-Fa-f]{64}$"
+    },
+    "created_utc": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "(Z|\\+00:00)$"
+    },
+    "scene": {
+      "$ref": "https://project-forge.dev/schemas/forgeScene.schema.json"
+    }
+  }
+}
