@@ -14401,8 +14401,12 @@ public partial class MainWindow
         HierarchyTreeToggle.IsChecked = true;
         Guid[] Order() => SceneHierarchyList.Items.Cast<ForgeSceneEntity>().Select(e => e.Id).ToArray();
         if (!Order().SequenceEqual(new[] { other.Id, parent.Id, sibling.Id, child.Id, grandchild.Id }) ||
-            !HierarchyCollapseActions.IsVisible || !HierarchyCollapseAllButton.IsEnabled || HierarchyExpandAllButton.IsEnabled)
+            !HierarchyBranchActions.IsVisible || !HierarchyCollapseActions.IsVisible ||
+            !HierarchyCollapseAllButton.IsEnabled || HierarchyExpandAllButton.IsEnabled)
             throw new Exception("Initial tree fold actions");
+        HierarchyTransformButton.BringIntoView();
+        await Task.Delay(60);
+        CaptureEditorView("hierarchy-branches");
         async Task<Button> Arrow(Guid id)
         {
             for (int i = 0; i < 100; i++)
@@ -15211,6 +15215,9 @@ public partial class MainWindow
             if (attached.Selected?.RelativePath != asset || !attached.State.SceneOnly)
                 throw new Exception("In-scene filter lost a placed sprite");
             await Task.Delay(60);
+            if (HierarchyBranchActions.IsVisible != _currentScene!.Entities.Any(e => e.ParentId.HasValue) ||
+                ChangeHierarchyParentButton.ContentTemplate is null || AssignSpriteButton.ContentTemplate is null)
+                throw new Exception("Sidebar compact state must follow the actual scene hierarchy");
             CaptureEditorView("resource-dock");
             RefreshHierarchy();
             SelectResourceUsers(attached.Selected!);
