@@ -271,18 +271,29 @@ internal sealed class MechanicsWindow : Window
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         var grid = new Grid { Margin = new Thickness(16), ColumnDefinitions = new ColumnDefinitions("245,*"), ColumnSpacing = 16,
             RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 12 };
-        var left = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*"), RowSpacing = 8 };
+        var left = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,*"), RowSpacing = 8 };
         string[] categoryKeys = ["All", "Gameplay", "Behaviour", "Physics", "Particles", "View", "Favorites"];
         var categories = new ComboBox { Name = "MechanicCategories", ItemsSource = categoryKeys.Select(x => T("Preset" + x)).ToArray(),
             SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
         var search = new TextBox { Name = "MechanicSearch", PlaceholderText = T("PresetSearch"), MaxLength = 100 };
         ToolTip.SetTip(search, T("PresetSearchHelp"));
         var count = new TextBlock { Name = "MechanicCount", Opacity = .8 };
+        var assignments = scene is not null && entity is not null && !multiple ? MechanicOverview.Describe(scene, entity) : [];
+        var overview = new Button { Name = "MechanicOverview", HorizontalContentAlignment = HorizontalAlignment.Left,
+            HorizontalAlignment = HorizontalAlignment.Stretch, IsEnabled = scene is not null && entity is not null && !multiple,
+            Content = scene is not null && entity is not null && !multiple
+                ? EditorLocalization.Format("PresetOverviewButton", assignments.Length) : T("PresetOverviewNoSelection") };
+        ToolTip.SetTip(overview, T("PresetOverviewHelp"));
+        overview.Click += async (_, _) =>
+        {
+            if (overview.IsEnabled && entity is not null)
+                await new MechanicOverviewWindow(entity, assignments).ShowDialog(this);
+        };
         var list = new ListBox { Name = "MechanicList" };
         list.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<MechanicPreset>((preset, _) =>
             new TextBlock { Text = preset is null ? "" : (favorites.Contains(preset.Id) ? "★ " : "") + preset.Title, TextWrapping = TextWrapping.Wrap });
         left.Children.Add(categories); Grid.SetRow(search, 1); left.Children.Add(search);
-        Grid.SetRow(count, 2); left.Children.Add(count); Grid.SetRow(list, 3); left.Children.Add(list); grid.Children.Add(left);
+        Grid.SetRow(count, 2); left.Children.Add(count); Grid.SetRow(overview, 3); left.Children.Add(overview); Grid.SetRow(list, 4); left.Children.Add(list); grid.Children.Add(left);
         var right = new StackPanel { Spacing = 10 };
         var title = new TextBlock { Name = "MechanicTitle", FontSize = 22, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap };
         var description = new TextBlock { Name = "MechanicDescription", TextWrapping = TextWrapping.Wrap };

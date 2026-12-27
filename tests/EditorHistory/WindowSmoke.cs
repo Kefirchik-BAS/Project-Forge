@@ -10380,6 +10380,76 @@ public partial class MainWindow
             throw new Exception("Forgetting personal defaults changed scene");
     }
 
+    /// <summary>The catalog overview shows real authored components and does not change the selection, draft, or history.</summary>
+    private async Task VerifyMechanicOverviewAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Mechanic overview");
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        var actor = ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id=Guid.NewGuid(), Name="Configured actor", Enabled=true },
+            new ForgeTransform2D(0,0,0,1,1));
+        actor = SceneBox2D.Write(actor,new SceneBox2D(37,44,Dynamic:true,FixedRotation:true,Platformer:true,JumpSpeed:7));
+        actor = SceneLighting2D.Write(actor,new PointLight2D(190,72,0xCC8844,25,55));
+        actor = SceneParticleEmitter.Write(actor,ProjectForge.Gameplay.ParticleEmitterSettings.Default with { Rate=0 });
+        var npc = ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id=Guid.NewGuid(), Name="Route actor", Enabled=false },
+            new ForgeTransform2D(-32,0,0,1,1));
+        npc = new SceneDecorBehaviour("tile_route",123,0,-2,3,4,true).Write(npc);
+        var portal = SceneBox2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Portal",Enabled=true},
+            new ForgeTransform2D(64,0,0,1,1)), new SceneBox2D(48,64,IsTrigger:true,TriggerAction:7,TargetScene:Guid.NewGuid()));
+        var empty = ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id=Guid.NewGuid(),Name="Empty",Enabled=true },new ForgeTransform2D(0,64,0,1,1));
+        scene = new SceneCamera(actor.Id,1.25,new CameraProfile(0,0,0,0,.5)).Write(
+            new ScenePlayer(actor.Id,155).Write(scene with { Entities=[actor,npc,portal,empty] }));
+        var actorRows = MechanicOverview.Describe(scene,actor);
+        if(actorRows.Length!=5 || actorRows.Any(x=>string.IsNullOrWhiteSpace(x.Detail)) ||
+            !actorRows.Any(x=>x.Title==EditorLocalization.Get("PresetOverviewPlatformBody")&&x.Detail.Contains("37")&&x.Detail.Contains("7")) ||
+            !actorRows.Any(x=>x.Title==EditorLocalization.Get("PresetOverviewParticles")&&x.Detail.Contains("0")) ||
+            !actorRows.Any(x=>x.Title==EditorLocalization.Get("PresetConeLight")&&x.Detail.Contains("CC8844")) ||
+            !actorRows.Any(x=>x.Title==EditorLocalization.Get("PresetFollowCamera")&&x.Detail.Contains("125")))
+            throw new Exception("Authored overview values missing");
+        var route=MechanicOverview.Describe(scene,npc).Single();
+        if(route.Title!=EditorLocalization.Get("PresetTilePatrol")||!route.Detail.Contains("-2")||!route.Detail.Contains("123"))
+            throw new Exception("Route overview values missing");
+        var portalRow=MechanicOverview.Describe(scene,portal).Single();
+        if(portalRow.Title!=EditorLocalization.Get("PresetOverviewTrigger")||!portalRow.Detail.Contains(SceneBox2D.Read(portal)!.Value.TargetScene!.Value.ToString("D"))||
+            MechanicOverview.Describe(scene,empty).Length!=0)
+            throw new Exception("Portal or empty overview incorrect");
+        await _projectService.SaveSceneAsync(project,scene);
+        await ShowProjectAsync(project); RefreshHierarchy(actor.Id); ResetHistory(); RefreshHierarchy(actor.Id);
+        var before=_currentScene!;
+        static T Control<T>(Window w,string name) where T:Control => w.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        static async Task Until(Func<bool> done,string error)
+        {for(int i=0;i<150;i++){if(done())return;await Task.Delay(20);}throw new Exception(error);}
+        var task=ShowMechanicsAsync();
+        await Until(()=>OwnedWindows.OfType<MechanicsWindow>().Any(w=>w.IsVisible),"Overview catalog missing");
+        var catalog=OwnedWindows.OfType<MechanicsWindow>().Single(w=>w.IsVisible);
+        MechanicOverviewWindow? overview=null;
+        try
+        {
+            var list=Control<ListBox>(catalog,"MechanicList");
+            list.SelectedItem=MechanicPreset.All.Single(p=>p.Id=="Player");
+            await Task.Delay(40);
+            var input=Control<TextBox>(catalog,"MechanicValue");
+            input.Text="321";
+            var open=Control<Button>(catalog,"MechanicOverview");
+            if(!open.IsEnabled||!Equals(open.Content,EditorLocalization.Format("PresetOverviewButton",5)))throw new Exception("Overview count not visible");
+            open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(()=>catalog.OwnedWindows.OfType<MechanicOverviewWindow>().Any(w=>w.IsVisible),"Overview dialog missing");
+            overview=catalog.OwnedWindows.OfType<MechanicOverviewWindow>().Single(w=>w.IsVisible);
+            var titles=overview.GetVisualDescendants().OfType<TextBlock>().Where(b=>b.Name=="MechanicOverviewRowTitle").Select(b=>b.Text).ToArray();
+            if(titles.Length!=5||!titles.Contains(EditorLocalization.Get("PresetOverviewPlatformBody")))throw new Exception("Overview UI rows missing");
+            CaptureTestWindow(overview,"mechanics-assignment-overview");
+            Control<Button>(overview,"MechanicOverviewClose").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(()=>!overview.IsVisible,"Overview did not close");
+            if(input.Text!="321"||!catalog.IsVisible||!ReferenceEquals(before,_currentScene)||_history.CanUndo)
+                throw new Exception("Overview mutated scene or draft");
+        }
+        finally
+        {
+            if(overview?.IsVisible==true)overview.Close();
+            if(catalog.IsVisible)catalog.Close();
+            await task;
+        }
+    }
+
     /// <summary>Existing authored mechanics require explicit replacement, while protected shapes never convert in the catalog.</summary>
     private async Task VerifyMechanicReplacementAsync(DirectoryInfo root)
     {
@@ -10656,6 +10726,7 @@ public partial class MainWindow
         await VerifyMechanicDefaultsAsync(root);
         await VerifyMechanicReplacementAsync(root);
         await VerifyMechanicTileRoutesAsync(root);
+        await VerifyMechanicOverviewAsync(root);
         await VerifyDecorBehavioursAsync(root);
         await VerifyDecorExampleAsync(root);
         await VerifySpriteAuditAsync(root);
