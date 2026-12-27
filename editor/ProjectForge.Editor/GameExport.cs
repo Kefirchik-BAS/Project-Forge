@@ -148,8 +148,10 @@ public sealed partial class ProjectService
                 CopyGameFile(projectFolder,asset,Path.Combine(data,asset));
                 _=ProjectMeshAssets.Read(data,asset);
             }
-            // Export exactly the graph-referenced local audio, not the entire authoring library.
-            var audioPaths = graphs.Values.SelectMany(g => g.Compiled.AudioAssets).Distinct(StringComparer.Ordinal).ToArray();
+            // Export exactly the graph-referenced local audio and the material clips of explicit target entities.
+            var audioPaths = catalog.SelectMany(level => graphs.TryGetValue(level.SceneId, out var graph)
+                ? ProjectAudioAssets.GraphClipPaths(graph.Compiled, SceneMaterials.AudioVoices(level.Entities, project.Materials, graph.Compiled).Values.Select(v => v.AssetPath))
+                : []).Distinct(StringComparer.Ordinal).ToArray();
             if (audioPaths.Distinct(StringComparer.OrdinalIgnoreCase).Count() != audioPaths.Length ||
                 audioPaths.Length > ProjectAudioAssets.MaxFiles)
                 throw new InvalidDataException("Ambiguous or oversized exported audio catalog.");
@@ -175,8 +177,13 @@ public sealed partial class ProjectService
                 if (input.ReadByte() != -1) throw new InvalidDataException("Audio changed during export.");
                 _ = ProjectForge.Audio.WaveClip.Read(file);
             }
+            // The runtime manifest must not advertise missing, deliberately excluded authoring clips.
+            // Retain every material identity and appearance; only unexported sound presets are removed from the copy.
+            var exportedAudio = audioPaths.ToHashSet(StringComparer.Ordinal);
+            var exportedMaterials = project.Materials.Select(material => material.Sound is { } sound && !exportedAudio.Contains(sound.AssetPath)
+                ? material with { Sound = null } : material).ToArray();
             File.WriteAllText(Path.Combine(data, "Project.forgeproj"),
-                JsonSerializer.Serialize(project with { DefaultScene = startId, AssetRoots = ["Assets"] }, JsonOptions));
+                JsonSerializer.Serialize(project with { DefaultScene = startId, AssetRoots = ["Assets"], Materials = exportedMaterials }, JsonOptions));
             // UUID filenames avoid collisions when the selected startup scene becomes Main in the exported project.
             foreach (var level in catalog)
             {
