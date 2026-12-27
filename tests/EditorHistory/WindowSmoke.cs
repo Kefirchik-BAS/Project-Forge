@@ -6902,6 +6902,115 @@ public partial class MainWindow
         if(!rejected||Directory.GetFiles(folder).Length!=3)throw new Exception("Generated sample invalid stem accepted");
     }
 
+    /// <summary>Trial ambient and source settings in the actual F5 preview, then independently transfer only explicitly selected authoring fields.</summary>
+    private async Task VerifyRuntimeLightingTrialAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateAsync(root.FullName,"Runtime lighting trial");await ShowProjectAsync(project);
+        var original=PointLight2D.Default;
+        ForgeSceneEntity Entity(string name,double x)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name,Enabled=true},new(x,0,15,1,1));
+        var first=SceneLighting2D.Write(new SceneSpritePresentation(80,100,100).Write(Entity("Фонарь",-100)),original);
+        var second=SceneLighting2D.Write(Entity("Скрытый источник",100),original with{Radius=200});
+        _currentScene=SceneLighting2D.WriteAmbient(_currentScene! with{Entities=[first,second]},80);ResetHistory();RefreshHierarchy(first.Id);
+        var baseline=_currentScene;
+        try
+        {
+            StartPreview(Path.GetDirectoryName(project.ProjectFilePath)!,baseline.Entities,false,runtimeScene:baseline);
+            var preview=_runtimePreview!;var runtime=_runtimeService!;await Task.Delay(150);
+            var button=preview.GetVisualDescendants().OfType<Button>().Single(c=>c.Name=="RuntimeLightingTrial");
+            var ambientTarget=new RuntimeLightingTrialTarget(null);var sourceTarget=new RuntimeLightingTrialTarget(first.Id);
+            if(button.IsEnabled||runtime.TryReadPreviewTrialLighting(ambientTarget,out _))throw new Exception("Lighting trial available while running");
+            OnPauseRuntimeClick(null,new RoutedEventArgs());await Task.Delay(60);
+            runtime.SetPreviewVisibility(second.Id,false);preview.Render(runtime.CaptureSnapshot());
+            var snapshot=runtime.CaptureSnapshot();var baselineLight=runtime.CaptureLightingComparison();
+            async Task<RuntimeLightingTrialWindow> Open()
+            {
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
+                return preview.OwnedWindows.OfType<RuntimeLightingTrialWindow>().Single(w=>w.IsVisible);
+            }
+            T Find<T>(RuntimeLightingTrialWindow window,string name) where T:Control=>window.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+            var cancelled=await Open();
+            Find<TextBox>(cancelled,"RuntimeLightingTrialAmbient").Text="101";await Task.Delay(60);
+            if(Find<Button>(cancelled,"RuntimeLightingTrialApply").IsEnabled)throw new Exception("Invalid ambient accepted");
+            Find<Button>(cancelled,"RuntimeLightingTrialCancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(60);
+            if(runtime.AmbientLight!=80||runtime.PreviewTrialLightingHistoryTarget(false)!=null)throw new Exception("Cancelled ambient changed runtime");
+            var ambientDialog=await Open();
+            Find<TextBox>(ambientDialog,"RuntimeLightingTrialAmbient").Text="35";await Task.Delay(60);
+            Find<Button>(ambientDialog,"RuntimeLightingTrialApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(60);
+            if(runtime.AmbientLight!=35||runtime.PreviewTrialLightingHistoryTarget(false)!=ambientTarget||_history.CanUndo||_currentScene!=baseline)
+                throw new Exception("Ambient trial authoring/history independence");
+            Point Center(Guid id){var m=preview.GetVisualDescendants().OfType<Border>().Single(c=>c.Tag is Guid tag&&tag==id);return new(Canvas.GetLeft(m)+m.Width/2,Canvas.GetTop(m)+m.Height/2);}
+            MenuItem Action(string key)=>preview.BuildPreviewMenu(new Point(-1,-1)).Items.OfType<MenuItem>().Single(c=>Equals(c.Header,EditorLocalization.Get(key)));
+            var context=preview.BuildPreviewMenu(Center(first.Id)).Items.OfType<MenuItem>().Single(c=>Equals(c.Header,EditorLocalization.Get("RuntimeLightingTrialTitle")));
+            context.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));await Task.Delay(100);
+            var dialog=preview.OwnedWindows.OfType<RuntimeLightingTrialWindow>().Single(w=>w.IsVisible);
+            try
+            {
+                var list=Find<ListBox>(dialog,"RuntimeLightingTrialRows");
+                if((list.SelectedItem as RuntimeLightingTrialWindow.Choice)?.Target!=sourceTarget||
+                    !list.Items.OfType<RuntimeLightingTrialWindow.Choice>().Any(c=>c.Target.Light==second.Id&&c.State.Light?.Visible==false))
+                    throw new Exception("Lighting trial context UUID or hidden catalog");
+                Find<TextBox>(dialog,"RuntimeLightingTrialField0").Text="15";await Task.Delay(60);
+                if(Find<Button>(dialog,"RuntimeLightingTrialApply").IsEnabled)throw new Exception("Invalid radius accepted");
+                Find<TextBox>(dialog,"RuntimeLightingTrialField0").Text="350";
+                Find<TextBox>(dialog,"RuntimeLightingTrialField1").Text="45";
+                Find<TextBox>(dialog,"RuntimeLightingTrialField2").Text="#123456";
+                Find<TextBox>(dialog,"RuntimeLightingTrialField3").Text="80";
+                Find<TextBox>(dialog,"RuntimeLightingTrialField4").Text="90";await Task.Delay(60);
+                if(!Find<Button>(dialog,"RuntimeLightingTrialApply").IsEnabled)throw new Exception("Valid lighting draft rejected");
+                CaptureTestWindow(dialog,"runtime-lighting-trial");Find<Button>(dialog,"RuntimeLightingTrialApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
+            }
+            finally{if(dialog.IsVisible)dialog.Close();}
+            var expected=new PointLight2D(350,45,0x123456,80,90);
+            var live=runtime.CaptureLightingComparison();
+            if(live.Ambient!=35||live.Lights[first.Id]!=new RuntimeLightValue(expected,true)||
+                live.Lights[second.Id]!=baselineLight.Lights[second.Id]||!runtime.CaptureSnapshot().SequenceEqual(snapshot)||
+                runtime.PreviewTrialLightingHistoryTarget(false)!=sourceTarget||_currentScene!=baseline||_history.CanUndo)
+                throw new Exception("Source trial altered pose/visibility/authoring or unrelated light");
+            _fixedObjects.Add(first.Id);
+            if(Action("RuntimeLightingTrialUndo").IsEnabled)throw new Exception("Locked source undo active");
+            _fixedObjects.Remove(first.Id);
+            Action("RuntimeLightingTrialUndo").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            if(runtime.CaptureLightingComparison().Lights[first.Id].Settings!=original||runtime.AmbientLight!=35||
+                runtime.PreviewTrialLightingHistoryTarget(false)!=ambientTarget)throw new Exception("Lighting chronological source undo");
+            Action("RuntimeLightingTrialUndo").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            if(runtime.AmbientLight!=80||runtime.PreviewTrialLightingHistoryTarget(false)!=null)throw new Exception("Lighting ambient undo");
+            Action("RuntimeLightingTrialRedo").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Action("RuntimeLightingTrialRedo").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            if(runtime.AmbientLight!=35||runtime.CaptureLightingComparison().Lights[first.Id].Settings!=expected)
+                throw new Exception("Lighting redo order");
+            var request=new RuntimeLightingTransfer(new(80,35),[new(first.Id,original,new(expected,true),RuntimeLightFields.Intensity)]);
+            if(ApplyCapturedRuntimeLighting(project,baseline,runtime,request)!=RuntimePoseTransferResult.Applied||
+                SceneLighting2D.Ambient(_currentScene)!=35||SceneLighting2D.Read(_currentScene!.Entities[0])!=original with{Intensity=45}||
+                runtime.CaptureLightingComparison().Lights[first.Id].Settings!=expected)
+                throw new Exception("Lighting trial and independent authoring transfer");
+            MoveHistory(false);if(_currentScene!=baseline||_history.CanUndo)throw new Exception("Lighting transfer undo independent from trial");
+            var hiddenTarget=new RuntimeLightingTrialTarget(second.Id);
+            if(!runtime.TryReadPreviewTrialLighting(hiddenTarget,out var hidden)||hidden.Light is not {} hiddenLight||hiddenLight.Visible||
+                runtime.TryApplyPreviewTrialLighting(new(hiddenTarget,hidden,new(null,hiddenLight with{Visible=true})))||
+                !runtime.TryApplyPreviewTrialLighting(new(hiddenTarget,hidden,new(null,hiddenLight with{Settings=hiddenLight.Settings with{Intensity=0}}))))
+                throw new Exception("Hidden source trial visibility guard");
+            OnStepRuntimeClick(null,new RoutedEventArgs());
+            if(runtime.PreviewTrialLightingHistoryTarget(false)!=null||runtime.PreviewTrialLightingHistoryTarget(true)!=null)
+                throw new Exception("Lighting trial history survived step");
+            if(!runtime.TryReadPreviewTrialLighting(ambientTarget,out var prior)||!runtime.TryApplyPreviewTrialLighting(new(ambientTarget,prior,prior))||
+                runtime.PreviewTrialLightingHistoryTarget(false)!=null)throw new Exception("Lighting no-op added history");
+            var state=prior;
+            for(int i=0;i<35;i++)
+            {
+                var next=new RuntimeLightingTrialState(50+i,null);
+                if(!runtime.TryApplyPreviewTrialLighting(new(ambientTarget,state,next)))throw new Exception("Lighting trial limit fixture");
+                state=next;
+            }
+            if(runtime.TryApplyPreviewTrialLighting(new(ambientTarget,prior,state)))throw new Exception("Stale ambient accepted");
+            for(int i=0;i<32;i++)if(!runtime.TryMovePreviewTrialLighting(false))throw new Exception("Lighting trial limit undo");
+            if(runtime.TryMovePreviewTrialLighting(false)||runtime.AmbientLight!=52)throw new Exception("Lighting history exceeded 32");
+            OnPauseRuntimeClick(null,new RoutedEventArgs());
+            if(button.IsEnabled||runtime.PreviewTrialLightingHistoryTarget(true)!=null||_currentScene!=baseline)
+                throw new Exception("Lighting trial history survived resume");
+        }
+        finally{_fixedObjects.Clear();StopRuntime();}
+    }
+
     /// <summary>Compare graph-driven ambient and point lights in the real F5 window, then transfer marked fields with one authoring undo.</summary>
     private async Task VerifyRuntimeLightingComparisonAsync(DirectoryInfo root)
     {
@@ -8217,6 +8326,7 @@ public partial class MainWindow
         await VerifyRuntimeAppearanceTransferAsync(root);
         await VerifyRuntimeAppearanceTrialAsync(root);
         await VerifyRuntimeLightingComparisonAsync(root);
+        await VerifyRuntimeLightingTrialAsync(root);
         await VerifyRuntimePoseComparisonAsync(root);
         await VerifyRuntimePoseTransferAsync(root);
         await VerifyRuntimePoseBatchAsync(root);

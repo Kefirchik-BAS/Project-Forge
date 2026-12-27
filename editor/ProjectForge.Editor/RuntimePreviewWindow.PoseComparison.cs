@@ -12,13 +12,13 @@ internal sealed partial class RuntimePreviewWindow
     private Func<Guid,bool>? _poseTrialAllowed;
 
     /// <summary>Register the exact starting scene for editor F5 only, never for standalone or hardware checks.</summary>
-    internal void EnablePoseComparison(ForgeSceneManifest scene,Func<RuntimePoseTransfer[],RuntimePoseTransferResult>? transfer=null,Func<Guid,bool>? trialAllowed=null,Func<RuntimeAppearanceTransfer[],RuntimePoseTransferResult>? appearanceTransfer=null,Func<Guid,bool>? appearanceTrialAllowed=null,Func<RuntimeLightingTransfer,RuntimePoseTransferResult>? lightingTransfer=null)
+    internal void EnablePoseComparison(ForgeSceneManifest scene,Func<RuntimePoseTransfer[],RuntimePoseTransferResult>? transfer=null,Func<Guid,bool>? trialAllowed=null,Func<RuntimeAppearanceTransfer[],RuntimePoseTransferResult>? appearanceTransfer=null,Func<Guid,bool>? appearanceTrialAllowed=null,Func<RuntimeLightingTransfer,RuntimePoseTransferResult>? lightingTransfer=null,Func<RuntimeLightingTrialTarget,bool>? lightingTrialAllowed=null)
     {
         _poseBaseline=RuntimePoseComparison.Baseline(scene.Entities);
         _appearanceBaseline=RuntimeAppearanceComparison.Baseline(scene.Entities);
         _appearanceTransfer=appearanceTransfer;
         _appearanceTrialAllowed=appearanceTrialAllowed;
-        _lightingBaseline=RuntimeLightingComparison.Baseline(scene);_lightingTransfer=lightingTransfer;_poseTransfer=transfer;_poseTrialAllowed=trialAllowed;
+        _lightingBaseline=RuntimeLightingComparison.Baseline(scene);_lightingTransfer=lightingTransfer;_lightingTrialAllowed=lightingTrialAllowed;_poseTransfer=transfer;_poseTrialAllowed=trialAllowed;
         _poseScene=scene.Name;_poseComparison.IsVisible=true;RefreshPoseComparison();
     }
 
@@ -31,6 +31,7 @@ internal sealed partial class RuntimePreviewWindow
         RefreshTrialDragMode();
         RefreshAppearanceComparison();
         RefreshLightingComparison();
+        RefreshLightingTrial();
     }
 
     /// <summary>Open a single snapshot only while paused; no continuous sampling; only a returned explicit request can edit authoring.</summary>
