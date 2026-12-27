@@ -52,6 +52,19 @@ public partial class MainWindow
                 case "physics":
                     updated = SceneBox2D.Write(entity, preset.CreateCollider(choice.Value, choice.Extra));
                     break;
+                case "camera":
+                    if (preset.Primary?.Accepts(choice.Value) != true || preset.Secondary?.Accepts(choice.Extra) != true)
+                        throw new ArgumentOutOfRangeException();
+                    var camera = SceneCamera.Read(scene);
+                    // Preserve the exact authored floating-point value when the displayed percentage is unchanged.
+                    double zoom = camera.Target == entity.Id && choice.Value == camera.Zoom * 100 ? camera.Zoom : choice.Value / 100;
+                    var nextCamera = new SceneCamera(entity.Id, zoom, camera.Profile with { HalfLife = choice.Extra });
+                    if (nextCamera == camera) return;
+                    nextScene = nextCamera.Write(scene);
+                    break;
+                case "light":
+                    updated = SceneLighting2D.Write(entity, preset.CreateLight(choice.Value, choice.Extra));
+                    break;
                 case "particles":
                     var settings = await new ParticleEmitterWindow(preset.Particles!.Value).ShowDialog<ParticleEmitterSettings?>(this);
                     if (settings is null || !StillCurrent()) return;
@@ -61,6 +74,7 @@ public partial class MainWindow
             }
             nextScene = nextScene with { Entities = nextScene.Entities.Select(e => e.Id == entity.Id ? updated : e).ToArray() };
             SceneParticleEmitter.ValidateScene(nextScene.Entities);
+            SceneLighting2D.Validate(nextScene.Entities);
             RememberScene(); _currentScene = nextScene;
             RefreshHierarchy(entity.Id);
             SetStatus(EditorLocalization.Get(preset.Kind == "scripttrigger" ? "PresetScriptNext" : "PresetApplied"));

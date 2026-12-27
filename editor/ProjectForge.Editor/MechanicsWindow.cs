@@ -32,6 +32,9 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
         new("OneWayPlatform", "Physics", "physics", 120, 18),
         new("MovingPlatformX", "Physics", "physics", 120, 2),
         new("MovingPlatformY", "Physics", "physics", -80, 2),
+        new("FollowCamera", "View", "camera", 100, .25),
+        new("PointLight", "View", "light", 180, 90),
+        new("ConeLight", "View", "light", 240, 90),
         new("Fire", "Particles", "particles", Particles: new(75, 55, 75, -90, 45, -35, 7, 0xFFB32C, 2, 0xA72B13, ParticleShape.Circle)),
         new("Smoke", "Particles", "particles", Particles: new(22, 140, 35, -90, 55, -15, 13, 0x888C94, 24, 0x424651, ParticleShape.Circle)),
         new("Sparks", "Particles", "particles", Particles: new(0, 40, 260, -90, 160, 340, 4, 0xFFF19B, 1, 0xF86D22, ParticleShape.Diamond)),
@@ -50,6 +53,8 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
     internal MechanicParameter? Primary => Id switch
     {
         "Player" => new("PresetPlayerSpeed", 1, 10000),
+        "FollowCamera" => new("PresetCameraZoom", 15, 400),
+        "PointLight" or "ConeLight" => new("PresetLightRadius", 16, 2000, true),
         "Damage" or "Heal" => new("PresetAmount", 1, 100, true),
         "Rotate" or "Orbit" => new("PresetDegrees", -720, 720),
         "Bob" => new("PresetFrequency", .1, 5),
@@ -62,6 +67,8 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
     internal MechanicParameter? Secondary => Id switch
     {
         "Bob" => new("PresetAmplitude", 1, 500),
+        "FollowCamera" => new("PresetCameraHalfLife", 0, 5),
+        "PointLight" or "ConeLight" => new("PresetLightIntensity", 0, 100, true),
         "Orbit" => new("PresetRadius", 1, 500),
         "Patrol" => new("PresetPatrolDistance", 1, 500),
         "Chase" => new("PresetDetectionRadius", 1, 500),
@@ -77,6 +84,9 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
         if (entity is not null)
         {
             if (Id == "Player" && player.Id == entity.Id) return (player.Speed, 0, true);
+            var camera = SceneCamera.Read(scene);
+            if (Id == "FollowCamera" && camera.Target == entity.Id)
+                return (camera.Zoom * 100, camera.Profile.HalfLife, true);
             if (Kind == "trigger" && SceneBox2D.Read(entity) is { IsTrigger: true } box && box.TriggerAction == (int)Value)
                 return (Primary is not null ? box.TriggerAmount : Value, 0, true);
             if (DecorMode is { } mode && SceneDecorBehaviour.Read(entity) is { } decor && decor.Mode == mode)
@@ -118,6 +128,16 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
             if (Id == "OneWayPlatform" && ForgeSceneTransform2D.Read(entity).RotationDegrees % 360 != 0)
                 return "PresetPhysicsOneWayRotation";
         }
+        if (Kind == "camera")
+        {
+            if (SceneCamera.Read(scene).Target is { } target && target != entity.Id) return "PresetCameraExists";
+            if (!entity.Enabled) return "PresetCameraDisabled";
+        }
+        if (Kind == "light")
+        {
+            if (SceneLighting2D.Read(entity) is not null) return "PresetLightExists";
+            if (scene.Entities.Count(e => SceneLighting2D.Read(e).HasValue) >= SceneLighting2D.Limit) return "LightLimit";
+        }
         if (Id is "Orbit" or "Chase" && player.Id is null) return "PresetNeedsPlayer";
         return null;
     }
@@ -138,6 +158,15 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
                 new(120, 18, TravelY: value, TravelSeconds: extra),
             _ => throw new ArgumentOutOfRangeException(nameof(value))
         };
+    }
+
+    /// <summary>Creates a warm radial or 60-degree light without an ambient change or implicit transform.</summary>
+    internal PointLight2D CreateLight(double radius, double intensity)
+    {
+        if (Kind != "light" || Primary?.Accepts(radius) != true || Secondary?.Accepts(intensity) != true)
+            throw new ArgumentOutOfRangeException(nameof(radius));
+        return PointLight2D.Default with { Radius = (int)radius, Intensity = (int)intensity,
+            ConeDegrees = Id == "ConeLight" ? 60 : 360 };
     }
 
     /// <summary>Searches identifiers, titles, categories, descriptions and parameter labels in both supported languages.</summary>
@@ -176,7 +205,7 @@ internal sealed class MechanicsWindow : Window
         var grid = new Grid { Margin = new Thickness(16), ColumnDefinitions = new ColumnDefinitions("245,*"), ColumnSpacing = 16,
             RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 12 };
         var left = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*"), RowSpacing = 8 };
-        string[] categoryKeys = ["All", "Gameplay", "Behaviour", "Physics", "Particles"];
+        string[] categoryKeys = ["All", "Gameplay", "Behaviour", "Physics", "Particles", "View"];
         var categories = new ComboBox { Name = "MechanicCategories", ItemsSource = categoryKeys.Select(x => T("Preset" + x)).ToArray(),
             SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
         var search = new TextBox { Name = "MechanicSearch", PlaceholderText = T("PresetSearch"), MaxLength = 100 };
