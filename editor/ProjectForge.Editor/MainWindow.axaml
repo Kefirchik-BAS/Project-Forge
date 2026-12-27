@@ -844,6 +844,7 @@
           <Border Classes="card" Padding="12"><Expander IsExpanded="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Tag="HeadingAnimation" ToolTip.Tip="{DynamicResource HelpHeadingAnimation}"><Expander.Header><StackPanel Orientation="Horizontal" Spacing="8"><PathIcon Width="16" Height="16" Data="M4,4 L20,4 20,20 4,20 Z M9,8 L16,12 9,16 Z"/><TextBlock Text="{DynamicResource HeadingAnimation}" VerticalAlignment="Center"/><Button Content="?" Padding="5,1" Tag="HeadingAnimation" Click="OnInspectorHelpClick" ToolTip.Tip="{DynamicResource HelpHeadingAnimation}" AutomationProperties.Name="{DynamicResource HelpTitle}"/></StackPanel></Expander.Header><StackPanel Spacing="7">
           <TextBlock Text="{DynamicResource AnimationHint}" TextWrapping="Wrap" FontSize="11" Foreground="#B3BAC9" />
           <ComboBox x:Name="AnimationClipList" HorizontalAlignment="Stretch" IsEnabled="False"/>
+          <Button x:Name="AnimationTransitionsBoard" Content="{DynamicResource AnimationBoardTitle}" Click="OnAnimationTransitionsBoardClick" IsEnabled="False"/>
           <TextBox x:Name="AnimationClipName" MaxLength="48" PlaceholderText="{DynamicResource AnimationClipName}" IsEnabled="False"/>
           <Button x:Name="RenameAnimationClip" Content="{DynamicResource AnimationRenameClip}" IsEnabled="False" Click="OnAnimationLibraryClick"/>
           <Button x:Name="DuplicateAnimationClip" Content="{DynamicResource AnimationDuplicateClip}" IsEnabled="False" Click="OnAnimationLibraryClick"/>
