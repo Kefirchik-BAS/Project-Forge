@@ -594,6 +594,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
             "Forge_SetWorldPaused");
         PauseWorld3D(paused);
         _behaviourPaused = paused;
+        if(!paused)ClearPreviewTrialPoseHistory();
         _sceneAudio?.SetPaused(paused);
     }
 
@@ -603,6 +604,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
     public void Step()
     {
         ThrowIfDisposed();
+        ClearPreviewTrialPoseHistory();
         BeginLogicBreakpointAdvance();
         bool dispatch = !GameEnded && PendingScene is null;
         ResetLogicBudget();

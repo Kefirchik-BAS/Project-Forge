@@ -7190,6 +7190,99 @@ public partial class MainWindow
         finally{preview.Close();}
     }
 
+    /// <summary>Run an actual paused native trial with independent undo/redo, owner guards and explicit authored transfer.</summary>
+    private async Task VerifyRuntimePoseTrialAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateAsync(root.FullName,"Runtime pose trial");
+        await ShowProjectAsync(project);
+        ForgeSceneEntity Entity(string name,double x)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity
+            {Id=Guid.NewGuid(),Name=name,Enabled=true},new(x,0,0,1,1));
+        var player=Entity("Игрок",0);var free=Entity("Декор",90);
+        var rotating=new SceneDecorBehaviour("rotate",90,0).Write(Entity("Вращение",180));
+        var collider=SceneBox2D.Write(Entity("Стена",270),new SceneBox2D(40,40));
+        var invisible=new SceneSpritePresentation(0,100,100).Write(Entity("Прозрачный",360));
+        _currentScene=new ScenePlayer(player.Id,180).Write(_currentScene! with{Entities=[player,free,rotating,collider,invisible]});
+        ResetHistory();RefreshHierarchy(free.Id);
+        var baseline=_currentScene;
+        try
+        {
+            StartPreview(Path.GetDirectoryName(project.ProjectFilePath)!,baseline.Entities,false,runtimeScene:baseline);
+            var runtime=_runtimeService!;var preview=_runtimePreview!;var prior=ForgeSceneTransform2D.Read(free);
+            if(runtime.CanEditPreviewTrialPose(free.Id)||runtime.TryApplyPreviewTrialPose(free.Id,prior,prior with{PositionX=100}))
+                throw new Exception("Trial allowed while running");
+            OnPauseRuntimeClick(null,new RoutedEventArgs());await Task.Delay(150);preview.Render(runtime.CaptureSnapshot());
+            if(!runtime.CanEditPreviewTrialPose(free.Id)||runtime.CanEditPreviewTrialPose(player.Id)||
+                runtime.CanEditPreviewTrialPose(rotating.Id)||runtime.CanEditPreviewTrialPose(collider.Id)||runtime.CanEditPreviewTrialPose(invisible.Id)||
+                runtime.TryApplyPreviewTrialPose(free.Id,prior with{PositionX=1},prior with{PositionX=100})||
+                runtime.TryApplyPreviewTrialPose(free.Id,prior,prior with{ScaleX=double.Epsilon}))
+                throw new Exception("Trial ownership and stale/Float32 guards");
+            Point Center(Guid id)
+            {
+                var marker=preview.GetVisualDescendants().OfType<Border>().Single(c=>c.Tag is Guid tag&&tag==id);
+                return new(Canvas.GetLeft(marker)+marker.Width/2,Canvas.GetTop(marker)+marker.Height/2);
+            }
+            MenuItem Action(string key,Point point)=>preview.BuildPreviewMenu(point).Items.OfType<MenuItem>()
+                .Single(c=>Equals(c.Header,EditorLocalization.Get(key)));
+            void Click(MenuItem item)=>item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            ForgeTransform2D Live()=>runtime.CaptureSnapshot().Single(e=>e.Id==free.Id).Transform;
+            _fixedObjects.Add(free.Id);
+            if(Action("RuntimePoseTrialTitle",Center(free.Id)).IsEnabled)throw new Exception("Editor lock must disable trial");
+            _fixedObjects.Remove(free.Id);
+            Click(Action("RuntimePoseTrialTitle",Center(free.Id)));await Task.Delay(100);
+            var canceled=preview.OwnedWindows.OfType<GroupTransformWindow>().Single(w=>w.IsVisible);
+            canceled.GetVisualDescendants().OfType<Button>().Single(c=>c.Name=="GroupTransformCancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(60);
+            if(Live()!=prior||runtime.PreviewTrialPoseHistoryTarget(false)!=null)throw new Exception("Cancel changed trial state");
+            Click(Action("RuntimePoseTrialTitle",Center(free.Id)));await Task.Delay(100);
+            var dialog=preview.OwnedWindows.OfType<GroupTransformWindow>().Single(w=>w.IsVisible);
+            try
+            {
+                T Find<T>(string name) where T:Control=>dialog.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+                var input=Find<TextBox>("GroupTransformPositionX");
+                var apply=Find<Button>("GroupTransformApply");
+                if(apply.IsEnabled)throw new Exception("Empty trial draft can apply");
+                input.Text="1/0";await Task.Delay(60);apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if(!dialog.IsVisible||string.IsNullOrEmpty(Find<TextBlock>("GroupTransformError").Text)||Live()!=prior)
+                    throw new Exception("Invalid trial draft wrote pose or closed");
+                input.Text="+=32";Find<TextBox>("GroupTransformRotation").Text="45";Find<TextBox>("GroupTransformScaleX").Text="1,5";
+                await Task.Delay(60);CaptureTestWindow(dialog,"runtime-pose-trial");
+                apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
+            }
+            finally{if(dialog.IsVisible)dialog.Close();}
+            var expected=prior with{PositionX=122,RotationDegrees=45,ScaleX=1.5};
+            if(Live()!=expected||_currentScene!=baseline||_history.CanUndo||runtime.PreviewTrialPoseHistoryTarget(false)!=free.Id)
+                throw new Exception("Trial did not update only native pose");
+            Click(Action("RuntimePoseTrialUndo",Center(free.Id)));
+            if(Live()!=prior||runtime.PreviewTrialPoseHistoryTarget(true)!=free.Id||_currentScene!=baseline)throw new Exception("Trial undo");
+            Click(Action("RuntimePoseTrialRedo",Center(free.Id)));
+            if(Live()!=expected||_currentScene!=baseline)throw new Exception("Trial redo");
+            var transfer=new RuntimePoseTransfer(free.Id,prior,expected,RuntimePoseFields.PositionX|RuntimePoseFields.Rotation|RuntimePoseFields.ScaleX);
+            if(ApplyCapturedRuntimePoses(project,baseline,runtime,[transfer])!=RuntimePoseTransferResult.Applied||
+                !_history.CanUndo||ForgeSceneTransform2D.Read(_currentScene!.Entities.Single(e=>e.Id==free.Id))!=expected||Live()!=expected)
+                throw new Exception("Explicit transfer from trial to authoring");
+            MoveHistory(false);
+            if(_currentScene!=baseline||Live()!=expected)throw new Exception("Authored undo must not change live trial");
+            OnStepRuntimeClick(null,new RoutedEventArgs());
+            if(runtime.PreviewTrialPoseHistoryTarget(false)!=null||runtime.PreviewTrialPoseHistoryTarget(true)!=null||Live()!=expected)
+                throw new Exception("Step did not invalidate pose-only history");
+            // A new trial history is bounded and cleared on resume, without treating simulation as rewindable.
+            for(int i=0;i<35;i++)
+            {
+                var old=Live();
+                if(!runtime.TryApplyPreviewTrialPose(free.Id,old,old with{PositionX=old.PositionX+1}))
+                    throw new Exception("Trial history recording");
+            }
+            for(int i=0;i<32;i++)if(!runtime.TryMovePreviewTrialPose(false))throw new Exception("Trial history bounded undo");
+            if(runtime.PreviewTrialPoseHistoryTarget(false)!=null||Live().PositionX!=expected.PositionX+3)
+                throw new Exception("Trial history kept more than 32 entries");
+            for(int i=0;i<32;i++)if(!runtime.TryMovePreviewTrialPose(true))throw new Exception("Trial history bounded redo");
+            OnPauseRuntimeClick(null,new RoutedEventArgs());OnPauseRuntimeClick(null,new RoutedEventArgs());
+            if(runtime.PreviewTrialPoseHistoryTarget(false)!=null||runtime.PreviewTrialPoseHistoryTarget(true)!=null||Live().PositionX!=expected.PositionX+35)
+                throw new Exception("Resume did not invalidate pose-only history");
+        }
+        finally{_fixedObjects.Clear();StopRuntime();}
+    }
+
     /// <summary>Exercises the actual HUD editor dialog and persisted HUD data without publishing source changes.</summary>
     private async Task VerifyHudEditorAsync(DirectoryInfo root)
     {
@@ -7639,6 +7732,7 @@ public partial class MainWindow
         await VerifyRuntimePoseTransferAsync(root);
         await VerifyRuntimePoseBatchAsync(root);
         await VerifyRuntimePosePickAsync(root);
+        await VerifyRuntimePoseTrialAsync(root);
         await VerifyGraphEditorAsync(root);
         await VerifyGraphNodeNotesAsync(root);
         await VerifyGraphFunctionsAsync(root);

@@ -41,7 +41,10 @@ internal sealed partial class RuntimePreviewWindow
         {
             menu.Items.Add(new MenuItem { Header = hit.Name, IsEnabled = false });
             if(_paused&&_poseBaseline?.Any(e=>e.Id==hit.Id)==true)
+            {
                 Add("RuntimePoseInspectObject",()=>OpenPoseComparison(hit.Id));
+                if(_poseTrialAllowed is not null)Add("RuntimePoseTrialTitle",()=>OpenTrialPose(hit),CanTrialPose(hit.Id));
+            }
             Add("PreviewFocus", () =>
             {
                 ReleaseFollowCamera();
@@ -49,6 +52,11 @@ internal sealed partial class RuntimePreviewWindow
                 Render(_runtimeService.CaptureSnapshot());
             });
             Add("PreviewHide", () => { _runtimeService.SetPreviewVisibility(hit.Id, false); Render(_runtimeService.CaptureSnapshot()); });
+        }
+        if(_paused&&_poseTrialAllowed is not null)
+        {
+            Add("RuntimePoseTrialUndo",()=>MoveTrialPose(false),CanMoveTrialPose(false));
+            Add("RuntimePoseTrialRedo",()=>MoveTrialPose(true),CanMoveTrialPose(true));
         }
         Add("PreviewShowAll", () => { _runtimeService.RevealPreviewObjects(); Render(_runtimeService.CaptureSnapshot()); });
         Add("PreviewResetView", () => { ResetSceneCamera(_authoredCamera); Render(_runtimeService.CaptureSnapshot()); });
