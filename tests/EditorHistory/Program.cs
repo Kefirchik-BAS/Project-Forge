@@ -23,6 +23,7 @@ WorkspaceLayoutProfilesSmoke.Run();
 WorkspaceShortcutsSmoke.Run();
 ProjectResourceCatalogSmoke.Run();
 GridBrushSmoke.Run();
+GridNavigationSmoke.Run();
 ParticleSmoke.Run();
 
 VisualLogicSmoke.Run();
