@@ -1032,6 +1032,94 @@ public partial class MainWindow
             if(narrow.LogicStatus!="Blocked"||ReadLength(narrow)!=-1)throw new Exception("Zero padding should not reach detour");
     }
 
+    /// <summary>Pick the route goal with actual pointer controls, preserve the full query on paging and commit only through Apply.</summary>
+    private async Task VerifyTileRoutePickerAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateAsync(root.FullName,"Tile route visual picker");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        const string tile="Assets/Sprites/picker-wall.png";
+        Directory.CreateDirectory(Path.Combine(directory,"Assets","Sprites"));
+        using(var image=new SKBitmap(4,4)){image.Erase(SKColors.Gray);using var png=image.Encode(SKEncodedImageFormat.Png,100);using var file=File.Create(Path.Combine(directory,tile));png.SaveTo(file);}
+        var map=new SceneTileMap(32,Enumerable.Range(-2,5).Where(y=>y!=-1).Select(y=>new TileCell(0,y,tile,true,2)));
+        var courier=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Picker courier",Enabled=true},
+            new ForgeTransform2D(-32,0,0,1,1));
+        scene=map.Write(scene with{Entities=[courier]});
+        await _projectService.SaveSceneAsync(project,scene);
+        await ShowProjectAsync(project);RefreshHierarchy(courier.Id);
+        DecorMode.SelectedIndex=6;
+        DecorMovementSpeed.Text="120";DecorTileRouteX.Text="-1";DecorTileRouteY.Text="0";DecorTileRoutePadding.Text="1";
+        var before=_currentScene;
+        byte[] source=File.ReadAllBytes(scene.SceneFilePath);
+        async Task Until(Func<bool> ready,string error)
+        {
+            for(int i=0;i<80;i++){if(ready())return;await Task.Delay(25);}
+            throw new Exception(error);
+        }
+        async Task<TileRoutePickerWindow> Open()
+        {
+            DecorTileRoutePick.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(()=>OwnedWindows.OfType<TileRoutePickerWindow>().Any(w=>w.IsVisible),"Route picker did not open");
+            var window=OwnedWindows.OfType<TileRoutePickerWindow>().Single(w=>w.IsVisible);
+            await Until(()=>window.GetVisualDescendants().OfType<Control>().Any(c=>c.Name=="RoutePickSurface"&&c.Bounds.Width>0),
+                "Route picker surface was not laid out");
+            return window;
+        }
+        void Click(TileRoutePickerWindow window,string name)=>
+            window.GetVisualDescendants().OfType<Button>().Single(b=>b.Name==name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        void Pick(TileRoutePickerWindow window,TileNavigationCell cell,bool left=true)
+        {
+            var surface=window.GetVisualDescendants().OfType<Control>().Single(c=>c.Name=="RoutePickSurface");
+            var page=window.PageOrigin;
+            var point=surface.TranslatePoint(new Point((cell.X-page.X+.5)*TileRoutePickerWindow.PixelCell,
+                (cell.Y-page.Y+.5)*TileRoutePickerWindow.PixelCell),window)??throw new Exception("Picker surface layout");
+            var pointer=new Pointer(71,PointerType.Mouse,true);
+            surface.RaiseEvent(new PointerPressedEventArgs(surface,pointer,window,point,1,
+                new PointerPointProperties(left?RawInputModifiers.LeftMouseButton:RawInputModifiers.RightMouseButton,
+                    left?PointerUpdateKind.LeftButtonPressed:PointerUpdateKind.RightButtonPressed),KeyModifiers.None,1));
+        }
+        var picker=await Open();
+        try
+        {
+            if(picker.Goal!=new TileNavigationCell(-1,0)||picker.RouteInfo is not {Status:TileNavigationStatus.Found,RequiredCount:1})
+                throw new Exception("Visual picker initial route");
+            Pick(picker,new(1,0));
+            if(picker.Goal!=new TileNavigationCell(1,0)||picker.RouteInfo is not {Status:TileNavigationStatus.Found,RequiredCount:5})
+                throw new Exception("Visual picker full route");
+            var initialPage=picker.PageOrigin;var route=picker.RouteInfo;
+            Click(picker,"RoutePickRight");
+            if(picker.PageOrigin==initialPage||picker.RouteInfo!=route||picker.Goal!=new TileNavigationCell(1,0))
+                throw new Exception("Visual picker paging changed route");
+            Click(picker,"RoutePickStart");
+            Pick(picker,new(0,0),left:false);
+            if(picker.Goal!=new TileNavigationCell(1,0))throw new Exception("Non-left picker input changed goal");
+            Pick(picker,new(0,0));
+            if(picker.RouteInfo.Status!=TileNavigationStatus.BlockedGoal)throw new Exception("Visual picker blocked goal missing");
+            Click(picker,"RoutePickCancel");
+            await Until(()=>!picker.IsVisible,"Route picker cancel did not close");
+        }
+        finally{if(picker.IsVisible)picker.Close(null);}
+        if(!ReferenceEquals(before,_currentScene)||DecorTileRouteX.Text!="-1"||DecorTileRouteY.Text!="0")
+            throw new Exception("Visual picker cancel mutated inspector or scene");
+        picker=await Open();
+        try
+        {
+            Pick(picker,new(1,0));
+            Click(picker,"RoutePickChoose");
+            await Until(()=>DecorTileRouteX.Text=="1"&&DecorTileRouteY.Text=="0","Route picker result not returned to inspector");
+        }
+        finally{if(picker.IsVisible)picker.Close(null);}
+        if(!ReferenceEquals(before,_currentScene)||!source.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath))||
+            !SceneTileMap.Read(_currentScene).Cells.SequenceEqual(map.Cells))
+            throw new Exception("Visual picker directly changed authored map or scene");
+        OnDecorBehaviourClick(ApplyDecor,new RoutedEventArgs());
+        if(SceneDecorBehaviour.Read(_currentScene!.Entities.Single(e=>e.Id==courier.Id))!=new SceneDecorBehaviour("tile_route",120,0,1,0,1,false))
+            throw new Exception("Visual picker Apply did not preserve draft configuration");
+        MoveHistory(false);
+        if(SceneDecorBehaviour.Read(_currentScene!.Entities.Single(e=>e.Id==courier.Id)).HasValue)
+            throw new Exception("Visual picker required more than one Undo");
+    }
+
     /// <summary>The route lab is independently editable, uses a real repeating route and cleanly stops if its gate is closed.</summary>
     private async Task VerifyTileRouteLabAsync(DirectoryInfo root)
     {
