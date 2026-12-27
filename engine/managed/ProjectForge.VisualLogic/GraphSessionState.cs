@@ -18,6 +18,23 @@ public sealed class GraphSessionState
         return _values.GetValueOrDefault(key);
     }
 
+    /// <summary>Read a valid literal key in the serial game host; unset keys return zero, invalid keys fail.</summary>
+    public bool TryRead(string? key, out int value)
+    {
+        value = 0;
+        if (!IsValidKey(key)) return false;
+        value = _values.GetValueOrDefault(key!);
+        return true;
+    }
+
+    /// <summary>Publish one value from a trusted host callback between graph events, without bypassing the session budget.</summary>
+    public bool TryWrite(string? key, int value)
+    {
+        if (!IsValidKey(key) || !_values.ContainsKey(key!) && _values.Count >= MaxKeys) return false;
+        _values[key!] = value;
+        return true;
+    }
+
     /// <summary>Number of committed named values in this session.</summary>
     public int Count => _values.Count;
 

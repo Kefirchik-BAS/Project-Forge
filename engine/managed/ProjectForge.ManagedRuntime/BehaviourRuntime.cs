@@ -27,6 +27,15 @@ public interface IEntityCatalog
     IReadOnlyList<EntityId> SnapshotIds();
 }
 
+/// <summary>Optional host adapter to the same committed play-session integers used by visual logic.</summary>
+public interface IWorldSessionIntHost
+{
+    /// <summary>Read an existing or initially zero key; validate the session's literal key contract.</summary>
+    bool TryReadSessionInt(string key, out int value);
+    /// <summary>Commit a single value without exceeding the owning session's capacity.</summary>
+    bool TryWriteSessionInt(string key, int value);
+}
+
 /// <summary>Optional host interface for a read-only world-local movement snapshot.</summary>
 public interface IWorldMovementReader
 {
@@ -282,6 +291,21 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
             }
             return entities.ToArray();
         }
+
+        /// <summary>Read committed graph/session state only on the owning simulation thread.</summary>
+        public bool TryReadSessionInt(string key, out int value)
+        {
+            value = 0;
+            if (owner._disposed || Environment.CurrentManagedThreadId != owner._ownerThread || owner._world.WorldId != Id ||
+                owner._world is not IWorldSessionIntHost host || !host.TryReadSessionInt(key, out int read)) return false;
+            value = read;
+            return true;
+        }
+
+        /// <summary>Write a committed value between callbacks; stale/foreign/thread-invalid views cannot mutate the session.</summary>
+        public bool TryWriteSessionInt(string key, int value) =>
+            !owner._disposed && Environment.CurrentManagedThreadId == owner._ownerThread && owner._world.WorldId == Id &&
+            owner._world is IWorldSessionIntHost host && host.TryWriteSessionInt(key, value);
 
         /// <summary>Returns the current owning-world sample only on its simulation thread.</summary>
         public bool TryGetMovementInput(out MovementInput input)

@@ -9936,6 +9936,57 @@ public partial class MainWindow
             throw new Exception("Native behaviour disposal order or stale component read");
     }
 
+    /// <summary>Exercise the actual SDK adapter against the same session state as compiled visual graph and HUD.</summary>
+    private sealed class NativeSessionProbe(int? replacement=null):ProjectForge.GameSdk.GameBehaviour
+    {
+        internal int Initial;internal bool Read,Written;
+        internal ProjectForge.GameSdk.IWorld WorldAccess=>World;
+        protected override void OnCreate()
+        {
+            Read=World.TryReadSessionInt("Shared.Score",out Initial);
+            Written=replacement is not int value||World.TryWriteSessionInt("Shared.Score",value);
+        }
+    }
+
+    private static void VerifyNativeSessionBridge(string directory,ForgeSceneEntity actor)
+    {
+        var draft=SceneGraphDraft.Create("SDK session",[]);
+        Guid count=draft.AddVariable("Count",5);
+        var start=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
+        var message=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Message).Id;
+        var end=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.End).Id;
+        var store=draft.AddNode(GraphNodeTypes.StoreSessionInt,350,50);draft.SetProperties(store,"Shared.Score",count,0);
+        draft.Connect(start,"out",store);draft.Connect(store,"out",message);
+        var timer=draft.AddNode(GraphNodeTypes.Timer,0,500);draft.SetProperties(timer,"",null,1,repeat:true);
+        var load=draft.AddNode(GraphNodeTypes.LoadSessionInt,300,500);draft.SetProperties(load,"Shared.Score",count,0);
+        var add=draft.AddNode(GraphNodeTypes.AddInt,600,500);draft.SetProperties(add,"",count,1);
+        var write=draft.AddNode(GraphNodeTypes.StoreSessionInt,900,500);draft.SetProperties(write,"Shared.Score",count,0);
+        draft.Connect(timer,"out",load);draft.Connect(load,"out",add);draft.Connect(add,"out",write);draft.Connect(write,"out",end);
+        var compiled=draft.Compile();var original=GraphJson.Serialize(draft.Document);
+        var binding=new HudBinding {Source=HudValueSource.SessionInt,SessionKey="Shared.Score"};
+        var shared=new GraphSessionState();
+        using var world=EngineRuntimeService.StartScene(directory,[actor],null,1,SceneMovementKeys.Default,graph:compiled,session:shared);
+        var probe=new NativeSessionProbe(8);world.AttachTrustedBehaviour(actor.Id,probe);
+        if(!probe.Read||!probe.Written||probe.Initial!=5||world.ReadHudValue(binding)!=8)throw new Exception("SDK could not read graph start or write HUD session");
+        world.SetPaused(true);world.Step();
+        if(world.InspectLogic()!.Variables.Single(v=>v.Id==count).Value!=9||!probe.WorldAccess.TryReadSessionInt("Shared.Score",out var observed)||observed!=9||world.ReadHudValue(binding)!=9)
+            throw new Exception("Graph did not read SDK value, or SDK did not see graph commit");
+        var restored=shared.Clone();if(!probe.WorldAccess.TryWriteSessionInt("Shared.Score",10)||restored.Read("Shared.Score")!=9)
+            throw new Exception("Checkpoint session snapshot changed through SDK");
+        world.Dispose();
+        if(probe.WorldAccess.TryWriteSessionInt("Shared.Score",99)||probe.WorldAccess.TryReadSessionInt("Shared.Score",out var stale)||stale!=0)
+            throw new Exception("Disposed SDK view accessed session");
+        using var next=EngineRuntimeService.StartScene(directory,[actor],null,1,SceneMovementKeys.Default,session:shared);
+        var nextProbe=new NativeSessionProbe();next.AttachTrustedBehaviour(actor.Id,nextProbe);
+        if(!nextProbe.Read||nextProbe.Initial!=10||next.ReadHudValue(binding)!=10)throw new Exception("SDK session did not survive scene transfer");
+        // The native ABI permits one engine session per process; shut down the transferred scene before the fresh run.
+        next.Dispose();
+        using var independent=EngineRuntimeService.StartScene(directory,[actor],null,1,SceneMovementKeys.Default);
+        var independentProbe=new NativeSessionProbe();independent.AttachTrustedBehaviour(actor.Id,independentProbe);
+        if(!independentProbe.Read||independentProbe.Initial!=0||!GraphJson.Serialize(draft.Document).SequenceEqual(original))
+            throw new Exception("Separate play session or authored graph changed");
+    }
+
     /// <summary>Trusted test-only fault; real project files cannot provide executable code.</summary>
     private sealed class DebugFaultProbe : ProjectForge.GameSdk.GameBehaviour
     {
@@ -12192,6 +12243,7 @@ public partial class MainWindow
             throw new Exception("Example settings");
         var robot = scene.Entities.Single(entity => entity.Id == playerId);
         VerifyNativeBehaviours(target, robot);
+        VerifyNativeSessionBridge(target,robot);
         VerifyScriptDebugger(target, robot);
         await VerifySceneLabelsAsync(target, camera);
         VerifyCollisionPreview(target, robot);

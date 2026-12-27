@@ -14,7 +14,7 @@ internal sealed partial class EngineRuntimeService
     /// This slice has no runtime entity creation/reuse; generation 1 belongs to this unique world only.
     /// Future structural operations must introduce generation changes before reusing UUIDs.
     /// </summary>
-    private sealed class SceneEntityLifetime(EngineRuntimeService owner) : IEntityLifetime, IEntityResolver, IEntityCatalog, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader, IWorldTileNavigationReader, IEntitySolidContactReader, IEntitySensorOverlapReader, IWorldRaycastReader, ISceneRaycast3DReader, ISceneGroundProbe3DReader, ISceneSphereOverlap3DReader, ISceneLastStepContacts3DReader, ISceneContacts3DReader, ISceneSensorContacts3DReader, ISceneDistanceJoint3DHost, IScenePhysics3DReader, IScenePhysics3DWriter, IWorldAreaReader, IWorldDistanceJointReader, IWorldDistanceJointWriter, IWorldPhysicsBodyWriter
+    private sealed class SceneEntityLifetime(EngineRuntimeService owner) : IEntityLifetime, IEntityResolver, IEntityCatalog, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader, IWorldTileNavigationReader, IEntitySolidContactReader, IEntitySensorOverlapReader, IWorldRaycastReader, ISceneRaycast3DReader, ISceneGroundProbe3DReader, ISceneSphereOverlap3DReader, ISceneLastStepContacts3DReader, ISceneContacts3DReader, ISceneSensorContacts3DReader, ISceneDistanceJoint3DHost, IScenePhysics3DReader, IScenePhysics3DWriter, IWorldAreaReader, IWorldDistanceJointReader, IWorldDistanceJointWriter, IWorldPhysicsBodyWriter, IWorldSessionIntHost
     {
         public Guid WorldId { get; } = Guid.NewGuid();
 
@@ -49,6 +49,17 @@ internal sealed partial class EngineRuntimeService
                 return ForgeNative.GetEntityUuid(owner._engine, owner._world, handle, (IntPtr)pointer) == 0 &&
                     new Guid(bytes, bigEndian: true) == entity.Value;
         }
+
+        /// <summary>Read the current play session's graph-visible integer without exposing its storage.</summary>
+        public bool TryReadSessionInt(string key, out int value)
+        {
+            value=0;
+            return !owner._disposed&&owner._world!=0&&owner.SessionState.TryRead(key,out value);
+        }
+
+        /// <summary>Publish a trusted C# callback's value to the same serial session used by graphs, HUD and checkpoints.</summary>
+        public bool TryWriteSessionInt(string key,int value)=>
+            !owner._disposed&&owner._world!=0&&owner.SessionState.TryWrite(key,value);
 
         /// <summary>Reads the same four native action flags used by player movement; focus loss yields neutral input.</summary>
         public bool TryReadMovement(out MovementInput input)
