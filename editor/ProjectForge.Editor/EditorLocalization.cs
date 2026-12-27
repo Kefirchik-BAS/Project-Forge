@@ -52,6 +52,44 @@ internal static class EditorLocalization
             ["PresetParticleEdit"] = ("Параметры откроются после применения.", "Parameters open after applying."),
             ["PresetInvalid"] = ("Проверьте параметры. Для орбиты и преследования назначьте игрока.", "Check parameters. Orbit and chase require a player."),
             ["PresetConflict"] = ("Выберите другой объект. Физические тела и игрок не поддерживают это поведение.", "Choose another object. This behaviour does not support physical bodies or the player."),
+            ["PresetSearch"] = ("Название, действие, параметр (RU/EN)", "Name, action or parameter (RU/EN)"),
+            ["PresetCount"] = ("Найдено: {0} из {1}", "Found: {0} of {1}"),
+            ["PresetNoResults"] = ("Нет подходящих механик", "No matching mechanics"),
+            ["PresetTarget"] = ("Применить к объекту: {0}", "Apply to object: {0}"),
+            ["PresetSelectSingle"] = ("Выберите один объект, а не группу.", "Select a single object, not a group."),
+            ["PresetLocked"] = ("Объект закреплён. Снимите закрепление перед изменением.", "The object is locked. Unlock it before editing."),
+            ["PresetTriggerConflict"] = ("Игрок и динамическое тело не могут стать этой зоной.", "The player and a dynamic body cannot become this trigger."),
+            ["PresetNeedsPlayer"] = ("Сначала назначьте игрока сцены.", "Assign the scene player first."),
+            ["PresetParameterInvalid"] = ("Недопустимое значение: {0}.", "Invalid value: {0}."),
+            ["PresetCurrentValues"] = ("Текущие параметры объекта", "Current object settings"),
+            ["PresetDefaultValues"] = ("Настраиваемая заготовка", "Editable preset"),
+            ["PresetConfigureParticles"] = ("Настроить эффект…", "Configure effect…"),
+            ["PresetPlayerSpeed"] = ("Скорость, ед./с (1–10 000)", "Speed, units/s (1–10,000)"),
+            ["PresetDegrees"] = ("Угловая скорость, °/с (−720…720)", "Angular speed, °/s (−720…720)"),
+            ["PresetFrequency"] = ("Частота, Гц (0,1–5)", "Frequency, Hz (0.1–5)"),
+            ["PresetMoveSpeed"] = ("Скорость, ед./с (1–1000)", "Speed, units/s (1–1000)"),
+            ["PresetAmplitude"] = ("Амплитуда по Y, ед. (1–500)", "Y amplitude, units (1–500)"),
+            ["PresetRadius"] = ("Радиус орбиты, ед. (1–500)", "Orbit radius, units (1–500)"),
+            ["PresetPatrolDistance"] = ("Длина маршрута по X, ед. (1–500)", "Horizontal route length, units (1–500)"),
+            ["PresetDetectionRadius"] = ("Радиус обнаружения, ед. (1–500)", "Detection radius, units (1–500)"),
+            ["PresetDetailPlayer"] = ("Назначает объект игроком. Скорость действует на настроенные клавиши; для столкновений добавьте коллайдер. Заменяет прежнее назначение игрока.", "Assigns this object as the player. Speed applies to configured movement keys; add a collider for collisions. Replaces the previous player assignment."),
+            ["PresetDetailPickup"] = ("При входе игрока предмет засчитывается один раз в общий счётчик целей. Финиш откроется после сбора всех предметов. Коллайдер станет зоной-триггером.", "Counts the item once when the player enters, toward all collection goals. Finish opens after all pickups. The collider becomes a trigger."),
+            ["PresetDetailLoot"] = ("Создаёт зону подбора. После применения сохраните сцену и прикрепите визуальный скрипт «Счётчик лута»; там настраивается число предметов. Коллайдер станет триггером.", "Creates a pickup trigger. Save the scene and attach the Loot counter visual script to edit the item count. The collider becomes a trigger."),
+            ["PresetDetailLevel"] = ("Создаёт зону для опыта. После применения сохраните сцену и прикрепите визуальный скрипт «Опыт и повышение уровня», чтобы настроить опыт и порог. Коллайдер станет триггером.", "Creates an experience trigger. Save the scene and attach the Experience and level progression visual script to configure XP and threshold. The collider becomes a trigger."),
+            ["PresetDetailDamage"] = ("Уменьшает здоровье при входе игрока. При нуле игра заканчивается поражением. Коллайдер станет зоной-триггером.", "Reduces health when the player enters. Zero health ends the game in defeat. The collider becomes a trigger."),
+            ["PresetDetailHeal"] = ("Восстанавливает здоровье до 100 при входе игрока с неполным здоровьем; зона расходуется один раз. Коллайдер станет триггером.", "Restores health up to 100 when an injured player enters; the zone is consumed once. The collider becomes a trigger."),
+            ["PresetDetailCheckpoint"] = ("При входе сохраняет текущую точку возрождения и состояние текущей сессии. Коллайдер станет зоной-триггером.", "Records the respawn point and current session state when entered. The collider becomes a trigger."),
+            ["PresetDetailFinish"] = ("При входе завершает игру победой, только если собраны все предметы-цели. Коллайдер станет зоной-триггером.", "Wins the game when entered only if every collection goal has been collected. The collider becomes a trigger."),
+            ["PresetDetailRotate"] = ("Поворачивает объект каждый тик. Отрицательная скорость меняет направление, ноль останавливает вращение. Объект не должен быть игроком или иметь коллайдер.", "Rotates the object each tick. Negative speed reverses direction; zero stops. Requires a non-player object without a collider."),
+            ["PresetDetailBob"] = ("Плавно качает объект вверх и вниз вокруг стартовой позиции. Частота — циклы в секунду, амплитуда — отклонение от центра. Без коллайдера.", "Smoothly moves the object up and down around its start position. Frequency is cycles per second; amplitude is the distance from the center. No collider."),
+            ["PresetDetailOrbit"] = ("Движение вокруг назначенного игрока на заданном радиусе. Отрицательная скорость меняет направление. Нужен другой объект без коллайдера.", "Orbits the assigned player at the specified radius. Negative speed reverses direction. Requires another object without a collider."),
+            ["PresetDetailMove"] = ("Двигает дополнительный объект настроенными клавишами движения. Скорость по диагонали нормализована. Без коллайдера.", "Moves an additional object with the configured movement keys. Diagonal speed is normalized. No collider."),
+            ["PresetDetailPatrol"] = ("Перемещает NPC от стартовой позиции по оси X до заданной границы и обратно. Без коллайдера, не обходит препятствия.", "Moves an NPC from its start position along X to the specified limit and back. No collider or obstacle avoidance."),
+            ["PresetDetailChase"] = ("Перемещает NPC к назначенному игроку только внутри радиуса обнаружения. Без коллайдера, не обходит препятствия.", "Moves an NPC toward the assigned player only within the detection radius. No collider or obstacle avoidance."),
+            ["PresetDetailFire"] = ("Непрерывный источник тёплых частиц. Откроется редактор эффекта: частота, скорость, цвет, форма, размер и время жизни.", "Continuous warm particles. Opens the effect editor for emission rate, speed, color, shape, size and lifetime."),
+            ["PresetDetailSmoke"] = ("Непрерывный дым с ростом размера частиц. Откроется редактор эффекта, где можно настроить все его параметры.", "Continuous smoke with expanding particles. Opens the effect editor for all settings."),
+            ["PresetDetailSparks"] = ("Разовый выброс искр; постоянная частота равна нулю. Настройте эффект и вызовите выброс командой визуального графа.", "One-shot spark burst; continuous emission is zero. Configure the effect and use the particle burst graph command."),
+            ["PresetDetailMagic"] = ("Непрерывный поток цветных частиц. Откроется редактор эффекта для настройки формы, цвета и движения.", "Continuous colored particles. Opens the effect editor for shape, color and movement."),
             ["PresetApplied"] = ("Механика применена. Сохраните сцену.", "Mechanic applied. Save the scene."),
             ["GraphOutline"] = ("Навигация по событиям", "Event outline"),
             ["CodeFileName"] = ("Имя файла без пути", "File name without a path"),
@@ -1333,6 +1371,9 @@ internal static class EditorLocalization
             return text;
         return key;
     }
+    /// <summary>Matches the stored Russian and English text without changing the active editor language.</summary>
+    internal static bool DialogContains(string key, string query) => Dialogs.TryGetValue(key, out var text) &&
+        (text.Ru.Contains(query, StringComparison.OrdinalIgnoreCase) || text.En.Contains(query, StringComparison.OrdinalIgnoreCase));
     /// <summary>Formats a localized dialog string.</summary>
     public static string Format(string key, params object[] args) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get(key), args);
     /// <summary>Updates DynamicResource values for the active language.</summary>

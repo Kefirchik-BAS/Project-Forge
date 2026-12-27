@@ -6,30 +6,35 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
-    /// <summary>Apply a catalog entry as one scene edit, retaining unrelated components.</summary>
-    private async void OnMechanicsClick(object? sender, RoutedEventArgs args)
+    private async void OnMechanicsClick(object? sender, RoutedEventArgs args) => await ShowMechanicsAsync();
+
+    /// <summary>Browse and apply a catalog entry as one scene edit, retaining unrelated components.</summary>
+    private async Task ShowMechanicsAsync()
     {
         if (_dragEntityId.HasValue || _switching || _saving || _confirming) return;
         var scene = _currentScene;
         var entity = scene?.Entities.FirstOrDefault(e => e.Id == _selectedEntityId);
-        var choice = await new MechanicsWindow(entity?.Name).ShowDialog<MechanicsWindow.Selection?>(this);
-        if (choice is null || scene is null || entity is null || !ReferenceEquals(scene, _currentScene) ||
-            _selectedEntityId != entity.Id || _switching || _saving || _confirming || ProtectedSelection()) return;
+        bool Multiple() => SelectedIds().Skip(1).Any();
+        bool Locked() => SelectedIds().Any(_fixedObjects.Contains);
+        bool StillCurrent() => scene is not null && entity is not null && ReferenceEquals(scene, _currentScene) &&
+            _selectedEntityId == entity.Id && !Multiple() && !Locked() && !_dragEntityId.HasValue && !_switching && !_saving && !_confirming;
         try
         {
+            var choice = await new MechanicsWindow(scene, entity, Locked(), Multiple()).ShowDialog<MechanicsWindow.Selection?>(this);
+            if (choice is null || !StillCurrent() || scene is null || entity is null) return;
             var preset = choice.Preset;
+            var unavailable = preset.Unavailable(scene, entity, Locked(), Multiple());
+            if (unavailable is not null) { SetStatus(EditorLocalization.Get(unavailable)); return; }
             var updated = entity;
             var nextScene = scene;
             switch (preset.Kind)
             {
                 case "player":
-                    if (choice.Value is < 1 or > 10000) throw new ArgumentOutOfRangeException();
+                    if (choice.Value is < 1 or > 10000 || !double.IsFinite(choice.Value)) throw new ArgumentOutOfRangeException();
                     nextScene = new ScenePlayer(entity.Id, choice.Value).Write(scene);
                     break;
                 case "scripttrigger":
                 case "trigger":
-                    if (ScenePlayer.Read(scene).Id == entity.Id || SceneBox2D.Read(entity) is { Dynamic: true })
-                        throw new InvalidOperationException(EditorLocalization.Get("PresetConflict"));
                     int action = (int)preset.Value;
                     if (action is 4 or 5 && (choice.Value != Math.Truncate(choice.Value) || choice.Value is < 1 or > 100))
                         throw new ArgumentOutOfRangeException();
@@ -39,18 +44,14 @@ public partial class MainWindow
                         TriggerAmount = action is 4 or 5 ? (int)choice.Value : 25, TargetScene = null });
                     break;
                 case "decor":
-                    if (SceneBox2D.Read(entity) is not null || ScenePlayer.Read(scene).Id == entity.Id)
-                        throw new InvalidOperationException(EditorLocalization.Get("PresetConflict"));
-                    var behaviour = new SceneDecorBehaviour(preset.Id switch
-                    { "Rotate" => "rotate", "Bob" => "bob", "Orbit" => "orbit", "Patrol" => "patrol", "Chase" => "chase", _ => "input_move" },
-                        choice.Value, preset.Id is "Bob" or "Orbit" or "Patrol" or "Chase" ? choice.Extra : 0);
-                    if (!behaviour.IsValid || (preset.Id is "Orbit" or "Chase") && ScenePlayer.Read(scene).Id is null)
-                        throw new InvalidOperationException(EditorLocalization.Get("PresetInvalid"));
+                    var behaviour = new SceneDecorBehaviour(preset.DecorMode ?? throw new InvalidOperationException(),
+                        choice.Value, choice.Extra);
+                    if (!behaviour.IsValid) throw new InvalidOperationException(EditorLocalization.Get("PresetInvalid"));
                     updated = behaviour.Write(entity);
                     break;
                 case "particles":
                     var settings = await new ParticleEmitterWindow(preset.Particles!.Value).ShowDialog<ParticleEmitterSettings?>(this);
-                    if (settings is null || !ReferenceEquals(scene, _currentScene) || _selectedEntityId != entity.Id) return;
+                    if (settings is null || !StillCurrent()) return;
                     updated = SceneParticleEmitter.Write(entity, settings);
                     break;
                 default: return;
