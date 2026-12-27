@@ -12,8 +12,8 @@ namespace ProjectForge.Editor;
 internal sealed partial class ProjectCodeWindow : Window
 {
     private readonly string _directory;
-    private readonly ComboBox _files = new();
-    private readonly TextBox _source = new() { AcceptsReturn = true, AcceptsTab = true, TextWrapping = TextWrapping.NoWrap,
+    private readonly ComboBox _files = new() { Name = "CodeFiles" };
+    private readonly TextBox _source = new() { Name = "CodeSource", AcceptsReturn = true, AcceptsTab = true, TextWrapping = TextWrapping.NoWrap,
         FontFamily = SourceFont(), HorizontalAlignment = HorizontalAlignment.Stretch,
         VerticalAlignment = VerticalAlignment.Stretch };
     private readonly ListBox _outline = new();
@@ -66,7 +66,7 @@ internal sealed partial class ProjectCodeWindow : Window
         _directory = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(project.ProjectFilePath))!, "Scripts");
         Title = EditorLocalization.Get("CodeTitle"); Width = 900; Height = 620; MinWidth = 610; MinHeight = 380;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        var root = new Grid { Margin = new Thickness(12), RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 10 };
+        var root = new Grid { Margin = new Thickness(12), RowDefinitions = new RowDefinitions("Auto,*,Auto,Auto"), RowSpacing = 10 };
         var bar = new WrapPanel { Orientation = Orientation.Horizontal };
         _files.Width = 210; bar.Children.Add(_files); bar.Children.Add(_name);
         Button Button(string key, Action action)
@@ -78,6 +78,7 @@ internal sealed partial class ProjectCodeWindow : Window
         bar.Children.Add(Button("CodeNextFile", () => Cycle(1)));
         bar.Children.Add(Button("CodeNew", CreateFile));
         bar.Children.Add(Button("ButtonSave", Save));
+        AddCheckControls(bar);
         bar.Children.Add(Button("CodeDiscard", () =>
         {
             if (_path is null) return;
@@ -90,8 +91,16 @@ internal sealed partial class ProjectCodeWindow : Window
         nav.Children.Add(new TextBlock { Text = EditorLocalization.Get("CodeOutline"), FontWeight = FontWeight.SemiBold });
         Grid.SetRow(_outline, 1); nav.Children.Add(_outline); body.Children.Add(nav);
         Grid.SetColumn(_source, 1); body.Children.Add(_source); Grid.SetRow(body, 1); root.Children.Add(body);
-        Grid.SetRow(_status, 2); root.Children.Add(_status); Content = root;
-        _source.TextChanged += (_, _) => { if (!_loading) { RefreshOutline(); UpdateCaption(); if (_source.Text != _original) _status.Text = EditorLocalization.Get("CodeDirty"); } };
+        Grid.SetRow(_status, 2); root.Children.Add(_status);
+        Grid.SetRow(_checkDiagnostics, 3); root.Children.Add(_checkDiagnostics); Content = root;
+        _source.TextChanged += (_, _) =>
+        {
+            if (_loading) return;
+            RefreshOutline(); UpdateCaption();
+            if (_source.Text != _original) _status.Text = EditorLocalization.Get("CodeDirty");
+            else if (_status.Text == EditorLocalization.Get("CodeDirty")) _status.Text = Path.GetFileName(_path);
+            NotifySourceCheckChanged();
+        };
         _outline.SelectionChanged += (_, _) =>
         {
             if (_outline.SelectedItem is not Declaration d) return;
@@ -119,6 +128,7 @@ internal sealed partial class ProjectCodeWindow : Window
                 _status.Text = EditorLocalization.Get("CodeSaveBeforeClose") + " · " + file;
             }
         };
+        Closed += (_, _) => _sourceCheckCancellation?.Cancel();
         RefreshFiles();
         if (selectedFile is not null && _files.Items.OfType<string>().Contains(selectedFile, StringComparer.Ordinal))
         {
@@ -202,8 +212,8 @@ internal sealed partial class ProjectCodeWindow : Window
             Directory.CreateDirectory(_directory);
             using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             using (var writer = new StreamWriter(stream, new UTF8Encoding(false)))
-                writer.Write("// Project Forge · C#\nnamespace Game;\n\npublic sealed class " + Path.GetFileNameWithoutExtension(name) + "\n{\n}\n");
-            RefreshFiles(); _files.SelectedItem = name; OpenSelected();
+                writer.Write("// Project Forge · C#\nusing ProjectForge.GameSdk;\n\nnamespace Game;\n\npublic sealed class @" + Path.GetFileNameWithoutExtension(name) + " : GameBehaviour\n{\n    protected override void OnStart()\n    {\n    }\n}\n");
+            RefreshFiles(); _files.SelectedItem = name; OpenSelected(); NotifySourceCheckChanged();
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _status.Text = e.Message; }
     }
@@ -220,7 +230,7 @@ internal sealed partial class ProjectCodeWindow : Window
             if (!SafePath(_path) || !File.Exists(_path) || File.ReadAllText(_path) != _original)
             { _status.Text = EditorLocalization.Get("CodeChanged"); return; }
             File.WriteAllText(temporary, text, new UTF8Encoding(false)); File.Move(temporary, _path, true);
-            _original = text; UpdateCaption(); _status.Text = EditorLocalization.Get("CodeSaved");
+            _original = text; UpdateCaption(); _status.Text = EditorLocalization.Get("CodeSaved"); NotifySourceCheckChanged();
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _status.Text = e.Message; }
         finally { File.Delete(temporary); }

@@ -1,4 +1,5 @@
 name: Очистка слитых веток
+run-name: "Очистка слитых веток · ${{ format('Запуск №{0}', github.run_number) }}"
 on:
   push:
     branches: [main]

@@ -53,7 +53,7 @@ internal sealed partial class EngineRuntimeService
                 var visits = cursor.AdvanceMarked(moving && handle == _controlledEntity);
                 if (visits.Initial is not null || visits.Entered is not null)
                 {
-                    Guid entity = _entityHandles.FirstOrDefault(item => item.Value == handle).Key;
+                    Guid entity = _entityIndex.IdOrDefault(handle);
                     if (entity != Guid.Empty && _animationLibraries.TryGetValue(handle, out var marked))
                     {
                         if (visits.Initial is {} initial && markerGraph.HasAnimationMarker(entity, initial.Id))
@@ -71,7 +71,7 @@ internal sealed partial class EngineRuntimeService
                     (transitions ??= new()).Add((handle, next));
                 if (_logic is { HasAnimationCompletionBindings: true } graph)
                 {
-                    Guid entity = _entityHandles.FirstOrDefault(item => item.Value == handle).Key;
+                    Guid entity = _entityIndex.IdOrDefault(handle);
                     if (entity != Guid.Empty && graph.HasAnimationCompletion(entity, current.Active))
                         _completedAnimationEvents.Add((entity, current.Active));
                 }
@@ -122,7 +122,7 @@ internal sealed partial class EngineRuntimeService
     /// <summary>Apply a graph's validated animation action to the same live native Sprite2D cursor.</summary>
     private void ControlSpriteAnimation(Guid target, GraphAnimationAction action)
     {
-        var handle = _entityHandles.FirstOrDefault(item => item.Key == target).Value;
+        var handle = _entityIndex.HandleOrDefault(target);
         if (!_spriteAnimations.TryGetValue(handle, out var cursor)) return;
         switch (action)
         {
@@ -189,7 +189,7 @@ internal sealed partial class EngineRuntimeService
     /// <summary>Switch only to an authored clip on this entity; repeat selections are idempotent.</summary>
     private void SelectSpriteAnimation(Guid target, Guid clipId)
     {
-        var handle = _entityHandles.FirstOrDefault(item => item.Key == target).Value;
+        var handle = _entityIndex.HandleOrDefault(target);
         _ = SelectSpriteAnimation(handle, clipId);
     }
 

@@ -126,7 +126,9 @@ public sealed partial class ProjectService
                 BuiltInProjectKind.GraphDecor3D => await Build3DGraphDecorAsync(stagingDirectory,project,scene),
                 _ => scene
             };
-            await WriteJsonAtomicallyAsync(Path.Combine(stagingDirectory, "Project.forgeproj"), project);
+            string manifestPath = Path.Combine(stagingDirectory, "Project.forgeproj");
+            await WriteJsonAtomicallyAsync(manifestPath, project);
+            string revision = await ReadFileRevisionAsync(stagingDirectory, manifestPath);
             await WriteJsonAtomicallyAsync(
                 Path.Combine(stagingDirectory, "Scenes", "Main.forgeScene"),
                 scene);
@@ -137,7 +139,7 @@ public sealed partial class ProjectService
             }
 
             Directory.Move(stagingDirectory, projectDirectory);
-            return project;
+            return project with { SourceRevision = revision };
         }
         catch
         {
@@ -161,14 +163,13 @@ public sealed partial class ProjectService
             throw new FileNotFoundException("The selected Forge project file does not exist.", fullPath);
         }
 
-        await using var stream = File.OpenRead(fullPath);
-        var project = await JsonSerializer.DeserializeAsync<ForgeProjectManifest>(stream, JsonOptions);
+        var (project, revision) = await ReadJsonRevisionAsync<ForgeProjectManifest>(Path.GetDirectoryName(fullPath)!, fullPath);
         if (project is null)
         {
             throw new InvalidDataException("The project manifest is empty or invalid.");
         }
 
-        var projectWithPath = project with { ProjectFilePath = fullPath };
+        var projectWithPath = project with { ProjectFilePath = fullPath, SourceRevision = revision };
         ValidateManifest(projectWithPath);
         return projectWithPath;
     }
@@ -398,6 +399,9 @@ public sealed record ForgeProjectManifest
     /// <summary>Gets the absolute path of this manifest; this editor-only field is not serialized.</summary>
     [JsonIgnore]
     public string ProjectFilePath { get; init; } = "";
+    /// <summary>SHA-256 of the loaded on-disk manifest; editor-only and never written to the project.</summary>
+    [JsonIgnore]
+    internal string? SourceRevision { get; init; }
 }
 
 /// <summary>
@@ -431,6 +435,9 @@ public sealed record ForgeSceneManifest
     /// <summary>Gets the absolute scene path; this editor-only field is not serialized.</summary>
     [JsonIgnore]
     public string SceneFilePath { get; init; } = "";
+    /// <summary>SHA-256 of the loaded scene source, before material projection; not serialized.</summary>
+    [JsonIgnore]
+    internal string? SourceRevision { get; init; }
 }
 
 /// <summary>

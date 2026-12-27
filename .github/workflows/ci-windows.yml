@@ -1,5 +1,5 @@
 name: Сборка и тесты Windows и Linux
-run-name: "Движок и редактор · ${{ github.event.pull_request.title || github.event.head_commit.message || github.ref_name }}"
+run-name: "Движок и редактор · ${{ github.event.pull_request.title || github.event.head_commit.message || format('Запуск №{0}', github.run_number) }}"
 
 on:
   push:

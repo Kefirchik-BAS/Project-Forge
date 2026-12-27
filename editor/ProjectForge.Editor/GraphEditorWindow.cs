@@ -79,7 +79,7 @@ internal sealed partial class GraphEditorWindow : Window
     }
 
     /// <summary>Builds a scrollable canvas and a separate property panel; no disk writes occur during editing.</summary>
-    internal GraphEditorWindow(ForgeProjectManifest project, ForgeSceneManifest scene, SceneGraphSource? source, ForgeSceneManifest[]? catalog = null, Guid? attachTrigger = null, int scriptRecipe = 0, Guid? initialNode = null, InteractionScriptSettings? interaction = null, bool allowSceneSwitch = true, GraphSession? session = null, CollectibleScriptSettings? collectible = null)
+    internal GraphEditorWindow(ForgeProjectManifest project, ForgeSceneManifest scene, SceneGraphSource? source, ForgeSceneManifest[]? catalog = null, Guid? attachTrigger = null, int scriptRecipe = 0, Guid? initialNode = null, InteractionScriptSettings? interaction = null, bool allowSceneSwitch = true, GraphSession? session = null, CollectibleScriptSettings? collectible = null, ObjectiveGateSettings? objective = null)
     {
         _project = project; _scene = scene; _digest = source?.Digest;
         var triggers = ProjectService.GraphTriggers(scene);
@@ -446,10 +446,14 @@ internal sealed partial class GraphEditorWindow : Window
         else if (attachTrigger is Guid trigger)
             TryEdit(() =>
             {
-                var entry = scriptRecipe == 4
-                    ? _draft.AttachPersistentCollectible(_scene.Entities.Single(e => e.Id == trigger),
-                        collectible ?? throw new InvalidOperationException(T("ScriptCollectibleInvalid")))
-                    : _draft.AttachTriggerScript(trigger, scriptRecipe, interaction);
+                var entry = scriptRecipe switch
+                {
+                    4 => _draft.AttachPersistentCollectible(_scene.Entities.Single(e => e.Id == trigger),
+                        collectible ?? throw new InvalidOperationException(T("ScriptCollectibleInvalid"))),
+                    5 => _draft.AttachObjectiveGate(_scene.Entities.Single(e => e.Id == trigger),
+                        objective ?? throw new InvalidOperationException(T("ScriptObjectiveInvalid"))),
+                    _ => _draft.AttachTriggerScript(trigger, scriptRecipe, interaction)
+                };
                 Refresh(); FocusNode(entry);
                 Opened += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (IsVisible && _selected == entry) FocusNode(entry); }, Avalonia.Threading.DispatcherPriority.Loaded);
             });

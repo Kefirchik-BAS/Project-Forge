@@ -9,6 +9,8 @@ namespace ProjectForge.Editor;
 public partial class MainWindow
 {
     private ForgeSceneManifest? _savedScene;
+    // The revision belongs to the last disk snapshot, not to the evolving immutable edit/undo records.
+    private string? _savedSceneRevision;
     private ForgeSceneManifest? _activeScene;
     private bool _saving, _switching, _confirming, _closingApproved;
 
@@ -37,12 +39,15 @@ public partial class MainWindow
     {
         var project = _currentProject;
         var scene = _currentScene;
-        if (_saving || project is null || scene is null) return false;
+        var saved = _savedScene;
+        if (_saving || project is null || scene is null || saved is null) return false;
         _saving = true;
         try
         {
-            await _projectService.SaveAsync(project);
-            await _projectService.SaveSceneAsync(project, scene);
+            // Project settings (materials and startup scene) already persist when explicitly applied.
+            // Ctrl+S only writes the active scene, after checking both source revisions.
+            var revision = await _projectService.SaveSceneRevisionAsync(project, saved, scene, _savedSceneRevision);
+            _savedSceneRevision = revision;
             _savedScene = scene;
             UpdateWindowTitle();
             SetStatus(EditorLocalization.Format("SavedProjectName", project.Name));
@@ -66,7 +71,7 @@ public partial class MainWindow
         {
             var project = await load();
             await ShowProjectAsync(project);
-            return project;
+            return _currentProject;
         }
         finally
         {

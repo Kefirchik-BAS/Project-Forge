@@ -41,10 +41,13 @@
   <ItemGroup Condition="'$(ForgeEditorTest)' == 'true'">
     <Compile Include="../../tests/EditorHistory/WindowSmoke.cs" Link="WindowSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/ProjectTemplateCatalogSmoke.cs" Link="ProjectTemplateCatalogSmoke.cs" />
+    <Compile Include="../../tests/EditorHistory/CSharpSourceCheckSmoke.cs" Link="CSharpSourceCheckSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/GameExportReadinessSmoke.cs" Link="GameExportReadinessSmoke.cs" />
+    <Compile Include="../../tests/EditorHistory/SaveRevisionSmoke.cs" Link="SaveRevisionSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/AdventureExportSmoke.cs" Link="AdventureExportSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/AdventureCampaignSmoke.cs" Link="AdventureCampaignSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/CollectibleScriptSmoke.cs" Link="CollectibleScriptSmoke.cs" />
+    <Compile Include="../../tests/EditorHistory/ObjectiveGateSmoke.cs" Link="ObjectiveGateSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/SceneArchiveSmoke.cs" Link="SceneArchiveSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/GraphTransformSmoke.cs" Link="GraphTransformSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/TileMapSmoke.cs" Link="TileMapSmoke.cs" />

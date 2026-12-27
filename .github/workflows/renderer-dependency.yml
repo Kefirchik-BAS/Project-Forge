@@ -1,5 +1,5 @@
 name: Сборка и проверка рендерера
-run-name: "Рендерер · ${{ github.event.pull_request.title || github.event.head_commit.message || github.ref_name }}"
+run-name: "Рендерер · ${{ github.event.pull_request.title || github.event.head_commit.message || format('Запуск №{0}', github.run_number) }}"
 
 on:
   # Подготовить общий кэш main при изменениях в сборке инструмента.

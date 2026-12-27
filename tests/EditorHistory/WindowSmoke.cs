@@ -9198,6 +9198,7 @@ public partial class MainWindow
     private async Task VerifyRuntimeLightingTrialAsync(DirectoryInfo root)
     {
         var project=await _projectService.CreateAsync(root.FullName,"Runtime lighting trial");await ShowProjectAsync(project);
+        project=_currentProject!; // Reopen parses a fresh, revision-checked manifest; use the live owner.
         var original=PointLight2D.Default;
         ForgeSceneEntity Entity(string name,double x)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name,Enabled=true},new(x,0,15,1,1));
         var first=SceneLighting2D.Write(new SceneSpritePresentation(80,100,100).Write(Entity("Фонарь",-100)),original);
@@ -9307,6 +9308,7 @@ public partial class MainWindow
     private async Task VerifyRuntimeLightingComparisonAsync(DirectoryInfo root)
     {
         var project=await _projectService.CreateAsync(root.FullName,"Runtime lighting comparison");await ShowProjectAsync(project);
+        project=_currentProject!; // Reopen parses a fresh, revision-checked manifest; use the live owner.
         ForgeSceneEntity Entity(string name,double x,bool enabled=true)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name,Enabled=enabled},new(x,0,15,1,1));
         var original=PointLight2D.Default;var first=SceneLighting2D.Write(new SceneSpritePresentation(80,100,100).Write(Entity("Фонарь",-100)),original);
         var second=SceneLighting2D.Write(Entity("Скрытый свет",100),original with{Radius=200});
@@ -9426,7 +9428,10 @@ public partial class MainWindow
     {
         var material=new ForgeMaterial{Id=Guid.NewGuid(),Name="Trial surface",Opacity=80,Tint="#AABBCC",Blend=1};
         var project=(await _projectService.CreateAsync(root.FullName,"Runtime appearance trial")) with{Materials=[material]};
+        await _projectService.SaveAsync(project); // Persist the material fixture before the checked reopen.
         await ShowProjectAsync(project);
+        project=_currentProject!; // Reopen parses a fresh, revision-checked manifest; use the live owner.
+        if(!project.Materials.Any(m=>m.Id==material.Id))throw new Exception("Runtime appearance material fixture missing after reopen");
         ForgeSceneEntity Entity(string name,double x)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name,Enabled=true},new(x,0,0,1,1));
         var free=Entity("Свободный",-100);var linked=SceneMaterials.Assign(Entity("Материал",100),material);
         _currentScene=_currentScene! with{Entities=[free,linked]};ResetHistory();RefreshHierarchy(free.Id);
@@ -9527,7 +9532,10 @@ public partial class MainWindow
     {
         var material=new ForgeMaterial{Id=Guid.NewGuid(),Name="Linked",Tint="#AABBCC",Opacity=80,Blend=1};
         var project=(await _projectService.CreateAsync(root.FullName,"Runtime appearance transfer")) with{Materials=[material]};
+        await _projectService.SaveAsync(project); // Persist the material fixture before the checked reopen.
         await ShowProjectAsync(project);
+        project=_currentProject!; // Reopen parses a fresh, revision-checked manifest; use the live owner.
+        if(!project.Materials.Any(m=>m.Id==material.Id))throw new Exception("Runtime appearance material fixture missing after reopen");
         ForgeSceneEntity Entity(string name,double x)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name,Enabled=true},new(x,0,0,1,1));
         var appearance=new SceneSpritePresentation(70,50,120,4,-3,0,0xCCDDFF);
         var first=appearance.Write(Entity("Свободный",-100));
@@ -9814,6 +9822,7 @@ public partial class MainWindow
             throw new Exception("Runtime pose transfer plan protections");
         var project=await _projectService.CreateAsync(root.FullName,"Runtime pose transfer");
         await ShowProjectAsync(project);
+        project=_currentProject!; // Reopen parses a fresh, revision-checked manifest; use the live owner.
         var mover=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=id,Name="Перенос",Enabled=true},authored);
         var other=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Другой",Enabled=true},
             authored with{PositionX=100});
@@ -9880,6 +9889,7 @@ public partial class MainWindow
     {
         var project=await _projectService.CreateAsync(root.FullName,"Runtime pose batch");
         await ShowProjectAsync(project);
+        project=_currentProject!; // Reopen parses a fresh, revision-checked manifest; use the live owner.
         var mover=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Движение",Enabled=true},
             ForgeTransform2D.Default);
         var decoration=new SceneDecorBehaviour("rotate",90,0).Write(ForgeSceneTransform2D.Write(
@@ -10016,6 +10026,7 @@ public partial class MainWindow
     {
         var project=await _projectService.CreateAsync(root.FullName,"Runtime pose trial");
         await ShowProjectAsync(project);
+        project=_currentProject!; // Reopen parses a fresh, revision-checked manifest; use the live owner.
         ForgeSceneEntity Entity(string name,double x)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity
             {Id=Guid.NewGuid(),Name=name,Enabled=true},new(x,0,0,1,1));
         var player=Entity("Игрок",0);var free=Entity("Декор",90);
@@ -12671,6 +12682,7 @@ public partial class MainWindow
         await VerifyTriggerTimelineAsync(root);
         await VerifyInteractionScriptAsync(root);
         await VerifyCollectibleRecipeAsync(root);
+        await VerifyObjectiveGateRecipeAsync(root);
         await VerifyGraphTimelineAsync(root);
         await VerifyScriptTimelineAsync(root);
         await VerifyHudTextGraphAsync(root);
@@ -12727,6 +12739,12 @@ public partial class MainWindow
             if (demoPhysics.CaptureSnapshot().Any(e => !double.IsFinite(e.Transform.PositionY) || e.Transform.PositionY > 125))
                 throw new Exception("Physics demo fall through floor");
         }
+        await VerifySample2DAsync(root);
+    }
+
+    /// <summary>Exercise the shipped sample and its complete checked-save, preview and animation workflow.</summary>
+    private async Task VerifySample2DAsync(DirectoryInfo root)
+    {
         var source = Path.GetFullPath("samples/2D-Demo");
         var target = Path.Combine(root.FullName, "2D пример");
         foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
@@ -12744,7 +12762,7 @@ public partial class MainWindow
         CheckpointAutosaveInput.IsChecked = true;
         OnCheckpointAutosaveClick(CheckpointAutosaveInput, new RoutedEventArgs());
         if (!SceneCheckpointAutosave.Read(_currentScene)) throw new Exception("Autosave editor toggle");
-        await _projectService.SaveSceneAsync(project, _currentScene!);
+        if (!await SaveCurrentAsync()) throw new Exception("Sample autosave setting checked save");
         if (!SceneCheckpointAutosave.Read(await _projectService.LoadMainSceneAsync(project)))
             throw new Exception("Autosave setting did not round-trip");
         MoveHistory(false);
@@ -12754,7 +12772,7 @@ public partial class MainWindow
         if (CheckpointAutosaveInput.IsChecked != true || !SceneCheckpointAutosave.Read(_currentScene))
             throw new Exception("Autosave editor redo");
         MoveHistory(false);
-        await _projectService.SaveSceneAsync(project, _currentScene!);
+        if (!await SaveCurrentAsync()) throw new Exception("Sample autosave setting restoration checked save");
         ResetHistory();
         var player = ScenePlayer.Read(scene);
         var camera = SceneCamera.Read(scene);
@@ -15702,8 +15720,15 @@ public partial class MainWindow
     }
 
     /// <summary>Exercise the real unified catalog, search, preview and navigation without authoring edits.</summary>
-    private async Task VerifyResourceBrowserAsync(ForgeProjectManifest project, string asset)
+    private async Task VerifyResourceBrowserAsync(ForgeProjectManifest previouslyLoaded, string asset)
     {
+        // Opening a project reacquires an exact source/revision snapshot. The resource actions
+        // intentionally accept only the currently open instance, never an older callback.
+        var project = _currentProject ?? throw new Exception("Resource catalog has no open project");
+        if (project.ProjectId != previouslyLoaded.ProjectId ||
+            !string.Equals(project.ProjectFilePath, previouslyLoaded.ProjectFilePath, StringComparison.Ordinal))
+            throw new Exception("Resource catalog fixture switched projects");
+        var staleProject = ReferenceEquals(previouslyLoaded, project) ? project with { } : previouslyLoaded;
         var scene = _currentScene;
         var selection = _selectedEntityId;
         var panels = CapturePanels();
@@ -15716,8 +15741,29 @@ public partial class MainWindow
         Directory.CreateDirectory(graphFolder);
         File.WriteAllText(audioPath, "catalog does not decode WAVs");
         File.WriteAllText(graphPath, "orphan");
+        async Task WaitFor(Func<bool> ready, string error)
+        {
+            for (int i=0; i<100; i++)
+            { if (ready()) return; await Task.Delay(20); }
+            throw new Exception(error);
+        }
         try
         {
+            // Prove the old project snapshot is rejected deliberately rather than timing out on it.
+            var staleDialog = BuildResourceBrowser(staleProject);
+            var staleResult = staleDialog.ShowDialog<ProjectResourceEntry?>(this);
+            try
+            {
+                var staleList = staleDialog.GetLogicalDescendants().OfType<ListBox>().Single(c => c.Name == "ResourceResults");
+                var staleCount = staleDialog.GetLogicalDescendants().OfType<TextBlock>().Single(c => c.Name == "ResourceCount");
+                var staleOpen = staleDialog.GetLogicalDescendants().OfType<Button>().Single(c => c.Name == "ResourceOpen");
+                await WaitFor(() => staleCount.Text?.Contains(EditorLocalization.Get("ResourceIncomplete"), StringComparison.Ordinal) == true,
+                    "Stale resource catalog did not finish refresh");
+                if (staleList.Items.Count != 0 || staleOpen.IsEnabled)
+                    throw new Exception("Resource catalog accepted a stale project snapshot");
+            }
+            finally { if (staleDialog.IsVisible) staleDialog.Close(); await staleResult; }
+
             var dialog = BuildResourceBrowser(project);
             var result = dialog.ShowDialog<ProjectResourceEntry?>(this);
             T Find<T>(string name) where T : Control => dialog.GetLogicalDescendants().OfType<T>().Single(c => c.Name == name);
@@ -15726,12 +15772,6 @@ public partial class MainWindow
             var category = Find<ComboBox>("ResourceCategory");
             var open = Find<Button>("ResourceOpen");
             var refresh = Find<Button>("ResourceRefresh");
-            async Task WaitFor(Func<bool> ready, string error)
-            {
-                for (int i=0; i<100; i++)
-                { if (ready()) return; await Task.Delay(20); }
-                throw new Exception(error);
-            }
             await WaitFor(() => refresh.IsEnabled && list.Items.Count != 0, "Resource browser refresh timeout");
             if (!list.Items.OfType<ProjectResourceEntry>().Any(e => e.RelativePath == asset) ||
                 !list.Items.OfType<ProjectResourceEntry>().Any(e => e.Kind == ProjectResourceKind.Audio) ||
@@ -15764,6 +15804,10 @@ public partial class MainWindow
             search.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.Enter });
             if (await result.WaitAsync(TimeSpan.FromSeconds(5)) != entry) throw new Exception("Unified browser returned wrong entry");
             ApplyPanelProfile(panels with { Hierarchy = false });
+            bool hierarchyBeforeStale = ProjectHierarchyPanel.IsVisible;
+            await NavigateResourceAsync(staleProject, entry);
+            if (ProjectHierarchyPanel.IsVisible != hierarchyBeforeStale || !ReferenceEquals(scene, _currentScene) || selection != _selectedEntityId)
+                throw new Exception("Resource navigation accepted a stale project snapshot");
             await NavigateResourceAsync(project, entry);
             if (!ProjectHierarchyPanel.IsVisible || SpriteAssetsList.SelectedItem is not SpriteAssetEntry selected ||
                 selected.AssetPath != asset || !ReferenceEquals(scene, _currentScene) || selection != _selectedEntityId)
@@ -16714,6 +16758,108 @@ public partial class MainWindow
         finally { File.Delete(nextFile); }
     }
 
+    /// <summary>Exercise the shared world identity index through actual graph, animation and SDK native reads.</summary>
+    private static void VerifyRuntimeEntityIndex(string directory)
+    {
+        const string asset = "Assets/Sprites/test.png";
+        var marker = new AnimationFrameMarker(Guid.NewGuid(), "Indexed frame");
+        var clip = new SceneSpriteAnimation([asset, asset], 60, false, Markers: [null, marker]);
+        var actor = clip.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity
+            { Id = Guid.NewGuid(), Name = "Indexed animation" }, new ForgeTransform2D(17, -8, 0, 1, 1)));
+        var library = SceneAnimationLibrary.Read(actor)!;
+        Guid loopId = Guid.NewGuid();
+        actor = (library with { Clips = [library.Default, new(loopId, "Idle",
+            new SceneSpriteAnimation([asset], 60, true))] }).Write(actor);
+        var disabled = actor with { Id = Guid.NewGuid(), Name = "Disabled index fixture", Enabled = false };
+        var observer = ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Index observer" },
+            new ForgeTransform2D(-5, 6, 0, 1, 1));
+        var scene = new ForgeSceneManifest { SceneId = Guid.NewGuid(), Entities = [disabled, observer, actor] };
+        var draft = SceneGraphDraft.Create("World-local identity", [], sceneEntities: ProjectService.GraphEntities(scene),
+            sceneAnimations: ProjectService.GraphAnimations(scene), animationClips: ProjectService.GraphAnimationClips(scene),
+            animationMarkers: ProjectService.GraphAnimationMarkers(scene), transformTargets: ProjectService.GraphTransformTargets(scene));
+        Guid start = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Start).Id;
+        Guid message = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Message).Id;
+        Guid end = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.End).Id;
+        Guid markerCount = draft.AddVariable("Marker count", 0), completionCount = draft.AddVariable("Completion count", 0);
+        Guid readPosition = draft.AddVariable("Indexed position", -1);
+        Guid move = draft.AddNode(GraphNodeTypes.SetPosition2D, 240, 40);
+        draft.SetProperties(move, "", actor.Id, 42, secondaryValue: -7);
+        draft.Connect(start, "out", move); draft.Connect(move, "out", message);
+        Guid markerEntry = draft.AddNode(GraphNodeTypes.AnimationMarker, 40, 250);
+        draft.SetProperties(markerEntry, "", actor.Id, 0, animationMarkerId: marker.Id);
+        Guid increment = draft.AddNode(GraphNodeTypes.AddInt, 240, 250);
+        draft.SetProperties(increment, "", markerCount, 1);
+        Guid read = draft.AddNode(GraphNodeTypes.ReadTransform2D, 440, 250);
+        draft.SetProperties(read, "position_x", actor.Id, 0, otherEntity: readPosition);
+        draft.Connect(markerEntry, "out", increment); draft.Connect(increment, "out", read); draft.Connect(read, "out", end);
+        Guid completionEntry = draft.AddNode(GraphNodeTypes.AnimationCompleted, 40, 460);
+        draft.SetProperties(completionEntry, "", actor.Id, 0, animationClipId: library.DefaultId);
+        Guid completion = draft.AddNode(GraphNodeTypes.AddInt, 240, 460);
+        draft.SetProperties(completion, "", completionCount, 1);
+        Guid select = draft.AddNode(GraphNodeTypes.SelectAnimation, 440, 460);
+        draft.SetProperties(select, "", actor.Id, 0, animationClipId: loopId);
+        draft.Connect(completionEntry, "out", completion); draft.Connect(completion, "out", select); draft.Connect(select, "out", end);
+
+        using var first = EngineRuntimeService.StartScene(directory, scene.Entities, null, 1, SceneMovementKeys.Default, graph: draft.Compile());
+        var transformReader = (IGraphTransformReader)first;
+        var animationReader = (IGraphAnimationStateReader)first;
+        Guid unknown = Guid.NewGuid();
+        if (!transformReader.TryReadTransform(actor.Id, out var initial) || initial.X != 42 || initial.Y != -7 ||
+            transformReader.TryReadTransform(disabled.Id, out _) || transformReader.TryReadTransform(unknown, out _) ||
+            transformReader.TryReadTransform(Guid.Empty, out _) ||
+            animationReader.TryReadAnimationState(disabled.Id, out _) || animationReader.TryReadAnimationState(unknown, out _) ||
+            !first.CaptureSnapshot().Select(item => item.Id).SequenceEqual([observer.Id, actor.Id]))
+            throw new Exception("Native identity index initial graph transform, disabled identity or painter order");
+
+        var firstProbe = new NativeBehaviourProbe();
+        first.AttachTrustedBehaviour(observer.Id, firstProbe);
+        if (!firstProbe.WorldAccess.TryGetEntity(new(actor.Id), out var firstHandle) ||
+            !firstHandle.IsValid || firstHandle.Get<ProjectForge.GameSdk.Transform2D>().X != 42 ||
+            firstProbe.WorldAccess.TryGetEntity(new(disabled.Id), out _) ||
+            firstProbe.WorldAccess.TryGetEntity(new(unknown), out _))
+            throw new Exception("SDK index shared-world or disabled/unknown entity resolution");
+        try { first.AttachTrustedBehaviour(disabled.Id, new NativeBehaviourProbe()); throw new Exception("Disabled native handle accepted"); }
+        catch (ArgumentException) { }
+        using (var query = firstProbe.WorldAccess.Query<ProjectForge.GameSdk.Transform2D>())
+        {
+            var ids = new List<Guid>();
+            foreach (var item in query) ids.Add(item.Id.Value);
+            if (!ids.SequenceEqual([observer.Id, actor.Id])) throw new Exception("Indexed SDK catalogue lost source order");
+        }
+        first.SetPaused(true);
+        for (int tick = 0; tick < 4; tick++) first.Step();
+        var logic = first.InspectLogic() ?? throw new Exception("Indexed animation graph not running");
+        int Value(Guid id) => logic.Variables.Single(variable => variable.Id == id).Value;
+        if (logic.Error is not null || Value(markerCount) != 1 || Value(completionCount) != 1 || Value(readPosition) != 42 ||
+            !animationReader.TryReadAnimationState(actor.Id, out var animation) || animation.ClipId != loopId)
+            throw new Exception("Indexed marker/completion reverse lookup, graph read or forward clip selection failed");
+
+        first.Dispose();
+        if (!firstProbe.Destroyed || !firstProbe.LiveDuringDestroy || firstHandle.IsValid ||
+            firstHandle.TryGet<ProjectForge.GameSdk.Transform2D>(out _) ||
+            firstProbe.WorldAccess.TryGetEntity(new(actor.Id), out _) ||
+            transformReader.TryReadTransform(actor.Id, out _) || animationReader.TryReadAnimationState(actor.Id, out _))
+            throw new Exception("Indexed native handle disposal/lifetime isolation");
+
+        // The native host permits only one active engine per process. Rebuild a
+        // new world with the same authored UUID and different pose; even if native
+        // handle numbers repeat, the old SDK lease/index must remain invalid.
+        var otherActor = ForgeSceneTransform2D.Write(actor, new ForgeTransform2D(-31, 19, 0, 1, 1));
+        using var second = EngineRuntimeService.StartScene(directory, [otherActor], null, 1, SceneMovementKeys.Default);
+        var otherReader = (IGraphTransformReader)second;
+        var secondProbe = new NativeBehaviourProbe();
+        second.AttachTrustedBehaviour(actor.Id, secondProbe);
+        if (!otherReader.TryReadTransform(actor.Id, out var other) || other.X != -31 || other.Y != 19 ||
+            otherReader.TryReadTransform(observer.Id, out _) ||
+            !secondProbe.WorldAccess.TryGetEntity(new(actor.Id), out var secondHandle) ||
+            !secondHandle.IsValid || secondHandle.WorldId == firstHandle.WorldId ||
+            secondHandle.Get<ProjectForge.GameSdk.Transform2D>().X != -31 ||
+            firstHandle.IsValid || firstHandle.TryGet<ProjectForge.GameSdk.Transform2D>(out _) ||
+            firstProbe.WorldAccess.TryGetEntity(new(actor.Id), out _) || transformReader.TryReadTransform(actor.Id, out _))
+            throw new Exception("Indexed replacement world reused old identity or lease");
+        Console.WriteLine("Native runtime entity index: graph transform, marker/completion, SDK ordered query, disabled/stale and independent world PASS");
+    }
+
     /// <summary>Real software F5 culls only clipped markers; native ECS, parallax and asset identity remain live.</summary>
     private static async Task VerifySoftwareSpriteCullingAsync(string directory)
     {
@@ -16838,6 +16984,7 @@ public partial class MainWindow
     private static async Task VerifySpritePresentationRuntimeAsync(string directory)
     {
         VerifyRuntimeSnapshotReuse(directory);
+        VerifyRuntimeEntityIndex(directory);
         await VerifySoftwareSpriteCullingAsync(directory);
         await VerifySoftwareParticleBudgetAsync(directory);
         const string asset = "Assets/Sprites/test.png";
@@ -17041,7 +17188,9 @@ public partial class MainWindow
             }
             CaptureEditorView("home");
             await VerifyProjectTemplateCatalogAsync();
+            await VerifyCSharpSourceCheckAsync(root);
             await VerifyExportReadinessAsync(root);
+            await VerifySaveRevisionsAsync(root);
             await VerifyInspectorTransformToolsAsync(root);
             await VerifyGroupTransformAsync(root);
             await VerifyGroupPivotAsync(root);

@@ -67,10 +67,7 @@ public sealed partial class ProjectService
         if (!File.Exists(path)) throw new FileNotFoundException("The scene file is missing.", path);
         if ((File.GetAttributes(path) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
             throw new InvalidDataException("Scene files must not be symbolic links.");
-        await using var stream = File.OpenRead(path);
-        if (maxBytes is long limit && (stream.Length < 1 || stream.Length > limit))
-            throw new InvalidDataException("Archived scene exceeds its allowed size.");
-        var scene = await JsonSerializer.DeserializeAsync<ForgeSceneManifest>(stream, JsonOptions);
+        var (scene, revision) = await ReadJsonRevisionAsync<ForgeSceneManifest>(Path.GetDirectoryName(path)!, path, maxBytes);
         if (scene is null || scene.Format != "forge-scene" || scene.SchemaVersion != 1 ||
             scene.SceneId == Guid.Empty || string.IsNullOrWhiteSpace(scene.Name))
             throw new InvalidDataException("The scene is invalid.");
@@ -82,7 +79,7 @@ public sealed partial class ProjectService
         _ = SceneCamera3D.Read(scene);
         _ = SceneLighting3D.Read(scene);
         _ = SceneLighting2D.Ambient(scene);
-        return scene with { SceneFilePath = path };
+        return scene with { SceneFilePath = path, SourceRevision = revision };
     }
 
     /// <summary>Loads all direct scenes with stable unique identities, optionally replacing one with its unsaved editor snapshot.</summary>
@@ -139,7 +136,7 @@ public sealed partial class ProjectService
         var catalog = await LoadSceneCatalogAsync(disk);
         if (!catalog.Any(scene => scene.SceneId == sceneId))
             throw new InvalidDataException("The selected startup scene does not exist.");
-        if (disk.DefaultScene == sceneId) return project;
+        if (disk.DefaultScene == sceneId) return disk;
         // The manifest is a single atomic replacement; all scene and graph UUIDs and paths remain stable.
         // Re-read after catalog IO to reject a concurrently changed identity or start selection,
         // and preserve any unrelated manifest fields that were saved in the meantime.
@@ -147,8 +144,7 @@ public sealed partial class ProjectService
         if (latest.ProjectId != disk.ProjectId || latest.DefaultScene != disk.DefaultScene)
             throw new InvalidDataException("The project startup setting changed on disk; reopen the project.");
         var updated = latest with { DefaultScene = sceneId };
-        await SaveAsync(updated);
-        return updated;
+        return await SaveProjectRevisionAsync(latest, updated);
     }
 
     /// <summary>Validates enabled portals against the exact runtime catalog, not filesystem paths.</summary>
@@ -275,7 +271,9 @@ public sealed partial class ProjectService
                 graphCreated = true;
             }
             // Do not replace a scene even if another editor created one concurrently.
+            string revision = await ReadFileRevisionAsync(Path.GetDirectoryName(project.ProjectFilePath)!, temporary);
             File.Move(temporary, path, false);
+            scene = scene with { SourceRevision = revision };
         }
         catch
         {
@@ -301,6 +299,15 @@ public sealed partial class ProjectService
         var existing = await LoadSceneAsync(project, fileName);
         if (scene.SceneId != existing.SceneId)
             throw new InvalidDataException("The scene identity changed on disk; saving would overwrite another scene.");
+        ValidateSceneWriteContents(scene);
+        await WriteJsonAtomicallyAsync(path, scene);
+    }
+
+    /// <summary>Validate the same authored content for ordinary checked saves and explicit service writes.</summary>
+    private static void ValidateSceneWriteContents(ForgeSceneManifest scene)
+    {
+        if (scene.Format != "forge-scene" || scene.SchemaVersion != 1 || scene.SceneId == Guid.Empty || string.IsNullOrWhiteSpace(scene.Name))
+            throw new InvalidDataException("The scene format is invalid.");
         ValidateSceneEntities(scene.Entities);
         _ = SceneHud.Read(scene);
         _ = SceneTileMap.Read(scene);
@@ -309,7 +316,6 @@ public sealed partial class ProjectService
         _ = SceneCamera3D.Read(scene);
         _ = SceneLighting3D.Read(scene);
         _ = SceneLighting2D.Ambient(scene);
-        await WriteJsonAtomicallyAsync(path, scene);
     }
 
     /// <summary>Returns the project-local real Scenes folder, rejecting redirected directories.</summary>
@@ -318,7 +324,8 @@ public sealed partial class ProjectService
         ValidateManifest(project);
         var root = Path.GetDirectoryName(Path.GetFullPath(project.ProjectFilePath))!;
         var directory = Path.Combine(root, "Scenes");
-        if (!Directory.Exists(directory) || (File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0)
+        if (!Directory.Exists(directory) || (File.GetAttributes(root) & FileAttributes.ReparsePoint) != 0 ||
+            (File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0)
             throw new InvalidDataException("The project Scenes folder is missing or redirected.");
         return directory;
     }

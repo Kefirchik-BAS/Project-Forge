@@ -147,6 +147,7 @@ public partial class MainWindow
             SceneCanvas.Children.Clear();
             ResetHistory();
             _savedScene = next;
+            _savedSceneRevision = next.SourceRevision;
             _currentScene = next;
             _selectedEntityId = null;
             _cameraZoom = 1.0;

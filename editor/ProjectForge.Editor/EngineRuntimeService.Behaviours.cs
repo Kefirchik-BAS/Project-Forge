@@ -69,11 +69,7 @@ internal sealed partial class EngineRuntimeService
     {
         public Guid WorldId { get; } = Guid.NewGuid();
 
-        // Authoring-only structural set is fixed for this slice; retain the list for painter order and index it once for scripts.
-        private readonly Dictionary<Guid, ulong> _handles = owner._entityHandles.ToDictionary(item => item.Key, item => item.Value);
-
-        private readonly Dictionary<ulong, EntityId> _reverseHandles = owner._entityHandles.ToDictionary(item => item.Value, item => new EntityId(item.Key));
-
+        // The shared world index resolves identities; the script catalogue retains authored order.
         private readonly EntityId[] _catalog = owner._entityHandles.Select(item => new EntityId(item.Key)).ToArray();
 
         /// <summary>The live structural set is fixed in this slice; preserves authored painter order.</summary>
@@ -81,7 +77,19 @@ internal sealed partial class EngineRuntimeService
 
         /// <summary>Looks up a scene-local native handle by identity and generation without scanning every sprite.</summary>
         private ulong Find(EntityId id, uint generation) => generation == 1 && !owner._disposed && owner._world != 0
-            ? _handles.GetValueOrDefault(id.Value) : 0;
+            ? owner._entityIndex.HandleOrDefault(id.Value) : 0;
+
+        /// <summary>Resolve a solver result inside this same world; never expose or accept another world's handles.</summary>
+        private bool TryFindEntity(ulong handle, out EntityId id)
+        {
+            if (owner._entityIndex.TryGetId(handle, out Guid uuid))
+            {
+                id = new EntityId(uuid);
+                return true;
+            }
+            id = default;
+            return false;
+        }
 
         /// <summary>Resolves only existing entities; lifetime validation independently checks the native UUID.</summary>
         public bool TryResolve(EntityId id, out uint generation)
@@ -144,7 +152,7 @@ internal sealed partial class EngineRuntimeService
                 !owner.TryReadPhysicsContactHandles(handle, out var native)) return false;
             var ids = new EntityId[native.Length];
             for (int i = 0; i < native.Length; i++)
-                if (!_reverseHandles.TryGetValue(native[i], out ids[i])) return false;
+                if (!TryFindEntity(native[i], out ids[i])) return false;
             contacts = ids;
             return true;
         }
@@ -158,7 +166,7 @@ internal sealed partial class EngineRuntimeService
                 !owner.TryReadPhysicsSensorHandles(handle, out var native)) return false;
             var ids = new EntityId[native.Length];
             for (int i = 0; i < native.Length; i++)
-                if (!_reverseHandles.TryGetValue(native[i], out ids[i])) return false;
+                if (!TryFindEntity(native[i], out ids[i])) return false;
             contacts = ids;
             return true;
         }
@@ -176,7 +184,7 @@ internal sealed partial class EngineRuntimeService
             }
             if (owner._disposed || !owner.TryReadPhysicsRay(in query, ignored, out var hit)) return false;
             if (hit.Hit == 0) return true;
-            if (!_reverseHandles.TryGetValue(hit.Entity, out var id) || !IsAlive(id, 1)) return false;
+            if (!TryFindEntity(hit.Entity, out var id) || !IsAlive(id, 1)) return false;
             sample = new(true, id, hit.X, hit.Y, hit.NormalX, hit.NormalY, hit.Fraction);
             return true;
         }
@@ -267,7 +275,7 @@ internal sealed partial class EngineRuntimeService
             if (owner._disposed || !owner.TryReadPhysicsArea(in query, ignored, out var handles)) return false;
             var ids = new EntityId[handles.Length];
             for (int i = 0; i < handles.Length; i++)
-                if (!_reverseHandles.TryGetValue(handles[i], out ids[i]) || !IsAlive(ids[i], 1)) return false;
+                if (!TryFindEntity(handles[i], out ids[i]) || !IsAlive(ids[i], 1)) return false;
             entities = ids;
             return true;
         }

@@ -1,4 +1,5 @@
 name: Сборка и проверка физики 3D
+run-name: "Физика 3D · ${{ github.event.pull_request.title || github.event.head_commit.message || format('Запуск №{0}', github.run_number) }}"
 on:
   push:
     branches: [main]
@@ -86,7 +87,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - name: Получение исходного кода
+        uses: actions/checkout@v4
       - name: Настройка Windows
         if: runner.os == 'Windows'
         run: cmake -S . -B out/physics3d -A x64 -DFORGE_ENABLE_JOLT=ON -DFORGE_ENABLE_BOX2D=ON -DBUILD_TESTING=ON
@@ -104,7 +106,8 @@ jobs:
           cmake --build out/physics3d --config Release --target forge_physics2d_tests --parallel 4
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ctest --test-dir out/physics3d -C Release -R "forge_physics2d_world" --output-on-failure --no-tests=error
-      - uses: actions/setup-dotnet@v4
+      - name: Установка .NET 10 SDK
+        uses: actions/setup-dotnet@v4
         if: runner.os == 'Windows'
         with:
           dotnet-version: "10.0.x"
@@ -139,7 +142,8 @@ jobs:
           if ((Get-FileHash out/physics3d/bin/forge_abi.dll).Hash -ne (Get-FileHash "$root/Engine/forge_abi.dll").Hash) {
             throw 'В пакет попал не проверенный совместный ABI'
           }
-      - uses: actions/upload-artifact@v4
+      - name: Загрузка пакета с физикой 2D и 3D в артефакты
+        uses: actions/upload-artifact@v4
         if: runner.os == 'Windows'
         with:
           name: project-forge-physics-combined-windows-x64-${{ github.run_number }}

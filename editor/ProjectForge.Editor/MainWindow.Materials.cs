@@ -101,8 +101,7 @@ public partial class MainWindow
             }
             if (!project.Materials.SequenceEqual(result.Materials))
             {
-                await _projectService.SaveAsync(nextProject);
-                _currentProject = nextProject;
+                _currentProject = await ProjectService.SaveProjectRevisionAsync(project, nextProject);
             }
             if (nextScene is not null && !ReferenceEquals(scene, nextScene))
             {

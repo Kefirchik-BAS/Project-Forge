@@ -308,6 +308,7 @@ public partial class MainWindow : Window
         ClearPinnedInspector();
         ResetHistory();
         _savedScene = null;
+        _savedSceneRevision = null;
         _currentScene = null;
         _selectedEntityId = null;
         _dragEntityId = null;
@@ -1102,6 +1103,11 @@ public partial class MainWindow : Window
     /// </summary>
     private async Task ShowProjectAsync(ForgeProjectManifest project)
     {
+        // Obtain the actual source revision together with the parsed manifest, even for newly created
+        // or explicitly saved projects. Do not retain an older caller snapshot and bless newer disk bytes.
+        var opened = await _projectService.OpenAsync(project.ProjectFilePath);
+        if (opened.ProjectId != project.ProjectId) throw new ForgeWriteConflictException("SaveConflictProject");
+        project = opened;
         var scene = await _projectService.LoadMainSceneAsync(project);
         ResetResourceViews();
         StopRuntime();
@@ -1113,6 +1119,7 @@ public partial class MainWindow : Window
         ClearPinnedInspector();
         ResetHistory();
         _savedScene = scene;
+        _savedSceneRevision = scene.SourceRevision;
         _currentScene = scene;
         _selectedEntityId = null;
         _cameraZoom = 1.0;

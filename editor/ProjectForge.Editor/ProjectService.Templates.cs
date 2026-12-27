@@ -111,8 +111,9 @@ public sealed partial class ProjectService
                 foreach (var asset in references.Where(path => path is not null))
                     if (ProjectSpritePath.Resolve(stage, asset!) is null) throw new InvalidDataException("A template sprite is missing.");
             }
+            string revision = await ReadFileRevisionAsync(stage, Path.Combine(stage, "Project.forgeproj"));
             Directory.Move(stage, destination);
-            return result;
+            return result with { SourceRevision = revision };
         }
         finally
         {
