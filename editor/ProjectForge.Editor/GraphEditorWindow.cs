@@ -358,7 +358,7 @@ internal sealed partial class GraphEditorWindow : Window
         GraphNodeTypes.FollowCamera => "GraphCameraFollow", GraphNodeTypes.ZoomCamera => "GraphCameraZoom",
         GraphNodeTypes.ResetCamera => "GraphCameraReset",
         GraphNodeTypes.SelectAnimation => "GraphAnimationSelect", GraphNodeTypes.ControlAnimation => "GraphAnimationControl", GraphNodeTypes.SetVisible => "GraphSetVisible", GraphNodeTypes.SetOpacity => "GraphSetOpacity", GraphNodeTypes.SetMirror => "GraphSetMirror", GraphNodeTypes.SetTint => "GraphSetTint", GraphNodeTypes.SetColor3D => "GraphSetColor3D", GraphNodeTypes.SetVisible3D => "GraphSetVisible3D", GraphNodeTypes.SetVelocity3D => "GraphSetVelocity3D", GraphNodeTypes.SetAngularVelocity3D => "GraphSetAngularVelocity3D", GraphNodeTypes.ApplyImpulse3D => "GraphApplyImpulse3D", GraphNodeTypes.ApplyAngularImpulse3D => "GraphApplyAngularImpulse3D", GraphNodeTypes.ParticleBurst => "GraphParticleBurst", GraphNodeTypes.SetLightIntensity => "GraphSetLightIntensity", GraphNodeTypes.SetLightCone => "GraphSetLightCone", GraphNodeTypes.SetLightRadius => "GraphSetLightRadius", GraphNodeTypes.SetLightColor => "GraphSetLightColor", GraphNodeTypes.SetLightTint => "GraphSetLightTint", GraphNodeTypes.SetAmbientLight => "GraphSetAmbientLight", GraphNodeTypes.SetPosition2D => "GraphSetPosition", GraphNodeTypes.SetRotation2D => "GraphSetRotation", GraphNodeTypes.Translate2D => "GraphTranslate", GraphNodeTypes.Rotate2D => "GraphRotate", GraphNodeTypes.SetScale2D => "GraphSetScale", GraphNodeTypes.SetHudVisible => "GraphSetHudVisible",
-        GraphNodeTypes.PlayAudio => "GraphAudioPlay", GraphNodeTypes.StopAudio => "GraphAudioStop", GraphNodeTypes.SetAudioVolume => "GraphAudioGain",
+        GraphNodeTypes.PlayAudio => "GraphAudioPlay", GraphNodeTypes.PlayMaterialAudio => "GraphMaterialAudio", GraphNodeTypes.StopAudio => "GraphAudioStop", GraphNodeTypes.SetAudioVolume => "GraphAudioGain",
         GraphNodeTypes.ReadGameInt => "GraphReadGame", GraphNodeTypes.ReadTransform2D => "GraphPoseRead", GraphNodeTypes.ReadPosition3D => "GraphPosition3DRead", GraphNodeTypes.ReadPose3D => "GraphPose3DRead", GraphNodeTypes.SetPosition3D => "GraphPosition3DSet", GraphNodeTypes.Translate3D => "GraphTranslate3D", GraphNodeTypes.SetScale3D => "GraphScale3D", GraphNodeTypes.SetRotation3D => "GraphRotation3DSet", GraphNodeTypes.Rotate3D => "GraphRotate3D", GraphNodeTypes.ReadLinearSpeed3D => "GraphReadLinearSpeed3D", GraphNodeTypes.ReadAngularSpeed3D => "GraphReadAngularSpeed3D", GraphNodeTypes.StoreSessionInt => "GraphStoreSession", GraphNodeTypes.LoadSessionInt => "GraphLoadSession", _ => type
     });
     /// <summary>Shows localized navigation-key names while preserving stable physical identifiers in source.</summary>
@@ -607,6 +607,13 @@ internal sealed partial class GraphEditorWindow : Window
     private string Summary(GraphNode node)
     {
         if (node.NodeTypeId == GraphNodeTypes.Message) return SceneGraphDraft.ReadValue(node, "text");
+        if (node.NodeTypeId == GraphNodeTypes.PlayMaterialAudio)
+        {
+            var e = _scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "entity_id"));
+            if (e is null) return T("GraphMissing");
+            var material = _project.Materials.FirstOrDefault(m => m.Id == SceneMaterials.Read(e));
+            return e.Name + " · " + (material?.Sound is { } sound ? System.IO.Path.GetFileName(sound.AssetPath) : T("MaterialSoundNone"));
+        }
         if (node.NodeTypeId is GraphNodeTypes.PlayAudio or GraphNodeTypes.StopAudio or GraphNodeTypes.SetAudioVolume)
         {
             var asset = SceneGraphDraft.ReadValue(node, "asset_path");
@@ -801,6 +808,21 @@ internal sealed partial class GraphEditorWindow : Window
             text = new TextBox { Text = SceneGraphDraft.ReadValue(node, "text"), MaxLength = 300,
                 AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 70 };
             _inspector.Children.Add(text);
+        }
+        else if (node.NodeTypeId == GraphNodeTypes.PlayMaterialAudio)
+        {
+            var choices = _scene.Entities.Where(e => e.Enabled)
+                .Select(e =>
+                {
+                    var material = _project.Materials.FirstOrDefault(m => m.Id == SceneMaterials.Read(e));
+                    return new Choice(e.Id, e.Name + " · " + (material?.Sound is { } sound ? System.IO.Path.GetFileName(sound.AssetPath) : T("MaterialSoundNone")) +
+                        " (" + e.Id.ToString("N")[..8] + ")");
+                }).ToArray();
+            reference = new ComboBox { Name = "MaterialAudioTargetInput", ItemsSource = choices,
+                SelectedIndex = Array.FindIndex(choices, c => c.Id == SceneGraphDraft.ReadId(node, "entity_id")), HorizontalAlignment = HorizontalAlignment.Stretch };
+            _inspector.Children.Add(Label(T("GraphVisualTarget")));
+            _inspector.Children.Add(reference);
+            _inspector.Children.Add(Label(T("GraphMaterialAudioHelp")));
         }
         else if (node.NodeTypeId is GraphNodeTypes.PlayAudio or GraphNodeTypes.StopAudio or GraphNodeTypes.SetAudioVolume)
         {
@@ -1582,7 +1604,8 @@ internal sealed partial class GraphEditorWindow : Window
         TryEdit(() =>
         {
             var compiled = _draft.Compile();
-            ProjectAudioAssets.ValidateGraphClips(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(_project.ProjectFilePath))!, compiled);
+            ProjectAudioAssets.ValidateGraphClips(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(_project.ProjectFilePath))!, compiled,
+                SceneMaterials.AudioVoices(_scene.Entities, _project.Materials, compiled).Values.Select(v => v.AssetPath));
             _status.Text = T("GraphValid");
         });
     }

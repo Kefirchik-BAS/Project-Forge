@@ -2123,6 +2123,176 @@ public partial class MainWindow
             !_currentProject!.Materials.SequenceEqual(project.Materials)) throw new Exception("Group material physics persistence");
     }
 
+    /// <summary>Verify material WAV authoring, graph target, audit, duplication and referenced-only standalone export.</summary>
+    private async Task VerifyMaterialSurfaceAudioAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Material sound");
+        var wood = new ForgeMaterial { Id = Guid.NewGuid(), Name = "Wood", Tint = "#C58B55" };
+        var silent = new ForgeMaterial { Id = Guid.NewGuid(), Name = "Silent" };
+        const string clip = "Assets/Audio/wood.wav";
+        const string unusedClip = "Assets/Audio/unused.wav";
+        var unused = new ForgeMaterial { Id = Guid.NewGuid(), Name = "Unused", Sound = new(unusedClip, 40) };
+        project = project with { Materials = [wood, silent, unused] };
+        await _projectService.SaveAsync(project); await ShowProjectAsync(project);
+        string directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+        string folder = ProjectAudioAssets.AudioDirectory(directory, true)!;
+        // A silence-only PCM16 fixture exercises actual parsing and copying without any audible music or effects.
+        byte[] wave = new byte[48];
+        "RIFF"u8.CopyTo(wave);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(wave.AsSpan(4), 40);
+        "WAVEfmt "u8.CopyTo(wave.AsSpan(8));
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(wave.AsSpan(16), 16);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(wave.AsSpan(20), 1);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(wave.AsSpan(22), 1);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(wave.AsSpan(24), 8000);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(wave.AsSpan(28), 16000);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(wave.AsSpan(32), 2);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(wave.AsSpan(34), 16);
+        "data"u8.CopyTo(wave.AsSpan(36));
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(wave.AsSpan(40), 4);
+        File.WriteAllBytes(Path.Combine(folder, "wood.wav"), wave);
+        File.WriteAllBytes(Path.Combine(folder, "unused.wav"), wave);
+        File.WriteAllBytes(Path.Combine(folder, "broken.wav"), [1, 2, 3]);
+        var actor = SceneMaterials.Assign(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Wood surface" }, wood);
+        var other = SceneMaterials.Assign(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Silent surface" }, silent);
+        var disabled = SceneMaterials.Assign(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Disabled", Enabled = false }, wood);
+        _currentScene = _currentScene! with { Entities = [actor, other, disabled] };
+        RefreshHierarchy(actor.Id);
+        if (!await SaveCurrentAsync()) throw new Exception("Surface sound scene fixture");
+        ResetHistory(); RefreshHierarchy(actor.Id);
+        var baseline = _currentScene;
+        async Task<MaterialLibraryWindow> Open()
+        {
+            for (int i = 0; i < 100; i++)
+            {
+                if (OwnedWindows.OfType<MaterialLibraryWindow>().FirstOrDefault(w => w.IsVisible) is { } w) return w;
+                await Task.Delay(20);
+            }
+            throw new Exception("Surface sound material library not open");
+        }
+        var task = EditMaterialsAsync(wood.Id); var window = await Open();
+        T Find<T>(Window w, string name) where T : Control => w.GetVisualDescendants().OfType<T>().Single(x => x.Name == name);
+        var choice = Find<ComboBox>(window, "MaterialLibrarySound");
+        var play = Find<Button>(window, "MaterialLibrarySoundPlay");
+        var stop = Find<Button>(window, "MaterialLibrarySoundStop");
+        var previewStatus = Find<TextBlock>(window, "MaterialLibrarySoundStatus");
+        if (choice.Items.Count != 3 || Find<NumericUpDown>(window, "MaterialLibrarySoundVolume").IsEnabled ||
+            play.IsEnabled || stop.IsEnabled)
+            throw new Exception("Sound selector includes broken WAV or wrong no-sound state");
+        choice.SelectedItem = choice.Items.Cast<object>().Single(x => x.ToString() == "wood.wav");
+        var gain = Find<NumericUpDown>(window, "MaterialLibrarySoundVolume");
+        if (!gain.IsEnabled) throw new Exception("Sound volume unavailable");
+        gain.Value = 65;
+        if (!play.IsEnabled || stop.IsEnabled) throw new Exception("Material preview should be explicit");
+        // A catalog entry can disappear between selection and playback; report the actual read error without persisting the draft.
+        File.Delete(Path.Combine(folder, "wood.wav"));
+        try
+        {
+            play.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            for (int i = 0; i < 100 && !play.IsEnabled; i++) await Task.Delay(20);
+            if (!play.IsEnabled || stop.IsEnabled || string.IsNullOrWhiteSpace(previewStatus.Text) ||
+                _currentProject!.Materials.Single(m => m.Id == wood.Id).Sound is not null)
+                throw new Exception("Material preview read error or unexpected persistence");
+            play.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            stop.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            for (int i = 0; i < 100 && !play.IsEnabled; i++) await Task.Delay(20);
+            if (!play.IsEnabled || stop.IsEnabled || !string.IsNullOrEmpty(previewStatus.Text))
+                throw new Exception("Cancelled material preview leaked a result");
+        }
+        finally { File.WriteAllBytes(Path.Combine(folder, "wood.wav"), wave); }
+        Find<Button>(window, "MaterialLibrarySave").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await task;
+        if (!ReferenceEquals(baseline, _currentScene) || UndoMenu.IsEnabled ||
+            _currentProject!.Materials.Single(m => m.Id == wood.Id).Sound != new ForgeMaterialSound(clip, 65))
+            throw new Exception("Material sound save altered scene or lost authored values");
+        project = await _projectService.OpenAsync(project.ProjectFilePath);
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        var draft = new SceneGraphDraft(MessageGraph("Surface audio"), [], sceneEntities: ProjectService.GraphEntities(scene));
+        var soundNode = draft.AddNode(GraphNodeTypes.PlayMaterialAudio, 240, 80);
+        draft.SetProperties(soundNode, "", actor.Id, 0);
+        draft.Connect(draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Start).Id, "out", soundNode);
+        draft.Connect(soundNode, "out", draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Message).Id);
+        var graph = await ProjectService.SaveSceneGraphAsync(project, scene, draft.Document, null);
+        var commands = graph.Compiled.Instantiate().Start().Commands;
+        var voices = SceneMaterials.AudioVoices(scene.Entities, project.Materials, graph.Compiled);
+        if (commands.Single().Kind != GraphGameCommandKind.PlayMaterialAudio || commands.Single().EntityId != actor.Id ||
+            voices.Count != 1 || voices[actor.Id] != new SceneMaterialVoice(clip, 65))
+            throw new Exception("Material sound graph route");
+        var source = await ProjectService.ReadSceneGraphSourceAsync(project, scene);
+        var dialog = new GraphEditorWindow(project, scene, source);
+        var opened = dialog.ShowDialog<bool>(this);
+        try
+        {
+            await Task.Delay(100);
+            Button Action(string key) => dialog.GetVisualDescendants().OfType<Button>().Single(b => b.Content?.ToString() == EditorLocalization.Get(key));
+            Find<TextBox>(dialog, "FindGraphNodeText").Text = soundNode.ToString("D"); await Task.Delay(100);
+            Action("GraphFindGo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(100);
+            var target = Find<ComboBox>(dialog, "MaterialAudioTargetInput");
+            if (target.Items.Count != 2 || !target.SelectedItem!.ToString()!.Contains("wood.wav"))
+                throw new Exception("Material audio graph selector");
+            target.SelectedItem = target.Items.Cast<object>().Single(x => x.ToString()!.Contains(other.Name));
+            Action("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(60);
+            if (!Find<ComboBox>(dialog, "MaterialAudioTargetInput").SelectedItem!.ToString()!.Contains(other.Name))
+                throw new Exception("Material audio graph apply");
+            Action("GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(60);
+            if (!Find<ComboBox>(dialog, "MaterialAudioTargetInput").SelectedItem!.ToString()!.Contains(actor.Name))
+                throw new Exception("Material audio graph undo");
+        }
+        finally { dialog.Close(false); await opened; }
+        if ((await ProjectService.ReadSceneGraphSourceAsync(project, scene))?.Digest != source?.Digest)
+            throw new Exception("Cancelled material audio inspector wrote graph");
+        var copy = await _projectService.DuplicateSceneAsync(project, Path.GetFileName(scene.SceneFilePath), "Surface copy");
+        var copyGraph = await ProjectService.LoadSceneGraphAsync(project, copy);
+        var copiedActor = copy.Entities.Single(e => e.Name == actor.Name);
+        if (copiedActor.Id == actor.Id || copyGraph is null ||
+            !copyGraph.Compiled.MaterialAudioTargets.SequenceEqual([copiedActor.Id]) ||
+            SceneMaterials.AudioVoices(copy.Entities, project.Materials, copyGraph.Compiled)[copiedActor.Id].AssetPath != clip)
+            throw new Exception("Material audio scene copy remapping");
+
+        var audit = await _projectService.InspectAudioAssetsAsync(project);
+        if (audit.Single(r => r.AssetPath == clip).Status != AssetAuditStatus.Used ||
+            !audit.Single(r => r.AssetPath == clip).References.Single().Contains(wood.Id.ToString("D")) ||
+            audit.Single(r => r.AssetPath == unusedClip).Status != AssetAuditStatus.Used)
+            throw new Exception("Material sound WAV audit");
+        File.Delete(Path.Combine(folder, "wood.wav"));
+        try
+        {
+            var missing = await _projectService.InspectAudioAssetsAsync(project);
+            if (missing.Single(r => r.AssetPath == clip).Status != AssetAuditStatus.MissingOrUnsafe)
+                throw new Exception("Missing material WAV not audited");
+            try { _ = await ProjectService.LoadSceneGraphAsync(project, scene); throw new Exception("Missing required material WAV accepted"); }
+            catch (InvalidDataException) { }
+            var missingTask = EditMaterialsAsync(wood.Id); window = await Open();
+            if (!(Find<ComboBox>(window, "MaterialLibrarySound").SelectedItem?.ToString()?.Contains(clip) ?? false) ||
+                Find<Button>(window, "MaterialLibrarySoundPlay").IsEnabled)
+                throw new Exception("Missing material sound lost in library or enabled for playback");
+            Find<Button>(window, "MaterialLibraryCancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await missingTask;
+        }
+        finally { File.WriteAllBytes(Path.Combine(folder, "wood.wav"), wave); }
+        var noSound = project.Materials.Select(m => m.Id == wood.Id ? m with { Sound = null } : m).ToArray();
+        if (SceneMaterials.AudioVoices(scene.Entities, noSound, graph.Compiled).Count != 0)
+            throw new Exception("Material without sound did not resolve to silence");
+        string runtime = Path.Combine(root.FullName, "surface-runtime");
+        Directory.CreateDirectory(Path.Combine(runtime, "Engine")); Directory.CreateDirectory(Path.Combine(runtime, "Editor"));
+        foreach (var file in new[] { "Project Forge.exe", "Engine/forge_abi.dll", "Editor/ProjectForge.Editor.exe" })
+            File.WriteAllText(Path.Combine(runtime, file), "fixture");
+        File.WriteAllText(Path.Combine(runtime, "Engine/runtime-files.txt"), "ProjectForge.Editor.exe");
+        string export = Path.GetDirectoryName(await ProjectService.ExportGameAsync(runtime, runtime, project, scene))!;
+        string data = Path.Combine(export, "Data");
+        if (!File.ReadAllBytes(Path.Combine(data, clip)).SequenceEqual(wave) || File.Exists(Path.Combine(data, unusedClip)))
+            throw new Exception("Material audio export did not select only graph targets");
+        var exportedProject = await _projectService.OpenAsync(Path.Combine(data, "Project.forgeproj"));
+        if (exportedProject.Materials.Single(m => m.Id == unused.Id).Sound is not null ||
+            exportedProject.Materials.Single(m => m.Id == wood.Id).Sound != new ForgeMaterialSound(clip, 65) ||
+            project.Materials.Single(m => m.Id == unused.Id).Sound?.AssetPath != unusedClip)
+            throw new Exception("Runtime manifest retained an unexported sound or modified authoring project");
+        using (var runtimeService = EngineRuntimeService.StartScene(directory, scene.Entities, null, 100, SceneMovementKeys.Default,
+            graph: graph.Compiled, materials: project.Materials))
+            if (runtimeService.CaptureSnapshot().Count == 0) throw new Exception("Material audio graph stopped preview");
+        var game = RuntimePreviewWindow.OpenGame(Path.Combine(data, "Project.forgeproj"));
+        try { game.Show(); await Task.Delay(100); }
+        finally { game.Close(); }
+    }
+
     /// <summary>Inspection is read-only, overlays the active scene, and isolates broken files from healthy scenes.</summary>
     private async Task VerifyProjectInspectionAsync(DirectoryInfo root)
     {
@@ -4732,6 +4902,7 @@ public partial class MainWindow
         await VerifyMaterialLibrarySearchCopyAsync();
         await VerifyMaterialPhysicsAsync(root);
         await VerifyGroupMaterialPhysicsAsync(root);
+        await VerifyMaterialSurfaceAudioAsync(root);
         await VerifyProjectInspectionAsync(root);
         await VerifyLocalAiAsync(root);
         await VerifyPlayerSpeedGraphAsync(root);

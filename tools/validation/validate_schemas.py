@@ -9,6 +9,7 @@ import json
 import re
 import stat
 import sys
+import unicodedata
 from pathlib import Path
 from urllib.parse import urljoin
 
@@ -550,6 +551,17 @@ def validate_semantics(instance: dict, schema_path: str, root: Path) -> list[dic
                 add_diagnostic(diagnostics, "SEM-PROJECT-MATERIAL-001", f"/materials/{index}/id",
                                "Duplicate project material UUID.")
             seen.add(material_id)
+            sound = material.get("sound")
+            if sound is not None:
+                stem = sound["asset_path"][len("Assets/Audio/"):-4]
+                first = stem.split(".")[0].rstrip().upper()
+                reserved = first in {"CON", "PRN", "AUX", "NUL"} or (
+                    len(first) == 4 and first[:3] in {"COM", "LPT"} and unicodedata.category(first[3]) == "Nd")
+                if (stem.strip() != stem or not stem or stem.endswith(".") or reserved or
+                    any(not (unicodedata.category(c).startswith("L") or unicodedata.category(c) == "Nd" or c in "-_ .")
+                        for c in stem)):
+                    add_diagnostic(diagnostics, "SEM-PROJECT-MATERIAL-002", f"/materials/{index}/sound/asset_path",
+                                   "Invalid canonical project WAV path.")
         return diagnostics
     if schema_path.endswith("forgePrefab.schema.json"):
         return validate_prefab_branch(instance)

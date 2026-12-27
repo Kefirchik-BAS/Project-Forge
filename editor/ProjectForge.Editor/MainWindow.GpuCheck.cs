@@ -25,7 +25,8 @@ public partial class MainWindow
             !diagnostic && level is not null ? _runtimeGraphs?.GetValueOrDefault(level.SceneId)?.Compiled : null,
             diagnostic ? null : SceneHud.Read(level), session, diagnostic ? null : SceneTileMap.Read(level), !diagnostic && SceneDepthSort.Read(level), diagnostic ? 100 : SceneLighting2D.Ambient(level),
             diagnostic || level is null ? null : ScenePrimitives3D.Read(level),
-            diagnostic || level is null ? null : SceneCamera3D.Read(level));
+            diagnostic || level is null ? null : SceneCamera3D.Read(level),
+            diagnostic ? null : _currentProject?.Materials);
         _runtimePreview = new RuntimePreviewWindow(projectDirectory, _runtimeService,
             diagnostic ? SceneCamera.Default : SceneCamera.Read(level));
         if (diagnostic3D) _runtimePreview.Enable3DDiagnostic();

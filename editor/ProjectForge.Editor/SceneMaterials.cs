@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using ProjectForge.VisualLogic;
 
 namespace ProjectForge.Editor;
 
@@ -12,7 +13,13 @@ public sealed record ForgeMaterialPhysics([property: JsonRequired] double Densit
         double.IsFinite(Friction) && Friction is >= 0 and <= 10 && double.IsFinite(Bounce) && Bounce is >= 0 and <= 1;
 }
 
-/// <summary>A reusable project-local 2D appearance and optional explicit dynamic-body preset.</summary>
+/// <summary>Optional surface sound, played only by an explicit scene graph action.</summary>
+public sealed record ForgeMaterialSound([property: JsonRequired] string AssetPath, [property: JsonRequired] int Volume)
+{
+    internal bool IsValid => GraphCompiler.IsAudioAssetPath(AssetPath) && Volume is >= 0 and <= 100;
+}
+
+/// <summary>A reusable project-local 2D appearance and optional explicit physics/sound presets.</summary>
 public sealed record ForgeMaterial
 {
     public Guid Id { get; init; }
@@ -21,6 +28,7 @@ public sealed record ForgeMaterial
     public int Opacity { get; init; } = 100;
     public int Blend { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public ForgeMaterialPhysics? Physics { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public ForgeMaterialSound? Sound { get; init; }
 }
 
 /// <summary>Validates, assigns and resolves shared material references on scene objects.</summary>
@@ -46,7 +54,7 @@ internal static class SceneMaterials
         if (materials is null || materials.Length > Limit || materials.Any(m => m is null ||
             m.Id == Guid.Empty || string.IsNullOrWhiteSpace(m.Name) || m.Name.Length > 80 || m.Name.Any(char.IsControl) ||
             !SceneSpritePresentation.TryParseTint(m.Tint, out _) || m.Tint.Length != 7 || m.Tint[0] != '#' ||
-            m.Opacity is < 0 or > 100 || m.Blend is < 0 or > 1 || m.Physics is { IsValid: false }) ||
+            m.Opacity is < 0 or > 100 || m.Blend is < 0 or > 1 || m.Physics is { IsValid: false } || m.Sound is { IsValid: false }) ||
             materials.Select(m => m.Id).Distinct().Count() != materials.Length)
             throw new InvalidDataException("Invalid 2D material library.");
     }
@@ -116,6 +124,21 @@ internal static class SceneMaterials
     {
         Validate(materials);
         return ResolveEntity(entity, materials.ToDictionary(m => m.Id), requireKnown: true);
+    }
+
+    /// <summary>Resolve only explicitly referenced enabled entities to local surface clips at scene startup; absence is silence.</summary>
+    internal static Dictionary<Guid, SceneMaterialVoice> AudioVoices(ForgeSceneEntity[] entities, ForgeMaterial[] materials, CompiledGraph? graph)
+    {
+        Validate(materials);
+        var targets = graph?.MaterialAudioTargets.ToHashSet() ?? [];
+        if (targets.Count == 0) return [];
+        var lookup = materials.ToDictionary(m => m.Id);
+        var result = new Dictionary<Guid, SceneMaterialVoice>();
+        foreach (var entity in entities)
+            if (entity.Enabled && targets.Contains(entity.Id) && Read(entity) is Guid id &&
+                lookup.TryGetValue(id, out var material) && material.Sound is { } sound)
+                result.Add(entity.Id, new(sound.AssetPath, sound.Volume));
+        return result;
     }
 
     /// <summary>Refresh cached appearance from the library, leaving unknown references intact.</summary>

@@ -749,6 +749,259 @@
       }
     },
     {
+      "id": "project.valid.material-sound",
+      "schema": "docs/DataFormats/schemas/forgeproj.schema.json",
+      "layer": "semantic",
+      "expected": "pass",
+      "instance": {
+        "format": "forge-project",
+        "schema_version": 1,
+        "project_id": "11111111-1111-4111-8111-111111111111",
+        "name": "Schema Fixture",
+        "engine_version_range": "^1.0.0",
+        "default_scene": null,
+        "asset_roots": [
+          "Assets"
+        ],
+        "scripting": {
+          "language": "CSharp",
+          "sdk_version": "0.1.0"
+        },
+        "build_profiles": [
+          "Development"
+        ],
+        "materials": [
+          {
+            "id": "22222222-2222-4222-8222-222222222222",
+            "name": "Wood",
+            "tint": "#C58B55",
+            "opacity": 100,
+            "blend": 0,
+            "physics": {
+              "density": 0.7,
+              "friction": 0.6,
+              "bounce": 0.1
+            },
+            "sound": {
+              "asset_path": "Assets/Audio/дерево.wav",
+              "volume": 65
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "project.invalid.material-sound-volume",
+      "schema": "docs/DataFormats/schemas/forgeproj.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "format": "forge-project",
+        "schema_version": 1,
+        "project_id": "11111111-1111-4111-8111-111111111111",
+        "name": "Schema Fixture",
+        "engine_version_range": "^1.0.0",
+        "default_scene": null,
+        "asset_roots": [
+          "Assets"
+        ],
+        "scripting": {
+          "language": "CSharp",
+          "sdk_version": "0.1.0"
+        },
+        "build_profiles": [
+          "Development"
+        ],
+        "materials": [
+          {
+            "id": "22222222-2222-4222-8222-222222222222",
+            "name": "Wood",
+            "tint": "#C58B55",
+            "opacity": 100,
+            "blend": 0,
+            "physics": {
+              "density": 0.7,
+              "friction": 0.6,
+              "bounce": 0.1
+            },
+            "sound": {
+              "asset_path": "Assets/Audio/wood.wav",
+              "volume": 101
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "project.invalid.material-sound-missing-volume",
+      "schema": "docs/DataFormats/schemas/forgeproj.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "format": "forge-project",
+        "schema_version": 1,
+        "project_id": "11111111-1111-4111-8111-111111111111",
+        "name": "Schema Fixture",
+        "engine_version_range": "^1.0.0",
+        "default_scene": null,
+        "asset_roots": [
+          "Assets"
+        ],
+        "scripting": {
+          "language": "CSharp",
+          "sdk_version": "0.1.0"
+        },
+        "build_profiles": [
+          "Development"
+        ],
+        "materials": [
+          {
+            "id": "22222222-2222-4222-8222-222222222222",
+            "name": "Wood",
+            "tint": "#C58B55",
+            "opacity": 100,
+            "blend": 0,
+            "physics": {
+              "density": 0.7,
+              "friction": 0.6,
+              "bounce": 0.1
+            },
+            "sound": {
+              "asset_path": "Assets/Audio/wood.wav"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "project.invalid.material-sound-traversal",
+      "schema": "docs/DataFormats/schemas/forgeproj.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "format": "forge-project",
+        "schema_version": 1,
+        "project_id": "11111111-1111-4111-8111-111111111111",
+        "name": "Schema Fixture",
+        "engine_version_range": "^1.0.0",
+        "default_scene": null,
+        "asset_roots": [
+          "Assets"
+        ],
+        "scripting": {
+          "language": "CSharp",
+          "sdk_version": "0.1.0"
+        },
+        "build_profiles": [
+          "Development"
+        ],
+        "materials": [
+          {
+            "id": "22222222-2222-4222-8222-222222222222",
+            "name": "Wood",
+            "tint": "#C58B55",
+            "opacity": 100,
+            "blend": 0,
+            "physics": {
+              "density": 0.7,
+              "friction": 0.6,
+              "bounce": 0.1
+            },
+            "sound": {
+              "asset_path": "Assets/Audio/../wood.wav",
+              "volume": 50
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "project.invalid.material-sound-reserved",
+      "schema": "docs/DataFormats/schemas/forgeproj.schema.json",
+      "layer": "semantic",
+      "expected": "fail",
+      "instance": {
+        "format": "forge-project",
+        "schema_version": 1,
+        "project_id": "11111111-1111-4111-8111-111111111111",
+        "name": "Schema Fixture",
+        "engine_version_range": "^1.0.0",
+        "default_scene": null,
+        "asset_roots": [
+          "Assets"
+        ],
+        "scripting": {
+          "language": "CSharp",
+          "sdk_version": "0.1.0"
+        },
+        "build_profiles": [
+          "Development"
+        ],
+        "materials": [
+          {
+            "id": "22222222-2222-4222-8222-222222222222",
+            "name": "Wood",
+            "tint": "#C58B55",
+            "opacity": 100,
+            "blend": 0,
+            "physics": {
+              "density": 0.7,
+              "friction": 0.6,
+              "bounce": 0.1
+            },
+            "sound": {
+              "asset_path": "Assets/Audio/CON.wav",
+              "volume": 50
+            }
+          }
+        ]
+      },
+      "semantic_rule_id": "SEM-PROJECT-MATERIAL-002"
+    },
+    {
+      "id": "project.invalid.material-sound-space",
+      "schema": "docs/DataFormats/schemas/forgeproj.schema.json",
+      "layer": "semantic",
+      "expected": "fail",
+      "instance": {
+        "format": "forge-project",
+        "schema_version": 1,
+        "project_id": "11111111-1111-4111-8111-111111111111",
+        "name": "Schema Fixture",
+        "engine_version_range": "^1.0.0",
+        "default_scene": null,
+        "asset_roots": [
+          "Assets"
+        ],
+        "scripting": {
+          "language": "CSharp",
+          "sdk_version": "0.1.0"
+        },
+        "build_profiles": [
+          "Development"
+        ],
+        "materials": [
+          {
+            "id": "22222222-2222-4222-8222-222222222222",
+            "name": "Wood",
+            "tint": "#C58B55",
+            "opacity": 100,
+            "blend": 0,
+            "physics": {
+              "density": 0.7,
+              "friction": 0.6,
+              "bounce": 0.1
+            },
+            "sound": {
+              "asset_path": "Assets/Audio/ wood.wav",
+              "volume": 50
+            }
+          }
+        ]
+      },
+      "semantic_rule_id": "SEM-PROJECT-MATERIAL-002"
+    },
+    {
       "id": "project.invalid.material-density",
       "schema": "docs/DataFormats/schemas/forgeproj.schema.json",
       "layer": "schema",

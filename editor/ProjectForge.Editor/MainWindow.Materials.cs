@@ -42,13 +42,22 @@ public partial class MainWindow
         bool canAssign = entity is not null && _groupSelection.Length <= 1 && !_fixedObjects.Contains(entity.Id);
         try
         {
+            string directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+            ProjectAudioAsset[] audioAssets;
+            try { audioAssets = ProjectAudioAssets.List(directory); }
+            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
+            { audioAssets = []; Console.Error.WriteLine("Material audio catalog unavailable: " + error.Message); }
             var result = await new MaterialLibraryWindow(project.Materials, canAssign,
                 entity is null ? null : SceneMaterials.Read(entity), selected,
-                canAssign && SceneBox2D.Read(entity!) is { Dynamic: true, IsTrigger: false }).ShowDialog<MaterialLibraryWindow.Result?>(this);
+                canAssign && SceneBox2D.Read(entity!) is { Dynamic: true, IsTrigger: false }, audioAssets, directory).ShowDialog<MaterialLibraryWindow.Result?>(this);
             if (result is null || !ReferenceEquals(project, _currentProject) || !ReferenceEquals(scene, _currentScene)) return;
             if ((result.Assign.HasValue || result.Detach || result.ApplyPhysics.HasValue) &&
                 (entity is null || !canAssign || _groupSelection.Length > 1 || _selectedEntityId != entity.Id || _fixedObjects.Contains(entity.Id))) return;
             SceneMaterials.Validate(result.Materials);
+            // Validate newly selected assets at commit, but preserve previously authored missing references for audit.
+            var existingSounds = project.Materials.Where(m => m.Sound is not null).Select(m => m.Sound!.AssetPath).ToHashSet(StringComparer.Ordinal);
+            foreach (var path in result.Materials.Where(m => m.Sound is not null).Select(m => m.Sound!.AssetPath).Distinct(StringComparer.Ordinal))
+                if (!existingSounds.Contains(path)) _ = ProjectAudioAssets.ReadGraphClip(Path.GetDirectoryName(project.ProjectFilePath)!, path);
             var nextProject = project with { Materials = result.Materials };
             var nextScene = scene is null ? null : SceneMaterials.Resolve(scene, result.Materials);
             if (nextScene is not null && entity is not null && canAssign && _selectedEntityId == entity.Id)

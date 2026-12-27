@@ -3,24 +3,37 @@ using ProjectForge.VisualLogic;
 
 namespace ProjectForge.Editor;
 
+/// <summary>One resolved material sound; authored paths and gain are validated before preloading.</summary>
+internal readonly record struct SceneMaterialVoice(string AssetPath, int Volume);
+
 /// <summary>Scene-owned, bounded preloaded voices. Graph dispatch never accesses the filesystem.</summary>
 internal sealed class SceneAudioPlayback : IDisposable
 {
     private AudioPlayback? _backend;
     private readonly Dictionary<string, ulong> _voices = new(StringComparer.Ordinal);
     private readonly HashSet<ulong> _resume = new();
+    private readonly Dictionary<Guid, SceneMaterialVoice> _materials = new();
     private bool _paused;
 
     private SceneAudioPlayback(AudioPlayback backend) => _backend = backend;
 
     /// <summary>Missing device or adapter is safe silence. Only explicit graph references are loaded.</summary>
-    internal static SceneAudioPlayback? Open(string directory, CompiledGraph? graph, bool silent = false)
+    internal static SceneAudioPlayback? Open(string directory, CompiledGraph? graph, bool silent = false, IReadOnlyDictionary<Guid, SceneMaterialVoice>? materialVoices = null)
     {
-        if (graph is null || graph.AudioAssets.Length == 0) return null;
+        if (graph is null) return null;
         SceneAudioPlayback? result = null;
         try
         {
-            ProjectAudioAssets.ValidateGraphClips(directory, graph);
+            var targets = graph.MaterialAudioTargets.ToHashSet();
+            // Derive the permitted mapping from compiled target identities, not arbitrary supplied handles.
+            var selected = (materialVoices ?? new Dictionary<Guid, SceneMaterialVoice>())
+                .Where(pair => targets.Contains(pair.Key)).ToArray();
+            if (selected.Any(pair => pair.Value.Volume is < 0 or > 100))
+                throw new InvalidDataException("Invalid material sound volume.");
+            var materialPaths = selected.Select(pair => pair.Value.AssetPath).ToArray();
+            var paths = ProjectAudioAssets.GraphClipPaths(graph, materialPaths);
+            if (paths.Length == 0) return null;
+            ProjectAudioAssets.ValidateGraphClips(directory, graph, materialPaths);
             if (!AudioPlayback.TryOpen(silent, out var backend) || backend is null)
                 return null;
             result = new(backend);
@@ -30,7 +43,8 @@ internal sealed class SceneAudioPlayback : IDisposable
                 return null;
             }
             long total = 0;
-            foreach (var path in graph.AudioAssets)
+            foreach (var pair in selected) result._materials.Add(pair.Key, pair.Value);
+            foreach (var path in paths)
             {
                 var clip = ProjectAudioAssets.ReadForPlayback(directory, path);
                 if ((total += (long)clip.Samples.Length * sizeof(short)) > WaveClip.MaxFileBytes)
@@ -50,6 +64,11 @@ internal sealed class SceneAudioPlayback : IDisposable
     /// <summary>Starts a clip from its beginning, or stops and rewinds it; missing references are inert.</summary>
     internal void Apply(GraphGameCommand command)
     {
+        if (command.Kind == GraphGameCommandKind.PlayMaterialAudio)
+        {
+            if (command.EntityId is not Guid id || !_materials.TryGetValue(id, out var material)) return;
+            command = new(GraphGameCommandKind.PlayAudio, material.Volume, AudioAsset: material.AssetPath);
+        }
         if (_backend is not { } backend || command.AudioAsset is not { } path ||
             !_voices.TryGetValue(path, out var voice)) return;
         try
@@ -128,6 +147,7 @@ internal sealed class SceneAudioPlayback : IDisposable
         _backend?.Dispose();
         _backend = null;
         _voices.Clear();
+        _materials.Clear();
         _resume.Clear();
     }
 }

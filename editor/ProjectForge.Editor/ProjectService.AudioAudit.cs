@@ -13,6 +13,14 @@ public sealed partial class ProjectService
         var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
         var references = new Dictionary<string, List<string>>(comparer);
         var invalidPaths = new HashSet<string>(comparer);
+        // Authoring material references count even if no graph currently uses them.
+        SceneMaterials.Validate(project.Materials);
+        foreach (var material in project.Materials)
+        {
+            if (material.Sound is not { } sound) continue;
+            if (!references.TryGetValue(sound.AssetPath, out var uses)) references.Add(sound.AssetPath, uses = []);
+            uses.Add("Materials · " + material.Name + " · " + material.Id.ToString("D"));
+        }
         long totalGraphBytes = 0;
         foreach (var scene in scenes)
         {

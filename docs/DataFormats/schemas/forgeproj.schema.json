@@ -172,6 +172,27 @@
                 "maximum": 1
               }
             }
+          },
+          "sound": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "asset_path",
+              "volume"
+            ],
+            "properties": {
+              "asset_path": {
+                "type": "string",
+                "minLength": 18,
+                "maxLength": 113,
+                "pattern": "^Assets/Audio/[^/\\\\:]+\\.[Ww][Aa][Vv]$"
+              },
+              "volume": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100
+              }
+            }
           }
         }
       }
