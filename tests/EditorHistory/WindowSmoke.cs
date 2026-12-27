@@ -2699,6 +2699,90 @@ public partial class MainWindow
         }finally{if(hud?.IsVisible==true)hud.Close();if(inspection?.IsVisible==true)inspection.Close();await task;}
     }
 
+    /// <summary>Known invalid graph nodes open their exact source revision and focus the node, without saving or executing.</summary>
+    private async Task VerifyInspectionGraphNavigationAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateAsync(root.FullName,"Inspection graph navigation");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        var source=MessageGraph("Graph navigation");
+        var node=source.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Message);
+        // Missing output edge is a repairable compiler error in a supported authoring document.
+        var broken=source with{Nodes=source.Nodes.Select(n=>n.Id==node.Id?n with{Position=new(){X=1800,Y=100}}:n).ToArray(),
+            Connections=source.Connections.Where(edge=>edge.FromNodeId!=node.Id).ToArray()};
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        string path=Path.Combine(directory,ProjectService.SceneGraphRelative(scene.SceneId));
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);byte[] bytes=GraphJson.Serialize(broken);File.WriteAllBytes(path,bytes);
+        var report=await _projectService.InspectProjectAsync(project,scene);
+        var target=report.Issues.Single(issue=>issue.Code=="GRAPH_CONNECTION").Target;
+        if(target is not {Kind:ProjectInspectionTargetKind.GraphNode}||target.ItemId!=node.Id||
+            target.SceneId!=scene.SceneId||target.GraphDigest!=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)))
+            throw new Exception("Graph diagnostic target missing exact source revision/node identity");
+        var unsupported=broken with{Nodes=broken.Nodes.Select(n=>n.Id==node.Id?n with{NodeTypeId="future.unknown"}:n).ToArray()};
+        File.WriteAllBytes(path,GraphJson.Serialize(unsupported));
+        if((await _projectService.InspectProjectAsync(project,scene)).Issues.Any(issue=>issue.Target?.Kind==ProjectInspectionTargetKind.GraphNode))
+            throw new Exception("Unsupported graph source offered navigation");
+        File.WriteAllBytes(path,bytes);
+        var before=Directory.GetFiles(directory,"*",SearchOption.AllDirectories).ToDictionary(file=>file,File.ReadAllBytes);
+        await ShowProjectAsync(project);
+        var active=_currentScene??throw new Exception("No current inspection graph scene");
+        ResetHistory();RefreshHierarchy();
+        async Task<ProjectInspectionWindow> OpenInspection()
+        {
+            for(int i=0;i<150;i++){await Task.Delay(20);var w=OwnedWindows.OfType<ProjectInspectionWindow>().FirstOrDefault(w=>w.IsVisible);
+                if(w?.GetVisualDescendants().OfType<TextBox>().SingleOrDefault(x=>x.Name=="InspectionSearch")?.IsEnabled==true)return w;}
+            throw new Exception("Graph inspection did not open");
+        }
+        Button Reveal(ProjectInspectionWindow window)=>window.GetVisualDescendants().OfType<Button>().Single(x=>x.Name=="InspectionReveal");
+        async Task SelectNode(ProjectInspectionWindow window)
+        {
+            window.GetVisualDescendants().OfType<TextBox>().Single(x=>x.Name=="InspectionSearch").Text=node.Id.ToString("D");await Task.Delay(50);
+            var choices=window.GetVisualDescendants().OfType<ComboBox>().Single(x=>x.Name=="InspectionTargets");
+            if(choices.Items.Count!=1||choices.SelectedItem?.ToString()?.Contains(node.Id.ToString("D"))!=true)
+                throw new Exception("Graph target filter did not reveal diagnosed node");
+        }
+        var task=ShowProjectInspectionAsync();var inspection=await OpenInspection();GraphEditorWindow? graph=null;
+        try
+        {
+            await SelectNode(inspection);if(!Reveal(inspection).IsEnabled||Reveal(inspection).Content?.ToString()!=EditorLocalization.Get("InspectRevealGraph"))
+                throw new Exception("Graph navigation action not available");
+            CaptureTestWindow(inspection,"inspection-graph-navigation");
+            Reveal(inspection).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            for(int i=0;i<150;i++){await Task.Delay(20);graph=OwnedWindows.OfType<GraphEditorWindow>().FirstOrDefault(w=>w.IsVisible);if(graph is not null)break;}
+            if(graph is null)throw new Exception("Graph inspection did not open editor");
+            await Task.Delay(100);
+            var card=graph.GetVisualDescendants().OfType<Border>().Single(x=>x.Tag is Guid id&&id==node.Id);
+            var scroll=graph.GetVisualDescendants().OfType<ScrollViewer>().Single(x=>x.Name=="GraphCanvasScroll");
+            if((card.BorderBrush as Avalonia.Media.ISolidColorBrush)?.Color!=Avalonia.Media.Colors.Gold||scroll.Offset.X<100)
+                throw new Exception("Graph diagnostic node was not selected and brought into viewport");
+            CaptureTestWindow(graph,"inspection-graph-selected");
+            graph.Close();await task;
+        }finally{if(graph?.IsVisible==true)graph.Close();if(inspection.IsVisible)inspection.Close();await task;}
+        if(!ReferenceEquals(active,_currentScene)||_history.CanUndo||!bytes.SequenceEqual(File.ReadAllBytes(path)))
+            throw new Exception("Graph inspection opened with changed authoring state");
+
+        // Unsaved scene changes are not silently saved by the navigation action.
+        _currentScene=active with{Name="Dirty graph scene"};task=ShowProjectInspectionAsync();inspection=await OpenInspection();
+        try
+        {
+            await SelectNode(inspection);
+            if(Reveal(inspection).IsEnabled||Reveal(inspection).Content?.ToString()!=EditorLocalization.Get("InspectGraphSaveFirst"))
+                throw new Exception("Dirty active scene offered graph write workflow");
+        }finally{inspection.Close();await task;_currentScene=active;}
+
+        // Same node UUID but changed graph bytes must not open the stale inspection target.
+        task=ShowProjectInspectionAsync();inspection=await OpenInspection();
+        try
+        {
+            await SelectNode(inspection);File.AppendAllText(path,"\n");
+            Reveal(inspection).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await task;
+            if(OwnedWindows.OfType<GraphEditorWindow>().Any(w=>w.IsVisible)||
+                StatusText.Text!=EditorLocalization.Get("InspectGraphSourceChanged"))
+                throw new Exception("Changed graph source was opened from stale diagnostic");
+        }finally{if(inspection.IsVisible)inspection.Close();await task;File.WriteAllBytes(path,bytes);}
+        if(before.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key)))||!ReferenceEquals(active,_currentScene)||_history.CanUndo)
+            throw new Exception("Diagnostic graph navigation changed project files or history");
+    }
+
     /// <summary>Inspection is read-only, overlays the active scene, and isolates broken files from healthy scenes.</summary>
     private async Task VerifyProjectInspectionAsync(DirectoryInfo root)
     {
@@ -8800,6 +8884,7 @@ public partial class MainWindow
         await VerifyProjectInspectionAsync(root);
         await VerifyInspectionNavigationAsync(root);
         await VerifyInspectionHudNavigationAsync(root);
+        await VerifyInspectionGraphNavigationAsync(root);
         await VerifyLocalAiAsync(root);
         await VerifyPlayerSpeedGraphAsync(root);
         await VerifyImpulseGraphAsync(root);

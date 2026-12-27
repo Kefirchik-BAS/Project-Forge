@@ -6,10 +6,10 @@ namespace ProjectForge.Editor;
 /// <summary>Stable diagnostic code, project-relative location, and localized explanation key; no source dump.</summary>
 internal sealed record ProjectInspectionIssue(string Code, string Location, string Explanation, ProjectInspectionTarget? Target = null);
 
-internal enum ProjectInspectionTargetKind { Entity, HudImage }
+internal enum ProjectInspectionTargetKind { Entity, HudImage, GraphNode }
 
 /// <summary>Exact active-scene authoring identity and namespace, separate from untrusted printable location text.</summary>
-internal sealed record ProjectInspectionTarget(Guid SceneId, Guid ItemId, string Name, ProjectInspectionTargetKind Kind = ProjectInspectionTargetKind.Entity);
+internal sealed record ProjectInspectionTarget(Guid SceneId, Guid ItemId, string Name, ProjectInspectionTargetKind Kind = ProjectInspectionTargetKind.Entity, string? GraphDigest = null);
 
 /// <summary>Read-only counts for one successfully parsed scene, including the active editor snapshot.</summary>
 internal sealed record ProjectSceneInspection(string File, Guid Id, bool Active, int Entities, int Enabled,
@@ -204,6 +204,7 @@ public sealed partial class ProjectService
                         isActive ? new(scene.SceneId, image.Id, image.Text, ProjectInspectionTargetKind.HudImage) : null);
 
             string graphLocation = SceneGraphRelative(scene.SceneId);
+            SceneGraphSource? inspectedSource = null;
             try
             {
                 // Check the remaining catalog budget before the existing bounded graph reader.
@@ -215,7 +216,7 @@ public sealed partial class ProjectService
                 }
                 else
                 {
-                    var source = await ReadSceneGraphSourceAsync(project, scene).ConfigureAwait(false);
+                    var source = inspectedSource = await ReadSceneGraphSourceAsync(project, scene).ConfigureAwait(false);
                     cancellation.ThrowIfCancellationRequested();
                     if (source is not null)
                     {
@@ -253,7 +254,8 @@ public sealed partial class ProjectService
             }
             catch (GraphDiagnosticException error)
             {
-                Issue(error.Code, graphLocation + (error.NodeId is Guid node ? " · " + node : ""), GraphExplanation(error.Code));
+                Issue(error.Code, graphLocation + (error.NodeId is Guid node ? " · " + node : ""), GraphExplanation(error.Code),
+                    isActive ? InspectGraphNodeTarget(scene, inspectedSource, error) : null);
             }
             catch (Exception error) when (IsInspectionInputError(error))
             {
@@ -361,6 +363,21 @@ public sealed partial class ProjectService
         catch (Exception error) when (IsInspectionInputError(error))
         { Issue("PI_PREFAB_ROOT", "Prefabs/", "InspectPrefabInvalid"); }
         return Result();
+    }
+
+    /// <summary>Offer navigation only for an editor-supported source and an actual compiler-diagnosed node of that exact graph.</summary>
+    private static ProjectInspectionTarget? InspectGraphNodeTarget(ForgeSceneManifest scene, SceneGraphSource? source, GraphDiagnosticException error)
+    {
+        if (source is null || source.Document.GraphId != error.GraphId || error.NodeId is not Guid id) return null;
+        try
+        {
+            // The draft constructor validates authoring support, not compilation or execution.
+            var draft = new SceneGraphDraft(source.Document, []);
+            if (draft.Find(id) is not { } node) return null;
+            return new(scene.SceneId, id, GraphEditorWindow.NodeLabel(node.NodeTypeId),
+                ProjectInspectionTargetKind.GraphNode, source.Digest);
+        }
+        catch (Exception caught) when (IsInspectionInputError(caught)) { return null; }
     }
 
     /// <summary>Stable graph validation categories mapped to actionable explanations without exposing imported source text.</summary>

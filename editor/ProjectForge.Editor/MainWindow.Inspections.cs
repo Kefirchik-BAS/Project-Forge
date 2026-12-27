@@ -12,7 +12,7 @@ public partial class MainWindow
     {
         if (!CanUseResources() || _currentProject is not { } project) return;
         var active = _currentScene;
-        var target = await new ProjectInspectionWindow(token => _projectService.InspectProjectAsync(project, active, token))
+        var target = await new ProjectInspectionWindow(token => _projectService.InspectProjectAsync(project, active, token), allowGraphNavigation: !HasChanges)
             .ShowDialog<ProjectInspectionTarget?>(this);
         if (target is null || active is null || !ReferenceEquals(project, _currentProject) ||
             !ReferenceEquals(active, _currentScene) || !CanUseResources() || target.SceneId != active.SceneId) return;
@@ -23,5 +23,7 @@ public partial class MainWindow
         }
         else if (target.Kind == ProjectInspectionTargetKind.HudImage && SceneHud.Read(active).Images.Any(image => image.Id == target.ItemId))
             await ShowHudEditorAsync(target.ItemId);
+        else if (target.Kind == ProjectInspectionTargetKind.GraphNode && target.GraphDigest is { } digest)
+            await ShowSceneGraphAsync(target.ItemId, digest);
     }
 }

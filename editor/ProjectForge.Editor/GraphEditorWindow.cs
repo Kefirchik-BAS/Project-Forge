@@ -54,7 +54,7 @@ internal sealed partial class GraphEditorWindow : Window
     private sealed record KeyOption(string Key, string Label) { public override string ToString() => Label; }
 
     /// <summary>Builds a scrollable canvas and a separate property panel; no disk writes occur during editing.</summary>
-    internal GraphEditorWindow(ForgeProjectManifest project, ForgeSceneManifest scene, SceneGraphSource? source, ForgeSceneManifest[]? catalog = null, Guid? attachTrigger = null, int scriptRecipe = 0)
+    internal GraphEditorWindow(ForgeProjectManifest project, ForgeSceneManifest scene, SceneGraphSource? source, ForgeSceneManifest[]? catalog = null, Guid? attachTrigger = null, int scriptRecipe = 0, Guid? initialNode = null)
     {
         _project = project; _scene = scene; _digest = source?.Digest;
         var triggers = ProjectService.GraphTriggers(scene);
@@ -309,6 +309,12 @@ internal sealed partial class GraphEditorWindow : Window
         Refresh();
         if (attachTrigger is Guid trigger)
             TryEdit(() => { var entry = _draft.AttachTriggerScript(trigger, scriptRecipe); Refresh(); FocusNode(entry); });
+        else if (initialNode is Guid diagnosed && _draft.Find(diagnosed) is not null)
+        {
+            FocusNode(diagnosed);
+            // The viewport has not been measured in the constructor; repeat the scroll after it is visible.
+            Opened += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (IsVisible && _selected == diagnosed) FocusNode(diagnosed); }, Avalonia.Threading.DispatcherPriority.Loaded);
+        }
     }
 
     /// <summary>Show the local advisor using only the current scene and immutable draft; never save, compile or execute the graph.</summary>
@@ -1839,7 +1845,10 @@ internal sealed partial class GraphEditorWindow : Window
 public partial class MainWindow
 {
     /// <summary>Opens a graph for the exact saved scene; unsaved trigger identities cannot leak into a published graph.</summary>
-    private async void OnSceneGraphClick(object? sender, Avalonia.Interactivity.RoutedEventArgs args)
+    private async void OnSceneGraphClick(object? sender, Avalonia.Interactivity.RoutedEventArgs args) => await ShowSceneGraphAsync();
+
+    /// <summary>Open a normal graph draft, optionally focusing a diagnosed node only if the inspected source bytes still match.</summary>
+    private async Task ShowSceneGraphAsync(Guid? initialNode = null, string? expectedDigest = null)
     {
         if (_currentProject is not { } project || _currentScene is not { } scene || _dragEntityId.HasValue ||
             _switching || _confirming || _saving) return;
@@ -1849,8 +1858,13 @@ public partial class MainWindow
         {
             var source = await ProjectService.ReadSceneGraphSourceAsync(project, scene);
             var catalog = await _projectService.LoadSceneCatalogAsync(project, scene);
-            if (!ReferenceEquals(scene, _currentScene)) return;
-            var window = new GraphEditorWindow(project, scene, source, catalog);
+            // Recheck the source after the catalog load so an inspection never opens an older revision.
+            if (initialNode.HasValue) source = await ProjectService.ReadSceneGraphSourceAsync(project, scene);
+            if (!ReferenceEquals(scene, _currentScene) || !ReferenceEquals(project, _currentProject) || HasChanges) return;
+            if (initialNode is Guid node && (source is null || expectedDigest is null || source.Digest != expectedDigest ||
+                source.Document.Nodes?.Count(candidate => candidate?.Id == node) != 1))
+            { SetStatus(EditorLocalization.Get("InspectGraphSourceChanged")); return; }
+            var window = new GraphEditorWindow(project, scene, source, catalog, initialNode: initialNode);
             if (await window.ShowDialog<bool>(this)) SetStatus(EditorLocalization.Get("GraphSaved"));
         }
         catch (Exception error) { ReportError(EditorLocalization.Get("GraphEditor"), error); }

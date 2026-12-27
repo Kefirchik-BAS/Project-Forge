@@ -20,11 +20,13 @@ internal sealed class ProjectInspectionWindow : Window
     private sealed record TargetChoice(ProjectInspectionTarget Target, string Label) { public override string ToString() => Label; }
     private sealed record CodeChoice(string? Code, string Label) { public override string ToString() => Label; }
     private ProjectInspection? _snapshot;
+    private readonly bool _allowGraphNavigation;
     private readonly CancellationTokenSource _cancellation = new();
     private bool _closed, _finished;
 
-    internal ProjectInspectionWindow(Func<CancellationToken, Task<ProjectInspection>> scan)
+    internal ProjectInspectionWindow(Func<CancellationToken, Task<ProjectInspection>> scan, bool allowGraphNavigation = true)
     {
+        _allowGraphNavigation = allowGraphNavigation;
         Title = EditorLocalization.Get("ProjectInspect");
         Width = 830; Height = 620; MinWidth = 540; MinHeight = 350;
         if (OperatingSystem.IsWindows()) FontFamily = new FontFamily("Segoe UI");
@@ -39,7 +41,7 @@ internal sealed class ProjectInspectionWindow : Window
         _targets.SelectionChanged += (_, _) => RefreshTargetAction();
         _reveal.Click += (_, _) =>
         {
-            if (_targets.SelectedItem is TargetChoice choice) Close(choice.Target);
+            if (_reveal.IsEnabled && _targets.SelectedItem is TargetChoice choice) Close(choice.Target);
         };
         _navigation.Children.Add(_targets); Grid.SetColumn(_reveal, 1); _navigation.Children.Add(_reveal);
         var header = new StackPanel { Spacing = 6, Margin = new Thickness(0, 0, 0, 10), Children = { filters, _count, _navigation } };
@@ -101,10 +103,10 @@ internal sealed class ProjectInspectionWindow : Window
         var matches = FilterIssues(result, code, query);
         _count.Text = EditorLocalization.Format("InspectFilterCount", matches.Length, result.Issues.Count, result.IssueCount);
         _report.Text = Format(result, code, query, matches);
-        // A selected target is an opaque scene/object UUID pair; never parse the displayed path to navigate.
+        // A selected target is an opaque scene/item UUID pair with its own namespace; never parse display text.
         var prior = (_targets.SelectedItem as TargetChoice)?.Target;
         var choices = matches.Where(issue => issue.Target is not null).GroupBy(issue => issue.Target!)
-            .Select(group => new TargetChoice(group.Key, (group.Key.Kind == ProjectInspectionTargetKind.HudImage ? "HUD · " : "") + Safe(group.Key.Name) + " · " + group.Key.ItemId.ToString("D") + " (" + group.Count() + ")"))
+            .Select(group => new TargetChoice(group.Key, (group.Key.Kind switch { ProjectInspectionTargetKind.HudImage => "HUD · ", ProjectInspectionTargetKind.GraphNode => EditorLocalization.Get("ResourceKindGraph") + " · ", _ => "" }) + Safe(group.Key.Name) + " · " + group.Key.ItemId.ToString("D") + " (" + group.Count() + ")"))
             .ToArray();
         _navigation.IsVisible = result.Issues.Any(issue => issue.Target is not null);
         _targets.ItemsSource = choices;
@@ -117,8 +119,11 @@ internal sealed class ProjectInspectionWindow : Window
     private void RefreshTargetAction()
     {
         var choice = _targets.SelectedItem as TargetChoice;
-        _reveal.IsEnabled = choice is not null;
-        _reveal.Content = EditorLocalization.Get(choice?.Target.Kind == ProjectInspectionTargetKind.HudImage ? "InspectRevealHud" : "InspectReveal");
+        bool graph = choice?.Target.Kind == ProjectInspectionTargetKind.GraphNode;
+        _reveal.IsEnabled = choice is not null && (!graph || _allowGraphNavigation);
+        _reveal.Content = EditorLocalization.Get(choice?.Target.Kind switch
+        { ProjectInspectionTargetKind.HudImage => "InspectRevealHud", ProjectInspectionTargetKind.GraphNode => _allowGraphNavigation ? "InspectRevealGraph" : "InspectGraphSaveFirst", _ => "InspectReveal" });
+        ToolTip.SetTip(_reveal, graph && !_allowGraphNavigation ? EditorLocalization.Get("GraphSaveSceneFirst") : null);
     }
 
     /// <summary>Produce a localized, selectable report with stable diagnostic codes and no absolute paths or source contents.</summary>
