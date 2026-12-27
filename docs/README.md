@@ -5,6 +5,7 @@
 [Инспектор, механики и скрипты](Modules/Editor-Workspace-Help.md)
 
 [Критерии готовности первой 2D-версии](Development/2D-Release-Readiness.md) · [Каталог шаблонов стартового экрана](UX/Project-Template-Catalog.md)
+- [Готовность экспорта игры](UX/Game-Export-Readiness.md)
 
 ## Текущий статус
 
@@ -136,3 +137,5 @@ JSON Schema Draft 2020-12 распределены по каталогам со�
 - [Third-party dependency manifest](../third_party/manifest.json)
 - [Maintained offline schema and semantic validator](../tools/validation/validate_schemas.py)
 - [PowerShell build-manifest and artifact verifier](../scripts/verify-build-manifest.ps1)
+
+- [Коллекционные предметы и счётчик сессии](Examples/Persistent-Collectibles.md)

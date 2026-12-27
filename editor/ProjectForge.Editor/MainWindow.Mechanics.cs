@@ -81,7 +81,7 @@ public partial class MainWindow
                         TriggerAmount = action is 4 or 5 ? (int)selection.Value : 25, TargetScene = null };
                     if (existingBox == nextBox)
                     {
-                        if (preset.Kind == "scripttrigger") SetStatus(EditorLocalization.Get("PresetScriptNext"));
+                        if (preset.Kind == "scripttrigger") SetStatus(EditorLocalization.Get(preset.Id == "PersistentPickup" ? "PresetCollectibleNext" : "PresetScriptNext"));
                         return;
                     }
                     updated = SceneBox2D.Write(entity, nextBox);
@@ -191,7 +191,7 @@ public partial class MainWindow
                     break;
                 default: return;
             }
-            CommitMechanicEdit(nextScene, updated, preset.Kind == "scripttrigger" ? "PresetScriptNext" : "PresetApplied");
+            CommitMechanicEdit(nextScene, updated, preset.Id == "PersistentPickup" ? "PresetCollectibleNext" : preset.Kind == "scripttrigger" ? "PresetScriptNext" : "PresetApplied");
         }
         catch (Exception error) when (error is InvalidOperationException or ArgumentException or InvalidDataException or IOException or UnauthorizedAccessException)
         { SetStatus(error.Message); }
@@ -229,11 +229,15 @@ public partial class MainWindow
             TriggerScriptSelection selection = new(0, null);
             if (source?.Document.Nodes?.Any(n => n is not null && n.NodeTypeId == GraphNodeTypes.TriggerEnter && SceneGraphDraft.ReadId(n, "entity_id") == entity.Id) != true)
             {
-                var chosen = await new TriggerScriptPickerWindow().ShowDialog<TriggerScriptSelection?>(this);
+                var keys = SceneSessionKeyCatalog.Collect(source?.Document, SceneHud.Read(scene), scene.Entities)
+                    .Select(k => k.Key).ToArray();
+                var chosen = await new TriggerScriptPickerWindow(CollectibleScriptSettings.SupportsEntity(entity), keys)
+                    .ShowDialog<TriggerScriptSelection?>(this);
                 if (chosen is null || !Current()) return;
                 selection = chosen;
             }
-            var window = new GraphEditorWindow(project, scene, source, catalog, entity.Id, selection.Recipe, interaction: selection.Interaction);
+            var window = new GraphEditorWindow(project, scene, source, catalog, entity.Id, selection.Recipe,
+                interaction: selection.Interaction, collectible: selection.Collectible);
             if (await window.ShowDialog<bool>(this)) SetStatus(EditorLocalization.Get("GraphSaved"));
         }
         catch (Exception error) { ReportError(EditorLocalization.Get("GraphEditor"), error); }

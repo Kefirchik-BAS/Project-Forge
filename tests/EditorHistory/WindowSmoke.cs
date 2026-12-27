@@ -7889,6 +7889,40 @@ public partial class MainWindow
         var package=GraphFunctionPackage.Capture(source.Document,f.Id);
         if(package.Functions.Length!=2||package.Nodes.Length!=7||package.Notes[gAdd]!="Сохранить пояснение")
             throw new Exception("Portable closure dependencies or notes");
+        // A portable local file contains the same dependency closure but no source project paths, global variables or scene state.
+        string portableFile=Path.Combine(root.FullName,"Мой узел"+GraphFunctionPackageFile.Extension);
+        await GraphFunctionPackageFile.SaveNewAsync(portableFile,package);
+        byte[] portableBytes=File.ReadAllBytes(portableFile);
+        var portablePackage=await GraphFunctionPackageFile.ReadAsync(portableFile);
+        if(portablePackage.RootId!=f.Id||portablePackage.Functions.Length!=2||portablePackage.Notes[gAdd]!="Сохранить пояснение"||
+            portablePackage.Root.Description!=package.Root.Description||
+            portablePackage.RunTest(new Dictionary<Guid,int>{{fIn,5}}).FunctionCalls[0].Outputs.Single().Value!=12)
+            throw new Exception("Portable file changed function closure, input/output or comments");
+        try{await GraphFunctionPackageFile.SaveNewAsync(portableFile,package);throw new Exception("Portable package overwrote original");}
+        catch(IOException){}
+        if(!portableBytes.SequenceEqual(File.ReadAllBytes(portableFile))||!ReferenceEquals(source.Document,documented))
+            throw new Exception("Portable file operation modified source");
+        static void RejectPackage(byte[] bytes)
+        {
+            try{GraphFunctionPackageFile.Parse(bytes);throw new Exception("Invalid portable node file accepted");}
+            catch(InvalidDataException){}
+            catch(GraphDiagnosticException){}
+            catch(System.Text.Json.JsonException){}
+        }
+        RejectPackage(GraphJson.Serialize(source.Document)); // Not a marked package, includes unrelated global state.
+        var raw=GraphJson.Parse(portableBytes);
+        var wrongMarker=raw with{Metadata=JsonSerializer.SerializeToElement(new Dictionary<string,object>{{"forge_function_root",f.Id},{"forge_function_version",2}})};
+        RejectPackage(GraphJson.Serialize(wrongMarker));
+        RejectPackage(GraphJson.Serialize(raw with{Variables=[new GraphVariable{Id=Guid.NewGuid(),Name="Outside",DataType="int32"}]}));
+        RejectPackage(new byte[GraphJson.MaxBytes+1]);
+        var fileTarget=SceneGraphDraft.Create("Portable other project",[]);
+        var fileBefore=fileTarget.Document;
+        Guid fileCall=fileTarget.ImportFunctionPackage(portablePackage,40,450,new GraphPosition{X=40,Y=1900});
+        if(fileTarget.LocalFunctions().Any(function=>function.Id==f.Id||function.Id==g.Id)||
+            fileTarget.Find(fileCall)?.NodeTypeId!=GraphNodeTypes.CallFunction||
+            GraphNodeNotes.Read(fileTarget.Document)?.Values.Single()!="Сохранить пояснение")
+            throw new Exception("Portable file import did not produce fresh identities/call and notes");
+        fileTarget.Undo(false);if(!ReferenceEquals(fileTarget.Document,fileBefore))throw new Exception("Portable file import was not atomic");
         var tested=package.RunTest(new Dictionary<Guid,int>{{fIn,5}});
         if(tested.FunctionCalls.Length!=2||tested.FunctionCalls[0].Outputs.Single().Value!=12||
             package.RunTest(new Dictionary<Guid,int>()).FunctionCalls[0].Outputs.Single().Value!=2||tested.Commands.Length!=0)
@@ -7950,6 +7984,9 @@ public partial class MainWindow
             Find<Button>(dialog,"GraphFunctionLibrary").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(130);
             var library=dialog.OwnedWindows.Single(w=>w.Name=="GraphFunctionLibraryDialog"&&w.IsVisible);
+            if(Find<Button>(library,"GraphFunctionFileOpen").Content?.ToString()!=EditorLocalization.Get("GraphFunctionFileOpen")||
+                Find<Button>(library,"GraphFunctionFileSave").Content?.ToString()!=EditorLocalization.Get("GraphFunctionFileSave"))
+                throw new Exception("Portable node file controls missing");
             Find<ComboBox>(library,"GraphFunctionLibrarySource").SelectedIndex=2;
             Find<Button>(library,"GraphFunctionLibraryLoad").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             for(int i=0;i<80&&Find<ComboBox>(library,"GraphFunctionLibraryPicker").Items.Count==0;i++)await Task.Delay(30);
@@ -12633,6 +12670,7 @@ public partial class MainWindow
         await VerifyInspectionPortalRepairAsync(root);
         await VerifyTriggerTimelineAsync(root);
         await VerifyInteractionScriptAsync(root);
+        await VerifyCollectibleRecipeAsync(root);
         await VerifyGraphTimelineAsync(root);
         await VerifyScriptTimelineAsync(root);
         await VerifyHudTextGraphAsync(root);
@@ -16620,6 +16658,35 @@ public partial class MainWindow
                 if (!sorted.Select(item => item.Id).SequenceEqual([player.Id, stationary.Id, animated.Id]) ||
                     !ReferenceEquals(depth.DrawOrder(sorted), sorted)) throw new Exception("Depth sort stable order/fast path");
             }
+            // The real runtime shares the same painter cache on F5 and standalone. A
+            // moving object in a mixed-layer frame must bind a new projection to the
+            // new live record without mutating the old projection or source order.
+            ForgeSceneEntity[] layered = [
+                (SceneSpritePresentation.Default with { RenderLayer = 3 }).Write(animated),
+                (SceneSpritePresentation.Default with { RenderLayer = -2 }).Write(player),
+                (SceneSpritePresentation.Default with { RenderLayer = 3 }).Write(stationary)];
+            using (var painting = EngineRuntimeService.StartScene(directory, layered, layered[1], 100, "WASD"))
+            {
+                var oldFrame = painting.CaptureSnapshot();
+                var oldOrder = painting.DrawOrder(oldFrame);
+                Guid[] painterIds = [player.Id, animated.Id, stationary.Id];
+                if (!oldOrder.Select(item => item.Id).SequenceEqual(painterIds) ||
+                    !ReferenceEquals(oldOrder, painting.DrawOrder(oldFrame)))
+                    throw new Exception("Runtime painter mixed-layer order");
+                painting.SetPaused(true);
+                painting.SetPreviewFocus(true);
+                painting.SetMovementKey(3, true);
+                painting.Step();
+                var newFrame = painting.CaptureSnapshot();
+                var newOrder = painting.DrawOrder(newFrame);
+                if (ReferenceEquals(oldFrame, newFrame) || ReferenceEquals(oldOrder, newOrder) ||
+                    !newOrder.Select(item => item.Id).SequenceEqual(painterIds) ||
+                    newOrder.First().Transform.PositionX <= oldOrder.First().Transform.PositionX ||
+                    oldOrder.First().Transform != ForgeTransform2D.Default ||
+                    !oldFrame.Select(item => item.Id).SequenceEqual(layered.Select(item => item.Id)) ||
+                    !ReferenceEquals(newOrder, painting.DrawOrder(newFrame)))
+                    throw new Exception("Runtime painter cache returned stale pose or changed previous frame");
+            }
             // Measure actual allocated managed bytes after warmup; no timing-sensitive CI threshold.
             // 257 crosses two complete native batches plus a one-row tail; paths alternate in every chunk.
             var crowd = Enumerable.Range(0, 257).Select(index =>
@@ -16698,11 +16765,81 @@ public partial class MainWindow
         finally { preview.Close(); File.Delete(deferredFile); }
     }
 
+    /// <summary>Software F5/Game.exe particles have their own bounded budget; native command reservation remains exact.</summary>
+    private static async Task VerifySoftwareParticleBudgetAsync(string directory)
+    {
+        const string asset = "Assets/Sprites/test.png";
+        const int distantObjects = 4096;
+        var camera = new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Camera" };
+        var sprite = ForgeSceneSprite2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Visible sprite" }, asset);
+        var emitters = Enumerable.Range(0, 4).Select(index => SceneParticleEmitter.Write(
+            ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = $"Emitter {index}" },
+                new ForgeTransform2D(index == 3 ? 4000 : index * 30, 0, 0, 1, 1)),
+            new ProjectForge.Gameplay.ParticleEmitterSettings(120, 240, 0, 0, 0, 0, 8, 0xFFA000))).ToArray();
+        var tiles = new SceneTileMap(32, [new TileCell(0, 0, asset), new TileCell(1, 0, asset, Layer: 2)]);
+        using var session = EngineRuntimeService.StartScene(directory, [camera, sprite, ..emitters], null, 100, "WASD", tileMap: tiles);
+        session.SetPaused(true);
+        // Four emitters each reach their bounded 128-particle capacity. A distant
+        // source exercises view clipping without requiring thousands of live ECS creations.
+        for (int tick = 0; tick < 64; tick++) session.Step();
+        var actual = session.CaptureSnapshot();
+        var before = session.CaptureParticles();
+        if (before.Length != ProjectForge.Gameplay.ParticleSimulation.ParticleLimit)
+            throw new Exception("Particle budget fixture did not fill simulation");
+        var crowd = Enumerable.Range(0, distantObjects).Select(index => new RuntimeEntitySnapshot(Guid.NewGuid(),
+            new ForgeTransform2D(-6000, index % 20 * 100, 0, 1, 1), null, $"Far {index}")).ToArray();
+        var frame = new RuntimeSnapshotFrame(actual.Concat(crowd).ToList());
+        var preview = new RuntimePreviewWindow(directory, session, new SceneCamera(camera.Id, 1));
+        try
+        {
+            preview.Show();
+            await Task.Delay(150);
+            preview.Render(frame);
+            var marker = preview.GetVisualDescendants().OfType<Border>().Single(item => Equals(item.Tag, sprite.Id));
+            var canvas = (Canvas)marker.Parent!;
+            var particleLayer = canvas.Children.OfType<ParticleCanvas>().SingleOrDefault();
+            var layers = canvas.Children.OfType<TileMapCanvas>().ToArray();
+            if (particleLayer?.Count != 384 || layers.Length != 2 || layers[0].Foreground || !layers[1].Foreground ||
+                canvas.Children.IndexOf(layers[0]) >= canvas.Children.IndexOf(marker) ||
+                canvas.Children.IndexOf(marker) >= canvas.Children.IndexOf(particleLayer) ||
+                canvas.Children.IndexOf(particleLayer) >= canvas.Children.IndexOf(layers[1]) ||
+                canvas.Children.OfType<Border>().Count(item => item.Tag is Guid) != 2)
+                throw new Exception("Visible software particles were lost to off-camera sprite commands or painter order changed");
+
+            // The native renderer still prioritizes its submitted sprite/tile/light slots.
+            // Test the same selection routine used by RenderSprites, independent of GPU availability.
+            var near = new Rect(-200, -200, 400, 400);
+            var entire = new Rect(-1000, -1000, 6000, 2000);
+            if (preview.NativeParticleCountForTest(near, 0) != 384 ||
+                preview.NativeParticleCountForTest(entire, 0) != 512 ||
+                preview.NativeParticleCountForTest(near, 4094) != 2 ||
+                preview.NativeParticleCountForTest(near, 4095) != 1 ||
+                preview.NativeParticleCountForTest(near, 4096) != 0 ||
+                preview.NativeParticleCountForTest(near, 4200) != 0)
+                throw new Exception("Native particle command reservation or viewport clipping changed");
+
+            var moved = new RuntimeSnapshotFrame(frame.Select(item => item.Id == camera.Id ? item with
+                { Transform = item.Transform with { PositionX = 4000 } } : item).ToList());
+            preview.Render(moved, 1);
+            if (preview.CameraCenter.X != 4000 ||
+                !ReferenceEquals(particleLayer, canvas.Children.OfType<ParticleCanvas>().Single()) || particleLayer.Count != 128)
+                throw new Exception("Software particle viewport did not follow camera or include the distant source");
+            preview.Render(frame, 1);
+            if (preview.CameraCenter.X != 0 || !ReferenceEquals(particleLayer, canvas.Children.OfType<ParticleCanvas>().Single()) ||
+                particleLayer.Count != 384 || !session.CaptureParticles().SequenceEqual(before) ||
+                session.CaptureSnapshot().Count != actual.Count)
+                throw new Exception("Software particle layer failed camera return or mutated the live world");
+            Console.WriteLine("Software particle budget: 4096 culled objects, 384 near/128 far, full 512 simulation, native reservation and painter order PASS");
+        }
+        finally { preview.Close(); }
+    }
+
     /// <summary>F5 reads the effective appearance while retaining the real native entity transform and camera center.</summary>
     private static async Task VerifySpritePresentationRuntimeAsync(string directory)
     {
         VerifyRuntimeSnapshotReuse(directory);
         await VerifySoftwareSpriteCullingAsync(directory);
+        await VerifySoftwareParticleBudgetAsync(directory);
         const string asset = "Assets/Sprites/test.png";
         var pose = new ForgeTransform2D(10, 20, 15, 1, 1);
         var appearance = new SceneSpritePresentation(50, 50, 0, 50);
@@ -16904,6 +17041,7 @@ public partial class MainWindow
             }
             CaptureEditorView("home");
             await VerifyProjectTemplateCatalogAsync();
+            await VerifyExportReadinessAsync(root);
             await VerifyInspectorTransformToolsAsync(root);
             await VerifyGroupTransformAsync(root);
             await VerifyGroupPivotAsync(root);

@@ -229,8 +229,9 @@ public sealed partial class ProjectService
                         {
                             ["entity_id"] = JsonSerializer.SerializeToElement(ids[node.Properties["entity_id"].GetGuid()])
                         }
-                    } : node).ToArray()
+                    } : node).Select(node => CollectibleScriptSettings.RemapFlagNode(node, ids)).ToArray()
             };
+            duplicate = CollectibleScriptSettings.RemapFlagBindings(duplicate, ids);
         }
         return await CreateSceneFileAsync(project, sceneName, duplicate, graphCopy);
     }

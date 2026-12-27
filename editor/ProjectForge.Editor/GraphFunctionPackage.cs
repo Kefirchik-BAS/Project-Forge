@@ -75,7 +75,10 @@ internal sealed record GraphFunctionPackage(Guid RootId,GraphFunction[] Function
         return instance.Start();
     }
 
-    private CompiledGraph CompileIsolated(IReadOnlyDictionary<Guid,int>? inputs)
+    private CompiledGraph CompileIsolated(IReadOnlyDictionary<Guid,int>? inputs)=>GraphCompiler.Compile(CreateIsolatedDocument(inputs));
+
+    /// <summary>Build a closed graph containing only the package and a synthetic Start → Call → End.</summary>
+    internal GraphDocument CreateIsolatedDocument(IReadOnlyDictionary<Guid,int>? inputs=null)
     {
         if(Functions.Length is <1 or >GraphFunction.MaxFunctions||Nodes.Length>GraphCompiler.MaxNodes-3||
            Connections.Length>GraphCompiler.MaxNodes*2-2||Nodes.Any(n=>!PortableNode(n.NodeTypeId)))
@@ -99,7 +102,7 @@ internal sealed record GraphFunctionPackage(Guid RootId,GraphFunction[] Function
                 EntryNodeId=entry.Id,EventTypeId=GraphNodeTypes.Start,Name="Start",PayloadParameters=[]}],
             Nodes=Nodes.Concat([entry,call,exit]).ToArray(),Connections=Connections.Concat([Link(entry,call),Link(call,exit)]).ToArray(),
             ExposedParameters=[]};
-        return GraphCompiler.Compile(test);
+        return test;
     }
 
     /// <summary>Remap declaration, parameter, node and edge IDs, local bindings and notes. Names are unique in the destination.</summary>

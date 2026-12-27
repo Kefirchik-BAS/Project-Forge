@@ -9,6 +9,7 @@
     <Compile Remove="AdventureCampaignSmoke.cs" />
     <Compile Remove="WindowSmoke.cs" />
     <Compile Remove="AdventureExportSmoke.cs" />
+    <Compile Remove="CollectibleScriptSmoke.cs" />
     <Compile Remove="SceneArchiveSmoke.cs" />
     <Compile Remove="GraphTransformSmoke.cs" />
     <Compile Remove="TileMapSmoke.cs" />
@@ -29,6 +30,7 @@
     <Compile Remove="Scene3DMeshSmoke.cs" />
     <Compile Remove="Lab3DSmoke.cs" />
     <Compile Remove="Physics3DLabSmoke.cs" />
+    <Compile Remove="GameExportReadinessSmoke.cs" />
     <ProjectReference Include="../../engine/managed/ProjectForge.VisualLogic/ProjectForge.VisualLogic.csproj" />
     <ProjectReference Include="../../engine/managed/ProjectForge.GameUI/ProjectForge.GameUI.csproj" />
     <ProjectReference Include="../../engine/managed/ProjectForge.Audio/ProjectForge.Audio.csproj" />
@@ -37,6 +39,7 @@
     <Compile Include="../../editor/ProjectForge.Editor/GridBrushStroke.cs" Link="GridBrushStroke.cs" />
     <Compile Include="../../editor/ProjectForge.Editor/SystemResourceSampler.cs" Link="SystemResourceSampler.cs" />
     <Compile Include="../../editor/ProjectForge.Editor/NvidiaResourceSampler.cs" Link="NvidiaResourceSampler.cs" />
+    <Compile Include="../../editor/ProjectForge.Editor/PreviewPainterOrder.cs" Link="PreviewPainterOrder.cs" />
     <Compile Include="../../editor/ProjectForge.Editor/PreviewMetrics.cs" Link="PreviewMetrics.cs" />
     <Compile Include="../../editor/ProjectForge.Editor/PreviewFrameProfiler.cs" Link="PreviewFrameProfiler.cs" />
     <Compile Include="../../editor/ProjectForge.Editor/EditHistory.cs" Link="EditHistory.cs" />

@@ -1,0 +1,267 @@
+using ProjectForge.VisualLogic;
+
+namespace ProjectForge.Editor;
+
+/// <summary>One actionable export blocker, with a project-relative or package-relative location only.</summary>
+internal sealed record GameExportIssue(string Code, string Location, string Explanation, bool ProjectIssue);
+
+/// <summary>Scene identity for the export chooser; selecting it cannot change the project's authored start scene.</summary>
+internal sealed record GameExportSceneChoice(Guid Id, string Name, string File, bool Default, bool Active);
+
+/// <summary>Bounded read-only preflight report. A failed stage cannot masquerade as a complete check.</summary>
+internal sealed record GameExportReadiness(GameExportSceneChoice[] Scenes, int? Sprites, int? Meshes, int? Audio,
+    GameExportIssue[] Issues, int IssueCount)
+{
+    internal bool CanExport => Scenes.Length > 0 && Sprites.HasValue && Meshes.HasValue && Audio.HasValue && IssueCount == 0;
+    internal bool HasProjectIssues { get; init; }
+}
+
+public sealed partial class ProjectService
+{
+    private const int GameExportIssueLimit = 200;
+    private const int GameRuntimeEntryLimit = 4096;
+    private const long GameRuntimeManifestBytes = 2L * 1024 * 1024;
+
+    /// <summary>Validate the same scene snapshot used by the exporter; no directory or file is created.</summary>
+    internal static async Task<GameExportReadiness> InspectGameExportAsync(string root, ForgeProjectManifest project,
+        ForgeSceneManifest active, bool windowsPackage, CancellationToken cancellation = default)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        var issues = new List<GameExportIssue>();
+        int issueCount = 0;
+        bool projectIssues = false;
+        int? sprites = null, meshes = null, audio = null;
+        GameExportSceneChoice[] scenes = [];
+        void Issue(string code, string location, string explanation, bool projectIssue)
+        {
+            issueCount++;
+            projectIssues |= projectIssue;
+            if (issues.Count < GameExportIssueLimit)
+                issues.Add(new(code, location, explanation, projectIssue));
+        }
+        bool CheckFile(string trustedRoot, string path, string location, bool inProject)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            try
+            {
+                var file = ResolveGameFile(trustedRoot, path);
+                // Open read-only, no full file copy. This verifies readability as well as existence and path safety.
+                using var input = File.OpenRead(file);
+                return true;
+            }
+            catch (Exception error) when (IsInspectionInputError(error))
+            {
+                Issue(inProject ? "EXPORT_ASSET_MISSING" : "EXPORT_RUNTIME_FILE", location,
+                    inProject ? "InspectSpriteMissing" : "ExportReadinessRuntimeFile", inProject);
+                return false;
+            }
+        }
+
+        // Even a missing editor package does not hide independent project diagnostics.
+        if (!windowsPackage)
+            Issue("EXPORT_WINDOWS_PACKAGE", "Engine/", "ExportRequiresWindows", false);
+        else
+        {
+            CheckFile(root, "Project Forge.exe", "Project Forge.exe", false);
+            CheckFile(root, "Engine/forge_abi.dll", "Engine/forge_abi.dll", false);
+            foreach (var marker in new[] { "box2d.txt", "jolt.txt" })
+                if (File.Exists(Path.Combine(root, marker))) CheckFile(root, marker, marker, false);
+            if (CheckFile(root, "Engine/runtime-files.txt", "Engine/runtime-files.txt", false))
+            {
+                try
+                {
+                    foreach (var entry in ReadGameRuntimeFiles(root))
+                        CheckFile(Path.Combine(root, "Editor"), entry, "Editor/" + entry, false);
+                }
+                catch (Exception error) when (IsInspectionInputError(error))
+                { Issue("EXPORT_RUNTIME_MANIFEST", "Engine/runtime-files.txt", "ExportReadinessRuntimeManifest", false); }
+            }
+        }
+
+        ForgeSceneManifest[]? catalog = null;
+        string directory = Path.GetDirectoryName(Path.GetFullPath(project.ProjectFilePath))!;
+        try
+        {
+            catalog = await new ProjectService().LoadSceneCatalogAsync(project, active).ConfigureAwait(false);
+            cancellation.ThrowIfCancellationRequested();
+            scenes = catalog.Select(level => new GameExportSceneChoice(level.SceneId, level.Name,
+                Path.GetFileName(level.SceneFilePath), level.SceneId == project.DefaultScene, level.SceneId == active.SceneId)).ToArray();
+        }
+        catch (Exception error) when (IsInspectionInputError(error))
+        { Issue("EXPORT_SCENES", "Scenes/", "ExportReadinessScenes", true); }
+
+        if (catalog is not null)
+        {
+            try { ValidateSceneTransitions(catalog); }
+            catch (Exception error) when (IsInspectionInputError(error))
+            { Issue("EXPORT_PORTALS", "Scenes/", "InspectPortalTarget", true); }
+
+            if (windowsPackage)
+                foreach (var key in GamePhysicsBlockers(root, catalog))
+                    Issue("EXPORT_PHYSICS", "Engine/", key, false);
+
+            // Unlike full Project Inspection, this checks only resources copied by the exporter.
+            // Prefabs, archives, unused library files and brush sources are authoring data, not game blockers.
+            try
+            {
+                var spritePaths = GameSpritePaths(catalog);
+                sprites = spritePaths.Length;
+                foreach (var asset in spritePaths)
+                {
+                    cancellation.ThrowIfCancellationRequested();
+                    if (!ForgeSceneSprite2D.IsValidAssetPath(asset))
+                        Issue("EXPORT_SPRITE_PATH", asset, "InspectSpriteMissing", true);
+                    else
+                        CheckFile(directory, asset, asset, true);
+                }
+                meshes = GameMeshPaths(catalog).Length;
+            }
+            catch (Exception error) when (IsInspectionInputError(error))
+            { Issue("EXPORT_ASSET_CATALOG", "Assets/", "ExportReadinessAssets", true); }
+
+            Dictionary<Guid, SceneGraphAsset>? graphs = null;
+            try
+            {
+                // This existing validator also checks HUD images, tile/atlas regions, mesh budgets,
+                // unique graph identities, graph bindings and per-scene WAV resources.
+                cancellation.ThrowIfCancellationRequested();
+                graphs = await LoadSceneGraphsAsync(project, catalog).ConfigureAwait(false);
+                cancellation.ThrowIfCancellationRequested();
+            }
+            catch (GraphDiagnosticException error)
+            {
+                Issue(error.Code, "Scripts/Logic/ · " + error.GraphId.ToString("D") +
+                    (error.NodeId is Guid node ? " · " + node.ToString("D") : ""), GraphExplanation(error.Code), true);
+            }
+            catch (Exception error) when (IsInspectionInputError(error))
+            { Issue("EXPORT_SCENE_CONTENT", "Scenes/ · Assets/ · Scripts/Logic/", "ExportReadinessContent", true); }
+
+            if (graphs is not null)
+            {
+                try
+                {
+                    var paths = GameAudioPaths(project, catalog, graphs);
+                    audio = paths.Length;
+                    long total = 0;
+                    foreach (var path in paths)
+                    {
+                        cancellation.ThrowIfCancellationRequested();
+                        using var input = ProjectAudioAssets.OpenGraphClip(directory, path);
+                        CheckGameAudioLength(input.Length, ref total);
+                    }
+                }
+                catch (Exception error) when (IsInspectionInputError(error))
+                { Issue("EXPORT_AUDIO_CATALOG", "Assets/Audio/", "ExportReadinessAudio", true); }
+            }
+        }
+        cancellation.ThrowIfCancellationRequested();
+        return new(scenes, sprites, meshes, audio, issues.ToArray(), issueCount) { HasProjectIssues = projectIssues };
+    }
+
+    /// <summary>Resolve a canonical regular file through a trusted, non-redirected root without creating paths.</summary>
+    private static string ResolveGameFile(string root, string relative)
+    {
+        var path = Path.GetFullPath(root);
+        if ((File.GetAttributes(path) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != FileAttributes.Directory)
+            throw new InvalidDataException("Unsafe export root.");
+        var segments = relative.Replace('\\', '/').Split('/');
+        for (int i = 0; i < segments.Length; i++)
+        {
+            var segment = segments[i];
+            if (segment is "" or "." or ".." || segment.Contains(':') ||
+                segment.TrimEnd(' ', '.') != segment || segment.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+                throw new InvalidDataException(relative);
+            path = Path.Combine(path, segment);
+            var expected = i + 1 == segments.Length ? (FileAttributes)0 : FileAttributes.Directory;
+            if ((File.GetAttributes(path) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != expected)
+                throw new InvalidDataException(relative);
+        }
+        return path;
+    }
+
+    /// <summary>Read the bounded published runtime-file manifest once, rejecting duplicate output paths.</summary>
+    private static string[] ReadGameRuntimeFiles(string root)
+    {
+        string path = ResolveGameFile(root, "Engine/runtime-files.txt");
+        using var stream = File.OpenRead(path);
+        long length = stream.Length;
+        if (length > GameRuntimeManifestBytes) throw new InvalidDataException("Runtime manifest size limit exceeded.");
+        var bytes = new byte[checked((int)length)];
+        stream.ReadExactly(bytes);
+        if (stream.ReadByte() != -1) throw new InvalidDataException("Runtime manifest changed while being read.");
+        using var snapshot = new MemoryStream(bytes, writable: false);
+        using var text = new StreamReader(snapshot);
+        var entries = new List<string>();
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        while (text.ReadLine() is { } line)
+        {
+            if (entries.Count >= GameRuntimeEntryLimit || !names.Add(line.Replace('\\', '/')))
+                throw new InvalidDataException("Duplicate or oversized runtime manifest.");
+            entries.Add(line);
+        }
+        return entries.ToArray();
+    }
+
+    /// <summary>Use the actual enabled authoring state and installed solver features for both preflight and export.</summary>
+    private static IEnumerable<string> GamePhysicsBlockers(string root, ForgeSceneManifest[] catalog)
+    {
+        if (!File.Exists(Path.Combine(root, "box2d.txt")) &&
+            catalog.SelectMany(level => level.Entities).Any(e => e.Enabled &&
+                SceneBox2D.Read(e) is { Dynamic: true } or { Moving: true } or { OneWay: true }))
+            yield return "PhysicsBuildRequired";
+        if (!File.Exists(Path.Combine(root, "jolt.txt")) &&
+            catalog.SelectMany(ScenePrimitives3D.Read).Any(p => p.Enabled && p.Body.HasValue))
+            yield return "Scene3DPhysicsUnavailable";
+        if (catalog.SelectMany(ScenePrimitives3D.Read).Any(p => p.Enabled && p.Body is { HasMotionExtension: true }) &&
+            EngineRuntimeService.QueryNativeAbiMinor() < 18)
+            yield return "Scene3DPhysicsMotionUnavailable";
+    }
+
+    /// <summary>All copied sprite sources, including animation, disabled entities, HUD and TileMap.</summary>
+    private static string[] GameSpritePaths(ForgeSceneManifest[] catalog)
+    {
+        var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entity in catalog.SelectMany(level => level.Entities))
+        {
+            if (ForgeSceneSprite2D.ReadAssetPath(entity) is { } sprite) paths.Add(sprite.Replace('\\', '/'));
+            paths.UnionWith(SceneAnimationLibrary.AllFrames(entity));
+        }
+        foreach (var level in catalog)
+        {
+            paths.UnionWith(SceneHud.Read(level).Images.Select(image => image.AssetPath));
+            paths.UnionWith(SceneTileMap.Read(level).Assets);
+        }
+        return paths.Order(StringComparer.Ordinal).ToArray();
+    }
+
+    /// <summary>Exact referenced OBJ paths; case-ambiguous output names are never copied together.</summary>
+    private static string[] GameMeshPaths(ForgeSceneManifest[] catalog)
+    {
+        var paths = catalog.SelectMany(ScenePrimitives3D.Read).Select(p => p.AssetPath).OfType<string>()
+            .Distinct(StringComparer.Ordinal).ToArray();
+        if (paths.Distinct(StringComparer.OrdinalIgnoreCase).Count() != paths.Length)
+            throw new InvalidDataException("Ambiguous mesh asset paths.");
+        return paths;
+    }
+
+    /// <summary>Only graph-indicated local WAV assets, including material sounds for explicit target entities.</summary>
+    private static string[] GameAudioPaths(ForgeProjectManifest project, ForgeSceneManifest[] catalog,
+        IReadOnlyDictionary<Guid, SceneGraphAsset> graphs)
+    {
+        var paths = catalog.SelectMany(level => graphs.TryGetValue(level.SceneId, out var graph)
+            ? ProjectAudioAssets.GraphClipPaths(graph.Compiled,
+                SceneMaterials.AudioVoices(level.Entities, project.Materials, graph.Compiled).Values.Select(v => v.AssetPath))
+            : []).Distinct(StringComparer.Ordinal).ToArray();
+        if (paths.Distinct(StringComparer.OrdinalIgnoreCase).Count() != paths.Length || paths.Length > ProjectAudioAssets.MaxFiles)
+            throw new InvalidDataException("Ambiguous or oversized exported audio catalog.");
+        return paths;
+    }
+
+    /// <summary>Cross-scene WAV file size limits also apply when the source changes after preflight.</summary>
+    private static void CheckGameAudioLength(long bytes, ref long total)
+    {
+        if (bytes is <= 0 or > ProjectForge.Audio.WaveClip.MaxFileBytes ||
+            (total += bytes) > ProjectAudioAssets.MaxLibraryBytes)
+            throw new InvalidDataException("Export audio size limit exceeded.");
+    }
+}

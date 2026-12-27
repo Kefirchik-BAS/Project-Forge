@@ -18,6 +18,7 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
         new("PlatformPlayer", "Gameplay", "playerbody", 180, 6),
         new("Pickup", "Gameplay", "trigger", 1),
         new("Loot", "Gameplay", "scripttrigger", 1),
+        new("PersistentPickup", "Gameplay", "scripttrigger", 0),
         new("Level", "Gameplay", "scripttrigger", 0),
         new("Interact", "Gameplay", "scripttrigger", 0),
         new("TriggerBounds", "Gameplay", "triggerbounds", 64, 48),
@@ -147,6 +148,8 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
         if (locked) return "PresetLocked";
         var player = ScenePlayer.Read(scene);
         var box = SceneBox2D.Read(entity);
+        if (Id == "PersistentPickup" && !CollectibleScriptSettings.SupportsEntity(entity, allowMissingCollider: true))
+            return "ScriptCollectibleIneligible";
         if (Kind is "trigger" or "scripttrigger" or "portal" && (player.Id == entity.Id || box is { Dynamic: true }))
             return "PresetTriggerConflict";
         if (Kind is "trigger" or "scripttrigger" or "portal" && box is { } existingBox &&
