@@ -190,6 +190,12 @@ public partial class MainWindow : Window
             } : null;
             if (_currentProject is null && ProjectTemplateChoice.SelectedIndex > 0 && !lab3D && !physicsLab3D && !rayLab3D && !sphereLab3D && !contactLab3D && !persistentContactLab3D && !collisionFilterLab3D && !sensorLab3D && !characterLab3D && !graphDecor3D && template is null)
                 throw new IOException(EditorLocalization.Get("TemplateUnavailable"));
+            DialogueLabCopy? dialogueCopy = null;
+            if (dialogueLab)
+            {
+                dialogueCopy = await new DialogueLabCopyWindow(DialogueLabCopy.Default()).ShowDialog<DialogueLabCopy?>(this);
+                if (dialogueCopy is null) return; // Closing the draft never creates any project files.
+            }
             var project = await SwitchAsync(() => sensorLab3D
                 ? _projectService.Create3DSensorLabAsync(parent.Path.LocalPath,projectName)
                 : collisionFilterLab3D
@@ -212,7 +218,7 @@ public partial class MainWindow : Window
                 ? _projectService.Create3DLabAsync(parent.Path.LocalPath, projectName)
                 : template is null
                 ? _projectService.CreateAsync(parent.Path.LocalPath, projectName)
-                : _projectService.CreateFromTemplateAsync(parent.Path.LocalPath, projectName, template, cameraExample, decorExample, contactExample, rayExample, areaExample, jointExample, motionExample, graphDecorExample, tileMapExample, particleExample, gardenExample, nightGardenExample, animationLab, routeLab, dialogueLab));
+                : _projectService.CreateFromTemplateAsync(parent.Path.LocalPath, projectName, template, cameraExample, decorExample, contactExample, rayExample, areaExample, jointExample, motionExample, graphDecorExample, tileMapExample, particleExample, gardenExample, nightGardenExample, animationLab, routeLab, dialogueLab, dialogueCopy));
             if (project is null) return;
             _recentProjects.Add(project.Name, project.ProjectFilePath);
             RefreshRecentProjects();

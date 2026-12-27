@@ -6,26 +6,28 @@ namespace ProjectForge.Editor;
 public sealed partial class ProjectService
 {
     /// <summary>Creates a small branching conversation using only authored HUD, sprites and visual logic.</summary>
-    private async Task BuildDialogueLabAsync(ForgeProjectManifest project)
+    private async Task BuildDialogueLabAsync(ForgeProjectManifest project, DialogueLabCopy? copy)
     {
+        // Both initial authored HUD and runtime graph nodes resolve the same validated draft.
+        string L(string key) => copy?.Resolve(key) ?? EditorLocalization.Get(key);
         var scene = await LoadMainSceneAsync(project);
         // Original bundled sprites are reused; the three actors have no gameplay colliders or scripts.
         ForgeSceneEntity Sprite(string label, string asset, double x, double y, double scale, int tint = 0xFFFFFF) =>
             new SceneSpritePresentation(100, 100, 100, TintRgb: tint).Write(ForgeSceneSprite2D.Write(
-                ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = EditorLocalization.Get(label) },
+                ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = L(label) },
                     new ForgeTransform2D(x, y, 0, scale, scale)), asset));
         var guide = Sprite("DialogueLabGuide", "Assets/Sprites/robot-01.png", 0, -50, 2.8);
         var crystal = Sprite("DialogueLabCrystal", "Assets/Sprites/crystal.png", -145, -35, 2.2, 0x86F5C4);
         var beacon = Sprite("DialogueLabBeacon", "Assets/Sprites/beacon.png", 145, -35, 2.2, 0xFFD58D);
         HudText Text(string key, HudAnchor anchor, double x, double y, double width, double height, double font, string color) =>
-            new() { Id = Guid.NewGuid(), Text = EditorLocalization.Get(key), Anchor = anchor,
+            new() { Id = Guid.NewGuid(), Text = L(key), Anchor = anchor,
                 OffsetX = x, OffsetY = y, Width = width, Height = height, FontSize = font, Color = color };
         HudButton Button(string key, HudAnchor anchor, double x, double y, double width, string background) =>
-            new() { Id = Guid.NewGuid(), Text = EditorLocalization.Get(key), Anchor = anchor,
+            new() { Id = Guid.NewGuid(), Text = L(key), Anchor = anchor,
                 OffsetX = x, OffsetY = y, Width = width, Height = 50, FontSize = 21, Color = "#FFFFFF", Background = background };
         var title = Text("TemplateDialogueLab", HudAnchor.TopLeft, 24, 16, 620, 48, 30, "#85F4DB");
-        var speaker = Text("DialogueLabGuide", HudAnchor.BottomLeft, 24, 166, 900, 38, 24, "#85F4DB");
-        var caption = Text("DialogueLabWelcome", HudAnchor.BottomLeft, 24, 86, 912, 80, 24, "#F2F6FB");
+        var speaker = Text("DialogueLabGuide", HudAnchor.BottomLeft, 24, copy is null ? 166 : 186, 900, 38, 24, "#85F4DB");
+        var caption = Text("DialogueLabWelcome", HudAnchor.BottomLeft, 24, 86, 912, copy is null ? 80 : 100, 24, "#F2F6FB");
         var garden = Button("DialogueLabChooseCrystal", HudAnchor.BottomLeft, 24, 24, 264, "#256E6A");
         var tower = Button("DialogueLabChooseBeacon", HudAnchor.BottomLeft, 302, 24, 264, "#805B2C");
         var next = Button("DialogueLabNext", HudAnchor.BottomLeft, 580, 24, 336, "#456888");
@@ -49,9 +51,9 @@ public sealed partial class ProjectService
         {
             for (int i = 1; i < nodes.Length; i++) draft.Connect(nodes[i - 1], "out", nodes[i]);
         }
-        Guid SetText(string key, double x, double y) => Node(GraphNodeTypes.SetHudText, x, y, caption.Id, text: EditorLocalization.Get(key));
+        Guid SetText(string key, double x, double y) => Node(GraphNodeTypes.SetHudText, x, y, caption.Id, text: L(key));
         Guid Enabled(HudButton button, bool enabled, double x, double y) => Node(GraphNodeTypes.SetHudButtonEnabled, x, y, button.Id, visible: enabled);
-        Guid ButtonText(HudButton button, string key, double x, double y) => Node(GraphNodeTypes.SetHudButtonText, x, y, button.Id, text: EditorLocalization.Get(key));
+        Guid ButtonText(HudButton button, string key, double x, double y) => Node(GraphNodeTypes.SetHudButtonText, x, y, button.Id, text: L(key));
         Guid SpriteVisible(ForgeSceneEntity sprite, bool visible, double x, double y) => Node(GraphNodeTypes.SetVisible, x, y, sprite.Id, visible: visible);
         Guid State(int value, double x, double y) => Node(GraphNodeTypes.SetInt, x, y, state, value);
         Guid Guard(int value, double x, double y) => Node(GraphNodeTypes.BranchIntEq, x, y, state, value);
@@ -114,6 +116,6 @@ public sealed partial class ProjectService
         await SaveSceneAsync(project, scene);
         await SaveSceneGraphAsync(project, scene, draft.Document, null);
         await File.WriteAllTextAsync(Path.Combine(Path.GetDirectoryName(project.ProjectFilePath)!, "README.md"),
-            "# " + scene.Name + "\n\n" + EditorLocalization.Get("DialogueLabInstructions") + "\n");
+            "# " + scene.Name + "\n\n" + EditorLocalization.Get(copy is null ? "DialogueLabInstructions" : "DialogueCopyInstructions") + "\n");
     }
 }
