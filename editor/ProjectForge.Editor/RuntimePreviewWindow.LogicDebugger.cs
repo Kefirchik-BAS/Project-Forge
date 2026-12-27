@@ -64,6 +64,7 @@ internal sealed partial class RuntimePreviewWindow
         _logicBreakpointControls.Children.Add(_logicBreakpointClear);
         _logicBreakpointControls.Children.Add(_logicBreakpointStatus);
         content.Children.Add(_logicBreakpointControls);
+        BuildSessionDebugger(content);
         content.Children.Add(_logicDebugText);
         _logicDebugPanel.Content = new Border
         {
@@ -229,15 +230,19 @@ internal sealed partial class RuntimePreviewWindow
             : EditorLocalization.Get(entry.Snapshot.EventType));
 
     /// <summary>Updates only on a changed event/history or explicit selection, never modifying the running graph.</summary>
-    private void RefreshLogicDebugger(bool force = false, bool rebuildChoices = true)
+    private void RefreshLogicDebugger(bool force = false, bool rebuildChoices = true, bool forceSession = false)
     {
-        _logicDebugButton.IsVisible = !_gameMode && (_runtimeService.HasLogicGraph || _runtimeService.SessionState.Count != 0);
+        _logicDebugButton.IsVisible = !_gameMode && (_runtimeService.HasLogicGraph || _runtimeService.SessionState.Count != 0 || _sessionKeyCatalog.Count != 0);
         if (!_logicDebugButton.IsVisible) { _logicDebugPanel.IsVisible = false; return; }
         _logicDebugButton.Content = EditorLocalization.Get(_logicDebugPanel.IsVisible ? "GraphDebugHide" : "GraphDebugShow");
         if (!_logicDebugPanel.IsVisible) return;
         bool historyChanged = _shownHistoryRevision != _runtimeService.LogicHistoryRevision ||
             !ReferenceEquals(_shownBreakpointHit, _runtimeService.LastLogicBreakpointHit);
-        if (!force && _shownLogicRevision == _runtimeService.LogicRevision && !historyChanged) return;
+        if (!force && _shownLogicRevision == _runtimeService.LogicRevision && !historyChanged)
+        {
+            RefreshSessionDebugger(forceSession);
+            return;
+        }
         // Don't replace a list under the pointer while a live timer is recording.
         if (rebuildChoices && (force || historyChanged) && !_logicHistoryPicker.IsDropDownOpen)
             RefreshLogicHistoryChoices();
@@ -246,7 +251,7 @@ internal sealed partial class RuntimePreviewWindow
         var choice = _logicHistoryPicker.SelectedItem as HistoryChoice;
         var selected = choice?.Entry;
         var snapshot = selected?.Snapshot ?? _runtimeService.InspectLogic();
-        var session = selected?.Session ?? _runtimeService.SessionState.Inspect();
+
         var text = new StringBuilder();
         if (selected is not null)
         {
@@ -269,9 +274,6 @@ internal sealed partial class RuntimePreviewWindow
             foreach (var variable in snapshot.Variables)
                 text.Append(variable.Name).Append(" = ").AppendLine(variable.Value.ToString(System.Globalization.CultureInfo.CurrentCulture));
         }
-        text.Append(EditorLocalization.Get("GraphSessionVariables")).Append(" (").Append(session.Length).AppendLine("):");
-        foreach (var pair in session)
-            text.Append(pair.Key).Append(" = ").AppendLine(pair.Value.ToString(System.Globalization.CultureInfo.CurrentCulture));
         if (snapshot is not null)
         {
             if (snapshot.FunctionCalls.Length != 0 || _runtimeService.LogicFunctionTraceEnabled)
@@ -296,5 +298,7 @@ internal sealed partial class RuntimePreviewWindow
                 text.Append(GraphEditorWindow.NodeLabel(node.Type)).Append(" · ").AppendLine(node.Id.ToString("D"));
         }
         _logicDebugText.Text = text.ToString();
+        // A history selection needs an immediate detached view; ordinary events do not bypass the live throttle.
+        RefreshSessionDebugger(force||forceSession);
     }
 }
