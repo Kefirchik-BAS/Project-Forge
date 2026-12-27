@@ -28,9 +28,10 @@ public sealed partial class ProjectService
         var stop=Button("SessionLabStop",424,"#456888");
         var reset=Button("SessionLabResetAngle",624,"#695B89");
         scene=SceneHud.Write(scene,new HudDocument {Version=1,Texts=[],Buttons=[forward,backward,stop,reset]});
-        var graph=SceneGraphDraft.Create(scene.Name,[],sceneEntities:GraphEntities(scene),sceneButtons:GraphButtons(scene),behaviourSignals:GraphBehaviourSignals(scene));
+        var graph=SceneGraphDraft.Create(scene.Name,[],sceneEntities:GraphEntities(scene),sceneButtons:GraphButtons(scene),behaviourKinds:GraphBehaviourKinds(scene));
         var angle=graph.AddVariable("MeasuredAngle",0);
-        var acknowledged=graph.AddVariable("AcknowledgedAngle",-999);
+        var acknowledged=graph.AddVariable("AcknowledgedAngle",0);
+        var effectiveSpeed=graph.AddVariable("EffectiveSpeed",0);
         Guid Node(string type,double x,double y,string text="",Guid? target=null,int value=0)
         {
             var id=graph.AddNode(type,x,y);
@@ -48,21 +49,25 @@ public sealed partial class ProjectService
         graph.Move(message,840,40);
         graph.Move(graph.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.End).Id,1120,40);
         Link(start,initial,initialAngle,message);
-        void Command(HudButton button,string key,int value,double y)
+        void Command(HudButton button,string key,int value,double y,bool viaCSharp=false)
         {
-            var set=Node(GraphNodeTypes.CommandSessionInt,300,y+80,speedKey,value:value);
+            var set=viaCSharp?Node(GraphNodeTypes.SendBehaviourInt,300,y+80,GraphNodeTypes.RotationSetSpeedSignal,rotor.Id,value):
+                Node(GraphNodeTypes.CommandSessionInt,300,y+80,speedKey,value:value);
             Link(Node(GraphNodeTypes.KeyDown,20,y,key),set);
             Link(Node(GraphNodeTypes.UiClick,20,y+165,target:button.Id),set);
             Link(set,Node(GraphNodeTypes.End,580,y+80));
         }
-        Command(forward,"1",90,280);Command(backward,"2",-90,630);Command(stop,"3",0,980);
+        Command(forward,"1",90,280);Command(backward,"2",-90,630,viaCSharp:true);Command(stop,"3",0,980);
         var resetAngle=Node(GraphNodeTypes.SendBehaviourInt,300,1410,target:rotor.Id,value:0);
         Link(Node(GraphNodeTypes.KeyDown,20,1330,"4"),resetAngle);
         Link(Node(GraphNodeTypes.UiClick,20,1495,target:reset.Id),resetAngle);
         Link(resetAngle,Node(GraphNodeTypes.End,580,1410));
         var callback=graph.AddNode(GraphNodeTypes.BehaviourIntEvent,20,1900);
-        graph.SetProperties(callback,"",rotor.Id,0,otherEntity:acknowledged);
+        graph.SetProperties(callback,GraphNodeTypes.RotationAngleSetEvent,rotor.Id,0,otherEntity:acknowledged);
         Link(callback,Node(GraphNodeTypes.End,300,1900));
+        var speedCallback=graph.AddNode(GraphNodeTypes.BehaviourIntEvent,20,2120);
+        graph.SetProperties(speedCallback,GraphNodeTypes.RotationSpeedChangedEvent,rotor.Id,0,otherEntity:effectiveSpeed);
+        Link(speedCallback,Node(GraphNodeTypes.End,300,2120));
         var timer=Node(GraphNodeTypes.Timer,20,1680,value:1);
         Link(timer,Node(GraphNodeTypes.LoadSessionInt,300,1680,angleKey,angle),Node(GraphNodeTypes.End,580,1680));
         scene=SceneHud.Write(scene,new HudDocument {Version=1,Buttons=[forward,backward,stop,reset],Texts=[
@@ -73,6 +78,8 @@ public sealed partial class ProjectService
                 {Binding=new HudBinding{Source=HudValueSource.GraphInt,VariableId=angle}},
             Text("SessionLabAcknowledged",24,156,580,23,"#B7A8F5") with
                 {Binding=new HudBinding{Source=HudValueSource.GraphInt,VariableId=acknowledged}},
+            Text("SessionLabSpeedObserved",24,200,580,23,"#B7A8F5") with
+                {Binding=new HudBinding{Source=HudValueSource.GraphInt,VariableId=effectiveSpeed}},
             Text("SessionLabHint",24,24,890,19,"#F2F6FB") with {Anchor=HudAnchor.BottomLeft,OffsetY=88,Height=70}
         ]});
         await SaveSceneAsync(project,scene);

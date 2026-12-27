@@ -39,7 +39,7 @@ internal static class SceneSessionKeyCatalog
         foreach (var entity in entities)
             if (SceneDecorBehaviour.Read(entity) is { Mode:"session_rotate" } behaviour)
             {
-                Add(behaviour.SpeedKey, u => u with { BehaviourReads=u.BehaviourReads+1 });
+                Add(behaviour.SpeedKey, u => u with { BehaviourReads=u.BehaviourReads+1,BehaviourWrites=u.BehaviourWrites+1 });
                 Add(behaviour.AngleKey, u => u with { BehaviourWrites=u.BehaviourWrites+1 });
             }
         return keys.Values.OrderBy(u=>u.Key,StringComparer.Ordinal).ToArray();

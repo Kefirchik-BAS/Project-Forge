@@ -1,5 +1,7 @@
 using System.Text.Json;
 
+using ProjectForge.GameSdk;
+
 namespace ProjectForge.VisualLogic;
 
 /// <summary>Stable error identifiers with source graph/node context for editor diagnostics.</summary>
@@ -303,9 +305,11 @@ public static class GraphNodeTypes
     public const string LoadSessionInt = "forge.session.load_int";
     /// <summary>One typed signal to an explicitly supported authored C# behaviour.</summary>
     public const string SendBehaviourInt = "forge.csharp.signal_int";
-    public const string RotationSetAngleSignal = "rotation.set_angle";
+    public const string RotationSetAngleSignal = GraphIntEndpointCatalog.RotationSetAngle;
+    public const string RotationSetSpeedSignal = GraphIntEndpointCatalog.RotationSetSpeed;
     public const string BehaviourIntEvent = "forge.event.csharp_int";
-    public const string RotationAngleSetEvent = "rotation.angle_set";
+    public const string RotationAngleSetEvent = GraphIntEndpointCatalog.RotationAngleSet;
+    public const string RotationSpeedChangedEvent = GraphIntEndpointCatalog.RotationSpeedChanged;
 
     public const string CommandSessionInt = "forge.session.command_int";
     public const string BranchSessionInt = "forge.session.compare_int";
@@ -409,7 +413,7 @@ public sealed class CompiledGraph
     internal int MovementStop { get; }
     internal Dictionary<(Guid Entity, Guid Clip), int> AnimationCompletionEntries { get; }
     internal Dictionary<(Guid Entity, Guid Marker), int> AnimationMarkerEntries { get; }
-    internal Dictionary<Guid,int> BehaviourEventEntries {get;}
+    internal Dictionary<(Guid Source,string Name),int> BehaviourEventEntries {get;}
     internal Dictionary<Guid, int> TriggerEntries { get; }
     internal Dictionary<Guid, int> TriggerExits { get; }
     internal Dictionary<GraphContactPair, int> ContactEntries { get; }
@@ -426,7 +430,7 @@ public sealed class CompiledGraph
         Dictionary<GraphContactPair, int> contactEntries, Dictionary<GraphContactPair, int> contactExits,
         Dictionary<GraphContactPair, int> contactEntries3D, Dictionary<GraphContactPair, int> contactExits3D,
         Dictionary<Guid, string> variableNames, Dictionary<Guid, string> nodeTypes, TimerEntry[] timers,
-        Dictionary<string, int> keyDowns, Dictionary<string, int> keyUps, Dictionary<Guid, int> uiClicks, int movementStart, int movementStop, Dictionary<(Guid Entity, Guid Clip), int> animationCompletions, Dictionary<(Guid Entity, Guid Marker), int> animationMarkers,Dictionary<Guid,int> behaviourEvents)
+        Dictionary<string, int> keyDowns, Dictionary<string, int> keyUps, Dictionary<Guid, int> uiClicks, int movementStart, int movementStop, Dictionary<(Guid Entity, Guid Clip), int> animationCompletions, Dictionary<(Guid Entity, Guid Marker), int> animationMarkers,Dictionary<(Guid Source,string Name),int> behaviourEvents)
     {
         GraphId = graphId; Instructions = instructions; VariableSlots = slots; InitialValues = values;
         Start = start; TriggerEntries = triggers; TriggerExits = exits;
@@ -471,7 +475,7 @@ public static class GraphCompiler
     private const int MaxEvents = 64;
 
     /// <summary>Compiles the supported v1 subset. Optional trigger identities are validated against the owning scene.</summary>
-    public static CompiledGraph Compile(GraphDocument graph, IReadOnlySet<Guid>? sceneTriggers = null, IReadOnlySet<Guid>? sceneTargets = null, IReadOnlySet<Guid>? sceneEntities = null, IReadOnlySet<Guid>? sceneButtons = null, IReadOnlySet<Guid>? hudElements = null, IReadOnlySet<Guid>? sceneAnimations = null, IReadOnlyDictionary<Guid, IReadOnlySet<Guid>>? animationClips = null, IReadOnlySet<Guid>? dynamicBodies = null, IReadOnlySet<Guid>? solidBodies = null, IReadOnlySet<Guid>? angularBodies = null, IReadOnlySet<Guid>? transformTargets = null, IReadOnlySet<Guid>? sceneLights = null, IReadOnlySet<Guid>? sceneEmitters = null, IReadOnlySet<Guid>? sceneObjects3D = null, IReadOnlySet<Guid>? dynamicBodies3D = null, IReadOnlySet<Guid>? physicalBodies3D = null, IReadOnlySet<Guid>? positionTargets3D = null, IReadOnlyDictionary<Guid, IReadOnlySet<Guid>>? animationMarkers = null, IReadOnlySet<Guid>? hudTexts = null, IReadOnlySet<Guid>? behaviourSignals = null)
+    public static CompiledGraph Compile(GraphDocument graph, IReadOnlySet<Guid>? sceneTriggers = null, IReadOnlySet<Guid>? sceneTargets = null, IReadOnlySet<Guid>? sceneEntities = null, IReadOnlySet<Guid>? sceneButtons = null, IReadOnlySet<Guid>? hudElements = null, IReadOnlySet<Guid>? sceneAnimations = null, IReadOnlyDictionary<Guid, IReadOnlySet<Guid>>? animationClips = null, IReadOnlySet<Guid>? dynamicBodies = null, IReadOnlySet<Guid>? solidBodies = null, IReadOnlySet<Guid>? angularBodies = null, IReadOnlySet<Guid>? transformTargets = null, IReadOnlySet<Guid>? sceneLights = null, IReadOnlySet<Guid>? sceneEmitters = null, IReadOnlySet<Guid>? sceneObjects3D = null, IReadOnlySet<Guid>? dynamicBodies3D = null, IReadOnlySet<Guid>? physicalBodies3D = null, IReadOnlySet<Guid>? positionTargets3D = null, IReadOnlyDictionary<Guid, IReadOnlySet<Guid>>? animationMarkers = null, IReadOnlySet<Guid>? hudTexts = null, IReadOnlySet<Guid>? behaviourSignals = null, IReadOnlyDictionary<Guid,string>? behaviourKinds = null)
     {
         GraphDiagnosticException Error(string code, Guid? node, string detail) => new(code, graph.GraphId, node, detail);
         if (graph.Format != "forge-graph" || graph.SchemaVersion != 1 || graph.GraphId == Guid.Empty ||
@@ -936,9 +940,12 @@ public static class GraphCompiler
                     (behaviourSignals is not null&&!behaviourSignals.Contains(target)))
                     throw Error("GRAPH_REFERENCE",node.Id,"Target has no compatible authored C# signal.");
                 var signal=node.Properties["signal"];
-                if(signal.ValueKind!=JsonValueKind.String||signal.GetString()!=GraphNodeTypes.RotationSetAngleSignal)
+                if(signal.ValueKind!=JsonValueKind.String||!GraphIntEndpointCatalog.IsKnown(signal.GetString(),GraphIntEndpointDirection.Command))
                     throw Error("GRAPH_TYPE",node.Id,"Unknown C# integer signal.");
                 message=signal.GetString();
+                if(behaviourKinds is not null&&(!behaviourKinds.TryGetValue(target,out var mode)||
+                    !GraphIntEndpointCatalog.Supports(mode,message,GraphIntEndpointDirection.Command)))
+                    throw Error("GRAPH_REFERENCE",node.Id,"Target does not expose this authored C# command.");
                 if(variableOperand)
                 {
                     if(!slots.TryGetValue(Identity(node,"operand_variable_id"),out operandSlot))
@@ -1108,9 +1115,14 @@ public static class GraphCompiler
                 Exact(node,"entity_id","signal","variable_id");target=Identity(node,"entity_id");
                 if((sceneEntities is not null&&!sceneEntities.Contains(target))||(behaviourSignals is not null&&!behaviourSignals.Contains(target)))
                     throw Error("GRAPH_REFERENCE",node.Id,"Target has no compatible C# integer event.");
-                if(node.Properties["signal"].ValueKind!=JsonValueKind.String||node.Properties["signal"].GetString()!=GraphNodeTypes.RotationAngleSetEvent||
+                var endpoint=node.Properties["signal"];
+                if(endpoint.ValueKind!=JsonValueKind.String||!GraphIntEndpointCatalog.IsKnown(endpoint.GetString(),GraphIntEndpointDirection.Event)||
                     !slots.TryGetValue(Identity(node,"variable_id"),out slot))
                     throw Error("GRAPH_TYPE",node.Id,"Unknown C# event or missing integer variable.");
+                message=endpoint.GetString();
+                if(behaviourKinds is not null&&(!behaviourKinds.TryGetValue(target,out var mode)||
+                    !GraphIntEndpointCatalog.Supports(mode,message,GraphIntEndpointDirection.Event)))
+                    throw Error("GRAPH_REFERENCE",node.Id,"Target does not expose this authored C# event.");
             }
             else if (node.NodeTypeId == GraphNodeTypes.AnimationMarker)
             {
@@ -1378,7 +1390,7 @@ public static class GraphCompiler
         var keyUps = new Dictionary<string, int>(StringComparer.Ordinal);
         var uiClicks = new Dictionary<Guid, int>();
         var animationCompletions = new Dictionary<(Guid Entity, Guid Clip), int>();
-        var behaviourEntries=new Dictionary<Guid,int>();
+        var behaviourEntries=new Dictionary<(Guid Source,string Name),int>();
         var markerEntries = new Dictionary<(Guid Entity, Guid Marker), int>();
         var entries = new HashSet<int>();
         foreach (var entry in graph.Events)
@@ -1392,7 +1404,7 @@ public static class GraphCompiler
             else if (entry.EventTypeId == GraphNodeTypes.MovementStop && movementStop == -1) movementStop = index;
             else if (entry.EventTypeId == GraphNodeTypes.AnimationCompleted && animationCompletions.TryAdd(
                 (Identity(graph.Nodes[index], "entity_id"), Identity(graph.Nodes[index], "clip_id")), index)) { }
-            else if(entry.EventTypeId==GraphNodeTypes.BehaviourIntEvent&&behaviourEntries.TryAdd(instructions[index].Target,index)){}
+            else if(entry.EventTypeId==GraphNodeTypes.BehaviourIntEvent&&behaviourEntries.TryAdd((instructions[index].Target,instructions[index].Message!),index)){}
             else if (entry.EventTypeId == GraphNodeTypes.AnimationMarker && markerEntries.TryAdd(
                 (Identity(graph.Nodes[index], "entity_id"), Identity(graph.Nodes[index], "marker_id")), index)) { }
             else if (entry.EventTypeId == GraphNodeTypes.TriggerEnter &&

@@ -2113,6 +2113,28 @@ internal static class VisualLogicSmoke
         Reject(()=>callbackInstance.BehaviourEvent(signalTarget,GraphNodeTypes.RotationAngleSetEvent,123,1),"GRAPH_BUDGET");
         if(callbackInstance.InspectVariables().Single(v=>v.Id==variable).Value!=-135)throw new Exception("C# payload escaped failed event transaction");
         Reject(()=>GraphCompiler.Compile(CallbackGraph(),behaviourSignals:new HashSet<Guid>()),"GRAPH_REFERENCE");
+        var endpointMode=ProjectForge.GameSdk.GraphIntEndpointCatalog.SessionRotation;
+        var kinds=new Dictionary<Guid,string>{[signalTarget]=endpointMode};
+        var speedSignal=Signal(GraphNodeTypes.RotationSetSpeedSignal,400);
+        var speedCommand=GraphCompiler.Compile(DirectChain(speedSignal),behaviourKinds:kinds).Instantiate().Start().Commands.Single();
+        if(speedCommand.BehaviourSignal!=GraphNodeTypes.RotationSetSpeedSignal||speedCommand.Value!=400)
+            throw new Exception("Second registered C# command");
+        Reject(()=>GraphCompiler.Compile(DirectChain(speedSignal),behaviourKinds:new Dictionary<Guid,string>{[signalTarget]="bob"}),"GRAPH_REFERENCE");
+        Reject(()=>GraphCompiler.Compile(DirectChain(Signal(GraphNodeTypes.RotationSpeedChangedEvent,0)),behaviourKinds:kinds),"GRAPH_TYPE");
+        var speedEvent=Node(GraphNodeTypes.BehaviourIntEvent,("entity_id",signalTarget),
+            ("signal",GraphNodeTypes.RotationSpeedChangedEvent),("variable_id",variable));
+        GraphDocument TwoEvents(GraphNode second)=>graph with {GraphId=Guid.NewGuid(),Nodes=[callbackNode,second,end],Events=[Entry(callbackNode),Entry(second)],
+            Connections=[Connect(callbackNode,"out",end),Connect(second,"out",end)]};
+        var multiplexed=GraphCompiler.Compile(TwoEvents(speedEvent),behaviourKinds:kinds).Instantiate();
+        multiplexed.BehaviourEvent(signalTarget,GraphNodeTypes.RotationAngleSetEvent,135,16);
+        if(multiplexed.InspectVariables().Single(v=>v.Id==variable).Value!=135)throw new Exception("First source endpoint lost");
+        multiplexed.BehaviourEvent(signalTarget,GraphNodeTypes.RotationSpeedChangedEvent,-720,16);
+        if(multiplexed.InspectVariables().Single(v=>v.Id==variable).Value!=-720||
+            multiplexed.BehaviourEvent(signalTarget,GraphNodeTypes.RotationSetSpeedSignal,11,16).Trace.Length!=0)
+            throw new Exception("Second source endpoint lost or command accepted as event");
+        Reject(()=>GraphCompiler.Compile(TwoEvents(callbackNode with {Id=Guid.NewGuid()}),behaviourKinds:kinds),"GRAPH_EVENT");
+        Reject(()=>GraphCompiler.Compile(TwoEvents(speedEvent),behaviourKinds:new Dictionary<Guid,string>{[signalTarget]="bob"}),"GRAPH_REFERENCE");
+
 
 
 

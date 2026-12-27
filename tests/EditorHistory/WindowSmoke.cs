@@ -6333,23 +6333,26 @@ public partial class MainWindow
         var hud=SceneHud.Read(scene);var speed=hud.Texts.Single(x=>x.Binding?.Source==HudValueSource.SessionInt).Binding!;
         var angle=hud.Texts.Single(x=>x.Text==EditorLocalization.Get("SessionLabAngle")).Binding!;
         var ack=hud.Texts.Single(x=>x.Text==EditorLocalization.Get("SessionLabAcknowledged")).Binding!;
+        var effectiveSpeed=hud.Texts.Single(x=>x.Text==EditorLocalization.Get("SessionLabSpeedObserved")).Binding!;
         // The graph Start calls C# before binding initialization: the authored 37° pose must become 0° after attach.
         var entities=scene.Entities.Select(e=>ForgeSceneTransform2D.Write(e,ForgeSceneTransform2D.Read(e) with {RotationDegrees=37})).ToArray();
         using var world=EngineRuntimeService.StartScene(directory,entities,null,1,SceneMovementKeys.Default,graph:graph,hud:hud);
         world.SetPaused(true);world.SetPreviewFocus(true);
         double Rotation()=>world.CaptureSnapshot().Single().Transform.RotationDegrees;
-        if(world.BehaviourCount!=1||world.ReadHudValue(speed)!=90||world.SessionState.Read("Demo.Angle")!=0||Rotation()!=0||world.ReadHudValue(ack)!=-999)
+        if(world.BehaviourCount!=1||world.ReadHudValue(speed)!=90||world.SessionState.Read("Demo.Angle")!=0||Rotation()!=0||world.ReadHudValue(ack)!=0||world.ReadHudValue(effectiveSpeed)!=0)
             throw new Exception("Session lab start graph or authored C# binding");
         world.Step();
-        if(world.ReadHudValue(ack)!=0)throw new Exception("C# event not dispatched on next tick");
-        for(int i=1;i<60;i++)world.Step();
+        if(world.ReadHudValue(ack)!=0||world.ReadHudValue(effectiveSpeed)!=0)throw new Exception("C# speed event reentered its first fixed callback");
+        world.Step();
+        if(world.ReadHudValue(effectiveSpeed)!=90)throw new Exception("Independent C# speed event not dispatched next tick");
+        for(int i=2;i<60;i++)world.Step();
         if(Math.Abs(Rotation()-90)>.05||world.SessionState.Read("Demo.Angle")!=90||
             world.ReadHudValue(angle) is not int observed||Math.Abs(observed-90)>2)
             throw new Exception("Session lab C# feedback to HUD graph");
         if(!world.QueueHudClick(hud.Buttons.Single(b=>b.Text==EditorLocalization.Get("SessionLabStop")).Id))
             throw new Exception("Session lab HUD input route");
         double stopped=Rotation();world.Step();world.Step();
-        if(world.ReadHudValue(speed)!=0||Rotation()!=stopped||world.ReadHudValue(angle)!=90)
+        if(world.ReadHudValue(speed)!=0||world.ReadHudValue(effectiveSpeed)!=0||Rotation()!=stopped||world.ReadHudValue(angle)!=90)
             throw new Exception("Session lab stop command");
         if(!world.QueueHudClick(hud.Buttons.Single(b=>b.Text==EditorLocalization.Get("SessionLabResetAngle")).Id))
             throw new Exception("C# signal button route");
@@ -6358,7 +6361,10 @@ public partial class MainWindow
             throw new Exception("C# signal reset or feedback");
         if(!world.SetGraphKey("2",true))throw new Exception("Session lab reverse key");
         world.Step();world.SetGraphKey("2",false);
-        for(int i=1;i<60;i++)world.Step();
+        if(world.ReadHudValue(speed)!=-90||world.ReadHudValue(effectiveSpeed)!=0)throw new Exception("Direct C# speed command or deferred feedback");
+        world.Step();
+        if(world.ReadHudValue(effectiveSpeed)!=-90)throw new Exception("Second source event missing");
+        for(int i=2;i<60;i++)world.Step();
         if(world.ReadHudValue(speed)!=-90||Math.Abs(Rotation()+90)>.05||world.SessionState.Read("Demo.Angle")!=-90||
             world.InspectLogic()?.Error is not null||world.BehaviourCount!=1)
             throw new Exception("Session lab reverse command or graph diagnostics");
@@ -6418,7 +6424,7 @@ public partial class MainWindow
         var resetSignal=graph.Document.Nodes.Where(n=>n.NodeTypeId==GraphNodeTypes.SendBehaviourInt).Last();
         var nonzero=graph.Document with {Nodes=graph.Document.Nodes.Select(n=>n.Id==resetSignal.Id?
             n with {Properties=new(n.Properties){["value"]=JsonSerializer.SerializeToElement(135)}}:n).ToArray()};
-        var nonzeroCompiled=GraphCompiler.Compile(nonzero,behaviourSignals:ProjectService.GraphBehaviourSignals(scene));
+        var nonzeroCompiled=GraphCompiler.Compile(nonzero,behaviourKinds:ProjectService.GraphBehaviourKinds(scene));
         using(var signalWorld=EngineRuntimeService.StartScene(Path.GetDirectoryName(project.ProjectFilePath)!,scene.Entities,null,1,SceneMovementKeys.Default,graph:nonzeroCompiled,hud:SceneHud.Read(scene)))
         {
             signalWorld.SetPaused(true);signalWorld.SetPreviewFocus(true);signalWorld.Step();
@@ -6557,7 +6563,7 @@ public partial class MainWindow
     /// <summary>Verify event source and payload variable selection plus undo.</summary>
     private async Task VerifyBehaviourEventAuthoringAsync(ForgeProjectManifest project,ForgeSceneManifest scene,SceneGraphSource source)
     {
-        var node=source.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.BehaviourIntEvent);
+        var node=source.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.BehaviourIntEvent&&SceneGraphDraft.ReadValue(n,"signal")==GraphNodeTypes.RotationAngleSetEvent);
         var dialog=new GraphEditorWindow(project,scene,source,initialNode:node.Id);
         var opened=dialog.ShowDialog<bool>(this);
         try
@@ -6566,8 +6572,8 @@ public partial class MainWindow
             T Find<T>(string name) where T:Control=>dialog.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
             Button Action(string key)=>dialog.GetVisualDescendants().OfType<Button>().Single(x=>x.Content?.ToString()==EditorLocalization.Get(key));
             var picker=Find<ComboBox>("GraphBehaviourEventVariable");int old=picker.SelectedIndex;
-            if(Find<ComboBox>("GraphBehaviourEventSource").Items.Count!=1||picker.Items.Count!=2||old<0)throw new Exception("C# event authoring catalogue");
-            picker.SelectedIndex=1-old;Action("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
+            if(Find<ComboBox>("GraphBehaviourEventSource").Items.Count!=1||Find<ComboBox>("GraphBehaviourEventEndpoint").Items.Count!=1||picker.Items.Count!=3||old<0)throw new Exception("C# event authoring catalogue");
+            picker.SelectedIndex=(old+1)%picker.Items.Count;Action("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
             if(Find<ComboBox>("GraphBehaviourEventVariable").SelectedIndex==old||!Action("GraphUndo").IsEnabled)throw new Exception("C# event variable apply");
             Action("GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
             if(Find<ComboBox>("GraphBehaviourEventVariable").SelectedIndex!=old)throw new Exception("C# event undo");
@@ -6590,8 +6596,14 @@ public partial class MainWindow
             await Task.Delay(100);
             T Find<T>(string name) where T:Control=>dialog.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
             Button Action(string key)=>dialog.GetVisualDescendants().OfType<Button>().Single(x=>x.Content?.ToString()==EditorLocalization.Get(key));
-            if(Find<ComboBox>("GraphSignalTarget").Items.Count!=1||Find<TextBox>("GraphSignalLiteral").Text!="0")
+            if(Find<ComboBox>("GraphSignalTarget").Items.Count!=1||Find<ComboBox>("GraphSignalEndpoint").Items.Count!=2||Find<TextBox>("GraphSignalLiteral").Text!="0")
                 throw new Exception("Signal inspector target or literal");
+            Find<ComboBox>("GraphSignalEndpoint").SelectedIndex=1;
+            Action("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
+            if(Find<ComboBox>("GraphSignalEndpoint").SelectedIndex!=1||!Action("GraphUndo").IsEnabled)
+                throw new Exception("Second C# command selection");
+            Action("GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
+            if(Find<ComboBox>("GraphSignalEndpoint").SelectedIndex!=0)throw new Exception("C# command selection undo");
             Find<TextBox>("GraphSignalLiteral").Text="135";
             Action("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
             if(Find<TextBox>("GraphSignalLiteral").Text!="135"||!Action("GraphUndo").IsEnabled)
@@ -6617,7 +6629,7 @@ public partial class MainWindow
             branch.Ports?.Count(p=>p.Direction=="output")!=2)throw new Exception("Direct session branch draft");
         draft.SetProperties(node.Id,"Demo.Speed",null,5,sessionOperation:"add");
         var counts=SceneSessionKeyCatalog.Collect(draft.Document,SceneHud.Read(scene),scene.Entities).Single(k=>k.Key=="Demo.Speed");
-        if(counts.GraphReads!=2||counts.GraphWrites!=4)throw new Exception("Direct session directional catalog");
+        if(counts.GraphReads!=2||counts.GraphWrites!=3||counts.BehaviourWrites!=1)throw new Exception("Direct session directional catalog");
         var dialog=new GraphEditorWindow(project,scene,source,initialNode:node.Id);
         var opened=dialog.ShowDialog<bool>(this);
         try
@@ -6655,7 +6667,7 @@ public partial class MainWindow
         var hud=SceneHud.Read(scene);
         var usages=SceneSessionKeyCatalog.Collect(source.Document,hud,scene.Entities);
         if(!usages.SequenceEqual(new SceneSessionKeyUsage[]{new("Demo.Angle",GraphReads:1,BehaviourWrites:1),
-            new("Demo.Speed",GraphWrites:4,HudReads:1,BehaviourReads:1)}))
+            new("Demo.Speed",GraphWrites:3,HudReads:1,BehaviourReads:1,BehaviourWrites:1)}))
             throw new Exception("Session key usage counts or ordering");
         var node=source.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.LoadSessionInt);
         GraphNode Extra(object key)=>node with {Id=Guid.NewGuid(),Properties=new(node.Properties){["key"]=JsonSerializer.SerializeToElement(key)}};
