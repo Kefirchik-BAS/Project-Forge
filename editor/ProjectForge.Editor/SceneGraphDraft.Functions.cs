@@ -4,6 +4,33 @@ namespace ProjectForge.Editor;
 
 internal sealed partial class SceneGraphDraft
 {
+    /// <summary>Import a validated portable closure as independent declarations with fresh identities and one undo step.</summary>
+    internal Guid ImportFunctionPackage(GraphFunctionPackage source,double x,double y)
+    {
+        if(Document.Functions.Length+source.Functions.Length>GraphFunction.MaxFunctions||
+           Document.Nodes.Length+source.Nodes.Length>GraphCompiler.MaxNodes||
+           Document.Connections.Length+source.Connections.Length>GraphCompiler.MaxNodes*2)
+            throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"));
+        source.Validate();
+        var copy=source.Remap(LocalFunctions().Select(f=>f.Name).ToHashSet(StringComparer.OrdinalIgnoreCase),x,y);
+        var next=Document with{
+            Functions=Document.Functions.Concat(copy.Functions.Select(f=>f.Write())).ToArray(),
+            Nodes=Document.Nodes.Concat(copy.Nodes).ToArray(),
+            Connections=Document.Connections.Concat(copy.Connections).ToArray()
+        };
+        if(copy.Notes.Count>0)
+        {
+            if(Notes() is not { } original)throw new InvalidOperationException(EditorLocalization.Get("GraphNoteInvalid"));
+            var notes=new Dictionary<Guid,string>(original);
+            foreach(var pair in copy.Notes)notes.Add(pair.Key,pair.Value);
+            next=GraphNodeNotes.Write(next,notes);
+        }
+        // The isolated package has already been compiled twice. No external edges, variables or resource references
+        // are introduced; this remains safe even when the user's destination draft has unfinished unrelated nodes.
+        Change(next);
+        return copy.Root.EntryNodeId;
+    }
+
     internal const int MaxExtractNodes=32;
 
     /// <summary>List safe terminal choices along a linear chain. Stop before branches, exits or shared continuation nodes.</summary>

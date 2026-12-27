@@ -5670,6 +5670,171 @@ public partial class MainWindow
             throw new Exception("F5 typed function execution");
     }
 
+    /// <summary>Copy a portable function closure between scenes, preserving source and remapping every local identity.</summary>
+    private async Task VerifyGraphFunctionLibraryAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateAsync(root.FullName,"Graph project function library");
+        var sourceScene=await _projectService.LoadMainSceneAsync(project);
+        var targetScene=await _projectService.CreateSceneAsync(project,"Destination");
+        var source=SceneGraphDraft.Create("Portable library",[]);
+        Guid fEntry=source.AddFunction("Удвоить результат",40,450,1050);
+        var f=source.LocalFunctions().Single();
+        Guid fExit=source.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.ReturnFunction).Id;
+        Guid fIn=source.AddFunctionParameter(f.Id,false,"Число",0),fOut=source.AddFunctionParameter(f.Id,true,"Итог",0);
+        Guid gEntry=source.AddFunction("Прибавить единицу",40,850,680);
+        var g=source.LocalFunctions().Single(x=>x.EntryNodeId==gEntry);
+        Guid gExit=source.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.ReturnFunction&&n.Id!=fExit).Id;
+        Guid gIn=source.AddFunctionParameter(g.Id,false,"Число",0),gOut=source.AddFunctionParameter(g.Id,true,"Итог",1);
+        Guid gAdd=source.AddNode(GraphNodeTypes.AddInt,350,850);
+        source.Connect(gEntry,"out",gAdd);source.Connect(gAdd,"out",gExit);
+        source.SetProperties(gAdd,"",gOut,0,operandVariable:gIn);
+        source.SetNodeNote(gAdd,"Сохранить пояснение");
+        Guid call=source.AddNode(GraphNodeTypes.CallFunction,350,450),multiply=source.AddNode(GraphNodeTypes.MultiplyInt,720,450);
+        source.Connect(fEntry,"out",call);source.Connect(call,"out",multiply);source.Connect(multiply,"out",fExit);
+        source.SetFunctionCall(call,g.Id,new Dictionary<Guid,JsonElement>{{gIn,JsonSerializer.SerializeToElement(fIn)}},
+            new Dictionary<Guid,Guid>{{gOut,fOut}});
+        source.SetProperties(multiply,"",fOut,2);
+        Guid global=source.AddVariable("Outside",0);
+        Guid externalEntry=source.AddFunction("Внешнее состояние",40,1250,680);
+        var external=source.LocalFunctions().Single(x=>x.EntryNodeId==externalEntry);
+        Guid externalExit=source.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.ReturnFunction&&n.Id!=fExit&&n.Id!=gExit).Id;
+        Guid externalAdd=source.AddNode(GraphNodeTypes.AddInt,350,1250);
+        source.Connect(externalEntry,"out",externalAdd);source.Connect(externalAdd,"out",externalExit);
+        source.SetProperties(externalAdd,"",global,1);
+        source.Compile();
+        var package=GraphFunctionPackage.Capture(source.Document,f.Id);
+        if(package.Functions.Length!=2||package.Nodes.Length!=7||package.Notes[gAdd]!="Сохранить пояснение")
+            throw new Exception("Portable closure dependencies or notes");
+        try{GraphFunctionPackage.Capture(source.Document,external.Id);throw new Exception("Global state copied");}
+        catch(GraphDiagnosticException error) when(error.Code=="GRAPH_REFERENCE"){}
+        var saved=await ProjectService.SaveSceneGraphAsync(project,sourceScene,source.Document,null);
+        var target=SceneGraphDraft.Create("Destination",[]);
+        target.AddFunction(g.Name,40,450,680);
+        Guid result=target.AddVariable("Answer",0);
+        var before=target.Document;
+        Guid importedEntry=target.ImportFunctionPackage(package,40,900);
+        var imported=target.Document;
+        var importedF=target.LocalFunctions().Single(x=>x.EntryNodeId==importedEntry);
+        var importedG=target.LocalFunctions().Single(x=>x.Name==g.Name+" (2)");
+        if(target.LocalFunctions().Length!=3||importedF.Id==f.Id||importedG.Inputs[0].Id==gIn||
+            target.Document.Nodes.Any(n=>package.Nodes.Any(p=>p.Id==n.Id))||
+            GraphNodeNotes.Read(imported)!.Values.Single()!="Сохранить пояснение")
+            throw new Exception("Independent identities/names and notes");
+        target.Undo(false);if(!ReferenceEquals(target.Document,before))throw new Exception("Package undo");
+        target.Undo(true);if(!ReferenceEquals(target.Document,imported))throw new Exception("Package redo");
+        Guid start=target.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
+        Guid message=target.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Message).Id;
+        Guid caller=target.AddNode(GraphNodeTypes.CallFunction,350,50);
+        target.Connect(start,"out",caller);target.Connect(caller,"out",message);
+        target.SetFunctionCall(caller,importedF.Id,new Dictionary<Guid,JsonElement>{{importedF.Inputs[0].Id,JsonSerializer.SerializeToElement(5)}},
+            new Dictionary<Guid,Guid>{{importedF.Outputs[0].Id,result}});
+        var execution=target.Compile().Instantiate();execution.Start();
+        if(execution.ReadInt(result)!=12)throw new Exception("Imported nested function result");
+        var targetSaved=await ProjectService.SaveSceneGraphAsync(project,targetScene,before,null);
+        var targetSource=await ProjectService.ReadSceneGraphSourceAsync(project,targetScene);
+        var dialog=new GraphEditorWindow(project,targetScene,targetSource,[sourceScene,targetScene]);
+        var opened=dialog.ShowDialog<bool>(this);
+        T Find<T>(Window window,string name) where T:Control=>window.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        try
+        {
+            await Task.Delay(100);
+            Find<Button>(dialog,"GraphFunctionLibrary").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(130);
+            var library=dialog.OwnedWindows.Single(w=>w.Name=="GraphFunctionLibraryDialog"&&w.IsVisible);
+            Find<ComboBox>(library,"GraphFunctionLibrarySource").SelectedIndex=2;
+            Find<Button>(library,"GraphFunctionLibraryLoad").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            for(int i=0;i<80&&Find<ComboBox>(library,"GraphFunctionLibraryPicker").Items.Count==0;i++)await Task.Delay(30);
+            var options=Find<ComboBox>(library,"GraphFunctionLibraryPicker");
+            if(options.Items.Count!=3)throw new Exception("Saved scene function catalog");
+            options.SelectedIndex=2;await Task.Delay(60);
+            if(Find<Button>(library,"GraphFunctionLibraryImport").IsEnabled)throw new Exception("External dependency offered for import");
+            options.SelectedIndex=0;await Task.Delay(60);
+            if(!Find<Button>(library,"GraphFunctionLibraryImport").IsEnabled)throw new Exception("Portable function not offered");
+            Find<Button>(library,"GraphFunctionLibraryImport").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(150);
+            if(library.IsVisible||Find<TextBox>(dialog,"GraphFunctionName").Text!=f.Name)throw new Exception("Library imported entry selection");
+            dialog.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==EditorLocalization.Get("SaveNow"))
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(await Task.WhenAny(opened,Task.Delay(5000))!=opened||!await opened)throw new Exception("Library graph save");
+        }
+        finally
+        {
+            foreach(var owned in dialog.OwnedWindows.Where(w=>w.IsVisible).ToArray())owned.Close();
+            if(dialog.IsVisible)dialog.Close(false);await opened;
+        }
+        var importedAsset=await ProjectService.LoadSceneGraphAsync(project,targetScene)??throw new Exception("Library graph load");
+        if(importedAsset.Digest==targetSaved.Digest||new SceneGraphDraft(importedAsset.Document,[]).LocalFunctions().Length!=3||
+            (await ProjectService.ReadSceneGraphSourceAsync(project,sourceScene))?.Digest!=saved.Digest)
+            throw new Exception("Library save altered source graph or did not persist target");
+    }
+
+    /// <summary>Exercise built-in function recipes over boundary values and import a real editable starter from the library.</summary>
+    private async Task VerifyGraphFunctionRecipesAsync(DirectoryInfo root)
+    {
+        var catalog=GraphFunctionRecipeCatalog.Create();
+        var declarations=new SceneGraphDraft(catalog,[]).LocalFunctions();
+        if(declarations.Length!=4||catalog.Variables.Length!=0)throw new Exception("Starter function catalog scope");
+        int[] Evaluate(string key,params int[] arguments)
+        {
+            var definition=declarations.Single(f=>f.Name==EditorLocalization.Get(key));
+            var package=GraphFunctionPackage.Capture(catalog,definition.Id);
+            var draft=SceneGraphDraft.Create("Recipe test",[]);
+            Guid entry=draft.ImportFunctionPackage(package,40,450);
+            var function=draft.LocalFunctions().Single(f=>f.EntryNodeId==entry);
+            var outputs=function.Outputs.Select((p,i)=>draft.AddVariable("Output "+i,0)).ToArray();
+            Guid start=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
+            Guid message=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Message).Id;
+            Guid call=draft.AddNode(GraphNodeTypes.CallFunction,350,50);
+            draft.Connect(start,"out",call);draft.Connect(call,"out",message);
+            draft.SetFunctionCall(call,function.Id,function.Inputs.Select((p,i)=>(p.Id,Value:JsonSerializer.SerializeToElement(arguments[i]))).ToDictionary(p=>p.Id,p=>p.Value),
+                function.Outputs.Select((p,i)=>(p.Id,Value:outputs[i])).ToDictionary(p=>p.Id,p=>p.Value));
+            var runtime=draft.Compile().Instantiate();runtime.Start();
+            if(runtime.InspectVariables().Length!=outputs.Length)throw new Exception("Recipe exposed local parameter");
+            return outputs.Select(runtime.ReadInt).ToArray();
+        }
+        if(!Evaluate("GraphRecipeMinMax",int.MaxValue,int.MinValue).SequenceEqual(new[]{int.MinValue,int.MaxValue})||
+           !Evaluate("GraphRecipeMinMax",8,8).SequenceEqual(new[]{8,8})||
+           Evaluate("GraphRecipeClamp",-20,100,0).Single()!=0||
+           Evaluate("GraphRecipeClamp",37,100,0).Single()!=37||
+           Evaluate("GraphRecipeClamp",int.MaxValue,int.MinValue,0).Single()!=0||
+           Evaluate("GraphRecipeWrap",-1,4).Single()!=3||
+           Evaluate("GraphRecipeWrap",int.MinValue,int.MaxValue).Single()!=int.MaxValue-1||
+           Evaluate("GraphRecipeWrap",12,0).Single()!=0||
+           Evaluate("GraphRecipeWrap",12,-4).Single()!=0||
+           Evaluate("GraphRecipeToggle",0).Single()!=1||Evaluate("GraphRecipeToggle",int.MinValue).Single()!=0)
+            throw new Exception("Built-in function boundary behaviour");
+        var project=await _projectService.CreateAsync(root.FullName,"Graph starter recipes");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        var dialog=new GraphEditorWindow(project,scene,null);
+        var opened=dialog.ShowDialog<bool>(this);
+        T Find<T>(Window window,string name) where T:Control=>window.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        try
+        {
+            await Task.Delay(100);
+            Find<Button>(dialog,"GraphFunctionLibrary").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(150);
+            var library=dialog.OwnedWindows.Single(w=>w.Name=="GraphFunctionLibraryDialog"&&w.IsVisible);
+            var options=Find<ComboBox>(library,"GraphFunctionLibraryPicker");
+            if(Find<ComboBox>(library,"GraphFunctionLibrarySource").SelectedIndex!=1||options.Items.Count!=4)
+                throw new Exception("Empty graph should open ready functions by default");
+            options.SelectedIndex=2;await Task.Delay(60);
+            Find<Button>(library,"GraphFunctionLibraryImport").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(150);
+            if(Find<TextBox>(dialog,"GraphFunctionName").Text!=EditorLocalization.Get("GraphRecipeWrap"))
+                throw new Exception("Starter imported entry");
+            dialog.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==EditorLocalization.Get("SaveNow"))
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(await Task.WhenAny(opened,Task.Delay(5000))!=opened||!await opened)throw new Exception("Starter save");
+        }
+        finally
+        {
+            foreach(var owned in dialog.OwnedWindows.Where(w=>w.IsVisible).ToArray())owned.Close();
+            if(dialog.IsVisible)dialog.Close(false);await opened;
+        }
+        var loaded=await ProjectService.LoadSceneGraphAsync(project,scene)??throw new Exception("Starter graph reload");
+        var saved=new SceneGraphDraft(loaded.Document,[]);
+        var f=saved.LocalFunctions().Single();
+        if(f.Name!=EditorLocalization.Get("GraphRecipeWrap")||f.Inputs.Length!=2||f.Outputs.Length!=1||
+           string.IsNullOrEmpty(saved.NodeNote(f.EntryNodeId)))throw new Exception("Starter source or notes lost");
+    }
+
     /// <summary>Exercise bounded event recording through the actual F5 controls and native fixed ticks.</summary>
     private async Task VerifyGraphEventHistoryAsync(DirectoryInfo root)
     {
@@ -6853,6 +7018,8 @@ public partial class MainWindow
         await VerifyGraphFunctionsAsync(root);
         await VerifyGraphFunctionWorkflowAsync(root);
         await VerifyGraphFunctionParametersAsync(root);
+        await VerifyGraphFunctionLibraryAsync(root);
+        await VerifyGraphFunctionRecipesAsync(root);
         await VerifyGraphMeasuredLayoutAsync(root);
         await VerifyGraphEventHistoryAsync(root);
         await VerifyGraphBreakpointAsync(root);
