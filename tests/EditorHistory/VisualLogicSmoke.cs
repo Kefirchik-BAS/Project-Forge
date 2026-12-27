@@ -14,6 +14,21 @@ internal static class VisualLogicSmoke
         }
     }
 
+    /// <summary>Read-only fake that returns a complete cursor sample, including malformed samples for fault tests.</summary>
+    private sealed class AnimationStateReader(Guid expectedEntity,GraphAnimationSample sample,bool available=true):IGraphAnimationStateReader
+    {
+        public bool TryReadActiveAnimation(Guid entity,out Guid clip)
+        {
+            clip=sample.ClipId;
+            return available&&entity==expectedEntity;
+        }
+        public bool TryReadAnimationState(Guid entity,out GraphAnimationSample state)
+        {
+            state=sample;
+            return available&&entity==expectedEntity;
+        }
+    }
+
     /// <summary>Portable test adapter; a missing backend must not be interpreted as a miss.</summary>
     private sealed class AreaReader(bool available, bool overlap) : IGraphAreaReader
     {
@@ -1494,6 +1509,34 @@ internal static class VisualLogicSmoke
         if(abortPose.ReadInt(variable)!=beforePose) throw new Exception("Failed pose query committed a partial variable write");
         Reject(()=>GraphCompiler.Compile(ChainedTransforms(readBadPose)).Instantiate().Start(new GraphGameSnapshot(100,0,0)
             { TransformReader=new TransformReader(true,new(double.MaxValue,0,0,1,1)) }),"GRAPH_TRANSFORM");
+
+        // A committed cursor field can drive another command in the same graph transaction.
+        var animSample=new GraphAnimationSample(clipId,2,4,5,7,62,true,false);
+        var animContext=new GraphGameSnapshot(100,0,0){AnimationReader=new AnimationStateReader(bodyId,animSample)};
+        foreach(var (field,expected) in new[]{("frame",2),("frame_count",4),("sequence",5),
+            ("sequence_length",7),("progress_percent",62),("paused",1),("finished",0)})
+        {
+            var animationReadNode=Node(GraphNodeTypes.ReadAnimationState,("entity_id",bodyId),("variable_id",variable),("source",field));
+            var stateGraph=ChainedTransforms(animationReadNode,Node(GraphNodeTypes.SetPosition2D,("entity_id",bodyId),("operand_variable_id",variable),("y",20)));
+            var program=GraphCompiler.Compile(GraphJson.Parse(GraphJson.Serialize(stateGraph)),sceneEntities:bodySet,
+                transformTargets:bodySet,sceneAnimations:bodySet);
+            var animationStateInstance=program.Instantiate();
+            if(animationStateInstance.Start(animContext).Commands.Single().Value!=expected||animationStateInstance.ReadInt(variable)!=expected)
+                throw new Exception("Animation sample data flow");
+            Reject(()=>program.Instantiate().Start(),"GRAPH_ANIMATION");
+            Reject(()=>program.Instantiate().Start(animContext with {AnimationReader=new AnimationReader(bodyId,clipId)}),"GRAPH_ANIMATION");
+            Reject(()=>program.Instantiate().Start(animContext with {AnimationReader=new AnimationStateReader(bodyId,animSample,false)}),"GRAPH_ANIMATION");
+            Reject(()=>GraphCompiler.Compile(stateGraph,sceneAnimations:new HashSet<Guid>()),"GRAPH_REFERENCE");
+        }
+        var stateRead=Node(GraphNodeTypes.ReadAnimationState,("entity_id",bodyId),("variable_id",variable),("source","frame"));
+        Reject(()=>GraphCompiler.Compile(ChainedTransforms(stateRead with {Properties=new(stateRead.Properties){["source"]=JsonSerializer.SerializeToElement("arbitrary")}})),"GRAPH_TYPE");
+        Reject(()=>GraphCompiler.Compile(ChainedTransforms(stateRead with {Properties=new(stateRead.Properties){["variable_id"]=JsonSerializer.SerializeToElement(Guid.NewGuid())}})),"GRAPH_REFERENCE");
+        var abortAnimation=GraphCompiler.Compile(ChainedTransforms(writeX,stateRead)).Instantiate();
+        int beforeAnimation=abortAnimation.ReadInt(variable);
+        Reject(()=>abortAnimation.Start(animContext with {AnimationReader=new AnimationStateReader(bodyId,animSample with {SequenceNumber=8})}),"GRAPH_ANIMATION");
+        if(abortAnimation.ReadInt(variable)!=beforeAnimation) throw new Exception("Failed animation state read committed partial write");
+        if(!(animSample with {ProgressPercent=100,Finished=true}).TryReadInt("finished",out int doneValue)||doneValue!=1)
+            throw new Exception("Finished animation sample");
 
         // A variable can drive alpha after previous nodes in the current transaction; constants are strict.
         var opacity = Node(GraphNodeTypes.SetOpacity, ("entity_id", bodyId), ("percent", 35));
