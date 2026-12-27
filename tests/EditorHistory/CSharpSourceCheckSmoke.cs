@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 
@@ -723,16 +724,27 @@ public partial class MainWindow
         }
 
         EditorLocalization.Apply("ru");
-        var project = await _projectService.CreateAsync(root.FullName, "CSharp Export");
+        var template = Path.GetFullPath("samples/2D-Demo");
+        var templateBytes = Directory.EnumerateFiles(template, "*", SearchOption.AllDirectories).ToDictionary(path => path, File.ReadAllBytes);
+        var project = await _projectService.CreateFromTemplateAsync(root.FullName, "CSharp Export", template, userCSharpLab: true);
         var active = await _projectService.LoadMainSceneAsync(project);
         var entity = SceneCSharpBehaviour.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity
-        { Id = Guid.NewGuid(), Name = "Compiled actor" }, new ForgeTransform2D(10,20,0,1,1)), new("Game.Exported"));
-        active = active with { Entities = [entity] };
+        { Id = Guid.NewGuid(), Name = "Compiled actor" }, new ForgeTransform2D(1000,1000,0,1,1)), new("Game.Exported"));
+        if (active.Name != EditorLocalization.Get("TemplateUserCSharpLab") ||
+            active.Entities.SingleOrDefault() is not { } rotor || SceneCSharpBehaviour.Read(rotor)?.ClassName != "Game.UserRotor" ||
+            !ProjectTemplateCatalog.Describe("TemplateUserCSharpLabOption", active.Name, true).Matches("local C# SDK") ||
+            templateBytes.Any(pair => !pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key))))
+            throw new Exception("User C# template lacks the editable rotor or modified the bundled example.");
+        var reverse = SceneHud.Read(active).Buttons.Single(button => button.Text == EditorLocalization.Get("SessionLabCounterclockwise")).Id;
+        var stop = SceneHud.Read(active).Buttons.Single(button => button.Text == EditorLocalization.Get("SessionLabStop")).Id;
+        active = active with { Entities = [.. active.Entities, entity] };
         await _projectService.SaveSceneAsync(project, active);
         project = await _projectService.OpenAsync(project.ProjectFilePath);
         active = await _projectService.LoadMainSceneAsync(project);
         string directory = Path.GetDirectoryName(project.ProjectFilePath)!;
         string source = Path.Combine(Directory.CreateDirectory(Path.Combine(directory, "Scripts")).FullName, "Exported.cs");
+        string userSource = Path.Combine(directory, "Scripts", "UserRotor.cs"), userCode = File.ReadAllText(userSource);
+        if (!userCode.Contains("class UserRotor", StringComparison.Ordinal)) throw new Exception("Generated source missing.");
         string? publishedRuntime = Environment.GetEnvironmentVariable("FORGE_TEST_CSHARP_EXPORT_ONLY") == "1"
             ? Environment.GetEnvironmentVariable("FORGE_TEST_PACKAGED_ROOT") : null;
         string? publishedOutput = publishedRuntime is null ? null : Environment.GetEnvironmentVariable("FORGE_TEST_EDIT_EXPORT_PARENT");
@@ -797,7 +809,7 @@ public partial class MainWindow
         catch (InvalidDataException) { invalid = true; }
         if (!invalid || File.Exists(runtimeMarker)) throw new Exception("Changed packed DLL was loaded.");
         File.WriteAllBytes(dll, bytes);
-        File.Delete(source); // The exported game must not read the authoring project or compiler.
+        File.Delete(source); File.Delete(userSource); // The exported game must not read the authoring project or compiler.
         try
         {
             var game = CSharpExportPackage.Open(packaged, Path.Combine(output, "save"));
@@ -806,13 +818,49 @@ public partial class MainWindow
                 game.Show();
                 await Until(() => File.Exists(runtimeMarker), "Exported behaviour did not run.");
                 if (File.ReadAllText(runtimeMarker) != "actual standalone C#") throw new Exception("Wrong packed behaviour output.");
+                string L(string key) => EditorLocalization.Get(key);
+                int HudNumber(string key)
+                {
+                    string prefix = L(key);
+                    string? content = game.GetVisualDescendants().OfType<TextBlock>()
+                        .Select(control => control.Text).FirstOrDefault(text => text?.StartsWith(prefix, StringComparison.Ordinal) == true);
+                    return content is not null && int.TryParse(content[prefix.Length..], out int number) ? number : int.MinValue;
+                }
+                game.Width = 640; game.Height = 420;
+                await Until(() => HudNumber("UserCSharpDesiredSpeed") == 90 && HudNumber("UserCSharpObservedSpeed") == 90 &&
+                    HudNumber("UserCSharpAngle") is > 0 and < 360, "Template graph did not drive actual C# and return an angle.");
+                Click(game.GetVisualDescendants().OfType<Button>().Single(button => button.Tag is Guid id && id == reverse));
+                await Until(() => HudNumber("UserCSharpDesiredSpeed") == -90 && HudNumber("UserCSharpObservedSpeed") == -90,
+                    "Reverse button did not make the compiled script acknowledge the graph command.");
+                int reverseAngle = HudNumber("UserCSharpAngle");
+                await Until(() => HudNumber("UserCSharpAngle") is >= 0 and < 360 &&
+                    (reverseAngle - HudNumber("UserCSharpAngle") + 360) % 360 is >= 8 and < 90,
+                    "Reverse command did not rotate the actual native pose backwards.");
+                Click(game.GetVisualDescendants().OfType<Button>().Single(button => button.Tag is Guid id && id == stop));
+                await Until(() => HudNumber("UserCSharpObservedSpeed") == 0, "Compiled rotor did not acknowledge the stop.");
+                await Task.Delay(250);
+                int stoppedAngle = HudNumber("UserCSharpAngle");
+                await Task.Delay(250);
+                if (stoppedAngle is < 0 or >= 360 || stoppedAngle != HudNumber("UserCSharpAngle"))
+                    throw new Exception("Compiled rotor did not stop.");
+                void Press(Key key)
+                {
+                    game.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key });
+                    game.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = key });
+                }
+                Press(Key.D1);
+                await Until(() => HudNumber("UserCSharpDesiredSpeed") == 90 && HudNumber("UserCSharpObservedSpeed") == 90,
+                    "Graph key 1 did not resume the compiled rotor.");
+                Press(Key.D3);
+                await Until(() => HudNumber("UserCSharpDesiredSpeed") == 0 && HudNumber("UserCSharpObservedSpeed") == 0,
+                    "Graph key 3 did not stop the compiled rotor.");
                 CaptureTestWindow(game, "csharp-export-game");
             }
             finally { game.Close(); }
         }
-        finally { File.WriteAllText(source, code); }
+        finally { File.WriteAllText(source, code); File.WriteAllText(userSource, userCode); }
         if (publishedRuntime is not null) File.Delete(runtimeMarker); // The packaged Game.exe must create a new marker in CI.
-        Console.WriteLine("C# compiled export: real consent, stale refusal, exact assembly, no source or code execution during export, corrupt rejection and real game PASS");
+        Console.WriteLine("C# compiled export: real consent, stale refusal, exact assembly, no source or code execution during export, corrupt rejection and actual graph/C# rotor forward/reverse/stop PASS");
     }
 
     /// <summary>Make the exact worker request in a private temporary directory for the headless child-window fixture.</summary>
