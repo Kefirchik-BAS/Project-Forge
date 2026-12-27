@@ -37,9 +37,13 @@ public partial class MainWindow
             {
                 var runtime=_runtimeService;
                 Func<RuntimePoseTransfer[],RuntimePoseTransferResult>? transfer=null;
+                Func<Guid,bool>? trialAllowed=null;
                 if(_currentProject is {} project&&_currentScene?.SceneId==level.SceneId)
+                {
                     transfer=request=>ApplyCapturedRuntimePoses(project,level,runtime,request);
-                _runtimePreview.EnablePoseComparison(level,transfer);
+                    trialAllowed=id=>CanTrialRuntimePose(project,level,runtime,id);
+                }
+                _runtimePreview.EnablePoseComparison(level,transfer,trialAllowed);
             }
         }
         _runtimePreview.PauseRequested += OnPauseRuntimeClick;

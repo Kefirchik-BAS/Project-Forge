@@ -2,6 +2,14 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Restrict live trials to the currently authored, unprotected object in this exact paused preview.</summary>
+    private bool CanTrialRuntimePose(ForgeProjectManifest project,ForgeSceneManifest baseline,EngineRuntimeService runtime,Guid id)=>
+        ReferenceEquals(_currentProject,project)&&ReferenceEquals(_runtimeService,runtime)&&_runtimePaused&&
+        _currentScene is {} scene&&scene.SceneId==baseline.SceneId&&!_saving&&!_switching&&!_confirming&&
+        !_dragEntityId.HasValue&&_marquee is null&&!_fixedObjects.Contains(id)&&
+        baseline.Entities.Any(e=>e.Id==id&&e.Enabled)&&scene.Entities.Any(e=>e.Id==id&&ProjectService.IsGraphTransformTarget(e))&&
+        ScenePlayer.Read(scene).Id!=id;
+
     /// <summary>Preserve the single-object transfer entry for direct callers and tests.</summary>
     private RuntimePoseTransferResult ApplyCapturedRuntimePose(ForgeProjectManifest project,ForgeSceneManifest baseline,
         EngineRuntimeService runtime,RuntimePoseTransfer transfer)=>ApplyCapturedRuntimePoses(project,baseline,runtime,[transfer]);

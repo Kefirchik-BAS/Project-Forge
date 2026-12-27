@@ -11,22 +11,23 @@ namespace ProjectForge.Editor;
 internal sealed class GroupTransformWindow : Window
 {
     private readonly GroupTransformTarget[] _targets;
+    private readonly bool _trial;
     private readonly Dictionary<Field, TextBox> _fields = new();
     private readonly TextBlock _error = new() { Name = "GroupTransformError", TextWrapping = TextWrapping.Wrap, Foreground = Brushes.Salmon };
     private readonly Button _apply = new() { Name = "GroupTransformApply", IsEnabled = false, IsDefault = true };
 
     /// <summary>Display the group's shared or mixed values and independent optional arithmetic fields.</summary>
-    internal GroupTransformWindow(GroupTransformTarget[] targets, bool pinned = false)
+    internal GroupTransformWindow(GroupTransformTarget[] targets, bool pinned = false, bool trial = false)
     {
-        _targets = targets;
+        _targets = targets;_trial=trial;
         string T(string key) => EditorLocalization.Get(key);
-        Title = T(pinned ? "PinnedTransformTitle" : "GroupTransformTitle"); Width = 480; MinWidth = 460;
+        Title = T(trial ? "RuntimePoseTrialTitle" : pinned ? "PinnedTransformTitle" : "GroupTransformTitle"); Width = 480; MinWidth = 460;
         SizeToContent = SizeToContent.Height; CanResize = false;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         var panel = new StackPanel { Margin = new Thickness(18), Spacing = 10 };
-        panel.Children.Add(new TextBlock { Text = pinned ? targets.Single().Name : EditorLocalization.Format("GroupTransformCount", targets.Length),
+        panel.Children.Add(new TextBlock { Text = pinned || trial ? targets.Single().Name : EditorLocalization.Format("GroupTransformCount", targets.Length),
             FontWeight = FontWeight.SemiBold });
-        panel.Children.Add(new TextBlock { Text = T(pinned ? "PinnedTransformHelp" : "GroupTransformHelp"), TextWrapping = TextWrapping.Wrap });
+        panel.Children.Add(new TextBlock { Text = T(trial ? "RuntimePoseTrialHelp" : pinned ? "PinnedTransformHelp" : "GroupTransformHelp"), TextWrapping = TextWrapping.Wrap });
         foreach (Field field in Enum.GetValues<Field>())
         {
             string label = T(LabelKey(field));
@@ -44,7 +45,7 @@ internal sealed class GroupTransformWindow : Window
             Grid.SetColumn(input, 1); row.Children.Add(input); panel.Children.Add(row);
         }
         panel.Children.Add(_error);
-        _apply.Content = T("ButtonApplyTransform");
+        _apply.Content = T(trial ? "RuntimePoseTrialApply" : "ButtonApplyTransform");
         _apply.Click += (_, _) => Apply();
         var cancel = new Button { Name = "GroupTransformCancel", Content = T("Cancel"), IsCancel = true };
         cancel.Click += (_, _) => Close();
@@ -85,6 +86,10 @@ internal sealed class GroupTransformWindow : Window
                     return;
                 }
                 next = With(next, field, value);
+            }
+            if(_trial&&!EngineRuntimeService.ValidTrialPose(next))
+            {
+                _error.Text=EditorLocalization.Get("RuntimePoseTrialInvalid");return;
             }
             if (next != target.Pose) changes.Add(target.Id, next);
         }
