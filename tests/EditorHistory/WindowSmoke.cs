@@ -10655,6 +10655,7 @@ public partial class MainWindow
         await VerifyMechanicFavoritesAsync(root);
         await VerifyMechanicDefaultsAsync(root);
         await VerifyMechanicReplacementAsync(root);
+        await VerifyMechanicTileRoutesAsync(root);
         await VerifyDecorBehavioursAsync(root);
         await VerifyDecorExampleAsync(root);
         await VerifySpriteAuditAsync(root);

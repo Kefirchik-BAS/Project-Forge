@@ -1,6 +1,7 @@
 using Avalonia.Interactivity;
 using Avalonia.Controls;
 using ProjectForge.Gameplay;
+using ProjectForge.GameSdk;
 
 namespace ProjectForge.Editor;
 
@@ -66,6 +67,32 @@ public partial class MainWindow
                     if (SceneDecorBehaviour.Read(entity) == behaviour) return;
                     updated = behaviour.Write(entity);
                     break;
+                case "route":
+                    if (_currentProject is not { } project || preset.Primary?.Accepts(choice.Value) != true ||
+                        preset.Secondary?.Accepts(choice.Extra) != true) return;
+                    var map = SceneTileMap.Read(scene);
+                    var pose = ForgeSceneTransform2D.Read(entity);
+                    int padding = (int)choice.Extra;
+                    var previous = SceneDecorBehaviour.Read(entity);
+                    var initial = previous is { Mode: "tile_route" } route
+                        ? new TileNavigationCell(route.TargetCellX, route.TargetCellY)
+                        : new TileNavigationCell(int.MaxValue, int.MaxValue);
+                    // The picker is a draft; revalidate the exact source scene/project after it closes.
+                    var goal = await new TileRoutePickerWindow(map, Path.GetDirectoryName(project.ProjectFilePath)!,
+                        pose, initial, padding).ShowDialog<TileNavigationCell?>(this);
+                    if (goal is not { } cell || !StillCurrent() || !ReferenceEquals(project, _currentProject)) return;
+                    if (!SceneTileMap.ValidCell(map.CellSize, cell.X, cell.Y) ||
+                        !SceneTileNavigation.TryAround(map, pose.PositionX, pose.PositionY, cell.X * map.CellSize,
+                            cell.Y * map.CellSize, padding, out var query) ||
+                        !SceneTileNavigation.TryFind(map, query, out var path, out var info) ||
+                        info.Status != TileNavigationStatus.Found || path.Length < 2)
+                    { SetStatus(EditorLocalization.Get("DecorTileRouteNoPath")); return; }
+                    var routeBehaviour = new SceneDecorBehaviour("tile_route", choice.Value, 0,
+                        cell.X, cell.Y, padding, preset.Id == "TilePatrol");
+                    if (!routeBehaviour.IsValid) throw new InvalidOperationException(EditorLocalization.Get("PresetInvalid"));
+                    if (previous == routeBehaviour) return;
+                    updated = routeBehaviour.Write(entity);
+                    break;
                 case "physics":
                     updated = SceneBox2D.Write(entity, preset.CreateCollider(choice.Value, choice.Extra));
                     break;
@@ -96,7 +123,7 @@ public partial class MainWindow
             RefreshHierarchy(entity.Id);
             SetStatus(EditorLocalization.Get(preset.Kind == "scripttrigger" ? "PresetScriptNext" : "PresetApplied"));
         }
-        catch (Exception error) when (error is InvalidOperationException or ArgumentException or InvalidDataException)
+        catch (Exception error) when (error is InvalidOperationException or ArgumentException or InvalidDataException or IOException or UnauthorizedAccessException)
         { SetStatus(error.Message); }
     }
 

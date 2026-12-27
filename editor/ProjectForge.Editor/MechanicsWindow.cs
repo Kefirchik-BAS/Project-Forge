@@ -29,6 +29,8 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
         new("Move", "Behaviour", "decor", 90),
         new("Patrol", "Behaviour", "decor", 70, 120),
         new("Chase", "Behaviour", "decor", 90, 180),
+        new("TileRoute", "Behaviour", "route", 90, 8),
+        new("TilePatrol", "Behaviour", "route", 90, 8),
         new("SolidCollider", "Physics", "physics", 64, 48),
         new("DynamicBody", "Physics", "physics", 48, 48),
         new("OneWayPlatform", "Physics", "physics", 120, 18),
@@ -60,7 +62,7 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
         "Damage" or "Heal" => new("PresetAmount", 1, 100, true),
         "Rotate" or "Orbit" => new("PresetDegrees", -720, 720),
         "Bob" => new("PresetFrequency", .1, 5),
-        "Move" or "Patrol" or "Chase" => new("PresetMoveSpeed", 1, 1000),
+        "Move" or "Patrol" or "Chase" or "TileRoute" or "TilePatrol" => new("PresetMoveSpeed", 1, 1000),
         "SolidCollider" or "DynamicBody" or "OneWayPlatform" => new("PresetColliderWidth", .1, 20000),
         "MovingPlatformX" => new("PresetTravelX", -10000, 10000),
         "MovingPlatformY" => new("PresetTravelY", -10000, 10000),
@@ -76,6 +78,7 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
         "Orbit" => new("PresetRadius", 1, 500),
         "Patrol" => new("PresetPatrolDistance", 1, 500),
         "Chase" => new("PresetDetectionRadius", 1, 500),
+        "TileRoute" or "TilePatrol" => new("DecorTileRoutePaddingLabel", 0, 16, true),
         "SolidCollider" or "DynamicBody" or "OneWayPlatform" => new("PresetColliderHeight", .1, 20000),
         "MovingPlatformX" or "MovingPlatformY" => new("PresetTravelSeconds", .1, 600),
         _ => null
@@ -96,6 +99,8 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
                 return (Primary is not null ? box.TriggerAmount : Value, 0, true);
             if (DecorMode is { } mode && SceneDecorBehaviour.Read(entity) is { } decor && decor.Mode == mode)
                 return (decor.Rate, decor.Amplitude, true);
+            if (Kind == "route" && SceneDecorBehaviour.Read(entity) is { Mode: "tile_route" } route && route.RoundTrip == (Id == "TilePatrol"))
+                return (route.Rate, route.Padding, true);
         }
         // Health presets store the action code in Value and the actual default amount in Extra.
         return (Id is "Damage" or "Heal" ? Extra : Value, Secondary is not null ? Extra : 0, false);
@@ -137,7 +142,8 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
         if (Kind == "particles" && SceneParticleEmitter.Read(entity) is null &&
             scene.Entities.Count(e => SceneParticleEmitter.Read(e).HasValue) >= ParticleSimulation.EmitterLimit)
             return "ParticleLimit";
-        if (Kind == "decor" && (box is not null || player.Id == entity.Id)) return "PresetConflict";
+        if (Kind is "decor" or "route" && (box is not null || player.Id == entity.Id)) return "PresetConflict";
+        if (Kind == "route" && !entity.Enabled) return "PresetRouteDisabled";
         if (Kind == "playerbody")
         {
             if (player.Id is { } existing && existing != entity.Id) return "PresetPlayerExists";
@@ -181,6 +187,9 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
             if (box.TriggerAction != (int)Value) return EditorLocalization.Get("PresetReplaceTrigger");
         }
         if (Kind == "decor" && SceneDecorBehaviour.Read(entity) is { } decor && decor.Mode != DecorMode)
+            return EditorLocalization.Get("PresetReplaceDecor");
+        if (Kind == "route" && SceneDecorBehaviour.Read(entity) is { } route &&
+            (route.Mode != "tile_route" || route.RoundTrip != (Id == "TilePatrol")))
             return EditorLocalization.Get("PresetReplaceDecor");
         if (Kind == "particles" && SceneParticleEmitter.Read(entity) is not null)
             return EditorLocalization.Get("PresetReplaceParticles");
@@ -361,7 +370,7 @@ internal sealed class MechanicsWindow : Window
                 origin.Text = T(defaults.Existing ? "PresetCurrentValues" : personal ? "PresetPersonalValues" : "PresetDefaultValues");
                 origin.IsVisible = p.Primary is not null;
             }
-            apply.Content = T(p?.Kind == "particles" ? "PresetConfigureParticles" : "PresetApply");
+            apply.Content = T(p?.Kind switch { "particles" => "PresetConfigureParticles", "route" => "PresetConfigureRoute", _ => "PresetApply" });
             updating = false; RefreshFavorite(); Validate();
         }
 

@@ -1207,6 +1207,96 @@ public partial class MainWindow
     }
 
     /// <summary>Pick the route goal with actual pointer controls, preserve the full query on paging and commit only through Apply.</summary>
+    /// <summary>Catalog route presets reuse visual goal selection; cancellation and an unreachable cell never edit the scene.</summary>
+    private async Task VerifyMechanicTileRoutesAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateAsync(root.FullName,"Mechanic tile routes");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        const string tile="Assets/Sprites/mechanic-wall.png";
+        Directory.CreateDirectory(Path.Combine(directory,"Assets","Sprites"));
+        using(var image=new SKBitmap(4,4)){image.Erase(SKColors.Gray);using var png=image.Encode(SKEncodedImageFormat.Png,100);using var file=File.Create(Path.Combine(directory,tile));png.SaveTo(file);}
+        var map=new SceneTileMap(32,[new TileCell(0,0,tile,true,2)]);
+        var npc=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Courier",Enabled=true},
+            new ForgeTransform2D(-32,0,0,1,1));
+        scene=map.Write(new ScenePlayer(null,ScenePlayer.DefaultSpeed).Write(scene with{Entities=[npc]}));
+        await _projectService.SaveSceneAsync(project,scene);
+        await ShowProjectAsync(project);RefreshHierarchy(npc.Id);ResetHistory();RefreshHierarchy(npc.Id);
+        var original=_currentScene!;
+        static async Task Until(Func<bool> ready,string error)
+        {
+            for(int i=0;i<150;i++){if(ready())return;await Task.Delay(20);}
+            throw new Exception(error);
+        }
+        T Control<T>(Window w,string name) where T:Control=>w.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        async Task Configure(string id,TileNavigationCell? goal,bool replace=false,double speed=90,int padding=8)
+        {
+            var task=ShowMechanicsAsync();
+            await Until(()=>OwnedWindows.OfType<MechanicsWindow>().Any(w=>w.IsVisible),"Route preset catalog missing");
+            var window=OwnedWindows.OfType<MechanicsWindow>().Single(w=>w.IsVisible);
+            TileRoutePickerWindow? picker=null;
+            try
+            {
+                var preset=MechanicPreset.All.Single(p=>p.Id==id);
+                Control<ListBox>(window,"MechanicList").SelectedItem=preset;
+                await Task.Delay(50);
+                var approve=Control<CheckBox>(window,"MechanicReplacementConfirm");
+                if(approve.IsVisible!=replace)throw new Exception("Route replacement visibility");
+                if(replace)approve.IsChecked=true;
+                Control<TextBox>(window,"MechanicValue").Text=speed.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                Control<TextBox>(window,"MechanicExtra").Text=padding.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                await Task.Delay(50);
+                var apply=Control<Button>(window,"MechanicApply");
+                if(!apply.IsEnabled||!Equals(apply.Content,EditorLocalization.Get("PresetConfigureRoute")))
+                    throw new Exception("Route preset invalid fields");
+                CaptureTestWindow(window,"mechanics-tile-route");
+                apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Until(()=>OwnedWindows.OfType<TileRoutePickerWindow>().Any(w=>w.IsVisible),"Nested route picker missing");
+                picker=OwnedWindows.OfType<TileRoutePickerWindow>().Single(w=>w.IsVisible);
+                if(goal is{} target)
+                {
+                    var surface=Control<Control>(picker,"RoutePickSurface");var page=picker.PageOrigin;
+                    var point=surface.TranslatePoint(new Point((target.X-page.X+.5)*TileRoutePickerWindow.PixelCell,
+                        (target.Y-page.Y+.5)*TileRoutePickerWindow.PixelCell),picker)??throw new Exception("Route selector layout");
+                    surface.RaiseEvent(new PointerPressedEventArgs(surface,new Pointer(71,PointerType.Mouse,true),picker,point,1,
+                        new PointerPointProperties(RawInputModifiers.LeftMouseButton,PointerUpdateKind.LeftButtonPressed),KeyModifiers.None,1));
+                    if(picker.Goal!=target)throw new Exception("Route selector pointer did not select target");
+                    Control<Button>(picker,"RoutePickChoose").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                }
+                else Control<Button>(picker,"RoutePickCancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if(await Task.WhenAny(task,Task.Delay(5000))!=task)throw new Exception("Route preset timeout");
+            }
+            finally
+            {
+                if(picker?.IsVisible==true)picker.Close(null);
+                if(window.IsVisible)window.Close();
+                await task;
+            }
+        }
+        await Configure("TileRoute",null);
+        await Configure("TileRoute",new(0,0));
+        await Configure("TileRoute",new(-1,0));
+        if(!ReferenceEquals(original,_currentScene)||_history.CanUndo)throw new Exception("Invalid/cancelled route changed scene");
+        await Configure("TileRoute",new(1,0),speed:125,padding:2);
+        var expected=new SceneDecorBehaviour("tile_route",125,0,1,0,2,false);
+        if(SceneDecorBehaviour.Read(_currentScene!.Entities.Single())!=expected||
+            !SceneTileMap.Read(_currentScene).Cells.SequenceEqual(map.Cells))throw new Exception("Route not applied exactly");
+        var authored=_currentScene;
+        await Configure("TileRoute",new(1,0),speed:125,padding:2);
+        if(!ReferenceEquals(authored,_currentScene))throw new Exception("Same route created history");
+        var preset=MechanicPreset.All.Single(p=>p.Id=="TileRoute");
+        if(preset.Initial(_currentScene,_currentScene.Entities.Single())!=(125d,2d,true))throw new Exception("Route numeric settings lost");
+        await Configure("TilePatrol",new(1,0),replace:true,speed:125,padding:2);
+        if(SceneDecorBehaviour.Read(_currentScene!.Entities.Single())!=(expected with{RoundTrip=true}))throw new Exception("Patrol not applied");
+        MoveHistory(false);
+        if(!ReferenceEquals(authored,_currentScene))throw new Exception("Patrol undo not atomic");
+        MoveHistory(false);
+        if(!ReferenceEquals(original,_currentScene)||_history.CanUndo)throw new Exception("Route undo not atomic");
+        var blocked=SceneBox2D.Write(npc,new SceneBox2D(16,16));
+        if(preset.Unavailable(scene,blocked,false,false)!="PresetConflict"||
+            preset.Unavailable(scene,npc with{Enabled=false},false,false)!="PresetRouteDisabled")throw new Exception("Route protections lost");
+    }
+
     private async Task VerifyTileRoutePickerAsync(DirectoryInfo root)
     {
         var project=await _projectService.CreateAsync(root.FullName,"Tile route visual picker");
