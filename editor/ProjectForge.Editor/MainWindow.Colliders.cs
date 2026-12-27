@@ -251,9 +251,10 @@ public partial class MainWindow
     }
 
     /// <summary>Reports runtime trigger transitions in the localized output panel, without editing the scene.</summary>
-    private void LogTriggerEvents(EngineRuntimeService runtime)
+    private void LogTriggerEvents(EngineRuntimeService runtime, uint steps)
     {
         var (events, dropped) = runtime.DrainTriggerEvents();
+        _runtimePreview?.RecordTriggerTimeline(events, dropped, runtime.CompletedFixedTicks, steps);
         foreach (var transition in events)
         {
             var name = _currentScene?.Entities.FirstOrDefault(e => e.Id == transition.Other)?.Name

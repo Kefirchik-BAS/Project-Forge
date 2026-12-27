@@ -525,7 +525,7 @@ public partial class MainWindow : Window
         try
         {
             _runtimeService.Step();
-            LogTriggerEvents(_runtimeService);
+            LogTriggerEvents(_runtimeService, 1);
             if (AdvanceRuntimeLevel()) return;
             _runtimeFixedStepCount++;
             _runtimePreview?.Render(_runtimeService.CaptureSnapshot(), 1.0 / 60);
@@ -574,7 +574,7 @@ public partial class MainWindow : Window
             long updateStart = Stopwatch.GetTimestamp();
             var update = _runtimeService.Update(frameDelta);
             double updateMs = Stopwatch.GetElapsedTime(updateStart).TotalMilliseconds;
-            LogTriggerEvents(_runtimeService);
+            LogTriggerEvents(_runtimeService, update.StepsExecuted);
             if (AdvanceRuntimeLevel()) return;
             bool breakpoint = _runtimeService.LogicBreakpointHitThisAdvance && !_runtimeService.GameEnded;
             if (breakpoint)

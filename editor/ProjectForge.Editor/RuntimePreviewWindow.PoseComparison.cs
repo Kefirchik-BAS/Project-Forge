@@ -19,7 +19,7 @@ internal sealed partial class RuntimePreviewWindow
         _appearanceTransfer=appearanceTransfer;
         _appearanceTrialAllowed=appearanceTrialAllowed;
         _lightingBaseline=RuntimeLightingComparison.Baseline(scene);_lightingTransfer=lightingTransfer;_lightingTrialAllowed=lightingTrialAllowed;_poseTransfer=transfer;_poseTrialAllowed=trialAllowed;
-        _poseScene=scene.Name;_poseComparison.IsVisible=true;EnableFrameProfiler();RefreshPoseComparison();
+        _poseScene=scene.Name;_poseComparison.IsVisible=true;EnableFrameProfiler();EnableTriggerTimeline(scene);RefreshPoseComparison();
     }
 
     /// <summary>Keep the action available only at a stopped simulation boundary.</summary>

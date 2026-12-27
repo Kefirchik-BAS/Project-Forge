@@ -2699,6 +2699,53 @@ public partial class MainWindow
         }finally{if(hud?.IsVisible==true)hud.Close();if(inspection?.IsVisible==true)inspection.Close();await task;}
     }
 
+    /// <summary>F5 records observed native trigger transitions without consuming a second event stream or mutating authoring.</summary>
+    private async Task VerifyTriggerTimelineAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateAsync(root.FullName,"Trigger history");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        var actor=SceneBox2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Actor"},ForgeTransform2D.Default),new SceneBox2D(4,4));
+        var zone=SceneBox2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Зона истории"},new ForgeTransform2D(5,0,0,1,1)),new SceneBox2D(2,20,IsTrigger:true));
+        scene=new ScenePlayer(actor.Id,600).Write(scene with{Entities=[actor,zone]});
+        await _projectService.SaveSceneAsync(project,scene);var saved=File.ReadAllBytes(scene.SceneFilePath);
+        await ShowProjectAsync(project);StartRuntimeLevel(scene,[scene],null,null);
+        var runtime=_runtimeService??throw new Exception("F5 missing");
+        var preview=_runtimePreview??throw new Exception("F5 window missing");
+        OnPauseRuntimeClick(null,new RoutedEventArgs());
+        RuntimeTriggerTimelineWindow? timeline=null;
+        try
+        {
+            var button=preview.GetVisualDescendants().OfType<Button>().Single(x=>x.Name=="TriggerTimeline");
+            if(!button.IsVisible)throw new Exception("Editor history unavailable");
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(60);
+            timeline=preview.OwnedWindows.OfType<RuntimeTriggerTimelineWindow>().Single(w=>w.IsVisible);
+            var rows=timeline.GetVisualDescendants().OfType<ListBox>().Single(x=>x.Name=="TriggerTimelineRows");
+            var search=timeline.GetVisualDescendants().OfType<TextBox>().Single(x=>x.Name=="TriggerTimelineSearch");
+            runtime.SetPreviewFocus(true);runtime.SetMovementKey(3,true);OnStepRuntimeClick(null,new RoutedEventArgs());OnStepRuntimeClick(null,new RoutedEventArgs());
+            if(rows.Items.Count!=2||rows.Items.Cast<object>().Any(row=>!row.ToString()!.Contains(zone.Id.ToString("D")))||
+                runtime.DrainTriggerEvents().Events.Length!=0)
+                throw new Exception("Missing actual trigger events or second drain");
+            search.Text=zone.Id.ToString("D");await Task.Delay(60);if(rows.Items.Count!=2)throw new Exception("UUID history search");
+            search.Text="unmatched";await Task.Delay(60);if(rows.Items.Count!=0)throw new Exception("History filter");
+            search.Text="";await Task.Delay(60);rows.SelectedIndex=0;
+            CaptureTestWindow(timeline,"runtime-trigger-timeline");
+            // Stress the bounded editor-side history independently of native event production.
+            preview.RecordTriggerTimeline(Enumerable.Repeat(new PreviewTriggerEvent(zone.Id,true),140).ToArray(),4,20,5);
+            if(rows.Items.Count!=RuntimeTriggerTimelineWindow.Capacity||rows.SelectedIndex!=-1||
+                !rows.Items[0]!.ToString()!.Contains("16–20"))throw new Exception("Bounded timeline or batch interval");
+            var count=timeline.GetVisualDescendants().OfType<TextBlock>().Single(x=>x.Name=="TriggerTimelineCount").Text;
+            if(count!=EditorLocalization.Format("TriggerTimelineCount",128,128,14,4))throw new Exception("Timeline loss accounting");
+            timeline.GetVisualDescendants().OfType<Button>().Single(x=>x.Name=="TriggerTimelineClear").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(rows.Items.Count!=0||!saved.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)))throw new Exception("History clear modified scene");
+            timeline.Close();preview.RecordTriggerTimeline([new(zone.Id,true)],0,21,1);
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(60);
+            timeline=preview.OwnedWindows.OfType<RuntimeTriggerTimelineWindow>().Single(w=>w.IsVisible);
+            if(timeline.GetVisualDescendants().OfType<ListBox>().Single(x=>x.Name=="TriggerTimelineRows").Items.Count!=0)
+                throw new Exception("Closed history continued recording");
+        }finally{if(timeline?.IsVisible==true)timeline.Close();StopRuntime();}
+    }
+
     /// <summary>Portal repair has an explicit, stale-safe preview and changes only the diagnosed target in one undo step.</summary>
     private async Task VerifyInspectionPortalRepairAsync(DirectoryInfo root)
     {
@@ -8987,6 +9034,7 @@ public partial class MainWindow
         await VerifyInspectionHudNavigationAsync(root);
         await VerifyInspectionGraphNavigationAsync(root);
         await VerifyInspectionPortalRepairAsync(root);
+        await VerifyTriggerTimelineAsync(root);
         await VerifyLocalAiAsync(root);
         await VerifyPlayerSpeedGraphAsync(root);
         await VerifyImpulseGraphAsync(root);
