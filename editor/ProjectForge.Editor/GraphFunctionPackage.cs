@@ -1,0 +1,129 @@
+using System.Text.Json;
+using ProjectForge.VisualLogic;
+
+namespace ProjectForge.Editor;
+
+/// <summary>A detached, self-contained copy of a function and its transitive local dependencies.
+/// Only parameter-local arithmetic, branches and text messages are portable in this first project-library slice.</summary>
+internal sealed record GraphFunctionPackage(Guid RootId,GraphFunction[] Functions,GraphNode[] Nodes,
+    GraphConnection[] Connections,Dictionary<Guid,string> Notes)
+{
+    internal GraphFunction Root=>Functions.Single(f=>f.Id==RootId);
+
+    /// <summary>Capture and validate a dependency closure without running code or loading any referenced assets.</summary>
+    internal static GraphFunctionPackage Capture(GraphDocument source,Guid rootId)
+    {
+        if(source.Format!="forge-graph"||source.SchemaVersion!=1||source.Nodes is null||source.Nodes.Length>GraphCompiler.MaxNodes||
+           source.Connections is null||source.Connections.Length>GraphCompiler.MaxNodes*2||source.Events is null||!SceneGraphDraft.SupportedFunctions(source.Functions))
+            throw new InvalidDataException(EditorLocalization.Get("GraphUnsupported"));
+        var functions=source.Functions.Select(item=>GraphFunction.TryRead(item,out var f)?f!:throw new InvalidDataException()).ToDictionary(f=>f.Id);
+        if(!functions.ContainsKey(rootId))throw new InvalidOperationException(EditorLocalization.Get("GraphFunctionMissing"));
+        var nodes=source.Nodes.ToDictionary(n=>n.Id);
+        var outgoing=source.Connections.ToLookup(e=>e.FromNodeId);
+        var selectedFunctions=new HashSet<Guid>();
+        var owners=new Dictionary<Guid,Guid>();
+        var queue=new Queue<Guid>();queue.Enqueue(rootId);
+        while(queue.TryDequeue(out var functionId))
+        {
+            if(!selectedFunctions.Add(functionId))continue;
+            if(!functions.TryGetValue(functionId,out var function))throw new InvalidDataException(EditorLocalization.Get("GraphFunctionMissing"));
+            var pending=new Queue<Guid>();pending.Enqueue(function.EntryNodeId);
+            while(pending.TryDequeue(out var id))
+            {
+                if(owners.TryGetValue(id,out var owner))
+                {
+                    if(owner!=functionId)throw new InvalidDataException(EditorLocalization.Get("GraphFunctionPortableScope"));
+                    continue;
+                }
+                owners.Add(id,functionId);
+                if(!nodes.TryGetValue(id,out var node)||!PortableNode(node.NodeTypeId))
+                    throw new InvalidOperationException(EditorLocalization.Get("GraphFunctionPortableScope"));
+                if(node.NodeTypeId==GraphNodeTypes.CallFunction)
+                {
+                    if(SceneGraphDraft.ReadId(node,"function_id") is not Guid target)throw new InvalidDataException(EditorLocalization.Get("GraphFunctionMissing"));
+                    queue.Enqueue(target);
+                }
+                foreach(var edge in outgoing[id])pending.Enqueue(edge.ToNodeId);
+            }
+        }
+        // A body may not be shared with a caller event, an unrelated function or another body.
+        if(source.Events.Any(e=>owners.ContainsKey(e.EntryNodeId))||
+            source.Connections.Any(e=>!owners.ContainsKey(e.FromNodeId)&&owners.ContainsKey(e.ToNodeId))||
+            functions.Values.Any(f=>!selectedFunctions.Contains(f.Id)&&owners.ContainsKey(f.EntryNodeId)))
+            throw new InvalidDataException(EditorLocalization.Get("GraphFunctionPortableScope"));
+        var package=new GraphFunctionPackage(rootId,functions.Values.Where(f=>selectedFunctions.Contains(f.Id)).ToArray(),
+            source.Nodes.Where(n=>owners.ContainsKey(n.Id)).ToArray(),
+            source.Connections.Where(e=>owners.ContainsKey(e.FromNodeId)&&owners.ContainsKey(e.ToNodeId)).ToArray(),
+            (GraphNodeNotes.Read(source)??throw new InvalidDataException(EditorLocalization.Get("GraphNoteInvalid"))).Where(p=>owners.ContainsKey(p.Key)).ToDictionary());
+        package.Validate();
+        return package;
+    }
+
+    /// <summary>Reject all scene entities, game state, session keys, assets, and external variables at the portability boundary.</summary>
+    private static bool PortableNode(string type)=>GraphNodeTypes.IsInteger(type)||
+        type is GraphNodeTypes.FunctionEntry or GraphNodeTypes.ReturnFunction or GraphNodeTypes.CallFunction or
+            GraphNodeTypes.Message or GraphNodeTypes.MessageInt or GraphNodeTypes.ClearMessage;
+
+    /// <summary>Compile the closed package with an artificial entry/call/exit and no graph variables or scene dependencies.</summary>
+    internal void Validate()
+    {
+        if(Functions.Length is <1 or >GraphFunction.MaxFunctions||Nodes.Length>GraphCompiler.MaxNodes-3||
+           Connections.Length>GraphCompiler.MaxNodes*2-2||Nodes.Any(n=>!PortableNode(n.NodeTypeId)))
+            throw new InvalidDataException(EditorLocalization.Get("GraphFunctionPortableScope"));
+        GraphNode Create(string type,Dictionary<string,JsonElement>? properties=null)=>new()
+        {Id=Guid.NewGuid(),NodeTypeId=type,NodeVersion=1,Ports=GraphNodeTypes.Ports(type),
+            Position=new(){X=0,Y=0},Properties=properties??new()};
+        var entry=Create(GraphNodeTypes.Start);
+        var call=Create(GraphNodeTypes.CallFunction,new(){["function_id"]=JsonSerializer.SerializeToElement(RootId)});
+        var exit=Create(GraphNodeTypes.End);
+        GraphConnection Link(GraphNode from,GraphNode to)=>new(){Id=Guid.NewGuid(),FromNodeId=from.Id,FromPortId="out",ToNodeId=to.Id,ToPortId="in"};
+        var test=new GraphDocument{Format="forge-graph",SchemaVersion=1,GraphId=Guid.NewGuid(),Name="Portable function",
+            Variables=[],Functions=Functions.Select(f=>f.Write()).ToArray(),Events=[new GraphEvent{Id=Guid.NewGuid(),
+                EntryNodeId=entry.Id,EventTypeId=GraphNodeTypes.Start,Name="Start",PayloadParameters=[]}],
+            Nodes=Nodes.Concat([entry,call,exit]).ToArray(),Connections=Connections.Concat([Link(entry,call),Link(call,exit)]).ToArray(),
+            ExposedParameters=[]};
+        GraphCompiler.Compile(test);
+    }
+
+    /// <summary>Remap declaration, parameter, node and edge IDs, local bindings and notes. Names are unique in the destination.</summary>
+    internal GraphFunctionPackage Remap(IReadOnlySet<string> existingNames,double x,double y)
+    {
+        var ids=Functions.SelectMany(f=>new[]{f.Id}.Concat(f.Inputs.Concat(f.Outputs).Select(p=>p.Id)))
+            .Concat(Nodes.Select(n=>n.Id)).Concat(Connections.Select(e=>e.Id)).ToDictionary(id=>id,_=>Guid.NewGuid());
+        var names=new HashSet<string>(existingNames,StringComparer.OrdinalIgnoreCase);
+        string Name(string source)
+        {
+            if(names.Add(source))return source;
+            for(int n=2;n<100;n++)
+            {
+                string suffix=$" ({n})",candidate=source[..Math.Min(source.Length,80-suffix.Length)]+suffix;
+                if(names.Add(candidate))return candidate;
+            }
+            throw new InvalidOperationException(EditorLocalization.Get("GraphFunctionInvalid"));
+        }
+        GraphFunctionParameter Param(GraphFunctionParameter p)=>p with{Id=ids[p.Id]};
+        var functions=Functions.Select(f=>f with{Id=ids[f.Id],Name=Name(f.Name),EntryNodeId=ids[f.EntryNodeId],
+            Inputs=f.Inputs.Select(Param).ToArray(),Outputs=f.Outputs.Select(Param).ToArray()}).ToArray();
+        double minX=Nodes.Min(n=>n.Position.X),minY=Nodes.Min(n=>n.Position.Y);
+        JsonElement RemapValue(JsonElement value)
+        {
+            if(value.ValueKind==JsonValueKind.String&&value.TryGetGuid(out var id))return JsonSerializer.SerializeToElement(ids[id]);
+            return value;
+        }
+        Dictionary<string,JsonElement> Properties(GraphNode node)
+        {
+            var properties=new Dictionary<string,JsonElement>(node.Properties);
+            foreach(string key in new[]{"variable_id","operand_variable_id","function_id"})
+                if(properties.TryGetValue(key,out var value))properties[key]=RemapValue(value);
+            foreach(string key in new[]{"inputs","outputs"})
+                if(properties.TryGetValue(key,out var map))
+                    properties[key]=JsonSerializer.SerializeToElement(map.EnumerateObject().ToDictionary(p=>ids[Guid.Parse(p.Name)].ToString("D"),p=>RemapValue(p.Value)));
+            return properties;
+        }
+        var nodes=Nodes.Select(n=>n with{Id=ids[n.Id],Position=new(){X=x+n.Position.X-minX,Y=y+n.Position.Y-minY},Properties=Properties(n)}).ToArray();
+        var edges=Connections.Select(e=>e with{Id=ids[e.Id],FromNodeId=ids[e.FromNodeId],ToNodeId=ids[e.ToNodeId]}).ToArray();
+        var result=new GraphFunctionPackage(ids[RootId],functions,nodes,edges,Notes.ToDictionary(p=>ids[p.Key],p=>p.Value));
+        result.Validate();
+        return result;
+    }
+}
