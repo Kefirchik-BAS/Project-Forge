@@ -1,5 +1,5 @@
 name: Полная экспериментальная Windows-сборка
-run-name: "Полный preview · ${{ github.event.pull_request.title || github.event.head_commit.message || github.ref_name }}"
+run-name: "Полная экспериментальная сборка · ${{ github.event.pull_request.title || github.event.head_commit.message || format('Запуск №{0}', github.run_number) }}"
 on:
   push:
     branches: [main]
@@ -38,7 +38,8 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - name: Получение исходного кода
+        uses: actions/checkout@v4
       - name: Восстановление закреплённого компилятора шейдеров
         id: shadercache
         uses: actions/cache@v4
@@ -78,7 +79,8 @@ jobs:
           cmake -S engine/native/audio -B out/audio -A x64 -DBUILD_TESTING=ON
           cmake --build out/audio --config Release --parallel 4
           ctest --test-dir out/audio -C Release --output-on-failure --no-tests=error
-      - uses: actions/setup-dotnet@v4
+      - name: Установка .NET 10 SDK
+        uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "10.0.x"
       - name: Проверка управляемого аудиобэкенда

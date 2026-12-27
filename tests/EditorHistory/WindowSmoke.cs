@@ -15703,8 +15703,15 @@ public partial class MainWindow
     }
 
     /// <summary>Exercise the real unified catalog, search, preview and navigation without authoring edits.</summary>
-    private async Task VerifyResourceBrowserAsync(ForgeProjectManifest project, string asset)
+    private async Task VerifyResourceBrowserAsync(ForgeProjectManifest previouslyLoaded, string asset)
     {
+        // Opening a project reacquires an exact source/revision snapshot. The resource actions
+        // intentionally accept only the currently open instance, never an older callback.
+        var project = _currentProject ?? throw new Exception("Resource catalog has no open project");
+        if (project.ProjectId != previouslyLoaded.ProjectId ||
+            !string.Equals(project.ProjectFilePath, previouslyLoaded.ProjectFilePath, StringComparison.Ordinal))
+            throw new Exception("Resource catalog fixture switched projects");
+        var staleProject = ReferenceEquals(previouslyLoaded, project) ? project with { } : previouslyLoaded;
         var scene = _currentScene;
         var selection = _selectedEntityId;
         var panels = CapturePanels();
@@ -15717,8 +15724,29 @@ public partial class MainWindow
         Directory.CreateDirectory(graphFolder);
         File.WriteAllText(audioPath, "catalog does not decode WAVs");
         File.WriteAllText(graphPath, "orphan");
+        async Task WaitFor(Func<bool> ready, string error)
+        {
+            for (int i=0; i<100; i++)
+            { if (ready()) return; await Task.Delay(20); }
+            throw new Exception(error);
+        }
         try
         {
+            // Prove the old project snapshot is rejected deliberately rather than timing out on it.
+            var staleDialog = BuildResourceBrowser(staleProject);
+            var staleResult = staleDialog.ShowDialog<ProjectResourceEntry?>(this);
+            try
+            {
+                var staleList = staleDialog.GetLogicalDescendants().OfType<ListBox>().Single(c => c.Name == "ResourceResults");
+                var staleCount = staleDialog.GetLogicalDescendants().OfType<TextBlock>().Single(c => c.Name == "ResourceCount");
+                var staleOpen = staleDialog.GetLogicalDescendants().OfType<Button>().Single(c => c.Name == "ResourceOpen");
+                await WaitFor(() => staleCount.Text?.Contains(EditorLocalization.Get("ResourceIncomplete"), StringComparison.Ordinal) == true,
+                    "Stale resource catalog did not finish refresh");
+                if (staleList.Items.Count != 0 || staleOpen.IsEnabled)
+                    throw new Exception("Resource catalog accepted a stale project snapshot");
+            }
+            finally { if (staleDialog.IsVisible) staleDialog.Close(); await staleResult; }
+
             var dialog = BuildResourceBrowser(project);
             var result = dialog.ShowDialog<ProjectResourceEntry?>(this);
             T Find<T>(string name) where T : Control => dialog.GetLogicalDescendants().OfType<T>().Single(c => c.Name == name);
@@ -15727,12 +15755,6 @@ public partial class MainWindow
             var category = Find<ComboBox>("ResourceCategory");
             var open = Find<Button>("ResourceOpen");
             var refresh = Find<Button>("ResourceRefresh");
-            async Task WaitFor(Func<bool> ready, string error)
-            {
-                for (int i=0; i<100; i++)
-                { if (ready()) return; await Task.Delay(20); }
-                throw new Exception(error);
-            }
             await WaitFor(() => refresh.IsEnabled && list.Items.Count != 0, "Resource browser refresh timeout");
             if (!list.Items.OfType<ProjectResourceEntry>().Any(e => e.RelativePath == asset) ||
                 !list.Items.OfType<ProjectResourceEntry>().Any(e => e.Kind == ProjectResourceKind.Audio) ||
@@ -15765,6 +15787,10 @@ public partial class MainWindow
             search.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.Enter });
             if (await result.WaitAsync(TimeSpan.FromSeconds(5)) != entry) throw new Exception("Unified browser returned wrong entry");
             ApplyPanelProfile(panels with { Hierarchy = false });
+            bool hierarchyBeforeStale = ProjectHierarchyPanel.IsVisible;
+            await NavigateResourceAsync(staleProject, entry);
+            if (ProjectHierarchyPanel.IsVisible != hierarchyBeforeStale || !ReferenceEquals(scene, _currentScene) || selection != _selectedEntityId)
+                throw new Exception("Resource navigation accepted a stale project snapshot");
             await NavigateResourceAsync(project, entry);
             if (!ProjectHierarchyPanel.IsVisible || SpriteAssetsList.SelectedItem is not SpriteAssetEntry selected ||
                 selected.AssetPath != asset || !ReferenceEquals(scene, _currentScene) || selection != _selectedEntityId)
