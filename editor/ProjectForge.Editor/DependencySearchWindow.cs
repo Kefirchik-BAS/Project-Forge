@@ -55,7 +55,7 @@ internal sealed class DependencySearchWindow : Window
     }
 
     internal static string KindLabel(DependencyResourceKind kind) => T(kind switch
-    { DependencyResourceKind.Sprite => "ResourceKindSprite", DependencyResourceKind.Audio => "ResourceKindAudio", DependencyResourceKind.Scene => "ResourceKindScene", _ => "ResourceKindMaterial" });
+    { DependencyResourceKind.Sprite => "ResourceKindSprite", DependencyResourceKind.Audio => "ResourceKindAudio", DependencyResourceKind.Scene => "ResourceKindScene", DependencyResourceKind.Graph => "ResourceKindGraph", _ => "ResourceKindMaterial" });
 
     private static string StatusLabel(AssetAuditStatus status) => T(status switch
     { AssetAuditStatus.MissingOrUnsafe => "SpriteAuditMissing", AssetAuditStatus.NoKnownReferences => "SpriteAuditUnlinked", _ => "SpriteAuditUsed" });
@@ -85,7 +85,7 @@ internal sealed class DependencySearchWindow : Window
         var references = terms.Length == 0 ? entry.References.AsEnumerable() :
             entry.References.Where(Matches).Concat(entry.References.Where(reference => !Matches(reference)));
         _detail.Text = row + "\n\n" + T(row.Value.Kind switch
-        { DependencyResourceKind.Sprite => "SpriteAuditScope", DependencyResourceKind.Audio => "AudioAuditScope", DependencyResourceKind.Scene => "DependencySceneScope", _ => "MaterialAuditScope" }) +
+        { DependencyResourceKind.Sprite => "SpriteAuditScope", DependencyResourceKind.Audio => "AudioAuditScope", DependencyResourceKind.Scene => "DependencySceneScope", DependencyResourceKind.Graph => "DependencyGraphScope", _ => "MaterialAuditScope" }) +
             (entry.Diagnostic is null ? "" : "\n\n" + entry.Diagnostic) +
             "\n\n" + EditorLocalization.Format("DependencyReferenceCount", entry.References.Length) + "\n" +
             string.Join("\n", references.Take(ProjectDependencySearch.MaxDisplayedReferences)) +
