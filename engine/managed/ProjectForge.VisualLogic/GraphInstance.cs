@@ -508,13 +508,25 @@ public sealed class GraphInstance
                     case Op.CallFunction:
                         if (depth >= returns.Length || instruction.Next < 0 || instruction.FalseNext < 0)
                             throw new GraphDiagnosticException("GRAPH_FUNCTION", _graph.GraphId, instruction.Node, "Invalid function call or return stack limit.");
-                        returns[depth++] = instruction.Next;
+                        // Inputs are copied by value; result slots begin at their declared defaults for each call.
+                        if(instruction.FunctionBindings is { } bindings)
+                        {
+                            foreach(var input in bindings.Inputs)
+                                values[input.ParameterSlot]=input.SourceSlot<0?input.Literal:values[input.SourceSlot];
+                            foreach(var output in bindings.Outputs)
+                                values[output.ParameterSlot]=output.DefaultValue;
+                        }
+                        returns[depth++] = index;
                         index = instruction.FalseNext;
                         continue;
                     case Op.ReturnFunction:
                         if (depth == 0)
                             throw new GraphDiagnosticException("GRAPH_FUNCTION_SCOPE", _graph.GraphId, instruction.Node, "Return outside a function.");
-                        index = returns[--depth];
+                        var caller=_graph.Instructions[returns[--depth]];
+                        if(caller.FunctionBindings is { } results)
+                            foreach(var output in results.Outputs)
+                                if(output.DestinationSlot>=0)values[output.DestinationSlot]=values[output.ParameterSlot];
+                        index = caller.Next;
                         continue;
                     case Op.Message: message = instruction.Message; break;
                     case Op.MessageInt:
