@@ -6,6 +6,7 @@ using Avalonia.VisualTree;
 using System.Text.Json;
 using SkiaSharp;
 using ProjectForge.GameSdk;
+using ProjectForge.VisualLogic;
 
 namespace ProjectForge.Editor;
 
@@ -778,6 +779,111 @@ public partial class MainWindow
                 throw new Exception("Sealed map tile route succeeded");
         }
         return Task.CompletedTask;
+    }
+
+    /// <summary>Author a route condition, exercise the editor inspector and scene-copy identity remapping, and read moving endpoints in a real world.</summary>
+    private async Task VerifyTileNavigationGraphAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateAsync(root.FullName,"Tile navigation graph");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        const string tile="Assets/Sprites/navigation-wall.png";
+        Directory.CreateDirectory(Path.Combine(directory,"Assets","Sprites"));
+        using(var image=new SKBitmap(4,4)){image.Erase(SKColors.DarkGray);using var png=image.Encode(SKEncodedImageFormat.Png,100);using var file=File.Create(Path.Combine(directory,tile));png.SaveTo(file);}
+        ForgeSceneEntity Create(string name,double x,double y,bool enabled=true)=>ForgeSceneTransform2D.Write(
+            new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name,Enabled=enabled},new ForgeTransform2D(x,y,0,1,1));
+        var from=Create("Route start",-32,0);var to=Create("Route goal",32,0);var disabled=Create("Disabled",64,0,false);
+        var map=new SceneTileMap(32,Enumerable.Range(-2,5).Where(y=>y!=-1).Select(y=>new TileCell(0,y,tile,true,2)));
+        scene=map.Write(scene with{Entities=[from,to,disabled]});
+        await _projectService.SaveSceneAsync(project,scene);
+        if(!SceneTileNavigation.TryAround(map,-16,-16,16,16,0,out var bounds)||bounds.Start!=new TileNavigationCell(0,0)||
+            bounds.Goal!=new TileNavigationCell(1,1)||bounds.Width!=2||bounds.Height!=2||
+            SceneTileNavigation.TryAround(map,-10000,0,10000,0,0,out _)||
+            SceneTileNavigation.TryAround(map,double.NaN,0,0,0,2,out _))throw new Exception("Route world-to-grid bounds");
+        var draft=SceneGraphDraft.Create("Route",[],sceneEntities:ProjectService.GraphEntities(scene));
+        var start=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
+        var yes=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Message).Id;
+        var end=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.End).Id;
+        var route=draft.AddNode(GraphNodeTypes.BranchTileRoute2D,276,250);
+        var length=draft.AddNode(GraphNodeTypes.ReadTileRouteLength2D,160,130);
+        var lengthVariable=SceneGraphDraft.ReadId(draft.Document.Nodes.Single(n=>n.Id==length),"variable_id")??throw new Exception("Route length variable");
+        var no=draft.AddNode(GraphNodeTypes.Message,500,300);
+        var timer=draft.AddNode(GraphNodeTypes.Timer,40,250);
+        draft.SetProperties(route,"",from.Id,1,otherEntity:to.Id);
+        draft.SetProperties(length,"",from.Id,1,otherEntity:to.Id,secondaryOperandVariable:lengthVariable);
+        draft.SetProperties(yes,"Reachable",null,0);draft.SetProperties(no,"Blocked",null,0);
+        draft.SetProperties(timer,"",null,1,repeat:true);
+        draft.Disconnect(start,"out");draft.Connect(start,"out",length);draft.Connect(timer,"out",length);draft.Connect(length,"out",route);
+        draft.Connect(route,"true",yes);draft.Connect(route,"false",no);draft.Connect(no,"out",end);
+        var saved=draft.Document;
+        try{draft.SetProperties(route,"",from.Id,17,otherEntity:to.Id);throw new Exception("Invalid padding accepted");}
+        catch(InvalidOperationException e)when(e.Message==EditorLocalization.Get("GraphTileRouteInvalid")){}
+        try{draft.SetProperties(route,"",from.Id,1,otherEntity:disabled.Id);throw new Exception("Disabled route endpoint accepted");}
+        catch(InvalidOperationException e)when(e.Message==EditorLocalization.Get("GraphTileRouteInvalid")){}
+        if(!ReferenceEquals(saved,draft.Document)||GraphEditorWindow.PaletteCategory(GraphNodeTypes.BranchTileRoute2D)!=4)
+            throw new Exception("Route draft rejection or palette");
+        var asset=await ProjectService.SaveSceneGraphAsync(project,scene,saved,null);
+        var source=await ProjectService.ReadSceneGraphSourceAsync(project,scene);
+        var dialog=new GraphEditorWindow(project,scene,source);var opened=dialog.ShowDialog<bool>(this);
+        try
+        {
+            await Task.Delay(150);
+            Button Find(string key)=>dialog.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==EditorLocalization.Get(key));
+            var search=dialog.GetVisualDescendants().OfType<TextBox>().Single(b=>b.Name=="FindGraphNodeText");
+            search.Text=route.ToString("D");await Task.Delay(100);
+            Find("GraphFindGo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
+            var first=dialog.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="RayFromInput");
+            var second=dialog.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="RayToInput");
+            TextBox Padding()=>dialog.GetVisualDescendants().OfType<TextBox>().Single(c=>c.Name=="TileRoutePaddingInput");
+            if(first.Items.Count!=2||second.Items.Count!=1||Padding().Text!="1"||
+                !first.SelectedItem!.ToString()!.Contains("Route start")||!second.SelectedItem!.ToString()!.Contains("Route goal"))
+                throw new Exception("Tile route inspector");
+            Padding().Text="2";Find("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(60);
+            if(Padding().Text!="2")throw new Exception("Route padding apply");
+            Find("GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(60);
+            if(Padding().Text!="1")throw new Exception("Route padding undo");
+            CaptureTestWindow(dialog,"tile-navigation-graph");
+            search.Text=length.ToString("D");await Task.Delay(80);
+            Find("GraphFindGo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
+            var variable=dialog.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="TileRouteVariableInput");
+            if(variable.SelectedItem is null||Padding().Text!="1")throw new Exception("Route length destination UI");
+            Padding().Text="2";Find("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(60);
+            if(Padding().Text!="2")throw new Exception("Route length padding apply");
+            Find("GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(60);
+            if(Padding().Text!="1")throw new Exception("Route length undo");
+        }
+        finally{if(dialog.IsVisible)dialog.Close(false);await opened;}
+        if((await ProjectService.ReadSceneGraphSourceAsync(project,scene))?.Digest!=source?.Digest)throw new Exception("Route dialog changed source");
+        var copy=await _projectService.DuplicateSceneAsync(project,Path.GetFileName(scene.SceneFilePath),"Route copy");
+        var copied=await ProjectService.LoadSceneGraphAsync(project,copy);
+        var copiedRoute=copied?.Document.Nodes.Single(n=>n.Id==route)??throw new Exception("Copied route absent");
+        if(SceneGraphDraft.ReadId(copiedRoute,"entity_id")!=copy.Entities.Single(e=>e.Name==from.Name).Id||
+            SceneGraphDraft.ReadId(copiedRoute,"other_entity_id")!=copy.Entities.Single(e=>e.Name==to.Name).Id||
+            SceneGraphDraft.ReadId(copiedRoute,"entity_id")==from.Id)throw new Exception("Route copy endpoints");
+        var copiedLength=copied?.Document.Nodes.Single(n=>n.Id==length)??throw new Exception("Copied route length absent");
+        if(SceneGraphDraft.ReadId(copiedLength,"entity_id")!=copy.Entities.Single(e=>e.Name==from.Name).Id||
+            SceneGraphDraft.ReadId(copiedLength,"other_entity_id")!=copy.Entities.Single(e=>e.Name==to.Name).Id||
+            SceneGraphDraft.ReadId(copiedLength,"variable_id")!=lengthVariable)throw new Exception("Route length copy references");
+        int? ReadLength(EngineRuntimeService world)=>world.InspectLogic()?.Variables.Single(v=>v.Id==lengthVariable).Value;
+        using(var world=EngineRuntimeService.StartScene(directory,scene.Entities,null,1,"WASD",graph:asset.Compiled,tileMap:map))
+        {
+            if(world.LogicStatus!="Reachable"||ReadLength(world)!=4)throw new Exception("Graph did not find detour or length: "+world.LogicStatus);
+            world.SetPaused(true);
+            var target=new NativeBehaviourProbe();world.AttachTrustedBehaviour(to.Id,target);
+            var pose=target.Entity.Get<Transform2D>();
+            target.Entity.Set(pose with{X=0});world.Step();
+            if(world.LogicStatus!="Blocked"||ReadLength(world)!=-1)throw new Exception("Graph did not read blocked live goal: "+world.LogicStatus);
+            target.Entity.Set(pose with{X=-32});world.Step();
+            if(world.LogicStatus!="Reachable"||ReadLength(world)!=0)throw new Exception("Same-cell route length");
+            target.Entity.Set(pose);world.Step();
+            if(world.LogicStatus!="Reachable"||ReadLength(world)!=4)throw new Exception("Graph did not restore live goal");
+            target.Entity.Set(pose with{X=5000});world.Step();
+            if(world.InspectLogic()?.Error?.Contains("GRAPH_NAVIGATION")!=true||ReadLength(world)!=4)throw new Exception("Oversized route not diagnosed");
+        }
+        draft.SetProperties(route,"",from.Id,0,otherEntity:to.Id);
+        draft.SetProperties(length,"",from.Id,0,otherEntity:to.Id,secondaryOperandVariable:lengthVariable);
+        using(var narrow=EngineRuntimeService.StartScene(directory,scene.Entities,null,1,"WASD",graph:draft.Compile(),tileMap:map))
+            if(narrow.LogicStatus!="Blocked"||ReadLength(narrow)!=-1)throw new Exception("Zero padding should not reach detour");
     }
 
     /// <summary>Open the bundled tile maze, show F8 colliders and navigate an actual route to the exit.</summary>
