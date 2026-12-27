@@ -27,7 +27,9 @@ public partial class MainWindow
         var hierarchy = new CheckBox { Content = T("PanelHierarchy"), IsChecked = initial.Hierarchy, Name = "WorkspaceHierarchy" };
         var inspector = new CheckBox { Content = T("HeadingInspector"), IsChecked = initial.Inspector, Name = "WorkspaceInspector" };
         var output = new CheckBox { Content = T("PanelOutput"), IsChecked = initial.Output, Name = "WorkspaceOutput" };
-        body.Children.Add(hierarchy); body.Children.Add(inspector); body.Children.Add(output);
+        var resources = new CheckBox { Content = T("DockShow"), IsChecked = initial.ResourceTab, Name = "WorkspaceResourceTab" };
+        ToolTip.SetTip(resources, T("DockShowHelp"));
+        body.Children.Add(hierarchy); body.Children.Add(inspector); body.Children.Add(output); body.Children.Add(resources);
         body.Children.Add(new Separator());
         body.Children.Add(new TextBlock { Text = T("WorkspaceDocking"), FontWeight = FontWeight.SemiBold });
         var swapped = new CheckBox { Name = "WorkspaceSwapSides", Content = T("WorkspaceInspectorLeft"), IsChecked = initial.SwapSides };
@@ -50,7 +52,7 @@ public partial class MainWindow
         {
             if (_layoutOpen)
                 ApplyPanelProfile(CapturePanels() with { Hierarchy = hierarchy.IsChecked == true,
-                    Inspector = inspector.IsChecked == true, Output = output.IsChecked == true,
+                    Inspector = inspector.IsChecked == true, Output = output.IsChecked == true, ResourceTab = resources.IsChecked == true,
                     SwapSides = swapped.IsChecked == true, OutputAcrossWidth = fullOutput.IsChecked == true,
                     Visible = grid.IsChecked == true, Snap = snap.IsChecked == true,
                     Step = step.SelectedItem is int size ? size : initial.Step });

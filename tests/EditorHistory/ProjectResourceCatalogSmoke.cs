@@ -39,6 +39,18 @@ internal static class ProjectResourceCatalogSmoke
                 ProjectResourceCatalog.Filter(snapshot.Entries, null, "  ").Length != 7)
                 throw new Exception("Resource filtering");
             var asset = snapshot.Entries.First(e => e.Kind == ProjectResourceKind.Sprite);
+            var bookmarks = Path.Combine(root, "stars.json");
+            var stars = new ResourceFavorites(bookmarks);
+            if (!stars.TryToggle(asset) || !stars.TrySave() || !new ResourceFavorites(bookmarks).Contains(asset) ||
+                stars.Contains(asset with { RelativePath = asset.RelativePath.ToLowerInvariant() }) ||
+                !stars.TryToggle(asset) || !stars.TrySave() || new ResourceFavorites(bookmarks).Contains(asset))
+                throw new Exception("Local resource favorites must preserve exact relative identity");
+            for (int i = 0; i < ResourceFavorites.Limit; i++)
+                if (!stars.TryToggle(asset with { RelativePath = $"Assets/Sprites/{i}.png" }))
+                    throw new Exception("Favorite slot rejected");
+            if (stars.TryToggle(asset)) throw new Exception("Favorite capacity exceeded");
+            File.WriteAllText(bookmarks, "[broken");
+            if (new ResourceFavorites(bookmarks).Contains(asset)) throw new Exception("Malformed favorites");
             if (!ProjectResourceCatalog.IsAvailable(root, asset) ||
                 ProjectResourceCatalog.IsAvailable(root, asset with { RelativePath = "Assets/Sprites/../Audio/Герой.wav" }) ||
                 ProjectResourceCatalog.IsAvailable(root, asset with { RelativePath = "Assets/Sprites/nested/hidden.png" }))

@@ -1,0 +1,330 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Templates;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.VisualTree;
+
+namespace ProjectForge.Editor;
+
+/// <summary>Only transient UI state travels between the bottom panel and a separate window.</summary>
+internal sealed record ResourceViewState(ProjectResourceKind? Kind, string Query, bool Starred, string? Path);
+
+/// <summary>One metadata browser shared by the dock, modal picker and floating window.</summary>
+internal sealed class ResourceBrowserView : UserControl
+{
+    private sealed record Category(ProjectResourceKind? Kind, string Label)
+    {
+        public override string ToString() => Label;
+    }
+
+    private readonly Func<Task<ProjectResourceSnapshot>> _load;
+    private readonly Func<ProjectResourceEntry, Bitmap?> _preview;
+    private readonly Func<ProjectResourceEntry, bool> _canOpen;
+    private readonly ComboBox _category = new() { Name = "ResourceCategory", Width = 135 };
+    private readonly TextBox _search = new() { Name = "ResourceSearch", MaxLength = 200 };
+    private readonly ListBox _list = new() { Name = "ResourceResults" };
+    private readonly TextBlock _count = new() { Name = "ResourceCount", FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis };
+    private readonly TextBlock _details = new() { Name = "ResourceDetails", TextWrapping = TextWrapping.Wrap };
+    private readonly Image _image = new() { Name = "ResourcePreview", Height = 145, Stretch = Stretch.Uniform };
+    private readonly Button _open = new() { Name = "ResourceOpen", IsEnabled = false };
+    private readonly Button _refresh = new() { Name = "ResourceRefresh", Content = "↻" };
+    private ProjectResourceSnapshot _snapshot = new([], false);
+    private Bitmap? _bitmap;
+    private ProjectResourceEntry? _previewEntry;
+    private bool _busy, _closed, _filtering;
+
+    /// <summary>Localize resource family labels consistently in the list and the category selector.</summary>
+    private static string Label(ProjectResourceKind kind) => EditorLocalization.Get("ResourceKind" + kind);
+
+    private readonly ResourceFavorites _favorites;
+    private readonly CheckBox _starred = new() { Name = "ResourceStarred" };
+    private readonly Button _star = new() { Name = "ResourceStar" };
+    private readonly Button _place = new() { Name = "ResourcePlace", IsVisible = false };
+    private readonly Button _uses = new() { Name = "ResourceUses", IsVisible = false };
+    private readonly bool _compact;
+    private string? _requestedPath;
+    internal Action<ProjectResourceEntry>? ActivateEntry { get; set; }
+    internal Action? CloseView { get; set; }
+    internal Action? DockView { get; set; }
+    internal Action<ProjectResourceEntry>? PlaceSprite { get; set; }
+    internal Action<ProjectResourceEntry>? SelectUses { get; set; }
+    internal Image Preview => _image;
+    internal ProjectResourceEntry? Selected => _closed || _busy ? null : _list.SelectedItem as ProjectResourceEntry;
+    internal ResourceViewState State => new((_category.SelectedItem as Category)?.Kind,
+        _search.Text ?? "", _starred.IsChecked == true, _requestedPath ?? (_list.SelectedItem as ProjectResourceEntry)?.RelativePath);
+
+    /// <summary>Build both presentations from the same inventory, filters and keyboard commands.</summary>
+    internal ResourceBrowserView(Func<Task<ProjectResourceSnapshot>> load, Func<ProjectResourceEntry, Bitmap?> preview,
+        Func<ProjectResourceEntry, bool> canOpen, ResourceFavorites favorites, bool compact, bool floating, ResourceViewState? initial)
+    {
+        _load = load; _preview = preview; _canOpen = canOpen; _favorites = favorites; _compact = compact;
+        string T(string key) => EditorLocalization.Get(key);
+        var root = new Grid { Margin = new Thickness(compact ? 0 : 12),
+            RowDefinitions = new("Auto,Auto,*,Auto"), RowSpacing = compact ? 3 : 8 };
+        var filters = new Grid { ColumnDefinitions = new("Auto,*,Auto,Auto"), ColumnSpacing = 6 };
+        var categories = new[] { new Category(null, T("ResourceKindAll")) }.Concat(
+            Enum.GetValues<ProjectResourceKind>().Select(kind => new Category(kind, Label(kind)))).ToArray();
+        _category.ItemsSource = categories;
+        _category.SelectedItem = categories.FirstOrDefault(c => c.Kind == initial?.Kind) ?? categories[0];
+        _search.PlaceholderText = T("ResourceSearch");
+        _search.Text = initial?.Query ?? "";
+        _starred.IsChecked = initial?.Starred ?? false;
+        _starred.Content = T("DockFavorites");
+        _requestedPath = initial?.Path;
+        _refresh.FontSize = 17;
+        Describe(_refresh, T("DockRefresh"));
+        Describe(_category, T("ResourceCategory"));
+        Describe(_search, T(compact ? "DockKeyHelp" : "ResourceSearch"));
+        Describe(_starred, T("DockFavoritesTip"));
+        filters.Children.Add(_category);
+        Grid.SetColumn(_search, 1); filters.Children.Add(_search);
+        Grid.SetColumn(_starred, 2); filters.Children.Add(_starred);
+        Grid.SetColumn(_refresh, 3); filters.Children.Add(_refresh);
+        root.Children.Add(filters); Grid.SetRow(_count, 1); root.Children.Add(_count);
+        var body = new Grid { ColumnDefinitions = new(compact ? "*,306" : "*,245"), ColumnSpacing = 10 };
+        _list.ItemTemplate = new FuncDataTemplate<ProjectResourceEntry>((entry, _) =>
+        {
+            if (entry is null) return new TextBlock();
+            var label = (_favorites.Contains(entry) ? "★  " : "") + Label(entry.Kind) + "  ·  " + entry.Name;
+            var row = new StackPanel { Spacing = 2 };
+            row.Children.Add(new TextBlock { Text = label, TextTrimming = TextTrimming.CharacterEllipsis });
+            if (!compact) row.Children.Add(new TextBlock { Text = entry.RelativePath, FontSize = 11,
+                Opacity = 0.72, TextTrimming = TextTrimming.CharacterEllipsis });
+            ToolTip.SetTip(row, entry.RelativePath);
+            return row;
+        });
+        body.Children.Add(_list);
+        _open.Padding = _star.Padding = _place.Padding = _uses.Padding = new Thickness(7, 3);
+        _place.Content = T("DockPlace");
+        _uses.Content = T("DockUses");
+        Describe(_place, T("DockPlaceHelp"));
+        Describe(_uses, T("DockUsesHelp"));
+        var detail = new Grid { ColumnDefinitions = new(compact ? "Auto,*" : "*"), ColumnSpacing = 8,
+            RowDefinitions = new(compact ? "*" : "Auto,*") };
+        if (compact)
+        {
+            _image.Height = 80; _image.Width = 82;
+            _image.Cursor = new Cursor(StandardCursorType.Hand);
+            Describe(_image, T("DockDrag"));
+            Grid.SetColumn(_details, 1);
+        }
+        else Grid.SetRow(_details, 1);
+        _details.FontSize = compact ? 12 : 13;
+        detail.Children.Add(_image); detail.Children.Add(_details);
+        var detailScroll = new ScrollViewer { Content = detail };
+        var side = new Grid { RowDefinitions = new("*,Auto"), RowSpacing = 3 };
+        side.Children.Add(detailScroll);
+        var actions = new WrapPanel { Orientation = Orientation.Horizontal };
+        foreach (var button in new[] { _star, _open, _place, _uses })
+        {
+            button.Margin = new Thickness(0, 1, 4, 1);
+            actions.Children.Add(button);
+        }
+        Grid.SetRow(actions, 1);
+        side.Children.Add(actions);
+        Grid.SetColumn(side, 1); body.Children.Add(side);
+        Grid.SetRow(body, 2); root.Children.Add(body);
+        if (!compact)
+        {
+            var footer = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8 };
+            if (floating)
+            {
+                var dock = new Button { Content = T("DockAttach"), Name = "ResourceAttach" };
+                dock.Click += (_, _) => DockView?.Invoke();
+                footer.Children.Add(dock);
+            }
+            var close = new Button { Content = T("WorkspaceProfileClose"), IsCancel = true };
+            close.Click += (_, _) => CloseView?.Invoke();
+            footer.Children.Add(close);
+            Grid.SetRow(footer, 3); root.Children.Add(footer);
+        }
+        Content = root;
+        _starred.IsCheckedChanged += (_, _) => ApplyFilter();
+        _star.Click += (_, _) => ToggleFavorite();
+        _place.Click += (_, _) => Place();
+        _uses.Click += (_, _) => { if (Selected is { } entry) SelectUses?.Invoke(entry); };
+        _category.SelectionChanged += (_, _) => ApplyFilter();
+        _search.TextChanged += (_, _) => ApplyFilter();
+        _list.SelectionChanged += (_, _) => { if (!_filtering) ShowSelection(); };
+        _refresh.Click += async (_, _) => await RefreshAsync();
+        _open.Click += (_, _) => Accept();
+        _list.DoubleTapped += (_, e) =>
+        {
+            if (e.Source is Control control && control.GetSelfAndVisualAncestors().OfType<ListBoxItem>().Any()) Accept();
+        };
+        _list.KeyDown += (_, e) => { if (e.Key == Key.Enter) ActivateKey(e); };
+        _search.AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (e.Key == Key.Enter) { ActivateKey(e); return; }
+            if (e.Key is not (Key.Up or Key.Down) || _list.ItemCount == 0) return;
+            _list.SelectedIndex = _list.SelectedIndex < 0
+                ? (e.Key == Key.Down ? 0 : _list.ItemCount - 1)
+                : Math.Clamp(_list.SelectedIndex + (e.Key == Key.Down ? 1 : -1), 0, _list.ItemCount - 1);
+            _list.ScrollIntoView(_list.SelectedIndex);
+            e.Handled = true;
+        }, RoutingStrategies.Tunnel);
+        ShowSelection();
+    }
+
+    /// <summary>Keep concise buttons discoverable to pointer and screen reader users.</summary>
+    private static void Describe(Control control, string text)
+    {
+        ToolTip.SetTip(control, text);
+        Avalonia.Automation.AutomationProperties.SetName(control, text);
+    }
+
+    /// <summary>Put the query in reach after the user explicitly opens the browser.</summary>
+    internal void FocusSearch()
+    {
+        _search.Focus();
+        _search.SelectAll();
+    }
+
+    /// <summary>Discard delayed loads and release only this view's private preview.</summary>
+    internal void Release()
+    {
+        _closed = true;
+        ClearPreview();
+    }
+
+    /// <summary>Save a bookmark without affecting either the project or the selected entry's identity.</summary>
+    private void ToggleFavorite()
+    {
+        if (Selected is not { } entry) return;
+        if (!_favorites.TryToggle(entry))
+        {
+            _count.Text = EditorLocalization.Get("DockFavoriteLimit");
+            return;
+        }
+        ApplyFilter();
+        if (!_favorites.TrySave()) _count.Text = EditorLocalization.Get("DockFavoriteSession");
+    }
+
+    /// <summary>Explicitly locate a selected object's source even when filters would hide it.</summary>
+    internal async Task LocateAsync(ProjectResourceKind kind, string path)
+    {
+        _requestedPath = path;
+        _category.SelectedItem = _category.Items.OfType<Category>().First(item => item.Kind == kind);
+        _search.Text = "";
+        _starred.IsChecked = false;
+        if (!_busy) await RefreshAsync();
+    }
+
+    /// <summary>Fetch a bounded metadata snapshot off the UI thread, ignoring results after the window closes.</summary>
+    internal async Task RefreshAsync()
+    {
+        if (_busy || _closed) return;
+        _busy = true; _refresh.IsEnabled = _open.IsEnabled = _star.IsEnabled = _place.IsEnabled = _uses.IsEnabled = false;
+        _count.Text = EditorLocalization.Get("ResourceLoading");
+        try { _snapshot = await _load(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
+        { _snapshot = new([], true); }
+        finally
+        {
+            _busy = false;
+            if (!_closed) { ClearPreview(); _refresh.IsEnabled = true; ApplyFilter(); }
+        }
+    }
+
+    /// <summary>Filter in memory and restore only the precise path requested by the user.</summary>
+    private void ApplyFilter()
+    {
+        if (_closed) return;
+        var selected = _list.SelectedItem as ProjectResourceEntry;
+        var matches = ProjectResourceCatalog.Filter(_snapshot.Entries, (_category.SelectedItem as Category)?.Kind, _search.Text);
+        if (_starred.IsChecked == true) matches = matches.Where(_favorites.Contains).ToArray();
+        string? target = _busy ? null : _requestedPath;
+        _filtering = true;
+        try
+        {
+            _list.ItemsSource = matches;
+            _list.SelectedItem = matches.FirstOrDefault(e => target is not null ? e.RelativePath == target :
+                selected is not null && e.Kind == selected.Kind && e.RelativePath == selected.RelativePath && e.Identity == selected.Identity);
+        }
+        finally { _filtering = false; }
+        if (!_busy)
+        {
+            _requestedPath = null;
+            var count = EditorLocalization.Format("ResourceCountFormat", matches.Length, _snapshot.Entries.Length);
+            if (target is not null && _list.SelectedIndex < 0) count = EditorLocalization.Get("ResourceUnavailable");
+            else if (matches.Length == 0) count = EditorLocalization.Get("ResourceEmpty");
+            if (_snapshot.Incomplete) count = "⚠ " + count + " · " + EditorLocalization.Get("ResourceIncomplete");
+            _count.Text = count;
+            ToolTip.SetTip(_count, count);
+            if (_list.SelectedIndex >= 0) _list.ScrollIntoView(_list.SelectedIndex);
+        }
+        ShowSelection();
+    }
+
+    /// <summary>Dispose prior bitmaps and preview only the explicitly selected sprite.</summary>
+    private void ClearPreview()
+    {
+        _image.Source = null;
+        _bitmap?.Dispose(); _bitmap = null;
+        _image.IsVisible = false; _previewEntry = null;
+    }
+
+    /// <summary>Decode at most one explicitly selected sprite, never an entire collection.</summary>
+    private void ShowSelection()
+    {
+        var entry = Selected;
+        bool previewChanged = entry != _previewEntry;
+        if (previewChanged) { ClearPreview(); _previewEntry = entry; }
+        bool reveal = entry?.Kind is ProjectResourceKind.Sprite or ProjectResourceKind.Prefab;
+        var action = EditorLocalization.Get(reveal ? "ResourceReveal" : "ResourceOpen");
+        _open.Content = _compact ? EditorLocalization.Get(reveal ? "DockReveal" : "DockOpen") : action;
+        Describe(_open, action);
+        _open.IsEnabled = entry is not null && _canOpen(entry);
+        _star.IsEnabled = entry is not null;
+        bool favorite = entry is not null && _favorites.Contains(entry);
+        _star.Content = favorite ? "★" : "☆";
+        Describe(_star, EditorLocalization.Get(favorite ? "DockUnstar" : "DockStar"));
+        _uses.IsVisible = _compact && entry?.Kind is ProjectResourceKind.Sprite or ProjectResourceKind.Material;
+        _uses.IsEnabled = _uses.IsVisible;
+        _place.IsVisible = _compact && entry?.Kind == ProjectResourceKind.Sprite;
+        _place.IsEnabled = false;
+        if (entry is null) { _details.Text = EditorLocalization.Get("ResourceSelect"); return; }
+        _details.Text = (_compact ? "" : Label(entry.Kind) + "\n") + entry.Name + "\n" + entry.RelativePath;
+        if (entry.Bytes is long bytes) _details.Text += "\n" + EditorLocalization.Format("ResourceBytes", bytes);
+        if (entry.Kind == ProjectResourceKind.Sprite)
+        {
+            if (previewChanged)
+            {
+                try { _bitmap = _preview(entry); }
+                catch (Exception) { _bitmap = null; }
+            }
+            if (_bitmap is not null)
+            {
+                _image.Source = _bitmap; _image.IsVisible = true;
+                _details.Text += $" · {_bitmap.PixelSize.Width} × {_bitmap.PixelSize.Height}";
+                _place.IsEnabled = _compact;
+            }
+            else _details.Text += "\n" + EditorLocalization.Get("ResourcePreviewUnavailable");
+        }
+        if (!_open.IsEnabled) _details.Text += "\n" + EditorLocalization.Get("ResourceNoNavigation");
+    }
+
+    /// <summary>Enter opens, Shift+Enter stages placement in the dock without editing the scene.</summary>
+    private void ActivateKey(KeyEventArgs e)
+    {
+        if (e.KeyModifiers == KeyModifiers.Shift && _compact) Place();
+        else if (e.KeyModifiers == KeyModifiers.None) Accept();
+        e.Handled = true;
+    }
+
+    /// <summary>Offer placement only for a valid selected image.</summary>
+    private void Place()
+    {
+        if (Selected is { Kind: ProjectResourceKind.Sprite } sprite && _bitmap is not null) PlaceSprite?.Invoke(sprite);
+    }
+
+    /// <summary>Ask the owning editor to revalidate and handle the selected resource.</summary>
+    private void Accept()
+    {
+        if (Selected is { } entry && _canOpen(entry)) ActivateEntry?.Invoke(entry);
+    }
+}

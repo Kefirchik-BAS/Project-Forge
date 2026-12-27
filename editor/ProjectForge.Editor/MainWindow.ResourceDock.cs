@@ -1,0 +1,220 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
+
+namespace ProjectForge.Editor;
+
+public partial class MainWindow
+{
+    private ResourceBrowserView? _resourceDock;
+    private ResourceViewState? _resourceState;
+    private ResourceFavorites? _resourceFavorites;
+    private IPointer? _dockPointer;
+    private string? _dockDragPath;
+
+    /// <summary>Do not let the next project inherit previews, queries or bookmarks from this one.</summary>
+    private void ResetResourceViews()
+    {
+        CloseFloatingResourceBrowser();
+        ReleaseResourceDock();
+        _resourceState = null;
+        _resourceFavorites = null;
+    }
+
+    /// <summary>Keep only UI state when hidden. Unhook the view before any pending scan can return.</summary>
+    private void ReleaseResourceDock()
+    {
+        if (_resourceDock is not { } view) return;
+        EndResourceDrag();
+        _resourceState = view.State;
+        _resourceDock = null;
+        view.Release();
+        ResourceDockHost.Content = null;
+    }
+
+    /// <summary>Show one catalog at a time, carrying filters and the exact selected path between hosts.</summary>
+    private void UpdateResourceDock(bool visible)
+    {
+        OutputTextBox.IsVisible = !visible;
+        ConsoleTabButton.Classes.Set("primary", !visible);
+        ResourceTabButton.Classes.Set("primary", visible);
+        ResourceDockHost.IsVisible = LocateResourceButton.IsVisible = FloatResourceButton.IsVisible =
+            HideResourceButton.IsVisible = visible;
+        if (!visible || _currentProject is not { } project)
+        {
+            ReleaseResourceDock();
+            return;
+        }
+        if (_resourceDock is not null) return;
+        if (_floatingResourceBrowser is { } floating)
+        {
+            _resourceState = floating.Browser.State;
+            CloseFloatingResourceBrowser();
+        }
+
+        ResourceBrowserView? view = null;
+        ForgeProjectManifest? Resolve() =>
+            view is not null && ReferenceEquals(view, _resourceDock) && _currentProject is { } active &&
+            active.ProjectId == project.ProjectId && active.ProjectFilePath == project.ProjectFilePath ? active : null;
+        view = BuildResourceView(project, Resolve, true, false, _resourceState);
+        _resourceDock = view;
+        view.ActivateEntry = async entry =>
+        {
+            if (Resolve() is { } current && CanUseResources()) await NavigateResourceAsync(current, entry);
+        };
+        view.PlaceSprite = entry =>
+        {
+            if (Resolve() is not null && ArmResourceSprite(entry)) SceneCanvas.Focus();
+        };
+        view.SelectUses = entry =>
+        {
+            if (Resolve() is not null) SelectResourceUsers(entry);
+        };
+        view.Preview.PointerPressed += OnResourceDragStart;
+        view.Preview.PointerMoved += OnResourceDragMove;
+        view.Preview.PointerReleased += OnResourceDragEnd;
+        view.Preview.PointerCaptureLost += (_, e) => { if (_dockPointer == e.Pointer) EndResourceDrag(); };
+        ResourceDockHost.Content = view;
+        _ = view.RefreshAsync();
+    }
+
+    /// <summary>Preserve separate splitter heights and restore the previous console visibility on toggle.</summary>
+    private void SetResourceTab(bool active, bool focus = false, bool showConsole = false)
+    {
+        if (!CanUseResources() || _isPanning || _brushStroke is not null) return;
+        var current = CapturePanels();
+        _layout = current with { ResourceTab = active, Output = showConsole || current.Output };
+        _focusScene = false;
+        ArrangePanels();
+        SavePanels();
+        if (focus && active) _resourceDock?.FocusSearch();
+        else if (!active) SceneCanvas.Focus();
+    }
+
+    /// <summary>Explicitly return to the console even if the previous layout hid it.</summary>
+    private void OnConsoleTab(object? sender, RoutedEventArgs args) => SetResourceTab(false, showConsole: true);
+
+    /// <summary>Open the resource tab or focus the existing query for immediate replacement.</summary>
+    private void OnResourcesTab(object? sender, RoutedEventArgs args) => SetResourceTab(true, focus: true);
+
+    /// <summary>Allow the shortcut to reopen the dock from scene focus or a hidden output panel.</summary>
+    private void OnToggleResourceDock(object? sender, RoutedEventArgs args) =>
+        SetResourceTab(_resourceDock is null, focus: true);
+
+    /// <summary>Jump from the primary selection to its base sprite, or its material if it has no sprite.</summary>
+    private async void OnLocateResource(object? sender, RoutedEventArgs args)
+    {
+        if (!CanUseResources()) return;
+        var selected = _currentScene?.Entities.FirstOrDefault(e => e.Id == _selectedEntityId);
+        if (selected is not null && ForgeSceneSprite2D.ReadAssetPath(selected) is { } path)
+        {
+            SetResourceTab(true);
+            if (_resourceDock is { } dock) await dock.LocateAsync(ProjectResourceKind.Sprite, path);
+        }
+        else if (selected is not null && SceneMaterials.Read(selected) is Guid material)
+        {
+            SetResourceTab(true);
+            if (_resourceDock is { } dock)
+                await dock.LocateAsync(ProjectResourceKind.Material, ProjectResourceCatalog.MaterialKey(material));
+        }
+        else SetStatus(EditorLocalization.Get("DockNoSource"));
+    }
+
+    /// <summary>Find direct users in the live scene including locked objects, without modifying the undo stack.</summary>
+    private void SelectResourceUsers(ProjectResourceEntry entry)
+    {
+        if (!CanUseResources() || _currentScene is not { } scene) return;
+        var ids = scene.Entities.Where(entity => entry.Kind switch
+        {
+            ProjectResourceKind.Sprite => ForgeSceneSprite2D.ReadAssetPath(entity) == entry.RelativePath,
+            ProjectResourceKind.Material => entry.Identity is Guid material && SceneMaterials.Read(entity) == material,
+            _ => false
+        }).Select(entity => entity.Id).ToArray();
+        if (ids.Length > 0)
+        {
+            CancelSpritePlacement();
+            RefreshHierarchy(selectionIds: ids);
+            SceneCanvas.Focus();
+        }
+        SetStatus(EditorLocalization.Format("DockUseCount", ids.Length));
+    }
+
+    /// <summary>Stage a whole sprite using the regular placement tool. A prior atlas selection must not leak in.</summary>
+    private bool ArmResourceSprite(ProjectResourceEntry entry)
+    {
+        if (!CanUseResources() || _isPanning || _brushStroke is not null || _currentScene is null ||
+            entry.Kind != ProjectResourceKind.Sprite || _currentProject is not { } project) return false;
+        if (ProjectResourceCatalog.IsAvailable(Path.GetDirectoryName(project.ProjectFilePath)!, entry))
+        {
+            RefreshSpriteAssets(entry.RelativePath);
+            if (SpriteAssetsList.SelectedItem is SpriteAssetEntry selected && selected.AssetPath == entry.RelativePath &&
+                _assetPreviewBitmap is not null)
+            {
+                SetLibraryRegion(null);
+                OnPlaceSpriteClick(this, new RoutedEventArgs());
+                return _placementAsset == entry.RelativePath;
+            }
+        }
+        SetStatus(EditorLocalization.Get("ResourceUnavailable"));
+        return false;
+    }
+
+    /// <summary>Capture the preview image, never a path from another application or an arbitrary drag payload.</summary>
+    private void OnResourceDragStart(object? sender, PointerPressedEventArgs e)
+    {
+        if (_dockPointer is not null || _resourceDock is not { Selected: { Kind: ProjectResourceKind.Sprite } sprite } view ||
+            sender != view.Preview || !e.GetCurrentPoint(view.Preview).Properties.IsLeftButtonPressed ||
+            !ArmResourceSprite(sprite)) return;
+        _dockPointer = e.Pointer;
+        _dockDragPath = sprite.RelativePath;
+        e.Pointer.Capture(view.Preview);
+        e.Handled = true;
+    }
+
+    /// <summary>Reject releases outside the viewport or following a selection, project or tool change.</summary>
+    private bool ValidResourceDrop(Point location) =>
+        _dockDragPath is { } path && path == _placementAsset && _resourceDock?.Selected?.RelativePath == path &&
+        !_brushMode && !_stampMode && CanUseResources() && !_isPanning && SceneCanvas.IsEffectivelyVisible &&
+        location.X >= 0 && location.Y >= 0 && location.X < SceneCanvas.Bounds.Width && location.Y < SceneCanvas.Bounds.Height;
+
+    /// <summary>Reuse the scene's placement ghost and world-space grid while crossing the panel boundary.</summary>
+    private void OnResourceDragMove(object? sender, PointerEventArgs e)
+    {
+        if (_dockPointer != e.Pointer) return;
+        var point = e.GetPosition(SceneCanvas);
+        if (!e.GetCurrentPoint(SceneCanvas).Properties.IsLeftButtonPressed) EndResourceDrag();
+        else if (ValidResourceDrop(point)) UpdatePlacementGhost(point, _snapAlways || e.KeyModifiers.HasFlag(KeyModifiers.Shift));
+        else HidePlacementGhost();
+        e.Handled = true;
+    }
+
+    /// <summary>Commit exactly once using the same snapping and undo path as a canvas click.</summary>
+    private void OnResourceDragEnd(object? sender, PointerReleasedEventArgs e)
+    {
+        if (_dockPointer != e.Pointer || e.InitialPressMouseButton != MouseButton.Left) return;
+        var point = e.GetPosition(SceneCanvas);
+        try
+        {
+            if (ValidResourceDrop(point))
+            {
+                TryPlaceSprite(point, _snapAlways || e.KeyModifiers.HasFlag(KeyModifiers.Shift));
+                SceneCanvas.Focus();
+            }
+        }
+        finally { EndResourceDrag(); }
+        e.Handled = true;
+    }
+
+    /// <summary>Disarm on Escape, capture loss or host disposal without disturbing a different active tool.</summary>
+    private void EndResourceDrag()
+    {
+        var pointer = _dockPointer;
+        if (pointer is null) return;
+        _dockPointer = null;
+        if (_placementAsset == _dockDragPath && !_brushMode && !_stampMode) CancelSpritePlacement();
+        _dockDragPath = null;
+        if (pointer.Captured == _resourceDock?.Preview) pointer.Capture(null);
+    }
+}

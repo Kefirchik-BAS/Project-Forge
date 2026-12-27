@@ -290,7 +290,7 @@ public partial class MainWindow : Window
     private async void OnCloseProjectClick(object? sender, RoutedEventArgs e)
     {
         if (!await CanLeaveAsync()) return;
-        CloseFloatingResourceBrowser();
+        ResetResourceViews();
         StopRuntime();
         SceneCanvas.Children.Clear();
         CameraGuideCanvas.Children.Clear();
@@ -324,7 +324,7 @@ public partial class MainWindow : Window
     /// <summary>Switches the interface to English from Settings.</summary>
     private void OnEnglishLanguageClick(object? sender, RoutedEventArgs e) => ApplyLanguage("en");
     /// <summary>Applies and persists a language choice independently of the active project.</summary>
-    private void ApplyLanguage(string language) { CloseFloatingResourceBrowser(); EditorPreferences.SaveLanguage(language); EditorLocalization.Apply(language); RefreshWorkspaceShortcutLabels(); RefreshWorkspaceProfileMenu(); RefreshBuildBadge(); RefreshInspectorHints(); RefreshEditorHints(); RefreshParameterMenu(_currentScene?.Entities.FirstOrDefault(e => e.Id == _selectedEntityId)); RefreshGridMenu(); _changingLanguage = true; WelcomeLanguageSelector.SelectedIndex = language == "en" ? 1 : 0; _changingLanguage = false; if (ProjectNameInput.Text is "My First Game" or "Моя первая игра" or "") ProjectNameInput.Text = EditorLocalization.Get("DefaultProjectName"); if (_runtimeService is not null) PauseRuntimeButton.Content = EditorLocalization.Get(_runtimePaused ? "ButtonResume" : "ButtonPause"); _runtimePreview?.ApplyLanguage(); _hierarchyTreeTemplate = null; RefreshHierarchy(selectionIds: SelectedIds()); RefreshPrefabFileActions(); ApplySpriteFilter((SpriteAssetsList.SelectedItem as SpriteAssetEntry)?.AssetPath); }
+    private void ApplyLanguage(string language) { CloseFloatingResourceBrowser(); ReleaseResourceDock(); EditorPreferences.SaveLanguage(language); EditorLocalization.Apply(language); UpdateResourceDock(_layoutOpen && !_focusScene && _layout.ResourceTab); RefreshWorkspaceShortcutLabels(); RefreshWorkspaceProfileMenu(); RefreshBuildBadge(); RefreshInspectorHints(); RefreshEditorHints(); RefreshParameterMenu(_currentScene?.Entities.FirstOrDefault(e => e.Id == _selectedEntityId)); RefreshGridMenu(); _changingLanguage = true; WelcomeLanguageSelector.SelectedIndex = language == "en" ? 1 : 0; _changingLanguage = false; if (ProjectNameInput.Text is "My First Game" or "Моя первая игра" or "") ProjectNameInput.Text = EditorLocalization.Get("DefaultProjectName"); if (_runtimeService is not null) PauseRuntimeButton.Content = EditorLocalization.Get(_runtimePaused ? "ButtonResume" : "ButtonPause"); _runtimePreview?.ApplyLanguage(); _hierarchyTreeTemplate = null; RefreshHierarchy(selectionIds: SelectedIds()); RefreshPrefabFileActions(); ApplySpriteFilter((SpriteAssetsList.SelectedItem as SpriteAssetEntry)?.AssetPath); }
     /// <summary>Shows only the project launcher until a project is opened.</summary>
     private void SetProjectOpenState(bool open)
     {
@@ -1095,11 +1095,12 @@ public partial class MainWindow : Window
     private async Task ShowProjectAsync(ForgeProjectManifest project)
     {
         var scene = await _projectService.LoadMainSceneAsync(project);
-        CloseFloatingResourceBrowser();
+        ResetResourceViews();
         StopRuntime();
         SceneCanvas.Children.Clear();
         ClearSpriteCache();
         ClearObjectClipboard();
+        _sceneRows = [];
         _currentProject = project;
         ClearPinnedInspector();
         ResetHistory();
@@ -1119,6 +1120,7 @@ public partial class MainWindow : Window
         NewSceneNameInput.Text = "";
         ProjectStartSceneText.Text = scene.Name + " (" + Path.GetFileName(scene.SceneFilePath) + ")";
         await RefreshSceneListAsync();
+        if (_resourceDock is { } dock) await dock.RefreshAsync();
         ProjectNameInput.Text = project.Name;
         RunPreviewButton.IsEnabled = true;
         SetProjectStartSceneButton.IsEnabled = true;
@@ -1281,7 +1283,7 @@ public partial class MainWindow : Window
     /// </summary>
     protected override void OnClosed(EventArgs e)
     {
-        CloseFloatingResourceBrowser();
+        ResetResourceViews();
         StopRuntime();
         SceneCanvas.Children.Clear();
         ClearSpriteAssetPreview();
@@ -1557,7 +1559,7 @@ public partial class MainWindow : Window
             e.Handled = true;
             return;
         }
-        if (e.Source is TextBox) return;
+        if (e.Source is TextBox || _resourceDock is { IsKeyboardFocusWithin: true }) return;
         if (_currentScene is not null && !_dragEntityId.HasValue && HandleEditShortcut(e))
         {
             e.Handled = true;

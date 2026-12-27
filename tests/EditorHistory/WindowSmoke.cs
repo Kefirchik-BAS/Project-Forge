@@ -15079,6 +15079,84 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>Test keyboard activation, preview lifetime, bookmarks, float/attach, placement and reversible selection.</summary>
+    private async Task VerifyDockedResourceBrowserAsync(string asset)
+    {
+        var scene = _currentScene!;
+        var chosen = _selectedEntityId;
+        var panels = CapturePanels();
+        async Task Until(Func<bool> ready, string fail)
+        {
+            for (int i = 0; i < 150; i++)
+            {
+                if (ready()) return;
+                await Task.Delay(20);
+            }
+            throw new Exception("Resource dock: " + fail);
+        }
+        try
+        {
+            ApplyPanelProfile(panels with { Output = false, ResourceTab = false });
+            var key = new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.Space, KeyModifiers = KeyModifiers.Control };
+            OnWindowKeyDown(this, key);
+            if (!key.Handled || !OutputGrip.IsVisible || OutputTextBox.IsVisible || _resourceDock is not { } dock)
+                throw new Exception("Resource dock shortcut");
+            T Find<T>(string name) where T : Control => dock.GetLogicalDescendants().OfType<T>().Single(c => c.Name == name);
+            await Until(() => Find<Button>("ResourceRefresh").IsEnabled, "initial scan");
+            Find<TextBox>("ResourceSearch").Text = "test.png";
+            var list = Find<ListBox>("ResourceResults");
+            await Until(() => list.ItemCount == 1, "filter");
+            list.SelectedIndex = 0;
+            await Until(() => dock.Selected?.RelativePath == asset && dock.Preview.Source is not null, "preview");
+            Find<Button>("ResourceStar").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Find<CheckBox>("ResourceStarred").IsChecked = true;
+            if (list.ItemCount != 1 || dock.State.Query != "test.png" || !dock.State.Starred)
+                throw new Exception("Resource favorite filter");
+            EditorLayoutGrid.RowDefinitions[2].Height = new GridLength(252);
+            OnFloatingResourceBrowserClick(this, new RoutedEventArgs());
+            var floating = _floatingResourceBrowser ?? throw new Exception("Resource dock float");
+            await Until(() => floating.Browser.Selected?.RelativePath == asset, "float selection");
+            if (_resourceDock is not null || OutputGrip.IsVisible || dock.Preview.Source is not null ||
+                !floating.Browser.State.Starred || floating.Browser.State.Query != "test.png")
+                throw new Exception("Floating resources must preserve filters and release old previews");
+            floating.Browser.DockView!.Invoke();
+            await Until(() => _resourceDock?.Selected?.RelativePath == asset, "attach selection");
+            var attached = _resourceDock!;
+            if (_floatingResourceBrowser is not null || floating.IsVisible || CapturePanels().ResourceHeight != 252 ||
+                CapturePanels().Bottom != panels.Bottom || !ReferenceEquals(scene, _currentScene))
+                throw new Exception("Docking changed scene or overwrote output height");
+            var place = attached.GetLogicalDescendants().OfType<Button>().Single(c => c.Name == "ResourcePlace");
+            place.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (_placementAsset != asset || _placementRegion.HasValue || !ReferenceEquals(scene, _currentScene))
+                throw new Exception("Resource dock staged placement");
+            var point = new Point(SceneCanvas.Bounds.Width / 2, SceneCanvas.Bounds.Height / 2);
+            if (!TryPlaceSprite(point, true) || _currentScene!.Entities.Length != scene.Entities.Length + 1)
+                throw new Exception("Resource dock placement");
+            Guid placed = _currentScene.Entities[^1].Id;
+            OnLocateResource(this, new RoutedEventArgs());
+            await Until(() => attached.Selected?.RelativePath == asset && !attached.State.Starred, "reverse lookup");
+            RefreshHierarchy();
+            SelectResourceUsers(attached.Selected!);
+            if (!SelectedIds().Contains(placed)) throw new Exception("Resource dock scene users");
+            MoveHistory(false);
+            if (!ReferenceEquals(scene, _currentScene)) throw new Exception("Resource placement must undo in one step");
+            if (chosen is Guid id) RefreshHierarchy(id);
+            OnFocusSceneClick(this, new RoutedEventArgs());
+            if (OutputGrip.IsVisible || _resourceDock is not null || attached.Preview.Source is not null)
+                throw new Exception("Dock preview not released in F11");
+            OnFocusSceneClick(this, new RoutedEventArgs());
+            await Until(() => _resourceDock?.Selected?.RelativePath == asset, "F11 restore");
+            OnToggleResourceDock(this, new RoutedEventArgs());
+            if (OutputGrip.IsVisible || _resourceDock is not null) throw new Exception("Restore hidden console");
+        }
+        finally
+        {
+            CloseFloatingResourceBrowser();
+            ApplyPanelProfile(panels);
+            RefreshSpriteAssets(asset);
+        }
+    }
+
     /// <summary>Exercises the selected resource preview, filename filter, refresh and one-click placement.</summary>
     private async Task VerifySpriteBrowserAsync(string asset, string target)
     {
@@ -16461,6 +16539,7 @@ public partial class MainWindow
             if (!AssignSpriteButton.IsEnabled || SpriteAssetsList.Items.Count != 1)
                 throw new Exception("Sprite resource listing");
             await VerifyResourceBrowserAsync(project, asset);
+            await VerifyDockedResourceBrowserAsync(asset);
             await VerifySpriteBrowserAsync(asset, target);
             await VerifySpritePresentationRuntimeAsync(Path.GetDirectoryName(project.ProjectFilePath)!);
             OnAssignSpriteClick(this, new RoutedEventArgs());

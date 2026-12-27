@@ -2,21 +2,24 @@ using System.Text.Json;
 
 namespace ProjectForge.Editor;
 
-/// <summary>Six editor navigation bindings, independent of game input and authored project data.</summary>
+/// <summary>Editor navigation and tool bindings, independent of game input and authored project data.</summary>
 internal sealed record WorkspaceShortcutBindings(string Palette = "Ctrl+Shift+P", string FocusScene = "F11",
     string FitScene = "F", string FocusSelection = "Shift+F",
-    string PreviousSelection = "Alt+Left", string NextSelection = "Alt+Right")
+    string PreviousSelection = "Alt+Left", string NextSelection = "Alt+Right",
+    string ResourceDock = "Ctrl+Space", string LocateResource = "Ctrl+Alt+R",
+    string Mechanics = "", string Logic = "", string Script = "", string Hud = "", string Materials = "")
 {
     /// <summary>Only keys without conflicts with fixed file, editing and runtime commands are offered.</summary>
     internal static IReadOnlyList<string> Choices { get; } = Array.AsReadOnly(
-        new[] { "", "F", "Shift+F", "F1", "F2", "F3", "F4", "F11", "F12", "Alt+Left", "Alt+Right" }
+        new[] { "", "F", "Shift+F", "F1", "F2", "F3", "F4", "F11", "F12", "Alt+Left", "Alt+Right", "Ctrl+Space", "Ctrl+Alt+R" }
             .Concat("ABCDEFGHIJKLMNOPQRSTUVWXYZ".Where(c => !"NOSVZ".Contains(c)).Select(c => "Ctrl+Shift+" + c))
             .ToArray());
 
     /// <summary>Validate the complete map atomically; an empty chord disables only its command.</summary>
     internal bool IsValid()
     {
-        string[] values = [Palette, FocusScene, FitScene, FocusSelection, PreviousSelection, NextSelection];
+        string[] values = [Palette, FocusScene, FitScene, FocusSelection, PreviousSelection, NextSelection,
+            ResourceDock, LocateResource, Mechanics, Logic, Script, Hud, Materials];
         return values.All(v => v is not null && Choices.Contains(v, StringComparer.Ordinal)) &&
             values.Where(v => v.Length > 0).Distinct(StringComparer.Ordinal).Count() ==
             values.Count(v => v.Length > 0);
