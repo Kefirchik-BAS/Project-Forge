@@ -241,6 +241,17 @@ public partial class MainWindow
             CSharpBindingSourceNavigation.Resolve("Game.BoundMover", [new("A.cs", "namespace Game; class Parent { class BoundMover {} }")]) is not null)
             throw new Exception("Source navigation guessed a declaration or trusted the filename.");
 
+        // A serialized Windows path contains a literal backslash-U, not eight hex digits.
+        // Exercise the same source regardless of the operating system running the smoke.
+        string windowsSource = code.Replace(System.Text.Json.JsonSerializer.Serialize(marker),
+            System.Text.Json.JsonSerializer.Serialize(@"C:\Users\Local\binding.marker"), StringComparison.Ordinal);
+        if (CSharpBindingSourceNavigation.Resolve("Game.BoundMover", [new("DifferentFile.cs", windowsSource)])?.Name != "DifferentFile.cs" ||
+            CSharpBindingSourceNavigation.Resolve("Game.BoundMover",
+                [new("DifferentFile.cs", windowsSource), new("B.cs", @"namespace Game; public class BoundM\u006Fver {}")]) is not null ||
+            CSharpBindingSourceNavigation.Resolve("Game.BoundMover",
+                [new("DifferentFile.cs", windowsSource), new("B.cs", @"namespace Game; public class BoundM\U0000006Fver {}")]) is not null)
+            throw new Exception("Source navigation confused a Windows path with an escaped identifier or missed a competing Unicode declaration.");
+
         await ShowProjectAsync(project);
         if (CSharpBindingPanel.IsVisible) throw new Exception("No selection presented a binding.");
         OnAddObjectClick(this, new RoutedEventArgs());
