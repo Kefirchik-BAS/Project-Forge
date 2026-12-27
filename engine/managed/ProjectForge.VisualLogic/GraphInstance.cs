@@ -521,7 +521,10 @@ public sealed class GraphInstance
         var values = (int[])_values.Clone();
         if(eventPayload is int payload)values[_graph.Instructions[index].Slot]=payload;
         var session = _graph.HasSessionCommands ? _session.Snapshot() : null;
-        var trace = new List<Guid>();
+        // The validated event budget is at most 256 nodes (4 KiB). Keep the transient
+        // trace on this dispatch's stack, then publish an independent exact-length copy.
+        Span<Guid> trace = stackalloc Guid[budget];
+        int traceCount = 0;
         var commands = new List<GraphGameCommand>();
         string? message = null;
         Span<int> returns = stackalloc int[GraphFunction.MaxFunctions];
@@ -532,9 +535,9 @@ public sealed class GraphInstance
         while (index >= 0)
         {
             var instruction = _graph.Instructions[index];
-            if (trace.Count >= budget)
+            if (traceCount >= budget)
                 throw new GraphDiagnosticException("GRAPH_BUDGET", _graph.GraphId, instruction.Node, "Execution budget exceeded.");
-            trace.Add(instruction.Node);
+            trace[traceCount++] = instruction.Node;
             try
             {
                 // Both sides are read from the current transaction, so earlier nodes are visible within the same event.
@@ -917,7 +920,7 @@ public sealed class GraphInstance
         if (depth != 0)
             throw new GraphDiagnosticException("GRAPH_FUNCTION_SCOPE", _graph.GraphId, null, "Function ended without returning.");
         // Allocate the result before publishing either transaction.
-        var result = new GraphDispatchResult(message, trace.ToArray())
+        var result = new GraphDispatchResult(message, trace[..traceCount].ToArray())
         { Commands = commands.ToArray(), FunctionCalls = functionTrace?.ToArray() ?? [], OmittedFunctionCalls = omittedCalls };
         if (session is not null) _session.Commit(session);
         _values = values;

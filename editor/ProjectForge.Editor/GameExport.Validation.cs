@@ -14,6 +14,7 @@ internal sealed record GameExportReadiness(GameExportSceneChoice[] Scenes, int? 
 {
     internal bool CanExport => Scenes.Length > 0 && Sprites.HasValue && Meshes.HasValue && Audio.HasValue && IssueCount == 0;
     internal bool HasProjectIssues { get; init; }
+    internal CSharpExportPlan? CSharpPlan { get; init; }
 }
 
 public sealed partial class ProjectService
@@ -24,7 +25,7 @@ public sealed partial class ProjectService
 
     /// <summary>Validate the same scene snapshot used by the exporter; no directory or file is created.</summary>
     internal static async Task<GameExportReadiness> InspectGameExportAsync(string root, ForgeProjectManifest project,
-        ForgeSceneManifest active, bool windowsPackage, CancellationToken cancellation = default)
+        ForgeSceneManifest active, bool windowsPackage, CancellationToken cancellation = default, bool prepareCSharp = false)
     {
         cancellation.ThrowIfCancellationRequested();
         var issues = new List<GameExportIssue>();
@@ -32,6 +33,7 @@ public sealed partial class ProjectService
         bool projectIssues = false;
         int? sprites = null, meshes = null, audio = null;
         GameExportSceneChoice[] scenes = [];
+        CSharpExportPlan? csharp = null;
         void Issue(string code, string location, string explanation, bool projectIssue)
         {
             issueCount++;
@@ -96,8 +98,17 @@ public sealed partial class ProjectService
             catch (Exception error) when (IsInspectionInputError(error))
             { Issue("EXPORT_PORTALS", "Scenes/", "InspectPortalTarget", true); }
 
-            foreach (var level in catalog.Where(level => SceneCSharpBehaviour.HasBindings([level])))
-                Issue("EXPORT_CSHARP_BINDINGS", "Scenes/" + Path.GetFileName(level.SceneFilePath), "BoundExportUnsupported", true);
+            if (SceneCSharpBehaviour.HasBindings(catalog))
+            {
+                if (prepareCSharp)
+                {
+                    try { csharp = await CSharpExportPlan.PrepareAsync(project, active, cancellation).ConfigureAwait(false); }
+                    catch (Exception error) when (IsInspectionInputError(error))
+                    { Issue("EXPORT_CSHARP_PREPARE", "Scripts/ · Scenes/", "BoundExportCompileFailed", true); }
+                }
+                else foreach (var level in catalog.Where(level => SceneCSharpBehaviour.HasBindings([level])))
+                    Issue("EXPORT_CSHARP_BINDINGS", "Scenes/" + Path.GetFileName(level.SceneFilePath), "BoundExportUnsupported", true);
+            }
             if (windowsPackage)
                 foreach (var key in GamePhysicsBlockers(root, catalog))
                     Issue("EXPORT_PHYSICS", "Engine/", key, false);
@@ -157,7 +168,7 @@ public sealed partial class ProjectService
             }
         }
         cancellation.ThrowIfCancellationRequested();
-        return new(scenes, sprites, meshes, audio, issues.ToArray(), issueCount) { HasProjectIssues = projectIssues };
+        return new(scenes, sprites, meshes, audio, issues.ToArray(), issueCount) { HasProjectIssues = projectIssues, CSharpPlan = csharp };
     }
 
     /// <summary>Resolve a canonical regular file through a trusted, non-redirected root without creating paths.</summary>

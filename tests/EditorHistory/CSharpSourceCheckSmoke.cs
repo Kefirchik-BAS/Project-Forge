@@ -188,7 +188,128 @@ public partial class MainWindow
             if (!window.IsVisible) await task;
         }
         await VerifyCSharpBehaviourTrialAsync(root);
+        await VerifyCSharpBindingInspectorAsync(root);
         await VerifyCSharpBoundPreviewAsync(root);
+        await VerifyCSharpExportAsync(root);
+    }
+
+
+    /// <summary>Real inspector assignment, draft status and exact/fallback source navigation without executing code.</summary>
+    private async Task VerifyCSharpBindingInspectorAsync(DirectoryInfo root)
+    {
+        static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static T Find<T>(Window window, string name) where T : Control =>
+            window.GetVisualDescendants().OfType<T>().Single(x => x.Name == name);
+        async Task<T> Open<T>(Button button) where T : Window
+        {
+            Click(button);
+            for (int i = 0; i < 500; i++)
+            {
+                if (OwnedWindows.OfType<T>().SingleOrDefault(w => w.IsVisible) is { } window) return window;
+                await Task.Delay(20);
+            }
+            throw new Exception("Binding UX dialog did not open: " + StatusText.Text);
+        }
+        async Task Closed(Window window)
+        {
+            window.Close();
+            for (int i = 0; i < 250 && (window.IsVisible || _bindingBusy); i++) await Task.Delay(20);
+            if (window.IsVisible || _bindingBusy) throw new Exception("Binding UX dialog did not close.");
+        }
+
+        var project = await _projectService.CreateAsync(root.FullName, "Binding inspector UX");
+        string directory = Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(project.ProjectFilePath)!, "Scripts")).FullName;
+        string marker = Path.Combine(root.FullName, "binding-inspector-must-not-run.marker");
+        string file = Path.Combine(directory, "DifferentFile.cs");
+        string code = """
+            using ProjectForge.GameSdk;
+            namespace Game;
+            public sealed class BoundMover : GameBehaviour
+            {
+                protected override void OnStart() { System.IO.File.WriteAllText(MARKER, "unexpected"); }
+            }
+            """.Replace("MARKER", System.Text.Json.JsonSerializer.Serialize(marker), StringComparison.Ordinal);
+        File.WriteAllText(file, code);
+        string other = Path.Combine(directory, "Other.cs");
+        File.WriteAllText(other, "namespace Game; public sealed class Other {}");
+        var sources = ProjectService.ReadSavedCSharpSources(project);
+        if (CSharpBindingSourceNavigation.Resolve("Game.BoundMover", sources)?.Name != "DifferentFile.cs" ||
+            CSharpBindingSourceNavigation.Resolve("Game.BoundMover", [new("BoundMover.cs", "namespace Other; public class BoundMover {}")]) is not null ||
+            CSharpBindingSourceNavigation.Resolve("Game.BoundMover", [new("A.cs", "// namespace Game; class BoundMover {}")]) is not null ||
+            CSharpBindingSourceNavigation.Resolve("Game.BoundMover", [new("A.cs", "namespace Game; public partial class BoundMover {}")]) is not null ||
+            CSharpBindingSourceNavigation.Resolve("Game.BoundMover", [new("A.cs", "#if X\nnamespace Game; class BoundMover {}\n#endif")]) is not null ||
+            CSharpBindingSourceNavigation.Resolve("Game.BoundMover", [new("A.cs", "namespace Game; class Parent { class BoundMover {} }")]) is not null)
+            throw new Exception("Source navigation guessed a declaration or trusted the filename.");
+
+        await ShowProjectAsync(project);
+        if (CSharpBindingPanel.IsVisible) throw new Exception("No selection presented a binding.");
+        OnAddObjectClick(this, new RoutedEventArgs());
+        Guid id = _selectedEntityId!.Value;
+        if (!await SaveCurrentAsync()) throw new Exception("Binding UX fixture save failed.");
+        if (!CSharpBindingPanel.IsVisible || CSharpBindingClass.Text != EditorLocalization.Get("BoundInspectorNone") ||
+            !AttachCSharpScript.IsEnabled || OpenBoundCSharpSource.IsVisible)
+            throw new Exception("Unbound inspector state incorrect.");
+        var picker = await Open<CSharpBindingWindow>(AttachCSharpScript);
+        Find<ComboBox>(picker, "BoundClassPicker").SelectedItem = "Game.BoundMover";
+        await Task.Delay(40);
+        Click(Find<Button>(picker, "BoundApply"));
+        for (int i = 0; i < 250 && _bindingBusy; i++) await Task.Delay(20);
+        if (_bindingBusy || CSharpBindingClass.Text != "Game.BoundMover" ||
+            CSharpBindingState.Text?.Contains(EditorLocalization.Get("BoundInspectorDraft")) != true ||
+            !OpenBoundCSharpSource.IsEnabled || !HasChanges || File.Exists(marker))
+            throw new Exception("Inspector failed to display the actual authored draft.");
+        var draft = _currentScene!;
+        CaptureEditorView("csharp-binding-inspector");
+        MoveHistory(false);
+        if (CSharpBindingClass.Text != EditorLocalization.Get("BoundInspectorNone") || OpenBoundCSharpSource.IsVisible || HasChanges)
+            throw new Exception("Binding inspector did not follow Undo.");
+        MoveHistory(true);
+        if (CSharpBindingClass.Text != "Game.BoundMover" || !ReferenceEquals(draft, _currentScene) || !HasChanges)
+            throw new Exception("Binding inspector did not follow Redo.");
+
+        // Navigation does not compile or save the dirty scene; exact declaration filename may differ from class.
+        var codeWindow = await Open<ProjectCodeWindow>(OpenBoundCSharpSource);
+        if (Find<ComboBox>(codeWindow, "CodeFiles").SelectedItem as string != "DifferentFile.cs" ||
+            Find<TextBox>(codeWindow, "CodeSource").Text != code)
+            throw new Exception("Binding source navigation did not open the exact declaration.");
+        await Closed(codeWindow);
+        if (!ReferenceEquals(draft, _currentScene) || !HasChanges || File.Exists(marker))
+            throw new Exception("Source navigation changed scene draft or executed code.");
+
+        // A competing occurrence cannot be guessed; show the list with no pre-opened buffer.
+        File.WriteAllText(other, "// BoundMover may be referenced or declared elsewhere");
+        codeWindow = await Open<ProjectCodeWindow>(OpenBoundCSharpSource);
+        if (Find<ComboBox>(codeWindow, "CodeFiles").SelectedIndex != -1 ||
+            !string.IsNullOrEmpty(Find<TextBox>(codeWindow, "CodeSource").Text))
+            throw new Exception("Ambiguous binding source was guessed.");
+        await Closed(codeWindow);
+        File.WriteAllText(other, "namespace Game; public sealed class Other {}");
+
+        if (!await SaveCurrentAsync() || CSharpBindingState.Text?.Contains(EditorLocalization.Get("BoundInspectorSaved")) != true)
+            throw new Exception("Binding inspector did not refresh after checked save.");
+        OnViewStateClick(LockButton, new RoutedEventArgs());
+        if (AttachCSharpScript.IsEnabled || !OpenBoundCSharpSource.IsEnabled ||
+            CSharpBindingState.Text?.Contains(EditorLocalization.Get("BoundInspectorLocked")) != true)
+            throw new Exception("Locked binding did not preserve protected state and read-only navigation.");
+        OnViewStateClick(LockButton, new RoutedEventArgs());
+        RememberScene();
+        _currentScene = _currentScene! with { Entities = _currentScene!.Entities.Select(e => e.Id == id ? e with { Enabled = false } : e).ToArray() };
+        RefreshHierarchy(id);
+        if (CSharpBindingClass.Text != "Game.BoundMover" || CSharpBindingState.Text?.Contains(EditorLocalization.Get("BoundEligible")) != true ||
+            !AttachCSharpScript.IsEnabled)
+            throw new Exception("Ineligible bound object hid the removal route.");
+        MoveHistory(false);
+        EditorLocalization.Apply("en"); RefreshHierarchy(id);
+        if (CSharpBindingState.Text?.Contains("Binding saved in scene.") != true ||
+            OpenBoundCSharpSource.Content?.ToString() != "Open C# source…")
+            throw new Exception("Binding inspector English localization missing.");
+        EditorLocalization.Apply("ru"); RefreshHierarchy(id);
+        RefreshHierarchy();
+        if (CSharpBindingPanel.IsVisible || OpenBoundCSharpSource.IsEnabled)
+            throw new Exception("Cleared selection retained a stale binding inspector.");
+        if (File.Exists(marker) || File.ReadAllText(file) != code || HasChanges)
+            throw new Exception("Binding inspector changed source or ran code.");
+        Console.WriteLine("C# binding inspector: actual assignment, undo/redo, draft/saved/locked/ineligible, exact/fallback source, RU/EN and no execution PASS.");
     }
 
     /// <summary>Prove the trial requires explicit approval, executes only in a real subprocess,
@@ -576,6 +697,111 @@ public partial class MainWindow
             Directory.GetFiles(directory, "*.dll", SearchOption.AllDirectories).Length != 0)
             throw new Exception("Bound runtime did not preserve session or changed project sources.");
         Console.WriteLine("C# bound preview: authoring/undo/save/copy, explicit F5 consent and staleness, exact real game transition + shared state, export block PASS");
+    }
+
+    /// <summary>Freeze saved C# into a game package, reject stale and changed bytes, and play without project sources.</summary>
+    private async Task VerifyCSharpExportAsync(DirectoryInfo root)
+    {
+        static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static T Find<T>(Window window, string name) where T : Control =>
+            window.GetVisualDescendants().OfType<T>().Single(control => control.Name == name);
+        static async Task Until(Func<bool> done, string reason)
+        {
+            for (int attempt = 0; attempt < 400; attempt++) { if (done()) return; await Task.Delay(50); }
+            throw new Exception(reason);
+        }
+
+        EditorLocalization.Apply("ru");
+        var project = await _projectService.CreateAsync(root.FullName, "CSharp Export");
+        var active = await _projectService.LoadMainSceneAsync(project);
+        var entity = SceneCSharpBehaviour.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity
+        { Id = Guid.NewGuid(), Name = "Compiled actor" }, new ForgeTransform2D(10,20,0,1,1)), new("Game.Exported"));
+        active = active with { Entities = [entity] };
+        await _projectService.SaveSceneAsync(project, active);
+        project = await _projectService.OpenAsync(project.ProjectFilePath);
+        active = await _projectService.LoadMainSceneAsync(project);
+        string directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+        string source = Path.Combine(Directory.CreateDirectory(Path.Combine(directory, "Scripts")).FullName, "Exported.cs");
+        string? publishedRuntime = Environment.GetEnvironmentVariable("FORGE_TEST_CSHARP_EXPORT_ONLY") == "1"
+            ? Environment.GetEnvironmentVariable("FORGE_TEST_PACKAGED_ROOT") : null;
+        string? publishedOutput = publishedRuntime is null ? null : Environment.GetEnvironmentVariable("FORGE_TEST_EDIT_EXPORT_PARENT");
+        string output = Directory.CreateDirectory(publishedOutput ?? Path.Combine(root.FullName, "CompiledExportOutput")).FullName;
+        string runtimeMarker = Path.Combine(output, "compiled-export.marker");
+        string code = """
+            using ProjectForge.GameSdk;
+            namespace Game;
+            public sealed class Exported : GameBehaviour
+            {
+                protected override void OnStart() { System.IO.File.WriteAllText(MARKER, "actual standalone C#"); }
+            }
+            """.Replace("MARKER", System.Text.Json.JsonSerializer.Serialize(runtimeMarker), StringComparison.Ordinal);
+        File.WriteAllText(source, code);
+        string runtime = publishedRuntime ?? Directory.CreateDirectory(Path.Combine(root.FullName, "CompiledExportRuntime")).FullName;
+        if (publishedRuntime is null)
+        {
+            Directory.CreateDirectory(Path.Combine(runtime, "Engine"));
+            Directory.CreateDirectory(Path.Combine(runtime, "Editor"));
+            File.WriteAllText(Path.Combine(runtime, "Project Forge.exe"), "launcher fixture");
+            File.WriteAllText(Path.Combine(runtime, "Engine", "forge_abi.dll"), "ABI fixture");
+            File.WriteAllText(Path.Combine(runtime, "Editor", "notice.txt"), "notice fixture");
+            File.WriteAllLines(Path.Combine(runtime, "Engine", "runtime-files.txt"), ["notice.txt"]);
+        }
+        var originalBytes = Directory.GetFiles(directory, "*", SearchOption.AllDirectories).ToDictionary(path => path, File.ReadAllBytes);
+        var report = await ProjectService.InspectGameExportAsync(runtime, project, active, true, prepareCSharp: true);
+        if (!report.CanExport || report.CSharpPlan is null || File.Exists(runtimeMarker))
+            throw new Exception("C# package preflight failed: " + string.Join(", ", report.Issues.Select(issue => issue.Code)));
+        var dialog = new GameExportReadinessWindow(_ => Task.FromResult(report), false);
+        var selection = dialog.ShowDialog<GameExportReadinessDecision?>(this);
+        await Until(() => Find<CheckBox>(dialog, "ExportCSharpTrust").IsVisible, "C# export review not visible.");
+        if (Find<Button>(dialog, "ExportReadinessContinue").IsEnabled || File.Exists(runtimeMarker))
+            throw new Exception("C# export consent was not required.");
+        CaptureTestWindow(dialog, "csharp-export-consent");
+        Find<CheckBox>(dialog, "ExportCSharpTrust").IsChecked = true;
+        await Until(() => Find<Button>(dialog, "ExportReadinessContinue").IsEnabled, "C# export approval not enabled.");
+        Click(Find<Button>(dialog, "ExportReadinessContinue"));
+        var decision = await selection ?? throw new Exception("C# export decision missing.");
+        if (decision.Entry != active.SceneId || decision.CSharpPlan is null) throw new Exception("Wrong C# export plan.");
+        File.WriteAllText(source, code + " ");
+        try
+        {
+            bool refused = false;
+            try { await ProjectService.ExportGameAsync(runtime, output, project, active, active.SceneId, decision.CSharpPlan); }
+            catch (InvalidDataException) { refused = true; }
+            if (!refused || Directory.EnumerateFileSystemEntries(output).Any()) throw new Exception("Stale reviewed C# export published files.");
+        }
+        finally { File.WriteAllText(source, code); }
+        var exe = await ProjectService.ExportGameAsync(runtime, output, project, active, decision.Entry, decision.CSharpPlan);
+        var gameFolder = Path.GetDirectoryName(exe)!;
+        var data = Path.Combine(gameFolder, "Data");
+        string packaged = Path.Combine(data, "Project.forgeproj"), dll = Path.Combine(data, CSharpExportPackage.Folder, CSharpExportPackage.AssemblyFile);
+        var bytes = File.ReadAllBytes(dll);
+        if (File.Exists(runtimeMarker) || Directory.GetFiles(data, "*.cs", SearchOption.AllDirectories).Length != 0 ||
+            CSharpBehaviourTrial.Digest(bytes) != decision.CSharpPlan.AssemblyDigest ||
+            originalBytes.Any(pair => !pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key))))
+            throw new Exception("Export executed C#, copied source, or changed the project.");
+        // The actual compiled-game loader rejects a corrupt DLL before code can run, then opens the real window.
+        var damaged = bytes.ToArray(); damaged[^1] ^= 0x80; File.WriteAllBytes(dll, damaged);
+        bool invalid = false;
+        try { CSharpExportPackage.Open(packaged, Path.Combine(output, "save")).Close(); }
+        catch (InvalidDataException) { invalid = true; }
+        if (!invalid || File.Exists(runtimeMarker)) throw new Exception("Changed packed DLL was loaded.");
+        File.WriteAllBytes(dll, bytes);
+        File.Delete(source); // The exported game must not read the authoring project or compiler.
+        try
+        {
+            var game = CSharpExportPackage.Open(packaged, Path.Combine(output, "save"));
+            try
+            {
+                game.Show();
+                await Until(() => File.Exists(runtimeMarker), "Exported behaviour did not run.");
+                if (File.ReadAllText(runtimeMarker) != "actual standalone C#") throw new Exception("Wrong packed behaviour output.");
+                CaptureTestWindow(game, "csharp-export-game");
+            }
+            finally { game.Close(); }
+        }
+        finally { File.WriteAllText(source, code); }
+        if (publishedRuntime is not null) File.Delete(runtimeMarker); // The packaged Game.exe must create a new marker in CI.
+        Console.WriteLine("C# compiled export: real consent, stale refusal, exact assembly, no source or code execution during export, corrupt rejection and real game PASS");
     }
 
     /// <summary>Make the exact worker request in a private temporary directory for the headless child-window fixture.</summary>

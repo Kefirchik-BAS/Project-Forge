@@ -12901,6 +12901,7 @@ public partial class MainWindow
         await VerifyConsumableRecipeAsync(root);
         await VerifyMissionHudRecipeAsync(root);
         await VerifyQuestTurnInRecipeAsync(root);
+        await VerifyQuestLabTemplateAsync(root);
         await VerifyGraphTimelineAsync(root);
         await VerifyScriptTimelineAsync(root);
         await VerifyHudTextGraphAsync(root);
@@ -17399,6 +17400,12 @@ public partial class MainWindow
                 string export = Environment.GetEnvironmentVariable("FORGE_TEST_EDIT_EXPORT_PARENT")
                     ?? throw new Exception("Dialogue export destination not supplied");
                 await VerifyDialogueAuthoringCoreAsync(root, package, export);
+                result = 0;
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("FORGE_TEST_CSHARP_EXPORT_ONLY") == "1")
+            {
+                await VerifyCSharpExportAsync(root);
                 result = 0;
                 return;
             }
