@@ -84,6 +84,22 @@ internal static class ResourceMetricsSmoke
             profiler.Snapshot().Single() is not { Frames:2, UpdateMs:3, ViewMs:6 } sample ||
             Math.Abs(sample.Fps-4)>.01 || Math.Abs(sample.WorstMs-250)>.01)
             throw new Exception("Independent profiler timings or double-count");
+        var stages=new PreviewViewStages(.1,.2,.3,.4,.5);
+        var detailed = new PreviewFrameProfiler();
+        detailed.Frame(false,true,t); detailed.Complete(0,0,stages);
+        detailed.Frame(false,true,t+interval); detailed.Complete(1,2,stages);
+        detailed.Frame(false,true,t+2*interval);
+        if(!detailed.Complete(1,2,new PreviewViewStages(double.NaN,0,0,0,0)) ||
+            detailed.Snapshot().Single() is not {Frames:2,StageFrames:1,Stages: {} measured} || measured!=stages)
+            throw new Exception("Incomplete view stages biased the detail average");
+        detailed.Frame(false,true,t+3*interval);detailed.Complete(1,5,stages);
+        detailed.Frame(false,true,t+4*interval);
+        if(!detailed.Complete(1,5,new(.3,.4,.5,.6,.7)) ||
+            detailed.Snapshot()[0] is not {StageFrames:2,Stages: {} average} ||
+            Math.Abs(average.SetupMs-.2)>.0001||Math.Abs(average.VisualCommitMs-.6)>.0001)
+            throw new Exception("View stage mean or complete frame coverage");
+        detailed.Frame(true,false,t+5*interval); detailed.Complete(1,1,stages);
+        if(detailed.Snapshot().Count!=2)throw new Exception("View stage history changed on pause");
         profiler.Frame(false,true,t+3*interval);profiler.Complete(6,7);
         profiler.Frame(true,true,t+5*interval);profiler.Complete(99,99);
         profiler.Frame(false,true,t+6*interval);profiler.Complete(99,99);

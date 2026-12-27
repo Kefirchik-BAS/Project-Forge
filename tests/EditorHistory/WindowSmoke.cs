@@ -6938,13 +6938,21 @@ public partial class MainWindow
             preview.SetPlaybackState(false);Frame(20);Frame(21);Frame(22);
             if(rows.Items.Count!=2||Find<TextBlock>("ProfilerStatus").Text!=EditorLocalization.Get("FrameProfilerRunning"))
                 throw new Exception("Profiler pause gap included or sample missing");
+            var detail=Find<TextBlock>("ProfilerDetail");
+            if(detail.Text?.Contains("#2 ·")!=true||detail.Text.Contains("2/2")!=true)throw new Exception("Completed F5 view stage detail missing: "+detail.Text);
+            rows.SelectedIndex=1;await Task.Delay(60);
+            if(detail.Text?.StartsWith("#1 ·")!=true)throw new Exception("Profiler historical stage selection");
+            Frame(23);Frame(24);
+            if(rows.Items.Count!=3||detail.Text?.StartsWith("#1 ·")!=true)throw new Exception("Profiler selection was not pinned across new samples");
+            Find<Button>("ProfilerFollowLatest").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(detail.Text?.StartsWith("#3 ·")!=true||rows.SelectedIndex!=-1)throw new Exception("Profiler follow latest");
             await Task.Delay(100);
             if(!rows.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text?.StartsWith("#1 · FPS")==true))throw new Exception("Profiler history not visually rendered");
             CaptureTestWindow(window,"runtime-frame-profiler");
             Find<Button>("ProfilerClear").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if(rows.Items.Count!=0||Find<TextBlock>("ProfilerLatest").Text!=EditorLocalization.Get("FrameProfilerEmpty"))
                 throw new Exception("Profiler clear not reflected");
-            window.Close();Frame(24);Frame(26);Frame(28);
+            window.Close();Frame(26);Frame(28);Frame(30);
             window=await Open();
             if(Find<ListBox>("ProfilerRows").Items.Count!=0||!runtime.CaptureSnapshot().SequenceEqual(entities))
                 throw new Exception("Profiler closed state or world mutation");
