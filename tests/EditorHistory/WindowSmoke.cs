@@ -6265,6 +6265,68 @@ public partial class MainWindow
             throw new Exception("Dialogue copied graph, project source or bundled template changed");
     }
 
+    /// <summary>Build a separate interaction tutorial, play both authored key guards, and verify export keeps HUD and graph.</summary>
+    private async Task VerifyInteractionLabAsync(DirectoryInfo root)
+    {
+        string template = Path.GetFullPath("samples/2D-Demo");
+        var sourcePath = Path.Combine(template, "Scenes/Main.forgeScene");
+        byte[] source = File.ReadAllBytes(sourcePath);
+        var project = await _projectService.CreateFromTemplateAsync(root.FullName, "Interaction lab", template, interactionLab: true);
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        var graph = await ProjectService.LoadSceneGraphAsync(project, scene) ?? throw new Exception("Interaction lab graph missing");
+        var hud = SceneHud.Read(scene);
+        var player = ScenePlayer.Read(scene);
+        var actor = scene.Entities.Single(e => e.Id == player.Id);
+        var left = hud.Texts.Single(x => x.Text == EditorLocalization.Get("InteractionLabCrystalPrefix")).Binding!;
+        var right = hud.Texts.Single(x => x.Text == EditorLocalization.Get("InteractionLabBeaconPrefix")).Binding!;
+        if (scene.Entities.Length != 3 || scene.Entities.Count(e => SceneBox2D.Read(e)?.IsTrigger == true) != 2 ||
+            hud.Texts.Length != 4 || left.VariableId == right.VariableId ||
+            TemplateInteractionLabOption.IsEnabled != TemplateDemoOption.IsEnabled ||
+            TemplateInteractionLabOption.Content?.ToString() != EditorLocalization.Get("TemplateInteractionLab"))
+            throw new Exception("Interaction lab template contents");
+        byte[] saved = File.ReadAllBytes(scene.SceneFilePath);
+        await ShowProjectAsync(project);
+        StartRuntimeLevel(scene, [scene], null, new() { [scene.SceneId] = graph });
+        var world = _runtimeService ?? throw new Exception("Interaction lab F5 missing");
+        var preview = _runtimePreview ?? throw new Exception("Interaction lab preview missing");
+        OnPauseRuntimeClick(null, new RoutedEventArgs()); world.SetPreviewFocus(true);
+        try
+        {
+            void KeyPress(string key) { world.SetGraphKey(key, true); world.Step(); world.SetGraphKey(key, false); world.Step(); }
+            void Move(int key, int ticks)
+            { world.SetMovementKey(key, true); for (int i = 0; i < ticks; i++) world.Step(); world.SetMovementKey(key, false); }
+            void Check(int a, int b)
+            {
+                if (world.ReadHudValue(left) != a || world.ReadHudValue(right) != b)
+                    throw new Exception("Interaction lab actual HUD counters");
+            }
+            KeyPress("E"); KeyPress("R"); Check(0, 0);
+            Move(1, 40); KeyPress("R"); Check(0, 0); KeyPress("E"); KeyPress("E"); Check(2, 0);
+            Move(3, 80); KeyPress("E"); Check(2, 0); KeyPress("R"); Check(2, 5);
+            preview.Render(world.CaptureSnapshot()); await Task.Delay(80); CaptureTestWindow(preview, "interaction-lab");
+        }
+        finally { StopRuntime(); }
+        string runtime = Path.Combine(root.FullName, "InteractionLabRuntime");
+        Directory.CreateDirectory(Path.Combine(runtime, "Engine")); Directory.CreateDirectory(Path.Combine(runtime, "Editor"));
+        File.WriteAllText(Path.Combine(runtime, "Project Forge.exe"), "fixture");
+        File.WriteAllText(Path.Combine(runtime, "Engine/forge_abi.dll"), "fixture");
+        File.WriteAllText(Path.Combine(runtime, "Engine/runtime-files.txt"), "");
+        File.WriteAllText(Path.Combine(runtime, "box2d.txt"), "fixture");
+        string exe = await ProjectService.ExportGameAsync(runtime, root.FullName, project, scene);
+        var exported = await _projectService.OpenAsync(Path.Combine(Path.GetDirectoryName(exe)!, "Data", "Project.forgeproj"));
+        var exportedScene = await _projectService.LoadMainSceneAsync(exported);
+        var exportedGraph = await ProjectService.LoadSceneGraphAsync(exported, exportedScene) ?? throw new Exception("Exported interaction graph");
+        using var game = EngineRuntimeService.StartScene(Path.GetDirectoryName(exported.ProjectFilePath)!, exportedScene.Entities,
+            exportedScene.Entities.Single(e => e.Id == actor.Id), player.Speed, SceneMovementKeys.Default, graph: exportedGraph.Compiled);
+        game.SetPaused(true); game.SetPreviewFocus(true);
+        game.SetMovementKey(3, true); for (int i = 0; i < 40; i++) game.Step(); game.SetMovementKey(3, false);
+        game.SetGraphKey("R", true); game.Step();
+        if (game.ReadHudValue(left) != 0 || game.ReadHudValue(right) != 5 ||
+            !saved.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)) || !source.SequenceEqual(File.ReadAllBytes(sourcePath)) ||
+            !File.Exists(Path.Combine(Path.GetDirectoryName(project.ProjectFilePath)!, "README.md")))
+            throw new Exception("Interaction lab export or authored resources changed");
+    }
+
     /// <summary>Find a real dialogue ending through the normal editor, edit its text and play the exported result.</summary>
     private Task VerifyDialogueAuthoringAsync(DirectoryInfo root)
         => VerifyDialogueAuthoringCoreAsync(root, null, null);
@@ -12012,6 +12074,7 @@ public partial class MainWindow
         await VerifyAnimationMarkerEventAsync(root);
         await VerifyAnimationLabAsync(root);
         await VerifyDialogueLabAsync(root);
+        await VerifyInteractionLabAsync(root);
         await VerifyDialogueCopyTemplateAsync(root);
         await VerifyDialogueAuthoringAsync(root);
         await VerifyAnimationTransitionBoardAsync(root);
