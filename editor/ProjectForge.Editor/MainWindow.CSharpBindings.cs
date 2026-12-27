@@ -12,13 +12,14 @@ public partial class MainWindow
         bool selected = entity is not null && _currentProject is not null && _currentScene is not null;
         CSharpBindingPanel.IsVisible = selected;
         AttachCSharpScript.IsEnabled = OpenBoundCSharpSource.IsEnabled = OpenBoundCSharpSource.IsVisible = false;
-        CSharpBindingClass.Text = CSharpBindingState.Text = "";
+        CSharpBindingClass.Text = CSharpBindingState.Text = CSharpBindingParameters.Text = "";
+        EditCSharpParameters.IsVisible = EditCSharpParameters.IsEnabled = false;
         if (!selected || entity is null || _currentScene is not { } scene) return;
         var binding = SceneCSharpBehaviour.Read(entity);
         var savedEntity = _savedScene is { } saved && saved.SceneId == scene.SceneId ?
             saved.Entities.FirstOrDefault(item => item.Id == entity.Id) : null;
         var savedBinding = savedEntity is null ? null : SceneCSharpBehaviour.Read(savedEntity);
-        bool changed = binding != savedBinding;
+        bool changed = !SceneCSharpBehaviour.Equivalent(binding, savedBinding);
         bool eligible = SceneCSharpBehaviour.Eligible(scene, entity), locked = _fixedObjects.Contains(entity.Id);
         CSharpBindingClass.Text = binding?.ClassName ?? EditorLocalization.Get("BoundInspectorNone");
         string state = EditorLocalization.Get(binding.HasValue ? changed ? "BoundInspectorDraft" : "BoundInspectorSaved" :
@@ -29,6 +30,9 @@ public partial class MainWindow
         AttachCSharpScript.Content = EditorLocalization.Get(binding.HasValue ? "BoundInspectorChange" : "BoundAssign");
         AttachCSharpScript.IsEnabled = !locked && (binding.HasValue || eligible);
         OpenBoundCSharpSource.IsVisible = OpenBoundCSharpSource.IsEnabled = binding.HasValue;
+        CSharpBindingParameters.Text = binding?.ParameterSummary ?? "";
+        EditCSharpParameters.IsVisible = binding.HasValue;
+        EditCSharpParameters.IsEnabled = binding.HasValue && eligible && !locked && SelectedIds().Length == 1;
     }
 
     /// <summary>Open a matching saved source declaration when unambiguous; otherwise open the project Scripts list without guessing.</summary>

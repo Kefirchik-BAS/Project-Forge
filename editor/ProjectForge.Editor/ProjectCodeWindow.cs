@@ -62,7 +62,7 @@ internal sealed partial class ProjectCodeWindow : Window
 
     /// <summary>Open only top-level C# files under the project's Scripts directory.</summary>
     internal ProjectCodeWindow(ForgeProjectManifest project, string? selectedFile = null, string? expectedText = null,
-        bool bindingNavigation = false)
+        bool bindingNavigation = false, string? listNotice = null)
     {
         _projectPath = Path.GetFullPath(project.ProjectFilePath);
         _directory = Path.Combine(Path.GetDirectoryName(_projectPath)!, "Scripts");
@@ -133,7 +133,13 @@ internal sealed partial class ProjectCodeWindow : Window
         };
         Closed += (_, _) => _sourceCheckCancellation?.Cancel();
         RefreshFiles();
-        if (bindingNavigation)
+        if (listNotice is not null)
+        {
+            // The caller has intentionally not selected a source file. Do not select or open one.
+            _files.SelectedIndex = -1;
+            _status.Text = EditorLocalization.Get(listNotice);
+        }
+        else if (bindingNavigation)
         {
             _files.SelectedIndex = -1;
             if (selectedFile is not null && expectedText is not null && _files.Items.OfType<string>().Contains(selectedFile, StringComparer.Ordinal))

@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -191,6 +192,7 @@ public partial class MainWindow
         await VerifyCSharpBehaviourTrialAsync(root);
         await VerifyCSharpBindingInspectorAsync(root);
         await VerifyCSharpBoundPreviewAsync(root);
+        await VerifyCSharpExportDiagnosticsAsync(root);
         await VerifyCSharpExportAsync(root);
     }
 
@@ -342,8 +344,10 @@ public partial class MainWindow
         var scene = await _projectService.LoadMainSceneAsync(project);
         var target = ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Испытатель" },
             new ForgeTransform2D(10, 20, 0, 1, 1));
+        SceneCSharpBehaviour.TryParseParameters("Increment=2", out var trialParams);
         var disabled = target with { Id = Guid.NewGuid(), Name = "Disabled", Enabled = false };
         var body = SceneBox2D.Write(target with { Id = Guid.NewGuid(), Name = "Physical" }, new SceneBox2D(4,4));
+        target = SceneCSharpBehaviour.Write(target, new("Game.TrialBehaviour", trialParams));
         scene = scene with { Entities = [target, disabled, body] };
         await _projectService.SaveSceneAsync(project, scene);
         // Visual graph increments the same shared key each fixed tick. C# independently reads and
@@ -388,8 +392,9 @@ public partial class MainWindow
                 }
                 protected override void OnFixedUpdate(float dt)
                 {
-                    if (!World.TryReadSessionInt("Trial.Score", out int value) ||
-                        !World.TryWriteSessionInt("Trial.Score", value + 2))
+                    if (!TryReadIntParameter("Increment", out int increment) || increment != 2 ||
+                        !World.TryReadSessionInt("Trial.Score", out int value) ||
+                        !World.TryWriteSessionInt("Trial.Score", value + increment))
                         throw new System.Exception("session unavailable");
                     var pose = Entity.Get<Transform2D>();
                     if (!Entity.TrySet(pose with { X = pose.X + 1 }))
@@ -562,7 +567,8 @@ public partial class MainWindow
         var first = await _projectService.LoadMainSceneAsync(project);
         var second = await _projectService.CreateSceneAsync(project, "Следующая сцена C#");
         var firstObject = ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Первый объект" }, new ForgeTransform2D(10,20,0,1,1));
-        var secondObject = SceneCSharpBehaviour.Write(firstObject with { Id = Guid.NewGuid(), Name = "Второй объект" }, new("Game.SecondBound"));
+        SceneCSharpBehaviour.TryParseParameters("Target=7", out var targetParams);
+        var secondObject = SceneCSharpBehaviour.Write(firstObject with { Id = Guid.NewGuid(), Name = "Второй объект" }, new("Game.SecondBound", targetParams));
         first = first with { Entities = [firstObject] };
         second = second with { Entities = [secondObject] };
         await _projectService.SaveSceneAsync(project, first);
@@ -594,7 +600,8 @@ public partial class MainWindow
             {
                 protected override void OnStart()
                 {
-                    if (!World.TryReadSessionInt("Bound.Score", out var score) || score != 7) throw new System.Exception("lost shared session");
+                    if (!TryReadIntParameter("Target", out int target) || target != 7 ||
+                        !World.TryReadSessionInt("Bound.Score", out var score) || score != target) throw new System.Exception("lost shared session or per-object input");
                     System.IO.File.WriteAllText(SECOND, score.ToString());
                 }
             }
@@ -711,6 +718,184 @@ public partial class MainWindow
         Console.WriteLine("C# bound preview: authoring/undo/save/copy, explicit F5 consent and staleness, exact real game transition + shared state, export block PASS");
     }
 
+    /// <summary>Real export compiler errors, privacy-safe diagnostics, explicit editor navigation and blocked snapshots.</summary>
+    private async Task VerifyCSharpExportDiagnosticsAsync(DirectoryInfo root)
+    {
+        static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static T Find<T>(Window window, string name) where T : Control =>
+            window.GetVisualDescendants().OfType<T>().Single(control => control.Name == name);
+        static async Task Until(Func<bool> done, string reason)
+        {
+            for (int attempt = 0; attempt < 700; attempt++) { if (done()) return; await Task.Delay(50); }
+            throw new Exception(reason);
+        }
+
+        // Every non-success compiler status remains distinct without trusting exception messages.
+        var statuses = new Dictionary<CSharpCheckStatus, string>
+        {
+            [CSharpCheckStatus.SdkMissing] = "EXPORT_CSHARP_SDK",
+            [CSharpCheckStatus.NoSources] = "EXPORT_CSHARP_NO_SOURCES",
+            [CSharpCheckStatus.InvalidSources] = "EXPORT_CSHARP_INVALID_SOURCES",
+            [CSharpCheckStatus.Cancelled] = "EXPORT_CSHARP_CANCELLED",
+            [CSharpCheckStatus.TimedOut] = "EXPORT_CSHARP_TIMEOUT",
+            [CSharpCheckStatus.Unavailable] = "EXPORT_CSHARP_UNAVAILABLE"
+        };
+        foreach (var (status, code) in statuses)
+            if (CSharpExportDiagnostics.ForCheck(new(status, @"C:\private\unsafe-path.txt"), []).Issues.Single() is not
+                { Code: var actual, Location: "Scripts/" } || actual != code)
+                throw new Exception("Compiler failure status was lost or exposed an external path.");
+        var lines = string.Join("\n", Enumerable.Repeat("x", 160));
+        var diagnosticFixture = CSharpExportDiagnostics.ForCheck(new(CSharpCheckStatus.CompilerError,
+            @"C:\private\External.cs(1,1): error CS1525: unsafe" + "\n" +
+            string.Join("\n", Enumerable.Range(1, 150).Select(i => $"Saved.cs({i},1): error CS1525: private message"))),
+            [new("Saved.cs", lines)]).Issues;
+        if (diagnosticFixture.Length != CSharpExportDiagnostics.MaxLocations + 1 ||
+            diagnosticFixture.Skip(1).Any(issue => issue.Code != "CS1525" || !issue.Location.StartsWith("Scripts/Saved.cs(", StringComparison.Ordinal)) ||
+            diagnosticFixture.Any(issue => issue.Location.Contains("private", StringComparison.OrdinalIgnoreCase)))
+            throw new Exception("Compiler locations were not bounded or restricted to exact saved files.");
+
+        string runtime = Directory.CreateDirectory(Path.Combine(root.FullName, "CSharpDiagnosticsRuntime")).FullName;
+        Directory.CreateDirectory(Path.Combine(runtime, "Engine")); Directory.CreateDirectory(Path.Combine(runtime, "Editor"));
+        File.WriteAllText(Path.Combine(runtime, "Project Forge.exe"), "launcher fixture");
+        File.WriteAllText(Path.Combine(runtime, "Engine/forge_abi.dll"), "ABI fixture");
+        File.WriteAllText(Path.Combine(runtime, "Engine/runtime-files.txt"), "");
+        var project = await _projectService.CreateAsync(root.FullName, "CSharp export diagnostics");
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        var actor = SceneCSharpBehaviour.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity
+        { Id = Guid.NewGuid(), Name = "Diagnostic actor" }, new ForgeTransform2D(0, 0, 0, 1, 1)), new("Game.Expected"));
+        await _projectService.SaveSceneAsync(project, scene with { Entities = [actor] });
+        project = await _projectService.OpenAsync(project.ProjectFilePath);
+        scene = await _projectService.LoadMainSceneAsync(project);
+        string directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+        string scripts = Directory.CreateDirectory(Path.Combine(directory, "Scripts")).FullName;
+        string file = Path.Combine(scripts, "Broken.cs");
+        string marker = Path.Combine(root.FullName, "export-diagnostics-must-not-run.marker");
+        string valid = "using ProjectForge.GameSdk;\nnamespace Game;\npublic sealed class Expected : GameBehaviour { protected override void OnStart() { " +
+            "System.IO.File.WriteAllText(" + System.Text.Json.JsonSerializer.Serialize(marker) + ", \"unexpected\"); } }";
+        const string privateToken = "PRIVATE_COMPILER_MESSAGE_TOKEN";
+        string broken = valid + "\n#error " + privateToken + @" C:\outside\Secret.cs";
+        async Task<GameExportReadiness> Scan() => await ProjectService.InspectGameExportAsync(runtime, project, scene, true, prepareCSharp: true);
+        void Blocked(GameExportReadiness report, string code, bool openCode)
+        {
+            if (report.CanExport || report.CSharpPlan is not null || report.CanOpenCSharpEditor != openCode ||
+                !report.Issues.Any(issue => issue.Code == code) || File.Exists(marker))
+                throw new Exception("Missing typed C# export blocker: " + code);
+        }
+        Blocked(await Scan(), "EXPORT_CSHARP_NO_SOURCES", true);
+        File.WriteAllText(file, broken);
+        byte[] sourceBytes = File.ReadAllBytes(file), sceneBytes = File.ReadAllBytes(scene.SceneFilePath), projectBytes = File.ReadAllBytes(project.ProjectFilePath);
+        var failure = await Scan();
+        Blocked(failure, "EXPORT_CSHARP_COMPILE", true);
+        if (!failure.HasProjectIssues || failure.HasInspectionIssues)
+            throw new Exception("Compiler-only error suggested an unrelated project inspection.");
+        if (!failure.Issues.Any(issue => issue.Code == "CS1029" && issue.Location.StartsWith("Scripts/Broken.cs(4,", StringComparison.Ordinal)) ||
+            failure.Issues.Any(issue => issue.Location.Contains(privateToken) || issue.Location.Contains("Secret.cs") ||
+                issue.Explanation.Contains(privateToken)))
+            throw new Exception("Real compiler code or safe source line was missing, or diagnostic text escaped.");
+
+        EditorLocalization.Apply("ru");
+        await ShowProjectAsync(project);
+        OnExportGame(this, new RoutedEventArgs());
+        await Until(() => OwnedWindows.OfType<GameExportReadinessWindow>().Any(window => window.IsVisible),
+            "Actual export dialog did not open.");
+        var dialog = OwnedWindows.OfType<GameExportReadinessWindow>().Single(window => window.IsVisible);
+        try
+        {
+            await Until(() => Find<Button>(dialog, "ExportReadinessCode").IsEnabled, "C# repair action not available.");
+            var report = Find<TextBox>(dialog, "ExportReadinessReport").Text ?? "";
+            if (!report.Contains("CS1029") || !report.Contains("Scripts/Broken.cs(4,") ||
+                !report.Contains(EditorLocalization.Get("BoundExportCompilerErrors")) ||
+                report.Contains(privateToken) || report.Contains("Secret.cs") || report.Contains(directory) ||
+                Find<Button>(dialog, "ExportReadinessContinue").IsEnabled || Find<CheckBox>(dialog, "ExportCSharpTrust").IsVisible ||
+                Find<Button>(dialog, "ExportReadinessInspect").IsEnabled || Find<Button>(dialog, "ExportReadinessInspect").IsVisible)
+                throw new Exception("Blocked C# export displayed incorrect or unsafe details, or offered consent.");
+            Click(Find<Button>(dialog, "ExportReadinessContinue"));
+            if (!dialog.IsVisible) throw new Exception("Blocked export continued.");
+            CaptureTestWindow(dialog, "csharp-export-diagnostics");
+            dialog.Width = dialog.MinWidth; dialog.Height = dialog.MinHeight;
+            await Task.Delay(80);
+            var repair = Find<Button>(dialog, "ExportReadinessCode");
+            if (repair.TranslatePoint(default, dialog) is not { } position || position.Y < 0 ||
+                position.Y + repair.Bounds.Height > dialog.Bounds.Height + .5)
+                throw new Exception("Compact export diagnostic action was clipped.");
+            CaptureTestWindow(dialog, "csharp-export-diagnostics-small");
+            Click(Find<Button>(dialog, "ExportReadinessCode"));
+            await Until(() => !dialog.IsVisible && OwnedWindows.OfType<ProjectCodeWindow>().Any(window => window.IsVisible),
+                "C# repair shortcut did not open the editor.");
+            var codeWindow = OwnedWindows.OfType<ProjectCodeWindow>().Single(window => window.IsVisible);
+            try
+            {
+                if (Find<ComboBox>(codeWindow, "CodeFiles").SelectedIndex != -1 ||
+                    !string.IsNullOrEmpty(Find<TextBox>(codeWindow, "CodeSource").Text) ||
+                    !codeWindow.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text == EditorLocalization.Get("BoundExportCodeList")))
+                    throw new Exception("Repair shortcut guessed a file or position.");
+            }
+            finally { codeWindow.Close(); }
+        }
+        finally { if (dialog.IsVisible) dialog.Close(); }
+        if (!File.ReadAllBytes(file).SequenceEqual(sourceBytes) || !File.ReadAllBytes(scene.SceneFilePath).SequenceEqual(sceneBytes) ||
+            !File.ReadAllBytes(project.ProjectFilePath).SequenceEqual(projectBytes) || File.Exists(marker))
+            throw new Exception("Export diagnostic action changed or ran saved material.");
+
+        EditorLocalization.Apply("en");
+        var english = new GameExportReadinessWindow(_ => Task.FromResult(failure), false);
+        var choice = english.ShowDialog<GameExportReadinessDecision?>(this);
+        try
+        {
+            await Until(() => Find<Button>(english, "ExportReadinessCode").IsEnabled, "English C# repair action missing.");
+            if (Find<Button>(english, "ExportReadinessCode").Content as string != EditorLocalization.Get("BoundExportOpenCode") ||
+                Find<TextBox>(english, "ExportReadinessReport").Text?.Contains(EditorLocalization.Get("BoundExportCompilerErrors")) != true)
+                throw new Exception("C# export diagnostics were not localized.");
+            Click(Find<Button>(english, "ExportReadinessCancel"));
+            if (await choice is not null) throw new Exception("Cancel authorized export.");
+        }
+        finally { if (english.IsVisible) english.Close(); await choice; EditorLocalization.Apply("ru"); }
+
+        // Mapped positions must never be treated as project files, even if the compiler prints them.
+        File.WriteAllText(file, valid + "\n#line 300 \"C:/outside/Secret.cs\"\n#error " + privateToken);
+        var mapped = await Scan();
+        Blocked(mapped, "EXPORT_CSHARP_MAPPED", true);
+        if (mapped.Issues.Any(issue => issue.Code.StartsWith("CS", StringComparison.Ordinal) || issue.Location.Contains("Secret.cs")))
+            throw new Exception("Mapped compiler path exposed or became a location.");
+        File.WriteAllText(file, valid.Replace("class Expected", "class Other", StringComparison.Ordinal));
+        var missing = await Scan();
+        Blocked(missing, "EXPORT_CSHARP_CLASS", true);
+        if (!missing.Issues.Any(issue => issue.Code == "EXPORT_CSHARP_CLASS" && issue.Location.Contains("Game.Expected") &&
+            issue.Location.Contains(actor.Id.ToString("D"))))
+            throw new Exception("Missing assigned class did not identify its scene entity.");
+        string graph = Path.Combine(directory, ProjectService.SceneGraphRelative(scene.SceneId));
+        Directory.CreateDirectory(Path.GetDirectoryName(graph)!);
+        var graphSource = MessageGraph("Export diagnostic graph");
+        var messageNode = graphSource.Nodes.Single(node => node.NodeTypeId == ProjectForge.VisualLogic.GraphNodeTypes.Message);
+        var invalidGraph = graphSource with { Connections = graphSource.Connections.Where(edge => edge.FromNodeId != messageNode.Id).ToArray() };
+        File.WriteAllBytes(graph, ProjectForge.VisualLogic.GraphJson.Serialize(invalidGraph));
+        var badGraph = await Scan();
+        Blocked(badGraph, "EXPORT_CSHARP_SAVED_CATALOG", false);
+        if (!badGraph.HasInspectionIssues || !badGraph.Issues.Any(issue => issue.Code == "GRAPH_CONNECTION"))
+            throw new Exception("C# preparation hid independent project/graph errors.");
+        File.Delete(graph);
+        File.WriteAllText(file, valid);
+        var stale = await ProjectService.InspectGameExportAsync(runtime, project, scene with { Name = "Unsaved" }, true, prepareCSharp: true);
+        Blocked(stale, "EXPORT_CSHARP_SAVE_FIRST", false);
+
+        await _projectService.SaveSceneAsync(project, scene with { Entities = [actor with { Enabled = false }] });
+        project = await _projectService.OpenAsync(project.ProjectFilePath);
+        scene = await _projectService.LoadMainSceneAsync(project);
+        var ineligible = await Scan();
+        Blocked(ineligible, "EXPORT_CSHARP_TARGET", false);
+        if (!ineligible.Issues.Any(issue => issue.Code == "EXPORT_CSHARP_TARGET" && issue.Location.Contains(actor.Id.ToString("D"))))
+            throw new Exception("Ineligible binding did not identify its scene entity.");
+        try
+        {
+            await ProjectService.InspectGameExportAsync(runtime, project, scene, true, new CancellationToken(true), prepareCSharp: true);
+            throw new Exception("Cancelled export check was not cancelled.");
+        }
+        catch (OperationCanceledException) { }
+        if (File.Exists(marker) || File.ReadAllText(file) != valid)
+            throw new Exception("Failed compiler/export checks ran or altered the source.");
+        Console.WriteLine("C# export diagnostic compiler codes, safe positions, mapped/missing/ineligible/stale sources, RU/EN and actual editor shortcut PASS");
+    }
+
     /// <summary>Freeze saved C# into a game package, reject stale and changed bytes, and play without project sources.</summary>
     private async Task VerifyCSharpExportAsync(DirectoryInfo root)
     {
@@ -728,8 +913,9 @@ public partial class MainWindow
         var templateBytes = Directory.EnumerateFiles(template, "*", SearchOption.AllDirectories).ToDictionary(path => path, File.ReadAllBytes);
         var project = await _projectService.CreateFromTemplateAsync(root.FullName, "CSharp Export", template, userCSharpLab: true);
         var active = await _projectService.LoadMainSceneAsync(project);
+        SceneCSharpBehaviour.TryParseParameters("Expected=37", out var exportedParams);
         var entity = SceneCSharpBehaviour.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity
-        { Id = Guid.NewGuid(), Name = "Compiled actor" }, new ForgeTransform2D(1000,1000,0,1,1)), new("Game.Exported"));
+        { Id = Guid.NewGuid(), Name = "Compiled actor" }, new ForgeTransform2D(1000,1000,0,1,1)), new("Game.Exported", exportedParams));
         if (active.Name != EditorLocalization.Get("TemplateUserCSharpLab") ||
             active.Entities.SingleOrDefault() is not { } rotor || SceneCSharpBehaviour.Read(rotor)?.ClassName != "Game.UserRotor" ||
             !ProjectTemplateCatalog.Describe("TemplateUserCSharpLabOption", active.Name, true).Matches("local C# SDK") ||
@@ -737,7 +923,9 @@ public partial class MainWindow
             throw new Exception("User C# template lacks the editable rotor or modified the bundled example.");
         var reverse = SceneHud.Read(active).Buttons.Single(button => button.Text == EditorLocalization.Get("SessionLabCounterclockwise")).Id;
         var stop = SceneHud.Read(active).Buttons.Single(button => button.Text == EditorLocalization.Get("SessionLabStop")).Id;
-        active = active with { Entities = [.. active.Entities, entity] };
+        SceneCSharpBehaviour.TryParseParameters("SpeedLimit=45", out var rotorParams);
+        var editedRotor = SceneCSharpBehaviour.Write(rotor, new("Game.UserRotor", rotorParams));
+        active = active with { Entities = [editedRotor, entity] };
         await _projectService.SaveSceneAsync(project, active);
         project = await _projectService.OpenAsync(project.ProjectFilePath);
         active = await _projectService.LoadMainSceneAsync(project);
@@ -755,7 +943,11 @@ public partial class MainWindow
             namespace Game;
             public sealed class Exported : GameBehaviour
             {
-                protected override void OnStart() { System.IO.File.WriteAllText(MARKER, "actual standalone C#"); }
+                protected override void OnStart()
+                {
+                    if (TryReadIntParameter("Expected", out int value) && value == 37 && !TryReadIntParameter("SpeedLimit", out _))
+                        System.IO.File.WriteAllText(MARKER, "actual standalone C#");
+                }
             }
             """.Replace("MARKER", System.Text.Json.JsonSerializer.Serialize(runtimeMarker), StringComparison.Ordinal);
         File.WriteAllText(source, code);
@@ -776,6 +968,9 @@ public partial class MainWindow
         var dialog = new GameExportReadinessWindow(_ => Task.FromResult(report), false);
         var selection = dialog.ShowDialog<GameExportReadinessDecision?>(this);
         await Until(() => Find<CheckBox>(dialog, "ExportCSharpTrust").IsVisible, "C# export review not visible.");
+        if (Find<TextBox>(dialog, "ExportReadinessReport").Text is not { } reviewText ||
+            !reviewText.Contains("SpeedLimit=45", StringComparison.Ordinal) || !reviewText.Contains("Expected=37", StringComparison.Ordinal))
+            throw new Exception("Exact authored parameters were absent from the consent review.");
         if (Find<Button>(dialog, "ExportReadinessContinue").IsEnabled || File.Exists(runtimeMarker))
             throw new Exception("C# export consent was not required.");
         CaptureTestWindow(dialog, "csharp-export-consent");
@@ -827,10 +1022,10 @@ public partial class MainWindow
                     return content is not null && int.TryParse(content[prefix.Length..], out int number) ? number : int.MinValue;
                 }
                 game.Width = 640; game.Height = 420;
-                await Until(() => HudNumber("UserCSharpDesiredSpeed") == 90 && HudNumber("UserCSharpObservedSpeed") == 90 &&
+                await Until(() => HudNumber("UserCSharpDesiredSpeed") == 90 && HudNumber("UserCSharpObservedSpeed") == 45 &&
                     HudNumber("UserCSharpAngle") is > 0 and < 360, "Template graph did not drive actual C# and return an angle.");
                 Click(game.GetVisualDescendants().OfType<Button>().Single(button => button.Tag is Guid id && id == reverse));
-                await Until(() => HudNumber("UserCSharpDesiredSpeed") == -90 && HudNumber("UserCSharpObservedSpeed") == -90,
+                await Until(() => HudNumber("UserCSharpDesiredSpeed") == -90 && HudNumber("UserCSharpObservedSpeed") == -45,
                     "Reverse button did not make the compiled script acknowledge the graph command.");
                 int reverseAngle = HudNumber("UserCSharpAngle");
                 await Until(() => HudNumber("UserCSharpAngle") is >= 0 and < 360 &&
@@ -849,7 +1044,7 @@ public partial class MainWindow
                     game.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = key });
                 }
                 Press(Key.D1);
-                await Until(() => HudNumber("UserCSharpDesiredSpeed") == 90 && HudNumber("UserCSharpObservedSpeed") == 90,
+                await Until(() => HudNumber("UserCSharpDesiredSpeed") == 90 && HudNumber("UserCSharpObservedSpeed") == 45,
                     "Graph key 1 did not resume the compiled rotor.");
                 Press(Key.D3);
                 await Until(() => HudNumber("UserCSharpDesiredSpeed") == 0 && HudNumber("UserCSharpObservedSpeed") == 0,

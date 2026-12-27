@@ -7,7 +7,8 @@ using Avalonia.Media;
 namespace ProjectForge.Editor;
 
 /// <summary>One explicit user decision; no report, startup choice or inspection writes project data.</summary>
-internal sealed record GameExportReadinessDecision(Guid? Entry, bool InspectProject = false, CSharpExportPlan? CSharpPlan = null);
+internal sealed record GameExportReadinessDecision(Guid? Entry, bool InspectProject = false, CSharpExportPlan? CSharpPlan = null,
+    bool OpenCSharpEditor = false);
 
 /// <summary>Read-only, cancellable export preflight and independent startup scene choice before selecting an output folder.</summary>
 internal sealed class GameExportReadinessWindow : Window
@@ -19,6 +20,7 @@ internal sealed class GameExportReadinessWindow : Window
     private readonly ComboBox _start = new() { Name = "ExportReadinessEntry", IsVisible = false, IsEnabled = false, HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly Button _continue = new() { Name = "ExportReadinessContinue", IsEnabled = false, IsDefault = true, MinWidth = 140 };
     private readonly CheckBox _csharpTrust = new() { Name = "ExportCSharpTrust", IsVisible = false };
+    private readonly Button _code = new() { Name = "ExportReadinessCode", IsVisible = false, IsEnabled = false };
     private readonly Button _inspect = new() { Name = "ExportReadinessInspect", IsEnabled = false };
     private readonly CancellationTokenSource _cancellation = new();
     private GameExportReadiness? _snapshot;
@@ -35,6 +37,7 @@ internal sealed class GameExportReadinessWindow : Window
         _report.Text = T("ExportReadinessChecking");
         _continue.Content = T("ExportContinue");
         _inspect.Content = T("ExportReadinessInspect");
+        _code.Content = T("BoundExportOpenCode");
         var cancel = new Button { Name = "ExportReadinessCancel", Content = T("Cancel"), IsCancel = true, MinWidth = 88 };
         var intro = new TextBlock { Text = T("ExportReadinessHelp"), TextWrapping = TextWrapping.Wrap, Opacity = .9 };
         var snapshotNote = new TextBlock
@@ -43,7 +46,7 @@ internal sealed class GameExportReadinessWindow : Window
             IsVisible = unsavedActive, TextWrapping = TextWrapping.Wrap
         };
         var header = new StackPanel { Spacing = 8, Children = { _status, intro, snapshotNote, _summary } };
-        var buttons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Children = { _inspect, cancel, _continue } };
+        var buttons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Children = { _code, _inspect, cancel, _continue } };
         foreach (var button in buttons.Children.OfType<Button>()) button.Margin = new Thickness(4, 0, 0, 4);
         _csharpTrust.Content = new TextBlock { Text = T("BoundExportTrust"), TextWrapping = TextWrapping.Wrap };
         var footer = new StackPanel { Spacing = 8, Children = { _csharpTrust, _startLabel, _start, buttons } };
@@ -61,7 +64,13 @@ internal sealed class GameExportReadinessWindow : Window
         };
         _inspect.Click += (_, _) =>
         {
-            if (_snapshot is { HasProjectIssues: true }) Close(new GameExportReadinessDecision(null, true));
+            if (_snapshot is { HasInspectionIssues: true }) Close(new GameExportReadinessDecision(null, true));
+        };
+        _code.Click += (_, _) =>
+        {
+            // Diagnostics do not authorize packaging, code execution or an implicit file/line selection.
+            if (_snapshot is { CanExport: false, CanOpenCSharpEditor: true })
+                Close(new GameExportReadinessDecision(null, OpenCSharpEditor: true));
         };
         cancel.Click += (_, _) => Close();
         Closed += (_, _) => { _closed = true; if (!_finished) _cancellation.Cancel(); };
@@ -72,7 +81,15 @@ internal sealed class GameExportReadinessWindow : Window
                 var result = await Task.Run(() => scan(_cancellation.Token), _cancellation.Token);
                 if (!_closed) ShowResult(result);
             }
-            catch (OperationCanceledException) when (_closed) { }
+            catch (OperationCanceledException)
+            {
+                if (!_closed)
+                {
+                    _status.Text = T("ExportReadinessCancelled");
+                    _status.Foreground = Brushes.Gold;
+                    _report.Text = T("ExportReadinessCancelled");
+                }
+            }
             catch (Exception)
             {
                 if (!_closed)
@@ -104,22 +121,34 @@ internal sealed class GameExportReadinessWindow : Window
                 text.AppendLine(T("BoundExportReview")).AppendLine("SHA-256 C# · " + plan.SourceDigest)
                     .AppendLine("SHA-256 DLL · " + plan.AssemblyDigest);
                 foreach (var binding in plan.Reviewed.Bindings)
+                {
                     text.Append(Safe(binding.SceneName)).Append(" · ").Append(Safe(binding.EntityName)).Append(" · ")
-                        .Append(binding.EntityId.ToString("D")).Append(" → ").AppendLine(Safe(binding.ClassName));
+                        .Append(binding.EntityId.ToString("D")).Append(" → ").Append(Safe(binding.ClassName));
+                    // ParameterSummary contains only validated ASCII names and invariant Int32 values.
+                    if (binding.Authored.Parameters is { Count: > 0 }) text.Append(" · ").Append(binding.Authored.ParameterSummary);
+                    text.AppendLine();
+                }
                 _csharpTrust.IsVisible = true;
             }
         }
         else
         {
             foreach (var issue in result.Issues)
-                text.Append(Safe(issue.Code)).Append(" · ").AppendLine(Safe(issue.Location))
-                    .AppendLine(T(issue.Explanation)).AppendLine();
+            {
+                text.Append(Safe(issue.Code)).Append(" · ").AppendLine(Safe(issue.Location));
+                // Compiler rows are compact; the stage summary already describes their safety and meaning.
+                if (issue.Explanation != "BoundExportCompilerLocation") text.AppendLine(T(issue.Explanation)).AppendLine();
+            }
+            text.AppendLine();
             if (result.IssueCount > result.Issues.Length)
                 text.AppendLine(EditorLocalization.Format("InspectMoreIssues", result.IssueCount - result.Issues.Length));
-            if (result.HasProjectIssues) text.AppendLine(T("ExportReadinessRepairHelp"));
+            if (result.CanOpenCSharpEditor) text.AppendLine(T("BoundExportRepairHelp"));
+            if (result.HasInspectionIssues) text.AppendLine(T("ExportReadinessRepairHelp"));
         }
         _report.Text = text.ToString();
-        _inspect.IsEnabled = result.HasProjectIssues;
+        _inspect.IsEnabled = result.HasInspectionIssues;
+        _inspect.IsVisible = !result.CanOpenCSharpEditor || result.HasInspectionIssues;
+        _code.IsVisible = _code.IsEnabled = !result.CanExport && result.CanOpenCSharpEditor;
         if (result.CanExport)
         {
             var choices = result.Scenes.OrderByDescending(scene => scene.Default)

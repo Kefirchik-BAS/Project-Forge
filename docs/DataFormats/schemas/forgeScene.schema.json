@@ -322,17 +322,66 @@
       },
       "if": { "properties": { "type_id": { "const": "forge.csharp_behaviour2d" } } },
       "then": {
-        "properties": {
-          "schema_version": { "const": 1 },
-          "data": {
-            "type": "object",
-            "required": ["class_name"],
-            "additionalProperties": false,
+        "oneOf": [
+          {
             "properties": {
-              "class_name": { "type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[^./\\\\:\\s]+(?:\\.[^./\\\\:\\s]+)*$" }
+              "schema_version": {
+                "const": 1
+              },
+              "data": {
+                "type": "object",
+                "required": [
+                  "class_name"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "class_name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "pattern": "^[^./\\\\:\\s]+(?:\\.[^./\\\\:\\s]+)*$"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "properties": {
+              "schema_version": {
+                "const": 2
+              },
+              "data": {
+                "type": "object",
+                "required": [
+                  "class_name",
+                  "parameters"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "class_name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "pattern": "^[^./\\\\:\\s]+(?:\\.[^./\\\\:\\s]+)*$"
+                  },
+                  "parameters": {
+                    "type": "object",
+                    "minProperties": 1,
+                    "maxProperties": 16,
+                    "propertyNames": {
+                      "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,47}$"
+                    },
+                    "additionalProperties": {
+                      "type": "integer",
+                      "minimum": -2147483648,
+                      "maximum": 2147483647
+                    }
+                  }
+                }
+              }
             }
           }
-        }
+        ]
       }
     },
     "primitives3dV1": {
