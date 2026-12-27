@@ -10,7 +10,7 @@ public partial class MainWindow
     {
         var settings = entity is null ? null : SceneDecorBehaviour.Read(entity);
         bool eligible = entity is not null && SceneBox2D.Read(entity) is null && ScenePlayer.Read(_currentScene).Id != entity.Id;
-        DecorMode.SelectedIndex = settings?.Mode switch { "bob" => 1, "orbit" => 2, "input_move" => 3, "patrol" => 4, "chase" => 5, _ => 0 };
+        DecorMode.SelectedIndex = settings?.Mode switch { "bob" => 1, "orbit" => 2, "input_move" => 3, "patrol" => 4, "chase" => 5, "tile_route" => 6, _ => 0 };
         if (settings is { Mode: "patrol" or "chase" } npc)
         {
             DecorMovementSpeed.Text = npc.Rate.ToString("G", CultureInfo.CurrentCulture);
@@ -20,26 +20,44 @@ public partial class MainWindow
         DecorFrequency.Text = (settings is { Mode: "bob" } bob ? bob.Rate : 1).ToString("G", CultureInfo.CurrentCulture);
         DecorAmplitude.Text = (settings is { Mode: "bob" } oscillation ? oscillation.Amplitude : 24).ToString("G", CultureInfo.CurrentCulture);
         DecorRadius.Text = (settings is { Mode: "orbit" } orbit ? orbit.Amplitude : 100).ToString("G", CultureInfo.CurrentCulture);
-        DecorMovementSpeed.Text = (settings is { Mode: "input_move" } movement ? movement.Rate : 90).ToString("G", CultureInfo.CurrentCulture);
+        DecorMovementSpeed.Text = (settings is { Mode: "input_move" or "tile_route" } movement ? movement.Rate : 90).ToString("G", CultureInfo.CurrentCulture);
         if (settings is { Mode: "patrol" or "chase" } npcSettings)
         {
             DecorMovementSpeed.Text = npcSettings.Rate.ToString("G", CultureInfo.CurrentCulture);
             DecorRadius.Text = npcSettings.Amplitude.ToString("G", CultureInfo.CurrentCulture);
         }
+        var map = SceneTileMap.Read(_currentScene);
+        var pose = entity is null ? ForgeTransform2D.Default : ForgeSceneTransform2D.Read(entity);
+        int x = (int)Math.Clamp(Math.Floor(pose.PositionX / map.CellSize + .5), -10000, 10000);
+        int y = (int)Math.Clamp(Math.Floor(pose.PositionY / map.CellSize + .5), -10000, 10000);
+        int defaultX = SceneTileMap.ValidCell(map.CellSize,x+2,y) ? x+2 : x;
+        DecorTileRouteX.Text = (settings is {Mode:"tile_route"} target ? target.TargetCellX : defaultX).ToString(CultureInfo.CurrentCulture);
+        DecorTileRouteY.Text = (settings is {Mode:"tile_route"} destination ? destination.TargetCellY : y).ToString(CultureInfo.CurrentCulture);
+        DecorTileRoutePadding.Text = (settings?.Padding ?? 8).ToString(CultureInfo.CurrentCulture);
+        DecorTileRouteRoundTrip.IsChecked = settings?.RoundTrip ?? false;
+        DecorTileRouteFields.IsEnabled = eligible;
         UpdateDecorFields();
         DecorMode.IsEnabled = DecorRotation.IsEnabled = DecorFrequency.IsEnabled = DecorAmplitude.IsEnabled = DecorRadius.IsEnabled = DecorMovementSpeed.IsEnabled = ApplyDecor.IsEnabled = eligible;
         ClearDecor.IsEnabled = settings.HasValue;
         DecorStatus.Text = EditorLocalization.Get(entity is null ? "DecorSelect" :
             !eligible ? "DecorBlocked" : (settings?.Mode is "orbit" or "input_move") && ScenePlayer.Read(_currentScene).Id is null ? "DecorRequiresPlayer" : settings.HasValue ? "DecorConfigured" : "DecorNone");
+        if(eligible && entity is not null && settings is {Mode:"tile_route"} route)
+        {
+            bool found=SceneTileNavigation.TryAround(map,pose.PositionX,pose.PositionY,route.TargetCellX*map.CellSize,
+                route.TargetCellY*map.CellSize,route.Padding,out var query) &&
+                SceneTileNavigation.TryFind(map,query,out _,out var info) && info.Status==ProjectForge.GameSdk.TileNavigationStatus.Found;
+            DecorStatus.Text=EditorLocalization.Get(found?"DecorTileRouteReady":"DecorTileRouteNoPath");
+        }
     }
 
     /// <summary>Only display parameters of the selected mode in the compact inspector.</summary>
     private void UpdateDecorFields()
     {
         bool bob = DecorMode.SelectedIndex == 1, orbit = DecorMode.SelectedIndex == 2, movement = DecorMode.SelectedIndex == 3;
-        bool npc = DecorMode.SelectedIndex is 4 or 5;
-        DecorRotationLabel.IsVisible = DecorRotation.IsVisible = !bob && !movement && !npc;
-        DecorMovementSpeedLabel.IsVisible = DecorMovementSpeed.IsVisible = movement || npc;
+        bool npc = DecorMode.SelectedIndex is 4 or 5, route = DecorMode.SelectedIndex == 6;
+        DecorRotationLabel.IsVisible = DecorRotation.IsVisible = !bob && !movement && !npc && !route;
+        DecorMovementSpeedLabel.IsVisible = DecorMovementSpeed.IsVisible = movement || npc || route;
+        DecorTileRouteFields.IsVisible = route;
         DecorFrequencyLabel.IsVisible = DecorFrequency.IsVisible = DecorAmplitudeLabel.IsVisible = DecorAmplitude.IsVisible = bob;
         DecorRadiusLabel.IsVisible = DecorRadius.IsVisible = orbit || npc;
     }
@@ -78,6 +96,12 @@ public partial class MainWindow
             else if (DecorMode.SelectedIndex is 4 or 5 && TryDecorNumber(DecorMovementSpeed.Text, out var npcSpeed) &&
                 TryDecorNumber(DecorRadius.Text, out var npcRange) && (DecorMode.SelectedIndex != 5 || ScenePlayer.Read(scene).Id.HasValue))
                 after = new(DecorMode.SelectedIndex == 4 ? "patrol" : "chase", npcSpeed, npcRange);
+            else if (DecorMode.SelectedIndex == 6 && TryDecorNumber(DecorMovementSpeed.Text,out var routeSpeed) &&
+                int.TryParse(DecorTileRouteX.Text,NumberStyles.Integer,CultureInfo.CurrentCulture,out int x) &&
+                int.TryParse(DecorTileRouteY.Text,NumberStyles.Integer,CultureInfo.CurrentCulture,out int y) &&
+                int.TryParse(DecorTileRoutePadding.Text,NumberStyles.Integer,CultureInfo.CurrentCulture,out int padding) &&
+                SceneTileMap.ValidCell(SceneTileMap.Read(scene).CellSize,x,y))
+                after = new("tile_route",routeSpeed,0,x,y,padding,DecorTileRouteRoundTrip.IsChecked==true);
             else after = null;
             if (after is not { IsValid: true }) { SetStatus(EditorLocalization.Get("DecorInvalid")); return; }
         }
