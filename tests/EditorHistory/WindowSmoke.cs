@@ -10380,6 +10380,127 @@ public partial class MainWindow
             throw new Exception("Forgetting personal defaults changed scene");
     }
 
+    /// <summary>Existing authored mechanics require explicit replacement, while protected shapes never convert in the catalog.</summary>
+    private async Task VerifyMechanicReplacementAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateAsync(root.FullName,"Mechanic replacement");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        ForgeSceneEntity Entity(string name)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name,Enabled=true},
+            new ForgeTransform2D(0,0,0,1,1));
+        var player=Entity("Действующий игрок");
+        var candidate=Entity("Новый игрок");
+        var solid=new SceneBox2D(60,40,new string('1',1024),OffsetX:3,OffsetY:-2,Layer:3,CollidesWith:7);
+        var wall=SceneBox2D.Write(Entity("Препятствие"),solid);
+        var moving=SceneBox2D.Write(Entity("Движение"),new SceneBox2D(120,18,TravelX:100,TravelSeconds:2));
+        var oneWay=SceneBox2D.Write(Entity("Односторонняя"),new SceneBox2D(120,18,OneWay:true));
+        var damage=SceneBox2D.Write(Entity("Урон"),new SceneBox2D(64,48,IsTrigger:true,TriggerAction:4,TriggerAmount:42));
+        var decor=new SceneDecorBehaviour("bob",1,24).Write(Entity("Декор"));
+        var effect=SceneParticleEmitter.Write(Entity("Эффект"),MechanicPreset.All.Single(p=>p.Id=="Fire").Particles);
+        scene=new ScenePlayer(player.Id,180).Write(scene with{Entities=[player,candidate,wall,moving,oneWay,damage,decor,effect]});
+        await _projectService.SaveSceneAsync(project,scene);
+        await ShowProjectAsync(project); RefreshHierarchy(candidate.Id); ResetHistory(); RefreshHierarchy(candidate.Id);
+        T Control<T>(MechanicsWindow window,string name) where T:Control=>
+            window.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        async Task<(Task Task,MechanicsWindow Window)> Open(Guid id,string preset)
+        {
+            RefreshHierarchy(id);
+            var task=ShowMechanicsAsync();
+            for(int i=0;i<150;i++)
+            {
+                await Task.Delay(20);
+                if(OwnedWindows.OfType<MechanicsWindow>().FirstOrDefault(w=>w.IsVisible) is not { } w)continue;
+                Control<TextBox>(w,"MechanicSearch").Text=preset;
+                await Task.Delay(50);
+                var list=Control<ListBox>(w,"MechanicList");
+                list.SelectedItem=list.Items.OfType<MechanicPreset>().Single(p=>p.Id==preset);
+                await Task.Delay(30);
+                return(task,w);
+            }
+            throw new Exception("Replacement catalog did not open");
+        }
+        async Task Reject(Guid id,string preset,string reason)
+        {
+            var before=_currentScene;
+            var opened=await Open(id,preset);
+            try
+            {
+                var w=opened.Window;var apply=Control<Button>(w,"MechanicApply");
+                if(apply.IsEnabled||Control<CheckBox>(w,"MechanicReplacementConfirm").IsVisible||
+                    Control<TextBlock>(w,"MechanicStatus").Text!=EditorLocalization.Get(reason))
+                    throw new Exception("Protected replacement: "+reason);
+                apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(40);
+                if(!w.IsVisible||!ReferenceEquals(before,_currentScene))throw new Exception("Protected shape changed");
+            }
+            finally{if(opened.Window.IsVisible)opened.Window.Close();await opened.Task;}
+        }
+        async Task Replace(Guid id,string preset,bool accept,string warning)
+        {
+            var before=_currentScene;
+            var opened=await Open(id,preset);
+            try
+            {
+                var w=opened.Window;var apply=Control<Button>(w,"MechanicApply");var confirm=Control<CheckBox>(w,"MechanicReplacementConfirm");
+                if(apply.IsEnabled||!confirm.IsVisible||confirm.IsChecked==true||
+                    !Control<TextBlock>(w,"MechanicReplacementWarning").Text!.Contains(warning,StringComparison.Ordinal))
+                    throw new Exception("Replacement preview not shown");
+                apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(40);
+                if(!w.IsVisible||!ReferenceEquals(before,_currentScene))throw new Exception("Unconfirmed replacement accepted");
+                confirm.IsChecked=true;await Task.Delay(50);
+                if(!apply.IsEnabled)throw new Exception("Confirmed replacement disabled");
+                if(accept)
+                {
+                    if(preset=="Damage")CaptureTestWindow(w,"mechanics-replacement-preview");
+                    apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    if(await Task.WhenAny(opened.Task,Task.Delay(5000))!=opened.Task)throw new Exception("Replacement apply timeout");
+                }
+            }
+            finally{if(opened.Window.IsVisible)opened.Window.Close();await opened.Task;}
+            if(!accept&&!ReferenceEquals(before,_currentScene))throw new Exception("Cancelled replacement changed scene");
+        }
+        var original=_currentScene!;
+        await Reject(moving.Id,"Damage","PresetProtectedTriggerShape");
+        await Reject(oneWay.Id,"Heal","PresetProtectedTriggerShape");
+        await Reject(decor.Id,"Damage","PresetPhysicsDecor");
+        await Reject(damage.Id,"Player","PresetPlayerColliderConflict");
+        var portal=SceneBox2D.Write(Entity("Портал"),new SceneBox2D(60,40,IsTrigger:true,TriggerAction:7,TargetScene:Guid.NewGuid()));
+        if(MechanicPreset.All.Single(p=>p.Id=="Damage").Unavailable(scene,portal,false,false)!="PresetProtectedTriggerShape")
+            throw new Exception("Portal link exposed to replacement");
+        await Replace(candidate.Id,"Player",false,"Действующий игрок");
+        if(!ReferenceEquals(original,_currentScene)||_history.CanUndo)
+            throw new Exception("Unconfirmed player replacement changed scene");
+        await Replace(candidate.Id,"Player",true,"Действующий игрок");
+        if(ScenePlayer.Read(_currentScene).Id!=candidate.Id)throw new Exception("Confirmed player replacement missing");
+        MoveHistory(false);
+        if(!ReferenceEquals(original,_currentScene)||_history.CanUndo)throw new Exception("Player replacement not atomic");
+        await Replace(wall.Id,"Damage",true,EditorLocalization.Get("PresetReplaceSolid"));
+        var changed=_currentScene!;
+        var expected=solid with{IsTrigger=true,TriggerAction=4,TriggerAmount=25};
+        if(SceneBox2D.Read(changed.Entities.Single(e=>e.Id==wall.Id))!=expected||
+            !ReferenceEquals(changed.Entities.Single(e=>e.Id==moving.Id),original.Entities.Single(e=>e.Id==moving.Id)))
+            throw new Exception("Trigger conversion lost geometry/filter or changed unrelated object");
+        var same=await Open(wall.Id,"Damage");
+        try
+        {
+            var apply=Control<Button>(same.Window,"MechanicApply");
+            if(!apply.IsEnabled||Control<CheckBox>(same.Window,"MechanicReplacementConfirm").IsVisible)
+                throw new Exception("Same trigger unnecessarily confirms");
+            apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(await Task.WhenAny(same.Task,Task.Delay(5000))!=same.Task)throw new Exception("No-op trigger did not close");
+        }
+        finally{if(same.Window.IsVisible)same.Window.Close();await same.Task;}
+        if(!ReferenceEquals(changed,_currentScene))throw new Exception("No-op trigger created scene history");
+        MoveHistory(false);
+        if(!ReferenceEquals(original,_currentScene)||_history.CanUndo)throw new Exception("Trigger replacement not atomic");
+
+        await Replace(damage.Id,"Heal",true,EditorLocalization.Get("PresetReplaceTrigger"));
+        if(SceneBox2D.Read(_currentScene!.Entities.Single(e=>e.Id==damage.Id)) is not { TriggerAction:5,TriggerAmount:25 })
+            throw new Exception("Confirmed action replacement not delivered");
+        MoveHistory(false);
+        await Replace(decor.Id,"Rotate",false,EditorLocalization.Get("PresetReplaceDecor"));
+        await Replace(effect.Id,"Smoke",false,EditorLocalization.Get("PresetReplaceParticles"));
+        if(!ReferenceEquals(original,_currentScene)||_history.CanUndo)throw new Exception("Cancelled replace created changes");
+    }
+
     /// <summary>Exercises authored decoration settings, undo/redo, persistence, prefab and shared runtime.</summary>
     private async Task VerifyDecorBehavioursAsync(DirectoryInfo root)
     {
@@ -10533,6 +10654,7 @@ public partial class MainWindow
         await VerifyPlayerMechanicCatalogAsync(root);
         await VerifyMechanicFavoritesAsync(root);
         await VerifyMechanicDefaultsAsync(root);
+        await VerifyMechanicReplacementAsync(root);
         await VerifyDecorBehavioursAsync(root);
         await VerifyDecorExampleAsync(root);
         await VerifySpriteAuditAsync(root);

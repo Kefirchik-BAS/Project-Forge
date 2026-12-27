@@ -123,6 +123,20 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
         var box = SceneBox2D.Read(entity);
         if (Kind is "trigger" or "scripttrigger" && (player.Id == entity.Id || box is { Dynamic: true }))
             return "PresetTriggerConflict";
+        if (Kind is "trigger" or "scripttrigger" && box is { } existingBox &&
+            (existingBox.TargetScene.HasValue || existingBox.TriggerAction == 7 || existingBox.Moving || existingBox.OneWay))
+            return "PresetProtectedTriggerShape";
+        if (Kind is "trigger" or "scripttrigger" && SceneDecorBehaviour.Read(entity) is not null)
+            return "PresetPhysicsDecor";
+        if (Kind == "player")
+        {
+            if (!entity.Enabled) return "PresetPlayerDisabled";
+            if (box is { IsTrigger: true } || box is { Moving: true } || box is { OneWay: true }) return "PresetPlayerColliderConflict";
+            if (SceneDecorBehaviour.Read(entity) is not null) return "PresetPhysicsDecor";
+        }
+        if (Kind == "particles" && SceneParticleEmitter.Read(entity) is null &&
+            scene.Entities.Count(e => SceneParticleEmitter.Read(e).HasValue) >= ParticleSimulation.EmitterLimit)
+            return "ParticleLimit";
         if (Kind == "decor" && (box is not null || player.Id == entity.Id)) return "PresetConflict";
         if (Kind == "playerbody")
         {
@@ -151,6 +165,25 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
             if (scene.Entities.Count(e => SceneLighting2D.Read(e).HasValue) >= SceneLighting2D.Limit) return "LightLimit";
         }
         if (Id is "Orbit" or "Chase" && player.Id is null) return "PresetNeedsPlayer";
+        return null;
+    }
+
+    /// <summary>Describe a replacement of an existing authored mechanic, requiring a separate explicit choice.</summary>
+    internal string? ReplacementWarning(ForgeSceneManifest? scene, ForgeSceneEntity? entity)
+    {
+        if (scene is null || entity is null) return null;
+        if (Kind == "player" && ScenePlayer.Read(scene).Id is { } player && player != entity.Id &&
+            scene.Entities.FirstOrDefault(e => e.Id == player) is { } previous)
+            return EditorLocalization.Format("PresetReplacePlayer", previous.Name, entity.Name);
+        if (Kind is "trigger" or "scripttrigger" && SceneBox2D.Read(entity) is { } box)
+        {
+            if (!box.IsTrigger) return EditorLocalization.Get("PresetReplaceSolid");
+            if (box.TriggerAction != (int)Value) return EditorLocalization.Get("PresetReplaceTrigger");
+        }
+        if (Kind == "decor" && SceneDecorBehaviour.Read(entity) is { } decor && decor.Mode != DecorMode)
+            return EditorLocalization.Get("PresetReplaceDecor");
+        if (Kind == "particles" && SceneParticleEmitter.Read(entity) is not null)
+            return EditorLocalization.Get("PresetReplaceParticles");
         return null;
     }
 
@@ -221,7 +254,7 @@ internal sealed record MechanicParameter(string Label, double Minimum, double Ma
 internal sealed class MechanicsWindow : Window
 {
     private static string T(string key) => EditorLocalization.Get(key);
-    internal sealed record Selection(MechanicPreset Preset, double Value, double Extra);
+    internal sealed record Selection(MechanicPreset Preset, double Value, double Extra, bool ReplacementConfirmed);
 
     internal MechanicsWindow(ForgeSceneManifest? scene, ForgeSceneEntity? entity, bool locked, bool multiple, MechanicFavorites favorites)
     {
@@ -260,13 +293,15 @@ internal sealed class MechanicsWindow : Window
         var defaultsButtons = new WrapPanel { Orientation = Orientation.Horizontal };
         remember.Margin = new Thickness(0,0,8,4); forget.Margin = new Thickness(0,0,0,4);
         defaultsButtons.Children.Add(remember); defaultsButtons.Children.Add(forget);
+        var warning = new TextBlock { Name = "MechanicReplacementWarning", TextWrapping = TextWrapping.Wrap, Foreground = Brushes.Gold, IsVisible = false };
+        var confirm = new CheckBox { Name = "MechanicReplacementConfirm", Content = T("PresetConfirmReplacement"), IsVisible = false };
         var status = new TextBlock { Name = "MechanicStatus", TextWrapping = TextWrapping.Wrap };
         var apply = new Button { Name = "MechanicApply", Content = T("PresetApply"), IsEnabled = false };
         var cancel = new Button { Content = T("Cancel") };
         var footer = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 10 };
         footer.Children.Add(apply); footer.Children.Add(cancel); Grid.SetRow(footer, 1); Grid.SetColumnSpan(footer, 2); grid.Children.Add(footer);
         right.Children.Add(title); right.Children.Add(favorite); right.Children.Add(favoriteStatus); right.Children.Add(description); right.Children.Add(origin); right.Children.Add(valueLabel); right.Children.Add(value);
-        right.Children.Add(extraLabel); right.Children.Add(extra); right.Children.Add(defaultsButtons); right.Children.Add(status);
+        right.Children.Add(extraLabel); right.Children.Add(extra); right.Children.Add(defaultsButtons); right.Children.Add(warning); right.Children.Add(confirm); right.Children.Add(status);
         var scroll = new ScrollViewer { Content = right }; Grid.SetColumn(scroll, 1); grid.Children.Add(scroll);
         MechanicPreset? current = null;
         bool updating = false;
@@ -284,6 +319,8 @@ internal sealed class MechanicsWindow : Window
             if (reason is not null) { status.Text = T(reason); status.Foreground = Brushes.Gold; return; }
             if (!p.TryValues(value.Text, extra.Text, out _, out _, out string? invalid))
             { status.Text = EditorLocalization.Format("PresetParameterInvalid", T(invalid!)); status.Foreground = Brushes.Gold; return; }
+            if (warning.IsVisible && confirm.IsChecked != true)
+            { status.Text = T("PresetConfirmReplacementFirst"); status.Foreground = Brushes.Gold; return; }
             status.Text = EditorLocalization.Format("PresetTarget", entity!.Name); status.Foreground = Brushes.LightGreen;
             apply.IsEnabled = true;
         }
@@ -302,6 +339,10 @@ internal sealed class MechanicsWindow : Window
         {
             if (p is not null && ReferenceEquals(current, p)) { RefreshFavorite(); Validate(); return; }
             updating = true; current = p;
+            string? replacement = p?.Unavailable(scene, entity, locked, multiple) is null ? p?.ReplacementWarning(scene, entity) : null;
+            warning.Text = replacement ?? "";
+            warning.IsVisible = confirm.IsVisible = replacement is not null;
+            confirm.IsChecked = false;
             title.Text = p?.Title ?? T(categories.SelectedIndex == categoryKeys.Length - 1 && favorites.Count == 0 ? "PresetFavoritesEmpty" : "PresetNoResults"); description.Text = p is null ? "" : T(p.DescriptionKey);
             valueLabel.IsVisible = value.IsVisible = p?.Primary is not null;
             extraLabel.IsVisible = extra.IsVisible = p?.Secondary is not null;
@@ -341,6 +382,7 @@ internal sealed class MechanicsWindow : Window
         categories.SelectionChanged += (_, _) => Filter();
         search.TextChanged += (_, _) => Filter();
         value.TextChanged += (_, _) => Validate(); extra.TextChanged += (_, _) => Validate();
+        confirm.IsCheckedChanged += (_, _) => Validate();
         /// <summary>Save editor preferences, never scene data. Keep the current session on a write failure.</summary>
         void SavePreferences()
         {
@@ -371,8 +413,9 @@ internal sealed class MechanicsWindow : Window
         apply.Click += (_, _) =>
         {
             if (current is not { } p || p.Unavailable(scene, entity, locked, multiple) is not null ||
+                p.ReplacementWarning(scene, entity) is not null && confirm.IsChecked != true ||
                 !p.TryValues(value.Text, extra.Text, out double v, out double x, out _)) { Validate(); return; }
-            Close(new Selection(p, v, x));
+            Close(new Selection(p, v, x, confirm.IsChecked == true));
         };
         cancel.Click += (_, _) => Close();
         Content = grid; Filter();
