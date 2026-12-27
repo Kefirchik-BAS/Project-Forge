@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using ProjectForge.Audio;
 
 namespace ProjectForge.Editor;
 
@@ -11,6 +12,11 @@ namespace ProjectForge.Editor;
 internal sealed class MaterialLibraryWindow : Window
 {
     internal sealed record Result(ForgeMaterial[] Materials, Guid? Assign, bool Detach, Guid? ApplyPhysics = null);
+    private sealed record SoundRow(string? Path, string Label)
+    {
+        public override string ToString() => Label;
+    }
+
     private sealed record Row(ForgeMaterial Material)
     {
         public override string ToString() => Material.Name + " · " + Material.Tint;
@@ -24,6 +30,17 @@ internal sealed class MaterialLibraryWindow : Window
     private readonly Slider _opacity = new() { Name = "MaterialLibraryOpacity", Minimum = 0, Maximum = 100, TickFrequency = 1, IsSnapToTickEnabled = true };
     private readonly ComboBox _blend = new() { Name = "MaterialLibraryBlend", HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly ComboBox _template = new() { Name = "MaterialLibraryTemplate", HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly ComboBox _sound = new() { Name = "MaterialLibrarySound", HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly NumericUpDown _soundVolume = new() { Name = "MaterialLibrarySoundVolume", Minimum = 0, Maximum = 100, Increment = 5, FormatString = "0" };
+    private readonly SoundRow[] _soundOptions;
+    private readonly string? _projectDirectory;
+    private readonly Button _soundPlay = new() { Name = "MaterialLibrarySoundPlay", IsEnabled = false };
+    private readonly Button _soundStop = new() { Name = "MaterialLibrarySoundStop", IsEnabled = false };
+    private readonly TextBlock _soundStatus = new() { Name = "MaterialLibrarySoundStatus", TextWrapping = TextWrapping.Wrap, FontSize = 11 };
+    private AudioPlayback? _soundPlayback;
+    private bool _previewLoading;
+    private bool _closed;
+    private long _previewGeneration;
     private readonly CheckBox _physical = new() { Name = "MaterialLibraryPhysics" };
     private readonly NumericUpDown _density = new() { Name = "MaterialLibraryDensity", Minimum = 0.01m, Maximum = 1000, Increment = 0.1m, FormatString = "0.###" };
     private readonly NumericUpDown _friction = new() { Name = "MaterialLibraryFriction", Minimum = 0, Maximum = 10, Increment = 0.05m, FormatString = "0.###" };
@@ -41,9 +58,14 @@ internal sealed class MaterialLibraryWindow : Window
     private bool _loading;
 
     /// <summary>Build a local draft; no project data is written until the dialog is accepted.</summary>
-    internal MaterialLibraryWindow(ForgeMaterial[] materials, bool canAssign, Guid? current, Guid? selected = null, bool canApplyPhysics = false)
+    internal MaterialLibraryWindow(ForgeMaterial[] materials, bool canAssign, Guid? current, Guid? selected = null, bool canApplyPhysics = false, ProjectAudioAsset[]? audioAssets = null, string? projectDirectory = null)
     {
         SceneMaterials.Validate(materials);
+        _projectDirectory = projectDirectory;
+        _soundOptions = new[] { new SoundRow(null, T("MaterialSoundNone")) }
+            .Concat((audioAssets ?? []).Where(a => a.Clip is not null && ProjectForge.VisualLogic.GraphCompiler.IsAudioAssetPath(a.RelativePath))
+                .Select(a => new SoundRow(a.RelativePath, System.IO.Path.GetFileName(a.RelativePath))))
+            .ToArray();
         _canAssign = canAssign; _canApplyPhysics = canApplyPhysics && canAssign;
         _materials = materials.Length == 0 ? SceneMaterials.Templates.Select(Create).ToList() : materials.ToList();
         Title = T("MaterialsTitle"); Width = 750; Height = 540; MinWidth = 580; MinHeight = 420;
@@ -76,6 +98,11 @@ internal sealed class MaterialLibraryWindow : Window
         right.Children.Add(_physical);
         right.Children.Add(new TextBlock { Text = T("MaterialPhysicsHelp"), TextWrapping = TextWrapping.Wrap, FontSize = 11 });
         Field("BodyDensity", _density); Field("BodyFriction", _friction); Field("BodyBounce", _bounce);
+        Field("MaterialSound", _sound); Field("GraphAudioVolume", _soundVolume);
+        _soundPlay.Content = T("AudioPlay"); _soundStop.Content = T("AudioStop");
+        right.Children.Add(new WrapPanel { Children = { _soundPlay, _soundStop } });
+        right.Children.Add(_soundStatus);
+        right.Children.Add(new TextBlock { Text = T("MaterialSoundHelp"), TextWrapping = TextWrapping.Wrap, FontSize = 11 });
         right.Children.Add(_status);
         var scroll = new ScrollViewer { Content = right, VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto };
         Grid.SetColumn(scroll, 1); grid.Children.Add(scroll);
@@ -98,6 +125,11 @@ internal sealed class MaterialLibraryWindow : Window
         _opacity.PropertyChanged += (_, e) => { if (e.Property == Slider.ValueProperty) Preview(); };
         _blend.SelectionChanged += (_, _) => Preview();
         _physical.IsCheckedChanged += (_, _) => RefreshPhysicsFields();
+        _sound.SelectionChanged += (_, _) => { if (!_loading) StopSoundPreview(); RefreshSoundFields(); };
+        _soundVolume.ValueChanged += (_, _) => { if (!_loading) StopSoundPreview(); };
+        _soundPlay.Click += async (_, _) => await PlaySoundPreviewAsync();
+        _soundStop.Click += (_, _) => StopSoundPreview();
+        Closed += (_, _) => { _closed = true; StopSoundPreview(); };
         var initial = selected ?? current;
         int index = initial.HasValue ? _materials.FindIndex(m => m.Id == initial) : -1;
         Refresh(index < 0 ? _materials[0].Id : _materials[index].Id);
@@ -125,6 +157,7 @@ internal sealed class MaterialLibraryWindow : Window
     /// <summary>Load fields only for a valid selected draft, disabling editing and assignment when no result matches.</summary>
     private void LoadFields()
     {
+        StopSoundPreview();
         _loading = true;
         bool selected = _index >= 0;
         _name.IsEnabled = _tint.IsEnabled = _opacity.IsEnabled = _blend.IsEnabled = selected;
@@ -136,6 +169,14 @@ internal sealed class MaterialLibraryWindow : Window
             var material = _materials[_index];
             _name.Text = material.Name; _tint.Text = material.Tint; _opacity.Value = material.Opacity; _blend.SelectedIndex = material.Blend;
             _physical.IsChecked = material.Physics is not null;
+            var sound = material.Sound;
+            // Keep a missing authored path visible, so ordinary library edits do not erase it.
+            var options = sound is not null && !_soundOptions.Any(row => row.Path == sound.AssetPath)
+                ? _soundOptions.Append(new SoundRow(sound.AssetPath, T("GraphMissing") + " · " + sound.AssetPath)).ToArray()
+                : _soundOptions;
+            _sound.ItemsSource = options;
+            _sound.SelectedItem = options.First(row => row.Path == sound?.AssetPath);
+            _soundVolume.Value = sound?.Volume ?? 100;
             var physics = material.Physics ?? ForgeMaterialPhysics.Default;
             _density.Value = (decimal)physics.Density; _friction.Value = (decimal)physics.Friction; _bounce.Value = (decimal)physics.Bounce;
         }
@@ -143,8 +184,9 @@ internal sealed class MaterialLibraryWindow : Window
         {
             _name.Text = ""; _tint.Text = ""; _opacity.Value = 100; _blend.SelectedIndex = 0;
             _swatch.Background = null; _physical.IsChecked = false;
+            _sound.ItemsSource = _soundOptions; _sound.SelectedIndex = 0; _soundVolume.Value = 100;
         }
-        _loading = false; RefreshPhysicsFields(); _status.Text = selected ? "" : T("MaterialSearchEmpty"); Preview();
+        _loading = false; RefreshPhysicsFields(); RefreshSoundFields(); _status.Text = selected ? "" : T("MaterialSearchEmpty"); Preview();
     }
 
     /// <summary>Expose physics fields only when explicitly enabled for a valid draft, independently from visual assignment.</summary>
@@ -157,13 +199,80 @@ internal sealed class MaterialLibraryWindow : Window
         _applyPhysics.IsEnabled = _canApplyPhysics && enabled;
     }
 
+    /// <summary>Enable volume only when a clip is selected for the current draft.</summary>
+    private void RefreshSoundFields()
+    {
+        if (_loading) return;
+        _sound.IsEnabled = _index >= 0;
+        _soundVolume.IsEnabled = _index >= 0 && _sound.SelectedItem is SoundRow { Path: not null };
+        RefreshSoundPreviewButtons();
+    }
+
+    /// <summary>Playback is explicit and limited to a valid catalog entry, never a missing authored path.</summary>
+    private bool CanPreviewSound() => !_closed && _projectDirectory is not null && _index >= 0 &&
+        _sound.SelectedItem is SoundRow { Path: not null } row && Array.Exists(_soundOptions, option => option.Path == row.Path) &&
+        _soundVolume.Value is >= 0 and <= 100;
+
+    /// <summary>Keep a single load in flight and allow Stop to invalidate it before playback begins.</summary>
+    private void RefreshSoundPreviewButtons()
+    {
+        _soundPlay.IsEnabled = !_previewLoading && CanPreviewSound();
+        _soundStop.IsEnabled = !_closed && (_soundPlayback is not null || _previewLoading);
+    }
+
+    /// <summary>Load the selected project-local PCM off the UI thread, then play once at the unsaved draft gain.</summary>
+    private async Task PlaySoundPreviewAsync()
+    {
+        if (_previewLoading || !CanPreviewSound() || _sound.SelectedItem is not SoundRow { Path: string path } ||
+            _projectDirectory is not string directory || _soundVolume.Value is not decimal volume) return;
+        StopSoundPreview();
+        long generation = _previewGeneration;
+        _previewLoading = true; RefreshSoundPreviewButtons();
+        try
+        {
+            var clip = await Task.Run(() => ProjectAudioAssets.ReadForPlayback(directory, path));
+            if (_closed || generation != _previewGeneration) return;
+            if (!AudioPlayback.TryOpen(false, out _soundPlayback) || _soundPlayback is null || _soundPlayback.IsSilent)
+            {
+                _soundPlayback?.Dispose(); _soundPlayback = null;
+                _soundStatus.Text = T("AudioUnavailable"); return;
+            }
+            ulong voice = _soundPlayback.Add(clip);
+            _soundPlayback.SetVolume(voice, (int)volume / 100f);
+            _soundPlayback.Play(voice);
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or
+            InvalidOperationException or ArgumentException or PlatformNotSupportedException or DllNotFoundException or
+            EntryPointNotFoundException or BadImageFormatException)
+        {
+            if (!_closed && generation == _previewGeneration)
+            {
+                _soundPlayback?.Dispose(); _soundPlayback = null;
+                _soundStatus.Text = error.Message;
+            }
+        }
+        finally { _previewLoading = false; RefreshSoundPreviewButtons(); }
+    }
+
+    /// <summary>Stop immediately on Stop, clip or gain changes, selection changes, or closure without committing anything.</summary>
+    private void StopSoundPreview()
+    {
+        ++_previewGeneration;
+        _soundPlayback?.Dispose(); _soundPlayback = null;
+        _soundStatus.Text = "";
+        RefreshSoundPreviewButtons();
+    }
+
     /// <summary>Validate the current fields before switching, adding or accepting; no selected row means no uncommitted edit.</summary>
     private bool Commit()
     {
         if (_index < 0) return true;
         var next = _materials[_index] with { Name = _name.Text?.Trim() ?? "", Tint = _tint.Text?.Trim().ToUpperInvariant() ?? "",
             Opacity = (int)Math.Round(_opacity.Value), Blend = _blend.SelectedIndex,
-            Physics = _physical.IsChecked == true ? new((double)(_density.Value ?? 0), (double)(_friction.Value ?? -1), (double)(_bounce.Value ?? -1)) : null };
+            Physics = _physical.IsChecked == true ? new((double)(_density.Value ?? 0), (double)(_friction.Value ?? -1), (double)(_bounce.Value ?? -1)) : null,
+            Sound = _sound.SelectedItem is SoundRow { Path: string path } ? new(path, (int)(_soundVolume.Value ?? -1)) : null };
+        if (next.Sound is { IsValid: false }) { _status.Text = T("GraphAudioInvalid"); return false; }
+        if (next.Physics is { IsValid: false }) { _status.Text = T("MaterialPhysicsInvalid"); return false; }
         try { SceneMaterials.Validate([next]); }
         catch (InvalidDataException) { _status.Text = T("MaterialInvalid"); return false; }
         _materials[_index] = next; _status.Text = ""; return true;
