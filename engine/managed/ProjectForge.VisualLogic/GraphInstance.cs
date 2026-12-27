@@ -23,10 +23,16 @@ public readonly record struct GraphJointCreation(Guid Owner, Guid Target, int Le
 public sealed record GraphDispatchResult(string? Message, Guid[] Trace)
 {
     public GraphGameCommand[] Commands { get; init; } = [];
+    public GraphFunctionCallTrace[] FunctionCalls { get; init; } = [];
+    public int OmittedFunctionCalls { get; init; }
 }
 
 /// <summary>A copied variable value and stable identity for read-only debugging.</summary>
 public readonly record struct GraphVariableValue(Guid Id, string Name, int Value);
+
+/// <summary>One completed invocation in entry order; arguments are copied before its body runs, results before returning.</summary>
+public sealed record GraphFunctionCallTrace(Guid CallNodeId, Guid FunctionId, string Name, int Depth,
+    GraphVariableValue[] Inputs, GraphVariableValue[] Outputs);
 
 /// <summary>Maps a traced node UUID to its source node type without exposing compiled instructions.</summary>
 public readonly record struct GraphTraceNode(Guid Id, string Type);
@@ -320,6 +326,9 @@ public sealed class GraphInstance
     public bool HasAnimationCompletionBindings => _graph.HasAnimationCompletionBindings;
     public bool HasAnimationMarkerBindings => _graph.HasAnimationMarkerBindings;
     private bool _started;
+    public const int MaxFunctionCallTrace = 16;
+    /// <summary>Opt-in debugger capture; no per-call snapshot allocation when disabled.</summary>
+    public bool CaptureFunctionCalls { get; set; }
 
     internal GraphInstance(CompiledGraph graph, int maxSteps, GraphSessionState? session)
     {
@@ -490,7 +499,10 @@ public sealed class GraphInstance
         var commands = new List<GraphGameCommand>();
         string? message = null;
         Span<int> returns = stackalloc int[GraphFunction.MaxFunctions];
-        int depth = 0;
+        Span<int> traceIndexes = stackalloc int[GraphFunction.MaxFunctions];
+        bool captureCalls = CaptureFunctionCalls;
+        List<GraphFunctionCallTrace>? functionTrace = null;
+        int omittedCalls = 0, depth = 0;
         while (index >= 0)
         {
             var instruction = _graph.Instructions[index];
@@ -515,7 +527,26 @@ public sealed class GraphInstance
                                 values[input.ParameterSlot]=input.SourceSlot<0?input.Literal:values[input.SourceSlot];
                             foreach(var output in bindings.Outputs)
                                 values[output.ParameterSlot]=output.DefaultValue;
+                            if (captureCalls)
+                            {
+                                functionTrace ??= new(MaxFunctionCallTrace);
+                                traceIndexes[depth] = -1;
+                                if (functionTrace.Count >= MaxFunctionCallTrace) omittedCalls++;
+                                else
+                                {
+                                    traceIndexes[depth] = functionTrace.Count;
+                                    var declaration = bindings.Declaration;
+                                    var inputs = new GraphVariableValue[bindings.Inputs.Length];
+                                    for (int i = 0; i < inputs.Length; i++)
+                                    {
+                                        var parameter = declaration.Inputs[i];
+                                        inputs[i] = new(parameter.Id, parameter.Name, values[bindings.Inputs[i].ParameterSlot]);
+                                    }
+                                    functionTrace.Add(new(instruction.Node, declaration.Id, declaration.Name, depth + 1, inputs, []));
+                                }
+                            }
                         }
+                        else if (captureCalls) traceIndexes[depth] = -1;
                         returns[depth++] = index;
                         index = instruction.FalseNext;
                         continue;
@@ -524,8 +555,21 @@ public sealed class GraphInstance
                             throw new GraphDiagnosticException("GRAPH_FUNCTION_SCOPE", _graph.GraphId, instruction.Node, "Return outside a function.");
                         var caller=_graph.Instructions[returns[--depth]];
                         if(caller.FunctionBindings is { } results)
+                        {
+                            if (captureCalls && traceIndexes[depth] >= 0 && functionTrace is not null)
+                            {
+                                var outputs = new GraphVariableValue[results.Outputs.Length];
+                                for (int i = 0; i < outputs.Length; i++)
+                                {
+                                    var parameter = results.Declaration.Outputs[i];
+                                    outputs[i] = new(parameter.Id, parameter.Name, values[results.Outputs[i].ParameterSlot]);
+                                }
+                                int traceIndex = traceIndexes[depth];
+                                functionTrace[traceIndex] = functionTrace[traceIndex] with { Outputs = outputs };
+                            }
                             foreach(var output in results.Outputs)
                                 if(output.DestinationSlot>=0)values[output.DestinationSlot]=values[output.ParameterSlot];
+                        }
                         index = caller.Next;
                         continue;
                     case Op.Message: message = instruction.Message; break;
@@ -813,7 +857,8 @@ public sealed class GraphInstance
         if (depth != 0)
             throw new GraphDiagnosticException("GRAPH_FUNCTION_SCOPE", _graph.GraphId, null, "Function ended without returning.");
         // Allocate the result before publishing either transaction.
-        var result = new GraphDispatchResult(message, trace.ToArray()) { Commands = commands.ToArray() };
+        var result = new GraphDispatchResult(message, trace.ToArray())
+        { Commands = commands.ToArray(), FunctionCalls = functionTrace?.ToArray() ?? [], OmittedFunctionCalls = omittedCalls };
         if (session is not null) _session.Commit(session);
         _values = values;
         return result;
