@@ -506,6 +506,9 @@ internal sealed partial class EngineRuntimeService : IGraphTileRouteReader, IGra
                 case GraphGameCommandKind.SetHudVisible when command.HudElementId is Guid hudId:
                     SetHudVisible(hudId, command.Visible);
                     break;
+                case GraphGameCommandKind.SetHudText when command.HudElementId is Guid textId && command.HudText is { } caption:
+                    SetHudText(textId, caption);
+                    break;
                 case GraphGameCommandKind.SetPosition3D:
                 case GraphGameCommandKind.Translate3D:
                 case GraphGameCommandKind.SetScale3D:

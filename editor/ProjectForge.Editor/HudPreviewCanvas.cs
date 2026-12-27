@@ -64,6 +64,21 @@ internal sealed class HudPreviewCanvas : Canvas
     internal void SetDocument(HudDocument document)
     {
         if (ReferenceEquals(_document, document)) return;
+        // Caption changes preserve the existing focus, hit testing and bound diagnostics.
+        if (_document is { } previous && previous.Version == document.Version &&
+            ReferenceEquals(previous.Buttons, document.Buttons) && ReferenceEquals(previous.Meters, document.Meters) &&
+            ReferenceEquals(previous.Images, document.Images) && previous.Texts.Length == document.Texts.Length &&
+            previous.Texts.Zip(document.Texts).All(pair => pair.First == pair.Second ||
+                (pair.First.Binding is null && pair.Second.Binding is null && pair.First with { Text = pair.Second.Text } == pair.Second)))
+        {
+            for (int i = 0; i < document.Texts.Length; i++)
+                if (previous.Texts[i].Text != document.Texts[i].Text)
+                    foreach (var child in Children)
+                        if (child is Border { Child: TextBlock label, Tag: Guid id } && id == document.Texts[i].Id)
+                            label.Text = document.Texts[i].Text;
+            _document = document;
+            return;
+        }
         _document = document;
         Redraw();
     }

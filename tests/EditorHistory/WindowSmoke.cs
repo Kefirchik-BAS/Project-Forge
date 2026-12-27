@@ -2829,6 +2829,94 @@ public partial class MainWindow
     }
 
     /// <summary>F5 script timeline shares actual callback diagnostics with F10, and does not backfill earlier faults.</summary>
+    private async Task VerifyHudTextGraphAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "HUD caption graph");
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        var first = new HudText { Id = Guid.NewGuid(), Text = "Привет", Anchor = HudAnchor.TopLeft,
+            OffsetX = 12, OffsetY = 12, Width = 300, Height = 70, FontSize = 20, Color = "#FFFFFF" };
+        var second = first with { Id = Guid.NewGuid(), OffsetY = 90 };
+        var bound = first with { Id = Guid.NewGuid(), OffsetY = 170, Binding = new HudBinding { Source = HudValueSource.Health } };
+        var button = new HudButton { Id = Guid.NewGuid(), Text = "Продолжить", Anchor = HudAnchor.TopLeft,
+            OffsetX = 12, OffsetY = 240, Width = 200, Height = 40, FontSize = 20, Color = "#FFFFFF", Background = "#405A78" };
+        var document = HudDocument.Empty with { Texts = [first, second, bound], Buttons = [button] };
+        scene = SceneHud.Write(scene, document); await _projectService.SaveSceneAsync(project, scene);
+        var draft = SceneGraphDraft.Create("Dialogue", [], sceneButtons: ProjectService.GraphButtons(scene),
+            hudElements: ProjectService.GraphHudElements(scene), hudTexts: ProjectService.GraphHudTexts(scene));
+        var click = draft.AddNode(GraphNodeTypes.UiClick, 30, 200);
+        draft.SetProperties(click, "", button.Id, 0);
+        var change = draft.AddNode(GraphNodeTypes.SetHudText, 230, 200);
+        const string caption = "Привет!\nВыберите путь.";
+        foreach (var bad in new[] { bound.Id, button.Id, Guid.NewGuid() })
+        {
+            try { draft.SetProperties(change, caption, bad, 0); throw new Exception("Invalid caption target accepted"); }
+            catch (InvalidOperationException) { }
+        }
+        foreach (var bad in new[] { " ", new string('x', 301), "a\u0001b" })
+        {
+            try { draft.SetProperties(change, bad, second.Id, 0); throw new Exception("Invalid caption accepted"); }
+            catch (InvalidOperationException) { }
+        }
+        draft.SetProperties(change, caption, second.Id, 0);
+        draft.Connect(click, "out", change);
+        draft.Connect(change, "out", draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.End).Id);
+        var graph = await ProjectService.SaveSceneGraphAsync(project, scene, draft.Document, null);
+        void RejectCaption(string field, JsonElement value, string expected)
+        {
+            var altered = draft.Document with { Nodes = draft.Document.Nodes.Select(n => n.Id != change ? n : n with
+                { Properties = new Dictionary<string, JsonElement>(n.Properties) { [field] = value } }).ToArray() };
+            try
+            {
+                GraphCompiler.Compile(altered, sceneButtons: ProjectService.GraphButtons(scene),
+                    hudElements: ProjectService.GraphHudElements(scene), hudTexts: ProjectService.GraphHudTexts(scene));
+                throw new Exception("Invalid HUD caption compiled");
+            }
+            catch (GraphDiagnosticException error) when (error.Code == expected && error.NodeId == change) { }
+        }
+        RejectCaption("element_id", JsonSerializer.SerializeToElement(bound.Id), "GRAPH_REFERENCE");
+        RejectCaption("element_id", JsonSerializer.SerializeToElement(button.Id), "GRAPH_REFERENCE");
+        RejectCaption("text", JsonSerializer.SerializeToElement(" "), "GRAPH_TYPE");
+        var graphWindow = new GraphEditorWindow(project, scene, await ProjectService.ReadSceneGraphSourceAsync(project, scene), initialNode: change);
+        graphWindow.Show();
+        try
+        {
+            await Task.Delay(60);
+            var choices = graphWindow.GetVisualDescendants().OfType<ComboBox>().Single(x => x.Name == "GraphHudTextTargetInput");
+            var input = graphWindow.GetVisualDescendants().OfType<TextBox>().Single(x => x.Name == "GraphHudTextInput");
+            if (choices.ItemCount != 2 || choices.SelectedIndex < 0 || input.Text != caption)
+                throw new Exception("Caption editor did not restrict targets or preserve text");
+        }
+        finally { graphWindow.Close(); }
+        byte[] saved = File.ReadAllBytes(scene.SceneFilePath);
+        using var runtime = EngineRuntimeService.StartScene(Path.GetDirectoryName(project.ProjectFilePath)!,
+            scene.Entities, null, 1, SceneMovementKeys.Default, graph: graph.Compiled, hud: document);
+        var preview = new RuntimePreviewWindow(Path.GetDirectoryName(project.ProjectFilePath)!, runtime, SceneCamera.Read(scene));
+        preview.Show();
+        try
+        {
+            await Task.Delay(100); preview.Render(runtime.CaptureSnapshot());
+            runtime.SetPaused(true); runtime.SetPreviewFocus(true);
+            var control = preview.GetVisualDescendants().OfType<Button>().Single(b => b.Tag is Guid id && id == button.Id);
+            TextBlock Label(Guid id) => (TextBlock)preview.GetVisualDescendants().OfType<Border>().Single(x => x.Tag is Guid tag && tag == id).Child!;
+            var liveLabel = Label(second.Id);
+            control.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (runtime.Hud.Texts[1].Text != second.Text) throw new Exception("Caption changed before fixed tick");
+            runtime.Step(); preview.Render(runtime.CaptureSnapshot());
+            if (!ReferenceEquals(liveLabel, Label(second.Id)) || liveLabel.Text != caption || Label(first.Id).Text != first.Text ||
+                runtime.Hud.Texts[2] != bound || !ReferenceEquals(control, preview.GetVisualDescendants().OfType<Button>().Single(b => b.Tag is Guid id && id == button.Id)))
+                throw new Exception("Caption changed wrong element or rebuilt HUD");
+            var liveHud = runtime.Hud;
+            control.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); runtime.Step();
+            if (!ReferenceEquals(liveHud, runtime.Hud) || !saved.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)) || document.Texts[1] != second)
+                throw new Exception("Caption no-op or authoring isolation");
+        }
+        finally { preview.Close(); }
+        runtime.Dispose();
+        using var reset = EngineRuntimeService.StartScene(Path.GetDirectoryName(project.ProjectFilePath)!,
+            scene.Entities, null, 1, SceneMovementKeys.Default, graph: graph.Compiled, hud: document);
+        if (reset.Hud.Texts[1].Text != second.Text) throw new Exception("HUD leaked to restarted world");
+    }
+
     private async Task VerifyScriptTimelineAsync(DirectoryInfo root)
     {
         var project=await _projectService.CreateAsync(root.FullName,"Script timeline");
@@ -9179,6 +9267,7 @@ public partial class MainWindow
         await VerifyTriggerTimelineAsync(root);
         await VerifyGraphTimelineAsync(root);
         await VerifyScriptTimelineAsync(root);
+        await VerifyHudTextGraphAsync(root);
         await VerifyLocalAiAsync(root);
         await VerifyPlayerSpeedGraphAsync(root);
         await VerifyImpulseGraphAsync(root);
