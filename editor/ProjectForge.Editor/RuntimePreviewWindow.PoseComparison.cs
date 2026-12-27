@@ -8,10 +8,10 @@ internal sealed partial class RuntimePreviewWindow
     private readonly Button _poseComparison=new(){Name="RuntimePoseComparison",IsVisible=false,IsEnabled=false,Margin=new Thickness(3),Padding=new Thickness(10,5)};
     private RuntimePoseBaseline[]? _poseBaseline;
     private string _poseScene="";
-    private Func<RuntimePoseTransfer,RuntimePoseTransferResult>? _poseTransfer;
+    private Func<RuntimePoseTransfer[],RuntimePoseTransferResult>? _poseTransfer;
 
     /// <summary>Register the exact starting scene for editor F5 only, never for standalone or hardware checks.</summary>
-    internal void EnablePoseComparison(ForgeSceneManifest scene,Func<RuntimePoseTransfer,RuntimePoseTransferResult>? transfer=null)
+    internal void EnablePoseComparison(ForgeSceneManifest scene,Func<RuntimePoseTransfer[],RuntimePoseTransferResult>? transfer=null)
     {
         _poseBaseline=RuntimePoseComparison.Baseline(scene.Entities);_poseTransfer=transfer;
         _poseScene=scene.Name;_poseComparison.IsVisible=true;RefreshPoseComparison();
@@ -25,14 +25,14 @@ internal sealed partial class RuntimePreviewWindow
         ToolTip.SetTip(_poseComparison,EditorLocalization.Get("RuntimePoseHint"));
     }
 
-    /// <summary>Open a single snapshot only while paused; no continuous sampling or authored edits.</summary>
+    /// <summary>Open a single snapshot only while paused; no continuous sampling; only a returned explicit request can edit authoring.</summary>
     private async void OpenPoseComparison()
     {
         if(!_paused||_gameMode||_poseBaseline is not {} baseline)return;
         try
         {
             var comparison=RuntimePoseComparison.Compare(baseline,_runtimeService.CaptureSnapshot());
-            var request=await new RuntimePoseComparisonWindow(_poseScene,comparison,_poseTransfer is not null).ShowDialog<RuntimePoseTransfer?>(this);
+            var request=await new RuntimePoseComparisonWindow(_poseScene,comparison,_poseTransfer is not null).ShowDialog<RuntimePoseTransfer[]?>(this);
             if(request is not null&&_poseTransfer is {} apply)
             {
                 var result=apply(request);

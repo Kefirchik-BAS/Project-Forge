@@ -36,9 +36,9 @@ public partial class MainWindow
             if(level is not null)
             {
                 var runtime=_runtimeService;
-                Func<RuntimePoseTransfer,RuntimePoseTransferResult>? transfer=null;
+                Func<RuntimePoseTransfer[],RuntimePoseTransferResult>? transfer=null;
                 if(_currentProject is {} project&&_currentScene?.SceneId==level.SceneId)
-                    transfer=request=>ApplyCapturedRuntimePose(project,level,runtime,request);
+                    transfer=request=>ApplyCapturedRuntimePoses(project,level,runtime,request);
                 _runtimePreview.EnablePoseComparison(level,transfer);
             }
         }
