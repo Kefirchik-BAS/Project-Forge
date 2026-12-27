@@ -186,6 +186,11 @@ internal sealed class SpriteAnimationCursor
     private bool _initialMarkerPending = true;
     /// <summary>True only after the entire one-shot duration has elapsed, including the final hold.</summary>
     internal bool Finished => _finished;
+    /// <summary>Per-cursor pause, independent of the preview's global pause.</summary>
+    internal bool Paused => _paused;
+    /// <summary>Actual elapsed sequence progress including authored holds; only a finished one-shot reaches 100.</summary>
+    internal int ProgressPercent => _finished ? 100 : (int)(_phase * 100 / DurationUnits);
+    internal int FrameCount => clip.Frames.Length;
     /// <summary>Zero-based playback position, independent of repeated image paths or the authored order.</summary>
     internal int SequenceIndex
     {
