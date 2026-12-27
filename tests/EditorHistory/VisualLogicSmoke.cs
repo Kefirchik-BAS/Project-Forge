@@ -890,6 +890,32 @@ internal static class VisualLogicSmoke
             ? selectClip with { Properties = new(selectClip.Properties) { ["entity_id"] = JsonSerializer.SerializeToElement(otherEntity) } } : n).ToArray() },
             animationClips: clipMap), "GRAPH_REFERENCE");
 
+        var completed = Node(GraphNodeTypes.AnimationCompleted, ("entity_id", visualId), ("clip_id", clipId));
+        var completionGraph = selectionGraph with
+        {
+            Nodes = selectionGraph.Nodes.Append(completed).ToArray(),
+            Events = selectionGraph.Events.Append(Entry(completed)).ToArray(),
+            Connections = selectionGraph.Connections.Append(Connect(completed, "out", selectClip)).ToArray()
+        };
+        var completionProgram = GraphCompiler.Compile(completionGraph, animationClips: clipMap);
+        var completion = completionProgram.Instantiate();
+        if (!completionProgram.HasAnimationCompletionBindings || !completion.HasAnimationCompletion(visualId, clipId) ||
+            completion.HasAnimationCompletion(otherEntity, clipId) ||
+            completion.AnimationCompleted(otherEntity, clipId, 256).Trace.Length != 0 ||
+            !completion.AnimationCompleted(visualId, clipId, 256).Commands.SequenceEqual(new[]
+                { new GraphGameCommand(GraphGameCommandKind.SelectAnimation, EntityId: visualId, AnimationClipId: clipId) }))
+            throw new Exception("Typed completion event dispatch");
+        Reject(() => completion.AnimationCompleted(visualId, clipId, 0), "GRAPH_BUDGET");
+        Reject(() => GraphCompiler.Compile(completionGraph with { Nodes = completionGraph.Nodes.Select(n => n.Id == completed.Id
+            ? completed with { Properties = new(completed.Properties) { ["clip_id"] = JsonSerializer.SerializeToElement(Guid.NewGuid()) } } : n).ToArray() },
+            animationClips: clipMap), "GRAPH_REFERENCE");
+        var duplicateCompletion = Node(GraphNodeTypes.AnimationCompleted, ("entity_id", visualId), ("clip_id", clipId));
+        Reject(() => GraphCompiler.Compile(completionGraph with {
+            Nodes = completionGraph.Nodes.Append(duplicateCompletion).ToArray(),
+            Events = completionGraph.Events.Append(Entry(duplicateCompletion)).ToArray(),
+            Connections = completionGraph.Connections.Append(Connect(duplicateCompletion, "out", selectClip)).ToArray()
+        }, animationClips: clipMap), "GRAPH_EVENT");
+
         // A variable message reads the live numeric value and can be explicitly cleared.
         GraphNode IntegerMessage(GraphNode node, string prefix) => node with
         { NodeTypeId = GraphNodeTypes.MessageInt, Ports = GraphNodeTypes.Ports(GraphNodeTypes.MessageInt),
