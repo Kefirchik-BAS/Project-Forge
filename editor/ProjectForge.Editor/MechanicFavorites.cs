@@ -2,12 +2,14 @@ using System.Text.Json;
 
 namespace ProjectForge.Editor;
 
-/// <summary>Editor-local favorite preset IDs, independent of language, project and scene history.</summary>
+/// <summary>Editor-local favorite preset IDs and optional numeric defaults, independent of language, project and scene history.</summary>
 internal sealed class MechanicFavorites
 {
     private const int Version = 1;
     private const int MaxBytes = 16 * 1024;
-    private sealed record Document(int Version, string[]? Favorites);
+    private sealed record Document(int Version, string[]? Favorites, SavedDefaults[]? Defaults = null);
+    private sealed record SavedDefaults(string Id, double Value, double Extra);
+    private readonly Dictionary<string, SavedDefaults> _defaults = new(StringComparer.Ordinal);
     private readonly string? _path;
     private readonly HashSet<string> _ids = new(StringComparer.Ordinal);
 
@@ -46,6 +48,11 @@ internal sealed class MechanicFavorites
                 document.Favorites.Length > 512) return;
             foreach (string id in document.Favorites)
                 if (Known(id)) _ids.Add(id);
+            // Version 1 originally stored only favorites. Absence of defaults remains fully compatible.
+            if (document.Defaults is { Length: <= 512 } defaults)
+                foreach (var entry in defaults)
+                    if (entry is not null && ValidDefaults(entry.Id, entry.Value, entry.Extra))
+                        _defaults.TryAdd(entry.Id, entry);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or ArgumentException) { }
     }
@@ -64,6 +71,36 @@ internal sealed class MechanicFavorites
         return true;
     }
 
+    /// <summary>Validate both fields using the catalog's actual range and cross-field checks.</summary>
+    private static bool ValidDefaults(string? id, double value, double extra)
+    {
+        if (MechanicPreset.All.FirstOrDefault(p => p.Id == id) is not { Primary: not null } preset) return false;
+        var invariant = System.Globalization.CultureInfo.InvariantCulture;
+        return preset.TryValues(value.ToString("R", invariant), extra.ToString("R", invariant),
+            out double validated, out double validatedExtra, out _) &&
+            value == validated && extra == validatedExtra;
+    }
+
+    /// <summary>Retrieve personal defaults only by an exact stable identity, not translated labels.</summary>
+    internal bool TryGetDefaults(string id, out double value, out double extra)
+    {
+        if (_defaults.TryGetValue(id, out var saved))
+        { value = saved.Value; extra = saved.Extra; return true; }
+        value = extra = 0;
+        return false;
+    }
+
+    /// <summary>Remember valid current inputs; invalid values cannot overwrite a previously saved default.</summary>
+    internal bool RememberDefaults(string id, double value, double extra)
+    {
+        if (!ValidDefaults(id, value, extra)) return false;
+        _defaults[id] = new(id, value, extra);
+        return true;
+    }
+
+    /// <summary>Forget one personal default while retaining favorites and other preset settings.</summary>
+    internal bool ForgetDefaults(string id) => _defaults.Remove(id);
+
     /// <summary>Atomically persist local settings. I/O failure leaves the in-memory preference intact.</summary>
     internal bool TrySave()
     {
@@ -75,7 +112,8 @@ internal sealed class MechanicFavorites
             if (string.IsNullOrEmpty(parent)) return false;
             Directory.CreateDirectory(parent);
             if (File.Exists(_path) && (File.GetAttributes(_path) & FileAttributes.ReparsePoint) != 0) return false;
-            var bytes = JsonSerializer.SerializeToUtf8Bytes(new Document(Version, _ids.Order(StringComparer.Ordinal).ToArray()));
+            var bytes = JsonSerializer.SerializeToUtf8Bytes(new Document(Version, _ids.Order(StringComparer.Ordinal).ToArray(),
+                _defaults.Values.OrderBy(x => x.Id, StringComparer.Ordinal).ToArray()));
             if (bytes.Length > MaxBytes) return false;
             temporary = _path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))

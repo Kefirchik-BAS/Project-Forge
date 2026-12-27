@@ -10266,6 +10266,120 @@ public partial class MainWindow
         finally { if(opened.Window.IsVisible)opened.Window.Close(); await opened.Task; }
     }
 
+    /// <summary>Personal numeric defaults persist by stable identity, without replacing existing scene tuning.</summary>
+    private async Task VerifyMechanicDefaultsAsync(DirectoryInfo root)
+    {
+        string profile = Path.Combine(root.FullName, "mechanic-defaults-test.json");
+        var store = new MechanicFavorites(profile);
+        if (!store.Toggle("Bob") || !store.RememberDefaults("Bob", 1.75, 35) ||
+            !store.RememberDefaults("MovingPlatformX", -80, 2.5) || !store.TrySave())
+            throw new Exception("Personal defaults creation");
+        var loaded = new MechanicFavorites(profile);
+        if (!loaded.Contains("Bob") || !loaded.TryGetDefaults("Bob", out double rate, out double amplitude) || rate != 1.75 || amplitude != 35 ||
+            !loaded.TryGetDefaults("MovingPlatformX", out double travel, out double seconds) || travel != -80 || seconds != 2.5)
+            throw new Exception("Personal defaults persistence");
+        if (loaded.RememberDefaults("Bob", double.NaN, 30) || loaded.RememberDefaults("Bob", 5.1, 24) ||
+            loaded.RememberDefaults("MovingPlatformX", 10000, .1) || loaded.RememberDefaults("Damage", 1.5, 0) ||
+            loaded.RememberDefaults("Pickup", 1, 0) || loaded.RememberDefaults("unknown", 1, 0) ||
+            !loaded.TryGetDefaults("Bob", out rate, out amplitude) || rate != 1.75 || amplitude != 35)
+            throw new Exception("Invalid remembered defaults changed the valid entry");
+        if (!loaded.ForgetDefaults("Bob") || !loaded.TrySave() || new MechanicFavorites(profile).TryGetDefaults("Bob", out _, out _) ||
+            !new MechanicFavorites(profile).Contains("Bob"))
+            throw new Exception("Forgetting a default also changed favorite");
+        File.WriteAllText(profile, "{\"Version\":1,\"Favorites\":[\"Bob\"],\"Defaults\":[{\"Id\":\"Bob\",\"Value\":2,\"Extra\":50},{\"Id\":\"MovingPlatformX\",\"Value\":10000,\"Extra\":0.1},{\"Id\":\"unknown\",\"Value\":1,\"Extra\":2}]}");
+        loaded = new MechanicFavorites(profile);
+        if (!loaded.Contains("Bob") || !loaded.TryGetDefaults("Bob", out rate, out amplitude) || rate != 2 || amplitude != 50 ||
+            loaded.TryGetDefaults("MovingPlatformX", out _, out _) || loaded.TryGetDefaults("unknown", out _, out _))
+            throw new Exception("Invalid defaults loaded");
+        File.WriteAllText(profile, "{\"Version\":1,\"Favorites\":[\"Bob\"]}");
+        if (!new MechanicFavorites(profile).Contains("Bob") || new MechanicFavorites(profile).TryGetDefaults("Bob", out _, out _))
+            throw new Exception("Old favorites profile compatibility");
+
+        var project = await _projectService.CreateAsync(root.FullName, "Mechanics defaults");
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        ForgeSceneEntity Entity(string name) => ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id=Guid.NewGuid(), Name=name, Enabled=true },
+            new ForgeTransform2D(0,0,0,1,1));
+        var fresh=Entity("Новый");
+        var authored=new SceneDecorBehaviour("bob", 2.5, 40).Write(Entity("Настроенный"));
+        scene=new ScenePlayer(null,ScenePlayer.DefaultSpeed).Write(scene with { Entities=[fresh,authored] });
+        await _projectService.SaveSceneAsync(project,scene);
+        await ShowProjectAsync(project); RefreshHierarchy(fresh.Id); ResetHistory(); RefreshHierarchy(fresh.Id);
+        var before=_currentScene;
+        byte[] source=File.ReadAllBytes(scene.SceneFilePath);
+        T Control<T>(MechanicsWindow window,string name) where T:Control =>
+            window.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        async Task<(Task Task,MechanicsWindow Window)> Open(Guid id)
+        {
+            RefreshHierarchy(id);
+            var task=ShowMechanicsAsync();
+            for(int i=0;i<150;i++)
+            {
+                await Task.Delay(20);
+                if(OwnedWindows.OfType<MechanicsWindow>().FirstOrDefault(w=>w.IsVisible) is not { } w)continue;
+                Control<ComboBox>(w,"MechanicCategories").SelectedIndex=2;
+                Control<TextBox>(w,"MechanicSearch").Text="Bobbing";
+                await Task.Delay(60);
+                if(Control<ListBox>(w,"MechanicList").Items.OfType<MechanicPreset>().Single().Id!="Bob")
+                {w.Close(); await task; throw new Exception("Personal defaults wrong preset");}
+                return(task,w);
+            }
+            throw new Exception("Personal defaults catalog not opened");
+        }
+        var opened=await Open(fresh.Id);
+        try
+        {
+            var w=opened.Window;
+            var value=Control<TextBox>(w,"MechanicValue");
+            var extra=Control<TextBox>(w,"MechanicExtra");
+            var remember=Control<Button>(w,"MechanicRememberDefaults");
+            if(value.Text!="1"||extra.Text!="24"||Control<Button>(w,"MechanicForgetDefaults").IsEnabled)
+                throw new Exception("Built-in defaults missing");
+            value.Text="NaN"; await Task.Delay(50);
+            if(remember.IsEnabled)throw new Exception("Invalid defaults button enabled");
+            value.Text="1,8";extra.Text="36";await Task.Delay(50);
+            if(!remember.IsEnabled)throw new Exception("Correct defaults not remembered");
+            remember.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(50);
+            if(value.Text!="1,8"||extra.Text!="36"||!Control<Button>(w,"MechanicForgetDefaults").IsEnabled||
+                Control<TextBlock>(w,"MechanicOrigin").Text!=EditorLocalization.Get("PresetPersonalValues"))
+                throw new Exception("Remembering defaults reset draft");
+            CaptureTestWindow(w,"mechanics-personal-defaults");
+        }
+        finally{if(opened.Window.IsVisible)opened.Window.Close();await opened.Task;}
+        if(!ReferenceEquals(before,_currentScene)||_history.CanUndo||!source.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)))
+            throw new Exception("Personal defaults modified scene");
+        opened=await Open(authored.Id);
+        try
+        {
+            var w=opened.Window;
+            if(Control<TextBox>(w,"MechanicValue").Text!="2.5"||Control<TextBox>(w,"MechanicExtra").Text!="40"||
+                Control<TextBlock>(w,"MechanicOrigin").Text!=EditorLocalization.Get("PresetCurrentValues"))
+                throw new Exception("Personal default replaced authored values");
+        }
+        finally{if(opened.Window.IsVisible)opened.Window.Close();await opened.Task;}
+        opened=await Open(fresh.Id);
+        try
+        {
+            var w=opened.Window;
+            var value=Control<TextBox>(w,"MechanicValue"); var extra=Control<TextBox>(w,"MechanicExtra");
+            if(value.Text!="1.8"||extra.Text!="36")throw new Exception("Personal default not offered on next object");
+            var forget=Control<Button>(w,"MechanicForgetDefaults");
+            forget.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(50);
+            if(value.Text!="1.8"||extra.Text!="36"||forget.IsEnabled)
+                throw new Exception("Forgetting personal default reset active draft");
+        }
+        finally{if(opened.Window.IsVisible)opened.Window.Close();await opened.Task;}
+        opened=await Open(fresh.Id);
+        try
+        {
+            var w=opened.Window;
+            if(Control<TextBox>(w,"MechanicValue").Text!="1"||Control<TextBox>(w,"MechanicExtra").Text!="24")
+                throw new Exception("Built-in defaults not restored");
+        }
+        finally{if(opened.Window.IsVisible)opened.Window.Close();await opened.Task;}
+        if(!ReferenceEquals(before,_currentScene)||_history.CanUndo||!source.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)))
+            throw new Exception("Forgetting personal defaults changed scene");
+    }
+
     /// <summary>Exercises authored decoration settings, undo/redo, persistence, prefab and shared runtime.</summary>
     private async Task VerifyDecorBehavioursAsync(DirectoryInfo root)
     {
@@ -10418,6 +10532,7 @@ public partial class MainWindow
         await VerifyViewMechanicCatalogAsync(root);
         await VerifyPlayerMechanicCatalogAsync(root);
         await VerifyMechanicFavoritesAsync(root);
+        await VerifyMechanicDefaultsAsync(root);
         await VerifyDecorBehavioursAsync(root);
         await VerifyDecorExampleAsync(root);
         await VerifySpriteAuditAsync(root);
