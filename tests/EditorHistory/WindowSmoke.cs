@@ -5265,6 +5265,178 @@ public partial class MainWindow
 
     /// <summary>Opens a fresh copy of the bundled editable example and checks the combined preview workflow.</summary>
     /// <summary>Exercises the graph draft, two branch paths, undo and actual visual-editor save.</summary>
+    /// <summary>Measured graph layout and insertion avoid card overlap even with comments and different dimensions.</summary>
+    private async Task VerifyGraphMeasuredLayoutAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateAsync(root.FullName,"Graph measured layout");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        var draft=SceneGraphDraft.Create("Measured cards",[]);
+        Guid start=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
+        Guid message=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Message).Id;
+        Guid end=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.End).Id;
+        Guid timer=draft.AddNode(GraphNodeTypes.Timer,0,0);
+        draft.SetProperties(timer,"",null,2,repeat:true);
+        Guid second=draft.AddNode(GraphNodeTypes.Message,0,0);
+        draft.Connect(timer,"out",second);draft.Connect(second,"out",end);
+        draft.SetNodeNote(message,string.Join(" ",Enumerable.Repeat("Подробный комментарий",15)));
+        foreach(var node in draft.Document.Nodes)draft.Move(node.Id,20,20);
+        var overlapping=draft.Document;
+        var sizes=new Dictionary<Guid,(double Width,double Height)>
+        {
+            [start]=(400,220),[message]=(780,460),[end]=(260,190),[timer]=(220,800),[second]=(480,320)
+        };
+        bool Clear(Rect[] bounds)=>bounds.SelectMany((a,i)=>bounds.Skip(i+1).Select(a.Intersects)).All(overlap=>!overlap);
+        if(!draft.Arrange(sizes))throw new Exception("Measured arrangement did not change");
+        var arranged=draft.Document;
+        Rect[] measured=arranged.Nodes.Select(n=>new Rect(n.Position.X,n.Position.Y,sizes[n.Id].Width,sizes[n.Id].Height)).ToArray();
+        if(!Clear(measured)||draft.Arrange(sizes)||
+            !GraphJson.Serialize(arranged with {Nodes=arranged.Nodes.Select(n=>n with {Position=overlapping.Nodes.Single(o=>o.Id==n.Id).Position}).ToArray()}).SequenceEqual(GraphJson.Serialize(overlapping)))
+            throw new Exception("Measured layout overlap, idempotency or authored data");
+        draft.Undo(false);if(!ReferenceEquals(draft.Document,overlapping))throw new Exception("Measured layout undo");
+        var extreme=sizes.ToDictionary(p=>p.Key,p=>(Width:100000d,Height:100000d));
+        try {draft.Arrange(extreme);throw new Exception("Out-of-bounds layout accepted");}
+        catch(InvalidOperationException){}
+        if(!ReferenceEquals(draft.Document,overlapping))throw new Exception("Oversized layout changed draft");
+        var saved=await ProjectService.SaveSceneGraphAsync(project,scene,overlapping,null);
+        var source=await ProjectService.ReadSceneGraphSourceAsync(project,scene);
+        var dialog=new GraphEditorWindow(project,scene,source);
+        var opened=dialog.ShowDialog<bool>(this);
+        T Find<T>(string name) where T:Control=>dialog.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        Button Action(string key)=>dialog.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==EditorLocalization.Get(key));
+        Rect[] Cards()=>dialog.GetVisualDescendants().OfType<Border>().Where(b=>b.Tag is Guid)
+            .Select(b=>new Rect(Canvas.GetLeft(b),Canvas.GetTop(b),b.Width,b.Height)).ToArray();
+        try
+        {
+            await Task.Delay(100);
+            if(Cards().Length!=5||Clear(Cards()))throw new Exception("Overlapping fixture not displayed");
+            Find<Button>("GraphArrangeButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(90);
+            if(Cards().Length!=5||!Clear(Cards()))throw new Exception("Measured GUI cards overlap");
+            Find<Button>("GraphArrangeButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(70);
+            if(!Clear(Cards()))throw new Exception("Second layout overlaps");
+            Find<TextBox>("FindGraphNodeText").Text=message.ToString("D");await Task.Delay(70);
+            Action("GraphFindGo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(70);
+            Action("GraphDuplicateNode").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(70);
+            if(Cards().Length!=6||!Clear(Cards()))throw new Exception("Duplicate measured card overlap");
+            Find<TextBox>("GraphPaletteSearch").Text=GraphNodeTypes.Message;await Task.Delay(70);
+            Find<Button>("GraphPaletteAdd").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(70);
+            if(Cards().Length!=7||!Clear(Cards()))throw new Exception("Palette insertion overlapped card");
+            Action("GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(60);
+            Action("GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(60);
+            if(Cards().Length!=5||!Clear(Cards()))throw new Exception("Insertion undo lost layout");
+            CaptureTestWindow(dialog,"graph-measured-layout");
+            Action("GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(70);
+            if(Cards().Length!=5||Clear(Cards()))throw new Exception("Arrange was not one undo step");
+        }
+        finally {dialog.Close(false);await opened;}
+        if((await ProjectService.ReadSceneGraphSourceAsync(project,scene))?.Digest!=saved.Digest)
+            throw new Exception("Cancelled layout wrote graph");
+    }
+
+    /// <summary>Editor-only annotations are durable, undoable and searchable without changing runtime graph behavior.</summary>
+    private async Task VerifyGraphNodeNotesAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateAsync(root.FullName,"Graph comments");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        var original=SceneGraphDraft.Create("Graph notes",[]).Document with
+        {
+            Metadata=JsonSerializer.SerializeToElement(new {custom_extension=new {keep="untouched",count=4}})
+        };
+        var draft=new SceneGraphDraft(original,[]);
+        Guid start=original.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
+        Guid message=original.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Message).Id;
+        string note="Проверка комментария\nвторая строка";
+        var before=GraphCompiler.Compile(original).Instantiate().Start();
+        draft.SetNodeNote(message,"  "+note.Replace("\n","\r\n")+"  ");
+        var annotated=draft.Document;
+        var roundTrip=GraphJson.Parse(GraphJson.Serialize(annotated));
+        var after=GraphCompiler.Compile(roundTrip).Instantiate().Start();
+        if(draft.NodeNote(message)!=note || GraphNodeNotes.Read(roundTrip)![message]!=note ||
+            before.Message!=after.Message || !before.Trace.SequenceEqual(after.Trace) || !before.Commands.SequenceEqual(after.Commands) ||
+            roundTrip.Metadata!.Value.GetProperty("custom_extension").GetProperty("keep").GetString()!="untouched")
+            throw new Exception("Graph comment normalized roundtrip or execution changed");
+        draft.SetNodeNote(message,note);
+        if(!ReferenceEquals(annotated,draft.Document))throw new Exception("Identical comment recorded undo");
+        draft.Undo(false);if(!ReferenceEquals(original,draft.Document)||draft.NodeNote(message) is not null)throw new Exception("Comment undo");
+        draft.Undo(true);if(!ReferenceEquals(annotated,draft.Document)||draft.NodeNote(message)!=note)throw new Exception("Comment redo");
+        Guid clone=draft.Duplicate(message,600,300);
+        if(draft.NodeNote(clone)!=note||draft.NodeNote(message)!=note)throw new Exception("Comment duplicate");
+        draft.Remove(clone);
+        if(draft.NodeNote(clone) is not null||draft.NodeNote(message)!=note)throw new Exception("Removed node left comment");
+        draft.Undo(false);
+        if(draft.NodeNote(clone)!=note||draft.Find(clone) is null)throw new Exception("Delete comment undo");
+        draft.Undo(false);
+        if(!ReferenceEquals(annotated,draft.Document))throw new Exception("Duplicate comment undo");
+        foreach(string invalid in new[]{new string('x',GraphNodeNotes.MaxLength+1),"unsafe\u0001control"})
+        {
+            try {draft.SetNodeNote(message,invalid);throw new Exception("Invalid comment accepted");}
+            catch(InvalidOperationException){}
+            if(!ReferenceEquals(annotated,draft.Document))throw new Exception("Invalid comment changed draft");
+        }
+        draft.SetNodeNote(message,"  ");
+        if(draft.NodeNote(message) is not null||draft.Document.Metadata!.Value.TryGetProperty(GraphNodeNotes.Key,out _)||
+            draft.Document.Metadata.Value.GetProperty("custom_extension").GetProperty("count").GetInt32()!=4)
+            throw new Exception("Clearing comment damaged unrelated metadata");
+        var malformed=original with {Metadata=JsonSerializer.SerializeToElement(new {editor_node_notes=new {wrong=23},keep=42})};
+        var protectedDraft=new SceneGraphDraft(malformed,[]);
+        if(protectedDraft.NotesEditable)throw new Exception("Malformed reserved notes editable");
+        try {protectedDraft.SetNodeNote(message,"new");throw new Exception("Malformed comments overwritten");}
+        catch(InvalidOperationException){}
+        if(!ReferenceEquals(protectedDraft.Document,malformed))throw new Exception("Malformed metadata changed");
+        // Editing regular graph values remains possible, without silently discarding the malformed reserved field.
+        protectedDraft.Move(message,555,100);
+        if(protectedDraft.Document.Metadata!.Value.GetProperty("keep").GetInt32()!=42||
+            protectedDraft.Document.Metadata.Value.GetProperty(GraphNodeNotes.Key).GetProperty("wrong").GetInt32()!=23)
+            throw new Exception("Opaque metadata lost");
+        var saved=await ProjectService.SaveSceneGraphAsync(project,scene,original,null);
+        var source=await ProjectService.ReadSceneGraphSourceAsync(project,scene);
+        async Task Edit(bool save)
+        {
+            var dialog=new GraphEditorWindow(project,scene,source);
+            var opened=dialog.ShowDialog<bool>(this);
+            T Find<T>(string name) where T:Control=>dialog.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+            Button Action(string key)=>dialog.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==EditorLocalization.Get(key));
+            try
+            {
+                await Task.Delay(100);
+                Find<TextBox>("FindGraphNodeText").Text=start.ToString("D");await Task.Delay(70);
+                Action("GraphFindGo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(70);
+                Find<Expander>("GraphNodeNoteExpander").IsExpanded=true;await Task.Delay(70);
+                Find<TextBox>("GraphNodeNoteInput").Text=note;
+                Find<Button>("GraphNodeNoteApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(70);
+                if(Find<TextBox>("GraphNodeNoteInput").Text!=note||
+                   !dialog.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text?.Contains("✎ Проверка комментария")==true))
+                    throw new Exception("Graph comment card or editor");
+                Find<TextBox>("FindGraphNodeText").Text="вторая строка";await Task.Delay(70);
+                if(Find<ComboBox>("FindGraphNodeResults").Items.Count!=1)throw new Exception("Full comment search");
+                Action("GraphFindGo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(70);
+                Action("GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(70);
+                if(Find<ComboBox>("FindGraphNodeResults").Items.Count!=0)throw new Exception("Undo comment search");
+                Action("GraphRedo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(70);
+                if(Find<ComboBox>("FindGraphNodeResults").Items.Count!=1||Find<TextBox>("GraphNodeNoteInput").Text!=note)
+                    throw new Exception("Redo comment search");
+                CaptureTestWindow(dialog,"graph-node-comment");
+                if(save)
+                {
+                    Action("SaveNow").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    if(await Task.WhenAny(opened,Task.Delay(5000))!=opened||!await opened)throw new Exception("Graph comment save");
+                }
+            }
+            finally {if(dialog.IsVisible)dialog.Close(false);await opened;}
+        }
+        await Edit(false);
+        if((await ProjectService.ReadSceneGraphSourceAsync(project,scene))?.Digest!=saved.Digest)
+            throw new Exception("Cancelled graph comment changed disk");
+        await Edit(true);
+        var reloaded=await ProjectService.LoadSceneGraphAsync(project,scene)??throw new Exception("Graph comment load");
+        if(GraphNodeNotes.Read(reloaded.Document)![start]!=note||
+            reloaded.Compiled.Instantiate().Start().Message!=before.Message)throw new Exception("Saved comment or runtime");
+        var copy=await _projectService.DuplicateSceneAsync(project,Path.GetFileName(scene.SceneFilePath),"Graph comments copy");
+        var copied=await ProjectService.LoadSceneGraphAsync(project,copy)??throw new Exception("Graph comment copy");
+        if(GraphNodeNotes.Read(copied.Document)![start]!=note||copied.Document.GraphId==reloaded.Document.GraphId||
+            copied.Document.Metadata!.Value.GetProperty("custom_extension").GetProperty("count").GetInt32()!=4)
+            throw new Exception("Scene copy comment");
+    }
+
     private async Task VerifyGraphEditorAsync(DirectoryInfo root)
     {
         var sceneProject = await _projectService.CreateAsync(root.FullName, "Graph editor smoke");
@@ -6137,6 +6309,8 @@ public partial class MainWindow
         await VerifyGraphDecor3DAsync();
         await VerifyHudEditorAsync(root);
         await VerifyGraphEditorAsync(root);
+        await VerifyGraphNodeNotesAsync(root);
+        await VerifyGraphMeasuredLayoutAsync(root);
         await VerifyAdventureAsync();
         await VerifyTemplateCopiesAsync(root);
         await VerifyCameraExampleAsync(root);

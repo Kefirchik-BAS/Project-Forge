@@ -34,6 +34,36 @@ internal sealed class SceneGraphDraft
     private readonly IReadOnlyDictionary<Guid, IReadOnlySet<Guid>> _animationClips;
     private readonly IReadOnlyDictionary<Guid, IReadOnlySet<Guid>> _animationMarkers;
     private readonly EditHistory<GraphDocument> _history = new();
+    private GraphDocument? _notesDocument;
+    private Dictionary<Guid,string>? _nodeNotes;
+
+    /// <summary>Cache only the immutable current snapshot; undo/redo and every edit invalidate by identity.</summary>
+    private Dictionary<Guid,string>? Notes()
+    {
+        if(!ReferenceEquals(_notesDocument,Document))
+        {
+            _notesDocument=Document;
+            _nodeNotes=GraphNodeNotes.Read(Document);
+        }
+        return _nodeNotes;
+    }
+
+    internal bool NotesEditable => Notes() is not null;
+    internal string? NodeNote(Guid id) => Notes()?.GetValueOrDefault(id);
+
+    /// <summary>Change one editor-only note in one undo step; blank input removes it.</summary>
+    internal void SetNodeNote(Guid id,string text)
+    {
+        if(Find(id) is null || Notes() is not { } original || !GraphNodeNotes.Valid(text))
+            throw new InvalidOperationException(EditorLocalization.Get("GraphNoteInvalid"));
+        string normalized=text.Replace("\r\n","\n").Replace('\r','\n').Trim();
+        if((original.GetValueOrDefault(id)??"")==normalized)return;
+        var notes=new Dictionary<Guid,string>(original);
+        if(normalized.Length==0)notes.Remove(id);
+        else notes[id]=normalized;
+        Change(GraphNodeNotes.Write(Document,notes));
+    }
+
     internal GraphDocument Document { get; private set; }
     internal bool CanUndo => _history.CanUndo;
     internal bool CanRedo => _history.CanRedo;
@@ -86,8 +116,8 @@ internal sealed class SceneGraphDraft
             Variables = [], Functions = [], Events = [], Nodes = [], Connections = [], ExposedParameters = []
         }, triggers, sceneTargets, sceneEntities, sceneButtons, hudElements, sceneAnimations, animationClips, dynamicBodies, solidBodies, angularBodies, transformTargets, sceneLights, sceneEmitters, sceneObjects3D, dynamicBodies3D, physicalBodies3D, positionTargets3D, animationMarkers);
         var start = draft.AddNode(GraphNodeTypes.Start, 40, 50);
-        var message = draft.AddNode(GraphNodeTypes.Message, 276, 50);
-        var end = draft.AddNode(GraphNodeTypes.End, 512, 50);
+        var message = draft.AddNode(GraphNodeTypes.Message, 360, 50);
+        var end = draft.AddNode(GraphNodeTypes.End, 680, 50);
         draft.Connect(start, "out", message);
         draft.Connect(message, "out", end);
         draft._history.Clear();
@@ -1015,7 +1045,13 @@ internal sealed class SceneGraphDraft
             throw new InvalidOperationException(EditorLocalization.Get("GraphDuplicateUnavailable"));
         var copy = source with { Id = Guid.NewGuid(), Position = Position(x, y), Properties = new(source.Properties),
             Ports = GraphNodeTypes.Ports(source.NodeTypeId) };
-        Change(Document with { Nodes = Document.Nodes.Append(copy).ToArray() });
+        var next=Document with { Nodes = Document.Nodes.Append(copy).ToArray() };
+        if(Notes() is { } original && original.TryGetValue(id,out string? note))
+        {
+            var notes=new Dictionary<Guid,string>(original){[copy.Id]=note};
+            next=GraphNodeNotes.Write(next,notes);
+        }
+        Change(next);
         return copy.Id;
     }
 
@@ -1029,7 +1065,7 @@ internal sealed class SceneGraphDraft
     }
 
     /// <summary>Arrange nodes in left-to-right dependency columns, using one undoable layout-only change.</summary>
-    internal bool Arrange()
+    internal bool Arrange(IReadOnlyDictionary<Guid,(double Width,double Height)>? sizes=null)
     {
         if (Document.Nodes.Length==0) return false;
         var ids=Document.Nodes.Select(n=>n.Id).ToArray();
@@ -1060,14 +1096,26 @@ internal sealed class SceneGraphDraft
         int unresolvedColumn=Enumerable.Range(0,ids.Length).Where(i=>processed[i]).Select(i=>columns[i]).DefaultIfEmpty(-1).Max()+1;
         for(int i=0;i<ids.Length;i++)
             if (!processed[i]) columns[i]=unresolvedColumn;
-        var rowByColumn=new Dictionary<int,int>();
+        // Measure the widest card in each dependency column, and stack the actual card heights.
+        // Fall back to the standard appearance for non-window callers.
+        var dimensions=ids.Select(id=>sizes is not null && sizes.TryGetValue(id,out var size) &&
+            double.IsFinite(size.Width) && double.IsFinite(size.Height) &&
+            size.Width is >= 1 and <= 100000 && size.Height is >= 1 and <= 100000 ? size : (Width:260d,Height:190d)).ToArray();
+        int columnCount=columns.Max()+1;
+        var widths=new double[columnCount];
+        for(int i=0;i<ids.Length;i++)widths[columns[i]]=Math.Max(widths[columns[i]],dimensions[i].Width);
+        var left=new double[columnCount];var nextTop=Enumerable.Repeat(30d,columnCount).ToArray();
+        left[0]=30;
+        for(int column=1;column<columnCount;column++)left[column]=left[column-1]+widths[column-1]+60;
         var nodes=new GraphNode[ids.Length];
         for(int i=0;i<ids.Length;i++)
         {
-            int column=columns[i],row=rowByColumn.GetValueOrDefault(column);
-            rowByColumn[column]=row+1;
+            int column=columns[i];
+            double x=left[column],y=nextTop[column];
+            if(x>100000 || y>100000)throw new InvalidOperationException(EditorLocalization.Get("GraphArrangeTooLarge"));
+            nextTop[column]=y+dimensions[i].Height+36;
             var node=Document.Nodes[i];
-            var position=Position(30+260*column,30+180*row);
+            var position=Position(x,y);
             nodes[i]=node.Position==position ? node : node with { Position=position };
         }
         if (nodes.SequenceEqual(Document.Nodes)) return false;
@@ -1085,12 +1133,19 @@ internal sealed class SceneGraphDraft
     internal void Remove(Guid id)
     {
         if (Find(id) is null) return;
-        Change(Document with
+        var next=Document with
         {
             Nodes = Document.Nodes.Where(n => n.Id != id).ToArray(),
             Events = Document.Events.Where(e => e.EntryNodeId != id).ToArray(),
             Connections = Document.Connections.Where(e => e.FromNodeId != id && e.ToNodeId != id).ToArray()
-        });
+        };
+        if(Notes() is { } original && original.ContainsKey(id))
+        {
+            var notes=new Dictionary<Guid,string>(original);
+            notes.Remove(id);
+            next=GraphNodeNotes.Write(next,notes);
+        }
+        Change(next);
     }
 
     /// <summary>Removes a single output binding without affecting connected nodes.</summary>
