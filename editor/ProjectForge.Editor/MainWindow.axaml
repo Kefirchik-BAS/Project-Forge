@@ -882,6 +882,7 @@
           <CheckBox x:Name="AnimationPingPong" Content="{DynamicResource AnimationPingPong}" IsEnabled="False"/>
           <CheckBox x:Name="AnimationReverse" Content="{DynamicResource AnimationReverse}" IsEnabled="False"/>
           <Button x:Name="PreviewAnimation" Content="{DynamicResource AnimationPreview}" IsEnabled="False" Click="OnAnimationPreviewClick"/>
+          <Button x:Name="EditAnimationTimeline" Content="{DynamicResource AnimationTimelineEdit}" IsEnabled="False" Click="OnAnimationTimelineEditClick"/>
           <Button x:Name="ApplyAnimation" Content="{DynamicResource ApplyAnimation}" IsEnabled="False" Click="OnAnimationClick" />
           <Button x:Name="ClearAnimation" Content="{DynamicResource ClearAnimation}" IsEnabled="False" Click="OnAnimationClick" />
           </StackPanel></Expander></Border>
