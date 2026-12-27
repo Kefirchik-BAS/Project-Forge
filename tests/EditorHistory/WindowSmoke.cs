@@ -5437,6 +5437,90 @@ public partial class MainWindow
             throw new Exception("Scene copy comment");
     }
 
+    /// <summary>Author, rename, retarget, save and execute reusable local logic through the actual editor.</summary>
+    private async Task VerifyGraphFunctionsAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateAsync(root.FullName,"Graph functions");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        var draft=SceneGraphDraft.Create("Functions",[]);
+        var original=draft.Document;
+        Guid entry=draft.AddFunction("Повторяемая",40,450,680);
+        var first=draft.LocalFunctions().Single();
+        Guid exit=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.ReturnFunction).Id;
+        if(first.EntryNodeId!=entry || draft.CanRemove(entry) || draft.CanDuplicate(entry))
+            throw new Exception("Function entry ownership");
+        draft.Undo(false);if(!ReferenceEquals(draft.Document,original))throw new Exception("Atomic function creation");
+        draft.Undo(true);if(draft.LocalFunctions().Single()!=first||draft.Find(exit) is null)throw new Exception("Function redo identity");
+        Guid count=draft.AddVariable("Counter",0);
+        Guid add=draft.AddNode(GraphNodeTypes.AddInt,350,450);
+        draft.SetProperties(add,"",count,3);
+        draft.Connect(entry,"out",add);draft.Connect(add,"out",exit);
+        Guid start=original.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
+        Guid message=original.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Message).Id;
+        Guid a=draft.AddNode(GraphNodeTypes.CallFunction,350,50),b=draft.AddNode(GraphNodeTypes.CallFunction,680,50);
+        draft.Connect(start,"out",a);draft.Connect(a,"out",b);draft.Connect(b,"out",message);
+        draft.SetNodeNote(add,"Общий счётчик");
+        var before=draft.Document;
+        try {draft.RemoveFunction(first.Id);throw new Exception("Referenced function removed");}
+        catch(InvalidOperationException){}
+        if(!ReferenceEquals(before,draft.Document))throw new Exception("Refused removal mutated source");
+        draft.RenameFunction(first.Id,"Общая");
+        var instance=draft.Compile().Instantiate();instance.Start();
+        if(instance.ReadInt(count)!=6 || SceneGraphDraft.ReadId(draft.Find(a)!,"function_id")!=first.Id)
+            throw new Exception("Function rename or repeated call");
+        var beforeRemoval=draft.Document;
+        draft.Remove(a); draft.Remove(b);draft.Connect(start,"out",message);
+        var detached=draft.Document;
+        draft.RemoveFunction(first.Id);
+        if(draft.LocalFunctions().Length!=0||draft.Find(entry) is not null||draft.Find(add) is not null||draft.NodeNote(add) is not null)
+            throw new Exception("Function body removal");
+        draft.Undo(false);if(!ReferenceEquals(draft.Document,detached)||draft.NodeNote(add)!="Общий счётчик")
+            throw new Exception("Function removal undo");
+        for(int i=0;i<3;i++)draft.Undo(false);
+        if(!ReferenceEquals(draft.Document,beforeRemoval))throw new Exception("Restore caller");
+        var saved=await ProjectService.SaveSceneGraphAsync(project,scene,draft.Document,null);
+        var source=await ProjectService.ReadSceneGraphSourceAsync(project,scene);
+        var dialog=new GraphEditorWindow(project,scene,source);
+        var opened=dialog.ShowDialog<bool>(this);
+        T Find<T>(string name) where T:Control=>dialog.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        Button Action(string key)=>dialog.GetVisualDescendants().OfType<Button>().Single(x=>x.Content?.ToString()==EditorLocalization.Get(key));
+        try
+        {
+            await Task.Delay(100);
+            Find<Button>("GraphAddFunction").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
+            Find<TextBox>("GraphFunctionName").Text="Вторая";
+            Find<Button>("GraphFunctionRename").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
+            if(Find<TextBox>("GraphFunctionName").Text!="Вторая")throw new Exception("Function inspector rename");
+            Find<TextBox>("FindGraphNodeText").Text=b.ToString("D");await Task.Delay(70);
+            Action("GraphFindGo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
+            var target=Find<ComboBox>("GraphFunctionTarget");
+            if(target.Items.Count!=2||target.SelectedItem?.ToString()!="Общая")throw new Exception("Function call picker");
+            target.SelectedIndex=1;
+            Find<Button>("GraphFunctionApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
+            if(Find<ComboBox>("GraphFunctionTarget").SelectedItem?.ToString()!="Вторая")throw new Exception("Call retarget");
+            Action("SaveNow").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(await Task.WhenAny(opened,Task.Delay(5000))!=opened||!await opened)throw new Exception("Function save");
+        }
+        finally {if(dialog.IsVisible)dialog.Close(false);await opened;}
+        var loaded=await ProjectService.LoadSceneGraphAsync(project,scene)??throw new Exception("Load function graph");
+        var loadedDraft=new SceneGraphDraft(loaded.Document,[]);
+        var second=loadedDraft.LocalFunctions().Single(f=>f.Name=="Вторая");
+        if(SceneGraphDraft.ReadId(loadedDraft.Find(b)!,"function_id")!=second.Id||loaded.Digest==saved.Digest)
+            throw new Exception("Saved call selection");
+        instance=loaded.Compiled.Instantiate();var execution=instance.Start();
+        if(instance.ReadInt(count)!=3||execution.Trace.Count(id=>id==entry)!=1||!execution.Trace.Contains(second.EntryNodeId))
+            throw new Exception("Saved local function runtime");
+        var copy=await _projectService.DuplicateSceneAsync(project,Path.GetFileName(scene.SceneFilePath),"Function copy");
+        var copied=await ProjectService.LoadSceneGraphAsync(project,copy)??throw new Exception("Copied function source");
+        instance=copied.Compiled.Instantiate();instance.Start();
+        if(instance.ReadInt(count)!=3||copied.Document.GraphId==loaded.Document.GraphId)
+            throw new Exception("Scene copy function identity");
+        using var world=EngineRuntimeService.StartScene(Path.GetDirectoryName(project.ProjectFilePath)!,scene.Entities,null,1,
+            SceneMovementKeys.Default,graph:loaded.Compiled);
+        if(world.InspectLogic()!.Variables.Single(v=>v.Id==count).Value!=3)
+            throw new Exception("F5 function execution");
+    }
+
     /// <summary>Exercise bounded event recording through the actual F5 controls and native fixed ticks.</summary>
     private async Task VerifyGraphEventHistoryAsync(DirectoryInfo root)
     {
@@ -6617,6 +6701,7 @@ public partial class MainWindow
         await VerifyHudEditorAsync(root);
         await VerifyGraphEditorAsync(root);
         await VerifyGraphNodeNotesAsync(root);
+        await VerifyGraphFunctionsAsync(root);
         await VerifyGraphMeasuredLayoutAsync(root);
         await VerifyGraphEventHistoryAsync(root);
         await VerifyGraphBreakpointAsync(root);
