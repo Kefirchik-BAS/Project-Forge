@@ -358,7 +358,7 @@ internal sealed partial class GraphEditorWindow : Window
         GraphNodeTypes.Win => "GraphWin", GraphNodeTypes.Lose => "GraphLose", GraphNodeTypes.ChangeScene => "GraphChangeScene",
         GraphNodeTypes.FollowCamera => "GraphCameraFollow", GraphNodeTypes.ZoomCamera => "GraphCameraZoom",
         GraphNodeTypes.ResetCamera => "GraphCameraReset",
-        GraphNodeTypes.SelectAnimation => "GraphAnimationSelect", GraphNodeTypes.BranchAnimationClip => "GraphAnimationBranch", GraphNodeTypes.ControlAnimation => "GraphAnimationControl", GraphNodeTypes.SetVisible => "GraphSetVisible", GraphNodeTypes.SetOpacity => "GraphSetOpacity", GraphNodeTypes.SetMirror => "GraphSetMirror", GraphNodeTypes.SetTint => "GraphSetTint", GraphNodeTypes.SetColor3D => "GraphSetColor3D", GraphNodeTypes.SetVisible3D => "GraphSetVisible3D", GraphNodeTypes.SetVelocity3D => "GraphSetVelocity3D", GraphNodeTypes.SetAngularVelocity3D => "GraphSetAngularVelocity3D", GraphNodeTypes.ApplyImpulse3D => "GraphApplyImpulse3D", GraphNodeTypes.ApplyAngularImpulse3D => "GraphApplyAngularImpulse3D", GraphNodeTypes.ParticleBurst => "GraphParticleBurst", GraphNodeTypes.SetLightIntensity => "GraphSetLightIntensity", GraphNodeTypes.SetLightCone => "GraphSetLightCone", GraphNodeTypes.SetLightRadius => "GraphSetLightRadius", GraphNodeTypes.SetLightColor => "GraphSetLightColor", GraphNodeTypes.SetLightTint => "GraphSetLightTint", GraphNodeTypes.SetAmbientLight => "GraphSetAmbientLight", GraphNodeTypes.SetPosition2D => "GraphSetPosition", GraphNodeTypes.SetRotation2D => "GraphSetRotation", GraphNodeTypes.Translate2D => "GraphTranslate", GraphNodeTypes.Rotate2D => "GraphRotate", GraphNodeTypes.SetScale2D => "GraphSetScale", GraphNodeTypes.SetHudVisible => "GraphSetHudVisible",
+        GraphNodeTypes.SelectAnimation => "GraphAnimationSelect", GraphNodeTypes.BranchAnimationClip => "GraphAnimationBranch", GraphNodeTypes.ReadAnimationState => "GraphAnimationRead", GraphNodeTypes.ControlAnimation => "GraphAnimationControl", GraphNodeTypes.SetVisible => "GraphSetVisible", GraphNodeTypes.SetOpacity => "GraphSetOpacity", GraphNodeTypes.SetMirror => "GraphSetMirror", GraphNodeTypes.SetTint => "GraphSetTint", GraphNodeTypes.SetColor3D => "GraphSetColor3D", GraphNodeTypes.SetVisible3D => "GraphSetVisible3D", GraphNodeTypes.SetVelocity3D => "GraphSetVelocity3D", GraphNodeTypes.SetAngularVelocity3D => "GraphSetAngularVelocity3D", GraphNodeTypes.ApplyImpulse3D => "GraphApplyImpulse3D", GraphNodeTypes.ApplyAngularImpulse3D => "GraphApplyAngularImpulse3D", GraphNodeTypes.ParticleBurst => "GraphParticleBurst", GraphNodeTypes.SetLightIntensity => "GraphSetLightIntensity", GraphNodeTypes.SetLightCone => "GraphSetLightCone", GraphNodeTypes.SetLightRadius => "GraphSetLightRadius", GraphNodeTypes.SetLightColor => "GraphSetLightColor", GraphNodeTypes.SetLightTint => "GraphSetLightTint", GraphNodeTypes.SetAmbientLight => "GraphSetAmbientLight", GraphNodeTypes.SetPosition2D => "GraphSetPosition", GraphNodeTypes.SetRotation2D => "GraphSetRotation", GraphNodeTypes.Translate2D => "GraphTranslate", GraphNodeTypes.Rotate2D => "GraphRotate", GraphNodeTypes.SetScale2D => "GraphSetScale", GraphNodeTypes.SetHudVisible => "GraphSetHudVisible",
         GraphNodeTypes.PlayAudio => "GraphAudioPlay", GraphNodeTypes.PlayMaterialAudio => "GraphMaterialAudio", GraphNodeTypes.StopAudio => "GraphAudioStop", GraphNodeTypes.SetAudioVolume => "GraphAudioGain",
         GraphNodeTypes.ReadGameInt => "GraphReadGame", GraphNodeTypes.ReadTransform2D => "GraphPoseRead", GraphNodeTypes.ReadPosition3D => "GraphPosition3DRead", GraphNodeTypes.ReadPose3D => "GraphPose3DRead", GraphNodeTypes.SetPosition3D => "GraphPosition3DSet", GraphNodeTypes.Translate3D => "GraphTranslate3D", GraphNodeTypes.SetScale3D => "GraphScale3D", GraphNodeTypes.SetRotation3D => "GraphRotation3DSet", GraphNodeTypes.Rotate3D => "GraphRotate3D", GraphNodeTypes.ReadLinearSpeed3D => "GraphReadLinearSpeed3D", GraphNodeTypes.ReadAngularSpeed3D => "GraphReadAngularSpeed3D", GraphNodeTypes.StoreSessionInt => "GraphStoreSession", GraphNodeTypes.LoadSessionInt => "GraphLoadSession", _ => type
     });
@@ -597,6 +597,14 @@ internal sealed partial class GraphEditorWindow : Window
         "scale_x_percent"=>"GraphPoseScaleX","scale_y_percent"=>"GraphPoseScaleY",_=>"GraphMissing"
     });
 
+    /// <summary>Localize the seven supported committed animation state fields.</summary>
+    private static string AnimationFieldLabel(string source)=>T(source switch
+    {
+        "frame"=>"GraphAnimationFrame","sequence"=>"GraphAnimationSequence","progress_percent"=>"GraphAnimationProgress",
+        "paused"=>"GraphAnimationPaused","finished"=>"GraphAnimationFinished","frame_count"=>"GraphAnimationFrameCount",
+        "sequence_length"=>"GraphAnimationSequenceLength",_=>"GraphMissing"
+    });
+
     /// <summary>Localize 3D position, angle and scale fields with their units.</summary>
     private static string Position3DFieldLabel(string source)=>T(source switch
     {
@@ -634,6 +642,10 @@ internal sealed partial class GraphEditorWindow : Window
         if (node.NodeTypeId == GraphNodeTypes.ReadTransform2D)
             return (_scene.Entities.FirstOrDefault(e=>e.Id==SceneGraphDraft.ReadId(node,"entity_id"))?.Name ?? T("GraphMissing")) +
                 " · " + PoseFieldLabel(SceneGraphDraft.ReadValue(node,"source")) + " → " +
+                (_draft.Document.Variables.FirstOrDefault(v=>v.Id==SceneGraphDraft.ReadId(node,"variable_id"))?.Name ?? T("GraphMissing"));
+        if (node.NodeTypeId == GraphNodeTypes.ReadAnimationState)
+            return (_scene.Entities.FirstOrDefault(e=>e.Id==SceneGraphDraft.ReadId(node,"entity_id"))?.Name ?? T("GraphMissing")) +
+                " · " + AnimationFieldLabel(SceneGraphDraft.ReadValue(node,"source")) + " → " +
                 (_draft.Document.Variables.FirstOrDefault(v=>v.Id==SceneGraphDraft.ReadId(node,"variable_id"))?.Name ?? T("GraphMissing"));
         if (node.NodeTypeId == GraphNodeTypes.ReadGameInt)
             return GameCounterLabel(SceneGraphDraft.ReadValue(node, "source")) + " · " +
@@ -900,6 +912,26 @@ internal sealed partial class GraphEditorWindow : Window
             _inspector.Children.Add(Label(T("GraphPoseField")));_inspector.Children.Add(keyChoice);
             _inspector.Children.Add(Label(T("GraphVariableName")));_inspector.Children.Add(otherChoice);
             _inspector.Children.Add(Label(T(node.NodeTypeId==GraphNodeTypes.ReadPose3D?"GraphPose3DHelp":"GraphPosition3DHelp")));
+        }
+        else if (node.NodeTypeId == GraphNodeTypes.ReadAnimationState)
+        {
+            var ids=ProjectService.GraphAnimations(_scene);
+            var targets=_scene.Entities.Where(e=>ids.Contains(e.Id)).Select(e=>new Choice(e.Id,e.Name)).ToArray();
+            reference=new ComboBox { Name="ReadAnimationTargetInput",ItemsSource=targets,
+                SelectedIndex=Array.FindIndex(targets,c=>c.Id==SceneGraphDraft.ReadId(node,"entity_id")),HorizontalAlignment=HorizontalAlignment.Stretch };
+            var variables=_draft.Document.Variables.Select(v=>new Choice(v.Id,v.Name)).ToArray();
+            otherChoice=new ComboBox { Name="ReadAnimationVariableInput",ItemsSource=variables,
+                SelectedIndex=Array.FindIndex(variables,c=>c.Id==SceneGraphDraft.ReadId(node,"variable_id")),HorizontalAlignment=HorizontalAlignment.Stretch };
+            var fields=new[]{"frame","sequence","progress_percent","paused","finished","frame_count","sequence_length"}.Select(field=>new KeyOption(field,AnimationFieldLabel(field))).ToArray();
+            keyChoice=new ComboBox { Name="ReadAnimationFieldInput",ItemsSource=fields,
+                SelectedIndex=Array.FindIndex(fields,c=>c.Key==SceneGraphDraft.ReadValue(node,"source")),HorizontalAlignment=HorizontalAlignment.Stretch };
+            _inspector.Children.Add(Label(T("GraphPoseTarget")));
+            _inspector.Children.Add(reference);
+            _inspector.Children.Add(Label(T("GraphAnimationField")));
+            _inspector.Children.Add(keyChoice);
+            _inspector.Children.Add(Label(T("GraphVariableName")));
+            _inspector.Children.Add(otherChoice);
+            _inspector.Children.Add(Label(T("GraphAnimationReadHelp")));
         }
         else if (node.NodeTypeId == GraphNodeTypes.ReadTransform2D)
         {
