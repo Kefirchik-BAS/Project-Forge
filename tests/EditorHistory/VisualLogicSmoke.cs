@@ -43,6 +43,15 @@ internal static class VisualLogicSmoke
         }
     }
 
+    /// <summary>Independent read-only grid provider; no physics backend required.</summary>
+    private sealed class TileRouteReader(bool available,int steps):IGraphTileRouteReader
+    {
+        internal GraphTileRouteQuery Last;
+        internal int Calls;
+        public bool TryReadTileRoute(in GraphTileRouteQuery query,out int foundSteps)
+        {Last=query;Calls++;foundSteps=steps;return available;}
+    }
+
     private sealed class RayReader(bool available, bool hit) : IGraphRayReader
     {
         internal GraphRayQuery Last;
@@ -405,6 +414,47 @@ internal static class VisualLogicSmoke
         Reject(() => GraphCompiler.Compile(MutateRay("mask", 256)), "GRAPH_TYPE");
         Reject(() => GraphCompiler.Compile(MutateRay("include_sensors", 1)), "GRAPH_TYPE");
         Reject(() => GraphCompiler.Compile(rayGraph with { Connections = rayGraph.Connections.Where(c => c.FromNodeId != ray.Id || c.FromPortId != "false").ToArray() }), "GRAPH_CONNECTION");
+
+        var route=Node(GraphNodeTypes.BranchTileRoute2D,("entity_id",from),("other_entity_id",to),("padding_cells",6));
+        var routeGraph=rayGraph with{GraphId=Guid.NewGuid(),Nodes=[start,set,route,win,keep,end],
+            Connections=[Connect(start,"out",set),Connect(set,"out",route),Connect(route,"true",win),
+                Connect(route,"false",keep),Connect(win,"out",end),Connect(keep,"out",end)]};
+        var routeCompiled=GraphCompiler.Compile(GraphJson.Parse(GraphJson.Serialize(routeGraph)),sceneEntities:rayEntities);
+        foreach(bool found in new[]{true,false})
+        {
+            var routeReader=new TileRouteReader(true,found?4:-1);
+            var result=routeCompiled.Instantiate().Start(new GraphGameSnapshot(100,0,0){TileRouteReader=routeReader});
+            if(result.Message!=(found?"Собрано":"Ещё один")||!result.Trace.Contains(route.Id)||routeReader.Calls!=1||
+                routeReader.Last!=new GraphTileRouteQuery(from,to,6))throw new Exception("Tile route branch and query");
+        }
+        var unavailableRoute=routeCompiled.Instantiate();
+        Reject(()=>unavailableRoute.Start(),"GRAPH_NAVIGATION");
+        Reject(()=>unavailableRoute.Start(new GraphGameSnapshot(100,0,0){TileRouteReader=new TileRouteReader(false,4)}),"GRAPH_NAVIGATION");
+        if(unavailableRoute.ReadInt(variable)!=10)throw new Exception("Unavailable tile navigation committed transaction");
+        Reject(()=>GraphCompiler.Compile(routeGraph,sceneEntities:new HashSet<Guid>{from}),"GRAPH_REFERENCE");
+        GraphDocument MutateRoute(string property,object value)=>routeGraph with{Nodes=routeGraph.Nodes.Select(n=>
+            n.Id==route.Id?n with{Properties=new(n.Properties){[property]=JsonSerializer.SerializeToElement(value)}}:n).ToArray()};
+        Reject(()=>GraphCompiler.Compile(MutateRoute("other_entity_id",from)),"GRAPH_REFERENCE");
+        Reject(()=>GraphCompiler.Compile(MutateRoute("padding_cells",-1)),"GRAPH_TYPE");
+        Reject(()=>GraphCompiler.Compile(MutateRoute("padding_cells",17)),"GRAPH_TYPE");
+        Reject(()=>GraphCompiler.Compile(routeGraph with{Connections=routeGraph.Connections.Where(c=>c.FromNodeId!=route.Id||c.FromPortId!="false").ToArray()}),"GRAPH_CONNECTION");
+
+        var routeLength=Node(GraphNodeTypes.ReadTileRouteLength2D,("entity_id",from),("other_entity_id",to),("padding_cells",6),("variable_id",variable));
+        var lengthGraph=rayGraph with{GraphId=Guid.NewGuid(),Nodes=[start,set,routeLength,end],
+            Connections=[Connect(start,"out",set),Connect(set,"out",routeLength),Connect(routeLength,"out",end)]};
+        var lengthCompiled=GraphCompiler.Compile(GraphJson.Parse(GraphJson.Serialize(lengthGraph)),sceneEntities:rayEntities);
+        foreach(int steps in new[]{-1,0,4,16383})
+        {
+            var lengthReader=new TileRouteReader(true,steps);var lengthInstance=lengthCompiled.Instantiate();
+            lengthInstance.Start(new GraphGameSnapshot(100,0,0){TileRouteReader=lengthReader});
+            if(lengthInstance.ReadInt(variable)!=steps||lengthReader.Calls!=1)throw new Exception("Tile route length sample");
+        }
+        foreach(int malformed in new[]{-2,16384})
+        {
+            var lengthInstance=lengthCompiled.Instantiate();
+            Reject(()=>lengthInstance.Start(new GraphGameSnapshot(100,0,0){TileRouteReader=new TileRouteReader(true,malformed)}),"GRAPH_NAVIGATION");
+            if(lengthInstance.ReadInt(variable)!=10)throw new Exception("Malformed length committed variable");
+        }
 
         // A live rectangle branch remains transactional under missing geometry or exhausted budget.
         // A 3D branch has a separate reference context and transactional hit/miss/unavailable result.
