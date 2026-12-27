@@ -33,7 +33,14 @@ public partial class MainWindow
         else if (!diagnostic)
         {
             _runtimePreview.ShowPreparedScene3D(level);
-            if(level is not null)_runtimePreview.EnablePoseComparison(level);
+            if(level is not null)
+            {
+                var runtime=_runtimeService;
+                Func<RuntimePoseTransfer,RuntimePoseTransferResult>? transfer=null;
+                if(_currentProject is {} project&&_currentScene?.SceneId==level.SceneId)
+                    transfer=request=>ApplyCapturedRuntimePose(project,level,runtime,request);
+                _runtimePreview.EnablePoseComparison(level,transfer);
+            }
         }
         _runtimePreview.PauseRequested += OnPauseRuntimeClick;
         _runtimePreview.StepRequested += OnStepRuntimeClick;

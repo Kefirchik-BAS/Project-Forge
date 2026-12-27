@@ -6976,6 +6976,84 @@ public partial class MainWindow
         finally{noBaseline.Close();}
     }
 
+    /// <summary>Transfer explicitly selected paused runtime fields into the same authored scene, without changing simulation.</summary>
+    private async Task VerifyRuntimePoseTransferAsync(DirectoryInfo root)
+    {
+        var id=Guid.NewGuid();
+        var authored=new ForgeTransform2D(0,0,0,1,1);
+        var live=new ForgeTransform2D(8,4,0,2,1);
+        var request=new RuntimePoseTransfer(id,authored,live,RuntimePoseFields.PositionX);
+        var current=authored with{PositionY=17,ScaleX=3};
+        if(!RuntimePoseTransferPlan.TryPlan(current,request,out var planned)||planned!=current with{PositionX=8}||
+            RuntimePoseTransferPlan.TryPlan(current with{PositionX=3},request,out _)||
+            !RuntimePoseTransferPlan.TryPlan(planned,request,out var same)||same!=planned||
+            RuntimePoseTransferPlan.TryPlan(current,request with{Fields=RuntimePoseFields.Rotation},out _)||
+            RuntimePoseTransferPlan.TryPlan(current,request with{Fields=(RuntimePoseFields)32},out _)||
+            RuntimePoseTransferPlan.TryPlan(current,request with{Live=live with{PositionX=10001}},out _))
+            throw new Exception("Runtime pose transfer plan protections");
+        var project=await _projectService.CreateAsync(root.FullName,"Runtime pose transfer");
+        await ShowProjectAsync(project);
+        var mover=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=id,Name="Перенос",Enabled=true},authored);
+        var other=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Другой",Enabled=true},
+            authored with{PositionX=100});
+        _currentScene=new ScenePlayer(id,180).Write(_currentScene! with{Entities=[mover,other]});
+        ResetHistory();RefreshHierarchy(id);
+        var baseline=_currentScene;
+        try
+        {
+            StartPreview(Path.GetDirectoryName(project.ProjectFilePath)!,baseline.Entities,false,runtimeScene:baseline);
+            OnPauseRuntimeClick(null,new RoutedEventArgs());
+            var runtime=_runtimeService!;
+            runtime.SetPreviewFocus(true);runtime.SetMovementKey(3,true);
+            OnStepRuntimeClick(null,new RoutedEventArgs());runtime.SetMovementKey(3,false);
+            var snapshot=runtime.CaptureSnapshot();
+            var captured=snapshot.Single(e=>e.Id==id).Transform;
+            if(!_runtimePaused||captured.PositionX==authored.PositionX)throw new Exception("No paused movement to transfer");
+            var preview=_runtimePreview!;
+            var button=preview.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="RuntimePoseComparison");
+            // Another authored field can change independently after the runtime starts.
+            _currentScene=baseline with{Entities=[ForgeSceneTransform2D.Write(mover,authored with{PositionY=17}),other]};
+            var before=_currentScene;
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+            var dialog=preview.OwnedWindows.OfType<RuntimePoseComparisonWindow>().Single(w=>w.IsVisible);
+            try
+            {
+                T Find<T>(string name) where T:Control=>dialog.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+                var x=Find<CheckBox>("RuntimePoseTake0");
+                var transfer=Find<Button>("RuntimePoseTransfer");
+                if(!x.IsEnabled||Find<CheckBox>("RuntimePoseTake1").IsEnabled||transfer.IsEnabled)
+                    throw new Exception("Transfer must be explicit and limited to changed fields");
+                x.IsChecked=true;
+                if(!transfer.IsEnabled)throw new Exception("Transfer field selection");
+                CaptureTestWindow(dialog,"runtime-pose-transfer");
+                transfer.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Task.Delay(100);
+            }
+            finally{if(dialog.IsVisible)dialog.Close();}
+            var expected=authored with{PositionX=captured.PositionX,PositionY=17};
+            if(ForgeSceneTransform2D.Read(_currentScene!.Entities[0])!=expected||_currentScene.Entities[1]!=other||
+                !_history.CanUndo||!snapshot.SequenceEqual(runtime.CaptureSnapshot()))
+                throw new Exception("Transfer did not preserve unrelated authored fields and live world");
+            MoveHistory(false);
+            if(_currentScene!=before||_history.CanUndo||!_history.CanRedo)throw new Exception("Transfer undo was not atomic");
+            MoveHistory(true);
+            if(ForgeSceneTransform2D.Read(_currentScene!.Entities[0])!=expected)throw new Exception("Transfer redo");
+            var take=new RuntimePoseTransfer(id,authored,captured,RuntimePoseFields.PositionX);
+            var edited=_currentScene;
+            if(ApplyCapturedRuntimePose(project,baseline,runtime,take)!=RuntimePoseTransferResult.Unchanged||
+                ApplyCapturedRuntimePose(project,baseline,runtime,take with{Live=captured with{PositionX=captured.PositionX+1}})!=RuntimePoseTransferResult.Rejected)
+                throw new Exception("Repeat or stale snapshot transfer result");
+            _fixedObjects.Add(id);
+            if(ApplyCapturedRuntimePose(project,baseline,runtime,take)!=RuntimePoseTransferResult.Rejected||_currentScene!=edited)
+                throw new Exception("Locked transfer was not rejected");
+            _fixedObjects.Remove(id);
+            MoveHistory(false);
+            if(_currentScene!=before||_history.CanUndo)throw new Exception("Rejected/no-op transfer added history");
+        }
+        finally{_fixedObjects.Clear();StopRuntime();}
+    }
+
     /// <summary>Exercises the actual HUD editor dialog and persisted HUD data without publishing source changes.</summary>
     private async Task VerifyHudEditorAsync(DirectoryInfo root)
     {
@@ -7422,6 +7500,7 @@ public partial class MainWindow
         await VerifyHudNineSliceAsync(root);
         await VerifyHudFrameExampleAsync(root);
         await VerifyRuntimePoseComparisonAsync(root);
+        await VerifyRuntimePoseTransferAsync(root);
         await VerifyGraphEditorAsync(root);
         await VerifyGraphNodeNotesAsync(root);
         await VerifyGraphFunctionsAsync(root);
