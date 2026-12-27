@@ -230,8 +230,14 @@ public partial class MainWindow
         if (_currentScene is null || _dragEntityId.HasValue || _switching || _confirming || _saving ||
             SpriteAssetsList.SelectedItem is not SpriteAssetEntry entry ||
             _assetPreviewBitmap is null || !IsUsableSpriteAsset(entry.AssetPath)) return;
-        _placementAsset = entry.AssetPath;
-        _placementRegion = _assetRegion;
+        ArmSpritePlacement(entry.AssetPath, _assetRegion);
+    }
+
+    /// <summary>Arm the same canvas tool from either the sprite library or the project browser.</summary>
+    private void ArmSpritePlacement(string path, TileSourceRect? region)
+    {
+        _placementAsset = path;
+        _placementRegion = region;
         SpritePlacementHint.IsVisible = true;
         SpritePlacementMessage.Text = EditorLocalization.Get("SpritePlacementHint");
         PlaceSpriteButton.Content = EditorLocalization.Get("CancelSpritePlacement");
@@ -330,9 +336,9 @@ public partial class MainWindow
         RememberScene();
         _currentScene = _currentScene with { Entities = _currentScene.Entities.Append(entity).ToArray() };
         RefreshHierarchy(entity.Id);
-        if (repeat && SpriteAssetsList.SelectedItem is SpriteAssetEntry selected && selected.AssetPath == path)
+        if (repeat)
         {
-            OnPlaceSpriteClick(this, new RoutedEventArgs());
+            ArmSpritePlacement(path, region);
             UpdatePlacementGhost(point, snap);
         }
         else SetStatus(EditorLocalization.Get("SpritePlacementDone"));

@@ -11,7 +11,7 @@ using Avalonia.VisualTree;
 namespace ProjectForge.Editor;
 
 /// <summary>Only transient UI state travels between the bottom panel and a separate window.</summary>
-internal sealed record ResourceViewState(ProjectResourceKind? Kind, string Query, bool Starred, string? Path);
+internal sealed record ResourceViewState(ProjectResourceKind? Kind, string Query, bool Starred, bool SceneOnly, string? Path);
 
 /// <summary>One metadata browser shared by the dock, modal picker and floating window.</summary>
 internal sealed class ResourceBrowserView : UserControl
@@ -41,6 +41,9 @@ internal sealed class ResourceBrowserView : UserControl
     private static string Label(ProjectResourceKind kind) => EditorLocalization.Get("ResourceKind" + kind);
 
     private readonly ResourceFavorites _favorites;
+    private readonly CheckBox _sceneOnly = new() { Name = "ResourceSceneOnly" };
+    private ForgeSceneManifest? _sourceScene;
+    private readonly Dictionary<string, int> _usage = new(StringComparer.Ordinal);
     private readonly CheckBox _starred = new() { Name = "ResourceStarred" };
     private readonly Button _star = new() { Name = "ResourceStar" };
     private readonly Button _place = new() { Name = "ResourcePlace", IsVisible = false };
@@ -55,7 +58,7 @@ internal sealed class ResourceBrowserView : UserControl
     internal Image Preview => _image;
     internal ProjectResourceEntry? Selected => _closed || _busy ? null : _list.SelectedItem as ProjectResourceEntry;
     internal ResourceViewState State => new((_category.SelectedItem as Category)?.Kind,
-        _search.Text ?? "", _starred.IsChecked == true, _requestedPath ?? (_list.SelectedItem as ProjectResourceEntry)?.RelativePath);
+        _search.Text ?? "", _starred.IsChecked == true, _sceneOnly.IsChecked == true, _requestedPath ?? (_list.SelectedItem as ProjectResourceEntry)?.RelativePath);
 
     /// <summary>Build both presentations from the same inventory, filters and keyboard commands.</summary>
     internal ResourceBrowserView(Func<Task<ProjectResourceSnapshot>> load, Func<ProjectResourceEntry, Bitmap?> preview,
@@ -65,7 +68,7 @@ internal sealed class ResourceBrowserView : UserControl
         string T(string key) => EditorLocalization.Get(key);
         var root = new Grid { Margin = new Thickness(compact ? 0 : 12),
             RowDefinitions = new("Auto,Auto,*,Auto"), RowSpacing = compact ? 3 : 8 };
-        var filters = new Grid { ColumnDefinitions = new("Auto,*,Auto,Auto"), ColumnSpacing = 6 };
+        var filters = new Grid { ColumnDefinitions = new("Auto,*,Auto,Auto,Auto"), ColumnSpacing = 6 };
         var categories = new[] { new Category(null, T("ResourceKindAll")) }.Concat(
             Enum.GetValues<ProjectResourceKind>().Select(kind => new Category(kind, Label(kind)))).ToArray();
         _category.ItemsSource = categories;
@@ -74,6 +77,9 @@ internal sealed class ResourceBrowserView : UserControl
         _search.Text = initial?.Query ?? "";
         _starred.IsChecked = initial?.Starred ?? false;
         _starred.Content = T("DockFavorites");
+        _sceneOnly.Content = T("DockSceneOnly");
+        _sceneOnly.IsChecked = initial?.SceneOnly ?? false;
+        Describe(_sceneOnly, T("DockSceneHelp"));
         _requestedPath = initial?.Path;
         _refresh.FontSize = 17;
         Describe(_refresh, T("DockRefresh"));
@@ -83,13 +89,16 @@ internal sealed class ResourceBrowserView : UserControl
         filters.Children.Add(_category);
         Grid.SetColumn(_search, 1); filters.Children.Add(_search);
         Grid.SetColumn(_starred, 2); filters.Children.Add(_starred);
-        Grid.SetColumn(_refresh, 3); filters.Children.Add(_refresh);
+        Grid.SetColumn(_sceneOnly, 3); filters.Children.Add(_sceneOnly);
+        Grid.SetColumn(_refresh, 4); filters.Children.Add(_refresh);
         root.Children.Add(filters); Grid.SetRow(_count, 1); root.Children.Add(_count);
         var body = new Grid { ColumnDefinitions = new(compact ? "*,306" : "*,245"), ColumnSpacing = 10 };
         _list.ItemTemplate = new FuncDataTemplate<ProjectResourceEntry>((entry, _) =>
         {
             if (entry is null) return new TextBlock();
             var label = (_favorites.Contains(entry) ? "★  " : "") + Label(entry.Kind) + "  ·  " + entry.Name;
+            if (_sceneOnly.IsChecked == true && _usage.TryGetValue(entry.RelativePath, out int used))
+                label = "×" + used + "   " + label;
             var row = new StackPanel { Spacing = 2 };
             row.Children.Add(new TextBlock { Text = label, TextTrimming = TextTrimming.CharacterEllipsis });
             if (!compact) row.Children.Add(new TextBlock { Text = entry.RelativePath, FontSize = 11,
@@ -143,6 +152,7 @@ internal sealed class ResourceBrowserView : UserControl
             Grid.SetRow(footer, 3); root.Children.Add(footer);
         }
         Content = root;
+        _sceneOnly.IsCheckedChanged += (_, _) => IndexScene();
         _starred.IsCheckedChanged += (_, _) => ApplyFilter();
         _star.Click += (_, _) => ToggleFavorite();
         _place.Click += (_, _) => Place();
@@ -191,6 +201,30 @@ internal sealed class ResourceBrowserView : UserControl
         ClearPreview();
     }
 
+    /// <summary>Skip ordinary selection changes and rebuild the optional filter only for a new scene snapshot.</summary>
+    internal void UpdateScene(ForgeSceneManifest? scene)
+    {
+        if (_closed || ReferenceEquals(_sourceScene, scene)) return;
+        _sourceScene = scene;
+        if (_sceneOnly.IsChecked == true) IndexScene();
+    }
+
+    /// <summary>Count direct base sprites and material identities once per revision, never per search keystroke.</summary>
+    private void IndexScene()
+    {
+        _usage.Clear();
+        if (_sceneOnly.IsChecked == true && _sourceScene is { } scene)
+        {
+            void Count(string key) => _usage[key] = _usage.GetValueOrDefault(key) + 1;
+            foreach (var entity in scene.Entities)
+            {
+                if (ForgeSceneSprite2D.ReadAssetPath(entity) is { } sprite) Count(sprite);
+                if (SceneMaterials.Read(entity) is Guid material) Count(ProjectResourceCatalog.MaterialKey(material));
+            }
+        }
+        if (_snapshot.Entries.Length > 0) ApplyFilter();
+    }
+
     /// <summary>Save a bookmark without affecting either the project or the selected entry's identity.</summary>
     private void ToggleFavorite()
     {
@@ -210,6 +244,7 @@ internal sealed class ResourceBrowserView : UserControl
         _category.SelectedItem = _category.Items.OfType<Category>().First(item => item.Kind == kind);
         _search.Text = "";
         _starred.IsChecked = false;
+        _sceneOnly.IsChecked = false;
         _requestedPath = path;
         if (!_busy) await RefreshAsync();
     }
@@ -237,6 +272,7 @@ internal sealed class ResourceBrowserView : UserControl
         var selected = _list.SelectedItem as ProjectResourceEntry;
         var matches = ProjectResourceCatalog.Filter(_snapshot.Entries, (_category.SelectedItem as Category)?.Kind, _search.Text);
         if (_starred.IsChecked == true) matches = matches.Where(_favorites.Contains).ToArray();
+        if (_sceneOnly.IsChecked == true) matches = matches.Where(e => _usage.ContainsKey(e.RelativePath)).ToArray();
         string? target = _busy ? null : _requestedPath;
         _filtering = true;
         try

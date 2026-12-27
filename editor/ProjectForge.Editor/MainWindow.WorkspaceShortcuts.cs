@@ -104,6 +104,8 @@ public partial class MainWindow
         var b = _workspaceShortcuts.Bindings;
         if (chord == b.PreviousSelection) NavigateSelection(-1);
         else if (chord == b.NextSelection) NavigateSelection(1);
+        else if (chord == b.ResourceDock) OnToggleResourceDock(this, new RoutedEventArgs());
+        else if (chord == b.LocateResource) OnLocateResource(this, new RoutedEventArgs());
         else if (e.KeyModifiers != KeyModifiers.Alt || !HandleWorkspaceShortcut(e)) return;
         e.Handled = true;
     }

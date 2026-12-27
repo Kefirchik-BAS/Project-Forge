@@ -147,16 +147,14 @@ public partial class MainWindow
     {
         if (!CanUseResources() || _isPanning || _brushStroke is not null || _currentScene is null ||
             entry.Kind != ProjectResourceKind.Sprite || _currentProject is not { } project) return false;
-        if (ProjectResourceCatalog.IsAvailable(Path.GetDirectoryName(project.ProjectFilePath)!, entry))
+        // The catalog already has the selected preview. Do not enumerate, refilter or change the sprite library.
+        if (_resourceDock is { } view && view.Selected == entry && view.Preview.Source is not null &&
+            ProjectResourceCatalog.IsAvailable(Path.GetDirectoryName(project.ProjectFilePath)!, entry) &&
+            IsUsableSpriteAsset(entry.RelativePath))
         {
-            RefreshSpriteAssets(entry.RelativePath);
-            if (SpriteAssetsList.SelectedItem is SpriteAssetEntry selected && selected.AssetPath == entry.RelativePath &&
-                _assetPreviewBitmap is not null)
-            {
-                SetLibraryRegion(null);
-                OnPlaceSpriteClick(this, new RoutedEventArgs());
-                return _placementAsset == entry.RelativePath;
-            }
+            CancelSpritePlacement();
+            ArmSpritePlacement(entry.RelativePath, null);
+            return true;
         }
         SetStatus(EditorLocalization.Get("ResourceUnavailable"));
         return false;
@@ -167,11 +165,18 @@ public partial class MainWindow
     {
         if (_dockPointer is not null || _resourceDock is not { Selected: { Kind: ProjectResourceKind.Sprite } sprite } view ||
             sender != view.Preview || !e.GetCurrentPoint(view.Preview).Properties.IsLeftButtonPressed ||
-            !ArmResourceSprite(sprite)) return;
+            !BeginResourceDrag(sprite)) return;
         _dockPointer = e.Pointer;
-        _dockDragPath = sprite.RelativePath;
         e.Pointer.Capture(view.Preview);
         e.Handled = true;
+    }
+
+    /// <summary>Remember the exact sprite selected at press time independently of subsequent filters.</summary>
+    private bool BeginResourceDrag(ProjectResourceEntry sprite)
+    {
+        if (!ArmResourceSprite(sprite)) return false;
+        _dockDragPath = sprite.RelativePath;
+        return true;
     }
 
     /// <summary>Reject releases outside the viewport or following a selection, project or tool change.</summary>
@@ -196,26 +201,30 @@ public partial class MainWindow
     {
         if (_dockPointer != e.Pointer || e.InitialPressMouseButton != MouseButton.Left) return;
         var point = e.GetPosition(SceneCanvas);
+        FinishResourceDrop(point, e.KeyModifiers.HasFlag(KeyModifiers.Shift));
+        e.Handled = true;
+    }
+
+    /// <summary>Complete or cancel a preview drag, always releasing the captured pointer.</summary>
+    private void FinishResourceDrop(Point point, bool shift)
+    {
         try
         {
-            if (ValidResourceDrop(point))
-            {
-                TryPlaceSprite(point, _snapAlways || e.KeyModifiers.HasFlag(KeyModifiers.Shift));
-                SceneCanvas.Focus();
-            }
+            if (!ValidResourceDrop(point)) return;
+            TryPlaceSprite(point, _snapAlways || shift);
+            SceneCanvas.Focus();
         }
         finally { EndResourceDrag(); }
-        e.Handled = true;
     }
 
     /// <summary>Disarm on Escape, capture loss or host disposal without disturbing a different active tool.</summary>
     private void EndResourceDrag()
     {
         var pointer = _dockPointer;
-        if (pointer is null) return;
+        if (_dockDragPath is null) return;
         _dockPointer = null;
         if (_placementAsset == _dockDragPath && !_brushMode && !_stampMode) CancelSpritePlacement();
         _dockDragPath = null;
-        if (pointer.Captured == _resourceDock?.Preview) pointer.Capture(null);
+        if (pointer is not null && pointer.Captured == _resourceDock?.Preview) pointer.Capture(null);
     }
 }

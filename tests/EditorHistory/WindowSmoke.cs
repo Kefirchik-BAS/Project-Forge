@@ -15129,17 +15129,35 @@ public partial class MainWindow
             place.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if (_placementAsset != asset || _placementRegion.HasValue || !ReferenceEquals(scene, _currentScene))
                 throw new Exception("Resource dock staged placement");
+            CancelSpritePlacement();
             var point = new Point(SceneCanvas.Bounds.Width / 2, SceneCanvas.Bounds.Height / 2);
-            if (!TryPlaceSprite(point, true) || _currentScene!.Entities.Length != scene.Entities.Length + 1)
+            if (!BeginResourceDrag(attached.Selected!)) throw new Exception("Could not begin preview drag");
+            FinishResourceDrop(new Point(-1, point.Y), false);
+            if (_placementAsset is not null || !ReferenceEquals(scene, _currentScene))
+                throw new Exception("Outside drop changed scene or stayed armed");
+            if (!BeginResourceDrag(attached.Selected!)) throw new Exception("Could not restart preview drag");
+            UpdatePlacementGhost(point, true);
+            FinishResourceDrop(point, true);
+            if (_currentScene!.Entities.Length != scene.Entities.Length + 1 || _ghost is not null || _placementAsset is not null)
                 throw new Exception("Resource dock placement");
             Guid placed = _currentScene.Entities[^1].Id;
             OnLocateResource(this, new RoutedEventArgs());
             await Until(() => attached.Selected?.RelativePath == asset && !attached.State.Starred, "reverse lookup");
+            var sceneOnly = attached.GetLogicalDescendants().OfType<CheckBox>().Single(c => c.Name == "ResourceSceneOnly");
+            sceneOnly.IsChecked = true;
+            if (attached.Selected?.RelativePath != asset || !attached.State.SceneOnly)
+                throw new Exception("In-scene filter lost a placed sprite");
+            await Task.Delay(60);
+            CaptureEditorView("resource-dock");
             RefreshHierarchy();
             SelectResourceUsers(attached.Selected!);
             if (!SelectedIds().Contains(placed)) throw new Exception("Resource dock scene users");
             MoveHistory(false);
             if (!ReferenceEquals(scene, _currentScene)) throw new Exception("Resource placement must undo in one step");
+            if (scene.Entities.All(entity => ForgeSceneSprite2D.ReadAssetPath(entity) != asset) && attached.Selected is not null)
+                throw new Exception("Resource use remained after undo");
+            sceneOnly.IsChecked = false;
+            await attached.LocateAsync(ProjectResourceKind.Sprite, asset);
             if (chosen is Guid id) RefreshHierarchy(id);
             OnFocusSceneClick(this, new RoutedEventArgs());
             if (OutputGrip.IsVisible || _resourceDock is not null || attached.Preview.Source is not null)

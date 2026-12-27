@@ -1044,6 +1044,8 @@ internal static class EditorLocalization
             ["DockFavoritesTip"] = ("Показывать только избранные ресурсы проекта на этом компьютере", "Show only this project's local favorites"),
             ["DockFavoriteLimit"] = ("Лимит избранного достигнут. Уберите один из 128 ресурсов.", "Remove one of the 128 favorites to make room."),
             ["DockFavoriteSession"] = ("Избранное доступно до закрытия проекта. Запись настроек не удалась.", "Could not save preferences. Favorites are available until the project closes."),
+            ["DockSceneOnly"] = ("В сцене", "In scene"),
+            ["DockSceneHelp"] = ("Основные спрайты и материалы текущей сцены. Число слева показывает, сколько объектов используют ресурс.", "Base sprites and materials in the current scene. Counts show the number of objects using each resource."),
             ["DockStar"] = ("Добавить в избранное", "Add to favorites"),
             ["DockUnstar"] = ("Убрать из избранного", "Remove from favorites"),
             ["DockPlace"] = ("Поставить", "Place"),

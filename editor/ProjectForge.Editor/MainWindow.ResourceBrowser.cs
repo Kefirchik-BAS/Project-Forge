@@ -125,8 +125,10 @@ public partial class MainWindow
             });
         }
         var favorites = _resourceFavorites ??= ResourceFavorites.ForProject(project.ProjectId);
-        return new ResourceBrowserView(Load, e => resolve() is not null && ProjectResourceCatalog.IsAvailable(root, e)
+        var view = new ResourceBrowserView(Load, e => resolve() is not null && ProjectResourceCatalog.IsAvailable(root, e)
             ? LoadSpriteBitmap(e.RelativePath) : null, CanOpen, favorites, compact, floating, state);
+        view.UpdateScene(_currentScene);
+        return view;
     }
 
     /// <summary>Make the chosen specialized list visible without changing authored scene content.</summary>

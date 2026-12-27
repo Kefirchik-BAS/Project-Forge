@@ -1167,6 +1167,8 @@ public partial class MainWindow : Window
         finally { _refreshingHierarchy = false; }
 
         ApplySelectedEntities(selected);
+        _resourceDock?.UpdateScene(_currentScene);
+        _floatingResourceBrowser?.Browser.UpdateScene(_currentScene);
         if (_currentScene is not null)
             SceneTitleText.Text = EditorLocalization.Format("SceneTitleWithCount", _currentScene.Name, all.Length);
         RenderScene();
