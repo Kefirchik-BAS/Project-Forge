@@ -12610,7 +12610,16 @@ public partial class MainWindow
                     assigned=catalog.OwnedWindows.OfType<MechanicOverviewWindow>().Single(w=>w.IsVisible);
                     Click(assigned.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="MechanicOverviewNavigate"&&Equals(b.Tag,"Portal")));
                 }
-                else Control<TextBox>(catalog,"MechanicSearch").Text="Portal";
+                else
+                {
+                    Control<TextBox>(catalog,"MechanicSearch").Text="Portal";
+                    var results=Control<ListBox>(catalog,"MechanicList");
+                    // The generic search legitimately finds both the native portal and key-gated portal.
+                    // Select by stable identity, exactly as a user selects the desired result.
+                    await Until(()=>results.Items.OfType<MechanicPreset>().Any(p=>p.Id=="Portal")&&
+                        results.Items.OfType<MechanicPreset>().Any(p=>p.Id=="LockedPortal"),"Portal search results missing");
+                    results.SelectedItem=results.Items.OfType<MechanicPreset>().Single(p=>p.Id=="Portal");
+                }
                 await Until(()=>(Control<ListBox>(catalog,"MechanicList").SelectedItem as MechanicPreset)?.Id=="Portal","Portal preset missing");
                 var choice=Control<Button>(catalog,"MechanicApply");var consent=Control<CheckBox>(catalog,"MechanicReplacementConfirm");
                 if(confirm)
