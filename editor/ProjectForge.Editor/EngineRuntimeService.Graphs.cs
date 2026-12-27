@@ -445,6 +445,9 @@ internal sealed partial class EngineRuntimeService : IGraphTileRouteReader, IGra
             if (GameEnded || PendingScene is not null) break;
             switch (command.Kind)
             {
+                case GraphGameCommandKind.SendBehaviourInt:
+                    ApplyBehaviourSignal(command);
+                    break;
                 case GraphGameCommandKind.PlayMaterialAudio:
                 case GraphGameCommandKind.PlayAudio:
                 case GraphGameCommandKind.StopAudio:

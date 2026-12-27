@@ -754,6 +754,23 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
         return !entry.Faulted;
     }
 
+    /// <summary>Send one integer to an exact live, enabled, opted-in trusted binding on the owning thread.
+    /// The caller validates the authored signal catalogue. Exceptions quarantine only this binding.</summary>
+    public bool TrySendGraphIntSignal(Guid binding,string signal,int value)
+    {
+        VerifyAccess();
+        if (signal is not {Length:>0 and <=48}||signal.Any(c=>!char.IsLetterOrDigit(c)&&c is not ('_' or '-' or '.'))||
+            Find(binding) is not { } entry||!entry.Enabled||entry.Faulted||
+            entry.Behaviour is not IGraphIntSignalReceiver receiver) return false;
+        if(!entry.Behaviour.Entity.IsValid){DestroyEntry(entry);return false;}
+        bool accepted=false;
+        if(!Invoke(entry,"OnGraphIntSignal",()=>accepted=receiver.ReceiveGraphIntSignal(signal,value)))
+        {
+            DisableEntry(entry);return false;
+        }
+        return accepted;
+    }
+
     /// <summary>Destroys the binding once, without destroying its entity.</summary>
     public bool Destroy(Guid binding)
     {

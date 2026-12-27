@@ -2079,5 +2079,24 @@ internal static class VisualLogicSmoke
             .Instantiate(session:session).Start(),"GRAPH_SESSION_LIMIT");
         if(session.Read("Экспедиция.Счёт")!=78||session.Count!=GraphSessionState.MaxKeys)throw new Exception("Full session update or rollback");
 
+        var signalTarget=Guid.NewGuid();
+        GraphNode Signal(string name,int value)=>Node(GraphNodeTypes.SendBehaviourInt,("entity_id",signalTarget),
+            ("signal",name),("value",value));
+        var directSignal=Signal(GraphNodeTypes.RotationSetAngleSignal,-425);
+        var signalGraph=GraphCompiler.Compile(DirectChain(directSignal),sceneEntities:new HashSet<Guid>{signalTarget},
+            behaviourSignals:new HashSet<Guid>{signalTarget});
+        var signalCommand=signalGraph.Instantiate().Start().Commands.Single();
+        if(signalCommand.Kind!=GraphGameCommandKind.SendBehaviourInt||signalCommand.EntityId!=signalTarget||
+            signalCommand.Value!=-425||signalCommand.BehaviourSignal!=GraphNodeTypes.RotationSetAngleSignal)
+            throw new Exception("Typed C# graph signal lost arguments");
+        var variableSignal=Node(GraphNodeTypes.SendBehaviourInt,("entity_id",signalTarget),
+            ("signal",GraphNodeTypes.RotationSetAngleSignal),("operand_variable_id",variable));
+        signalCommand=GraphCompiler.Compile(DirectChain(directVariableSet,variableSignal)).Instantiate().Start().Commands.Single();
+        if(signalCommand.Value!=30)throw new Exception("C# signal operand did not read event transaction");
+        Reject(()=>signalGraph.Instantiate(maxSteps:2).Start(),"GRAPH_BUDGET");
+        Reject(()=>GraphCompiler.Compile(DirectChain(directSignal),behaviourSignals:new HashSet<Guid>()),"GRAPH_REFERENCE");
+        Reject(()=>GraphCompiler.Compile(DirectChain(Signal("System.Reflection",0))),"GRAPH_TYPE");
+
+
     }
 }

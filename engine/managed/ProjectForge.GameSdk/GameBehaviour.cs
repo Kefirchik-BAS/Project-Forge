@@ -1,5 +1,13 @@
 namespace ProjectForge.GameSdk;
 
+/// <summary>Explicit opt-in endpoint for a typed integer signal from a committed visual graph event.
+/// Only the owning host may invoke an already bound trusted behaviour; no reflection or source loading.</summary>
+public interface IGraphIntSignalReceiver
+{
+    /// <summary>Handle an allowlisted signal; return false for unsupported or unavailable action.</summary>
+    bool ReceiveGraphIntSignal(string signal,int value);
+}
+
 /// <summary>Base class for a single entity-bound game behaviour. Override only needed callbacks.</summary>
 public abstract class GameBehaviour
 {

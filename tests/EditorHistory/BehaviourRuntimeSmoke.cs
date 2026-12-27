@@ -946,6 +946,12 @@ internal static class BehaviourRuntimeSmoke
             throw new Exception("Disposed or separate world session routing");
     }
 
+    /// <summary>Opt-in receiver that proves callback failures are quarantined independently.</summary>
+    private sealed class FaultSignalProbe : GameBehaviour, IGraphIntSignalReceiver
+    {
+        public bool ReceiveGraphIntSignal(string signal,int value)=>throw new InvalidOperationException("test signal");
+    }
+
     /// <summary>Trusted session-driven rotation handles commands, feedback, saturation, and disabled entities.</summary>
     private static void VerifySessionRotation()
     {
@@ -954,7 +960,13 @@ internal static class BehaviourRuntimeSmoke
         var rotor=new SessionRotateDecoration("Speed","Angle");Guid binding=runtime.Attach(id,1,rotor);
         if(!world.Session.TryRead("Angle",out int start)||start!=0||world.Session.Count!=1)
             throw new Exception("Session rotation initial angle");
-        var pose=rotor.Entity.Get<Transform2D>();world.Session.TryWrite("Speed",90);
+        var pose=rotor.Entity.Get<Transform2D>();
+        if(!runtime.TrySendGraphIntSignal(binding,"rotation.set_angle",725)||world.Session.Read("Angle")!=5||
+            rotor.Entity.Get<Transform2D>()!=(pose with {RotationDegrees=5})||runtime.InspectBindings().Single().Started||
+            runtime.TrySendGraphIntSignal(binding,"rotation.unknown",1)||runtime.TrySendGraphIntSignal(binding,"invalid key",1)||
+            !runtime.TrySendGraphIntSignal(binding,"rotation.set_angle",0)||rotor.Entity.Get<Transform2D>()!=pose)
+            throw new Exception("C# signal before first tick or unsupported signal");
+        world.Session.TryWrite("Speed",90);
         runtime.FixedUpdate(.25f);
         if(Math.Abs(rotor.Entity.Get<Transform2D>().RotationDegrees-22.5)>1e-6||world.Session.Read("Angle")!=23)
             throw new Exception("Session rotation positive command");
@@ -967,9 +979,20 @@ internal static class BehaviourRuntimeSmoke
         world.Session.TryWrite("Speed",0);var paused=rotor.Entity.Get<Transform2D>();runtime.FixedUpdate(.25f);
         if(rotor.Entity.Get<Transform2D>()!=paused||world.Session.Read("Angle")!=90)
             throw new Exception("Session rotation stop");
-        runtime.SetEnabled(binding,false);world.Session.TryWrite("Speed",90);runtime.FixedUpdate(.25f);
+        runtime.SetEnabled(binding,false);
+        if(runtime.TrySendGraphIntSignal(binding,"rotation.set_angle",0))throw new Exception("Disabled receiver handled signal");
+        world.Session.TryWrite("Speed",90);runtime.FixedUpdate(.25f);
         if(rotor.Entity.Get<Transform2D>()!=paused||world.Session.Read("Angle")!=90||runtime.DrainDiagnostics().Length!=0)
             throw new Exception("Disabled rotation changed state");
+        var faultEntity=new EntityId(Guid.NewGuid());world.Generations[faultEntity]=1;
+        var faultId=runtime.Attach(faultEntity,1,new FaultSignalProbe());
+        if(runtime.TrySendGraphIntSignal(faultId,"rotation.set_angle",0)||
+            runtime.DrainDiagnostics().Single().Callback!="OnGraphIntSignal"||
+            runtime.SetEnabled(faultId,true)||runtime.TrySendGraphIntSignal(Guid.NewGuid(),"rotation.set_angle",0)||
+            !runtime.SetEnabled(binding,true)||!runtime.TrySendGraphIntSignal(binding,"rotation.set_angle",90))
+            throw new Exception("Signal exception isolation or missing binding");
+        world.Generations[id]=2;
+        if(runtime.TrySendGraphIntSignal(binding,"rotation.set_angle",0))throw new Exception("Stale receiver handled signal");
         foreach(var keys in new[]{("bad/key","Angle"),("Same","Same"),("Speed",""),(new string('x',49),"Angle")})
         {
             try{_ = new SessionRotateDecoration(keys.Item1,keys.Item2);throw new Exception("Invalid rotation keys accepted");}

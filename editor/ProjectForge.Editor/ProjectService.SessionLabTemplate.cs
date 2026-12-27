@@ -22,12 +22,13 @@ public sealed partial class ProjectService
         HudText Text(string key,double x,double y,double width,double font,string color)=>new()
         {Id=Guid.NewGuid(),Text=L(key),Anchor=HudAnchor.TopLeft,OffsetX=x,OffsetY=y,Width=width,Height=42,FontSize=font,Color=color};
         HudButton Button(string key,double x,string color)=>new()
-        {Id=Guid.NewGuid(),Text=L(key),Anchor=HudAnchor.BottomLeft,OffsetX=x,OffsetY=24,Width=245,Height=50,FontSize=21,Color="#FFFFFF",Background=color};
+        {Id=Guid.NewGuid(),Text=L(key),Anchor=HudAnchor.BottomLeft,OffsetX=x,OffsetY=24,Width=190,Height=50,FontSize=21,Color="#FFFFFF",Background=color};
         var forward=Button("SessionLabClockwise",24,"#256E6A");
-        var backward=Button("SessionLabCounterclockwise",284,"#805B2C");
-        var stop=Button("SessionLabStop",544,"#456888");
-        scene=SceneHud.Write(scene,new HudDocument {Version=1,Texts=[],Buttons=[forward,backward,stop]});
-        var graph=SceneGraphDraft.Create(scene.Name,[],sceneButtons:GraphButtons(scene));
+        var backward=Button("SessionLabCounterclockwise",224,"#805B2C");
+        var stop=Button("SessionLabStop",424,"#456888");
+        var reset=Button("SessionLabResetAngle",624,"#695B89");
+        scene=SceneHud.Write(scene,new HudDocument {Version=1,Texts=[],Buttons=[forward,backward,stop,reset]});
+        var graph=SceneGraphDraft.Create(scene.Name,[],sceneEntities:GraphEntities(scene),sceneButtons:GraphButtons(scene),behaviourSignals:GraphBehaviourSignals(scene));
         var angle=graph.AddVariable("MeasuredAngle",0);
         Guid Node(string type,double x,double y,string text="",Guid? target=null,int value=0)
         {
@@ -42,9 +43,10 @@ public sealed partial class ProjectService
         var message=graph.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Message).Id;
         graph.SetProperties(message,L("SessionLabHint"),null,0);
         var initial=Node(GraphNodeTypes.CommandSessionInt,280,40,speedKey,value:90);
-        graph.Move(message,560,40);
-        graph.Move(graph.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.End).Id,840,40);
-        Link(start,initial,message);
+        var initialAngle=Node(GraphNodeTypes.SendBehaviourInt,560,40,target:rotor.Id,value:0);
+        graph.Move(message,840,40);
+        graph.Move(graph.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.End).Id,1120,40);
+        Link(start,initial,initialAngle,message);
         void Command(HudButton button,string key,int value,double y)
         {
             var set=Node(GraphNodeTypes.CommandSessionInt,300,y+80,speedKey,value:value);
@@ -53,9 +55,13 @@ public sealed partial class ProjectService
             Link(set,Node(GraphNodeTypes.End,580,y+80));
         }
         Command(forward,"1",90,280);Command(backward,"2",-90,630);Command(stop,"3",0,980);
-        var timer=Node(GraphNodeTypes.Timer,20,1330,value:1);
-        Link(timer,Node(GraphNodeTypes.LoadSessionInt,300,1330,angleKey,angle),Node(GraphNodeTypes.End,580,1330));
-        scene=SceneHud.Write(scene,new HudDocument {Version=1,Buttons=[forward,backward,stop],Texts=[
+        var resetAngle=Node(GraphNodeTypes.SendBehaviourInt,300,1410,target:rotor.Id,value:0);
+        Link(Node(GraphNodeTypes.KeyDown,20,1330,"4"),resetAngle);
+        Link(Node(GraphNodeTypes.UiClick,20,1495,target:reset.Id),resetAngle);
+        Link(resetAngle,Node(GraphNodeTypes.End,580,1410));
+        var timer=Node(GraphNodeTypes.Timer,20,1680,value:1);
+        Link(timer,Node(GraphNodeTypes.LoadSessionInt,300,1680,angleKey,angle),Node(GraphNodeTypes.End,580,1680));
+        scene=SceneHud.Write(scene,new HudDocument {Version=1,Buttons=[forward,backward,stop,reset],Texts=[
             Text("TemplateSessionLab",24,16,650,28,"#85F4DB"),
             Text("SessionLabSpeed",24,68,580,23,"#FFD58D") with
                 {Binding=new HudBinding{Source=HudValueSource.SessionInt,SessionKey=speedKey}},
