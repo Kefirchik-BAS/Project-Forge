@@ -256,6 +256,7 @@ public static class GraphNodeTypes
     public static bool ValidRotation2D(int degrees) => degrees is >= -360 and <= 360;
     public const string ControlAnimation = "forge.animation.control";
     public const string SelectAnimation = "forge.animation.select_clip";
+    public const string BranchAnimationClip = "forge.animation.branch_active_clip";
 
     /// <summary>Maps the stable authored action to its bounded runtime command value.</summary>
     public static bool TryAnimationAction(string? action, out GraphAnimationAction parsed)
@@ -309,14 +310,14 @@ public static class GraphNodeTypes
         {
             Start or TriggerEnter or TriggerExit or ContactEnter or ContactExit or ContactEnter3D or ContactExit3D or SensorEnter3D or SensorExit3D or SensorEnter or SensorExit or Timer or KeyDown or KeyUp or UiClick or MovementStart or MovementStop or AnimationCompleted or AnimationMarker => [Output("out")],
             Message or MessageInt or ClearMessage or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or PlayerSpeed or ApplyImpulse2D or SetVelocity2D or SetAngularVelocity2D or ApplyAngularImpulse2D or BreakJoint2D or CreateJoint2D or Win or Lose or ChangeScene or SetVisible or SetOpacity or SetMirror or SetTint or SetColor3D or SetVisible3D or SetVelocity3D or SetAngularVelocity3D or ApplyImpulse3D or ApplyAngularImpulse3D or ParticleBurst or SetLightIntensity or SetLightCone or SetLightRadius or SetLightColor or SetLightTint or SetAmbientLight or SetPosition2D or SetRotation2D or Translate2D or Rotate2D or SetScale2D or ReadTransform2D or ReadPosition3D or ReadPose3D or SetPosition3D or Translate3D or SetScale3D or SetRotation3D or Rotate3D or ReadLinearSpeed3D or ReadAngularSpeed3D or ReadSphereCount3D or ControlAnimation or SelectAnimation or SetHudVisible or StoreSessionInt or LoadSessionInt or ReadGameInt or PlayAudio or PlayMaterialAudio or StopAudio or SetAudioVolume or FollowCamera or ZoomCamera or ResetCamera => [Input(), Output("out")],
-            BranchIntGe or BranchIntGt or BranchIntLe or BranchIntLt or BranchIntEq or BranchIntNe or BranchRay2D or BranchRay3D or BranchLastContact3D or BranchPersistentContact3D or BranchSensorContact3D or BranchGround3D or BranchSphere3D or BranchArea2D or BranchJointLength2D or BranchBodySpeed2D or BranchLinearSpeed3D or BranchAngularSpeed3D => [Input(), Output("true"), Output("false")],
+            BranchAnimationClip or BranchIntGe or BranchIntGt or BranchIntLe or BranchIntLt or BranchIntEq or BranchIntNe or BranchRay2D or BranchRay3D or BranchLastContact3D or BranchPersistentContact3D or BranchSensorContact3D or BranchGround3D or BranchSphere3D or BranchArea2D or BranchJointLength2D or BranchBodySpeed2D or BranchLinearSpeed3D or BranchAngularSpeed3D => [Input(), Output("true"), Output("false")],
             End => [Input()],
             _ => throw new ArgumentOutOfRangeException(nameof(type))
         };
     }
 }
 
-internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible, StoreSessionInt, LoadSessionInt, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ReadGameInt, ControlAnimation, SelectAnimation, PlayerSpeed, ApplyImpulse2D, SetOpacity, SetLightIntensity, SetAmbientLight, BranchRay, BranchRay3D, BranchArea, BranchJointLength, BreakJoint, CreateJoint, SetVelocity2D, BranchBodySpeed, SetAngularVelocity2D, ApplyAngularImpulse2D, SetPosition2D, SetRotation2D, Translate2D, Rotate2D, SetScale2D, ReadTransform2D, SetMirror, ParticleBurst, SetTint, SetColor3D, SetVisible3D, SetVelocity3D, SetAngularVelocity3D, ApplyImpulse3D, ApplyAngularImpulse3D, BranchLinearSpeed3D, BranchAngularSpeed3D, ReadLinearSpeed3D, ReadAngularSpeed3D, BranchSphere3D, ReadSphereCount3D, BranchLastContact3D, BranchPersistentContact3D, BranchSensorContact3D, BranchGround3D, ReadPosition3D, ReadPose3D, SetPosition3D, Translate3D, SetScale3D, SetRotation3D, Rotate3D, SetLightCone, SetLightRadius, SetLightColor, SetLightTint, PlayMaterialAudio }
+internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible, StoreSessionInt, LoadSessionInt, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ReadGameInt, ControlAnimation, SelectAnimation, BranchAnimationClip, PlayerSpeed, ApplyImpulse2D, SetOpacity, SetLightIntensity, SetAmbientLight, BranchRay, BranchRay3D, BranchArea, BranchJointLength, BreakJoint, CreateJoint, SetVelocity2D, BranchBodySpeed, SetAngularVelocity2D, ApplyAngularImpulse2D, SetPosition2D, SetRotation2D, Translate2D, Rotate2D, SetScale2D, ReadTransform2D, SetMirror, ParticleBurst, SetTint, SetColor3D, SetVisible3D, SetVelocity3D, SetAngularVelocity3D, ApplyImpulse3D, ApplyAngularImpulse3D, BranchLinearSpeed3D, BranchAngularSpeed3D, ReadLinearSpeed3D, ReadAngularSpeed3D, BranchSphere3D, ReadSphereCount3D, BranchLastContact3D, BranchPersistentContact3D, BranchSensorContact3D, BranchGround3D, ReadPosition3D, ReadPose3D, SetPosition3D, Translate3D, SetScale3D, SetRotation3D, Rotate3D, SetLightCone, SetLightRadius, SetLightColor, SetLightTint, PlayMaterialAudio }
 internal readonly record struct Instruction(Guid Node, Op Code, int Next, int FalseNext, int Slot, int Value, string? Message, Guid Target = default, int OperandSlot = -1, bool LoopAudio = false, Guid SecondaryTarget = default, int SecondaryValue = 0, bool IncludeRaySensors = false, int AreaHalfWidth = 0, int AreaHalfHeight = 0, GraphJointCreation? JointCreation = null, int SecondaryOperandSlot = -1, int TertiaryValue = 0, int TertiaryOperandSlot = -1);
 internal readonly record struct TimerEntry(Guid Node, int Instruction, int IntervalTicks, bool Repeat);
 
@@ -594,6 +595,7 @@ public static class GraphCompiler
                 GraphNodeTypes.Rotate3D => Op.Rotate3D,
                 GraphNodeTypes.ControlAnimation => Op.ControlAnimation,
                 GraphNodeTypes.SelectAnimation => Op.SelectAnimation,
+                GraphNodeTypes.BranchAnimationClip => Op.BranchAnimationClip,
                 GraphNodeTypes.SetHudVisible => Op.SetHudVisible,
                 GraphNodeTypes.PlayAudio => Op.PlayAudio,
                 GraphNodeTypes.PlayMaterialAudio => Op.PlayMaterialAudio,
@@ -604,7 +606,7 @@ public static class GraphCompiler
                 GraphNodeTypes.ReadGameInt => Op.ReadGameInt,
                 _ => throw Error("GRAPH_NODE_TYPE", node.Id, "Unsupported node.")
             };
-            bool branch = GraphNodeTypes.IsBranch(node.NodeTypeId) || op is Op.BranchRay or Op.BranchRay3D or Op.BranchLastContact3D or Op.BranchPersistentContact3D or Op.BranchSensorContact3D or Op.BranchGround3D or Op.BranchSphere3D or Op.BranchArea or Op.BranchJointLength or Op.BranchBodySpeed or Op.BranchLinearSpeed3D or Op.BranchAngularSpeed3D;
+            bool branch = GraphNodeTypes.IsBranch(node.NodeTypeId) || op is Op.BranchAnimationClip or Op.BranchRay or Op.BranchRay3D or Op.BranchLastContact3D or Op.BranchPersistentContact3D or Op.BranchSensorContact3D or Op.BranchGround3D or Op.BranchSphere3D or Op.BranchArea or Op.BranchJointLength or Op.BranchBodySpeed or Op.BranchLinearSpeed3D or Op.BranchAngularSpeed3D;
             int next = op == Op.End ? -1 : Next(node, branch ? "true" : "out");
             int other = branch ? Next(node, "false") : -1;
             int slot = -1, value = 0, operandSlot = -1, secondaryValue = 0, areaHalfWidth = 0, areaHalfHeight = 0, secondaryOperandSlot = -1, tertiaryValue = 0, tertiaryOperandSlot = -1;
@@ -909,7 +911,7 @@ public static class GraphCompiler
                 if (value is < 15 or > 400)
                     throw Error("GRAPH_TYPE", node.Id, "Camera zoom must be between 15 and 400 percent.");
             }
-            else if (op == Op.SelectAnimation || node.NodeTypeId == GraphNodeTypes.AnimationCompleted)
+            else if (op is Op.SelectAnimation or Op.BranchAnimationClip || node.NodeTypeId == GraphNodeTypes.AnimationCompleted)
             {
                 Exact(node, "entity_id", "clip_id");
                 target = Identity(node, "entity_id");

@@ -4,6 +4,16 @@ using ProjectForge.VisualLogic;
 /// <summary>Portable compiler and runtime smoke without an editor window or native runtime.</summary>
 internal static class VisualLogicSmoke
 {
+    /// <summary>Animation state is explicit, never inferred from visible sprite or missing backend.</summary>
+    private sealed class AnimationReader(Guid expectedEntity,Guid active,bool available=true):IGraphAnimationReader
+    {
+        public bool TryReadActiveAnimation(Guid entity,out Guid clip)
+        {
+            clip=active;
+            return available&&entity==expectedEntity;
+        }
+    }
+
     /// <summary>Portable test adapter; a missing backend must not be interpreted as a miss.</summary>
     private sealed class AreaReader(bool available, bool overlap) : IGraphAreaReader
     {
@@ -889,6 +899,23 @@ internal static class VisualLogicSmoke
         Reject(() => GraphCompiler.Compile(selectionGraph with { Nodes = selectionGraph.Nodes.Select(n => n.Id == selectClip.Id
             ? selectClip with { Properties = new(selectClip.Properties) { ["entity_id"] = JsonSerializer.SerializeToElement(otherEntity) } } : n).ToArray() },
             animationClips: clipMap), "GRAPH_REFERENCE");
+
+        var activeClip=Node(GraphNodeTypes.BranchAnimationClip,("entity_id",visualId),("clip_id",clipId));
+        var activeGraph=selectionGraph with
+        {
+            Nodes=selectionGraph.Nodes.Append(activeClip).ToArray(),
+            Connections=selectionGraph.Connections.Where(edge=>edge.FromNodeId!=start.Id)
+                .Append(Connect(start,"out",activeClip)).Append(Connect(activeClip,"true",selectClip))
+                .Append(Connect(activeClip,"false",set)).ToArray()
+        };
+        var activeProgram=GraphCompiler.Compile(activeGraph,animationClips:clipMap);
+        GraphGameSnapshot ActiveState(Guid id,bool available=true)=>new(100,0,0){AnimationReader=new AnimationReader(visualId,id,available)};
+        if(activeProgram.Instantiate().Start(ActiveState(clipId)).Commands.Single().AnimationClipId!=clipId||
+            activeProgram.Instantiate().Start(ActiveState(Guid.NewGuid())).Commands.Length!=0)
+            throw new Exception("Active animation branch");
+        Reject(()=>activeProgram.Instantiate().Start(ActiveState(clipId,false)),"GRAPH_ANIMATION");
+        Reject(()=>activeProgram.Instantiate().Start(),"GRAPH_ANIMATION");
+        Reject(()=>GraphCompiler.Compile(activeGraph,animationClips:new Dictionary<Guid,IReadOnlySet<Guid>>()),"GRAPH_REFERENCE");
 
         var completed = Node(GraphNodeTypes.AnimationCompleted, ("entity_id", visualId), ("clip_id", clipId));
         var completionGraph = selectionGraph with

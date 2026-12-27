@@ -4817,6 +4817,78 @@ public partial class MainWindow
             throw new Exception("Motion-only marker reentry");
     }
 
+    /// <summary>Exercises the shipped animation lab through real fixed steps, HUD input and exported project data.</summary>
+    private async Task VerifyAnimationLabAsync(DirectoryInfo root)
+    {
+        string template=Path.GetFullPath("samples/2D-Demo");
+        var sourcePath=Path.Combine(template,"Scenes/Main.forgeScene");
+        byte[] source=File.ReadAllBytes(sourcePath);
+        var project=await _projectService.CreateFromTemplateAsync(root.FullName,"Animation lab",template,animationLab:true);
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        var actor=scene.Entities.Single();
+        var library=SceneAnimationLibrary.Read(actor)!;
+        var pulse=library.Clips.Single(c=>c.Id!=library.DefaultId);
+        if(pulse.NextId!=library.DefaultId||pulse.Clip.FramesPerSecond!=6||
+            !pulse.Clip.Holds!.SequenceEqual(new[]{2,3,1})||pulse.Clip.MarkerAt(1) is null)
+            throw new Exception("Animation lab content");
+        var hud=SceneHud.Read(scene);
+        var graph=await ProjectService.LoadSceneGraphAsync(project,scene)??throw new Exception("Missing lab graph");
+        Guid phase=graph.Document.Variables.Single(v=>v.Name==EditorLocalization.Get("AnimationLabPhase")).Id;
+        Guid marks=graph.Document.Variables.Single(v=>v.Name==EditorLocalization.Get("AnimationLabMarks")).Id;
+        Guid done=graph.Document.Variables.Single(v=>v.Name==EditorLocalization.Get("AnimationLabDone")).Id;
+        if(hud.Buttons.Length!=1||hud.Texts.Count(t=>t.Binding is not null)!=3||
+            TemplateAnimationLabOption.Content?.ToString()!=EditorLocalization.Get("TemplateAnimationLab"))
+            throw new Exception("Animation lab welcome or HUD");
+        void Run(EngineRuntimeService world)
+        {
+            world.SetPaused(true); world.SetPreviewFocus(true);
+            int Value(Guid id)=>world.InspectLogic()!.Variables.Single(v=>v.Id==id).Value;
+            void Check(int p,int m,int d)
+            {
+                if(Value(phase)!=p||Value(marks)!=m||Value(done)!=d)
+                    throw new Exception($"Animation lab values: {Value(phase)}/{Value(marks)}/{Value(done)}, expected {p}/{m}/{d}");
+            }
+            Check(0,0,0);
+            if(!world.SetGraphKey("P",true)) throw new Exception("Animation lab key rejected");
+            world.Step(); Check(1,0,0); world.SetGraphKey("P",false);
+            for(int i=1;i<19;i++) world.Step();
+            Check(1,0,0);
+            world.Step(); Check(2,1,0);
+            if(world.CaptureSnapshot().Single().SpriteAssetPath!=pulse.Clip.Frames[1])
+                throw new Exception("Animation lab peak sprite");
+            if(!world.QueueHudClick(hud.Buttons.Single().Id)) throw new Exception("Animation lab button rejected");
+            world.Step(); Check(2,1,0);
+            for(int i=21;i<59;i++) world.Step();
+            Check(2,1,0);
+            world.Step(); Check(0,1,1);
+            if(world.CaptureSnapshot().Single().SpriteAssetPath!=library.Default.Clip.Frames[0])
+                throw new Exception("Animation lab idle link");
+            world.Step(); Check(0,1,1);
+            if(!world.QueueHudClick(hud.Buttons.Single().Id)) throw new Exception("Animation lab second play rejected");
+            for(int i=0;i<60;i++) world.Step();
+            Check(0,2,2);
+        }
+        string dir=Path.GetDirectoryName(project.ProjectFilePath)!;
+        using(var world=EngineRuntimeService.StartScene(dir,scene.Entities,null,1,SceneMovementKeys.Default,
+            graph:graph.Compiled,hud:hud)) Run(world);
+        string runtime=Path.Combine(root.FullName,"AnimationLabRuntime");
+        Directory.CreateDirectory(Path.Combine(runtime,"Engine"));
+        Directory.CreateDirectory(Path.Combine(runtime,"Editor"));
+        File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");
+        File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");
+        File.WriteAllText(Path.Combine(runtime,"Engine/runtime-files.txt"),"");
+        File.WriteAllText(Path.Combine(runtime,"box2d.txt"),"fixture");
+        string exe=await ProjectService.ExportGameAsync(runtime,root.FullName,project,scene);
+        string data=Path.Combine(Path.GetDirectoryName(exe)!,"Data");
+        var exported=await _projectService.OpenAsync(Path.Combine(data,"Project.forgeproj"));
+        var exportedScene=await _projectService.LoadMainSceneAsync(exported);
+        var exportedGraph=await ProjectService.LoadSceneGraphAsync(exported,exportedScene)??throw new Exception("Export lab graph");
+        using(var world=EngineRuntimeService.StartScene(data,exportedScene.Entities,null,1,SceneMovementKeys.Default,
+            graph:exportedGraph.Compiled,hud:SceneHud.Read(exportedScene))) Run(world);
+        if(!source.SequenceEqual(File.ReadAllBytes(sourcePath))||!File.Exists(Path.Combine(dir,"README.md")))
+            throw new Exception("Animation lab modified the installed template");
+    }
+
     /// <summary>Creates and runs the localized decoration template without modifying the bundled robot demo.</summary>
     private async Task VerifyDecorExampleAsync(DirectoryInfo root)
     {
@@ -5813,6 +5885,7 @@ public partial class MainWindow
         await VerifyAnimationCompletionEventAsync(root);
         await VerifyAnimationMarkersAsync(root);
         await VerifyAnimationMarkerEventAsync(root);
+        await VerifyAnimationLabAsync(root);
         if (Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D") == "1")
         {
             var collect = await _projectService.OpenAsync(Path.GetFullPath("out/physics-examples/Box2D/../Collect/Project.forgeproj"));
