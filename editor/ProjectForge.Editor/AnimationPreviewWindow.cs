@@ -30,6 +30,10 @@ internal sealed class AnimationPreviewWindow : Window
     private readonly NumericUpDown _draftHold = new() { Name = "AnimationTimelineHold", Minimum = 1, Maximum = SceneSpriteAnimation.MaxHold,
         Increment = 1, FormatString = "0", Width = 90 };
     private int _holdIndex = -1;
+    private readonly TextBox _markerName = new() { Name = "AnimationTimelineMarkerName", MaxLength = AnimationFrameMarker.MaxName, Width = 210 };
+    private readonly Button _setMarker = new() { Name = "AnimationTimelineSetMarker" };
+    private readonly Button _removeMarker = new() { Name = "AnimationTimelineRemoveMarker" };
+    private int _markerIndex = -1;
     private readonly CheckBox _draftLoop = new() { Name = "AnimationTimelineLoop" };
     private readonly CheckBox _draftMotion = new() { Name = "AnimationTimelineMotionOnly" };
     private readonly CheckBox _draftPingPong = new() { Name = "AnimationTimelinePingPong" };
@@ -78,7 +82,7 @@ internal sealed class AnimationPreviewWindow : Window
             throw new ArgumentOutOfRangeException(nameof(editableFrameLimit));
         _editableFrameLimit = editableFrameLimit;
         _originalClip = clip;
-        _clip = editableFrameLimit.HasValue ? clip with { Frames = clip.Frames.ToArray(), Regions = clip.Regions?.ToArray(), Holds = clip.Holds?.ToArray() } : clip;
+        _clip = editableFrameLimit.HasValue ? clip with { Frames = clip.Frames.ToArray(), Regions = clip.Regions?.ToArray(), Holds = clip.Holds?.ToArray(), Markers = clip.Markers?.ToArray() } : clip;
         _cursor = new(_clip);
         if (initialFrame >= 0 && initialFrame < _clip.Frames.Length)
             _cursor.SeekSequenceIndex(FirstPositionForFrame(initialFrame));
@@ -99,8 +103,8 @@ internal sealed class AnimationPreviewWindow : Window
         }
         Title = EditorLocalization.Get(_editableFrameLimit.HasValue ? "AnimationTimelineEdit" : "AnimationPreview");
         Width = _editableFrameLimit.HasValue ? 760 : 680;
-        Height = _editableFrameLimit.HasValue ? 775 : 585;
-        MinWidth = 440; MinHeight = _editableFrameLimit.HasValue ? 620 : 425;
+        Height = _editableFrameLimit.HasValue ? 815 : 585;
+        MinWidth = 440; MinHeight = _editableFrameLimit.HasValue ? 655 : 425;
         if (OperatingSystem.IsWindows()) FontFamily = new FontFamily("Segoe UI");
         _play.Content = EditorLocalization.Get("AnimationPreviewPlay");
         _step.Content = EditorLocalization.Get("AnimationPreviewStep");
@@ -141,6 +145,14 @@ internal sealed class AnimationPreviewWindow : Window
                 _draftHold } });
             ToolTip.SetTip(_draftHold, EditorLocalization.Get("AnimationTimelineHoldHelp"));
             _draftHold.ValueChanged += (_, _) => ChangeDraftHold();
+            _setMarker.Content = EditorLocalization.Get("AnimationTimelineSetMarker");
+            _removeMarker.Content = EditorLocalization.Get("AnimationTimelineRemoveMarker");
+            _markerName.PlaceholderText = EditorLocalization.Get("AnimationTimelineMarkerName");
+            ToolTip.SetTip(_markerName, EditorLocalization.Get("AnimationTimelineMarkerHelp"));
+            bottom.Children.Add(new WrapPanel { Children = { _markerName, _setMarker, _removeMarker } });
+            _markerName.TextChanged += (_, _) => { if (!_syncingDraftSettings) RefreshMarkerButtons(); };
+            _setMarker.Click += (_, _) => ChangeDraftMarker(false);
+            _removeMarker.Click += (_, _) => ChangeDraftMarker(true);
             RefreshDraftSettings();
             _draftFps.ValueChanged += (_, _) => ChangeDraftPlayback();
             _draftLoop.IsCheckedChanged += (_, _) => ChangeDraftPlayback();
@@ -247,7 +259,8 @@ internal sealed class AnimationPreviewWindow : Window
                 ? SceneSpriteRegion.Image(bitmap, visual.Region) : null;
             _paintedVisual = visual;
         }
-        _frame.Text = visual.Label + (_image.Source is null ? " · " + EditorLocalization.Get("SpriteUnavailable") : "");
+        _frame.Text = visual.Label + (_image.Source is null ? " · " + EditorLocalization.Get("SpriteUnavailable") : "") +
+            (_clip.MarkerAt(_cursor.CurrentIndex) is {} marker ? " · ◆ " + marker.Name : "");
         // Repeated identical images still advance the position indicator; UI updates must never seek during playback.
         _syncing = true;
         try
@@ -282,9 +295,10 @@ internal sealed class AnimationPreviewWindow : Window
                 if (cell.Position < 0) continue;
                 int index = _cursor.FrameIndexAt(position);
                 cell.Label.Text = EditorLocalization.Format("AnimationPreviewThumbnailLabel", position + 1, index + 1) +
-                    (_clip.HoldAt(index) == 1 ? "" : $" ×{_clip.HoldAt(index)}");
+                    (_clip.HoldAt(index) == 1 ? "" : $" ×{_clip.HoldAt(index)}") +
+                    (_clip.MarkerAt(index) is not null ? " ◆" : "");
                 ToolTip.SetTip(cell.Button, EditorLocalization.Format("AnimationPreviewThumbnailTip", position + 1, index + 1,
-                    _clip.FrameAt(index).Label));
+                    _clip.FrameAt(index).Label) + (_clip.MarkerAt(index) is {} marker ? " · ◆ " + marker.Name : ""));
             }
         }
         // Never decode additional images on the 60 Hz preview timer. Labels remain usable even if an image exceeds the cache budget.
@@ -339,6 +353,13 @@ internal sealed class AnimationPreviewWindow : Window
         }
         // Editing a moving selection is ambiguous; pause or seek before changing the hold.
         _draftHold.IsEnabled = !_timer.IsEnabled;
+        if (_markerIndex != index)
+        {
+            _syncingDraftSettings = true;
+            try { _markerIndex = index; _markerName.Text = _clip.MarkerAt(index)?.Name ?? ""; }
+            finally { _syncingDraftSettings = false; }
+        }
+        RefreshMarkerButtons();
         _apply.IsEnabled = _draftChanged && ValidDraftRate() && ValidDraftHold();
     }
 
@@ -349,23 +370,27 @@ internal sealed class AnimationPreviewWindow : Window
         int index = _cursor.CurrentIndex, selected = index;
         var frames = _clip.VisualFrames.ToList();
         var holds = _clip.HoldValues().ToList();
+        var markers = _clip.MarkerValues().ToList();
         switch (action)
         {
             case DraftAction.Before when index > 0:
                 selected--; (frames[index], frames[selected]) = (frames[selected], frames[index]);
-                (holds[index], holds[selected]) = (holds[selected], holds[index]); break;
+                (holds[index], holds[selected]) = (holds[selected], holds[index]);
+                (markers[index], markers[selected]) = (markers[selected], markers[index]); break;
             case DraftAction.After when index < frames.Count - 1:
                 selected++; (frames[index], frames[selected]) = (frames[selected], frames[index]);
-                (holds[index], holds[selected]) = (holds[selected], holds[index]); break;
+                (holds[index], holds[selected]) = (holds[selected], holds[index]);
+                (markers[index], markers[selected]) = (markers[selected], markers[index]); break;
             case DraftAction.Duplicate when frames.Count < limit:
-                selected++; frames.Insert(selected, frames[index]); holds.Insert(selected, holds[index]); break;
+                selected++; frames.Insert(selected, frames[index]); holds.Insert(selected, holds[index]); markers.Insert(selected, null); break;
             case DraftAction.Remove when frames.Count > 1:
-                frames.RemoveAt(index); holds.RemoveAt(index); selected = Math.Min(index, frames.Count - 1); break;
+                frames.RemoveAt(index); holds.RemoveAt(index); markers.RemoveAt(index); selected = Math.Min(index, frames.Count - 1); break;
             default: return;
         }
         var regions = frames.Select(frame => frame.Region).ToArray();
         var changed = _clip with { Frames = frames.Select(frame => frame.Path).ToArray(), Regions = regions.Any(region => region.HasValue) ? regions : null,
-            Holds = SceneSpriteAnimation.NormalizeHolds(holds.ToArray()) };
+            Holds = SceneSpriteAnimation.NormalizeHolds(holds.ToArray()),
+            Markers = SceneSpriteAnimation.NormalizeMarkers(markers.ToArray()) };
         if (changed.SameAuthoredClip(_clip)) return;
         changed.Validate();
         _draftHistory.Record(new(_clip, index));
@@ -391,6 +416,34 @@ internal sealed class AnimationPreviewWindow : Window
         changed.Validate();
         _draftHistory.Record(new(_clip, index));
         RestoreDraft(new(changed, index));
+    }
+
+    /// <summary>Marker edits are explicit and only possible on a paused authored frame.</summary>
+    private void RefreshMarkerButtons()
+    {
+        if (!_editableFrameLimit.HasValue) return;
+        var marker = _clip.MarkerAt(_cursor.CurrentIndex);
+        string name = (_markerName.Text ?? "").Trim();
+        bool enabled = !_timer.IsEnabled;
+        _markerName.IsEnabled = enabled;
+        _setMarker.IsEnabled = enabled && AnimationFrameMarker.ValidName(name) && marker?.Name != name;
+        _removeMarker.IsEnabled = enabled && marker is not null;
+    }
+
+    /// <summary>Rename preserves identity; removing or creating is a local undoable snapshot. A duplicated frame has no marker.</summary>
+    private void ChangeDraftMarker(bool remove)
+    {
+        if (!_editableFrameLimit.HasValue || _timer.IsEnabled) return;
+        int index = _cursor.CurrentIndex;
+        var old = _clip.MarkerAt(index);
+        string name = (_markerName.Text ?? "").Trim();
+        if (remove ? old is null : !AnimationFrameMarker.ValidName(name) || old?.Name == name) return;
+        var markers = _clip.MarkerValues();
+        markers[index] = remove ? null : new(old?.Id ?? Guid.NewGuid(), name);
+        var changed = _clip with { Markers = SceneSpriteAnimation.NormalizeMarkers(markers) };
+        changed.Validate();
+        _draftHistory.Record(new(_clip,index));
+        RestoreDraft(new(changed,index));
     }
 
     /// <summary>Synchronize settings from an immutable private snapshot without recording UI-internal changes.</summary>
@@ -440,6 +493,7 @@ internal sealed class AnimationPreviewWindow : Window
         _cursor.SeekSequenceIndex(FirstPositionForFrame(state.AuthoredIndex));
         _draftChanged = !_clip.SameAuthoredClip(_originalClip);
         _holdIndex = -1;
+        _markerIndex = -1;
         RefreshDraftSettings();
         _thumbnailPage = -1;
         RefreshTimelineRange();
