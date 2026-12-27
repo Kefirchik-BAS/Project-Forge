@@ -10677,7 +10677,7 @@ public partial class MainWindow
             MechanicPreset.All.Single(p=>p.Id==route.PresetId).Unavailable(scene,npc,false,false)!="PresetRouteDisabled")
             throw new Exception("Route overview values missing");
         var portalRow=MechanicOverview.Describe(scene,portal).Single();
-        if(portalRow.Title!=EditorLocalization.Get("PresetOverviewTrigger")||portalRow.PresetId is not null||!portalRow.Detail.Contains(SceneBox2D.Read(portal)!.Value.TargetScene!.Value.ToString("D"))||
+        if(portalRow.Title!=EditorLocalization.Get("PresetOverviewTrigger")||portalRow.PresetId!="Portal"||!portalRow.Detail.Contains(SceneBox2D.Read(portal)!.Value.TargetScene!.Value.ToString("D"))||
             MechanicOverview.Describe(scene,empty).Length!=0||MechanicOverview.Describe(scene,damage).Single().PresetId!="Damage")
             throw new Exception("Portal or empty overview incorrect");
         await _projectService.SaveSceneAsync(project,scene);
@@ -10903,6 +10903,106 @@ public partial class MainWindow
             if(lockedCatalog.IsVisible)lockedCatalog.Close();
             await lockedTask; _fixedObjects.Remove(target.Id);
         }
+    }
+
+    /// <summary>Create and retarget a reusable portal without replacing its shape or choosing a destination implicitly.</summary>
+    private async Task VerifyPortalMechanicCatalogAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateAsync(root.FullName,"Portal mechanic");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        var first=await _projectService.CreateSceneAsync(project,"Same destination");
+        var second=await _projectService.CreateSceneAsync(project,"Another destination");
+        second=ProjectService.RenameScene(second,first.Name);await _projectService.SaveSceneAsync(project,second);
+        var original=new SceneBox2D(72,40,new string('1',256),OffsetX:5,OffsetY:8,Layer:3,CollidesWith:11);
+        var portal=SceneBox2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Portal body",Enabled=true},original);
+        scene=scene with { Entities=[portal] };
+        await _projectService.SaveSceneAsync(project,scene);
+        await ShowProjectAsync(project);RefreshHierarchy(portal.Id);ResetHistory();RefreshHierarchy(portal.Id);
+        var preset=MechanicPreset.All.Single(p=>p.Id=="Portal");
+        if(preset.Unavailable(scene,portal,false,false)!="PresetPortalNoScenes"||
+            preset.Unavailable(scene,portal,true,false,true)!="PresetLocked"||
+            preset.Unavailable(scene,SceneBox2D.Write(portal,new SceneBox2D(20,20,Dynamic:true)),false,false,true)!="PresetTriggerConflict")
+            throw new Exception("Portal compatibility guards");
+        static T Control<T>(Window w,string name) where T:Control=>w.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static async Task Until(Func<bool> done,string error)
+        {for(int i=0;i<150;i++){if(done())return;await Task.Delay(20);}throw new Exception(error);}
+        SceneBox2D Current()=>SceneBox2D.Read(_currentScene!.Entities.Single(e=>e.Id==portal.Id))!.Value;
+        async Task Configure(Guid destination,bool cancel=false,bool confirm=true,bool overview=false,bool stale=false)
+        {
+            var before=_currentScene;var task=ShowMechanicsAsync();
+            await Until(()=>OwnedWindows.OfType<MechanicsWindow>().Any(w=>w.IsVisible),"Portal catalog missing");
+            var catalog=OwnedWindows.OfType<MechanicsWindow>().Single(w=>w.IsVisible);
+            PortalPresetWindow? picker=null;MechanicOverviewWindow? assigned=null;
+            try
+            {
+                if(overview)
+                {
+                    Click(Control<Button>(catalog,"MechanicOverview"));
+                    await Until(()=>catalog.OwnedWindows.OfType<MechanicOverviewWindow>().Any(w=>w.IsVisible&&
+                        w.GetVisualDescendants().OfType<Button>().Any(b=>b.Name=="MechanicOverviewNavigate"&&Equals(b.Tag,"Portal"))),"Portal overview link missing");
+                    assigned=catalog.OwnedWindows.OfType<MechanicOverviewWindow>().Single(w=>w.IsVisible);
+                    Click(assigned.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="MechanicOverviewNavigate"&&Equals(b.Tag,"Portal")));
+                }
+                else Control<TextBox>(catalog,"MechanicSearch").Text="Portal";
+                await Until(()=>(Control<ListBox>(catalog,"MechanicList").SelectedItem as MechanicPreset)?.Id=="Portal","Portal preset missing");
+                var choice=Control<Button>(catalog,"MechanicApply");var consent=Control<CheckBox>(catalog,"MechanicReplacementConfirm");
+                if(confirm)
+                {
+                    if(!consent.IsVisible||choice.IsEnabled)throw new Exception("Portal replacement not protected");
+                    Click(choice);if(!catalog.IsVisible)throw new Exception("Portal replacement applied without consent");
+                    consent.IsChecked=true;
+                }
+                else if(consent.IsVisible)throw new Exception("Existing portal retarget unnecessarily replaces trigger");
+                await Until(()=>choice.IsEnabled,"Portal choice unavailable");
+                Click(choice);
+                await Until(()=>OwnedWindows.OfType<PortalPresetWindow>().Any(w=>w.IsVisible&&
+                    w.GetVisualDescendants().OfType<ListBox>().Any(b=>b.Name=="PortalPresetDestinations")),"Portal picker missing");
+                picker=OwnedWindows.OfType<PortalPresetWindow>().Single(w=>w.IsVisible);
+                var rows=Control<ListBox>(picker,"PortalPresetDestinations");var apply=Control<Button>(picker,"PortalPresetApply");
+                if(rows.Items.Count!=2||rows.SelectedItem is not null||apply.IsEnabled||
+                    rows.Items.Cast<PortalRepairWindow.Destination>().Any(row=>row.Id==scene.SceneId))
+                    throw new Exception("Portal targets not explicit or source included");
+                var search=Control<TextBox>(picker,"PortalPresetSearch");search.Text=destination.ToString("D");
+                await Until(()=>rows.Items.Count==1,"Portal UUID search failed");
+                rows.SelectedItem=rows.Items[0];
+                await Until(()=>apply.IsEnabled,"Explicit portal target not enabled");
+                CaptureTestWindow(picker,"mechanics-portal-target");
+                if(stale)
+                {
+                    var path=destination==first.SceneId?first.SceneFilePath:second.SceneFilePath;
+                    File.SetLastWriteTimeUtc(path,File.GetLastWriteTimeUtc(path).AddSeconds(3));
+                }
+                Click(cancel?Control<Button>(picker,"PortalPresetCancel"):apply);
+                await Until(()=>task.IsCompleted,"Portal catalog action did not finish");await task;
+                if((cancel||stale)&&!ReferenceEquals(before,_currentScene))throw new Exception("Cancelled/stale portal mutated scene");
+            }
+            finally
+            {
+                if(picker?.IsVisible==true)picker.Close();
+                if(assigned?.IsVisible==true)assigned.Close();
+                if(catalog.IsVisible)catalog.Close();
+                await task;
+            }
+        }
+        await Configure(first.SceneId,cancel:true);
+        if(Current()!=original||_history.CanUndo)throw new Exception("Cancelled portal changed shape/history");
+        await Configure(first.SceneId);
+        var expected=original with{IsTrigger=true,TriggerAction=7,TargetScene=first.SceneId};
+        if(Current()!=expected)throw new Exception("Portal did not preserve shape/filters");
+        MoveHistory(false);if(Current()!=original||_history.CanUndo)throw new Exception("Portal undo wrong");
+        MoveHistory(true);if(Current()!=expected)throw new Exception("Portal redo wrong");
+        await Configure(second.SceneId,confirm:false,overview:true,stale:true);
+        if(Current()!=expected)throw new Exception("Stale destination revision applied");
+        await Configure(second.SceneId,confirm:false,overview:true);
+        if(Current()!=(expected with{TargetScene=second.SceneId}))throw new Exception("Portal retarget wrong identity");
+        MoveHistory(false);if(Current()!=expected)throw new Exception("Retarget undo wrong");
+        MoveHistory(true);
+        var before=_currentScene;await Configure(second.SceneId,confirm:false);
+        if(!ReferenceEquals(before,_currentScene))throw new Exception("No-op portal retarget created history");
+        await _projectService.SaveSceneAsync(project,_currentScene!);
+        var loaded=await _projectService.LoadMainSceneAsync(project);
+        if(SceneBox2D.Read(loaded.Entities.Single(e=>e.Id==portal.Id))!=Current())throw new Exception("Portal save/load mismatch");
     }
 
     /// <summary>Find all incoming rigid/spring owners and navigate by UUID without applying any scene edit.</summary>
@@ -11600,6 +11700,7 @@ public partial class MainWindow
         await VerifyMechanicParticleEditingAsync(root);
         await VerifyJointMechanicCatalogAsync(root);
         await VerifyIncomingJointConnectionsAsync(root);
+        await VerifyPortalMechanicCatalogAsync(root);
         await VerifyDecorBehavioursAsync(root);
         await VerifyDecorExampleAsync(root);
         await VerifySpriteAuditAsync(root);

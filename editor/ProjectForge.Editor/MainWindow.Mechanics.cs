@@ -24,7 +24,8 @@ public partial class MainWindow
         bool StillCurrent() => SameSelection() && !Locked();
         try
         {
-            var choice = await new MechanicsWindow(scene, entity, Locked(), Multiple(), _mechanicFavorites).ShowDialog<MechanicsWindow.Selection?>(this);
+            bool portalAvailable = scene is not null && _sceneRows.Any(row => row.Id is Guid id && id != scene.SceneId);
+            var choice = await new MechanicsWindow(scene, entity, Locked(), Multiple(), _mechanicFavorites, portalAvailable).ShowDialog<MechanicsWindow.Selection?>(this);
             if (choice is null || !SameSelection() || scene is null || entity is null) return;
             if (choice is MechanicsWindow.SelectJointOwner navigation)
             {
@@ -45,7 +46,7 @@ public partial class MainWindow
             }
             if (choice is not MechanicsWindow.ApplyPreset selection) return;
             var preset = selection.Preset;
-            var unavailable = preset.Unavailable(scene, entity, Locked(), Multiple());
+            var unavailable = preset.Unavailable(scene, entity, Locked(), Multiple(), portalAvailable);
             if (unavailable is not null) { SetStatus(EditorLocalization.Get(unavailable)); return; }
             if (preset.ReplacementWarning(scene, entity) is not null && !selection.ReplacementConfirmed) return;
             var updated = entity;
@@ -83,6 +84,32 @@ public partial class MainWindow
                         return;
                     }
                     updated = SceneBox2D.Write(entity, nextBox);
+                    break;
+                case "portal":
+                    if (_currentProject is not { } portalProject) return;
+                    var catalog = await _projectService.LoadSceneCatalogAsync(portalProject, scene);
+                    if (!StillCurrent() || !ReferenceEquals(portalProject, _currentProject)) return;
+                    var destinations = catalog.Where(level => level.SceneId != scene.SceneId)
+                        .Select(PortalRepairWindow.Destination.FromScene).ToArray();
+                    if (destinations.Length == 0) { SetStatus(EditorLocalization.Get("PresetPortalNoScenes")); return; }
+                    var previousPortal = SceneBox2D.Read(entity);
+                    var destination = await new PortalPresetWindow(entity, previousPortal?.TargetScene, destinations)
+                        .ShowDialog<PortalRepairWindow.Destination?>(this);
+                    if (destination is null) return;
+                    catalog = await _projectService.LoadSceneCatalogAsync(portalProject, scene);
+                    if (!StillCurrent() || !ReferenceEquals(portalProject, _currentProject) ||
+                        preset.Unavailable(scene, entity, Locked(), Multiple(), true) is not null ||
+                        !destinations.Contains(destination) || destination.Id == scene.SceneId ||
+                        catalog.FirstOrDefault(level => level.SceneId == destination.Id) is not { } latest ||
+                        PortalRepairWindow.Destination.FromScene(latest) != destination)
+                    { SetStatus(EditorLocalization.Get("InspectRepairStale")); return; }
+                    var portalBox = (previousPortal ?? new SceneBox2D(64,48)) with
+                    {
+                        IsTrigger = true, Dynamic = false, Platformer = false, OneWay = false, TravelX = 0, TravelY = 0,
+                        TriggerAction = 7, TargetScene = destination.Id
+                    };
+                    if (previousPortal == portalBox) return;
+                    updated = SceneBox2D.Write(entity, portalBox);
                     break;
                 case "decor":
                     var behaviour = new SceneDecorBehaviour(preset.DecorMode ?? throw new InvalidOperationException(),
