@@ -4,6 +4,34 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Expand selected material UUIDs to all matching objects in the current scene, including hidden, disabled and locked objects.</summary>
+    private Guid[] MatchingMaterialIds()
+    {
+        if (_currentScene is not { } scene) return [];
+        var selected = SelectedIds().ToHashSet();
+        var materials = scene.Entities.Where(entity => selected.Contains(entity.Id))
+            .Select(SceneMaterials.Read).OfType<Guid>().ToHashSet();
+        if (materials.Count == 0) return [];
+        // Stable references remain selectable even when their material is missing, for repair; unassigned objects never match.
+        return scene.Entities.Where(entity => SceneMaterials.Read(entity) is Guid id && materials.Contains(id))
+            .Select(entity => entity.Id).ToArray();
+    }
+
+    /// <summary>Navigate to objects sharing the selected material identities without altering scene data or lock/visibility flags.</summary>
+    private bool SelectMatchingMaterialObjects()
+    {
+        if (_currentScene is null || _saving || _switching || _confirming || _dragEntityId.HasValue || _marquee is not null)
+            return false;
+        var ids = MatchingMaterialIds();
+        if (ids.Length == 0) return false;
+        RefreshHierarchy(selectionIds: ids);
+        SetStatus(EditorLocalization.Format("MaterialSelectMatchingStatus", ids.Length));
+        return true;
+    }
+
+    /// <summary>Expose material-based navigation from the context menu and command palette.</summary>
+    private void OnSelectMatchingMaterialClick(object? sender, RoutedEventArgs args) => SelectMatchingMaterialObjects();
+
     /// <summary>Show the shared material currently assigned to the selected object.</summary>
     private void RefreshMaterialInspector(ForgeSceneEntity? entity)
     {
@@ -49,7 +77,8 @@ public partial class MainWindow
             { audioAssets = []; Console.Error.WriteLine("Material audio catalog unavailable: " + error.Message); }
             var result = await new MaterialLibraryWindow(project.Materials, canAssign,
                 entity is null ? null : SceneMaterials.Read(entity), selected,
-                canAssign && SceneBox2D.Read(entity!) is { Dynamic: true, IsTrigger: false }, audioAssets, directory).ShowDialog<MaterialLibraryWindow.Result?>(this);
+                canAssign && SceneBox2D.Read(entity!) is { Dynamic: true, IsTrigger: false }, audioAssets, directory,
+                () => Task.Run(() => _projectService.InspectMaterialsAsync(project, scene))).ShowDialog<MaterialLibraryWindow.Result?>(this);
             if (result is null || !ReferenceEquals(project, _currentProject) || !ReferenceEquals(scene, _currentScene)) return;
             if ((result.Assign.HasValue || result.Detach || result.ApplyPhysics.HasValue) &&
                 (entity is null || !canAssign || _groupSelection.Length > 1 || _selectedEntityId != entity.Id || _fixedObjects.Contains(entity.Id))) return;
