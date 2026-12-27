@@ -7,7 +7,7 @@
     "forge.player.entity": "765cfb31-968c-5370-946a-a792a497038b",
     "forge.player.speed": 180,
     "forge.camera.target": "765cfb31-968c-5370-946a-a792a497038b",
-    "forge.camera.zoom": 1,
+    "forge.camera.zoom": 0.75,
     "forge.ui.hud": {
       "version": 1,
       "texts": [
@@ -16,19 +16,19 @@
           "text": "ЭКСПЕДИЦИЯ · ЛАБОРАТОРИЯ",
           "anchor": 0,
           "offset_x": 16,
-          "offset_y": 12,
+          "offset_y": 8,
           "width": 380,
-          "height": 42,
+          "height": 26,
           "font_size": 20,
           "color": "#A6E5FF"
         },
         {
           "id": "7835d264-1839-5402-ad5e-0c554248a5e8",
-          "text": "Собрано: ",
+          "text": "Кристаллы: ",
           "anchor": 2,
           "offset_x": 236,
           "offset_y": 14,
-          "width": 180,
+          "width": 190,
           "height": 35,
           "font_size": 18,
           "color": "#A6E5FF",
@@ -40,13 +40,13 @@
         {
           "id": "b35c1eea-0449-530d-b328-c16a759c63a2",
           "text": "Этап: ",
-          "anchor": 2,
-          "offset_x": 420,
+          "anchor": 3,
+          "offset_x": 16,
           "offset_y": 14,
-          "width": 142,
+          "width": 125,
           "height": 35,
-          "font_size": 18,
-          "color": "#A6E5FF",
+          "font_size": 16,
+          "color": "#C0CAD8",
           "binding": {
             "source": 4,
             "session_key": "Экспедиция.Этап"
@@ -56,26 +56,59 @@
           "id": "8a187d8a-3a1c-53a5-867c-4258cba5f31e",
           "text": "Аптечки: ",
           "anchor": 2,
-          "offset_x": 16,
-          "offset_y": 58,
-          "width": 180,
+          "offset_x": 442,
+          "offset_y": 14,
+          "width": 170,
           "height": 35,
           "font_size": 18,
-          "color": "#A6E5FF",
+          "color": "#A6E5B9",
           "binding": {
             "source": 4,
             "session_key": "Экспедиция.Аптечки"
           }
+        },
+        {
+          "id": "516c305a-8fce-5f51-b21f-1485d019ec37",
+          "text": "Цель: соберите 2 кристалла. Синий портал справа.",
+          "anchor": 0,
+          "offset_x": 16,
+          "offset_y": 36,
+          "width": 730,
+          "height": 26,
+          "font_size": 20,
+          "color": "#FFE297"
+        },
+        {
+          "id": "087a4094-9b74-5348-bd45-2eb8ad31f88d",
+          "text": "WASD / стрелки — движение · H — аптечка · Пауза: Esc / F7",
+          "anchor": 0,
+          "offset_x": 16,
+          "offset_y": 64,
+          "width": 730,
+          "height": 24,
+          "font_size": 18,
+          "color": "#D6E4F0"
+        },
+        {
+          "id": "a288621f-56f6-5b6d-a1e1-7318009ca6ab",
+          "text": "Флаг — сохранение · запас аптечек ↑ от старта · знаки ! / × — опасность",
+          "anchor": 0,
+          "offset_x": 16,
+          "offset_y": 90,
+          "width": 730,
+          "height": 23,
+          "font_size": 17,
+          "color": "#BACADA"
         }
       ],
       "buttons": [
         {
           "id": "e56f20dc-5c56-5e33-a09b-7835d9620f52",
-          "text": "Подсказка",
+          "text": "Что делать?",
           "anchor": 1,
           "offset_x": 16,
-          "offset_y": 12,
-          "width": 142,
+          "offset_y": 10,
+          "width": 165,
           "height": 42,
           "font_size": 18,
           "color": "#FFFFFF",
@@ -86,7 +119,7 @@
           "text": "Лечиться [H]",
           "anchor": 1,
           "offset_x": 16,
-          "offset_y": 60,
+          "offset_y": 56,
           "width": 165,
           "height": 42,
           "font_size": 18,
@@ -129,6 +162,18 @@
           "stretch": false
         }
       ]
+    },
+    "forge.camera.follow": {
+      "offset_x": 0,
+      "offset_y": -25,
+      "dead_width": 0,
+      "dead_height": 0,
+      "half_life": 0,
+      "limited": true,
+      "left": -336,
+      "top": -205,
+      "right": 336,
+      "bottom": 155
     }
   },
   "entities": [
@@ -258,6 +303,13 @@
           }
         },
         {
+          "type_id": "forge.sprite2d",
+          "schema_version": 1,
+          "data": {
+            "asset_path": "Assets/Sprites/checkpoint.png"
+          }
+        },
+        {
           "type_id": "forge.collider2d.box",
           "schema_version": 13,
           "data": {
@@ -287,6 +339,13 @@
             "rotation_degrees": 0,
             "scale_x": 1,
             "scale_y": 1
+          }
+        },
+        {
+          "type_id": "forge.sprite2d",
+          "schema_version": 1,
+          "data": {
+            "asset_path": "Assets/Sprites/damage.png"
           }
         },
         {
@@ -323,6 +382,13 @@
           }
         },
         {
+          "type_id": "forge.sprite2d",
+          "schema_version": 1,
+          "data": {
+            "asset_path": "Assets/Sprites/heal-auto.png"
+          }
+        },
+        {
           "type_id": "forge.collider2d.box",
           "schema_version": 12,
           "data": {
@@ -353,6 +419,13 @@
             "rotation_degrees": 0,
             "scale_x": 1,
             "scale_y": 1
+          }
+        },
+        {
+          "type_id": "forge.sprite2d",
+          "schema_version": 1,
+          "data": {
+            "asset_path": "Assets/Sprites/danger.png"
           }
         },
         {
@@ -391,7 +464,7 @@
           "type_id": "forge.sprite2d",
           "schema_version": 1,
           "data": {
-            "asset_path": "Assets/Sprites/beacon.png"
+            "asset_path": "Assets/Sprites/portal.png"
           }
         },
         {

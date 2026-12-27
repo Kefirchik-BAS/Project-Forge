@@ -816,8 +816,8 @@
       "node_type_id": "forge.game.win",
       "node_version": 1,
       "position": {
-        "x": 1440,
-        "y": 430
+        "x": 2100,
+        "y": 820
       },
       "properties": {},
       "ports": [
@@ -1602,6 +1602,114 @@
           "cardinality": "multiple"
         }
       ]
+    },
+    {
+      "id": "b046bf06-dfb3-5f04-8103-5bd2e142d5be",
+      "node_type_id": "forge.ui.set_text",
+      "node_version": 1,
+      "position": {
+        "x": 1740,
+        "y": 40
+      },
+      "properties": {
+        "element_id": "516c305a-8fce-5f51-b21f-1485d019ec37",
+        "text": "Цель: соберите 2 кристалла. Синий портал справа."
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "9ec27f8b-dd29-5f39-a222-5454473c2cf0",
+      "node_type_id": "forge.ui.set_text",
+      "node_version": 1,
+      "position": {
+        "x": 1740,
+        "y": 300
+      },
+      "properties": {
+        "element_id": "516c305a-8fce-5f51-b21f-1485d019ec37",
+        "text": "Остался 1 кристалл. Флаг — сохранение, портал — справа."
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "9a84100e-d973-506b-b433-67a2a7740e1b",
+      "node_type_id": "forge.ui.set_text",
+      "node_version": 1,
+      "position": {
+        "x": 1740,
+        "y": 560
+      },
+      "properties": {
+        "element_id": "516c305a-8fce-5f51-b21f-1485d019ec37",
+        "text": "Оба кристалла у вас! Доставьте их к флагу справа."
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "236821c5-7a60-56b3-a319-733cbf89719e",
+      "node_type_id": "forge.ui.set_text",
+      "node_version": 1,
+      "position": {
+        "x": 1740,
+        "y": 820
+      },
+      "properties": {
+        "element_id": "516c305a-8fce-5f51-b21f-1485d019ec37",
+        "text": "Победа! Образцы доставлены в лабораторию."
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
     }
   ],
   "connections": [
@@ -1609,7 +1717,7 @@
       "id": "6b1b2189-ed76-56f1-9a89-d46523e5de28",
       "from_node_id": "b409de98-5ce1-5788-921c-c444f757e13b",
       "from_port_id": "out",
-      "to_node_id": "4f9cb074-ba28-5937-a140-461bfa7115bc",
+      "to_node_id": "b046bf06-dfb3-5f04-8103-5bd2e142d5be",
       "to_port_id": "in"
     },
     {
@@ -1763,14 +1871,14 @@
       "id": "ad3e6c87-f688-526b-ae1c-8e97c8168950",
       "from_node_id": "23457849-f27b-5c96-8182-637f36098cdd",
       "from_port_id": "out",
-      "to_node_id": "4f9cb074-ba28-5937-a140-461bfa7115bc",
+      "to_node_id": "9a84100e-d973-506b-b433-67a2a7740e1b",
       "to_port_id": "in"
     },
     {
       "id": "2426b190-b1b2-5561-a7cd-47a2881f4062",
       "from_node_id": "ff7299dd-2762-5e28-80e6-009a54ed0fad",
       "from_port_id": "out",
-      "to_node_id": "4f9cb074-ba28-5937-a140-461bfa7115bc",
+      "to_node_id": "9ec27f8b-dd29-5f39-a222-5454473c2cf0",
       "to_port_id": "in"
     },
     {
@@ -1805,7 +1913,7 @@
       "id": "eb2e81bd-e8f4-5f05-9e71-7930820ec5d4",
       "from_node_id": "44ef7704-3b39-5018-b65a-2988b7ebd901",
       "from_port_id": "out",
-      "to_node_id": "52e466c8-de0d-500e-a18b-9f61bccbb794",
+      "to_node_id": "236821c5-7a60-56b3-a319-733cbf89719e",
       "to_port_id": "in"
     },
     {
@@ -2024,6 +2132,34 @@
       "from_port_id": "out",
       "to_node_id": "26c67f19-efd3-48b7-a1ac-e26ac5cfaf69",
       "to_port_id": "in"
+    },
+    {
+      "id": "81e6f6a4-3845-5246-9ed5-f6d382e386f8",
+      "from_node_id": "b046bf06-dfb3-5f04-8103-5bd2e142d5be",
+      "from_port_id": "out",
+      "to_node_id": "4f9cb074-ba28-5937-a140-461bfa7115bc",
+      "to_port_id": "in"
+    },
+    {
+      "id": "6c9a6d79-85b8-5874-aabd-9bd3f606bbe6",
+      "from_node_id": "9ec27f8b-dd29-5f39-a222-5454473c2cf0",
+      "from_port_id": "out",
+      "to_node_id": "4f9cb074-ba28-5937-a140-461bfa7115bc",
+      "to_port_id": "in"
+    },
+    {
+      "id": "13dfc6e5-70ae-5df6-9fba-d11b48acc2bf",
+      "from_node_id": "9a84100e-d973-506b-b433-67a2a7740e1b",
+      "from_port_id": "out",
+      "to_node_id": "4f9cb074-ba28-5937-a140-461bfa7115bc",
+      "to_port_id": "in"
+    },
+    {
+      "id": "7b660e6f-1898-5582-97a7-506a3c754429",
+      "from_node_id": "236821c5-7a60-56b3-a319-733cbf89719e",
+      "from_port_id": "out",
+      "to_node_id": "52e466c8-de0d-500e-a18b-9f61bccbb794",
+      "to_port_id": "in"
     }
   ],
   "exposed_parameters": [],
@@ -2032,7 +2168,11 @@
       "0a44cfdb-69e1-418f-b217-4bcbc4f0c44f": "Один сбор на весь сеанс: сначала проверяем личный флаг предмета, затем вместе записываем флаг и прибавляем общий счётчик. Видимость меняется только после успешного события.",
       "21870fb2-8764-4649-a900-a5bea88479c2": "При входе в сцену скрываем собранный предмет, затем выполняем прежнюю цепочку начала сцены.",
       "506f0e43-6d5e-4384-9424-ce50a8e51377": "Проверяем актуальное здоровье при каждом новом нажатии/клике. При полном здоровье или гибели ресурс не расходуется.",
-      "9a891c8d-e3ab-4ccf-bb0e-e61992fa2287": "Проверяем точный общий ключ, затем списываем цену транзакционно. Незаписанный ключ равен 0; отрицательное количество не допускается."
+      "9a891c8d-e3ab-4ccf-bb0e-e61992fa2287": "Проверяем точный общий ключ, затем списываем цену транзакционно. Незаписанный ключ равен 0; отрицательное количество не допускается.",
+      "b046bf06-dfb3-5f04-8103-5bd2e142d5be": "Постоянная подсказка цели: отдельна от сообщений об уроне, аптечке и переходах.",
+      "9ec27f8b-dd29-5f39-a222-5454473c2cf0": "Постоянная подсказка цели: отдельна от сообщений об уроне, аптечке и переходах.",
+      "9a84100e-d973-506b-b433-67a2a7740e1b": "Постоянная подсказка цели: отдельна от сообщений об уроне, аптечке и переходах.",
+      "236821c5-7a60-56b3-a319-733cbf89719e": "Постоянная подсказка цели: отдельна от сообщений об уроне, аптечке и переходах."
     }
   }
 }

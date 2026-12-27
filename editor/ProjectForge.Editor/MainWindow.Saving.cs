@@ -9,6 +9,7 @@ namespace ProjectForge.Editor;
 public partial class MainWindow
 {
     private ForgeSceneManifest? _savedScene;
+    private ForgeSceneManifest? _conflictedSavedScene;
     // The revision belongs to the last disk snapshot, not to the evolving immutable edit/undo records.
     private string? _savedSceneRevision;
     private ForgeSceneManifest? _activeScene;
@@ -32,6 +33,10 @@ public partial class MainWindow
         Title = _currentProject is null ? "Project Forge" :
             $"{(HasChanges ? "* " : "")}{_currentProject.Name} — Project Forge";
         if (_runningBuild is int build) Title += $" · #{build}";
+        RecoveryCopyMenu.IsEnabled = _currentProject is not null && _currentScene is not null && HasChanges;
+        if (!ReferenceEquals(_conflictedSavedScene, _savedScene)) _conflictedSavedScene = null;
+        RecoveryConflictButton.IsVisible = RecoveryCopyMenu.IsEnabled && _savedScene is not null &&
+            ReferenceEquals(_conflictedSavedScene, _savedScene);
     }
 
     /// <summary>Marks only the exact snapshot written to disk as saved.</summary>
@@ -49,9 +54,23 @@ public partial class MainWindow
             var revision = await _projectService.SaveSceneRevisionAsync(project, saved, scene, _savedSceneRevision);
             _savedSceneRevision = revision;
             _savedScene = scene;
+            _conflictedSavedScene = null;
             UpdateWindowTitle();
             SetStatus(EditorLocalization.Format("SavedProjectName", project.Name));
             return !HasChanges;
+        }
+        catch (ForgeWriteConflictException error)
+        {
+            ReportError(EditorLocalization.Get("SaveFailed"), error);
+            _conflictedSavedScene = saved;
+            UpdateWindowTitle();
+            if (HasChanges)
+            {
+                string hint = EditorLocalization.Get("RecoveryConflictHint");
+                SetStatus($"{EditorLocalization.Get("SaveFailed")}: {error.Message} {hint}");
+                Log(hint);
+            }
+            return false;
         }
         catch (Exception error)
         {

@@ -12,6 +12,16 @@ internal sealed partial class ProjectCodeWindow
         Name = "CodeCheckDiagnostics", IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap,
         FontFamily = SourceFont(), MinHeight = 96, MaxHeight = 160, IsVisible = false
     };
+    private readonly ComboBox _diagnosticLocations = new()
+    {
+        Name = "CodeDiagnosticLocations", MaxDropDownHeight = 250,
+        HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch
+    };
+    private readonly Button _diagnosticJump = new() { Name = "CodeDiagnosticGo", IsEnabled = false };
+    private readonly Grid _diagnosticNavigation = new()
+    {
+        ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 6, IsVisible = false
+    };
     private Button? _checkButton, _cancelCheckButton;
     private CancellationTokenSource? _sourceCheckCancellation;
     private Dictionary<string, string>? _checkedSourceTexts;
@@ -32,7 +42,76 @@ internal sealed partial class ProjectCodeWindow
                 _files.Items.OfType<string>().Any(name => !checkedSources.ContainsKey(name));
         }
         _checkMarkedStale |= different;
+        RefreshDiagnosticStatus();
+    }
+
+    /// <summary>Keep historical output readable but disable navigation after any observed change.</summary>
+    private void RefreshDiagnosticStatus()
+    {
         _checkDiagnostics.Text = _lastCheckText + (_checkMarkedStale ? "\n" + EditorLocalization.Get("CodeCheckStale") : "");
+        _diagnosticJump.IsEnabled = !_checkMarkedStale && _sourceCheckCancellation is null &&
+            _diagnosticLocations.SelectedItem is CSharpDiagnosticLocation;
+    }
+
+    /// <summary>Raw diagnostics and an explicit, keyboard-accessible source-location selector.</summary>
+    private Control CreateDiagnosticPanel()
+    {
+        _diagnosticJump.Content = EditorLocalization.Get("CodeDiagnosticGo");
+        ToolTip.SetTip(_diagnosticJump, EditorLocalization.Get("CodeDiagnosticHint"));
+        _diagnosticJump.Click += (_, _) => JumpToDiagnostic();
+        _diagnosticLocations.SelectionChanged += (_, _) => RefreshDiagnosticStatus();
+        Grid.SetColumn(_diagnosticJump, 1);
+        _diagnosticNavigation.Children.Add(_diagnosticLocations);
+        _diagnosticNavigation.Children.Add(_diagnosticJump);
+        return new StackPanel { Spacing = 5, Children = { _diagnosticNavigation, _checkDiagnostics } };
+    }
+
+    /// <summary>Revalidate every checked buffer (including files changed on disk) before navigation.
+    /// The chosen location never opens an external path or writes/executes a script.</summary>
+    private void JumpToDiagnostic()
+    {
+        if (_checkMarkedStale || _sourceCheckCancellation is not null || _checkedSourceTexts is not { } expected ||
+            _diagnosticLocations.SelectedItem is not CSharpDiagnosticLocation location) return;
+        try
+        {
+            var current = CaptureSourcesForCheck();
+            if (current.Count != expected.Count || current.Any(source => !expected.TryGetValue(source.Name, out var previous) ||
+                !string.Equals(source.Text, previous, StringComparison.Ordinal)))
+            {
+                _checkMarkedStale = true; RefreshDiagnosticStatus(); return;
+            }
+            string path = Path.Combine(_directory, location.FileName);
+            if (!SafePath(path) || !expected.TryGetValue(location.FileName, out var text))
+            {
+                _checkMarkedStale = true; RefreshDiagnosticStatus(); return;
+            }
+            if (_path != path)
+            {
+                var oldSelection = _files.SelectedItem;
+                if (!_files.Items.OfType<string>().Contains(location.FileName, StringComparer.Ordinal))
+                    _files.ItemsSource = _files.Items.OfType<string>().Append(location.FileName).OrderBy(n => n, StringComparer.Ordinal).ToArray();
+                _files.SelectedItem = location.FileName;
+                if (!OpenSelected(text))
+                {
+                    _files.SelectedItem = oldSelection;
+                    return;
+                }
+            }
+            if (!string.Equals(_source.Text, text, StringComparison.Ordinal) ||
+                !CSharpDiagnosticNavigation.TryGetOffset(text, location.Line, location.Column, out int offset))
+            {
+                _checkMarkedStale = true; RefreshDiagnosticStatus(); return;
+            }
+            _source.SelectionStart = _source.SelectionEnd = offset;
+            _source.CaretIndex = offset;
+            _source.Focus();
+            _status.Text = EditorLocalization.Format("CodeDiagnosticAt", location.FileName, location.Line, location.Column);
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or DecoderFallbackException)
+        {
+            _checkMarkedStale = true;
+            RefreshDiagnosticStatus();
+        }
     }
 
     /// <summary>Expose only explicit compiler validation and a cancellation control.</summary>
@@ -97,6 +176,9 @@ internal sealed partial class ProjectCodeWindow
         _lastCheckText = null;
         _checkedSourceTexts = null;
         _checkMarkedStale = false;
+        _diagnosticNavigation.IsVisible = false;
+        _diagnosticLocations.ItemsSource = Array.Empty<CSharpDiagnosticLocation>();
+        _diagnosticJump.IsEnabled = false;
         using var cancel = new CancellationTokenSource();
         _sourceCheckCancellation = cancel;
         if (_checkButton is not null) _checkButton.IsEnabled = false;
@@ -139,6 +221,15 @@ internal sealed partial class ProjectCodeWindow
                 : EditorLocalization.Format("CodeCheckBehaviours", catalog.Names.Length) + "\n" + string.Join("\n", catalog.Names));
             if (catalog.Names.Length > 0 && !catalog.Complete)
                 _lastCheckText += "\n" + EditorLocalization.Get("CodeCheckBehavioursIncomplete");
+        }
+        if (_checkedSourceTexts is { } checkedSources && result.Diagnostics.Length > 0)
+        {
+            var locations = CSharpDiagnosticNavigation.Read(result.Diagnostics, checkedSources);
+            if (CSharpDiagnosticNavigation.HasLineMapping(checkedSources.Values))
+                _lastCheckText += "\n" + EditorLocalization.Get("CodeDiagnosticMapped");
+            _diagnosticLocations.ItemsSource = locations;
+            _diagnosticLocations.SelectedIndex = locations.Length == 0 ? -1 : 0;
+            _diagnosticNavigation.IsVisible = locations.Length > 0;
         }
         NotifySourceCheckChanged();
     }

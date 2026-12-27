@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace ProjectForge.Editor;
 
 /// <summary>World rectangle corresponding to a visible authored caster in the current ECS snapshot.</summary>
@@ -34,19 +36,23 @@ internal readonly record struct ShadowRayBox2D(ShadowCaster2D Box, double Source
     /// Tests only the open segment from light to a world sample. Samples on/inside the surface remain lit
     /// by that source; the dark region begins behind the object. Tangent-only contact does not occlude.
     /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal bool Blocks(double worldX, double worldY)
     {
         var (x, y) = Box.Local(worldX, worldY);
+        // The source is constant across the raster. Compare it first, without evaluating
+        // up to four min/max operations (including their floating-point NaN handling) per ray.
+        // Conjunctions retain the same inclusive side test, even for non-finite projections.
+        if ((SourceX >= Box.HalfWidth && x >= Box.HalfWidth) || (SourceX <= -Box.HalfWidth && x <= -Box.HalfWidth) ||
+            (SourceY >= Box.HalfHeight && y >= Box.HalfHeight) || (SourceY <= -Box.HalfHeight && y <= -Box.HalfHeight)) return false;
         if (Box.Contains(x, y)) return false;
-        // Reject samples on the same exterior side before the more expensive two-axis segment clip.
-        if (Math.Min(x, SourceX) >= Box.HalfWidth || Math.Max(x, SourceX) <= -Box.HalfWidth ||
-            Math.Min(y, SourceY) >= Box.HalfHeight || Math.Max(y, SourceY) <= -Box.HalfHeight) return false;
         double enter = 0, exit = 1;
         return ClipAxis(SourceX, x - SourceX, Box.HalfWidth, ref enter, ref exit) &&
             ClipAxis(SourceY, y - SourceY, Box.HalfHeight, ref enter, ref exit) && enter < exit - 1e-9;
     }
 
     /// <summary>Intersects a parametric segment interval with a single local rectangle slab.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool ClipAxis(double origin, double direction, double half, ref double enter, ref double exit)
     {
         if (Math.Abs(direction) < 1e-12) return Math.Abs(origin) < half;

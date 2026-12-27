@@ -43,6 +43,7 @@ public partial class MainWindow
         }
         Check(new Rect(1e16, -1e16, 4, 4), 35,
             [new(1e16, -1e16, new PointLight2D(16, 100, 0xFFA020, 50))], []);
+        VerifyShadowRayParity();
         var uniform = map.Get(view, 35, []);
         if (uniform is null || !ReferenceEquals(uniform, map.Get(new Rect(1000, 1000, 400, 600), 35, [])) ||
             !ReferenceEquals(uniform, map.Get(view, 35, [new(5000, 5000, new PointLight2D(16, 100, 0xFFFFFF, 10))], blockers)))
@@ -97,10 +98,25 @@ public partial class MainWindow
                 double dx = wx - source.X, dy = wy - source.Y;
                 double fall = 1 - (dx * dx + dy * dy) / ((double)s.Radius * s.Radius);
                 if (fall <= 0 || s.Intensity == 0) continue;
+                double angular = 1;
+                if (s.ConeDegrees < 360 && (dx * dx + dy * dy) > 0)
+                {
+                    double angle = source.RotationDegrees % 360 * Math.PI / 180;
+                    double half = s.ConeDegrees * Math.PI / 360;
+                    double outer = Math.Cos(half), inner = Math.Cos(half * .8);
+                    double cosine = (dx * Math.Cos(angle) + dy * Math.Sin(angle)) / Math.Sqrt(dx * dx + dy * dy);
+                    if (cosine <= outer) continue;
+                    if (cosine < inner)
+                    {
+                        double t = (cosine - outer) / (inner - outer);
+                        angular = t * t * (3 - 2 * t);
+                    }
+                }
                 bool shadow = false;
-                foreach (var blocker in blockers[i]) if (blocker.Blocks(wx, wy)) { shadow = true; break; }
+                foreach (var blocker in blockers[i]) if (ReferenceShadowBlocks(blocker, wx, wy)) { shadow = true; break; }
                 if (shadow) continue;
                 double strength = fall * fall * s.Intensity / 100;
+                if (s.ConeDegrees < 360) strength *= angular;
                 illumination += strength;
                 double tint = strength * s.Tint / 100;
                 tintWeight += tint;
@@ -121,6 +137,228 @@ public partial class MainWindow
             pixels[index + 3] = B(alpha * 255);
         }
         return pixels;
+    }
+
+    /// <summary>Original ray predicate, retained independently of the production hot path for exact parity.</summary>
+    private static bool ReferenceShadowBlocks(ShadowRayBox2D ray, double worldX, double worldY)
+    {
+        var box = ray.Box;
+        var (x, y) = box.Local(worldX, worldY);
+        if (box.Contains(x, y)) return false;
+        if (Math.Min(x, ray.SourceX) >= box.HalfWidth || Math.Max(x, ray.SourceX) <= -box.HalfWidth ||
+            Math.Min(y, ray.SourceY) >= box.HalfHeight || Math.Max(y, ray.SourceY) <= -box.HalfHeight) return false;
+        double enter = 0, exit = 1;
+        static bool Clip(double origin, double direction, double half, ref double enter, ref double exit)
+        {
+            if (Math.Abs(direction) < 1e-12) return Math.Abs(origin) < half;
+            double a = (-half - origin) / direction, b = (half - origin) / direction;
+            if (a > b) (a, b) = (b, a);
+            enter = Math.Max(enter, a); exit = Math.Min(exit, b);
+            return enter < exit;
+        }
+        return Clip(ray.SourceX, x - ray.SourceX, box.HalfWidth, ref enter, ref exit) &&
+            Clip(ray.SourceY, y - ray.SourceY, box.HalfHeight, ref enter, ref exit) && enter < exit - 1e-9;
+    }
+
+    /// <summary>Exact old/new segment parity on dense signed, rotated, tangent, inside and non-finite projections.</summary>
+    private static void VerifyShadowRayParity()
+    {
+        var random = new Random(5317);
+        for (int i = 0; i < 128; i++)
+        {
+            double angle = (i % 7 == 0 ? 0 : random.Next(-180, 181)) * Math.PI / 180;
+            var box = new ShadowCaster2D(random.Next(-500, 501), random.Next(-500, 501),
+                random.Next(2, 101), random.Next(2, 101), Math.Cos(angle), Math.Sin(angle));
+            double sx = (i % 4 == 0 ? box.HalfWidth : random.Next(-500, 501));
+            double sy = (i % 5 == 0 ? -box.HalfHeight : random.Next(-500, 501));
+            var ray = new ShadowRayBox2D(box, sx, sy);
+            void Check(double x, double y)
+            {
+                if (ray.Blocks(x, y) != ReferenceShadowBlocks(ray, x, y))
+                    throw new Exception("Shadow ray predicate changed.");
+            }
+            for (int n = 0; n < 128; n++) Check(random.Next(-1000, 1001), random.Next(-1000, 1001));
+            foreach (double x in new[] { -box.HalfWidth, box.HalfWidth, 0, sx })
+            foreach (double y in new[] { -box.HalfHeight, box.HalfHeight, 0, sy })
+                Check(box.X + x * box.Cos - y * box.Sin, box.Y + x * box.Sin + y * box.Cos);
+            Check(double.PositiveInfinity, 0); Check(double.NaN, 0);
+            Check(double.MaxValue, -double.MaxValue);
+        }
+        var map = new LightMap2D();
+        var blockers = ShadowWorkloadCasters(false);
+        var lights = ShadowWorkloadLights(false, true);
+        foreach (int ambient in new[] { 0, 35, 100 })
+        {
+            var view = new Rect(-430 + ambient * .25, -255, 860, 510);
+            var expected = ReferenceLightRaster(view, ambient, lights, blockers);
+            if (expected is null || !expected.SequenceEqual(map.Get(view, ambient, lights, blockers)!))
+                throw new Exception("Dense mixed radial/cone raster changed RGBA bytes.");
+        }
+        Console.WriteLine("Shadow rays: exact legacy segment predicate and dense radial/cone RGBA PASS");
+    }
+
+    /// <summary>Deterministic warehouse-like arrangement of authored rotated walls, or a dense early-hit control.</summary>
+    private static ShadowCaster2D[] ShadowWorkloadCasters(bool dense)
+    {
+        var random = new Random(1221);
+        return Enumerable.Range(0, SceneShadow2D.Limit).Select(i =>
+        {
+            double angle = (dense ? 0 : random.Next(-60, 61)) * Math.PI / 180;
+            return dense ? new ShadowCaster2D(10 + (i % 4) * 4, -16 + (i / 4) * 4, 4, 50, 1, 0)
+                : new ShadowCaster2D(-350 + (i % 8) * 100, -170 + (i / 8) * 110, 14, 30, Math.Cos(angle), Math.Sin(angle));
+        }).ToArray();
+    }
+
+    /// <summary>Eight overlapping lamps in a large room; a one-light dense control and mixed cone workload.</summary>
+    private static LightSource2D[] ShadowWorkloadLights(bool dense, bool cones = false) => dense
+        ? [new(-100, 0, new(400, 85, 0xFFC080, 30))]
+        : Enumerable.Range(0, 8).Select(i => new LightSource2D(-300 + (i % 4) * 200,
+            -130 + (i / 4) * 270, new(420, 85, 0xFFC080, 30, cones && i % 2 == 0 ? 65 : 360),
+            cones && i % 2 == 0 ? i * 60 : 0)).ToArray();
+
+    /// <summary>Opt-in workload for the actual F5 software viewport, using a moving native ECS camera and decoded shared sprites.</summary>
+    private static void BenchmarkShadowF5()
+    {
+        VerifyLightingRasterOptimization();
+        const int frames = 40, trials = 5;
+        foreach (var (name, dense, cones, shadowCount) in new[]
+        {
+            ("warehouse", false, false, 32), ("mixed-cones", false, true, 32),
+            ("dense-early-hit", true, false, 32), ("two-casters", false, false, 2),
+            ("no-casters", false, false, 0)
+        })
+        {
+            string directory = Path.Combine(Path.GetTempPath(), "forge-shadow-f5-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(Path.Combine(directory, "Assets", "Sprites"));
+            try
+            {
+                using var sprite = new SkiaSharp.SKBitmap(16, 16);
+                sprite.Erase(new SkiaSharp.SKColor(75, 120, 144));
+                using var data = sprite.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+                string asset = GeneratedSpriteFile.Create(directory, "workload", data);
+                int nextId = 0;
+                ForgeSceneEntity Object(string title, double x, double y, double rotation, double sx = 1, double sy = 1,
+                    bool image = true)
+                {
+                    var entity = ForgeSceneTransform2D.Write(new ForgeSceneEntity
+                    {
+                        Id = new Guid(++nextId, 0, 0, new byte[8]), Name = title, Enabled = true
+                    }, new ForgeTransform2D(x, y, rotation, sx, sy));
+                    return image ? ForgeSceneSprite2D.Write(entity, asset) : entity;
+                }
+                var actor = Object("Camera actor", 0, 0, 0, .4, .4);
+                var objects = new List<ForgeSceneEntity> { actor };
+                for (int n = 0; n < 240; n++)
+                    objects.Add(Object("Room prop", -1100 + (n % 20) * 112, -650 + n / 20 * 112,
+                        (n % 7) * 13, .55, .55));
+                foreach (var box in ShadowWorkloadCasters(dense).Take(shadowCount))
+                    objects.Add(SceneShadow2D.Write(Object("Wall", box.X, box.Y,
+                        Math.Atan2(box.Sin, box.Cos) * 180 / Math.PI, box.HalfWidth / 32, box.HalfHeight / 32),
+                        new ShadowBox2D(64, 64)));
+                foreach (var light in ShadowWorkloadLights(dense, cones))
+                    objects.Add(SceneLighting2D.Write(Object("Lamp", light.X, light.Y, light.RotationDegrees, image: false), light.Settings));
+                using var world = EngineRuntimeService.StartScene(directory, objects.ToArray(), actor, 120,
+                    SceneMovementKeys.Default, ambientLight: 35);
+                world.SetPaused(true);
+                var preview = new RuntimePreviewWindow(directory, world, new SceneCamera(actor.Id, 1));
+                preview.Show();
+                try
+                {
+                    Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                    // The world advances manually; use the same running-view frame preparation as F5.
+                    preview.SetPlaybackState(false);
+                    world.SetPreviewFocus(true);
+                    preview.Render(world.CaptureSnapshot());
+                    Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                    // Read the real retentive overlay's pixels, using the exact same camera/view as Render().
+                    byte[] CheckOverlay(IReadOnlyList<RuntimeEntitySnapshot> snapshot, bool oracle)
+                    {
+                        var overlay = preview.GetVisualDescendants().OfType<Image>().Single(i => Equals(i.Tag, "forge.light-overlay"));
+                        if (overlay.Source is not WriteableBitmap mask || overlay.Width < 100 || overlay.Height < 100 ||
+                            preview.IsNativeRendererVisible || !preview.FollowingCamera)
+                            throw new Exception("Actual F5 software viewport was not prepared.");
+                        byte[] bytes = new byte[LightMap2D.Width * LightMap2D.Height * 4];
+                        using (var buffer = mask.Lock())
+                            for (int y = 0; y < LightMap2D.Height; y++)
+                                System.Runtime.InteropServices.Marshal.Copy(IntPtr.Add(buffer.Address, y * buffer.RowBytes),
+                                    bytes, y * LightMap2D.Width * 4, LightMap2D.Width * 4);
+                        if (oracle)
+                        {
+                            var c = preview.CameraCenter;
+                            double z = preview.CameraZoom;
+                            var view = new Rect(c.X - overlay.Width / (2 * z), c.Y - overlay.Height / (2 * z),
+                                overlay.Width / z, overlay.Height / z);
+                            byte[] expected = ReferenceLightRaster(view, 35, world.CaptureLights(snapshot), world.CaptureShadowCasters(snapshot))!;
+                            for (int p = 0; p < bytes.Length; p += 4)
+                            {
+                                int alpha = expected[p + 3];
+                                if (bytes[p] != (expected[p + 2] * alpha + 127) / 255 ||
+                                    bytes[p + 1] != (expected[p + 1] * alpha + 127) / 255 ||
+                                    bytes[p + 2] != (expected[p] * alpha + 127) / 255 || bytes[p + 3] != alpha)
+                                    throw new Exception("F5 overlay BGRA changed relative to the legacy ray/raster oracle.");
+                            }
+                        }
+                        return bytes;
+                    }
+                    ulong hash = 14695981039346656037UL;
+                    void AddHash(byte[] bytes) { foreach (byte value in bytes) hash = unchecked((hash ^ value) * 1099511628211UL); }
+                    (double Update, double View, long Alloc) Run(bool check)
+                    {
+                        long update = 0, view = 0, allocated = 0;
+                        var origin = preview.CameraCenter;
+                        for (int f = 0; f < frames; f++)
+                        {
+                            world.SetMovementKey(3, f < frames / 2);
+                            world.SetMovementKey(1, f >= frames / 2);
+                            long a = System.Diagnostics.Stopwatch.GetTimestamp();
+                            world.Step();
+                            var snapshot = world.CaptureSnapshot();
+                            long b = System.Diagnostics.Stopwatch.GetTimestamp(), before = GC.GetAllocatedBytesForCurrentThread();
+                            preview.Render(snapshot, 1.0 / 60, frameTick: true, frameTimestamp: b);
+                            long c = System.Diagnostics.Stopwatch.GetTimestamp();
+                            allocated += GC.GetAllocatedBytesForCurrentThread() - before;
+                            update += b - a; view += c - b;
+                            if (check)
+                            {
+                                if (f == frames / 2 - 1 && Math.Abs(preview.CameraCenter.X - origin.X) < 20)
+                                    throw new Exception("Benchmark camera did not move with the actual native actor.");
+                                AddHash(CheckOverlay(snapshot, f == 0 || f == frames / 2 || f == frames - 1));
+                            }
+                        }
+                        world.SetMovementKey(3, false); world.SetMovementKey(1, false);
+                        double scale = 1000.0 / System.Diagnostics.Stopwatch.Frequency / frames;
+                        return (update * scale, view * scale, allocated / frames);
+                    }
+                    var start = preview.CameraCenter;
+                    Run(true);
+                    if (Math.Abs(preview.CameraCenter.X - start.X) > .001)
+                        throw new Exception("Camera benchmark movement did not return to the start.");
+                    Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                    // Render actual Avalonia content through Skia, outside the CPU preparation timings.
+                    var image = preview.GetVisualDescendants().OfType<Image>().Single(i => Equals(i.Tag, "forge.light-overlay"));
+                    using (var raster = new RenderTargetBitmap(new PixelSize((int)image.Width, (int)image.Height)))
+                    {
+                        raster.Render(image);
+                        using var stream = new MemoryStream();
+                        raster.Save(stream, new PngBitmapEncoderOptions());
+                        using var pixels = SkiaSharp.SKBitmap.Decode(stream.ToArray());
+                        if (pixels is null || pixels.Width < 100 || pixels.Height < 100 || !pixels.Bytes.Any(b => b != 0))
+                            throw new Exception("Software Skia overlay raster missing.");
+                        AddHash(pixels.Bytes);
+                    }
+                    for (int n = 0; n < 3; n++) { Run(false); Avalonia.Threading.Dispatcher.UIThread.RunJobs(); }
+                    var samples = new (double Update, double View, long Alloc)[trials];
+                    for (int n = 0; n < trials; n++)
+                    {
+                        samples[n] = Run(false);
+                        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                    }
+                    Console.WriteLine(FormattableString.Invariant($"{name}: {objects.Count} entities, {image.Width:F0}x{image.Height:F0} viewport, {frames} frames, checksum {hash:X16}; update+snapshot {samples.Select(x => x.Update).Order().ElementAt(trials / 2):F3} ms; software view {samples.Select(x => x.View).Order().ElementAt(trials / 2):F3} ms; view alloc {samples.Select(x => x.Alloc).Order().ElementAt(trials / 2)} B/frame"));
+                }
+                finally { preview.Close(); }
+            }
+            finally { Directory.Delete(directory, true); }
+        }
     }
 
     /// <summary>Verify strict radial/directional encodings, cone orientation/penumbra/shadow/cache and real native rotation.</summary>
