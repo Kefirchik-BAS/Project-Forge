@@ -44,9 +44,7 @@ public partial class MainWindow
             !eligible ? "DecorBlocked" : (settings?.Mode is "orbit" or "input_move") && ScenePlayer.Read(_currentScene).Id is null ? "DecorRequiresPlayer" : settings.HasValue ? "DecorConfigured" : "DecorNone");
         if(eligible && entity is not null && settings is {Mode:"tile_route"} route)
         {
-            bool found=SceneTileNavigation.TryAround(map,pose.PositionX,pose.PositionY,route.TargetCellX*map.CellSize,
-                route.TargetCellY*map.CellSize,route.Padding,out var query) &&
-                SceneTileNavigation.TryFind(map,query,out _,out var info) && info.Status==ProjectForge.GameSdk.TileNavigationStatus.Found;
+            bool found=GetTileRouteGuide(entity,map,route).Status==TileNavigationStatus.Found;
             DecorStatus.Text=EditorLocalization.Get(found?"DecorTileRouteReady":"DecorTileRouteNoPath");
         }
     }

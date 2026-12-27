@@ -1437,6 +1437,7 @@ public partial class MainWindow : Window
                 {Width=SceneCanvas.Bounds.Width,Height=SceneCanvas.Bounds.Height,Opacity=.65,IsHitTestVisible=false});
         DrawDistanceJoints(entities);
         var active = entities.FirstOrDefault(item => item.Id == _selectedEntityId);
+        if(active is not null)DrawTileRouteGuide(active,tiles);
         if (active is not null && CanPick(active.Id))
         {
             DrawLightGuide(active);
