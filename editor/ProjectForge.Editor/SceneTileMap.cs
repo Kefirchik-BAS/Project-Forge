@@ -10,7 +10,8 @@ internal sealed record TileCell([property: JsonRequired] int X, [property: JsonR
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Solid = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int Layer = 0,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] TileSourceRect? Region = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] TileOrientation Orientation=default);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] TileOrientation Orientation=default,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool AutoTerrain=false);
 
 /// <summary>Immutable sparse tile layer, with bounded 16×16 chunk lookup independent of ECS entities.</summary>
 internal sealed class SceneTileMap
@@ -53,7 +54,7 @@ internal sealed class SceneTileMap
         CollisionLayer=collisionLayer;CollisionMask=collisionMask;
         var copy = cells.Take(MaxCells + 1).ToArray();
         if (copy.Length > MaxCells || copy.Any(cell => cell is null || cell.Layer is <0 or >=LayerCount || !ValidCell(cellSize, cell.X, cell.Y) ||
-            !cell.Orientation.IsValid || cell.Region is { IsValid: false } || cell.AssetPath is null || cell.AssetPath.Length>1024 || !ForgeSceneSprite2D.IsValidAssetPath(cell.AssetPath)) ||
+            !TileAutoTerrain.Valid(cell) || !cell.Orientation.IsValid || cell.Region is { IsValid: false } || cell.AssetPath is null || cell.AssetPath.Length>1024 || !ForgeSceneSprite2D.IsValidAssetPath(cell.AssetPath)) ||
             copy.Select(cell => (cell.Layer,cell.X, cell.Y)).Distinct().Count() != copy.Length ||
             copy.Sum(cell => (long)cell.AssetPath.Length) > MaxAssetChars)
             throw new InvalidDataException("Invalid, duplicate or oversized tile map cells.");
@@ -61,6 +62,12 @@ internal sealed class SceneTileMap
         var sorted = copy.Select(cell => cell with { AssetPath = cell.AssetPath.Replace('\\', '/') })
             .OrderBy(cell => cell.Y).ThenBy(cell => cell.X).ThenBy(cell => cell.Layer).ToArray();
         Cells = Array.AsReadOnly(sorted);
+        if(sorted.Any(c=>c.AutoTerrain))
+        {
+            var indexed=sorted.ToDictionary(c=>(c.Layer,c.X,c.Y));
+            if(sorted.Any(c=>c.AutoTerrain&&TileAutoTerrain.Resolve(c,(x,y)=>indexed.GetValueOrDefault((c.Layer,x,y)))!=c))
+                throw new InvalidDataException("Invalid automatic terrain adjacency.");
+        }
         _solidCells=sorted.Where(cell=>cell.Solid).Select(cell=>(cell.X,cell.Y)).ToHashSet();
         HasBackground=sorted.Any(cell=>cell.Layer<ForegroundStart);
         HasForeground=sorted.Any(cell=>cell.Layer>=ForegroundStart);
@@ -110,8 +117,9 @@ internal sealed class SceneTileMap
         try
         {
             var source = element.Deserialize<Source>(Options);
-            if (source is null || source.Version is not (1 or 2 or 3 or 4 or 5 or 6) || source.Cells is null ||
+            if (source is null || source.Version is not (1 or 2 or 3 or 4 or 5 or 6 or 7) || source.Cells is null ||
                 (source.Version == 1 && source.Cells.Any(cell => cell is { Solid: true })) ||
+                (source.Version<7 && source.Cells.Any(cell=>cell is {AutoTerrain:true})) ||
                 (source.Version<6 && source.Cells.Any(cell=>cell is not null&&cell.Orientation!=default)) ||
                 (source.Version<5 && source.Cells.Any(cell=>cell?.Region is not null)) ||
                 (source.Version <4 && source.Cells.Any(cell => cell is { Layer: not 0 })) ||
@@ -131,7 +139,7 @@ internal sealed class SceneTileMap
         else
         {
             bool layered=Cells.Any(cell=>cell.Layer!=0);
-            settings[Key] = JsonSerializer.SerializeToElement(new Source(HasOrientations ? 6 : HasRegions ? 5 : layered ? 4 : customFilter ? 3 : CollisionRects.Count == 0 ? 1 : 2,
+            settings[Key] = JsonSerializer.SerializeToElement(new Source(Cells.Any(c=>c.AutoTerrain) ? 7 : HasOrientations ? 6 : HasRegions ? 5 : layered ? 4 : customFilter ? 3 : CollisionRects.Count == 0 ? 1 : 2,
                 CellSize, Cells.ToArray(), customFilter||layered||HasRegions||HasOrientations?CollisionLayer:null,customFilter||layered||HasRegions||HasOrientations?CollisionMask:null), Options);
         }
         var result = scene with { Settings = settings };
@@ -187,7 +195,7 @@ internal sealed class SceneTileMap
             try
             {
                 using var codec=SkiaSharp.SKCodec.Create(path);
-                valid=codec is not null&&group.All(cell=>cell.Region!.Value.Fits(new PixelSize(codec.Info.Width,codec.Info.Height)));
+                valid=codec is not null&&group.All(cell=>TileAutoTerrain.Fits(cell,new PixelSize(codec.Info.Width,codec.Info.Height)));
             }
             catch(Exception error) when(error is IOException or UnauthorizedAccessException or ArgumentException) {}
             if(!valid) yield return group.Key;

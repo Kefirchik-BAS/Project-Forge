@@ -9,7 +9,7 @@ internal sealed record TileMapStamp(int Width,int Height,IReadOnlyList<TileCell>
         if(Width is <1 or >TileMapEditorWindow.Columns||Height is <1 or >TileMapEditorWindow.Rows||
             Tiles.Count is <1||Tiles.Count>Width*Height||!SceneTileMap.ValidCell(size,anchor.X,anchor.Y)||
             Tiles.Any(t=>t is null||t.X<0||t.X>=Width||t.Y<0||t.Y>=Height||t.Layer!=0||
-                !t.Orientation.IsValid||t.Region is {IsValid:false}||t.AssetPath is null||
+                !TileAutoTerrain.Valid(t)||!t.Orientation.IsValid||t.Region is {IsValid:false}||t.AssetPath is null||
                 t.AssetPath.Length>1024||!ForgeSceneSprite2D.IsValidAssetPath(t.AssetPath))||
             Tiles.Select(t=>(t.X,t.Y)).Distinct().Count()!=Tiles.Count) return false;
         // The valid anchor is already bounded, so the addition cannot overflow.

@@ -12,6 +12,83 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Explicitly marked terrain connects across pages and layers are independent; the dialog uses real pointer strokes.</summary>
+    private async Task VerifyAutoTerrainAsync(DirectoryInfo root)
+    {
+        const string asset="Assets/Sprites/terrain.png";
+        const string other="Assets/Sprites/other.png";
+        var first=TileAutoTerrain.First(new PixelSize(64,64));
+        static void RejectTerrain(Action action)
+        {
+            try{action();}catch(InvalidDataException){return;}
+            throw new Exception("Invalid terrain accepted");
+        }
+        RejectTerrain(()=>TileAutoTerrain.First(new PixelSize(63,64)));
+        RejectTerrain(()=>new SceneTileMap(32,[new(0,0,asset,Region:new TileSourceRect(16,0,16,16),AutoTerrain:true)]));
+        var draft=new TileMapDraft(new SceneTileMap(32,[new(0,0,asset,Region:first),new(11,0,asset,false,1,first)]));
+        void Paint((int X,int Y) cell,string path=asset,int layer=0)=>draft.Apply([cell],path,32,layer:layer,region:first,autoTerrain:true);
+        int Mask(TileCell? cell)=>cell is {AutoTerrain:true,Region:{} r}?r.X/r.Width+4*(r.Y/r.Height):-1;
+        Paint((11,0));Paint((12,0));Paint((12,1));Paint((12,-1));Paint((13,0),other);
+        if(Mask(draft.ValueAt((11,0)))!=2||Mask(draft.ValueAt((12,0)))!=13||
+            Mask(draft.ValueAt((12,1)))!=1||Mask(draft.ValueAt((12,-1)))!=4||Mask(draft.ValueAt((13,0)))!=0||
+            draft.ValueAt((0,0))?.AutoTerrain!=false||draft.ValueAt((11,0),1)?.Region!=first)
+            throw new Exception("Cardinal terrain masks or isolation");
+        var before=draft.Finish(32);
+        if(draft.Apply([(12,0)],asset,32,region:first,autoTerrain:true))throw new Exception("Unchanged terrain stroke created history");
+        RejectTerrain(()=>draft.Apply([(12,0)],asset,32,region:first,orientation:new(1,false,false),autoTerrain:true));
+        if(!draft.Finish(32).Cells.SequenceEqual(before.Cells))throw new Exception("Invalid terrain stroke changed draft");
+        draft.Apply([(12,0)],null,32);
+        if(Mask(draft.ValueAt((11,0)))!=0||Mask(draft.ValueAt((12,1)))!=0)throw new Exception("Terrain erase neighbors");
+        draft.Undo(false);if(!draft.Finish(32).Cells.SequenceEqual(before.Cells))throw new Exception("Terrain atomic undo");
+        draft.Undo(true);if(draft.ValueAt((12,0)) is not null)throw new Exception("Terrain redo");
+        draft.Undo(false);
+        var stamp=draft.Copy((11,0),(12,0),32,0);draft.Stamp(stamp,(-2,0),32,2,false);
+        if(Mask(draft.ValueAt((-2,0),2))!=2||Mask(draft.ValueAt((-1,0),2))!=8)throw new Exception("Terrain stamp retiles");
+        draft.Apply([(11,0)],asset,32,region:first);
+        if(Mask(draft.ValueAt((11,0)))!=-1||Mask(draft.ValueAt((12,0)))!=5)throw new Exception("Ordinary brush detaches terrain");
+        var map=draft.Finish(32);
+        var scene=new ForgeSceneManifest { SceneId=Guid.NewGuid(),Name="Terrain" };
+        var encoded=map.Write(scene);var data=(JsonElement)encoded.Settings![SceneTileMap.Key]!;
+        if(data.GetProperty("Version").GetInt32()!=7||!SceneTileMap.Read(encoded with{}).Cells.SequenceEqual(map.Cells))
+            throw new Exception("Terrain v7 roundtrip");
+        RejectTerrain(()=>SceneTileMap.Read(scene with { Settings=new(){[SceneTileMap.Key]=JsonSerializer.SerializeToElement(
+            new {Version=6,CellSize=32,Cells=map.Cells,CollisionLayer=1,CollisionMask=255})} }));
+        if(TileAutoTerrain.Fits(map.Cells.First(c=>c.AutoTerrain),new PixelSize(128,64)))
+            throw new Exception("Replacement atlas dimensions accepted");
+        var directory=Directory.CreateDirectory(Path.Combine(root.FullName,"AutoTerrain")).FullName;
+        Directory.CreateDirectory(Path.Combine(directory,"Assets","Sprites"));
+        using(var image=new SKBitmap(64,64))
+        {
+            for(int y=0;y<64;y++)for(int x=0;x<64;x++)image.SetPixel(x,y,new SKColor((byte)(x/16*60),(byte)(y/16*60),120));
+            using var png=image.Encode(SKEncodedImageFormat.Png,100);File.WriteAllBytes(Path.Combine(directory,asset),png.ToArray());
+        }
+        var dialog=new TileMapEditorWindow(SceneTileMap.Empty,directory,[asset]);
+        var opened=dialog.ShowDialog<SceneTileMap?>(this);
+        try
+        {
+            await Task.Delay(150);
+            T Find<T>(string name) where T:Control=>dialog.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+            Find<ComboBox>("TileMapPaintMode").SelectedIndex=(int)TileMapPaintMode.AutoTerrain;
+            if(Find<Button>("TileBrushSave").IsEnabled||Find<Button>("TileMapRotate").IsEnabled)
+                throw new Exception("Ordinary brush controls enabled in terrain mode");
+            var surface=Find<Control>("TileMapSurface");var pointer=new Pointer(74,PointerType.Mouse,true);
+            void Click(int x,int y,bool erase=false)
+            {
+                var point=surface.TranslatePoint(new Point((x+12+.5)*TileMapEditorWindow.PixelCell,(y+9+.5)*TileMapEditorWindow.PixelCell),dialog)??throw new Exception("Terrain layout");
+                surface.RaiseEvent(new PointerPressedEventArgs(surface,pointer,dialog,point,1,new PointerPointProperties(erase?RawInputModifiers.RightMouseButton:RawInputModifiers.LeftMouseButton,erase?PointerUpdateKind.RightButtonPressed:PointerUpdateKind.LeftButtonPressed),KeyModifiers.None,1));
+                surface.RaiseEvent(new PointerReleasedEventArgs(surface,pointer,dialog,point,2,new PointerPointProperties(RawInputModifiers.None,erase?PointerUpdateKind.RightButtonReleased:PointerUpdateKind.LeftButtonReleased),KeyModifiers.None,erase?MouseButton.Right:MouseButton.Left));
+            }
+            Click(0,0);Click(1,0);Click(1,1);Click(1,1,true);
+            Find<Button>("TileMapUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            CaptureTestWindow(dialog,"tile-map-auto-terrain");
+            Find<Button>("TileMapSave").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(await Task.WhenAny(opened,Task.Delay(5000))!=opened||await opened is not {} saved||saved.Cells.Count!=3||
+                Mask(saved.Cells.Single(c=>c.X==0&&c.Y==0))!=2||Mask(saved.Cells.Single(c=>c.X==1&&c.Y==0))!=12||
+                Mask(saved.Cells.Single(c=>c.X==1&&c.Y==1))!=1)throw new Exception("Terrain dialog paint/erase/undo");
+        }
+        finally{if(dialog.IsVisible)dialog.Close(null);await opened;}
+    }
+
     /// <summary>Route mode is read-only, sees solid tiles in every layer and respects the displayed page boundary.</summary>
     private async Task VerifyTileRoutePreviewAsync(DirectoryInfo root)
     {

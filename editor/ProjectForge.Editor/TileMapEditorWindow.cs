@@ -23,12 +23,14 @@ internal sealed class TileMapDraft
     internal SceneTileMap Finish(int cellSize,int layer=1,int mask=255) => new(cellSize,_cells.Values,layer,mask);
 
     /// <summary>Preflight every coordinate and resulting count before committing any change.</summary>
-    internal bool Apply(IReadOnlyList<(int X,int Y)> cells,string? asset,int cellSize,bool solid=false,int layer=0,TileSourceRect? region=null,TileOrientation orientation=default)
+    internal bool Apply(IReadOnlyList<(int X,int Y)> cells,string? asset,int cellSize,bool solid=false,int layer=0,TileSourceRect? region=null,TileOrientation orientation=default,bool autoTerrain=false)
     {
         if (layer is <0 or >=SceneTileMap.LayerCount || cells.Count>TileMapPaintStroke.Limit || cells.Any(c=>!SceneTileMap.ValidCell(cellSize,c.X,c.Y)) ||
             (asset is not null && (!orientation.IsValid||region is {IsValid:false} || asset.Length>1024 || !ForgeSceneSprite2D.IsValidAssetPath(asset))))
             throw new InvalidDataException(EditorLocalization.Get("TileMapInvalidStroke"));
-        var changes=cells.Distinct().Select(cell=>new CellChange((layer,cell.X,cell.Y),ValueAt(cell,layer),asset is null?null:new TileCell(cell.X,cell.Y,asset,solid,layer,region,orientation))).Where(c=>c.Before!=c.After).ToArray();
+        var changes=cells.Distinct().Select(cell=>new CellChange((layer,cell.X,cell.Y),ValueAt(cell,layer),asset is null?null:new TileCell(cell.X,cell.Y,asset.Replace('\\','/'),solid,layer,region,orientation,autoTerrain))).Where(c=>c.Before!=c.After).ToArray();
+        if(changes.Any(c=>c.After is {} tile&&!TileAutoTerrain.Valid(tile)))
+            throw new InvalidDataException(EditorLocalization.Get("TileAutoTerrainInvalid"));
         return Commit(changes,cellSize);
     }
 
@@ -72,6 +74,14 @@ internal sealed class TileMapDraft
     /// <summary>Preflight shared limits and collision geometry for any heterogeneous or uniform operation.</summary>
     private bool Commit(CellChange[] changes,int cellSize)
     {
+        // Include changed cells and cardinal neighbors across pages/chunks in the same undo entry.
+        var overlay=changes.ToDictionary(c=>c.Cell,c=>c.After);
+        TileCell? Next((int Layer,int X,int Y) key)=>overlay.TryGetValue(key,out var value)?value:_cells.GetValueOrDefault(key);
+        var affected=changes.SelectMany(c=>TileAutoTerrain.Neighbors.Select(n=>(Layer:c.Cell.Layer,X:c.Cell.X+n.X,Y:c.Cell.Y+n.Y)).Append(c.Cell)).Distinct().ToArray();
+        foreach(var key in affected)
+            if(Next(key) is {AutoTerrain:true} terrain)
+                overlay[key]=TileAutoTerrain.Resolve(terrain,(x,y)=>Next((key.Layer,x,y)));
+        changes=overlay.Select(p=>new CellChange(p.Key,_cells.GetValueOrDefault(p.Key),p.Value)).Where(c=>c.Before!=c.After).ToArray();
         int count=_cells.Count+changes.Count(c=>c.Before is null && c.After is not null)-changes.Count(c=>c.Before is not null && c.After is null);
         if (count>SceneTileMap.MaxCells || _cells.Values.Sum(p=>(long)p.AssetPath.Length) +
             changes.Sum(c=>(long)(c.After?.AssetPath.Length??0)-(c.Before?.AssetPath.Length??0)) > SceneTileMap.MaxAssetChars) throw new InvalidDataException(EditorLocalization.Get("TileMapLimit"));
@@ -177,7 +187,7 @@ internal sealed class TileMapEditorWindow : Window
             ()=> (_stamp,_stampHoles.IsChecked==true,(TileMapPaintMode)_mode.SelectedIndex),CopyStamp)
             { Name="TileMapSurface",Width=Columns*PixelCell,Height=Rows*PixelCell };
         _layer.SelectionChanged+=(_,_)=>{_surface.Cancel();RefreshStatus(null);};
-        _mode.SelectionChanged+=(_,_)=>{_surface.Cancel();RefreshStatus(null);};
+        _mode.SelectionChanged+=(_,_)=>{_surface.Cancel();RefreshBrush();RefreshPresetActions();RefreshStatus(null);};
         _otherLayers.IsCheckedChanged+=(_,_)=>_surface.InvalidateVisual();
         _size.PropertyChanged+=(_,change)=>
         {if(change.Property==TextBox.TextProperty&&_mode.SelectedIndex==(int)TileMapPaintMode.Route){_surface.Cancel();RefreshStatus(null);}};
@@ -185,7 +195,7 @@ internal sealed class TileMapEditorWindow : Window
         var toolbar=new WrapPanel { Orientation=Orientation.Horizontal };
         void Add(Control control){ control.Margin=new Thickness(4);toolbar.Children.Add(control); }
         Add(new TextBlock{Text=T("TileMapAssetLabel"),VerticalAlignment=VerticalAlignment.Center});
-        _preview=new TileSwatch(()=>((_asset.SelectedItem as AssetChoice)?.Path is string path?_cache.Get(path):null,_region,CurrentOrientation))
+        _preview=new TileSwatch(PreviewBrush)
             {Width=28,Height=28};
         _clearRegion=Button("TileMapWholeSprite",()=>{_surface.Cancel();_region=null;RefreshBrush();RefreshStatus(null);});
         _clearRegion.Name="TileMapWholeSprite";
@@ -279,14 +289,16 @@ internal sealed class TileMapEditorWindow : Window
     /// <summary>Unavailable catalogs cannot be overwritten; missing individual assets can still be removed.</summary>
     private void RefreshPresetActions()
     {
-        _saveBrush.IsEnabled=_brushSnapshot is not null&&_brushSnapshot.Brushes.Count<TileBrushStore.Limit;
-        _applyBrush.IsEnabled=_removeBrush.IsEnabled=_brushSnapshot is not null&&_brushPresets.SelectedItem is TileBrushPreset;
+        bool terrain=_mode.SelectedIndex==(int)TileMapPaintMode.AutoTerrain;
+        _saveBrush.IsEnabled=!terrain&&_brushSnapshot is not null&&_brushSnapshot.Brushes.Count<TileBrushStore.Limit;
+        _removeBrush.IsEnabled=_brushSnapshot is not null&&_brushPresets.SelectedItem is TileBrushPreset;
+        _applyBrush.IsEnabled=!terrain&&_removeBrush.IsEnabled;
     }
 
     /// <summary>Persist only an explicitly named brush; the scene remains untouched even when cancelling the map.</summary>
     private void SaveBrush()
     {
-        if(_brushSnapshot is not {} snapshot) return;
+        if(_mode.SelectedIndex==(int)TileMapPaintMode.AutoTerrain||_brushSnapshot is not {} snapshot) return;
         _surface.Cancel();
         try
         {
@@ -307,7 +319,7 @@ internal sealed class TileMapEditorWindow : Window
     /// <summary>Restore texture, crop, orientation, solidity and visual layer atomically into the current brush.</summary>
     private void ApplyBrush()
     {
-        if(_brushPresets.SelectedItem is not TileBrushPreset brush) return;
+        if(_mode.SelectedIndex==(int)TileMapPaintMode.AutoTerrain||_brushPresets.SelectedItem is not TileBrushPreset brush) return;
         var asset=_asset.Items.OfType<AssetChoice>().FirstOrDefault(c=>c.Path==brush.AssetPath);
         if(asset is null||_cache.Get(brush.AssetPath) is not {} image||brush.Region is {} crop&&!crop.Fits(image.PixelSize))
         {RefreshStatus(T("TileBrushSourceMissing"));return;}
@@ -383,14 +395,28 @@ internal sealed class TileMapEditorWindow : Window
         RefreshStatus(EditorLocalization.Format("TileMapPicked",match.ToString()));
     }
 
+    /// <summary>Display variant zero for terrain, independently of the ordinary atlas/rotation controls.</summary>
+    private (Bitmap? Image,TileSourceRect? Region,TileOrientation Orientation) PreviewBrush()
+    {
+        var image=(_asset.SelectedItem as AssetChoice)?.Path is string path?_cache.Get(path):null;
+        if(_mode.SelectedIndex==(int)TileMapPaintMode.AutoTerrain)
+        {
+            if(image is null||!SpriteSheetImporter.IsValidGrid(image.PixelSize,4,4,16))return(null,null,default);
+            return(image,TileAutoTerrain.First(image.PixelSize),default);
+        }
+        return(image,_region,CurrentOrientation);
+    }
+
     /// <summary>Reflect the exact selected image or source region in the brush swatch.</summary>
     private void RefreshBrush()
     {
         _preview.InvalidateVisual();
         _rotate.Content="↻ "+CurrentOrientation.Degrees+"°";
-        _clearRegion.IsEnabled=_region.HasValue;
-        _previousRegion.IsEnabled=_nextRegion.IsEnabled=TryCurrentAtlas(out _,out _);
-        _preview.SetValue(ToolTip.TipProperty,_region is {} r?EditorLocalization.Format("TileRegionInfo",r.X,r.Y,r.Width,r.Height):null);
+        bool terrain=_mode.SelectedIndex==(int)TileMapPaintMode.AutoTerrain;
+        _clearRegion.IsEnabled=!terrain&&_region.HasValue;
+        _previousRegion.IsEnabled=_nextRegion.IsEnabled=!terrain&&TryCurrentAtlas(out _,out _);
+        _rotate.IsEnabled=_flipX.IsEnabled=_flipY.IsEnabled=!terrain;
+        _preview.SetValue(ToolTip.TipProperty,terrain?T("TileAutoTerrainHint"):_region is {} r?EditorLocalization.Format("TileRegionInfo",r.X,r.Y,r.Width,r.Height):null);
     }
 
     /// <summary>Resolve the current aligned atlas for fast next/previous brush selection.</summary>
@@ -435,11 +461,11 @@ internal sealed class TileMapEditorWindow : Window
     {
         var mode=(TileMapPaintMode)_mode.SelectedIndex;
         _stampHoles.IsEnabled=mode==TileMapPaintMode.Stamp;
-        string hint=mode switch{TileMapPaintMode.Copy=>T("TileStampCopyHint"),TileMapPaintMode.Stamp=>T("TileStampPlaceHint"),TileMapPaintMode.Route=>_surface.RouteStatus,_=>T("TileMapHint")};
+        string hint=mode switch{TileMapPaintMode.Copy=>T("TileStampCopyHint"),TileMapPaintMode.Stamp=>T("TileStampPlaceHint"),TileMapPaintMode.Route=>_surface.RouteStatus,TileMapPaintMode.AutoTerrain=>T("TileAutoTerrainHint"),_=>T("TileMapHint")};
         _status.Text=error??EditorLocalization.Format("TileMapCount",_draft.Count,SceneTileMap.MaxCells)+
             (mode is TileMapPaintMode.Stamp or TileMapPaintMode.Copy
                 ?_stamp is {} stamp?" · "+EditorLocalization.Format("TileStampSize",stamp.Width,stamp.Height,stamp.Tiles.Count):""
-                :_region is {} r?" · "+EditorLocalization.Format("TileRegionInfo",r.X,r.Y,r.Width,r.Height):"")+" · "+hint;
+                :mode!=TileMapPaintMode.AutoTerrain&&_region is {} r?" · "+EditorLocalization.Format("TileRegionInfo",r.X,r.Y,r.Width,r.Height):"")+" · "+hint;
         _undo.IsEnabled=_draft.CanUndo;_redo.IsEnabled=_draft.CanRedo;_surface.InvalidateVisual();
     }
 
@@ -641,6 +667,10 @@ internal sealed class TileMapEditorWindow : Window
                 _strokeRegion=_paint is null?null:chosen.Region;_strokeOrientation=_paint is null?default:chosen.Orientation;
                 if(!props.IsRightButtonPressed&&(_paint is null||bitmap(_paint) is null))
                     throw new InvalidDataException(T("SpriteUnavailable"));
+                if(_paint is not null&&chosen.Mode==TileMapPaintMode.AutoTerrain)
+                {
+                    _strokeRegion=TileAutoTerrain.First(bitmap(_paint)!.PixelSize);_strokeOrientation=default;
+                }
                 if(_paint is not null&&_strokeRegion is {} crop&&!crop.Fits(bitmap(_paint)!.PixelSize))
                     throw new InvalidDataException(T("TileRegionInvalid"));
                 _stroke=new TileMapPaintStroke(chosen.Mode,origin(),draft,_strokeLayer);_stroke.Extend(cell);_pointer=e.Pointer;e.Pointer.Capture(this);
@@ -683,7 +713,7 @@ internal sealed class TileMapEditorWindow : Window
                         foreach(var group in stamp.Tiles.GroupBy(t=>t.AssetPath,StringComparer.Ordinal))
                         {
                             var image=bitmap(group.Key)??throw new InvalidDataException(T("SpriteUnavailable")+": "+group.Key);
-                            if(group.Any(t=>t.Region is {} r&&!r.Fits(image.PixelSize))) throw new InvalidDataException(T("TileRegionInvalid"));
+                            if(group.Any(t=>t.Region.HasValue&&!TileAutoTerrain.Fits(t,image.PixelSize))) throw new InvalidDataException(T("TileRegionInvalid"));
                         }
                         draft.Stamp(stamp,target,chosenSize,chosenLayer,holes);
                         _hover=target;refresh(null);
@@ -694,11 +724,11 @@ internal sealed class TileMapEditorWindow : Window
             }
             if(_stroke is not {} stroke){Cancel();return;}
             if(end is {} cell) stroke.Extend(cell);
-            var asset=_paint;int size=_size;bool solid=_solid;int layer=_strokeLayer;var region=_strokeRegion;var orientation=_strokeOrientation;Cancel();
+            var asset=_paint;int size=_size;bool solid=_solid;int layer=_strokeLayer;var region=_strokeRegion;var orientation=_strokeOrientation;bool autoTerrain=_gestureMode==TileMapPaintMode.AutoTerrain;Cancel();
             try
             {
                 if(stroke.Exceeded) throw new InvalidDataException(T("TileMapInvalidStroke"));
-                draft.Apply(stroke.Cells,asset,size,solid,layer,region,orientation);refresh(null);
+                draft.Apply(stroke.Cells,asset,size,solid,layer,region,orientation,autoTerrain);refresh(null);
             }
             catch(InvalidDataException error){refresh(error.Message);}
             e.Handled=true;
