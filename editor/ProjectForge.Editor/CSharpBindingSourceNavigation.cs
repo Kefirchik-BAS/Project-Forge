@@ -16,9 +16,11 @@ internal static class CSharpBindingSourceNavigation
         string[] parts = className.Split('.');
         if (parts.Any(part => !Regex.IsMatch(part, @"\A[A-Za-z_][A-Za-z0-9_]*\z", RegexOptions.CultureInvariant))) return null;
         string simple = parts[^1];
-        // Unicode escapes and directives can alter the apparent declaration. Do not try to interpret them.
-        if (sources.Any(source => source.Text.Contains(@"\u", StringComparison.Ordinal) ||
-            source.Text.Contains(@"\U", StringComparison.Ordinal) ||
+        // A Unicode escape requires four (u) or eight (U) hexadecimal digits. A path such
+        // as C:\Users in a string literal is not an escape that can hide an identifier.
+        // Valid-looking escapes and directives remain conservative fallbacks, wherever present.
+        if (sources.Any(source =>
+            Regex.IsMatch(source.Text, @"\\(?:u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8})", RegexOptions.CultureInvariant) ||
             Regex.IsMatch(source.Text, @"(?m)^\s*#", RegexOptions.CultureInvariant))) return null;
         var possible = sources.Where(source => source.Text.Contains(simple, StringComparison.Ordinal)).ToArray();
         if (possible.Length != 1) return null;
