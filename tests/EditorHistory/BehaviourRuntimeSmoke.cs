@@ -6,10 +6,12 @@ using ProjectForge.VisualLogic;
 /// <summary>Portable SDK lifecycle contract using a test-only identity provider; no external assemblies loaded.</summary>
 internal static class BehaviourRuntimeSmoke
 {
-    private sealed class TestLifetime : IEntityLifetime, IEntityResolver, IEntityCatalog, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader, IEntitySolidContactReader, IEntitySensorOverlapReader, IWorldRaycastReader, ISceneRaycast3DReader, ISceneSphereOverlap3DReader, ISceneLastStepContacts3DReader, ISceneContacts3DReader, ISceneSensorContacts3DReader, IScenePhysics3DReader, IScenePhysics3DWriter, IWorldAreaReader, IWorldDistanceJointReader, IWorldDistanceJointWriter, IWorldTileNavigationReader, IWorldSessionIntHost
+    private sealed class TestLifetime : IEntityLifetime, IEntityResolver, IEntityCatalog, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader, IEntitySolidContactReader, IEntitySensorOverlapReader, IWorldRaycastReader, ISceneRaycast3DReader, ISceneSphereOverlap3DReader, ISceneLastStepContacts3DReader, ISceneContacts3DReader, ISceneSensorContacts3DReader, IScenePhysics3DReader, IScenePhysics3DWriter, IWorldAreaReader, IWorldDistanceJointReader, IWorldDistanceJointWriter, IWorldTileNavigationReader, IWorldSessionIntHost, IWorldGraphIntEventHost
     {
         public Guid WorldId { get; } = Guid.NewGuid();
         internal readonly GraphSessionState Session = new();
+        internal readonly List<(Guid Binding,EntityId Source,string Name,int Value)> Events=[];
+        public void QueueGraphIntEvent(Guid binding,EntityId source,string name,int value)=>Events.Add((binding,source,name,value));
         public bool TryReadSessionInt(string key,out int value)=>Session.TryRead(key,out value);
         public bool TryWriteSessionInt(string key,int value)=>Session.TryWrite(key,value);
         internal readonly Dictionary<EntityId, uint> Generations = new();
@@ -949,7 +951,11 @@ internal static class BehaviourRuntimeSmoke
     /// <summary>Opt-in receiver that proves callback failures are quarantined independently.</summary>
     private sealed class FaultSignalProbe : GameBehaviour, IGraphIntSignalReceiver
     {
-        public bool ReceiveGraphIntSignal(string signal,int value)=>throw new InvalidOperationException("test signal");
+        public bool ReceiveGraphIntSignal(string signal,int value)
+        {
+            TryEmitGraphIntEvent("rotation.angle_set",12345);
+            throw new InvalidOperationException("test signal");
+        }
     }
 
     /// <summary>Trusted session-driven rotation handles commands, feedback, saturation, and disabled entities.</summary>
@@ -981,6 +987,8 @@ internal static class BehaviourRuntimeSmoke
             throw new Exception("Session rotation stop");
         runtime.SetEnabled(binding,false);
         if(runtime.TrySendGraphIntSignal(binding,"rotation.set_angle",0))throw new Exception("Disabled receiver handled signal");
+        if(!world.Events.SequenceEqual(new[]{(binding,id,"rotation.angle_set",5),(binding,id,"rotation.angle_set",0)}))
+            throw new Exception("Exact callback event payload or disabled emission");
         world.Session.TryWrite("Speed",90);runtime.FixedUpdate(.25f);
         if(rotor.Entity.Get<Transform2D>()!=paused||world.Session.Read("Angle")!=90||runtime.DrainDiagnostics().Length!=0)
             throw new Exception("Disabled rotation changed state");
@@ -993,6 +1001,7 @@ internal static class BehaviourRuntimeSmoke
             throw new Exception("Signal exception isolation or missing binding");
         world.Generations[id]=2;
         if(runtime.TrySendGraphIntSignal(binding,"rotation.set_angle",0))throw new Exception("Stale receiver handled signal");
+        if(world.Events.Count!=3||world.Events[^1]!=(binding,id,"rotation.angle_set",90))throw new Exception("Faulted or stale callback leaked events");
         foreach(var keys in new[]{("bad/key","Angle"),("Same","Same"),("Speed",""),(new string('x',49),"Angle")})
         {
             try{_ = new SessionRotateDecoration(keys.Item1,keys.Item2);throw new Exception("Invalid rotation keys accepted");}

@@ -11,6 +11,7 @@ internal interface IEntityLease
     bool IsAlive(EntityId id, uint generation);
     bool TryRead<T>(EntityId id, uint generation, out T value) where T : struct, IComponent;
     bool TryWrite<T>(EntityId id, uint generation, in T value) where T : struct, IComponent;
+    bool TryEmitGraphIntEvent(GameBehaviour behaviour,string name,int value);
     bool TryReadSolidContacts(EntityId id, uint generation, Span<Entity> destination, out int requiredCount);
     bool TryReadSensorOverlaps(EntityId id, uint generation, Span<Entity> destination, out int requiredCount);
 }
@@ -39,6 +40,8 @@ public readonly struct Entity
 
     /// <summary>Host-created restricted world view for a bound behaviour.</summary>
     internal IWorld GetWorld() => _lease?.World ?? throw new InvalidOperationException("Behaviour is not bound.");
+
+    internal bool TryEmitGraphIntEvent(GameBehaviour behaviour,string name,int value) => _lease?.TryEmitGraphIntEvent(behaviour,name,value)==true;
 
     /// <summary>False for unbound, stale, disposed, or wrong-thread handles.</summary>
     public bool IsValid => _lease?.IsAlive(Id, _generation) == true;

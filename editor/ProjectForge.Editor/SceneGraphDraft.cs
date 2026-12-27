@@ -8,7 +8,7 @@ internal sealed partial class SceneGraphDraft
 {
     internal static readonly string[] Types =
     [
-        GraphNodeTypes.Start, GraphNodeTypes.MovementStart, GraphNodeTypes.MovementStop, GraphNodeTypes.AnimationCompleted, GraphNodeTypes.AnimationMarker, GraphNodeTypes.TriggerEnter, GraphNodeTypes.Message, GraphNodeTypes.MessageInt, GraphNodeTypes.ClearMessage, GraphNodeTypes.SetInt,
+        GraphNodeTypes.Start, GraphNodeTypes.MovementStart, GraphNodeTypes.MovementStop, GraphNodeTypes.AnimationCompleted, GraphNodeTypes.AnimationMarker, GraphNodeTypes.BehaviourIntEvent, GraphNodeTypes.TriggerEnter, GraphNodeTypes.Message, GraphNodeTypes.MessageInt, GraphNodeTypes.ClearMessage, GraphNodeTypes.SetInt,
         GraphNodeTypes.AddInt, GraphNodeTypes.SubtractInt, GraphNodeTypes.MultiplyInt, GraphNodeTypes.DivideInt, GraphNodeTypes.ModuloInt,
         GraphNodeTypes.BranchIntGe, GraphNodeTypes.BranchIntGt, GraphNodeTypes.BranchIntLe, GraphNodeTypes.BranchIntLt,
         GraphNodeTypes.BranchIntEq, GraphNodeTypes.BranchIntNe, GraphNodeTypes.BranchTileRoute2D, GraphNodeTypes.ReadTileRouteLength2D, GraphNodeTypes.BranchRay2D, GraphNodeTypes.BranchRay3D, GraphNodeTypes.BranchLastContact3D, GraphNodeTypes.BranchPersistentContact3D, GraphNodeTypes.BranchSensorContact3D, GraphNodeTypes.BranchGround3D, GraphNodeTypes.BranchSphere3D, GraphNodeTypes.ReadSphereCount3D, GraphNodeTypes.BranchArea2D, GraphNodeTypes.BranchJointLength2D, GraphNodeTypes.BranchBodySpeed2D, GraphNodeTypes.BranchLinearSpeed3D, GraphNodeTypes.BranchAngularSpeed3D, GraphNodeTypes.ReadLinearSpeed3D, GraphNodeTypes.ReadAngularSpeed3D, GraphNodeTypes.BreakJoint2D, GraphNodeTypes.CreateJoint2D, GraphNodeTypes.End,
@@ -255,7 +255,7 @@ internal sealed partial class SceneGraphDraft
     internal static bool IsContactEvent(string type) => GraphNodeTypes.IsPairEvent(type);
     internal static bool IsKeyEvent(string type) => type is GraphNodeTypes.KeyDown or GraphNodeTypes.KeyUp;
     internal static bool IsMovementEvent(string type) => type is GraphNodeTypes.MovementStart or GraphNodeTypes.MovementStop;
-    internal static bool IsEvent(string type) => type is GraphNodeTypes.Start or GraphNodeTypes.Timer or GraphNodeTypes.UiClick or GraphNodeTypes.AnimationCompleted or GraphNodeTypes.AnimationMarker || IsMovementEvent(type) || IsTrigger(type) || IsContactEvent(type) || GraphNodeTypes.IsContactEvent3D(type) || IsKeyEvent(type);
+    internal static bool IsEvent(string type) => type is GraphNodeTypes.Start or GraphNodeTypes.Timer or GraphNodeTypes.UiClick or GraphNodeTypes.AnimationCompleted or GraphNodeTypes.AnimationMarker or GraphNodeTypes.BehaviourIntEvent || IsMovementEvent(type) || IsTrigger(type) || IsContactEvent(type) || GraphNodeTypes.IsContactEvent3D(type) || IsKeyEvent(type);
     internal static Guid? ReadId(GraphNode node, string key) =>
         node.Properties.TryGetValue(key, out var item) && item.ValueKind == JsonValueKind.String && item.TryGetGuid(out var id) ? id : null;
     internal static string ReadValue(GraphNode node, string key) =>
@@ -362,6 +362,15 @@ internal sealed partial class SceneGraphDraft
                 variables = [new GraphVariable { Id = Guid.NewGuid(), Name = EditorLocalization.Get("GraphCounter"), DataType = "Int32", DefaultValue = JsonSerializer.SerializeToElement(0) }];
             properties["variable_id"] = JsonSerializer.SerializeToElement(variables[0].Id);
             properties["source"] = JsonSerializer.SerializeToElement("health");
+        }
+        else if(type==GraphNodeTypes.BehaviourIntEvent)
+        {
+            var entity=_behaviourSignals.OrderBy(id=>id).FirstOrDefault(id=>!Document.Nodes.Any(n=>n.NodeTypeId==type&&ReadId(n,"entity_id")==id));
+            if(entity==Guid.Empty)throw new InvalidOperationException(EditorLocalization.Get("GraphBehaviourIntEventInvalid"));
+            if(variables.Length==0)variables=[new GraphVariable{Id=Guid.NewGuid(),Name=EditorLocalization.Get("GraphCounter"),DataType="Int32",DefaultValue=JsonSerializer.SerializeToElement(0)}];
+            properties["entity_id"]=JsonSerializer.SerializeToElement(entity);
+            properties["signal"]=JsonSerializer.SerializeToElement(GraphNodeTypes.RotationAngleSetEvent);
+            properties["variable_id"]=JsonSerializer.SerializeToElement(variables[0].Id);
         }
         else if(type==GraphNodeTypes.SendBehaviourInt)
         {
@@ -767,6 +776,15 @@ internal sealed partial class SceneGraphDraft
                 throw new InvalidOperationException(EditorLocalization.Get("GraphGameReadInvalid"));
             properties["variable_id"] = JsonSerializer.SerializeToElement(variable);
             properties["source"] = JsonSerializer.SerializeToElement(text);
+        }
+        else if(node.NodeTypeId==GraphNodeTypes.BehaviourIntEvent)
+        {
+            if(reference is not Guid entity||!_behaviourSignals.Contains(entity)||otherEntity is not Guid variable||!VariablesForNode(id).Any(v=>v.Id==variable)||
+                Document.Nodes.Any(n=>n.Id!=id&&n.NodeTypeId==node.NodeTypeId&&ReadId(n,"entity_id")==entity))
+                throw new InvalidOperationException(EditorLocalization.Get("GraphBehaviourIntEventInvalid"));
+            properties["entity_id"]=JsonSerializer.SerializeToElement(entity);
+            properties["signal"]=JsonSerializer.SerializeToElement(GraphNodeTypes.RotationAngleSetEvent);
+            properties["variable_id"]=JsonSerializer.SerializeToElement(variable);
         }
         else if(node.NodeTypeId==GraphNodeTypes.SendBehaviourInt)
         {

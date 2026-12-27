@@ -10,6 +10,32 @@ internal sealed partial class EngineRuntimeService
     private readonly Dictionary<Guid,Guid> _authoredSignalBindings=new();
     private readonly List<GraphGameCommand> _earlyBehaviourSignals=new();
     private bool _behaviourSignalsReady;
+    private readonly Queue<(Guid Entity,string Name,int Value)> _behaviourEvents=new();
+    private bool _behaviourEventOverflow;
+
+    /// <summary>Only exact enabled authored bindings can publish; never dispatch within a C# callback.</summary>
+    private void QueueBehaviourEvent(Guid binding,Guid source,string name,int value)
+    {
+        if(_disposed||_logic?.HasBehaviourEvent(source,name)!=true||!_authoredSignalBindings.TryGetValue(source,out var expected)||binding!=expected)return;
+        if(_behaviourEvents.Count>=64){_behaviourEventOverflow=true;return;}
+        _behaviourEvents.Enqueue((source,name,value));
+    }
+
+    /// <summary>Drain only events already queued at this fixed-tick boundary, preserving FIFO and shared graph budget.</summary>
+    private void AdvanceBehaviourEvents(uint steps)
+    {
+        if(steps==0||_logic is not { } graph||GameEnded||PendingScene is not null)return;
+        try
+        {
+            if(_behaviourEventOverflow)throw new GraphDiagnosticException("GRAPH_CSHARP_EVENT_OVERFLOW",graph.GraphId,null,"C# event queue overflow.");
+            for(int count=_behaviourEvents.Count;count>0&&!GameEnded&&PendingScene is null;count--)
+            {
+                var e=_behaviourEvents.Dequeue();
+                ApplyLogicResult(graph.BehaviourEvent(e.Entity,e.Name,e.Value,_logicBudget,CaptureGraphGameSnapshot()),"GraphBehaviourIntEvent",e.Entity,key:e.Name);
+            }
+        }
+        catch(GraphDiagnosticException error){_behaviourEvents.Clear();_behaviourEventOverflow=false;StopFaultedLogic(error);}
+    }
 
     private bool _behaviourPaused;
     private const float ScriptFixedSeconds = 1f / 60;
@@ -19,7 +45,7 @@ internal sealed partial class EngineRuntimeService
     /// This slice has no runtime entity creation/reuse; generation 1 belongs to this unique world only.
     /// Future structural operations must introduce generation changes before reusing UUIDs.
     /// </summary>
-    private sealed class SceneEntityLifetime(EngineRuntimeService owner) : IEntityLifetime, IEntityResolver, IEntityCatalog, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader, IWorldTileNavigationReader, IEntitySolidContactReader, IEntitySensorOverlapReader, IWorldRaycastReader, ISceneRaycast3DReader, ISceneGroundProbe3DReader, ISceneSphereOverlap3DReader, ISceneLastStepContacts3DReader, ISceneContacts3DReader, ISceneSensorContacts3DReader, ISceneDistanceJoint3DHost, IScenePhysics3DReader, IScenePhysics3DWriter, IWorldAreaReader, IWorldDistanceJointReader, IWorldDistanceJointWriter, IWorldPhysicsBodyWriter, IWorldSessionIntHost
+    private sealed class SceneEntityLifetime(EngineRuntimeService owner) : IEntityLifetime, IEntityResolver, IEntityCatalog, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader, IWorldTileNavigationReader, IEntitySolidContactReader, IEntitySensorOverlapReader, IWorldRaycastReader, ISceneRaycast3DReader, ISceneGroundProbe3DReader, ISceneSphereOverlap3DReader, ISceneLastStepContacts3DReader, ISceneContacts3DReader, ISceneSensorContacts3DReader, ISceneDistanceJoint3DHost, IScenePhysics3DReader, IScenePhysics3DWriter, IWorldAreaReader, IWorldDistanceJointReader, IWorldDistanceJointWriter, IWorldPhysicsBodyWriter, IWorldSessionIntHost, IWorldGraphIntEventHost
     {
         public Guid WorldId { get; } = Guid.NewGuid();
 
@@ -56,6 +82,8 @@ internal sealed partial class EngineRuntimeService
         }
 
         /// <summary>Read the current play session's graph-visible integer without exposing its storage.</summary>
+        public void QueueGraphIntEvent(Guid binding,EntityId source,string name,int value)=>owner.QueueBehaviourEvent(binding,source.Value,name,value);
+
         public bool TryReadSessionInt(string key, out int value)
         {
             value=0;

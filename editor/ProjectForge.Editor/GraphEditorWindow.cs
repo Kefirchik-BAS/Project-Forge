@@ -480,7 +480,7 @@ internal sealed partial class GraphEditorWindow : Window
     /// <summary>Localizes the supported node and port labels, preserving the stable type identifiers on disk.</summary>
     internal static string NodeLabel(string type) => T(type switch
     {
-        GraphNodeTypes.Start => "GraphStart", GraphNodeTypes.MovementStart => "GraphMovementStart", GraphNodeTypes.MovementStop => "GraphMovementStop", GraphNodeTypes.AnimationCompleted => "GraphAnimationCompleted", GraphNodeTypes.AnimationMarker => "GraphAnimationMarker", GraphNodeTypes.TriggerEnter => "GraphTrigger", GraphNodeTypes.TriggerExit => "GraphTriggerExit", GraphNodeTypes.ContactEnter => "GraphContactEnter", GraphNodeTypes.ContactExit => "GraphContactExit", GraphNodeTypes.ContactEnter3D => "GraphContactEnter3D", GraphNodeTypes.ContactExit3D => "GraphContactExit3D", GraphNodeTypes.SensorEnter3D => "GraphSensorEnter3D", GraphNodeTypes.SensorExit3D => "GraphSensorExit3D", GraphNodeTypes.SensorEnter => "GraphSensorEnter", GraphNodeTypes.SensorExit => "GraphSensorExit", GraphNodeTypes.Timer => "GraphTimer", GraphNodeTypes.KeyDown => "GraphKeyDown", GraphNodeTypes.KeyUp => "GraphKeyUp", GraphNodeTypes.UiClick => "GraphUiClick",
+        GraphNodeTypes.Start => "GraphStart", GraphNodeTypes.MovementStart => "GraphMovementStart", GraphNodeTypes.MovementStop => "GraphMovementStop", GraphNodeTypes.AnimationCompleted => "GraphAnimationCompleted", GraphNodeTypes.AnimationMarker => "GraphAnimationMarker", GraphNodeTypes.BehaviourIntEvent => "GraphBehaviourIntEvent", GraphNodeTypes.TriggerEnter => "GraphTrigger", GraphNodeTypes.TriggerExit => "GraphTriggerExit", GraphNodeTypes.ContactEnter => "GraphContactEnter", GraphNodeTypes.ContactExit => "GraphContactExit", GraphNodeTypes.ContactEnter3D => "GraphContactEnter3D", GraphNodeTypes.ContactExit3D => "GraphContactExit3D", GraphNodeTypes.SensorEnter3D => "GraphSensorEnter3D", GraphNodeTypes.SensorExit3D => "GraphSensorExit3D", GraphNodeTypes.SensorEnter => "GraphSensorEnter", GraphNodeTypes.SensorExit => "GraphSensorExit", GraphNodeTypes.Timer => "GraphTimer", GraphNodeTypes.KeyDown => "GraphKeyDown", GraphNodeTypes.KeyUp => "GraphKeyUp", GraphNodeTypes.UiClick => "GraphUiClick",
         GraphNodeTypes.FunctionEntry => "GraphFunctionEntry", GraphNodeTypes.CallFunction => "GraphCallFunction", GraphNodeTypes.ReturnFunction => "GraphReturnFunction",
         GraphNodeTypes.Message => "GraphMessage", GraphNodeTypes.MessageInt => "GraphMessageInt",
         GraphNodeTypes.ClearMessage => "GraphClearMessage", GraphNodeTypes.SetInt => "GraphSet",
@@ -920,6 +920,9 @@ internal sealed partial class GraphEditorWindow : Window
         if (node.NodeTypeId == GraphNodeTypes.ReadGameInt)
             return GameCounterLabel(SceneGraphDraft.ReadValue(node, "source")) + " · " +
                 (_draft.VariablesForNode(node.Id).FirstOrDefault(v => v.Id == SceneGraphDraft.ReadId(node, "variable_id"))?.Name ?? T("GraphMissing"));
+        if(node.NodeTypeId==GraphNodeTypes.BehaviourIntEvent)
+            return (_scene.Entities.FirstOrDefault(e=>e.Id==SceneGraphDraft.ReadId(node,"entity_id"))?.Name??T("GraphMissing"))+" → "+
+                (_draft.VariablesForNode(node.Id).FirstOrDefault(v=>v.Id==SceneGraphDraft.ReadId(node,"variable_id"))?.Name??T("GraphMissing"));
         if(node.NodeTypeId==GraphNodeTypes.SendBehaviourInt)
             return (_scene.Entities.FirstOrDefault(e=>e.Id==SceneGraphDraft.ReadId(node,"entity_id"))?.Name??T("GraphMissing"))+
                 " · "+T("GraphSignalAngle")+" ("+TransformOperandLabel(node,"value","operand_variable_id")+")";
@@ -1269,6 +1272,17 @@ internal sealed partial class GraphEditorWindow : Window
             _inspector.Children.Add(Label(T("GraphGameSource")));
             _inspector.Children.Add(keyChoice);
             _inspector.Children.Add(Label(T("GraphGameReadHelp")));
+        }
+        else if(node.NodeTypeId==GraphNodeTypes.BehaviourIntEvent)
+        {
+            var eligible=ProjectService.GraphBehaviourSignals(_scene);
+            var targets=_scene.Entities.Where(e=>eligible.Contains(e.Id)).Select(e=>new Choice(e.Id,e.Name+" · "+e.Id.ToString("N")[..8])).ToArray();
+            reference=new ComboBox {Name="GraphBehaviourEventSource",ItemsSource=targets,SelectedIndex=Array.FindIndex(targets,c=>c.Id==SceneGraphDraft.ReadId(node,"entity_id")),HorizontalAlignment=HorizontalAlignment.Stretch};
+            var variables=_draft.VariablesForNode(node.Id).Select(v=>new Choice(v.Id,v.Name)).ToArray();
+            otherChoice=new ComboBox {Name="GraphBehaviourEventVariable",ItemsSource=variables,SelectedIndex=Array.FindIndex(variables,c=>c.Id==SceneGraphDraft.ReadId(node,"variable_id")),HorizontalAlignment=HorizontalAlignment.Stretch};
+            _inspector.Children.Add(Label(T("GraphSignalTarget")));_inspector.Children.Add(reference);
+            _inspector.Children.Add(Label(T("GraphVariableName")));_inspector.Children.Add(otherChoice);
+            _inspector.Children.Add(Label(T("GraphBehaviourIntEventHelp")));
         }
         else if(node.NodeTypeId==GraphNodeTypes.SendBehaviourInt)
         {

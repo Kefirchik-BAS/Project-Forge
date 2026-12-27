@@ -30,6 +30,7 @@ public sealed partial class ProjectService
         scene=SceneHud.Write(scene,new HudDocument {Version=1,Texts=[],Buttons=[forward,backward,stop,reset]});
         var graph=SceneGraphDraft.Create(scene.Name,[],sceneEntities:GraphEntities(scene),sceneButtons:GraphButtons(scene),behaviourSignals:GraphBehaviourSignals(scene));
         var angle=graph.AddVariable("MeasuredAngle",0);
+        var acknowledged=graph.AddVariable("AcknowledgedAngle",-999);
         Guid Node(string type,double x,double y,string text="",Guid? target=null,int value=0)
         {
             var id=graph.AddNode(type,x,y);
@@ -59,6 +60,9 @@ public sealed partial class ProjectService
         Link(Node(GraphNodeTypes.KeyDown,20,1330,"4"),resetAngle);
         Link(Node(GraphNodeTypes.UiClick,20,1495,target:reset.Id),resetAngle);
         Link(resetAngle,Node(GraphNodeTypes.End,580,1410));
+        var callback=graph.AddNode(GraphNodeTypes.BehaviourIntEvent,20,1900);
+        graph.SetProperties(callback,"",rotor.Id,0,otherEntity:acknowledged);
+        Link(callback,Node(GraphNodeTypes.End,300,1900));
         var timer=Node(GraphNodeTypes.Timer,20,1680,value:1);
         Link(timer,Node(GraphNodeTypes.LoadSessionInt,300,1680,angleKey,angle),Node(GraphNodeTypes.End,580,1680));
         scene=SceneHud.Write(scene,new HudDocument {Version=1,Buttons=[forward,backward,stop,reset],Texts=[
@@ -67,6 +71,8 @@ public sealed partial class ProjectService
                 {Binding=new HudBinding{Source=HudValueSource.SessionInt,SessionKey=speedKey}},
             Text("SessionLabAngle",24,112,580,23,"#86F5C4") with
                 {Binding=new HudBinding{Source=HudValueSource.GraphInt,VariableId=angle}},
+            Text("SessionLabAcknowledged",24,156,580,23,"#B7A8F5") with
+                {Binding=new HudBinding{Source=HudValueSource.GraphInt,VariableId=acknowledged}},
             Text("SessionLabHint",24,24,890,19,"#F2F6FB") with {Anchor=HudAnchor.BottomLeft,OffsetY=88,Height=70}
         ]});
         await SaveSceneAsync(project,scene);
