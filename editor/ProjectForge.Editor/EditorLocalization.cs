@@ -1116,6 +1116,8 @@ internal static class EditorLocalization
         ["RuntimePoseTransferApplied"] = ("Позы перенесены · Ctrl+Z", "Poses transferred · Ctrl+Z"),
         ["RuntimePoseTransferUnchanged"] = ("Позы уже совпадают", "Poses already match"),
         ["RuntimePoseTransferRejected"] = ("Перенос отклонён: сцена, поза или блокировка изменились", "Transfer rejected: scene, pose or lock changed"),
+        ["RuntimePoseTrialDrag"] = ("Пробное перемещение мышью", "Trial mouse move"),
+        ["RuntimePoseTrialDragHint"] = ("На паузе включите режим, перетащите свободный объект левой кнопкой. Симуляция меняется только при отпускании. Esc отменяет перетаскивание и выключает режим.", "On pause, enable the mode and drag a free object with the left button. The simulation changes only on release. Esc cancels the drag and exits the mode."),
         ["RuntimePoseTrialTitle"] = ("Пробное изменение позы", "Trial pose edit"),
         ["RuntimePoseTrialHelp"] = ("Изменятся только значения в текущей симуляции на паузе, не сцена. Пустые поля сохраняются. Отмена и повтор доступны в контекстном меню до шага F6 или продолжения F7. Чтобы сохранить результат, отдельно перенесите позу в сцену.", "Only the paused live simulation changes, not the scene. Blank fields are retained. Undo and redo are available in the context menu until F6 step or F7 resume. Transfer the pose to the scene separately to keep the result."),
         ["RuntimePoseTrialInvalid"] = ("Поза выходит за допустимые пределы симуляции.", "Pose exceeds the simulation limits."),
