@@ -5487,7 +5487,9 @@ public partial class MainWindow
         try
         {
             await Task.Delay(100);
-            Find<Button>("GraphAddFunction").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
+            Find<TextBox>("GraphPaletteSearch").Text=GraphNodeTypes.FunctionEntry;await Task.Delay(70);
+            if(Find<ComboBox>("GraphPaletteType").Items.Count!=1)throw new Exception("Function entry palette");
+            Find<Button>("GraphPaletteAdd").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
             Find<TextBox>("GraphFunctionName").Text="Вторая";
             Find<Button>("GraphFunctionRename").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
             if(Find<TextBox>("GraphFunctionName").Text!="Вторая")throw new Exception("Function inspector rename");
