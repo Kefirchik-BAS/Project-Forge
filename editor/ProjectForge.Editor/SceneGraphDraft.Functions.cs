@@ -4,6 +4,18 @@ namespace ProjectForge.Editor;
 
 internal sealed partial class SceneGraphDraft
 {
+    /// <summary>Document a declaration without altering bindings, body or runtime semantics; one undo.</summary>
+    internal void SetFunctionDescription(Guid id,string? description)
+    {
+        description=description?.Trim();
+        if(string.IsNullOrEmpty(description))description=null;
+        if(description?.Length>512)throw new InvalidOperationException(EditorLocalization.Get("GraphFunctionDescriptionInvalid"));
+        var functions=LocalFunctions();
+        var original=functions.Single(f=>f.Id==id);
+        if(original.Description==description)return;
+        Change(Document with {Functions=functions.Select(f=>f.Id==id?(f with {Description=description}).Write():f.Write()).ToArray()});
+    }
+
     /// <summary>Import a validated portable closure as independent declarations with fresh identities and one undo step.</summary>
     internal Guid ImportFunctionPackage(GraphFunctionPackage source,double x,double y)
     {
