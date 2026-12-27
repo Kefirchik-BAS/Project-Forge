@@ -89,6 +89,7 @@ public partial class MainWindow
                         MirrorFlags: n % 4, TintRgb: color).Write(entity));
                 }
                 CompiledGraph? graph = null;
+                Dictionary<Guid,int>? nodeOrder = null;
                 if (changing != 0)
                 {
                     var eligible = objects.Select(e => e.Id).ToHashSet();
@@ -107,6 +108,7 @@ public partial class MainWindow
                     }
                     draft.Connect(previous, "out", draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.End).Id);
                     graph = GraphCompiler.Compile(draft.Document, sceneEntities: eligible);
+                    nodeOrder = draft.Document.Nodes.Select((node, index) => (node.Id, index)).ToDictionary(x => x.Id, x => x.index);
                 }
                 using var world = EngineRuntimeService.StartScene(directory, objects.ToArray(), actor, 120, "WASD", graph: graph);
                 world.SetPaused(true);
@@ -172,15 +174,16 @@ public partial class MainWindow
                         if (output is null || output.Pixels.Distinct().Take(5).Count() < 5) throw new Exception("Actual Skia canvas raster missing.");
                         Add(output.Bytes);
                     }
-                    (double Update, double View, long Alloc) Run(bool check)
+                    (double Update, double View, long UpdateAlloc, long Alloc) Run(bool check)
                     {
-                        long update = 0, view = 0, allocated = 0;
+                        long update = 0, view = 0, allocated = 0, updateAllocated = 0;
                         for (int f = 0; f < frames; f++)
                         {
                             world.SetMovementKey(3, f < frames / 2); world.SetMovementKey(1, f >= frames / 2);
-                            long a = System.Diagnostics.Stopwatch.GetTimestamp();
+                            long beforeUpdate = GC.GetAllocatedBytesForCurrentThread(), a = System.Diagnostics.Stopwatch.GetTimestamp();
                             world.Step(); tick++; var snapshot = world.CaptureSnapshot();
                             long b = System.Diagnostics.Stopwatch.GetTimestamp(), before = GC.GetAllocatedBytesForCurrentThread();
+                            updateAllocated += before - beforeUpdate;
                             preview.Render(snapshot, 1.0 / 60, frameTick: true, frameTimestamp: b);
                             long end = System.Diagnostics.Stopwatch.GetTimestamp();
                             allocated += GC.GetAllocatedBytesForCurrentThread() - before; update += b - a; view += end - b;
@@ -188,15 +191,47 @@ public partial class MainWindow
                         }
                         world.SetMovementKey(3, false); world.SetMovementKey(1, false);
                         double scale = 1000.0 / System.Diagnostics.Stopwatch.Frequency / frames;
-                        return (update * scale, view * scale, allocated / frames);
+                        return (update * scale, view * scale, updateAllocated / frames, allocated / frames);
                     }
                     Run(true);
                     for (int n = 0; n < 3; n++) { Run(false); Avalonia.Threading.Dispatcher.UIThread.RunJobs(); }
-                    var samples = new (double Update, double View, long Alloc)[trials];
+                    var samples = new (double Update, double View, long UpdateAlloc, long Alloc)[trials];
                     for (int n = 0; n < trials; n++) { samples[n] = Run(false); Avalonia.Threading.Dispatcher.UIThread.RunJobs(); }
                     if (!initial.SequenceEqual(savedInitial) || world.InspectLogic()?.Error is not null || !originalAsset.SequenceEqual(File.ReadAllBytes(path)))
                         throw new Exception("Previous snapshot or authored asset changed during tint workload.");
-                    Console.WriteLine(FormattableString.Invariant($"{name}: {objects.Count} visible entities, {changing} real graph tints/tick, {canvas.Bounds.Width:F0}x{canvas.Bounds.Height:F0}, checksum {hash:X16}; update+snapshot {samples.Select(x => x.Update).Order().ElementAt(trials / 2):F3} ms; software view {samples.Select(x => x.View).Order().ElementAt(trials / 2):F3} ms; view alloc {samples.Select(x => x.Alloc).Order().ElementAt(trials / 2)} B/frame"));
+                    Console.WriteLine(FormattableString.Invariant($"{name}: {objects.Count} visible entities, {changing} real graph tints/tick, {canvas.Bounds.Width:F0}x{canvas.Bounds.Height:F0}, checksum {hash:X16}; update+snapshot {samples.Select(x => x.Update).Order().ElementAt(trials / 2):F3} ms; update alloc {samples.Select(x => x.UpdateAlloc).Order().ElementAt(trials / 2)} B/frame; software view {samples.Select(x => x.View).Order().ElementAt(trials / 2):F3} ms; view alloc {samples.Select(x => x.Alloc).Order().ElementAt(trials / 2)} B/frame"));
+                    if (graph is not null)
+                    {
+                        const int events = 200;
+                        var verifier = graph.Instantiate(); verifier.Start();
+                        GraphDispatchResult Fire(GraphInstance instance) => instance.FireTimer(instance.AdvanceTimerTick().Single(), GraphCompiler.MaxNodes);
+                        var first = Fire(verifier); var savedTrace = first.Trace.ToArray(); var savedCommands = first.Commands.ToArray();
+                        var second = Fire(verifier);
+                        if (first.Trace.Length != changing * 2 + 2 || first.Commands.Length != changing ||
+                            !first.Trace.SequenceEqual(savedTrace) || !first.Commands.SequenceEqual(savedCommands) ||
+                            ReferenceEquals(first.Trace, second.Trace) || ReferenceEquals(first.Commands, second.Commands) ||
+                            !first.Trace.SequenceEqual(second.Trace)) throw new Exception("Graph dispatch trace/commands or previous result changed.");
+                        ulong traceHash = 14695981039346656037UL;
+                        void Mix(uint item) => traceHash = unchecked((traceHash ^ item) * 1099511628211UL);
+                        foreach (var result in new[] { first, second })
+                        {
+                            foreach (var node in result.Trace) Mix((uint)nodeOrder![node]);
+                            foreach (var command in result.Commands) { Mix((uint)command.Kind); Mix((uint)command.Value); Mix((uint)command.EntityId!.Value.GetHashCode()); }
+                        }
+                        (double Ms, long Alloc) DispatchRun()
+                        {
+                            var instance = graph.Instantiate(); instance.Start();
+                            long bytes = GC.GetAllocatedBytesForCurrentThread(), begin = System.Diagnostics.Stopwatch.GetTimestamp();
+                            int traces = 0;
+                            for (int n = 0; n < events; n++) traces += Fire(instance).Trace.Length;
+                            long finish = System.Diagnostics.Stopwatch.GetTimestamp(), allocated = GC.GetAllocatedBytesForCurrentThread() - bytes;
+                            if (traces != events * first.Trace.Length) throw new Exception("Measured dispatch trace length changed.");
+                            return ((finish - begin) * 1000.0 / System.Diagnostics.Stopwatch.Frequency / events, allocated / events);
+                        }
+                        for (int n = 0; n < 3; n++) _ = DispatchRun();
+                        var graphSamples = Enumerable.Range(0, trials).Select(_ => DispatchRun()).ToArray();
+                        Console.WriteLine(FormattableString.Invariant($"{name}: graph-only {first.Trace.Length} trace nodes, checksum {traceHash:X16}; dispatch {graphSamples.Select(x => x.Ms).Order().ElementAt(trials / 2):F6} ms/event; dispatch alloc {graphSamples.Select(x => x.Alloc).Order().ElementAt(trials / 2)} B/event"));
+                    }
                 }
                 finally { preview.Close(); }
             }

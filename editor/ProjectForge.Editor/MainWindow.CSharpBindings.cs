@@ -6,6 +6,62 @@ public partial class MainWindow
 {
     private bool _boundPreviewBusy, _bindingBusy;
 
+    /// <summary>Show the authored class and draft/eligibility state without reading, compiling or running any source.</summary>
+    private void RefreshCSharpBindingInspector(ForgeSceneEntity? entity)
+    {
+        bool selected = entity is not null && _currentProject is not null && _currentScene is not null;
+        CSharpBindingPanel.IsVisible = selected;
+        AttachCSharpScript.IsEnabled = OpenBoundCSharpSource.IsEnabled = OpenBoundCSharpSource.IsVisible = false;
+        CSharpBindingClass.Text = CSharpBindingState.Text = "";
+        if (!selected || entity is null || _currentScene is not { } scene) return;
+        var binding = SceneCSharpBehaviour.Read(entity);
+        var savedEntity = _savedScene is { } saved && saved.SceneId == scene.SceneId ?
+            saved.Entities.FirstOrDefault(item => item.Id == entity.Id) : null;
+        var savedBinding = savedEntity is null ? null : SceneCSharpBehaviour.Read(savedEntity);
+        bool changed = binding != savedBinding;
+        bool eligible = SceneCSharpBehaviour.Eligible(scene, entity), locked = _fixedObjects.Contains(entity.Id);
+        CSharpBindingClass.Text = binding?.ClassName ?? EditorLocalization.Get("BoundInspectorNone");
+        string state = EditorLocalization.Get(binding.HasValue ? changed ? "BoundInspectorDraft" : "BoundInspectorSaved" :
+            changed ? "BoundInspectorRemoved" : "BoundInspectorUnassigned");
+        if (!eligible) state += " " + EditorLocalization.Get("BoundEligible");
+        if (locked) state += " " + EditorLocalization.Get("BoundInspectorLocked");
+        CSharpBindingState.Text = state;
+        AttachCSharpScript.Content = EditorLocalization.Get(binding.HasValue ? "BoundInspectorChange" : "BoundAssign");
+        AttachCSharpScript.IsEnabled = !locked && (binding.HasValue || eligible);
+        OpenBoundCSharpSource.IsVisible = OpenBoundCSharpSource.IsEnabled = binding.HasValue;
+    }
+
+    /// <summary>Open a matching saved source declaration when unambiguous; otherwise open the project Scripts list without guessing.</summary>
+    private async void OnOpenBoundCSharpSourceClick(object? sender, RoutedEventArgs args)
+    {
+        if (_bindingBusy || _boundPreviewBusy || _runtimeService is not null || !CanUseResources() ||
+            _currentProject is not { } project || _currentScene is not { } scene || SelectedIds().Length != 1 ||
+            _selectedEntityId is not Guid id || scene.Entities.FirstOrDefault(e => e.Id == id) is not { } entity ||
+            SceneCSharpBehaviour.Read(entity) is not { } binding) return;
+        bool Current() => ReferenceEquals(_currentProject, project) && ReferenceEquals(_currentScene, scene) &&
+            _selectedEntityId == id && SelectedIds().Length == 1 && !_dragEntityId.HasValue && !_switching && !_saving &&
+            _runtimeService is null;
+        _bindingBusy = true; _confirming = true;
+        try
+        {
+            CSharpSourceSnapshot? exact = null;
+            try
+            {
+                var sources = await Task.Run(() => ProjectService.ReadSavedCSharpSources(project));
+                exact = CSharpBindingSourceNavigation.Resolve(binding.ClassName, sources);
+                if (exact is not null && !ProjectService.ReadSavedCSharpSources(project).SequenceEqual(sources)) exact = null;
+            }
+            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or
+                ArgumentException or InvalidOperationException or System.Text.RegularExpressions.RegexMatchTimeoutException)
+            { exact = null; }
+            if (!Current()) return;
+            await new ProjectCodeWindow(project, exact?.Name, exact?.Text, bindingNavigation: true).ShowDialog(this);
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or
+            ArgumentException or InvalidOperationException) { ReportError(EditorLocalization.Get("CodeTitle"), error); }
+        finally { _confirming = false; _bindingBusy = false; }
+    }
+
     /// <summary>Compile saved source metadata to populate the selected object's class picker. The draft stays undoable.</summary>
     private async void OnAttachCSharpClick(object? sender, RoutedEventArgs args)
     {

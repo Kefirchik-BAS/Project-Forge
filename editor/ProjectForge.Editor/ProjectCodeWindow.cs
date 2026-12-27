@@ -61,7 +61,8 @@ internal sealed partial class ProjectCodeWindow : Window
     private static partial Regex FileName();
 
     /// <summary>Open only top-level C# files under the project's Scripts directory.</summary>
-    internal ProjectCodeWindow(ForgeProjectManifest project, string? selectedFile = null)
+    internal ProjectCodeWindow(ForgeProjectManifest project, string? selectedFile = null, string? expectedText = null,
+        bool bindingNavigation = false)
     {
         _projectPath = Path.GetFullPath(project.ProjectFilePath);
         _directory = Path.Combine(Path.GetDirectoryName(_projectPath)!, "Scripts");
@@ -132,7 +133,18 @@ internal sealed partial class ProjectCodeWindow : Window
         };
         Closed += (_, _) => _sourceCheckCancellation?.Cancel();
         RefreshFiles();
-        if (selectedFile is not null && _files.Items.OfType<string>().Contains(selectedFile, StringComparer.Ordinal))
+        if (bindingNavigation)
+        {
+            _files.SelectedIndex = -1;
+            if (selectedFile is not null && expectedText is not null && _files.Items.OfType<string>().Contains(selectedFile, StringComparer.Ordinal))
+            {
+                _files.SelectedItem = selectedFile;
+                if (OpenSelected(expectedText)) return;
+                _files.SelectedIndex = -1;
+            }
+            _status.Text = EditorLocalization.Get("BoundSourceListFallback");
+        }
+        else if (selectedFile is not null && _files.Items.OfType<string>().Contains(selectedFile, StringComparer.Ordinal))
         {
             _files.SelectedItem = selectedFile;
             OpenSelected();
@@ -142,9 +154,17 @@ internal sealed partial class ProjectCodeWindow : Window
     /// <summary>Reject linked directories and files so editing stays inside the project.</summary>
     private bool SafePath(string path)
     {
-        if (Directory.Exists(_directory) && (File.GetAttributes(_directory) & FileAttributes.ReparsePoint) != 0) return false;
+        if (!SafeDirectory()) return false;
         return Path.GetDirectoryName(Path.GetFullPath(path)) == Path.GetFullPath(_directory) &&
             (!File.Exists(path) || (File.GetAttributes(path) & FileAttributes.ReparsePoint) == 0);
+    }
+
+    /// <summary>Do not enumerate or edit a redirected project root or Scripts directory.</summary>
+    private bool SafeDirectory()
+    {
+        string root = Path.GetDirectoryName(_projectPath)!;
+        return Directory.Exists(root) && (File.GetAttributes(root) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) == FileAttributes.Directory &&
+            (!Directory.Exists(_directory) || (File.GetAttributes(_directory) & FileAttributes.ReparsePoint) == 0);
     }
 
     /// <summary>Refresh the file selector without traversing subdirectories.</summary>
@@ -152,8 +172,7 @@ internal sealed partial class ProjectCodeWindow : Window
     {
         try
         {
-            if (Directory.Exists(_directory) && (File.GetAttributes(_directory) & FileAttributes.ReparsePoint) != 0)
-                throw new IOException("Scripts");
+            if (!SafeDirectory()) throw new IOException("Scripts");
             _files.ItemsSource = Directory.Exists(_directory) ? Directory.GetFiles(_directory, "*.cs").Where(SafePath)
                 .Select(p => Path.GetFileName(p)).Where(n => n is not null && FileName().IsMatch(n)).OrderBy(n => n).ToArray() : Array.Empty<string>();
             _files.SelectedIndex = 0;

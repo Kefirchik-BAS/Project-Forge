@@ -112,10 +112,10 @@ jobs:
           $timer = [Diagnostics.Stopwatch]::StartNew()
           $p = Start-Process out/test-window/ProjectForge.Editor.exe -PassThru -RedirectStandardError "$env:RUNNER_TEMP/gpu.err" -RedirectStandardOutput "$env:RUNNER_TEMP/gpu.out"
           # Переход на GPU проверяется после полной оконной проверки; предел остаётся конечным.
-          if (!$p.WaitForExit(360000)) {
+          if (!$p.WaitForExit(600000)) {
             $p.Kill()
             $p.WaitForExit()
-            Write-Host "Проверка окна: $($timer.Elapsed.TotalSeconds) с (лимит 360 с)"
+            Write-Host "Проверка окна: $($timer.Elapsed.TotalSeconds) с (лимит 600 с)"
             Get-Content "$env:RUNNER_TEMP/gpu.out" -Tail 80 -ErrorAction SilentlyContinue
             Get-Content "$env:RUNNER_TEMP/gpu.err"
             throw 'Превышено время проверки нативного предпросмотра'

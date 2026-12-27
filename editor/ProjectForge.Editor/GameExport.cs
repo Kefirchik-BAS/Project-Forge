@@ -13,8 +13,9 @@ public partial class MainWindow
         try
         {
             string root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, ".."));
+            bool unsaved = HasChanges;
             var decision = await new GameExportReadinessWindow(token => ProjectService.InspectGameExportAsync(root,
-                project, scene, OperatingSystem.IsWindows(), token), HasChanges).ShowDialog<GameExportReadinessDecision?>(this);
+                project, scene, OperatingSystem.IsWindows(), token, prepareCSharp: !unsaved), unsaved).ShowDialog<GameExportReadinessDecision?>(this);
             if (decision is null || !ReferenceEquals(_currentProject, project) ||
                 !ReferenceEquals(_currentScene, scene)) return;
             if (decision.InspectProject)
@@ -30,9 +31,9 @@ public partial class MainWindow
             });
             if (folders.FirstOrDefault() is not { } target) return;
             var parent = target.Path.LocalPath;
-            if (!ReferenceEquals(_currentProject, project) || !ReferenceEquals(_currentScene, scene)) return;
+            if (!ReferenceEquals(_currentProject, project) || !ReferenceEquals(_currentScene, scene) || (decision.CSharpPlan is not null && HasChanges)) return;
             SetStatus(EditorLocalization.Get("ExportBusy"));
-            string output = await Task.Run(() => ProjectService.ExportGameAsync(root, parent, project, scene, entry));
+            string output = await Task.Run(() => ProjectService.ExportGameAsync(root, parent, project, scene, entry, decision.CSharpPlan));
             Log(output);
             SetStatus(EditorLocalization.Format("ExportDone", output));
         }
@@ -51,14 +52,23 @@ public sealed partial class ProjectService
     }
 
     /// <summary>Stage only published runtime files and referenced sprites. Publish by a same-volume directory rename.</summary>
-    internal static async Task<string> ExportGameAsync(string root, string parent, ForgeProjectManifest project, ForgeSceneManifest scene, Guid? startupSceneId = null)
+    internal static async Task<string> ExportGameAsync(string root, string parent, ForgeProjectManifest project, ForgeSceneManifest scene, Guid? startupSceneId = null, CSharpExportPlan? csharpPlan = null)
     {
         var catalog = await new ProjectService().LoadSceneCatalogAsync(project, scene).ConfigureAwait(false);
         var startId = startupSceneId ?? scene.SceneId;
         if(!catalog.Any(level=>level.SceneId==startId)) throw new InvalidDataException("The selected start scene is not part of the project.");
         ValidateSceneTransitions(catalog);
-        if (SceneCSharpBehaviour.HasBindings(catalog)) throw new InvalidOperationException(EditorLocalization.Get("BoundExportUnsupported"));
-        var graphs = await LoadSceneGraphsAsync(project, catalog).ConfigureAwait(false);
+        if (SceneCSharpBehaviour.HasBindings(catalog))
+        {
+            if (csharpPlan is null) throw new InvalidOperationException(EditorLocalization.Get("BoundExportUnsupported"));
+            await csharpPlan.RequireCurrentAsync().ConfigureAwait(false);
+            if (project.ProjectId != csharpPlan.Reviewed.Project.ProjectId || project.SourceRevision != csharpPlan.Reviewed.Project.SourceRevision ||
+                !csharpPlan.Reviewed.Scenes.Any(saved => saved.SceneId == scene.SceneId && CSharpExportPlan.SameScene(saved, scene)))
+                throw new InvalidDataException(EditorLocalization.Get("BoundStale"));
+            project = csharpPlan.Reviewed.Project; catalog = csharpPlan.Reviewed.Scenes;
+        }
+        else if (csharpPlan is not null) throw new InvalidDataException(EditorLocalization.Get("BoundStale"));
+        var graphs = csharpPlan?.Reviewed.Graphs ?? await LoadSceneGraphsAsync(project, catalog).ConfigureAwait(false);
         foreach (var key in GamePhysicsBlockers(root, catalog))
             throw new InvalidOperationException(EditorLocalization.Get(key));
         // Re-read the actual runtime manifest and source catalogs even after a successful UI preflight.
@@ -137,6 +147,7 @@ public sealed partial class ProjectService
                 Directory.CreateDirectory(Path.GetDirectoryName(graphPath)!);
                 await File.WriteAllBytesAsync(graphPath, graph.Bytes).ConfigureAwait(false);
             }
+            if (csharpPlan is not null) await CSharpExportPackage.WriteAsync(data, csharpPlan, startId).ConfigureAwait(false);
             Directory.Move(staging, output);
             return Path.Combine(output, "Game.exe");
         }

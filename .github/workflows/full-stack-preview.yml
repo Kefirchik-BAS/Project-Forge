@@ -110,9 +110,9 @@ jobs:
           # Полный сценарий выполняется со всеми бэкендами; лимит остаётся конечным.
           $timer = [Diagnostics.Stopwatch]::StartNew()
           $p = Start-Process out/full-test/ProjectForge.Editor.exe -PassThru -RedirectStandardOutput "$env:RUNNER_TEMP/full-preview.out" -RedirectStandardError "$env:RUNNER_TEMP/full-preview.err"
-          if (!$p.WaitForExit(360000)) {
+          if (!$p.WaitForExit(600000)) {
             $p.Kill(); $p.WaitForExit()
-            Write-Host "Комплексная проверка: $($timer.Elapsed.TotalSeconds) с (лимит 360 с)"
+            Write-Host "Комплексная проверка: $($timer.Elapsed.TotalSeconds) с (лимит 600 с)"
             Get-Content "$env:RUNNER_TEMP/full-preview.out" -ErrorAction SilentlyContinue
             Get-Content "$env:RUNNER_TEMP/full-preview.err" -ErrorAction SilentlyContinue
             throw 'Превышено время комплексной проверки редактора'

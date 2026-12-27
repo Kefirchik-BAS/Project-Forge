@@ -38,6 +38,7 @@ public partial class MainWindow
         if (!ReferenceEquals(_conflictedSavedScene, _savedScene)) _conflictedSavedScene = null;
         RecoveryConflictButton.IsVisible = RecoveryCopyMenu.IsEnabled && _savedScene is not null &&
             ReferenceEquals(_conflictedSavedScene, _savedScene);
+        RefreshCSharpBindingInspector(_currentScene?.Entities.FirstOrDefault(entity => entity.Id == _selectedEntityId));
     }
 
     /// <summary>Marks only the exact snapshot written to disk as saved.</summary>
