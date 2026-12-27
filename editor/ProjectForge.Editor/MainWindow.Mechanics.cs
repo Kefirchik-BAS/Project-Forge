@@ -112,6 +112,17 @@ public partial class MainWindow
                     if (existingPhysics == adjustedPhysics) return;
                     updated = SceneBox2D.Write(entity, adjustedPhysics);
                     break;
+                case "joint":
+                    var existingJoint = SceneDistanceJoint2D.Read(entity);
+                    bool spring = preset.Id == "SpringJoint";
+                    var jointResult = await new DistanceJointWindow(entity, scene.Entities, spring).ShowDialog<DistanceJointWindow.Result?>(this);
+                    if (jointResult?.Value is not { } joint || !StillCurrent() ||
+                        preset.Unavailable(scene, entity, Locked(), Multiple()) is not null || joint.Spring != spring ||
+                        !joint.IsValid || existingJoint == joint ||
+                        scene.Entities.FirstOrDefault(e => e.Id == joint.Target) is not { } jointTarget ||
+                        !SceneDistanceJoint2D.Compatible(entity, jointTarget)) return;
+                    updated = SceneDistanceJoint2D.Write(entity, joint);
+                    break;
                 case "camera":
                     if (preset.Primary?.Accepts(selection.Value) != true || preset.Secondary?.Accepts(selection.Extra) != true)
                         throw new ArgumentOutOfRangeException();
@@ -147,6 +158,7 @@ public partial class MainWindow
         var next = scene with { Entities = scene.Entities.Select(e => e.Id == entity.Id ? entity : e).ToArray() };
         SceneParticleEmitter.ValidateScene(next.Entities);
         SceneLighting2D.Validate(next.Entities);
+        SceneDistanceJoint2D.ValidateScene(next.Entities);
         RememberScene(); _currentScene = next;
         RefreshHierarchy(entity.Id);
         SetStatus(EditorLocalization.Get(statusKey));

@@ -36,6 +36,8 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
         new("OneWayPlatform", "Physics", "physics", 120, 18),
         new("MovingPlatformX", "Physics", "physics", 120, 2),
         new("MovingPlatformY", "Physics", "physics", -80, 2),
+        new("DistanceJoint", "Physics", "joint"),
+        new("SpringJoint", "Physics", "joint"),
         new("FollowCamera", "View", "camera", 100, .25),
         new("PointLight", "View", "light", 180, 90),
         new("ConeLight", "View", "light", 240, 90),
@@ -147,6 +149,10 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
             return "PresetProtectedTriggerShape";
         if (Kind is "trigger" or "scripttrigger" && SceneDecorBehaviour.Read(entity) is not null)
             return "PresetPhysicsDecor";
+        // A catalog conversion must not silently retire or invalidate another object's authored physical link.
+        if (Kind is "trigger" or "scripttrigger" && box is { IsTrigger: false } &&
+            (SceneDistanceJoint2D.Read(entity).HasValue || scene.Entities.Any(e => SceneDistanceJoint2D.Read(e)?.Target == entity.Id)))
+            return "PresetJointProtectedBody";
         if (Kind == "player")
         {
             if (!entity.Enabled) return "PresetPlayerDisabled";
@@ -174,6 +180,16 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
             if (SceneDecorBehaviour.Read(entity) is not null) return "PresetPhysicsDecor";
             if (Id == "OneWayPlatform" && ForgeSceneTransform2D.Read(entity).RotationDegrees % 360 != 0)
                 return "PresetPhysicsOneWayRotation";
+        }
+        if (Kind == "joint")
+        {
+            if (box is not { IsTrigger: false }) return "PresetJointBodyRequired";
+            var joint = SceneDistanceJoint2D.Read(entity);
+            if (joint is { } existingJoint && existingJoint.Spring != (Id == "SpringJoint"))
+                return "PresetJointKindConflict";
+            if (!scene.Entities.Any(e => SceneDistanceJoint2D.Compatible(entity, e))) return "JointNoTargets";
+            if (!joint.HasValue && scene.Entities.Count(e => SceneDistanceJoint2D.Read(e).HasValue) >= SceneDistanceJoint2D.Limit)
+                return "PresetJointBudget";
         }
         if (Kind == "camera")
         {
@@ -497,7 +513,7 @@ internal sealed class MechanicsWindow : Window
                 LoadDraft(p);
                 origin.IsVisible = p.Primary is not null;
             }
-            apply.Content = T(p?.Kind switch { "particles" => "PresetConfigureParticles", "route" => "PresetConfigureRoute", _ => "PresetApply" });
+            apply.Content = T(p?.Kind switch { "particles" => "PresetConfigureParticles", "route" => "PresetConfigureRoute", "joint" => "PresetConfigureJoint", _ => "PresetApply" });
             updating = false; RefreshFavorite(); Validate();
         }
 
@@ -538,7 +554,7 @@ internal sealed class MechanicsWindow : Window
         async Task OpenOverviewAsync()
         {
             if (!overview.IsEnabled || entity is null || scene is null || multiple) return;
-            var allowed = MechanicPreset.All.Where(p => p.Primary is not null &&
+            var allowed = MechanicPreset.All.Where(p => (p.Primary is not null || p.Kind == "joint") &&
                 assignments.Any(row => row.PresetId == p.Id) && p.Unavailable(scene, entity, locked, multiple) is null &&
                 p.ReplacementWarning(scene, entity) is null).Select(p => p.Id).ToHashSet(StringComparer.Ordinal);
             var authoredParticles = SceneParticleEmitter.Read(entity);
