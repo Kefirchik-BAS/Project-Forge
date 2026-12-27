@@ -1861,6 +1861,69 @@ public partial class MainWindow
         }finally{if(prior is null)File.Delete(brushPath);else File.WriteAllBytes(brushPath,prior);}
     }
 
+    /// <summary>Scene dependencies combine startup, portal and saved graph links; incomplete graphs do not imply absence.</summary>
+    private async Task VerifySceneDependencySearchAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateAsync(root.FullName,"Scene dependency search");
+        var main=await _projectService.LoadMainSceneAsync(project);
+        var target=await _projectService.CreateSceneAsync(project,"Пещера");
+        var unused=await _projectService.CreateSceneAsync(project,"Без переходов");
+        var missing=Guid.NewGuid();
+        ForgeSceneEntity Portal(Guid id,string name,bool enabled=true)=>SceneBox2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name,Enabled=enabled},
+            new SceneBox2D(10,12,IsTrigger:true,TriggerAction:7,TargetScene:id));
+        var disabled=Portal(target.SceneId,"Отключённый переход",false);
+        var broken=Portal(missing,"Потерянная цель");
+        var self=Portal(main.SceneId,"В себя");
+        var draft=new SceneGraphDraft(MessageGraph("Переход"),ProjectService.GraphTriggers(main),[target.SceneId]);
+        var travel=draft.AddNode(GraphNodeTypes.ChangeScene,200,70);
+        draft.SetProperties(travel,"",target.SceneId,0);
+        draft.Connect(draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id,"out",travel);
+        draft.Connect(travel,"out",draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Message).Id);
+        await ProjectService.SaveSceneGraphAsync(project,main,draft.Document,null);
+        var active=main with{Entities=[disabled,broken,self]};
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        var before=Directory.GetFiles(directory,"*",SearchOption.AllDirectories).ToDictionary(path=>path,File.ReadAllBytes);
+        var result=await _projectService.InspectDependenciesAsync(project,active);
+        var rows=result.Rows.Where(row=>row.Kind==DependencyResourceKind.Scene).ToArray();
+        AssetAuditEntry Scene(Guid id)=>rows.Single(row=>row.Entry.AssetPath.StartsWith("Scenes/")&&row.Entry.AssetPath.EndsWith(id.ToString("D"))).Entry;
+        if(result.Issues.Length!=0||Scene(main.SceneId).Status!=AssetAuditStatus.Used||
+            !Scene(main.SceneId).References.Single().Contains(EditorLocalization.Get("DependencySceneStartup"))||
+            Scene(target.SceneId).References.Length!=2||!Scene(target.SceneId).References.Any(r=>r.Contains(disabled.Id.ToString("D"))&&r.Contains(EditorLocalization.Get("SceneEventsDisabled")))||
+            !Scene(target.SceneId).References.Any(r=>r.Contains(travel.ToString("D")))||
+            Scene(unused.SceneId).Status!=AssetAuditStatus.NoKnownReferences||
+            rows.Count(row=>row.Entry.Status==AssetAuditStatus.MissingOrUnsafe)!=2||
+            !ProjectDependencySearch.Filter(rows,DependencyResourceKind.Scene,AssetAuditStatus.MissingOrUnsafe,missing.ToString("D")).Single().Entry.References.Single().Contains(broken.Id.ToString("D")))
+            throw new Exception("Scene dependency startup, graph, unsaved disabled portal or invalid link classification");
+        var window=new DependencySearchWindow(result);window.Show(this);
+        try
+        {
+            await Task.Delay(60);
+            T Find<T>(string name) where T:Control=>window.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+            Find<ComboBox>("DependencyKind").SelectedIndex=4;
+            Find<TextBox>("DependencySearchText").Text=target.SceneId.ToString("D");
+            await Task.Delay(100);
+            if(Find<ListBox>("DependencyRows").Items.Count!=1||Find<TextBox>("DependencyDetail").Text?.Contains(travel.ToString("D"))!=true||
+                !Find<TextBox>("DependencyDetail").Text!.Contains(disabled.Id.ToString("D")))
+                throw new Exception("Scene dependency search window omitted incoming source identities");
+            CaptureTestWindow(window,"scene-dependency-search");
+        }finally{window.Close();}
+        if(before.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key))))throw new Exception("Scene dependency scan changed project files");
+        string graphFile=Path.Combine(directory,ProjectService.SceneGraphRelative(main.SceneId));
+        byte[] source=File.ReadAllBytes(graphFile);
+        File.WriteAllText(graphFile,"{broken");
+        try
+        {
+            var partial=await _projectService.InspectDependenciesAsync(project,active);
+            var partialScenes=partial.Rows.Where(row=>row.Kind==DependencyResourceKind.Scene).ToArray();
+            if(!partial.Issues.Any(issue=>issue.Kind==DependencyResourceKind.Scene)||
+                partialScenes.Any(row=>row.Entry.Status==AssetAuditStatus.NoKnownReferences)||
+                !partialScenes.Any(row=>row.Entry.Status==AssetAuditStatus.Used&&row.Entry.References.Any(r=>r.Contains(disabled.Id.ToString("D"))))||
+                !partialScenes.Any(row=>row.Entry.Status==AssetAuditStatus.MissingOrUnsafe&&row.Entry.References.Any(r=>r.Contains(broken.Id.ToString("D"))))||
+                File.ReadAllText(graphFile)!="{broken")
+                throw new Exception("Incomplete scene references were hidden or falsely classified as unlinked");
+        }finally{File.WriteAllBytes(graphFile,source);}
+    }
+
     /// <summary>Material usage includes saved/unsaved scenes, archived objects, all branch members and exact prefab revisions without mutation.</summary>
     private async Task VerifyMaterialAuditAsync(DirectoryInfo root)
     {
@@ -8507,6 +8570,7 @@ public partial class MainWindow
         await VerifySpriteAuditAsync(root);
         await VerifyMaterialAuditAsync(root);
         await VerifyDependencySearchAsync(root);
+        await VerifySceneDependencySearchAsync(root);
         await VerifyMaterialPrefabAsync(root);
         await VerifyMaterialLibrarySearchCopyAsync();
         await VerifyMaterialPhysicsAsync(root);

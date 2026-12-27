@@ -20,9 +20,15 @@ public sealed partial class ProjectService
     /// <summary>Finds authored scene references, including the unsaved active scene and disabled portals.</summary>
     internal async Task<SceneConnectionsReport> ReadSceneConnectionsAsync(ForgeProjectManifest project, ForgeSceneManifest? active = null)
     {
+        var catalog = await LoadSceneCatalogAsync(project, active).ConfigureAwait(false);
+        return await ReadSceneConnectionsFromCatalogAsync(project, catalog).ConfigureAwait(false);
+    }
+
+    /// <summary>Reuse the same immutable live scene catalog for the map and project dependency report.</summary>
+    private static async Task<SceneConnectionsReport> ReadSceneConnectionsFromCatalogAsync(ForgeProjectManifest project, ForgeSceneManifest[] catalog)
+    {
         const int linkLimit = 1024;
         const long graphLimit = 16L * 1024 * 1024;
-        var catalog = await LoadSceneCatalogAsync(project, active).ConfigureAwait(false);
         var names = catalog.ToDictionary(scene => scene.SceneId, scene => scene.Name + " (" + Path.GetFileName(scene.SceneFilePath) + ")");
         var links = new List<SceneConnection>();
         var errors = new List<string>();
