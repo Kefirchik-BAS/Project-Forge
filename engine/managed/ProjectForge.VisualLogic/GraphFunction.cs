@@ -2,10 +2,16 @@ using System.Text.Json;
 
 namespace ProjectForge.VisualLogic;
 
-/// <summary>Supported v1 local function declaration. Parameters are reserved for a later typed-function slice.</summary>
+/// <summary>Supported Int32 local function parameter, initialized for every call.</summary>
+public sealed record GraphFunctionParameter(Guid Id,string Name,int DefaultValue=0);
+
+/// <summary>Supported v1 local function declaration with bounded Int32 inputs and outputs.</summary>
 public sealed record GraphFunction(Guid Id, string Name, Guid EntryNodeId, string? Description = null)
 {
     public const int MaxFunctions = 16;
+    public const int MaxParameters = 8;
+    public GraphFunctionParameter[] Inputs { get; init; } = Array.Empty<GraphFunctionParameter>();
+    public GraphFunctionParameter[] Outputs { get; init; } = Array.Empty<GraphFunctionParameter>();
 
     /// <summary>Validate the supported subset without normalizing or losing raw source JSON on failure.</summary>
     public static bool TryRead(in JsonElement source, out GraphFunction? function)
@@ -22,8 +28,10 @@ public sealed record GraphFunction(Guid Id, string Name, Guid EntryNodeId, strin
             !entryElement.TryGetGuid(out var entry) || entry == Guid.Empty ||
             !properties.TryGetValue("name", out var nameElement) || nameElement.ValueKind != JsonValueKind.String ||
             nameElement.GetString() is not { Length: >= 1 and <= 80 } name || string.IsNullOrWhiteSpace(name) ||
-            !properties.TryGetValue("input_parameters", out var input) || input.ValueKind != JsonValueKind.Array || input.GetArrayLength() != 0 ||
-            !properties.TryGetValue("output_parameters", out var output) || output.ValueKind != JsonValueKind.Array || output.GetArrayLength() != 0)
+            !properties.TryGetValue("input_parameters", out var input) || !TryReadParameters(input,out var inputs) ||
+            !properties.TryGetValue("output_parameters", out var output) || !TryReadParameters(output,out var outputs) ||
+            inputs.Concat(outputs).Select(p=>p.Id).Distinct().Count()!=inputs.Length+outputs.Length ||
+            inputs.Concat(outputs).Select(p=>p.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=inputs.Length+outputs.Length)
             return false;
         string? description = null;
         if (properties.TryGetValue("description", out var detail))
@@ -31,17 +39,42 @@ public sealed record GraphFunction(Guid Id, string Name, Guid EntryNodeId, strin
             if (detail.ValueKind != JsonValueKind.String || detail.GetString() is not { Length: <= 512 } value) return false;
             description = value;
         }
-        function = new(id, name, entry, description);
+        function = new(id, name, entry, description) { Inputs=inputs,Outputs=outputs };
         return true;
     }
 
-    /// <summary>Return the existing v1 JSON declaration shape with empty parameter arrays.</summary>
+    /// <summary>Read strict bounded parameter declarations, accepting only Int32 defaults and unique source fields.</summary>
+    private static bool TryReadParameters(JsonElement source,out GraphFunctionParameter[] result)
+    {
+        result=Array.Empty<GraphFunctionParameter>();
+        if(source.ValueKind!=JsonValueKind.Array||source.GetArrayLength()>MaxParameters)return false;
+        if(source.GetArrayLength()==0)return true;
+        var parameters=new List<GraphFunctionParameter>();
+        foreach(var item in source.EnumerateArray())
+        {
+            if(item.ValueKind!=JsonValueKind.Object)return false;
+            var fields=new Dictionary<string,JsonElement>(StringComparer.Ordinal);
+            foreach(var field in item.EnumerateObject())
+                if(field.Name is not ("id" or "name" or "data_type" or "default_value")||!fields.TryAdd(field.Name,field.Value))return false;
+            if(!fields.TryGetValue("id",out var id)||id.ValueKind!=JsonValueKind.String||!id.TryGetGuid(out var key)||key==Guid.Empty||
+               !fields.TryGetValue("name",out var name)||name.ValueKind!=JsonValueKind.String||
+               name.GetString() is not {Length:>=1 and <=80} label||string.IsNullOrWhiteSpace(label)||
+               !fields.TryGetValue("data_type",out var type)||type.ValueKind!=JsonValueKind.String||type.GetString()!="Int32")return false;
+            int value=0;
+            if(fields.TryGetValue("default_value",out var def)&&(def.ValueKind!=JsonValueKind.Number||!def.TryGetInt32(out value)))return false;
+            parameters.Add(new(key,label,value));
+        }
+        result=parameters.ToArray();return true;
+    }
+
+    /// <summary>Return the existing v1 JSON declaration shape with typed parameter arrays.</summary>
     public JsonElement Write()
     {
+        static object ParameterFields(GraphFunctionParameter p)=>new {id=p.Id,name=p.Name,data_type="Int32",default_value=p.DefaultValue};
         var fields = new Dictionary<string, object>
         {
             ["id"] = Id, ["name"] = Name, ["entry_node_id"] = EntryNodeId,
-            ["input_parameters"] = Array.Empty<object>(), ["output_parameters"] = Array.Empty<object>()
+            ["input_parameters"] = Inputs.Select(ParameterFields).ToArray(), ["output_parameters"] = Outputs.Select(ParameterFields).ToArray()
         };
         if (Description is not null) fields["description"] = Description;
         return JsonSerializer.SerializeToElement(fields);
