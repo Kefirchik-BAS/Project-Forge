@@ -18,9 +18,10 @@ internal sealed record SceneAnimationLibrary(Guid DefaultId, NamedSpriteClip[] C
     {
         var component = entity.Components.FirstOrDefault(item => item.TypeId == SceneSpriteAnimation.TypeId);
         if (component is null) return null;
-        if (component.SchemaVersion is not (4 or 5 or 6 or 7 or 8))
+        if (component.SchemaVersion is not (4 or 5 or 6 or 7 or 8 or 9))
             return new(LegacyId, [new(LegacyId, "Default", SceneSpriteAnimation.ReadLegacy(component))]);
-        bool transitions=component.SchemaVersion==8;
+        bool marked=component.SchemaVersion==9;
+        bool transitions=component.SchemaVersion>=8;
         bool timed=component.SchemaVersion>=7;
         bool regional=component.SchemaVersion>=6;
         bool hasMoving=component.SchemaVersion==5||(regional&&component.Data.ContainsKey("moving_clip_id"));
@@ -46,18 +47,19 @@ internal sealed record SceneAnimationLibrary(Guid DefaultId, NamedSpriteClip[] C
                 _ => Guid.Empty
             };
         }
-        var library = new SceneAnimationLibrary(defaultId, array.EnumerateArray().Select(node=>ReadClip(node,regional,timed,transitions)).ToArray(), movingId);
+        var library = new SceneAnimationLibrary(defaultId, array.EnumerateArray().Select(node=>ReadClip(node,regional,timed,transitions,marked)).ToArray(), movingId);
         library.Validate();
         return library;
     }
 
     /// <summary>Read exact nested clip properties from untrusted JSON without invoking scripts or loading resources.</summary>
-    private static NamedSpriteClip ReadClip(JsonElement node,bool regional,bool timed,bool transitions)
+    private static NamedSpriteClip ReadClip(JsonElement node,bool regional,bool timed,bool transitions,bool marked)
     {
         string[] fields = ["id", "name", "frames", "fps", "loop", "motion_only", "ping_pong", "reverse"];
         if(regional) fields=fields.Append("regions").ToArray();
         if(timed) fields=fields.Append("holds").ToArray();
         if(transitions) fields=fields.Append("next_clip_id").ToArray();
+        if(marked) fields=fields.Append("markers").ToArray();
         if (node.ValueKind != JsonValueKind.Object || node.EnumerateObject().Count() != fields.Length ||
             node.EnumerateObject().Select(p => p.Name).Distinct(StringComparer.Ordinal).Count() != fields.Length ||
             fields.Any(field => !node.TryGetProperty(field, out _)))
@@ -102,8 +104,27 @@ internal sealed record SceneAnimationLibrary(Guid DefaultId, NamedSpriteClip[] C
                 nextId=target;
             }
         }
+        AnimationFrameMarker?[]? markers=null;
+        if(marked)
+        {
+            var entries=node.GetProperty("markers");
+            if(entries.ValueKind!=JsonValueKind.Array||entries.GetArrayLength()!=frames.GetArrayLength())
+                throw new InvalidDataException("Animation markers must match frame count.");
+            markers=SceneSpriteAnimation.NormalizeMarkers(entries.EnumerateArray().Select(ReadMarker).ToArray());
+        }
         return new(id, name, new(frames.EnumerateArray().Select(frame => frame.GetString()!).ToArray(), rate,
-            Flag("loop"), Flag("motion_only"), Flag("ping_pong"), Flag("reverse"),regions,holds),nextId);
+            Flag("loop"), Flag("motion_only"), Flag("ping_pong"), Flag("reverse"),regions,holds,markers),nextId);
+    }
+
+    /// <summary>Marker payload is exactly null or a bounded stable identity and name.</summary>
+    private static AnimationFrameMarker? ReadMarker(JsonElement node)
+    {
+        if(node.ValueKind==JsonValueKind.Null) return null;
+        if(node.ValueKind!=JsonValueKind.Object||node.EnumerateObject().Count()!=2||
+            !node.TryGetProperty("id",out var id)||id.ValueKind!=JsonValueKind.String||!id.TryGetGuid(out var uuid)||uuid==Guid.Empty||
+            !node.TryGetProperty("name",out var name)||name.ValueKind!=JsonValueKind.String||!AnimationFrameMarker.ValidName(name.GetString()))
+            throw new InvalidDataException("Invalid animation frame marker.");
+        return new(uuid,name.GetString()!);
     }
 
     /// <summary>Read exact pixel rectangle fields or null for a whole frame.</summary>
@@ -133,6 +154,8 @@ internal sealed record SceneAnimationLibrary(Guid DefaultId, NamedSpriteClip[] C
             Clips.Select(clip => clip.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() != Clips.Length)
             throw new InvalidDataException("Invalid animation clip catalog.");
         foreach (var clip in Clips) clip.Clip.Validate();
+        var markers=Clips.SelectMany(clip=>clip.Clip.Markers??[]).OfType<AnimationFrameMarker>().Select(m=>m.Id).ToArray();
+        if(markers.Distinct().Count()!=markers.Length) throw new InvalidDataException("Animation marker identities must be unique within an entity library.");
     }
 
     /// <summary>Display names are bounded, trimmed and contain no control characters.</summary>
@@ -142,17 +165,18 @@ internal sealed record SceneAnimationLibrary(Guid DefaultId, NamedSpriteClip[] C
     internal SceneAnimationLibrary Replace(Guid id, SceneSpriteAnimation clip) =>
         this with { Clips = Clips.Select(item => item.Id == id ? item with { Clip = clip } : item).ToArray() };
 
-    /// <summary>Use v8 for completion links, v7 for timing, v6 for regions, v4/v5 for uniform whole images.</summary>
+    /// <summary>Use v9 for frame markers, v8 for completion links, v7 for timing, v6 for regions, v4/v5 for uniform whole images.</summary>
     internal ForgeSceneEntity Write(ForgeSceneEntity entity)
     {
         Validate();
-        bool transitions=Clips.Any(c=>c.NextId.HasValue);
+        bool marked=Clips.Any(c=>c.Clip.HasMarkers);
+        bool transitions=marked||Clips.Any(c=>c.NextId.HasValue);
         bool timed=transitions||Clips.Any(c=>c.Clip.HasCustomHolds);
         bool regional=timed||Clips.Any(c=>c.Clip.HasRegions);
         var component = new ForgeSceneComponent
         {
             TypeId = SceneSpriteAnimation.TypeId,
-            SchemaVersion = transitions?8:timed?7:regional?6:MovingId.HasValue ? 5 : 4,
+            SchemaVersion = marked?9:transitions?8:timed?7:regional?6:MovingId.HasValue ? 5 : 4,
             Data = new()
             {
                 ["default_clip_id"] = DefaultId,
@@ -164,6 +188,7 @@ internal sealed record SceneAnimationLibrary(Guid DefaultId, NamedSpriteClip[] C
                     if(regional) fields["regions"]=item.Clip.Regions??new TileSourceRect?[item.Clip.Frames.Length];
                     if(timed) fields["holds"]=item.Clip.HoldValues();
                     if(transitions) fields["next_clip_id"]=item.NextId;
+                    if(marked) fields["markers"]=item.Clip.MarkerValues().Select(m=>m is null?null:new{ id=m.Id, name=m.Name }).ToArray();
                     return fields;
                 }).ToArray())
             }
