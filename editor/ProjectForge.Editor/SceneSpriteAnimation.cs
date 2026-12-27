@@ -10,11 +10,12 @@ internal readonly record struct SpriteFrameReference(string Path,TileSourceRect?
 }
 
 /// <summary>Versioned, bounded sequence of project-local sprite frames at an integer playback rate.</summary>
-internal sealed record SceneSpriteAnimation(string[] Frames, int FramesPerSecond, bool Loop, bool MotionOnly = false, bool PingPong = false, bool Reverse = false, TileSourceRect?[]? Regions=null)
+internal sealed record SceneSpriteAnimation(string[] Frames, int FramesPerSecond, bool Loop, bool MotionOnly = false, bool PingPong = false, bool Reverse = false, TileSourceRect?[]? Regions=null, int[]? Holds=null)
 {
     internal const string TypeId = "forge.sprite_animation2d";
     internal const int MaxFrames = 256;
     internal const int DefaultRate = 12;
+    internal const int MaxHold = 60;
 
     /// <summary>Reads both authored CLR values and JSON on disk; rejects malformed or unsupported components.</summary>
     internal static SceneSpriteAnimation? Read(ForgeSceneEntity entity) => SceneAnimationLibrary.Read(entity)?.Default.Clip;
@@ -72,14 +73,21 @@ internal sealed record SceneSpriteAnimation(string[] Frames, int FramesPerSecond
     {
         if (Frames.Length is < 1 or > MaxFrames || FramesPerSecond is < 1 or > 60 ||
             Frames.Any(path => !IsFramePath(path)) ||
-            (Regions is not null&&(Regions.Length!=Frames.Length||Regions.Any(r=>r is {IsValid:false}))))
+            (Regions is not null&&(Regions.Length!=Frames.Length||Regions.Any(r=>r is {IsValid:false}))) ||
+            (Holds is not null && (Holds.Length != Frames.Length || Holds.Any(h => h is < 1 or > MaxHold))))
             throw new InvalidDataException("Invalid 2D animation frames or frame rate.");
     }
 
     /// <summary>Compare authored values and exact frame identities, independent of array reference or null-region storage.</summary>
     internal bool SameAuthoredClip(SceneSpriteAnimation other) =>
         FramesPerSecond == other.FramesPerSecond && Loop == other.Loop && MotionOnly == other.MotionOnly &&
-        PingPong == other.PingPong && Reverse == other.Reverse && VisualFrames.SequenceEqual(other.VisualFrames);
+        PingPong == other.PingPong && Reverse == other.Reverse && VisualFrames.SequenceEqual(other.VisualFrames) && HoldValues().SequenceEqual(other.HoldValues());
+
+    /// <summary>Duration in nominal frame intervals at clip FPS; legacy clips have one interval per frame.</summary>
+    internal int HoldAt(int index) => Holds?[index] ?? 1;
+    internal int[] HoldValues() => Holds?.ToArray() ?? Enumerable.Repeat(1, Frames.Length).ToArray();
+    internal bool HasCustomHolds => Holds?.Any(h => h != 1) == true;
+    internal static int[]? NormalizeHolds(int[] holds) => holds.Any(h => h != 1) ? holds : null;
 
     /// <summary>Access exact frame identity without manufacturing derived filenames.</summary>
     internal SpriteFrameReference FrameAt(int index)=>new(Frames[index],Regions?[index]);
@@ -97,12 +105,12 @@ internal sealed record SceneSpriteAnimation(string[] Frames, int FramesPerSecond
     internal ForgeSceneEntity Write(ForgeSceneEntity entity)
     {
         Validate();
-        if (entity.Components.Any(item => item.TypeId == TypeId && item.SchemaVersion is 4 or 5 or 6))
+        if (entity.Components.Any(item => item.TypeId == TypeId && item.SchemaVersion is 4 or 5 or 6 or 7 or 8))
         {
             var library = SceneAnimationLibrary.Read(entity)!;
             return library.Replace(library.DefaultId, this).Write(entity);
         }
-        if(HasRegions)
+        if(HasRegions || HasCustomHolds)
             return new SceneAnimationLibrary(SceneAnimationLibrary.LegacyId,
                 [new(SceneAnimationLibrary.LegacyId,"Default",this)]).Write(entity);
         var component = new ForgeSceneComponent
@@ -133,12 +141,41 @@ internal sealed record SceneSpriteAnimation(string[] Frames, int FramesPerSecond
 }
 
 /// <summary>Deterministic 60 Hz preview playback using integer phase; no wall-clock or cumulative float error.</summary>
-internal sealed class SpriteAnimationCursor(SceneSpriteAnimation clip)
+internal sealed class SpriteAnimationCursor
 {
+    private readonly SceneSpriteAnimation clip;
+    private readonly long[]? _sequenceStarts;
+
+    /// <summary>Only variable-duration clips require a bounded prefix table; legacy clips retain constant-time indexing.</summary>
+    internal SpriteAnimationCursor(SceneSpriteAnimation clip)
+    {
+        this.clip = clip;
+        if (!clip.HasCustomHolds) return;
+        _sequenceStarts = new long[SequenceLength + 1];
+        for (int i = 0; i < SequenceLength; i++)
+            _sequenceStarts[i + 1] = _sequenceStarts[i] + 60L * clip.HoldAt(FrameIndexAt(i));
+    }
+
+    /// <summary>Exact phase boundary, also valid for the exclusive end of the sequence.</summary>
+    private long StartUnits(int index) => _sequenceStarts?[index] ?? (long)index * 60;
+    private long DurationUnits => StartUnits(SequenceLength);
+    internal double SequenceStartSeconds => StartUnits(SequenceIndex) / (60.0 * clip.FramesPerSecond);
+    internal double DurationSeconds => DurationUnits / (60.0 * clip.FramesPerSecond);
     private long _phase;
     private bool _paused;
+    private bool _finished;
+    /// <summary>True only after the entire one-shot duration has elapsed, including the final hold.</summary>
+    internal bool Finished => _finished;
     /// <summary>Zero-based playback position, independent of repeated image paths or the authored order.</summary>
-    internal int SequenceIndex => (int)(_phase / 60);
+    internal int SequenceIndex
+    {
+        get
+        {
+            if (_sequenceStarts is null) return (int)(_phase / 60);
+            int found = Array.BinarySearch(_sequenceStarts, _phase);
+            return found >= 0 ? found : ~found - 1;
+        }
+    }
 
     /// <summary>One-shot ping-pong returns to the initial frame; looping does not repeat either endpoint.</summary>
     internal int SequenceLength => clip.PingPong && clip.Frames.Length > 1
@@ -163,11 +200,12 @@ internal sealed class SpriteAnimationCursor(SceneSpriteAnimation clip)
     internal void SeekSequenceIndex(int sequenceIndex)
     {
         _ = FrameIndexAt(sequenceIndex);
-        _phase = (long)sequenceIndex * 60;
+        _phase = StartUnits(sequenceIndex);
+        _finished = false;
     }
 
     /// <summary>True after an entire one-shot sequence has elapsed and the final frame is held.</summary>
-    internal bool IsComplete => !clip.Loop && _phase >= (long)SequenceLength * 60 - 1;
+    internal bool IsComplete => !clip.Loop && _phase >= DurationUnits - 1;
 
     /// <summary>Freeze this clip independently of the world stepping or motion-only input.</summary>
     internal void Pause() => _paused = true;
@@ -176,7 +214,7 @@ internal sealed class SpriteAnimationCursor(SceneSpriteAnimation clip)
     internal void Resume() => _paused = false;
 
     /// <summary>Reset to the selected initial frame and clear the clip pause.</summary>
-    internal void Restart() { _phase = 0; _paused = false; }
+    internal void Restart() { _phase = 0; _paused = false; _finished = false; }
 
     /// <summary>Moves only on actual fixed simulation steps, wrapping or holding the final frame.</summary>
     internal void Advance(uint steps, bool moving = false)
@@ -186,10 +224,12 @@ internal sealed class SpriteAnimationCursor(SceneSpriteAnimation clip)
         if (clip.MotionOnly && !moving)
         {
             _phase = 0;
+            _finished = false;
             return;
         }
         var next = _phase + (long)steps * clip.FramesPerSecond;
-        var length = (long)SequenceLength * 60;
+        var length = DurationUnits;
+        if (!clip.Loop && next >= length) _finished = true;
         _phase = clip.Loop ? next % length : Math.Min(next, length - 1);
     }
 }
