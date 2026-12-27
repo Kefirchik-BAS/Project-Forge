@@ -79,6 +79,13 @@ internal sealed partial class GraphEditorWindow
             _inspector.Children.Add(name);
             var rename=MakeButton("GraphFunctionRename",()=>TryEdit(()=>{_draft.RenameFunction(function.Id,name.Text??"");Refresh();}));
             rename.Name="GraphFunctionRename";_inspector.Children.Add(rename);
+            _inspector.Children.Add(Label(T("GraphFunctionDescription")));
+            var description=new TextBox {Name="GraphFunctionDescription",Text=function.Description??"",MaxLength=512,
+                AcceptsReturn=true,TextWrapping=TextWrapping.Wrap,MinHeight=60,MaxHeight=130};
+            _inspector.Children.Add(description);
+            var applyDescription=MakeButton("GraphFunctionDescriptionApply",()=>TryEdit(()=>
+            {_draft.SetFunctionDescription(function.Id,description.Text);Refresh();}));
+            applyDescription.Name="GraphFunctionDescriptionApply";_inspector.Children.Add(applyDescription);
             var remove=MakeButton("GraphFunctionDelete",()=>TryEdit(()=>
             {
                 _draft.RemoveFunction(function.Id);_selected=null;_armed=null;Refresh();
