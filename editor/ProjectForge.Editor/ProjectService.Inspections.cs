@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Security.Cryptography;
 using ProjectForge.VisualLogic;
 
 namespace ProjectForge.Editor;
@@ -6,10 +7,11 @@ namespace ProjectForge.Editor;
 /// <summary>Stable diagnostic code, project-relative location, and localized explanation key; no source dump.</summary>
 internal sealed record ProjectInspectionIssue(string Code, string Location, string Explanation, ProjectInspectionTarget? Target = null);
 
-internal enum ProjectInspectionTargetKind { Entity, HudImage, GraphNode, PortalRepair }
+internal enum ProjectInspectionTargetKind { Entity, HudImage, GraphNode, PortalRepair, Scene, Hud }
 
-/// <summary>Exact active-scene authoring identity and namespace, separate from untrusted printable location text.</summary>
-internal sealed record ProjectInspectionTarget(Guid SceneId, Guid ItemId, string Name, ProjectInspectionTargetKind Kind = ProjectInspectionTargetKind.Entity, string? GraphDigest = null);
+/// <summary>Exact scene and authoring identity, with source filename/revision captured independently of printable diagnostics.</summary>
+internal sealed record ProjectInspectionTarget(Guid SceneId, Guid ItemId, string Name, ProjectInspectionTargetKind Kind = ProjectInspectionTargetKind.Entity,
+    string? GraphDigest = null, string? SceneFile = null, string? SceneRevision = null, bool Active = true);
 
 /// <summary>Read-only counts for one successfully parsed scene, including the active editor snapshot.</summary>
 internal sealed record ProjectSceneInspection(string File, Guid Id, bool Active, int Entities, int Enabled,
@@ -38,8 +40,9 @@ public sealed partial class ProjectService
         }
         ProjectInspection Result() => new(rows.AsReadOnly(), issues.AsReadOnly(), issueCount, prefabs);
         var directory = Path.GetDirectoryName(Path.GetFullPath(project.ProjectFilePath))!;
-        var scenes = new List<(string File, ForgeSceneManifest Scene, bool Active)>();
+        var scenes = new List<(string File, ForgeSceneManifest Scene, bool Active, string Revision)>();
         var ids = new HashSet<Guid>();
+        var ambiguousIds = new HashSet<Guid>();
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         long sceneBytes = 0, graphBytes = 0;
@@ -126,9 +129,13 @@ public sealed partial class ProjectService
                     _ = SceneLighting2D.Ambient(active);
                     scene = active;
                 }
-                if (!ids.Add(scene.SceneId)) throw new InvalidDataException("Duplicate scene identity.");
+                if (!ids.Add(scene.SceneId))
+                {
+                    ambiguousIds.Add(scene.SceneId);
+                    throw new InvalidDataException("Duplicate scene identity.");
+                }
                 activeFound |= isActive;
-                scenes.Add((file, scene, isActive));
+                scenes.Add((file, scene, isActive, Convert.ToHexString(SHA256.HashData(bytes))));
             }
             catch (Exception error) when (IsInspectionInputError(error))
             {
@@ -169,13 +176,18 @@ public sealed partial class ProjectService
         }
         catch(Exception error) when(IsInspectionInputError(error))
         {Issue("PI_TILE_BRUSH_CATALOG",TileBrushStore.RelativePath,"TileBrushCatalogInvalid");}
-        foreach (var (file, scene, isActive) in scenes)
+        foreach (var (file, scene, isActive, revision) in scenes)
         {
             cancellation.ThrowIfCancellationRequested();
             string location = "Scenes/" + file;
             int? graphNodes = null;
-            // Only a validated active snapshot grants a safe navigation target. Other scenes and resource types remain report-only.
-            ProjectInspectionTarget? Target(ForgeSceneEntity entity) => isActive ? new(scene.SceneId, entity.Id, entity.Name) : null;
+            // Other saved scenes now carry the exact revision actually read by the inspection. Duplicate
+            // scene identities are still report-only; never navigate ambiguously via a display name.
+            ProjectInspectionTarget? Bind(ProjectInspectionTarget target) => ambiguousIds.Contains(scene.SceneId) ? null :
+                target with { SceneFile = file, SceneRevision = revision, Active = isActive };
+            ProjectInspectionTarget? Target(ForgeSceneEntity entity) => Bind(new(scene.SceneId, entity.Id, entity.Name));
+            ProjectInspectionTarget? SceneTarget() => isActive ? null : Bind(new(scene.SceneId, scene.SceneId, scene.Name, ProjectInspectionTargetKind.Scene));
+            ProjectInspectionTarget? HudTarget() => Bind(new(scene.SceneId, scene.SceneId, scene.Name, ProjectInspectionTargetKind.Hud));
             // Each authored entity and HUD location identifies the offending reference without leaking absolute paths.
             foreach (var entity in scene.Entities)
             {
@@ -191,17 +203,17 @@ public sealed partial class ProjectService
             }
             foreach(var id in SceneSpriteRegion.InvalidAssets(directory,scene.Entities))
                 Issue("PI_SPRITE_REGION", location + " · " + id, "SpriteRegionInvalid",
-                    isActive && scene.Entities.FirstOrDefault(entity => entity.Id == id) is { } entity ? Target(entity) : null);
+                    scene.Entities.FirstOrDefault(entity => entity.Id == id) is { } entity ? Target(entity) : SceneTarget());
             foreach (var asset in SceneTileMap.Read(scene).Assets)
                 if (ReferenceMissing(asset))
-                    Issue("PI_SPRITE_MISSING", location + " · TileMap2D · " + asset, "InspectSpriteMissing");
+                    Issue("PI_SPRITE_MISSING", location + " · TileMap2D · " + asset, "InspectSpriteMissing", SceneTarget());
             foreach(var asset in SceneTileMap.Read(scene).InvalidRegionAssets(directory))
-                Issue("PI_TILE_REGION",location+" · TileMap2D · "+asset,"TileRegionInvalid");
+                Issue("PI_TILE_REGION",location+" · TileMap2D · "+asset,"TileRegionInvalid", SceneTarget());
             var hud = SceneHud.Read(scene);
             foreach (var image in hud.Images)
                 if (ReferenceMissing(image.AssetPath))
                     Issue("PI_SPRITE_MISSING", location + " · HUD " + image.Id + " · " + image.AssetPath, "InspectSpriteMissing",
-                        isActive ? new(scene.SceneId, image.Id, image.Text, ProjectInspectionTargetKind.HudImage) : null);
+                        Bind(new(scene.SceneId, image.Id, image.Text, ProjectInspectionTargetKind.HudImage)));
 
             string graphLocation = SceneGraphRelative(scene.SceneId);
             SceneGraphSource? inspectedSource = null;
@@ -227,9 +239,9 @@ public sealed partial class ProjectService
                         {
                             graphNodes = source.Document.Nodes?.Length;
                             if (!graphIds.Add(source.Document.GraphId))
-                                Issue("PI_GRAPH_ID", graphLocation, "InspectGraphDuplicate");
+                                Issue("PI_GRAPH_ID", graphLocation, "InspectGraphDuplicate", SceneTarget());
                             try { SceneHud.ValidateBindings(scene, source.Document); }
-                            catch (InvalidDataException) { Issue("PI_HUD_BINDING", location, "InspectHudBinding"); }
+                            catch (InvalidDataException) { Issue("PI_HUD_BINDING", location, "InspectHudBinding", HudTarget()); }
                             var compiled = GraphCompiler.Compile(source.Document, GraphTriggers(scene), GraphSceneTargets(scene, catalog),
                                 GraphEntities(scene), GraphButtons(scene), GraphHudElements(scene), GraphAnimations(scene), GraphAnimationClips(scene), GraphDynamicBodies(scene), GraphSolidBodies(scene), GraphAngularBodies(scene), GraphTransformTargets(scene), GraphLights(scene), GraphEmitters(scene), GraphObjects3D(scene), GraphDynamicBodies3D(scene), GraphPhysicalBodies3D(scene), GraphPositionTargets3D(scene), GraphAnimationMarkers(scene), GraphHudTexts(scene), behaviourKinds:GraphBehaviourKinds(scene));
                             long pcmBytes = 0;
@@ -238,28 +250,29 @@ public sealed partial class ProjectService
                                 cancellation.ThrowIfCancellationRequested();
                                 try { pcmBytes += ProjectAudioAssets.ReadGraphClip(directory, clip).DataBytes; }
                                 catch (Exception error) when (IsInspectionInputError(error))
-                                { Issue("PI_AUDIO_INVALID", graphLocation + " · " + clip, "InspectAudioInvalid"); }
+                                { Issue("PI_AUDIO_INVALID", graphLocation + " · " + clip, "InspectAudioInvalid", SceneTarget()); }
                             }
                             if (pcmBytes > ProjectForge.Audio.WaveClip.MaxFileBytes)
-                                Issue("PI_AUDIO_BUDGET", graphLocation, "InspectAudioBudget");
+                                Issue("PI_AUDIO_BUDGET", graphLocation, "InspectAudioBudget", SceneTarget());
                         }
                     }
                     else
                     {
                         graphNodes = 0;
                         try { SceneHud.ValidateBindings(scene, null); }
-                        catch (InvalidDataException) { Issue("PI_HUD_BINDING", location, "InspectHudBinding"); }
+                        catch (InvalidDataException) { Issue("PI_HUD_BINDING", location, "InspectHudBinding", HudTarget()); }
                     }
                 }
             }
             catch (GraphDiagnosticException error)
             {
+                var nodeTarget = InspectGraphNodeTarget(scene, inspectedSource, error);
                 Issue(error.Code, graphLocation + (error.NodeId is Guid node ? " · " + node : ""), GraphExplanation(error.Code),
-                    isActive ? InspectGraphNodeTarget(scene, inspectedSource, error) : null);
+                    nodeTarget is not null ? Bind(nodeTarget) : SceneTarget());
             }
             catch (Exception error) when (IsInspectionInputError(error))
             {
-                Issue("PI_GRAPH_INVALID", graphLocation, "InspectGraphInvalid");
+                Issue("PI_GRAPH_INVALID", graphLocation, "InspectGraphInvalid", SceneTarget());
             }
             rows.Add(new(location, scene.SceneId, isActive, scene.Entities.Length, scene.Entities.Count(entity => entity.Enabled),
                 scene.Entities.Sum(entity => (long)entity.Components.Length), SceneHud.Elements(scene).Length, graphNodes));
@@ -363,6 +376,24 @@ public sealed partial class ProjectService
         catch (Exception error) when (IsInspectionInputError(error))
         { Issue("PI_PREFAB_ROOT", "Prefabs/", "InspectPrefabInvalid"); }
         return Result();
+    }
+
+    /// <summary>Load only the exact saved scene that was diagnosed, with the same per-document bound as the inspection.</summary>
+    internal static async Task<ForgeSceneManifest> ReadInspectedSceneAsync(ForgeProjectManifest project, ProjectInspectionTarget target)
+    {
+        try
+        {
+            if (target.Active || target.SceneFile is not { } file || target.SceneRevision is not { } revision)
+                throw new InvalidDataException("Inspection target does not identify a saved scene.");
+            await VerifyProjectRevisionAsync(project).ConfigureAwait(false);
+            var scene = await ReadSceneManifestFileAsync(ScenePath(project, file), 16L * 1024 * 1024).ConfigureAwait(false);
+            if (scene.SceneId != target.SceneId || scene.SourceRevision != revision)
+                throw new InvalidDataException("Inspected scene bytes or identity changed.");
+            await VerifyProjectRevisionAsync(project).ConfigureAwait(false);
+            return SceneMaterials.Resolve(scene, project.Materials);
+        }
+        catch (Exception error) when (IsInspectionInputError(error))
+        { throw new InvalidDataException(EditorLocalization.Get("InspectSceneSourceChanged"), error); }
     }
 
     /// <summary>Offer navigation only for an editor-supported source and an actual compiler-diagnosed node of that exact graph.</summary>

@@ -135,8 +135,9 @@ public partial class MainWindow
     }
 
     /// <summary>Loads before switching, keeping the previous scene intact on cancellation or failure.</summary>
-    private async Task<bool> SwitchSceneAsync(Func<Task<ForgeSceneManifest>> load)
+    private async Task<bool> SwitchSceneAsync(Func<Task<ForgeSceneManifest>> load, bool requireClean = false)
     {
+        if (requireClean && HasChanges) { SetStatus(EditorLocalization.Get("InspectCrossSceneDirty")); return false; }
         if (_currentProject is null || !await CanLeaveAsync()) { await RefreshSceneListAsync(); return false; }
         _switching = true;
         IsEnabled = false;

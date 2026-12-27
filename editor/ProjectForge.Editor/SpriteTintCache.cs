@@ -38,12 +38,17 @@ internal sealed class SpriteTintCache(long budget = 128L * 1024 * 1024, int entr
         }
         long bytes = (long)source.PixelSize.Width * source.PixelSize.Height * 4;
         if (bytes <= 0 || bytes > budget || entryLimit <= 0) return null;
-        // Never dispose an image that current frame controls may still be using.
-        foreach (var old in _images.Keys.Where(k => !_used.Contains(k) && !_previousUsed.Contains(k)).ToArray())
-        {
-            if (_bytes + bytes <= budget && _images.Count < entryLimit) break;
-            Remove(old);
-        }
+        // Most misses still fit. Under pressure reclaim only the necessary eligible entries,
+        // in the same dictionary order as the old eager Where/ToArray. .NET 10 Dictionary.Remove
+        // preserves an active enumerator; nothing is added until this scan has completed.
+        // Never dispose a resource still used by either the current or attached prior frame.
+        if (_bytes + bytes > budget || _images.Count >= entryLimit)
+            foreach (var old in _images.Keys)
+            {
+                if (_used.Contains(old) || _previousUsed.Contains(old)) continue;
+                Remove(old);
+                if (_bytes + bytes <= budget && _images.Count < entryLimit) break;
+            }
         if (_bytes + bytes > budget || _images.Count >= entryLimit) return null;
         WriteableBitmap? output = null;
         try

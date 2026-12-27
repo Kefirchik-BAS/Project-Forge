@@ -25,9 +25,12 @@ public partial class App : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            desktop.MainWindow = desktop.Args is ["--play", var path]
-                ? RuntimePreviewWindow.OpenGame(path)
-                : new MainWindow();
+            desktop.MainWindow = desktop.Args switch
+            {
+                ["--play", var path] => RuntimePreviewWindow.OpenGame(path),
+                ["--script-game-worker", var request, var digest] => CSharpBoundGame.OpenWindow(request, digest),
+                _ => new MainWindow()
+            };
         }
 
         base.OnFrameworkInitializationCompleted();

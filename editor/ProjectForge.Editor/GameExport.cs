@@ -57,6 +57,7 @@ public sealed partial class ProjectService
         var startId = startupSceneId ?? scene.SceneId;
         if(!catalog.Any(level=>level.SceneId==startId)) throw new InvalidDataException("The selected start scene is not part of the project.");
         ValidateSceneTransitions(catalog);
+        if (SceneCSharpBehaviour.HasBindings(catalog)) throw new InvalidOperationException(EditorLocalization.Get("BoundExportUnsupported"));
         var graphs = await LoadSceneGraphsAsync(project, catalog).ConfigureAwait(false);
         foreach (var key in GamePhysicsBlockers(root, catalog))
             throw new InvalidOperationException(EditorLocalization.Get(key));

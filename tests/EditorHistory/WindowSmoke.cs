@@ -2604,8 +2604,10 @@ public partial class MainWindow
         var audit=await _projectService.InspectProjectAsync(project,active);
         if(!audit.Issues.Any(issue=>issue.Target?.ItemId==target.Id&&issue.Target.SceneId==main.SceneId)||
             !audit.Issues.Any(issue=>issue.Target?.ItemId==sameName.Id)||
-            audit.Issues.Any(issue=>issue.Target?.ItemId==other.Id))
-            throw new Exception("Inspection navigation target scope");
+            !audit.Issues.Any(issue=>issue.Target is {Active:false} t&&t.ItemId==other.Id&&t.SceneId==secondary.SceneId&&
+                t.SceneFile==Path.GetFileName(secondary.SceneFilePath)&&
+                t.SceneRevision==Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(secondary.SceneFilePath)))))
+            throw new Exception("Inspection navigation target scope or exact saved revision");
         await ShowProjectAsync(project);
         _currentScene=active;ResetHistory();_hiddenObjects.Add(target.Id);_fixedObjects.Add(target.Id);RefreshHierarchy(sameName.Id);
         SceneHierarchySearch.Text=sameName.Id.ToString("D");
@@ -2619,7 +2621,13 @@ public partial class MainWindow
             T Find<T>(string name) where T:Control=>window.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
             var search=Find<TextBox>("InspectionSearch");var targets=Find<ComboBox>("InspectionTargets");var reveal=Find<Button>("InspectionReveal");
             search.Text=other.Id.ToString("D");await Task.Delay(60);
-            if(reveal.IsEnabled||targets.Items.Count!=0)throw new Exception("Other scene offered unsafe navigation");
+            if(reveal.IsEnabled||targets.Items.Count!=1||
+                reveal.Content?.ToString()!=EditorLocalization.Get("InspectCrossSceneSaveFirst")||
+                Find<TextBlock>("InspectionNavigationHint").Text!=EditorLocalization.Get("InspectCrossSceneDirty"))
+                throw new Exception("Dirty active scene offered unsafe cross-scene navigation or hid the finding");
+            reveal.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(!window.IsVisible||!ReferenceEquals(active,_currentScene)||!HasChanges)
+                throw new Exception("Disabled cross-scene navigation changed a dirty draft");
             search.Text="ОДИНАКОВОЕ ИМЯ";await Task.Delay(60);
             if(targets.Items.Count!=2)throw new Exception("Target name search or duplicate identity");
             search.Text=target.Id.ToString("D");await Task.Delay(60);
@@ -2652,6 +2660,213 @@ public partial class MainWindow
                 before.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key))))
                 throw new Exception("Stale inspection target navigated or changed authoring state");
         }finally{if(window.IsVisible)window.Close();await task;}
+        await VerifyInspectionCrossSceneAsync(root);
+    }
+
+    /// <summary>Navigate to exact saved objects, HUD images, graph nodes and scene-level findings in other scenes without writing.</summary>
+    private async Task VerifyInspectionCrossSceneAsync(DirectoryInfo root)
+    {
+        static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static T Find<T>(Window window, string name) where T : Control =>
+            window.GetVisualDescendants().OfType<T>().Single(x => x.Name == name);
+        static async Task Until(Func<bool> done, string message)
+        {
+            for (int i = 0; i < 250; i++) { if (done()) return; await Task.Delay(20); }
+            throw new Exception(message);
+        }
+        var project = await _projectService.CreateAsync(root.FullName, "Cross-scene inspection");
+        var main = await _projectService.LoadMainSceneAsync(project);
+        var other = await _projectService.CreateSceneAsync(project, "Other saved scene");
+        string otherFile = Path.GetFileName(other.SceneFilePath), mainFile = Path.GetFileName(main.SceneFilePath);
+        var sameId = Guid.NewGuid();
+        ForgeSceneEntity Missing(double x) => ForgeSceneSprite2D.Write(ForgeSceneTransform2D.Write(
+            new ForgeSceneEntity { Id = sameId, Name = "Дублирующее имя" }, new(x, 0, 0, 1, 1)), "Assets/Sprites/missing-cross.png");
+        await _projectService.SaveSceneAsync(project, main with { Entities = [Missing(20)] });
+        HudImage Image(string file) => new() { Id = Guid.NewGuid(), Text = "Одинаковый HUD", AssetPath = file,
+            Anchor = HudAnchor.TopLeft, OffsetX = 20, OffsetY = 20, Width = 40, Height = 40, FontSize = 12, Color = "#FFFFFF" };
+        var firstImage = Image("Assets/Sprites/missing-cross-first.png");
+        var secondImage = Image("Assets/Sprites/missing-cross-second.png");
+        var secondary = SceneHud.Write(other with { Entities = [Missing(280)] }, HudDocument.Empty with { Images = [firstImage, secondImage] });
+        await _projectService.SaveSceneAsync(project, secondary);
+
+        var source = MessageGraph("Other scene graph");
+        var node = source.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Message);
+        var broken = source with
+        {
+            Nodes = source.Nodes.Select(n => n.Id == node.Id ? n with { Position = new() { X = 1800, Y = 100 } } : n).ToArray(),
+            Connections = source.Connections.Where(edge => edge.FromNodeId != node.Id).ToArray()
+        };
+        string directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+        string graphPath = Path.Combine(directory, ProjectService.SceneGraphRelative(other.SceneId));
+        Directory.CreateDirectory(Path.GetDirectoryName(graphPath)!);
+        File.WriteAllBytes(graphPath, GraphJson.Serialize(broken));
+        var before = Directory.GetFiles(directory, "*", SearchOption.AllDirectories).ToDictionary(path => path, File.ReadAllBytes);
+        string otherRevision = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(before[other.SceneFilePath]));
+
+        async Task<(Task Task, ProjectInspectionWindow Window)> Open()
+        {
+            var task = ShowProjectInspectionAsync();
+            ProjectInspectionWindow? window = null;
+            await Until(() =>
+            {
+                window = OwnedWindows.OfType<ProjectInspectionWindow>().FirstOrDefault(w => w.IsVisible);
+                return window?.GetVisualDescendants().OfType<TextBox>().SingleOrDefault(x => x.Name == "InspectionSearch")?.IsEnabled == true;
+            }, "Cross-scene inspection not ready.");
+            return (task, window!);
+        }
+        async Task Select(ProjectInspectionWindow window, string query, string file, string expectedAction)
+        {
+            Find<TextBox>(window, "InspectionSearch").Text = query;
+            await Task.Delay(60);
+            var choices = Find<ComboBox>(window, "InspectionTargets");
+            var choice = choices.Items.Cast<object>().Single(x => x.ToString()!.Contains(file + " · ", StringComparison.Ordinal));
+            choices.SelectedItem = choice;
+            await Task.Delay(30);
+            var reveal = Find<Button>(window, "InspectionReveal");
+            if (!reveal.IsEnabled || reveal.Content?.ToString() != EditorLocalization.Get(expectedAction) ||
+                Find<TextBlock>(window, "InspectionNavigationHint").Text != EditorLocalization.Get("InspectCrossSceneHelp"))
+                throw new Exception("Wrong cross-scene destination action or missing no-write guidance.");
+        }
+        void AssertNoWrites()
+        {
+            if (before.Count != Directory.GetFiles(directory, "*", SearchOption.AllDirectories).Length ||
+                before.Any(pair => !pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key))))
+                throw new Exception("Cross-scene navigation wrote project files.");
+        }
+        void AssertOther()
+        {
+            if (_currentScene?.SceneId != other.SceneId || Path.GetFileName(_currentScene.SceneFilePath) != otherFile ||
+                _savedSceneRevision != otherRevision || HasChanges || _history.CanUndo)
+                throw new Exception("Cross-scene navigation did not open the exact clean saved destination.");
+        }
+
+        // Two entities intentionally reuse both name and UUID across scenes.
+        await ShowProjectAsync(project);
+        var (task, inspection) = await Open();
+        try
+        {
+            Find<TextBox>(inspection, "InspectionSearch").Text = sameId.ToString("D");
+            await Task.Delay(60);
+            var choices = Find<ComboBox>(inspection, "InspectionTargets");
+            if (choices.Items.Count != 2 || !choices.Items.Cast<object>().Any(x => x.ToString()!.Contains(mainFile + " · ")))
+                throw new Exception("Identical object UUIDs in separate scenes were merged or the filter was stale: " +
+                    string.Join("; ", choices.Items.Cast<object>()));
+            await Select(inspection, sameId.ToString("D"), otherFile, "InspectRevealCrossObject");
+            CaptureTestWindow(inspection, "inspection-cross-scene-object");
+            Click(Find<Button>(inspection, "InspectionReveal"));
+            await task.WaitAsync(TimeSpan.FromSeconds(15));
+            AssertOther();
+            if (_selectedEntityId != sameId || ForgeSceneTransform2D.Read(_currentScene!.Entities.Single()).PositionX != 280)
+                throw new Exception("Cross-scene object reveal selected the wrong scene/entity.");
+            AssertNoWrites();
+        }
+        finally { if (inspection.IsVisible) inspection.Close(); await task; }
+
+        await ShowProjectAsync(project);
+        (task, inspection) = await Open();
+        HudEditorWindow? hud = null;
+        try
+        {
+            await Select(inspection, secondImage.Id.ToString("D"), otherFile, "InspectRevealCrossHud");
+            Click(Find<Button>(inspection, "InspectionReveal"));
+            await Until(() => (hud = OwnedWindows.OfType<HudEditorWindow>().FirstOrDefault(w => w.IsVisible)) is not null,
+                "Cross-scene HUD did not open.");
+            AssertOther();
+            if (Find<ListBox>(hud!, "HudElementList").SelectedIndex != 1)
+                throw new Exception("Cross-scene HUD did not select the diagnosed image.");
+            hud!.Close(); await task; AssertNoWrites();
+        }
+        finally { if (hud?.IsVisible == true) hud.Close(); if (inspection.IsVisible) inspection.Close(); await task; }
+
+        await ShowProjectAsync(project);
+        (task, inspection) = await Open();
+        GraphEditorWindow? graph = null;
+        try
+        {
+            // Search by the owning filename as well as by node UUID; graph locations use UUID filenames.
+            await Select(inspection, otherFile + " " + node.Id.ToString("D"), otherFile, "InspectRevealCrossGraph");
+            Click(Find<Button>(inspection, "InspectionReveal"));
+            await Until(() => (graph = OwnedWindows.OfType<GraphEditorWindow>().FirstOrDefault(w => w.IsVisible)) is not null,
+                "Cross-scene graph did not open.");
+            AssertOther();
+            await Until(() => graph!.GetVisualDescendants().OfType<Border>().Any(x => x.Tag is Guid id && id == node.Id &&
+                (x.BorderBrush as Avalonia.Media.ISolidColorBrush)?.Color == Avalonia.Media.Colors.Gold),
+                "Cross-scene graph node was not selected.");
+            graph!.Close(); await task; AssertNoWrites();
+        }
+        finally { if (graph?.IsVisible == true) graph.Close(); if (inspection.IsVisible) inspection.Close(); await task; }
+
+        // Source revisions are checked before switching; whitespace changes are enough to invalidate an exact report.
+        await ShowProjectAsync(project);
+        var original = _currentScene!;
+        RefreshHierarchy(sameId);
+        async Task RejectStale(string path, string query, string action, string error)
+        {
+            var (pending, window) = await Open();
+            try
+            {
+                await Select(window, query, otherFile, action);
+                File.AppendAllText(path, "\n ");
+                byte[] external = File.ReadAllBytes(path);
+                Click(Find<Button>(window, "InspectionReveal"));
+                await pending.WaitAsync(TimeSpan.FromSeconds(15));
+                if (!ReferenceEquals(original, _currentScene) || _selectedEntityId != sameId || HasChanges ||
+                    OwnedWindows.OfType<GraphEditorWindow>().Any(w => w.IsVisible) ||
+                    StatusText.Text?.Contains(EditorLocalization.Get(error), StringComparison.Ordinal) != true ||
+                    !File.ReadAllBytes(path).SequenceEqual(external))
+                    throw new Exception("Stale cross-scene target switched scene or overwrote the changed source.");
+            }
+            finally
+            {
+                if (window.IsVisible) window.Close();
+                await pending;
+                File.WriteAllBytes(path, before[path]);
+            }
+        }
+        await RejectStale(other.SceneFilePath, sameId.ToString("D"), "InspectRevealCrossObject", "InspectSceneSourceChanged");
+        await RejectStale(graphPath, node.Id.ToString("D"), "InspectRevealCrossGraph", "InspectGraphSourceChanged");
+        await RejectStale(project.ProjectFilePath, sameId.ToString("D"), "InspectRevealCrossObject", "InspectSceneSourceChanged");
+        AssertNoWrites();
+
+        // Unsupported graph source remains unopened, but the owner scene is navigable.
+        var unsupported = broken with { Nodes = broken.Nodes.Select(n => n.Id == node.Id ? n with { NodeTypeId = "future.unknown" } : n).ToArray() };
+        File.WriteAllBytes(graphPath, GraphJson.Serialize(unsupported));
+        try
+        {
+            var report = await _projectService.InspectProjectAsync(_currentProject!, original);
+            if (!report.Issues.Any(issue => issue.Code == "GRAPH_NODE_TYPE" && issue.Target is
+                { Kind: ProjectInspectionTargetKind.Scene, Active: false } target && target.SceneId == other.SceneId))
+                throw new Exception("Unsupported graph did not offer owning scene fallback.");
+            EditorLocalization.Apply("en");
+            (task, inspection) = await Open();
+            try
+            {
+                await Select(inspection, "GRAPH_NODE_TYPE", otherFile, "InspectRevealScene");
+                if (Find<Button>(inspection, "InspectionReveal").Content?.ToString() != "Open scene")
+                    throw new Exception("Cross-scene fallback English action missing.");
+                Click(Find<Button>(inspection, "InspectionReveal")); await task;
+                AssertOther();
+                if (OwnedWindows.OfType<GraphEditorWindow>().Any(w => w.IsVisible))
+                    throw new Exception("Unsupported graph opened for editing.");
+            }
+            finally { if (inspection.IsVisible) inspection.Close(); await task; }
+        }
+        finally { EditorLocalization.Apply("ru"); File.WriteAllBytes(graphPath, before[graphPath]); }
+        AssertNoWrites();
+
+        // A duplicate scene UUID must not be a destination, even when one filename parsed successfully.
+        string duplicate = Path.Combine(Path.GetDirectoryName(other.SceneFilePath)!, "ZZ duplicate.forgeScene");
+        File.WriteAllBytes(duplicate, before[other.SceneFilePath]);
+        try
+        {
+            var report = await _projectService.InspectProjectAsync(_currentProject!, original);
+            if (!report.Issues.Any(issue => issue.Code == "PI_SCENE_INVALID") ||
+                report.Issues.Any(issue => issue.Target?.SceneId == other.SceneId))
+                throw new Exception("Ambiguous scene UUID was offered as a navigation target.");
+        }
+        finally { File.Delete(duplicate); }
+        AssertNoWrites();
+        Console.WriteLine("Cross-scene inspection: exact duplicate UUID/name, object/HUD/node/unsupported-scene fallback, dirty/stale sources, RU/EN and no writes PASS.");
     }
 
     /// <summary>HUD findings open the exact image draft even when names coincide, with no automatic edit or save.</summary>
@@ -12685,6 +12900,7 @@ public partial class MainWindow
         await VerifyObjectiveGateRecipeAsync(root);
         await VerifyConsumableRecipeAsync(root);
         await VerifyMissionHudRecipeAsync(root);
+        await VerifyQuestTurnInRecipeAsync(root);
         await VerifyGraphTimelineAsync(root);
         await VerifyScriptTimelineAsync(root);
         await VerifyHudTextGraphAsync(root);

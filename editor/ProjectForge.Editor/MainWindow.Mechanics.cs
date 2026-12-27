@@ -81,7 +81,7 @@ public partial class MainWindow
                         TriggerAmount = action is 4 or 5 ? (int)selection.Value : 25, TargetScene = null };
                     if (existingBox == nextBox)
                     {
-                        if (preset.Kind == "scripttrigger") SetStatus(EditorLocalization.Get(preset.Id == "PersistentPickup" ? "PresetCollectibleNext" : preset.Id == "ObjectiveGate" ? "PresetObjectiveNext" : "PresetScriptNext"));
+                        if (preset.Kind == "scripttrigger") SetStatus(EditorLocalization.Get(preset.Id == "PersistentPickup" ? "PresetCollectibleNext" : preset.Id == "ObjectiveGate" ? "PresetObjectiveNext" : preset.Id == "QuestTurnIn" ? "PresetQuestNext" : "PresetScriptNext"));
                         return;
                     }
                     updated = SceneBox2D.Write(entity, nextBox);
@@ -191,7 +191,7 @@ public partial class MainWindow
                     break;
                 default: return;
             }
-            CommitMechanicEdit(nextScene, updated, preset.Id == "PersistentPickup" ? "PresetCollectibleNext" : preset.Id == "ObjectiveGate" ? "PresetObjectiveNext" : preset.Kind == "scripttrigger" ? "PresetScriptNext" : "PresetApplied");
+            CommitMechanicEdit(nextScene, updated, preset.Id == "PersistentPickup" ? "PresetCollectibleNext" : preset.Id == "ObjectiveGate" ? "PresetObjectiveNext" : preset.Id == "QuestTurnIn" ? "PresetQuestNext" : preset.Kind == "scripttrigger" ? "PresetScriptNext" : "PresetApplied");
         }
         catch (Exception error) when (error is InvalidOperationException or ArgumentException or InvalidDataException or IOException or UnauthorizedAccessException)
         { SetStatus(error.Message); }
@@ -234,10 +234,14 @@ public partial class MainWindow
                 bool canObjective = ObjectiveGateSettings.SupportsEntity(entity);
                 var destinations = canObjective ? catalog.Where(level => level.SceneId != scene.SceneId)
                     .Select(PortalRepairWindow.Destination.FromScene).ToArray() : [];
-                var chosen = await new TriggerScriptPickerWindow(CollectibleScriptSettings.SupportsEntity(entity), keys, canObjective, destinations)
+                bool canQuest=QuestTurnInSettings.CanAttach(scene,entity,source?.Document);
+                var chosen = await new TriggerScriptPickerWindow(CollectibleScriptSettings.SupportsEntity(entity), keys, canObjective, destinations,
+                    canQuest,QuestTurnInSettings.AvailableKeys(scene,source?.Document),QuestTurnInSettings.AvailableButtons(scene,source?.Document))
                     .ShowDialog<TriggerScriptSelection?>(this);
                 if (chosen is null || !Current()) return;
-                if (chosen.Objective is { Action: ObjectiveGateAction.ChangeScene, Destination: Guid target })
+                Guid? destinationTarget=chosen.Quest is {Action:QuestTurnInAction.ChangeScene}?chosen.Quest.Destination:
+                    chosen.Objective is {Action:ObjectiveGateAction.ChangeScene}?chosen.Objective.Destination:null;
+                if (destinationTarget is Guid target)
                 {
                     catalog = await _projectService.LoadSceneCatalogAsync(project, scene);
                     if (!Current() || catalog.FirstOrDefault(level => level.SceneId == target && level.SceneId != scene.SceneId) is not { } latest ||
@@ -247,7 +251,7 @@ public partial class MainWindow
                 selection = chosen;
             }
             var window = new GraphEditorWindow(project, scene, source, catalog, entity.Id, selection.Recipe,
-                interaction: selection.Interaction, collectible: selection.Collectible, objective: selection.Objective);
+                interaction: selection.Interaction, collectible: selection.Collectible, objective: selection.Objective,quest:selection.Quest);
             if (await window.ShowDialog<bool>(this)) SetStatus(EditorLocalization.Get("GraphSaved"));
         }
         catch (Exception error) { ReportError(EditorLocalization.Get("GraphEditor"), error); }
