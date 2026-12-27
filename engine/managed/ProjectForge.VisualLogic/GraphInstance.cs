@@ -489,6 +489,8 @@ public sealed class GraphInstance
         var trace = new List<Guid>();
         var commands = new List<GraphGameCommand>();
         string? message = null;
+        Span<int> returns = stackalloc int[GraphFunction.MaxFunctions];
+        int depth = 0;
         while (index >= 0)
         {
             var instruction = _graph.Instructions[index];
@@ -503,6 +505,17 @@ public sealed class GraphInstance
                 int tertiary = instruction.TertiaryOperandSlot >= 0 ? values[instruction.TertiaryOperandSlot] : instruction.TertiaryValue;
                 switch (instruction.Code)
                 {
+                    case Op.CallFunction:
+                        if (depth >= returns.Length || instruction.Next < 0 || instruction.FalseNext < 0)
+                            throw new GraphDiagnosticException("GRAPH_FUNCTION", _graph.GraphId, instruction.Node, "Invalid function call or return stack limit.");
+                        returns[depth++] = instruction.Next;
+                        index = instruction.FalseNext;
+                        continue;
+                    case Op.ReturnFunction:
+                        if (depth == 0)
+                            throw new GraphDiagnosticException("GRAPH_FUNCTION_SCOPE", _graph.GraphId, instruction.Node, "Return outside a function.");
+                        index = returns[--depth];
+                        continue;
                     case Op.Message: message = instruction.Message; break;
                     case Op.MessageInt:
                         message = instruction.Message + values[instruction.Slot].ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -785,6 +798,8 @@ public sealed class GraphInstance
             }
             index = instruction.Next;
         }
+        if (depth != 0)
+            throw new GraphDiagnosticException("GRAPH_FUNCTION_SCOPE", _graph.GraphId, null, "Function ended without returning.");
         // Allocate the result before publishing either transaction.
         var result = new GraphDispatchResult(message, trace.ToArray()) { Commands = commands.ToArray() };
         if (session is not null) _session.Commit(session);
