@@ -12,7 +12,7 @@ internal sealed partial class SceneGraphDraft
         GraphNodeTypes.AddInt, GraphNodeTypes.SubtractInt, GraphNodeTypes.MultiplyInt, GraphNodeTypes.DivideInt, GraphNodeTypes.ModuloInt,
         GraphNodeTypes.BranchIntGe, GraphNodeTypes.BranchIntGt, GraphNodeTypes.BranchIntLe, GraphNodeTypes.BranchIntLt,
         GraphNodeTypes.BranchIntEq, GraphNodeTypes.BranchIntNe, GraphNodeTypes.BranchTileRoute2D, GraphNodeTypes.ReadTileRouteLength2D, GraphNodeTypes.BranchRay2D, GraphNodeTypes.BranchRay3D, GraphNodeTypes.BranchLastContact3D, GraphNodeTypes.BranchPersistentContact3D, GraphNodeTypes.BranchSensorContact3D, GraphNodeTypes.BranchGround3D, GraphNodeTypes.BranchSphere3D, GraphNodeTypes.ReadSphereCount3D, GraphNodeTypes.BranchArea2D, GraphNodeTypes.BranchJointLength2D, GraphNodeTypes.BranchBodySpeed2D, GraphNodeTypes.BranchLinearSpeed3D, GraphNodeTypes.BranchAngularSpeed3D, GraphNodeTypes.ReadLinearSpeed3D, GraphNodeTypes.ReadAngularSpeed3D, GraphNodeTypes.BreakJoint2D, GraphNodeTypes.CreateJoint2D, GraphNodeTypes.End,
-        GraphNodeTypes.ChangeHealth, GraphNodeTypes.PlayerSpeed, GraphNodeTypes.ApplyImpulse2D, GraphNodeTypes.SetVelocity2D, GraphNodeTypes.SetAngularVelocity2D, GraphNodeTypes.ApplyAngularImpulse2D, GraphNodeTypes.ReadGameInt, GraphNodeTypes.Win, GraphNodeTypes.Lose, GraphNodeTypes.TriggerExit, GraphNodeTypes.Timer, GraphNodeTypes.ChangeScene, GraphNodeTypes.KeyDown, GraphNodeTypes.KeyUp, GraphNodeTypes.SetVisible, GraphNodeTypes.SetOpacity, GraphNodeTypes.SetMirror, GraphNodeTypes.SetTint, GraphNodeTypes.SetColor3D, GraphNodeTypes.SetVisible3D, GraphNodeTypes.SetVelocity3D, GraphNodeTypes.SetAngularVelocity3D, GraphNodeTypes.ApplyImpulse3D, GraphNodeTypes.ApplyAngularImpulse3D, GraphNodeTypes.ParticleBurst, GraphNodeTypes.SetLightIntensity, GraphNodeTypes.SetLightCone, GraphNodeTypes.SetLightRadius, GraphNodeTypes.SetLightColor, GraphNodeTypes.SetLightTint, GraphNodeTypes.SetAmbientLight, GraphNodeTypes.SetPosition2D, GraphNodeTypes.SetRotation2D, GraphNodeTypes.Translate2D, GraphNodeTypes.Rotate2D, GraphNodeTypes.SetScale2D, GraphNodeTypes.ReadTransform2D, GraphNodeTypes.ReadPosition3D, GraphNodeTypes.ReadPose3D, GraphNodeTypes.SetPosition3D, GraphNodeTypes.Translate3D, GraphNodeTypes.SetScale3D, GraphNodeTypes.SetRotation3D, GraphNodeTypes.Rotate3D, GraphNodeTypes.UiClick, GraphNodeTypes.SetHudVisible, GraphNodeTypes.SetHudText, GraphNodeTypes.StoreSessionInt, GraphNodeTypes.LoadSessionInt, GraphNodeTypes.PlayAudio, GraphNodeTypes.PlayMaterialAudio, GraphNodeTypes.StopAudio, GraphNodeTypes.SetAudioVolume,
+        GraphNodeTypes.ChangeHealth, GraphNodeTypes.PlayerSpeed, GraphNodeTypes.ApplyImpulse2D, GraphNodeTypes.SetVelocity2D, GraphNodeTypes.SetAngularVelocity2D, GraphNodeTypes.ApplyAngularImpulse2D, GraphNodeTypes.ReadGameInt, GraphNodeTypes.Win, GraphNodeTypes.Lose, GraphNodeTypes.TriggerExit, GraphNodeTypes.Timer, GraphNodeTypes.ChangeScene, GraphNodeTypes.KeyDown, GraphNodeTypes.KeyUp, GraphNodeTypes.SetVisible, GraphNodeTypes.SetOpacity, GraphNodeTypes.SetMirror, GraphNodeTypes.SetTint, GraphNodeTypes.SetColor3D, GraphNodeTypes.SetVisible3D, GraphNodeTypes.SetVelocity3D, GraphNodeTypes.SetAngularVelocity3D, GraphNodeTypes.ApplyImpulse3D, GraphNodeTypes.ApplyAngularImpulse3D, GraphNodeTypes.ParticleBurst, GraphNodeTypes.SetLightIntensity, GraphNodeTypes.SetLightCone, GraphNodeTypes.SetLightRadius, GraphNodeTypes.SetLightColor, GraphNodeTypes.SetLightTint, GraphNodeTypes.SetAmbientLight, GraphNodeTypes.SetPosition2D, GraphNodeTypes.SetRotation2D, GraphNodeTypes.Translate2D, GraphNodeTypes.Rotate2D, GraphNodeTypes.SetScale2D, GraphNodeTypes.ReadTransform2D, GraphNodeTypes.ReadPosition3D, GraphNodeTypes.ReadPose3D, GraphNodeTypes.SetPosition3D, GraphNodeTypes.Translate3D, GraphNodeTypes.SetScale3D, GraphNodeTypes.SetRotation3D, GraphNodeTypes.Rotate3D, GraphNodeTypes.UiClick, GraphNodeTypes.SetHudVisible, GraphNodeTypes.SetHudText, GraphNodeTypes.SetHudButtonText, GraphNodeTypes.StoreSessionInt, GraphNodeTypes.LoadSessionInt, GraphNodeTypes.PlayAudio, GraphNodeTypes.PlayMaterialAudio, GraphNodeTypes.StopAudio, GraphNodeTypes.SetAudioVolume,
         GraphNodeTypes.FollowCamera, GraphNodeTypes.ZoomCamera, GraphNodeTypes.ResetCamera, GraphNodeTypes.ControlAnimation, GraphNodeTypes.SelectAnimation, GraphNodeTypes.BranchAnimationClip, GraphNodeTypes.ReadAnimationState, GraphNodeTypes.ContactEnter, GraphNodeTypes.ContactExit, GraphNodeTypes.ContactEnter3D, GraphNodeTypes.ContactExit3D, GraphNodeTypes.SensorEnter3D, GraphNodeTypes.SensorExit3D, GraphNodeTypes.SensorEnter, GraphNodeTypes.SensorExit, GraphNodeTypes.FunctionEntry, GraphNodeTypes.CallFunction, GraphNodeTypes.ReturnFunction
     ];
     private readonly HashSet<Guid> _triggers;
@@ -535,11 +535,12 @@ internal sealed partial class SceneGraphDraft
             properties["element_id"] = JsonSerializer.SerializeToElement(element);
             properties["visible"] = JsonSerializer.SerializeToElement(false);
         }
-        else if (type == GraphNodeTypes.SetHudText)
+        else if (type is GraphNodeTypes.SetHudText or GraphNodeTypes.SetHudButtonText)
         {
-            var element = _hudTexts.OrderBy(id => id).FirstOrDefault();
-            if (element == Guid.Empty) throw new InvalidOperationException(EditorLocalization.Get("GraphHudTextTargetInvalid"));
-            properties["element_id"] = JsonSerializer.SerializeToElement(element);
+            bool button = type == GraphNodeTypes.SetHudButtonText;
+            var element = (button ? _sceneButtons : _hudTexts).OrderBy(id => id).FirstOrDefault();
+            if (element == Guid.Empty) throw new InvalidOperationException(EditorLocalization.Get(button ? "GraphHudButtonTextTargetInvalid" : "GraphHudTextTargetInvalid"));
+            properties[button ? "button_id" : "element_id"] = JsonSerializer.SerializeToElement(element);
             properties["text"] = JsonSerializer.SerializeToElement(EditorLocalization.Get("GraphHudTextDefault"));
         }
         else if (type is GraphNodeTypes.SelectAnimation or GraphNodeTypes.AnimationCompleted or GraphNodeTypes.BranchAnimationClip)
@@ -925,11 +926,12 @@ internal sealed partial class SceneGraphDraft
             properties["element_id"] = JsonSerializer.SerializeToElement(element);
             properties["visible"] = JsonSerializer.SerializeToElement(visible);
         }
-        else if (node.NodeTypeId == GraphNodeTypes.SetHudText)
+        else if (node.NodeTypeId is GraphNodeTypes.SetHudText or GraphNodeTypes.SetHudButtonText)
         {
-            if (reference is not Guid element || !_hudTexts.Contains(element) || !GraphNodeTypes.ValidHudText(text))
-                throw new InvalidOperationException(EditorLocalization.Get("GraphHudTextTargetInvalid"));
-            properties["element_id"] = JsonSerializer.SerializeToElement(element);
+            bool button = node.NodeTypeId == GraphNodeTypes.SetHudButtonText;
+            if (reference is not Guid element || !(button ? _sceneButtons : _hudTexts).Contains(element) || !GraphNodeTypes.ValidHudText(text))
+                throw new InvalidOperationException(EditorLocalization.Get(button ? "GraphHudButtonTextTargetInvalid" : "GraphHudTextTargetInvalid"));
+            properties[button ? "button_id" : "element_id"] = JsonSerializer.SerializeToElement(element);
             properties["text"] = JsonSerializer.SerializeToElement(text);
         }
         else if (node.NodeTypeId is GraphNodeTypes.SelectAnimation or GraphNodeTypes.AnimationCompleted or GraphNodeTypes.BranchAnimationClip)

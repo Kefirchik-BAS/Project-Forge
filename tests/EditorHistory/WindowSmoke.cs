@@ -2829,6 +2829,169 @@ public partial class MainWindow
     }
 
     /// <summary>F5 script timeline shares actual callback diagnostics with F10, and does not backfill earlier faults.</summary>
+    /// <summary>Dynamic HUD choice captions preserve exact click identity, focus and unrelated bindings.</summary>
+    private async Task VerifyHudButtonTextGraphAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "HUD choice captions");
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        var first = new HudButton { Id = Guid.NewGuid(), Text = "Выбор", Anchor = HudAnchor.TopLeft,
+            OffsetX = 12, OffsetY = 12, Width = 260, Height = 50, FontSize = 20, Color = "#FFFFFF", Background = "#405A78" };
+        var second = first with { Id = Guid.NewGuid(), OffsetY = 80 };
+        var label = new HudText { Id = Guid.NewGuid(), Text = "Обычная надпись", Anchor = HudAnchor.TopLeft,
+            OffsetX = 12, OffsetY = 150, Width = 500, Height = 70, FontSize = 20, Color = "#FFFFFF" };
+        var document = HudDocument.Empty with { Texts = [label], Buttons = [first, second] };
+        scene = SceneHud.Write(scene, document);
+        var draft = SceneGraphDraft.Create("Dynamic choices", [], sceneButtons: ProjectService.GraphButtons(scene),
+            hudElements: ProjectService.GraphHudElements(scene), hudTexts: ProjectService.GraphHudTexts(scene));
+        var count = draft.AddVariable("Clicks", 0);
+        const string changed = "Следующий выбор";
+        const string hiddenCaption = "Новый скрытый выбор";
+        var bound = label with { Id = Guid.NewGuid(), Text = "Клики: ", OffsetY = 240,
+            Binding = new HudBinding { Source = HudValueSource.GraphInt, VariableId = count } };
+        document = document with { Texts = [label, bound] };
+        scene = SceneHud.Write(scene, document); await _projectService.SaveSceneAsync(project, scene);
+        var end = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.End).Id;
+        Guid Node(string type, double x, double y, Guid? target = null, int value = 0, string text = "", bool visible = false)
+        {
+            var id = draft.AddNode(type, x, y);
+            draft.SetProperties(id, text, target, value, visible: visible);
+            return id;
+        }
+        void Link(params Guid[] nodes)
+        {
+            for (int i = 1; i < nodes.Length; i++) draft.Connect(nodes[i - 1], "out", nodes[i]);
+        }
+        var change = Node(GraphNodeTypes.SetHudButtonText, 230, 200, second.Id, text: changed);
+        foreach (var bad in new[] { label.Id, bound.Id, Guid.NewGuid() })
+        {
+            try { draft.SetProperties(change, changed, bad, 0); throw new Exception("Invalid button caption target accepted"); }
+            catch (InvalidOperationException) { }
+        }
+        foreach (var bad in new[] { " ", new string('x', 301), "a\u0001b" })
+        {
+            try { draft.SetProperties(change, bad, second.Id, 0); throw new Exception("Invalid button caption accepted"); }
+            catch (InvalidOperationException) { }
+        }
+        Link(Node(GraphNodeTypes.UiClick, 30, 200, second.Id), change,
+            Node(GraphNodeTypes.SetHudText, 480, 200, label.Id, text: "Новый ответ"),
+            Node(GraphNodeTypes.AddInt, 730, 200, count, 1), end);
+        Link(Node(GraphNodeTypes.KeyDown, 30, 450, text: "H"), Node(GraphNodeTypes.SetHudVisible, 270, 450, second.Id), end);
+        Link(Node(GraphNodeTypes.KeyDown, 30, 680, text: "U"), Node(GraphNodeTypes.SetHudButtonText, 270, 680, second.Id, text: hiddenCaption), end);
+        Link(Node(GraphNodeTypes.KeyDown, 30, 910, text: "S"), Node(GraphNodeTypes.SetHudVisible, 270, 910, second.Id, visible: true), end);
+        // First button is only a caption target, not a click entry.
+        Link(Node(GraphNodeTypes.KeyDown, 30, 1140, text: "A"), Node(GraphNodeTypes.SetHudButtonText, 270, 1140, first.Id, text: "Первый"), end);
+        var graph = await ProjectService.SaveSceneGraphAsync(project, scene, draft.Document, null);
+        void RejectCaption(string field, JsonElement value, string expected)
+        {
+            var altered = draft.Document with { Nodes = draft.Document.Nodes.Select(n => n.Id != change ? n : n with
+                { Properties = new Dictionary<string, JsonElement>(n.Properties) { [field] = value } }).ToArray() };
+            try
+            {
+                GraphCompiler.Compile(altered, sceneButtons: ProjectService.GraphButtons(scene),
+                    hudElements: ProjectService.GraphHudElements(scene), hudTexts: ProjectService.GraphHudTexts(scene));
+                throw new Exception("Invalid button caption compiled");
+            }
+            catch (GraphDiagnosticException error) when (error.Code == expected && error.NodeId == change) { }
+        }
+        RejectCaption("button_id", JsonSerializer.SerializeToElement(label.Id), "GRAPH_REFERENCE");
+        RejectCaption("button_id", JsonSerializer.SerializeToElement(Guid.NewGuid()), "GRAPH_REFERENCE");
+        RejectCaption("text", JsonSerializer.SerializeToElement(" "), "GRAPH_TYPE");
+        try
+        {
+            await ProjectService.LoadSceneGraphAsync(project, SceneHud.Write(scene, document with { Buttons = [second] }));
+            throw new Exception("Missing caption-only button compiled");
+        }
+        catch (GraphDiagnosticException error) when (error.Code == "GRAPH_REFERENCE") { }
+        var graphWindow = new GraphEditorWindow(project, scene, await ProjectService.ReadSceneGraphSourceAsync(project, scene), initialNode: change);
+        graphWindow.Show();
+        try
+        {
+            await Task.Delay(60);
+            var choices = graphWindow.GetVisualDescendants().OfType<ComboBox>().Single(x => x.Name == "GraphHudTextTargetInput");
+            var input = graphWindow.GetVisualDescendants().OfType<TextBox>().Single(x => x.Name == "GraphHudTextInput");
+            if (choices.ItemCount != 2 || choices.SelectedIndex < 0 || input.Text != changed)
+                throw new Exception("Button caption inspector did not restrict targets");
+        }
+        finally { graphWindow.Close(); }
+        string directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+        byte[] saved = File.ReadAllBytes(scene.SceneFilePath);
+        using var runtime = EngineRuntimeService.StartScene(directory, scene.Entities, null, 1, SceneMovementKeys.Default,
+            graph: graph.Compiled, hud: document);
+        var preview = new RuntimePreviewWindow(directory, runtime, SceneCamera.Read(scene));
+        preview.Show();
+        try
+        {
+            await Task.Delay(100); preview.Render(runtime.CaptureSnapshot()); runtime.SetPaused(true); runtime.SetPreviewFocus(true);
+            Button Find(Guid id) => preview.GetVisualDescendants().OfType<Button>().Single(b => b.Tag is Guid tag && tag == id);
+            TextBlock Label(Guid id) => (TextBlock)preview.GetVisualDescendants().OfType<Border>().Single(x => x.Tag is Guid tag && tag == id).Child!;
+            var sibling = Find(first.Id); var control = Find(second.Id); var liveLabel = Label(label.Id); var boundLabel = Label(bound.Id);
+            void Step() { runtime.Step(); preview.Render(runtime.CaptureSnapshot()); }
+            void KeyPress(string key) { runtime.SetGraphKey(key, true); Step(); runtime.SetGraphKey(key, false); }
+            int Count() => runtime.InspectLogic()!.Variables.Single(v => v.Id == count).Value;
+            void InPlace()
+            {
+                if (!ReferenceEquals(control, Find(second.Id)) || !ReferenceEquals(sibling, Find(first.Id)) ||
+                    !ReferenceEquals(liveLabel, Label(label.Id)) || !ReferenceEquals(boundLabel, Label(bound.Id)))
+                    throw new Exception("Button caption rebuilt existing HUD controls");
+            }
+            control.Focus();
+            bool wasFocused = control.IsFocused;
+            control.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (control.Content?.ToString() != second.Text || Count() != 0) throw new Exception("Button caption bypassed tick");
+            Step(); InPlace();
+            if ((wasFocused && !control.IsFocused) || Count() != 1 || control.Content?.ToString() != changed || sibling.Content?.ToString() != first.Text ||
+                liveLabel.Text != "Новый ответ" || boundLabel.Text != "Клики: 1") throw new Exception("Caption, binding or click identity");
+            var liveDocument = runtime.Hud;
+            control.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Step(); InPlace();
+            if (Count() != 2 || !ReferenceEquals(runtime.Hud, liveDocument) || boundLabel.Text != "Клики: 2")
+                throw new Exception("Caption no-op modified document or dropped button click");
+            KeyPress("H");
+            if (control.IsVisible || runtime.QueueHudClick(second.Id)) throw new Exception("Hidden button accepted click");
+            KeyPress("U"); InPlace();
+            if (control.IsVisible || control.Content?.ToString() != hiddenCaption || Count() != 2)
+                throw new Exception("Hidden caption changed visibility or click state");
+            KeyPress("S"); InPlace();
+            if (!control.IsVisible || control.Content?.ToString() != hiddenCaption) throw new Exception("Show lost hidden caption");
+            control.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Step(); InPlace();
+            if (Count() != 3 || control.Content?.ToString() != changed || boundLabel.Text != "Клики: 3")
+                throw new Exception("Renamed button changed existing click event UUID");
+            KeyPress("A"); InPlace();
+            if (sibling.Content?.ToString() != "Первый" || Count() != 3) throw new Exception("Caption-only button");
+            // The content presenter remeasures on the next layout pass after an in-place caption change.
+            await Task.Delay(120);
+            var rendered = control.GetVisualDescendants().OfType<TextBlock>().Single(x => x.Text == changed);
+            if (rendered.Bounds.Width < 115 || rendered.Bounds.Width > control.Bounds.Width)
+                throw new Exception("Updated choice caption was clipped to its old text bounds");
+            CaptureTestWindow(preview, "hud-button-caption");
+        }
+        finally { preview.Close(); }
+        runtime.Dispose();
+        using var restarted = EngineRuntimeService.StartScene(directory, scene.Entities, null, 1, SceneMovementKeys.Default,
+            graph: graph.Compiled, hud: document);
+        if (!restarted.Hud.Buttons.SequenceEqual(document.Buttons) || !saved.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)) ||
+            (await ProjectService.ReadSceneGraphSourceAsync(project, scene))?.Digest != graph.Digest)
+            throw new Exception("Button caption leaked to authoring or new world");
+        restarted.Dispose();
+        var game = RuntimePreviewWindow.OpenGame(project.ProjectFilePath, Path.Combine(root.FullName, "HudButtonCaptionSaves"));
+        try
+        {
+            game.Show();
+            await Task.Delay(100);
+            Button Find() => game.GetVisualDescendants().OfType<Button>().Single(b => b.Tag is Guid tag && tag == second.Id);
+            var button = Find();
+            if (button.Content?.ToString() != second.Text) throw new Exception("Standalone button did not reset");
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            for (int i = 0; i < 50 && button.Content?.ToString() != changed; i++) await Task.Delay(40);
+            if (button.Content?.ToString() != changed || !ReferenceEquals(button, Find()))
+                throw new Exception("Standalone button caption or identity");
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            for (int i = 0; i < 50 && !game.GetVisualDescendants().OfType<TextBlock>().Any(x => x.Text == "Клики: 2"); i++) await Task.Delay(40);
+            if (!game.GetVisualDescendants().OfType<TextBlock>().Any(x => x.Text == "Клики: 2"))
+                throw new Exception("Standalone renamed button lost click binding");
+        }
+        finally { game.Close(); }
+    }
+
     private async Task VerifyHudTextGraphAsync(DirectoryInfo root)
     {
         var project = await _projectService.CreateAsync(root.FullName, "HUD caption graph");
@@ -9375,6 +9538,7 @@ public partial class MainWindow
         await VerifyGraphTimelineAsync(root);
         await VerifyScriptTimelineAsync(root);
         await VerifyHudTextGraphAsync(root);
+        await VerifyHudButtonTextGraphAsync(root);
         await VerifyLocalAiAsync(root);
         await VerifyPlayerSpeedGraphAsync(root);
         await VerifyImpulseGraphAsync(root);

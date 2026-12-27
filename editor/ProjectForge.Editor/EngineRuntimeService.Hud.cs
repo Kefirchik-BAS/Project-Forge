@@ -27,6 +27,15 @@ internal sealed partial class EngineRuntimeService
         Hud = Hud with { Texts = Hud.Texts.Select(item => item.Id == id ? item with { Text = caption } : item).ToArray() };
     }
 
+    /// <summary>Replaces a live button caption without changing its UUID, input binding, layout or source scene.</summary>
+    private void SetHudButtonText(Guid id, string caption)
+    {
+        if (!ProjectForge.VisualLogic.GraphNodeTypes.ValidHudText(caption) ||
+            Hud.Buttons.FirstOrDefault(item => item.Id == id) is not { } target ||
+            target.Text == caption) return;
+        Hud = Hud with { Buttons = Hud.Buttons.Select(item => item.Id == id ? item with { Text = caption } : item).ToArray() };
+    }
+
     /// <summary>Samples an authored read-only value; a stopped graph retains its last committed variables.</summary>
     internal int? ReadHudValue(HudBinding binding) => binding.Source switch
     {
