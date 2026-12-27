@@ -1,7 +1,9 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 using System.Text;
 
 namespace ProjectForge.Editor;
@@ -24,13 +26,20 @@ internal sealed partial class RuntimePreviewWindow
     {
         public override string ToString() => Label;
     }
+    private readonly WrapPanel _logicBreakpointControls = new() { Margin = new Thickness(6, 0) };
+    private readonly Button _logicBreakpointToggle = new() { Name = "GraphBreakpointToggle", Margin = new Thickness(4) };
+    private readonly Button _logicBreakpointClear = new() { Name = "GraphBreakpointClear", Margin = new Thickness(4) };
+    private readonly TextBox _logicBreakpointFilter = new() { Name = "GraphBreakpointSearch", Width = 185, MaxLength = 128, Margin = new Thickness(4) };
     private readonly ComboBox _logicBreakpointPicker = new() { Name = "GraphBreakpointNode", Width = 330, Margin = new Thickness(4) };
     private readonly TextBlock _logicBreakpointStatus = new() { Name = "GraphBreakpointStatus", TextWrapping = TextWrapping.Wrap, Foreground = Brushes.White, Margin = new Thickness(10, 4) };
     private sealed record BreakpointChoice(Guid? Node, string Label)
     {
         public override string ToString() => Label;
     }
-    private string? _breakpointOffLabel;
+    private string? _breakpointChooseLabel;
+    private string? _breakpointFilterText;
+    private long _shownBreakpointRevision = -1;
+    private ProjectForge.VisualLogic.GraphTraceNode[]? _breakpointCatalog;
     private LogicBreakpointHit? _shownBreakpointHit;
     private bool _selectBreakpointHit;
     private bool _refreshingBreakpoint;
@@ -47,10 +56,12 @@ internal sealed partial class RuntimePreviewWindow
         historyControls.Children.Add(_logicHistoryClear);
         var content = new StackPanel();
         content.Children.Add(historyControls);
-        var breakpointControls = new WrapPanel { Margin = new Thickness(6, 0) };
-        breakpointControls.Children.Add(_logicBreakpointPicker);
-        breakpointControls.Children.Add(_logicBreakpointStatus);
-        content.Children.Add(breakpointControls);
+        _logicBreakpointControls.Children.Add(_logicBreakpointFilter);
+        _logicBreakpointControls.Children.Add(_logicBreakpointPicker);
+        _logicBreakpointControls.Children.Add(_logicBreakpointToggle);
+        _logicBreakpointControls.Children.Add(_logicBreakpointClear);
+        _logicBreakpointControls.Children.Add(_logicBreakpointStatus);
+        content.Children.Add(_logicBreakpointControls);
         content.Children.Add(_logicDebugText);
         _logicDebugPanel.Content = new Border
         {
@@ -75,11 +86,28 @@ internal sealed partial class RuntimePreviewWindow
                 RefreshLogicDebugger(force: true, rebuildChoices: false);
         };
         _logicHistoryPicker.DropDownClosed += (_, _) => RefreshLogicDebugger();
+        _logicBreakpointControls.GotFocus += (_, _) => _runtimeService.SetPreviewFocus(false);
+        _logicBreakpointControls.LostFocus += (_, _) => _runtimeService.SetPreviewFocus(IsActive);
+        _logicBreakpointFilter.TextChanged += (_, _) =>
+        {
+            if (!_gameMode && _logicDebugPanel.IsVisible) RefreshLogicBreakpointChoices();
+        };
         _logicBreakpointPicker.SelectionChanged += (_, _) =>
         {
             if (_refreshingBreakpoint || _gameMode || !_logicDebugPanel.IsVisible) return;
-            if (_logicBreakpointPicker.SelectedItem is BreakpointChoice choice)
-                _runtimeService.SetLogicBreakpoint(choice.Node);
+            RefreshLogicBreakpointChoices();
+        };
+        _logicBreakpointToggle.Click += (_, _) =>
+        {
+            if (_gameMode || !_logicDebugPanel.IsVisible ||
+                _logicBreakpointPicker.SelectedItem is not BreakpointChoice { Node: Guid node }) return;
+            _runtimeService.SetLogicBreakpointEnabled(node, !_runtimeService.IsLogicBreakpointEnabled(node));
+            RefreshLogicDebugger(force: true);
+        };
+        _logicBreakpointClear.Click += (_, _) =>
+        {
+            if (_gameMode || !_logicDebugPanel.IsVisible) return;
+            _runtimeService.ClearLogicBreakpoints();
             RefreshLogicDebugger(force: true);
         };
         _logicHistoryClear.Click += (_, _) =>
@@ -120,29 +148,58 @@ internal sealed partial class RuntimePreviewWindow
         finally { _refreshingHistory = false; }
     }
 
+    /// <summary>Editor breakpoint controls, including popup navigation, must not dispatch game keys.</summary>
+    private bool IsBreakpointSearchInput(KeyEventArgs e) => _logicDebugPanel.IsVisible &&
+        (_logicBreakpointPicker.IsDropDownOpen || e.Source is Visual source &&
+            (source == _logicBreakpointControls || _logicBreakpointControls.IsVisualAncestorOf(source)));
+
     /// <summary>Expose all compiled nodes, not just ones previously seen in a trace.</summary>
     private void RefreshLogicBreakpointChoices()
     {
-        var off = EditorLocalization.Get("GraphBreakpointOff");
-        if (_breakpointOffLabel != off || _logicBreakpointPicker.ItemsSource is null)
+        var choose = EditorLocalization.Get("GraphBreakpointChoose");
+        string filter = (_logicBreakpointFilter.Text ?? "").Trim();
+        Guid? selected = (_logicBreakpointPicker.SelectedItem as BreakpointChoice)?.Node;
+        _logicBreakpointFilter.PlaceholderText = EditorLocalization.Get("GraphBreakpointSearch");
+        if (_breakpointChooseLabel != choose || _breakpointFilterText != filter ||
+            _shownBreakpointRevision != _runtimeService.LogicBreakpointRevision || _logicBreakpointPicker.ItemsSource is null)
         {
-            var choices = new[] { new BreakpointChoice(null, off) }.Concat(
-                _runtimeService.InspectLogicNodes().Select(node => new BreakpointChoice(node.Id,
+            _breakpointCatalog ??= _runtimeService.InspectLogicNodes();
+            // Armed nodes remain visible and marked, independent of the current search.
+            var choices = new[] { new BreakpointChoice(null, choose) }.Concat(
+                _breakpointCatalog.Where(node => _runtimeService.IsLogicBreakpointEnabled(node.Id) || filter.Length == 0 ||
+                    GraphEditorWindow.NodeLabel(node.Type).Contains(filter, StringComparison.OrdinalIgnoreCase) ||
+                    node.Type.Contains(filter, StringComparison.OrdinalIgnoreCase) ||
+                    node.Id.ToString("D").Contains(filter, StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(node => _runtimeService.IsLogicBreakpointEnabled(node.Id))
+                .Select(node => new BreakpointChoice(node.Id,
+                    (_runtimeService.IsLogicBreakpointEnabled(node.Id) ? "✓ " : "") +
                     GraphEditorWindow.NodeLabel(node.Type) + " · " + node.Id.ToString("D")))).ToArray();
             _refreshingBreakpoint = true;
             try
             {
                 _logicBreakpointPicker.ItemsSource = choices;
-                _logicBreakpointPicker.SelectedItem = choices.FirstOrDefault(c => c.Node == _runtimeService.LogicBreakpointNode) ?? choices[0];
-                _breakpointOffLabel = off;
+                _logicBreakpointPicker.SelectedItem = choices.FirstOrDefault(c => c.Node == selected) ?? choices[0];
+                _breakpointChooseLabel = choose;
+                _breakpointFilterText = filter;
+                _shownBreakpointRevision = _runtimeService.LogicBreakpointRevision;
             }
             finally { _refreshingBreakpoint = false; }
         }
-        _logicBreakpointPicker.IsEnabled = _runtimeService.LogicBreakpointAvailable;
-        ToolTip.SetTip(_logicBreakpointPicker, (_logicBreakpointPicker.SelectedItem as BreakpointChoice)?.Label);
+        bool available = _runtimeService.LogicBreakpointAvailable;
+        var choice = _logicBreakpointPicker.SelectedItem as BreakpointChoice;
+        bool armed = choice?.Node is Guid id && _runtimeService.IsLogicBreakpointEnabled(id);
+        _logicBreakpointPicker.IsEnabled = available || _runtimeService.LogicBreakpointCount != 0;
+        _logicBreakpointFilter.IsEnabled = _logicBreakpointPicker.IsEnabled;
+        _logicBreakpointToggle.Content = EditorLocalization.Get(armed ? "GraphBreakpointRemove" : "GraphBreakpointAdd");
+        _logicBreakpointToggle.IsEnabled = choice?.Node is not null && (armed ||
+            (available && _runtimeService.LogicBreakpointCount < EngineRuntimeService.MaxLogicBreakpoints));
+        _logicBreakpointClear.Content = EditorLocalization.Get("GraphBreakpointClear");
+        _logicBreakpointClear.IsEnabled = _runtimeService.LogicBreakpointCount != 0;
+        ToolTip.SetTip(_logicBreakpointPicker, choice?.Label);
+        string count = EditorLocalization.Format("GraphBreakpointCount", _runtimeService.LogicBreakpointCount,
+            EngineRuntimeService.MaxLogicBreakpoints);
         _logicBreakpointStatus.Text = _runtimeService.LastLogicBreakpointHit is { } hit
-            ? EditorLocalization.Format("GraphBreakpointHit", hit.Event.Tick, hit.Event.Revision)
-            : _runtimeService.LogicBreakpointArmed ? EditorLocalization.Get("GraphBreakpointArmed") : "";
+            ? count + " · " + EditorLocalization.Format("GraphBreakpointHit", hit.Event.Tick, hit.Event.Revision) : count;
     }
 
     /// <summary>Reveal the hit without resuming or changing simulation state.</summary>
