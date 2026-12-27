@@ -246,20 +246,27 @@ internal sealed class MechanicsWindow : Window
         var description = new TextBlock { Name = "MechanicDescription", TextWrapping = TextWrapping.Wrap };
         var favorite = new Button { Name = "MechanicFavorite", Content = T("PresetAddFavorite"), IsEnabled = false };
         ToolTip.SetTip(favorite, T("PresetFavoriteHelp"));
-        var favoriteStatus = new TextBlock { Name = "MechanicFavoriteStatus", TextWrapping = TextWrapping.Wrap,
+        var favoriteStatus = new TextBlock { Name = "MechanicPreferenceStatus", TextWrapping = TextWrapping.Wrap,
             Foreground = Brushes.Gold, IsVisible = false };
         var valueLabel = new TextBlock { Name = "MechanicValueLabel", TextWrapping = TextWrapping.Wrap };
         var value = new TextBox { Name = "MechanicValue", MaxLength = 40 };
         var extraLabel = new TextBlock { Name = "MechanicExtraLabel", TextWrapping = TextWrapping.Wrap };
         var extra = new TextBox { Name = "MechanicExtra", MaxLength = 40 };
-        var origin = new TextBlock { TextWrapping = TextWrapping.Wrap, Opacity = .8 };
+        var origin = new TextBlock { Name = "MechanicOrigin", TextWrapping = TextWrapping.Wrap, Opacity = .8 };
+        var remember = new Button { Name = "MechanicRememberDefaults", Content = T("PresetRememberDefaults"), IsEnabled = false };
+        var forget = new Button { Name = "MechanicForgetDefaults", Content = T("PresetForgetDefaults"), IsEnabled = false };
+        ToolTip.SetTip(remember, T("PresetRememberDefaultsHelp"));
+        ToolTip.SetTip(forget, T("PresetForgetDefaultsHelp"));
+        var defaultsButtons = new WrapPanel { Orientation = Orientation.Horizontal };
+        remember.Margin = new Thickness(0,0,8,4); forget.Margin = new Thickness(0,0,0,4);
+        defaultsButtons.Children.Add(remember); defaultsButtons.Children.Add(forget);
         var status = new TextBlock { Name = "MechanicStatus", TextWrapping = TextWrapping.Wrap };
         var apply = new Button { Name = "MechanicApply", Content = T("PresetApply"), IsEnabled = false };
         var cancel = new Button { Content = T("Cancel") };
         var footer = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 10 };
         footer.Children.Add(apply); footer.Children.Add(cancel); Grid.SetRow(footer, 1); Grid.SetColumnSpan(footer, 2); grid.Children.Add(footer);
         right.Children.Add(title); right.Children.Add(favorite); right.Children.Add(favoriteStatus); right.Children.Add(description); right.Children.Add(origin); right.Children.Add(valueLabel); right.Children.Add(value);
-        right.Children.Add(extraLabel); right.Children.Add(extra); right.Children.Add(status);
+        right.Children.Add(extraLabel); right.Children.Add(extra); right.Children.Add(defaultsButtons); right.Children.Add(status);
         var scroll = new ScrollViewer { Content = right }; Grid.SetColumn(scroll, 1); grid.Children.Add(scroll);
         MechanicPreset? current = null;
         bool updating = false;
@@ -269,6 +276,9 @@ internal sealed class MechanicsWindow : Window
         {
             if (updating) return;
             apply.IsEnabled = false;
+            remember.IsEnabled = current is { Primary: not null } candidate &&
+                candidate.TryValues(value.Text, extra.Text, out _, out _, out _);
+            forget.IsEnabled = current is not null && favorites.TryGetDefaults(current.Id, out _, out _);
             if (current is not { } p) { status.Text = ""; return; }
             string? reason = p.Unavailable(scene, entity, locked, multiple);
             if (reason is not null) { status.Text = T(reason); status.Foreground = Brushes.Gold; return; }
@@ -296,14 +306,18 @@ internal sealed class MechanicsWindow : Window
             valueLabel.IsVisible = value.IsVisible = p?.Primary is not null;
             extraLabel.IsVisible = extra.IsVisible = p?.Secondary is not null;
             origin.IsVisible = false;
+            defaultsButtons.IsVisible = p?.Primary is not null;
             if (p is not null)
             {
                 var defaults = p.Initial(scene, entity);
+                bool personal = false;
+                if (!defaults.Existing && favorites.TryGetDefaults(p.Id, out double savedValue, out double savedExtra))
+                { defaults = (savedValue, savedExtra, false); personal = true; }
                 valueLabel.Text = p.Primary is { } primary ? T(primary.Label) : "";
                 extraLabel.Text = p.Secondary is { } secondary ? T(secondary.Label) : "";
                 value.Text = defaults.Value.ToString(CultureInfo.InvariantCulture);
                 extra.Text = defaults.Extra.ToString(CultureInfo.InvariantCulture);
-                origin.Text = T(defaults.Existing ? "PresetCurrentValues" : "PresetDefaultValues");
+                origin.Text = T(defaults.Existing ? "PresetCurrentValues" : personal ? "PresetPersonalValues" : "PresetDefaultValues");
                 origin.IsVisible = p.Primary is not null;
             }
             apply.Content = T(p?.Kind == "particles" ? "PresetConfigureParticles" : "PresetApply");
@@ -327,12 +341,32 @@ internal sealed class MechanicsWindow : Window
         categories.SelectionChanged += (_, _) => Filter();
         search.TextChanged += (_, _) => Filter();
         value.TextChanged += (_, _) => Validate(); extra.TextChanged += (_, _) => Validate();
+        /// <summary>Save editor preferences, never scene data. Keep the current session on a write failure.</summary>
+        void SavePreferences()
+        {
+            favoriteStatus.IsVisible = !favorites.TrySave();
+            favoriteStatus.Text = favoriteStatus.IsVisible ? T("PresetPreferenceSaveFailed") : "";
+        }
         favorite.Click += (_, _) =>
         {
             if (current is not { } p || !favorites.Toggle(p.Id)) return;
-            favoriteStatus.IsVisible = !favorites.TrySave();
-            favoriteStatus.Text = favoriteStatus.IsVisible ? T("PresetFavoriteSaveFailed") : "";
-            Filter();
+            SavePreferences(); Filter();
+        };
+        remember.Click += (_, _) =>
+        {
+            if (current is not { Primary: not null } p ||
+                !p.TryValues(value.Text, extra.Text, out double v, out double x, out _) ||
+                !favorites.RememberDefaults(p.Id, v, x)) { Validate(); return; }
+            SavePreferences();
+            if (!p.Initial(scene, entity).Existing) origin.Text = T("PresetPersonalValues");
+            Validate();
+        };
+        forget.Click += (_, _) =>
+        {
+            if (current is not { } p || !favorites.ForgetDefaults(p.Id)) return;
+            SavePreferences();
+            if (!p.Initial(scene, entity).Existing) origin.Text = T("PresetDefaultValues");
+            Validate();
         };
         apply.Click += (_, _) =>
         {
