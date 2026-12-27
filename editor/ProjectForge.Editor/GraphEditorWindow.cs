@@ -569,6 +569,39 @@ internal sealed partial class GraphEditorWindow : Window
             item.Click += (_, _) => { _selected = node.Id; action(); };
             menu.Items.Add(item);
         }
+        // Edit the shared default directly on a card, keeping local parameters in their own scope.
+        if (SceneGraphDraft.ReadId(node, "variable_id") is Guid variableId &&
+            _draft.Document.Variables.FirstOrDefault(v => v.Id == variableId) is { } variable)
+        {
+            void EditDefault()
+            {
+                if (content.Children.OfType<TextBox>().Any()) return;
+                var field = new TextBox { Text = variable.DefaultValue?.ToString() ?? "0",
+                    Width = Math.Min(156, width - 18), Height = 32, MaxLength = 11, Name = "InlineVariableDefault" };
+                Canvas.SetLeft(field, 6);
+                Canvas.SetTop(field, Math.Max(0, (height - 36) / 2));
+                ToolTip.SetTip(field, T("ForgeInitial") + " · " + variable.Name);
+                field.KeyDown += (_, e) =>
+                {
+                    if (e.Key == Key.Escape) content.Children.Remove(field);
+                    else if (e.Key == Key.Enter)
+                    {
+                        if (int.TryParse(field.Text, out int value))
+                            TryEdit(() => { _draft.UpdateVariable(variable.Id, variable.Name, value); Refresh(); });
+                        else field.BorderBrush = Brushes.OrangeRed;
+                    }
+                    else return;
+                    e.Handled = true;
+                };
+                field.LostFocus += (_, _) => content.Children.Remove(field);
+                content.Children.Add(field);
+                field.Focus();
+                field.SelectAll();
+            }
+            ToolTip.SetTip(summary, T("ForgeInitial") + " · " + variable.Name + " = " + (variable.DefaultValue?.ToString() ?? "0"));
+            summary.DoubleTapped += (_, e) => { EditDefault(); e.Handled = true; };
+            Item("ForgeInitial", () => Avalonia.Threading.Dispatcher.UIThread.Post(EditDefault));
+        }
         Item("GraphNodeAppearance", () => EditNodeAppearance(node.NodeTypeId));
         Item("GraphDuplicateNode", () => TryEdit(DuplicateSelection), _draft.CanDuplicate(node.Id));
         Item("GraphDeleteNode", () => { _draft.Remove(node.Id); _selected = null; _armed = null; Refresh(); }, _draft.CanRemove(node.Id));
@@ -1472,6 +1505,7 @@ internal sealed partial class GraphEditorWindow : Window
             _inspector.Children.Add(Label(T("GraphColor3DTarget")));_inspector.Children.Add(reference);
             _inspector.Children.Add(Label(T("GraphTintSource")));_inspector.Children.Add(operandChoice);
             _inspector.Children.Add(Label(T("GraphColor3DHelp")));_inspector.Children.Add(input);
+            _inspector.Children.Add(ForgeColorPicker.Swatch(this,input));
         }
         else if (node.NodeTypeId is GraphNodeTypes.SetVisible or GraphNodeTypes.SetOpacity or GraphNodeTypes.SetMirror or GraphNodeTypes.SetTint or GraphNodeTypes.ParticleBurst or GraphNodeTypes.SetLightIntensity or GraphNodeTypes.SetLightCone or GraphNodeTypes.SetLightRadius or GraphNodeTypes.SetLightColor or GraphNodeTypes.SetLightTint or GraphNodeTypes.SetAmbientLight or GraphNodeTypes.FollowCamera)
         {
@@ -1519,6 +1553,7 @@ internal sealed partial class GraphEditorWindow : Window
                 _inspector.Children.Add(Label(T(mirror ? "GraphMirrorHelp" : color ? "GraphLightColorHelp" : tint ? "GraphTintHelp" : burst ? "GraphParticleBurstHelp" : cone ? "GraphLightConeHelp" : radius ? "GraphLightRadiusHelp" : lightTint ? "GraphLightTintHelp" : node.NodeTypeId == GraphNodeTypes.SetOpacity ? "GraphOpacityHelp" : "GraphLightPercentHelp")));
                 number = input;
                 _inspector.Children.Add(input);
+                if (color || tint) _inspector.Children.Add(ForgeColorPicker.Swatch(this,input));
             }
         }
         else if (node.NodeTypeId == GraphNodeTypes.ChangeScene)

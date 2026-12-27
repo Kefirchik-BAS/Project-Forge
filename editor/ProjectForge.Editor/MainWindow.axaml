@@ -510,7 +510,10 @@
                 <TextBlock Text="{DynamicResource SpriteSortOffsetLabel}" Grid.Row="4" VerticalAlignment="Center" FontSize="11" TextWrapping="Wrap"/>
                 <TextBox x:Name="SpriteSortOffsetInput" Grid.Row="4" Grid.Column="1" Text="0" MaxLength="6" IsEnabled="False"/>
                 <TextBlock Text="{DynamicResource SpriteTintLabel}" Grid.Row="5" VerticalAlignment="Center" FontSize="11" TextWrapping="Wrap"/>
-                <TextBox x:Name="SpriteTintInput" Grid.Row="5" Grid.Column="1" Text="FFFFFF" MaxLength="7" IsEnabled="False"/>
+                <Grid Grid.Row="5" Grid.Column="1" ColumnDefinitions="*,Auto" ColumnSpacing="4">
+                  <TextBox x:Name="SpriteTintInput" Text="FFFFFF" MaxLength="7" IsEnabled="False"/>
+                  <ContentControl x:Name="SpriteTintInputChip" Grid.Column="1"/>
+                </Grid>
               </Grid>
               <TextBlock Text="{DynamicResource SpriteBlendLabel}" FontSize="11"/>
               <ComboBox x:Name="SpriteBlendInput" SelectedIndex="0" IsEnabled="False">
@@ -829,7 +832,10 @@
                 <TextBlock Text="{DynamicResource LightIntensityLabel}" Grid.Row="3" FontSize="11" TextWrapping="Wrap" VerticalAlignment="Center"/>
                 <TextBox x:Name="LightIntensityInput" Grid.Row="3" Grid.Column="1" Text="90" MaxLength="3" IsEnabled="False"/>
                 <TextBlock Text="{DynamicResource LightColorLabel}" Grid.Row="4" FontSize="11" TextWrapping="Wrap" VerticalAlignment="Center"/>
-                <TextBox x:Name="LightColorInput" Grid.Row="4" Grid.Column="1" Text="FFD49A" MaxLength="7" IsEnabled="False"/>
+                <Grid Grid.Row="4" Grid.Column="1" ColumnDefinitions="*,Auto" ColumnSpacing="4">
+                  <TextBox x:Name="LightColorInput" Text="FFD49A" MaxLength="7" IsEnabled="False"/>
+                  <ContentControl x:Name="LightColorInputChip" Grid.Column="1"/>
+                </Grid>
               </Grid>
               <Grid ColumnDefinitions="*,72" ColumnSpacing="6">
                 <TextBlock Text="{DynamicResource LightTintLabel}" FontSize="11" TextWrapping="Wrap" VerticalAlignment="Center"/>
