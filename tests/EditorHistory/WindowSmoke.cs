@@ -4472,6 +4472,128 @@ public partial class MainWindow
             throw new Exception("Undo failed to restore completion link");
     }
 
+    /// <summary>Compile, author, remap and dispatch exact one-shot completion edges with real native playback.</summary>
+    private async Task VerifyAnimationCompletionEventAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateFromTemplateAsync(root.FullName,"Animation completion event",Path.GetFullPath("samples/2D-Demo"));
+        var scene = await _projectService.CreateSceneAsync(project,"Clip finished");
+        string directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+        const string first="Assets/Sprites/robot-01.png", second="Assets/Sprites/robot-02.png", third="Assets/Sprites/completion.png";
+        File.Copy(Path.Combine(directory,first),Path.Combine(directory,third));
+        var intro = new SceneSpriteAnimation([first],60,false,Holds:[2]);
+        var actor = intro.Write(new ForgeSceneEntity { Id=Guid.NewGuid(),Name="Completion actor" });
+        var original=SceneAnimationLibrary.Read(actor)!;
+        Guid idleId=Guid.NewGuid(), overrideId=Guid.NewGuid();
+        var library=original with { Clips=[original.Default with { NextId=idleId },
+            new(idleId,"Idle",new([second],60,true)),new(overrideId,"Override",new([third],60,true))] };
+        actor=library.Write(actor);
+        scene=scene with { Entities=[actor] };
+        await _projectService.SaveSceneAsync(project,scene);
+        var draft=SceneGraphDraft.Create("Completion event",[],sceneEntities:ProjectService.GraphEntities(scene),
+            sceneAnimations:ProjectService.GraphAnimations(scene),animationClips:ProjectService.GraphAnimationClips(scene));
+        Guid counter=draft.AddVariable("Completions",0), end=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.End).Id;
+        Guid completed=draft.AddNode(GraphNodeTypes.AnimationCompleted,40,220);
+        draft.SetProperties(completed,"",actor.Id,0,animationClipId:library.DefaultId);
+        Guid add=draft.AddNode(GraphNodeTypes.AddInt,240,220);
+        draft.SetProperties(add,"",counter,1);
+        Guid select=draft.AddNode(GraphNodeTypes.SelectAnimation,440,220);
+        draft.SetProperties(select,"",actor.Id,0,animationClipId:overrideId);
+        draft.Connect(completed,"out",add); draft.Connect(add,"out",select); draft.Connect(select,"out",end);
+        var beforeDuplicate=draft.Document;
+        Guid secondEvent=draft.AddNode(GraphNodeTypes.AnimationCompleted,40,420);
+        try { draft.SetProperties(secondEvent,"",actor.Id,0,animationClipId:library.DefaultId); throw new Exception("Duplicate completion accepted"); }
+        catch(InvalidOperationException) { }
+        draft.Undo(false);
+        if(!ReferenceEquals(draft.Document,beforeDuplicate)) throw new Exception("Completion draft undo");
+        var saved=await ProjectService.SaveSceneGraphAsync(project,scene,draft.Document,null);
+        var source=await ProjectService.ReadSceneGraphSourceAsync(project,scene);
+        T Find<T>(Window w,string name) where T:Control=>w.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        var dialog=new GraphEditorWindow(project,scene,source);
+        var opened=dialog.ShowDialog<bool>(this);
+        try
+        {
+            await Task.Delay(100);
+            Button Action(string key)=>dialog.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==EditorLocalization.Get(key));
+            Find<TextBox>(dialog,"FindGraphNodeText").Text=completed.ToString("D"); await Task.Delay(80);
+            Action("GraphFindGo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(80);
+            var target=Find<ComboBox>(dialog,"GraphAnimationTargetInput");
+            var clip=Find<ComboBox>(dialog,"GraphAnimationClipInput");
+            if(target.Items.Count!=1||!target.SelectedItem!.ToString()!.Contains(actor.Name)||clip.Items.Count!=3||
+                !clip.SelectedItem!.ToString()!.Contains("Default")) throw new Exception("Completion event inspector selectors");
+            clip.SelectedItem=clip.Items.Cast<object>().Single(x=>x.ToString()!.Contains("Idle"));
+            Action("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(60);
+            if(!Find<ComboBox>(dialog,"GraphAnimationClipInput").SelectedItem!.ToString()!.Contains("Idle"))
+                throw new Exception("Completion event inspector apply");
+            Action("GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(60);
+            if(!Find<ComboBox>(dialog,"GraphAnimationClipInput").SelectedItem!.ToString()!.Contains("Default"))
+                throw new Exception("Completion event inspector undo");
+        }
+        finally { dialog.Close(false); await opened; }
+        if((await ProjectService.ReadSceneGraphSourceAsync(project,scene))?.Digest!=source?.Digest)
+            throw new Exception("Completion inspector wrote cancelled draft");
+        var copy=await _projectService.DuplicateSceneAsync(project,Path.GetFileName(scene.SceneFilePath),"Completion copy");
+        var copyGraph=await ProjectService.LoadSceneGraphAsync(project,copy);
+        Guid copiedActor=copy.Entities.Single().Id;
+        if(copyGraph is null||copiedActor==actor.Id||!copyGraph.Compiled.Instantiate().HasAnimationCompletion(copiedActor,library.DefaultId)||
+            copyGraph.Compiled.Instantiate().HasAnimationCompletion(actor.Id,library.DefaultId))
+            throw new Exception("Completion event scene UUID remap");
+        try
+        {
+            var removed=scene with { Entities=[intro.Write(new ForgeSceneEntity { Id=actor.Id, Name=actor.Name })] };
+            await ProjectService.LoadSceneGraphAsync(project,removed);
+            throw new Exception("Missing override clip not rejected");
+        }
+        catch(GraphDiagnosticException error) when(error.Code=="GRAPH_REFERENCE") { }
+
+        int Count(EngineRuntimeService world)=>world.InspectLogic()!.Variables.Single(v=>v.Id==counter).Value;
+        using(var world=EngineRuntimeService.StartScene(directory,scene.Entities,null,1,SceneMovementKeys.Default,graph:saved.Compiled))
+        {
+            world.SetPaused(true);
+            world.Step();
+            if(Count(world)!=0||world.CaptureSnapshot().Single().SpriteAssetPath!=first) throw new Exception("Completion event early");
+            world.Step();
+            var debug=world.InspectLogic()!;
+            if(Count(world)!=1||world.CaptureSnapshot().Single().SpriteAssetPath!=third||
+                debug.EventType!="GraphAnimationCompleted"||debug.EntityId!=actor.Id||debug.ClipId!=library.DefaultId)
+                throw new Exception("Completion dispatch did not override automatic transition or trace source");
+            for(int i=0;i<6;i++) world.Step();
+            if(Count(world)!=1) throw new Exception("Completion event repeated");
+        }
+        // No timers or transitions: the graph binding alone forces correct fixed slicing during catch-up.
+        var noTransition=(library with { Clips=library.Clips.Select(c=>c with {NextId=null}).ToArray() }).Write(actor);
+        using(var world=EngineRuntimeService.StartScene(directory,[noTransition],null,1,SceneMovementKeys.Default,graph:saved.Compiled))
+        {
+            if(world.Update(5.0/60).StepsExecuted!=5||Count(world)!=1||world.CaptureSnapshot().Single().SpriteAssetPath!=third)
+                throw new Exception("Batched completion event");
+        }
+        // A held one-shot has no repeated edge; a graph restart re-arms it.
+        var repeat=new SceneGraphDraft(draft.Document,[],sceneEntities:ProjectService.GraphEntities(scene),
+            sceneAnimations:ProjectService.GraphAnimations(scene),animationClips:ProjectService.GraphAnimationClips(scene));
+        repeat.Remove(select);
+        repeat.Connect(add,"out",end);
+        Guid timer=repeat.AddNode(GraphNodeTypes.Timer,40,420);
+        repeat.SetProperties(timer,"",null,4,repeat:false);
+        Guid restart=repeat.AddNode(GraphNodeTypes.ControlAnimation,240,420);
+        repeat.SetProperties(restart,"restart",actor.Id,0);
+        repeat.Connect(timer,"out",restart); repeat.Connect(restart,"out",end);
+        using(var world=EngineRuntimeService.StartScene(directory,[noTransition],null,1,SceneMovementKeys.Default,graph:repeat.Compile()))
+        {
+            world.SetPaused(true);
+            for(int i=1;i<=8;i++)
+            {
+                world.Step();
+                if(Count(world)!=(i<2?0:i<6?1:2)) throw new Exception("Restart completion edge or repeated held result");
+            }
+        }
+        var looping=library.Replace(library.DefaultId,intro with {Loop=true}).Write(actor);
+        using(var world=EngineRuntimeService.StartScene(directory,[looping],null,1,SceneMovementKeys.Default,graph:saved.Compiled))
+        {
+            world.SetPaused(true);
+            for(int i=0;i<8;i++) world.Step();
+            if(Count(world)!=0) throw new Exception("Loop dispatched completion");
+        }
+    }
+
     /// <summary>Creates and runs the localized decoration template without modifying the bundled robot demo.</summary>
     private async Task VerifyDecorExampleAsync(DirectoryInfo root)
     {
@@ -5465,6 +5587,7 @@ public partial class MainWindow
         await VerifyAnimationTimelineEditAsync(root);
         await VerifyAnimationHoldsAsync(root);
         await VerifyAnimationCompletionAsync(root);
+        await VerifyAnimationCompletionEventAsync(root);
         if (Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D") == "1")
         {
             var collect = await _projectService.OpenAsync(Path.GetFullPath("out/physics-examples/Box2D/../Collect/Project.forgeproj"));
