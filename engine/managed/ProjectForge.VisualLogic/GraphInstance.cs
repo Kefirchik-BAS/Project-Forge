@@ -472,6 +472,10 @@ public sealed class GraphInstance
         .OrderBy(item => item.Value)
         .Select(item => new GraphVariableValue(item.Key, _graph.VariableNames[item.Key], _values[item.Value])).ToArray();
 
+    /// <summary>Returns a copy of the compiled catalog for editor-only node selection.</summary>
+    public GraphTraceNode[] DescribeNodes() => _graph.NodeTypes.OrderBy(item => item.Key)
+        .Select(item => new GraphTraceNode(item.Key, item.Value)).ToArray();
+
     /// <summary>Describes only known graph-local trace IDs, preserving the execution order.</summary>
     public GraphTraceNode[] DescribeTrace(IReadOnlyList<Guid> trace) => trace.Take(GraphCompiler.MaxNodes)
         .Where(id => _graph.NodeTypes.ContainsKey(id)).Select(id => new GraphTraceNode(id, _graph.NodeTypes[id])).ToArray();
