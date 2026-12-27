@@ -113,7 +113,7 @@ internal sealed partial class GraphEditorWindow : Window
         {
             var selected=preferred ?? (choice.SelectedItem as PaletteChoice)?.Type;
             var query=(paletteSearch.Text ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            var results=SceneGraphDraft.Types.Where(type => !_workspace.HiddenCategories.Contains(PaletteCategory(type)))
+            var results=SceneGraphDraft.Types.Where(type => type!=GraphNodeTypes.FunctionEntry && !_workspace.HiddenCategories.Contains(PaletteCategory(type)))
                 .Where(type=>category.SelectedIndex<=0 || (category.SelectedIndex == PaletteCategories.Length - 1
                     ? _workspace.Favorites.Contains(type) : PaletteCategory(type)==category.SelectedIndex))
                 .Select(type=>new PaletteChoice(type,NodeLabel(type)))
@@ -148,6 +148,8 @@ internal sealed partial class GraphEditorWindow : Window
                 _armed = null; Refresh(); if (_selected is Guid id) FocusNode(id);
             });
         }));
+        var addFunction=MakeButton("GraphAddFunction",()=>TryEdit(AddLocalFunction));
+        addFunction.Name="GraphAddFunction"; toolbar.Children.Add(addFunction);
         var advisor=MakeButton("LocalAiGraphButton",ShowLocalAdvisorAsync);
         advisor.Name="GraphLocalAiButton";
         ToolTip.SetTip(advisor,T("LocalAiGraphHelp"));
@@ -333,7 +335,7 @@ internal sealed partial class GraphEditorWindow : Window
     /// <summary>Group stable type namespaces without altering the supported node catalog or serialization.</summary>
     internal static int PaletteCategory(string type) => type.Split('.')[1] switch
     {
-        "event"=>1, "flow" or "variable" or "session"=>2, "physics2d" or "physics3d"=>3,
+        "event"=>1, "flow" or "variable" or "session" or "function"=>2, "physics2d" or "physics3d"=>3,
         "sprite" or "animation" or "transform2d" or "transform3d" or "light2d" or "particle2d" or "material3d"=>4, "game" or "player"=>5,
         "camera"=>6, "ui"=>7, "audio"=>8, _=>0
     };
@@ -346,6 +348,7 @@ internal sealed partial class GraphEditorWindow : Window
     internal static string NodeLabel(string type) => T(type switch
     {
         GraphNodeTypes.Start => "GraphStart", GraphNodeTypes.MovementStart => "GraphMovementStart", GraphNodeTypes.MovementStop => "GraphMovementStop", GraphNodeTypes.AnimationCompleted => "GraphAnimationCompleted", GraphNodeTypes.AnimationMarker => "GraphAnimationMarker", GraphNodeTypes.TriggerEnter => "GraphTrigger", GraphNodeTypes.TriggerExit => "GraphTriggerExit", GraphNodeTypes.ContactEnter => "GraphContactEnter", GraphNodeTypes.ContactExit => "GraphContactExit", GraphNodeTypes.ContactEnter3D => "GraphContactEnter3D", GraphNodeTypes.ContactExit3D => "GraphContactExit3D", GraphNodeTypes.SensorEnter3D => "GraphSensorEnter3D", GraphNodeTypes.SensorExit3D => "GraphSensorExit3D", GraphNodeTypes.SensorEnter => "GraphSensorEnter", GraphNodeTypes.SensorExit => "GraphSensorExit", GraphNodeTypes.Timer => "GraphTimer", GraphNodeTypes.KeyDown => "GraphKeyDown", GraphNodeTypes.KeyUp => "GraphKeyUp", GraphNodeTypes.UiClick => "GraphUiClick",
+        GraphNodeTypes.FunctionEntry => "GraphFunctionEntry", GraphNodeTypes.CallFunction => "GraphCallFunction", GraphNodeTypes.ReturnFunction => "GraphReturnFunction",
         GraphNodeTypes.Message => "GraphMessage", GraphNodeTypes.MessageInt => "GraphMessageInt",
         GraphNodeTypes.ClearMessage => "GraphClearMessage", GraphNodeTypes.SetInt => "GraphSet",
         GraphNodeTypes.AddInt => "GraphAdd", GraphNodeTypes.SubtractInt => "GraphSubtract",
@@ -422,9 +425,10 @@ internal sealed partial class GraphEditorWindow : Window
         try
         {
             var roots = new List<TreeViewItem>();
-            foreach (var entry in _draft.Document.Events)
+            foreach (var entry in _draft.Document.Events.Select(e=>(e.EntryNodeId,Label:NodeLabel(e.EventTypeId)))
+                .Concat(_draft.LocalFunctions().Select(f=>(f.EntryNodeId,Label:T("GraphFunctionEntry")+" · "+f.Name))))
             {
-                var root = new TreeViewItem { Header = NoteLabel(entry.EntryNodeId,NodeLabel(entry.EventTypeId)), Tag = entry.EntryNodeId };
+                var root = new TreeViewItem { Header = NoteLabel(entry.EntryNodeId,entry.Label), Tag = entry.EntryNodeId };
                 var seen = new HashSet<Guid> { entry.EntryNodeId };
                 var pending = new Queue<Guid>(); pending.Enqueue(entry.EntryNodeId);
                 while (pending.TryDequeue(out var id))
@@ -546,7 +550,7 @@ internal sealed partial class GraphEditorWindow : Window
         }
         Item("GraphNodeAppearance", () => EditNodeAppearance(node.NodeTypeId));
         Item("GraphDuplicateNode", () => TryEdit(DuplicateSelection), _draft.CanDuplicate(node.Id));
-        Item("GraphDeleteNode", () => { _draft.Remove(node.Id); _selected = null; _armed = null; Refresh(); });
+        Item("GraphDeleteNode", () => { _draft.Remove(node.Id); _selected = null; _armed = null; Refresh(); }, _draft.CanRemove(node.Id));
         card.ContextMenu = menu;
         InstallNodeResize(card, content, node);
         Point start = default; bool dragging = false;
@@ -642,6 +646,8 @@ internal sealed partial class GraphEditorWindow : Window
 
     private string Summary(GraphNode node)
     {
+        if(node.NodeTypeId==GraphNodeTypes.FunctionEntry) return _draft.LocalFunctions().FirstOrDefault(f=>f.EntryNodeId==node.Id)?.Name??T("GraphMissing");
+        if(node.NodeTypeId==GraphNodeTypes.CallFunction) return _draft.LocalFunctions().FirstOrDefault(f=>f.Id==SceneGraphDraft.ReadId(node,"function_id"))?.Name??T("GraphMissing");
         if (node.NodeTypeId == GraphNodeTypes.Message) return SceneGraphDraft.ReadValue(node, "text");
         if (node.NodeTypeId == GraphNodeTypes.PlayMaterialAudio)
         {
@@ -827,7 +833,7 @@ internal sealed partial class GraphEditorWindow : Window
     {
         foreach (var (id, card) in _cards)
             card.BorderBrush = _armed?.Id == id ? Brushes.MediumAquamarine : _selected == id ? Brushes.Gold : Brushes.SlateGray;
-        _delete.IsEnabled = _selected.HasValue;
+        _delete.IsEnabled = _selected is Guid removable && _draft.CanRemove(removable);
         _duplicate.IsEnabled = _selected is Guid selectedId && _draft.CanDuplicate(selectedId);
         _disconnect.IsEnabled = _armed.HasValue;
     }
@@ -849,6 +855,8 @@ internal sealed partial class GraphEditorWindow : Window
         }
         _inspector.Children.Add(Label(NodeLabel(node.NodeTypeId), true));
         BuildNodeNoteEditor(node);
+        if(node.NodeTypeId is GraphNodeTypes.FunctionEntry or GraphNodeTypes.CallFunction or GraphNodeTypes.ReturnFunction)
+        { BuildFunctionInspector(node); return; }
         TextBox? text = null, number = null, secondaryNumber = null, tertiaryNumber = null, areaWidthInput = null, areaHeightInput = null, jointHertzInput = null, jointDampingInput = null; ComboBox? reference = null, keyChoice = null, operandChoice = null, secondaryOperandChoice = null, tertiaryOperandChoice = null, clipChoice = null, markerChoice = null, otherChoice = null, ray3DMaskChoice = null, contactSetChoice = null; CheckBox? repeatTimer = null, visualFlag = null, loopAudio = null, jointCollideFlag = null;
         if (node.NodeTypeId == GraphNodeTypes.Message)
         {
