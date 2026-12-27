@@ -7,7 +7,11 @@ namespace ProjectForge.Editor;
 
 /// <summary>Read-only snapshot of the last successful dispatch and any subsequent graph fault.</summary>
 internal sealed record LogicDebugSnapshot(string EventType, Guid? EntityId, GraphTraceNode[] Trace,
-    GraphVariableValue[] Variables, string? Message, string? Error, string? Key = null, Guid? OtherEntityId = null, Guid? ClipId = null, Guid? MarkerId = null);
+    GraphVariableValue[] Variables, string? Message, string? Error, string? Key = null, Guid? OtherEntityId = null, Guid? ClipId = null, Guid? MarkerId = null)
+{
+    public GraphFunctionCallTrace[] FunctionCalls { get; init; } = [];
+    public int OmittedFunctionCalls { get; init; }
+}
 
 internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphRay3DReader, IGraphSphere3DReader, IGraphLastContact3DReader, IGraphPersistentContact3DReader, IGraphSensorContact3DReader, IGraphGround3DReader, IGraphAreaReader, IGraphJointReader, IGraphBodySpeedReader, IGraphBodySpeed3DReader, IGraphTransformReader, IGraphPosition3DReader, IGraphPose3DReader, IGraphAnimationStateReader
 {
@@ -58,8 +62,9 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphRay3
 
     /// <summary>Copies the current graph state only when the editor debugger requests it.</summary>
     internal LogicDebugSnapshot? InspectLogic() => _logicStoppedSnapshot ?? (_logic is { } graph
-        ? new(_logicEvent, _logicEventEntity, graph.DescribeTrace(_logicLast?.Trace ?? []),
-            graph.InspectVariables(), _logicMessage, _logicFault, _logicEventKey, _logicOtherEntity, _logicClipId, _logicMarkerId) : null);
+        ? new LogicDebugSnapshot(_logicEvent, _logicEventEntity, graph.DescribeTrace(_logicLast?.Trace ?? []),
+            graph.InspectVariables(), _logicMessage, _logicFault, _logicEventKey, _logicOtherEntity, _logicClipId, _logicMarkerId)
+        { FunctionCalls = _logicLast?.FunctionCalls ?? [], OmittedFunctionCalls = _logicLast?.OmittedFunctionCalls ?? 0 } : null);
 
     /// <summary>Last graph-authored text or the isolated runtime fault, visible in the preview and standalone HUD.</summary>
     internal string? LogicStatus => _logicFault ?? _logicMessage;
@@ -68,6 +73,7 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphRay3
     private void InitializeLogic(CompiledGraph? graph)
     {
         _logic = graph?.Instantiate(session: SessionState);
+        UpdateLogicFunctionTraceCapture();
         HasLogicGraph = graph is not null;
         _logicHasHealth = graph?.HasHealthCommands == true;
         _graphContactPairs = graph?.ContactPairs ?? [];
