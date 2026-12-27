@@ -33,6 +33,10 @@ public partial class MainWindow
                     if (choice.Value is < 1 or > 10000 || !double.IsFinite(choice.Value)) throw new ArgumentOutOfRangeException();
                     nextScene = new ScenePlayer(entity.Id, choice.Value).Write(scene);
                     break;
+                case "playerbody":
+                    updated = SceneBox2D.Write(entity, preset.CreatePlayerCollider(choice.Value, choice.Extra));
+                    nextScene = new ScenePlayer(entity.Id, choice.Value).Write(scene);
+                    break;
                 case "scripttrigger":
                 case "trigger":
                     int action = (int)preset.Value;
