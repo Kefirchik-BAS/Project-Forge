@@ -36,12 +36,13 @@ internal sealed partial class GraphEditorWindow
         var functions=new ComboBox{Name="GraphFunctionLibraryPicker",HorizontalAlignment=HorizontalAlignment.Stretch};
         var info=Label("");info.Name="GraphFunctionLibraryInfo";
         var import=new Button{Name="GraphFunctionLibraryImport",Content=T("GraphFunctionLibraryImport"),IsEnabled=false,HorizontalAlignment=HorizontalAlignment.Right};
+        var test=new Button{Name="GraphFunctionLibraryTest",Content=T("GraphFunctionTest"),IsEnabled=false};
         GraphDocument? snapshot=null;
         GraphFunctionPackage? selected=null;
         bool loading=false;
         void Preview()
         {
-            selected=null;import.IsEnabled=false;
+            selected=null;import.IsEnabled=false;test.IsEnabled=false;
             if(snapshot is null||functions.SelectedItem is not Choice function)return;
             try
             {
@@ -49,14 +50,14 @@ internal sealed partial class GraphEditorWindow
                 info.Text=EditorLocalization.Format("GraphFunctionLibraryInfo",selected.Functions.Length,selected.Nodes.Length,
                     selected.Root.Inputs.Length,selected.Root.Outputs.Length);
                 if(!string.IsNullOrWhiteSpace(selected.Root.Description))info.Text+="\n"+selected.Root.Description;
-                import.IsEnabled=true;
+                import.IsEnabled=true;test.IsEnabled=true;
             }
             catch(GraphDiagnosticException error){info.Text=T("GraphFunctionPortableScope")+" · "+error.Code;}
             catch(Exception error){info.Text=error.Message;}
         }
         void Show(GraphDocument? document)
         {
-            snapshot=document;selected=null;import.IsEnabled=false;
+            snapshot=document;selected=null;import.IsEnabled=false;test.IsEnabled=false;
             var items=document is not null&&SceneGraphDraft.SupportedFunctions(document.Functions)
                 ?document.Functions.Select(raw=>GraphFunction.TryRead(raw,out var f)?new Choice(f!.Id,f.Name):throw new InvalidDataException()).ToArray():[];
             functions.ItemsSource=items;functions.SelectedIndex=items.Length>0?0:-1;
@@ -66,14 +67,14 @@ internal sealed partial class GraphEditorWindow
         functions.SelectionChanged+=(_,_)=>Preview();
         sourcePicker.SelectionChanged+=(_,_)=>
         {
-            snapshot=null;selected=null;functions.ItemsSource=Array.Empty<Choice>();import.IsEnabled=false;
+            snapshot=null;selected=null;functions.ItemsSource=Array.Empty<Choice>();import.IsEnabled=false;test.IsEnabled=false;
             info.Text="";load.IsEnabled=!loading;
         };
         load.Click+=async(_,_)=>
         {
             if(loading||sourcePicker.SelectedItem is not Choice source)return;
             loading=true;load.IsEnabled=false;sourcePicker.IsEnabled=false;functions.ItemsSource=Array.Empty<Choice>();
-            selected=null;import.IsEnabled=false;info.Text=T("GraphFunctionLibraryLoading");
+            selected=null;import.IsEnabled=false;test.IsEnabled=false;info.Text=T("GraphFunctionLibraryLoading");
             try
             {
                 GraphDocument? document=source.Id==_scene.SceneId?_draft.Document:source.Id==Guid.Empty?GraphFunctionRecipeCatalog.Create():
@@ -84,9 +85,10 @@ internal sealed partial class GraphEditorWindow
             finally{loading=false;load.IsEnabled=true;sourcePicker.IsEnabled=true;}
         };
         import.Click+=(_,_)=>{if(selected is not null)dialog.Close(selected);};
+        test.Click+=async(_,_)=>{if(selected is { } package)await ShowFunctionTestAsync(dialog,()=>package);};
         body.Children.Add(Label(T("GraphFunctionLibraryHelp")));body.Children.Add(Label(T("GraphFunctionLibrarySource")));
         body.Children.Add(sourcePicker);body.Children.Add(load);body.Children.Add(Label(T("GraphFunctionLibraryChoose")));
-        body.Children.Add(functions);body.Children.Add(info);body.Children.Add(import);
+        body.Children.Add(functions);body.Children.Add(info);body.Children.Add(test);body.Children.Add(import);
         if(sourcePicker.SelectedIndex==1)Show(GraphFunctionRecipeCatalog.Create());else Show(_draft.Document);
         return await dialog.ShowDialog<GraphFunctionPackage?>(this);
     }
