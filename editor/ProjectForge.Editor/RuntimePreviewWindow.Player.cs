@@ -9,7 +9,7 @@ namespace ProjectForge.Editor;
 internal sealed partial class RuntimePreviewWindow
 {
     private bool _gameMode;
-    private bool _boundGamePreview;
+    private bool _boundGamePreview, _hasUserBehaviour;
     private bool _hasSaveSlot, _gameSaveFailed, _saveStorageAvailable;
     private bool AutoSlotSelected => _saveSlots.SelectedIndex == CheckpointSaveStore.SlotCount;
 
@@ -31,7 +31,7 @@ internal sealed partial class RuntimePreviewWindow
     private PreviewFrameClock? _gameTimer;
 
     /// <summary>Load the project before opening a window. Only data loading runs off the UI thread.</summary>
-    internal static RuntimePreviewWindow OpenGame(string path, string? saveRoot = null)
+    internal static RuntimePreviewWindow OpenGame(string path, string? saveRoot = null, bool allowPackagedCSharp = false)
     {
         var (project, catalog, graphs) = Task.Run(async () =>
         {
@@ -42,8 +42,13 @@ internal sealed partial class RuntimePreviewWindow
             var logic = await ProjectService.LoadSceneGraphsAsync(manifest, levels);
             return (manifest, levels, logic);
         }).GetAwaiter().GetResult();
+        if (allowPackagedCSharp && CSharpExportPackage.IsOwnGameBundle(path) &&
+            (SceneCSharpBehaviour.HasBindings(catalog) || Directory.Exists(Path.Combine(Path.GetDirectoryName(path)!, CSharpExportPackage.Folder))))
+            return CSharpExportPackage.Open(path, saveRoot);
         if (SceneCSharpBehaviour.HasBindings(catalog))
+        {
             throw new InvalidDataException(EditorLocalization.Get("BoundExportUnsupported"));
+        }
         return OpenPreparedGame(project, catalog, graphs, project.DefaultScene ?? throw new InvalidDataException("Missing startup scene."), saveRoot);
     }
 
@@ -73,7 +78,8 @@ internal sealed partial class RuntimePreviewWindow
             {
                 Title = preview ? EditorLocalization.Get("BoundPreviewTitle") + " · " + project.Name : project.Name,
                 _gameMode = true,
-                _boundGamePreview = preview
+                _boundGamePreview = preview,
+                _hasUserBehaviour = attach is not null
             };
             game.ShowPreparedScene3D(scene);
             game.EnableGameMode(project, scene, catalog, StartWorld, saveRoot);
@@ -168,7 +174,7 @@ internal sealed partial class RuntimePreviewWindow
             var frame = _runtimeService.Update(elapsed);
             double updateMs = Stopwatch.GetElapsedTime(updateStart).TotalMilliseconds;
             _runtimeService.DrainTriggerEvents();
-            if (_boundGamePreview)
+            if (_hasUserBehaviour)
             {
                 var diagnostics = _runtimeService.DrainBehaviourDiagnostics();
                 foreach (var diagnostic in diagnostics.Take(32))

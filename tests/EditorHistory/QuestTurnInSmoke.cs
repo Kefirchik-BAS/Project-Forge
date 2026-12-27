@@ -327,3 +327,94 @@ public partial class MainWindow
         if(disk is null||!authored.Bytes.SequenceEqual(disk.Bytes)||!sceneBytes.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)))throw new Exception("Quest runtime/export changed source");
     }
 }
+
+public partial class MainWindow
+{
+    /// <summary>Open the ready quest template and play the actual F5 and exported standalone route.</summary>
+    private async Task VerifyQuestLabTemplateAsync(DirectoryInfo root)
+    {
+        const string inventory="Quest.Samples",completed="Quest.Delivered";
+        string L(string key)=>EditorLocalization.Get(key);
+        string template=Path.GetFullPath("samples/2D-Demo");
+        var originals=Directory.EnumerateFiles(template,"*",SearchOption.AllDirectories).ToDictionary(path=>path,File.ReadAllBytes);
+        var project=await _projectService.CreateFromTemplateAsync(root.FullName,"Готовое задание",template,questLab:true);
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        var hud=SceneHud.Read(scene);
+        Guid goal=hud.Texts.Single(t=>t.Text==L("QuestLabInitial")).Id;
+        var button=hud.Buttons.Single(b=>b.Text==L("QuestLabDeliver"));
+        if(scene.Name!=L("TemplateQuestLab")||scene.Entities.Count(e=>e.Name==L("QuestLabCrystal"))!=3||
+            scene.Entities.Count(e=>SceneBox2D.Read(e)?.TriggerAction==6)!=2||
+            !ProjectTemplateCatalog.Describe("TemplateQuestLabOption",scene.Name,true).Matches("quest"))
+            throw new Exception("Quest template catalog or generated room incomplete");
+        await ShowProjectAsync(project);
+        try
+        {
+            OnRunClick(this,new RoutedEventArgs());OnPauseRuntimeClick(this,new RoutedEventArgs());
+            var world=_runtimeService??throw new Exception("Quest template F5 missing");
+            var view=_runtimePreview??throw new Exception("Quest template viewport missing");
+            await Task.Delay(80);world.SetPreviewFocus(true);
+            void Step(int ticks){for(int i=0;i<ticks;i++)OnStepRuntimeClick(this,new RoutedEventArgs());}
+            void Walk(Func<bool> done,string error)
+            {
+                world.SetMovementKey(3,true);
+                for(int i=0;i<240&&!done()&&!world.GameEnded;i++)OnStepRuntimeClick(this,new RoutedEventArgs());
+                world.SetMovementKey(3,false);
+                if(!done())throw new Exception(error);
+            }
+            string Goal()=>world.Hud.Texts.Single(t=>t.Id==goal).Text;
+            if(Goal()!=L("QuestLabInitial")||world.SessionState.Read(inventory)!=0)throw new Exception("Quest template fresh goal");
+            Walk(()=>world.SessionState.Read(inventory)==3,"Quest template crystals not reachable");Step(15);
+            if(Goal()!=L("QuestLabReady"))throw new Exception("Quest template did not show delivery instruction");
+            await Task.Delay(80);CaptureTestWindow(view,"quest-lab-ready");
+            Walk(()=>world.LogicStatus==EditorLocalization.Format("ScriptQuestNearBoth","E"),"Quest template recipient not reachable");
+            var before=world.CaptureCheckpoint()??throw new Exception("Quest template before checkpoint missing");
+            if(before.SharedState?.Read(inventory)!=3||before.SharedState.Read(completed)!=0)throw new Exception("Quest template before checkpoint incorrect");
+            world.SetGraphKey("E",true);Step(1);world.SetGraphKey("E",false);Step(15);
+            if(world.SessionState.Read(inventory)!=0||world.SessionState.Read(completed)!=1||Goal()!=L("QuestLabDone"))
+                throw new Exception("Quest template delivery or final goal incorrect");
+            await Task.Delay(80);CaptureTestWindow(view,"quest-lab-delivered");
+            Walk(()=>world.GameWon,"Quest template exit not reachable");
+            var after=world.CaptureCheckpoint()??throw new Exception("Quest template after checkpoint missing");
+            if(world.GameLost||world.CheckpointRevision<2||after.SharedState?.Read(completed)!=1||after.SharedState.Read(inventory)!=0)
+                throw new Exception("Quest template final checkpoint incorrect");
+        }
+        finally{StopRuntime();}
+
+        string runtime=Path.Combine(root.FullName,"QuestLabRuntimeFixture"),parent=Path.Combine(root.FullName,"QuestLabExport");
+        Directory.CreateDirectory(Path.Combine(runtime,"Engine"));Directory.CreateDirectory(Path.Combine(runtime,"Editor"));Directory.CreateDirectory(parent);
+        File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");
+        File.WriteAllText(Path.Combine(runtime,"Engine/runtime-files.txt"),"");
+        string exe=await ProjectService.ExportGameAsync(runtime,parent,project,scene);
+        var game=RuntimePreviewWindow.OpenGame(Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj"),Path.Combine(root.FullName,"QuestLabSaves"));
+        try
+        {
+            game.Width=640;game.Height=420;game.Show();
+            bool Displays(string text)=>game.GetVisualDescendants().OfType<TextBlock>().Any(label=>label.IsVisible&&label.Text==text);
+            async Task Until(Func<bool> ready,string error){for(int i=0;i<180&&!ready();i++)await Task.Delay(50);if(!ready())throw new Exception(error);}
+            void MoveKey(bool down)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=down?KeyDownEvent:KeyUpEvent,PhysicalKey=PhysicalKey.D});
+            await Until(()=>Displays(L("QuestLabInitial"))&&Displays(L("QuestLabControls"))&&Displays(L("QuestLabLegend")),"Quest standalone initial instructions missing");
+            // Wait for the first laid-out native sprite frame; the initial HUD can render before the world canvas is measured.
+            await Until(()=>game.GetVisualDescendants().OfType<Border>().Count(b=>b.Tag is Guid&&b.Child is Image{Source:not null})>=5,
+                "Quest standalone room sprites not rendered");
+            await Task.Delay(80);
+            var overlay=game.GetVisualDescendants().OfType<HudPreviewCanvas>().Single();
+            var elements=overlay.Children.Where(c=>c.IsVisible&&c.Tag is Guid).ToArray();
+            foreach(var marker in game.GetVisualDescendants().OfType<Border>().Where(b=>b.Tag is Guid&&b.Child is Image{Source:not null}))
+                foreach(var element in elements)
+                {
+                    var a=marker.Bounds;var b=element.Bounds;
+                    if(Math.Min(a.Right,b.Right)-Math.Max(a.X,b.X)>.5&&Math.Min(a.Bottom,b.Bottom)-Math.Max(a.Y,b.Y)>.5)
+                        throw new Exception("Quest small-window HUD overlaps a world sprite");
+                }
+            CaptureTestWindow(game,"quest-lab-game-small");
+            MoveKey(true);
+            await Until(()=>Displays(EditorLocalization.Format("ScriptQuestNearBoth","E"))&&Displays(L("QuestLabInventory")+"3"),"Quest standalone recipient missing");
+            MoveKey(false);
+            game.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid id&&id==button.Id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(()=>Displays(L("QuestLabDone"))&&Displays(L("QuestLabDelivered")+"1")&&Displays(L("QuestLabInventory")+"0"),"Quest standalone button delivery failed");
+            MoveKey(true);await Until(()=>Displays(L("ScriptObjectiveReached")),"Quest standalone finish missing");MoveKey(false);
+        }
+        finally{game.Close();}
+        if(originals.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key))))throw new Exception("Quest template source modified");
+    }
+}

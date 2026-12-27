@@ -72,11 +72,11 @@ jobs:
           $env:FORGE_CAPTURE_WINDOWS = '1'
           $timer = [Diagnostics.Stopwatch]::StartNew()
           $p = Start-Process out/test-window/ProjectForge.Editor.exe -PassThru -RedirectStandardError "$env:RUNNER_TEMP/window.err" -RedirectStandardOutput "$env:RUNNER_TEMP/window.out"
-          # Полный оконный сценарий включает ожидания UI и экспорт; на медленных runners 240 с недостаточно.
-          if (!$p.WaitForExit(360000)) {
+          # Полная оконная проверка включает C#, экспорт и нативные сценарии; на медленных Windows-агентах 360 с недостаточно.
+          if (!$p.WaitForExit(600000)) {
             $p.Kill()
             $p.WaitForExit()
-            Write-Host "Проверка окна: $($timer.Elapsed.TotalSeconds) с (лимит 360 с)"
+            Write-Host "Проверка окна: $($timer.Elapsed.TotalSeconds) с (лимит 600 с)"
             Get-Content "$env:RUNNER_TEMP/window.out" -Tail 80 -ErrorAction SilentlyContinue
             Get-Content "$env:RUNNER_TEMP/window.err" -ErrorAction SilentlyContinue
             throw 'Превышено время проверки окна'
@@ -100,6 +100,45 @@ jobs:
       - name: Упаковка редактора и проверка запуска главного окна Windows
         shell: pwsh
         run: ./scripts/package-editor.ps1
+
+      - name: Упаковка проверенного C# и настоящий запуск Game.exe
+        shell: pwsh
+        run: |
+          $env:FORGE_TEST_CSHARP_EXPORT_ONLY = '1'
+          $env:FORGE_CAPTURE_WINDOWS = '1'
+          $env:FORGE_TEST_PACKAGED_ROOT = (Resolve-Path out/editor/windows-x64).Path
+          $env:FORGE_TEST_EDIT_EXPORT_PARENT = Join-Path (Get-Location) 'out/compiled-csharp-game'
+          $p = Start-Process out/test-window/ProjectForge.Editor.exe -PassThru -RedirectStandardError "$env:RUNNER_TEMP/csharp-export.err"
+          if (!$p.WaitForExit(90000)) {
+            $p.Kill()
+            $p.WaitForExit()
+            Get-Content "$env:RUNNER_TEMP/csharp-export.err" -ErrorAction SilentlyContinue
+            throw 'Превышено время проверки экспорта C#'
+          }
+          Get-Content "$env:RUNNER_TEMP/csharp-export.err"
+          if ($p.ExitCode -ne 0) { throw "Ошибка экспорта C# $($p.ExitCode)" }
+          $marker = Join-Path $env:FORGE_TEST_EDIT_EXPORT_PARENT 'compiled-export.marker'
+          if (Test-Path $marker) { throw 'Маркер сохранился до запуска игры' }
+          $exe = Join-Path $env:FORGE_TEST_EDIT_EXPORT_PARENT 'Game/Game.exe'
+          $launcher = Start-Process $exe -PassThru
+          $window = $null
+          try {
+            foreach ($i in 1..40) {
+              Start-Sleep -Milliseconds 500
+              $child = Get-CimInstance Win32_Process -Filter "ParentProcessId = $($launcher.Id) AND Name = 'ProjectForge.Editor.exe'"
+              if (!$child) { continue }
+              $window = Get-Process -Id $child.ProcessId
+              if ($window.MainWindowTitle -eq 'CSharp Export' -and $window.Responding -and (Test-Path $marker) -and (Get-Content $marker -Raw) -eq 'actual standalone C#') {
+                if (!$window.CloseMainWindow() -or !$window.WaitForExit(10000)) { throw 'Не удалось закрыть самостоятельную игру C#' }
+                if (!$launcher.WaitForExit(5000) -or $launcher.ExitCode -ne 0) { throw 'Сбой Game.exe (C#)' }
+                return
+              }
+            }
+            throw 'Game.exe не выполнил упакованное поведение C#'
+          } finally {
+            if ($window -and !$window.HasExited) { $window.Kill() }
+            if (!$launcher.HasExited) { $launcher.Kill() }
+          }
 
       - name: Правка экспедиции, экспорт и запуск Game.exe
         shell: pwsh

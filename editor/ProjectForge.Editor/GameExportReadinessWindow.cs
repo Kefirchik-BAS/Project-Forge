@@ -7,7 +7,7 @@ using Avalonia.Media;
 namespace ProjectForge.Editor;
 
 /// <summary>One explicit user decision; no report, startup choice or inspection writes project data.</summary>
-internal sealed record GameExportReadinessDecision(Guid? Entry, bool InspectProject = false);
+internal sealed record GameExportReadinessDecision(Guid? Entry, bool InspectProject = false, CSharpExportPlan? CSharpPlan = null);
 
 /// <summary>Read-only, cancellable export preflight and independent startup scene choice before selecting an output folder.</summary>
 internal sealed class GameExportReadinessWindow : Window
@@ -18,6 +18,7 @@ internal sealed class GameExportReadinessWindow : Window
     private readonly TextBlock _startLabel = new() { Text = EditorLocalization.Get("ExportStartScene"), IsVisible = false };
     private readonly ComboBox _start = new() { Name = "ExportReadinessEntry", IsVisible = false, IsEnabled = false, HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly Button _continue = new() { Name = "ExportReadinessContinue", IsEnabled = false, IsDefault = true, MinWidth = 140 };
+    private readonly CheckBox _csharpTrust = new() { Name = "ExportCSharpTrust", IsVisible = false };
     private readonly Button _inspect = new() { Name = "ExportReadinessInspect", IsEnabled = false };
     private readonly CancellationTokenSource _cancellation = new();
     private GameExportReadiness? _snapshot;
@@ -44,17 +45,19 @@ internal sealed class GameExportReadinessWindow : Window
         var header = new StackPanel { Spacing = 8, Children = { _status, intro, snapshotNote, _summary } };
         var buttons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Children = { _inspect, cancel, _continue } };
         foreach (var button in buttons.Children.OfType<Button>()) button.Margin = new Thickness(4, 0, 0, 4);
-        var footer = new StackPanel { Spacing = 8, Children = { _startLabel, _start, buttons } };
+        _csharpTrust.Content = new TextBlock { Text = T("BoundExportTrust"), TextWrapping = TextWrapping.Wrap };
+        var footer = new StackPanel { Spacing = 8, Children = { _csharpTrust, _startLabel, _start, buttons } };
         var body = new Grid { RowDefinitions = new("Auto,*,Auto"), RowSpacing = 12, Margin = new Thickness(14) };
         body.Children.Add(header); Grid.SetRow(_report, 1); body.Children.Add(_report);
         Grid.SetRow(footer, 2); body.Children.Add(footer); Content = body;
         _start.SelectionChanged += (_, _) => UpdateContinue();
+        _csharpTrust.IsCheckedChanged += (_, _) => UpdateContinue();
         _continue.Click += (_, _) =>
         {
             // Even programmatic click or Enter must not bypass a pending or failed check.
             if (_snapshot is { CanExport: true } && _start.SelectedItem is Choice choice &&
-                _snapshot.Scenes.Any(scene => scene.Id == choice.Id))
-                Close(new GameExportReadinessDecision(choice.Id));
+                _snapshot.Scenes.Any(scene => scene.Id == choice.Id) && (_snapshot.CSharpPlan is null || _csharpTrust.IsChecked == true))
+                Close(new GameExportReadinessDecision(choice.Id, CSharpPlan: _snapshot.CSharpPlan));
         };
         _inspect.Click += (_, _) =>
         {
@@ -93,7 +96,19 @@ internal sealed class GameExportReadinessWindow : Window
         _summary.Text = EditorLocalization.Format("ExportReadinessCounts", result.Scenes.Length,
             Count(result.Sprites), Count(result.Meshes), Count(result.Audio));
         var text = new StringBuilder();
-        if (result.CanExport) text.AppendLine(T("ExportReadinessReadyHelp"));
+        if (result.CanExport)
+        {
+            text.AppendLine(T("ExportReadinessReadyHelp"));
+            if (result.CSharpPlan is { } plan)
+            {
+                text.AppendLine(T("BoundExportReview")).AppendLine("SHA-256 C# · " + plan.SourceDigest)
+                    .AppendLine("SHA-256 DLL · " + plan.AssemblyDigest);
+                foreach (var binding in plan.Reviewed.Bindings)
+                    text.Append(Safe(binding.SceneName)).Append(" · ").Append(Safe(binding.EntityName)).Append(" · ")
+                        .Append(binding.EntityId.ToString("D")).Append(" → ").AppendLine(Safe(binding.ClassName));
+                _csharpTrust.IsVisible = true;
+            }
+        }
         else
         {
             foreach (var issue in result.Issues)
@@ -122,7 +137,7 @@ internal sealed class GameExportReadinessWindow : Window
 
     /// <summary>Disable approval unless a complete check passed and an exact scene identity remains selected.</summary>
     private void UpdateContinue() => _continue.IsEnabled = _snapshot is { CanExport: true } && _start.SelectedItem is Choice choice &&
-        _snapshot.Scenes.Any(scene => scene.Id == choice.Id);
+        _snapshot.Scenes.Any(scene => scene.Id == choice.Id) && (_snapshot.CSharpPlan is null || _csharpTrust.IsChecked == true);
 
     private static string Count(int? count) => count?.ToString() ?? T("ExportReadinessUnknown");
     private static string Safe(string value) =>
