@@ -1,4 +1,6 @@
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Media;
 using ProjectForge.VisualLogic;
 using System.Text.Json;
 
@@ -50,6 +52,43 @@ internal sealed partial class GraphEditorWindow
         }
         _inspector.Children.Add(new Expander{Name="GraphParameterExpander",Header=T("GraphFunctionParameters"),Content=panel,
             IsExpanded=function.Inputs.Length+function.Outputs.Length>0});
+    }
+
+    /// <summary>Expose only literal/default inputs for quick inline editing; variable links remain intact.</summary>
+    private void InstallInlineCallInputs(GraphNode node,Canvas content,TextBlock summary,ContextMenu menu,double width,double height)
+    {
+        var function=_draft.LocalFunctions().FirstOrDefault(f=>f.Id==SceneGraphDraft.ReadId(node,"function_id"));
+        if(function is null)return;
+        var literals=function.Inputs.Select(p=>(Parameter:p,Binding:SceneGraphDraft.ReadCallBinding(node,"inputs",p.Id)))
+            .Where(item=>item.Binding.ValueKind==JsonValueKind.Undefined||item.Binding.ValueKind==JsonValueKind.Number&&item.Binding.TryGetInt32(out _)).ToArray();
+        void Edit(GraphFunctionParameter parameter,JsonElement binding)
+        {
+            if(content.Children.OfType<TextBox>().Any())return;
+            var field=new TextBox {Name="InlineCallLiteral",Text=(binding.ValueKind==JsonValueKind.Number?binding.GetInt32():parameter.DefaultValue).ToString(System.Globalization.CultureInfo.InvariantCulture),
+                Width=Math.Min(156,width-18),Height=32,MaxLength=11};
+            Canvas.SetLeft(field,6);Canvas.SetTop(field,Math.Max(0,(height-36)/2));
+            ToolTip.SetTip(field,EditorLocalization.Format("GraphInlineCallLiteral",parameter.Name));
+            field.KeyDown+=(_,e)=>
+            {
+                if(e.Key==Key.Escape)content.Children.Remove(field);
+                else if(e.Key==Key.Enter)
+                {
+                    if(int.TryParse(field.Text,out var value))TryEdit(()=>{_draft.SetCallLiteral(node.Id,parameter.Id,value);Refresh();});
+                    else field.BorderBrush=Brushes.OrangeRed;
+                }
+                else return;
+                e.Handled=true;
+            };
+            field.LostFocus+=(_,_)=>content.Children.Remove(field);
+            content.Children.Add(field);field.Focus();field.SelectAll();
+        }
+        foreach(var item in literals)
+        {
+            var action=new MenuItem {Name="GraphInlineCallLiteral",Header=EditorLocalization.Format("GraphInlineCallLiteral",item.Parameter.Name)};
+            action.Click+=(_,_)=>{_selected=node.Id;Avalonia.Threading.Dispatcher.UIThread.Post(()=>Edit(item.Parameter,item.Binding));};
+            menu.Items.Add(action);
+        }
+        if(literals.Length==1)summary.DoubleTapped+=(_,e)=>{Edit(literals[0].Parameter,literals[0].Binding);e.Handled=true;};
     }
 
     /// <summary>Show caller-local variable, literal or default input bindings and explicit output destinations.</summary>

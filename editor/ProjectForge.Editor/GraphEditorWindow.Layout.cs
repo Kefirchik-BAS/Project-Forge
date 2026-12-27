@@ -44,7 +44,7 @@ internal sealed partial class GraphEditorWindow
             return height + gap;
         }
         y += Horizontal("top", y);
-        double titleHeight = TextHeight(NodeLabel(node.NodeTypeId), width - 2 * pad, 14, true) + 8;
+        double titleHeight = TextHeight(CardTitle(node), width - 2 * pad, 14, true) + 8;
         var title = new Rect(pad, y, width - 2 * pad, titleHeight);
         y += titleHeight + gap;
         double summaryHeight = TextHeight(CardSummary(node), width - 2 * pad, 11) + 4;

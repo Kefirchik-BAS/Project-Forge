@@ -7142,6 +7142,17 @@ public partial class MainWindow
             Find<TextBox>("GraphFunctionName").Text="Вторая";
             Find<Button>("GraphFunctionRename").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
             if(Find<TextBox>("GraphFunctionName").Text!="Вторая")throw new Exception("Function inspector rename");
+            Find<TextBox>("GraphFunctionDescription").Text="Вычисление суммы";
+            Find<Button>("GraphFunctionDescriptionApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(70);
+            Find<TextBox>("GraphPaletteSearch").Text="ВТОРАЯ суммы";await Task.Delay(70);
+            if(Find<ComboBox>("GraphPaletteType").Items.Count!=1)throw new Exception("Named function palette search");
+            Find<Button>("GraphPaletteAdd").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
+            if(Find<ComboBox>("GraphFunctionTarget").SelectedItem?.ToString()!="Вторая")throw new Exception("Named call bound to wrong function");
+            if(!dialog.GetVisualDescendants().OfType<Border>().Where(c=>c.Tag is Guid).Any(c=>
+                c.GetVisualDescendants().OfType<TextBlock>().Any(x=>x.Text=="Вторая")&&
+                c.GetVisualDescendants().OfType<TextBlock>().Any(x=>x.Text==EditorLocalization.Format("GraphNamedCallSignature",0,0))))
+                throw new Exception("Named call card heading and signature");
+            Action("GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(70);
             Find<TextBox>("FindGraphNodeText").Text=b.ToString("D");await Task.Delay(70);
             Action("GraphFindGo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
             var target=Find<ComboBox>("GraphFunctionTarget");
@@ -7156,8 +7167,17 @@ public partial class MainWindow
         var loaded=await ProjectService.LoadSceneGraphAsync(project,scene)??throw new Exception("Load function graph");
         var loadedDraft=new SceneGraphDraft(loaded.Document,[]);
         var second=loadedDraft.LocalFunctions().Single(f=>f.Name=="Вторая");
-        if(SceneGraphDraft.ReadId(loadedDraft.Find(b)!,"function_id")!=second.Id||loaded.Digest==saved.Digest)
-            throw new Exception("Saved call selection");
+        if(SceneGraphDraft.ReadId(loadedDraft.Find(b)!,"function_id")!=second.Id||loaded.Digest==saved.Digest||
+            loaded.Document.Nodes.Count(n=>n.NodeTypeId==GraphNodeTypes.CallFunction)!=2||second.Description!="Вычисление суммы")
+            throw new Exception("Saved call selection, description or atomic named call undo");
+        var beforeNamedCall=loadedDraft.Document;
+        var namedCall=loadedDraft.AddNode(GraphNodeTypes.CallFunction,1400,850,second.Id);
+        if(SceneGraphDraft.ReadId(loadedDraft.Find(namedCall)!,"function_id")!=second.Id)throw new Exception("Named call UUID");
+        loadedDraft.Undo(false);if(!ReferenceEquals(loadedDraft.Document,beforeNamedCall))throw new Exception("Named call single undo");
+        loadedDraft.Undo(true);if(SceneGraphDraft.ReadId(loadedDraft.Find(namedCall)!,"function_id")!=second.Id)throw new Exception("Named call redo");
+        loadedDraft.Undo(false);try{loadedDraft.AddNode(GraphNodeTypes.CallFunction,1400,850,Guid.NewGuid());throw new Exception("Unknown custom function accepted");}
+        catch(InvalidOperationException){}
+        if(!ReferenceEquals(loadedDraft.Document,beforeNamedCall))throw new Exception("Unknown function changed graph");
         instance=loaded.Compiled.Instantiate();var execution=instance.Start();
         if(instance.ReadInt(count)!=3||execution.Trace.Count(id=>id==entry)!=1||!execution.Trace.Contains(second.EntryNodeId))
             throw new Exception("Saved local function runtime");
@@ -7279,6 +7299,15 @@ public partial class MainWindow
         draft.SetFunctionCall(call,function.Id,new Dictionary<Guid,JsonElement>(),new Dictionary<Guid,Guid>{{output,count}});
         var runtime=draft.Compile().Instantiate();runtime.Start();
         if(runtime.ReadInt(count)!=3)throw new Exception("Default argument or output");
+        var originalCall=draft.Document;
+        draft.SetCallLiteral(call,input,9);
+        runtime=draft.Compile().Instantiate();runtime.Start();if(runtime.ReadInt(count)!=10)throw new Exception("Inline literal result or output lost");
+        var literalState=draft.Document;draft.SetCallLiteral(call,input,9);if(!ReferenceEquals(draft.Document,literalState))throw new Exception("Same literal changed graph");
+        draft.Undo(false);if(!ReferenceEquals(draft.Document,originalCall))throw new Exception("Inline literal undo");
+        draft.SetFunctionCall(call,function.Id,new Dictionary<Guid,JsonElement>{{input,JsonSerializer.SerializeToElement(count)}},new Dictionary<Guid,Guid>{{output,count}});
+        var variableState=draft.Document;try{draft.SetCallLiteral(call,input,5);throw new Exception("Variable binding overwritten");}catch(InvalidOperationException){}
+        if(!ReferenceEquals(draft.Document,variableState))throw new Exception("Variable binding changed");
+        draft.Undo(false);
         try{draft.RemoveVariable(count);throw new Exception("Bound result variable removed");}
         catch(InvalidOperationException){}
         var saved=await ProjectService.SaveSceneGraphAsync(project,scene,draft.Document,null);
@@ -7312,8 +7341,14 @@ public partial class MainWindow
             var choice=Find<ComboBox>("GraphCallInput0");
             if(choice.Items.Count!=3||Find<ComboBox>("GraphCallOutput0").SelectedItem?.ToString()!="Counter")
                 throw new Exception("Typed call picker or restored output binding");
-            choice.SelectedIndex=1;Find<TextBox>("GraphCallLiteral0").Text="12";
-            Find<Button>("GraphFunctionApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
+            var callCard=dialog.GetVisualDescendants().OfType<Border>().Single(c=>c.Tag is Guid tag&&tag==call);
+            if(!callCard.GetVisualDescendants().OfType<TextBlock>().Any(t=>(t.Text??"").Contains("Число = 4")))throw new Exception("Inline call value not shown on card");
+            callCard.ContextMenu!.Items.OfType<MenuItem>().Single(m=>m.Name=="GraphInlineCallLiteral").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            await Task.Delay(70);
+            var inline=Find<TextBox>("InlineCallLiteral");if(inline.Text!="4")throw new Exception("Inline default not refreshed");
+            inline.Text="2147483648";inline.RaiseEvent(new KeyEventArgs {RoutedEvent=KeyDownEvent,Key=Key.Enter});await Task.Delay(30);
+            if(Find<TextBox>("InlineCallLiteral").Text!="2147483648")throw new Exception("Invalid inline value committed");
+            inline.Text="12";inline.RaiseEvent(new KeyEventArgs {RoutedEvent=KeyDownEvent,Key=Key.Enter});await Task.Delay(100);
             if(Find<TextBox>("GraphCallLiteral0").Text!="12")throw new Exception("Literal binding not retained");
             Action("SaveNow").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if(await Task.WhenAny(opened,Task.Delay(5000))!=opened||!await opened)throw new Exception("Typed function save");
@@ -7404,6 +7439,19 @@ public partial class MainWindow
             throw new Exception("Independent identities/names and notes");
         target.Undo(false);if(!ReferenceEquals(target.Document,before))throw new Exception("Package undo");
         target.Undo(true);if(!ReferenceEquals(target.Document,imported))throw new Exception("Package redo");
+        var combined=new SceneGraphDraft(before,[]);
+        Guid importedCall=combined.ImportFunctionPackage(package,40,900,new GraphPosition{X=40,Y=1600});
+        var combinedDoc=combined.Document;
+        var combinedRoot=combined.LocalFunctions().Single(x=>x.Name==f.Name);
+        if(SceneGraphDraft.ReadId(combined.Find(importedCall)!,"function_id")!=combinedRoot.Id||combinedRoot.Id==f.Id||
+            combinedDoc.Nodes.Length!=before.Nodes.Length+package.Nodes.Length+1||combinedDoc.Connections.Any(e=>e.FromNodeId==importedCall||e.ToNodeId==importedCall))
+            throw new Exception("Library combined copy and exact call");
+        combined.Undo(false);if(!ReferenceEquals(combined.Document,before))throw new Exception("Combined import atomic undo");
+        combined.Undo(true);if(!ReferenceEquals(combined.Document,combinedDoc))throw new Exception("Combined import atomic redo");
+        combined.Undo(false);
+        try{combined.ImportFunctionPackage(package,40,900,new GraphPosition{X=double.NaN,Y=1600});throw new Exception("Invalid call position accepted");}
+        catch(InvalidOperationException){}
+        if(!ReferenceEquals(combined.Document,before))throw new Exception("Invalid combined import changed destination");
         Guid start=target.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
         Guid message=target.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Message).Id;
         Guid caller=target.AddNode(GraphNodeTypes.CallFunction,350,50);
@@ -7530,6 +7578,17 @@ public partial class MainWindow
             var options=Find<ComboBox>(library,"GraphFunctionLibraryPicker");
             if(Find<ComboBox>(library,"GraphFunctionLibrarySource").SelectedIndex!=1||options.Items.Count!=4)
                 throw new Exception("Empty graph should open ready functions by default");
+            options.SelectedIndex=2;await Task.Delay(60);
+            Find<Button>(library,"GraphFunctionLibraryImportCall").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(150);
+            if(Find<ComboBox>(dialog,"GraphFunctionTarget").SelectedItem?.ToString()!=EditorLocalization.Get("GraphRecipeWrap"))
+                throw new Exception("Starter combined import call target");
+            dialog.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==EditorLocalization.Get("GraphUndo"))
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(70);
+            Find<Button>(dialog,"GraphFunctionLibrary").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(130);
+            library=dialog.OwnedWindows.Single(w=>w.Name=="GraphFunctionLibraryDialog"&&w.IsVisible);
+            options=Find<ComboBox>(library,"GraphFunctionLibraryPicker");
+            if(options.Items.Count!=4||Find<ComboBox>(library,"GraphFunctionLibrarySource").SelectedIndex!=1)
+                throw new Exception("Combined copy undo left local declarations");
             options.SelectedIndex=2;await Task.Delay(60);
             Find<Button>(library,"GraphFunctionLibraryImport").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(150);
             if(Find<TextBox>(dialog,"GraphFunctionName").Text!=EditorLocalization.Get("GraphRecipeWrap"))
