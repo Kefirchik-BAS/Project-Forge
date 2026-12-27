@@ -94,7 +94,10 @@ public partial class MainWindow
                     updated = routeBehaviour.Write(entity);
                     break;
                 case "physics":
-                    updated = SceneBox2D.Write(entity, preset.CreateCollider(choice.Value, choice.Extra));
+                    var existingPhysics = SceneBox2D.Read(entity);
+                    var adjustedPhysics = preset.CreateCollider(choice.Value, choice.Extra, existingPhysics);
+                    if (existingPhysics == adjustedPhysics) return;
+                    updated = SceneBox2D.Write(entity, adjustedPhysics);
                     break;
                 case "camera":
                     if (preset.Primary?.Accepts(choice.Value) != true || preset.Secondary?.Accepts(choice.Extra) != true)
