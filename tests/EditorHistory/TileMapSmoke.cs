@@ -1032,6 +1032,55 @@ public partial class MainWindow
             if(narrow.LogicStatus!="Blocked"||ReadLength(narrow)!=-1)throw new Exception("Zero padding should not reach detour");
     }
 
+    /// <summary>Selected authored routes draw one noninteractive guide, reuse the query across camera changes and never alter scene files.</summary>
+    private async Task VerifyTileRouteGuideAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateAsync(root.FullName,"Tile route viewport guide");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        const string tile="Assets/Sprites/guide-wall.png";
+        Directory.CreateDirectory(Path.Combine(directory,"Assets","Sprites"));
+        using(var image=new SKBitmap(4,4)){image.Erase(SKColors.Gray);using var png=image.Encode(SKEncodedImageFormat.Png,100);using var file=File.Create(Path.Combine(directory,tile));png.SaveTo(file);}
+        var map=new SceneTileMap(32,Enumerable.Range(-2,5).Where(y=>y!=-1).Select(y=>new TileCell(0,y,tile,true,2)));
+        var courier=new SceneDecorBehaviour("tile_route",120,0,1,0,1,false).Write(ForgeSceneTransform2D.Write(
+            new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Guide courier",Enabled=true},new ForgeTransform2D(-35,0,0,1,1)));
+        var other=new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Other",Enabled=true};
+        scene=map.Write(scene with{Entities=[courier,other]});
+        await _projectService.SaveSceneAsync(project,scene);
+        await ShowProjectAsync(project);
+        for(int i=0;i<80&&SceneCanvas.Bounds.Width<=0;i++)await Task.Delay(25);
+        if(SceneCanvas.Bounds.Width<=0)throw new Exception("Route guide viewport was not laid out");
+        DecorTileRouteGuide.IsChecked=true;RefreshHierarchy(courier.Id);RenderScene();
+        TileRouteGuideCanvas Guide()=>SceneCanvas.Children.OfType<TileRouteGuideCanvas>().Single();
+        var guide=Guide();var data=guide.Data;
+        if(guide.IsHitTestVisible||data.Status!=TileNavigationStatus.Found||data.Steps!=4||data.Segments.Count!=4||
+            data.Start!=new Point(-35,0)||data.Goal!=new Point(32,0)||
+            data.Segments[0]!=new TileRouteGuideSegment(new Point(-35,0),new Point(-32,0)))
+            throw new Exception("Viewport route guide path or compressed runs");
+        var source=File.ReadAllBytes(scene.SceneFilePath);var before=_currentScene;
+        double oldZoom=_cameraZoom;var oldOffset=_cameraOffset;
+        _cameraZoom=1.5;_cameraOffset=new Point(20,30);RenderScene();
+        if(!ReferenceEquals(Guide().Data,data)||!ReferenceEquals(before,_currentScene))
+            throw new Exception("Camera change rebuilt route or changed scene");
+        DecorTileRouteGuide.IsChecked=false;OnDecorTileRouteGuideClick(DecorTileRouteGuide,new RoutedEventArgs());
+        if(SceneCanvas.Children.OfType<TileRouteGuideCanvas>().Any())throw new Exception("Route viewport toggle");
+        DecorTileRouteGuide.IsChecked=true;OnDecorTileRouteGuideClick(DecorTileRouteGuide,new RoutedEventArgs());
+        if(!ReferenceEquals(Guide().Data,data))throw new Exception("Route guide toggle rebuilt query");
+        RefreshHierarchy(other.Id);RenderScene();
+        if(SceneCanvas.Children.OfType<TileRouteGuideCanvas>().Any())throw new Exception("Route guide appeared for another entity");
+        RefreshHierarchy(courier.Id);
+        DecorTileRouteX.Text="0";DecorTileRouteY.Text="0";
+        OnDecorBehaviourClick(ApplyDecor,new RoutedEventArgs());RenderScene();
+        if(Guide().Data.Status!=TileNavigationStatus.BlockedGoal||Guide().Data.Segments.Count!=0||
+            Guide().Data.Goal!=new Point(0,0)||ReferenceEquals(Guide().Data,data))
+            throw new Exception("Blocked route guide drew a false route or retained cache");
+        MoveHistory(false);RenderScene();
+        if(Guide().Data.Status!=TileNavigationStatus.Found||Guide().Data.Steps!=4||
+            !source.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath))||!SceneTileMap.Read(_currentScene).Cells.SequenceEqual(map.Cells))
+            throw new Exception("Guide undo/source immutability");
+        _cameraZoom=oldZoom;_cameraOffset=oldOffset;RenderScene();
+    }
+
     /// <summary>Pick the route goal with actual pointer controls, preserve the full query on paging and commit only through Apply.</summary>
     private async Task VerifyTileRoutePickerAsync(DirectoryInfo root)
     {

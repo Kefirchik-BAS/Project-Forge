@@ -434,6 +434,7 @@ public partial class MainWindow
         await VerifyTileMazeExampleAsync(root);
         await VerifyTileRouteLabAsync(root);
         await VerifyTileRoutePickerAsync(root);
+        await VerifyTileRouteGuideAsync(root);
         await VerifyParticleExampleAsync(root);
         await VerifyGardenExampleAsync(root);
         await VerifyNightGardenAsync(root);

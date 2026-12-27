@@ -2099,6 +2099,7 @@ internal static class EditorLocalization
             ["RoutePickFound"] = ("Маршрут найден: {0} шагов", "Route found: {0} steps"),
             ["RoutePickChoose"] = ("Выбрать клетку", "Choose cell"),
             ["RoutePickDraft"] = ("Цель выбрана. Нажмите «Применить», чтобы сохранить поведение.", "Goal selected. Click Apply to save the behaviour."),
+            ["DecorTileRouteGuide"] = ("Путь в редакторе", "Route in editor"),
             ["DecorTileRouteTarget"] = ("Цель: клетка X, Y", "Goal cell X, Y"),
             ["DecorTileRoutePaddingLabel"] = ("Запас поиска (0–16 клеток)", "Search padding (0–16 cells)"),
             ["DecorTileRouteRoundTripLabel"] = ("Туда и обратно", "Round trip"),
