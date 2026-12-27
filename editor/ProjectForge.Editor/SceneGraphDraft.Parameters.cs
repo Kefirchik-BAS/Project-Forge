@@ -9,7 +9,7 @@ internal sealed partial class SceneGraphDraft
     private readonly Dictionary<Guid,GraphFunction> _functionScopes=new();
 
     /// <summary>Track ownership by structural flow, not canvas position. Shared/unfinished scope has no private parameters.</summary>
-    private GraphFunction? FunctionScope(Guid nodeId)
+    internal GraphFunction? FunctionScope(Guid nodeId)
     {
         if(!ReferenceEquals(_scopeDocument,Document))
         {
