@@ -243,7 +243,7 @@ public partial class MainWindow : Window
         }
         catch (Exception exception)
         {
-            ReportError("Could not create project", exception);
+            ReportLauncherProjectError("Could not create project", exception);
         }
     }
 
@@ -290,7 +290,7 @@ public partial class MainWindow : Window
         }
         catch (Exception exception)
         {
-            ReportError("Could not open project", exception);
+            ReportLauncherProjectError("Could not open project", exception);
         }
     }
 
@@ -387,7 +387,7 @@ public partial class MainWindow : Window
         RecentProjectsList.ScrollIntoView(_recentProjectItems[0]);
     }
     /// <summary>Opens the currently selected recent project.</summary>
-    private async Task OpenRecentProjectAsync() { ClearWelcomeStatus(); if (RecentProjectsList.SelectedItem is not RecentProjectEntry recent) return; try { var project = await SwitchAsync(() => _projectService.OpenAsync(recent.ProjectFilePath)); if (project is null) return; _recentProjects.Add(project.Name, project.ProjectFilePath); RefreshRecentProjects(); } catch (Exception exception) { ReportError(EditorLocalization.Get("CouldNotOpenRecent"), exception); RefreshRecentProjects(); } }
+    private async Task OpenRecentProjectAsync() { ClearWelcomeStatus(); if (RecentProjectsList.SelectedItem is not RecentProjectEntry recent) return; try { var project = await SwitchAsync(() => _projectService.OpenAsync(recent.ProjectFilePath)); if (project is null) return; _recentProjects.Add(project.Name, project.ProjectFilePath); RefreshRecentProjects(); } catch (Exception exception) { ReportLauncherProjectError(EditorLocalization.Get("CouldNotOpenRecent"), exception); RefreshRecentProjects(); } }
     /// <summary>Opens a recent project using the welcome screen button.</summary>
     private async void OnOpenRecentProjectClick(object? sender, RoutedEventArgs e) => await OpenRecentProjectAsync();
     /// <summary>Opens a recent project when its list item is double-clicked.</summary>
@@ -1688,6 +1688,24 @@ public partial class MainWindow : Window
         WelcomeStatusText.Text = localized;
         WelcomeStatusText.Foreground = warning ? Brushes.Gold : Brushes.LightGray;
         WelcomeStatusArea.IsVisible = !string.IsNullOrWhiteSpace(localized);
+    }
+
+    /// <summary>Give a novice-friendly, path-free explanation for known start-screen project failures only.</summary>
+    private static string? LauncherProjectErrorKey(Exception error) => error switch
+    {
+        System.Text.Json.JsonException => "LauncherProjectBadJson",
+        InvalidDataException => "LauncherProjectInvalidData",
+        FileNotFoundException => "LauncherProjectMissingFile",
+        UnauthorizedAccessException => "LauncherProjectNoAccess",
+        _ => null
+    };
+
+    /// <summary>Keep full diagnostics in the existing editor log/status; simplify only the visible launcher notice.</summary>
+    private void ReportLauncherProjectError(string operation, Exception error)
+    {
+        ReportError(operation, error);
+        if (WelcomePanel.IsVisible && LauncherProjectErrorKey(error) is { } key)
+            WelcomeStatusText.Text = $"{EditorLocalization.Translate(operation)}. {EditorLocalization.Get(key)}";
     }
 
     /// <summary>

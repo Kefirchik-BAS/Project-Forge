@@ -50,6 +50,13 @@ public partial class MainWindow
             ProjectNameInput.Text = "Каталог-шаблон-тест";
             await Until(() => !WelcomeStatusArea.IsVisible && WelcomeStatusText.Text == "", "Editing the project name left a stale notice.");
 
+            if (LauncherProjectErrorKey(new System.Text.Json.JsonException()) != "LauncherProjectBadJson" ||
+                LauncherProjectErrorKey(new InvalidDataException()) != "LauncherProjectInvalidData" ||
+                LauncherProjectErrorKey(new FileNotFoundException()) != "LauncherProjectMissingFile" ||
+                LauncherProjectErrorKey(new UnauthorizedAccessException()) != "LauncherProjectNoAccess" ||
+                LauncherProjectErrorKey(new InvalidOperationException()) is not null)
+                throw new Exception("Launcher project error summaries did not keep known and unknown failures distinct.");
+
             var invalidProject = Directory.CreateTempSubdirectory("ForgeLauncherOpen-");
             try
             {
@@ -60,20 +67,32 @@ public partial class MainWindow
                 _recentProjectItems.Add(brokenRecent); RecentProjectsList.SelectedItem = brokenRecent;
                 await OpenRecentProjectAsync();
                 await Until(() => WelcomeStatusArea.IsVisible &&
-                    WelcomeStatusText.Text?.Contains(EditorLocalization.Get("CouldNotOpenRecent")) == true,
-                    "Failed recent open was reported only in the hidden editor.");
-                if (_currentProject is not null || !File.ReadAllBytes(manifest).SequenceEqual(invalidBytes))
-                    throw new Exception("Failed recent open changed the project.");
+                    WelcomeStatusText.Text == $"{EditorLocalization.Get("CouldNotOpenRecent")}. {EditorLocalization.Get("LauncherProjectBadJson")}",
+                    "Failed recent open did not show a friendly localized launcher error.");
+                if (_currentProject is not null || !File.ReadAllBytes(manifest).SequenceEqual(invalidBytes) ||
+                    StatusText.Text == WelcomeStatusText.Text || !OutputTextBox.Text!.Contains(StatusText.Text!, StringComparison.Ordinal))
+                    throw new Exception("Failed recent open changed the project or discarded technical diagnostics.");
                 await Until(() => WelcomeStatusArea.Bounds.Height > 0 && WelcomeStatusText.Bounds.Height > 0 &&
                     WelcomeStatusArea.TranslatePoint(default, this) is { } point && point.Y >= 0 &&
                     point.Y + WelcomeStatusArea.Bounds.Height <= Bounds.Height + .5, "Launcher notice did not lay out visibly.");
                 await Task.Delay(150);
                 CaptureTestWindow(this, "launcher-project-open-error");
+                EditorLocalization.Apply("en");
+                _recentProjectItems.Add(brokenRecent); RecentProjectsList.SelectedItem = brokenRecent;
+                await OpenRecentProjectAsync();
+                await Until(() => WelcomeStatusArea.IsVisible &&
+                    WelcomeStatusText.Text == $"{EditorLocalization.Get("CouldNotOpenRecent")}. {EditorLocalization.Get("LauncherProjectBadJson")}",
+                    "Failed recent open did not show the English summary.");
+                if (StatusText.Text == WelcomeStatusText.Text || !File.ReadAllBytes(manifest).SequenceEqual(invalidBytes))
+                    throw new Exception("English error discarded technical diagnostics or changed the project.");
+                await Task.Delay(150);
+                CaptureTestWindow(this, "launcher-project-open-error-en");
             }
             finally
             {
                 invalidProject.Delete(true);
                 RefreshRecentProjects();
+                EditorLocalization.Apply("ru");
             }
             EditorLocalization.Apply("en");
             ProjectNameInput.Text = "";
