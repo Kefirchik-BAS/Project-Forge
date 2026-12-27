@@ -2741,9 +2741,91 @@ public partial class MainWindow
             timeline.Close();preview.RecordTriggerTimeline([new(zone.Id,true)],0,21,1);
             button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(60);
             timeline=preview.OwnedWindows.OfType<RuntimeTriggerTimelineWindow>().Single(w=>w.IsVisible);
-            if(timeline.GetVisualDescendants().OfType<ListBox>().Single(x=>x.Name=="TriggerTimelineRows").Items.Count!=0)
-                throw new Exception("Closed history continued recording");
+            var reopenedRows=timeline.GetVisualDescendants().OfType<ListBox>().Single(x=>x.Name=="TriggerTimelineRows");
+            if(reopenedRows.Items.Count!=0)throw new Exception("Closed history continued recording");
+            timeline.Record([new(zone.Id,true)],0,22,1,refreshImmediately:false);
+            if(reopenedRows.Items.Count!=0)throw new Exception("Live timeline rebuilt rows immediately");
+            for(int i=0;i<20&&reopenedRows.Items.Count==0;i++)await Task.Delay(50);
+            if(reopenedRows.Items.Count!=1)throw new Exception("Live timeline did not publish bounded refresh");
         }finally{if(timeline?.IsVisible==true)timeline.Close();StopRuntime();}
+    }
+
+    /// <summary>Compact graph timeline tracks real dispatches and faults independently of the full debugger.</summary>
+    private async Task VerifyGraphTimelineAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateAsync(root.FullName,"Graph timeline");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        var draft=SceneGraphDraft.Create("Timer timeline",[]);
+        var count=draft.AddVariable("Counter",0);
+        var end=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.End).Id;
+        var timer=draft.AddNode(GraphNodeTypes.Timer,0,250);draft.SetProperties(timer,"",null,1,repeat:true);
+        var add=draft.AddNode(GraphNodeTypes.AddInt,320,250);draft.SetProperties(add,"",count,1);
+        draft.Connect(timer,"out",add);draft.Connect(add,"out",end);
+        foreach(var type in new[]{GraphNodeTypes.KeyDown,GraphNodeTypes.KeyUp})
+        {
+            var key=draft.AddNode(type,0,550);draft.SetProperties(key,"A",null,0);draft.Connect(key,"out",end);
+        }
+        var graph=await ProjectService.SaveSceneGraphAsync(project,scene,draft.Document,null);
+        await ShowProjectAsync(project);StartRuntimeLevel(scene,[scene],null,new(){[scene.SceneId]=graph});
+        var runtime=_runtimeService??throw new Exception("F5 missing");
+        var preview=_runtimePreview??throw new Exception("F5 window missing");
+        OnPauseRuntimeClick(null,new RoutedEventArgs());
+        RuntimeTriggerTimelineWindow? timeline=null;
+        try
+        {
+            if(runtime.GraphTimelineEnabled||runtime.LogicHistoryEnabled)throw new Exception("Timeline recording before open");
+            var button=preview.GetVisualDescendants().OfType<Button>().Single(x=>x.Name=="TriggerTimeline");
+            async Task<RuntimeTriggerTimelineWindow> Open()
+            {
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(60);
+                return preview.OwnedWindows.OfType<RuntimeTriggerTimelineWindow>().Single(w=>w.IsVisible);
+            }
+            timeline=await Open();
+            T Find<T>(string name) where T:Control=>timeline.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+            var rows=Find<ListBox>("TriggerTimelineRows");var kind=Find<ComboBox>("TriggerTimelineKind");
+            var detail=Find<TextBlock>("TriggerTimelineDetail");var search=Find<TextBox>("TriggerTimelineSearch");
+            if(!runtime.GraphTimelineEnabled||runtime.LogicHistoryEnabled||rows.Items.Count!=0)
+                throw new Exception("Compact timeline should not enable full history or fabricate past events");
+            OnStepRuntimeClick(null,new RoutedEventArgs());
+            if(rows.Items.Count!=1||runtime.InspectLogicHistory().Length!=0||
+                runtime.InspectLogic()!.Variables.Single(v=>v.Id==count).Value!=1)
+                throw new Exception("Actual timer dispatch absent or execution changed");
+            kind.SelectedIndex=1;await Task.Delay(60);if(rows.Items.Count!=0)throw new Exception("Trigger-only filter retained graph");
+            kind.SelectedIndex=2;await Task.Delay(60);if(rows.Items.Count!=1)throw new Exception("Graph-only filter");
+            rows.SelectedIndex=0;await Task.Delay(60);
+            if(detail.Text?.Contains(end.ToString("D"))!=true||detail.Text?.Contains(EditorLocalization.Get("GraphTimer"))!=true)
+                throw new Exception("Recorded node and event details absent");
+            search.Text=end.ToString("D");await Task.Delay(60);if(rows.Items.Count!=1)throw new Exception("Graph node UUID search");
+            search.Text="";await Task.Delay(60);
+            runtime.SetLogicHistoryEnabled(true);
+            runtime.SetPreviewFocus(true);runtime.SetGraphKey("A",true);runtime.SetGraphKey("A",false);
+            OnStepRuntimeClick(null,new RoutedEventArgs());
+            if(runtime.InspectLogicHistory().Length!=3||rows.Items.Count!=4||
+                rows.Items.Cast<object>().Take(3).Select(x=>x.ToString()).Any(x=>!x!.Contains(EditorLocalization.Format("TriggerTimelineGraphRow",0,2,"",0).Split('·')[1].Trim())))
+                throw new Exception("Graph timeline and debugger were not independent or same-tick dispatches lost");
+            rows.SelectedIndex=0;await Task.Delay(60);CaptureTestWindow(timeline,"runtime-graph-timeline");
+            timeline.Close();if(runtime.GraphTimelineEnabled||!runtime.LogicHistoryEnabled)throw new Exception("Closing compact timeline changed full debugger");
+            OnStepRuntimeClick(null,new RoutedEventArgs());if(runtime.InspectLogicHistory().Length!=4)throw new Exception("Full history stopped");
+            timeline=await Open();rows=Find<ListBox>("TriggerTimelineRows");
+            if(rows.Items.Count!=0)throw new Exception("Closed timeline buffered history");
+            for(int i=0;i<130;i++)runtime.Step();
+            preview.RecordTriggerTimeline([],0,runtime.CompletedFixedTicks,0);
+            if(rows.Items.Count!=128||Find<TextBlock>("TriggerTimelineCount").Text!=EditorLocalization.Format("TriggerTimelineCount",128,128,0,2))
+                throw new Exception("Graph pending overflow not counted separately");
+            Find<Button>("TriggerTimelineClear").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(rows.Items.Count!=0||runtime.InspectLogicHistory().Length!=32)throw new Exception("Clearing compact history changed debugger");
+            runtime.SetPreviewFocus(true);
+            for(int i=0;i<65;i++){runtime.SetGraphKey("A",true);runtime.SetGraphKey("A",false);}
+            OnStepRuntimeClick(null,new RoutedEventArgs());
+            if(rows.Items.Count!=1)throw new Exception("Graph fault not recorded exactly once");
+            rows.SelectedIndex=0;await Task.Delay(60);
+            if(Find<TextBlock>("TriggerTimelineDetail").Text?.Contains("GRAPH_INPUT_OVERFLOW")!=true||
+                Find<TextBlock>("TriggerTimelineDetail").Text?.Contains(end.ToString("D"))==true)
+                throw new Exception("Fault was attributed to previous successful node");
+            OnStepRuntimeClick(null,new RoutedEventArgs());if(rows.Items.Count!=1)throw new Exception("Stopped graph kept recording");
+            if((await ProjectService.ReadSceneGraphSourceAsync(project,scene))?.Digest!=graph.Digest)throw new Exception("Timeline changed graph source");
+        }
+        finally{if(timeline?.IsVisible==true)timeline.Close();StopRuntime();}
     }
 
     /// <summary>Portal repair has an explicit, stale-safe preview and changes only the diagnosed target in one undo step.</summary>
@@ -9035,6 +9117,7 @@ public partial class MainWindow
         await VerifyInspectionGraphNavigationAsync(root);
         await VerifyInspectionPortalRepairAsync(root);
         await VerifyTriggerTimelineAsync(root);
+        await VerifyGraphTimelineAsync(root);
         await VerifyLocalAiAsync(root);
         await VerifyPlayerSpeedGraphAsync(root);
         await VerifyImpulseGraphAsync(root);

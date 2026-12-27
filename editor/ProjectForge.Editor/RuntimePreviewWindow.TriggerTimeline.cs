@@ -23,17 +23,25 @@ internal sealed partial class RuntimePreviewWindow
         if (_triggerTimeline is { } existing) { existing.Activate(); return; }
         var window = new RuntimeTriggerTimelineWindow(_triggerNames);
         _triggerTimeline = window;
-        window.Closed += (_, _) => { if (ReferenceEquals(_triggerTimeline, window)) _triggerTimeline = null; };
+        _runtimeService.SetGraphTimelineEnabled(true);
+        window.Closed += (_, _) =>
+        {
+            if (!ReferenceEquals(_triggerTimeline, window)) return;
+            _runtimeService.SetGraphTimelineEnabled(false);
+            _triggerTimeline = null;
+        };
         window.Show(this);
     }
 
     /// <summary>Observe the editor's existing event drain, without consuming or changing gameplay events.</summary>
     internal void RecordTriggerTimeline(PreviewTriggerEvent[] events, int dropped, long endTick, uint steps)
     {
-        if (!_gameMode && _triggerTimeline is { } window && (events.Length != 0 || dropped != 0))
-            window.Record(events, dropped, endTick, steps);
+        if (_gameMode || _triggerTimeline is not { } window) return;
+        var (graphs, graphDropped) = _runtimeService.DrainGraphTimeline();
+        if (events.Length != 0 || dropped != 0 || graphs.Length != 0 || graphDropped != 0)
+            window.Record(events, dropped, endTick, steps, graphs, graphDropped, refreshImmediately: _paused || _runtimeService.GameEnded);
     }
 
     /// <summary>Discard recorded events when the preview World closes.</summary>
-    private void CloseTriggerTimeline() { _triggerTimeline?.Close(); _triggerTimeline = null; _triggerNames = null; }
+    private void CloseTriggerTimeline() { _triggerTimeline?.Close(); _runtimeService.SetGraphTimelineEnabled(false); _triggerTimeline = null; _triggerNames = null; }
 }

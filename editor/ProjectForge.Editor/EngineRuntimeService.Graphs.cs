@@ -602,6 +602,7 @@ internal sealed partial class EngineRuntimeService : IGraphTileRouteReader, IGra
         if (result.Trace.Length != 0)
         {
             RecordLogicHistory();
+            RecordGraphTimeline(result);
             ObserveLogicBreakpoint(result.Trace);
         }
     }
@@ -751,6 +752,7 @@ internal sealed partial class EngineRuntimeService : IGraphTileRouteReader, IGra
         ClearGraphInput();
         LogicRevision++;
         RecordLogicHistory();
+        RecordGraphTimelineFault(error);
         Console.Error.WriteLine(error);
     }
 }
