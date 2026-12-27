@@ -99,7 +99,7 @@ internal sealed class MaterialLibraryWindow : Window
             right.Children.Add(new TextBlock { Text = T(key), FontSize = 12 });
             right.Children.Add(control);
         }
-        Field("MaterialName", _name); Field("MaterialTint", _tint);
+        Field("MaterialName", _name); Field("MaterialTint", ForgeColorPicker.Row(this, _tint));
         Field("MaterialOpacity", _opacity);
         _blend.ItemsSource = new[] { T("MaterialNormal"), T("MaterialAdditive") };
         Field("MaterialBlend", _blend); Field("MaterialPreview", _swatch);

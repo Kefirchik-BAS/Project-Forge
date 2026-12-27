@@ -73,6 +73,8 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        SpriteTintInputChip.Content = ForgeColorPicker.Swatch(this, SpriteTintInput);
+        LightColorInputChip.Content = ForgeColorPicker.Swatch(this, LightColorInput);
         AddHandler(KeyDownEvent, OnSelectionNavigationKeyDown, RoutingStrategies.Tunnel);
         RefreshWorkspaceShortcutLabels();
         Opened += (_, _) => { RefreshInspectorHints(); RefreshEditorHints(); };
