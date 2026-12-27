@@ -23,6 +23,10 @@ internal sealed class MaterialLibraryWindow : Window
     }
 
     private readonly List<ForgeMaterial> _materials;
+    private readonly HashSet<Guid> _knownMaterialIds;
+    private readonly Func<Task<AssetAuditEntry[]>>? _inspectReferences;
+    private readonly Button _references = new() { Name = "MaterialLibraryReferences", IsEnabled = false };
+    private bool _referenceScan;
     private readonly ListBox _list = new() { Name = "MaterialLibraryList", MinHeight = 140 };
     private readonly TextBox _search = new() { Name = "MaterialLibrarySearch" };
     private readonly TextBox _name = new() { Name = "MaterialLibraryName", MaxLength = 80 };
@@ -58,10 +62,12 @@ internal sealed class MaterialLibraryWindow : Window
     private bool _loading;
 
     /// <summary>Build a local draft; no project data is written until the dialog is accepted.</summary>
-    internal MaterialLibraryWindow(ForgeMaterial[] materials, bool canAssign, Guid? current, Guid? selected = null, bool canApplyPhysics = false, ProjectAudioAsset[]? audioAssets = null, string? projectDirectory = null)
+    internal MaterialLibraryWindow(ForgeMaterial[] materials, bool canAssign, Guid? current, Guid? selected = null, bool canApplyPhysics = false, ProjectAudioAsset[]? audioAssets = null, string? projectDirectory = null, Func<Task<AssetAuditEntry[]>>? inspectReferences = null)
     {
         SceneMaterials.Validate(materials);
         _projectDirectory = projectDirectory;
+        _inspectReferences = inspectReferences;
+        _knownMaterialIds = materials.Select(m => m.Id).ToHashSet();
         _soundOptions = new[] { new SoundRow(null, T("MaterialSoundNone")) }
             .Concat((audioAssets ?? []).Where(a => a.Clip is not null && ProjectForge.VisualLogic.GraphCompiler.IsAudioAssetPath(a.RelativePath))
                 .Select(a => new SoundRow(a.RelativePath, System.IO.Path.GetFileName(a.RelativePath))))
@@ -82,7 +88,10 @@ internal sealed class MaterialLibraryWindow : Window
         _add = new Button { Name = "MaterialLibraryAdd", Content = T("MaterialAdd"), HorizontalAlignment = HorizontalAlignment.Stretch };
         _duplicate = new Button { Name = "MaterialLibraryDuplicate", Content = T("MaterialDuplicate"), HorizontalAlignment = HorizontalAlignment.Stretch };
         _add.Click += (_, _) => Add(); _duplicate.Click += (_, _) => Duplicate();
-        var actions = new StackPanel { Spacing = 5, Children = { _add, _duplicate } };
+        _references.Content = T("MaterialReferences");
+        _references.HorizontalAlignment = HorizontalAlignment.Stretch;
+        _references.Click += async (_, _) => await ShowReferencesAsync();
+        var actions = new StackPanel { Spacing = 5, Children = { _add, _duplicate, _references } };
         Grid.SetRow(actions, 4); left.Children.Add(actions); grid.Children.Add(left);
         var right = new StackPanel { Spacing = 6 };
         void Field(string key, Control control)
@@ -186,7 +195,34 @@ internal sealed class MaterialLibraryWindow : Window
             _swatch.Background = null; _physical.IsChecked = false;
             _sound.ItemsSource = _soundOptions; _sound.SelectedIndex = 0; _soundVolume.Value = 100;
         }
-        _loading = false; RefreshPhysicsFields(); RefreshSoundFields(); _status.Text = selected ? "" : T("MaterialSearchEmpty"); Preview();
+        _loading = false; RefreshPhysicsFields(); RefreshSoundFields(); RefreshReferenceButton(); _status.Text = selected ? "" : T("MaterialSearchEmpty"); Preview();
+    }
+
+    /// <summary>Reference lookup is available only for previously saved material identities, not new private drafts.</summary>
+    private bool CanInspectReferences() => !_closed && _inspectReferences is not null && _index >= 0 &&
+        _knownMaterialIds.Contains(_materials[_index].Id);
+
+    private void RefreshReferenceButton() => _references.IsEnabled = !_referenceScan && CanInspectReferences();
+
+    /// <summary>Read the current project audit on demand; keep unsaved material fields intact and ignore a stale selection.</summary>
+    private async Task ShowReferencesAsync()
+    {
+        if (_referenceScan || !CanInspectReferences() || _inspectReferences is null) return;
+        Guid id = _materials[_index].Id;
+        _referenceScan = true; RefreshReferenceButton(); StopSoundPreview();
+        try
+        {
+            var entries = await _inspectReferences();
+            if (_closed || _index < 0 || _materials[_index].Id != id) return;
+            await new AssetAuditWindow(entries, AssetAuditKind.Material, id.ToString("D")).ShowDialog(this);
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or
+            System.Text.Json.JsonException or InvalidOperationException)
+        {
+            if (!_closed && _index >= 0 && _materials[_index].Id == id)
+                _status.Text = T("MaterialAudit") + " " + error.Message;
+        }
+        finally { _referenceScan = false; RefreshReferenceButton(); }
     }
 
     /// <summary>Expose physics fields only when explicitly enabled for a valid draft, independently from visual assignment.</summary>
