@@ -426,6 +426,8 @@ public partial class MainWindow
         await VerifySceneArchiveAsync(updated, reloaded);
         await VerifyGraphTransformAsync(updated, reloaded);
         await VerifyGraphDecorTemplateAsync(root);
+        await VerifyTileRoutePreviewAsync(root);
+        await VerifyTileNavigationSdkAsync(root);
         await VerifyTileMazeExampleAsync(root);
         await VerifyParticleExampleAsync(root);
         await VerifyGardenExampleAsync(root);
