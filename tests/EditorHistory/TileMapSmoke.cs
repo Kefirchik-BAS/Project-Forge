@@ -793,6 +793,140 @@ public partial class MainWindow
         return Task.CompletedTask;
     }
 
+    /// <summary>Author a tile-following decoration, round-trip it through persistence and run actual fixed ticks.</summary>
+    private async Task VerifyTileRouteDecorationAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateAsync(root.FullName,"Tile route decoration");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        const string tile="Assets/Sprites/decoration-wall.png";
+        Directory.CreateDirectory(Path.Combine(directory,"Assets","Sprites"));
+        using(var image=new SKBitmap(4,4)){image.Erase(SKColors.Gray);using var png=image.Encode(SKEncodedImageFormat.Png,100);using var file=File.Create(Path.Combine(directory,tile));png.SaveTo(file);}
+        var map=new SceneTileMap(32,Enumerable.Range(-2,5).Where(y=>y!=-1).Select(y=>new TileCell(0,y,tile,true,2)));
+        ForgeSceneEntity Create(string name)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name,Enabled=true},
+            new ForgeTransform2D(-32,0,15,1,1));
+        var oneWay=Create("One way");var repeat=Create("Round trip");var blocked=Create("Blocked goal");var sealedRoute=Create("No padding");
+        var settings=new SceneDecorBehaviour("tile_route",120,0,1,0,2,false);
+        repeat=(settings with{RoundTrip=true}).Write(repeat);
+        blocked=(settings with{TargetCellX=0}).Write(blocked);
+        sealedRoute=(settings with{Padding=0}).Write(sealedRoute);
+        var collider=settings.Write(SceneBox2D.Write(Create("Collider"),new SceneBox2D(10,10)));
+        scene=map.Write(scene with{Entities=[oneWay,repeat,blocked,sealedRoute,collider]});
+        await _projectService.SaveSceneAsync(project,scene);
+        await ShowProjectAsync(project);
+        RefreshHierarchy(oneWay.Id);
+        DecorMode.SelectedIndex=6;
+        DecorMovementSpeed.Text="120";DecorTileRouteX.Text="1";DecorTileRouteY.Text="0";DecorTileRoutePadding.Text="17";
+        OnDecorBehaviourClick(ApplyDecor,new RoutedEventArgs());
+        if(SceneDecorBehaviour.Read(_currentScene!.Entities.Single(e=>e.Id==oneWay.Id)).HasValue)throw new Exception("Invalid tile route padding accepted");
+        DecorTileRoutePadding.Text="2";DecorTileRouteRoundTrip.IsChecked=false;
+        OnDecorBehaviourClick(ApplyDecor,new RoutedEventArgs());
+        var authored=_currentScene!.Entities.Single(e=>e.Id==oneWay.Id);
+        if(SceneDecorBehaviour.Read(authored)!=settings||!DecorTileRouteFields.IsVisible||!DecorMovementSpeed.IsVisible||DecorRadius.IsVisible||
+            DecorStatus.Text!=EditorLocalization.Get("DecorTileRouteReady")||authored.Components.Single(c=>c.TypeId==SceneDecorBehaviour.TypeId).SchemaVersion!=5)
+            throw new Exception("Tile route authoring");
+        MoveHistory(false);
+        if(SceneDecorBehaviour.Read(_currentScene!.Entities.Single(e=>e.Id==oneWay.Id)).HasValue)throw new Exception("Tile route undo");
+        MoveHistory(true);
+        await _projectService.SaveSceneAsync(project,_currentScene!);
+        var loaded=await _projectService.LoadMainSceneAsync(project);
+        if(SceneDecorBehaviour.Read(loaded.Entities.Single(e=>e.Id==oneWay.Id))!=settings)throw new Exception("Tile route persistence");
+        var prefab=await _projectService.CreatePrefabAsync(project,"Route decoration",authored);
+        var instance=await _projectService.InstantiatePrefabAsync(project,prefab);
+        if(SceneDecorBehaviour.Read(instance)!=settings||instance.Id==oneWay.Id)throw new Exception("Tile route prefab");
+        RefreshHierarchy(blocked.Id);
+        if(DecorStatus.Text!=EditorLocalization.Get("DecorTileRouteNoPath"))throw new Exception("Blocked route authoring status");
+        RefreshHierarchy(collider.Id);
+        if(ApplyDecor.IsEnabled||DecorTileRouteFields.IsEnabled)throw new Exception("Collider route guard");
+
+        using(var world=EngineRuntimeService.StartScene(directory,loaded.Entities,null,1,"WASD",tileMap:map))
+        {
+            world.SetPaused(true);
+            if(world.BehaviourCount!=4)throw new Exception("Tile route lifecycle");
+            bool reached=false,returned=false;
+            var previous=new ForgeTransform2D(-32,0,15,1,1);
+            for(int tick=0;tick<155;tick++)
+            {
+                world.Step();
+                var poses=world.CaptureSnapshot().ToDictionary(e=>e.Id,e=>e.Transform);
+                var a=poses[oneWay.Id];var b=poses[repeat.Id];
+                foreach(var pose in new[]{a,b})
+                    if(map.IsSolidCell((int)Math.Floor(pose.PositionX/32+.5),(int)Math.Floor(pose.PositionY/32+.5))||
+                        Math.Abs(pose.RotationDegrees-15)>.001||pose.ScaleX!=1||pose.ScaleY!=1)throw new Exception("Route entered a blocked cell or changed rotation/scale");
+                double distance=Math.Sqrt(Math.Pow(a.PositionX-previous.PositionX,2)+Math.Pow(a.PositionY-previous.PositionY,2));
+                if(distance>2.001)throw new Exception("Route exceeded fixed-tick movement limit");
+                previous=a;
+                if(Math.Abs(b.PositionX-32)<.001&&Math.Abs(b.PositionY)<.001)reached=true;
+                if(reached&&Math.Abs(b.PositionX+32)<.001&&Math.Abs(b.PositionY)<.001)returned=true;
+                foreach(var id in new[]{blocked.Id,sealedRoute.Id})
+                    if(poses[id].PositionX!=-32||poses[id].PositionY!=0)throw new Exception("Unavailable route moved");
+            }
+            if(Math.Abs(previous.PositionX-32)>.001||Math.Abs(previous.PositionY)>.001||!returned||
+                !world.TileMap.Cells.SequenceEqual(map.Cells)||world.DrainBehaviourDiagnostics().Length!=0)
+                throw new Exception("One-way/round-trip completion");
+        }
+    }
+
+    /// <summary>F10 exposes actual confirmed route progress and distinct completed misses without stepping the world.</summary>
+    private async Task VerifyTileRouteDiagnosticsAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateAsync(root.FullName,"Tile route diagnostics");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        const string tile="Assets/Sprites/diagnostic-wall.png";
+        Directory.CreateDirectory(Path.Combine(directory,"Assets","Sprites"));
+        using(var image=new SKBitmap(4,4)){image.Erase(SKColors.Gray);using var png=image.Encode(SKEncodedImageFormat.Png,100);using var file=File.Create(Path.Combine(directory,tile));png.SaveTo(file);}
+        var map=new SceneTileMap(32,[new TileCell(0,1,tile,true,2)]);
+        ForgeSceneEntity Create(string name,SceneDecorBehaviour behaviour)=>behaviour.Write(ForgeSceneTransform2D.Write(
+            new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name,Enabled=true},new ForgeTransform2D(0,0,0,1,1)));
+        var oneWay=Create("One way",new("tile_route",120,0,1,0,0,false));
+        var repeat=Create("Return",new("tile_route",120,0,1,0,0,true));
+        var blocked=Create("Blocked",new("tile_route",120,0,0,1,0,false));
+        scene=map.Write(scene with{Entities=[oneWay,repeat,blocked]});
+        await _projectService.SaveSceneAsync(project,scene);
+        byte[] source=File.ReadAllBytes(scene.SceneFilePath);
+        using var world=EngineRuntimeService.StartScene(directory,scene.Entities,null,1,"WASD",tileMap:map);
+        var preview=new RuntimePreviewWindow(directory,world,SceneCamera.Default);
+        try
+        {
+            world.SetPaused(true);preview.SetPlaybackState(true);preview.Render(world.CaptureSnapshot());
+            if(preview.ScriptInspection is not null)throw new Exception("Route inspector opened by default");
+            world.Step();preview.Render(world.CaptureSnapshot());
+            preview.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.F10});
+            string report=preview.ScriptInspection??throw new Exception("Route script inspector unavailable");
+            if(!report.Contains(EditorLocalization.Get("ScriptRouteMoving"))||!report.Contains(EditorLocalization.Get("ScriptRouteBlockedGoal"))||
+                !report.Contains(EditorLocalization.Format("ScriptRouteProgress",1,2,EditorLocalization.Get("ScriptRouteOutbound")))||
+                !report.Contains(EditorLocalization.Format("ScriptRouteNext",1,0)))throw new Exception("Route inspector progress/miss");
+            var snapshot=world.InspectBehaviours().Single(b=>b.Entity.Value==oneWay.Id).Route;
+            if(snapshot is not {Reached:1,Count:2,NextCell:{X:1,Y:0}})throw new Exception("Route snapshot cursor");
+            for(int i=1;i<17;i++)world.Step();
+            preview.Render(world.CaptureSnapshot());
+            report=preview.ScriptInspection??"";
+            if(!report.Contains(EditorLocalization.Get("ScriptRouteArrived"))||
+                !report.Contains(EditorLocalization.Format("ScriptRouteProgress",2,2,EditorLocalization.Get("ScriptRouteOutbound")))||
+                !report.Contains(EditorLocalization.Format("ScriptRouteProgress",0,2,EditorLocalization.Get("ScriptRouteReturning"))))
+                throw new Exception("Route inspector manual step/return");
+            preview.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.F10});
+            if(preview.ScriptInspection is not null)throw new Exception("Route inspector hide");
+            world.Step();preview.Render(world.CaptureSnapshot());
+            preview.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.F10});
+            report=preview.ScriptInspection??"";
+            if(!report.Contains(EditorLocalization.Format("ScriptRouteProgress",1,2,EditorLocalization.Get("ScriptRouteReturning")))||
+                !report.Contains(EditorLocalization.Format("ScriptRouteNext",0,0))||
+                !source.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)))throw new Exception("Route inspector reopen/immutability");
+        }
+        finally{preview.Close();}
+        world.Dispose();
+        var game=RuntimePreviewWindow.OpenGame(project.ProjectFilePath,Path.Combine(root.FullName,"Tile route saves"));
+        try
+        {
+            game.Render([]);
+            game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.F10});
+            if(game.ScriptInspection is not null)throw new Exception("Standalone exposed route diagnostics");
+        }
+        finally{game.Close();}
+    }
+
     /// <summary>Author a route condition, exercise the editor inspector and scene-copy identity remapping, and read moving endpoints in a real world.</summary>
     private async Task VerifyTileNavigationGraphAsync(DirectoryInfo root)
     {
