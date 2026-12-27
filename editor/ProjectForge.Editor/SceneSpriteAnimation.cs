@@ -9,8 +9,16 @@ internal readonly record struct SpriteFrameReference(string Path,TileSourceRect?
     internal string Label=>System.IO.Path.GetFileName(Path)+(Region is {} r?$" [{r.X},{r.Y} {r.Width}×{r.Height}]":"");
 }
 
+/// <summary>Stable authored marker identity; display names may repeat on different frames.</summary>
+internal sealed record AnimationFrameMarker(Guid Id, string Name)
+{
+    internal const int MaxName = 48;
+    internal static bool ValidName(string? name) => name is { Length: > 0 and <= MaxName } &&
+        name == name.Trim() && !name.Any(char.IsControl);
+}
+
 /// <summary>Versioned, bounded sequence of project-local sprite frames at an integer playback rate.</summary>
-internal sealed record SceneSpriteAnimation(string[] Frames, int FramesPerSecond, bool Loop, bool MotionOnly = false, bool PingPong = false, bool Reverse = false, TileSourceRect?[]? Regions=null, int[]? Holds=null)
+internal sealed record SceneSpriteAnimation(string[] Frames, int FramesPerSecond, bool Loop, bool MotionOnly = false, bool PingPong = false, bool Reverse = false, TileSourceRect?[]? Regions=null, int[]? Holds=null, AnimationFrameMarker?[]? Markers=null)
 {
     internal const string TypeId = "forge.sprite_animation2d";
     internal const int MaxFrames = 256;
@@ -74,20 +82,29 @@ internal sealed record SceneSpriteAnimation(string[] Frames, int FramesPerSecond
         if (Frames.Length is < 1 or > MaxFrames || FramesPerSecond is < 1 or > 60 ||
             Frames.Any(path => !IsFramePath(path)) ||
             (Regions is not null&&(Regions.Length!=Frames.Length||Regions.Any(r=>r is {IsValid:false}))) ||
-            (Holds is not null && (Holds.Length != Frames.Length || Holds.Any(h => h is < 1 or > MaxHold))))
+            (Holds is not null && (Holds.Length != Frames.Length || Holds.Any(h => h is < 1 or > MaxHold))) ||
+            (Markers is not null && (Markers.Length != Frames.Length ||
+                Markers.OfType<AnimationFrameMarker>().Any(m => m.Id == Guid.Empty || !AnimationFrameMarker.ValidName(m.Name)) ||
+                Markers.OfType<AnimationFrameMarker>().Select(m => m.Id).Distinct().Count() != Markers.Count(m => m is not null))))
             throw new InvalidDataException("Invalid 2D animation frames or frame rate.");
     }
 
     /// <summary>Compare authored values and exact frame identities, independent of array reference or null-region storage.</summary>
     internal bool SameAuthoredClip(SceneSpriteAnimation other) =>
         FramesPerSecond == other.FramesPerSecond && Loop == other.Loop && MotionOnly == other.MotionOnly &&
-        PingPong == other.PingPong && Reverse == other.Reverse && VisualFrames.SequenceEqual(other.VisualFrames) && HoldValues().SequenceEqual(other.HoldValues());
+        PingPong == other.PingPong && Reverse == other.Reverse && VisualFrames.SequenceEqual(other.VisualFrames) && HoldValues().SequenceEqual(other.HoldValues()) && MarkerValues().SequenceEqual(other.MarkerValues());
 
     /// <summary>Duration in nominal frame intervals at clip FPS; legacy clips have one interval per frame.</summary>
     internal int HoldAt(int index) => Holds?[index] ?? 1;
     internal int[] HoldValues() => Holds?.ToArray() ?? Enumerable.Repeat(1, Frames.Length).ToArray();
     internal bool HasCustomHolds => Holds?.Any(h => h != 1) == true;
     internal static int[]? NormalizeHolds(int[] holds) => holds.Any(h => h != 1) ? holds : null;
+
+    /// <summary>Marker lookup is by authored index; identity follows this frame through reordering.</summary>
+    internal AnimationFrameMarker? MarkerAt(int index) => Markers?[index];
+    internal AnimationFrameMarker?[] MarkerValues() => Markers?.ToArray() ?? new AnimationFrameMarker?[Frames.Length];
+    internal bool HasMarkers => Markers?.Any(marker => marker is not null) == true;
+    internal static AnimationFrameMarker?[]? NormalizeMarkers(AnimationFrameMarker?[] markers) => markers.Any(m => m is not null) ? markers : null;
 
     /// <summary>Access exact frame identity without manufacturing derived filenames.</summary>
     internal SpriteFrameReference FrameAt(int index)=>new(Frames[index],Regions?[index]);
@@ -105,12 +122,12 @@ internal sealed record SceneSpriteAnimation(string[] Frames, int FramesPerSecond
     internal ForgeSceneEntity Write(ForgeSceneEntity entity)
     {
         Validate();
-        if (entity.Components.Any(item => item.TypeId == TypeId && item.SchemaVersion is 4 or 5 or 6 or 7 or 8))
+        if (entity.Components.Any(item => item.TypeId == TypeId && item.SchemaVersion is 4 or 5 or 6 or 7 or 8 or 9))
         {
             var library = SceneAnimationLibrary.Read(entity)!;
             return library.Replace(library.DefaultId, this).Write(entity);
         }
-        if(HasRegions || HasCustomHolds)
+        if(HasRegions || HasCustomHolds || HasMarkers)
             return new SceneAnimationLibrary(SceneAnimationLibrary.LegacyId,
                 [new(SceneAnimationLibrary.LegacyId,"Default",this)]).Write(entity);
         var component = new ForgeSceneComponent
@@ -145,11 +162,13 @@ internal sealed class SpriteAnimationCursor
 {
     private readonly SceneSpriteAnimation clip;
     private readonly long[]? _sequenceStarts;
+    internal bool HasMarkers { get; }
 
     /// <summary>Only variable-duration clips require a bounded prefix table; legacy clips retain constant-time indexing.</summary>
     internal SpriteAnimationCursor(SceneSpriteAnimation clip)
     {
         this.clip = clip;
+        HasMarkers = clip.HasMarkers;
         if (!clip.HasCustomHolds) return;
         _sequenceStarts = new long[SequenceLength + 1];
         for (int i = 0; i < SequenceLength; i++)
@@ -164,6 +183,7 @@ internal sealed class SpriteAnimationCursor
     private long _phase;
     private bool _paused;
     private bool _finished;
+    private bool _initialMarkerPending = true;
     /// <summary>True only after the entire one-shot duration has elapsed, including the final hold.</summary>
     internal bool Finished => _finished;
     /// <summary>Zero-based playback position, independent of repeated image paths or the authored order.</summary>
@@ -202,6 +222,7 @@ internal sealed class SpriteAnimationCursor
         _ = FrameIndexAt(sequenceIndex);
         _phase = StartUnits(sequenceIndex);
         _finished = false;
+        _initialMarkerPending = true;
     }
 
     /// <summary>True after an entire one-shot sequence has elapsed and the final frame is held.</summary>
@@ -214,7 +235,26 @@ internal sealed class SpriteAnimationCursor
     internal void Resume() => _paused = false;
 
     /// <summary>Reset to the selected initial frame and clear the clip pause.</summary>
-    internal void Restart() { _phase = 0; _paused = false; _finished = false; }
+    internal void Restart() { _phase = 0; _paused = false; _finished = false; _initialMarkerPending = true; }
+
+    /// <summary>Observe at most two ordered marker visits in one real fixed tick: initial and crossed boundary.</summary>
+    internal (AnimationFrameMarker? Initial, AnimationFrameMarker? Entered) AdvanceMarked(bool moving)
+    {
+        if (_paused || _finished || (clip.MotionOnly && !moving))
+        {
+            Advance(1, moving);
+            return default;
+        }
+        int previous = SequenceIndex;
+        bool first = _initialMarkerPending;
+        var initial = first ? clip.MarkerAt(CurrentIndex) : null;
+        _initialMarkerPending = false;
+        bool wraps = clip.Loop && _phase + clip.FramesPerSecond >= DurationUnits;
+        Advance(1, moving);
+        // A single-frame clip loops to the same position; one marker per first fixed tick is enough.
+        bool entered = SequenceIndex != previous || (wraps && !(first && SequenceLength == 1));
+        return (initial, entered ? clip.MarkerAt(CurrentIndex) : null);
+    }
 
     /// <summary>Moves only on actual fixed simulation steps, wrapping or holding the final frame.</summary>
     internal void Advance(uint steps, bool moving = false)
@@ -225,6 +265,7 @@ internal sealed class SpriteAnimationCursor
         {
             _phase = 0;
             _finished = false;
+            _initialMarkerPending = true;
             return;
         }
         var next = _phase + (long)steps * clip.FramesPerSecond;
