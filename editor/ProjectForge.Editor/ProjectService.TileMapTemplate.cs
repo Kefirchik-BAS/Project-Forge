@@ -1,4 +1,5 @@
 using ProjectForge.GameUI;
+using ProjectForge.VisualLogic;
 using SkiaSharp;
 
 namespace ProjectForge.Editor;
@@ -41,13 +42,40 @@ public sealed partial class ProjectService
         scene=new SceneTileMap(48,cells).Write(new ScenePlayer(robot.Id,180).Write(
             new SceneCamera(null,.85).Write(scene with { Name=EditorLocalization.Get("TileMazeName"),Entities=[robot,exit] })));
         scene=SceneMovementKeys.Write(scene,"WASD");
+        // A visible, editable navigation example: route length and reachability follow the player, never move it.
+        var draft=SceneGraphDraft.Create(scene.Name,[],sceneEntities:GraphEntities(scene));
+        var start=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
+        var message=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Message).Id;
+        var end=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.End).Id;
+        draft.Remove(message);
+        var lengthVariable=draft.AddVariable(EditorLocalization.Get("TileMazeRouteLength"),-1);
+        var reachableVariable=draft.AddVariable(EditorLocalization.Get("TileMazeReachable"),0);
+        var length=draft.AddNode(GraphNodeTypes.ReadTileRouteLength2D,260,150);
+        draft.SetProperties(length,"",robot.Id,8,otherEntity:exit.Id,secondaryOperandVariable:lengthVariable);
+        var route=draft.AddNode(GraphNodeTypes.BranchTileRoute2D,500,150);
+        draft.SetProperties(route,"",robot.Id,8,otherEntity:exit.Id);
+        var timer=draft.AddNode(GraphNodeTypes.Timer,40,250);
+        draft.SetProperties(timer,"",null,6,repeat:true);
+        var yes=draft.AddNode(GraphNodeTypes.SetInt,740,80);
+        var no=draft.AddNode(GraphNodeTypes.SetInt,740,300);
+        draft.SetProperties(yes,"",reachableVariable,1);draft.SetProperties(no,"",reachableVariable,0);
+        draft.Connect(start,"out",length);draft.Connect(timer,"out",length);draft.Connect(length,"out",route);
+        draft.Connect(route,"true",yes);draft.Connect(route,"false",no);
+        draft.Connect(yes,"out",end);draft.Connect(no,"out",end);draft.Move(end,980,150);
         scene=SceneHud.Write(scene,new HudDocument { Version=1, Texts=[
             new HudText {Id=Guid.NewGuid(),Text=EditorLocalization.Get("TileMazeName"),Anchor=HudAnchor.TopLeft,
                 OffsetX=14,OffsetY=10,Width=420,Height=38,FontSize=22,Color="#E4F6F5"},
+            new HudText {Id=Guid.NewGuid(),Text=EditorLocalization.Get("TileMazeRouteLengthHud"),Anchor=HudAnchor.TopLeft,
+                OffsetX=14,OffsetY=48,Width=420,Height=28,FontSize=18,Color="#85F4DB",
+                Binding=new HudBinding{Source=HudValueSource.GraphInt,VariableId=lengthVariable}},
+            new HudText {Id=Guid.NewGuid(),Text=EditorLocalization.Get("TileMazeReachableHud"),Anchor=HudAnchor.TopLeft,
+                OffsetX=14,OffsetY=77,Width=420,Height=28,FontSize=18,Color="#85F4DB",
+                Binding=new HudBinding{Source=HudValueSource.GraphInt,VariableId=reachableVariable}},
             new HudText {Id=Guid.NewGuid(),Text=EditorLocalization.Get("TileMazeHint"),Anchor=HudAnchor.BottomLeft,
                 OffsetX=14,OffsetY=10,Width=880,Height=40,FontSize=17,Color="#E4F6F5"}
         ]});
         await SaveSceneAsync(project,scene);
+        await SaveSceneGraphAsync(project,scene,draft.Document,null);
         await File.WriteAllTextAsync(Path.Combine(directory,"README.md"),"# "+scene.Name+"\n\n"+EditorLocalization.Get("TileMazeInstructions")+"\n");
     }
 
