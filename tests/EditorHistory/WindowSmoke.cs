@@ -10905,6 +10905,136 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>Find all incoming rigid/spring owners and navigate by UUID without applying any scene edit.</summary>
+    private async Task VerifyIncomingJointConnectionsAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateAsync(root.FullName,"Incoming joint connections");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        ForgeSceneEntity Body(string name, bool dynamic, bool enabled=true) =>
+            SceneBox2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id=Guid.NewGuid(),Name=name,Enabled=enabled },
+                new ForgeTransform2D(0,0,0,1,1)),new SceneBox2D(20,20,Dynamic:dynamic));
+        var target=Body("Anchor",false);
+        var rigid=SceneDistanceJoint2D.Write(Body("Duplicate",true),new SceneDistanceJoint2D(target.Id,Length:125));
+        var spring=SceneDistanceJoint2D.Write(Body("Duplicate",true,false),
+            new SceneDistanceJoint2D(target.Id,AnchorX:1.23456789,Length:150,Spring:true,Hertz:2.5,Damping:.55));
+        var unrelated=Body("Other anchor",false);
+        var unrelatedOwner=SceneDistanceJoint2D.Write(Body("Other owner",true),new SceneDistanceJoint2D(unrelated.Id));
+        scene=scene with { Entities=[target,rigid,spring,unrelated,unrelatedOwner] };
+        await _projectService.SaveSceneAsync(project,scene);
+        scene=await _projectService.LoadMainSceneAsync(project);
+        var incoming=IncomingJointConnection.Capture(scene,target.Id);
+        if(incoming.Length!=2||incoming.Select(row=>row.Owner).ToHashSet().SetEquals([rigid.Id,spring.Id])==false||
+            MechanicOverview.Describe(scene,scene.Entities.Single(e=>e.Id==target.Id)).Length!=1||
+            !incoming.Single(row=>row.Owner==spring.Id).Matches(spring.Id.ToString("N"))||
+            !incoming.Single(row=>row.Owner==rigid.Id).Matches("Duplicate")||
+            !incoming.Single(row=>row.Owner==spring.Id).Matches("пружин")||
+            !incoming.Single(row=>row.Owner==spring.Id).Matches("spring"))
+            throw new Exception("Incoming authored dependencies incorrect");
+        await ShowProjectAsync(project); RefreshHierarchy(target.Id); ResetHistory(); RefreshHierarchy(target.Id);
+        var before=_currentScene;
+        static T Control<T>(Window w,string name) where T:Control=>w.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static async Task Until(Func<bool> done,string error)
+        {for(int i=0;i<150;i++){if(done())return;await Task.Delay(20);}throw new Exception(error);}
+        var task=ShowMechanicsAsync();
+        await Until(()=>OwnedWindows.OfType<MechanicsWindow>().Any(w=>w.IsVisible),"Incoming catalog missing");
+        var catalog=OwnedWindows.OfType<MechanicsWindow>().Single(w=>w.IsVisible);
+        MechanicOverviewWindow? overview=null; JointConnectionsWindow? picker=null;
+        async Task<JointConnectionsWindow> OpenPicker()
+        {
+            Click(Control<Button>(catalog,"MechanicOverview"));
+            await Until(()=>catalog.OwnedWindows.OfType<MechanicOverviewWindow>().Any(w=>w.IsVisible&&
+                w.GetVisualDescendants().OfType<Button>().Any(b=>b.Name=="MechanicOverviewIncomingJoints")),"Incoming overview missing");
+            overview=catalog.OwnedWindows.OfType<MechanicOverviewWindow>().Single(w=>w.IsVisible);
+            var incomingButton=Control<Button>(overview,"MechanicOverviewIncomingJoints");
+            if(!Equals(incomingButton.Content,EditorLocalization.Format("PresetIncomingJointButton",2)))throw new Exception("Wrong incoming count");
+            Click(incomingButton);
+            await Until(()=>catalog.OwnedWindows.OfType<JointConnectionsWindow>().Any(w=>w.IsVisible&&
+                w.GetVisualDescendants().OfType<ListBox>().Any(b=>b.Name=="JointConnectionRows")),"Incoming picker missing");
+            return catalog.OwnedWindows.OfType<JointConnectionsWindow>().Single(w=>w.IsVisible);
+        }
+        try
+        {
+            var preset=MechanicPreset.All.Single(p=>p.Id=="SolidCollider");
+            var list=Control<ListBox>(catalog,"MechanicList");var search=Control<TextBox>(catalog,"MechanicSearch");
+            search.Text=preset.Id; list.SelectedItem=preset;
+            await Until(()=>(list.SelectedItem as MechanicPreset)?.Id==preset.Id,"Solid draft missing");
+            var input=Control<TextBox>(catalog,"MechanicValue");input.Text="77";
+            picker=await OpenPicker();
+            var rows=Control<ListBox>(picker,"JointConnectionRows");var select=Control<Button>(picker,"JointConnectionSelect");
+            var consent=Control<CheckBox>(picker,"JointConnectionDiscardDraft");
+            if(rows.Items.Count!=2||rows.SelectedItem is not null||select.IsEnabled||!consent.IsVisible||consent.IsChecked==true)
+                throw new Exception("Incoming picker implicit selection/consent");
+            var query=Control<TextBox>(picker,"JointConnectionSearch");
+            query.Text="not-a-joint";
+            await Until(()=>rows.Items.Count==0,"Incoming search did not clear");
+            query.Text=spring.Id.ToString("D");
+            await Until(()=>rows.Items.Count==1,"Incoming UUID filter failed");
+            rows.SelectedItem=rows.Items[0];
+            var detail=Control<TextBox>(picker,"JointConnectionDetail");
+            if(detail.Text?.Contains(spring.Id.ToString("D"))!=true||
+                !detail.Text.Contains(EditorLocalization.Get("PresetIncomingJointDisabled"))||select.IsEnabled)
+                throw new Exception("Incoming owner details/dirty guard");
+            Click(select);await Task.Delay(30);
+            if(!picker.IsVisible||!ReferenceEquals(before,_currentScene))throw new Exception("Unconfirmed navigation accepted");
+            CaptureTestWindow(picker,"mechanics-incoming-joints");
+            Click(Control<Button>(picker,"JointConnectionClose"));
+            await Until(()=>!picker.IsVisible,"Incoming picker did not close");
+            if(!catalog.IsVisible||input.Text!="77"||search.Text!=preset.Id||!ReferenceEquals(before,_currentScene)||_history.CanUndo)
+                throw new Exception("Cancelled incoming picker lost draft or changed scene");
+            picker=await OpenPicker();rows=Control<ListBox>(picker,"JointConnectionRows");
+            Control<TextBox>(picker,"JointConnectionSearch").Text=spring.Id.ToString("N");
+            await Until(()=>rows.Items.Count==1,"Incoming UUID filter failed after reopening");
+            rows.SelectedItem=rows.Items[0];Control<CheckBox>(picker,"JointConnectionDiscardDraft").IsChecked=true;
+            select=Control<Button>(picker,"JointConnectionSelect");
+            await Until(()=>select.IsEnabled,"Confirmed owner selection unavailable");
+            SceneHierarchySearch.Text="Anchor";
+            Click(select);
+            await Until(()=>task.IsCompleted,"Incoming selection did not finish");
+            await task;
+            if(_selectedEntityId!=spring.Id||!string.IsNullOrEmpty(SceneHierarchySearch.Text)||
+                !ReferenceEquals(before,_currentScene)||_history.CanUndo)
+                throw new Exception("Incoming navigation did not select exact owner or changed history");
+        }
+        finally
+        {
+            if(picker?.IsVisible==true)picker.Close();
+            if(overview?.IsVisible==true)overview.Close();
+            if(catalog.IsVisible)catalog.Close();
+            await task;
+        }
+        // Locked endpoints may browse; a stale selection must refuse a previously accepted owner.
+        foreach(bool stale in new[] { false, true })
+        {
+            RefreshHierarchy(target.Id); _fixedObjects.Add(target.Id);
+            task=ShowMechanicsAsync();
+            await Until(()=>OwnedWindows.OfType<MechanicsWindow>().Any(w=>w.IsVisible),"Locked incoming catalog missing");
+            catalog=OwnedWindows.OfType<MechanicsWindow>().Single(w=>w.IsVisible);
+            try
+            {
+                picker=await OpenPicker();
+                var rows=Control<ListBox>(picker,"JointConnectionRows");
+                rows.SelectedItem=rows.Items.Cast<IncomingJointConnection>().Single(row=>row.Owner==rigid.Id);
+                var select=Control<Button>(picker,"JointConnectionSelect");
+                if(Control<CheckBox>(picker,"JointConnectionDiscardDraft").IsVisible||!select.IsEnabled)
+                    throw new Exception("Clean locked endpoint navigation blocked");
+                if(stale) RefreshHierarchy(unrelated.Id);
+                Click(select);await Until(()=>task.IsCompleted,"Locked incoming selection did not finish");
+                await task;
+                if(_selectedEntityId!=(stale?unrelated.Id:rigid.Id)||!_fixedObjects.Contains(target.Id)||
+                    !ReferenceEquals(before,_currentScene)||_history.CanUndo)
+                    throw new Exception("Locked/stale incoming navigation changed scene or wrong selection");
+            }
+            finally
+            {
+                if(picker?.IsVisible==true)picker.Close();
+                if(overview?.IsVisible==true)overview.Close();
+                if(catalog.IsVisible)catalog.Close();
+                await task;_fixedObjects.Remove(target.Id);
+            }
+        }
+    }
+
     /// <summary>Author rigid and spring joints from the catalog, with explicit UUID targets and real solver validation.</summary>
     private async Task VerifyJointMechanicCatalogAsync(DirectoryInfo root)
     {
@@ -11469,6 +11599,7 @@ public partial class MainWindow
         await VerifyMechanicCompatibilityFilterAsync(root);
         await VerifyMechanicParticleEditingAsync(root);
         await VerifyJointMechanicCatalogAsync(root);
+        await VerifyIncomingJointConnectionsAsync(root);
         await VerifyDecorBehavioursAsync(root);
         await VerifyDecorExampleAsync(root);
         await VerifySpriteAuditAsync(root);
