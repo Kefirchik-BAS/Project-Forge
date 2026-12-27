@@ -27,13 +27,16 @@ public partial class MainWindow
             var preset = choice.Preset;
             var unavailable = preset.Unavailable(scene, entity, Locked(), Multiple());
             if (unavailable is not null) { SetStatus(EditorLocalization.Get(unavailable)); return; }
+            if (preset.ReplacementWarning(scene, entity) is not null && !choice.ReplacementConfirmed) return;
             var updated = entity;
             var nextScene = scene;
             switch (preset.Kind)
             {
                 case "player":
                     if (choice.Value is < 1 or > 10000 || !double.IsFinite(choice.Value)) throw new ArgumentOutOfRangeException();
-                    nextScene = new ScenePlayer(entity.Id, choice.Value).Write(scene);
+                    var nextPlayer = new ScenePlayer(entity.Id, choice.Value);
+                    if (nextPlayer == ScenePlayer.Read(scene)) return;
+                    nextScene = nextPlayer.Write(scene);
                     break;
                 case "playerbody":
                     updated = SceneBox2D.Write(entity, preset.CreatePlayerCollider(choice.Value, choice.Extra));
@@ -44,15 +47,23 @@ public partial class MainWindow
                     int action = (int)preset.Value;
                     if (action is 4 or 5 && (choice.Value != Math.Truncate(choice.Value) || choice.Value is < 1 or > 100))
                         throw new ArgumentOutOfRangeException();
-                    var box = SceneBox2D.Read(entity) ?? new SceneBox2D(64, 48);
-                    updated = SceneBox2D.Write(entity, box with { IsTrigger = true, Dynamic = false, Platformer = false,
+                    var existingBox = SceneBox2D.Read(entity);
+                    var box = existingBox ?? new SceneBox2D(64, 48);
+                    var nextBox = box with { IsTrigger = true, Dynamic = false, Platformer = false,
                         OneWay = false, TravelX = 0, TravelY = 0, TriggerAction = action,
-                        TriggerAmount = action is 4 or 5 ? (int)choice.Value : 25, TargetScene = null });
+                        TriggerAmount = action is 4 or 5 ? (int)choice.Value : 25, TargetScene = null };
+                    if (existingBox == nextBox)
+                    {
+                        if (preset.Kind == "scripttrigger") SetStatus(EditorLocalization.Get("PresetScriptNext"));
+                        return;
+                    }
+                    updated = SceneBox2D.Write(entity, nextBox);
                     break;
                 case "decor":
                     var behaviour = new SceneDecorBehaviour(preset.DecorMode ?? throw new InvalidOperationException(),
                         choice.Value, choice.Extra);
                     if (!behaviour.IsValid) throw new InvalidOperationException(EditorLocalization.Get("PresetInvalid"));
+                    if (SceneDecorBehaviour.Read(entity) == behaviour) return;
                     updated = behaviour.Write(entity);
                     break;
                 case "physics":
@@ -73,7 +84,7 @@ public partial class MainWindow
                     break;
                 case "particles":
                     var settings = await new ParticleEmitterWindow(preset.Particles!.Value).ShowDialog<ParticleEmitterSettings?>(this);
-                    if (settings is null || !StillCurrent()) return;
+                    if (settings is null || !StillCurrent() || SceneParticleEmitter.Read(entity) == settings) return;
                     updated = SceneParticleEmitter.Write(entity, settings);
                     break;
                 default: return;
