@@ -6056,10 +6056,18 @@ public partial class MainWindow
     }
 
     /// <summary>Find a real dialogue ending through the normal editor, edit its text and play the exported result.</summary>
-    private async Task VerifyDialogueAuthoringAsync(DirectoryInfo root)
+    private Task VerifyDialogueAuthoringAsync(DirectoryInfo root)
+        => VerifyDialogueAuthoringCoreAsync(root, null, null);
+
+    /// <summary>On Windows, exercise the shipped example and the actual published runtime; portable tests use inert fixtures.</summary>
+    private async Task VerifyDialogueAuthoringCoreAsync(DirectoryInfo root, string? publishedRuntime, string? exportParent)
     {
-        var project = await _projectService.CreateFromTemplateAsync(root.FullName, "Dialogue authoring",
-            Path.GetFullPath("samples/2D-Demo"), dialogueLab: true);
+        string template = publishedRuntime is null ? Path.GetFullPath("samples/2D-Demo") :
+            Path.Combine(publishedRuntime, "Examples", "2D-Demo");
+        var originals = Directory.EnumerateFiles(template, "*", SearchOption.AllDirectories)
+            .ToDictionary(path => path, File.ReadAllBytes);
+        var project = await _projectService.CreateFromTemplateAsync(root.FullName, "Диалог — проверка экспорта",
+            template, dialogueLab: true);
         var scene = await _projectService.LoadMainSceneAsync(project);
         var hud = SceneHud.Read(scene);
         string old = EditorLocalization.Get("DialogueLabCrystalEnding"), other = EditorLocalization.Get("DialogueLabBeaconEnding");
@@ -6121,13 +6129,21 @@ public partial class MainWindow
             if (Read(preview) != other) throw new Exception("Unedited branch changed in F5");
         }
         finally { StopRuntime(); }
-        string runtime = Path.Combine(root.FullName, "DialogueAuthoringRuntime");
-        Directory.CreateDirectory(Path.Combine(runtime, "Engine")); Directory.CreateDirectory(Path.Combine(runtime, "Editor"));
-        File.WriteAllText(Path.Combine(runtime, "Project Forge.exe"), "fixture");
-        File.WriteAllText(Path.Combine(runtime, "Engine/forge_abi.dll"), "fixture");
-        File.WriteAllText(Path.Combine(runtime, "Engine/runtime-files.txt"), "");
-        File.WriteAllText(Path.Combine(runtime, "box2d.txt"), "fixture");
-        string exe = await ProjectService.ExportGameAsync(runtime, root.FullName, project, scene);
+        string runtime = publishedRuntime ?? Path.Combine(root.FullName, "DialogueAuthoringRuntime");
+        if (publishedRuntime is null)
+        {
+            Directory.CreateDirectory(Path.Combine(runtime, "Engine"));
+            string notice = Path.Combine(runtime, "Editor", "ThirdPartyNotices", "Fixture");
+            Directory.CreateDirectory(notice);
+            File.WriteAllText(Path.Combine(runtime, "Project Forge.exe"), "fixture");
+            File.WriteAllText(Path.Combine(runtime, "Engine", "forge_abi.dll"), "fixture");
+            File.WriteAllText(Path.Combine(notice, "LICENSE.txt"), "Nested notice fixture");
+            File.WriteAllLines(Path.Combine(runtime, "Engine", "runtime-files.txt"), ["ThirdPartyNotices/Fixture/LICENSE.txt"]);
+        }
+        string parent = exportParent ?? Path.Combine(root.FullName, "DialogueAuthoringExport");
+        Directory.CreateDirectory(parent);
+        string exe = await ProjectService.ExportGameAsync(runtime, parent, project, scene);
+        VerifyExportedNotices(runtime, Path.GetDirectoryName(exe)!, publishedRuntime is not null);
         var game = RuntimePreviewWindow.OpenGame(Path.Combine(Path.GetDirectoryName(exe)!, "Data", "Project.forgeproj"),
             Path.Combine(root.FullName, "DialogueAuthoringSaves"));
         try
@@ -6147,13 +6163,18 @@ public partial class MainWindow
             Find(game, "DialogueLabChooseCrystal").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await WaitText(EditorLocalization.Get("DialogueLabCrystalLine"));
             Find(game, "DialogueLabNext").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await WaitText(edited);
+            CaptureTestWindow(game, "dialogue-packaged-crystal");
             Find(game, "DialogueLabRestart").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await WaitText(EditorLocalization.Get("DialogueLabWelcome"));
             Find(game, "DialogueLabChooseBeacon").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await WaitText(EditorLocalization.Get("DialogueLabBeaconLine"));
             Find(game, "DialogueLabNext").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await WaitText(other);
+            CaptureTestWindow(game, "dialogue-packaged-beacon");
         }
         finally { game.Close(); }
+        if (Directory.EnumerateFiles(template, "*", SearchOption.AllDirectories).Count() != originals.Count ||
+            originals.Any(pair => !File.Exists(pair.Key) || !pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key))))
+            throw new Exception("Dialogue export changed the shipped source template");
     }
 
     /// <summary>Exercises the shipped animation lab through real fixed steps, HUD input and exported project data.</summary>
@@ -14206,6 +14227,16 @@ public partial class MainWindow
         {
             await Task.Delay(150);
             EditorLocalization.Apply("ru");
+            if (Environment.GetEnvironmentVariable("FORGE_TEST_DIALOGUE_EXPORT_ONLY") == "1")
+            {
+                string package = Environment.GetEnvironmentVariable("FORGE_TEST_PACKAGED_ROOT")
+                    ?? throw new Exception("Dialogue package root not supplied");
+                string export = Environment.GetEnvironmentVariable("FORGE_TEST_EDIT_EXPORT_PARENT")
+                    ?? throw new Exception("Dialogue export destination not supplied");
+                await VerifyDialogueAuthoringCoreAsync(root, package, export);
+                result = 0;
+                return;
+            }
             if(Environment.GetEnvironmentVariable("FORGE_TEST_EDIT_EXPORT_ONLY")=="1")
             {
                 string? package=Environment.GetEnvironmentVariable("FORGE_TEST_PACKAGED_ROOT");
