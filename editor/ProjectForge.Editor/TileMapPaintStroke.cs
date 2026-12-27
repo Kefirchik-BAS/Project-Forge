@@ -1,7 +1,7 @@
 namespace ProjectForge.Editor;
 
 /// <summary>Independent tile editing tools; brush remains a sampled freehand path.</summary>
-internal enum TileMapPaintMode { Brush, Line, Outline, Rectangle, Flood, Copy, Stamp }
+internal enum TileMapPaintMode { Brush, Line, Outline, Rectangle, Flood, Copy, Stamp, Route }
 
 /// <summary>One pointer gesture over a fixed page; all shapes are bounded and committed atomically.</summary>
 internal sealed class TileMapPaintStroke(TileMapPaintMode mode,(int X,int Y) origin,TileMapDraft draft,int layer)
@@ -15,7 +15,7 @@ internal sealed class TileMapPaintStroke(TileMapPaintMode mode,(int X,int Y) ori
     /// <summary>Recompute the live shape from the initial cell, or accumulate freehand samples.</summary>
     internal void Extend((int X,int Y) end)
     {
-        if(!InPage(end)) return;
+        if(mode==TileMapPaintMode.Route||!InPage(end)) return;
         bool first=_start is null;
         _start??=end;
         var start=_start.Value;
