@@ -55,7 +55,7 @@ internal sealed partial class GraphEditorWindow : Window
     private sealed record KeyOption(string Key, string Label) { public override string ToString() => Label; }
 
     /// <summary>Builds a scrollable canvas and a separate property panel; no disk writes occur during editing.</summary>
-    internal GraphEditorWindow(ForgeProjectManifest project, ForgeSceneManifest scene, SceneGraphSource? source, ForgeSceneManifest[]? catalog = null, Guid? attachTrigger = null, int scriptRecipe = 0, Guid? initialNode = null, InteractionScriptSettings? interaction = null, bool allowSceneSwitch = true)
+    internal GraphEditorWindow(ForgeProjectManifest project, ForgeSceneManifest scene, SceneGraphSource? source, ForgeSceneManifest[]? catalog = null, Guid? attachTrigger = null, int scriptRecipe = 0, Guid? initialNode = null, InteractionScriptSettings? interaction = null, bool allowSceneSwitch = true, GraphSession? session = null)
     {
         _project = project; _scene = scene; _digest = source?.Digest;
         var triggers = ProjectService.GraphTriggers(scene);
@@ -78,7 +78,8 @@ internal sealed partial class GraphEditorWindow : Window
         var dynamicBodies3D = ProjectService.GraphDynamicBodies3D(scene);
         var physicalBodies3D = ProjectService.GraphPhysicalBodies3D(scene);
         var positionTargets3D=ProjectService.GraphPositionTargets3D(scene);
-        _draft = source is null ? SceneGraphDraft.Create(scene.Name, triggers, targetIds, entities, hudButtons, hudElements, animations, animationClips, dynamicBodies, solidBodies, angularBodies, transformTargets, sceneLights, sceneEmitters, sceneObjects3D, dynamicBodies3D, physicalBodies3D, positionTargets3D, animationMarkers, hudTexts) : new(source.Document, triggers, targetIds, entities, hudButtons, hudElements, animations, animationClips, dynamicBodies, solidBodies, angularBodies, transformTargets, sceneLights, sceneEmitters, sceneObjects3D, dynamicBodies3D, physicalBodies3D, positionTargets3D, animationMarkers, hudTexts);
+        var restored = session?.Find(scene.SceneId);
+        _draft = restored?.Draft ?? (source is null ? SceneGraphDraft.Create(scene.Name, triggers, targetIds, entities, hudButtons, hudElements, animations, animationClips, dynamicBodies, solidBodies, angularBodies, transformTargets, sceneLights, sceneEmitters, sceneObjects3D, dynamicBodies3D, physicalBodies3D, positionTargets3D, animationMarkers, hudTexts) : new(source.Document, triggers, targetIds, entities, hudButtons, hudElements, animations, animationClips, dynamicBodies, solidBodies, angularBodies, transformTargets, sceneLights, sceneEmitters, sceneObjects3D, dynamicBodies3D, physicalBodies3D, positionTargets3D, animationMarkers, hudTexts));
         Title = T("GraphEditor") + " · " + scene.Name;
         Width = 1120; Height = 750; MinWidth = 780; MinHeight = 520;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -172,6 +173,39 @@ internal sealed partial class GraphEditorWindow : Window
             catch (Exception error) { _status.Text = error.Message; }
         };
         scriptMenu.Items.Add(code);
+        var sources = new MenuItem { Header = T("GraphSourceFiles") };
+        var folder = System.IO.Path.GetDirectoryName(project.ProjectFilePath)!;
+        sources.Click += async (_, _) =>
+        {
+            if (_saving) return;
+            try
+            {
+                var files = await Task.Run(() => ProjectResourceCatalog.Scan(folder).Entries
+                    .Where(e => e.Kind == ProjectResourceKind.Code).ToArray());
+                if (!IsVisible || _saving) return;
+                var picker = new Window { Title = T("GraphSourceFiles"), Width = 440, Height = 410,
+                    WindowStartupLocation = WindowStartupLocation.CenterOwner };
+                var query = new TextBox { PlaceholderText = T("ResourceSearch") };
+                var list = new ListBox { ItemsSource = files.Select(e => e.Name).ToArray() };
+                var open = MakeButton("CodeOpen", () => { if (list.SelectedItem is string name) picker.Close(name); });
+                open.IsDefault = true;
+                var body = new Grid { RowDefinitions = new("Auto,*,Auto"), Margin = new(12), RowSpacing = 6 };
+                Grid.SetRow(list,1); Grid.SetRow(open,2);
+                body.Children.Add(query); body.Children.Add(list); body.Children.Add(open); picker.Content = body;
+                query.TextChanged += (_, _) =>
+                {
+                    list.ItemsSource = files.Where(e => e.Name.Contains(query.Text ?? "", StringComparison.OrdinalIgnoreCase))
+                        .Select(e => e.Name).ToArray();
+                    list.SelectedIndex = list.ItemCount > 0 ? 0 : -1;
+                };
+                picker.Opened += (_, _) => query.Focus();
+                if (await picker.ShowDialog<string?>(this) is string file)
+                    await new ProjectCodeWindow(_project, file).ShowDialog(this);
+            }
+            catch (Exception error) { _status.Text = error.Message; }
+        };
+        scriptMenu.Items.Add(sources);
+
         foreach (var target in _targets.OrderBy(t => t.Name))
         {
             var item = new MenuItem { Header = new TextBlock { Text = target.Name + " · " +
@@ -182,6 +216,13 @@ internal sealed partial class GraphEditorWindow : Window
                 scripts.IsEnabled = false;
                 try
                 {
+                    if (session is not null)
+                    {
+                        var saved = session.Find(target.SceneId);
+                        var file = saved is null ? await ProjectService.ReadSceneGraphSourceAsync(_project, target) : saved.Source;
+                        if (IsVisible) SwitchTab(session, target, file);
+                        return;
+                    }
                     var other = await ProjectService.ReadSceneGraphSourceAsync(_project, target);
                     if (!IsVisible) return;
                     var child = new GraphEditorWindow(_project, target, other, _targets.Append(_scene).ToArray(),
@@ -235,6 +276,8 @@ internal sealed partial class GraphEditorWindow : Window
         advanced.Children.Add(zoomOut); advanced.Children.Add(_zoomText); advanced.Children.Add(zoomIn);
         advanced.Children.Add(zoomReset); advanced.Children.Add(zoomFit);
         var toolArea = new StackPanel { Spacing = 3 };
+        if (session is not null)
+            toolArea.Children.Add(BuildGraphTabs(session));
         toolArea.Children.Add(toolbar); toolArea.Children.Add(advanced);
         root.Children.Add(toolArea);
 
@@ -342,7 +385,18 @@ internal sealed partial class GraphEditorWindow : Window
         };
         Content = root;
         Refresh();
-        if (attachTrigger is Guid trigger)
+        if (restored?.Draft is not null)
+        {
+            _selected = restored.Selected;
+            Refresh();
+            Opened += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                if (!IsVisible) return;
+                SetGraphZoom(restored.Zoom);
+                _scroll.Offset = restored.Offset;
+            }, Avalonia.Threading.DispatcherPriority.Loaded);
+        }
+        else if (attachTrigger is Guid trigger)
             TryEdit(() =>
             {
                 var entry = _draft.AttachTriggerScript(trigger, scriptRecipe, interaction);
@@ -1972,8 +2026,8 @@ public partial class MainWindow
             if (initialNode is Guid node && (source is null || expectedDigest is null || source.Digest != expectedDigest ||
                 source.Document.Nodes?.Count(candidate => candidate?.Id == node) != 1))
             { SetStatus(EditorLocalization.Get("InspectGraphSourceChanged")); return; }
-            var window = new GraphEditorWindow(project, scene, source, catalog, initialNode: initialNode);
-            if (await window.ShowDialog<bool>(this)) SetStatus(EditorLocalization.Get("GraphSaved"));
+            if (await GraphEditorWindow.RunSessionAsync(this, project, scene, source, catalog, initialNode))
+                SetStatus(EditorLocalization.Get("GraphSaved"));
         }
         catch (Exception error) { ReportError(EditorLocalization.Get("GraphEditor"), error); }
         finally { _confirming = false; }
