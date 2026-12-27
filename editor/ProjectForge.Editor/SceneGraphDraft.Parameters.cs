@@ -102,6 +102,32 @@ internal sealed partial class SceneGraphDraft
     private void ReplaceFunction(GraphFunction updated) => Change(Document with
         {Functions=LocalFunctions().Select(f=>(f.Id==updated.Id?updated:f).Write()).ToArray()});
 
+    /// <summary>Read a parameter binding by UUID without mistaking a variable binding for a literal.</summary>
+    internal static JsonElement ReadCallBinding(GraphNode node,string field,Guid parameter)
+    {
+        if(node.Properties.TryGetValue(field,out var map)&&map.ValueKind==JsonValueKind.Object)
+            foreach(var pair in map.EnumerateObject())if(Guid.TryParse(pair.Name,out var id)&&id==parameter)return pair.Value;
+        return default;
+    }
+
+    /// <summary>Change one literal on a call; preserve the other inputs and output targets, and never unlink a variable.</summary>
+    internal void SetCallLiteral(Guid nodeId,Guid parameterId,int value)
+    {
+        var node=Find(nodeId);
+        if(node is null||node.NodeTypeId!=GraphNodeTypes.CallFunction)throw new InvalidOperationException(EditorLocalization.Get("GraphFunctionMissing"));
+        var function=LocalFunctions().FirstOrDefault(f=>f.Id==ReadId(node,"function_id"));
+        var parameter=function?.Inputs.FirstOrDefault(p=>p.Id==parameterId);
+        if(function is null||parameter is null)throw new InvalidOperationException(EditorLocalization.Get("GraphFunctionMissing"));
+        var binding=ReadCallBinding(node,"inputs",parameterId);
+        if(binding.ValueKind!=JsonValueKind.Undefined&&!(binding.ValueKind==JsonValueKind.Number&&binding.TryGetInt32(out _)))
+            throw new InvalidOperationException(EditorLocalization.Get("GraphFunctionBindingInvalid"));
+        if((binding.ValueKind==JsonValueKind.Undefined?parameter.DefaultValue:binding.GetInt32())==value)return;
+        var inputs=node.Properties.TryGetValue("inputs",out var existingInputs)?existingInputs.Deserialize<Dictionary<Guid,JsonElement>>()!:new Dictionary<Guid,JsonElement>();
+        var outputs=node.Properties.TryGetValue("outputs",out var existingOutputs)?existingOutputs.Deserialize<Dictionary<Guid,Guid>>()!:new Dictionary<Guid,Guid>();
+        inputs[parameterId]=JsonSerializer.SerializeToElement(value);
+        SetFunctionCall(nodeId,function.Id,inputs,outputs);
+    }
+
     /// <summary>Author a call's literal/variable input bindings and optional output destinations as one change.</summary>
     internal void SetFunctionCall(Guid nodeId,Guid functionId,IReadOnlyDictionary<Guid,JsonElement> inputs,IReadOnlyDictionary<Guid,Guid> outputs)
     {

@@ -287,9 +287,9 @@ internal sealed partial class SceneGraphDraft
             ReadId(node, "entity_id") == entity && ReadId(node, "marker_id") == marker);
 
     /// <summary>Creates a node with its exact version-one ports and an event entry when appropriate.</summary>
-    internal Guid AddNode(string type, double x, double y)
+    internal Guid AddNode(string type, double x, double y, Guid? functionId = null)
     {
-        if (!Types.Contains(type) || type == GraphNodeTypes.FunctionEntry || Document.Nodes.Length >= GraphCompiler.MaxNodes ||
+        if (functionId.HasValue && type != GraphNodeTypes.CallFunction || !Types.Contains(type) || type == GraphNodeTypes.FunctionEntry || Document.Nodes.Length >= GraphCompiler.MaxNodes ||
             (IsEvent(type) && Document.Events.Length >= 64) ||
             ((type == GraphNodeTypes.Start || IsMovementEvent(type)) && Document.Nodes.Any(n => n.NodeTypeId == type)))
             throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"));
@@ -297,7 +297,8 @@ internal sealed partial class SceneGraphDraft
         var variables = Document.Variables;
         if (type == GraphNodeTypes.CallFunction)
         {
-            var function=LocalFunctions().FirstOrDefault() ?? throw new InvalidOperationException(EditorLocalization.Get("GraphFunctionMissing"));
+            var function=LocalFunctions().FirstOrDefault(f=>!functionId.HasValue||f.Id==functionId.Value) ??
+                throw new InvalidOperationException(EditorLocalization.Get("GraphFunctionMissing"));
             properties["function_id"]=JsonSerializer.SerializeToElement(function.Id);
         }
         else if (type == GraphNodeTypes.Message)

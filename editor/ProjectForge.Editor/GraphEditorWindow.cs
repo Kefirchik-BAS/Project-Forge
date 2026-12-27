@@ -21,6 +21,7 @@ internal sealed partial class GraphEditorWindow : Window
         return Math.Max(_workspace.Style(type, id).Height, 100 + 24 * rows);
     }
     private readonly SceneGraphDraft _draft;
+    private Action? _refreshFunctionPalette;
     private GraphWorkspacePreferences _workspace = GraphWorkspacePreferences.Load();
     private readonly ForgeProjectManifest _project;
     private readonly ForgeSceneManifest _scene;
@@ -107,8 +108,16 @@ internal sealed partial class GraphEditorWindow : Window
                 if(selected.Type==GraphNodeTypes.FunctionEntry){AddLocalFunction();return;}
                 var x = _scroll.Offset.X / _zoom - _originX + 30;
                 var y = _scroll.Offset.Y / _zoom - _originY + 30;
-                var position=FindFreePosition(x,y,NodeWidth(selected.Type),Math.Max(260,NodeHeight(selected.Type)));
-                _selected = _draft.AddNode(selected.Type,position.X,position.Y);
+                double width=NodeWidth(selected.Type),height=Math.Max(260,NodeHeight(selected.Type));
+                if(selected.Function is { } function)
+                {
+                    var preview=new GraphNode {Id=Guid.Empty,NodeTypeId=GraphNodeTypes.CallFunction,NodeVersion=1,
+                        Position=new GraphPosition {X=0,Y=0},Properties=new(){["function_id"]=System.Text.Json.JsonSerializer.SerializeToElement(function.Id)},
+                        Ports=GraphNodeTypes.Ports(GraphNodeTypes.CallFunction)};
+                    height=MeasureCard(preview,width,height).Height;
+                }
+                var position=FindFreePosition(x,y,width,height);
+                _selected = _draft.AddNode(selected.Type,position.X,position.Y,selected.Function?.Id);
                 _armed = null; Refresh();
             });
         });
@@ -116,16 +125,24 @@ internal sealed partial class GraphEditorWindow : Window
         var paletteCount=new TextBlock { Name="GraphPaletteCount", VerticalAlignment=VerticalAlignment.Center, Margin=new Thickness(0,0,8,3) };
         void RefreshPalette(string? preferred=null)
         {
-            var selected=preferred ?? (choice.SelectedItem as PaletteChoice)?.Type;
-            var query=(paletteSearch.Text ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            var results=SceneGraphDraft.Types.Where(type => !_workspace.HiddenCategories.Contains(PaletteCategory(type)))
-                .Where(type=>category.SelectedIndex<=0 || (category.SelectedIndex == PaletteCategories.Length - 1
-                    ? _workspace.Favorites.Contains(type) : PaletteCategory(type)==category.SelectedIndex))
-                .Select(type=>new PaletteChoice(type,NodeLabel(type)))
-                .Where(item=>query.All(term=>ContainsPaletteTerm(item.Label,term) || ContainsPaletteTerm(item.Type,term)))
+            var previous=choice.SelectedItem as PaletteChoice;
+            var selected=preferred ?? previous?.Type;
+            Guid? selectedFunction=preferred is null?previous?.Function?.Id:null;
+            var query=(paletteSearch.Text ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            bool Visible(string type)=>!_workspace.HiddenCategories.Contains(PaletteCategory(type))&&
+                (category.SelectedIndex<=0 || (category.SelectedIndex == PaletteCategories.Length - 1
+                    ? _workspace.Favorites.Contains(type) : PaletteCategory(type)==category.SelectedIndex));
+            var standard=SceneGraphDraft.Types.Where(Visible).Select(type=>new PaletteChoice(type,NodeLabel(type)));
+            // Named local functions are ordinary call nodes with a definitive UUID; no code or linked assets are loaded.
+            var custom=Visible(GraphNodeTypes.CallFunction)?_draft.LocalFunctions().OrderBy(f=>f.Name,StringComparer.OrdinalIgnoreCase)
+                .Select(f=>new PaletteChoice(GraphNodeTypes.CallFunction,EditorLocalization.Format("GraphNamedCall",f.Name),f)):
+                Enumerable.Empty<PaletteChoice>();
+            var results=standard.Concat(custom)
+                .Where(item=>query.All(term=>ContainsPaletteTerm(item.Label,term) || ContainsPaletteTerm(item.Type,term) ||
+                    item.Function is { } function && FunctionMatchesTerm(function,term)))
                 .ToArray();
             choice.ItemsSource=results;
-            var index=Array.FindIndex(results,item=>item.Type==selected);
+            var index=Array.FindIndex(results,item=>item.Type==selected&&item.Function?.Id==selectedFunction);
             choice.SelectedIndex=index>=0 ? index : results.Length>0 ? 0 : -1;
             add.IsEnabled=choice.SelectedItem is PaletteChoice;
             paletteCount.Text=EditorLocalization.Format("GraphPaletteCount",results.Length);
@@ -134,6 +151,12 @@ internal sealed partial class GraphEditorWindow : Window
         paletteSearch.TextChanged+=(_,_)=>RefreshPalette();
         choice.SelectionChanged+=(_,_)=>add.IsEnabled=choice.SelectedItem is PaletteChoice;
         RefreshPalette(SceneGraphDraft.Types[2]);
+        var paletteFunctions=_draft.Document.Functions;
+        _refreshFunctionPalette=()=>
+        {
+            if(ReferenceEquals(paletteFunctions,_draft.Document.Functions))return;
+            paletteFunctions=_draft.Document.Functions;RefreshPalette();
+        };
         toolbar.Children.Add(category); toolbar.Children.Add(paletteSearch); toolbar.Children.Add(choice);
         toolbar.Children.Add(add); toolbar.Children.Add(paletteCount);
         toolbar.Children.Add(MakeButton("GraphWorkspaceSettings", async () =>
@@ -432,7 +455,7 @@ internal sealed partial class GraphEditorWindow : Window
         return button;
     }
 
-    private sealed record PaletteChoice(string Type,string Label) { public override string ToString()=>Label; }
+    private sealed record PaletteChoice(string Type,string Label,GraphFunction? Function=null) { public override string ToString()=>Label; }
     private static readonly string[] PaletteCategories=["GraphPaletteAll","GraphPaletteEvents","GraphPaletteLogic","GraphPalettePhysics",
         "GraphPaletteObjects","GraphPaletteGame","GraphPaletteCamera","GraphPaletteUi","GraphPaletteAudio","GraphFavorites"];
 
@@ -447,6 +470,11 @@ internal sealed partial class GraphEditorWindow : Window
     /// <summary>Search localized names and permanent identifiers, ignoring case and Russian ё/е variants.</summary>
     private static bool ContainsPaletteTerm(string value,string term)=>
         value.Replace('ё','е').Replace('Ё','Е').Contains(term.Replace('ё','е').Replace('Ё','Е'),StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Filter local functions by their authored name, declaration ID, description or parameter names.</summary>
+    internal static bool FunctionMatchesTerm(GraphFunction function,string term)=>
+        ContainsPaletteTerm(function.Name,term)||ContainsPaletteTerm(function.Id.ToString("D"),term)||
+        ContainsPaletteTerm(function.Description??"",term)||function.Inputs.Concat(function.Outputs).Any(p=>ContainsPaletteTerm(p.Name,term));
 
     /// <summary>Localizes the supported node and port labels, preserving the stable type identifiers on disk.</summary>
     internal static string NodeLabel(string type) => T(type switch
@@ -487,6 +515,7 @@ internal sealed partial class GraphEditorWindow : Window
     /// <summary>Updates the selection and variable list, and draws a scrollable node layout and edge paths.</summary>
     private void Refresh()
     {
+        _refreshFunctionPalette?.Invoke();
         if (_selected is Guid selected && _draft.Find(selected) is null) _selected = null;
         _originX = 25 - Math.Min(0, _draft.Document.Nodes.Select(n => n.Position.X).DefaultIfEmpty().Min());
         _originY = 25 - Math.Min(0, _draft.Document.Nodes.Select(n => n.Position.Y).DefaultIfEmpty().Min());
@@ -611,7 +640,7 @@ internal sealed partial class GraphEditorWindow : Window
         var header = new Border
         {
             Background = new SolidColorBrush(Color.Parse(SceneGraphDraft.IsEvent(node.NodeTypeId) ? "#715441" : "#374D69")),
-            Child = new TextBlock { Text = NodeLabel(node.NodeTypeId), Margin = new Thickness(4),
+            Child = new TextBlock { Text = CardTitle(node), Margin = new Thickness(4),
                 FontSize = 14, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap },
         };
         PlaceControl(header, layout.Title);
@@ -689,6 +718,12 @@ internal sealed partial class GraphEditorWindow : Window
             summary.DoubleTapped += (_, e) => { EditDefault(); e.Handled = true; };
             Item("ForgeInitial", () => Avalonia.Threading.Dispatcher.UIThread.Post(EditDefault));
         }
+        if(node.NodeTypeId==GraphNodeTypes.CallFunction)
+        {
+            InstallInlineCallInputs(node,content,summary,menu,width,height);
+            if(_draft.LocalFunctions().FirstOrDefault(f=>f.Id==SceneGraphDraft.ReadId(node,"function_id")) is { } definition)
+                Item("GraphFunctionGoDefinition",()=>FocusNode(definition.EntryNodeId));
+        }
         Item("GraphNodeAppearance", () => EditNodeAppearance(node.NodeTypeId));
         Item("GraphDuplicateNode", () => TryEdit(DuplicateSelection), _draft.CanDuplicate(node.Id));
         Item("GraphDeleteNode", () => { _draft.Remove(node.Id); _selected = null; _armed = null; Refresh(); }, _draft.CanRemove(node.Id));
@@ -761,9 +796,31 @@ internal sealed partial class GraphEditorWindow : Window
         "scale_x_percent"=>"GraphPose3DScaleX","scale_y_percent"=>"GraphPose3DScaleY","scale_z_percent"=>"GraphPose3DScaleZ",_=>"GraphMissing"
     });
 
+    /// <summary>Show a custom call by its actual declaration, rather than a generic call label.</summary>
+    private string CardTitle(GraphNode node)=>node.NodeTypeId==GraphNodeTypes.CallFunction&&
+        _draft.LocalFunctions().FirstOrDefault(f=>f.Id==SceneGraphDraft.ReadId(node,"function_id")) is { } function
+        ? function.Name : NodeLabel(node.NodeTypeId);
+
+    /// <summary>Give named calls a concise signature; the inspector keeps exact editable bindings.</summary>
+    private string CardDetails(GraphNode node)
+    {
+        if(node.NodeTypeId!=GraphNodeTypes.CallFunction||_draft.LocalFunctions().FirstOrDefault(f=>f.Id==SceneGraphDraft.ReadId(node,"function_id")) is not { } function)return Summary(node);
+        var variables=_draft.VariablesForNode(node.Id);
+        string Value(GraphFunctionParameter p)
+        {
+            var binding=SceneGraphDraft.ReadCallBinding(node,"inputs",p.Id);
+            if(binding.ValueKind==System.Text.Json.JsonValueKind.Undefined)return p.DefaultValue.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            if(binding.ValueKind==System.Text.Json.JsonValueKind.Number)return binding.GetRawText();
+            if(binding.ValueKind==System.Text.Json.JsonValueKind.String&&binding.TryGetGuid(out var id))return variables.FirstOrDefault(v=>v.Id==id)?.Name??T("GraphMissing");
+            return T("GraphMissing");
+        }
+        var signature=EditorLocalization.Format("GraphNamedCallSignature",function.Inputs.Length,function.Outputs.Length);
+        return signature+string.Concat(function.Inputs.Take(3).Select(p=>"\n"+p.Name+" = "+Value(p)))+(function.Inputs.Length>3?"\n…":"");
+    }
+
     /// <summary>Show a short annotated preview without replacing the node's functional summary.</summary>
     private string CardSummary(GraphNode node) => _draft.NodeNote(node.Id) is { } note
-        ? Summary(node)+"\n✎ "+GraphNodeNotes.Preview(note) : Summary(node);
+        ? CardDetails(node)+"\n✎ "+GraphNodeNotes.Preview(note) : CardDetails(node);
 
     /// <summary>Marked outline entries remain linked to the same stable node identity.</summary>
     private string NoteLabel(Guid id,string label) => _draft.NodeNote(id) is null?label:"✎ "+label;

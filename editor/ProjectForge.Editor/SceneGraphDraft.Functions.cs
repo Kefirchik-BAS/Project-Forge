@@ -17,10 +17,10 @@ internal sealed partial class SceneGraphDraft
     }
 
     /// <summary>Import a validated portable closure as independent declarations with fresh identities and one undo step.</summary>
-    internal Guid ImportFunctionPackage(GraphFunctionPackage source,double x,double y)
+    internal Guid ImportFunctionPackage(GraphFunctionPackage source,double x,double y,GraphPosition? callPosition=null)
     {
         if(Document.Functions.Length+source.Functions.Length>GraphFunction.MaxFunctions||
-           Document.Nodes.Length+source.Nodes.Length>GraphCompiler.MaxNodes||
+           Document.Nodes.Length+source.Nodes.Length+(callPosition is null?0:1)>GraphCompiler.MaxNodes||
            Document.Connections.Length+source.Connections.Length>GraphCompiler.MaxNodes*2)
             throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"));
         source.Validate();
@@ -37,10 +37,22 @@ internal sealed partial class SceneGraphDraft
             foreach(var pair in copy.Notes)notes.Add(pair.Key,pair.Value);
             next=GraphNodeNotes.Write(next,notes);
         }
+        // Optionally create a disconnected call to the newly remapped declaration, never to the source UUID.
+        // Both copy and call are one undoable change; the author chooses how to wire the new call.
+        Guid selected=copy.Root.EntryNodeId;
+        if(callPosition is { } position)
+        {
+            if(!double.IsFinite(position.X)||!double.IsFinite(position.Y)||Math.Abs(position.X)>100000||Math.Abs(position.Y)>100000)
+                throw new InvalidOperationException(EditorLocalization.Get("GraphPlacementUnavailable"));
+            var call=new GraphNode {Id=Guid.NewGuid(),NodeTypeId=GraphNodeTypes.CallFunction,NodeVersion=1,
+                Position=position,Properties=new(){["function_id"]=System.Text.Json.JsonSerializer.SerializeToElement(copy.RootId)},
+                Ports=GraphNodeTypes.Ports(GraphNodeTypes.CallFunction)};
+            next=next with {Nodes=next.Nodes.Append(call).ToArray()};selected=call.Id;
+        }
         // The isolated package has already been compiled twice. No external edges, variables or resource references
         // are introduced; this remains safe even when the user's destination draft has unfinished unrelated nodes.
         Change(next);
-        return copy.Root.EntryNodeId;
+        return selected;
     }
 
     internal const int MaxExtractNodes=32;
