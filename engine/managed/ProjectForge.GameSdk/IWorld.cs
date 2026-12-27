@@ -15,6 +15,15 @@ public interface IWorld
     /// <summary>Creates a snapshot of live entities that have both supported components.</summary>
     EntityQuery<T1, T2> Query<T1, T2>() where T1 : struct, IComponent where T2 : struct, IComponent;
 
+    /// <summary>Read an Int32 shared with visual logic and HUD for this play session. A valid unset key returns zero.
+    /// False means the host is unavailable, the world is stale or the key is invalid; value is zero on failure.</summary>
+    bool TryReadSessionInt(string key, out int value) { value = 0; return false; }
+
+    /// <summary>Set one shared Int32 on the owning simulation thread, visible to subsequent graph events and HUD.
+    /// At most 64 case-sensitive keys of up to 48 letters, digits, underscores, hyphens or dots are allowed.
+    /// Returns false without mutation on invalid key, full capacity or unavailable world; never edits a source graph.</summary>
+    bool TryWriteSessionInt(string key, int value) => false;
+
     /// <summary>Reads configured scene movement actions from the current input sample; false if no map is available.</summary>
     bool TryGetMovementInput(out MovementInput input);
 

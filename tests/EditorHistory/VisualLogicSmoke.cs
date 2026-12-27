@@ -2005,6 +2005,17 @@ internal static class VisualLogicSmoke
         var nextWorld = reader.Instantiate(session: session); nextWorld.Start();
         var isolatedWorld = reader.Instantiate(); isolatedWorld.Start();
         if (nextWorld.ReadInt(variable) != 37 || isolatedWorld.ReadInt(variable) != 0) throw new Exception("Session world isolation");
+        if (!session.TryWrite("Экспедиция.Счёт", 51)) throw new Exception("Host session write rejected");
+        var afterHostWrite = reader.Instantiate(session: session); afterHostWrite.Start();
+        if (afterHostWrite.ReadInt(variable) != 51) throw new Exception("Graph did not observe host write");
+        var hostFault = GraphCompiler.Compile(SessionWriter("Экспедиция.Счёт", 99)).Instantiate(maxSteps: 3, session: session);
+        Reject(() => hostFault.Start(), "GRAPH_BUDGET");
+        if (!session.TryRead("Экспедиция.Счёт", out int afterFault) || afterFault != 51)
+            throw new Exception("Failed graph event clobbered host write");
+        writer = GraphCompiler.Compile(SessionWriter("Экспедиция.Счёт", 37)).Instantiate(session: session);
+        writer.Start();
+        if (!session.TryRead("Экспедиция.Счёт", out int hostRead) || hostRead != 37)
+            throw new Exception("Host did not observe committed graph value");
         var checkpointState = session.Clone();
         var detachedSession = session.Inspect();
         detachedSession[0] = new("Экспедиция.Счёт", -1);

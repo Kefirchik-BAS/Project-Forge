@@ -132,3 +132,17 @@ Stable host diagnostic categories:
 - `plugin.incompatible_sdk`.
 
 Every failure includes plugin ID, operation/session ID, diagnostic ID, retryability and a safe next action. Invalid packages fail before installation; permission failures are denied host-side; timeout/quota violations may terminate the plugin process; process crashes transition the plugin session to Failed and revoke its capabilities. Restart is a new session with a new endpoint and fresh permission check. The host never retries non-idempotent plugin operations without an operation-status query.
+
+### Общие переменные C# и Visual Logic (SDK-GRAPH-01)
+
+`IWorld.TryReadSessionInt(key, out int value)` и `IWorld.TryWriteSessionInt(key, value)` подключают доверенное, уже зарегистрированное `GameBehaviour` к существующей `GraphSessionState`. В графе используйте узлы загрузки/сохранения целого числа с тем же точным ключом, в HUD — источник `SessionInt`.
+
+```csharp
+protected override void OnCreate()
+{
+    if (World.TryReadSessionInt("Quest.Stage", out int stage))
+        World.TryWriteSessionInt("Quest.Stage", Math.Clamp(stage, 0, 10));
+}
+```
+
+Ключ регистрозависимый: 1–48 букв/цифр, `_`, `-`, `.`; до 64 ключей. Пустое значение означает 0. Изменение предсуществующего ключа разрешено при полном бюджете, создание нового — нет. Чтение/запись возвращают `false` на недоступном или устаревшем мире, неправильном потоке и недопустимом ключе. Запись видна следующим событиям графа и HUD; состояние передаётся при переходе сцены и клонируется для контрольной точки. Отдельная игра начинает новую сессию. Графовые события сохраняют собственную транзакционную семантику; вызовы C# синхронны и не заменяют авторский граф. Сторонние файлы C# редактор пока не компилирует и не загружает автоматически.
