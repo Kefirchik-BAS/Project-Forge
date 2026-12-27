@@ -2,14 +2,16 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Threading;
+using ProjectForge.ManagedRuntime;
 
 namespace ProjectForge.Editor;
 
-/// <summary>Bounded read-only history of observed trigger transitions and completed graph dispatches.</summary>
+/// <summary>Bounded read-only history of observed trigger transitions, completed graph dispatches and C# callback faults.</summary>
 internal sealed class RuntimeTriggerTimelineWindow : Window
 {
     internal const int Capacity = 128;
-    private sealed record Entry(long Sequence, long FirstTick, long LastTick, Guid Id, string Name, bool Entered, PreviewGraphTimelineEvent? Graph = null);
+    private sealed record Entry(long Sequence, long FirstTick, long LastTick, Guid Id, string Name, bool Entered, PreviewGraphTimelineEvent? Graph = null, ScriptEvent? Script = null);
+    private sealed record ScriptEvent(Guid Binding, Guid Correlation, string Assembly, string Type, string Callback, string Message);
     private readonly Queue<Entry> _entries = new();
     private readonly IReadOnlyDictionary<Guid, string> _names;
     private long _sequence, _evicted, _dropped;
@@ -62,13 +64,26 @@ internal sealed class RuntimeTriggerTimelineWindow : Window
         if (refreshImmediately) Refresh(); else _dirty = true;
     }
 
+    /// <summary>Observe only the diagnostics received by F10. The full stack remains in that debugger.</summary>
+    internal void RecordScripts(BehaviourDiagnostic[] diagnostics, long completedTick, bool refreshImmediately = true)
+    {
+        foreach (var diagnostic in diagnostics)
+        {
+            var script = new ScriptEvent(diagnostic.BindingId, diagnostic.CorrelationId, Safe(diagnostic.Assembly),
+                Safe(diagnostic.Type), Safe(diagnostic.Callback), Safe(diagnostic.Message, 400));
+            string name = Safe(_names.GetValueOrDefault(diagnostic.Entity.Value, diagnostic.Entity.Value.ToString("D")));
+            Append(new(++_sequence, completedTick, completedTick, diagnostic.Entity.Value, name, false, Script: script));
+        }
+        if (refreshImmediately) Refresh(); else _dirty = true;
+    }
+
     private void Append(Entry item)
     {
         if (_entries.Count == Capacity) { _entries.Dequeue(); _evicted++; }
         _entries.Enqueue(item);
     }
 
-    private static string Safe(string label) => new(label.Take(160).Select(ch => char.IsControl(ch) ||
+    private static string Safe(string label, int limit = 160) => new(label.Take(limit).Select(ch => char.IsControl(ch) ||
         char.GetUnicodeCategory(ch) == System.Globalization.UnicodeCategory.Format ? ' ' : ch).ToArray());
 
     /// <summary>Rebuild localized filtered rows, preserving selected event identity while retained.</summary>
@@ -79,7 +94,7 @@ internal sealed class RuntimeTriggerTimelineWindow : Window
         _search.PlaceholderText = EditorLocalization.Get("TriggerTimelineSearch");
         _clear.Content = EditorLocalization.Get("TriggerTimelineClear");
         int kind = Math.Max(0, _kind.SelectedIndex);
-        _kind.ItemsSource = new[] { EditorLocalization.Get("TriggerTimelineAll"), EditorLocalization.Get("TriggerTimelineTriggers"), EditorLocalization.Get("TriggerTimelineGraphs") };
+        _kind.ItemsSource = new[] { EditorLocalization.Get("TriggerTimelineAll"), EditorLocalization.Get("TriggerTimelineTriggers"), EditorLocalization.Get("TriggerTimelineGraphs"), EditorLocalization.Get("TriggerTimelineScripts") };
         _kind.SelectedIndex = kind;
         Refresh();
     }
@@ -90,7 +105,7 @@ internal sealed class RuntimeTriggerTimelineWindow : Window
         long? selected = (_rows.SelectedItem as Choice)?.Event.Sequence;
         string search = (_search.Text ?? "").Trim();
         var choices = _entries.Reverse().Where(e => _kind.SelectedIndex switch
-            { 1 => e.Graph is null, 2 => e.Graph is not null, _ => true }).Select(CreateChoice)
+            { 1 => e.Graph is null && e.Script is null, 2 => e.Graph is not null, 3 => e.Script is not null, _ => true }).Select(CreateChoice)
             .Where(choice => choice.Detail.Contains(search, StringComparison.OrdinalIgnoreCase)).ToArray();
         _rows.ItemsSource = choices;
         _rows.SelectedItem = choices.FirstOrDefault(c => c.Event.Sequence == selected);
@@ -100,6 +115,15 @@ internal sealed class RuntimeTriggerTimelineWindow : Window
     /// <summary>Render the recorded identifiers, not the current live graph state.</summary>
     private Choice CreateChoice(Entry e)
     {
+        if (e.Script is { } script)
+        {
+            string scriptRow = EditorLocalization.Format("TriggerTimelineScriptRow", e.Sequence, e.LastTick, script.Type, script.Callback);
+            string details = string.Join(Environment.NewLine, scriptRow, $"{e.Name} · {e.Id:D}",
+                EditorLocalization.Format("TriggerTimelineScriptBinding", script.Binding),
+                EditorLocalization.Format("TriggerTimelineScriptAssembly", script.Assembly),
+                script.Message, EditorLocalization.Format("TriggerTimelineScriptCorrelation", script.Correlation));
+            return new(e, scriptRow, details);
+        }
         if (e.Graph is not { } graph)
         {
             string label = EditorLocalization.Format("TriggerTimelineRow",
