@@ -6055,6 +6055,107 @@ public partial class MainWindow
             throw new Exception("Dialogue copied graph, project source or bundled template changed");
     }
 
+    /// <summary>Find a real dialogue ending through the normal editor, edit its text and play the exported result.</summary>
+    private async Task VerifyDialogueAuthoringAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateFromTemplateAsync(root.FullName, "Dialogue authoring",
+            Path.GetFullPath("samples/2D-Demo"), dialogueLab: true);
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        var hud = SceneHud.Read(scene);
+        string old = EditorLocalization.Get("DialogueLabCrystalEnding"), other = EditorLocalization.Get("DialogueLabBeaconEnding");
+        const string edited = "Мой новый финал: найден секретный сад!";
+        var original = await ProjectService.LoadSceneGraphAsync(project, scene) ?? throw new Exception("Missing original dialogue graph");
+        byte[] sceneBytes = File.ReadAllBytes(scene.SceneFilePath);
+        var node = original.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.SetHudText && n.Properties["text"].GetString() == old);
+        await ShowProjectAsync(project);
+        var opening = ShowSceneGraphAsync();
+        GraphEditorWindow? dialog = null;
+        try
+        {
+            for (int i = 0; i < 150; i++)
+            {
+                await Task.Delay(20);
+                dialog = OwnedWindows.OfType<GraphEditorWindow>().FirstOrDefault(w => w.IsVisible);
+                if (dialog is not null) break;
+            }
+            if (dialog is null) throw new Exception("Could not open scene graph from the main editor");
+            Button Action(string key) => dialog.GetVisualDescendants().OfType<Button>().Single(b => b.Content?.ToString() == EditorLocalization.Get(key));
+            dialog.GetVisualDescendants().OfType<TextBox>().Single(x => x.Name == "FindGraphNodeText").Text = old.Split('\n')[0];
+            await Task.Delay(100);
+            if (dialog.GetVisualDescendants().OfType<ComboBox>().Single(x => x.Name == "FindGraphNodeResults").Items.Count != 1)
+                throw new Exception("Dialogue ending was not uniquely discoverable by its text");
+            Action("GraphFindGo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+            var input = dialog.GetVisualDescendants().OfType<TextBox>().Single(x => x.Name == "GraphHudTextInput");
+            if (input.Text != old) throw new Exception("Wrong dialogue ending selected");
+            input.Text = edited;
+            Action("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+            CaptureTestWindow(dialog, "dialogue-authoring");
+            Action("SaveNow").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (await Task.WhenAny(opening, Task.Delay(5000)) != opening) throw new Exception("Dialogue edit did not save");
+            await opening;
+        }
+        finally { if (dialog?.IsVisible == true) dialog.Close(); await opening; }
+        var graph = await ProjectService.LoadSceneGraphAsync(project, scene) ?? throw new Exception("Missing edited dialogue graph");
+        if (graph.Digest == original.Digest || graph.Document.Nodes.Single(n => n.Id == node.Id).Properties["text"].GetString() != edited ||
+            !graph.Document.Nodes.Any(n => n.NodeTypeId == GraphNodeTypes.SetHudText && n.Properties["text"].GetString() == other) ||
+            !sceneBytes.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)))
+            throw new Exception("Edited ending or source isolation mismatch");
+        Guid ButtonId(string key) => hud.Buttons.Single(b => b.Text == EditorLocalization.Get(key)).Id;
+        Guid caption = hud.Texts.Single(x => x.Text == EditorLocalization.Get("DialogueLabWelcome")).Id;
+        Button Find(Window window, string key) => window.GetVisualDescendants().OfType<Button>().Single(b => b.Tag is Guid tag && tag == ButtonId(key));
+        string? Read(Window window) => (window.GetVisualDescendants().OfType<Border>().Single(x => x.Tag is Guid tag && tag == caption).Child as TextBlock)?.Text;
+        StartRuntimeLevel(scene, [scene], null, new() { [scene.SceneId] = graph });
+        try
+        {
+            var world = _runtimeService ?? throw new Exception("Dialogue preview missing");
+            var preview = _runtimePreview!;
+            OnPauseRuntimeClick(null, new RoutedEventArgs()); world.SetPreviewFocus(true);
+            await Task.Delay(100);
+            void Step() { OnStepRuntimeClick(null, new RoutedEventArgs()); preview.Render(world.CaptureSnapshot()); }
+            void Click(string key) { Find(preview, key).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Step(); }
+            Step(); Click("DialogueLabChooseCrystal"); Click("DialogueLabNext");
+            if (Read(preview) != edited) throw new Exception("Edited ending not delivered in F5");
+            Click("DialogueLabRestart"); Click("DialogueLabChooseBeacon"); Click("DialogueLabNext");
+            if (Read(preview) != other) throw new Exception("Unedited branch changed in F5");
+        }
+        finally { StopRuntime(); }
+        string runtime = Path.Combine(root.FullName, "DialogueAuthoringRuntime");
+        Directory.CreateDirectory(Path.Combine(runtime, "Engine")); Directory.CreateDirectory(Path.Combine(runtime, "Editor"));
+        File.WriteAllText(Path.Combine(runtime, "Project Forge.exe"), "fixture");
+        File.WriteAllText(Path.Combine(runtime, "Engine/forge_abi.dll"), "fixture");
+        File.WriteAllText(Path.Combine(runtime, "Engine/runtime-files.txt"), "");
+        File.WriteAllText(Path.Combine(runtime, "box2d.txt"), "fixture");
+        string exe = await ProjectService.ExportGameAsync(runtime, root.FullName, project, scene);
+        var game = RuntimePreviewWindow.OpenGame(Path.Combine(Path.GetDirectoryName(exe)!, "Data", "Project.forgeproj"),
+            Path.Combine(root.FullName, "DialogueAuthoringSaves"));
+        try
+        {
+            game.Show();
+            async Task WaitText(string expected)
+            {
+                for (int i = 0; i < 100; i++)
+                {
+                    await Task.Delay(30);
+                    if (game.GetVisualDescendants().OfType<Border>().Any(x => x.Tag is Guid tag && tag == caption &&
+                        x.Child is TextBlock block && block.Text == expected)) return;
+                }
+                throw new Exception("Edited exported dialogue did not show " + expected);
+            }
+            await WaitText(EditorLocalization.Get("DialogueLabWelcome"));
+            Find(game, "DialogueLabChooseCrystal").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitText(EditorLocalization.Get("DialogueLabCrystalLine"));
+            Find(game, "DialogueLabNext").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await WaitText(edited);
+            Find(game, "DialogueLabRestart").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitText(EditorLocalization.Get("DialogueLabWelcome"));
+            Find(game, "DialogueLabChooseBeacon").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitText(EditorLocalization.Get("DialogueLabBeaconLine"));
+            Find(game, "DialogueLabNext").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await WaitText(other);
+        }
+        finally { game.Close(); }
+    }
+
     /// <summary>Exercises the shipped animation lab through real fixed steps, HUD input and exported project data.</summary>
     private async Task VerifyAnimationLabAsync(DirectoryInfo root)
     {
@@ -9703,6 +9804,7 @@ public partial class MainWindow
         await VerifyAnimationMarkerEventAsync(root);
         await VerifyAnimationLabAsync(root);
         await VerifyDialogueLabAsync(root);
+        await VerifyDialogueAuthoringAsync(root);
         await VerifyAnimationTransitionBoardAsync(root);
         await VerifyAnimationStateReadAsync(root);
         await VerifyAnimationInspectionAsync(root);
