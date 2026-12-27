@@ -14,7 +14,8 @@ internal sealed partial class RuntimePreviewWindow
     /// <summary>Register the exact starting scene for editor F5 only, never for standalone or hardware checks.</summary>
     internal void EnablePoseComparison(ForgeSceneManifest scene,Func<RuntimePoseTransfer[],RuntimePoseTransferResult>? transfer=null,Func<Guid,bool>? trialAllowed=null)
     {
-        _poseBaseline=RuntimePoseComparison.Baseline(scene.Entities);_poseTransfer=transfer;_poseTrialAllowed=trialAllowed;
+        _poseBaseline=RuntimePoseComparison.Baseline(scene.Entities);
+        _appearanceBaseline=RuntimeAppearanceComparison.Baseline(scene.Entities);_poseTransfer=transfer;_poseTrialAllowed=trialAllowed;
         _poseScene=scene.Name;_poseComparison.IsVisible=true;RefreshPoseComparison();
     }
 
@@ -25,6 +26,7 @@ internal sealed partial class RuntimePreviewWindow
         _poseComparison.IsEnabled=_poseBaseline is not null&&_paused&&!_gameMode;
         ToolTip.SetTip(_poseComparison,EditorLocalization.Get("RuntimePoseHint"));
         RefreshTrialDragMode();
+        RefreshAppearanceComparison();
     }
 
     /// <summary>Open a single snapshot only while paused; no continuous sampling; only a returned explicit request can edit authoring.</summary>
