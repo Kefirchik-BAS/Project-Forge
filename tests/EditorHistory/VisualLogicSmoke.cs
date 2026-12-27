@@ -232,6 +232,74 @@ internal static class VisualLogicSmoke
             throw new Exception("Expected graph diagnostic: " + code);
         }
         // The ray branch is typed, transactional, bounded by the ordinary instruction budget.
+        // A local function is an ordinary action chain with explicit return, sharing the event transaction.
+        Guid fId = Guid.NewGuid(), gId = Guid.NewGuid(), divisor = Guid.NewGuid();
+        var fEntry = Node(GraphNodeTypes.FunctionEntry);
+        var gEntry = Node(GraphNodeTypes.FunctionEntry);
+        var fReturn = Node(GraphNodeTypes.ReturnFunction);
+        var gReturn = Node(GraphNodeTypes.ReturnFunction);
+        var callF1 = Node(GraphNodeTypes.CallFunction, ("function_id", fId));
+        var callF2 = Node(GraphNodeTypes.CallFunction, ("function_id", fId));
+        var callG = Node(GraphNodeTypes.CallFunction, ("function_id", gId));
+        var fAdd = Node(GraphNodeTypes.AddInt, ("variable_id", variable), ("value", 1));
+        var gAdd = Node(GraphNodeTypes.AddInt, ("variable_id", variable), ("value", 10));
+        var storeFunction = Node(GraphNodeTypes.StoreSessionInt, ("variable_id", variable), ("key", "FunctionCount"));
+        var fDeclaration = new GraphFunction(fId, "Внешняя", fEntry.Id, "Description");
+        var gDeclaration = new GraphFunction(gId, "Внутренняя", gEntry.Id);
+        var functionGraph = blueprint with
+        {
+            GraphId = Guid.NewGuid(), Events = [Entry(start)],
+            Variables = [new GraphVariable { Id = variable, Name = "Counter", DataType = "Int32", DefaultValue = JsonSerializer.SerializeToElement(0) },
+                new GraphVariable { Id = divisor, Name = "Divisor", DataType = "Int32", DefaultValue = JsonSerializer.SerializeToElement(0) }],
+            Functions = [fDeclaration.Write(), gDeclaration.Write()],
+            Nodes = [start, callF1, callF2, end, fEntry, fAdd, callG, fReturn, gEntry, gAdd, storeFunction, gReturn],
+            Connections = [Connect(start,"out",callF1), Connect(callF1,"out",callF2), Connect(callF2,"out",end),
+                Connect(fEntry,"out",fAdd), Connect(fAdd,"out",callG), Connect(callG,"out",fReturn),
+                Connect(gEntry,"out",gAdd), Connect(gAdd,"out",storeFunction), Connect(storeFunction,"out",gReturn)]
+        };
+        var functionRoundtrip = GraphJson.Parse(GraphJson.Serialize(functionGraph));
+        if (!GraphFunction.TryRead(functionRoundtrip.Functions[0], out var functionCopy) || functionCopy != fDeclaration)
+            throw new Exception("Function declaration roundtrip");
+        var functionCompiled = GraphCompiler.Compile(functionRoundtrip);
+        var functionSession = new GraphSessionState();
+        var functionInstance = functionCompiled.Instantiate(session: functionSession);
+        var functionResult = functionInstance.Start();
+        if (functionInstance.ReadInt(variable) != 22 || functionSession.Inspect().Single().Value != 22 ||
+            !functionResult.Trace.SequenceEqual(new[] { start.Id, callF1.Id, fEntry.Id, fAdd.Id, callG.Id, gEntry.Id, gAdd.Id,
+                storeFunction.Id, gReturn.Id, fReturn.Id, callF2.Id, fEntry.Id, fAdd.Id, callG.Id, gEntry.Id, gAdd.Id,
+                storeFunction.Id, gReturn.Id, fReturn.Id, end.Id }) || functionCompiled.Instantiate().ReadInt(variable) != 0)
+            throw new Exception("Nested/repeated function call, resume order, shared transaction or isolation");
+        var budgetSession = new GraphSessionState();
+        var limitedFunction = functionCompiled.Instantiate(maxSteps: 9, session: budgetSession);
+        Reject(() => limitedFunction.Start(), "GRAPH_BUDGET");
+        if (limitedFunction.ReadInt(variable) != 0 || budgetSession.Count != 0)
+            throw new Exception("Function budget leaked part of the event transaction");
+        GraphDocument MutateFunctionNode(GraphNode source, GraphNode replacement) => functionGraph with
+        { Nodes = functionGraph.Nodes.Select(n => n.Id == source.Id ? replacement with { Id = source.Id } : n).ToArray() };
+        var dividingFunction = MutateFunctionNode(gAdd, Node(GraphNodeTypes.DivideInt, ("variable_id", variable), ("operand_variable_id", divisor)));
+        var faultSession = new GraphSessionState();
+        var faultFunction = GraphCompiler.Compile(dividingFunction).Instantiate(session: faultSession);
+        Reject(() => faultFunction.Start(), "GRAPH_DIVIDE_ZERO");
+        if (faultFunction.ReadInt(variable) != 0 || faultSession.Count != 0)
+            throw new Exception("Nested function fault did not roll back caller");
+        Reject(() => GraphCompiler.Compile(MutateFunctionNode(storeFunction,
+            Node(GraphNodeTypes.CallFunction, ("function_id", fId)))), "GRAPH_CYCLE");
+        Reject(() => GraphCompiler.Compile(MutateFunctionNode(callF1,
+            Node(GraphNodeTypes.CallFunction, ("function_id", Guid.NewGuid())))), "GRAPH_REFERENCE");
+        Reject(() => GraphCompiler.Compile(MutateFunctionNode(gReturn, Node(GraphNodeTypes.End))), "GRAPH_FUNCTION_SCOPE");
+        Reject(() => GraphCompiler.Compile(MutateFunctionNode(end, Node(GraphNodeTypes.ReturnFunction))), "GRAPH_FUNCTION_SCOPE");
+        Reject(() => GraphCompiler.Compile(functionGraph with
+        { Connections = functionGraph.Connections.Select(c => c.FromNodeId == callF1.Id ? c with { ToNodeId = gAdd.Id } : c).ToArray() }), "GRAPH_FUNCTION_SCOPE");
+        Reject(() => GraphCompiler.Compile(functionGraph with { Functions = [fDeclaration.Write(), (gDeclaration with { Name = fDeclaration.Name }).Write()] }), "GRAPH_FUNCTION");
+        Reject(() => GraphCompiler.Compile(functionGraph with { Functions = [fDeclaration.Write()] }), "GRAPH_REFERENCE");
+        var emptyFunctions = functionGraph with
+        { Nodes = functionGraph.Nodes.Where(n => n.Id != callF1.Id && n.Id != callF2.Id).ToArray(),
+            Connections = functionGraph.Connections.Where(c => c.FromNodeId != start.Id && c.FromNodeId != callF1.Id && c.FromNodeId != callF2.Id)
+                .Append(Connect(start,"out",end)).ToArray() };
+        var uncalled = GraphCompiler.Compile(emptyFunctions).Instantiate();
+        if (!uncalled.Start().Trace.SequenceEqual(new[] { start.Id, end.Id }) || uncalled.ReadInt(variable) != 0)
+            throw new Exception("Uncalled function executed on its own");
+
         Guid from = Guid.NewGuid(), to = Guid.NewGuid();
         var ray = Node(GraphNodeTypes.BranchRay2D, ("entity_id", from), ("other_entity_id", to),
             ("layer", 3), ("mask", 19), ("include_sensors", true));
