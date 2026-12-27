@@ -780,7 +780,7 @@ internal static class EditorLocalization
             ["GraphSendBehaviourInt"] = ("C# · вызов с числом", "C# · integer call"),
             ["GraphSignalTarget"] = ("C#-поведение объекта", "Object C# behaviour"),
             ["GraphSignalAngle"] = ("Задать угол (°)", "Set angle (°)"),
-            ["GraphSignalUnavailable"] = ("Выберите включённый объект с C#-вращением по сеансу без коллайдера.", "Select an enabled session-rotation C# object without a collider."),
+            ["GraphSignalUnavailable"] = ("Выберите включённый совместимый объект без коллайдера с зарегистрированной командой: встроенное вращение по сеансу или пользовательское C# с разрешённым Int32-мостом.", "Choose an enabled compatible object without a collider and a registered command: built-in session rotation or user C# with its Int32 bridge enabled."),
             ["GraphSignalHelp"] = ("Типизированный вызов доверенного C# после успешного события. Выберите команду и константу или переменную; фактическое состояние публикует C#.", "Typed trusted C# call after a successful event. Choose a command and constant or variable; C# publishes effective state."),
             ["GraphCommandSession"] = ("Изменить общее число", "Change shared number"),
             ["GraphCompareSession"] = ("Сравнить общее число", "Compare shared number"),

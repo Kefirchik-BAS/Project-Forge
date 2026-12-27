@@ -36,6 +36,7 @@ internal sealed class RecoveryExtractWindow : Window
     private readonly ForgeProjectManifest _project;
     private readonly Func<bool> _stillCurrent;
     private RecoveryExtractPreview? _preview;
+    private string? _attemptedSourceText;
     private bool _busy;
     /// <summary>The newly published isolated scene file, if the user explicitly extracted it.</summary>
     internal string? WrittenPath { get; private set; }
@@ -72,7 +73,13 @@ internal sealed class RecoveryExtractWindow : Window
         actions.Children.Add(_close); actions.Children.Add(_extract); panel.Children.Add(actions);
         Content = new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
-        _source.TextChanged += (_, _) => { InvalidatePreview(); UpdateControls(); };
+        _source.TextChanged += (_, _) =>
+        {
+            // Avalonia can deliver TextChanged after the same field value was already inspected.
+            // Compare the actual value, not the arrival of an event, before invalidating.
+            if (SourceMatchesInspection()) return;
+            InvalidatePreview(); UpdateControls();
+        };
         _acknowledge.IsCheckedChanged += (_, _) => UpdateControls();
         _browseSource.Click += BrowseSource; _browseOutput.Click += BrowseOutput;
         _inspect.Click += Inspect; _extract.Click += Extract;
@@ -96,19 +103,25 @@ internal sealed class RecoveryExtractWindow : Window
     /// <summary>Source edits invalidate the exact comparison and the user's prior acknowledgment.</summary>
     private void InvalidatePreview()
     {
+        _attemptedSourceText = null;
         _preview = null; _acknowledge.IsChecked = false; _summary.Text = ""; _message.Text = "";
         _comparison.Text = ""; _comparison.IsVisible = false;
         _warnings.Text = ""; _warnings.IsVisible = false;
     }
 
+    /// <summary>Compare the exact source field text captured at inspection, including noncanonical spellings.</summary>
+    private bool SourceMatchesInspection() => _attemptedSourceText is not null &&
+        string.Equals(_attemptedSourceText, _source.Text ?? "", StringComparison.Ordinal);
+
     /// <summary>No extraction can occur while loading, without a validated matching preview, or without explicit acknowledgment.</summary>
     private void UpdateControls()
     {
         bool ready = !_busy && WrittenPath is null;
+        bool matching = ready && _preview?.CanExtract == true && SourceMatchesInspection();
         _source.IsEnabled = _browseSource.IsEnabled = _inspect.IsEnabled = ready;
-        _browseOutput.IsEnabled = _acknowledge.IsEnabled = ready && _preview?.CanExtract == true;
+        _browseOutput.IsEnabled = _acknowledge.IsEnabled = matching;
         _output.IsEnabled = _browseOutput.IsEnabled || !_busy && WrittenPath is not null;
-        _extract.IsEnabled = ready && _preview?.CanExtract == true && _acknowledge.IsChecked == true;
+        _extract.IsEnabled = matching && _acknowledge.IsChecked == true;
         _close.IsEnabled = !_busy;
     }
 
@@ -163,13 +176,14 @@ internal sealed class RecoveryExtractWindow : Window
     private async void Inspect(object? sender, RoutedEventArgs args)
     {
         if (_busy || WrittenPath is not null) return;
-        InvalidatePreview(); _busy = true; UpdateControls();
+        string selected = _source.Text ?? "";
+        InvalidatePreview(); _attemptedSourceText = selected; _busy = true; UpdateControls();
         try
         {
             if (!_stillCurrent()) throw new IOException(T("RecoveryExtractChanged"));
-            string selected = _source.Text ?? "";
             _preview = await ProjectService.InspectRecoveryAsync(_project, selected);
-            if (!_stillCurrent() || selected != _source.Text) throw new IOException(T("RecoveryExtractChanged"));
+            if (!_stillCurrent() || !SourceMatchesInspection() || selected != (_source.Text ?? ""))
+                throw new IOException(T("RecoveryExtractChanged"));
             var copy = _preview.Metadata;
             _comparison.Text = EditorLocalization.Format("RecoveryExtractComparison",
                 _preview.CurrentProjectId == copy.ProjectId ? T("RecoveryExtractSame") : T("RecoveryExtractDifferent"),
@@ -199,7 +213,13 @@ internal sealed class RecoveryExtractWindow : Window
             _message.Foreground = Brushes.White;
             _message.Text = T(_preview.CanExtract ? "RecoveryExtractReady" : "RecoveryExtractBlocked");
         }
-        catch (Exception error) { InvalidatePreview(); Error(error); }
+        catch (Exception error)
+        {
+            InvalidatePreview();
+            // The error belongs to the current field state; keep it through a late same-text notification.
+            _attemptedSourceText = _source.Text ?? "";
+            Error(error);
+        }
         finally { _busy = false; UpdateControls(); }
     }
 
@@ -207,6 +227,8 @@ internal sealed class RecoveryExtractWindow : Window
     private async void Extract(object? sender, RoutedEventArgs args)
     {
         if (_busy || WrittenPath is not null || _preview is not { CanExtract: true } preview || _acknowledge.IsChecked != true) return;
+        // A click can precede the deferred TextChanged notification. Never use an older source preview.
+        if (!SourceMatchesInspection()) { InvalidatePreview(); UpdateControls(); return; }
         _busy = true; UpdateControls();
         try
         {

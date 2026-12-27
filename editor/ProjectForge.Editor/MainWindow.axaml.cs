@@ -1247,10 +1247,34 @@ public partial class MainWindow : Window
     private static string[] BuildProjectFileList() =>
         ["Assets/", "  Sprites/", "Scenes/", "Prefabs/", "Scripts/", "Settings/", "Project.forgeproj"];
 
+    private long _spriteCacheRevision;
+
+    /// <summary>Remember only unresolved exact paths within one synchronous viewport build; never retain source bitmaps.</summary>
+    private sealed class SceneSpriteFrame(ForgeProjectManifest? project, long revision)
+    {
+        private const int MissingLimit = 256;
+        private HashSet<string>? _missing;
+
+        internal bool IsCurrent(ForgeProjectManifest? current, long version) =>
+            ReferenceEquals(project, current) && revision == version;
+
+        // Exact spelling is important on case-sensitive filesystems, even if the existing positive cache is case-insensitive.
+        internal bool ContainsMissing(string path) => _missing?.Contains(path) == true;
+
+        internal void RememberMissing(string path)
+        {
+            _missing ??= new(StringComparer.Ordinal);
+            if (_missing.Count < MissingLimit) _missing.Add(path);
+        }
+    }
+
     /// <summary>
     /// Loads and caches a project-local sprite bitmap after checking its path and resource limits.
     /// </summary>
-    private Bitmap? GetSpriteBitmap(string assetPath)
+    private Bitmap? GetSpriteBitmap(string assetPath) => GetSpriteBitmap(assetPath, null);
+
+    /// <summary>Use the existing caches first; only null path resolution results may be shared in the current viewport frame.</summary>
+    private Bitmap? GetSpriteBitmap(string assetPath, SceneSpriteFrame? frame)
     {
         if (_currentProject is null || !ForgeSceneSprite2D.IsValidAssetPath(assetPath))
         {
@@ -1267,10 +1291,15 @@ public partial class MainWindow : Window
             return null;
         }
 
+        if (frame is not null && frame.IsCurrent(_currentProject, _spriteCacheRevision) && frame.ContainsMissing(assetPath))
+            return null;
+
         try
         {
             var bitmap = LoadSpriteBitmap(assetPath);
             if (bitmap is not null) _spriteBitmaps[assetPath] = bitmap;
+            else if (frame is not null && frame.IsCurrent(_currentProject, _spriteCacheRevision))
+                frame.RememberMissing(assetPath);
             return bitmap;
         }
         catch (Exception exception)
@@ -1281,12 +1310,20 @@ public partial class MainWindow : Window
         }
     }
 
+#if FORGE_EDITOR_TEST
+    // Actual LoadSpriteBitmap path-resolution attempts, including misses; never present in a release build.
+    private long _spriteLoadAttempts;
+#endif
+
     /// <summary>Returns a newly owned, validated bitmap without retaining it in the scene cache.</summary>
     private Bitmap? LoadSpriteBitmap(string assetPath)
     {
         if (_currentProject is null || !ForgeSceneSprite2D.IsValidAssetPath(assetPath)) return null;
         var projectDirectory = Path.GetDirectoryName(_currentProject.ProjectFilePath);
         if (string.IsNullOrWhiteSpace(projectDirectory)) return null;
+#if FORGE_EDITOR_TEST
+        _spriteLoadAttempts++;
+#endif
         var fullPath = ProjectSpritePath.Resolve(projectDirectory, assetPath);
         if (fullPath is null) return null;
         var fileInfo = new FileInfo(fullPath);
@@ -1308,6 +1345,7 @@ public partial class MainWindow : Window
     /// </summary>
     private void ClearSpriteCache()
     {
+        _spriteCacheRevision++;
         _spriteTints.Dispose();
         foreach (var bitmap in _spriteBitmaps.Values)
         {
@@ -1391,10 +1429,10 @@ public partial class MainWindow : Window
     /// <summary>
     /// Creates either the imported sprite image or a labeled placeholder for a scene object.
     /// </summary>
-    private Control CreateSceneMarkerContent(ForgeSceneEntity entity)
+    private Control CreateSceneMarkerContent(ForgeSceneEntity entity, SceneSpriteFrame? frame = null)
     {
         var assetPath = SceneSpriteAnimation.EditorSprite(entity);
-        var bitmap = assetPath is null ? null : GetSpriteBitmap(assetPath);
+        var bitmap = assetPath is null ? null : GetSpriteBitmap(assetPath, frame);
         var region=SceneSpriteRegion.Displayed(entity);
         if (bitmap is not null&&SceneSpriteRegion.Pixels(bitmap,region).HasValue)
         {
@@ -1454,11 +1492,14 @@ public partial class MainWindow : Window
             SceneCanvas.Children.Add(new TileMapCanvas(tiles, new Point(-_cameraOffset.X/_cameraZoom,-_cameraOffset.Y/_cameraZoom), _cameraZoom, GetSpriteBitmap)
                 { Width=SceneCanvas.Bounds.Width, Height=SceneCanvas.Bounds.Height, IsHitTestVisible=false });
 
+        // The frame is passed only to synchronous marker/handle lookup. Deferred TileMapCanvas and
+        // all external resource, hit-test and import lookups keep the original method and retry independently.
+        var spriteFrame = new SceneSpriteFrame(_currentProject, _spriteCacheRevision);
         foreach (var entity in SceneSpritePresentation.DrawOrder(entities, SceneDepthSort.Read(_currentScene)))
         {
             if (_hiddenObjects.Contains(entity.Id)) continue;
             var transform = ForgeSceneTransform2D.Read(entity);
-            var size = MarkerSize(entity, transform);
+            var size = MarkerSize(entity, transform, spriteFrame);
             var markerWidth = size.Width;
             var markerHeight = size.Height;
             var selected = IsSelected(entity.Id);
@@ -1475,7 +1516,7 @@ public partial class MainWindow : Window
                 RenderTransform = new RotateTransform(transform.RotationDegrees),
                 RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative),
                 Tag = entity.Id,
-                Child = CreateSceneMarkerContent(entity)
+                Child = CreateSceneMarkerContent(entity, spriteFrame)
             };
 
             if (SceneMaterials.Read(entity).HasValue && marker.Child is not Image)
@@ -1504,7 +1545,7 @@ public partial class MainWindow : Window
         {
             DrawLightGuide(active);
             DrawShadowGuide(active);
-            DrawHandles(active);
+            DrawHandles(active, spriteFrame);
         }
     }
 

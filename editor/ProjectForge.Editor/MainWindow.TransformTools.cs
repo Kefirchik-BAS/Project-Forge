@@ -20,10 +20,10 @@ public partial class MainWindow
     private double _startRadius;
 
     /// <summary>Uses the same screen dimensions for rendering, picking and transform handles.</summary>
-    private Size MarkerSize(ForgeSceneEntity entity, ForgeTransform2D transform)
+    private Size MarkerSize(ForgeSceneEntity entity, ForgeTransform2D transform, SceneSpriteFrame? frame = null)
     {
         var path = SceneSpriteAnimation.EditorSprite(entity);
-        var bitmap = path is null ? null : GetSpriteBitmap(path);
+        var bitmap = path is null ? null : GetSpriteBitmap(path, frame);
         var size = SpritePreviewGeometry.BaseSize(SceneSpriteRegion.Pixels(bitmap,SceneSpriteRegion.Displayed(entity)));
         return new Size(Math.Clamp(size.Width * transform.ScaleX * _cameraZoom, 8, 640),
             Math.Clamp(size.Height * transform.ScaleY * _cameraZoom, 8, 640));
@@ -35,10 +35,10 @@ public partial class MainWindow
         SceneCanvas.Bounds.Height / 2 + _cameraOffset.Y + t.PositionY * _cameraZoom);
 
     /// <summary>Positions handles outside the rotated marker with a fixed screen margin.</summary>
-    private (Point Turn, Point Scale) Handles(ForgeSceneEntity entity)
+    private (Point Turn, Point Scale) Handles(ForgeSceneEntity entity, SceneSpriteFrame? frame = null)
     {
         var t = ForgeSceneTransform2D.Read(entity);
-        var size = MarkerSize(entity, t);
+        var size = MarkerSize(entity, t, frame);
         var center = ScreenCenter(t);
         var (sin, cos) = Math.SinCos(t.RotationDegrees * Math.PI / 180);
         var y = size.Height / 2 + 19;
@@ -48,9 +48,9 @@ public partial class MainWindow
     }
 
     /// <summary>Draws both handles above the scene without intercepting canvas events.</summary>
-    private void DrawHandles(ForgeSceneEntity entity)
+    private void DrawHandles(ForgeSceneEntity entity, SceneSpriteFrame? frame = null)
     {
-        var (turn, scale) = Handles(entity);
+        var (turn, scale) = Handles(entity, frame);
         AddHandle(turn, true);
         AddHandle(scale, false);
     }

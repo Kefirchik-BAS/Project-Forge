@@ -1127,3 +1127,154 @@ public partial class MainWindow
     }
 
 }
+
+public partial class MainWindow
+{
+    /// <summary>Exercise user bridge command and event authoring in the real graph window, without compiling or executing user code.</summary>
+    private async Task VerifyUserCSharpBridgeAuthoringAsync(DirectoryInfo root)
+    {
+        string L(string key)=>EditorLocalization.Get(key);
+        var project=await _projectService.CreateFromTemplateAsync(root.FullName,"User bridge graph authoring",Path.GetFullPath("samples/2D-Demo"),userCSharpLab:true);
+        var scene=await _projectService.LoadMainSceneAsync(project);var rotor=scene.Entities.Single();
+        var binding=SceneCSharpBehaviour.Read(rotor)??throw new Exception("User rotor binding missing");
+        if(!binding.GraphBridge)throw new Exception("User rotor has not opted into the bridge");
+        // Force two indistinguishable old 8-digit labels while preserving the original graph identity.
+        var identity=Guid.Parse(rotor.Id.ToString("D")[..8]+"-1234-4abc-8def-0123456789ab");
+        if(identity==rotor.Id)identity=Guid.Parse(rotor.Id.ToString("D")[..8]+"-1234-4abc-8def-0123456789ac");
+        var second=ForgeSceneTransform2D.Write(rotor with{Id=identity},new ForgeTransform2D(140,0,0,1,1));
+        ForgeSceneEntity Object(string name,double x)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name},new ForgeTransform2D(x,0,0,1,1));
+        var builtin=new SceneDecorBehaviour("session_rotate",0,0,SpeedKey:"Builtin.Speed",AngleKey:"Builtin.Angle").Write(Object("Встроенный ротор",260));
+        var ordinary=Object("Обычный объект",320);
+        var disabled=SceneCSharpBehaviour.Write(Object("Выключенный C#",380) with{Enabled=false},binding);
+        var unopted=SceneCSharpBehaviour.Write(Object("C# без моста",440),binding with{GraphBridge=false});
+        var physical=SceneBox2D.Write(SceneCSharpBehaviour.Write(Object("Физический C#",500),binding),new SceneBox2D(12,12));
+        scene=scene with{Entities=[rotor,second,builtin,ordinary,disabled,unopted,physical]};
+        await _projectService.SaveSceneAsync(project,scene);
+        var original=await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("User rotor graph missing");
+        var eligible=ProjectService.GraphBehaviourKinds(scene);
+        if(eligible.Count!=3||eligible[rotor.Id]!=ProjectForge.GameSdk.GraphIntEndpointCatalog.UserBridge||eligible[second.Id]!=ProjectForge.GameSdk.GraphIntEndpointCatalog.UserBridge||
+            eligible[builtin.Id]!=ProjectForge.GameSdk.GraphIntEndpointCatalog.SessionRotation)
+            throw new Exception("User authoring catalogue mixed eligible and incompatible object kinds");
+        var observed=original.Document.Variables.Single(v=>v.Name=="MeasuredSpeed");
+        var angle=original.Document.Variables.Single(v=>v.Name=="MeasuredAngle");
+        var draft=new SceneGraphDraft(original.Document,ProjectService.GraphTriggers(scene),sceneEntities:ProjectService.GraphEntities(scene),
+            sceneButtons:ProjectService.GraphButtons(scene),hudElements:ProjectService.GraphHudElements(scene),hudTexts:ProjectService.GraphHudTexts(scene),behaviourKinds:eligible);
+        // Reserve one built-in event so the GUI must hide its duplicate when editing the user event.
+        var builtEvent=draft.AddNode(ProjectForge.VisualLogic.GraphNodeTypes.BehaviourIntEvent,40,2100);
+        draft.SetProperties(builtEvent,ProjectForge.GameSdk.GraphIntEndpointCatalog.RotationSpeedChanged,builtin.Id,0,otherEntity:observed.Id);
+        draft.Connect(builtEvent,"out",draft.AddNode(ProjectForge.VisualLogic.GraphNodeTypes.End,320,2100));
+        var authored=await ProjectService.SaveSceneGraphAsync(project,scene,draft.Document,original.Digest);
+        var source=await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("User C# fixture graph missing");
+        var command=source.Document.Nodes.First(n=>n.NodeTypeId==ProjectForge.VisualLogic.GraphNodeTypes.SendBehaviourInt&&SceneGraphDraft.ReadValue(n,"value")=="90");
+        var stop=source.Document.Nodes.Single(n=>n.NodeTypeId==ProjectForge.VisualLogic.GraphNodeTypes.SendBehaviourInt&&SceneGraphDraft.ReadValue(n,"value")=="0");
+        var receive=source.Document.Nodes.Single(n=>n.NodeTypeId==ProjectForge.VisualLogic.GraphNodeTypes.BehaviourIntEvent&&SceneGraphDraft.ReadValue(n,"signal")==ProjectForge.GameSdk.GraphIntEndpointCatalog.UserEvent);
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        byte[] sourceBytes=File.ReadAllBytes(Path.Combine(directory,"Scripts","UserRotor.cs")),sceneBytes=File.ReadAllBytes(scene.SceneFilePath);
+        await ShowProjectAsync(project);scene=_currentScene??throw new Exception("User graph editor scene not opened");
+        var dialog=new GraphEditorWindow(project,scene,source,initialNode:command.Id);
+        var opened=dialog.ShowDialog<bool>(this);
+        T Find<T>(string name)where T:Control=>dialog.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        Button Action(string resource)=>dialog.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L(resource));
+        void Click(string resource)=>Action(resource).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static async Task Until(Func<bool> ready,string error){for(int i=0;i<200&&!ready();i++)await Task.Delay(20);if(!ready())throw new Exception(error);}
+        void SelectEntity(string picker,Guid id)
+        {
+            var combo=Find<ComboBox>(picker);
+            combo.SelectedItem=combo.Items.Cast<object>().Single(x=>x.ToString()?.Contains(id.ToString("D"),StringComparison.Ordinal)==true);
+        }
+        bool IsSelected(string picker,Guid id)=>Find<ComboBox>(picker).SelectedItem?.ToString()?.Contains(id.ToString("D"),StringComparison.Ordinal)==true;
+        bool EndpointLabels(string picker,params string[] resources)=>Find<ComboBox>(picker).Items.Cast<object>().Select(x=>x.ToString()).SequenceEqual(resources.Select(L));
+        bool TipContains(Control control,string value)=>ToolTip.GetTip(control) is string tip&&tip.Contains(value,StringComparison.Ordinal);
+        async Task Reveal(string targetPicker,string endpointPicker,string capture)
+        {
+            Action("GraphApply").BringIntoView();await Task.Delay(80);dialog.UpdateLayout();
+            // The real right-hand inspector is scrollable; confirm the two controls are actually arranged in-view.
+            bool InView(Control c)=>c.IsEffectivelyVisible&&c.TranslatePoint(default,dialog) is Point point&&
+                point.Y>=0&&point.Y+c.Bounds.Height<=dialog.Bounds.Height-35&&point.X>=0&&point.X+c.Bounds.Width<=dialog.Bounds.Width+.5;
+            if(!InView(Find<ComboBox>(targetPicker))||!InView(Find<ComboBox>(endpointPicker)))
+            {
+                Find<ComboBox>(targetPicker).BringIntoView();await Task.Delay(80);dialog.UpdateLayout();
+                Find<ComboBox>(endpointPicker).BringIntoView();await Task.Delay(80);dialog.UpdateLayout();
+            }
+            if(!InView(Find<ComboBox>(targetPicker))||!InView(Find<ComboBox>(endpointPicker)))
+                throw new Exception("User bridge target/endpoint cannot be brought into visible inspector");
+            CaptureTestWindow(dialog,capture);
+        }
+        async Task SelectNode(Guid id,string expectedControl)
+        {
+            Find<TextBox>("FindGraphNodeText").Text=id.ToString("D");await Task.Delay(60);Click("GraphFindGo");
+            await Until(()=>dialog.GetVisualDescendants().OfType<Control>().Any(c=>c.Name==expectedControl&&c.IsVisible),"User bridge exact node navigation missing");
+            await Task.Delay(60);
+        }
+        try
+        {
+            await Until(()=>dialog.GetVisualDescendants().OfType<ComboBox>().Any(c=>c.Name=="GraphSignalTarget"&&c.IsVisible),"User command initial inspector missing");
+            var targets=Find<ComboBox>("GraphSignalTarget");
+            if(targets.Items.Count!=3||targets.Items.Cast<object>().Select(x=>x.ToString()).Distinct(StringComparer.Ordinal).Count()!=3||
+                !IsSelected("GraphSignalTarget",rotor.Id)||!TipContains(targets,rotor.Id.ToString("D"))||
+                !EndpointLabels("GraphSignalEndpoint","GraphUserIntCommand")||!TipContains(Find<ComboBox>("GraphSignalEndpoint"),ProjectForge.GameSdk.GraphIntEndpointCatalog.UserCommand))
+                throw new Exception("User command picker omitted full UUID, eligible kind, or endpoint identity");
+            var card=dialog.GetVisualDescendants().OfType<Border>().Single(c=>c.Tag is Guid id&&id==command.Id);
+            if(!TipContains(card,rotor.Id.ToString("D"))||!TipContains(card,ProjectForge.GameSdk.GraphIntEndpointCatalog.UserCommand))throw new Exception("User command card lacks exact target/endpoint tooltip");
+            targets.SelectedIndex=-1;Click("GraphApply");await Task.Delay(60);
+            if(Action("GraphUndo").IsEnabled||!dialog.GetVisualDescendants().OfType<TextBlock>().Any(x=>x.Text==L("GraphSignalUnavailable")))
+                throw new Exception("Missing command target was accepted or not explained");
+            SelectEntity("GraphSignalTarget",builtin.Id);await Task.Delay(60);
+            if(!EndpointLabels("GraphSignalEndpoint","GraphSignalAngle","GraphSignalSpeed"))throw new Exception("Built-in command endpoints mixed with user bridge");
+            Find<ComboBox>("GraphSignalEndpoint").SelectedIndex=1;Click("GraphApply");await Task.Delay(80);
+            if(!IsSelected("GraphSignalTarget",builtin.Id)||Find<ComboBox>("GraphSignalEndpoint").SelectedIndex!=1||!Action("GraphUndo").IsEnabled)throw new Exception("Built-in command selection not applied");
+            Click("GraphUndo");await Task.Delay(80);
+            if(!IsSelected("GraphSignalTarget",rotor.Id)||!EndpointLabels("GraphSignalEndpoint","GraphUserIntCommand"))throw new Exception("User command undo lost exact original endpoint");
+            SelectEntity("GraphSignalTarget",second.Id);await Task.Delay(60);
+            if(!EndpointLabels("GraphSignalEndpoint","GraphUserIntCommand"))throw new Exception("Second user endpoint unavailable");
+            Find<TextBox>("GraphSignalLiteral").Text="137";Click("GraphApply");await Task.Delay(80);
+            if(!IsSelected("GraphSignalTarget",second.Id)||Find<TextBox>("GraphSignalLiteral").Text!="137")throw new Exception("Exact same-name user command/literal not applied");
+            await Reveal("GraphSignalTarget","GraphSignalEndpoint","user-csharp-bridge-command-uuid");
+
+            await SelectNode(stop.Id,"GraphSignalOperand");SelectEntity("GraphSignalTarget",second.Id);
+            var operand=Find<ComboBox>("GraphSignalOperand");operand.SelectedItem=operand.Items.Cast<object>().Single(x=>x.ToString()==observed.Name);
+            if(Find<TextBox>("GraphSignalLiteral").IsEnabled)throw new Exception("Variable operand did not disable literal editing");
+            Click("GraphApply");await Task.Delay(80);
+            if(!IsSelected("GraphSignalTarget",second.Id)||Find<ComboBox>("GraphSignalOperand").SelectedItem?.ToString()!=observed.Name||Find<TextBox>("GraphSignalLiteral").IsEnabled)
+                throw new Exception("User command variable operand was not retained");
+
+            await SelectNode(receive.Id,"GraphBehaviourEventSource");
+            if(Find<ComboBox>("GraphBehaviourEventSource").Items.Count!=3||!IsSelected("GraphBehaviourEventSource",rotor.Id)||!EndpointLabels("GraphBehaviourEventEndpoint","GraphUserIntEvent"))
+                throw new Exception("User event picker initial identity or eligible objects wrong");
+            SelectEntity("GraphBehaviourEventSource",builtin.Id);await Task.Delay(60);
+            if(!EndpointLabels("GraphBehaviourEventEndpoint","GraphEventAngleSet"))throw new Exception("Duplicate built-in event or user event offered for built-in object");
+            Click("GraphApply");await Task.Delay(80);Click("GraphUndo");await Task.Delay(80);
+            if(!IsSelected("GraphBehaviourEventSource",rotor.Id)||!EndpointLabels("GraphBehaviourEventEndpoint","GraphUserIntEvent"))throw new Exception("User event undo failed");
+            SelectEntity("GraphBehaviourEventSource",second.Id);await Task.Delay(60);
+            var variable=Find<ComboBox>("GraphBehaviourEventVariable");variable.SelectedItem=variable.Items.Cast<object>().Single(x=>x.ToString()==angle.Name);
+            Click("GraphApply");await Task.Delay(80);
+            if(!IsSelected("GraphBehaviourEventSource",second.Id)||Find<ComboBox>("GraphBehaviourEventVariable").SelectedItem?.ToString()!=angle.Name||!EndpointLabels("GraphBehaviourEventEndpoint","GraphUserIntEvent")||
+                !TipContains(Find<ComboBox>("GraphBehaviourEventEndpoint"),ProjectForge.GameSdk.GraphIntEndpointCatalog.UserEvent))throw new Exception("User event UUID, endpoint or payload variable failed");
+            await Reveal("GraphBehaviourEventSource","GraphBehaviourEventEndpoint","user-csharp-bridge-event-uuid");
+            await SelectNode(builtEvent,"GraphBehaviourEventSource");
+            var eventTargets=Find<ComboBox>("GraphBehaviourEventSource");
+            if(eventTargets.Items.Count!=2||eventTargets.Items.Cast<object>().Any(x=>x.ToString()?.Contains(second.Id.ToString("D"))==true)||!IsSelected("GraphBehaviourEventSource",builtin.Id)||
+                !EndpointLabels("GraphBehaviourEventEndpoint","GraphEventAngleSet","GraphEventSpeedChanged"))throw new Exception("Duplicate user event source remained selectable or built-in endpoints changed");
+            Click("GraphCheck");await Until(()=>dialog.GetVisualDescendants().OfType<TextBlock>().Any(x=>x.Text==L("GraphValid")),"User C# bridge graph did not validate");
+            var unsaved=await ProjectService.ReadSceneGraphSourceAsync(project,scene);
+            if(unsaved is null||!source.Bytes.SequenceEqual(unsaved.Bytes))throw new Exception("User C# graph draft wrote before save");
+            Click("SaveNow");if(await Task.WhenAny(opened,Task.Delay(5000))!=opened||!await opened)throw new Exception("User bridge graph did not save");
+        }
+        finally{if(dialog.IsVisible)dialog.Close(false);await opened;}
+        var saved=await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Saved user bridge graph missing");
+        ProjectForge.VisualLogic.GraphNode Node(Guid id)=>saved.Document.Nodes.Single(n=>n.Id==id);
+        if(SceneGraphDraft.ReadId(Node(command.Id),"entity_id")!=second.Id||SceneGraphDraft.ReadValue(Node(command.Id),"signal")!=ProjectForge.GameSdk.GraphIntEndpointCatalog.UserCommand||SceneGraphDraft.ReadValue(Node(command.Id),"value")!="137"||
+            SceneGraphDraft.ReadId(Node(stop.Id),"entity_id")!=second.Id||SceneGraphDraft.ReadId(Node(stop.Id),"operand_variable_id")!=observed.Id||
+            SceneGraphDraft.ReadId(Node(receive.Id),"entity_id")!=second.Id||SceneGraphDraft.ReadValue(Node(receive.Id),"signal")!=ProjectForge.GameSdk.GraphIntEndpointCatalog.UserEvent||SceneGraphDraft.ReadId(Node(receive.Id),"variable_id")!=angle.Id||
+            SceneGraphDraft.ReadId(Node(builtEvent),"entity_id")!=builtin.Id||SceneGraphDraft.ReadValue(Node(builtEvent),"signal")!=ProjectForge.GameSdk.GraphIntEndpointCatalog.RotationSpeedChanged||
+            authored.Document.Connections.Any(edge=>!saved.Document.Connections.Contains(edge)))throw new Exception("Saved user bridge graph lost exact identity, variable or authored edges");
+        // Saved new command/event references prevent disabling the same bridge through the actual inspector.
+        RefreshHierarchy(second.Id);var guarded=_currentScene;
+        ToggleCSharpGraphBridge.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Until(()=>!_bindingBusy,"User bridge disable guard did not finish");
+        if(!ReferenceEquals(guarded,_currentScene)||HasChanges||SceneCSharpBehaviour.Read(_currentScene!.Entities.Single(e=>e.Id==second.Id)) is not {GraphBridge:true}||StatusText.Text!=L("BoundGraphBridgeReferenced"))
+            throw new Exception("User bridge disable invalidated a saved graph reference");
+        var guardGraph=await ProjectService.ReadSceneGraphSourceAsync(project,scene);
+        if(guardGraph is null||!saved.Bytes.SequenceEqual(guardGraph.Bytes)||!sceneBytes.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath))||
+            !sourceBytes.SequenceEqual(File.ReadAllBytes(Path.Combine(directory,"Scripts","UserRotor.cs"))))throw new Exception("GUI bridge authoring unexpectedly altered source code or scene");
+    }
+}

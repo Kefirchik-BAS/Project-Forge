@@ -66,7 +66,8 @@ public partial class MainWindow
         if (successful.Length > 0)
         {
             var path = successful[0].AssetPath!;
-            // Detach controls before disposing affected bitmap resources.
+            // Detach controls before disposing affected bitmap resources; invalidate any older lookup scope.
+            _spriteCacheRevision++;
             SceneCanvas.Children.Clear();
             foreach (var item in successful)
             {
