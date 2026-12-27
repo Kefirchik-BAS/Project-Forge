@@ -41,6 +41,7 @@ public partial class MainWindow
                 Func<RuntimeAppearanceTransfer[],RuntimePoseTransferResult>? appearanceTransfer=null;
                 Func<Guid,bool>? appearanceTrialAllowed=null;
                 Func<RuntimeLightingTransfer,RuntimePoseTransferResult>? lightingTransfer=null;
+                Func<RuntimeLightingTrialTarget,bool>? lightingTrialAllowed=null;
                 if(_currentProject is {} project&&_currentScene?.SceneId==level.SceneId)
                 {
                     transfer=request=>ApplyCapturedRuntimePoses(project,level,runtime,request);
@@ -48,8 +49,9 @@ public partial class MainWindow
                     appearanceTransfer=request=>ApplyCapturedRuntimeAppearances(project,level,runtime,request);
                     appearanceTrialAllowed=id=>CanTrialRuntimeAppearance(project,level,runtime,id);
                     lightingTransfer=request=>ApplyCapturedRuntimeLighting(project,level,runtime,request);
+                    lightingTrialAllowed=target=>CanTrialRuntimeLighting(project,level,runtime,target);
                 }
-                _runtimePreview.EnablePoseComparison(level,transfer,trialAllowed,appearanceTransfer,appearanceTrialAllowed,lightingTransfer);
+                _runtimePreview.EnablePoseComparison(level,transfer,trialAllowed,appearanceTransfer,appearanceTrialAllowed,lightingTransfer,lightingTrialAllowed);
             }
         }
         _runtimePreview.PauseRequested += OnPauseRuntimeClick;

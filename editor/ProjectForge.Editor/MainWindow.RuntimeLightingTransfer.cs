@@ -2,6 +2,15 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Allow ambient or unlocked authored light trials only in this exact paused scene and runtime.</summary>
+    private bool CanTrialRuntimeLighting(ForgeProjectManifest project,ForgeSceneManifest baseline,EngineRuntimeService runtime,RuntimeLightingTrialTarget target)=>
+        ReferenceEquals(_currentProject,project)&&ReferenceEquals(_runtimeService,runtime)&&_runtimePaused&&
+        _currentScene is {} scene&&scene.SceneId==baseline.SceneId&&!_saving&&!_switching&&!_confirming&&
+        !_dragEntityId.HasValue&&_marquee is null&&
+        (target.Light is not Guid id||!_fixedObjects.Contains(id)&&
+            baseline.Entities.Any(e=>e.Id==id&&e.Enabled&&SceneLighting2D.Read(e).HasValue)&&
+            scene.Entities.Any(e=>e.Id==id&&e.Enabled&&SceneLighting2D.Read(e).HasValue));
+
     /// <summary>Validate the complete ambient/light request against the exact paused scene and current world, then record one authoring undo.</summary>
     private RuntimePoseTransferResult ApplyCapturedRuntimeLighting(ForgeProjectManifest project,ForgeSceneManifest baseline,
         EngineRuntimeService runtime,RuntimeLightingTransfer request)

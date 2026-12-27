@@ -45,7 +45,11 @@ internal sealed partial class RuntimePreviewWindow
                 Add("RuntimePoseInspectObject",()=>OpenPoseComparison(hit.Id));
                 if(_appearanceBaseline is not null)Add("RuntimeAppearanceInspectObject",()=>OpenAppearanceComparison(hit.Id));
                 if(_appearanceTrialAllowed is not null)Add("RuntimeAppearanceTrialTitle",()=>OpenTrialAppearance(hit),CanTrialAppearance(hit.Id));
-                if(_lightingBaseline?.Lights.Any(e=>e.Id==hit.Id)==true)Add("RuntimeLightingInspectObject",()=>OpenLightingComparison(hit.Id));
+                if(_lightingBaseline?.Lights.Any(e=>e.Id==hit.Id)==true)
+                {
+                    Add("RuntimeLightingInspectObject",()=>OpenLightingComparison(hit.Id));
+                    if(_lightingTrialAllowed is not null)Add("RuntimeLightingTrialTitle",()=>OpenTrialLighting(new(hit.Id)),CanTrialLighting(new(hit.Id)));
+                }
                 if(_poseTrialAllowed is not null)Add("RuntimePoseTrialTitle",()=>OpenTrialPose(hit),CanTrialPose(hit.Id));
             }
             Add("PreviewFocus", () =>
@@ -65,6 +69,11 @@ internal sealed partial class RuntimePreviewWindow
         {
             Add("RuntimeAppearanceTrialUndo",()=>MoveTrialAppearance(false),CanMoveTrialAppearance(false));
             Add("RuntimeAppearanceTrialRedo",()=>MoveTrialAppearance(true),CanMoveTrialAppearance(true));
+        }
+        if(_paused&&_lightingTrialAllowed is not null)
+        {
+            Add("RuntimeLightingTrialUndo",()=>MoveTrialLighting(false),CanMoveTrialLighting(false));
+            Add("RuntimeLightingTrialRedo",()=>MoveTrialLighting(true),CanMoveTrialLighting(true));
         }
         Add("PreviewShowAll", () => { _runtimeService.RevealPreviewObjects(); Render(_runtimeService.CaptureSnapshot()); });
         Add("PreviewResetView", () => { ResetSceneCamera(_authoredCamera); Render(_runtimeService.CaptureSnapshot()); });

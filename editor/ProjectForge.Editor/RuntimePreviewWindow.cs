@@ -297,6 +297,8 @@ internal sealed partial class RuntimePreviewWindow : Window
         controls.Children.Add(_appearanceComparison);
         _lightingComparison.Click+=(_,_)=>OpenLightingComparison();
         controls.Children.Add(_lightingComparison);
+        _lightingTrial.Click+=(_,_)=>OpenTrialLighting();
+        controls.Children.Add(_lightingTrial);
         _trialDragToggle.IsCheckedChanged+=(_,_)=>{if(_trialDragToggle.IsChecked!=true)CancelTrialDrag();};
         controls.Children.Add(_trialDragToggle);
         var footer = new StackPanel();
@@ -555,6 +557,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         }
         _nativeHost.IsVisible = showNative;
         RefreshTrialDragMode();
+        RefreshLightingTrial();
         RefreshCameraInspection();
         RefreshPhysicsButton();
         _canvas.IsVisible = !showNative;
