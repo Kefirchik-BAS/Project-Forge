@@ -6469,6 +6469,17 @@ public partial class MainWindow
         var baseline=_currentScene;
         byte[] before=File.ReadAllBytes(scene.SceneFilePath);
         T Find<T>(Window w,string name) where T:Control=>w.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        // Refresh rebuilds the visual rows, so wait for the real controls and exact expected state rather than a fixed render delay.
+        async Task AwaitBoard(Func<bool> ready,string error)
+        {
+            for(int i=0;i<100;i++)
+            {
+                try { if(ready())return; }
+                catch(InvalidOperationException) { } // The visual tree may be between detach and attach; duplicates/missing controls still time out.
+                await Task.Delay(20);
+            }
+            throw new Exception(error);
+        }
         async Task<AnimationTransitionsWindow> Open()
         {
             if(!AnimationTransitionsBoard.IsEnabled) throw new Exception("Routing board unavailable");
@@ -6487,24 +6498,30 @@ public partial class MainWindow
         }
         async Task Edit(AnimationTransitionsWindow board)
         {
-            if(Find<TextBlock>(board,"AnimationBoardArrow0").Text!="→"||Find<TextBlock>(board,"AnimationBoardArrow3").Text!="⇢"||
-                Find<Button>(board,"AnimationBoardApply").IsEnabled||Find<TextBlock>(board,"AnimationBoardCycles").IsVisible)
-                throw new Exception("Routing board initial state or dormant link");
+            await AwaitBoard(()=>Find<TextBlock>(board,"AnimationBoardArrow0").Text=="→"&&Find<TextBlock>(board,"AnimationBoardArrow3").Text=="⇢"&&
+                !Find<Button>(board,"AnimationBoardApply").IsEnabled&&!Find<TextBlock>(board,"AnimationBoardCycles").IsVisible,
+                "Routing board initial state or dormant link");
             Click(board,"AnimationBoardDestination0"); // navigate from A to B
             var combo=Find<ComboBox>(board,"AnimationBoardTarget");
-            if(combo.Items.Count!=4) throw new Exception("Self-link was offered");
+            await AwaitBoard(()=>combo.Items.Count==4,"Self-link was offered");
             combo.SelectedItem=combo.Items.Cast<object>().Single(x=>x.ToString()=="A");
-            Click(board,"AnimationBoardLink"); await Task.Delay(25);
-            if(!Find<TextBlock>(board,"AnimationBoardCycles").IsVisible||Find<TextBlock>(board,"AnimationBoardArrow1").Text!="→"||
-                !Find<TextBlock>(board,"AnimationBoardSourceLabel0").Text!.Contains("↻")||
-                !Find<TextBlock>(board,"AnimationBoardSourceLabel1").Text!.Contains("↻")||
-                Find<TextBlock>(board,"AnimationBoardSourceLabel2").Text!.Contains("↻"))
-                throw new Exception("Active cycle not displayed");
-            Click(board,"AnimationBoardUndo"); await Task.Delay(25);
-            if(Find<TextBlock>(board,"AnimationBoardCycles").IsVisible||Find<Button>(board,"AnimationBoardApply").IsEnabled)
-                throw new Exception("Routing local undo");
-            Click(board,"AnimationBoardRedo"); await Task.Delay(25);
-            Click(board,"AnimationBoardMoving"); Click(board,"AnimationBoardSource2"); Click(board,"AnimationBoardInitial");
+            await AwaitBoard(()=>Find<Button>(board,"AnimationBoardLink").IsEnabled,"Routing link unavailable");
+            Click(board,"AnimationBoardLink");
+            bool CycleRendered()=>Find<TextBlock>(board,"AnimationBoardCycles").IsVisible&&Find<TextBlock>(board,"AnimationBoardArrow1").Text=="→"&&
+                Find<TextBlock>(board,"AnimationBoardSourceLabel0").Text!.Contains("↻")&&
+                Find<TextBlock>(board,"AnimationBoardSourceLabel1").Text!.Contains("↻")&&
+                !Find<TextBlock>(board,"AnimationBoardSourceLabel2").Text!.Contains("↻");
+            await AwaitBoard(CycleRendered,"Active cycle not displayed");
+            Click(board,"AnimationBoardUndo");
+            await AwaitBoard(()=>!Find<TextBlock>(board,"AnimationBoardCycles").IsVisible&&!Find<Button>(board,"AnimationBoardApply").IsEnabled&&
+                Find<Button>(board,"AnimationBoardRedo").IsEnabled,"Routing local undo");
+            Click(board,"AnimationBoardRedo");
+            await AwaitBoard(CycleRendered,"Routing local redo did not render the cycle");
+            Click(board,"AnimationBoardMoving");
+            await AwaitBoard(()=>Find<Button>(board,"AnimationBoardSource2").IsEnabled,"Routing source row did not render");
+            Click(board,"AnimationBoardSource2");
+            await AwaitBoard(()=>Find<Button>(board,"AnimationBoardInitial").IsEnabled,"Routing initial role unavailable");
+            Click(board,"AnimationBoardInitial");
             if(!Find<Button>(board,"AnimationBoardApply").IsEnabled) throw new Exception("Routing Apply unavailable");
         }
         var board=await Open(); await Edit(board); await Task.Delay(60);
