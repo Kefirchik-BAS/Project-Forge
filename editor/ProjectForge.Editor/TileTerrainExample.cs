@@ -42,36 +42,7 @@ internal static class TileTerrainExample
     /// <summary>Create one unique PNG in the existing safe project sprite folder; never overwrite another file.</summary>
     internal static string Create(string directory)
     {
-        var root=Path.GetFullPath(directory);
-        string folder=SafeFolder(root);
         using var bytes=Encode();
-        if(SafeFolder(root)!=folder)throw new IOException("Terrain example folder changed.");
-        string name="Terrain-4x4-"+Guid.NewGuid().ToString("N")[..12]+".png";
-        string full=Path.Combine(folder,name);
-        bool created=false;
-        try
-        {
-            using(var output=new FileStream(full,FileMode.CreateNew,FileAccess.Write,FileShare.None))
-            {created=true;bytes.SaveTo(output);}
-            return "Assets/Sprites/"+name;
-        }
-        catch
-        {
-            if(created&&SafeFolder(root)==folder)File.Delete(full);
-            throw;
-        }
-    }
-
-    /// <summary>Reject all redirected or missing project folder segments before any write.</summary>
-    private static string SafeFolder(string root)
-    {
-        var folder=root;
-        foreach(string segment in new[]{"","Assets","Sprites"})
-        {
-            folder=Path.Combine(folder,segment);
-            if((File.GetAttributes(folder)&(FileAttributes.Directory|FileAttributes.ReparsePoint))!=FileAttributes.Directory)
-                throw new IOException("Terrain example folder is missing or redirected.");
-        }
-        return folder;
+        return GeneratedSpriteFile.Create(directory,"Terrain-4x4",bytes);
     }
 }
