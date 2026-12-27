@@ -4125,6 +4125,162 @@ public partial class MainWindow
         longPreview.Close();
     }
 
+    /// <summary>Edit an actual named clip using a private timeline draft, including atlas regions, capacity and local/scene history.</summary>
+    private async Task VerifyAnimationTimelineEditAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateFromTemplateAsync(root.FullName, "Animation timeline edit", Path.GetFullPath("samples/2D-Demo"));
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        string directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+        const string atlas = "Assets/Sprites/robot-01.png", whole = "Assets/Sprites/robot-02.png";
+        var left = new TileSourceRect(0, 0, 16, 16);
+        var right = new TileSourceRect(16, 0, 16, 16);
+        var idle = new SceneSpriteAnimation([whole], 60, true);
+        var motion = new SceneSpriteAnimation([atlas, atlas, whole], 12, true, MotionOnly: true, PingPong: true, Reverse: true,
+            Regions: [left, right, null]);
+        var actor = idle.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Clip edit actor" });
+        var library = SceneAnimationLibrary.Read(actor)!;
+        var motionId = Guid.NewGuid();
+        library = library with { Clips = library.Clips.Append(new NamedSpriteClip(motionId, "Motion", motion)).ToArray(), MovingId = motionId };
+        actor = library.Write(actor);
+        scene = scene with { Entities = [actor] };
+        await _projectService.SaveSceneAsync(project, scene);
+        await ShowProjectAsync(project);
+        RefreshHierarchy(actor.Id);
+        AnimationClipList.SelectedIndex = 1;
+        AnimationFrameList.SelectedIndex = 0;
+        ResetHistory(); RefreshHierarchy(actor.Id);
+        AnimationClipList.SelectedIndex = 1;
+        AnimationFrameList.SelectedIndex = 0;
+        var baseline = _currentScene;
+        byte[] sourceBefore = File.ReadAllBytes(scene.SceneFilePath);
+        byte[] atlasBefore = File.ReadAllBytes(Path.Combine(directory, atlas));
+        T Find<T>(Window w, string name) where T : Control => w.GetVisualDescendants().OfType<T>().Single(x => x.Name == name);
+        async Task<AnimationPreviewWindow> Open()
+        {
+            if (!EditAnimationTimeline.IsEnabled) throw new Exception("Animation edit entry disabled");
+            EditAnimationTimeline.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            for (int i = 0; i < 100; i++)
+            {
+                if (OwnedWindows.OfType<AnimationPreviewWindow>().FirstOrDefault(w => w.IsVisible) is { } preview) return preview;
+                await Task.Delay(20);
+            }
+            throw new Exception("Animation timeline editor not open");
+        }
+        void Click(AnimationPreviewWindow w, string name)
+        {
+            var button = Find<Button>(w, name);
+            if (!button.IsEnabled) throw new Exception("Disabled draft action: " + name);
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        }
+        void EditDraft(AnimationPreviewWindow edit)
+        {
+            var timeline = Find<Slider>(edit, "AnimationPreviewTimeline");
+            if (edit.CurrentRegion != left || edit.CurrentPosition != 2 || Find<Button>(edit, "AnimationTimelineMoveBefore").IsEnabled ||
+                Find<Button>(edit, "AnimationTimelineApply").IsEnabled)
+                throw new Exception("Draft initial authored selection or empty changes");
+            Click(edit, "AnimationTimelineDuplicate");
+            if (edit.CurrentRegion != left || edit.CurrentPosition != 2 || timeline.Maximum != 5)
+                throw new Exception("Draft duplicate or range");
+            Click(edit, "AnimationTimelineMoveAfter");
+            if (edit.CurrentRegion != left || edit.CurrentPosition != 1)
+                throw new Exception("Draft authored move under reverse playback");
+            Click(edit, "AnimationTimelineUndo");
+            if (edit.CurrentRegion != left || edit.CurrentPosition != 2)
+                throw new Exception("Draft undo position");
+            Click(edit, "AnimationTimelineRedo");
+            if (edit.CurrentRegion != left || edit.CurrentPosition != 1)
+                throw new Exception("Draft redo position");
+            timeline.Value = 3; // First authored frame, not the current duplicate, in reversed traversal.
+            if (edit.CurrentRegion != left || edit.CurrentPosition != 3) throw new Exception("Draft seek before delete");
+            Click(edit, "AnimationTimelineRemove");
+            if (edit.CurrentRegion != right || edit.CurrentPosition != 2 || timeline.Maximum != 3 ||
+                !Find<Button>(edit, "AnimationTimelineApply").IsEnabled || !ReferenceEquals(baseline, _currentScene) || UndoMenu.IsEnabled)
+                throw new Exception("Draft removal or premature scene mutation");
+            var fps = Find<NumericUpDown>(edit, "AnimationTimelineFps");
+            var loop = Find<CheckBox>(edit, "AnimationTimelineLoop");
+            var pingPong = Find<CheckBox>(edit, "AnimationTimelinePingPong");
+            var reverse = Find<CheckBox>(edit, "AnimationTimelineReverse");
+            var motionOnly = Find<CheckBox>(edit, "AnimationTimelineMotionOnly");
+            fps.Value = 24;
+            loop.IsChecked = false;
+            if (timeline.Maximum != 4 || edit.CurrentRegion != right) throw new Exception("Draft one-shot range");
+            reverse.IsChecked = false;
+            if (edit.CurrentPosition != 0 || edit.CurrentRegion != right) throw new Exception("Draft reverse setting did not retain authored frame");
+            pingPong.IsChecked = false;
+            if (timeline.Maximum != 2 || edit.CurrentPosition != 0) throw new Exception("Draft once range");
+            motionOnly.IsChecked = false;
+            Click(edit, "AnimationTimelineUndo");
+            if (motionOnly.IsChecked != true || fps.Value != 24 || edit.CurrentRegion != right)
+                throw new Exception("Draft playback setting undo");
+            Click(edit, "AnimationTimelineRedo");
+            if (motionOnly.IsChecked != false || !ReferenceEquals(baseline, _currentScene) || UndoMenu.IsEnabled)
+                throw new Exception("Draft playback setting redo or premature commit");
+
+        }
+        var editor = await Open();
+        EditDraft(editor);
+        Click(editor, "AnimationTimelineCancel");
+        await Task.Delay(30);
+        if (!ReferenceEquals(baseline, _currentScene) || UndoMenu.IsEnabled ||
+            !sourceBefore.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)))
+            throw new Exception("Cancelled timeline edit wrote scene");
+        editor = await Open();
+        EditDraft(editor);
+        Click(editor, "AnimationTimelineApply");
+        for (int i = 0; i < 100 && ReferenceEquals(baseline, _currentScene); i++) await Task.Delay(20);
+        SceneAnimationLibrary Current() => SceneAnimationLibrary.Read(_currentScene!.Entities.Single())!;
+        var expected = new[] { new SpriteFrameReference(atlas, right), new SpriteFrameReference(atlas, left), new SpriteFrameReference(whole) };
+        if (ReferenceEquals(baseline, _currentScene) || !UndoMenu.IsEnabled || _animationClipId != motionId ||
+            Current().DefaultId != library.DefaultId || Current().MovingId != motionId ||
+            !Current().Default.Clip.VisualFrames.SequenceEqual(idle.VisualFrames) ||
+            !Current().Find(motionId)!.Clip.VisualFrames.SequenceEqual(expected) ||
+            Current().Find(motionId)!.Clip.Reverse || Current().Find(motionId)!.Clip.PingPong ||
+            Current().Find(motionId)!.Clip.MotionOnly || Current().Find(motionId)!.Clip.Loop ||
+            Current().Find(motionId)!.Clip.FramesPerSecond != 24 ||
+            !sourceBefore.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)) ||
+            !atlasBefore.SequenceEqual(File.ReadAllBytes(Path.Combine(directory, atlas))))
+            throw new Exception("Timeline commit lost named identity, flags, region or wrote unrelated files");
+        MoveHistory(false);
+        if (!Current().Find(motionId)!.Clip.VisualFrames.SequenceEqual(motion.VisualFrames))
+            throw new Exception("Scene undo did not revert entire timeline draft");
+        if (!Current().Find(motionId)!.Clip.SameAuthoredClip(motion)) throw new Exception("Scene undo did not revert playback settings");
+        MoveHistory(true);
+        if (!Current().Find(motionId)!.Clip.VisualFrames.SequenceEqual(expected)) throw new Exception("Scene redo of timeline draft");
+        _fixedObjects.Add(actor.Id); RefreshHierarchy(actor.Id);
+        if (EditAnimationTimeline.IsEnabled) throw new Exception("Locked clip timeline editor enabled");
+        _fixedObjects.Remove(actor.Id); RefreshHierarchy(actor.Id);
+        if (!await SaveCurrentAsync()) throw new Exception("Timeline edit save");
+        var loaded = await _projectService.LoadMainSceneAsync(project);
+        if (!SceneAnimationLibrary.Read(loaded.Entities.Single())!.Find(motionId)!.Clip.SameAuthoredClip(Current().Find(motionId)!.Clip))
+            throw new Exception("Edited timeline did not persist");
+        // A settings-only change must also be committed (frame equality alone is insufficient).
+        AnimationClipList.SelectedIndex = 1;
+        var settingsOnly = await Open();
+        Find<NumericUpDown>(settingsOnly, "AnimationTimelineFps").Value = 20;
+        Click(settingsOnly, "AnimationTimelineApply");
+        for (int i = 0; i < 100 && Current().Find(motionId)!.Clip.FramesPerSecond != 20; i++) await Task.Delay(20);
+        if (Current().Find(motionId)!.Clip.FramesPerSecond != 20 || !Current().Find(motionId)!.Clip.VisualFrames.SequenceEqual(expected))
+            throw new Exception("Settings-only timeline commit ignored");
+        MoveHistory(false);
+        if (Current().Find(motionId)!.Clip.FramesPerSecond != 24) throw new Exception("Settings-only scene undo");
+
+        // Explicit capacity and minimum frame count cannot be bypassed by selecting a repeated visit.
+        var bounded = new AnimationPreviewWindow(directory, idle, 1, 0);
+        bounded.Show(this);
+        if (Find<Button>(bounded, "AnimationTimelineDuplicate").IsEnabled ||
+            Find<Button>(bounded, "AnimationTimelineRemove").IsEnabled ||
+            Find<Button>(bounded, "AnimationTimelineApply").IsEnabled)
+            throw new Exception("Timeline capacity/minimum frame protection");
+        Find<NumericUpDown>(bounded, "AnimationTimelineFps").Value = 30;
+        if (!Find<Button>(bounded, "AnimationTimelineApply").IsEnabled)
+            throw new Exception("Settings-only draft change not recognized");
+        Click(bounded, "AnimationTimelineUndo");
+        if (Find<Button>(bounded, "AnimationTimelineApply").IsEnabled ||
+            Find<NumericUpDown>(bounded, "AnimationTimelineFps").Value != 60)
+            throw new Exception("Undo to original settings should clear draft changes");
+        bounded.Close();
+    }
+
     /// <summary>Creates and runs the localized decoration template without modifying the bundled robot demo.</summary>
     private async Task VerifyDecorExampleAsync(DirectoryInfo root)
     {
@@ -5115,6 +5271,7 @@ public partial class MainWindow
         await VerifyAnimationGraphAsync(root);
         await VerifyAnimationLibraryAsync(root);
         await VerifyAnimationTimelineAsync(root);
+        await VerifyAnimationTimelineEditAsync(root);
         if (Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D") == "1")
         {
             var collect = await _projectService.OpenAsync(Path.GetFullPath("out/physics-examples/Box2D/../Collect/Project.forgeproj"));
