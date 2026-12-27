@@ -6327,6 +6327,102 @@ public partial class MainWindow
             throw new Exception("Interaction lab export or authored resources changed");
     }
 
+    /// <summary>Verify the same executable C# / graph / HUD round trip in both authored and exported projects.</summary>
+    private static void VerifySessionLabWorld(string directory,ForgeSceneManifest scene,CompiledGraph graph)
+    {
+        var hud=SceneHud.Read(scene);var speed=hud.Texts.Single(x=>x.Binding?.Source==HudValueSource.SessionInt).Binding!;
+        var angle=hud.Texts.Single(x=>x.Binding?.Source==HudValueSource.GraphInt).Binding!;
+        using var world=EngineRuntimeService.StartScene(directory,scene.Entities,null,1,SceneMovementKeys.Default,graph:graph,hud:hud);
+        world.SetPaused(true);world.SetPreviewFocus(true);
+        double Rotation()=>world.CaptureSnapshot().Single().Transform.RotationDegrees;
+        if(world.BehaviourCount!=1||world.ReadHudValue(speed)!=90||world.SessionState.Read("Demo.Angle")!=0)
+            throw new Exception("Session lab start graph or authored C# binding");
+        for(int i=0;i<60;i++)world.Step();
+        if(Math.Abs(Rotation()-90)>.05||world.SessionState.Read("Demo.Angle")!=90||
+            world.ReadHudValue(angle) is not int observed||Math.Abs(observed-90)>2)
+            throw new Exception("Session lab C# feedback to HUD graph");
+        if(!world.QueueHudClick(hud.Buttons.Single(b=>b.Text==EditorLocalization.Get("SessionLabStop")).Id))
+            throw new Exception("Session lab HUD input route");
+        double stopped=Rotation();world.Step();world.Step();
+        if(world.ReadHudValue(speed)!=0||Rotation()!=stopped||world.ReadHudValue(angle)!=90)
+            throw new Exception("Session lab stop command");
+        if(!world.SetGraphKey("2",true))throw new Exception("Session lab reverse key");
+        world.Step();world.SetGraphKey("2",false);
+        for(int i=1;i<60;i++)world.Step();
+        if(world.ReadHudValue(speed)!=-90||Math.Abs(Rotation())>.05||world.SessionState.Read("Demo.Angle")!=0||
+            world.InspectLogic()?.Error is not null||world.BehaviourCount!=1)
+            throw new Exception("Session lab reverse command or graph diagnostics");
+    }
+
+    /// <summary>Check schema v6, inspector validation and undo, real gameplay and standalone export without changing authored files.</summary>
+    private async Task VerifySessionLabAsync(DirectoryInfo root)
+    {
+        string template=Path.GetFullPath("samples/2D-Demo");
+        var sourcePath=Path.Combine(template,"Scenes/Main.forgeScene");var source=File.ReadAllBytes(sourcePath);
+        var project=await _projectService.CreateFromTemplateAsync(root.FullName,"Graph C# session lab",template,sessionLab:true);
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        var rotor=scene.Entities.Single();var expected=new SceneDecorBehaviour("session_rotate",0,0,SpeedKey:"Demo.Speed",AngleKey:"Demo.Angle");
+        var component=rotor.Components.Single(c=>c.TypeId==SceneDecorBehaviour.TypeId);
+        if(SceneDecorBehaviour.Read(rotor)!=expected||component.SchemaVersion!=6||ScenePlayer.Read(scene).Id.HasValue||
+            SceneBox2D.Read(rotor) is not null||SceneHud.Read(scene).Buttons.Length!=3||
+            TemplateSessionLabOption.IsEnabled!=TemplateDemoOption.IsEnabled||
+            TemplateSessionLabOption.Content?.ToString()!=EditorLocalization.Get("TemplateSessionLab"))
+            throw new Exception("Session lab authoring shape");
+        var invalid=rotor with {Components=rotor.Components.Select(c=>c==component?c with {Data=new(c.Data){["angle_key"]="Demo.Speed"}}:c).ToArray()};
+        try{_ = SceneDecorBehaviour.Read(invalid);throw new Exception("Duplicate session keys accepted");}catch(InvalidDataException){}
+        var graph=await ProjectService.LoadSceneGraphAsync(project,scene)??throw new Exception("Session lab graph missing");
+        var sourceGraph=graph.Bytes.ToArray();var saved=File.ReadAllBytes(scene.SceneFilePath);
+        await ShowProjectAsync(project);RefreshHierarchy(rotor.Id);
+        if(DecorMode.SelectedIndex!=7||!DecorSessionFields.IsVisible||!DecorSessionFields.IsEnabled||
+            DecorRotation.IsVisible||DecorSessionSpeed.Text!="Demo.Speed"||DecorSessionAngle.Text!="Demo.Angle"||
+            MechanicOverview.Describe(scene,rotor).All(r=>r.Title!=EditorLocalization.Get("DecorSessionRotate")))
+            throw new Exception("Session lab inspector or overview");
+        var before=_currentScene;DecorSessionAngle.Text="Demo.Speed";
+        OnDecorBehaviourClick(ApplyDecor,new RoutedEventArgs());
+        if(!ReferenceEquals(before,_currentScene))throw new Exception("Invalid inspector session keys changed scene");
+        DecorSessionAngle.Text="Other.Angle";OnDecorBehaviourClick(ApplyDecor,new RoutedEventArgs());
+        if(SceneDecorBehaviour.Read(_currentScene!.Entities.Single())!=(expected with {AngleKey="Other.Angle"}))
+            throw new Exception("Session inspector apply");
+        MoveHistory(false);
+        if(SceneDecorBehaviour.Read(_currentScene!.Entities.Single())!=expected)
+            throw new Exception("Session inspector undo");
+        MoveHistory(true);
+        if(SceneDecorBehaviour.Read(_currentScene!.Entities.Single())!=(expected with {AngleKey="Other.Angle"}))
+            throw new Exception("Session inspector redo");
+        MoveHistory(false);
+        VerifySessionLabWorld(Path.GetDirectoryName(project.ProjectFilePath)!,scene,graph.Compiled);
+        // Normal F5 on a selected rotor must not turn it into the fallback controlled player.
+        StartRuntimeLevel(scene,[scene],null,new() {[scene.SceneId]=graph});
+        try
+        {
+            var runtimeWorld=_runtimeService??throw new Exception("Session lab F5 world missing");
+            var preview=_runtimePreview??throw new Exception("Session lab F5 preview missing");
+            OnPauseRuntimeClick(null,new RoutedEventArgs());runtimeWorld.SetPreviewFocus(true);
+            if(runtimeWorld.BehaviourCount!=1)throw new Exception("F5 selected rotor lost C# ownership");
+            var stop=SceneHud.Read(scene).Buttons.Single(b=>b.Text==EditorLocalization.Get("SessionLabStop"));
+            if(!runtimeWorld.QueueHudClick(stop.Id))throw new Exception("Session lab F5 HUD button unavailable");
+            runtimeWorld.Step();preview.Render(runtimeWorld.CaptureSnapshot());await Task.Delay(80);
+            if(runtimeWorld.SessionState.Read("Demo.Speed")!=0)throw new Exception("F5 session speed not stopped");
+            CaptureTestWindow(preview,"session-csharp-graph-lab");
+        }
+        finally{StopRuntime();}
+        // Recreate the same runtime from the export's copied graph and scene. It must not depend on editor state.
+        string runtime=Path.Combine(root.FullName,"SessionLabRuntime");
+        Directory.CreateDirectory(Path.Combine(runtime,"Engine"));Directory.CreateDirectory(Path.Combine(runtime,"Editor"));
+        File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");
+        File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");
+        File.WriteAllText(Path.Combine(runtime,"Engine/runtime-files.txt"),"");
+        string exe=await ProjectService.ExportGameAsync(runtime,root.FullName,project,scene);
+        var exported=await _projectService.OpenAsync(Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj"));
+        var exportedScene=await _projectService.LoadMainSceneAsync(exported);
+        var exportedGraph=await ProjectService.LoadSceneGraphAsync(exported,exportedScene)??throw new Exception("Session lab exported graph");
+        VerifySessionLabWorld(Path.GetDirectoryName(exported.ProjectFilePath)!,exportedScene,exportedGraph.Compiled);
+        var afterGraph=await ProjectService.ReadSceneGraphSourceAsync(project,scene);
+        if(!saved.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath))||!source.SequenceEqual(File.ReadAllBytes(sourcePath))||
+            afterGraph is null||!afterGraph.Bytes.SequenceEqual(sourceGraph))
+            throw new Exception("Session lab runtime modified authored data");
+    }
+
     /// <summary>Find a real dialogue ending through the normal editor, edit its text and play the exported result.</summary>
     private Task VerifyDialogueAuthoringAsync(DirectoryInfo root)
         => VerifyDialogueAuthoringCoreAsync(root, null, null);
@@ -12185,6 +12281,7 @@ public partial class MainWindow
         await VerifyAnimationLabAsync(root);
         await VerifyDialogueLabAsync(root);
         await VerifyInteractionLabAsync(root);
+        await VerifySessionLabAsync(root);
         await VerifyDialogueCopyTemplateAsync(root);
         await VerifyDialogueAuthoringAsync(root);
         await VerifyAnimationTransitionBoardAsync(root);

@@ -368,6 +368,7 @@
                           <ComboBoxItem x:Name="TemplateRouteLabOption" Content="{DynamicResource TemplateRouteLab}" IsEnabled="False"/>
                           <ComboBoxItem x:Name="TemplateDialogueLabOption" Content="{DynamicResource TemplateDialogueLab}" IsEnabled="False"/>
                           <ComboBoxItem x:Name="TemplateInteractionLabOption" Content="{DynamicResource TemplateInteractionLab}" IsEnabled="False"/>
+                          <ComboBoxItem x:Name="TemplateSessionLabOption" Content="{DynamicResource TemplateSessionLab}" IsEnabled="False"/>
                         </ComboBox>
                         <Button Classes="primary" Content="{DynamicResource ButtonCreate}" HorizontalAlignment="Stretch" MinHeight="38" Click="OnNewProjectClick"/>
                         <Button HorizontalAlignment="Stretch" MinHeight="36" Click="OnOpenProjectClick" ToolTip.Tip="{DynamicResource ButtonOpenProject}" ><StackPanel Orientation="Horizontal" Spacing="6"><Path Width="14" Height="14" Stretch="Uniform" Stroke="{StaticResource ForgeAccent}" StrokeThickness="1.6" Data="M2,6 H9 L12,9 H21 L18,20 H2 Z"/><TextBlock Text="{DynamicResource ButtonOpenProject}" VerticalAlignment="Center"/></StackPanel></Button>
@@ -539,6 +540,7 @@
               <ComboBoxItem Content="{DynamicResource PresetPatrol}"/>
               <ComboBoxItem Content="{DynamicResource PresetChase}"/>
               <ComboBoxItem Content="{DynamicResource DecorTileRoute}"/>
+              <ComboBoxItem Content="{DynamicResource DecorSessionRotate}"/>
             </ComboBox>
             <TextBlock x:Name="DecorRotationLabel" Text="{DynamicResource DecorRotation}" FontSize="11" TextWrapping="Wrap"/>
             <TextBox x:Name="DecorRotation" Text="90" IsEnabled="False" MaxLength="20"/>
@@ -562,6 +564,13 @@
               <TextBox x:Name="DecorTileRoutePadding" Text="8" MaxLength="2"/>
               <CheckBox x:Name="DecorTileRouteRoundTrip" Content="{DynamicResource DecorTileRouteRoundTripLabel}"/>
               <TextBlock Text="{DynamicResource DecorTileRouteHelp}" FontSize="11" TextWrapping="Wrap"/>
+            </StackPanel>
+            <StackPanel x:Name="DecorSessionFields" IsVisible="False" IsEnabled="False" Spacing="6">
+              <TextBlock Text="{DynamicResource DecorSessionSpeedKey}" FontSize="11" TextWrapping="Wrap"/>
+              <TextBox x:Name="DecorSessionSpeed" Text="Demo.Speed" MaxLength="48"/>
+              <TextBlock Text="{DynamicResource DecorSessionAngleKey}" FontSize="11" TextWrapping="Wrap"/>
+              <TextBox x:Name="DecorSessionAngle" Text="Demo.Angle" MaxLength="48"/>
+              <TextBlock Text="{DynamicResource DecorSessionHelp}" FontSize="11" TextWrapping="Wrap"/>
             </StackPanel>
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
               <Button x:Name="ApplyDecor" Content="{DynamicResource DecorApply}" IsEnabled="False" Click="OnDecorBehaviourClick"/>
