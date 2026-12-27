@@ -185,30 +185,6 @@ public partial class MainWindow
         var active=_currentScene!;
         if(!HasChanges || SceneHud.Read(await _projectService.LoadSceneAsync(project,Path.GetFileName(storage.SceneFilePath))).Texts[0].Text!=savedLabel)
             throw new Exception("Unsaved HUD snapshot isolation");
-        var choices=await _projectService.LoadSceneCatalogAsync(project,active);
-        var selector=new GameStartSceneWindow(choices,project.DefaultScene,active.SceneId);
-        var selected=selector.ShowDialog<Guid?>(this);
-        await Task.Delay(100);
-        var combo=selector.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="ExportStartSceneChoice");
-        if(combo.Items.Count!=2 || combo.SelectedIndex!=0 || combo.SelectedItem?.ToString()?.Contains(main.Name)!=true)
-            throw new Exception("Export defaults to project start rather than active storage");
-        CaptureTestWindow(selector,"adventure-export-start");
-        Find(selector,"ExportContinue").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        if(await Task.WhenAny(selected,Task.Delay(5000))!=selected || await selected!=main.SceneId)
-            throw new Exception("Select project start");
-        var alternative=new GameStartSceneWindow(choices,project.DefaultScene,active.SceneId);
-        var chosen=alternative.ShowDialog<Guid?>(this);
-        await Task.Delay(100);
-        alternative.GetVisualDescendants().OfType<ComboBox>().Single().SelectedIndex=1;
-        Find(alternative,"ExportContinue").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        if(await Task.WhenAny(chosen,Task.Delay(5000))!=chosen || await chosen!=storage.SceneId)
-            throw new Exception("Select explicit alternate start");
-        var cancelled=new GameStartSceneWindow(choices,project.DefaultScene,active.SceneId);
-        var cancelResult=cancelled.ShowDialog<Guid?>(this);
-        await Task.Delay(80); Find(cancelled,"Cancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        if(await Task.WhenAny(cancelResult,Task.Delay(5000))!=cancelResult || await cancelResult is not null)
-            throw new Exception("Export start cancellation");
-
         // On Windows CI the runtime comes from the actual package; local headless uses inert placeholders.
         var runtimeRoot=publishedRuntime ?? Path.Combine(root.FullName,"RuntimeFixture");
         if(publishedRuntime is null)
@@ -222,6 +198,33 @@ public partial class MainWindow
             File.WriteAllText(Path.Combine(noticeFixture,"LICENSE.txt"),"Nested notice fixture");
             File.WriteAllLines(Path.Combine(runtimeRoot,"Engine","runtime-files.txt"),["ThirdPartyNotices/Fixture/LICENSE.txt"]);
         }
+        var readiness=await ProjectService.InspectGameExportAsync(runtimeRoot,project,active,true);
+        if(!readiness.CanExport) throw new Exception("Adventure preflight unexpectedly blocked: "+
+            string.Join(", ",readiness.Issues.Select(issue=>issue.Code+" "+issue.Location)));
+        GameExportReadinessWindow Selector()=>new(_=>Task.FromResult(readiness),true);
+        var selector=Selector();
+        var selected=selector.ShowDialog<GameExportReadinessDecision?>(this);
+        await Until(()=>Find(selector,"ExportContinue").IsEnabled,"Export readiness report");
+        var combo=selector.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="ExportReadinessEntry");
+        if(combo.Items.Count!=2 || combo.SelectedIndex!=0 || combo.SelectedItem?.ToString()?.Contains(main.Name)!=true)
+            throw new Exception("Export defaults to project start rather than active storage");
+        CaptureTestWindow(selector,"adventure-export-start");
+        Find(selector,"ExportContinue").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(await Task.WhenAny(selected,Task.Delay(5000))!=selected || (await selected)?.Entry!=main.SceneId)
+            throw new Exception("Select project start");
+        var alternative=Selector();
+        var chosen=alternative.ShowDialog<GameExportReadinessDecision?>(this);
+        await Until(()=>Find(alternative,"ExportContinue").IsEnabled,"Alternate export readiness report");
+        alternative.GetVisualDescendants().OfType<ComboBox>().Single().SelectedIndex=1;
+        Find(alternative,"ExportContinue").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(await Task.WhenAny(chosen,Task.Delay(5000))!=chosen || (await chosen)?.Entry!=storage.SceneId)
+            throw new Exception("Select explicit alternate start");
+        var cancelled=Selector();
+        var cancelResult=cancelled.ShowDialog<GameExportReadinessDecision?>(this);
+        await Task.Delay(80); Find(cancelled,"Cancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(await Task.WhenAny(cancelResult,Task.Delay(5000))!=cancelResult || await cancelResult is not null)
+            throw new Exception("Export start cancellation");
+
         var parent=exportParent ?? Path.Combine(root.FullName,"Export");
         Directory.CreateDirectory(parent);
         try { _=await ProjectService.ExportGameAsync(runtimeRoot,parent,project,active,Guid.NewGuid()); throw new Exception("Unknown export entry accepted"); }
@@ -335,14 +338,16 @@ public partial class MainWindow
                 throw new Exception("F5 should preview the open scene, not project startup");
         }
         finally { StopRuntime(); }
-        var newStart = new GameStartSceneWindow(await _projectService.LoadSceneCatalogAsync(updated), updated.DefaultScene, main.SceneId);
-        var newStartOpened = newStart.ShowDialog<Guid?>(this);
-        await Task.Delay(100);
+        var updatedReadiness = await ProjectService.InspectGameExportAsync(runtimeRoot, updated, _currentScene!, true);
+        if(!updatedReadiness.CanExport) throw new Exception("Updated startup preflight blocked");
+        var newStart = new GameExportReadinessWindow(_=>Task.FromResult(updatedReadiness),false);
+        var newStartOpened = newStart.ShowDialog<GameExportReadinessDecision?>(this);
+        await Until(()=>Find(newStart,"ExportContinue").IsEnabled,"Updated startup readiness");
         if (newStart.GetVisualDescendants().OfType<ComboBox>().Single().SelectedItem?.ToString()?.Contains(storage.Name) != true)
             throw new Exception("Export ignored persistent startup scene");
         CaptureTestWindow(newStart, "adventure-persistent-start");
         Find(newStart, "ExportContinue").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        if (await Task.WhenAny(newStartOpened, Task.Delay(5000)) != newStartOpened || await newStartOpened != storage.SceneId)
+        if (await Task.WhenAny(newStartOpened, Task.Delay(5000)) != newStartOpened || (await newStartOpened)?.Entry != storage.SceneId)
             throw new Exception("New export default selection");
         CaptureEditorView("adventure-scene-start");
 

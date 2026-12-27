@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Platform.Storage;
 using ProjectForge.VisualLogic;
 
 namespace ProjectForge.Editor;
@@ -39,6 +40,10 @@ internal sealed partial class GraphEditorWindow
         var sources=new[]{new Choice(_scene.SceneId,T("GraphFunctionLibraryCurrent")),new Choice(Guid.Empty,T("GraphFunctionLibraryBuiltIn"))}.Concat(_targets.Select(s=>new Choice(s.SceneId,s.Name))).ToArray();
         var sourcePicker=new ComboBox{Name="GraphFunctionLibrarySource",ItemsSource=sources,SelectedIndex=_draft.Document.Functions.Length==0?1:0,HorizontalAlignment=HorizontalAlignment.Stretch};
         var load=new Button{Name="GraphFunctionLibraryLoad",Content=T("GraphFunctionLibraryLoad")};
+        var openFile=new Button{Name="GraphFunctionFileOpen",Content=T("GraphFunctionFileOpen"),IsEnabled=dialog.StorageProvider.CanOpen};
+        var saveFile=new Button{Name="GraphFunctionFileSave",Content=T("GraphFunctionFileSave"),IsEnabled=false};
+        var fileStatus=Label("");fileStatus.Name="GraphFunctionFileStatus";
+        var fileType=new FilePickerFileType(T("GraphFunctionFileType")){Patterns=["*"+GraphFunctionPackageFile.Extension]};
         var search=new TextBox{Name="GraphFunctionLibrarySearch",MaxLength=128,PlaceholderText=T("GraphFunctionLibrarySearch")};
         var functions=new ComboBox{Name="GraphFunctionLibraryPicker",HorizontalAlignment=HorizontalAlignment.Stretch};
         var info=Label("");info.Name="GraphFunctionLibraryInfo";
@@ -46,11 +51,12 @@ internal sealed partial class GraphEditorWindow
         var importCall=new Button{Name="GraphFunctionLibraryImportCall",Content=T("GraphFunctionLibraryImportCall"),IsEnabled=false};
         var test=new Button{Name="GraphFunctionLibraryTest",Content=T("GraphFunctionTest"),IsEnabled=false};
         GraphDocument? snapshot=null;
+        Guid? fileRoot=null;
         GraphFunctionPackage? selected=null;
         bool loading=false;
         void Preview()
         {
-            selected=null;import.IsEnabled=false;importCall.IsEnabled=false;test.IsEnabled=false;
+            selected=null;import.IsEnabled=false;importCall.IsEnabled=false;test.IsEnabled=false;saveFile.IsEnabled=false;
             if(snapshot is null||functions.SelectedItem is not Choice function)return;
             try
             {
@@ -58,7 +64,7 @@ internal sealed partial class GraphEditorWindow
                 info.Text=EditorLocalization.Format("GraphFunctionLibraryInfo",selected.Functions.Length,selected.Nodes.Length,
                     selected.Root.Inputs.Length,selected.Root.Outputs.Length);
                 if(!string.IsNullOrWhiteSpace(selected.Root.Description))info.Text+="\n"+selected.Root.Description;
-                import.IsEnabled=true;test.IsEnabled=true;
+                import.IsEnabled=true;test.IsEnabled=true;saveFile.IsEnabled=!loading&&dialog.StorageProvider.CanSave;
                 importCall.IsEnabled=_draft.Document.Functions.Length+selected.Functions.Length<=GraphFunction.MaxFunctions&&
                     _draft.Document.Nodes.Length+selected.Nodes.Length+1<=GraphCompiler.MaxNodes&&
                     _draft.Document.Connections.Length+selected.Connections.Length<=GraphCompiler.MaxNodes*2;
@@ -68,20 +74,20 @@ internal sealed partial class GraphEditorWindow
         }
         void Filter(Guid? previous=null)
         {
-            selected=null;import.IsEnabled=false;importCall.IsEnabled=false;test.IsEnabled=false;
+            selected=null;import.IsEnabled=false;importCall.IsEnabled=false;test.IsEnabled=false;saveFile.IsEnabled=false;
             if(snapshot is null)return;
             var declarations=SceneGraphDraft.SupportedFunctions(snapshot.Functions)
                 ?snapshot.Functions.Select(raw=>GraphFunction.TryRead(raw,out var f)?f!:throw new InvalidDataException()).ToArray():[];
             var terms=(search.Text??"").Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries);
-            var items=declarations.Where(f=>terms.All(term=>FunctionMatchesTerm(f,term))).Select(f=>new Choice(f.Id,f.Name)).ToArray();
+            var items=declarations.Where(f=>(fileRoot is null||f.Id==fileRoot)&&terms.All(term=>FunctionMatchesTerm(f,term))).Select(f=>new Choice(f.Id,f.Name)).ToArray();
             functions.ItemsSource=items;
             functions.SelectedItem=items.FirstOrDefault(c=>c.Id==previous)??items.FirstOrDefault();
             if(items.Length==0)info.Text=T(declarations.Length==0?"GraphFunctionLibraryEmpty":"GraphFunctionLibraryNoMatches");
             else Preview();
         }
-        void Show(GraphDocument? document)
+        void Show(GraphDocument? document,Guid? root=null)
         {
-            snapshot=document;selected=null;import.IsEnabled=false;importCall.IsEnabled=false;test.IsEnabled=false;
+            snapshot=document;fileRoot=root;selected=null;import.IsEnabled=false;importCall.IsEnabled=false;test.IsEnabled=false;saveFile.IsEnabled=false;
             if(document is null){functions.ItemsSource=Array.Empty<Choice>();info.Text=T("GraphFunctionLibraryEmpty");return;}
             Filter();
         }
@@ -90,14 +96,14 @@ internal sealed partial class GraphEditorWindow
         {if(change.Property==TextBox.TextProperty&&!loading)Filter((functions.SelectedItem as Choice)?.Id);};
         sourcePicker.SelectionChanged+=(_,_)=>
         {
-            snapshot=null;selected=null;functions.ItemsSource=Array.Empty<Choice>();import.IsEnabled=false;importCall.IsEnabled=false;test.IsEnabled=false;
+            snapshot=null;fileRoot=null;fileStatus.Text="";selected=null;functions.ItemsSource=Array.Empty<Choice>();import.IsEnabled=false;importCall.IsEnabled=false;test.IsEnabled=false;saveFile.IsEnabled=false;
             info.Text="";load.IsEnabled=!loading;
         };
         load.Click+=async(_,_)=>
         {
             if(loading||sourcePicker.SelectedItem is not Choice source)return;
-            loading=true;load.IsEnabled=false;sourcePicker.IsEnabled=false;functions.ItemsSource=Array.Empty<Choice>();
-            selected=null;import.IsEnabled=false;importCall.IsEnabled=false;test.IsEnabled=false;info.Text=T("GraphFunctionLibraryLoading");
+            loading=true;load.IsEnabled=false;sourcePicker.IsEnabled=false;openFile.IsEnabled=false;fileStatus.Text="";functions.ItemsSource=Array.Empty<Choice>();
+            selected=null;import.IsEnabled=false;importCall.IsEnabled=false;test.IsEnabled=false;saveFile.IsEnabled=false;info.Text=T("GraphFunctionLibraryLoading");
             try
             {
                 GraphDocument? document=source.Id==_scene.SceneId?_draft.Document:source.Id==Guid.Empty?GraphFunctionRecipeCatalog.Create():
@@ -105,14 +111,55 @@ internal sealed partial class GraphEditorWindow
                 if(dialog.IsVisible)Show(document);
             }
             catch(Exception error){if(dialog.IsVisible)info.Text=error.Message;}
-            finally{loading=false;load.IsEnabled=true;sourcePicker.IsEnabled=true;}
+            finally{loading=false;load.IsEnabled=true;sourcePicker.IsEnabled=true;openFile.IsEnabled=dialog.StorageProvider.CanOpen;if(dialog.IsVisible)Preview();}
         };
-        import.Click+=(_,_)=>{if(selected is not null)dialog.Close(new FunctionLibrarySelection(selected,false));};
-        importCall.Click+=(_,_)=>{if(selected is not null&&importCall.IsEnabled)dialog.Close(new FunctionLibrarySelection(selected,true));};
-        test.Click+=async(_,_)=>{if(selected is { } package)await ShowFunctionTestAsync(dialog,()=>package);};
+        // A selected local package is decoded and validated; loading never installs it or mutates a graph.
+        openFile.Click+=async(_,_)=>{
+            if(loading||!dialog.StorageProvider.CanOpen)return;
+            loading=true;load.IsEnabled=false;openFile.IsEnabled=false;sourcePicker.IsEnabled=false;saveFile.IsEnabled=false;
+            try
+            {
+                var files=await dialog.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+                    {Title=T("GraphFunctionFileOpen"),AllowMultiple=false,FileTypeFilter=[fileType]});
+                if(files.FirstOrDefault() is not { } file)return;
+                if(file.TryGetLocalPath() is not { } path)throw new InvalidDataException(T("GraphFunctionFileInvalid"));
+                var package=await GraphFunctionPackageFile.ReadAsync(path);
+                if(!dialog.IsVisible)return;
+                search.Text="";
+                // Preserve validated editor comments in the temporary selection document.
+                Show(GraphNodeNotes.Write(package.CreateIsolatedDocument(),package.Notes),package.RootId);
+                fileStatus.Text=EditorLocalization.Format("GraphFunctionFileLoaded",Path.GetFileName(path));
+            }
+            catch(Exception error){if(dialog.IsVisible)fileStatus.Text=error.Message;}
+            finally{loading=false;load.IsEnabled=true;sourcePicker.IsEnabled=true;openFile.IsEnabled=dialog.StorageProvider.CanOpen;if(dialog.IsVisible)Preview();}
+        };
+        // Export an independent, explicitly chosen file, refusing to overwrite an existing package.
+        saveFile.Click+=async(_,_)=>{
+            if(loading||selected is not { } package||!dialog.StorageProvider.CanSave)return;
+            loading=true;saveFile.IsEnabled=false;openFile.IsEnabled=false;load.IsEnabled=false;sourcePicker.IsEnabled=false;
+            try
+            {
+                var file=await dialog.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+                    {Title=T("GraphFunctionFileSave"),SuggestedFileName="custom-node"+GraphFunctionPackageFile.Extension,
+                        DefaultExtension=GraphFunctionPackageFile.Extension.TrimStart('.'),FileTypeChoices=[fileType]});
+                if(file is null)return;
+                if(file.TryGetLocalPath() is not { } path)throw new InvalidDataException(T("GraphFunctionFileInvalid"));
+                await GraphFunctionPackageFile.SaveNewAsync(path,package);
+                if(dialog.IsVisible)fileStatus.Text=EditorLocalization.Format("GraphFunctionFileSaved",Path.GetFileName(path));
+            }
+            catch(Exception error){if(dialog.IsVisible)fileStatus.Text=error.Message;}
+            finally{loading=false;load.IsEnabled=true;sourcePicker.IsEnabled=true;openFile.IsEnabled=dialog.StorageProvider.CanOpen;if(dialog.IsVisible)Preview();}
+        };
+        import.Click+=(_,_)=>{if(!loading&&selected is not null)dialog.Close(new FunctionLibrarySelection(selected,false));};
+        importCall.Click+=(_,_)=>{if(!loading&&selected is not null&&importCall.IsEnabled)dialog.Close(new FunctionLibrarySelection(selected,true));};
+        test.Click+=async(_,_)=>{if(!loading&&selected is { } package)await ShowFunctionTestAsync(dialog,()=>package);};
         body.Children.Add(Label(T("GraphFunctionLibraryHelp")));body.Children.Add(Label(T("GraphFunctionLibrarySource")));
-        body.Children.Add(sourcePicker);body.Children.Add(load);body.Children.Add(Label(T("GraphFunctionLibraryChoose")));
-        body.Children.Add(search);body.Children.Add(functions);body.Children.Add(info);body.Children.Add(test);body.Children.Add(import);body.Children.Add(importCall);
+        var sourcesActions=new WrapPanel{Margin=new Thickness(0,2)};
+        sourcesActions.Children.Add(load);sourcesActions.Children.Add(openFile);
+        var actions=new WrapPanel{Margin=new Thickness(0,2)};
+        actions.Children.Add(test);actions.Children.Add(saveFile);actions.Children.Add(import);actions.Children.Add(importCall);
+        body.Children.Add(sourcePicker);body.Children.Add(sourcesActions);body.Children.Add(fileStatus);body.Children.Add(Label(T("GraphFunctionLibraryChoose")));
+        body.Children.Add(search);body.Children.Add(functions);body.Children.Add(info);body.Children.Add(actions);
         if(sourcePicker.SelectedIndex==1)Show(GraphFunctionRecipeCatalog.Create());else Show(_draft.Document);
         return await dialog.ShowDialog<FunctionLibrarySelection?>(this);
     }

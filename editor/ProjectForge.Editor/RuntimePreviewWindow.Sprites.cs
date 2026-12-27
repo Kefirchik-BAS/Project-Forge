@@ -144,7 +144,7 @@ internal sealed partial class RuntimePreviewWindow
                     Rgba = image is not null || item.HasMaterial ? appearance.Rgba : (item.SpriteAssetPath is null ? 0x28617E00u : 0xC8565600u) | appearance.AlphaByte
                 },image is null?null:item.Region,image?.PixelSize??default);
             }
-            foreach (var particle in ParticlesForView(visible, count + map.Visible(visible, true).Count() + (lightPixels is null ? 0 : 1)))
+            foreach (var particle in NativeParticlesForView(visible, count + map.Visible(visible, true).Count() + (lightPixels is null ? 0 : 1)))
                 Append(new ForgeSpriteDraw
                 {
                     Texture = NativeParticleTexture(particle.Shape), X = (float)particle.X, Y = (float)particle.Y,

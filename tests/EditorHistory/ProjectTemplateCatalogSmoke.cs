@@ -31,6 +31,30 @@ public partial class MainWindow
             ProjectNameInput.Text = "Каталог-шаблон-тест";
             EditorLocalization.Apply("ru");
             RefreshTemplateSummary();
+            Click(FirstProjectHelp);
+            await Until(() => OwnedWindows.Any(w => w.Title == EditorLocalization.Get("HelpTitle") && w.IsVisible), "First-project help did not open.");
+            var guide = OwnedWindows.Single(w => w.Title == EditorLocalization.Get("HelpTitle") && w.IsVisible);
+            try
+            {
+                var guideSearch = Find<TextBox>(guide, "EditorHelpSearch");
+                var guideList = Find<ListBox>(guide, "EditorHelpTopics");
+                var guideTitle = Find<TextBlock>(guide, "EditorHelpTopicTitle");
+                var guideText = Find<TextBlock>(guide, "EditorHelpDescription");
+                if (guideList.SelectedItem as string != "GettingStartedCreate" || guideText.Text?.Contains("Экспедиция") != true)
+                    throw new Exception("Getting-started help did not open on the first step.");
+                guideSearch.Text = "Game.exe";
+                await Until(() => guideList.Items.Cast<string>().Contains("GettingStartedExport"), "Export guide search failed.");
+                guideList.SelectedItem = "GettingStartedExport";
+                await Until(() => guideText.Text?.Contains("Data") == true, "Export guide omitted the full folder.");
+                guideSearch.Text = "not-a-help-topic-1234";
+                await Until(() => guideList.Items.Count == 0 && guideTitle.Text == EditorLocalization.Get("HelpNoResults") && guideText.Text == "", "Empty help search left stale details.");
+                guideSearch.Text = "";
+                await Until(() => guideList.Items.Count > 10, "Help search did not restore topics.");
+                CaptureTestWindow(guide, "first-project-guide");
+            }
+            finally { guide.Close(); }
+            if (_currentProject is not null || ProjectNameInput.Text != "Каталог-шаблон-тест" || ProjectTemplateChoice.SelectedItem != TemplateEmptyOption)
+                throw new Exception("Opening or searching the guide changed the launcher.");
             var entries = TemplateCatalogEntries();
             if (entries.Length != ProjectTemplateChoice.Items.Count ||
                 entries.Select(row => row.Id).Distinct().Count() != entries.Length ||

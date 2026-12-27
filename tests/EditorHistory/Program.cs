@@ -26,6 +26,7 @@ GridBrushSmoke.Run();
 GridNavigationSmoke.Run();
 TileRouteCursorSmoke.Run();
 ParticleSmoke.Run();
+PainterOrderSmoke.Run();
 
 VisualLogicSmoke.Run();
 

@@ -1,0 +1,130 @@
+using System.Text;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+
+namespace ProjectForge.Editor;
+
+/// <summary>One explicit user decision; no report, startup choice or inspection writes project data.</summary>
+internal sealed record GameExportReadinessDecision(Guid? Entry, bool InspectProject = false);
+
+/// <summary>Read-only, cancellable export preflight and independent startup scene choice before selecting an output folder.</summary>
+internal sealed class GameExportReadinessWindow : Window
+{
+    private readonly TextBlock _status = new() { Name = "ExportReadinessStatus", FontSize = 19, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _summary = new() { Name = "ExportReadinessSummary", TextWrapping = TextWrapping.Wrap };
+    private readonly TextBox _report = new() { Name = "ExportReadinessReport", IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _startLabel = new() { Text = EditorLocalization.Get("ExportStartScene"), IsVisible = false };
+    private readonly ComboBox _start = new() { Name = "ExportReadinessEntry", IsVisible = false, IsEnabled = false, HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly Button _continue = new() { Name = "ExportReadinessContinue", IsEnabled = false, IsDefault = true, MinWidth = 140 };
+    private readonly Button _inspect = new() { Name = "ExportReadinessInspect", IsEnabled = false };
+    private readonly CancellationTokenSource _cancellation = new();
+    private GameExportReadiness? _snapshot;
+    private bool _closed, _finished;
+    private static string T(string key) => EditorLocalization.Get(key);
+    private sealed record Choice(Guid Id, string Label) { public override string ToString() => Label; }
+
+    internal GameExportReadinessWindow(Func<CancellationToken, Task<GameExportReadiness>> scan, bool unsavedActive)
+    {
+        Title = T("ExportReadinessTitle"); Width = 795; Height = 535; MinWidth = 570; MinHeight = 430;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        if (OperatingSystem.IsWindows()) FontFamily = new("Segoe UI");
+        _status.Text = T("InspectScanning");
+        _report.Text = T("ExportReadinessChecking");
+        _continue.Content = T("ExportContinue");
+        _inspect.Content = T("ExportReadinessInspect");
+        var cancel = new Button { Name = "ExportReadinessCancel", Content = T("Cancel"), IsCancel = true, MinWidth = 88 };
+        var intro = new TextBlock { Text = T("ExportReadinessHelp"), TextWrapping = TextWrapping.Wrap, Opacity = .9 };
+        var snapshotNote = new TextBlock
+        {
+            Name = "ExportReadinessUnsaved", Text = T("ExportReadinessUnsaved"), Foreground = Brushes.Gold,
+            IsVisible = unsavedActive, TextWrapping = TextWrapping.Wrap
+        };
+        var header = new StackPanel { Spacing = 8, Children = { _status, intro, snapshotNote, _summary } };
+        var buttons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Children = { _inspect, cancel, _continue } };
+        foreach (var button in buttons.Children.OfType<Button>()) button.Margin = new Thickness(4, 0, 0, 4);
+        var footer = new StackPanel { Spacing = 8, Children = { _startLabel, _start, buttons } };
+        var body = new Grid { RowDefinitions = new("Auto,*,Auto"), RowSpacing = 12, Margin = new Thickness(14) };
+        body.Children.Add(header); Grid.SetRow(_report, 1); body.Children.Add(_report);
+        Grid.SetRow(footer, 2); body.Children.Add(footer); Content = body;
+        _start.SelectionChanged += (_, _) => UpdateContinue();
+        _continue.Click += (_, _) =>
+        {
+            // Even programmatic click or Enter must not bypass a pending or failed check.
+            if (_snapshot is { CanExport: true } && _start.SelectedItem is Choice choice &&
+                _snapshot.Scenes.Any(scene => scene.Id == choice.Id))
+                Close(new GameExportReadinessDecision(choice.Id));
+        };
+        _inspect.Click += (_, _) =>
+        {
+            if (_snapshot is { HasProjectIssues: true }) Close(new GameExportReadinessDecision(null, true));
+        };
+        cancel.Click += (_, _) => Close();
+        Closed += (_, _) => { _closed = true; if (!_finished) _cancellation.Cancel(); };
+        Opened += async (_, _) =>
+        {
+            try
+            {
+                var result = await Task.Run(() => scan(_cancellation.Token), _cancellation.Token);
+                if (!_closed) ShowResult(result);
+            }
+            catch (OperationCanceledException) when (_closed) { }
+            catch (Exception)
+            {
+                if (!_closed)
+                {
+                    _status.Text = T("ExportReadinessFailed");
+                    _status.Foreground = Brushes.Gold;
+                    _report.Text = T("InspectFailed");
+                }
+            }
+            finally { _finished = true; _cancellation.Dispose(); }
+        };
+    }
+
+    /// <summary>Show bounded localized diagnostics and exact inspected scene identities; no generated paths are opened or written.</summary>
+    private void ShowResult(GameExportReadiness result)
+    {
+        _snapshot = result;
+        _status.Text = result.CanExport ? T("ExportReadinessReady") :
+            EditorLocalization.Format("ExportReadinessBlocked", result.IssueCount);
+        _status.Foreground = result.CanExport ? Brushes.LightGreen : Brushes.Gold;
+        _summary.Text = EditorLocalization.Format("ExportReadinessCounts", result.Scenes.Length,
+            Count(result.Sprites), Count(result.Meshes), Count(result.Audio));
+        var text = new StringBuilder();
+        if (result.CanExport) text.AppendLine(T("ExportReadinessReadyHelp"));
+        else
+        {
+            foreach (var issue in result.Issues)
+                text.Append(Safe(issue.Code)).Append(" · ").AppendLine(Safe(issue.Location))
+                    .AppendLine(T(issue.Explanation)).AppendLine();
+            if (result.IssueCount > result.Issues.Length)
+                text.AppendLine(EditorLocalization.Format("InspectMoreIssues", result.IssueCount - result.Issues.Length));
+            if (result.HasProjectIssues) text.AppendLine(T("ExportReadinessRepairHelp"));
+        }
+        _report.Text = text.ToString();
+        _inspect.IsEnabled = result.HasProjectIssues;
+        if (result.CanExport)
+        {
+            var choices = result.Scenes.OrderByDescending(scene => scene.Default)
+                .ThenBy(scene => scene.Name, StringComparer.CurrentCulture)
+                .Select(scene => new Choice(scene.Id, Safe(scene.Name) + " (" + Safe(scene.File) + ")" +
+                    (scene.Default ? " · " + T("ExportProjectStart") : "") +
+                    (scene.Active ? " · " + T("ExportActiveScene") : ""))).ToArray();
+            _start.ItemsSource = choices;
+            _start.SelectedIndex = 0;
+            _startLabel.IsVisible = _start.IsVisible = true;
+            _start.IsEnabled = choices.Length > 1;
+        }
+        UpdateContinue();
+    }
+
+    /// <summary>Disable approval unless a complete check passed and an exact scene identity remains selected.</summary>
+    private void UpdateContinue() => _continue.IsEnabled = _snapshot is { CanExport: true } && _start.SelectedItem is Choice choice &&
+        _snapshot.Scenes.Any(scene => scene.Id == choice.Id);
+
+    private static string Count(int? count) => count?.ToString() ?? T("ExportReadinessUnknown");
+    private static string Safe(string value) =>
+        new(value.Take(512).Select(ch => char.IsControl(ch) || char.GetUnicodeCategory(ch) == System.Globalization.UnicodeCategory.Format ? ' ' : ch).ToArray());
+}
