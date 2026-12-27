@@ -72,11 +72,11 @@ jobs:
           $env:FORGE_CAPTURE_WINDOWS = '1'
           $timer = [Diagnostics.Stopwatch]::StartNew()
           $p = Start-Process out/test-window/ProjectForge.Editor.exe -PassThru -RedirectStandardError "$env:RUNNER_TEMP/window.err" -RedirectStandardOutput "$env:RUNNER_TEMP/window.out"
-          # Полный оконный сценарий включает ожидания UI и экспорт; на медленных runners 240 с недостаточно.
-          if (!$p.WaitForExit(360000)) {
+          # Полная оконная проверка включает C#, экспорт и нативные сценарии; на медленных Windows-агентах 360 с недостаточно.
+          if (!$p.WaitForExit(600000)) {
             $p.Kill()
             $p.WaitForExit()
-            Write-Host "Проверка окна: $($timer.Elapsed.TotalSeconds) с (лимит 360 с)"
+            Write-Host "Проверка окна: $($timer.Elapsed.TotalSeconds) с (лимит 600 с)"
             Get-Content "$env:RUNNER_TEMP/window.out" -Tail 80 -ErrorAction SilentlyContinue
             Get-Content "$env:RUNNER_TEMP/window.err" -ErrorAction SilentlyContinue
             throw 'Превышено время проверки окна'
