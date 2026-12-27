@@ -293,6 +293,8 @@ internal sealed partial class RuntimePreviewWindow : Window
         }
         _poseComparison.Click+=(_,_)=>OpenPoseComparison();
         controls.Children.Add(_poseComparison);
+        _appearanceComparison.Click+=(_,_)=>OpenAppearanceComparison();
+        controls.Children.Add(_appearanceComparison);
         _trialDragToggle.IsCheckedChanged+=(_,_)=>{if(_trialDragToggle.IsChecked!=true)CancelTrialDrag();};
         controls.Children.Add(_trialDragToggle);
         var footer = new StackPanel();

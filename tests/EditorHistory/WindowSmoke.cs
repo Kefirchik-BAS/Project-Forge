@@ -6902,6 +6902,107 @@ public partial class MainWindow
         if(!rejected||Directory.GetFiles(folder).Length!=3)throw new Exception("Generated sample invalid stem accepted");
     }
 
+    /// <summary>Compare graph-driven appearance and hidden/missing objects in a real paused F5 window without writing authoring.</summary>
+    private async Task VerifyRuntimeAppearanceComparisonAsync(DirectoryInfo root)
+    {
+        ForgeSceneEntity Entity(string name,double x,bool enabled=true)=>ForgeSceneTransform2D.Write(
+            new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name,Enabled=enabled},new(x,0,0,1,1));
+        var material=new ForgeMaterial{Id=Guid.NewGuid(),Name="Surface",Tint="#ACCDEF",Opacity=80,Blend=1};
+        var changed=SceneMaterials.Assign(new SceneSpritePresentation(100,50,120,4,-3).Write(Entity("Облик",120)),material);
+        var hidden=Entity("Скрытый",-120);var still=Entity("Обычный",0);
+        var disabled=Entity("Отключённый",240,false);var missing=Entity("Пропал",360);
+        var scene=new ForgeSceneManifest{SceneId=Guid.NewGuid(),Name="Appearance",Entities=[changed,hidden,still,disabled]};
+        var baseline=RuntimeAppearanceComparison.Baseline([..scene.Entities,missing]);
+        var initial=SceneSpritePresentation.Read(changed)!.Value;
+        var pure=RuntimeAppearanceComparison.Compare(baseline,[
+            new(changed.Id,ForgeSceneTransform2D.Read(changed),null,changed.Name,true,initial,HasMaterial:true),
+            new(hidden.Id,ForgeSceneTransform2D.Read(hidden),null,hidden.Name,false),
+            new(still.Id,ForgeSceneTransform2D.Read(still),null,still.Name,true,SceneSpritePresentation.Default),
+            new(Guid.NewGuid(),ForgeTransform2D.Default,null,"internal")]);
+        if(!pure.Select(r=>r.Status).SequenceEqual(new[]{RuntimePoseStatus.Unchanged,RuntimePoseStatus.Changed,
+            RuntimePoseStatus.Unchanged,RuntimePoseStatus.Disabled,RuntimePoseStatus.Missing})||pure[3].Live.HasValue||pure[4].Live.HasValue)
+            throw new Exception("Appearance comparison UUID/default/visibility classification");
+        string directory=Directory.CreateDirectory(Path.Combine(root.FullName,"RuntimeAppearanceCompare")).FullName;
+        var draft=SceneGraphDraft.Create("Appearance graph",[],sceneEntities:ProjectService.GraphEntities(scene));
+        var start=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
+        var message=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Message).Id;
+        var opacity=draft.AddNode(GraphNodeTypes.SetOpacity,100,0);draft.SetProperties(opacity,"",changed.Id,40);
+        var tint=draft.AddNode(GraphNodeTypes.SetTint,200,0);draft.SetProperties(tint,"",changed.Id,0x123456);
+        var mirror=draft.AddNode(GraphNodeTypes.SetMirror,300,0);draft.SetProperties(mirror,"",changed.Id,3);
+        draft.Connect(start,"out",opacity);draft.Connect(opacity,"out",tint);draft.Connect(tint,"out",mirror);draft.Connect(mirror,"out",message);
+        var graph=GraphCompiler.Compile(draft.Document,sceneEntities:ProjectService.GraphEntities(scene));
+        using var runtime=EngineRuntimeService.StartScene(directory,scene.Entities,null,180,SceneMovementKeys.Default,
+            graph:graph,materials:[material]);
+        var preview=new RuntimePreviewWindow(directory,runtime,SceneCamera.Default);
+        preview.EnablePoseComparison(scene);preview.Show();
+        try
+        {
+            await Task.Delay(150);
+            var button=preview.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="RuntimeAppearanceComparison");
+            if(button.IsEnabled||!button.IsVisible)throw new Exception("Appearance comparison available while running");
+            runtime.SetPaused(true);preview.SetPlaybackState(true);
+            runtime.SetPreviewVisibility(hidden.Id,false);preview.Render(runtime.CaptureSnapshot());await Task.Delay(30);
+            var snapshot=runtime.CaptureSnapshot();
+            var rows=RuntimeAppearanceComparison.Compare(RuntimeAppearanceComparison.Baseline(scene.Entities),snapshot);
+            var expected=initial with{OpacityPercent=40,TintRgb=0x123456,MirrorFlags=3};
+            if(rows[0].Status!=RuntimePoseStatus.Changed||rows[0].Live!=new RuntimeAppearanceValue(expected,true,true)||
+                rows[1].Status!=RuntimePoseStatus.Changed||rows[1].Live?.Visible!=false||
+                rows[2].Status!=RuntimePoseStatus.Unchanged||rows[3].Status!=RuntimePoseStatus.Disabled||
+                runtime.InspectLogic()?.Error is not null||!button.IsEnabled)
+                throw new Exception("Appearance comparison did not preserve actual live graph fields");
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
+            var dialog=preview.OwnedWindows.OfType<RuntimeAppearanceComparisonWindow>().Single(w=>w.IsVisible);
+            try
+            {
+                T Find<T>(string name) where T:Control=>dialog.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+                var list=Find<ListBox>("RuntimeAppearanceRows");
+                if(list.Items.Count!=2)throw new Exception("Appearance changed-only filter");
+                Find<TextBox>("RuntimeAppearanceSearch").Text=changed.Id.ToString("D");await Task.Delay(60);
+                var details=Find<Grid>("RuntimeAppearanceDetail");
+                string? Cell(int row,int column)=>details.Children.OfType<TextBlock>().Single(c=>Grid.GetRow(c)==row&&Grid.GetColumn(c)==column).Text;
+                if(list.Items.Count!=1||Cell(2,1)!="80%"||Cell(2,2)!="40%"||Cell(3,1)!="#ACCDEF"||Cell(3,2)!="#123456"||
+                    Cell(4,2)!=EditorLocalization.Get("RuntimeAppearanceYes")||Cell(5,2)!=EditorLocalization.Get("RuntimeAppearanceYes")||
+                    Cell(7,2)!="50%"||Cell(9,2)!="4"||Cell(11,2)!=EditorLocalization.Get("RuntimeAppearanceYes"))
+                    throw new Exception("Appearance values and linked material are not exact");
+                CaptureTestWindow(dialog,"runtime-appearance-comparison");
+                Find<TextBox>("RuntimeAppearanceSearch").Text=hidden.Id.ToString("D");await Task.Delay(60);
+                if(list.Items.Count!=1||Cell(1,2)!=EditorLocalization.Get("RuntimeAppearanceNo"))
+                    throw new Exception("Hidden object must remain searchable");
+                Find<CheckBox>("RuntimeAppearanceOnlyChanged").IsChecked=false;
+                Find<TextBox>("RuntimeAppearanceSearch").Text=disabled.Id.ToString("D");await Task.Delay(60);
+                if(list.Items.Count!=1||Cell(1,2)!="—")throw new Exception("Disabled object must not invent live values");
+                Find<Button>("RuntimeAppearanceClose").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            }
+            finally{if(dialog.IsVisible)dialog.Close();}
+            var marker=preview.GetVisualDescendants().OfType<Border>().Single(c=>c.Tag is Guid tag&&tag==changed.Id);
+            var point=new Point(Canvas.GetLeft(marker)+marker.Width/2,Canvas.GetTop(marker)+marker.Height/2);
+            var action=preview.BuildPreviewMenu(point).Items.OfType<MenuItem>().Single(x=>Equals(x.Header,EditorLocalization.Get("RuntimeAppearanceInspectObject")));
+            action.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));await Task.Delay(100);
+            var context=preview.OwnedWindows.OfType<RuntimeAppearanceComparisonWindow>().Single(w=>w.IsVisible);
+            try
+            {
+                if(context.GetVisualDescendants().OfType<TextBox>().Single(x=>x.Name=="RuntimeAppearanceSearch").Text!=changed.Id.ToString("D"))
+                    throw new Exception("Appearance context selection is not the actual rendered UUID");
+            }
+            finally{context.Close();}
+            if(!runtime.CaptureSnapshot().SequenceEqual(snapshot)||SceneSpritePresentation.Read(changed)!=initial||SceneMaterials.Read(changed)!=material.Id)
+                throw new Exception("Read-only appearance comparison altered runtime, source or material");
+            preview.SetPlaybackState(false);
+            if(button.IsEnabled)throw new Exception("Appearance comparison active after resume");
+        }
+        finally{preview.Close();runtime.Dispose();}
+        using var standalone=EngineRuntimeService.StartScene(directory,scene.Entities,null,180,SceneMovementKeys.Default);
+        var unconfigured=new RuntimePreviewWindow(directory,standalone,SceneCamera.Default);
+        unconfigured.Show();
+        try
+        {
+            await Task.Delay(80);unconfigured.SetPlaybackState(true);
+            if(unconfigured.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="RuntimeAppearanceComparison").IsVisible)
+                throw new Exception("Appearance comparison leaked into standalone");
+        }
+        finally{unconfigured.Close();}
+    }
+
     /// <summary>Paused runtime snapshot compares UUID-matched 2D poses, with Float32 equality and explicit unavailable objects.</summary>
     private async Task VerifyRuntimePoseComparisonAsync(DirectoryInfo root)
     {
@@ -7793,6 +7894,7 @@ public partial class MainWindow
         await VerifyHudEditorAsync(root);
         await VerifyHudNineSliceAsync(root);
         await VerifyHudFrameExampleAsync(root);
+        await VerifyRuntimeAppearanceComparisonAsync(root);
         await VerifyRuntimePoseComparisonAsync(root);
         await VerifyRuntimePoseTransferAsync(root);
         await VerifyRuntimePoseBatchAsync(root);

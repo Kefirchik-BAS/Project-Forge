@@ -43,6 +43,7 @@ internal sealed partial class RuntimePreviewWindow
             if(_paused&&_poseBaseline?.Any(e=>e.Id==hit.Id)==true)
             {
                 Add("RuntimePoseInspectObject",()=>OpenPoseComparison(hit.Id));
+                if(_appearanceBaseline is not null)Add("RuntimeAppearanceInspectObject",()=>OpenAppearanceComparison(hit.Id));
                 if(_poseTrialAllowed is not null)Add("RuntimePoseTrialTitle",()=>OpenTrialPose(hit),CanTrialPose(hit.Id));
             }
             Add("PreviewFocus", () =>
