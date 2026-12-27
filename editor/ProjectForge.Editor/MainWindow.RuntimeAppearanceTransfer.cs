@@ -2,6 +2,13 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Visual trials may include physical/player objects but only an unlocked authored UUID in this exact paused project scene.</summary>
+    private bool CanTrialRuntimeAppearance(ForgeProjectManifest project,ForgeSceneManifest baseline,EngineRuntimeService runtime,Guid id)=>
+        ReferenceEquals(_currentProject,project)&&ReferenceEquals(_runtimeService,runtime)&&_runtimePaused&&
+        _currentScene is {} scene&&scene.SceneId==baseline.SceneId&&!_saving&&!_switching&&!_confirming&&
+        !_dragEntityId.HasValue&&_marquee is null&&!_fixedObjects.Contains(id)&&
+        baseline.Entities.Any(e=>e.Id==id&&e.Enabled)&&scene.Entities.Any(e=>e.Id==id&&e.Enabled);
+
     /// <summary>Validate all explicitly marked appearance fields against the same paused world and authored material identities before one undoable edit.</summary>
     private RuntimePoseTransferResult ApplyCapturedRuntimeAppearances(ForgeProjectManifest project,ForgeSceneManifest baseline,
         EngineRuntimeService runtime,IReadOnlyList<RuntimeAppearanceTransfer> transfers)

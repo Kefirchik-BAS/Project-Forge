@@ -6902,6 +6902,107 @@ public partial class MainWindow
         if(!rejected||Directory.GetFiles(folder).Length!=3)throw new Exception("Generated sample invalid stem accepted");
     }
 
+    /// <summary>Visual trial changes only the paused live presentation, with exact nullable snapshots and independent undo/redo.</summary>
+    private async Task VerifyRuntimeAppearanceTrialAsync(DirectoryInfo root)
+    {
+        var material=new ForgeMaterial{Id=Guid.NewGuid(),Name="Trial surface",Opacity=80,Tint="#AABBCC",Blend=1};
+        var project=(await _projectService.CreateAsync(root.FullName,"Runtime appearance trial")) with{Materials=[material]};
+        await ShowProjectAsync(project);
+        ForgeSceneEntity Entity(string name,double x)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name,Enabled=true},new(x,0,0,1,1));
+        var free=Entity("Свободный",-100);var linked=SceneMaterials.Assign(Entity("Материал",100),material);
+        _currentScene=_currentScene! with{Entities=[free,linked]};ResetHistory();RefreshHierarchy(free.Id);
+        var baseline=_currentScene;
+        try
+        {
+            StartPreview(Path.GetDirectoryName(project.ProjectFilePath)!,baseline.Entities,false,runtimeScene:baseline);
+            var runtime=_runtimeService!;var preview=_runtimePreview!;await Task.Delay(150);
+            Point Center(Guid id){var m=preview.GetVisualDescendants().OfType<Border>().Single(c=>c.Tag is Guid tag&&tag==id);return new(Canvas.GetLeft(m)+m.Width/2,Canvas.GetTop(m)+m.Height/2);}
+            MenuItem? Action(Point point,string key)=>preview.BuildPreviewMenu(point).Items.OfType<MenuItem>().SingleOrDefault(c=>Equals(c.Header,EditorLocalization.Get(key)));
+            if(runtime.CanEditPreviewTrialAppearance(free.Id)||Action(Center(free.Id),"RuntimeAppearanceTrialTitle") is not null)
+                throw new Exception("Appearance trial enabled while running");
+            OnPauseRuntimeClick(null,new RoutedEventArgs());await Task.Delay(100);preview.Render(runtime.CaptureSnapshot());
+            var snapshot=runtime.CaptureSnapshot();
+            if(!runtime.TryReadPreviewTrialAppearance(free.Id,out var prior)||prior.HasValue)throw new Exception("Expected optional default appearance");
+            var point=Center(free.Id);
+            async Task<RuntimeAppearanceTrialWindow> Open(Point at)
+            {
+                var action=Action(at,"RuntimeAppearanceTrialTitle")??throw new Exception("Appearance trial context missing");
+                if(!action.IsEnabled)throw new Exception("Appearance trial unexpectedly disabled");
+                action.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));await Task.Delay(80);
+                return preview.OwnedWindows.OfType<RuntimeAppearanceTrialWindow>().Single(w=>w.IsVisible);
+            }
+            var cancel=await Open(point);
+            cancel.GetVisualDescendants().OfType<TextBox>().Single(c=>c.Name=="RuntimeAppearanceTrialOpacity").Text="101";await Task.Delay(60);
+            if(cancel.GetVisualDescendants().OfType<Button>().Single(c=>c.Name=="RuntimeAppearanceTrialApply").IsEnabled)
+                throw new Exception("Invalid alpha accepted");
+            cancel.GetVisualDescendants().OfType<Button>().Single(c=>c.Name=="RuntimeAppearanceTrialCancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(60);
+            if(!runtime.CaptureSnapshot().SequenceEqual(snapshot)||runtime.PreviewTrialAppearanceHistoryTarget(false)!=null)
+                throw new Exception("Cancelled visual trial mutated live state");
+            var dialog=await Open(point);
+            try
+            {
+                T Find<T>(string name) where T:Control=>dialog.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+                Find<TextBox>("RuntimeAppearanceTrialOpacity").Text="40";
+                Find<TextBox>("RuntimeAppearanceTrialTint").Text="#XYZ000";await Task.Delay(60);
+                if(Find<Button>("RuntimeAppearanceTrialApply").IsEnabled)throw new Exception("Invalid tint accepted");
+                Find<TextBox>("RuntimeAppearanceTrialTint").Text="#123456";
+                Find<CheckBox>("RuntimeAppearanceTrialMirrorX").IsChecked=true;await Task.Delay(60);
+                if(!Find<Button>("RuntimeAppearanceTrialApply").IsEnabled)throw new Exception("Valid appearance draft rejected");
+                CaptureTestWindow(dialog,"runtime-appearance-trial");
+                Find<Button>("RuntimeAppearanceTrialApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(80);
+            }
+            finally{if(dialog.IsVisible)dialog.Close();}
+            var expected=SceneSpritePresentation.Default with{OpacityPercent=40,TintRgb=0x123456,MirrorFlags=1};
+            var current=runtime.CaptureSnapshot();
+            if(current.Single(e=>e.Id==free.Id).Presentation!=expected||
+                current.Single(e=>e.Id==linked.Id)!=snapshot.Single(e=>e.Id==linked.Id)||
+                current.Single(e=>e.Id==free.Id).Transform!=snapshot.Single(e=>e.Id==free.Id).Transform||
+                _currentScene!=baseline||_history.CanUndo||runtime.PreviewTrialAppearanceHistoryTarget(false)!=free.Id)
+                throw new Exception("Appearance trial changed authoring, another object or pose");
+            var undo=Action(new Point(-1,-1),"RuntimeAppearanceTrialUndo")??throw new Exception("Appearance undo command missing");
+            undo.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            if(!runtime.CaptureSnapshot().SequenceEqual(snapshot)||runtime.PreviewTrialAppearanceHistoryTarget(false)!=null)
+                throw new Exception("Visual undo failed to restore exact optional presentation");
+            var redo=Action(new Point(-1,-1),"RuntimeAppearanceTrialRedo")!;
+            redo.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));if(runtime.CaptureSnapshot().Single(e=>e.Id==free.Id).Presentation!=expected)
+                throw new Exception("Appearance redo failed");
+            _fixedObjects.Add(free.Id);
+            if(Action(new Point(-1,-1),"RuntimeAppearanceTrialUndo")!.IsEnabled)throw new Exception("Locked visual undo enabled");
+            _fixedObjects.Remove(free.Id);
+            if(runtime.TryApplyPreviewTrialAppearance(free.Id,expected,expected with{RenderLayer=10}))
+                throw new Exception("Unapproved layer change accepted");
+            if(!runtime.TryReadPreviewTrialAppearance(linked.Id,out var linkedBefore)||linkedBefore is not {} linkedValue||
+                !runtime.TryApplyPreviewTrialAppearance(linked.Id,linkedBefore,linkedValue with{OpacityPercent=0,TintRgb=0x222222})||
+                runtime.CaptureSnapshot().Single(e=>e.Id==linked.Id).Presentation?.OpacityPercent!=0||
+                SceneSpritePresentation.Read(linked)!=linkedBefore||project.Materials.Single()!=material)
+                throw new Exception("Linked trial must be local-only");
+            if(!runtime.TryMovePreviewTrialAppearance(false)||runtime.CaptureSnapshot().Single(e=>e.Id==linked.Id).Presentation!=linkedBefore)
+                throw new Exception("Zero opacity trial undo failed");
+            OnStepRuntimeClick(null,new RoutedEventArgs());
+            if(runtime.PreviewTrialAppearanceHistoryTarget(false)!=null||runtime.PreviewTrialAppearanceHistoryTarget(true)!=null||
+                runtime.TryMovePreviewTrialAppearance(false))throw new Exception("Appearance history survived step");
+            if(!runtime.TryApplyPreviewTrialAppearance(free.Id,expected,expected)||runtime.PreviewTrialAppearanceHistoryTarget(false)!=null)
+                throw new Exception("No-op appearance trial created history");
+            var value=expected;
+            for(int i=0;i<35;i++)
+            {
+                var next=value with{OpacityPercent=60+i};
+                if(!runtime.TryApplyPreviewTrialAppearance(free.Id,value,next))throw new Exception("Trial history limit fixture");
+                value=next;
+            }
+            if(runtime.TryApplyPreviewTrialAppearance(free.Id,expected,value)||!runtime.TryReadPreviewTrialAppearance(free.Id,out var final)||final!=value)
+                throw new Exception("Stale trial accepted");
+            for(int i=0;i<32;i++)if(!runtime.TryMovePreviewTrialAppearance(false))throw new Exception("Trial history undo limit");
+            if(runtime.TryMovePreviewTrialAppearance(false)||!runtime.TryReadPreviewTrialAppearance(free.Id,out var oldest)||oldest?.OpacityPercent!=62)
+                throw new Exception("Trial history exceeds 32 entries");
+            OnPauseRuntimeClick(null,new RoutedEventArgs());
+            if(runtime.CanEditPreviewTrialAppearance(free.Id)||runtime.PreviewTrialAppearanceHistoryTarget(false)!=null||_currentScene!=baseline)
+                throw new Exception("Appearance history survived resume or authored scene changed");
+        }
+        finally{_fixedObjects.Clear();StopRuntime();}
+    }
+
     /// <summary>Transfer explicit appearance marks from a real graph-driven F5 world, preserving material ownership and one authoring undo.</summary>
     private async Task VerifyRuntimeAppearanceTransferAsync(DirectoryInfo root)
     {
@@ -7996,6 +8097,7 @@ public partial class MainWindow
         await VerifyHudFrameExampleAsync(root);
         await VerifyRuntimeAppearanceComparisonAsync(root);
         await VerifyRuntimeAppearanceTransferAsync(root);
+        await VerifyRuntimeAppearanceTrialAsync(root);
         await VerifyRuntimePoseComparisonAsync(root);
         await VerifyRuntimePoseTransferAsync(root);
         await VerifyRuntimePoseBatchAsync(root);
