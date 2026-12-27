@@ -4836,7 +4836,12 @@ public partial class MainWindow
         Guid phase=graph.Document.Variables.Single(v=>v.Name==EditorLocalization.Get("AnimationLabPhase")).Id;
         Guid marks=graph.Document.Variables.Single(v=>v.Name==EditorLocalization.Get("AnimationLabMarks")).Id;
         Guid done=graph.Document.Variables.Single(v=>v.Name==EditorLocalization.Get("AnimationLabDone")).Id;
-        if(hud.Buttons.Length!=1||hud.Texts.Count(t=>t.Binding is not null)!=3||
+        Guid frame=graph.Document.Variables.Single(v=>v.Name==EditorLocalization.Get("AnimationLabSampleFrame")).Id;
+        Guid progress=graph.Document.Variables.Single(v=>v.Name==EditorLocalization.Get("AnimationLabSampleProgress")).Id;
+        Guid play=hud.Buttons.Single(b=>b.Text==EditorLocalization.Get("AnimationLabPlay")).Id;
+        Guid toggle=hud.Buttons.Single(b=>b.Text==EditorLocalization.Get("AnimationLabToggle")).Id;
+        Guid sample=hud.Buttons.Single(b=>b.Text==EditorLocalization.Get("AnimationLabSample")).Id;
+        if(hud.Buttons.Length!=3||hud.Texts.Count(t=>t.Binding is not null)!=5||
             TemplateAnimationLabOption.Content?.ToString()!=EditorLocalization.Get("TemplateAnimationLab"))
             throw new Exception("Animation lab welcome or HUD");
         void Run(EngineRuntimeService world)
@@ -4856,7 +4861,7 @@ public partial class MainWindow
             world.Step(); Check(2,1,0);
             if(world.CaptureSnapshot().Single().SpriteAssetPath!=pulse.Clip.Frames[1])
                 throw new Exception("Animation lab peak sprite");
-            if(!world.QueueHudClick(hud.Buttons.Single().Id)) throw new Exception("Animation lab button rejected");
+            if(!world.QueueHudClick(play)) throw new Exception("Animation lab button rejected");
             world.Step(); Check(2,1,0);
             for(int i=21;i<59;i++) world.Step();
             Check(2,1,0);
@@ -4864,9 +4869,29 @@ public partial class MainWindow
             if(world.CaptureSnapshot().Single().SpriteAssetPath!=library.Default.Clip.Frames[0])
                 throw new Exception("Animation lab idle link");
             world.Step(); Check(0,1,1);
-            if(!world.QueueHudClick(hud.Buttons.Single().Id)) throw new Exception("Animation lab second play rejected");
+            if(!world.QueueHudClick(play)) throw new Exception("Animation lab second play rejected");
             for(int i=0;i<60;i++) world.Step();
             Check(0,2,2);
+            if(!world.QueueHudClick(play)) throw new Exception("Lab third play");
+            for(int i=0;i<10;i++)world.Step();
+            Check(1,2,2);
+            if(!world.SetGraphKey("T",true))throw new Exception("Lab toggle key");
+            world.Step();world.SetGraphKey("T",false);
+            for(int i=0;i<5;i++)world.Step();
+            if(!world.QueueHudClick(sample))throw new Exception("Lab snapshot HUD");
+            world.Step();
+            if(Value(frame)!=1||Value(progress)!=16)throw new Exception("Lab snapshot exact paused cursor");
+            Check(1,2,2);
+            if(!world.QueueHudClick(toggle))throw new Exception("Lab resume HUD");
+            world.Step();
+            for(int i=0;i<9;i++)world.Step();
+            Check(2,3,2);
+            if(!world.SetGraphKey("R",true))throw new Exception("Lab snapshot key");
+            world.Step();world.SetGraphKey("R",false);
+            if(Value(frame)!=2||Value(progress)!=33)throw new Exception("Lab snapshot pre-command timing");
+            for(int i=0;i<39;i++)world.Step();
+            Check(0,3,3);
+            if(Value(frame)!=2||Value(progress)!=33)throw new Exception("Lab snapshot changed without request");
         }
         string dir=Path.GetDirectoryName(project.ProjectFilePath)!;
         using(var world=EngineRuntimeService.StartScene(dir,scene.Entities,null,1,SceneMovementKeys.Default,
