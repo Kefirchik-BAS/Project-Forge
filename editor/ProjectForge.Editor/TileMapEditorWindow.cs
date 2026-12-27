@@ -139,7 +139,7 @@ internal sealed class TileMapEditorWindow : Window
     private readonly Button _undo,_redo;
     private readonly TilePaintSurface _surface;
     private readonly TileSwatch _preview;
-    private readonly Button _clearRegion,_previousRegion,_nextRegion,_rotate;
+    private readonly Button _clearRegion,_previousRegion,_nextRegion,_rotate,_terrainExample;
     private readonly ComboBox _brushPresets;
     private readonly TextBox _brushName;
     private readonly Button _saveBrush,_applyBrush,_removeBrush;
@@ -208,11 +208,13 @@ internal sealed class TileMapEditorWindow : Window
         ToolTip.SetTip(_rotate,T("TileMapRotate"));ToolTip.SetTip(_flipX,T("TileMapFlipX"));ToolTip.SetTip(_flipY,T("TileMapFlipY"));
         _flipX.IsCheckedChanged+=(_,_)=>{_surface.Cancel();RefreshBrush();RefreshStatus(null);};
         _flipY.IsCheckedChanged+=(_,_)=>{_surface.Cancel();RefreshBrush();RefreshStatus(null);};
+        _terrainExample=Button("TileTerrainExample",CreateTerrainExample);_terrainExample.Name="TileTerrainExample";
+        ToolTip.SetTip(_terrainExample,T("TileTerrainExampleHint"));
         _asset.SelectionChanged+=(_,_)=>{_surface.Cancel();_region=null;RefreshBrush();};
         RefreshBrush();
         Add(_preview);Add(_asset);
         Add(new TextBlock{Text=T("TileMapCellSize"),VerticalAlignment=VerticalAlignment.Center});Add(_size);Add(_solid);
-        Add(_mode);Add(_stampHoles);Add(_clearRegion);Add(_rotate);Add(_flipX);Add(_flipY);
+        Add(_mode);Add(_terrainExample);Add(_stampHoles);Add(_clearRegion);Add(_rotate);Add(_flipX);Add(_flipY);
         _undo=Button("GraphUndo",()=>{_surface.Cancel();_draft.Undo(false);RefreshStatus(null);});_undo.Name="TileMapUndo";
         _redo=Button("GraphRedo",()=>{_surface.Cancel();_draft.Undo(true);RefreshStatus(null);});_redo.Name="TileMapRedo";
         var nav=new WrapPanel { Orientation=Orientation.Horizontal };
@@ -381,6 +383,23 @@ internal sealed class TileMapEditorWindow : Window
         RefreshStatus(EditorLocalization.Format("TileAtlasCreated",paths.Length));
     }
 
+    /// <summary>Explicitly create original sample artwork and select it; this does not change a map cell.</summary>
+    private void CreateTerrainExample()
+    {
+        if(_mode.SelectedIndex!=(int)TileMapPaintMode.AutoTerrain)return;
+        _surface.Cancel();
+        try
+        {
+            string path=TileTerrainExample.Create(_directory);
+            LastImportedAsset=path;
+            _asset.ItemsSource=_asset.Items.OfType<AssetChoice>().Append(new(path)).OrderBy(c=>c.Path,StringComparer.Ordinal).ToArray();
+            _asset.SelectedItem=_asset.Items.OfType<AssetChoice>().Single(c=>c.Path==path);
+            RefreshBrush();RefreshStatus(EditorLocalization.Format("TileTerrainExampleCreated",path));
+        }
+        catch(Exception error) when(error is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or NotSupportedException)
+        {RefreshStatus(error.Message);}
+    }
+
     /// <summary>Sample the active layer's exact texture and solidity without changing map history.</summary>
     private void SampleTile((int X,int Y) cell)
     {
@@ -413,6 +432,7 @@ internal sealed class TileMapEditorWindow : Window
         _preview.InvalidateVisual();
         _rotate.Content="↻ "+CurrentOrientation.Degrees+"°";
         bool terrain=_mode.SelectedIndex==(int)TileMapPaintMode.AutoTerrain;
+        _terrainExample.IsVisible=terrain;
         _clearRegion.IsEnabled=!terrain&&_region.HasValue;
         _previousRegion.IsEnabled=_nextRegion.IsEnabled=!terrain&&TryCurrentAtlas(out _,out _);
         _rotate.IsEnabled=_flipX.IsEnabled=_flipY.IsEnabled=!terrain;

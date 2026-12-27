@@ -89,6 +89,54 @@ public partial class MainWindow
         finally{if(dialog.IsVisible)dialog.Close(null);await opened;}
     }
 
+    /// <summary>All sixteen example atlas arms meet at the edges; the visible action creates a unique selected project asset.</summary>
+    private async Task VerifyTerrainExampleAsync(DirectoryInfo root)
+    {
+        string directory=Directory.CreateDirectory(Path.Combine(root.FullName,"TerrainExample")).FullName;
+        Directory.CreateDirectory(Path.Combine(directory,"Assets","Sprites"));
+        using(var bytes=TileTerrainExample.Encode())
+        using(var image=SKBitmap.Decode(bytes))
+        {
+            if(image.Width!=192||image.Height!=192)throw new Exception("Example terrain dimensions");
+            for(int mask=0;mask<16;mask++)
+            {
+                int x=mask%4*48,y=mask/4*48;
+                foreach(var (dx,dy,flag) in new[]{(24,0,1),(47,24,2),(24,47,4),(0,24,8)})
+                    if((image.GetPixel(x+dx,y+dy).Alpha!=0)!=((mask&flag)!=0))
+                        throw new Exception("Example terrain edge mask mismatch");
+                if(image.GetPixel(x+24,y+24).Alpha!=255)throw new Exception("Example terrain missing center");
+            }
+        }
+        var original=TileTerrainExample.Create(directory);
+        var originalBytes=File.ReadAllBytes(Path.Combine(directory,original));
+        var dialog=new TileMapEditorWindow(SceneTileMap.Empty,directory,[original]);
+        var opened=dialog.ShowDialog<SceneTileMap?>(this);
+        try
+        {
+            await Task.Delay(150);
+            T Find<T>(string name) where T:Control=>dialog.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+            var button=Find<Button>("TileTerrainExample");
+            if(button.IsVisible)throw new Exception("Terrain sample action shown in ordinary brush mode");
+            Find<ComboBox>("TileMapPaintMode").SelectedIndex=(int)TileMapPaintMode.AutoTerrain;
+            if(!button.IsVisible)throw new Exception("Terrain sample action hidden");
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(dialog.LastImportedAsset is not {} added||added==original||ProjectSpritePath.Resolve(directory,added) is null||
+                !File.ReadAllBytes(Path.Combine(directory,original)).SequenceEqual(originalBytes)||
+                Find<Button>("TileMapUndo").IsEnabled||Find<ComboBox>("TileMapAsset").Items.Count!=2||
+                Find<ComboBox>("TileMapAsset").SelectedItem?.ToString()!=Path.GetFileName(added))
+                throw new Exception("Example terrain import did not safely create/select unique asset");
+            var surface=Find<Control>("TileMapSurface");var pointer=new Pointer(75,PointerType.Mouse,true);
+            var point=surface.TranslatePoint(new Point(12.5*TileMapEditorWindow.PixelCell,9.5*TileMapEditorWindow.PixelCell),dialog)??throw new Exception("Terrain sample layout");
+            surface.RaiseEvent(new PointerPressedEventArgs(surface,pointer,dialog,point,1,new PointerPointProperties(RawInputModifiers.LeftMouseButton,PointerUpdateKind.LeftButtonPressed),KeyModifiers.None,1));
+            surface.RaiseEvent(new PointerReleasedEventArgs(surface,pointer,dialog,point,2,new PointerPointProperties(RawInputModifiers.None,PointerUpdateKind.LeftButtonReleased),KeyModifiers.None,MouseButton.Left));
+            Find<Button>("TileMapSave").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(await Task.WhenAny(opened,Task.Delay(5000))!=opened||await opened is not {} saved||saved.Cells.Count!=1||
+                !saved.Cells[0].AutoTerrain||saved.Cells[0].AssetPath!=added||
+                saved.InvalidRegionAssets(directory).Any())throw new Exception("Generated sample terrain not painted/exportable");
+        }
+        finally{if(dialog.IsVisible)dialog.Close(null);await opened;}
+    }
+
     /// <summary>Route mode is read-only, sees solid tiles in every layer and respects the displayed page boundary.</summary>
     private async Task VerifyTileRoutePreviewAsync(DirectoryInfo root)
     {
