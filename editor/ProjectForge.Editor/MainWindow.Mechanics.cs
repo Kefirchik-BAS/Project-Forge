@@ -2,6 +2,7 @@ using Avalonia.Interactivity;
 using Avalonia.Controls;
 using ProjectForge.Gameplay;
 using ProjectForge.GameSdk;
+using ProjectForge.VisualLogic;
 
 namespace ProjectForge.Editor;
 
@@ -221,19 +222,18 @@ public partial class MainWindow
         {
             var source = await ProjectService.ReadSceneGraphSourceAsync(project, scene);
             var catalog = await _projectService.LoadSceneCatalogAsync(project, scene);
-            if (!ReferenceEquals(scene, _currentScene)) return;
-            var picker = new Window { Title = EditorLocalization.Get("AttachScript"), Width = 380, Height = 190,
-                WindowStartupLocation = WindowStartupLocation.CenterOwner };
-            var panel = new StackPanel { Margin = new Avalonia.Thickness(14), Spacing = 8 };
-            var choice = new ComboBox { ItemsSource = new[] { EditorLocalization.Get("ScriptCustom"),
-                EditorLocalization.Get("ScriptLoot"), EditorLocalization.Get("ScriptLevel"), EditorLocalization.Get("ScriptInteraction") }, SelectedIndex = 0 };
-            var accept = new Button { Content = EditorLocalization.Get("GraphEditor") };
-            accept.Click += (_, _) => picker.Close((int?)choice.SelectedIndex);
-            panel.Children.Add(new TextBlock { Text = EditorLocalization.Get("ScriptHelp"), TextWrapping = Avalonia.Media.TextWrapping.Wrap });
-            panel.Children.Add(choice); panel.Children.Add(accept); picker.Content = panel;
-            int? recipe = await picker.ShowDialog<int?>(this);
-            if (recipe is null or < 0 || !ReferenceEquals(scene, _currentScene)) return;
-            var window = new GraphEditorWindow(project, scene, source, catalog, entity.Id, recipe.Value);
+            bool Current() => ReferenceEquals(scene, _currentScene) && ReferenceEquals(project, _currentProject) &&
+                _selectedEntityId == entity.Id && !HasChanges && !_switching && !_saving && !_confirming && !_dragEntityId.HasValue;
+            if (!Current()) return;
+            // Already authored entries have nothing to configure: open their exact graph node without a redundant picker.
+            TriggerScriptSelection selection = new(0, null);
+            if (source?.Document.Nodes?.Any(n => n is not null && n.NodeTypeId == GraphNodeTypes.TriggerEnter && SceneGraphDraft.ReadId(n, "entity_id") == entity.Id) != true)
+            {
+                var chosen = await new TriggerScriptPickerWindow().ShowDialog<TriggerScriptSelection?>(this);
+                if (chosen is null || !Current()) return;
+                selection = chosen;
+            }
+            var window = new GraphEditorWindow(project, scene, source, catalog, entity.Id, selection.Recipe, interaction: selection.Interaction);
             if (await window.ShowDialog<bool>(this)) SetStatus(EditorLocalization.Get("GraphSaved"));
         }
         catch (Exception error) { ReportError(EditorLocalization.Get("GraphEditor"), error); }
