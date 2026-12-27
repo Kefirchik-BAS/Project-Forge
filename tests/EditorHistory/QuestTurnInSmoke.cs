@@ -726,3 +726,133 @@ public partial class MainWindow
         if(disk is null||!authored.Bytes.SequenceEqual(disk.Bytes)||!sceneBefore.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)))throw new Exception("Locked portal runtime changed authored files");
     }
 }
+
+public partial class MainWindow
+{
+    /// <summary>Play the generated two-room escape with actual F5 and exported standalone autosave/reopen.</summary>
+    private async Task VerifyVaultEscapeTemplateAsync(DirectoryInfo root)
+    {
+        const string keys="Vault.Keys",core="Vault.Core";
+        string L(string key)=>EditorLocalization.Get(key);
+        string template=Path.GetFullPath("samples/2D-Demo");
+        var originals=Directory.EnumerateFiles(template,"*",SearchOption.AllDirectories).ToDictionary(path=>path,File.ReadAllBytes);
+        var project=await _projectService.CreateFromTemplateAsync(root.FullName,"Ядро хранилища",template,vaultEscape:true);
+        var camp=await _projectService.LoadMainSceneAsync(project);
+        var catalog=await _projectService.LoadSceneCatalogAsync(project);
+        var vault=catalog.Single(s=>s.SceneId!=camp.SceneId);
+        var campHud=SceneHud.Read(camp);var vaultHud=SceneHud.Read(vault);
+        var campGoal=campHud.Texts.Single(t=>t.Text==L("VaultEscapeStart")).Id;
+        var vaultGoal=vaultHud.Texts.Single(t=>t.Text==L("VaultEscapeFind")).Id;
+        var button=campHud.Buttons.Single(b=>b.Text==L("VaultEscapeButton"));
+        var artifact=vault.Entities.Single(e=>e.Name==L("VaultEscapeCore"));
+        var crystals=camp.Entities.Where(e=>e.Name==L("VaultEscapeKey")).ToArray();
+        var gate=camp.Entities.Single(e=>e.Name==L("VaultEscapeGate"));
+        var vaultSave=vault.Entities.Single(e=>SceneBox2D.Read(e)?.TriggerAction==6);
+        var campSave=camp.Entities.Single(e=>SceneBox2D.Read(e)?.TriggerAction==6);
+        var access=new LockedPortalSettings(keys,2,L("VaultEscapeBlocked"),"E",button.Id,vault.SceneId);
+        if(catalog.Length!=2||camp.Name!=L("VaultEscapeCamp")||vault.Name!=L("VaultEscapeVault")||crystals.Length!=2||
+            !SceneCheckpointAutosave.Read(camp)||!SceneCheckpointAutosave.Read(vault)||SceneBox2D.Read(gate) is not {IsTrigger:true,TriggerAction:0}||
+            !ProjectTemplateCatalog.Describe("TemplateVaultEscapeOption",L("TemplateVaultEscape"),true).Matches("vault"))
+            throw new Exception("Vault escape missing scenes, key access, autosave or catalog metadata");
+        var authored=Directory.EnumerateFiles(Path.GetDirectoryName(project.ProjectFilePath)!,"*",SearchOption.AllDirectories).ToDictionary(path=>path,File.ReadAllBytes);
+        await ShowProjectAsync(project);
+        try
+        {
+            OnRunClick(this,new RoutedEventArgs());OnPauseRuntimeClick(this,new RoutedEventArgs());
+            EngineRuntimeService World()=>_runtimeService??throw new Exception("Vault F5 world missing");
+            async Task Focus(){if(_runtimePreview is {} view){view.Width=740;view.Height=540;view.UpdateLayout();}await Task.Delay(60);World().SetPreviewFocus(true);}
+            void Step(int ticks){for(int i=0;i<ticks;i++)OnStepRuntimeClick(this,new RoutedEventArgs());}
+            void Walk(Func<bool> done,string error,int direction=3)
+            {
+                var world=World();world.SetMovementKey(direction,true);
+                for(int i=0;i<280&&!done()&&!World().GameEnded;i++)OnStepRuntimeClick(this,new RoutedEventArgs());
+                if(ReferenceEquals(world,_runtimeService))world.SetMovementKey(direction,false);
+                if(!done())throw new Exception(error);
+            }
+            string Goal(Guid id)=>World().Hud.Texts.Single(t=>t.Id==id).Text;
+            void Expect(int stock,int found){if(World().SessionState.Read(keys)!=stock||World().SessionState.Read(core)!=found)throw new Exception("Vault F5 shared inventory mismatch");}
+            await Focus();Expect(0,0);if(Goal(campGoal)!=L("VaultEscapeStart"))throw new Exception("Vault F5 initial objective missing");
+            // Bypass the keys above the corridor to demonstrate the locked gate really refuses access.
+            var world=World();world.SetMovementKey(0,true);Step(34);world.SetMovementKey(0,false);
+            world.SetMovementKey(3,true);Step(118);world.SetMovementKey(3,false);
+            world.SetMovementKey(2,true);Step(34);world.SetMovementKey(2,false);
+            if(world.LogicStatus!=access.NearPrompt)throw new Exception("Vault F5 bypass did not reach portal");
+            world.SetGraphKey("E",true);Step(1);world.SetGraphKey("E",false);Step(1);
+            if(world.LogicStatus!=access.Gate.FailurePrefix+"0"||_runtimeScene?.SceneId!=camp.SceneId)throw new Exception("Vault F5 unqualified portal did not refuse");
+            Walk(()=>World().SessionState.Read(keys)==2,"Vault F5 keys unreachable",1);Step(15);Expect(2,0);
+            if(Goal(campGoal)!=L("VaultEscapeReady"))throw new Exception("Vault F5 ready objective missing");
+            Walk(()=>World().LogicStatus==access.NearPrompt,"Vault F5 portal reentry unreachable");
+            var before=World().CaptureCheckpoint()??throw new Exception("Vault F5 station checkpoint missing");
+            if(before.Zone!=campSave.Id||before.SharedState?.Read(keys)!=2||before.SharedState.Read(core)!=0)throw new Exception("Vault F5 station checkpoint snapshot incorrect");
+            // Explicit key takes the player to the exact destination; merely entering did not.
+            World().SetGraphKey("E",true);Step(1);if(_runtimeScene?.SceneId!=vault.SceneId)throw new Exception("Vault F5 E transition failed");await Focus();Expect(2,0);
+            Walk(()=>World().SessionState.Read(core)==1,"Vault F5 core not reachable");Step(15);Expect(2,1);
+            if(Goal(vaultGoal)!=L("VaultEscapeBack"))throw new Exception("Vault F5 return objective missing");
+            Walk(()=>World().HasCheckpoint,"Vault F5 vault checkpoint unreachable");
+            var after=World().CaptureCheckpoint()??throw new Exception("Vault F5 vault checkpoint missing");
+            if(after.Zone!=vaultSave.Id||after.SharedState?.Read(keys)!=2||after.SharedState.Read(core)!=1)throw new Exception("Vault F5 core save snapshot incorrect");
+            Walk(()=>_runtimeScene?.SceneId==camp.SceneId,"Vault F5 return unreachable");await Focus();Expect(2,1);
+            if(Goal(campGoal)!=L("VaultEscapeDone")||World().CaptureSnapshot().Any(e=>crystals.Any(c=>c.Id==e.Id)&&e.Visible))throw new Exception("Vault F5 returned objective/keys restored incorrectly");
+            // Revisit deliberately; the reusable keys remain and the collected core remains hidden.
+            Walk(()=>World().LogicStatus==access.NearPrompt,"Vault F5 revisit portal unreachable");World().QueueHudClick(button.Id);Step(1);
+            if(_runtimeScene?.SceneId!=vault.SceneId)throw new Exception("Vault F5 HUD revisit failed");await Focus();Expect(2,1);
+            if(World().CaptureSnapshot().Single(e=>e.Id==artifact.Id).Visible||Goal(vaultGoal)!=L("VaultEscapeBack"))throw new Exception("Vault F5 core respawned on revisit");
+            Walk(()=>_runtimeScene?.SceneId==camp.SceneId,"Vault F5 revisit return unreachable");await Focus();Expect(2,1);
+            Walk(()=>World().GameWon,"Vault F5 finished exit unreachable");if(World().GameLost||Goal(campGoal)!=L("VaultEscapeVictory"))throw new Exception("Vault F5 final condition/caption incorrect");
+        }
+        finally{StopRuntime();}
+        string runtime=Path.Combine(root.FullName,"VaultEscapeRuntime"),parent=Path.Combine(root.FullName,"VaultEscapeExport"),saves=Path.Combine(root.FullName,"VaultEscapeSaves");
+        Directory.CreateDirectory(Path.Combine(runtime,"Engine"));Directory.CreateDirectory(Path.Combine(runtime,"Editor"));Directory.CreateDirectory(parent);
+        File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/runtime-files.txt"),"");
+        string exe=await ProjectService.ExportGameAsync(runtime,parent,project,camp),data=Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj");
+        var exported=await _projectService.OpenAsync(data);var auto=CheckpointSaveStore.Autosave(saves,exported.ProjectId);
+        var game=RuntimePreviewWindow.OpenGame(data,saves);
+        bool Displays(string text)=>game.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.IsVisible&&t.Text==text);
+        bool State(int stock,int found)=>Displays(L("VaultEscapeKeys")+stock)&&Displays(L("VaultEscapeCoreCount")+found);
+        async Task Until(Func<bool> ready,string error){for(int i=0;i<200&&!ready();i++)await Task.Delay(40);if(!ready())throw new Exception(error);}
+        void Move(bool down)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=down?KeyDownEvent:KeyUpEvent,PhysicalKey=PhysicalKey.D});
+        void Enter()=>game.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid id&&id==button.Id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        void Pause()=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.Escape});
+        void SmallWindow(){game.Width=640;game.Height=420;game.Show();}
+        try
+        {
+            SmallWindow();await Until(()=>Displays(L("VaultEscapeStart"))&&State(0,0)&&Displays(L("VaultEscapeControls"))&&Displays(L("VaultEscapeLegendCamp")),"Vault standalone initial instructions missing");
+            await Until(()=>game.GetVisualDescendants().OfType<Border>().Count(b=>b.Tag is Guid&&b.Child is Image{Source:not null})>=4,"Vault standalone sprites missing");
+            game.UpdateLayout();await Task.Delay(80);
+            var overlay=game.GetVisualDescendants().OfType<HudPreviewCanvas>().Single();
+            foreach(var marker in game.GetVisualDescendants().OfType<Border>().Where(b=>b.Tag is Guid&&b.Child is Image{Source:not null}))
+                foreach(var element in overlay.Children.Where(c=>c.IsVisible&&c.Tag is Guid))
+                {
+                    var a=marker.Bounds;var b=element.Bounds;
+                    if(Math.Min(a.Right,b.Right)-Math.Max(a.X,b.X)>.5&&Math.Min(a.Bottom,b.Bottom)-Math.Max(a.Y,b.Y)>.5)
+                        throw new Exception("Vault small-window HUD overlaps a world sprite");
+                }
+            CaptureTestWindow(game,"vault-escape-start-small");
+            Move(true);await Until(()=>Displays(access.NearPrompt)&&State(2,0)&&Displays(L("VaultEscapeReady")),"Vault standalone keys/portal unreachable");Move(false);
+            await Until(()=>auto.Exists()&&auto.Load().SceneId==camp.SceneId,"Vault standalone station autosave missing");Enter();
+            await Until(()=>Displays(L("VaultEscapeVault"))&&Displays(L("VaultEscapeFind"))&&State(2,0),"Vault standalone explicit portal failed");
+            await Until(()=>game.GetVisualDescendants().OfType<Border>().Any(b=>b.Tag is Guid id&&id==artifact.Id&&b.Child is Image{Source:not null}),"Vault standalone core sprite missing");
+            game.UpdateLayout();await Task.Delay(80);CaptureTestWindow(game,"vault-escape-vault-small");
+            Move(true);await Until(()=>Displays(L("VaultEscapeBack"))&&State(2,1)&&auto.Exists()&&auto.Load().SceneId==vault.SceneId,"Vault standalone core/checkpoint not reached");Move(false);
+            var saved=auto.Load();if(saved.ZoneId!=vaultSave.Id||saved.Session.Single(v=>v.Key==keys).Value!=2||saved.Session.Single(v=>v.Key==core).Value!=1)
+                throw new Exception("Vault standalone autosave did not persist inventory/core");
+            game.UpdateLayout();await Task.Delay(80);CaptureTestWindow(game,"vault-escape-core-small");
+        }
+        finally{game.Close();}
+        game=RuntimePreviewWindow.OpenGame(data,saves);
+        try
+        {
+            SmallWindow();await Until(()=>Displays(L("VaultEscapeStart"))&&State(0,0),"Vault standalone reopen fresh state missing");
+            Pause();game.UpdateLayout();var slots=game.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="GameSaveSlotChoice");
+            slots.SelectedIndex=CheckpointSaveStore.SlotCount;var load=game.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L("GameLoadCheckpoint"));
+            await Until(()=>load.IsEffectivelyVisible&&load.IsEnabled,"Vault standalone autosave load unavailable");load.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(()=>Displays(L("VaultEscapeVault"))&&Displays(L("VaultEscapeBack"))&&State(2,1),"Vault standalone autosave restore failed");
+            Move(true);await Until(()=>Displays(L("VaultEscapeCamp"))&&Displays(L("VaultEscapeDone"))&&State(2,1),"Vault standalone return from restored checkpoint failed");Move(false);
+            Move(true);await Until(()=>Displays(L("ScriptObjectiveReached"))&&Displays(L("VaultEscapeVictory"))&&State(2,1),"Vault standalone restored exit failed");Move(false);
+            game.UpdateLayout();await Task.Delay(80);CaptureTestWindow(game,"vault-escape-victory-small");
+        }
+        finally{game.Close();}
+        if(originals.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key)))||authored.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key))))
+            throw new Exception("Vault template or project changed while playing/exporting");
+    }
+}

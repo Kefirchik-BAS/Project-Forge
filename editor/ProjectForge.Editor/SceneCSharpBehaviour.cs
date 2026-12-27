@@ -5,7 +5,7 @@ using System.Text.Json;
 namespace ProjectForge.Editor;
 
 /// <summary>Authoring-only reference to a class in project-local C# sources. It never grants execution trust.</summary>
-internal readonly record struct SceneCSharpBehaviour(string ClassName, FrozenDictionary<string, int>? Parameters = null)
+internal readonly record struct SceneCSharpBehaviour(string ClassName, FrozenDictionary<string, int>? Parameters = null, bool GraphBridge = false)
 {
     internal const string TypeId = "forge.csharp_behaviour2d";
     internal const int MaximumBindings = 128;
@@ -21,7 +21,7 @@ internal readonly record struct SceneCSharpBehaviour(string ClassName, FrozenDic
 
     /// <summary>Compare authored values, not the identity of a newly read dictionary.</summary>
     internal static bool Equivalent(SceneCSharpBehaviour? a, SceneCSharpBehaviour? b) =>
-        a?.ClassName == b?.ClassName && a?.ParameterSummary == b?.ParameterSummary;
+        a?.ClassName == b?.ClassName && a?.ParameterSummary == b?.ParameterSummary && a?.GraphBridge == b?.GraphBridge;
 
     /// <summary>Parse the bounded inspector draft without executing code or altering the scene.</summary>
     internal static bool TryParseParameters(string? text, out FrozenDictionary<string, int>? parameters)
@@ -59,7 +59,10 @@ internal readonly record struct SceneCSharpBehaviour(string ClassName, FrozenDic
     {
         var component = entity.Components.FirstOrDefault(c => c.TypeId == TypeId);
         if (component is null) return null;
-        if (component.SchemaVersion is not (1 or 2) || component.Data.Count != component.SchemaVersion || !component.Data.TryGetValue("class_name", out var value))
+        if (component.SchemaVersion is < 1 or > 3 || !component.Data.TryGetValue("class_name", out var value) ||
+            component.Data.Keys.Any(key => key is not ("class_name" or "parameters" or "graph_int_bridge")) ||
+            (component.SchemaVersion == 1 && component.Data.Count != 1) ||
+            (component.SchemaVersion == 2 && (component.Data.Count != 2 || !component.Data.ContainsKey("parameters"))))
             throw new InvalidDataException("Invalid C# behaviour component.");
         string? name = value switch
         {
@@ -69,7 +72,12 @@ internal readonly record struct SceneCSharpBehaviour(string ClassName, FrozenDic
         };
         if (!IsValidName(name)) throw new InvalidDataException("Invalid C# behaviour class name.");
         if (component.SchemaVersion == 1) return new(name!);
-        if (!component.Data.TryGetValue("parameters", out var raw) || raw is not JsonElement { ValueKind: JsonValueKind.Object } json)
+        bool bridge = component.SchemaVersion == 3;
+        if (bridge != component.Data.ContainsKey("graph_int_bridge") ||
+            (bridge && component.Data["graph_int_bridge"] is not (true or JsonElement { ValueKind: JsonValueKind.True })))
+            throw new InvalidDataException("Invalid C# graph bridge.");
+        if (!component.Data.TryGetValue("parameters", out var raw)) return new(name!, null, bridge);
+        if (raw is not JsonElement { ValueKind: JsonValueKind.Object } json)
             throw new InvalidDataException("Invalid C# behaviour parameters.");
         var parameters = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var item in json.EnumerateObject())
@@ -79,7 +87,7 @@ internal readonly record struct SceneCSharpBehaviour(string ClassName, FrozenDic
                 !parameters.TryAdd(item.Name, number)) throw new InvalidDataException("Invalid C# behaviour parameter.");
         }
         if (parameters.Count == 0) throw new InvalidDataException("Empty C# behaviour parameters.");
-        return new(name!, parameters.ToFrozenDictionary(StringComparer.Ordinal));
+        return new(name!, parameters.ToFrozenDictionary(StringComparer.Ordinal), bridge);
     }
 
     /// <summary>One component per object; copies preserve the authored class, never an approval or executable.</summary>
@@ -97,7 +105,8 @@ internal readonly record struct SceneCSharpBehaviour(string ClassName, FrozenDic
                 data["parameters"] = JsonSerializer.SerializeToElement(parameters.OrderBy(p => p.Key, StringComparer.Ordinal)
                     .ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal));
             }
-            components.Add(new ForgeSceneComponent { TypeId = TypeId, SchemaVersion = data.Count, Data = data });
+            if (value.GraphBridge) data["graph_int_bridge"] = true;
+            components.Add(new ForgeSceneComponent { TypeId = TypeId, SchemaVersion = value.GraphBridge ? 3 : data.Count, Data = data });
         }
         return entity with { Components = components.ToArray() };
     }
