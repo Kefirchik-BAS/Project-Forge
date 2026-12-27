@@ -49,6 +49,9 @@ public partial class MainWindow
                     if (!behaviour.IsValid) throw new InvalidOperationException(EditorLocalization.Get("PresetInvalid"));
                     updated = behaviour.Write(entity);
                     break;
+                case "physics":
+                    updated = SceneBox2D.Write(entity, preset.CreateCollider(choice.Value, choice.Extra));
+                    break;
                 case "particles":
                     var settings = await new ParticleEmitterWindow(preset.Particles!.Value).ShowDialog<ParticleEmitterSettings?>(this);
                     if (settings is null || !StillCurrent()) return;

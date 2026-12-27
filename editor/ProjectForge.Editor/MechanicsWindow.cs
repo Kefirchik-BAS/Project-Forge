@@ -27,6 +27,11 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
         new("Move", "Behaviour", "decor", 90),
         new("Patrol", "Behaviour", "decor", 70, 120),
         new("Chase", "Behaviour", "decor", 90, 180),
+        new("SolidCollider", "Physics", "physics", 64, 48),
+        new("DynamicBody", "Physics", "physics", 48, 48),
+        new("OneWayPlatform", "Physics", "physics", 120, 18),
+        new("MovingPlatformX", "Physics", "physics", 120, 2),
+        new("MovingPlatformY", "Physics", "physics", -80, 2),
         new("Fire", "Particles", "particles", Particles: new(75, 55, 75, -90, 45, -35, 7, 0xFFB32C, 2, 0xA72B13, ParticleShape.Circle)),
         new("Smoke", "Particles", "particles", Particles: new(22, 140, 35, -90, 55, -15, 13, 0x888C94, 24, 0x424651, ParticleShape.Circle)),
         new("Sparks", "Particles", "particles", Particles: new(0, 40, 260, -90, 160, 340, 4, 0xFFF19B, 1, 0xF86D22, ParticleShape.Diamond)),
@@ -49,6 +54,9 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
         "Rotate" or "Orbit" => new("PresetDegrees", -720, 720),
         "Bob" => new("PresetFrequency", .1, 5),
         "Move" or "Patrol" or "Chase" => new("PresetMoveSpeed", 1, 1000),
+        "SolidCollider" or "DynamicBody" or "OneWayPlatform" => new("PresetColliderWidth", .1, 20000),
+        "MovingPlatformX" => new("PresetTravelX", -10000, 10000),
+        "MovingPlatformY" => new("PresetTravelY", -10000, 10000),
         _ => null
     };
     internal MechanicParameter? Secondary => Id switch
@@ -57,6 +65,8 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
         "Orbit" => new("PresetRadius", 1, 500),
         "Patrol" => new("PresetPatrolDistance", 1, 500),
         "Chase" => new("PresetDetectionRadius", 1, 500),
+        "SolidCollider" or "DynamicBody" or "OneWayPlatform" => new("PresetColliderHeight", .1, 20000),
+        "MovingPlatformX" or "MovingPlatformY" => new("PresetTravelSeconds", .1, 600),
         _ => null
     };
 
@@ -82,6 +92,9 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
         primary = Value; secondary = 0; invalid = null;
         if (Primary is { } p && !p.TryRead(value, out primary)) { invalid = p.Label; return false; }
         if (Secondary is { } s && !s.TryRead(extra, out secondary)) { invalid = s.Label; return false; }
+        if (Id is "MovingPlatformX" or "MovingPlatformY" && !SceneBox2D.ValidRoute(
+                Id == "MovingPlatformX" ? primary : 0, Id == "MovingPlatformY" ? primary : 0, secondary))
+        { invalid = "PresetTravelLimit"; return false; }
         return true;
     }
 
@@ -96,8 +109,35 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
         if (Kind is "trigger" or "scripttrigger" && (player.Id == entity.Id || box is { Dynamic: true }))
             return "PresetTriggerConflict";
         if (Kind == "decor" && (box is not null || player.Id == entity.Id)) return "PresetConflict";
+        if (Kind == "physics")
+        {
+            // These are additive presets: never replace an existing collider, mask, portal, joint or body settings.
+            if (box is not null) return "PresetColliderExists";
+            if (player.Id == entity.Id) return "PresetPhysicsPlayer";
+            if (SceneDecorBehaviour.Read(entity) is not null) return "PresetPhysicsDecor";
+            if (Id == "OneWayPlatform" && ForgeSceneTransform2D.Read(entity).RotationDegrees % 360 != 0)
+                return "PresetPhysicsOneWayRotation";
+        }
         if (Id is "Orbit" or "Chase" && player.Id is null) return "PresetNeedsPlayer";
         return null;
+    }
+
+    /// <summary>Builds a new collider from validated parameters; all other scene components remain untouched.</summary>
+    internal SceneBox2D CreateCollider(double value, double extra)
+    {
+        if (Kind != "physics" || Primary?.Accepts(value) != true || Secondary?.Accepts(extra) != true)
+            throw new ArgumentOutOfRangeException(nameof(value));
+        return Id switch
+        {
+            "SolidCollider" => new(value, extra),
+            "DynamicBody" => new(value, extra, Dynamic: true),
+            "OneWayPlatform" => new(value, extra, OneWay: true),
+            "MovingPlatformX" when SceneBox2D.ValidRoute(value, 0, extra) =>
+                new(120, 18, TravelX: value, TravelSeconds: extra),
+            "MovingPlatformY" when SceneBox2D.ValidRoute(0, value, extra) =>
+                new(120, 18, TravelY: value, TravelSeconds: extra),
+            _ => throw new ArgumentOutOfRangeException(nameof(value))
+        };
     }
 
     /// <summary>Searches identifiers, titles, categories, descriptions and parameter labels in both supported languages.</summary>
@@ -116,7 +156,11 @@ internal sealed record MechanicParameter(string Label, double Minimum, double Ma
 {
     internal bool TryRead(string? text, out double value) =>
         double.TryParse(text?.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out value) &&
-        double.IsFinite(value) && value >= Minimum && value <= Maximum && (!Integral || value == Math.Truncate(value));
+        Accepts(value);
+
+    /// <summary>Checks already parsed values at the authoring boundary.</summary>
+    internal bool Accepts(double value) => double.IsFinite(value) && value >= Minimum && value <= Maximum &&
+        (!Integral || value == Math.Truncate(value));
 }
 
 /// <summary>Browse implemented presets and adjust their parameters before applying to a selected object.</summary>
@@ -132,10 +176,11 @@ internal sealed class MechanicsWindow : Window
         var grid = new Grid { Margin = new Thickness(16), ColumnDefinitions = new ColumnDefinitions("245,*"), ColumnSpacing = 16,
             RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 12 };
         var left = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*"), RowSpacing = 8 };
-        string[] categoryKeys = ["All", "Gameplay", "Behaviour", "Particles"];
+        string[] categoryKeys = ["All", "Gameplay", "Behaviour", "Physics", "Particles"];
         var categories = new ComboBox { Name = "MechanicCategories", ItemsSource = categoryKeys.Select(x => T("Preset" + x)).ToArray(),
             SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
         var search = new TextBox { Name = "MechanicSearch", PlaceholderText = T("PresetSearch"), MaxLength = 100 };
+        ToolTip.SetTip(search, T("PresetSearchHelp"));
         var count = new TextBlock { Name = "MechanicCount", Opacity = .8 };
         var list = new ListBox { Name = "MechanicList" };
         left.Children.Add(categories); Grid.SetRow(search, 1); left.Children.Add(search);

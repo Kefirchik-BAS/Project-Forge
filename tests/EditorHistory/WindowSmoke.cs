@@ -9768,6 +9768,143 @@ public partial class MainWindow
             throw new Exception("Catalog-configured mechanic did not actually execute");
     }
 
+    /// <summary>Apply safe add-only physics presets through the catalog and run the actual Box2D route/body when available.</summary>
+    private async Task VerifyPhysicsMechanicCatalogAsync(DirectoryInfo root)
+    {
+        foreach (var preset in MechanicPreset.All.Where(p => p.Kind == "physics"))
+        {
+            var defaults = preset.Initial(null, null);
+            var shape = preset.CreateCollider(defaults.Value, defaults.Extra);
+            if (shape.Width <= 0 || shape.Height <= 0 || shape.IsTrigger)
+                throw new Exception("Invalid physics catalog preset: " + preset.Id);
+        }
+        var project = await _projectService.CreateAsync(root.FullName, "Physics mechanics catalog");
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        ForgeSceneEntity Entity(string name, double x, double y, double rotation = 0) =>
+            ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = name, Enabled = true },
+                new ForgeTransform2D(x, y, rotation, 1, 1));
+        var platform = Entity("Платформа", 400, 100);
+        var floor = Entity("Пол", 0, 100);
+        var body = Entity("Ящик", 0, 0);
+        var shelf = Entity("Полка", 800, 100);
+        var rotated = Entity("Поворот", 1000, 100, 30);
+        var trigger = SceneBox2D.Write(Entity("Зона с маской", 1200, 100), new SceneBox2D(60, 30, new string('1', 1024),
+            Layer: 3, CollidesWith: 7, IsTrigger: true, TriggerAction: 5, TriggerAmount: 33));
+        var decoration = new SceneDecorBehaviour("rotate", 30, 0).Write(Entity("Декор", 1400, 100));
+        scene = new ScenePlayer(null, ScenePlayer.DefaultSpeed).Write(scene with
+        { Entities = [platform, floor, body, shelf, rotated, trigger, decoration] });
+        await _projectService.SaveSceneAsync(project, scene);
+        await ShowProjectAsync(project); RefreshHierarchy(platform.Id); ResetHistory(); RefreshHierarchy(platform.Id);
+        T Control<T>(MechanicsWindow window, string name) where T : Control =>
+            window.GetVisualDescendants().OfType<T>().Single(x => x.Name == name);
+        async Task<(Task Task, MechanicsWindow Window)> Open(Guid id, string preset)
+        {
+            RefreshHierarchy(id);
+            var task = ShowMechanicsAsync();
+            for (int i = 0; i < 150; i++)
+            {
+                await Task.Delay(20);
+                if (OwnedWindows.OfType<MechanicsWindow>().FirstOrDefault(w => w.IsVisible) is not { } w) continue;
+                Control<ComboBox>(w, "MechanicCategories").SelectedIndex = 3;
+                await Task.Delay(50);
+                var list = Control<ListBox>(w, "MechanicList");
+                if (list.Items.OfType<MechanicPreset>().Count() != 5) { w.Close(); await task; throw new Exception("Physics category count"); }
+                list.SelectedItem = list.Items.OfType<MechanicPreset>().Single(p => p.Id == preset);
+                await Task.Delay(50);
+                return (task, w);
+            }
+            throw new Exception("Physics catalog did not open");
+        }
+        async Task Apply(Guid entity, string preset, string value, string extra)
+        {
+            var opened = await Open(entity, preset);
+            try
+            {
+                var window = opened.Window;
+                Control<TextBox>(window, "MechanicValue").Text = value;
+                Control<TextBox>(window, "MechanicExtra").Text = extra;
+                await Task.Delay(50);
+                var apply = Control<Button>(window, "MechanicApply");
+                if (!apply.IsEnabled) throw new Exception("Physics preset unexpectedly rejected: " + Control<TextBlock>(window,"MechanicStatus").Text);
+                apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (await Task.WhenAny(opened.Task, Task.Delay(5000)) != opened.Task) throw new Exception("Physics catalog apply timeout");
+            }
+            finally { if (opened.Window.IsVisible) opened.Window.Close(); await opened.Task; }
+        }
+        async Task Reject(Guid entity, string preset, string reason)
+        {
+            var original = _currentScene;
+            var opened = await Open(entity, preset);
+            try
+            {
+                var apply = Control<Button>(opened.Window, "MechanicApply");
+                if (apply.IsEnabled || Control<TextBlock>(opened.Window, "MechanicStatus").Text != EditorLocalization.Get(reason))
+                    throw new Exception("Physics preset availability: " + reason);
+                // Even a synthetic click cannot bypass the authoring guard.
+                apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(50);
+                if (!opened.Window.IsVisible) throw new Exception("Disabled physics preset accepted");
+            }
+            finally { if (opened.Window.IsVisible) opened.Window.Close(); await opened.Task; }
+            if (!ReferenceEquals(original, _currentScene)) throw new Exception("Rejected physics preset changed scene");
+        }
+
+        var before = _currentScene!;
+        var moving = await Open(platform.Id, "MovingPlatformX");
+        try
+        {
+            var dialog = moving.Window;
+            var distance = Control<TextBox>(dialog, "MechanicValue");
+            var seconds = Control<TextBox>(dialog, "MechanicExtra");
+            var apply = Control<Button>(dialog, "MechanicApply");
+            distance.Text = "0"; await Task.Delay(50); if (apply.IsEnabled) throw new Exception("Empty route accepted");
+            distance.Text = "10000"; seconds.Text = "0.1"; await Task.Delay(50); if (apply.IsEnabled) throw new Exception("Too-fast route accepted");
+            distance.Text = "-80"; seconds.Text = "2,5"; await Task.Delay(50);
+            if (!apply.IsEnabled) throw new Exception("Valid signed route rejected");
+            CaptureTestWindow(dialog, "mechanics-physics-platform");
+            apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (await Task.WhenAny(moving.Task, Task.Delay(5000)) != moving.Task) throw new Exception("Moving platform apply timeout");
+        }
+        finally { if (moving.Window.IsVisible) moving.Window.Close(); await moving.Task; }
+        if (SceneBox2D.Read(_currentScene!.Entities.Single(e => e.Id == platform.Id)) is not { Moving: true, TravelX: -80, TravelY: 0, TravelSeconds: 2.5, Width: 120, Height: 18 })
+            throw new Exception("Signed platform authoring");
+        MoveHistory(false);
+        if (!ReferenceEquals(before, _currentScene) || _history.CanUndo) throw new Exception("Physics preset undo");
+        MoveHistory(true);
+        await Reject(platform.Id, "DynamicBody", "PresetColliderExists");
+        await Reject(trigger.Id, "SolidCollider", "PresetColliderExists");
+        await Reject(rotated.Id, "OneWayPlatform", "PresetPhysicsOneWayRotation");
+        await Reject(decoration.Id, "DynamicBody", "PresetPhysicsDecor");
+        await Apply(floor.Id, "SolidCollider", "300", "20");
+        await Apply(body.Id, "DynamicBody", "20", "20");
+        await Apply(shelf.Id, "OneWayPlatform", "150", "6");
+        await Apply(rotated.Id, "MovingPlatformY", "-40", "2");
+        var current = _currentScene!;
+        if (SceneBox2D.Read(current.Entities.Single(e => e.Id == floor.Id)) is not { Width: 300, Height: 20, Dynamic: false, IsTrigger: false } ||
+            SceneBox2D.Read(current.Entities.Single(e => e.Id == body.Id)) is not { Dynamic: true, Width: 20, Height: 20, Gravity: 1 } ||
+            SceneBox2D.Read(current.Entities.Single(e => e.Id == shelf.Id)) is not { OneWay: true, Width: 150, Height: 6 } ||
+            SceneBox2D.Read(current.Entities.Single(e => e.Id == rotated.Id)) is not { TravelX: 0, TravelY: -40, TravelSeconds: 2 } ||
+            SceneBox2D.Read(current.Entities.Single(e => e.Id == trigger.Id)) != SceneBox2D.Read(trigger))
+            throw new Exception("Physics presets did not author expected shapes or protected collider changed");
+        await _projectService.SaveSceneAsync(project, current);
+        var loaded = await _projectService.LoadMainSceneAsync(project);
+        if (loaded.Entities.Any(e => SceneBox2D.Read(e) != SceneBox2D.Read(current.Entities.Single(x => x.Id == e.Id))))
+            throw new Exception("Physics preset save/load mismatch");
+        if (Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D") == "1")
+        {
+            using var world = new EngineRuntimeService(Path.GetDirectoryName(project.ProjectFilePath)!,
+                loaded.Entities.Where(e => e.Id == platform.Id || e.Id == floor.Id || e.Id == body.Id));
+            world.SetPaused(true);
+            for (int i = 0; i < 150; i++) world.Step();
+            double X() => world.CaptureSnapshot().Single(e => e.Id == platform.Id).Transform.PositionX;
+            double Y() => world.CaptureSnapshot().Single(e => e.Id == body.Id).Transform.PositionY;
+            if (Math.Abs(X() - 320) > .1 || Math.Abs(Y() - 80) > 2)
+                throw new Exception($"Preset physics failed at endpoint: platform X={X()}, body Y={Y()}");
+            for (int i = 0; i < 150; i++) world.Step();
+            if (Math.Abs(X() - 400) > .1 || Math.Abs(Y() - 80) > 2)
+                throw new Exception($"Preset physics failed return: platform X={X()}, body Y={Y()}");
+        }
+    }
+
     /// <summary>Exercises authored decoration settings, undo/redo, persistence, prefab and shared runtime.</summary>
     private async Task VerifyDecorBehavioursAsync(DirectoryInfo root)
     {
@@ -9916,6 +10053,7 @@ public partial class MainWindow
         await VerifyTemplateCopiesAsync(root);
         await VerifyCameraExampleAsync(root);
         await VerifyMechanicCatalogAsync(root);
+        await VerifyPhysicsMechanicCatalogAsync(root);
         await VerifyDecorBehavioursAsync(root);
         await VerifyDecorExampleAsync(root);
         await VerifySpriteAuditAsync(root);
