@@ -50,6 +50,13 @@ internal static class MechanicOverview
             Add(title, string.Join(" · ", details), box.IsTrigger ? box.TriggerAction switch
             { 4 => "Damage", 5 => "Heal", _ => null } : player.Id == entity.Id ? playerBodyPreset : MechanicPreset.PhysicsPresetFor(box));
         }
+        if (SceneDistanceJoint2D.Read(entity) is { } joint)
+        {
+            string targetName = scene.Entities.FirstOrDefault(e => e.Id == joint.Target)?.Name ?? joint.Target.ToString("D");
+            string detail = F("PresetOverviewJoint", targetName, joint.Target.ToString("D"), Number(joint.Length));
+            if (joint.Spring) detail += " · " + F("PresetOverviewJointSpring", Number(joint.Hertz), Number(joint.Damping));
+            Add(joint.Spring ? "PresetSpringJoint" : "PresetDistanceJoint", detail, joint.Spring ? "SpringJoint" : "DistanceJoint");
+        }
         if (SceneDecorBehaviour.Read(entity) is { } decor)
         {
             var preset = MechanicPreset.All.Single(p => decor.Mode == "tile_route"

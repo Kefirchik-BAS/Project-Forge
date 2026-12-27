@@ -9857,7 +9857,7 @@ public partial class MainWindow
                 Control<ComboBox>(w, "MechanicCategories").SelectedIndex = 3;
                 await Task.Delay(50);
                 var list = Control<ListBox>(w, "MechanicList");
-                if (list.Items.OfType<MechanicPreset>().Count() != 5) { w.Close(); await task; throw new Exception("Physics category count"); }
+                if (list.Items.OfType<MechanicPreset>().Count() != 7) { w.Close(); await task; throw new Exception("Physics category count"); }
                 list.SelectedItem = list.Items.OfType<MechanicPreset>().Single(p => p.Id == preset);
                 await Task.Delay(50);
                 return (task, w);
@@ -10905,6 +10905,177 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>Author rigid and spring joints from the catalog, with explicit UUID targets and real solver validation.</summary>
+    private async Task VerifyJointMechanicCatalogAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateAsync(root.FullName,"Joint mechanic presets");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        ForgeSceneEntity Entity(string name,double x,double y,SceneBox2D? body=null)
+        {
+            var e=ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id=Guid.NewGuid(),Name=name,Enabled=true },
+                new ForgeTransform2D(x,y,0,1,1));
+            return body.HasValue?SceneBox2D.Write(e,body):e;
+        }
+        var anchor=Entity("Опора",0,0,new SceneBox2D(20,20));
+        var mover=Entity("Груз",0,140,new SceneBox2D(20,20,Dynamic:true));
+        var springBody=Entity("Груз",300,140,new SceneBox2D(20,20,Dynamic:true));
+        var springAnchor=Entity("Опора",300,0,new SceneBox2D(20,20));
+        var empty=Entity("Без тела",-200,0);
+        var sensor=Entity("Зона",-300,0,new SceneBox2D(20,20,IsTrigger:true));
+        scene=scene with { Entities=[anchor,mover,springBody,springAnchor,empty,sensor] };
+        var distance=MechanicPreset.All.Single(p=>p.Id=="DistanceJoint");
+        var spring=MechanicPreset.All.Single(p=>p.Id=="SpringJoint");
+        if(distance.Unavailable(scene,empty,false,false)!="PresetJointBodyRequired"||
+            distance.Unavailable(scene,sensor,false,false)!="PresetJointBodyRequired"||
+            distance.Unavailable(scene with { Entities=[anchor,springAnchor] },anchor,false,false)!="JointNoTargets"||
+            spring.Unavailable(scene,anchor,true,false)!="PresetLocked"||
+            spring.Unavailable(scene,anchor,false,true)!="PresetSelectSingle")throw new Exception("Joint availability guards");
+        await _projectService.SaveSceneAsync(project,scene);
+        await ShowProjectAsync(project); RefreshHierarchy(anchor.Id); ResetHistory(); RefreshHierarchy(anchor.Id);
+        ForgeSceneEntity Current(Guid id)=>_currentScene!.Entities.Single(e=>e.Id==id);
+        static T Control<T>(Window w,string name) where T:Control=>w.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static async Task Until(Func<bool> done,string error)
+        {for(int i=0;i<150;i++){if(done())return;await Task.Delay(20);}throw new Exception(error);}
+        async Task Configure(Guid source, Guid target, MechanicPreset preset, bool cancel=false,bool existing=false,bool change=true,bool overview=false)
+        {
+            RefreshHierarchy(source);var before=_currentScene;
+            var task=ShowMechanicsAsync();
+            await Until(()=>OwnedWindows.OfType<MechanicsWindow>().Any(w=>w.IsVisible),"Joint catalog missing");
+            var catalog=OwnedWindows.OfType<MechanicsWindow>().Single(w=>w.IsVisible);
+            DistanceJointWindow? window=null;MechanicOverviewWindow? assigned=null;
+            try
+            {
+                var list=Control<ListBox>(catalog,"MechanicList");
+                if(overview)
+                {
+                    Click(Control<Button>(catalog,"MechanicOverview"));
+                    await Until(()=>catalog.OwnedWindows.OfType<MechanicOverviewWindow>().Any(w=>w.IsVisible &&
+                        w.GetVisualDescendants().OfType<Button>().Any(b=>b.Name=="MechanicOverviewNavigate"&&Equals(b.Tag,preset.Id))),
+                        "Assigned joint navigation missing");
+                    assigned=catalog.OwnedWindows.OfType<MechanicOverviewWindow>().Single(w=>w.IsVisible);
+                    Click(assigned.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="MechanicOverviewNavigate"&&Equals(b.Tag,preset.Id)));
+                }
+                else
+                {
+                    Control<ComboBox>(catalog,"MechanicCategories").SelectedIndex=3;
+                    Control<TextBox>(catalog,"MechanicSearch").Text=preset.Id;
+                }
+                await Until(()=>(list.SelectedItem as MechanicPreset)?.Id==preset.Id,"Joint preset not selected");
+                var open=Control<Button>(catalog,"MechanicApply");
+                if(!open.IsEnabled||!Equals(open.Content,EditorLocalization.Get("PresetConfigureJoint")))throw new Exception("Joint preset cannot open");
+                Click(open);
+                await Until(()=>OwnedWindows.OfType<DistanceJointWindow>().Any(w=>w.IsVisible &&
+                    w.GetVisualDescendants().OfType<ComboBox>().Any(b=>b.Name=="JointTarget")),"Joint editor missing");
+                window=OwnedWindows.OfType<DistanceJointWindow>().Single(w=>w.IsVisible);
+                var targets=Control<ComboBox>(window,"JointTarget");
+                var apply=Control<Button>(window,"JointApply");
+                var type=Control<CheckBox>(window,"JointSpring");
+                bool isSpring=preset.Id=="SpringJoint";
+                if(type.IsEnabled||type.IsChecked!=isSpring||Control<Button>(window,"JointRemove").IsVisible)
+                    throw new Exception("Preset changed kind or exposed removal");
+                string targetPrefix=target.ToString("N")[..8];
+                if(existing)
+                {
+                    if(targets.SelectedItem?.ToString()?.Contains(targetPrefix)!=true)throw new Exception("Existing joint target lost");
+                    var old=SceneDistanceJoint2D.Read(Current(source))!.Value;
+                    if(double.Parse(Control<TextBox>(window,"JointAnchorX").Text!,CultureInfo.InvariantCulture)!=old.AnchorX||
+                        double.Parse(Control<TextBox>(window,"JointLength").Text!,CultureInfo.InvariantCulture)!=old.Length)
+                        throw new Exception("Existing joint precision lost");
+                }
+                else
+                {
+                    if(targets.SelectedItem is not null||apply.IsEnabled)throw new Exception("Joint target was chosen implicitly");
+                    Click(apply);if(!window.IsVisible)throw new Exception("No-target joint applied");
+                    targets.SelectedItem=targets.Items.Cast<object>().Single(x=>x.ToString()!.Contains(targetPrefix));
+                    await Until(()=>apply.IsEnabled,"Target choice did not enable apply");
+                    if(targets.Items.Cast<object>().Any(x=>x.ToString()!.Contains(sensor.Id.ToString("N")[..8])||
+                        x.ToString()!.Contains(empty.Id.ToString("N")[..8])||x.ToString()!.Contains(source.ToString("N")[..8])))
+                        throw new Exception("Incompatible target exposed");
+                }
+                if(change)
+                {
+                    Control<TextBox>(window,"JointLength").Text="0"; Click(apply);
+                    if(!window.IsVisible||!ReferenceEquals(before,_currentScene))throw new Exception("Invalid joint length applied");
+                    Control<TextBox>(window,"JointAnchorX").Text="0.123456789";
+                    Control<TextBox>(window,"JointLength").Text=isSpring?(existing?"115.23456789":"120.23456789"):"110.123456789";
+                    if(isSpring)
+                    {
+                        Control<TextBox>(window,"JointHertz").Text="2.5";
+                        Control<TextBox>(window,"JointDamping").Text="0.55";
+                    }
+                    else if(window.GetVisualDescendants().OfType<TextBox>().Any(b=>b.Name=="JointHertz"||b.Name=="JointDamping"))
+                        throw new Exception("Rigid preset exposed dormant spring values");
+                    Control<CheckBox>(window,"JointCollide").IsChecked=true;
+                }
+                if(cancel)Click(Control<Button>(window,"JointCancel"));
+                else
+                {
+                    await Until(()=>!window.GetVisualDescendants().OfType<TextBlock>().Any(x=>x.Text==EditorLocalization.Get("JointInvalid")),
+                        "Corrected joint draft retained stale validation feedback");
+                    await Task.Delay(60);
+                    CaptureTestWindow(window,isSpring?"mechanics-joint-spring":"mechanics-joint-rigid");
+                    // Even a synthetic change to the disabled checkbox cannot convert the preset type.
+                    type.IsChecked=!isSpring;
+                    Click(apply);
+                }
+                await Until(()=>task.IsCompleted,"Joint catalog edit did not finish");
+                await task;
+                if((cancel||!change)&&!ReferenceEquals(before,_currentScene))throw new Exception("Cancelled/unchanged joint modified scene");
+            }
+            finally
+            {
+                if(window?.IsVisible==true)window.Close(null);
+                if(assigned?.IsVisible==true)assigned.Close();
+                if(catalog.IsVisible)catalog.Close();
+                await task;
+            }
+        }
+        await Configure(anchor.Id,mover.Id,distance,cancel:true);
+        if(SceneDistanceJoint2D.Read(Current(anchor.Id)).HasValue||_history.CanUndo)throw new Exception("Cancelled joint added");
+        await Configure(anchor.Id,mover.Id,distance);
+        var rigid=SceneDistanceJoint2D.Read(Current(anchor.Id))!.Value;
+        if(rigid.Target!=mover.Id||rigid.Spring||rigid.AnchorX!=.123456789||rigid.Length!=110.123456789||rigid.Hertz!=4||rigid.Damping!=.7||
+            SceneBox2D.Read(Current(anchor.Id))!=SceneBox2D.Read(anchor))throw new Exception("Rigid joint preset fields");
+        MoveHistory(false);if(SceneDistanceJoint2D.Read(Current(anchor.Id)).HasValue||_history.CanUndo)throw new Exception("Joint preset undo");
+        MoveHistory(true);if(SceneDistanceJoint2D.Read(Current(anchor.Id))!=rigid)throw new Exception("Joint preset redo");
+        await Configure(anchor.Id,mover.Id,distance,existing:true,change:false,overview:true);
+        if(spring.Unavailable(_currentScene,Current(anchor.Id),false,false)!="PresetJointKindConflict"||
+            MechanicPreset.All.Single(p=>p.Id=="Damage").Unavailable(_currentScene,Current(anchor.Id),false,false)!="PresetJointProtectedBody")
+            throw new Exception("Joint kind or outgoing body not protected");
+        await Configure(springBody.Id,springAnchor.Id,spring);
+        var firstSpring=SceneDistanceJoint2D.Read(Current(springBody.Id))!.Value;
+        if(firstSpring.Target!=springAnchor.Id||!firstSpring.Spring||firstSpring.Hertz!=2.5||firstSpring.Damping!=.55||
+            !firstSpring.CollideConnected||firstSpring.Length!=120.23456789||
+            MechanicPreset.All.Single(p=>p.Id=="Damage").Unavailable(_currentScene,Current(springAnchor.Id),false,false)!="PresetJointProtectedBody")
+            throw new Exception("Spring preset or incoming body guard");
+        await Configure(springBody.Id,springAnchor.Id,spring,existing:true,overview:true);
+        var tuned=SceneDistanceJoint2D.Read(Current(springBody.Id))!.Value;
+        if(tuned!=(firstSpring with { Length=115.23456789 }))throw new Exception("Spring tuning reset other fields");
+        MoveHistory(false);if(SceneDistanceJoint2D.Read(Current(springBody.Id))!=firstSpring)throw new Exception("Spring tuning undo");
+        MoveHistory(true);if(SceneDistanceJoint2D.Read(Current(springBody.Id))!=tuned)throw new Exception("Spring tuning redo");
+        await _projectService.SaveSceneAsync(project,_currentScene!);
+        var loaded=await _projectService.LoadMainSceneAsync(project);
+        if(SceneDistanceJoint2D.Read(loaded.Entities.Single(e=>e.Id==anchor.Id))!=rigid||
+            SceneDistanceJoint2D.Read(loaded.Entities.Single(e=>e.Id==springBody.Id))!=tuned)throw new Exception("Joint preset save/load");
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        if(Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D")!="1")
+        {
+            try { using var unsupported=EngineRuntimeService.StartScene(directory,loaded.Entities,null,100,"WASD");
+                throw new Exception("Joint catalog started without Box2D"); }
+            catch(NotSupportedException) { }
+            return;
+        }
+        using var world=EngineRuntimeService.StartScene(directory,loaded.Entities,null,100,"WASD");
+        if(!world.TryReadDistanceJoint(anchor.Id,out var rest,out _)||Math.Abs(rest-rigid.Length)>.01||
+            !world.TryReadDistanceJoint(springBody.Id,out var springRest,out var initial)||Math.Abs(springRest-tuned.Length)>.01)
+            throw new Exception("Native joint preset registration");
+        world.SetPaused(true);for(int i=0;i<120;i++)world.Step();
+        if(!world.TryReadDistanceJoint(anchor.Id,out _,out var actual)||Math.Abs(actual-rigid.Length)>3||
+            !world.TryReadDistanceJoint(springBody.Id,out _,out var relaxed)||!double.IsFinite(relaxed)||Math.Abs(relaxed-initial)<1)
+            throw new Exception("Native joint preset simulation");
+    }
+
     /// <summary>Filter actual modal choices by compatibility without losing a hidden draft, changing the scene or writing preferences.</summary>
     private async Task VerifyMechanicCompatibilityFilterAsync(DirectoryInfo root)
     {
@@ -10954,7 +11125,7 @@ public partial class MainWindow
             confirmation.IsChecked=false;checkbox.IsChecked=true;
             string[] expected=["DynamicBody","ConeLight","Fire","Smoke","Sparks","Magic"];
             await Until(()=>Ids().SequenceEqual(expected),"Wrong compatible subset for custom body and cone light");
-            if(hint.IsVisible||Control<TextBlock>(catalog,"MechanicCount").Text!=EditorLocalization.Format("PresetCount",6,30)||
+            if(hint.IsVisible||Control<TextBlock>(catalog,"MechanicCount").Text!=EditorLocalization.Format("PresetCount",6,MechanicPreset.All.Length)||
                 !ReferenceEquals(before,_currentScene)||_history.CanUndo)throw new Exception("Filtered count or authored state incorrect");
             category.SelectedIndex=3;
             await Until(()=>Ids().SequenceEqual(new[]{"DynamicBody"}),"Compatibility category intersection");
@@ -10964,7 +11135,7 @@ public partial class MainWindow
             await Task.Delay(50); // Capture the rendered list and both dimension fields rather than the transitional frame.
             CaptureTestWindow(catalog,"mechanics-compatible-filter");
             value.Text="65"; checkbox.IsChecked=false;
-            await Until(()=>Ids().Length==5,"Compatibility filter did not reveal other physical choices");
+            await Until(()=>Ids().Length==7,"Compatibility filter did not reveal other physical choices");
             if(value.Text!="65"||(list.SelectedItem as MechanicPreset)?.Id!="DynamicBody")throw new Exception("Compatible draft lost when revealing list");
             checkbox.IsChecked=true;
             await Until(()=>Ids().SequenceEqual(new[]{"DynamicBody"}),"Compatibility filter did not reapply");
@@ -11001,7 +11172,7 @@ public partial class MainWindow
                 var box=Control<CheckBox>(window,"MechanicCompatibleOnly");
                 if(box.IsEnabled)throw new Exception("Compatibility filtering enabled for missing/locked/group selection");
                 box.IsChecked=true;
-                if(box.IsChecked==true||Control<ListBox>(window,"MechanicList").Items.OfType<MechanicPreset>().Count()!=30)
+                if(box.IsChecked==true||Control<ListBox>(window,"MechanicList").Items.OfType<MechanicPreset>().Count()!=MechanicPreset.All.Length)
                     throw new Exception("Disabled filter hid the browse-only catalog");
             }
             finally { if(window.IsVisible)window.Close();await open; }
@@ -11297,6 +11468,7 @@ public partial class MainWindow
         await VerifyMechanicOverviewAsync(root);
         await VerifyMechanicCompatibilityFilterAsync(root);
         await VerifyMechanicParticleEditingAsync(root);
+        await VerifyJointMechanicCatalogAsync(root);
         await VerifyDecorBehavioursAsync(root);
         await VerifyDecorExampleAsync(root);
         await VerifySpriteAuditAsync(root);
