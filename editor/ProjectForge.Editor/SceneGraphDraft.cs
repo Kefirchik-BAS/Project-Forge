@@ -13,7 +13,7 @@ internal sealed class SceneGraphDraft
         GraphNodeTypes.BranchIntGe, GraphNodeTypes.BranchIntGt, GraphNodeTypes.BranchIntLe, GraphNodeTypes.BranchIntLt,
         GraphNodeTypes.BranchIntEq, GraphNodeTypes.BranchIntNe, GraphNodeTypes.BranchRay2D, GraphNodeTypes.BranchRay3D, GraphNodeTypes.BranchLastContact3D, GraphNodeTypes.BranchPersistentContact3D, GraphNodeTypes.BranchSensorContact3D, GraphNodeTypes.BranchGround3D, GraphNodeTypes.BranchSphere3D, GraphNodeTypes.ReadSphereCount3D, GraphNodeTypes.BranchArea2D, GraphNodeTypes.BranchJointLength2D, GraphNodeTypes.BranchBodySpeed2D, GraphNodeTypes.BranchLinearSpeed3D, GraphNodeTypes.BranchAngularSpeed3D, GraphNodeTypes.ReadLinearSpeed3D, GraphNodeTypes.ReadAngularSpeed3D, GraphNodeTypes.BreakJoint2D, GraphNodeTypes.CreateJoint2D, GraphNodeTypes.End,
         GraphNodeTypes.ChangeHealth, GraphNodeTypes.PlayerSpeed, GraphNodeTypes.ApplyImpulse2D, GraphNodeTypes.SetVelocity2D, GraphNodeTypes.SetAngularVelocity2D, GraphNodeTypes.ApplyAngularImpulse2D, GraphNodeTypes.ReadGameInt, GraphNodeTypes.Win, GraphNodeTypes.Lose, GraphNodeTypes.TriggerExit, GraphNodeTypes.Timer, GraphNodeTypes.ChangeScene, GraphNodeTypes.KeyDown, GraphNodeTypes.KeyUp, GraphNodeTypes.SetVisible, GraphNodeTypes.SetOpacity, GraphNodeTypes.SetMirror, GraphNodeTypes.SetTint, GraphNodeTypes.SetColor3D, GraphNodeTypes.SetVisible3D, GraphNodeTypes.SetVelocity3D, GraphNodeTypes.SetAngularVelocity3D, GraphNodeTypes.ApplyImpulse3D, GraphNodeTypes.ApplyAngularImpulse3D, GraphNodeTypes.ParticleBurst, GraphNodeTypes.SetLightIntensity, GraphNodeTypes.SetLightCone, GraphNodeTypes.SetLightRadius, GraphNodeTypes.SetLightColor, GraphNodeTypes.SetLightTint, GraphNodeTypes.SetAmbientLight, GraphNodeTypes.SetPosition2D, GraphNodeTypes.SetRotation2D, GraphNodeTypes.Translate2D, GraphNodeTypes.Rotate2D, GraphNodeTypes.SetScale2D, GraphNodeTypes.ReadTransform2D, GraphNodeTypes.ReadPosition3D, GraphNodeTypes.ReadPose3D, GraphNodeTypes.SetPosition3D, GraphNodeTypes.Translate3D, GraphNodeTypes.SetScale3D, GraphNodeTypes.SetRotation3D, GraphNodeTypes.Rotate3D, GraphNodeTypes.UiClick, GraphNodeTypes.SetHudVisible, GraphNodeTypes.StoreSessionInt, GraphNodeTypes.LoadSessionInt, GraphNodeTypes.PlayAudio, GraphNodeTypes.PlayMaterialAudio, GraphNodeTypes.StopAudio, GraphNodeTypes.SetAudioVolume,
-        GraphNodeTypes.FollowCamera, GraphNodeTypes.ZoomCamera, GraphNodeTypes.ResetCamera, GraphNodeTypes.ControlAnimation, GraphNodeTypes.SelectAnimation, GraphNodeTypes.BranchAnimationClip, GraphNodeTypes.ContactEnter, GraphNodeTypes.ContactExit, GraphNodeTypes.ContactEnter3D, GraphNodeTypes.ContactExit3D, GraphNodeTypes.SensorEnter3D, GraphNodeTypes.SensorExit3D, GraphNodeTypes.SensorEnter, GraphNodeTypes.SensorExit
+        GraphNodeTypes.FollowCamera, GraphNodeTypes.ZoomCamera, GraphNodeTypes.ResetCamera, GraphNodeTypes.ControlAnimation, GraphNodeTypes.SelectAnimation, GraphNodeTypes.BranchAnimationClip, GraphNodeTypes.ReadAnimationState, GraphNodeTypes.ContactEnter, GraphNodeTypes.ContactExit, GraphNodeTypes.ContactEnter3D, GraphNodeTypes.ContactExit3D, GraphNodeTypes.SensorEnter3D, GraphNodeTypes.SensorExit3D, GraphNodeTypes.SensorEnter, GraphNodeTypes.SensorExit
     ];
     private readonly HashSet<Guid> _triggers;
     private readonly HashSet<Guid> _sceneTargets;
@@ -229,6 +229,16 @@ internal sealed class SceneGraphDraft
             properties["entity_id"]=JsonSerializer.SerializeToElement(entity);
             properties["variable_id"]=JsonSerializer.SerializeToElement(variables[0].Id);
             properties["source"]=JsonSerializer.SerializeToElement("position_x");
+        }
+        else if (type == GraphNodeTypes.ReadAnimationState)
+        {
+            var entity=_sceneAnimations.Order().FirstOrDefault();
+            if(entity==Guid.Empty) throw new InvalidOperationException(EditorLocalization.Get("GraphAnimationReadInvalid"));
+            if(variables.Length==0)
+                variables=[new GraphVariable { Id=Guid.NewGuid(),Name=EditorLocalization.Get("GraphCounter"),DataType="Int32",DefaultValue=JsonSerializer.SerializeToElement(0) }];
+            properties["entity_id"]=JsonSerializer.SerializeToElement(entity);
+            properties["variable_id"]=JsonSerializer.SerializeToElement(variables[0].Id);
+            properties["source"]=JsonSerializer.SerializeToElement("frame");
         }
         else if (type == GraphNodeTypes.ReadGameInt)
         {
@@ -571,6 +581,16 @@ internal sealed class SceneGraphDraft
                 otherEntity is not Guid destination || !Document.Variables.Any(v=>v.Id==destination) ||
                 !GraphNodeTypes.IsTransformReadSource(text))
                 throw new InvalidOperationException(EditorLocalization.Get("GraphPoseReadInvalid"));
+            properties["entity_id"]=JsonSerializer.SerializeToElement(entity);
+            properties["variable_id"]=JsonSerializer.SerializeToElement(destination);
+            properties["source"]=JsonSerializer.SerializeToElement(text);
+        }
+        else if (node.NodeTypeId == GraphNodeTypes.ReadAnimationState)
+        {
+            if(reference is not Guid entity || !_sceneAnimations.Contains(entity) ||
+                otherEntity is not Guid destination || !Document.Variables.Any(v=>v.Id==destination) ||
+                !GraphNodeTypes.IsAnimationReadSource(text))
+                throw new InvalidOperationException(EditorLocalization.Get("GraphAnimationReadInvalid"));
             properties["entity_id"]=JsonSerializer.SerializeToElement(entity);
             properties["variable_id"]=JsonSerializer.SerializeToElement(destination);
             properties["source"]=JsonSerializer.SerializeToElement(text);
