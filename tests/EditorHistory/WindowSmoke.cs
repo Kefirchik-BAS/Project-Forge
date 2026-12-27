@@ -2727,7 +2727,7 @@ public partial class MainWindow
         Guid insideA = Variable("ScriptInteractionNear", first.Id), insideB = Variable("ScriptInteractionNear", second.Id);
         Guid countA = Variable("ScriptInteractionCount", first.Id), countB = Variable("ScriptInteractionCount", second.Id);
         using var world = EngineRuntimeService.StartScene(Path.GetDirectoryName(project.ProjectFilePath)!, scene.Entities,
-            actor.Id, 60, SceneMovementKeys.Default, graph: graph.Compiled);
+            actor, 60, SceneMovementKeys.Default, graph: graph.Compiled);
         world.SetPaused(true); world.SetPreviewFocus(true);
         int Read(Guid id) => world.InspectLogic()!.Variables.Single(v => v.Id == id).Value;
         void Move(int ticks) { world.SetMovementKey(3, true); for (int i = 0; i < ticks; i++) world.Step(); world.SetMovementKey(3, false); }
