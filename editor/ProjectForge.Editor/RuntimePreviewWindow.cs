@@ -261,6 +261,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         _authoredHud.ReadImage = GetBitmap;
         _authoredHud.ReadValue = binding => _metrics.Read(binding.Source) ?? _runtimeService.ReadHudValue(binding);
         _authoredHud.IsElementVisible = id => _runtimeService.IsHudVisible(id);
+        _authoredHud.IsButtonEnabled = id => _runtimeService.IsHudButtonEnabled(id);
         _authoredHud.Activated = id => { if (!(_gameMode && _paused)) _runtimeService.QueueHudClick(id); };
         _viewportGrid.Children.Add(_authoredHud);
         _viewportGrid.Children.Add(_inspection);

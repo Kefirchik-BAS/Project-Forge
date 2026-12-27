@@ -6,9 +6,20 @@ internal sealed partial class EngineRuntimeService
 {
     internal HudDocument Hud { get; private set; } = HudDocument.Empty;
     private readonly HashSet<Guid> _hiddenHud = new();
+    private readonly HashSet<Guid> _disabledHudButtons = new();
 
     /// <summary>Queries world-local UI visibility without changing authored scene data.</summary>
     internal bool IsHudVisible(Guid id) => !_hiddenHud.Contains(id);
+
+    /// <summary>Button availability is independent of visibility, caption and authored data.</summary>
+    internal bool IsHudButtonEnabled(Guid id) => !_disabledHudButtons.Contains(id);
+
+    /// <summary>Changes the live input gate without changing the existing graph event or HUD document.</summary>
+    private void SetHudButtonEnabled(Guid id, bool enabled)
+    {
+        if (enabled) _disabledHudButtons.Remove(id);
+        else if (Hud.Buttons.Any(button => button.Id == id)) _disabledHudButtons.Add(id);
+    }
 
     /// <summary>Commits a validated visibility command for an element in the current HUD.</summary>
     private void SetHudVisible(Guid id, bool visible)
@@ -64,6 +75,7 @@ internal sealed partial class EngineRuntimeService
         var next = document ?? HudDocument.Empty;
         HudLayout.Validate(next);
         _hiddenHud.Clear();
+        _disabledHudButtons.Clear();
         Hud = next with { Texts = next.Texts.ToArray(), Buttons = next.Buttons.ToArray(), Meters = next.Meters.ToArray(), Images = next.Images.ToArray() };
     }
 }

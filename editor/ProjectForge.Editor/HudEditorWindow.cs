@@ -517,7 +517,7 @@ public partial class MainWindow
                 SceneHud.ValidateBindings(next, source?.Document);
                 var elements = SceneHud.Elements(next).Select(element => element.Id).ToHashSet();
                 if (source?.Document.Nodes?.Any(n => n is not null &&
-                    (((n.NodeTypeId is GraphNodeTypes.UiClick or GraphNodeTypes.SetHudButtonText) && SceneGraphDraft.ReadId(n, "button_id") is Guid button && !result.Buttons.Any(b => b.Id == button)) ||
+                    (((n.NodeTypeId is GraphNodeTypes.UiClick or GraphNodeTypes.SetHudButtonText or GraphNodeTypes.SetHudButtonEnabled) && SceneGraphDraft.ReadId(n, "button_id") is Guid button && !result.Buttons.Any(b => b.Id == button)) ||
                      (n.NodeTypeId == GraphNodeTypes.SetHudVisible && SceneGraphDraft.ReadId(n, "element_id") is Guid element && !elements.Contains(element)) ||
                      (n.NodeTypeId == GraphNodeTypes.SetHudText && SceneGraphDraft.ReadId(n, "element_id") is Guid caption && !result.Texts.Any(t => t.Id == caption && t.Binding is null)))) == true)
                 { SetStatus(EditorLocalization.Get("HudElementInUse")); return; }
