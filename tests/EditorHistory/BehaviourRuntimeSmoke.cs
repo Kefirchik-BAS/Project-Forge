@@ -934,8 +934,13 @@ internal static class BehaviourRuntimeSmoke
         for(int i=0;i<GraphSessionState.MaxKeys-2;i++)if(!view.TryWriteSessionInt("key_"+i,i))throw new Exception("Session capacity too small");
         if(view.TryWriteSessionInt("overflow",1)||!view.TryWriteSessionInt("Кристалл",99)||first.Session.Count!=GraphSessionState.MaxKeys)
             throw new Exception("Session quota or existing update");
-        var foreign=Task.Run(()=>view.TryWriteSessionInt("Кристалл",1)||view.TryReadSessionInt("Кристалл",out _)).GetAwaiter().GetResult();
-        if(foreign||first.Session.Read("Кристалл")!=99)throw new Exception("Cross-thread shared state access");
+        // The portable test itself can run on a pool thread; a synchronously waited Task may execute inline.
+        // A dedicated Thread proves the SDK is called from a genuinely foreign simulation thread.
+        bool foreignWrite=false,foreignRead=false;int foreignValue=-1;
+        var foreign=new Thread(()=>{foreignWrite=view.TryWriteSessionInt("Кристалл",1);foreignRead=view.TryReadSessionInt("Кристалл",out foreignValue);});
+        foreign.Start();foreign.Join();
+        if(foreignWrite||foreignRead||foreignValue!=0||first.Session.Read("Кристалл")!=99)
+            throw new Exception("Cross-thread shared state access");
         runtime.Dispose();
         if(view.TryWriteSessionInt("Кристалл",1)||view.TryReadSessionInt("Кристалл",out var stale)||stale!=0||!otherView.TryWriteSessionInt("Кристалл",11))
             throw new Exception("Disposed or separate world session routing");
