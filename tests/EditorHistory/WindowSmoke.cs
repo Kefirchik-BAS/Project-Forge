@@ -5705,6 +5705,18 @@ public partial class MainWindow
         var package=GraphFunctionPackage.Capture(source.Document,f.Id);
         if(package.Functions.Length!=2||package.Nodes.Length!=7||package.Notes[gAdd]!="Сохранить пояснение")
             throw new Exception("Portable closure dependencies or notes");
+        var tested=package.RunTest(new Dictionary<Guid,int>{{fIn,5}});
+        if(tested.FunctionCalls.Length!=2||tested.FunctionCalls[0].Outputs.Single().Value!=12||
+            package.RunTest(new Dictionary<Guid,int>()).FunctionCalls[0].Outputs.Single().Value!=2||tested.Commands.Length!=0)
+            throw new Exception("Isolated portable function test");
+        try{package.RunTest(new Dictionary<Guid,int>{{Guid.NewGuid(),1}});throw new Exception("Unknown test input accepted");}
+        catch(InvalidDataException){}
+        var divide=package with {Nodes=package.Nodes.Select(n=>n.Id==gAdd?n with {NodeTypeId=GraphNodeTypes.DivideInt,
+            Ports=GraphNodeTypes.Ports(GraphNodeTypes.DivideInt)}:n).ToArray()};
+        try{divide.RunTest(new Dictionary<Guid,int>());throw new Exception("Isolated test swallowed divide-by-zero");}
+        catch(GraphDiagnosticException error) when(error.Code=="GRAPH_DIVIDE_ZERO"){}
+        if(divide.RunTest(new Dictionary<Guid,int>{{fIn,1}}).FunctionCalls[0].Outputs.Single().Value!=2)
+            throw new Exception("Isolated test did not reset after fault");
         try{GraphFunctionPackage.Capture(source.Document,external.Id);throw new Exception("Global state copied");}
         catch(GraphDiagnosticException error) when(error.Code=="GRAPH_REFERENCE"){}
         var saved=await ProjectService.SaveSceneGraphAsync(project,sourceScene,source.Document,null);
@@ -5747,9 +5759,26 @@ public partial class MainWindow
             var options=Find<ComboBox>(library,"GraphFunctionLibraryPicker");
             if(options.Items.Count!=3)throw new Exception("Saved scene function catalog");
             options.SelectedIndex=2;await Task.Delay(60);
-            if(Find<Button>(library,"GraphFunctionLibraryImport").IsEnabled)throw new Exception("External dependency offered for import");
+            if(Find<Button>(library,"GraphFunctionLibraryImport").IsEnabled||Find<Button>(library,"GraphFunctionLibraryTest").IsEnabled)
+                throw new Exception("External dependency offered for import or isolated execution");
             options.SelectedIndex=0;await Task.Delay(60);
             if(!Find<Button>(library,"GraphFunctionLibraryImport").IsEnabled)throw new Exception("Portable function not offered");
+            Find<Button>(library,"GraphFunctionLibraryTest").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
+            var tester=library.OwnedWindows.Single(w=>w.Name=="GraphFunctionTestDialog"&&w.IsVisible);
+            try
+            {
+                var field=Find<TextBox>(tester,"GraphFunctionTestInput0");
+                var report=Find<TextBlock>(tester,"GraphFunctionTestReport");
+                if(field.Text!="0"||report.Text!=EditorLocalization.Get("GraphFunctionTestReady"))throw new Exception("Isolated test executed automatically");
+                field.Text="2147483648";Find<Button>(tester,"GraphFunctionTestRun").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if(report.Text!=EditorLocalization.Format("GraphFunctionTestInvalid",package.Root.Inputs.Single().Name))throw new Exception("Invalid Int32 accepted");
+                field.Text="5";Find<Button>(tester,"GraphFunctionTestRun").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if(!(report.Text??"").Contains("Итог = 12"))throw new Exception("Nested function tester result");
+                field.Text="2";if(report.Text!=EditorLocalization.Get("GraphFunctionTestReady"))throw new Exception("Stale test result");
+                Find<Button>(tester,"GraphFunctionTestRun").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if(!(report.Text??"").Contains("Итог = 6"))throw new Exception("Repeated isolated function test");
+            }
+            finally{tester.Close();}
             Find<Button>(library,"GraphFunctionLibraryImport").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(150);
             if(library.IsVisible||Find<TextBox>(dialog,"GraphFunctionName").Text!=f.Name)throw new Exception("Library imported entry selection");
             dialog.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==EditorLocalization.Get("SaveNow"))
@@ -5819,6 +5848,17 @@ public partial class MainWindow
             Find<Button>(library,"GraphFunctionLibraryImport").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(150);
             if(Find<TextBox>(dialog,"GraphFunctionName").Text!=EditorLocalization.Get("GraphRecipeWrap"))
                 throw new Exception("Starter imported entry");
+            Find<Button>(dialog,"GraphFunctionTest").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
+            var tester=dialog.OwnedWindows.Single(w=>w.Name=="GraphFunctionTestDialog"&&w.IsVisible);
+            try
+            {
+                Find<TextBox>(tester,"GraphFunctionTestInput0").Text="-1";
+                Find<TextBox>(tester,"GraphFunctionTestInput1").Text="4";
+                Find<Button>(tester,"GraphFunctionTestRun").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if(!(Find<TextBlock>(tester,"GraphFunctionTestReport").Text??"").Contains(EditorLocalization.Get("GraphRecipeResult")+" = 3"))
+                    throw new Exception("Built-in function entry tester");
+            }
+            finally{tester.Close();}
             dialog.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==EditorLocalization.Get("SaveNow"))
                 .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if(await Task.WhenAny(opened,Task.Delay(5000))!=opened||!await opened)throw new Exception("Starter save");
@@ -5833,6 +5873,81 @@ public partial class MainWindow
         var f=saved.LocalFunctions().Single();
         if(f.Name!=EditorLocalization.Get("GraphRecipeWrap")||f.Inputs.Length!=2||f.Outputs.Length!=1||
            string.IsNullOrEmpty(saved.NodeNote(f.EntryNodeId)))throw new Exception("Starter source or notes lost");
+    }
+
+    /// <summary>Real F5 debugger shows copied arguments/results and keeps historical invocations immutable.</summary>
+    private async Task VerifyGraphFunctionTraceAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Graph function trace");
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        var directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+        var draft = SceneGraphDraft.Create("Function trace", []);
+        Guid count = draft.AddVariable("Counter", 0);
+        Guid entry = draft.AddFunction("Добавить единицу", 40, 450, 900);
+        var function = draft.LocalFunctions().Single();
+        Guid input = draft.AddFunctionParameter(function.Id, false, "Число", 0);
+        Guid output = draft.AddFunctionParameter(function.Id, true, "Итог", 1);
+        Guid exit = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.ReturnFunction).Id;
+        Guid add = draft.AddNode(GraphNodeTypes.AddInt, 350, 450);
+        draft.Connect(entry, "out", add); draft.Connect(add, "out", exit);
+        draft.SetProperties(add, "", output, 0, operandVariable: input);
+        Guid timer = draft.AddNode(GraphNodeTypes.Timer, 40, 250);
+        draft.SetProperties(timer, "", null, 1, repeat: true);
+        Guid call = draft.AddNode(GraphNodeTypes.CallFunction, 350, 250);
+        Guid end = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.End).Id;
+        draft.Connect(timer, "out", call); draft.Connect(call, "out", end);
+        draft.SetFunctionCall(call, function.Id, new Dictionary<Guid, JsonElement>{{input, JsonSerializer.SerializeToElement(count)}},
+            new Dictionary<Guid, Guid>{{output,count}});
+        var graph = await ProjectService.SaveSceneGraphAsync(project, scene, draft.Document, null);
+        using var world = EngineRuntimeService.StartScene(directory, scene.Entities, null, 1, SceneMovementKeys.Default, graph: graph.Compiled);
+        world.SetPaused(true);
+        var preview = new RuntimePreviewWindow(directory, world, SceneCamera.Read(scene));
+        preview.Show();
+        try
+        {
+            await Task.Delay(100); world.SetPaused(true);
+            world.Step(); preview.Render(world.CaptureSnapshot());
+            if (world.InspectLogic()!.FunctionCalls.Length != 0 || world.LogicFunctionTraceEnabled)
+                throw new Exception("Function capture enabled by default");
+            preview.GetVisualDescendants().OfType<Button>().Single(b => b.Content?.ToString() ==
+                EditorLocalization.Get("GraphDebugShow")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+            T Find<T>(string name) where T : Control => preview.GetVisualDescendants().OfType<T>().Single(x => x.Name == name);
+            var traceToggle = Find<CheckBox>("GraphFunctionTraceRecord");
+            var historyToggle = Find<CheckBox>("GraphHistoryRecord");
+            var report = Find<TextBlock>("GraphDebugReport");
+            traceToggle.IsChecked = true;
+            if (world.InspectLogic()!.FunctionCalls.Length != 0 || !world.LogicFunctionTraceEnabled)
+                throw new Exception("Trace fabricated prior calls or did not opt in");
+            world.Step(); preview.Render(world.CaptureSnapshot());
+            var first = world.InspectLogic()!.FunctionCalls.Single();
+            if (first.Inputs.Single().Value != 1 || first.Outputs.Single().Value != 2 || first.CallNodeId != call ||
+                !(report.Text ?? "").Contains("Число = 1") || !(report.Text ?? "").Contains("Итог = 2"))
+                throw new Exception("Live F5 call argument/result report");
+            traceToggle.IsChecked = false;
+            if (world.InspectLogic()!.FunctionCalls.Length != 0) throw new Exception("Trace not released when disabled");
+            historyToggle.IsChecked = true;
+            world.Step(); preview.Render(world.CaptureSnapshot());
+            if (world.InspectLogicHistory().Single().Snapshot.FunctionCalls.Single().Outputs.Single().Value != 3)
+                throw new Exception("History did not capture function results");
+            world.Step(); preview.Render(world.CaptureSnapshot());
+            Find<ComboBox>("GraphHistoryEvent").SelectedIndex = 2;
+            if (!(report.Text ?? "").Contains("Итог = 3") || first.Outputs.Single().Value != 2 ||
+                world.InspectLogic()!.FunctionCalls.Single().Outputs.Single().Value != 4)
+                throw new Exception("Historical function result was changed by current event");
+            CaptureTestWindow(preview, "graph-function-call-trace");
+            historyToggle.IsChecked = false;
+            if (!world.SetLogicBreakpointEnabled(add,true)) throw new Exception("Cannot arm function body breakpoint");
+            world.Step(); preview.Render(world.CaptureSnapshot());
+            if (world.LastLogicBreakpointHit?.Event.Snapshot.FunctionCalls.Single().Outputs.Single().Value != 5)
+                throw new Exception("Breakpoint did not capture completed function call");
+            world.ClearLogicBreakpoints(); world.Step();
+            if (world.InspectLogic()!.FunctionCalls.Length != 0 || world.InspectLogic()!.Variables.Single(v => v.Id == count).Value != 6)
+                throw new Exception("Recording affected execution or retained calls when stopped");
+        }
+        finally { preview.Close(); }
+        if ((await ProjectService.ReadSceneGraphSourceAsync(project, scene))?.Digest != graph.Digest)
+            throw new Exception("Debugger changed graph source");
     }
 
     /// <summary>Exercise bounded event recording through the actual F5 controls and native fixed ticks.</summary>
@@ -5956,7 +6071,7 @@ public partial class MainWindow
             game.Show();
             await Task.Delay(150);
             if (game.GetVisualDescendants().OfType<Control>().Any(c => c.IsEffectivelyVisible &&
-                (c.Name is "GraphHistoryRecord" or "GraphHistoryEvent" or "GraphHistoryClear" or "GraphBreakpointNode" or "GraphBreakpointSearch" or "GraphBreakpointToggle" or "GraphBreakpointClear" ||
+                (c.Name is "GraphHistoryRecord" or "GraphFunctionTraceRecord" or "GraphHistoryEvent" or "GraphHistoryClear" or "GraphBreakpointNode" or "GraphBreakpointSearch" or "GraphBreakpointToggle" or "GraphBreakpointClear" ||
                     c is Button b && b.Content?.ToString() == EditorLocalization.Get("GraphDebugShow"))))
                 throw new Exception("History tools leaked into standalone game");
         }
@@ -7021,6 +7136,7 @@ public partial class MainWindow
         await VerifyGraphFunctionLibraryAsync(root);
         await VerifyGraphFunctionRecipesAsync(root);
         await VerifyGraphMeasuredLayoutAsync(root);
+        await VerifyGraphFunctionTraceAsync(root);
         await VerifyGraphEventHistoryAsync(root);
         await VerifyGraphBreakpointAsync(root);
         await VerifyAdventureAsync();
