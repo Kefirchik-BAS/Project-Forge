@@ -43,6 +43,7 @@ public static class GraphNodeTypes
     public const string MovementStart = "forge.event.movement_start";
     public const string MovementStop = "forge.event.movement_stop";
     public const string AnimationCompleted = "forge.event.animation_completed";
+    public const string AnimationMarker = "forge.event.animation_marker";
     public const string Message = "forge.flow.message";
     public const string MessageInt = "forge.flow.message_int";
     public const string ClearMessage = "forge.flow.clear_message";
@@ -306,7 +307,7 @@ public static class GraphNodeTypes
         static GraphPort Output(string id) => new() { Id = id, Direction = "output", DataType = "Flow", Cardinality = "single" };
         return type switch
         {
-            Start or TriggerEnter or TriggerExit or ContactEnter or ContactExit or ContactEnter3D or ContactExit3D or SensorEnter3D or SensorExit3D or SensorEnter or SensorExit or Timer or KeyDown or KeyUp or UiClick or MovementStart or MovementStop or AnimationCompleted => [Output("out")],
+            Start or TriggerEnter or TriggerExit or ContactEnter or ContactExit or ContactEnter3D or ContactExit3D or SensorEnter3D or SensorExit3D or SensorEnter or SensorExit or Timer or KeyDown or KeyUp or UiClick or MovementStart or MovementStop or AnimationCompleted or AnimationMarker => [Output("out")],
             Message or MessageInt or ClearMessage or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or PlayerSpeed or ApplyImpulse2D or SetVelocity2D or SetAngularVelocity2D or ApplyAngularImpulse2D or BreakJoint2D or CreateJoint2D or Win or Lose or ChangeScene or SetVisible or SetOpacity or SetMirror or SetTint or SetColor3D or SetVisible3D or SetVelocity3D or SetAngularVelocity3D or ApplyImpulse3D or ApplyAngularImpulse3D or ParticleBurst or SetLightIntensity or SetLightCone or SetLightRadius or SetLightColor or SetLightTint or SetAmbientLight or SetPosition2D or SetRotation2D or Translate2D or Rotate2D or SetScale2D or ReadTransform2D or ReadPosition3D or ReadPose3D or SetPosition3D or Translate3D or SetScale3D or SetRotation3D or Rotate3D or ReadLinearSpeed3D or ReadAngularSpeed3D or ReadSphereCount3D or ControlAnimation or SelectAnimation or SetHudVisible or StoreSessionInt or LoadSessionInt or ReadGameInt or PlayAudio or PlayMaterialAudio or StopAudio or SetAudioVolume or FollowCamera or ZoomCamera or ResetCamera => [Input(), Output("out")],
             BranchIntGe or BranchIntGt or BranchIntLe or BranchIntLt or BranchIntEq or BranchIntNe or BranchRay2D or BranchRay3D or BranchLastContact3D or BranchPersistentContact3D or BranchSensorContact3D or BranchGround3D or BranchSphere3D or BranchArea2D or BranchJointLength2D or BranchBodySpeed2D or BranchLinearSpeed3D or BranchAngularSpeed3D => [Input(), Output("true"), Output("false")],
             End => [Input()],
@@ -342,6 +343,7 @@ public sealed class CompiledGraph
     public bool HasUiBindings => UiClickEntries.Count != 0;
     public bool HasMovementBindings => MovementStart >= 0 || MovementStop >= 0;
     public bool HasAnimationCompletionBindings => AnimationCompletionEntries.Count != 0;
+    public bool HasAnimationMarkerBindings => AnimationMarkerEntries.Count != 0;
     /// <summary>Unique authored contact pairs in deterministic order, copied for the host.</summary>
     public GraphContactPair[] ContactPairs => ContactEntries.Keys.Concat(ContactExits.Keys).Distinct()
         .OrderBy(pair => pair.Sensor).ThenBy(pair => pair.First).ThenBy(pair => pair.Second).ToArray();
@@ -364,6 +366,7 @@ public sealed class CompiledGraph
     internal int MovementStart { get; }
     internal int MovementStop { get; }
     internal Dictionary<(Guid Entity, Guid Clip), int> AnimationCompletionEntries { get; }
+    internal Dictionary<(Guid Entity, Guid Marker), int> AnimationMarkerEntries { get; }
     internal Dictionary<Guid, int> TriggerEntries { get; }
     internal Dictionary<Guid, int> TriggerExits { get; }
     internal Dictionary<GraphContactPair, int> ContactEntries { get; }
@@ -380,7 +383,7 @@ public sealed class CompiledGraph
         Dictionary<GraphContactPair, int> contactEntries, Dictionary<GraphContactPair, int> contactExits,
         Dictionary<GraphContactPair, int> contactEntries3D, Dictionary<GraphContactPair, int> contactExits3D,
         Dictionary<Guid, string> variableNames, Dictionary<Guid, string> nodeTypes, TimerEntry[] timers,
-        Dictionary<string, int> keyDowns, Dictionary<string, int> keyUps, Dictionary<Guid, int> uiClicks, int movementStart, int movementStop, Dictionary<(Guid Entity, Guid Clip), int> animationCompletions)
+        Dictionary<string, int> keyDowns, Dictionary<string, int> keyUps, Dictionary<Guid, int> uiClicks, int movementStart, int movementStop, Dictionary<(Guid Entity, Guid Clip), int> animationCompletions, Dictionary<(Guid Entity, Guid Marker), int> animationMarkers)
     {
         GraphId = graphId; Instructions = instructions; VariableSlots = slots; InitialValues = values;
         Start = start; TriggerEntries = triggers; TriggerExits = exits;
@@ -390,6 +393,7 @@ public sealed class CompiledGraph
         KeyDownEntries = keyDowns; KeyUpEntries = keyUps; UiClickEntries = uiClicks;
         MovementStart = movementStart; MovementStop = movementStop;
         AnimationCompletionEntries = animationCompletions;
+        AnimationMarkerEntries = animationMarkers;
         HasSessionCommands = instructions.Any(i => i.Code is Op.StoreSessionInt or Op.LoadSessionInt);
     }
 
@@ -423,7 +427,7 @@ public static class GraphCompiler
     private const int MaxEvents = 64;
 
     /// <summary>Compiles the supported v1 subset. Optional trigger identities are validated against the owning scene.</summary>
-    public static CompiledGraph Compile(GraphDocument graph, IReadOnlySet<Guid>? sceneTriggers = null, IReadOnlySet<Guid>? sceneTargets = null, IReadOnlySet<Guid>? sceneEntities = null, IReadOnlySet<Guid>? sceneButtons = null, IReadOnlySet<Guid>? hudElements = null, IReadOnlySet<Guid>? sceneAnimations = null, IReadOnlyDictionary<Guid, IReadOnlySet<Guid>>? animationClips = null, IReadOnlySet<Guid>? dynamicBodies = null, IReadOnlySet<Guid>? solidBodies = null, IReadOnlySet<Guid>? angularBodies = null, IReadOnlySet<Guid>? transformTargets = null, IReadOnlySet<Guid>? sceneLights = null, IReadOnlySet<Guid>? sceneEmitters = null, IReadOnlySet<Guid>? sceneObjects3D = null, IReadOnlySet<Guid>? dynamicBodies3D = null, IReadOnlySet<Guid>? physicalBodies3D = null, IReadOnlySet<Guid>? positionTargets3D = null)
+    public static CompiledGraph Compile(GraphDocument graph, IReadOnlySet<Guid>? sceneTriggers = null, IReadOnlySet<Guid>? sceneTargets = null, IReadOnlySet<Guid>? sceneEntities = null, IReadOnlySet<Guid>? sceneButtons = null, IReadOnlySet<Guid>? hudElements = null, IReadOnlySet<Guid>? sceneAnimations = null, IReadOnlyDictionary<Guid, IReadOnlySet<Guid>>? animationClips = null, IReadOnlySet<Guid>? dynamicBodies = null, IReadOnlySet<Guid>? solidBodies = null, IReadOnlySet<Guid>? angularBodies = null, IReadOnlySet<Guid>? transformTargets = null, IReadOnlySet<Guid>? sceneLights = null, IReadOnlySet<Guid>? sceneEmitters = null, IReadOnlySet<Guid>? sceneObjects3D = null, IReadOnlySet<Guid>? dynamicBodies3D = null, IReadOnlySet<Guid>? physicalBodies3D = null, IReadOnlySet<Guid>? positionTargets3D = null, IReadOnlyDictionary<Guid, IReadOnlySet<Guid>>? animationMarkers = null)
     {
         GraphDiagnosticException Error(string code, Guid? node, string detail) => new(code, graph.GraphId, node, detail);
         if (graph.Format != "forge-graph" || graph.SchemaVersion != 1 || graph.GraphId == Guid.Empty ||
@@ -512,7 +516,7 @@ public static class GraphCompiler
             var node = graph.Nodes[i];
             var op = node.NodeTypeId switch
             {
-                GraphNodeTypes.Start or GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit or GraphNodeTypes.ContactEnter or GraphNodeTypes.ContactExit or GraphNodeTypes.ContactEnter3D or GraphNodeTypes.ContactExit3D or GraphNodeTypes.SensorEnter3D or GraphNodeTypes.SensorExit3D or GraphNodeTypes.SensorEnter or GraphNodeTypes.SensorExit or GraphNodeTypes.Timer or GraphNodeTypes.KeyDown or GraphNodeTypes.KeyUp or GraphNodeTypes.UiClick or GraphNodeTypes.MovementStart or GraphNodeTypes.MovementStop or GraphNodeTypes.AnimationCompleted => Op.Entry,
+                GraphNodeTypes.Start or GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit or GraphNodeTypes.ContactEnter or GraphNodeTypes.ContactExit or GraphNodeTypes.ContactEnter3D or GraphNodeTypes.ContactExit3D or GraphNodeTypes.SensorEnter3D or GraphNodeTypes.SensorExit3D or GraphNodeTypes.SensorEnter or GraphNodeTypes.SensorExit or GraphNodeTypes.Timer or GraphNodeTypes.KeyDown or GraphNodeTypes.KeyUp or GraphNodeTypes.UiClick or GraphNodeTypes.MovementStart or GraphNodeTypes.MovementStop or GraphNodeTypes.AnimationCompleted or GraphNodeTypes.AnimationMarker => Op.Entry,
                 GraphNodeTypes.Message => Op.Message,
                 GraphNodeTypes.MessageInt => Op.MessageInt,
                 GraphNodeTypes.ClearMessage => Op.ClearMessage,
@@ -915,6 +919,16 @@ public static class GraphCompiler
                     (animationClips is not null && (!animationClips.TryGetValue(target, out var clips) || !clips.Contains(secondaryTarget))))
                     throw Error("GRAPH_REFERENCE", node.Id, "Animation clip is not authored on this enabled scene entity.");
             }
+            else if (node.NodeTypeId == GraphNodeTypes.AnimationMarker)
+            {
+                Exact(node, "entity_id", "marker_id");
+                target = Identity(node, "entity_id");
+                secondaryTarget = Identity(node, "marker_id");
+                if ((sceneEntities is not null && !sceneEntities.Contains(target)) ||
+                    (sceneAnimations is not null && !sceneAnimations.Contains(target)) ||
+                    (animationMarkers is not null && (!animationMarkers.TryGetValue(target, out var markers) || !markers.Contains(secondaryTarget))))
+                    throw Error("GRAPH_REFERENCE", node.Id, "Animation marker is not authored on this enabled scene entity.");
+            }
             else if (op == Op.ControlAnimation)
             {
                 Exact(node, "entity_id", "action");
@@ -1171,6 +1185,7 @@ public static class GraphCompiler
         var keyUps = new Dictionary<string, int>(StringComparer.Ordinal);
         var uiClicks = new Dictionary<Guid, int>();
         var animationCompletions = new Dictionary<(Guid Entity, Guid Clip), int>();
+        var markerEntries = new Dictionary<(Guid Entity, Guid Marker), int>();
         var entries = new HashSet<int>();
         foreach (var entry in graph.Events)
         {
@@ -1183,6 +1198,8 @@ public static class GraphCompiler
             else if (entry.EventTypeId == GraphNodeTypes.MovementStop && movementStop == -1) movementStop = index;
             else if (entry.EventTypeId == GraphNodeTypes.AnimationCompleted && animationCompletions.TryAdd(
                 (Identity(graph.Nodes[index], "entity_id"), Identity(graph.Nodes[index], "clip_id")), index)) { }
+            else if (entry.EventTypeId == GraphNodeTypes.AnimationMarker && markerEntries.TryAdd(
+                (Identity(graph.Nodes[index], "entity_id"), Identity(graph.Nodes[index], "marker_id")), index)) { }
             else if (entry.EventTypeId == GraphNodeTypes.TriggerEnter &&
                 triggers.TryAdd(Identity(graph.Nodes[index], "entity_id"), index)) { }
             else if (entry.EventTypeId == GraphNodeTypes.TriggerExit &&
@@ -1217,6 +1234,6 @@ public static class GraphCompiler
         for (int i = 0; i < colour.Length; i++)
             if (colour[i] == 0) throw Error("GRAPH_UNREACHABLE", instructions[i].Node, "Node is not reachable from an event.");
         return new(graph.GraphId, instructions, slots, values.ToArray(), start, triggers, exits, contactEntries, contactExits, contactEntries3D, contactExits3D,
-            graph.Variables.ToDictionary(v => v.Id, v => v.Name), graph.Nodes.ToDictionary(n => n.Id, n => n.NodeTypeId), timers.ToArray(), keyDowns, keyUps, uiClicks, movementStart, movementStop, animationCompletions);
+            graph.Variables.ToDictionary(v => v.Id, v => v.Name), graph.Nodes.ToDictionary(n => n.Id, n => n.NodeTypeId), timers.ToArray(), keyDowns, keyUps, uiClicks, movementStart, movementStop, animationCompletions, markerEntries);
     }
 }
