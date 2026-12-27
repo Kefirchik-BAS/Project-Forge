@@ -4,6 +4,8 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Media;
 using ProjectForge.ManagedRuntime;
 using System.Text;
+using System.Diagnostics;
+using ProjectForge.GameSdk;
 
 namespace ProjectForge.Editor;
 
@@ -20,7 +22,8 @@ internal sealed partial class RuntimePreviewWindow
     };
     private readonly Queue<BehaviourDiagnostic> _scriptErrors = new();
     private const int ScriptHistoryLimit = 12, ScriptDisplayLimit = 32;
-    private long _scriptRevision = -1, _drainedScriptRevision = -1;
+    private long _scriptRevision = -1, _drainedScriptRevision = -1, _routeInspectionTimestamp;
+    private bool _scriptHasRoutes;
 
     /// <summary>Read-only developer console for F5; standalone game never exposes the controls.</summary>
     private void BuildScriptDebugger(WrapPanel controls, StackPanel footer)
@@ -42,8 +45,8 @@ internal sealed partial class RuntimePreviewWindow
         RefreshScriptDebugger(force: true);
     }
 
-    /// <summary>Drain errors even when the panel is closed; build text only when binding state or language changes.</summary>
-    private void RefreshScriptDebugger(bool force = false)
+    /// <summary>Retain errors while hidden; visible route details poll at 4 Hz, with immediate updates on manual steps.</summary>
+    private void RefreshScriptDebugger(bool force = false,bool routeRefresh = false)
     {
         if (_gameMode) { _scriptDebugButton.IsVisible = _scriptDebugPanel.IsVisible = false; return; }
         long revision = _runtimeService.BehaviourRevision;
@@ -59,9 +62,14 @@ internal sealed partial class RuntimePreviewWindow
         _scriptDebugButton.IsVisible = _runtimeService.BehaviourCount != 0 || _scriptErrors.Count != 0;
         if (!_scriptDebugButton.IsVisible) { _scriptDebugPanel.IsVisible = false; return; }
         _scriptDebugButton.Content = EditorLocalization.Get(_scriptDebugPanel.IsVisible ? "ScriptDebugHide" : "ScriptDebugShow");
-        if (!_scriptDebugPanel.IsVisible || (!force && _scriptRevision == revision)) return;
+        if (!_scriptDebugPanel.IsVisible) return;
+        long now=Stopwatch.GetTimestamp();
+        if(!force&&_scriptRevision==revision&&(!_scriptHasRoutes||
+            (!routeRefresh&&Stopwatch.GetElapsedTime(_routeInspectionTimestamp,now)<TimeSpan.FromMilliseconds(250))))return;
+        _routeInspectionTimestamp=now;
         _scriptRevision = revision;
         var bindings = _runtimeService.InspectBehaviours();
+        _scriptHasRoutes=bindings.Any(binding=>binding.Route.HasValue);
         var text = new StringBuilder().AppendLine(EditorLocalization.Format("ScriptDebugCount", bindings.Length,
             bindings.Count(binding => binding.Faulted)));
         // Prioritize quarantined scripts if a large scene exceeds the visible list.
@@ -71,6 +79,7 @@ internal sealed partial class RuntimePreviewWindow
                 binding.Started ? "ScriptDebugRunning" : "ScriptDebugWaiting";
             text.Append(binding.Type).Append(" · ").Append(binding.Entity.Value.ToString("D")).Append(" · ")
                 .AppendLine(EditorLocalization.Get(key));
+            if(binding.Route is { } route)AppendRouteInspection(text,route);
         }
         if (bindings.Length > ScriptDisplayLimit)
             text.AppendLine(EditorLocalization.Format("ScriptDebugMore", bindings.Length - ScriptDisplayLimit));
@@ -83,7 +92,41 @@ internal sealed partial class RuntimePreviewWindow
                 text.Append(error.Type).Append('.').Append(error.Callback).Append(" · ").AppendLine(error.Entity.Value.ToString("D"))
                     .AppendLine(error.Message).AppendLine(error.CorrelationId.ToString("D")).AppendLine(error.StackTrace);
         }
-        _scriptDebugText.Text = text.ToString();
+        string report=text.ToString();
+        if(_scriptDebugText.Text!=report)_scriptDebugText.Text=report;
+    }
+
+    /// <summary>Localize exact runtime state and completed search result; display only observed waypoint counts.</summary>
+    private static void AppendRouteInspection(StringBuilder text,in TileRouteTravelSnapshot route)
+    {
+        string state=EditorLocalization.Get(route.State switch
+        {
+            TileRouteTravelState.Moving=>"ScriptRouteMoving",
+            TileRouteTravelState.Arrived=>"ScriptRouteArrived",
+            TileRouteTravelState.NoRoute=>"ScriptRouteNoRoute",
+            TileRouteTravelState.Interrupted=>"ScriptRouteInterrupted",
+            _=>"ScriptDebugWaiting"
+        });
+        text.Append("  ").AppendLine(state);
+        if(route.State==TileRouteTravelState.NoRoute)
+        {
+            string reason=EditorLocalization.Get(route.PathStatus switch
+            {
+                TileNavigationStatus.BlockedStart=>"ScriptRouteBlockedStart",
+                TileNavigationStatus.BlockedGoal=>"ScriptRouteBlockedGoal",
+                TileNavigationStatus.Unreachable=>"ScriptRouteUnreachable",
+                TileNavigationStatus.OutsideBounds=>"ScriptRouteOutside",
+                _=>"ScriptRouteUnavailable"
+            });
+            text.Append("  ").AppendLine(reason);
+        }
+        else if(route.Count>0)
+        {
+            text.Append("  ").AppendLine(EditorLocalization.Format("ScriptRouteProgress",route.Reached,route.Count,
+                EditorLocalization.Get(route.Returning?"ScriptRouteReturning":"ScriptRouteOutbound")));
+            if(route.NextCell is { } cell)
+                text.Append("  ").AppendLine(EditorLocalization.Format("ScriptRouteNext",cell.X,cell.Y));
+        }
     }
 
     // Testable view state, without traversing an unrealized ScrollViewer or exposing the runtime.

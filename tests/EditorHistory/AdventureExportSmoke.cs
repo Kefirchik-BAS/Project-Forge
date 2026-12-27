@@ -428,6 +428,8 @@ public partial class MainWindow
         await VerifyGraphDecorTemplateAsync(root);
         await VerifyTileRoutePreviewAsync(root);
         await VerifyTileNavigationSdkAsync(root);
+        await VerifyTileRouteDecorationAsync(root);
+        await VerifyTileRouteDiagnosticsAsync(root);
         await VerifyTileNavigationGraphAsync(root);
         await VerifyTileMazeExampleAsync(root);
         await VerifyParticleExampleAsync(root);
