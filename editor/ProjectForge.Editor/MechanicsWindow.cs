@@ -1,3 +1,4 @@
+using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
@@ -33,7 +34,89 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
     ];
 
     internal string Title => EditorLocalization.Get("Preset" + Id);
+    internal string DescriptionKey => "PresetDetail" + Id;
+    internal string? DecorMode => Id switch
+    {
+        "Rotate" => "rotate", "Bob" => "bob", "Orbit" => "orbit", "Move" => "input_move",
+        "Patrol" => "patrol", "Chase" => "chase", _ => null
+    };
+
+    // The catalog exposes the same ranges enforced by scene/runtime contracts, with units in the labels.
+    internal MechanicParameter? Primary => Id switch
+    {
+        "Player" => new("PresetPlayerSpeed", 1, 10000),
+        "Damage" or "Heal" => new("PresetAmount", 1, 100, true),
+        "Rotate" or "Orbit" => new("PresetDegrees", -720, 720),
+        "Bob" => new("PresetFrequency", .1, 5),
+        "Move" or "Patrol" or "Chase" => new("PresetMoveSpeed", 1, 1000),
+        _ => null
+    };
+    internal MechanicParameter? Secondary => Id switch
+    {
+        "Bob" => new("PresetAmplitude", 1, 500),
+        "Orbit" => new("PresetRadius", 1, 500),
+        "Patrol" => new("PresetPatrolDistance", 1, 500),
+        "Chase" => new("PresetDetectionRadius", 1, 500),
+        _ => null
+    };
+
+    /// <summary>Returns current settings for the same authored mechanic; other choices retain their safe defaults.</summary>
+    internal (double Value, double Extra, bool Existing) Initial(ForgeSceneManifest? scene, ForgeSceneEntity? entity)
+    {
+        var player = ScenePlayer.Read(scene);
+        if (entity is not null)
+        {
+            if (Id == "Player" && player.Id == entity.Id) return (player.Speed, 0, true);
+            if (Kind == "trigger" && SceneBox2D.Read(entity) is { IsTrigger: true } box && box.TriggerAction == (int)Value)
+                return (Primary is not null ? box.TriggerAmount : Value, 0, true);
+            if (DecorMode is { } mode && SceneDecorBehaviour.Read(entity) is { } decor && decor.Mode == mode)
+                return (decor.Rate, decor.Amplitude, true);
+        }
+        // Health presets store the action code in Value and the actual default amount in Extra.
+        return (Id is "Damage" or "Heal" ? Extra : Value, Secondary is not null ? Extra : 0, false);
+    }
+
+    /// <summary>Checks only exposed numeric fields; hidden action codes and defaults never become editable inputs.</summary>
+    internal bool TryValues(string? value, string? extra, out double primary, out double secondary, out string? invalid)
+    {
+        primary = Value; secondary = 0; invalid = null;
+        if (Primary is { } p && !p.TryRead(value, out primary)) { invalid = p.Label; return false; }
+        if (Secondary is { } s && !s.TryRead(extra, out secondary)) { invalid = s.Label; return false; }
+        return true;
+    }
+
+    /// <summary>Returns the precise reason a mechanic cannot be applied, without changing the selected scene.</summary>
+    internal string? Unavailable(ForgeSceneManifest? scene, ForgeSceneEntity? entity, bool locked, bool multiple)
+    {
+        if (multiple) return "PresetSelectSingle";
+        if (scene is null || entity is null) return "PresetSelectObject";
+        if (locked) return "PresetLocked";
+        var player = ScenePlayer.Read(scene);
+        var box = SceneBox2D.Read(entity);
+        if (Kind is "trigger" or "scripttrigger" && (player.Id == entity.Id || box is { Dynamic: true }))
+            return "PresetTriggerConflict";
+        if (Kind == "decor" && (box is not null || player.Id == entity.Id)) return "PresetConflict";
+        if (Id is "Orbit" or "Chase" && player.Id is null) return "PresetNeedsPlayer";
+        return null;
+    }
+
+    /// <summary>Searches identifiers, titles, categories, descriptions and parameter labels in both supported languages.</summary>
+    internal bool Matches(string query) => Id.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+        EditorLocalization.DialogContains("Preset" + Id, query) ||
+        EditorLocalization.DialogContains("Preset" + Category, query) ||
+        EditorLocalization.DialogContains(DescriptionKey, query) ||
+        Primary is { } p && EditorLocalization.DialogContains(p.Label, query) ||
+        Secondary is { } s && EditorLocalization.DialogContains(s.Label, query);
+
     public override string ToString() => Title;
+}
+
+/// <summary>One finite numeric input with explicit editor/runtime limits.</summary>
+internal sealed record MechanicParameter(string Label, double Minimum, double Maximum, bool Integral = false)
+{
+    internal bool TryRead(string? text, out double value) =>
+        double.TryParse(text?.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out value) &&
+        double.IsFinite(value) && value >= Minimum && value <= Maximum && (!Integral || value == Math.Truncate(value));
 }
 
 /// <summary>Browse implemented presets and adjust their parameters before applying to a selected object.</summary>
@@ -42,57 +125,99 @@ internal sealed class MechanicsWindow : Window
     private static string T(string key) => EditorLocalization.Get(key);
     internal sealed record Selection(MechanicPreset Preset, double Value, double Extra);
 
-    internal MechanicsWindow(string? objectName)
+    internal MechanicsWindow(ForgeSceneManifest? scene, ForgeSceneEntity? entity, bool locked, bool multiple)
     {
-        Title = T("MechanicsTitle"); Width = 700; Height = 470; MinWidth = 540; MinHeight = 370;
+        Title = T("MechanicsTitle"); Width = 760; Height = 510; MinWidth = 560; MinHeight = 390;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        var grid = new Grid { Margin = new Thickness(16), ColumnDefinitions = new ColumnDefinitions("235,*"), ColumnSpacing = 16 };
-        var left = new StackPanel { Spacing = 8 };
-        var categories = new ComboBox { ItemsSource = new[] { T("PresetAll"), T("PresetGameplay"), T("PresetBehaviour"), T("PresetParticles") }, SelectedIndex = 0 };
-        var search = new TextBox { PlaceholderText = T("HelpSearch") };
-        var list = new ListBox { Height = 310 };
-        left.Children.Add(categories); left.Children.Add(search); left.Children.Add(list); grid.Children.Add(left);
+        var grid = new Grid { Margin = new Thickness(16), ColumnDefinitions = new ColumnDefinitions("245,*"), ColumnSpacing = 16,
+            RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 12 };
+        var left = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*"), RowSpacing = 8 };
+        string[] categoryKeys = ["All", "Gameplay", "Behaviour", "Particles"];
+        var categories = new ComboBox { Name = "MechanicCategories", ItemsSource = categoryKeys.Select(x => T("Preset" + x)).ToArray(),
+            SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var search = new TextBox { Name = "MechanicSearch", PlaceholderText = T("PresetSearch"), MaxLength = 100 };
+        var count = new TextBlock { Name = "MechanicCount", Opacity = .8 };
+        var list = new ListBox { Name = "MechanicList" };
+        left.Children.Add(categories); Grid.SetRow(search, 1); left.Children.Add(search);
+        Grid.SetRow(count, 2); left.Children.Add(count); Grid.SetRow(list, 3); left.Children.Add(list); grid.Children.Add(left);
         var right = new StackPanel { Spacing = 10 };
-        var title = new TextBlock { FontSize = 22, FontWeight = FontWeight.SemiBold };
-        var description = new TextBlock { TextWrapping = TextWrapping.Wrap };
-        var valueLabel = new TextBlock(); var value = new TextBox();
-        var extraLabel = new TextBlock(); var extra = new TextBox();
-        var status = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Brushes.Gold };
-        var apply = new Button { Content = T("PresetApply"), IsEnabled = false };
-        right.Children.Add(title); right.Children.Add(description); right.Children.Add(valueLabel); right.Children.Add(value);
-        right.Children.Add(extraLabel); right.Children.Add(extra); right.Children.Add(status); right.Children.Add(apply);
+        var title = new TextBlock { Name = "MechanicTitle", FontSize = 22, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap };
+        var description = new TextBlock { Name = "MechanicDescription", TextWrapping = TextWrapping.Wrap };
+        var valueLabel = new TextBlock { Name = "MechanicValueLabel", TextWrapping = TextWrapping.Wrap };
+        var value = new TextBox { Name = "MechanicValue", MaxLength = 40 };
+        var extraLabel = new TextBlock { Name = "MechanicExtraLabel", TextWrapping = TextWrapping.Wrap };
+        var extra = new TextBox { Name = "MechanicExtra", MaxLength = 40 };
+        var origin = new TextBlock { TextWrapping = TextWrapping.Wrap, Opacity = .8 };
+        var status = new TextBlock { Name = "MechanicStatus", TextWrapping = TextWrapping.Wrap };
+        var apply = new Button { Name = "MechanicApply", Content = T("PresetApply"), IsEnabled = false };
+        var cancel = new Button { Content = T("Cancel") };
+        var footer = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 10 };
+        footer.Children.Add(apply); footer.Children.Add(cancel); Grid.SetRow(footer, 1); Grid.SetColumnSpan(footer, 2); grid.Children.Add(footer);
+        right.Children.Add(title); right.Children.Add(description); right.Children.Add(origin); right.Children.Add(valueLabel); right.Children.Add(value);
+        right.Children.Add(extraLabel); right.Children.Add(extra); right.Children.Add(status);
         var scroll = new ScrollViewer { Content = right }; Grid.SetColumn(scroll, 1); grid.Children.Add(scroll);
+        MechanicPreset? current = null;
+        bool updating = false;
+
+        /// <summary>Updates availability while typing, before the dialog can close or the scene can change.</summary>
+        void Validate()
+        {
+            if (updating) return;
+            apply.IsEnabled = false;
+            if (current is not { } p) { status.Text = ""; return; }
+            string? reason = p.Unavailable(scene, entity, locked, multiple);
+            if (reason is not null) { status.Text = T(reason); status.Foreground = Brushes.Gold; return; }
+            if (!p.TryValues(value.Text, extra.Text, out _, out _, out string? invalid))
+            { status.Text = EditorLocalization.Format("PresetParameterInvalid", T(invalid!)); status.Foreground = Brushes.Gold; return; }
+            status.Text = EditorLocalization.Format("PresetTarget", entity!.Name); status.Foreground = Brushes.LightGreen;
+            apply.IsEnabled = true;
+        }
+
+        /// <summary>Only a different selection resets inputs; filtering the same result preserves draft values.</summary>
+        void Select(MechanicPreset? p)
+        {
+            if (ReferenceEquals(current, p)) { Validate(); return; }
+            updating = true; current = p;
+            title.Text = p?.Title ?? T("PresetNoResults"); description.Text = p is null ? "" : T(p.DescriptionKey);
+            valueLabel.IsVisible = value.IsVisible = p?.Primary is not null;
+            extraLabel.IsVisible = extra.IsVisible = p?.Secondary is not null;
+            origin.IsVisible = false;
+            if (p is not null)
+            {
+                var defaults = p.Initial(scene, entity);
+                valueLabel.Text = p.Primary is { } primary ? T(primary.Label) : "";
+                extraLabel.Text = p.Secondary is { } secondary ? T(secondary.Label) : "";
+                value.Text = defaults.Value.ToString(CultureInfo.InvariantCulture);
+                extra.Text = defaults.Extra.ToString(CultureInfo.InvariantCulture);
+                origin.Text = T(defaults.Existing ? "PresetCurrentValues" : "PresetDefaultValues");
+                origin.IsVisible = p.Primary is not null;
+            }
+            apply.Content = T(p?.Kind == "particles" ? "PresetConfigureParticles" : "PresetApply");
+            updating = false; Validate();
+        }
+
+        /// <summary>Update category/search intersection, retaining an existing selection by stable preset identity.</summary>
         void Filter()
         {
             string query = search.Text?.Trim() ?? "";
-            list.ItemsSource = MechanicPreset.All.Where(p => (categories.SelectedIndex == 0 ||
-                p.Category == new[] { "", "Gameplay", "Behaviour", "Particles" }[categories.SelectedIndex]) &&
-                p.Title.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
-            list.SelectedIndex = 0;
+            int category = Math.Max(0, categories.SelectedIndex);
+            var results = MechanicPreset.All.Where(p => (category == 0 || p.Category == categoryKeys[category]) && p.Matches(query)).ToArray();
+            var retain = results.FirstOrDefault(p => p == current) ?? results.FirstOrDefault();
+            updating = true; list.ItemsSource = results; list.SelectedItem = retain; updating = false;
+            count.Text = EditorLocalization.Format("PresetCount", results.Length, MechanicPreset.All.Length);
+            Select(retain);
         }
-        list.SelectionChanged += (_, _) =>
-        {
-            if (list.SelectedItem is not MechanicPreset p) { apply.IsEnabled = false; return; }
-            title.Text = p.Title; description.Text = T("PresetHelp" + p.Kind);
-            value.Text = p.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            extra.Text = p.Extra.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            valueLabel.Text = T(p.Kind switch { "player" => "PresetSpeed", "trigger" => "PresetAmount", "decor" => "PresetRate", _ => "PresetParticleEdit" });
-            valueLabel.IsVisible = value.IsVisible = p.Kind is "player" or "decor" || p.Kind == "trigger" && p.Value is 4 or 5;
-            extraLabel.Text = T("PresetExtra"); extraLabel.IsVisible = extra.IsVisible = p.Kind == "decor" && p.Id is "Bob" or "Orbit" or "Patrol" or "Chase";
-            apply.IsEnabled = objectName is not null;
-            status.Text = objectName is null ? T("PresetSelectObject") : objectName;
-        };
+        list.SelectionChanged += (_, _) => { if (!updating) Select(list.SelectedItem as MechanicPreset); };
         categories.SelectionChanged += (_, _) => Filter();
         search.TextChanged += (_, _) => Filter();
+        value.TextChanged += (_, _) => Validate(); extra.TextChanged += (_, _) => Validate();
         apply.Click += (_, _) =>
         {
-            if (list.SelectedItem is not MechanicPreset p) return;
-            if (!double.TryParse(value.Text?.Replace(',', '.'), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double v) ||
-                !double.TryParse(extra.Text?.Replace(',', '.'), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double x) ||
-                !double.IsFinite(v) || !double.IsFinite(x))
-            { status.Text = T("PresetInvalid"); return; }
+            if (current is not { } p || p.Unavailable(scene, entity, locked, multiple) is not null ||
+                !p.TryValues(value.Text, extra.Text, out double v, out double x, out _)) { Validate(); return; }
             Close(new Selection(p, v, x));
         };
+        cancel.Click += (_, _) => Close();
         Content = grid; Filter();
     }
 }

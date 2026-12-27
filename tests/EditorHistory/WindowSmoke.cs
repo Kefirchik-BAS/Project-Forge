@@ -9607,6 +9607,167 @@ public partial class MainWindow
         finally { preview.Close(); }
     }
 
+    /// <summary>Discover and configure catalog mechanics in the actual dialog, then check scene history and live behaviour.</summary>
+    private async Task VerifyMechanicCatalogAsync(DirectoryInfo root)
+    {
+        foreach (var preset in MechanicPreset.All)
+        {
+            var initial = preset.Initial(null, null);
+            if (!preset.TryValues(initial.Value.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                initial.Extra.ToString(System.Globalization.CultureInfo.InvariantCulture), out double v, out double x, out _) ||
+                preset.DecorMode is { } mode && !new SceneDecorBehaviour(mode, v, x).IsValid)
+                throw new Exception("Invalid catalog defaults: " + preset.Id);
+        }
+        var project = await _projectService.CreateAsync(root.FullName, "Mechanics catalog");
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        var actor = ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Мой объект", Enabled = true },
+            new ForgeTransform2D(0, 0, 0, 1, 1));
+        var zone = ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Зона", Enabled = true },
+            new ForgeTransform2D(200, 200, 0, 1, 1));
+        scene = new ScenePlayer(null, ScenePlayer.DefaultSpeed).Write(scene with { Entities = [actor, zone] });
+        await _projectService.SaveSceneAsync(project, scene);
+        await ShowProjectAsync(project); RefreshHierarchy(actor.Id); ResetHistory(); RefreshHierarchy(actor.Id);
+        var before = _currentScene!;
+        async Task<(Task Task, MechanicsWindow Window)> Open()
+        {
+            var task = ShowMechanicsAsync();
+            for (int i = 0; i < 150; i++)
+            {
+                await Task.Delay(20);
+                if (OwnedWindows.OfType<MechanicsWindow>().FirstOrDefault(w => w.IsVisible) is { } w) return (task, w);
+            }
+            throw new Exception("Mechanics catalog did not open");
+        }
+        T Control<T>(MechanicsWindow window, string name) where T : Control =>
+            window.GetVisualDescendants().OfType<T>().Single(x => x.Name == name);
+        async Task Find(MechanicsWindow window, string query, string id)
+        {
+            Control<TextBox>(window, "MechanicSearch").Text = query;
+            await Task.Delay(60);
+            var results = Control<ListBox>(window, "MechanicList");
+            var item = results.Items.OfType<MechanicPreset>().Single(p => p.Id == id);
+            results.SelectedItem = item;
+            if (Control<TextBlock>(window, "MechanicTitle").Text != item.Title)
+                throw new Exception("Wrong catalog result selected: " + id);
+        }
+        var opened = await Open();
+        try
+        {
+            var dialog = opened.Window;
+            var categories = Control<ComboBox>(dialog, "MechanicCategories");
+            var search = Control<TextBox>(dialog, "MechanicSearch");
+            var list = Control<ListBox>(dialog, "MechanicList");
+            var apply = Control<Button>(dialog, "MechanicApply");
+            categories.SelectedIndex = 2;
+            await Find(dialog, "Orbit player", "Orbit");
+            if (apply.IsEnabled || Control<TextBlock>(dialog, "MechanicStatus").Text != EditorLocalization.Get("PresetNeedsPlayer"))
+                throw new Exception("Orbit missing player availability");
+            search.Text = "damage zone";
+            await Task.Delay(60);
+            if (list.Items.Count != 0 || apply.IsEnabled || Control<TextBlock>(dialog, "MechanicTitle").Text != EditorLocalization.Get("PresetNoResults"))
+                throw new Exception("Catalog intersection/empty result");
+            await Find(dialog, "Bobbing", "Bob");
+            var rate = Control<TextBox>(dialog, "MechanicValue");
+            var extent = Control<TextBox>(dialog, "MechanicExtra");
+            if (rate.Text != "1" || extent.Text != "24" ||
+                Control<TextBlock>(dialog, "MechanicValueLabel").Text != EditorLocalization.Get("PresetFrequency") ||
+                Control<TextBlock>(dialog, "MechanicExtraLabel").Text != EditorLocalization.Get("PresetAmplitude"))
+                throw new Exception("Catalog labels/default values");
+            rate.Text = "NaN"; await Task.Delay(40); if (apply.IsEnabled) throw new Exception("Catalog accepted NaN");
+            rate.Text = "5.01"; await Task.Delay(40); if (apply.IsEnabled) throw new Exception("Catalog accepted frequency above limit");
+            rate.Text = "1,5"; extent.Text = "501"; await Task.Delay(40); if (apply.IsEnabled) throw new Exception("Catalog accepted invalid amplitude");
+            extent.Text = "32"; await Task.Delay(40); if (!apply.IsEnabled) throw new Exception("Catalog rejected valid comma fraction");
+            search.Text = "Покачивание"; await Task.Delay(60);
+            if (rate.Text != "1,5" || extent.Text != "32" || !apply.IsEnabled)
+                throw new Exception("Filtering reset the selected mechanic draft");
+            CaptureTestWindow(dialog, "mechanics-catalog-bob");
+            apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (await Task.WhenAny(opened.Task, Task.Delay(5000)) != opened.Task) throw new Exception("Catalog did not apply");
+        }
+        finally { if (opened.Window.IsVisible) opened.Window.Close(); await opened.Task; }
+        var after = _currentScene!;
+        if (SceneDecorBehaviour.Read(after.Entities.Single(e => e.Id == actor.Id)) is not { Mode: "bob", Rate: 1.5, Amplitude: 32 } ||
+            !ReferenceEquals(before.Entities.Single(e => e.Id == zone.Id), after.Entities.Single(e => e.Id == zone.Id)))
+            throw new Exception("Catalog apply changed wrong scene data");
+        MoveHistory(false);
+        if (!ReferenceEquals(before, _currentScene) || _history.CanUndo) throw new Exception("Catalog did not create exactly one undo");
+        MoveHistory(true); RefreshHierarchy(actor.Id);
+        if (SceneDecorBehaviour.Read(_currentScene!.Entities.Single(e => e.Id == actor.Id)) is not { Rate: 1.5, Amplitude: 32 })
+            throw new Exception("Catalog redo");
+        opened = await Open();
+        try
+        {
+            await Find(opened.Window, "bobbing", "Bob");
+            if (Control<TextBox>(opened.Window, "MechanicValue").Text != "1.5" ||
+                Control<TextBox>(opened.Window, "MechanicExtra").Text != "32")
+                throw new Exception("Existing mechanic values not restored");
+            Control<TextBox>(opened.Window, "MechanicValue").Text = "2";
+        }
+        finally { if (opened.Window.IsVisible) opened.Window.Close(); await opened.Task; }
+        if (SceneDecorBehaviour.Read(_currentScene!.Entities.Single(e => e.Id == actor.Id)) is not { Rate: 1.5 })
+            throw new Exception("Catalog cancellation mutated the scene");
+        RefreshHierarchy(zone.Id);
+        opened = await Open();
+        try
+        {
+            await Find(opened.Window, "damage zone", "Damage");
+            var input = Control<TextBox>(opened.Window, "MechanicValue");
+            var apply = Control<Button>(opened.Window, "MechanicApply");
+            if (input.Text != "25" || !apply.IsEnabled) throw new Exception("Damage should start at 25 health, not action code");
+            input.Text = "2.5"; await Task.Delay(40); if (apply.IsEnabled) throw new Exception("Fractional health damage accepted");
+            input.Text = "42"; await Task.Delay(40); if (!apply.IsEnabled) throw new Exception("Valid damage rejected");
+            apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (await Task.WhenAny(opened.Task, Task.Delay(5000)) != opened.Task) throw new Exception("Damage catalog apply timeout");
+        }
+        finally { if (opened.Window.IsVisible) opened.Window.Close(); await opened.Task; }
+        if (SceneBox2D.Read(_currentScene!.Entities.Single(e => e.Id == zone.Id)) is not { IsTrigger: true, TriggerAction: 4, TriggerAmount: 42 })
+            throw new Exception("Catalog damage action/amount mismatch");
+        _fixedObjects.Add(actor.Id); RefreshHierarchy(actor.Id);
+        opened = await Open();
+        try
+        {
+            await Find(opened.Window, "bobbing", "Bob");
+            if (Control<Button>(opened.Window, "MechanicApply").IsEnabled ||
+                Control<TextBlock>(opened.Window, "MechanicStatus").Text != EditorLocalization.Get("PresetLocked"))
+                throw new Exception("Locked mechanic target exposed as writable");
+        }
+        finally { if (opened.Window.IsVisible) opened.Window.Close(); await opened.Task; _fixedObjects.Remove(actor.Id); }
+        RefreshHierarchy(zone.Id);
+        opened = await Open();
+        try
+        {
+            await Find(opened.Window, "bobbing", "Bob");
+            if (Control<Button>(opened.Window, "MechanicApply").IsEnabled ||
+                Control<TextBlock>(opened.Window, "MechanicStatus").Text != EditorLocalization.Get("PresetConflict"))
+                throw new Exception("Collider mechanic conflict not explained");
+        }
+        finally { if (opened.Window.IsVisible) opened.Window.Close(); await opened.Task; }
+        RefreshHierarchy(selectionIds: [actor.Id, zone.Id]);
+        var groupBefore = _currentScene;
+        opened = await Open();
+        try
+        {
+            await Find(opened.Window, "bobbing", "Bob");
+            if (Control<Button>(opened.Window, "MechanicApply").IsEnabled ||
+                Control<TextBlock>(opened.Window, "MechanicStatus").Text != EditorLocalization.Get("PresetSelectSingle"))
+                throw new Exception("Group target is not explained");
+        }
+        finally { if (opened.Window.IsVisible) opened.Window.Close(); await opened.Task; }
+        if (!ReferenceEquals(groupBefore, _currentScene)) throw new Exception("Group catalog changed scene");
+        RefreshHierarchy(actor.Id);
+        await _projectService.SaveSceneAsync(project, _currentScene!);
+        var loaded = await _projectService.LoadMainSceneAsync(project);
+        if (SceneDecorBehaviour.Read(loaded.Entities.Single(e => e.Id == actor.Id)) is not { Rate: 1.5, Amplitude: 32 } ||
+            SceneBox2D.Read(loaded.Entities.Single(e => e.Id == zone.Id)) is not { TriggerAmount: 42 })
+            throw new Exception("Catalog settings did not persist");
+        using var world = EngineRuntimeService.StartScene(Path.GetDirectoryName(project.ProjectFilePath)!, loaded.Entities, null, 180, "WASD");
+        world.SetPaused(true);
+        for (int i = 0; i < 10; i++) world.Step();
+        if (Math.Abs(world.CaptureSnapshot().Single(e => e.Id == actor.Id).Transform.PositionY - 32) > .001 ||
+            world.DrainBehaviourDiagnostics().Length != 0)
+            throw new Exception("Catalog-configured mechanic did not actually execute");
+    }
+
     /// <summary>Exercises authored decoration settings, undo/redo, persistence, prefab and shared runtime.</summary>
     private async Task VerifyDecorBehavioursAsync(DirectoryInfo root)
     {
@@ -9754,6 +9915,7 @@ public partial class MainWindow
         await VerifyAdventureAsync();
         await VerifyTemplateCopiesAsync(root);
         await VerifyCameraExampleAsync(root);
+        await VerifyMechanicCatalogAsync(root);
         await VerifyDecorBehavioursAsync(root);
         await VerifyDecorExampleAsync(root);
         await VerifySpriteAuditAsync(root);
