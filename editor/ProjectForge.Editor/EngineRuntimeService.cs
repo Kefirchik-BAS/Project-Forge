@@ -203,10 +203,11 @@ internal sealed partial class EngineRuntimeService : IDisposable
     /// </summary>
     public ForgeUpdateResult Update(double frameDeltaSeconds)
     {
+        BeginLogicBreakpointAdvance();
         bool dispatch = !_behaviourPaused && !GameEnded && PendingScene is null;
         var result = UpdateCore(frameDeltaSeconds);
         if (dispatch && _behaviourRuntime is not null && double.IsFinite(frameDeltaSeconds))
-            _behaviourRuntime.Update((float)Math.Clamp(frameDeltaSeconds, 0, 5.0 / 60));
+            _behaviourRuntime.Update((float)Math.Clamp(LogicBreakpointHitThisAdvance ? Math.Min(frameDeltaSeconds, result.StepsExecuted / 60.0) : frameDeltaSeconds, 0, 5.0 / 60));
         return result;
     }
 
@@ -216,7 +217,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
         ThrowIfDisposed();
         // Split platform and timer worlds to preserve event ordering within the native five-step catch-up budget.
         ResetLogicBudget();
-        if ((_behaviourRuntime is null && _particleHandles.Count == 0 && _platforms.Count == 0 && !PlatformControls && !HasAutomaticMotionClip && !_hasCompletionTransitions && _logic?.HasAnimationCompletionBindings != true && _logic?.HasAnimationMarkerBindings != true && _logic?.HasTimers != true && _logic?.HasKeyBindings != true && _logic?.HasUiBindings != true && _logic?.HasMovementBindings != true && !HasGraphContactBindings && !HasGraphContactBindings3D && !HasScene3DCharacter) ||
+        if ((!LogicBreakpointArmed && _behaviourRuntime is null && _particleHandles.Count == 0 && _platforms.Count == 0 && !PlatformControls && !HasAutomaticMotionClip && !_hasCompletionTransitions && _logic?.HasAnimationCompletionBindings != true && _logic?.HasAnimationMarkerBindings != true && _logic?.HasTimers != true && _logic?.HasKeyBindings != true && _logic?.HasUiBindings != true && _logic?.HasMovementBindings != true && !HasGraphContactBindings && !HasGraphContactBindings3D && !HasScene3DCharacter) ||
             frameDeltaSeconds <= 1.0 / 60 || !double.IsFinite(frameDeltaSeconds))
             return UpdateSlice(frameDeltaSeconds);
         double remaining = Math.Min(frameDeltaSeconds, 5.0 / 60);
@@ -228,7 +229,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
             last = UpdateSlice(slice);
             steps += last.StepsExecuted;
             remaining -= slice;
-            if (GameEnded || PendingScene is not null) break;
+            if (GameEnded || PendingScene is not null || LogicBreakpointHitThisAdvance) break;
         }
         last.StepsExecuted = steps;
         if (frameDeltaSeconds > 5.0 / 60) last.BacklogClamped = 1;
@@ -602,6 +603,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
     public void Step()
     {
         ThrowIfDisposed();
+        BeginLogicBreakpointAdvance();
         bool dispatch = !GameEnded && PendingScene is null;
         ResetLogicBudget();
         FlushMovementKeys();
