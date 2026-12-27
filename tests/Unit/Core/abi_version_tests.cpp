@@ -1098,6 +1098,57 @@ bool verify_distance_joints(ForgeEngineHandle engine)
 #endif
 }
 
+/// ABI 1.30: ordered batch reads are exact, including absent sprites, and failures write nothing.
+static bool verify_snapshot2d(ForgeEngineHandle engine)
+{
+    ForgeWorldConfig config{sizeof(config),FORGE_WORLD_KIND_2D,1.0/60.0,4,1,0};
+    ForgeWorldHandle world{},other{};
+    if(Forge_CreateWorld(engine,&config,&world)!=FORGE_OK||
+        Forge_CreateWorld(engine,&config,&other)!=FORGE_OK)return false;
+    ForgeEntityHandle first{},second{},foreign{},three{};
+    if(Forge_CreateEntity(engine,world,nullptr,&first)!=FORGE_OK||
+        Forge_CreateEntity(engine,world,nullptr,&second)!=FORGE_OK||
+        Forge_CreateEntity(engine,other,nullptr,&foreign)!=FORGE_OK||
+        Forge_CreateEntity3D(engine,world,nullptr,nullptr,&three)!=FORGE_OK)return false;
+    ForgeTransform2D pose{sizeof(pose),12.5,-8.25,45,2,.75};
+    constexpr char path[]="Assets/Sprites/test.png";
+    if(Forge_SetEntityTransform2D(engine,world,first,&pose)!=FORGE_OK||
+        Forge_SetEntitySprite2D(engine,world,first,path,sizeof(path)-1)!=FORGE_OK)return false;
+    const ForgeEntityHandle ids[]{second,first,second};
+    std::array<ForgeSnapshot2D,4> rows{};
+    rows[3].path_length=999;
+    if(Forge_GetSnapshot2D(engine,world,ids,3,rows.data(),4)!=FORGE_OK||
+        rows[0].path_length!=0||rows[0].transform.scale_x!=1||
+        rows[1].transform.position_x!=12.5||rows[1].transform.position_y!=-8.25||
+        rows[1].transform.rotation_degrees!=45||rows[1].transform.scale_x!=2||
+        rows[1].transform.scale_y!=.75||rows[1].transform.struct_size!=sizeof(pose)||
+        rows[1].path_length!=sizeof(path)-1||rows[1].reserved!=0||
+        std::memcmp(rows[1].path_utf8,path,sizeof(path)-1)!=0||
+        rows[2].path_length!=0||rows[3].path_length!=999)return false;
+    const auto old=rows;
+    const ForgeEntityHandle mixed[]{first,foreign}, incompatible[]{first,three};
+    if(Forge_GetSnapshot2D(engine,world,ids,3,rows.data(),2)!=FORGE_BUFFER_TOO_SMALL||
+        Forge_GetSnapshot2D(engine,world,mixed,2,rows.data(),4)!=FORGE_INVALID_HANDLE||
+        Forge_GetSnapshot2D(engine,world,incompatible,2,rows.data(),4)!=FORGE_NOT_FOUND||
+        Forge_GetSnapshot2D(engine,world,ids,0,rows.data(),4)!=FORGE_INVALID_ARGUMENT||
+        Forge_GetSnapshot2D(engine,world,ids,FORGE_SNAPSHOT2D_MAX_BATCH+1,rows.data(),4)!=FORGE_INVALID_ARGUMENT||
+        Forge_GetSnapshot2D(engine,world,nullptr,1,rows.data(),4)!=FORGE_INVALID_ARGUMENT||
+        std::memcmp(rows.data(),old.data(),sizeof(rows))!=0)return false;
+    constexpr char replacement[]="Assets/Sprites/next.png";
+    pose.position_x=99;pose.rotation_degrees=180;
+    if(Forge_SetEntitySprite2D(engine,world,first,replacement,sizeof(replacement)-1)!=FORGE_OK||
+        Forge_SetEntityTransform2D(engine,world,first,&pose)!=FORGE_OK||
+        Forge_GetSnapshot2D(engine,world,ids,3,rows.data(),4)!=FORGE_OK||
+        rows[1].transform.position_x!=99||rows[1].transform.rotation_degrees!=180||
+        rows[1].path_length!=sizeof(replacement)-1||
+        std::memcmp(rows[1].path_utf8,replacement,sizeof(replacement)-1)!=0)return false;
+    if(Forge_DestroyEntity(engine,world,first)!=FORGE_OK)return false;
+    const auto after=rows;
+    return Forge_GetSnapshot2D(engine,world,ids,3,rows.data(),4)==FORGE_INVALID_HANDLE&&
+        std::memcmp(rows.data(),after.data(),sizeof(rows))==0&&
+        Forge_DestroyWorld(engine,world)==FORGE_OK&&Forge_DestroyWorld(engine,other)==FORGE_OK;
+}
+
 /// @brief Verifies version discovery, diagnostics and forward-compatible output semantics.
 /// @return Zero when the process-independent ABI queries follow their contracts.
 int main()
@@ -1112,7 +1163,7 @@ int main()
     }
 
     if (version.struct_size != sizeof(ForgeApiVersion) ||
-        version.abi_major != 1 || version.abi_minor != 29 ||
+        version.abi_major != 1 || version.abi_minor != 30 ||
         version.engine_major != 0 || version.engine_minor != 1 || version.engine_patch != 0)
     {
         std::cerr << "Forge_GetApiVersion returned unexpected version fields.\n";
@@ -1261,6 +1312,10 @@ int main()
         return 15;
     }
 
+    if (!verify_snapshot2d(engine)) {
+        std::cerr << "Batched 2D snapshot ABI integration failed.\n";
+        return 83;
+    }
     if (!verify_physics3d(engine)) {
         std::cerr << "Physics3D ABI integration failed.\n";
         return 81;

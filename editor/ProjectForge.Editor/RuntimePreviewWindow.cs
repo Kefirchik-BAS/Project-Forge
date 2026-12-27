@@ -392,7 +392,7 @@ internal sealed partial class RuntimePreviewWindow : Window
     /// <summary>Normalizes keys only inside this window. Physical codes keep WASD working in Russian layout.</summary>
     private void OnMovementKey(object? sender, KeyEventArgs e)
     {
-        if(IsSegmentInput(e)||IsSphereInput(e)||IsContactInput(e)||IsBreakpointSearchInput(e)||IsSessionDebugInput(e))return;
+        if(IsSegmentInput(e)||IsSphereInput(e)||IsContactInput(e)||IsBreakpointSearchInput(e)||IsSessionDebugInput(e)||IsCSharpExchangeInput(e))return;
         bool down = e.RoutedEvent == KeyDownEvent;
         // Pause/end menus own keyboard navigation; paused movement input must not consume their keys.
         // SetPreviewFocus(false) already clears all held game keys when entering pause.
@@ -944,6 +944,8 @@ internal sealed partial class RuntimePreviewWindow : Window
     /// </summary>
     protected override void OnClosed(EventArgs e)
     {
+        _exchangeClosed=true;
+        _runtimeService.SetCSharpExchangeEnabled(false);
         CancelTrialDrag();
         CloseFrameProfiler();
         CloseTriggerTimeline();

@@ -33,7 +33,8 @@
           "font_size": 18,
           "color": "#A6E5FF",
           "binding": {
-            "source": 1
+            "source": 4,
+            "session_key": "Экспедиция.Кристаллы"
           }
         },
         {

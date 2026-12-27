@@ -9,6 +9,8 @@
 int main()
 {
     static_assert(sizeof(void*) == 8);
+    static_assert(sizeof(ForgeSnapshot2D)==568 && alignof(ForgeSnapshot2D)==8 &&
+        offsetof(ForgeSnapshot2D,path_length)==48 && offsetof(ForgeSnapshot2D,path_utf8)==56);
     static_assert(sizeof(ForgeResult) == 4);
     static_assert(sizeof(ForgePhysics3DConfig)==16 && alignof(ForgePhysics3DConfig)==4);
     static_assert(sizeof(ForgePhysics3DBodyDesc)==60 && alignof(ForgePhysics3DBodyDesc)==4);

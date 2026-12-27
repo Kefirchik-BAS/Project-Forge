@@ -5,6 +5,8 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Remove="ProjectTemplateCatalogSmoke.cs" />
+    <Compile Remove="AdventureCampaignSmoke.cs" />
     <Compile Remove="WindowSmoke.cs" />
     <Compile Remove="AdventureExportSmoke.cs" />
     <Compile Remove="SceneArchiveSmoke.cs" />

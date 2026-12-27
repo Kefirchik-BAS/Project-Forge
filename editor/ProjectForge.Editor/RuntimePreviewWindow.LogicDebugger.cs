@@ -65,6 +65,7 @@ internal sealed partial class RuntimePreviewWindow
         _logicBreakpointControls.Children.Add(_logicBreakpointStatus);
         content.Children.Add(_logicBreakpointControls);
         BuildSessionDebugger(content);
+        BuildCSharpExchangeDebugger(content);
         content.Children.Add(_logicDebugText);
         _logicDebugPanel.Content = new Border
         {
@@ -232,10 +233,12 @@ internal sealed partial class RuntimePreviewWindow
     /// <summary>Updates only on a changed event/history or explicit selection, never modifying the running graph.</summary>
     private void RefreshLogicDebugger(bool force = false, bool rebuildChoices = true, bool forceSession = false)
     {
-        _logicDebugButton.IsVisible = !_gameMode && (_runtimeService.HasLogicGraph || _runtimeService.SessionState.Count != 0 || _sessionKeyCatalog.Count != 0);
+        if(_exchangeClosed)return;
+        _logicDebugButton.IsVisible = !_gameMode && (_runtimeService.HasLogicGraph || _runtimeService.BehaviourCount != 0 || _runtimeService.SessionState.Count != 0 || _sessionKeyCatalog.Count != 0);
         if (!_logicDebugButton.IsVisible) { _logicDebugPanel.IsVisible = false; return; }
         _logicDebugButton.Content = EditorLocalization.Get(_logicDebugPanel.IsVisible ? "GraphDebugHide" : "GraphDebugShow");
         if (!_logicDebugPanel.IsVisible) return;
+        RefreshCSharpExchangeDebugger(force||forceSession);
         bool historyChanged = _shownHistoryRevision != _runtimeService.LogicHistoryRevision ||
             !ReferenceEquals(_shownBreakpointHit, _runtimeService.LastLogicBreakpointHit);
         if (!force && _shownLogicRevision == _runtimeService.LogicRevision && !historyChanged)

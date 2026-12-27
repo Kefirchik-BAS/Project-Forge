@@ -2,7 +2,7 @@
   "format": "forge-graph",
   "schema_version": 1,
   "graph_id": "ed14a300-0639-5462-a85e-3fe9a85c4fb7",
-  "name": "Подсказки: Хранилище",
+  "name": "Экспедиция: сбор образцов",
   "variables": [
     {
       "id": "6f1e10b9-c961-5f59-857d-8577014e1b94",
@@ -80,11 +80,11 @@
       "node_type_id": "forge.flow.message",
       "node_version": 1,
       "position": {
-        "x": 560,
-        "y": 40
+        "x": 2000,
+        "y": 380
       },
       "properties": {
-        "text": "Хранилище: соберите два кристалла и идите к маяку."
+        "text": "Хранилище: соберите два кристалла. Маяк — финиш; верхний портал — назад с сохранением образцов."
       },
       "ports": [
         {
@@ -107,7 +107,7 @@
       "node_version": 1,
       "position": {
         "x": 40,
-        "y": 380
+        "y": 600
       },
       "properties": {
         "entity_id": "5f27ae1c-69b7-5e95-96b1-bd349a245349"
@@ -126,8 +126,8 @@
       "node_type_id": "forge.flow.message",
       "node_version": 1,
       "position": {
-        "x": 300,
-        "y": 380
+        "x": 1440,
+        "y": 770
       },
       "properties": {
         "text": "Кристалл собран."
@@ -153,7 +153,7 @@
       "node_version": 1,
       "position": {
         "x": 40,
-        "y": 550
+        "y": 900
       },
       "properties": {
         "entity_id": "4a41272a-e5db-57da-acdb-45b7012ba88d"
@@ -172,8 +172,8 @@
       "node_type_id": "forge.flow.message",
       "node_version": 1,
       "position": {
-        "x": 300,
-        "y": 550
+        "x": 1440,
+        "y": 1070
       },
       "properties": {
         "text": "Кристалл собран."
@@ -199,7 +199,7 @@
       "node_version": 1,
       "position": {
         "x": 40,
-        "y": 720
+        "y": 1220
       },
       "properties": {
         "entity_id": "e3beefe4-69bd-5a8d-a86b-4174a750e125"
@@ -218,8 +218,8 @@
       "node_type_id": "forge.flow.message",
       "node_version": 1,
       "position": {
-        "x": 300,
-        "y": 720
+        "x": 880,
+        "y": 1220
       },
       "properties": {
         "text": "Маяк достигнут."
@@ -245,7 +245,7 @@
       "node_version": 1,
       "position": {
         "x": 40,
-        "y": 890
+        "y": 1580
       },
       "properties": {
         "entity_id": "dd282fe9-c673-515b-beb1-c102a0831ea4"
@@ -264,11 +264,11 @@
       "node_type_id": "forge.flow.message",
       "node_version": 1,
       "position": {
-        "x": 300,
-        "y": 890
+        "x": 320,
+        "y": 1580
       },
       "properties": {
-        "text": "Переход между уровнями."
+        "text": "Возвращаемся в лабораторию. Собранные образцы останутся в сеансе."
       },
       "ports": [
         {
@@ -290,7 +290,7 @@
       "node_type_id": "forge.flow.end",
       "node_version": 1,
       "position": {
-        "x": 1080,
+        "x": 2600,
         "y": 40
       },
       "properties": {},
@@ -309,7 +309,7 @@
       "node_version": 1,
       "position": {
         "x": 40,
-        "y": 210
+        "y": 200
       },
       "properties": {
         "button_id": "ed8f76d4-4496-5cb9-aaa0-be97e6c838db"
@@ -328,13 +328,693 @@
       "node_type_id": "forge.session.load_int",
       "node_version": 1,
       "position": {
-        "x": 300,
+        "x": 320,
         "y": 40
       },
       "properties": {
         "variable_id": "6f1e10b9-c961-5f59-857d-8577014e1b94",
         "key": "Экспедиция.Этап"
       },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "74a638d5-c8f2-5277-a41a-9822951f7eb6",
+      "node_type_id": "forge.session.compare_int",
+      "node_version": 1,
+      "position": {
+        "x": 600,
+        "y": 40
+      },
+      "properties": {
+        "key": "Экспедиция.Кристалл1",
+        "operation": "eq",
+        "value": 1
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "true",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        },
+        {
+          "id": "false",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "02d06d50-0230-55c5-a9e0-ac85e47bb298",
+      "node_type_id": "forge.game.set_visible",
+      "node_version": 1,
+      "position": {
+        "x": 880,
+        "y": 40
+      },
+      "properties": {
+        "entity_id": "5f27ae1c-69b7-5e95-96b1-bd349a245349",
+        "visible": false
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "29e06afd-2e37-54d0-983f-7a54220f34b0",
+      "node_type_id": "forge.session.compare_int",
+      "node_version": 1,
+      "position": {
+        "x": 1160,
+        "y": 40
+      },
+      "properties": {
+        "key": "Экспедиция.Кристалл2",
+        "operation": "eq",
+        "value": 1
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "true",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        },
+        {
+          "id": "false",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "292a3b3b-59b1-5a66-82bb-b864716ab4ec",
+      "node_type_id": "forge.game.set_visible",
+      "node_version": 1,
+      "position": {
+        "x": 1440,
+        "y": 40
+      },
+      "properties": {
+        "entity_id": "4a41272a-e5db-57da-acdb-45b7012ba88d",
+        "visible": false
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "a4e7e3da-6627-504c-9001-3ceda5661038",
+      "node_type_id": "forge.session.compare_int",
+      "node_version": 1,
+      "position": {
+        "x": 1720,
+        "y": 40
+      },
+      "properties": {
+        "key": "Экспедиция.Кристаллы",
+        "operation": "eq",
+        "value": 2
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "true",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        },
+        {
+          "id": "false",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "6e779a07-3011-5d09-8a5e-6678de737e7e",
+      "node_type_id": "forge.session.compare_int",
+      "node_version": 1,
+      "position": {
+        "x": 2000,
+        "y": 210
+      },
+      "properties": {
+        "key": "Экспедиция.Кристаллы",
+        "operation": "eq",
+        "value": 1
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "true",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        },
+        {
+          "id": "false",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "aa48e428-016b-5e19-9f6b-387cb2509e75",
+      "node_type_id": "forge.flow.message",
+      "node_version": 1,
+      "position": {
+        "x": 2000,
+        "y": 40
+      },
+      "properties": {
+        "text": "Оба кристалла собраны! Идите к маяку или вернитесь через верхний портал на контрольную точку."
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "188e5450-6a6f-5531-b527-98126ca95154",
+      "node_type_id": "forge.flow.message",
+      "node_version": 1,
+      "position": {
+        "x": 2280,
+        "y": 210
+      },
+      "properties": {
+        "text": "Остался один кристалл. Верхний портал возвращает в лабораторию, образцы сохраняются в сеансе."
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "10ea417c-a190-5df4-a6cf-fe5802be4057",
+      "node_type_id": "forge.session.compare_int",
+      "node_version": 1,
+      "position": {
+        "x": 320,
+        "y": 600
+      },
+      "properties": {
+        "key": "Экспедиция.Кристалл1",
+        "operation": "eq",
+        "value": 0
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "true",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        },
+        {
+          "id": "false",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "d9cf7b6d-ee60-50e1-9446-80f6aad09ae5",
+      "node_type_id": "forge.session.command_int",
+      "node_version": 1,
+      "position": {
+        "x": 600,
+        "y": 600
+      },
+      "properties": {
+        "key": "Экспедиция.Кристалл1",
+        "operation": "set",
+        "value": 1
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "585c3486-4f8c-57a4-ae60-0388ea2c5dcb",
+      "node_type_id": "forge.session.command_int",
+      "node_version": 1,
+      "position": {
+        "x": 880,
+        "y": 600
+      },
+      "properties": {
+        "key": "Экспедиция.Кристаллы",
+        "operation": "add",
+        "value": 1
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "5eb1b312-b2ce-5cba-ad41-309c7028f174",
+      "node_type_id": "forge.game.set_visible",
+      "node_version": 1,
+      "position": {
+        "x": 1160,
+        "y": 600
+      },
+      "properties": {
+        "entity_id": "5f27ae1c-69b7-5e95-96b1-bd349a245349",
+        "visible": false
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "af7fee5b-65fb-51fd-adbc-55eb135406e2",
+      "node_type_id": "forge.session.compare_int",
+      "node_version": 1,
+      "position": {
+        "x": 1440,
+        "y": 600
+      },
+      "properties": {
+        "key": "Экспедиция.Кристаллы",
+        "operation": "eq",
+        "value": 2
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "true",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        },
+        {
+          "id": "false",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "2c9ca1e0-a978-5d3a-bbc7-ad6ea8f97971",
+      "node_type_id": "forge.flow.message",
+      "node_version": 1,
+      "position": {
+        "x": 1720,
+        "y": 600
+      },
+      "properties": {
+        "text": "Два кристалла собраны! Доступен финиш у маяка или доставка в лабораторию."
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "a996fa49-05a3-50b9-82f3-1f77c551b0ae",
+      "node_type_id": "forge.session.compare_int",
+      "node_version": 1,
+      "position": {
+        "x": 320,
+        "y": 900
+      },
+      "properties": {
+        "key": "Экспедиция.Кристалл2",
+        "operation": "eq",
+        "value": 0
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "true",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        },
+        {
+          "id": "false",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "2e6faa3b-8add-55d5-9130-f81e7b1666ca",
+      "node_type_id": "forge.session.command_int",
+      "node_version": 1,
+      "position": {
+        "x": 600,
+        "y": 900
+      },
+      "properties": {
+        "key": "Экспедиция.Кристалл2",
+        "operation": "set",
+        "value": 1
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "ce91e6b4-933d-56b1-b952-66214c26784e",
+      "node_type_id": "forge.session.command_int",
+      "node_version": 1,
+      "position": {
+        "x": 880,
+        "y": 900
+      },
+      "properties": {
+        "key": "Экспедиция.Кристаллы",
+        "operation": "add",
+        "value": 1
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "d860c473-ed6f-56b1-bf97-70e594d59e28",
+      "node_type_id": "forge.game.set_visible",
+      "node_version": 1,
+      "position": {
+        "x": 1160,
+        "y": 900
+      },
+      "properties": {
+        "entity_id": "4a41272a-e5db-57da-acdb-45b7012ba88d",
+        "visible": false
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "702f098c-d552-510d-b4de-6b4bcac3d5f3",
+      "node_type_id": "forge.session.compare_int",
+      "node_version": 1,
+      "position": {
+        "x": 1440,
+        "y": 900
+      },
+      "properties": {
+        "key": "Экспедиция.Кристаллы",
+        "operation": "eq",
+        "value": 2
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "true",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        },
+        {
+          "id": "false",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "26429aa9-85e4-557e-9e72-44691a3a5529",
+      "node_type_id": "forge.flow.message",
+      "node_version": 1,
+      "position": {
+        "x": 1720,
+        "y": 900
+      },
+      "properties": {
+        "text": "Два кристалла собраны! Доступен финиш у маяка или доставка в лабораторию."
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "5c4d1d91-c408-5a42-a843-a8ae84e4d73b",
+      "node_type_id": "forge.session.compare_int",
+      "node_version": 1,
+      "position": {
+        "x": 320,
+        "y": 1220
+      },
+      "properties": {
+        "key": "Экспедиция.Кристаллы",
+        "operation": "eq",
+        "value": 2
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "true",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        },
+        {
+          "id": "false",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "210f714f-98e7-5ef0-a6eb-da4c38ae1f7c",
+      "node_type_id": "forge.flow.message",
+      "node_version": 1,
+      "position": {
+        "x": 600,
+        "y": 1390
+      },
+      "properties": {
+        "text": "Маяк закрыт: нужны оба кристалла."
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "51a95b6d-9449-5820-af03-64e300baf3a3",
+      "node_type_id": "forge.game.win",
+      "node_version": 1,
+      "position": {
+        "x": 1160,
+        "y": 1220
+      },
+      "properties": {},
       "ports": [
         {
           "id": "in",
@@ -367,13 +1047,6 @@
       "to_port_id": "in"
     },
     {
-      "id": "79f98f23-ab3e-5eb5-bd8d-b192e1de570a",
-      "from_node_id": "eb47b375-66bb-5f8f-9dd6-bc33953ab1f0",
-      "from_port_id": "out",
-      "to_node_id": "db96e177-5fc5-5340-a7db-44b1304b7916",
-      "to_port_id": "in"
-    },
-    {
       "id": "17f13a7b-f6a0-5e8b-8cbc-38e51d797240",
       "from_node_id": "db96e177-5fc5-5340-a7db-44b1304b7916",
       "from_port_id": "out",
@@ -381,29 +1054,8 @@
       "to_port_id": "in"
     },
     {
-      "id": "90da136d-697e-5a6b-a339-0185424d5d88",
-      "from_node_id": "47e6e13a-a1c9-5b40-9754-fff52b2912f1",
-      "from_port_id": "out",
-      "to_node_id": "36b01bf4-b116-59e3-b62a-d4dab4a9f4a2",
-      "to_port_id": "in"
-    },
-    {
       "id": "a5ab8507-b8fb-566c-a02f-9ac58190531e",
       "from_node_id": "36b01bf4-b116-59e3-b62a-d4dab4a9f4a2",
-      "from_port_id": "out",
-      "to_node_id": "e7fca127-9a6e-5e01-ae53-90cf5d9a30ad",
-      "to_port_id": "in"
-    },
-    {
-      "id": "84e44322-881f-5d0d-807c-55b0f2bb39e5",
-      "from_node_id": "12486b55-a4d1-5639-af01-b693ffaae029",
-      "from_port_id": "out",
-      "to_node_id": "162277fa-4730-5d52-bd90-c0cf4ced72ef",
-      "to_port_id": "in"
-    },
-    {
-      "id": "d0fef306-0a48-5d90-bdce-273e76b1f0a0",
-      "from_node_id": "162277fa-4730-5d52-bd90-c0cf4ced72ef",
       "from_port_id": "out",
       "to_node_id": "e7fca127-9a6e-5e01-ae53-90cf5d9a30ad",
       "to_port_id": "in"
@@ -430,10 +1082,262 @@
       "to_port_id": "in"
     },
     {
-      "id": "47e1c4e3-d8f3-5e00-ba91-7d44c98174d2",
+      "id": "4196281d-760c-5eda-ba74-6c36db65606e",
       "from_node_id": "0e0e7f59-a7d0-5259-99f7-20135fc33dd1",
       "from_port_id": "out",
+      "to_node_id": "74a638d5-c8f2-5277-a41a-9822951f7eb6",
+      "to_port_id": "in"
+    },
+    {
+      "id": "e0cd1102-f9cb-5da6-b20b-12bef160bf6a",
+      "from_node_id": "74a638d5-c8f2-5277-a41a-9822951f7eb6",
+      "from_port_id": "true",
+      "to_node_id": "02d06d50-0230-55c5-a9e0-ac85e47bb298",
+      "to_port_id": "in"
+    },
+    {
+      "id": "4fbab416-0d62-5641-84df-2a8babe9f36d",
+      "from_node_id": "74a638d5-c8f2-5277-a41a-9822951f7eb6",
+      "from_port_id": "false",
+      "to_node_id": "29e06afd-2e37-54d0-983f-7a54220f34b0",
+      "to_port_id": "in"
+    },
+    {
+      "id": "20577e05-66bd-53de-be92-0767cef6e512",
+      "from_node_id": "02d06d50-0230-55c5-a9e0-ac85e47bb298",
+      "from_port_id": "out",
+      "to_node_id": "29e06afd-2e37-54d0-983f-7a54220f34b0",
+      "to_port_id": "in"
+    },
+    {
+      "id": "5ae7c703-5cb4-50ae-88a3-5a4d4849c1c6",
+      "from_node_id": "29e06afd-2e37-54d0-983f-7a54220f34b0",
+      "from_port_id": "true",
+      "to_node_id": "292a3b3b-59b1-5a66-82bb-b864716ab4ec",
+      "to_port_id": "in"
+    },
+    {
+      "id": "837f392d-b3cb-503e-96b3-955f378a5a31",
+      "from_node_id": "29e06afd-2e37-54d0-983f-7a54220f34b0",
+      "from_port_id": "false",
+      "to_node_id": "a4e7e3da-6627-504c-9001-3ceda5661038",
+      "to_port_id": "in"
+    },
+    {
+      "id": "cbf1e0fa-cf0f-566c-8663-9d8e34b5411a",
+      "from_node_id": "292a3b3b-59b1-5a66-82bb-b864716ab4ec",
+      "from_port_id": "out",
+      "to_node_id": "a4e7e3da-6627-504c-9001-3ceda5661038",
+      "to_port_id": "in"
+    },
+    {
+      "id": "faf60695-5837-5f22-bce0-e5e29a6d00cc",
+      "from_node_id": "a4e7e3da-6627-504c-9001-3ceda5661038",
+      "from_port_id": "true",
+      "to_node_id": "aa48e428-016b-5e19-9f6b-387cb2509e75",
+      "to_port_id": "in"
+    },
+    {
+      "id": "9a68bd5c-9e26-5769-9493-500801206634",
+      "from_node_id": "a4e7e3da-6627-504c-9001-3ceda5661038",
+      "from_port_id": "false",
+      "to_node_id": "6e779a07-3011-5d09-8a5e-6678de737e7e",
+      "to_port_id": "in"
+    },
+    {
+      "id": "656d22c8-33a6-5c14-81f2-347f4e70cd3d",
+      "from_node_id": "6e779a07-3011-5d09-8a5e-6678de737e7e",
+      "from_port_id": "true",
+      "to_node_id": "188e5450-6a6f-5531-b527-98126ca95154",
+      "to_port_id": "in"
+    },
+    {
+      "id": "1ead8bbb-cc39-55c8-8030-e7bb8438063c",
+      "from_node_id": "6e779a07-3011-5d09-8a5e-6678de737e7e",
+      "from_port_id": "false",
       "to_node_id": "1bee0a5d-1bbd-575d-8cb3-216932725a31",
+      "to_port_id": "in"
+    },
+    {
+      "id": "5342278c-5e56-50a8-88b0-cadd482da327",
+      "from_node_id": "aa48e428-016b-5e19-9f6b-387cb2509e75",
+      "from_port_id": "out",
+      "to_node_id": "e7fca127-9a6e-5e01-ae53-90cf5d9a30ad",
+      "to_port_id": "in"
+    },
+    {
+      "id": "e48a9396-4233-556a-a026-7cdfef87c2d3",
+      "from_node_id": "188e5450-6a6f-5531-b527-98126ca95154",
+      "from_port_id": "out",
+      "to_node_id": "e7fca127-9a6e-5e01-ae53-90cf5d9a30ad",
+      "to_port_id": "in"
+    },
+    {
+      "id": "2416ee66-191f-5890-951c-4db6df6b1deb",
+      "from_node_id": "eb47b375-66bb-5f8f-9dd6-bc33953ab1f0",
+      "from_port_id": "out",
+      "to_node_id": "10ea417c-a190-5df4-a6cf-fe5802be4057",
+      "to_port_id": "in"
+    },
+    {
+      "id": "66885794-8ee2-52ce-8044-c0f31b42509d",
+      "from_node_id": "10ea417c-a190-5df4-a6cf-fe5802be4057",
+      "from_port_id": "true",
+      "to_node_id": "d9cf7b6d-ee60-50e1-9446-80f6aad09ae5",
+      "to_port_id": "in"
+    },
+    {
+      "id": "d1bc5299-03fe-5557-b3cf-949a147d6251",
+      "from_node_id": "10ea417c-a190-5df4-a6cf-fe5802be4057",
+      "from_port_id": "false",
+      "to_node_id": "e7fca127-9a6e-5e01-ae53-90cf5d9a30ad",
+      "to_port_id": "in"
+    },
+    {
+      "id": "b526215e-841f-589f-90c0-d7a100986a7f",
+      "from_node_id": "d9cf7b6d-ee60-50e1-9446-80f6aad09ae5",
+      "from_port_id": "out",
+      "to_node_id": "585c3486-4f8c-57a4-ae60-0388ea2c5dcb",
+      "to_port_id": "in"
+    },
+    {
+      "id": "0b5b6b02-f4fe-5667-beb3-74f5414e3053",
+      "from_node_id": "585c3486-4f8c-57a4-ae60-0388ea2c5dcb",
+      "from_port_id": "out",
+      "to_node_id": "5eb1b312-b2ce-5cba-ad41-309c7028f174",
+      "to_port_id": "in"
+    },
+    {
+      "id": "27a36df6-7ba9-5009-ba16-59f90cf650a0",
+      "from_node_id": "5eb1b312-b2ce-5cba-ad41-309c7028f174",
+      "from_port_id": "out",
+      "to_node_id": "af7fee5b-65fb-51fd-adbc-55eb135406e2",
+      "to_port_id": "in"
+    },
+    {
+      "id": "0b23568b-d2ac-5392-a22a-fb4e106a70e0",
+      "from_node_id": "af7fee5b-65fb-51fd-adbc-55eb135406e2",
+      "from_port_id": "true",
+      "to_node_id": "2c9ca1e0-a978-5d3a-bbc7-ad6ea8f97971",
+      "to_port_id": "in"
+    },
+    {
+      "id": "63a39adc-ae6c-580a-8437-a14a782a99f2",
+      "from_node_id": "af7fee5b-65fb-51fd-adbc-55eb135406e2",
+      "from_port_id": "false",
+      "to_node_id": "db96e177-5fc5-5340-a7db-44b1304b7916",
+      "to_port_id": "in"
+    },
+    {
+      "id": "c5c08f11-250e-5393-9249-0e2e4b5a2375",
+      "from_node_id": "2c9ca1e0-a978-5d3a-bbc7-ad6ea8f97971",
+      "from_port_id": "out",
+      "to_node_id": "e7fca127-9a6e-5e01-ae53-90cf5d9a30ad",
+      "to_port_id": "in"
+    },
+    {
+      "id": "c40d230b-758e-5187-8105-cc471b34acc6",
+      "from_node_id": "47e6e13a-a1c9-5b40-9754-fff52b2912f1",
+      "from_port_id": "out",
+      "to_node_id": "a996fa49-05a3-50b9-82f3-1f77c551b0ae",
+      "to_port_id": "in"
+    },
+    {
+      "id": "03f7bd7a-c284-5e9f-9f91-a4f920d98a61",
+      "from_node_id": "a996fa49-05a3-50b9-82f3-1f77c551b0ae",
+      "from_port_id": "true",
+      "to_node_id": "2e6faa3b-8add-55d5-9130-f81e7b1666ca",
+      "to_port_id": "in"
+    },
+    {
+      "id": "15b9fb88-ebf1-53c7-8146-2103e08228d6",
+      "from_node_id": "a996fa49-05a3-50b9-82f3-1f77c551b0ae",
+      "from_port_id": "false",
+      "to_node_id": "e7fca127-9a6e-5e01-ae53-90cf5d9a30ad",
+      "to_port_id": "in"
+    },
+    {
+      "id": "7b02031c-b414-514b-af4c-af418bfffab1",
+      "from_node_id": "2e6faa3b-8add-55d5-9130-f81e7b1666ca",
+      "from_port_id": "out",
+      "to_node_id": "ce91e6b4-933d-56b1-b952-66214c26784e",
+      "to_port_id": "in"
+    },
+    {
+      "id": "777b89e3-2c03-52d0-8f38-87603d2986fb",
+      "from_node_id": "ce91e6b4-933d-56b1-b952-66214c26784e",
+      "from_port_id": "out",
+      "to_node_id": "d860c473-ed6f-56b1-bf97-70e594d59e28",
+      "to_port_id": "in"
+    },
+    {
+      "id": "61387545-979e-5cea-87a8-f2db06bbc651",
+      "from_node_id": "d860c473-ed6f-56b1-bf97-70e594d59e28",
+      "from_port_id": "out",
+      "to_node_id": "702f098c-d552-510d-b4de-6b4bcac3d5f3",
+      "to_port_id": "in"
+    },
+    {
+      "id": "0498fd50-0502-5155-bfe6-7aadeb17d5e4",
+      "from_node_id": "702f098c-d552-510d-b4de-6b4bcac3d5f3",
+      "from_port_id": "true",
+      "to_node_id": "26429aa9-85e4-557e-9e72-44691a3a5529",
+      "to_port_id": "in"
+    },
+    {
+      "id": "978a071a-f375-5813-86e1-9dc94f02f788",
+      "from_node_id": "702f098c-d552-510d-b4de-6b4bcac3d5f3",
+      "from_port_id": "false",
+      "to_node_id": "36b01bf4-b116-59e3-b62a-d4dab4a9f4a2",
+      "to_port_id": "in"
+    },
+    {
+      "id": "40432f5b-4169-521e-9924-47d969fae27a",
+      "from_node_id": "26429aa9-85e4-557e-9e72-44691a3a5529",
+      "from_port_id": "out",
+      "to_node_id": "e7fca127-9a6e-5e01-ae53-90cf5d9a30ad",
+      "to_port_id": "in"
+    },
+    {
+      "id": "88744878-b794-5e3f-acf5-01e6f3a5f574",
+      "from_node_id": "12486b55-a4d1-5639-af01-b693ffaae029",
+      "from_port_id": "out",
+      "to_node_id": "5c4d1d91-c408-5a42-a843-a8ae84e4d73b",
+      "to_port_id": "in"
+    },
+    {
+      "id": "33311418-07a4-53dd-a489-aa8dd5fc6cee",
+      "from_node_id": "5c4d1d91-c408-5a42-a843-a8ae84e4d73b",
+      "from_port_id": "true",
+      "to_node_id": "162277fa-4730-5d52-bd90-c0cf4ced72ef",
+      "to_port_id": "in"
+    },
+    {
+      "id": "c3f655f1-d004-5f24-99b4-6c7fdb86b838",
+      "from_node_id": "5c4d1d91-c408-5a42-a843-a8ae84e4d73b",
+      "from_port_id": "false",
+      "to_node_id": "210f714f-98e7-5ef0-a6eb-da4c38ae1f7c",
+      "to_port_id": "in"
+    },
+    {
+      "id": "244af993-5ed4-5f9f-9218-a44d8d0fe4d2",
+      "from_node_id": "162277fa-4730-5d52-bd90-c0cf4ced72ef",
+      "from_port_id": "out",
+      "to_node_id": "51a95b6d-9449-5820-af03-64e300baf3a3",
+      "to_port_id": "in"
+    },
+    {
+      "id": "f71ea28a-1405-58a0-9046-78f992376deb",
+      "from_node_id": "51a95b6d-9449-5820-af03-64e300baf3a3",
+      "from_port_id": "out",
+      "to_node_id": "e7fca127-9a6e-5e01-ae53-90cf5d9a30ad",
+      "to_port_id": "in"
+    },
+    {
+      "id": "2b39a3a3-af42-59fd-b3be-cc3b25b1543f",
+      "from_node_id": "210f714f-98e7-5ef0-a6eb-da4c38ae1f7c",
+      "from_port_id": "out",
+      "to_node_id": "e7fca127-9a6e-5e01-ae53-90cf5d9a30ad",
       "to_port_id": "in"
     }
   ],

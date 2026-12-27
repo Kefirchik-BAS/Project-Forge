@@ -1,0 +1,3 @@
+add_executable(forge_snapshot2d_benchmarks snapshot2d_benchmarks.cpp)
+target_link_libraries(forge_snapshot2d_benchmarks PRIVATE forge_abi)
+target_compile_features(forge_snapshot2d_benchmarks PRIVATE cxx_std_20)
