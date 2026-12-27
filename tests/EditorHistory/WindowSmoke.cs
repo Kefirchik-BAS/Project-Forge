@@ -6902,6 +6902,106 @@ public partial class MainWindow
         if(!rejected||Directory.GetFiles(folder).Length!=3)throw new Exception("Generated sample invalid stem accepted");
     }
 
+    /// <summary>Transfer explicit appearance marks from a real graph-driven F5 world, preserving material ownership and one authoring undo.</summary>
+    private async Task VerifyRuntimeAppearanceTransferAsync(DirectoryInfo root)
+    {
+        var material=new ForgeMaterial{Id=Guid.NewGuid(),Name="Linked",Tint="#AABBCC",Opacity=80,Blend=1};
+        var project=(await _projectService.CreateAsync(root.FullName,"Runtime appearance transfer")) with{Materials=[material]};
+        await ShowProjectAsync(project);
+        ForgeSceneEntity Entity(string name,double x)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name,Enabled=true},new(x,0,0,1,1));
+        var appearance=new SceneSpritePresentation(70,50,120,4,-3,0,0xCCDDFF);
+        var first=appearance.Write(Entity("Свободный",-100));
+        var linked=SceneMaterials.Assign(Entity("Материал",100),material);
+        var other=Entity("Другое",300);
+        _currentScene=_currentScene! with{Entities=[first,linked,other]};ResetHistory();RefreshHierarchy(first.Id);
+        var baseline=_currentScene;
+        var draft=SceneGraphDraft.Create("Transfer appearance",[],sceneEntities:ProjectService.GraphEntities(baseline));
+        Guid previous=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
+        foreach(var (entity,alpha,rgb) in new[]{(first,30,0x123456),(linked,40,0x654321)})
+        {
+            foreach(var (type,value) in new[]{(GraphNodeTypes.SetOpacity,alpha),(GraphNodeTypes.SetTint,rgb),(GraphNodeTypes.SetMirror,3)})
+            {
+                var node=draft.AddNode(type,200,0);draft.SetProperties(node,"",entity.Id,value);
+                draft.Connect(previous,"out",node);previous=node;
+            }
+        }
+        draft.Connect(previous,"out",draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Message).Id);
+        _runtimeGraphs=new(){[baseline.SceneId]=new SceneGraphAsset(draft.Document,[],draft.Compile())};
+        try
+        {
+            StartPreview(Path.GetDirectoryName(project.ProjectFilePath)!,baseline.Entities,false,runtimeScene:baseline);
+            OnPauseRuntimeClick(null,new RoutedEventArgs());await Task.Delay(150);
+            var runtime=_runtimeService!;var preview=_runtimePreview!;var snapshot=runtime.CaptureSnapshot();
+            var rows=RuntimeAppearanceComparison.Compare(RuntimeAppearanceComparison.Baseline(baseline.Entities),snapshot);
+            var a=rows.Single(r=>r.Source.Id==first.Id);var b=rows.Single(r=>r.Source.Id==linked.Id);
+            var requestA=new RuntimeAppearanceTransfer(first.Id,a.Source.Value,a.Live!.Value,RuntimeAppearanceFields.Opacity|RuntimeAppearanceFields.MirrorX);
+            var requestB=new RuntimeAppearanceTransfer(linked.Id,b.Source.Value,b.Live!.Value,RuntimeAppearanceFields.MirrorY);
+            if(RuntimeAppearanceTransferPlan.Available(a.Source.Value,a.Live.Value)!=RuntimeAppearanceFields.All||
+                RuntimeAppearanceTransferPlan.Available(b.Source.Value,b.Live.Value)!=(RuntimeAppearanceFields.MirrorX|RuntimeAppearanceFields.MirrorY)||
+                RuntimeAppearanceTransferPlan.TryPlan(appearance,false,requestA with{Fields=(RuntimeAppearanceFields)16},out _)||
+                RuntimeAppearanceTransferPlan.TryPlan(appearance with{OpacityPercent=50},false,requestA,out _)||
+                RuntimeAppearanceTransferPlan.TryPlan(b.Source.Value.Presentation,true,requestB with{Fields=RuntimeAppearanceFields.Opacity},out _))
+                throw new Exception("Appearance transfer pure plan material/unknown/stale protections");
+            var authoredOther=appearance with{RenderLayer=7,MirrorFlags=2};
+            _currentScene=baseline with{Entities=[authoredOther.Write(first),linked,other]};var before=_currentScene;
+            RuntimePoseTransferResult Apply(params RuntimeAppearanceTransfer[] requests)=>ApplyCapturedRuntimeAppearances(project,baseline,runtime,requests);
+            if(Apply(requestA,requestB with{Fields=RuntimeAppearanceFields.Tint})!=RuntimePoseTransferResult.Rejected||
+                Apply(requestA,requestA)!=RuntimePoseTransferResult.Rejected||
+                Apply(requestA with{Live=requestA.Live with{Presentation=requestA.Live.Presentation with{OpacityPercent=31}}})!=RuntimePoseTransferResult.Rejected||
+                _currentScene!=before||_history.CanUndo)
+                throw new Exception("Appearance batch invalid material/duplicate/stale snapshot atomicity");
+            _fixedObjects.Add(linked.Id);
+            if(Apply(requestA,requestB)!=RuntimePoseTransferResult.Rejected||_currentScene!=before||_history.CanUndo)
+                throw new Exception("Appearance batch locked object atomicity");
+            _fixedObjects.Remove(linked.Id);
+            _currentScene=before with{Entities=[before.Entities[0],SceneMaterials.Assign(linked,material with{Id=Guid.NewGuid()}),other]};
+            if(Apply(requestA,requestB)!=RuntimePoseTransferResult.Rejected||_history.CanUndo)
+                throw new Exception("Changed material identity accepted");
+            _currentScene=before;
+            var button=preview.GetVisualDescendants().OfType<Button>().Single(c=>c.Name=="RuntimeAppearanceComparison");
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
+            var dialog=preview.OwnedWindows.OfType<RuntimeAppearanceComparisonWindow>().Single(w=>w.IsVisible);
+            try
+            {
+                T Find<T>(string name) where T:Control=>dialog.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+                var search=Find<TextBox>("RuntimeAppearanceSearch");var submit=Find<Button>("RuntimeAppearanceTransfer");
+                search.Text=first.Id.ToString("D");await Task.Delay(50);
+                if(submit.IsEnabled||!Enumerable.Range(0,4).All(i=>Find<CheckBox>("RuntimeAppearanceTake"+i).IsEnabled))
+                    throw new Exception("Appearance transfer not explicit");
+                Find<CheckBox>("RuntimeAppearanceTake0").IsChecked=true;Find<CheckBox>("RuntimeAppearanceTake2").IsChecked=true;
+                search.Text=linked.Id.ToString("D");await Task.Delay(60);
+                if(Find<CheckBox>("RuntimeAppearanceTake0").IsEnabled||Find<CheckBox>("RuntimeAppearanceTake1").IsEnabled||
+                    !Find<CheckBox>("RuntimeAppearanceTake2").IsEnabled||!Find<CheckBox>("RuntimeAppearanceTake3").IsEnabled)
+                    throw new Exception("Material-controlled opacity/color should not be transferable");
+                Find<CheckBox>("RuntimeAppearanceTake3").IsChecked=true;
+                search.Text="";Find<CheckBox>("RuntimeAppearanceOnlyMarked").IsChecked=true;await Task.Delay(60);
+                if(Find<ListBox>("RuntimeAppearanceRows").Items.Count!=2||!submit.IsEnabled||
+                    submit.Content?.ToString()!=EditorLocalization.Format("RuntimePoseTransferBatch",2))
+                    throw new Exception("Appearance marks lost across search");
+                CaptureTestWindow(dialog,"runtime-appearance-transfer");submit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Task.Delay(100);
+            }
+            finally{if(dialog.IsVisible)dialog.Close();}
+            var expectedA=authoredOther with{OpacityPercent=30,MirrorFlags=3};
+            var expectedB=b.Source.Value.Presentation with{MirrorFlags=2};
+            if(SceneSpritePresentation.Read(_currentScene!.Entities[0])!=expectedA||
+                SceneSpritePresentation.Read(_currentScene.Entities[1])!=expectedB||SceneMaterials.Read(_currentScene.Entities[1])!=material.Id||
+                _currentScene.Entities[2]!=other||project.Materials.Single()!=material||!_history.CanUndo||
+                !snapshot.SequenceEqual(runtime.CaptureSnapshot()))
+                throw new Exception("Appearance transfer changed unselected fields, source material, other entity or runtime");
+            MoveHistory(false);
+            if(_currentScene!=before||_history.CanUndo||!_history.CanRedo)throw new Exception("Appearance batch must be exactly one undo");
+            MoveHistory(true);
+            if(SceneSpritePresentation.Read(_currentScene!.Entities[0])!=expectedA||Apply(requestA,requestB)!=RuntimePoseTransferResult.Unchanged)
+                throw new Exception("Appearance redo or idempotent transfer");
+            if(Apply(requestA with{Fields=RuntimeAppearanceFields.None})!=RuntimePoseTransferResult.Rejected)
+                throw new Exception("Empty appearance transfer accepted");
+            OnPauseRuntimeClick(null,new RoutedEventArgs());
+            if(Apply(requestA,requestB)!=RuntimePoseTransferResult.Rejected)throw new Exception("Appearance transfer must reject resume");
+        }
+        finally{_fixedObjects.Clear();StopRuntime();}
+    }
+
     /// <summary>Compare graph-driven appearance and hidden/missing objects in a real paused F5 window without writing authoring.</summary>
     private async Task VerifyRuntimeAppearanceComparisonAsync(DirectoryInfo root)
     {
@@ -7895,6 +7995,7 @@ public partial class MainWindow
         await VerifyHudNineSliceAsync(root);
         await VerifyHudFrameExampleAsync(root);
         await VerifyRuntimeAppearanceComparisonAsync(root);
+        await VerifyRuntimeAppearanceTransferAsync(root);
         await VerifyRuntimePoseComparisonAsync(root);
         await VerifyRuntimePoseTransferAsync(root);
         await VerifyRuntimePoseBatchAsync(root);
