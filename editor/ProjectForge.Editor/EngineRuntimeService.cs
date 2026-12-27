@@ -216,7 +216,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
         ThrowIfDisposed();
         // Split platform and timer worlds to preserve event ordering within the native five-step catch-up budget.
         ResetLogicBudget();
-        if ((_behaviourRuntime is null && _particleHandles.Count == 0 && _platforms.Count == 0 && !PlatformControls && !HasAutomaticMotionClip && !_hasCompletionTransitions && _logic?.HasAnimationCompletionBindings != true && _logic?.HasTimers != true && _logic?.HasKeyBindings != true && _logic?.HasUiBindings != true && _logic?.HasMovementBindings != true && !HasGraphContactBindings && !HasGraphContactBindings3D && !HasScene3DCharacter) ||
+        if ((_behaviourRuntime is null && _particleHandles.Count == 0 && _platforms.Count == 0 && !PlatformControls && !HasAutomaticMotionClip && !_hasCompletionTransitions && _logic?.HasAnimationCompletionBindings != true && _logic?.HasAnimationMarkerBindings != true && _logic?.HasTimers != true && _logic?.HasKeyBindings != true && _logic?.HasUiBindings != true && _logic?.HasMovementBindings != true && !HasGraphContactBindings && !HasGraphContactBindings3D && !HasScene3DCharacter) ||
             frameDeltaSeconds <= 1.0 / 60 || !double.IsFinite(frameDeltaSeconds))
             return UpdateSlice(frameDeltaSeconds);
         double remaining = Math.Min(frameDeltaSeconds, 5.0 / 60);
@@ -258,6 +258,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
         ObserveLogicContacts(result.StepsExecuted);
         ObserveLogicContacts3D(result.StepsExecuted);
         ObserveLogicMovement(result.StepsExecuted, moving);
+        ObserveLogicAnimationMarkers();
         ObserveLogicAnimationCompleted();
         AdvanceLogicTimers(result.StepsExecuted);
         if (dispatch)
@@ -616,6 +617,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
         ObserveLogicContacts(1);
         ObserveLogicContacts3D(1);
         ObserveLogicMovement(1, moving);
+        ObserveLogicAnimationMarkers();
         ObserveLogicAnimationCompleted();
         AdvanceLogicTimers(1);
         if (dispatch)
