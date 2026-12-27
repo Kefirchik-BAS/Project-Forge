@@ -7,6 +7,15 @@ internal sealed partial class EngineRuntimeService
     private readonly Dictionary<Guid, ShadowBox2D> _shadowBoxes = new();
     internal int AmbientLight { get; private set; } = 100;
 
+    /// <summary>Capture one current light catalog by stable entity UUID, including hidden sources and the actual ambient value.</summary>
+    internal RuntimeLightingSnapshot CaptureLightingComparison()
+    {
+        var snapshots=CaptureSnapshot();
+        var values=snapshots.Where(e=>_pointLights.ContainsKey(e.Id))
+            .ToDictionary(e=>e.Id,e=>new RuntimeLightValue(_pointLights[e.Id],e.Visible));
+        return new(AmbientLight,values);
+    }
+
     /// <summary>Registers enabled authored lights independently of the ECS graphics and physics components.</summary>
     private void InitializeLight(ForgeSceneEntity entity)
     {

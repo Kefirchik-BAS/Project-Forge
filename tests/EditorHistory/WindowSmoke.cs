@@ -6902,6 +6902,124 @@ public partial class MainWindow
         if(!rejected||Directory.GetFiles(folder).Length!=3)throw new Exception("Generated sample invalid stem accepted");
     }
 
+    /// <summary>Compare graph-driven ambient and point lights in the real F5 window, then transfer marked fields with one authoring undo.</summary>
+    private async Task VerifyRuntimeLightingComparisonAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateAsync(root.FullName,"Runtime lighting comparison");await ShowProjectAsync(project);
+        ForgeSceneEntity Entity(string name,double x,bool enabled=true)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name,Enabled=enabled},new(x,0,15,1,1));
+        var original=PointLight2D.Default;var first=SceneLighting2D.Write(new SceneSpritePresentation(80,100,100).Write(Entity("Фонарь",-100)),original);
+        var second=SceneLighting2D.Write(Entity("Скрытый свет",100),original with{Radius=200});
+        var disabled=SceneLighting2D.Write(Entity("Отключённый свет",250,false),original);
+        var other=Entity("Другое",400);
+        _currentScene=SceneLighting2D.WriteAmbient(_currentScene! with{Entities=[first,second,disabled,other]},80);
+        ResetHistory();RefreshHierarchy(first.Id);var baseline=_currentScene;
+        var draft=SceneGraphDraft.Create("Lighting compare",[],sceneEntities:ProjectService.GraphEntities(baseline),sceneLights:ProjectService.GraphLights(baseline));
+        Guid previous=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
+        foreach(var (type,id,value) in new (string,Guid?,int)[]{
+            (GraphNodeTypes.SetAmbientLight,null,35),(GraphNodeTypes.SetLightRadius,first.Id,300),
+            (GraphNodeTypes.SetLightIntensity,first.Id,40),(GraphNodeTypes.SetLightColor,first.Id,0x123456),
+            (GraphNodeTypes.SetLightTint,first.Id,70),(GraphNodeTypes.SetLightCone,first.Id,90),(GraphNodeTypes.SetLightRadius,second.Id,350)})
+        {
+            var node=draft.AddNode(type,200,0);draft.SetProperties(node,"",id,value);draft.Connect(previous,"out",node);previous=node;
+        }
+        draft.Connect(previous,"out",draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Message).Id);
+        _runtimeGraphs=new(){[baseline.SceneId]=new SceneGraphAsset(draft.Document,[],draft.Compile())};
+        try
+        {
+            StartPreview(Path.GetDirectoryName(project.ProjectFilePath)!,baseline.Entities,false,runtimeScene:baseline);
+            var preview=_runtimePreview!;var runtime=_runtimeService!;await Task.Delay(150);
+            var button=preview.GetVisualDescendants().OfType<Button>().Single(c=>c.Name=="RuntimeLightingComparison");
+            if(button.IsEnabled||!button.IsVisible)throw new Exception("Lighting compare available while running");
+            OnPauseRuntimeClick(null,new RoutedEventArgs());await Task.Delay(60);
+            runtime.SetPreviewVisibility(second.Id,false);preview.Render(runtime.CaptureSnapshot());
+            var snapshot=runtime.CaptureSnapshot();var live=runtime.CaptureLightingComparison();
+            var source=RuntimeLightingComparison.Baseline(baseline);var rows=RuntimeLightingComparison.Compare(source,live);
+            var value=original with{Radius=300,Intensity=40,Rgb=0x123456,Tint=70,ConeDegrees=90};
+            if(live.Ambient!=35||rows[0].Live!=new RuntimeLightValue(value,true)||
+                rows[1].Live!=new RuntimeLightValue(original with{Radius=350},false)||rows[2].Status!=RuntimePoseStatus.Disabled||
+                rows.Take(2).Any(r=>r.Status!=RuntimePoseStatus.Changed)||runtime.InspectLogic()?.Error is not null||!button.IsEnabled)
+                throw new Exception("Lighting compare graph values/visibility");
+            var missing=SceneLighting2D.Write(Entity("Missing",600),original);
+            var extended=RuntimeLightingComparison.Compare(RuntimeLightingComparison.Baseline(baseline with{Entities=[..baseline.Entities,missing]}),live);
+            if(extended[^1].Status!=RuntimePoseStatus.Missing||extended[^1].Live.HasValue)
+                throw new Exception("Missing source must not invent settings");
+            var a=new RuntimeLightTransfer(first.Id,original,rows[0].Live!.Value,RuntimeLightFields.Intensity|RuntimeLightFields.Rgb);
+            var b=new RuntimeLightTransfer(second.Id,original with{Radius=200},rows[1].Live!.Value,RuntimeLightFields.Radius);
+            var request=new RuntimeLightingTransfer(new(80,35),[a,b]);
+            if(RuntimeLightingComparison.Available(original,value)!=RuntimeLightFields.All||
+                RuntimeLightingComparison.TryPlan(original with{Intensity=55},a,out _)||
+                RuntimeLightingComparison.TryPlan(original,a with{Fields=(RuntimeLightFields)32},out _)||
+                RuntimeLightingComparison.TryPlanAmbient(70,request.Ambient!,out _))
+                throw new Exception("Lighting transfer pure stale/unknown guards");
+            var authoredFirst=SceneLighting2D.Write(first,original with{Radius=220});
+            _currentScene=baseline with{Entities=[authoredFirst,second,disabled,other]};var before=_currentScene;
+            RuntimePoseTransferResult Apply(RuntimeLightingTransfer draft)=>ApplyCapturedRuntimeLighting(project,baseline,runtime,draft);
+            _fixedObjects.Add(second.Id);
+            if(Apply(request)!=RuntimePoseTransferResult.Rejected||_currentScene!=before||_history.CanUndo)
+                throw new Exception("Locked light should reject ambient and entire batch");
+            _fixedObjects.Remove(second.Id);
+            if(Apply(request with{Ambient=new(80,36)})!=RuntimePoseTransferResult.Rejected||Apply(request with{Lights=[a,a]})!=RuntimePoseTransferResult.Rejected||
+                Apply(request with{Lights=[a with{Live=a.Live with{Visible=false}},b]})!=RuntimePoseTransferResult.Rejected||
+                _currentScene!=before||_history.CanUndo)throw new Exception("Lighting batch stale or duplicate accepted");
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
+            var dialog=preview.OwnedWindows.OfType<RuntimeLightingComparisonWindow>().Single(w=>w.IsVisible);
+            try
+            {
+                T Find<T>(string name) where T:Control=>dialog.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+                var list=Find<ListBox>("RuntimeLightingRows");var search=Find<TextBox>("RuntimeLightingSearch");var submit=Find<Button>("RuntimeLightingTransfer");
+                if(list.Items.Count!=3||submit.IsEnabled||!Find<CheckBox>("RuntimeLightingTakeAmbient").IsEnabled)
+                    throw new Exception("Lighting ambient/change filter");
+                Find<CheckBox>("RuntimeLightingTakeAmbient").IsChecked=true;
+                search.Text=first.Id.ToString("D");await Task.Delay(60);
+                var details=Find<Grid>("RuntimeLightingDetail");
+                string? Cell(int row,int column)=>details.Children.OfType<TextBlock>().Single(c=>Grid.GetRow(c)==row&&Grid.GetColumn(c)==column).Text;
+                if(list.Items.Count!=1||Cell(3,1)!="90%"||Cell(3,2)!="40%"||Cell(4,2)!="#123456"||Cell(6,2)!="90°")
+                    throw new Exception("Light inspector did not show exact values");
+                Find<CheckBox>("RuntimeLightingTake1").IsChecked=true;Find<CheckBox>("RuntimeLightingTake2").IsChecked=true;
+                search.Text=second.Id.ToString("D");await Task.Delay(60);
+                if(Cell(1,2)!=EditorLocalization.Get("RuntimeAppearanceNo")||!Find<CheckBox>("RuntimeLightingTake0").IsEnabled)
+                    throw new Exception("Hidden source settings not inspectable");
+                Find<CheckBox>("RuntimeLightingTake0").IsChecked=true;
+                search.Text=disabled.Id.ToString("D");Find<CheckBox>("RuntimeLightingOnlyChanged").IsChecked=false;await Task.Delay(60);
+                if(list.Items.Count!=1||Cell(2,2)!="—"||Find<CheckBox>("RuntimeLightingTake0").IsEnabled)
+                    throw new Exception("Disabled light invented live value");
+                search.Text="";Find<CheckBox>("RuntimeLightingOnlyMarked").IsChecked=true;await Task.Delay(60);
+                if(list.Items.Count!=3||submit.Content?.ToString()!=EditorLocalization.Format("RuntimePoseTransferBatch",3))
+                    throw new Exception("Lighting marks lost across search");
+                CaptureTestWindow(dialog,"runtime-lighting-compare");submit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
+            }
+            finally{if(dialog.IsVisible)dialog.Close();}
+            var expectedA=original with{Radius=220,Intensity=40,Rgb=0x123456};
+            if(SceneLighting2D.Ambient(_currentScene)!=35||SceneLighting2D.Read(_currentScene!.Entities[0])!=expectedA||
+                SceneLighting2D.Read(_currentScene.Entities[1])!=original with{Radius=350}||
+                ForgeSceneTransform2D.Read(_currentScene.Entities[0])!=ForgeSceneTransform2D.Read(first)||
+                SceneSpritePresentation.Read(_currentScene.Entities[0])!=SceneSpritePresentation.Read(first)||
+                _currentScene.Entities[2]!=disabled||_currentScene.Entities[3]!=other||!_history.CanUndo||
+                !runtime.CaptureSnapshot().SequenceEqual(snapshot)||runtime.CaptureLightingComparison().Ambient!=live.Ambient||
+                !runtime.CaptureLightingComparison().Lights.OrderBy(p=>p.Key).SequenceEqual(live.Lights.OrderBy(p=>p.Key)))
+                throw new Exception("Lighting transfer did not preserve source pose, unmarked values, scene objects or simulation");
+            MoveHistory(false);
+            if(_currentScene!=before||_history.CanUndo||!_history.CanRedo)throw new Exception("Ambient + sources must have exactly one undo");
+            MoveHistory(true);
+            if(Apply(request)!=RuntimePoseTransferResult.Unchanged||SceneLighting2D.Read(_currentScene!.Entities[0])!=expectedA)
+                throw new Exception("Lighting repeat/redo");
+            var marker=preview.GetVisualDescendants().OfType<Border>().Single(c=>c.Tag is Guid tag&&tag==first.Id);
+            var point=new Point(Canvas.GetLeft(marker)+marker.Width/2,Canvas.GetTop(marker)+marker.Height/2);
+            var inspect=preview.BuildPreviewMenu(point).Items.OfType<MenuItem>().Single(c=>Equals(c.Header,EditorLocalization.Get("RuntimeLightingInspectObject")));
+            inspect.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));await Task.Delay(100);
+            var context=preview.OwnedWindows.OfType<RuntimeLightingComparisonWindow>().Single(w=>w.IsVisible);
+            try
+            {
+                if(context.GetVisualDescendants().OfType<TextBox>().Single(c=>c.Name=="RuntimeLightingSearch").Text!=first.Id.ToString("D"))
+                    throw new Exception("Lighting context did not select the rendered source UUID");
+            }
+            finally{context.Close();}
+            OnPauseRuntimeClick(null,new RoutedEventArgs());
+            if(button.IsEnabled||Apply(request)!=RuntimePoseTransferResult.Rejected)throw new Exception("Lighting transfer available after resume");
+        }
+        finally{_fixedObjects.Clear();StopRuntime();}
+    }
+
     /// <summary>Visual trial changes only the paused live presentation, with exact nullable snapshots and independent undo/redo.</summary>
     private async Task VerifyRuntimeAppearanceTrialAsync(DirectoryInfo root)
     {
@@ -8098,6 +8216,7 @@ public partial class MainWindow
         await VerifyRuntimeAppearanceComparisonAsync(root);
         await VerifyRuntimeAppearanceTransferAsync(root);
         await VerifyRuntimeAppearanceTrialAsync(root);
+        await VerifyRuntimeLightingComparisonAsync(root);
         await VerifyRuntimePoseComparisonAsync(root);
         await VerifyRuntimePoseTransferAsync(root);
         await VerifyRuntimePoseBatchAsync(root);
