@@ -2823,6 +2823,7 @@ internal static class EditorLocalization
             ["ContactLabOn"] = ("На площадке", "On the pad"),
             ["ContactLabOff"] = ("В воздухе", "In the air"),
             ["ContactLabInstructions"] = ("Откройте F5 в сборке Box2D, перемещайте робота A/D или ←/→, прыгайте Space. Четыре счётчика HUD читают локальные переменные графа. События контакта робота с площадкой меняют маяк и текст; вход и выход из голубой неблокирующей зоны меняют её яркость. Пройдите вбок из зоны: контакт с полом сохранится. Стены не входят в выбранную пару. F6 выполняет один шаг на паузе. Исходные сцена, граф и PNG редактируются в новом проекте.", "Open F5 in the Box2D build, move with A/D or arrows, jump with Space. Four HUD counters read local graph variables. Solid pad contacts change the beacon and text; entering and leaving the cyan non-blocking zone changes its brightness. Walk sideways out of the zone while staying on the pad. Walls are outside the authored pair. F6 executes one paused step. Scene, graph and PNG are editable in the new project."),
+            ["OpenProjectFileType"] = ("Проект Forge (*.forgeproj)", "Forge project (*.forgeproj)"),
             ["CreateProjectFolder"] = ("Выберите папку для нового проекта", "Choose where to create the project"),
             ["TourName"] = ("Маршрут к маяку", "Beacon trail"),
             ["TourPlayer"] = ("Робот", "Robot"),

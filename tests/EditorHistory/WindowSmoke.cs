@@ -13404,6 +13404,7 @@ public partial class MainWindow
         await VerifyLockedPortalRecipeAsync(root);
         await VerifyQuestLabTemplateAsync(root);
         await VerifyVaultEscapeTemplateAsync(root);
+        await VerifyPlayableAuthoringRoundTripAsync(root);
         await VerifyGraphTimelineAsync(root);
         await VerifyScriptTimelineAsync(root);
         await VerifyHudTextGraphAsync(root);

@@ -318,6 +318,7 @@
               </StackPanel>
             </Grid>
             <Border Grid.Column="1" Background="{StaticResource ForgePaper}" CornerRadius="10,0,0,10">
+              <Grid RowDefinitions="*,Auto">
               <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel Spacing="18">
                   <Border Height="222" CornerRadius="10,0,0,0">
@@ -406,6 +407,13 @@
                   </Grid>
                 </StackPanel>
               </ScrollViewer>
+              <!-- Startup operations report here while the editor status bar and console are hidden. -->
+              <Border Grid.Row="1" x:Name="WelcomeStatusArea" IsVisible="False" Background="#263143" Padding="12,9" Margin="12,0,12,12" CornerRadius="5">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" MaxHeight="100">
+                  <SelectableTextBlock x:Name="WelcomeStatusText" Foreground="#D1D5DF" TextWrapping="Wrap" FontSize="13"/>
+                </ScrollViewer>
+              </Border>
+              </Grid>
             </Border>
           </Grid>
         </Border>

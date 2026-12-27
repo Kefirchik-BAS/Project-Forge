@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
@@ -33,6 +34,56 @@ public partial class MainWindow
             ProjectNameInput.Text = "Каталог-шаблон-тест";
             EditorLocalization.Apply("ru");
             RefreshTemplateSummary();
+            // The first-project route must report validation/open failures on the launcher itself,
+            // where the editor console and status bar are intentionally invisible.
+            ProjectNameInput.Text = "";
+            OnNewProjectClick(this, new RoutedEventArgs());
+            await Until(() => WelcomeStatusArea.IsVisible &&
+                WelcomeStatusText.Text == "Сначала укажите название проекта.", "Blank project name was not visible on the launcher.");
+            if (!WelcomePanel.IsVisible || StatusBarBorder.IsVisible || _currentProject is not null)
+                throw new Exception("Launcher validation unexpectedly opened the editor.");
+            await Until(() => WelcomeStatusArea.Bounds.Height > 0 && WelcomeStatusText.Bounds.Height > 0 &&
+                WelcomeStatusArea.TranslatePoint(default, this) is { } point && point.Y >= 0 &&
+                point.Y + WelcomeStatusArea.Bounds.Height <= Bounds.Height + .5, "Launcher notice did not lay out visibly.");
+            await Task.Delay(150);
+            CaptureTestWindow(this, "launcher-project-name-error");
+            ProjectNameInput.Text = "Каталог-шаблон-тест";
+            await Until(() => !WelcomeStatusArea.IsVisible && WelcomeStatusText.Text == "", "Editing the project name left a stale notice.");
+
+            var invalidProject = Directory.CreateTempSubdirectory("ForgeLauncherOpen-");
+            try
+            {
+                string manifest = Path.Combine(invalidProject.FullName, "Project.forgeproj");
+                byte[] invalidBytes = "not a project"u8.ToArray();
+                File.WriteAllBytes(manifest, invalidBytes);
+                var brokenRecent = new RecentProjectEntry("Повреждённый проект", manifest, DateTime.UtcNow);
+                _recentProjectItems.Add(brokenRecent); RecentProjectsList.SelectedItem = brokenRecent;
+                await OpenRecentProjectAsync();
+                await Until(() => WelcomeStatusArea.IsVisible &&
+                    WelcomeStatusText.Text?.Contains(EditorLocalization.Get("CouldNotOpenRecent")) == true,
+                    "Failed recent open was reported only in the hidden editor.");
+                if (_currentProject is not null || !File.ReadAllBytes(manifest).SequenceEqual(invalidBytes))
+                    throw new Exception("Failed recent open changed the project.");
+                await Until(() => WelcomeStatusArea.Bounds.Height > 0 && WelcomeStatusText.Bounds.Height > 0 &&
+                    WelcomeStatusArea.TranslatePoint(default, this) is { } point && point.Y >= 0 &&
+                    point.Y + WelcomeStatusArea.Bounds.Height <= Bounds.Height + .5, "Launcher notice did not lay out visibly.");
+                await Task.Delay(150);
+                CaptureTestWindow(this, "launcher-project-open-error");
+            }
+            finally
+            {
+                invalidProject.Delete(true);
+                RefreshRecentProjects();
+            }
+            EditorLocalization.Apply("en");
+            ProjectNameInput.Text = "";
+            await Task.Delay(60);
+            OnNewProjectClick(this, new RoutedEventArgs());
+            await Until(() => WelcomeStatusArea.IsVisible &&
+                WelcomeStatusText.Text == "Enter a project name first.", "Launcher error did not localize to English.");
+            EditorLocalization.Apply("ru");
+            ProjectNameInput.Text = "Каталог-шаблон-тест";
+            await Until(() => !WelcomeStatusArea.IsVisible, "English notice persisted after new input.");
             Click(FirstProjectHelp);
             await Until(() => OwnedWindows.Any(w => w.Title == EditorLocalization.Get("HelpTitle") && w.IsVisible), "First-project help did not open.");
             var guide = OwnedWindows.Single(w => w.Title == EditorLocalization.Get("HelpTitle") && w.IsVisible);
