@@ -28,7 +28,7 @@ public sealed partial class ProjectService
         var caption = Text("DialogueLabWelcome", HudAnchor.BottomLeft, 24, 86, 912, 80, 24, "#F2F6FB");
         var garden = Button("DialogueLabChooseCrystal", HudAnchor.BottomLeft, 24, 24, 264, "#256E6A");
         var tower = Button("DialogueLabChooseBeacon", HudAnchor.BottomLeft, 302, 24, 264, "#805B2C");
-        var next = Button("DialogueLabNext", HudAnchor.BottomLeft, 24, 24, 264, "#456888");
+        var next = Button("DialogueLabNext", HudAnchor.BottomLeft, 580, 24, 336, "#456888");
         var restart = Button("DialogueLabRestart", HudAnchor.TopRight, 24, 16, 180, "#4D617B");
         scene = new ScenePlayer(null, ScenePlayer.DefaultSpeed).Write(SceneCamera.Default.Write(scene with
         { Name = EditorLocalization.Get("TemplateDialogueLab"), Entities = [guide, crystal, beacon] }));
@@ -38,7 +38,7 @@ public sealed partial class ProjectService
             hudElements: GraphHudElements(scene), hudTexts: GraphHudTexts(scene));
         var state = draft.AddVariable(EditorLocalization.Get("DialogueLabState"), 0);
         // 0 = choice, 1/2 = selected route, 3/4 = corresponding ending.
-        // Guards also handle two different choice inputs that arrive before the first HUD hide is rendered.
+        // Guards protect independent keyboard events; button availability also gates queued clicks.
         Guid Node(string type, double x, double y, Guid? target = null, int value = 0, string text = "", bool visible = false)
         {
             var id = draft.AddNode(type, x, y);
@@ -50,7 +50,8 @@ public sealed partial class ProjectService
             for (int i = 1; i < nodes.Length; i++) draft.Connect(nodes[i - 1], "out", nodes[i]);
         }
         Guid SetText(string key, double x, double y) => Node(GraphNodeTypes.SetHudText, x, y, caption.Id, text: EditorLocalization.Get(key));
-        Guid HudVisible(HudButton button, bool visible, double x, double y) => Node(GraphNodeTypes.SetHudVisible, x, y, button.Id, visible: visible);
+        Guid Enabled(HudButton button, bool enabled, double x, double y) => Node(GraphNodeTypes.SetHudButtonEnabled, x, y, button.Id, visible: enabled);
+        Guid ButtonText(HudButton button, string key, double x, double y) => Node(GraphNodeTypes.SetHudButtonText, x, y, button.Id, text: EditorLocalization.Get(key));
         Guid SpriteVisible(ForgeSceneEntity sprite, bool visible, double x, double y) => Node(GraphNodeTypes.SetVisible, x, y, sprite.Id, visible: visible);
         Guid State(int value, double x, double y) => Node(GraphNodeTypes.SetInt, x, y, state, value);
         Guid Guard(int value, double x, double y) => Node(GraphNodeTypes.BranchIntEq, x, y, state, value);
@@ -65,28 +66,32 @@ public sealed partial class ProjectService
         var message = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Message).Id;
         draft.SetProperties(message, EditorLocalization.Get("DialogueLabHint"), null, 0);
         var initialEnd = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.End).Id;
-        draft.Move(initialEnd, 2580, 160);
+        draft.Move(initialEnd, 3420, 160);
         var reset = State(0, 620, 160);
         Inputs(restart, "R", reset, 220);
-        Link(message, reset, SetText("DialogueLabWelcome", 900, 160), HudVisible(garden, true, 1180, 160),
-            HudVisible(tower, true, 1460, 160), HudVisible(next, false, 1740, 160),
-            SpriteVisible(crystal, true, 2020, 160), SpriteVisible(beacon, true, 2300, 160), initialEnd);
-        // Both selection branches share the visibility controls; each has its own response and selected sprite.
+        Link(message, reset, SetText("DialogueLabWelcome", 900, 160), Enabled(garden, true, 1180, 160),
+            Enabled(tower, true, 1460, 160), Enabled(next, false, 1740, 160),
+            ButtonText(garden, "DialogueLabChooseCrystal", 2020, 160), ButtonText(tower, "DialogueLabChooseBeacon", 2300, 160),
+            ButtonText(next, "DialogueLabNext", 2580, 160), SpriteVisible(crystal, true, 2860, 160),
+            SpriteVisible(beacon, true, 3140, 160), initialEnd);
+        // Keep choices visible and explain the selection with captions rather than removing the controls.
         double y1 = 720, y2 = 1160;
-        Guid choicesEnd = End(2500, 940);
-        var hideGarden = HudVisible(garden, false, 1660, 940);
-        Link(hideGarden, HudVisible(tower, false, 1940, 940), HudVisible(next, true, 2220, 940), choicesEnd);
-        void Choice(HudButton button, string key, int value, string line, ForgeSceneEntity other, double y)
+        Guid choicesEnd = End(3340, 940);
+        var disableGarden = Enabled(garden, false, 2500, 940);
+        Link(disableGarden, Enabled(tower, false, 2780, 940), Enabled(next, true, 3060, 940), choicesEnd);
+        void Choice(HudButton button, HudButton otherButton, string key, int value, string line, ForgeSceneEntity other, double y)
         {
             var guard = Guard(0, 300, y);
             Inputs(button, key, guard, y - 90);
             draft.Connect(guard, "false", End(620, y + 170));
             var selected = State(value, 620, y);
             draft.Connect(guard, "true", selected);
-            Link(selected, SetText(line, 900, y), SpriteVisible(other, false, 1180, y), hideGarden);
+            Link(selected, SetText(line, 900, y), SpriteVisible(other, false, 1180, y),
+                ButtonText(button, value == 1 ? "DialogueLabCrystalSelected" : "DialogueLabBeaconSelected", 1460, y),
+                ButtonText(otherButton, value == 1 ? "DialogueLabBeaconOther" : "DialogueLabCrystalOther", 1740, y), disableGarden);
         }
-        Choice(garden, "1", 1, "DialogueLabCrystalLine", beacon, y1);
-        Choice(tower, "2", 2, "DialogueLabBeaconLine", crystal, y2);
+        Choice(garden, tower, "1", 1, "DialogueLabCrystalLine", beacon, y1);
+        Choice(tower, garden, "2", 2, "DialogueLabBeaconLine", crystal, y2);
 
         // Continue responds to the actual selected route. Until a route is chosen, this input is a no-op.
         var isCrystal = Guard(1, 300, 1720);
@@ -98,9 +103,10 @@ public sealed partial class ProjectService
         draft.Connect(isCrystal, "false", isBeacon);
         draft.Connect(isBeacon, "true", beaconEnding);
         draft.Connect(isBeacon, "false", End(900, 2120));
-        var hideNext = HudVisible(next, false, 1460, 1770);
-        Link(crystalEnding, SetText("DialogueLabCrystalEnding", 1180, 1620), hideNext);
-        Link(beaconEnding, SetText("DialogueLabBeaconEnding", 1180, 1920), hideNext, End(1740, 1770));
+        var disableNext = Enabled(next, false, 1460, 1770);
+        Link(crystalEnding, SetText("DialogueLabCrystalEnding", 1180, 1620), disableNext);
+        Link(beaconEnding, SetText("DialogueLabBeaconEnding", 1180, 1920), disableNext,
+            ButtonText(next, "DialogueLabCompleted", 1740, 1770), End(2020, 1770));
 
         var meter = Text("DialogueLabStatePrefix", HudAnchor.TopLeft, 26, 66, 420, 36, 18, "#AFC5D8") with
             { Binding = new HudBinding { Source = HudValueSource.GraphInt, VariableId = state } };
