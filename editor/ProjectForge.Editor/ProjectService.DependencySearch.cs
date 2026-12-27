@@ -1,7 +1,7 @@
 namespace ProjectForge.Editor;
 
 /// <summary>Supported 2D resource dependency families and exact, existing audit entries.</summary>
-internal enum DependencyResourceKind { Sprite, Audio, Material }
+internal enum DependencyResourceKind { Sprite, Audio, Material, Scene }
 internal sealed record DependencyResourceRow(DependencyResourceKind Kind, AssetAuditEntry Entry);
 internal sealed record DependencyScanIssue(DependencyResourceKind Kind, string Reason);
 internal sealed record DependencySearchSnapshot(DependencyResourceRow[] Rows, DependencyScanIssue[] Issues);
@@ -42,8 +42,7 @@ public sealed partial class ProjectService
                     issues.Add(new(kind, EditorLocalization.Format("DependencyLimit", ProjectDependencySearch.MaxRowsPerFamily)));
                 rows.AddRange(entries.Take(ProjectDependencySearch.MaxRowsPerFamily).Select(entry => new DependencyResourceRow(kind, entry)));
             }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or
-                InvalidOperationException or System.Text.Json.JsonException)
+            catch (Exception error) when (IsInspectionInputError(error))
             {
                 issues.Add(new(kind, error.Message));
             }
@@ -53,6 +52,13 @@ public sealed partial class ProjectService
         await Scan(DependencyResourceKind.Sprite, () => InspectSpriteAssetsAsync(project, active)).ConfigureAwait(false);
         await Scan(DependencyResourceKind.Audio, () => InspectAudioAssetsAsync(project)).ConfigureAwait(false);
         await Scan(DependencyResourceKind.Material, () => InspectMaterialsAsync(project, active)).ConfigureAwait(false);
+        await Scan(DependencyResourceKind.Scene, async () =>
+        {
+            var (entries, report) = await InspectSceneDependenciesAsync(project, active).ConfigureAwait(false);
+            if (report.Truncated || report.UnreadableGraphs.Length > 0)
+                issues.Add(new(DependencyResourceKind.Scene, EditorLocalization.Format("SceneConnectionsPartial", report.UnreadableGraphs.Length)));
+            return entries;
+        }).ConfigureAwait(false);
         return new(rows.OrderBy(row => row.Entry.Status == AssetAuditStatus.MissingOrUnsafe ? 0 :
                 row.Entry.Status == AssetAuditStatus.NoKnownReferences ? 1 : 2)
             .ThenBy(row => row.Kind).ThenBy(row => row.Entry.AssetPath, StringComparer.OrdinalIgnoreCase)
