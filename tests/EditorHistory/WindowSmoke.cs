@@ -2631,9 +2631,33 @@ public partial class MainWindow
         dialog.Show(this);
         for (int attempt = 0; attempt < 30 && ((dialog.Content as DockPanel)?.Children.OfType<TextBox>().Single().Text?.Contains("PI_SPRITE_MISSING") != true); attempt++)
             await Task.Delay(20);
-        if ((dialog.Content as DockPanel)?.Children.OfType<TextBox>().Single().Text?.Contains("PI_SPRITE_MISSING") != true)
-            throw new Exception("Inspection dialog did not display count and diagnostics");
-        dialog.Close();
+        try
+        {
+            if ((dialog.Content as DockPanel)?.Children.OfType<TextBox>().Single().Text?.Contains("PI_SPRITE_MISSING") != true)
+                throw new Exception("Inspection dialog did not display count and diagnostics");
+            T Find<T>(string name) where T:Control=>dialog.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+            var search=Find<TextBox>("InspectionSearch");var codes=Find<ComboBox>("InspectionCode");var text=Find<TextBox>("InspectionReport");
+            search.Text=entity.Id.ToString("D").ToUpperInvariant();await Task.Delay(60);
+            if(!text.Text!.Contains("PI_SPRITE_MISSING")||text.Text.Contains("PI_GRAPH_OWNER_UNKNOWN")||
+                !text.Text.Contains(entity.Id.ToString("D")))
+                throw new Exception("Inspection UUID search");
+            search.Text="";codes.SelectedItem=codes.Items.Cast<object>().Single(x=>x.ToString()!.StartsWith("PI_SPRITE_MISSING ",StringComparison.Ordinal));await Task.Delay(60);
+            if(!text.Text!.Contains(missingPrefab)||text.Text.Contains("PI_GRAPH_OWNER_UNKNOWN"))throw new Exception("Inspection code filter");
+            search.Text="does-not-exist-fixture";await Task.Delay(60);
+            if(!text.Text!.Contains(EditorLocalization.Get("InspectFilterEmpty"))||text.Text.Contains(EditorLocalization.Get("InspectNoIssues")))
+                throw new Exception("Filtered empty report implied clean inspection");
+            Find<Button>("InspectionClear").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(60);
+            if(search.Text!=""||codes.SelectedIndex!=0||!text.Text!.Contains("PI_GRAPH_OWNER_UNKNOWN"))
+                throw new Exception("Inspection reset did not restore report");
+            var clipped=report with{IssueCount=report.IssueCount+100};
+            var filtered=ProjectInspectionWindow.Format(clipped,"PI_SPRITE_MISSING",entity.Id.ToString("D"));
+            if(!filtered.Contains(EditorLocalization.Format("InspectMoreIssues",clipped.IssueCount-clipped.Issues.Count))||
+                ProjectInspectionWindow.FilterIssues(report,null,EditorLocalization.Get("InspectSpriteMissing").Split(' ')[0]).Length==0)
+                throw new Exception("Inspection omitted findings or localized explanation search");
+            search.Text=entity.Id.ToString("D");await Task.Delay(60);
+            CaptureTestWindow(dialog,"inspection-filter");
+        }finally{dialog.Close();}
+        if(before.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key))))throw new Exception("Inspection filtering touched files");
     }
 
     /// <summary>Graph animation commands operate on the live native Sprite2D cursor without editing the saved scene.</summary>
