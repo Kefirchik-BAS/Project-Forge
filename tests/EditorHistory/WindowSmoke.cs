@@ -4594,6 +4594,229 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>Stable frame markers follow authored frames, not repeated atlas pixels or playback visits.</summary>
+    private async Task VerifyAnimationMarkersAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateFromTemplateAsync(root.FullName,"Animation markers",Path.GetFullPath("samples/2D-Demo"));
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        const string atlas="Assets/Sprites/robot-01.png", whole="Assets/Sprites/robot-02.png";
+        var left=new TileSourceRect(0,0,16,16); var right=new TileSourceRect(16,0,16,16);
+        var originalMarker=new AnimationFrameMarker(Guid.NewGuid(),"Step");
+        var clip=new SceneSpriteAnimation([atlas,atlas,whole],12,true,PingPong:true,Reverse:true,
+            Regions:[left,right,null],Holds:[2,1,1],Markers:[originalMarker,null,null]);
+        var actor=clip.Write(new ForgeSceneEntity {Id=Guid.NewGuid(),Name="Marker actor"});
+        var component=actor.Components.Single(c=>c.TypeId==SceneSpriteAnimation.TypeId);
+        if(component.SchemaVersion!=9||!SceneSpriteAnimation.Read(actor)!.SameAuthoredClip(clip))
+            throw new Exception("Marker library v9 roundtrip");
+        foreach(var invalid in new AnimationFrameMarker?[][] {
+            [originalMarker,originalMarker,null],[originalMarker,null],[new(Guid.Empty,"Invalid"),null,null],
+            [new(Guid.NewGuid()," "),null,null] })
+        {
+            try { (clip with {Markers=invalid}).Write(actor); throw new Exception("Malformed markers accepted"); }
+            catch(InvalidDataException) { }
+        }
+        var raw=(JsonElement)component.Data["clips"]!;
+        using(var modified=JsonDocument.Parse(raw.GetRawText().Replace("\"name\":\"Step\"","\"name\":\" \"",StringComparison.Ordinal)))
+        {
+            try { SceneAnimationLibrary.Read(actor with {Components=[component with {Data=new(component.Data) {["clips"]=modified.RootElement.Clone()}}]}); throw new Exception("Malformed serialized marker accepted"); }
+            catch(InvalidDataException) { }
+        }
+        scene=scene with {Entities=[actor]};
+        await _projectService.SaveSceneAsync(project,scene);
+        await ShowProjectAsync(project);
+        RefreshHierarchy(actor.Id); ResetHistory(); RefreshHierarchy(actor.Id);
+        AnimationFrameList.SelectedIndex=0;
+        var baseline=_currentScene;
+        byte[] before=File.ReadAllBytes(scene.SceneFilePath);
+        T Find<T>(Window w,string name) where T:Control=>w.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        async Task<AnimationPreviewWindow> Open()
+        {
+            EditAnimationTimeline.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            for(int i=0;i<100;i++)
+            {
+                if(OwnedWindows.OfType<AnimationPreviewWindow>().FirstOrDefault(w=>w.IsVisible) is {} window) return window;
+                await Task.Delay(20);
+            }
+            throw new Exception("Marker timeline window");
+        }
+        void Click(AnimationPreviewWindow window,string name)
+        {
+            var button=Find<Button>(window,name);
+            if(!button.IsEnabled) throw new Exception("Marker draft action disabled "+name);
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        }
+        async Task Set(AnimationPreviewWindow window,string name)
+        {
+            Find<TextBox>(window,"AnimationTimelineMarkerName").Text=name;
+            await Task.Delay(30);
+            Click(window,"AnimationTimelineSetMarker");
+        }
+        var edit=await Open();
+        if(Find<TextBox>(edit,"AnimationTimelineMarkerName").Text!="Step"||edit.CurrentRegion!=left)
+            throw new Exception("Marker initial authored selection");
+        await Set(edit,"Step renamed");
+        Click(edit,"AnimationTimelineCancel"); await Task.Delay(30);
+        if(!ReferenceEquals(baseline,_currentScene)||!before.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath))||UndoMenu.IsEnabled)
+            throw new Exception("Cancelled marker draft wrote scene");
+        edit=await Open();
+        await Set(edit,"Step renamed");
+        Click(edit,"AnimationTimelineDuplicate");
+        if(!string.IsNullOrEmpty(Find<TextBox>(edit,"AnimationTimelineMarkerName").Text))
+            throw new Exception("Duplicated frame reused a marker identity");
+        await Set(edit,"Impact");
+        Click(edit,"AnimationTimelineMoveAfter");
+        if(Find<TextBox>(edit,"AnimationTimelineMarkerName").Text!="Impact"||edit.CurrentRegion!=left)
+            throw new Exception("Marker did not follow frame move");
+        Click(edit,"AnimationTimelineRemoveMarker");
+        if(!string.IsNullOrEmpty(Find<TextBox>(edit,"AnimationTimelineMarkerName").Text)) throw new Exception("Marker removal");
+        Click(edit,"AnimationTimelineUndo");
+        if(Find<TextBox>(edit,"AnimationTimelineMarkerName").Text!="Impact") throw new Exception("Marker local undo");
+        Click(edit,"AnimationTimelineApply");
+        for(int i=0;i<100&&ReferenceEquals(baseline,_currentScene);i++) await Task.Delay(20);
+        SceneAnimationLibrary Current()=>SceneAnimationLibrary.Read(_currentScene!.Entities.Single())!;
+        var changed=Current().Default.Clip;
+        var impact=changed.MarkerAt(2);
+        if(changed.Frames.Length!=4||changed.MarkerAt(0)!=(originalMarker with {Name="Step renamed"})||
+            changed.MarkerAt(1)!=null||impact is null||impact.Id==originalMarker.Id||impact.Name!="Impact"||
+            changed.FrameAt(2).Region!=left||changed.HoldAt(2)!=2||changed.MarkerAt(3)!=null||!UndoMenu.IsEnabled)
+            throw new Exception("Marker timeline apply lost stable identity, frame or hold");
+        MoveHistory(false);
+        if(!Current().Default.Clip.SameAuthoredClip(clip)) throw new Exception("Marker scene undo");
+        MoveHistory(true);
+        if(!Current().Default.Clip.SameAuthoredClip(changed)||!await SaveCurrentAsync()) throw new Exception("Marker scene redo/save");
+        var saved=await _projectService.LoadMainSceneAsync(project);
+        if(!SceneSpriteAnimation.Read(saved.Entities.Single())!.SameAuthoredClip(changed))
+            throw new Exception("Marker save reload");
+        var prefab=await _projectService.CreatePrefabAsync(project,"Marked clip",saved.Entities.Single());
+        if(!SceneSpriteAnimation.Read(await _projectService.InstantiatePrefabAsync(project,prefab))!.SameAuthoredClip(changed))
+            throw new Exception("Marker prefab roundtrip");
+        RefreshHierarchy(actor.Id);
+        AnimationClipList.SelectedIndex=0;
+        DuplicateAnimationClip.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var duplicate=Current().Find(_animationClipId)!.Clip;
+        if(duplicate.MarkerAt(0)?.Name!=changed.MarkerAt(0)?.Name||duplicate.MarkerAt(2)?.Name!=impact.Name||
+            duplicate.MarkerAt(0)?.Id==originalMarker.Id||duplicate.MarkerAt(2)?.Id==impact.Id)
+            throw new Exception("Duplicated clip did not create independent marker identities");
+        MoveHistory(false);
+        if(Current().Clips.Length!=1) throw new Exception("Marker clip duplicate undo");
+        // Existing inspector frame-order operations must also carry marker identity.
+        RefreshHierarchy(actor.Id); AnimationFrameList.SelectedIndex=2;
+        MoveAnimationFrameUp.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(Current().Default.Clip.MarkerAt(1)?.Id!=impact.Id||Current().Default.Clip.HoldAt(1)!=2)
+            throw new Exception("Legacy frame reorder lost marker");
+        MoveHistory(false);
+        if(!Current().Default.Clip.SameAuthoredClip(changed)) throw new Exception("Legacy frame reorder undo");
+    }
+
+    /// <summary>Marker subscriptions retain stable identities and fire exact authored visits in real gameplay.</summary>
+    private async Task VerifyAnimationMarkerEventAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateFromTemplateAsync(root.FullName,"Marker event",Path.GetFullPath("samples/2D-Demo"));
+        var scene=await _projectService.CreateSceneAsync(project,"Frame marker events");
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        const string first="Assets/Sprites/robot-01.png",second="Assets/Sprites/robot-02.png";
+        AnimationFrameMarker[] marks=[new(Guid.NewGuid(),"Left"),new(Guid.NewGuid(),"Middle"),new(Guid.NewGuid(),"Right")];
+        var clip=new SceneSpriteAnimation([first,second,first],60,true,PingPong:true,Reverse:true,
+            Holds:[2,3,1],Markers:marks);
+        var actor=clip.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Marked actor"});
+        var other=new SceneSpriteAnimation([first],60,true).Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Unmarked"});
+        scene=scene with {Entities=[actor,other]};
+        await _projectService.SaveSceneAsync(project,scene);
+        var library=SceneAnimationLibrary.Read(actor)!;
+        try
+        {
+            (library with {Clips=library.Clips.Append(new NamedSpriteClip(Guid.NewGuid(),"Duplicate markers",clip)).ToArray()}).Write(actor);
+            throw new Exception("Marker reused across clips");
+        }
+        catch(InvalidDataException) { }
+        var draft=SceneGraphDraft.Create("Marker events",[],sceneEntities:ProjectService.GraphEntities(scene),
+            sceneAnimations:ProjectService.GraphAnimations(scene),animationClips:ProjectService.GraphAnimationClips(scene),
+            animationMarkers:ProjectService.GraphAnimationMarkers(scene));
+        Guid end=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.End).Id;
+        Guid[] counters=new Guid[3],entries=new Guid[3];
+        for(int i=0;i<3;i++)
+        {
+            counters[i]=draft.AddVariable(marks[i].Name,0);
+            entries[i]=draft.AddNode(GraphNodeTypes.AnimationMarker,40,220+150*i);
+            // Auto-selecting initial pairs is deterministic by UUID; choose explicit unused markers.
+            draft.SetProperties(entries[i],"",actor.Id,0,animationMarkerId:marks[i].Id);
+            Guid add=draft.AddNode(GraphNodeTypes.AddInt,240,220+150*i);
+            draft.SetProperties(add,"",counters[i],1);
+            draft.Connect(entries[i],"out",add); draft.Connect(add,"out",end);
+        }
+        try { draft.AddNode(GraphNodeTypes.AnimationMarker,40,800); throw new Exception("Duplicate marker binding accepted"); }
+        catch(InvalidOperationException) { }
+        var saved=await ProjectService.SaveSceneGraphAsync(project,scene,draft.Document,null);
+        var source=await ProjectService.ReadSceneGraphSourceAsync(project,scene);
+        T Find<T>(Window w,string name) where T:Control=>w.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        var dialog=new GraphEditorWindow(project,scene,source);
+        var opened=dialog.ShowDialog<bool>(this);
+        try
+        {
+            await Task.Delay(100);
+            Button Action(string key)=>dialog.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==EditorLocalization.Get(key));
+            Find<TextBox>(dialog,"FindGraphNodeText").Text=entries[1].ToString("D"); await Task.Delay(80);
+            Action("GraphFindGo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(80);
+            var target=Find<ComboBox>(dialog,"GraphMarkerTargetInput"); var marker=Find<ComboBox>(dialog,"GraphMarkerInput");
+            if(target.Items.Count!=1||!target.SelectedItem!.ToString()!.Contains(actor.Name)||marker.Items.Count!=3||
+                !marker.SelectedItem!.ToString()!.Contains("Middle")) throw new Exception("Marker event inspector");
+        }
+        finally { dialog.Close(false); await opened; }
+        if((await ProjectService.ReadSceneGraphSourceAsync(project,scene))?.Digest!=source?.Digest)
+            throw new Exception("Marker inspector wrote draft");
+        var copy=await _projectService.DuplicateSceneAsync(project,Path.GetFileName(scene.SceneFilePath),"Marker copy");
+        var copyGraph=await ProjectService.LoadSceneGraphAsync(project,copy);
+        Guid copyActor=copy.Entities.Single(e=>e.Name==actor.Name).Id;
+        if(copyGraph is null||copyActor==actor.Id||marks.Any(m=>!copyGraph.Compiled.Instantiate().HasAnimationMarker(copyActor,m.Id)))
+            throw new Exception("Marker event copy did not remap entity");
+        var renamed=library.Replace(library.DefaultId,clip with {Markers=[marks[0] with {Name="Renamed"},marks[1],marks[2]]}).Write(actor);
+        if(await ProjectService.LoadSceneGraphAsync(project,scene with {Entities=[renamed,other]}) is null)
+            throw new Exception("Marker rename broke UUID binding");
+        try
+        {
+            await ProjectService.LoadSceneGraphAsync(project,scene with {Entities=[library.Replace(library.DefaultId,clip with{Markers=[null,marks[1],marks[2]]}).Write(actor),other]});
+            throw new Exception("Missing marker not rejected");
+        }
+        catch(GraphDiagnosticException error) when(error.Code=="GRAPH_REFERENCE") { }
+        int[] Counts(EngineRuntimeService world)=>counters.Select(id=>world.InspectLogic()!.Variables.Single(v=>v.Id==id).Value).ToArray();
+        int[][] expected=[[0,1,1],[0,1,1],[0,1,1],[1,1,1],[1,1,1],[1,2,1],[1,2,1],[1,2,1],[1,2,2],[1,3,2]];
+        using(var world=EngineRuntimeService.StartScene(directory,scene.Entities,null,1,SceneMovementKeys.Default,graph:saved.Compiled))
+        {
+            world.SetPaused(true);
+            for(int i=0;i<expected.Length;i++)
+            {
+                world.Step();
+                if(!Counts(world).SequenceEqual(expected[i])) throw new Exception("Marker held/reverse/ping-pong tick "+(i+1));
+                if(i==0)
+                {
+                    var debug=world.InspectLogic()!;
+                    if(debug.EventType!="GraphAnimationMarker"||debug.EntityId!=actor.Id||debug.ClipId!=library.DefaultId||
+                        debug.MarkerId!=marks[1].Id) throw new Exception("Marker ordering/debug trace");
+                }
+            }
+        }
+        using(var world=EngineRuntimeService.StartScene(directory,scene.Entities,null,1,SceneMovementKeys.Default,graph:saved.Compiled))
+        {
+            if(world.Update(5.0/60).StepsExecuted!=5||!Counts(world).SequenceEqual(expected[4])||
+                world.Update(5.0/60).StepsExecuted!=5||!Counts(world).SequenceEqual(expected[9]))
+                throw new Exception("Marker catch-up lost phase visits");
+        }
+        // Direct cursor checks for single-frame loop, pause/restart and inactive motion-only clip.
+        var single=new SpriteAnimationCursor(new SceneSpriteAnimation([first],60,true,Markers:[marks[0]]));
+        single.Pause();
+        if(single.AdvanceMarked(false)!=(null,null)) throw new Exception("Paused marker");
+        single.Resume();
+        if(single.AdvanceMarked(false)!=(marks[0],null)||single.AdvanceMarked(false)!=(null,marks[0]))
+            throw new Exception("Single-frame marker loop visits");
+        single.Restart();
+        if(single.AdvanceMarked(false)!=(marks[0],null)) throw new Exception("Marker restart");
+        var motion=new SpriteAnimationCursor(new SceneSpriteAnimation([first],60,true,MotionOnly:true,Markers:[marks[0]]));
+        if(motion.AdvanceMarked(false)!=(null,null)||motion.AdvanceMarked(true)!=(marks[0],null)||
+            motion.AdvanceMarked(false)!=(null,null)||motion.AdvanceMarked(true)!=(marks[0],null))
+            throw new Exception("Motion-only marker reentry");
+    }
+
     /// <summary>Creates and runs the localized decoration template without modifying the bundled robot demo.</summary>
     private async Task VerifyDecorExampleAsync(DirectoryInfo root)
     {
@@ -5588,6 +5811,8 @@ public partial class MainWindow
         await VerifyAnimationHoldsAsync(root);
         await VerifyAnimationCompletionAsync(root);
         await VerifyAnimationCompletionEventAsync(root);
+        await VerifyAnimationMarkersAsync(root);
+        await VerifyAnimationMarkerEventAsync(root);
         if (Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D") == "1")
         {
             var collect = await _projectService.OpenAsync(Path.GetFullPath("out/physics-examples/Box2D/../Collect/Project.forgeproj"));

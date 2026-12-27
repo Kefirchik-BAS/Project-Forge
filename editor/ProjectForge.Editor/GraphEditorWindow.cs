@@ -66,6 +66,7 @@ internal sealed partial class GraphEditorWindow : Window
         var hudElements = ProjectService.GraphHudElements(scene);
         var animations = ProjectService.GraphAnimations(scene);
         var animationClips = ProjectService.GraphAnimationClips(scene);
+        var animationMarkers = ProjectService.GraphAnimationMarkers(scene);
         var dynamicBodies = ProjectService.GraphDynamicBodies(scene);
         var solidBodies = ProjectService.GraphSolidBodies(scene);
         var angularBodies = ProjectService.GraphAngularBodies(scene);
@@ -76,7 +77,7 @@ internal sealed partial class GraphEditorWindow : Window
         var dynamicBodies3D = ProjectService.GraphDynamicBodies3D(scene);
         var physicalBodies3D = ProjectService.GraphPhysicalBodies3D(scene);
         var positionTargets3D=ProjectService.GraphPositionTargets3D(scene);
-        _draft = source is null ? SceneGraphDraft.Create(scene.Name, triggers, targetIds, entities, hudButtons, hudElements, animations, animationClips, dynamicBodies, solidBodies, angularBodies, transformTargets, sceneLights, sceneEmitters, sceneObjects3D, dynamicBodies3D, physicalBodies3D, positionTargets3D) : new(source.Document, triggers, targetIds, entities, hudButtons, hudElements, animations, animationClips, dynamicBodies, solidBodies, angularBodies, transformTargets, sceneLights, sceneEmitters, sceneObjects3D, dynamicBodies3D, physicalBodies3D, positionTargets3D);
+        _draft = source is null ? SceneGraphDraft.Create(scene.Name, triggers, targetIds, entities, hudButtons, hudElements, animations, animationClips, dynamicBodies, solidBodies, angularBodies, transformTargets, sceneLights, sceneEmitters, sceneObjects3D, dynamicBodies3D, physicalBodies3D, positionTargets3D, animationMarkers) : new(source.Document, triggers, targetIds, entities, hudButtons, hudElements, animations, animationClips, dynamicBodies, solidBodies, angularBodies, transformTargets, sceneLights, sceneEmitters, sceneObjects3D, dynamicBodies3D, physicalBodies3D, positionTargets3D, animationMarkers);
         Title = T("GraphEditor") + " · " + scene.Name;
         Width = 1120; Height = 750; MinWidth = 780; MinHeight = 520;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -345,7 +346,7 @@ internal sealed partial class GraphEditorWindow : Window
     /// <summary>Localizes the supported node and port labels, preserving the stable type identifiers on disk.</summary>
     internal static string NodeLabel(string type) => T(type switch
     {
-        GraphNodeTypes.Start => "GraphStart", GraphNodeTypes.MovementStart => "GraphMovementStart", GraphNodeTypes.MovementStop => "GraphMovementStop", GraphNodeTypes.AnimationCompleted => "GraphAnimationCompleted", GraphNodeTypes.TriggerEnter => "GraphTrigger", GraphNodeTypes.TriggerExit => "GraphTriggerExit", GraphNodeTypes.ContactEnter => "GraphContactEnter", GraphNodeTypes.ContactExit => "GraphContactExit", GraphNodeTypes.ContactEnter3D => "GraphContactEnter3D", GraphNodeTypes.ContactExit3D => "GraphContactExit3D", GraphNodeTypes.SensorEnter3D => "GraphSensorEnter3D", GraphNodeTypes.SensorExit3D => "GraphSensorExit3D", GraphNodeTypes.SensorEnter => "GraphSensorEnter", GraphNodeTypes.SensorExit => "GraphSensorExit", GraphNodeTypes.Timer => "GraphTimer", GraphNodeTypes.KeyDown => "GraphKeyDown", GraphNodeTypes.KeyUp => "GraphKeyUp", GraphNodeTypes.UiClick => "GraphUiClick",
+        GraphNodeTypes.Start => "GraphStart", GraphNodeTypes.MovementStart => "GraphMovementStart", GraphNodeTypes.MovementStop => "GraphMovementStop", GraphNodeTypes.AnimationCompleted => "GraphAnimationCompleted", GraphNodeTypes.AnimationMarker => "GraphAnimationMarker", GraphNodeTypes.TriggerEnter => "GraphTrigger", GraphNodeTypes.TriggerExit => "GraphTriggerExit", GraphNodeTypes.ContactEnter => "GraphContactEnter", GraphNodeTypes.ContactExit => "GraphContactExit", GraphNodeTypes.ContactEnter3D => "GraphContactEnter3D", GraphNodeTypes.ContactExit3D => "GraphContactExit3D", GraphNodeTypes.SensorEnter3D => "GraphSensorEnter3D", GraphNodeTypes.SensorExit3D => "GraphSensorExit3D", GraphNodeTypes.SensorEnter => "GraphSensorEnter", GraphNodeTypes.SensorExit => "GraphSensorExit", GraphNodeTypes.Timer => "GraphTimer", GraphNodeTypes.KeyDown => "GraphKeyDown", GraphNodeTypes.KeyUp => "GraphKeyUp", GraphNodeTypes.UiClick => "GraphUiClick",
         GraphNodeTypes.Message => "GraphMessage", GraphNodeTypes.MessageInt => "GraphMessageInt",
         GraphNodeTypes.ClearMessage => "GraphClearMessage", GraphNodeTypes.SetInt => "GraphSet",
         GraphNodeTypes.AddInt => "GraphAdd", GraphNodeTypes.SubtractInt => "GraphSubtract",
@@ -718,6 +719,13 @@ internal sealed partial class GraphEditorWindow : Window
             var clip = target is null ? null : SceneAnimationLibrary.Read(target)?.Find(SceneGraphDraft.ReadId(node, "clip_id"));
             return (target?.Name ?? T("GraphMissing")) + " · " + (clip?.Name ?? T("GraphMissing"));
         }
+        if (node.NodeTypeId == GraphNodeTypes.AnimationMarker)
+        {
+            var target=_scene.Entities.FirstOrDefault(e=>e.Id==SceneGraphDraft.ReadId(node,"entity_id"));
+            var marker=target is null?null:SceneAnimationLibrary.Read(target)?.Clips.SelectMany(c=>c.Clip.Markers??[])
+                .OfType<AnimationFrameMarker>().FirstOrDefault(m=>m.Id==SceneGraphDraft.ReadId(node,"marker_id"));
+            return (target?.Name??T("GraphMissing"))+" · ◆ "+(marker?.Name??T("GraphMissing"));
+        }
         if (node.NodeTypeId == GraphNodeTypes.ControlAnimation)
             return (_scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "entity_id"))?.Name ?? T("GraphMissing"))
                 + " · " + AnimationActionLabel(SceneGraphDraft.ReadValue(node, "action"));
@@ -801,7 +809,7 @@ internal sealed partial class GraphEditorWindow : Window
             _inspector.Children.Add(Label(T("GraphSelectHelp"))); return;
         }
         _inspector.Children.Add(Label(NodeLabel(node.NodeTypeId), true));
-        TextBox? text = null, number = null, secondaryNumber = null, tertiaryNumber = null, areaWidthInput = null, areaHeightInput = null, jointHertzInput = null, jointDampingInput = null; ComboBox? reference = null, keyChoice = null, operandChoice = null, secondaryOperandChoice = null, tertiaryOperandChoice = null, clipChoice = null, otherChoice = null, ray3DMaskChoice = null, contactSetChoice = null; CheckBox? repeatTimer = null, visualFlag = null, loopAudio = null, jointCollideFlag = null;
+        TextBox? text = null, number = null, secondaryNumber = null, tertiaryNumber = null, areaWidthInput = null, areaHeightInput = null, jointHertzInput = null, jointDampingInput = null; ComboBox? reference = null, keyChoice = null, operandChoice = null, secondaryOperandChoice = null, tertiaryOperandChoice = null, clipChoice = null, markerChoice = null, otherChoice = null, ray3DMaskChoice = null, contactSetChoice = null; CheckBox? repeatTimer = null, visualFlag = null, loopAudio = null, jointCollideFlag = null;
         if (node.NodeTypeId == GraphNodeTypes.Message)
         {
             _inspector.Children.Add(Label(T("GraphMessage")));
@@ -1241,6 +1249,30 @@ internal sealed partial class GraphEditorWindow : Window
             _inspector.Children.Add(clipBox);
             _inspector.Children.Add(Label(T(node.NodeTypeId == GraphNodeTypes.AnimationCompleted ? "GraphAnimationCompletedHelp" : "GraphAnimationSelectHelp")));
         }
+        else if (node.NodeTypeId == GraphNodeTypes.AnimationMarker)
+        {
+            var choices=_scene.Entities.Where(e=>e.Enabled && SceneAnimationLibrary.Read(e)?.Clips.Any(c=>c.Clip.HasMarkers)==true)
+                .Select(e=>new Choice(e.Id,e.Name+" ("+e.Id.ToString("N")[..8]+")")).ToArray();
+            Guid? active=SceneGraphDraft.ReadId(node,"entity_id");
+            var targetBox=new ComboBox {Name="GraphMarkerTargetInput",ItemsSource=choices,SelectedIndex=Array.FindIndex(choices,c=>c.Id==active),
+                HorizontalAlignment=HorizontalAlignment.Stretch};
+            var markerBox=new ComboBox {Name="GraphMarkerInput",HorizontalAlignment=HorizontalAlignment.Stretch};
+            reference=targetBox; markerChoice=markerBox;
+            void UpdateMarkers(bool initial)
+            {
+                var target=_scene.Entities.FirstOrDefault(e=>e.Id==(targetBox.SelectedItem as Choice)?.Id);
+                var library=target is null?null:SceneAnimationLibrary.Read(target);
+                var options=library?.Clips.SelectMany(c=>c.Clip.MarkerValues().Select((m,index)=>(Marker:m,Index:index,Clip:c.Name)))
+                    .Where(item=>item.Marker is not null).Select(item=>new Choice(item.Marker!.Id,$"{item.Clip} · {item.Index+1} ◆ {item.Marker.Name}")).ToArray()??[];
+                Guid? requested=initial?SceneGraphDraft.ReadId(node,"marker_id"):options.FirstOrDefault()?.Id;
+                markerBox.ItemsSource=options; markerBox.SelectedIndex=Array.FindIndex(options,option=>option.Id==requested);
+            }
+            UpdateMarkers(true);
+            targetBox.SelectionChanged+=(_,_)=>UpdateMarkers(false);
+            _inspector.Children.Add(Label(T("GraphAnimationTarget"))); _inspector.Children.Add(targetBox);
+            _inspector.Children.Add(Label(T("GraphAnimationMarker"))); _inspector.Children.Add(markerBox);
+            _inspector.Children.Add(Label(T("GraphAnimationMarkerHelp")));
+        }
         else if (node.NodeTypeId == GraphNodeTypes.ControlAnimation)
         {
             var choices = _scene.Entities.Where(e => e.Enabled && SceneSpriteAnimation.Read(e) is not null)
@@ -1593,7 +1625,7 @@ internal sealed partial class GraphEditorWindow : Window
             if (jointHertzInput is not null && (!int.TryParse(jointHertzInput.Text,out jointHertz) ||
                 !int.TryParse(jointDampingInput?.Text,out jointDamping)))
                 throw new InvalidOperationException(T("GraphIntInvalid"));
-            _draft.SetProperties(id, (keyChoice?.SelectedItem as KeyOption)?.Key ?? text?.Text ?? "", (reference?.SelectedItem as Choice)?.Id, value, repeatTimer?.IsChecked == true, operand, visualFlag?.IsChecked == true, loopAudio?.IsChecked == true, animationClipId: (clipChoice?.SelectedItem as Choice)?.Id, secondaryValue: secondaryValue, otherEntity: (otherChoice?.SelectedItem as Choice)?.Id, areaHalfWidth: areaWidth, areaHalfHeight: areaHeight, jointHertzTenths: jointHertz, jointDampingPercent: jointDamping, jointCollideConnected: jointCollideFlag?.IsChecked == true, secondaryOperandVariable:secondaryOperand, tertiaryValue:tertiaryValue, tertiaryOperandVariable:tertiaryOperand);
+            _draft.SetProperties(id, (keyChoice?.SelectedItem as KeyOption)?.Key ?? text?.Text ?? "", (reference?.SelectedItem as Choice)?.Id, value, repeatTimer?.IsChecked == true, operand, visualFlag?.IsChecked == true, loopAudio?.IsChecked == true, animationClipId: (clipChoice?.SelectedItem as Choice)?.Id, secondaryValue: secondaryValue, otherEntity: (otherChoice?.SelectedItem as Choice)?.Id, areaHalfWidth: areaWidth, areaHalfHeight: areaHeight, jointHertzTenths: jointHertz, jointDampingPercent: jointDamping, jointCollideConnected: jointCollideFlag?.IsChecked == true, secondaryOperandVariable:secondaryOperand, tertiaryValue:tertiaryValue, tertiaryOperandVariable:tertiaryOperand, animationMarkerId:(markerChoice?.SelectedItem as Choice)?.Id);
             Refresh();
         })));
     }

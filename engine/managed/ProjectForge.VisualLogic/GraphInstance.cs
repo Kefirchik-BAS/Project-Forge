@@ -281,6 +281,7 @@ public sealed class GraphInstance
     public bool HasUiBindings => _graph.HasUiBindings;
     public bool HasMovementBindings => _graph.HasMovementBindings;
     public bool HasAnimationCompletionBindings => _graph.HasAnimationCompletionBindings;
+    public bool HasAnimationMarkerBindings => _graph.HasAnimationMarkerBindings;
     private bool _started;
 
     internal GraphInstance(CompiledGraph graph, int maxSteps, GraphSessionState? session)
@@ -368,6 +369,17 @@ public sealed class GraphInstance
     {
         if (remainingBudget is < 0 or > GraphCompiler.MaxNodes) throw new ArgumentOutOfRangeException(nameof(remainingBudget));
         return _graph.AnimationCompletionEntries.TryGetValue((entity, clip), out int index)
+            ? Dispatch(index, Math.Min(_maxSteps, remainingBudget), game) : new(null, []);
+    }
+
+    /// <summary>Check an exact authored marker identity on the animated entity.</summary>
+    public bool HasAnimationMarker(Guid entity, Guid marker) => _graph.AnimationMarkerEntries.ContainsKey((entity, marker));
+
+    /// <summary>Dispatch a host-observed frame visit with the shared fixed-tick execution budget.</summary>
+    public GraphDispatchResult AnimationMarker(Guid entity, Guid marker, int remainingBudget, GraphGameSnapshot? game = null)
+    {
+        if (remainingBudget is < 0 or > GraphCompiler.MaxNodes) throw new ArgumentOutOfRangeException(nameof(remainingBudget));
+        return _graph.AnimationMarkerEntries.TryGetValue((entity, marker), out int index)
             ? Dispatch(index, Math.Min(_maxSteps, remainingBudget), game) : new(null, []);
     }
 

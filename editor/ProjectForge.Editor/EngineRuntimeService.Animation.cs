@@ -7,6 +7,7 @@ internal sealed partial class EngineRuntimeService
 {
     private bool _hasCompletionTransitions;
     private readonly List<(Guid Entity, Guid Clip)> _completedAnimationEvents = new();
+    private readonly List<(Guid Entity, Guid Clip, Guid Marker, int Order)> _markedAnimationEvents = new();
     private readonly Dictionary<ulong, SpriteAnimationCursor> _spriteAnimations = new();
     private readonly Dictionary<ulong, (SceneAnimationLibrary Library, Guid Active)> _animationLibraries = new();
 
@@ -33,6 +34,7 @@ internal sealed partial class EngineRuntimeService
     private void AdvanceSpriteAnimations(uint executedSteps, bool moving)
     {
         _completedAnimationEvents.Clear();
+        _markedAnimationEvents.Clear();
         if (executedSteps == 0) return;
         // An edge displays the new clip's initial pose for this tick. Explicit graph selection
         // is preserved until the next edge, rather than overwritten on every held input tick.
@@ -46,7 +48,22 @@ internal sealed partial class EngineRuntimeService
             if (switched && handle == _controlledEntity) continue;
             var previous = cursor.Current;
             bool finishedBefore = cursor.Finished;
-            cursor.Advance(executedSteps, moving && handle == _controlledEntity);
+            if (executedSteps == 1 && cursor.HasMarkers && _logic is { HasAnimationMarkerBindings: true } markerGraph)
+            {
+                var visits = cursor.AdvanceMarked(moving && handle == _controlledEntity);
+                if (visits.Initial is not null || visits.Entered is not null)
+                {
+                    Guid entity = _entityHandles.FirstOrDefault(item => item.Value == handle).Key;
+                    if (entity != Guid.Empty && _animationLibraries.TryGetValue(handle, out var marked))
+                    {
+                        if (visits.Initial is {} initial && markerGraph.HasAnimationMarker(entity, initial.Id))
+                            _markedAnimationEvents.Add((entity, marked.Active, initial.Id, 0));
+                        if (visits.Entered is {} entered && markerGraph.HasAnimationMarker(entity, entered.Id))
+                            _markedAnimationEvents.Add((entity, marked.Active, entered.Id, 1));
+                    }
+                }
+            }
+            else cursor.Advance(executedSteps, moving && handle == _controlledEntity);
             if (previous != cursor.Current) SetSpriteFrame(handle, cursor.Current);
             if (!finishedBefore && cursor.Finished && _animationLibraries.TryGetValue(handle, out var current))
             {
@@ -64,6 +81,24 @@ internal sealed partial class EngineRuntimeService
         if (transitions is not null)
             foreach (var transition in transitions)
                 SelectSpriteAnimation(transition.Handle, transition.Clip);
+    }
+
+    /// <summary>Dispatch ordered marker visits before completion events; commands cannot change already observed visits.</summary>
+    private void ObserveLogicAnimationMarkers()
+    {
+        if (_markedAnimationEvents.Count == 0 || _logic is not { } graph) return;
+        _markedAnimationEvents.Sort((a,b) => a.Entity != b.Entity ? a.Entity.CompareTo(b.Entity) : a.Order.CompareTo(b.Order));
+        try
+        {
+            foreach (var visit in _markedAnimationEvents)
+            {
+                if (GameEnded || PendingScene is not null || _logic != graph) break;
+                ApplyLogicResult(graph.AnimationMarker(visit.Entity, visit.Marker, _logicBudget, CaptureGraphGameSnapshot()),
+                    "GraphAnimationMarker", visit.Entity, sourceClipId: visit.Clip, sourceMarkerId: visit.Marker);
+            }
+        }
+        catch (GraphDiagnosticException error) { StopFaultedLogic(error); }
+        finally { _markedAnimationEvents.Clear(); }
     }
 
     /// <summary>Dispatch recorded one-shot edges after all animation cursors and movement have advanced.</summary>

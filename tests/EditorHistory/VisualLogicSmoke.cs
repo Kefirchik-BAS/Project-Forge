@@ -916,6 +916,29 @@ internal static class VisualLogicSmoke
             Connections = completionGraph.Connections.Append(Connect(duplicateCompletion, "out", selectClip)).ToArray()
         }, animationClips: clipMap), "GRAPH_EVENT");
 
+        Guid markerId=Guid.NewGuid();
+        var markerNode=Node(GraphNodeTypes.AnimationMarker,("entity_id",visualId),("marker_id",markerId));
+        var markerGraph=selectionGraph with
+        {
+            Nodes=selectionGraph.Nodes.Append(markerNode).ToArray(),
+            Events=selectionGraph.Events.Append(Entry(markerNode)).ToArray(),
+            Connections=selectionGraph.Connections.Append(Connect(markerNode,"out",selectClip)).ToArray()
+        };
+        var markerMap=new Dictionary<Guid,IReadOnlySet<Guid>> { [visualId]=new HashSet<Guid>{markerId} };
+        var markerProgram=GraphCompiler.Compile(markerGraph,animationClips:clipMap,animationMarkers:markerMap);
+        var markerRuntime=markerProgram.Instantiate();
+        if(!markerProgram.HasAnimationMarkerBindings||!markerRuntime.HasAnimationMarker(visualId,markerId)||
+            markerRuntime.AnimationMarker(otherEntity,markerId,256).Trace.Length!=0||
+            markerRuntime.AnimationMarker(visualId,markerId,256).Commands.Single().AnimationClipId!=clipId)
+            throw new Exception("Typed marker event");
+        Reject(()=>markerRuntime.AnimationMarker(visualId,markerId,0),"GRAPH_BUDGET");
+        Reject(()=>GraphCompiler.Compile(markerGraph,animationClips:clipMap,animationMarkers:new Dictionary<Guid,IReadOnlySet<Guid>>()),"GRAPH_REFERENCE");
+        var duplicateMarker=Node(GraphNodeTypes.AnimationMarker,("entity_id",visualId),("marker_id",markerId));
+        Reject(()=>GraphCompiler.Compile(markerGraph with {
+            Nodes=markerGraph.Nodes.Append(duplicateMarker).ToArray(),Events=markerGraph.Events.Append(Entry(duplicateMarker)).ToArray(),
+            Connections=markerGraph.Connections.Append(Connect(duplicateMarker,"out",selectClip)).ToArray()
+        },animationClips:clipMap,animationMarkers:markerMap),"GRAPH_EVENT");
+
         // A variable message reads the live numeric value and can be explicitly cleared.
         GraphNode IntegerMessage(GraphNode node, string prefix) => node with
         { NodeTypeId = GraphNodeTypes.MessageInt, Ports = GraphNodeTypes.Ports(GraphNodeTypes.MessageInt),
