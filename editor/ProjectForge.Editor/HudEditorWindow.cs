@@ -28,7 +28,8 @@ internal sealed class HudEditorWindow : Window
     private readonly CheckBox _slice=new(){Name="HudNineSlice"};
     private readonly WrapPanel _marginFields=new();
     private readonly TextBox[] _margins=Enumerable.Range(0,4).Select(i=>new TextBox{Name="HudNineSliceMargin"+i,Width=52,MaxLength=4,Text="8"}).ToArray();
-    private readonly string[] _assetPaths;
+    private string[] _assetPaths;
+    private readonly string? _projectDirectory;
     private readonly ProjectBitmapCache? _imageCache;
     private readonly TextBox _fill = new() { MaxLength = 7 };
     private readonly TextBox _minimum = new();
@@ -46,6 +47,7 @@ internal sealed class HudEditorWindow : Window
     internal HudEditorWindow(HudDocument document, GraphVariable[]? variables = null, string? projectDirectory = null)
     {
         HudLayout.Validate(document);
+        _projectDirectory=projectDirectory;
         _draft = document with { Texts = document.Texts.ToArray(), Buttons = document.Buttons.ToArray(), Meters = document.Meters.ToArray(), Images = document.Images.ToArray() };
         _assetPaths = (projectDirectory is null ? Array.Empty<string>() : ListImages(projectDirectory))
             .Concat(document.Images.Select(image => image.AssetPath)).Distinct(StringComparer.OrdinalIgnoreCase)
@@ -105,6 +107,10 @@ internal sealed class HudEditorWindow : Window
         listButtons.Children.Add(Button("HudAddButton", AddButton));
         listButtons.Children.Add(Button("HudAddMeter", AddMeter));
         listButtons.Children.Add(Button("HudAddImage", AddImage));
+        var frameButton=Button("HudAddFrame",AddFrame);frameButton.Name="HudAddFrame";
+        frameButton.IsEnabled=projectDirectory is not null;
+        ToolTip.SetTip(frameButton,T("HudAddFrameHint"));
+        listButtons.Children.Add(frameButton);
         _remove = Button("HudRemove", Remove);
         listButtons.Children.Add(_remove); Grid.SetRow(listButtons, 1); listPanel.Children.Add(listButtons);
         Grid.SetRow(listPanel, 1); grid.Children.Add(listPanel);
@@ -433,6 +439,26 @@ internal sealed class HudEditorWindow : Window
             Anchor = HudAnchor.TopLeft, OffsetX = 12, OffsetY = 60, Width = 96, Height = 96, FontSize = 14, Color = "#FFFFFF" };
         _draft = _draft with { Images = _draft.Images.Append(item).ToArray() };
         Refresh(_draft.Texts.Length + _draft.Images.Length - 1);
+    }
+
+    /// <summary>Add a project-local sample frame and its nine-slice element in one explicit action.</summary>
+    private void AddFrame()
+    {
+        if(_draft.Images.Length>=HudLayout.MaxImages){_status.Text=T("HudImageLimit");return;}
+        if(_projectDirectory is not {} directory||!Apply())return;
+        try
+        {
+            string path=HudFrameExample.Create(directory);
+            _assetPaths=_assetPaths.Append(path).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToArray();
+            _asset.ItemsSource=_assetPaths.Select(p=>p["Assets/Sprites/".Length..]).ToArray();
+            var item=new HudImage{Id=Guid.NewGuid(),Text=T("HudDefaultFrame"),AssetPath=path,Anchor=HudAnchor.Center,
+                OffsetX=0,OffsetY=0,Width=300,Height=180,FontSize=18,Color="#FFFFFF",NineSlice=HudFrameExample.Margins};
+            _draft=_draft with{Images=_draft.Images.Append(item).ToArray()};
+            Refresh(_draft.Texts.Length+_draft.Images.Length-1);
+            _status.Text=EditorLocalization.Format("HudFrameCreated",path);
+        }
+        catch(Exception error) when(error is IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException or NotSupportedException)
+        {_status.Text=error.Message;}
     }
 
     /// <summary>Releases only this modal's cached bitmap resources.</summary>

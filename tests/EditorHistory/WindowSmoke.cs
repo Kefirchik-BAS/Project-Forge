@@ -6844,6 +6844,64 @@ public partial class MainWindow
         finally{File.WriteAllBytes(Path.Combine(directory,asset),source);}
     }
 
+    /// <summary>One-click sample frame creates a uniquely named local resource, a usable sliced HUD element and a cancellable scene draft.</summary>
+    private async Task VerifyHudFrameExampleAsync(DirectoryInfo root)
+    {
+        string directory=Directory.CreateDirectory(Path.Combine(root.FullName,"HudFrameExample")).FullName;
+        string folder=Directory.CreateDirectory(Path.Combine(directory,"Assets","Sprites")).FullName;
+        string existing=HudFrameExample.Create(directory);
+        byte[] source=File.ReadAllBytes(Path.Combine(directory,existing));
+        using(var rendered=SkiaSharp.SKBitmap.Decode(source))
+        {
+            if(rendered.Width!=96||rendered.Height!=96||rendered.GetPixel(0,0).Alpha!=0||
+                rendered.GetPixel(48,48).Alpha!=255||!HudFrameExample.Margins.Fits(rendered.Width,rendered.Height))
+                throw new Exception("HUD example frame artwork");
+        }
+        // A cancelled scene edit leaves its explicitly created PNG but never changes the original HUD.
+        var original=HudDocument.Empty;
+        var cancelled=new HudEditorWindow(original,projectDirectory:directory);
+        var cancelTask=cancelled.ShowDialog<HudDocument?>(this);
+        try
+        {
+            await Task.Delay(150);
+            var button=cancelled.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="HudAddFrame");
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+            if(!cancelled.GetVisualDescendants().OfType<HudNineSliceImage>().Any()||
+                Directory.GetFiles(folder).Length!=2)throw new Exception("HUD sample frame not created");
+            cancelled.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==EditorLocalization.Get("Cancel"))
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(await Task.WhenAny(cancelTask,Task.Delay(5000))!=cancelTask||await cancelTask is not null||
+                original.Images.Length!=0||Directory.GetFiles(folder).Length!=2)
+                throw new Exception("HUD sample cancel semantics");
+        }
+        finally{if(cancelled.IsVisible)cancelled.Close(null);await cancelTask;}
+        var dialog=new HudEditorWindow(original,projectDirectory:directory);
+        var opened=dialog.ShowDialog<HudDocument?>(this);
+        try
+        {
+            await Task.Delay(150);
+            dialog.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="HudAddFrame").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+            if(!dialog.GetVisualDescendants().OfType<CheckBox>().Single(c=>c.Name=="HudNineSlice").IsChecked.GetValueOrDefault()||
+                !dialog.GetVisualDescendants().OfType<HudNineSliceImage>().Any())
+                throw new Exception("HUD sample frame not selected");
+            CaptureTestWindow(dialog,"hud-frame-example");
+            dialog.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==EditorLocalization.Get("SaveNow"))
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(await Task.WhenAny(opened,Task.Delay(5000))!=opened||await opened is not {} saved||saved.Images.Length!=1||
+                saved.Images[0].NineSlice!=HudFrameExample.Margins||saved.Images[0].AssetPath==existing||
+                ProjectSpritePath.Resolve(directory,saved.Images[0].AssetPath) is null||Directory.GetFiles(folder).Length!=3||
+                !File.ReadAllBytes(Path.Combine(directory,existing)).SequenceEqual(source))
+                throw new Exception("HUD sample frame did not save isolated new asset");
+        }
+        finally{if(dialog.IsVisible)dialog.Close(null);await opened;}
+        bool rejected=false;
+        using(var png=HudFrameExample.Encode())
+            try{_=GeneratedSpriteFile.Create(directory,"../outside",png);}catch(InvalidDataException){rejected=true;}
+        if(!rejected||Directory.GetFiles(folder).Length!=3)throw new Exception("Generated sample invalid stem accepted");
+    }
+
     /// <summary>Exercises the actual HUD editor dialog and persisted HUD data without publishing source changes.</summary>
     private async Task VerifyHudEditorAsync(DirectoryInfo root)
     {
@@ -7288,6 +7346,7 @@ public partial class MainWindow
         await VerifyGraphDecor3DAsync();
         await VerifyHudEditorAsync(root);
         await VerifyHudNineSliceAsync(root);
+        await VerifyHudFrameExampleAsync(root);
         await VerifyGraphEditorAsync(root);
         await VerifyGraphNodeNotesAsync(root);
         await VerifyGraphFunctionsAsync(root);
