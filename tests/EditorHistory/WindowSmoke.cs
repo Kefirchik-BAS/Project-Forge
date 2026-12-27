@@ -10060,6 +10060,112 @@ public partial class MainWindow
             throw new Exception("Fresh follow assignment failed");
     }
 
+    /// <summary>Assigns a complete movement preset from the real catalog and verifies collisions and platform jumping.</summary>
+    private async Task VerifyPlayerMechanicCatalogAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Player mechanics");
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        ForgeSceneEntity Entity(string name, double x, double y, bool enabled = true) =>
+            ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = name, Enabled = enabled },
+                new ForgeTransform2D(x, y, 0, 1, 1));
+        var player = Entity("Игрок", 0, 0);
+        var alternate = Entity("Другой игрок", -500, 0);
+        var disabled = Entity("Отключённый", -500, -100, false);
+        var decor = new SceneDecorBehaviour("rotate", 30, 0).Write(Entity("Декор", -500, 100));
+        var wall = SceneBox2D.Write(Entity("Стена", 100, 0), new SceneBox2D(20, 200));
+        var floor = SceneBox2D.Write(Entity("Пол", 0, 100), new SceneBox2D(300, 20));
+        scene = new ScenePlayer(null, ScenePlayer.DefaultSpeed).Write(scene with
+        { Entities = [player, alternate, disabled, decor, wall, floor] });
+        await _projectService.SaveSceneAsync(project, scene);
+        await ShowProjectAsync(project); RefreshHierarchy(player.Id); ResetHistory(); RefreshHierarchy(player.Id);
+        T Control<T>(MechanicsWindow window, string name) where T : Control =>
+            window.GetVisualDescendants().OfType<T>().Single(x => x.Name == name);
+        async Task Configure(Guid id, string preset, string? rejection = null, string value = "120", string extra = "30")
+        {
+            RefreshHierarchy(id);
+            var before = _currentScene;
+            var task = ShowMechanicsAsync();
+            MechanicsWindow? window = null;
+            try
+            {
+                for (int i = 0; i < 150 && window is null; i++)
+                { await Task.Delay(20); window = OwnedWindows.OfType<MechanicsWindow>().FirstOrDefault(w => w.IsVisible); }
+                if (window is null) throw new Exception("Player preset dialog not opened");
+                Control<ComboBox>(window, "MechanicCategories").SelectedIndex = 1;
+                Control<TextBox>(window, "MechanicSearch").Text = preset == "TopDownPlayer" ? "Top-down player" : "Platformer player";
+                await Task.Delay(60);
+                var list = Control<ListBox>(window, "MechanicList");
+                list.SelectedItem = list.Items.OfType<MechanicPreset>().Single(p => p.Id == preset);
+                var apply = Control<Button>(window, "MechanicApply");
+                if (rejection is not null)
+                {
+                    if (apply.IsEnabled || Control<TextBlock>(window,"MechanicStatus").Text != EditorLocalization.Get(rejection))
+                        throw new Exception("Player preset wrong protection: " + rejection);
+                    apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(50);
+                    if (!window.IsVisible || !ReferenceEquals(before, _currentScene)) throw new Exception("Rejected player preset applied");
+                    return;
+                }
+                Control<TextBox>(window, "MechanicExtra").Text = "0";
+                await Task.Delay(40); if (apply.IsEnabled) throw new Exception("Invalid body size or jump accepted");
+                Control<TextBox>(window, "MechanicValue").Text = value;
+                Control<TextBox>(window, "MechanicExtra").Text = extra;
+                await Task.Delay(50);
+                if (!apply.IsEnabled) throw new Exception("Player preset unexpectedly rejected");
+                if (preset == "PlatformPlayer") CaptureTestWindow(window, "mechanics-platform-player");
+                apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (await Task.WhenAny(task, Task.Delay(5000)) != task) throw new Exception("Player preset apply timed out");
+            }
+            finally { if (window?.IsVisible == true) window.Close(); await task; }
+        }
+
+        await Configure(disabled.Id, "PlatformPlayer", "PresetPlayerDisabled");
+        await Configure(wall.Id, "TopDownPlayer", "PresetColliderExists");
+        await Configure(decor.Id, "PlatformPlayer", "PresetPhysicsDecor");
+        var before = _currentScene!;
+        await Configure(player.Id, "TopDownPlayer");
+        var topDown = _currentScene!;
+        if (ScenePlayer.Read(topDown) != new ScenePlayer(player.Id, 120) ||
+            SceneBox2D.Read(topDown.Entities.Single(e => e.Id == player.Id)) != new SceneBox2D(30, 30))
+            throw new Exception("Top-down preset did not assign both components");
+        await Configure(alternate.Id, "PlatformPlayer", "PresetPlayerExists");
+        using (var world = new EngineRuntimeService(Path.GetDirectoryName(project.ProjectFilePath)!,
+            topDown.Entities.Where(e => e.Id == player.Id || e.Id == wall.Id)))
+        {
+            world.ConfigureMovement(topDown.Entities.Single(e => e.Id == player.Id), 120, "WASD");
+            world.SetPreviewFocus(true); world.SetPaused(true); world.SetMovementKey(3, true);
+            for (int i = 0; i < 60; i++) world.Step();
+            var x = world.CaptureSnapshot().Single(e => e.Id == player.Id).Transform.PositionX;
+            if (Math.Abs(x - 75) > .2) throw new Exception("Top-down player did not stop at wall: " + x);
+        }
+        MoveHistory(false);
+        if (!ReferenceEquals(before, _currentScene) || _history.CanUndo) throw new Exception("Top-down atomic undo");
+        MoveHistory(true);
+        if (ScenePlayer.Read(_currentScene) != new ScenePlayer(player.Id, 120)) throw new Exception("Top-down redo");
+        MoveHistory(false);
+        await Configure(player.Id, "PlatformPlayer", value: "160", extra: "7,5");
+        var platformer = _currentScene!;
+        var expected = new SceneBox2D(40, 44, Dynamic: true, FixedRotation: true, Platformer: true, JumpSpeed: 7.5);
+        if (ScenePlayer.Read(platformer) != new ScenePlayer(player.Id, 160) ||
+            SceneBox2D.Read(platformer.Entities.Single(e => e.Id == player.Id)) != expected)
+            throw new Exception("Platformer preset assignment");
+        await _projectService.SaveSceneAsync(project, platformer);
+        var loaded = await _projectService.LoadMainSceneAsync(project);
+        if (ScenePlayer.Read(loaded) != new ScenePlayer(player.Id, 160) ||
+            SceneBox2D.Read(loaded.Entities.Single(e => e.Id == player.Id)) != expected) throw new Exception("Player preset persistence");
+        if (Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D") == "1")
+        {
+            using var world = new EngineRuntimeService(Path.GetDirectoryName(project.ProjectFilePath)!,
+                loaded.Entities.Where(e => e.Id == player.Id || e.Id == floor.Id));
+            world.ConfigureMovement(loaded.Entities.Single(e => e.Id == player.Id), 160, "WASD");
+            world.SetPaused(true);
+            for (int i = 0; i < 160; i++) world.Step();
+            var y = world.CaptureSnapshot().Single(e => e.Id == player.Id).Transform.PositionY;
+            if (!world.PlatformControls || Math.Abs(y - 68) > 2) throw new Exception("Platform player did not land on floor: " + y);
+            world.SetPreviewFocus(true); world.SetJumpKey(true); world.Step();
+            if (world.PlayerBodyState().Y > -7) throw new Exception("Configured jump not delivered to native player");
+        }
+    }
+
     /// <summary>Exercises authored decoration settings, undo/redo, persistence, prefab and shared runtime.</summary>
     private async Task VerifyDecorBehavioursAsync(DirectoryInfo root)
     {
@@ -10210,6 +10316,7 @@ public partial class MainWindow
         await VerifyMechanicCatalogAsync(root);
         await VerifyPhysicsMechanicCatalogAsync(root);
         await VerifyViewMechanicCatalogAsync(root);
+        await VerifyPlayerMechanicCatalogAsync(root);
         await VerifyDecorBehavioursAsync(root);
         await VerifyDecorExampleAsync(root);
         await VerifySpriteAuditAsync(root);

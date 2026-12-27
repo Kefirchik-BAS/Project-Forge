@@ -14,6 +14,8 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
     internal static readonly MechanicPreset[] All =
     [
         new("Player", "Gameplay", "player", 180),
+        new("TopDownPlayer", "Gameplay", "playerbody", 180, 40),
+        new("PlatformPlayer", "Gameplay", "playerbody", 180, 6),
         new("Pickup", "Gameplay", "trigger", 1),
         new("Loot", "Gameplay", "scripttrigger", 1),
         new("Level", "Gameplay", "scripttrigger", 0),
@@ -52,7 +54,7 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
     // The catalog exposes the same ranges enforced by scene/runtime contracts, with units in the labels.
     internal MechanicParameter? Primary => Id switch
     {
-        "Player" => new("PresetPlayerSpeed", 1, 10000),
+        "Player" or "TopDownPlayer" or "PlatformPlayer" => new("PresetPlayerSpeed", 1, 10000),
         "FollowCamera" => new("PresetCameraZoom", 15, 400),
         "PointLight" or "ConeLight" => new("PresetLightRadius", 16, 2000, true),
         "Damage" or "Heal" => new("PresetAmount", 1, 100, true),
@@ -67,6 +69,8 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
     internal MechanicParameter? Secondary => Id switch
     {
         "Bob" => new("PresetAmplitude", 1, 500),
+        "TopDownPlayer" => new("PresetPlayerBodySize", .1, 20000),
+        "PlatformPlayer" => new("PresetJumpSpeed", .1, 30),
         "FollowCamera" => new("PresetCameraHalfLife", 0, 5),
         "PointLight" or "ConeLight" => new("PresetLightIntensity", 0, 100, true),
         "Orbit" => new("PresetRadius", 1, 500),
@@ -84,6 +88,7 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
         if (entity is not null)
         {
             if (Id == "Player" && player.Id == entity.Id) return (player.Speed, 0, true);
+            if (Kind == "playerbody" && player.Id == entity.Id) return (player.Speed, Extra, true);
             var camera = SceneCamera.Read(scene);
             if (Id == "FollowCamera" && camera.Target == entity.Id)
                 return (camera.Zoom * 100, camera.Profile.HalfLife, true);
@@ -119,6 +124,13 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
         if (Kind is "trigger" or "scripttrigger" && (player.Id == entity.Id || box is { Dynamic: true }))
             return "PresetTriggerConflict";
         if (Kind == "decor" && (box is not null || player.Id == entity.Id)) return "PresetConflict";
+        if (Kind == "playerbody")
+        {
+            if (player.Id is { } existing && existing != entity.Id) return "PresetPlayerExists";
+            if (!entity.Enabled) return "PresetPlayerDisabled";
+            if (box is not null) return "PresetColliderExists";
+            if (SceneDecorBehaviour.Read(entity) is not null) return "PresetPhysicsDecor";
+        }
         if (Kind == "physics")
         {
             // These are additive presets: never replace an existing collider, mask, portal, joint or body settings.
@@ -157,6 +169,19 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
             "MovingPlatformY" when SceneBox2D.ValidRoute(0, value, extra) =>
                 new(120, 18, TravelY: value, TravelSeconds: extra),
             _ => throw new ArgumentOutOfRangeException(nameof(value))
+        };
+    }
+
+    /// <summary>Adds a collider compatible with either top-down movement or the fixed-tick platform controller.</summary>
+    internal SceneBox2D CreatePlayerCollider(double speed, double extra)
+    {
+        if (Kind != "playerbody" || Primary?.Accepts(speed) != true || Secondary?.Accepts(extra) != true)
+            throw new ArgumentOutOfRangeException(nameof(speed));
+        return Id switch
+        {
+            "TopDownPlayer" => new(extra, extra),
+            "PlatformPlayer" => new(40, 44, Dynamic: true, FixedRotation: true, Platformer: true, JumpSpeed: extra),
+            _ => throw new InvalidOperationException()
         };
     }
 
