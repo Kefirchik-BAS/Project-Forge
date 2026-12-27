@@ -1803,7 +1803,11 @@ public partial class MainWindow
         string single = await _projectService.CreatePrefabAsync(project, "Material revision", Make("Old material", revision));
         var plan = await _projectService.PreparePrefabReplacementAsync(project, single, Make("New value"));
         string backup = Path.GetFileName((await _projectService.ApplyPrefabReplacementAsync(project, plan))!);
-        var active = main with { Entities = [Make("Editor", unsaved), Make("Unknown", missing)] };
+        var firstEditor = Make("Editor first", unsaved);
+        var secondEditor = Make("Other hidden", unsaved);
+        var missingEditor = Make("Unknown", missing);
+        var noMaterial = Make("Unassigned");
+        var active = main with { Entities = [firstEditor, secondEditor, missingEditor, noMaterial] };
         string directory = Path.GetDirectoryName(project.ProjectFilePath)!;
         var before = Directory.GetFiles(directory, "*", SearchOption.AllDirectories).ToDictionary(path => path, File.ReadAllBytes);
         var rows = await _projectService.InspectMaterialsAsync(project, active);
@@ -1844,6 +1848,62 @@ public partial class MainWindow
             throw new Exception("Material audit command did not open report");
         actual.Close(); await reportTask;
         if (!ReferenceEquals(active, _currentScene)) throw new Exception("Material audit UI changed scene");
+        var libraryTask = EditMaterialsAsync(unsaved.Id);
+        MaterialLibraryWindow? library = null;
+        for (int i = 0; i < 100 && library is null; i++)
+        {
+            await Task.Delay(20);
+            library = OwnedWindows.OfType<MaterialLibraryWindow>().FirstOrDefault(w => w.IsVisible);
+        }
+        if (library is null) throw new Exception("Material reference library unavailable");
+        T Find<T>(Window w, string name) where T : Control => w.GetVisualDescendants().OfType<T>().Single(x => x.Name == name);
+        var referenceButton = Find<Button>(library, "MaterialLibraryReferences");
+        var draftName = Find<TextBox>(library, "MaterialLibraryName");
+        draftName.Text = "Unsaved draft text";
+        if (!referenceButton.IsEnabled) throw new Exception("Saved material references unavailable");
+        referenceButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        AssetAuditWindow? lookup = null;
+        for (int i = 0; i < 100 && lookup is null; i++)
+        {
+            await Task.Delay(20);
+            lookup = library.OwnedWindows.OfType<AssetAuditWindow>().FirstOrDefault(w => w.IsVisible);
+        }
+        if (lookup is null || Find<TextBox>(lookup, "AssetAuditSearch").Text != unsaved.Id.ToString("D") ||
+            Find<ListBox>(lookup, "AssetAuditList").Items.Count != 1 ||
+            !Find<TextBox>(lookup, "AssetAuditDetail").Text!.Contains("Editor"))
+            throw new Exception("Material library reference lookup did not filter the selected stable UUID");
+        Find<TextBox>(lookup, "AssetAuditSearch").Text = "";
+        await Task.Delay(30);
+        if (Find<ListBox>(lookup, "AssetAuditList").Items.Count != rows.Length)
+            throw new Exception("Material reference filter cannot be cleared");
+        lookup.Close();
+        for (int i = 0; i < 100 && !referenceButton.IsEnabled; i++) await Task.Delay(20);
+        if (draftName.Text != "Unsaved draft text" || !referenceButton.IsEnabled || !ReferenceEquals(active, _currentScene))
+            throw new Exception("Reference lookup changed draft or selection");
+        Find<Button>(library, "MaterialLibraryDuplicate").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (referenceButton.IsEnabled) throw new Exception("New unsaved material allowed persisted-reference lookup");
+        Find<Button>(library, "MaterialLibraryCancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await libraryTask;
+        if (_currentProject!.Materials.Single(m => m.Id == unsaved.Id).Name != unsaved.Name ||
+            !ReferenceEquals(active, _currentScene) || before.Any(pair => !File.ReadAllBytes(pair.Key).SequenceEqual(pair.Value)))
+            throw new Exception("Reference lookup or cancelled draft changed project files");
+        RefreshHierarchy(firstEditor.Id);
+        SceneHierarchySearch.Text = "Editor first";
+        _hiddenObjects.Add(secondEditor.Id); _fixedObjects.Add(secondEditor.Id);
+        if (!SelectMatchingMaterialObjects() || !SelectedIds().ToHashSet().SetEquals([firstEditor.Id, secondEditor.Id]) ||
+            !string.IsNullOrEmpty(SceneHierarchySearch.Text) || !_hiddenObjects.Contains(secondEditor.Id) ||
+            !_fixedObjects.Contains(secondEditor.Id) || !ReferenceEquals(active, _currentScene) || UndoMenu.IsEnabled)
+            throw new Exception("Material-based selection skipped an object, failed to clear filter or changed authored state");
+        NavigateSelection(-1);
+        if (!SelectedIds().SequenceEqual([firstEditor.Id])) throw new Exception("Material selection navigation history");
+        RefreshHierarchy(selectionIds: [firstEditor.Id, missingEditor.Id]);
+        if (!SelectMatchingMaterialObjects() || !SelectedIds().ToHashSet().SetEquals([firstEditor.Id, secondEditor.Id, missingEditor.Id]))
+            throw new Exception("Material group selection union or missing UUID");
+        RefreshHierarchy(noMaterial.Id);
+        if (SelectMatchingMaterialObjects() || !SelectedIds().SequenceEqual([noMaterial.Id]))
+            throw new Exception("Unassigned objects should not match");
+        _hiddenObjects.Remove(secondEditor.Id); _fixedObjects.Remove(secondEditor.Id);
+
         string bad = Path.Combine(directory, "Prefabs", "Broken.forgePrefab");
         await File.WriteAllTextAsync(bad, "{broken");
         bool rejected = false;
