@@ -16,17 +16,20 @@ internal sealed class ProjectInspectionWindow : Window
     private readonly TextBlock _count = new() { Name = "InspectionFilterCount", TextWrapping = TextWrapping.Wrap };
     private readonly ComboBox _targets = new() { Name = "InspectionTargets", IsEnabled = false, HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly Button _reveal = new() { Name = "InspectionReveal", IsEnabled = false };
-    private readonly Grid _navigation = new() { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 8, IsVisible = false };
-    private sealed record TargetChoice(ProjectInspectionTarget Target, string Label) { public override string ToString() => Label; }
+    private readonly Button _repair = new() { Name = "InspectionRepair", IsEnabled = false, IsVisible = false };
+    private readonly Grid _navigation = new() { ColumnDefinitions = new("*,Auto,Auto"), ColumnSpacing = 8, IsVisible = false };
+    private sealed record TargetChoice(ProjectInspectionTarget Target, string Label, bool PortalRepair) { public override string ToString() => Label; }
     private sealed record CodeChoice(string? Code, string Label) { public override string ToString() => Label; }
     private ProjectInspection? _snapshot;
     private readonly bool _allowGraphNavigation;
+    private readonly IReadOnlySet<Guid> _repairablePortals;
     private readonly CancellationTokenSource _cancellation = new();
     private bool _closed, _finished;
 
-    internal ProjectInspectionWindow(Func<CancellationToken, Task<ProjectInspection>> scan, bool allowGraphNavigation = true)
+    internal ProjectInspectionWindow(Func<CancellationToken, Task<ProjectInspection>> scan, bool allowGraphNavigation = true, IReadOnlySet<Guid>? repairablePortals = null)
     {
         _allowGraphNavigation = allowGraphNavigation;
+        _repairablePortals = repairablePortals ?? new HashSet<Guid>();
         Title = EditorLocalization.Get("ProjectInspect");
         Width = 830; Height = 620; MinWidth = 540; MinHeight = 350;
         if (OperatingSystem.IsWindows()) FontFamily = new FontFamily("Segoe UI");
@@ -43,7 +46,14 @@ internal sealed class ProjectInspectionWindow : Window
         {
             if (_reveal.IsEnabled && _targets.SelectedItem is TargetChoice choice) Close(choice.Target);
         };
+        _repair.Content = EditorLocalization.Get("InspectRepairPreview");
+        _repair.Click += (_, _) =>
+        {
+            if (_repair.IsEnabled && _targets.SelectedItem is TargetChoice { PortalRepair: true } choice)
+                Close(choice.Target with { Kind = ProjectInspectionTargetKind.PortalRepair });
+        };
         _navigation.Children.Add(_targets); Grid.SetColumn(_reveal, 1); _navigation.Children.Add(_reveal);
+        Grid.SetColumn(_repair, 2); _navigation.Children.Add(_repair);
         var header = new StackPanel { Spacing = 6, Margin = new Thickness(0, 0, 0, 10), Children = { filters, _count, _navigation } };
         _search.TextChanged += (_, _) => Refresh();
         _code.SelectionChanged += (_, _) => Refresh();
@@ -106,7 +116,8 @@ internal sealed class ProjectInspectionWindow : Window
         // A selected target is an opaque scene/item UUID pair with its own namespace; never parse display text.
         var prior = (_targets.SelectedItem as TargetChoice)?.Target;
         var choices = matches.Where(issue => issue.Target is not null).GroupBy(issue => issue.Target!)
-            .Select(group => new TargetChoice(group.Key, (group.Key.Kind switch { ProjectInspectionTargetKind.HudImage => "HUD · ", ProjectInspectionTargetKind.GraphNode => EditorLocalization.Get("ResourceKindGraph") + " · ", _ => "" }) + Safe(group.Key.Name) + " · " + group.Key.ItemId.ToString("D") + " (" + group.Count() + ")"))
+            .Select(group => new TargetChoice(group.Key, (group.Key.Kind switch { ProjectInspectionTargetKind.HudImage => "HUD · ", ProjectInspectionTargetKind.GraphNode => EditorLocalization.Get("ResourceKindGraph") + " · ", _ => "" }) + Safe(group.Key.Name) + " · " + group.Key.ItemId.ToString("D") + " (" + group.Count() + ")",
+                group.Key.Kind == ProjectInspectionTargetKind.Entity && group.Any(issue => issue.Code == "PI_PORTAL_TARGET")))
             .ToArray();
         _navigation.IsVisible = result.Issues.Any(issue => issue.Target is not null);
         _targets.ItemsSource = choices;
@@ -120,6 +131,9 @@ internal sealed class ProjectInspectionWindow : Window
     {
         var choice = _targets.SelectedItem as TargetChoice;
         bool graph = choice?.Target.Kind == ProjectInspectionTargetKind.GraphNode;
+        _repair.IsVisible = choice?.PortalRepair == true;
+        _repair.IsEnabled = choice?.PortalRepair == true && _repairablePortals.Contains(choice.Target.ItemId);
+        ToolTip.SetTip(_repair, _repair.IsEnabled ? null : EditorLocalization.Get("InspectRepairProtected"));
         _reveal.IsEnabled = choice is not null && (!graph || _allowGraphNavigation);
         _reveal.Content = EditorLocalization.Get(choice?.Target.Kind switch
         { ProjectInspectionTargetKind.HudImage => "InspectRevealHud", ProjectInspectionTargetKind.GraphNode => _allowGraphNavigation ? "InspectRevealGraph" : "InspectGraphSaveFirst", _ => "InspectReveal" });
