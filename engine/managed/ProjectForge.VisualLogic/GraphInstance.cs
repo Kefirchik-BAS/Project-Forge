@@ -280,6 +280,7 @@ public sealed class GraphInstance
     public bool HasKeyBindings => _graph.HasKeyBindings;
     public bool HasUiBindings => _graph.HasUiBindings;
     public bool HasMovementBindings => _graph.HasMovementBindings;
+    public bool HasAnimationCompletionBindings => _graph.HasAnimationCompletionBindings;
     private bool _started;
 
     internal GraphInstance(CompiledGraph graph, int maxSteps, GraphSessionState? session)
@@ -357,6 +358,17 @@ public sealed class GraphInstance
         if (remainingBudget is < 0 or > GraphCompiler.MaxNodes) throw new ArgumentOutOfRangeException(nameof(remainingBudget));
         int index = moving ? _graph.MovementStart : _graph.MovementStop;
         return index >= 0 ? Dispatch(index, Math.Min(_maxSteps, remainingBudget), game) : new(null, []);
+    }
+
+    /// <summary>Checks the exact entity/clip pair, rather than a clip name or shared asset.</summary>
+    public bool HasAnimationCompletion(Guid entity, Guid clip) => _graph.AnimationCompletionEntries.ContainsKey((entity, clip));
+
+    /// <summary>Dispatch a host-observed completed one-shot clip under the shared fixed-tick budget.</summary>
+    public GraphDispatchResult AnimationCompleted(Guid entity, Guid clip, int remainingBudget, GraphGameSnapshot? game = null)
+    {
+        if (remainingBudget is < 0 or > GraphCompiler.MaxNodes) throw new ArgumentOutOfRangeException(nameof(remainingBudget));
+        return _graph.AnimationCompletionEntries.TryGetValue((entity, clip), out int index)
+            ? Dispatch(index, Math.Min(_maxSteps, remainingBudget), game) : new(null, []);
     }
 
     /// <summary>Checks whether the authored HUD button has a graph listener.</summary>
