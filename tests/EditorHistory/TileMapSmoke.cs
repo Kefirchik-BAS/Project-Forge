@@ -1032,6 +1032,61 @@ public partial class MainWindow
             if(narrow.LogicStatus!="Blocked"||ReadLength(narrow)!=-1)throw new Exception("Zero padding should not reach detour");
     }
 
+    /// <summary>The route lab is independently editable, uses a real repeating route and cleanly stops if its gate is closed.</summary>
+    private async Task VerifyTileRouteLabAsync(DirectoryInfo root)
+    {
+        string source=Path.GetFullPath("samples/2D-Demo");
+        var original=File.ReadAllBytes(Path.Combine(source,"Scenes/Main.forgeScene"));
+        var project=await _projectService.CreateFromTemplateAsync(root.FullName,"Лаборатория маршрутов",source,routeLab:true);
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        var map=SceneTileMap.Read(scene);
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        var player=ScenePlayer.Read(scene);
+        var robot=scene.Entities.Single(e=>e.Id==player.Id);
+        var courier=scene.Entities.Single(e=>SceneDecorBehaviour.Read(e) is {Mode:"tile_route"});
+        var route=SceneDecorBehaviour.Read(courier)!.Value;
+        var target=scene.Entities.Single(e=>e.Name==EditorLocalization.Get("RouteLabDestination"));
+        var targetPose=ForgeSceneTransform2D.Read(target);
+        if(scene.Name!=EditorLocalization.Get("RouteLabName")||scene.Entities.Length!=4||map.CellSize!=48||
+            route!=new SceneDecorBehaviour("tile_route",240,0,6,2,2,true)||targetPose.PositionX!=288||targetPose.PositionY!=96||
+            SceneBox2D.Read(courier) is not null||SceneBox2D.Read(target) is not null||courier.Id==robot.Id||
+            !original.SequenceEqual(File.ReadAllBytes(Path.Combine(source,"Scenes/Main.forgeScene")))||
+            !File.ReadAllText(Path.Combine(directory,"README.md")).Contains(EditorLocalization.Get("RouteLabInstructions"))||
+            !Directory.EnumerateFiles(Path.Combine(directory,"Prefabs"),"RouteCourier*").Any())
+            throw new Exception("Route lab project/asset/source isolation");
+        var graph=await ProjectService.LoadSceneGraphAsync(project,scene)??throw new Exception("Route lab graph missing");
+        var copy=await _projectService.DuplicateSceneAsync(project,Path.GetFileName(scene.SceneFilePath),"Копия маршрутов");
+        var copiedCourier=copy.Entities.Single(e=>SceneDecorBehaviour.Read(e) is {Mode:"tile_route"});
+        if(copiedCourier.Id==courier.Id||SceneDecorBehaviour.Read(copiedCourier)!=route||!SceneTileMap.Read(copy).Cells.SequenceEqual(map.Cells))
+            throw new Exception("Route lab scene copy");
+        using(var world=EngineRuntimeService.StartScene(directory,scene.Entities,robot,player.Speed,"WASD",graph:graph.Compiled,hud:SceneHud.Read(scene),tileMap:map))
+        {
+            world.SetPaused(true);
+            bool arrived=false,returned=false;
+            for(int tick=0;tick<315;tick++)
+            {
+                world.Step();
+                var poses=world.CaptureSnapshot().ToDictionary(e=>e.Id,e=>e.Transform);
+                var pose=poses[courier.Id];var playerPose=poses[robot.Id];
+                if(map.IsSolidCell((int)Math.Floor(pose.PositionX/48+.5),(int)Math.Floor(pose.PositionY/48+.5))||
+                    playerPose.PositionX!=-288||playerPose.PositionY!=0||world.CollectedCount!=0)
+                    throw new Exception("Route lab moved player, entered blocked cell or triggered exit");
+                if(Math.Abs(pose.PositionX-288)<.001&&Math.Abs(pose.PositionY-96)<.001)arrived=true;
+                if(arrived&&Math.Abs(pose.PositionX+288)<.001&&Math.Abs(pose.PositionY-96)<.001)returned=true;
+            }
+            if(!returned||world.DrainBehaviourDiagnostics().Length!=0)throw new Exception("Route lab round trip");
+        }
+        var closedMap=new SceneTileMap(48,map.Cells.Select(c=>c.X==0&&c.Y==2&&c.Layer==0?c with{Solid=true}:c));
+        using(var world=EngineRuntimeService.StartScene(directory,scene.Entities,robot,player.Speed,"WASD",tileMap:closedMap))
+        {
+            world.SetPaused(true);for(int i=0;i<30;i++)world.Step();
+            var pose=world.CaptureSnapshot().Single(e=>e.Id==courier.Id).Transform;
+            var diagnostic=world.InspectBehaviours().Single(b=>b.Entity.Value==courier.Id).Route;
+            if(pose.PositionX!=-288||pose.PositionY!=96||diagnostic is not {State:ProjectForge.ManagedRuntime.TileRouteTravelState.NoRoute,PathStatus:TileNavigationStatus.Unreachable})
+                throw new Exception("Closed lab gate did not stop route");
+        }
+    }
+
     /// <summary>Open the bundled tile maze, show F8 colliders and navigate an actual route to the exit.</summary>
     private async Task VerifyTileMazeExampleAsync(DirectoryInfo root)
     {
