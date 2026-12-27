@@ -26,13 +26,13 @@ internal sealed partial class RuntimePreviewWindow
     }
 
     /// <summary>Open a single snapshot only while paused; no continuous sampling; only a returned explicit request can edit authoring.</summary>
-    private async void OpenPoseComparison()
+    private async void OpenPoseComparison(Guid? preferredId=null)
     {
         if(!_paused||_gameMode||_poseBaseline is not {} baseline)return;
         try
         {
             var comparison=RuntimePoseComparison.Compare(baseline,_runtimeService.CaptureSnapshot());
-            var request=await new RuntimePoseComparisonWindow(_poseScene,comparison,_poseTransfer is not null).ShowDialog<RuntimePoseTransfer[]?>(this);
+            var request=await new RuntimePoseComparisonWindow(_poseScene,comparison,_poseTransfer is not null,preferredId).ShowDialog<RuntimePoseTransfer[]?>(this);
             if(request is not null&&_poseTransfer is {} apply)
             {
                 var result=apply(request);

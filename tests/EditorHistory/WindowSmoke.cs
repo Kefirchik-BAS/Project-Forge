@@ -7137,6 +7137,59 @@ public partial class MainWindow
         finally{_fixedObjects.Clear();StopRuntime();}
     }
 
+    /// <summary>Right-click comparison follows actual rendered layer order, rotation and visibility, including unchanged objects.</summary>
+    private async Task VerifyRuntimePosePickAsync(DirectoryInfo root)
+    {
+        ForgeSceneEntity Entity(string name,int layer,int opacity,double rotation)=>new SceneSpritePresentation(opacity,100,100,layer).Write(
+            ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name,Enabled=true},new(0,0,rotation,1,1)));
+        var top=Entity("Верхний",10,100,90);
+        var bottom=Entity("Нижний",-10,100,0);
+        var transparent=Entity("Прозрачный",20,0,0);
+        var scene=new ForgeSceneManifest{SceneId=Guid.NewGuid(),Name="Pick",Entities=[top,bottom,transparent]};
+        string directory=Directory.CreateDirectory(Path.Combine(root.FullName,"RuntimePosePick")).FullName;
+        using var runtime=EngineRuntimeService.StartScene(directory,scene.Entities,null,180,SceneMovementKeys.Default);
+        var preview=new RuntimePreviewWindow(directory,runtime,SceneCamera.Default);
+        preview.EnablePoseComparison(scene);preview.Show();
+        try
+        {
+            await Task.Delay(150);preview.Render(runtime.CaptureSnapshot());await Task.Delay(50);
+            var marker=preview.GetVisualDescendants().OfType<Border>().Single(c=>c.Tag is Guid tag&&tag==top.Id);
+            var center=new Point(Canvas.GetLeft(marker)+marker.Width/2,Canvas.GetTop(marker)+marker.Height/2);
+            if(preview.PickRenderedEntity(center)?.Id!=top.Id||
+                preview.PickRenderedEntity(center+new Vector(marker.Width*.4,0))?.Id!=bottom.Id||
+                preview.PickRenderedEntity(center+new Vector(0,marker.Width*.4))?.Id!=top.Id||
+                preview.PickRenderedEntity(new Point(-1,-1)) is not null)
+                throw new Exception("Rendered pick must respect rotation, actual layering, transparent objects and clipping");
+            string label=EditorLocalization.Get("RuntimePoseInspectObject");
+            MenuItem? Inspect(ContextMenu menu)=>menu.Items.OfType<MenuItem>().SingleOrDefault(x=>Equals(x.Header,label));
+            if(Inspect(preview.BuildPreviewMenu(center)) is not null)throw new Exception("Pick comparison visible while running");
+            runtime.SetPaused(true);preview.SetPlaybackState(true);
+            runtime.SetPreviewVisibility(top.Id,false);preview.Render(runtime.CaptureSnapshot());
+            if(preview.PickRenderedEntity(center)?.Id!=bottom.Id)throw new Exception("Hidden object still picked");
+            runtime.RevealPreviewObjects();preview.Render(runtime.CaptureSnapshot());
+            var before=runtime.CaptureSnapshot();
+            var action=Inspect(preview.BuildPreviewMenu(center))??throw new Exception("Paused object comparison missing");
+            action.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));await Task.Delay(100);
+            var dialog=preview.OwnedWindows.OfType<RuntimePoseComparisonWindow>().Single(w=>w.IsVisible);
+            try
+            {
+                T Find<T>(string name) where T:Control=>dialog.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+                var list=Find<ListBox>("RuntimePoseRows");
+                if(Find<TextBox>("RuntimePoseSearch").Text!=top.Id.ToString("D")||
+                    Find<CheckBox>("RuntimePoseOnlyChanged").IsChecked==true||
+                    list.Items.Count!=1||!list.Items[0]!.ToString()!.Contains(top.Name))
+                    throw new Exception("Picked object not opened by stable UUID");
+                Find<TextBox>("RuntimePoseSearch").Text="";await Task.Delay(60);
+                if(list.Items.Count!=3)throw new Exception("Picked comparison could not return to entire scene");
+                CaptureTestWindow(dialog,"runtime-pose-pick");
+                Find<Button>("RuntimePoseClose").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            }
+            finally{if(dialog.IsVisible)dialog.Close();}
+            if(!before.SequenceEqual(runtime.CaptureSnapshot()))throw new Exception("Pick comparison mutated live state");
+        }
+        finally{preview.Close();}
+    }
+
     /// <summary>Exercises the actual HUD editor dialog and persisted HUD data without publishing source changes.</summary>
     private async Task VerifyHudEditorAsync(DirectoryInfo root)
     {
@@ -7585,6 +7638,7 @@ public partial class MainWindow
         await VerifyRuntimePoseComparisonAsync(root);
         await VerifyRuntimePoseTransferAsync(root);
         await VerifyRuntimePoseBatchAsync(root);
+        await VerifyRuntimePosePickAsync(root);
         await VerifyGraphEditorAsync(root);
         await VerifyGraphNodeNotesAsync(root);
         await VerifyGraphFunctionsAsync(root);

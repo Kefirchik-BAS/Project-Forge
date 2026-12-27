@@ -32,7 +32,7 @@ internal sealed class RuntimePoseComparisonWindow : Window
     }
     private static string T(string key)=>EditorLocalization.Get(key);
 
-    internal RuntimePoseComparisonWindow(string scene,IReadOnlyList<RuntimePoseRow> rows,bool allowTransfer=false)
+    internal RuntimePoseComparisonWindow(string scene,IReadOnlyList<RuntimePoseRow> rows,bool allowTransfer=false,Guid? preferredId=null)
     {
         _allowTransfer=allowTransfer;
         _rows=rows.OrderBy(r=>r.Status==RuntimePoseStatus.Changed?0:r.Status==RuntimePoseStatus.OutOfBounds?1:2)
@@ -66,6 +66,10 @@ internal sealed class RuntimePoseComparisonWindow : Window
         _onlyChanged.IsCheckedChanged+=(_,_)=>Refresh();
         _onlyMarked.IsCheckedChanged+=(_,_)=>Refresh();
         _list.SelectionChanged+=(_,_)=>Detail();
+        if(preferredId is Guid id&&_rows.Any(r=>r.Source.Id==id))
+        {
+            _onlyChanged.IsChecked=false;_search.Text=id.ToString("D");
+        }
         Refresh();
     }
 
