@@ -22,15 +22,20 @@ public partial class MainWindow
         PaletteEntry Tool(string key, string aliases, Action<object?, RoutedEventArgs> handler) =>
             new(EditorLocalization.Get(key), aliases, () => handler(this, new RoutedEventArgs()));
 
-        yield return Tool("MechanicsTitle", "механики mechanics", OnMechanicsClick);
-        yield return Tool("GraphEditor", "логика граф graph logic", OnSceneGraphClick);
-        yield return Tool("CodeTitle", "код скрипты code scripts c#", OnCodeEditorClick);
-        yield return Tool("HudEditor", "интерфейс игры hud ui", OnSceneHudClick);
+        var keys = _workspaceShortcuts.Bindings;
+        PaletteEntry Bound(string key, string chord, string aliases, Action<object?, RoutedEventArgs> handler) =>
+            new(ShortcutLabel(key, chord), aliases, () => handler(this, new RoutedEventArgs()));
+        yield return Bound("DockToggle", keys.ResourceDock, "ресурсы панель assets browser drawer", OnToggleResourceDock);
+        yield return Bound("DockLocate", keys.LocateResource, "спрайт материал источник выделение locate asset sprite", OnLocateResource);
+        yield return Bound("MechanicsTitle", keys.Mechanics, "механики mechanics", OnMechanicsClick);
+        yield return Bound("GraphEditor", keys.Logic, "логика граф graph logic", OnSceneGraphClick);
+        yield return Bound("CodeTitle", keys.Script, "код скрипты code scripts c#", OnCodeEditorClick);
+        yield return Bound("HudEditor", keys.Hud, "интерфейс игры hud ui", OnSceneHudClick);
         yield return Tool("ResourceBrowser", "ресурсы файлы assets resources browser", OnResourceBrowserClick);
         yield return Tool("ResourceBrowserFloating", "ресурсы вынос окно floating assets browser", OnFloatingResourceBrowserClick);
         yield return Tool("MaterialAudit", "проверка материалов ссылки material usage audit", OnMaterialAuditClick);
         yield return Tool("DependencyTitle", "зависимости ссылки ресурсы поиск dependencies references usage", OnDependencySearchClick);
-        yield return Tool("MaterialsTitle", "материалы materials", OnMaterialsClick);
+        yield return Bound("MaterialsTitle", keys.Materials, "материалы materials", OnMaterialsClick);
         if (SaveBranchPrefabButton.IsEnabled) yield return Tool("SaveBranchPrefab", "сохранить ветвь шаблон префаб branch prefab save", OnSaveBranchPrefabClick);
         if (HierarchyCollapseAllButton.IsEnabled && HierarchyCollapseActions.IsVisible) yield return Tool("HierarchyCollapseAll", "дерево свернуть ветви collapse hierarchy", OnHierarchyCollapseAllClick);
         if (HierarchyExpandAllButton.IsEnabled && HierarchyCollapseActions.IsVisible) yield return Tool("HierarchyExpandAll", "дерево раскрыть ветви expand hierarchy", OnHierarchyExpandAllClick);

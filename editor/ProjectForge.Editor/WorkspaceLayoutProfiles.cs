@@ -5,7 +5,7 @@ namespace ProjectForge.Editor;
 /// <summary>Local pane sizes, placement, visibility and grid options; Left and Right retain the historical hierarchy/inspector widths, even when swapped.</summary>
 internal sealed record PanelSizes(double Left = 235, double Right = 270, double Bottom = 175, int Step = 16,
     bool Snap = false, bool Visible = true, bool Hierarchy = true, bool Inspector = true, bool Output = true,
-    bool SwapSides = false, bool OutputAcrossWidth = false)
+    bool SwapSides = false, bool OutputAcrossWidth = false, bool ResourceTab = false, double ResourceHeight = 228)
 {
     /// <summary>Keep the scene usable even if a preference was saved with an old or invalid size.</summary>
     internal PanelSizes Normalized() => this with
@@ -13,6 +13,7 @@ internal sealed record PanelSizes(double Left = 235, double Right = 270, double 
         Left = double.IsFinite(Left) ? Math.Clamp(Left, 220, 350) : 235,
         Right = double.IsFinite(Right) ? Math.Clamp(Right, 255, 380) : 270,
         Bottom = double.IsFinite(Bottom) ? Math.Clamp(Bottom, 85, 310) : 175,
+        ResourceHeight = double.IsFinite(ResourceHeight) ? Math.Clamp(ResourceHeight, 195, 335) : 228,
         Step = Step is 4 or 8 or 16 or 32 or 64 ? Step : 16
     };
 }

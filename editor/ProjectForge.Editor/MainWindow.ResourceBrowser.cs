@@ -18,6 +18,7 @@ public partial class MainWindow
     {
         if (!CanUseResources() || _currentProject is not { } project) return;
         if (_floatingResourceBrowser is not null) { ActivateFloatingResourceBrowser(); return; }
+        if (_resourceDock is { } dock) { dock.FocusSearch(); return; }
         var chosen = await BuildResourceBrowser(project).ShowDialog<ProjectResourceEntry?>(this);
         if (chosen is not null && ReferenceEquals(project, _currentProject))
             await NavigateResourceAsync(project, chosen);
@@ -44,6 +45,8 @@ public partial class MainWindow
     {
         if (!CanUseResources() || _currentProject is not { } project) return;
         if (_floatingResourceBrowser is not null) { ActivateFloatingResourceBrowser(); return; }
+        if (_layout.ResourceTab)
+            SetResourceTab(false);
         ResourceBrowserWindow? window = null;
         ForgeProjectManifest? Resolve() =>
             window is not null && ReferenceEquals(_floatingResourceBrowser, window) &&
@@ -51,7 +54,12 @@ public partial class MainWindow
             string.Equals(current.ProjectFilePath, project.ProjectFilePath, StringComparison.Ordinal) ? current : null;
         window = BuildResourceBrowser(project, Resolve, entry => ActivateFloatingResourceAsync(window!, entry));
         _floatingResourceBrowser = window;
-        window.Closed += (_, _) => { if (ReferenceEquals(_floatingResourceBrowser, window)) _floatingResourceBrowser = null; };
+        window.Closed += (_, _) =>
+        {
+            if (!ReferenceEquals(_floatingResourceBrowser, window)) return;
+            _resourceState = window.Browser.State;
+            _floatingResourceBrowser = null;
+        };
         window.Show(this);
     }
 
@@ -68,8 +76,20 @@ public partial class MainWindow
     private ResourceBrowserWindow BuildResourceBrowser(ForgeProjectManifest project,
         Func<ForgeProjectManifest?>? resolve = null, Action<ProjectResourceEntry>? activate = null)
     {
-        var root = Path.GetDirectoryName(project.ProjectFilePath)!;
         resolve ??= () => ReferenceEquals(project, _currentProject) ? project : null;
+        bool floating = activate is not null;
+        var view = BuildResourceView(project, resolve, false, floating, floating ? _resourceState : null);
+        return new ResourceBrowserWindow(view, activate, floating ? () =>
+        {
+            if (resolve() is not null && CanUseResources()) SetResourceTab(true, focus: true);
+        } : null);
+    }
+
+    /// <summary>Use the same bounded inventory, live project identities and preview checks in all three views.</summary>
+    private ResourceBrowserView BuildResourceView(ForgeProjectManifest project, Func<ForgeProjectManifest?> resolve,
+        bool compact, bool floating, ResourceViewState? state)
+    {
+        var root = Path.GetDirectoryName(project.ProjectFilePath)!;
         bool CanOpen(ProjectResourceEntry entry)
         {
             if (resolve() is not { } current) return false;
@@ -85,7 +105,7 @@ public partial class MainWindow
             var sceneRows = _sceneRows.Select(row => _currentScene is { } current &&
                 Path.GetFileName(current.SceneFilePath) == row.File ? row with { Name = current.Name, Id = current.SceneId } : row).ToArray();
             var materials = currentProject.Materials.Select(m => new ProjectResourceEntry(ProjectResourceKind.Material, m.Name,
-                "Project.forgeproj#materials/" + m.Id.ToString("D"), Identity: m.Id)).ToArray();
+                ProjectResourceCatalog.MaterialKey(m.Id), Identity: m.Id)).ToArray();
             return Task.Run(() =>
             {
                 var scan = ProjectResourceCatalog.Scan(root);
@@ -104,8 +124,11 @@ public partial class MainWindow
                     .ToArray(), scan.Incomplete);
             });
         }
-        return new ResourceBrowserWindow(Load, e => resolve() is not null && ProjectResourceCatalog.IsAvailable(root, e)
-            ? LoadSpriteBitmap(e.RelativePath) : null, CanOpen, activate);
+        var favorites = _resourceFavorites ??= ResourceFavorites.ForProject(project.ProjectId);
+        var view = new ResourceBrowserView(Load, e => resolve() is not null && ProjectResourceCatalog.IsAvailable(root, e)
+            ? LoadSpriteBitmap(e.RelativePath) : null, CanOpen, favorites, compact, floating, state);
+        view.UpdateScene(_currentScene);
+        return view;
     }
 
     /// <summary>Make the chosen specialized list visible without changing authored scene content.</summary>

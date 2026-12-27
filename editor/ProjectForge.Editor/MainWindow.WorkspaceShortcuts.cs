@@ -19,6 +19,15 @@ public partial class MainWindow
     private void RefreshWorkspaceShortcutLabels()
     {
         var b = _workspaceShortcuts.Bindings;
+        ResourceDockMenu.Header = ShortcutLabel("DockToggle", b.ResourceDock);
+        ResourceLocateMenu.Header = ShortcutLabel("DockLocate", b.LocateResource);
+        ToolTip.SetTip(ResourceTabButton, ShortcutLabel("DockToggle", b.ResourceDock));
+        ToolTip.SetTip(LocateResourceButton, ShortcutLabel("DockLocateHelp", b.LocateResource));
+        ToolTip.SetTip(WorkspaceMechanicsTool, ShortcutLabel("MechanicsHelp", b.Mechanics));
+        ToolTip.SetTip(WorkspaceGraphTool, ShortcutLabel("HintGraph", b.Logic));
+        ToolTip.SetTip(WorkspaceCodeTool, ShortcutLabel("CodeHelp", b.Script));
+        ToolTip.SetTip(WorkspaceHudTool, ShortcutLabel("HintHud", b.Hud));
+        ToolTip.SetTip(WorkspaceMaterialsTool, ShortcutLabel("MaterialHelp", b.Materials));
         PaletteMenu.Header = ShortcutLabel("PaletteTitle", b.Palette);
         FocusObjectsMenu.Header = ShortcutLabel("FocusObjectsMenu", b.FocusSelection);
         ToolTip.SetTip(FocusSceneButton, ShortcutLabel("FocusSceneTip", b.FocusScene));
@@ -42,6 +51,13 @@ public partial class MainWindow
         else if (chord == b.FocusScene) OnFocusSceneClick(this, new RoutedEventArgs());
         else if (chord == b.FitScene) OnFitViewClick(this, new RoutedEventArgs());
         else if (chord == b.FocusSelection && _currentScene is not null) FocusSelection();
+        else if (chord == b.ResourceDock) OnToggleResourceDock(this, new RoutedEventArgs());
+        else if (chord == b.LocateResource) OnLocateResource(this, new RoutedEventArgs());
+        else if (chord == b.Mechanics && CanUseResources()) OnMechanicsClick(this, new RoutedEventArgs());
+        else if (chord == b.Logic && CanUseResources()) OnSceneGraphClick(this, new RoutedEventArgs());
+        else if (chord == b.Script && CanUseResources()) OnCodeEditorClick(this, new RoutedEventArgs());
+        else if (chord == b.Hud && CanUseResources()) OnSceneHudClick(this, new RoutedEventArgs());
+        else if (chord == b.Materials && CanUseResources()) OnMaterialsClick(this, new RoutedEventArgs());
         else return false;
         return true;
     }
@@ -54,6 +70,8 @@ public partial class MainWindow
             KeyModifiers.None => "",
             KeyModifiers.Shift => "Shift+",
             KeyModifiers.Alt => "Alt+",
+            KeyModifiers.Control => "Ctrl+",
+            KeyModifiers.Control | KeyModifiers.Alt => "Ctrl+Alt+",
             KeyModifiers.Control | KeyModifiers.Shift => "Ctrl+Shift+",
             _ => null
         };
@@ -63,6 +81,21 @@ public partial class MainWindow
     /// <summary>Receive selection-navigation and any reassigned Alt/arrow chords before default menu navigation.</summary>
     private void OnSelectionNavigationKeyDown(object? sender, KeyEventArgs e)
     {
+        if (_dockPointer is not null)
+        {
+            if (e.Key == Key.Escape) EndResourceDrag();
+            e.Handled = true;
+            return;
+        }
+        if (_resourceDock is { IsKeyboardFocusWithin: true } &&
+            (e.Key == Key.Escape || (e.KeyModifiers.HasFlag(KeyModifiers.Control) &&
+                WorkspaceChord(e) == _workspaceShortcuts.Bindings.ResourceDock)) &&
+            !_resourceDock.GetVisualDescendants().OfType<ComboBox>().Any(c => c.IsDropDownOpen))
+        {
+            SetResourceTab(false);
+            e.Handled = true;
+            return;
+        }
         if (!_layoutOpen || _currentProject is null || !IsEnabled || _saving || _switching || _confirming ||
             _dragEntityId.HasValue || _marquee is not null ||
             (e.Source is Control control && control.GetSelfAndVisualAncestors().Any(c => c is TextBox or ComboBox or Menu or MenuItem)))
@@ -71,6 +104,8 @@ public partial class MainWindow
         var b = _workspaceShortcuts.Bindings;
         if (chord == b.PreviousSelection) NavigateSelection(-1);
         else if (chord == b.NextSelection) NavigateSelection(1);
+        else if (chord == b.ResourceDock) OnToggleResourceDock(this, new RoutedEventArgs());
+        else if (chord == b.LocateResource) OnLocateResource(this, new RoutedEventArgs());
         else if (e.KeyModifiers != KeyModifiers.Alt || !HandleWorkspaceShortcut(e)) return;
         e.Handled = true;
     }
@@ -90,11 +125,13 @@ public partial class MainWindow
         string T(string key) => EditorLocalization.Get(key);
         var dialog = new Window
         {
-            Title = T("WorkspaceShortcuts"), Width = 560, Height = 480, MinWidth = 440, MinHeight = 340,
+            Title = T("WorkspaceShortcuts"), Width = 570, Height = 620, MinWidth = 440, MinHeight = 340,
             WindowStartupLocation = WindowStartupLocation.CenterOwner
         };
         var body = new StackPanel { Margin = new Thickness(14), Spacing = 10 };
-        dialog.Content = new ScrollViewer { Content = body };
+        var gridRoot = new Grid { RowDefinitions = new("*,Auto,Auto") };
+        dialog.Content = gridRoot;
+        gridRoot.Children.Add(new ScrollViewer { Content = body });
         body.Children.Add(new TextBlock { Text = T("WorkspaceShortcutsHint"), TextWrapping = Avalonia.Media.TextWrapping.Wrap });
         var choices = WorkspaceShortcutBindings.Choices.Select(c =>
             new ShortcutChoice(c, c.Length == 0 ? T("ShortcutDisabled") : c)).ToArray();
@@ -116,8 +153,18 @@ public partial class MainWindow
         var selection = Add("ShortcutFocusSelection", T("FocusObjectsMenu"));
         var previous = Add("ShortcutPreviousSelection", T("PreviousSelection"));
         var next = Add("ShortcutNextSelection", T("NextSelection"));
+        body.Children.Add(new Separator());
+        var dock = Add("ShortcutResourceDock", T("DockToggle"));
+        var locate = Add("ShortcutLocateResource", T("DockLocate"));
+        var mechanics = Add("ShortcutMechanics", T("MechanicsTitle"));
+        var logic = Add("ShortcutLogic", T("GraphEditor"));
+        var script = Add("ShortcutScript", T("CodeTitle"));
+        var hud = Add("ShortcutHud", T("HudEditor"));
+        var materials = Add("ShortcutMaterials", T("MaterialsTitle"));
         var status = new TextBlock { Name = "ShortcutStatus", TextWrapping = Avalonia.Media.TextWrapping.Wrap };
-        body.Children.Add(status);
+        status.Margin = new Thickness(14, 2);
+        Grid.SetRow(status, 1);
+        gridRoot.Children.Add(status);
         var actions = new WrapPanel { Orientation = Orientation.Horizontal };
         var reset = new Button { Name = "ShortcutReset", Content = T("ShortcutReset") };
         var apply = new Button { Name = "ShortcutApply", Content = T("WorkspaceProfileApply") };
@@ -127,9 +174,12 @@ public partial class MainWindow
             button.Margin = new Thickness(0, 0, 8, 4);
             actions.Children.Add(button);
         }
-        body.Children.Add(actions);
+        actions.Margin = new Thickness(14, 6);
+        Grid.SetRow(actions, 2);
+        gridRoot.Children.Add(actions);
         string Read(ComboBox box) => (box.SelectedItem as ShortcutChoice)?.Chord ?? "";
-        WorkspaceShortcutBindings Draft() => new(Read(palette), Read(focus), Read(fit), Read(selection), Read(previous), Read(next));
+        WorkspaceShortcutBindings Draft() => new(Read(palette), Read(focus), Read(fit), Read(selection), Read(previous), Read(next),
+            Read(dock), Read(locate), Read(mechanics), Read(logic), Read(script), Read(hud), Read(materials));
         void Refresh()
         {
             apply.IsEnabled = Draft().IsValid();
@@ -143,9 +193,16 @@ public partial class MainWindow
             selection.SelectedItem = choices.Single(c => c.Chord == b.FocusSelection);
             previous.SelectedItem = choices.Single(c => c.Chord == b.PreviousSelection);
             next.SelectedItem = choices.Single(c => c.Chord == b.NextSelection);
+            dock.SelectedItem = choices.Single(c => c.Chord == b.ResourceDock);
+            locate.SelectedItem = choices.Single(c => c.Chord == b.LocateResource);
+            mechanics.SelectedItem = choices.Single(c => c.Chord == b.Mechanics);
+            logic.SelectedItem = choices.Single(c => c.Chord == b.Logic);
+            script.SelectedItem = choices.Single(c => c.Chord == b.Script);
+            hud.SelectedItem = choices.Single(c => c.Chord == b.Hud);
+            materials.SelectedItem = choices.Single(c => c.Chord == b.Materials);
             Refresh();
         }
-        foreach (var box in new[] { palette, focus, fit, selection, previous, next })
+        foreach (var box in new[] { palette, focus, fit, selection, previous, next, dock, locate, mechanics, logic, script, hud, materials })
             box.SelectionChanged += (_, _) => Refresh();
         reset.Click += (_, _) => Populate(new());
         close.Click += (_, _) => dialog.Close();

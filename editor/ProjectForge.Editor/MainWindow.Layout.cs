@@ -19,7 +19,8 @@ public partial class MainWindow
             // Left/Right in the saved document remain the logical hierarchy/inspector widths.
             Left = ProjectHierarchyPanel.IsVisible ? cols[Grid.GetColumn(ProjectHierarchyPanel)].Width.Value : _layout.Left,
             Right = InspectorScrollViewer.IsVisible ? cols[Grid.GetColumn(InspectorScrollViewer)].Width.Value : _layout.Right,
-            Bottom = OutputGrip.IsVisible ? EditorLayoutGrid.RowDefinitions[2].Height.Value : _layout.Bottom,
+            Bottom = OutputGrip.IsVisible && !_layout.ResourceTab ? EditorLayoutGrid.RowDefinitions[2].Height.Value : _layout.Bottom,
+            ResourceHeight = OutputGrip.IsVisible && _layout.ResourceTab ? EditorLayoutGrid.RowDefinitions[2].Height.Value : _layout.ResourceHeight,
             Step = _gridStep, Snap = _snapAlways, Visible = _showGrid };
     }
 
@@ -108,7 +109,7 @@ public partial class MainWindow
         var cols = EditorLayoutGrid.ColumnDefinitions;
         var rows = EditorLayoutGrid.RowDefinitions;
         bool show = _layoutOpen && !_focusScene;
-        bool hierarchy = show && _layout.Hierarchy, inspector = show && _layout.Inspector, bottom = show && _layout.Output;
+        bool hierarchy = show && _layout.Hierarchy, inspector = show && _layout.Inspector, bottom = show && (_layout.Output || _layout.ResourceTab);
         bool swapped = _layout.SwapSides, fullOutput = _layout.OutputAcrossWidth;
         int hierarchyColumn = swapped ? 4 : 0, inspectorColumn = swapped ? 0 : 4;
         var hierarchyGrip = swapped ? RightGrip : LeftGrip;
@@ -132,16 +133,18 @@ public partial class MainWindow
         OutputPanelBorder.IsVisible = OutputGrip.IsVisible = bottom;
         cols[hierarchyColumn].MinWidth = hierarchy ? 220 : 0;
         cols[inspectorColumn].MinWidth = inspector ? 255 : 0;
-        rows[2].MinHeight = bottom ? 85 : 0;
+        rows[2].MinHeight = bottom ? (_layout.ResourceTab ? 195 : 85) : 0;
         cols[hierarchyColumn].MaxWidth = 350;
         cols[inspectorColumn].MaxWidth = 380;
-        rows[2].MaxHeight = 310;
+        rows[2].MaxHeight = _layout.ResourceTab ? 335 : 310;
         cols[swapped ? 3 : 1].Width = new GridLength(hierarchy ? 6 : 0);
         cols[swapped ? 1 : 3].Width = new GridLength(inspector ? 6 : 0);
         rows[1].Height = new GridLength(bottom ? 6 : 0);
         cols[hierarchyColumn].Width = new GridLength(hierarchy ? Math.Clamp(_layout.Left, 220, 350) : 0);
         cols[inspectorColumn].Width = new GridLength(inspector ? Math.Clamp(_layout.Right, 255, 380) : 0);
-        rows[2].Height = new GridLength(bottom ? Math.Clamp(_layout.Bottom, 85, 310) : 0);
+        rows[2].Height = new GridLength(!bottom ? 0 : _layout.ResourceTab
+            ? Math.Clamp(_layout.ResourceHeight, 195, 335) : Math.Clamp(_layout.Bottom, 85, 310));
+        UpdateResourceDock(bottom && _layout.ResourceTab);
     }
 
     /// <summary>Swap the two side docks without changing the saved width or visibility of either panel.</summary>

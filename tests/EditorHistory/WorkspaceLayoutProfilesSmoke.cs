@@ -8,7 +8,10 @@ internal static class WorkspaceLayoutProfilesSmoke
         var root = Path.Combine(Path.GetTempPath(), "forge-workspace-" + Guid.NewGuid().ToString("N"));
         var path = Path.Combine(root, "profiles.json");
         var first = new PanelSizes(280, 300, 220, 32, true, false, false, true, true);
-        var second = new PanelSizes(290, 330, 100, 8, false, true, true, false, false, true, true);
+        var second = new PanelSizes(290, 330, 100, 8, false, true, true, false, false, true, true, true, 265);
+        if ((first with { ResourceHeight = double.NaN }).Normalized().ResourceHeight != 228 ||
+            (second with { ResourceHeight = 900 }).Normalized().ResourceHeight != 335)
+            throw new Exception("Resource splitter validation");
         try
         {
             // Legacy layouts did not contain dock placement fields: retain their original arrangement.

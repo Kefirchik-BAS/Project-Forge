@@ -23,6 +23,11 @@ internal static class WorkspaceShortcutsSmoke
                 !prefs.TryApply(changed) || !prefs.TrySave())
                 throw new Exception("Workspace shortcut validation");
             prefs = new(path);
+            var tools = changed with { ResourceDock = "F4", LocateResource = "", Hud = "Ctrl+Space", Logic = "Ctrl+Shift+G" };
+            if (!prefs.TryApply(tools) || prefs.TryApply(tools with { Script = tools.Logic }) ||
+                prefs.TryApply(tools with { Mechanics = "F4" }) || !prefs.TrySave() ||
+                new WorkspaceShortcuts(path).Bindings != tools || !prefs.TryApply(changed))
+                throw new Exception("Resource and tool bindings must round trip and reject cross-group collisions");
             if (prefs.Bindings != changed || !prefs.TryApply(defaults) || !prefs.TrySave() ||
                 new WorkspaceShortcuts(path).Bindings != defaults || Directory.EnumerateFiles(root).Count() != 1)
                 throw new Exception("Workspace shortcut atomic restart/reset");

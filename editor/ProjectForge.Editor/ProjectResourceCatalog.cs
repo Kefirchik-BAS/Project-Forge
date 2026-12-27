@@ -13,6 +13,10 @@ internal sealed record ProjectResourceSnapshot(ProjectResourceEntry[] Entries, b
 internal static class ProjectResourceCatalog
 {
     internal const int MaxEntriesPerFolder = 4096;
+
+    /// <summary>Use the same identity for discovery, selection and local bookmarks.</summary>
+    internal static string MaterialKey(Guid id) => "Project.forgeproj#materials/" + id.ToString("D");
+
     private static readonly (ProjectResourceKind Kind, string Folder)[] Folders =
     [
         (ProjectResourceKind.Sprite, "Assets/Sprites"), (ProjectResourceKind.Audio, "Assets/Audio"),
