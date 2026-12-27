@@ -27,7 +27,7 @@ internal sealed partial class EngineRuntimeService
     internal bool QueueHudClick(Guid button)
     {
         if (!_hasFocus || GameEnded || PendingScene is not null || _logic is not { HasUiBindings: true } graph ||
-            !graph.HasUiEvent(button) || !IsHudVisible(button) || !Hud.Buttons.Any(b => b.Id == button)) return false;
+            !graph.HasUiEvent(button) || !IsHudVisible(button) || !IsHudButtonEnabled(button) || !Hud.Buttons.Any(b => b.Id == button)) return false;
         if (_graphKeyQueue.Count >= GraphKeyQueueLimit) _graphKeyOverflow = true;
         else if (!_graphKeyOverflow) _graphKeyQueue.Enqueue((null, false, button));
         return true;
@@ -52,7 +52,8 @@ internal sealed partial class EngineRuntimeService
             while (!GameEnded && PendingScene is null && _graphKeyQueue.TryDequeue(out var edge))
                 if (edge.Key is { } key)
                     ApplyLogicResult(graph.KeyChanged(key, edge.Pressed, _logicBudget, CaptureGraphGameSnapshot()), edge.Pressed ? "GraphKeyDown" : "GraphKeyUp", null, key);
-                else
+                // An earlier event may have disabled this button after its click was queued.
+                else if (IsHudButtonEnabled(edge.Button))
                     ApplyLogicResult(graph.ClickUi(edge.Button, _logicBudget, CaptureGraphGameSnapshot()), "GraphUiClick", edge.Button);
         }
         catch (GraphDiagnosticException error) { StopFaultedLogic(error); }

@@ -15,17 +15,27 @@ internal sealed class HudPreviewCanvas : Canvas
     internal Func<HudBinding, int?>? ReadValue { get; set; }
     internal Func<string, Bitmap?>? ReadImage { get; set; }
     internal Func<Guid, bool>? IsElementVisible { get; set; }
+    internal Func<Guid, bool>? IsButtonEnabled { get; set; }
 
-    /// <summary>Applies runtime visibility in place, including the hit-test state of buttons.</summary>
+    /// <summary>Applies runtime visibility and availability in place, preserving control identities.</summary>
     internal void RefreshVisibility()
     {
         var visibility = IsElementVisible;
-        if (visibility is null) return;
+        var availability = IsButtonEnabled;
+        if (visibility is null && availability is null) return;
         foreach (var child in Children)
             if (child.Tag is Guid id)
             {
-                bool visible = visibility(id);
-                if (child.IsVisible != visible) child.IsVisible = visible;
+                if (visibility is not null)
+                {
+                    bool visible = visibility(id);
+                    if (child.IsVisible != visible) child.IsVisible = visible;
+                }
+                if (child is Button button && availability is not null)
+                {
+                    bool enabled = availability(id);
+                    if (button.IsEnabled != enabled) button.IsEnabled = enabled;
+                }
             }
     }
     private sealed class BoundLabel(HudText item, TextBlock control, ProgressBar? meter = null)

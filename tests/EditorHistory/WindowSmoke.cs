@@ -2829,6 +2829,133 @@ public partial class MainWindow
     }
 
     /// <summary>F5 script timeline shares actual callback diagnostics with F10, and does not backfill earlier faults.</summary>
+    /// <summary>Disabled but visible HUD choices reject direct and already queued clicks without changing graph bindings.</summary>
+    private async Task VerifyHudButtonEnabledGraphAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "HUD choice availability");
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        var choice = new HudButton { Id = Guid.NewGuid(), Text = "Выбрать", Anchor = HudAnchor.TopLeft,
+            OffsetX = 12, OffsetY = 12, Width = 250, Height = 50, FontSize = 20, Color = "#FFFFFF", Background = "#405A78" };
+        var unlock = choice with { Id = Guid.NewGuid(), Text = "Разрешить", OffsetY = 80 };
+        var label = new HudText { Id = Guid.NewGuid(), Text = "Доступно", Anchor = HudAnchor.TopLeft,
+            OffsetX = 12, OffsetY = 150, Width = 500, Height = 45, FontSize = 20, Color = "#FFFFFF" };
+        var hud = HudDocument.Empty with { Texts = [label], Buttons = [choice, unlock] };
+        scene = SceneHud.Write(scene, hud);
+        var draft = SceneGraphDraft.Create("Choice availability", [], sceneButtons: ProjectService.GraphButtons(scene),
+            hudElements: ProjectService.GraphHudElements(scene), hudTexts: ProjectService.GraphHudTexts(scene));
+        var count = draft.AddVariable("Choices", 0);
+        var keyboard = draft.AddVariable("Keyboard", 0);
+        var bound = label with { Id = Guid.NewGuid(), Text = "Клики: ", OffsetY = 210,
+            Binding = new HudBinding { Source = HudValueSource.GraphInt, VariableId = count } };
+        hud = hud with { Texts = [label, bound] };
+        scene = SceneHud.Write(scene, hud); await _projectService.SaveSceneAsync(project, scene);
+        Guid Node(string type, double x, double y, Guid? target = null, int value = 0, string text = "", bool enabled = false)
+        {
+            var id = draft.AddNode(type, x, y);
+            draft.SetProperties(id, text, target, value, visible: enabled);
+            return id;
+        }
+        void Link(params Guid[] nodes)
+        {
+            for (int i = 1; i < nodes.Length; i++) draft.Connect(nodes[i - 1], "out", nodes[i]);
+        }
+        var end = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.End).Id;
+        var disable = Node(GraphNodeTypes.SetHudButtonEnabled, 500, 300, choice.Id);
+        try { draft.SetProperties(disable, "", label.Id, 0); throw new Exception("Text accepted as button"); }
+        catch (InvalidOperationException) { }
+        Link(Node(GraphNodeTypes.UiClick, 30, 300, choice.Id), Node(GraphNodeTypes.AddInt, 260, 300, count, 1),
+            disable, Node(GraphNodeTypes.SetHudText, 760, 300, label.Id, text: "Недоступно"), end);
+        Link(Node(GraphNodeTypes.UiClick, 30, 560, unlock.Id), Node(GraphNodeTypes.SetHudButtonEnabled, 260, 560, choice.Id, enabled: true),
+            Node(GraphNodeTypes.SetHudText, 520, 560, label.Id, text: label.Text), end);
+        Link(Node(GraphNodeTypes.KeyDown, 30, 820, text: "K"), Node(GraphNodeTypes.AddInt, 260, 820, keyboard, 1), end);
+        Link(Node(GraphNodeTypes.KeyDown, 30, 1060, text: "H"), Node(GraphNodeTypes.SetHudVisible, 260, 1060, choice.Id), end);
+        Link(Node(GraphNodeTypes.KeyDown, 30, 1300, text: "S"), Node(GraphNodeTypes.SetHudVisible, 260, 1300, choice.Id, enabled: true), end);
+        Link(Node(GraphNodeTypes.KeyDown, 30, 1540, text: "U"), Node(GraphNodeTypes.SetHudButtonText, 260, 1540, choice.Id, text: "Новый выбор"), end);
+        var graph = await ProjectService.SaveSceneGraphAsync(project, scene, draft.Document, null);
+        void Reject(string field, JsonElement value, string expected)
+        {
+            var altered = draft.Document with { Nodes = draft.Document.Nodes.Select(n => n.Id != disable ? n : n with
+                { Properties = new Dictionary<string, JsonElement>(n.Properties) { [field] = value } }).ToArray() };
+            try
+            {
+                GraphCompiler.Compile(altered, sceneButtons: ProjectService.GraphButtons(scene), hudElements: ProjectService.GraphHudElements(scene), hudTexts: ProjectService.GraphHudTexts(scene));
+                throw new Exception("Invalid button availability compiled");
+            }
+            catch (GraphDiagnosticException error) when (error.Code == expected && error.NodeId == disable) { }
+        }
+        Reject("button_id", JsonSerializer.SerializeToElement(label.Id), "GRAPH_REFERENCE");
+        Reject("button_id", JsonSerializer.SerializeToElement(Guid.NewGuid()), "GRAPH_REFERENCE");
+        Reject("enabled", JsonSerializer.SerializeToElement(1), "GRAPH_TYPE");
+        var editor = new GraphEditorWindow(project, scene, await ProjectService.ReadSceneGraphSourceAsync(project, scene), initialNode: disable);
+        editor.Show();
+        try
+        {
+            await Task.Delay(60);
+            var target = editor.GetVisualDescendants().OfType<ComboBox>().Single(x => x.Name == "GraphHudButtonEnabledTarget");
+            var flag = editor.GetVisualDescendants().OfType<CheckBox>().Single(x => x.Name == "GraphHudButtonEnabledFlag");
+            if (target.ItemCount != 2 || target.SelectedIndex < 0 || flag.IsChecked != false)
+                throw new Exception("Availability inspector did not restrict targets or show Boolean");
+        }
+        finally { editor.Close(); }
+        string directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+        byte[] saved = File.ReadAllBytes(scene.SceneFilePath);
+        using var world = EngineRuntimeService.StartScene(directory, scene.Entities, null, 1, SceneMovementKeys.Default,
+            graph: graph.Compiled, hud: hud);
+        var preview = new RuntimePreviewWindow(directory, world, SceneCamera.Read(scene)); preview.Show();
+        try
+        {
+            await Task.Delay(100); preview.Render(world.CaptureSnapshot()); world.SetPaused(true); world.SetPreviewFocus(true);
+            Button Find(Window window, Guid id) => window.GetVisualDescendants().OfType<Button>().Single(b => b.Tag is Guid tag && tag == id);
+            var option = Find(preview, choice.Id); var key = Find(preview, unlock.Id);
+            int Read(Guid id) => world.InspectLogic()!.Variables.Single(v => v.Id == id).Value;
+            void Step() { world.Step(); preview.Render(world.CaptureSnapshot()); }
+            void KeyPress(string value) { world.SetGraphKey(value, true); Step(); world.SetGraphKey(value, false); }
+            void Check(bool enabled, bool visible, int expected)
+            {
+                if (option.IsEnabled != enabled || option.IsVisible != visible || world.IsHudButtonEnabled(choice.Id) != enabled ||
+                    Read(count) != expected || !ReferenceEquals(option, Find(preview, choice.Id)) || !key.IsEnabled)
+                    throw new Exception("Button availability, visibility or choice count");
+            }
+            Check(true, true, 0);
+            option.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); option.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(true, true, 0); Step(); Check(false, true, 1);
+            if (world.QueueHudClick(choice.Id)) throw new Exception("Disabled button accepted direct queue");
+            option.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Step(); Check(false, true, 1);
+            KeyPress("K"); Check(false, true, 1);
+            if (Read(keyboard) != 1) throw new Exception("Disabled button incorrectly blocked separate keyboard event");
+            KeyPress("U"); Check(false, true, 1);
+            if (option.Content?.ToString() != "Новый выбор") throw new Exception("Disabled caption update");
+            KeyPress("H"); Check(false, false, 1);
+            KeyPress("S"); Check(false, true, 1);
+            await Task.Delay(120); CaptureTestWindow(preview, "hud-button-disabled");
+            key.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Step(); Check(true, true, 1);
+            option.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Step(); Check(false, true, 2);
+            if (!preview.GetVisualDescendants().OfType<TextBlock>().Any(x => x.Text == "Клики: 2"))
+                throw new Exception("Availability changed click binding");
+            await Task.Delay(100); CaptureTestWindow(preview, "hud-button-disabled-count");
+        }
+        finally { preview.Close(); }
+        world.Dispose();
+        var game = RuntimePreviewWindow.OpenGame(project.ProjectFilePath, Path.Combine(root.FullName, "HudButtonAvailabilitySaves"));
+        try
+        {
+            game.Show(); await Task.Delay(100);
+            Button Find(Guid id) => game.GetVisualDescendants().OfType<Button>().Single(b => b.Tag is Guid tag && tag == id);
+            var option = Find(choice.Id); var key = Find(unlock.Id);
+            if (!option.IsEnabled || !option.IsVisible || option.Content?.ToString() != choice.Text)
+                throw new Exception("New world lost default availability");
+            option.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            for (int i = 0; i < 50 && option.IsEnabled; i++) await Task.Delay(40);
+            if (option.IsEnabled || !option.IsVisible) throw new Exception("Standalone option did not disable");
+            key.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            for (int i = 0; i < 50 && !option.IsEnabled; i++) await Task.Delay(40);
+            if (!option.IsEnabled || !ReferenceEquals(option, Find(choice.Id))) throw new Exception("Standalone option did not re-enable");
+        }
+        finally { game.Close(); }
+        if (!saved.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)) || (await ProjectService.ReadSceneGraphSourceAsync(project, scene))?.Digest != graph.Digest)
+            throw new Exception("Availability modified source");
+    }
+
     /// <summary>Dynamic HUD choice captions preserve exact click identity, focus and unrelated bindings.</summary>
     private async Task VerifyHudButtonTextGraphAsync(DirectoryInfo root)
     {
@@ -9539,6 +9666,7 @@ public partial class MainWindow
         await VerifyScriptTimelineAsync(root);
         await VerifyHudTextGraphAsync(root);
         await VerifyHudButtonTextGraphAsync(root);
+        await VerifyHudButtonEnabledGraphAsync(root);
         await VerifyLocalAiAsync(root);
         await VerifyPlayerSpeedGraphAsync(root);
         await VerifyImpulseGraphAsync(root);
