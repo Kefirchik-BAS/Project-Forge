@@ -24,7 +24,9 @@ internal static class MechanicOverview
         if (player.Id == entity.Id) Add("PresetPlayer", F("PresetOverviewSpeed", Number(player.Speed)), "Player");
         if (SceneBox2D.Read(entity) is { } box)
         {
+            string? playerBodyPreset = player.Id == entity.Id ? MechanicPreset.PlayerBodyPresetFor(box) : null;
             string title = box.IsTrigger ? "PresetOverviewTrigger" : box.Platformer ? "PresetOverviewPlatformBody" :
+                playerBodyPreset == "TopDownPlayer" ? "PresetOverviewTopDownBody" :
                 box.Dynamic ? "PresetDynamicBody" : box.OneWay ? "PresetOneWayPlatform" :
                 box.Moving ? "PresetOverviewMoving" : "PresetSolidCollider";
             var details = new List<string> { F("PresetOverviewShape", Number(box.Width), Number(box.Height),
@@ -39,9 +41,9 @@ internal static class MechanicOverview
             }
             if (box.Platformer) details.Add(F("PresetOverviewJump", Number(box.JumpSpeed)));
             if (box.Moving) details.Add(F("PresetOverviewTravel", Number(box.TravelX), Number(box.TravelY), Number(box.TravelSeconds)));
-            // Health zones and compatible rectangular physics expose numerical edits in their matching presets.
+            // Health zones, matching player bodies and compatible rectangular physics expose numerical edits.
             Add(title, string.Join(" · ", details), box.IsTrigger ? box.TriggerAction switch
-            { 4 => "Damage", 5 => "Heal", _ => null } : player.Id == entity.Id ? null : MechanicPreset.PhysicsPresetFor(box));
+            { 4 => "Damage", 5 => "Heal", _ => null } : player.Id == entity.Id ? playerBodyPreset : MechanicPreset.PhysicsPresetFor(box));
         }
         if (SceneDecorBehaviour.Read(entity) is { } decor)
         {

@@ -91,7 +91,12 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
         if (entity is not null)
         {
             if (Id == "Player" && player.Id == entity.Id) return (player.Speed, 0, true);
-            if (Kind == "playerbody" && player.Id == entity.Id) return (player.Speed, Extra, true);
+            if (Kind == "playerbody" && player.Id == entity.Id)
+            {
+                if (SceneBox2D.Read(entity) is { } playerBody && PlayerBodyPresetFor(playerBody) == Id)
+                    return (player.Speed, Id == "TopDownPlayer" ? playerBody.Width : playerBody.JumpSpeed, true);
+                return (player.Speed, Extra, true);
+            }
             var camera = SceneCamera.Read(scene);
             if (Id == "FollowCamera" && camera.Target == entity.Id)
                 return (camera.Zoom * 100, camera.Profile.HalfLife, true);
@@ -157,7 +162,8 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
         {
             if (player.Id is { } existing && existing != entity.Id) return "PresetPlayerExists";
             if (!entity.Enabled) return "PresetPlayerDisabled";
-            if (box is not null) return "PresetColliderExists";
+            if (box is { } playerBody && (player.Id != entity.Id || PlayerBodyPresetFor(playerBody) != Id))
+                return "PresetColliderExists";
             if (SceneDecorBehaviour.Read(entity) is not null) return "PresetPhysicsDecor";
         }
         if (Kind == "physics")
@@ -250,11 +256,30 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
         };
     }
 
-    /// <summary>Adds a collider compatible with either top-down movement or the fixed-tick platform controller.</summary>
-    internal SceneBox2D CreatePlayerCollider(double speed, double extra)
+    /// <summary>Recognize a compatible authored player body without converting a shape or control mode.</summary>
+    internal static string? PlayerBodyPresetFor(SceneBox2D box)
+    {
+        if (box.Mask is not null || box.IsTrigger || box.OneWay || box.Moving || box.TargetScene.HasValue) return null;
+        if (box.Dynamic && box.Platformer) return "PlatformPlayer";
+        if (!box.Dynamic && !box.Platformer && box.Width == box.Height) return "TopDownPlayer";
+        return null;
+    }
+
+    /// <summary>Adds or tunes a compatible player body while preserving all unrelated authored physics settings.</summary>
+    internal SceneBox2D CreatePlayerCollider(double speed, double extra, SceneBox2D? existing = null)
     {
         if (Kind != "playerbody" || Primary?.Accepts(speed) != true || Secondary?.Accepts(extra) != true)
             throw new ArgumentOutOfRangeException(nameof(speed));
+        if (existing is { } box)
+        {
+            if (PlayerBodyPresetFor(box) != Id) throw new InvalidOperationException(EditorLocalization.Get("PresetColliderExists"));
+            return Id switch
+            {
+                "TopDownPlayer" => box with { Width = extra, Height = extra },
+                "PlatformPlayer" => box with { JumpSpeed = extra },
+                _ => throw new InvalidOperationException()
+            };
+        }
         return Id switch
         {
             "TopDownPlayer" => new(extra, extra),
@@ -378,7 +403,11 @@ internal sealed class MechanicsWindow : Window
         {
             var initial = preset.Initial(scene, authoredEntity);
             if (initial.Existing)
-                return (initial.Value, initial.Extra, preset.Kind == "playerbody" ? "PresetMixedPlayerValues" : "PresetCurrentValues");
+            {
+                bool mixedPlayer = preset.Kind == "playerbody" && (authoredEntity is null ||
+                    SceneBox2D.Read(authoredEntity) is not { } body || MechanicPreset.PlayerBodyPresetFor(body) != preset.Id);
+                return (initial.Value, initial.Extra, mixedPlayer ? "PresetMixedPlayerValues" : "PresetCurrentValues");
+            }
             return favorites.TryGetDefaults(preset.Id, out double savedValue, out double savedExtra)
                 ? (savedValue, savedExtra, "PresetPersonalValues") : (initial.Value, initial.Extra, "PresetDefaultValues");
         }

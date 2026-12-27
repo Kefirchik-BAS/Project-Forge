@@ -10242,13 +10242,13 @@ public partial class MainWindow
         var decor = new SceneDecorBehaviour("rotate", 30, 0).Write(Entity("Декор", -500, 100));
         var wall = SceneBox2D.Write(Entity("Стена", 100, 0), new SceneBox2D(20, 200));
         var floor = SceneBox2D.Write(Entity("Пол", 0, 100), new SceneBox2D(300, 20));
-        scene = new ScenePlayer(null, ScenePlayer.DefaultSpeed).Write(scene with
-        { Entities = [player, alternate, disabled, decor, wall, floor] });
+        scene = SceneMovementKeys.Write(new ScenePlayer(null, ScenePlayer.DefaultSpeed).Write(scene with
+        { Entities = [player, alternate, disabled, decor, wall, floor] }), "IJKL");
         await _projectService.SaveSceneAsync(project, scene);
         await ShowProjectAsync(project); RefreshHierarchy(player.Id); ResetHistory(); RefreshHierarchy(player.Id);
         T Control<T>(MechanicsWindow window, string name) where T : Control =>
             window.GetVisualDescendants().OfType<T>().Single(x => x.Name == name);
-        async Task Configure(Guid id, string preset, string? rejection = null, string value = "120", string extra = "30")
+        async Task Configure(Guid id, string preset, string? rejection = null, string value = "120", string extra = "30", (string First, string Second)? expectedInitial = null)
         {
             RefreshHierarchy(id);
             var before = _currentScene;
@@ -10273,6 +10273,11 @@ public partial class MainWindow
                     if (!window.IsVisible || !ReferenceEquals(before, _currentScene)) throw new Exception("Rejected player preset applied");
                     return;
                 }
+                if (expectedInitial is { } initial && (Control<TextBox>(window,"MechanicValue").Text != initial.First ||
+                    Control<TextBox>(window,"MechanicExtra").Text != initial.Second ||
+                    Control<TextBlock>(window,"MechanicOrigin").Text != EditorLocalization.Get("PresetCurrentValues") ||
+                    Control<CheckBox>(window,"MechanicReplacementConfirm").IsVisible))
+                    throw new Exception("Player body draft does not contain current authored parameters");
                 Control<TextBox>(window, "MechanicExtra").Text = "0";
                 await Task.Delay(40); if (apply.IsEnabled) throw new Exception("Invalid body size or jump accepted");
                 Control<TextBox>(window, "MechanicValue").Text = value;
@@ -10305,6 +10310,31 @@ public partial class MainWindow
             var x = world.CaptureSnapshot().Single(e => e.Id == player.Id).Transform.PositionX;
             if (Math.Abs(x - 75) > .2) throw new Exception("Top-down player did not stop at wall: " + x);
         }
+        // Repeat the same type using exact existing numbers, without conversion or an additional undo on no-op.
+        await Configure(player.Id, "PlatformPlayer", "PresetColliderExists");
+        await Configure(player.Id, "TopDownPlayer", expectedInitial: ("120", "30"));
+        if (!ReferenceEquals(topDown, _currentScene)) throw new Exception("No-op top-down tuning changed scene");
+        await Configure(player.Id, "TopDownPlayer", value: "150", extra: "40", expectedInitial: ("120", "30"));
+        var tunedTopDown = _currentScene!;
+        if (ScenePlayer.Read(tunedTopDown) != new ScenePlayer(player.Id, 150) ||
+            SceneBox2D.Read(tunedTopDown.Entities.Single(e=>e.Id==player.Id)) != new SceneBox2D(40,40) ||
+            SceneMovementKeys.Read(tunedTopDown) != "IJKL" ||
+            MechanicOverview.Describe(tunedTopDown,tunedTopDown.Entities.Single(e=>e.Id==player.Id)).Single(r=>r.PresetId=="TopDownPlayer").Title != EditorLocalization.Get("PresetOverviewTopDownBody"))
+            throw new Exception("Top-down tuning lost settings or overview link");
+        using (var world = new EngineRuntimeService(Path.GetDirectoryName(project.ProjectFilePath)!,
+            tunedTopDown.Entities.Where(e=>e.Id==player.Id||e.Id==wall.Id)))
+        {
+            world.ConfigureMovement(tunedTopDown.Entities.Single(e=>e.Id==player.Id),150,SceneMovementKeys.Read(tunedTopDown));
+            world.SetPreviewFocus(true); world.SetPaused(true); world.SetMovementKey(3,true);
+            for(int i=0;i<60;i++) world.Step();
+            if(Math.Abs(world.CaptureSnapshot().Single(e=>e.Id==player.Id).Transform.PositionX-70)>.2)
+                throw new Exception("Retuned top-down body did not stop at wall");
+        }
+        MoveHistory(false);
+        if (!ReferenceEquals(topDown, _currentScene)) throw new Exception("Top-down tuning undo");
+        MoveHistory(true);
+        if (!ReferenceEquals(tunedTopDown, _currentScene)) throw new Exception("Top-down tuning redo");
+        MoveHistory(false);
         MoveHistory(false);
         if (!ReferenceEquals(before, _currentScene) || _history.CanUndo) throw new Exception("Top-down atomic undo");
         MoveHistory(true);
@@ -10332,6 +10362,57 @@ public partial class MainWindow
             world.SetPreviewFocus(true); world.SetJumpKey(true); world.Step();
             if (world.PlayerBodyState().Y > -7) throw new Exception("Configured jump not delivered to native player");
         }
+
+        // Seed an existing custom platformer body and check that speed and jump do not reset its physics or control bindings.
+        var customBody = expected with { Width = 42, OffsetX = 3, Layer = 2, CollidesWith = 15,
+            Density = 2.5, Friction = .6, Gravity = .8, LinearDamping = .1, AngularDamping = 2 };
+        var customScene = SceneMovementKeys.Write(platformer with { Entities = platformer.Entities.Select(e =>
+            e.Id == player.Id ? SceneBox2D.Write(e,customBody) : e).ToArray() }, "IJKL");
+        await _projectService.SaveSceneAsync(project,customScene);
+        await ShowProjectAsync(project); RefreshHierarchy(player.Id); ResetHistory(); RefreshHierarchy(player.Id);
+        var customBefore = _currentScene!;
+        await Configure(player.Id,"TopDownPlayer","PresetColliderExists");
+        await Configure(player.Id,"PlatformPlayer",value:"160",extra:"7.5",expectedInitial:("160","7.5"));
+        if (!ReferenceEquals(customBefore,_currentScene)||_history.CanUndo) throw new Exception("Unchanged platformer tuning produced undo");
+        await Configure(player.Id,"PlatformPlayer",value:"200",extra:"9.5",expectedInitial:("160","7.5"));
+        var tuned = _currentScene!;
+        var tunedBody = customBody with { JumpSpeed = 9.5 };
+        if (ScenePlayer.Read(tuned)!=new ScenePlayer(player.Id,200)||SceneMovementKeys.Read(tuned)!="IJKL"||
+            SceneBox2D.Read(tuned.Entities.Single(e=>e.Id==player.Id))!=tunedBody||
+            !ReferenceEquals(tuned.Entities.Single(e=>e.Id==wall.Id),customBefore.Entities.Single(e=>e.Id==wall.Id)))
+            throw new Exception("Platformer tuning discarded unrelated authored settings");
+        MoveHistory(false); if(!ReferenceEquals(customBefore,_currentScene)||_history.CanUndo)throw new Exception("Platformer retuning not atomic");
+        MoveHistory(true); if(!ReferenceEquals(tuned,_currentScene))throw new Exception("Platformer retuning redo");
+        var topPreset = MechanicPreset.All.Single(p=>p.Id=="TopDownPlayer");
+        var platformPreset = MechanicPreset.All.Single(p=>p.Id=="PlatformPlayer");
+        var playerEntity = tuned.Entities.Single(e=>e.Id==player.Id);
+        var maskBody = SceneBox2D.Write(playerEntity,tunedBody with { Mask=new string('1',1024) });
+        var rectangularBody = SceneBox2D.Write(playerEntity,new SceneBox2D(41,40));
+        if (platformPreset.Unavailable(tuned,maskBody,false,false)!="PresetColliderExists"||
+            topPreset.Unavailable(tuned,rectangularBody,false,false)!="PresetColliderExists"||
+            platformPreset.Unavailable(tuned,playerEntity,true,false)!="PresetLocked"||
+            platformPreset.Unavailable(tuned,playerEntity,false,true)!="PresetSelectSingle")
+            throw new Exception("Protected player shapes or selection became editable");
+        try { topPreset.CreatePlayerCollider(150,40,customBody); throw new Exception("Player type conversion bypassed authoring guard"); }
+        catch(InvalidOperationException) { }
+        await _projectService.SaveSceneAsync(project,tuned);
+        var retuned = await _projectService.LoadMainSceneAsync(project);
+        if(ScenePlayer.Read(retuned)!=new ScenePlayer(player.Id,200)||SceneMovementKeys.Read(retuned)!="IJKL"||
+            SceneBox2D.Read(retuned.Entities.Single(e=>e.Id==player.Id))!=tunedBody)
+            throw new Exception("Retuned platformer serialization failed");
+        if(Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D")=="1")
+        {
+            using var world = new EngineRuntimeService(Path.GetDirectoryName(project.ProjectFilePath)!,
+                retuned.Entities.Where(e=>e.Id==player.Id||e.Id==floor.Id));
+            world.ConfigureMovement(retuned.Entities.Single(e=>e.Id==player.Id),200,SceneMovementKeys.Read(retuned));
+            world.SetPaused(true);
+            for(int i=0;i<200;i++)world.Step();
+            var y=world.CaptureSnapshot().Single(e=>e.Id==player.Id).Transform.PositionY;
+            if(!world.PlatformControls||Math.Abs(y-68)>2)throw new Exception("Retuned platformer did not land: "+y);
+            world.SetPreviewFocus(true);world.SetJumpKey(true);world.Step();
+            if(world.PlayerBodyState().Y>-9)throw new Exception("Retuned jump speed did not reach actual controller");
+        }
+
     }
 
     /// <summary>Favorites follow editor-local identities across projects and never author a scene or reset an active draft.</summary>
@@ -10586,7 +10667,7 @@ public partial class MainWindow
             new ScenePlayer(actor.Id,155).Write(scene with { Entities=[actor,npc,portal,empty,damage] }));
         var actorRows = MechanicOverview.Describe(scene,actor);
         if(actorRows.Length!=5 || actorRows.Any(x=>string.IsNullOrWhiteSpace(x.Detail)) ||
-            !actorRows.Any(x=>x.Title==EditorLocalization.Get("PresetOverviewPlatformBody")&&x.Detail.Contains("37")&&x.Detail.Contains("7")&&x.PresetId is null) ||
+            !actorRows.Any(x=>x.Title==EditorLocalization.Get("PresetOverviewPlatformBody")&&x.Detail.Contains("37")&&x.Detail.Contains("7")&&x.PresetId=="PlatformPlayer") ||
             !actorRows.Any(x=>x.Title==EditorLocalization.Get("PresetOverviewParticles")&&x.Detail.Contains("0")&&x.PresetId is null) ||
             !actorRows.Any(x=>x.PresetId=="ConeLight"&&x.Detail.Contains("CC8844")) ||
             !actorRows.Any(x=>x.PresetId=="FollowCamera"&&x.Detail.Contains("125")) || !actorRows.Any(x=>x.PresetId=="Player"))
@@ -10624,7 +10705,7 @@ public partial class MainWindow
                 open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 await Until(()=>catalog.OwnedWindows.OfType<MechanicOverviewWindow>().Any(w=>w.IsVisible),"Overview dialog missing");
                 var window=catalog.OwnedWindows.OfType<MechanicOverviewWindow>().Single(w=>w.IsVisible);
-                await Until(()=>window.GetVisualDescendants().OfType<Button>().Count(x=>x.Name=="MechanicOverviewNavigate")==3,
+                await Until(()=>window.GetVisualDescendants().OfType<Button>().Count(x=>x.Name=="MechanicOverviewNavigate")==4,
                     "Overview compatible navigation controls did not render");
                 return window;
             }
@@ -10634,7 +10715,7 @@ public partial class MainWindow
             var titles=overview.GetVisualDescendants().OfType<TextBlock>().Where(b=>b.Name=="MechanicOverviewRowTitle").Select(b=>b.Text).ToArray();
             if(titles.Length!=5||!titles.Contains(EditorLocalization.Get("PresetOverviewPlatformBody")))throw new Exception("Overview UI rows missing");
             var links=overview.GetVisualDescendants().OfType<Button>().Where(b=>b.Name=="MechanicOverviewNavigate").ToArray();
-            if(links.Length!=3||!Link(overview,"Player").IsEnabled||Link(overview,"ConeLight").IsEnabled||Link(overview,"FollowCamera").IsEnabled||
+            if(links.Length!=4||!Link(overview,"Player").IsEnabled||Link(overview,"ConeLight").IsEnabled||Link(overview,"FollowCamera").IsEnabled||Link(overview,"PlatformPlayer").IsEnabled||
                 !Control<CheckBox>(overview,"MechanicOverviewDiscardDraft").IsVisible)
                 throw new Exception("Overview navigation not correctly restricted: " + string.Join(", ",links.Select(x=>x.Tag+"="+x.IsEnabled))+
                     "; consent="+Control<CheckBox>(overview,"MechanicOverviewDiscardDraft").IsVisible+"; draft="+input.Text+
@@ -10669,6 +10750,12 @@ public partial class MainWindow
             await Until(()=>!overview.IsVisible&&(list.SelectedItem as MechanicPreset)?.Id=="FollowCamera","Clean navigation did not select camera");
             if(input.Text!="125"||Control<TextBox>(catalog,"MechanicExtra").Text!="0.5"||!ReferenceEquals(before,_currentScene)||_history.CanUndo)
                 throw new Exception("Camera navigation changed scene or loaded wrong values");
+            overview=await OpenOverview();
+            Link(overview,"PlatformPlayer").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(()=>!overview.IsVisible&&(list.SelectedItem as MechanicPreset)?.Id=="PlatformPlayer","Existing player body navigation failed");
+            if(input.Text!="155"||Control<TextBox>(catalog,"MechanicExtra").Text!="7"||!ReferenceEquals(before,_currentScene)||_history.CanUndo||
+                Control<TextBlock>(catalog,"MechanicOrigin").Text!=EditorLocalization.Get("PresetCurrentValues"))
+                throw new Exception("Player body navigation did not load authored values without applying");
         }
         finally
         {
