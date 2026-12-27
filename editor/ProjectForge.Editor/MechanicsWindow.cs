@@ -95,6 +95,8 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
             var camera = SceneCamera.Read(scene);
             if (Id == "FollowCamera" && camera.Target == entity.Id)
                 return (camera.Zoom * 100, camera.Profile.HalfLife, true);
+            if (Kind == "light" && SceneLighting2D.Read(entity) is { } light && MatchesLight(light))
+                return (light.Radius, light.Intensity, true);
             if (Kind == "trigger" && SceneBox2D.Read(entity) is { IsTrigger: true } box && box.TriggerAction == (int)Value)
                 return (Primary is not null ? box.TriggerAmount : Value, 0, true);
             if (DecorMode is { } mode && SceneDecorBehaviour.Read(entity) is { } decor && decor.Mode == mode)
@@ -167,8 +169,12 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
         }
         if (Kind == "light")
         {
-            if (SceneLighting2D.Read(entity) is not null) return "PresetLightExists";
-            if (scene.Entities.Count(e => SceneLighting2D.Read(e).HasValue) >= SceneLighting2D.Limit) return "LightLimit";
+            if (SceneLighting2D.Read(entity) is { } light)
+            {
+                if (!MatchesLight(light)) return "PresetLightExists";
+            }
+            else if (scene.Entities.Count(e => SceneLighting2D.Read(e).HasValue) >= SceneLighting2D.Limit)
+                return "LightLimit";
         }
         if (Id is "Orbit" or "Chase" && player.Id is null) return "PresetNeedsPlayer";
         return null;
@@ -227,11 +233,24 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
         };
     }
 
-    /// <summary>Creates a warm radial or 60-degree light without an ambient change or implicit transform.</summary>
-    internal PointLight2D CreateLight(double radius, double intensity)
+    /// <summary>Only the same radial or directed light kind can reuse its authored numerical parameters.</summary>
+    private bool MatchesLight(PointLight2D light) => Id switch
+    {
+        "PointLight" => light.ConeDegrees == 360,
+        "ConeLight" => light.ConeDegrees < 360,
+        _ => false
+    };
+
+    /// <summary>Create a warm light, or adjust a matching existing light without changing its tint, color or angle.</summary>
+    internal PointLight2D CreateLight(double radius, double intensity, PointLight2D? existing = null)
     {
         if (Kind != "light" || Primary?.Accepts(radius) != true || Secondary?.Accepts(intensity) != true)
             throw new ArgumentOutOfRangeException(nameof(radius));
+        if (existing is { } light)
+        {
+            if (!MatchesLight(light)) throw new InvalidOperationException(EditorLocalization.Get("PresetLightExists"));
+            return light with { Radius = (int)radius, Intensity = (int)intensity };
+        }
         return PointLight2D.Default with { Radius = (int)radius, Intensity = (int)intensity,
             ConeDegrees = Id == "ConeLight" ? 60 : 360 };
     }
@@ -308,11 +327,13 @@ internal sealed class MechanicsWindow : Window
         var origin = new TextBlock { Name = "MechanicOrigin", TextWrapping = TextWrapping.Wrap, Opacity = .8 };
         var remember = new Button { Name = "MechanicRememberDefaults", Content = T("PresetRememberDefaults"), IsEnabled = false };
         var forget = new Button { Name = "MechanicForgetDefaults", Content = T("PresetForgetDefaults"), IsEnabled = false };
+        var restore = new Button { Name = "MechanicRestoreDraft", Content = T("PresetRestoreDraft"), IsEnabled = false };
+        ToolTip.SetTip(restore, T("PresetRestoreDraftHelp"));
         ToolTip.SetTip(remember, T("PresetRememberDefaultsHelp"));
         ToolTip.SetTip(forget, T("PresetForgetDefaultsHelp"));
         var defaultsButtons = new WrapPanel { Orientation = Orientation.Horizontal };
-        remember.Margin = new Thickness(0,0,8,4); forget.Margin = new Thickness(0,0,0,4);
-        defaultsButtons.Children.Add(remember); defaultsButtons.Children.Add(forget);
+        remember.Margin = new Thickness(0,0,8,4); forget.Margin = new Thickness(0,0,8,4); restore.Margin = new Thickness(0,0,0,4);
+        defaultsButtons.Children.Add(remember); defaultsButtons.Children.Add(forget); defaultsButtons.Children.Add(restore);
         var warning = new TextBlock { Name = "MechanicReplacementWarning", TextWrapping = TextWrapping.Wrap, Foreground = Brushes.Gold, IsVisible = false };
         var confirm = new CheckBox { Name = "MechanicReplacementConfirm", Content = T("PresetConfirmReplacement"), IsVisible = false };
         var status = new TextBlock { Name = "MechanicStatus", TextWrapping = TextWrapping.Wrap };
@@ -325,6 +346,26 @@ internal sealed class MechanicsWindow : Window
         var scroll = new ScrollViewer { Content = right }; Grid.SetColumn(scroll, 1); grid.Children.Add(scroll);
         MechanicPreset? current = null;
         bool updating = false;
+        var authoredEntity = multiple ? null : entity;
+
+        /// <summary>Resolve the draft source: matching authored values, then personal values, then the built-in preset.</summary>
+        (double Value, double Extra, string Source) DraftValues(MechanicPreset preset)
+        {
+            var initial = preset.Initial(scene, authoredEntity);
+            if (initial.Existing)
+                return (initial.Value, initial.Extra, preset.Kind == "playerbody" ? "PresetMixedPlayerValues" : "PresetCurrentValues");
+            return favorites.TryGetDefaults(preset.Id, out double savedValue, out double savedExtra)
+                ? (savedValue, savedExtra, "PresetPersonalValues") : (initial.Value, initial.Extra, "PresetDefaultValues");
+        }
+
+        /// <summary>Fill the numeric draft without applying a mechanic or persisting preferences.</summary>
+        void LoadDraft(MechanicPreset preset)
+        {
+            var initial = DraftValues(preset);
+            value.Text = initial.Value.ToString(CultureInfo.InvariantCulture);
+            extra.Text = initial.Extra.ToString(CultureInfo.InvariantCulture);
+            origin.Text = T(initial.Source);
+        }
 
         /// <summary>Updates availability while typing, before the dialog can close or the scene can change.</summary>
         void Validate()
@@ -334,7 +375,14 @@ internal sealed class MechanicsWindow : Window
             remember.IsEnabled = current is { Primary: not null } candidate &&
                 candidate.TryValues(value.Text, extra.Text, out _, out _, out _);
             forget.IsEnabled = current is not null && favorites.TryGetDefaults(current.Id, out _, out _);
+            restore.IsEnabled = false;
             if (current is not { } p) { status.Text = ""; return; }
+            if (p.Primary is not null)
+            {
+                var initial = DraftValues(p);
+                restore.IsEnabled = !p.TryValues(value.Text, extra.Text, out double v, out double x, out _) ||
+                    v != initial.Value || (p.Secondary is not null && x != initial.Extra);
+            }
             string? reason = p.Unavailable(scene, entity, locked, multiple);
             if (reason is not null) { status.Text = T(reason); status.Foreground = Brushes.Gold; return; }
             if (!p.TryValues(value.Text, extra.Text, out _, out _, out string? invalid))
@@ -370,15 +418,9 @@ internal sealed class MechanicsWindow : Window
             defaultsButtons.IsVisible = p?.Primary is not null;
             if (p is not null)
             {
-                var defaults = p.Initial(scene, entity);
-                bool personal = false;
-                if (!defaults.Existing && favorites.TryGetDefaults(p.Id, out double savedValue, out double savedExtra))
-                { defaults = (savedValue, savedExtra, false); personal = true; }
                 valueLabel.Text = p.Primary is { } primary ? T(primary.Label) : "";
                 extraLabel.Text = p.Secondary is { } secondary ? T(secondary.Label) : "";
-                value.Text = defaults.Value.ToString(CultureInfo.InvariantCulture);
-                extra.Text = defaults.Extra.ToString(CultureInfo.InvariantCulture);
-                origin.Text = T(defaults.Existing ? "PresetCurrentValues" : personal ? "PresetPersonalValues" : "PresetDefaultValues");
+                LoadDraft(p);
                 origin.IsVisible = p.Primary is not null;
             }
             apply.Content = T(p?.Kind switch { "particles" => "PresetConfigureParticles", "route" => "PresetConfigureRoute", _ => "PresetApply" });
@@ -420,14 +462,23 @@ internal sealed class MechanicsWindow : Window
                 !p.TryValues(value.Text, extra.Text, out double v, out double x, out _) ||
                 !favorites.RememberDefaults(p.Id, v, x)) { Validate(); return; }
             SavePreferences();
-            if (!p.Initial(scene, entity).Existing) origin.Text = T("PresetPersonalValues");
+            origin.Text = T(DraftValues(p).Source);
             Validate();
         };
         forget.Click += (_, _) =>
         {
             if (current is not { } p || !favorites.ForgetDefaults(p.Id)) return;
             SavePreferences();
-            if (!p.Initial(scene, entity).Existing) origin.Text = T("PresetDefaultValues");
+            origin.Text = T(DraftValues(p).Source);
+            Validate();
+        };
+        restore.Click += (_, _) =>
+        {
+            if (current is not { Primary: not null } p || !restore.IsEnabled) return;
+            updating = true;
+            LoadDraft(p);
+            confirm.IsChecked = false;
+            updating = false;
             Validate();
         };
         apply.Click += (_, _) =>
