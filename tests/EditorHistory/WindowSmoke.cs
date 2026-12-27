@@ -3993,6 +3993,138 @@ public partial class MainWindow
             throw new Exception("Noninitial clip assets absent from export");
     }
 
+    /// <summary>Open the actual clip preview from the inspector, scrub precise positions, and preserve the authored scene.</summary>
+    private async Task VerifyAnimationTimelineAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateFromTemplateAsync(root.FullName, "Animation timeline", Path.GetFullPath("samples/2D-Demo"));
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        string directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+        const string atlas = "Assets/Sprites/robot-01.png", whole = "Assets/Sprites/robot-02.png";
+        var left = new TileSourceRect(0, 0, 16, 16);
+        var right = new TileSourceRect(16, 0, 16, 16);
+        var clip = new SceneSpriteAnimation([atlas, atlas, atlas, whole], 12, false, MotionOnly: true, PingPong: true, Reverse: true,
+            Regions: [left, right, right, null]);
+        var cursor = new SpriteAnimationCursor(clip);
+        if (cursor.SequenceLength != 7 || !Enumerable.Range(0, 7).Select(cursor.FrameIndexAt).SequenceEqual([3, 2, 1, 0, 1, 2, 3]))
+            throw new Exception("One-shot reverse ping-pong sequence mapping");
+        cursor.SeekSequenceIndex(2);
+        cursor.Advance(4, true);
+        if (cursor.SequenceIndex != 2 || cursor.CurrentRegion != right) throw new Exception("Exact timeline seek phase");
+        cursor.Advance(1, true);
+        if (cursor.SequenceIndex != 3 || cursor.CurrentRegion != left) throw new Exception("Seek did not resume at a complete frame boundary");
+        try { cursor.SeekSequenceIndex(7); throw new Exception("Out-of-range seek accepted"); }
+        catch (ArgumentOutOfRangeException) { }
+        if (cursor.SequenceIndex != 3) throw new Exception("Rejected seek changed phase");
+        var loop = new SpriteAnimationCursor(clip with { Loop = true });
+        if (loop.SequenceLength != 6 || !Enumerable.Range(0, 6).Select(loop.FrameIndexAt).SequenceEqual([3, 2, 1, 0, 1, 2]))
+            throw new Exception("Looping reverse ping-pong sequence mapping");
+        loop.SeekSequenceIndex(5); loop.Advance(5, true);
+        if (loop.SequenceIndex != 0 || loop.Current != whole) throw new Exception("Seek and loop wrap");
+        var single = new SpriteAnimationCursor(new SceneSpriteAnimation([whole], 12, false, PingPong: true));
+        single.SeekSequenceIndex(0);
+        if (single.SequenceLength != 1 || single.CurrentIndex != 0) throw new Exception("Single-frame timeline");
+
+        var entity = clip.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Timeline actor" });
+        scene = scene with { Entities = [entity] };
+        await _projectService.SaveSceneAsync(project, scene);
+        await ShowProjectAsync(project);
+        RefreshHierarchy(entity.Id);
+        ResetHistory(); RefreshHierarchy(entity.Id);
+        var baseline = _currentScene;
+        byte[] sourceBefore = File.ReadAllBytes(scene.SceneFilePath);
+        PreviewAnimation.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        AnimationPreviewWindow? preview = null;
+        for (int i = 0; i < 100 && preview is null; i++)
+        {
+            await Task.Delay(20);
+            preview = OwnedWindows.OfType<AnimationPreviewWindow>().FirstOrDefault(w => w.IsVisible);
+        }
+        if (preview is null) throw new Exception("Animation preview entry point did not open");
+        T Find<T>(Window w, string name) where T : Control => w.GetVisualDescendants().OfType<T>().Single(x => x.Name == name);
+        try
+        {
+            var timeline = Find<Slider>(preview, "AnimationPreviewTimeline");
+            var exact = Find<NumericUpDown>(preview, "AnimationPreviewSequenceInput");
+            var previous = Find<Button>(preview, "AnimationPreviewPreviousFrame");
+            var next = Find<Button>(preview, "AnimationPreviewNextFrame");
+            var play = Find<Button>(preview, "AnimationPreviewPlay");
+            var image = Find<Image>(preview, "AnimationPreviewImage");
+            var position = Find<TextBlock>(preview, "AnimationPreviewPosition");
+            if (timeline.Maximum != 6 || exact.Maximum != 7 || exact.Value != 1 || previous.IsEnabled ||
+                preview.CurrentFrame != whole || preview.CurrentPosition != 0 || image.Source is null ||
+                Find<Image>(preview, "AnimationPreviewThumbnailImage1").Source is not Avalonia.Media.Imaging.CroppedBitmap ||
+                Find<TextBlock>(preview, "AnimationPreviewThumbnailLabel1").Text != "2 · 3")
+                throw new Exception("Timeline initial state or atlas thumbnail");
+            Find<Button>(preview, "AnimationPreviewThumbnail1").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (preview.CurrentRegion != right || exact.Value != 2 || !previous.IsEnabled ||
+                position.Text is null || !position.Text.Contains("2/7"))
+                throw new Exception("Scrubbing an atlas region");
+            exact.Value = 3;
+            if (preview.CurrentRegion != right || preview.CurrentPosition != 2 || timeline.Value != 2 ||
+                position.Text is null || !position.Text.Contains("3/7"))
+                throw new Exception("Repeated image failed to update exact position");
+            preview.Advance(4);
+            if (preview.CurrentPosition != 2) throw new Exception("Scrub lost fractional frame phase");
+            preview.Advance(1);
+            if (preview.CurrentPosition != 3 || preview.CurrentRegion != left || exact.Value != 4)
+                throw new Exception("Playback from seek did not advance slider");
+            previous.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (preview.CurrentPosition != 2 || preview.CurrentRegion != right) throw new Exception("Previous frame");
+            next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (preview.CurrentPosition != 3 || preview.CurrentRegion != left) throw new Exception("Next frame");
+            timeline.Value = 6;
+            if (next.IsEnabled || preview.CurrentFrame != whole || preview.CurrentPosition != 6)
+                throw new Exception("One-shot end position");
+            preview.Advance(5);
+            play.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (preview.CurrentPosition != 0) throw new Exception("Completed one-shot did not restart");
+            timeline.Value = 4;
+            await Task.Delay(120);
+            if (preview.CurrentPosition != 4 || play.Content?.ToString() != EditorLocalization.Get("AnimationPreviewPlay"))
+                throw new Exception("Scrubbing while playing did not pause");
+            Find<Button>(preview, "AnimationPreviewReset").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (preview.CurrentPosition != 0 || exact.Value != 1) throw new Exception("Reset did not update timeline");
+        }
+        finally { preview.Close(); }
+        if (!ReferenceEquals(baseline, _currentScene) || UndoMenu.IsEnabled ||
+            !sourceBefore.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)))
+            throw new Exception("Timeline preview changed scene or undo history");
+
+        // A missing frame is still a position; a single-frame clip has no seek range.
+        var missingPreview = new AnimationPreviewWindow(directory, new SceneSpriteAnimation([whole, "Assets/Sprites/preview_missing.png"], 12, true));
+        missingPreview.Show(this);
+        Find<Slider>(missingPreview, "AnimationPreviewTimeline").Value = 1;
+        if (Find<Image>(missingPreview, "AnimationPreviewImage").Source is not null ||
+            !Find<TextBlock>(missingPreview, "AnimationPreviewFrame").Text!.Contains(EditorLocalization.Get("SpriteUnavailable")))
+            throw new Exception("Missing frame timeline display");
+        missingPreview.Close();
+        var singlePreview = new AnimationPreviewWindow(directory, new SceneSpriteAnimation([whole], 12, false, PingPong: true));
+        singlePreview.Show(this);
+        if (Find<Slider>(singlePreview, "AnimationPreviewTimeline").IsEnabled ||
+            Find<NumericUpDown>(singlePreview, "AnimationPreviewSequenceInput").IsEnabled ||
+            Find<Button>(singlePreview, "AnimationPreviewNextFrame").IsEnabled)
+            throw new Exception("Single-frame timeline controls");
+        singlePreview.Close();
+
+        // The visible page is bounded, and advancing to a new page during playback does not decode thumbnails until pause.
+        var longPreview = new AnimationPreviewWindow(directory, new SceneSpriteAnimation(Enumerable.Repeat(whole, 9).ToArray(), 12, true));
+        longPreview.Show(this);
+        var pagePlay = Find<Button>(longPreview, "AnimationPreviewPlay");
+        var pageImage = Find<Image>(longPreview, "AnimationPreviewThumbnailImage0");
+        if (pageImage.Source is null) throw new Exception("Initial thumbnail page not decoded");
+        pagePlay.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        longPreview.Advance(35);
+        if (longPreview.CurrentPosition != 7 || pageImage.Source is not null ||
+            Find<TextBlock>(longPreview, "AnimationPreviewThumbnailLabel0").Text != "8 · 8" ||
+            Find<Button>(longPreview, "AnimationPreviewThumbnail2").IsVisible)
+            throw new Exception("Playback thumbnail page was unbounded or decoded on the timer");
+        pagePlay.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (pageImage.Source is null) throw new Exception("Paused thumbnail page did not decode");
+        Find<Button>(longPreview, "AnimationPreviewThumbnail1").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (longPreview.CurrentPosition != 8) throw new Exception("Thumbnail click selected wrong page position");
+        longPreview.Close();
+    }
+
     /// <summary>Creates and runs the localized decoration template without modifying the bundled robot demo.</summary>
     private async Task VerifyDecorExampleAsync(DirectoryInfo root)
     {
@@ -4982,6 +5114,7 @@ public partial class MainWindow
         await VerifyOpacityGraphAsync(root);
         await VerifyAnimationGraphAsync(root);
         await VerifyAnimationLibraryAsync(root);
+        await VerifyAnimationTimelineAsync(root);
         if (Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D") == "1")
         {
             var collect = await _projectService.OpenAsync(Path.GetFullPath("out/physics-examples/Box2D/../Collect/Project.forgeproj"));
