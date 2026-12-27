@@ -2586,6 +2586,74 @@ public partial class MainWindow
         finally { game.Close(); }
     }
 
+    /// <summary>Issue navigation uses exact active-scene identities, respects search and hidden objects, and never modifies authoring.</summary>
+    private async Task VerifyInspectionNavigationAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateAsync(root.FullName,"Inspection navigation");
+        var main=await _projectService.LoadMainSceneAsync(project);
+        var secondary=await _projectService.CreateSceneAsync(project,"Other scene");
+        ForgeSceneEntity Missing(string name, bool enabled)=>ForgeSceneSprite2D.Write(
+            ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name,Enabled=enabled},new ForgeTransform2D(350,120,0,1,1)),
+            "Assets/Sprites/missing-navigation.png");
+        var target=Missing("Одинаковое имя",false);var sameName=Missing("Одинаковое имя",true);
+        var other=Missing("Другая сцена",true);
+        await _projectService.SaveSceneAsync(project,secondary with{Entities=[other]});
+        var active=main with{Entities=[target,sameName]};
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        var before=Directory.GetFiles(directory,"*",SearchOption.AllDirectories).ToDictionary(path=>path,File.ReadAllBytes);
+        var audit=await _projectService.InspectProjectAsync(project,active);
+        if(!audit.Issues.Any(issue=>issue.Target?.EntityId==target.Id&&issue.Target.SceneId==main.SceneId)||
+            !audit.Issues.Any(issue=>issue.Target?.EntityId==sameName.Id)||
+            audit.Issues.Any(issue=>issue.Target?.EntityId==other.Id))
+            throw new Exception("Inspection navigation target scope");
+        await ShowProjectAsync(project);
+        _currentScene=active;ResetHistory();_hiddenObjects.Add(target.Id);_fixedObjects.Add(target.Id);RefreshHierarchy(sameName.Id);
+        SceneHierarchySearch.Text=sameName.Id.ToString("D");
+        var task=ShowProjectInspectionAsync();
+        ProjectInspectionWindow? window=null;
+        for(int i=0;i<150;i++){await Task.Delay(20);window=OwnedWindows.OfType<ProjectInspectionWindow>().FirstOrDefault(w=>w.IsVisible);
+            if(window?.GetVisualDescendants().OfType<TextBox>().SingleOrDefault(x=>x.Name=="InspectionSearch")?.IsEnabled==true)break;}
+        if(window is null)throw new Exception("Inspection navigation did not open dialog");
+        try
+        {
+            T Find<T>(string name) where T:Control=>window.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+            var search=Find<TextBox>("InspectionSearch");var targets=Find<ComboBox>("InspectionTargets");var reveal=Find<Button>("InspectionReveal");
+            search.Text=other.Id.ToString("D");await Task.Delay(60);
+            if(reveal.IsEnabled||targets.Items.Count!=0)throw new Exception("Other scene offered unsafe navigation");
+            search.Text="ОДИНАКОВОЕ ИМЯ";await Task.Delay(60);
+            if(targets.Items.Count!=2)throw new Exception("Target name search or duplicate identity");
+            search.Text=target.Id.ToString("D");await Task.Delay(60);
+            if(targets.Items.Count!=1||!reveal.IsEnabled||targets.SelectedItem?.ToString()?.Contains(target.Id.ToString("D"))!=true)
+                throw new Exception("Exact target selection failed");
+            CaptureTestWindow(window,"inspection-object-navigation");
+            reveal.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await task;
+            if(_selectedEntityId!=target.Id||!string.IsNullOrEmpty(SceneHierarchySearch.Text)||
+                !ReferenceEquals(active,_currentScene)||_history.CanUndo||
+                !_hiddenObjects.Contains(target.Id)||!_fixedObjects.Contains(target.Id)||
+                before.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key))))
+                throw new Exception("Inspection reveal selected wrong object, used stale filter or modified authoring state");
+        }finally{if(window.IsVisible)window.Close();await task;}
+
+        // Simulate an authoring transition during the modal: the old target must not change the new selection.
+        RefreshHierarchy(sameName.Id);task=ShowProjectInspectionAsync();window=null;
+        for(int i=0;i<150;i++){await Task.Delay(20);window=OwnedWindows.OfType<ProjectInspectionWindow>().FirstOrDefault(w=>w.IsVisible);
+            if(window?.GetVisualDescendants().OfType<TextBox>().SingleOrDefault(x=>x.Name=="InspectionSearch")?.IsEnabled==true)break;}
+        if(window is null)throw new Exception("Stale inspection dialog did not open");
+        try
+        {
+            window.GetVisualDescendants().OfType<TextBox>().Single(x=>x.Name=="InspectionSearch").Text=target.Id.ToString("D");
+            await Task.Delay(60);
+            // Reference identity changes even though the scene UUID and both objects are still present.
+            var changed=active with{Name="New active snapshot"};_currentScene=changed;
+            window.GetVisualDescendants().OfType<Button>().Single(x=>x.Name=="InspectionReveal").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await task;
+            if(_selectedEntityId!=sameName.Id||!ReferenceEquals(changed,_currentScene)||_history.CanUndo||
+                before.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key))))
+                throw new Exception("Stale inspection target navigated or changed authoring state");
+        }finally{if(window.IsVisible)window.Close();await task;}
+    }
+
     /// <summary>Inspection is read-only, overlays the active scene, and isolates broken files from healthy scenes.</summary>
     private async Task VerifyProjectInspectionAsync(DirectoryInfo root)
     {
@@ -8685,6 +8753,7 @@ public partial class MainWindow
         await VerifyGroupMaterialPhysicsAsync(root);
         await VerifyMaterialSurfaceAudioAsync(root);
         await VerifyProjectInspectionAsync(root);
+        await VerifyInspectionNavigationAsync(root);
         await VerifyLocalAiAsync(root);
         await VerifyPlayerSpeedGraphAsync(root);
         await VerifyImpulseGraphAsync(root);

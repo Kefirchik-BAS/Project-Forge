@@ -4,7 +4,10 @@ using ProjectForge.VisualLogic;
 namespace ProjectForge.Editor;
 
 /// <summary>Stable diagnostic code, project-relative location, and localized explanation key; no source dump.</summary>
-internal sealed record ProjectInspectionIssue(string Code, string Location, string Explanation);
+internal sealed record ProjectInspectionIssue(string Code, string Location, string Explanation, ProjectInspectionTarget? Target = null);
+
+/// <summary>Exact active-scene authoring object identity, separate from untrusted printable location text.</summary>
+internal sealed record ProjectInspectionTarget(Guid SceneId, Guid EntityId, string Name);
 
 /// <summary>Read-only counts for one successfully parsed scene, including the active editor snapshot.</summary>
 internal sealed record ProjectSceneInspection(string File, Guid Id, bool Active, int Entities, int Enabled,
@@ -26,10 +29,10 @@ public sealed partial class ProjectService
         var rows = new List<ProjectSceneInspection>();
         var issues = new List<ProjectInspectionIssue>();
         int issueCount = 0, prefabs = 0;
-        void Issue(string code, string location, string explanation)
+        void Issue(string code, string location, string explanation, ProjectInspectionTarget? target = null)
         {
             issueCount++;
-            if (issues.Count < reportLimit) issues.Add(new(code, location, explanation));
+            if (issues.Count < reportLimit) issues.Add(new(code, location, explanation, target));
         }
         ProjectInspection Result() => new(rows.AsReadOnly(), issues.AsReadOnly(), issueCount, prefabs);
         var directory = Path.GetDirectoryName(Path.GetFullPath(project.ProjectFilePath))!;
@@ -169,21 +172,24 @@ public sealed partial class ProjectService
             cancellation.ThrowIfCancellationRequested();
             string location = "Scenes/" + file;
             int? graphNodes = null;
+            // Only a validated active snapshot grants a safe navigation target. Other scenes and resource types remain report-only.
+            ProjectInspectionTarget? Target(ForgeSceneEntity entity) => isActive ? new(scene.SceneId, entity.Id, entity.Name) : null;
             // Each authored entity and HUD location identifies the offending reference without leaking absolute paths.
             foreach (var entity in scene.Entities)
             {
                 cancellation.ThrowIfCancellationRequested();
                 if (entity.Enabled && SceneBox2D.Read(entity) is { TriggerAction: 7, TargetScene: Guid target } &&
                     (target == scene.SceneId || !ids.Contains(target)))
-                    Issue("PI_PORTAL_TARGET", location + " · " + entity.Id, "InspectPortalTarget");
+                    Issue("PI_PORTAL_TARGET", location + " · " + entity.Id, "InspectPortalTarget", Target(entity));
                 var assets = SceneAnimationLibrary.AllFrames(entity).Append(ForgeSceneSprite2D.ReadAssetPath(entity))
                     .OfType<string>().Distinct(StringComparer.Ordinal);
                 foreach (string asset in assets)
                     if (ReferenceMissing(asset))
-                        Issue("PI_SPRITE_MISSING", location + " · " + entity.Id + " · " + asset, "InspectSpriteMissing");
+                        Issue("PI_SPRITE_MISSING", location + " · " + entity.Id + " · " + asset, "InspectSpriteMissing", Target(entity));
             }
             foreach(var id in SceneSpriteRegion.InvalidAssets(directory,scene.Entities))
-                Issue("PI_SPRITE_REGION",location+" · "+id,"SpriteRegionInvalid");
+                Issue("PI_SPRITE_REGION", location + " · " + id, "SpriteRegionInvalid",
+                    isActive && scene.Entities.FirstOrDefault(entity => entity.Id == id) is { } entity ? Target(entity) : null);
             foreach (var asset in SceneTileMap.Read(scene).Assets)
                 if (ReferenceMissing(asset))
                     Issue("PI_SPRITE_MISSING", location + " · TileMap2D · " + asset, "InspectSpriteMissing");
