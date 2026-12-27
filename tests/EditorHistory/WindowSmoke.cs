@@ -9926,6 +9926,140 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>Exercises discoverable camera/light presets with real modal validation, authoring history and runtime.</summary>
+    private async Task VerifyViewMechanicCatalogAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "View mechanics");
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        ForgeSceneEntity Entity(string name, bool enabled = true, double rotation = 0) =>
+            ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = name, Enabled = enabled },
+                new ForgeTransform2D(0, 0, rotation, 1, 1));
+        var target = Entity("Цель камеры");
+        var lamp = Entity("Фонарь", rotation: 30);
+        var spot = Entity("Луч", rotation: -45);
+        var disabled = Entity("Скрытый объект", false);
+        var protectedLight = SceneLighting2D.Write(Entity("Другой свет"), new PointLight2D(64, 32, 0x123456, 43, 90));
+        var originalProfile = new CameraProfile(20, -40, 100, 80, .5, true, -1000, -900, 1000, 900);
+        var camera = new SceneCamera(target.Id, 1.25, originalProfile);
+        scene = new ScenePlayer(null, ScenePlayer.DefaultSpeed).Write(scene with
+        { Entities = [target, lamp, spot, disabled, protectedLight] });
+        scene = camera.Write(SceneLighting2D.WriteAmbient(scene, 30));
+        await _projectService.SaveSceneAsync(project, scene);
+        await ShowProjectAsync(project); RefreshHierarchy(target.Id); ResetHistory(); RefreshHierarchy(target.Id);
+        T Control<T>(MechanicsWindow window, string name) where T : Control =>
+            window.GetVisualDescendants().OfType<T>().Single(x => x.Name == name);
+        async Task<(Task Task, MechanicsWindow Window)> Open(Guid id, string preset)
+        {
+            RefreshHierarchy(id);
+            var task = ShowMechanicsAsync();
+            for (int i = 0; i < 150; i++)
+            {
+                await Task.Delay(20);
+                if (OwnedWindows.OfType<MechanicsWindow>().FirstOrDefault(w => w.IsVisible) is not { } w) continue;
+                Control<ComboBox>(w, "MechanicCategories").SelectedIndex = 5;
+                await Task.Delay(50);
+                var list = Control<ListBox>(w, "MechanicList");
+                if (list.Items.OfType<MechanicPreset>().Count() != 3) { w.Close(); await task; throw new Exception("View category count"); }
+                list.SelectedItem = list.Items.OfType<MechanicPreset>().Single(p => p.Id == preset);
+                await Task.Delay(50);
+                return (task, w);
+            }
+            throw new Exception("View catalog did not open");
+        }
+        async Task Apply(Guid id, string preset, string value, string extra, bool verifyInitial = false, bool capture = false)
+        {
+            var opened = await Open(id, preset);
+            try
+            {
+                var window = opened.Window;
+                var first = Control<TextBox>(window, "MechanicValue");
+                var second = Control<TextBox>(window, "MechanicExtra");
+                var apply = Control<Button>(window, "MechanicApply");
+                if (verifyInitial && (first.Text != "125" || second.Text != "0.5"))
+                    throw new Exception("Current camera tuning not exposed");
+                first.Text = "NaN"; await Task.Delay(50);
+                if (apply.IsEnabled) throw new Exception("Nonfinite view parameter accepted");
+                if (preset != "FollowCamera")
+                {
+                    first.Text = "16.5"; second.Text = "30"; await Task.Delay(50);
+                    if (apply.IsEnabled) throw new Exception("Fractional light radius accepted");
+                }
+                first.Text = value; second.Text = extra; await Task.Delay(50);
+                if (!apply.IsEnabled) throw new Exception("View preset unexpectedly rejected: " + Control<TextBlock>(window,"MechanicStatus").Text);
+                if (capture) CaptureTestWindow(window, "mechanics-view-light");
+                apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (await Task.WhenAny(opened.Task, Task.Delay(5000)) != opened.Task) throw new Exception("View preset timeout");
+            }
+            finally { if (opened.Window.IsVisible) opened.Window.Close(); await opened.Task; }
+        }
+        async Task Reject(Guid id, string preset, string reason)
+        {
+            var before = _currentScene;
+            var opened = await Open(id, preset);
+            try
+            {
+                var apply = Control<Button>(opened.Window, "MechanicApply");
+                if (apply.IsEnabled || Control<TextBlock>(opened.Window, "MechanicStatus").Text != EditorLocalization.Get(reason))
+                    throw new Exception("View preset availability: " + reason);
+                apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(50);
+                if (!opened.Window.IsVisible) throw new Exception("Disabled view preset accepted");
+            }
+            finally { if (opened.Window.IsVisible) opened.Window.Close(); await opened.Task; }
+            if (!ReferenceEquals(before, _currentScene)) throw new Exception("Rejected view preset changed scene");
+        }
+        await Reject(lamp.Id, "FollowCamera", "PresetCameraExists");
+        await Reject(protectedLight.Id, "ConeLight", "PresetLightExists");
+        var before = _currentScene!;
+        await Apply(target.Id, "FollowCamera", "125", "0,5", verifyInitial: true);
+        if (!ReferenceEquals(before, _currentScene) || _history.CanUndo) throw new Exception("No-op camera created history");
+        await Apply(target.Id, "FollowCamera", "175", "0,75", verifyInitial: true);
+        var updatedCamera = new SceneCamera(target.Id, 1.75, originalProfile with { HalfLife = .75 });
+        if (SceneCamera.Read(_currentScene) != updatedCamera) throw new Exception("Camera profile fields lost");
+        MoveHistory(false);
+        if (!ReferenceEquals(before, _currentScene)) throw new Exception("Camera preset undo");
+        MoveHistory(true);
+        await Apply(lamp.Id, "PointLight", "150", "72");
+        await Apply(spot.Id, "ConeLight", "250", "85", capture: true);
+        var authored = _currentScene!;
+        var radial = PointLight2D.Default with { Radius = 150, Intensity = 72 };
+        var cone = PointLight2D.Default with { Radius = 250, Intensity = 85, ConeDegrees = 60 };
+        if (SceneLighting2D.Read(authored.Entities.Single(e => e.Id == lamp.Id)) != radial ||
+            SceneLighting2D.Read(authored.Entities.Single(e => e.Id == spot.Id)) != cone ||
+            SceneLighting2D.Read(authored.Entities.Single(e => e.Id == protectedLight.Id)) != SceneLighting2D.Read(protectedLight) ||
+            SceneLighting2D.Ambient(authored) != 30 ||
+            ForgeSceneTransform2D.Read(authored.Entities.Single(e => e.Id == spot.Id)).RotationDegrees != -45)
+            throw new Exception("View preset altered light, ambient or pose");
+        MoveHistory(false);
+        if (SceneLighting2D.Read(_currentScene!.Entities.Single(e => e.Id == spot.Id)) is not null) throw new Exception("Cone undo");
+        MoveHistory(true);
+        await Reject(lamp.Id, "PointLight", "PresetLightExists");
+        var budget = authored with { Entities = authored.Entities.Concat(Enumerable.Range(0, 13)
+            .Select(i => SceneLighting2D.Write(Entity("Источник " + i), PointLight2D.Default))).ToArray() };
+        if (MechanicPreset.All.Single(p => p.Id == "PointLight").Unavailable(budget, target, false, false) != "LightLimit")
+            throw new Exception("Light budget not protected");
+        await _projectService.SaveSceneAsync(project, _currentScene!);
+        var loaded = await _projectService.LoadMainSceneAsync(project);
+        if (SceneCamera.Read(loaded) != updatedCamera || SceneLighting2D.Ambient(loaded) != 30 ||
+            SceneLighting2D.Read(loaded.Entities.Single(e => e.Id == spot.Id)) != cone) throw new Exception("View preset serialization");
+        StartRuntimeLevel(loaded, [loaded], null, new());
+        try
+        {
+            OnPauseRuntimeClick(null, new RoutedEventArgs());
+            var world = _runtimeService!;
+            _runtimePreview!.Render(world.CaptureSnapshot());
+            var lights = world.CaptureLightingComparison();
+            if (!_runtimePreview.FollowingCamera || _runtimePreview.CameraZoom != 1.75 ||
+                lights.Ambient != 30 || lights.Lights[lamp.Id].Settings != radial || lights.Lights[spot.Id].Settings != cone)
+                throw new Exception("View presets not delivered to F5");
+        }
+        finally { StopRuntime(); }
+        RefreshHierarchy(target.Id); OnCameraClick(ClearCamera, new RoutedEventArgs());
+        await Reject(disabled.Id, "FollowCamera", "PresetCameraDisabled");
+        await Apply(target.Id, "FollowCamera", "100", "0,25");
+        if (SceneCamera.Read(_currentScene) != new SceneCamera(target.Id, 1, default(CameraProfile) with { HalfLife = .25 }))
+            throw new Exception("Fresh follow assignment failed");
+    }
+
     /// <summary>Exercises authored decoration settings, undo/redo, persistence, prefab and shared runtime.</summary>
     private async Task VerifyDecorBehavioursAsync(DirectoryInfo root)
     {
@@ -10075,6 +10209,7 @@ public partial class MainWindow
         await VerifyCameraExampleAsync(root);
         await VerifyMechanicCatalogAsync(root);
         await VerifyPhysicsMechanicCatalogAsync(root);
+        await VerifyViewMechanicCatalogAsync(root);
         await VerifyDecorBehavioursAsync(root);
         await VerifyDecorExampleAsync(root);
         await VerifySpriteAuditAsync(root);
