@@ -290,6 +290,8 @@ internal sealed partial class RuntimePreviewWindow : Window
             controls.Children.Add(button);
             if (button == _retry) controls.Children.Add(_saveSlots);
         }
+        _poseComparison.Click+=(_,_)=>OpenPoseComparison();
+        controls.Children.Add(_poseComparison);
         var footer = new StackPanel();
         BuildLogicDebugger(controls, footer);
         BuildScriptDebugger(controls, footer);
@@ -364,6 +366,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         _step.Content = EditorLocalization.Get("ButtonStep") + "  F6";
         _step.IsEnabled = paused;
         _stop.Content = EditorLocalization.Get("PreviewStop") + "  Shift+F5";
+        RefreshPoseComparison();
     }
 
     /// <summary>Normalizes keys only inside this window. Physical codes keep WASD working in Russian layout.</summary>

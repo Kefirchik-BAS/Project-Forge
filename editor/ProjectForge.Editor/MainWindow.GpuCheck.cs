@@ -30,7 +30,11 @@ public partial class MainWindow
         _runtimePreview = new RuntimePreviewWindow(projectDirectory, _runtimeService,
             diagnostic ? SceneCamera.Default : SceneCamera.Read(level));
         if (diagnostic3D) _runtimePreview.Enable3DDiagnostic();
-        else if (!diagnostic) _runtimePreview.ShowPreparedScene3D(level);
+        else if (!diagnostic)
+        {
+            _runtimePreview.ShowPreparedScene3D(level);
+            if(level is not null)_runtimePreview.EnablePoseComparison(level);
+        }
         _runtimePreview.PauseRequested += OnPauseRuntimeClick;
         _runtimePreview.StepRequested += OnStepRuntimeClick;
         _runtimePreview.Closed += OnPreviewClosed;
