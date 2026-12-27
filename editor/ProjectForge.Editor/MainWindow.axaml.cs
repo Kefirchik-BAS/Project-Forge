@@ -574,6 +574,14 @@ public partial class MainWindow : Window
             double updateMs = Stopwatch.GetElapsedTime(updateStart).TotalMilliseconds;
             LogTriggerEvents(_runtimeService);
             if (AdvanceRuntimeLevel()) return;
+            bool breakpoint = _runtimeService.LogicBreakpointHitThisAdvance && !_runtimeService.GameEnded;
+            if (breakpoint)
+            {
+                OnPauseRuntimeClick(null, new RoutedEventArgs());
+                if (_runtimeService is null) return;
+                _runtimePreview?.ShowLogicBreakpointHit();
+                SetStatus(EditorLocalization.Get("GraphBreakpointPaused"));
+            }
             if (_runtimePreview?.IsVisible == true)
             {
                 long viewStart = Stopwatch.GetTimestamp();
@@ -582,7 +590,7 @@ public partial class MainWindow : Window
             }
             _runtimeFrameCount++;
             _runtimeFixedStepCount += update.StepsExecuted;
-            if (elapsed - _lastRuntimeStatusTimestamp >= 1.0)
+            if (!breakpoint && elapsed - _lastRuntimeStatusTimestamp >= 1.0)
             {
                 SetStatus($"ECS runtime active — frames: {_runtimeFrameCount}, fixed steps: {_runtimeFixedStepCount}");
                 _lastRuntimeStatusTimestamp = elapsed;

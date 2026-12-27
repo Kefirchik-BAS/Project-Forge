@@ -5437,6 +5437,234 @@ public partial class MainWindow
             throw new Exception("Scene copy comment");
     }
 
+    /// <summary>Exercise bounded event recording through the actual F5 controls and native fixed ticks.</summary>
+    private async Task VerifyGraphEventHistoryAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Graph event history");
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        var directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+        var draft = SceneGraphDraft.Create("History", []);
+        var count = draft.AddVariable("Counter", 0);
+        var end = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.End).Id;
+        var timer = draft.AddNode(GraphNodeTypes.Timer, 0, 250);
+        draft.SetProperties(timer, "", null, 1, repeat: true);
+        var add = draft.AddNode(GraphNodeTypes.AddInt, 320, 250);
+        draft.SetProperties(add, "", count, 1);
+        var store = draft.AddNode(GraphNodeTypes.StoreSessionInt, 640, 250);
+        draft.SetProperties(store, "Recorded", count, 0);
+        draft.Connect(timer, "out", add); draft.Connect(add, "out", store); draft.Connect(store, "out", end);
+        foreach (var type in new[] { GraphNodeTypes.KeyDown, GraphNodeTypes.KeyUp })
+        {
+            var key = draft.AddNode(type, 0, 550);
+            draft.SetProperties(key, "A", null, 0); draft.Connect(key, "out", end);
+        }
+        var graph = await ProjectService.SaveSceneGraphAsync(project, scene, draft.Document, null);
+        using (var world = EngineRuntimeService.StartScene(directory, scene.Entities, null, 1,
+            SceneMovementKeys.Default, graph: graph.Compiled))
+        {
+            world.SetPaused(true);
+            var preview = new RuntimePreviewWindow(directory, world, SceneCamera.Read(scene));
+            preview.Show();
+            try
+            {
+                await Task.Delay(100);
+                world.SetPaused(true);
+                if (world.LogicHistoryEnabled || world.InspectLogicHistory().Length != 0)
+                    throw new Exception("History enabled by default");
+                preview.Render(world.CaptureSnapshot());
+                preview.GetVisualDescendants().OfType<Button>().Single(b => b.Content?.ToString() ==
+                    EditorLocalization.Get("GraphDebugShow")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Task.Delay(100);
+                T Find<T>(string name) where T : Control => preview.GetVisualDescendants().OfType<T>().Single(x => x.Name == name);
+                var check = Find<CheckBox>("GraphHistoryRecord");
+                var picker = Find<ComboBox>("GraphHistoryEvent");
+                var clear = Find<Button>("GraphHistoryClear");
+                var report = Find<TextBlock>("GraphDebugReport");
+                check.IsChecked = true;
+                if (!world.LogicHistoryEnabled || world.InspectLogicHistory().Length != 0)
+                    throw new Exception("History did not opt in or fabricated previous events");
+                for (int tick = 1; tick <= 35; tick++) world.Step();
+                preview.Render(world.CaptureSnapshot());
+                var history = world.InspectLogicHistory();
+                if (history.Length != 32 || history[0].Tick != 4 || history[^1].Tick != 35 ||
+                    history.Select(e => e.Revision).Distinct().Count() != 32 ||
+                    history.Any(e => e.Snapshot.EventType != "GraphTimer" || e.Snapshot.Error is not null ||
+                        e.Snapshot.Variables.Single(v => v.Id == count).Value != e.Tick ||
+                        e.Session.Single().Key != "Recorded" || e.Session.Single().Value != e.Tick ||
+                        !e.Snapshot.Trace.Any(n => n.Id == store)))
+                    throw new Exception("History fixed-tick/session snapshots or eviction");
+                if (picker.ItemCount != 33 || picker.SelectedIndex != 0) throw new Exception("History list not populated");
+                picker.SelectedIndex = 31; // tick 5 remains retained for one additional tick
+                string ReadReport() => report.Text ?? "";
+                if (!ReadReport().Contains("Counter = 5") || !ReadReport().Contains("Recorded = 5"))
+                    throw new Exception("Historical report uses live state");
+                world.Step(); preview.Render(world.CaptureSnapshot());
+                if (picker.SelectedIndex != 32 || !ReadReport().Contains("Counter = 5") ||
+                    world.InspectLogic()!.Variables.Single(v => v.Id == count).Value != 36)
+                    throw new Exception("History selection changed live simulation or was lost");
+                await Task.Delay(100);
+                CaptureTestWindow(preview, "graph-event-history");
+                world.Step(); preview.Render(world.CaptureSnapshot());
+                if (picker.SelectedIndex != 0 || !ReadReport().Contains("Counter = 37") ||
+                    history[1].Snapshot.Variables.Single(v => v.Id == count).Value != 5)
+                    throw new Exception("Expired history didn't return to live or old snapshot was mutated");
+                world.SetPreviewFocus(true);
+                world.SetGraphKey("A", true); world.SetGraphKey("A", false); world.Step();
+                var sameTick = world.InspectLogicHistory().Where(e => e.Tick == 38).ToArray();
+                if (sameTick.Length != 3 || !sameTick.Select(e => e.Snapshot.EventType).SequenceEqual(
+                    new[] { "GraphKeyDown", "GraphKeyUp", "GraphTimer" }) || sameTick[0].Snapshot.Key != "A")
+                    throw new Exception("Same-tick dispatch ordering");
+                preview.Render(world.CaptureSnapshot());
+                clear.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (!world.LogicHistoryEnabled || world.InspectLogicHistory().Length != 0 || picker.ItemCount != 1)
+                    throw new Exception("Clear should preserve recording");
+                world.Step(); preview.Render(world.CaptureSnapshot());
+                check.IsChecked = false;
+                world.Step();
+                if (world.LogicHistoryEnabled || world.InspectLogicHistory().Length != 0)
+                    throw new Exception("Disabled recording retained or collected events");
+            }
+            finally { preview.Close(); }
+        }
+        using (var world = EngineRuntimeService.StartScene(directory, scene.Entities, null, 1,
+            SceneMovementKeys.Default, graph: graph.Compiled))
+        {
+            world.SetPaused(true); world.SetPreviewFocus(true);
+            world.SetLogicHistoryEnabled(true);
+            world.Step();
+            for (int i = 0; i < 65; i++) { world.SetGraphKey("A", true); world.SetGraphKey("A", false); }
+            world.Step();
+            var history = world.InspectLogicHistory();
+            if (history.Length != 2 || history[0].Snapshot.Error is not null || history[1].Tick != 2 ||
+                history[1].Snapshot.Error?.Contains("GRAPH_INPUT_OVERFLOW") != true ||
+                history[1].Snapshot.Variables.Single(v => v.Id == count).Value != 1 ||
+                history[1].Session.Single().Value != 1)
+                throw new Exception("Fault history not isolated");
+            world.Step();
+            if (world.InspectLogicHistory().Length != 2) throw new Exception("Faulted graph kept dispatching");
+        }
+        using (var world = EngineRuntimeService.StartScene(directory, scene.Entities, null, 1,
+            SceneMovementKeys.Default, graph: graph.Compiled))
+        {
+            world.SetLogicHistoryEnabled(true);
+            var update = world.Update(5.0 / 60);
+            if (update.StepsExecuted != 5 || !world.InspectLogicHistory().Select(e => e.Tick)
+                .SequenceEqual(new long[] { 1, 2, 3, 4, 5 }))
+                throw new Exception("History catch-up collapsed dispatch ticks");
+        }
+        var game = RuntimePreviewWindow.OpenGame(project.ProjectFilePath, Path.Combine(root.FullName, "HistoryGameSaves"));
+        try
+        {
+            game.Show();
+            await Task.Delay(150);
+            if (game.GetVisualDescendants().OfType<Control>().Any(c => c.IsEffectivelyVisible &&
+                (c.Name is "GraphHistoryRecord" or "GraphHistoryEvent" or "GraphHistoryClear" or "GraphBreakpointNode" ||
+                    c is Button b && b.Content?.ToString() == EditorLocalization.Get("GraphDebugShow"))))
+                throw new Exception("History tools leaked into standalone game");
+        }
+        finally { game.Close(); }
+        if ((await ProjectService.ReadSceneGraphSourceAsync(project, scene))?.Digest != graph.Digest)
+            throw new Exception("Debug recording changed graph source");
+    }
+
+    /// <summary>A watched node pauses only after its complete fixed tick, with a retained event snapshot.</summary>
+    private async Task VerifyGraphBreakpointAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Graph breakpoint");
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        var directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+        var draft = SceneGraphDraft.Create("Breakpoint", []);
+        var count = draft.AddVariable("Counter", 0);
+        var end = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.End).Id;
+        var timer = draft.AddNode(GraphNodeTypes.Timer, 0, 250);
+        draft.SetProperties(timer, "", null, 1, repeat: true);
+        var add = draft.AddNode(GraphNodeTypes.AddInt, 320, 250);
+        draft.SetProperties(add, "", count, 1);
+        draft.Connect(timer, "out", add); draft.Connect(add, "out", end);
+        var key = draft.AddNode(GraphNodeTypes.KeyDown, 0, 550);
+        draft.SetProperties(key, "A", null, 0);
+        var keyAdd = draft.AddNode(GraphNodeTypes.AddInt, 320, 550);
+        draft.SetProperties(keyAdd, "", count, 100);
+        draft.Connect(key, "out", keyAdd); draft.Connect(keyAdd, "out", end);
+        var graph = await ProjectService.SaveSceneGraphAsync(project, scene, draft.Document, null);
+        using (var world = EngineRuntimeService.StartScene(directory, scene.Entities, null, 1,
+            SceneMovementKeys.Default, graph: graph.Compiled))
+        {
+            if (world.LogicBreakpointArmed || world.InspectLogicNodes().Length != draft.Document.Nodes.Length ||
+                !world.SetLogicBreakpoint(keyAdd) || world.SetLogicBreakpoint(Guid.NewGuid()) || world.LogicBreakpointNode != keyAdd)
+                throw new Exception("Breakpoint catalog, default or validation");
+            world.SetPreviewFocus(true);
+            world.SetGraphKey("A", true);
+            var update = world.Update(5.0 / 60);
+            var hit = world.LastLogicBreakpointHit ?? throw new Exception("Breakpoint was not hit");
+            if (update.StepsExecuted != 1 || !world.LogicBreakpointHitThisAdvance || hit.Node != keyAdd || hit.Event.Tick != 1 ||
+                hit.Event.Snapshot.EventType != "GraphKeyDown" || !hit.Event.Snapshot.Trace.Any(n => n.Id == end) ||
+                hit.Event.Snapshot.Variables.Single(v => v.Id == count).Value != 100 ||
+                world.InspectLogic()!.Variables.Single(v => v.Id == count).Value != 101 ||
+                world.InspectLogicHistory().Length != 0)
+                throw new Exception("Breakpoint interrupted atomic event/tick, overran catch-up or lost first-hit snapshot");
+            update = world.Update(5.0 / 60);
+            if (update.StepsExecuted != 5 || world.LogicBreakpointHitThisAdvance ||
+                !ReferenceEquals(world.LastLogicBreakpointHit, hit))
+                throw new Exception("Previous breakpoint prevented resuming");
+            if (!world.SetLogicBreakpoint(timer)) throw new Exception("Timer breakpoint");
+            update = world.Update(5.0 / 60);
+            if (update.StepsExecuted != 1 || world.LastLogicBreakpointHit?.Event.Tick != 7)
+                throw new Exception("Timer breakpoint missed");
+            world.SetPaused(true); world.Step();
+            if (world.LastLogicBreakpointHit?.Event.Tick != 8 || !world.LogicBreakpointHitThisAdvance)
+                throw new Exception("Breakpoint interfered with F6");
+            world.SetLogicBreakpoint(null);
+            world.SetPaused(false);
+            if (world.Update(5.0 / 60).StepsExecuted != 5 || world.LastLogicBreakpointHit is not null)
+                throw new Exception("Disarming breakpoint did not restore normal catch-up");
+        }
+
+        // Real F5 host timer, pause toolbar and F6/F7 event handlers.
+        if (_runtimeService is not null) throw new Exception("Existing smoke runtime");
+        _runtimeGraphs = new() { [scene.SceneId] = graph };
+        StartPreview(directory, scene.Entities, false, runtimeScene: scene);
+        try
+        {
+            var preview = _runtimePreview ?? throw new Exception("Breakpoint preview absent");
+            var world = _runtimeService ?? throw new Exception("Breakpoint runtime absent");
+            await Task.Delay(100);
+            preview.GetVisualDescendants().OfType<Button>().Single(b => b.Content?.ToString() ==
+                EditorLocalization.Get("GraphDebugShow")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+            var watch = preview.GetVisualDescendants().OfType<ComboBox>().Single(c => c.Name == "GraphBreakpointNode");
+            watch.SelectedItem = watch.ItemsSource!.Cast<object>().Single(c => c.ToString()!.Contains(add.ToString("D")));
+            for (int i = 0; i < 30 && !_runtimePaused; i++) await Task.Delay(50);
+            if (!_runtimePaused || !StepRuntimeButton.IsEnabled || world.LastLogicBreakpointHit?.Node != add)
+                throw new Exception("F5 host did not pause after committed breakpoint");
+            long tick = world.LastLogicBreakpointHit.Event.Tick;
+            var report = preview.GetVisualDescendants().OfType<TextBlock>().Single(c => c.Name == "GraphDebugReport");
+            if (report.Text?.Contains(add.ToString("D")) != true ||
+                report.Text?.Contains(EditorLocalization.Format("GraphBreakpointHit", tick, world.LastLogicBreakpointHit.Event.Revision)) != true)
+                throw new Exception("Breakpoint snapshot not selected after pause");
+            await Task.Delay(100);
+            CaptureTestWindow(preview, "graph-breakpoint");
+            if (world.LastLogicBreakpointHit.Event.Tick != tick) throw new Exception("Paused breakpoint continued ticking");
+            preview.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.F6 });
+            if (!_runtimePaused || world.LastLogicBreakpointHit?.Event.Tick != tick + 1)
+                throw new Exception("Breakpoint F6 did not advance one tick");
+            preview.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.F7 });
+            for (int i = 0; i < 30 && !_runtimePaused; i++) await Task.Delay(50);
+            if (!_runtimePaused || world.LastLogicBreakpointHit?.Event.Tick != tick + 2)
+                throw new Exception("F7 did not resume and hit the next fixed tick");
+            watch.SelectedIndex = 0;
+            if (world.LogicBreakpointArmed || world.LastLogicBreakpointHit is not null)
+                throw new Exception("Disarm not applied through F5 controls");
+            preview.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.F7 });
+            await Task.Delay(100);
+            if (_runtimePaused || world.InspectLogic()!.Variables.Single(v => v.Id == count).Value <= tick + 1)
+                throw new Exception("F7 did not resume after disarming");
+        }
+        finally { StopRuntime(); }
+        if ((await ProjectService.ReadSceneGraphSourceAsync(project, scene))?.Digest != graph.Digest)
+            throw new Exception("Breakpoint modified authored graph");
+    }
+
     private async Task VerifyGraphEditorAsync(DirectoryInfo root)
     {
         var sceneProject = await _projectService.CreateAsync(root.FullName, "Graph editor smoke");
@@ -6311,6 +6539,8 @@ public partial class MainWindow
         await VerifyGraphEditorAsync(root);
         await VerifyGraphNodeNotesAsync(root);
         await VerifyGraphMeasuredLayoutAsync(root);
+        await VerifyGraphEventHistoryAsync(root);
+        await VerifyGraphBreakpointAsync(root);
         await VerifyAdventureAsync();
         await VerifyTemplateCopiesAsync(root);
         await VerifyCameraExampleAsync(root);
