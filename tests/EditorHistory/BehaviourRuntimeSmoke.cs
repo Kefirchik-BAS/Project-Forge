@@ -987,7 +987,8 @@ internal static class BehaviourRuntimeSmoke
             throw new Exception("Session rotation stop");
         runtime.SetEnabled(binding,false);
         if(runtime.TrySendGraphIntSignal(binding,"rotation.set_angle",0))throw new Exception("Disabled receiver handled signal");
-        if(!world.Events.SequenceEqual(new[]{(binding,id,"rotation.angle_set",5),(binding,id,"rotation.angle_set",0)}))
+        if(!world.Events.Where(e=>e.Name==GraphIntEndpointCatalog.RotationAngleSet).SequenceEqual(new[]{(binding,id,"rotation.angle_set",5),(binding,id,"rotation.angle_set",0)})||
+            !world.Events.Where(e=>e.Name==GraphIntEndpointCatalog.RotationSpeedChanged).Select(e=>e.Value).SequenceEqual([90,-90,720,0]))
             throw new Exception("Exact callback event payload or disabled emission");
         world.Session.TryWrite("Speed",90);runtime.FixedUpdate(.25f);
         if(rotor.Entity.Get<Transform2D>()!=paused||world.Session.Read("Angle")!=90||runtime.DrainDiagnostics().Length!=0)
@@ -999,9 +1000,20 @@ internal static class BehaviourRuntimeSmoke
             runtime.SetEnabled(faultId,true)||runtime.TrySendGraphIntSignal(Guid.NewGuid(),"rotation.set_angle",0)||
             !runtime.SetEnabled(binding,true)||!runtime.TrySendGraphIntSignal(binding,"rotation.set_angle",90))
             throw new Exception("Signal exception isolation or missing binding");
+        if(world.Events.Where(e=>e.Name==GraphIntEndpointCatalog.RotationAngleSet).Count()!=3||
+            world.Events[^1]!=(binding,id,"rotation.angle_set",90))throw new Exception("Faulted callback leaked event");
+        int before=world.Events.Count;
+        if(!runtime.TrySendGraphIntSignal(binding,GraphIntEndpointCatalog.RotationSetSpeed,int.MinValue)||
+            world.Session.Read("Speed")!=-720||world.Events.Count!=before)
+            throw new Exception("Direct speed clamp or synchronous speed event");
+        runtime.FixedUpdate(.125f);
+        if(world.Events.Count!=before+1||world.Events[^1]!=(binding,id,GraphIntEndpointCatalog.RotationSpeedChanged,-720))
+            throw new Exception("C# fixed update did not emit effective speed");
+        runtime.FixedUpdate(.125f);
+        if(world.Events.Count!=before+1)throw new Exception("Unchanged speed repeated event");
         world.Generations[id]=2;
-        if(runtime.TrySendGraphIntSignal(binding,"rotation.set_angle",0))throw new Exception("Stale receiver handled signal");
-        if(world.Events.Count!=3||world.Events[^1]!=(binding,id,"rotation.angle_set",90))throw new Exception("Faulted or stale callback leaked events");
+        if(runtime.TrySendGraphIntSignal(binding,"rotation.set_angle",0)||world.Events.Count!=before+1)
+            throw new Exception("Stale receiver handled signal or leaked event");
         foreach(var keys in new[]{("bad/key","Angle"),("Same","Same"),("Speed",""),(new string('x',49),"Angle")})
         {
             try{_ = new SessionRotateDecoration(keys.Item1,keys.Item2);throw new Exception("Invalid rotation keys accepted");}

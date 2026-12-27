@@ -191,6 +191,7 @@ public sealed class ChaseDecoration : GameBehaviour
 public sealed class SessionRotateDecoration : GameBehaviour, IGraphIntSignalReceiver
 {
     private readonly string _speedKey, _angleKey;
+    private int? _lastEffectiveSpeed;
 
     /// <summary>Accept two distinct bounded keys; the input is degrees/second, the output is a rounded live angle.</summary>
     public SessionRotateDecoration(string speedKey, string angleKey)
@@ -222,15 +223,21 @@ public sealed class SessionRotateDecoration : GameBehaviour, IGraphIntSignalRece
             if (!Entity.TrySet(pose with { RotationDegrees = angle }) || !Entity.TryGet(out pose)) return;
         }
         Publish(pose.RotationDegrees);
+        if(_lastEffectiveSpeed!=speed)
+        {
+            _lastEffectiveSpeed=speed;
+            TryEmitGraphIntEvent(GraphIntEndpointCatalog.RotationSpeedChanged,speed);
+        }
     }
 
-    /// <summary>Explicit C# entry point for the graph's integer angle signal. Preserve the rest of the pose and publish the actual angle.</summary>
+    /// <summary>Explicit C# integer commands: set normalized angle or write a clamped speed for the next fixed sample.</summary>
     public bool ReceiveGraphIntSignal(string signal,int value)
     {
-        if(signal!="rotation.set_angle"||!Entity.TryGet<Transform2D>(out var pose))return false;
+        if(signal==GraphIntEndpointCatalog.RotationSetSpeed)return World.TryWriteSessionInt(_speedKey,Math.Clamp(value,-720,720));
+        if(signal!=GraphIntEndpointCatalog.RotationSetAngle||!Entity.TryGet<Transform2D>(out var pose))return false;
         if(!Entity.TrySet(pose with {RotationDegrees=Math.IEEERemainder((double)value,360)})||!Entity.TryGet(out pose))return false;
         Publish(pose.RotationDegrees);
-        TryEmitGraphIntEvent("rotation.angle_set",(int)Math.Round(Math.IEEERemainder(pose.RotationDegrees,360),MidpointRounding.AwayFromZero));
+        TryEmitGraphIntEvent(GraphIntEndpointCatalog.RotationAngleSet,(int)Math.Round(Math.IEEERemainder(pose.RotationDegrees,360),MidpointRounding.AwayFromZero));
         return true;
     }
 

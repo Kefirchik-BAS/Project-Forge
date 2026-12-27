@@ -7,7 +7,7 @@ namespace ProjectForge.Editor;
 internal sealed partial class EngineRuntimeService
 {
     private BehaviourRuntime? _behaviourRuntime;
-    private readonly Dictionary<Guid,Guid> _authoredSignalBindings=new();
+    private readonly Dictionary<Guid,(Guid Binding,string Mode)> _authoredSignalBindings=new();
     private readonly List<GraphGameCommand> _earlyBehaviourSignals=new();
     private bool _behaviourSignalsReady;
     private readonly Queue<(Guid Entity,string Name,int Value)> _behaviourEvents=new();
@@ -16,7 +16,7 @@ internal sealed partial class EngineRuntimeService
     /// <summary>Only exact enabled authored bindings can publish; never dispatch within a C# callback.</summary>
     private void QueueBehaviourEvent(Guid binding,Guid source,string name,int value)
     {
-        if(_disposed||_logic?.HasBehaviourEvent(source,name)!=true||!_authoredSignalBindings.TryGetValue(source,out var expected)||binding!=expected)return;
+        if(_disposed||_logic?.HasBehaviourEvent(source,name)!=true||!_authoredSignalBindings.TryGetValue(source,out var expected)||(binding!=expected.Binding||!GraphIntEndpointCatalog.Supports(expected.Mode,name,GraphIntEndpointDirection.Event)))return;
         if(_behaviourEvents.Count>=64){_behaviourEventOverflow=true;return;}
         _behaviourEvents.Enqueue((source,name,value));
     }
@@ -411,7 +411,7 @@ internal sealed partial class EngineRuntimeService
             if (SceneDecorBehaviour.Read(entity) is { } settings && settings.Create(_controlledId,TileMap.CellSize) is { } behaviour)
             {
                 var binding=AttachTrustedBehaviour(entity.Id, behaviour);
-                if(behaviour is IGraphIntSignalReceiver)_authoredSignalBindings.Add(entity.Id,binding);
+                if(behaviour is IGraphIntSignalReceiver&&GraphIntEndpointCatalog.HasEndpoints(settings.Mode))_authoredSignalBindings.Add(entity.Id,(binding,settings.Mode));
             }
         }
         // The graph Start may run before C# OnCreate. Deliver only its committed signals,
@@ -424,15 +424,15 @@ internal sealed partial class EngineRuntimeService
     /// <summary>Route only explicit typed signals to the exact authored behaviour, never arbitrary attached scripts.</summary>
     private void ApplyBehaviourSignal(GraphGameCommand command)
     {
-        if(command.EntityId is not Guid entity||command.BehaviourSignal!=GraphNodeTypes.RotationSetAngleSignal)return;
+        if(command.EntityId is not Guid entity||command.BehaviourSignal is not { } signal||!GraphIntEndpointCatalog.IsKnown(signal,GraphIntEndpointDirection.Command))return;
         if(!_behaviourSignalsReady)
         {
             if(_earlyBehaviourSignals.Count>=GraphCompiler.MaxNodes)
                 throw new InvalidOperationException("Initial graph signal budget exceeded.");
             _earlyBehaviourSignals.Add(command);return;
         }
-        if(_authoredSignalBindings.TryGetValue(entity,out var binding))
-            _behaviourRuntime?.TrySendGraphIntSignal(binding,command.BehaviourSignal,command.Value);
+        if(_authoredSignalBindings.TryGetValue(entity,out var binding)&&GraphIntEndpointCatalog.Supports(binding.Mode,signal,GraphIntEndpointDirection.Command))
+            _behaviourRuntime?.TrySendGraphIntSignal(binding.Binding,signal,command.Value);
     }
 
     /// <summary>Host-only revision and binding count, read without allocating a frame snapshot.</summary>

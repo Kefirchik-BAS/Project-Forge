@@ -447,13 +447,13 @@ public sealed class GraphInstance
     public bool HasUiEvent(Guid id) => _graph.UiClickEntries.ContainsKey(id);
 
     /// <summary>True for an exact authored event source and allowlisted name.</summary>
-    public bool HasBehaviourEvent(Guid entity,string name)=>name==GraphNodeTypes.RotationAngleSetEvent&&_graph.BehaviourEventEntries.ContainsKey(entity);
+    public bool HasBehaviourEvent(Guid entity,string name)=>_graph.BehaviourEventEntries.ContainsKey((entity,name));
 
     /// <summary>Dispatch a committed C# callback event with its payload inside the graph transaction.</summary>
     public GraphDispatchResult BehaviourEvent(Guid entity,string name,int value,int remainingBudget,GraphGameSnapshot? game=null)
     {
         if(remainingBudget is <0 or >GraphCompiler.MaxNodes)throw new ArgumentOutOfRangeException(nameof(remainingBudget));
-        return HasBehaviourEvent(entity,name)&&_graph.BehaviourEventEntries.TryGetValue(entity,out int index)?
+        return HasBehaviourEvent(entity,name)&&_graph.BehaviourEventEntries.TryGetValue((entity,name),out int index)?
             Dispatch(index,Math.Min(_maxSteps,remainingBudget),game,value):new(null,[]);
     }
 

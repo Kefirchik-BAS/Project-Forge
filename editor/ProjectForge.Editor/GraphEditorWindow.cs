@@ -5,6 +5,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Controls.Shapes;
 using ProjectForge.VisualLogic;
+using ProjectForge.GameSdk;
 using ProjectForge.GameUI;
 
 namespace ProjectForge.Editor;
@@ -55,6 +56,28 @@ internal sealed partial class GraphEditorWindow : Window
     private sealed record Choice(Guid Id, string Label) { public override string ToString() => Label; }
     private sealed record KeyOption(string Key, string Label) { public override string ToString() => Label; }
 
+    /// <summary>Localize a registered endpoint independently of its stable stored name.</summary>
+    private static string EndpointLabel(string name,GraphIntEndpointDirection direction)
+        =>GraphIntEndpointCatalog.Describe(name,direction) is { } endpoint?T(endpoint.LabelKey):T("GraphMissing");
+
+    /// <summary>Populate only available exact source endpoints; duplicate event subscriptions are not offered.</summary>
+    private ComboBox BehaviourEndpointPicker(ComboBox source,GraphNode node,IReadOnlyDictionary<Guid,string> kinds,GraphIntEndpointDirection direction)
+    {
+        var picker=new ComboBox {Name=direction==GraphIntEndpointDirection.Command?"GraphSignalEndpoint":"GraphBehaviourEventEndpoint",HorizontalAlignment=HorizontalAlignment.Stretch};
+        void Refresh(bool initial)
+        {
+            string? before=initial?SceneGraphDraft.ReadValue(node,"signal"):(picker.SelectedItem as KeyOption)?.Key;
+            var options=source.SelectedItem is Choice choice&&kinds.TryGetValue(choice.Id,out var mode)?
+                GraphIntEndpointCatalog.ForBehaviour(mode,direction).Where(e=>direction==GraphIntEndpointDirection.Command||
+                    !_draft.BehaviourEventUsed(choice.Id,e.Id,node.Id)).Select(e=>new KeyOption(e.Id,T(e.LabelKey))).ToArray():[];
+            picker.ItemsSource=options;
+            int index=Array.FindIndex(options,o=>o.Key==before);
+            picker.SelectedIndex=index>=0?index:!initial&&options.Length>0?0:-1;
+        }
+        Refresh(true);source.SelectionChanged+=(_,_)=>Refresh(false);
+        return picker;
+    }
+
     /// <summary>Builds a scrollable canvas and a separate property panel; no disk writes occur during editing.</summary>
     internal GraphEditorWindow(ForgeProjectManifest project, ForgeSceneManifest scene, SceneGraphSource? source, ForgeSceneManifest[]? catalog = null, Guid? attachTrigger = null, int scriptRecipe = 0, Guid? initialNode = null, InteractionScriptSettings? interaction = null, bool allowSceneSwitch = true, GraphSession? session = null)
     {
@@ -66,7 +89,7 @@ internal sealed partial class GraphEditorWindow : Window
         var hudButtons = ProjectService.GraphButtons(scene);
         var hudElements = ProjectService.GraphHudElements(scene);
         var hudTexts = ProjectService.GraphHudTexts(scene);
-        var behaviourSignals = ProjectService.GraphBehaviourSignals(scene);
+        var behaviourKinds = ProjectService.GraphBehaviourKinds(scene);
         var animations = ProjectService.GraphAnimations(scene);
         var animationClips = ProjectService.GraphAnimationClips(scene);
         var animationMarkers = ProjectService.GraphAnimationMarkers(scene);
@@ -81,7 +104,7 @@ internal sealed partial class GraphEditorWindow : Window
         var physicalBodies3D = ProjectService.GraphPhysicalBodies3D(scene);
         var positionTargets3D=ProjectService.GraphPositionTargets3D(scene);
         var restored = session?.Find(scene.SceneId);
-        _draft = restored?.Draft ?? (source is null ? SceneGraphDraft.Create(scene.Name, triggers, targetIds, entities, hudButtons, hudElements, animations, animationClips, dynamicBodies, solidBodies, angularBodies, transformTargets, sceneLights, sceneEmitters, sceneObjects3D, dynamicBodies3D, physicalBodies3D, positionTargets3D, animationMarkers, hudTexts, behaviourSignals) : new(source.Document, triggers, targetIds, entities, hudButtons, hudElements, animations, animationClips, dynamicBodies, solidBodies, angularBodies, transformTargets, sceneLights, sceneEmitters, sceneObjects3D, dynamicBodies3D, physicalBodies3D, positionTargets3D, animationMarkers, hudTexts, behaviourSignals));
+        _draft = restored?.Draft ?? (source is null ? SceneGraphDraft.Create(scene.Name, triggers, targetIds, entities, hudButtons, hudElements, animations, animationClips, dynamicBodies, solidBodies, angularBodies, transformTargets, sceneLights, sceneEmitters, sceneObjects3D, dynamicBodies3D, physicalBodies3D, positionTargets3D, animationMarkers, hudTexts, behaviourKinds) : new(source.Document, triggers, targetIds, entities, hudButtons, hudElements, animations, animationClips, dynamicBodies, solidBodies, angularBodies, transformTargets, sceneLights, sceneEmitters, sceneObjects3D, dynamicBodies3D, physicalBodies3D, positionTargets3D, animationMarkers, hudTexts, behaviourKinds));
         Title = T("GraphEditor") + " · " + scene.Name;
         Width = 1120; Height = 750; MinWidth = 780; MinHeight = 520;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -921,11 +944,12 @@ internal sealed partial class GraphEditorWindow : Window
             return GameCounterLabel(SceneGraphDraft.ReadValue(node, "source")) + " · " +
                 (_draft.VariablesForNode(node.Id).FirstOrDefault(v => v.Id == SceneGraphDraft.ReadId(node, "variable_id"))?.Name ?? T("GraphMissing"));
         if(node.NodeTypeId==GraphNodeTypes.BehaviourIntEvent)
-            return (_scene.Entities.FirstOrDefault(e=>e.Id==SceneGraphDraft.ReadId(node,"entity_id"))?.Name??T("GraphMissing"))+" → "+
+            return (_scene.Entities.FirstOrDefault(e=>e.Id==SceneGraphDraft.ReadId(node,"entity_id"))?.Name??T("GraphMissing"))+" · "+
+                EndpointLabel(SceneGraphDraft.ReadValue(node,"signal"),GraphIntEndpointDirection.Event)+" → "+
                 (_draft.VariablesForNode(node.Id).FirstOrDefault(v=>v.Id==SceneGraphDraft.ReadId(node,"variable_id"))?.Name??T("GraphMissing"));
         if(node.NodeTypeId==GraphNodeTypes.SendBehaviourInt)
             return (_scene.Entities.FirstOrDefault(e=>e.Id==SceneGraphDraft.ReadId(node,"entity_id"))?.Name??T("GraphMissing"))+
-                " · "+T("GraphSignalAngle")+" ("+TransformOperandLabel(node,"value","operand_variable_id")+")";
+                " · "+EndpointLabel(SceneGraphDraft.ReadValue(node,"signal"),GraphIntEndpointDirection.Command)+" ("+TransformOperandLabel(node,"value","operand_variable_id")+")";
         if (GraphNodeTypes.IsSessionDirect(node.NodeTypeId))
             return SceneGraphDraft.ReadValue(node,"key")+" "+SessionOperationLabel(node.NodeTypeId,SceneGraphDraft.ReadValue(node,"operation"))+" "+
                 TransformOperandLabel(node,"value","operand_variable_id");
@@ -1275,23 +1299,28 @@ internal sealed partial class GraphEditorWindow : Window
         }
         else if(node.NodeTypeId==GraphNodeTypes.BehaviourIntEvent)
         {
-            var eligible=ProjectService.GraphBehaviourSignals(_scene);
-            var targets=_scene.Entities.Where(e=>eligible.Contains(e.Id)).Select(e=>new Choice(e.Id,e.Name+" · "+e.Id.ToString("N")[..8])).ToArray();
+            var eligible=ProjectService.GraphBehaviourKinds(_scene);
+            var targets=_scene.Entities.Where(e=>eligible.TryGetValue(e.Id,out var mode)&&GraphIntEndpointCatalog.ForBehaviour(mode,GraphIntEndpointDirection.Event)
+                .Any(endpoint=>!_draft.BehaviourEventUsed(e.Id,endpoint.Id,node.Id))).Select(e=>new Choice(e.Id,e.Name+" · "+e.Id.ToString("N")[..8])).ToArray();
             reference=new ComboBox {Name="GraphBehaviourEventSource",ItemsSource=targets,SelectedIndex=Array.FindIndex(targets,c=>c.Id==SceneGraphDraft.ReadId(node,"entity_id")),HorizontalAlignment=HorizontalAlignment.Stretch};
             var variables=_draft.VariablesForNode(node.Id).Select(v=>new Choice(v.Id,v.Name)).ToArray();
             otherChoice=new ComboBox {Name="GraphBehaviourEventVariable",ItemsSource=variables,SelectedIndex=Array.FindIndex(variables,c=>c.Id==SceneGraphDraft.ReadId(node,"variable_id")),HorizontalAlignment=HorizontalAlignment.Stretch};
             _inspector.Children.Add(Label(T("GraphSignalTarget")));_inspector.Children.Add(reference);
+            keyChoice=BehaviourEndpointPicker(reference,node,eligible,GraphIntEndpointDirection.Event);
+            _inspector.Children.Add(Label(T("GraphBehaviourEventEndpoint")));_inspector.Children.Add(keyChoice);
             _inspector.Children.Add(Label(T("GraphVariableName")));_inspector.Children.Add(otherChoice);
             _inspector.Children.Add(Label(T("GraphBehaviourIntEventHelp")));
         }
         else if(node.NodeTypeId==GraphNodeTypes.SendBehaviourInt)
         {
-            var eligible=ProjectService.GraphBehaviourSignals(_scene);
-            var targets=_scene.Entities.Where(e=>eligible.Contains(e.Id)).Select(e=>new Choice(e.Id,e.Name+" · "+e.Id.ToString("N")[..8])).ToArray();
+            var eligible=ProjectService.GraphBehaviourKinds(_scene);
+            var targets=_scene.Entities.Where(e=>eligible.TryGetValue(e.Id,out var mode)&&GraphIntEndpointCatalog.ForBehaviour(mode,GraphIntEndpointDirection.Command).Length>0)
+                .Select(e=>new Choice(e.Id,e.Name+" · "+e.Id.ToString("N")[..8])).ToArray();
             reference=new ComboBox {Name="GraphSignalTarget",ItemsSource=targets,
                 SelectedIndex=Array.FindIndex(targets,c=>c.Id==SceneGraphDraft.ReadId(node,"entity_id")),HorizontalAlignment=HorizontalAlignment.Stretch};
             _inspector.Children.Add(Label(T("GraphSignalTarget")));_inspector.Children.Add(reference);
-            _inspector.Children.Add(Label(T("GraphSignalAngle")));
+            keyChoice=BehaviourEndpointPicker(reference,node,eligible,GraphIntEndpointDirection.Command);
+            _inspector.Children.Add(Label(T("GraphSignalEndpoint")));_inspector.Children.Add(keyChoice);
             var operands=new[]{new Choice(Guid.Empty,T("GraphOperandConstant"))}.Concat(_draft.VariablesForNode(node.Id).Select(v=>new Choice(v.Id,v.Name))).ToArray();
             var active=SceneGraphDraft.ReadId(node,"operand_variable_id")??Guid.Empty;
             operandChoice=new ComboBox {Name="GraphSignalOperand",ItemsSource=operands,SelectedIndex=Array.FindIndex(operands,o=>o.Id==active),
