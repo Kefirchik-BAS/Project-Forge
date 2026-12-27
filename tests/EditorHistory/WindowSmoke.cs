@@ -7283,6 +7283,71 @@ public partial class MainWindow
         finally{_fixedObjects.Clear();StopRuntime();}
     }
 
+    /// <summary>Drag a paused rendered marker as a visual draft, then apply one native trial at release.</summary>
+    private async Task VerifyRuntimePoseDragAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateAsync(root.FullName,"Runtime pose drag");
+        await ShowProjectAsync(project);
+        var actor=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Player",Enabled=true},
+            ForgeTransform2D.Default);
+        var free=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Drag",Enabled=true},
+            new(80,0,15,1,1));
+        _currentScene=new SceneCamera(actor.Id,2).Write(new ScenePlayer(actor.Id,180).Write(_currentScene! with{Entities=[actor,free]}));
+        ResetHistory();RefreshHierarchy(free.Id);
+        var baseline=_currentScene;
+        try
+        {
+            StartPreview(Path.GetDirectoryName(project.ProjectFilePath)!,baseline.Entities,false,runtimeScene:baseline);
+            var runtime=_runtimeService!;var preview=_runtimePreview!;
+            var toggle=preview.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ToggleButton>()
+                .Single(c=>c.Name=="RuntimePoseTrialDrag");
+            if(toggle.IsEnabled)throw new Exception("Mouse trial available during running simulation");
+            OnPauseRuntimeClick(null,new RoutedEventArgs());await Task.Delay(150);preview.Render(runtime.CaptureSnapshot());
+            Border Marker(Guid id)=>preview.GetVisualDescendants().OfType<Border>().Single(c=>c.Tag is Guid tag&&tag==id);
+            Point Center(Guid id){var m=Marker(id);return new(Canvas.GetLeft(m)+m.Width/2,Canvas.GetTop(m)+m.Height/2);}
+            ForgeTransform2D Live()=>runtime.CaptureSnapshot().Single(e=>e.Id==free.Id).Transform;
+            var prior=Live();var marker=Marker(free.Id);var origin=Center(free.Id);
+            var delta=new Vector(40,-20);double left=Canvas.GetLeft(marker),top=Canvas.GetTop(marker);
+            if(marker.Width!=128)throw new Exception("Drag test expected a 2x zoomed marker");
+            if(!toggle.IsEnabled||toggle.IsChecked==true||preview.TryBeginTrialDrag(origin))
+                throw new Exception("Trial drag must be explicitly enabled");
+            toggle.IsChecked=true;
+            if(!preview.TryBeginTrialDrag(origin)||!preview.FinishTrialDrag(origin)||runtime.PreviewTrialPoseHistoryTarget(false)!=null)
+                throw new Exception("Click without movement created trial history");
+            if(preview.TryBeginTrialDrag(Center(actor.Id))||!preview.TryBeginTrialDrag(origin))
+                throw new Exception("Trial drag ownership");
+            preview.UpdateTrialDrag(origin+delta);
+            if(Live()!=prior||Canvas.GetLeft(marker)!=left+40||Canvas.GetTop(marker)!=top-20||_currentScene!=baseline)
+                throw new Exception("Drag must be visual draft only");
+            if(!preview.CancelTrialDrag()||Canvas.GetLeft(marker)!=left||Canvas.GetTop(marker)!=top||Live()!=prior||
+                runtime.PreviewTrialPoseHistoryTarget(false)!=null)throw new Exception("Drag cancellation changed state");
+            if(!preview.TryBeginTrialDrag(origin))throw new Exception("Trial drag restart");
+            preview.UpdateTrialDrag(origin+delta);_fixedObjects.Add(free.Id);
+            if(preview.FinishTrialDrag(origin+delta)||Live()!=prior||Canvas.GetLeft(marker)!=left)
+                throw new Exception("Locked during drag committed");
+            _fixedObjects.Remove(free.Id);
+            if(!preview.TryBeginTrialDrag(origin)||!preview.FinishTrialDrag(origin+delta))
+                throw new Exception("Trial drag release failed");
+            var expected=prior with{PositionX=100,PositionY=-10};
+            if(Live()!=expected||_currentScene!=baseline||_history.CanUndo||runtime.PreviewTrialPoseHistoryTarget(false)!=free.Id)
+                throw new Exception("Drag did not respect zoom or wrote authoring");
+            if(!runtime.TryMovePreviewTrialPose(false)||Live()!=prior||runtime.PreviewTrialPoseHistoryTarget(false)!=null)
+                throw new Exception("A complete drag must be exactly one live undo");
+            preview.Render(runtime.CaptureSnapshot());
+            if(!preview.TryBeginTrialDrag(Center(free.Id)))throw new Exception("Trial drag before step");
+            preview.UpdateTrialDrag(Center(free.Id)+delta);
+            OnStepRuntimeClick(null,new RoutedEventArgs());
+            if(preview.FinishTrialDrag(origin+delta)||Live()!=prior)throw new Exception("Step did not cancel visual drag");
+            if(!preview.TryBeginTrialDrag(Center(free.Id)))throw new Exception("Trial drag before mode exit");
+            toggle.IsChecked=false;
+            if(preview.FinishTrialDrag(origin+delta)||Live()!=prior)throw new Exception("Mode exit did not cancel visual drag");
+            toggle.IsChecked=true;OnPauseRuntimeClick(null,new RoutedEventArgs());
+            if(toggle.IsEnabled||toggle.IsChecked==true||preview.TryBeginTrialDrag(origin)||Live()!=prior)
+                throw new Exception("Resume did not end drag mode");
+        }
+        finally{_fixedObjects.Clear();StopRuntime();}
+    }
+
     /// <summary>Exercises the actual HUD editor dialog and persisted HUD data without publishing source changes.</summary>
     private async Task VerifyHudEditorAsync(DirectoryInfo root)
     {
@@ -7733,6 +7798,7 @@ public partial class MainWindow
         await VerifyRuntimePoseBatchAsync(root);
         await VerifyRuntimePosePickAsync(root);
         await VerifyRuntimePoseTrialAsync(root);
+        await VerifyRuntimePoseDragAsync(root);
         await VerifyGraphEditorAsync(root);
         await VerifyGraphNodeNotesAsync(root);
         await VerifyGraphFunctionsAsync(root);

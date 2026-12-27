@@ -24,6 +24,7 @@ internal sealed partial class RuntimePreviewWindow
         _poseComparison.Content=EditorLocalization.Get("RuntimePoseTitle");
         _poseComparison.IsEnabled=_poseBaseline is not null&&_paused&&!_gameMode;
         ToolTip.SetTip(_poseComparison,EditorLocalization.Get("RuntimePoseHint"));
+        RefreshTrialDragMode();
     }
 
     /// <summary>Open a single snapshot only while paused; no continuous sampling; only a returned explicit request can edit authoring.</summary>

@@ -253,6 +253,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         _canvas.PointerPressed += OnCanvasPointerPressed;
         _canvas.PointerMoved += OnCanvasPointerMoved;
         _canvas.PointerReleased += OnCanvasPointerReleased;
+        _canvas.PointerCaptureLost += (_,args)=>{if(_trialDrag?.Pointer==args.Pointer)CancelTrialDrag();};
         _canvas.PointerWheelChanged += OnCanvasPointerWheelChanged;
         _canvas.SizeChanged += OnCanvasSizeChanged;
         _viewportGrid = new Grid();
@@ -292,6 +293,8 @@ internal sealed partial class RuntimePreviewWindow : Window
         }
         _poseComparison.Click+=(_,_)=>OpenPoseComparison();
         controls.Children.Add(_poseComparison);
+        _trialDragToggle.IsCheckedChanged+=(_,_)=>{if(_trialDragToggle.IsChecked!=true)CancelTrialDrag();};
+        controls.Children.Add(_trialDragToggle);
         var footer = new StackPanel();
         BuildLogicDebugger(controls, footer);
         BuildScriptDebugger(controls, footer);
@@ -417,7 +420,11 @@ internal sealed partial class RuntimePreviewWindow : Window
     /// <summary>Routes playback keys while the preview owns keyboard focus.</summary>
     private void OnPreviewShortcut(object? sender, KeyEventArgs e)
     {
-        if (_gameMode && e.Key == Key.Escape) PauseRequested?.Invoke(this, e);
+        if(!_gameMode&&e.Key==Key.Escape&&_trialDragToggle.IsChecked==true)
+        {
+            _trialDragToggle.IsChecked=false;CancelTrialDrag();
+        }
+        else if (_gameMode && e.Key == Key.Escape) PauseRequested?.Invoke(this, e);
         else if (_gameMode && e.Key == Key.F11) WindowState = WindowState == WindowState.FullScreen ? WindowState.Normal : WindowState.FullScreen;
         else if (_gameMode) return;
         else if (e.Key == Key.F10 && e.KeyModifiers == KeyModifiers.None && _scriptDebugButton.IsVisible) ToggleScriptDebugger();
@@ -451,6 +458,7 @@ internal sealed partial class RuntimePreviewWindow : Window
     /// </summary>
     public void Render(IReadOnlyList<RuntimeEntitySnapshot> entities, double cameraSeconds = 0, bool frameTick = false, long frameTimestamp = 0)
     {
+        CancelTrialDrag();  // A new rendered frame invalidates its captured viewport geometry.
         RefreshScene3D(cameraSeconds);
         RefreshLogicDebugger();
         RefreshScriptDebugger(routeRefresh: !frameTick && _paused);
@@ -542,6 +550,7 @@ internal sealed partial class RuntimePreviewWindow : Window
             }
         }
         _nativeHost.IsVisible = showNative;
+        RefreshTrialDragMode();
         RefreshCameraInspection();
         RefreshPhysicsButton();
         _canvas.IsVisible = !showNative;
@@ -772,6 +781,7 @@ internal sealed partial class RuntimePreviewWindow : Window
     /// </summary>
     private void OnCanvasPointerWheelChanged(object? sender, PointerWheelEventArgs e)
     {
+        CancelTrialDrag();
         if (_canvas.Bounds.Width <= 0 || _canvas.Bounds.Height <= 0) return;
         if (FollowingCamera)
         {
@@ -798,6 +808,9 @@ internal sealed partial class RuntimePreviewWindow : Window
     /// </summary>
     private void OnCanvasPointerPressed(object? sender, PointerPressedEventArgs e)
     {
+        if(_trialDrag is not null){CancelTrialDrag();e.Handled=true;return;}
+        if(e.GetCurrentPoint(_canvas).Properties.IsLeftButtonPressed&&TryBeginTrialDrag(e.GetPosition(_canvas),e.Pointer))
+        {e.Handled=true;return;}
         if (e.GetCurrentPoint(_canvas).Properties.IsRightButtonPressed && !_gameMode && !IsNativeRendererVisible)
         {
             ShowPreviewMenu(e.GetPosition(_canvas));
@@ -818,6 +831,7 @@ internal sealed partial class RuntimePreviewWindow : Window
     /// </summary>
     private void OnCanvasPointerMoved(object? sender, PointerEventArgs e)
     {
+        if(_trialDrag?.Pointer==e.Pointer){UpdateTrialDrag(e.GetPosition(_canvas));e.Handled=true;return;}
         if (!_isPanning) return;
         _cameraOffset = _panStartOffset + (e.GetPosition(_canvas) - _panStartPointer);
         Render(_lastSnapshot);
@@ -829,6 +843,8 @@ internal sealed partial class RuntimePreviewWindow : Window
     /// </summary>
     private void OnCanvasPointerReleased(object? sender, PointerReleasedEventArgs e)
     {
+        if(_trialDrag?.Pointer==e.Pointer&&!e.GetCurrentPoint(_canvas).Properties.IsLeftButtonPressed)
+        {FinishTrialDrag(e.GetPosition(_canvas));e.Handled=true;return;}
         if (!_isPanning) return;
         _isPanning = false;
         e.Pointer.Capture(null);
@@ -898,6 +914,7 @@ internal sealed partial class RuntimePreviewWindow : Window
     /// </summary>
     protected override void OnClosed(EventArgs e)
     {
+        CancelTrialDrag();
         ClearWorldVisuals();
         DisposeLightBitmap();
         _spriteTints.Dispose();
