@@ -764,6 +764,18 @@ public partial class MainWindow
                 info.Status!=TileNavigationStatus.Found||buffer.Any(c=>c!=sentinel))throw new Exception("Live tile route buffer contract");
             if(!view.TryFindTilePath2D(query,buffer,out info)||info.CellSize!=32||!buffer.AsSpan(0,5).SequenceEqual(expected)||buffer[5]!=sentinel)
                 throw new Exception("Live tile route through layer 2 gap");
+            if(!TileRouteCursor2D.TryCreate(buffer.AsSpan(0,info.RequiredCount),info,out var cursor)||cursor is null)
+                throw new Exception("Live route cursor creation");
+            for(int i=0;i<30&&!cursor.IsComplete;i++)
+            {
+                var current=probe.Entity.Get<Transform2D>();
+                if(!cursor.TryPlanStep(current,11,out var next,out _)||!probe.Entity.TrySet(next)||
+                    map.IsSolidCell((int)Math.Floor(next.X/map.CellSize+.5),(int)Math.Floor(next.Y/map.CellSize+.5)))
+                    throw new Exception("Live cursor moved into blocked tile or failed to write free transform");
+            }
+            var reached=probe.Entity.Get<Transform2D>();
+            if(!cursor.IsComplete||reached.X!=32||reached.Y!=0)throw new Exception("Live cursor never reached goal");
+
             if(!view.TryFindTilePath2D(query with{Goal=new(0,0)},Span<TileNavigationCell>.Empty,out info)||info.Status!=TileNavigationStatus.BlockedGoal||
                 !view.TryFindTilePath2D(query with{Goal=new(3,0)},Span<TileNavigationCell>.Empty,out info)||info.Status!=TileNavigationStatus.OutsideBounds)
                 throw new Exception("Live tile miss status");
@@ -948,8 +960,18 @@ public partial class MainWindow
         var copy=await _projectService.DuplicateSceneAsync(project,Path.GetFileName(scene.SceneFilePath),"Копия лабиринта");
         if(copy.SceneId==scene.SceneId||!SceneTileMap.Read(copy).Cells.SequenceEqual(map.Cells))
             throw new Exception("Tile maze copied scene");
+        var graph=await ProjectService.LoadSceneGraphAsync(project,scene)??throw new Exception("Maze navigation graph");
+        var lengthId=graph.Document.Variables.Single(v=>v.Name==EditorLocalization.Get("TileMazeRouteLength")).Id;
+        var reachableId=graph.Document.Variables.Single(v=>v.Name==EditorLocalization.Get("TileMazeReachable")).Id;
+        var copiedGraph=await ProjectService.LoadSceneGraphAsync(project,copy)??throw new Exception("Maze graph copy");
+        var copiedLength=copiedGraph.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.ReadTileRouteLength2D);
+        if(SceneGraphDraft.ReadId(copiedLength,"entity_id")!=ScenePlayer.Read(copy).Id||SceneGraphDraft.ReadId(copiedLength,"variable_id")!=lengthId)
+            throw new Exception("Maze navigation remapping");
         using var world=EngineRuntimeService.StartScene(directory,scene.Entities,robot,player.Speed,
-            SceneMovementKeys.Read(scene),hud:SceneHud.Read(scene),tileMap:map);
+            SceneMovementKeys.Read(scene),graph:graph.Compiled,hud:SceneHud.Read(scene),tileMap:map);
+        int Counter(Guid id)=>world.InspectLogic()!.Variables.Single(v=>v.Id==id).Value;
+        if(Counter(lengthId)!=16||Counter(reachableId)!=1||SceneHud.Read(scene)?.Texts.Count(t=>t.Binding?.Source==ProjectForge.GameUI.HudValueSource.GraphInt)!=2)
+            throw new Exception("Maze initial navigation HUD");
         world.SetPaused(true);
         var preview=new RuntimePreviewWindow(directory,world,SceneCamera.Read(scene));
         preview.Show();
@@ -977,6 +999,7 @@ public partial class MainWindow
             }
             Walk(3,100);
             var blocked=world.CaptureSnapshot().Single(e=>e.Id==robot.Id).Transform;
+            if(Counter(lengthId)>=16||Counter(lengthId)<0||Counter(reachableId)!=1)throw new Exception("Maze live navigation HUD");
             if(blocked.PositionX < -40||blocked.PositionX > -34||world.GameWon)
                 throw new Exception("Maze central wall did not block");
             Walk(2,32);Walk(3,106);Walk(0,32);
