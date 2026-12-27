@@ -1,5 +1,6 @@
 using System.Globalization;
 using Avalonia.Interactivity;
+using ProjectForge.GameSdk;
 
 namespace ProjectForge.Editor;
 
@@ -65,6 +66,35 @@ public partial class MainWindow
     /// <summary>Accepts a single localized decimal separator and rejects non-finite fields.</summary>
     private static bool TryDecorNumber(string? text, out double value) =>
         double.TryParse(text?.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out value) && double.IsFinite(value);
+
+    /// <summary>Choose a visual goal into the draft inspector only; explicit Apply remains the one scene edit.</summary>
+    private async void OnDecorTileRoutePickClick(object? sender,RoutedEventArgs args)
+    {
+        if(_currentScene is not { } scene||_currentProject is not { } project||_dragEntityId.HasValue||
+            _switching||_saving||_confirming||DecorMode.SelectedIndex!=6||ProtectedSelection())return;
+        var entity=scene.Entities.SingleOrDefault(e=>e.Id==_selectedEntityId);
+        if(entity is null||SceneBox2D.Read(entity) is not null||ScenePlayer.Read(scene).Id==entity.Id)return;
+        if(!int.TryParse(DecorTileRoutePadding.Text,NumberStyles.Integer,CultureInfo.CurrentCulture,out int padding)||padding is <0 or >16)
+        {SetStatus(EditorLocalization.Get("DecorInvalid"));return;}
+        var map=SceneTileMap.Read(scene);
+        var pose=ForgeSceneTransform2D.Read(entity);
+        int x,y;
+        if(!int.TryParse(DecorTileRouteX.Text,NumberStyles.Integer,CultureInfo.CurrentCulture,out x)||
+            !int.TryParse(DecorTileRouteY.Text,NumberStyles.Integer,CultureInfo.CurrentCulture,out y))
+        {x=int.MaxValue;y=int.MaxValue;}
+        try
+        {
+            var dialog=new TileRoutePickerWindow(map,Path.GetDirectoryName(project.ProjectFilePath)!,pose,new(x,y),padding);
+            var chosen=await dialog.ShowDialog<TileNavigationCell?>(this);
+            if(chosen is not { } goal||!ReferenceEquals(scene,_currentScene)||!ReferenceEquals(project,_currentProject)||
+                _selectedEntityId!=entity.Id||DecorMode.SelectedIndex!=6||_switching||_saving||_confirming||ProtectedSelection())return;
+            DecorTileRouteX.Text=goal.X.ToString(CultureInfo.CurrentCulture);
+            DecorTileRouteY.Text=goal.Y.ToString(CultureInfo.CurrentCulture);
+            SetStatus(EditorLocalization.Get("RoutePickDraft"));
+        }
+        catch(Exception error)when(error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
+        {SetStatus(error.Message);}
+    }
 
     /// <summary>Writes or removes the selected component as one undoable edit.</summary>
     private void OnDecorBehaviourClick(object? sender, RoutedEventArgs args)

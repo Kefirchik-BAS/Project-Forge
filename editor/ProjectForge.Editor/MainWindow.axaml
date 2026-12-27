@@ -539,6 +539,7 @@
                 <TextBox x:Name="DecorTileRouteX" Text="0" PlaceholderText="X" MaxLength="8"/>
                 <TextBox x:Name="DecorTileRouteY" Grid.Column="1" Text="0" PlaceholderText="Y" MaxLength="8"/>
               </Grid>
+              <Button x:Name="DecorTileRoutePick" Content="{DynamicResource RoutePickOpen}" Click="OnDecorTileRoutePickClick" HorizontalAlignment="Stretch"/>
               <TextBlock Text="{DynamicResource DecorTileRoutePaddingLabel}" FontSize="11" TextWrapping="Wrap"/>
               <TextBox x:Name="DecorTileRoutePadding" Text="8" MaxLength="2"/>
               <CheckBox x:Name="DecorTileRouteRoundTrip" Content="{DynamicResource DecorTileRouteRoundTripLabel}"/>
