@@ -21,7 +21,7 @@ internal sealed class AssetAuditWindow : Window
         : this(entries,audio?AssetAuditKind.Audio:AssetAuditKind.Sprite) { }
 
     /// <summary>Use the shared report UI for sprite, audio, mesh and material inventory snapshots.</summary>
-    public AssetAuditWindow(AssetAuditEntry[] entries, AssetAuditKind kind)
+    public AssetAuditWindow(AssetAuditEntry[] entries, AssetAuditKind kind, string? initialSearch = null)
     {
         _entries = entries;
         Title = EditorLocalization.Get(kind switch { AssetAuditKind.Audio=>"AudioAudit",AssetAuditKind.Mesh=>"MeshAudit",AssetAuditKind.Material=>"MaterialAudit",_=>"SpriteAudit" });
@@ -31,6 +31,7 @@ internal sealed class AssetAuditWindow : Window
             EditorLocalization.Get("SpriteAuditUnlinked"), EditorLocalization.Get("SpriteAuditUsed") };
         _filter.SelectedIndex = 0;
         _search.PlaceholderText = EditorLocalization.Get(kind == AssetAuditKind.Material ? "MaterialAuditSearch" : "SpriteAuditSearch");
+        _search.Text = initialSearch ?? "";
         var header = new WrapPanel { Children = { _filter, _search, _count } };
         var body = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 10 };
         body.Children.Add(_list);
