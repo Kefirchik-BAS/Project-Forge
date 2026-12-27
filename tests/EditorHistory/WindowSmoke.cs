@@ -5647,6 +5647,17 @@ public partial class MainWindow
             Find<TextBox>("GraphParameterDefaultInput0").Text="4";
             Find<Button>("GraphParameterApplyInput0").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
             if(Find<TextBox>("GraphParameterNameInput0").Text!="Число")throw new Exception("Parameter name editor");
+            Find<TextBox>("FindGraphNodeText").Text=add.ToString("D");await Task.Delay(70);
+            Action("GraphFindGo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
+            if(Find<TextBlock>("GraphFunctionOwner").Text!=EditorLocalization.Format("GraphFunctionOwner",function.Name))
+                throw new Exception("Body node owner not shown");
+            var entryCard=dialog.GetVisualDescendants().OfType<Border>().Single(c=>c.Tag is Guid tag&&tag==entry);
+            var startCard=dialog.GetVisualDescendants().OfType<Border>().Single(c=>c.Tag is Guid tag&&tag==start);
+            if(entryCard.BorderBrush is not Avalonia.Media.ISolidColorBrush scopeBrush||scopeBrush.Color!=Avalonia.Media.Colors.MediumPurple||
+                startCard.BorderBrush is not Avalonia.Media.ISolidColorBrush eventBrush||eventBrush.Color!=Avalonia.Media.Colors.SlateGray)
+                throw new Exception("Structural body highlight included unrelated event or missed entry");
+            Find<Button>("GraphFunctionGoOwner").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(70);
+            if(Find<TextBox>("GraphFunctionName").Text!=function.Name)throw new Exception("Go to owning function");
             Find<TextBox>("FindGraphNodeText").Text=call.ToString("D");await Task.Delay(70);
             Action("GraphFindGo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
             var choice=Find<ComboBox>("GraphCallInput0");
@@ -5702,6 +5713,16 @@ public partial class MainWindow
         source.Connect(externalEntry,"out",externalAdd);source.Connect(externalAdd,"out",externalExit);
         source.SetProperties(externalAdd,"",global,1);
         source.Compile();
+        var undocumented=source.Document;
+        source.SetFunctionDescription(f.Id,"  Уникальная формула для проверки поиска  ");
+        var documented=source.Document;
+        if(source.LocalFunctions().Single(x=>x.Id==f.Id).Description!="Уникальная формула для проверки поиска")
+            throw new Exception("Function description not normalized");
+        source.Undo(false);if(!ReferenceEquals(source.Document,undocumented))throw new Exception("Function description undo");
+        source.Undo(true);if(!ReferenceEquals(source.Document,documented))throw new Exception("Function description redo");
+        try{source.SetFunctionDescription(f.Id,new string('x',513));throw new Exception("Oversized description accepted");}
+        catch(InvalidOperationException){}
+        if(!ReferenceEquals(source.Document,documented))throw new Exception("Invalid description modified source");
         var package=GraphFunctionPackage.Capture(source.Document,f.Id);
         if(package.Functions.Length!=2||package.Nodes.Length!=7||package.Notes[gAdd]!="Сохранить пояснение")
             throw new Exception("Portable closure dependencies or notes");
@@ -5758,6 +5779,15 @@ public partial class MainWindow
             for(int i=0;i<80&&Find<ComboBox>(library,"GraphFunctionLibraryPicker").Items.Count==0;i++)await Task.Delay(30);
             var options=Find<ComboBox>(library,"GraphFunctionLibraryPicker");
             if(options.Items.Count!=3)throw new Exception("Saved scene function catalog");
+            var search=Find<TextBox>(library,"GraphFunctionLibrarySearch");
+            search.Text="НЕСУЩЕСТВУЮЩАЯ ФУНКЦИЯ";
+            if(options.Items.Count!=0||Find<Button>(library,"GraphFunctionLibraryImport").IsEnabled||Find<Button>(library,"GraphFunctionLibraryTest").IsEnabled)
+                throw new Exception("Empty search retained selection or action");
+            search.Text="УНИКАЛЬНАЯ ФОРМУЛА";
+            if(options.Items.Count!=1||options.SelectedItem?.ToString()!=f.Name||!(Find<TextBlock>(library,"GraphFunctionLibraryInfo").Text??"").Contains("Уникальная формула"))
+                throw new Exception("Description search or preview");
+            search.Text=f.Id.ToString("D");if(options.Items.Count!=1)throw new Exception("Function UUID search");
+            search.Text="";if(options.Items.Count!=3||options.SelectedItem?.ToString()!=f.Name)throw new Exception("Search clear lost selection");
             options.SelectedIndex=2;await Task.Delay(60);
             if(Find<Button>(library,"GraphFunctionLibraryImport").IsEnabled||Find<Button>(library,"GraphFunctionLibraryTest").IsEnabled)
                 throw new Exception("External dependency offered for import or isolated execution");
@@ -5781,6 +5811,11 @@ public partial class MainWindow
             finally{tester.Close();}
             Find<Button>(library,"GraphFunctionLibraryImport").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(150);
             if(library.IsVisible||Find<TextBox>(dialog,"GraphFunctionName").Text!=f.Name)throw new Exception("Library imported entry selection");
+            var description=Find<TextBox>(dialog,"GraphFunctionDescription");
+            if(description.Text!="Уникальная формула для проверки поиска")throw new Exception("Imported description lost");
+            description.Text="Независимое описание копии";
+            Find<Button>(dialog,"GraphFunctionDescriptionApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(60);
+            if(Find<TextBox>(dialog,"GraphFunctionDescription").Text!="Независимое описание копии")throw new Exception("Description editor apply");
             dialog.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==EditorLocalization.Get("SaveNow"))
                 .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if(await Task.WhenAny(opened,Task.Delay(5000))!=opened||!await opened)throw new Exception("Library graph save");
@@ -5791,7 +5826,9 @@ public partial class MainWindow
             if(dialog.IsVisible)dialog.Close(false);await opened;
         }
         var importedAsset=await ProjectService.LoadSceneGraphAsync(project,targetScene)??throw new Exception("Library graph load");
-        if(importedAsset.Digest==targetSaved.Digest||new SceneGraphDraft(importedAsset.Document,[]).LocalFunctions().Length!=3||
+        var importedFunctions=new SceneGraphDraft(importedAsset.Document,[]).LocalFunctions();
+        if(importedAsset.Digest==targetSaved.Digest||importedFunctions.Length!=3||
+            importedFunctions.Single(x=>x.Name==f.Name).Description!="Независимое описание копии"||
             (await ProjectService.ReadSceneGraphSourceAsync(project,sourceScene))?.Digest!=saved.Digest)
             throw new Exception("Library save altered source graph or did not persist target");
     }
