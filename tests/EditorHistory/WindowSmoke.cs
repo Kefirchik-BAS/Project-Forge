@@ -1774,6 +1774,93 @@ public partial class MainWindow
         dialog.Close();
     }
 
+    /// <summary>Cross-family dependencies search both resource identity and authored references without saving or deleting.</summary>
+    private async Task VerifyDependencySearchAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateFromTemplateAsync(root.FullName,"Dependency search",Path.GetFullPath("samples/2D-Demo"));
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        var material=new ForgeMaterial{Id=Guid.NewGuid(),Name="Дерево зависимости",Sound=new("Assets/Audio/dependency-missing.wav",50)};
+        var unused=new ForgeMaterial{Id=Guid.NewGuid(),Name="Без ссылок"};
+        project=project with{Materials=[material,unused]};await _projectService.SaveAsync(project);
+        string unusedSprite=Path.Combine(directory,"Assets/Sprites/dependency-unused.png");
+        File.Copy(Path.Combine(directory,"Assets/Sprites/crystal.png"),unusedSprite);
+        var actor=SceneMaterials.Assign(ForgeSceneSprite2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Цель поиска"}, "Assets/Sprites/dependency-missing.png"),material);
+        var active=scene with{Entities=scene.Entities.Append(actor).ToArray()};
+        var before=Directory.GetFiles(directory,"*",SearchOption.AllDirectories).ToDictionary(path=>path,File.ReadAllBytes);
+        var snapshot=await _projectService.InspectDependenciesAsync(project,active);
+        if(snapshot.Issues.Length!=0)throw new Exception("Dependency search unexpected incomplete result: "+string.Join(";",snapshot.Issues));
+        DependencyResourceRow[] Search(string query,DependencyResourceKind? kind=null,AssetAuditStatus? status=null)=>
+            ProjectDependencySearch.Filter(snapshot.Rows,kind,status,query);
+        if(Search(actor.Id.ToString("D")).Select(x=>x.Kind).ToHashSet().SetEquals([DependencyResourceKind.Sprite,DependencyResourceKind.Material])!=true||
+            Search("ДЕРЕВО "+material.Id.ToString("D")).Select(x=>x.Kind).ToHashSet().SetEquals([DependencyResourceKind.Material,DependencyResourceKind.Audio])!=true||
+            Search("dependency-missing",null,AssetAuditStatus.MissingOrUnsafe).Length!=2||
+            Search("dependency-unused",DependencyResourceKind.Sprite,AssetAuditStatus.NoKnownReferences).Length!=1||
+            Search(unused.Id.ToString("D"),DependencyResourceKind.Material,AssetAuditStatus.NoKnownReferences).Length!=1)
+            throw new Exception("Dependency search family, UUID, reference, status or unsaved scene classification");
+        if(before.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key)))||!File.Exists(unusedSprite))throw new Exception("Dependency audit changed files");
+        await ShowProjectAsync(project);
+        _currentScene=active;ResetHistory();RefreshHierarchy(actor.Id);
+        var reportTask=ShowDependencySearchAsync();DependencySearchWindow? window=null;
+        for(int i=0;i<150&&window is null;i++){await Task.Delay(20);window=OwnedWindows.OfType<DependencySearchWindow>().FirstOrDefault(w=>w.IsVisible);}
+        if(window is null)throw new Exception("Dependency menu did not create its report");
+        try
+        {
+            T Find<T>(string name) where T:Control=>window.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+            var search=Find<TextBox>("DependencySearchText");var list=Find<ListBox>("DependencyRows");
+            search.Text=actor.Id.ToString("D");await Task.Delay(60);
+            if(list.Items.Count!=2||Find<TextBox>("DependencyDetail").Text?.Contains(actor.Name)!=true)throw new Exception("Dependency authoring UUID report");
+            Find<ComboBox>("DependencyKind").SelectedIndex=3;await Task.Delay(60);
+            if(list.Items.Count!=1||Find<TextBox>("DependencyDetail").Text?.Contains(material.Id.ToString("D"))!=true)
+                throw new Exception("Dependency family filter");
+            Find<ComboBox>("DependencyKind").SelectedIndex=0;
+            search.Text="dependency-missing";Find<ComboBox>("DependencyStatus").SelectedIndex=3;
+            await Task.Delay(100);
+            if(list.Items.Count!=2)throw new Exception("Dependency missing resources report");
+            CaptureTestWindow(window,"dependency-search");
+        }finally{window.Close();await reportTask;}
+        if(!ReferenceEquals(active,_currentScene)||_history.CanUndo||before.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key))))
+            throw new Exception("Dependency report changed authoring state or disk");
+        var largeRows=Enumerable.Range(0,ProjectDependencySearch.MaxDisplayedRows+1).Select(index=>new DependencyResourceRow(DependencyResourceKind.Sprite,
+            new AssetAuditEntry("Assets/Sprites/fixture-"+index+".png",AssetAuditStatus.Used,
+                index==ProjectDependencySearch.MaxDisplayedRows?Enumerable.Range(0,ProjectDependencySearch.MaxDisplayedReferences+1)
+                    .Select(n=>n==ProjectDependencySearch.MaxDisplayedReferences?"late-reference-uuid":"Known "+n).ToArray():[]))).ToArray();
+        var large=new DependencySearchWindow(new(largeRows,[]));large.Show(this);
+        try
+        {
+            await Task.Delay(60);
+            var results=large.GetVisualDescendants().OfType<ListBox>().Single(x=>x.Name=="DependencyRows");
+            var query=large.GetVisualDescendants().OfType<TextBox>().Single(x=>x.Name=="DependencySearchText");
+            var detail=large.GetVisualDescendants().OfType<TextBox>().Single(x=>x.Name=="DependencyDetail");
+            if(results.Items.Count!=ProjectDependencySearch.MaxDisplayedRows)throw new Exception("Dependency UI result bound");
+            query.Text="late-reference-uuid";await Task.Delay(60);
+            if(results.Items.Count!=1||detail.Text?.Contains("late-reference-uuid")!=true||
+                !detail.Text.Contains(EditorLocalization.Format("DependencyReferenceLimit",ProjectDependencySearch.MaxDisplayedReferences)))
+                throw new Exception("Dependency search did not surface a reference beyond initial bounds");
+        }finally{large.Close();}
+        // Break only the sprite audit's auxiliary catalog. The two valid audit families must remain available.
+        var brushPath=Path.Combine(directory,TileBrushStore.RelativePath);
+        var prior=File.Exists(brushPath)?File.ReadAllBytes(brushPath):null;
+        Directory.CreateDirectory(Path.GetDirectoryName(brushPath)!);
+        File.WriteAllText(brushPath,"not-json");
+        try
+        {
+            var partial=await _projectService.InspectDependenciesAsync(project,active);
+            if(partial.Issues.Length!=1||partial.Issues[0].Kind!=DependencyResourceKind.Sprite||
+                partial.Rows.Any(row=>row.Kind==DependencyResourceKind.Sprite)||
+                !partial.Rows.Any(row=>row.Kind==DependencyResourceKind.Audio)||!partial.Rows.Any(row=>row.Kind==DependencyResourceKind.Material))
+                throw new Exception("Partial dependency audit incorrectly hid successful families");
+            var partialWindow=new DependencySearchWindow(partial);partialWindow.Show(this);
+            try
+            {
+                await Task.Delay(100);
+                if(!partialWindow.GetVisualDescendants().OfType<TextBlock>().Single(t=>t.Name=="DependencyIssues").IsVisible)
+                    throw new Exception("Incomplete dependency report warning hidden");
+            }finally{partialWindow.Close();}
+            if(File.ReadAllText(brushPath)!="not-json")throw new Exception("Dependency report repaired an invalid file without permission");
+        }finally{if(prior is null)File.Delete(brushPath);else File.WriteAllBytes(brushPath,prior);}
+    }
+
     /// <summary>Material usage includes saved/unsaved scenes, archived objects, all branch members and exact prefab revisions without mutation.</summary>
     private async Task VerifyMaterialAuditAsync(DirectoryInfo root)
     {
@@ -8419,6 +8506,7 @@ public partial class MainWindow
         await VerifyDecorExampleAsync(root);
         await VerifySpriteAuditAsync(root);
         await VerifyMaterialAuditAsync(root);
+        await VerifyDependencySearchAsync(root);
         await VerifyMaterialPrefabAsync(root);
         await VerifyMaterialLibrarySearchCopyAsync();
         await VerifyMaterialPhysicsAsync(root);
