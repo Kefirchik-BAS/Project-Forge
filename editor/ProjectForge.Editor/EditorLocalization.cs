@@ -267,6 +267,8 @@ internal static class EditorLocalization
             ["GraphSessionHelp"] = ("Одинаковое имя связывает числа разных сцен. Сохраняется в игровом сеансе, не на диске.", "Matching names share numbers across scenes. Kept in the game session, not on disk."),
             ["GraphSessionInvalid"] = ("Имя: 1–48 букв, цифр, _, -, . и существующая Int32-переменная.", "Use 1–48 letters, digits, _, -, . and an existing Int32 variable."),
             ["GraphSetHudText"] = ("Изменить текст HUD", "Set HUD text"),
+            ["GraphSetHudButtonText"] = ("Изменить надпись кнопки HUD", "Set HUD button caption"),
+            ["GraphHudButtonTextTargetInvalid"] = ("Выберите кнопку HUD и непустую строку до 300 символов.", "Choose a HUD button and a nonblank caption up to 300 characters."),
             ["GraphHudTextDefault"] = ("Новый текст", "New text"),
             ["GraphHudTextTargetInvalid"] = ("Выберите текст HUD без привязки и непустую строку до 300 символов.", "Choose an unbound HUD text and a nonblank caption up to 300 characters."),
             ["GraphSetHudVisible"] = ("Видимость элемента HUD", "HUD element visibility"),
