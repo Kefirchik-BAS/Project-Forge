@@ -3,9 +3,9 @@ namespace ProjectForge.Editor;
 public sealed partial class ProjectService
 {
     /// <summary>Creates a separate editable project from a bundled example, without changing the source project.</summary>
-    internal async Task<ForgeProjectManifest> CreateFromTemplateAsync(string parentDirectory, string projectName, string templateRoot, bool cameraExample = false, bool decorExample = false, bool contactExample = false, bool rayExample = false, bool areaExample = false, bool jointExample = false, bool motionExample = false, bool graphDecorExample = false, bool tileMapExample = false, bool particleExample = false, bool gardenExample = false, bool nightGardenExample = false, bool animationLab = false)
+    internal async Task<ForgeProjectManifest> CreateFromTemplateAsync(string parentDirectory, string projectName, string templateRoot, bool cameraExample = false, bool decorExample = false, bool contactExample = false, bool rayExample = false, bool areaExample = false, bool jointExample = false, bool motionExample = false, bool graphDecorExample = false, bool tileMapExample = false, bool particleExample = false, bool gardenExample = false, bool nightGardenExample = false, bool animationLab = false, bool routeLab = false)
     {
-        if ((cameraExample ? 1 : 0) + (decorExample ? 1 : 0) + (contactExample ? 1 : 0) + (rayExample ? 1 : 0) + (areaExample ? 1 : 0) + (jointExample ? 1 : 0) + (motionExample ? 1 : 0) + (graphDecorExample ? 1 : 0) + (tileMapExample ? 1 : 0) + (particleExample ? 1 : 0) + (gardenExample ? 1 : 0) + (nightGardenExample ? 1 : 0) + (animationLab ? 1 : 0) > 1) throw new ArgumentException("Choose only one example.");
+        if ((cameraExample ? 1 : 0) + (decorExample ? 1 : 0) + (contactExample ? 1 : 0) + (rayExample ? 1 : 0) + (areaExample ? 1 : 0) + (jointExample ? 1 : 0) + (motionExample ? 1 : 0) + (graphDecorExample ? 1 : 0) + (tileMapExample ? 1 : 0) + (particleExample ? 1 : 0) + (gardenExample ? 1 : 0) + (nightGardenExample ? 1 : 0) + (animationLab ? 1 : 0) + (routeLab ? 1 : 0) > 1) throw new ArgumentException("Choose only one example.");
         ValidateProjectName(projectName);
         if (projectName.EndsWith(".", StringComparison.Ordinal) || IsReservedWindowsName(projectName))
             throw new ArgumentException("Choose a non-reserved project name.", nameof(projectName));
@@ -91,7 +91,7 @@ public sealed partial class ProjectService
             if (jointExample) await BuildJointExampleAsync(copied);
             if (motionExample) await BuildMotionExampleAsync(copied);
             if (graphDecorExample) await BuildGraphDecorExampleAsync(copied);
-            if (tileMapExample) await BuildTileMapExampleAsync(copied);
+            if (tileMapExample || routeLab) await BuildTileMapExampleAsync(copied,routeLab);
             if (particleExample) await BuildParticleExampleAsync(copied);
             if (gardenExample) await BuildGardenExampleAsync(copied);
             if (nightGardenExample) await BuildNightGardenExampleAsync(copied);

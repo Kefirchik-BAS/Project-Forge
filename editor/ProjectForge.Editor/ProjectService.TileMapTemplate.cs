@@ -6,8 +6,8 @@ namespace ProjectForge.Editor;
 
 public sealed partial class ProjectService
 {
-    /// <summary>Create an editable maze with a four scene-local visual tile layers and only two authored entities.</summary>
-    private async Task BuildTileMapExampleAsync(ForgeProjectManifest project)
+    /// <summary>Create an editable maze with four visual tile layers, optionally demonstrating autonomous collider-free route travel.</summary>
+    private async Task BuildTileMapExampleAsync(ForgeProjectManifest project,bool routeLab=false)
     {
         var scene=await LoadMainSceneAsync(project);
         var originalRobot=scene.Entities.Single(e=>e.Id==ScenePlayer.Read(scene).Id);
@@ -39,8 +39,22 @@ public sealed partial class ProjectService
             new ForgeSceneEntity {Id=Guid.NewGuid(),Name=EditorLocalization.Get("TileMazeGoal"),Enabled=true},
             new ForgeTransform2D(288,0,0,.8,.8)),"Assets/Sprites/beacon.png"),
             new SceneBox2D(40,40,IsTrigger:true,TriggerAction:3));
+        ForgeSceneEntity? courier=null;
+        ForgeSceneEntity[] entities=[robot,exit];
+        if(routeLab)
+        {
+            courier=new SceneDecorBehaviour("tile_route",240,0,6,2,2,true).Write(
+                new SceneSpritePresentation(100,100,100,TintRgb:0x7DF2E6).Write(ForgeSceneSprite2D.Write(
+                    ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=EditorLocalization.Get("RouteLabCourier"),Enabled=true},
+                        new ForgeTransform2D(-288,96,0,.62,.62)),"Assets/Sprites/robot-01.png")));
+            var destination=new SceneSpritePresentation(100,100,100,TintRgb:0xFFE090).Write(ForgeSceneSprite2D.Write(
+                ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=EditorLocalization.Get("RouteLabDestination"),Enabled=true},
+                    new ForgeTransform2D(288,96,0,.45,.45)),"Assets/Sprites/beacon.png"));
+            entities=[robot,exit,courier,destination];
+        }
+        string sceneName=EditorLocalization.Get(routeLab?"RouteLabName":"TileMazeName");
         scene=new SceneTileMap(48,cells).Write(new ScenePlayer(robot.Id,180).Write(
-            new SceneCamera(null,.85).Write(scene with { Name=EditorLocalization.Get("TileMazeName"),Entities=[robot,exit] })));
+            new SceneCamera(null,.85).Write(scene with { Name=sceneName,Entities=entities })));
         scene=SceneMovementKeys.Write(scene,"WASD");
         // A visible, editable navigation example: route length and reachability follow the player, never move it.
         var draft=SceneGraphDraft.Create(scene.Name,[],sceneEntities:GraphEntities(scene));
@@ -63,7 +77,7 @@ public sealed partial class ProjectService
         draft.Connect(route,"true",yes);draft.Connect(route,"false",no);
         draft.Connect(yes,"out",end);draft.Connect(no,"out",end);draft.Move(end,980,150);
         scene=SceneHud.Write(scene,new HudDocument { Version=1, Texts=[
-            new HudText {Id=Guid.NewGuid(),Text=EditorLocalization.Get("TileMazeName"),Anchor=HudAnchor.TopLeft,
+            new HudText {Id=Guid.NewGuid(),Text=sceneName,Anchor=HudAnchor.TopLeft,
                 OffsetX=14,OffsetY=10,Width=420,Height=38,FontSize=22,Color="#E4F6F5"},
             new HudText {Id=Guid.NewGuid(),Text=EditorLocalization.Get("TileMazeRouteLengthHud"),Anchor=HudAnchor.TopLeft,
                 OffsetX=14,OffsetY=48,Width=420,Height=28,FontSize=18,Color="#85F4DB",
@@ -71,12 +85,13 @@ public sealed partial class ProjectService
             new HudText {Id=Guid.NewGuid(),Text=EditorLocalization.Get("TileMazeReachableHud"),Anchor=HudAnchor.TopLeft,
                 OffsetX=14,OffsetY=77,Width=420,Height=28,FontSize=18,Color="#85F4DB",
                 Binding=new HudBinding{Source=HudValueSource.GraphInt,VariableId=reachableVariable}},
-            new HudText {Id=Guid.NewGuid(),Text=EditorLocalization.Get("TileMazeHint"),Anchor=HudAnchor.BottomLeft,
+            new HudText {Id=Guid.NewGuid(),Text=EditorLocalization.Get(routeLab?"RouteLabHint":"TileMazeHint"),Anchor=HudAnchor.BottomLeft,
                 OffsetX=14,OffsetY=10,Width=880,Height=40,FontSize=17,Color="#E4F6F5"}
         ]});
         await SaveSceneAsync(project,scene);
         await SaveSceneGraphAsync(project,scene,draft.Document,null);
-        await File.WriteAllTextAsync(Path.Combine(directory,"README.md"),"# "+scene.Name+"\n\n"+EditorLocalization.Get("TileMazeInstructions")+"\n");
+        if(courier is not null)await CreatePrefabAsync(project,"RouteCourier",courier);
+        await File.WriteAllTextAsync(Path.Combine(directory,"README.md"),"# "+scene.Name+"\n\n"+EditorLocalization.Get(routeLab?"RouteLabInstructions":"TileMazeInstructions")+"\n");
     }
 
     /// <summary>One original 3×2 atlas, generated directly in the new project without intermediate PNGs.</summary>
