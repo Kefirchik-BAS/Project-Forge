@@ -103,6 +103,21 @@ class SemanticValidationTests(unittest.TestCase):
         self.assertIn("SEM-GRAPH-002", rule_ids)
         self.assertEqual(3, len(diagnostics))
 
+    def test_graph_function_call_references(self) -> None:
+        """Resolve local function calls, rejecting absent or non-string targets."""
+        graph = {
+            "functions": [{"id": "function", "entry_node_id": "entry"}],
+            "nodes": [
+                {"id": "entry", "node_type_id": "forge.function.entry"},
+                {"id": "call", "node_type_id": "forge.function.call",
+                 "properties": {"function_id": "function"}},
+            ],
+        }
+        self.assertEqual([], validate_graph(graph))
+        for target in ("missing", None, [], 42):
+            graph["nodes"][1]["properties"]["function_id"] = target
+            self.assertEqual("SEM-GRAPH-003", validate_graph(graph)[0]["rule_id"])
+
     def test_module_registry_semantic_invariants(self) -> None:
         """Detect duplicate IDs, missing/name-based dependencies, role mismatch, unsafe paths and cycles."""
         with tempfile.TemporaryDirectory() as temporary_directory:
