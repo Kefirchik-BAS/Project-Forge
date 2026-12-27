@@ -218,7 +218,11 @@ public sealed record BehaviourDiagnostic(Guid CorrelationId, Guid BindingId, Ent
 
 /// <summary>Read-only copy of one binding for editor diagnostics; no entity handle escapes the dispatcher.</summary>
 public sealed record BehaviourBindingSnapshot(Guid BindingId, EntityId Entity, string Type,
-    bool Enabled, bool Started, bool Faulted);
+    bool Enabled, bool Started, bool Faulted)
+{
+    /// <summary>Present only for a trusted built-in tile route; existing lifecycle fields retain their contract.</summary>
+    public TileRouteTravelSnapshot? Route {get;init;}
+}
 
 /// <summary>
 /// Simulation-thread lifecycle dispatcher. Accepts already-created trusted behaviours only;
@@ -641,7 +645,8 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
     {
         VerifyAccess();
         return _entries.Select(entry => new BehaviourBindingSnapshot(entry.Id, entry.Behaviour.Entity.Id,
-            entry.Behaviour.GetType().Name, entry.Enabled, entry.Started, entry.Faulted)).ToArray();
+            entry.Behaviour.GetType().Name, entry.Enabled, entry.Started, entry.Faulted)
+            {Route=(entry.Behaviour as TileRouteDecoration)?.InspectTravel()}).ToArray();
     }
 
     IWorld IEntityLease.World => _worldView;
