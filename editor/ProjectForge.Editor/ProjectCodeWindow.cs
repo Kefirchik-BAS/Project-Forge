@@ -21,6 +21,26 @@ internal sealed partial class ProjectCodeWindow : Window
     private readonly TextBox _name = new() { PlaceholderText = EditorLocalization.Get("CodeFileName"), MaxLength = 64 };
     private string? _path, _original;
     private bool _loading;
+    private sealed record Buffer(string Original, string Text, int Caret);
+    private readonly Dictionary<string, Buffer> _drafts = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, int> _positions = new(StringComparer.Ordinal);
+
+    /// <summary>Keep the active filename distinct from the pending selection in the file list.</summary>
+    private void UpdateCaption()
+    {
+        Title = EditorLocalization.Get("CodeTitle") + (_path is null ? "" : " · " + Path.GetFileName(_path)) +
+            (_source.Text != _original && _path is not null ? " *" : "") +
+            (_drafts.Count == 0 ? "" : "  ·  " + EditorLocalization.Get("CodeBuffers") + " " + _drafts.Count);
+    }
+
+    /// <summary>Cycle through project scripts without executing or saving them.</summary>
+    private void Cycle(int direction)
+    {
+        if (_files.ItemCount == 0) return;
+        int index = _files.Items.OfType<string>().ToList().IndexOf(Path.GetFileName(_path) ?? "");
+        _files.SelectedIndex = index < 0 ? 0 : (index + direction + _files.ItemCount) % _files.ItemCount;
+        OpenSelected();
+    }
     private sealed record Declaration(string Name, int Offset, int Line)
     {
         public override string ToString() => Line + " · " + Name;
@@ -55,6 +75,7 @@ internal sealed partial class ProjectCodeWindow : Window
             b.Click += (_, _) => action(); return b;
         }
         bar.Children.Add(Button("CodeOpen", OpenSelected));
+        bar.Children.Add(Button("CodeNextFile", () => Cycle(1)));
         bar.Children.Add(Button("CodeNew", CreateFile));
         bar.Children.Add(Button("ButtonSave", Save));
         bar.Children.Add(Button("CodeDiscard", () =>
@@ -70,17 +91,33 @@ internal sealed partial class ProjectCodeWindow : Window
         Grid.SetRow(_outline, 1); nav.Children.Add(_outline); body.Children.Add(nav);
         Grid.SetColumn(_source, 1); body.Children.Add(_source); Grid.SetRow(body, 1); root.Children.Add(body);
         Grid.SetRow(_status, 2); root.Children.Add(_status); Content = root;
-        _source.TextChanged += (_, _) => { if (!_loading) { RefreshOutline(); _status.Text = EditorLocalization.Get("CodeDirty"); } };
+        _source.TextChanged += (_, _) => { if (!_loading) { RefreshOutline(); UpdateCaption(); if (_source.Text != _original) _status.Text = EditorLocalization.Get("CodeDirty"); } };
         _outline.SelectionChanged += (_, _) =>
         {
             if (_outline.SelectedItem is not Declaration d) return;
             _source.CaretIndex = Math.Min(d.Offset, _source.Text?.Length ?? 0); _source.Focus();
         };
         KeyDown += (_, e) => { if (e.Key == Key.S && e.KeyModifiers.HasFlag(KeyModifiers.Control)) { Save(); e.Handled = true; } };
+        AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (e.Key != Key.Tab || !e.KeyModifiers.HasFlag(KeyModifiers.Control)) return;
+            Cycle(e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? -1 : 1);
+            e.Handled = true;
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         Closing += (_, e) =>
         {
             if (_path is not null && _source.Text != _original)
             { e.Cancel = true; _status.Text = EditorLocalization.Get("CodeSaveBeforeClose"); }
+            else if (_drafts.Count > 0)
+            {
+                e.Cancel = true;
+                var file = Path.GetFileName(_drafts.Keys.First());
+                if (!_files.Items.OfType<string>().Contains(file))
+                    _files.ItemsSource = _files.Items.OfType<string>().Append(file).ToArray();
+                _files.SelectedItem = file;
+                OpenSelected();
+                _status.Text = EditorLocalization.Get("CodeSaveBeforeClose") + " · " + file;
+            }
         };
         RefreshFiles();
         if (selectedFile is not null && _files.Items.OfType<string>().Contains(selectedFile, StringComparer.Ordinal))
@@ -112,17 +149,40 @@ internal sealed partial class ProjectCodeWindow : Window
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _status.Text = e.Message; }
     }
 
-    /// <summary>Open a selected file only after the current buffer has been saved.</summary>
+    /// <summary>Stage up to 16 inactive drafts and retain their original contents for conflict detection.</summary>
     private void OpenSelected()
     {
-        if (_path is not null && _source.Text != _original) { _status.Text = EditorLocalization.Get("CodeSaveBeforeSwitch"); return; }
         if (_files.SelectedItem is not string name || !FileName().IsMatch(name)) return;
         try
         {
             string path = Path.Combine(_directory, name);
-            if (!SafePath(path) || new FileInfo(path).Length > 262144) throw new IOException(name);
-            _loading = true; _source.Text = _original = File.ReadAllText(path); _path = path;
-            RefreshOutline(); _status.Text = name;
+            if (_path == path && _source.Text != _original) return;
+            if (!_drafts.TryGetValue(path, out var next))
+            {
+                if (!SafePath(path) || new FileInfo(path).Length > 262144) throw new IOException(name);
+                var disk = File.ReadAllText(path);
+                next = new Buffer(disk, disk, _positions.GetValueOrDefault(path));
+            }
+            if (_path is { } current)
+            {
+                _positions[current] = _source.CaretIndex;
+                if (_source.Text != _original)
+                {
+                    if ((_drafts.Count >= 16 && !_drafts.ContainsKey(path)) ||
+                        Encoding.UTF8.GetByteCount(_source.Text ?? "") > 262144)
+                    { _status.Text = EditorLocalization.Get("CodeSaveBeforeSwitch"); return; }
+                    _drafts[current] = new Buffer(_original ?? "", _source.Text ?? "", _source.CaretIndex);
+                }
+            }
+            _drafts.Remove(path);
+            _loading = true;
+            _path = path; _original = next.Original;
+            _source.IsUndoEnabled = false;
+            _source.Text = next.Text;
+            _source.IsUndoEnabled = true;
+            _source.SelectionStart = _source.SelectionEnd = 0;
+            _source.CaretIndex = Math.Min(next.Caret, next.Text.Length);
+            RefreshOutline(); UpdateCaption(); _status.Text = name;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _status.Text = e.Message; }
         finally { _loading = false; }
@@ -160,7 +220,7 @@ internal sealed partial class ProjectCodeWindow : Window
             if (!SafePath(_path) || !File.Exists(_path) || File.ReadAllText(_path) != _original)
             { _status.Text = EditorLocalization.Get("CodeChanged"); return; }
             File.WriteAllText(temporary, text, new UTF8Encoding(false)); File.Move(temporary, _path, true);
-            _original = text; _status.Text = EditorLocalization.Get("CodeSaved");
+            _original = text; UpdateCaption(); _status.Text = EditorLocalization.Get("CodeSaved");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _status.Text = e.Message; }
         finally { File.Delete(temporary); }
