@@ -4889,6 +4889,108 @@ public partial class MainWindow
             throw new Exception("Animation lab modified the installed template");
     }
 
+    /// <summary>Tests the transition board as a private, undoable routing editor through the actual inspector.</summary>
+    private async Task VerifyAnimationTransitionBoardAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateFromTemplateAsync(root.FullName,"Animation transition board",Path.GetFullPath("samples/2D-Demo"));
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        const string first="Assets/Sprites/robot-01.png",second="Assets/Sprites/robot-02.png";
+        Guid a=Guid.NewGuid(),b=Guid.NewGuid(),c=Guid.NewGuid(),loop=Guid.NewGuid();
+        var mark=new AnimationFrameMarker(Guid.NewGuid(),"Peak");
+        var clip=new SceneSpriteAnimation([first,second],12,false,Holds:[2,1],Markers:[null,mark]);
+        var library=new SceneAnimationLibrary(a,[new(a,"A",clip,b),new(b,"B",clip with {Markers=null}),
+            new(c,"C",new([first],6,false),a),new(loop,"Loop",new([second],6,true),b)]);
+        var draft=new AnimationTransitionDraft(library);
+        if(draft.Changed||draft.CanUndo||!draft.SetNext(b,a)||!draft.CompletionCycles().SetEquals([a,b])||
+            draft.Library.Find(c)!.NextId!=a||!draft.SetMoving(b)||!draft.SetDefault(b)||draft.Library.MovingId is not null)
+            throw new Exception("Animation routing transitions or cycles");
+        draft.Move(false); if(draft.Library.MovingId!=b||draft.Library.DefaultId!=a) throw new Exception("Routing undo role");
+        draft.Move(true); if(draft.Library.DefaultId!=b||draft.Library.MovingId is not null) throw new Exception("Routing redo role");
+        foreach(var target in new[]{b,Guid.NewGuid()})
+        {
+            try { draft.SetNext(b,target); throw new Exception("Invalid routing target accepted"); }
+            catch(InvalidDataException) {}
+        }
+        try { draft.SetMoving(b); throw new Exception("Default clip accepted as movement"); }
+        catch(InvalidDataException) {}
+        var actor=library.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Routing actor"});
+        scene=scene with {Entities=[actor]};
+        await _projectService.SaveSceneAsync(project,scene);
+        await ShowProjectAsync(project);
+        RefreshHierarchy(actor.Id); ResetHistory(); RefreshHierarchy(actor.Id);
+        var baseline=_currentScene;
+        byte[] before=File.ReadAllBytes(scene.SceneFilePath);
+        T Find<T>(Window w,string name) where T:Control=>w.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        async Task<AnimationTransitionsWindow> Open()
+        {
+            if(!AnimationTransitionsBoard.IsEnabled) throw new Exception("Routing board unavailable");
+            AnimationTransitionsBoard.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            for(int i=0;i<100;i++)
+            {
+                if(OwnedWindows.OfType<AnimationTransitionsWindow>().FirstOrDefault(w=>w.IsVisible) is {} board) return board;
+                await Task.Delay(20);
+            }
+            throw new Exception("Routing board did not open");
+        }
+        void Click(AnimationTransitionsWindow w,string name)
+        {
+            var button=Find<Button>(w,name); if(!button.IsEnabled) throw new Exception("Routing action disabled "+name);
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        }
+        async Task Edit(AnimationTransitionsWindow board)
+        {
+            if(Find<TextBlock>(board,"AnimationBoardArrow0").Text!="→"||Find<TextBlock>(board,"AnimationBoardArrow3").Text!="⇢"||
+                Find<Button>(board,"AnimationBoardApply").IsEnabled||Find<TextBlock>(board,"AnimationBoardCycles").IsVisible)
+                throw new Exception("Routing board initial state or dormant link");
+            Click(board,"AnimationBoardDestination0"); // navigate from A to B
+            var combo=Find<ComboBox>(board,"AnimationBoardTarget");
+            if(combo.Items.Count!=4) throw new Exception("Self-link was offered");
+            combo.SelectedItem=combo.Items.Cast<object>().Single(x=>x.ToString()=="A");
+            Click(board,"AnimationBoardLink"); await Task.Delay(25);
+            if(!Find<TextBlock>(board,"AnimationBoardCycles").IsVisible||Find<TextBlock>(board,"AnimationBoardArrow1").Text!="→"||
+                !Find<TextBlock>(board,"AnimationBoardSourceLabel0").Text!.Contains("↻")||
+                !Find<TextBlock>(board,"AnimationBoardSourceLabel1").Text!.Contains("↻")||
+                Find<TextBlock>(board,"AnimationBoardSourceLabel2").Text!.Contains("↻"))
+                throw new Exception("Active cycle not displayed");
+            Click(board,"AnimationBoardUndo"); await Task.Delay(25);
+            if(Find<TextBlock>(board,"AnimationBoardCycles").IsVisible||Find<Button>(board,"AnimationBoardApply").IsEnabled)
+                throw new Exception("Routing local undo");
+            Click(board,"AnimationBoardRedo"); await Task.Delay(25);
+            Click(board,"AnimationBoardMoving"); Click(board,"AnimationBoardSource2"); Click(board,"AnimationBoardInitial");
+            if(!Find<Button>(board,"AnimationBoardApply").IsEnabled) throw new Exception("Routing Apply unavailable");
+        }
+        var board=await Open(); await Edit(board); await Task.Delay(60);
+        CaptureTestWindow(board,"animation-transitions");
+        Click(board,"AnimationBoardCancel"); await Task.Delay(50);
+        if(!ReferenceEquals(baseline,_currentScene)||!before.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath))||UndoMenu.IsEnabled)
+            throw new Exception("Routing cancel persisted draft");
+        board=await Open(); await Edit(board); Click(board,"AnimationBoardApply"); await Task.Delay(80);
+        SceneAnimationLibrary Current()=>SceneAnimationLibrary.Read(_currentScene!.Entities.Single())!;
+        if(Current().DefaultId!=c||Current().MovingId!=b||Current().Find(b)!.NextId!=a||
+            !Current().Find(a)!.Clip.SameAuthoredClip(clip)||!UndoMenu.IsEnabled)
+            throw new Exception("Routing commit changed content or lost roles");
+        if(!before.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath))) throw new Exception("Routing automatically saved file");
+        MoveHistory(false);
+        if(Current().DefaultId!=a||Current().MovingId is not null||Current().Find(b)!.NextId.HasValue||UndoMenu.IsEnabled)
+            throw new Exception("Routing edits not a single undo");
+        MoveHistory(true);
+        if(Current().DefaultId!=c||Current().MovingId!=b||Current().Find(b)!.NextId!=a) throw new Exception("Routing scene redo");
+        if(!await SaveCurrentAsync()) throw new Exception("Routing save");
+        var reloaded=SceneAnimationLibrary.Read((await _projectService.LoadMainSceneAsync(project)).Entities.Single())!;
+        if(reloaded.DefaultId!=c||reloaded.MovingId!=b||reloaded.Find(b)!.NextId!=a||
+            reloaded.Find(loop)!.NextId!=b||!reloaded.Find(a)!.Clip.SameAuthoredClip(clip))
+            throw new Exception("Routing persisted identities or markers");
+        _fixedObjects.Add(actor.Id); RefreshAnimationInspector(_currentScene!.Entities.Single());
+        board=await Open();
+        try
+        {
+            Click(board,"AnimationBoardSource0");
+            foreach(string name in new[]{"AnimationBoardLink","AnimationBoardInitial","AnimationBoardMoving","AnimationBoardUndo","AnimationBoardRedo","AnimationBoardApply"})
+                if(Find<Button>(board,name).IsEnabled) throw new Exception("Locked routing mutation "+name);
+        }
+        finally {Click(board,"AnimationBoardCancel");await Task.Delay(25);_fixedObjects.Remove(actor.Id);}
+    }
+
     /// <summary>Creates and runs the localized decoration template without modifying the bundled robot demo.</summary>
     private async Task VerifyDecorExampleAsync(DirectoryInfo root)
     {
@@ -5886,6 +5988,7 @@ public partial class MainWindow
         await VerifyAnimationMarkersAsync(root);
         await VerifyAnimationMarkerEventAsync(root);
         await VerifyAnimationLabAsync(root);
+        await VerifyAnimationTransitionBoardAsync(root);
         if (Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D") == "1")
         {
             var collect = await _projectService.OpenAsync(Path.GetFullPath("out/physics-examples/Box2D/../Collect/Project.forgeproj"));
