@@ -36,7 +36,7 @@ internal sealed class ProjectInspectionWindow : Window
         Grid.SetColumn(_clear, 2); filters.Children.Add(_clear);
         _targets.PlaceholderText = EditorLocalization.Get("InspectTargetHint");
         _reveal.Content = EditorLocalization.Get("InspectReveal");
-        _targets.SelectionChanged += (_, _) => _reveal.IsEnabled = _targets.SelectedItem is TargetChoice;
+        _targets.SelectionChanged += (_, _) => RefreshTargetAction();
         _reveal.Click += (_, _) =>
         {
             if (_targets.SelectedItem is TargetChoice choice) Close(choice.Target);
@@ -104,13 +104,21 @@ internal sealed class ProjectInspectionWindow : Window
         // A selected target is an opaque scene/object UUID pair; never parse the displayed path to navigate.
         var prior = (_targets.SelectedItem as TargetChoice)?.Target;
         var choices = matches.Where(issue => issue.Target is not null).GroupBy(issue => issue.Target!)
-            .Select(group => new TargetChoice(group.Key, Safe(group.Key.Name) + " · " + group.Key.EntityId.ToString("D") + " (" + group.Count() + ")"))
+            .Select(group => new TargetChoice(group.Key, (group.Key.Kind == ProjectInspectionTargetKind.HudImage ? "HUD · " : "") + Safe(group.Key.Name) + " · " + group.Key.ItemId.ToString("D") + " (" + group.Count() + ")"))
             .ToArray();
         _navigation.IsVisible = result.Issues.Any(issue => issue.Target is not null);
         _targets.ItemsSource = choices;
         _targets.SelectedItem = choices.FirstOrDefault(choice => choice.Target == prior) ?? choices.FirstOrDefault();
         _targets.IsEnabled = choices.Length != 0;
-        _reveal.IsEnabled = _targets.SelectedItem is TargetChoice;
+        RefreshTargetAction();
+    }
+
+    /// <summary>Display the appropriate destination action for the currently selected target namespace.</summary>
+    private void RefreshTargetAction()
+    {
+        var choice = _targets.SelectedItem as TargetChoice;
+        _reveal.IsEnabled = choice is not null;
+        _reveal.Content = EditorLocalization.Get(choice?.Target.Kind == ProjectInspectionTargetKind.HudImage ? "InspectRevealHud" : "InspectReveal");
     }
 
     /// <summary>Produce a localized, selectable report with stable diagnostic codes and no absolute paths or source contents.</summary>

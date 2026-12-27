@@ -13,7 +13,7 @@ namespace ProjectForge.Editor;
 internal sealed class HudEditorWindow : Window
 {
     private HudDocument _draft;
-    private readonly ListBox _list = new();
+    private readonly ListBox _list = new() { Name = "HudElementList" };
     private readonly TextBox _text = new() { MaxLength = 300, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 65 };
     private readonly ComboBox _anchor = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly TextBox[] _numbers = Enumerable.Range(0, 5).Select(_ => new TextBox()).ToArray();
@@ -44,7 +44,7 @@ internal sealed class HudEditorWindow : Window
     private bool _refreshing;
 
     /// <summary>Creates a localized list/property editor with an independent resolution-scaled preview.</summary>
-    internal HudEditorWindow(HudDocument document, GraphVariable[]? variables = null, string? projectDirectory = null)
+    internal HudEditorWindow(HudDocument document, GraphVariable[]? variables = null, string? projectDirectory = null, Guid? initialSelection = null)
     {
         HudLayout.Validate(document);
         _projectDirectory=projectDirectory;
@@ -189,7 +189,8 @@ internal sealed class HudEditorWindow : Window
         Grid.SetRow(footer, 2); Grid.SetColumnSpan(footer, 3); grid.Children.Add(footer);
         Content = grid;
         _list.SelectionChanged += (_, _) => { if (!_refreshing) LoadSelection(); };
-        Refresh(0);
+        int initialIndex = initialSelection.HasValue ? Array.FindIndex(Items, item => item.Id == initialSelection.Value) : 0;
+        Refresh(initialIndex);
     }
 
     /// <summary>Preview the merged layout before adding editable elements to the draft.</summary>
@@ -489,26 +490,30 @@ internal sealed class HudEditorWindow : Window
 public partial class MainWindow
 {
     /// <summary>Applies a complete HUD edit as one scene history command.</summary>
-    private async void OnSceneHudClick(object? sender, RoutedEventArgs args)
+    private async void OnSceneHudClick(object? sender, RoutedEventArgs args) => await ShowHudEditorAsync();
+
+    /// <summary>Open the existing HUD authoring draft, optionally selecting an exact diagnosed image UUID.</summary>
+    private async Task ShowHudEditorAsync(Guid? initialSelection = null)
     {
         if (_currentScene is not { } scene || _dragEntityId.HasValue || _switching || _confirming || _saving) return;
         try
         {
             var previous = SceneHud.Read(scene);
+            if (initialSelection is Guid id && !previous.Images.Any(image => image.Id == id)) return;
             var project = _currentProject;
             var originalGraph = project is not null ? await ProjectService.ReadSceneGraphSourceAsync(project, scene) : null;
-            if (!ReferenceEquals(_currentScene, scene)) return;
+            if (!ReferenceEquals(_currentScene, scene) || !ReferenceEquals(_currentProject, project)) return;
             var directory = project is not null ? Path.GetDirectoryName(project.ProjectFilePath) : null;
-            var dialog = new HudEditorWindow(previous, originalGraph?.Document.Variables, directory);
+            var dialog = new HudEditorWindow(previous, originalGraph?.Document.Variables, directory, initialSelection);
             var result = await dialog.ShowDialog<HudDocument?>(this);
-            if (result is null || !ReferenceEquals(_currentScene, scene) || (previous.Texts.SequenceEqual(result.Texts) && previous.Buttons.SequenceEqual(result.Buttons) && previous.Meters.SequenceEqual(result.Meters) && previous.Images.SequenceEqual(result.Images))) return;
+            if (result is null || !ReferenceEquals(_currentScene, scene) || !ReferenceEquals(_currentProject, project) || (previous.Texts.SequenceEqual(result.Texts) && previous.Buttons.SequenceEqual(result.Buttons) && previous.Meters.SequenceEqual(result.Meters) && previous.Images.SequenceEqual(result.Images))) return;
             var next = SceneHud.Write(scene, result);
             if (directory is not null) SceneHud.ValidateImageReferences(directory, next);
             // Do not remove a button still referenced by an authored event.
             if (project is not null)
             {
                 var source = await ProjectService.ReadSceneGraphSourceAsync(project, scene);
-                if (!ReferenceEquals(_currentScene, scene)) return;
+                if (!ReferenceEquals(_currentScene, scene) || !ReferenceEquals(_currentProject, project)) return;
                 SceneHud.ValidateBindings(next, source?.Document);
                 var elements = SceneHud.Elements(next).Select(element => element.Id).ToHashSet();
                 if (source?.Document.Nodes?.Any(n => n is not null &&

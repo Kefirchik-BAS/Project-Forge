@@ -15,9 +15,13 @@ public partial class MainWindow
         var target = await new ProjectInspectionWindow(token => _projectService.InspectProjectAsync(project, active, token))
             .ShowDialog<ProjectInspectionTarget?>(this);
         if (target is null || active is null || !ReferenceEquals(project, _currentProject) ||
-            !ReferenceEquals(active, _currentScene) || !CanUseResources() || target.SceneId != active.SceneId ||
-            !active.Entities.Any(entity => entity.Id == target.EntityId)) return;
-        RefreshHierarchy(target.EntityId);
-        FocusSelection();
+            !ReferenceEquals(active, _currentScene) || !CanUseResources() || target.SceneId != active.SceneId) return;
+        if (target.Kind == ProjectInspectionTargetKind.Entity && active.Entities.Any(entity => entity.Id == target.ItemId))
+        {
+            RefreshHierarchy(target.ItemId);
+            FocusSelection();
+        }
+        else if (target.Kind == ProjectInspectionTargetKind.HudImage && SceneHud.Read(active).Images.Any(image => image.Id == target.ItemId))
+            await ShowHudEditorAsync(target.ItemId);
     }
 }

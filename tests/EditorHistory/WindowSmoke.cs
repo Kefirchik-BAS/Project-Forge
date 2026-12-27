@@ -2602,9 +2602,9 @@ public partial class MainWindow
         string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
         var before=Directory.GetFiles(directory,"*",SearchOption.AllDirectories).ToDictionary(path=>path,File.ReadAllBytes);
         var audit=await _projectService.InspectProjectAsync(project,active);
-        if(!audit.Issues.Any(issue=>issue.Target?.EntityId==target.Id&&issue.Target.SceneId==main.SceneId)||
-            !audit.Issues.Any(issue=>issue.Target?.EntityId==sameName.Id)||
-            audit.Issues.Any(issue=>issue.Target?.EntityId==other.Id))
+        if(!audit.Issues.Any(issue=>issue.Target?.ItemId==target.Id&&issue.Target.SceneId==main.SceneId)||
+            !audit.Issues.Any(issue=>issue.Target?.ItemId==sameName.Id)||
+            audit.Issues.Any(issue=>issue.Target?.ItemId==other.Id))
             throw new Exception("Inspection navigation target scope");
         await ShowProjectAsync(project);
         _currentScene=active;ResetHistory();_hiddenObjects.Add(target.Id);_fixedObjects.Add(target.Id);RefreshHierarchy(sameName.Id);
@@ -2652,6 +2652,51 @@ public partial class MainWindow
                 before.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key))))
                 throw new Exception("Stale inspection target navigated or changed authoring state");
         }finally{if(window.IsVisible)window.Close();await task;}
+    }
+
+    /// <summary>HUD findings open the exact image draft even when names coincide, with no automatic edit or save.</summary>
+    private async Task VerifyInspectionHudNavigationAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateAsync(root.FullName,"Inspection HUD navigation");
+        var main=await _projectService.LoadMainSceneAsync(project);
+        HudImage Image(string path)=>new(){Id=Guid.NewGuid(),Text="Одинаковая картинка",AssetPath=path,
+            Anchor=HudAnchor.TopLeft,OffsetX=20,OffsetY=20,Width=40,Height=40,FontSize=12,Color="#FFFFFF"};
+        var first=Image("Assets/Sprites/missing-first.png");var second=Image("Assets/Sprites/missing-second.png");
+        // Entity IDs and HUD IDs are separate namespaces; an exact HUD destination must not select the entity.
+        var entity=ForgeSceneSprite2D.Write(new ForgeSceneEntity{Id=second.Id,Name="Same UUID entity"},"Assets/Sprites/missing-entity.png");
+        var active=SceneHud.Write(main with{Entities=[entity]},HudDocument.Empty with{Images=[first,second]});
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        var before=Directory.GetFiles(directory,"*",SearchOption.AllDirectories).ToDictionary(path=>path,File.ReadAllBytes);
+        var report=await _projectService.InspectProjectAsync(project,active);
+        if(!report.Issues.Any(issue=>issue.Target is {Kind:ProjectInspectionTargetKind.HudImage} target&&target.ItemId==second.Id)||
+            !report.Issues.Any(issue=>issue.Target is {Kind:ProjectInspectionTargetKind.Entity} target&&target.ItemId==second.Id))
+            throw new Exception("HUD/entity diagnostic namespaces not separate");
+        await ShowProjectAsync(project);_currentScene=active;ResetHistory();RefreshHierarchy();
+        var task=ShowProjectInspectionAsync();ProjectInspectionWindow? inspection=null;HudEditorWindow? hud=null;
+        try
+        {
+            for(int i=0;i<150;i++){await Task.Delay(20);inspection=OwnedWindows.OfType<ProjectInspectionWindow>().FirstOrDefault(w=>w.IsVisible);
+                if(inspection?.GetVisualDescendants().OfType<TextBox>().SingleOrDefault(x=>x.Name=="InspectionSearch")?.IsEnabled==true)break;}
+            if(inspection is null)throw new Exception("HUD diagnostic did not open inspection");
+            var search=inspection.GetVisualDescendants().OfType<TextBox>().Single(x=>x.Name=="InspectionSearch");
+            var targets=inspection.GetVisualDescendants().OfType<ComboBox>().Single(x=>x.Name=="InspectionTargets");
+            var reveal=inspection.GetVisualDescendants().OfType<Button>().Single(x=>x.Name=="InspectionReveal");
+            search.Text=second.Id.ToString("D");await Task.Delay(60);
+            if(targets.Items.Count!=2)throw new Exception("HUD/entity target UUID collision");
+            targets.SelectedItem=targets.Items.Cast<object>().Single(x=>x.ToString()!.StartsWith("HUD · ",StringComparison.Ordinal));await Task.Delay(60);
+            if(reveal.Content?.ToString()!=EditorLocalization.Get("InspectRevealHud"))throw new Exception("Wrong HUD diagnostic action");
+            CaptureTestWindow(inspection,"inspection-hud-navigation");
+            reveal.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            for(int i=0;i<150;i++){await Task.Delay(20);hud=OwnedWindows.OfType<HudEditorWindow>().FirstOrDefault(w=>w.IsVisible);if(hud is not null)break;}
+            if(hud is null)throw new Exception("HUD diagnostic did not open HUD editor");
+            var list=hud.GetVisualDescendants().OfType<ListBox>().Single(x=>x.Name=="HudElementList");
+            if(list.SelectedIndex!=1)throw new Exception("HUD editor did not select diagnosed second image");
+            CaptureTestWindow(hud,"inspection-hud-selected");
+            hud.Close();await task;
+            if(!ReferenceEquals(active,_currentScene)||_selectedEntityId.HasValue||_history.CanUndo||
+                before.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key))))
+                throw new Exception("HUD navigation changed scene, object selection or files");
+        }finally{if(hud?.IsVisible==true)hud.Close();if(inspection?.IsVisible==true)inspection.Close();await task;}
     }
 
     /// <summary>Inspection is read-only, overlays the active scene, and isolates broken files from healthy scenes.</summary>
@@ -8754,6 +8799,7 @@ public partial class MainWindow
         await VerifyMaterialSurfaceAudioAsync(root);
         await VerifyProjectInspectionAsync(root);
         await VerifyInspectionNavigationAsync(root);
+        await VerifyInspectionHudNavigationAsync(root);
         await VerifyLocalAiAsync(root);
         await VerifyPlayerSpeedGraphAsync(root);
         await VerifyImpulseGraphAsync(root);

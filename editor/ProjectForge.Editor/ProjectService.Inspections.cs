@@ -6,8 +6,10 @@ namespace ProjectForge.Editor;
 /// <summary>Stable diagnostic code, project-relative location, and localized explanation key; no source dump.</summary>
 internal sealed record ProjectInspectionIssue(string Code, string Location, string Explanation, ProjectInspectionTarget? Target = null);
 
-/// <summary>Exact active-scene authoring object identity, separate from untrusted printable location text.</summary>
-internal sealed record ProjectInspectionTarget(Guid SceneId, Guid EntityId, string Name);
+internal enum ProjectInspectionTargetKind { Entity, HudImage }
+
+/// <summary>Exact active-scene authoring identity and namespace, separate from untrusted printable location text.</summary>
+internal sealed record ProjectInspectionTarget(Guid SceneId, Guid ItemId, string Name, ProjectInspectionTargetKind Kind = ProjectInspectionTargetKind.Entity);
 
 /// <summary>Read-only counts for one successfully parsed scene, including the active editor snapshot.</summary>
 internal sealed record ProjectSceneInspection(string File, Guid Id, bool Active, int Entities, int Enabled,
@@ -198,7 +200,8 @@ public sealed partial class ProjectService
             var hud = SceneHud.Read(scene);
             foreach (var image in hud.Images)
                 if (ReferenceMissing(image.AssetPath))
-                    Issue("PI_SPRITE_MISSING", location + " · HUD " + image.Id + " · " + image.AssetPath, "InspectSpriteMissing");
+                    Issue("PI_SPRITE_MISSING", location + " · HUD " + image.Id + " · " + image.AssetPath, "InspectSpriteMissing",
+                        isActive ? new(scene.SceneId, image.Id, image.Text, ProjectInspectionTargetKind.HudImage) : null);
 
             string graphLocation = SceneGraphRelative(scene.SceneId);
             try
