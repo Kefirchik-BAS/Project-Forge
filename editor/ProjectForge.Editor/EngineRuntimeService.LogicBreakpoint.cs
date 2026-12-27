@@ -46,6 +46,7 @@ internal sealed partial class EngineRuntimeService
             }
         }
         LogicBreakpointRevision++;
+        UpdateLogicFunctionTraceCapture();
         return true;
     }
 
@@ -57,6 +58,7 @@ internal sealed partial class EngineRuntimeService
         LastLogicBreakpointHit = null;
         LogicBreakpointHitThisAdvance = false;
         LogicBreakpointRevision++;
+        UpdateLogicFunctionTraceCapture();
     }
 
     /// <summary>Resume or single-step is not blocked by a previous hit.</summary>
