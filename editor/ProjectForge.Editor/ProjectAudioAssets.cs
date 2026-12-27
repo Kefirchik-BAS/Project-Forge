@@ -152,11 +152,21 @@ internal static class ProjectAudioAssets
         return OpenRegular(Path.Combine(directory, relative["Assets/Audio/".Length..]));
     }
 
-    /// <summary>Validates all explicitly referenced clips and the scene's aggregate PCM budget.</summary>
-    internal static void ValidateGraphClips(string directory, CompiledGraph graph)
+    /// <summary>Combine explicit WAV nodes and resolved material sounds, retaining the shared scene clip limit.</summary>
+    internal static string[] GraphClipPaths(CompiledGraph graph, IEnumerable<string>? materialPaths = null)
+    {
+        var paths = graph.AudioAssets.Concat(materialPaths ?? []).Distinct(StringComparer.Ordinal).ToArray();
+        if (paths.Length > GraphCompiler.MaxAudioClips || paths.Distinct(StringComparer.OrdinalIgnoreCase).Count() != paths.Length ||
+            paths.Any(path => !GraphCompiler.IsAudioAssetPath(path)))
+            throw new InvalidDataException("Scene audio clip limit or ambiguous filename.");
+        return paths;
+    }
+
+    /// <summary>Validates graph and material references under a single aggregate PCM budget.</summary>
+    internal static void ValidateGraphClips(string directory, CompiledGraph graph, IEnumerable<string>? materialPaths = null)
     {
         long total = 0;
-        foreach (var path in graph.AudioAssets)
+        foreach (var path in GraphClipPaths(graph, materialPaths))
             if ((total += ReadGraphClip(directory, path).DataBytes) > WaveClip.MaxFileBytes)
                 throw new InvalidDataException("Scene audio exceeds its 64 MiB PCM budget.");
     }
