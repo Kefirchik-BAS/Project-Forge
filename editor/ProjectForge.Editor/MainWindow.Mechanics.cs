@@ -107,7 +107,10 @@ public partial class MainWindow
                     nextScene = nextCamera.Write(scene);
                     break;
                 case "light":
-                    updated = SceneLighting2D.Write(entity, preset.CreateLight(choice.Value, choice.Extra));
+                    var existingLight = SceneLighting2D.Read(entity);
+                    var light = preset.CreateLight(choice.Value, choice.Extra, existingLight);
+                    if (existingLight == light) return;
+                    updated = SceneLighting2D.Write(entity, light);
                     break;
                 case "particles":
                     var settings = await new ParticleEmitterWindow(preset.Particles!.Value).ShowDialog<ParticleEmitterSettings?>(this);

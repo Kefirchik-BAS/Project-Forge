@@ -9966,7 +9966,7 @@ public partial class MainWindow
             }
             throw new Exception("View catalog did not open");
         }
-        async Task Apply(Guid id, string preset, string value, string extra, bool verifyInitial = false, bool capture = false)
+        async Task Apply(Guid id, string preset, string value, string extra, (string First, string Second)? expectedInitial = null, bool capture = false)
         {
             var opened = await Open(id, preset);
             try
@@ -9975,10 +9975,19 @@ public partial class MainWindow
                 var first = Control<TextBox>(window, "MechanicValue");
                 var second = Control<TextBox>(window, "MechanicExtra");
                 var apply = Control<Button>(window, "MechanicApply");
-                if (verifyInitial && (first.Text != "125" || second.Text != "0.5"))
-                    throw new Exception("Current camera tuning not exposed");
+                var restore = Control<Button>(window, "MechanicRestoreDraft");
+                if (expectedInitial is { } expected && (first.Text != expected.First || second.Text != expected.Second ||
+                    Control<TextBlock>(window,"MechanicOrigin").Text != EditorLocalization.Get("PresetCurrentValues")))
+                    throw new Exception("Current view tuning not exposed");
+                string? originalFirst = first.Text, originalSecond = second.Text;
+                var originalScene = _currentScene;
+                if (restore.IsEnabled) throw new Exception("Unchanged view draft can restore");
                 first.Text = "NaN"; await Task.Delay(50);
-                if (apply.IsEnabled) throw new Exception("Nonfinite view parameter accepted");
+                if (apply.IsEnabled || !restore.IsEnabled) throw new Exception("Invalid view draft not protected or recoverable");
+                restore.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(30);
+                if (first.Text != originalFirst || second.Text != originalSecond || restore.IsEnabled ||
+                    !ReferenceEquals(originalScene, _currentScene) || !window.IsVisible)
+                    throw new Exception("View draft restore changed authored state");
                 if (preset != "FollowCamera")
                 {
                     first.Text = "16.5"; second.Text = "30"; await Task.Delay(50);
@@ -10008,11 +10017,13 @@ public partial class MainWindow
             if (!ReferenceEquals(before, _currentScene)) throw new Exception("Rejected view preset changed scene");
         }
         await Reject(lamp.Id, "FollowCamera", "PresetCameraExists");
-        await Reject(protectedLight.Id, "ConeLight", "PresetLightExists");
+        await Reject(protectedLight.Id, "PointLight", "PresetLightExists");
         var before = _currentScene!;
-        await Apply(target.Id, "FollowCamera", "125", "0,5", verifyInitial: true);
+        await Apply(protectedLight.Id, "ConeLight", "64", "32", expectedInitial: ("64", "32"));
+        if (!ReferenceEquals(before, _currentScene) || _history.CanUndo) throw new Exception("No-op light created history");
+        await Apply(target.Id, "FollowCamera", "125", "0,5", expectedInitial: ("125", "0.5"));
         if (!ReferenceEquals(before, _currentScene) || _history.CanUndo) throw new Exception("No-op camera created history");
-        await Apply(target.Id, "FollowCamera", "175", "0,75", verifyInitial: true);
+        await Apply(target.Id, "FollowCamera", "175", "0,75", expectedInitial: ("125", "0.5"));
         var updatedCamera = new SceneCamera(target.Id, 1.75, originalProfile with { HalfLife = .75 });
         if (SceneCamera.Read(_currentScene) != updatedCamera) throw new Exception("Camera profile fields lost");
         MoveHistory(false);
@@ -10032,15 +10043,39 @@ public partial class MainWindow
         MoveHistory(false);
         if (SceneLighting2D.Read(_currentScene!.Entities.Single(e => e.Id == spot.Id)) is not null) throw new Exception("Cone undo");
         MoveHistory(true);
-        await Reject(lamp.Id, "PointLight", "PresetLightExists");
-        var budget = authored with { Entities = authored.Entities.Concat(Enumerable.Range(0, 13)
+        await Reject(lamp.Id, "ConeLight", "PresetLightExists");
+        var originalCone = SceneLighting2D.Read(protectedLight)!.Value;
+        await Apply(protectedLight.Id, "ConeLight", "192", "44", expectedInitial: ("64", "32"), capture: true);
+        var tuned = _currentScene!;
+        var tunedCone = originalCone with { Radius = 192, Intensity = 44 };
+        if (SceneLighting2D.Read(tuned.Entities.Single(e => e.Id == protectedLight.Id)) != tunedCone ||
+            !ReferenceEquals(tuned.Entities.Single(e => e.Id == lamp.Id), authored.Entities.Single(e => e.Id == lamp.Id)) ||
+            ForgeSceneTransform2D.Read(tuned.Entities.Single(e => e.Id == protectedLight.Id)) != ForgeSceneTransform2D.Read(protectedLight) ||
+            SceneLighting2D.Ambient(tuned) != 30)
+            throw new Exception("Existing cone tuning lost authored fields");
+        MoveHistory(false);
+        if (!ReferenceEquals(authored, _currentScene)) throw new Exception("Existing light tuning not atomic");
+        MoveHistory(true);
+        if (!ReferenceEquals(tuned, _currentScene)) throw new Exception("Existing light tuning redo lost scene");
+        await Apply(lamp.Id, "PointLight", "150", "72", expectedInitial: ("150", "72"));
+        if (!ReferenceEquals(tuned, _currentScene)) throw new Exception("No-op radial tuning changed scene");
+        var budget = tuned with { Entities = tuned.Entities.Concat(Enumerable.Range(0, 13)
             .Select(i => SceneLighting2D.Write(Entity("Источник " + i), PointLight2D.Default))).ToArray() };
-        if (MechanicPreset.All.Single(p => p.Id == "PointLight").Unavailable(budget, target, false, false) != "LightLimit")
-            throw new Exception("Light budget not protected");
+        var pointPreset = MechanicPreset.All.Single(p => p.Id == "PointLight");
+        var conePreset = MechanicPreset.All.Single(p => p.Id == "ConeLight");
+        if (pointPreset.Unavailable(budget, target, false, false) != "LightLimit" ||
+            pointPreset.Unavailable(budget, tuned.Entities.Single(e => e.Id == lamp.Id), false, false) is not null ||
+            conePreset.Unavailable(budget, protectedLight, false, false) is not null ||
+            conePreset.Unavailable(budget, protectedLight, true, false) != "PresetLocked" ||
+            conePreset.Unavailable(budget, protectedLight, false, true) != "PresetSelectSingle")
+            throw new Exception("Light budget or selection not protected");
+        try { pointPreset.CreateLight(64, 32, originalCone); throw new Exception("Light kind converted by authoring boundary"); }
+        catch (InvalidOperationException) { }
         await _projectService.SaveSceneAsync(project, _currentScene!);
         var loaded = await _projectService.LoadMainSceneAsync(project);
         if (SceneCamera.Read(loaded) != updatedCamera || SceneLighting2D.Ambient(loaded) != 30 ||
-            SceneLighting2D.Read(loaded.Entities.Single(e => e.Id == spot.Id)) != cone) throw new Exception("View preset serialization");
+            SceneLighting2D.Read(loaded.Entities.Single(e => e.Id == spot.Id)) != cone ||
+            SceneLighting2D.Read(loaded.Entities.Single(e => e.Id == protectedLight.Id)) != tunedCone) throw new Exception("View preset serialization");
         StartRuntimeLevel(loaded, [loaded], null, new());
         try
         {
@@ -10049,7 +10084,8 @@ public partial class MainWindow
             _runtimePreview!.Render(world.CaptureSnapshot());
             var lights = world.CaptureLightingComparison();
             if (!_runtimePreview.FollowingCamera || _runtimePreview.CameraZoom != 1.75 ||
-                lights.Ambient != 30 || lights.Lights[lamp.Id].Settings != radial || lights.Lights[spot.Id].Settings != cone)
+                lights.Ambient != 30 || lights.Lights[lamp.Id].Settings != radial || lights.Lights[spot.Id].Settings != cone ||
+                lights.Lights[protectedLight.Id].Settings != tunedCone)
                 throw new Exception("View presets not delivered to F5");
         }
         finally { StopRuntime(); }
@@ -10342,6 +10378,12 @@ public partial class MainWindow
             if(value.Text!="1,8"||extra.Text!="36"||!Control<Button>(w,"MechanicForgetDefaults").IsEnabled||
                 Control<TextBlock>(w,"MechanicOrigin").Text!=EditorLocalization.Get("PresetPersonalValues"))
                 throw new Exception("Remembering defaults reset draft");
+            var restore=Control<Button>(w,"MechanicRestoreDraft");
+            if(restore.IsEnabled)throw new Exception("Remembered matching default marked dirty");
+            value.Text="9";await Task.Delay(30);
+            restore.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(30);
+            if(value.Text!="1.8"||extra.Text!="36"||restore.IsEnabled||!ReferenceEquals(before,_currentScene))
+                throw new Exception("Personal draft did not restore");
             CaptureTestWindow(w,"mechanics-personal-defaults");
         }
         finally{if(opened.Window.IsVisible)opened.Window.Close();await opened.Task;}
@@ -10354,6 +10396,11 @@ public partial class MainWindow
             if(Control<TextBox>(w,"MechanicValue").Text!="2.5"||Control<TextBox>(w,"MechanicExtra").Text!="40"||
                 Control<TextBlock>(w,"MechanicOrigin").Text!=EditorLocalization.Get("PresetCurrentValues"))
                 throw new Exception("Personal default replaced authored values");
+            var value=Control<TextBox>(w,"MechanicValue");var restore=Control<Button>(w,"MechanicRestoreDraft");
+            value.Text="1.8";await Task.Delay(30);
+            restore.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(30);
+            if(value.Text!="2.5"||Control<TextBox>(w,"MechanicExtra").Text!="40"||restore.IsEnabled||!ReferenceEquals(before,_currentScene))
+                throw new Exception("Authored draft did not restore");
         }
         finally{if(opened.Window.IsVisible)opened.Window.Close();await opened.Task;}
         opened=await Open(fresh.Id);
@@ -10366,6 +10413,11 @@ public partial class MainWindow
             forget.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(50);
             if(value.Text!="1.8"||extra.Text!="36"||forget.IsEnabled)
                 throw new Exception("Forgetting personal default reset active draft");
+            var restore=Control<Button>(w,"MechanicRestoreDraft");
+            if(!restore.IsEnabled)throw new Exception("Built-in restore not offered after forgetting");
+            restore.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(30);
+            if(value.Text!="1"||extra.Text!="24"||restore.IsEnabled||!ReferenceEquals(before,_currentScene))
+                throw new Exception("Built-in draft did not restore");
         }
         finally{if(opened.Window.IsVisible)opened.Window.Close();await opened.Task;}
         opened=await Open(fresh.Id);
@@ -10517,6 +10569,16 @@ public partial class MainWindow
                 if(!w.IsVisible||!ReferenceEquals(before,_currentScene))throw new Exception("Unconfirmed replacement accepted");
                 confirm.IsChecked=true;await Task.Delay(50);
                 if(!apply.IsEnabled)throw new Exception("Confirmed replacement disabled");
+                if(preset=="Damage")
+                {
+                    var value=Control<TextBox>(w,"MechanicValue");var restore=Control<Button>(w,"MechanicRestoreDraft");
+                    var initial=value.Text;value.Text="3";await Task.Delay(30);
+                    if(!restore.IsEnabled)throw new Exception("Replacement draft restore disabled");
+                    restore.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(30);
+                    if(value.Text!=initial||confirm.IsChecked==true||apply.IsEnabled||restore.IsEnabled||!ReferenceEquals(before,_currentScene))
+                        throw new Exception("Draft restoration retained replacement confirmation or changed scene");
+                    confirm.IsChecked=true;await Task.Delay(30);
+                }
                 if(accept)
                 {
                     if(preset=="Damage")CaptureTestWindow(w,"mechanics-replacement-preview");
