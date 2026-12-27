@@ -100,6 +100,8 @@ internal sealed partial class GraphEditorWindow : Window
             if (choice.SelectedItem is not PaletteChoice selected) return;
             TryEdit(() =>
             {
+                // A function entry cannot be authored alone; the palette opens the same atomic skeleton as New function.
+                if(selected.Type==GraphNodeTypes.FunctionEntry){AddLocalFunction();return;}
                 var x = _scroll.Offset.X / _zoom - _originX + 30;
                 var y = _scroll.Offset.Y / _zoom - _originY + 30;
                 var position=FindFreePosition(x,y,NodeWidth(selected.Type),Math.Max(260,NodeHeight(selected.Type)));
@@ -113,7 +115,7 @@ internal sealed partial class GraphEditorWindow : Window
         {
             var selected=preferred ?? (choice.SelectedItem as PaletteChoice)?.Type;
             var query=(paletteSearch.Text ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            var results=SceneGraphDraft.Types.Where(type => type!=GraphNodeTypes.FunctionEntry && !_workspace.HiddenCategories.Contains(PaletteCategory(type)))
+            var results=SceneGraphDraft.Types.Where(type => !_workspace.HiddenCategories.Contains(PaletteCategory(type)))
                 .Where(type=>category.SelectedIndex<=0 || (category.SelectedIndex == PaletteCategories.Length - 1
                     ? _workspace.Favorites.Contains(type) : PaletteCategory(type)==category.SelectedIndex))
                 .Select(type=>new PaletteChoice(type,NodeLabel(type)))
