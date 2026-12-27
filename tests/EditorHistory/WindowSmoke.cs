@@ -5939,6 +5939,114 @@ public partial class MainWindow
             throw new Exception("Motion-only marker reentry");
     }
 
+    /// <summary>Customize the starter before creation; the same authored strings drive both live branches and reset.</summary>
+    private async Task VerifyDialogueCopyTemplateAsync(DirectoryInfo root)
+    {
+        var initial = DialogueLabCopy.Default();
+        if (!initial.IsValid || (initial with { Welcome = new string('a', DialogueLabCopy.LineLimit + 1) }).IsValid ||
+            (initial with { LeftChoice = initial.RightChoice.ToUpperInvariant() }).IsValid ||
+            (initial with { LeftLine = "a\nb\nc\nd" }).IsValid ||
+            (initial with { Speaker = "a\u0000b" }).IsValid)
+            throw new Exception("Dialogue draft validation");
+        static T Control<T>(Window w,string name) where T:Control =>
+            w.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static async Task Until(Func<bool> done,string error)
+        {for(int i=0;i<150;i++){if(done())return;await Task.Delay(20);}throw new Exception(error);}
+        var expected=initial with
+        {
+            Speaker="Мария", Welcome="Здравствуйте!\nВыберите путь.", LeftChoice="Лес", RightChoice="Город",
+            LeftLine="Начало леса", RightLine="Начало города", LeftEnding="Конец леса", RightEnding="Конец города"
+        };
+        var dialog=new DialogueLabCopyWindow(initial);
+        var task=dialog.ShowDialog<DialogueLabCopy?>(this);
+        DialogueLabCopy? chosen;
+        try
+        {
+            await Until(()=>dialog.GetVisualDescendants().OfType<TextBox>().Any(b=>b.Name=="DialogueCopySpeaker"),"Dialogue copy dialog missing");
+            var create=Control<Button>(dialog,"DialogueCopyCreate");
+            var speaker=Control<TextBox>(dialog,"DialogueCopySpeaker");
+            speaker.Text="";await Until(()=>!create.IsEnabled,"Empty speaker accepted");
+            Click(create);if(!dialog.IsVisible)throw new Exception("Invalid dialogue draft closed");
+            Click(Control<Button>(dialog,"DialogueCopyReset"));
+            await Until(()=>speaker.Text==initial.Speaker&&create.IsEnabled,"Dialogue draft reset failed");
+            speaker.Text=expected.Speaker;
+            Control<TextBox>(dialog,"DialogueCopyWelcome").Text=expected.Welcome;
+            Control<TextBox>(dialog,"DialogueCopyLeftChoice").Text=expected.LeftChoice;
+            Control<TextBox>(dialog,"DialogueCopyRightChoice").Text=expected.LeftChoice.ToUpperInvariant();
+            await Until(()=>!create.IsEnabled,"Duplicate dialogue choices accepted");
+            Control<TextBox>(dialog,"DialogueCopyRightChoice").Text=expected.RightChoice;
+            Control<TextBox>(dialog,"DialogueCopyLeftLine").Text=expected.LeftLine;
+            Control<TextBox>(dialog,"DialogueCopyRightLine").Text=expected.RightLine;
+            Control<TextBox>(dialog,"DialogueCopyLeftEnding").Text=expected.LeftEnding;
+            Control<TextBox>(dialog,"DialogueCopyRightEnding").Text=expected.RightEnding;
+            await Until(()=>create.IsEnabled,"Valid dialogue draft rejected");
+            CaptureTestWindow(dialog,"dialogue-copy-starter");
+            Click(create);chosen=await task;
+        }
+        finally { if(dialog.IsVisible)dialog.Close();await task; }
+        if(chosen!=expected)throw new Exception("Dialog did not return exact authored copy");
+        var cancel=new DialogueLabCopyWindow(initial);var cancelled=cancel.ShowDialog<DialogueLabCopy?>(this);
+        try
+        {
+            await Until(()=>cancel.GetVisualDescendants().OfType<Button>().Any(b=>b.Name=="DialogueCopyCancel"),"Dialogue cancellation dialog missing");
+            Click(Control<Button>(cancel,"DialogueCopyCancel"));
+            if(await cancelled is not null)throw new Exception("Cancelled dialogue returned a draft");
+        }
+        finally { if(cancel.IsVisible)cancel.Close();await cancelled; }
+
+        string template=Path.GetFullPath("samples/2D-Demo");
+        var source=Path.Combine(template,"Scenes/Main.forgeScene");
+        byte[] sourceBytes=File.ReadAllBytes(source);
+        string invalidName="Invalid dialogue copy";
+        try
+        {
+            await _projectService.CreateFromTemplateAsync(root.FullName,invalidName,template,dialogueLab:true,dialogueCopy:initial with{Welcome=""});
+            throw new Exception("Invalid dialogue project created");
+        }
+        catch(ArgumentException) { }
+        if(Directory.Exists(Path.Combine(root.FullName,invalidName)))throw new Exception("Invalid dialogue left files");
+        var project=await _projectService.CreateFromTemplateAsync(root.FullName,"Custom dialogue copy",template,dialogueLab:true,dialogueCopy:chosen);
+        var scene=await _projectService.LoadMainSceneAsync(project);var hud=SceneHud.Read(scene);
+        var graph=await ProjectService.LoadSceneGraphAsync(project,scene)??throw new Exception("Custom dialogue graph missing");
+        var caption=hud.Texts.Single(x=>x.Text==expected.Welcome).Id;
+        if(!hud.Texts.Any(x=>x.Text==expected.Speaker)||!scene.Entities.Any(e=>e.Name==expected.Speaker)||
+            !sourceBytes.SequenceEqual(File.ReadAllBytes(source)))throw new Exception("Custom dialogue speaker/source mismatch");
+        Guid ButtonId(string key)=>hud.Buttons.Single(b=>b.Text==expected.Resolve(key)).Id;
+        Guid left=ButtonId("DialogueLabChooseCrystal"),right=ButtonId("DialogueLabChooseBeacon"),
+            next=ButtonId("DialogueLabNext"),reset=ButtonId("DialogueLabRestart");
+        await ShowProjectAsync(project);
+        StartRuntimeLevel(scene,[scene],null,new(){[scene.SceneId]=graph});
+        var world=_runtimeService??throw new Exception("Custom dialogue runtime missing");
+        var preview=_runtimePreview??throw new Exception("Custom dialogue preview missing");
+        OnPauseRuntimeClick(null,new RoutedEventArgs());world.SetPreviewFocus(true);
+        try
+        {
+            await Task.Delay(100);
+            Button Find(Guid id)=>preview.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid tag&&tag==id);
+            void Step(){OnStepRuntimeClick(null,new RoutedEventArgs());preview.Render(world.CaptureSnapshot());}
+            void Press(Guid id){Click(Find(id));Step();}
+            void Check(string text)
+            {
+                if(world.Hud.Texts.Single(t=>t.Id==caption).Text!=text||
+                    (preview.GetVisualDescendants().OfType<Border>().Single(x=>x.Tag is Guid tag&&tag==caption).Child as TextBlock)?.Text!=text)
+                    throw new Exception("Custom dialogue text did not reach runtime");
+            }
+            Step();Check(expected.Welcome);
+            Press(left);Check(expected.LeftLine);
+            if(Find(left).Content?.ToString()!=expected.Resolve("DialogueLabCrystalSelected")||Find(right).IsEnabled)
+                throw new Exception("Custom choice captions did not reach runtime");
+            Press(next);Check(expected.LeftEnding);
+            Press(reset);Check(expected.Welcome);
+            if(Find(left).Content?.ToString()!=expected.Resolve("DialogueLabChooseCrystal")||
+                Find(right).Content?.ToString()!=expected.Resolve("DialogueLabChooseBeacon"))throw new Exception("Reset lost custom choice captions");
+            Press(right);Check(expected.RightLine);
+            Press(next);Check(expected.RightEnding);
+            Press(reset);Check(expected.Welcome);
+        }
+        finally { StopRuntime(); }
+    }
+
     /// <summary>Play both authored branches in paused F5 and the standalone exported game; verify source isolation.</summary>
     private async Task VerifyDialogueLabAsync(DirectoryInfo root)
     {
@@ -11751,6 +11859,7 @@ public partial class MainWindow
         await VerifyAnimationMarkerEventAsync(root);
         await VerifyAnimationLabAsync(root);
         await VerifyDialogueLabAsync(root);
+        await VerifyDialogueCopyTemplateAsync(root);
         await VerifyDialogueAuthoringAsync(root);
         await VerifyAnimationTransitionBoardAsync(root);
         await VerifyAnimationStateReadAsync(root);
