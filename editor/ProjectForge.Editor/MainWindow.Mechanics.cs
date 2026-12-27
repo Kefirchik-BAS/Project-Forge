@@ -40,8 +40,13 @@ public partial class MainWindow
                     nextScene = nextPlayer.Write(scene);
                     break;
                 case "playerbody":
-                    updated = SceneBox2D.Write(entity, preset.CreatePlayerCollider(choice.Value, choice.Extra));
-                    nextScene = new ScenePlayer(entity.Id, choice.Value).Write(scene);
+                    var existingPlayerBody = SceneBox2D.Read(entity);
+                    var adjustedPlayerBody = preset.CreatePlayerCollider(choice.Value, choice.Extra, existingPlayerBody);
+                    var authoredPlayer = ScenePlayer.Read(scene);
+                    var adjustedPlayer = new ScenePlayer(entity.Id, choice.Value);
+                    if (existingPlayerBody == adjustedPlayerBody && authoredPlayer == adjustedPlayer) return;
+                    if (existingPlayerBody != adjustedPlayerBody) updated = SceneBox2D.Write(entity, adjustedPlayerBody);
+                    if (authoredPlayer != adjustedPlayer) nextScene = adjustedPlayer.Write(scene);
                     break;
                 case "scripttrigger":
                 case "trigger":
