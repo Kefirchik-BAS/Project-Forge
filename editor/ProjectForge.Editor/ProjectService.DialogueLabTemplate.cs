@@ -1,0 +1,113 @@
+using ProjectForge.GameUI;
+using ProjectForge.VisualLogic;
+
+namespace ProjectForge.Editor;
+
+public sealed partial class ProjectService
+{
+    /// <summary>Creates a small branching conversation using only authored HUD, sprites and visual logic.</summary>
+    private async Task BuildDialogueLabAsync(ForgeProjectManifest project)
+    {
+        var scene = await LoadMainSceneAsync(project);
+        // Original bundled sprites are reused; the three actors have no gameplay colliders or scripts.
+        ForgeSceneEntity Sprite(string label, string asset, double x, double y, double scale, int tint = 0xFFFFFF) =>
+            new SceneSpritePresentation(100, 100, 100, TintRgb: tint).Write(ForgeSceneSprite2D.Write(
+                ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = EditorLocalization.Get(label) },
+                    new ForgeTransform2D(x, y, 0, scale, scale)), asset));
+        var guide = Sprite("DialogueLabGuide", "Assets/Sprites/robot-01.png", 0, -50, 2.8);
+        var crystal = Sprite("DialogueLabCrystal", "Assets/Sprites/crystal.png", -145, -35, 2.2, 0x86F5C4);
+        var beacon = Sprite("DialogueLabBeacon", "Assets/Sprites/beacon.png", 145, -35, 2.2, 0xFFD58D);
+        HudText Text(string key, HudAnchor anchor, double x, double y, double width, double height, double font, string color) =>
+            new() { Id = Guid.NewGuid(), Text = EditorLocalization.Get(key), Anchor = anchor,
+                OffsetX = x, OffsetY = y, Width = width, Height = height, FontSize = font, Color = color };
+        HudButton Button(string key, HudAnchor anchor, double x, double y, double width, string background) =>
+            new() { Id = Guid.NewGuid(), Text = EditorLocalization.Get(key), Anchor = anchor,
+                OffsetX = x, OffsetY = y, Width = width, Height = 50, FontSize = 21, Color = "#FFFFFF", Background = background };
+        var title = Text("TemplateDialogueLab", HudAnchor.TopLeft, 24, 16, 620, 48, 30, "#85F4DB");
+        var speaker = Text("DialogueLabGuide", HudAnchor.BottomLeft, 24, 166, 900, 38, 24, "#85F4DB");
+        var caption = Text("DialogueLabWelcome", HudAnchor.BottomLeft, 24, 86, 912, 80, 24, "#F2F6FB");
+        var garden = Button("DialogueLabChooseCrystal", HudAnchor.BottomLeft, 24, 24, 264, "#256E6A");
+        var tower = Button("DialogueLabChooseBeacon", HudAnchor.BottomLeft, 302, 24, 264, "#805B2C");
+        var next = Button("DialogueLabNext", HudAnchor.BottomLeft, 24, 24, 264, "#456888");
+        var restart = Button("DialogueLabRestart", HudAnchor.TopRight, 24, 16, 180, "#4D617B");
+        scene = new ScenePlayer(null, ScenePlayer.DefaultSpeed).Write(SceneCamera.Default.Write(scene with
+        { Name = EditorLocalization.Get("TemplateDialogueLab"), Entities = [guide, crystal, beacon] }));
+        var hud = new HudDocument { Version = 1, Texts = [title, speaker, caption], Buttons = [garden, tower, next, restart] };
+        scene = SceneHud.Write(scene, hud);
+        var draft = SceneGraphDraft.Create(scene.Name, [], sceneEntities: GraphEntities(scene), sceneButtons: GraphButtons(scene),
+            hudElements: GraphHudElements(scene), hudTexts: GraphHudTexts(scene));
+        var state = draft.AddVariable(EditorLocalization.Get("DialogueLabState"), 0);
+        // 0 = choice, 1/2 = selected route, 3/4 = corresponding ending.
+        // Guards also handle two different choice inputs that arrive before the first HUD hide is rendered.
+        Guid Node(string type, double x, double y, Guid? target = null, int value = 0, string text = "", bool visible = false)
+        {
+            var id = draft.AddNode(type, x, y);
+            if (type != GraphNodeTypes.End) draft.SetProperties(id, text, target, value, visible: visible);
+            return id;
+        }
+        void Link(params Guid[] nodes)
+        {
+            for (int i = 1; i < nodes.Length; i++) draft.Connect(nodes[i - 1], "out", nodes[i]);
+        }
+        Guid SetText(string key, double x, double y) => Node(GraphNodeTypes.SetHudText, x, y, caption.Id, text: EditorLocalization.Get(key));
+        Guid HudVisible(HudButton button, bool visible, double x, double y) => Node(GraphNodeTypes.SetHudVisible, x, y, button.Id, visible: visible);
+        Guid SpriteVisible(ForgeSceneEntity sprite, bool visible, double x, double y) => Node(GraphNodeTypes.SetVisible, x, y, sprite.Id, visible: visible);
+        Guid State(int value, double x, double y) => Node(GraphNodeTypes.SetInt, x, y, state, value);
+        Guid Guard(int value, double x, double y) => Node(GraphNodeTypes.BranchIntEq, x, y, state, value);
+        Guid End(double x, double y) => Node(GraphNodeTypes.End, x, y);
+        void Inputs(HudButton button, string key, Guid target, double y)
+        {
+            Link(Node(GraphNodeTypes.KeyDown, 0, y, text: key), target);
+            Link(Node(GraphNodeTypes.UiClick, 0, y + 180, button.Id), target);
+        }
+
+        // Initial state and restart use the same commands, independently of any authored HUD changes.
+        var message = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Message).Id;
+        draft.SetProperties(message, EditorLocalization.Get("DialogueLabHint"), null, 0);
+        var initialEnd = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.End).Id;
+        draft.Move(initialEnd, 2580, 160);
+        var reset = State(0, 620, 160);
+        Inputs(restart, "R", reset, 220);
+        Link(message, reset, SetText("DialogueLabWelcome", 900, 160), HudVisible(garden, true, 1180, 160),
+            HudVisible(tower, true, 1460, 160), HudVisible(next, false, 1740, 160),
+            SpriteVisible(crystal, true, 2020, 160), SpriteVisible(beacon, true, 2300, 160), initialEnd);
+        // Both selection branches share the visibility controls; each has its own response and selected sprite.
+        double y1 = 720, y2 = 1160;
+        Guid choicesEnd = End(2500, 940);
+        var hideGarden = HudVisible(garden, false, 1660, 940);
+        Link(hideGarden, HudVisible(tower, false, 1940, 940), HudVisible(next, true, 2220, 940), choicesEnd);
+        void Choice(HudButton button, string key, int value, string line, ForgeSceneEntity other, double y)
+        {
+            var guard = Guard(0, 300, y);
+            Inputs(button, key, guard, y - 90);
+            draft.Connect(guard, "false", End(620, y + 170));
+            var selected = State(value, 620, y);
+            draft.Connect(guard, "true", selected);
+            Link(selected, SetText(line, 900, y), SpriteVisible(other, false, 1180, y), hideGarden);
+        }
+        Choice(garden, "1", 1, "DialogueLabCrystalLine", beacon, y1);
+        Choice(tower, "2", 2, "DialogueLabBeaconLine", crystal, y2);
+
+        // Continue responds to the actual selected route. Until a route is chosen, this input is a no-op.
+        var isCrystal = Guard(1, 300, 1720);
+        Inputs(next, "Enter", isCrystal, 1630);
+        var isBeacon = Guard(2, 620, 1920);
+        var crystalEnding = State(3, 900, 1620);
+        var beaconEnding = State(4, 900, 1920);
+        draft.Connect(isCrystal, "true", crystalEnding);
+        draft.Connect(isCrystal, "false", isBeacon);
+        draft.Connect(isBeacon, "true", beaconEnding);
+        draft.Connect(isBeacon, "false", End(900, 2120));
+        var hideNext = HudVisible(next, false, 1460, 1770);
+        Link(crystalEnding, SetText("DialogueLabCrystalEnding", 1180, 1620), hideNext);
+        Link(beaconEnding, SetText("DialogueLabBeaconEnding", 1180, 1920), hideNext, End(1740, 1770));
+
+        var meter = Text("DialogueLabStatePrefix", HudAnchor.TopLeft, 26, 66, 420, 36, 18, "#AFC5D8") with
+            { Binding = new HudBinding { Source = HudValueSource.GraphInt, VariableId = state } };
+        scene = SceneHud.Write(scene, hud with { Texts = [title, meter, speaker, caption] });
+        await SaveSceneAsync(project, scene);
+        await SaveSceneGraphAsync(project, scene, draft.Document, null);
+        await File.WriteAllTextAsync(Path.Combine(Path.GetDirectoryName(project.ProjectFilePath)!, "README.md"),
+            "# " + scene.Name + "\n\n" + EditorLocalization.Get("DialogueLabInstructions") + "\n");
+    }
+}
