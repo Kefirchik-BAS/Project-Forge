@@ -85,6 +85,30 @@ internal static class SceneAudioSmoke
         }
         catch (GraphDiagnosticException error) when (error.Code == "GRAPH_TYPE") { }
 
+        var surfaceId = Guid.NewGuid();
+        var surface = Node(GraphNodeTypes.PlayMaterialAudio, ("entity_id", surfaceId));
+        var surfaceGraph = graph with { Nodes = [start, surface, key, stop, end],
+            Connections = [Wire(start, surface), Wire(surface, end), Wire(key, stop), Wire(stop, end)] };
+        var surfaceCompiled = GraphCompiler.Compile(GraphJson.Parse(GraphJson.Serialize(surfaceGraph)), sceneEntities: new HashSet<Guid> { surfaceId });
+        var surfaceCommand = surfaceCompiled.Instantiate().Start().Commands.Single();
+        if (surfaceCommand.Kind != GraphGameCommandKind.PlayMaterialAudio || surfaceCommand.EntityId != surfaceId ||
+            surfaceCommand.AudioAsset is not null || !surfaceCompiled.MaterialAudioTargets.SequenceEqual([surfaceId]))
+            throw new Exception("Material audio command/target");
+        try { _ = GraphCompiler.Compile(surfaceGraph, sceneEntities: new HashSet<Guid>()); throw new Exception("Missing material sound target accepted"); }
+        catch (GraphDiagnosticException error) when (error.Code == "GRAPH_REFERENCE") { }
+        try
+        {
+            _ = GraphCompiler.Compile(surfaceGraph with { Nodes = [start, surface with { Properties = new(surface.Properties) { ["asset_path"] = JsonSerializer.SerializeToElement(asset) } }, key, stop, end] });
+            throw new Exception("Material audio action accepted arbitrary path");
+        }
+        catch (GraphDiagnosticException) { }
+        if (!ProjectAudioAssets.GraphClipPaths(surfaceCompiled, [asset]).SequenceEqual([asset]))
+            throw new Exception("Surface sound and graph clip were not deduplicated");
+        try { _ = ProjectAudioAssets.GraphClipPaths(surfaceCompiled, Enumerable.Range(0, 16).Select(i => $"Assets/Audio/surface{i}.wav")); throw new Exception("Combined audio limit ignored"); }
+        catch (InvalidDataException) { }
+        try { _ = ProjectAudioAssets.GraphClipPaths(surfaceCompiled, [asset.ToUpperInvariant().Replace("ASSETS/AUDIO/", "Assets/Audio/")]); throw new Exception("Ambiguous material audio case accepted"); }
+        catch (InvalidDataException) { }
+
         string directory = Path.Combine(Path.GetTempPath(), "forge-scene-audio-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         try
@@ -109,7 +133,25 @@ internal static class SceneAudioSmoke
             File.WriteAllBytes(Path.Combine(parent, Path.GetFileName(asset)), data);
             ProjectAudioAssets.ValidateGraphClips(directory, compiled);
 
+            ProjectAudioAssets.ValidateGraphClips(directory, surfaceCompiled, [asset]);
+            try { ProjectAudioAssets.ValidateGraphClips(directory, surfaceCompiled, ["Assets/Audio/missing-surface.wav"]); throw new Exception("Missing surface clip accepted"); }
+            catch (InvalidDataException) { }
             if (Environment.GetEnvironmentVariable("FORGE_TEST_AUDIO") != "1") return;
+            using (var materialAudio = SceneAudioPlayback.Open(directory, surfaceCompiled, silent: true,
+                materialVoices: new Dictionary<Guid, SceneMaterialVoice> { [surfaceId] = new(asset, 35), [Guid.NewGuid()] = new("Assets/Audio/unused.wav", 10) })
+                ?? throw new Exception("Material silent backend unavailable"))
+            {
+                materialAudio.Apply(surfaceCommand with { EntityId = Guid.NewGuid() });
+                if (materialAudio.Inspect(asset) is not { Playing: false }) throw new Exception("Unknown material target played");
+                materialAudio.Apply(surfaceCommand);
+                materialAudio.AdvanceSilent(1024);
+                if (materialAudio.Inspect(asset) is not { Playing: true, Frame: > 0 }) throw new Exception("Material clip did not play");
+                materialAudio.SetPaused(true);
+                materialAudio.AdvanceSilent(1024);
+                if (materialAudio.Inspect(asset) is not { Playing: false }) throw new Exception("Material sound did not pause");
+                materialAudio.SetPaused(false); materialAudio.AdvanceSilent(10240);
+                if (materialAudio.Inspect(asset) is not { Playing: false, Ended: true }) throw new Exception("Material clip did not stop as one shot");
+            }
             using var audio = SceneAudioPlayback.Open(directory, compiled, silent: true)
                 ?? throw new Exception("Scene silent backend unavailable");
             audio.Apply(command);
