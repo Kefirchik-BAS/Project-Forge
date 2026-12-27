@@ -6399,6 +6399,7 @@ public partial class MainWindow
             throw new Exception("Session inspector redo");
         MoveHistory(false);
         await VerifySessionKeyCatalogAsync(project,scene,new SceneGraphSource(graph.Document,graph.Bytes));
+        await VerifySessionDebuggerAsync(project,scene,graph.Document);
         VerifySessionLabWorld(Path.GetDirectoryName(project.ProjectFilePath)!,scene,graph.Compiled);
         // Normal F5 on a selected rotor must not turn it into the fallback controlled player.
         StartRuntimeLevel(scene,[scene],null,new() {[scene.SceneId]=graph});
@@ -6413,6 +6414,35 @@ public partial class MainWindow
             runtimeWorld.Step();preview.Render(runtimeWorld.CaptureSnapshot());await Task.Delay(80);
             if(runtimeWorld.SessionState.Read("Demo.Speed")!=0)throw new Exception("F5 session speed not stopped");
             CaptureTestWindow(preview,"session-csharp-graph-lab");
+            var debug=preview.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==EditorLocalization.Get("GraphDebugShow"));
+            debug.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
+            T Find<T>(string name) where T:Control=>preview.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+            Find<CheckBox>("GraphHistoryRecord").IsChecked=true;
+            runtimeWorld.SetPreviewFocus(true);
+            var hudForwards=SceneHud.Read(scene).Buttons.Single(b=>b.Text==EditorLocalization.Get("SessionLabClockwise"));
+            var hudBackwards=SceneHud.Read(scene).Buttons.Single(b=>b.Text==EditorLocalization.Get("SessionLabCounterclockwise"));
+            if(!runtimeWorld.QueueHudClick(hudForwards.Id))throw new Exception("Session history forward command");
+            runtimeWorld.Step();preview.Render(runtimeWorld.CaptureSnapshot());
+            var forwardSnapshot=runtimeWorld.InspectLogicHistory().Last(e=>e.Session.Any(p=>p.Key=="Demo.Speed"&&p.Value==90));
+            if(!runtimeWorld.QueueHudClick(hudBackwards.Id))throw new Exception("Session history backward command");
+            runtimeWorld.Step();preview.Render(runtimeWorld.CaptureSnapshot());
+            var history=Find<ComboBox>("GraphHistoryEvent");
+            history.SelectedItem=history.Items.Cast<object>().Single(x=>x.ToString()!.StartsWith("#"+forwardSnapshot.Revision+" ·",StringComparison.Ordinal));
+            var report=Find<TextBlock>("GraphSessionReport");
+            if(report.Text?.Contains("Demo.Speed = 90")!=true||report.Text?.Contains(EditorLocalization.Format("GraphSessionHistorical",forwardSnapshot.Tick,forwardSnapshot.Revision))!=true)
+                throw new Exception("Historical session snapshot was replaced by live value");
+            Find<TextBox>("GraphSessionSearch").Text="SPEED";await Task.Delay(80);
+            if(report.Text?.Contains("Demo.Speed = 90")!=true||report.Text?.Contains("Demo.Angle")!=false)
+                throw new Exception("Historical session search misrepresented snapshot");
+            history.SelectedIndex=0;
+            if(report.Text?.Contains("Demo.Speed = -90")!=true||report.Text?.Contains(EditorLocalization.Get("GraphHistoryLive"))!=true)
+                throw new Exception("Live session value not restored after history");
+            // Even if focus was just restored by a parent, search-field keyboard events must not dispatch the 1 binding.
+            var sessionFilter=Find<TextBox>("GraphSessionSearch");runtimeWorld.SetPreviewFocus(true);
+            sessionFilter.RaiseEvent(new KeyEventArgs {RoutedEvent=KeyDownEvent,Key=Key.D1});
+            sessionFilter.RaiseEvent(new KeyEventArgs {RoutedEvent=KeyUpEvent,Key=Key.D1});
+            runtimeWorld.Step();preview.Render(runtimeWorld.CaptureSnapshot());
+            if(runtimeWorld.SessionState.Read("Demo.Speed")!=-90)throw new Exception("Session search dispatched a gameplay key");
         }
         finally{StopRuntime();}
         // Recreate the same runtime from the export's copied graph and scene. It must not depend on editor state.
@@ -6430,6 +6460,63 @@ public partial class MainWindow
         if(!saved.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath))||!source.SequenceEqual(File.ReadAllBytes(sourcePath))||
             afterGraph is null||!afterGraph.Bytes.SequenceEqual(sourceGraph))
             throw new Exception("Session lab runtime modified authored data");
+    }
+
+    /// <summary>Check a C#-only live world without graph dispatch, including unset keys, filter, throttled updates and manual steps.</summary>
+    private async Task VerifySessionDebuggerAsync(ForgeProjectManifest project,ForgeSceneManifest scene,GraphDocument source)
+    {
+        var directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        var session=new GraphSessionState();
+        using var world=EngineRuntimeService.StartScene(directory,scene.Entities,null,1,SceneMovementKeys.Default,session:session);
+        world.SetPaused(true);
+        var preview=new RuntimePreviewWindow(directory,world,SceneCamera.Read(scene));
+        preview.EnableSessionKeyCatalog(SceneSessionKeyCatalog.Collect(source,SceneHud.Read(scene),scene.Entities));
+        preview.SetPlaybackState(true);preview.Show(this);
+        try
+        {
+            await Task.Delay(100);
+            T Find<T>(string name) where T:Control=>preview.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+            var open=preview.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==EditorLocalization.Get("GraphDebugShow"));
+            open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
+            var report=Find<TextBlock>("GraphSessionReport");var filter=Find<TextBox>("GraphSessionSearch");
+            var declared=Find<CheckBox>("GraphSessionDeclared");long revision=world.LogicRevision;
+            // The C# OnCreate callback has written the actual angle, but the command key is still unset.
+            if(world.HasLogicGraph||report.Text?.Contains("Demo.Speed = "+EditorLocalization.Get("GraphSessionUnset"))!=true||
+                report.Text?.Contains("Demo.Angle = 0")!=true||session.Count!=1)
+                throw new Exception("Unwritten authored key was lost or actually written");
+            declared.IsChecked=false;
+            if(report.Text?.Contains("Demo.Speed")!=false)throw new Exception("Hide uncommitted keys failed");
+            declared.IsChecked=true;filter.Text="sPeEd";await Task.Delay(80);
+            if(report.Text?.Contains("Demo.Speed")!=true||report.Text?.Contains("Demo.Angle")!=false||session.Count!=1)
+                throw new Exception("Session filter mixed names or changed state");
+            session.TryWrite("Demo.Speed",90);filter.Text="aNgLe";
+            world.Step();preview.Render(world.CaptureSnapshot());
+            if(world.LogicRevision!=revision||!session.TryRead("Demo.Angle",out int actual)||session.Count!=2||
+                report.Text?.Contains("Demo.Angle = "+actual.ToString(CultureInfo.CurrentCulture))!=true||
+                report.Text?.Contains(EditorLocalization.Get("GraphSessionUnset"))!=false)
+                throw new Exception("Manual step did not refresh C# session without graph dispatch");
+            filter.Text="runtime";preview.SetPlaybackState(false);
+            session.TryWrite("Runtime.Only",123);
+            await Task.Delay(275);preview.Render(world.CaptureSnapshot(),frameTick:true);
+            if(world.LogicRevision!=revision||report.Text?.Contains("Runtime.Only = 123")!=true)
+                throw new Exception("Live C#-only value failed to refresh independently of graph revision");
+            open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); // same button now hides panel
+            session.TryWrite("Runtime.Only",456);preview.Render(world.CaptureSnapshot(),frameTick:true);
+            if(report.Text?.Contains("Runtime.Only = 123")!=true)throw new Exception("Hidden session monitor rebuilt its report");
+            open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(report.Text?.Contains("Runtime.Only = 456")!=true)throw new Exception("Reopened session monitor did not refresh");
+            // Authored catalog can contain more names than the live 64-key budget. Never silently omit matches.
+            filter.Text="Extra.";
+            preview.EnableSessionKeyCatalog(Enumerable.Range(0,140).Select(i=>new SceneSessionKeyUsage("Extra."+i.ToString("D3",CultureInfo.InvariantCulture),GraphReads:1)).ToArray());
+            if(report.Text?.Contains(EditorLocalization.Format("GraphSessionMatches",128,140))!=true||
+                report.Text?.Contains(EditorLocalization.Get("GraphSessionNarrow"))!=true||report.Text?.Contains("Extra.139")!=false)
+                throw new Exception("Large authored session catalog did not expose display limit");
+            filter.Text="Extra.139";await Task.Delay(80);
+            if(report.Text?.Contains("Extra.139 = "+EditorLocalization.Get("GraphSessionUnset"))!=true||
+                report.Text?.Contains(EditorLocalization.Format("GraphSessionMatches",1,1))!=true||session.Count!=3)
+                throw new Exception("Search did not recover capped key or mutated session");
+        }
+        finally{preview.Close();}
     }
 
     /// <summary>Check exact scene-local key suggestions and draft-only selection in real graph and HUD windows.</summary>
@@ -7902,6 +7989,7 @@ public partial class MainWindow
                 var picker = Find<ComboBox>("GraphHistoryEvent");
                 var clear = Find<Button>("GraphHistoryClear");
                 var report = Find<TextBlock>("GraphDebugReport");
+                var sessionReport = Find<TextBlock>("GraphSessionReport");
                 check.IsChecked = true;
                 if (!world.LogicHistoryEnabled || world.InspectLogicHistory().Length != 0)
                     throw new Exception("History did not opt in or fabricated previous events");
@@ -7918,16 +8006,16 @@ public partial class MainWindow
                 if (picker.ItemCount != 33 || picker.SelectedIndex != 0) throw new Exception("History list not populated");
                 picker.SelectedIndex = 31; // tick 5 remains retained for one additional tick
                 string ReadReport() => report.Text ?? "";
-                if (!ReadReport().Contains("Counter = 5") || !ReadReport().Contains("Recorded = 5"))
+                if (!ReadReport().Contains("Counter = 5") || sessionReport.Text?.Contains("Recorded = 5") != true)
                     throw new Exception("Historical report uses live state");
                 world.Step(); preview.Render(world.CaptureSnapshot());
-                if (picker.SelectedIndex != 32 || !ReadReport().Contains("Counter = 5") ||
+                if (picker.SelectedIndex != 32 || !ReadReport().Contains("Counter = 5") || sessionReport.Text?.Contains("Recorded = 5") != true ||
                     world.InspectLogic()!.Variables.Single(v => v.Id == count).Value != 36)
                     throw new Exception("History selection changed live simulation or was lost");
                 await Task.Delay(100);
                 CaptureTestWindow(preview, "graph-event-history");
                 world.Step(); preview.Render(world.CaptureSnapshot());
-                if (picker.SelectedIndex != 0 || !ReadReport().Contains("Counter = 37") ||
+                if (picker.SelectedIndex != 0 || !ReadReport().Contains("Counter = 37") || sessionReport.Text?.Contains("Recorded = 37") != true ||
                     history[1].Snapshot.Variables.Single(v => v.Id == count).Value != 5)
                     throw new Exception("Expired history didn't return to live or old snapshot was mutated");
                 world.SetPreviewFocus(true);

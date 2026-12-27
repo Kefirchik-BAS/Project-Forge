@@ -35,6 +35,7 @@ public partial class MainWindow
             _runtimePreview.ShowPreparedScene3D(level);
             if(level is not null)
             {
+                _runtimePreview.EnableSessionKeyCatalog(SceneSessionKeyCatalog.Collect(_runtimeGraphs?.GetValueOrDefault(level.SceneId)?.Document,SceneHud.Read(level),level.Entities));
                 var runtime=_runtimeService;
                 Func<RuntimePoseTransfer[],RuntimePoseTransferResult>? transfer=null;
                 Func<Guid,bool>? trialAllowed=null;

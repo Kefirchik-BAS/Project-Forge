@@ -378,6 +378,7 @@ internal sealed partial class RuntimePreviewWindow : Window
     {
         if (paused) _metrics.Frame(_runtimeService.Hud, true);
         _paused = paused;
+        RefreshSessionDebugger(force:true);
         UpdateFrameProfiler(false, 0);
         _saveCheckpoint.Content = EditorLocalization.Get("GameSaveCheckpoint");
         _loadCheckpoint.Content = EditorLocalization.Get("GameLoadCheckpoint");
@@ -391,7 +392,7 @@ internal sealed partial class RuntimePreviewWindow : Window
     /// <summary>Normalizes keys only inside this window. Physical codes keep WASD working in Russian layout.</summary>
     private void OnMovementKey(object? sender, KeyEventArgs e)
     {
-        if(IsSegmentInput(e)||IsSphereInput(e)||IsContactInput(e)||IsBreakpointSearchInput(e))return;
+        if(IsSegmentInput(e)||IsSphereInput(e)||IsContactInput(e)||IsBreakpointSearchInput(e)||IsSessionDebugInput(e))return;
         bool down = e.RoutedEvent == KeyDownEvent;
         // Pause/end menus own keyboard navigation; paused movement input must not consume their keys.
         // SetPreviewFocus(false) already clears all held game keys when entering pause.
@@ -477,7 +478,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         long profileView = BeginProfilerView(frameTick);
         CancelTrialDrag();  // A new rendered frame invalidates its captured viewport geometry.
         RefreshScene3D(cameraSeconds);
-        RefreshLogicDebugger();
+        RefreshLogicDebugger(forceSession: !frameTick && _paused);
         RefreshScriptDebugger(routeRefresh: !frameTick && _paused);
         RefreshAnimationInspector(force: !frameTick && _paused);
         _authoredHud.SetDocument(_runtimeService.Hud);
