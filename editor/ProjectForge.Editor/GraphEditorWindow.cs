@@ -152,6 +152,8 @@ internal sealed partial class GraphEditorWindow : Window
         }));
         var addFunction=MakeButton("GraphAddFunction",()=>TryEdit(AddLocalFunction));
         addFunction.Name="GraphAddFunction"; toolbar.Children.Add(addFunction);
+        var library=MakeButton("GraphFunctionLibrary",async ()=>await ImportProjectFunctionAsync());
+        library.Name="GraphFunctionLibrary";toolbar.Children.Add(library);
         var advisor=MakeButton("LocalAiGraphButton",ShowLocalAdvisorAsync);
         advisor.Name="GraphLocalAiButton";
         ToolTip.SetTip(advisor,T("LocalAiGraphHelp"));
