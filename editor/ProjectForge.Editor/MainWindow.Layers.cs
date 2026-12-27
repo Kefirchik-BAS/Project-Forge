@@ -106,6 +106,7 @@ public partial class MainWindow
             Add("EditObjectLayers", OnEditObjectLayers, SelectedIds().Length == 1 && !SelectedIds().Any(_fixedObjects.Contains));
             Add("MaterialsTitle", () => OnMaterialsClick(this, new RoutedEventArgs()),
                 SelectedIds().Length == 1 && !SelectedIds().Any(_fixedObjects.Contains));
+            Add("MaterialSelectMatching", () => OnSelectMatchingMaterialClick(this, new RoutedEventArgs()), MatchingMaterialIds().Length > 0);
             if (SelectedIds().Length > 1)
             {
                 Add("GroupTransformTitle", () => OnGroupTransformClick(this, new RoutedEventArgs()), GroupTransformMenu.IsEnabled);
