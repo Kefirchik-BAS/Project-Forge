@@ -326,7 +326,7 @@ public static class GraphNodeTypes
 }
 
 internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible, StoreSessionInt, LoadSessionInt, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ReadGameInt, ControlAnimation, SelectAnimation, BranchAnimationClip, ReadAnimationState, PlayerSpeed, ApplyImpulse2D, SetOpacity, SetLightIntensity, SetAmbientLight, BranchRay, BranchRay3D, BranchArea, BranchJointLength, BreakJoint, CreateJoint, SetVelocity2D, BranchBodySpeed, SetAngularVelocity2D, ApplyAngularImpulse2D, SetPosition2D, SetRotation2D, Translate2D, Rotate2D, SetScale2D, ReadTransform2D, SetMirror, ParticleBurst, SetTint, SetColor3D, SetVisible3D, SetVelocity3D, SetAngularVelocity3D, ApplyImpulse3D, ApplyAngularImpulse3D, BranchLinearSpeed3D, BranchAngularSpeed3D, ReadLinearSpeed3D, ReadAngularSpeed3D, BranchSphere3D, ReadSphereCount3D, BranchLastContact3D, BranchPersistentContact3D, BranchSensorContact3D, BranchGround3D, ReadPosition3D, ReadPose3D, SetPosition3D, Translate3D, SetScale3D, SetRotation3D, Rotate3D, SetLightCone, SetLightRadius, SetLightColor, SetLightTint, PlayMaterialAudio, CallFunction, ReturnFunction }
-internal readonly record struct Instruction(Guid Node, Op Code, int Next, int FalseNext, int Slot, int Value, string? Message, Guid Target = default, int OperandSlot = -1, bool LoopAudio = false, Guid SecondaryTarget = default, int SecondaryValue = 0, bool IncludeRaySensors = false, int AreaHalfWidth = 0, int AreaHalfHeight = 0, GraphJointCreation? JointCreation = null, int SecondaryOperandSlot = -1, int TertiaryValue = 0, int TertiaryOperandSlot = -1);
+internal readonly record struct Instruction(Guid Node, Op Code, int Next, int FalseNext, int Slot, int Value, string? Message, Guid Target = default, int OperandSlot = -1, bool LoopAudio = false, Guid SecondaryTarget = default, int SecondaryValue = 0, bool IncludeRaySensors = false, int AreaHalfWidth = 0, int AreaHalfHeight = 0, GraphJointCreation? JointCreation = null, int SecondaryOperandSlot = -1, int TertiaryValue = 0, int TertiaryOperandSlot = -1, FunctionCallBindings? FunctionBindings = null);
 internal readonly record struct TimerEntry(Guid Node, int Instruction, int IntervalTicks, bool Repeat);
 
 /// <summary>Pair identity: unordered solid or 3D sensor, directed 2D sensor/visitor.</summary>
@@ -487,6 +487,8 @@ public static class GraphCompiler
             ports.Add(node.Id, table);
         }
         var functionEntries = new Dictionary<Guid, int>();
+        var functions = new Dictionary<Guid,GraphFunction>();
+        var slotOwners = new Dictionary<int,int>();
         var functionEntryNodes = new HashSet<int>();
         var functionNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var source in graph.Functions)
@@ -496,6 +498,13 @@ public static class GraphCompiler
                 graph.Nodes[entry].NodeTypeId != GraphNodeTypes.FunctionEntry || !functionEntryNodes.Add(entry))
                 throw Error("GRAPH_FUNCTION", function?.EntryNodeId, "Invalid, duplicate or unsupported local function declaration.");
             functionEntries.Add(function.Id, entry);
+            functions.Add(function.Id,function);
+            foreach(var parameter in function.Inputs.Concat(function.Outputs))
+            {
+                if(!Unique(parameter.Id))throw Error("GRAPH_FUNCTION",function.EntryNodeId,"Duplicate parameter identity.");
+                slotOwners.Add(values.Count,entry);
+                slots.Add(parameter.Id,values.Count);values.Add(parameter.DefaultValue);
+            }
         }
         var edges = new Dictionary<(Guid Node, string Port), int>();
         var inputs = new HashSet<(Guid From, string Port, Guid To)>();
@@ -636,12 +645,14 @@ public static class GraphCompiler
             Guid target = Guid.Empty, secondaryTarget = Guid.Empty;
             bool loopAudio = false, raySensors = false;
             GraphJointCreation? jointCreation = null;
+            FunctionCallBindings? functionBindings=null;
             if (op == Op.CallFunction)
             {
-                Exact(node, "function_id");
                 target = Identity(node, "function_id");
                 if (!functionEntries.TryGetValue(target, out other))
                     throw Error("GRAPH_REFERENCE", node.Id, "Local function does not exist.");
+                if(!GraphFunctionBindings.TryCompile(node,functions[target],slots,out functionBindings))
+                    throw Error("GRAPH_FUNCTION_BINDING",node.Id,"Invalid argument or result binding for local function.");
             }
             else if (GraphNodeTypes.IsInteger(node.NodeTypeId))
             {
@@ -1210,7 +1221,7 @@ public static class GraphCompiler
                     throw Error("GRAPH_REFERENCE", node.Id, "Event trigger is missing from this scene.");
             }
             else Exact(node);
-            instructions[i] = new(node.Id, op, next, other, slot, value, message, target, operandSlot, loopAudio, secondaryTarget, secondaryValue, raySensors, areaHalfWidth, areaHalfHeight, jointCreation, secondaryOperandSlot, tertiaryValue, tertiaryOperandSlot);
+            instructions[i] = new(node.Id, op, next, other, slot, value, message, target, operandSlot, loopAudio, secondaryTarget, secondaryValue, raySensors, areaHalfWidth, areaHalfHeight, jointCreation, secondaryOperandSlot, tertiaryValue, tertiaryOperandSlot, functionBindings);
         }
 
         var audio = instructions.Where(i => i.Code is Op.PlayAudio or Op.StopAudio or Op.SetAudioVolume)
@@ -1284,6 +1295,18 @@ public static class GraphCompiler
         }
         foreach (int entry in entries) AssignScope(entry, -1);
         foreach (int entry in functionEntryNodes) AssignScope(entry, entry);
+        // A parameter slot is private to its declaring function. Binding sources/destinations belong to the caller scope.
+        // Parameters are reset on every call; globals retain the existing graph-wide transaction semantics.
+        for(int i=0;i<instructions.Length;i++)
+        {
+            var instruction=instructions[i];
+            bool Available(int slot)=>!slotOwners.TryGetValue(slot,out var owner)||owner==owners[i];
+            if(!Available(instruction.Slot)||!Available(instruction.OperandSlot)||
+                !Available(instruction.SecondaryOperandSlot)||!Available(instruction.TertiaryOperandSlot)||
+                instruction.FunctionBindings is { } bindings && (bindings.Inputs.Any(b=>!Available(b.SourceSlot))||
+                    bindings.Outputs.Any(b=>!Available(b.DestinationSlot))))
+                throw Error("GRAPH_FUNCTION_SCOPE",instruction.Node,"Parameter accessed outside its function.");
+        }
         // Tri-colour DFS follows both continuations and call targets, rejecting ordinary cycles and all recursive call chains.
         // The global node cap bounds recursion and declared function count bounds the runtime return stack.
         var colour = new byte[instructions.Length];
@@ -1300,7 +1323,7 @@ public static class GraphCompiler
         foreach (int entry in functionEntryNodes) Visit(entry);
         for (int i = 0; i < owners.Length; i++)
             if (owners[i] == -2) throw Error("GRAPH_UNREACHABLE", instructions[i].Node, "Node is not reachable from an event or function.");
-        return new(graph.GraphId, instructions, slots, values.ToArray(), start, triggers, exits, contactEntries, contactExits, contactEntries3D, contactExits3D,
+        return new(graph.GraphId, instructions, graph.Variables.ToDictionary(v=>v.Id,v=>slots[v.Id]), values.ToArray(), start, triggers, exits, contactEntries, contactExits, contactEntries3D, contactExits3D,
             graph.Variables.ToDictionary(v => v.Id, v => v.Name), graph.Nodes.ToDictionary(n => n.Id, n => n.NodeTypeId), timers.ToArray(), keyDowns, keyUps, uiClicks, movementStart, movementStop, animationCompletions, markerEntries);
     }
 }

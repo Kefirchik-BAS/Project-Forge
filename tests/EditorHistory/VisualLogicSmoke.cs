@@ -300,6 +300,57 @@ internal static class VisualLogicSmoke
         if (!uncalled.Start().Trace.SequenceEqual(new[] { start.Id, end.Id }) || uncalled.ReadInt(variable) != 0)
             throw new Exception("Uncalled function executed on its own");
 
+        // Typed arguments are by-value, scoped to each call and reset before subsequent calls.
+        var fInput=new GraphFunctionParameter(Guid.NewGuid(),"Input",7);
+        var fOutput=new GraphFunctionParameter(Guid.NewGuid(),"Result",100);
+        var gInput=new GraphFunctionParameter(Guid.NewGuid(),"Input");
+        var gOutput=new GraphFunctionParameter(Guid.NewGuid(),"Result",1);
+        var typedF=fDeclaration with {Inputs=[fInput],Outputs=[fOutput]};
+        var typedG=gDeclaration with {Inputs=[gInput],Outputs=[gOutput]};
+        object Bind(Guid param,object val)=>new Dictionary<string,object>{{param.ToString("D"),val}};
+        var typedCall1=Node(GraphNodeTypes.CallFunction,("function_id",fId),("inputs",Bind(fInput.Id,3)),("outputs",Bind(fOutput.Id,variable)));
+        var typedCall2=Node(GraphNodeTypes.CallFunction,("function_id",fId),("inputs",Bind(fInput.Id,variable)),("outputs",Bind(fOutput.Id,variable)));
+        var nestedTyped=Node(GraphNodeTypes.CallFunction,("function_id",gId),("inputs",Bind(gInput.Id,fInput.Id)),("outputs",Bind(gOutput.Id,fOutput.Id)));
+        var bumpResult=Node(GraphNodeTypes.AddInt,("variable_id",fOutput.Id),("value",3));
+        var doubleInput=Node(GraphNodeTypes.MultiplyInt,("variable_id",gInput.Id),("value",2));
+        var addResult=Node(GraphNodeTypes.AddInt,("variable_id",gOutput.Id),("operand_variable_id",gInput.Id));
+        var typedGraph=functionGraph with {
+            Functions=[typedF.Write(),typedG.Write()],
+            Nodes=[start,typedCall1,typedCall2,end,fEntry,nestedTyped,bumpResult,fReturn,gEntry,doubleInput,addResult,gReturn],
+            Connections=[Connect(start,"out",typedCall1),Connect(typedCall1,"out",typedCall2),Connect(typedCall2,"out",end),
+                Connect(fEntry,"out",nestedTyped),Connect(nestedTyped,"out",bumpResult),Connect(bumpResult,"out",fReturn),
+                Connect(gEntry,"out",doubleInput),Connect(doubleInput,"out",addResult),Connect(addResult,"out",gReturn)]
+        };
+        var typedSource=GraphJson.Parse(GraphJson.Serialize(typedGraph));
+        if(!GraphFunction.TryRead(typedSource.Functions[0],out var typedCopy)||typedCopy is null||
+            !typedCopy.Inputs.SequenceEqual(typedF.Inputs)||!typedCopy.Outputs.SequenceEqual(typedF.Outputs))
+            throw new Exception("Typed function declarations roundtrip");
+        var typedCompiled=GraphCompiler.Compile(typedSource);
+        var typedInstance=typedCompiled.Instantiate();typedInstance.Start();
+        if(typedInstance.ReadInt(variable)!=24||typedInstance.TryReadInt(fInput.Id,out _)||
+            typedInstance.InspectVariables().Any(v=>v.Id==fInput.Id||v.Id==gOutput.Id))
+            throw new Exception("Typed repeated/nested arguments, return mapping or scoped slot leakage");
+        GraphDocument MutateTyped(GraphNode source,GraphNode replacement)=>typedGraph with
+        {Nodes=typedGraph.Nodes.Select(n=>n.Id==source.Id?replacement with {Id=source.Id}:n).ToArray()};
+        var defaultCall=Node(GraphNodeTypes.CallFunction,("function_id",fId),("outputs",Bind(fOutput.Id,variable)));
+        var defaultInstance=GraphCompiler.Compile(MutateTyped(typedCall2,defaultCall)).Instantiate();
+        defaultInstance.Start();if(defaultInstance.ReadInt(variable)!=18)throw new Exception("Function input default");
+        var discarded=Node(GraphNodeTypes.CallFunction,("function_id",fId));
+        var discardInstance=GraphCompiler.Compile(MutateTyped(typedCall2,discarded)).Instantiate();
+        discardInstance.Start();if(discardInstance.ReadInt(variable)!=10)throw new Exception("Discarded result changed caller");
+        Reject(()=>GraphCompiler.Compile(MutateTyped(typedCall1,Node(GraphNodeTypes.CallFunction,
+            ("function_id",fId),("inputs",Bind(fInput.Id,gInput.Id))))),"GRAPH_FUNCTION_SCOPE");
+        Reject(()=>GraphCompiler.Compile(MutateTyped(addResult,Node(GraphNodeTypes.AddInt,
+            ("variable_id",fOutput.Id),("value",1)))),"GRAPH_FUNCTION_SCOPE");
+        Reject(()=>GraphCompiler.Compile(MutateTyped(typedCall1,Node(GraphNodeTypes.CallFunction,
+            ("function_id",fId),("inputs",Bind(Guid.NewGuid(),1))))),"GRAPH_FUNCTION_BINDING");
+        Reject(()=>GraphCompiler.Compile(MutateTyped(typedCall1,Node(GraphNodeTypes.CallFunction,
+            ("function_id",fId),("outputs",Bind(fOutput.Id,42))))),"GRAPH_FUNCTION_BINDING");
+        var typedFault=MutateTyped(addResult,Node(GraphNodeTypes.DivideInt,("variable_id",gOutput.Id),("operand_variable_id",divisor)));
+        var typedFaultInstance=GraphCompiler.Compile(typedFault).Instantiate();
+        Reject(()=>typedFaultInstance.Start(),"GRAPH_DIVIDE_ZERO");
+        if(typedFaultInstance.ReadInt(variable)!=0)throw new Exception("Fault exposed partially returned parameters");
+
         Guid from = Guid.NewGuid(), to = Guid.NewGuid();
         var ray = Node(GraphNodeTypes.BranchRay2D, ("entity_id", from), ("other_entity_id", to),
             ("layer", 3), ("mask", 19), ("include_sensors", true));

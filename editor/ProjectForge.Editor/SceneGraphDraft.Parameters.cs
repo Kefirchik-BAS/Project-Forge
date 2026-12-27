@@ -1,0 +1,124 @@
+using System.Text.Json;
+using ProjectForge.VisualLogic;
+
+namespace ProjectForge.Editor;
+
+internal sealed partial class SceneGraphDraft
+{
+    private GraphDocument? _scopeDocument;
+    private readonly Dictionary<Guid,GraphFunction> _functionScopes=new();
+
+    /// <summary>Track ownership by structural flow, not canvas position. Shared/unfinished scope has no private parameters.</summary>
+    private GraphFunction? FunctionScope(Guid nodeId)
+    {
+        if(!ReferenceEquals(_scopeDocument,Document))
+        {
+            _scopeDocument=Document;_functionScopes.Clear();
+            var owners=new Dictionary<Guid,Guid>();
+            var ambiguous=new HashSet<Guid>();
+            var functions=LocalFunctions();
+            var lookup=functions.ToDictionary(f=>f.Id);
+            var outgoing=Document.Connections.ToLookup(e=>e.FromNodeId,e=>e.ToNodeId);
+            void Walk(Guid start,Guid owner)
+            {
+                var visited=new HashSet<Guid>();var pending=new Queue<Guid>();pending.Enqueue(start);
+                while(pending.TryDequeue(out var id))
+                {
+                    if(!visited.Add(id))continue;
+                    if(!owners.TryAdd(id,owner)&&owners[id]!=owner)ambiguous.Add(id);
+                    foreach(var next in outgoing[id])pending.Enqueue(next);
+                }
+            }
+            foreach(var e in Document.Events)Walk(e.EntryNodeId,Guid.Empty);
+            foreach(var f in functions)Walk(f.EntryNodeId,f.Id);
+            foreach(var pair in owners)
+                if(!ambiguous.Contains(pair.Key)&&lookup.TryGetValue(pair.Value,out var f))_functionScopes.Add(pair.Key,f);
+        }
+        return _functionScopes.GetValueOrDefault(nodeId);
+    }
+
+    /// <summary>Expose only global declarations and the selected node's private function parameters.</summary>
+    internal GraphVariable[] VariablesForNode(Guid id)
+    {
+        var function=FunctionScope(id);
+        if(function is null||function.Inputs.Length+function.Outputs.Length==0)return Document.Variables;
+        GraphVariable Variable(GraphFunctionParameter p,string label)=>new() {Id=p.Id,Name=label+" · "+p.Name,
+            DataType="Int32",DefaultValue=JsonSerializer.SerializeToElement(p.DefaultValue)};
+        return Document.Variables.Concat(function.Inputs.Select(p=>Variable(p,EditorLocalization.Get("GraphFunctionInput"))))
+            .Concat(function.Outputs.Select(p=>Variable(p,EditorLocalization.Get("GraphFunctionOutput")))).ToArray();
+    }
+
+    /// <summary>Check direct variable fields and anonymous call maps for a stable variable/parameter reference.</summary>
+    private static bool UsesVariable(GraphNode node,Guid id) =>
+        new[]{"variable_id","operand_variable_id","secondary_operand_variable_id","tertiary_operand_variable_id"}.Any(k=>ReadId(node,k)==id)||
+        new[]{"inputs","outputs"}.Any(k=>node.Properties.TryGetValue(k,out var map)&&map.ValueKind==JsonValueKind.Object&&
+            map.EnumerateObject().Any(p=>p.Value.ValueKind==JsonValueKind.String&&p.Value.TryGetGuid(out var key)&&key==id));
+
+    /// <summary>Add one parameter with an independent default; existing calls automatically use that default or discard output.</summary>
+    internal Guid AddFunctionParameter(Guid functionId,bool output,string name,int defaultValue)
+    {
+        var f=LocalFunctions().Single(f=>f.Id==functionId);
+        name=ParameterName(f,name,Guid.Empty);
+        var list=output?f.Outputs:f.Inputs;
+        if(list.Length>=GraphFunction.MaxParameters)throw new InvalidOperationException(EditorLocalization.Get("GraphFunctionParameterLimit"));
+        var parameter=new GraphFunctionParameter(Guid.NewGuid(),name,defaultValue);
+        ReplaceFunction(output?f with{Outputs=list.Append(parameter).ToArray()}:f with{Inputs=list.Append(parameter).ToArray()});
+        return parameter.Id;
+    }
+
+    /// <summary>Rename or change the default without breaking existing call bindings or body references.</summary>
+    internal void UpdateFunctionParameter(Guid functionId,Guid parameterId,string name,int defaultValue)
+    {
+        var f=LocalFunctions().Single(f=>f.Id==functionId);name=ParameterName(f,name,parameterId);
+        var old=f.Inputs.Concat(f.Outputs).Single(p=>p.Id==parameterId);
+        var updated=old with{Name=name,DefaultValue=defaultValue};
+        if(updated==old)return;
+        ReplaceFunction(f with{Inputs=f.Inputs.Select(p=>p.Id==parameterId?updated:p).ToArray(),
+            Outputs=f.Outputs.Select(p=>p.Id==parameterId?updated:p).ToArray()});
+    }
+
+    /// <summary>Reject removing a parameter referenced by a body or an authored call mapping.</summary>
+    internal void RemoveFunctionParameter(Guid functionId,Guid parameterId)
+    {
+        var f=LocalFunctions().Single(f=>f.Id==functionId);
+        if(Document.Nodes.Any(n=>UsesVariable(n,parameterId)||
+            n.NodeTypeId==GraphNodeTypes.CallFunction&&ReadId(n,"function_id")==functionId&&
+            new[]{"inputs","outputs"}.Any(k=>n.Properties.TryGetValue(k,out var m)&&m.ValueKind==JsonValueKind.Object&&
+              m.EnumerateObject().Any(p=>Guid.TryParse(p.Name,out var key)&&key==parameterId))))
+            throw new InvalidOperationException(EditorLocalization.Get("GraphFunctionParameterUsed"));
+        ReplaceFunction(f with{Inputs=f.Inputs.Where(p=>p.Id!=parameterId).ToArray(),Outputs=f.Outputs.Where(p=>p.Id!=parameterId).ToArray()});
+    }
+
+    /// <summary>Validate parameter name uniqueness within the declaration.</summary>
+    private static string ParameterName(GraphFunction function,string value,Guid except)
+    {
+        value=value.Trim();
+        if(value.Length is <1 or >80||function.Inputs.Concat(function.Outputs).Any(p=>p.Id!=except&&string.Equals(p.Name,value,StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException(EditorLocalization.Get("GraphFunctionParameterInvalid"));
+        return value;
+    }
+
+    /// <summary>Replace a single declaration atomically, preserving IDs, order and all other source data.</summary>
+    private void ReplaceFunction(GraphFunction updated) => Change(Document with
+        {Functions=LocalFunctions().Select(f=>(f.Id==updated.Id?updated:f).Write()).ToArray()});
+
+    /// <summary>Author a call's literal/variable input bindings and optional output destinations as one change.</summary>
+    internal void SetFunctionCall(Guid nodeId,Guid functionId,IReadOnlyDictionary<Guid,JsonElement> inputs,IReadOnlyDictionary<Guid,Guid> outputs)
+    {
+        var node=Find(nodeId);
+        var function=LocalFunctions().FirstOrDefault(f=>f.Id==functionId);
+        if(node?.NodeTypeId!=GraphNodeTypes.CallFunction||function is null)
+            throw new InvalidOperationException(EditorLocalization.Get("GraphFunctionMissing"));
+        var variables=VariablesForNode(nodeId).Select(v=>v.Id).ToHashSet();
+        if(inputs.Any(p=>!function.Inputs.Any(x=>x.Id==p.Key)||
+            !(p.Value.ValueKind==JsonValueKind.Number&&p.Value.TryGetInt32(out _)||
+              p.Value.ValueKind==JsonValueKind.String&&p.Value.TryGetGuid(out var id)&&variables.Contains(id)))||
+            outputs.Any(p=>!function.Outputs.Any(x=>x.Id==p.Key)||!variables.Contains(p.Value))||
+            outputs.Values.Distinct().Count()!=outputs.Count)
+            throw new InvalidOperationException(EditorLocalization.Get("GraphFunctionBindingInvalid"));
+        var properties=new Dictionary<string,JsonElement>{{"function_id",JsonSerializer.SerializeToElement(functionId)}};
+        if(inputs.Count>0)properties["inputs"]=JsonSerializer.SerializeToElement(inputs);
+        if(outputs.Count>0)properties["outputs"]=JsonSerializer.SerializeToElement(outputs);
+        Change(Document with{Nodes=Document.Nodes.Select(n=>n.Id==nodeId?n with{Properties=properties}:n).ToArray()});
+    }
+}

@@ -596,7 +596,7 @@ internal sealed partial class GraphEditorWindow : Window
     /// <summary>Show a constant or its named graph variable in compact transform node cards.</summary>
     private string TransformOperandLabel(GraphNode node,string valueKey,string variableKey) =>
         SceneGraphDraft.ReadId(node,variableKey) is Guid id
-            ? "$"+(_draft.Document.Variables.FirstOrDefault(v=>v.Id==id)?.Name ?? T("GraphMissing"))
+            ? "$"+(_draft.VariablesForNode(node.Id).FirstOrDefault(v=>v.Id==id)?.Name ?? T("GraphMissing"))
             : SceneGraphDraft.ReadValue(node,valueKey);
 
     /// <summary>Localize the fixed set of pose fields and their units.</summary>
@@ -669,28 +669,28 @@ internal sealed partial class GraphEditorWindow : Window
         }
         if (GraphNodeTypes.IsSpeedRead3D(node.NodeTypeId))
             return (ScenePrimitives3D.Read(_scene).FirstOrDefault(e=>e.Id==SceneGraphDraft.ReadId(node,"object_3d_id")).Name ?? T("GraphMissing"))
-                + " → " + (_draft.Document.Variables.FirstOrDefault(v=>v.Id==SceneGraphDraft.ReadId(node,"variable_id"))?.Name ?? T("GraphMissing"));
+                + " → " + (_draft.VariablesForNode(node.Id).FirstOrDefault(v=>v.Id==SceneGraphDraft.ReadId(node,"variable_id"))?.Name ?? T("GraphMissing"));
         if(node.NodeTypeId is GraphNodeTypes.ReadPosition3D or GraphNodeTypes.ReadPose3D)
             return (ScenePrimitives3D.Read(_scene).FirstOrDefault(e=>e.Id==SceneGraphDraft.ReadId(node,"object_3d_id")).Name??T("GraphMissing"))+
                 " · "+Position3DFieldLabel(SceneGraphDraft.ReadValue(node,"source"))+" → "+
-                (_draft.Document.Variables.FirstOrDefault(v=>v.Id==SceneGraphDraft.ReadId(node,"variable_id"))?.Name??T("GraphMissing"));
+                (_draft.VariablesForNode(node.Id).FirstOrDefault(v=>v.Id==SceneGraphDraft.ReadId(node,"variable_id"))?.Name??T("GraphMissing"));
         if (node.NodeTypeId == GraphNodeTypes.ReadTransform2D)
             return (_scene.Entities.FirstOrDefault(e=>e.Id==SceneGraphDraft.ReadId(node,"entity_id"))?.Name ?? T("GraphMissing")) +
                 " · " + PoseFieldLabel(SceneGraphDraft.ReadValue(node,"source")) + " → " +
-                (_draft.Document.Variables.FirstOrDefault(v=>v.Id==SceneGraphDraft.ReadId(node,"variable_id"))?.Name ?? T("GraphMissing"));
+                (_draft.VariablesForNode(node.Id).FirstOrDefault(v=>v.Id==SceneGraphDraft.ReadId(node,"variable_id"))?.Name ?? T("GraphMissing"));
         if (node.NodeTypeId == GraphNodeTypes.ReadAnimationState)
             return (_scene.Entities.FirstOrDefault(e=>e.Id==SceneGraphDraft.ReadId(node,"entity_id"))?.Name ?? T("GraphMissing")) +
                 " · " + AnimationFieldLabel(SceneGraphDraft.ReadValue(node,"source")) + " → " +
-                (_draft.Document.Variables.FirstOrDefault(v=>v.Id==SceneGraphDraft.ReadId(node,"variable_id"))?.Name ?? T("GraphMissing"));
+                (_draft.VariablesForNode(node.Id).FirstOrDefault(v=>v.Id==SceneGraphDraft.ReadId(node,"variable_id"))?.Name ?? T("GraphMissing"));
         if (node.NodeTypeId == GraphNodeTypes.ReadGameInt)
             return GameCounterLabel(SceneGraphDraft.ReadValue(node, "source")) + " · " +
-                (_draft.Document.Variables.FirstOrDefault(v => v.Id == SceneGraphDraft.ReadId(node, "variable_id"))?.Name ?? T("GraphMissing"));
+                (_draft.VariablesForNode(node.Id).FirstOrDefault(v => v.Id == SceneGraphDraft.ReadId(node, "variable_id"))?.Name ?? T("GraphMissing"));
         if (GraphNodeTypes.IsSession(node.NodeTypeId))
             return SceneGraphDraft.ReadValue(node, "key") + " · " +
-                (_draft.Document.Variables.FirstOrDefault(v => v.Id == SceneGraphDraft.ReadId(node, "variable_id"))?.Name ?? T("GraphMissing"));
+                (_draft.VariablesForNode(node.Id).FirstOrDefault(v => v.Id == SceneGraphDraft.ReadId(node, "variable_id"))?.Name ?? T("GraphMissing"));
         if (node.NodeTypeId == GraphNodeTypes.MessageInt)
             return SceneGraphDraft.ReadValue(node, "text") + "[" +
-                (_draft.Document.Variables.FirstOrDefault(v => v.Id == SceneGraphDraft.ReadId(node, "variable_id"))?.Name ?? T("GraphMissing")) + "]";
+                (_draft.VariablesForNode(node.Id).FirstOrDefault(v => v.Id == SceneGraphDraft.ReadId(node, "variable_id"))?.Name ?? T("GraphMissing")) + "]";
         if (GraphNodeTypes.IsMotion3D(node.NodeTypeId)||GraphNodeTypes.IsFreeTransform3DCommand(node.NodeTypeId))
         {
             bool scale=node.NodeTypeId==GraphNodeTypes.SetScale3D;
@@ -729,7 +729,7 @@ internal sealed partial class GraphEditorWindow : Window
             string label=(ScenePrimitives3D.Read(_scene).FirstOrDefault(e=>e.Id==SceneGraphDraft.ReadId(node,"object_3d_id")).Name??T("GraphMissing"))
                 + " · r=" + SceneGraphDraft.ReadValue(node,"radius_tenths") + " × 0.1";
             return node.NodeTypeId==GraphNodeTypes.ReadSphereCount3D
-                ? label+" → "+(_draft.Document.Variables.FirstOrDefault(v=>v.Id==SceneGraphDraft.ReadId(node,"variable_id"))?.Name??T("GraphMissing"))
+                ? label+" → "+(_draft.VariablesForNode(node.Id).FirstOrDefault(v=>v.Id==SceneGraphDraft.ReadId(node,"variable_id"))?.Name??T("GraphMissing"))
                 : label;
         }
         if (node.NodeTypeId == GraphNodeTypes.BranchArea2D)
@@ -783,11 +783,11 @@ internal sealed partial class GraphEditorWindow : Window
         if (node.NodeTypeId == GraphNodeTypes.SetColor3D)
             return (ScenePrimitives3D.Read(_scene).FirstOrDefault(e=>e.Id==SceneGraphDraft.ReadId(node,"object_3d_id")).Name ?? T("GraphMissing"))
                 + " · " + (SceneGraphDraft.ReadId(node,"operand_variable_id") is Guid colorVariable
-                    ? _draft.Document.Variables.FirstOrDefault(v=>v.Id==colorVariable)?.Name ?? T("GraphMissing") : "#"+TintHex(node));
+                    ? _draft.VariablesForNode(node.Id).FirstOrDefault(v=>v.Id==colorVariable)?.Name ?? T("GraphMissing") : "#"+TintHex(node));
         if (node.NodeTypeId is GraphNodeTypes.SetOpacity or GraphNodeTypes.SetMirror or GraphNodeTypes.SetTint or GraphNodeTypes.ParticleBurst or GraphNodeTypes.SetLightIntensity or GraphNodeTypes.SetLightCone or GraphNodeTypes.SetLightRadius or GraphNodeTypes.SetLightColor or GraphNodeTypes.SetLightTint or GraphNodeTypes.SetAmbientLight)
             return (node.NodeTypeId == GraphNodeTypes.SetAmbientLight ? "" :
                 (_scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "entity_id"))?.Name ?? T("GraphMissing")) + " · ") + (SceneGraphDraft.ReadId(node, "operand_variable_id") is Guid variable
-                    ? _draft.Document.Variables.FirstOrDefault(v => v.Id == variable)?.Name ?? T("GraphMissing")
+                    ? _draft.VariablesForNode(node.Id).FirstOrDefault(v => v.Id == variable)?.Name ?? T("GraphMissing")
                     : node.NodeTypeId == GraphNodeTypes.SetMirror ? SceneGraphDraft.ReadValue(node, "mode") : node.NodeTypeId is GraphNodeTypes.SetTint or GraphNodeTypes.SetLightColor ? "#" + TintHex(node) : node.NodeTypeId == GraphNodeTypes.ParticleBurst ? SceneGraphDraft.ReadValue(node, "count") : node.NodeTypeId == GraphNodeTypes.SetLightCone ? SceneGraphDraft.ReadValue(node, "degrees") + "°" : node.NodeTypeId == GraphNodeTypes.SetLightRadius ? SceneGraphDraft.ReadValue(node, "radius") : SceneGraphDraft.ReadValue(node, "percent") + "%");
         if (node.NodeTypeId == GraphNodeTypes.SetVisible)
             return (_scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "entity_id"))?.Name ?? T("GraphMissing"))
@@ -800,9 +800,9 @@ internal sealed partial class GraphEditorWindow : Window
                 T(node.Properties.TryGetValue("repeat", out var repeat) && repeat.ValueKind == System.Text.Json.JsonValueKind.True ? "GraphTimerRepeat" : "GraphTimerOnce"));
         if (node.NodeTypeId == GraphNodeTypes.ChangeHealth) return SceneGraphDraft.ReadValue(node, "value");
         if (SceneGraphDraft.IsInteger(node.NodeTypeId))
-            return (_draft.Document.Variables.FirstOrDefault(v => v.Id == SceneGraphDraft.ReadId(node, "variable_id"))?.Name ?? T("GraphMissing"))
+            return (_draft.VariablesForNode(node.Id).FirstOrDefault(v => v.Id == SceneGraphDraft.ReadId(node, "variable_id"))?.Name ?? T("GraphMissing"))
                 + " · " + (SceneGraphDraft.ReadId(node, "operand_variable_id") is Guid operand
-                    ? _draft.Document.Variables.FirstOrDefault(v => v.Id == operand)?.Name ?? T("GraphMissing")
+                    ? _draft.VariablesForNode(node.Id).FirstOrDefault(v => v.Id == operand)?.Name ?? T("GraphMissing")
                     : SceneGraphDraft.ReadValue(node, "value"));
         return "";
     }
@@ -857,6 +857,7 @@ internal sealed partial class GraphEditorWindow : Window
         }
         _inspector.Children.Add(Label(NodeLabel(node.NodeTypeId), true));
         BuildNodeNoteEditor(node);
+        BuildExtractFunctionTools(node);
         if(node.NodeTypeId is GraphNodeTypes.FunctionEntry or GraphNodeTypes.CallFunction or GraphNodeTypes.ReturnFunction)
         { BuildFunctionInspector(node); return; }
         TextBox? text = null, number = null, secondaryNumber = null, tertiaryNumber = null, areaWidthInput = null, areaHeightInput = null, jointHertzInput = null, jointDampingInput = null; ComboBox? reference = null, keyChoice = null, operandChoice = null, secondaryOperandChoice = null, tertiaryOperandChoice = null, clipChoice = null, markerChoice = null, otherChoice = null, ray3DMaskChoice = null, contactSetChoice = null; CheckBox? repeatTimer = null, visualFlag = null, loopAudio = null, jointCollideFlag = null;
@@ -925,7 +926,7 @@ internal sealed partial class GraphEditorWindow : Window
                 .Select(p=>new Choice(p.Id,p.Name+" ("+p.Id.ToString("N")[..8]+")")).ToArray();
             reference=new ComboBox {Name="ReadSpeed3DTargetInput",ItemsSource=choices,
                 SelectedIndex=Array.FindIndex(choices,c=>c.Id==SceneGraphDraft.ReadId(node,"object_3d_id")),HorizontalAlignment=HorizontalAlignment.Stretch};
-            var variables=_draft.Document.Variables.Select(v=>new Choice(v.Id,v.Name)).ToArray();
+            var variables=_draft.VariablesForNode(node.Id).Select(v=>new Choice(v.Id,v.Name)).ToArray();
             otherChoice=new ComboBox {Name="ReadSpeed3DVariableInput",ItemsSource=variables,
                 SelectedIndex=Array.FindIndex(variables,c=>c.Id==SceneGraphDraft.ReadId(node,"variable_id")),HorizontalAlignment=HorizontalAlignment.Stretch};
             _inspector.Children.Add(Label(T("GraphMotion3DTargetInvalid")));_inspector.Children.Add(reference);
@@ -938,7 +939,7 @@ internal sealed partial class GraphEditorWindow : Window
                 .Select(p=>new Choice(p.Id,p.Name+" ("+p.Id.ToString("N")[..8]+")")).ToArray();
             reference=new ComboBox{Name="ReadPosition3DTargetInput",ItemsSource=choices,
                 SelectedIndex=Array.FindIndex(choices,c=>c.Id==SceneGraphDraft.ReadId(node,"object_3d_id")),HorizontalAlignment=HorizontalAlignment.Stretch};
-            var variables=_draft.Document.Variables.Select(v=>new Choice(v.Id,v.Name)).ToArray();
+            var variables=_draft.VariablesForNode(node.Id).Select(v=>new Choice(v.Id,v.Name)).ToArray();
             otherChoice=new ComboBox{Name="ReadPosition3DVariableInput",ItemsSource=variables,
                 SelectedIndex=Array.FindIndex(variables,c=>c.Id==SceneGraphDraft.ReadId(node,"variable_id")),HorizontalAlignment=HorizontalAlignment.Stretch};
             var axes=(node.NodeTypeId==GraphNodeTypes.ReadPose3D
@@ -957,7 +958,7 @@ internal sealed partial class GraphEditorWindow : Window
             var targets=_scene.Entities.Where(e=>ids.Contains(e.Id)).Select(e=>new Choice(e.Id,e.Name)).ToArray();
             reference=new ComboBox { Name="ReadAnimationTargetInput",ItemsSource=targets,
                 SelectedIndex=Array.FindIndex(targets,c=>c.Id==SceneGraphDraft.ReadId(node,"entity_id")),HorizontalAlignment=HorizontalAlignment.Stretch };
-            var variables=_draft.Document.Variables.Select(v=>new Choice(v.Id,v.Name)).ToArray();
+            var variables=_draft.VariablesForNode(node.Id).Select(v=>new Choice(v.Id,v.Name)).ToArray();
             otherChoice=new ComboBox { Name="ReadAnimationVariableInput",ItemsSource=variables,
                 SelectedIndex=Array.FindIndex(variables,c=>c.Id==SceneGraphDraft.ReadId(node,"variable_id")),HorizontalAlignment=HorizontalAlignment.Stretch };
             var fields=new[]{"frame","sequence","progress_percent","paused","finished","frame_count","sequence_length"}.Select(field=>new KeyOption(field,AnimationFieldLabel(field))).ToArray();
@@ -977,7 +978,7 @@ internal sealed partial class GraphEditorWindow : Window
             var targets=_scene.Entities.Where(e=>ids.Contains(e.Id)).Select(e=>new Choice(e.Id,e.Name)).ToArray();
             reference=new ComboBox { Name="ReadPoseTargetInput",ItemsSource=targets,
                 SelectedIndex=Array.FindIndex(targets,c=>c.Id==SceneGraphDraft.ReadId(node,"entity_id")),HorizontalAlignment=HorizontalAlignment.Stretch };
-            var variables=_draft.Document.Variables.Select(v=>new Choice(v.Id,v.Name)).ToArray();
+            var variables=_draft.VariablesForNode(node.Id).Select(v=>new Choice(v.Id,v.Name)).ToArray();
             otherChoice=new ComboBox { Name="ReadPoseVariableInput",ItemsSource=variables,
                 SelectedIndex=Array.FindIndex(variables,c=>c.Id==SceneGraphDraft.ReadId(node,"variable_id")),HorizontalAlignment=HorizontalAlignment.Stretch };
             var fields=new[]{"position_x","position_y","rotation_degrees","scale_x_percent","scale_y_percent"}.Select(field=>new KeyOption(field,PoseFieldLabel(field))).ToArray();
@@ -993,7 +994,7 @@ internal sealed partial class GraphEditorWindow : Window
         }
         else if (node.NodeTypeId == GraphNodeTypes.ReadGameInt)
         {
-            var choices = _draft.Document.Variables.Select(v => new Choice(v.Id, v.Name)).ToArray();
+            var choices = _draft.VariablesForNode(node.Id).Select(v => new Choice(v.Id, v.Name)).ToArray();
             var active = SceneGraphDraft.ReadId(node, "variable_id");
             reference = new ComboBox { ItemsSource = choices, SelectedIndex = Array.FindIndex(choices, c => c.Id == active),
                 HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -1008,7 +1009,7 @@ internal sealed partial class GraphEditorWindow : Window
         }
         else if (GraphNodeTypes.IsSession(node.NodeTypeId))
         {
-            var choices = _draft.Document.Variables.Select(v => new Choice(v.Id, v.Name)).ToArray();
+            var choices = _draft.VariablesForNode(node.Id).Select(v => new Choice(v.Id, v.Name)).ToArray();
             var active = SceneGraphDraft.ReadId(node, "variable_id");
             reference = new ComboBox { ItemsSource = choices, SelectedIndex = Array.FindIndex(choices, c => c.Id == active),
                 HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -1021,7 +1022,7 @@ internal sealed partial class GraphEditorWindow : Window
         }
         else if (node.NodeTypeId == GraphNodeTypes.MessageInt)
         {
-            var choices = _draft.Document.Variables.Select(v => new Choice(v.Id, v.Name)).ToArray();
+            var choices = _draft.VariablesForNode(node.Id).Select(v => new Choice(v.Id, v.Name)).ToArray();
             var active = SceneGraphDraft.ReadId(node, "variable_id");
             reference = new ComboBox { ItemsSource = choices, SelectedIndex = Array.FindIndex(choices, c => c.Id == active),
                 HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -1151,7 +1152,7 @@ internal sealed partial class GraphEditorWindow : Window
             _inspector.Children.Add(Label(T("GraphRay3DMask")));_inspector.Children.Add(ray3DMaskChoice);
             if(node.NodeTypeId==GraphNodeTypes.ReadSphereCount3D)
             {
-                var variables=_draft.Document.Variables.Select(v=>new Choice(v.Id,v.Name)).ToArray();
+                var variables=_draft.VariablesForNode(node.Id).Select(v=>new Choice(v.Id,v.Name)).ToArray();
                 otherChoice=new ComboBox {Name="Sphere3DVariableInput",ItemsSource=variables,
                     SelectedIndex=Array.FindIndex(variables,c=>c.Id==SceneGraphDraft.ReadId(node,"variable_id")),HorizontalAlignment=HorizontalAlignment.Stretch};
                 _inspector.Children.Add(Label(T("GraphVariableName")));_inspector.Children.Add(otherChoice);
@@ -1238,7 +1239,7 @@ internal sealed partial class GraphEditorWindow : Window
             var sceneTriggers = ProjectService.GraphTriggers(_scene);
             var choices = trigger
                 ? _scene.Entities.Where(e => sceneTriggers.Contains(e.Id)).Select(e => new Choice(e.Id, e.Name)).ToArray()
-                : _draft.Document.Variables.Select(v => new Choice(v.Id, v.Name)).ToArray();
+                : _draft.VariablesForNode(node.Id).Select(v => new Choice(v.Id, v.Name)).ToArray();
             var active = SceneGraphDraft.ReadId(node, trigger ? "entity_id" : "variable_id");
             reference = new ComboBox { ItemsSource = choices, SelectedIndex = Array.FindIndex(choices, c => c.Id == active),
                 HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -1380,7 +1381,7 @@ internal sealed partial class GraphEditorWindow : Window
                 SelectedIndex=Array.FindIndex(targets,c=>c.Id==SceneGraphDraft.ReadId(node,"object_3d_id")),
                 HorizontalAlignment=HorizontalAlignment.Stretch };
             var operands=new[]{new Choice(Guid.Empty,T("GraphOperandConstant"))}
-                .Concat(_draft.Document.Variables.Select(v=>new Choice(v.Id,v.Name))).ToArray();
+                .Concat(_draft.VariablesForNode(node.Id).Select(v=>new Choice(v.Id,v.Name))).ToArray();
             var variable=SceneGraphDraft.ReadId(node,"operand_variable_id")??Guid.Empty;
             var input=new TextBox { Name="Color3DRgbInput", Text=TintHex(node), MaxLength=7, IsEnabled=variable==Guid.Empty };
             number=input;
@@ -1416,7 +1417,7 @@ internal sealed partial class GraphEditorWindow : Window
             else if (node.NodeTypeId is GraphNodeTypes.SetOpacity or GraphNodeTypes.SetMirror or GraphNodeTypes.SetTint or GraphNodeTypes.ParticleBurst or GraphNodeTypes.SetLightIntensity or GraphNodeTypes.SetLightCone or GraphNodeTypes.SetLightRadius or GraphNodeTypes.SetLightColor or GraphNodeTypes.SetLightTint or GraphNodeTypes.SetAmbientLight)
             {
                 var operands = new[] { new Choice(Guid.Empty, T("GraphOperandConstant")) }
-                    .Concat(_draft.Document.Variables.Select(v => new Choice(v.Id, v.Name))).ToArray();
+                    .Concat(_draft.VariablesForNode(node.Id).Select(v => new Choice(v.Id, v.Name))).ToArray();
                 var variable = SceneGraphDraft.ReadId(node, "operand_variable_id") ?? Guid.Empty;
                 bool mirror = node.NodeTypeId == GraphNodeTypes.SetMirror;
                 bool tint = node.NodeTypeId is GraphNodeTypes.SetTint or GraphNodeTypes.SetLightColor;
@@ -1558,10 +1559,10 @@ internal sealed partial class GraphEditorWindow : Window
                 _inspector.Children.Add(Label(axis+(scale?" %":rotation?" ×0.1°":" ×0.1")));
                 ComboBox? source=null;
                 var variable=SceneGraphDraft.ReadId(node,variableKey)??Guid.Empty;
-                if(position&&(_draft.Document.Variables.Length>0||variable!=Guid.Empty))
+                if(position&&(_draft.VariablesForNode(node.Id).Length>0||variable!=Guid.Empty))
                 {
                     var operands=new[]{new Choice(Guid.Empty,T("GraphOperandConstant"))}
-                        .Concat(_draft.Document.Variables.Select(v=>new Choice(v.Id,v.Name))).ToArray();
+                        .Concat(_draft.VariablesForNode(node.Id).Select(v=>new Choice(v.Id,v.Name))).ToArray();
                     source=new ComboBox{Name="Position3D"+axis+"OperandInput",ItemsSource=operands,
                         SelectedIndex=Array.FindIndex(operands,c=>c.Id==variable),HorizontalAlignment=HorizontalAlignment.Stretch};
                     input.IsEnabled=source.SelectedItem is Choice{Id:var selected}&&selected==Guid.Empty;
@@ -1570,7 +1571,7 @@ internal sealed partial class GraphEditorWindow : Window
                 }
                 _inspector.Children.Add(input);return(input,source);
             }
-            if(position&&_draft.Document.Variables.Length>0)_inspector.Children.Add(Label(T(scale?"GraphScale3DVariableHelp":rotation?"GraphRotation3DVariableHelp":"GraphPosition3DVariableHelp")));
+            if(position&&_draft.VariablesForNode(node.Id).Length>0)_inspector.Children.Add(Label(T(scale?"GraphScale3DVariableHelp":rotation?"GraphRotation3DVariableHelp":"GraphPosition3DVariableHelp")));
             (number,operandChoice)=Axis("X",scale?"x_percent":"x_tenths","operand_variable_id");
             (secondaryNumber,secondaryOperandChoice)=Axis("Y",scale?"y_percent":"y_tenths","secondary_operand_variable_id");
             (tertiaryNumber,tertiaryOperandChoice)=Axis("Z",scale?"z_percent":"z_tenths","tertiary_operand_variable_id");
@@ -1628,10 +1629,10 @@ internal sealed partial class GraphEditorWindow : Window
                 var input = new TextBox { Name=inputName, Text=raw.Length==0 ? fallback : raw, MaxLength=6 };
                 var variable = SceneGraphDraft.ReadId(node,variableKey) ?? Guid.Empty;
                 ComboBox? source = null;
-                if (_draft.Document.Variables.Length>0 || variable!=Guid.Empty)
+                if (_draft.VariablesForNode(node.Id).Length>0 || variable!=Guid.Empty)
                 {
                     var operands = new[] { new Choice(Guid.Empty,T("GraphOperandConstant")) }
-                        .Concat(_draft.Document.Variables.Select(v=>new Choice(v.Id,v.Name))).ToArray();
+                        .Concat(_draft.VariablesForNode(node.Id).Select(v=>new Choice(v.Id,v.Name))).ToArray();
                     source = new ComboBox { Name=sourceName,ItemsSource=operands,
                         SelectedIndex=Array.FindIndex(operands,choice=>choice.Id==variable),HorizontalAlignment=HorizontalAlignment.Stretch };
                     input.IsEnabled=source.SelectedItem is Choice { Id:var selected } && selected==Guid.Empty;
@@ -1641,7 +1642,7 @@ internal sealed partial class GraphEditorWindow : Window
                 _inspector.Children.Add(input);
                 return (input,source);
             }
-            if (_draft.Document.Variables.Length>0)
+            if (_draft.VariablesForNode(node.Id).Length>0)
                 _inspector.Children.Add(Label(T("GraphTransformVariableHelp")));
             (number,operandChoice)=Axis(PrimaryLabel(),pair ? "x" : "degrees","operand_variable_id",
                 "TransformValueInput","TransformOperandInput",scale ? "100" : relative ? "10" : "0");

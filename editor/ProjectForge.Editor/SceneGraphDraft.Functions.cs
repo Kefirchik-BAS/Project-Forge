@@ -1,0 +1,70 @@
+using ProjectForge.VisualLogic;
+
+namespace ProjectForge.Editor;
+
+internal sealed partial class SceneGraphDraft
+{
+    internal const int MaxExtractNodes=32;
+
+    /// <summary>List safe terminal choices along a linear chain. Stop before branches, exits or shared continuation nodes.</summary>
+    internal GraphNode[] ExtractableChain(Guid first)
+    {
+        if(Document.Functions.Length>=GraphFunction.MaxFunctions||Document.Nodes.Length>GraphCompiler.MaxNodes-3||
+            Document.Connections.Length>GraphCompiler.MaxNodes*2-3)return [];
+        var chain=new List<GraphNode>();
+        var seen=new HashSet<Guid>();
+        var id=first;
+        while(chain.Count<MaxExtractNodes && seen.Add(id) && Find(id) is { } node)
+        {
+            var ports=GraphNodeTypes.Ports(node.NodeTypeId);
+            if(ports.Length!=2||!ports.Any(p=>p.Direction=="input"&&p.Id=="in")||
+               !ports.Any(p=>p.Direction=="output"&&p.Id=="out"))break;
+            var incoming=Document.Connections.Where(e=>e.ToNodeId==id).ToArray();
+            if(incoming.Length==0||incoming.Any(e=>e.ToPortId!="in")||
+                chain.Count>0&&(incoming.Length!=1||incoming[0].FromNodeId!=chain[^1].Id))break;
+            var outgoing=Document.Connections.Where(e=>e.FromNodeId==id).ToArray();
+            if(outgoing.Length!=1||outgoing[0].FromPortId!="out"||outgoing[0].ToPortId!="in"||
+                Find(outgoing[0].ToNodeId) is null||seen.Contains(outgoing[0].ToNodeId))break;
+            chain.Add(node);
+            id=outgoing[0].ToNodeId;
+        }
+        return chain.ToArray();
+    }
+
+    /// <summary>Move a complete linear chain into a new local function, keeping source UUIDs and notes.
+    /// The original flow is replaced by one call. Compile both source and replacement before a single undoable commit.</summary>
+    internal Guid ExtractFunction(Guid first,Guid last,string name,GraphPosition entryPosition,
+        GraphPosition returnPosition,IReadOnlyDictionary<Guid,GraphPosition> bodyPositions)
+    {
+        name=FunctionName(name);
+        var choices=ExtractableChain(first);
+        int end=Array.FindIndex(choices,n=>n.Id==last);
+        if(end<0)throw new InvalidOperationException(EditorLocalization.Get("GraphExtractInvalid"));
+        var chain=choices.Take(end+1).ToArray();
+        var body=chain.Select(n=>n.Id).ToHashSet();
+        static bool Valid(GraphPosition p)=>double.IsFinite(p.X)&&double.IsFinite(p.Y)&&Math.Abs(p.X)<=100000&&Math.Abs(p.Y)<=100000;
+        if(!Valid(entryPosition)||!Valid(returnPosition)||chain.Any(n=>!bodyPositions.TryGetValue(n.Id,out var p)||!Valid(p)))
+            throw new InvalidOperationException(EditorLocalization.Get("GraphPlacementUnavailable"));
+        // A valid source rules out hidden cycles, invalid scope links and malformed property references.
+        Compile();
+        var finalEdge=Document.Connections.Single(e=>e.FromNodeId==last);
+        var entry=new GraphNode { Id=Guid.NewGuid(), NodeTypeId=GraphNodeTypes.FunctionEntry,NodeVersion=1,
+            Position=entryPosition,Properties=new(),Ports=GraphNodeTypes.Ports(GraphNodeTypes.FunctionEntry) };
+        var function=new GraphFunction(Guid.NewGuid(),name,entry.Id);
+        var exit=new GraphNode { Id=Guid.NewGuid(), NodeTypeId=GraphNodeTypes.ReturnFunction,NodeVersion=1,
+            Position=returnPosition,Properties=new(),Ports=GraphNodeTypes.Ports(GraphNodeTypes.ReturnFunction) };
+        var call=new GraphNode { Id=Guid.NewGuid(), NodeTypeId=GraphNodeTypes.CallFunction,NodeVersion=1,
+            Position=chain[0].Position,Properties=new(){["function_id"]=System.Text.Json.JsonSerializer.SerializeToElement(function.Id)},
+            Ports=GraphNodeTypes.Ports(GraphNodeTypes.CallFunction) };
+        GraphConnection Link(Guid from,Guid to)=>new(){Id=Guid.NewGuid(),FromNodeId=from,FromPortId="out",ToNodeId=to,ToPortId="in"};
+        var connections=Document.Connections.Where(e=>e.Id!=finalEdge.Id).Select(e=>e.ToNodeId==first
+            ?e with{ToNodeId=call.Id}:e).Concat([Link(call.Id,finalEdge.ToNodeId),Link(entry.Id,first),Link(last,exit.Id)]).ToArray();
+        var next=Document with{
+            Functions=Document.Functions.Append(function.Write()).ToArray(),
+            Nodes=Document.Nodes.Select(n=>body.Contains(n.Id)?n with{Position=bodyPositions[n.Id]}:n).Concat([entry,exit,call]).ToArray(),
+            Connections=connections };
+        CompileDocument(next);
+        Change(next);
+        return call.Id;
+    }
+}

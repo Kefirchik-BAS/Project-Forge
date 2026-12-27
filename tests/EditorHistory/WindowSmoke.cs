@@ -5523,6 +5523,153 @@ public partial class MainWindow
             throw new Exception("F5 function execution");
     }
 
+    /// <summary>Extract a reusable sequence without altering its authored actions or external callers.</summary>
+    private async Task VerifyGraphFunctionWorkflowAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateAsync(root.FullName,"Graph extraction");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        var draft=SceneGraphDraft.Create("Extract",[]);
+        Guid count=draft.AddVariable("Counter",0);
+        Guid first=draft.AddNode(GraphNodeTypes.AddInt,350,50),last=draft.AddNode(GraphNodeTypes.MultiplyInt,680,50);
+        draft.SetProperties(first,"",count,2);draft.SetProperties(last,"",count,5);
+        draft.SetNodeNote(first,"Существующий комментарий");
+        Guid start=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
+        Guid message=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Message).Id;
+        draft.Connect(start,"out",first);draft.Connect(first,"out",last);draft.Connect(last,"out",message);
+        Guid key=draft.AddNode(GraphNodeTypes.KeyDown,40,400);
+        draft.SetProperties(key,"A",null,0);draft.Connect(key,"out",first);
+        var original=draft.Document;
+        var originalInstance=draft.Compile().Instantiate();
+        var originalResult=originalInstance.Start();
+        var join=new SceneGraphDraft(original,[]);
+        join.Connect(key,"out",last);
+        if(!join.ExtractableChain(first).Select(n=>n.Id).SequenceEqual(new[]{first}))
+            throw new Exception("Extraction crossed an external input");
+        var blocked=join.Document;
+        GraphPosition P(double x,double y)=>new(){X=x,Y=y};
+        var positions=new Dictionary<Guid,GraphPosition>{{first,P(400,750)},{last,P(750,750)}};
+        try {join.ExtractFunction(first,last,"Unsafe",P(40,750),P(1100,750),positions);throw new Exception("Shared chain extracted");}
+        catch(InvalidOperationException){}
+        if(!ReferenceEquals(join.Document,blocked))throw new Exception("Refused extraction mutated draft");
+        Guid call=draft.ExtractFunction(first,last,"Общие действия",P(40,750),P(1100,750),positions);
+        var extracted=draft.Document;
+        var declaration=draft.LocalFunctions().Single();
+        var resultInstance=draft.Compile().Instantiate();
+        var result=resultInstance.Start();
+        if(resultInstance.ReadInt(count)!=10||originalInstance.ReadInt(count)!=10||result.Message!=originalResult.Message||
+            !result.Commands.SequenceEqual(originalResult.Commands)||
+            !result.Trace.Where(id=>original.Nodes.Any(n=>n.Id==id)).SequenceEqual(originalResult.Trace)||
+            extracted.Connections.Count(e=>e.ToNodeId==call)!=2||draft.NodeNote(first)!="Существующий комментарий"||
+            SceneGraphDraft.ReadId(draft.Find(call)!,"function_id")!=declaration.Id)
+            throw new Exception("Extraction changed authored behaviour or references");
+        draft.Undo(false);if(!ReferenceEquals(original,draft.Document))throw new Exception("Extraction must be atomic undo");
+        draft.Undo(true);if(!ReferenceEquals(extracted,draft.Document))throw new Exception("Extraction redo");
+        draft.Undo(false);
+        var saved=await ProjectService.SaveSceneGraphAsync(project,scene,original,null);
+        var source=await ProjectService.ReadSceneGraphSourceAsync(project,scene);
+        var dialog=new GraphEditorWindow(project,scene,source);
+        var opened=dialog.ShowDialog<bool>(this);
+        T Find<T>(string name) where T:Control=>dialog.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        Button Action(string key)=>dialog.GetVisualDescendants().OfType<Button>().Single(x=>x.Content?.ToString()==EditorLocalization.Get(key));
+        try
+        {
+            await Task.Delay(100);
+            Find<TextBox>("FindGraphNodeText").Text=first.ToString("D");await Task.Delay(70);
+            Action("GraphFindGo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
+            Find<Expander>("GraphExtractExpander").IsExpanded=true;await Task.Delay(100);
+            var choices=Find<ComboBox>("GraphExtractLast");
+            if(choices.Items.Count!=3)throw new Exception("Expected three eligible terminal nodes");
+            choices.SelectedIndex=1;Find<TextBox>("GraphExtractName").Text="Общие действия";
+            Find<Button>("GraphExtractApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
+            if(Find<ComboBox>("GraphFunctionTarget").SelectedItem?.ToString()!="Общие действия")
+                throw new Exception("Extracted call inspector");
+            Find<Button>("GraphFunctionGoDefinition").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
+            if(Find<TextBox>("GraphFunctionName").Text!="Общие действия"||Find<ComboBox>("GraphFunctionCallSites").Items.Count!=1)
+                throw new Exception("Definition and usages navigation");
+            Find<Button>("GraphFunctionGoCall").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
+            if(Find<ComboBox>("GraphFunctionTarget").SelectedItem?.ToString()!="Общие действия")
+                throw new Exception("Navigate to caller");
+            Action("SaveNow").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(await Task.WhenAny(opened,Task.Delay(5000))!=opened||!await opened)throw new Exception("Extracted function save");
+        }
+        finally{if(dialog.IsVisible)dialog.Close(false);await opened;}
+        var loaded=await ProjectService.LoadSceneGraphAsync(project,scene)??throw new Exception("Extracted reload");
+        var persisted=new SceneGraphDraft(loaded.Document,[]);
+        resultInstance=loaded.Compiled.Instantiate();result=resultInstance.Start();
+        if(loaded.Digest==saved.Digest||persisted.LocalFunctions().Length!=1||resultInstance.ReadInt(count)!=10||
+            persisted.NodeNote(first)!="Существующий комментарий"||
+            !result.Trace.Where(id=>original.Nodes.Any(n=>n.Id==id)).SequenceEqual(originalResult.Trace))
+            throw new Exception("Persisted extraction behaviour");
+    }
+
+    /// <summary>Author typed local parameters, bind a literal/result in the GUI, and execute the saved graph.</summary>
+    private async Task VerifyGraphFunctionParametersAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateAsync(root.FullName,"Graph typed functions");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        var draft=SceneGraphDraft.Create("Typed functions",[]);
+        Guid count=draft.AddVariable("Counter",0);
+        Guid entry=draft.AddFunction("Вычисление",40,450,900);
+        var function=draft.LocalFunctions().Single();
+        Guid input=draft.AddFunctionParameter(function.Id,false,"Количество",2);
+        Guid output=draft.AddFunctionParameter(function.Id,true,"Итог",1);
+        Guid exit=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.ReturnFunction).Id;
+        Guid add=draft.AddNode(GraphNodeTypes.AddInt,350,450);
+        draft.Connect(entry,"out",add);draft.Connect(add,"out",exit);
+        draft.SetProperties(add,"",output,0,operandVariable:input);
+        Guid start=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
+        Guid message=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Message).Id;
+        Guid call=draft.AddNode(GraphNodeTypes.CallFunction,350,50);
+        draft.Connect(start,"out",call);draft.Connect(call,"out",message);
+        if(draft.VariablesForNode(add).Length!=3||draft.VariablesForNode(call).Length!=1)
+            throw new Exception("Editor parameter visibility");
+        var before=draft.Document;
+        try{draft.RemoveFunctionParameter(function.Id,input);throw new Exception("Referenced parameter removed");}
+        catch(InvalidOperationException){}
+        if(!ReferenceEquals(before,draft.Document))throw new Exception("Parameter removal changed graph");
+        draft.SetFunctionCall(call,function.Id,new Dictionary<Guid,JsonElement>(),new Dictionary<Guid,Guid>{{output,count}});
+        var runtime=draft.Compile().Instantiate();runtime.Start();
+        if(runtime.ReadInt(count)!=3)throw new Exception("Default argument or output");
+        try{draft.RemoveVariable(count);throw new Exception("Bound result variable removed");}
+        catch(InvalidOperationException){}
+        var saved=await ProjectService.SaveSceneGraphAsync(project,scene,draft.Document,null);
+        var source=await ProjectService.ReadSceneGraphSourceAsync(project,scene);
+        var dialog=new GraphEditorWindow(project,scene,source);
+        var opened=dialog.ShowDialog<bool>(this);
+        T Find<T>(string name) where T:Control=>dialog.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        Button Action(string key)=>dialog.GetVisualDescendants().OfType<Button>().Single(x=>x.Content?.ToString()==EditorLocalization.Get(key));
+        try
+        {
+            await Task.Delay(100);
+            Find<TextBox>("FindGraphNodeText").Text=entry.ToString("D");await Task.Delay(70);
+            Action("GraphFindGo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
+            Find<TextBox>("GraphParameterNameInput0").Text="Число";
+            Find<TextBox>("GraphParameterDefaultInput0").Text="4";
+            Find<Button>("GraphParameterApplyInput0").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
+            if(Find<TextBox>("GraphParameterNameInput0").Text!="Число")throw new Exception("Parameter name editor");
+            Find<TextBox>("FindGraphNodeText").Text=call.ToString("D");await Task.Delay(70);
+            Action("GraphFindGo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
+            var choice=Find<ComboBox>("GraphCallInput0");
+            if(choice.Items.Count!=3||Find<ComboBox>("GraphCallOutput0").SelectedItem?.ToString()!="Counter")
+                throw new Exception("Typed call picker or restored output binding");
+            choice.SelectedIndex=1;Find<TextBox>("GraphCallLiteral0").Text="12";
+            Find<Button>("GraphFunctionApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
+            if(Find<TextBox>("GraphCallLiteral0").Text!="12")throw new Exception("Literal binding not retained");
+            Action("SaveNow").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(await Task.WhenAny(opened,Task.Delay(5000))!=opened||!await opened)throw new Exception("Typed function save");
+        }
+        finally{if(dialog.IsVisible)dialog.Close(false);await opened;}
+        var loaded=await ProjectService.LoadSceneGraphAsync(project,scene)??throw new Exception("Typed graph load");
+        var reopened=new SceneGraphDraft(loaded.Document,[]);
+        runtime=loaded.Compiled.Instantiate();runtime.Start();
+        if(loaded.Digest==saved.Digest||runtime.ReadInt(count)!=13||runtime.TryReadInt(input,out _)||
+            reopened.LocalFunctions().Single().Inputs.Single().Name!="Число")throw new Exception("Typed graph persisted execution");
+        using var world=EngineRuntimeService.StartScene(Path.GetDirectoryName(project.ProjectFilePath)!,scene.Entities,null,1,
+            SceneMovementKeys.Default,graph:loaded.Compiled);
+        if(world.InspectLogic()!.Variables.Single(v=>v.Id==count).Value!=13)
+            throw new Exception("F5 typed function execution");
+    }
+
     /// <summary>Exercise bounded event recording through the actual F5 controls and native fixed ticks.</summary>
     private async Task VerifyGraphEventHistoryAsync(DirectoryInfo root)
     {
@@ -6704,6 +6851,8 @@ public partial class MainWindow
         await VerifyGraphEditorAsync(root);
         await VerifyGraphNodeNotesAsync(root);
         await VerifyGraphFunctionsAsync(root);
+        await VerifyGraphFunctionWorkflowAsync(root);
+        await VerifyGraphFunctionParametersAsync(root);
         await VerifyGraphMeasuredLayoutAsync(root);
         await VerifyGraphEventHistoryAsync(root);
         await VerifyGraphBreakpointAsync(root);
