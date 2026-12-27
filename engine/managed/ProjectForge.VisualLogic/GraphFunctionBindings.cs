@@ -4,7 +4,7 @@ namespace ProjectForge.VisualLogic;
 
 internal readonly record struct FunctionInput(int ParameterSlot,int SourceSlot,int Literal);
 internal readonly record struct FunctionOutput(int ParameterSlot,int DestinationSlot,int DefaultValue);
-internal sealed record FunctionCallBindings(FunctionInput[] Inputs,FunctionOutput[] Outputs);
+internal sealed record FunctionCallBindings(GraphFunction Declaration, FunctionInput[] Inputs,FunctionOutput[] Outputs);
 
 /// <summary>Validate call-site argument and result maps. Omitted input values use declaration defaults;
 /// omitted result destinations discard the result. Variables are stable graph or caller-local parameter IDs.</summary>
@@ -47,6 +47,6 @@ internal static class GraphFunctionBindings
                 !slots.TryGetValue(id,out destination)||!destinations.Add(destination)))return false;
             outputBindings.Add(new(slots[parameter.Id],destination,parameter.DefaultValue));
         }
-        result=new(inputBindings.ToArray(),outputBindings.ToArray());return true;
+        result=new(function,inputBindings.ToArray(),outputBindings.ToArray());return true;
     }
 }
