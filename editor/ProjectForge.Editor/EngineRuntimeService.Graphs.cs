@@ -580,6 +580,11 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphRay3
                     break;
             }
         }
+        if (result.Trace.Length != 0)
+        {
+            RecordLogicHistory();
+            ObserveLogicBreakpoint(result.Trace);
+        }
     }
 
     private readonly HashSet<Guid> _graphTransformTargets = new();
@@ -726,6 +731,7 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphRay3
         _logic = null;
         ClearGraphInput();
         LogicRevision++;
+        RecordLogicHistory();
         Console.Error.WriteLine(error);
     }
 }
