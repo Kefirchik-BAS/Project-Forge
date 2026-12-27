@@ -34,6 +34,7 @@ public partial class MainWindow
             $"{(HasChanges ? "* " : "")}{_currentProject.Name} — Project Forge";
         if (_runningBuild is int build) Title += $" · #{build}";
         RecoveryCopyMenu.IsEnabled = _currentProject is not null && _currentScene is not null && HasChanges;
+        RecoveryExtractMenu.IsEnabled = _currentProject is not null;
         if (!ReferenceEquals(_conflictedSavedScene, _savedScene)) _conflictedSavedScene = null;
         RecoveryConflictButton.IsVisible = RecoveryCopyMenu.IsEnabled && _savedScene is not null &&
             ReferenceEquals(_conflictedSavedScene, _savedScene);

@@ -20,6 +20,7 @@
           <MenuItem Header="{DynamicResource MenuOpen}" Click="OnOpenProjectClick" />
           <MenuItem Header="{DynamicResource MenuSave}" Click="OnSaveProjectClick" />
           <MenuItem x:Name="RecoveryCopyMenu" Header="{DynamicResource RecoveryMenu}" IsEnabled="False" Click="OnSaveRecoveryCopyClick" />
+          <MenuItem x:Name="RecoveryExtractMenu" Header="{DynamicResource RecoveryExtractMenu}" IsEnabled="False" Click="OnExtractRecoveryClick" />
           <Separator />
           <MenuItem x:Name="ResourceDockMenu" Header="{DynamicResource DockToggle}" Click="OnToggleResourceDock"/>
           <MenuItem x:Name="ResourceLocateMenu" Header="{DynamicResource DockLocate}" Click="OnLocateResource"/>

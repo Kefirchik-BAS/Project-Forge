@@ -25,7 +25,26 @@ internal sealed record CSharpBehaviourCatalog(string[] Names, bool Complete)
         {
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
             if (stream.Length is < 1 or > MaxAssemblyBytes) return new([], false);
-            using var pe = new PEReader(stream, PEStreamOptions.PrefetchMetadata);
+            return ReadStream(stream, token);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or BadImageFormatException or InvalidOperationException or ArgumentException)
+        { return new([], false); }
+    }
+
+    /// <summary>Read the already hashed trial artifact without reopening its filesystem path.</summary>
+    internal static CSharpBehaviourCatalog Read(byte[] bytes, CancellationToken token)
+    {
+        if (bytes.Length < 1 || bytes.Length > MaxAssemblyBytes) return new([], false);
+        using var stream = new MemoryStream(bytes, writable: false);
+        return ReadStream(stream, token);
+    }
+
+    /// <summary>Inspect managed metadata only; the stream is owned by its caller.</summary>
+    private static CSharpBehaviourCatalog ReadStream(Stream stream, CancellationToken token)
+    {
+        try
+        {
+            using var pe = new PEReader(stream, PEStreamOptions.PrefetchMetadata | PEStreamOptions.LeaveOpen);
             if (!pe.HasMetadata) return new([], false);
             var reader = pe.GetMetadataReader();
             if (!reader.IsAssembly || reader.TypeDefinitions.Count > MaxTypes || reader.MethodDefinitions.Count > MaxMethods)

@@ -119,7 +119,7 @@ internal sealed partial class GraphEditorWindow
         public override string ToString() => Label;
     }
 
-    private sealed record GraphRecipeSelection(int Index, string Message, string Variable, int Threshold, ConsumableRecipeSettings? Consumable = null);
+    private sealed record GraphRecipeSelection(int Index, string Message, string Variable, int Threshold, ConsumableRecipeSettings? Consumable = null, MissionHudRecipeSettings? Mission = null);
 
     /// <summary>Collect parameters for an editable recipe before inserting any nodes.</summary>
     private async Task<GraphRecipeSelection?> SelectRecipeAsync()
@@ -127,9 +127,14 @@ internal sealed partial class GraphEditorWindow
         var dialog = new Window { Title = T("GraphRecipes"), Width = 560, Height = 620, MinHeight = 380, MinWidth = 390,
             WindowStartupLocation = WindowStartupLocation.CenterOwner };
         var body = new StackPanel { Margin = new Thickness(14), Spacing = 8 };
-        dialog.Content = new ScrollViewer { Content = body };
+        // Keep Apply/Cancel visible even when the recipe parameter list and preview require scrolling.
+        var layout = new DockPanel();
+        var footer = new StackPanel { Margin = new Thickness(14, 4, 14, 14), Spacing = 6 };
+        DockPanel.SetDock(footer, Dock.Bottom); layout.Children.Add(footer);
+        layout.Children.Add(new ScrollViewer { Content = body, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled });
+        dialog.Content = layout;
         var picker = new ComboBox { Name = "GraphRecipeChoice", ItemsSource = new[] { T("GraphRecipeKey"), T("GraphRecipeTimer"),
-                T("GraphRecipeCounter"), T("GraphRecipeConsumable") }, SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
+                T("GraphRecipeCounter"), T("GraphRecipeConsumable"), T("GraphRecipeMissionHud") }, SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
         var message = new TextBox { Name = "GraphRecipeMessage", Text = T("GraphDefaultMessage"), MaxLength = 280 };
         var variable = new TextBox { Name = "GraphRecipeVariable", Text = T("GraphCounter"), MaxLength = 80 };
         var threshold = new TextBox { Name = "GraphRecipeThresholdInput", Text = "3" };
@@ -167,6 +172,34 @@ internal sealed partial class GraphEditorWindow
         consumable.Children.Add(preview);
         consumable.Children.Add(Label(T("GraphConsumableHelp")));
 
+        // Mission HUD is a graph-only authoring template; the text is created and laid out in the HUD editor first.
+        var mission = new StackPanel { Spacing = 5, IsVisible = false };
+        var missionKey = new TextBox { Name = "GraphMissionCounter", Text = MissionHudRecipeSettings.DefaultCounter, MaxLength = GraphSessionState.MaxKeyLength };
+        var missionSuggestions = new ComboBox { Name = "GraphMissionSuggestions", HorizontalAlignment = HorizontalAlignment.Stretch,
+            PlaceholderText = T("ScriptCollectibleSuggestions"), ItemsSource = SceneSessionKeyCatalog.Collect(_draft.Document, SceneHud.Read(_scene), _scene.Entities)
+                .Select(k => k.Key).Where(CollectibleScriptSettings.IsCounterKey).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray() };
+        missionSuggestions.IsVisible = missionSuggestions.Items.Count != 0;
+        var textTargets = MissionHudRecipeSettings.AvailableTexts(_scene, _draft.Document).Select(text => new Choice(text.Id,
+            PortalRepairWindow.Destination.Safe(text.Text) + " · " + text.Id.ToString("D"))).ToArray();
+        var missionTarget = new ComboBox { Name = "GraphMissionText", HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = textTargets,
+            SelectedIndex = textTargets.Length == 1 ? 0 : -1, PlaceholderText = T("GraphMissionChooseText") };
+        var missionThreshold = new TextBox { Name = "GraphMissionThreshold", Text = "3", MaxLength = 7 };
+        TextBox Caption(string name,string label) => new() { Name = name, Text = T(label), MaxLength = 300, TextWrapping = Avalonia.Media.TextWrapping.Wrap, AcceptsReturn = true, MinHeight = 34, MaxHeight = 80 };
+        var missionInitial = Caption("GraphMissionInitial", "GraphMissionDefaultInitial");
+        var missionProgress = Caption("GraphMissionProgress", "GraphMissionDefaultProgress");
+        var missionReady = Caption("GraphMissionReady", "GraphMissionDefaultReady");
+        var missionPreview = new TextBlock { Name = "GraphMissionPreview", TextWrapping = Avalonia.Media.TextWrapping.Wrap, Opacity = .8 };
+        mission.Children.Add(Label(T("GraphMissionText"))); mission.Children.Add(missionTarget);
+        var missionNumbers = new Grid { ColumnDefinitions = new("3*,2*"), ColumnSpacing = 8 };
+        var missionKeyPanel = new StackPanel { Spacing = 4, Children = { Label(T("ScriptCollectibleCounter")), missionKey, missionSuggestions } };
+        var missionThresholdPanel = new StackPanel { Spacing = 4, Children = { Label(T("GraphRecipeThreshold")), missionThreshold } };
+        Grid.SetColumn(missionThresholdPanel, 1); missionNumbers.Children.Add(missionKeyPanel); missionNumbers.Children.Add(missionThresholdPanel);
+        mission.Children.Add(missionNumbers);
+        mission.Children.Add(Label(T("GraphMissionInitial"))); mission.Children.Add(missionInitial);
+        mission.Children.Add(Label(T("GraphMissionProgress"))); mission.Children.Add(missionProgress);
+        mission.Children.Add(Label(T("GraphMissionReady"))); mission.Children.Add(missionReady);
+        mission.Children.Add(missionPreview); mission.Children.Add(Label(T("GraphMissionHelp")));
+
         var error = Label(""); error.Name = "GraphRecipeError"; error.TextWrapping = Avalonia.Media.TextWrapping.Wrap;
         var insert = new Button { Name = "GraphRecipeInsert", Content = T("GraphAddNode"), HorizontalAlignment = HorizontalAlignment.Right };
         var cancel = new Button { Name = "GraphRecipeCancel", Content = T("Cancel") };
@@ -175,7 +208,16 @@ internal sealed partial class GraphEditorWindow
         GraphRecipeSelection? Read()
         {
             int index=picker.SelectedIndex;
-            if(index is <0 or >3)return null;
+            if(index is <0 or >4)return null;
+            if(index==4)
+            {
+                if(missionTarget.SelectedItem is not Choice target ||
+                    !int.TryParse(missionThreshold.Text,System.Globalization.NumberStyles.Integer,System.Globalization.CultureInfo.InvariantCulture,out int missionLimit))
+                    return null;
+                var settings = new MissionHudRecipeSettings(missionKey.Text??"",missionLimit,target.Id,missionInitial.Text??"",
+                    missionProgress.Text??"",missionReady.Text??"");
+                return settings.TargetAvailable(_scene,_draft.Document)?new(index,"","",1,Mission:settings):null;
+            }
             if(index==3)
             {
                 if(!int.TryParse(cost.Text,System.Globalization.NumberStyles.Integer,System.Globalization.CultureInfo.InvariantCulture,out int units) ||
@@ -193,21 +235,29 @@ internal sealed partial class GraphEditorWindow
         }
         void Validate()
         {
-            standard.IsVisible=picker.SelectedIndex!=3;counter.IsVisible=picker.SelectedIndex==2;consumable.IsVisible=picker.SelectedIndex==3;
+            standard.IsVisible=picker.SelectedIndex<3;counter.IsVisible=picker.SelectedIndex==2;consumable.IsVisible=picker.SelectedIndex==3;mission.IsVisible=picker.SelectedIndex==4;
             var result=Read(); insert.IsEnabled=result is not null;
             preview.Text=result?.Consumable is { } item ? EditorLocalization.Format("GraphConsumablePreview",item.CounterKey,item.Cost,item.Healing,
                 string.Join(" / ",new[]{item.Key is string selected?KeyLabel(selected):null,
                     item.Button.HasValue?(button.SelectedItem as Choice)?.Label:null}.OfType<string>())):"";
-            error.Text=insert.IsEnabled?"":T(picker.SelectedIndex==3
+            missionPreview.Text=result?.Mission is { } goal ? EditorLocalization.Format("GraphMissionPreview",
+                (missionTarget.SelectedItem as Choice)?.Label??"", goal.CounterKey,goal.Threshold,goal.InitialText,
+                goal.Threshold==1?T("GraphMissionNoProgress"):EditorLocalization.Format("GraphMissionProgressPreview",goal.Threshold-1,goal.ProgressText),goal.ReadyText):"";
+            error.Text=insert.IsEnabled?"":T(picker.SelectedIndex==4
+                ? textTargets.Length==0?"GraphMissionNeedsText":"GraphMissionInvalid" : picker.SelectedIndex==3
                 ? !ConsumableRecipeSettings.HasPlayer(_scene)?"GraphConsumableNeedsPlayer":"GraphConsumableInvalid" : "GraphRecipeInvalid");
         }
         picker.SelectionChanged+=(_,_)=>Validate();message.TextChanged+=(_,_)=>Validate();variable.TextChanged+=(_,_)=>Validate();threshold.TextChanged+=(_,_)=>Validate();
         resource.TextChanged+=(_,_)=>Validate();cost.TextChanged+=(_,_)=>Validate();heal.TextChanged+=(_,_)=>Validate();
         key.SelectionChanged+=(_,_)=>Validate();button.SelectionChanged+=(_,_)=>Validate();
         suggestions.SelectionChanged+=(_,_)=>{if(suggestions.SelectedItem is string value)resource.Text=value;};
+        missionKey.TextChanged+=(_,_)=>Validate();missionThreshold.TextChanged+=(_,_)=>Validate();
+        missionInitial.TextChanged+=(_,_)=>Validate();missionProgress.TextChanged+=(_,_)=>Validate();missionReady.TextChanged+=(_,_)=>Validate();
+        missionTarget.SelectionChanged+=(_,_)=>Validate();
+        missionSuggestions.SelectionChanged+=(_,_)=>{if(missionSuggestions.SelectedItem is string value)missionKey.Text=value;};
         cancel.Click+=(_,_)=>dialog.Close();
         insert.Click+=(_,_)=>{if(Read() is { } result)dialog.Close(result);else Validate();};
-        body.Children.Add(picker);body.Children.Add(standard);body.Children.Add(consumable);body.Children.Add(error);body.Children.Add(actions);
+        body.Children.Add(picker);body.Children.Add(standard);body.Children.Add(consumable);body.Children.Add(mission);footer.Children.Add(error);footer.Children.Add(actions);
         Validate();
         return await dialog.ShowDialog<GraphRecipeSelection?>(this);
     }

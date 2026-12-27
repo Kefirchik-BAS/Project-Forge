@@ -44,6 +44,8 @@ internal sealed partial class RuntimePreviewWindow
 {
     private readonly Dictionary<ParticleShape, ulong> _particleTextures = new();
     private ParticleCanvas? _particleLayer;
+    // Lazily allocated; never published to the retained canvas or native command consumers.
+    private ParticleSnapshot[]? _particleScratch;
     /// <summary>Diagnostic handle: zero before upload or after renderer teardown.</summary>
     internal ulong NativeParticleMaskHandle(ParticleShape shape) => _particleTextures.GetValueOrDefault(shape);
 
@@ -66,8 +68,17 @@ internal sealed partial class RuntimePreviewWindow
     {
         capacity = Math.Clamp(capacity, 0, ParticleSimulation.ParticleLimit);
         if (capacity == 0 || _runtimeService.ParticleCount == 0) return [];
-        return _runtimeService.CaptureParticles().Where(p => visible.Intersects(
-            new Rect(p.X - p.Size / 2.0, p.Y - p.Size / 2.0, p.Size, p.Size))).Take(capacity).ToArray();
+        var scratch = _particleScratch ??= new ParticleSnapshot[ParticleSimulation.ParticleLimit];
+        int length = _runtimeService.CopyParticleSnapshotTo(scratch), kept = 0;
+        for (int i = 0; i < length && kept < capacity; i++)
+        {
+            var p = scratch[i];
+            if (visible.Intersects(new Rect(p.X - p.Size / 2.0, p.Y - p.Size / 2.0, p.Size, p.Size)))
+                scratch[kept++] = p;
+        }
+        // Publish only the visible copy. Subsequent camera redraws and native selection can
+        // reuse scratch without modifying a frame already held by ParticleCanvas.
+        return scratch.AsSpan(0, kept).ToArray();
     }
 
     /// <summary>Native commands still reserve their bounded slots for actual sprite, tile and light submissions.</summary>
