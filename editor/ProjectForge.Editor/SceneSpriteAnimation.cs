@@ -76,6 +76,11 @@ internal sealed record SceneSpriteAnimation(string[] Frames, int FramesPerSecond
             throw new InvalidDataException("Invalid 2D animation frames or frame rate.");
     }
 
+    /// <summary>Compare authored values and exact frame identities, independent of array reference or null-region storage.</summary>
+    internal bool SameAuthoredClip(SceneSpriteAnimation other) =>
+        FramesPerSecond == other.FramesPerSecond && Loop == other.Loop && MotionOnly == other.MotionOnly &&
+        PingPong == other.PingPong && Reverse == other.Reverse && VisualFrames.SequenceEqual(other.VisualFrames);
+
     /// <summary>Access exact frame identity without manufacturing derived filenames.</summary>
     internal SpriteFrameReference FrameAt(int index)=>new(Frames[index],Regions?[index]);
     internal IEnumerable<SpriteFrameReference> VisualFrames=>Enumerable.Range(0,Frames.Length).Select(FrameAt);

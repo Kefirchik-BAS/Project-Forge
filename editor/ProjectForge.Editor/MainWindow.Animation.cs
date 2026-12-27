@@ -60,6 +60,7 @@ public partial class MainWindow
             AnimationFps.IsEnabled = AnimationLoop.IsEnabled = AnimationMotionOnly.IsEnabled =
                 AnimationPingPong.IsEnabled = AnimationReverse.IsEnabled = ApplyAnimation.IsEnabled =
                 ClearAnimation.IsEnabled = PreviewAnimation.IsEnabled = animation is not null;
+            EditAnimationTimeline.IsEnabled = animation is not null && entity is not null && !_fixedObjects.Contains(entity.Id);
         }
         finally { _refreshingAnimation = false; }
         UpdateAnimationButtons();
@@ -151,6 +152,28 @@ public partial class MainWindow
             _currentScene?.Entities.FirstOrDefault(e => e.Id == _selectedEntityId) is not { } entity ||
             SelectedAnimation(entity)?.Clip is not { } clip) return;
         await new AnimationPreviewWindow(Path.GetDirectoryName(project.ProjectFilePath)!, clip).ShowDialog(this);
+    }
+
+    /// <summary>Edit a detached frame-order draft and commit the selected clip once, only while its scene and identity are unchanged.</summary>
+    private async void OnAnimationTimelineEditClick(object? sender, RoutedEventArgs args)
+    {
+        if (_currentProject is not { } project || _currentScene is not { } scene || _switching || _saving || _confirming ||
+            _dragEntityId.HasValue || _marquee is not null || _groupSelection.Length > 1 ||
+            scene.Entities.FirstOrDefault(e => e.Id == _selectedEntityId) is not { } entity || _fixedObjects.Contains(entity.Id) ||
+            SelectedAnimation(entity) is not { } selected) return;
+        int maxFrames = selected.Clip.Frames.Length + AnimationCapacity(entity);
+        try
+        {
+            var result = await new AnimationPreviewWindow(Path.GetDirectoryName(project.ProjectFilePath)!, selected.Clip,
+                maxFrames, AnimationFrameList.SelectedIndex).ShowDialog<AnimationPreviewWindow.EditResult?>(this);
+            if (result is null || !ReferenceEquals(project, _currentProject) || !ReferenceEquals(scene, _currentScene) ||
+                _selectedEntityId != entity.Id || _fixedObjects.Contains(entity.Id) || _groupSelection.Length > 1 ||
+                SelectedAnimation(entity)?.Id != selected.Id || selected.Clip.SameAuthoredClip(result.Clip)) return;
+            result.Clip.Validate();
+            if (result.Clip.Frames.Length > maxFrames) throw new InvalidDataException("Animation frame budget exceeded.");
+            CommitAnimationEntity(scene, WriteSelectedAnimation(entity, result.Clip), result.AuthoredIndex);
+        }
+        catch (Exception error) { ReportError(EditorLocalization.Get("AnimationTimelineEdit"), error); }
     }
 
     /// <summary>Enables frame operations only when the corresponding selection is valid.</summary>
