@@ -40,14 +40,16 @@ public partial class MainWindow
                 Func<Guid,bool>? trialAllowed=null;
                 Func<RuntimeAppearanceTransfer[],RuntimePoseTransferResult>? appearanceTransfer=null;
                 Func<Guid,bool>? appearanceTrialAllowed=null;
+                Func<RuntimeLightingTransfer,RuntimePoseTransferResult>? lightingTransfer=null;
                 if(_currentProject is {} project&&_currentScene?.SceneId==level.SceneId)
                 {
                     transfer=request=>ApplyCapturedRuntimePoses(project,level,runtime,request);
                     trialAllowed=id=>CanTrialRuntimePose(project,level,runtime,id);
                     appearanceTransfer=request=>ApplyCapturedRuntimeAppearances(project,level,runtime,request);
                     appearanceTrialAllowed=id=>CanTrialRuntimeAppearance(project,level,runtime,id);
+                    lightingTransfer=request=>ApplyCapturedRuntimeLighting(project,level,runtime,request);
                 }
-                _runtimePreview.EnablePoseComparison(level,transfer,trialAllowed,appearanceTransfer,appearanceTrialAllowed);
+                _runtimePreview.EnablePoseComparison(level,transfer,trialAllowed,appearanceTransfer,appearanceTrialAllowed,lightingTransfer);
             }
         }
         _runtimePreview.PauseRequested += OnPauseRuntimeClick;
