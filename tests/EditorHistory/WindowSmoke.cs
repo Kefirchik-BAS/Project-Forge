@@ -6377,7 +6377,15 @@ public partial class MainWindow
             DecorRotation.IsVisible||DecorSessionSpeed.Text!="Demo.Speed"||DecorSessionAngle.Text!="Demo.Angle"||
             MechanicOverview.Describe(scene,rotor).All(r=>r.Title!=EditorLocalization.Get("DecorSessionRotate")))
             throw new Exception("Session lab inspector or overview");
-        var before=_currentScene;DecorSessionAngle.Text="Demo.Speed";
+        var before=_currentScene;
+        await LoadDecorSessionKeysAsync();
+        if(DecorSessionSpeedSuggestions.Content is not SessionKeyPicker speedPicker||DecorSessionAngleSuggestions.Content is not SessionKeyPicker anglePicker||
+            speedPicker.Items.Count!=2||anglePicker.Items.Count!=2||!DecorSessionSpeedSuggestions.IsVisible||
+            DecorSessionSpeed.Text!="Demo.Speed"||DecorSessionAngle.Text!="Demo.Angle")
+            throw new Exception("C# inspector session key catalog");
+        anglePicker.SelectedIndex=1;
+        if(DecorSessionAngle.Text!="Demo.Speed"||!ReferenceEquals(before,_currentScene))
+            throw new Exception("C# inspector key selection changed authoring without Apply");
         OnDecorBehaviourClick(ApplyDecor,new RoutedEventArgs());
         if(!ReferenceEquals(before,_currentScene))throw new Exception("Invalid inspector session keys changed scene");
         DecorSessionAngle.Text="Other.Angle";OnDecorBehaviourClick(ApplyDecor,new RoutedEventArgs());
@@ -6390,6 +6398,7 @@ public partial class MainWindow
         if(SceneDecorBehaviour.Read(_currentScene!.Entities.Single())!=(expected with {AngleKey="Other.Angle"}))
             throw new Exception("Session inspector redo");
         MoveHistory(false);
+        await VerifySessionKeyCatalogAsync(project,scene,new SceneGraphSource(graph.Document,graph.Bytes));
         VerifySessionLabWorld(Path.GetDirectoryName(project.ProjectFilePath)!,scene,graph.Compiled);
         // Normal F5 on a selected rotor must not turn it into the fallback controlled player.
         StartRuntimeLevel(scene,[scene],null,new() {[scene.SceneId]=graph});
@@ -6421,6 +6430,65 @@ public partial class MainWindow
         if(!saved.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath))||!source.SequenceEqual(File.ReadAllBytes(sourcePath))||
             afterGraph is null||!afterGraph.Bytes.SequenceEqual(sourceGraph))
             throw new Exception("Session lab runtime modified authored data");
+    }
+
+    /// <summary>Check exact scene-local key suggestions and draft-only selection in real graph and HUD windows.</summary>
+    private async Task VerifySessionKeyCatalogAsync(ForgeProjectManifest project, ForgeSceneManifest scene, SceneGraphSource source)
+    {
+        var hud=SceneHud.Read(scene);
+        var usages=SceneSessionKeyCatalog.Collect(source.Document,hud,scene.Entities);
+        if(!usages.SequenceEqual(new SceneSessionKeyUsage[]{new("Demo.Angle",GraphReads:1,BehaviourWrites:1),
+            new("Demo.Speed",GraphWrites:4,HudReads:1,BehaviourReads:1)}))
+            throw new Exception("Session key usage counts or ordering");
+        var node=source.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.LoadSessionInt);
+        GraphNode Extra(object key)=>node with {Id=Guid.NewGuid(),Properties=new(node.Properties){["key"]=JsonSerializer.SerializeToElement(key)}};
+        var variant=source.Document with {Nodes=source.Document.Nodes.Concat(new[]{Extra("demo.angle"),Extra("bad key"),Extra(5)}).ToArray()};
+        if(!SceneSessionKeyCatalog.Collect(variant,hud,scene.Entities).SequenceEqual(usages.Append(new("demo.angle",GraphReads:1))))
+            throw new Exception("Session key case or invalid property handling");
+        var dialog=new GraphEditorWindow(project,scene,source,initialNode:node.Id);
+        var opened=dialog.ShowDialog<bool>(this);
+        try
+        {
+            await Task.Delay(100);
+            T Find<T>(string name) where T:Control=>dialog.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+            Button Action(string key)=>dialog.GetVisualDescendants().OfType<Button>().Single(x=>x.Content?.ToString()==EditorLocalization.Get(key));
+            var picker=Find<ComboBox>("GraphSessionKeySuggestions");
+            if(picker.Items.Count!=2||Find<TextBox>("GraphSessionKeyInput").Text!="Demo.Angle"||!picker.IsEnabled)throw new Exception("Graph session suggestions");
+            picker.SelectedIndex=1;
+            if(Find<TextBox>("GraphSessionKeyInput").Text!="Demo.Speed"||Action("GraphUndo").IsEnabled)
+                throw new Exception("Graph suggestion should remain an uncommitted draft");
+            Action("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
+            if(Find<TextBox>("GraphSessionKeyInput").Text!="Demo.Speed"||!Action("GraphUndo").IsEnabled)
+                throw new Exception("Graph suggestion apply");
+            Action("GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
+            if(Find<TextBox>("GraphSessionKeyInput").Text!="Demo.Angle")throw new Exception("Graph suggestion undo");
+            // Manual literal keys remain available.
+            Find<TextBox>("GraphSessionKeyInput").Text="Other.Key";
+            Action("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
+            if(Find<TextBox>("GraphSessionKeyInput").Text!="Other.Key"||Find<ComboBox>("GraphSessionKeySuggestions").Items.Count!=3)
+                throw new Exception("Graph manual key or refreshed catalog");
+        }
+        finally{if(dialog.IsVisible)dialog.Close(false);await opened;}
+        var displayed=hud.Texts.Single(x=>x.Binding?.Source==HudValueSource.SessionInt);
+        var hudDialog=new HudEditorWindow(hud,source.Document.Variables,initialSelection:displayed.Id,sessionGraph:source.Document,sessionEntities:scene.Entities);
+        var editing=hudDialog.ShowDialog<HudDocument?>(this);
+        HudDocument saved;
+        try
+        {
+            await Task.Delay(100);
+            T Find<T>(string name) where T:Control=>hudDialog.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+            var picker=Find<ComboBox>("HudSessionKeySuggestions");
+            if(!picker.IsEnabled||picker.Items.Count!=2||Find<TextBox>("HudSessionKeyInput").Text!="Demo.Speed")throw new Exception("HUD session suggestions");
+            picker.SelectedIndex=0;
+            if(Find<TextBox>("HudSessionKeyInput").Text!="Demo.Angle")throw new Exception("HUD exact key selection");
+            hudDialog.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==EditorLocalization.Get("SaveNow")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(await Task.WhenAny(editing,Task.Delay(5000))!=editing)throw new Exception("HUD key draft save timeout");
+            saved=await editing??throw new Exception("HUD key edit was not saved to draft");
+        }
+        finally{if(hudDialog.IsVisible)hudDialog.Close(null);await editing;}
+        if(saved.Texts.Single(x=>x.Id==displayed.Id).Binding?.SessionKey!="Demo.Angle"||displayed.Binding?.SessionKey!="Demo.Speed"||
+            !saved.Texts.Where(x=>x.Id!=displayed.Id).SequenceEqual(hud.Texts.Where(x=>x.Id!=displayed.Id)))
+            throw new Exception("HUD key authoring isolation");
     }
 
     /// <summary>Find a real dialogue ending through the normal editor, edit its text and play the exported result.</summary>
