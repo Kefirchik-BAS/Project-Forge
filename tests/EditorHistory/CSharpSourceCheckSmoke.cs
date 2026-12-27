@@ -19,6 +19,28 @@ public partial class MainWindow
             throw new Exception(error);
         }
 
+        // The clickable list accepts only exact checked filenames/positions and keeps mapped/raw
+        // diagnostics non-navigable. UTF-16 offsets include CRLF, LF and surrogate pairs.
+        var positionFixture = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["A.cs"] = "one\r\ntwo\n😀x\n"
+        };
+        var locationFixture = CSharpDiagnosticNavigation.Read("""
+            A.cs(2,2): error CS1525: token
+            A.cs(2,2): error CS1525: token
+            A.cs(3,3): warning CS0168: unused
+            A.cs(2,9): error CS1525: out of line
+            A.cs(999,1): error CS1525: out of file
+            ../A.cs(1,1): error CS1525: outside
+            B.cs(1,1): error CS1525: unchecked
+            A.cs(0,1): error CS1525: invalid
+            """, positionFixture);
+        if (locationFixture.Length != 2 || locationFixture[0].Offset != 6 || locationFixture[1].Offset != 11 ||
+            CSharpDiagnosticNavigation.Read("A.cs(1,1): error CS1525: mapped",
+                new Dictionary<string, string> { ["A.cs"] = "#line 1 \"A.cs\"\nclass A {}" }).Length != 0 ||
+            CSharpDiagnosticNavigation.Read(string.Join("\n", Enumerable.Range(1, 150)
+                .Select(i => $"A.cs(1,1): error CS1525: {i}")), positionFixture).Length != CSharpDiagnosticNavigation.MaxLocations)
+            throw new Exception("Compiler diagnostic locations accepted invalid, external, mapped or unbounded positions.");
         string marker = Path.Combine(root.FullName, "compiler-must-not-run.marker");
         var project = await _projectService.CreateAsync(root.FullName, "CSharp Check");
         string directory = Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(project.ProjectFilePath)!, "Scripts")).FullName;
@@ -61,6 +83,8 @@ public partial class MainWindow
             var source = Find<TextBox>(window, "CodeSource");
             var check = Find<Button>(window, "CodeCheckButton");
             var diagnostics = Find<TextBox>(window, "CodeCheckDiagnostics");
+            var locations = Find<ComboBox>(window, "CodeDiagnosticLocations");
+            var jump = Find<Button>(window, "CodeDiagnosticGo");
             var open = window.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, EditorLocalization.Get("CodeOpen")));
             async Task Check(string expected)
             {
@@ -86,21 +110,53 @@ public partial class MainWindow
                 throw new Exception("Compiler executed code or wrote a project artifact.");
             // The currently edited file and a staged background buffer are checked without saving either.
             files.SelectedItem = "Helper.cs"; Click(open);
-            source.Text = "namespace Game; public static class Helper { public static void Run() { int x = ; } }";
+            string badHelper = "namespace Game;\r\npublic static class Helper { public static void Run() { int x = ; } }";
+            source.Text = badHelper;
             files.SelectedItem = "CheckedBehaviour.cs"; Click(open);
+            string unsavedMain = valid + "\n// retained active draft";
+            source.Text = unsavedMain;
             await Check(EditorLocalization.Get("CodeCheckError"));
             if (diagnostics.Text?.Contains("Helper.cs") != true || diagnostics.Text.Contains("CS") != true ||
                 diagnostics.Text.Contains("Game.CheckedBehaviour", StringComparison.Ordinal) ||
                 File.ReadAllText(mainFile) != valid || File.ReadAllText(helperFile) != helper)
                 throw new Exception("Compiler ignored the background draft or changed saved source.");
-            files.SelectedItem = "Helper.cs"; Click(open);
+            var helperLocation = locations.Items.OfType<CSharpDiagnosticLocation>()
+                .Single(x => x.FileName == "Helper.cs" && x.Code == "CS1525");
+            locations.SelectedItem = helperLocation;
+            if (!jump.IsEnabled || helperLocation.Line != 2 ||
+                helperLocation.Offset != badHelper.IndexOf(';', badHelper.IndexOf('=')))
+                throw new Exception("Actual compiler diagnostic position did not match the inactive buffer.");
+            Click(jump);
+            if (!Equals(files.SelectedItem, "Helper.cs") || source.Text != badHelper ||
+                source.CaretIndex != helperLocation.Offset || File.ReadAllText(helperFile) != helper ||
+                File.ReadAllText(mainFile) != valid)
+                throw new Exception("Diagnostic jump did not preserve the checked draft/source files.");
+            CaptureTestWindow(window, "csharp-diagnostic-navigation");
             source.Text = helper;
+            await Until(() => !jump.IsEnabled && diagnostics.Text?.Contains(EditorLocalization.Get("CodeCheckStale")) == true,
+                "Editing did not disable stale navigation.");
+            Click(jump);
+            if (source.Text != helper) throw new Exception("Stale diagnostic jump changed the source.");
             files.SelectedItem = "CheckedBehaviour.cs"; Click(open);
+            if (source.Text != unsavedMain) throw new Exception("Diagnostic jump lost the active draft.");
             source.Text = valid + "\n#error editor_check_fixture";
             await Until(() => diagnostics.Text?.Contains(EditorLocalization.Get("CodeCheckStale")) == true, "Prior compiler result did not become historical after editing.");
             await Check(EditorLocalization.Get("CodeCheckError"));
             if (diagnostics.Text?.Contains("editor_check_fixture") != true || File.ReadAllText(mainFile) != valid)
                 throw new Exception("Compiler ignored the active unsaved buffer.");
+            var mainLocation = locations.Items.OfType<CSharpDiagnosticLocation>().First(x => x.FileName == "CheckedBehaviour.cs");
+            locations.SelectedItem = mainLocation;
+            if (!jump.IsEnabled) throw new Exception("Fresh active-buffer error is not navigable.");
+            int caretBefore = source.CaretIndex;
+            File.WriteAllText(helperFile, helper + "\n// external modification");
+            try
+            {
+                Click(jump);
+                if (jump.IsEnabled || source.CaretIndex != caretBefore || source.Text != valid + "\n#error editor_check_fixture" ||
+                    diagnostics.Text?.Contains(EditorLocalization.Get("CodeCheckStale")) != true)
+                    throw new Exception("External source revision did not invalidate navigation.");
+            }
+            finally { File.WriteAllText(helperFile, helper); }
             source.Text = valid;
             await Check(EditorLocalization.Get("CodeCheckPass"));
             CheckCatalogue();

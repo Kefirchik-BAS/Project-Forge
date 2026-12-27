@@ -140,8 +140,9 @@ internal sealed class LightMap2D
                     }
                 }
                 bool shadow = false;
-                foreach (var blocker in blockers)
-                    if (blocker.Blocks(wx, wy)) { shadow = true; break; }
+                // Address the readonly array element directly instead of copying a ray box per sample.
+                for (int i = 0; i < blockers.Length; i++)
+                    if (blockers[i].Blocks(wx, wy)) { shadow = true; break; }
                 if (shadow) continue;
                 double strength = fall * fall * s.Intensity / 100;
                 if (directional) strength *= angular;

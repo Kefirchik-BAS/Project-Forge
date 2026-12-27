@@ -66,6 +66,8 @@ public partial class MainWindow
     private async Task VerifyEditedAdventureExportAsync(DirectoryInfo root, string? publishedRuntime = null, string? exportParent = null)
     {
         const string savedLabel="СКЛАД · РЕДАКЦИЯ", exportedLabel="СКЛАД · ЭКСПОРТ";
+        const string labObjective="Цель: соберите 2 кристалла. Синий портал справа.",
+            storageObjective="Цель: соберите 2 кристалла. Затем идите к маяку справа.";
         var sample=Path.GetFullPath("samples/Adventure");
         var originals=Directory.EnumerateFiles(sample,"*",SearchOption.AllDirectories)
             .ToDictionary(path=>path,File.ReadAllBytes);
@@ -165,6 +167,7 @@ public partial class MainWindow
             if(_runtimeScene?.SceneId!=storage.SceneId || !_runtimePaused || _currentScene?.SceneId!=main.SceneId ||
                 _runtimeService?.SessionState.Read("Экспедиция.Этап")!=7 ||
                 _runtimePreview is null || !Displays(_runtimePreview,savedLabel) || !Displays(_runtimePreview,"Этап: 7") ||
+                !Displays(_runtimePreview,storageObjective) || Displays(_runtimePreview,labObjective) ||
                 _runtimeService.TileMap.Cells.Count!=4 ||
                 _runtimeService.ParticleCount < 1 ||
                 _runtimeService.AmbientLight != 35 || _runtimeService.CaptureLights(_runtimeService.CaptureSnapshot()).Length != 1 ||
@@ -260,7 +263,7 @@ public partial class MainWindow
         try
         {
             game.Show();
-            await Until(()=>Displays(game,SceneHud.Read(main).Texts[0].Text),"Exported game initial HUD");
+            await Until(()=>Displays(game,SceneHud.Read(main).Texts[0].Text) && Displays(game,labObjective),"Exported game initial HUD");
             void Move(bool held)=>game.RaiseEvent(new KeyEventArgs { RoutedEvent=held?KeyDownEvent:KeyUpEvent,PhysicalKey=PhysicalKey.D });
             Move(true);
             await Until(()=>game.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.IsVisible &&
@@ -275,6 +278,7 @@ public partial class MainWindow
             game.RaiseEvent(new KeyEventArgs { RoutedEvent=KeyDownEvent,Key=Key.Escape });
             Move(true);
             await Until(()=>game.Title?.EndsWith(storage.Name)==true && Displays(game,exportedLabel) && Displays(game,"Этап: 7") &&
+                Displays(game,storageObjective) && !Displays(game,labObjective) &&
                 game.GetVisualDescendants().OfType<TileMapCanvas>().Select(c=>c.Foreground).SequenceEqual([false,true]) &&
                 game.GetVisualDescendants().OfType<ParticleCanvas>().Any(c=>c.Count>0) &&
                 game.GetVisualDescendants().OfType<Image>().Any(i => Equals(i.Tag, "forge.light-overlay")),
@@ -286,7 +290,8 @@ public partial class MainWindow
             game.RaiseEvent(new KeyEventArgs { RoutedEvent=KeyDownEvent,Key=Key.Escape });
             if(!load.IsEnabled) throw new Exception("Exported checkpoint not visible from new scene");
             load.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await Until(()=>game.Title?.EndsWith(main.Name)==true && Displays(game,"Этап: 1"),"Exported game restored checkpoint");
+            await Until(()=>game.Title?.EndsWith(main.Name)==true && Displays(game,"Этап: 1") &&
+                Displays(game,labObjective) && !Displays(game,storageObjective),"Exported game restored checkpoint");
             if(!Displays(game,SceneHud.Read(main).Texts[0].Text) || game.GetVisualDescendants().OfType<TileMapCanvas>().Any() || game.GetVisualDescendants().OfType<ParticleCanvas>().Any() || game.GetVisualDescendants().OfType<Image>().Any(i => Equals(i.Tag, "forge.light-overlay"))) throw new Exception("Restored main HUD or effect isolation missing");
         }
         finally { game.Close(); }

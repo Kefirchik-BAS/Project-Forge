@@ -1,5 +1,7 @@
 using System.Security.Cryptography;
+using System.Text.Json;
 using Avalonia.Controls;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 
@@ -205,6 +207,231 @@ public partial class MainWindow
         }
         if (HasChanges) throw new Exception("Save revision fixture left dirty editor state.");
         CaptureEditorView("save-revision-protection");
+        await VerifyRecoveryCopyAsync(root);
+    }
+
+    /// <summary>A conflicted in-memory scene can be explicitly preserved, without blessing or modifying either source.</summary>
+    private async Task VerifyRecoveryCopyAsync(DirectoryInfo root)
+    {
+        static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static T Find<T>(Window window, string name) where T : Control =>
+            window.GetVisualDescendants().OfType<T>().Single(control => control.Name == name);
+        static async Task Until(Func<bool> done, string message)
+        {
+            for (int i = 0; i < 250; i++) { if (done()) return; await Task.Delay(20); }
+            throw new Exception(message);
+        }
+        static void SameFile(string path, byte[] bytes, string message)
+        {
+            if (!File.ReadAllBytes(path).SequenceEqual(bytes)) throw new Exception(message);
+        }
+
+        string copies = Directory.CreateDirectory(Path.Combine(root.FullName, "Recovery copies")).FullName;
+        var project = await _projectService.CreateAsync(root.FullName, "Копия черновика");
+        await ShowProjectAsync(project);
+        var owner = _currentProject!;
+        var saved = _savedScene!;
+        string scenePath = saved.SceneFilePath, manifestPath = owner.ProjectFilePath;
+        string? revision = _savedSceneRevision, projectRevision = owner.SourceRevision;
+        if (RecoveryCopyMenu.IsEnabled || RecoveryConflictButton.IsVisible || HasChanges)
+            throw new Exception("Recovery action available without an unsaved draft.");
+
+        OnAddObjectClick(this, new RoutedEventArgs());
+        RememberScene();
+        var entity = _currentScene!.Entities.Single();
+        _currentScene = ProjectService.RenameScene(SceneCheckpointAutosave.Write(_currentScene with
+        {
+            Entities = [ForgeSceneTransform2D.Write(entity with { Name = "Несохранённый объект" }, new(12.25, -5, 37, 1.5, 2))]
+        }, true), "Несохранённая сцена");
+        RefreshHierarchy(entity.Id);
+        var draft = _currentScene!;
+        if (!HasChanges || !RecoveryCopyMenu.IsEnabled || RecoveryConflictButton.IsVisible)
+            throw new Exception("Proactive recovery entry or conflict-only shortcut state.");
+        byte[] manifestBytes = File.ReadAllBytes(manifestPath);
+        await _projectService.SaveSceneAsync(project, saved with { Name = "External author version" });
+        byte[] externalBytes = File.ReadAllBytes(scenePath);
+
+        if (await SaveCurrentAsync() || !HasChanges || !ReferenceEquals(_currentScene, draft) ||
+            !RecoveryConflictButton.IsVisible || StatusText.Text?.Contains(EditorLocalization.Get("RecoveryConflictHint")) != true)
+            throw new Exception("Scene conflict did not expose a recoverable draft.");
+        CaptureEditorView("save-recovery-conflict");
+
+        async Task<RecoveryCopyWindow> Open(bool shortcut)
+        {
+            if (shortcut) Click(RecoveryConflictButton);
+            else RecoveryCopyMenu.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            await Until(() => OwnedWindows.OfType<RecoveryCopyWindow>().Any(w => w.IsVisible), "Recovery dialog did not open.");
+            return OwnedWindows.OfType<RecoveryCopyWindow>().Single(w => w.IsVisible);
+        }
+        async Task CloseDialog(RecoveryCopyWindow window)
+        {
+            Click(Find<Button>(window, "RecoveryCopyClose"));
+            await Until(() => !window.IsVisible && !_confirming, "Recovery dialog did not close.");
+        }
+
+        var dialog = await Open(shortcut: true);
+        if (dialog.Title != EditorLocalization.Get("RecoveryTitle") ||
+            !Find<TextBox>(dialog, "RecoveryCopyPath").Text!.EndsWith(ProjectService.RecoveryExtension, StringComparison.OrdinalIgnoreCase))
+            throw new Exception("Recovery dialog did not offer a localized unique destination.");
+        await CloseDialog(dialog);
+        if (Directory.EnumerateFiles(copies).Any() ||
+            Directory.EnumerateFiles(root.FullName, "*" + ProjectService.RecoveryExtension).Any() ||
+            !ReferenceEquals(_currentScene, draft) || !HasChanges)
+            throw new Exception("Cancelling recovery wrote a file or discarded the draft.");
+
+        dialog = await Open(shortcut: false);
+        var input = Find<TextBox>(dialog, "RecoveryCopyPath");
+        var save = Find<Button>(dialog, "RecoveryCopySave");
+        var message = Find<TextBlock>(dialog, "RecoveryCopyMessage");
+        async Task Reject(string path, string expected)
+        {
+            input.Text = path;
+            Click(save);
+            await Until(() => save.IsEnabled && message.Text?.Contains(EditorLocalization.Get(expected), StringComparison.Ordinal) == true,
+                "Invalid recovery destination accepted or wrong error: " + message.Text);
+            if (!dialog.IsVisible || dialog.WrittenPath is not null || !ReferenceEquals(_currentScene, draft) || !HasChanges)
+                throw new Exception("Recovery failure discarded the draft or closed the dialog.");
+        }
+
+        await Reject("relative" + ProjectService.RecoveryExtension, "RecoveryInvalidPath");
+        await Reject(Path.Combine(copies, "missing", "draft" + ProjectService.RecoveryExtension), "RecoveryMissingDirectory");
+        await Reject(Path.Combine(Path.GetDirectoryName(manifestPath)!, "inside" + ProjectService.RecoveryExtension), "RecoveryOutsideProject");
+        await Reject(scenePath, "RecoveryInvalidPath");
+
+        string collision = Path.Combine(copies, "existing" + ProjectService.RecoveryExtension);
+        File.WriteAllBytes(collision, [1, 2, 3, 4]);
+        await Reject(collision, "RecoveryAlreadyExists");
+        SameFile(collision, [1, 2, 3, 4], "Recovery overwrote a pre-existing file.");
+
+        // Check a redirected intermediate directory, not just a redirected final filename.
+        string physical = Directory.CreateDirectory(Path.Combine(copies, "physical", "nested")).FullName;
+        string link = Path.Combine(copies, "redirect");
+        bool linked = false;
+        try
+        {
+            try { Directory.CreateSymbolicLink(link, Path.GetDirectoryName(physical)!); linked = true; }
+            catch (Exception error) when (OperatingSystem.IsWindows() && error is IOException or UnauthorizedAccessException or PlatformNotSupportedException) { }
+            if (linked)
+            {
+                await Reject(Path.Combine(link, "nested", "unsafe" + ProjectService.RecoveryExtension), "RecoveryUnsafeDirectory");
+                if (Directory.EnumerateFiles(physical).Any()) throw new Exception("Recovery wrote through a redirected parent.");
+            }
+        }
+        finally { if (linked) Directory.Delete(link); }
+
+        // A callback that became stale while the modal was open must not save a different draft.
+        string stale = Path.Combine(copies, "stale" + ProjectService.RecoveryExtension);
+        _currentScene = draft with { Name = "Another draft while modal open" };
+        input.Text = stale; Click(save);
+        await Until(() => save.IsEnabled && message.Text?.Contains(EditorLocalization.Get("RecoveryMissingDraft"), StringComparison.Ordinal) == true,
+            "Stale recovery dialog wrote a different draft.");
+        if (File.Exists(stale)) throw new Exception("Stale modal created a recovery file.");
+        _currentScene = draft;
+
+        string destination = Path.Combine(copies, "Мой черновик" + ProjectService.RecoveryExtension);
+        var before = DateTimeOffset.UtcNow;
+        input.Text = destination;
+        Click(save);
+        await Until(() => dialog.WrittenPath == destination && input.IsReadOnly && !save.IsEnabled, "Recovery copy not written.");
+        if (message.Text != EditorLocalization.Get("RecoveryWrittenMessage"))
+            throw new Exception("Recovery success did not explain that the source remains unsaved.");
+        CaptureTestWindow(dialog, "save-recovery-copy");
+        var copyPath = Find<Button>(dialog, "RecoveryCopyPathAction");
+        if (!copyPath.IsVisible || !copyPath.IsEnabled) throw new Exception("Recovery path copy action unavailable.");
+        Click(copyPath);
+        await Until(() => copyPath.IsEnabled && (message.Text == EditorLocalization.Get("RecoveryPathCopied") ||
+            message.Text == EditorLocalization.Get("RecoveryPathCopyFallback")), "Recovery path copy did not finish.");
+        // Verify the exact value with the process-local Headless clipboard. A Windows system clipboard
+        // is shared with other processes, so only check the action outcome and selectable fallback there.
+        if (!OperatingSystem.IsWindows() && message.Text == EditorLocalization.Get("RecoveryPathCopied") &&
+            dialog.Clipboard is { } clipboard && await clipboard.TryGetTextAsync() != destination)
+            throw new Exception("Recovery path action copied the wrong value.");
+        if (message.Text == EditorLocalization.Get("RecoveryPathCopyFallback") && Math.Abs(input.SelectionEnd - input.SelectionStart) != destination.Length)
+            throw new Exception("Recovery path fallback did not select the path.");
+        byte[] copyBytes = File.ReadAllBytes(destination);
+        using (var json = JsonDocument.Parse(copyBytes))
+        {
+            var record = json.RootElement;
+            var expected = JsonSerializer.SerializeToElement(draft, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower });
+            var created = record.GetProperty("created_utc").GetDateTimeOffset();
+            if (record.GetProperty("format").GetString() != "forge-scene-recovery" ||
+                record.GetProperty("schema_version").GetInt32() != 1 ||
+                record.GetProperty("project_id").GetGuid() != owner.ProjectId ||
+                record.GetProperty("project_name").GetString() != owner.Name ||
+                record.GetProperty("scene_id").GetGuid() != draft.SceneId ||
+                record.GetProperty("scene_name").GetString() != draft.Name ||
+                record.GetProperty("source_scene_file").GetString() != Path.GetFileName(scenePath) ||
+                record.GetProperty("base_project_sha256").GetString() != projectRevision ||
+                record.GetProperty("base_scene_sha256").GetString() != revision ||
+                created < before || created > DateTimeOffset.UtcNow || created.Offset != TimeSpan.Zero ||
+                !JsonElement.DeepEquals(expected, record.GetProperty("scene")) ||
+                record.GetProperty("scene").TryGetProperty("scene_file_path", out _) ||
+                record.GetProperty("scene").TryGetProperty("source_revision", out _))
+                throw new Exception("Recovery did not preserve the exact scene JSON and source metadata.");
+        }
+        // Window-manager close after a successful write still reports the saved location.
+        dialog.Close();
+        await Until(() => !dialog.IsVisible && !_confirming, "Completed recovery window could not close.");
+        if (StatusText.Text?.Contains(destination, StringComparison.Ordinal) != true ||
+            !ReferenceEquals(_currentScene, draft) || !ReferenceEquals(_savedScene, saved) ||
+            _savedSceneRevision != revision || !HasChanges || !UndoMenu.IsEnabled || !RecoveryConflictButton.IsVisible ||
+            !Title!.StartsWith("* ", StringComparison.Ordinal))
+            throw new Exception("Recovery marked the conflicted scene saved or changed its history.");
+        SameFile(scenePath, externalBytes, "Recovery changed external scene bytes.");
+        SameFile(manifestPath, manifestBytes, "Recovery changed project manifest.");
+        // Two independent writes to the same new name cannot both publish. The losing write leaves no staging file.
+        string concurrent = Path.Combine(copies, "concurrent" + ProjectService.RecoveryExtension);
+        async Task<string?> Race(ForgeSceneManifest candidate)
+        {
+            try { await ProjectService.SaveSceneRecoveryCopyAsync(owner, candidate, revision, concurrent); return candidate.Name; }
+            catch (IOException) { return null; }
+        }
+        var winners = await Task.WhenAll(Race(draft with { Name = "Writer A" }), Race(draft with { Name = "Writer B" }));
+        using (var published = JsonDocument.Parse(File.ReadAllBytes(concurrent)))
+            if (winners.Count(winner => winner is not null) != 1 ||
+                published.RootElement.GetProperty("scene").GetProperty("name").GetString() != winners.Single(winner => winner is not null))
+                throw new Exception("Concurrent recovery publications replaced one another.");
+        if (Directory.EnumerateFiles(copies, "*.tmp", SearchOption.AllDirectories).Any())
+            throw new Exception("Recovery left staging files.");
+        MoveHistory(false);
+        if (ReferenceEquals(_currentScene, draft)) throw new Exception("Recovery changed undo history.");
+        MoveHistory(true);
+        if (!ReferenceEquals(_currentScene, draft) || await SaveCurrentAsync())
+            throw new Exception("Recovery changed redo history or blessed a stale revision.");
+        SameFile(scenePath, externalBytes, "Ordinary save after recovery overwrote external scene.");
+
+        // The second conflict is in the manifest, and the original scene no longer exists.
+        // A recovery copy must still work without reading either source or recreating a missing source.
+        var latest = await _projectService.OpenAsync(manifestPath);
+        await _projectService.SaveAsync(latest with { Name = "External manifest version" });
+        byte[] externalManifest = File.ReadAllBytes(manifestPath);
+        File.Delete(scenePath);
+        if (await SaveCurrentAsync() || !RecoveryConflictButton.IsVisible || !ReferenceEquals(_currentScene, draft))
+            throw new Exception("Manifest or missing scene conflict did not retain the draft.");
+        try
+        {
+            EditorLocalization.Apply("en");
+            dialog = await Open(shortcut: true);
+            if (dialog.Title != "Scene draft recovery copy" || Find<Button>(dialog, "RecoveryCopySave").Content?.ToString() != "Save copy")
+                throw new Exception("Recovery dialog English localization missing.");
+            string second = Path.Combine(copies, "second" + ProjectService.RecoveryExtension);
+            Find<TextBox>(dialog, "RecoveryCopyPath").Text = second;
+            Click(Find<Button>(dialog, "RecoveryCopySave"));
+            await Until(() => dialog.WrittenPath == second, "Missing-source recovery did not complete.");
+            await CloseDialog(dialog);
+            if (File.Exists(scenePath) || !HasChanges || !ReferenceEquals(_currentScene, draft))
+                throw new Exception("Recovery recreated a missing scene or discarded the draft.");
+            SameFile(manifestPath, externalManifest, "Recovery overwrote external manifest.");
+            SameFile(destination, copyBytes, "A later recovery changed the earlier copy.");
+        }
+        finally { EditorLocalization.Apply("ru"); File.WriteAllBytes(scenePath, externalBytes); }
+
+        // Test fixture intentionally reopens the other author's version. No dirty/conflict action leaks to it.
+        await ShowProjectAsync(project);
+        if (HasChanges || RecoveryCopyMenu.IsEnabled || RecoveryConflictButton.IsVisible ||
+            _currentScene?.Name != "External author version")
+            throw new Exception("Recovery state leaked into a reopened scene.");
+        Console.WriteLine("Draft recovery: actual conflict, menu/shortcut, cancel, invalid/redirected/existing destination, exact JSON, no-overwrite, undo/redo, missing source and RU/EN PASS");
     }
 }
 

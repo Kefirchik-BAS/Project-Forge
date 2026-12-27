@@ -92,7 +92,8 @@ internal sealed partial class ProjectCodeWindow : Window
         Grid.SetRow(_outline, 1); nav.Children.Add(_outline); body.Children.Add(nav);
         Grid.SetColumn(_source, 1); body.Children.Add(_source); Grid.SetRow(body, 1); root.Children.Add(body);
         Grid.SetRow(_status, 2); root.Children.Add(_status);
-        Grid.SetRow(_checkDiagnostics, 3); root.Children.Add(_checkDiagnostics); Content = root;
+        var diagnosticPanel = CreateDiagnosticPanel();
+        Grid.SetRow(diagnosticPanel, 3); root.Children.Add(diagnosticPanel); Content = root;
         _source.TextChanged += (_, _) =>
         {
             if (_loading) return;
@@ -160,18 +161,26 @@ internal sealed partial class ProjectCodeWindow : Window
     }
 
     /// <summary>Stage up to 16 inactive drafts and retain their original contents for conflict detection.</summary>
-    private void OpenSelected()
+    private void OpenSelected() => OpenSelected(null);
+
+    /// <summary>Switch buffers, optionally rejecting a disk change before modifying the current selection.</summary>
+    private bool OpenSelected(string? expectedText)
     {
-        if (_files.SelectedItem is not string name || !FileName().IsMatch(name)) return;
+        if (_files.SelectedItem is not string name || !FileName().IsMatch(name)) return false;
         try
         {
             string path = Path.Combine(_directory, name);
-            if (_path == path && _source.Text != _original) return;
+            if (_path == path && _source.Text != _original)
+                return expectedText is null || string.Equals(_source.Text, expectedText, StringComparison.Ordinal);
             if (!_drafts.TryGetValue(path, out var next))
             {
                 if (!SafePath(path) || new FileInfo(path).Length > 262144) throw new IOException(name);
                 var disk = File.ReadAllText(path);
                 next = new Buffer(disk, disk, _positions.GetValueOrDefault(path));
+            }
+            if (expectedText is not null && !string.Equals(next.Text, expectedText, StringComparison.Ordinal))
+            {
+                _checkMarkedStale = true; RefreshDiagnosticStatus(); return false;
             }
             if (_path is { } current)
             {
@@ -180,7 +189,7 @@ internal sealed partial class ProjectCodeWindow : Window
                 {
                     if ((_drafts.Count >= 16 && !_drafts.ContainsKey(path)) ||
                         Encoding.UTF8.GetByteCount(_source.Text ?? "") > 262144)
-                    { _status.Text = EditorLocalization.Get("CodeSaveBeforeSwitch"); return; }
+                    { _status.Text = EditorLocalization.Get("CodeSaveBeforeSwitch"); return false; }
                     _drafts[current] = new Buffer(_original ?? "", _source.Text ?? "", _source.CaretIndex);
                 }
             }
@@ -193,8 +202,14 @@ internal sealed partial class ProjectCodeWindow : Window
             _source.SelectionStart = _source.SelectionEnd = 0;
             _source.CaretIndex = Math.Min(next.Caret, next.Text.Length);
             RefreshOutline(); UpdateCaption(); _status.Text = name;
+            NotifySourceCheckChanged();
+            return true;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _status.Text = e.Message; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            if (expectedText is not null) { _checkMarkedStale = true; RefreshDiagnosticStatus(); }
+            _status.Text = e.Message; return false;
+        }
         finally { _loading = false; }
     }
 

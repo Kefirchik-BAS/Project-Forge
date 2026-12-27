@@ -8,7 +8,10 @@
 - [Готовность экспорта игры](UX/Game-Export-Readiness.md)
 - [Проверка исходников C#](UX/CSharp-Source-Check.md)
 - [Защита сохранения сцены](UX/Save-Revision-Protection.md)
+- [Копия черновика и ручное восстановление](Modules/Editor-Draft-Recovery.md)
 - [Условная цель миссии](Examples/Objective-Gate.md)
+- [Пример Adventure: цели, управление и прохождение](../samples/Adventure/README.md)
+- [Программные тени F5: воспроизводимые измерения CPU](../benchmarks/managed/shadow-f5/README.md)
 
 ## Текущий статус
 

@@ -1440,7 +1440,7 @@ public partial class MainWindow
         var project = await service.OpenAsync(Path.Combine(directory, "Project.forgeproj"));
         var levels = await service.LoadSceneCatalogAsync(project);
         ProjectService.ValidateSceneTransitions(levels);
-        if (levels.Length != 2 || levels.Any(level => SceneHud.Read(level).Texts.Length != 4 || SceneHud.Read(level).Buttons.Length != 2 || SceneHud.Read(level).Meters.Length != 1 || SceneHud.Read(level).Images.Length != 1)) throw new Exception("Adventure scene count / HUD");
+        if (levels.Length != 2 || levels.Any(level => SceneHud.Read(level).Texts.Length != 7 || SceneHud.Read(level).Buttons.Length != 2 || SceneHud.Read(level).Meters.Length != 1 || SceneHud.Read(level).Images.Length != 1)) throw new Exception("Adventure scene count / HUD");
         var events = DescribeSceneEvents(levels.Single(level => level.SceneId == project.DefaultScene), levels);
         if (events.Length != 6 || !events.Any(row => row.Label.Contains("Запас аптечек")) || !events.Any(row => row.Label.Contains(levels.Single(level => level.SceneId != project.DefaultScene).Name)) ||
             !events.Any(row => row.Label.Contains("25")))
@@ -1463,7 +1463,7 @@ public partial class MainWindow
         using (var lab = Start(start))
         {
             if (lab.LogicStatus != "Экспедиция: двигайтесь вправо к порталу.") throw new Exception("Adventure start graph");
-            if (!lab.QueueHudClick(SceneHud.Read(start).Buttons.Single(b => b.Text == "Подсказка").Id)) throw new Exception("Adventure help button not bound");
+            if (!lab.QueueHudClick(SceneHud.Read(start).Buttons.Single(b => b.Text == "Что делать?").Id)) throw new Exception("Adventure help button not bound");
             lab.Step();
             if (lab.InspectLogic()?.EventType != "GraphUiClick" || lab.LogicStatus != "Экспедиция: двигайтесь вправо к порталу.")
                 throw new Exception("Adventure help click");

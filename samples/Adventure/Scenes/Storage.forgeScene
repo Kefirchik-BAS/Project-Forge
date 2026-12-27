@@ -7,28 +7,28 @@
     "forge.player.entity": "027fb7c7-38ec-58ef-8032-e4c76c3316ae",
     "forge.player.speed": 180,
     "forge.camera.target": "027fb7c7-38ec-58ef-8032-e4c76c3316ae",
-    "forge.camera.zoom": 1,
+    "forge.camera.zoom": 0.75,
     "forge.ui.hud": {
       "version": 1,
       "texts": [
         {
           "id": "c5c67041-bf7f-5849-ab52-6f2d155f19fb",
-          "text": "ЭКСПЕДИЦИЯ · СКЛАД",
+          "text": "ЭКСПЕДИЦИЯ · ХРАНИЛИЩЕ",
           "anchor": 0,
           "offset_x": 16,
-          "offset_y": 12,
+          "offset_y": 8,
           "width": 380,
-          "height": 42,
+          "height": 26,
           "font_size": 20,
           "color": "#A6E5FF"
         },
         {
           "id": "6a6b47a0-d171-5bad-8e88-a76d4a8d3a24",
-          "text": "Собрано: ",
+          "text": "Кристаллы: ",
           "anchor": 2,
           "offset_x": 236,
           "offset_y": 14,
-          "width": 180,
+          "width": 190,
           "height": 35,
           "font_size": 18,
           "color": "#A6E5FF",
@@ -40,13 +40,13 @@
         {
           "id": "49966350-c75a-5757-83b1-ddf0dc30913b",
           "text": "Этап: ",
-          "anchor": 2,
-          "offset_x": 420,
+          "anchor": 3,
+          "offset_x": 16,
           "offset_y": 14,
-          "width": 142,
+          "width": 125,
           "height": 35,
-          "font_size": 18,
-          "color": "#A6E5FF",
+          "font_size": 16,
+          "color": "#C0CAD8",
           "binding": {
             "source": 4,
             "session_key": "Экспедиция.Этап"
@@ -56,26 +56,59 @@
           "id": "24059f82-f8ad-5ff6-8610-ff3aa9cfdacf",
           "text": "Аптечки: ",
           "anchor": 2,
-          "offset_x": 16,
-          "offset_y": 58,
-          "width": 180,
+          "offset_x": 442,
+          "offset_y": 14,
+          "width": 170,
           "height": 35,
           "font_size": 18,
-          "color": "#A6E5FF",
+          "color": "#A6E5B9",
           "binding": {
             "source": 4,
             "session_key": "Экспедиция.Аптечки"
           }
+        },
+        {
+          "id": "94db52c5-e16e-5eb0-8082-6792e13a837d",
+          "text": "Цель: соберите 2 кристалла. Затем идите к маяку справа.",
+          "anchor": 0,
+          "offset_x": 16,
+          "offset_y": 36,
+          "width": 730,
+          "height": 26,
+          "font_size": 20,
+          "color": "#FFE297"
+        },
+        {
+          "id": "c737037d-928f-5e6d-a007-ffd1ab40774c",
+          "text": "WASD / стрелки — движение · H — аптечка · Пауза: Esc / F7",
+          "anchor": 0,
+          "offset_x": 16,
+          "offset_y": 64,
+          "width": 730,
+          "height": 24,
+          "font_size": 18,
+          "color": "#D6E4F0"
+        },
+        {
+          "id": "35cea0c8-f955-513c-bab8-857283db41e4",
+          "text": "Золотой маяк — финиш · синий портал вверху слева — назад",
+          "anchor": 0,
+          "offset_x": 16,
+          "offset_y": 90,
+          "width": 730,
+          "height": 23,
+          "font_size": 17,
+          "color": "#BACADA"
         }
       ],
       "buttons": [
         {
           "id": "ed8f76d4-4496-5cb9-aaa0-be97e6c838db",
-          "text": "Подсказка",
+          "text": "Что делать?",
           "anchor": 1,
           "offset_x": 16,
-          "offset_y": 12,
-          "width": 142,
+          "offset_y": 10,
+          "width": 165,
           "height": 42,
           "font_size": 18,
           "color": "#FFFFFF",
@@ -86,7 +119,7 @@
           "text": "Лечиться [H]",
           "anchor": 1,
           "offset_x": 16,
-          "offset_y": 60,
+          "offset_y": 56,
           "width": 165,
           "height": 42,
           "font_size": 18,
@@ -129,6 +162,18 @@
           "stretch": false
         }
       ]
+    },
+    "forge.camera.follow": {
+      "offset_x": 0,
+      "offset_y": -25,
+      "dead_width": 0,
+      "dead_height": 0,
+      "half_life": 0,
+      "limited": true,
+      "left": -336,
+      "top": -205,
+      "right": 336,
+      "bottom": 155
     }
   },
   "entities": [
@@ -378,7 +423,7 @@
           "type_id": "forge.sprite2d",
           "schema_version": 1,
           "data": {
-            "asset_path": "Assets/Sprites/beacon.png"
+            "asset_path": "Assets/Sprites/portal.png"
           }
         },
         {

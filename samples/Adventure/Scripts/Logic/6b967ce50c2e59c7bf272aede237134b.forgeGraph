@@ -316,7 +316,7 @@
       "node_type_id": "forge.flow.end",
       "node_version": 1,
       "position": {
-        "x": 2600,
+        "x": 3040,
         "y": 40
       },
       "properties": {},
@@ -1037,7 +1037,7 @@
       "node_type_id": "forge.game.win",
       "node_version": 1,
       "position": {
-        "x": 1160,
+        "x": 1840,
         "y": 1220
       },
       "properties": {},
@@ -1508,6 +1508,114 @@
           "cardinality": "multiple"
         }
       ]
+    },
+    {
+      "id": "59df0161-422a-5b33-8465-a592ff386d56",
+      "node_type_id": "forge.ui.set_text",
+      "node_version": 1,
+      "position": {
+        "x": 2600,
+        "y": 40
+      },
+      "properties": {
+        "element_id": "94db52c5-e16e-5eb0-8082-6792e13a837d",
+        "text": "Цель: соберите 2 кристалла. Затем идите к маяку справа."
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "94b74bf4-38a4-5f69-b012-e3d5a110ef27",
+      "node_type_id": "forge.ui.set_text",
+      "node_version": 1,
+      "position": {
+        "x": 2600,
+        "y": 300
+      },
+      "properties": {
+        "element_id": "94db52c5-e16e-5eb0-8082-6792e13a837d",
+        "text": "Остался 1 кристалл. Соберите его, затем идите к маяку."
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "76fc51c7-4982-503b-84a8-f59d97a20111",
+      "node_type_id": "forge.ui.set_text",
+      "node_version": 1,
+      "position": {
+        "x": 2600,
+        "y": 560
+      },
+      "properties": {
+        "element_id": "94db52c5-e16e-5eb0-8082-6792e13a837d",
+        "text": "Оба кристалла! Маяк справа или доставка в лабораторию."
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "b335468a-a479-5f9b-81df-64047cfa3d6c",
+      "node_type_id": "forge.ui.set_text",
+      "node_version": 1,
+      "position": {
+        "x": 1440,
+        "y": 1220
+      },
+      "properties": {
+        "element_id": "94db52c5-e16e-5eb0-8082-6792e13a837d",
+        "text": "Победа! Оба кристалла доставлены к маяку."
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
     }
   ],
   "connections": [
@@ -1522,21 +1630,21 @@
       "id": "9b501b3f-38bb-5253-9778-78eba6abf1cf",
       "from_node_id": "1bee0a5d-1bbd-575d-8cb3-216932725a31",
       "from_port_id": "out",
-      "to_node_id": "e7fca127-9a6e-5e01-ae53-90cf5d9a30ad",
+      "to_node_id": "59df0161-422a-5b33-8465-a592ff386d56",
       "to_port_id": "in"
     },
     {
       "id": "17f13a7b-f6a0-5e8b-8cbc-38e51d797240",
       "from_node_id": "db96e177-5fc5-5340-a7db-44b1304b7916",
       "from_port_id": "out",
-      "to_node_id": "e7fca127-9a6e-5e01-ae53-90cf5d9a30ad",
+      "to_node_id": "94b74bf4-38a4-5f69-b012-e3d5a110ef27",
       "to_port_id": "in"
     },
     {
       "id": "a5ab8507-b8fb-566c-a02f-9ac58190531e",
       "from_node_id": "36b01bf4-b116-59e3-b62a-d4dab4a9f4a2",
       "from_port_id": "out",
-      "to_node_id": "e7fca127-9a6e-5e01-ae53-90cf5d9a30ad",
+      "to_node_id": "94b74bf4-38a4-5f69-b012-e3d5a110ef27",
       "to_port_id": "in"
     },
     {
@@ -1641,14 +1749,14 @@
       "id": "5342278c-5e56-50a8-88b0-cadd482da327",
       "from_node_id": "aa48e428-016b-5e19-9f6b-387cb2509e75",
       "from_port_id": "out",
-      "to_node_id": "e7fca127-9a6e-5e01-ae53-90cf5d9a30ad",
+      "to_node_id": "76fc51c7-4982-503b-84a8-f59d97a20111",
       "to_port_id": "in"
     },
     {
       "id": "e48a9396-4233-556a-a026-7cdfef87c2d3",
       "from_node_id": "188e5450-6a6f-5531-b527-98126ca95154",
       "from_port_id": "out",
-      "to_node_id": "e7fca127-9a6e-5e01-ae53-90cf5d9a30ad",
+      "to_node_id": "94b74bf4-38a4-5f69-b012-e3d5a110ef27",
       "to_port_id": "in"
     },
     {
@@ -1711,7 +1819,7 @@
       "id": "c5c08f11-250e-5393-9249-0e2e4b5a2375",
       "from_node_id": "2c9ca1e0-a978-5d3a-bbc7-ad6ea8f97971",
       "from_port_id": "out",
-      "to_node_id": "e7fca127-9a6e-5e01-ae53-90cf5d9a30ad",
+      "to_node_id": "76fc51c7-4982-503b-84a8-f59d97a20111",
       "to_port_id": "in"
     },
     {
@@ -1774,7 +1882,7 @@
       "id": "40432f5b-4169-521e-9924-47d969fae27a",
       "from_node_id": "26429aa9-85e4-557e-9e72-44691a3a5529",
       "from_port_id": "out",
-      "to_node_id": "e7fca127-9a6e-5e01-ae53-90cf5d9a30ad",
+      "to_node_id": "76fc51c7-4982-503b-84a8-f59d97a20111",
       "to_port_id": "in"
     },
     {
@@ -1802,7 +1910,7 @@
       "id": "244af993-5ed4-5f9f-9218-a44d8d0fe4d2",
       "from_node_id": "162277fa-4730-5d52-bd90-c0cf4ced72ef",
       "from_port_id": "out",
-      "to_node_id": "51a95b6d-9449-5820-af03-64e300baf3a3",
+      "to_node_id": "b335468a-a479-5f9b-81df-64047cfa3d6c",
       "to_port_id": "in"
     },
     {
@@ -1937,13 +2045,45 @@
       "from_port_id": "out",
       "to_node_id": "6ed6882a-9612-4584-a816-f90540070ae3",
       "to_port_id": "in"
+    },
+    {
+      "id": "2f3847c9-f50e-52ec-b5e6-8c8c0ca8fa9c",
+      "from_node_id": "59df0161-422a-5b33-8465-a592ff386d56",
+      "from_port_id": "out",
+      "to_node_id": "e7fca127-9a6e-5e01-ae53-90cf5d9a30ad",
+      "to_port_id": "in"
+    },
+    {
+      "id": "84f720e0-4de2-5911-971c-12b89e0ebdf0",
+      "from_node_id": "94b74bf4-38a4-5f69-b012-e3d5a110ef27",
+      "from_port_id": "out",
+      "to_node_id": "e7fca127-9a6e-5e01-ae53-90cf5d9a30ad",
+      "to_port_id": "in"
+    },
+    {
+      "id": "1302b30d-d865-5cc3-a408-40cb588f2078",
+      "from_node_id": "76fc51c7-4982-503b-84a8-f59d97a20111",
+      "from_port_id": "out",
+      "to_node_id": "e7fca127-9a6e-5e01-ae53-90cf5d9a30ad",
+      "to_port_id": "in"
+    },
+    {
+      "id": "6751a2c2-996e-5901-bc3f-22824a697e45",
+      "from_node_id": "b335468a-a479-5f9b-81df-64047cfa3d6c",
+      "from_port_id": "out",
+      "to_node_id": "51a95b6d-9449-5820-af03-64e300baf3a3",
+      "to_port_id": "in"
     }
   ],
   "exposed_parameters": [],
   "metadata": {
     "editor_node_notes": {
       "7a2a0cd7-57ec-4a89-a83e-55623c4790a4": "Проверяем актуальное здоровье при каждом новом нажатии/клике. При полном здоровье или гибели ресурс не расходуется.",
-      "f2da3b74-abe7-47f6-b401-5be93f3ac529": "Проверяем точный общий ключ, затем списываем цену транзакционно. Незаписанный ключ равен 0; отрицательное количество не допускается."
+      "f2da3b74-abe7-47f6-b401-5be93f3ac529": "Проверяем точный общий ключ, затем списываем цену транзакционно. Незаписанный ключ равен 0; отрицательное количество не допускается.",
+      "59df0161-422a-5b33-8465-a592ff386d56": "Постоянная подсказка цели: отдельна от сообщений об уроне, аптечке и переходах.",
+      "94b74bf4-38a4-5f69-b012-e3d5a110ef27": "Постоянная подсказка цели: отдельна от сообщений об уроне, аптечке и переходах.",
+      "76fc51c7-4982-503b-84a8-f59d97a20111": "Постоянная подсказка цели: отдельна от сообщений об уроне, аптечке и переходах.",
+      "b335468a-a479-5f9b-81df-64047cfa3d6c": "Постоянная подсказка цели: отдельна от сообщений об уроне, аптечке и переходах."
     }
   }
 }
