@@ -16,6 +16,167 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Actual Headless editor hierarchy search/selection/fold, tree projection and viewport pixels on large authored scenes.</summary>
+    private static async Task BenchmarkHierarchyRefreshAsync()
+    {
+        const int projectionRepeats = 40, repeats = 8, trials = 3;
+        var root = new DirectoryInfo(Path.Combine(Path.GetTempPath(), "forge-hierarchy-bench-" + Guid.NewGuid().ToString("N")));
+        root.Create();
+        var window = new MainWindow();
+        window.Show();
+        try
+        {
+            var project = await window._projectService.CreateAsync(root.FullName, "Hierarchy workload");
+            await window.ShowProjectAsync(project);
+            await Task.Delay(80);
+            foreach (var (name, groups, length, hideChildren) in new[]
+            {
+                ("small", 8, 8, false), ("large", 64, 16, true)
+            })
+            {
+                int next = 0;
+                var roots = new List<ForgeSceneEntity>(); var rows = new List<ForgeSceneEntity>();
+                ForgeSceneEntity Make(string title, Guid? parent, double x, double y) => ForgeSceneTransform2D.Write(
+                    new ForgeSceneEntity { Id = new Guid(++next, 0, 0, new byte[8]), Name = title, Enabled = true, ParentId = parent },
+                    new ForgeTransform2D(x, y, 0, .35, .35));
+                for (int g = 0; g < groups; g++)
+                {
+                    var parent = Make($"Root {g:D2}", null, -170 + g % 8 * 48, -110 + g / 8 * 28);
+                    roots.Add(parent); var previous = parent;
+                    for (int n = 1; n < length; n++)
+                    {
+                        var child = Make($"Prop {g:D2}-{n:D2}", n % 4 == 1 ? parent.Id : previous.Id,
+                            parent.Components.Length * 0.1 + (n % 8) * 30 - 100, g * 8 - 30);
+                        rows.Add(child); previous = child;
+                    }
+                    rows.Add(parent); // stored drawing order deliberately differs from DFS hierarchy
+                }
+                var entities = rows.ToArray();
+                window._currentScene = window._currentScene! with { Entities = entities };
+                var scene = window._currentScene;
+                window.ResetHistory();
+                if (hideChildren) window._hiddenObjects.UnionWith(entities.Where(e => e.ParentId.HasValue).Select(e => e.Id));
+                window.HierarchyTreeToggle.IsChecked = true;
+                window.SceneHierarchySearch.Text = "";
+                window.RefreshHierarchy(roots[0].Id);
+                await Task.Delay(50);
+                if (window.SceneCanvas.Bounds.Width < 100 || window.SceneCanvas.Bounds.Height < 100 ||
+                    window.SceneHierarchyList.Items.Count != entities.Length)
+                    throw new Exception("Actual editor tree/viewport did not initialize.");
+                Console.WriteLine($"Hierarchy fixture {name}: {entities.Length} authored rows, viewport prepared.");
+                // Invoke exactly the synchronous RefreshHierarchy path used by TextChanged;
+                // suppress extra asynchronous TextChanged delivery during this controlled fixture.
+                void Query(string query)
+                {
+                    var selected = window.SelectedIds();
+                    window._refreshingHierarchy = true;
+                    try { window.SceneHierarchySearch.Text = query; }
+                    finally { window._refreshingHierarchy = false; }
+                    window.RefreshHierarchy(preserveFilter: true, selectionIds: selected);
+                }
+                ulong hash = 14695981039346656037UL;
+                void Add(byte[] bytes) { foreach (byte value in bytes) hash = unchecked((hash ^ value) * 1099511628211UL); }
+                ForgeSceneEntity[] Expected(ForgeSceneEntity[] source, string query) =>
+                    (query.Length == 0 ? SceneHierarchy2D.VisibleTreeRows(SceneHierarchy2D.TreeRows(source), window._collapsedHierarchyParents)
+                        : SceneHierarchy2D.TreeRows(source)).Select(row => row.Entity).Where(HierarchySearch2D.Create(source, query)).ToArray();
+                void CheckRows(ForgeSceneEntity[] source, string query)
+                {
+                    var actual = window.SceneHierarchyList.Items.Cast<ForgeSceneEntity>().ToArray();
+                    if (!actual.SequenceEqual(Expected(source, query)) || actual.Any(e => !ReferenceEquals(e, source.Single(s => s.Id == e.Id))))
+                        throw new Exception("Actual hierarchy UUID order or entity identity changed.");
+                    foreach (var entity in actual) Add(entity.Id.ToByteArray());
+                    foreach (Guid id in window.SelectedIds()) Add(id.ToByteArray());
+                }
+                window.ToggleHierarchyCollapse(roots[0].Id); CheckRows(entities, "");
+                if (!window._collapsedHierarchyParents.Contains(roots[0].Id)) throw new Exception("Actual fold failed.");
+                Query("path:Root 00"); CheckRows(entities, "path:Root 00");
+                if (!window._collapsedHierarchyParents.Contains(roots[0].Id)) throw new Exception("Search changed stored folds.");
+                Query(""); CheckRows(entities, "");
+                var firstChild = entities.First(e => e.ParentId == roots[0].Id);
+                window.RefreshHierarchy(firstChild.Id); CheckRows(entities, "");
+                if (window._collapsedHierarchyParents.Contains(roots[0].Id) || window._selectedEntityId != firstChild.Id)
+                    throw new Exception("Requested selection did not reveal ancestors.");
+                window.RefreshHierarchy(roots[0].Id);
+                Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                using (var raster = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)window.SceneCanvas.Bounds.Width, (int)window.SceneCanvas.Bounds.Height)))
+                {
+                    raster.Render(window.SceneCanvas);
+                    using var stream = new MemoryStream(); raster.Save(stream, new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+                    using var pixels = SkiaSharp.SKBitmap.Decode(stream.ToArray());
+                    if (pixels is null || pixels.Pixels.Distinct().Take(3).Count() < 3) throw new Exception("Actual editor canvas raster missing.");
+                    Add(pixels.Bytes);
+                }
+                // Actual tree projection happens before filtering/list assignment in RefreshHierarchy.
+                // Keep search active, as when a person types successive characters.
+                var requested = new HashSet<Guid> { roots[0].Id };
+                var queries = new[] { "Root", "Prop", "Root 0", "Prop 0" };
+                var expectedCounts = queries.Select(query => entities.Count(HierarchySearch2D.Create(entities, query))).ToArray();
+                (double Ms, long Alloc) Projection()
+                {
+                    long bytes = GC.GetAllocatedBytesForCurrentThread(), start = System.Diagnostics.Stopwatch.GetTimestamp();
+                    int count = 0;
+                    for (int n = 0; n < projectionRepeats; n++)
+                    {
+                        string query = queries[n % queries.Length];
+                        var selected = window.OrderedHierarchyEntities(entities, query, requested)
+                            .Where(HierarchySearch2D.Create(entities, query)).ToArray();
+                        count += selected.Length;
+                    }
+                    long end = System.Diagnostics.Stopwatch.GetTimestamp(), alloc = GC.GetAllocatedBytesForCurrentThread() - bytes;
+                    if (count <= 0) throw new Exception("Actual hierarchy projection returned no rows.");
+                    return ((end - start) * 1000.0 / System.Diagnostics.Stopwatch.Frequency / projectionRepeats, alloc / projectionRepeats);
+                }
+                (double Ms, long Alloc) Refresh()
+                {
+                    long bytes = 0, elapsed = 0;
+                    for (int n = 0; n < repeats; n++)
+                    {
+                        string query = queries[n % queries.Length];
+                        long before = GC.GetAllocatedBytesForCurrentThread(), start = System.Diagnostics.Stopwatch.GetTimestamp();
+                        Query(query); // actual synchronous search refresh: list, selection, inspector and viewport
+                        long end = System.Diagnostics.Stopwatch.GetTimestamp();
+                        bytes += GC.GetAllocatedBytesForCurrentThread() - before; elapsed += end - start;
+                        if (window.SceneHierarchyList.Items.Count != expectedCounts[n % queries.Length])
+                            throw new Exception("Measured search did not complete its actual UI refresh.");
+                    }
+                    return (elapsed * 1000.0 / System.Diagnostics.Stopwatch.Frequency / repeats, bytes / repeats);
+                }
+                for (int n = 0; n < 2; n++) { _ = Projection(); _ = Refresh(); Avalonia.Threading.Dispatcher.UIThread.RunJobs(); }
+                var projection = new (double Ms, long Alloc)[trials]; var full = new (double Ms, long Alloc)[trials];
+                for (int n = 0; n < trials; n++) { projection[n] = Projection(); full[n] = Refresh(); Avalonia.Threading.Dispatcher.UIThread.RunJobs(); }
+                CheckRows(entities, queries[^1]);
+                if (!ReferenceEquals(scene, window._currentScene) || window.UndoMenu.IsEnabled)
+                    throw new Exception("Hierarchy search changed authored scene/history.");
+                // Mutate a fixture array slot without changing the array identity, then reorder it.
+                // A cached projection must never hide a replacement/name/parent or new sibling order.
+                var edited = entities.ToArray();
+                window._currentScene = scene! with { Entities = edited };
+                Query(""); window.RefreshHierarchy(roots[0].Id);
+                int changed = Array.FindIndex(edited, e => e.Id == firstChild.Id);
+                edited[changed] = edited[changed] with { Name = "Renamed leaf", ParentId = roots[1].Id };
+                window.RefreshHierarchy(firstChild.Id); CheckRows(edited, "");
+                var siblingIndices = Enumerable.Range(0, edited.Length).Where(i => edited[i].ParentId == roots[1].Id).Take(2).ToArray();
+                if (siblingIndices.Length != 2) throw new Exception("Sibling order fixture incomplete.");
+                (edited[siblingIndices[0]], edited[siblingIndices[1]]) = (edited[siblingIndices[1]], edited[siblingIndices[0]]);
+                window.RefreshHierarchy(firstChild.Id); CheckRows(edited, "");
+                window.HierarchyTreeToggle.IsChecked = false; Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                if (!window.SceneHierarchyList.Items.Cast<ForgeSceneEntity>().SequenceEqual(edited.Reverse()))
+                    throw new Exception("Flat hierarchy order changed.");
+                window.HierarchyTreeToggle.IsChecked = true; Avalonia.Threading.Dispatcher.UIThread.RunJobs(); CheckRows(edited, "");
+                window._currentScene = scene; window.RefreshHierarchy(roots[0].Id); CheckRows(entities, "");
+                Console.WriteLine(FormattableString.Invariant($"{name}: {entities.Length} tree rows, {window.SceneCanvas.Bounds.Width:F0}x{window.SceneCanvas.Bounds.Height:F0}, checksum {hash:X16}; projection {projection.Select(x => x.Ms).Order().ElementAt(trials/2):F3} ms; projection alloc {projection.Select(x => x.Alloc).Order().ElementAt(trials/2)} B; full refresh {full.Select(x => x.Ms).Order().ElementAt(trials/2):F3} ms; full alloc {full.Select(x => x.Alloc).Order().ElementAt(trials/2)} B"));
+            }
+            Console.WriteLine("Actual hierarchy order/filter/fold/selection/scene identity/edit invalidation and Skia canvas PASS");
+        }
+        finally
+        {
+            // Avoid an unsaved-project close prompt in the synthetic benchmark fixture.
+            window._savedScene = window._currentScene;
+            window.Close();
+            root.Delete(true);
+        }
+    }
+
     /// <summary>Ensure malformed updates never qualify for activation or escape the staging directory.</summary>
     private static void VerifyUpdateArchive(string root)
     {
@@ -14724,6 +14885,32 @@ public partial class MainWindow
         if (!Order().SequenceEqual(new[] { locked.Id, parentB.Id, parentA.Id, child.Id, grandchild.Id }) ||
             !ReferenceEquals(before, _currentScene) || UndoMenu.IsEnabled || _selectedEntityId != child.Id)
             throw new Exception("Tree mode order/selection/history");
+        // Fast CI coverage for the large-tree cache without rendering or assigning a large ListBox.
+        // The separate Headless benchmark exercises full refresh/selection and pixels.
+        var cacheFixture = new[] { parentA, parentB }.Concat(Enumerable.Range(0, 128)
+            .Select(i => Make("Cached row " + i, i) with { ParentId = parentA.Id })).ToArray();
+        void CheckCachedProjection()
+        {
+            var expected = SceneHierarchy2D.TreeRows(cacheFixture).Select(row => row.Entity).ToArray();
+            var actual = OrderedHierarchyEntities(cacheFixture, "active search", new HashSet<Guid>());
+            if (actual.Length != expected.Length || actual.Where((row, i) => !ReferenceEquals(row, expected[i])).Any())
+                throw new Exception("Cached hierarchy projection changed entity identity/order");
+        }
+        CheckCachedProjection();
+        var originalProjection = _hierarchyProjectionRows;
+        CheckCachedProjection();
+        if (!ReferenceEquals(originalProjection, _hierarchyProjectionRows))
+            throw new Exception("Unchanged large hierarchy was not reused");
+        cacheFixture[2] = cacheFixture[2] with { Name = "Renamed cached row", ParentId = parentB.Id };
+        CheckCachedProjection();
+        if (ReferenceEquals(originalProjection, _hierarchyProjectionRows))
+            throw new Exception("Replacement within source array did not invalidate projection");
+        var replacedProjection = _hierarchyProjectionRows;
+        (cacheFixture[3], cacheFixture[4]) = (cacheFixture[4], cacheFixture[3]);
+        CheckCachedProjection();
+        if (ReferenceEquals(replacedProjection, _hierarchyProjectionRows))
+            throw new Exception("Sibling reorder did not invalidate projection");
+        RefreshHierarchy(child.Id); // restore the actual authored scene and list after isolated projection checks
         SceneHierarchySearch.Text = "Grandchild";
         await Task.Delay(30); RefreshHierarchy(grandchild.Id, preserveFilter: true);
         if (!Order().SequenceEqual(new[] { grandchild.Id }) || _selectedEntityId != grandchild.Id)
