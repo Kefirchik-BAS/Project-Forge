@@ -469,6 +469,7 @@ internal sealed partial class RuntimePreviewWindow : Window
     /// </summary>
     public void Render(IReadOnlyList<RuntimeEntitySnapshot> entities, double cameraSeconds = 0, bool frameTick = false, long frameTimestamp = 0)
     {
+        long profileView = BeginProfilerView(frameTick);
         CancelTrialDrag();  // A new rendered frame invalidates its captured viewport geometry.
         RefreshScene3D(cameraSeconds);
         RefreshLogicDebugger();
@@ -503,6 +504,7 @@ internal sealed partial class RuntimePreviewWindow : Window
             return;
         }
 
+        double profileSetup = ProfilerStage(ref profileView);
         _visualFrame.Begin();
         _spriteVisuals.BeginFrame();
         _spriteTints.BeginFrame(retainPrevious: true);
@@ -518,20 +520,24 @@ internal sealed partial class RuntimePreviewWindow : Window
         {
             if (_runtimeService.ShouldDrawRuntimeSprite(entity)) DrawEntity(entity);
         }
+        double profileScene = ProfilerStage(ref profileView);
         DrawParticles();
         if (tileMap.HasForeground) DrawTiles(ref _foregroundTiles, true);
+        double profileEffects = ProfilerStage(ref profileView);
         DrawLighting();
         DrawPhysics();
+        double profileLighting = ProfilerStage(ref profileView);
         _visualFrame.Apply(_canvas.Children);
         _spriteVisuals.EndFrame();
         _spriteTints.EndFrame();
+        if (profileView != 0) _profileViewStages = new(profileSetup, profileScene, profileEffects, profileLighting, ProfilerStage(ref profileView));
     }
 
     /// <summary>Record CPU-side animation work once the view preparation returns.</summary>
     internal void RecordFrameWork(double updateMs, double viewMs)
     {
         _metrics.RecordWork(updateMs, viewMs);
-        if (_profiler is {} profiler && profiler.Complete(updateMs, viewMs)) _profilerWindow?.Refresh(profiler.Snapshot());
+        if (_profiler is {} profiler && profiler.Complete(updateMs, viewMs, TakeProfilerView())) _profilerWindow?.Refresh(profiler.Snapshot());
     }
 
     /// <summary>

@@ -2,8 +2,23 @@ using System.Diagnostics;
 
 namespace ProjectForge.Editor;
 
+/// <summary>Non-overlapping CPU preparation phases of one complete software-view frame, in milliseconds.</summary>
+internal readonly record struct PreviewViewStages(double SetupMs, double SceneMs, double EffectsMs, double LightingPhysicsMs, double VisualCommitMs)
+{
+    internal double TotalMs => SetupMs + SceneMs + EffectsMs + LightingPhysicsMs + VisualCommitMs;
+    internal bool IsValid => double.IsFinite(TotalMs) && SetupMs >= 0 && SceneMs >= 0 && EffectsMs >= 0 && LightingPhysicsMs >= 0 && VisualCommitMs >= 0;
+
+    /// <summary>Accumulate corresponding stages without arrays or allocations.</summary>
+    internal PreviewViewStages Add(PreviewViewStages other) => new(SetupMs + other.SetupMs, SceneMs + other.SceneMs,
+        EffectsMs + other.EffectsMs, LightingPhysicsMs + other.LightingPhysicsMs, VisualCommitMs + other.VisualCommitMs);
+
+    /// <summary>Average only over frames with all measured stages.</summary>
+    internal PreviewViewStages Average(int frames) => new(SetupMs / frames, SceneMs / frames,
+        EffectsMs / frames, LightingPhysicsMs / frames, VisualCommitMs / frames);
+}
+
 /// <summary>One completed software-preview sampling interval; times describe CPU-side work, not GPU or display latency.</summary>
-internal readonly record struct PreviewFrameProfileSample(long Sequence, int Frames, double SpanMs, double WorstMs, double UpdateMs, double ViewMs)
+internal readonly record struct PreviewFrameProfileSample(long Sequence, int Frames, double SpanMs, double WorstMs, double UpdateMs, double ViewMs, int StageFrames = 0, PreviewViewStages? Stages = null)
 {
     internal double Fps => Frames * 1000 / SpanMs;
     internal double FrameMs => SpanMs / Frames;
@@ -15,7 +30,8 @@ internal sealed class PreviewFrameProfiler
     internal const int Capacity = 120;
     private readonly Queue<PreviewFrameProfileSample> _samples = new(Capacity);
     private long _sequence, _previous;
-    private int _frames;
+    private int _frames, _stageFrames;
+    private PreviewViewStages _stages;
     private double _pending, _span, _worst, _update, _view;
     internal IReadOnlyList<PreviewFrameProfileSample> Snapshot() => _samples.Reverse().ToArray();
 
@@ -30,7 +46,7 @@ internal sealed class PreviewFrameProfiler
     }
 
     /// <summary>Complete one actual frame at most once; invalid timings break the interval rather than bias the average.</summary>
-    internal bool Complete(double updateMs, double viewMs)
+    internal bool Complete(double updateMs, double viewMs, PreviewViewStages? stages = null)
     {
         double interval = _pending;
         _pending = 0;
@@ -42,9 +58,15 @@ internal sealed class PreviewFrameProfiler
         _update += updateMs;
         _view += viewMs;
         _frames++;
+        // Incomplete or invalid detail must not be interpreted as a zero-cost stage.
+        if (stages is { IsValid: true } value && (_stages.Add(value)).IsValid)
+        {
+            _stages = _stages.Add(value);
+            _stageFrames++;
+        }
         if (_span < 500) return false;
         if (_samples.Count == Capacity) _samples.Dequeue();
-        _samples.Enqueue(new(++_sequence, _frames, _span, _worst, _update / _frames, _view / _frames));
+        _samples.Enqueue(new(++_sequence, _frames, _span, _worst, _update / _frames, _view / _frames, _stageFrames, _stageFrames == 0 ? null : _stages.Average(_stageFrames)));
         ResetInterval();
         return true;
     }
@@ -55,5 +77,5 @@ internal sealed class PreviewFrameProfiler
     /// <summary>Explicitly clear samples and start a fresh measurement interval.</summary>
     internal void Clear() { _samples.Clear(); _sequence = 0; Suspend(); }
 
-    private void ResetInterval() { _frames = 0; _span = _worst = _update = _view = 0; }
+    private void ResetInterval() { _frames = _stageFrames = 0; _stages = default; _span = _worst = _update = _view = 0; }
 }
