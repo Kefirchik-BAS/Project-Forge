@@ -85,6 +85,12 @@ public partial class MainWindow
                     }
                     updated = SceneBox2D.Write(entity, nextBox);
                     break;
+                case "triggerbounds":
+                    var existingBounds = SceneBox2D.Read(entity);
+                    var resizedBounds = preset.CreateTriggerBounds(selection.Value, selection.Extra, existingBounds);
+                    if (existingBounds == resizedBounds) return;
+                    updated = SceneBox2D.Write(entity, resizedBounds);
+                    break;
                 case "portal":
                     if (_currentProject is not { } portalProject) return;
                     var catalog = await _projectService.LoadSceneCatalogAsync(portalProject, scene);

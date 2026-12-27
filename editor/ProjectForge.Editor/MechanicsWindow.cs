@@ -20,6 +20,7 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
         new("Loot", "Gameplay", "scripttrigger", 1),
         new("Level", "Gameplay", "scripttrigger", 0),
         new("Interact", "Gameplay", "scripttrigger", 0),
+        new("TriggerBounds", "Gameplay", "triggerbounds", 64, 48),
         new("Damage", "Gameplay", "trigger", 4, 25),
         new("Heal", "Gameplay", "trigger", 5, 25),
         new("Checkpoint", "Gameplay", "trigger", 6),
@@ -67,7 +68,7 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
         "Rotate" or "Orbit" => new("PresetDegrees", -720, 720),
         "Bob" => new("PresetFrequency", .1, 5),
         "Move" or "Patrol" or "Chase" or "TileRoute" or "TilePatrol" => new("PresetMoveSpeed", 1, 1000),
-        "SolidCollider" or "DynamicBody" or "OneWayPlatform" => new("PresetColliderWidth", .1, 20000),
+        "SolidCollider" or "DynamicBody" or "OneWayPlatform" or "TriggerBounds" => new("PresetColliderWidth", .1, 20000),
         "MovingPlatformX" => new("PresetTravelX", -10000, 10000),
         "MovingPlatformY" => new("PresetTravelY", -10000, 10000),
         _ => null
@@ -83,7 +84,7 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
         "Patrol" => new("PresetPatrolDistance", 1, 500),
         "Chase" => new("PresetDetectionRadius", 1, 500),
         "TileRoute" or "TilePatrol" => new("DecorTileRoutePaddingLabel", 0, 16, true),
-        "SolidCollider" or "DynamicBody" or "OneWayPlatform" => new("PresetColliderHeight", .1, 20000),
+        "SolidCollider" or "DynamicBody" or "OneWayPlatform" or "TriggerBounds" => new("PresetColliderHeight", .1, 20000),
         "MovingPlatformX" or "MovingPlatformY" => new("PresetTravelSeconds", .1, 600),
         _ => null
     };
@@ -113,6 +114,8 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
                     "MovingPlatformY" => (physics.TravelY, physics.TravelSeconds, true),
                     _ => (physics.Width, physics.Height, true)
                 };
+            if (Kind == "triggerbounds" && SceneBox2D.Read(entity) is { } zone && RectangularTrigger(zone))
+                return (zone.Width, zone.Height, true);
             if (Kind == "trigger" && SceneBox2D.Read(entity) is { IsTrigger: true } box && box.TriggerAction == (int)Value)
                 return (Primary is not null ? box.TriggerAmount : Value, 0, true);
             if (DecorMode is { } mode && SceneDecorBehaviour.Read(entity) is { } decor && decor.Mode == mode)
@@ -155,6 +158,13 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
         if (Kind is "trigger" or "scripttrigger" or "portal" && box is { IsTrigger: false } &&
             (SceneDistanceJoint2D.Read(entity).HasValue || scene.Entities.Any(e => SceneDistanceJoint2D.Read(e)?.Target == entity.Id)))
             return "PresetJointProtectedBody";
+        if (Kind == "triggerbounds")
+        {
+            // Bounds are independent of trigger action or graph ownership; never convert a solid or a complex mask.
+            if (player.Id == entity.Id || box is { Dynamic: true }) return "PresetTriggerConflict";
+            if (box is { } shape && !RectangularTrigger(shape)) return "PresetTriggerBoundsProtected";
+            if (SceneDecorBehaviour.Read(entity) is not null) return "PresetPhysicsDecor";
+        }
         if (Kind == "portal")
         {
             if (entity.PrefabInstance is not null) return "InspectRepairProtected";
@@ -236,6 +246,23 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
         if (Kind == "particles" && SceneParticleEmitter.Read(entity) is not null)
             return EditorLocalization.Get("PresetReplaceParticles");
         return null;
+    }
+
+    /// <summary>Only a stationary rectangular trigger can be resized here; its action, masks and links are never converted.</summary>
+    internal static bool RectangularTrigger(SceneBox2D box) =>
+        box.IsTrigger && box.Mask is null && !box.Dynamic && !box.Platformer && !box.OneWay && !box.Moving;
+
+    /// <summary>Set trigger bounds only, preserving action, destination, center and collision filters.</summary>
+    internal SceneBox2D CreateTriggerBounds(double width, double height, SceneBox2D? existing = null)
+    {
+        if (Kind != "triggerbounds" || Primary?.Accepts(width) != true || Secondary?.Accepts(height) != true)
+            throw new ArgumentOutOfRangeException(nameof(width));
+        if (existing is { } box)
+        {
+            if (!RectangularTrigger(box)) throw new InvalidOperationException(EditorLocalization.Get("PresetTriggerBoundsProtected"));
+            return box with { Width = width, Height = height };
+        }
+        return new SceneBox2D(width, height, IsTrigger: true);
     }
 
     /// <summary>Recognize a compatible rectangular collider by authored shape and motion, never by preset provenance.</summary>

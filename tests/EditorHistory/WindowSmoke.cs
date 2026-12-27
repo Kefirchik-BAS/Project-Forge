@@ -9916,6 +9916,56 @@ public partial class MainWindow
         finally { if (opened.Window.IsVisible) opened.Window.Close(); await opened.Task; }
         if (SceneBox2D.Read(_currentScene!.Entities.Single(e => e.Id == zone.Id)) is not { IsTrigger: true, TriggerAction: 4, TriggerAmount: 42 })
             throw new Exception("Catalog damage action/amount mismatch");
+        // Bounds are independently editable, even when the trigger has an existing gameplay action.
+        var boundsPreset = MechanicPreset.All.Single(p => p.Id == "TriggerBounds");
+        var freshBounds = boundsPreset.CreateTriggerBounds(32, 24);
+        if (!freshBounds.IsTrigger || freshBounds.TriggerAction != 0 || freshBounds.Width != 32 || freshBounds.Height != 24)
+            throw new Exception("Trigger bounds defaults");
+        var plainZone = SceneBox2D.Write(zone, freshBounds);
+        if (MechanicOverview.Describe(_currentScene!, plainZone).Single().PresetId != boundsPreset.Id ||
+            boundsPreset.Unavailable(_currentScene!, plainZone, false, false) is not null)
+            throw new Exception("Plain zone lacks bounds navigation");
+        var portalShape = new SceneBox2D(72, 36, OffsetX: 5, OffsetY: -3, Layer: 3, CollidesWith: 7, IsTrigger: true, TriggerAction: 7, TargetScene: Guid.NewGuid());
+        if (boundsPreset.CreateTriggerBounds(48, 96, portalShape) != (portalShape with { Width = 48, Height = 96 }))
+            throw new Exception("Trigger bounds replaced portal/action/filter");
+        try { boundsPreset.CreateTriggerBounds(10, 10, new SceneBox2D(60, 30, new string('1', 1024), IsTrigger: true)); throw new Exception("Trigger bounds reshaped mask"); }
+        catch (InvalidOperationException) { }
+        try { boundsPreset.CreateTriggerBounds(10, 10, new SceneBox2D(60, 30)); throw new Exception("Trigger bounds converted solid"); }
+        catch (InvalidOperationException) { }
+        var boundsBefore = _currentScene!;
+        var beforeBox = SceneBox2D.Read(boundsBefore.Entities.Single(e => e.Id == zone.Id))!.Value;
+        opened = await Open();
+        try
+        {
+            await Find(opened.Window, "Trigger zone size", "TriggerBounds");
+            var width = Control<TextBox>(opened.Window, "MechanicValue");
+            var height = Control<TextBox>(opened.Window, "MechanicExtra");
+            var apply = Control<Button>(opened.Window, "MechanicApply");
+            if (width.Text != "64" || height.Text != "48" || !apply.IsEnabled) throw new Exception("Trigger bounds actual size");
+            width.Text = "0"; await Task.Delay(40); if (apply.IsEnabled) throw new Exception("Trigger bounds accepted zero");
+            width.Text = "96"; height.Text = "72"; await Task.Delay(40);
+            if (!apply.IsEnabled) throw new Exception("Trigger bounds valid size disabled");
+            apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (await Task.WhenAny(opened.Task, Task.Delay(5000)) != opened.Task) throw new Exception("Trigger bounds apply timeout");
+        }
+        finally { if (opened.Window.IsVisible) opened.Window.Close(); await opened.Task; }
+        var boundsAfter = _currentScene!;
+        if (SceneBox2D.Read(boundsAfter.Entities.Single(e => e.Id == zone.Id)) != (beforeBox with { Width = 96, Height = 72 }) ||
+            !ReferenceEquals(boundsBefore.Entities.Single(e => e.Id == actor.Id), boundsAfter.Entities.Single(e => e.Id == actor.Id)))
+            throw new Exception("Trigger size changed other authored settings");
+        MoveHistory(false);
+        if (!ReferenceEquals(boundsBefore, _currentScene)) throw new Exception("Trigger bounds undo");
+        MoveHistory(true); RefreshHierarchy(zone.Id);
+        if (!ReferenceEquals(boundsAfter, _currentScene)) throw new Exception("Trigger bounds redo");
+        opened = await Open();
+        try
+        {
+            await Find(opened.Window, "Trigger zone size", "TriggerBounds");
+            Control<Button>(opened.Window, "MechanicApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (await Task.WhenAny(opened.Task, Task.Delay(5000)) != opened.Task) throw new Exception("Trigger bounds no-op timeout");
+        }
+        finally { if (opened.Window.IsVisible) opened.Window.Close(); await opened.Task; }
+        if (!ReferenceEquals(boundsAfter, _currentScene)) throw new Exception("Unchanged trigger dimensions wrote scene");
         _fixedObjects.Add(actor.Id); RefreshHierarchy(actor.Id);
         opened = await Open();
         try
@@ -9952,7 +10002,7 @@ public partial class MainWindow
         await _projectService.SaveSceneAsync(project, _currentScene!);
         var loaded = await _projectService.LoadMainSceneAsync(project);
         if (SceneDecorBehaviour.Read(loaded.Entities.Single(e => e.Id == actor.Id)) is not { Rate: 1.5, Amplitude: 32 } ||
-            SceneBox2D.Read(loaded.Entities.Single(e => e.Id == zone.Id)) is not { TriggerAmount: 42 })
+            SceneBox2D.Read(loaded.Entities.Single(e => e.Id == zone.Id)) is not { TriggerAmount: 42, Width: 96, Height: 72 })
             throw new Exception("Catalog settings did not persist");
         using var world = EngineRuntimeService.StartScene(Path.GetDirectoryName(project.ProjectFilePath)!, loaded.Entities, null, 180, "WASD");
         world.SetPaused(true);
