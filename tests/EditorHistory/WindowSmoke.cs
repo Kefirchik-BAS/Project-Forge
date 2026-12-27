@@ -2699,6 +2699,107 @@ public partial class MainWindow
         }finally{if(hud?.IsVisible==true)hud.Close();if(inspection?.IsVisible==true)inspection.Close();await task;}
     }
 
+    /// <summary>Portal repair has an explicit, stale-safe preview and changes only the diagnosed target in one undo step.</summary>
+    private async Task VerifyInspectionPortalRepairAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateAsync(root.FullName,"Portal repair");
+        var main=await _projectService.LoadMainSceneAsync(project);
+        var first=await _projectService.CreateSceneAsync(project,"Same destination");
+        var second=await _projectService.CreateSceneAsync(project,"Second destination");
+        second=ProjectService.RenameScene(second,first.Name);await _projectService.SaveSceneAsync(project,second);
+        var box=new SceneBox2D(72,40,OffsetX:5,OffsetY:8,Layer:3,CollidesWith:11,IsTrigger:true,TriggerAction:7,TargetScene:main.SceneId);
+        var portal=SceneBox2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Portal target"},box);
+        var other=SceneBox2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=portal.Name},box with{TargetScene=first.SceneId});
+        var active=main with{Entities=[portal,other]};
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        var before=Directory.GetFiles(directory,"*",SearchOption.AllDirectories).ToDictionary(path=>path,File.ReadAllBytes);
+        await ShowProjectAsync(project);_currentScene=active;ResetHistory();RefreshHierarchy(other.Id);
+        async Task<(Task Task,ProjectInspectionWindow Window,Button Repair)> Open()
+        {
+            var task=ShowProjectInspectionAsync();ProjectInspectionWindow? inspection=null;
+            for(int i=0;i<150;i++){await Task.Delay(20);inspection=OwnedWindows.OfType<ProjectInspectionWindow>().FirstOrDefault(w=>w.IsVisible);
+                if(inspection?.GetVisualDescendants().OfType<TextBox>().SingleOrDefault(x=>x.Name=="InspectionSearch")?.IsEnabled==true)break;}
+            if(inspection is null)throw new Exception("Portal inspection not opened");
+            inspection.GetVisualDescendants().OfType<TextBox>().Single(x=>x.Name=="InspectionSearch").Text=portal.Id.ToString("D");
+            await Task.Delay(60);
+            return(task,inspection,inspection.GetVisualDescendants().OfType<Button>().Single(x=>x.Name=="InspectionRepair"));
+        }
+        async Task<PortalRepairWindow> Preview(Button button)
+        {
+            if(!button.IsVisible||!button.IsEnabled)throw new Exception("Portal repair unavailable");
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            for(int i=0;i<150;i++){await Task.Delay(20);
+                if(OwnedWindows.OfType<PortalRepairWindow>().FirstOrDefault(w=>w.IsVisible) is {} preview)return preview;}
+            throw new Exception("Portal repair preview not opened");
+        }
+        bool Unchanged()=>ReferenceEquals(_currentScene,active)&&!_history.CanUndo&&
+            before.All(pair=>pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key)));
+        _fixedObjects.Add(portal.Id);var locked=await Open();try
+        {
+            if(locked.Repair.IsEnabled||!locked.Repair.IsVisible)throw new Exception("Locked portal can be repaired");
+        }finally{locked.Window.Close();await locked.Task;_fixedObjects.Remove(portal.Id);}
+        var opened=await Open();PortalRepairWindow? window=null;
+        try
+        {
+            window=await Preview(opened.Repair);
+            var choices=window.GetVisualDescendants().OfType<ComboBox>().Single(x=>x.Name=="PortalRepairDestination");
+            var apply=window.GetVisualDescendants().OfType<Button>().Single(x=>x.Name=="PortalRepairApply");
+            if(choices.SelectedIndex!=-1||apply.IsEnabled||choices.Items.Count!=2||
+                choices.Items.Cast<PortalRepairWindow.Destination>().Select(d=>d.Id).ToHashSet().SetEquals([first.SceneId,second.SceneId])!=true)
+                throw new Exception("Portal choice must be explicit, exact and omit source");
+            choices.SelectedItem=choices.Items.Cast<PortalRepairWindow.Destination>().Single(d=>d.Id==second.SceneId);
+            await Task.Delay(60);
+            if(!apply.IsEnabled||window.GetVisualDescendants().OfType<TextBlock>().Single(x=>x.Name=="PortalRepairAfter").Text?.Contains(second.SceneId.ToString("D"))!=true)
+                throw new Exception("Portal preview missing exact destination");
+            CaptureTestWindow(window,"inspection-portal-repair");
+            window.Close();await opened.Task;
+            if(!Unchanged())throw new Exception("Cancellation changed authoring");
+        }finally{if(window?.IsVisible==true)window.Close();if(opened.Window.IsVisible)opened.Window.Close();await opened.Task;}
+        opened=await Open();window=null;
+        try
+        {
+            window=await Preview(opened.Repair);
+            var choices=window.GetVisualDescendants().OfType<ComboBox>().Single(x=>x.Name=="PortalRepairDestination");
+            choices.SelectedItem=choices.Items.Cast<PortalRepairWindow.Destination>().Single(d=>d.Id==second.SceneId);
+            _fixedObjects.Add(portal.Id);
+            window.GetVisualDescendants().OfType<Button>().Single(x=>x.Name=="PortalRepairApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await opened.Task;
+            if(!Unchanged())throw new Exception("Newly locked portal was repaired");
+        }finally{_fixedObjects.Remove(portal.Id);if(window?.IsVisible==true)window.Close();if(opened.Window.IsVisible)opened.Window.Close();await opened.Task;}
+        opened=await Open();window=null;
+        try
+        {
+            window=await Preview(opened.Repair);
+            var choices=window.GetVisualDescendants().OfType<ComboBox>().Single(x=>x.Name=="PortalRepairDestination");
+            choices.SelectedItem=choices.Items.Cast<PortalRepairWindow.Destination>().Single(d=>d.Id==second.SceneId);
+            // Change the selected source on disk while the preview is open, but preserve its UUID.
+            var changed=ProjectService.RenameScene(second,"Changed destination");
+            await _projectService.SaveSceneAsync(project,changed);
+            window.GetVisualDescendants().OfType<Button>().Single(x=>x.Name=="PortalRepairApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await opened.Task;
+            File.WriteAllBytes(second.SceneFilePath,before[second.SceneFilePath]);
+            if(!Unchanged())throw new Exception("Stale destination applied");
+        }finally{if(window?.IsVisible==true)window.Close();if(opened.Window.IsVisible)opened.Window.Close();await opened.Task;}
+        opened=await Open();window=null;
+        try
+        {
+            window=await Preview(opened.Repair);
+            var choices=window.GetVisualDescendants().OfType<ComboBox>().Single(x=>x.Name=="PortalRepairDestination");
+            choices.SelectedItem=choices.Items.Cast<PortalRepairWindow.Destination>().Single(d=>d.Id==second.SceneId);
+            window.GetVisualDescendants().OfType<Button>().Single(x=>x.Name=="PortalRepairApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await opened.Task;
+            if(_currentScene is not {} repaired||ReferenceEquals(repaired,active)||!_history.CanUndo||
+                SceneBox2D.Read(repaired.Entities.Single(e=>e.Id==portal.Id))!=box with{TargetScene=second.SceneId}||
+                !ReferenceEquals(repaired.Entities.Single(e=>e.Id==other.Id),other)||_selectedEntityId!=portal.Id||
+                before.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key))))
+                throw new Exception("Portal repair changed unrelated state or wrote files");
+            var report=await _projectService.InspectProjectAsync(project,repaired);
+            if(report.Issues.Any(issue=>issue.Code=="PI_PORTAL_TARGET"))throw new Exception("Portal diagnostic persisted after repair");
+            MoveHistory(false);if(!ReferenceEquals(_currentScene,active)||_history.CanUndo)throw new Exception("Portal repair undo not atomic");
+            MoveHistory(true);if(!ReferenceEquals(_currentScene,repaired))throw new Exception("Portal repair redo failed");
+        }finally{if(window?.IsVisible==true)window.Close();if(opened.Window.IsVisible)opened.Window.Close();await opened.Task;}
+    }
+
     /// <summary>Known invalid graph nodes open their exact source revision and focus the node, without saving or executing.</summary>
     private async Task VerifyInspectionGraphNavigationAsync(DirectoryInfo root)
     {
@@ -8885,6 +8986,7 @@ public partial class MainWindow
         await VerifyInspectionNavigationAsync(root);
         await VerifyInspectionHudNavigationAsync(root);
         await VerifyInspectionGraphNavigationAsync(root);
+        await VerifyInspectionPortalRepairAsync(root);
         await VerifyLocalAiAsync(root);
         await VerifyPlayerSpeedGraphAsync(root);
         await VerifyImpulseGraphAsync(root);

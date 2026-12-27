@@ -6,7 +6,7 @@ namespace ProjectForge.Editor;
 /// <summary>Stable diagnostic code, project-relative location, and localized explanation key; no source dump.</summary>
 internal sealed record ProjectInspectionIssue(string Code, string Location, string Explanation, ProjectInspectionTarget? Target = null);
 
-internal enum ProjectInspectionTargetKind { Entity, HudImage, GraphNode }
+internal enum ProjectInspectionTargetKind { Entity, HudImage, GraphNode, PortalRepair }
 
 /// <summary>Exact active-scene authoring identity and namespace, separate from untrusted printable location text.</summary>
 internal sealed record ProjectInspectionTarget(Guid SceneId, Guid ItemId, string Name, ProjectInspectionTargetKind Kind = ProjectInspectionTargetKind.Entity, string? GraphDigest = null);

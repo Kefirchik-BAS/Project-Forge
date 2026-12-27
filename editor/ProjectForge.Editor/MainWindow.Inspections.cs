@@ -12,7 +12,9 @@ public partial class MainWindow
     {
         if (!CanUseResources() || _currentProject is not { } project) return;
         var active = _currentScene;
-        var target = await new ProjectInspectionWindow(token => _projectService.InspectProjectAsync(project, active, token), allowGraphNavigation: !HasChanges)
+        var target = await new ProjectInspectionWindow(token => _projectService.InspectProjectAsync(project, active, token), allowGraphNavigation: !HasChanges,
+                repairablePortals: active?.Entities.Where(entity => entity.Enabled && entity.PrefabInstance is null && !_fixedObjects.Contains(entity.Id))
+                    .Select(entity => entity.Id).ToHashSet())
             .ShowDialog<ProjectInspectionTarget?>(this);
         if (target is null || active is null || !ReferenceEquals(project, _currentProject) ||
             !ReferenceEquals(active, _currentScene) || !CanUseResources() || target.SceneId != active.SceneId) return;
@@ -21,6 +23,8 @@ public partial class MainWindow
             RefreshHierarchy(target.ItemId);
             FocusSelection();
         }
+        else if (target.Kind == ProjectInspectionTargetKind.PortalRepair)
+            await PreviewPortalRepairAsync(project, active, target.ItemId);
         else if (target.Kind == ProjectInspectionTargetKind.HudImage && SceneHud.Read(active).Images.Any(image => image.Id == target.ItemId))
             await ShowHudEditorAsync(target.ItemId);
         else if (target.Kind == ProjectInspectionTargetKind.GraphNode && target.GraphDigest is { } digest)
