@@ -295,6 +295,8 @@ internal sealed partial class RuntimePreviewWindow : Window
         controls.Children.Add(_poseComparison);
         _profilerButton.Click += (_, _) => OpenFrameProfiler();
         controls.Children.Add(_profilerButton);
+        _triggerTimelineButton.Click += (_, _) => OpenTriggerTimeline();
+        controls.Children.Add(_triggerTimelineButton);
         _appearanceComparison.Click+=(_,_)=>OpenAppearanceComparison();
         controls.Children.Add(_appearanceComparison);
         _lightingComparison.Click+=(_,_)=>OpenLightingComparison();
@@ -339,6 +341,8 @@ internal sealed partial class RuntimePreviewWindow : Window
     {
         RefreshPhysicsButton();
         _profilerButton.Content=EditorLocalization.Get("FrameProfilerTitle");
+        _triggerTimelineButton.Content=EditorLocalization.Get("TriggerTimelineTitle");
+        _triggerTimeline?.ApplyLanguage();
         if (_profilerWindow is {} profilerWindow) { profilerWindow.ApplyLanguage(); profilerWindow.Refresh(_profiler!.Snapshot()); _profilerState = null; UpdateFrameProfiler(false, 0); }
         LocalizeSegmentInspector();
         LocalizeSphereInspector();
@@ -940,6 +944,7 @@ internal sealed partial class RuntimePreviewWindow : Window
     {
         CancelTrialDrag();
         CloseFrameProfiler();
+        CloseTriggerTimeline();
         ClearWorldVisuals();
         DisposeLightBitmap();
         _spriteTints.Dispose();

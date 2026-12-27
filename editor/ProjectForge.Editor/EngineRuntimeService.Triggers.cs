@@ -11,6 +11,8 @@ internal sealed partial class EngineRuntimeService
     private readonly HashSet<Guid> _insideTriggers = new();
     private readonly Queue<PreviewTriggerEvent> _triggerEvents = new();
     private int _discardedTriggerEvents;
+    /// <summary>Completed fixed ticks in this World; a catch-up update may cover several ticks.</summary>
+    internal long CompletedFixedTicks => _platformTick;
     private readonly HashSet<Guid> _collected = new();
     private int _goalCount;
     private readonly HashSet<Guid> _consumedHealing = new();
