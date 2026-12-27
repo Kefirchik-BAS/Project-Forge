@@ -34,6 +34,13 @@ public interface IWorldMovementReader
     bool TryReadMovement(out MovementInput input);
 }
 
+/// <summary>Optional read-only adapter for the current scene's authored tile solidity, not native colliders.</summary>
+public interface IWorldTileNavigationReader
+{
+    /// <summary>Read the current map and return a copied complete route or completed miss.</summary>
+    bool TryReadTilePath2D(in TileNavigationQuery2D query, out TileNavigationCell[] cells, out TileNavigationInfo info);
+}
+
 /// <summary>Host-only ray intersection sample; a successful miss is default.</summary>
 public readonly record struct WorldRaycastSample(bool HasHit, EntityId Entity, double X, double Y,
     float NormalX, float NormalY, float Fraction);
@@ -280,6 +287,34 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
                 owner._world.WorldId == Id && owner._world is IWorldMovementReader reader &&
                 reader.TryReadMovement(out input);
         }
+        /// <summary>Validate the complete bounded route before exposing any cells to a script.</summary>
+        public bool TryFindTilePath2D(in TileNavigationQuery2D query, Span<TileNavigationCell> destination, out TileNavigationInfo info)
+        {
+            info=default;
+            if(owner._disposed||Environment.CurrentManagedThreadId!=owner._ownerThread||owner._world.WorldId!=Id||
+                !query.IsValid||owner._world is not IWorldTileNavigationReader reader||
+                !reader.TryReadTilePath2D(in query,out var cells,out var sample)||cells is null||
+                sample.CellSize is <8 or >256||sample.RequiredCount!=cells.Length||cells.Length>query.Width*query.Height||
+                sample.Explored<0||sample.Explored>query.Width*query.Height||sample.Status is <TileNavigationStatus.Found or >TileNavigationStatus.Unreachable)
+                return false;
+            bool inside=query.Contains(query.Start)&&query.Contains(query.Goal);
+            if(sample.Status==TileNavigationStatus.Found)
+            {
+                if(!inside||cells.Length==0||cells[0]!=query.Start||cells[^1]!=query.Goal)return false;
+                var seen=new HashSet<TileNavigationCell>();
+                for(int i=0;i<cells.Length;i++)
+                {
+                    if(!query.Contains(cells[i])||!seen.Add(cells[i]))return false;
+                    if(i>0&&Math.Abs((long)cells[i].X-cells[i-1].X)+Math.Abs((long)cells[i].Y-cells[i-1].Y)!=1)return false;
+                }
+            }
+            else if(cells.Length!=0||(sample.Status==TileNavigationStatus.OutsideBounds)==inside)return false;
+            info=sample;
+            if(cells.Length>destination.Length)return false;
+            cells.AsSpan().CopyTo(destination);
+            return true;
+        }
+
         /// <summary>Checks world ownership, optional exclusion and the complete host sample before returning it.</summary>
         public bool TryRaycast2D(in Raycast2DQuery query, out Raycast2DHit hit)
         {

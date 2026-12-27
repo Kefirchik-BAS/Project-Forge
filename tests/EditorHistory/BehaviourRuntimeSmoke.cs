@@ -5,7 +5,7 @@ using ProjectForge.ManagedRuntime;
 /// <summary>Portable SDK lifecycle contract using a test-only identity provider; no external assemblies loaded.</summary>
 internal static class BehaviourRuntimeSmoke
 {
-    private sealed class TestLifetime : IEntityLifetime, IEntityResolver, IEntityCatalog, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader, IEntitySolidContactReader, IEntitySensorOverlapReader, IWorldRaycastReader, ISceneRaycast3DReader, ISceneSphereOverlap3DReader, ISceneLastStepContacts3DReader, ISceneContacts3DReader, ISceneSensorContacts3DReader, IScenePhysics3DReader, IScenePhysics3DWriter, IWorldAreaReader, IWorldDistanceJointReader, IWorldDistanceJointWriter
+    private sealed class TestLifetime : IEntityLifetime, IEntityResolver, IEntityCatalog, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader, IEntitySolidContactReader, IEntitySensorOverlapReader, IWorldRaycastReader, ISceneRaycast3DReader, ISceneSphereOverlap3DReader, ISceneLastStepContacts3DReader, ISceneContacts3DReader, ISceneSensorContacts3DReader, IScenePhysics3DReader, IScenePhysics3DWriter, IWorldAreaReader, IWorldDistanceJointReader, IWorldDistanceJointWriter, IWorldTileNavigationReader
     {
         public Guid WorldId { get; } = Guid.NewGuid();
         internal readonly Dictionary<EntityId, uint> Generations = new();
@@ -66,6 +66,11 @@ internal static class BehaviourRuntimeSmoke
         {Body3DReads++;state=Body3DSample;return Body3DAvailable;}
         public bool TryWritePhysicsBody3D(Scene3DObjectId objectId,ScenePhysics3DCommandKind kind,Vector3 value)
         {Body3DWrites++;LastBody3DWrite=(objectId,kind,value);return Body3DWritable;}
+        internal TileNavigationCell[]? RouteCells;
+        internal TileNavigationInfo RouteInfo;
+        internal int RouteReads;
+        public bool TryReadTilePath2D(in TileNavigationQuery2D query,out TileNavigationCell[] cells,out TileNavigationInfo info)
+        {RouteReads++;cells=RouteCells??[];info=RouteInfo;return RouteCells is not null;}
         internal EntityId[]? AreaIds;
         internal OverlapArea2DQuery LastArea;
         internal int AreaReads;
@@ -861,11 +866,58 @@ internal static class BehaviourRuntimeSmoke
             throw new Exception("Disposed joint handle");
     }
 
+    /// <summary>Validate bounded route results atomically and reject stale or off-thread queries.</summary>
+    private static void VerifyTileNavigation()
+    {
+        var world=new TestLifetime();
+        var id=new EntityId(Guid.NewGuid());world.Generations[id]=1;
+        using var runtime=new BehaviourRuntime(world);
+        var probe=new Probe([]);runtime.Attach(id,1,probe);
+        var view=probe.WorldAccess;
+        var query=new TileNavigationQuery2D(new(-2,-2),5,5,new(-1,0),new(1,0));
+        var sentinel=new TileNavigationCell(999,999);
+        var buffer=Enumerable.Repeat(sentinel,6).ToArray();
+        if(view.TryFindTilePath2D(query,buffer,out var info)||info!=default||buffer.Any(c=>c!=sentinel))
+            throw new Exception("Unavailable tile navigation");
+        TileNavigationCell[] expected=[new(-1,0),new(-1,-1),new(0,-1),new(1,-1),new(1,0)];
+        world.RouteCells=expected;world.RouteInfo=new(TileNavigationStatus.Found,32,5,8);
+        if(view.TryFindTilePath2D(query,buffer.AsSpan(0,4),out info)||info.RequiredCount!=5||buffer.Any(c=>c!=sentinel))
+            throw new Exception("Insufficient tile path buffer wrote partial data");
+        if(!view.TryFindTilePath2D(query,buffer,out info)||info.Status!=TileNavigationStatus.Found||
+            !buffer.AsSpan(0,5).SequenceEqual(expected)||buffer[5]!=sentinel)
+            throw new Exception("Valid tile route not copied");
+        Array.Fill(buffer,sentinel);
+        int reads=world.RouteReads;
+        if(view.TryFindTilePath2D(query with{Width=129},buffer,out info)||info!=default)
+            throw new Exception("Oversized tile query accepted");
+        bool crossThread=true;var thread=new Thread(()=>crossThread=view.TryFindTilePath2D(query,buffer,out _));thread.Start();thread.Join();
+        if(crossThread||world.RouteReads!=reads)throw new Exception("Invalid tile query reached host");
+        foreach(var malformed in new TileNavigationCell[][]{
+            [new(-1,0),new(0,1),new(1,0)], [new(-1,0),new(0,0),new(-1,0),new(0,0),new(1,0)],
+            [new(-2,0),new(-1,0),new(0,0),new(1,0)], [new(-1,0),new(0,0),new(0,1)]})
+        {
+            world.RouteCells=malformed;world.RouteInfo=new(TileNavigationStatus.Found,32,malformed.Length,8);
+            if(view.TryFindTilePath2D(query,buffer,out info)||info!=default||buffer.Any(c=>c!=sentinel))
+                throw new Exception("Malformed tile path copied");
+        }
+        world.RouteCells=[];world.RouteInfo=new((TileNavigationStatus)999,32,0,0);
+        if(view.TryFindTilePath2D(query,buffer,out info)||info!=default)throw new Exception("Unknown tile status accepted");
+        world.RouteInfo=new(TileNavigationStatus.Unreachable,32,0,8);
+        if(!view.TryFindTilePath2D(query,buffer,out info)||info.Status!=TileNavigationStatus.Unreachable||buffer.Any(c=>c!=sentinel))
+            throw new Exception("Completed tile miss");
+        world.RouteInfo=new(TileNavigationStatus.OutsideBounds,32,0,0);
+        if(!view.TryFindTilePath2D(query with{Goal=new(3,0)},buffer,out info)||info.Status!=TileNavigationStatus.OutsideBounds||
+            view.TryFindTilePath2D(query,buffer,out info)||info!=default)throw new Exception("Tile outside bounds");
+        runtime.Dispose();
+        if(view.TryFindTilePath2D(query,buffer,out info)||info!=default||buffer.Any(c=>c!=sentinel))throw new Exception("Disposed tile query");
+    }
+
     internal static void Run()
     {
         VerifyContactCallbacks();
         VerifySensorCallbacks();
         VerifyRaycast();
+        VerifyTileNavigation();
         VerifyRaycast3D();
         VerifySphereOverlap3D();
         VerifyLastStepContacts3D();

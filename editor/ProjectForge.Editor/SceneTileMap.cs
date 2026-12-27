@@ -31,6 +31,7 @@ internal sealed class SceneTileMap
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int? CollisionLayer = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int? CollisionMask = null);
     private readonly Dictionary<(int X, int Y), TileCell[]> _chunks;
+    private readonly HashSet<(int X,int Y)> _solidCells;
     internal int CellSize { get; }
     internal int CollisionLayer { get; }
     internal int CollisionMask { get; }
@@ -60,6 +61,7 @@ internal sealed class SceneTileMap
         var sorted = copy.Select(cell => cell with { AssetPath = cell.AssetPath.Replace('\\', '/') })
             .OrderBy(cell => cell.Y).ThenBy(cell => cell.X).ThenBy(cell => cell.Layer).ToArray();
         Cells = Array.AsReadOnly(sorted);
+        _solidCells=sorted.Where(cell=>cell.Solid).Select(cell=>(cell.X,cell.Y)).ToHashSet();
         HasBackground=sorted.Any(cell=>cell.Layer<ForegroundStart);
         HasForeground=sorted.Any(cell=>cell.Layer>=ForegroundStart);
         HasRegions=sorted.Any(cell=>cell.Region.HasValue);
@@ -74,6 +76,9 @@ internal sealed class SceneTileMap
             WorldBounds = new Rect(left, top, right - left, bottom - top);
         }
     }
+
+    /// <summary>Read authored solidity across every visual layer, independent of physics filters.</summary>
+    internal bool IsSolidCell(int x,int y)=>_solidCells.Contains((x,y));
 
     /// <summary>Cell centers and edges remain within the authored world's ±10000 range.</summary>
     internal static bool ValidCell(int size, int x, int y) => size is >= MinCellSize and <= MaxCellSize &&

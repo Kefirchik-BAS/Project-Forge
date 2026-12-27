@@ -14,7 +14,7 @@ internal sealed partial class EngineRuntimeService
     /// This slice has no runtime entity creation/reuse; generation 1 belongs to this unique world only.
     /// Future structural operations must introduce generation changes before reusing UUIDs.
     /// </summary>
-    private sealed class SceneEntityLifetime(EngineRuntimeService owner) : IEntityLifetime, IEntityResolver, IEntityCatalog, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader, IEntitySolidContactReader, IEntitySensorOverlapReader, IWorldRaycastReader, ISceneRaycast3DReader, ISceneGroundProbe3DReader, ISceneSphereOverlap3DReader, ISceneLastStepContacts3DReader, ISceneContacts3DReader, ISceneSensorContacts3DReader, ISceneDistanceJoint3DHost, IScenePhysics3DReader, IScenePhysics3DWriter, IWorldAreaReader, IWorldDistanceJointReader, IWorldDistanceJointWriter, IWorldPhysicsBodyWriter
+    private sealed class SceneEntityLifetime(EngineRuntimeService owner) : IEntityLifetime, IEntityResolver, IEntityCatalog, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader, IWorldTileNavigationReader, IEntitySolidContactReader, IEntitySensorOverlapReader, IWorldRaycastReader, ISceneRaycast3DReader, ISceneGroundProbe3DReader, ISceneSphereOverlap3DReader, ISceneLastStepContacts3DReader, ISceneContacts3DReader, ISceneSensorContacts3DReader, ISceneDistanceJoint3DHost, IScenePhysics3DReader, IScenePhysics3DWriter, IWorldAreaReader, IWorldDistanceJointReader, IWorldDistanceJointWriter, IWorldPhysicsBodyWriter
     {
         public Guid WorldId { get; } = Guid.NewGuid();
 
@@ -62,6 +62,13 @@ internal sealed partial class EngineRuntimeService
                 ForgeNative.ReadAction(owner._engine, owner._world, 4, out uint right) != 0) return false;
             input = new((up & 1) != 0, (left & 1) != 0, (down & 1) != 0, (right & 1) != 0);
             return true;
+        }
+
+        /// <summary>Use the exact scene-local immutable TileMap, even when native physics is disabled or paused.</summary>
+        public bool TryReadTilePath2D(in TileNavigationQuery2D query,out TileNavigationCell[] cells,out TileNavigationInfo info)
+        {
+            cells=[];info=default;
+            return !owner._disposed&&owner._world!=0&&SceneTileNavigation.TryFind(owner.TileMap,in query,out cells,out info);
         }
 
         /// <summary>Reads the current native solver contact snapshot, resolving only handles in this scene.</summary>

@@ -5,11 +5,76 @@ using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using System.Text.Json;
 using SkiaSharp;
+using ProjectForge.GameSdk;
 
 namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Route mode is read-only, sees solid tiles in every layer and respects the displayed page boundary.</summary>
+    private async Task VerifyTileRoutePreviewAsync(DirectoryInfo root)
+    {
+        string directory=Directory.CreateDirectory(Path.Combine(root.FullName,"TileRoutePreview")).FullName;
+        const string tile="Assets/Sprites/route-wall.png";
+        var cells=Enumerable.Range(-9,18).Where(y=>y!=1).Select(y=>new TileCell(0,y,tile,true,2)).ToArray();
+        var map=new SceneTileMap(32,cells);
+        var dialog=new TileMapEditorWindow(map,directory,[]);
+        var opened=dialog.ShowDialog<SceneTileMap?>(this);
+        try
+        {
+            await Task.Delay(150);
+            T Find<T>(string name) where T:Control=>dialog.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+            var surface=Find<Control>("TileMapSurface");
+            var mode=Find<ComboBox>("TileMapPaintMode");
+            var status=Find<TextBlock>("TileMapStatus");
+            var pointer=new Pointer(71,PointerType.Mouse,true);
+            void ClickCell(int x,int y,bool reset=false)
+            {
+                var point=surface.TranslatePoint(new Point((x+12+.5)*TileMapEditorWindow.PixelCell,(y+9+.5)*TileMapEditorWindow.PixelCell),dialog)??throw new Exception("Route layout");
+                var held=reset?RawInputModifiers.RightMouseButton:RawInputModifiers.LeftMouseButton;
+                var down=reset?PointerUpdateKind.RightButtonPressed:PointerUpdateKind.LeftButtonPressed;
+                var up=reset?PointerUpdateKind.RightButtonReleased:PointerUpdateKind.LeftButtonReleased;
+                surface.RaiseEvent(new PointerPressedEventArgs(surface,pointer,dialog,point,1,new PointerPointProperties(held,down),KeyModifiers.None,1));
+                surface.RaiseEvent(new PointerReleasedEventArgs(surface,pointer,dialog,point,2,new PointerPointProperties(RawInputModifiers.None,up),KeyModifiers.None,reset?MouseButton.Right:MouseButton.Left));
+            }
+            Find<CheckBox>("TileMapOtherLayers").IsChecked=false;
+            mode.SelectedIndex=(int)TileMapPaintMode.Route;
+            ClickCell(-1,0);if(!(status.Text??"").Contains(EditorLocalization.Get("TileRouteChooseGoal")))throw new Exception("Route start selection");
+            ClickCell(1,0);if(!(status.Text??"").Contains(EditorLocalization.Format("TileRouteFound",4)))throw new Exception("Route did not detour through gap in hidden layer");
+            CaptureTestWindow(dialog,"tile-map-route-preview");
+            ClickCell(-1,0);ClickCell(0,0);if(!(status.Text??"").Contains(EditorLocalization.Get("TileRouteBlockedGoal")))throw new Exception("Route ignored solid goal");
+            ClickCell(0,0);if(!(status.Text??"").Contains(EditorLocalization.Get("TileRouteBlockedStart")))throw new Exception("Route ignored solid start");
+            ClickCell(0,0,true);if(!(status.Text??"").Contains(EditorLocalization.Get("TileRouteHint")))throw new Exception("Route reset");
+            // Changing page or editing mode clears the transient route, and route clicks never enter history.
+            ClickCell(-1,0);ClickCell(1,0);
+            mode.SelectedIndex=(int)TileMapPaintMode.Brush;mode.SelectedIndex=(int)TileMapPaintMode.Route;
+            if(!(status.Text??"").Contains(EditorLocalization.Get("TileRouteHint"))||Find<Button>("TileMapUndo").IsEnabled)
+                throw new Exception("Route changed tile history or retained route across modes");
+            Find<Button>("TileMapSave").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(await Task.WhenAny(opened,Task.Delay(5000))!=opened||await opened is not {} saved||!saved.Cells.SequenceEqual(map.Cells))
+                throw new Exception("Route preview changed saved map");
+        }
+        finally{if(dialog.IsVisible)dialog.Close(null);await opened;}
+        var sealedMap=new SceneTileMap(32,cells.Append(new TileCell(0,1,tile,true,2)));
+        var second=new TileMapEditorWindow(sealedMap,directory,[]);
+        var secondOpened=second.ShowDialog<SceneTileMap?>(this);
+        try
+        {
+            await Task.Delay(100);
+            var mode=second.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="TileMapPaintMode");mode.SelectedIndex=(int)TileMapPaintMode.Route;
+            var surface=second.GetVisualDescendants().OfType<Control>().Single(c=>c.Name=="TileMapSurface");
+            var pointer=new Pointer(72,PointerType.Mouse,true);
+            foreach(int x in new[]{-1,1})
+            {
+                var point=surface.TranslatePoint(new Point((x+12+.5)*TileMapEditorWindow.PixelCell,9.5*TileMapEditorWindow.PixelCell),second)!.Value;
+                surface.RaiseEvent(new PointerPressedEventArgs(surface,pointer,second,point,1,new PointerPointProperties(RawInputModifiers.LeftMouseButton,PointerUpdateKind.LeftButtonPressed),KeyModifiers.None,1));
+            }
+            if(!(second.GetVisualDescendants().OfType<TextBlock>().Single(c=>c.Name=="TileMapStatus").Text??"").Contains(EditorLocalization.Get("TileRouteUnreachable")))
+                throw new Exception("Tile route escaped sealed page");
+        }
+        finally{second.Close(null);await secondOpened;}
+    }
+
     /// <summary>Exercise signed chunks, atomic editing and real modal paint/erase/save before Adventure preview/export.</summary>
     private async Task VerifyTileMapAuthoringAsync(ForgeProjectManifest project)
     {
@@ -677,6 +742,44 @@ public partial class MainWindow
         if(Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D")=="1") Simulate(true,255);
         Console.WriteLine("Solid tile map: merged rectangles, deterministic identities, kinematic/native collision and masks PASS");
     }
+    /// <summary>Read authored tile navigation through a live C# behaviour with explicit bounds, independent of collision masks.</summary>
+    private Task VerifyTileNavigationSdkAsync(DirectoryInfo root)
+    {
+        string directory=Directory.CreateDirectory(Path.Combine(root.FullName,"TileNavigationSdk")).FullName;
+        const string tile="Assets/Sprites/navigation-wall.png";
+        var cells=Enumerable.Range(-2,5).Where(y=>y!=-1).Select(y=>new TileCell(0,y,tile,true,2)).ToArray();
+        var map=new SceneTileMap(32,cells,collisionLayer:2,collisionMask:0);
+        var robot=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Navigation probe",Enabled=true},
+            new ForgeTransform2D(-32,0,0,1,1));
+        var query=new TileNavigationQuery2D(new(-2,-2),5,5,new(-1,0),new(1,0));
+        TileNavigationCell[] expected=[new(-1,0),new(-1,-1),new(0,-1),new(1,-1),new(1,0)];
+        var sentinel=new TileNavigationCell(999,999);
+        var buffer=Enumerable.Repeat(sentinel,6).ToArray();
+        using(var world=EngineRuntimeService.StartScene(directory,[robot],null,1,"WASD",tileMap:map))
+        {
+            var probe=new NativeBehaviourProbe();world.AttachTrustedBehaviour(robot.Id,probe);
+            var view=probe.WorldAccess;
+            if(view.TryFindTilePath2D(query,buffer.AsSpan(0,4),out var info)||info.RequiredCount!=5||
+                info.Status!=TileNavigationStatus.Found||buffer.Any(c=>c!=sentinel))throw new Exception("Live tile route buffer contract");
+            if(!view.TryFindTilePath2D(query,buffer,out info)||info.CellSize!=32||!buffer.AsSpan(0,5).SequenceEqual(expected)||buffer[5]!=sentinel)
+                throw new Exception("Live tile route through layer 2 gap");
+            if(!view.TryFindTilePath2D(query with{Goal=new(0,0)},Span<TileNavigationCell>.Empty,out info)||info.Status!=TileNavigationStatus.BlockedGoal||
+                !view.TryFindTilePath2D(query with{Goal=new(3,0)},Span<TileNavigationCell>.Empty,out info)||info.Status!=TileNavigationStatus.OutsideBounds)
+                throw new Exception("Live tile miss status");
+            if(!world.TileMap.Cells.SequenceEqual(map.Cells))throw new Exception("Tile navigation modified authored map");
+            world.Dispose();
+            if(view.TryFindTilePath2D(query,buffer,out info)||info!=default)throw new Exception("Disposed live tile navigation");
+        }
+        var sealedMap=new SceneTileMap(32,cells.Append(new TileCell(0,-1,tile,true,2)));
+        using(var world=EngineRuntimeService.StartScene(directory,[robot],null,1,"WASD",tileMap:sealedMap))
+        {
+            var probe=new NativeBehaviourProbe();world.AttachTrustedBehaviour(robot.Id,probe);
+            if(!probe.WorldAccess.TryFindTilePath2D(query,Span<TileNavigationCell>.Empty,out var info)||info.Status!=TileNavigationStatus.Unreachable)
+                throw new Exception("Sealed map tile route succeeded");
+        }
+        return Task.CompletedTask;
+    }
+
     /// <summary>Open the bundled tile maze, show F8 colliders and navigate an actual route to the exit.</summary>
     private async Task VerifyTileMazeExampleAsync(DirectoryInfo root)
     {

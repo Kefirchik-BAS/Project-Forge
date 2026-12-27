@@ -4,6 +4,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using ProjectForge.Gameplay;
 
 namespace ProjectForge.Editor;
 
@@ -178,6 +179,8 @@ internal sealed class TileMapEditorWindow : Window
         _layer.SelectionChanged+=(_,_)=>{_surface.Cancel();RefreshStatus(null);};
         _mode.SelectionChanged+=(_,_)=>{_surface.Cancel();RefreshStatus(null);};
         _otherLayers.IsCheckedChanged+=(_,_)=>_surface.InvalidateVisual();
+        _size.PropertyChanged+=(_,change)=>
+        {if(change.Property==TextBox.TextProperty&&_mode.SelectedIndex==(int)TileMapPaintMode.Route){_surface.Cancel();RefreshStatus(null);}};
         _stampHoles.IsCheckedChanged+=(_,_)=>{_surface.Cancel();RefreshStatus(null);};
         var toolbar=new WrapPanel { Orientation=Orientation.Horizontal };
         void Add(Control control){ control.Margin=new Thickness(4);toolbar.Children.Add(control); }
@@ -200,8 +203,8 @@ internal sealed class TileMapEditorWindow : Window
         Add(_preview);Add(_asset);
         Add(new TextBlock{Text=T("TileMapCellSize"),VerticalAlignment=VerticalAlignment.Center});Add(_size);Add(_solid);
         Add(_mode);Add(_stampHoles);Add(_clearRegion);Add(_rotate);Add(_flipX);Add(_flipY);
-        _undo=Button("GraphUndo",()=>{_draft.Undo(false);RefreshStatus(null);});_undo.Name="TileMapUndo";
-        _redo=Button("GraphRedo",()=>{_draft.Undo(true);RefreshStatus(null);});_redo.Name="TileMapRedo";
+        _undo=Button("GraphUndo",()=>{_surface.Cancel();_draft.Undo(false);RefreshStatus(null);});_undo.Name="TileMapUndo";
+        _redo=Button("GraphRedo",()=>{_surface.Cancel();_draft.Undo(true);RefreshStatus(null);});_redo.Name="TileMapRedo";
         var nav=new WrapPanel { Orientation=Orientation.Horizontal };
         void Nav(Control c){c.Margin=new Thickness(3);nav.Children.Add(c);}
         Nav(Button("TileMapLeft",()=>Navigate(_x-Columns,_y)));
@@ -432,7 +435,7 @@ internal sealed class TileMapEditorWindow : Window
     {
         var mode=(TileMapPaintMode)_mode.SelectedIndex;
         _stampHoles.IsEnabled=mode==TileMapPaintMode.Stamp;
-        string hint=mode switch{TileMapPaintMode.Copy=>T("TileStampCopyHint"),TileMapPaintMode.Stamp=>T("TileStampPlaceHint"),_=>T("TileMapHint")};
+        string hint=mode switch{TileMapPaintMode.Copy=>T("TileStampCopyHint"),TileMapPaintMode.Stamp=>T("TileStampPlaceHint"),TileMapPaintMode.Route=>_surface.RouteStatus,_=>T("TileMapHint")};
         _status.Text=error??EditorLocalization.Format("TileMapCount",_draft.Count,SceneTileMap.MaxCells)+
             (mode is TileMapPaintMode.Stamp or TileMapPaintMode.Copy
                 ?_stamp is {} stamp?" · "+EditorLocalization.Format("TileStampSize",stamp.Width,stamp.Height,stamp.Tiles.Count):""
@@ -474,6 +477,44 @@ internal sealed class TileMapEditorWindow : Window
         private (int X,int Y)? _copyStart,_hover;
         private TileMapStamp? _placingStamp;
         private bool _placeHoles;
+        private NavigationCell? _routeStart,_routeGoal;
+        private GridPathResult? _routeResult;
+
+        internal string RouteStatus => _routeResult switch
+        {
+            {Status:GridPathStatus.Found} found=>EditorLocalization.Format("TileRouteFound",found.Cells.Length-1),
+            {Status:GridPathStatus.BlockedStart}=>T("TileRouteBlockedStart"),
+            {Status:GridPathStatus.BlockedGoal}=>T("TileRouteBlockedGoal"),
+            {Status:GridPathStatus.Unreachable}=>T("TileRouteUnreachable"),
+            {Status:GridPathStatus.OutsideBounds}=>T("TileRouteOutside"),
+            _=>_routeStart.HasValue?T("TileRouteChooseGoal"):T("TileRouteHint")
+        };
+
+        /// <summary>All solid visual layers are blocked; empty and non-solid cells are walkable in this page-only test.</summary>
+        private bool AnySolid(int x,int y)
+        {
+            for(int layer=0;layer<SceneTileMap.LayerCount;layer++)
+                if(draft.ValueAt((x,y),layer)?.Solid==true)return true;
+            return false;
+        }
+        private bool IsRouteBlocked(int x,int y,int size)=>!SceneTileMap.ValidCell(size,x,y)||AnySolid(x,y);
+
+        /// <summary>Pick two cells, then compute an isolated route on the current draft. No brush or history changes.</summary>
+        private void SelectRoute((int X,int Y) cell,int size)
+        {
+            var point=new NavigationCell(cell.X,cell.Y);
+            if(_routeStart is null||_routeGoal is not null)
+            {
+                _routeStart=point;_routeGoal=null;_routeResult=null;
+                if(IsRouteBlocked(cell.X,cell.Y,size))_routeResult=new(GridPathStatus.BlockedStart,[],0);
+                return;
+            }
+            _routeGoal=point;
+            var (ox,oy)=origin();
+            var blocked=new bool[Columns*Rows];
+            for(int y=0;y<Rows;y++)for(int x=0;x<Columns;x++)blocked[y*Columns+x]=IsRouteBlocked(ox+x,oy+y,size);
+            _routeResult=GridNavigation2D.Find(new(ox,oy),Columns,Rows,blocked,_routeStart.Value,point);
+        }
 
         /// <summary>Draw visible grid and immediate stroke feedback without changing the draft.</summary>
         public override void Render(DrawingContext context)
@@ -481,6 +522,7 @@ internal sealed class TileMapEditorWindow : Window
             base.Render(context);
             var (ox,oy)=origin();
             var (layer,other)=display();
+            bool route=stampSelection().Mode==TileMapPaintMode.Route;
             var gridPen=new Pen(new SolidColorBrush(Color.Parse("#465064")),1);
             var axisPen=new Pen(new SolidColorBrush(Color.Parse("#91A6CD")),1.5);
             var solidPen=new Pen(Brushes.Orange,2);
@@ -499,6 +541,8 @@ internal sealed class TileMapEditorWindow : Window
                     if(tile.Solid) context.DrawRectangle(null,solidPen,rect.Deflate(2));
                 }
                 context.DrawRectangle(null,gridPen,rect);
+                if(route&&AnySolid(ox+x,oy+y))
+                    context.DrawRectangle(null,solidPen,rect.Deflate(2));
                 if (ox+x==0 || oy+y==0)
                     context.DrawRectangle(null,axisPen,rect);
             }
@@ -534,6 +578,17 @@ internal sealed class TileMapEditorWindow : Window
                     context.DrawRectangle(new SolidColorBrush(Color.Parse(color)),null,rect);
                 }
             }
+            if(route)
+            {
+                Point Center(NavigationCell cell)=>new((cell.X-ox+.5)*PixelCell,(cell.Y-oy+.5)*PixelCell);
+                if(_routeResult is {Status:GridPathStatus.Found} result)
+                {
+                    var routePen=new Pen(Brushes.MediumAquamarine,3);
+                    for(int i=1;i<result.Cells.Length;i++)context.DrawLine(routePen,Center(result.Cells[i-1]),Center(result.Cells[i]));
+                }
+                if(_routeStart is {} start)context.DrawEllipse(_routeResult?.Status==GridPathStatus.BlockedStart?Brushes.IndianRed:Brushes.LimeGreen,null,Center(start),6,6);
+                if(_routeGoal is {} goal)context.DrawEllipse(_routeResult?.Status==GridPathStatus.Found?Brushes.Gold:Brushes.IndianRed,null,Center(goal),6,6);
+            }
         }
 
         /// <summary>Resolve pointer in the displayed page to a signed world cell.</summary>
@@ -549,6 +604,18 @@ internal sealed class TileMapEditorWindow : Window
             base.OnPointerPressed(e);
             if(_pointer is not null || Cell(e.GetPosition(this)) is not {} cell) return;
             var props=e.GetCurrentPoint(this).Properties;
+            if(stampSelection().Mode==TileMapPaintMode.Route)
+            {
+                try
+                {
+                    if(props.IsRightButtonPressed){_routeStart=null;_routeGoal=null;_routeResult=null;}
+                    else if(props.IsLeftButtonPressed)SelectRoute(cell,selection().Size);
+                    else return;
+                    refresh(null);e.Handled=true;
+                }
+                catch(InvalidDataException error){refresh(error.Message);}
+                return;
+            }
             if(props.IsMiddleButtonPressed){pick(cell);e.Handled=true;return;}
             if(!props.IsLeftButtonPressed&&!props.IsRightButtonPressed) return;
             try
@@ -642,6 +709,7 @@ internal sealed class TileMapEditorWindow : Window
         internal void Cancel()
         {
             var pointer=_pointer;_pointer=null;_stroke=null;_copyStart=null;_placingStamp=null;_hover=null;
+            _routeStart=null;_routeGoal=null;_routeResult=null;
             if(pointer?.Captured==this) pointer.Capture(null);
             InvalidateVisual();
         }
