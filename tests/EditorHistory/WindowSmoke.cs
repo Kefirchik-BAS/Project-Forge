@@ -16,6 +16,139 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Actual viewport cost of repeated unresolved project-local sprite paths, with file arrival and exact pixels.</summary>
+    private static async Task BenchmarkEditorMissingSpriteAsync()
+    {
+        const int repeats = 4, trials = 3;
+        var root = new DirectoryInfo(Path.Combine(Path.GetTempPath(), "forge-missing-sprite-bench-" + Guid.NewGuid().ToString("N")));
+        root.Create();
+        var window = new MainWindow();
+        // Standalone workload: do not run the Opened-driven ordinary smoke suite.
+        window.Opened -= window.RunSceneSmoke;
+        window.Show();
+        try
+        {
+            var project = await window._projectService.CreateAsync(root.FullName, "Missing sprite workload");
+            await window.ShowProjectAsync(project);
+            await Task.Delay(60);
+            const string valid = "Assets/Sprites/fixture.png";
+            string directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+            string validFile = Path.Combine(directory, valid);
+            Directory.CreateDirectory(Path.GetDirectoryName(validFile)!);
+            using (var sprite = new SkiaSharp.SKBitmap(16, 16))
+            {
+                sprite.Erase(new SkiaSharp.SKColor(30, 180, 90, 255));
+                for (int i = 0; i < 16; i++) sprite.SetPixel(i, i, new SkiaSharp.SKColor(250, 80, 40, 255));
+                using var data = sprite.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+                File.WriteAllBytes(validFile, data.ToArray());
+            }
+            foreach (int count in new[] { 64, 1024 })
+            {
+                foreach (string mode in new[] { "repeated", "unique", "available" })
+                {
+                    string PathFor(int i) => mode switch
+                    {
+                        "repeated" => i % 4 == 0 ? valid : $"Assets/Sprites/absent-{i % 4}.png",
+                        "unique" => i % 4 == 0 ? valid : $"Assets/Sprites/unique-{i}.png",
+                        _ => valid
+                    };
+                    var entities = Enumerable.Range(0, count).Select(i => ForgeSceneSprite2D.Write(
+                        ForgeSceneTransform2D.Write(new ForgeSceneEntity
+                        {
+                            Id = new Guid(i + 1, 0, 0, new byte[8]), Name = $"Unit A {i:D4}", Enabled = true
+                        }, new ForgeTransform2D((i % 32 - 16) * 24, (i / 32 - 16) * 15, i % 4 * 3, .25, .25)), PathFor(i))).ToArray();
+                    var scene = window._currentScene! with { Entities = entities };
+                    window._currentScene = scene;
+                    window._hiddenObjects.Clear(); window._fixedObjects.Clear();
+                    window._cameraZoom = 1; window._cameraOffset = new Point(0, 0);
+                    window._gridStep = 16; window._showGrid = true;
+                    window.HierarchyTreeToggle.IsChecked = false;
+                    window.SceneHierarchySearch.Text = "";
+                    window.ResetHistory();
+                    window.RefreshHierarchy(entities[1].Id);
+                    await Task.Delay(30);
+                    Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                    Border[] Markers() => window.SceneCanvas.Children.OfType<Border>().Where(b => b.Tag is Guid).ToArray();
+                    int expectedImages = mode == "available" ? count : count / 4;
+                    if (Markers().Length != count || Markers().Count(b => b.Child is Image) != expectedImages ||
+                        window.SceneCanvas.Bounds.Width < 100 || window.SceneCanvas.Bounds.Height < 100)
+                        throw new Exception("Actual sprite fixture did not initialize.");
+                    Console.WriteLine($"Missing sprite fixture {count}/{mode}: {expectedImages} images, {count - expectedImages} missing labels.");
+                    ulong checksum = 14695981039346656037UL;
+                    void Add(byte[] bytes) { foreach (byte value in bytes) checksum = unchecked((checksum ^ value) * 1099511628211UL); }
+                    void CheckVisuals()
+                    {
+                        var markers = Markers();
+                        if (!markers.Select(b => (Guid)b.Tag!).SequenceEqual(entities.Select(e => e.Id)))
+                            throw new Exception("Painter order changed.");
+                        foreach (var marker in markers)
+                        {
+                            Add(((Guid)marker.Tag!).ToByteArray()); Add(BitConverter.GetBytes(marker.Width)); Add(BitConverter.GetBytes(marker.Height));
+                            Add(BitConverter.GetBytes(Canvas.GetLeft(marker))); Add(BitConverter.GetBytes(Canvas.GetTop(marker)));
+                            if (marker.Child is TextBlock label)
+                            {
+                                if (!label.Text!.Contains("Missing sprite", StringComparison.Ordinal)) throw new Exception("Missing label disappeared.");
+                                Add(System.Text.Encoding.UTF8.GetBytes(label.Text));
+                            }
+                            else if (marker.Child is Image image && image.Source is not null) Add(new byte[] { 255 });
+                            else throw new Exception("Invalid marker content.");
+                        }
+                        using var raster = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)window.SceneCanvas.Bounds.Width, (int)window.SceneCanvas.Bounds.Height));
+                        raster.Render(window.SceneCanvas);
+                        using var stream = new MemoryStream(); raster.Save(stream, new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+                        using var pixels = SkiaSharp.SKBitmap.Decode(stream.ToArray()) ?? throw new Exception("No Skia raster.");
+                        if (pixels.Pixels.Distinct().Take(3).Count() < 3) throw new Exception("Actual viewport raster missing.");
+                        Add(pixels.Bytes);
+                    }
+                    CheckVisuals();
+                    (double Ms, long Alloc, long Loads) Measure()
+                    {
+                        long bytes = 0, elapsed = 0, loads = 0;
+                        for (int i = 0; i < repeats; i++)
+                        {
+                            long l = window._spriteLoadAttempts, b = GC.GetAllocatedBytesForCurrentThread(), t = System.Diagnostics.Stopwatch.GetTimestamp();
+                            window.RenderScene();
+                            elapsed += System.Diagnostics.Stopwatch.GetTimestamp() - t;
+                            bytes += GC.GetAllocatedBytesForCurrentThread() - b;
+                            loads += window._spriteLoadAttempts - l;
+                        }
+                        return (elapsed * 1000.0 / System.Diagnostics.Stopwatch.Frequency / repeats, bytes / repeats, loads / repeats);
+                    }
+                    for (int i = 0; i < 2; i++) { _ = Measure(); Avalonia.Threading.Dispatcher.UIThread.RunJobs(); }
+                    var result = new (double Ms, long Alloc, long Loads)[trials];
+                    for (int i = 0; i < trials; i++) { result[i] = Measure(); Avalonia.Threading.Dispatcher.UIThread.RunJobs(); }
+                    if (!ReferenceEquals(window._currentScene, scene) || window._selectedEntityId != entities[1].Id || window.UndoMenu.IsEnabled)
+                        throw new Exception("Viewport redraw altered authored scene/selection/history.");
+                    // File arrives between synchronous renders (no cache invalidation). Every reference must become an image.
+                    if (mode == "repeated")
+                    {
+                        var arrivingPath = PathFor(1);
+                        string arrivingFile = Path.Combine(directory, arrivingPath);
+                        File.Copy(validFile, arrivingFile);
+                        window.RenderScene();
+                        if (Markers().Count(b => b.Child is Image) != expectedImages + count / 4)
+                            throw new Exception("Newly arrived asset not detected across redraws.");
+                        Avalonia.Threading.Dispatcher.UIThread.RunJobs(); CheckVisuals();
+                        window.SceneCanvas.Children.Clear(); window.ClearSpriteCache(); File.Delete(arrivingFile);
+                        window.RenderScene();
+                        if (Markers().Count(b => b.Child is Image) != expectedImages)
+                            throw new Exception("Missing fallback not restored after explicit cache invalidation.");
+                        Avalonia.Threading.Dispatcher.UIThread.RunJobs(); CheckVisuals();
+                    }
+                    CheckVisuals();
+                    Console.WriteLine(FormattableString.Invariant($"{count}/{mode}: {window.SceneCanvas.Bounds.Width:F0}x{window.SceneCanvas.Bounds.Height:F0}, checksum {checksum:X16}; redraw {result.Select(v => v.Ms).Order().ElementAt(trials/2):F3} ms / {result.Select(v => v.Alloc).Order().ElementAt(trials/2)} B / {result.Select(v => v.Loads).Order().ElementAt(trials/2)} load attempts"));
+                }
+            }
+            Console.WriteLine("Actual repeated/unique/available missing sprite paths, next-render arrival, order/state and Skia pixels PASS");
+        }
+        finally
+        {
+            window._savedScene = window._currentScene;
+            window.Close();
+            root.Delete(true);
+        }
+    }
+
     /// <summary>Actual dense editor marker palette, redraw/selection/asset transitions and Skia pixels.</summary>
     private static async Task BenchmarkEditorMarkerPaletteAsync()
     {
@@ -13404,6 +13537,7 @@ public partial class MainWindow
         await VerifyLockedPortalRecipeAsync(root);
         await VerifyQuestLabTemplateAsync(root);
         await VerifyVaultEscapeTemplateAsync(root);
+        await VerifyPlayableAuthoringRoundTripAsync(root);
         await VerifyGraphTimelineAsync(root);
         await VerifyScriptTimelineAsync(root);
         await VerifyHudTextGraphAsync(root);
@@ -16707,9 +16841,49 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>Fast CI guard for the bounded frame lookup, exact path and project/revision invalidation.</summary>
+    private void VerifyMissingSpriteFrameLookup(string target)
+    {
+        string path = "Assets/Sprites/frame-lookup-test-" + Guid.NewGuid().ToString("N") + ".png";
+        string revisionPath = "Assets/Sprites/frame-revision-test-" + Guid.NewGuid().ToString("N") + ".png";
+        string directory = Path.GetDirectoryName(_currentProject!.ProjectFilePath)!;
+        string file = Path.Combine(directory, path), revisionFile = Path.Combine(directory, revisionPath);
+        try
+        {
+            var frame = new SceneSpriteFrame(_currentProject, _spriteCacheRevision);
+            long attempts = _spriteLoadAttempts;
+            if (GetSpriteBitmap(path, frame) is not null || GetSpriteBitmap(path, frame) is not null ||
+                _spriteLoadAttempts != attempts + 1 || frame.ContainsMissing(path.ToUpperInvariant()))
+                throw new Exception("Repeated unresolved frame path was not coalesced exactly");
+            File.Copy(target, file);
+            if (GetSpriteBitmap(path, frame) is not null || _spriteLoadAttempts != attempts + 1 ||
+                GetSpriteBitmap(path, new SceneSpriteFrame(_currentProject, _spriteCacheRevision)) is null ||
+                _spriteLoadAttempts != attempts + 2)
+                throw new Exception("Frame miss persisted into next lookup frame");
+            var stale = new SceneSpriteFrame(_currentProject, _spriteCacheRevision);
+            if (GetSpriteBitmap(revisionPath, stale) is not null) throw new Exception("Revision fixture unexpectedly exists");
+            File.Copy(target, revisionFile);
+            SceneCanvas.Children.Clear();
+            ClearSpriteCache();
+            if (GetSpriteBitmap(revisionPath, stale) is null)
+                throw new Exception("Sprite revision did not invalidate an old frame lookup");
+            var bounded = new SceneSpriteFrame(_currentProject, _spriteCacheRevision);
+            for (int i = 0; i < 300; i++) bounded.RememberMissing("Assets/Sprites/" + i + ".png");
+            if (!bounded.ContainsMissing("Assets/Sprites/0.png") || bounded.ContainsMissing("Assets/Sprites/299.png") ||
+                bounded.IsCurrent(_currentProject! with { }, _spriteCacheRevision))
+                throw new Exception("Frame lookup bound or exact project scope failed");
+        }
+        finally
+        {
+            SceneCanvas.Children.Clear(); ClearSpriteCache();
+            File.Delete(file); File.Delete(revisionFile); RenderScene();
+        }
+    }
+
     /// <summary>Exercises the selected resource preview, filename filter, refresh and one-click placement.</summary>
     private async Task VerifySpriteBrowserAsync(string asset, string target)
     {
+        VerifyMissingSpriteFrameLookup(target);
         var before = _currentScene!;
         var selection = _selectedEntityId;
         if (_assetPreviewBitmap is null || SpriteAssetPreview.Source is null || !PlaceSpriteButton.IsEnabled)
@@ -17989,6 +18163,7 @@ public partial class MainWindow
             await VerifyProjectTemplateCatalogAsync();
             await VerifyCSharpSourceCheckAsync(root);
             await VerifyCSharpParametersAsync(root);
+            await VerifyUserCSharpBridgeAuthoringAsync(root);
             await VerifyExportReadinessAsync(root);
             await VerifySaveRevisionsAsync(root);
             await VerifyInspectorTransformToolsAsync(root);
