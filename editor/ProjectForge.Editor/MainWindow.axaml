@@ -375,6 +375,7 @@
                           <ComboBoxItem x:Name="TemplateSessionLabOption" Content="{DynamicResource TemplateSessionLab}" IsEnabled="False"/>
                           <ComboBoxItem x:Name="TemplateQuestLabOption" Content="{DynamicResource TemplateQuestLab}" IsEnabled="False"/>
                           <ComboBoxItem x:Name="TemplateUserCSharpLabOption" Content="{DynamicResource TemplateUserCSharpLab}" IsEnabled="False"/>
+                          <ComboBoxItem x:Name="TemplateVaultEscapeOption" Content="{DynamicResource TemplateVaultEscape}" IsEnabled="False"/>
                         </ComboBox>
                         <Button x:Name="BrowseProjectTemplates" Content="{DynamicResource TemplateCatalogBrowse}" HorizontalAlignment="Stretch" Click="OnBrowseProjectTemplates"/>
                         <TextBlock x:Name="ProjectTemplateSummary" TextWrapping="Wrap" Foreground="#C3C7D3" FontSize="12"/>
@@ -484,6 +485,8 @@
               <Button x:Name="AttachCSharpScript" Content="{DynamicResource BoundAssign}" Click="OnAttachCSharpClick"
                       ToolTip.Tip="{DynamicResource BoundAssignHelp}" HorizontalAlignment="Stretch" IsEnabled="False"/>
               <TextBlock x:Name="CSharpBindingParameters" FontSize="11" Foreground="#AAB4C8" TextWrapping="Wrap"/>
+              <Button x:Name="ToggleCSharpGraphBridge" Content="{DynamicResource BoundGraphBridgeOff}" Click="OnToggleCSharpGraphBridgeClick"
+                      ToolTip.Tip="{DynamicResource BoundGraphBridgeHelp}" HorizontalAlignment="Stretch" IsVisible="False" IsEnabled="False"/>
               <Button x:Name="EditCSharpParameters" Content="{DynamicResource BoundParametersEdit}" Click="OnEditCSharpParametersClick"
                       HorizontalAlignment="Stretch" IsVisible="False" IsEnabled="False"/>
               <Button x:Name="OpenBoundCSharpSource" Content="{DynamicResource BoundOpenSource}" Click="OnOpenBoundCSharpSourceClick"

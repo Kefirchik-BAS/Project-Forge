@@ -107,6 +107,8 @@ public sealed partial class ProjectService
             if(entity.Enabled&&entity.Id!=player&&SceneBox2D.Read(entity) is null&&
                 SceneDecorBehaviour.Read(entity) is { } settings&&GraphIntEndpointCatalog.HasEndpoints(settings.Mode))
                 result.Add(entity.Id,settings.Mode);
+            else if(SceneCSharpBehaviour.Read(entity) is { GraphBridge: true } && SceneCSharpBehaviour.Eligible(scene,entity))
+                result.Add(entity.Id,GraphIntEndpointCatalog.UserBridge);
         return result;
     }
 

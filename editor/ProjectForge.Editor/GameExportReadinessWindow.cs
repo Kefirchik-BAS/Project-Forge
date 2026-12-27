@@ -126,6 +126,7 @@ internal sealed class GameExportReadinessWindow : Window
                         .Append(binding.EntityId.ToString("D")).Append(" → ").Append(Safe(binding.ClassName));
                     // ParameterSummary contains only validated ASCII names and invariant Int32 values.
                     if (binding.Authored.Parameters is { Count: > 0 }) text.Append(" · ").Append(binding.Authored.ParameterSummary);
+                    if (binding.Authored.GraphBridge) text.Append(" · ").Append(T("BoundGraphBridgeOn"));
                     text.AppendLine();
                 }
                 _csharpTrust.IsVisible = true;

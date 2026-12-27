@@ -16,6 +16,177 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Actual dense editor marker palette, redraw/selection/asset transitions and Skia pixels.</summary>
+    private static async Task BenchmarkEditorMarkerPaletteAsync()
+    {
+        const int repeats = 6, trials = 3;
+        var root = new DirectoryInfo(Path.Combine(Path.GetTempPath(), "forge-marker-bench-" + Guid.NewGuid().ToString("N")));
+        root.Create();
+        var window = new MainWindow();
+        window.Show();
+        try
+        {
+            var project = await window._projectService.CreateAsync(root.FullName, "Marker palette workload");
+            await window.ShowProjectAsync(project);
+            await Task.Delay(60);
+            const string asset = "Assets/Sprites/palette.png", missing = "Assets/Sprites/palette-missing.png";
+            string directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+            string assetFile = Path.Combine(directory, asset), missingFile = Path.Combine(directory, missing);
+            Directory.CreateDirectory(Path.GetDirectoryName(assetFile)!);
+            using (var sprite = new SkiaSharp.SKBitmap(16, 16))
+            {
+                sprite.Erase(new SkiaSharp.SKColor(30, 180, 90, 255));
+                for (int i = 0; i < 16; i++) sprite.SetPixel(i, i, new SkiaSharp.SKColor(250, 80, 40, 255));
+                using var data = sprite.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+                File.WriteAllBytes(assetFile, data.ToArray());
+            }
+            foreach (int count in new[] { 64, 1024 })
+            {
+                var material = new ForgeMaterial { Id = new Guid(9999, 0, 0, new byte[8]), Name = "Tinted placeholder", Tint = "#82CFE8", Opacity = 45 };
+                ForgeSceneEntity Make(int i)
+                {
+                    var item = ForgeSceneTransform2D.Write(new ForgeSceneEntity
+                    {
+                        Id = new Guid(i + 1, 0, 0, new byte[8]), Name = $"Unit A {i:D4}", Enabled = i != 1 && i % 19 != 18
+                    }, new ForgeTransform2D((i % 32 - 16) * 24, (i / 32 - 16) * 15, i % 4 * 3, .25, .25));
+                    return i switch
+                    {
+                        2 => SceneMaterials.Assign(item, material),
+                        3 => ForgeSceneSprite2D.Write(item, missing),
+                        _ when i >= 4 && i % 4 == 0 => ForgeSceneSprite2D.Write(item, asset),
+                        _ => item
+                    };
+                }
+                var entities = Enumerable.Range(0, count).Select(Make).ToArray();
+                var scene = window._currentScene! with { Entities = entities };
+                window._currentScene = scene;
+                window._hiddenObjects.Clear(); window._fixedObjects.Clear();
+                window._cameraZoom = 1; window._cameraOffset = new Point(0, 0);
+                window._gridStep = 16; window._showGrid = true;
+                window.HierarchyTreeToggle.IsChecked = false;
+                window.SceneHierarchySearch.Text = "";
+                window.ResetHistory();
+                window.RefreshHierarchy(entities[0].Id);
+                await Task.Delay(60);
+                Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                Border[] Markers() => window.SceneCanvas.Children.OfType<Border>().Where(b => b.Tag is Guid).ToArray();
+                Border Marker(int i) => Markers().Single(b => Equals(b.Tag, entities[i].Id));
+                bool ColorIs(Avalonia.Media.IBrush? brush, string color) => brush is Avalonia.Media.ISolidColorBrush solid &&
+                    solid.Color == Avalonia.Media.Color.Parse(color);
+                if (Markers().Length != count || window.SceneCanvas.Bounds.Width < 100 || window.SceneCanvas.Bounds.Height < 100 ||
+                    !ColorIs(Marker(0).Background, "#9B4F2C") || !ColorIs(Marker(0).BorderBrush, "#FFAB74") ||
+                    !ColorIs(Marker(1).Background, "#484B56") || !ColorIs(Marker(1).BorderBrush, "#7C8B99") || Marker(1).Opacity != .55 ||
+                    !ColorIs(Marker(2).Background, "#82CFE8") || Marker(2).Opacity != .45 ||
+                    Marker(3).Child is not TextBlock missingLabel || !ColorIs(missingLabel.Foreground, "#FFAB74") ||
+                    !missingLabel.Text!.Contains("Missing sprite", StringComparison.Ordinal) || Marker(4).Child is not Image ||
+                    !ColorIs(Marker(5).Background, "#416074") || !ColorIs(Marker(5).BorderBrush, "#9AC1CD") ||
+                    Marker(5).Child is not TextBlock normalLabel || !ColorIs(normalLabel.Foreground, "#FFFFFF"))
+                    throw new Exception("Actual marker palette/asset fixture failed.");
+                Console.WriteLine($"Marker fixture {count}: {Markers().Count(b => b.Child is Image)} sprite images, {Markers().Count(b => b.Child is TextBlock)} labels.");
+                ulong checksum = 14695981039346656037UL;
+                void Add(byte[] bytes) { foreach (byte value in bytes) checksum = unchecked((checksum ^ value) * 1099511628211UL); }
+                void CheckVisuals()
+                {
+                    foreach (var marker in Markers())
+                    {
+                        Add(((Guid)marker.Tag!).ToByteArray());
+                        foreach (var brush in new[] { marker.Background, marker.BorderBrush, (marker.Child as TextBlock)?.Foreground })
+                            if (brush is Avalonia.Media.ISolidColorBrush solid)
+                            {
+                                Add(new byte[] { solid.Color.A, solid.Color.R, solid.Color.G, solid.Color.B });
+                                Add(BitConverter.GetBytes(solid.Opacity));
+                            }
+                        Add(BitConverter.GetBytes(marker.Opacity)); Add(BitConverter.GetBytes(marker.Width)); Add(BitConverter.GetBytes(marker.Height));
+                        Add(BitConverter.GetBytes(Canvas.GetLeft(marker))); Add(BitConverter.GetBytes(Canvas.GetTop(marker)));
+                        if (marker.RenderTransform is Avalonia.Media.RotateTransform rotate) Add(BitConverter.GetBytes(rotate.Angle));
+                        if (marker.Child is TextBlock label) Add(System.Text.Encoding.UTF8.GetBytes(label.Text ?? ""));
+                        else if (marker.Child is Image image && image.Source is not null) Add(new byte[] { 255 });
+                        else throw new Exception("Marker content missing.");
+                    }
+                    using var raster = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)window.SceneCanvas.Bounds.Width, (int)window.SceneCanvas.Bounds.Height));
+                    raster.Render(window.SceneCanvas);
+                    using var stream = new MemoryStream(); raster.Save(stream, new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+                    using var pixels = SkiaSharp.SKBitmap.Decode(stream.ToArray()) ?? throw new Exception("No Skia raster.");
+                    if (pixels.Pixels.Distinct().Take(3).Count() < 3) throw new Exception("Actual marker pixels missing.");
+                    Add(pixels.Bytes);
+                }
+                CheckVisuals();
+                var queries = new[] { "U", "Unit", "Unit A" };
+                void Query(string text)
+                {
+                    var ids = window.SelectedIds();
+                    window._refreshingHierarchy = true;
+                    try { window.SceneHierarchySearch.Text = text; }
+                    finally { window._refreshingHierarchy = false; }
+                    window.RefreshHierarchy(preserveFilter: true, selectionIds: ids);
+                }
+                (double Ms, long Alloc) Measure(int mode)
+                {
+                    long elapsed = 0, bytes = 0;
+                    for (int i = 0; i < repeats; i++)
+                    {
+                        long initial = GC.GetAllocatedBytesForCurrentThread(), start = System.Diagnostics.Stopwatch.GetTimestamp();
+                        if (mode == 0) window.RenderScene();
+                        else if (mode == 1)
+                        {
+                            window._selectedEntityId = entities[i % 2 == 0 ? 5 : 0].Id;
+                            if (i % 2 == 0) window._fixedObjects.Add(entities[5].Id); else window._fixedObjects.Remove(entities[5].Id);
+                            window.RenderScene();
+                        }
+                        else Query(queries[i % queries.Length]);
+                        elapsed += System.Diagnostics.Stopwatch.GetTimestamp() - start;
+                        bytes += GC.GetAllocatedBytesForCurrentThread() - initial;
+                        if (Markers().Length != count) throw new Exception("Measured redraw changed marker count.");
+                    }
+                    return (elapsed * 1000.0 / System.Diagnostics.Stopwatch.Frequency / repeats, bytes / repeats);
+                }
+                for (int i = 0; i < 2; i++) { _ = Measure(0); _ = Measure(1); _ = Measure(2); Avalonia.Threading.Dispatcher.UIThread.RunJobs(); }
+                var redraw = new (double Ms, long Alloc)[trials];
+                var changing = new (double Ms, long Alloc)[trials];
+                var full = new (double Ms, long Alloc)[trials];
+                for (int i = 0; i < trials; i++)
+                {
+                    redraw[i] = Measure(0); changing[i] = Measure(1); full[i] = Measure(2);
+                    Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                }
+                if (!ReferenceEquals(window._currentScene, scene) || window.UndoMenu.IsEnabled || window._selectedEntityId != entities[0].Id ||
+                    window.SceneHierarchyList.Items.Cast<ForgeSceneEntity>().Where((row, i) => !ReferenceEquals(row, entities[count - 1 - i])).Any() ||
+                    !Markers().Select(b => (Guid)b.Tag!).SequenceEqual(entities.Select(e => e.Id)))
+                    throw new Exception("Search/redraw altered marker order, selection or authored state.");
+                // Actual selection and lock changes must update time-dependent colors; missing asset arrival is still discovered.
+                Query(""); window.RefreshHierarchy(entities[5].Id);
+                if (!ColorIs(Marker(5).Background, "#9B4F2C") || !ColorIs(Marker(0).Background, "#416074"))
+                    throw new Exception("Selection palette did not change.");
+                window.OnViewStateClick(window.LockButton, new RoutedEventArgs());
+                if (!ColorIs(Marker(5).BorderBrush, "#B7A1FF")) throw new Exception("Lock palette did not change.");
+                Avalonia.Threading.Dispatcher.UIThread.RunJobs(); CheckVisuals();
+                window.OnViewStateClick(window.LockButton, new RoutedEventArgs());
+                window.OnViewStateClick(window.VisibilityButton, new RoutedEventArgs());
+                if (Markers().Any(b => Equals(b.Tag, entities[5].Id))) throw new Exception("Hidden marker remained.");
+                window.OnViewStateClick(window.VisibilityButton, new RoutedEventArgs()); window.RefreshHierarchy(entities[0].Id);
+                File.Copy(assetFile, missingFile);
+                window.RenderScene();
+                if (Marker(3).Child is not Image) throw new Exception("Newly arrived sprite was not retried.");
+                Avalonia.Threading.Dispatcher.UIThread.RunJobs(); CheckVisuals();
+                window.ClearSpriteCache(); File.Delete(missingFile); window.RenderScene();
+                if (Marker(3).Child is not TextBlock) throw new Exception("Missing sprite fallback not restored.");
+                window._cameraZoom = .8; window._cameraOffset = new Point(12.5, -8.5); window.RenderScene();
+                Avalonia.Threading.Dispatcher.UIThread.RunJobs(); CheckVisuals();
+                window._cameraZoom = 1; window._cameraOffset = new Point(0, 0); window.RenderScene();
+                Avalonia.Threading.Dispatcher.UIThread.RunJobs(); CheckVisuals();
+                string Median((double Ms, long Alloc)[] values) => FormattableString.Invariant($"{values.Select(v => v.Ms).Order().ElementAt(trials/2):F3} ms / {values.Select(v => v.Alloc).Order().ElementAt(trials/2)} B");
+                Console.WriteLine(FormattableString.Invariant($"{count}: {window.SceneCanvas.Bounds.Width:F0}x{window.SceneCanvas.Bounds.Height:F0}, checksum {checksum:X16}; redraw {Median(redraw)}; dynamic selection/lock {Median(changing)}; full refresh {Median(full)}"));
+            }
+            Console.WriteLine("Actual marker palette, sprite arrival, material, lock/selection/visibility, order/state, Skia pixels PASS");
+        }
+        finally
+        {
+            window._savedScene = window._currentScene;
+            window.Close();
+            root.Delete(true);
+        }
+    }
+
     /// <summary>Measure actual viewport grid rebuild and full hierarchy refresh, preserving marker/selection/pixel behavior.</summary>
     private static async Task BenchmarkViewportGridRefreshAsync()
     {
@@ -13223,6 +13394,7 @@ public partial class MainWindow
         await VerifyQuestTurnInRecipeAsync(root);
         await VerifyLockedPortalRecipeAsync(root);
         await VerifyQuestLabTemplateAsync(root);
+        await VerifyVaultEscapeTemplateAsync(root);
         await VerifyGraphTimelineAsync(root);
         await VerifyScriptTimelineAsync(root);
         await VerifyHudTextGraphAsync(root);
@@ -13506,6 +13678,20 @@ public partial class MainWindow
         FinishBox(pb + pad);
         if (!SelectedIds().ToHashSet().SetEquals([a.Id, b.Id]) || !ReferenceEquals(before, _currentScene))
             throw new Exception("Additive selection");
+        // Both actual selected placeholder controls share only immutable palette values, never a visual.
+        var markerA = SceneCanvas.Children.OfType<Border>().Single(item => Equals(item.Tag, a.Id));
+        var markerB = SceneCanvas.Children.OfType<Border>().Single(item => Equals(item.Tag, b.Id));
+        if (ReferenceEquals(markerA, markerB) || !ReferenceEquals(markerA.Background, markerB.Background) ||
+            !ReferenceEquals(markerA.BorderBrush, markerB.BorderBrush) ||
+            markerA.Background is not Avalonia.Media.Immutable.ImmutableSolidColorBrush selectedFill ||
+            selectedFill.Color != Avalonia.Media.Color.Parse("#9B4F2C") ||
+            markerA.BorderBrush is not Avalonia.Media.Immutable.ImmutableSolidColorBrush selectedOutline ||
+            selectedOutline.Color != Avalonia.Media.Color.Parse("#FFAB74") ||
+            markerA.Child is not TextBlock labelA || markerB.Child is not TextBlock labelB ||
+            ReferenceEquals(labelA, labelB) || !ReferenceEquals(labelA.Foreground, labelB.Foreground) ||
+            labelA.Foreground is not Avalonia.Media.Immutable.ImmutableSolidColorBrush labelBrush ||
+            labelBrush.Color != Avalonia.Media.Colors.White)
+            throw new Exception("Marker immutable palette changed selected placeholders");
         OnGridOption(new MenuItem { Tag = "32" }, new RoutedEventArgs());
         if (SnapWorld(-19) != -32 || PlacementTransform(ScreenCenter(new ForgeTransform2D(19, -19, 0, 1, 1)), true)
             is not { PositionX: 32, PositionY: -32 }) throw new Exception("Shared snap interval");

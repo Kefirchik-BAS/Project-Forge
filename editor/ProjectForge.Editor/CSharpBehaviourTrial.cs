@@ -229,11 +229,14 @@ internal static class CSharpBehaviourTrial
             if (!names.Complete || !names.Names.Contains(request.TypeName, StringComparer.Ordinal))
                 return new(CSharpTrialStatus.Rejected);
             var scene = reviewed.Scene;
+            var authored = SceneCSharpBehaviour.Read(scene.Entities.Single(e => e.Id == request.EntityId));
+            bool matchingBridge = authored is { GraphBridge: true } && authored.Value.ClassName == request.TypeName;
+            if (matchingBridge && !names.SupportsGraphBridge(request.TypeName)) return new(CSharpTrialStatus.Rejected);
             var player = ScenePlayer.Read(scene);
             using var runtime = EngineRuntimeService.StartScene(Path.GetDirectoryName(reviewed.Project.ProjectFilePath)!, scene.Entities,
                 scene.Entities.FirstOrDefault(e => e.Id == player.Id), player.Speed, SceneMovementKeys.Read(scene),
                 graph: reviewed.Graph?.Compiled, hud: SceneHud.Read(scene), tileMap: SceneTileMap.Read(scene),
-                depthSort: SceneDepthSort.Read(scene), ambientLight: SceneLighting2D.Ambient(scene), materials: reviewed.Project.Materials);
+                depthSort: SceneDepthSort.Read(scene), ambientLight: SceneLighting2D.Ambient(scene), materials: reviewed.Project.Materials, deferBehaviourSignals: matchingBridge);
             var before = runtime.CaptureSnapshot().SingleOrDefault(e => e.Id == request.EntityId)?.Transform;
             if (before is null) return new(CSharpTrialStatus.Rejected);
             var sessionBefore = runtime.SessionState.Inspect();
@@ -245,9 +248,10 @@ internal static class CSharpBehaviourTrial
             if (!type.IsPublic || type.IsAbstract || type.ContainsGenericParameters || !typeof(GameBehaviour).IsAssignableFrom(type) ||
                 type.GetConstructor(Type.EmptyTypes) is null) return new(CSharpTrialStatus.Rejected);
             var behaviour = (GameBehaviour)Activator.CreateInstance(type)!;
-            var authored = SceneCSharpBehaviour.Read(scene.Entities.Single(e => e.Id == request.EntityId));
-            Guid binding = runtime.AttachTrustedBehaviour(request.EntityId, behaviour,
-                authoringParameters: authored?.ClassName == request.TypeName ? authored.Value.Parameters : null);
+            Guid binding = authored is { } exact && exact.ClassName == request.TypeName
+                ? runtime.AttachBoundCSharpBehaviour(request.EntityId, behaviour, exact)
+                : runtime.AttachTrustedBehaviour(request.EntityId, behaviour);
+            runtime.CompleteBehaviourAttachment();
             uint steps = 0;
             for (int frame = 0; frame < FixedFrames && !runtime.GameEnded && runtime.PendingScene is null; frame++)
                 steps += runtime.Update(1.0 / 60).StepsExecuted;

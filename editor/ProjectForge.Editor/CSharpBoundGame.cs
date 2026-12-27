@@ -54,6 +54,8 @@ internal sealed record CSharpBoundProject(ForgeProjectManifest Project, ForgeSce
         if (!catalogue.Complete) throw new InvalidDataException(EditorLocalization.Get("BoundCatalogueInvalid"));
         var missing = Bindings.FirstOrDefault(b => !catalogue.Names.Contains(b.ClassName, StringComparer.Ordinal));
         if (missing is not null) throw new InvalidDataException(EditorLocalization.Format("BoundMissingClass", missing.ClassName));
+        var bridge = Bindings.FirstOrDefault(b => b.Authored.GraphBridge && !catalogue.SupportsGraphBridge(b.ClassName));
+        if (bridge is not null) throw new InvalidDataException(EditorLocalization.Format("BoundGraphBridgeClass", bridge.ClassName));
     }
 }
 
@@ -189,7 +191,7 @@ internal static class CSharpBoundGame
             foreach (var binding in reviewed.Bindings.Where(binding => binding.SceneId == scene.SceneId))
             {
                 var behaviour = (GameBehaviour)Activator.CreateInstance(types[binding.ClassName])!;
-                runtime.AttachTrustedBehaviour(binding.EntityId, behaviour, authoringParameters: binding.Authored.Parameters);
+                runtime.AttachBoundCSharpBehaviour(binding.EntityId, behaviour, binding.Authored);
             }
         }
         var game = RuntimePreviewWindow.OpenPreparedGame(reviewed.Project, reviewed.Scenes, reviewed.Graphs,

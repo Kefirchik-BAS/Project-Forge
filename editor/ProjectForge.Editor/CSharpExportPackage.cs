@@ -35,6 +35,8 @@ internal sealed record CSharpExportPlan(CSharpBoundProject Reviewed, CSharpSourc
                 " · " + binding.EntityId.ToString("D") + " → " + binding.ClassName,
                 "BoundExportMissingClass", true)).ToArray();
         if (missing.Length != 0) throw new CSharpExportPreparationException(missing, true);
+        if (reviewed.Bindings.Any(binding => binding.Authored.GraphBridge && !catalogue.SupportsGraphBridge(binding.ClassName)))
+            throw CSharpExportDiagnostics.Fail("EXPORT_CSHARP_GRAPH_BRIDGE", "BoundGraphBridgeExport", true);
         // Keep the authoritative catalogue check and exact reviewed assembly/snapshot protections.
         reviewed.RequireCatalogue(catalogue);
         if (result.TrialAssembly is not { } artifact)
@@ -113,7 +115,7 @@ internal static class CSharpExportPackage
         void Attach(ForgeSceneManifest scene, EngineRuntimeService runtime)
         {
             foreach (var binding in reviewed.Bindings.Where(binding => binding.SceneId == scene.SceneId))
-                runtime.AttachTrustedBehaviour(binding.EntityId, (GameBehaviour)Activator.CreateInstance(types[binding.ClassName])!, authoringParameters: binding.Authored.Parameters);
+                runtime.AttachBoundCSharpBehaviour(binding.EntityId, (GameBehaviour)Activator.CreateInstance(types[binding.ClassName])!, binding.Authored);
         }
         return RuntimePreviewWindow.OpenPreparedGame(reviewed.Project, reviewed.Scenes, reviewed.Graphs, manifest.StartupScene, saveRoot, Attach);
     }

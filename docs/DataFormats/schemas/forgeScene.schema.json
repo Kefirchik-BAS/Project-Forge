@@ -380,6 +380,45 @@
                 }
               }
             }
+          },
+          {
+            "properties": {
+              "schema_version": {
+                "const": 3
+              },
+              "data": {
+                "type": "object",
+                "required": [
+                  "class_name",
+                  "graph_int_bridge"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "class_name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "pattern": "^[^./\\\\:\\s]+(?:\\.[^./\\\\:\\s]+)*$"
+                  },
+                  "parameters": {
+                    "type": "object",
+                    "minProperties": 1,
+                    "maxProperties": 16,
+                    "propertyNames": {
+                      "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,47}$"
+                    },
+                    "additionalProperties": {
+                      "type": "integer",
+                      "minimum": -2147483648,
+                      "maximum": 2147483647
+                    }
+                  },
+                  "graph_int_bridge": {
+                    "const": true
+                  }
+                }
+              }
+            }
           }
         ]
       }

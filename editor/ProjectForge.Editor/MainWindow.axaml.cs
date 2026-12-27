@@ -11,6 +11,7 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using Avalonia.Platform;
@@ -125,6 +126,7 @@ public partial class MainWindow : Window
         TemplateInteractionLabOption.IsEnabled = TemplateDemoOption.IsEnabled;
         TemplateSessionLabOption.IsEnabled = TemplateDemoOption.IsEnabled;
         TemplateQuestLabOption.IsEnabled = TemplateDemoOption.IsEnabled;
+        TemplateVaultEscapeOption.IsEnabled = TemplateDemoOption.IsEnabled;
         TemplateUserCSharpLabOption.IsEnabled = TemplateDemoOption.IsEnabled;
         // Box2D example directory is packaged only in the experimental physics build.
         TemplateContactOption.IsEnabled = TemplateDemoOption.IsEnabled && BundledTemplate("Box2D") is not null;
@@ -191,10 +193,11 @@ public partial class MainWindow : Window
             bool interactionLab = _currentProject is null && ProjectTemplateChoice.SelectedItem is ComboBoxItem { Name: "TemplateInteractionLabOption" };
             bool sessionLab = _currentProject is null && ProjectTemplateChoice.SelectedItem is ComboBoxItem { Name: "TemplateSessionLabOption" };
             bool questLab = _currentProject is null && ProjectTemplateChoice.SelectedItem is ComboBoxItem { Name: "TemplateQuestLabOption" };
+            bool vaultEscape = _currentProject is null && ProjectTemplateChoice.SelectedItem is ComboBoxItem { Name: "TemplateVaultEscapeOption" };
             bool userCSharpLab = _currentProject is null && ProjectTemplateChoice.SelectedItem is ComboBoxItem { Name: "TemplateUserCSharpLabOption" };
             if ((contactExample || rayExample || areaExample || jointExample || motionExample) && BundledTemplate("Box2D") is null)
                 throw new NotSupportedException(EditorLocalization.Get("PhysicsBuildRequired"));
-            var template = animationLab || routeLab || dialogueLab || interactionLab || sessionLab || questLab || userCSharpLab ? BundledTemplate("2D-Demo") : _currentProject is null ? ProjectTemplateChoice.SelectedIndex switch
+            var template = animationLab || routeLab || dialogueLab || interactionLab || sessionLab || questLab || userCSharpLab || vaultEscape ? BundledTemplate("2D-Demo") : _currentProject is null ? ProjectTemplateChoice.SelectedIndex switch
             {
                 1 or 3 or 4 or 5 or 6 or 7 or 8 or 9 or 10 or 11 or 12 or 13 or 14 => BundledTemplate("2D-Demo"),
                 2 => BundledTemplate("Adventure"),
@@ -230,7 +233,7 @@ public partial class MainWindow : Window
                 ? _projectService.Create3DLabAsync(parent.Path.LocalPath, projectName)
                 : template is null
                 ? _projectService.CreateAsync(parent.Path.LocalPath, projectName)
-                : _projectService.CreateFromTemplateAsync(parent.Path.LocalPath, projectName, template, cameraExample, decorExample, contactExample, rayExample, areaExample, jointExample, motionExample, graphDecorExample, tileMapExample, particleExample, gardenExample, nightGardenExample, animationLab, routeLab, dialogueLab, dialogueCopy, interactionLab, sessionLab, questLab, userCSharpLab));
+                : _projectService.CreateFromTemplateAsync(parent.Path.LocalPath, projectName, template, cameraExample, decorExample, contactExample, rayExample, areaExample, jointExample, motionExample, graphDecorExample, tileMapExample, particleExample, gardenExample, nightGardenExample, animationLab, routeLab, dialogueLab, dialogueCopy, interactionLab, sessionLab, questLab, userCSharpLab, vaultEscape));
             if (project is null) return;
             _recentProjects.Add(project.Name, project.ProjectFilePath);
             RefreshRecentProjects();
@@ -1370,6 +1373,17 @@ public partial class MainWindow : Window
         RefreshInspectorTransformActions(enabled);
     }
 
+    // Marker controls are still rebuilt from current entity, selection and assets; only these fixed colors
+    // are immutable shared values, with no mutable brush instance or scene/resource reference retained.
+    private static readonly IBrush MarkerNormalFill = new ImmutableSolidColorBrush(0xff416074);
+    private static readonly IBrush MarkerSelectedFill = new ImmutableSolidColorBrush(0xff9b4f2c);
+    private static readonly IBrush MarkerDisabledFill = new ImmutableSolidColorBrush(0xff484b56);
+    private static readonly IBrush MarkerNormalOutline = new ImmutableSolidColorBrush(0xff9ac1cd);
+    private static readonly IBrush MarkerSelectedOutline = new ImmutableSolidColorBrush(0xffffab74);
+    private static readonly IBrush MarkerDisabledOutline = new ImmutableSolidColorBrush(0xff7c8b99);
+    private static readonly IBrush MarkerLockedOutline = new ImmutableSolidColorBrush(0xffb7a1ff);
+    private static readonly IBrush MarkerLabel = new ImmutableSolidColorBrush(0xffffffff);
+
     /// <summary>
     /// Creates either the imported sprite image or a labeled placeholder for a scene object.
     /// </summary>
@@ -1404,7 +1418,7 @@ public partial class MainWindow : Window
         {
             Text = assetPath is null ? entity.Name : $"{entity.Name}\nMissing sprite",
             FontSize = 10,
-            Foreground = new SolidColorBrush(Color.Parse(assetPath is null ? "#FFFFFF" : "#FFAB74")),
+            Foreground = assetPath is null ? MarkerLabel : MarkerSelectedOutline,
             TextAlignment = TextAlignment.Center,
             TextWrapping = TextWrapping.Wrap,
             VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
@@ -1448,8 +1462,9 @@ public partial class MainWindow : Window
             {
                 Width = markerWidth,
                 Height = markerHeight,
-                Background = new SolidColorBrush(Color.Parse(!entity.Enabled ? "#484B56" : selected ? "#9B4F2C" : "#416074")),
-                BorderBrush = new SolidColorBrush(Color.Parse(_fixedObjects.Contains(entity.Id) ? "#B7A1FF" : !entity.Enabled ? "#7C8B99" : selected ? "#FFAB74" : "#9AC1CD")),
+                Background = !entity.Enabled ? MarkerDisabledFill : selected ? MarkerSelectedFill : MarkerNormalFill,
+                BorderBrush = _fixedObjects.Contains(entity.Id) ? MarkerLockedOutline : !entity.Enabled ? MarkerDisabledOutline :
+                    selected ? MarkerSelectedOutline : MarkerNormalOutline,
                 Opacity = entity.Enabled ? 1.0 : 0.55,
                 BorderThickness = new Thickness(2),
                 CornerRadius = new CornerRadius(5),
