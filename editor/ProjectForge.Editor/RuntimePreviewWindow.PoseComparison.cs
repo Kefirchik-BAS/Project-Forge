@@ -12,11 +12,12 @@ internal sealed partial class RuntimePreviewWindow
     private Func<Guid,bool>? _poseTrialAllowed;
 
     /// <summary>Register the exact starting scene for editor F5 only, never for standalone or hardware checks.</summary>
-    internal void EnablePoseComparison(ForgeSceneManifest scene,Func<RuntimePoseTransfer[],RuntimePoseTransferResult>? transfer=null,Func<Guid,bool>? trialAllowed=null,Func<RuntimeAppearanceTransfer[],RuntimePoseTransferResult>? appearanceTransfer=null)
+    internal void EnablePoseComparison(ForgeSceneManifest scene,Func<RuntimePoseTransfer[],RuntimePoseTransferResult>? transfer=null,Func<Guid,bool>? trialAllowed=null,Func<RuntimeAppearanceTransfer[],RuntimePoseTransferResult>? appearanceTransfer=null,Func<Guid,bool>? appearanceTrialAllowed=null)
     {
         _poseBaseline=RuntimePoseComparison.Baseline(scene.Entities);
         _appearanceBaseline=RuntimeAppearanceComparison.Baseline(scene.Entities);
-        _appearanceTransfer=appearanceTransfer;_poseTransfer=transfer;_poseTrialAllowed=trialAllowed;
+        _appearanceTransfer=appearanceTransfer;
+        _appearanceTrialAllowed=appearanceTrialAllowed;_poseTransfer=transfer;_poseTrialAllowed=trialAllowed;
         _poseScene=scene.Name;_poseComparison.IsVisible=true;RefreshPoseComparison();
     }
 
