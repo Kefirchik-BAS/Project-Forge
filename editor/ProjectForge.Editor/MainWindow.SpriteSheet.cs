@@ -33,9 +33,10 @@ public partial class MainWindow
             var newRegions=direct?Enumerable.Range(0,frames.Length).Select(i=>(TileSourceRect?)TileSourceRect.FromGrid(
                 bitmap.PixelSize,columns,rows,i%columns,i/columns)).ToArray():new TileSourceRect?[frames.Length];
             var regions=(current?.Regions??new TileSourceRect?[count]).Concat(newRegions).ToArray();
+            var holds=(current?.HoldValues()??[]).Concat(Enumerable.Repeat(1,frames.Length)).ToArray();
             var clip = new SceneSpriteAnimation((current?.Frames ?? []).Concat(frames).ToArray(),
                 current?.FramesPerSecond ?? SceneSpriteAnimation.DefaultRate, current?.Loop ?? true, current?.MotionOnly ?? false,
-                current?.PingPong ?? false, current?.Reverse ?? false,regions.Any(r=>r.HasValue)?regions:null);
+                current?.PingPong ?? false, current?.Reverse ?? false,regions.Any(r=>r.HasValue)?regions:null,SceneSpriteAnimation.NormalizeHolds(holds));
             var updated = WriteSelectedAnimation(entity, clip);
             RememberScene();
             _currentScene = scene with { Entities = scene.Entities.Select(e => e.Id == updated.Id ? updated : e).ToArray() };

@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace ProjectForge.Editor;
 
 /// <summary>One stable, entity-scoped clip identity and editable display name.</summary>
-internal sealed record NamedSpriteClip(Guid Id, string Name, SceneSpriteAnimation Clip);
+internal sealed record NamedSpriteClip(Guid Id, string Name, SceneSpriteAnimation Clip, Guid? NextId = null);
 
 /// <summary>Versioned animation library. Legacy clips retain a deterministic default identity per entity.</summary>
 internal sealed record SceneAnimationLibrary(Guid DefaultId, NamedSpriteClip[] Clips, Guid? MovingId = null)
@@ -18,9 +18,11 @@ internal sealed record SceneAnimationLibrary(Guid DefaultId, NamedSpriteClip[] C
     {
         var component = entity.Components.FirstOrDefault(item => item.TypeId == SceneSpriteAnimation.TypeId);
         if (component is null) return null;
-        if (component.SchemaVersion is not (4 or 5 or 6))
+        if (component.SchemaVersion is not (4 or 5 or 6 or 7 or 8))
             return new(LegacyId, [new(LegacyId, "Default", SceneSpriteAnimation.ReadLegacy(component))]);
-        bool regional=component.SchemaVersion==6;
+        bool transitions=component.SchemaVersion==8;
+        bool timed=component.SchemaVersion>=7;
+        bool regional=component.SchemaVersion>=6;
         bool hasMoving=component.SchemaVersion==5||(regional&&component.Data.ContainsKey("moving_clip_id"));
         if (component.Data.Count != (hasMoving ? 3 : 2) || !component.Data.TryGetValue("default_clip_id", out var rawId) ||
             !component.Data.TryGetValue("clips", out var rawClips) ||
@@ -44,16 +46,18 @@ internal sealed record SceneAnimationLibrary(Guid DefaultId, NamedSpriteClip[] C
                 _ => Guid.Empty
             };
         }
-        var library = new SceneAnimationLibrary(defaultId, array.EnumerateArray().Select(node=>ReadClip(node,regional)).ToArray(), movingId);
+        var library = new SceneAnimationLibrary(defaultId, array.EnumerateArray().Select(node=>ReadClip(node,regional,timed,transitions)).ToArray(), movingId);
         library.Validate();
         return library;
     }
 
     /// <summary>Read exact nested clip properties from untrusted JSON without invoking scripts or loading resources.</summary>
-    private static NamedSpriteClip ReadClip(JsonElement node,bool regional)
+    private static NamedSpriteClip ReadClip(JsonElement node,bool regional,bool timed,bool transitions)
     {
         string[] fields = ["id", "name", "frames", "fps", "loop", "motion_only", "ping_pong", "reverse"];
         if(regional) fields=fields.Append("regions").ToArray();
+        if(timed) fields=fields.Append("holds").ToArray();
+        if(transitions) fields=fields.Append("next_clip_id").ToArray();
         if (node.ValueKind != JsonValueKind.Object || node.EnumerateObject().Count() != fields.Length ||
             node.EnumerateObject().Select(p => p.Name).Distinct(StringComparer.Ordinal).Count() != fields.Length ||
             fields.Any(field => !node.TryGetProperty(field, out _)))
@@ -78,8 +82,28 @@ internal sealed record SceneAnimationLibrary(Guid DefaultId, NamedSpriteClip[] C
                 throw new InvalidDataException("Animation frame regions must match frame count.");
             regions=entries.EnumerateArray().Select(ReadRegion).ToArray();
         }
+        int[]? holds=null;
+        if(timed)
+        {
+            var entries=node.GetProperty("holds");
+            if(entries.ValueKind!=JsonValueKind.Array||entries.GetArrayLength()!=frames.GetArrayLength()||
+                entries.EnumerateArray().Any(h=>h.ValueKind!=JsonValueKind.Number||!h.TryGetInt32(out int v)||v is < 1 or > SceneSpriteAnimation.MaxHold))
+                throw new InvalidDataException("Animation holds must match frame count and be integers 1–60.");
+            holds=SceneSpriteAnimation.NormalizeHolds(entries.EnumerateArray().Select(h=>h.GetInt32()).ToArray());
+        }
+        Guid? nextId=null;
+        if(transitions)
+        {
+            var next=node.GetProperty("next_clip_id");
+            if(next.ValueKind!=JsonValueKind.Null)
+            {
+                if(next.ValueKind!=JsonValueKind.String||!next.TryGetGuid(out var target)||target==Guid.Empty)
+                    throw new InvalidDataException("Invalid animation completion target.");
+                nextId=target;
+            }
+        }
         return new(id, name, new(frames.EnumerateArray().Select(frame => frame.GetString()!).ToArray(), rate,
-            Flag("loop"), Flag("motion_only"), Flag("ping_pong"), Flag("reverse"),regions));
+            Flag("loop"), Flag("motion_only"), Flag("ping_pong"), Flag("reverse"),regions,holds),nextId);
     }
 
     /// <summary>Read exact pixel rectangle fields or null for a whole frame.</summary>
@@ -103,7 +127,8 @@ internal sealed record SceneAnimationLibrary(Guid DefaultId, NamedSpriteClip[] C
         if (Clips.Length is < 1 or > MaxClips || Clips.Sum(clip => clip.Clip.Frames.Length) > MaxTotalFrames ||
             DefaultId == Guid.Empty || !Clips.Any(clip => clip.Id == DefaultId) ||
             (MovingId is Guid moving && (moving == DefaultId || !Clips.Any(clip => clip.Id == moving))) ||
-            Clips.Any(clip => clip.Id == Guid.Empty || !ValidName(clip.Name)) ||
+            Clips.Any(clip => clip.Id == Guid.Empty || !ValidName(clip.Name) ||
+                (clip.NextId is Guid next && (next == clip.Id || !Clips.Any(target => target.Id == next)))) ||
             Clips.Select(clip => clip.Id).Distinct().Count() != Clips.Length ||
             Clips.Select(clip => clip.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() != Clips.Length)
             throw new InvalidDataException("Invalid animation clip catalog.");
@@ -117,15 +142,17 @@ internal sealed record SceneAnimationLibrary(Guid DefaultId, NamedSpriteClip[] C
     internal SceneAnimationLibrary Replace(Guid id, SceneSpriteAnimation clip) =>
         this with { Clips = Clips.Select(item => item.Id == id ? item with { Clip = clip } : item).ToArray() };
 
-    /// <summary>Use v6 only for regional frames; preserve legacy v4/v5 encoding for whole images.</summary>
+    /// <summary>Use v8 for completion links, v7 for timing, v6 for regions, v4/v5 for uniform whole images.</summary>
     internal ForgeSceneEntity Write(ForgeSceneEntity entity)
     {
         Validate();
-        bool regional=Clips.Any(c=>c.Clip.HasRegions);
+        bool transitions=Clips.Any(c=>c.NextId.HasValue);
+        bool timed=transitions||Clips.Any(c=>c.Clip.HasCustomHolds);
+        bool regional=timed||Clips.Any(c=>c.Clip.HasRegions);
         var component = new ForgeSceneComponent
         {
             TypeId = SceneSpriteAnimation.TypeId,
-            SchemaVersion = regional?6:MovingId.HasValue ? 5 : 4,
+            SchemaVersion = transitions?8:timed?7:regional?6:MovingId.HasValue ? 5 : 4,
             Data = new()
             {
                 ["default_clip_id"] = DefaultId,
@@ -135,6 +162,8 @@ internal sealed record SceneAnimationLibrary(Guid DefaultId, NamedSpriteClip[] C
                         ["id"]=item.Id,["name"]=item.Name,["frames"]=item.Clip.Frames,["fps"]=item.Clip.FramesPerSecond,
                         ["loop"]=item.Clip.Loop,["motion_only"]=item.Clip.MotionOnly,["ping_pong"]=item.Clip.PingPong,["reverse"]=item.Clip.Reverse};
                     if(regional) fields["regions"]=item.Clip.Regions??new TileSourceRect?[item.Clip.Frames.Length];
+                    if(timed) fields["holds"]=item.Clip.HoldValues();
+                    if(transitions) fields["next_clip_id"]=item.NextId;
                     return fields;
                 }).ToArray())
             }

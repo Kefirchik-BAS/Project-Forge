@@ -5,6 +5,7 @@ namespace ProjectForge.Editor;
 
 internal sealed partial class EngineRuntimeService
 {
+    private bool _hasCompletionTransitions;
     private readonly Dictionary<ulong, SpriteAnimationCursor> _spriteAnimations = new();
     private readonly Dictionary<ulong, (SceneAnimationLibrary Library, Guid Active)> _animationLibraries = new();
 
@@ -19,6 +20,7 @@ internal sealed partial class EngineRuntimeService
         {
             var cursor = new SpriteAnimationCursor(library.Default.Clip);
             _animationLibraries.Add(handle, (library, library.DefaultId));
+            _hasCompletionTransitions |= library.Clips.Any(clip => clip.NextId.HasValue && !clip.Clip.Loop);
             _spriteAnimations.Add(handle, cursor);
             SetSpriteFrame(handle, cursor.Current);
         }
@@ -36,13 +38,21 @@ internal sealed partial class EngineRuntimeService
         if (_animationLibraries.TryGetValue(_controlledEntity, out var state) && state.Library.MovingId is Guid moveId &&
             moving != _playerWasMoving)
             switched = SelectSpriteAnimation(_controlledEntity, moving ? moveId : state.Library.DefaultId);
+        List<(ulong Handle, Guid Clip)>? transitions = null;
         foreach (var (handle, cursor) in _spriteAnimations)
         {
             if (switched && handle == _controlledEntity) continue;
             var previous = cursor.Current;
             cursor.Advance(executedSteps, moving && handle == _controlledEntity);
             if (previous != cursor.Current) SetSpriteFrame(handle, cursor.Current);
+            if (cursor.Finished && _animationLibraries.TryGetValue(handle, out var current) &&
+                current.Library.Find(current.Active)?.NextId is Guid next)
+                (transitions ??= new()).Add((handle, next));
         }
+        // Replace cursors only after enumeration. A new clip displays its initial frame on this tick.
+        if (transitions is not null)
+            foreach (var transition in transitions)
+                SelectSpriteAnimation(transition.Handle, transition.Clip);
     }
 
     /// <summary>Apply a graph's validated animation action to the same live native Sprite2D cursor.</summary>

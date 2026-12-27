@@ -4136,7 +4136,7 @@ public partial class MainWindow
         var right = new TileSourceRect(16, 0, 16, 16);
         var idle = new SceneSpriteAnimation([whole], 60, true);
         var motion = new SceneSpriteAnimation([atlas, atlas, whole], 12, true, MotionOnly: true, PingPong: true, Reverse: true,
-            Regions: [left, right, null]);
+            Regions: [left, right, null], Holds: [3, 2, 1]);
         var actor = idle.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Clip edit actor" });
         var library = SceneAnimationLibrary.Read(actor)!;
         var motionId = Guid.NewGuid();
@@ -4196,6 +4196,13 @@ public partial class MainWindow
             if (edit.CurrentRegion != right || edit.CurrentPosition != 2 || timeline.Maximum != 3 ||
                 !Find<Button>(edit, "AnimationTimelineApply").IsEnabled || !ReferenceEquals(baseline, _currentScene) || UndoMenu.IsEnabled)
                 throw new Exception("Draft removal or premature scene mutation");
+            var hold = Find<NumericUpDown>(edit, "AnimationTimelineHold");
+            if (hold.Value != 2) throw new Exception("Hold did not follow authored frame");
+            hold.Value = 4;
+            Click(edit, "AnimationTimelineUndo");
+            if (hold.Value != 2) throw new Exception("Frame hold undo");
+            Click(edit, "AnimationTimelineRedo");
+            if (hold.Value != 4) throw new Exception("Frame hold redo");
             var fps = Find<NumericUpDown>(edit, "AnimationTimelineFps");
             var loop = Find<CheckBox>(edit, "AnimationTimelineLoop");
             var pingPong = Find<CheckBox>(edit, "AnimationTimelinePingPong");
@@ -4237,6 +4244,7 @@ public partial class MainWindow
             Current().Find(motionId)!.Clip.Reverse || Current().Find(motionId)!.Clip.PingPong ||
             Current().Find(motionId)!.Clip.MotionOnly || Current().Find(motionId)!.Clip.Loop ||
             Current().Find(motionId)!.Clip.FramesPerSecond != 24 ||
+            !Current().Find(motionId)!.Clip.HoldValues().SequenceEqual(new[] { 4, 3, 1 }) ||
             !sourceBefore.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)) ||
             !atlasBefore.SequenceEqual(File.ReadAllBytes(Path.Combine(directory, atlas))))
             throw new Exception("Timeline commit lost named identity, flags, region or wrote unrelated files");
@@ -4279,6 +4287,189 @@ public partial class MainWindow
             Find<NumericUpDown>(bounded, "AnimationTimelineFps").Value != 60)
             throw new Exception("Undo to original settings should clear draft changes");
         bounded.Close();
+    }
+
+    /// <summary>Verify versioned frame holds, exact reverse/ping-pong time and real runtime/export playback.</summary>
+    private async Task VerifyAnimationHoldsAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateFromTemplateAsync(root.FullName, "Animation holds", Path.GetFullPath("samples/2D-Demo"));
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        string directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+        const string first = "Assets/Sprites/robot-01.png", second = "Assets/Sprites/robot-02.png";
+        var clip = new SceneSpriteAnimation([first, second, first], 60, true, PingPong: true, Reverse: true,
+            Regions: [new(0, 0, 16, 16), null, new(16, 0, 16, 16)], Holds: [2, 3, 1]);
+        var cursor = new SpriteAnimationCursor(clip);
+        int[] expected = [2, 1, 1, 1, 0, 0, 1, 1, 1, 2];
+        foreach (int frame in expected)
+        {
+            if (cursor.CurrentIndex != frame) throw new Exception("Exact reverse ping-pong hold");
+            cursor.Advance(1);
+        }
+        cursor.SeekSequenceIndex(2);
+        if (cursor.CurrentIndex != 0 || Math.Abs(cursor.SequenceStartSeconds - 4.0/60) > 1e-10 ||
+            Math.Abs(cursor.DurationSeconds - 9.0/60) > 1e-10)
+            throw new Exception("Frame hold timeline time");
+        cursor.Advance(1);
+        if (cursor.CurrentIndex != 0) throw new Exception("Seek did not retain held frame");
+        cursor.Advance(1);
+        if (cursor.CurrentIndex != 1) throw new Exception("Seek did not advance at boundary");
+        var once = new SpriteAnimationCursor(clip with { Loop = false });
+        once.Advance(1000);
+        if (once.CurrentIndex != 2 || !once.IsComplete) throw new Exception("One-shot timed ping-pong");
+        var motion = new SpriteAnimationCursor(clip with { MotionOnly = true });
+        motion.Advance(5,true); motion.Advance(1,false);
+        if (motion.CurrentIndex != 2 || motion.SequenceIndex != 0) throw new Exception("Timed motion reset");
+        var actor = clip.Write(new ForgeSceneEntity { Id=Guid.NewGuid(), Name="Timed actor" });
+        var component = actor.Components.Single(c=>c.TypeId==SceneSpriteAnimation.TypeId);
+        if (component.SchemaVersion != 7 || !SceneSpriteAnimation.Read(actor)!.SameAuthoredClip(clip))
+            throw new Exception("Timed clip schema v7");
+        foreach (int[] invalid in new[] { new[] { 0, 3, 1 }, new[] { 2, 61, 1 }, new[] { 2, 3 } })
+        {
+            try { (clip with { Holds=invalid }).Write(actor); throw new Exception("Invalid hold accepted"); }
+            catch (InvalidDataException) { }
+        }
+        // Read-side validation rejects malformed serialized values, not just authoring errors.
+        var rawClips = (JsonElement)component.Data["clips"]!;
+        foreach (string invalid in new[] { "[0,3,1]", "[2,61,1]", "[2,3]", "[2,1.5,1]", "[2,\"3\",1]" })
+        {
+            var json = rawClips.GetRawText().Replace("[2,3,1]",invalid,StringComparison.Ordinal);
+            using var document = JsonDocument.Parse(json);
+            var modified = component with { Data = new(component.Data) { ["clips"]=document.RootElement.Clone() } };
+            try { SceneAnimationLibrary.Read(actor with { Components=[modified] }); throw new Exception("Invalid serialized holds accepted"); }
+            catch (InvalidDataException) { }
+        }
+        var uniform = new SceneSpriteAnimation([first,second],60,true,Holds:[1,1]).Write(new ForgeSceneEntity { Id=Guid.NewGuid(), Name="Uniform" });
+        if (uniform.Components.Single(c=>c.TypeId==SceneSpriteAnimation.TypeId).SchemaVersion != 1 ||
+            SceneSpriteAnimation.Read(uniform)!.HasCustomHolds)
+            throw new Exception("Uniform timing must retain legacy schema");
+        scene = scene with { Entities=[actor] };
+        await _projectService.SaveSceneAsync(project,scene);
+        var saved = await _projectService.LoadMainSceneAsync(project);
+        if (!SceneSpriteAnimation.Read(saved.Entities.Single())!.SameAuthoredClip(clip))
+            throw new Exception("Timed clip scene reload");
+        using (var world = EngineRuntimeService.StartScene(directory,saved.Entities,null,1,SceneMovementKeys.Default))
+        {
+            world.SetPaused(true);
+            foreach (int frame in expected)
+            {
+                var snapshot = world.CaptureSnapshot().Single();
+                if (snapshot.SpriteAssetPath != clip.Frames[frame] || snapshot.Region != clip.FrameAt(frame).Region)
+                    throw new Exception("Runtime timed playback");
+                world.Step();
+            }
+        }
+        // Prefab serialization uses the same component contract.
+        var prefab = await _projectService.CreatePrefabAsync(project,"Timed clip",actor);
+        if (!SceneSpriteAnimation.Read(await _projectService.InstantiatePrefabAsync(project,prefab))!.SameAuthoredClip(clip))
+            throw new Exception("Timed prefab round trip");
+        string runtime = Path.Combine(root.FullName,"TimedExportRuntime");
+        Directory.CreateDirectory(Path.Combine(runtime,"Engine"));
+        Directory.CreateDirectory(Path.Combine(runtime,"Editor"));
+        File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");
+        File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");
+        File.WriteAllText(Path.Combine(runtime,"Engine/runtime-files.txt"),"");
+        File.WriteAllText(Path.Combine(runtime,"box2d.txt"),"fixture");
+        var exe = await ProjectService.ExportGameAsync(runtime,root.FullName,project,saved);
+        string data = Path.Combine(Path.GetDirectoryName(exe)!,"Data");
+        var exported = await _projectService.OpenAsync(Path.Combine(data,"Project.forgeproj"));
+        var exportedScene = await _projectService.LoadMainSceneAsync(exported);
+        if (!SceneSpriteAnimation.Read(exportedScene.Entities.Single())!.SameAuthoredClip(clip) ||
+            !File.Exists(Path.Combine(data,first)) || !File.Exists(Path.Combine(data,second)))
+            throw new Exception("Timed clip export payload");
+        using var exportedWorld = EngineRuntimeService.StartScene(data,exportedScene.Entities,null,1,SceneMovementKeys.Default);
+        exportedWorld.SetPaused(true);
+        foreach (int frame in expected)
+        {
+            var snapshot = exportedWorld.CaptureSnapshot().Single();
+            if (snapshot.SpriteAssetPath != clip.Frames[frame] || snapshot.Region != clip.FrameAt(frame).Region)
+                throw new Exception("Exported timed clip playback");
+            exportedWorld.Step();
+        }
+    }
+
+    /// <summary>Author completion links through the real inspector and verify exact runtime tick ordering.</summary>
+    private async Task VerifyAnimationCompletionAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateFromTemplateAsync(root.FullName,"Animation completion",Path.GetFullPath("samples/2D-Demo"));
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        string directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+        const string first="Assets/Sprites/robot-01.png", second="Assets/Sprites/robot-02.png";
+        var intro = new SceneSpriteAnimation([first],60,false,Holds:[2]);
+        var idle = new SceneSpriteAnimation([second,first],60,true);
+        var actor = intro.Write(new ForgeSceneEntity { Id=Guid.NewGuid(),Name="Transition actor" });
+        var library = SceneAnimationLibrary.Read(actor)!;
+        Guid idleId=Guid.NewGuid();
+        actor=(library with { Clips=library.Clips.Append(new NamedSpriteClip(idleId,"Idle",idle)).ToArray() }).Write(actor);
+        scene=scene with { Entities=[actor] };
+        await _projectService.SaveSceneAsync(project,scene);
+        await ShowProjectAsync(project);
+        RefreshHierarchy(actor.Id);
+        ResetHistory(); RefreshHierarchy(actor.Id);
+        AnimationClipList.SelectedIndex=0;
+        if(!AnimationFinishTarget.IsEnabled||AnimationFinishTarget.Items.Count!=2||AnimationFinishTarget.SelectedIndex!=0)
+            throw new Exception("Completion link inspector");
+        AnimationFinishTarget.SelectedIndex=1;
+        ApplyAnimationFinishTarget.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        SceneAnimationLibrary Current() => SceneAnimationLibrary.Read(_currentScene!.Entities.Single())!;
+        if(Current().Default.NextId!=idleId||!UndoMenu.IsEnabled||
+            _currentScene!.Entities.Single().Components.Single(c=>c.TypeId==SceneSpriteAnimation.TypeId).SchemaVersion!=8)
+            throw new Exception("Completion link authoring");
+        MoveHistory(false);
+        if(Current().Default.NextId.HasValue) throw new Exception("Completion link undo");
+        MoveHistory(true);
+        if(Current().Default.NextId!=idleId) throw new Exception("Completion link redo");
+        if(!await SaveCurrentAsync()) throw new Exception("Completion link save");
+        var saved=await _projectService.LoadMainSceneAsync(project);
+        var savedLibrary=SceneAnimationLibrary.Read(saved.Entities.Single())!;
+        if(savedLibrary.Default.NextId!=idleId||!savedLibrary.Default.Clip.SameAuthoredClip(intro))
+            throw new Exception("Completion link reload");
+        foreach(Guid invalid in new[]{savedLibrary.DefaultId,Guid.NewGuid()})
+        {
+            try
+            {
+                (savedLibrary with { Clips=savedLibrary.Clips.Select(c=>c.Id==savedLibrary.DefaultId?c with {NextId=invalid}:c).ToArray() }).Write(actor);
+                throw new Exception("Invalid transition link accepted");
+            }
+            catch(InvalidDataException) { }
+        }
+        using(var world=EngineRuntimeService.StartScene(directory,saved.Entities,null,1,SceneMovementKeys.Default))
+        {
+            world.SetPaused(true);
+            foreach(string frame in new[]{first,first,second,first,second,first})
+            {
+                if(world.CaptureSnapshot().Single().SpriteAssetPath!=frame) throw new Exception("Completion transition exact fixed tick");
+                world.Step();
+            }
+        }
+        using(var world=EngineRuntimeService.StartScene(directory,saved.Entities,null,1,SceneMovementKeys.Default))
+        {
+            if(world.Update(5.0/60).StepsExecuted!=5||world.CaptureSnapshot().Single().SpriteAssetPath!=first)
+                throw new Exception("Completion transition catch-up ticks");
+        }
+        var slow=new SpriteAnimationCursor(new SceneSpriteAnimation([first],1,false));
+        slow.Advance(59);
+        if(slow.Finished) throw new Exception("Completion was one tick early");
+        slow.Advance(1);
+        if(!slow.Finished) throw new Exception("Completion missed final interval");
+        slow.Restart();
+        if(slow.Finished) throw new Exception("Completion restart");
+        // A loop may retain a dormant link, but must never trigger it.
+        var looping=savedLibrary.Replace(savedLibrary.DefaultId,intro with {Loop=true}).Write(actor);
+        using(var world=EngineRuntimeService.StartScene(directory,[looping],null,1,SceneMovementKeys.Default))
+        {
+            world.SetPaused(true);
+            for(int i=0;i<5;i++) world.Step();
+            if(world.CaptureSnapshot().Single().SpriteAssetPath!=first) throw new Exception("Loop must not trigger completion link");
+        }
+        // Removing the target clears only its inbound link; rollback restores both.
+        RefreshHierarchy(actor.Id);
+        AnimationClipList.SelectedIndex=1;
+        ClearAnimation.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(Current().Clips.Length!=1||Current().Default.NextId.HasValue)
+            throw new Exception("Removed target retained dangling link");
+        MoveHistory(false);
+        if(Current().Default.NextId!=idleId||Current().Clips.Length!=2)
+            throw new Exception("Undo failed to restore completion link");
     }
 
     /// <summary>Creates and runs the localized decoration template without modifying the bundled robot demo.</summary>
@@ -5272,6 +5463,8 @@ public partial class MainWindow
         await VerifyAnimationLibraryAsync(root);
         await VerifyAnimationTimelineAsync(root);
         await VerifyAnimationTimelineEditAsync(root);
+        await VerifyAnimationHoldsAsync(root);
+        await VerifyAnimationCompletionAsync(root);
         if (Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D") == "1")
         {
             var collect = await _projectService.OpenAsync(Path.GetFullPath("out/physics-examples/Box2D/../Collect/Project.forgeproj"));
