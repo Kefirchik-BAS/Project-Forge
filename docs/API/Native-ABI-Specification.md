@@ -337,3 +337,13 @@ Shape code 4 defines a local Y-axis capsule for both attach entrypoints. Radius 
 `ForgePhysics3DJointHandle` is a nonzero, opaque uint64 value, world-owned and invalidated by explicit removal, either endpoint detach/destruction, or world shutdown. 2D and 3D native physics IDs reserve disjoint halves of the opaque ID space; stale IDs never alias new allocations. `ForgePhysics3DDistanceJointDesc` is 64 bytes, alignment 8: size/reserved at 0/4, two EntityHandles at 8/16, first/second local COM anchors at 24/36, rest_length/hertz/damping_ratio at 48/52/56 and reserved2 at 60. Both reserved fields must be zero; endpoints are distinct live attached solids, at least one dynamic. Anchors finite ±100 m, length .025–200 m, rigid 0 Hz and damping 0, spring .1–30 Hz and damping 0–1. Collision category/mask semantics remain unchanged.
 
 `Forge_CreatePhysicsDistanceJoint3D` uses the world's synchronized solver, rejects missing bodies (NOT_FOUND), foreign entities (INVALID_HANDLE), invalid descriptors (INVALID_ARGUMENT), small input (BUFFER_TOO_SMALL), and capacity (RESOURCE_EXHAUSTED, 512 joints). Handle is written only on success. `Forge_GetPhysicsDistanceJoint3D` writes a 64-byte state (alignment 8), size/reserved and entity handles at the same offsets, world anchors at 24/36, rest/current length and frequency/damping at 48/52/56/60. No read consumes or advances a tick, no write on any failure. A larger state buffer receives only the known prefix. `Forge_DestroyPhysicsJoint3D` does not destroy bodies. Faulted solver rejects joint commands/snapshots; detachment frees dependent constraints internally. All three are exported with Jolt OFF and return UNSUPPORTED without dereferencing any input or modifying any output.
+
+### Native 2D presentation snapshot (ABI 1.30)
+
+The optional read-only `Forge_GetSnapshot2D` entry point batches at most 128
+existing Transform2D and optional Sprite2D values under a single World lock.
+It does not advance simulation or access resources on disk. A fixed caller-owned
+568-byte record contains the exact pose plus the bounded UTF-8 path; no pointer
+or native storage escapes. See [the function catalog](Native-ABI-Function-Catalog.md#batched-2d-presentation-read-abi-130)
+for layout, capacity, error and ordering guarantees. Existing separate getters
+stay supported; older runtime packages use the legacy read path.

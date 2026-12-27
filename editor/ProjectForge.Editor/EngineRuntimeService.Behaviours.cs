@@ -16,9 +16,20 @@ internal sealed partial class EngineRuntimeService
     /// <summary>Only exact enabled authored bindings can publish; never dispatch within a C# callback.</summary>
     private void QueueBehaviourEvent(Guid binding,Guid source,string name,int value)
     {
-        if(_disposed||_logic?.HasBehaviourEvent(source,name)!=true||!_authoredSignalBindings.TryGetValue(source,out var expected)||(binding!=expected.Binding||!GraphIntEndpointCatalog.Supports(expected.Mode,name,GraphIntEndpointDirection.Event)))return;
-        if(_behaviourEvents.Count>=64){_behaviourEventOverflow=true;return;}
+        if(_disposed||!_authoredSignalBindings.TryGetValue(source,out var expected)||(binding!=expected.Binding||!GraphIntEndpointCatalog.Supports(expected.Mode,name,GraphIntEndpointDirection.Event)))return;
+        if(_logic?.HasBehaviourEvent(source,name)!=true)
+        {
+            RecordCSharpExchange(source,name,value,GraphIntEndpointDirection.Event,CSharpExchangePhase.Unsubscribed);
+            return;
+        }
+        if(_behaviourEvents.Count>=64)
+        {
+            _behaviourEventOverflow=true;
+            RecordCSharpExchange(source,name,value,GraphIntEndpointDirection.Event,CSharpExchangePhase.Overflow);
+            return;
+        }
         _behaviourEvents.Enqueue((source,name,value));
+        RecordCSharpExchange(source,name,value,GraphIntEndpointDirection.Event,CSharpExchangePhase.Queued);
     }
 
     /// <summary>Drain only events already queued at this fixed-tick boundary, preserving FIFO and shared graph budget.</summary>
@@ -31,7 +42,16 @@ internal sealed partial class EngineRuntimeService
             for(int count=_behaviourEvents.Count;count>0&&!GameEnded&&PendingScene is null;count--)
             {
                 var e=_behaviourEvents.Dequeue();
-                ApplyLogicResult(graph.BehaviourEvent(e.Entity,e.Name,e.Value,_logicBudget,CaptureGraphGameSnapshot()),"GraphBehaviourIntEvent",e.Entity,key:e.Name);
+                try
+                {
+                    ApplyLogicResult(graph.BehaviourEvent(e.Entity,e.Name,e.Value,_logicBudget,CaptureGraphGameSnapshot()),"GraphBehaviourIntEvent",e.Entity,key:e.Name);
+                    RecordCSharpExchange(e.Entity,e.Name,e.Value,GraphIntEndpointDirection.Event,CSharpExchangePhase.Delivered);
+                }
+                catch(GraphDiagnosticException)
+                {
+                    RecordCSharpExchange(e.Entity,e.Name,e.Value,GraphIntEndpointDirection.Event,CSharpExchangePhase.Faulted);
+                    throw;
+                }
             }
         }
         catch(GraphDiagnosticException error){_behaviourEvents.Clear();_behaviourEventOverflow=false;StopFaultedLogic(error);}
@@ -431,8 +451,11 @@ internal sealed partial class EngineRuntimeService
                 throw new InvalidOperationException("Initial graph signal budget exceeded.");
             _earlyBehaviourSignals.Add(command);return;
         }
-        if(_authoredSignalBindings.TryGetValue(entity,out var binding)&&GraphIntEndpointCatalog.Supports(binding.Mode,signal,GraphIntEndpointDirection.Command))
-            _behaviourRuntime?.TrySendGraphIntSignal(binding.Binding,signal,command.Value);
+        bool accepted=_authoredSignalBindings.TryGetValue(entity,out var binding)&&
+            GraphIntEndpointCatalog.Supports(binding.Mode,signal,GraphIntEndpointDirection.Command)&&
+            _behaviourRuntime?.TrySendGraphIntSignal(binding.Binding,signal,command.Value)==true;
+        RecordCSharpExchange(entity,signal,command.Value,GraphIntEndpointDirection.Command,
+            accepted?CSharpExchangePhase.Accepted:CSharpExchangePhase.Rejected);
     }
 
     /// <summary>Host-only revision and binding count, read without allocating a frame snapshot.</summary>

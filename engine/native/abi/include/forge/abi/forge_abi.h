@@ -143,6 +143,18 @@ typedef struct ForgeTransform2D
     double scale_y;
 } ForgeTransform2D;
 
+/// @brief ABI 1.30: bounded read-only 2D presentation snapshot; zero path length means no Sprite2D.
+/// Exactly path_length bytes are written, with no terminator. Unused path bytes are unspecified.
+#define FORGE_SNAPSHOT2D_MAX_BATCH ((uint32_t)128)
+#define FORGE_SNAPSHOT2D_PATH_CAPACITY ((uint32_t)512)
+typedef struct ForgeSnapshot2D
+{
+    ForgeTransform2D transform;
+    uint32_t path_length;
+    uint32_t reserved;
+    uint8_t path_utf8[FORGE_SNAPSHOT2D_PATH_CAPACITY];
+} ForgeSnapshot2D;
+
 /// @brief ABI 1.16 scene-local 3D pose, Y-up, scale then X/Y/Z Euler degrees then translation.
 /// Coordinates ±100, angles ±360, scale [0.05,20]. Reserved must be zero on input.
 typedef struct ForgeTransform3D
@@ -237,6 +249,12 @@ FORGE_API ForgeResult FORGE_CALL Forge_SetEntityTransform2D(
 FORGE_API ForgeResult FORGE_CALL Forge_GetEntityTransform2D(
     ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity,
     ForgeTransform2D* out_transform);
+
+/// @brief Reads 1–128 live 2D entities in caller order under one World lock.
+/// Output must not overlap input and capacity is in records. Every output remains unchanged on failure.
+FORGE_API ForgeResult FORGE_CALL Forge_GetSnapshot2D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, const ForgeEntityHandle* entities,
+    uint32_t count, ForgeSnapshot2D* output, uint32_t capacity);
 
 /// @brief Creates a 3D-only entity in either World kind, without adding Transform2D.
 /// Running World only. Null UUID generates one; null transform uses identity. Both are borrowed for this call.

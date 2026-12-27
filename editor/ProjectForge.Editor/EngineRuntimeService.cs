@@ -511,43 +511,78 @@ internal sealed partial class EngineRuntimeService : IDisposable
     /// <summary>
     /// Reads the current Transform2D and optional Sprite2D values from the native ECS World.
     /// </summary>
-    public IReadOnlyList<RuntimeEntitySnapshot> CaptureSnapshot()
+    public unsafe IReadOnlyList<RuntimeEntitySnapshot> CaptureSnapshot()
     {
         ThrowIfDisposed();
         // Preserve the last immutable frame until the first actual difference. A changed frame owns a new list.
         var previous = _snapshotFrame;
         List<RuntimeEntitySnapshot>? snapshots = null;
         int index = 0;
-        foreach (var pair in _entityHandles)
+        // A 128-row reusable buffer bounds native crossings without assuming that sprites are static.
+        // Old engine packages still use the original authoritative single-entity reads.
+        Span<ulong> handles = stackalloc ulong[SnapshotBatchLimit];
+        Span<int> indices = stackalloc int[SnapshotBatchLimit];
+        for (int first = 0; first < _entityHandles.Count;)
         {
-            if (IsConsumedPickup(pair.Key)) continue;
-            var transform = new ForgeAbiTransform2D { StructSize = Transform2DSize };
-            var result = ForgeNative.GetEntityTransform2D(_engine, _world, pair.Value, ref transform);
-            if (result != 0) ThrowIfFailed(result, $"Forge_GetEntityTransform2D({pair.Key})");
+            int count = 0;
+            while (count < SnapshotBatchLimit && first < _entityHandles.Count)
+            {
+                var item = _entityHandles[first];
+                if (!IsConsumedPickup(item.Key))
+                {
+                    handles[count] = item.Value;
+                    indices[count++] = first;
+                }
+                first++;
+            }
+            if (count == 0) continue;
+            bool batched = TryReadSnapshotBatch(handles[..count]);
+            for (int row = 0; row < count; row++)
+            {
+                var pair = _entityHandles[indices[row]];
+                ForgeAbiTransform2D transform;
+                string? path;
+                if (batched)
+                {
+                    ref var native = ref _nativeSnapshotBatch![row];
+                    transform = native.Transform;
+                    if (native.PathLength > ForgeAbiSnapshot2D.PathCapacity || native.Reserved != 0 ||
+                        transform.StructSize != Transform2DSize)
+                        throw new InvalidDataException("Native 2D snapshot layout is invalid.");
+                    fixed (byte* bytes = native.Path)
+                        path = CacheSpritePath(pair.Value, new ReadOnlySpan<byte>(bytes, checked((int)native.PathLength)));
+                }
+                else
+                {
+                    transform = new ForgeAbiTransform2D { StructSize = Transform2DSize };
+                    var result = ForgeNative.GetEntityTransform2D(_engine, _world, pair.Value, ref transform);
+                    if (result != 0) ThrowIfFailed(result, $"Forge_GetEntityTransform2D({pair.Key})");
+                    path = ReadSpriteAssetPath(pair.Value);
+                }
 
-            var pose = new ForgeTransform2D(transform.PositionX, transform.PositionY,
-                transform.RotationDegrees, transform.ScaleX, transform.ScaleY);
-            string? path = ReadSpriteAssetPath(pair.Value);
-            bool visible = !_hiddenVisuals.Contains(pair.Key);
-            SceneSpritePresentation? presentation = _presentations.TryGetValue(pair.Key, out var authored) ? authored : null;
-            TileSourceRect? region = _spriteAnimations.TryGetValue(pair.Value, out var cursor) ? cursor.CurrentRegion :
-                _spriteRegions.TryGetValue(pair.Key, out var staticRegion) ? staticRegion : null;
-            // Every capture still reads the native ABI and current runtime presentation. Reuse an immutable
-            // record only when every mutable field matches; no previous frame is modified.
-            if (!_snapshotCache.TryGetValue(pair.Value, out var snapshot) || snapshot.Transform != pose ||
-                snapshot.SpriteAssetPath != path || snapshot.Visible != visible ||
-                snapshot.Presentation != presentation || snapshot.Region != region)
-            {
-                snapshot = new RuntimeEntitySnapshot(pair.Key, pose, path, pair.Name, visible, presentation, region, _materialEntities.Contains(pair.Key));
-                _snapshotCache[pair.Value] = snapshot;
+                var pose = new ForgeTransform2D(transform.PositionX, transform.PositionY,
+                    transform.RotationDegrees, transform.ScaleX, transform.ScaleY);
+                bool visible = !_hiddenVisuals.Contains(pair.Key);
+                SceneSpritePresentation? presentation = _presentations.TryGetValue(pair.Key, out var authored) ? authored : null;
+                TileSourceRect? region = _spriteAnimations.TryGetValue(pair.Value, out var cursor) ? cursor.CurrentRegion :
+                    _spriteRegions.TryGetValue(pair.Key, out var staticRegion) ? staticRegion : null;
+                // Every capture still reads the native ABI and current runtime presentation. Reuse an immutable
+                // record only when every mutable field matches; no previous frame is modified.
+                if (!_snapshotCache.TryGetValue(pair.Value, out var snapshot) || snapshot.Transform != pose ||
+                    snapshot.SpriteAssetPath != path || snapshot.Visible != visible ||
+                    snapshot.Presentation != presentation || snapshot.Region != region)
+                {
+                    snapshot = new RuntimeEntitySnapshot(pair.Key, pose, path, pair.Name, visible, presentation, region, _materialEntities.Contains(pair.Key));
+                    _snapshotCache[pair.Value] = snapshot;
+                }
+                if (snapshots is null && (previous is null || index >= previous.Count || !ReferenceEquals(previous[index], snapshot)))
+                {
+                    snapshots = new List<RuntimeEntitySnapshot>(_entityHandles.Count);
+                    for (int i = 0; i < index; i++) snapshots.Add(previous![i]);
+                }
+                snapshots?.Add(snapshot);
+                index++;
             }
-            if (snapshots is null && (previous is null || index >= previous.Count || !ReferenceEquals(previous[index], snapshot)))
-            {
-                snapshots = new List<RuntimeEntitySnapshot>(_entityHandles.Count);
-                for (int i = 0; i < index; i++) snapshots.Add(previous![i]);
-            }
-            snapshots?.Add(snapshot);
-            index++;
         }
         if (snapshots is null)
         {
@@ -557,6 +592,32 @@ internal sealed partial class EngineRuntimeService : IDisposable
             for (int i = 0; i < index; i++) snapshots.Add(previous![i]);
         }
         return _snapshotFrame = new RuntimeSnapshotFrame(snapshots);
+    }
+
+    private const int SnapshotBatchLimit = 128;
+    private bool _snapshotBatchSupported = true;
+    private ForgeAbiSnapshot2D[]? _nativeSnapshotBatch;
+
+    /// <summary>Reads one caller-ordered batch, falling back permanently only when the older ABI lacks the entry point.</summary>
+    private unsafe bool TryReadSnapshotBatch(ReadOnlySpan<ulong> handles)
+    {
+        if (!_snapshotBatchSupported) return false;
+        if (_nativeSnapshotBatch is null || _nativeSnapshotBatch.Length < handles.Length)
+            _nativeSnapshotBatch = new ForgeAbiSnapshot2D[Math.Min(SnapshotBatchLimit, _entityHandles.Count)];
+        try
+        {
+            fixed (ulong* ids = handles)
+            fixed (ForgeAbiSnapshot2D* rows = _nativeSnapshotBatch)
+                ThrowIfFailed(ForgeNative.GetSnapshot2D(_engine, _world, (IntPtr)ids, (uint)handles.Length,
+                    (IntPtr)rows, (uint)_nativeSnapshotBatch.Length), "Forge_GetSnapshot2D");
+            return true;
+        }
+        catch (EntryPointNotFoundException)
+        {
+            _snapshotBatchSupported = false;
+            _nativeSnapshotBatch = null;
+            return false;
+        }
     }
 
     /// <summary>
@@ -575,10 +636,19 @@ internal sealed partial class EngineRuntimeService : IDisposable
         ThrowIfFailed(result, "Forge_GetEntitySprite2D");
         if (actualBytes == 0 || actualBytes > Capacity)
             throw new InvalidDataException("Native Sprite2D path length is invalid.");
-        // Native remains authoritative even if a script or animation changed the component since the last frame.
-        var bytes = new ReadOnlySpan<byte>(buffer, checked((int)actualBytes));
+        return CacheSpritePath(entity, new ReadOnlySpan<byte>(buffer, checked((int)actualBytes)));
+    }
+
+    /// <summary>Shares the exact UTF-8 cache between single and batched reads; no path is inferred from authoring.</summary>
+    private string? CacheSpritePath(ulong entity, ReadOnlySpan<byte> bytes)
+    {
+        if (bytes.IsEmpty)
+        {
+            _spritePathCache.Remove(entity);
+            return null;
+        }
         if (_spritePathCache.TryGetValue(entity, out var cached) && bytes.SequenceEqual(cached.Bytes)) return cached.Path;
-        var path = Marshal.PtrToStringUTF8((IntPtr)buffer, bytes.Length);
+        var path = Encoding.UTF8.GetString(bytes);
         if (!ForgeSceneSprite2D.IsValidAssetPath(path)) path = null;
         _spritePathCache[entity] = (bytes.ToArray(), path);
         return path;
@@ -833,6 +903,16 @@ internal struct ForgeAbiTransform2D
     internal double ScaleY;
 }
 
+/// <summary>ABI 1.30: caller-owned 568-byte 2D presentation row with bounded UTF-8 path.</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct ForgeAbiSnapshot2D
+{
+    internal const int PathCapacity = 512;
+    internal ForgeAbiTransform2D Transform;
+    internal uint PathLength, Reserved;
+    internal fixed byte Path[PathCapacity];
+}
+
 /// <summary>
 /// Mirrors the fixed-width public ABI version structure.
 /// </summary>
@@ -993,6 +1073,10 @@ internal static partial class ForgeNative
     internal static partial uint SetEntitySprite2D(ulong engine, ulong world, ulong entity, IntPtr assetPathUtf8, uint assetPathLength);
 
     /// <summary>Reads an entity's native Transform2D component.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_GetSnapshot2D")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint GetSnapshot2D(ulong engine, ulong world, IntPtr entities, uint count, IntPtr rows, uint capacity);
+
     [LibraryImport("forge_abi", EntryPoint = "Forge_GetEntityTransform2D")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
     internal static partial uint GetEntityTransform2D(ulong engine, ulong world, ulong entity, ref ForgeAbiTransform2D transform);

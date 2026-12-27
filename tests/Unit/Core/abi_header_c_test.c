@@ -9,6 +9,9 @@ int main(void)
 {
     _Static_assert(sizeof(void*) == 8, "Native ABI test target must be x64");
     _Static_assert(sizeof(ForgeResult) == 4, "ForgeResult must remain uint32_t");
+    _Static_assert(sizeof(ForgeSnapshot2D) == 568 && _Alignof(ForgeSnapshot2D) == 8 &&
+                   offsetof(ForgeSnapshot2D, path_length) == 48 && offsetof(ForgeSnapshot2D, path_utf8) == 56,
+                   "Batched 2D snapshot layout changed");
     _Static_assert(sizeof(ForgeUuid) == 16 && _Alignof(ForgeUuid) == 1, "ForgeUuid layout changed");
     _Static_assert(sizeof(ForgeApiVersion) == 24 && _Alignof(ForgeApiVersion) == 4,
                    "ForgeApiVersion layout changed");
@@ -144,7 +147,7 @@ int main(void)
         return 1;
     }
 
-    if (version.abi_major != 1 || version.abi_minor != 29 ||
+    if (version.abi_major != 1 || version.abi_minor != 30 ||
         version.engine_major != 0 || version.engine_minor != 1 || version.engine_patch != 0)
     {
         return 2;

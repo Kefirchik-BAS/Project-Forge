@@ -554,3 +554,9 @@ Existing `Forge_AttachPhysicsBody3D` and `Forge_AttachPhysicsBody3DWithMotion` a
 | Forge_GetPhysicsDistanceJoint3D | Read actual world-space anchors, current length and both live entity handles into 64-byte state, without advancing. Output untouched on failure. |
 
 All three are exported with Jolt OFF and return FORGE_UNSUPPORTED without reading or writing caller buffers. Existing ABI layouts and joint2D functions unchanged.
+
+### Batched 2D presentation read (ABI 1.30)
+- `Forge_GetSnapshot2D(engine, world, entities, count, output, capacity)`: caller-owned arrays, count 1–128, capacity in output records. Input and output must not overlap. The live world is locked once per batch; rows preserve caller order (duplicate handles allowed).
+- `ForgeSnapshot2D` x64: 568 bytes: existing 48-byte Transform2D (including struct size), uint32 path length, uint32 zero reserved, 512-byte UTF-8 path. Missing Sprite2D is length 0, not a read error. The path is not null-terminated; unused bytes unspecified. No live handles or pointers escape.
+- All rows remain unchanged on failure: invalid engine/world/entity, stale/foreign entity, 3D-only entity, invalid count or insufficient capacity. The binding is independent of renderer/physics options. Single-row APIs remain unchanged.
+- Editor F5/standalone reuse one bounded row buffer per world; if the export is paired with an older library missing the new entry point, it permanently falls back to single-row calls. Live transforms and animation paths are still read each capture; unchanged immutable frame identities are preserved.

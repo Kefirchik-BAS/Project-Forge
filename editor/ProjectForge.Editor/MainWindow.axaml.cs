@@ -130,6 +130,8 @@ public partial class MainWindow : Window
         TemplateAreaOption.IsEnabled = TemplateContactOption.IsEnabled;
         TemplateJointOption.IsEnabled = TemplateContactOption.IsEnabled;
         TemplateMotionOption.IsEnabled = TemplateContactOption.IsEnabled;
+        ProjectTemplateChoice.SelectionChanged += (_, _) => RefreshTemplateSummary();
+        RefreshTemplateSummary();
         Log("Project Forge editor started.");
     }
 
@@ -330,7 +332,7 @@ public partial class MainWindow : Window
     /// <summary>Switches the interface to English from Settings.</summary>
     private void OnEnglishLanguageClick(object? sender, RoutedEventArgs e) => ApplyLanguage("en");
     /// <summary>Applies and persists a language choice independently of the active project.</summary>
-    private void ApplyLanguage(string language) { CloseFloatingResourceBrowser(); ReleaseResourceDock(); EditorPreferences.SaveLanguage(language); EditorLocalization.Apply(language); UpdateResourceDock(_layoutOpen && !_focusScene && _layout.ResourceTab); RefreshWorkspaceShortcutLabels(); RefreshWorkspaceProfileMenu(); RefreshBuildBadge(); RefreshInspectorHints(); RefreshEditorHints(); RefreshParameterMenu(_currentScene?.Entities.FirstOrDefault(e => e.Id == _selectedEntityId)); RefreshGridMenu(); _changingLanguage = true; WelcomeLanguageSelector.SelectedIndex = language == "en" ? 1 : 0; _changingLanguage = false; if (ProjectNameInput.Text is "My First Game" or "Моя первая игра" or "") ProjectNameInput.Text = EditorLocalization.Get("DefaultProjectName"); if (_runtimeService is not null) PauseRuntimeButton.Content = EditorLocalization.Get(_runtimePaused ? "ButtonResume" : "ButtonPause"); _runtimePreview?.ApplyLanguage(); _hierarchyTreeTemplate = null; RefreshHierarchy(selectionIds: SelectedIds()); RefreshPrefabFileActions(); ApplySpriteFilter((SpriteAssetsList.SelectedItem as SpriteAssetEntry)?.AssetPath); }
+    private void ApplyLanguage(string language) { CloseFloatingResourceBrowser(); ReleaseResourceDock(); EditorPreferences.SaveLanguage(language); EditorLocalization.Apply(language); RefreshTemplateSummary(); UpdateResourceDock(_layoutOpen && !_focusScene && _layout.ResourceTab); RefreshWorkspaceShortcutLabels(); RefreshWorkspaceProfileMenu(); RefreshBuildBadge(); RefreshInspectorHints(); RefreshEditorHints(); RefreshParameterMenu(_currentScene?.Entities.FirstOrDefault(e => e.Id == _selectedEntityId)); RefreshGridMenu(); _changingLanguage = true; WelcomeLanguageSelector.SelectedIndex = language == "en" ? 1 : 0; _changingLanguage = false; if (ProjectNameInput.Text is "My First Game" or "Моя первая игра" or "") ProjectNameInput.Text = EditorLocalization.Get("DefaultProjectName"); if (_runtimeService is not null) PauseRuntimeButton.Content = EditorLocalization.Get(_runtimePaused ? "ButtonResume" : "ButtonPause"); _runtimePreview?.ApplyLanguage(); _hierarchyTreeTemplate = null; RefreshHierarchy(selectionIds: SelectedIds()); RefreshPrefabFileActions(); ApplySpriteFilter((SpriteAssetsList.SelectedItem as SpriteAssetEntry)?.AssetPath); }
     /// <summary>Shows only the project launcher until a project is opened.</summary>
     private void SetProjectOpenState(bool open)
     {

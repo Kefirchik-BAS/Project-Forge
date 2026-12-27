@@ -225,7 +225,7 @@ extern "C" ForgeResult FORGE_CALL Forge_GetApiVersion(ForgeApiVersion* out_versi
     const ForgeApiVersion version{
         static_cast<std::uint32_t>(sizeof(ForgeApiVersion)),
         1,
-        29,
+        30,
         FORGE_ENGINE_VERSION_MAJOR,
         FORGE_ENGINE_VERSION_MINOR,
         FORGE_ENGINE_VERSION_PATCH
@@ -1133,6 +1133,79 @@ extern "C" ForgeResult FORGE_CALL Forge_GetEntityTransform2D(
         component.value()->scale_y
     };
     return FORGE_OK;
+}
+
+/// Read actual native poses and optional paths in one call; missing sprite is not a diagnostic.
+extern "C" ForgeResult FORGE_CALL Forge_GetSnapshot2D(
+    const ForgeEngineHandle engine, const ForgeWorldHandle world,
+    const ForgeEntityHandle* entities, const std::uint32_t count,
+    ForgeSnapshot2D* output, const std::uint32_t capacity) {
+    if (!entities || !output || count == 0 || count > FORGE_SNAPSHOT2D_MAX_BATCH) {
+        set_thread_error("Forge_GetSnapshot2D: invalid buffer or batch count.");
+        return FORGE_INVALID_ARGUMENT;
+    }
+    if (capacity < count) {
+        set_thread_error("Forge_GetSnapshot2D: output capacity is too small.");
+        return FORGE_BUFFER_TOO_SMALL;
+    }
+    static_assert(forge::abi::runtime::kMaximumSpritePathBytes == FORGE_SNAPSHOT2D_PATH_CAPACITY);
+    try {
+        const auto session = find_session(engine);
+        if (!session || session->state.load() != FORGE_ENGINE_STATE_READY) {
+            set_thread_error("Forge_GetSnapshot2D: Engine handle is invalid or not READY.");
+            return FORGE_INVALID_HANDLE;
+        }
+        const auto target = find_world(session, world);
+        if (!target) {
+            set_thread_error("Forge_GetSnapshot2D: World handle was not found.");
+            return FORGE_INVALID_HANDLE;
+        }
+        std::lock_guard lock(target->mutex);
+        // Stage component pointers under the lock before writing anything. A stale/foreign
+        // handle or a 3D-only entity therefore cannot partially overwrite the caller's output.
+        struct Sample {
+            const forge::abi::runtime::Transform2DComponent* transform;
+            const forge::abi::runtime::Sprite2DComponent* sprite;
+        };
+        std::array<Sample, FORGE_SNAPSHOT2D_MAX_BATCH> samples;
+        for (std::uint32_t i = 0; i < count; ++i) {
+            const auto found = target->entities.find(entities[i]);
+            if (found == target->entities.end() || !target->world) {
+                set_thread_error("Forge_GetSnapshot2D: Entity handle is invalid for this World.");
+                return FORGE_INVALID_HANDLE;
+            }
+            const auto pose = target->world->get_component<forge::abi::runtime::Transform2DComponent>(found->second);
+            if (!pose) return return_ecs_error(pose.error());
+            const auto sprite = target->world->get_component<forge::abi::runtime::Sprite2DComponent>(found->second);
+            if (!sprite && sprite.error().code != forge::core::ErrorCode::NotFound)
+                return return_ecs_error(sprite.error());
+            samples[i] = {pose.value(), sprite ? sprite.value() : nullptr};
+            if (samples[i].sprite && samples[i].sprite->asset_path.size() > FORGE_SNAPSHOT2D_PATH_CAPACITY) {
+                set_thread_error("Forge_GetSnapshot2D: invalid Sprite2D length.");
+                return FORGE_INTERNAL_ERROR;
+            }
+        }
+        for (std::uint32_t i = 0; i < count; ++i) {
+            const auto& pose = *samples[i].transform;
+            auto& record = output[i];
+            record.transform = {static_cast<std::uint32_t>(sizeof(ForgeTransform2D)),
+                pose.position_x, pose.position_y, pose.rotation_degrees, pose.scale_x, pose.scale_y};
+            record.reserved = 0;
+            record.path_length = 0;
+            if (const auto* sprite = samples[i].sprite) {
+                const auto& path = sprite->asset_path;
+                record.path_length = static_cast<std::uint32_t>(path.size());
+                std::memcpy(record.path_utf8, path.data(), path.size());
+            }
+        }
+        return FORGE_OK;
+    } catch (const std::bad_alloc&) {
+        set_thread_error("Forge_GetSnapshot2D: memory exhausted.");
+        return FORGE_OUT_OF_MEMORY;
+    } catch (...) {
+        set_thread_error("Forge_GetSnapshot2D: unexpected error.");
+        return FORGE_INTERNAL_ERROR;
+    }
 }
 
 namespace {

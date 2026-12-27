@@ -33,7 +33,8 @@
           "font_size": 18,
           "color": "#A6E5FF",
           "binding": {
-            "source": 1
+            "source": 4,
+            "session_key": "Экспедиция.Кристаллы"
           }
         },
         {
@@ -238,7 +239,7 @@
         },
         {
           "type_id": "forge.collider2d.box",
-          "schema_version": 11,
+          "schema_version": 4,
           "data": {
             "width": 40,
             "height": 44,
@@ -246,7 +247,7 @@
             "offset_y": 0,
             "layer": 1,
             "collides_with": 255,
-            "action": 1
+            "is_trigger": true
           }
         }
       ]
@@ -277,7 +278,7 @@
         },
         {
           "type_id": "forge.collider2d.box",
-          "schema_version": 11,
+          "schema_version": 4,
           "data": {
             "width": 40,
             "height": 44,
@@ -285,7 +286,7 @@
             "offset_y": 0,
             "layer": 1,
             "collides_with": 255,
-            "action": 1
+            "is_trigger": true
           }
         }
       ]
@@ -316,7 +317,7 @@
         },
         {
           "type_id": "forge.collider2d.box",
-          "schema_version": 11,
+          "schema_version": 4,
           "data": {
             "width": 40,
             "height": 44,
@@ -324,7 +325,7 @@
             "offset_y": 0,
             "layer": 1,
             "collides_with": 255,
-            "action": 3
+            "is_trigger": true
           }
         }
       ]

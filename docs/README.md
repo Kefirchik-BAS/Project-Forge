@@ -4,6 +4,8 @@
 
 [Инспектор, механики и скрипты](Modules/Editor-Workspace-Help.md)
 
+[Критерии готовности первой 2D-версии](Development/2D-Release-Readiness.md) · [Каталог шаблонов стартового экрана](UX/Project-Template-Catalog.md)
+
 ## Текущий статус
 
 | Документ | Статус | Назначение |

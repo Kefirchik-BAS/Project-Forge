@@ -6416,6 +6416,7 @@ public partial class MainWindow
         MoveHistory(false);
         await VerifySessionKeyCatalogAsync(project,scene,new SceneGraphSource(graph.Document,graph.Bytes));
         await VerifySessionDebuggerAsync(project,scene,graph.Document);
+        await VerifyCSharpExchangeDebuggerAsync(project,scene,graph.Compiled);
         await VerifyDirectSessionAuthoringAsync(project,scene,new SceneGraphSource(graph.Document,graph.Bytes));
         await VerifyGraphSignalAuthoringAsync(project,scene,new SceneGraphSource(graph.Document,graph.Bytes));
         await VerifyBehaviourEventAuthoringAsync(project,scene,new SceneGraphSource(graph.Document,graph.Bytes));
@@ -6501,6 +6502,91 @@ public partial class MainWindow
         if(!saved.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath))||!source.SequenceEqual(File.ReadAllBytes(sourcePath))||
             afterGraph is null||!afterGraph.Bytes.SequenceEqual(sourceGraph))
             throw new Exception("Session lab runtime modified authored data");
+    }
+
+    /// <summary>Observe real typed command/event phases, detached bounded rows, filter, freeze, clear and C# only delivery.</summary>
+    private async Task VerifyCSharpExchangeDebuggerAsync(ForgeProjectManifest project,ForgeSceneManifest scene,CompiledGraph graph)
+    {
+        var directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        var hud=SceneHud.Read(scene);
+        using var world=EngineRuntimeService.StartScene(directory,scene.Entities,null,1,SceneMovementKeys.Default,graph:graph,hud:hud);
+        world.SetPaused(true);
+        var preview=new RuntimePreviewWindow(directory,world,SceneCamera.Read(scene));
+        preview.SetPlaybackState(true);preview.Show(this);
+        try
+        {
+            await Task.Delay(100);
+            T Find<T>(string name) where T:Control=>preview.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+            var open=preview.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==EditorLocalization.Get("GraphDebugShow"));
+            open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
+            var record=Find<CheckBox>("GraphCSharpExchangeRecord");
+            var filter=Find<TextBox>("GraphCSharpExchangeSearch");
+            var report=Find<TextBlock>("GraphCSharpExchangeReport");
+            var clear=Find<Button>("GraphCSharpExchangeClear");
+            if(world.CSharpExchangeEnabled||world.InspectCSharpExchange().Length!=0||record.IsChecked==true)throw new Exception("Exchange captures without opt-in");
+            world.Step();world.Step();
+            record.IsChecked=true;world.SetPreviewFocus(true);
+            var speed=hud.Buttons.Single(b=>b.Text==EditorLocalization.Get("SessionLabCounterclockwise")).Id;
+            var reset=hud.Buttons.Single(b=>b.Text==EditorLocalization.Get("SessionLabResetAngle")).Id;
+            if(!world.QueueHudClick(speed))throw new Exception("Exchange command queue");
+            world.Step();preview.Render(world.CaptureSnapshot());
+            var rows=world.InspectCSharpExchange();
+            var source=scene.Entities.Single().Id;
+            if(rows.Length!=2||rows[0].Entity!=source||rows[0].Endpoint!=GraphNodeTypes.RotationSetSpeedSignal||
+                rows[0].Phase!=CSharpExchangePhase.Accepted||rows[0].Value!=-90||
+                rows[1].Endpoint!=GraphNodeTypes.RotationSpeedChangedEvent||rows[1].Phase!=CSharpExchangePhase.Queued||
+                rows[1].Tick!=rows[0].Tick||rows[1].Value!=-90)
+                throw new Exception("Exchange exact source/payload/phase");
+            world.Step();preview.Render(world.CaptureSnapshot());
+            rows=world.InspectCSharpExchange();
+            if(rows.Length!=3||rows[2].Phase!=CSharpExchangePhase.Delivered||rows[2].Tick!=rows[1].Tick+1)
+                throw new Exception("Exchange delivery tick");
+            filter.Text="SPEED_CHANGED";await Task.Delay(80);
+            if(report.Text?.Contains("rotation.speed_changed = -90")!=true||report.Text?.Contains("rotation.set_speed")!=false)
+                throw new Exception("Exchange filter failed");
+            world.SetPreviewFocus(true);
+            filter.RaiseEvent(new KeyEventArgs {RoutedEvent=KeyDownEvent,Key=Key.D4});filter.RaiseEvent(new KeyEventArgs {RoutedEvent=KeyUpEvent,Key=Key.D4});
+            world.Step();
+            if(world.InspectCSharpExchange().Length!=3)throw new Exception("Exchange search triggered gameplay key");
+            filter.Text=source.ToString("D");await Task.Delay(80);
+            if(report.Text?.Contains("rotation.set_speed")!=true)throw new Exception("Exchange UUID filter");
+            var snapshot=world.InspectCSharpExchange();
+            for(int i=0;i<24;i++)
+            {
+                if(!world.QueueHudClick(reset))throw new Exception("Exchange reset queue");
+                world.Step();world.Step();
+            }
+            rows=world.InspectCSharpExchange();
+            if(rows.Length!=EngineRuntimeService.MaxCSharpExchange||world.CSharpExchangeDropped!=11||
+                snapshot.Length!=3||snapshot[0].Phase!=CSharpExchangePhase.Accepted||
+                rows.Zip(rows.Skip(1)).Any(p=>p.First.Sequence>=p.Second.Sequence))
+                throw new Exception("Exchange observation ring bounds/identity");
+            record.IsChecked=false;
+            long revision=world.CSharpExchangeRevision;
+            world.QueueHudClick(reset);world.Step();world.Step();
+            if(world.CSharpExchangeRevision!=revision||!world.InspectCSharpExchange().SequenceEqual(rows))throw new Exception("Exchange freeze changed history");
+            clear.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(world.InspectCSharpExchange().Length!=0||world.CSharpExchangeDropped!=0||clear.IsEnabled)
+                throw new Exception("Exchange clear failed");
+        }
+        finally{preview.Close();}
+        // The native ABI permits exactly one engine session in this process.
+        world.Dispose();
+        using(var noGraph=EngineRuntimeService.StartScene(directory,scene.Entities,null,1,SceneMovementKeys.Default))
+        {
+            noGraph.SetPaused(true);noGraph.SetCSharpExchangeEnabled(true);noGraph.Step();
+            if(noGraph.InspectCSharpExchange().Single() is not {Phase:CSharpExchangePhase.Unsubscribed,Endpoint:GraphNodeTypes.RotationSpeedChangedEvent,Value:0})
+                throw new Exception("C# event without subscriber was misreported");
+        }
+        var game=RuntimePreviewWindow.OpenGame(project.ProjectFilePath,Path.Combine(directory,"ExchangeTestSaves"));
+        try
+        {
+            // Game mode never presents recording controls.
+            game.Show(this);await Task.Delay(80);
+            if(game.GetVisualDescendants().OfType<CheckBox>().Any(c=>c.Name=="GraphCSharpExchangeRecord"&&c.IsEffectivelyVisible))
+                throw new Exception("Game exposed debugger recording");
+        }
+        finally{game.Close();}
     }
 
     /// <summary>Check a C#-only live world without graph dispatch, including unset keys, filter, throttled updates and manual steps.</summary>
@@ -12511,6 +12597,7 @@ public partial class MainWindow
         await VerifyGraphEventHistoryAsync(root);
         await VerifyGraphBreakpointAsync(root);
         await VerifyAdventureAsync();
+        await VerifyAdventureCampaignAsync(root);
         await VerifyTemplateCopiesAsync(root);
         await VerifyCameraExampleAsync(root);
         await VerifyMechanicCatalogAsync(root);
@@ -16534,10 +16621,20 @@ public partial class MainWindow
                     !ReferenceEquals(depth.DrawOrder(sorted), sorted)) throw new Exception("Depth sort stable order/fast path");
             }
             // Measure actual allocated managed bytes after warmup; no timing-sensitive CI threshold.
-            var crowd = Enumerable.Range(0, 128).Select(index => ForgeSceneSprite2D.Write(
-                new ForgeSceneEntity { Id = Guid.NewGuid(), Name = $"Static {index}" }, asset)).ToArray();
+            // 257 crosses two complete native batches plus a one-row tail; paths alternate in every chunk.
+            var crowd = Enumerable.Range(0, 257).Select(index =>
+            {
+                var item = ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = $"Static {index}" },
+                    ForgeTransform2D.Default with { PositionX = index, PositionY = -index });
+                return index % 2 == 0 ? ForgeSceneSprite2D.Write(item, asset) : item;
+            }).ToArray();
             using var batch = EngineRuntimeService.StartScene(directory, crowd, null, 100, "WASD");
             var original = batch.CaptureSnapshot();
+            if (original.Count != crowd.Length || !original.Select(e => e.Id).SequenceEqual(crowd.Select(e => e.Id)) ||
+                original.Where((row,index) => row.Transform.PositionX != index || row.Transform.PositionY != -index ||
+                    row.SpriteAssetPath != (index % 2 == 0 ? asset : null)).Any() ||
+                System.Runtime.InteropServices.Marshal.SizeOf<ForgeAbiSnapshot2D>() != 568)
+                throw new Exception("Batch boundaries, native path absence, transform order or interop layout");
             for (int i = 0; i < 20; i++) _ = batch.CaptureSnapshot();
             long before = GC.GetAllocatedBytesForCurrentThread();
             IReadOnlyList<RuntimeEntitySnapshot>? latest = null;
@@ -16545,7 +16642,7 @@ public partial class MainWindow
             long perFrame = (GC.GetAllocatedBytesForCurrentThread() - before) / 100;
             if (!ReferenceEquals(original, latest) || !ReferenceEquals(batch.DrawOrder(original), original))
                 throw new Exception("Static batch allocated a new frame or sorted an already ordered frame");
-            Console.WriteLine($"ECS snapshot cache: 128 static entities, {perFrame} managed bytes per capture; UTF-8/region/pose/old frame/world isolation PASS");
+            Console.WriteLine($"ECS snapshot cache: 257 mixed entities, {perFrame} managed bytes per capture; UTF-8/region/pose/old frame/world isolation PASS");
         }
         finally { File.Delete(nextFile); }
     }
@@ -16806,6 +16903,7 @@ public partial class MainWindow
                 return;
             }
             CaptureEditorView("home");
+            await VerifyProjectTemplateCatalogAsync();
             await VerifyInspectorTransformToolsAsync(root);
             await VerifyGroupTransformAsync(root);
             await VerifyGroupPivotAsync(root);

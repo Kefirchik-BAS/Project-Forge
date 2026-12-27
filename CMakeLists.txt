@@ -69,6 +69,7 @@ endif()
 option(FORGE_BUILD_BENCHMARKS "Build standalone Project Forge performance benchmarks" OFF)
 if(FORGE_BUILD_BENCHMARKS)
     add_subdirectory(benchmarks/native/ecs)
+    add_subdirectory(benchmarks/native/snapshot2d)
 endif()
 
 if(BUILD_TESTING)
