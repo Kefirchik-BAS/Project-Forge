@@ -97,6 +97,13 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
                 return (camera.Zoom * 100, camera.Profile.HalfLife, true);
             if (Kind == "light" && SceneLighting2D.Read(entity) is { } light && MatchesLight(light))
                 return (light.Radius, light.Intensity, true);
+            if (Kind == "physics" && SceneBox2D.Read(entity) is { } physics && PhysicsPresetFor(physics) == Id)
+                return Id switch
+                {
+                    "MovingPlatformX" => (physics.TravelX, physics.TravelSeconds, true),
+                    "MovingPlatformY" => (physics.TravelY, physics.TravelSeconds, true),
+                    _ => (physics.Width, physics.Height, true)
+                };
             if (Kind == "trigger" && SceneBox2D.Read(entity) is { IsTrigger: true } box && box.TriggerAction == (int)Value)
                 return (Primary is not null ? box.TriggerAmount : Value, 0, true);
             if (DecorMode is { } mode && SceneDecorBehaviour.Read(entity) is { } decor && decor.Mode == mode)
@@ -155,8 +162,8 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
         }
         if (Kind == "physics")
         {
-            // These are additive presets: never replace an existing collider, mask, portal, joint or body settings.
-            if (box is not null) return "PresetColliderExists";
+            // Only the same rectangular physical kind is editable; never reinterpret masks, triggers or diagonal routes.
+            if (box is { } physical && PhysicsPresetFor(physical) != Id) return "PresetColliderExists";
             if (player.Id == entity.Id) return "PresetPhysicsPlayer";
             if (SceneDecorBehaviour.Read(entity) is not null) return "PresetPhysicsDecor";
             if (Id == "OneWayPlatform" && ForgeSceneTransform2D.Read(entity).RotationDegrees % 360 != 0)
@@ -202,11 +209,34 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
         return null;
     }
 
-    /// <summary>Builds a new collider from validated parameters; all other scene components remain untouched.</summary>
-    internal SceneBox2D CreateCollider(double value, double extra)
+    /// <summary>Recognize a compatible rectangular collider by authored shape and motion, never by preset provenance.</summary>
+    internal static string? PhysicsPresetFor(SceneBox2D box)
+    {
+        if (box.Mask is not null || box.IsTrigger || box.Platformer || box.TargetScene.HasValue) return null;
+        if (box.Dynamic) return "DynamicBody";
+        if (box.OneWay) return "OneWayPlatform";
+        if (!box.Moving) return "SolidCollider";
+        if (box.TravelY == 0) return "MovingPlatformX";
+        if (box.TravelX == 0) return "MovingPlatformY";
+        return null;
+    }
+
+    /// <summary>Builds a new collider or tunes a matching rectangle without replacing other authored settings.</summary>
+    internal SceneBox2D CreateCollider(double value, double extra, SceneBox2D? existing = null)
     {
         if (Kind != "physics" || Primary?.Accepts(value) != true || Secondary?.Accepts(extra) != true)
             throw new ArgumentOutOfRangeException(nameof(value));
+        if (existing is { } box)
+        {
+            if (PhysicsPresetFor(box) != Id) throw new InvalidOperationException(EditorLocalization.Get("PresetColliderExists"));
+            return Id switch
+            {
+                "MovingPlatformX" when SceneBox2D.ValidRoute(value, 0, extra) => box with { TravelX = value, TravelSeconds = extra },
+                "MovingPlatformY" when SceneBox2D.ValidRoute(0, value, extra) => box with { TravelY = value, TravelSeconds = extra },
+                "SolidCollider" or "DynamicBody" or "OneWayPlatform" => box with { Width = value, Height = extra },
+                _ => throw new ArgumentOutOfRangeException(nameof(value))
+            };
+        }
         return Id switch
         {
             "SolidCollider" => new(value, extra),

@@ -39,9 +39,9 @@ internal static class MechanicOverview
             }
             if (box.Platformer) details.Add(F("PresetOverviewJump", Number(box.JumpSpeed)));
             if (box.Moving) details.Add(F("PresetOverviewTravel", Number(box.TravelX), Number(box.TravelY), Number(box.TravelSeconds)));
-            // Only health zones expose numerical edits in their matching trigger presets.
+            // Health zones and compatible rectangular physics expose numerical edits in their matching presets.
             Add(title, string.Join(" · ", details), box.IsTrigger ? box.TriggerAction switch
-            { 4 => "Damage", 5 => "Heal", _ => null } : null);
+            { 4 => "Damage", 5 => "Heal", _ => null } : player.Id == entity.Id ? null : MechanicPreset.PhysicsPresetFor(box));
         }
         if (SceneDecorBehaviour.Read(entity) is { } decor)
         {

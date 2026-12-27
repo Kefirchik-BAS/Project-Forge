@@ -9829,8 +9829,19 @@ public partial class MainWindow
         var trigger = SceneBox2D.Write(Entity("Зона с маской", 1200, 100), new SceneBox2D(60, 30, new string('1', 1024),
             Layer: 3, CollidesWith: 7, IsTrigger: true, TriggerAction: 5, TriggerAmount: 33));
         var decoration = new SceneDecorBehaviour("rotate", 30, 0).Write(Entity("Декор", 1400, 100));
+        var masked = SceneBox2D.Write(Entity("Сложная форма", 1600, 100), new SceneBox2D(60, 30, new string('1', 1024)));
+        var diagonal = SceneBox2D.Write(Entity("Диагональ", 1800, 100), new SceneBox2D(72, 12, TravelX: 40, TravelY: -30));
+        var customBody = SceneBox2D.Write(Entity("Настроенное тело", 2000, 100, 25), new SceneBox2D(36, 27,
+            OffsetX: 4, OffsetY: -6, Layer: 3, CollidesWith: 15, Dynamic: true, Density: 2, Friction: .7,
+            Bounce: .25, Gravity: .5, FixedRotation: true, LinearDamping: 2, AngularDamping: 3, InitialVelocityX: 7));
+        var customPlatform = SceneBox2D.Write(Entity("Настроенная платформа", 2200, 100), new SceneBox2D(81, 15,
+            OffsetX: -3, OffsetY: 7, Layer: 2, CollidesWith: 3, TravelX: -90, TravelSeconds: 3));
+        var customStatic = SceneBox2D.Write(Entity("Настроенное препятствие", 2400, 100), new SceneBox2D(68, 34,
+            OffsetX: 5, OffsetY: 4, Layer: 5, CollidesWith: 93));
+        var customOneWay = SceneBox2D.Write(Entity("Настроенная односторонняя", 2600, 100), new SceneBox2D(80, 14,
+            OffsetX: 2, Layer: 4, CollidesWith: 11, OneWay: true));
         scene = new ScenePlayer(null, ScenePlayer.DefaultSpeed).Write(scene with
-        { Entities = [platform, floor, body, shelf, rotated, trigger, decoration] });
+        { Entities = [platform, floor, body, shelf, rotated, trigger, decoration, masked, diagonal, customBody, customPlatform, customStatic, customOneWay] });
         await _projectService.SaveSceneAsync(project, scene);
         await ShowProjectAsync(project); RefreshHierarchy(platform.Id); ResetHistory(); RefreshHierarchy(platform.Id);
         T Control<T>(MechanicsWindow window, string name) where T : Control =>
@@ -9853,14 +9864,20 @@ public partial class MainWindow
             }
             throw new Exception("Physics catalog did not open");
         }
-        async Task Apply(Guid entity, string preset, string value, string extra)
+        async Task Apply(Guid entity, string preset, string value, string extra, (string First, string Second)? expectedInitial = null)
         {
             var opened = await Open(entity, preset);
             try
             {
                 var window = opened.Window;
-                Control<TextBox>(window, "MechanicValue").Text = value;
-                Control<TextBox>(window, "MechanicExtra").Text = extra;
+                var first = Control<TextBox>(window, "MechanicValue");
+                var second = Control<TextBox>(window, "MechanicExtra");
+                if (expectedInitial is { } initial && (first.Text != initial.First || second.Text != initial.Second ||
+                    Control<TextBlock>(window, "MechanicOrigin").Text != EditorLocalization.Get("PresetCurrentValues") ||
+                    Control<CheckBox>(window, "MechanicReplacementConfirm").IsVisible))
+                    throw new Exception("Existing physics parameters are not the draft source");
+                first.Text = value;
+                second.Text = extra;
                 await Task.Delay(50);
                 var apply = Control<Button>(window, "MechanicApply");
                 if (!apply.IsEnabled) throw new Exception("Physics preset unexpectedly rejected: " + Control<TextBlock>(window,"MechanicStatus").Text);
@@ -9941,6 +9958,104 @@ public partial class MainWindow
             if (Math.Abs(X() - 400) > .1 || Math.Abs(Y() - 80) > 2)
                 throw new Exception($"Preset physics failed return: platform X={X()}, body Y={Y()}");
         }
+
+        // The same type is tunable; incompatible masks and diagonal motion remain available only in the inspector.
+        await Reject(masked.Id, "SolidCollider", "PresetColliderExists");
+        await Reject(diagonal.Id, "MovingPlatformX", "PresetColliderExists");
+        await Reject(diagonal.Id, "MovingPlatformY", "PresetColliderExists");
+        await Reject(customPlatform.Id, "MovingPlatformY", "PresetColliderExists");
+        await Reject(customBody.Id, "SolidCollider", "PresetColliderExists");
+        foreach (var protectedEntity in new[] { masked, diagonal, trigger })
+        {
+            var row = MechanicOverview.Describe(_currentScene!, protectedEntity).Single();
+            if (protectedEntity.Id != trigger.Id && row.PresetId is not null)
+                throw new Exception("Protected physics is editable from overview");
+        }
+        var originalBody = SceneBox2D.Read(customBody)!.Value;
+        var originalPlatform = SceneBox2D.Read(customPlatform)!.Value;
+        var originalStatic = SceneBox2D.Read(customStatic)!.Value;
+        var originalOneWay = SceneBox2D.Read(customOneWay)!.Value;
+        var noOpScene = _currentScene;
+        await Apply(customBody.Id, "DynamicBody", "36", "27", ("36", "27"));
+        if (!ReferenceEquals(noOpScene, _currentScene)) throw new Exception("Unchanged body produced an edit");
+        await Apply(customBody.Id, "DynamicBody", "45", "33", ("36", "27"));
+        SceneBox2D Shape(Guid id) => SceneBox2D.Read(_currentScene!.Entities.Single(e => e.Id == id))!.Value;
+        if (Shape(customBody.Id) != originalBody with { Width = 45, Height = 33 } ||
+            ForgeSceneTransform2D.Read(_currentScene!.Entities.Single(e => e.Id == customBody.Id)) != ForgeSceneTransform2D.Read(customBody))
+            throw new Exception("Size tuning discarded body parameters or pose");
+        var resized = _currentScene;
+        MoveHistory(false);
+        if (!ReferenceEquals(noOpScene, _currentScene)) throw new Exception("Physics sizing undo");
+        MoveHistory(true);
+        if (!ReferenceEquals(resized, _currentScene)) throw new Exception("Physics sizing redo");
+        await Apply(customStatic.Id, "SolidCollider", "69", "35", ("68", "34"));
+        await Apply(customOneWay.Id, "OneWayPlatform", "85", "16", ("80", "14"));
+        await Apply(rotated.Id, "MovingPlatformY", "-55", "3", ("-40", "2"));
+        if (Shape(customStatic.Id) != originalStatic with { Width = 69, Height = 35 } ||
+            Shape(customOneWay.Id) != originalOneWay with { Width = 85, Height = 16 } ||
+            Shape(rotated.Id) != SceneBox2D.Read(current.Entities.Single(e => e.Id == rotated.Id))!.Value with { TravelY = -55, TravelSeconds = 3 })
+            throw new Exception("Physics preset changed other collider properties");
+
+        // Navigate from the actual overview to an existing platform, validate, restore and apply the new route.
+        var priorRouteScene = _currentScene;
+        var routeEditor = await Open(customPlatform.Id, "SolidCollider");
+        MechanicOverviewWindow? overview = null;
+        try
+        {
+            var window = routeEditor.Window;
+            Control<Button>(window, "MechanicOverview").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            for (int i = 0; i < 150 && overview is null; i++)
+            {
+                await Task.Delay(20);
+                overview = window.OwnedWindows.OfType<MechanicOverviewWindow>().FirstOrDefault(w => w.IsVisible);
+            }
+            if (overview is null) throw new Exception("Physics overview did not open");
+            Button? link = null;
+            for (int i = 0; i < 150 && link is null; i++)
+            {
+                link = overview.GetVisualDescendants().OfType<Button>().SingleOrDefault(b => b.Name == "MechanicOverviewNavigate" && Equals(b.Tag, "MovingPlatformX"));
+                if (link is null) await Task.Delay(20);
+            }
+            if (link?.IsEnabled != true) throw new Exception("Existing route overview not editable");
+            link.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var first = Control<TextBox>(window, "MechanicValue");
+            var second = Control<TextBox>(window, "MechanicExtra");
+            var apply = Control<Button>(window, "MechanicApply");
+            for (int i = 0; i < 150 && (overview.IsVisible || first.Text != "-90" || second.Text != "3"); i++) await Task.Delay(20);
+            if (overview.IsVisible || first.Text != "-90" || second.Text != "3" || !ReferenceEquals(priorRouteScene, _currentScene) || !apply.IsEnabled)
+                throw new Exception("Route overview did not load authored values without applying");
+            first.Text = "0"; await Task.Delay(50);
+            if (apply.IsEnabled) throw new Exception("Existing route accepted empty path");
+            Control<Button>(window, "MechanicRestoreDraft").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(50);
+            if (first.Text != "-90" || second.Text != "3" || !apply.IsEnabled || !ReferenceEquals(priorRouteScene, _currentScene))
+                throw new Exception("Existing route draft restore failed");
+            first.Text = "120"; second.Text = "2"; await Task.Delay(50);
+            if (!apply.IsEnabled || Control<CheckBox>(window, "MechanicReplacementConfirm").IsVisible)
+                throw new Exception("Valid same axis retuning rejected");
+            CaptureTestWindow(window, "mechanics-physics-retune");
+            apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (await Task.WhenAny(routeEditor.Task, Task.Delay(5000)) != routeEditor.Task) throw new Exception("Physics retuning timeout");
+        }
+        finally { if (overview?.IsVisible == true) overview.Close(); if (routeEditor.Window.IsVisible) routeEditor.Window.Close(); await routeEditor.Task; }
+        if (Shape(customPlatform.Id) != originalPlatform with { TravelX = 120, TravelSeconds = 2 } ||
+            Shape(masked.Id) != SceneBox2D.Read(masked)!.Value || Shape(diagonal.Id) != SceneBox2D.Read(diagonal)!.Value)
+            throw new Exception("Route retuning discarded shape or edited a protected object");
+        await _projectService.SaveSceneAsync(project, _currentScene!);
+        var reloaded = await _projectService.LoadMainSceneAsync(project);
+        if (reloaded.Entities.Any(e => SceneBox2D.Read(e) != SceneBox2D.Read(_currentScene!.Entities.Single(x => x.Id == e.Id))))
+            throw new Exception("Retuned physics save/load mismatch");
+        if (Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D") == "1")
+        {
+            using var world = new EngineRuntimeService(Path.GetDirectoryName(project.ProjectFilePath)!,
+                reloaded.Entities.Where(e => e.Id == customPlatform.Id));
+            world.SetPaused(true);
+            double X() => world.CaptureSnapshot().Single(e => e.Id == customPlatform.Id).Transform.PositionX;
+            for (int i = 0; i < 120; i++) world.Step();
+            if (Math.Abs(X() - 2320) > .1) throw new Exception("Retuned route endpoint mismatch");
+            for (int i = 0; i < 120; i++) world.Step();
+            if (Math.Abs(X() - 2200) > .1) throw new Exception("Retuned route return mismatch");
+        }
+
     }
 
     /// <summary>Exercises discoverable camera/light presets with real modal validation, authoring history and runtime.</summary>
