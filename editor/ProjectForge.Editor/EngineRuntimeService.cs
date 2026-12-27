@@ -252,6 +252,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
             "Forge_UpdateWorld");
         AdvanceWorld3D(frameDeltaSeconds, result.StepsExecuted);
         _platformTick += result.StepsExecuted;
+        AdvanceBehaviourEvents(result.StepsExecuted);
         AdvanceGraphInput(result.StepsExecuted);
         var moving = !GameEnded && PendingScene is null && MovePreviewObject(result.StepsExecuted);
         AdvanceSpriteAnimations(result.StepsExecuted, moving);
@@ -614,6 +615,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
         ThrowIfFailed(ForgeNative.StepWorld(_engine, _world), "Forge_StepWorld");
         StepWorld3D();
         _platformTick++;
+        AdvanceBehaviourEvents(1);
         AdvanceGraphInput(1);
         var moving = !GameEnded && PendingScene is null && MovePreviewObject(1);
         AdvanceSpriteAnimations(1, moving);

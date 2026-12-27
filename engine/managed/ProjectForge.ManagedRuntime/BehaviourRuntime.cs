@@ -27,6 +27,13 @@ public interface IEntityCatalog
     IReadOnlyList<EntityId> SnapshotIds();
 }
 
+/// <summary>Accepts committed callback events from the exact authored binding.</summary>
+public interface IWorldGraphIntEventHost
+{
+    /// <summary>Publish only after a callback succeeded; this adapter queues and never calls back into runtime.</summary>
+    void QueueGraphIntEvent(Guid binding,EntityId source,string name,int value);
+}
+
 /// <summary>Optional host adapter to the same committed play-session integers used by visual logic.</summary>
 public interface IWorldSessionIntHost
 {
@@ -633,6 +640,8 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
     private readonly IEntityLifetime _world;
     private readonly int _ownerThread = Environment.CurrentManagedThreadId;
     private readonly List<Entry> _entries = [];
+    private Entry? _emittingEntry;
+    private List<(string Name,int Value)>? _callbackEvents;
     private readonly Queue<BehaviourDiagnostic> _diagnostics = new();
     private bool _dispatching, _disposed;
     private long _revision;
@@ -691,6 +700,17 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
         _world is IEntityComponentWriter writer && writer.TryWrite(id, generation, in value);
 
     /// <summary>Validates the snapshot and every generation before publishing any destination elements.</summary>
+    /// <summary>Permit only the exact active callback on the simulation thread; buffer until its success.</summary>
+    bool IEntityLease.TryEmitGraphIntEvent(GameBehaviour behaviour,string name,int value)
+    {
+        if(Environment.CurrentManagedThreadId!=_ownerThread||_disposed||_emittingEntry is not { } entry||
+            !ReferenceEquals(entry.Behaviour,behaviour)||!entry.Enabled||entry.Faulted||!behaviour.Entity.IsValid||
+            _world is not IWorldGraphIntEventHost||name is not {Length:>0 and <=48}||
+            name.Any(c=>!char.IsLetterOrDigit(c)&&c is not ('_' or '-' or '.')))return false;
+        if((_callbackEvents?.Count??0)>=16)return false;
+        (_callbackEvents??=new(16)).Add((name,value));return true;
+    }
+
     bool IEntityLease.TryReadSolidContacts(EntityId id, uint generation, Span<Entity> destination, out int requiredCount) =>
         TryCopyNeighborSnapshot(id, generation, false, destination, out requiredCount);
 
@@ -940,7 +960,14 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
     private bool Invoke(Entry entry, string callback, Action action)
     {
         _dispatching = true;
-        try { action(); return true; }
+        _emittingEntry=callback is "OnStart" or "OnUpdate" or "OnFixedUpdate" or "OnGraphIntSignal"?entry:null;
+        try
+        {
+            action();
+            if(_callbackEvents is { Count:>0 } events&&_world is IWorldGraphIntEventHost host)
+                foreach(var e in events)host.QueueGraphIntEvent(entry.Id,entry.Behaviour.Entity.Id,e.Name,e.Value);
+            return true;
+        }
         catch (Exception error)
         {
             entry.Faulted = true;
@@ -956,7 +983,7 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
                 Bound(message, 2048), Bound(stack, 8192)));
             return false;
         }
-        finally { _dispatching = false; }
+        finally { _callbackEvents?.Clear();_emittingEntry=null;_dispatching = false; }
     }
 
     /// <summary>Caps diagnostic text without retaining arbitrarily large exception strings.</summary>

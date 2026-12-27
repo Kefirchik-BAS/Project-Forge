@@ -2096,6 +2096,24 @@ internal static class VisualLogicSmoke
         Reject(()=>signalGraph.Instantiate(maxSteps:2).Start(),"GRAPH_BUDGET");
         Reject(()=>GraphCompiler.Compile(DirectChain(directSignal),behaviourSignals:new HashSet<Guid>()),"GRAPH_REFERENCE");
         Reject(()=>GraphCompiler.Compile(DirectChain(Signal("System.Reflection",0))),"GRAPH_TYPE");
+        var callbackNode=Node(GraphNodeTypes.BehaviourIntEvent,("entity_id",signalTarget),
+            ("signal",GraphNodeTypes.RotationAngleSetEvent),("variable_id",variable));
+        GraphDocument CallbackGraph(params GraphNode[] body)
+        {
+            var chain=new[]{callbackNode}.Concat(body).Append(end).ToArray();
+            return graph with {GraphId=Guid.NewGuid(),Nodes=chain,Events=[Entry(callbackNode)],
+                Connections=chain.Zip(chain.Skip(1),(from,to)=>Connect(from,"out",to)).ToArray()};
+        }
+        var callbackGraph=GraphCompiler.Compile(CallbackGraph(variableSignal),behaviourSignals:new HashSet<Guid>{signalTarget});
+        var callbackInstance=callbackGraph.Instantiate();
+        if(callbackInstance.BehaviourEvent(signalTarget,GraphNodeTypes.RotationAngleSetEvent,-135,8).Commands.Single().Value!=-135||
+            callbackInstance.InspectVariables().Single(v=>v.Id==variable).Value!=-135||
+            callbackInstance.BehaviourEvent(Guid.NewGuid(),GraphNodeTypes.RotationAngleSetEvent,7,8).Trace.Length!=0)
+            throw new Exception("C# graph event payload or source isolation");
+        Reject(()=>callbackInstance.BehaviourEvent(signalTarget,GraphNodeTypes.RotationAngleSetEvent,123,1),"GRAPH_BUDGET");
+        if(callbackInstance.InspectVariables().Single(v=>v.Id==variable).Value!=-135)throw new Exception("C# payload escaped failed event transaction");
+        Reject(()=>GraphCompiler.Compile(CallbackGraph(),behaviourSignals:new HashSet<Guid>()),"GRAPH_REFERENCE");
+
 
 
     }

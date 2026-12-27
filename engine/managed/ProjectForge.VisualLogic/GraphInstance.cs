@@ -446,6 +446,17 @@ public sealed class GraphInstance
     /// <summary>Checks whether the authored HUD button has a graph listener.</summary>
     public bool HasUiEvent(Guid id) => _graph.UiClickEntries.ContainsKey(id);
 
+    /// <summary>True for an exact authored event source and allowlisted name.</summary>
+    public bool HasBehaviourEvent(Guid entity,string name)=>name==GraphNodeTypes.RotationAngleSetEvent&&_graph.BehaviourEventEntries.ContainsKey(entity);
+
+    /// <summary>Dispatch a committed C# callback event with its payload inside the graph transaction.</summary>
+    public GraphDispatchResult BehaviourEvent(Guid entity,string name,int value,int remainingBudget,GraphGameSnapshot? game=null)
+    {
+        if(remainingBudget is <0 or >GraphCompiler.MaxNodes)throw new ArgumentOutOfRangeException(nameof(remainingBudget));
+        return HasBehaviourEvent(entity,name)&&_graph.BehaviourEventEntries.TryGetValue(entity,out int index)?
+            Dispatch(index,Math.Min(_maxSteps,remainingBudget),game,value):new(null,[]);
+    }
+
     /// <summary>Dispatches a single user activation, with the shared execution budget.</summary>
     public GraphDispatchResult ClickUi(Guid id, int remainingBudget, GraphGameSnapshot? game = null)
     {
@@ -504,10 +515,11 @@ public sealed class GraphInstance
         .Where(id => _graph.NodeTypes.ContainsKey(id)).Select(id => new GraphTraceNode(id, _graph.NodeTypes[id])).ToArray();
 
     /// <summary>Executes a bounded acyclic chain; state commits only after a successful event.</summary>
-    private GraphDispatchResult Dispatch(int index, int budget, GraphGameSnapshot? game)
+    private GraphDispatchResult Dispatch(int index, int budget, GraphGameSnapshot? game,int? eventPayload=null)
     {
         if (index < 0) return new(null, []);
         var values = (int[])_values.Clone();
+        if(eventPayload is int payload)values[_graph.Instructions[index].Slot]=payload;
         var session = _graph.HasSessionCommands ? _session.Snapshot() : null;
         var trace = new List<Guid>();
         var commands = new List<GraphGameCommand>();

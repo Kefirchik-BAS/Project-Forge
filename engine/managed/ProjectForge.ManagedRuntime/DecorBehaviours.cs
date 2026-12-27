@@ -229,7 +229,9 @@ public sealed class SessionRotateDecoration : GameBehaviour, IGraphIntSignalRece
     {
         if(signal!="rotation.set_angle"||!Entity.TryGet<Transform2D>(out var pose))return false;
         if(!Entity.TrySet(pose with {RotationDegrees=Math.IEEERemainder((double)value,360)})||!Entity.TryGet(out pose))return false;
-        Publish(pose.RotationDegrees);return true;
+        Publish(pose.RotationDegrees);
+        TryEmitGraphIntEvent("rotation.angle_set",(int)Math.Round(Math.IEEERemainder(pose.RotationDegrees,360),MidpointRounding.AwayFromZero));
+        return true;
     }
 
     /// <summary>Use the actual native pose and preserve a bounded Int32 representation; no fabricated result on failure.</summary>

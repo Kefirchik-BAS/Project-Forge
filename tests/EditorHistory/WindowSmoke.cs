@@ -6331,15 +6331,18 @@ public partial class MainWindow
     private static void VerifySessionLabWorld(string directory,ForgeSceneManifest scene,CompiledGraph graph)
     {
         var hud=SceneHud.Read(scene);var speed=hud.Texts.Single(x=>x.Binding?.Source==HudValueSource.SessionInt).Binding!;
-        var angle=hud.Texts.Single(x=>x.Binding?.Source==HudValueSource.GraphInt).Binding!;
+        var angle=hud.Texts.Single(x=>x.Text==EditorLocalization.Get("SessionLabAngle")).Binding!;
+        var ack=hud.Texts.Single(x=>x.Text==EditorLocalization.Get("SessionLabAcknowledged")).Binding!;
         // The graph Start calls C# before binding initialization: the authored 37° pose must become 0° after attach.
         var entities=scene.Entities.Select(e=>ForgeSceneTransform2D.Write(e,ForgeSceneTransform2D.Read(e) with {RotationDegrees=37})).ToArray();
         using var world=EngineRuntimeService.StartScene(directory,entities,null,1,SceneMovementKeys.Default,graph:graph,hud:hud);
         world.SetPaused(true);world.SetPreviewFocus(true);
         double Rotation()=>world.CaptureSnapshot().Single().Transform.RotationDegrees;
-        if(world.BehaviourCount!=1||world.ReadHudValue(speed)!=90||world.SessionState.Read("Demo.Angle")!=0||Rotation()!=0)
+        if(world.BehaviourCount!=1||world.ReadHudValue(speed)!=90||world.SessionState.Read("Demo.Angle")!=0||Rotation()!=0||world.ReadHudValue(ack)!=-999)
             throw new Exception("Session lab start graph or authored C# binding");
-        for(int i=0;i<60;i++)world.Step();
+        world.Step();
+        if(world.ReadHudValue(ack)!=0)throw new Exception("C# event not dispatched on next tick");
+        for(int i=1;i<60;i++)world.Step();
         if(Math.Abs(Rotation()-90)>.05||world.SessionState.Read("Demo.Angle")!=90||
             world.ReadHudValue(angle) is not int observed||Math.Abs(observed-90)>2)
             throw new Exception("Session lab C# feedback to HUD graph");
@@ -6409,7 +6412,23 @@ public partial class MainWindow
         await VerifySessionDebuggerAsync(project,scene,graph.Document);
         await VerifyDirectSessionAuthoringAsync(project,scene,new SceneGraphSource(graph.Document,graph.Bytes));
         await VerifyGraphSignalAuthoringAsync(project,scene,new SceneGraphSource(graph.Document,graph.Bytes));
+        await VerifyBehaviourEventAuthoringAsync(project,scene,new SceneGraphSource(graph.Document,graph.Bytes));
         VerifySessionLabWorld(Path.GetDirectoryName(project.ProjectFilePath)!,scene,graph.Compiled);
+        // An edited callback argument must arrive next tick, not inside the originating visual event.
+        var resetSignal=graph.Document.Nodes.Where(n=>n.NodeTypeId==GraphNodeTypes.SendBehaviourInt).Last();
+        var nonzero=graph.Document with {Nodes=graph.Document.Nodes.Select(n=>n.Id==resetSignal.Id?
+            n with {Properties=new(n.Properties){["value"]=JsonSerializer.SerializeToElement(135)}}:n).ToArray()};
+        var nonzeroCompiled=GraphCompiler.Compile(nonzero,behaviourSignals:ProjectService.GraphBehaviourSignals(scene));
+        using(var signalWorld=EngineRuntimeService.StartScene(Path.GetDirectoryName(project.ProjectFilePath)!,scene.Entities,null,1,SceneMovementKeys.Default,graph:nonzeroCompiled,hud:SceneHud.Read(scene)))
+        {
+            signalWorld.SetPaused(true);signalWorld.SetPreviewFocus(true);signalWorld.Step();
+            var ack=SceneHud.Read(scene).Texts.Single(x=>x.Text==EditorLocalization.Get("SessionLabAcknowledged")).Binding!;
+            if(signalWorld.ReadHudValue(ack)!=0||!signalWorld.SetGraphKey("4",true))throw new Exception("C# event nonzero setup");
+            signalWorld.Step();
+            if(signalWorld.SessionState.Read("Demo.Angle")==0||signalWorld.ReadHudValue(ack)!=0)throw new Exception("C# event reentered origin");
+            signalWorld.SetGraphKey("4",false);signalWorld.Step();
+            if(signalWorld.ReadHudValue(ack)!=135)throw new Exception("C# event lost exact payload");
+        }
         // Normal F5 on a selected rotor must not turn it into the fallback controlled player.
         StartRuntimeLevel(scene,[scene],null,new() {[scene.SceneId]=graph});
         try
@@ -6468,7 +6487,7 @@ public partial class MainWindow
         var copied=await _projectService.DuplicateSceneAsync(project,Path.GetFileName(scene.SceneFilePath),"CSharp-signal-copy");
         var copiedGraph=await ProjectService.LoadSceneGraphAsync(project,copied)??throw new Exception("Copied C# signal graph missing");
         var copiedId=copied.Entities.Single().Id;
-        if(copiedId==rotor.Id||copiedGraph.Document.Nodes.Where(n=>n.NodeTypeId==GraphNodeTypes.SendBehaviourInt)
+        if(copiedId==rotor.Id||copiedGraph.Document.Nodes.Where(n=>n.NodeTypeId is GraphNodeTypes.SendBehaviourInt or GraphNodeTypes.BehaviourIntEvent)
             .Any(n=>SceneGraphDraft.ReadId(n,"entity_id")!=copiedId))
             throw new Exception("C# signal scene copy did not remap target");
         VerifySessionLabWorld(Path.GetDirectoryName(project.ProjectFilePath)!,copied,copiedGraph.Compiled);
@@ -6535,6 +6554,27 @@ public partial class MainWindow
         finally{preview.Close();}
     }
 
+    /// <summary>Verify event source and payload variable selection plus undo.</summary>
+    private async Task VerifyBehaviourEventAuthoringAsync(ForgeProjectManifest project,ForgeSceneManifest scene,SceneGraphSource source)
+    {
+        var node=source.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.BehaviourIntEvent);
+        var dialog=new GraphEditorWindow(project,scene,source,initialNode:node.Id);
+        var opened=dialog.ShowDialog<bool>(this);
+        try
+        {
+            await Task.Delay(100);
+            T Find<T>(string name) where T:Control=>dialog.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+            Button Action(string key)=>dialog.GetVisualDescendants().OfType<Button>().Single(x=>x.Content?.ToString()==EditorLocalization.Get(key));
+            var picker=Find<ComboBox>("GraphBehaviourEventVariable");int old=picker.SelectedIndex;
+            if(Find<ComboBox>("GraphBehaviourEventSource").Items.Count!=1||picker.Items.Count!=2||old<0)throw new Exception("C# event authoring catalogue");
+            picker.SelectedIndex=1-old;Action("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
+            if(Find<ComboBox>("GraphBehaviourEventVariable").SelectedIndex==old||!Action("GraphUndo").IsEnabled)throw new Exception("C# event variable apply");
+            Action("GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
+            if(Find<ComboBox>("GraphBehaviourEventVariable").SelectedIndex!=old)throw new Exception("C# event undo");
+        }
+        finally{if(dialog.IsVisible)dialog.Close(false);await opened;}
+    }
+
     /// <summary>Verify the C# signal authoring endpoint and exact target protection in the real graph window.</summary>
     private async Task VerifyGraphSignalAuthoringAsync(ForgeProjectManifest project,ForgeSceneManifest scene,SceneGraphSource source)
     {
@@ -6571,7 +6611,7 @@ public partial class MainWindow
         var node=source.Document.Nodes.First(n=>n.NodeTypeId==GraphNodeTypes.CommandSessionInt&&SceneGraphDraft.ReadValue(n,"value")=="90");
         var draft=new SceneGraphDraft(source.Document,[]);
         var compare=draft.AddNode(GraphNodeTypes.BranchSessionInt,1800,800);
-        var existing=source.Document.Variables.Single();
+        var existing=source.Document.Variables.Single(v=>v.Name=="MeasuredAngle");
         draft.SetProperties(compare,"Demo.Speed",null,0,operandVariable:existing.Id,sessionOperation:"ge");
         if(draft.Find(compare) is not { } branch||SceneGraphDraft.ReadId(branch,"operand_variable_id")!=existing.Id||
             branch.Ports?.Count(p=>p.Direction=="output")!=2)throw new Exception("Direct session branch draft");

@@ -19,6 +19,9 @@ public abstract class GameBehaviour
     /// <summary>Resolves stable entity references inside this behaviour's own runtime world.</summary>
     protected IWorld World => Entity.GetWorld();
 
+    /// <summary>Queue one Int32 event from this active callback; only successful callbacks publish, never reentrantly.</summary>
+    protected bool TryEmitGraphIntEvent(string name,int value) => Entity.TryEmitGraphIntEvent(this,name,value);
+
     /// <summary>Runs once after binding, before enable or simulation.</summary>
     protected virtual void OnCreate() { }
 
