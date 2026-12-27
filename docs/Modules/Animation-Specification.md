@@ -158,3 +158,5 @@ Library v7 uses the v6 region-aware payload and adds required integer `holds` to
 ### Completion links (v8)
 
 Library v8 adds required nullable `next_clip_id` per clip to the v7 field set. A non-null UUID must reference a different clip in the same library. Links remain dormant for looping clips; removing a target clears all inbound links atomically. Nonlooping completion occurs only when the full fixed-phase duration elapses. The next clip begins at its initial frame on that tick; catch-up is split into fixed slices when completion links are present. Movement-edge selection retains its priority; graph commands run in their existing tick order. Chains and cycles of finite one-shot clips advance at most once per entity per tick. No blending or condition-based state machine is implied.
+
+The Visual Logic completion event observes the same full-duration edge, not the pose or renderer. A graph may override the automatic link after switching; one event per entity-local clip and completion, before timers, including catch-up and fixed-step preview. See Visual Logic Specification.
