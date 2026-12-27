@@ -1,7 +1,7 @@
 namespace ProjectForge.Editor;
 
 /// <summary>Independent tile editing tools; brush remains a sampled freehand path.</summary>
-internal enum TileMapPaintMode { Brush, Line, Outline, Rectangle, Flood, Copy, Stamp, Route }
+internal enum TileMapPaintMode { Brush, Line, Outline, Rectangle, Flood, Copy, Stamp, Route, AutoTerrain }
 
 /// <summary>One pointer gesture over a fixed page; all shapes are bounded and committed atomically.</summary>
 internal sealed class TileMapPaintStroke(TileMapPaintMode mode,(int X,int Y) origin,TileMapDraft draft,int layer)
@@ -19,7 +19,7 @@ internal sealed class TileMapPaintStroke(TileMapPaintMode mode,(int X,int Y) ori
         bool first=_start is null;
         _start??=end;
         var start=_start.Value;
-        if(mode==TileMapPaintMode.Brush)
+        if(mode is TileMapPaintMode.Brush or TileMapPaintMode.AutoTerrain)
         {
             _brush.Extend(end);Cells=_brush.Cells;return;
         }
@@ -53,7 +53,7 @@ internal sealed class TileMapPaintStroke(TileMapPaintMode mode,(int X,int Y) ori
         while(waiting.TryDequeue(out var cell))
         {
             var tile=draft.ValueAt(cell,layer);
-            if(tile?.AssetPath!=match?.AssetPath||tile?.Solid!=match?.Solid||tile?.Region!=match?.Region||tile?.Orientation!=match?.Orientation) continue;
+            if(tile?.AssetPath!=match?.AssetPath||tile?.Solid!=match?.Solid||tile?.Region!=match?.Region||tile?.Orientation!=match?.Orientation||tile?.AutoTerrain!=match?.AutoTerrain) continue;
             result.Add(cell);
             foreach(var next in new[]{(cell.X-1,cell.Y),(cell.X+1,cell.Y),(cell.X,cell.Y-1),(cell.X,cell.Y+1)})
                 if(InPage(next)&&seen.Add(next)) waiting.Enqueue(next);
