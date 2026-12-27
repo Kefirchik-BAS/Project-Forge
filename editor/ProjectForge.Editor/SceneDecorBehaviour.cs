@@ -5,25 +5,27 @@ using ProjectForge.ManagedRuntime;
 namespace ProjectForge.Editor;
 
 /// <summary>Versioned allowlist of built-in decoration behaviours; no paths or external code.</summary>
-internal readonly record struct SceneDecorBehaviour(string Mode, double Rate, double Amplitude)
+internal readonly record struct SceneDecorBehaviour(string Mode, double Rate, double Amplitude, int TargetCellX=0,int TargetCellY=0,int Padding=8,bool RoundTrip=false)
 {
     internal const string TypeId = "forge.decor_behaviour2d";
-    internal bool IsValid => Mode switch
+    internal bool IsValid => (Mode=="tile_route"||TargetCellX==0&&TargetCellY==0&&Padding==8&&!RoundTrip) && (Mode switch
     {
         "rotate" => double.IsFinite(Rate) && Math.Abs(Rate) <= 720 && Amplitude == 0,
         "orbit" => double.IsFinite(Rate) && Math.Abs(Rate) <= 720 && double.IsFinite(Amplitude) && Amplitude is >= 1 and <= 500,
         "patrol" or "chase" => double.IsFinite(Rate) && Rate is >= 1 and <= 1000 && double.IsFinite(Amplitude) && Amplitude is >= 1 and <= 500,
         "input_move" => double.IsFinite(Rate) && Rate is >= 1 and <= 1000 && Amplitude == 0,
+        "tile_route" => double.IsFinite(Rate) && Rate is >=1 and <=1000 && Amplitude==0 &&
+            SceneTileMap.ValidCell(SceneTileMap.MinCellSize,TargetCellX,TargetCellY) && Padding is >=0 and <=16,
         "bob" => double.IsFinite(Rate) && Rate is >= .1 and <= 5 && double.IsFinite(Amplitude) && Amplitude is >= 1 and <= 500,
         _ => false
-    };
+    });
 
     /// <summary>Validates authored or deserialized data before a known behaviour is instantiated.</summary>
     internal static SceneDecorBehaviour? Read(ForgeSceneEntity entity)
     {
         var component = entity.Components.FirstOrDefault(c => c.TypeId == TypeId);
         if (component is null) return null;
-        if (component.SchemaVersion is not (1 or 2 or 3 or 4) || component.Data.Count != 3 ||
+        if (component.SchemaVersion is not (1 or 2 or 3 or 4 or 5) || component.Data.Count != (component.SchemaVersion==5?7:3) ||
             !component.Data.TryGetValue("mode", out var raw) ||
             !component.Data.TryGetValue("rate", out var rate) ||
             !component.Data.TryGetValue("amplitude", out var amplitude))
@@ -35,12 +37,21 @@ internal readonly record struct SceneDecorBehaviour(string Mode, double Rate, do
             _ => null
         };
         var settings = new SceneDecorBehaviour(mode ?? "", Number(rate), Number(amplitude));
+        if(component.SchemaVersion==5)
+        {
+            if(!component.Data.TryGetValue("target_cell_x",out var x)||!component.Data.TryGetValue("target_cell_y",out var y)||
+                !component.Data.TryGetValue("padding_cells",out var padding)||!component.Data.TryGetValue("round_trip",out var repeat)||
+                !TryInteger(x,out int cx)||!TryInteger(y,out int cy)||!TryInteger(padding,out int cells)||!TryBoolean(repeat,out bool roundTrip))
+                throw new InvalidDataException("Invalid tile route behaviour fields.");
+            settings=settings with{TargetCellX=cx,TargetCellY=cy,Padding=cells,RoundTrip=roundTrip};
+        }
+
         if (!settings.IsValid || component.SchemaVersion != settings.Version) throw new InvalidDataException("Invalid decoration behaviour settings.");
         return settings;
     }
 
     /// <summary>Only the newly introduced modes use independent schema versions.</summary>
-    private int Version => Mode switch { "orbit" => 2, "input_move" => 3, "patrol" or "chase" => 4, _ => 1 };
+    private int Version => Mode switch { "orbit" => 2, "input_move" => 3, "patrol" or "chase" => 4, "tile_route" => 5, _ => 1 };
 
     /// <summary>Reads strictly numeric fields from authored data or JSON, never strings.</summary>
     private static double Number(object? raw) => raw switch
@@ -53,12 +64,30 @@ internal readonly record struct SceneDecorBehaviour(string Mode, double Rate, do
         _ => double.NaN
     };
 
+    /// <summary>Only integral numeric values are accepted for signed cell coordinates and padding.</summary>
+    private static bool TryInteger(object? raw,out int value)
+    {double number=Number(raw);value=0;if(!double.IsFinite(number)||number<int.MinValue||number>int.MaxValue||Math.Truncate(number)!=number)return false;value=(int)number;return true;}
+
+    /// <summary>Round-trip mode is a real boolean; strings and numbers are rejected.</summary>
+    private static bool TryBoolean(object? raw,out bool value)
+    {
+        value=false;
+        if(raw is bool flag){value=flag;return true;}
+        if(raw is JsonElement {ValueKind:JsonValueKind.True or JsonValueKind.False} json){value=json.GetBoolean();return true;}
+        return false;
+    }
+
     /// <summary>Copies the component list, preserving undo snapshots and other components.</summary>
     internal ForgeSceneEntity Write(ForgeSceneEntity entity)
     {
         if (!IsValid) throw new ArgumentException("Invalid decoration behaviour.");
         var component = new ForgeSceneComponent { TypeId = TypeId, SchemaVersion = Version,
             Data = new() { ["mode"] = Mode, ["rate"] = Rate, ["amplitude"] = Amplitude } };
+        if(Mode=="tile_route")
+        {
+            component.Data["target_cell_x"]=TargetCellX;component.Data["target_cell_y"]=TargetCellY;
+            component.Data["padding_cells"]=Padding;component.Data["round_trip"]=RoundTrip;
+        }
         return entity with { Components = entity.Components.Where(c => c.TypeId != TypeId).Append(component).ToArray() };
     }
 
@@ -67,8 +96,9 @@ internal readonly record struct SceneDecorBehaviour(string Mode, double Rate, do
         entity with { Components = entity.Components.Where(c => c.TypeId != TypeId).ToArray() };
 
     /// <summary>Creates only an explicitly allowed engine-provided behaviour.</summary>
-    internal GameBehaviour? Create(Guid? center) => Mode switch
+    internal GameBehaviour? Create(Guid? center,int cellSize=32) => Mode switch
     {
+        "tile_route" when IsValid => new TileRouteDecoration(new(TargetCellX,TargetCellY),cellSize,Padding,Rate,RoundTrip),
         "patrol" when IsValid => new PatrolDecoration(Rate, Amplitude),
         "chase" when IsValid => center is Guid player && player != Guid.Empty ? new ChaseDecoration(new EntityId(player), Rate, Amplitude) : null,
         "rotate" when IsValid => new RotateDecoration(Rate),
