@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using ProjectForge.VisualLogic;
+using ProjectForge.GameUI;
 
 namespace ProjectForge.Editor;
 
@@ -15,13 +16,14 @@ internal sealed record InteractionScriptSettings(string Key, int Amount, string 
         Amount is >= 1 and <= 100 && Prefix is not null && Prefix.Length <= 160 && !string.IsNullOrWhiteSpace(Prefix);
 }
 
-internal sealed record TriggerScriptSelection(int Recipe, InteractionScriptSettings? Interaction, CollectibleScriptSettings? Collectible = null, ObjectiveGateSettings? Objective = null);
+internal sealed record TriggerScriptSelection(int Recipe, InteractionScriptSettings? Interaction, CollectibleScriptSettings? Collectible = null, ObjectiveGateSettings? Objective = null, QuestTurnInSettings? Quest = null);
 
 /// <summary>Configure a new visual script in an isolated draft. Closing never edits or saves a scene graph.</summary>
 internal sealed class TriggerScriptPickerWindow : Window
 {
     internal TriggerScriptPickerWindow(bool canCollect = false, IReadOnlyList<string>? counterKeys = null,
-        bool canObjective = false, IReadOnlyList<PortalRepairWindow.Destination>? destinations = null)
+        bool canObjective = false, IReadOnlyList<PortalRepairWindow.Destination>? destinations = null,
+        bool canQuest = false, IReadOnlyList<string>? questKeys = null, IReadOnlyList<HudButton>? questButtons = null)
     {
         Title = EditorLocalization.Get("AttachScript");
         Width = 550; Height = 530; MinWidth = 400; MinHeight = 340;
@@ -34,7 +36,7 @@ internal sealed class TriggerScriptPickerWindow : Window
             Name = "TriggerScriptRecipe", HorizontalAlignment = HorizontalAlignment.Stretch,
             ItemsSource = new[] { EditorLocalization.Get("ScriptCustom"), EditorLocalization.Get("ScriptLoot"),
                 EditorLocalization.Get("ScriptLevel"), EditorLocalization.Get("ScriptInteraction"),
-                EditorLocalization.Get("ScriptCollectible"), EditorLocalization.Get("ScriptObjective") }, SelectedIndex = 0
+                EditorLocalization.Get("ScriptCollectible"), EditorLocalization.Get("ScriptObjective"), EditorLocalization.Get("ScriptQuest") }, SelectedIndex = 0
         };
         body.Children.Add(recipes);
         var options = new StackPanel { Spacing = 6, IsVisible = false };
@@ -91,6 +93,45 @@ internal sealed class TriggerScriptPickerWindow : Window
         objective.Children.Add(destination); objective.Children.Add(goalPreview);
         objective.Children.Add(new TextBlock { Text = EditorLocalization.Get("ScriptObjectiveHelp"), TextWrapping = TextWrapping.Wrap, Opacity = .8 });
         body.Children.Add(objective);
+        var quest = new StackPanel { Spacing = 6, IsVisible = false };
+        var questDefaults = QuestTurnInSettings.Default;
+        var questCounter = new TextBox { Name = "TriggerQuestCounter", Text = questDefaults.CounterKey, MaxLength = GraphSessionState.MaxKeyLength };
+        var questSuggestions = new ComboBox { Name = "TriggerQuestSuggestions", HorizontalAlignment = HorizontalAlignment.Stretch,
+            PlaceholderText = EditorLocalization.Get("ScriptCollectibleSuggestions"), ItemsSource = (counterKeys ?? [])
+                .Where(CollectibleScriptSettings.IsCounterKey).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray() };
+        questSuggestions.IsVisible = questSuggestions.Items.Count != 0;
+        var requiredAmount = new TextBox { Name = "TriggerQuestRequired", Text = questDefaults.Required.ToString(CultureInfo.InvariantCulture), MaxLength = 7 };
+        var completion = new TextBox { Name = "TriggerQuestCompletion", Text = questDefaults.CompletionKey, MaxLength = GraphSessionState.MaxKeyLength };
+        var successText = new TextBox { Name = "TriggerQuestSuccess", Text = questDefaults.SuccessText, MaxLength = 160 };
+        var freeKeys = new[] { new QuestKeyChoice(null,EditorLocalization.Get("GraphConsumableNoKey")) }.Concat(
+            (questKeys??[]).Select(value=>new QuestKeyChoice(value,value))).ToArray();
+        int eIndex=Array.FindIndex(freeKeys,choice=>choice.Key=="E");
+        var questKey = new ComboBox { Name = "TriggerQuestKey", ItemsSource = freeKeys, HorizontalAlignment = HorizontalAlignment.Stretch,
+            SelectedIndex = eIndex>=0?eIndex:freeKeys.Length>1?1:0 };
+        var freeButtons = new[] { new QuestButtonChoice(null,EditorLocalization.Get("GraphConsumableNoButton")) }.Concat(
+            (questButtons??[]).Select(button=>new QuestButtonChoice(button.Id,PortalRepairWindow.Destination.Safe(button.Text)+" · "+button.Id.ToString("D")))).ToArray();
+        var questButton = new ComboBox { Name = "TriggerQuestButton", ItemsSource = freeButtons, HorizontalAlignment = HorizontalAlignment.Stretch,
+            SelectedIndex = freeKeys.Length==1&&freeButtons.Length>1?1:0 };
+        var questOutcome = new ComboBox { Name = "TriggerQuestOutcome", ItemsSource = new[] { EditorLocalization.Get("ScriptQuestStay"),
+            EditorLocalization.Get("ScriptObjectiveWin"),EditorLocalization.Get("ScriptObjectiveTransition") }, SelectedIndex = 0,
+            HorizontalAlignment = HorizontalAlignment.Stretch };
+        var questDestination = new ComboBox { Name = "TriggerQuestDestination", ItemsSource = (destinations??[]).ToArray(), SelectedIndex = -1,
+            PlaceholderText = EditorLocalization.Get("ScriptObjectiveChooseScene"), HorizontalAlignment = HorizontalAlignment.Stretch };
+        var questPreview = new TextBlock { Name = "TriggerQuestPreview", TextWrapping = TextWrapping.Wrap, Opacity = .8 };
+        var numbers = new Grid { ColumnDefinitions = new("3*,2*"), ColumnSpacing = 8 };
+        var counterPanel = new StackPanel { Spacing = 4, Children = { Label("ScriptCollectibleCounter"),questCounter,questSuggestions } };
+        var amountPanel = new StackPanel { Spacing = 4, Children = { Label("ScriptQuestRequired"),requiredAmount } };
+        Grid.SetColumn(amountPanel,1);numbers.Children.Add(counterPanel);numbers.Children.Add(amountPanel);quest.Children.Add(numbers);
+        quest.Children.Add(Label("ScriptQuestCompletion"));quest.Children.Add(completion);
+        var inputs = new Grid { ColumnDefinitions = new("*,*"), ColumnSpacing = 8 };
+        var keyPanel = new StackPanel { Spacing = 4, Children = { Label("GraphConsumableKey"),questKey } };
+        var buttonPanel = new StackPanel { Spacing = 4, Children = { Label("GraphConsumableButton"),questButton } };
+        Grid.SetColumn(buttonPanel,1);inputs.Children.Add(keyPanel);inputs.Children.Add(buttonPanel);quest.Children.Add(inputs);
+        quest.Children.Add(Label("ScriptQuestSuccessText"));quest.Children.Add(successText);
+        quest.Children.Add(Label("ScriptQuestOutcome"));quest.Children.Add(questOutcome);quest.Children.Add(questDestination);
+        quest.Children.Add(questPreview);quest.Children.Add(Label("ScriptQuestHelp"));body.Children.Add(quest);
+        static TextBlock Label(string resource)=>new(){Text=EditorLocalization.Get(resource),TextWrapping=TextWrapping.Wrap};
+
         var status = new TextBlock { Name = "TriggerScriptStatus", Foreground = Brushes.Gold, TextWrapping = TextWrapping.Wrap };
         body.Children.Add(status);
         grid.Children.Add(new ScrollViewer { Content = body });
@@ -101,7 +142,17 @@ internal sealed class TriggerScriptPickerWindow : Window
         TriggerScriptSelection? Read()
         {
             int recipe = recipes.SelectedIndex;
-            if (recipe is < 0 or > 5) return null;
+            if (recipe is < 0 or > 6) return null;
+            if (recipe == 6)
+            {
+                if(!canQuest||!int.TryParse(requiredAmount.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out int units)||
+                    questOutcome.SelectedIndex is <0 or >2)return null;
+                var action=(QuestTurnInAction)questOutcome.SelectedIndex;
+                var target=action==QuestTurnInAction.ChangeScene?(questDestination.SelectedItem as PortalRepairWindow.Destination)?.Id:null;
+                var delivery=new QuestTurnInSettings(questCounter.Text??"",units,completion.Text??"",successText.Text??"",
+                    (questKey.SelectedItem as QuestKeyChoice)?.Key,(questButton.SelectedItem as QuestButtonChoice)?.Id,action,target);
+                return delivery.IsValid?new(recipe,null,Quest:delivery):null;
+            }
             if (recipe == 5)
             {
                 if (!canObjective || !int.TryParse(threshold.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int required)
@@ -129,6 +180,8 @@ internal sealed class TriggerScriptPickerWindow : Window
             options.IsVisible = recipes.SelectedIndex == 3;
             collect.IsVisible = recipes.SelectedIndex == 4;
             objective.IsVisible = recipes.SelectedIndex == 5;
+            quest.IsVisible = recipes.SelectedIndex == 6;
+            questDestination.IsVisible = quest.IsVisible && questOutcome.SelectedIndex == 2;
             destination.IsVisible = objective.IsVisible && outcome.SelectedIndex == 1;
             var result = Read();
             apply.IsEnabled = result is not null;
@@ -139,11 +192,19 @@ internal sealed class TriggerScriptPickerWindow : Window
                     gate.Action == ObjectiveGateAction.Win ? EditorLocalization.Get("ScriptObjectiveWin") :
                     (destination.SelectedItem as PortalRepairWindow.Destination)?.ToString() ?? "",
                     gate.FailurePrefix) : "";
+            questPreview.Text = result?.Quest is { } delivery ? EditorLocalization.Format("ScriptQuestPreview",
+                string.Join(" / ",new[]{delivery.Key,delivery.Button.HasValue?(questButton.SelectedItem as QuestButtonChoice)?.Label:null}.OfType<string>()),
+                delivery.CounterKey,delivery.Required,delivery.CompletionKey,
+                delivery.Action switch { QuestTurnInAction.Stay=>EditorLocalization.Get("ScriptQuestStay"),
+                    QuestTurnInAction.Win=>EditorLocalization.Get("ScriptObjectiveWin"),_=>questDestination.SelectedItem?.ToString()??"" },
+                delivery.SuccessText):"";
             status.Text = apply.IsEnabled ? "" : EditorLocalization.Get(recipes.SelectedIndex switch
             {
                 4 => canCollect ? "ScriptCollectibleInvalid" : "ScriptCollectibleIneligible",
                 5 => !canObjective ? "ScriptObjectiveIneligible" : outcome.SelectedIndex == 1 && destination.SelectedItem is null
                     ? "ScriptObjectiveChooseScene" : "ScriptObjectiveInvalid",
+                6 => !canQuest ? "ScriptQuestUnavailable" : questOutcome.SelectedIndex==2&&questDestination.SelectedItem is null
+                    ? "ScriptObjectiveChooseScene" : "ScriptQuestInvalid",
                 _ => "ScriptInteractionInvalid"
             });
         }
@@ -154,8 +215,16 @@ internal sealed class TriggerScriptPickerWindow : Window
         goalSuggestions.SelectionChanged += (_, _) => { if (goalSuggestions.SelectedItem is string value) goalKey.Text = value; };
         goalKey.TextChanged += (_, _) => Validate(); threshold.TextChanged += (_, _) => Validate(); blockedText.TextChanged += (_, _) => Validate();
         outcome.SelectionChanged += (_, _) => Validate(); destination.SelectionChanged += (_, _) => Validate();
+        questSuggestions.SelectionChanged+=(_,_)=>{if(questSuggestions.SelectedItem is string value)questCounter.Text=value;};
+        questCounter.TextChanged+=(_,_)=>Validate();requiredAmount.TextChanged+=(_,_)=>Validate();completion.TextChanged+=(_,_)=>Validate();successText.TextChanged+=(_,_)=>Validate();
+        questKey.SelectionChanged+=(_,_)=>Validate();questButton.SelectionChanged+=(_,_)=>Validate();
+        questOutcome.SelectionChanged+=(_,_)=>Validate();questDestination.SelectionChanged+=(_,_)=>Validate();
+        recipes.SelectionChanged+=(_,_)=>{if(recipes.SelectedIndex==6&&Height<650)Height=650;};
         cancel.Click += (_, _) => Close();
         apply.Click += (_, _) => { if (Read() is { } result) Close(result); };
         Content = grid; Validate();
     }
+
+    private sealed record QuestKeyChoice(string? Key,string Label){public override string ToString()=>Label;}
+    private sealed record QuestButtonChoice(Guid? Id,string Label){public override string ToString()=>Label;}
 }

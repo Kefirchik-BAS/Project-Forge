@@ -429,7 +429,7 @@ public partial class MainWindow : Window
             SetStatus("Open a project before starting preview.");
             return;
         }
-        if (_runtimeService is not null)
+        if (_runtimeService is not null || _boundPreviewBusy || _bindingBusy)
         {
             SetStatus("The runtime is already active.");
             return;
@@ -446,6 +446,12 @@ public partial class MainWindow : Window
                 var logic = await ProjectService.LoadSceneGraphsAsync(project, levels);
                 return (levels, logic);
             }).GetAwaiter().GetResult();
+            if (SceneCSharpBehaviour.HasBindings(catalog))
+            {
+                if (checkpoint is not null) { SetStatus(EditorLocalization.Get("BoundCheckpointUnsupported")); return; }
+                _ = StartBoundPreviewAsync(project, scene);
+                return;
+            }
             StartRuntimeLevel(scene, catalog, checkpoint, graphs);
             Log($"Started native ECS runtime for project: {_currentProject.Name}");
         }
@@ -460,6 +466,7 @@ public partial class MainWindow : Window
     private void StartRuntimeLevel(ForgeSceneManifest level, ForgeSceneManifest[] catalog, PreviewCheckpoint? checkpoint,
         Dictionary<Guid, SceneGraphAsset>? graphs, ProjectForge.VisualLogic.GraphSessionState? session = null)
     {
+        if (SceneCSharpBehaviour.HasBindings(catalog)) throw new InvalidOperationException(EditorLocalization.Get("BoundCheckpointUnsupported"));
         var directory = Path.GetDirectoryName(_currentProject!.ProjectFilePath)!;
         _runtimeCatalog = catalog;
         _runtimeGraphs = graphs;

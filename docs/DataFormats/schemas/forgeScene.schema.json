@@ -319,6 +319,20 @@
           "type": "object",
           "additionalProperties": true
         }
+      },
+      "if": { "properties": { "type_id": { "const": "forge.csharp_behaviour2d" } } },
+      "then": {
+        "properties": {
+          "schema_version": { "const": 1 },
+          "data": {
+            "type": "object",
+            "required": ["class_name"],
+            "additionalProperties": false,
+            "properties": {
+              "class_name": { "type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[^./\\\\:\\s]+(?:\\.[^./\\\\:\\s]+)*$" }
+            }
+          }
+        }
       }
     },
     "primitives3dV1": {

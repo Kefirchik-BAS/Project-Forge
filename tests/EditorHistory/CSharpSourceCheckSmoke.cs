@@ -188,6 +188,7 @@ public partial class MainWindow
             if (!window.IsVisible) await task;
         }
         await VerifyCSharpBehaviourTrialAsync(root);
+        await VerifyCSharpBoundPreviewAsync(root);
     }
 
     /// <summary>Prove the trial requires explicit approval, executes only in a real subprocess,
@@ -407,4 +408,191 @@ public partial class MainWindow
         finally { activeCancel.Cancel(); await slowTrial; }
         Console.WriteLine("C# explicit trial: consent, actual child/native 60 ticks, graph-to-C# shared state, callback isolation, stale scene, digest rejection, active cancellation PASS");
     }
+    /// <summary>Real authoring, exact saved catalogue, one-use approval, and the same playable window across scene transitions.</summary>
+    private async Task VerifyCSharpBoundPreviewAsync(DirectoryInfo root)
+    {
+        static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static T Find<T>(Window window, string name) where T : Control =>
+            window.GetVisualDescendants().OfType<T>().Single(control => control.Name == name);
+        static async Task Until(Func<bool> done, string reason)
+        {
+            for (int attempt = 0; attempt < 300; attempt++) { if (done()) return; await Task.Delay(50); }
+            throw new Exception(reason);
+        }
+        static IReadOnlyList<Window> Windows() => Avalonia.Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime desktop
+            ? desktop.Windows.ToArray() : throw new InvalidOperationException("Desktop lifetime required.");
+        static T Dialog<T>() where T : Window => Windows().OfType<T>().Single(window => window.IsVisible);
+        static bool Visible<T>() where T : Window => Windows().OfType<T>().Any(window => window.IsVisible);
+
+        EditorLocalization.Apply("ru");
+        var project = await _projectService.CreateAsync(root.FullName, "CSharp Bound");
+        var first = await _projectService.LoadMainSceneAsync(project);
+        var second = await _projectService.CreateSceneAsync(project, "Следующая сцена C#");
+        var firstObject = ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Первый объект" }, new ForgeTransform2D(10,20,0,1,1));
+        var secondObject = SceneCSharpBehaviour.Write(firstObject with { Id = Guid.NewGuid(), Name = "Второй объект" }, new("Game.SecondBound"));
+        first = first with { Entities = [firstObject] };
+        second = second with { Entities = [secondObject] };
+        await _projectService.SaveSceneAsync(project, first);
+        await _projectService.SaveSceneAsync(project, second);
+        var graph = SceneGraphDraft.Create("Bound C# transition", [], [second.SceneId]);
+        var timer = graph.AddNode(ProjectForge.VisualLogic.GraphNodeTypes.Timer, 0, 400);
+        graph.SetProperties(timer, "", null, 24, repeat: false);
+        var travel = graph.AddNode(ProjectForge.VisualLogic.GraphNodeTypes.ChangeScene, 300, 400);
+        graph.SetProperties(travel, "", second.SceneId, 0);
+        graph.Connect(timer, "out", travel);
+        graph.Connect(travel, "out", graph.Document.Nodes.Single(n => n.NodeTypeId == ProjectForge.VisualLogic.GraphNodeTypes.Message).Id);
+        await ProjectService.SaveSceneGraphAsync(project, first, graph.Document, null);
+        string directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+        string source = Path.Combine(directory, "Scripts", "Bound.cs");
+        Directory.CreateDirectory(Path.GetDirectoryName(source)!);
+        string firstMarker = Path.Combine(root.FullName, "bound-first.marker"), secondMarker = Path.Combine(root.FullName, "bound-second.marker");
+        string code = """
+            using ProjectForge.GameSdk;
+            namespace Game;
+            public sealed class FirstBound : GameBehaviour
+            {
+                protected override void OnStart()
+                {
+                    if (!World.TryWriteSessionInt("Bound.Score", 7)) throw new System.Exception("session unavailable");
+                    System.IO.File.WriteAllText(FIRST, System.Environment.ProcessId.ToString());
+                }
+            }
+            public sealed class SecondBound : GameBehaviour
+            {
+                protected override void OnStart()
+                {
+                    if (!World.TryReadSessionInt("Bound.Score", out var score) || score != 7) throw new System.Exception("lost shared session");
+                    System.IO.File.WriteAllText(SECOND, score.ToString());
+                }
+            }
+            """.Replace("FIRST", System.Text.Json.JsonSerializer.Serialize(firstMarker), StringComparison.Ordinal)
+            .Replace("SECOND", System.Text.Json.JsonSerializer.Serialize(secondMarker), StringComparison.Ordinal);
+        File.WriteAllText(source, code);
+        var sources = ProjectService.ReadSavedCSharpSources(project);
+        string sourceDigest = ProjectService.CSharpSourceDigest(sources);
+        if (sourceDigest == ProjectService.CSharpSourceDigest([new("Bound.cs", code + " ")]) ||
+            ProjectService.CSharpSourceDigest([new("A.cs", "a"), new("B.cs", "b")]) != ProjectService.CSharpSourceDigest([new("B.cs", "b"), new("A.cs", "a")]) ||
+            SceneCSharpBehaviour.IsValidName("../Game.Type") || SceneCSharpBehaviour.IsValidName("Game..Type"))
+            throw new Exception("C# binding identity/digest validation failed.");
+        await ShowProjectAsync(project);
+        RefreshHierarchy(firstObject.Id);
+        Click(AttachCSharpScript);
+        await Until(() => Visible<CSharpBindingWindow>(), "C# binding picker did not open.");
+        var picker = Dialog<CSharpBindingWindow>();
+        Find<ComboBox>(picker, "BoundClassPicker").SelectedItem = "Game.FirstBound";
+        if (!Find<Button>(picker, "BoundApply").IsEnabled || File.Exists(firstMarker)) throw new Exception("Binding preparation executed or lost class.");
+        CaptureTestWindow(picker, "csharp-binding-picker");
+        Click(Find<Button>(picker, "BoundApply"));
+        await Until(() => !_bindingBusy, "C# binding did not apply.");
+        if (!HasChanges || SceneCSharpBehaviour.Read(_currentScene!.Entities.Single())?.ClassName != "Game.FirstBound" || File.Exists(firstMarker))
+            throw new Exception("C# class assignment was not undoable authoring.");
+        MoveHistory(false);
+        if (SceneCSharpBehaviour.Read(_currentScene!.Entities.Single()) is not null || HasChanges) throw new Exception("C# binding undo failed.");
+        MoveHistory(true);
+        StartCurrentPreview(null);
+        if (Visible<CSharpBoundConsentWindow>() || !HasChanges || File.Exists(firstMarker)) throw new Exception("Unsaved bindings started a preview.");
+        if (!await SaveCurrentAsync()) throw new Exception("C# binding save failed.");
+        var saved = await _projectService.LoadMainSceneAsync(_currentProject!);
+        if (SceneCSharpBehaviour.Read(saved.Entities.Single())?.ClassName != "Game.FirstBound") throw new Exception("C# binding did not round-trip.");
+        // Exact project-local field is copied with a fresh entity ID and never stores approval.
+        var copied = CopyObjects(saved.Entities).Single();
+        if (copied.Id == firstObject.Id || SceneCSharpBehaviour.Read(copied)?.ClassName != "Game.FirstBound")
+            throw new Exception("C# binding copy lost class identity.");
+        var reviewed = await CSharpBoundProject.LoadAsync(project.ProjectFilePath);
+        if (reviewed.Bindings.Length != 2 || reviewed.Bindings.Any(b => b.EntityId == Guid.Empty)) throw new Exception("Saved catalogue did not include both bindings.");
+        var preflight = await ProjectService.InspectGameExportAsync(root.FullName, _currentProject!, saved, false);
+        if (preflight.CanExport || preflight.Issues.Count(i => i.Code == "EXPORT_CSHARP_BINDINGS") != 2)
+            throw new Exception("Ordinary export silently omitted C# bindings.");
+        bool ordinaryRejected = false;
+        try { var ordinary = RuntimePreviewWindow.OpenGame(project.ProjectFilePath); ordinary.Close(); }
+        catch (InvalidDataException) { ordinaryRejected = true; }
+        if (!ordinaryRejected || File.Exists(firstMarker)) throw new Exception("Ordinary game path opened bound source without consent.");
+
+        var originals = Directory.GetFiles(directory, "*", SearchOption.AllDirectories).ToDictionary(path => path, File.ReadAllBytes);
+        // F5 must always show explicit unchecked approval. Cancel, then independently stale the reviewed sources.
+        StartCurrentPreview(null);
+        await Until(() => Visible<CSharpBoundConsentWindow>(), "Bound F5 did not request consent: " + StatusText.Text);
+        var consent = Dialog<CSharpBoundConsentWindow>();
+        if (Find<Button>(consent, "BoundRun").IsEnabled || File.Exists(firstMarker)) throw new Exception("Bound F5 skipped approval.");
+        CaptureTestWindow(consent, "csharp-bound-consent");
+        Click(Find<Button>(consent, "BoundClose"));
+        await Until(() => !_boundPreviewBusy, "Cancelled bound F5 did not close.");
+        StartCurrentPreview(null);
+        await Until(() => Visible<CSharpBoundConsentWindow>(), "Second bound consent did not open.");
+        consent = Dialog<CSharpBoundConsentWindow>();
+        Find<CheckBox>(consent, "BoundTrust").IsChecked = true;
+        File.WriteAllText(source, code + " ");
+        try
+        {
+            Click(Find<Button>(consent, "BoundRun"));
+            if (Find<TextBox>(consent, "BoundResult").Text != EditorLocalization.Get("BoundStale") || File.Exists(firstMarker))
+                throw new Exception("Changed C# sources were executed after review.");
+        }
+        finally { File.WriteAllText(source, code); }
+        Click(Find<Button>(consent, "BoundClose"));
+        await Until(() => !_boundPreviewBusy, "Stale bound F5 did not close.");
+
+        if (OperatingSystem.IsWindows())
+        {
+            // Real apphost and real playable window in Windows CI: only the test build has automatic close.
+            string? old = Environment.GetEnvironmentVariable("FORGE_TEST_CSHARP_BOUND_CHILD");
+            Environment.SetEnvironmentVariable("FORGE_TEST_CSHARP_BOUND_CHILD", "1");
+            try
+            {
+                StartCurrentPreview(null);
+                await Until(() => Visible<CSharpBoundConsentWindow>(), "Final bound consent did not open.");
+                consent = Dialog<CSharpBoundConsentWindow>();
+                Find<CheckBox>(consent, "BoundTrust").IsChecked = true;
+                Click(Find<Button>(consent, "BoundRun"));
+                await Until(() => Equals(Find<Button>(consent, "BoundClose").Content, EditorLocalization.Get("TrialClose")), "Bound apphost did not exit.");
+                if (Find<TextBox>(consent, "BoundResult").Text?.Contains(EditorLocalization.Get("BoundClosed"), StringComparison.Ordinal) != true ||
+                    !File.Exists(firstMarker) || File.ReadAllText(firstMarker) == Environment.ProcessId.ToString())
+                    throw new Exception("Bound apphost did not execute in a distinct process: " + Find<TextBox>(consent, "BoundResult").Text);
+                Click(Find<Button>(consent, "BoundClose"));
+                await Until(() => !_boundPreviewBusy, "Completed bound F5 did not close.");
+            }
+            finally { Environment.SetEnvironmentVariable("FORGE_TEST_CSHARP_BOUND_CHILD", old); }
+        }
+        else
+        {
+            // Linux headless uses the exact same child window/validation path in the test lifetime;
+            // Windows CI above separately proves the real external apphost and consent path.
+            var result = await CSharpSourceCheck.CheckAsync(sources, CancellationToken.None, prepareTrial: true);
+            var artifact = result.TrialAssembly ?? throw new Exception("Bound preview artifact absent.");
+            var request = CSharpBoundGame.CreateRequest(reviewed, first.SceneId, sourceDigest, artifact);
+            using var temp = new TemporaryBoundRequest(request, artifact);
+            var game = CSharpBoundGame.OpenWindow(temp.Path, temp.Digest);
+            try
+            {
+                game.Show();
+                await Until(() => File.Exists(secondMarker), "Bound playable window did not transition and attach C# in the destination.");
+                if (game.Title?.EndsWith(second.Name, StringComparison.Ordinal) != true) throw new Exception("C# bound game did not reach second scene.");
+                CaptureTestWindow(game, "csharp-bound-game");
+            }
+            finally { game.Close(); }
+        }
+        if (!File.Exists(firstMarker) || !File.Exists(secondMarker) || File.ReadAllText(secondMarker) != "7" ||
+            originals.Any(pair => !pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key))) ||
+            Directory.GetFiles(directory, "*.dll", SearchOption.AllDirectories).Length != 0)
+            throw new Exception("Bound runtime did not preserve session or changed project sources.");
+        Console.WriteLine("C# bound preview: authoring/undo/save/copy, explicit F5 consent and staleness, exact real game transition + shared state, export block PASS");
+    }
+
+    /// <summary>Make the exact worker request in a private temporary directory for the headless child-window fixture.</summary>
+    private sealed class TemporaryBoundRequest : IDisposable
+    {
+        private readonly string _directory = Directory.CreateTempSubdirectory(CSharpBoundGame.Prefix).FullName;
+        internal string Path { get; }
+        internal string Digest { get; }
+        internal TemporaryBoundRequest(CSharpBoundRequest request, byte[] artifact)
+        {
+            Path = System.IO.Path.Combine(_directory, "request.json");
+            var bytes = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(request);
+            Digest = CSharpBehaviourTrial.Digest(bytes);
+            File.WriteAllBytes(Path, bytes);
+            File.WriteAllBytes(System.IO.Path.Combine(_directory, "behaviour.dll"), artifact);
+        }
+        public void Dispose() => Directory.Delete(_directory, true);
+    }
+
 }

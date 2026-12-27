@@ -318,6 +318,7 @@ public sealed partial class ProjectService
 
             _ = SceneSpriteAnimation.Read(entity);
             _ = SceneDecorBehaviour.Read(entity);
+            _ = SceneCSharpBehaviour.Read(entity);
             _ = SceneSpritePresentation.Read(entity);
             _ = SceneMaterials.Read(entity);
             _ = SceneSpriteRegion.Read(entity);

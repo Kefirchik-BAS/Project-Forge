@@ -96,6 +96,8 @@ public sealed partial class ProjectService
             catch (Exception error) when (IsInspectionInputError(error))
             { Issue("EXPORT_PORTALS", "Scenes/", "InspectPortalTarget", true); }
 
+            foreach (var level in catalog.Where(level => SceneCSharpBehaviour.HasBindings([level])))
+                Issue("EXPORT_CSHARP_BINDINGS", "Scenes/" + Path.GetFileName(level.SceneFilePath), "BoundExportUnsupported", true);
             if (windowsPackage)
                 foreach (var key in GamePhysicsBlockers(root, catalog))
                     Issue("EXPORT_PHYSICS", "Engine/", key, false);

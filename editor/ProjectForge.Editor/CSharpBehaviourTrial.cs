@@ -76,7 +76,7 @@ internal static class CSharpBehaviourTrial
         value.Length <= max ? value : value[..max] + "…";
 
     /// <summary>Only fixed filenames in the temporary trial directory are read; redirected files are rejected.</summary>
-    private static byte[] ReadRegular(string directory, string name, int maximum)
+    internal static byte[] ReadRegular(string directory, string name, int maximum)
     {
         if (Path.GetFileName(name) != name || (File.GetAttributes(directory) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != FileAttributes.Directory)
             throw new IOException("Invalid trial directory.");

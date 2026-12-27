@@ -4,6 +4,127 @@
   "description": "Positive, structural-negative and semantic-negative fixtures. Semantic fixtures must first pass their JSON Schema and then fail the corresponding semantic validator.",
   "fixtures": [
     {
+      "id": "scene.csharp_binding.valid",
+      "schema": "docs/DataFormats/schemas/forgeScene.schema.json",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "format": "forge-scene",
+        "schema_version": 1,
+        "scene_id": "11111111-1111-4111-8111-111111111111",
+        "name": "Binding",
+        "settings": {},
+        "entities": [
+          {
+            "id": "22222222-2222-4222-8222-222222222222",
+            "name": "Bound",
+            "parent_id": null,
+            "enabled": true,
+            "components": [
+              {
+                "type_id": "forge.csharp_behaviour2d",
+                "schema_version": 1,
+                "data": {
+                  "class_name": "Game.Bound"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "scene.csharp_binding.redirect",
+      "schema": "docs/DataFormats/schemas/forgeScene.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "format": "forge-scene",
+        "schema_version": 1,
+        "scene_id": "11111111-1111-4111-8111-111111111111",
+        "name": "Binding",
+        "settings": {},
+        "entities": [
+          {
+            "id": "22222222-2222-4222-8222-222222222222",
+            "name": "Bound",
+            "parent_id": null,
+            "enabled": true,
+            "components": [
+              {
+                "type_id": "forge.csharp_behaviour2d",
+                "schema_version": 1,
+                "data": {
+                  "class_name": "..\\Bound.dll"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "scene.csharp_binding.trust_field",
+      "schema": "docs/DataFormats/schemas/forgeScene.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "format": "forge-scene",
+        "schema_version": 1,
+        "scene_id": "11111111-1111-4111-8111-111111111111",
+        "name": "Binding",
+        "settings": {},
+        "entities": [
+          {
+            "id": "22222222-2222-4222-8222-222222222222",
+            "name": "Bound",
+            "parent_id": null,
+            "enabled": true,
+            "components": [
+              {
+                "type_id": "forge.csharp_behaviour2d",
+                "schema_version": 1,
+                "data": {
+                  "class_name": "Game.Bound",
+                  "trusted": true
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "scene.csharp_binding.version",
+      "schema": "docs/DataFormats/schemas/forgeScene.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "format": "forge-scene",
+        "schema_version": 1,
+        "scene_id": "11111111-1111-4111-8111-111111111111",
+        "name": "Binding",
+        "settings": {},
+        "entities": [
+          {
+            "id": "22222222-2222-4222-8222-222222222222",
+            "name": "Bound",
+            "parent_id": null,
+            "enabled": true,
+            "components": [
+              {
+                "type_id": "forge.csharp_behaviour2d",
+                "schema_version": 2,
+                "data": {
+                  "class_name": "Game.Bound"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "id": "scene.recovery.valid",
       "schema": "docs/DataFormats/schemas/forgeSceneRecovery.schema.json",
       "layer": "schema",

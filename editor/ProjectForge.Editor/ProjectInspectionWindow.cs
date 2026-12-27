@@ -17,18 +17,22 @@ internal sealed class ProjectInspectionWindow : Window
     private readonly ComboBox _targets = new() { Name = "InspectionTargets", IsEnabled = false, HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly Button _reveal = new() { Name = "InspectionReveal", IsEnabled = false };
     private readonly Button _repair = new() { Name = "InspectionRepair", IsEnabled = false, IsVisible = false };
+    private readonly TextBlock _navigationHint = new() { Name = "InspectionNavigationHint", IsVisible = false, TextWrapping = TextWrapping.Wrap, Opacity = .9 };
     private readonly Grid _navigation = new() { ColumnDefinitions = new("*,Auto,Auto"), ColumnSpacing = 8, IsVisible = false };
     private sealed record TargetChoice(ProjectInspectionTarget Target, string Label, bool PortalRepair) { public override string ToString() => Label; }
     private sealed record CodeChoice(string? Code, string Label) { public override string ToString() => Label; }
     private ProjectInspection? _snapshot;
     private readonly bool _allowGraphNavigation;
+    private readonly bool _allowCrossSceneNavigation;
     private readonly IReadOnlySet<Guid> _repairablePortals;
     private readonly CancellationTokenSource _cancellation = new();
     private bool _closed, _finished;
 
-    internal ProjectInspectionWindow(Func<CancellationToken, Task<ProjectInspection>> scan, bool allowGraphNavigation = true, IReadOnlySet<Guid>? repairablePortals = null)
+    internal ProjectInspectionWindow(Func<CancellationToken, Task<ProjectInspection>> scan, bool allowGraphNavigation = true,
+        IReadOnlySet<Guid>? repairablePortals = null, bool allowCrossSceneNavigation = true)
     {
         _allowGraphNavigation = allowGraphNavigation;
+        _allowCrossSceneNavigation = allowCrossSceneNavigation;
         _repairablePortals = repairablePortals ?? new HashSet<Guid>();
         Title = EditorLocalization.Get("ProjectInspect");
         Width = 830; Height = 620; MinWidth = 540; MinHeight = 350;
@@ -54,7 +58,7 @@ internal sealed class ProjectInspectionWindow : Window
         };
         _navigation.Children.Add(_targets); Grid.SetColumn(_reveal, 1); _navigation.Children.Add(_reveal);
         Grid.SetColumn(_repair, 2); _navigation.Children.Add(_repair);
-        var header = new StackPanel { Spacing = 6, Margin = new Thickness(0, 0, 0, 10), Children = { filters, _count, _navigation } };
+        var header = new StackPanel { Spacing = 6, Margin = new Thickness(0, 0, 0, 10), Children = { filters, _count, _navigation, _navigationHint } };
         _search.TextChanged += (_, _) => Refresh();
         _code.SelectionChanged += (_, _) => Refresh();
         _clear.Click += (_, _) => { _code.SelectedIndex = 0; _search.Text = ""; };
@@ -100,7 +104,8 @@ internal sealed class ProjectInspectionWindow : Window
         return result.Issues.Where(issue => (code is null || issue.Code == code) &&
             words.All(word => Safe(issue.Code).Contains(word, StringComparison.OrdinalIgnoreCase) ||
                 Safe(issue.Location).Contains(word, StringComparison.OrdinalIgnoreCase) ||
-                (issue.Target is { } target && Safe(target.Name).Contains(word, StringComparison.OrdinalIgnoreCase)) ||
+                (issue.Target is { } target && (Safe(target.Name).Contains(word, StringComparison.OrdinalIgnoreCase) ||
+                    target.SceneFile is { } file && Safe(file).Contains(word, StringComparison.OrdinalIgnoreCase))) ||
                 EditorLocalization.Get(issue.Explanation).Contains(word, StringComparison.OrdinalIgnoreCase))).ToArray();
     }
 
@@ -116,8 +121,15 @@ internal sealed class ProjectInspectionWindow : Window
         // A selected target is an opaque scene/item UUID pair with its own namespace; never parse display text.
         var prior = (_targets.SelectedItem as TargetChoice)?.Target;
         var choices = matches.Where(issue => issue.Target is not null).GroupBy(issue => issue.Target!)
-            .Select(group => new TargetChoice(group.Key, (group.Key.Kind switch { ProjectInspectionTargetKind.HudImage => "HUD · ", ProjectInspectionTargetKind.GraphNode => EditorLocalization.Get("ResourceKindGraph") + " · ", _ => "" }) + Safe(group.Key.Name) + " · " + group.Key.ItemId.ToString("D") + " (" + group.Count() + ")",
-                group.Key.Kind == ProjectInspectionTargetKind.Entity && group.Any(issue => issue.Code == "PI_PORTAL_TARGET")))
+            .Select(group => new TargetChoice(group.Key, (group.Key.Kind switch
+                {
+                    ProjectInspectionTargetKind.HudImage or ProjectInspectionTargetKind.Hud => "HUD · ",
+                    ProjectInspectionTargetKind.GraphNode => EditorLocalization.Get("ResourceKindGraph") + " · ",
+                    ProjectInspectionTargetKind.Scene => EditorLocalization.Get("ResourceKindScene") + " · ",
+                    _ => ""
+                }) + (group.Key.SceneFile is { } file ? Safe(file) + " · " : "") + Safe(group.Key.Name) +
+                    " · " + group.Key.ItemId.ToString("D") + " (" + group.Count() + ")",
+                group.Key.Active && group.Key.Kind == ProjectInspectionTargetKind.Entity && group.Any(issue => issue.Code == "PI_PORTAL_TARGET")))
             .ToArray();
         _navigation.IsVisible = result.Issues.Any(issue => issue.Target is not null);
         _targets.ItemsSource = choices;
@@ -131,13 +143,27 @@ internal sealed class ProjectInspectionWindow : Window
     {
         var choice = _targets.SelectedItem as TargetChoice;
         bool graph = choice?.Target.Kind == ProjectInspectionTargetKind.GraphNode;
+        bool crossScene = choice?.Target.Active == false;
         _repair.IsVisible = choice?.PortalRepair == true;
         _repair.IsEnabled = choice?.PortalRepair == true && _repairablePortals.Contains(choice.Target.ItemId);
         ToolTip.SetTip(_repair, _repair.IsEnabled ? null : EditorLocalization.Get("InspectRepairProtected"));
-        _reveal.IsEnabled = choice is not null && (!graph || _allowGraphNavigation);
-        _reveal.Content = EditorLocalization.Get(choice?.Target.Kind switch
-        { ProjectInspectionTargetKind.HudImage => "InspectRevealHud", ProjectInspectionTargetKind.GraphNode => _allowGraphNavigation ? "InspectRevealGraph" : "InspectGraphSaveFirst", _ => "InspectReveal" });
-        ToolTip.SetTip(_reveal, graph && !_allowGraphNavigation ? EditorLocalization.Get("GraphSaveSceneFirst") : null);
+        _reveal.IsEnabled = choice is not null && (!graph || _allowGraphNavigation) &&
+            (!crossScene || _allowCrossSceneNavigation);
+        _navigationHint.IsVisible = crossScene;
+        _navigationHint.Text = crossScene
+            ? EditorLocalization.Get(_allowCrossSceneNavigation ? "InspectCrossSceneHelp" : "InspectCrossSceneDirty") : "";
+        _reveal.Content = EditorLocalization.Get(crossScene && !_allowCrossSceneNavigation ? "InspectCrossSceneSaveFirst" :
+            choice?.Target.Kind switch
+            {
+                ProjectInspectionTargetKind.Scene => "InspectRevealScene",
+                ProjectInspectionTargetKind.HudImage or ProjectInspectionTargetKind.Hud =>
+                    crossScene ? "InspectRevealCrossHud" : "InspectRevealHud",
+                ProjectInspectionTargetKind.GraphNode => !_allowGraphNavigation ? "InspectGraphSaveFirst" :
+                    crossScene ? "InspectRevealCrossGraph" : "InspectRevealGraph",
+                _ => crossScene ? "InspectRevealCrossObject" : "InspectReveal"
+            });
+        ToolTip.SetTip(_reveal, crossScene && !_allowCrossSceneNavigation ? EditorLocalization.Get("InspectCrossSceneDirty") :
+            graph && !_allowGraphNavigation ? EditorLocalization.Get("GraphSaveSceneFirst") : null);
     }
 
     /// <summary>Produce a localized, selectable report with stable diagnostic codes and no absolute paths or source contents.</summary>
@@ -161,6 +187,8 @@ internal sealed class ProjectInspectionWindow : Window
         if (filtered) report.AppendLine(EditorLocalization.Format("InspectFilterCount", matches.Length, result.Issues.Count, result.IssueCount)).AppendLine();
         foreach (var issue in matches)
             report.Append(Safe(issue.Code)).Append(" · ").Append(Safe(issue.Location))
+                .Append(issue.Target is { SceneFile: { } file } && !issue.Location.Contains(file, StringComparison.Ordinal)
+                    ? " · " + Safe(file) : "")
                 .Append(issue.Target is { } target ? " · " + Safe(target.Name) : "").AppendLine()
                 .AppendLine(EditorLocalization.Get(issue.Explanation));
         if (result.IssueCount == 0) report.AppendLine(EditorLocalization.Get("InspectNoIssues"));

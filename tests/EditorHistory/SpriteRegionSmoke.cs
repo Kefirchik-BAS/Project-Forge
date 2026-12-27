@@ -13,6 +13,198 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Exact eviction order, byte/entry limits, and current/previous frame protection under multiple removals.</summary>
+    private static void VerifyTintEvictionOrder()
+    {
+        using var pixel = new WriteableBitmap(new PixelSize(1, 1), new Vector(96, 96),
+            Avalonia.Platform.PixelFormat.Bgra8888, Avalonia.Platform.AlphaFormat.Premul);
+        using var large = new WriteableBitmap(new PixelSize(2, 2), new Vector(96, 96),
+            Avalonia.Platform.PixelFormat.Bgra8888, Avalonia.Platform.AlphaFormat.Premul);
+        using (var cache = new SpriteTintCache(1024, 4))
+        {
+            var first = cache.Get(pixel, 1); var second = cache.Get(pixel, 2);
+            cache.BeginFrame(retainPrevious: true);
+            var third = cache.Get(pixel, 3); var fourth = cache.Get(pixel, 4);
+            if (first is null || second is null || third is null || fourth is null || cache.Get(pixel, 5) is not null)
+                throw new Exception("Tint cache failed to protect attached prior and current frames.");
+            cache.EndFrame();
+            var fifth = cache.Get(pixel, 5);
+            // Oldest eligible dictionary entry (first) is evicted, while the other eligible
+            // entry and current-frame derivatives retain their exact identities.
+            if (fifth is null || cache.Count != 4 || !ReferenceEquals(second, cache.Get(pixel, 2)) ||
+                !ReferenceEquals(third, cache.Get(pixel, 3)) || !ReferenceEquals(fourth, cache.Get(pixel, 4)) ||
+                cache.Get(pixel, 1) is not null)
+                throw new Exception("Tint single eviction order or current-frame protection changed.");
+        }
+        using (var cache = new SpriteTintCache(20, 8))
+        {
+            var first = cache.Get(pixel, 1);
+            for (int color = 2; color <= 5; color++)
+                if (cache.Get(pixel, color) is null) throw new Exception("Tint byte budget rejected a fitting entry.");
+            cache.BeginFrame();
+            if (!ReferenceEquals(first, cache.Get(pixel, 1)) || cache.Get(large, 0x204080) is null || cache.Count != 2 ||
+                !ReferenceEquals(first, cache.Get(pixel, 1)) || cache.Get(pixel, 2) is not null)
+                throw new Exception("Tint multiple eviction or byte-budget protection changed.");
+            cache.RemoveSource(large);
+            if (cache.Count != 1 || !ReferenceEquals(first, cache.Get(pixel, 1)))
+                throw new Exception("Tint source invalidation changed unrelated entry.");
+        }
+        Console.WriteLine("Tint eviction: exact eligible order, byte/entry budgets, current/attached prior protection and source invalidation PASS");
+    }
+
+    /// <summary>Real timer-driven graph tint churn in native F5, exact snapshots/visuals/pixels, steady cache and small controls.</summary>
+    private static void BenchmarkTintCacheF5()
+    {
+        VerifyTintEvictionOrder();
+        const int frames = 40, trials = 5, rgbStart = 0x102030, increment = 0x101;
+        foreach (var (name, changing, stable) in new[]
+        {
+            ("small-churn", 8, 8), ("dense-churn", 120, 120), ("dense-hit", 0, 240)
+        })
+        {
+            string directory = Path.Combine(Path.GetTempPath(), "forge-tint-f5-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(Path.Combine(directory, "Assets", "Sprites"));
+            try
+            {
+                using var sprite = new SKBitmap(8, 8);
+                sprite.Erase(SKColors.White);
+                for (int x = 0; x < 8; x++) sprite.SetPixel(x, 0, SKColors.Transparent);
+                using var data = sprite.Encode(SKEncodedImageFormat.Png, 100);
+                string asset = GeneratedSpriteFile.Create(directory, "tint-workload", data);
+                string path = Path.Combine(directory, asset); byte[] originalAsset = File.ReadAllBytes(path);
+                var actor = ForgeSceneSprite2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity
+                    { Id = new Guid(1, 0, 0, new byte[8]), Name = "Actor", Enabled = true },
+                    new ForgeTransform2D(0, 0, 0, .35, .35)), asset);
+                var objects = new List<ForgeSceneEntity> { actor };
+                int count = changing + stable, columns = count == 16 ? 4 : 24, rows = count / columns;
+                for (int n = 0; n < count; n++)
+                {
+                    var transform = new ForgeTransform2D((n % columns - (columns - 1) / 2.0) * 34,
+                        (n / columns - (rows - 1) / 2.0) * 35, n % 5 * 9, .28, .28);
+                    var entity = ForgeSceneSprite2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity
+                    { Id = new Guid(n + 2, 0, 0, new byte[8]), Name = "Colored prop " + n, Enabled = true }, transform), asset);
+                    if (n % 3 == 0) entity = SceneSpriteRegion.Write(entity, new TileSourceRect(n % 2 * 4, 0, 4, 8));
+                    int color = n < changing ? 0x010000 + n : 0xF00000 + (n - changing) * 0x102;
+                    objects.Add(new SceneSpritePresentation(n % 4 == 0 ? 75 : 100, 100, 100, RenderLayer: n % 3,
+                        MirrorFlags: n % 4, TintRgb: color).Write(entity));
+                }
+                CompiledGraph? graph = null;
+                if (changing != 0)
+                {
+                    var eligible = objects.Select(e => e.Id).ToHashSet();
+                    var draft = SceneGraphDraft.Create("Tint workload", [], sceneEntities: eligible);
+                    var variable = draft.AddVariable("RGB", rgbStart);
+                    var timer = draft.AddNode(GraphNodeTypes.Timer, 0, 200);
+                    draft.SetProperties(timer, "", null, 1, repeat: true);
+                    Guid previous = timer;
+                    for (int n = 0; n < changing; n++)
+                    {
+                        var add = draft.AddNode(GraphNodeTypes.AddInt, (n % 10) * 180 + 200, (n / 10) * 120 + 200);
+                        draft.SetProperties(add, "", variable, increment);
+                        var tint = draft.AddNode(GraphNodeTypes.SetTint, (n % 10) * 180 + 250, (n / 10) * 120 + 225);
+                        draft.SetProperties(tint, "", objects[n + 1].Id, 0, operandVariable: variable);
+                        draft.Connect(previous, "out", add); draft.Connect(add, "out", tint); previous = tint;
+                    }
+                    draft.Connect(previous, "out", draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.End).Id);
+                    graph = GraphCompiler.Compile(draft.Document, sceneEntities: eligible);
+                }
+                using var world = EngineRuntimeService.StartScene(directory, objects.ToArray(), actor, 120, "WASD", graph: graph);
+                world.SetPaused(true);
+                var preview = new RuntimePreviewWindow(directory, world, SceneCamera.Default);
+                preview.Show();
+                try
+                {
+                    Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                    preview.SetPlaybackState(false); world.SetPreviewFocus(true);
+                    var initial = world.CaptureSnapshot(); var savedInitial = initial.ToArray();
+                    preview.Render(initial); Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                    var actorMarker = preview.GetVisualDescendants().OfType<Border>().Single(c => Equals(c.Tag, actor.Id));
+                    var canvas = (Canvas)actorMarker.Parent!;
+                    if (canvas.Bounds.Width < 100 || canvas.Bounds.Height < 100 || preview.IsNativeRendererVisible)
+                        throw new Exception("Actual software viewport not prepared.");
+                    var markers = canvas.Children.OfType<Border>().Where(c => c.Tag is Guid).ToDictionary(c => (Guid)c.Tag!);
+                    if (markers.Count != objects.Count || markers.Values.Any(c => c.Child is not Image { Source: not null }))
+                        throw new Exception("Tint fixture must retain all visible sprite images.");
+                    var images = markers.ToDictionary(p => p.Key, p => (Image)p.Value.Child!);
+                    Bitmap ImageBitmap(Image image) => image.Source switch
+                    {
+                        Bitmap bitmap => bitmap,
+                        CroppedBitmap { Source: Bitmap bitmap } => bitmap,
+                        _ => throw new Exception("Tint derivative bitmap missing.")
+                    };
+                    var previousImages = images.ToDictionary(p => p.Key, p => ImageBitmap(p.Value));
+                    int tick = 0;
+                    ulong hash = 14695981039346656037UL;
+                    void Add(byte[] bytes) { foreach (byte value in bytes) hash = unchecked((hash ^ value) * 1099511628211UL); }
+                    void CheckFrame(IReadOnlyList<RuntimeEntitySnapshot> snapshot, bool raster)
+                    {
+                        if (world.InspectLogic()?.Error is not null || !initial.SequenceEqual(savedInitial))
+                            throw new Exception("Graph error or previously published snapshot changed.");
+                        for (int n = 0; n < count; n++)
+                        {
+                            var row = snapshot[n + 1];
+                            int expected = n < changing ? rgbStart + increment * ((tick - 1) * changing + n + 1) : 0xF00000 + (n - changing) * 0x102;
+                            if (row.Id != objects[n + 1].Id || row.Presentation?.TintRgb != expected || row.Transform != savedInitial[n + 1].Transform)
+                                throw new Exception("Real timer-driven tint or static snapshot changed unexpectedly.");
+                            var image = images[row.Id]; var bitmap = ImageBitmap(image);
+                            if (!ReferenceEquals(markers[row.Id].Child, image) ||
+                                (n < changing ? ReferenceEquals(previousImages[row.Id], bitmap) : !ReferenceEquals(previousImages[row.Id], bitmap)))
+                                throw new Exception("Tint cache hit/miss or retained image identity changed.");
+                            previousImages[row.Id] = bitmap;
+                            Add(row.Id.ToByteArray()); Add(BitConverter.GetBytes(expected));
+                            if (raster && (n == 0 || n == changing - 1 || n == count - 1))
+                            {
+                                using var png = new MemoryStream(); bitmap.Save(png, new PngBitmapEncoderOptions());
+                                using var pixels = SKBitmap.Decode(png.ToArray());
+                                if (pixels.GetPixel(4, 4) != new SKColor((byte)(expected >> 16), (byte)(expected >> 8), (byte)expected))
+                                    throw new Exception("Actual tint raster pixel changed.");
+                            }
+                        }
+                        var actualOrder = canvas.Children.OfType<Border>().Where(c => c.Tag is Guid).ToArray();
+                        if (!actualOrder.Select(c => (Guid)c.Tag!).SequenceEqual(world.DrawOrder(snapshot).Select(row => row.Id)) ||
+                            actualOrder.Any(c => !ReferenceEquals(markers[(Guid)c.Tag!], c)))
+                            throw new Exception("Actual F5 painter order or retained marker changed.");
+                        if (!raster) return;
+                        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                        using var bitmapCanvas = new RenderTargetBitmap(new PixelSize((int)canvas.Bounds.Width, (int)canvas.Bounds.Height));
+                        bitmapCanvas.Render(canvas); using var stream = new MemoryStream();
+                        bitmapCanvas.Save(stream, new PngBitmapEncoderOptions()); using var output = SKBitmap.Decode(stream.ToArray());
+                        if (output is null || output.Pixels.Distinct().Take(5).Count() < 5) throw new Exception("Actual Skia canvas raster missing.");
+                        Add(output.Bytes);
+                    }
+                    (double Update, double View, long Alloc) Run(bool check)
+                    {
+                        long update = 0, view = 0, allocated = 0;
+                        for (int f = 0; f < frames; f++)
+                        {
+                            world.SetMovementKey(3, f < frames / 2); world.SetMovementKey(1, f >= frames / 2);
+                            long a = System.Diagnostics.Stopwatch.GetTimestamp();
+                            world.Step(); tick++; var snapshot = world.CaptureSnapshot();
+                            long b = System.Diagnostics.Stopwatch.GetTimestamp(), before = GC.GetAllocatedBytesForCurrentThread();
+                            preview.Render(snapshot, 1.0 / 60, frameTick: true, frameTimestamp: b);
+                            long end = System.Diagnostics.Stopwatch.GetTimestamp();
+                            allocated += GC.GetAllocatedBytesForCurrentThread() - before; update += b - a; view += end - b;
+                            if (check) CheckFrame(snapshot, f == 0 || f == frames / 2 || f == frames - 1);
+                        }
+                        world.SetMovementKey(3, false); world.SetMovementKey(1, false);
+                        double scale = 1000.0 / System.Diagnostics.Stopwatch.Frequency / frames;
+                        return (update * scale, view * scale, allocated / frames);
+                    }
+                    Run(true);
+                    for (int n = 0; n < 3; n++) { Run(false); Avalonia.Threading.Dispatcher.UIThread.RunJobs(); }
+                    var samples = new (double Update, double View, long Alloc)[trials];
+                    for (int n = 0; n < trials; n++) { samples[n] = Run(false); Avalonia.Threading.Dispatcher.UIThread.RunJobs(); }
+                    if (!initial.SequenceEqual(savedInitial) || world.InspectLogic()?.Error is not null || !originalAsset.SequenceEqual(File.ReadAllBytes(path)))
+                        throw new Exception("Previous snapshot or authored asset changed during tint workload.");
+                    Console.WriteLine(FormattableString.Invariant($"{name}: {objects.Count} visible entities, {changing} real graph tints/tick, {canvas.Bounds.Width:F0}x{canvas.Bounds.Height:F0}, checksum {hash:X16}; update+snapshot {samples.Select(x => x.Update).Order().ElementAt(trials / 2):F3} ms; software view {samples.Select(x => x.View).Order().ElementAt(trials / 2):F3} ms; view alloc {samples.Select(x => x.Alloc).Order().ElementAt(trials / 2)} B/frame"));
+                }
+                finally { preview.Close(); }
+            }
+            finally { Directory.Delete(directory, true); }
+        }
+        Console.WriteLine("Actual native F5 graph tint: exact live colors, previous snapshot, retained markers/images and Skia pixels PASS");
+    }
+
     /// <summary>Managed diagnostic payload uses the exact v1.15 layouts and recomputes only cube vertices.</summary>
     private static void VerifyGpuMeshDemo()
     {
@@ -496,6 +688,7 @@ public partial class MainWindow
     /// <summary>Checks authored tint, strict compatibility, actual atlas pixels, cache pressure and live rendering.</summary>
     private async Task VerifySpriteTintAsync(ForgeProjectManifest project)
     {
+        VerifyTintEvictionOrder();
         var baseline = _currentScene!;
         string directory = Path.GetDirectoryName(project.ProjectFilePath)!;
         string path = Path.Combine(directory, SpriteRegionTestAsset);

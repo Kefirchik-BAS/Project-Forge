@@ -9,6 +9,7 @@ namespace ProjectForge.Editor;
 internal sealed partial class RuntimePreviewWindow
 {
     private bool _gameMode;
+    private bool _boundGamePreview;
     private bool _hasSaveSlot, _gameSaveFailed, _saveStorageAvailable;
     private bool AutoSlotSelected => _saveSlots.SelectedIndex == CheckpointSaveStore.SlotCount;
 
@@ -41,16 +42,28 @@ internal sealed partial class RuntimePreviewWindow
             var logic = await ProjectService.LoadSceneGraphsAsync(manifest, levels);
             return (manifest, levels, logic);
         }).GetAwaiter().GetResult();
+        if (SceneCSharpBehaviour.HasBindings(catalog))
+            throw new InvalidDataException(EditorLocalization.Get("BoundExportUnsupported"));
+        return OpenPreparedGame(project, catalog, graphs, project.DefaultScene ?? throw new InvalidDataException("Missing startup scene."), saveRoot);
+    }
+
+    /// <summary>Construct the same playable runtime for a saved catalog; only the explicitly approved child supplies C# attachments.</summary>
+    internal static RuntimePreviewWindow OpenPreparedGame(ForgeProjectManifest project, ForgeSceneManifest[] catalog,
+        Dictionary<Guid, SceneGraphAsset> graphs, Guid startScene, string? saveRoot,
+        Action<ForgeSceneManifest, EngineRuntimeService>? attach = null, bool preview = false)
+    {
         var directory = Path.GetDirectoryName(project.ProjectFilePath)!;
-        var scene = catalog.Single(level => level.SceneId == project.DefaultScene);
+        var scene = catalog.Single(level => level.SceneId == startScene);
 
         // Create a fresh world for each run. Never write simulation changes back to the project.
         EngineRuntimeService StartWorld(ForgeSceneManifest level, PreviewCheckpoint? checkpoint, GraphSessionState? session)
         {
             var player = ScenePlayer.Read(level);
-            return EngineRuntimeService.StartScene(directory, level.Entities,
+            var world = EngineRuntimeService.StartScene(directory, level.Entities,
                 level.Entities.FirstOrDefault(e => e.Id == player.Id), player.Speed,
                 SceneMovementKeys.Read(level), checkpoint, graphs.GetValueOrDefault(level.SceneId)?.Compiled, SceneHud.Read(level), session, SceneTileMap.Read(level), SceneDepthSort.Read(level), SceneLighting2D.Ambient(level), ScenePrimitives3D.Read(level), SceneCamera3D.Read(level), project.Materials);
+            try { attach?.Invoke(level, world); return world; }
+            catch { world.Dispose(); throw; }
         }
 
         var runtime = StartWorld(scene, null, null);
@@ -58,8 +71,9 @@ internal sealed partial class RuntimePreviewWindow
         {
             var game = new RuntimePreviewWindow(directory, runtime, SceneCamera.Read(scene))
             {
-                Title = project.Name,
-                _gameMode = true
+                Title = preview ? EditorLocalization.Get("BoundPreviewTitle") + " · " + project.Name : project.Name,
+                _gameMode = true,
+                _boundGamePreview = preview
             };
             game.ShowPreparedScene3D(scene);
             game.EnableGameMode(project, scene, catalog, StartWorld, saveRoot);
@@ -126,7 +140,7 @@ internal sealed partial class RuntimePreviewWindow
                 ResetSceneCamera(SceneCamera.Read(level));
                 ShowPreparedScene3D(level);
                 ApplyLanguage();
-                Title = projectName + " · " + level.Name;
+                Title = (_boundGamePreview ? EditorLocalization.Get("BoundPreviewTitle") + " · " : "") + projectName + " · " + level.Name;
                 _runtimeService.SetPreviewFocus(true);
                 clock.Restart();
                 Render(_runtimeService.CaptureSnapshot());
@@ -154,6 +168,17 @@ internal sealed partial class RuntimePreviewWindow
             var frame = _runtimeService.Update(elapsed);
             double updateMs = Stopwatch.GetElapsedTime(updateStart).TotalMilliseconds;
             _runtimeService.DrainTriggerEvents();
+            if (_boundGamePreview)
+            {
+                var diagnostics = _runtimeService.DrainBehaviourDiagnostics();
+                foreach (var diagnostic in diagnostics.Take(32))
+                    Console.Error.WriteLine($"C# {diagnostic.Callback}: {diagnostic.Message}");
+                if (diagnostics.Length != 0)
+                {
+                    _gameStatus.IsVisible = true;
+                    _gameStatus.Text = EditorLocalization.Get("BoundCallbackFault");
+                }
+            }
             // The observer runs outside the simulation and before a possible scene transition.
             try
             {
