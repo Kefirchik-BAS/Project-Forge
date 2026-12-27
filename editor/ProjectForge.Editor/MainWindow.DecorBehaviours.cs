@@ -38,6 +38,8 @@ public partial class MainWindow
         DecorTileRouteRoundTrip.IsChecked = settings?.RoundTrip ?? false;
         DecorTileRouteFields.IsEnabled = eligible;
         DecorSessionFields.IsEnabled = eligible;
+        DecorSessionSpeedSuggestions.Content=DecorSessionAngleSuggestions.Content=null;
+        DecorSessionSpeedSuggestions.IsVisible=DecorSessionAngleSuggestions.IsVisible=false;
         DecorSessionSpeed.Text = settings is {Mode:"session_rotate"} session ? session.SpeedKey : "Demo.Speed";
         DecorSessionAngle.Text = settings is {Mode:"session_rotate"} result ? result.AngleKey : "Demo.Angle";
         UpdateDecorFields();
@@ -96,6 +98,32 @@ public partial class MainWindow
         }
         catch(Exception error)when(error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
         {SetStatus(error.Message);}
+    }
+
+    /// <summary>Explicitly load scene-local authored keys, without changing either draft field or the scene.</summary>
+    private async void OnDecorSessionKeysClick(object? sender,RoutedEventArgs args) => await LoadDecorSessionKeysAsync();
+
+    /// <summary>Keep suggestions tied to the exact live scene and selection across asynchronous graph reads.</summary>
+    private async Task LoadDecorSessionKeysAsync()
+    {
+        if(_currentScene is not { } scene||_currentProject is not { } project||_selectedEntityId is not Guid entityId||
+            !Current())return;
+        bool Current()=>ReferenceEquals(scene,_currentScene)&&ReferenceEquals(project,_currentProject)&&
+            _selectedEntityId==entityId&&!_dragEntityId.HasValue&&!_switching&&!_saving&&!_confirming&&
+            DecorMode.SelectedIndex==7&&DecorSessionFields.IsEnabled&&!ProtectedSelection();
+        try
+        {
+            var source=await ProjectService.ReadSceneGraphSourceAsync(project,scene);
+            if(!Current())return;
+            var keys=SceneSessionKeyCatalog.Collect(source?.Document,SceneHud.Read(scene),scene.Entities);
+            var speed=new SessionKeyPicker("DecorSessionSpeedPicker",DecorSessionSpeed);
+            var angle=new SessionKeyPicker("DecorSessionAnglePicker",DecorSessionAngle);
+            speed.RefreshKeys(keys);angle.RefreshKeys(keys);
+            DecorSessionSpeedSuggestions.Content=speed;DecorSessionAngleSuggestions.Content=angle;
+            DecorSessionSpeedSuggestions.IsVisible=DecorSessionAngleSuggestions.IsVisible=true;
+        }
+        catch(Exception error)when(error is IOException or InvalidDataException or UnauthorizedAccessException)
+        {if(Current())SetStatus(error.Message);}
     }
 
     /// <summary>Writes or removes the selected component as one undoable edit.</summary>

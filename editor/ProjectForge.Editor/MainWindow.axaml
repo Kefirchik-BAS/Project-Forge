@@ -568,8 +568,11 @@
             <StackPanel x:Name="DecorSessionFields" IsVisible="False" IsEnabled="False" Spacing="6">
               <TextBlock Text="{DynamicResource DecorSessionSpeedKey}" FontSize="11" TextWrapping="Wrap"/>
               <TextBox x:Name="DecorSessionSpeed" Text="Demo.Speed" MaxLength="48"/>
+              <ContentControl x:Name="DecorSessionSpeedSuggestions" HorizontalContentAlignment="Stretch" IsVisible="False"/>
               <TextBlock Text="{DynamicResource DecorSessionAngleKey}" FontSize="11" TextWrapping="Wrap"/>
               <TextBox x:Name="DecorSessionAngle" Text="Demo.Angle" MaxLength="48"/>
+              <ContentControl x:Name="DecorSessionAngleSuggestions" HorizontalContentAlignment="Stretch" IsVisible="False"/>
+              <Button Content="{DynamicResource SessionKeyCatalogLoad}" Click="OnDecorSessionKeysClick" HorizontalAlignment="Stretch"/>
               <TextBlock Text="{DynamicResource DecorSessionHelp}" FontSize="11" TextWrapping="Wrap"/>
             </StackPanel>
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">

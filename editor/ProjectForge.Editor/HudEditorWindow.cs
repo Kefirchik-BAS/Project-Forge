@@ -21,7 +21,10 @@ internal sealed class HudEditorWindow : Window
     { public override string ToString() => Label; }
     private readonly ComboBox _binding = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly BindingChoice[] _bindings;
-    private readonly TextBox _sessionKey = new() { MaxLength = GraphSessionState.MaxKeyLength };
+    private readonly TextBox _sessionKey = new() { Name="HudSessionKeyInput", MaxLength = GraphSessionState.MaxKeyLength };
+    private readonly SessionKeyPicker _sessionSuggestions;
+    private readonly GraphDocument? _sessionGraph;
+    private readonly ForgeSceneEntity[] _sessionEntities;
     private readonly TextBox _background = new() { MaxLength = 7 };
     private readonly ComboBox _asset = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly CheckBox _stretch = new();
@@ -44,9 +47,12 @@ internal sealed class HudEditorWindow : Window
     private bool _refreshing;
 
     /// <summary>Creates a localized list/property editor with an independent resolution-scaled preview.</summary>
-    internal HudEditorWindow(HudDocument document, GraphVariable[]? variables = null, string? projectDirectory = null, Guid? initialSelection = null)
+    internal HudEditorWindow(HudDocument document, GraphVariable[]? variables = null, string? projectDirectory = null, Guid? initialSelection = null,
+        GraphDocument? sessionGraph = null, ForgeSceneEntity[]? sessionEntities = null)
     {
         HudLayout.Validate(document);
+        _sessionGraph=sessionGraph;_sessionEntities=sessionEntities??[];
+        _sessionSuggestions=new SessionKeyPicker("HudSessionKeySuggestions",_sessionKey);
         _projectDirectory=projectDirectory;
         _draft = document with { Texts = document.Texts.ToArray(), Buttons = document.Buttons.ToArray(), Meters = document.Meters.ToArray(), Images = document.Images.ToArray() };
         _assetPaths = (projectDirectory is null ? Array.Empty<string>() : ListImages(projectDirectory))
@@ -123,6 +129,7 @@ internal sealed class HudEditorWindow : Window
         Field("HudText", _text);
         Field("HudBinding", _binding);
         Field("GraphSessionKey", _sessionKey);
+        fields.Children.Add(_sessionSuggestions);
         _binding.SelectionChanged += (_, _) => UpdateSessionKeyField();
         _anchor.ItemsSource = new[] { "HudTopLeft", "HudTopRight", "HudBottomLeft", "HudBottomRight", "HudCenter" }.Select(T).ToArray();
         Field("HudAnchor", _anchor);
@@ -320,8 +327,14 @@ internal sealed class HudEditorWindow : Window
     }
 
     /// <summary>Enables literal key editing only when a read-only session binding is selected.</summary>
-    private void UpdateSessionKeyField() => _sessionKey.IsEnabled =
-        _binding.IsEnabled && (_binding.SelectedItem as BindingChoice)?.Binding?.Source == HudValueSource.SessionInt;
+    private void UpdateSessionKeyField()
+    {
+        _sessionKey.IsEnabled=_binding.IsEnabled && (_binding.SelectedItem as BindingChoice)?.Binding?.Source==HudValueSource.SessionInt;
+        _sessionSuggestions.IsVisible=_sessionKey.IsEnabled;
+        if(_sessionKey.IsEnabled)
+            _sessionSuggestions.RefreshKeys(SceneSessionKeyCatalog.Collect(_sessionGraph,_draft,_sessionEntities));
+        else _sessionSuggestions.IsEnabled=false;
+    }
 
     /// <summary>Validates an entire edit before replacing the selected element or its preview.</summary>
     private bool Apply()
@@ -504,7 +517,7 @@ public partial class MainWindow
             var originalGraph = project is not null ? await ProjectService.ReadSceneGraphSourceAsync(project, scene) : null;
             if (!ReferenceEquals(_currentScene, scene) || !ReferenceEquals(_currentProject, project)) return;
             var directory = project is not null ? Path.GetDirectoryName(project.ProjectFilePath) : null;
-            var dialog = new HudEditorWindow(previous, originalGraph?.Document.Variables, directory, initialSelection);
+            var dialog = new HudEditorWindow(previous, originalGraph?.Document.Variables, directory, initialSelection, originalGraph?.Document, scene.Entities);
             var result = await dialog.ShowDialog<HudDocument?>(this);
             if (result is null || !ReferenceEquals(_currentScene, scene) || !ReferenceEquals(_currentProject, project) || (previous.Texts.SequenceEqual(result.Texts) && previous.Buttons.SequenceEqual(result.Buttons) && previous.Meters.SequenceEqual(result.Meters) && previous.Images.SequenceEqual(result.Images))) return;
             var next = SceneHud.Write(scene, result);

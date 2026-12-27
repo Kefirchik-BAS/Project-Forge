@@ -1234,8 +1234,11 @@ internal sealed partial class GraphEditorWindow : Window
             _inspector.Children.Add(Label(T("GraphVariableName")));
             _inspector.Children.Add(reference);
             _inspector.Children.Add(Label(T("GraphSessionKey")));
-            text = new TextBox { Text = SceneGraphDraft.ReadValue(node, "key"), MaxLength = GraphSessionState.MaxKeyLength };
+            text = new TextBox { Name = "GraphSessionKeyInput", Text = SceneGraphDraft.ReadValue(node, "key"), MaxLength = GraphSessionState.MaxKeyLength };
             _inspector.Children.Add(text);
+            var suggestions=new SessionKeyPicker("GraphSessionKeySuggestions",text);
+            suggestions.RefreshKeys(SceneSessionKeyCatalog.Collect(_draft.Document,SceneHud.Read(_scene),_scene.Entities));
+            _inspector.Children.Add(suggestions);
             _inspector.Children.Add(Label(T("GraphSessionHelp")));
         }
         else if (node.NodeTypeId == GraphNodeTypes.MessageInt)
