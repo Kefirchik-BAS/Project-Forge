@@ -26,6 +26,8 @@ internal sealed class CSharpBindingWindow : Window
         _classes.ItemsSource = candidates;
         _classes.SelectedItem = candidates.FirstOrDefault(name => name == current?.ClassName);
         detail.Children.Add(_classes);
+        if (current?.Parameters is { Count: > 0 })
+            detail.Children.Add(new TextBlock { Text = EditorLocalization.Get("BoundParametersReset"), TextWrapping = TextWrapping.Wrap });
         if (candidates.Length == 0)
             detail.Children.Add(new TextBlock { Text = EditorLocalization.Get("BoundNoClasses"), TextWrapping = TextWrapping.Wrap, Foreground = new SolidColorBrush(Color.Parse("#FFE3B6")) });
         if (!SceneCSharpBehaviour.Eligible(scene, entity))
@@ -68,7 +70,7 @@ internal sealed class CSharpBoundConsentWindow : Window
         detail.Children.Add(new TextBlock { Text = EditorLocalization.Get("BoundPreviewScope"), TextWrapping = TextWrapping.Wrap });
         detail.Children.Add(new TextBlock { Text = EditorLocalization.Format("BoundPreviewIdentity", reviewed.Project.Name, reviewed.Scenes.Single(s => s.SceneId == request.StartScene).Name, reviewed.Bindings.Length), TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.SemiBold });
         detail.Children.Add(new TextBox { Text = "SHA-256 C# · " + request.SourceDigest + "\nSHA-256 DLL · " + request.AssemblyDigest, AcceptsReturn = true, IsReadOnly = true, TextWrapping = TextWrapping.Wrap });
-        detail.Children.Add(new TextBox { Text = string.Join("\n", reviewed.Bindings.Select(b => $"{b.SceneName} · {b.EntityName} · {b.EntityId:D} → {b.ClassName}")), IsReadOnly = true, AcceptsReturn = true, MinHeight = 80, MaxHeight = 180, TextWrapping = TextWrapping.Wrap });
+        detail.Children.Add(new TextBox { Text = string.Join("\n", reviewed.Bindings.Select(b => $"{b.SceneName} · {b.EntityName} · {b.EntityId:D} → {b.ClassName}" + (b.Authored.Parameters is { Count: > 0 } ? " · " + b.Authored.ParameterSummary : ""))), IsReadOnly = true, AcceptsReturn = true, MinHeight = 80, MaxHeight = 180, TextWrapping = TextWrapping.Wrap });
         detail.Children.Add(new Border
         {
             Background = new SolidColorBrush(Color.Parse("#493B24")), CornerRadius = new CornerRadius(5), Padding = new Thickness(8),

@@ -749,12 +749,17 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
     }
 
     /// <summary>Attaches a fresh behaviour instance and executes create/optional enable on the owner thread.</summary>
-    public Guid Attach(EntityId entity, uint generation, GameBehaviour behaviour, bool enabled = true)
+    public Guid Attach(EntityId entity, uint generation, GameBehaviour behaviour, bool enabled = true) =>
+        Attach(entity, generation, behaviour, enabled, null);
+
+    /// <summary>Attach with a defensive immutable snapshot of the authored object inputs.</summary>
+    public Guid Attach(EntityId entity, uint generation, GameBehaviour behaviour, bool enabled,
+        IReadOnlyDictionary<string, int>? authoringParameters)
     {
         VerifyAccess();
         ArgumentNullException.ThrowIfNull(behaviour);
         if (_entries.Count >= MaxBindings) throw new InvalidOperationException("Behaviour binding limit.");
-        behaviour.Bind(new Entity(this, entity, generation));
+        behaviour.Bind(new Entity(this, entity, generation), authoringParameters);
         var entry = new Entry(Guid.NewGuid(), behaviour);
         _entries.Add(entry);
         _revision++;

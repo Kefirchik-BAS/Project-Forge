@@ -1,3 +1,5 @@
+using System.Collections.Frozen;
+
 namespace ProjectForge.GameSdk;
 
 /// <summary>Explicit opt-in endpoint for a typed integer signal from a committed visual graph event.
@@ -12,6 +14,15 @@ public interface IGraphIntSignalReceiver
 public abstract class GameBehaviour
 {
     private bool _bound;
+    private FrozenDictionary<string, int>? _authoringParameters;
+
+    /// <summary>Read an immutable per-object Int32 input from the saved scene. Missing inputs return false, never a global variable.</summary>
+    protected bool TryReadIntParameter(string name, out int value)
+    {
+        value = 0;
+        return Entity.IsValid && _authoringParameters is not null && name is not null &&
+            _authoringParameters.TryGetValue(name, out value);
+    }
 
     /// <summary>Entity supplied by the owning runtime; never a native pointer.</summary>
     public Entity Entity { get; private set; }
@@ -56,10 +67,17 @@ public abstract class GameBehaviour
     protected virtual void OnDestroy() { }
 
     /// <summary>Bind once to a validated runtime identity; only the managed host can call this.</summary>
-    internal void Bind(Entity entity)
+    internal void Bind(Entity entity, IReadOnlyDictionary<string, int>? authoringParameters = null)
     {
         if (_bound) throw new InvalidOperationException("A behaviour instance can only be bound once.");
         if (!entity.IsValid) throw new ArgumentException("Expected a live entity.");
+        if (authoringParameters is { Count: > 0 })
+        {
+            if (authoringParameters.Count > 16 || authoringParameters.Keys.Any(name => name is not { Length: > 0 and <= 48 } ||
+                !(char.IsAsciiLetter(name[0]) || name[0] == '_') || !name.All(c => char.IsAsciiLetterOrDigit(c) || c == '_')))
+                throw new ArgumentException("Invalid behaviour authoring parameters.");
+            _authoringParameters = authoringParameters.ToFrozenDictionary(StringComparer.Ordinal);
+        }
         Entity = entity;
         _bound = true;
     }
@@ -91,5 +109,9 @@ public abstract class GameBehaviour
     }
 
     internal void Disable() => OnDisable();
-    internal void Destroy() => OnDestroy();
+    internal void Destroy()
+    {
+        try { OnDestroy(); }
+        finally { _authoringParameters = null; }
+    }
 }

@@ -483,6 +483,9 @@
               <TextBlock x:Name="CSharpBindingState" FontSize="11" Foreground="#AAB4C8" TextWrapping="Wrap"/>
               <Button x:Name="AttachCSharpScript" Content="{DynamicResource BoundAssign}" Click="OnAttachCSharpClick"
                       ToolTip.Tip="{DynamicResource BoundAssignHelp}" HorizontalAlignment="Stretch" IsEnabled="False"/>
+              <TextBlock x:Name="CSharpBindingParameters" FontSize="11" Foreground="#AAB4C8" TextWrapping="Wrap"/>
+              <Button x:Name="EditCSharpParameters" Content="{DynamicResource BoundParametersEdit}" Click="OnEditCSharpParametersClick"
+                      HorizontalAlignment="Stretch" IsVisible="False" IsEnabled="False"/>
               <Button x:Name="OpenBoundCSharpSource" Content="{DynamicResource BoundOpenSource}" Click="OnOpenBoundCSharpSourceClick"
                       ToolTip.Tip="{DynamicResource BoundSourceNavigationHelp}" HorizontalAlignment="Stretch" IsVisible="False" IsEnabled="False"/>
             </StackPanel>

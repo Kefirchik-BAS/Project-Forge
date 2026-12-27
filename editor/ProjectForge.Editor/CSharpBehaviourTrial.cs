@@ -245,7 +245,9 @@ internal static class CSharpBehaviourTrial
             if (!type.IsPublic || type.IsAbstract || type.ContainsGenericParameters || !typeof(GameBehaviour).IsAssignableFrom(type) ||
                 type.GetConstructor(Type.EmptyTypes) is null) return new(CSharpTrialStatus.Rejected);
             var behaviour = (GameBehaviour)Activator.CreateInstance(type)!;
-            Guid binding = runtime.AttachTrustedBehaviour(request.EntityId, behaviour);
+            var authored = SceneCSharpBehaviour.Read(scene.Entities.Single(e => e.Id == request.EntityId));
+            Guid binding = runtime.AttachTrustedBehaviour(request.EntityId, behaviour,
+                authoringParameters: authored?.ClassName == request.TypeName ? authored.Value.Parameters : null);
             uint steps = 0;
             for (int frame = 0; frame < FixedFrames && !runtime.GameEnded && runtime.PendingScene is null; frame++)
                 steps += runtime.Update(1.0 / 60).StepsExecuted;

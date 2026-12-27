@@ -498,11 +498,18 @@ public partial class MainWindow
         }
         async Task Inspect(RecoveryExtractWindow dialog, string source, bool allowed)
         {
-            Find<TextBox>(dialog, "RecoveryExtractSource").Text = source;
+            var field = Find<TextBox>(dialog, "RecoveryExtractSource");
+            var feedback = Find<TextBlock>(dialog, "RecoveryExtractMessage");
+            string expected = EditorLocalization.Get(allowed ? "RecoveryExtractReady" : "RecoveryExtractBlocked");
+            field.Text = source;
             Click(Find<Button>(dialog, "RecoveryExtractInspect"));
-            await Until(() => Find<TextBlock>(dialog, "RecoveryExtractMessage").Text ==
-                EditorLocalization.Get(allowed ? "RecoveryExtractReady" : "RecoveryExtractBlocked"),
-                "Recovery inspection did not provide the expected identity result.");
+            try { await Until(() => feedback.Text == expected, "Recovery inspection did not provide the expected identity result."); }
+            catch (Exception error) { throw new Exception($"Recovery inspection result was '{feedback.Text}', expected '{expected}'.", error); }
+            // Deterministically replay the platform-dependent notification order: the actual source
+            // has not changed, but its delayed TextChanged arrives after the async result.
+            field.RaiseEvent(new TextChangedEventArgs(TextBox.TextChangedEvent));
+            if (feedback.Text != expected)
+                throw new Exception("A same-text delayed notification erased the recovery inspection result.");
         }
 
         var dialog = await Open();
@@ -529,6 +536,20 @@ public partial class MainWindow
         extract = Find<Button>(dialog, "RecoveryExtractSave");
         var acknowledge = Find<CheckBox>(dialog, "RecoveryExtractAcknowledge");
         var feedback = Find<TextBlock>(dialog, "RecoveryExtractMessage");
+        await Inspect(dialog, recoveryPath, true);
+        var sourceField = Find<TextBox>(dialog, "RecoveryExtractSource");
+        string wrongSourceOutput = Path.Combine(copies, "wrong-source.forgeScene");
+        output.Text = wrongSourceOutput; acknowledge.IsChecked = true;
+        sourceField.RaiseEvent(new TextChangedEventArgs(TextBox.TextChangedEvent));
+        if (acknowledge.IsChecked != true || !extract.IsEnabled)
+            throw new Exception("A delayed same-text notification revoked valid recovery approval.");
+        // The text setter can precede TextChanged. Even a direct click may not export the previously
+        // approved envelope under a newly typed source path.
+        sourceField.Text = Path.Combine(copies, "different" + ProjectService.RecoveryExtension);
+        Click(extract);
+        await Until(() => !extract.IsEnabled && acknowledge.IsChecked != true, "Changed source retained its prior recovery approval.");
+        if (dialog.WrittenPath is not null || File.Exists(wrongSourceOutput))
+            throw new Exception("A changed source extracted the older approved envelope.");
         await Inspect(dialog, recoveryPath, true);
         string forbidden = Path.Combine(Path.GetDirectoryName(manifest)!, "Scenes", "forbidden.forgeScene");
         output.Text = forbidden; acknowledge.IsChecked = true; Click(extract);

@@ -16,6 +16,165 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Measure actual viewport grid rebuild and full hierarchy refresh, preserving marker/selection/pixel behavior.</summary>
+    private static async Task BenchmarkViewportGridRefreshAsync()
+    {
+        const int gridRepeats = 80, refreshRepeats = 8, trials = 3;
+        var root = new DirectoryInfo(Path.Combine(Path.GetTempPath(), "forge-grid-bench-" + Guid.NewGuid().ToString("N")));
+        root.Create();
+        var window = new MainWindow();
+        window.Show();
+        try
+        {
+            var project = await window._projectService.CreateAsync(root.FullName, "Viewport grid workload");
+            await window.ShowProjectAsync(project);
+            await Task.Delay(80);
+            foreach (int count in new[] { 64, 1024 })
+            {
+                var entities = Enumerable.Range(1, count).Select(i => ForgeSceneTransform2D.Write(
+                    new ForgeSceneEntity { Id = new Guid(i, 0, 0, new byte[8]), Name = $"Unit A {i:D4}", Enabled = true },
+                    new ForgeTransform2D((i % 32 - 16) * 24, (i / 32 - 16) * 15, i % 4 * 3, .25, .25))).ToArray();
+                var scene = window._currentScene! with { Entities = entities };
+                window._currentScene = scene;
+                window._hiddenObjects.Clear();
+                window._fixedObjects.Clear();
+                window._cameraZoom = 1;
+                window._cameraOffset = new Point(0, 0);
+                window._gridStep = 16;
+                window._showGrid = true;
+                window.HierarchyTreeToggle.IsChecked = false;
+                window.SceneHierarchySearch.Text = "";
+                window.ResetHistory();
+                window.RefreshHierarchy(entities[0].Id);
+                await Task.Delay(60);
+                Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                if (window.SceneGridCanvas.Bounds.Width < 100 || window.SceneGridCanvas.Bounds.Height < 100 ||
+                    window.SceneHierarchyList.Items.Count != count || window.SceneGridCanvas.Children.Count < 10)
+                    throw new Exception("Actual grid/viewport did not initialize.");
+                Console.WriteLine($"Viewport fixture {count}: {window.SceneGridCanvas.Children.Count} grid lines, {window.SceneCanvas.Children.Count} actual scene children.");
+                ulong checksum = 14695981039346656037UL;
+                void Add(byte[] bytes) { foreach (byte value in bytes) checksum = unchecked((checksum ^ value) * 1099511628211UL); }
+                ulong PixelHash(Canvas canvas)
+                {
+                    using var raster = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)canvas.Bounds.Width, (int)canvas.Bounds.Height));
+                    raster.Render(canvas);
+                    using var stream = new MemoryStream();
+                    raster.Save(stream, new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+                    using var pixels = SkiaSharp.SKBitmap.Decode(stream.ToArray()) ?? throw new Exception("No Skia raster.");
+                    ulong hash = 14695981039346656037UL;
+                    foreach (byte value in pixels.Bytes) hash = unchecked((hash ^ value) * 1099511628211UL);
+                    Add(BitConverter.GetBytes(hash)); return hash;
+                }
+                (int Count, ulong Pixels) GridState()
+                {
+                    var lines = window.SceneGridCanvas.Children.Cast<Avalonia.Controls.Shapes.Line>().ToArray();
+                    foreach (var line in lines)
+                    {
+                        Add(BitConverter.GetBytes(line.StartPoint.X)); Add(BitConverter.GetBytes(line.StartPoint.Y));
+                        Add(BitConverter.GetBytes(line.EndPoint.X)); Add(BitConverter.GetBytes(line.EndPoint.Y));
+                        Add(BitConverter.GetBytes(line.StrokeThickness));
+                    }
+                    return (lines.Length, PixelHash(window.SceneGridCanvas));
+                }
+                var initial = GridState();
+                _ = PixelHash(window.SceneCanvas);
+                void ChangeGrid(double zoom, Point offset, int step, bool show)
+                {
+                    window._cameraZoom = zoom; window._cameraOffset = offset; window._gridStep = step; window._showGrid = show;
+                    window.RenderScene();
+                    Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                }
+                ChangeGrid(1, new Point(11.25, -7.5), 16, true);
+                if (GridState().Pixels == initial.Pixels) throw new Exception("Grid pan did not update pixels.");
+                ChangeGrid(.63, new Point(11.25, -7.5), 8, true);
+                if (GridState().Pixels == initial.Pixels) throw new Exception("Grid zoom/step did not update pixels.");
+                ChangeGrid(.63, new Point(11.25, -7.5), 8, false);
+                if (GridState().Count != 0) throw new Exception("Hidden grid retained lines.");
+                ChangeGrid(1, new Point(0, 0), 16, true);
+                if (GridState() != initial) throw new Exception("Grid restoration changed lines/pixels.");
+                var queries = new[] { "U", "Un", "Unit", "Unit A" };
+                void Query(string text)
+                {
+                    var ids = window.SelectedIds();
+                    window._refreshingHierarchy = true;
+                    try { window.SceneHierarchySearch.Text = text; }
+                    finally { window._refreshingHierarchy = false; }
+                    window.RefreshHierarchy(preserveFilter: true, selectionIds: ids);
+                }
+                (double Ms, long Alloc) Grid(bool shifting)
+                {
+                    long bytes = GC.GetAllocatedBytesForCurrentThread(), start = System.Diagnostics.Stopwatch.GetTimestamp();
+                    for (int i = 0; i < gridRepeats; i++)
+                    {
+                        if (shifting) window._cameraOffset = new Point((i % 2 == 0 ? 1 : -1) * 14, i % 3);
+                        window.RenderSceneGrid();
+                    }
+                    long end = System.Diagnostics.Stopwatch.GetTimestamp();
+                    long allocated = GC.GetAllocatedBytesForCurrentThread() - bytes;
+                    window._cameraOffset = new Point(0, 0); window.RenderSceneGrid();
+                    return ((end - start) * 1000.0 / System.Diagnostics.Stopwatch.Frequency / gridRepeats, allocated / gridRepeats);
+                }
+                (double Ms, long Alloc) Refresh()
+                {
+                    long elapsed = 0, bytes = 0;
+                    for (int i = 0; i < refreshRepeats; i++)
+                    {
+                        long initialBytes = GC.GetAllocatedBytesForCurrentThread(), start = System.Diagnostics.Stopwatch.GetTimestamp();
+                        Query(queries[i % queries.Length]);
+                        elapsed += System.Diagnostics.Stopwatch.GetTimestamp() - start;
+                        bytes += GC.GetAllocatedBytesForCurrentThread() - initialBytes;
+                        if (window.SceneHierarchyList.Items.Count != count || window._selectedEntityId != entities[0].Id)
+                            throw new Exception("Search changed matching selection or row count.");
+                    }
+                    return (elapsed * 1000.0 / System.Diagnostics.Stopwatch.Frequency / refreshRepeats, bytes / refreshRepeats);
+                }
+                for (int i = 0; i < 2; i++) { _ = Grid(false); _ = Grid(true); _ = Refresh(); Avalonia.Threading.Dispatcher.UIThread.RunJobs(); }
+                var stationary = new (double Ms, long Alloc)[trials];
+                var moving = new (double Ms, long Alloc)[trials];
+                var full = new (double Ms, long Alloc)[trials];
+                for (int i = 0; i < trials; i++)
+                {
+                    stationary[i] = Grid(false); moving[i] = Grid(true); full[i] = Refresh();
+                    Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                }
+                if (!ReferenceEquals(window._currentScene, scene) || window.UndoMenu.IsEnabled ||
+                    window.SceneHierarchyList.Items.Cast<ForgeSceneEntity>().Where((row, i) => !ReferenceEquals(row, entities[count - 1 - i])).Any())
+                    throw new Exception("Hierarchy search changed authoring state/order.");
+                // Visibility/lock actions must still update actual marker scene and inspector, even with an unchanged grid.
+                Query("");
+                window.OnViewStateClick(window.VisibilityButton, new RoutedEventArgs());
+                if (window.SceneCanvas.Children.OfType<Border>().Any(b => Equals(b.Tag, entities[0].Id)))
+                    throw new Exception("Hidden object marker remained.");
+                _ = PixelHash(window.SceneCanvas);
+                window.OnViewStateClick(window.VisibilityButton, new RoutedEventArgs());
+                window.OnViewStateClick(window.LockButton, new RoutedEventArgs());
+                if (!window._fixedObjects.Contains(entities[0].Id) ||
+                    window.SceneCanvas.Children.OfType<Border>().FirstOrDefault(b => Equals(b.Tag, entities[0].Id)) is not { BorderBrush: Avalonia.Media.ISolidColorBrush brush } ||
+                    brush.Color != Avalonia.Media.Color.Parse("#B7A1FF"))
+                    throw new Exception("Locked marker did not update.");
+                _ = PixelHash(window.SceneCanvas);
+                window.OnViewStateClick(window.LockButton, new RoutedEventArgs());
+                Query("no-result");
+                if (window._selectedEntityId is not null || window.SceneHierarchyList.Items.Count != 0)
+                    throw new Exception("Filter exclusion did not clear selection.");
+                Query(""); window.RefreshHierarchy(entities[0].Id);
+                Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                if (GridState() != initial || !ReferenceEquals(window._currentScene, scene) || window.UndoMenu.IsEnabled)
+                    throw new Exception("Grid/state did not restore.");
+                _ = PixelHash(window.SceneCanvas);
+                string Median((double Ms, long Alloc)[] values) => FormattableString.Invariant($"{values.Select(v => v.Ms).Order().ElementAt(trials/2):F3} ms / {values.Select(v => v.Alloc).Order().ElementAt(trials/2)} B");
+                Console.WriteLine(FormattableString.Invariant($"{count}: {window.SceneGridCanvas.Bounds.Width:F0}x{window.SceneGridCanvas.Bounds.Height:F0}, checksum {checksum:X16}; grid static {Median(stationary)}; grid pan {Median(moving)}; full refresh {Median(full)}"));
+            }
+            Console.WriteLine("Actual grid geometry/pixels, hierarchy order/selection/visibility/lock/authoring state PASS");
+        }
+        finally
+        {
+            window._savedScene = window._currentScene;
+            window.Close();
+            root.Delete(true);
+        }
+    }
+
     /// <summary>Actual Headless editor hierarchy search/selection/fold, tree projection and viewport pixels on large authored scenes.</summary>
     private static async Task BenchmarkHierarchyRefreshAsync()
     {
@@ -12280,7 +12439,16 @@ public partial class MainWindow
                     assigned=catalog.OwnedWindows.OfType<MechanicOverviewWindow>().Single(w=>w.IsVisible);
                     Click(assigned.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="MechanicOverviewNavigate"&&Equals(b.Tag,"Portal")));
                 }
-                else Control<TextBox>(catalog,"MechanicSearch").Text="Portal";
+                else
+                {
+                    Control<TextBox>(catalog,"MechanicSearch").Text="Portal";
+                    var results=Control<ListBox>(catalog,"MechanicList");
+                    // The generic search legitimately finds both the native portal and key-gated portal.
+                    // Select by stable identity, exactly as a user selects the desired result.
+                    await Until(()=>results.Items.OfType<MechanicPreset>().Any(p=>p.Id=="Portal")&&
+                        results.Items.OfType<MechanicPreset>().Any(p=>p.Id=="LockedPortal"),"Portal search results missing");
+                    results.SelectedItem=results.Items.OfType<MechanicPreset>().Single(p=>p.Id=="Portal");
+                }
                 await Until(()=>(Control<ListBox>(catalog,"MechanicList").SelectedItem as MechanicPreset)?.Id=="Portal","Portal preset missing");
                 var choice=Control<Button>(catalog,"MechanicApply");var consent=Control<CheckBox>(catalog,"MechanicReplacementConfirm");
                 if(confirm)
@@ -13062,6 +13230,7 @@ public partial class MainWindow
         await VerifyConsumableRecipeAsync(root);
         await VerifyMissionHudRecipeAsync(root);
         await VerifyQuestTurnInRecipeAsync(root);
+        await VerifyLockedPortalRecipeAsync(root);
         await VerifyQuestLabTemplateAsync(root);
         await VerifyGraphTimelineAsync(root);
         await VerifyScriptTimelineAsync(root);
@@ -13352,6 +13521,32 @@ public partial class MainWindow
         OnGridOption(GridVisibility, new RoutedEventArgs());
         if (SceneGridCanvas.Children.Count != 0) throw new Exception("Grid visibility");
         OnGridOption(GridVisibility, new RoutedEventArgs());
+        // Ordinary CI exercises actionable grid state changes without running the heavy benchmark.
+        var stableGrid = SceneGridCanvas.Children.ToArray();
+        if (stableGrid.Length == 0) throw new Exception("Restored grid has no lines");
+        RenderScene();
+        if (!SceneGridCanvas.Children.SequenceEqual(stableGrid))
+            throw new Exception("Unchanged viewport rebuilt grid line controls");
+        var oldGridOffset = _cameraOffset;
+        var oldGridZoom = _cameraZoom;
+        var oldGridGeometry = stableGrid.Cast<Avalonia.Controls.Shapes.Line>()
+            .Select(line => (line.StartPoint, line.EndPoint, line.StrokeThickness)).ToArray();
+        _cameraOffset += new Vector(11.25, -7.5); RenderSceneGrid();
+        if (SceneGridCanvas.Children.SequenceEqual(stableGrid) ||
+            SceneGridCanvas.Children.Cast<Avalonia.Controls.Shapes.Line>()
+                .Select(line => (line.StartPoint, line.EndPoint, line.StrokeThickness)).SequenceEqual(oldGridGeometry))
+            throw new Exception("Grid pan did not invalidate its projection");
+        var pannedGrid = SceneGridCanvas.Children.ToArray();
+        _cameraZoom *= .75; RenderSceneGrid();
+        if (SceneGridCanvas.Children.SequenceEqual(pannedGrid)) throw new Exception("Grid zoom did not invalidate its projection");
+        _cameraOffset = oldGridOffset; _cameraZoom = oldGridZoom; RenderSceneGrid();
+        if (!SceneGridCanvas.Children.Cast<Avalonia.Controls.Shapes.Line>()
+            .Select(line => (line.StartPoint, line.EndPoint, line.StrokeThickness)).SequenceEqual(oldGridGeometry))
+            throw new Exception("Grid geometry changed after restoring viewport");
+        var stepGrid = SceneGridCanvas.Children.ToArray();
+        OnGridOption(new MenuItem { Tag = "16" }, new RoutedEventArgs());
+        if (SceneGridCanvas.Children.SequenceEqual(stepGrid)) throw new Exception("Grid step did not invalidate its projection");
+        OnGridOption(new MenuItem { Tag = "32" }, new RoutedEventArgs());
         OnSnapGroup(this, new RoutedEventArgs());
         var snappedA = ForgeSceneTransform2D.Read(_currentScene!.Entities.Single(e => e.Id == a.Id));
         var snappedB = ForgeSceneTransform2D.Read(_currentScene.Entities.Single(e => e.Id == b.Id));
@@ -17607,6 +17802,7 @@ public partial class MainWindow
             CaptureEditorView("home");
             await VerifyProjectTemplateCatalogAsync();
             await VerifyCSharpSourceCheckAsync(root);
+            await VerifyCSharpParametersAsync(root);
             await VerifyExportReadinessAsync(root);
             await VerifySaveRevisionsAsync(root);
             await VerifyInspectorTransformToolsAsync(root);
@@ -17684,6 +17880,12 @@ public partial class MainWindow
             await Task.Delay(150);
             if (SceneCanvas.Bounds.Width >= oldWidth || SceneCanvas.Bounds.Height >= oldHeight)
                 throw new Exception("Viewport did not resize");
+            // Grid follows the actual resized canvas, not the previous viewport dimensions.
+            if (_showGrid && (SceneGridCanvas.Children.Count == 0 ||
+                SceneGridCanvas.Children.Cast<Avalonia.Controls.Shapes.Line>().Any(line =>
+                    line.StartPoint.X == line.EndPoint.X ? line.EndPoint.Y != SceneGridCanvas.Bounds.Height :
+                    line.EndPoint.X != SceneGridCanvas.Bounds.Width)))
+                throw new Exception("Grid geometry is stale after viewport resize");
             CaptureEditorView("resized");
             var savedPanels = CapturePanels();
             OnFocusSceneClick(this, new RoutedEventArgs());
