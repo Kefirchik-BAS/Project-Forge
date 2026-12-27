@@ -10,7 +10,28 @@ namespace ProjectForge.Editor;
 /// <summary>Preview an authored clip independently of the scene and runtime, with a bounded image cache.</summary>
 internal sealed class AnimationPreviewWindow : Window
 {
-    private readonly SceneSpriteAnimation _clip;
+    internal sealed record EditResult(SceneSpriteAnimation Clip, int AuthoredIndex);
+    private enum DraftAction { Before, After, Duplicate, Remove }
+    private SceneSpriteAnimation _clip;
+    private readonly SceneSpriteAnimation _originalClip;
+    private readonly int? _editableFrameLimit;
+    private readonly EditHistory<EditResult> _draftHistory = new();
+    private bool _draftChanged;
+    private readonly Button _moveBefore = new() { Name = "AnimationTimelineMoveBefore" };
+    private readonly Button _moveAfter = new() { Name = "AnimationTimelineMoveAfter" };
+    private readonly Button _duplicate = new() { Name = "AnimationTimelineDuplicate" };
+    private readonly Button _remove = new() { Name = "AnimationTimelineRemove" };
+    private readonly Button _undo = new() { Name = "AnimationTimelineUndo" };
+    private readonly Button _redo = new() { Name = "AnimationTimelineRedo" };
+    private readonly Button _apply = new() { Name = "AnimationTimelineApply" };
+    private readonly Button _cancel = new() { Name = "AnimationTimelineCancel", IsCancel = true };
+    private readonly NumericUpDown _draftFps = new() { Name = "AnimationTimelineFps", Minimum = 1, Maximum = 60,
+        Increment = 1, FormatString = "0", Width = 90 };
+    private readonly CheckBox _draftLoop = new() { Name = "AnimationTimelineLoop" };
+    private readonly CheckBox _draftMotion = new() { Name = "AnimationTimelineMotionOnly" };
+    private readonly CheckBox _draftPingPong = new() { Name = "AnimationTimelinePingPong" };
+    private readonly CheckBox _draftReverse = new() { Name = "AnimationTimelineReverse" };
+    private bool _syncingDraftSettings;
     private const int ThumbnailPageSize = 7;
     private readonly ProjectBitmapCache _cache;
     private readonly ProjectBitmapCache _thumbnailCache;
@@ -28,7 +49,7 @@ internal sealed class AnimationPreviewWindow : Window
         internal readonly TextBlock Label = new() { FontSize = 11, HorizontalAlignment = HorizontalAlignment.Center };
         internal int Position = -1;
     }
-    private readonly SpriteAnimationCursor _cursor;
+    private SpriteAnimationCursor _cursor;
     private readonly Image _image = new() { Name = "AnimationPreviewImage", Stretch = Stretch.Uniform };
     private readonly TextBlock _frame = new() { Name = "AnimationPreviewFrame", TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _position = new() { Name = "AnimationPreviewPosition", TextWrapping = TextWrapping.Wrap };
@@ -47,11 +68,17 @@ internal sealed class AnimationPreviewWindow : Window
     private readonly System.Diagnostics.Stopwatch _clock = new();
     private long _lastTick;
 
-    internal AnimationPreviewWindow(string directory, SceneSpriteAnimation clip)
+    internal AnimationPreviewWindow(string directory, SceneSpriteAnimation clip, int? editableFrameLimit = null, int initialFrame = -1)
     {
         clip.Validate();
-        _clip = clip;
-        _cursor = new(clip);
+        if (editableFrameLimit is int limit && (limit < clip.Frames.Length || limit > SceneSpriteAnimation.MaxFrames))
+            throw new ArgumentOutOfRangeException(nameof(editableFrameLimit));
+        _editableFrameLimit = editableFrameLimit;
+        _originalClip = clip;
+        _clip = editableFrameLimit.HasValue ? clip with { Frames = clip.Frames.ToArray(), Regions = clip.Regions?.ToArray() } : clip;
+        _cursor = new(_clip);
+        if (initialFrame >= 0 && initialFrame < _clip.Frames.Length)
+            _cursor.SeekSequenceIndex(FirstPositionForFrame(initialFrame));
         _cache = new(directory, 64L * 1024 * 1024);
         // Thumbnail decoding must not consume the main preview's existing image budget.
         _thumbnailCache = new(directory, 16L * 1024 * 1024);
@@ -67,18 +94,17 @@ internal sealed class AnimationPreviewWindow : Window
             cell.Button.Click += (_, _) => { if (cell.Position >= 0) Seek(cell.Position); };
             _thumbnailStrip.Children.Add(cell.Button);
         }
-        Title = EditorLocalization.Get("AnimationPreview");
-        Width = 680; Height = 585; MinWidth = 440; MinHeight = 425;
+        Title = EditorLocalization.Get(_editableFrameLimit.HasValue ? "AnimationTimelineEdit" : "AnimationPreview");
+        Width = _editableFrameLimit.HasValue ? 760 : 680;
+        Height = _editableFrameLimit.HasValue ? 740 : 585;
+        MinWidth = 440; MinHeight = _editableFrameLimit.HasValue ? 575 : 425;
         if (OperatingSystem.IsWindows()) FontFamily = new FontFamily("Segoe UI");
         _play.Content = EditorLocalization.Get("AnimationPreviewPlay");
         _step.Content = EditorLocalization.Get("AnimationPreviewStep");
         _reset.Content = EditorLocalization.Get("AnimationPreviewReset");
         _previous.Content = EditorLocalization.Get("AnimationPreviewPrev");
         _next.Content = EditorLocalization.Get("AnimationPreviewNext");
-        _timeline.Maximum = Math.Max(1, _cursor.SequenceLength - 1);
-        _timeline.IsEnabled = _cursor.SequenceLength > 1;
-        _positionInput.Maximum = _cursor.SequenceLength;
-        _positionInput.IsEnabled = _cursor.SequenceLength > 1;
+        RefreshTimelineRange();
         var controls = new WrapPanel { Children = { _play, _previous, _next, _step, _reset } };
         var ruler = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 8 };
         ruler.Children.Add(_timeline);
@@ -86,6 +112,43 @@ internal sealed class AnimationPreviewWindow : Window
         var bottom = new StackPanel { Spacing = 5, Children = {
             new TextBlock { Text = EditorLocalization.Get("AnimationPreviewTimeline"), FontWeight = FontWeight.SemiBold },
             ruler, _thumbnailStrip, _position, controls, _frame } };
+        if (_editableFrameLimit.HasValue)
+        {
+            _moveBefore.Content = EditorLocalization.Get("AnimationTimelineMoveBefore");
+            _moveAfter.Content = EditorLocalization.Get("AnimationTimelineMoveAfter");
+            _duplicate.Content = EditorLocalization.Get("AnimationTimelineDuplicate");
+            _remove.Content = EditorLocalization.Get("AnimationTimelineRemove");
+            _undo.Content = EditorLocalization.Get("AnimationTimelineUndo");
+            _redo.Content = EditorLocalization.Get("AnimationTimelineRedo");
+            _apply.Content = EditorLocalization.Get("AnimationTimelineApply");
+            _cancel.Content = EditorLocalization.Get("Cancel");
+            bottom.Children.Add(new TextBlock { Text = EditorLocalization.Get("AnimationTimelineEditHelp"), TextWrapping = TextWrapping.Wrap, FontSize = 11 });
+            bottom.Children.Add(new WrapPanel { Children = { _moveBefore, _moveAfter, _duplicate, _remove, _undo, _redo } });
+            _draftLoop.Content = EditorLocalization.Get("AnimationLoop");
+            _draftMotion.Content = EditorLocalization.Get("AnimationMotionOnly");
+            _draftPingPong.Content = EditorLocalization.Get("AnimationPingPong");
+            _draftReverse.Content = EditorLocalization.Get("AnimationReverse");
+            bottom.Children.Add(new TextBlock { Text = EditorLocalization.Get("AnimationTimelinePlaybackSettings"), FontWeight = FontWeight.SemiBold });
+            var playback = new WrapPanel { Children = {
+                new TextBlock { Text = EditorLocalization.Get("AnimationRate"), VerticalAlignment = VerticalAlignment.Center },
+                _draftFps, _draftLoop, _draftMotion, _draftPingPong, _draftReverse } };
+            bottom.Children.Add(playback);
+            RefreshDraftSettings();
+            _draftFps.ValueChanged += (_, _) => ChangeDraftPlayback();
+            _draftLoop.IsCheckedChanged += (_, _) => ChangeDraftPlayback();
+            _draftMotion.IsCheckedChanged += (_, _) => ChangeDraftPlayback();
+            _draftPingPong.IsCheckedChanged += (_, _) => ChangeDraftPlayback();
+            _draftReverse.IsCheckedChanged += (_, _) => ChangeDraftPlayback();
+            bottom.Children.Add(new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Children = { _apply, _cancel } });
+            _moveBefore.Click += (_, _) => ChangeDraft(DraftAction.Before);
+            _moveAfter.Click += (_, _) => ChangeDraft(DraftAction.After);
+            _duplicate.Click += (_, _) => ChangeDraft(DraftAction.Duplicate);
+            _remove.Click += (_, _) => ChangeDraft(DraftAction.Remove);
+            _undo.Click += (_, _) => MoveDraftHistory(false);
+            _redo.Click += (_, _) => MoveDraftHistory(true);
+            _apply.Click += (_, _) => { if (_draftChanged && ValidDraftRate()) Close(new EditResult(_clip, _cursor.CurrentIndex)); };
+            _cancel.Click += (_, _) => Close(null);
+        }
         var body = new DockPanel { Margin = new Thickness(12) };
         DockPanel.SetDock(bottom, Dock.Bottom);
         body.Children.Add(bottom);
@@ -114,6 +177,7 @@ internal sealed class AnimationPreviewWindow : Window
             foreach (var cell in _thumbnails) cell.Image.Source = null;
             _thumbnailCache.Dispose();
             _cache.Dispose();
+            _draftHistory.Clear();
         };
     }
 
@@ -189,6 +253,7 @@ internal sealed class AnimationPreviewWindow : Window
         }
         finally { _syncing = false; }
         RefreshThumbnails();
+        RefreshDraftButtons();
     }
 
     /// <summary>Show at most seven sequence slots. A new page while playing uses labels only; decoding occurs after pause.</summary>
@@ -227,6 +292,118 @@ internal sealed class AnimationPreviewWindow : Window
         }
         foreach (var cell in _thumbnails)
             cell.Button.BorderBrush = cell.Position == _cursor.SequenceIndex ? Brushes.DeepSkyBlue : Brushes.Transparent;
+    }
+
+    /// <summary>First visit of an authored index in the current playback sequence, even under ping-pong and reverse.</summary>
+    private int FirstPositionForFrame(int index) => _clip.Reverse ? _clip.Frames.Length - 1 - index : index;
+
+    /// <summary>Changing frame count updates both controls atomically before painting the new position.</summary>
+    private void RefreshTimelineRange()
+    {
+        _syncing = true;
+        try
+        {
+            _timeline.Maximum = Math.Max(1, _cursor.SequenceLength - 1);
+            _timeline.IsEnabled = _cursor.SequenceLength > 1;
+            _positionInput.Maximum = _cursor.SequenceLength;
+            _positionInput.IsEnabled = _cursor.SequenceLength > 1;
+        }
+        finally { _syncing = false; }
+    }
+
+    /// <summary>Enable edits by authored index and per-clip/library capacity, never duplicate repeated ping-pong visits.</summary>
+    private void RefreshDraftButtons()
+    {
+        if (_editableFrameLimit is not int limit) return;
+        int index = _cursor.CurrentIndex;
+        _moveBefore.IsEnabled = index > 0;
+        _moveAfter.IsEnabled = index < _clip.Frames.Length - 1;
+        _duplicate.IsEnabled = _clip.Frames.Length < limit;
+        _remove.IsEnabled = _clip.Frames.Length > 1;
+        _undo.IsEnabled = _draftHistory.CanUndo;
+        _redo.IsEnabled = _draftHistory.CanRedo;
+        _apply.IsEnabled = _draftChanged && ValidDraftRate();
+    }
+
+    /// <summary>Reorder, duplicate, or remove one authored frame and its source rectangle together; no project assets are copied or erased.</summary>
+    private void ChangeDraft(DraftAction action)
+    {
+        if (_editableFrameLimit is not int limit) return;
+        int index = _cursor.CurrentIndex, selected = index;
+        var frames = _clip.VisualFrames.ToList();
+        switch (action)
+        {
+            case DraftAction.Before when index > 0:
+                selected--; (frames[index], frames[selected]) = (frames[selected], frames[index]); break;
+            case DraftAction.After when index < frames.Count - 1:
+                selected++; (frames[index], frames[selected]) = (frames[selected], frames[index]); break;
+            case DraftAction.Duplicate when frames.Count < limit:
+                selected++; frames.Insert(selected, frames[index]); break;
+            case DraftAction.Remove when frames.Count > 1:
+                frames.RemoveAt(index); selected = Math.Min(index, frames.Count - 1); break;
+            default: return;
+        }
+        var regions = frames.Select(frame => frame.Region).ToArray();
+        var changed = _clip with { Frames = frames.Select(frame => frame.Path).ToArray(), Regions = regions.Any(region => region.HasValue) ? regions : null };
+        if (changed.SameAuthoredClip(_clip)) return;
+        changed.Validate();
+        _draftHistory.Record(new(_clip, index));
+        RestoreDraft(new(changed, selected));
+    }
+
+    /// <summary>Reject an incomplete or fractional FPS value before enabling Apply; playback settings are integer 1–60.</summary>
+    private bool ValidDraftRate() => _draftFps.Value is decimal rate && rate is >= 1 and <= 60 && rate == decimal.Truncate(rate);
+
+    /// <summary>Synchronize settings from an immutable private snapshot without recording UI-internal changes.</summary>
+    private void RefreshDraftSettings()
+    {
+        if (!_editableFrameLimit.HasValue) return;
+        _syncingDraftSettings = true;
+        try
+        {
+            _draftFps.Value = _clip.FramesPerSecond;
+            _draftLoop.IsChecked = _clip.Loop;
+            _draftMotion.IsChecked = _clip.MotionOnly;
+            _draftPingPong.IsChecked = _clip.PingPong;
+            _draftReverse.IsChecked = _clip.Reverse;
+        }
+        finally { _syncingDraftSettings = false; }
+    }
+
+    /// <summary>Apply a valid settings edit to the private draft, preserving the selected authored frame across direction or range changes.</summary>
+    private void ChangeDraftPlayback()
+    {
+        if (!_editableFrameLimit.HasValue || _syncingDraftSettings) return;
+        if (!ValidDraftRate()) { RefreshDraftButtons(); return; }
+        var changed = _clip with { FramesPerSecond = (int)_draftFps.Value!.Value, Loop = _draftLoop.IsChecked == true,
+            MotionOnly = _draftMotion.IsChecked == true, PingPong = _draftPingPong.IsChecked == true,
+            Reverse = _draftReverse.IsChecked == true };
+        if (changed.SameAuthoredClip(_clip)) { RefreshDraftButtons(); return; }
+        changed.Validate();
+        int selected = _cursor.CurrentIndex;
+        _draftHistory.Record(new(_clip, selected));
+        RestoreDraft(new(changed, selected));
+    }
+
+    /// <summary>Local undo/redo preserves immutable frame arrays and the corresponding authored selection.</summary>
+    private void MoveDraftHistory(bool redo)
+    {
+        if (!_editableFrameLimit.HasValue || (redo ? !_draftHistory.CanRedo : !_draftHistory.CanUndo)) return;
+        RestoreDraft(_draftHistory.Move(new(_clip, _cursor.CurrentIndex), redo));
+    }
+
+    /// <summary>Replace only the private clip draft, rebuilding the cursor and invalidating the cached page mapping.</summary>
+    private void RestoreDraft(EditResult state)
+    {
+        Pause(refreshThumbnails: false);
+        _clip = state.Clip;
+        _cursor = new(_clip);
+        _cursor.SeekSequenceIndex(FirstPositionForFrame(state.AuthoredIndex));
+        _draftChanged = !_clip.SameAuthoredClip(_originalClip);
+        RefreshDraftSettings();
+        _thumbnailPage = -1;
+        RefreshTimelineRange();
+        Paint();
     }
 
     /// <summary>Current preview asset and playback slot for the UI contract test.</summary>
