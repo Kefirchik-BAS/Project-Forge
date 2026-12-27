@@ -165,7 +165,7 @@ def validate_ipc_sequence(sequence: object) -> list[dict]:
 
 
 def validate_graph(graph: dict) -> list[dict]:
-    """Validate graph-local entry-node and exposed-variable references."""
+    """Validate graph-local entry-node, function call and exposed-variable references."""
     diagnostics: list[dict] = []
     node_ids = {
         node.get("id")
@@ -190,6 +190,24 @@ def validate_graph(graph: dict) -> list[dict]:
                     f"/{collection_name}/{index}/entry_node_id",
                     f"entry node '{node_id}' does not resolve in this graph",
                 )
+
+    function_ids = {
+        function.get("id")
+        for function in graph.get("functions", [])
+        if isinstance(function, dict) and isinstance(function.get("id"), str)
+    }
+    for index, node in enumerate(graph.get("nodes", [])):
+        if not isinstance(node, dict) or node.get("node_type_id") != "forge.function.call":
+            continue
+        properties = node.get("properties")
+        target = properties.get("function_id") if isinstance(properties, dict) else None
+        if not isinstance(target, str) or target not in function_ids:
+            add_diagnostic(
+                diagnostics,
+                "SEM-GRAPH-003",
+                f"/nodes/{index}/properties/function_id",
+                "call target does not resolve to a local function",
+            )
 
     for index, parameter in enumerate(graph.get("exposed_parameters", [])):
         if not isinstance(parameter, dict):

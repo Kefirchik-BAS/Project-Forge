@@ -31,7 +31,7 @@ public sealed partial class ProjectService
             if ((totalGraphBytes += source.Bytes.Length) > 16L * 1024 * 1024 ||
                 document.Format != "forge-graph" || document.SchemaVersion != 1 ||
                 document.Nodes is null || document.Nodes.Length > GraphCompiler.MaxNodes ||
-                document.Functions is not { Length: 0 } || document.ExposedParameters is not { Length: 0 })
+                !SceneGraphDraft.SupportedFunctions(document.Functions) || document.ExposedParameters is not { Length: 0 })
                 throw new InvalidDataException("Audio audit: unsupported graph or graph catalog limit exceeded.");
             foreach (var node in document.Nodes)
             {
