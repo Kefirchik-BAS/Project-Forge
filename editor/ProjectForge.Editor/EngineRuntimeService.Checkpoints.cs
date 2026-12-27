@@ -11,7 +11,7 @@ internal sealed partial class EngineRuntimeService
 {
     /// <summary>Builds a fresh world and optionally restores a valid checkpoint from the same scene.</summary>
     internal static EngineRuntimeService StartScene(string directory, ForgeSceneEntity[] entities,
-        ForgeSceneEntity? player, double speed, string keys, PreviewCheckpoint? checkpoint = null, CompiledGraph? graph = null, HudDocument? hud = null, GraphSessionState? session = null, SceneTileMap? tileMap = null, bool depthSort = false, int ambientLight = 100, ScenePrimitive3D[]? scene3D = null, SceneCamera3D? camera3D = null)
+        ForgeSceneEntity? player, double speed, string keys, PreviewCheckpoint? checkpoint = null, CompiledGraph? graph = null, HudDocument? hud = null, GraphSessionState? session = null, SceneTileMap? tileMap = null, bool depthSort = false, int ambientLight = 100, ScenePrimitive3D[]? scene3D = null, SceneCamera3D? camera3D = null, ForgeMaterial[]? materials = null)
     {
         if (ambientLight is < 0 or > 100) throw new ArgumentOutOfRangeException(nameof(ambientLight));
         if (checkpoint is { } saved && player is { Enabled: true } actor && actor.Id == saved.Player &&
@@ -42,7 +42,7 @@ internal sealed partial class EngineRuntimeService
             if (player is not null) world._graphTransformTargets.Remove(player.Id);
             world.InitializeLogic(graph);
             world.InitializeHud(hud);
-            world._sceneAudio = SceneAudioPlayback.Open(directory, graph);
+            world._sceneAudio = SceneAudioPlayback.Open(directory, graph, materialVoices: SceneMaterials.AudioVoices(entities, materials ?? [], graph));
             world.ConfigureMovement(player, speed, keys, checkpoint);
             // No controlled player is also a valid graph scene. Start remains idempotent.
             world.StartLogic();
