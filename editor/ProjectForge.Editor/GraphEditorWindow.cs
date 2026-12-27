@@ -11,7 +11,6 @@ namespace ProjectForge.Editor;
 /// <summary>Scene-scoped node editor. A draft can be incomplete, but Save only publishes compiled graphs.</summary>
 internal sealed partial class GraphEditorWindow : Window
 {
-    private const double CardWidth = 210, CardHeight = 142;
     private double NodeWidth(string type, Guid id = default) => _workspace.Style(type, id).Width;
     private double NodeHeight(string type, Guid id = default)
     {
@@ -103,8 +102,8 @@ internal sealed partial class GraphEditorWindow : Window
             {
                 var x = _scroll.Offset.X / _zoom - _originX + 30;
                 var y = _scroll.Offset.Y / _zoom - _originY + 30;
-                while (_draft.Document.Nodes.Any(n => Math.Abs(n.Position.X - x) < CardWidth + 10 && Math.Abs(n.Position.Y - y) < CardHeight + 10)) y += 155;
-                _selected = _draft.AddNode(selected.Type, x, y);
+                var position=FindFreePosition(x,y,NodeWidth(selected.Type),Math.Max(260,NodeHeight(selected.Type)));
+                _selected = _draft.AddNode(selected.Type,position.X,position.Y);
                 _armed = null; Refresh();
             });
         });
@@ -175,7 +174,7 @@ internal sealed partial class GraphEditorWindow : Window
         advanced.Children.Add(MakeButton("GraphHome", GoToStart));
         var arrange=MakeButton("GraphArrange",()=>TryEdit(()=>
         {
-            if (!_draft.Arrange()) { _status.Text=T("GraphAlreadyArranged"); return; }
+            if (!_draft.Arrange(_nodeLayouts.ToDictionary(p=>p.Key,p=>(p.Value.Width,p.Value.Height)))) { _status.Text=T("GraphAlreadyArranged"); return; }
             _armed=null;
             Refresh();
             GoToStart();
@@ -425,7 +424,7 @@ internal sealed partial class GraphEditorWindow : Window
             var roots = new List<TreeViewItem>();
             foreach (var entry in _draft.Document.Events)
             {
-                var root = new TreeViewItem { Header = NodeLabel(entry.EventTypeId), Tag = entry.EntryNodeId };
+                var root = new TreeViewItem { Header = NoteLabel(entry.EntryNodeId,NodeLabel(entry.EventTypeId)), Tag = entry.EntryNodeId };
                 var seen = new HashSet<Guid> { entry.EntryNodeId };
                 var pending = new Queue<Guid>(); pending.Enqueue(entry.EntryNodeId);
                 while (pending.TryDequeue(out var id))
@@ -433,7 +432,7 @@ internal sealed partial class GraphEditorWindow : Window
                     foreach (var edge in _draft.Document.Connections.Where(e => e.FromNodeId == id))
                     {
                         if (!seen.Add(edge.ToNodeId) || _draft.Find(edge.ToNodeId) is not { } node) continue;
-                        root.Items.Add(new TreeViewItem { Header = PortLabel(edge.FromPortId) + " · " + NodeLabel(node.NodeTypeId), Tag = node.Id });
+                        root.Items.Add(new TreeViewItem { Header = NoteLabel(node.Id,PortLabel(edge.FromPortId) + " · " + NodeLabel(node.NodeTypeId)), Tag = node.Id });
                         pending.Enqueue(node.Id);
                     }
                 }
@@ -451,12 +450,12 @@ internal sealed partial class GraphEditorWindow : Window
         var selected = (_findResults.SelectedItem as Choice)?.Id;
         var choices = _draft.Document.Nodes.Select(node =>
         {
-            string label = NodeLabel(node.NodeTypeId), summary = Summary(node);
+            string label = NodeLabel(node.NodeTypeId), summary = Summary(node), note = _draft.NodeNote(node.Id)??"";
             string id = node.Id.ToString("D");
             string detail = summary.Replace('\r', ' ').Replace('\n', ' ');
             if (detail.Length > 90) detail = detail[..90] + "…";
-            return (Id: node.Id, Search: label + " " + summary + " " + node.NodeTypeId + " " + id,
-                Label: label + " · " + detail + " [" + id[..8] + "]");
+            return (Id: node.Id, Search: label + " " + summary + " " + note + " " + node.NodeTypeId + " " + id,
+                Label: label + " · " + detail + (note.Length==0?"":" · ✎ "+GraphNodeNotes.Preview(note,40)) + " [" + id[..8] + "]");
         }).Where(node => node.Search.Contains(query, StringComparison.OrdinalIgnoreCase))
           .Select(node => new Choice(node.Id, node.Label)).ToArray();
         _findResults.ItemsSource = choices;
@@ -468,13 +467,16 @@ internal sealed partial class GraphEditorWindow : Window
     private void DuplicateSelection()
     {
         if (_selected is not Guid id || _draft.Find(id) is not { } source || !_draft.CanDuplicate(id)) return;
-        double x = source.Position.X <= 99760 ? source.Position.X + 240 : source.Position.X - 240;
-        double direction = source.Position.Y <= 0 ? 1 : -1;
-        double y = source.Position.Y;
-        while (_draft.Document.Nodes.Any(node => Math.Abs(node.Position.X - x) < CardWidth + 10 &&
-            Math.Abs(node.Position.Y - y) < CardHeight + 10)) y += direction * 160;
-        if (Math.Abs(y) > 100000) throw new InvalidOperationException(T("GraphDuplicateUnavailable"));
-        Guid copy = _draft.Duplicate(id, x, y);
+        var style=_workspace.Style(source.NodeTypeId);
+        var ports=_workspace.Layout(source.NodeTypeId);
+        int horizontal=Math.Max(ports.Count(p=>p.EndsWith(":top",StringComparison.Ordinal)),ports.Count(p=>p.EndsWith(":bottom",StringComparison.Ordinal)));
+        double width=Math.Max(style.Width,16+48*horizontal);
+        var copyLayout=MeasureCard(source,width,style.Height);
+        double sourceWidth=_nodeLayouts.GetValueOrDefault(id)?.Width??NodeWidth(source.NodeTypeId,id);
+        double right=source.Position.X+sourceWidth+24;
+        double x=right<=100000?right:source.Position.X-copyLayout.Width-24;
+        var position=FindFreePosition(x,source.Position.Y,copyLayout.Width,copyLayout.Height);
+        Guid copy = _draft.Duplicate(id,position.X,position.Y);
         _selected = copy; _armed = null;
         Refresh();
         FocusNode(copy);
@@ -493,7 +495,7 @@ internal sealed partial class GraphEditorWindow : Window
         double height = layout.Height;
         var card = new Border
         {
-            Width = width, Height = height, CornerRadius = new CornerRadius(style.Shape == "rounded" ? 8 : 0), BorderThickness = new Thickness(2),
+            Tag = node.Id, Width = width, Height = height, CornerRadius = new CornerRadius(style.Shape == "rounded" ? 8 : 0), BorderThickness = new Thickness(2),
             Background = new SolidColorBrush(Color.Parse("#2D3445")), ClipToBounds = true
         };
         var content = new Canvas { Width = width - 4, Height = height - 4 };
@@ -506,7 +508,8 @@ internal sealed partial class GraphEditorWindow : Window
         };
         PlaceControl(header, layout.Title);
         content.Children.Add(header);
-        var summary = new TextBlock { FontSize = 11, Text = Summary(node), TextWrapping = TextWrapping.Wrap };
+        var summary = new TextBlock { FontSize = 11, Text = CardSummary(node), TextWrapping = TextWrapping.Wrap };
+        if(_draft.NodeNote(node.Id) is { } note)ToolTip.SetTip(card,note);
         PlaceControl(summary, layout.Summary);
         content.Children.Add(summary);
         foreach (var port in GraphNodeTypes.Ports(node.NodeTypeId))
@@ -612,6 +615,30 @@ internal sealed partial class GraphEditorWindow : Window
         "rotation_x_degrees"=>"GraphPose3DRotationX","rotation_y_degrees"=>"GraphPose3DRotationY","rotation_z_degrees"=>"GraphPose3DRotationZ",
         "scale_x_percent"=>"GraphPose3DScaleX","scale_y_percent"=>"GraphPose3DScaleY","scale_z_percent"=>"GraphPose3DScaleZ",_=>"GraphMissing"
     });
+
+    /// <summary>Show a short annotated preview without replacing the node's functional summary.</summary>
+    private string CardSummary(GraphNode node) => _draft.NodeNote(node.Id) is { } note
+        ? Summary(node)+"\n✎ "+GraphNodeNotes.Preview(note) : Summary(node);
+
+    /// <summary>Marked outline entries remain linked to the same stable node identity.</summary>
+    private string NoteLabel(Guid id,string label) => _draft.NodeNote(id) is null?label:"✎ "+label;
+
+    /// <summary>Independent note authoring for every node, including events and nodes without runtime fields.</summary>
+    private void BuildNodeNoteEditor(GraphNode node)
+    {
+        var note=_draft.NodeNote(node.Id);
+        var content=new StackPanel {Spacing=5};
+        var input=new TextBox {Name="GraphNodeNoteInput",Text=note??"",MaxLength=GraphNodeNotes.MaxLength,
+            AcceptsReturn=true,TextWrapping=TextWrapping.Wrap,MinHeight=65,IsEnabled=_draft.NotesEditable};
+        content.Children.Add(input);
+        content.Children.Add(Label(T(_draft.NotesEditable?"GraphNoteHelp":"GraphNoteInvalid")));
+        var apply=MakeButton("GraphNoteApply",()=>TryEdit(()=>{_draft.SetNodeNote(node.Id,input.Text??"");Refresh();}));
+        apply.Name="GraphNodeNoteApply";
+        apply.IsEnabled=_draft.NotesEditable;
+        content.Children.Add(apply);
+        _inspector.Children.Add(new Expander {Name="GraphNodeNoteExpander",Header=T("GraphNodeNote"),
+            IsExpanded=note is not null,HorizontalAlignment=HorizontalAlignment.Stretch,Content=content});
+    }
 
     private string Summary(GraphNode node)
     {
@@ -821,6 +848,7 @@ internal sealed partial class GraphEditorWindow : Window
             _inspector.Children.Add(Label(T("GraphSelectHelp"))); return;
         }
         _inspector.Children.Add(Label(NodeLabel(node.NodeTypeId), true));
+        BuildNodeNoteEditor(node);
         TextBox? text = null, number = null, secondaryNumber = null, tertiaryNumber = null, areaWidthInput = null, areaHeightInput = null, jointHertzInput = null, jointDampingInput = null; ComboBox? reference = null, keyChoice = null, operandChoice = null, secondaryOperandChoice = null, tertiaryOperandChoice = null, clipChoice = null, markerChoice = null, otherChoice = null, ray3DMaskChoice = null, contactSetChoice = null; CheckBox? repeatTimer = null, visualFlag = null, loopAudio = null, jointCollideFlag = null;
         if (node.NodeTypeId == GraphNodeTypes.Message)
         {
