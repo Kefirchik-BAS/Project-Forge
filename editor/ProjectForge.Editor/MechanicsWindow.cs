@@ -337,7 +337,9 @@ internal sealed record MechanicParameter(string Label, double Minimum, double Ma
 internal sealed class MechanicsWindow : Window
 {
     private static string T(string key) => EditorLocalization.Get(key);
-    internal sealed record Selection(MechanicPreset Preset, double Value, double Extra, bool ReplacementConfirmed);
+    internal abstract record Selection;
+    internal sealed record ApplyPreset(MechanicPreset Preset, double Value, double Extra, bool ReplacementConfirmed) : Selection;
+    internal sealed record EditExistingParticles(ParticleEmitterSettings Settings) : Selection;
 
     internal MechanicsWindow(ForgeSceneManifest? scene, ForgeSceneEntity? entity, bool locked, bool multiple, MechanicFavorites favorites)
     {
@@ -539,9 +541,20 @@ internal sealed class MechanicsWindow : Window
             var allowed = MechanicPreset.All.Where(p => p.Primary is not null &&
                 assignments.Any(row => row.PresetId == p.Id) && p.Unavailable(scene, entity, locked, multiple) is null &&
                 p.ReplacementWarning(scene, entity) is null).Select(p => p.Id).ToHashSet(StringComparer.Ordinal);
+            var authoredParticles = SceneParticleEmitter.Read(entity);
+            if (!locked && authoredParticles.HasValue) allowed.Add(MechanicOverview.EditParticlesAction);
             var id = await new MechanicOverviewWindow(entity, assignments, allowed, current?.Id,
                 (current is { } selected && DraftDiffers(selected)) || confirm.IsChecked == true).ShowDialog<string?>(this);
             if (id is null || !allowed.Contains(id) || current?.Id == id) return;
+            if (id == MechanicOverview.EditParticlesAction)
+            {
+                if (locked || authoredParticles is not { } initialParticles) return;
+                // Keep the catalog and its draft intact if the specialized editor is cancelled or unchanged.
+                var edited = await new ParticleEmitterWindow(initialParticles).ShowDialog<ParticleEmitterSettings?>(this);
+                if (edited is { } settings && settings.IsValid && settings != initialParticles)
+                    Close(new EditExistingParticles(settings));
+                return;
+            }
             var preset = MechanicPreset.All.Single(p => p.Id == id);
             updating = true;
             categories.SelectedIndex = Array.IndexOf(categoryKeys, preset.Category);
@@ -594,7 +607,7 @@ internal sealed class MechanicsWindow : Window
             if (current is not { } p || p.Unavailable(scene, entity, locked, multiple) is not null ||
                 p.ReplacementWarning(scene, entity) is not null && confirm.IsChecked != true ||
                 !p.TryValues(value.Text, extra.Text, out double v, out double x, out _)) { Validate(); return; }
-            Close(new Selection(p, v, x, confirm.IsChecked == true));
+            Close(new ApplyPreset(p, v, x, confirm.IsChecked == true));
         };
         cancel.Click += (_, _) => Close();
         Content = grid; Filter();

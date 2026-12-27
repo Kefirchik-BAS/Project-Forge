@@ -10766,6 +10766,145 @@ public partial class MainWindow
     }
 
     /// <summary>Existing authored mechanics require explicit replacement, while protected shapes never convert in the catalog.</summary>
+    /// <summary>Edit a custom authored emitter through the catalog, preserving unrelated components and draft on cancellation.</summary>
+    private async Task VerifyMechanicParticleEditingAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Mechanic particle editing");
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        var original = new ProjectForge.Gameplay.ParticleEmitterSettings(0, 123, 194, 27, 38, -41, 12,
+            0x1234AB, 25, 0xABC123, ProjectForge.Gameplay.ParticleShape.Diamond);
+        var target = ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id=Guid.NewGuid(), Name="Custom effect", Enabled=true },
+            new ForgeTransform2D(10,20,30,1.25,1.5));
+        target = SceneLighting2D.Write(target,new PointLight2D(190,72,0xCC8844,25,55));
+        target = SceneParticleEmitter.Write(target,original);
+        // Editing must remain possible at the emitter limit; all existing UUIDs and settings must survive.
+        var fillers = Enumerable.Range(1,ProjectForge.Gameplay.ParticleSimulation.EmitterLimit-1).Select(i =>
+            SceneParticleEmitter.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id=Guid.NewGuid(), Name=$"Emitter {i}", Enabled=false },
+                new ForgeTransform2D(i*25,100,0,1,1)),original)).ToArray();
+        scene = scene with { Entities=[target,..fillers] };
+        await _projectService.SaveSceneAsync(project,scene);
+        await ShowProjectAsync(project); RefreshHierarchy(target.Id); ResetHistory(); RefreshHierarchy(target.Id);
+        ForgeSceneEntity Current() => _currentScene!.Entities.Single(e=>e.Id==target.Id);
+        var before = _currentScene!;
+        var rows=MechanicOverview.Describe(before,Current());
+        if(rows.Single(r=>r.ActionId==MechanicOverview.EditParticlesAction).PresetId is not null)
+            throw new Exception("Custom emitter was incorrectly attributed to a preset");
+        static T Control<T>(Window w,string name) where T:Control => w.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static async Task Until(Func<bool> done,string error)
+        {for(int i=0;i<150;i++){if(done())return;await Task.Delay(20);}throw new Exception(error);}
+        var task=ShowMechanicsAsync();
+        await Until(()=>OwnedWindows.OfType<MechanicsWindow>().Any(w=>w.IsVisible),"Particle catalog missing");
+        var catalog=OwnedWindows.OfType<MechanicsWindow>().Single(w=>w.IsVisible);
+        MechanicOverviewWindow? overview=null; ParticleEmitterWindow? editor=null;
+        try
+        {
+            var search=Control<TextBox>(catalog,"MechanicSearch");
+            var list=Control<ListBox>(catalog,"MechanicList");
+            search.Text="ConeLight";
+            await Until(()=>(list.SelectedItem as MechanicPreset)?.Id=="ConeLight","Light draft missing");
+            var draft=Control<TextBox>(catalog,"MechanicValue");draft.Text="222";
+            async Task<MechanicOverviewWindow> OpenOverview()
+            {
+                Click(Control<Button>(catalog,"MechanicOverview"));
+                await Until(()=>catalog.OwnedWindows.OfType<MechanicOverviewWindow>().Any(w=>w.IsVisible &&
+                    w.GetVisualDescendants().OfType<Button>().Any(b=>b.Name=="MechanicOverviewEditParticles")),"Particle action missing");
+                return catalog.OwnedWindows.OfType<MechanicOverviewWindow>().Single(w=>w.IsVisible);
+            }
+            async Task<ParticleEmitterWindow> OpenEditor()
+            {
+                overview=await OpenOverview();
+                var link=Control<Button>(overview,"MechanicOverviewEditParticles");
+                var consent=Control<CheckBox>(overview,"MechanicOverviewDiscardDraft");
+                if(link.IsEnabled||!consent.IsVisible)throw new Exception("Dirty draft is not protected");
+                Click(link);await Task.Delay(25);
+                if(!overview.IsVisible||catalog.OwnedWindows.OfType<ParticleEmitterWindow>().Any(w=>w.IsVisible))
+                    throw new Exception("Unconfirmed particle action accepted");
+                consent.IsChecked=true;
+                await Until(()=>link.IsEnabled,"Consented particle action disabled");
+                Click(link);
+                await Until(()=>catalog.OwnedWindows.OfType<ParticleEmitterWindow>().Any(w=>w.IsVisible &&
+                    w.GetVisualDescendants().OfType<TextBox>().Any(b=>b.Name=="ParticleRate")),"Particle editor missing");
+                return catalog.OwnedWindows.OfType<ParticleEmitterWindow>().Single(w=>w.IsVisible);
+            }
+            editor=await OpenEditor();
+            var expectedFields=new Dictionary<string,string>
+            { ["ParticleRate"]="0",["ParticleLife"]="123",["ParticleSpeed"]="194",["ParticleDirection"]="27",
+              ["ParticleSpread"]="38",["ParticleGravity"]="-41",["ParticleSize"]="12",["ParticleColor"]="#1234AB",
+              ["ParticleEndSize"]="25",["ParticleEndColor"]="#ABC123" };
+            foreach(var pair in expectedFields)
+                if(Control<TextBox>(editor,pair.Key).Text!=pair.Value)throw new Exception("Particle draft missing authored "+pair.Key);
+            if(Control<ComboBox>(editor,"ParticleShapeInput").SelectedIndex!=2)throw new Exception("Particle shape reset");
+            Control<TextBox>(editor,"ParticleRate").Text="121"; Click(Control<Button>(editor,"ParticleApply"));
+            if(!editor.IsVisible||!ReferenceEquals(before,_currentScene)||_history.CanUndo)
+                throw new Exception("Invalid particle form applied");
+            Click(Control<Button>(editor,"ParticleCancel"));
+            await Until(()=>!editor.IsVisible&&catalog.IsVisible,"Particle cancel did not return");
+            if(draft.Text!="222"||search.Text!="ConeLight"||!ReferenceEquals(before,_currentScene)||_history.CanUndo)
+                throw new Exception("Cancelled particle editor discarded draft or edited scene");
+            editor=await OpenEditor();
+            Click(Control<Button>(editor,"ParticleApply"));
+            await Until(()=>!editor.IsVisible&&catalog.IsVisible,"Unchanged particle edit did not return");
+            if(draft.Text!="222"||!ReferenceEquals(before,_currentScene)||_history.CanUndo)
+                throw new Exception("Unchanged particle form edited scene or draft");
+            editor=await OpenEditor();
+            Control<TextBox>(editor,"ParticleRate").Text="35";
+            await Task.Delay(50);
+            CaptureTestWindow(editor,"mechanics-existing-particles");
+            Click(Control<Button>(editor,"ParticleApply"));
+            await Until(()=>task.IsCompleted,"Particle apply did not finish");
+            await task;
+            if(SceneParticleEmitter.Read(Current())!=(original with { Rate=35 }) ||
+                SceneLighting2D.Read(Current())!=SceneLighting2D.Read(target) ||
+                ForgeSceneTransform2D.Read(Current())!=ForgeSceneTransform2D.Read(target) ||
+                !_currentScene!.Entities.Where(e=>e.Id!=target.Id).SequenceEqual(before.Entities.Where(e=>e.Id!=target.Id)) ||
+                !_history.CanUndo)throw new Exception("Particle edit replaced unrelated data or lost history");
+            MoveHistory(false);
+            if(SceneParticleEmitter.Read(Current())!=original||_history.CanUndo)throw new Exception("Particle edit was not one undo");
+            MoveHistory(true);
+            if(SceneParticleEmitter.Read(Current())!=(original with { Rate=35 }))throw new Exception("Particle redo failed");
+            await _projectService.SaveSceneAsync(project,_currentScene!);
+            var reloaded=await _projectService.LoadMainSceneAsync(project);
+            if(SceneParticleEmitter.Read(reloaded.Entities.Single(e=>e.Id==target.Id))!=(original with { Rate=35 }))
+                throw new Exception("Particle edit did not survive reload");
+            using(var world=EngineRuntimeService.StartScene(Path.GetDirectoryName(project.ProjectFilePath)!,reloaded.Entities,null,100,"WASD"))
+            {
+                for(int tick=0;tick<60;tick++)world.Update(1.0/60);
+                var particles=world.CaptureParticles();
+                if(particles.Length!=35||particles.Any(p=>p.Emitter!=target.Id||p.Shape!=original.Shape))
+                    throw new Exception("Reloaded particle edit did not change actual simulation");
+            }
+        }
+        finally
+        {
+            if(editor?.IsVisible==true)editor.Close(null);
+            if(overview?.IsVisible==true)overview.Close();
+            if(catalog.IsVisible)catalog.Close();
+            await task;
+        }
+        // Locked objects remain inspectable but never expose the direct edit action.
+        _fixedObjects.Add(target.Id);
+        var lockedTask=ShowMechanicsAsync();
+        await Until(()=>OwnedWindows.OfType<MechanicsWindow>().Any(w=>w.IsVisible),"Locked catalog missing");
+        var lockedCatalog=OwnedWindows.OfType<MechanicsWindow>().Single(w=>w.IsVisible);
+        MechanicOverviewWindow? lockedOverview=null;
+        try
+        {
+            Click(Control<Button>(lockedCatalog,"MechanicOverview"));
+            await Until(()=>lockedCatalog.OwnedWindows.OfType<MechanicOverviewWindow>().Any(w=>w.IsVisible &&
+                w.GetVisualDescendants().OfType<TextBlock>().Any(x=>x.Name=="MechanicOverviewRowTitle")),"Locked overview missing");
+            lockedOverview=lockedCatalog.OwnedWindows.OfType<MechanicOverviewWindow>().Single(w=>w.IsVisible);
+            if(lockedOverview.GetVisualDescendants().OfType<Button>().Any(b=>b.Name=="MechanicOverviewEditParticles"))
+                throw new Exception("Locked emitter exposed an edit action");
+        }
+        finally
+        {
+            if(lockedOverview?.IsVisible==true)lockedOverview.Close();
+            if(lockedCatalog.IsVisible)lockedCatalog.Close();
+            await lockedTask; _fixedObjects.Remove(target.Id);
+        }
+    }
+
     /// <summary>Filter actual modal choices by compatibility without losing a hidden draft, changing the scene or writing preferences.</summary>
     private async Task VerifyMechanicCompatibilityFilterAsync(DirectoryInfo root)
     {
@@ -11157,6 +11296,7 @@ public partial class MainWindow
         await VerifyMechanicTileRoutesAsync(root);
         await VerifyMechanicOverviewAsync(root);
         await VerifyMechanicCompatibilityFilterAsync(root);
+        await VerifyMechanicParticleEditingAsync(root);
         await VerifyDecorBehavioursAsync(root);
         await VerifyDecorExampleAsync(root);
         await VerifySpriteAuditAsync(root);
