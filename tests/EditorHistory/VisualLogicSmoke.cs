@@ -326,7 +326,31 @@ internal static class VisualLogicSmoke
             !typedCopy.Inputs.SequenceEqual(typedF.Inputs)||!typedCopy.Outputs.SequenceEqual(typedF.Outputs))
             throw new Exception("Typed function declarations roundtrip");
         var typedCompiled=GraphCompiler.Compile(typedSource);
-        var typedInstance=typedCompiled.Instantiate();typedInstance.Start();
+        var typedInstance=typedCompiled.Instantiate();var unrecorded=typedInstance.Start();
+        if(unrecorded.FunctionCalls.Length!=0||unrecorded.OmittedFunctionCalls!=0)
+            throw new Exception("Function trace captured without opt-in");
+        var traced=typedCompiled.Instantiate();traced.CaptureFunctionCalls=true;
+        var recorded=traced.Start();var calls=recorded.FunctionCalls;
+        if(recorded.OmittedFunctionCalls!=0||!calls.Select(c=>c.Depth).SequenceEqual(new[]{1,2,1,2})||
+            !calls.Select(c=>c.FunctionId).SequenceEqual(new[]{fId,gId,fId,gId})||
+            !calls.Select(c=>c.CallNodeId).SequenceEqual(new[]{typedCall1.Id,nestedTyped.Id,typedCall2.Id,nestedTyped.Id})||
+            !calls.Select(c=>c.Inputs.Single().Value).SequenceEqual(new[]{3,3,10,10})||
+            !calls.Select(c=>c.Outputs.Single().Value).SequenceEqual(new[]{10,7,24,21})||
+            calls[0].Inputs[0].Id!=fInput.Id||calls[0].Outputs[0].Name!=fOutput.Name||traced.ReadInt(variable)!=24)
+            throw new Exception("Function trace ordering, copied arguments/output or execution");
+        var repeatedCalls=Enumerable.Range(0,9).Select(_=>Node(GraphNodeTypes.CallFunction,("function_id",fId))).ToArray();
+        var repeatedGraph=typedGraph with {
+            Nodes=typedGraph.Nodes.Where(n=>n.Id!=typedCall1.Id&&n.Id!=typedCall2.Id).Concat(repeatedCalls).ToArray(),
+            Connections=typedGraph.Connections.Where(c=>c.FromNodeId!=start.Id&&c.FromNodeId!=typedCall1.Id&&c.FromNodeId!=typedCall2.Id)
+                .Concat(new[]{Connect(start,"out",repeatedCalls[0])})
+                .Concat(repeatedCalls.Zip(repeatedCalls.Skip(1),(a,b)=>Connect(a,"out",b)))
+                .Append(Connect(repeatedCalls[^1],"out",end)).ToArray()
+        };
+        var capped=GraphCompiler.Compile(repeatedGraph).Instantiate();capped.CaptureFunctionCalls=true;
+        var cappedTrace=capped.Start();
+        if(cappedTrace.FunctionCalls.Length!=GraphInstance.MaxFunctionCallTrace||cappedTrace.OmittedFunctionCalls!=2||
+            cappedTrace.FunctionCalls[0].Outputs.Single().Value!=18||capped.ReadInt(variable)!=0)
+            throw new Exception("Bounded trace or discarded result snapshot");
         if(typedInstance.ReadInt(variable)!=24||typedInstance.TryReadInt(fInput.Id,out _)||
             typedInstance.InspectVariables().Any(v=>v.Id==fInput.Id||v.Id==gOutput.Id))
             throw new Exception("Typed repeated/nested arguments, return mapping or scoped slot leakage");
@@ -347,7 +371,7 @@ internal static class VisualLogicSmoke
         Reject(()=>GraphCompiler.Compile(MutateTyped(typedCall1,Node(GraphNodeTypes.CallFunction,
             ("function_id",fId),("outputs",Bind(fOutput.Id,42))))),"GRAPH_FUNCTION_BINDING");
         var typedFault=MutateTyped(addResult,Node(GraphNodeTypes.DivideInt,("variable_id",gOutput.Id),("operand_variable_id",divisor)));
-        var typedFaultInstance=GraphCompiler.Compile(typedFault).Instantiate();
+        var typedFaultInstance=GraphCompiler.Compile(typedFault).Instantiate();typedFaultInstance.CaptureFunctionCalls=true;
         Reject(()=>typedFaultInstance.Start(),"GRAPH_DIVIDE_ZERO");
         if(typedFaultInstance.ReadInt(variable)!=0)throw new Exception("Fault exposed partially returned parameters");
 
