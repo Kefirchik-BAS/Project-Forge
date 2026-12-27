@@ -6903,6 +6903,65 @@ public partial class MainWindow
     }
 
     /// <summary>Trial ambient and source settings in the actual F5 preview, then independently transfer only explicitly selected authoring fields.</summary>
+    private async Task VerifyRuntimeFrameProfilerAsync(DirectoryInfo root)
+    {
+        string directory=Directory.CreateDirectory(Path.Combine(root.FullName,"RuntimeFrameProfiler")).FullName;
+        var entity=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Profiler"},ForgeTransform2D.Default);
+        var scene=new ForgeSceneManifest{SceneId=Guid.NewGuid(),Name="Profiler",Entities=[entity]};
+        using var runtime=EngineRuntimeService.StartScene(directory,scene.Entities,entity,180,SceneMovementKeys.Default);
+        var preview=new RuntimePreviewWindow(directory,runtime,SceneCamera.Default);
+        preview.EnablePoseComparison(scene);preview.Show();
+        try
+        {
+            await Task.Delay(100);
+            var button=preview.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="RuntimeFrameProfiler");
+            if(!button.IsVisible)throw new Exception("F5 profiler is hidden");
+            async Task<RuntimeFrameProfilerWindow> Open()
+            {
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(60);
+                return preview.OwnedWindows.OfType<RuntimeFrameProfilerWindow>().Single(w=>w.IsVisible);
+            }
+            var window=await Open();
+            T Find<T>(string name) where T:Control=>window.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+            long start=System.Diagnostics.Stopwatch.GetTimestamp(),quarter=System.Diagnostics.Stopwatch.Frequency/4+1;
+            var entities=runtime.CaptureSnapshot().ToArray();
+            void Frame(int n,double update=2,double view=4,bool clock=true)
+            {preview.Render(entities,frameTick:clock,frameTimestamp:start+n*quarter);preview.RecordFrameWork(update,view);}
+            Frame(0);Frame(1);Frame(1,99,99,false);Frame(2);
+            var rows=Find<ListBox>("ProfilerRows");
+            if(rows.Items.Count!=1||!Find<TextBlock>("ProfilerLatest").Text!.Contains("4"))throw new Exception("F5 profiler sample without HUD");
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(60);
+            if(preview.OwnedWindows.OfType<RuntimeFrameProfilerWindow>().Count(w=>w.IsVisible)!=1)throw new Exception("Duplicate profiler");
+            preview.SetPlaybackState(true);Frame(8);Frame(12);
+            if(rows.Items.Count!=1||Find<TextBlock>("ProfilerStatus").Text!=EditorLocalization.Get("FrameProfilerPaused"))
+                throw new Exception("Profiler did not retain history across pause");
+            preview.SetPlaybackState(false);Frame(20);Frame(21);Frame(22);
+            if(rows.Items.Count!=2||Find<TextBlock>("ProfilerStatus").Text!=EditorLocalization.Get("FrameProfilerRunning"))
+                throw new Exception("Profiler pause gap included or sample missing");
+            await Task.Delay(100);
+            if(!rows.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text?.StartsWith("#1 · FPS")==true))throw new Exception("Profiler history not visually rendered");
+            CaptureTestWindow(window,"runtime-frame-profiler");
+            Find<Button>("ProfilerClear").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(rows.Items.Count!=0||Find<TextBlock>("ProfilerLatest").Text!=EditorLocalization.Get("FrameProfilerEmpty"))
+                throw new Exception("Profiler clear not reflected");
+            window.Close();Frame(24);Frame(26);Frame(28);
+            window=await Open();
+            if(Find<ListBox>("ProfilerRows").Items.Count!=0||!runtime.CaptureSnapshot().SequenceEqual(entities))
+                throw new Exception("Profiler closed state or world mutation");
+            preview.Close();
+            if(window.IsVisible)throw new Exception("Preview leaked profiler");
+        }
+        finally{if(preview.IsVisible)preview.Close();}
+        runtime.Dispose();
+        using var other=EngineRuntimeService.StartScene(directory,scene.Entities,entity,180,SceneMovementKeys.Default);
+        var unconfigured=new RuntimePreviewWindow(directory,other,SceneCamera.Default);
+        unconfigured.Show();try
+        {
+            if(unconfigured.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="RuntimeFrameProfiler").IsVisible)
+                throw new Exception("Profiler visible without normal F5 configuration");
+        }finally{unconfigured.Close();}
+    }
+
     private async Task VerifyRuntimeLightingTrialAsync(DirectoryInfo root)
     {
         var project=await _projectService.CreateAsync(root.FullName,"Runtime lighting trial");await ShowProjectAsync(project);
@@ -8327,6 +8386,7 @@ public partial class MainWindow
         await VerifyRuntimeAppearanceTrialAsync(root);
         await VerifyRuntimeLightingComparisonAsync(root);
         await VerifyRuntimeLightingTrialAsync(root);
+        await VerifyRuntimeFrameProfilerAsync(root);
         await VerifyRuntimePoseComparisonAsync(root);
         await VerifyRuntimePoseTransferAsync(root);
         await VerifyRuntimePoseBatchAsync(root);

@@ -36,6 +36,7 @@
     <Compile Include="../../editor/ProjectForge.Editor/SystemResourceSampler.cs" Link="SystemResourceSampler.cs" />
     <Compile Include="../../editor/ProjectForge.Editor/NvidiaResourceSampler.cs" Link="NvidiaResourceSampler.cs" />
     <Compile Include="../../editor/ProjectForge.Editor/PreviewMetrics.cs" Link="PreviewMetrics.cs" />
+    <Compile Include="../../editor/ProjectForge.Editor/PreviewFrameProfiler.cs" Link="PreviewFrameProfiler.cs" />
     <Compile Include="../../editor/ProjectForge.Editor/EditHistory.cs" Link="EditHistory.cs" />
     <Compile Include="../../editor/ProjectForge.Editor/WorkspaceLayoutProfiles.cs" Link="WorkspaceLayoutProfiles.cs" />
     <Compile Include="../../editor/ProjectForge.Editor/WorkspaceShortcuts.cs" Link="WorkspaceShortcuts.cs" />

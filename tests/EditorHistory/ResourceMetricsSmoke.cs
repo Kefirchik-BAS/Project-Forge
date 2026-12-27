@@ -74,6 +74,32 @@ internal static class ResourceMetricsSmoke
         metrics.Frame(timing, true);
         if (metrics.Read(HudValueSource.UpdateTime) is not null || metrics.Read(HudValueSource.WorstFrameTime) is not null)
             throw new Exception("Timing metrics remained after pause");
+        var profiler = new PreviewFrameProfiler();
+        long t = System.Diagnostics.Stopwatch.GetTimestamp(), interval = System.Diagnostics.Stopwatch.Frequency / 4 + 1;
+        profiler.Frame(false,true,t); profiler.Complete(50,50);
+        profiler.Frame(false,true,t+interval); profiler.Complete(2,5);
+        profiler.Frame(false,false,t+interval+1);
+        profiler.Frame(false,true,t+2*interval);
+        if (!profiler.Complete(4,7) || profiler.Complete(100,100) ||
+            profiler.Snapshot().Single() is not { Frames:2, UpdateMs:3, ViewMs:6 } sample ||
+            Math.Abs(sample.Fps-4)>.01 || Math.Abs(sample.WorstMs-250)>.01)
+            throw new Exception("Independent profiler timings or double-count");
+        profiler.Frame(false,true,t+3*interval);profiler.Complete(6,7);
+        profiler.Frame(true,true,t+5*interval);profiler.Complete(99,99);
+        profiler.Frame(false,true,t+6*interval);profiler.Complete(99,99);
+        profiler.Frame(false,true,t+7*interval);profiler.Complete(double.NaN,1);
+        if(profiler.Snapshot().Count!=1)throw new Exception("Profiler pause/invalid partial sample");
+        profiler.Clear();
+        for(int i=0;i<122;i++)
+        {
+            long tick=t+i*3*interval;
+            profiler.Frame(false,true,tick);profiler.Complete(1,2);
+        }
+        var profiles=profiler.Snapshot();
+        if(profiles.Count!=PreviewFrameProfiler.Capacity||profiles[0].Sequence!=121||profiles[^1].Sequence!=2)
+            throw new Exception("Profiler history bounded chronological sampling");
+        profiler.Clear();
+        if(profiler.Snapshot().Count!=0)throw new Exception("Profiler clear");
         var gpu = NvidiaResourceSampler.Normalize(55, new(8UL * 1048576, 3UL * 1048576, 5UL * 1048576));
         if (gpu is not { Available: true, GpuPercent: 55, VramUsedMiB: 5 } ||
             NvidiaResourceSampler.Normalize(101, new(2, 0, 3)).Available ||

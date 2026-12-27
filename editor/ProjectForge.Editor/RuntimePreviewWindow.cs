@@ -293,6 +293,8 @@ internal sealed partial class RuntimePreviewWindow : Window
         }
         _poseComparison.Click+=(_,_)=>OpenPoseComparison();
         controls.Children.Add(_poseComparison);
+        _profilerButton.Click += (_, _) => OpenFrameProfiler();
+        controls.Children.Add(_profilerButton);
         _appearanceComparison.Click+=(_,_)=>OpenAppearanceComparison();
         controls.Children.Add(_appearanceComparison);
         _lightingComparison.Click+=(_,_)=>OpenLightingComparison();
@@ -336,6 +338,8 @@ internal sealed partial class RuntimePreviewWindow : Window
     public void ApplyLanguage()
     {
         RefreshPhysicsButton();
+        _profilerButton.Content=EditorLocalization.Get("FrameProfilerTitle");
+        if (_profilerWindow is {} profilerWindow) { profilerWindow.ApplyLanguage(); profilerWindow.Refresh(_profiler!.Snapshot()); _profilerState = null; UpdateFrameProfiler(false, 0); }
         LocalizeSegmentInspector();
         LocalizeSphereInspector();
         LocalizeContactInspector();
@@ -369,6 +373,7 @@ internal sealed partial class RuntimePreviewWindow : Window
     {
         if (paused) _metrics.Frame(_runtimeService.Hud, true);
         _paused = paused;
+        UpdateFrameProfiler(false, 0);
         _saveCheckpoint.Content = EditorLocalization.Get("GameSaveCheckpoint");
         _loadCheckpoint.Content = EditorLocalization.Get("GameLoadCheckpoint");
         _pause.Content = EditorLocalization.Get(paused ? "ButtonResume" : "ButtonPause") + "  F7";
@@ -471,6 +476,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         RefreshAnimationInspector(force: !frameTick && _paused);
         _authoredHud.SetDocument(_runtimeService.Hud);
         _metrics.Frame(_runtimeService.Hud, _paused || _runtimeService.GameEnded || IsNativeRendererVisible, frameTick, frameTimestamp);
+        UpdateFrameProfiler(frameTick, frameTimestamp);
         _authoredHud.RefreshValues();
         _authoredHud.RefreshVisibility();
         _authoredHud.IsVisible = _nativeHost?.IsVisible != true;
@@ -522,7 +528,11 @@ internal sealed partial class RuntimePreviewWindow : Window
     }
 
     /// <summary>Record CPU-side animation work once the view preparation returns.</summary>
-    internal void RecordFrameWork(double updateMs, double viewMs) => _metrics.RecordWork(updateMs, viewMs);
+    internal void RecordFrameWork(double updateMs, double viewMs)
+    {
+        _metrics.RecordWork(updateMs, viewMs);
+        if (_profiler is {} profiler && profiler.Complete(updateMs, viewMs)) _profilerWindow?.Refresh(profiler.Snapshot());
+    }
 
     /// <summary>
     /// Indicates whether the native GPU diagnostic surface is currently visible.
@@ -558,6 +568,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         _nativeHost.IsVisible = showNative;
         RefreshTrialDragMode();
         RefreshLightingTrial();
+        UpdateFrameProfiler(false, 0);
         RefreshCameraInspection();
         RefreshPhysicsButton();
         _canvas.IsVisible = !showNative;
@@ -922,6 +933,7 @@ internal sealed partial class RuntimePreviewWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         CancelTrialDrag();
+        CloseFrameProfiler();
         ClearWorldVisuals();
         DisposeLightBitmap();
         _spriteTints.Dispose();
