@@ -38,12 +38,14 @@ public partial class MainWindow
                 var runtime=_runtimeService;
                 Func<RuntimePoseTransfer[],RuntimePoseTransferResult>? transfer=null;
                 Func<Guid,bool>? trialAllowed=null;
+                Func<RuntimeAppearanceTransfer[],RuntimePoseTransferResult>? appearanceTransfer=null;
                 if(_currentProject is {} project&&_currentScene?.SceneId==level.SceneId)
                 {
                     transfer=request=>ApplyCapturedRuntimePoses(project,level,runtime,request);
                     trialAllowed=id=>CanTrialRuntimePose(project,level,runtime,id);
+                    appearanceTransfer=request=>ApplyCapturedRuntimeAppearances(project,level,runtime,request);
                 }
-                _runtimePreview.EnablePoseComparison(level,transfer,trialAllowed);
+                _runtimePreview.EnablePoseComparison(level,transfer,trialAllowed,appearanceTransfer);
             }
         }
         _runtimePreview.PauseRequested += OnPauseRuntimeClick;
