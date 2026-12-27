@@ -20,6 +20,12 @@ internal static class EditorLocalization
     private static readonly Dictionary<string, (string Ru, string En)> Dialogs = new()
     {
             ["PresetAll"] = ("Все категории", "All categories"),
+            ["PresetFavorites"] = ("★ Избранные механики", "★ Favorite mechanics"),
+            ["PresetAddFavorite"] = ("☆ В избранное", "☆ Add to favorites"),
+            ["PresetRemoveFavorite"] = ("★ Убрать из избранного", "★ Remove favorite"),
+            ["PresetFavoriteHelp"] = ("Запомнить заготовку в локальных настройках редактора, без изменения сцены. Избранное доступно во всех проектах.", "Remember this preset in local editor preferences without altering the scene. Favorites are available in all projects."),
+            ["PresetFavoritesEmpty"] = ("Нет избранных механик. Выберите заготовку в другой категории и нажмите «В избранное».", "No favorites. Choose a preset in another category and click Add to favorites."),
+            ["PresetFavoriteSaveFailed"] = ("Не удалось сохранить избранное. Оно действует в текущем сеансе.", "Could not save favorites. They remain active for this session."),
             ["PresetGameplay"] = ("Игровые механики", "Gameplay"),
             ["PresetBehaviour"] = ("Поведения и NPC", "Behaviours and NPCs"),
             ["PresetParticles"] = ("Частицы", "Particles"),
