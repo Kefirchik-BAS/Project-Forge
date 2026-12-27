@@ -12671,6 +12671,7 @@ public partial class MainWindow
         await VerifyTriggerTimelineAsync(root);
         await VerifyInteractionScriptAsync(root);
         await VerifyCollectibleRecipeAsync(root);
+        await VerifyObjectiveGateRecipeAsync(root);
         await VerifyGraphTimelineAsync(root);
         await VerifyScriptTimelineAsync(root);
         await VerifyHudTextGraphAsync(root);
@@ -16714,6 +16715,108 @@ public partial class MainWindow
         finally { File.Delete(nextFile); }
     }
 
+    /// <summary>Exercise the shared world identity index through actual graph, animation and SDK native reads.</summary>
+    private static void VerifyRuntimeEntityIndex(string directory)
+    {
+        const string asset = "Assets/Sprites/test.png";
+        var marker = new AnimationFrameMarker(Guid.NewGuid(), "Indexed frame");
+        var clip = new SceneSpriteAnimation([asset, asset], 60, false, Markers: [null, marker]);
+        var actor = clip.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity
+            { Id = Guid.NewGuid(), Name = "Indexed animation" }, new ForgeTransform2D(17, -8, 0, 1, 1)));
+        var library = SceneAnimationLibrary.Read(actor)!;
+        Guid loopId = Guid.NewGuid();
+        actor = (library with { Clips = [library.Default, new(loopId, "Idle",
+            new SceneSpriteAnimation([asset], 60, true))] }).Write(actor);
+        var disabled = actor with { Id = Guid.NewGuid(), Name = "Disabled index fixture", Enabled = false };
+        var observer = ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Index observer" },
+            new ForgeTransform2D(-5, 6, 0, 1, 1));
+        var scene = new ForgeSceneManifest { SceneId = Guid.NewGuid(), Entities = [disabled, observer, actor] };
+        var draft = SceneGraphDraft.Create("World-local identity", [], sceneEntities: ProjectService.GraphEntities(scene),
+            sceneAnimations: ProjectService.GraphAnimations(scene), animationClips: ProjectService.GraphAnimationClips(scene),
+            animationMarkers: ProjectService.GraphAnimationMarkers(scene), transformTargets: ProjectService.GraphTransformTargets(scene));
+        Guid start = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Start).Id;
+        Guid message = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Message).Id;
+        Guid end = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.End).Id;
+        Guid markerCount = draft.AddVariable("Marker count", 0), completionCount = draft.AddVariable("Completion count", 0);
+        Guid readPosition = draft.AddVariable("Indexed position", -1);
+        Guid move = draft.AddNode(GraphNodeTypes.SetPosition2D, 240, 40);
+        draft.SetProperties(move, "", actor.Id, 42, secondaryValue: -7);
+        draft.Connect(start, "out", move); draft.Connect(move, "out", message);
+        Guid markerEntry = draft.AddNode(GraphNodeTypes.AnimationMarker, 40, 250);
+        draft.SetProperties(markerEntry, "", actor.Id, 0, animationMarkerId: marker.Id);
+        Guid increment = draft.AddNode(GraphNodeTypes.AddInt, 240, 250);
+        draft.SetProperties(increment, "", markerCount, 1);
+        Guid read = draft.AddNode(GraphNodeTypes.ReadTransform2D, 440, 250);
+        draft.SetProperties(read, "position_x", actor.Id, 0, otherEntity: readPosition);
+        draft.Connect(markerEntry, "out", increment); draft.Connect(increment, "out", read); draft.Connect(read, "out", end);
+        Guid completionEntry = draft.AddNode(GraphNodeTypes.AnimationCompleted, 40, 460);
+        draft.SetProperties(completionEntry, "", actor.Id, 0, animationClipId: library.DefaultId);
+        Guid completion = draft.AddNode(GraphNodeTypes.AddInt, 240, 460);
+        draft.SetProperties(completion, "", completionCount, 1);
+        Guid select = draft.AddNode(GraphNodeTypes.SelectAnimation, 440, 460);
+        draft.SetProperties(select, "", actor.Id, 0, animationClipId: loopId);
+        draft.Connect(completionEntry, "out", completion); draft.Connect(completion, "out", select); draft.Connect(select, "out", end);
+
+        using var first = EngineRuntimeService.StartScene(directory, scene.Entities, null, 1, SceneMovementKeys.Default, graph: draft.Compile());
+        var transformReader = (IGraphTransformReader)first;
+        var animationReader = (IGraphAnimationStateReader)first;
+        Guid unknown = Guid.NewGuid();
+        if (!transformReader.TryReadTransform(actor.Id, out var initial) || initial.X != 42 || initial.Y != -7 ||
+            transformReader.TryReadTransform(disabled.Id, out _) || transformReader.TryReadTransform(unknown, out _) ||
+            transformReader.TryReadTransform(Guid.Empty, out _) ||
+            animationReader.TryReadAnimationState(disabled.Id, out _) || animationReader.TryReadAnimationState(unknown, out _) ||
+            !first.CaptureSnapshot().Select(item => item.Id).SequenceEqual([observer.Id, actor.Id]))
+            throw new Exception("Native identity index initial graph transform, disabled identity or painter order");
+
+        var firstProbe = new NativeBehaviourProbe();
+        first.AttachTrustedBehaviour(observer.Id, firstProbe);
+        if (!firstProbe.WorldAccess.TryGetEntity(new(actor.Id), out var firstHandle) ||
+            !firstHandle.IsValid || firstHandle.Get<ProjectForge.GameSdk.Transform2D>().X != 42 ||
+            firstProbe.WorldAccess.TryGetEntity(new(disabled.Id), out _) ||
+            firstProbe.WorldAccess.TryGetEntity(new(unknown), out _))
+            throw new Exception("SDK index shared-world or disabled/unknown entity resolution");
+        try { first.AttachTrustedBehaviour(disabled.Id, new NativeBehaviourProbe()); throw new Exception("Disabled native handle accepted"); }
+        catch (ArgumentException) { }
+        using (var query = firstProbe.WorldAccess.Query<ProjectForge.GameSdk.Transform2D>())
+        {
+            var ids = new List<Guid>();
+            foreach (var item in query) ids.Add(item.Id.Value);
+            if (!ids.SequenceEqual([observer.Id, actor.Id])) throw new Exception("Indexed SDK catalogue lost source order");
+        }
+        first.SetPaused(true);
+        for (int tick = 0; tick < 4; tick++) first.Step();
+        var logic = first.InspectLogic() ?? throw new Exception("Indexed animation graph not running");
+        int Value(Guid id) => logic.Variables.Single(variable => variable.Id == id).Value;
+        if (logic.Error is not null || Value(markerCount) != 1 || Value(completionCount) != 1 || Value(readPosition) != 42 ||
+            !animationReader.TryReadAnimationState(actor.Id, out var animation) || animation.ClipId != loopId)
+            throw new Exception("Indexed marker/completion reverse lookup, graph read or forward clip selection failed");
+
+        first.Dispose();
+        if (!firstProbe.Destroyed || !firstProbe.LiveDuringDestroy || firstHandle.IsValid ||
+            firstHandle.TryGet<ProjectForge.GameSdk.Transform2D>(out _) ||
+            firstProbe.WorldAccess.TryGetEntity(new(actor.Id), out _) ||
+            transformReader.TryReadTransform(actor.Id, out _) || animationReader.TryReadAnimationState(actor.Id, out _))
+            throw new Exception("Indexed native handle disposal/lifetime isolation");
+
+        // The native host permits only one active engine per process. Rebuild a
+        // new world with the same authored UUID and different pose; even if native
+        // handle numbers repeat, the old SDK lease/index must remain invalid.
+        var otherActor = ForgeSceneTransform2D.Write(actor, new ForgeTransform2D(-31, 19, 0, 1, 1));
+        using var second = EngineRuntimeService.StartScene(directory, [otherActor], null, 1, SceneMovementKeys.Default);
+        var otherReader = (IGraphTransformReader)second;
+        var secondProbe = new NativeBehaviourProbe();
+        second.AttachTrustedBehaviour(actor.Id, secondProbe);
+        if (!otherReader.TryReadTransform(actor.Id, out var other) || other.X != -31 || other.Y != 19 ||
+            otherReader.TryReadTransform(observer.Id, out _) ||
+            !secondProbe.WorldAccess.TryGetEntity(new(actor.Id), out var secondHandle) ||
+            !secondHandle.IsValid || secondHandle.WorldId == firstHandle.WorldId ||
+            secondHandle.Get<ProjectForge.GameSdk.Transform2D>().X != -31 ||
+            firstHandle.IsValid || firstHandle.TryGet<ProjectForge.GameSdk.Transform2D>(out _) ||
+            firstProbe.WorldAccess.TryGetEntity(new(actor.Id), out _) || transformReader.TryReadTransform(actor.Id, out _))
+            throw new Exception("Indexed replacement world reused old identity or lease");
+        Console.WriteLine("Native runtime entity index: graph transform, marker/completion, SDK ordered query, disabled/stale and independent world PASS");
+    }
+
     /// <summary>Real software F5 culls only clipped markers; native ECS, parallax and asset identity remain live.</summary>
     private static async Task VerifySoftwareSpriteCullingAsync(string directory)
     {
@@ -16838,6 +16941,7 @@ public partial class MainWindow
     private static async Task VerifySpritePresentationRuntimeAsync(string directory)
     {
         VerifyRuntimeSnapshotReuse(directory);
+        VerifyRuntimeEntityIndex(directory);
         await VerifySoftwareSpriteCullingAsync(directory);
         await VerifySoftwareParticleBudgetAsync(directory);
         const string asset = "Assets/Sprites/test.png";
@@ -17041,7 +17145,9 @@ public partial class MainWindow
             }
             CaptureEditorView("home");
             await VerifyProjectTemplateCatalogAsync();
+            await VerifyCSharpSourceCheckAsync(root);
             await VerifyExportReadinessAsync(root);
+            await VerifySaveRevisionsAsync(root);
             await VerifyInspectorTransformToolsAsync(root);
             await VerifyGroupTransformAsync(root);
             await VerifyGroupPivotAsync(root);

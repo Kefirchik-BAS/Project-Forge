@@ -26,6 +26,7 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
         new("Heal", "Gameplay", "trigger", 5, 25),
         new("Checkpoint", "Gameplay", "trigger", 6),
         new("Finish", "Gameplay", "trigger", 3),
+        new("ObjectiveGate", "Gameplay", "scripttrigger", 0),
         new("Portal", "Gameplay", "portal", 7),
         new("Rotate", "Behaviour", "decor", 90),
         new("Bob", "Behaviour", "decor", 1, 24),
@@ -150,6 +151,8 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
         var box = SceneBox2D.Read(entity);
         if (Id == "PersistentPickup" && !CollectibleScriptSettings.SupportsEntity(entity, allowMissingCollider: true))
             return "ScriptCollectibleIneligible";
+        if (Id == "ObjectiveGate" && !ObjectiveGateSettings.SupportsEntity(entity, allowMissingCollider: true))
+            return "ScriptObjectiveIneligible";
         if (Kind is "trigger" or "scripttrigger" or "portal" && (player.Id == entity.Id || box is { Dynamic: true }))
             return "PresetTriggerConflict";
         if (Kind is "trigger" or "scripttrigger" or "portal" && box is { } existingBox &&

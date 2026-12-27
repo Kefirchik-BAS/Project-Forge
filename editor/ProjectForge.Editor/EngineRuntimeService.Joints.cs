@@ -28,7 +28,6 @@ internal sealed partial class EngineRuntimeService
     private void AttachDistanceJoints(ForgeSceneEntity[] entities)
     {
         var enabled = entities.Where(e => e.Enabled).Select(e => e.Id).ToHashSet();
-        var handles = _entityHandles.ToDictionary(e => e.Key, e => e.Value);
         foreach (var entity in entities)
         {
             if (!enabled.Contains(entity.Id) || SceneDistanceJoint2D.Read(entity) is not { } joint ||
@@ -36,7 +35,7 @@ internal sealed partial class EngineRuntimeService
             if (!_physicsEnabled) throw new NotSupportedException(EditorLocalization.Get("PhysicsBuildRequired"));
             try
             {
-                ThrowIfFailed(CreateNativeJoint(handles[entity.Id], handles[joint.Target], joint, out ulong id),
+                ThrowIfFailed(CreateNativeJoint(_entityIndex.RequiredHandle(entity.Id), _entityIndex.RequiredHandle(joint.Target), joint, out ulong id),
                     $"Forge_CreatePhysicsDistanceJoint2D({entity.Name})");
                 if (id == 0) throw new InvalidDataException(EditorLocalization.Get("JointInvalid"));
                 RegisterJoint(entity.Id, joint, id);
@@ -79,9 +78,8 @@ internal sealed partial class EngineRuntimeService
             !_boxes.TryGetValue(owner, out var a) || !_boxes.TryGetValue(joint.Target, out var b) ||
             a.Shape.IsTrigger || b.Shape.IsTrigger ||
             !(a.Shape.Dynamic && !a.Shape.Moving || b.Shape.Dynamic && !b.Shape.Moving)) return false;
-        ulong first = _entityHandles.FirstOrDefault(e => e.Key == owner).Value;
-        Guid target = joint.Target;
-        ulong second = _entityHandles.FirstOrDefault(e => e.Key == target).Value;
+        ulong first = _entityIndex.HandleOrDefault(owner);
+        ulong second = _entityIndex.HandleOrDefault(joint.Target);
         if (first == 0 || second == 0) return false;
         try
         {
@@ -133,8 +131,8 @@ internal sealed partial class EngineRuntimeService
             if (ForgeNative.GetPhysicsDistanceJoint2D(_engine,_world,joint.Handle,ref state) != 0 ||
                 state.Size != Marshal.SizeOf<PhysicsDistanceJointState>() ||
                 state.Flags != ((joint.Description.Spring ? 1u : 0u) | (joint.Description.CollideConnected ? 2u : 0u)) ||
-                state.First != _entityHandles.FirstOrDefault(e => e.Key == owner).Value ||
-                state.Second != _entityHandles.FirstOrDefault(e => e.Key == joint.Description.Target).Value ||
+                state.First != _entityIndex.HandleOrDefault(owner) ||
+                state.Second != _entityIndex.HandleOrDefault(joint.Description.Target) ||
                 !double.IsFinite(state.Rest) || !double.IsFinite(state.Current) || state.Rest <= 0 || state.Current < 0) return false;
             rest = state.Rest; length = state.Current;
             return true;

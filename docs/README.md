@@ -6,6 +6,9 @@
 
 [Критерии готовности первой 2D-версии](Development/2D-Release-Readiness.md) · [Каталог шаблонов стартового экрана](UX/Project-Template-Catalog.md)
 - [Готовность экспорта игры](UX/Game-Export-Readiness.md)
+- [Проверка исходников C#](UX/CSharp-Source-Check.md)
+- [Защита сохранения сцены](UX/Save-Revision-Protection.md)
+- [Условная цель миссии](Examples/Objective-Gate.md)
 
 ## Текущий статус
 

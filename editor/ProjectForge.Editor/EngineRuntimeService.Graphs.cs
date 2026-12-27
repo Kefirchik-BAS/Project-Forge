@@ -749,11 +749,7 @@ internal sealed partial class EngineRuntimeService : IGraphTileRouteReader, IGra
     }
 
     /// <summary>Resolve a scene-local entity to its current opaque solver handle.</summary>
-    private bool TryFindGraphBody(Guid id, out ulong handle)
-    {
-        handle = _entityHandles.FirstOrDefault(entity => entity.Key == id).Value;
-        return handle != 0;
-    }
+    private bool TryFindGraphBody(Guid id, out ulong handle) => _entityIndex.TryGetHandle(id, out handle);
 
     /// <summary>Terminates only the faulty graph instance, never the existing native game world.</summary>
     private void StopFaultedLogic(GraphDiagnosticException error)

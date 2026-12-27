@@ -81,7 +81,7 @@ public partial class MainWindow
                         TriggerAmount = action is 4 or 5 ? (int)selection.Value : 25, TargetScene = null };
                     if (existingBox == nextBox)
                     {
-                        if (preset.Kind == "scripttrigger") SetStatus(EditorLocalization.Get(preset.Id == "PersistentPickup" ? "PresetCollectibleNext" : "PresetScriptNext"));
+                        if (preset.Kind == "scripttrigger") SetStatus(EditorLocalization.Get(preset.Id == "PersistentPickup" ? "PresetCollectibleNext" : preset.Id == "ObjectiveGate" ? "PresetObjectiveNext" : "PresetScriptNext"));
                         return;
                     }
                     updated = SceneBox2D.Write(entity, nextBox);
@@ -191,7 +191,7 @@ public partial class MainWindow
                     break;
                 default: return;
             }
-            CommitMechanicEdit(nextScene, updated, preset.Id == "PersistentPickup" ? "PresetCollectibleNext" : preset.Kind == "scripttrigger" ? "PresetScriptNext" : "PresetApplied");
+            CommitMechanicEdit(nextScene, updated, preset.Id == "PersistentPickup" ? "PresetCollectibleNext" : preset.Id == "ObjectiveGate" ? "PresetObjectiveNext" : preset.Kind == "scripttrigger" ? "PresetScriptNext" : "PresetApplied");
         }
         catch (Exception error) when (error is InvalidOperationException or ArgumentException or InvalidDataException or IOException or UnauthorizedAccessException)
         { SetStatus(error.Message); }
@@ -231,13 +231,23 @@ public partial class MainWindow
             {
                 var keys = SceneSessionKeyCatalog.Collect(source?.Document, SceneHud.Read(scene), scene.Entities)
                     .Select(k => k.Key).ToArray();
-                var chosen = await new TriggerScriptPickerWindow(CollectibleScriptSettings.SupportsEntity(entity), keys)
+                bool canObjective = ObjectiveGateSettings.SupportsEntity(entity);
+                var destinations = canObjective ? catalog.Where(level => level.SceneId != scene.SceneId)
+                    .Select(PortalRepairWindow.Destination.FromScene).ToArray() : [];
+                var chosen = await new TriggerScriptPickerWindow(CollectibleScriptSettings.SupportsEntity(entity), keys, canObjective, destinations)
                     .ShowDialog<TriggerScriptSelection?>(this);
                 if (chosen is null || !Current()) return;
+                if (chosen.Objective is { Action: ObjectiveGateAction.ChangeScene, Destination: Guid target })
+                {
+                    catalog = await _projectService.LoadSceneCatalogAsync(project, scene);
+                    if (!Current() || catalog.FirstOrDefault(level => level.SceneId == target && level.SceneId != scene.SceneId) is not { } latest ||
+                        !destinations.Contains(PortalRepairWindow.Destination.FromScene(latest)))
+                    { SetStatus(EditorLocalization.Get("InspectRepairStale")); return; }
+                }
                 selection = chosen;
             }
             var window = new GraphEditorWindow(project, scene, source, catalog, entity.Id, selection.Recipe,
-                interaction: selection.Interaction, collectible: selection.Collectible);
+                interaction: selection.Interaction, collectible: selection.Collectible, objective: selection.Objective);
             if (await window.ShowDialog<bool>(this)) SetStatus(EditorLocalization.Get("GraphSaved"));
         }
         catch (Exception error) { ReportError(EditorLocalization.Get("GraphEditor"), error); }

@@ -28,6 +28,8 @@ internal sealed partial class EngineRuntimeService : IDisposable
     public string? RendererBackendName => _rendererBackendName;
     // Preserve painter order across both preview backends.
     private readonly List<(Guid Key, ulong Value, string Name)> _entityHandles = new();
+    // UUID lookup is independent of the authored painter-order list and scoped to this world.
+    private readonly RuntimeEntityIndex _entityIndex = new();
     // Bounded by this World's fixed entity catalog; immutable entries never escape as writable state.
     private readonly Dictionary<ulong, RuntimeEntitySnapshot> _snapshotCache = new();
     private RuntimeSnapshotFrame? _snapshotFrame;
@@ -138,6 +140,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
                 }
 
                 _entityHandles.Add((sceneEntity.Id, entityHandle, sceneEntity.Name));
+                _entityIndex.Add(sceneEntity.Id, entityHandle);
 
                 var sceneTransform = ForgeSceneTransform2D.Read(sceneEntity);
                 var nativeTransform = new ForgeAbiTransform2D
@@ -688,6 +691,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
 
         // Script cleanup must precede World destruction so OnDisable/OnDestroy can still read live identities.
         _behaviourRuntime?.Dispose();
+        _entityIndex.Clear();
         _snapshotCache.Clear();
         _spritePathCache.Clear();
         _snapshotFrame = null;
