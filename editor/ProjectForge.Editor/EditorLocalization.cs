@@ -271,6 +271,7 @@ internal static class EditorLocalization
             ["MechanicsTitle"] = ("Механики", "Mechanics"),
             ["CodeBuffers"] = ("Других черновиков", "Other drafts"),
             ["CodeNextFile"] = ("Следующий · Ctrl+Tab", "Next · Ctrl+Tab"),
+            ["GraphSourceFiles"] = ("Найти скрипт C#…", "Find C# script…"),
             ["GraphScripts"] = ("Скрипты ▾", "Scripts ▾"),
             ["CodeTitle"] = ("Редактор кода", "Code editor"),
             ["MechanicsHelp"] = ("Готовые механики для выбранного объекта. Выберите шаблон и настройте параметры.", "Ready-made mechanics for the selected object. Choose a preset and edit its settings."),
