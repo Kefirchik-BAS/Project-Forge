@@ -55,7 +55,7 @@ internal sealed partial class GraphEditorWindow : Window
     private sealed record KeyOption(string Key, string Label) { public override string ToString() => Label; }
 
     /// <summary>Builds a scrollable canvas and a separate property panel; no disk writes occur during editing.</summary>
-    internal GraphEditorWindow(ForgeProjectManifest project, ForgeSceneManifest scene, SceneGraphSource? source, ForgeSceneManifest[]? catalog = null, Guid? attachTrigger = null, int scriptRecipe = 0, Guid? initialNode = null)
+    internal GraphEditorWindow(ForgeProjectManifest project, ForgeSceneManifest scene, SceneGraphSource? source, ForgeSceneManifest[]? catalog = null, Guid? attachTrigger = null, int scriptRecipe = 0, Guid? initialNode = null, InteractionScriptSettings? interaction = null)
     {
         _project = project; _scene = scene; _digest = source?.Digest;
         var triggers = ProjectService.GraphTriggers(scene);
@@ -310,7 +310,12 @@ internal sealed partial class GraphEditorWindow : Window
         Content = root;
         Refresh();
         if (attachTrigger is Guid trigger)
-            TryEdit(() => { var entry = _draft.AttachTriggerScript(trigger, scriptRecipe); Refresh(); FocusNode(entry); });
+            TryEdit(() =>
+            {
+                var entry = _draft.AttachTriggerScript(trigger, scriptRecipe, interaction);
+                Refresh(); FocusNode(entry);
+                Opened += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (IsVisible && _selected == entry) FocusNode(entry); }, Avalonia.Threading.DispatcherPriority.Loaded);
+            });
         else if (initialNode is Guid diagnosed && _draft.Find(diagnosed) is not null)
         {
             FocusNode(diagnosed);

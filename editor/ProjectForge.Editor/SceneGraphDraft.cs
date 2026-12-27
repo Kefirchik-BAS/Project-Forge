@@ -1368,7 +1368,7 @@ internal sealed partial class SceneGraphDraft
     }
 
     /// <summary>Bind a new editable entry to a trigger, or return its existing entry without replacing logic.</summary>
-    internal Guid AttachTriggerScript(Guid trigger, int recipe = 0)
+    internal Guid AttachTriggerScript(Guid trigger, int recipe = 0, InteractionScriptSettings? interaction = null)
     {
         if (!_triggers.Contains(trigger)) throw new InvalidOperationException(EditorLocalization.Get("ScriptHelp"));
         var existing = Document.Nodes.FirstOrDefault(n => n.NodeTypeId == GraphNodeTypes.TriggerEnter && ReadId(n, "entity_id") == trigger);
@@ -1417,6 +1417,8 @@ internal sealed partial class SceneGraphDraft
         }
         else if (recipe == 3)
         {
+            var options = interaction ?? InteractionScriptSettings.Default;
+            if (!options.IsValid) throw new InvalidOperationException(EditorLocalization.Get("ScriptInteractionInvalid"));
             // Each authored trigger owns independent state and counts; no reuse of another script's variable.
             if (y > 99640 || Document.Connections.Length + 9 > GraphCompiler.MaxNodes * 2)
                 throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"));
@@ -1435,7 +1437,7 @@ internal sealed partial class SceneGraphDraft
             var enterEnd = next.AddNode(GraphNodeTypes.End, 512, y);
             next.Connect(entry, "out", enterState); next.Connect(enterState, "out", enterEnd);
 
-            // Preserve any authored exit or E-key continuation; insert an independent state update/guard before it.
+            // Preserve any authored exit or matching key continuation; insert an independent state update/guard before it.
             var existingExit = next.Document.Nodes.FirstOrDefault(n => n.NodeTypeId == GraphNodeTypes.TriggerExit && ReadId(n, "entity_id") == trigger);
             var exit = existingExit?.Id ?? next.AddNode(GraphNodeTypes.TriggerExit, 40, y + 180);
             if (existingExit is null) next.SetProperties(exit, "", trigger, 0);
@@ -1445,16 +1447,16 @@ internal sealed partial class SceneGraphDraft
             var exitEnd = exitContinuation ?? next.AddNode(GraphNodeTypes.End, 512, y + 180);
             next.Connect(exit, "out", exitState); next.Connect(exitState, "out", exitEnd);
 
-            var existingKey = next.Document.Nodes.FirstOrDefault(n => n.NodeTypeId == GraphNodeTypes.KeyDown && ReadValue(n, "key") == "E");
+            var existingKey = next.Document.Nodes.FirstOrDefault(n => n.NodeTypeId == GraphNodeTypes.KeyDown && ReadValue(n, "key") == options.Key);
             var key = existingKey?.Id ?? next.AddNode(GraphNodeTypes.KeyDown, 40, y + 360);
-            if (existingKey is null) next.SetProperties(key, "E", null, 0);
+            if (existingKey is null) next.SetProperties(key, options.Key, null, 0);
             var keyContinuation = next.Document.Connections.FirstOrDefault(e => e.FromNodeId == key && e.FromPortId == "out")?.ToNodeId;
             var guard = next.AddNode(GraphNodeTypes.BranchIntEq, 276, y + 360);
             next.SetProperties(guard, "", inside, 1);
             var add = next.AddNode(GraphNodeTypes.AddInt, 512, y + 360);
-            next.SetProperties(add, "", count, 1);
+            next.SetProperties(add, "", count, options.Amount);
             var message = next.AddNode(GraphNodeTypes.MessageInt, 748, y + 360);
-            next.SetProperties(message, EditorLocalization.Get("ScriptInteractionMessage"), count, 0);
+            next.SetProperties(message, options.Prefix, count, 0);
             var done = keyContinuation ?? next.AddNode(GraphNodeTypes.End, 984, y + 360);
             next.Connect(key, "out", guard); next.Connect(guard, "true", add); next.Connect(guard, "false", done);
             next.Connect(add, "out", message); next.Connect(message, "out", done);

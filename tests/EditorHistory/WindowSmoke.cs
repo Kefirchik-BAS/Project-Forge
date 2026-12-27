@@ -2699,19 +2699,60 @@ public partial class MainWindow
         }finally{if(hud?.IsVisible==true)hud.Close();if(inspection?.IsVisible==true)inspection.Close();await task;}
     }
 
+    /// <summary>Interaction configuration is validated in the real modal and returned only on explicit acceptance.</summary>
+    private async Task VerifyInteractionPickerAsync()
+    {
+        var picker = new TriggerScriptPickerWindow();
+        var task = picker.ShowDialog<TriggerScriptSelection?>(this);
+        T Find<T>(string name) where T : Control => picker.GetVisualDescendants().OfType<T>().Single(x => x.Name == name);
+        try
+        {
+            await Task.Delay(60);
+            var choice = Find<ComboBox>("TriggerScriptRecipe");
+            var key = Find<ComboBox>("TriggerScriptKey");
+            var amount = Find<TextBox>("TriggerScriptAmount");
+            var prefix = Find<TextBox>("TriggerScriptPrefix");
+            var accept = Find<Button>("TriggerScriptApply");
+            choice.SelectedIndex = 3; await Task.Delay(40);
+            if (!key.IsVisible || !Equals(key.SelectedItem, "E") || amount.Text != "1" || !accept.IsEnabled)
+                throw new Exception("Interaction configuration default");
+            amount.Text = "0"; if (accept.IsEnabled) throw new Exception("Interaction configuration accepted zero");
+            amount.Text = "5"; prefix.Text = " "; if (accept.IsEnabled) throw new Exception("Interaction configuration accepted blank text");
+            key.SelectedItem = "R"; prefix.Text = "Счёт: "; await Task.Delay(40);
+            if (!accept.IsEnabled) throw new Exception("Valid interaction configuration rejected");
+            accept.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (await Task.WhenAny(task, Task.Delay(5000)) != task ||
+                await task != new TriggerScriptSelection(3, new InteractionScriptSettings("R", 5, "Счёт: ")))
+                throw new Exception("Interaction configuration changed authored draft");
+        }
+        finally { if (picker.IsVisible) picker.Close(); await task; }
+        picker = new TriggerScriptPickerWindow();
+        task = picker.ShowDialog<TriggerScriptSelection?>(this);
+        try
+        {
+            await Task.Delay(60);
+            Find<ComboBox>("TriggerScriptRecipe").SelectedIndex = 3;
+            Find<Button>("TriggerScriptCancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (await Task.WhenAny(task, Task.Delay(5000)) != task || await task is not null)
+                throw new Exception("Interaction cancellation returned draft");
+        }
+        finally { if (picker.IsVisible) picker.Close(); await task; }
+    }
+
     /// <summary>Two authored interaction scripts independently count a keyboard press only while the player is inside.</summary>
     private async Task VerifyInteractionScriptAsync(DirectoryInfo root)
     {
+        await VerifyInteractionPickerAsync();
         var project = await _projectService.CreateAsync(root.FullName, "Interaction scripts");
         var scene = await _projectService.LoadMainSceneAsync(project);
         var actor = SceneBox2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Actor" },
             ForgeTransform2D.Default), new SceneBox2D(4, 4));
         ForgeSceneEntity Zone(double x) => SceneBox2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Interaction" },
             new ForgeTransform2D(x, 0, 0, 1, 1)), new SceneBox2D(6, 20, IsTrigger: true));
-        var first = Zone(10); var second = Zone(30);
-        scene = new ScenePlayer(actor.Id, 60).Write(scene with { Entities = [actor, first, second] });
+        var first = Zone(10); var second = Zone(30); var third = Zone(50);
+        scene = new ScenePlayer(actor.Id, 60).Write(scene with { Entities = [actor, first, second, third] });
         await _projectService.SaveSceneAsync(project, scene);
-        var draft = SceneGraphDraft.Create("Interaction", [first.Id, second.Id]);
+        var draft = SceneGraphDraft.Create("Interaction", [first.Id, second.Id, third.Id]);
         Guid authoredCount = draft.AddVariable("Authored E", 0);
         Guid authoredKey = draft.AddNode(GraphNodeTypes.KeyDown, 40, 260);
         draft.SetProperties(authoredKey, "E", null, 0);
@@ -2722,6 +2763,14 @@ public partial class MainWindow
         draft.AttachTriggerScript(first.Id, 3); draft.AttachTriggerScript(second.Id, 3);
         if (draft.Document.Nodes.Count(n => n.NodeTypeId == GraphNodeTypes.KeyDown) != 1)
             throw new Exception("Duplicate key event");
+        var originalDraft = draft.Document;
+        try { draft.AttachTriggerScript(third.Id, 3, new InteractionScriptSettings("R", 0, "Invalid")); throw new Exception("Invalid interaction increment accepted"); }
+        catch (InvalidOperationException) { }
+        if (!ReferenceEquals(draft.Document, originalDraft)) throw new Exception("Invalid interaction partially changed draft");
+        draft.AttachTriggerScript(third.Id, 3, new InteractionScriptSettings("R", 5, "Счёт: "));
+        if (draft.Document.Nodes.Count(n => n.NodeTypeId == GraphNodeTypes.KeyDown) != 2 ||
+            !draft.Document.Nodes.Any(n => n.NodeTypeId == GraphNodeTypes.MessageInt && SceneGraphDraft.ReadValue(n, "text") == "Счёт: "))
+            throw new Exception("Custom interaction key or prefix not authored");
         var graph = await ProjectService.SaveSceneGraphAsync(project, scene, draft.Document, null);
         Guid Variable(string label, Guid zone) => draft.Document.Variables.Single(v => v.Name == EditorLocalization.Get(label) + " " + zone.ToString("N")).Id;
         Guid insideA = Variable("ScriptInteractionNear", first.Id), insideB = Variable("ScriptInteractionNear", second.Id);
@@ -2745,6 +2794,11 @@ public partial class MainWindow
         Move(10); world.SetGraphKey("E", true); world.Step();
         if (Read(insideA) != 0 || Read(insideB) != 0 || Read(countA) != 1 || Read(countB) != 1 || Read(authoredCount) != 4)
             throw new Exception("Interaction outside after leaving or lost authored continuation");
+        Guid countC = Variable("ScriptInteractionCount", third.Id);
+        Release(); Move(10);
+        world.SetGraphKey("R", true); world.Step(); world.Step();
+        if (Read(countC) != 5 || Read(countA) != 1 || Read(countB) != 1 || Read(authoredCount) != 4)
+            throw new Exception("Custom R interaction or increment failed");
     }
 
     /// <summary>F5 records observed native trigger transitions without consuming a second event stream or mutating authoring.</summary>
