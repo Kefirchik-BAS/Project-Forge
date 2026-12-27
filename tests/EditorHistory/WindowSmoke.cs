@@ -2697,7 +2697,7 @@ public partial class MainWindow
             Connections = source.Connections.Where(edge => edge.FromNodeId != node.Id).ToArray()
         };
         string directory = Path.GetDirectoryName(project.ProjectFilePath)!;
-        string graphPath = Path.Combine(directory, ProjectService.SceneGraphRelative(other.SceneId));
+        string graphPath = Path.GetFullPath(Path.Combine(directory, ProjectService.SceneGraphRelative(other.SceneId)));
         Directory.CreateDirectory(Path.GetDirectoryName(graphPath)!);
         File.WriteAllBytes(graphPath, GraphJson.Serialize(broken));
         var before = Directory.GetFiles(directory, "*", SearchOption.AllDirectories).ToDictionary(path => path, File.ReadAllBytes);
