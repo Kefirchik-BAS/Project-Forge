@@ -2699,6 +2699,54 @@ public partial class MainWindow
         }finally{if(hud?.IsVisible==true)hud.Close();if(inspection?.IsVisible==true)inspection.Close();await task;}
     }
 
+    /// <summary>Two authored interaction scripts independently count a keyboard press only while the player is inside.</summary>
+    private async Task VerifyInteractionScriptAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Interaction scripts");
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        var actor = SceneBox2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Actor" },
+            ForgeTransform2D.Default), new SceneBox2D(4, 4));
+        ForgeSceneEntity Zone(double x) => SceneBox2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Interaction" },
+            new ForgeTransform2D(x, 0, 0, 1, 1)), new SceneBox2D(6, 20, IsTrigger: true));
+        var first = Zone(10); var second = Zone(30);
+        scene = new ScenePlayer(actor.Id, 60).Write(scene with { Entities = [actor, first, second] });
+        await _projectService.SaveSceneAsync(project, scene);
+        var draft = SceneGraphDraft.Create("Interaction", [first.Id, second.Id]);
+        Guid authoredCount = draft.AddVariable("Authored E", 0);
+        Guid authoredKey = draft.AddNode(GraphNodeTypes.KeyDown, 40, 260);
+        draft.SetProperties(authoredKey, "E", null, 0);
+        Guid authoredAdd = draft.AddNode(GraphNodeTypes.AddInt, 276, 260);
+        draft.SetProperties(authoredAdd, "", authoredCount, 1);
+        Guid authoredEnd = draft.AddNode(GraphNodeTypes.End, 512, 260);
+        draft.Connect(authoredKey, "out", authoredAdd); draft.Connect(authoredAdd, "out", authoredEnd);
+        draft.AttachTriggerScript(first.Id, 3); draft.AttachTriggerScript(second.Id, 3);
+        if (draft.Document.Nodes.Count(n => n.NodeTypeId == GraphNodeTypes.KeyDown) != 1)
+            throw new Exception("Duplicate key event");
+        var graph = await ProjectService.SaveSceneGraphAsync(project, scene, draft.Document, null);
+        Guid Variable(string label, Guid zone) => draft.Document.Variables.Single(v => v.Name == EditorLocalization.Get(label) + " " + zone.ToString("N")).Id;
+        Guid insideA = Variable("ScriptInteractionNear", first.Id), insideB = Variable("ScriptInteractionNear", second.Id);
+        Guid countA = Variable("ScriptInteractionCount", first.Id), countB = Variable("ScriptInteractionCount", second.Id);
+        using var world = EngineRuntimeService.StartScene(Path.GetDirectoryName(project.ProjectFilePath)!, scene.Entities,
+            actor, 60, SceneMovementKeys.Default, graph: graph.Compiled);
+        world.SetPaused(true); world.SetPreviewFocus(true);
+        int Read(Guid id) => world.InspectLogic()!.Variables.Single(v => v.Id == id).Value;
+        void Move(int ticks) { world.SetMovementKey(3, true); for (int i = 0; i < ticks; i++) world.Step(); world.SetMovementKey(3, false); }
+        void Release() { world.SetGraphKey("E", false); world.Step(); }
+        world.SetGraphKey("E", true); world.Step();
+        if (Read(countA) != 0 || Read(countB) != 0) throw new Exception("Interaction outside zone");
+        Move(10);
+        if (Read(insideA) != 1 || Read(insideB) != 0 || Read(countA) != 0) throw new Exception("Held key activated on entry");
+        Release(); world.SetGraphKey("E", true); world.Step(); world.Step();
+        if (Read(countA) != 1 || Read(countB) != 0) throw new Exception("Interaction first zone or repeated key");
+        Release(); Move(20);
+        if (Read(insideA) != 0 || Read(insideB) != 1) throw new Exception("Interaction exit state");
+        world.SetGraphKey("E", true); world.Step(); Release();
+        if (Read(countA) != 1 || Read(countB) != 1) throw new Exception("Interaction scripts share state");
+        Move(10); world.SetGraphKey("E", true); world.Step();
+        if (Read(insideA) != 0 || Read(insideB) != 0 || Read(countA) != 1 || Read(countB) != 1 || Read(authoredCount) != 4)
+            throw new Exception("Interaction outside after leaving or lost authored continuation");
+    }
+
     /// <summary>F5 records observed native trigger transitions without consuming a second event stream or mutating authoring.</summary>
     private async Task VerifyTriggerTimelineAsync(DirectoryInfo root)
     {
@@ -7826,7 +7874,7 @@ public partial class MainWindow
         if (top.Y != 0 || bottom.Y != 142 || bottom.X >= other.X ||
             GraphWorkspacePreferences.ValidLayout(GraphNodeTypes.BranchIntGe, ["in:top", "in:left", "true:right"]))
             throw new Exception("Graph port presentation layout");
-        foreach (int recipe in new[] { 0, 1, 2 })
+        foreach (int recipe in new[] { 0, 1, 2, 3 })
         {
             var script = SceneGraphDraft.Create("Скрипт", [trigger]);
             var originalScript = script.Document;
@@ -11827,6 +11875,7 @@ public partial class MainWindow
         await VerifyInspectionGraphNavigationAsync(root);
         await VerifyInspectionPortalRepairAsync(root);
         await VerifyTriggerTimelineAsync(root);
+        await VerifyInteractionScriptAsync(root);
         await VerifyGraphTimelineAsync(root);
         await VerifyScriptTimelineAsync(root);
         await VerifyHudTextGraphAsync(root);

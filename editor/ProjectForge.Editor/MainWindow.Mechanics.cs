@@ -220,7 +220,7 @@ public partial class MainWindow
                 WindowStartupLocation = WindowStartupLocation.CenterOwner };
             var panel = new StackPanel { Margin = new Avalonia.Thickness(14), Spacing = 8 };
             var choice = new ComboBox { ItemsSource = new[] { EditorLocalization.Get("ScriptCustom"),
-                EditorLocalization.Get("ScriptLoot"), EditorLocalization.Get("ScriptLevel") }, SelectedIndex = 0 };
+                EditorLocalization.Get("ScriptLoot"), EditorLocalization.Get("ScriptLevel"), EditorLocalization.Get("ScriptInteraction") }, SelectedIndex = 0 };
             var accept = new Button { Content = EditorLocalization.Get("GraphEditor") };
             accept.Click += (_, _) => picker.Close((int?)choice.SelectedIndex);
             panel.Children.Add(new TextBlock { Text = EditorLocalization.Get("ScriptHelp"), TextWrapping = Avalonia.Media.TextWrapping.Wrap });

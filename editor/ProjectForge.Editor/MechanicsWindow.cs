@@ -19,6 +19,7 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
         new("Pickup", "Gameplay", "trigger", 1),
         new("Loot", "Gameplay", "scripttrigger", 1),
         new("Level", "Gameplay", "scripttrigger", 0),
+        new("Interact", "Gameplay", "scripttrigger", 0),
         new("Damage", "Gameplay", "trigger", 4, 25),
         new("Heal", "Gameplay", "trigger", 5, 25),
         new("Checkpoint", "Gameplay", "trigger", 6),

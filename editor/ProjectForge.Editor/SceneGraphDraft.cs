@@ -1415,6 +1415,50 @@ internal sealed partial class SceneGraphDraft
             next.Connect(check, "true", subtract); next.Connect(check, "false", wait);
             next.Connect(subtract, "out", advance); next.Connect(advance, "out", message); next.Connect(message, "out", end);
         }
+        else if (recipe == 3)
+        {
+            // Each authored trigger owns independent state and counts; no reuse of another script's variable.
+            if (y > 99640 || Document.Connections.Length + 9 > GraphCompiler.MaxNodes * 2)
+                throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"));
+            Guid Local(string label)
+            {
+                string prefix = EditorLocalization.Get(label) + " " + trigger.ToString("N");
+                string name = prefix;
+                for (int suffix = 2; next.Document.Variables.Any(v => string.Equals(v.Name, name, StringComparison.OrdinalIgnoreCase)); suffix++)
+                    name = prefix + " " + suffix;
+                return next.AddVariable(name, 0);
+            }
+            var inside = Local("ScriptInteractionNear");
+            var count = Local("ScriptInteractionCount");
+            var enterState = next.AddNode(GraphNodeTypes.SetInt, 276, y);
+            next.SetProperties(enterState, "", inside, 1);
+            var enterEnd = next.AddNode(GraphNodeTypes.End, 512, y);
+            next.Connect(entry, "out", enterState); next.Connect(enterState, "out", enterEnd);
+
+            // Preserve any authored exit or E-key continuation; insert an independent state update/guard before it.
+            var existingExit = next.Document.Nodes.FirstOrDefault(n => n.NodeTypeId == GraphNodeTypes.TriggerExit && ReadId(n, "entity_id") == trigger);
+            var exit = existingExit?.Id ?? next.AddNode(GraphNodeTypes.TriggerExit, 40, y + 180);
+            if (existingExit is null) next.SetProperties(exit, "", trigger, 0);
+            var exitContinuation = next.Document.Connections.FirstOrDefault(e => e.FromNodeId == exit && e.FromPortId == "out")?.ToNodeId;
+            var exitState = next.AddNode(GraphNodeTypes.SetInt, 276, y + 180);
+            next.SetProperties(exitState, "", inside, 0);
+            var exitEnd = exitContinuation ?? next.AddNode(GraphNodeTypes.End, 512, y + 180);
+            next.Connect(exit, "out", exitState); next.Connect(exitState, "out", exitEnd);
+
+            var existingKey = next.Document.Nodes.FirstOrDefault(n => n.NodeTypeId == GraphNodeTypes.KeyDown && ReadValue(n, "key") == "E");
+            var key = existingKey?.Id ?? next.AddNode(GraphNodeTypes.KeyDown, 40, y + 360);
+            if (existingKey is null) next.SetProperties(key, "E", null, 0);
+            var keyContinuation = next.Document.Connections.FirstOrDefault(e => e.FromNodeId == key && e.FromPortId == "out")?.ToNodeId;
+            var guard = next.AddNode(GraphNodeTypes.BranchIntEq, 276, y + 360);
+            next.SetProperties(guard, "", inside, 1);
+            var add = next.AddNode(GraphNodeTypes.AddInt, 512, y + 360);
+            next.SetProperties(add, "", count, 1);
+            var message = next.AddNode(GraphNodeTypes.MessageInt, 748, y + 360);
+            next.SetProperties(message, EditorLocalization.Get("ScriptInteractionMessage"), count, 0);
+            var done = keyContinuation ?? next.AddNode(GraphNodeTypes.End, 984, y + 360);
+            next.Connect(key, "out", guard); next.Connect(guard, "true", add); next.Connect(guard, "false", done);
+            next.Connect(add, "out", message); next.Connect(message, "out", done);
+        }
         else throw new ArgumentOutOfRangeException(nameof(recipe));
 
         Guid Variable(string name, int initial) =>
