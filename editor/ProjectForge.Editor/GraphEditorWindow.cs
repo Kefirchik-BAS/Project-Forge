@@ -55,7 +55,7 @@ internal sealed partial class GraphEditorWindow : Window
     private sealed record KeyOption(string Key, string Label) { public override string ToString() => Label; }
 
     /// <summary>Builds a scrollable canvas and a separate property panel; no disk writes occur during editing.</summary>
-    internal GraphEditorWindow(ForgeProjectManifest project, ForgeSceneManifest scene, SceneGraphSource? source, ForgeSceneManifest[]? catalog = null, Guid? attachTrigger = null, int scriptRecipe = 0, Guid? initialNode = null, InteractionScriptSettings? interaction = null)
+    internal GraphEditorWindow(ForgeProjectManifest project, ForgeSceneManifest scene, SceneGraphSource? source, ForgeSceneManifest[]? catalog = null, Guid? attachTrigger = null, int scriptRecipe = 0, Guid? initialNode = null, InteractionScriptSettings? interaction = null, bool allowSceneSwitch = true)
     {
         _project = project; _scene = scene; _digest = source?.Digest;
         var triggers = ProjectService.GraphTriggers(scene);
@@ -163,6 +163,39 @@ internal sealed partial class GraphEditorWindow : Window
         var advanced = new WrapPanel { Orientation = Orientation.Horizontal, IsVisible = false };
         var showTools = MakeButton("GraphMoreTools", () => { advanced.IsVisible = !advanced.IsVisible; });
         toolbar.Children.Add(showTools);
+        var scripts = MakeButton("GraphScripts", () => { });
+        var scriptMenu = new ContextMenu();
+        var code = new MenuItem { Header = T("CodeTitle") };
+        code.Click += async (_, _) =>
+        {
+            try { await new ProjectCodeWindow(_project).ShowDialog(this); }
+            catch (Exception error) { _status.Text = error.Message; }
+        };
+        scriptMenu.Items.Add(code);
+        foreach (var target in _targets.OrderBy(t => t.Name))
+        {
+            var item = new MenuItem { Header = new TextBlock { Text = target.Name + " · " +
+                System.IO.Path.GetFileName(target.SceneFilePath) } };
+            item.Click += async (_, _) =>
+            {
+                if (_saving || !scripts.IsEnabled) return;
+                scripts.IsEnabled = false;
+                try
+                {
+                    var other = await ProjectService.ReadSceneGraphSourceAsync(_project, target);
+                    if (!IsVisible) return;
+                    var child = new GraphEditorWindow(_project, target, other, _targets.Append(_scene).ToArray(),
+                        allowSceneSwitch: false);
+                    if (await child.ShowDialog<bool>(this)) _status.Text = T("GraphSaved") + " · " + target.Name;
+                }
+                catch (Exception error) { _status.Text = error.Message; }
+                finally { scripts.IsEnabled = true; }
+            };
+            if (allowSceneSwitch) scriptMenu.Items.Add(item);
+        }
+        scripts.ContextMenu = scriptMenu;
+        scripts.Click += (_, _) => scriptMenu.Open(scripts);
+        toolbar.Children.Add(scripts);
         _delete = MakeButton("GraphDeleteNode", () =>
         {
             if (_selected is Guid id) { _draft.Remove(id); _selected = null; _armed = null; Refresh(); }
