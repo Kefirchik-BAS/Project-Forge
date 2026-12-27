@@ -168,3 +168,7 @@ Library v9 adds `markers` to every v8 clip, array matching the authored frame co
 ### Animation lab template
 
 The welcome screen offers a private copy of the bundled 2D-Demo (“2D · Animation lab”) with a robot, idle loop, 6 FPS one-shot pulse (holds 2/3/1) and a peak marker on the second authored frame. P or the HUD button starts a guarded pass. Peak occurs at fixed tick 20, completion at tick 60, then the cursor returns to idle. The graph exposes phase and two event counters in HUD; repeated input while playing does not reset the clip. No C# scripts or physics dependency.
+
+### Transition board
+
+The inspector opens a bounded directed board of all 1–16 entity-local clips, ordered as authored. Each source row shows initial/movement roles, total pass duration, frame/marker counts, and its completion target. Solid arrows denote one-shot links; dashed arrows denote dormant links of looping clips. The warning identifies members of intentional active completion cycles, not paths leading to them. Choosing a source or destination only changes view selection. The private draft edits completion links and default/movement roles, with local undo/redo; applying changed routing commits one scene history entry without modifying any frames, assets, markers or graph files. Locked entities are read-only. Scene identity and lock are rechecked before apply. Visual Logic transitions remain editable in the graph independently.
