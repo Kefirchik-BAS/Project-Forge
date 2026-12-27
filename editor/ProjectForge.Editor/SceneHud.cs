@@ -40,8 +40,25 @@ internal static class SceneHud
     internal static void ValidateImageReferences(string projectDirectory, ForgeSceneManifest scene)
     {
         foreach (var image in Read(scene).Images)
-            if (ProjectSpritePath.Resolve(projectDirectory, image.AssetPath) is null)
-                throw new InvalidDataException(EditorLocalization.Get("HudImageMissing") + ": " + image.AssetPath);
+        {
+            var path=ProjectSpritePath.Resolve(projectDirectory,image.AssetPath);
+            if(path is null)throw new InvalidDataException(EditorLocalization.Get("HudImageMissing")+": "+image.AssetPath);
+            if(image.NineSlice is {} margins)
+            {
+                bool valid=false;
+                try
+                {
+                    if(new FileInfo(path).Length is >0 and <=64L*1024*1024)
+                    {
+                        using var codec=SkiaSharp.SKCodec.Create(path);
+                        valid=codec is not null&&codec.Info.Width<=8192&&codec.Info.Height<=8192&&
+                            (long)codec.Info.Width*codec.Info.Height<=64_000_000&&margins.Fits(codec.Info.Width,codec.Info.Height);
+                    }
+                }
+                catch(Exception error) when(error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException){}
+                if(!valid)throw new InvalidDataException(EditorLocalization.Get("HudNineSliceInvalid")+": "+image.AssetPath);
+            }
+        }
     }
 
     /// <summary>Validates graph-local binding UUIDs against an actual authored graph, not display names.</summary>

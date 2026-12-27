@@ -174,3 +174,10 @@ Test UI document lifecycle, focus/navigation, event reentrancy, missing resource
 ### Player movement HUD sources
 
 Two optional integer bindings expose the world-local requested player speed percentage (0–400; zero without a controlled player) and actual movement status (0/1). Text and meter widgets can display them without a graph variable; serialized source IDs are appended to preserve existing values. Preview samples are 100 and 1. Bindings allow neither a variable UUID nor a session key.
+
+
+## UI-08: девятисегментные изображения
+
+- У изображения HUD есть необязательное свойство `nine_slice` (left/top/right/bottom, целые пиксели 0–1024, не все нули). Отдельная галочка и четыре поля в инспекторе; простой stretch отключён. Без свойства остался прежний HudDocument v1, старые изображения и их пропорции не изменены.
+- Все четыре границы задаются по исходному изображению. Суммы двух противоположных границ меньше ширины/высоты. Геометрия GameUI делит изображение на максимум девять областей: углы сохраняют размер по масштабу логического HUD, центр и края растягиваются; если прямоугольник слишком мал, противоположные границы пропорционально сжимаются. Нулевые области пропускаются.
+- Общий Avalonia-адаптер использует точные исходные пиксели, без девяти отдельных контролов, дополнительных текстур, перехвата мыши и изменений исходника. Применяется в редакторе, F5 и отдельном игровом окне, включая вращение и графовую видимость. Отсутствующий или несовместимый ресурс не пропускает запуск/экспорт; ошибка декодирования в предпросмотре оставляет запасную подпись.

@@ -25,6 +25,9 @@ internal sealed class HudEditorWindow : Window
     private readonly TextBox _background = new() { MaxLength = 7 };
     private readonly ComboBox _asset = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly CheckBox _stretch = new();
+    private readonly CheckBox _slice=new(){Name="HudNineSlice"};
+    private readonly WrapPanel _marginFields=new();
+    private readonly TextBox[] _margins=Enumerable.Range(0,4).Select(i=>new TextBox{Name="HudNineSliceMargin"+i,Width=52,MaxLength=4,Text="8"}).ToArray();
     private readonly string[] _assetPaths;
     private readonly ProjectBitmapCache? _imageCache;
     private readonly TextBox _fill = new() { MaxLength = 7 };
@@ -128,6 +131,18 @@ internal sealed class HudEditorWindow : Window
         Field("HudImageAsset", _asset);
         _stretch.Content = T("HudImageStretch");
         fields.Children.Add(_stretch);
+        _slice.Content=T("HudNineSlice");ToolTip.SetTip(_slice,T("HudNineSliceHelp"));
+        fields.Children.Add(_slice);
+        _marginFields.IsVisible=false;
+        string[] marginLabels=["HudNineSliceLeft","HudNineSliceTop","HudNineSliceRight","HudNineSliceBottom"];
+        for(int i=0;i<4;i++)
+        {
+            var column=new StackPanel{Spacing=2,Margin=new Thickness(2)};
+            column.Children.Add(new TextBlock{Text=T(marginLabels[i]),FontSize=11});
+            column.Children.Add(_margins[i]);_marginFields.Children.Add(column);
+        }
+        fields.Children.Add(_marginFields);
+        _slice.IsCheckedChanged+=(_,_)=>RefreshSliceControls();
         _apply = Button("GraphApply", () => { Apply(); });
         fields.Children.Add(_apply);
         var scroll = new ScrollViewer { Content = fields, VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto };
@@ -253,7 +268,7 @@ internal sealed class HudEditorWindow : Window
         _background.IsEnabled = selected && (Items[index] is HudButton or HudMeter);
         _fill.IsEnabled = _minimum.IsEnabled = _maximum.IsEnabled = selected && Items[index] is HudMeter;
         _binding.IsEnabled = selected && Items[index] is not HudButton and not HudImage;
-        _asset.IsEnabled = _stretch.IsEnabled = selected && Items[index] is HudImage;
+        _asset.IsEnabled = _slice.IsEnabled = selected && Items[index] is HudImage;
         if (!selected)
         {
             _rotation.Text = "0";
@@ -262,7 +277,7 @@ internal sealed class HudEditorWindow : Window
             _binding.SelectedIndex = -1;
             _sessionKey.Text = "";
             UpdateSessionKeyField();
-            _asset.SelectedIndex = -1; _stretch.IsChecked = false;
+            _asset.SelectedIndex = -1; _stretch.IsChecked = false; _slice.IsChecked=false;RefreshSliceControls();
             foreach (var field in _numbers) field.Text = "";
             return;
         }
@@ -273,6 +288,11 @@ internal sealed class HudEditorWindow : Window
         UpdateSessionKeyField();
         _asset.SelectedIndex = item is HudImage picture ? Array.FindIndex(_assetPaths, path => StringComparer.OrdinalIgnoreCase.Equals(path, picture.AssetPath)) : -1;
         _stretch.IsChecked = item is HudImage current && current.Stretch;
+        var margins=(item as HudImage)?.NineSlice;
+        _slice.IsChecked=margins is not null;
+        int[] cuts=margins is null?[8,8,8,8]:[margins.Left,margins.Top,margins.Right,margins.Bottom];
+        for(int i=0;i<4;i++)_margins[i].Text=cuts[i].ToString(CultureInfo.InvariantCulture);
+        RefreshSliceControls();
         _background.Text = item switch { HudButton button => button.Background, HudMeter meter => meter.Background, _ => "" };
         _fill.Text = item is HudMeter m ? m.Fill : "";
         _minimum.Text = item is HudMeter min ? min.Minimum.ToString(CultureInfo.InvariantCulture) : "";
@@ -281,6 +301,15 @@ internal sealed class HudEditorWindow : Window
         _text.Text = item.Text; _anchor.SelectedIndex = (int)item.Anchor; _color.Text = item.Color;
         double[] values = [item.OffsetX, item.OffsetY, item.Width, item.Height, item.FontSize];
         for (int i = 0; i < values.Length; i++) _numbers[i].Text = values[i].ToString(CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>Only a selected image can use margins; simple stretch and nine-slice are mutually exclusive.</summary>
+    private void RefreshSliceControls()
+    {
+        bool enabled=_slice.IsEnabled&&_slice.IsChecked==true;
+        _stretch.IsEnabled=_slice.IsEnabled&&!enabled;
+        _marginFields.IsVisible=enabled;
+        foreach(var field in _margins)field.IsEnabled=enabled;
     }
 
     /// <summary>Enables literal key editing only when a read-only session binding is selected.</summary>
@@ -318,7 +347,19 @@ internal sealed class HudEditorWindow : Window
         {
             if (_asset.SelectedIndex < 0 || _asset.SelectedIndex >= _assetPaths.Length)
             { _status.Text = T("HudImageMissing"); return false; }
-            elements[index] = image with { AssetPath = _assetPaths[_asset.SelectedIndex], Stretch = _stretch.IsChecked == true, Binding = null };
+            string asset=_assetPaths[_asset.SelectedIndex];
+            HudNineSlice? margins=null;
+            if(_slice.IsChecked==true)
+            {
+                var cuts=new int[4];
+                for(int i=0;i<cuts.Length;i++)
+                    if(!int.TryParse(_margins[i].Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out cuts[i]))
+                    { _status.Text=T("HudNineSliceInvalid");return false; }
+                margins=new(cuts[0],cuts[1],cuts[2],cuts[3]);
+                if(_imageCache?.Get(asset) is not {} bitmap||!margins.Fits(bitmap.PixelSize.Width,bitmap.PixelSize.Height))
+                { _status.Text=T("HudNineSliceInvalid");return false; }
+            }
+            elements[index] = image with { AssetPath = asset, Stretch = margins is null&&_stretch.IsChecked == true, NineSlice=margins, Binding = null };
         }
         var candidate = WithItems(elements);
         try { HudLayout.Validate(candidate); }

@@ -86,9 +86,37 @@ internal static class HudLayoutSmoke
             if (HudLayout.IsAssetPath(unsafePath)) throw new Exception("HUD unsafe image path accepted");
         var pictureRoundTrip = System.Text.Json.JsonSerializer.Deserialize<HudDocument>(System.Text.Json.JsonSerializer.Serialize(pictured));
         if (pictureRoundTrip?.Images.Single() != picture) throw new Exception("HUD image serialization");
+        var cuts=new HudNineSlice(4,6,8,10);
+        var framed=picture with { Width=100,Height=80,NineSlice=cuts };
+        var framedDocument=pictured with { Images=[framed] };
+        HudLayout.Validate(framedDocument);
+        if(System.Text.Json.JsonSerializer.Deserialize<HudDocument>(System.Text.Json.JsonSerializer.Serialize(framedDocument))?.Images.Single()!=framed)
+            throw new Exception("HUD nine-slice serialization");
+        var patches=HudNineSliceLayout.Arrange(cuts,32,32,100,80,1);
+        if(patches.Length!=9||patches[0]!=new HudSlicePatch(0,0,4,6,0,0,4,6)||
+            patches[4]!=new HudSlicePatch(4,6,20,16,4,6,88,64)||
+            patches[8]!=new HudSlicePatch(24,22,8,10,92,70,8,10)||
+            Math.Abs(patches.Sum(p=>p.Width*p.Height)-8000)>1e-8)
+            throw new Exception("HUD nine-slice geometry");
+        var scaled=HudNineSliceLayout.Arrange(cuts,32,32,200,160,2);
+        if(scaled[0].Width!=8||scaled[8].X!=184||scaled[4].Height!=128)
+            throw new Exception("HUD nine-slice uniform viewport scale");
+        var compact=HudNineSliceLayout.Arrange(cuts,32,32,6,8,1);
+        if(compact.Length!=4||compact[0].Width!=2||compact[0].Height!=3||
+            Math.Abs(compact.Sum(p=>p.Width*p.Height)-48)>1e-8)
+            throw new Exception("HUD nine-slice compressed destination margins");
+        var oneSide=HudNineSliceLayout.Arrange(new(4,0,0,0),32,32,100,80,1);
+        if(oneSide.Length!=2||oneSide[0].Height!=80||oneSide[1].Width!=96||
+            HudNineSliceLayout.Arrange(cuts,12,32,100,80,1).Length!=0||
+            HudNineSliceLayout.Arrange(cuts,32,32,double.NaN,80,1).Length!=0)
+            throw new Exception("HUD nine-slice zero side or invalid source");
         foreach (var invalid in new[]
         {
             document with { Version = 2 },
+            framedDocument with { Images=[framed with { Stretch=true }] },
+            framedDocument with { Images=[framed with { NineSlice=new(0,0,0,0) }] },
+            framedDocument with { Images=[framed with { NineSlice=new(-1,4,4,4) }] },
+            framedDocument with { Images=[framed with { NineSlice=new(4,4,1025,4) }] },
             sessionDoc with { Texts = [bound with { Binding = sessionBinding with { SessionKey = null } }] },
             sessionDoc with { Texts = [bound with { Binding = sessionBinding with { SessionKey = "x/y" } }] },
             sessionDoc with { Texts = [bound with { Binding = sessionBinding with { VariableId = Guid.NewGuid() } }] },
