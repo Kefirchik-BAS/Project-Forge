@@ -4,11 +4,20 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
-    /// <summary>Capture the current editor scene and inspect it together with saved scenes on a cancellable background scan.</summary>
-    private async void OnProjectInspectClick(object? sender, RoutedEventArgs args)
+    /// <summary>Capture the active editor scene for a cancellable background scan and offer exact active-object navigation.</summary>
+    private async void OnProjectInspectClick(object? sender, RoutedEventArgs args) => await ShowProjectInspectionAsync();
+
+    /// <summary>Navigate only to a still-current authoring snapshot. Selection and camera changes never save or alter scene data.</summary>
+    private async Task ShowProjectInspectionAsync()
     {
-        if (_currentProject is not { } project || _switching || _saving || _confirming) return;
+        if (!CanUseResources() || _currentProject is not { } project) return;
         var active = _currentScene;
-        await new ProjectInspectionWindow(token => _projectService.InspectProjectAsync(project, active, token)).ShowDialog(this);
+        var target = await new ProjectInspectionWindow(token => _projectService.InspectProjectAsync(project, active, token))
+            .ShowDialog<ProjectInspectionTarget?>(this);
+        if (target is null || active is null || !ReferenceEquals(project, _currentProject) ||
+            !ReferenceEquals(active, _currentScene) || !CanUseResources() || target.SceneId != active.SceneId ||
+            !active.Entities.Any(entity => entity.Id == target.EntityId)) return;
+        RefreshHierarchy(target.EntityId);
+        FocusSelection();
     }
 }

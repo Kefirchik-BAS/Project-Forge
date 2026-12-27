@@ -14,6 +14,10 @@ internal sealed class ProjectInspectionWindow : Window
     private readonly ComboBox _code = new() { Name = "InspectionCode", MinWidth = 160, MaxWidth = 260, IsEnabled = false };
     private readonly Button _clear = new() { Name = "InspectionClear", IsEnabled = false };
     private readonly TextBlock _count = new() { Name = "InspectionFilterCount", TextWrapping = TextWrapping.Wrap };
+    private readonly ComboBox _targets = new() { Name = "InspectionTargets", IsEnabled = false, HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly Button _reveal = new() { Name = "InspectionReveal", IsEnabled = false };
+    private readonly Grid _navigation = new() { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 8, IsVisible = false };
+    private sealed record TargetChoice(ProjectInspectionTarget Target, string Label) { public override string ToString() => Label; }
     private sealed record CodeChoice(string? Code, string Label) { public override string ToString() => Label; }
     private ProjectInspection? _snapshot;
     private readonly CancellationTokenSource _cancellation = new();
@@ -30,7 +34,15 @@ internal sealed class ProjectInspectionWindow : Window
         var filters = new Grid { ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = 8 };
         filters.Children.Add(_code); Grid.SetColumn(_search, 1); filters.Children.Add(_search);
         Grid.SetColumn(_clear, 2); filters.Children.Add(_clear);
-        var header = new StackPanel { Spacing = 6, Margin = new Thickness(0, 0, 0, 10), Children = { filters, _count } };
+        _targets.PlaceholderText = EditorLocalization.Get("InspectTargetHint");
+        _reveal.Content = EditorLocalization.Get("InspectReveal");
+        _targets.SelectionChanged += (_, _) => _reveal.IsEnabled = _targets.SelectedItem is TargetChoice;
+        _reveal.Click += (_, _) =>
+        {
+            if (_targets.SelectedItem is TargetChoice choice) Close(choice.Target);
+        };
+        _navigation.Children.Add(_targets); Grid.SetColumn(_reveal, 1); _navigation.Children.Add(_reveal);
+        var header = new StackPanel { Spacing = 6, Margin = new Thickness(0, 0, 0, 10), Children = { filters, _count, _navigation } };
         _search.TextChanged += (_, _) => Refresh();
         _code.SelectionChanged += (_, _) => Refresh();
         _clear.Click += (_, _) => { _code.SelectedIndex = 0; _search.Text = ""; };
@@ -76,6 +88,7 @@ internal sealed class ProjectInspectionWindow : Window
         return result.Issues.Where(issue => (code is null || issue.Code == code) &&
             words.All(word => Safe(issue.Code).Contains(word, StringComparison.OrdinalIgnoreCase) ||
                 Safe(issue.Location).Contains(word, StringComparison.OrdinalIgnoreCase) ||
+                (issue.Target is { } target && Safe(target.Name).Contains(word, StringComparison.OrdinalIgnoreCase)) ||
                 EditorLocalization.Get(issue.Explanation).Contains(word, StringComparison.OrdinalIgnoreCase))).ToArray();
     }
 
@@ -88,6 +101,16 @@ internal sealed class ProjectInspectionWindow : Window
         var matches = FilterIssues(result, code, query);
         _count.Text = EditorLocalization.Format("InspectFilterCount", matches.Length, result.Issues.Count, result.IssueCount);
         _report.Text = Format(result, code, query, matches);
+        // A selected target is an opaque scene/object UUID pair; never parse the displayed path to navigate.
+        var prior = (_targets.SelectedItem as TargetChoice)?.Target;
+        var choices = matches.Where(issue => issue.Target is not null).GroupBy(issue => issue.Target!)
+            .Select(group => new TargetChoice(group.Key, Safe(group.Key.Name) + " · " + group.Key.EntityId.ToString("D") + " (" + group.Count() + ")"))
+            .ToArray();
+        _navigation.IsVisible = result.Issues.Any(issue => issue.Target is not null);
+        _targets.ItemsSource = choices;
+        _targets.SelectedItem = choices.FirstOrDefault(choice => choice.Target == prior) ?? choices.FirstOrDefault();
+        _targets.IsEnabled = choices.Length != 0;
+        _reveal.IsEnabled = _targets.SelectedItem is TargetChoice;
     }
 
     /// <summary>Produce a localized, selectable report with stable diagnostic codes and no absolute paths or source contents.</summary>
@@ -110,7 +133,8 @@ internal sealed class ProjectInspectionWindow : Window
         report.AppendLine().AppendLine(EditorLocalization.Get("InspectIssues"));
         if (filtered) report.AppendLine(EditorLocalization.Format("InspectFilterCount", matches.Length, result.Issues.Count, result.IssueCount)).AppendLine();
         foreach (var issue in matches)
-            report.Append(Safe(issue.Code)).Append(" · ").Append(Safe(issue.Location)).AppendLine()
+            report.Append(Safe(issue.Code)).Append(" · ").Append(Safe(issue.Location))
+                .Append(issue.Target is { } target ? " · " + Safe(target.Name) : "").AppendLine()
                 .AppendLine(EditorLocalization.Get(issue.Explanation));
         if (result.IssueCount == 0) report.AppendLine(EditorLocalization.Get("InspectNoIssues"));
         else if (matches.Length == 0 && filtered) report.AppendLine(EditorLocalization.Get("InspectFilterEmpty"));
