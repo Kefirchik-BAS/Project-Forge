@@ -40,6 +40,7 @@ public partial class MainWindow
                 + (clip.Id == library.DefaultId ? " ★" : "") + (clip.Id == library.MovingId ? " ▶" : ""))).ToArray() ?? [];
             AnimationClipList.ItemsSource = choices;
             AnimationClipList.SelectedIndex = Array.FindIndex(choices, item => item.Id == _animationClipId);
+            AnimationTransitionsBoard.IsEnabled=library is not null&&_groupSelection.Length<=1;
             AnimationClipName.Text = selection?.Name ?? "";
             AnimationClipList.IsEnabled = AnimationClipName.IsEnabled = RenameAnimationClip.IsEnabled = selection is not null;
             DuplicateAnimationClip.IsEnabled = library is not null && selection is not null &&
@@ -172,6 +173,26 @@ public partial class MainWindow
             _currentScene?.Entities.FirstOrDefault(e => e.Id == _selectedEntityId) is not { } entity ||
             SelectedAnimation(entity)?.Clip is not { } clip) return;
         await new AnimationPreviewWindow(Path.GetDirectoryName(project.ProjectFilePath)!, clip).ShowDialog(this);
+    }
+
+    /// <summary>Show all authored links, including inactive loop links; apply only routing as one scene history entry.</summary>
+    private async void OnAnimationTransitionsBoardClick(object? sender, RoutedEventArgs args)
+    {
+        if(_currentProject is not {} project||_currentScene is not {} scene||_switching||_saving||_confirming||
+            _dragEntityId.HasValue||_marquee is not null||_groupSelection.Length>1||
+            scene.Entities.FirstOrDefault(e=>e.Id==_selectedEntityId) is not {} entity||
+            SceneAnimationLibrary.Read(entity) is not {} library||SelectedAnimation(entity) is not {} selected) return;
+        try
+        {
+            var result=await new AnimationTransitionsWindow(entity.Name,library,selected.Id,!_fixedObjects.Contains(entity.Id))
+                .ShowDialog<AnimationTransitionsWindow.Result?>(this);
+            if(result is null||!ReferenceEquals(project,_currentProject)||!ReferenceEquals(scene,_currentScene)||
+                _selectedEntityId!=entity.Id||_fixedObjects.Contains(entity.Id)||_groupSelection.Length>1) return;
+            result.Library.Validate();
+            _animationOwner=entity.Id;_animationClipId=result.Selected;
+            CommitAnimationEntity(scene,result.Library.Write(entity),-1);
+        }
+        catch(Exception error){ReportError(EditorLocalization.Get("AnimationBoardTitle"),error);}
     }
 
     /// <summary>Edit a detached frame-order draft and commit the selected clip once, only while its scene and identity are unchanged.</summary>
