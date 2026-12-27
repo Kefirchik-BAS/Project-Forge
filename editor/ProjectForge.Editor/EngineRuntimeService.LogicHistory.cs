@@ -16,6 +16,7 @@ internal sealed partial class EngineRuntimeService
     {
         if (enabled == LogicHistoryEnabled) return;
         _logicHistory = enabled ? new(MaxLogicHistory) : null;
+        UpdateLogicFunctionTraceCapture();
         LogicHistoryRevision++;
     }
 
