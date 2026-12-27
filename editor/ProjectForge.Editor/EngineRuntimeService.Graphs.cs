@@ -13,7 +13,7 @@ internal sealed record LogicDebugSnapshot(string EventType, Guid? EntityId, Grap
     public int OmittedFunctionCalls { get; init; }
 }
 
-internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphRay3DReader, IGraphSphere3DReader, IGraphLastContact3DReader, IGraphPersistentContact3DReader, IGraphSensorContact3DReader, IGraphGround3DReader, IGraphAreaReader, IGraphJointReader, IGraphBodySpeedReader, IGraphBodySpeed3DReader, IGraphTransformReader, IGraphPosition3DReader, IGraphPose3DReader, IGraphAnimationStateReader
+internal sealed partial class EngineRuntimeService : IGraphTileRouteReader, IGraphRayReader, IGraphRay3DReader, IGraphSphere3DReader, IGraphLastContact3DReader, IGraphPersistentContact3DReader, IGraphSensorContact3DReader, IGraphGround3DReader, IGraphAreaReader, IGraphJointReader, IGraphBodySpeedReader, IGraphBodySpeed3DReader, IGraphTransformReader, IGraphPosition3DReader, IGraphPose3DReader, IGraphAnimationStateReader
 {
     private GraphInstance? _logic;
     private (bool Reset, Guid? Target, int? Percent) _pendingCamera;
@@ -83,7 +83,7 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphRay3
 
     /// <summary>One event sees current committed gameplay counters, never a partial deferred command sequence.</summary>
     private GraphGameSnapshot CaptureGraphGameSnapshot() => new(PlayerHealth, CollectedCount, GoalCount, _controlledEntity == 0 ? 0 : _movementSpeedPercent, _playerWasMoving)
-        { RayReader = _physicsEnabled ? this : null, Ray3DReader = _world3D != 0 ? this : null, Sphere3DReader = _world3D != 0 ? this : null, LastContact3DReader = _world3D != 0 ? this : null, PersistentContact3DReader = _world3D != 0 ? this : null, SensorContact3DReader = _world3D != 0 ? this : null, Ground3DReader = _world3D != 0 ? this : null, AreaReader = _physicsEnabled ? this : null, JointReader = _physicsEnabled ? this : null, BodySpeedReader = _physicsEnabled ? this : null, BodySpeed3DReader = _world3D != 0 ? this : null, TransformReader = this, AnimationReader = this, Position3DReader = _world3D != 0 ? this : null, Pose3DReader = _world3D != 0 ? this : null };
+        { TileRouteReader = this, RayReader = _physicsEnabled ? this : null, Ray3DReader = _world3D != 0 ? this : null, Sphere3DReader = _world3D != 0 ? this : null, LastContact3DReader = _world3D != 0 ? this : null, PersistentContact3DReader = _world3D != 0 ? this : null, SensorContact3DReader = _world3D != 0 ? this : null, Ground3DReader = _world3D != 0 ? this : null, AreaReader = _physicsEnabled ? this : null, JointReader = _physicsEnabled ? this : null, BodySpeedReader = _physicsEnabled ? this : null, BodySpeed3DReader = _world3D != 0 ? this : null, TransformReader = this, AnimationReader = this, Position3DReader = _world3D != 0 ? this : null, Pose3DReader = _world3D != 0 ? this : null };
 
     /// <summary>Read any existing native object pose, without taking ownership away from physics, input or scripts.</summary>
     bool IGraphTransformReader.TryReadTransform(Guid entity,out GraphTransformSample sample)
@@ -93,6 +93,19 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphRay3
         var native=new ForgeAbiTransform2D { StructSize=(uint)System.Runtime.InteropServices.Marshal.SizeOf<ForgeAbiTransform2D>() };
         if (ForgeNative.GetEntityTransform2D(_engine,_world,handle,ref native)!=0) return false;
         sample=new(native.PositionX,native.PositionY,native.RotationDegrees,native.ScaleX,native.ScaleY);
+        return true;
+    }
+
+    /// <summary>Read live object positions and current authored tile solidity; no native physics dependency or movement command.</summary>
+    bool IGraphTileRouteReader.TryReadTileRoute(in GraphTileRouteQuery query,out int steps)
+    {
+        steps=0;
+        var reader=(IGraphTransformReader)this;
+        if(_disposed||query.From==query.To||!GraphNodeTypes.ValidTileRoutePadding(query.PaddingCells)||
+            !reader.TryReadTransform(query.From,out var a)||!reader.TryReadTransform(query.To,out var b)||
+            !SceneTileNavigation.TryAround(TileMap,a.X,a.Y,b.X,b.Y,query.PaddingCells,out var area)||
+            !SceneTileNavigation.TryFind(TileMap,in area,out _,out var info))return false;
+        steps=info.Status==ProjectForge.GameSdk.TileNavigationStatus.Found?info.RequiredCount-1:-1;
         return true;
     }
 
