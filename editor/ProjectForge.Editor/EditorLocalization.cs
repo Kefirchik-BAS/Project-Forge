@@ -1116,6 +1116,7 @@ internal static class EditorLocalization
         ["RuntimePoseTransferApplied"] = ("Позы перенесены · Ctrl+Z", "Poses transferred · Ctrl+Z"),
         ["RuntimePoseTransferUnchanged"] = ("Позы уже совпадают", "Poses already match"),
         ["RuntimePoseTransferRejected"] = ("Перенос отклонён: сцена, поза или блокировка изменились", "Transfer rejected: scene, pose or lock changed"),
+        ["RuntimePoseInspectObject"] = ("Сравнить позу объекта", "Compare object pose"),
         ["RuntimePoseTitle"] = ("Сравнить позы 2D", "Compare 2D poses"),
         ["RuntimePoseSearch"] = ("Имя или UUID объекта", "Object name or UUID"),
         ["RuntimePoseOnlyChanged"] = ("Только изменения", "Changes only"),

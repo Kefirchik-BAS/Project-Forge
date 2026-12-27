@@ -5,25 +5,30 @@ namespace ProjectForge.Editor;
 
 internal sealed partial class RuntimePreviewWindow
 {
-    /// <summary>Open actions for the live preview; changes last only for this simulation.</summary>
-    private void ShowPreviewMenu(Point point)
+    /// <summary>Pick the topmost actually drawn sprite marker, respecting the visible bounds, rotation and render order.</summary>
+    internal RuntimeEntitySnapshot? PickRenderedEntity(Point point)
     {
-        var hit = _lastSnapshot.LastOrDefault(entity =>
+        if(_gameMode||IsNativeRendererVisible||!new Rect(_canvas.Bounds.Size).Contains(point))return null;
+        for(int i=_canvas.Children.Count-1;i>=0;i--)
         {
-            var appearance = entity.Presentation ?? SceneSpritePresentation.Default;
-            var pos = appearance.Position(entity.Transform, CameraCenter);
-            var center = new Point(_canvas.Bounds.Width / 2 + _cameraOffset.X + pos.X * _cameraZoom,
-                _canvas.Bounds.Height / 2 + _cameraOffset.Y + pos.Y * _cameraZoom);
-            var bitmap = entity.SpriteAssetPath is null ? null : GetBitmap(entity.SpriteAssetPath);
-            var size = SpritePreviewGeometry.BaseSize(SceneSpriteRegion.Pixels(bitmap, entity.Region));
-            double angle = -entity.Transform.RotationDegrees * Math.PI / 180;
-            double dx = point.X - center.X, dy = point.Y - center.Y;
-            double x = dx * Math.Cos(angle) - dy * Math.Sin(angle);
-            double y = dx * Math.Sin(angle) + dy * Math.Cos(angle);
-            return entity.Visible &&
-                Math.Abs(x) <= Math.Clamp(size.Width * entity.Transform.ScaleX * _cameraZoom, 8, 640) / 2 &&
-                Math.Abs(y) <= Math.Clamp(size.Height * entity.Transform.ScaleY * _cameraZoom, 8, 640) / 2;
-        });
+            if(_canvas.Children[i] is not Border{Tag:Guid id,IsVisible:true,RenderTransform:Avalonia.Media.RotateTransform rotation} marker||
+                marker.Opacity<=0||!double.IsFinite(marker.Width)||!double.IsFinite(marker.Height))continue;
+            double left=Canvas.GetLeft(marker),top=Canvas.GetTop(marker);
+            double dx=point.X-left-marker.Width/2,dy=point.Y-top-marker.Height/2;
+            double angle=-rotation.Angle*Math.PI/180,cos=Math.Cos(angle),sin=Math.Sin(angle);
+            if(Math.Abs(dx*cos-dy*sin)<=marker.Width/2&&Math.Abs(dx*sin+dy*cos)<=marker.Height/2)
+                return _lastSnapshot.SingleOrDefault(entity=>entity.Id==id&&entity.Visible);
+        }
+        return null;
+    }
+
+    /// <summary>Open actions for the live preview; changes last only for this simulation unless explicitly transferred.</summary>
+    private void ShowPreviewMenu(Point point)=>BuildPreviewMenu(point).Open(_canvas);
+
+    /// <summary>Build the context menu from the rendered entity under the pointer, not from stale scene order.</summary>
+    internal ContextMenu BuildPreviewMenu(Point point)
+    {
+        var hit=PickRenderedEntity(point);
         var menu = new ContextMenu();
         void Add(string key, Action action, bool enabled = true)
         {
@@ -35,6 +40,8 @@ internal sealed partial class RuntimePreviewWindow
         if (hit is not null)
         {
             menu.Items.Add(new MenuItem { Header = hit.Name, IsEnabled = false });
+            if(_paused&&_poseBaseline?.Any(e=>e.Id==hit.Id)==true)
+                Add("RuntimePoseInspectObject",()=>OpenPoseComparison(hit.Id));
             Add("PreviewFocus", () =>
             {
                 ReleaseFollowCamera();
@@ -45,6 +52,6 @@ internal sealed partial class RuntimePreviewWindow
         }
         Add("PreviewShowAll", () => { _runtimeService.RevealPreviewObjects(); Render(_runtimeService.CaptureSnapshot()); });
         Add("PreviewResetView", () => { ResetSceneCamera(_authoredCamera); Render(_runtimeService.CaptureSnapshot()); });
-        menu.Open(_canvas);
+        return menu;
     }
 }
