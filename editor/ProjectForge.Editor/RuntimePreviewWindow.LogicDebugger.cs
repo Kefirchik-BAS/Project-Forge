@@ -19,6 +19,7 @@ internal sealed partial class RuntimePreviewWindow
     {
         IsVisible = false, MaxHeight = 235, VerticalScrollBarVisibility = ScrollBarVisibility.Auto
     };
+    private readonly CheckBox _logicFunctionTraceRecord = new() { Name = "GraphFunctionTraceRecord", Margin = new Thickness(4) };
     private readonly CheckBox _logicHistoryRecord = new() { Name = "GraphHistoryRecord", Margin = new Thickness(4) };
     private readonly ComboBox _logicHistoryPicker = new() { Name = "GraphHistoryEvent", Width = 285, Margin = new Thickness(4) };
     private readonly Button _logicHistoryClear = new() { Name = "GraphHistoryClear", Margin = new Thickness(4) };
@@ -52,6 +53,7 @@ internal sealed partial class RuntimePreviewWindow
         controls.Children.Add(_logicDebugButton);
         var historyControls = new WrapPanel { Margin = new Thickness(6, 2) };
         historyControls.Children.Add(_logicHistoryRecord);
+        historyControls.Children.Add(_logicFunctionTraceRecord);
         historyControls.Children.Add(_logicHistoryPicker);
         historyControls.Children.Add(_logicHistoryClear);
         var content = new StackPanel();
@@ -78,6 +80,12 @@ internal sealed partial class RuntimePreviewWindow
         {
             if (_refreshingHistory || _gameMode || !_logicDebugPanel.IsVisible) return;
             _runtimeService.SetLogicHistoryEnabled(_logicHistoryRecord.IsChecked == true);
+            RefreshLogicDebugger(force: true);
+        };
+        _logicFunctionTraceRecord.IsCheckedChanged += (_, _) =>
+        {
+            if (_refreshingHistory || _gameMode || !_logicDebugPanel.IsVisible) return;
+            _runtimeService.SetLogicFunctionTraceEnabled(_logicFunctionTraceRecord.IsChecked == true);
             RefreshLogicDebugger(force: true);
         };
         _logicHistoryPicker.SelectionChanged += (_, _) =>
@@ -134,6 +142,9 @@ internal sealed partial class RuntimePreviewWindow
             _logicHistoryRecord.Content = EditorLocalization.Format("GraphHistoryRecord", EngineRuntimeService.MaxLogicHistory);
             _logicHistoryRecord.IsChecked = _runtimeService.LogicHistoryEnabled;
             _logicHistoryRecord.IsEnabled = _runtimeService.HasLogicGraph;
+            _logicFunctionTraceRecord.Content = EditorLocalization.Get("GraphFunctionTraceRecord");
+            _logicFunctionTraceRecord.IsChecked = _runtimeService.LogicFunctionTraceEnabled;
+            _logicFunctionTraceRecord.IsEnabled = _runtimeService.HasLogicGraph;
             _logicHistoryClear.Content = EditorLocalization.Get("GraphHistoryClear");
             _logicHistoryClear.IsEnabled = entries.Length != 0;
             _logicHistoryPicker.IsEnabled = choices.Count > 1;
@@ -263,6 +274,23 @@ internal sealed partial class RuntimePreviewWindow
             text.Append(pair.Key).Append(" = ").AppendLine(pair.Value.ToString(System.Globalization.CultureInfo.CurrentCulture));
         if (snapshot is not null)
         {
+            if (snapshot.FunctionCalls.Length != 0 || _runtimeService.LogicFunctionTraceEnabled)
+            {
+                text.Append(EditorLocalization.Get("GraphDebugFunctionCalls")).Append(" (").Append(snapshot.FunctionCalls.Length).AppendLine("):");
+                foreach (var call in snapshot.FunctionCalls)
+                {
+                    string indent = new(' ', Math.Clamp(call.Depth - 1, 0, 15) * 2);
+                    text.Append(indent).Append(call.Name).Append(" · ").AppendLine(call.CallNodeId.ToString("D"));
+                    foreach (var input in call.Inputs)
+                        text.Append(indent).Append("  ").Append(EditorLocalization.Get("GraphDebugFunctionInput")).Append(' ')
+                            .Append(input.Name).Append(" = ").AppendLine(input.Value.ToString(System.Globalization.CultureInfo.CurrentCulture));
+                    foreach (var output in call.Outputs)
+                        text.Append(indent).Append("  ").Append(EditorLocalization.Get("GraphDebugFunctionOutput")).Append(' ')
+                            .Append(output.Name).Append(" = ").AppendLine(output.Value.ToString(System.Globalization.CultureInfo.CurrentCulture));
+                }
+                if (snapshot.OmittedFunctionCalls != 0)
+                    text.AppendLine(EditorLocalization.Format("GraphDebugFunctionOmitted", snapshot.OmittedFunctionCalls));
+            }
             text.Append(EditorLocalization.Get("GraphDebugTrace")).Append(" (").Append(snapshot.Trace.Length).AppendLine("):");
             foreach (var node in snapshot.Trace)
                 text.Append(GraphEditorWindow.NodeLabel(node.Type)).Append(" · ").AppendLine(node.Id.ToString("D"));

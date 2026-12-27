@@ -65,7 +65,17 @@ internal sealed record GraphFunctionPackage(Guid RootId,GraphFunction[] Function
             GraphNodeTypes.Message or GraphNodeTypes.MessageInt or GraphNodeTypes.ClearMessage;
 
     /// <summary>Compile the closed package with an artificial entry/call/exit and no graph variables or scene dependencies.</summary>
-    internal void Validate()
+    internal void Validate() => CompileIsolated(null);
+
+    /// <summary>Execute only this validated portable package in a fresh, bounded graph with no scene or session data.</summary>
+    internal GraphDispatchResult RunTest(IReadOnlyDictionary<Guid,int> inputs)
+    {
+        var instance=CompileIsolated(inputs).Instantiate();
+        instance.CaptureFunctionCalls=true;
+        return instance.Start();
+    }
+
+    private CompiledGraph CompileIsolated(IReadOnlyDictionary<Guid,int>? inputs)
     {
         if(Functions.Length is <1 or >GraphFunction.MaxFunctions||Nodes.Length>GraphCompiler.MaxNodes-3||
            Connections.Length>GraphCompiler.MaxNodes*2-2||Nodes.Any(n=>!PortableNode(n.NodeTypeId)))
@@ -74,7 +84,14 @@ internal sealed record GraphFunctionPackage(Guid RootId,GraphFunction[] Function
         {Id=Guid.NewGuid(),NodeTypeId=type,NodeVersion=1,Ports=GraphNodeTypes.Ports(type),
             Position=new(){X=0,Y=0},Properties=properties??new()};
         var entry=Create(GraphNodeTypes.Start);
-        var call=Create(GraphNodeTypes.CallFunction,new(){["function_id"]=JsonSerializer.SerializeToElement(RootId)});
+        var callProperties=new Dictionary<string,JsonElement>{["function_id"]=JsonSerializer.SerializeToElement(RootId)};
+        if(inputs is { Count: > 0 })
+        {
+            if(inputs.Count>Root.Inputs.Length||inputs.Keys.Any(id=>!Root.Inputs.Any(p=>p.Id==id)))
+                throw new InvalidDataException(EditorLocalization.Get("GraphFunctionTestInput"));
+            callProperties["inputs"]=JsonSerializer.SerializeToElement(inputs.ToDictionary(p=>p.Key.ToString("D"),p=>p.Value));
+        }
+        var call=Create(GraphNodeTypes.CallFunction,callProperties);
         var exit=Create(GraphNodeTypes.End);
         GraphConnection Link(GraphNode from,GraphNode to)=>new(){Id=Guid.NewGuid(),FromNodeId=from.Id,FromPortId="out",ToNodeId=to.Id,ToPortId="in"};
         var test=new GraphDocument{Format="forge-graph",SchemaVersion=1,GraphId=Guid.NewGuid(),Name="Portable function",
@@ -82,7 +99,7 @@ internal sealed record GraphFunctionPackage(Guid RootId,GraphFunction[] Function
                 EntryNodeId=entry.Id,EventTypeId=GraphNodeTypes.Start,Name="Start",PayloadParameters=[]}],
             Nodes=Nodes.Concat([entry,call,exit]).ToArray(),Connections=Connections.Concat([Link(entry,call),Link(call,exit)]).ToArray(),
             ExposedParameters=[]};
-        GraphCompiler.Compile(test);
+        return GraphCompiler.Compile(test);
     }
 
     /// <summary>Remap declaration, parameter, node and edge IDs, local bindings and notes. Names are unique in the destination.</summary>

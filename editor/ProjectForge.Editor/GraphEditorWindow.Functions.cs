@@ -85,6 +85,8 @@ internal sealed partial class GraphEditorWindow
             }));
             remove.Name="GraphFunctionDelete";_inspector.Children.Add(remove);
             BuildFunctionParameterEditor(function);
+            var test=MakeButton("GraphFunctionTest",async()=>await ShowFunctionTestAsync(this,()=>GraphFunctionPackage.Capture(_draft.Document,function.Id)));
+            test.Name="GraphFunctionTest";_inspector.Children.Add(test);
             var calls=_draft.Document.Nodes.Where(n=>n.NodeTypeId==GraphNodeTypes.CallFunction &&
                 SceneGraphDraft.ReadId(n,"function_id")==function.Id).Select(n=>new Choice(n.Id,
                     NodeLabel(n.NodeTypeId)+" · "+n.Id.ToString("N")[..8])).ToArray();
