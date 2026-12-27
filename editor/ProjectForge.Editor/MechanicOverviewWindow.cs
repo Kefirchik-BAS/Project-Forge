@@ -7,10 +7,15 @@ using System.Globalization;
 namespace ProjectForge.Editor;
 
 /// <summary>Read-only projection of the authored 2D mechanics supported by the catalog, not preset provenance or live runtime state.</summary>
-internal sealed record MechanicOverviewRow(string Title, string Detail, string? PresetId = null);
+internal sealed record MechanicOverviewRow(string Title, string Detail, string? PresetId = null, string? ActionId = null)
+{
+    internal string? NavigationId => PresetId ?? ActionId;
+}
 
 internal static class MechanicOverview
 {
+    // An authored emitter has no reliable preset provenance: edit its actual settings, not a presumed template.
+    internal const string EditParticlesAction = "edit:authored-particles";
     private static string T(string key) => EditorLocalization.Get(key);
     private static string F(string key, params object[] values) => EditorLocalization.Format(key, values);
     private static string Number(double value) => value.ToString("G", CultureInfo.CurrentCulture);
@@ -64,7 +69,8 @@ internal static class MechanicOverview
                 F("PresetOverviewLight", light.Radius, light.Intensity, light.ConeDegrees, light.Rgb.ToString("X6")),
                 light.ConeDegrees == 360 ? "PointLight" : "ConeLight");
         if (SceneParticleEmitter.Read(entity) is { } particles)
-            Add("PresetOverviewParticles", F("PresetOverviewParticleValues", particles.Rate, particles.LifetimeTicks, particles.Size));
+            rows.Add(new(T("PresetOverviewParticles"), F("PresetOverviewParticleValues", particles.Rate,
+                particles.LifetimeTicks, particles.Size), ActionId: EditParticlesAction));
         return rows.ToArray();
     }
 }
@@ -73,7 +79,7 @@ internal static class MechanicOverview
 internal sealed class MechanicOverviewWindow : Window
 {
     internal MechanicOverviewWindow(ForgeSceneEntity entity, IReadOnlyList<MechanicOverviewRow> rows,
-        IReadOnlySet<string> allowedPresets, string? currentPreset, bool dirtyDraft)
+        IReadOnlySet<string> allowedActions, string? currentPreset, bool dirtyDraft)
     {
         Title = EditorLocalization.Get("PresetOverviewTitle");
         Width = 590; Height = 470; MinWidth = 390; MinHeight = 300;
@@ -84,15 +90,19 @@ internal sealed class MechanicOverviewWindow : Window
         intro.Children.Add(new TextBlock { Text = EditorLocalization.Get(entity.Enabled ? "PresetOverviewHint" : "PresetOverviewDisabled"), TextWrapping = TextWrapping.Wrap });
         // This only permits navigation away from the editor draft; the selected scene is never written here.
         var consent = new CheckBox { Name = "MechanicOverviewDiscardDraft", IsVisible = dirtyDraft &&
-            rows.Any(row => row.PresetId is { } id && id != currentPreset && allowedPresets.Contains(id)),
+            rows.Any(row => row.NavigationId is { } id && id != currentPreset && allowedActions.Contains(id)),
             Content = new TextBlock { Text = EditorLocalization.Get("PresetOverviewDiscardDraft"), TextWrapping = TextWrapping.Wrap } };
-        if (allowedPresets.Count != 0)
-            intro.Children.Add(new TextBlock { Text = EditorLocalization.Get("PresetOverviewNavigateHelp"), TextWrapping = TextWrapping.Wrap, Opacity = .85 });
+        bool hasPreset = rows.Any(row => row.PresetId is { } id && allowedActions.Contains(id));
+        bool canEditParticles = allowedActions.Contains(MechanicOverview.EditParticlesAction);
+        if (hasPreset || canEditParticles)
+            intro.Children.Add(new TextBlock { Text = EditorLocalization.Get(hasPreset
+                    ? canEditParticles ? "PresetOverviewCombinedHelp" : "PresetOverviewNavigateHelp" : "PresetOverviewEditParticlesHelp"),
+                TextWrapping = TextWrapping.Wrap, Opacity = .85 });
         intro.Children.Add(consent);
         grid.Children.Add(intro);
         var list = new StackPanel { Name = "MechanicOverviewRows", Spacing = 12 };
         var links = new List<(Button Button, string Preset)>();
-        bool CanNavigate(string id) => allowedPresets.Contains(id) && (!dirtyDraft || id == currentPreset || consent.IsChecked == true);
+        bool CanNavigate(string id) => allowedActions.Contains(id) && (!dirtyDraft || id == currentPreset || consent.IsChecked == true);
         consent.IsCheckedChanged += (_, _) =>
         {
             foreach (var link in links) link.Button.IsEnabled = CanNavigate(link.Preset);
@@ -103,14 +113,15 @@ internal sealed class MechanicOverviewWindow : Window
             var card = new StackPanel { Spacing = 4 };
             card.Children.Add(new TextBlock { Name = "MechanicOverviewRowTitle", Text = row.Title, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap });
             card.Children.Add(new TextBlock { Name = "MechanicOverviewRowDetail", Text = row.Detail, Opacity = .85, TextWrapping = TextWrapping.Wrap });
-            if (row.PresetId is { } id && allowedPresets.Contains(id))
+            if (row.NavigationId is { } id && allowedActions.Contains(id))
             {
                 var line = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 10 };
                 line.Children.Add(card);
-                var link = new Button { Name = "MechanicOverviewNavigate", Tag = id,
-                    Content = EditorLocalization.Get("PresetOverviewNavigate"), IsEnabled = CanNavigate(id),
+                bool directEdit = row.ActionId is not null;
+                var link = new Button { Name = directEdit ? "MechanicOverviewEditParticles" : "MechanicOverviewNavigate", Tag = id,
+                    Content = EditorLocalization.Get(directEdit ? "PresetOverviewEditParticles" : "PresetOverviewNavigate"), IsEnabled = CanNavigate(id),
                     VerticalAlignment = VerticalAlignment.Center };
-                Avalonia.Automation.AutomationProperties.SetName(link, EditorLocalization.Format("PresetOverviewNavigateName", row.Title));
+                Avalonia.Automation.AutomationProperties.SetName(link, EditorLocalization.Format(directEdit ? "PresetOverviewEditParticlesName" : "PresetOverviewNavigateName", row.Title));
                 link.Click += (_, _) => { if (CanNavigate(id)) Close(id); };
                 Grid.SetColumn(link, 1); line.Children.Add(link); list.Children.Add(line);
                 links.Add((link, id));
