@@ -5558,7 +5558,7 @@ public partial class MainWindow
             game.Show();
             await Task.Delay(150);
             if (game.GetVisualDescendants().OfType<Control>().Any(c => c.IsEffectivelyVisible &&
-                (c.Name is "GraphHistoryRecord" or "GraphHistoryEvent" or "GraphHistoryClear" or "GraphBreakpointNode" ||
+                (c.Name is "GraphHistoryRecord" or "GraphHistoryEvent" or "GraphHistoryClear" or "GraphBreakpointNode" or "GraphBreakpointSearch" or "GraphBreakpointToggle" or "GraphBreakpointClear" ||
                     c is Button b && b.Content?.ToString() == EditorLocalization.Get("GraphDebugShow"))))
                 throw new Exception("History tools leaked into standalone game");
         }
@@ -5591,8 +5591,13 @@ public partial class MainWindow
             SceneMovementKeys.Default, graph: graph.Compiled))
         {
             if (world.LogicBreakpointArmed || world.InspectLogicNodes().Length != draft.Document.Nodes.Length ||
-                !world.SetLogicBreakpoint(keyAdd) || world.SetLogicBreakpoint(Guid.NewGuid()) || world.LogicBreakpointNode != keyAdd)
+                !world.SetLogicBreakpointEnabled(end, true) || !world.SetLogicBreakpointEnabled(timer, true) ||
+                !world.SetLogicBreakpointEnabled(keyAdd, true) || world.SetLogicBreakpointEnabled(Guid.NewGuid(), true) ||
+                !world.InspectLogicBreakpoints().SequenceEqual(new[] { end, timer, keyAdd }.Order()))
                 throw new Exception("Breakpoint catalog, default or validation");
+            long configuration = world.LogicBreakpointRevision;
+            if (!world.SetLogicBreakpointEnabled(end, true) || world.LogicBreakpointRevision != configuration)
+                throw new Exception("Arming an existing breakpoint was not idempotent");
             world.SetPreviewFocus(true);
             world.SetGraphKey("A", true);
             var update = world.Update(5.0 / 60);
@@ -5603,21 +5608,62 @@ public partial class MainWindow
                 world.InspectLogic()!.Variables.Single(v => v.Id == count).Value != 101 ||
                 world.InspectLogicHistory().Length != 0)
                 throw new Exception("Breakpoint interrupted atomic event/tick, overran catch-up or lost first-hit snapshot");
+            // The first hit follows execution order, not the order of arming or UUID order.
+            world.SetLogicBreakpointEnabled(end, false);
+            world.SetLogicBreakpointEnabled(timer, false);
+            if (!ReferenceEquals(world.LastLogicBreakpointHit, hit) || world.LogicBreakpointCount != 1)
+                throw new Exception("Removing unrelated breakpoints discarded the retained hit");
             update = world.Update(5.0 / 60);
             if (update.StepsExecuted != 5 || world.LogicBreakpointHitThisAdvance ||
                 !ReferenceEquals(world.LastLogicBreakpointHit, hit))
                 throw new Exception("Previous breakpoint prevented resuming");
-            if (!world.SetLogicBreakpoint(timer)) throw new Exception("Timer breakpoint");
+            world.SetLogicBreakpointEnabled(keyAdd, false);
+            if (world.LastLogicBreakpointHit is not null || !world.SetLogicBreakpointEnabled(timer, true))
+                throw new Exception("Timer breakpoint or removed hit");
             update = world.Update(5.0 / 60);
             if (update.StepsExecuted != 1 || world.LastLogicBreakpointHit?.Event.Tick != 7)
                 throw new Exception("Timer breakpoint missed");
             world.SetPaused(true); world.Step();
             if (world.LastLogicBreakpointHit?.Event.Tick != 8 || !world.LogicBreakpointHitThisAdvance)
                 throw new Exception("Breakpoint interfered with F6");
-            world.SetLogicBreakpoint(null);
+            world.ClearLogicBreakpoints();
             world.SetPaused(false);
             if (world.Update(5.0 / 60).StepsExecuted != 5 || world.LastLogicBreakpointHit is not null)
                 throw new Exception("Disarming breakpoint did not restore normal catch-up");
+        }
+
+        // Bound the watches in a separate real graph; invalid additions must leave its exact set unchanged.
+        var limitDraft = SceneGraphDraft.Create("Breakpoint limit", []);
+        var limitCounter = limitDraft.AddVariable("Counter", 0);
+        Guid previous = limitDraft.AddNode(GraphNodeTypes.Timer, 0, 200);
+        limitDraft.SetProperties(previous, "", null, 1, repeat: true);
+        var candidates = new List<Guid> { previous };
+        for (int i = 0; i < EngineRuntimeService.MaxLogicBreakpoints; i++)
+        {
+            Guid next = limitDraft.AddNode(GraphNodeTypes.AddInt, 320 + i * 320, 200);
+            limitDraft.SetProperties(next, "", limitCounter, 1);
+            limitDraft.Connect(previous, "out", next);
+            previous = next; candidates.Add(next);
+        }
+        limitDraft.Connect(previous, "out", limitDraft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.End).Id);
+        using (var world = EngineRuntimeService.StartScene(directory, scene.Entities, null, 1,
+            SceneMovementKeys.Default, graph: limitDraft.Compile()))
+        {
+            foreach (Guid node in candidates.Take(EngineRuntimeService.MaxLogicBreakpoints))
+                if (!world.SetLogicBreakpointEnabled(node, true)) throw new Exception("Valid watch rejected before limit");
+            Guid[] before = world.InspectLogicBreakpoints();
+            long configuration = world.LogicBreakpointRevision;
+            if (world.SetLogicBreakpointEnabled(candidates[^1], true) ||
+                world.LogicBreakpointRevision != configuration ||
+                !before.SequenceEqual(world.InspectLogicBreakpoints()))
+                throw new Exception("Breakpoint limit modified previous configuration");
+            world.SetLogicBreakpointEnabled(candidates[0], false);
+            if (!world.SetLogicBreakpointEnabled(candidates[^1], true) ||
+                world.LogicBreakpointCount != EngineRuntimeService.MaxLogicBreakpoints)
+                throw new Exception("Removing a watch did not release its slot");
+            world.ClearLogicBreakpoints();
+            if (world.LogicBreakpointArmed || world.InspectLogicBreakpoints().Length != 0)
+                throw new Exception("Clearing all watches did not release configuration");
         }
 
         // Real F5 host timer, pause toolbar and F6/F7 event handlers.
@@ -5633,10 +5679,32 @@ public partial class MainWindow
                 EditorLocalization.Get("GraphDebugShow")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(100);
             var watch = preview.GetVisualDescendants().OfType<ComboBox>().Single(c => c.Name == "GraphBreakpointNode");
+            var filter = preview.GetVisualDescendants().OfType<TextBox>().Single(c => c.Name == "GraphBreakpointSearch");
+            var toggle = preview.GetVisualDescendants().OfType<Button>().Single(c => c.Name == "GraphBreakpointToggle");
+            var clearWatches = preview.GetVisualDescendants().OfType<Button>().Single(c => c.Name == "GraphBreakpointClear");
+            filter.Focus();
+            filter.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.A, PhysicalKey = PhysicalKey.A });
+            filter.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyUpEvent, Key = Key.A, PhysicalKey = PhysicalKey.A });
+            filter.Text = add.ToString("D")[..12];
+            await Task.Delay(50);
+            if (watch.ItemCount != 2) throw new Exception("Breakpoint UUID search did not narrow the catalog");
             watch.SelectedItem = watch.ItemsSource!.Cast<object>().Single(c => c.ToString()!.Contains(add.ToString("D")));
+            if (world.LogicBreakpointArmed || !toggle.IsEnabled) throw new Exception("Choosing a node armed it without clicking");
+            toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            filter.Text = "not-a-graph-node";
+            await Task.Delay(50);
+            if (watch.ItemCount != 2 || !world.IsLogicBreakpointEnabled(add) ||
+                watch.SelectedItem?.ToString()?.Contains(add.ToString("D")) != true)
+                throw new Exception("Breakpoint filter hid or disarmed the watched node");
+            filter.Text = GraphNodeTypes.Timer;
+            await Task.Delay(50);
+            if (watch.ItemCount != 3 || !world.IsLogicBreakpointEnabled(add))
+                throw new Exception("Breakpoint type search failed or changed watch");
             for (int i = 0; i < 30 && !_runtimePaused; i++) await Task.Delay(50);
             if (!_runtimePaused || !StepRuntimeButton.IsEnabled || world.LastLogicBreakpointHit?.Node != add)
                 throw new Exception("F5 host did not pause after committed breakpoint");
+            if (world.InspectLogic()!.Variables.Single(v => v.Id == count).Value != world.LastLogicBreakpointHit.Event.Tick)
+                throw new Exception("Typing breakpoint filter fired gameplay binding");
             long tick = world.LastLogicBreakpointHit.Event.Tick;
             var report = preview.GetVisualDescendants().OfType<TextBlock>().Single(c => c.Name == "GraphDebugReport");
             if (report.Text?.Contains(add.ToString("D")) != true ||
@@ -5645,16 +5713,27 @@ public partial class MainWindow
             await Task.Delay(100);
             CaptureTestWindow(preview, "graph-breakpoint");
             if (world.LastLogicBreakpointHit.Event.Tick != tick) throw new Exception("Paused breakpoint continued ticking");
+            watch.SelectedItem = watch.ItemsSource!.Cast<object>().Single(c => c.ToString()!.Contains(timer.ToString("D")));
+            toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (world.LogicBreakpointCount != 2 || !world.IsLogicBreakpointEnabled(timer) ||
+                world.LastLogicBreakpointHit?.Node != add || !watch.SelectedItem!.ToString()!.StartsWith("✓ "))
+                throw new Exception("Adding a second point changed the previous watch or its snapshot");
             preview.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.F6 });
-            if (!_runtimePaused || world.LastLogicBreakpointHit?.Event.Tick != tick + 1)
-                throw new Exception("Breakpoint F6 did not advance one tick");
+            if (!_runtimePaused || world.LastLogicBreakpointHit?.Event.Tick != tick + 1 ||
+                world.LastLogicBreakpointHit.Node != timer)
+                throw new Exception("Breakpoint F6 did not hit first watched node in route order");
+            toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (world.LogicBreakpointCount != 1 || world.IsLogicBreakpointEnabled(timer) || world.LastLogicBreakpointHit is not null)
+                throw new Exception("Removing one point cleared other watches or retained removed hit");
             preview.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.F7 });
             for (int i = 0; i < 30 && !_runtimePaused; i++) await Task.Delay(50);
             if (!_runtimePaused || world.LastLogicBreakpointHit?.Event.Tick != tick + 2)
                 throw new Exception("F7 did not resume and hit the next fixed tick");
-            watch.SelectedIndex = 0;
-            if (world.LogicBreakpointArmed || world.LastLogicBreakpointHit is not null)
-                throw new Exception("Disarm not applied through F5 controls");
+            if (world.LastLogicBreakpointHit?.Node != add) throw new Exception("F7 did not hit remaining breakpoint");
+            clearWatches.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (world.LogicBreakpointArmed || world.LastLogicBreakpointHit is not null ||
+                world.InspectLogicBreakpoints().Length != 0 || clearWatches.IsEnabled)
+                throw new Exception("Clear all not applied through F5 controls");
             preview.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.F7 });
             await Task.Delay(100);
             if (_runtimePaused || world.InspectLogic()!.Variables.Single(v => v.Id == count).Value <= tick + 1)
