@@ -428,6 +428,7 @@ public partial class MainWindow
         await VerifyGraphDecorTemplateAsync(root);
         await VerifyTileRoutePreviewAsync(root);
         await VerifyAutoTerrainAsync(root);
+        await VerifyTerrainExampleAsync(root);
         await VerifyTileNavigationSdkAsync(root);
         await VerifyTileRouteDecorationAsync(root);
         await VerifyTileRouteDiagnosticsAsync(root);
