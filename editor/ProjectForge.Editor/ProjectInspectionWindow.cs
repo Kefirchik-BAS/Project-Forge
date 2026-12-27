@@ -10,6 +10,12 @@ namespace ProjectForge.Editor;
 internal sealed class ProjectInspectionWindow : Window
 {
     private readonly TextBox _report = new() { Name = "InspectionReport", IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap };
+    private readonly TextBox _search = new() { Name = "InspectionSearch", MaxLength = 256, IsEnabled = false };
+    private readonly ComboBox _code = new() { Name = "InspectionCode", MinWidth = 160, MaxWidth = 260, IsEnabled = false };
+    private readonly Button _clear = new() { Name = "InspectionClear", IsEnabled = false };
+    private readonly TextBlock _count = new() { Name = "InspectionFilterCount", TextWrapping = TextWrapping.Wrap };
+    private sealed record CodeChoice(string? Code, string Label) { public override string ToString() => Label; }
+    private ProjectInspection? _snapshot;
     private readonly CancellationTokenSource _cancellation = new();
     private bool _closed, _finished;
 
@@ -19,11 +25,22 @@ internal sealed class ProjectInspectionWindow : Window
         Width = 830; Height = 620; MinWidth = 540; MinHeight = 350;
         if (OperatingSystem.IsWindows()) FontFamily = new FontFamily("Segoe UI");
         _report.Text = EditorLocalization.Get("InspectScanning");
+        _search.PlaceholderText = EditorLocalization.Get("InspectSearchHint");
+        _clear.Content = EditorLocalization.Get("InspectClearFilter");
+        var filters = new Grid { ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = 8 };
+        filters.Children.Add(_code); Grid.SetColumn(_search, 1); filters.Children.Add(_search);
+        Grid.SetColumn(_clear, 2); filters.Children.Add(_clear);
+        var header = new StackPanel { Spacing = 6, Margin = new Thickness(0, 0, 0, 10), Children = { filters, _count } };
+        _search.TextChanged += (_, _) => Refresh();
+        _code.SelectionChanged += (_, _) => Refresh();
+        _clear.Click += (_, _) => { _code.SelectedIndex = 0; _search.Text = ""; };
+
         var close = new Button { Content = EditorLocalization.Get("InspectClose"), HorizontalAlignment = HorizontalAlignment.Right };
         close.Click += (_, _) => Close();
         var body = new DockPanel { Margin = new Thickness(14) };
         DockPanel.SetDock(close, Dock.Bottom);
         body.Children.Add(close);
+        DockPanel.SetDock(header, Dock.Top); body.Children.Add(header);
         body.Children.Add(_report);
         Content = body;
         Closed += (_, _) => { _closed = true; if (!_finished) _cancellation.Cancel(); };
@@ -32,7 +49,16 @@ internal sealed class ProjectInspectionWindow : Window
             try
             {
                 var result = await Task.Run(() => scan(_cancellation.Token), _cancellation.Token);
-                if (!_closed) _report.Text = Format(result);
+                if (!_closed)
+                {
+                    _snapshot = result;
+                    _code.ItemsSource = new[] { new CodeChoice(null, EditorLocalization.Get("InspectAllCodes")) }.Concat(
+                        result.Issues.GroupBy(issue => issue.Code, StringComparer.Ordinal).OrderBy(group => group.Key, StringComparer.Ordinal)
+                            .Select(group => new CodeChoice(group.Key, Safe(group.Key) + " (" + group.Count() + ")"))).ToArray();
+                    _code.SelectedIndex = 0;
+                    _search.IsEnabled = _code.IsEnabled = _clear.IsEnabled = true;
+                    Refresh();
+                }
             }
             catch (OperationCanceledException) when (_closed) { }
             catch (Exception)
@@ -43,23 +69,51 @@ internal sealed class ProjectInspectionWindow : Window
         };
     }
 
-    /// <summary>Produce a localized, selectable report with stable diagnostic codes and no absolute paths or source contents.</summary>
-    internal static string Format(ProjectInspection result)
+    /// <summary>Search only the retained issues in the immutable scan, not hidden rows or files on disk.</summary>
+    internal static ProjectInspectionIssue[] FilterIssues(ProjectInspection result, string? code, string? query)
     {
+        var words = (query ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        return result.Issues.Where(issue => (code is null || issue.Code == code) &&
+            words.All(word => Safe(issue.Code).Contains(word, StringComparison.OrdinalIgnoreCase) ||
+                Safe(issue.Location).Contains(word, StringComparison.OrdinalIgnoreCase) ||
+                EditorLocalization.Get(issue.Explanation).Contains(word, StringComparison.OrdinalIgnoreCase))).ToArray();
+    }
+
+    /// <summary>Refresh the selectable report from captured data without rescanning or changing the project.</summary>
+    private void Refresh()
+    {
+        if (_snapshot is not { } result) return;
+        string? code = (_code.SelectedItem as CodeChoice)?.Code;
+        var query = _search.Text;
+        var matches = FilterIssues(result, code, query);
+        _count.Text = EditorLocalization.Format("InspectFilterCount", matches.Length, result.Issues.Count, result.IssueCount);
+        _report.Text = Format(result, code, query, matches);
+    }
+
+    /// <summary>Produce a localized, selectable report with stable diagnostic codes and no absolute paths or source contents.</summary>
+    internal static string Format(ProjectInspection result, string? code = null, string? query = null) =>
+        Format(result, code, query, FilterIssues(result, code, query));
+
+    /// <summary>Show totals and explicitly distinguish a filtered empty view from a clean inspection.</summary>
+    private static string Format(ProjectInspection result, string? code, string? query, ProjectInspectionIssue[] matches)
+    {
+        bool filtered = code is not null || !string.IsNullOrWhiteSpace(query);
         var report = new StringBuilder(EditorLocalization.Get("InspectScope")).AppendLine().AppendLine();
         report.AppendLine(EditorLocalization.Format("InspectSummary", result.Scenes.Count,
             result.Scenes.Sum(row => (long)row.Entities), result.Scenes.Sum(row => (long)row.Components), result.Prefabs, result.IssueCount));
-        foreach (var row in result.Scenes)
+        foreach (var row in filtered ? Array.Empty<ProjectSceneInspection>() : result.Scenes)
         {
             report.AppendLine().Append(Safe(row.File)).Append(row.Active ? " " + EditorLocalization.Get("InspectActive") : "").AppendLine()
                 .AppendLine(EditorLocalization.Format("InspectSceneRow", row.Entities, row.Enabled, row.Components,
                     row.HudElements, row.GraphNodes?.ToString() ?? "?"));
         }
         report.AppendLine().AppendLine(EditorLocalization.Get("InspectIssues"));
-        foreach (var issue in result.Issues)
+        if (filtered) report.AppendLine(EditorLocalization.Format("InspectFilterCount", matches.Length, result.Issues.Count, result.IssueCount)).AppendLine();
+        foreach (var issue in matches)
             report.Append(Safe(issue.Code)).Append(" · ").Append(Safe(issue.Location)).AppendLine()
                 .AppendLine(EditorLocalization.Get(issue.Explanation));
         if (result.IssueCount == 0) report.AppendLine(EditorLocalization.Get("InspectNoIssues"));
+        else if (matches.Length == 0 && filtered) report.AppendLine(EditorLocalization.Get("InspectFilterEmpty"));
         if (result.IssueCount > result.Issues.Count)
             report.AppendLine(EditorLocalization.Format("InspectMoreIssues", result.IssueCount - result.Issues.Count));
         return report.ToString();
