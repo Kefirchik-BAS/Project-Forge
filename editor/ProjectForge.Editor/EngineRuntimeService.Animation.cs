@@ -136,6 +136,15 @@ internal sealed partial class EngineRuntimeService
         }
     }
 
+    /// <summary>Expose only live committed cursor identity to the graph; missing or retired entities are unavailable.</summary>
+    bool ProjectForge.VisualLogic.IGraphAnimationReader.TryReadActiveAnimation(Guid entity, out Guid clip)
+    {
+        clip=Guid.Empty;
+        if(_disposed||!TryFindGraphBody(entity,out ulong handle)||!_spriteAnimations.ContainsKey(handle)||
+            !_animationLibraries.TryGetValue(handle,out var state)) return false;
+        clip=state.Active; return true;
+    }
+
     /// <summary>Switch only to an authored clip on this entity; repeat selections are idempotent.</summary>
     private void SelectSpriteAnimation(Guid target, Guid clipId)
     {
