@@ -149,13 +149,42 @@ internal sealed partial class EngineRuntimeService
     bool IGraphAnimationStateReader.TryReadAnimationState(Guid entity,out GraphAnimationSample sample)
     {
         sample=default;
-        if(_disposed || !TryFindGraphBody(entity,out ulong handle) ||
-            !_spriteAnimations.TryGetValue(handle,out var cursor) ||
+        return !_disposed && TryFindGraphBody(entity,out ulong handle) && TryReadAnimationSample(handle,out sample);
+    }
+
+    /// <summary>Share the exact committed cursor sample with read-only graph and preview diagnostics.</summary>
+    private bool TryReadAnimationSample(ulong handle,out GraphAnimationSample sample)
+    {
+        sample=default;
+        if(!_spriteAnimations.TryGetValue(handle,out var cursor) ||
             !_animationLibraries.TryGetValue(handle,out var state)) return false;
         sample=new(state.Active,cursor.CurrentIndex+1,cursor.FrameCount,cursor.SequenceIndex+1,
             cursor.SequenceLength,cursor.ProgressPercent,cursor.Paused,cursor.Finished);
         return true;
     }
+
+    /// <summary>Number of live named cursors; independent of renderer visibility.</summary>
+    internal int AnimationInspectionCount => _disposed ? 0 : _animationLibraries.Count;
+
+    /// <summary>Bounded read-only view in scene order; no enumeration or allocation when the inspector is hidden.</summary>
+    internal AnimationInspectionRow[] InspectAnimationStates(int limit)
+    {
+        if(_disposed || limit<=0 || _animationLibraries.Count==0)return [];
+        var result=new List<AnimationInspectionRow>(Math.Min(Math.Min(limit,32),_animationLibraries.Count));
+        foreach(var entity in _entityHandles)
+        {
+            if(!TryReadAnimationSample(entity.Value,out var sample))continue;
+            var library=_animationLibraries[entity.Value].Library;
+            var clip=library.Find(sample.ClipId);
+            if(clip is null)continue;
+            result.Add(new(entity.Key,entity.Name,clip.Name,sample));
+            if(result.Count>=Math.Min(limit,32))break;
+        }
+        return result.ToArray();
+    }
+
+    /// <summary>A bounded live diagnostic row, not persisted scene state.</summary>
+    internal readonly record struct AnimationInspectionRow(Guid EntityId,string EntityName,string ClipName,GraphAnimationSample Sample);
 
     /// <summary>Switch only to an authored clip on this entity; repeat selections are idempotent.</summary>
     private void SelectSpriteAnimation(Guid target, Guid clipId)

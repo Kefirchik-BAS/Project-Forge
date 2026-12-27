@@ -4889,6 +4889,68 @@ public partial class MainWindow
             throw new Exception("Animation lab modified the installed template");
     }
 
+    /// <summary>Live F5 diagnostics show the same committed cursor as the graph and never appear in Game.exe.</summary>
+    private async Task VerifyAnimationInspectionAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateFromTemplateAsync(root.FullName,"Animation inspection",Path.GetFullPath("samples/2D-Demo"));
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        var original=scene.Entities.Single(e=>e.Id==ScenePlayer.Read(scene).Id);
+        var actor=new SceneSpriteAnimation(["Assets/Sprites/robot-01.png","Assets/Sprites/robot-02.png"],60,false,Holds:[2,2])
+            .Write(original with {Name="Inspected actor"});
+        var library=SceneAnimationLibrary.Read(actor)!;
+        scene=scene with {Entities=[actor]};
+        await _projectService.SaveSceneAsync(project,scene);
+        byte[] source=File.ReadAllBytes(scene.SceneFilePath);
+        using var world=EngineRuntimeService.StartScene(directory,scene.Entities,null,1,SceneMovementKeys.Default);
+        var preview=new RuntimePreviewWindow(directory,world,SceneCamera.Default);
+        preview.Show();
+        try
+        {
+            await Task.Delay(60);
+            world.SetPaused(true);preview.SetPlaybackState(true);preview.Render(world.CaptureSnapshot());
+            var button=preview.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="AnimationInspectButton");
+            if(!button.IsVisible||preview.AnimationInspection is not null)throw new Exception("Animation inspector default state");
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            string Report(int frame,int position,int progress,string status)=>EditorLocalization.Format("AnimationInspectRow",
+                actor.Name+" ["+actor.Id.ToString("N")[..8]+"]",library.Default.Name,frame,2,position,2,progress,EditorLocalization.Get(status));
+            void Check(int frame,int position,int progress,string status)
+            {
+                string report=preview.AnimationInspection??throw new Exception("Animation inspector hidden");
+                if(!report.Contains(EditorLocalization.Format("AnimationInspectCount",1))||!report.Contains(Report(frame,position,progress,status)))
+                    throw new Exception("Animation inspection mismatch: "+report);
+            }
+            Check(1,1,0,"AnimationInspectActive");
+            world.Step();preview.Render(world.CaptureSnapshot());Check(1,1,25,"AnimationInspectActive");
+            world.Step();preview.Render(world.CaptureSnapshot());Check(2,2,50,"AnimationInspectActive");
+            await Task.Delay(80);
+            CaptureTestWindow(preview,"animation-live-inspection");
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(preview.AnimationInspection is not null)throw new Exception("Animation inspector hide");
+            world.Step();world.Step();preview.Render(world.CaptureSnapshot());
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Check(2,2,100,"AnimationInspectFinished");
+            if(world.InspectAnimationStates(0).Length!=0||world.InspectAnimationStates(1).Single().Sample.ProgressPercent!=100||
+                !source.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)))throw new Exception("Animation inspection changed source or bounded read");
+        }
+        finally {preview.Close();}
+        world.Dispose();
+        var many=Enumerable.Range(0,40).Select(i=>actor with {Id=Guid.NewGuid(),Name="Cursor "+i}).ToArray();
+        using(var manyWorld=EngineRuntimeService.StartScene(directory,many,null,1,SceneMovementKeys.Default))
+            if(manyWorld.AnimationInspectionCount!=40||manyWorld.InspectAnimationStates(100).Length!=32||
+                manyWorld.InspectAnimationStates(1).Single().EntityId!=many[0].Id)
+                throw new Exception("Animation inspection bound or ordering");
+        var game=RuntimePreviewWindow.OpenGame(project.ProjectFilePath,Path.Combine(root.FullName,"Animation inspection saves"));
+        try
+        {
+            game.Show();await Task.Delay(60);
+            var button=game.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="AnimationInspectButton");
+            if(button.IsVisible||game.AnimationInspection is not null)throw new Exception("Standalone exposed animation diagnostics");
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(game.AnimationInspection is not null)throw new Exception("Standalone diagnostic activation");
+        }
+        finally {game.Close();}
+    }
+
     /// <summary>Reads actual fixed-tick cursor state through saved graph nodes, including reverse ping-pong and holds.</summary>
     private async Task VerifyAnimationStateReadAsync(DirectoryInfo root)
     {
@@ -6091,6 +6153,7 @@ public partial class MainWindow
         await VerifyAnimationLabAsync(root);
         await VerifyAnimationTransitionBoardAsync(root);
         await VerifyAnimationStateReadAsync(root);
+        await VerifyAnimationInspectionAsync(root);
         if (Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D") == "1")
         {
             var collect = await _projectService.OpenAsync(Path.GetFullPath("out/physics-examples/Box2D/../Collect/Project.forgeproj"));
