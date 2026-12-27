@@ -450,7 +450,7 @@ internal sealed partial class RuntimePreviewWindow : Window
     {
         RefreshScene3D(cameraSeconds);
         RefreshLogicDebugger();
-        RefreshScriptDebugger();
+        RefreshScriptDebugger(routeRefresh: !frameTick && _paused);
         RefreshAnimationInspector(force: !frameTick && _paused);
         _authoredHud.SetDocument(_runtimeService.Hud);
         _metrics.Frame(_runtimeService.Hud, _paused || _runtimeService.GameEnded || IsNativeRendererVisible, frameTick, frameTimestamp);
