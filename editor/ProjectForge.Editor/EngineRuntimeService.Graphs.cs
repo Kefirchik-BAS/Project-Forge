@@ -424,6 +424,7 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphRay3
             if (GameEnded || PendingScene is not null) break;
             switch (command.Kind)
             {
+                case GraphGameCommandKind.PlayMaterialAudio:
                 case GraphGameCommandKind.PlayAudio:
                 case GraphGameCommandKind.StopAudio:
                 case GraphGameCommandKind.SetAudioVolume:
