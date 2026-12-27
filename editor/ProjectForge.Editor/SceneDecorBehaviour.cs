@@ -1,15 +1,18 @@
 using System.Text.Json;
 using ProjectForge.GameSdk;
 using ProjectForge.ManagedRuntime;
+using ProjectForge.VisualLogic;
 
 namespace ProjectForge.Editor;
 
 /// <summary>Versioned allowlist of built-in decoration behaviours; no paths or external code.</summary>
-internal readonly record struct SceneDecorBehaviour(string Mode, double Rate, double Amplitude, int TargetCellX=0,int TargetCellY=0,int Padding=8,bool RoundTrip=false)
+internal readonly record struct SceneDecorBehaviour(string Mode, double Rate, double Amplitude, int TargetCellX=0,int TargetCellY=0,int Padding=8,bool RoundTrip=false,string SpeedKey="",string AngleKey="")
 {
     internal const string TypeId = "forge.decor_behaviour2d";
-    internal bool IsValid => (Mode=="tile_route"||TargetCellX==0&&TargetCellY==0&&Padding==8&&!RoundTrip) && (Mode switch
+    internal bool IsValid => (Mode=="tile_route"||TargetCellX==0&&TargetCellY==0&&Padding==8&&!RoundTrip) && (Mode=="session_rotate"||SpeedKey==""&&AngleKey=="") && (Mode switch
     {
+        "session_rotate" => Rate==0 && Amplitude==0 && GraphSessionState.IsValidKey(SpeedKey) &&
+            GraphSessionState.IsValidKey(AngleKey) && !string.Equals(SpeedKey,AngleKey,StringComparison.Ordinal),
         "rotate" => double.IsFinite(Rate) && Math.Abs(Rate) <= 720 && Amplitude == 0,
         "orbit" => double.IsFinite(Rate) && Math.Abs(Rate) <= 720 && double.IsFinite(Amplitude) && Amplitude is >= 1 and <= 500,
         "patrol" or "chase" => double.IsFinite(Rate) && Rate is >= 1 and <= 1000 && double.IsFinite(Amplitude) && Amplitude is >= 1 and <= 500,
@@ -25,7 +28,7 @@ internal readonly record struct SceneDecorBehaviour(string Mode, double Rate, do
     {
         var component = entity.Components.FirstOrDefault(c => c.TypeId == TypeId);
         if (component is null) return null;
-        if (component.SchemaVersion is not (1 or 2 or 3 or 4 or 5) || component.Data.Count != (component.SchemaVersion==5?7:3) ||
+        if (component.SchemaVersion is not (1 or 2 or 3 or 4 or 5 or 6) || component.Data.Count != (component.SchemaVersion==5?7:component.SchemaVersion==6?5:3) ||
             !component.Data.TryGetValue("mode", out var raw) ||
             !component.Data.TryGetValue("rate", out var rate) ||
             !component.Data.TryGetValue("amplitude", out var amplitude))
@@ -46,12 +49,29 @@ internal readonly record struct SceneDecorBehaviour(string Mode, double Rate, do
             settings=settings with{TargetCellX=cx,TargetCellY=cy,Padding=cells,RoundTrip=roundTrip};
         }
 
+        if (component.SchemaVersion==6)
+        {
+            if (!component.Data.TryGetValue("speed_key",out var speed) ||
+                !component.Data.TryGetValue("angle_key",out var angle) ||
+                ReadString(speed) is not string speedKey || ReadString(angle) is not string angleKey)
+                throw new InvalidDataException("Invalid session rotation fields.");
+            settings=settings with {SpeedKey=speedKey,AngleKey=angleKey};
+        }
+
         if (!settings.IsValid || component.SchemaVersion != settings.Version) throw new InvalidDataException("Invalid decoration behaviour settings.");
         return settings;
     }
 
     /// <summary>Only the newly introduced modes use independent schema versions.</summary>
-    private int Version => Mode switch { "orbit" => 2, "input_move" => 3, "patrol" or "chase" => 4, "tile_route" => 5, _ => 1 };
+    private int Version => Mode switch { "session_rotate" => 6, "orbit" => 2, "input_move" => 3, "patrol" or "chase" => 4, "tile_route" => 5, _ => 1 };
+
+    /// <summary>Reads an exact literal string from authored data or JSON, never coerces numbers.</summary>
+    private static string? ReadString(object? raw) => raw switch
+    {
+        string value => value,
+        JsonElement { ValueKind: JsonValueKind.String } element => element.GetString(),
+        _ => null
+    };
 
     /// <summary>Reads strictly numeric fields from authored data or JSON, never strings.</summary>
     private static double Number(object? raw) => raw switch
@@ -88,6 +108,11 @@ internal readonly record struct SceneDecorBehaviour(string Mode, double Rate, do
             component.Data["target_cell_x"]=TargetCellX;component.Data["target_cell_y"]=TargetCellY;
             component.Data["padding_cells"]=Padding;component.Data["round_trip"]=RoundTrip;
         }
+        if (Mode=="session_rotate")
+        {
+            component.Data["speed_key"]=SpeedKey;
+            component.Data["angle_key"]=AngleKey;
+        }
         return entity with { Components = entity.Components.Where(c => c.TypeId != TypeId).Append(component).ToArray() };
     }
 
@@ -98,6 +123,7 @@ internal readonly record struct SceneDecorBehaviour(string Mode, double Rate, do
     /// <summary>Creates only an explicitly allowed engine-provided behaviour.</summary>
     internal GameBehaviour? Create(Guid? center,int cellSize=32) => Mode switch
     {
+        "session_rotate" when IsValid => new SessionRotateDecoration(SpeedKey,AngleKey),
         "tile_route" when IsValid => new TileRouteDecoration(new(TargetCellX,TargetCellY),cellSize,Padding,Rate,RoundTrip),
         "patrol" when IsValid => new PatrolDecoration(Rate, Amplitude),
         "chase" when IsValid => center is Guid player && player != Guid.Empty ? new ChaseDecoration(new EntityId(player), Rate, Amplitude) : null,

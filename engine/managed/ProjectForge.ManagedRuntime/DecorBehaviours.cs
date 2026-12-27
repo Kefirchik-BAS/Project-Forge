@@ -186,3 +186,48 @@ public sealed class ChaseDecoration : GameBehaviour
         Entity.Set(pose with { X = Math.Clamp(pose.X + dx * step, -10000, 10000), Y = Math.Clamp(pose.Y + dy * step, -10000, 10000) });
     }
 }
+
+/// <summary>Trusted example of bidirectional Visual Logic/C# communication through one play session.</summary>
+public sealed class SessionRotateDecoration : GameBehaviour
+{
+    private readonly string _speedKey, _angleKey;
+
+    /// <summary>Accept two distinct bounded keys; the input is degrees/second, the output is a rounded live angle.</summary>
+    public SessionRotateDecoration(string speedKey, string angleKey)
+    {
+        if (!ValidKey(speedKey) || !ValidKey(angleKey) || string.Equals(speedKey, angleKey, StringComparison.Ordinal))
+            throw new ArgumentException("Expected two distinct session keys.");
+        _speedKey = speedKey;
+        _angleKey = angleKey;
+    }
+
+    private static bool ValidKey(string? key) => key is { Length: > 0 and <= 48 } &&
+        key.All(c => char.IsLetterOrDigit(c) || c is '_' or '-' or '.');
+
+    /// <summary>Publish the starting angle without changing the authored transform.</summary>
+    protected override void OnCreate()
+    {
+        if (Entity.TryGet<Transform2D>(out var pose)) Publish(pose.RotationDegrees);
+    }
+
+    /// <summary>Sample graph commands once per fixed tick, clamp speed, and report only the resulting live angle.</summary>
+    protected override void OnFixedUpdate(float seconds)
+    {
+        if (!World.TryReadSessionInt(_speedKey, out int requested) ||
+            !Entity.TryGet<Transform2D>(out var pose)) return;
+        int speed = Math.Clamp(requested, -720, 720);
+        if (speed != 0)
+        {
+            double angle = Math.IEEERemainder(Math.IEEERemainder(pose.RotationDegrees, 360) + speed * seconds, 360);
+            if (!Entity.TrySet(pose with { RotationDegrees = angle }) || !Entity.TryGet(out pose)) return;
+        }
+        Publish(pose.RotationDegrees);
+    }
+
+    /// <summary>Use the actual native pose and preserve a bounded Int32 representation; no fabricated result on failure.</summary>
+    private void Publish(double rotation)
+    {
+        int angle = (int)Math.Round(Math.IEEERemainder(rotation, 360), MidpointRounding.AwayFromZero);
+        World.TryWriteSessionInt(_angleKey, angle);
+    }
+}

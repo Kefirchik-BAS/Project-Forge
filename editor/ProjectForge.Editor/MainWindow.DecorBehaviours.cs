@@ -11,7 +11,7 @@ public partial class MainWindow
     {
         var settings = entity is null ? null : SceneDecorBehaviour.Read(entity);
         bool eligible = entity is not null && SceneBox2D.Read(entity) is null && ScenePlayer.Read(_currentScene).Id != entity.Id;
-        DecorMode.SelectedIndex = settings?.Mode switch { "bob" => 1, "orbit" => 2, "input_move" => 3, "patrol" => 4, "chase" => 5, "tile_route" => 6, _ => 0 };
+        DecorMode.SelectedIndex = settings?.Mode switch { "bob" => 1, "orbit" => 2, "input_move" => 3, "patrol" => 4, "chase" => 5, "tile_route" => 6, "session_rotate" => 7, _ => 0 };
         if (settings is { Mode: "patrol" or "chase" } npc)
         {
             DecorMovementSpeed.Text = npc.Rate.ToString("G", CultureInfo.CurrentCulture);
@@ -37,6 +37,9 @@ public partial class MainWindow
         DecorTileRoutePadding.Text = (settings?.Padding ?? 8).ToString(CultureInfo.CurrentCulture);
         DecorTileRouteRoundTrip.IsChecked = settings?.RoundTrip ?? false;
         DecorTileRouteFields.IsEnabled = eligible;
+        DecorSessionFields.IsEnabled = eligible;
+        DecorSessionSpeed.Text = settings is {Mode:"session_rotate"} session ? session.SpeedKey : "Demo.Speed";
+        DecorSessionAngle.Text = settings is {Mode:"session_rotate"} result ? result.AngleKey : "Demo.Angle";
         UpdateDecorFields();
         DecorMode.IsEnabled = DecorRotation.IsEnabled = DecorFrequency.IsEnabled = DecorAmplitude.IsEnabled = DecorRadius.IsEnabled = DecorMovementSpeed.IsEnabled = ApplyDecor.IsEnabled = eligible;
         ClearDecor.IsEnabled = settings.HasValue;
@@ -53,8 +56,9 @@ public partial class MainWindow
     private void UpdateDecorFields()
     {
         bool bob = DecorMode.SelectedIndex == 1, orbit = DecorMode.SelectedIndex == 2, movement = DecorMode.SelectedIndex == 3;
-        bool npc = DecorMode.SelectedIndex is 4 or 5, route = DecorMode.SelectedIndex == 6;
-        DecorRotationLabel.IsVisible = DecorRotation.IsVisible = !bob && !movement && !npc && !route;
+        bool npc = DecorMode.SelectedIndex is 4 or 5, route = DecorMode.SelectedIndex == 6, session = DecorMode.SelectedIndex == 7;
+        DecorSessionFields.IsVisible = session;
+        DecorRotationLabel.IsVisible = DecorRotation.IsVisible = !bob && !movement && !npc && !route && !session;
         DecorMovementSpeedLabel.IsVisible = DecorMovementSpeed.IsVisible = movement || npc || route;
         DecorTileRouteFields.IsVisible = route;
         DecorFrequencyLabel.IsVisible = DecorFrequency.IsVisible = DecorAmplitudeLabel.IsVisible = DecorAmplitude.IsVisible = bob;
@@ -130,6 +134,8 @@ public partial class MainWindow
                 int.TryParse(DecorTileRoutePadding.Text,NumberStyles.Integer,CultureInfo.CurrentCulture,out int padding) &&
                 SceneTileMap.ValidCell(SceneTileMap.Read(scene).CellSize,x,y))
                 after = new("tile_route",routeSpeed,0,x,y,padding,DecorTileRouteRoundTrip.IsChecked==true);
+            else if (DecorMode.SelectedIndex == 7)
+                after = new("session_rotate",0,0,SpeedKey:DecorSessionSpeed.Text??"",AngleKey:DecorSessionAngle.Text??"");
             else after = null;
             if (after is not { IsValid: true }) { SetStatus(EditorLocalization.Get("DecorInvalid")); return; }
         }

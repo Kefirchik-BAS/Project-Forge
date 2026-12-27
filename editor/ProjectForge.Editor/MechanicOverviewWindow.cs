@@ -58,7 +58,9 @@ internal static class MechanicOverview
             if (joint.Spring) detail += " · " + F("PresetOverviewJointSpring", Number(joint.Hertz), Number(joint.Damping));
             Add(joint.Spring ? "PresetSpringJoint" : "PresetDistanceJoint", detail, joint.Spring ? "SpringJoint" : "DistanceJoint");
         }
-        if (SceneDecorBehaviour.Read(entity) is { } decor)
+        if (SceneDecorBehaviour.Read(entity) is { Mode: "session_rotate" } session)
+            Add("DecorSessionRotate", F("DecorSessionOverview", session.SpeedKey, session.AngleKey));
+        else if (SceneDecorBehaviour.Read(entity) is { } decor)
         {
             var preset = MechanicPreset.All.Single(p => decor.Mode == "tile_route"
                 ? p.Id == (decor.RoundTrip ? "TilePatrol" : "TileRoute") : p.DecorMode == decor.Mode);

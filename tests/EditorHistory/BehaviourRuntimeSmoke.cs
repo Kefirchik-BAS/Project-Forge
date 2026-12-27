@@ -946,9 +946,41 @@ internal static class BehaviourRuntimeSmoke
             throw new Exception("Disposed or separate world session routing");
     }
 
+    /// <summary>Trusted session-driven rotation handles commands, feedback, saturation, and disabled entities.</summary>
+    private static void VerifySessionRotation()
+    {
+        var world=new TestLifetime();var id=new EntityId(Guid.NewGuid());world.Generations[id]=1;
+        using var runtime=new BehaviourRuntime(world);
+        var rotor=new SessionRotateDecoration("Speed","Angle");Guid binding=runtime.Attach(id,1,rotor);
+        if(!world.Session.TryRead("Angle",out int start)||start!=0||world.Session.Count!=1)
+            throw new Exception("Session rotation initial angle");
+        var pose=rotor.Entity.Get<Transform2D>();world.Session.TryWrite("Speed",90);
+        runtime.FixedUpdate(.25f);
+        if(Math.Abs(rotor.Entity.Get<Transform2D>().RotationDegrees-22.5)>1e-6||world.Session.Read("Angle")!=23)
+            throw new Exception("Session rotation positive command");
+        world.Session.TryWrite("Speed",-90);runtime.FixedUpdate(.25f);
+        if(rotor.Entity.Get<Transform2D>()!=pose||world.Session.Read("Angle")!=0)
+            throw new Exception("Session rotation negative command");
+        world.Session.TryWrite("Speed",int.MaxValue);runtime.FixedUpdate(.125f);
+        if(rotor.Entity.Get<Transform2D>().RotationDegrees!=90||world.Session.Read("Angle")!=90)
+            throw new Exception("Session rotation clamp");
+        world.Session.TryWrite("Speed",0);var paused=rotor.Entity.Get<Transform2D>();runtime.FixedUpdate(.25f);
+        if(rotor.Entity.Get<Transform2D>()!=paused||world.Session.Read("Angle")!=90)
+            throw new Exception("Session rotation stop");
+        runtime.SetEnabled(binding,false);world.Session.TryWrite("Speed",90);runtime.FixedUpdate(.25f);
+        if(rotor.Entity.Get<Transform2D>()!=paused||world.Session.Read("Angle")!=90||runtime.DrainDiagnostics().Length!=0)
+            throw new Exception("Disabled rotation changed state");
+        foreach(var keys in new[]{("bad/key","Angle"),("Same","Same"),("Speed",""),(new string('x',49),"Angle")})
+        {
+            try{_ = new SessionRotateDecoration(keys.Item1,keys.Item2);throw new Exception("Invalid rotation keys accepted");}
+            catch(ArgumentException){}
+        }
+    }
+
     internal static void Run()
     {
         VerifySessionIntegers();
+        VerifySessionRotation();
         VerifyContactCallbacks();
         VerifySensorCallbacks();
         VerifyRaycast();
