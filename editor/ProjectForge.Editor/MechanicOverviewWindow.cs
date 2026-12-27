@@ -47,9 +47,9 @@ internal static class MechanicOverview
             }
             if (box.Platformer) details.Add(F("PresetOverviewJump", Number(box.JumpSpeed)));
             if (box.Moving) details.Add(F("PresetOverviewTravel", Number(box.TravelX), Number(box.TravelY), Number(box.TravelSeconds)));
-            // Health zones, matching player bodies and compatible rectangular physics expose numerical edits.
+            // Health and portal actions retain their specialized navigation; other rectangular triggers expose bounds.
             Add(title, string.Join(" · ", details), box.IsTrigger ? box.TriggerAction switch
-            { 4 => "Damage", 5 => "Heal", 7 => "Portal", _ => null } : player.Id == entity.Id ? playerBodyPreset : MechanicPreset.PhysicsPresetFor(box));
+            { 4 => "Damage", 5 => "Heal", 7 => "Portal", _ => MechanicPreset.RectangularTrigger(box) ? "TriggerBounds" : null } : player.Id == entity.Id ? playerBodyPreset : MechanicPreset.PhysicsPresetFor(box));
         }
         if (SceneDistanceJoint2D.Read(entity) is { } joint)
         {
