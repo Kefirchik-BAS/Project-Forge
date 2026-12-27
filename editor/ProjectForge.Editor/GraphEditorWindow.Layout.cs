@@ -47,7 +47,7 @@ internal sealed partial class GraphEditorWindow
         double titleHeight = TextHeight(NodeLabel(node.NodeTypeId), width - 2 * pad, 14, true) + 8;
         var title = new Rect(pad, y, width - 2 * pad, titleHeight);
         y += titleHeight + gap;
-        double summaryHeight = TextHeight(Summary(node), width - 2 * pad, 11) + 4;
+        double summaryHeight = TextHeight(CardSummary(node), width - 2 * pad, 11) + 4;
         var summary = new Rect(pad, y, width - 2 * pad, summaryHeight);
         y += summaryHeight + gap;
         var left = ports.Where(p => p[1] == "left").ToArray();
@@ -76,6 +76,36 @@ internal sealed partial class GraphEditorWindow
             anchors[port[0]] = new Point(r.Center.X, total);
         }
         return new CardLayout(width, total, title, summary, boxes, anchors);
+    }
+
+    /// <summary>Find a bounded, non-overlapping insertion slot using actual existing card bounds.</summary>
+    private GraphPosition FindFreePosition(double preferredX,double preferredY,double width,double height)
+    {
+        const double gap=24, limit=100000;
+        var existing=_draft.Document.Nodes.Select(node=>
+        {
+            var layout=_nodeLayouts.GetValueOrDefault(node.Id);
+            return new Rect(node.Position.X,node.Position.Y,layout?.Width??NodeWidth(node.NodeTypeId,node.Id),
+                layout?.Height??NodeHeight(node.NodeTypeId,node.Id));
+        }).ToArray();
+        double x=Math.Clamp(preferredX,-limit,limit),y=Math.Clamp(preferredY,-limit,limit);
+        bool Clear(double candidateX,double candidateY) => existing.All(rect=>
+            candidateX>=rect.Right+gap || candidateX+width+gap<=rect.X ||
+            candidateY>=rect.Bottom+gap || candidateY+height+gap<=rect.Y);
+        if(Clear(x,y))return new() {X=x,Y=y};
+        var blockers=existing.Where(rect=>x<rect.Right+gap && x+width+gap>rect.X).ToArray();
+        // Sweep across each intersecting interval at most once in either direction.
+        double down=y,up=y;
+        foreach(var rect in blockers.OrderBy(rect=>rect.Y))
+            if(down<rect.Bottom+gap && down+height+gap>rect.Y)down=rect.Bottom+gap;
+        foreach(var rect in blockers.OrderByDescending(rect=>rect.Bottom))
+            if(up<rect.Bottom+gap && up+height+gap>rect.Y)up=rect.Y-height-gap;
+        if(down<=limit && Clear(x,down))return new(){X=x,Y=down};
+        if(up>=-limit && Clear(x,up))return new(){X=x,Y=up};
+        double right=existing.Max(rect=>rect.Right)+gap,left=existing.Min(rect=>rect.X)-width-gap;
+        if(right<=limit && Clear(right,y))return new(){X=right,Y=y};
+        if(left>=-limit && Clear(left,y))return new(){X=left,Y=y};
+        throw new InvalidOperationException(T("GraphPlacementUnavailable"));
     }
 
     /// <summary>Keep connection endpoints aligned with the visible card during a resize.</summary>
