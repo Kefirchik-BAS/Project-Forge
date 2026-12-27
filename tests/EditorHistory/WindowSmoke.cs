@@ -6722,6 +6722,128 @@ public partial class MainWindow
         finally { if (dialog.IsVisible) dialog.Close(false); }
     }
 
+    /// <summary>Real HUD authoring and raster checks preserve asymmetric corners, reject incompatible source replacements and share F5 rendering.</summary>
+    private async Task VerifyHudNineSliceAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateAsync(root.FullName,"HUD nine slice");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        const string asset="Assets/Sprites/frame-9.png";
+        Directory.CreateDirectory(Path.Combine(directory,"Assets","Sprites"));
+        var colors=new SkiaSharp.SKColor[]{SkiaSharp.SKColors.Red,SkiaSharp.SKColors.Green,SkiaSharp.SKColors.Blue,
+            SkiaSharp.SKColors.Yellow,SkiaSharp.SKColors.Gray,SkiaSharp.SKColors.Cyan,
+            SkiaSharp.SKColors.Orange,SkiaSharp.SKColors.Purple,SkiaSharp.SKColors.Magenta};
+        using(var image=new SkiaSharp.SKBitmap(32,32))
+        {
+            for(int y=0;y<32;y++)for(int x=0;x<32;x++)
+                image.SetPixel(x,y,colors[(y<6?0:y<22?1:2)*3+(x<4?0:x<24?1:2)]);
+            using var png=image.Encode(SkiaSharp.SKEncodedImageFormat.Png,100);
+            File.WriteAllBytes(Path.Combine(directory,asset),png.ToArray());
+        }
+        byte[] source=File.ReadAllBytes(Path.Combine(directory,asset));
+        var picture=new HudImage{Id=Guid.NewGuid(),Text="Frame",Anchor=HudAnchor.TopLeft,OffsetX=0,OffsetY=0,
+            Width=100,Height=80,FontSize=16,Color="#FFFFFF",AssetPath=asset};
+        var original=HudDocument.Empty with { Images=[picture] };
+        var dialog=new HudEditorWindow(original,projectDirectory:directory);
+        var opened=dialog.ShowDialog<HudDocument?>(this);
+        HudDocument saved;
+        try
+        {
+            await Task.Delay(150);
+            T Find<T>(string name) where T:Control=>dialog.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+            Button FindButton(string key)=>dialog.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==EditorLocalization.Get(key));
+            Find<CheckBox>("HudNineSlice").IsChecked=true;
+            int[] cuts=[4,6,8,10];
+            for(int i=0;i<cuts.Length;i++)Find<TextBox>("HudNineSliceMargin"+i).Text=cuts[i].ToString();
+            Find<TextBox>("HudNineSliceMargin0").Text="32";
+            FindButton("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(dialog.GetVisualDescendants().OfType<HudNineSliceImage>().Any()||
+                !dialog.GetVisualDescendants().OfType<TextBlock>().Any(x=>x.Text==EditorLocalization.Get("HudNineSliceInvalid")))
+                throw new Exception("Invalid HUD margins accepted");
+            Find<TextBox>("HudNineSliceMargin0").Text="4";
+            FindButton("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+            if(!dialog.GetVisualDescendants().OfType<HudNineSliceImage>().Any(c=>c.Tag is Guid id&&id==picture.Id&&!c.IsHitTestVisible))
+                throw new Exception("HUD nine-slice editor preview");
+            CaptureTestWindow(dialog,"hud-nine-slice");
+            FindButton("SaveNow").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(await Task.WhenAny(opened,Task.Delay(5000))!=opened)throw new Exception("HUD nine-slice save timeout");
+            saved=await opened??throw new Exception("HUD nine-slice save");
+        }
+        finally{if(dialog.IsVisible)dialog.Close(null);await opened;}
+        if(saved.Images.Single().NineSlice!=new HudNineSlice(4,6,8,10)||original.Images[0].NineSlice is not null||
+            saved.Images[0].Stretch||!File.ReadAllBytes(Path.Combine(directory,asset)).SequenceEqual(source))
+            throw new Exception("HUD nine-slice authoring isolation");
+        scene=SceneHud.Write(scene,saved);
+        await _projectService.SaveSceneAsync(project,scene);
+        var reloaded=await _projectService.LoadMainSceneAsync(project);
+        if(SceneHud.Read(reloaded).Images.Single()!=saved.Images.Single())throw new Exception("HUD nine-slice persistence");
+        SceneHud.ValidateImageReferences(directory,reloaded);
+        // Same renderer adapter used by runtime, with exact source pixels at two viewport sizes.
+        using(var bitmap=new Avalonia.Media.Imaging.Bitmap(Path.Combine(directory,asset)))
+        {
+            foreach(int scale in new[]{1,2})
+            {
+                var canvas=new HudPreviewCanvas{ReadImage=_=>bitmap};
+                canvas.Measure(new Size(960*scale,540*scale));canvas.Arrange(new Rect(0,0,960*scale,540*scale));
+                canvas.SetDocument(saved);
+                canvas.Measure(new Size(960*scale,540*scale));canvas.Arrange(new Rect(0,0,960*scale,540*scale));
+                using var raster=new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(960*scale,540*scale));
+                raster.Render(canvas);
+                using var bytes=new MemoryStream();raster.Save(bytes,new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+                using var pixels=SkiaSharp.SKBitmap.Decode(bytes.ToArray());
+                int[] xs=[1,50,98],ys=[1,40,78];
+                for(int y=0;y<3;y++)for(int x=0;x<3;x++)
+                    if(pixels.GetPixel(xs[x]*scale,ys[y]*scale)!=colors[y*3+x])
+                        throw new Exception("HUD nine-slice raster patch mismatch");
+                if(pixels.GetPixel(4*scale,6*scale)!=colors[4]||pixels.GetPixel(92*scale,70*scale)!=colors[8])
+                    throw new Exception("HUD nine-slice raster boundary mismatch");
+            }
+        }
+        using(var runtime=EngineRuntimeService.StartScene(directory,reloaded.Entities,null,1,SceneMovementKeys.Default,hud:SceneHud.Read(reloaded)))
+        {
+            var preview=new RuntimePreviewWindow(directory,runtime,SceneCamera.Read(reloaded));preview.Show();
+            try
+            {
+                await Task.Delay(150);preview.Render(runtime.CaptureSnapshot());
+                if(!preview.GetVisualDescendants().OfType<HudNineSliceImage>().Any(c=>c.Tag is Guid id&&id==picture.Id))
+                    throw new Exception("HUD nine-slice missing from F5");
+            }
+            finally{preview.Close();}
+        }
+        // Open the exported scene using the same game entry point; the atlas is HUD-only.
+        string runtimeRoot=Path.Combine(root.FullName,"nine-slice-runtime");
+        Directory.CreateDirectory(Path.Combine(runtimeRoot,"Engine"));Directory.CreateDirectory(Path.Combine(runtimeRoot,"Editor"));
+        foreach(var file in new[]{"Project Forge.exe","Engine/forge_abi.dll","Editor/ProjectForge.Editor.exe"})
+            File.WriteAllText(Path.Combine(runtimeRoot,file),"fixture");
+        File.WriteAllText(Path.Combine(runtimeRoot,"Engine/runtime-files.txt"),"ProjectForge.Editor.exe");
+        string export=Path.GetDirectoryName(await ProjectService.ExportGameAsync(runtimeRoot,root.FullName,project,reloaded))!;
+        string data=Path.Combine(export,"Data");
+        if(!File.ReadAllBytes(Path.Combine(data,asset)).SequenceEqual(source))throw new Exception("HUD-only frame image missing in export");
+        var game=RuntimePreviewWindow.OpenGame(Path.Combine(data,"Project.forgeproj"));
+        try
+        {
+            game.Show();await Task.Delay(150);
+            if(!game.GetVisualDescendants().OfType<HudNineSliceImage>().Any(c=>c.Tag is Guid id&&id==picture.Id&&!c.IsHitTestVisible))
+                throw new Exception("HUD nine-slice missing from exported game");
+        }
+        finally{game.Close();}
+        try
+        {
+            using(var smaller=new SkiaSharp.SKBitmap(8,8))
+            using(var png=smaller.Encode(SkiaSharp.SKEncodedImageFormat.Png,100))
+                File.WriteAllBytes(Path.Combine(directory,asset),png.ToArray());
+            bool rejected=false;
+            try{SceneHud.ValidateImageReferences(directory,reloaded);}catch(InvalidDataException){rejected=true;}
+            if(!rejected)throw new Exception("HUD nine-slice accepted incompatible image before export");
+            rejected=false;
+            try{_=await ProjectService.ExportGameAsync(runtimeRoot,root.FullName,project,reloaded);}
+            catch(InvalidDataException){rejected=true;}
+            if(!rejected)throw new Exception("HUD nine-slice exported incompatible replacement");
+        }
+        finally{File.WriteAllBytes(Path.Combine(directory,asset),source);}
+    }
+
     /// <summary>Exercises the actual HUD editor dialog and persisted HUD data without publishing source changes.</summary>
     private async Task VerifyHudEditorAsync(DirectoryInfo root)
     {
@@ -7165,6 +7287,7 @@ public partial class MainWindow
         if(!ProjectTemplateChoice.Items.OfType<ComboBoxItem>().Any(item=>item.Name=="Template3DGraphDecorOption"))throw new Exception("3D graph decor start-screen template");
         await VerifyGraphDecor3DAsync();
         await VerifyHudEditorAsync(root);
+        await VerifyHudNineSliceAsync(root);
         await VerifyGraphEditorAsync(root);
         await VerifyGraphNodeNotesAsync(root);
         await VerifyGraphFunctionsAsync(root);

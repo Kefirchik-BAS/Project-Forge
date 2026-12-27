@@ -56,6 +56,8 @@ public sealed record HudImage : HudText
 {
     [JsonPropertyName("asset_path")] public required string AssetPath { get; init; }
     [JsonPropertyName("stretch")] public bool Stretch { get; init; }
+    [JsonPropertyName("nine_slice"),JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public HudNineSlice? NineSlice { get; init; }
 }
 
 /// <summary>Authored screen HUD. Independent of editor, renderer backend and file system.</summary>
@@ -93,7 +95,7 @@ public static class HudLayout
                 !InRange(item.OffsetX, item.Anchor == HudAnchor.Center ? -ReferenceWidth : 0, ReferenceWidth) ||
                 !InRange(item.OffsetY, item.Anchor == HudAnchor.Center ? -ReferenceHeight : 0, ReferenceHeight) ||
                 (!IsColor(item.Color) || (item is HudButton button && (!IsColor(button.Background) || item.Binding is not null))) ||
-                (item is HudImage picture && (picture.Binding is not null || !IsAssetPath(picture.AssetPath))) ||
+                (item is HudImage picture && (picture.Binding is not null || !IsAssetPath(picture.AssetPath) || picture.NineSlice is {} margins && (picture.Stretch||!margins.IsValid()))) ||
                 (item is HudMeter meter && (meter.Binding is null || meter.Minimum >= meter.Maximum || !IsColor(meter.Fill) || !IsColor(meter.Background))) ||
                 (item.Binding is { } binding && !IsBindingValid(binding)))
                 throw new InvalidDataException("Invalid HUD element.");

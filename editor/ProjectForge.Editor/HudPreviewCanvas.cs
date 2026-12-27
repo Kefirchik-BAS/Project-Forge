@@ -97,13 +97,28 @@ internal sealed class HudPreviewCanvas : Canvas
             };
             if (item is HudImage picture && ReadImage?.Invoke(picture.AssetPath) is { } bitmap)
             {
-                var image = new Image
+                if(picture.NineSlice is {} margins)
                 {
-                    Source = bitmap, Tag = picture.Id, Width = placement.Width, Height = placement.Height,
-                    Stretch = picture.Stretch ? Stretch.Fill : Stretch.Uniform, IsHitTestVisible = false
-                };
-                AddPlaced(image, item, placement);
-                continue;
+                    var patches=HudNineSliceLayout.Arrange(margins,bitmap.PixelSize.Width,bitmap.PixelSize.Height,
+                        placement.Width,placement.Height,placement.Width/picture.Width);
+                    if(patches.Length>0)
+                    {
+                        AddPlaced(new HudNineSliceImage(bitmap,patches){Tag=picture.Id,Width=placement.Width,
+                            Height=placement.Height,IsHitTestVisible=false,ClipToBounds=true},item,placement);
+                        continue;
+                    }
+                    // Invalid or replaced image uses the existing caption fallback, not a distorted frame.
+                }
+                else
+                {
+                    var image = new Image
+                    {
+                        Source = bitmap, Tag = picture.Id, Width = placement.Width, Height = placement.Height,
+                        Stretch = picture.Stretch ? Stretch.Fill : Stretch.Uniform, IsHitTestVisible = false
+                    };
+                    AddPlaced(image, item, placement);
+                    continue;
+                }
             }
             if (item is HudButton button)
             {
