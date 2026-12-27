@@ -1,8 +1,10 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using ProjectForge.GameUI;
+using ProjectForge.Gameplay;
 using ProjectForge.VisualLogic;
 
 namespace ProjectForge.Editor;
@@ -385,13 +387,64 @@ public partial class MainWindow
         File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");
         File.WriteAllText(Path.Combine(runtime,"Engine/runtime-files.txt"),"");
         string exe=await ProjectService.ExportGameAsync(runtime,parent,project,scene);
-        var game=RuntimePreviewWindow.OpenGame(Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj"),Path.Combine(root.FullName,"QuestLabSaves"));
+        string data=Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj"),saves=Path.Combine(root.FullName,"QuestLabSaves");
+        var exported=await _projectService.OpenAsync(data);
+        var authoredBytes=Directory.EnumerateFiles(Path.GetDirectoryName(data)!,"*",SearchOption.AllDirectories)
+            .ToDictionary(path=>path,File.ReadAllBytes);
+        var firstStore=new CheckpointSaveStore(saves,exported.ProjectId,1);
+        var secondStore=new CheckpointSaveStore(saves,exported.ProjectId,2);
+        var firstZone=scene.Entities.Single(e=>e.Name==L("QuestLabBefore")).Id;
+        var secondZone=scene.Entities.Single(e=>e.Name==L("QuestLabAfter")).Id;
+        var recipient=scene.Entities.Single(e=>e.Name==L("QuestLabRecipient")).Id;
+        var player=ScenePlayer.Read(scene).Id??throw new Exception("Quest template has no designated player");
+        var game=RuntimePreviewWindow.OpenGame(data,saves);
+        // Every interaction uses the real standalone window. The files are inspected only to assert what the UI saved.
+        Button Control(string key)=>game.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L(key));
+        ComboBox Slots()=>game.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="GameSaveSlotChoice");
+        bool Displays(string text)=>game.GetVisualDescendants().OfType<TextBlock>().Any(label=>label.IsVisible&&label.Text==text);
+        bool State(int count,int flag)=>Displays(L("QuestLabInventory")+count)&&Displays(L("QuestLabDelivered")+flag);
+        async Task Until(Func<bool> ready,string error){for(int i=0;i<180&&!ready();i++)await Task.Delay(50);if(!ready())throw new Exception(error);}
+        void MoveKey(bool down,PhysicalKey key=PhysicalKey.D)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=down?KeyDownEvent:KeyUpEvent,PhysicalKey=key});
+        void Pause()=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.Escape});
+        bool InWindow(Control control)=>control.IsEffectivelyVisible&&control.Bounds.Width>0&&control.Bounds.Height>0&&
+            control.TranslatePoint(default,game) is {} p&&p.X>=-.5&&p.Y>=-.5&&
+            p.X+control.Bounds.Width<=game.Bounds.Width+.5&&p.Y+control.Bounds.Height<=game.Bounds.Height+.5;
+        async Task MenuFits()
+        {
+            game.UpdateLayout();
+            await Until(()=>InWindow(Slots())&&InWindow(Control("GameSaveCheckpoint"))&&InWindow(Control("GameLoadCheckpoint")),
+                "Quest compact pause menu controls lie outside the visible window");
+            // Verify enabled controls receive actual pointer hits rather than an overlay obscuring them.
+            await Task.Delay(80);game.UpdateLayout();
+            foreach(var control in new Control[]{Slots(),Control("GameSaveCheckpoint"),Control("GameLoadCheckpoint")}.Where(c=>c.IsEnabled))
+            {
+                var center=control.TranslatePoint(new Point(control.Bounds.Width/2,control.Bounds.Height/2),game);
+                var hit=center is Point point?game.InputHitTest(point) as Visual:null;
+                if(hit is null||!(ReferenceEquals(hit,control)||hit.GetVisualAncestors().Contains(control)))
+                    throw new Exception("Quest compact pause menu control is obscured: "+control.GetType().Name+" "+center+" hit "+hit?.GetType().Name);
+            }
+        }
+        void Click(string key)=>Control(key).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        void Deliver()=>game.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid id&&id==button.Id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Border? Marker(Guid id)=>game.GetVisualDescendants().OfType<Border>().FirstOrDefault(b=>b.Tag is Guid tag&&tag==id&&b.IsVisible);
+        double Center(Border visual)=>Canvas.GetLeft(visual)+visual.Width*.5;
+        bool AtOrPast(Guid id)=>Marker(player) is {} actor&&Marker(id) is {} zone&&Center(actor)>=Center(zone);
+        string SavePath(int slot)=>Path.Combine(saves,"ProjectForge","Saves",exported.ProjectId.ToString("N"),slot==1?"checkpoint.json":$"checkpoint-{slot}.json");
+        void AssertSave(CheckpointSave saved,Guid zone,int amount,int flag)
+        {
+            int Read(string key)=>saved.Session.SingleOrDefault(value=>value.Key==key)?.Value??0;
+            if(saved.ProjectId!=exported.ProjectId||saved.SceneId!=scene.SceneId||saved.ZoneId!=zone||
+                Read(inventory)!=amount||Read(completed)!=flag||saved.Session.Count(value=>value.Key.StartsWith("ForgePickup.",StringComparison.Ordinal)&&value.Value==1)!=3)
+                throw new Exception("Quest standalone saved unexpected mission or pickup state");
+        }
+        async Task OpenFresh()
+        {
+            game=RuntimePreviewWindow.OpenGame(data,saves);game.Width=640;game.Height=420;game.Show();
+            await Until(()=>Displays(L("QuestLabInitial"))&&State(0,0),"Reopened Quest game did not start a fresh run");
+        }
         try
         {
             game.Width=640;game.Height=420;game.Show();
-            bool Displays(string text)=>game.GetVisualDescendants().OfType<TextBlock>().Any(label=>label.IsVisible&&label.Text==text);
-            async Task Until(Func<bool> ready,string error){for(int i=0;i<180&&!ready();i++)await Task.Delay(50);if(!ready())throw new Exception(error);}
-            void MoveKey(bool down)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=down?KeyDownEvent:KeyUpEvent,PhysicalKey=PhysicalKey.D});
             await Until(()=>Displays(L("QuestLabInitial"))&&Displays(L("QuestLabControls"))&&Displays(L("QuestLabLegend")),"Quest standalone initial instructions missing");
             // Wait for the first laid-out native sprite frame; the initial HUD can render before the world canvas is measured.
             await Until(()=>game.GetVisualDescendants().OfType<Border>().Count(b=>b.Tag is Guid&&b.Child is Image{Source:not null})>=5,
@@ -407,14 +460,90 @@ public partial class MainWindow
                         throw new Exception("Quest small-window HUD overlaps a world sprite");
                 }
             CaptureTestWindow(game,"quest-lab-game-small");
+            Pause();await MenuFits();
+            if(!Slots().IsVisible||Control("GameSaveCheckpoint").IsEnabled||Control("GameLoadCheckpoint").IsEnabled)
+                throw new Exception("Quest empty slot offered save/load before a checkpoint");
+            Pause();
             MoveKey(true);
-            await Until(()=>Displays(EditorLocalization.Format("ScriptQuestNearBoth","E"))&&Displays(L("QuestLabInventory")+"3"),"Quest standalone recipient missing");
-            MoveKey(false);
-            game.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid id&&id==button.Id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await Until(()=>Displays(L("QuestLabDone"))&&Displays(L("QuestLabDelivered")+"1")&&Displays(L("QuestLabInventory")+"0"),"Quest standalone button delivery failed");
-            MoveKey(true);await Until(()=>Displays(L("ScriptObjectiveReached")),"Quest standalone finish missing");MoveKey(false);
+            await Until(()=>Displays(EditorLocalization.Format("ScriptQuestNearBoth","E"))&&State(3,0),"Quest standalone recipient missing");
+            MoveKey(false);Pause();await MenuFits();
+            if(!Control("GameSaveCheckpoint").IsEnabled)throw new Exception("Quest first checkpoint cannot be saved from pause");
+            Click("GameSaveCheckpoint");
+            if(!Displays(L("GameSaveDone"))||!Control("GameLoadCheckpoint").IsEnabled||secondStore.Exists())
+                throw new Exception("Quest first slot save controls or isolation incorrect");
+            AssertSave(firstStore.Load(),firstZone,3,0);
+            await MenuFits();CaptureTestWindow(game,"quest-lab-saved-before");
         }
         finally{game.Close();}
+        byte[] firstBytes=File.ReadAllBytes(SavePath(1));
+
+        // Closing and reopening with the same root keeps slots but does not silently load them.
+        await OpenFresh();
+        try
+        {
+            Pause();await MenuFits();
+            if(Slots().SelectedIndex!=0||!Control("GameLoadCheckpoint").IsEnabled||Control("GameSaveCheckpoint").IsEnabled)
+                throw new Exception("Quest first slot unavailable after reopen");
+            Click("GameLoadCheckpoint");
+            await Until(()=>!Slots().IsVisible&&State(3,0)&&Displays(L("QuestLabReady")),"Quest first slot failed to restore ready mission");
+            MoveKey(true);await Until(()=>Displays(EditorLocalization.Format("ScriptQuestNearBoth","E")),"Quest restored recipient not reached");MoveKey(false);
+            Deliver();
+            await Until(()=>Displays(L("QuestLabDone"))&&State(0,1),"Quest restored delivery failed");
+            // The after-checkpoint is physically beyond the recipient but before the finish.
+            MoveKey(true);await Until(()=>AtOrPast(secondZone),"Quest second checkpoint not reached");MoveKey(false);Pause();await MenuFits();
+            Slots().SelectedIndex=1;
+            if(Control("GameLoadCheckpoint").IsEnabled||!Control("GameSaveCheckpoint").IsEnabled)
+                throw new Exception("Quest second slot not independently empty");
+            Click("GameSaveCheckpoint");
+            if(!Displays(L("GameSaveDone"))||!Control("GameLoadCheckpoint").IsEnabled)
+                throw new Exception("Quest second checkpoint save not confirmed");
+            AssertSave(secondStore.Load(),secondZone,0,1);
+            if(!firstBytes.SequenceEqual(File.ReadAllBytes(SavePath(1))))throw new Exception("Quest second slot overwrote first slot");
+            await MenuFits();CaptureTestWindow(game,"quest-lab-saved-after");
+        }
+        finally{game.Close();}
+        byte[] secondBytes=File.ReadAllBytes(SavePath(2));
+        await OpenFresh();
+        try
+        {
+            Pause();await MenuFits();Slots().SelectedIndex=1;Click("GameLoadCheckpoint");
+            await Until(()=>!Slots().IsVisible&&State(0,1)&&Displays(L("QuestLabDone")),"Quest second slot failed to restore completed mission");
+            MoveKey(true,PhysicalKey.A);await Until(()=>Displays(L("ScriptQuestAlready")),"Restored quest recipient did not remember delivery");MoveKey(false,PhysicalKey.A);
+            // Try both genuine action sources again at the actual recipient after restoring from disk.
+            MoveKey(true,PhysicalKey.E);await Task.Delay(100);MoveKey(false,PhysicalKey.E);Deliver();await Task.Delay(100);
+            await Until(()=>Displays(L("ScriptQuestAlready"))&&State(0,1),"Quest duplicate delivery spent items or changed completion");
+            if(Marker(recipient) is null||scene.Entities.Where(e=>e.Name==L("QuestLabCrystal")).Any(e=>Marker(e.Id) is not null))
+                throw new Exception("Quest restored pickups were visible again");
+            Pause();await MenuFits();Slots().SelectedIndex=2;
+            if(Control("GameLoadCheckpoint").IsEnabled)throw new Exception("Quest third slot not empty");
+            // A well-formed save belonging to a different project and a malformed save must both be rejected in place.
+            Guid foreign=Guid.NewGuid();var foreignSave=secondStore.Load() with { ProjectId=foreign };
+            File.WriteAllBytes(SavePath(3),CheckpointSaveCodec.Encode(foreignSave,foreign));
+            foreach(bool corrupt in new[]{false,true})
+            {
+                if(corrupt)File.WriteAllText(SavePath(3),"{bad");
+                byte[] rejected=File.ReadAllBytes(SavePath(3));
+                Slots().SelectedIndex=1;Slots().SelectedIndex=2;
+                if(!Control("GameLoadCheckpoint").IsEnabled)throw new Exception("Quest invalid slot absent from menu");
+                var actor=Marker(player)??throw new Exception("Quest restored player marker missing");
+                double x=Center(actor);
+                Click("GameLoadCheckpoint");
+                string failure=EditorLocalization.Format("GameLoadFailed","");
+                if(!Slots().IsVisible||!State(0,1)||!Displays(L("QuestLabDone"))||Marker(player)!=actor||Center(actor)!=x||
+                    !game.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.IsVisible&&t.Text?.StartsWith(failure,StringComparison.Ordinal)==true)||
+                    !rejected.SequenceEqual(File.ReadAllBytes(SavePath(3))))
+                    throw new Exception("Invalid quest save replaced the paused world or damaged the slot");
+            }
+            if(!firstBytes.SequenceEqual(File.ReadAllBytes(SavePath(1)))||!secondBytes.SequenceEqual(File.ReadAllBytes(SavePath(2))))
+                throw new Exception("Rejected quest save damaged a valid slot");
+            await MenuFits();CaptureTestWindow(game,"quest-lab-invalid-save");
+            Pause();MoveKey(true);await Until(()=>Displays(L("ScriptObjectiveReached")),"Quest standalone restored finish missing");MoveKey(false);
+            if(!State(0,1)||!Displays(L("QuestLabDone")))throw new Exception("Quest victory lost restored mission state");
+        }
+        finally{game.Close();}
+        if(!authoredBytes.Keys.ToHashSet().SetEquals(Directory.EnumerateFiles(Path.GetDirectoryName(data)!,"*",SearchOption.AllDirectories))||
+            authoredBytes.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key))))
+            throw new Exception("Quest standalone save/load modified exported Data");
         if(originals.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key))))throw new Exception("Quest template source modified");
     }
 }

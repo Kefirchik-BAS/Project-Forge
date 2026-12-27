@@ -374,6 +374,7 @@
                           <ComboBoxItem x:Name="TemplateInteractionLabOption" Content="{DynamicResource TemplateInteractionLab}" IsEnabled="False"/>
                           <ComboBoxItem x:Name="TemplateSessionLabOption" Content="{DynamicResource TemplateSessionLab}" IsEnabled="False"/>
                           <ComboBoxItem x:Name="TemplateQuestLabOption" Content="{DynamicResource TemplateQuestLab}" IsEnabled="False"/>
+                          <ComboBoxItem x:Name="TemplateUserCSharpLabOption" Content="{DynamicResource TemplateUserCSharpLab}" IsEnabled="False"/>
                         </ComboBox>
                         <Button x:Name="BrowseProjectTemplates" Content="{DynamicResource TemplateCatalogBrowse}" HorizontalAlignment="Stretch" Click="OnBrowseProjectTemplates"/>
                         <TextBlock x:Name="ProjectTemplateSummary" TextWrapping="Wrap" Foreground="#C3C7D3" FontSize="12"/>

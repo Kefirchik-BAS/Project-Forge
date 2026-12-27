@@ -18,7 +18,8 @@ public partial class MainWindow
             throw new Exception(error);
         }
 
-        bool contactEnabled = TemplateContactOption.IsEnabled, sessionEnabled = TemplateSessionLabOption.IsEnabled;
+        bool contactEnabled = TemplateContactOption.IsEnabled, sessionEnabled = TemplateSessionLabOption.IsEnabled,
+            userCSharpEnabled = TemplateUserCSharpLabOption.IsEnabled;
         var originalSelection = ProjectTemplateChoice.SelectedItem;
         string? originalName = ProjectNameInput.Text;
         ProjectTemplateBrowserWindow? modal = null;
@@ -27,6 +28,7 @@ public partial class MainWindow
             // Control availability explicitly so both full and minimal editor packages cover the same UI branch.
             TemplateContactOption.IsEnabled = false;
             TemplateSessionLabOption.IsEnabled = true;
+            TemplateUserCSharpLabOption.IsEnabled = true;
             ProjectTemplateChoice.SelectedItem = TemplateEmptyOption;
             ProjectNameInput.Text = "Каталог-шаблон-тест";
             EditorLocalization.Apply("ru");
@@ -40,20 +42,79 @@ public partial class MainWindow
                 var guideList = Find<ListBox>(guide, "EditorHelpTopics");
                 var guideTitle = Find<TextBlock>(guide, "EditorHelpTopicTitle");
                 var guideText = Find<TextBlock>(guide, "EditorHelpDescription");
-                if (guideList.SelectedItem as string != "GettingStartedCreate" || guideText.Text?.Contains("Экспедиция") != true)
-                    throw new Exception("Getting-started help did not open on the first step.");
+                var guideScroll = Find<ScrollViewer>(guide, "EditorHelpScroll");
+                var previous = Find<Button>(guide, "EditorHelpPrevious");
+                var next = Find<Button>(guide, "EditorHelpNext");
+                var progress = Find<TextBlock>(guide, "EditorHelpProgress");
+                if (guideList.SelectedItem as string != "GettingStartedCreate" ||
+                    guideText.Text?.Contains(EditorLocalization.Get("TemplateQuestLab")) != true ||
+                    previous.IsEnabled || !next.IsEnabled || !IsEnabled)
+                    throw new Exception("Getting-started help did not open on the first step of a usable non-modal route.");
+                Click(FirstProjectHelp);
+                if (OwnedWindows.Count(w => w.Title == EditorLocalization.Get("HelpTitle") && w.IsVisible) != 1)
+                    throw new Exception("Repeated help action opened a second guide.");
+                // The user can keep the guide open and edit the launcher without changing the guide.
+                ProjectNameInput.Text = "Моя миссия";
+                if (guideList.SelectedItem as string != "GettingStartedCreate" || !guide.IsVisible)
+                    throw new Exception("Editing the launcher closed or changed the guide.");
+                ProjectNameInput.Text = "Каталог-шаблон-тест";
+                guide.Width = guide.MinWidth; guide.Height = guide.MinHeight;
+                await Until(() => guideScroll.Extent.Height > guideScroll.Viewport.Height && guideScroll.Viewport.Width > 200,
+                    "Compact guide left no readable scroll viewport.");
+                guideScroll.Offset = new Avalonia.Vector(0, guideScroll.Extent.Height);
+                await Until(() => guideScroll.Offset.Y > 0, "Compact guide did not scroll.");
+                Click(next);
+                await Until(() => guideList.SelectedItem as string == "GettingStartedEdit" && guideScroll.Offset.Y == 0,
+                    "Next step did not open edit instructions at the top.");
+                if (guideText.Text?.Contains(EditorLocalization.Get("ButtonApplyTransform")) != true || guideText.Text.Contains("Ctrl+S") != true)
+                    throw new Exception("Edit guide omitted the actual transform/save actions.");
+                await Task.Delay(60);
+                CaptureTestWindow(guide, "first-project-guide-compact");
+                Click(previous);
+                await Until(() => guideList.SelectedItem as string == "GettingStartedCreate", "Back did not return to first step.");
+                Click(next); Click(next);
+                await Until(() => guideList.SelectedItem as string == "GettingStartedPlay", "F5 should follow editing.");
+                if (guideText.Text?.Contains(EditorLocalization.Get("QuestLabDeliver")) != true || guideText.Text.Contains("F5") != true)
+                    throw new Exception("QuestLab F5 guidance is missing exact controls.");
+                Click(next);
+                await Until(() => guideList.SelectedItem as string == "GettingStartedLogic", "Graph step missing.");
+                if (guideText.Text?.Contains(EditorLocalization.Get("GraphFindGo")) != true ||
+                    guideText.Text.Contains(EditorLocalization.Get("GraphCheck")) != true)
+                    throw new Exception("Graph guide omitted exact find and validation actions.");
+                Click(next);
+                await Until(() => guideList.SelectedItem as string == "GettingStartedExport" && !next.IsEnabled,
+                    "Export is not the final step of the no-SDK route.");
+                if (guideText.Text?.Contains("Data") != true || guideText.Text.Contains(EditorLocalization.Get("ExportContinue")) != true)
+                    throw new Exception("Export guide omitted the full folder or readiness workflow.");
+                guideSearch.Text = "Collect and deliver quest";
+                await Until(() => guideList.Items.Cast<string>().Contains("GettingStartedCreate"), "English search failed in Russian help.");
                 guideSearch.Text = "Game.exe";
                 await Until(() => guideList.Items.Cast<string>().Contains("GettingStartedExport"), "Export guide search failed.");
-                guideList.SelectedItem = "GettingStartedExport";
-                await Until(() => guideText.Text?.Contains("Data") == true, "Export guide omitted the full folder.");
                 guideSearch.Text = "not-a-help-topic-1234";
-                await Until(() => guideList.Items.Count == 0 && guideTitle.Text == EditorLocalization.Get("HelpNoResults") && guideText.Text == "", "Empty help search left stale details.");
+                await Until(() => guideList.Items.Count == 0 && guideTitle.Text == EditorLocalization.Get("HelpNoResults") &&
+                    guideText.Text == "" && progress.Text == "" && !next.IsEnabled && !previous.IsEnabled, "Empty help search left stale details/navigation.");
                 guideSearch.Text = "";
                 await Until(() => guideList.Items.Count > 10, "Help search did not restore topics.");
+                guideList.SelectedItem = "GettingStartedCSharpAssign";
+                await Until(() => guideText.Text?.Contains(EditorLocalization.Get("BoundAssign")) == true, "Optional C# assignment guidance missing.");
+                if (previous.IsEnabled || !next.IsEnabled || guideText.Text?.Contains(".NET SDK 10") != true ||
+                    guideText.Text.Contains(EditorLocalization.Get("CodeCheck")) != true)
+                    throw new Exception("Optional C# path omitted local checking or is mixed with no-SDK route.");
+                Click(next);
+                await Until(() => guideList.SelectedItem as string == "GettingStartedCSharpRun", "Optional C# run step missing.");
+                if (next.IsEnabled || guideText.Text?.Contains(EditorLocalization.Get("BoundRun")) != true ||
+                    guideText.Text.Contains(EditorLocalization.Get("BoundExportTrust").TrimEnd('.')) != true ||
+                    guideText.Text.Contains("НЕ песочница") != true)
+                    throw new Exception("C# guide omitted execution/export consent or sandbox warning.");
+                guide.Width = 740; guide.Height = 490;
+                await Task.Delay(60);
+                CaptureTestWindow(guide, "first-project-guide-csharp");
+                guideList.SelectedItem = "GettingStartedCreate";
+                await Task.Delay(60);
                 CaptureTestWindow(guide, "first-project-guide");
             }
             finally { guide.Close(); }
-            if (_currentProject is not null || ProjectNameInput.Text != "Каталог-шаблон-тест" || ProjectTemplateChoice.SelectedItem != TemplateEmptyOption)
+            if (_currentProject is not null || ProjectNameInput.Text != "Каталог-шаблон-тест" || ProjectTemplateChoice.SelectedItem != TemplateEmptyOption || EditorLocalization.Get("HierarchyNewObject") != "Объект")
                 throw new Exception("Opening or searching the guide changed the launcher.");
             var entries = TemplateCatalogEntries();
             if (entries.Length != ProjectTemplateChoice.Items.Count ||
@@ -115,18 +176,54 @@ public partial class MainWindow
             RefreshTemplateSummary();
             if (ProjectTemplateSummary.Text?.Contains("visual graph", StringComparison.Ordinal) != true)
                 throw new Exception("Template description did not localize.");
+            Click(FirstProjectHelp);
+            await Until(() => OwnedWindows.Any(w => w.Title == EditorLocalization.Get("HelpTitle") && w.IsVisible), "English guide did not open.");
+            guide = OwnedWindows.Single(w => w.Title == EditorLocalization.Get("HelpTitle") && w.IsVisible);
+            try
+            {
+                var guideList = Find<ListBox>(guide, "EditorHelpTopics");
+                var guideText = Find<TextBlock>(guide, "EditorHelpDescription");
+                if (guideText.Text?.Contains(EditorLocalization.Get("TemplateQuestLab")) != true ||
+                    EditorLocalization.Get("HierarchyNewObject") != "Object")
+                    throw new Exception("English guide or hierarchy label is not localized.");
+                Find<TextBox>(guide, "EditorHelpSearch").Text = "Сбор и сдача задания";
+                await Until(() => guideList.Items.Cast<string>().Contains("GettingStartedCreate"), "Russian search failed in English help.");
+                Find<TextBox>(guide, "EditorHelpSearch").Text = "";
+                await Until(() => guideList.Items.Count > 10, "English search did not reset.");
+                guideList.SelectedItem = "GettingStartedCSharpRun";
+                await Until(() => guideText.Text?.Contains("not a security sandbox", StringComparison.OrdinalIgnoreCase) == true ||
+                    guideText.Text?.Contains("nor Game.exe is a security sandbox") == true, "English sandbox warning missing.");
+                Click(Find<Button>(guide, "EditorHelpClose"));
+                await Until(() => !guide.IsVisible, "English Close did not close the guide.");
+            }
+            finally { if (guide.IsVisible) guide.Close(); }
             modal = await Open();
             Find<TextBox>(modal, "TemplateCatalogSearch").Text = "лабиринт";
             await Until(() => Find<ListBox>(modal, "TemplateCatalogList").Items.OfType<ProjectTemplateEntry>().Any(row => row.Id == "TemplateTileMapOption"),
                 "Russian search failed in English editor.");
             Click(Find<Button>(modal, "TemplateCatalogCancel"));
             await Until(() => !modal.IsVisible, "English cancel failed.");
+            modal = await Open();
+            list = Find<ListBox>(modal, "TemplateCatalogList");
+            Find<TextBox>(modal, "TemplateCatalogSearch").Text = "local C# SDK";
+            await Until(() => list.Items.Count == 1, "Local C# example is not discoverable from catalog.");
+            list.SelectedIndex = 0;
+            if (((ProjectTemplateEntry)list.SelectedItem!).Id != "TemplateUserCSharpLabOption" ||
+                ProjectTemplateChoice.SelectedItem != TemplateSessionLabOption)
+                throw new Exception("Local C# catalog results changed the launcher before confirmation.");
+            Click(Find<Button>(modal, "TemplateCatalogChoose"));
+            await Until(() => ProjectTemplateChoice.SelectedItem == TemplateUserCSharpLabOption,
+                "Local C# template selection did not return by identity.");
+            if (_currentProject is not null || ProjectNameInput.Text != "Каталог-шаблон-тест" ||
+                ProjectTemplateSummary.Text?.Contains("consent", StringComparison.OrdinalIgnoreCase) != true)
+                throw new Exception("Local C# selection omitted consent guidance or created a project.");
         }
         finally
         {
             if (modal is { IsVisible: true }) modal.Close();
             TemplateContactOption.IsEnabled = contactEnabled;
             TemplateSessionLabOption.IsEnabled = sessionEnabled;
+            TemplateUserCSharpLabOption.IsEnabled = userCSharpEnabled;
             ProjectTemplateChoice.SelectedItem = originalSelection;
             ProjectNameInput.Text = originalName;
             EditorLocalization.Apply("ru");

@@ -3,11 +3,11 @@ namespace ProjectForge.Editor;
 public sealed partial class ProjectService
 {
     /// <summary>Creates a separate editable project from a bundled example, without changing the source project.</summary>
-    internal async Task<ForgeProjectManifest> CreateFromTemplateAsync(string parentDirectory, string projectName, string templateRoot, bool cameraExample = false, bool decorExample = false, bool contactExample = false, bool rayExample = false, bool areaExample = false, bool jointExample = false, bool motionExample = false, bool graphDecorExample = false, bool tileMapExample = false, bool particleExample = false, bool gardenExample = false, bool nightGardenExample = false, bool animationLab = false, bool routeLab = false, bool dialogueLab = false, DialogueLabCopy? dialogueCopy = null, bool interactionLab = false, bool sessionLab = false, bool questLab = false)
+    internal async Task<ForgeProjectManifest> CreateFromTemplateAsync(string parentDirectory, string projectName, string templateRoot, bool cameraExample = false, bool decorExample = false, bool contactExample = false, bool rayExample = false, bool areaExample = false, bool jointExample = false, bool motionExample = false, bool graphDecorExample = false, bool tileMapExample = false, bool particleExample = false, bool gardenExample = false, bool nightGardenExample = false, bool animationLab = false, bool routeLab = false, bool dialogueLab = false, DialogueLabCopy? dialogueCopy = null, bool interactionLab = false, bool sessionLab = false, bool questLab = false, bool userCSharpLab = false)
     {
         if (dialogueCopy is not null && (!dialogueLab || !dialogueCopy.IsValid))
             throw new ArgumentException(EditorLocalization.Get("DialogueCopyInvalid"), nameof(dialogueCopy));
-        if ((cameraExample ? 1 : 0) + (decorExample ? 1 : 0) + (contactExample ? 1 : 0) + (rayExample ? 1 : 0) + (areaExample ? 1 : 0) + (jointExample ? 1 : 0) + (motionExample ? 1 : 0) + (graphDecorExample ? 1 : 0) + (tileMapExample ? 1 : 0) + (particleExample ? 1 : 0) + (gardenExample ? 1 : 0) + (nightGardenExample ? 1 : 0) + (animationLab ? 1 : 0) + (routeLab ? 1 : 0) + (dialogueLab ? 1 : 0) + (interactionLab ? 1 : 0) + (sessionLab ? 1 : 0) + (questLab ? 1 : 0) > 1) throw new ArgumentException("Choose only one example.");
+        if ((cameraExample ? 1 : 0) + (decorExample ? 1 : 0) + (contactExample ? 1 : 0) + (rayExample ? 1 : 0) + (areaExample ? 1 : 0) + (jointExample ? 1 : 0) + (motionExample ? 1 : 0) + (graphDecorExample ? 1 : 0) + (tileMapExample ? 1 : 0) + (particleExample ? 1 : 0) + (gardenExample ? 1 : 0) + (nightGardenExample ? 1 : 0) + (animationLab ? 1 : 0) + (routeLab ? 1 : 0) + (dialogueLab ? 1 : 0) + (interactionLab ? 1 : 0) + (sessionLab ? 1 : 0) + (questLab ? 1 : 0) + (userCSharpLab ? 1 : 0) > 1) throw new ArgumentException("Choose only one example.");
         ValidateProjectName(projectName);
         if (projectName.EndsWith(".", StringComparison.Ordinal) || IsReservedWindowsName(projectName))
             throw new ArgumentException("Choose a non-reserved project name.", nameof(projectName));
@@ -80,7 +80,7 @@ public sealed partial class ProjectService
                 await File.WriteAllBytesAsync(graphPath, graph.Bytes);
             }
             var readme = new FileInfo(Path.Combine(root, "README.md"));
-            if (!cameraExample && !decorExample && !contactExample && !rayExample && !areaExample && !jointExample && !motionExample && !graphDecorExample && !tileMapExample && !particleExample && !gardenExample && !nightGardenExample && !animationLab && !dialogueLab && !interactionLab && !sessionLab && !questLab && readme.Exists && (readme.Attributes & FileAttributes.ReparsePoint) == 0 && readme.Length <= 1024 * 1024)
+            if (!cameraExample && !decorExample && !contactExample && !rayExample && !areaExample && !jointExample && !motionExample && !graphDecorExample && !tileMapExample && !particleExample && !gardenExample && !nightGardenExample && !animationLab && !dialogueLab && !interactionLab && !sessionLab && !questLab && !userCSharpLab && readme.Exists && (readme.Attributes & FileAttributes.ReparsePoint) == 0 && readme.Length <= 1024 * 1024)
                 File.Copy(readme.FullName, Path.Combine(stage, "README.md"));
             await WriteJsonAtomicallyAsync(Path.Combine(stage, "Project.forgeproj"), result);
             // Validate that all project-relative sprite references resolve in the copied tree.
@@ -102,6 +102,7 @@ public sealed partial class ProjectService
             if (interactionLab) await BuildInteractionLabAsync(copied);
             if (sessionLab) await BuildSessionLabAsync(copied);
             if (questLab) await BuildQuestLabAsync(copied);
+            if (userCSharpLab) await BuildUserCSharpLabAsync(copied);
             var copiedScenes = await LoadSceneCatalogAsync(copied);
             ValidateSceneTransitions(copiedScenes);
             ProjectMeshAssets.ValidateCatalog(stage, copiedScenes);
