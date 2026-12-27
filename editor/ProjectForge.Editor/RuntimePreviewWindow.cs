@@ -293,6 +293,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         var footer = new StackPanel();
         BuildLogicDebugger(controls, footer);
         BuildScriptDebugger(controls, footer);
+        BuildAnimationInspector(controls, footer);
         footer.Children.Add(_logicText);
         footer.Children.Add(_gameStatus);
         footer.Children.Add(_saveSlotStatus);
@@ -330,6 +331,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         RefreshCameraInspection();
         RefreshLogicDebugger(force: true);
         RefreshScriptDebugger(force: true);
+        RefreshAnimationInspector(force: true);
         SetPlaybackState(_paused);
         _movementHint.Text = _runtimeService.ControlledName is { } name
             ? $"{_runtimeService.MovementKeys} / ↑ ← ↓ →   ·   {name}" : _runtimeService.HasScene3DMovement?$"{_runtimeService.MovementKeys} / ↑ ← ↓ →   ·   3D":EditorLocalization.Get("PreviewSelectToMove");
@@ -449,6 +451,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         RefreshScene3D(cameraSeconds);
         RefreshLogicDebugger();
         RefreshScriptDebugger();
+        RefreshAnimationInspector(force: !frameTick && _paused);
         _authoredHud.SetDocument(_runtimeService.Hud);
         _metrics.Frame(_runtimeService.Hud, _paused || _runtimeService.GameEnded || IsNativeRendererVisible, frameTick, frameTimestamp);
         _authoredHud.RefreshValues();
