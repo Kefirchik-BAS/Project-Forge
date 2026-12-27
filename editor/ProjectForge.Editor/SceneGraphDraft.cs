@@ -4,7 +4,7 @@ using ProjectForge.VisualLogic;
 namespace ProjectForge.Editor;
 
 /// <summary>Immutable-snapshot editing of a scene graph, isolated from the saved source until compilation.</summary>
-internal sealed class SceneGraphDraft
+internal sealed partial class SceneGraphDraft
 {
     internal static readonly string[] Types =
     [
@@ -208,7 +208,8 @@ internal sealed class SceneGraphDraft
 
     internal void Undo(bool redo) => Document = _history.Move(Document, redo);
     internal GraphNode? Find(Guid id) => Document.Nodes.FirstOrDefault(n => n.Id == id);
-    internal CompiledGraph Compile() => GraphCompiler.Compile(Document, _triggers, _sceneTargets, _sceneEntities, _sceneButtons, _hudElements, _sceneAnimations, _animationClips, _dynamicBodies, _solidBodies, _angularBodies, _transformTargets, _sceneLights, _sceneEmitters, _sceneObjects3D, _dynamicBodies3D, _physicalBodies3D, _positionTargets3D, _animationMarkers);
+    internal CompiledGraph Compile() => CompileDocument(Document);
+    private CompiledGraph CompileDocument(GraphDocument source) => GraphCompiler.Compile(source, _triggers, _sceneTargets, _sceneEntities, _sceneButtons, _hudElements, _sceneAnimations, _animationClips, _dynamicBodies, _solidBodies, _angularBodies, _transformTargets, _sceneLights, _sceneEmitters, _sceneObjects3D, _dynamicBodies3D, _physicalBodies3D, _positionTargets3D, _animationMarkers);
 
     /// <summary>Creates a bounded local Int32 declaration with a stable identity.</summary>
     internal Guid AddVariable(string name, int value)
@@ -239,7 +240,7 @@ internal sealed class SceneGraphDraft
     /// <summary>Removes an unused declaration; existing node references must be reassigned first.</summary>
     internal void RemoveVariable(Guid id)
     {
-        if (Document.Nodes.Any(n => ReadId(n, "variable_id") == id || ReadId(n, "operand_variable_id") == id || ReadId(n, "secondary_operand_variable_id") == id || ReadId(n, "tertiary_operand_variable_id") == id))
+        if (Document.Nodes.Any(n => UsesVariable(n,id)))
             throw new InvalidOperationException(EditorLocalization.Get("GraphVariableUsed"));
         if (Document.Variables.Any(v => v.Id == id))
             Change(Document with { Variables = Document.Variables.Where(v => v.Id != id).ToArray() });
@@ -652,6 +653,7 @@ internal sealed class SceneGraphDraft
         {
             if(reference is not Guid function || !LocalFunctions().Any(f=>f.Id==function))
                 throw new InvalidOperationException(EditorLocalization.Get("GraphFunctionMissing"));
+            if(ReadId(node,"function_id")==function)return;
             properties["function_id"]=JsonSerializer.SerializeToElement(function);
         }
         else if (node.NodeTypeId == GraphNodeTypes.Message)
@@ -676,7 +678,7 @@ internal sealed class SceneGraphDraft
         else if (GraphNodeTypes.IsSpeedRead3D(node.NodeTypeId))
         {
             if(reference is not Guid target || !_dynamicBodies3D.Contains(target) ||
-                otherEntity is not Guid destination || !Document.Variables.Any(v=>v.Id==destination))
+                otherEntity is not Guid destination || !VariablesForNode(id).Any(v=>v.Id==destination))
                 throw new InvalidOperationException(EditorLocalization.Get("GraphSpeedRead3DInvalid"));
             properties["object_3d_id"]=JsonSerializer.SerializeToElement(target);
             properties["variable_id"]=JsonSerializer.SerializeToElement(destination);
@@ -684,7 +686,7 @@ internal sealed class SceneGraphDraft
         else if(node.NodeTypeId is GraphNodeTypes.ReadPosition3D or GraphNodeTypes.ReadPose3D)
         {
             if(reference is not Guid target||!_sceneObjects3D.Contains(target)||
-                otherEntity is not Guid destination||!Document.Variables.Any(v=>v.Id==destination)||
+                otherEntity is not Guid destination||!VariablesForNode(id).Any(v=>v.Id==destination)||
                 !(node.NodeTypeId==GraphNodeTypes.ReadPose3D?GraphNodeTypes.IsPose3DSource(text):GraphNodeTypes.IsPosition3DSource(text)))
                 throw new InvalidOperationException(EditorLocalization.Get(node.NodeTypeId==GraphNodeTypes.ReadPose3D?"GraphPose3DInvalid":"GraphPosition3DInvalid"));
             properties["object_3d_id"]=JsonSerializer.SerializeToElement(target);
@@ -694,7 +696,7 @@ internal sealed class SceneGraphDraft
         else if (node.NodeTypeId == GraphNodeTypes.ReadTransform2D)
         {
             if (reference is not Guid entity || !_sceneEntities.Contains(entity) ||
-                otherEntity is not Guid destination || !Document.Variables.Any(v=>v.Id==destination) ||
+                otherEntity is not Guid destination || !VariablesForNode(id).Any(v=>v.Id==destination) ||
                 !GraphNodeTypes.IsTransformReadSource(text))
                 throw new InvalidOperationException(EditorLocalization.Get("GraphPoseReadInvalid"));
             properties["entity_id"]=JsonSerializer.SerializeToElement(entity);
@@ -704,7 +706,7 @@ internal sealed class SceneGraphDraft
         else if (node.NodeTypeId == GraphNodeTypes.ReadAnimationState)
         {
             if(reference is not Guid entity || !_sceneAnimations.Contains(entity) ||
-                otherEntity is not Guid destination || !Document.Variables.Any(v=>v.Id==destination) ||
+                otherEntity is not Guid destination || !VariablesForNode(id).Any(v=>v.Id==destination) ||
                 !GraphNodeTypes.IsAnimationReadSource(text))
                 throw new InvalidOperationException(EditorLocalization.Get("GraphAnimationReadInvalid"));
             properties["entity_id"]=JsonSerializer.SerializeToElement(entity);
@@ -713,21 +715,21 @@ internal sealed class SceneGraphDraft
         }
         else if (node.NodeTypeId == GraphNodeTypes.ReadGameInt)
         {
-            if (!GraphNodeTypes.IsGameReadSource(text) || reference is not Guid variable || !Document.Variables.Any(v => v.Id == variable))
+            if (!GraphNodeTypes.IsGameReadSource(text) || reference is not Guid variable || !VariablesForNode(id).Any(v => v.Id == variable))
                 throw new InvalidOperationException(EditorLocalization.Get("GraphGameReadInvalid"));
             properties["variable_id"] = JsonSerializer.SerializeToElement(variable);
             properties["source"] = JsonSerializer.SerializeToElement(text);
         }
         else if (GraphNodeTypes.IsSession(node.NodeTypeId))
         {
-            if (!GraphSessionState.IsValidKey(text) || reference is not Guid variable || !Document.Variables.Any(v => v.Id == variable))
+            if (!GraphSessionState.IsValidKey(text) || reference is not Guid variable || !VariablesForNode(id).Any(v => v.Id == variable))
                 throw new InvalidOperationException(EditorLocalization.Get("GraphSessionInvalid"));
             properties["variable_id"] = JsonSerializer.SerializeToElement(variable);
             properties["key"] = JsonSerializer.SerializeToElement(text);
         }
         else if (node.NodeTypeId == GraphNodeTypes.MessageInt)
         {
-            if (text.Length > 280 || reference is not Guid variable || !Document.Variables.Any(v => v.Id == variable))
+            if (text.Length > 280 || reference is not Guid variable || !VariablesForNode(id).Any(v => v.Id == variable))
                 throw new InvalidOperationException(EditorLocalization.Get("GraphIntMessageInvalid"));
             properties["text"] = JsonSerializer.SerializeToElement(text);
             properties["variable_id"] = JsonSerializer.SerializeToElement(variable);
@@ -788,7 +790,7 @@ internal sealed class SceneGraphDraft
             if(reference is not Guid center||!_sceneObjects3D.Contains(center)||
                 !GraphNodeTypes.ValidRay3DMask(value)||!GraphNodeTypes.ValidSphere3DRadius(secondaryValue)||
                 (node.NodeTypeId==GraphNodeTypes.ReadSphereCount3D&&
-                    (otherEntity is not Guid variable||!Document.Variables.Any(v=>v.Id==variable))))
+                    (otherEntity is not Guid variable||!VariablesForNode(id).Any(v=>v.Id==variable))))
                 throw new InvalidOperationException(EditorLocalization.Get("GraphSphere3DInvalid"));
             properties["object_3d_id"]=JsonSerializer.SerializeToElement(center);
             properties["mask"]=JsonSerializer.SerializeToElement(value);
@@ -914,7 +916,7 @@ internal sealed class SceneGraphDraft
             bool relative=node.NodeTypeId is GraphNodeTypes.Translate3D or GraphNodeTypes.Rotate3D;
             bool rotation=GraphNodeTypes.IsRotation3DCommand(node.NodeTypeId);
             bool scale=node.NodeTypeId==GraphNodeTypes.SetScale3D;
-            if(new[]{operandVariable,secondaryOperandVariable,tertiaryOperandVariable}.Any(v=>v.HasValue&&!Document.Variables.Any(d=>d.Id==v.Value)))
+            if(new[]{operandVariable,secondaryOperandVariable,tertiaryOperandVariable}.Any(v=>v.HasValue&&!VariablesForNode(id).Any(d=>d.Id==v.Value)))
                 throw new InvalidOperationException(EditorLocalization.Get("GraphVariableInvalid"));
             int? x=operandVariable.HasValue?null:value,y=secondaryOperandVariable.HasValue?null:secondaryValue,z=tertiaryOperandVariable.HasValue?null:tertiaryValue;
             if(scale?!GraphNodeTypes.ValidScale3DConstants(x,y,z):rotation?!GraphNodeTypes.ValidRotation3DConstants(relative,x,y,z):!GraphNodeTypes.ValidPosition3DConstants(relative,x,y,z))
@@ -949,7 +951,7 @@ internal sealed class SceneGraphDraft
                 properties["visible"] = JsonSerializer.SerializeToElement(visible);
             else if (operandVariable is Guid variable)
             {
-                if (!Document.Variables.Any(entry => entry.Id == variable))
+                if (!VariablesForNode(id).Any(entry => entry.Id == variable))
                     throw new InvalidOperationException(EditorLocalization.Get("GraphVariableInvalid"));
                 properties["operand_variable_id"] = JsonSerializer.SerializeToElement(variable);
             }
@@ -975,7 +977,7 @@ internal sealed class SceneGraphDraft
             {
                 if (operandVariable is Guid variable)
                 {
-                    if (!Document.Variables.Any(entry => entry.Id == variable))
+                    if (!VariablesForNode(id).Any(entry => entry.Id == variable))
                         throw new InvalidOperationException(EditorLocalization.Get("GraphVariableInvalid"));
                     properties["operand_variable_id"] = JsonSerializer.SerializeToElement(variable);
                 }
@@ -1037,8 +1039,8 @@ internal sealed class SceneGraphDraft
                 throw new InvalidOperationException(EditorLocalization.Get("GraphTransformTargetInvalid"));
             properties["entity_id"] = JsonSerializer.SerializeToElement(entity);
             bool pair = GraphNodeTypes.IsPairTransformCommand(node.NodeTypeId);
-            if ((operandVariable is Guid first && !Document.Variables.Any(v => v.Id == first)) ||
-                (secondaryOperandVariable is Guid second && (!pair || !Document.Variables.Any(v => v.Id == second))))
+            if ((operandVariable is Guid first && !VariablesForNode(id).Any(v => v.Id == first)) ||
+                (secondaryOperandVariable is Guid second && (!pair || !VariablesForNode(id).Any(v => v.Id == second))))
                 throw new InvalidOperationException(EditorLocalization.Get("GraphVariableInvalid"));
             if (!GraphNodeTypes.ValidTransformConstants(node.NodeTypeId,
                 operandVariable.HasValue ? null : value,
@@ -1069,12 +1071,12 @@ internal sealed class SceneGraphDraft
         }
         else if (IsInteger(node.NodeTypeId))
         {
-            if (reference is not Guid variable || !Document.Variables.Any(v => v.Id == variable))
+            if (reference is not Guid variable || !VariablesForNode(id).Any(v => v.Id == variable))
                 throw new InvalidOperationException(EditorLocalization.Get("GraphVariableInvalid"));
             properties["variable_id"] = JsonSerializer.SerializeToElement(variable);
             if (operandVariable is Guid operand)
             {
-                if (!Document.Variables.Any(v => v.Id == operand))
+                if (!VariablesForNode(id).Any(v => v.Id == operand))
                     throw new InvalidOperationException(EditorLocalization.Get("GraphVariableInvalid"));
                 properties["operand_variable_id"] = JsonSerializer.SerializeToElement(operand);
             }
