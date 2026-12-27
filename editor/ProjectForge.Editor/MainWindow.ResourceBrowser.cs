@@ -18,6 +18,7 @@ public partial class MainWindow
     {
         if (!CanUseResources() || _currentProject is not { } project) return;
         if (_floatingResourceBrowser is not null) { ActivateFloatingResourceBrowser(); return; }
+        if (_resourceDock is { } dock) { dock.FocusSearch(); return; }
         var chosen = await BuildResourceBrowser(project).ShowDialog<ProjectResourceEntry?>(this);
         if (chosen is not null && ReferenceEquals(project, _currentProject))
             await NavigateResourceAsync(project, chosen);

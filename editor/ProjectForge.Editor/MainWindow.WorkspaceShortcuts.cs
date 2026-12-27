@@ -90,7 +90,7 @@ public partial class MainWindow
         if (_resourceDock is { IsKeyboardFocusWithin: true } &&
             (e.Key == Key.Escape || (e.KeyModifiers.HasFlag(KeyModifiers.Control) &&
                 WorkspaceChord(e) == _workspaceShortcuts.Bindings.ResourceDock)) &&
-            !(_resourceDock.GetVisualDescendants().OfType<ComboBox>().Any(c => c.IsDropDownOpen)))
+            !_resourceDock.GetVisualDescendants().OfType<ComboBox>().Any(c => c.IsDropDownOpen))
         {
             SetResourceTab(false);
             e.Handled = true;

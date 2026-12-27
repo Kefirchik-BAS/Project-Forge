@@ -207,10 +207,10 @@ internal sealed class ResourceBrowserView : UserControl
     /// <summary>Explicitly locate a selected object's source even when filters would hide it.</summary>
     internal async Task LocateAsync(ProjectResourceKind kind, string path)
     {
-        _requestedPath = path;
         _category.SelectedItem = _category.Items.OfType<Category>().First(item => item.Kind == kind);
         _search.Text = "";
         _starred.IsChecked = false;
+        _requestedPath = path;
         if (!_busy) await RefreshAsync();
     }
 

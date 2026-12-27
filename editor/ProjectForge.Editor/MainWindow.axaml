@@ -920,7 +920,7 @@
                     Content="{DynamicResource HeadingOutput}" ToolTip.Tip="{DynamicResource PanelOutput}"/>
             <Button x:Name="ResourceTabButton" Grid.Column="1" Padding="8,3" MinHeight="24" Click="OnResourcesTab">
               <StackPanel Orientation="Horizontal" Spacing="6">
-                <Path Width="13" Height="13" Stretch="Uniform" Stroke="{StaticResource ForgeAccent}" StrokeThickness="1.6"
+                <Path Width="13" Height="13" Stretch="Uniform" Stroke="{Binding Foreground, ElementName=ResourceTabButton}" StrokeThickness="1.6"
                       Data="M2,5 H9 L12,8 H22 V20 H2 Z M2,10 H22"/>
                 <TextBlock Text="{DynamicResource DockTitle}" FontSize="11" FontWeight="SemiBold"/>
               </StackPanel>

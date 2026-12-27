@@ -1109,7 +1109,10 @@ public partial class MainWindow : Window
         _selectedEntityId = null;
         _cameraZoom = 1.0;
         _cameraOffset = new Point(0, 0);
-        SetProjectOpenState(true);
+        // Restoring a saved tab must wait for the real scene rows before scanning the catalog.
+        _restoringResourceTab = true;
+        try { SetProjectOpenState(true); }
+        finally { _restoringResourceTab = false; }
         ProjectNameText.Text = project.Name;
         ProjectPathText.Text = project.ProjectFilePath;
         SceneTitleText.Text = EditorLocalization.Format("SceneTitle", scene.Name);

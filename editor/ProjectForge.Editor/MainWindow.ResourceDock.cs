@@ -9,6 +9,7 @@ namespace ProjectForge.Editor;
 public partial class MainWindow
 {
     private ResourceBrowserView? _resourceDock;
+    private bool _restoringResourceTab;
     private ResourceViewState? _resourceState;
     private ResourceFavorites? _resourceFavorites;
     private IPointer? _dockPointer;
@@ -77,7 +78,7 @@ public partial class MainWindow
         view.Preview.PointerReleased += OnResourceDragEnd;
         view.Preview.PointerCaptureLost += (_, e) => { if (_dockPointer == e.Pointer) EndResourceDrag(); };
         ResourceDockHost.Content = view;
-        _ = view.RefreshAsync();
+        if (!_restoringResourceTab) _ = view.RefreshAsync();
     }
 
     /// <summary>Preserve separate splitter heights and restore the previous console visibility on toggle.</summary>
