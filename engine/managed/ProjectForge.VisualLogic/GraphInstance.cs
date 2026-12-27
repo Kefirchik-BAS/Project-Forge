@@ -37,6 +37,16 @@ public sealed record GraphFunctionCallTrace(Guid CallNodeId, Guid FunctionId, st
 /// <summary>Maps a traced node UUID to its source node type without exposing compiled instructions.</summary>
 public readonly record struct GraphTraceNode(Guid Id, string Type);
 
+/// <summary>Route between current 2D positions within endpoint bounds plus the authored padding.</summary>
+public readonly record struct GraphTileRouteQuery(Guid From,Guid To,int PaddingCells);
+
+/// <summary>Optional bounded read-only tile navigation provider, independent of native physics.</summary>
+public interface IGraphTileRouteReader
+{
+    /// <summary>True means the search completed; steps is -1 for a miss or 0–16383 for a complete shortest route.</summary>
+    bool TryReadTileRoute(in GraphTileRouteQuery query,out int steps);
+}
+
 /// <summary>Finite segment between the current world positions of two authored entities.</summary>
 public readonly record struct GraphRayQuery(Guid From, Guid To, int Layer, int Mask, bool IncludeSensors);
 
@@ -257,6 +267,10 @@ public readonly record struct GraphGameSnapshot(int Health, int Collected, int G
 {
     /// <summary>Optional world-local read-only physics provider for the duration of dispatch.</summary>
     public IGraphRayReader? RayReader { get; init; }
+
+    /// <summary>Current scene tile map and live entity poses, with no mutable world access.</summary>
+    public IGraphTileRouteReader? TileRouteReader { get; init; }
+
 
     /// <summary>Separate provider for 3D scene-local geometry.</summary>
     public IGraphRay3DReader? Ray3DReader { get; init; }
@@ -712,6 +726,20 @@ public sealed class GraphInstance
                     case Op.MultiplyInt: values[instruction.Slot] = checked(values[instruction.Slot] * operand); break;
                     case Op.DivideInt: values[instruction.Slot] = checked(values[instruction.Slot] / operand); break;
                     case Op.ModuloInt: values[instruction.Slot] = operand == -1 ? 0 : values[instruction.Slot] % operand; break;
+                    case Op.BranchTileRoute:
+                    case Op.ReadTileRouteLength:
+                    {
+                        var query=new GraphTileRouteQuery(instruction.Target,instruction.SecondaryTarget,instruction.Value);
+                        if(game?.TileRouteReader is not {} reader||!reader.TryReadTileRoute(in query,out int steps)||steps is <-1 or >16383)
+                            throw new GraphDiagnosticException("GRAPH_NAVIGATION",_graph.GraphId,instruction.Node,"Tile route query unavailable or larger than 128×128 cells.");
+                        if(instruction.Code==Op.ReadTileRouteLength)
+                        {
+                            values[instruction.Slot]=steps;
+                            break;
+                        }
+                        index=steps>=0?instruction.Next:instruction.FalseNext;
+                        continue;
+                    }
                     case Op.BranchRay:
                     {
                         var query = new GraphRayQuery(instruction.Target, instruction.SecondaryTarget,

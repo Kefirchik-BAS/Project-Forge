@@ -340,7 +340,7 @@ internal sealed partial class GraphEditorWindow : Window
     internal static int PaletteCategory(string type) => type.Split('.')[1] switch
     {
         "event"=>1, "flow" or "variable" or "session" or "function"=>2, "physics2d" or "physics3d"=>3,
-        "sprite" or "animation" or "transform2d" or "transform3d" or "light2d" or "particle2d" or "material3d"=>4, "game" or "player"=>5,
+        "navigation2d" or "sprite" or "animation" or "transform2d" or "transform3d" or "light2d" or "particle2d" or "material3d"=>4, "game" or "player"=>5,
         "camera"=>6, "ui"=>7, "audio"=>8, _=>0
     };
 
@@ -360,7 +360,7 @@ internal sealed partial class GraphEditorWindow : Window
         GraphNodeTypes.BranchIntGe => "GraphBranch", GraphNodeTypes.BranchIntGt => "GraphBranchGt",
         GraphNodeTypes.BranchIntLe => "GraphBranchLe", GraphNodeTypes.BranchIntLt => "GraphBranchLt",
         GraphNodeTypes.BranchIntEq => "GraphBranchEq", GraphNodeTypes.BranchIntNe => "GraphBranchNe",
-        GraphNodeTypes.BranchRay2D => "GraphRayCondition", GraphNodeTypes.BranchRay3D => "GraphRay3DCondition", GraphNodeTypes.BranchLastContact3D => "GraphContact3DCondition", GraphNodeTypes.BranchPersistentContact3D => "GraphPersistentContact3DCondition", GraphNodeTypes.BranchSensorContact3D => "GraphSensorContact3DCondition", GraphNodeTypes.BranchGround3D => "GraphGround3DCondition", GraphNodeTypes.BranchSphere3D => "GraphSphere3DCondition", GraphNodeTypes.ReadSphereCount3D => "GraphSphere3DRead", GraphNodeTypes.BranchArea2D => "GraphAreaCondition", GraphNodeTypes.BranchJointLength2D => "GraphJointLengthCondition", GraphNodeTypes.BranchBodySpeed2D => "GraphBodySpeedCondition", GraphNodeTypes.BranchLinearSpeed3D => "GraphLinearSpeed3DCondition", GraphNodeTypes.BranchAngularSpeed3D => "GraphAngularSpeed3DCondition", GraphNodeTypes.BreakJoint2D => "GraphBreakJoint", GraphNodeTypes.CreateJoint2D => "GraphCreateJoint", GraphNodeTypes.End => "GraphEnd", GraphNodeTypes.ChangeHealth => "GraphHealth", GraphNodeTypes.PlayerSpeed => "GraphPlayerSpeed", GraphNodeTypes.ApplyImpulse2D => "GraphImpulse", GraphNodeTypes.SetVelocity2D => "GraphVelocity", GraphNodeTypes.SetAngularVelocity2D => "GraphAngularVelocity", GraphNodeTypes.ApplyAngularImpulse2D => "GraphAngularImpulse",
+        GraphNodeTypes.BranchTileRoute2D => "GraphTileRouteCondition", GraphNodeTypes.ReadTileRouteLength2D => "GraphTileRouteLength", GraphNodeTypes.BranchRay2D => "GraphRayCondition", GraphNodeTypes.BranchRay3D => "GraphRay3DCondition", GraphNodeTypes.BranchLastContact3D => "GraphContact3DCondition", GraphNodeTypes.BranchPersistentContact3D => "GraphPersistentContact3DCondition", GraphNodeTypes.BranchSensorContact3D => "GraphSensorContact3DCondition", GraphNodeTypes.BranchGround3D => "GraphGround3DCondition", GraphNodeTypes.BranchSphere3D => "GraphSphere3DCondition", GraphNodeTypes.ReadSphereCount3D => "GraphSphere3DRead", GraphNodeTypes.BranchArea2D => "GraphAreaCondition", GraphNodeTypes.BranchJointLength2D => "GraphJointLengthCondition", GraphNodeTypes.BranchBodySpeed2D => "GraphBodySpeedCondition", GraphNodeTypes.BranchLinearSpeed3D => "GraphLinearSpeed3DCondition", GraphNodeTypes.BranchAngularSpeed3D => "GraphAngularSpeed3DCondition", GraphNodeTypes.BreakJoint2D => "GraphBreakJoint", GraphNodeTypes.CreateJoint2D => "GraphCreateJoint", GraphNodeTypes.End => "GraphEnd", GraphNodeTypes.ChangeHealth => "GraphHealth", GraphNodeTypes.PlayerSpeed => "GraphPlayerSpeed", GraphNodeTypes.ApplyImpulse2D => "GraphImpulse", GraphNodeTypes.SetVelocity2D => "GraphVelocity", GraphNodeTypes.SetAngularVelocity2D => "GraphAngularVelocity", GraphNodeTypes.ApplyAngularImpulse2D => "GraphAngularImpulse",
         GraphNodeTypes.Win => "GraphWin", GraphNodeTypes.Lose => "GraphLose", GraphNodeTypes.ChangeScene => "GraphChangeScene",
         GraphNodeTypes.FollowCamera => "GraphCameraFollow", GraphNodeTypes.ZoomCamera => "GraphCameraZoom",
         GraphNodeTypes.ResetCamera => "GraphCameraReset",
@@ -716,9 +716,10 @@ internal sealed partial class GraphEditorWindow : Window
                     ? $" · ({TransformOperandLabel(node,"x","operand_variable_id")}, {TransformOperandLabel(node,"y","secondary_operand_variable_id")})" + (node.NodeTypeId == GraphNodeTypes.Translate2D ? " ×0.1" : node.NodeTypeId == GraphNodeTypes.SetScale2D ? "%" : "")
                     : $" · {TransformOperandLabel(node,"degrees","operand_variable_id")}" + (node.NodeTypeId == GraphNodeTypes.Rotate2D ? " ×0.1°" : "°"));
         if (node.NodeTypeId is GraphNodeTypes.ZoomCamera or GraphNodeTypes.PlayerSpeed) return SceneGraphDraft.ReadValue(node, "percent") + "%";
-        if (node.NodeTypeId == GraphNodeTypes.BranchRay2D)
+        if (node.NodeTypeId==GraphNodeTypes.BranchRay2D||GraphNodeTypes.IsTileRoute2D(node.NodeTypeId))
             return (_scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "entity_id"))?.Name ?? T("GraphMissing"))
-                + " → " + (_scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "other_entity_id"))?.Name ?? T("GraphMissing"));
+                + " → " + (_scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "other_entity_id"))?.Name ?? T("GraphMissing"))
+                +(node.NodeTypeId==GraphNodeTypes.ReadTileRouteLength2D?" → "+(_draft.VariablesForNode(node.Id).FirstOrDefault(v=>v.Id==SceneGraphDraft.ReadId(node,"variable_id"))?.Name??T("GraphMissing")):"");
         if (node.NodeTypeId is GraphNodeTypes.BranchRay3D or GraphNodeTypes.BranchLastContact3D or GraphNodeTypes.BranchPersistentContact3D or GraphNodeTypes.BranchSensorContact3D || GraphNodeTypes.IsContactEvent3D(node.NodeTypeId))
         {
             var objects = ScenePrimitives3D.Read(_scene);
@@ -1048,7 +1049,7 @@ internal sealed partial class GraphEditorWindow : Window
                 AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 70 };
             _inspector.Children.Add(text);
         }
-        else if (node.NodeTypeId == GraphNodeTypes.BranchRay2D)
+        else if (node.NodeTypeId==GraphNodeTypes.BranchRay2D||GraphNodeTypes.IsTileRoute2D(node.NodeTypeId))
         {
             var ids = ProjectService.GraphEntities(_scene);
             var choices = _scene.Entities.Where(e => ids.Contains(e.Id))
@@ -1069,26 +1070,45 @@ internal sealed partial class GraphEditorWindow : Window
                 other.ItemsSource = valid;
                 other.SelectedIndex = Array.FindIndex(valid, c => c.Id == old);
             };
-            number = new TextBox { Name = "RayLayerInput", Text = SceneGraphDraft.ReadValue(node, "layer"), MaxLength = 1 };
-            secondaryNumber = new TextBox { Name = "RayMaskInput", Text = SceneGraphDraft.ReadValue(node, "mask"), MaxLength = 3 };
-            visualFlag = new CheckBox { Name = "RaySensorsInput", Content = T("GraphRaySensors"),
-                IsChecked = node.Properties.TryGetValue("include_sensors", out var flag) && flag.ValueKind == System.Text.Json.JsonValueKind.True };
-            _inspector.Children.Add(Label(T("GraphRayFrom"))); _inspector.Children.Add(reference);
-            _inspector.Children.Add(Label(T("GraphRayTo"))); _inspector.Children.Add(other);
-            _inspector.Children.Add(Label(T("GraphRayLayer"))); _inspector.Children.Add(number);
-            _inspector.Children.Add(Label(T("GraphRayMask"))); _inspector.Children.Add(secondaryNumber);
-            _inspector.Children.Add(CreateLayerMaskPicker(secondaryNumber));
-            _inspector.Children.Add(visualFlag);
-            _inspector.Children.Add(Label(T("GraphRayHelp")));
-            var preview = new Canvas { Name = "RayGeometryPreview", Width = 225, Height = 150,
-                ClipToBounds = true, IsHitTestVisible = false, Background = new SolidColorBrush(Color.Parse("#191D27")) };
-            var fromInput = reference;
-            void UpdatePreview() => RenderSegmentGeometry(preview, (fromInput.SelectedItem as Choice)?.Id, (other.SelectedItem as Choice)?.Id);
-            fromInput.SelectionChanged += (_, _) => UpdatePreview();
-            other.SelectionChanged += (_, _) => UpdatePreview();
-            _inspector.Children.Add(Label(T("GraphSegmentGeometry")));
-            _inspector.Children.Add(preview);
-            UpdatePreview();
+            if(GraphNodeTypes.IsTileRoute2D(node.NodeTypeId))
+            {
+                number=new TextBox{Name="TileRoutePaddingInput",Text=SceneGraphDraft.ReadValue(node,"padding_cells"),MaxLength=2};
+                _inspector.Children.Add(Label(T("GraphRayFrom")));_inspector.Children.Add(reference);
+                _inspector.Children.Add(Label(T("GraphRayTo")));_inspector.Children.Add(other);
+                _inspector.Children.Add(Label(T("GraphTileRoutePadding")));_inspector.Children.Add(number);
+                if(node.NodeTypeId==GraphNodeTypes.ReadTileRouteLength2D)
+                {
+                    var choicesVar=_draft.VariablesForNode(node.Id).Select(v=>new Choice(v.Id,v.Name)).ToArray();
+                    secondaryOperandChoice=new ComboBox{Name="TileRouteVariableInput",ItemsSource=choicesVar,
+                        SelectedIndex=Array.FindIndex(choicesVar,c=>c.Id==SceneGraphDraft.ReadId(node,"variable_id"))};
+                    _inspector.Children.Add(Label(T("GraphVariableName")));_inspector.Children.Add(secondaryOperandChoice);
+                    _inspector.Children.Add(Label(T("GraphTileRouteLengthHelp")));
+                }
+                else _inspector.Children.Add(Label(T("GraphTileRouteHelp")));
+            }
+            else
+            {
+                number = new TextBox { Name = "RayLayerInput", Text = SceneGraphDraft.ReadValue(node, "layer"), MaxLength = 1 };
+                secondaryNumber = new TextBox { Name = "RayMaskInput", Text = SceneGraphDraft.ReadValue(node, "mask"), MaxLength = 3 };
+                visualFlag = new CheckBox { Name = "RaySensorsInput", Content = T("GraphRaySensors"),
+                    IsChecked = node.Properties.TryGetValue("include_sensors", out var flag) && flag.ValueKind == System.Text.Json.JsonValueKind.True };
+                _inspector.Children.Add(Label(T("GraphRayFrom"))); _inspector.Children.Add(reference);
+                _inspector.Children.Add(Label(T("GraphRayTo"))); _inspector.Children.Add(other);
+                _inspector.Children.Add(Label(T("GraphRayLayer"))); _inspector.Children.Add(number);
+                _inspector.Children.Add(Label(T("GraphRayMask"))); _inspector.Children.Add(secondaryNumber);
+                _inspector.Children.Add(CreateLayerMaskPicker(secondaryNumber));
+                _inspector.Children.Add(visualFlag);
+                _inspector.Children.Add(Label(T("GraphRayHelp")));
+                var preview = new Canvas { Name = "RayGeometryPreview", Width = 225, Height = 150,
+                    ClipToBounds = true, IsHitTestVisible = false, Background = new SolidColorBrush(Color.Parse("#191D27")) };
+                var fromInput = reference;
+                void UpdatePreview() => RenderSegmentGeometry(preview, (fromInput.SelectedItem as Choice)?.Id, (other.SelectedItem as Choice)?.Id);
+                fromInput.SelectionChanged += (_, _) => UpdatePreview();
+                other.SelectionChanged += (_, _) => UpdatePreview();
+                _inspector.Children.Add(Label(T("GraphSegmentGeometry")));
+                _inspector.Children.Add(preview);
+                UpdatePreview();
+            }
         }
         else if (node.NodeTypeId is GraphNodeTypes.BranchRay3D or GraphNodeTypes.BranchLastContact3D or GraphNodeTypes.BranchPersistentContact3D or GraphNodeTypes.BranchSensorContact3D || GraphNodeTypes.IsContactEvent3D(node.NodeTypeId))
         {

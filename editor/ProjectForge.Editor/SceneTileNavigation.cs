@@ -6,6 +6,22 @@ namespace ProjectForge.Editor;
 /// <summary>Adapter from the immutable authored map to the deterministic, bounded navigation solver.</summary>
 internal static class SceneTileNavigation
 {
+    /// <summary>Build a bounded query around two world points. Centres are signed grid indices; ties go to the right/bottom cell.</summary>
+    internal static bool TryAround(SceneTileMap map,double ax,double ay,double bx,double by,int padding,out TileNavigationQuery2D query)
+    {
+        query=default;
+        if(padding is <0 or >16||!ValidPosition(ax)||!ValidPosition(ay)||!ValidPosition(bx)||!ValidPosition(by))return false;
+        int Cell(double coordinate)=>(int)Math.Floor(coordinate/map.CellSize+0.5);
+        var a=new TileNavigationCell(Cell(ax),Cell(ay));var b=new TileNavigationCell(Cell(bx),Cell(by));
+        int left=Math.Min(a.X,b.X)-padding,top=Math.Min(a.Y,b.Y)-padding;
+        query=new(new(left,top),Math.Max(a.X,b.X)-left+padding+1,Math.Max(a.Y,b.Y)-top+padding+1,a,b);
+        if(query.IsValid)return true;
+        query=default;return false;
+    }
+
+    /// <summary>Reject non-finite or out-of-world positions before integer conversion.</summary>
+    private static bool ValidPosition(double value)=>double.IsFinite(value)&&Math.Abs(value)<=10000;
+
     internal static bool TryFind(SceneTileMap map,in TileNavigationQuery2D query,out TileNavigationCell[] cells,out TileNavigationInfo info)
     {
         cells=[];info=default;

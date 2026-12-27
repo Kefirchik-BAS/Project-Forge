@@ -578,3 +578,15 @@ Optional `metadata.editor_node_notes` maps graph-local node UUIDs (canonical das
 
 ### Measured editor layout
 Auto arrange uses the existing bounded deterministic topological columns (cyclic/unresolved nodes remain in a separate column). For each column it measures the widest actual visible card, including custom dimensions, title, summary, comments and ports, then stacks cards by measured heights. There are 60 logical pixels between columns and 36 between rows; invalid or missing measurements use the standard 260×190 card. Node coordinates remain in ±100000; an oversized arrangement fails atomically instead of clamping multiple nodes onto one position. Palette placement and disconnected copies avoid existing measured card bounds with a 24-pixel gap, search both vertical directions and fall back to free horizontal space. Only layout changes; graph source values, ports, comments and links remain unchanged. One auto-arrange action is one undo step.
+
+
+### VL-NAV-01 — доступность маршрута TileMap
+
+`forge.navigation2d.branch_tile_route` имеет два обязательных flow-выхода true/false. Свойства: `entity_id`, `other_entity_id` (два разных активных UUID текущей 2D-сцены), `padding_cells` (целое 0–16, default 4 при создании). От живых центров сущностей получаем клетки floor(position / CellSize + 0.5). Ограниченный включительный прямоугольник между ними расширяется на запас по всем сторонам; превышение 128×128, несуществующая сущность или невалидная позиция дают GRAPH_NAVIGATION без частичной записи переменных/команд. Успешный запрос с коротким путём ведёт в true (включая одну общую клетку), блокировка или отсутствие пути внутри области — в false. Твёрдые клетки всех слоёв блокируют путь, пустые проходимы, независимость от Box2D и камеры.
+
+Инспектор выбирает разные сущности по имени и UUID и редактирует запас одной отменяемой правкой. При копировании сцены оба UUID переназначаются. Узел находится в категории «Объекты и анимация», по русскому/английскому имени и постоянному ID. F5 и Game.exe читают один IR и текущие позиции; запрос не меняет сущности, карту или физику. Динамические препятствия, радиус агента и автоматическое движение остаются отдельными задачами.
+
+
+### VL-NAV-02 — длина маршрута TileMap
+
+`forge.navigation2d.read_tile_route_length` использует те же два UUID и `padding_cells`, добавляет обязательную `variable_id` Int32 текущей области. Один вход и один выход out. Результат — число переходов между соседними клетками (0–16383; общая свободная клетка даёт 0), −1 для завершённого отсутствия пути. Недоступность или значение вне контракта −1…16383 дают GRAPH_NAVIGATION и откат события. Инспектор показывает переменную назначения; копия сцены переназначает обе сущности, локальная переменная графа сохраняется.
