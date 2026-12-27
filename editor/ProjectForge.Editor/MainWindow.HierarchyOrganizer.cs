@@ -13,6 +13,27 @@ public partial class MainWindow
     private HashSet<Guid> _hierarchyParentIds = [];
     private HashSet<Guid> _renderedCollapsedParents = [];
     private bool _renderedHierarchySearch;
+    private const int HierarchyProjectionCacheMinRows = 128;
+    private ForgeSceneEntity[]? _hierarchyProjectionSource;
+    private ForgeSceneEntity[] _hierarchyProjectionRecords = [];
+    private SceneHierarchyRow[] _hierarchyProjectionRows = [];
+
+    /// <summary>Reuse only the exact immutable records in the exact stored order, rejecting even an in-place array edit.</summary>
+    private bool MatchesHierarchyProjection(ForgeSceneEntity[] entities)
+    {
+        if (!ReferenceEquals(_hierarchyProjectionSource, entities) || _hierarchyProjectionRecords.Length != entities.Length) return false;
+        for (int i = 0; i < entities.Length; i++)
+            if (!ReferenceEquals(entities[i], _hierarchyProjectionRecords[i])) return false;
+        return true;
+    }
+
+    /// <summary>Release the extra projection references when leaving tree presentation or resetting the workspace template.</summary>
+    private void ClearHierarchyProjection()
+    {
+        _hierarchyProjectionSource = null;
+        _hierarchyProjectionRecords = [];
+        _hierarchyProjectionRows = [];
+    }
 
     /// <summary>Keep flat layer order or display the tree, revealing requested UUIDs and ignoring folds during search.</summary>
     private ForgeSceneEntity[] OrderedHierarchyEntities(ForgeSceneEntity[] entities, string query, IReadOnlySet<Guid> requested)
@@ -21,25 +42,42 @@ public partial class MainWindow
         bool tree = HierarchyTreeToggle.IsChecked == true;
         if (!tree)
         {
+            ClearHierarchyProjection();
             HierarchyBranchActions.IsVisible = entities.Any(entity => entity.ParentId.HasValue);
             if (SceneHierarchyList.ItemTemplate is not null) SceneHierarchyList.ItemTemplate = null;
             RefreshHierarchyCollapseActions(false, false);
             return entities.Reverse().ToArray();
         }
-        var rows = SceneHierarchy2D.TreeRows(entities);
-        var depths = rows.ToDictionary(row => row.Entity.Id, row => row.Depth);
-        var byId = entities.ToDictionary(entity => entity.Id);
-        var parentIds = entities.Where(entity => entity.ParentId.HasValue).Select(entity => entity.ParentId!.Value).ToHashSet();
-        HierarchyBranchActions.IsVisible = parentIds.Count > 0;
+        // Template reset accompanies language/workspace changes; do not retain the old projection across it.
+        if (_hierarchyTreeTemplate is null) ClearHierarchyProjection();
+        // Small-scene full UI timing did not show a reliable win; retain its original rebuild path.
+        bool reuseProjection = entities.Length >= HierarchyProjectionCacheMinRows;
+        bool treeChanged = false;
+        if (!reuseProjection || !MatchesHierarchyProjection(entities))
+        {
+            var rows = SceneHierarchy2D.TreeRows(entities);
+            var depths = rows.ToDictionary(row => row.Entity.Id, row => row.Depth);
+            var byId = entities.ToDictionary(entity => entity.Id);
+            var parentIds = entities.Where(entity => entity.ParentId.HasValue).Select(entity => entity.ParentId!.Value).ToHashSet();
+            treeChanged = !_hierarchyParentIds.SetEquals(parentIds) || _hierarchyParents.Count != byId.Count ||
+                byId.Any(pair => !_hierarchyParents.TryGetValue(pair.Key, out var previous) ||
+                    previous.ParentId != pair.Value.ParentId || previous.Name != pair.Value.Name ||
+                    _hierarchyDepths.GetValueOrDefault(pair.Key) != depths[pair.Key]);
+            _hierarchyDepths = depths; _hierarchyParents = byId; _hierarchyParentIds = parentIds;
+            if (reuseProjection)
+            {
+                _hierarchyProjectionSource = entities;
+                _hierarchyProjectionRecords = entities.ToArray();
+            }
+            else ClearHierarchyProjection();
+            _hierarchyProjectionRows = rows;
+        }
+        HierarchyBranchActions.IsVisible = _hierarchyParentIds.Count > 0;
         bool searching = query.Length > 0;
-        _collapsedHierarchyParents.IntersectWith(parentIds);
-        if (!searching) RevealHierarchyAncestors(byId, requested);
+        _collapsedHierarchyParents.IntersectWith(_hierarchyParentIds);
+        if (!searching) RevealHierarchyAncestors(_hierarchyParents, requested);
         bool changed = _hierarchyTreeTemplate is null || _renderedHierarchySearch != searching ||
-            !_renderedCollapsedParents.SetEquals(_collapsedHierarchyParents) || !_hierarchyParentIds.SetEquals(parentIds) ||
-            _hierarchyParents.Count != byId.Count || byId.Any(pair => !_hierarchyParents.TryGetValue(pair.Key, out var previous) ||
-                previous.ParentId != pair.Value.ParentId || previous.Name != pair.Value.Name ||
-                _hierarchyDepths.GetValueOrDefault(pair.Key) != depths[pair.Key]);
-        _hierarchyDepths = depths; _hierarchyParents = byId; _hierarchyParentIds = parentIds;
+            !_renderedCollapsedParents.SetEquals(_collapsedHierarchyParents) || treeChanged;
         _renderedHierarchySearch = searching; _renderedCollapsedParents = _collapsedHierarchyParents.ToHashSet();
         // Keep a stable template for ordinary refreshes. When folding/parentage changes, rebuild stale row visuals.
         if (changed) _hierarchyTreeTemplate = new FuncDataTemplate<ForgeSceneEntity>((entity, _) =>
@@ -69,7 +107,10 @@ public partial class MainWindow
         if (!ReferenceEquals(SceneHierarchyList.ItemTemplate, _hierarchyTreeTemplate))
             SceneHierarchyList.ItemTemplate = _hierarchyTreeTemplate;
         RefreshHierarchyCollapseActions(true, searching);
-        return (searching ? rows : SceneHierarchy2D.VisibleTreeRows(rows, _collapsedHierarchyParents)).Select(row => row.Entity).ToArray();
+        // Folds and search are evaluated every time; only the underlying validated tree is cached.
+        var visible = searching || (reuseProjection && _collapsedHierarchyParents.Count == 0) ? _hierarchyProjectionRows :
+            SceneHierarchy2D.VisibleTreeRows(_hierarchyProjectionRows, _collapsedHierarchyParents);
+        return visible.Select(row => row.Entity).ToArray();
     }
 
     /// <summary>Tree view changes only presentation; keep the exact selection and filter.</summary>
