@@ -5985,25 +5985,29 @@ public partial class MainWindow
                 if (world.InspectLogic()?.Variables.Single(v => v.Id == state).Value != expected ||
                     world.Hud.Texts.Single(x => x.Id == caption).Text != EditorLocalization.Get(line) ||
                     FindCaption(preview).Text != EditorLocalization.Get(line) ||
-                    FindButton(preview, left).IsVisible != choices || FindButton(preview, right).IsVisible != choices ||
-                    FindButton(preview, next).IsVisible != canNext || !FindButton(preview, reset).IsVisible ||
+                    !FindButton(preview, left).IsVisible || !FindButton(preview, right).IsVisible || !FindButton(preview, next).IsVisible ||
+                    FindButton(preview, left).IsEnabled != choices || FindButton(preview, right).IsEnabled != choices ||
+                    FindButton(preview, next).IsEnabled != canNext || !FindButton(preview, reset).IsVisible ||
+                    FindButton(preview, left).Content?.ToString() != EditorLocalization.Get(choices ? "DialogueLabChooseCrystal" : expected is 1 or 3 ? "DialogueLabCrystalSelected" : "DialogueLabCrystalOther") ||
+                    FindButton(preview, right).Content?.ToString() != EditorLocalization.Get(choices ? "DialogueLabChooseBeacon" : expected is 2 or 4 ? "DialogueLabBeaconSelected" : "DialogueLabBeaconOther") ||
+                    FindButton(preview, next).Content?.ToString() != EditorLocalization.Get(expected is 3 or 4 ? "DialogueLabCompleted" : "DialogueLabNext") ||
                     sprites.Single(x => x.Id == crystal).Visible != crystalVisible || sprites.Single(x => x.Id == beacon).Visible != beaconVisible)
                     throw new Exception("Dialogue state or rendering mismatch: " + expected);
             }
             Step(); Check(0, "DialogueLabWelcome", true, false, true, true);
-            CaptureTestWindow(preview, "dialogue-lab-start");
+            await Task.Delay(120); CaptureTestWindow(preview, "dialogue-lab-start");
             KeyPress("Enter"); Check(0, "DialogueLabWelcome", true, false, true, true);
-            // Both inputs are queued before applying either hide command; the first accepted choice wins.
+            // Both inputs are queued before applying either availability command; the first accepted choice wins.
             Click(left); Click(right); Step(); Check(1, "DialogueLabCrystalLine", false, true, true, false);
-            if (world.QueueHudClick(right)) throw new Exception("Hidden dialogue choice remained active");
+            if (world.QueueHudClick(right)) throw new Exception("Disabled dialogue choice remained active");
             KeyPress("2"); Check(1, "DialogueLabCrystalLine", false, true, true, false);
             Click(next); Step(); Check(3, "DialogueLabCrystalEnding", false, false, true, false);
             KeyPress("Enter"); Check(3, "DialogueLabCrystalEnding", false, false, true, false);
-            CaptureTestWindow(preview, "dialogue-lab-crystal");
+            await Task.Delay(120); CaptureTestWindow(preview, "dialogue-lab-crystal");
             KeyPress("R"); Check(0, "DialogueLabWelcome", true, false, true, true);
             KeyPress("2"); Check(2, "DialogueLabBeaconLine", false, true, false, true);
             KeyPress("Enter"); Check(4, "DialogueLabBeaconEnding", false, false, false, true);
-            CaptureTestWindow(preview, "dialogue-lab-beacon");
+            await Task.Delay(120); CaptureTestWindow(preview, "dialogue-lab-beacon");
             Click(reset); Step(); Check(0, "DialogueLabWelcome", true, false, true, true);
         }
         finally { StopRuntime(); }
@@ -6031,10 +6035,15 @@ public partial class MainWindow
             }
             await WaitText("DialogueLabWelcome");
             FindButton(game, right).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await WaitText("DialogueLabBeaconLine");
+            if (FindButton(game, right).IsEnabled || FindButton(game, left).IsEnabled || !FindButton(game, next).IsEnabled ||
+                FindButton(game, right).Content?.ToString() != EditorLocalization.Get("DialogueLabBeaconSelected"))
+                throw new Exception("Standalone dialogue choice availability/caption");
             FindButton(game, next).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await WaitText("DialogueLabBeaconEnding");
             FindButton(game, reset).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await WaitText("DialogueLabWelcome");
-            if (!FindButton(game, left).IsVisible || FindButton(game, next).IsVisible)
-                throw new Exception("Standalone dialogue reset visibility");
+            if (!FindButton(game, left).IsVisible || !FindButton(game, left).IsEnabled ||
+                !FindButton(game, next).IsVisible || FindButton(game, next).IsEnabled ||
+                FindButton(game, next).Content?.ToString() != EditorLocalization.Get("DialogueLabNext"))
+                throw new Exception("Standalone dialogue reset availability/caption");
         }
         finally { game.Close(); }
         var copy = await _projectService.DuplicateSceneAsync(project, Path.GetFileName(scene.SceneFilePath), "Dialogue copy");
