@@ -147,9 +147,84 @@ public partial class MainWindow
                 if (!Visible(restoredRoom, 0) || Visible(restoredRoom, 1))
                     throw new Exception("Adventure campaign restored individual sample state");
             }
-            using var fresh = Start(warehouse);
-            CheckCount(fresh, warehouse, 0);
-            if (!Visible(fresh, 0) || !Visible(fresh, 1)) throw new Exception("Adventure campaign leaked across sessions");
+            using (var fresh = Start(warehouse))
+            {
+                CheckCount(fresh, warehouse, 0);
+                if (!Visible(fresh, 0) || !Visible(fresh, 1)) throw new Exception("Adventure campaign leaked across sessions");
+            }
+            // Optional health/inventory loop: no part of the crystal mission requires this route.
+            const string medkits = "Экспедиция.Аптечки";
+            var cache = lab.Entities.Single(e => e.Name == "Запас аптечек");
+            void CheckMedkits(EngineRuntimeService world, ForgeSceneManifest level, int expected)
+            {
+                var binding = SceneHud.Read(level).Texts.Single(t => t.Binding?.SessionKey == medkits).Binding!;
+                if (world.SessionState.Read(medkits) != expected || world.ReadHudValue(binding) != expected || world.InspectLogic()?.Error is not null)
+                    throw new Exception("Adventure optional medkit inventory / HUD");
+            }
+            bool CacheVisible(EngineRuntimeService world) => world.CaptureSnapshot().Single(e => e.Id == cache.Id).Visible;
+            void HealKey(EngineRuntimeService world)
+            {
+                if (!world.SetGraphKey("H", true)) throw new Exception("Adventure medkit hotkey");
+                world.Step(); world.SetGraphKey("H", false); world.Step();
+            }
+            void HealButton(EngineRuntimeService world, ForgeSceneManifest level)
+            {
+                var button = SceneHud.Read(level).Buttons.Single(b => b.Text == "Лечиться [H]");
+                if (!world.QueueHudClick(button.Id)) throw new Exception("Adventure medkit HUD click");
+                world.Step();
+            }
+            GraphSessionState medkitState;
+            PreviewCheckpoint stockedCheckpoint;
+            using (var optionalLab = Start(lab))
+            {
+                CheckMedkits(optionalLab, lab, 0);
+                if (!CacheVisible(optionalLab)) throw new Exception("Fresh Adventure medkit cache missing");
+                Move(optionalLab, 0, 30);
+                CheckMedkits(optionalLab, lab, 2);
+                if (CacheVisible(optionalLab)) throw new Exception("Adventure medkit cache did not hide");
+                HealKey(optionalLab); // Full health cannot consume a stored item.
+                CheckMedkits(optionalLab, lab, 2);
+                Move(optionalLab, 2, 30); Move(optionalLab, 0, 30); Move(optionalLab, 2, 30);
+                CheckMedkits(optionalLab, lab, 2);
+                Move(optionalLab, 3, 80, () => optionalLab.PlayerHealth == 60);
+                if (optionalLab.PlayerHealth != 60) throw new Exception("Adventure original damage zone inaccessible");
+                stockedCheckpoint = optionalLab.CaptureCheckpoint() ?? throw new Exception("Adventure stocked checkpoint missing");
+                if (stockedCheckpoint.SharedState?.Read(medkits) != 2) throw new Exception("Adventure checkpoint omitted medkits");
+                HealKey(optionalLab);
+                if (optionalLab.PlayerHealth != 85) throw new Exception("Adventure hotkey did not heal");
+                CheckMedkits(optionalLab, lab, 1);
+                Move(optionalLab, 3, 240);
+                if (optionalLab.PendingScene != warehouse.SceneId) throw new Exception("Adventure optional stock blocked original portal");
+                medkitState = optionalLab.SessionState;
+            }
+            using (var optionalWarehouse = Start(warehouse, medkitState))
+            {
+                CheckMedkits(optionalWarehouse, warehouse, 1);
+                HealButton(optionalWarehouse, warehouse); // Shared stock, but new scene has full health.
+                CheckMedkits(optionalWarehouse, warehouse, 1);
+                CheckCount(optionalWarehouse, warehouse, 0);
+                Move(optionalWarehouse, 0, 40);
+                if (optionalWarehouse.PendingScene != lab.SceneId) throw new Exception("Adventure optional stock blocked return portal");
+            }
+            using (var optionalReturn = Start(lab, medkitState))
+            {
+                CheckMedkits(optionalReturn, lab, 1);
+                if (CacheVisible(optionalReturn)) throw new Exception("Adventure stock reappeared on reentry");
+                Move(optionalReturn, 3, 80, () => optionalReturn.PlayerHealth == 60);
+                if (optionalReturn.PlayerHealth != 60) throw new Exception("Adventure reentry damage zone inaccessible");
+                HealButton(optionalReturn, lab);
+                if (optionalReturn.PlayerHealth != 85) throw new Exception("Adventure HUD medkit did not heal");
+                CheckMedkits(optionalReturn, lab, 0);
+                HealButton(optionalReturn, lab);
+                if (optionalReturn.PlayerHealth != 85) throw new Exception("Adventure empty medkit inventory healed");
+                CheckMedkits(optionalReturn, lab, 0);
+            }
+            using (var restoredStock = Start(lab, checkpoint: stockedCheckpoint))
+            {
+                CheckMedkits(restoredStock, lab, 2);
+                if (CacheVisible(restoredStock) || restoredStock.PlayerHealth != 100)
+                    throw new Exception("Adventure medkit checkpoint did not restore original stock / visibility / health");
+            }
         }
         await RunCampaign(project);
         // Verify the exact same authored two-scene mission after normal export; no editor-only code is involved in gameplay.

@@ -51,6 +51,21 @@
             "source": 4,
             "session_key": "Экспедиция.Этап"
           }
+        },
+        {
+          "id": "24059f82-f8ad-5ff6-8610-ff3aa9cfdacf",
+          "text": "Аптечки: ",
+          "anchor": 2,
+          "offset_x": 16,
+          "offset_y": 58,
+          "width": 180,
+          "height": 35,
+          "font_size": 18,
+          "color": "#A6E5FF",
+          "binding": {
+            "source": 4,
+            "session_key": "Экспедиция.Аптечки"
+          }
         }
       ],
       "buttons": [
@@ -65,6 +80,18 @@
           "font_size": 18,
           "color": "#FFFFFF",
           "background": "#405A78"
+        },
+        {
+          "id": "3b4063aa-7000-5950-acde-dccbe0ad26a7",
+          "text": "Лечиться [H]",
+          "anchor": 1,
+          "offset_x": 16,
+          "offset_y": 60,
+          "width": 165,
+          "height": 42,
+          "font_size": 18,
+          "color": "#FFFFFF",
+          "background": "#397E6D"
         }
       ],
       "meters": [

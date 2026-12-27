@@ -142,3 +142,5 @@ JSON Schema Draft 2020-12 распределены по каталогам со�
 - [PowerShell build-manifest and artifact verifier](../scripts/verify-build-manifest.ps1)
 
 - [Коллекционные предметы и счётчик сессии](Examples/Persistent-Collectibles.md)
+- [Расходуемая аптечка и общий инвентарь](Examples/Consumable-Medkits.md)
+- [Измерения адаптивного обхода TileMap](../benchmarks/managed/tile-visibility/README.md)

@@ -8,7 +8,7 @@ namespace ProjectForge.Editor;
 internal sealed record CSharpSourceSnapshot(string Name, string Text);
 
 internal enum CSharpCheckStatus { Success, CompilerError, SdkMissing, NoSources, InvalidSources, Cancelled, TimedOut, Unavailable }
-internal sealed record CSharpCheckResult(CSharpCheckStatus Status, string Diagnostics = "", string SdkVersion = "");
+internal sealed record CSharpCheckResult(CSharpCheckStatus Status, string Diagnostics = "", string SdkVersion = "", CSharpBehaviourCatalog? Behaviours = null);
 
 /// <summary>Explicit offline C# source validation with an installed .NET 10 SDK.
 /// Direct csc invocation uses only framework/Forge references, no project, MSBuild targets,
@@ -135,7 +135,9 @@ internal static class CSharpSourceCheck
             string diagnostics = ((await stdout) + "\n" + (await stderr)).Trim()
                 .Replace(temporary + Path.DirectorySeparatorChar, "", StringComparison.Ordinal);
             if (diagnostics.Length > MaxDiagnostics) diagnostics = diagnostics[..MaxDiagnostics] + "\n…";
-            return new(process.ExitCode == 0 ? CSharpCheckStatus.Success : CSharpCheckStatus.CompilerError, diagnostics, compiler.Version);
+            if (process.ExitCode != 0) return new(CSharpCheckStatus.CompilerError, diagnostics, compiler.Version);
+            var behaviours = CSharpBehaviourCatalog.Read(Path.Combine(temporary, "Check.dll"), limit.Token);
+            return new(CSharpCheckStatus.Success, diagnostics, compiler.Version, behaviours);
         }
         catch (OperationCanceledException)
         {

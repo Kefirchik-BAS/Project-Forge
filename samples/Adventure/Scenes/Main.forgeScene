@@ -51,6 +51,21 @@
             "source": 4,
             "session_key": "Экспедиция.Этап"
           }
+        },
+        {
+          "id": "8a187d8a-3a1c-53a5-867c-4258cba5f31e",
+          "text": "Аптечки: ",
+          "anchor": 2,
+          "offset_x": 16,
+          "offset_y": 58,
+          "width": 180,
+          "height": 35,
+          "font_size": 18,
+          "color": "#A6E5FF",
+          "binding": {
+            "source": 4,
+            "session_key": "Экспедиция.Аптечки"
+          }
         }
       ],
       "buttons": [
@@ -65,6 +80,18 @@
           "font_size": 18,
           "color": "#FFFFFF",
           "background": "#405A78"
+        },
+        {
+          "id": "629cc4ff-f6a5-5e5e-a298-dbbebe63d893",
+          "text": "Лечиться [H]",
+          "anchor": 1,
+          "offset_x": 16,
+          "offset_y": 60,
+          "width": 165,
+          "height": 42,
+          "font_size": 18,
+          "color": "#FFFFFF",
+          "background": "#397E6D"
         }
       ],
       "meters": [
@@ -425,6 +452,45 @@
           "data": {
             "width": 36,
             "height": 40
+          }
+        }
+      ]
+    },
+    {
+      "id": "16cc67e8-e7ca-503f-aabb-04d074fd04b0",
+      "name": "Запас аптечек",
+      "parent_id": null,
+      "enabled": true,
+      "components": [
+        {
+          "type_id": "forge.transform2d",
+          "schema_version": 1,
+          "data": {
+            "position_x": -250,
+            "position_y": -85,
+            "rotation_degrees": 0,
+            "scale_x": 1,
+            "scale_y": 1
+          }
+        },
+        {
+          "type_id": "forge.sprite2d",
+          "schema_version": 1,
+          "data": {
+            "asset_path": "Assets/Sprites/medkit.png"
+          }
+        },
+        {
+          "type_id": "forge.collider2d.box",
+          "schema_version": 4,
+          "data": {
+            "width": 36,
+            "height": 36,
+            "offset_x": 0,
+            "offset_y": 0,
+            "layer": 1,
+            "collides_with": 255,
+            "is_trigger": true
           }
         }
       ]

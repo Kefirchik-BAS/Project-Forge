@@ -16,6 +16,7 @@ internal static class Program
     {
         try
         {
+            ConfigureRedirectedDiagnostics();
             return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
         }
         catch (Exception error)
@@ -33,6 +34,21 @@ internal static class Program
                 Console.Error.WriteLine(logError);
             }
             return 1;
+        }
+    }
+
+    /// <summary>Use UTF-8 for captured editor diagnostics, without changing an attached terminal's code page.</summary>
+    internal static void ConfigureRedirectedDiagnostics()
+    {
+        try
+        {
+            if ((Console.IsOutputRedirected || Console.IsErrorRedirected) &&
+                Console.OutputEncoding.CodePage != System.Text.Encoding.UTF8.CodePage)
+                Console.OutputEncoding = new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        }
+        catch (IOException)
+        {
+            // A Windows GUI launch may lack a console handle entirely; logging must not prevent startup.
         }
     }
 
