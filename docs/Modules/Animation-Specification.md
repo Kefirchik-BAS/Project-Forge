@@ -172,3 +172,7 @@ The welcome screen offers a private copy of the bundled 2D-Demo (“2D · Animat
 ### Transition board
 
 The inspector opens a bounded directed board of all 1–16 entity-local clips, ordered as authored. Each source row shows initial/movement roles, total pass duration, frame/marker counts, and its completion target. Solid arrows denote one-shot links; dashed arrows denote dormant links of looping clips. The warning identifies members of intentional active completion cycles, not paths leading to them. Choosing a source or destination only changes view selection. The private draft edits completion links and default/movement roles, with local undo/redo; applying changed routing commits one scene history entry without modifying any frames, assets, markers or graph files. Locked entities are read-only. Scene identity and lock are rechecked before apply. Visual Logic transitions remain editable in the graph independently.
+
+
+### Чтение состояния в визуальной логике
+Узел «Прочитать состояние анимации» читает фактический курсор активного клипа: исходный кадр и позицию последовательности (с 1), число кадров и длину последовательности, прогресс (целый процент времени с учётом задержек), флаги паузы и завершения (0/1). Зацикленный клип сбрасывает прогресс при переходе через конец; только полный финальный интервал одноразового клипа даёт 100%. Чтение не изменяет курсор, не зависит от рендера и происходит до применения команд одного события. После автоматического перехода следующий запрос видит новый клип. Недоступность выдаёт диагностику GRAPH_ANIMATION.

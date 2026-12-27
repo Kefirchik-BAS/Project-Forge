@@ -145,6 +145,18 @@ internal sealed partial class EngineRuntimeService
         clip=state.Active; return true;
     }
 
+    /// <summary>Read the current fixed-tick cursor without changing playback or dispatching commands.</summary>
+    bool IGraphAnimationStateReader.TryReadAnimationState(Guid entity,out GraphAnimationSample sample)
+    {
+        sample=default;
+        if(_disposed || !TryFindGraphBody(entity,out ulong handle) ||
+            !_spriteAnimations.TryGetValue(handle,out var cursor) ||
+            !_animationLibraries.TryGetValue(handle,out var state)) return false;
+        sample=new(state.Active,cursor.CurrentIndex+1,cursor.FrameCount,cursor.SequenceIndex+1,
+            cursor.SequenceLength,cursor.ProgressPercent,cursor.Paused,cursor.Finished);
+        return true;
+    }
+
     /// <summary>Switch only to an authored clip on this entity; repeat selections are idempotent.</summary>
     private void SelectSpriteAnimation(Guid target, Guid clipId)
     {

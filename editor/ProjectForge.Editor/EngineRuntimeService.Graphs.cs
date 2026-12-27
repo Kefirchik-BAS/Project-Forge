@@ -9,7 +9,7 @@ namespace ProjectForge.Editor;
 internal sealed record LogicDebugSnapshot(string EventType, Guid? EntityId, GraphTraceNode[] Trace,
     GraphVariableValue[] Variables, string? Message, string? Error, string? Key = null, Guid? OtherEntityId = null, Guid? ClipId = null, Guid? MarkerId = null);
 
-internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphRay3DReader, IGraphSphere3DReader, IGraphLastContact3DReader, IGraphPersistentContact3DReader, IGraphSensorContact3DReader, IGraphGround3DReader, IGraphAreaReader, IGraphJointReader, IGraphBodySpeedReader, IGraphBodySpeed3DReader, IGraphTransformReader, IGraphPosition3DReader, IGraphPose3DReader, IGraphAnimationReader
+internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphRay3DReader, IGraphSphere3DReader, IGraphLastContact3DReader, IGraphPersistentContact3DReader, IGraphSensorContact3DReader, IGraphGround3DReader, IGraphAreaReader, IGraphJointReader, IGraphBodySpeedReader, IGraphBodySpeed3DReader, IGraphTransformReader, IGraphPosition3DReader, IGraphPose3DReader, IGraphAnimationStateReader
 {
     private GraphInstance? _logic;
     private (bool Reset, Guid? Target, int? Percent) _pendingCamera;

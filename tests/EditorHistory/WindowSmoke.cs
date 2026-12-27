@@ -4889,6 +4889,107 @@ public partial class MainWindow
             throw new Exception("Animation lab modified the installed template");
     }
 
+    /// <summary>Reads actual fixed-tick cursor state through saved graph nodes, including reverse ping-pong and holds.</summary>
+    private async Task VerifyAnimationStateReadAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateFromTemplateAsync(root.FullName,"Animation state reader",Path.GetFullPath("samples/2D-Demo"));
+        var scene=await _projectService.CreateSceneAsync(project,"Cursor reader");
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        const string first="Assets/Sprites/robot-01.png",second="Assets/Sprites/robot-02.png";
+        var clip=new SceneSpriteAnimation([first,second,first],60,false,PingPong:true,Reverse:true,Holds:[2,3,1]);
+        var actor=clip.Write(new ForgeSceneEntity {Id=Guid.NewGuid(),Name="Cursor actor"});
+        var library=SceneAnimationLibrary.Read(actor)!;
+        Guid loopId=Guid.NewGuid();
+        actor=(library with {Clips=[library.Default,new(loopId,"Loop",clip with {Loop=true})]}).Write(actor);
+        scene=scene with {Entities=[actor]};
+        await _projectService.SaveSceneAsync(project,scene);
+        var draft=SceneGraphDraft.Create("Animation state",[],sceneEntities:ProjectService.GraphEntities(scene),
+            sceneAnimations:ProjectService.GraphAnimations(scene),animationClips:ProjectService.GraphAnimationClips(scene));
+        var fields=new[]{"frame","sequence","progress_percent","paused","finished","frame_count","sequence_length"};
+        var vars=fields.Select(field=>draft.AddVariable(field,-1)).ToArray();
+        Guid end=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.End).Id;
+        Guid timer=draft.AddNode(GraphNodeTypes.Timer,0,180);
+        draft.SetProperties(timer,"",null,1,repeat:true);
+        Guid previous=timer,firstRead=Guid.Empty;
+        for(int i=0;i<fields.Length;i++)
+        {
+            Guid read=draft.AddNode(GraphNodeTypes.ReadAnimationState,220*(i+1),180);
+            draft.SetProperties(read,fields[i],actor.Id,0,otherEntity:vars[i]);
+            draft.Connect(previous,"out",read); previous=read;
+            if(i==0) firstRead=read;
+        }
+        draft.Connect(previous,"out",end);
+        foreach(var (key,action) in new[]{("P","pause"),("R","resume"),("T","restart"),("L","select")})
+        {
+            var entry=draft.AddNode(GraphNodeTypes.KeyDown,0,400);
+            draft.SetProperties(entry,key,null,0);
+            var command=draft.AddNode(action=="select"?GraphNodeTypes.SelectAnimation:GraphNodeTypes.ControlAnimation,220,400);
+            draft.SetProperties(command,action,actor.Id,0,animationClipId:action=="select"?loopId:null);
+            draft.Connect(entry,"out",command); draft.Connect(command,"out",end);
+        }
+        var saved=await ProjectService.SaveSceneGraphAsync(project,scene,draft.Document,null);
+        var source=await ProjectService.ReadSceneGraphSourceAsync(project,scene);
+        var dialog=new GraphEditorWindow(project,scene,source);
+        var opened=dialog.ShowDialog<bool>(this);
+        T Find<T>(Window w,string name) where T:Control=>w.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        try
+        {
+            await Task.Delay(100);
+            Button Action(string key)=>dialog.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==EditorLocalization.Get(key));
+            Find<TextBox>(dialog,"FindGraphNodeText").Text=firstRead.ToString("D"); await Task.Delay(75);
+            Action("GraphFindGo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(75);
+            var target=Find<ComboBox>(dialog,"ReadAnimationTargetInput");
+            var field=Find<ComboBox>(dialog,"ReadAnimationFieldInput");
+            var variable=Find<ComboBox>(dialog,"ReadAnimationVariableInput");
+            if(target.Items.Count!=1||field.Items.Count!=7||variable.Items.Count!=7||
+                !target.SelectedItem!.ToString()!.Contains(actor.Name)||field.SelectedIndex!=0)
+                throw new Exception("Animation read inspector");
+            field.SelectedIndex=2;
+            Action("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(75);
+            if(Find<ComboBox>(dialog,"ReadAnimationFieldInput").SelectedIndex!=2) throw new Exception("Animation field apply");
+            Action("GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(75);
+            if(Find<ComboBox>(dialog,"ReadAnimationFieldInput").SelectedIndex!=0) throw new Exception("Animation field undo");
+        }
+        finally {dialog.Close(false);await opened;}
+        if((await ProjectService.ReadSceneGraphSourceAsync(project,scene))?.Digest!=source?.Digest) throw new Exception("Cancelled read graph changed disk");
+        var copy=await _projectService.DuplicateSceneAsync(project,Path.GetFileName(scene.SceneFilePath),"Cursor copy");
+        var copied=await ProjectService.LoadSceneGraphAsync(project,copy)??throw new Exception("Cursor copy graph");
+        if(copied.Document.Nodes.Where(n=>n.NodeTypeId==GraphNodeTypes.ReadAnimationState)
+            .Any(n=>SceneGraphDraft.ReadId(n,"entity_id")!=copy.Entities.Single().Id))
+            throw new Exception("Cursor read copy remap");
+        using var world=EngineRuntimeService.StartScene(directory,scene.Entities,null,1,SceneMovementKeys.Default,graph:saved.Compiled);
+        world.SetPaused(true); world.SetPreviewFocus(true);
+        var reader=(IGraphAnimationStateReader)world;
+        if(!reader.TryReadAnimationState(actor.Id,out var initial)||initial.FrameNumber!=3||initial.SequenceNumber!=1||initial.ProgressPercent!=0||
+           reader.TryReadAnimationState(Guid.NewGuid(),out _)) throw new Exception("Initial cursor snapshot");
+        void Check(int frame,int sequence,int progress,int paused,int finished,int length=5)
+        {
+            int[] actual=vars.Select(id=>world.InspectLogic()!.Variables.Single(v=>v.Id==id).Value).ToArray();
+            int[] expected=[frame,sequence,progress,paused,finished,3,length];
+            if(!actual.SequenceEqual(expected)) throw new Exception($"Cursor fields {string.Join(",",actual)} != {string.Join(",",expected)}");
+        }
+        void Key(string key)
+        {
+            if(!world.SetGraphKey(key,true))throw new Exception("Missing cursor key "+key);
+            world.Step();world.SetGraphKey(key,false);
+        }
+        world.Step();Check(2,2,10,0,0);
+        Key("P");Check(2,2,10,1,0);
+        world.Step();Check(2,2,10,1,0);
+        Key("R");Check(2,2,20,0,0);
+        world.Step();Check(2,2,30,0,0);
+        world.Step();Check(1,3,40,0,0);
+        for(int i=0;i<5;i++)world.Step();
+        Check(3,5,90,0,0);
+        world.Step();Check(3,5,100,0,1);
+        world.Step();Check(3,5,100,0,1);
+        Key("T");Check(2,2,10,0,0);
+        Key("L");Check(2,2,11,0,0,4);
+        for(int i=0;i<8;i++)world.Step();
+        Check(3,1,0,0,0,4);
+        if(!reader.TryReadAnimationState(actor.Id,out var live)||live.ClipId!=loopId)throw new Exception("Loop identity");
+    }
+
     /// <summary>Tests the transition board as a private, undoable routing editor through the actual inspector.</summary>
     private async Task VerifyAnimationTransitionBoardAsync(DirectoryInfo root)
     {
@@ -5989,6 +6090,7 @@ public partial class MainWindow
         await VerifyAnimationMarkerEventAsync(root);
         await VerifyAnimationLabAsync(root);
         await VerifyAnimationTransitionBoardAsync(root);
+        await VerifyAnimationStateReadAsync(root);
         if (Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D") == "1")
         {
             var collect = await _projectService.OpenAsync(Path.GetFullPath("out/physics-examples/Box2D/../Collect/Project.forgeproj"));

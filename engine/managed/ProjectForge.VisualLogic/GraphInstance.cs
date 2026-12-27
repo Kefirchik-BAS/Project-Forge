@@ -218,6 +218,34 @@ public interface IGraphAnimationReader
     bool TryReadActiveAnimation(Guid entity, out Guid clip);
 }
 
+/// <summary>Exact committed cursor state; frame and sequence positions are one-based.</summary>
+public readonly record struct GraphAnimationSample(Guid ClipId,int FrameNumber,int FrameCount,int SequenceNumber,
+    int SequenceLength,int ProgressPercent,bool Paused,bool Finished)
+{
+    /// <summary>Read a bounded integer field; malformed snapshots or unknown fields are unavailable.</summary>
+    public bool TryReadInt(string? source,out int value)
+    {
+        value=0;
+        if(ClipId==Guid.Empty || FrameNumber<1 || FrameNumber>FrameCount || SequenceNumber<1 ||
+            SequenceNumber>SequenceLength || ProgressPercent<0 || ProgressPercent>100 ||
+            Finished!=(ProgressPercent==100) || !GraphNodeTypes.IsAnimationReadSource(source))
+            return false;
+        value=source switch
+        {
+            "frame"=>FrameNumber,"frame_count"=>FrameCount,"sequence"=>SequenceNumber,
+            "sequence_length"=>SequenceLength,"progress_percent"=>ProgressPercent,
+            "paused"=>Paused?1:0,"finished"=>Finished?1:0,_=>0
+        };
+        return true;
+    }
+}
+
+/// <summary>Optional extension for live cursor samples; existing identity-only providers remain compatible.</summary>
+public interface IGraphAnimationStateReader : IGraphAnimationReader
+{
+    bool TryReadAnimationState(Guid entity,out GraphAnimationSample sample);
+}
+
 /// <summary>Immutable host counters captured at the start of one event, before deferred game commands.</summary>
 public readonly record struct GraphGameSnapshot(int Health, int Collected, int Goal, int SpeedPercent = 100, bool PlayerMoving = false)
 {
@@ -589,6 +617,15 @@ public sealed class GraphInstance
                             !pose.TryReadInt(instruction.Message,out int poseValue))
                             throw new GraphDiagnosticException("GRAPH_TRANSFORM",_graph.GraphId,instruction.Node,"Live 2D transform field unavailable or out of Int32 range.");
                         values[instruction.Slot]=poseValue;
+                        break;
+                    }
+                    case Op.ReadAnimationState:
+                    {
+                        if(game?.AnimationReader is not IGraphAnimationStateReader reader ||
+                            !reader.TryReadAnimationState(instruction.Target,out var sample) ||
+                            !sample.TryReadInt(instruction.Message,out int value))
+                            throw new GraphDiagnosticException("GRAPH_ANIMATION",_graph.GraphId,instruction.Node,"Live animation state unavailable or invalid.");
+                        values[instruction.Slot]=value;
                         break;
                     }
                     case Op.ReadGameInt:
