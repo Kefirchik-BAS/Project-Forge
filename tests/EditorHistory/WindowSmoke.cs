@@ -6902,6 +6902,80 @@ public partial class MainWindow
         if(!rejected||Directory.GetFiles(folder).Length!=3)throw new Exception("Generated sample invalid stem accepted");
     }
 
+    /// <summary>Paused runtime snapshot compares UUID-matched 2D poses, with Float32 equality and explicit unavailable objects.</summary>
+    private async Task VerifyRuntimePoseComparisonAsync(DirectoryInfo root)
+    {
+        ForgeSceneEntity Entity(string name,ForgeTransform2D pose,bool enabled=true)=>ForgeSceneTransform2D.Write(
+            new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name,Enabled=enabled},pose);
+        var moved=Entity("Движение",new(0,0,0,1,1));
+        var still=Entity("Статичный",new(.1,.2,0,1,1));
+        var disabled=Entity("Отключённый",ForgeTransform2D.Default,false);
+        var missing=Entity("Пропал",ForgeTransform2D.Default);
+        var invalid=Entity("Вне границ",ForgeTransform2D.Default);
+        var baseline=RuntimePoseComparison.Baseline([moved,still,disabled,missing,invalid]);
+        var rows=RuntimePoseComparison.Compare(baseline,[
+            new(moved.Id,new(8,4,0,1,2),null,moved.Name),
+            new(still.Id,new((float).1,(float).2,0,1,1),null,still.Name),
+            new(invalid.Id,new(10001,0,0,1,1),null,invalid.Name)]);
+        if(!rows.Select(r=>r.Status).SequenceEqual(new[]{RuntimePoseStatus.Changed,RuntimePoseStatus.Unchanged,RuntimePoseStatus.Disabled,
+            RuntimePoseStatus.Missing,RuntimePoseStatus.OutOfBounds})||rows[2].Live.HasValue||rows[3].Live.HasValue||
+            rows[0].Source.Pose!=ForgeTransform2D.Default)
+            throw new Exception("Runtime pose comparison classification");
+        string directory=Directory.CreateDirectory(Path.Combine(root.FullName,"RuntimePoseCompare")).FullName;
+        var scene=new ForgeSceneManifest{SceneId=Guid.NewGuid(),Name="Compare",Entities=[moved,still,disabled]};
+        using var runtime=EngineRuntimeService.StartScene(directory,scene.Entities,moved,180,SceneMovementKeys.Default);
+        var preview=new RuntimePreviewWindow(directory,runtime,SceneCamera.Default);
+        preview.EnablePoseComparison(scene);preview.Show();
+        try
+        {
+            await Task.Delay(150);
+            var button=preview.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="RuntimePoseComparison");
+            if(button.IsEnabled||!button.IsVisible)throw new Exception("Runtime pose comparison available while running");
+            runtime.SetPaused(true);runtime.SetPreviewFocus(true);runtime.SetMovementKey(3,true);runtime.Step();runtime.SetMovementKey(3,false);
+            preview.SetPlaybackState(true);preview.Render(runtime.CaptureSnapshot());
+            if(!button.IsEnabled)throw new Exception("Runtime pose comparison unavailable while paused");
+            var snapshot=runtime.CaptureSnapshot();
+            if(RuntimePoseComparison.Compare(RuntimePoseComparison.Baseline(scene.Entities),snapshot)[0].Status!=RuntimePoseStatus.Changed)
+                throw new Exception("Runtime movement did not produce a live difference");
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+            var dialog=preview.OwnedWindows.OfType<RuntimePoseComparisonWindow>().Single(w=>w.IsVisible);
+            try
+            {
+                T Find<T>(string name) where T:Control=>dialog.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+                var list=Find<ListBox>("RuntimePoseRows");
+                if(list.Items.Count!=1||!list.Items[0]!.ToString()!.Contains(moved.Name))
+                    throw new Exception("Runtime changed filter");
+                Find<CheckBox>("RuntimePoseOnlyChanged").IsChecked=false;
+                await Task.Delay(60);
+                if(list.Items.Count!=3)throw new Exception("Runtime all authored objects filter");
+                Find<TextBox>("RuntimePoseSearch").Text=disabled.Id.ToString("D");
+                await Task.Delay(60);
+                if(list.Items.Count!=1||!list.Items[0]!.ToString()!.Contains(disabled.Name)||
+                    !Find<TextBlock>("RuntimePoseStatus").Text!.Contains(EditorLocalization.Get("RuntimePoseDisabled")))
+                    throw new Exception("Runtime comparison UUID search: "+list.Items.Count+" / "+Find<TextBlock>("RuntimePoseStatus").Text);
+                Find<TextBox>("RuntimePoseSearch").Text="";Find<CheckBox>("RuntimePoseOnlyChanged").IsChecked=true;
+                await Task.Delay(60);
+                CaptureTestWindow(dialog,"runtime-pose-comparison");
+                Find<Button>("RuntimePoseClose").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            }
+            finally{if(dialog.IsVisible)dialog.Close();}
+            if(!runtime.CaptureSnapshot().SequenceEqual(snapshot)||ForgeSceneTransform2D.Read(scene.Entities[0])!=ForgeTransform2D.Default)
+                throw new Exception("Read-only comparison altered runtime or authoring");
+        }
+        finally{preview.Close();runtime.Dispose();}
+        using var standaloneRuntime=EngineRuntimeService.StartScene(directory,scene.Entities,moved,180,SceneMovementKeys.Default);
+        var noBaseline=new RuntimePreviewWindow(directory,standaloneRuntime,SceneCamera.Default);
+        noBaseline.Show();
+        try
+        {
+            await Task.Delay(100);noBaseline.SetPlaybackState(true);
+            if(noBaseline.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="RuntimePoseComparison").IsVisible)
+                throw new Exception("Pose comparison leaked into unconfigured preview");
+        }
+        finally{noBaseline.Close();}
+    }
+
     /// <summary>Exercises the actual HUD editor dialog and persisted HUD data without publishing source changes.</summary>
     private async Task VerifyHudEditorAsync(DirectoryInfo root)
     {
@@ -7347,6 +7421,7 @@ public partial class MainWindow
         await VerifyHudEditorAsync(root);
         await VerifyHudNineSliceAsync(root);
         await VerifyHudFrameExampleAsync(root);
+        await VerifyRuntimePoseComparisonAsync(root);
         await VerifyGraphEditorAsync(root);
         await VerifyGraphNodeNotesAsync(root);
         await VerifyGraphFunctionsAsync(root);
