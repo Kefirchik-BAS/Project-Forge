@@ -2828,6 +2828,66 @@ public partial class MainWindow
         finally{if(timeline?.IsVisible==true)timeline.Close();StopRuntime();}
     }
 
+    /// <summary>F5 script timeline shares actual callback diagnostics with F10, and does not backfill earlier faults.</summary>
+    private async Task VerifyScriptTimelineAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateAsync(root.FullName,"Script timeline");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        var actor=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Script actor"},ForgeTransform2D.Default);
+        scene=scene with{Entities=[actor]};await _projectService.SaveSceneAsync(project,scene);
+        byte[] saved=File.ReadAllBytes(scene.SceneFilePath);
+        await ShowProjectAsync(project);StartRuntimeLevel(scene,[scene],null,null);
+        var runtime=_runtimeService??throw new Exception("F5 missing");
+        var preview=_runtimePreview??throw new Exception("F5 preview missing");
+        OnPauseRuntimeClick(null,new RoutedEventArgs());
+        RuntimeTriggerTimelineWindow? timeline=null;
+        try
+        {
+            var healthy=new NativeBehaviourProbe();runtime.AttachTrustedBehaviour(actor.Id,healthy);
+            runtime.AttachTrustedBehaviour(actor.Id,new DebugFaultProbe());
+            OnStepRuntimeClick(null,new RoutedEventArgs()); // F10 retains this error before timeline opening.
+            var button=preview.GetVisualDescendants().OfType<Button>().Single(x=>x.Name=="TriggerTimeline");
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(60);
+            timeline=preview.OwnedWindows.OfType<RuntimeTriggerTimelineWindow>().Single(w=>w.IsVisible);
+            T Find<T>(string name) where T:Control=>timeline.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+            var rows=Find<ListBox>("TriggerTimelineRows");var kind=Find<ComboBox>("TriggerTimelineKind");
+            var detail=Find<TextBlock>("TriggerTimelineDetail");var search=Find<TextBox>("TriggerTimelineSearch");
+            if(rows.Items.Count!=0)throw new Exception("Old script diagnostic was backfilled");
+            Guid binding=runtime.AttachTrustedBehaviour(actor.Id,new DebugFaultProbe());
+            OnStepRuntimeClick(null,new RoutedEventArgs());
+            if(rows.Items.Count!=1||runtime.DrainBehaviourDiagnostics().Length!=0||healthy.Fixed!=2)
+                throw new Exception("Script error missing, duplicate drain or healthy lifecycle interrupted");
+            kind.SelectedIndex=1;await Task.Delay(60);if(rows.Items.Count!=0)throw new Exception("Script appeared in trigger filter");
+            kind.SelectedIndex=3;await Task.Delay(60);if(rows.Items.Count!=1)throw new Exception("Script filter lost error");
+            search.Text=binding.ToString("D");await Task.Delay(60);if(rows.Items.Count!=1)throw new Exception("Script binding UUID search");
+            rows.SelectedIndex=0;await Task.Delay(60);
+            string text=detail.Text??"";
+            if(!text.Contains(binding.ToString("D"))||!text.Contains(actor.Id.ToString("D"))||
+                !text.Contains(nameof(DebugFaultProbe))||!text.Contains("OnFixedUpdate")||!text.Contains("test-only callback fault")||
+                text.Contains(" at ProjectForge."))
+                throw new Exception("Compact script metadata or stack isolation");
+            string prefix=EditorLocalization.Format("TriggerTimelineScriptCorrelation","");var correlationLine=text.Split(Environment.NewLine).Single(line=>line.StartsWith(prefix,StringComparison.Ordinal));
+            if(!Guid.TryParse(correlationLine[prefix.Length..],out var correlation))throw new Exception("Script correlation absent");
+            preview.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.F10});
+            if(preview.ScriptInspection?.Contains(correlation.ToString("D"))!=true||
+                preview.ScriptInspection?.Contains(EditorLocalization.Get("ScriptDebugRunning"))!=true)
+                throw new Exception("F10 lost shared diagnostic/healthy binding");
+            search.Text="";await Task.Delay(60);CaptureTestWindow(timeline,"runtime-script-timeline");
+            Find<Button>("TriggerTimelineClear").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(rows.Items.Count!=0||preview.ScriptInspection?.Contains(correlation.ToString("D"))!=true)
+                throw new Exception("Timeline clear modified F10 history");
+            OnStepRuntimeClick(null,new RoutedEventArgs());
+            if(rows.Items.Count!=0||healthy.Fixed!=3)throw new Exception("Quarantined script retriggered or healthy script blocked");
+            timeline.Close();
+            runtime.AttachTrustedBehaviour(actor.Id,new DebugFaultProbe());OnStepRuntimeClick(null,new RoutedEventArgs());
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(60);
+            timeline=preview.OwnedWindows.OfType<RuntimeTriggerTimelineWindow>().Single(w=>w.IsVisible);
+            if(Find<ListBox>("TriggerTimelineRows").Items.Count!=0||!saved.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)))
+                throw new Exception("Closed timeline buffered script faults or scene modified");
+        }
+        finally{if(timeline?.IsVisible==true)timeline.Close();StopRuntime();}
+    }
+
     /// <summary>Portal repair has an explicit, stale-safe preview and changes only the diagnosed target in one undo step.</summary>
     private async Task VerifyInspectionPortalRepairAsync(DirectoryInfo root)
     {
@@ -9118,6 +9178,7 @@ public partial class MainWindow
         await VerifyInspectionPortalRepairAsync(root);
         await VerifyTriggerTimelineAsync(root);
         await VerifyGraphTimelineAsync(root);
+        await VerifyScriptTimelineAsync(root);
         await VerifyLocalAiAsync(root);
         await VerifyPlayerSpeedGraphAsync(root);
         await VerifyImpulseGraphAsync(root);

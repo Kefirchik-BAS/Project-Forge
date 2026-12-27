@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using ProjectForge.ManagedRuntime;
 
 namespace ProjectForge.Editor;
 
@@ -21,6 +22,9 @@ internal sealed partial class RuntimePreviewWindow
     {
         if (_gameMode || !_triggerTimelineButton.IsVisible || _triggerNames is null) return;
         if (_triggerTimeline is { } existing) { existing.Activate(); return; }
+        // The F10 observer owns the diagnostic drain. Flush any already-pending errors before
+        // opening the timeline so past callbacks are not presented as newly observed events.
+        RefreshScriptDebugger(force: true);
         var window = new RuntimeTriggerTimelineWindow(_triggerNames);
         _triggerTimeline = window;
         _runtimeService.SetGraphTimelineEnabled(true);
@@ -40,6 +44,14 @@ internal sealed partial class RuntimePreviewWindow
         var (graphs, graphDropped) = _runtimeService.DrainGraphTimeline();
         if (events.Length != 0 || dropped != 0 || graphs.Length != 0 || graphDropped != 0)
             window.Record(events, dropped, endTick, steps, graphs, graphDropped, refreshImmediately: _paused || _runtimeService.GameEnded);
+    }
+
+    /// <summary>Share the existing F10 diagnostic observation, not a second drain or a reconstructed error history.</summary>
+    private void RecordScriptTimeline(BehaviourDiagnostic[] diagnostics)
+    {
+        if (!_gameMode && _triggerTimeline is { } window && diagnostics.Length != 0)
+            window.RecordScripts(diagnostics, _runtimeService.CompletedFixedTicks,
+                refreshImmediately: _paused || _runtimeService.GameEnded);
     }
 
     /// <summary>Discard recorded events when the preview World closes.</summary>

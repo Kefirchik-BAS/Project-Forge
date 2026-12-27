@@ -52,7 +52,9 @@ internal sealed partial class RuntimePreviewWindow
         long revision = _runtimeService.BehaviourRevision;
         if (_drainedScriptRevision != revision || force)
         {
-            foreach (var diagnostic in _runtimeService.DrainBehaviourDiagnostics())
+            var diagnostics = _runtimeService.DrainBehaviourDiagnostics();
+            RecordScriptTimeline(diagnostics);
+            foreach (var diagnostic in diagnostics)
             {
                 if (_scriptErrors.Count == ScriptHistoryLimit) _scriptErrors.Dequeue();
                 _scriptErrors.Enqueue(diagnostic);
