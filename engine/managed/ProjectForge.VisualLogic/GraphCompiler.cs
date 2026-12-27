@@ -289,6 +289,10 @@ public static class GraphNodeTypes
         return (int)parsed >= 0;
     }
     public const string SetHudVisible = "forge.ui.set_visible";
+    public const string SetHudText = "forge.ui.set_text";
+    /// <summary>A bounded, nonblank plain HUD caption; line breaks and tabs are allowed.</summary>
+    public static bool ValidHudText(string? text) => text is { Length: > 0 and <= 300 } &&
+        !string.IsNullOrWhiteSpace(text) && text.All(ch => !char.IsControl(ch) || ch is '\r' or '\n' or '\t');
     public const string PlayAudio = "forge.audio.play";
     public const string PlayMaterialAudio = "forge.audio.play_material";
     public const string StopAudio = "forge.audio.stop";
@@ -327,7 +331,7 @@ public static class GraphNodeTypes
         return type switch
         {
             Start or TriggerEnter or TriggerExit or ContactEnter or ContactExit or ContactEnter3D or ContactExit3D or SensorEnter3D or SensorExit3D or SensorEnter or SensorExit or Timer or KeyDown or KeyUp or UiClick or MovementStart or MovementStop or AnimationCompleted or AnimationMarker or FunctionEntry => [Output("out")],
-            CallFunction or ReadTileRouteLength2D or Message or MessageInt or ClearMessage or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or PlayerSpeed or ApplyImpulse2D or SetVelocity2D or SetAngularVelocity2D or ApplyAngularImpulse2D or BreakJoint2D or CreateJoint2D or Win or Lose or ChangeScene or SetVisible or SetOpacity or SetMirror or SetTint or SetColor3D or SetVisible3D or SetVelocity3D or SetAngularVelocity3D or ApplyImpulse3D or ApplyAngularImpulse3D or ParticleBurst or SetLightIntensity or SetLightCone or SetLightRadius or SetLightColor or SetLightTint or SetAmbientLight or SetPosition2D or SetRotation2D or Translate2D or Rotate2D or SetScale2D or ReadTransform2D or ReadPosition3D or ReadPose3D or SetPosition3D or Translate3D or SetScale3D or SetRotation3D or Rotate3D or ReadLinearSpeed3D or ReadAngularSpeed3D or ReadSphereCount3D or ControlAnimation or SelectAnimation or ReadAnimationState or SetHudVisible or StoreSessionInt or LoadSessionInt or ReadGameInt or PlayAudio or PlayMaterialAudio or StopAudio or SetAudioVolume or FollowCamera or ZoomCamera or ResetCamera => [Input(), Output("out")],
+            CallFunction or ReadTileRouteLength2D or Message or MessageInt or ClearMessage or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or PlayerSpeed or ApplyImpulse2D or SetVelocity2D or SetAngularVelocity2D or ApplyAngularImpulse2D or BreakJoint2D or CreateJoint2D or Win or Lose or ChangeScene or SetVisible or SetOpacity or SetMirror or SetTint or SetColor3D or SetVisible3D or SetVelocity3D or SetAngularVelocity3D or ApplyImpulse3D or ApplyAngularImpulse3D or ParticleBurst or SetLightIntensity or SetLightCone or SetLightRadius or SetLightColor or SetLightTint or SetAmbientLight or SetPosition2D or SetRotation2D or Translate2D or Rotate2D or SetScale2D or ReadTransform2D or ReadPosition3D or ReadPose3D or SetPosition3D or Translate3D or SetScale3D or SetRotation3D or Rotate3D or ReadLinearSpeed3D or ReadAngularSpeed3D or ReadSphereCount3D or ControlAnimation or SelectAnimation or ReadAnimationState or SetHudVisible or SetHudText or StoreSessionInt or LoadSessionInt or ReadGameInt or PlayAudio or PlayMaterialAudio or StopAudio or SetAudioVolume or FollowCamera or ZoomCamera or ResetCamera => [Input(), Output("out")],
             BranchAnimationClip or BranchIntGe or BranchIntGt or BranchIntLe or BranchIntLt or BranchIntEq or BranchIntNe or BranchRay2D or BranchTileRoute2D or BranchRay3D or BranchLastContact3D or BranchPersistentContact3D or BranchSensorContact3D or BranchGround3D or BranchSphere3D or BranchArea2D or BranchJointLength2D or BranchBodySpeed2D or BranchLinearSpeed3D or BranchAngularSpeed3D => [Input(), Output("true"), Output("false")],
             End or ReturnFunction => [Input()],
             _ => throw new ArgumentOutOfRangeException(nameof(type))
@@ -335,7 +339,7 @@ public static class GraphNodeTypes
     }
 }
 
-internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible, StoreSessionInt, LoadSessionInt, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ReadGameInt, ControlAnimation, SelectAnimation, BranchAnimationClip, ReadAnimationState, PlayerSpeed, ApplyImpulse2D, SetOpacity, SetLightIntensity, SetAmbientLight, BranchRay, BranchTileRoute, ReadTileRouteLength, BranchRay3D, BranchArea, BranchJointLength, BreakJoint, CreateJoint, SetVelocity2D, BranchBodySpeed, SetAngularVelocity2D, ApplyAngularImpulse2D, SetPosition2D, SetRotation2D, Translate2D, Rotate2D, SetScale2D, ReadTransform2D, SetMirror, ParticleBurst, SetTint, SetColor3D, SetVisible3D, SetVelocity3D, SetAngularVelocity3D, ApplyImpulse3D, ApplyAngularImpulse3D, BranchLinearSpeed3D, BranchAngularSpeed3D, ReadLinearSpeed3D, ReadAngularSpeed3D, BranchSphere3D, ReadSphereCount3D, BranchLastContact3D, BranchPersistentContact3D, BranchSensorContact3D, BranchGround3D, ReadPosition3D, ReadPose3D, SetPosition3D, Translate3D, SetScale3D, SetRotation3D, Rotate3D, SetLightCone, SetLightRadius, SetLightColor, SetLightTint, PlayMaterialAudio, CallFunction, ReturnFunction }
+internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible, StoreSessionInt, LoadSessionInt, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ReadGameInt, ControlAnimation, SelectAnimation, BranchAnimationClip, ReadAnimationState, PlayerSpeed, ApplyImpulse2D, SetOpacity, SetLightIntensity, SetAmbientLight, BranchRay, BranchTileRoute, ReadTileRouteLength, BranchRay3D, BranchArea, BranchJointLength, BreakJoint, CreateJoint, SetVelocity2D, BranchBodySpeed, SetAngularVelocity2D, ApplyAngularImpulse2D, SetPosition2D, SetRotation2D, Translate2D, Rotate2D, SetScale2D, ReadTransform2D, SetMirror, ParticleBurst, SetTint, SetColor3D, SetVisible3D, SetVelocity3D, SetAngularVelocity3D, ApplyImpulse3D, ApplyAngularImpulse3D, BranchLinearSpeed3D, BranchAngularSpeed3D, ReadLinearSpeed3D, ReadAngularSpeed3D, BranchSphere3D, ReadSphereCount3D, BranchLastContact3D, BranchPersistentContact3D, BranchSensorContact3D, BranchGround3D, ReadPosition3D, ReadPose3D, SetPosition3D, Translate3D, SetScale3D, SetRotation3D, Rotate3D, SetLightCone, SetLightRadius, SetLightColor, SetLightTint, PlayMaterialAudio, CallFunction, ReturnFunction, SetHudText }
 internal readonly record struct Instruction(Guid Node, Op Code, int Next, int FalseNext, int Slot, int Value, string? Message, Guid Target = default, int OperandSlot = -1, bool LoopAudio = false, Guid SecondaryTarget = default, int SecondaryValue = 0, bool IncludeRaySensors = false, int AreaHalfWidth = 0, int AreaHalfHeight = 0, GraphJointCreation? JointCreation = null, int SecondaryOperandSlot = -1, int TertiaryValue = 0, int TertiaryOperandSlot = -1, FunctionCallBindings? FunctionBindings = null);
 internal readonly record struct TimerEntry(Guid Node, int Instruction, int IntervalTicks, bool Repeat);
 
@@ -446,7 +450,7 @@ public static class GraphCompiler
     private const int MaxEvents = 64;
 
     /// <summary>Compiles the supported v1 subset. Optional trigger identities are validated against the owning scene.</summary>
-    public static CompiledGraph Compile(GraphDocument graph, IReadOnlySet<Guid>? sceneTriggers = null, IReadOnlySet<Guid>? sceneTargets = null, IReadOnlySet<Guid>? sceneEntities = null, IReadOnlySet<Guid>? sceneButtons = null, IReadOnlySet<Guid>? hudElements = null, IReadOnlySet<Guid>? sceneAnimations = null, IReadOnlyDictionary<Guid, IReadOnlySet<Guid>>? animationClips = null, IReadOnlySet<Guid>? dynamicBodies = null, IReadOnlySet<Guid>? solidBodies = null, IReadOnlySet<Guid>? angularBodies = null, IReadOnlySet<Guid>? transformTargets = null, IReadOnlySet<Guid>? sceneLights = null, IReadOnlySet<Guid>? sceneEmitters = null, IReadOnlySet<Guid>? sceneObjects3D = null, IReadOnlySet<Guid>? dynamicBodies3D = null, IReadOnlySet<Guid>? physicalBodies3D = null, IReadOnlySet<Guid>? positionTargets3D = null, IReadOnlyDictionary<Guid, IReadOnlySet<Guid>>? animationMarkers = null)
+    public static CompiledGraph Compile(GraphDocument graph, IReadOnlySet<Guid>? sceneTriggers = null, IReadOnlySet<Guid>? sceneTargets = null, IReadOnlySet<Guid>? sceneEntities = null, IReadOnlySet<Guid>? sceneButtons = null, IReadOnlySet<Guid>? hudElements = null, IReadOnlySet<Guid>? sceneAnimations = null, IReadOnlyDictionary<Guid, IReadOnlySet<Guid>>? animationClips = null, IReadOnlySet<Guid>? dynamicBodies = null, IReadOnlySet<Guid>? solidBodies = null, IReadOnlySet<Guid>? angularBodies = null, IReadOnlySet<Guid>? transformTargets = null, IReadOnlySet<Guid>? sceneLights = null, IReadOnlySet<Guid>? sceneEmitters = null, IReadOnlySet<Guid>? sceneObjects3D = null, IReadOnlySet<Guid>? dynamicBodies3D = null, IReadOnlySet<Guid>? physicalBodies3D = null, IReadOnlySet<Guid>? positionTargets3D = null, IReadOnlyDictionary<Guid, IReadOnlySet<Guid>>? animationMarkers = null, IReadOnlySet<Guid>? hudTexts = null)
     {
         GraphDiagnosticException Error(string code, Guid? node, string detail) => new(code, graph.GraphId, node, detail);
         if (graph.Format != "forge-graph" || graph.SchemaVersion != 1 || graph.GraphId == Guid.Empty ||
@@ -640,6 +644,7 @@ public static class GraphCompiler
                 GraphNodeTypes.ReadAnimationState => Op.ReadAnimationState,
                 GraphNodeTypes.BranchAnimationClip => Op.BranchAnimationClip,
                 GraphNodeTypes.SetHudVisible => Op.SetHudVisible,
+                GraphNodeTypes.SetHudText => Op.SetHudText,
                 GraphNodeTypes.PlayAudio => Op.PlayAudio,
                 GraphNodeTypes.PlayMaterialAudio => Op.PlayMaterialAudio,
                 GraphNodeTypes.StopAudio => Op.StopAudio,
@@ -945,6 +950,18 @@ public static class GraphCompiler
                 if (flag.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
                     throw Error("GRAPH_TYPE", node.Id, "HUD visibility must be Boolean.");
                 value = flag.GetBoolean() ? 1 : 0;
+            }
+            else if (op == Op.SetHudText)
+            {
+                Exact(node, "element_id", "text");
+                target = Identity(node, "element_id");
+                if ((hudElements is not null && !hudElements.Contains(target)) ||
+                    (hudTexts is not null && !hudTexts.Contains(target)))
+                    throw Error("GRAPH_REFERENCE", node.Id, "HUD text target must be an unbound text element in this scene.");
+                var text = node.Properties["text"];
+                if (text.ValueKind != JsonValueKind.String || !GraphNodeTypes.ValidHudText(text.GetString()))
+                    throw Error("GRAPH_TYPE", node.Id, "HUD caption must be nonblank text of up to 300 characters.");
+                message = text.GetString();
             }
             else if (op == Op.FollowCamera)
             {

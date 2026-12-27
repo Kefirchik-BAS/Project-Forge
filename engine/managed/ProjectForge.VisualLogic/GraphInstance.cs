@@ -1,13 +1,13 @@
 namespace ProjectForge.VisualLogic;
 
 /// <summary>Only these bounded game commands can leave the graph runtime.</summary>
-public enum GraphGameCommandKind { ChangeHealth, Win, Lose, ChangeScene, SetVisible, SetHudVisible, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ControlAnimation, SelectAnimation, PlayerSpeed, ApplyImpulse2D, SetOpacity, BreakJoint2D, CreateJoint2D, SetVelocity2D, SetAngularVelocity2D, ApplyAngularImpulse2D, SetPosition2D, SetRotation2D, Translate2D, Rotate2D, SetScale2D, SetLightIntensity, SetAmbientLight, SetMirror, ParticleBurst, SetTint, SetColor3D, SetVisible3D, SetVelocity3D, SetAngularVelocity3D, ApplyImpulse3D, ApplyAngularImpulse3D, SetPosition3D, Translate3D, SetScale3D, SetRotation3D, Rotate3D, SetLightCone, SetLightRadius, SetLightColor, SetLightTint, PlayMaterialAudio }
+public enum GraphGameCommandKind { ChangeHealth, Win, Lose, ChangeScene, SetVisible, SetHudVisible, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ControlAnimation, SelectAnimation, PlayerSpeed, ApplyImpulse2D, SetOpacity, BreakJoint2D, CreateJoint2D, SetVelocity2D, SetAngularVelocity2D, ApplyAngularImpulse2D, SetPosition2D, SetRotation2D, Translate2D, Rotate2D, SetScale2D, SetLightIntensity, SetAmbientLight, SetMirror, ParticleBurst, SetTint, SetColor3D, SetVisible3D, SetVelocity3D, SetAngularVelocity3D, ApplyImpulse3D, ApplyAngularImpulse3D, SetPosition3D, Translate3D, SetScale3D, SetRotation3D, Rotate3D, SetLightCone, SetLightRadius, SetLightColor, SetLightTint, PlayMaterialAudio, SetHudText }
 
 /// <summary>Allowlisted sprite playback actions, independent of entity pose, visibility and game pause.</summary>
 public enum GraphAnimationAction { Pause = 0, Resume = 1, Restart = 2 }
 
 /// <summary>Typed command produced by a successful graph event, not an arbitrary engine procedure.</summary>
-public readonly record struct GraphGameCommand(GraphGameCommandKind Kind, int Value = 0, Guid? SceneId = null, Guid? EntityId = null, bool Visible = true, Guid? HudElementId = null, string? AudioAsset = null, bool LoopAudio = false, Guid? AnimationClipId = null, int SecondaryValue = 0, GraphJointCreation? Joint = null, int TertiaryValue = 0);
+public readonly record struct GraphGameCommand(GraphGameCommandKind Kind, int Value = 0, Guid? SceneId = null, Guid? EntityId = null, bool Visible = true, Guid? HudElementId = null, string? AudioAsset = null, bool LoopAudio = false, Guid? AnimationClipId = null, int SecondaryValue = 0, GraphJointCreation? Joint = null, int TertiaryValue = 0, string? HudText = null);
 
 /// <summary>Center-to-center creation descriptor. Frequency is tenths of Hz, damping is a percentage.</summary>
 public readonly record struct GraphJointCreation(Guid Owner, Guid Target, int Length, bool Spring,
@@ -657,6 +657,7 @@ public sealed class GraphInstance
                     case Op.SetAudioVolume: commands.Add(new(GraphGameCommandKind.SetAudioVolume, instruction.Value, AudioAsset: instruction.Message)); break;
                     case Op.StopAudio: commands.Add(new(GraphGameCommandKind.StopAudio, AudioAsset: instruction.Message)); break;
                     case Op.SetHudVisible: commands.Add(new(GraphGameCommandKind.SetHudVisible, Visible: instruction.Value != 0, HudElementId: instruction.Target)); break;
+                    case Op.SetHudText: commands.Add(new(GraphGameCommandKind.SetHudText, HudElementId: instruction.Target, HudText: instruction.Message)); break;
                     case Op.StoreSessionInt:
                     {
                         var sessionValues = session!;

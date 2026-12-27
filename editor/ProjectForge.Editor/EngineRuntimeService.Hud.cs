@@ -18,6 +18,15 @@ internal sealed partial class EngineRuntimeService
             _hiddenHud.Add(id);
     }
 
+    /// <summary>Replace only the live caption of an unbound text element, leaving authoring and bindings untouched.</summary>
+    private void SetHudText(Guid id, string caption)
+    {
+        if (!ProjectForge.VisualLogic.GraphNodeTypes.ValidHudText(caption) ||
+            Hud.Texts.FirstOrDefault(item => item.Id == id && item.Binding is null) is not { } target ||
+            target.Text == caption) return;
+        Hud = Hud with { Texts = Hud.Texts.Select(item => item.Id == id ? item with { Text = caption } : item).ToArray() };
+    }
+
     /// <summary>Samples an authored read-only value; a stopped graph retains its last committed variables.</summary>
     internal int? ReadHudValue(HudBinding binding) => binding.Source switch
     {
