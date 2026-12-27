@@ -1924,6 +1924,89 @@ public partial class MainWindow
         }finally{File.WriteAllBytes(graphFile,source);}
     }
 
+    /// <summary>Saved graph ownership uses stable live/archive scene UUIDs; malformed sources and partial ownership are diagnostic only.</summary>
+    private async Task VerifyGraphDependencySearchAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateAsync(root.FullName,"Graph dependency search");
+        var main=await _projectService.LoadMainSceneAsync(project);
+        var archived=await _projectService.CreateSceneAsync(project,"Сцена в архиве");
+        var optional=await _projectService.CreateSceneAsync(project,"Граф не обязателен");
+        var liveGraph=MessageGraph("Граф главной");
+        var archivedGraph=MessageGraph("Архивный граф");
+        await ProjectService.SaveSceneGraphAsync(project,main,liveGraph,null);
+        await ProjectService.SaveSceneGraphAsync(project,archived,archivedGraph,null);
+        await _projectService.ArchiveSceneAsync(project,main,archived.SceneId);
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        string PathFor(Guid id)=>Path.Combine(directory,ProjectService.SceneGraphRelative(id));
+        Guid orphan=Guid.NewGuid();
+        // Source parsing is intentionally not compilation: even an unsupported node is a discoverable graph file.
+        var orphanGraph=MessageGraph("Неизвестный владелец") with{Nodes=[new GraphNode{Id=Guid.NewGuid(),NodeTypeId="future.node",
+            NodeVersion=1,Position=new(){X=0,Y=0},Properties=new()}]};
+        File.WriteAllBytes(PathFor(orphan),GraphJson.Serialize(orphanGraph));
+        var active=main with{Name="Несохранённое имя"};
+        var initial=await _projectService.InspectDependenciesAsync(project,active);
+        var rows=initial.Rows.Where(row=>row.Kind==DependencyResourceKind.Graph).ToArray();
+        AssetAuditEntry FindGuid(DependencyResourceRow[] input,Guid id)=>input.Single(row=>row.Entry.AssetPath.StartsWith(ProjectService.SceneGraphRelative(id),StringComparison.Ordinal)).Entry;
+        if(initial.Issues.Length!=0||rows.Length!=3||FindGuid(rows,main.SceneId).Status!=AssetAuditStatus.Used||
+            !FindGuid(rows,main.SceneId).References.Single().Contains(active.Name)||
+            FindGuid(rows,archived.SceneId).Status!=AssetAuditStatus.Used||
+            !FindGuid(rows,archived.SceneId).References.Single().Contains("Scenes/Archive/")||
+            FindGuid(rows,orphan).Status!=AssetAuditStatus.NoKnownReferences||
+            rows.Any(row=>row.Entry.AssetPath.Contains(optional.SceneId.ToString("N")))||
+            ProjectDependencySearch.Filter(rows,DependencyResourceKind.Graph,null,archivedGraph.GraphId.ToString("D")).Length!=1)
+            throw new Exception("Graph ownership classification, unsaved live name, optional absence or source parsing");
+        var before=Directory.GetFiles(directory,"*",SearchOption.AllDirectories).ToDictionary(path=>path,File.ReadAllBytes);
+        var dialog=new DependencySearchWindow(initial);dialog.Show(this);
+        try
+        {
+            await Task.Delay(60);
+            T Find<T>(string name) where T:Control=>dialog.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+            Find<ComboBox>("DependencyKind").SelectedIndex=5;
+            Find<TextBox>("DependencySearchText").Text=archivedGraph.GraphId.ToString("D");await Task.Delay(60);
+            if(Find<ListBox>("DependencyRows").Items.Count!=1||Find<TextBox>("DependencyDetail").Text?.Contains(archived.Name)!=true||
+                !Find<TextBox>("DependencyDetail").Text!.Contains(EditorLocalization.Get("DependencyGraphArchivedOwner")))
+                throw new Exception("Graph dependency search window omitted archive ownership");
+            CaptureTestWindow(dialog,"graph-dependency-search");
+        }finally{dialog.Close();}
+        if(before.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key))))throw new Exception("Graph report changed project files");
+        Guid malformed=Guid.NewGuid(),duplicate=Guid.NewGuid(),redirect=Guid.NewGuid();
+        File.WriteAllText(PathFor(malformed),"{broken");
+        File.WriteAllBytes(PathFor(duplicate),GraphJson.Serialize(liveGraph));
+        string invalidName=Path.Combine(directory,"Scripts/Logic/not-canonical.forgeGraph");
+        File.WriteAllText(invalidName,"not read");
+        Directory.CreateDirectory(PathFor(redirect));
+        Guid caseVariant=Guid.NewGuid(), symlink=Guid.NewGuid();
+        if(!OperatingSystem.IsWindows())
+        {
+            File.CreateSymbolicLink(PathFor(symlink),PathFor(main.SceneId));
+            File.WriteAllBytes(PathFor(caseVariant),GraphJson.Serialize(MessageGraph("lower")));
+            File.WriteAllBytes(PathFor(caseVariant).Replace(".forgeGraph",".FORGEGRAPH"),GraphJson.Serialize(MessageGraph("upper")));
+        }
+        var damaged=await _projectService.InspectDependenciesAsync(project,active);
+        rows=damaged.Rows.Where(row=>row.Kind==DependencyResourceKind.Graph).ToArray();
+        if(!damaged.Issues.Any(issue=>issue.Kind==DependencyResourceKind.Graph)||
+            FindGuid(rows,malformed).Status!=AssetAuditStatus.MissingOrUnsafe||
+            FindGuid(rows,redirect).Status!=AssetAuditStatus.MissingOrUnsafe||
+            FindGuid(rows,duplicate).Status!=AssetAuditStatus.MissingOrUnsafe||FindGuid(rows,main.SceneId).Status!=AssetAuditStatus.MissingOrUnsafe||
+            !rows.Any(row=>row.Entry.AssetPath.EndsWith("not-canonical.forgeGraph")&&row.Entry.Status==AssetAuditStatus.MissingOrUnsafe)||
+            (!OperatingSystem.IsWindows()&&(rows.Count(row=>row.Entry.AssetPath.Contains(caseVariant.ToString("N"))&&row.Entry.Status==AssetAuditStatus.MissingOrUnsafe)!=2||
+                FindGuid(rows,symlink).Status!=AssetAuditStatus.MissingOrUnsafe))||
+            File.ReadAllText(PathFor(malformed))!="{broken"||File.ReadAllText(invalidName)!="not read"||
+            before.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key))))
+            throw new Exception("Graph damaged, duplicate identity, ambiguous or non-canonical filename classification");
+        string archiveBad=Path.Combine(directory,"Scenes/Archive/Broken.forgeScene");File.WriteAllText(archiveBad,"{broken");
+        try
+        {
+            var partial=await _projectService.InspectDependenciesAsync(project,active);
+            rows=partial.Rows.Where(row=>row.Kind==DependencyResourceKind.Graph).ToArray();
+            if(!partial.Issues.Any(issue=>issue.Kind==DependencyResourceKind.Graph)||
+                rows.Any(row=>row.Entry.Status==AssetAuditStatus.NoKnownReferences)||
+                !rows.Any(row=>row.Entry.References.Any(r=>r.Contains(active.Name)))||
+                FindGuid(rows,duplicate).Status!=AssetAuditStatus.MissingOrUnsafe)
+                throw new Exception("Partial ownership report claimed unknown orphan or discarded known live owner");
+        }finally{File.Delete(archiveBad);}
+    }
+
     /// <summary>Material usage includes saved/unsaved scenes, archived objects, all branch members and exact prefab revisions without mutation.</summary>
     private async Task VerifyMaterialAuditAsync(DirectoryInfo root)
     {
@@ -8571,6 +8654,7 @@ public partial class MainWindow
         await VerifyMaterialAuditAsync(root);
         await VerifyDependencySearchAsync(root);
         await VerifySceneDependencySearchAsync(root);
+        await VerifyGraphDependencySearchAsync(root);
         await VerifyMaterialPrefabAsync(root);
         await VerifyMaterialLibrarySearchCopyAsync();
         await VerifyMaterialPhysicsAsync(root);

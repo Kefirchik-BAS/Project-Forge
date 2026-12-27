@@ -1,7 +1,7 @@
 namespace ProjectForge.Editor;
 
 /// <summary>Supported 2D resource dependency families and exact, existing audit entries.</summary>
-internal enum DependencyResourceKind { Sprite, Audio, Material, Scene }
+internal enum DependencyResourceKind { Sprite, Audio, Material, Scene, Graph }
 internal sealed record DependencyResourceRow(DependencyResourceKind Kind, AssetAuditEntry Entry);
 internal sealed record DependencyScanIssue(DependencyResourceKind Kind, string Reason);
 internal sealed record DependencySearchSnapshot(DependencyResourceRow[] Rows, DependencyScanIssue[] Issues);
@@ -57,6 +57,12 @@ public sealed partial class ProjectService
             var (entries, report) = await InspectSceneDependenciesAsync(project, active).ConfigureAwait(false);
             if (report.Truncated || report.UnreadableGraphs.Length > 0)
                 issues.Add(new(DependencyResourceKind.Scene, EditorLocalization.Format("SceneConnectionsPartial", report.UnreadableGraphs.Length)));
+            return entries;
+        }).ConfigureAwait(false);
+        await Scan(DependencyResourceKind.Graph, async () =>
+        {
+            var (entries, incomplete) = await InspectGraphDependenciesAsync(project, active).ConfigureAwait(false);
+            if (incomplete) issues.Add(new(DependencyResourceKind.Graph, EditorLocalization.Get("DependencyGraphPartial")));
             return entries;
         }).ConfigureAwait(false);
         return new(rows.OrderBy(row => row.Entry.Status == AssetAuditStatus.MissingOrUnsafe ? 0 :
