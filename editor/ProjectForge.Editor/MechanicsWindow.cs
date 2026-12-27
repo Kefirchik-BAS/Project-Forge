@@ -356,6 +356,7 @@ internal sealed class MechanicsWindow : Window
     internal abstract record Selection;
     internal sealed record ApplyPreset(MechanicPreset Preset, double Value, double Extra, bool ReplacementConfirmed) : Selection;
     internal sealed record EditExistingParticles(ParticleEmitterSettings Settings) : Selection;
+    internal sealed record SelectJointOwner(Guid Owner) : Selection;
 
     internal MechanicsWindow(ForgeSceneManifest? scene, ForgeSceneEntity? entity, bool locked, bool multiple, MechanicFavorites favorites)
     {
@@ -559,8 +560,18 @@ internal sealed class MechanicsWindow : Window
                 p.ReplacementWarning(scene, entity) is null).Select(p => p.Id).ToHashSet(StringComparer.Ordinal);
             var authoredParticles = SceneParticleEmitter.Read(entity);
             if (!locked && authoredParticles.HasValue) allowed.Add(MechanicOverview.EditParticlesAction);
-            var id = await new MechanicOverviewWindow(entity, assignments, allowed, current?.Id,
-                (current is { } selected && DraftDiffers(selected)) || confirm.IsChecked == true).ShowDialog<string?>(this);
+            var incoming = IncomingJointConnection.Capture(scene, entity.Id);
+            bool dirtyDraft = (current is { } selected && DraftDiffers(selected)) || confirm.IsChecked == true;
+            var id = await new MechanicOverviewWindow(entity, assignments, allowed, current?.Id, dirtyDraft,
+                incoming.Length).ShowDialog<string?>(this);
+            if (id == MechanicOverview.IncomingJointsAction)
+            {
+                if (incoming.Length == 0) return;
+                // Browsing is non-destructive; only leaving the catalog to select an owner requires discard consent.
+                var owner = await new JointConnectionsWindow(entity, incoming, dirtyDraft).ShowDialog<Guid?>(this);
+                if (owner.HasValue && incoming.Any(row => row.Owner == owner.Value)) Close(new SelectJointOwner(owner.Value));
+                return;
+            }
             if (id is null || !allowed.Contains(id) || current?.Id == id) return;
             if (id == MechanicOverview.EditParticlesAction)
             {

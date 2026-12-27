@@ -16,6 +16,7 @@ internal static class MechanicOverview
 {
     // An authored emitter has no reliable preset provenance: edit its actual settings, not a presumed template.
     internal const string EditParticlesAction = "edit:authored-particles";
+    internal const string IncomingJointsAction = "browse:incoming-joints";
     private static string T(string key) => EditorLocalization.Get(key);
     private static string F(string key, params object[] values) => EditorLocalization.Format(key, values);
     private static string Number(double value) => value.ToString("G", CultureInfo.CurrentCulture);
@@ -86,7 +87,7 @@ internal static class MechanicOverview
 internal sealed class MechanicOverviewWindow : Window
 {
     internal MechanicOverviewWindow(ForgeSceneEntity entity, IReadOnlyList<MechanicOverviewRow> rows,
-        IReadOnlySet<string> allowedActions, string? currentPreset, bool dirtyDraft)
+        IReadOnlySet<string> allowedActions, string? currentPreset, bool dirtyDraft, int incomingJoints = 0)
     {
         Title = EditorLocalization.Get("PresetOverviewTitle");
         Width = 590; Height = 470; MinWidth = 390; MinHeight = 300;
@@ -134,6 +135,15 @@ internal sealed class MechanicOverviewWindow : Window
                 links.Add((link, id));
             }
             else list.Children.Add(card);
+        }
+        if (incomingJoints > 0)
+        {
+            var browse = new Button { Name = "MechanicOverviewIncomingJoints",
+                Content = EditorLocalization.Format("PresetIncomingJointButton", incomingJoints),
+                HorizontalAlignment = HorizontalAlignment.Left };
+            ToolTip.SetTip(browse, EditorLocalization.Get("PresetIncomingJointHint"));
+            browse.Click += (_, _) => Close(MechanicOverview.IncomingJointsAction);
+            list.Children.Add(browse);
         }
         var scroll = new ScrollViewer { Content = list };
         Grid.SetRow(scroll, 1); grid.Children.Add(scroll);

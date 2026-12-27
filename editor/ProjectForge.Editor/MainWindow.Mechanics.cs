@@ -19,12 +19,23 @@ public partial class MainWindow
         var entity = scene?.Entities.FirstOrDefault(e => e.Id == _selectedEntityId);
         bool Multiple() => SelectedIds().Skip(1).Any();
         bool Locked() => SelectedIds().Any(_fixedObjects.Contains);
-        bool StillCurrent() => scene is not null && entity is not null && ReferenceEquals(scene, _currentScene) &&
-            _selectedEntityId == entity.Id && !Multiple() && !Locked() && !_dragEntityId.HasValue && !_switching && !_saving && !_confirming;
+        bool SameSelection() => scene is not null && entity is not null && ReferenceEquals(scene, _currentScene) &&
+            _selectedEntityId == entity.Id && !Multiple() && !_dragEntityId.HasValue && !_switching && !_saving && !_confirming;
+        bool StillCurrent() => SameSelection() && !Locked();
         try
         {
             var choice = await new MechanicsWindow(scene, entity, Locked(), Multiple(), _mechanicFavorites).ShowDialog<MechanicsWindow.Selection?>(this);
-            if (choice is null || !StillCurrent() || scene is null || entity is null) return;
+            if (choice is null || !SameSelection() || scene is null || entity is null) return;
+            if (choice is MechanicsWindow.SelectJointOwner navigation)
+            {
+                // A locked endpoint may be inspected and leave the selection, but no joint or lock is modified.
+                if (scene.Entities.FirstOrDefault(e => e.Id == navigation.Owner) is not { } owner ||
+                    SceneDistanceJoint2D.Read(owner)?.Target != entity.Id || owner.Id == entity.Id) return;
+                RefreshHierarchy(owner.Id);
+                FocusSelection();
+                return;
+            }
+            if (!StillCurrent()) return;
             if (choice is MechanicsWindow.EditExistingParticles edit)
             {
                 // A direct edit cannot create or replace an emitter that disappeared while the modal was open.
