@@ -428,8 +428,20 @@ internal sealed partial class EngineRuntimeService
         return _behaviourRuntime.Attach(new EntityId(entity), 1, behaviour, enabled, authoringParameters);
     }
 
+    /// <summary>Attach exact reviewed user behaviour; graph bridge exists only following explicit authoring and approval.</summary>
+    internal Guid AttachBoundCSharpBehaviour(Guid entity, GameBehaviour behaviour, SceneCSharpBehaviour authored)
+    {
+        if (!authored.GraphBridge) return AttachTrustedBehaviour(entity, behaviour, authoringParameters: authored.Parameters);
+        ThrowIfDisposed();
+        if (behaviour is not IGraphIntSignalReceiver || _authoredSignalBindings.ContainsKey(entity))
+            throw new InvalidDataException("Invalid user C# graph bridge.");
+        _behaviourRuntime ??= new(new SceneEntityLifetime(this));
+        return _behaviourRuntime.Attach(new EntityId(entity), 1, behaviour, true, authored.Parameters,
+            binding => _authoredSignalBindings.Add(entity,(binding,GraphIntEndpointCatalog.UserBridge)));
+    }
+
     /// <summary>Attaches only authored, eligible built-in decorations after player assignment.</summary>
-    private void InitializeDecorBehaviours(IEnumerable<ForgeSceneEntity> entities, Guid? player)
+    private void InitializeDecorBehaviours(IEnumerable<ForgeSceneEntity> entities, Guid? player, bool deferSignals = false)
     {
         foreach (var entity in entities)
         {
@@ -442,8 +454,13 @@ internal sealed partial class EngineRuntimeService
                 if(behaviour is IGraphIntSignalReceiver&&GraphIntEndpointCatalog.HasEndpoints(settings.Mode))_authoredSignalBindings.Add(entity.Id,(binding,settings.Mode));
             }
         }
-        // The graph Start may run before C# OnCreate. Deliver only its committed signals,
-        // in order, after the exact authored binding has been attached.
+        if (!deferSignals) CompleteBehaviourAttachment();
+    }
+
+    /// <summary>Flush only committed startup signals after all reviewed behaviours are attached, preserving graph order.</summary>
+    internal void CompleteBehaviourAttachment()
+    {
+        if (_behaviourSignalsReady) return;
         _behaviourSignalsReady=true;
         foreach(var signal in _earlyBehaviourSignals)ApplyBehaviourSignal(signal);
         _earlyBehaviourSignals.Clear();

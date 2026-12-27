@@ -542,3 +542,7 @@ if (World.TryFindTilePath2D(query, path, out var info) &&
 ### SDK-PARAM-01 — авторские входные параметры экземпляра GameBehaviour
 
 `protected bool TryReadIntParameter(string name, out int value)` читает из immutable snapshot конкретной привязки, не из общей сессии. Имена регистрозависимы: ASCII `[A-Za-z_][A-Za-z0-9_]{0,47}`; максимум 16 значений Int32. Host копирует словарь перед OnCreate; отсутствующие параметры, stale entity/другой поток возвращают false, после Destroy входы освобождены. Параметры не являются автоматически отражёнными полями, не перезаписываются игровым кодом и не предоставляют разрешений на запуск C#.
+
+### SDK-GRAPH-USER-01
+
+Для явно включённого авторского C# graph bridge реализуйте `IGraphIntSignalReceiver.ReceiveGraphIntSignal` и принимайте только `GraphIntEndpointCatalog.UserCommand`. Событие `TryEmitGraphIntEvent(GraphIntEndpointCatalog.UserEvent, value)` публикует Int32 из успешного callback на ближайшей границе fixed tick. Каждая команда и подписка имеют точный UUID объекта; состояние экземпляров независимо. Компилятор графа и проверка метаданных DLL подтверждают тип совместимости до отдельного согласия на исполнение. Другие имена, отражение произвольных методов и автоматический запуск исходника не поддерживаются.

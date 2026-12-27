@@ -17,6 +17,12 @@ public static class GraphIntEndpointCatalog
 {
     /// <summary>Stable authored session-driven rotation mode.</summary>
     public const string SessionRotation="session_rotate";
+    /// <summary>Explicitly selected standard user C# bridge, not a reflected method name.</summary>
+    public const string UserBridge="user_int_bridge";
+    /// <summary>Deliver a signed Int32 directly to the target user's opted-in behaviour.</summary>
+    public const string UserCommand="user.set_value";
+    /// <summary>Report an Int32 from an actual successful user callback, by entity identity.</summary>
+    public const string UserEvent="user.value_changed";
     /// <summary>Normalize and set the current rotation angle.</summary>
     public const string RotationSetAngle="rotation.set_angle";
     /// <summary>Store a clamped speed for the next physical sample.</summary>
@@ -31,7 +37,9 @@ public static class GraphIntEndpointCatalog
         new(SessionRotation,RotationSetAngle,GraphIntEndpointDirection.Command,"GraphSignalAngle"),
         new(SessionRotation,RotationSetSpeed,GraphIntEndpointDirection.Command,"GraphSignalSpeed"),
         new(SessionRotation,RotationAngleSet,GraphIntEndpointDirection.Event,"GraphEventAngleSet"),
-        new(SessionRotation,RotationSpeedChanged,GraphIntEndpointDirection.Event,"GraphEventSpeedChanged")
+        new(SessionRotation,RotationSpeedChanged,GraphIntEndpointDirection.Event,"GraphEventSpeedChanged"),
+        new(UserBridge,UserCommand,GraphIntEndpointDirection.Command,"GraphUserIntCommand"),
+        new(UserBridge,UserEvent,GraphIntEndpointDirection.Event,"GraphUserIntEvent")
     ];
 
     /// <summary>Copy declarations for one exact authored behaviour and direction, in stable picker order.</summary>

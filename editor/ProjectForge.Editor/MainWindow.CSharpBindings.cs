@@ -14,6 +14,7 @@ public partial class MainWindow
         AttachCSharpScript.IsEnabled = OpenBoundCSharpSource.IsEnabled = OpenBoundCSharpSource.IsVisible = false;
         CSharpBindingClass.Text = CSharpBindingState.Text = CSharpBindingParameters.Text = "";
         EditCSharpParameters.IsVisible = EditCSharpParameters.IsEnabled = false;
+        ToggleCSharpGraphBridge.IsVisible = ToggleCSharpGraphBridge.IsEnabled = false;
         if (!selected || entity is null || _currentScene is not { } scene) return;
         var binding = SceneCSharpBehaviour.Read(entity);
         var savedEntity = _savedScene is { } saved && saved.SceneId == scene.SceneId ?
@@ -33,6 +34,9 @@ public partial class MainWindow
         CSharpBindingParameters.Text = binding?.ParameterSummary ?? "";
         EditCSharpParameters.IsVisible = binding.HasValue;
         EditCSharpParameters.IsEnabled = binding.HasValue && eligible && !locked && SelectedIds().Length == 1;
+        ToggleCSharpGraphBridge.IsVisible = binding.HasValue;
+        ToggleCSharpGraphBridge.IsEnabled = EditCSharpParameters.IsEnabled;
+        ToggleCSharpGraphBridge.Content = EditorLocalization.Get(binding is { GraphBridge: true } ? "BoundGraphBridgeOn" : "BoundGraphBridgeOff");
     }
 
     /// <summary>Open a matching saved source declaration when unambiguous; otherwise open the project Scripts list without guessing.</summary>
@@ -94,6 +98,9 @@ public partial class MainWindow
             if (chosen is null || !Current()) return;
             var existing = SceneCSharpBehaviour.Read(entity);
             if (chosen.ClassName == existing?.ClassName) return;
+            if (existing is { GraphBridge: true } && await SceneUsesBridgeAsync(project, scene, id))
+            { SetStatus(EditorLocalization.Get("BoundGraphBridgeReferenced")); return; }
+            if (!Current()) return;
             SceneCSharpBehaviour? binding = chosen.ClassName is { } name ? new(name) : null;
             if (binding.HasValue && (!SceneCSharpBehaviour.Eligible(scene, entity) ||
                 result.Behaviours is not { Complete: true } catalogue || !catalogue.Names.Contains(binding.Value.ClassName, StringComparer.Ordinal) ||

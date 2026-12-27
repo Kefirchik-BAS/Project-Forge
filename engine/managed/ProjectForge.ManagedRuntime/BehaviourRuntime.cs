@@ -754,13 +754,14 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
 
     /// <summary>Attach with a defensive immutable snapshot of the authored object inputs.</summary>
     public Guid Attach(EntityId entity, uint generation, GameBehaviour behaviour, bool enabled,
-        IReadOnlyDictionary<string, int>? authoringParameters)
+        IReadOnlyDictionary<string, int>? authoringParameters, Action<Guid>? registerBinding = null)
     {
         VerifyAccess();
         ArgumentNullException.ThrowIfNull(behaviour);
         if (_entries.Count >= MaxBindings) throw new InvalidOperationException("Behaviour binding limit.");
         behaviour.Bind(new Entity(this, entity, generation), authoringParameters);
         var entry = new Entry(Guid.NewGuid(), behaviour);
+        registerBinding?.Invoke(entry.Id); // Host registers the exact authored endpoint identity before OnCreate.
         _entries.Add(entry);
         _revision++;
         if (Invoke(entry, "OnCreate", behaviour.Create) && enabled) EnableEntry(entry);

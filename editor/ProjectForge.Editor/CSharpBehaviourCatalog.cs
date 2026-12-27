@@ -6,7 +6,7 @@ using ProjectForge.GameSdk;
 namespace ProjectForge.Editor;
 
 /// <summary>Names are suggestions for a future explicit gameplay binding, never executable instances.</summary>
-internal sealed record CSharpBehaviourCatalog(string[] Names, bool Complete)
+internal sealed record CSharpBehaviourCatalog(string[] Names, bool Complete, string[]? GraphReceivers = null)
 {
     internal const int MaxNames = 128;
     private const int MaxTypes = 4096;
@@ -51,6 +51,7 @@ internal sealed record CSharpBehaviourCatalog(string[] Names, bool Complete)
                 return new([], false);
             var sdk = typeof(GameBehaviour).Assembly.GetName();
             var names = new List<string>();
+            var receivers = new List<string>();
             foreach (var handle in reader.TypeDefinitions)
             {
                 token.ThrowIfCancellationRequested();
@@ -65,13 +66,49 @@ internal sealed record CSharpBehaviourCatalog(string[] Names, bool Complete)
                 string qualified = ns.Length == 0 ? name : ns + "." + name;
                 if (qualified.Length is < 1 or > 256 || qualified.Any(char.IsControl)) return new([], false);
                 names.Add(qualified);
+                if (ImplementsGraphReceiver(reader, handle, sdk)) receivers.Add(qualified);
             }
             names.Sort(StringComparer.Ordinal);
-            return new(names.Take(MaxNames).ToArray(), names.Count <= MaxNames);
+            return new(names.Take(MaxNames).ToArray(), names.Count <= MaxNames, receivers.Order(StringComparer.Ordinal).Take(MaxNames).ToArray());
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or BadImageFormatException or InvalidOperationException or ArgumentException)
         { return new([], false); }
     }
+
+    /// <summary>Exact SDK interface identity through bounded local base classes and local interface declarations.</summary>
+    private static bool ImplementsGraphReceiver(MetadataReader reader, TypeDefinitionHandle derived, AssemblyName sdk)
+    {
+        var queued = new Queue<EntityHandle>();
+        var seen = new HashSet<EntityHandle>();
+        queued.Enqueue(derived);
+        while (queued.TryDequeue(out var handle))
+        {
+            if (handle.IsNil || !seen.Add(handle)) continue;
+            if (seen.Count > MaxDepth * 2) return false;
+            if (handle.Kind == HandleKind.TypeDefinition)
+            {
+                var definition = reader.GetTypeDefinition((TypeDefinitionHandle)handle);
+                queued.Enqueue(definition.BaseType);
+                foreach (var item in definition.GetInterfaceImplementations())
+                    queued.Enqueue(reader.GetInterfaceImplementation(item).Interface);
+            }
+            else if (handle.Kind == HandleKind.TypeReference)
+            {
+                var reference = reader.GetTypeReference((TypeReferenceHandle)handle);
+                if (reader.GetString(reference.Name) != nameof(IGraphIntSignalReceiver) ||
+                    reader.GetString(reference.Namespace) != typeof(IGraphIntSignalReceiver).Namespace ||
+                    reference.ResolutionScope.Kind != HandleKind.AssemblyReference) continue;
+                var assembly = reader.GetAssemblyReference((AssemblyReferenceHandle)reference.ResolutionScope);
+                if (reader.GetString(assembly.Name) == sdk.Name && assembly.Version == sdk.Version &&
+                    string.Equals(reader.GetString(assembly.Culture), sdk.CultureName ?? "", StringComparison.OrdinalIgnoreCase) &&
+                    (assembly.Flags & AssemblyFlags.PublicKey) == 0 &&
+                    reader.GetBlobBytes(assembly.PublicKeyOrToken).AsSpan().SequenceEqual(sdk.GetPublicKeyToken() ?? [])) return true;
+            }
+        }
+        return false;
+    }
+
+    internal bool SupportsGraphBridge(string name) => Complete && GraphReceivers?.Contains(name, StringComparer.Ordinal) == true;
 
     /// <summary>Follow only bounded non-generic local type definitions until the exact trusted SDK base is found.</summary>
     private static bool InheritsBehaviour(MetadataReader reader, TypeDefinitionHandle handle, AssemblyName sdk)

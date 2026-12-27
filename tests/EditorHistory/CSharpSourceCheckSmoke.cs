@@ -273,6 +273,13 @@ public partial class MainWindow
             !OpenBoundCSharpSource.IsEnabled || !HasChanges || File.Exists(marker))
             throw new Exception("Inspector failed to display the actual authored draft.");
         var draft = _currentScene!;
+        if (!ToggleCSharpGraphBridge.IsEnabled) throw new Exception("Opt-in graph bridge unavailable.");
+        Click(ToggleCSharpGraphBridge);
+        if (SceneCSharpBehaviour.Read(_currentScene!.Entities.Single()) is not { GraphBridge: true } || File.Exists(marker))
+            throw new Exception("Bridge opt-in did not author an explicit value or executed source.");
+        MoveHistory(false);
+        if (!ReferenceEquals(draft, _currentScene) || SceneCSharpBehaviour.Read(_currentScene!.Entities.Single()) is not { GraphBridge: false })
+            throw new Exception("Bridge opt-in undo did not restore old version.");
         CaptureEditorView("csharp-binding-inspector");
         MoveHistory(false);
         if (CSharpBindingClass.Text != EditorLocalization.Get("BoundInspectorNone") || OpenBoundCSharpSource.IsVisible || HasChanges)
@@ -568,7 +575,7 @@ public partial class MainWindow
         var second = await _projectService.CreateSceneAsync(project, "Следующая сцена C#");
         var firstObject = ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Первый объект" }, new ForgeTransform2D(10,20,0,1,1));
         SceneCSharpBehaviour.TryParseParameters("Target=7", out var targetParams);
-        var secondObject = SceneCSharpBehaviour.Write(firstObject with { Id = Guid.NewGuid(), Name = "Второй объект" }, new("Game.SecondBound", targetParams));
+        var secondObject = SceneCSharpBehaviour.Write(firstObject with { Id = Guid.NewGuid(), Name = "Второй объект" }, new("Game.SecondBound", targetParams, GraphBridge: true));
         first = first with { Entities = [firstObject] };
         second = second with { Entities = [secondObject] };
         await _projectService.SaveSceneAsync(project, first);
@@ -581,6 +588,22 @@ public partial class MainWindow
         graph.Connect(timer, "out", travel);
         graph.Connect(travel, "out", graph.Document.Nodes.Single(n => n.NodeTypeId == ProjectForge.VisualLogic.GraphNodeTypes.Message).Id);
         await ProjectService.SaveSceneGraphAsync(project, first, graph.Document, null);
+        var bridgeGraph = SceneGraphDraft.Create("User bridge in destination", [], sceneEntities: ProjectService.GraphEntities(second),
+            behaviourKinds: ProjectService.GraphBehaviourKinds(second));
+        Guid ack = bridgeGraph.AddVariable("Ack",0);
+        Guid command = bridgeGraph.AddNode(ProjectForge.VisualLogic.GraphNodeTypes.SendBehaviourInt,280,40);
+        bridgeGraph.SetProperties(command, ProjectForge.GameSdk.GraphIntEndpointCatalog.UserCommand, secondObject.Id,123);
+        var secondStart = bridgeGraph.Document.Nodes.Single(n => n.NodeTypeId == ProjectForge.VisualLogic.GraphNodeTypes.Start).Id;
+        var secondMessage = bridgeGraph.Document.Nodes.Single(n => n.NodeTypeId == ProjectForge.VisualLogic.GraphNodeTypes.Message).Id;
+        bridgeGraph.Connect(secondStart,"out",command);
+        bridgeGraph.Connect(command,"out",secondMessage);
+        Guid receipt = bridgeGraph.AddNode(ProjectForge.VisualLogic.GraphNodeTypes.BehaviourIntEvent,0,400);
+        bridgeGraph.SetProperties(receipt,ProjectForge.GameSdk.GraphIntEndpointCatalog.UserEvent,secondObject.Id,0,otherEntity:ack);
+        Guid storeAck = bridgeGraph.AddNode(ProjectForge.VisualLogic.GraphNodeTypes.StoreSessionInt,280,400);
+        bridgeGraph.SetProperties(storeAck,"Bound.Ack",ack,0);
+        var endAck = bridgeGraph.AddNode(ProjectForge.VisualLogic.GraphNodeTypes.End,560,400);
+        bridgeGraph.Connect(receipt,"out",storeAck); bridgeGraph.Connect(storeAck,"out",endAck);
+        await ProjectService.SaveSceneGraphAsync(project, second, bridgeGraph.Document, null);
         string directory = Path.GetDirectoryName(project.ProjectFilePath)!;
         string source = Path.Combine(directory, "Scripts", "Bound.cs");
         Directory.CreateDirectory(Path.GetDirectoryName(source)!);
@@ -596,13 +619,22 @@ public partial class MainWindow
                     System.IO.File.WriteAllText(FIRST, System.Environment.ProcessId.ToString());
                 }
             }
-            public sealed class SecondBound : GameBehaviour
+            public sealed class SecondBound : GameBehaviour, IGraphIntSignalReceiver
             {
-                protected override void OnStart()
+                private int requested;
+                private bool written;
+                public bool ReceiveGraphIntSignal(string signal, int value)
                 {
+                    if (signal != GraphIntEndpointCatalog.UserCommand) return false;
+                    requested = value;
+                    return TryEmitGraphIntEvent(GraphIntEndpointCatalog.UserEvent, value);
+                }
+                protected override void OnFixedUpdate(float seconds)
+                {
+                    if (written || requested != 123 || !World.TryReadSessionInt("Bound.Ack", out var ack) || ack != 123) return;
                     if (!TryReadIntParameter("Target", out int target) || target != 7 ||
                         !World.TryReadSessionInt("Bound.Score", out var score) || score != target) throw new System.Exception("lost shared session or per-object input");
-                    System.IO.File.WriteAllText(SECOND, score.ToString());
+                    System.IO.File.WriteAllText(SECOND, score.ToString()); written=true;
                 }
             }
             """.Replace("FIRST", System.Text.Json.JsonSerializer.Serialize(firstMarker), StringComparison.Ordinal)
@@ -615,6 +647,18 @@ public partial class MainWindow
             SceneCSharpBehaviour.IsValidName("../Game.Type") || SceneCSharpBehaviour.IsValidName("Game..Type"))
             throw new Exception("C# binding identity/digest validation failed.");
         await ShowProjectAsync(project);
+        if (!await SwitchSceneAsync(() => _projectService.LoadSceneAsync(project, Path.GetFileName(second.SceneFilePath))))
+            throw new Exception("Unable to open bridge guard scene.");
+        RefreshHierarchy(secondObject.Id);
+        var guarded = _currentScene;
+        Click(ToggleCSharpGraphBridge);
+        await Until(() => !_bindingBusy, "Bridge guard did not finish.");
+        if (!ReferenceEquals(guarded, _currentScene) || HasChanges ||
+            SceneCSharpBehaviour.Read(_currentScene!.Entities.Single()) is not { GraphBridge: true } ||
+            StatusText.Text != EditorLocalization.Get("BoundGraphBridgeReferenced"))
+            throw new Exception("Referenced bridge was removed or graph guard did not report blocked edit.");
+        if (!await SwitchSceneAsync(() => _projectService.LoadSceneAsync(project, Path.GetFileName(first.SceneFilePath))))
+            throw new Exception("Unable to return to source scene.");
         RefreshHierarchy(firstObject.Id);
         Click(AttachCSharpScript);
         await Until(() => Visible<CSharpBindingWindow>(), "C# binding picker did not open.");
@@ -639,7 +683,9 @@ public partial class MainWindow
         if (copied.Id == firstObject.Id || SceneCSharpBehaviour.Read(copied)?.ClassName != "Game.FirstBound")
             throw new Exception("C# binding copy lost class identity.");
         var reviewed = await CSharpBoundProject.LoadAsync(project.ProjectFilePath);
-        if (reviewed.Bindings.Length != 2 || reviewed.Bindings.Any(b => b.EntityId == Guid.Empty)) throw new Exception("Saved catalogue did not include both bindings.");
+        if (reviewed.Bindings.Length != 2 || reviewed.Bindings.Any(b => b.EntityId == Guid.Empty) ||
+            reviewed.Bindings.Single(b => b.EntityId == secondObject.Id).Authored.GraphBridge != true)
+            throw new Exception("Saved catalogue did not include both bindings and the exact bridge.");
         var preflight = await ProjectService.InspectGameExportAsync(root.FullName, _currentProject!, saved, false);
         if (preflight.CanExport || preflight.Issues.Count(i => i.Code == "EXPORT_CSHARP_BINDINGS") != 2)
             throw new Exception("Ordinary export silently omitted C# bindings.");
@@ -877,6 +923,11 @@ public partial class MainWindow
         File.WriteAllText(file, valid);
         var stale = await ProjectService.InspectGameExportAsync(runtime, project, scene with { Name = "Unsaved" }, true, prepareCSharp: true);
         Blocked(stale, "EXPORT_CSHARP_SAVE_FIRST", false);
+        var bridgeActor = SceneCSharpBehaviour.Write(actor, new("Game.Expected", GraphBridge: true));
+        await _projectService.SaveSceneAsync(project, scene with { Entities = [bridgeActor] });
+        project = await _projectService.OpenAsync(project.ProjectFilePath);
+        scene = await _projectService.LoadMainSceneAsync(project);
+        Blocked(await Scan(), "EXPORT_CSHARP_GRAPH_BRIDGE", true);
 
         await _projectService.SaveSceneAsync(project, scene with { Entities = [actor with { Enabled = false }] });
         project = await _projectService.OpenAsync(project.ProjectFilePath);
@@ -917,14 +968,14 @@ public partial class MainWindow
         var entity = SceneCSharpBehaviour.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity
         { Id = Guid.NewGuid(), Name = "Compiled actor" }, new ForgeTransform2D(1000,1000,0,1,1)), new("Game.Exported", exportedParams));
         if (active.Name != EditorLocalization.Get("TemplateUserCSharpLab") ||
-            active.Entities.SingleOrDefault() is not { } rotor || SceneCSharpBehaviour.Read(rotor)?.ClassName != "Game.UserRotor" ||
+            active.Entities.SingleOrDefault() is not { } rotor || SceneCSharpBehaviour.Read(rotor) is not { ClassName: "Game.UserRotor", GraphBridge: true } ||
             !ProjectTemplateCatalog.Describe("TemplateUserCSharpLabOption", active.Name, true).Matches("local C# SDK") ||
             templateBytes.Any(pair => !pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key))))
             throw new Exception("User C# template lacks the editable rotor or modified the bundled example.");
         var reverse = SceneHud.Read(active).Buttons.Single(button => button.Text == EditorLocalization.Get("SessionLabCounterclockwise")).Id;
         var stop = SceneHud.Read(active).Buttons.Single(button => button.Text == EditorLocalization.Get("SessionLabStop")).Id;
         SceneCSharpBehaviour.TryParseParameters("SpeedLimit=45", out var rotorParams);
-        var editedRotor = SceneCSharpBehaviour.Write(rotor, new("Game.UserRotor", rotorParams));
+        var editedRotor = SceneCSharpBehaviour.Write(rotor, SceneCSharpBehaviour.Read(rotor)!.Value with { Parameters = rotorParams });
         active = active with { Entities = [editedRotor, entity] };
         await _projectService.SaveSceneAsync(project, active);
         project = await _projectService.OpenAsync(project.ProjectFilePath);
@@ -969,7 +1020,7 @@ public partial class MainWindow
         var selection = dialog.ShowDialog<GameExportReadinessDecision?>(this);
         await Until(() => Find<CheckBox>(dialog, "ExportCSharpTrust").IsVisible, "C# export review not visible.");
         if (Find<TextBox>(dialog, "ExportReadinessReport").Text is not { } reviewText ||
-            !reviewText.Contains("SpeedLimit=45", StringComparison.Ordinal) || !reviewText.Contains("Expected=37", StringComparison.Ordinal))
+            !reviewText.Contains("SpeedLimit=45", StringComparison.Ordinal) || !reviewText.Contains("Expected=37", StringComparison.Ordinal) || !reviewText.Contains(EditorLocalization.Get("BoundGraphBridgeOn"), StringComparison.Ordinal))
             throw new Exception("Exact authored parameters were absent from the consent review.");
         if (Find<Button>(dialog, "ExportReadinessContinue").IsEnabled || File.Exists(runtimeMarker))
             throw new Exception("C# export consent was not required.");
