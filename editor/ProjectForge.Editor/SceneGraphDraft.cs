@@ -13,7 +13,7 @@ internal sealed class SceneGraphDraft
         GraphNodeTypes.BranchIntGe, GraphNodeTypes.BranchIntGt, GraphNodeTypes.BranchIntLe, GraphNodeTypes.BranchIntLt,
         GraphNodeTypes.BranchIntEq, GraphNodeTypes.BranchIntNe, GraphNodeTypes.BranchRay2D, GraphNodeTypes.BranchRay3D, GraphNodeTypes.BranchLastContact3D, GraphNodeTypes.BranchPersistentContact3D, GraphNodeTypes.BranchSensorContact3D, GraphNodeTypes.BranchGround3D, GraphNodeTypes.BranchSphere3D, GraphNodeTypes.ReadSphereCount3D, GraphNodeTypes.BranchArea2D, GraphNodeTypes.BranchJointLength2D, GraphNodeTypes.BranchBodySpeed2D, GraphNodeTypes.BranchLinearSpeed3D, GraphNodeTypes.BranchAngularSpeed3D, GraphNodeTypes.ReadLinearSpeed3D, GraphNodeTypes.ReadAngularSpeed3D, GraphNodeTypes.BreakJoint2D, GraphNodeTypes.CreateJoint2D, GraphNodeTypes.End,
         GraphNodeTypes.ChangeHealth, GraphNodeTypes.PlayerSpeed, GraphNodeTypes.ApplyImpulse2D, GraphNodeTypes.SetVelocity2D, GraphNodeTypes.SetAngularVelocity2D, GraphNodeTypes.ApplyAngularImpulse2D, GraphNodeTypes.ReadGameInt, GraphNodeTypes.Win, GraphNodeTypes.Lose, GraphNodeTypes.TriggerExit, GraphNodeTypes.Timer, GraphNodeTypes.ChangeScene, GraphNodeTypes.KeyDown, GraphNodeTypes.KeyUp, GraphNodeTypes.SetVisible, GraphNodeTypes.SetOpacity, GraphNodeTypes.SetMirror, GraphNodeTypes.SetTint, GraphNodeTypes.SetColor3D, GraphNodeTypes.SetVisible3D, GraphNodeTypes.SetVelocity3D, GraphNodeTypes.SetAngularVelocity3D, GraphNodeTypes.ApplyImpulse3D, GraphNodeTypes.ApplyAngularImpulse3D, GraphNodeTypes.ParticleBurst, GraphNodeTypes.SetLightIntensity, GraphNodeTypes.SetLightCone, GraphNodeTypes.SetLightRadius, GraphNodeTypes.SetLightColor, GraphNodeTypes.SetLightTint, GraphNodeTypes.SetAmbientLight, GraphNodeTypes.SetPosition2D, GraphNodeTypes.SetRotation2D, GraphNodeTypes.Translate2D, GraphNodeTypes.Rotate2D, GraphNodeTypes.SetScale2D, GraphNodeTypes.ReadTransform2D, GraphNodeTypes.ReadPosition3D, GraphNodeTypes.ReadPose3D, GraphNodeTypes.SetPosition3D, GraphNodeTypes.Translate3D, GraphNodeTypes.SetScale3D, GraphNodeTypes.SetRotation3D, GraphNodeTypes.Rotate3D, GraphNodeTypes.UiClick, GraphNodeTypes.SetHudVisible, GraphNodeTypes.StoreSessionInt, GraphNodeTypes.LoadSessionInt, GraphNodeTypes.PlayAudio, GraphNodeTypes.PlayMaterialAudio, GraphNodeTypes.StopAudio, GraphNodeTypes.SetAudioVolume,
-        GraphNodeTypes.FollowCamera, GraphNodeTypes.ZoomCamera, GraphNodeTypes.ResetCamera, GraphNodeTypes.ControlAnimation, GraphNodeTypes.SelectAnimation, GraphNodeTypes.BranchAnimationClip, GraphNodeTypes.ReadAnimationState, GraphNodeTypes.ContactEnter, GraphNodeTypes.ContactExit, GraphNodeTypes.ContactEnter3D, GraphNodeTypes.ContactExit3D, GraphNodeTypes.SensorEnter3D, GraphNodeTypes.SensorExit3D, GraphNodeTypes.SensorEnter, GraphNodeTypes.SensorExit
+        GraphNodeTypes.FollowCamera, GraphNodeTypes.ZoomCamera, GraphNodeTypes.ResetCamera, GraphNodeTypes.ControlAnimation, GraphNodeTypes.SelectAnimation, GraphNodeTypes.BranchAnimationClip, GraphNodeTypes.ReadAnimationState, GraphNodeTypes.ContactEnter, GraphNodeTypes.ContactExit, GraphNodeTypes.ContactEnter3D, GraphNodeTypes.ContactExit3D, GraphNodeTypes.SensorEnter3D, GraphNodeTypes.SensorExit3D, GraphNodeTypes.SensorEnter, GraphNodeTypes.SensorExit, GraphNodeTypes.FunctionEntry, GraphNodeTypes.CallFunction, GraphNodeTypes.ReturnFunction
     ];
     private readonly HashSet<Guid> _triggers;
     private readonly HashSet<Guid> _sceneTargets;
@@ -76,7 +76,7 @@ internal sealed class SceneGraphDraft
             document.Variables is null || document.Variables.Length > 32 ||
             document.Events is null || document.Events.Length > 64 ||
             document.Connections is null || document.Connections.Length > GraphCompiler.MaxNodes * 2 ||
-            document.Functions is not { Length: 0 } || document.ExposedParameters is not { Length: 0 } ||
+            !SupportedFunctions(document.Functions) || document.ExposedParameters is not { Length: 0 } ||
             document.Nodes.Any(n => n is null || n.NodeVersion != 1 || !Types.Contains(n.NodeTypeId) ||
                 n.Id == Guid.Empty || n.Position is null || !double.IsFinite(n.Position.X) || !double.IsFinite(n.Position.Y) ||
                 Math.Abs(n.Position.X) > 100000 || Math.Abs(n.Position.Y) > 100000 || n.Properties is null) ||
@@ -104,6 +104,81 @@ internal sealed class SceneGraphDraft
         _physicalBodies3D = physicalBodies3D ?? [];
         _positionTargets3D=positionTargets3D??[];
         _solidBodies = solidBodies ?? [];
+    }
+
+    /// <summary>Accept only supported declarations with distinct identities, names and entry nodes.</summary>
+    internal static bool SupportedFunctions(JsonElement[]? source)
+    {
+        if (source is null || source.Length > GraphFunction.MaxFunctions) return false;
+        var ids = new HashSet<Guid>(); var entries = new HashSet<Guid>();
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        return source.All(item => GraphFunction.TryRead(item,out var f) && f is not null &&
+            ids.Add(f.Id) && entries.Add(f.EntryNodeId) && names.Add(f.Name));
+    }
+
+    /// <summary>Read local declarations from the current immutable draft.</summary>
+    internal GraphFunction[] LocalFunctions() => Document.Functions.Select(item =>
+        GraphFunction.TryRead(item,out var f) && f is not null ? f : throw new InvalidDataException()).ToArray();
+
+    /// <summary>Validate a unique function name before editing the declaration.</summary>
+    private string FunctionName(string name,Guid except = default)
+    {
+        name=name.Trim();
+        if(name.Length is < 1 or > 80 || LocalFunctions().Any(f=>f.Id!=except && string.Equals(f.Name,name,StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException(EditorLocalization.Get("GraphFunctionInvalid"));
+        return name;
+    }
+
+    /// <summary>Create an independent entry and return connected in a single undoable edit.</summary>
+    internal Guid AddFunction(string name,double x,double y,double returnX)
+    {
+        name=FunctionName(name);
+        if(Document.Functions.Length>=GraphFunction.MaxFunctions || Document.Nodes.Length>GraphCompiler.MaxNodes-2)
+            throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"));
+        GraphNode CreateNode(string type,double left)=>new() { Id=Guid.NewGuid(), NodeVersion=1,
+            NodeTypeId=type, Position=Position(left,y), Properties=new(), Ports=GraphNodeTypes.Ports(type) };
+        var entry=CreateNode(GraphNodeTypes.FunctionEntry,x);
+        var exit=CreateNode(GraphNodeTypes.ReturnFunction,returnX);
+        var function=new GraphFunction(Guid.NewGuid(),name,entry.Id);
+        Change(Document with {
+            Functions=Document.Functions.Append(function.Write()).ToArray(),
+            Nodes=Document.Nodes.Concat([entry,exit]).ToArray(),
+            Connections=Document.Connections.Append(new GraphConnection { Id=Guid.NewGuid(), FromNodeId=entry.Id,
+                FromPortId="out", ToNodeId=exit.Id, ToPortId="in" }).ToArray() });
+        return entry.Id;
+    }
+
+    /// <summary>Rename a declaration without changing call references or authored body.</summary>
+    internal void RenameFunction(Guid id,string name)
+    {
+        name=FunctionName(name,id);
+        var functions=LocalFunctions();
+        var original=functions.Single(f=>f.Id==id);
+        if(original.Name==name)return;
+        Change(Document with { Functions=functions.Select(f=>f.Id==id?(f with { Name=name }).Write():f.Write()).ToArray() });
+    }
+
+    /// <summary>Remove an exclusively owned function body. Refuse external calls and shared flow.</summary>
+    internal void RemoveFunction(Guid id)
+    {
+        var functions=LocalFunctions();
+        var function=functions.Single(f=>f.Id==id);
+        var body=new HashSet<Guid>();var pending=new Queue<Guid>();pending.Enqueue(function.EntryNodeId);
+        while(pending.TryDequeue(out var node))
+            if(body.Add(node))
+                foreach(var edge in Document.Connections.Where(e=>e.FromNodeId==node))pending.Enqueue(edge.ToNodeId);
+        if (functions.Any(f=>f.Id!=id && body.Contains(f.EntryNodeId)) ||
+            Document.Events.Any(e=>body.Contains(e.EntryNodeId)) ||
+            Document.Connections.Any(e=>!body.Contains(e.FromNodeId)&&body.Contains(e.ToNodeId)) ||
+            Document.Nodes.Any(n=>!body.Contains(n.Id)&&n.NodeTypeId==GraphNodeTypes.CallFunction&&ReadId(n,"function_id")==id))
+            throw new InvalidOperationException(EditorLocalization.Get("GraphFunctionReferenced"));
+        var next=Document with {
+            Functions=functions.Where(f=>f.Id!=id).Select(f=>f.Write()).ToArray(),
+            Nodes=Document.Nodes.Where(n=>!body.Contains(n.Id)).ToArray(),
+            Connections=Document.Connections.Where(e=>!body.Contains(e.FromNodeId)&&!body.Contains(e.ToNodeId)).ToArray() };
+        if(Notes() is { } original)
+            next=GraphNodeNotes.Write(next,original.Where(p=>!body.Contains(p.Key)).ToDictionary());
+        Change(next);
     }
 
     /// <summary>Creates a complete, runnable first draft with a start event and a visible message.</summary>
@@ -211,13 +286,18 @@ internal sealed class SceneGraphDraft
     /// <summary>Creates a node with its exact version-one ports and an event entry when appropriate.</summary>
     internal Guid AddNode(string type, double x, double y)
     {
-        if (!Types.Contains(type) || Document.Nodes.Length >= GraphCompiler.MaxNodes ||
+        if (!Types.Contains(type) || type == GraphNodeTypes.FunctionEntry || Document.Nodes.Length >= GraphCompiler.MaxNodes ||
             (IsEvent(type) && Document.Events.Length >= 64) ||
             ((type == GraphNodeTypes.Start || IsMovementEvent(type)) && Document.Nodes.Any(n => n.NodeTypeId == type)))
             throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"));
         var properties = new Dictionary<string, JsonElement>();
         var variables = Document.Variables;
-        if (type == GraphNodeTypes.Message)
+        if (type == GraphNodeTypes.CallFunction)
+        {
+            var function=LocalFunctions().FirstOrDefault() ?? throw new InvalidOperationException(EditorLocalization.Get("GraphFunctionMissing"));
+            properties["function_id"]=JsonSerializer.SerializeToElement(function.Id);
+        }
+        else if (type == GraphNodeTypes.Message)
             properties["text"] = JsonSerializer.SerializeToElement(EditorLocalization.Get("GraphDefaultMessage"));
         else if (type == GraphNodeTypes.PlayMaterialAudio)
         {
@@ -568,7 +648,13 @@ internal sealed class SceneGraphDraft
     {
         var node = Find(id) ?? throw new InvalidOperationException();
         var properties = new Dictionary<string, JsonElement>();
-        if (node.NodeTypeId == GraphNodeTypes.Message)
+        if (node.NodeTypeId == GraphNodeTypes.CallFunction)
+        {
+            if(reference is not Guid function || !LocalFunctions().Any(f=>f.Id==function))
+                throw new InvalidOperationException(EditorLocalization.Get("GraphFunctionMissing"));
+            properties["function_id"]=JsonSerializer.SerializeToElement(function);
+        }
+        else if (node.NodeTypeId == GraphNodeTypes.Message)
         {
             if (text.Length is < 1 or > 300) throw new InvalidOperationException(EditorLocalization.Get("GraphMessageInvalid"));
             properties["text"] = JsonSerializer.SerializeToElement(text);
@@ -1036,7 +1122,9 @@ internal sealed class SceneGraphDraft
 
     /// <summary>Only ordinary nodes can be cloned; unique event registrations and their links are never copied.</summary>
     internal bool CanDuplicate(Guid id) => Document.Nodes.Length < GraphCompiler.MaxNodes &&
-        Find(id) is { } node && !IsEvent(node.NodeTypeId);
+        Find(id) is { } node && !IsEvent(node.NodeTypeId) && node.NodeTypeId!=GraphNodeTypes.FunctionEntry;
+
+    internal bool CanRemove(Guid id) => Find(id) is { } node && node.NodeTypeId!=GraphNodeTypes.FunctionEntry;
 
     /// <summary>Clones one node's authored value fields at a new position, with a new UUID and no incident edges.</summary>
     internal Guid Duplicate(Guid id, double x, double y)
@@ -1132,7 +1220,7 @@ internal sealed class SceneGraphDraft
     /// <summary>Removes the node and every incident edge or event registration.</summary>
     internal void Remove(Guid id)
     {
-        if (Find(id) is null) return;
+        if (!CanRemove(id)) return;
         var next=Document with
         {
             Nodes = Document.Nodes.Where(n => n.Id != id).ToArray(),
