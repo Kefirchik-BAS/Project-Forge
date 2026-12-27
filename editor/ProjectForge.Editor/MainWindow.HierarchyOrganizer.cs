@@ -17,8 +17,11 @@ public partial class MainWindow
     /// <summary>Keep flat layer order or display the tree, revealing requested UUIDs and ignoring folds during search.</summary>
     private ForgeSceneEntity[] OrderedHierarchyEntities(ForgeSceneEntity[] entities, string query, IReadOnlySet<Guid> requested)
     {
-        if (HierarchyTreeToggle.IsChecked != true)
+        // Keep the command rows stable when only the selection or search changes.
+        bool tree = HierarchyTreeToggle.IsChecked == true;
+        if (!tree)
         {
+            HierarchyBranchActions.IsVisible = entities.Any(entity => entity.ParentId.HasValue);
             if (SceneHierarchyList.ItemTemplate is not null) SceneHierarchyList.ItemTemplate = null;
             RefreshHierarchyCollapseActions(false, false);
             return entities.Reverse().ToArray();
@@ -27,6 +30,7 @@ public partial class MainWindow
         var depths = rows.ToDictionary(row => row.Entity.Id, row => row.Depth);
         var byId = entities.ToDictionary(entity => entity.Id);
         var parentIds = entities.Where(entity => entity.ParentId.HasValue).Select(entity => entity.ParentId!.Value).ToHashSet();
+        HierarchyBranchActions.IsVisible = parentIds.Count > 0;
         bool searching = query.Length > 0;
         _collapsedHierarchyParents.IntersectWith(parentIds);
         if (!searching) RevealHierarchyAncestors(byId, requested);

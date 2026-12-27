@@ -22,7 +22,7 @@ public partial class MainWindow
     private void RefreshHierarchyCollapseActions(bool tree, bool searching)
     {
         if (HierarchyCollapseActions is null || HierarchyCollapseAllButton is null || HierarchyExpandAllButton is null) return;
-        HierarchyCollapseActions.IsVisible = tree;
+        HierarchyCollapseActions.IsVisible = tree && _hierarchyParentIds.Count > 0;
         HierarchyCollapseAllButton.IsEnabled = tree && !searching && _hierarchyParentIds.Count > _collapsedHierarchyParents.Count;
         HierarchyExpandAllButton.IsEnabled = tree && !searching && _collapsedHierarchyParents.Count > 0;
     }
