@@ -513,3 +513,21 @@ if (World.TryRaycast3D(query, out var hit) && hit.HasHit)
 ### SDK-30 — временные шарниры расстояния/пружины 3D
 
 `IWorld.TryCreateDistanceJoint3D(in DistanceJoint3DDescription, out DistanceJoint3DHandle)` создаёт временное constraint в текущем Jolt ABI 1.29 world, не меняет исходную сцену. Два `Scene3DObjectId`, локальные COM anchors в метрах ±100, длина .025–200 m, rigid 0 Hz/damping 0 или spring .1–30 Hz/damping 0–1. Только разные solid тела, минимум одно dynamic. `TryReadDistanceJoint3D` возвращает мировой снимок обоих якорей, текущей/заданной длины и Hz/damping, `TryDestroyDistanceJoint3D` снимает только данный constraint. Handle содержит world-local opaque token, не native ID; чужой world view, не runtime thread, замена 3D сцены, disposal, повторное снятие, устаревший ABI и OFF дают false, состояние default. `IsValid` проверяет живой constraint. Авторинг сцены и графовые nodes отдельно.
+
+
+### SDK-31 — маршрут по сетке TileMap 2D
+
+`IWorld.TryFindTilePath2D(in TileNavigationQuery2D query, Span<TileNavigationCell> destination, out TileNavigationInfo info)` читает текущую неизменяемую карту сцены. Явный подписанный прямоугольник до 128×128 клеток, независимый от камеры и страницы редактора. Центр клетки в мире равен (X × CellSize, Y × CellSize). Все твёрдые клетки всех слоёв блокируют путь независимо от маски физики; пустые клетки свободны. Кратчайший путь по четырём соседям детерминирован; обе конечные клетки включены. Found с недостаточной ёмкостью возвращает false и RequiredCount без записи; завершённый OutsideBounds, BlockedStart, BlockedGoal или Unreachable возвращает true с нулевой длиной. Ошибка/недоступность возвращает false/default; проверяются параметры, полный маршрут, поток и lifetime.
+
+```csharp
+var query = new TileNavigationQuery2D(new(-8, -8), 16, 16, new(-2, 0), new(3, 0));
+Span<TileNavigationCell> path = stackalloc TileNavigationCell[256];
+if (World.TryFindTilePath2D(query, path, out var info) &&
+    info.Status == TileNavigationStatus.Found)
+{
+    var route = path[..info.RequiredCount];
+    // Использовать координаты клеток для собственной логики движения.
+}
+```
+
+Запрос не продвигает симуляцию, не меняет сущности или карту, не зависит от native ABI; не учитывает динамические объекты, радиус агента, диагонали или высоту. Для движения с коллизиями нужен отдельный контроллер.
