@@ -18,6 +18,12 @@ public interface IWorld
     /// <summary>Reads configured scene movement actions from the current input sample; false if no map is available.</summary>
     bool TryGetMovementInput(out MovementInput input);
 
+    /// <summary>Find a shortest four-neighbour route on the authored TileMap's solid-cell mask. True includes a completed miss.
+    /// False with a Found status and RequiredCount greater than the span length means retry with more space; other failures
+    /// return default info. No failure writes the destination. Independent of physics filters and dynamic entities.</summary>
+    bool TryFindTilePath2D(in TileNavigationQuery2D query, Span<TileNavigationCell> destination, out TileNavigationInfo info)
+    { info=default; return false; }
+
     /// <summary>
     /// Casts a finite world-space segment against the owning native 2D solver (including paused worlds).
     /// True means the query completed; inspect HasHit to distinguish hit and miss.
