@@ -14,6 +14,9 @@ internal sealed record GameExportReadiness(GameExportSceneChoice[] Scenes, int? 
 {
     internal bool CanExport => Scenes.Length > 0 && Sprites.HasValue && Meshes.HasValue && Audio.HasValue && IssueCount == 0;
     internal bool HasProjectIssues { get; init; }
+    // Project Inspection diagnoses resources/graphs, not authored C# compiler diagnostics.
+    internal bool HasInspectionIssues { get; init; }
+    internal bool CanOpenCSharpEditor { get; init; }
     internal CSharpExportPlan? CSharpPlan { get; init; }
 }
 
@@ -30,14 +33,15 @@ public sealed partial class ProjectService
         cancellation.ThrowIfCancellationRequested();
         var issues = new List<GameExportIssue>();
         int issueCount = 0;
-        bool projectIssues = false;
+        bool projectIssues = false, inspectionIssues = false, openCSharpEditor = false;
         int? sprites = null, meshes = null, audio = null;
         GameExportSceneChoice[] scenes = [];
         CSharpExportPlan? csharp = null;
-        void Issue(string code, string location, string explanation, bool projectIssue)
+        void Issue(string code, string location, string explanation, bool projectIssue, bool inspectable = true)
         {
             issueCount++;
             projectIssues |= projectIssue;
+            inspectionIssues |= projectIssue && inspectable;
             if (issues.Count < GameExportIssueLimit)
                 issues.Add(new(code, location, explanation, projectIssue));
         }
@@ -102,12 +106,33 @@ public sealed partial class ProjectService
             {
                 if (prepareCSharp)
                 {
-                    try { csharp = await CSharpExportPlan.PrepareAsync(project, active, cancellation).ConfigureAwait(false); }
-                    catch (Exception error) when (IsInspectionInputError(error))
-                    { Issue("EXPORT_CSHARP_PREPARE", "Scripts/ · Scenes/", "BoundExportCompileFailed", true); }
+                    // Diagnose the same eligibility guards used by the authoritative saved-project
+                    // loader before invoking the compiler. Never compile an ineligible binding.
+                    var targets = catalog.SelectMany(level => level.Entities.Where(entity => SceneCSharpBehaviour.Read(entity).HasValue)
+                        .Select(entity => (Level: level, Entity: entity))).Take(SceneCSharpBehaviour.MaximumBindings + 1).ToArray();
+                    bool eligible = targets.Length <= SceneCSharpBehaviour.MaximumBindings;
+                    if (!eligible) Issue("EXPORT_CSHARP_COUNT", "Scenes/", "BoundExportBindingCount", true, inspectable: false);
+                    else foreach (var target in targets.Where(target => !SceneCSharpBehaviour.Eligible(target.Level, target.Entity)))
+                    {
+                        eligible = false;
+                        Issue("EXPORT_CSHARP_TARGET", "Scenes/" + Path.GetFileName(target.Level.SceneFilePath) +
+                            " · " + target.Entity.Id.ToString("D"), "BoundExportBindingTarget", true, inspectable: false);
+                    }
+                    if (eligible)
+                    {
+                        try { csharp = await CSharpExportPlan.PrepareAsync(project, active, cancellation).ConfigureAwait(false); }
+                        catch (CSharpExportPreparationException failure)
+                        {
+                            openCSharpEditor |= failure.OpenCode;
+                            foreach (var issue in failure.Issues)
+                                Issue(issue.Code, issue.Location, issue.Explanation, issue.ProjectIssue, inspectable: issue.Code == "EXPORT_CSHARP_SAVED_CATALOG");
+                        }
+                        catch (Exception error) when (IsInspectionInputError(error))
+                        { Issue("EXPORT_CSHARP_PREPARE", "Scripts/ · Scenes/", "BoundExportCompileFailed", true, inspectable: false); }
+                    }
                 }
                 else foreach (var level in catalog.Where(level => SceneCSharpBehaviour.HasBindings([level])))
-                    Issue("EXPORT_CSHARP_BINDINGS", "Scenes/" + Path.GetFileName(level.SceneFilePath), "BoundExportUnsupported", true);
+                    Issue("EXPORT_CSHARP_BINDINGS", "Scenes/" + Path.GetFileName(level.SceneFilePath), "BoundExportSaveFirst", true, inspectable: false);
             }
             if (windowsPackage)
                 foreach (var key in GamePhysicsBlockers(root, catalog))
@@ -168,7 +193,7 @@ public sealed partial class ProjectService
             }
         }
         cancellation.ThrowIfCancellationRequested();
-        return new(scenes, sprites, meshes, audio, issues.ToArray(), issueCount) { HasProjectIssues = projectIssues, CSharpPlan = csharp };
+        return new(scenes, sprites, meshes, audio, issues.ToArray(), issueCount) { HasProjectIssues = projectIssues, HasInspectionIssues = inspectionIssues, CanOpenCSharpEditor = openCSharpEditor, CSharpPlan = csharp };
     }
 
     /// <summary>Resolve a canonical regular file through a trusted, non-redirected root without creating paths.</summary>

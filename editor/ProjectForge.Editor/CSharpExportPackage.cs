@@ -10,17 +10,39 @@ internal sealed record CSharpExportPlan(CSharpBoundProject Reviewed, CSharpSourc
 
     internal static async Task<CSharpExportPlan> PrepareAsync(ForgeProjectManifest project, ForgeSceneManifest active, CancellationToken token)
     {
-        var reviewed = await CSharpBoundProject.LoadAsync(project.ProjectFilePath).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+        CSharpBoundProject reviewed;
+        try { reviewed = await CSharpBoundProject.LoadAsync(project.ProjectFilePath).ConfigureAwait(false); }
+        catch (Exception error) when (CSharpExportDiagnostics.InputError(error))
+        { throw CSharpExportDiagnostics.Fail("EXPORT_CSHARP_SAVED_CATALOG", "BoundExportSavedCatalog", false, "Scenes/ · Scripts/Logic/"); }
+        token.ThrowIfCancellationRequested();
         if (reviewed.Project.ProjectId != project.ProjectId || reviewed.Project.SourceRevision != project.SourceRevision ||
             !reviewed.Scenes.Any(scene => scene.SceneId == active.SceneId && SameScene(scene, active)))
-            throw new InvalidDataException(EditorLocalization.Get("BoundSaveFirst"));
-        var sources = ProjectService.ReadSavedCSharpSources(reviewed.Project);
+            throw CSharpExportDiagnostics.Fail("EXPORT_CSHARP_SAVE_FIRST", "BoundExportSaveFirst", false, "Scenes/");
+        CSharpSourceSnapshot[] sources;
+        try { sources = ProjectService.ReadSavedCSharpSources(reviewed.Project); }
+        catch (Exception error) when (CSharpExportDiagnostics.InputError(error))
+        { throw CSharpExportDiagnostics.Fail("EXPORT_CSHARP_SOURCE_READ", "BoundExportSourceRead", true); }
         var result = await CSharpSourceCheck.CheckAsync(sources, token, prepareTrial: true).ConfigureAwait(false);
-        if (result.Status != CSharpCheckStatus.Success || result.TrialAssembly is not { } artifact || result.Behaviours is not { } catalogue)
-            throw new InvalidDataException(EditorLocalization.Get("BoundExportCompileFailed"));
+        token.ThrowIfCancellationRequested();
+        if (result.Status != CSharpCheckStatus.Success)
+            throw CSharpExportDiagnostics.ForCheck(result, sources);
+        if (result.Behaviours is not { Complete: true } catalogue)
+            throw CSharpExportDiagnostics.Fail("EXPORT_CSHARP_CATALOGUE", "BoundExportCatalogue", true);
+        var missing = reviewed.Bindings.Where(binding => !catalogue.Names.Contains(binding.ClassName, StringComparer.Ordinal))
+            .Select(binding => new GameExportIssue("EXPORT_CSHARP_CLASS",
+                "Scenes/" + Path.GetFileName(reviewed.Scenes.Single(scene => scene.SceneId == binding.SceneId).SceneFilePath) +
+                " · " + binding.EntityId.ToString("D") + " → " + binding.ClassName,
+                "BoundExportMissingClass", true)).ToArray();
+        if (missing.Length != 0) throw new CSharpExportPreparationException(missing, true);
+        // Keep the authoritative catalogue check and exact reviewed assembly/snapshot protections.
         reviewed.RequireCatalogue(catalogue);
+        if (result.TrialAssembly is not { } artifact)
+            throw CSharpExportDiagnostics.Fail("EXPORT_CSHARP_ARTIFACT", "BoundExportArtifact", true);
         var plan = new CSharpExportPlan(reviewed, sources.ToArray(), artifact.ToArray(), ProjectService.CSharpSourceDigest(sources), CSharpBehaviourTrial.Digest(artifact));
-        await plan.RequireCurrentAsync(token).ConfigureAwait(false);
+        try { await plan.RequireCurrentAsync(token).ConfigureAwait(false); }
+        catch (Exception error) when (CSharpExportDiagnostics.InputError(error))
+        { throw CSharpExportDiagnostics.Fail("EXPORT_CSHARP_STALE", "BoundExportStale", false, "Scripts/ · Scenes/"); }
         return plan;
     }
 
@@ -91,7 +113,7 @@ internal static class CSharpExportPackage
         void Attach(ForgeSceneManifest scene, EngineRuntimeService runtime)
         {
             foreach (var binding in reviewed.Bindings.Where(binding => binding.SceneId == scene.SceneId))
-                runtime.AttachTrustedBehaviour(binding.EntityId, (GameBehaviour)Activator.CreateInstance(types[binding.ClassName])!);
+                runtime.AttachTrustedBehaviour(binding.EntityId, (GameBehaviour)Activator.CreateInstance(types[binding.ClassName])!, authoringParameters: binding.Authored.Parameters);
         }
         return RuntimePreviewWindow.OpenPreparedGame(reviewed.Project, reviewed.Scenes, reviewed.Graphs, manifest.StartupScene, saveRoot, Attach);
     }

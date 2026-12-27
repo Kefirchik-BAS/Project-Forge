@@ -421,11 +421,11 @@ internal sealed partial class EngineRuntimeService
     }
 
     /// <summary>Host-only attachment for a trusted, already-created behaviour. No assembly discovery or loading.</summary>
-    internal Guid AttachTrustedBehaviour(Guid entity, GameBehaviour behaviour, bool enabled = true)
+    internal Guid AttachTrustedBehaviour(Guid entity, GameBehaviour behaviour, bool enabled = true, IReadOnlyDictionary<string, int>? authoringParameters = null)
     {
         ThrowIfDisposed();
         _behaviourRuntime ??= new(new SceneEntityLifetime(this));
-        return _behaviourRuntime.Attach(new EntityId(entity), 1, behaviour, enabled);
+        return _behaviourRuntime.Attach(new EntityId(entity), 1, behaviour, enabled, authoringParameters);
     }
 
     /// <summary>Attaches only authored, eligible built-in decorations after player assignment.</summary>

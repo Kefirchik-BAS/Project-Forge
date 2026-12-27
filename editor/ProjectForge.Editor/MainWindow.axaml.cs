@@ -1492,17 +1492,27 @@ public partial class MainWindow : Window
     /// <summary>Switch editor-only foreground visibility without modifying scene or runtime.</summary>
     private void OnTileForegroundToggle(object? sender, RoutedEventArgs args) => RenderScene();
 
+    // Grid lines belong to their own non-hit-testable canvas; their geometry depends only on these viewport settings.
+    private readonly record struct SceneGridPresentation(double Width, double Height, bool Visible, int Step, double Zoom, Point Offset);
+    private SceneGridPresentation? _renderedSceneGrid;
+
     /// <summary>
     /// Draws a camera-aware world grid with stronger origin axes and adaptive spacing.
+    /// Reuse unchanged lines across hierarchy search, selection and other scene redraws.
     /// </summary>
     private void RenderSceneGrid()
     {
-        SceneGridCanvas.Children.Clear();
         var width = SceneGridCanvas.Bounds.Width;
         var height = SceneGridCanvas.Bounds.Height;
-        if (width <= 0 || height <= 0) return;
-
-        if (!_showGrid) return;
+        var presentation = new SceneGridPresentation(width, height, _showGrid, _gridStep, _cameraZoom, _cameraOffset);
+        if (_renderedSceneGrid == presentation) return;
+        _renderedSceneGrid = null; // publish a cache key only after rebuilding the actual canvas successfully
+        SceneGridCanvas.Children.Clear();
+        if (width <= 0 || height <= 0 || !_showGrid)
+        {
+            _renderedSceneGrid = presentation;
+            return;
+        }
         var spacing = _gridStep * _cameraZoom;
         while (spacing < 12) spacing *= 2;
         var originX = width / 2 + _cameraOffset.X;
@@ -1536,6 +1546,7 @@ public partial class MainWindow : Window
                 StrokeThickness = isAxis ? 1.5 : 1
             });
         }
+        _renderedSceneGrid = presentation;
     }
 
     /// <summary>

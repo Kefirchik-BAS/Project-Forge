@@ -7,6 +7,7 @@
   <ItemGroup>
     <Compile Remove="ProjectTemplateCatalogSmoke.cs" />
     <Compile Remove="CSharpSourceCheckSmoke.cs" />
+    <Compile Remove="CSharpParametersSmoke.cs" />
     <Compile Remove="AdventureCampaignSmoke.cs" />
     <Compile Remove="WindowSmoke.cs" />
     <Compile Remove="AdventureExportSmoke.cs" />

@@ -24,6 +24,13 @@ public partial class MainWindow
                 await ShowProjectInspectionAsync();
                 return;
             }
+            if (decision.OpenCSharpEditor)
+            {
+                // Leave the failed export. Open the existing code editor without guessing a source or location.
+                // Its ordinary explicit check/save flow owns subsequent edits; the user must export again.
+                await new ProjectCodeWindow(project, listNotice: "BoundExportCodeList").ShowDialog(this);
+                return;
+            }
             if (decision.Entry is not Guid entry) return;
             var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
             {

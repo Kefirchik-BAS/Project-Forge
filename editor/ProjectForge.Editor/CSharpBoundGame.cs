@@ -13,11 +13,11 @@ namespace ProjectForge.Editor;
 internal sealed record CSharpBoundProject(ForgeProjectManifest Project, ForgeSceneManifest[] Scenes,
     Dictionary<Guid, SceneGraphAsset> Graphs, string Digest)
 {
-    internal sealed record Binding(Guid SceneId, string SceneName, Guid EntityId, string EntityName, string ClassName);
+    internal sealed record Binding(Guid SceneId, string SceneName, Guid EntityId, string EntityName, string ClassName, SceneCSharpBehaviour Authored);
     internal Binding[] Bindings => Scenes.SelectMany(scene => scene.Entities
         .Select(e => (Entity: e, Binding: SceneCSharpBehaviour.Read(e)))
         .Where(e => e.Binding.HasValue)
-        .Select(e => new Binding(scene.SceneId, scene.Name, e.Entity.Id, e.Entity.Name, e.Binding!.Value.ClassName))).ToArray();
+        .Select(e => new Binding(scene.SceneId, scene.Name, e.Entity.Id, e.Entity.Name, e.Binding!.Value.ClassName, e.Binding.Value))).ToArray();
 
     /// <summary>Validate the saved catalog and exact scene/graph revisions, including every transition target.</summary>
     internal static async Task<CSharpBoundProject> LoadAsync(string path)
@@ -189,7 +189,7 @@ internal static class CSharpBoundGame
             foreach (var binding in reviewed.Bindings.Where(binding => binding.SceneId == scene.SceneId))
             {
                 var behaviour = (GameBehaviour)Activator.CreateInstance(types[binding.ClassName])!;
-                runtime.AttachTrustedBehaviour(binding.EntityId, behaviour);
+                runtime.AttachTrustedBehaviour(binding.EntityId, behaviour, authoringParameters: binding.Authored.Parameters);
             }
         }
         var game = RuntimePreviewWindow.OpenPreparedGame(reviewed.Project, reviewed.Scenes, reviewed.Graphs,

@@ -1,13 +1,44 @@
 using System.Globalization;
+using System.Collections.Frozen;
 using System.Text.Json;
 
 namespace ProjectForge.Editor;
 
 /// <summary>Authoring-only reference to a class in project-local C# sources. It never grants execution trust.</summary>
-internal readonly record struct SceneCSharpBehaviour(string ClassName)
+internal readonly record struct SceneCSharpBehaviour(string ClassName, FrozenDictionary<string, int>? Parameters = null)
 {
     internal const string TypeId = "forge.csharp_behaviour2d";
     internal const int MaximumBindings = 128;
+    internal const int MaximumParameters = 16;
+
+    /// <summary>Stable, case-sensitive identifiers, independent of global session variables.</summary>
+    internal static bool IsValidParameterName(string? name) => name is { Length: > 0 and <= 48 } &&
+        (char.IsAsciiLetter(name[0]) || name[0] == '_') &&
+        name.All(c => char.IsAsciiLetterOrDigit(c) || c == '_');
+
+    internal string ParameterSummary => Parameters is null ? "" : string.Join(", ",
+        Parameters.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => p.Key + "=" + p.Value.ToString(CultureInfo.InvariantCulture)));
+
+    /// <summary>Compare authored values, not the identity of a newly read dictionary.</summary>
+    internal static bool Equivalent(SceneCSharpBehaviour? a, SceneCSharpBehaviour? b) =>
+        a?.ClassName == b?.ClassName && a?.ParameterSummary == b?.ParameterSummary;
+
+    /// <summary>Parse the bounded inspector draft without executing code or altering the scene.</summary>
+    internal static bool TryParseParameters(string? text, out FrozenDictionary<string, int>? parameters)
+    {
+        parameters = null;
+        if (text is null || text.Length > 1200) return false;
+        var result = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (string line in text.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+        {
+            var fields = line.Split('=', StringSplitOptions.TrimEntries);
+            if (fields.Length != 2 || !IsValidParameterName(fields[0]) ||
+                !int.TryParse(fields[1], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int value) ||
+                result.Count >= MaximumParameters || !result.TryAdd(fields[0], value)) return false;
+        }
+        if (result.Count > 0) parameters = result.ToFrozenDictionary(StringComparer.Ordinal);
+        return true;
+    }
 
     /// <summary>Exact, top-level C# metadata name, not a path, assembly name or expression.</summary>
     internal static bool IsValidName(string? name)
@@ -28,7 +59,7 @@ internal readonly record struct SceneCSharpBehaviour(string ClassName)
     {
         var component = entity.Components.FirstOrDefault(c => c.TypeId == TypeId);
         if (component is null) return null;
-        if (component.SchemaVersion != 1 || component.Data.Count != 1 || !component.Data.TryGetValue("class_name", out var value))
+        if (component.SchemaVersion is not (1 or 2) || component.Data.Count != component.SchemaVersion || !component.Data.TryGetValue("class_name", out var value))
             throw new InvalidDataException("Invalid C# behaviour component.");
         string? name = value switch
         {
@@ -37,7 +68,18 @@ internal readonly record struct SceneCSharpBehaviour(string ClassName)
             _ => null
         };
         if (!IsValidName(name)) throw new InvalidDataException("Invalid C# behaviour class name.");
-        return new(name!);
+        if (component.SchemaVersion == 1) return new(name!);
+        if (!component.Data.TryGetValue("parameters", out var raw) || raw is not JsonElement { ValueKind: JsonValueKind.Object } json)
+            throw new InvalidDataException("Invalid C# behaviour parameters.");
+        var parameters = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var item in json.EnumerateObject())
+        {
+            if (parameters.Count >= MaximumParameters || !IsValidParameterName(item.Name) ||
+                item.Value.ValueKind != JsonValueKind.Number || !item.Value.TryGetInt32(out int number) ||
+                !parameters.TryAdd(item.Name, number)) throw new InvalidDataException("Invalid C# behaviour parameter.");
+        }
+        if (parameters.Count == 0) throw new InvalidDataException("Empty C# behaviour parameters.");
+        return new(name!, parameters.ToFrozenDictionary(StringComparer.Ordinal));
     }
 
     /// <summary>One component per object; copies preserve the authored class, never an approval or executable.</summary>
@@ -47,7 +89,15 @@ internal readonly record struct SceneCSharpBehaviour(string ClassName)
         if (binding is { } value)
         {
             if (!IsValidName(value.ClassName)) throw new InvalidDataException("Invalid C# behaviour class name.");
-            components.Add(new ForgeSceneComponent { TypeId = TypeId, SchemaVersion = 1, Data = new() { ["class_name"] = value.ClassName } });
+            var data = new Dictionary<string, object?> { ["class_name"] = value.ClassName };
+            if (value.Parameters is { Count: > 0 } parameters)
+            {
+                if (parameters.Count > MaximumParameters || parameters.Keys.Any(key => !IsValidParameterName(key)))
+                    throw new InvalidDataException("Invalid C# behaviour parameters.");
+                data["parameters"] = JsonSerializer.SerializeToElement(parameters.OrderBy(p => p.Key, StringComparer.Ordinal)
+                    .ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal));
+            }
+            components.Add(new ForgeSceneComponent { TypeId = TypeId, SchemaVersion = data.Count, Data = data });
         }
         return entity with { Components = components.ToArray() };
     }

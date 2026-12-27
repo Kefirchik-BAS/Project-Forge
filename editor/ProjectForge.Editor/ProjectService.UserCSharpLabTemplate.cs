@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using ProjectForge.GameUI;
 using ProjectForge.VisualLogic;
 
@@ -13,7 +14,7 @@ public sealed partial class ProjectService
         var scene = await LoadMainSceneAsync(project);
         var rotor = SceneCSharpBehaviour.Write(ForgeSceneSprite2D.Write(
             ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = L("SessionLabRotor") },
-                new ForgeTransform2D(0, 0, 0, 2.8, 2.8)), "Assets/Sprites/crystal.png"), new("Game.UserRotor"));
+                new ForgeTransform2D(0, 0, 0, 2.8, 2.8)), "Assets/Sprites/crystal.png"), new("Game.UserRotor", new Dictionary<string, int> { ["SpeedLimit"] = 180 }.ToFrozenDictionary(StringComparer.Ordinal)));
         scene = new ScenePlayer(null, ScenePlayer.DefaultSpeed).Write(SceneCamera.Default.Write(scene with
         { Name = L("TemplateUserCSharpLab"), Entities = [rotor] }));
         HudButton Button(string key, double x, string color) => new()
@@ -84,7 +85,8 @@ public sealed partial class ProjectService
                 {
                     if (!World.TryReadSessionInt("UserDemo.Speed", out int requested) ||
                         !Entity.TryGet<Transform2D>(out var pose)) return;
-                    int speed = Math.Clamp(requested, -360, 360);
+                    int limit = TryReadIntParameter("SpeedLimit", out int configured) ? Math.Clamp(configured, 1, 360) : 360;
+                    int speed = Math.Clamp(requested, -limit, limit);
                     double next = Math.IEEERemainder(Math.IEEERemainder(pose.RotationDegrees, 360) + speed * seconds, 360);
                     if (speed != 0 && (!Entity.TrySet(pose with { RotationDegrees = next }) ||
                         !Entity.TryGet(out pose))) return;

@@ -547,3 +547,182 @@ public partial class MainWindow
         if(originals.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key))))throw new Exception("Quest template source modified");
     }
 }
+
+public partial class MainWindow
+{
+    /// <summary>Author explicit non-consuming access and play through the locked portal twice in actual editor/game worlds.</summary>
+    private async Task VerifyLockedPortalRecipeAsync(DirectoryInfo root)
+    {
+        const string inventory="Inventory.Keys",blocked="Нужны ключи.",stock="Ключи: ",targetLabel="Вы вошли в комнату";
+        string L(string key)=>EditorLocalization.Get(key);
+        var project=await _projectService.CreateAsync(root.FullName,"Портал по ключам");
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        const string sprite="Assets/Sprites/crystal.png";
+        Directory.CreateDirectory(Path.Combine(directory,"Assets/Sprites"));
+        File.Copy(Path.GetFullPath("samples/2D-Demo/Assets/Sprites/crystal.png"),Path.Combine(directory,sprite));
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        var target=await _projectService.CreateSceneAsync(project,"Комната доступа");
+        var decoy=await _projectService.CreateSceneAsync(project,"Другая комната");
+        ForgeSceneEntity Object(string name,double x)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name},new ForgeTransform2D(x,0,0,1,1));
+        ForgeSceneEntity Zone(string name,double x,int action=0,Guid? destination=null)=>SceneBox2D.Write(Object(name,x),new SceneBox2D(12,30,IsTrigger:true,TriggerAction:action,TargetScene:destination));
+        var actor=SceneBox2D.Write(Object("Игрок",0),new SceneBox2D(4,4));
+        var portal=Object("Запертый портал",80);var pickup=ForgeSceneSprite2D.Write(Zone("Ключи",150),sprite);
+        var otherActor=SceneBox2D.Write(Object("Игрок в комнате",0),new SceneBox2D(4,4));
+        var back=Zone("Назад",60,7,scene.SceneId);
+        var binding=new HudBinding{Source=HudValueSource.SessionInt,SessionKey=inventory};
+        HudText Text(string text,double y,HudBinding? value=null)=>new(){Id=Guid.NewGuid(),Text=text,Anchor=HudAnchor.TopLeft,OffsetX=8,OffsetY=y,Width=420,Height=28,FontSize=18,Color="#FFFFFF",Binding=value};
+        HudButton ButtonText(double x)=>new(){Id=Guid.NewGuid(),Text="Войти",Anchor=HudAnchor.TopRight,OffsetX=x,OffsetY=8,Width=100,Height=35,FontSize=15,Color="#FFFFFF",Background="#205040"};
+        var occupied=ButtonText(8);var button=ButtonText(116);
+        scene=SceneHud.Write(new ScenePlayer(actor.Id,100).Write(scene with{Entities=[actor,portal,pickup]}),new HudDocument{Version=1,Texts=[Text(stock,8,binding)],Buttons=[occupied,button]});
+        target=SceneHud.Write(new ScenePlayer(otherActor.Id,100).Write(target with{Entities=[otherActor,back]}),new HudDocument{Version=1,Texts=[Text(targetLabel,8),Text(stock,40,binding)]});
+        await _projectService.SaveSceneAsync(project,scene);await _projectService.SaveSceneAsync(project,target);
+        var preset=MechanicPreset.All.Single(p=>p.Id=="LockedPortal");
+        if(preset.Unavailable(scene,portal,false,false,true) is not null||preset.Unavailable(scene,portal,false,false,false) is null||
+            preset.Unavailable(scene,actor,false,false,true) is null||preset.Unavailable(scene,Zone("Native",10,7,target.SceneId),false,false,true) is null)
+            throw new Exception("Locked portal catalog did not protect invalid bodies, scenes or native portal");
+        await ShowProjectAsync(project);RefreshHierarchy(portal.Id);ResetHistory();RefreshHierarchy(portal.Id);
+        var browse=ShowMechanicsAsync();MechanicsWindow? catalogWindow=null;
+        try
+        {
+            for(int i=0;i<100&&catalogWindow is null;i++){catalogWindow=OwnedWindows.OfType<MechanicsWindow>().SingleOrDefault(w=>w.IsVisible);if(catalogWindow is null)await Task.Delay(20);}
+            if(catalogWindow is null)throw new Exception("Locked portal catalog not opened");
+            catalogWindow.GetVisualDescendants().OfType<ListBox>().Single(c=>c.Name=="MechanicList").SelectedItem=preset;await Task.Delay(60);
+            var apply=catalogWindow.GetVisualDescendants().OfType<Button>().Single(c=>c.Name=="MechanicApply");
+            if(!apply.IsEnabled||SceneBox2D.Read(_currentScene!.Entities.Single(e=>e.Id==portal.Id)) is not null)throw new Exception("Locked portal catalog draft mutated scene");
+            apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await browse;
+        }
+        finally{if(catalogWindow?.IsVisible==true)catalogWindow.Close();await browse;}
+        if(SceneBox2D.Read(_currentScene!.Entities.Single(e=>e.Id==portal.Id)) is not {IsTrigger:true,TriggerAction:0})throw new Exception("Locked portal was not passive");
+        MoveHistory(false);if(SceneBox2D.Read(_currentScene!.Entities.Single(e=>e.Id==portal.Id)) is not null)throw new Exception("Locked portal collider undo");
+        MoveHistory(true);if(!await SaveCurrentAsync())throw new Exception("Locked portal collider save");
+        scene=_currentScene!;portal=scene.Entities.Single(e=>e.Id==portal.Id);
+        var catalog=await _projectService.LoadSceneCatalogAsync(project,scene);
+        SceneGraphDraft Draft(ForgeSceneManifest level,GraphDocument doc)=>new(doc,ProjectService.GraphTriggers(level),ProjectService.GraphSceneTargets(level,catalog),ProjectService.GraphEntities(level),ProjectService.GraphButtons(level),ProjectService.GraphHudElements(level),hudTexts:ProjectService.GraphHudTexts(level));
+        var initial=SceneGraphDraft.Create("Доступ",ProjectService.GraphTriggers(scene),ProjectService.GraphSceneTargets(scene,catalog),ProjectService.GraphEntities(scene),ProjectService.GraphButtons(scene),ProjectService.GraphHudElements(scene),hudTexts:ProjectService.GraphHudTexts(scene));
+        initial.AttachPersistentCollectible(pickup,new(inventory,3,stock));
+        void Existing(string type,Guid? id,string key,double y)
+        {
+            var entry=initial.AddNode(type,40,y);initial.SetProperties(entry,key,id,0);initial.Connect(entry,"out",initial.AddNode(GraphNodeTypes.End,320,y));
+        }
+        Existing(GraphNodeTypes.KeyDown,null,"R",3000);Existing(GraphNodeTypes.UiClick,occupied.Id,"",3240);
+        var source=await ProjectService.SaveSceneGraphAsync(project,scene,initial.Document,null);
+        var before=source.Bytes.ToArray();var sceneBefore=File.ReadAllBytes(scene.SceneFilePath);
+        var settings=new LockedPortalSettings(inventory,2,blocked,"E",button.Id,target.SceneId);
+        var untouched=Draft(scene,source.Document);var original=untouched.Document;
+        foreach(var bad in new[]{settings with{CounterKey="bad key"},settings with{CounterKey=CollectibleScriptSettings.FlagKey(pickup.Id)},settings with{Required=0},settings with{Required=1_000_001},settings with{Key="W"},settings with{Key="R"},settings with{Button=occupied.Id},settings with{Button=Guid.NewGuid()},settings with{Key=null,Button=null},settings with{Destination=scene.SceneId},settings with{Destination=Guid.NewGuid()},settings with{BlockMessage=" "}})
+        {
+            try{untouched.AttachLockedPortal(scene,portal,bad);throw new Exception("Invalid locked portal accepted");}catch(InvalidOperationException){}
+            if(!ReferenceEquals(untouched.Document,original)||untouched.CanUndo)throw new Exception("Invalid locked portal changed draft");
+        }
+        async Task Configure(bool apply)
+        {
+            RefreshHierarchy(portal.Id);OnAttachVisualScriptClick(this,new RoutedEventArgs());TriggerScriptPickerWindow? picker=null;
+            for(int i=0;i<100&&picker is null;i++){picker=OwnedWindows.OfType<TriggerScriptPickerWindow>().SingleOrDefault(w=>w.IsVisible);if(picker is null)await Task.Delay(20);}
+            if(picker is null)throw new Exception("Locked portal picker missing");
+            T Find<T>(string name)where T:Control=>picker.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+            try
+            {
+                Find<ComboBox>("TriggerScriptRecipe").SelectedIndex=7;await Task.Delay(70);
+                var save=Find<Button>("TriggerScriptApply");var goal=Find<ComboBox>("TriggerQuestDestination");var key=Find<ComboBox>("TriggerQuestKey");var buttons=Find<ComboBox>("TriggerQuestButton");
+                var preview=Find<TextBlock>("TriggerQuestPreview");var counter=Find<TextBox>("TriggerQuestCounter");var amount=Find<TextBox>("TriggerQuestRequired");
+                if(save.IsEnabled||!goal.IsVisible||goal.Items.Count!=2||Find<TextBox>("TriggerQuestCompletion").IsVisible||Find<ComboBox>("TriggerQuestOutcome").IsVisible||key.SelectedItem?.ToString()!="E"||key.Items.Cast<object>().Any(o=>o.ToString() is "R" or "W")||buttons.Items.Count!=2)
+                    throw new Exception("Locked portal picker allowed implicit target, conflicting input or spending fields");
+                counter.Text=inventory;amount.Text="2";Find<TextBox>("TriggerLockedPortalBlockedText").Text=blocked;
+                buttons.SelectedItem=buttons.Items.Cast<object>().Single(o=>o.ToString()!.Contains(button.Id.ToString("D")));
+                goal.SelectedItem=goal.Items.OfType<PortalRepairWindow.Destination>().Single(d=>d.Id==target.SceneId);await Task.Delay(80);
+                if(!save.IsEnabled||preview.Text is not { } text||!text.Contains(target.SceneId.ToString("D"))||!text.Contains(inventory)||!text.Contains(button.Id.ToString("D"))||!text.Contains(blocked))throw new Exception("Locked portal preview omitted exact choices");
+                if(apply)CaptureTestWindow(picker,"locked-portal-preview");
+                Find<Button>(apply?"TriggerScriptApply":"TriggerScriptCancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                for(int i=0;i<100&&picker.IsVisible;i++)await Task.Delay(20);
+            }
+            finally{if(picker.IsVisible)picker.Close();}
+        }
+        await Configure(false);await Task.Delay(80);
+        var canceled=await ProjectService.ReadSceneGraphSourceAsync(project,scene);
+        if(canceled is null||!before.SequenceEqual(canceled.Bytes)||OwnedWindows.OfType<GraphEditorWindow>().Any(w=>w.IsVisible))throw new Exception("Locked portal cancel rewrote graph");
+        await Configure(true);GraphEditorWindow? graph=null;
+        for(int i=0;i<100&&graph is null;i++){graph=OwnedWindows.OfType<GraphEditorWindow>().SingleOrDefault(w=>w.IsVisible);if(graph is null)await Task.Delay(20);}
+        if(graph is null)throw new Exception("Locked portal graph editor missing");
+        try
+        {
+            Button Find(string key)=>graph.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L(key));
+            await Task.Delay(70);var undo=Find("GraphUndo");var redo=Find("GraphRedo");var unsaved=await ProjectService.ReadSceneGraphSourceAsync(project,scene);
+            if(!undo.IsEnabled||unsaved is null||!before.SequenceEqual(unsaved.Bytes))throw new Exception("Locked portal saved prematurely");
+            undo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(60);if(undo.IsEnabled||!redo.IsEnabled)throw new Exception("Locked portal is not one undo");
+            redo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(60);Find("SaveNow").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            for(int i=0;i<100&&graph.IsVisible;i++)await Task.Delay(30);if(graph.IsVisible)throw new Exception("Locked portal graph save failed");
+        }
+        finally{if(graph.IsVisible)graph.Close(false);}
+        var authored=await ProjectService.LoadSceneGraphAsync(project,scene)??throw new Exception("Locked portal graph absent");
+        if(source.Document.Connections.Any(edge=>!authored.Document.Connections.Contains(edge))||!sceneBefore.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath))||
+            authored.Document.Nodes.Where(n=>!source.Document.Nodes.Any(old=>old.Id==n.Id)).Any(n=>n.NodeTypeId is GraphNodeTypes.CommandSessionInt or GraphNodeTypes.StoreSessionInt))
+            throw new Exception("Locked portal changed original graph or writes shared inventory");
+        var duplicate=Draft(scene,authored.Document);var previous=duplicate.Document;
+        try{duplicate.AttachLockedPortal(scene,portal,settings);throw new Exception("Locked portal overwrote handler");}catch(InvalidOperationException){}
+        if(!ReferenceEquals(previous,duplicate.Document))throw new Exception("Locked portal duplicate mutated draft");
+        var state=new GraphSessionState();state.TryWrite(inventory,3);var instance=authored.Compiled.Instantiate(session:state);instance.Start();
+        if(instance.KeyChanged("E",true,GraphCompiler.MaxNodes).Commands.Any(c=>c.Kind==GraphGameCommandKind.ChangeScene))throw new Exception("Locked portal outside transitioned");
+        instance.KeyChanged("E",false,GraphCompiler.MaxNodes);instance.Enter(portal.Id);instance.Exit(portal.Id);
+        if(instance.KeyChanged("E",true,GraphCompiler.MaxNodes).Commands.Any(c=>c.Kind==GraphGameCommandKind.ChangeScene))throw new Exception("Locked portal exited zone still transitioned");
+        instance.KeyChanged("E",false,GraphCompiler.MaxNodes);instance.Enter(portal.Id);
+        if(!instance.KeyChanged("E",true,GraphCompiler.MaxNodes).Commands.Any(c=>c.Kind==GraphGameCommandKind.ChangeScene&&c.SceneId==target.SceneId)||state.Read(inventory)!=3)
+            throw new Exception("Locked portal wrong target or spent keys");
+        var exact=new GraphSessionState();exact.TryWrite(inventory.ToLowerInvariant(),3);
+        var exactInstance=authored.Compiled.Instantiate(session:exact);exactInstance.Start();exactInstance.Enter(portal.Id);
+        var denied=exactInstance.KeyChanged("E",true,GraphCompiler.MaxNodes);
+        if(denied.Commands.Any(c=>c.Kind==GraphGameCommandKind.ChangeScene)||denied.Message!=settings.Gate.FailurePrefix+"0"||exact.Count!=1)
+            throw new Exception("Locked portal confused differently cased key or wrote missing state");
+        exactInstance.KeyChanged("E",false,GraphCompiler.MaxNodes);exact.TryWrite(inventory,2);
+        for(int i=0;i<GraphSessionState.MaxKeys-2;i++)exact.TryWrite("Fill."+i,0);
+        var exactResult=exactInstance.KeyChanged("E",true,GraphCompiler.MaxNodes);
+        if(exactResult.Commands.Count(c=>c.Kind==GraphGameCommandKind.ChangeScene&&c.SceneId==target.SceneId)!=1||exact.Read(inventory)!=2||exact.Count!=GraphSessionState.MaxKeys)
+            throw new Exception("Locked portal exact threshold or full session read-only access failed");
+
+        // Actual editor F5/F6: denied below threshold, enter again with stock, transition and retain it.
+        try
+        {
+            OnRunClick(this,new RoutedEventArgs());OnPauseRuntimeClick(this,new RoutedEventArgs());
+            var world=_runtimeService??throw new Exception("Locked portal F5 missing");await Task.Delay(80);world.SetPreviewFocus(true);
+            void Step(int ticks){for(int i=0;i<ticks;i++)OnStepRuntimeClick(this,new RoutedEventArgs());}
+            void Move(int direction,int ticks){world.SetMovementKey(direction,true);Step(ticks);world.SetMovementKey(direction,false);}
+            void Press(){world.SetGraphKey("E",true);Step(1);world.SetGraphKey("E",false);Step(1);}
+            Press();if(world.LogicStatus!=L("ScriptLockedPortalOutside"))throw new Exception("Locked portal F5 outside not denied");
+            Move(3,48);Press();if(world.LogicStatus!=settings.Gate.FailurePrefix+"0"||_runtimeScene?.SceneId!=scene.SceneId)throw new Exception("Locked portal F5 insufficient not denied");
+            Move(3,45);if(world.SessionState.Read(inventory)!=3)throw new Exception("Locked portal F5 pickup missing");
+            Move(1,45);if(_runtimeScene?.SceneId!=scene.SceneId||world.LogicStatus!=settings.NearPrompt)throw new Exception("Locked portal automatic entry or reentry prompt wrong");
+            world.SetGraphKey("E",true);world.QueueHudClick(button.Id);Step(1);
+            if(_runtimeScene?.SceneId!=target.SceneId||_runtimeService?.SessionState.Read(inventory)!=3)throw new Exception("Locked portal F5 failed explicit transition or spent key");
+        }
+        finally{StopRuntime();}
+        // Exported Data: use actual window controls, return to the original room and use the same key again.
+        string runtime=Path.Combine(root.FullName,"LockedPortalRuntime"),parent=Path.Combine(root.FullName,"LockedPortalExport");
+        Directory.CreateDirectory(Path.Combine(runtime,"Engine"));Directory.CreateDirectory(Path.Combine(runtime,"Editor"));Directory.CreateDirectory(parent);
+        File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/runtime-files.txt"),"");
+        string exe=await ProjectService.ExportGameAsync(runtime,parent,project,scene);
+        var game=RuntimePreviewWindow.OpenGame(Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj"),Path.Combine(root.FullName,"LockedPortalSaves"));
+        try
+        {
+            game.Show();bool Displays(string text)=>game.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.IsVisible&&t.Text==text);
+            async Task Until(Func<bool> ready,string error){for(int i=0;i<180&&!ready();i++)await Task.Delay(40);if(!ready())throw new Exception(error);}
+            void Key(PhysicalKey key,bool down)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=down?KeyDownEvent:KeyUpEvent,PhysicalKey=key});
+            void Enter()=>game.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid id&&id==button.Id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(()=>Displays(stock+"0"),"Locked portal standalone initial HUD");Enter();await Until(()=>Displays(L("ScriptLockedPortalOutside")),"Locked portal standalone outside denied");
+            Key(PhysicalKey.D,true);await Until(()=>Displays(settings.NearPrompt),"Locked portal standalone zone missing");Key(PhysicalKey.D,false);Enter();
+            await Until(()=>Displays(settings.Gate.FailurePrefix+"0"),"Locked portal standalone insufficient not denied");
+            Key(PhysicalKey.D,true);await Until(()=>Displays(stock+"3"),"Locked portal standalone keys not collected");Key(PhysicalKey.D,false);
+            Key(PhysicalKey.A,true);await Until(()=>Displays(settings.NearPrompt),"Locked portal standalone reentry missing");Key(PhysicalKey.A,false);Enter();
+            await Until(()=>Displays(targetLabel)&&Displays(stock+"3"),"Locked portal standalone target/stock wrong");CaptureTestWindow(game,"locked-portal-destination");
+            Key(PhysicalKey.D,true);await Until(()=>!Displays(targetLabel)&&Displays(stock+"3"),"Locked portal standalone did not return with stock");Key(PhysicalKey.D,false);
+            Key(PhysicalKey.D,true);await Until(()=>Displays(settings.NearPrompt),"Locked portal returned scene gate missing");Key(PhysicalKey.D,false);
+            Key(PhysicalKey.E,true);await Until(()=>Displays(targetLabel)&&Displays(stock+"3"),"Locked portal standalone second access failed");Key(PhysicalKey.E,false);
+        }
+        finally{game.Close();}
+        var copied=await _projectService.DuplicateSceneAsync(project,Path.GetFileName(scene.SceneFilePath),"Копия портала");
+        var copiedGraph=await ProjectService.LoadSceneGraphAsync(project,copied)??throw new Exception("Locked portal copy missing graph");
+        var copiedPortal=copied.Entities.Single(e=>e.Name==portal.Name);
+        if(copiedPortal.Id==portal.Id||!copiedGraph.Document.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.TriggerEnter&&SceneGraphDraft.ReadId(n,"entity_id")==copiedPortal.Id)||
+            !copiedGraph.Document.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.ChangeScene&&SceneGraphDraft.ReadId(n,"scene_id")==target.SceneId))throw new Exception("Locked portal copy lost local or destination identity");
+        var disk=await ProjectService.ReadSceneGraphSourceAsync(project,scene);
+        if(disk is null||!authored.Bytes.SequenceEqual(disk.Bytes)||!sceneBefore.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)))throw new Exception("Locked portal runtime changed authored files");
+    }
+}
