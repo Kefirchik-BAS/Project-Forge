@@ -32,6 +32,8 @@ internal sealed class SceneTileMap
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int? CollisionLayer = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int? CollisionMask = null);
     private readonly Dictionary<(int X, int Y), TileCell[]> _chunks;
+    // Same resident arrays as the dictionary; stable chunk row-major order for wide sparse views.
+    private readonly KeyValuePair<(int X, int Y), TileCell[]>[] _residentChunks;
     private readonly HashSet<(int X,int Y)> _solidCells;
     internal int CellSize { get; }
     internal int CollisionLayer { get; }
@@ -76,11 +78,22 @@ internal sealed class SceneTileMap
         HasOrientations=sorted.Any(cell=>cell.Orientation!=default);
         CollisionRects = Array.AsReadOnly(BuildCollisionRects(cellSize, sorted));
         _chunks = sorted.GroupBy(cell => (ChunkOf(cell.X), ChunkOf(cell.Y))).ToDictionary(group => group.Key, group => group.ToArray());
+        _residentChunks = [];
         if (sorted.Length > 0)
         {
-            double left = (sorted.Min(cell => cell.X) - 0.5) * cellSize, top = (sorted.Min(cell => cell.Y) - 0.5) * cellSize;
-            double right = (sorted.Max(cell => cell.X) + 0.5) * cellSize, bottom = (sorted.Max(cell => cell.Y) + 0.5) * cellSize;
+            int minX = sorted.Min(cell => cell.X), minY = sorted.Min(cell => cell.Y);
+            int maxX = sorted.Max(cell => cell.X), maxY = sorted.Max(cell => cell.Y);
+            double left = (minX - 0.5) * cellSize, top = (minY - 0.5) * cellSize;
+            double right = (maxX + 0.5) * cellSize, bottom = (maxY + 0.5) * cellSize;
             WorldBounds = new Rect(left, top, right - left, bottom - top);
+
+            // A clipped view cannot cover more than this map-wide chunk rectangle,
+            // including the adjacent cells touching its extent. Dense maps can never
+            // benefit from the resident scan: avoid its allocation and branch math.
+            long mapCandidates = ((long)ChunkOf(maxX + 1) - ChunkOf(minX - 1) + 1) *
+                ((long)ChunkOf(maxY + 1) - ChunkOf(minY - 1) + 1);
+            if (mapCandidates > 2L * _chunks.Count)
+                _residentChunks = _chunks.OrderBy(chunk => chunk.Key.Y).ThenBy(chunk => chunk.Key.X).ToArray();
         }
     }
 
@@ -215,13 +228,34 @@ internal sealed class SceneTileMap
         var bottom = Math.Min(world.Bottom, extent.Bottom);
         int x0 = (int)Math.Ceiling(left / CellSize - 0.5), x1 = (int)Math.Floor(right / CellSize + 0.5);
         int y0 = (int)Math.Ceiling(top / CellSize - 0.5), y1 = (int)Math.Floor(bottom / CellSize + 0.5);
-        for (int cy = ChunkOf(y0); cy <= ChunkOf(y1); cy++)
-        for (int cx = ChunkOf(x0); cx <= ChunkOf(x1); cx++)
+        if (x0 > x1 || y0 > y1) yield break;
+        int cx0 = ChunkOf(x0), cx1 = ChunkOf(x1), cy0 = ChunkOf(y0), cy1 = ChunkOf(y1);
+        // Fit-all on a sparse 8-unit map can otherwise probe nearly 25,000
+        // empty chunk addresses per layer. Visit resident chunks only when that
+        // rectangle is substantially larger than the entire resident catalogue.
+        // Narrow or dense views retain the original coordinate/dictionary traversal.
+        if (_residentChunks.Length != 0 &&
+            ((long)cx1 - cx0 + 1) * ((long)cy1 - cy0 + 1) > 2L * _residentChunks.Length)
+        {
+            foreach (var resident in _residentChunks)
+            {
+                if (resident.Key.X < cx0 || resident.Key.X > cx1 || resident.Key.Y < cy0 || resident.Key.Y > cy1) continue;
+                // Identical cell bounds and layer filter to the dense path; resident
+                // chunks and their cells keep the original Y/X and authored order.
+                foreach (var cell in resident.Value)
+                    if (cell.X >= x0 && cell.X <= x1 && cell.Y >= y0 && cell.Y <= y1 &&
+                        (!foreground.HasValue || foreground.Value == (cell.Layer >= ForegroundStart))) yield return cell;
+            }
+            yield break;
+        }
+
+        for (int cy = cy0; cy <= cy1; cy++)
+        for (int cx = cx0; cx <= cx1; cx++)
         {
             if (!_chunks.TryGetValue((cx, cy), out var chunk)) continue;
             foreach (var cell in chunk)
                 if (cell.X >= x0 && cell.X <= x1 && cell.Y >= y0 && cell.Y <= y1 &&
-                    (!foreground.HasValue || foreground.Value==(cell.Layer>=ForegroundStart))) yield return cell;
+                    (!foreground.HasValue || foreground.Value == (cell.Layer >= ForegroundStart))) yield return cell;
         }
     }
 

@@ -1,0 +1,107 @@
+using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
+using ProjectForge.GameSdk;
+
+namespace ProjectForge.Editor;
+
+/// <summary>Names are suggestions for a future explicit gameplay binding, never executable instances.</summary>
+internal sealed record CSharpBehaviourCatalog(string[] Names, bool Complete)
+{
+    internal const int MaxNames = 128;
+    private const int MaxTypes = 4096;
+    private const int MaxMethods = 32768;
+    private const int MaxDepth = 64;
+    private const long MaxAssemblyBytes = 16 * 1024 * 1024;
+
+    /// <summary>
+    /// Inspect only metadata from the compiler's temporary output. Never load the assembly, resolve a
+    /// user dependency, execute an initializer, or construct a behaviour. The trusted SDK identity is
+    /// the editor's existing GameSdk reference. Unsupported signatures/oversized tables fail closed.
+    /// </summary>
+    internal static CSharpBehaviourCatalog Read(string path, CancellationToken token)
+    {
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            if (stream.Length is < 1 or > MaxAssemblyBytes) return new([], false);
+            using var pe = new PEReader(stream, PEStreamOptions.PrefetchMetadata);
+            if (!pe.HasMetadata) return new([], false);
+            var reader = pe.GetMetadataReader();
+            if (!reader.IsAssembly || reader.TypeDefinitions.Count > MaxTypes || reader.MethodDefinitions.Count > MaxMethods)
+                return new([], false);
+            var sdk = typeof(GameBehaviour).Assembly.GetName();
+            var names = new List<string>();
+            foreach (var handle in reader.TypeDefinitions)
+            {
+                token.ThrowIfCancellationRequested();
+                var type = reader.GetTypeDefinition(handle);
+                if ((type.Attributes & TypeAttributes.VisibilityMask) != TypeAttributes.Public ||
+                    (type.Attributes & (TypeAttributes.Abstract | TypeAttributes.Interface)) != 0 ||
+                    !type.GetDeclaringType().IsNil || type.GetGenericParameters().Count != 0 ||
+                    !InheritsBehaviour(reader, handle, sdk) || !HasPublicDefaultConstructor(reader, type))
+                    continue;
+                string name = reader.GetString(type.Name);
+                string ns = reader.GetString(type.Namespace);
+                string qualified = ns.Length == 0 ? name : ns + "." + name;
+                if (qualified.Length is < 1 or > 256 || qualified.Any(char.IsControl)) return new([], false);
+                names.Add(qualified);
+            }
+            names.Sort(StringComparer.Ordinal);
+            return new(names.Take(MaxNames).ToArray(), names.Count <= MaxNames);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or BadImageFormatException or InvalidOperationException or ArgumentException)
+        { return new([], false); }
+    }
+
+    /// <summary>Follow only bounded non-generic local type definitions until the exact trusted SDK base is found.</summary>
+    private static bool InheritsBehaviour(MetadataReader reader, TypeDefinitionHandle handle, AssemblyName sdk)
+    {
+        EntityHandle next = reader.GetTypeDefinition(handle).BaseType;
+        var seen = new HashSet<TypeDefinitionHandle> { handle };
+        for (int depth = 0; depth < MaxDepth && !next.IsNil; ++depth)
+        {
+            if (next.Kind == HandleKind.TypeDefinition)
+            {
+                var parent = (TypeDefinitionHandle)next;
+                if (!seen.Add(parent)) return false;
+                next = reader.GetTypeDefinition(parent).BaseType;
+                continue;
+            }
+            if (next.Kind != HandleKind.TypeReference) return false;
+            var reference = reader.GetTypeReference((TypeReferenceHandle)next);
+            if (reader.GetString(reference.Name) != nameof(GameBehaviour) ||
+                reader.GetString(reference.Namespace) != typeof(GameBehaviour).Namespace ||
+                reference.ResolutionScope.Kind != HandleKind.AssemblyReference)
+                return false;
+            var assembly = reader.GetAssemblyReference((AssemblyReferenceHandle)reference.ResolutionScope);
+            return reader.GetString(assembly.Name) == sdk.Name && assembly.Version == sdk.Version &&
+                string.Equals(reader.GetString(assembly.Culture), sdk.CultureName ?? "", StringComparison.OrdinalIgnoreCase) &&
+                (assembly.Flags & AssemblyFlags.PublicKey) == 0 &&
+                reader.GetBlobBytes(assembly.PublicKeyOrToken).AsSpan().SequenceEqual(sdk.GetPublicKeyToken() ?? []);
+        }
+        return false;
+    }
+
+    /// <summary>Accept only a real public parameterless instance constructor with a void signature.</summary>
+    private static bool HasPublicDefaultConstructor(MetadataReader reader, TypeDefinition type)
+    {
+        foreach (var handle in type.GetMethods())
+        {
+            var method = reader.GetMethodDefinition(handle);
+            if (reader.GetString(method.Name) != ".ctor" ||
+                (method.Attributes & MethodAttributes.MemberAccessMask) != MethodAttributes.Public ||
+                (method.Attributes & MethodAttributes.Static) != 0 ||
+                (method.Attributes & (MethodAttributes.SpecialName | MethodAttributes.RTSpecialName)) !=
+                    (MethodAttributes.SpecialName | MethodAttributes.RTSpecialName))
+                continue;
+            var signature = reader.GetBlobReader(method.Signature);
+            var header = signature.ReadSignatureHeader();
+            if (header.Kind == SignatureKind.Method && header.IsInstance && !header.IsGeneric &&
+                signature.ReadCompressedInteger() == 0 && signature.ReadSignatureTypeCode() == SignatureTypeCode.Void &&
+                signature.RemainingBytes == 0)
+                return true;
+        }
+        return false;
+    }
+}

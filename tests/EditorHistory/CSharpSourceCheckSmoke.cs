@@ -22,9 +22,23 @@ public partial class MainWindow
         string marker = Path.Combine(root.FullName, "compiler-must-not-run.marker");
         var project = await _projectService.CreateAsync(root.FullName, "CSharp Check");
         string directory = Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(project.ProjectFilePath)!, "Scripts")).FullName;
-        string valid = "using ProjectForge.GameSdk;\nnamespace Game;\npublic sealed class CheckedBehaviour : GameBehaviour { protected override void OnStart() { Helper.Run(); } }";
-        string helper = "using System.Runtime.CompilerServices;\nnamespace Game;\npublic static class Helper { public static void Run() {} " +
-            "[ModuleInitializer] public static void Init() { System.IO.File.WriteAllText(" + System.Text.Json.JsonSerializer.Serialize(marker) + ", \"unexpected\"); } }";
+        string valid = """
+            using ProjectForge.GameSdk;
+            namespace Game;
+            public abstract class BaseBehaviour : GameBehaviour {}
+            public sealed class CheckedBehaviour : BaseBehaviour { protected override void OnStart() { Helper.Run(); } }
+            public sealed class SecondBehaviour : GameBehaviour {}
+            internal sealed class InternalBehaviour : GameBehaviour {}
+            public abstract class AbstractBehaviour : GameBehaviour {}
+            public sealed class GenericBehaviour<T> : GameBehaviour {}
+            public sealed class NoDefaultBehaviour : GameBehaviour { public NoDefaultBehaviour(int value) {} }
+            public sealed class PrivateDefaultBehaviour : GameBehaviour { private PrivateDefaultBehaviour() {} }
+            public class Outer { public sealed class NestedBehaviour : GameBehaviour {} }
+            public class NotBehaviour {}
+            """;
+        string helper = "using System.Runtime.CompilerServices;\nnamespace Game { public static class Helper { public static void Run() {} " +
+            "[ModuleInitializer] public static void Init() { System.IO.File.WriteAllText(" + System.Text.Json.JsonSerializer.Serialize(marker) + ", \"unexpected\"); } } } " +
+            "namespace Other { public sealed class CheckedBehaviour : ProjectForge.GameSdk.GameBehaviour {} }";
         string mainFile = Path.Combine(directory, "CheckedBehaviour.cs"), helperFile = Path.Combine(directory, "Helper.cs");
         File.WriteAllText(mainFile, valid); File.WriteAllText(helperFile, helper);
         if (CSharpSourceCheck.FindCompiler([Path.Combine(root.FullName, "no-sdk")]) is not null ||
@@ -59,6 +73,15 @@ public partial class MainWindow
                 throw new Exception("Actual compiler did not report " + expected + ": " + diagnostics.Text);
             }
             await Check(EditorLocalization.Get("CodeCheckPass"));
+            string[] ExpectedNames = ["Game.CheckedBehaviour", "Game.SecondBehaviour", "Other.CheckedBehaviour"];
+            void CheckCatalogue()
+            {
+                string text = diagnostics.Text ?? "";
+                string[] listed = text.Split('\n').Where(line => line.StartsWith("Game.", StringComparison.Ordinal) || line.StartsWith("Other.", StringComparison.Ordinal)).ToArray();
+                if (!listed.SequenceEqual(ExpectedNames) || !text.Contains(EditorLocalization.Format("CodeCheckBehaviours", ExpectedNames.Length), StringComparison.Ordinal))
+                    throw new Exception("Compiler metadata catalogue returned wrong behaviour candidates: " + text);
+            }
+            CheckCatalogue();
             if (File.Exists(marker) || Directory.GetFiles(directory).Length != 2)
                 throw new Exception("Compiler executed code or wrote a project artifact.");
             // The currently edited file and a staged background buffer are checked without saving either.
@@ -67,6 +90,7 @@ public partial class MainWindow
             files.SelectedItem = "CheckedBehaviour.cs"; Click(open);
             await Check(EditorLocalization.Get("CodeCheckError"));
             if (diagnostics.Text?.Contains("Helper.cs") != true || diagnostics.Text.Contains("CS") != true ||
+                diagnostics.Text.Contains("Game.CheckedBehaviour", StringComparison.Ordinal) ||
                 File.ReadAllText(mainFile) != valid || File.ReadAllText(helperFile) != helper)
                 throw new Exception("Compiler ignored the background draft or changed saved source.");
             files.SelectedItem = "Helper.cs"; Click(open);
@@ -79,12 +103,23 @@ public partial class MainWindow
                 throw new Exception("Compiler ignored the active unsaved buffer.");
             source.Text = valid;
             await Check(EditorLocalization.Get("CodeCheckPass"));
+            CheckCatalogue();
             await Task.Delay(150);
             if (diagnostics.Text?.Contains(EditorLocalization.Get("CodeCheckStale")) == true)
                 throw new Exception("Fresh compiler result falsely reports a stale snapshot.");
             if (File.Exists(marker) || Directory.GetFiles(directory).Length != 2)
                 throw new Exception("Successful recheck executed source or created output in the project.");
             CaptureTestWindow(window, "csharp-source-check");
+            // Metadata inspection is bounded and deterministic; a compiled plain class is not a behaviour.
+            var noCandidates = await CSharpSourceCheck.CheckAsync([new("Plain.cs", "public class Plain {}")], CancellationToken.None);
+            if (noCandidates.Status != CSharpCheckStatus.Success || noCandidates.Behaviours is not { Complete: true, Names.Length: 0 })
+                throw new Exception("Plain C# was incorrectly catalogued as bindable.");
+            var crowded = "using ProjectForge.GameSdk; namespace Lots; " + string.Join("\n", Enumerable.Range(0, CSharpBehaviourCatalog.MaxNames + 2).Reverse()
+                .Select(i => $"public class B{i:D3} : GameBehaviour {{}}"));
+            var crowdedResult = await CSharpSourceCheck.CheckAsync([new("Lots.cs", crowded)], CancellationToken.None);
+            if (crowdedResult.Status != CSharpCheckStatus.Success || crowdedResult.Behaviours is not { Complete: false } bounded ||
+                !bounded.Names.SequenceEqual(Enumerable.Range(0, CSharpBehaviourCatalog.MaxNames).Select(i => $"Lots.B{i:D3}")))
+                throw new Exception("Metadata catalogue limit or deterministic sorting failed.");
         }
         finally
         {

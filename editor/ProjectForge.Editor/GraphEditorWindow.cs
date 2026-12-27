@@ -196,7 +196,8 @@ internal sealed partial class GraphEditorWindow : Window
             if (recipe is not { } settings) return;
             TryEdit(() =>
             {
-                _selected = _draft.InsertRecipe(settings.Index, settings.Message, settings.Variable, settings.Threshold);
+                _selected = settings.Consumable is { } consumable ? _draft.InsertConsumableRecipe(_scene, consumable) :
+                    _draft.InsertRecipe(settings.Index, settings.Message, settings.Variable, settings.Threshold);
                 _armed = null; Refresh(); if (_selected is Guid id) FocusNode(id);
             });
         }));

@@ -9,6 +9,18 @@
       "name": "Этап",
       "data_type": "Int32",
       "default_value": 0
+    },
+    {
+      "id": "6eab7607-f626-4fa0-b049-b68a730116b0",
+      "name": "Снимок здоровья",
+      "data_type": "Int32",
+      "default_value": 0
+    },
+    {
+      "id": "3c643ce5-44d2-4e43-b599-88b8d7a20de0",
+      "name": "Снимок запаса аптечек",
+      "data_type": "Int32",
+      "default_value": 0
     }
   ],
   "functions": [],
@@ -54,6 +66,20 @@
       "event_type_id": "forge.event.ui_click",
       "payload_parameters": [],
       "entry_node_id": "222df6d8-93c0-59aa-ab47-f6a3db63e1a3"
+    },
+    {
+      "id": "fbffd063-da95-4d08-9c91-d056c2a52b51",
+      "event_type_id": "forge.event.key_down",
+      "name": "Аптечка — H",
+      "payload_parameters": [],
+      "entry_node_id": "0477d12c-b45c-46eb-9e88-d9cff85296e3"
+    },
+    {
+      "id": "e0a7a502-0786-4e06-a298-0e690c9fb015",
+      "event_type_id": "forge.event.ui_click",
+      "name": "Аптечка — HUD",
+      "payload_parameters": [],
+      "entry_node_id": "ff9e7b50-139c-42e6-9aa2-318e0ed0ba05"
     }
   ],
   "nodes": [
@@ -1029,6 +1055,459 @@
           "cardinality": "single"
         }
       ]
+    },
+    {
+      "id": "7a2a0cd7-57ec-4a89-a83e-55623c4790a4",
+      "node_type_id": "forge.game.read_int",
+      "node_version": 1,
+      "position": {
+        "x": 320,
+        "y": 1940
+      },
+      "properties": {
+        "variable_id": "6eab7607-f626-4fa0-b049-b68a730116b0",
+        "source": "health"
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "0477d12c-b45c-46eb-9e88-d9cff85296e3",
+      "node_type_id": "forge.event.key_down",
+      "node_version": 1,
+      "position": {
+        "x": 40,
+        "y": 1940
+      },
+      "properties": {
+        "key": "H"
+      },
+      "ports": [
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "ff9e7b50-139c-42e6-9aa2-318e0ed0ba05",
+      "node_type_id": "forge.event.ui_click",
+      "node_version": 1,
+      "position": {
+        "x": 40,
+        "y": 2160
+      },
+      "properties": {
+        "button_id": "3b4063aa-7000-5950-acde-dccbe0ad26a7"
+      },
+      "ports": [
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "2b77532b-64a7-4f4f-8aa5-4304c9e68c18",
+      "node_type_id": "forge.flow.branch_int_gt",
+      "node_version": 1,
+      "position": {
+        "x": 600,
+        "y": 1940
+      },
+      "properties": {
+        "variable_id": "6eab7607-f626-4fa0-b049-b68a730116b0",
+        "value": 0
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "true",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        },
+        {
+          "id": "false",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "873cb0ec-e585-40da-983d-2beb87cf8186",
+      "node_type_id": "forge.flow.branch_int_lt",
+      "node_version": 1,
+      "position": {
+        "x": 880,
+        "y": 1940
+      },
+      "properties": {
+        "variable_id": "6eab7607-f626-4fa0-b049-b68a730116b0",
+        "value": 100
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "true",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        },
+        {
+          "id": "false",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "f2da3b74-abe7-47f6-b401-5be93f3ac529",
+      "node_type_id": "forge.session.compare_int",
+      "node_version": 1,
+      "position": {
+        "x": 1160,
+        "y": 1940
+      },
+      "properties": {
+        "key": "Экспедиция.Аптечки",
+        "operation": "ge",
+        "value": 1
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "true",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        },
+        {
+          "id": "false",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "2aca8c3a-698f-42e2-bdac-88b21e18f198",
+      "node_type_id": "forge.flow.message",
+      "node_version": 1,
+      "position": {
+        "x": 880,
+        "y": 2220
+      },
+      "properties": {
+        "text": "Нельзя использовать аптечку без живого игрока."
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "0974946d-59e8-4493-874c-19922285d76f",
+      "node_type_id": "forge.flow.end",
+      "node_version": 1,
+      "position": {
+        "x": 1160,
+        "y": 2220
+      },
+      "properties": {},
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        }
+      ]
+    },
+    {
+      "id": "e3577e75-f8a9-4c5b-9ecf-67ae3afa67a6",
+      "node_type_id": "forge.flow.message",
+      "node_version": 1,
+      "position": {
+        "x": 1160,
+        "y": 2500
+      },
+      "properties": {
+        "text": "Здоровье уже полное. Аптечка не потрачена."
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "060ab298-53e2-4659-a480-db6f4220b7a1",
+      "node_type_id": "forge.flow.end",
+      "node_version": 1,
+      "position": {
+        "x": 1440,
+        "y": 2500
+      },
+      "properties": {},
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        }
+      ]
+    },
+    {
+      "id": "014629c0-fb76-46f7-8000-fabc5690ccc6",
+      "node_type_id": "forge.session.load_int",
+      "node_version": 1,
+      "position": {
+        "x": 1440,
+        "y": 2220
+      },
+      "properties": {
+        "variable_id": "3c643ce5-44d2-4e43-b599-88b8d7a20de0",
+        "key": "Экспедиция.Аптечки"
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "06f0d618-a458-4cc7-bbce-55d4594df288",
+      "node_type_id": "forge.flow.message_int",
+      "node_version": 1,
+      "position": {
+        "x": 1720,
+        "y": 2220
+      },
+      "properties": {
+        "text": "Не хватает аптечек. Нужно: 1. Доступно: ",
+        "variable_id": "3c643ce5-44d2-4e43-b599-88b8d7a20de0"
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "2b2cc6a9-e2bd-492c-8d53-f5f6d08951e3",
+      "node_type_id": "forge.flow.end",
+      "node_version": 1,
+      "position": {
+        "x": 2000,
+        "y": 2220
+      },
+      "properties": {},
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        }
+      ]
+    },
+    {
+      "id": "eedd196b-d71b-4323-8215-987175fd404d",
+      "node_type_id": "forge.session.command_int",
+      "node_version": 1,
+      "position": {
+        "x": 1440,
+        "y": 1940
+      },
+      "properties": {
+        "key": "Экспедиция.Аптечки",
+        "operation": "subtract",
+        "value": 1
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "0c225456-bc32-41d2-8250-be3712088db7",
+      "node_type_id": "forge.game.change_health",
+      "node_version": 1,
+      "position": {
+        "x": 1720,
+        "y": 1940
+      },
+      "properties": {
+        "value": 25
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "ac084220-4fbc-419f-aa3e-372fe6d8ce5a",
+      "node_type_id": "forge.session.load_int",
+      "node_version": 1,
+      "position": {
+        "x": 2000,
+        "y": 1940
+      },
+      "properties": {
+        "variable_id": "3c643ce5-44d2-4e43-b599-88b8d7a20de0",
+        "key": "Экспедиция.Аптечки"
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "340f42a0-7977-4bba-a05c-a214ab31dba9",
+      "node_type_id": "forge.flow.message_int",
+      "node_version": 1,
+      "position": {
+        "x": 2280,
+        "y": 1940
+      },
+      "properties": {
+        "text": "Аптечка использована (до +25 здоровья). Осталось: ",
+        "variable_id": "3c643ce5-44d2-4e43-b599-88b8d7a20de0"
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "6ed6882a-9612-4584-a816-f90540070ae3",
+      "node_type_id": "forge.flow.end",
+      "node_version": 1,
+      "position": {
+        "x": 2560,
+        "y": 1940
+      },
+      "properties": {},
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        }
+      ]
     }
   ],
   "connections": [
@@ -1339,7 +1818,132 @@
       "from_port_id": "out",
       "to_node_id": "e7fca127-9a6e-5e01-ae53-90cf5d9a30ad",
       "to_port_id": "in"
+    },
+    {
+      "id": "4f714ccc-3917-413b-b233-b173e993eadb",
+      "from_node_id": "0477d12c-b45c-46eb-9e88-d9cff85296e3",
+      "from_port_id": "out",
+      "to_node_id": "7a2a0cd7-57ec-4a89-a83e-55623c4790a4",
+      "to_port_id": "in"
+    },
+    {
+      "id": "93e9878b-c917-45ea-b69b-dd25e102b32a",
+      "from_node_id": "ff9e7b50-139c-42e6-9aa2-318e0ed0ba05",
+      "from_port_id": "out",
+      "to_node_id": "7a2a0cd7-57ec-4a89-a83e-55623c4790a4",
+      "to_port_id": "in"
+    },
+    {
+      "id": "200a9019-c229-42ab-b293-75a621a07297",
+      "from_node_id": "7a2a0cd7-57ec-4a89-a83e-55623c4790a4",
+      "from_port_id": "out",
+      "to_node_id": "2b77532b-64a7-4f4f-8aa5-4304c9e68c18",
+      "to_port_id": "in"
+    },
+    {
+      "id": "f9f1bfd8-9c37-41b7-a7d1-f1def76ee87b",
+      "from_node_id": "2b77532b-64a7-4f4f-8aa5-4304c9e68c18",
+      "from_port_id": "true",
+      "to_node_id": "873cb0ec-e585-40da-983d-2beb87cf8186",
+      "to_port_id": "in"
+    },
+    {
+      "id": "7e28151e-b3e3-4ad5-a2ea-6856bb5af9b8",
+      "from_node_id": "873cb0ec-e585-40da-983d-2beb87cf8186",
+      "from_port_id": "true",
+      "to_node_id": "f2da3b74-abe7-47f6-b401-5be93f3ac529",
+      "to_port_id": "in"
+    },
+    {
+      "id": "39b33193-2011-4130-b7c9-283beaff1457",
+      "from_node_id": "2b77532b-64a7-4f4f-8aa5-4304c9e68c18",
+      "from_port_id": "false",
+      "to_node_id": "2aca8c3a-698f-42e2-bdac-88b21e18f198",
+      "to_port_id": "in"
+    },
+    {
+      "id": "661dbc5a-c055-4514-b079-0dcd4ca5df87",
+      "from_node_id": "2aca8c3a-698f-42e2-bdac-88b21e18f198",
+      "from_port_id": "out",
+      "to_node_id": "0974946d-59e8-4493-874c-19922285d76f",
+      "to_port_id": "in"
+    },
+    {
+      "id": "a86c053d-f5f4-4ae1-9db4-c058dd415374",
+      "from_node_id": "873cb0ec-e585-40da-983d-2beb87cf8186",
+      "from_port_id": "false",
+      "to_node_id": "e3577e75-f8a9-4c5b-9ecf-67ae3afa67a6",
+      "to_port_id": "in"
+    },
+    {
+      "id": "2701e26b-d8d4-4e10-8e24-ed1bd0935729",
+      "from_node_id": "e3577e75-f8a9-4c5b-9ecf-67ae3afa67a6",
+      "from_port_id": "out",
+      "to_node_id": "060ab298-53e2-4659-a480-db6f4220b7a1",
+      "to_port_id": "in"
+    },
+    {
+      "id": "de9effe5-f2de-4dcb-988b-305e5448e8c4",
+      "from_node_id": "f2da3b74-abe7-47f6-b401-5be93f3ac529",
+      "from_port_id": "false",
+      "to_node_id": "014629c0-fb76-46f7-8000-fabc5690ccc6",
+      "to_port_id": "in"
+    },
+    {
+      "id": "dc470349-83b6-4e6c-a832-8214c4c263e6",
+      "from_node_id": "014629c0-fb76-46f7-8000-fabc5690ccc6",
+      "from_port_id": "out",
+      "to_node_id": "06f0d618-a458-4cc7-bbce-55d4594df288",
+      "to_port_id": "in"
+    },
+    {
+      "id": "8401ca51-9ff1-4b1b-9c58-802239783d46",
+      "from_node_id": "06f0d618-a458-4cc7-bbce-55d4594df288",
+      "from_port_id": "out",
+      "to_node_id": "2b2cc6a9-e2bd-492c-8d53-f5f6d08951e3",
+      "to_port_id": "in"
+    },
+    {
+      "id": "dce8eb22-d528-43fe-90f9-1347c79b80fc",
+      "from_node_id": "f2da3b74-abe7-47f6-b401-5be93f3ac529",
+      "from_port_id": "true",
+      "to_node_id": "eedd196b-d71b-4323-8215-987175fd404d",
+      "to_port_id": "in"
+    },
+    {
+      "id": "85becafb-1d4f-45a5-83cd-9ce8de7a0a1f",
+      "from_node_id": "eedd196b-d71b-4323-8215-987175fd404d",
+      "from_port_id": "out",
+      "to_node_id": "0c225456-bc32-41d2-8250-be3712088db7",
+      "to_port_id": "in"
+    },
+    {
+      "id": "4bd030af-a0ea-4f80-87e1-b933af0b95f3",
+      "from_node_id": "0c225456-bc32-41d2-8250-be3712088db7",
+      "from_port_id": "out",
+      "to_node_id": "ac084220-4fbc-419f-aa3e-372fe6d8ce5a",
+      "to_port_id": "in"
+    },
+    {
+      "id": "74fbfc7a-d38d-4e9a-8672-0107337f85c4",
+      "from_node_id": "ac084220-4fbc-419f-aa3e-372fe6d8ce5a",
+      "from_port_id": "out",
+      "to_node_id": "340f42a0-7977-4bba-a05c-a214ab31dba9",
+      "to_port_id": "in"
+    },
+    {
+      "id": "78fe4d91-0b79-47f2-bb63-d576e61dfc9b",
+      "from_node_id": "340f42a0-7977-4bba-a05c-a214ab31dba9",
+      "from_port_id": "out",
+      "to_node_id": "6ed6882a-9612-4584-a816-f90540070ae3",
+      "to_port_id": "in"
     }
   ],
-  "exposed_parameters": []
+  "exposed_parameters": [],
+  "metadata": {
+    "editor_node_notes": {
+      "7a2a0cd7-57ec-4a89-a83e-55623c4790a4": "Проверяем актуальное здоровье при каждом новом нажатии/клике. При полном здоровье или гибели ресурс не расходуется.",
+      "f2da3b74-abe7-47f6-b401-5be93f3ac529": "Проверяем точный общий ключ, затем списываем цену транзакционно. Незаписанный ключ равен 0; отрицательное количество не допускается."
+    }
+  }
 }

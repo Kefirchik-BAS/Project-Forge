@@ -12,6 +12,189 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Предыдущий точный обход прямоугольника чанков; эталон порядка и границ для независимых проверок.</summary>
+    private static Dictionary<(int X, int Y), TileCell[]> TileVisibilityReference(SceneTileMap map) =>
+        map.Cells.GroupBy(cell => (SceneTileMap.ChunkOf(cell.X), SceneTileMap.ChunkOf(cell.Y)))
+            .ToDictionary(group => group.Key, group => group.ToArray());
+
+    private static IEnumerable<TileCell> LegacyTileVisibility(SceneTileMap map,
+        Dictionary<(int X, int Y), TileCell[]> chunks, Rect world, bool? foreground)
+    {
+        if (map.Cells.Count == 0 || !double.IsFinite(world.X) || !double.IsFinite(world.Y) ||
+            !double.IsFinite(world.Width) || !double.IsFinite(world.Height) || world.Width <= 0 || world.Height <= 0 ||
+            map.WorldBounds is not Rect extent || !world.Intersects(extent)) yield break;
+        double left = Math.Max(world.X, extent.X), top = Math.Max(world.Y, extent.Y);
+        double right = Math.Min(world.Right, extent.Right), bottom = Math.Min(world.Bottom, extent.Bottom);
+        int x0 = (int)Math.Ceiling(left / map.CellSize - 0.5), x1 = (int)Math.Floor(right / map.CellSize + 0.5);
+        int y0 = (int)Math.Ceiling(top / map.CellSize - 0.5), y1 = (int)Math.Floor(bottom / map.CellSize + 0.5);
+        for (int cy = SceneTileMap.ChunkOf(y0); cy <= SceneTileMap.ChunkOf(y1); cy++)
+        for (int cx = SceneTileMap.ChunkOf(x0); cx <= SceneTileMap.ChunkOf(x1); cx++)
+        {
+            if (!chunks.TryGetValue((cx, cy), out var chunk)) continue;
+            foreach (var cell in chunk)
+                if (cell.X >= x0 && cell.X <= x1 && cell.Y >= y0 && cell.Y <= y1 &&
+                    (!foreground.HasValue || foreground.Value == (cell.Layer >= SceneTileMap.ForegroundStart))) yield return cell;
+        }
+    }
+
+    /// <summary>Квадрат из side² занятых чанков: широко разнесённых либо плотных, четыре независимых слоя.</summary>
+    private static SceneTileMap VisibilityFixture(int side, bool sparse)
+    {
+        int Coordinate(int index)
+        {
+            int chunk = sparse ? -79 + index * 157 / (side - 1) : index - side / 2;
+            return Math.Clamp(chunk * SceneTileMap.ChunkSize, -1249, 1249);
+        }
+        var cells = new List<TileCell>();
+        for (int y = 0; y < side; y++)
+        for (int x = 0; x < side; x++)
+        for (int layer = 0; layer < SceneTileMap.LayerCount; layer++)
+            cells.Add(new(Coordinate(x), Coordinate(y), $"Assets/Sprites/tile-{layer}.png", Layer: layer));
+        return new SceneTileMap(8, cells);
+    }
+
+    /// <summary>Точный порядок разрежённого/плотного обхода, отрицательные чанки, касания, слои и реальные пиксели.</summary>
+    private static void VerifyAdaptiveTileVisibility()
+    {
+        const string asset = "Assets/Sprites/atlas.png";
+        var red = new TileSourceRect(0, 0, 2, 2);
+        var blue = new TileSourceRect(2, 0, 2, 2);
+        // Chunk (-2,-1) precedes (-1,-1) even when a later Y is present in the
+        // earlier chunk: the renderer's historical order is chunk-major, not global cell-major.
+        var signed = new SceneTileMap(8, [
+            new(-1249, -1249, asset, Region: red),
+            new(1249, 1249, asset, Layer: 2, Region: blue),
+            new(-17, -16, asset, Region: red),
+            new(-17, -16, asset, Layer: 1, Region: blue),
+            new(-17, -15, asset, Layer: 2, Region: red),
+            new(-16, -16, asset, Region: red),
+            new(-16, -16, asset, Layer: 2, Region: blue),
+            new(-16, -15, asset, Layer: 3, Region: red),
+            new(0, 0, asset, Region: red)]);
+        var whole = new Rect(-10000, -10000, 20000, 20000);
+        var edge = new Rect(-132, -132, 1, 1);
+        if (!signed.Visible(edge, false).Select(c => (c.X, c.Layer)).SequenceEqual([(-17, 0), (-17, 1), (-16, 0)]))
+            throw new Exception("Пропущено касание отрицательной границы чанка.");
+        var random = new Random(7319);
+        foreach (var map in new[] { signed, VisibilityFixture(8, true), VisibilityFixture(16, true), VisibilityFixture(32, false), SceneTileMap.Empty })
+        {
+            var reference = TileVisibilityReference(map);
+            var views = new List<Rect> { whole, edge, new(-140, -132, 8, 8), new(-4, -4, 8, 8),
+                new(-100000, -100000, 32, 32), new(0, 0, 0, 10), new(10000, 10000, 20, 20),
+                new(-10000, -10000, 1, 1), new(9995, 9995, 1, 1) };
+            for (int i = 0; i < 80; i++)
+            {
+                double width = i % 2 == 0 ? random.Next(1, 900) : random.Next(1000, 22000);
+                double height = i % 2 == 0 ? random.Next(1, 900) : random.Next(1000, 22000);
+                views.Add(new Rect(random.Next(-11000, 11001), random.Next(-11000, 11001), width, height));
+            }
+            foreach (var view in views)
+            foreach (bool? foreground in new bool?[] { null, false, true })
+                if (!map.Visible(view, foreground).SequenceEqual(LegacyTileVisibility(map, reference, view, foreground)))
+                    throw new Exception("Адаптивный обход TileMap изменил порядок, видимые ячейки или слой.");
+        }
+
+        // Real Avalonia/Skia raster for a wide, sparse query and then pan/zoom.
+        // Two atlas crops distinguish both the signed neighbour and layer painter order.
+        using var atlas = new SKBitmap(4, 2);
+        for (int y = 0; y < 2; y++)
+        for (int x = 0; x < 4; x++) atlas.SetPixel(x, y, x < 2 ? SKColors.Red : SKColors.Blue);
+        using var encoded = atlas.Encode(SKEncodedImageFormat.Png, 100);
+        using var stream = new MemoryStream(encoded.ToArray());
+        using var image = new Avalonia.Media.Imaging.Bitmap(stream);
+        const int widthPixels = 512, heightPixels = 256;
+        SKBitmap Raster(TileMapCanvas canvas)
+        {
+            canvas.Measure(new Size(widthPixels, heightPixels)); canvas.Arrange(new Rect(0, 0, widthPixels, heightPixels));
+            using var raster = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(widthPixels, heightPixels));
+            raster.Render(canvas);
+            using var png = new MemoryStream(); raster.Save(png, new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+            return SKBitmap.Decode(png.ToArray());
+        }
+        var background = new TileMapCanvas(signed, new Point(-132, -128), 1, _ => image);
+        var foregroundCanvas = new TileMapCanvas(signed, new Point(-132, -128), 1, _ => image, true);
+        using (var pixels = Raster(background))
+        using (var top = Raster(foregroundCanvas))
+        {
+            if (pixels.GetPixel(252, 128) != SKColors.Blue || pixels.GetPixel(260, 128) != SKColors.Red ||
+                top.GetPixel(252, 128).Alpha != 0 || top.GetPixel(260, 128) != SKColors.Blue)
+                throw new Exception("Пиксели atlas/слои на отрицательной границе разрежённой TileMap.");
+        }
+        background.SetView(new Point(0, 0), 2);
+        foregroundCanvas.SetView(new Point(0, 0), 2);
+        using (var pixels = Raster(background))
+        using (var top = Raster(foregroundCanvas))
+            if (pixels.GetPixel(256, 128) != SKColors.Red || top.GetPixel(256, 128).Alpha != 0)
+                throw new Exception("Панорама/масштаб TileMap изменили выборку atlas.");
+        Console.WriteLine("Адаптивный TileMap: точная последовательность, отрицательные края, слои, панорама/масштаб и пиксели atlas PASS");
+    }
+
+    /// <summary>Опциональный CPU-замер реального SceneTileMap.Visible против прежнего алгоритма, без рендера и GPU.</summary>
+    private static void BenchmarkAdaptiveTileVisibility()
+    {
+        const int frames = 200, trials = 5;
+        void Measure(string name, SceneTileMap map, bool wide)
+        {
+            var reference = TileVisibilityReference(map);
+            var queries = Enumerable.Range(0, frames).Select(i =>
+            {
+                Rect view = wide ? new Rect(-10000 + (i % 21 - 10) * 40, -10000 + (i % 17 - 8) * 40, 20000, 20000)
+                    : new Rect(-800 + i % 20 * 48, -600 + i % 16 * 45, 480, 360);
+                bool? foreground = i % 3 == 0 ? null : i % 3 == 1;
+                return (View: view, Foreground: foreground);
+            }).ToArray();
+            foreach (var q in queries)
+                if (!map.Visible(q.View, q.Foreground).SequenceEqual(LegacyTileVisibility(map, reference, q.View, q.Foreground)))
+                    throw new Exception("Несовпадение точной последовательности видимых ячеек.");
+            ulong Checksum(Func<Rect, bool?, IEnumerable<TileCell>> visible)
+            {
+                ulong value = 17;
+                foreach (var q in queries)
+                {
+                    value = unchecked(value * 31 + 1);
+                    foreach (var cell in visible(q.View, q.Foreground))
+                    {
+                        value = unchecked(value * 31 + (uint)cell.X);
+                        value = unchecked(value * 31 + (uint)cell.Y);
+                        value = unchecked(value * 31 + (uint)cell.Layer);
+                    }
+                }
+                return value;
+            }
+            Func<Rect, bool?, IEnumerable<TileCell>> old = (view, foreground) => LegacyTileVisibility(map, reference, view, foreground);
+            Func<Rect, bool?, IEnumerable<TileCell>> current = map.Visible;
+            ulong expected = Checksum(old);
+            // The narrow cases are deliberately inexpensive; repeat their exact
+            // 200-view sequence to avoid reporting timer noise as a regression.
+            int repetitions = wide ? 1 : 20;
+            int samples = frames * repetitions;
+            (double ms, long bytes) Timed(Func<Rect, bool?, IEnumerable<TileCell>> visible)
+            {
+                for (int warm = 0; warm < 2; warm++) if (Checksum(visible) != expected) throw new Exception("Checksum прогрева.");
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                long started = System.Diagnostics.Stopwatch.GetTimestamp();
+                for (int pass = 0; pass < repetitions; pass++)
+                    if (Checksum(visible) != expected) throw new Exception("Checksum замера.");
+                return (System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds / samples,
+                    (GC.GetAllocatedBytesForCurrentThread() - before) / samples);
+            }
+            var oldResults = new (double ms, long bytes)[trials];
+            var newResults = new (double ms, long bytes)[trials];
+            for (int trial = 0; trial < trials; trial++)
+                if (trial % 2 == 0) { oldResults[trial] = Timed(old); newResults[trial] = Timed(current); }
+                else { newResults[trial] = Timed(current); oldResults[trial] = Timed(old); }
+            Array.Sort(oldResults, (a, b) => a.ms.CompareTo(b.ms));
+            Array.Sort(newResults, (a, b) => a.ms.CompareTo(b.ms));
+            var first = oldResults[trials / 2]; var second = newResults[trials / 2];
+            Console.WriteLine(FormattableString.Invariant(
+                $"{name}: {reference.Count} chunks, {frames} distinct views x {repetitions} repeats x {trials} trials | {first.ms:F6} -> {second.ms:F6} ms/view ({first.ms / second.ms:F2}x) | {first.bytes} -> {second.bytes} bytes/view | checksum {expected:X16}"));
+        }
+        Measure("Sparse/wide 64", VisibilityFixture(8, true), true);
+        Measure("Sparse/wide 256", VisibilityFixture(16, true), true);
+        Measure("Sparse/narrow 256", VisibilityFixture(16, true), false);
+        Measure("Dense/narrow 1024", VisibilityFixture(32, false), false);
+    }
+
     /// <summary>Explicitly marked terrain connects across pages and layers are independent; the dialog uses real pointer strokes.</summary>
     private async Task VerifyAutoTerrainAsync(DirectoryInfo root)
     {
@@ -230,6 +413,7 @@ public partial class MainWindow
             catch (InvalidDataException) { }
         }
         VerifyTileBrushStore(directory,atlasPath);
+        VerifyAdaptiveTileVisibility();
         var sparse = new SceneTileMap(32,[new(-17,-16,tile),new(-16,-16,alternate),new(0,0,tile),new(23,24,tile)]);
         if (SceneTileMap.ChunkOf(-17)!=-2||SceneTileMap.ChunkOf(-16)!=-1||SceneTileMap.ChunkOf(-1)!=-1||
             SceneTileMap.ChunkOf(0)!=0||SceneTileMap.ChunkOf(16)!=1||

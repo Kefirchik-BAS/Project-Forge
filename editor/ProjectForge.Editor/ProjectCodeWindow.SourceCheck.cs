@@ -132,6 +132,14 @@ internal sealed partial class ProjectCodeWindow
         _lastCheckText = EditorLocalization.Get(key) +
             (result.SdkVersion.Length == 0 ? "" : " · .NET SDK " + result.SdkVersion) +
             (result.Diagnostics.Length == 0 ? "" : "\n" + result.Diagnostics);
+        if (result.Behaviours is { } catalog)
+        {
+            _lastCheckText += "\n\n" + (catalog.Names.Length == 0
+                ? EditorLocalization.Get(catalog.Complete ? "CodeCheckBehavioursNone" : "CodeCheckBehavioursIncomplete")
+                : EditorLocalization.Format("CodeCheckBehaviours", catalog.Names.Length) + "\n" + string.Join("\n", catalog.Names));
+            if (catalog.Names.Length > 0 && !catalog.Complete)
+                _lastCheckText += "\n" + EditorLocalization.Get("CodeCheckBehavioursIncomplete");
+        }
         NotifySourceCheckChanged();
     }
 }

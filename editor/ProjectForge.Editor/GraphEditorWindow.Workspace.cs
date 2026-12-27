@@ -119,36 +119,97 @@ internal sealed partial class GraphEditorWindow
         public override string ToString() => Label;
     }
 
+    private sealed record GraphRecipeSelection(int Index, string Message, string Variable, int Threshold, ConsumableRecipeSettings? Consumable = null);
+
     /// <summary>Collect parameters for an editable recipe before inserting any nodes.</summary>
-    private async Task<(int Index, string Message, string Variable, int Threshold)?> SelectRecipeAsync()
+    private async Task<GraphRecipeSelection?> SelectRecipeAsync()
     {
-        var dialog = new Window { Title = T("GraphRecipes"), Width = 420, Height = 390,
+        var dialog = new Window { Title = T("GraphRecipes"), Width = 560, Height = 620, MinHeight = 380, MinWidth = 390,
             WindowStartupLocation = WindowStartupLocation.CenterOwner };
         var body = new StackPanel { Margin = new Thickness(14), Spacing = 8 };
-        dialog.Content = body;
-        var picker = new ComboBox { ItemsSource = new[] { T("GraphRecipeKey"), T("GraphRecipeTimer"), T("GraphRecipeCounter") },
-            SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
-        var message = new TextBox { Text = T("GraphDefaultMessage"), MaxLength = 280 };
-        var variable = new TextBox { Text = T("GraphCounter"), MaxLength = 80 };
-        var threshold = new TextBox { Text = "3" };
+        dialog.Content = new ScrollViewer { Content = body };
+        var picker = new ComboBox { Name = "GraphRecipeChoice", ItemsSource = new[] { T("GraphRecipeKey"), T("GraphRecipeTimer"),
+                T("GraphRecipeCounter"), T("GraphRecipeConsumable") }, SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var message = new TextBox { Name = "GraphRecipeMessage", Text = T("GraphDefaultMessage"), MaxLength = 280 };
+        var variable = new TextBox { Name = "GraphRecipeVariable", Text = T("GraphCounter"), MaxLength = 80 };
+        var threshold = new TextBox { Name = "GraphRecipeThresholdInput", Text = "3" };
+        var standard = new StackPanel { Spacing = 4 };
+        standard.Children.Add(Label(T("GraphMessage"))); standard.Children.Add(message);
         var counter = new StackPanel { Spacing = 4 };
         counter.Children.Add(Label(T("GraphVariableName"))); counter.Children.Add(variable);
         counter.Children.Add(Label(T("GraphRecipeThreshold"))); counter.Children.Add(threshold);
-        counter.IsVisible = false;
-        picker.SelectionChanged += (_, _) => counter.IsVisible = picker.SelectedIndex == 2;
-        var error = Label(""); error.TextWrapping = Avalonia.Media.TextWrapping.Wrap;
-        var insert = new Button { Content = T("GraphAddNode"), HorizontalAlignment = HorizontalAlignment.Right };
-        insert.Click += (_, _) =>
+        standard.Children.Add(counter);
+
+        var consumable = new StackPanel { Spacing = 6, IsVisible = false };
+        var resource = new TextBox { Name = "GraphConsumableCounter", Text = ConsumableRecipeSettings.DefaultCounter, MaxLength = GraphSessionState.MaxKeyLength };
+        var suggestions = new ComboBox { Name = "GraphConsumableSuggestions", HorizontalAlignment = HorizontalAlignment.Stretch,
+            PlaceholderText = T("ScriptCollectibleSuggestions"), ItemsSource = SceneSessionKeyCatalog.Collect(_draft.Document, SceneHud.Read(_scene), _scene.Entities)
+                .Select(k => k.Key).Where(CollectibleScriptSettings.IsCounterKey).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray() };
+        suggestions.IsVisible = suggestions.Items.Count != 0;
+        var cost = new TextBox { Name = "GraphConsumableCost", Text = "1", MaxLength = 3 };
+        var heal = new TextBox { Name = "GraphConsumableHealing", Text = "25", MaxLength = 3 };
+        var keys = new[] { new KeyOption("", T("GraphConsumableNoKey")) }.Concat(
+            ConsumableRecipeSettings.AvailableKeys(_scene, _draft.Document).Select(k => new KeyOption(k, KeyLabel(k)))).ToArray();
+        int defaultKey = Array.FindIndex(keys, k => k.Key == "H");
+        var key = new ComboBox { Name = "GraphConsumableKey", HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = keys,
+            SelectedIndex = defaultKey >= 0 ? defaultKey : keys.Length > 1 ? 1 : 0 };
+        var buttons = new[] { new Choice(Guid.Empty, T("GraphConsumableNoButton")) }.Concat(
+            ConsumableRecipeSettings.AvailableButtons(_scene, _draft.Document).Select(b => new Choice(b.Id,
+                PortalRepairWindow.Destination.Safe(b.Text) + " · " + b.Id.ToString("D")))).ToArray();
+        var button = new ComboBox { Name = "GraphConsumableButton", HorizontalAlignment = HorizontalAlignment.Stretch,
+            ItemsSource = buttons, SelectedIndex = 0 };
+        var preview = new TextBlock { Name = "GraphConsumablePreview", TextWrapping = Avalonia.Media.TextWrapping.Wrap, Opacity = .8 };
+        consumable.Children.Add(Label(T("ScriptCollectibleCounter"))); consumable.Children.Add(resource); consumable.Children.Add(suggestions);
+        consumable.Children.Add(Label(T("GraphConsumableCost"))); consumable.Children.Add(cost);
+        consumable.Children.Add(Label(T("GraphConsumableHealing"))); consumable.Children.Add(heal);
+        consumable.Children.Add(Label(T("GraphConsumableKey"))); consumable.Children.Add(key);
+        consumable.Children.Add(Label(T("GraphConsumableButton"))); consumable.Children.Add(button);
+        consumable.Children.Add(preview);
+        consumable.Children.Add(Label(T("GraphConsumableHelp")));
+
+        var error = Label(""); error.Name = "GraphRecipeError"; error.TextWrapping = Avalonia.Media.TextWrapping.Wrap;
+        var insert = new Button { Name = "GraphRecipeInsert", Content = T("GraphAddNode"), HorizontalAlignment = HorizontalAlignment.Right };
+        var cancel = new Button { Name = "GraphRecipeCancel", Content = T("Cancel") };
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8,
+            Children = { cancel, insert } };
+        GraphRecipeSelection? Read()
         {
-            string msg = message.Text?.Trim() ?? "", name = variable.Text?.Trim() ?? "";
-            if (msg.Length == 0 || (picker.SelectedIndex == 2 && (name.Length == 0 ||
-                !int.TryParse(threshold.Text, out int limit) || limit is < 1 or > 1000000)))
-            { error.Text = T("GraphRecipeInvalid"); return; }
-            int.TryParse(threshold.Text, out int value);
-            dialog.Close(((int, string, string, int)?)(picker.SelectedIndex, msg, name, picker.SelectedIndex == 2 ? value : 1));
-        };
-        body.Children.Add(picker); body.Children.Add(Label(T("GraphMessage"))); body.Children.Add(message);
-        body.Children.Add(counter); body.Children.Add(error); body.Children.Add(insert);
-        return await dialog.ShowDialog<(int, string, string, int)?>(this);
+            int index=picker.SelectedIndex;
+            if(index is <0 or >3)return null;
+            if(index==3)
+            {
+                if(!int.TryParse(cost.Text,System.Globalization.NumberStyles.Integer,System.Globalization.CultureInfo.InvariantCulture,out int units) ||
+                    !int.TryParse(heal.Text,System.Globalization.NumberStyles.Integer,System.Globalization.CultureInfo.InvariantCulture,out int healing))
+                    return null;
+                string? selectedKey=key.SelectedItem is KeyOption {Key.Length:>0} choice ? choice.Key : null;
+                Guid? selectedButton=button.SelectedItem is Choice choiceButton&&choiceButton.Id!=Guid.Empty?choiceButton.Id:null;
+                var settings=new ConsumableRecipeSettings(resource.Text??"",units,healing,selectedKey,selectedButton);
+                return settings.SourcesAvailable(_scene,_draft.Document)?new(index,"","",1,settings):null;
+            }
+            string msg=message.Text?.Trim()??"",name=variable.Text?.Trim()??"";
+            if(msg.Length==0||(index==2&&(name.Length==0||!int.TryParse(threshold.Text,out int limit)||limit is <1 or >1000000)))return null;
+            int.TryParse(threshold.Text,out int value);
+            return new(index,msg,name,index==2?value:1);
+        }
+        void Validate()
+        {
+            standard.IsVisible=picker.SelectedIndex!=3;counter.IsVisible=picker.SelectedIndex==2;consumable.IsVisible=picker.SelectedIndex==3;
+            var result=Read(); insert.IsEnabled=result is not null;
+            preview.Text=result?.Consumable is { } item ? EditorLocalization.Format("GraphConsumablePreview",item.CounterKey,item.Cost,item.Healing,
+                string.Join(" / ",new[]{item.Key is string selected?KeyLabel(selected):null,
+                    item.Button.HasValue?(button.SelectedItem as Choice)?.Label:null}.OfType<string>())):"";
+            error.Text=insert.IsEnabled?"":T(picker.SelectedIndex==3
+                ? !ConsumableRecipeSettings.HasPlayer(_scene)?"GraphConsumableNeedsPlayer":"GraphConsumableInvalid" : "GraphRecipeInvalid");
+        }
+        picker.SelectionChanged+=(_,_)=>Validate();message.TextChanged+=(_,_)=>Validate();variable.TextChanged+=(_,_)=>Validate();threshold.TextChanged+=(_,_)=>Validate();
+        resource.TextChanged+=(_,_)=>Validate();cost.TextChanged+=(_,_)=>Validate();heal.TextChanged+=(_,_)=>Validate();
+        key.SelectionChanged+=(_,_)=>Validate();button.SelectionChanged+=(_,_)=>Validate();
+        suggestions.SelectionChanged+=(_,_)=>{if(suggestions.SelectedItem is string value)resource.Text=value;};
+        cancel.Click+=(_,_)=>dialog.Close();
+        insert.Click+=(_,_)=>{if(Read() is { } result)dialog.Close(result);else Validate();};
+        body.Children.Add(picker);body.Children.Add(standard);body.Children.Add(consumable);body.Children.Add(error);body.Children.Add(actions);
+        Validate();
+        return await dialog.ShowDialog<GraphRecipeSelection?>(this);
     }
+
 }
