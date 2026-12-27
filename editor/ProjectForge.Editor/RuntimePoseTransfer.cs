@@ -13,6 +13,7 @@ internal enum RuntimePoseTransferResult { Applied,Unchanged,Rejected }
 /// <summary>Plan individual fields without replacing unrelated exact authored values or changing the native world.</summary>
 internal static class RuntimePoseTransferPlan
 {
+    internal const int BatchLimit=64;
     /// <summary>Map the five inspector fields to stable selection bits.</summary>
     internal static RuntimePoseFields Bit(InspectorTransformRules.Field field)=>(RuntimePoseFields)(1<<(int)field);
 

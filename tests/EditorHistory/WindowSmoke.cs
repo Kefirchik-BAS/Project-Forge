@@ -7054,6 +7054,89 @@ public partial class MainWindow
         finally{_fixedObjects.Clear();StopRuntime();}
     }
 
+    /// <summary>Marks belong to each UUID across filters and transfer together, or not at all on any conflict.</summary>
+    private async Task VerifyRuntimePoseBatchAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateAsync(root.FullName,"Runtime pose batch");
+        await ShowProjectAsync(project);
+        var mover=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Движение",Enabled=true},
+            ForgeTransform2D.Default);
+        var decoration=new SceneDecorBehaviour("rotate",90,0).Write(ForgeSceneTransform2D.Write(
+            new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Вращение",Enabled=true},new(100,50,0,1,1)));
+        var untouched=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Статичный",Enabled=true},new(200,40,0,2,1));
+        _currentScene=new ScenePlayer(mover.Id,180).Write(_currentScene! with{Entities=[mover,decoration,untouched]});
+        ResetHistory();RefreshHierarchy(mover.Id);
+        var baseline=_currentScene;
+        try
+        {
+            StartPreview(Path.GetDirectoryName(project.ProjectFilePath)!,baseline.Entities,false,runtimeScene:baseline);
+            OnPauseRuntimeClick(null,new RoutedEventArgs());
+            var runtime=_runtimeService!;
+            runtime.SetPreviewFocus(true);runtime.SetMovementKey(3,true);OnStepRuntimeClick(null,new RoutedEventArgs());runtime.SetMovementKey(3,false);
+            var snapshot=runtime.CaptureSnapshot();
+            var a=snapshot.Single(e=>e.Id==mover.Id).Transform;
+            var b=snapshot.Single(e=>e.Id==decoration.Id).Transform;
+            var fromA=ForgeSceneTransform2D.Read(mover);var fromB=ForgeSceneTransform2D.Read(decoration);
+            if(a.PositionX==fromA.PositionX||b.RotationDegrees==fromB.RotationDegrees)throw new Exception("Batch needs two independently changed live objects");
+            var requests=new[]{new RuntimePoseTransfer(mover.Id,fromA,a,RuntimePoseFields.PositionX),
+                new RuntimePoseTransfer(decoration.Id,fromB,b,RuntimePoseFields.Rotation)};
+            _fixedObjects.Add(decoration.Id);
+            if(ApplyCapturedRuntimePoses(project,baseline,runtime,requests)!=RuntimePoseTransferResult.Rejected||_currentScene!=baseline||_history.CanUndo)
+                throw new Exception("A locked member must reject the entire batch");
+            _fixedObjects.Remove(decoration.Id);
+            if(ApplyCapturedRuntimePoses(project,baseline,runtime,[requests[0],requests[1] with{Live=b with{RotationDegrees=b.RotationDegrees+1}}])!=RuntimePoseTransferResult.Rejected||
+                ApplyCapturedRuntimePoses(project,baseline,runtime,[requests[0],requests[0]])!=RuntimePoseTransferResult.Rejected||
+                ApplyCapturedRuntimePoses(project,baseline,runtime,Enumerable.Repeat(requests[0],65).ToArray())!=RuntimePoseTransferResult.Rejected||
+                _currentScene!=baseline||_history.CanUndo)throw new Exception("Batch stale/duplicate/limit guards");
+            var preview=_runtimePreview!;
+            preview.GetVisualDescendants().OfType<Button>().Single(c=>c.Name=="RuntimePoseComparison").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+            var dialog=preview.OwnedWindows.OfType<RuntimePoseComparisonWindow>().Single(w=>w.IsVisible);
+            try
+            {
+                T Find<T>(string name) where T:Control=>dialog.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+                var search=Find<TextBox>("RuntimePoseSearch");
+                var list=Find<ListBox>("RuntimePoseRows");
+                var onlyMarked=Find<CheckBox>("RuntimePoseOnlyMarked");
+                var transfer=Find<Button>("RuntimePoseTransfer");
+                async Task Choose(Guid id){search.Text=id.ToString("D");await Task.Delay(60);}
+                await Choose(mover.Id);
+                Find<CheckBox>("RuntimePoseTake0").IsChecked=true;
+                await Choose(decoration.Id);
+                Find<CheckBox>("RuntimePoseTake2").IsChecked=true;
+                await Choose(mover.Id);
+                if(Find<CheckBox>("RuntimePoseTake0").IsChecked!=true||!transfer.IsEnabled||_currentScene!=baseline)
+                    throw new Exception("Marks were not retained or changed authoring prematurely");
+                search.Text="";onlyMarked.IsChecked=true;await Task.Delay(80);
+                if(list.Items.Count!=2)throw new Exception("Marked-only list must include both selected objects");
+                Find<Button>("RuntimePoseClearMarks").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Task.Delay(60);
+                if(transfer.IsEnabled||onlyMarked.IsChecked==true)throw new Exception("Clear marks did not clear the batch");
+                await Choose(mover.Id);Find<CheckBox>("RuntimePoseTake0").IsChecked=true;
+                await Choose(decoration.Id);Find<CheckBox>("RuntimePoseTake2").IsChecked=true;
+                // The marked-only filter is reviewable; hidden marks still appear in the explicit batch count.
+                search.Text="";onlyMarked.IsChecked=true;await Task.Delay(80);
+                if(list.Items.Count!=2||!Equals(transfer.Content,EditorLocalization.Format("RuntimePoseTransferBatch",2)))
+                    throw new Exception("Batch count or marked review");
+                CaptureTestWindow(dialog,"runtime-pose-batch");
+                transfer.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
+            }
+            finally{if(dialog.IsVisible)dialog.Close();}
+            var expectedA=fromA with{PositionX=a.PositionX};var expectedB=fromB with{RotationDegrees=b.RotationDegrees};
+            if(ForgeSceneTransform2D.Read(_currentScene!.Entities[0])!=expectedA||
+                ForgeSceneTransform2D.Read(_currentScene.Entities[1])!=expectedB||_currentScene.Entities[2]!=untouched||
+                !_history.CanUndo||!snapshot.SequenceEqual(runtime.CaptureSnapshot()))throw new Exception("Batch changed unrelated fields/live world or failed transfer");
+            if(ApplyCapturedRuntimePoses(project,baseline,runtime,requests)!=RuntimePoseTransferResult.Unchanged)
+                throw new Exception("Batch repeat should be a no-op");
+            MoveHistory(false);
+            if(_currentScene!=baseline||_history.CanUndo||!_history.CanRedo)throw new Exception("Batch must have exactly one undo");
+            MoveHistory(true);
+            if(ForgeSceneTransform2D.Read(_currentScene!.Entities[0])!=expectedA||
+                ForgeSceneTransform2D.Read(_currentScene.Entities[1])!=expectedB)throw new Exception("Batch redo");
+        }
+        finally{_fixedObjects.Clear();StopRuntime();}
+    }
+
     /// <summary>Exercises the actual HUD editor dialog and persisted HUD data without publishing source changes.</summary>
     private async Task VerifyHudEditorAsync(DirectoryInfo root)
     {
@@ -7501,6 +7584,7 @@ public partial class MainWindow
         await VerifyHudFrameExampleAsync(root);
         await VerifyRuntimePoseComparisonAsync(root);
         await VerifyRuntimePoseTransferAsync(root);
+        await VerifyRuntimePoseBatchAsync(root);
         await VerifyGraphEditorAsync(root);
         await VerifyGraphNodeNotesAsync(root);
         await VerifyGraphFunctionsAsync(root);

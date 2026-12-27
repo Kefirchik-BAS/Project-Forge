@@ -13,6 +13,11 @@ internal sealed class RuntimePoseComparisonWindow : Window
     private readonly RuntimePoseRow[] _rows;
     private readonly bool _allowTransfer;
     private readonly Button _transfer=new(){Name="RuntimePoseTransfer",IsEnabled=false};
+    private readonly Button _clear=new(){Name="RuntimePoseClearMarks",IsEnabled=false};
+    private readonly CheckBox _onlyMarked=new(){Name="RuntimePoseOnlyMarked"};
+    private readonly TextBlock _markedCount=new(){Name="RuntimePoseMarkedCount",TextWrapping=TextWrapping.Wrap};
+    private readonly Dictionary<Guid,RuntimePoseFields> _marked=[];
+    private bool _updatingFields;
     private readonly CheckBox[] _fields=Enumerable.Range(0,5).Select(i=>new CheckBox{Name="RuntimePoseTake"+i}).ToArray();
     private readonly TextBox _search=new(){Name="RuntimePoseSearch",MaxLength=120};
     private readonly CheckBox _onlyChanged=new(){Name="RuntimePoseOnlyChanged",IsChecked=true};
@@ -36,7 +41,10 @@ internal sealed class RuntimePoseComparisonWindow : Window
         Width=850;Height=520;MinWidth=650;MinHeight=400;WindowStartupLocation=WindowStartupLocation.CenterOwner;
         var grid=new Grid{Margin=new Thickness(12),RowDefinitions=new("Auto,*,Auto"),RowSpacing=8};
         _search.PlaceholderText=T("RuntimePoseSearch");_onlyChanged.Content=T("RuntimePoseOnlyChanged");
-        var top=new StackPanel{Spacing=5,Children={new TextBlock{Text=T(allowTransfer?"RuntimePoseTransferIntro":"RuntimePoseHint"),TextWrapping=TextWrapping.Wrap},_search,_onlyChanged,_count}};
+        _onlyMarked.Content=T("RuntimePoseOnlyMarked");_onlyMarked.IsVisible=allowTransfer;
+        _markedCount.IsVisible=allowTransfer;
+        var filters=new StackPanel{Orientation=Orientation.Horizontal,Spacing=16,Children={_onlyChanged,_onlyMarked}};
+        var top=new StackPanel{Spacing=5,Children={new TextBlock{Text=T(allowTransfer?"RuntimePoseTransferIntro":"RuntimePoseHint"),TextWrapping=TextWrapping.Wrap},_search,filters,_count,_markedCount}};
         grid.Children.Add(top);
         var body=new Grid{ColumnDefinitions=new("300,*"),ColumnSpacing=12};
         body.Children.Add(_list);
@@ -49,11 +57,14 @@ internal sealed class RuntimePoseComparisonWindow : Window
         _transfer.Content=T("RuntimePoseTransfer");_transfer.IsVisible=allowTransfer;
         ToolTip.SetTip(_transfer,T("RuntimePoseTransferHint"));
         _transfer.Click+=(_,_)=>Transfer();
-        foreach(var field in _fields)field.IsCheckedChanged+=(_,_)=>RefreshTransfer();
-        actions.Children.Add(_transfer);actions.Children.Add(close);Grid.SetRow(actions,2);grid.Children.Add(actions);
+        foreach(var field in _fields)field.IsCheckedChanged+=(_,_)=>CaptureMarks();
+        _clear.Content=T("RuntimePoseClearMarks");_clear.IsVisible=allowTransfer;
+        _clear.Click+=(_,_)=>{_marked.Clear();_onlyMarked.IsChecked=false;Refresh();};
+        actions.Children.Add(_clear);actions.Children.Add(_transfer);actions.Children.Add(close);Grid.SetRow(actions,2);grid.Children.Add(actions);
         Content=grid;
         _search.TextChanged+=(_,_)=>Refresh();
         _onlyChanged.IsCheckedChanged+=(_,_)=>Refresh();
+        _onlyMarked.IsCheckedChanged+=(_,_)=>Refresh();
         _list.SelectionChanged+=(_,_)=>Detail();
         Refresh();
     }
@@ -63,7 +74,8 @@ internal sealed class RuntimePoseComparisonWindow : Window
     {
         Guid? previous=(_list.SelectedItem as Choice)?.Row.Source.Id;
         string search=_search.Text?.Trim()??"";
-        var filtered=_rows.Where(r=>(_onlyChanged.IsChecked!=true||r.Status is RuntimePoseStatus.Changed or RuntimePoseStatus.OutOfBounds)&&
+        var filtered=_rows.Where(r=>(_onlyMarked.IsChecked!=true||_marked.ContainsKey(r.Source.Id))&&
+            (_onlyChanged.IsChecked!=true||r.Status is RuntimePoseStatus.Changed or RuntimePoseStatus.OutOfBounds)&&
             (search.Length==0||r.Source.Name.Contains(search,StringComparison.OrdinalIgnoreCase)||r.Source.Id.ToString("D").Contains(search,StringComparison.OrdinalIgnoreCase))).ToArray();
         var choices=filtered.Take(ListLimit).Select(r=>new Choice(r)).ToArray();
         _list.ItemsSource=choices;
@@ -75,45 +87,69 @@ internal sealed class RuntimePoseComparisonWindow : Window
     /// <summary>Display full precision captured Float32 pose values and deltas, never a made-up value for missing entities.</summary>
     private void Detail()
     {
-        _detail.Children.Clear();_detail.RowDefinitions.Clear();
-        foreach(var field in _fields){field.IsEnabled=false;field.IsChecked=false;}
-        _transfer.IsEnabled=false;
-        if(_list.SelectedItem is not Choice choice){_status.Text=T("RuntimePoseEmpty");return;}
-        var row=choice.Row;_status.Text=row.Source.Name+" · "+T("RuntimePose"+row.Status);
-        _detail.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
-        Text(0,0,T("RuntimePoseField"));Text(0,1,T("RuntimePoseAuthored"));Text(0,2,T("RuntimePoseLive"));Text(0,3,T("RuntimePoseDelta"));
-        if(_allowTransfer)Text(0,4,T("RuntimePoseTake"));
-        string[] labels=["HudX","HudY","RuntimePoseRotation","RuntimePoseScaleX","RuntimePoseScaleY"];
-        var fields=Enum.GetValues<InspectorTransformRules.Field>();
-        for(int i=0;i<fields.Length;i++)
+        _updatingFields=true;
+        try
         {
+            _detail.Children.Clear();_detail.RowDefinitions.Clear();
+            foreach(var field in _fields){field.IsEnabled=false;field.IsChecked=false;}
+            if(_list.SelectedItem is not Choice choice){_status.Text=T("RuntimePoseEmpty");return;}
+            var row=choice.Row;_status.Text=row.Source.Name+" · "+T("RuntimePose"+row.Status);
             _detail.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
-            double before=InspectorTransformRules.Read(row.Source.Pose,fields[i]);
-            double? live=row.Live is {} value?InspectorTransformRules.Read(value,fields[i]):null;
-            Text(i+1,0,T(labels[i]));Text(i+1,1,Format(before));Text(i+1,2,Format(live));
-            Text(i+1,3,Format(live.HasValue&&RuntimePoseComparison.SameNative(before,live.Value)?0:live-before));
-            if(_allowTransfer)
+            Text(0,0,T("RuntimePoseField"));Text(0,1,T("RuntimePoseAuthored"));Text(0,2,T("RuntimePoseLive"));Text(0,3,T("RuntimePoseDelta"));
+            if(_allowTransfer)Text(0,4,T("RuntimePoseTake"));
+            string[] labels=["RuntimePosePositionX","RuntimePosePositionY","RuntimePoseRotation","RuntimePoseScaleX","RuntimePoseScaleY"];
+            var fields=Enum.GetValues<InspectorTransformRules.Field>();
+            for(int i=0;i<fields.Length;i++)
             {
-                var field=_fields[i];
-                field.IsEnabled=row.Status==RuntimePoseStatus.Changed&&live.HasValue&&!RuntimePoseComparison.SameNative(before,live.Value);
-                ToolTip.SetTip(field,T(labels[i]));Grid.SetRow(field,i+1);Grid.SetColumn(field,4);_detail.Children.Add(field);
+                _detail.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+                double before=InspectorTransformRules.Read(row.Source.Pose,fields[i]);
+                double? live=row.Live is {} value?InspectorTransformRules.Read(value,fields[i]):null;
+                Text(i+1,0,T(labels[i]));Text(i+1,1,Format(before));Text(i+1,2,Format(live));
+                Text(i+1,3,Format(live.HasValue&&RuntimePoseComparison.SameNative(before,live.Value)?0:live-before));
+                if(_allowTransfer)
+                {
+                    var field=_fields[i];
+                    field.IsEnabled=row.Status==RuntimePoseStatus.Changed&&live.HasValue&&!RuntimePoseComparison.SameNative(before,live.Value)&&
+                        (_marked.ContainsKey(row.Source.Id)||_marked.Count<RuntimePoseTransferPlan.BatchLimit);
+                    field.IsChecked=field.IsEnabled&&(_marked.GetValueOrDefault(row.Source.Id)&RuntimePoseTransferPlan.Bit(fields[i]))!=0;
+                    ToolTip.SetTip(field,T(labels[i]));Grid.SetRow(field,i+1);Grid.SetColumn(field,4);_detail.Children.Add(field);
+                }
             }
         }
-        RefreshTransfer();
+        finally{_updatingFields=false;RefreshTransfer();}
     }
 
-    /// <summary>Enable the explicit transfer action only when at least one changed field is selected.</summary>
-    private void RefreshTransfer()=>_transfer.IsEnabled=_allowTransfer&&_list.SelectedItem is Choice{Row.Status:RuntimePoseStatus.Changed}&&
-        _fields.Any(f=>f.IsEnabled&&f.IsChecked==true);
-
-    /// <summary>Return the exact captured row and checked fields; applying it is the editor owner's responsibility.</summary>
-    private void Transfer()
+    /// <summary>Retain explicit field selections by UUID across list, search and filter navigation.</summary>
+    private void CaptureMarks()
     {
-        if(!_transfer.IsEnabled||_list.SelectedItem is not Choice{Row.Live:{} live} choice)return;
+        if(_updatingFields||!_allowTransfer||_list.SelectedItem is not Choice{Row.Status:RuntimePoseStatus.Changed} choice)return;
         RuntimePoseFields mask=RuntimePoseFields.None;
         for(int i=0;i<_fields.Length;i++)if(_fields[i].IsEnabled&&_fields[i].IsChecked==true)
             mask|=RuntimePoseTransferPlan.Bit((InspectorTransformRules.Field)i);
-        if(mask!=RuntimePoseFields.None)Close(new RuntimePoseTransfer(choice.Row.Source.Id,choice.Row.Source.Pose,live,mask));
+        if(mask==RuntimePoseFields.None)_marked.Remove(choice.Row.Source.Id);
+        else if(_marked.ContainsKey(choice.Row.Source.Id)||_marked.Count<RuntimePoseTransferPlan.BatchLimit)
+            _marked[choice.Row.Source.Id]=mask;
+        if(mask==RuntimePoseFields.None&&_onlyMarked.IsChecked==true)Refresh();
+        else RefreshTransfer();
+    }
+
+    /// <summary>Show the entire batch count, including marks hidden by the current search.</summary>
+    private void RefreshTransfer()
+    {
+        _transfer.IsEnabled=_allowTransfer&&_marked.Count>0;
+        _clear.IsEnabled=_transfer.IsEnabled;
+        _transfer.Content=EditorLocalization.Format("RuntimePoseTransferBatch",_marked.Count);
+        int fields=_marked.Values.Sum(mask=>Enum.GetValues<InspectorTransformRules.Field>().Count(f=>(mask&RuntimePoseTransferPlan.Bit(f))!=0));
+        _markedCount.Text=EditorLocalization.Format("RuntimePoseMarkedCount",_marked.Count,fields,RuntimePoseTransferPlan.BatchLimit);
+    }
+
+    /// <summary>Return only the checked UUID/field pairs from the immutable snapshot; the owner validates the complete batch.</summary>
+    private void Transfer()
+    {
+        if(!_transfer.IsEnabled)return;
+        var batch=_rows.Where(r=>r.Status==RuntimePoseStatus.Changed&&r.Live.HasValue&&_marked.ContainsKey(r.Source.Id))
+            .Select(r=>new RuntimePoseTransfer(r.Source.Id,r.Source.Pose,r.Live!.Value,_marked[r.Source.Id])).ToArray();
+        if(batch.Length==_marked.Count&&batch.Length>0)Close(batch);
     }
 
     /// <summary>Show finite numbers only; preserve enough digits to distinguish float precision.</summary>
