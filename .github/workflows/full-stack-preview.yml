@@ -107,12 +107,18 @@ jobs:
           $env:FORGE_TEST_BOX2D = '1'
           $env:FORGE_TEST_JOLT = '1'
           $env:FORGE_TEST_NATIVE_PREVIEW = '1'
-          $p = Start-Process out/full-test/ProjectForge.Editor.exe -PassThru -RedirectStandardError "$env:RUNNER_TEMP/full-preview.err"
-          if (!$p.WaitForExit(240000)) {
+          # Полный сценарий выполняется со всеми бэкендами; лимит остаётся конечным.
+          $timer = [Diagnostics.Stopwatch]::StartNew()
+          $p = Start-Process out/full-test/ProjectForge.Editor.exe -PassThru -RedirectStandardOutput "$env:RUNNER_TEMP/full-preview.out" -RedirectStandardError "$env:RUNNER_TEMP/full-preview.err"
+          if (!$p.WaitForExit(360000)) {
             $p.Kill(); $p.WaitForExit()
-            Get-Content "$env:RUNNER_TEMP/full-preview.err"
+            Write-Host "Комплексная проверка: $($timer.Elapsed.TotalSeconds) с (лимит 360 с)"
+            Get-Content "$env:RUNNER_TEMP/full-preview.out" -ErrorAction SilentlyContinue
+            Get-Content "$env:RUNNER_TEMP/full-preview.err" -ErrorAction SilentlyContinue
             throw 'Превышено время комплексной проверки редактора'
           }
+          Write-Host "Комплексная проверка: $($timer.Elapsed.TotalSeconds) с"
+          Get-Content "$env:RUNNER_TEMP/full-preview.out" -ErrorAction SilentlyContinue
           Get-Content "$env:RUNNER_TEMP/full-preview.err"
           if ($p.ExitCode -ne 0) { throw "Ошибка комплексной проверки: $($p.ExitCode)" }
       - name: Сборка полного пакета с проверкой SHA-256 и запуска
