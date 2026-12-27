@@ -7,7 +7,7 @@ using System.Globalization;
 namespace ProjectForge.Editor;
 
 /// <summary>Read-only projection of the authored 2D mechanics supported by the catalog, not preset provenance or live runtime state.</summary>
-internal sealed record MechanicOverviewRow(string Title, string Detail);
+internal sealed record MechanicOverviewRow(string Title, string Detail, string? PresetId = null);
 
 internal static class MechanicOverview
 {
@@ -19,9 +19,9 @@ internal static class MechanicOverview
     internal static MechanicOverviewRow[] Describe(ForgeSceneManifest scene, ForgeSceneEntity entity)
     {
         var rows = new List<MechanicOverviewRow>(6);
-        void Add(string title, string detail) => rows.Add(new(T(title), detail));
+        void Add(string title, string detail, string? presetId = null) => rows.Add(new(T(title), detail, presetId));
         var player = ScenePlayer.Read(scene);
-        if (player.Id == entity.Id) Add("PresetPlayer", F("PresetOverviewSpeed", Number(player.Speed)));
+        if (player.Id == entity.Id) Add("PresetPlayer", F("PresetOverviewSpeed", Number(player.Speed)), "Player");
         if (SceneBox2D.Read(entity) is { } box)
         {
             string title = box.IsTrigger ? "PresetOverviewTrigger" : box.Platformer ? "PresetOverviewPlatformBody" :
@@ -39,7 +39,9 @@ internal static class MechanicOverview
             }
             if (box.Platformer) details.Add(F("PresetOverviewJump", Number(box.JumpSpeed)));
             if (box.Moving) details.Add(F("PresetOverviewTravel", Number(box.TravelX), Number(box.TravelY), Number(box.TravelSeconds)));
-            Add(title, string.Join(" · ", details));
+            // Only health zones expose numerical edits in their matching trigger presets.
+            Add(title, string.Join(" · ", details), box.IsTrigger ? box.TriggerAction switch
+            { 4 => "Damage", 5 => "Heal", _ => null } : null);
         }
         if (SceneDecorBehaviour.Read(entity) is { } decor)
         {
@@ -50,14 +52,15 @@ internal static class MechanicOverview
                 detail += " · " + F("PresetOverviewRouteGoal", decor.TargetCellX, decor.TargetCellY, decor.Padding);
             else if (preset.Secondary is { } secondary)
                 detail += " · " + F("PresetOverviewParameter", T(secondary.Label), Number(decor.Amplitude));
-            rows.Add(new(preset.Title, detail));
+            rows.Add(new(preset.Title, detail, preset.Id));
         }
         var camera = SceneCamera.Read(scene);
         if (camera.Target == entity.Id)
-            Add("PresetFollowCamera", F("PresetOverviewCamera", Number(camera.Zoom * 100), Number(camera.Profile.HalfLife)));
+            Add("PresetFollowCamera", F("PresetOverviewCamera", Number(camera.Zoom * 100), Number(camera.Profile.HalfLife)), "FollowCamera");
         if (SceneLighting2D.Read(entity) is { } light)
             Add(light.ConeDegrees == 360 ? "PresetPointLight" : "PresetConeLight",
-                F("PresetOverviewLight", light.Radius, light.Intensity, light.ConeDegrees, light.Rgb.ToString("X6")));
+                F("PresetOverviewLight", light.Radius, light.Intensity, light.ConeDegrees, light.Rgb.ToString("X6")),
+                light.ConeDegrees == 360 ? "PointLight" : "ConeLight");
         if (SceneParticleEmitter.Read(entity) is { } particles)
             Add("PresetOverviewParticles", F("PresetOverviewParticleValues", particles.Rate, particles.LifetimeTicks, particles.Size));
         return rows.ToArray();
@@ -67,7 +70,8 @@ internal static class MechanicOverview
 /// <summary>Inspect the exact captured object settings; closing the dialog cannot make a scene edit.</summary>
 internal sealed class MechanicOverviewWindow : Window
 {
-    internal MechanicOverviewWindow(ForgeSceneEntity entity, IReadOnlyList<MechanicOverviewRow> rows)
+    internal MechanicOverviewWindow(ForgeSceneEntity entity, IReadOnlyList<MechanicOverviewRow> rows,
+        IReadOnlySet<string> allowedPresets, string? currentPreset, bool dirtyDraft)
     {
         Title = EditorLocalization.Get("PresetOverviewTitle");
         Width = 590; Height = 470; MinWidth = 390; MinHeight = 300;
@@ -76,15 +80,40 @@ internal sealed class MechanicOverviewWindow : Window
         var intro = new StackPanel { Spacing = 5 };
         intro.Children.Add(new TextBlock { Text = entity.Name, FontSize = 20, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap });
         intro.Children.Add(new TextBlock { Text = EditorLocalization.Get(entity.Enabled ? "PresetOverviewHint" : "PresetOverviewDisabled"), TextWrapping = TextWrapping.Wrap });
+        // This only permits navigation away from the editor draft; the selected scene is never written here.
+        var consent = new CheckBox { Name = "MechanicOverviewDiscardDraft", IsVisible = dirtyDraft &&
+            rows.Any(row => row.PresetId is { } id && id != currentPreset && allowedPresets.Contains(id)),
+            Content = new TextBlock { Text = EditorLocalization.Get("PresetOverviewDiscardDraft"), TextWrapping = TextWrapping.Wrap } };
+        if (allowedPresets.Count != 0)
+            intro.Children.Add(new TextBlock { Text = EditorLocalization.Get("PresetOverviewNavigateHelp"), TextWrapping = TextWrapping.Wrap, Opacity = .85 });
+        intro.Children.Add(consent);
         grid.Children.Add(intro);
         var list = new StackPanel { Name = "MechanicOverviewRows", Spacing = 12 };
+        var links = new List<(Button Button, string Preset)>();
+        bool CanNavigate(string id) => allowedPresets.Contains(id) && (!dirtyDraft || id == currentPreset || consent.IsChecked == true);
+        consent.IsCheckedChanged += (_, _) =>
+        {
+            foreach (var link in links) link.Button.IsEnabled = CanNavigate(link.Preset);
+        };
         if (rows.Count == 0) list.Children.Add(new TextBlock { Text = EditorLocalization.Get("PresetOverviewEmpty"), TextWrapping = TextWrapping.Wrap });
         foreach (var row in rows)
         {
             var card = new StackPanel { Spacing = 4 };
             card.Children.Add(new TextBlock { Name = "MechanicOverviewRowTitle", Text = row.Title, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap });
             card.Children.Add(new TextBlock { Name = "MechanicOverviewRowDetail", Text = row.Detail, Opacity = .85, TextWrapping = TextWrapping.Wrap });
-            list.Children.Add(card);
+            if (row.PresetId is { } id && allowedPresets.Contains(id))
+            {
+                var line = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 10 };
+                line.Children.Add(card);
+                var link = new Button { Name = "MechanicOverviewNavigate", Tag = id,
+                    Content = EditorLocalization.Get("PresetOverviewNavigate"), IsEnabled = CanNavigate(id),
+                    VerticalAlignment = VerticalAlignment.Center };
+                Avalonia.Automation.AutomationProperties.SetName(link, EditorLocalization.Format("PresetOverviewNavigateName", row.Title));
+                link.Click += (_, _) => { if (CanNavigate(id)) Close(id); };
+                Grid.SetColumn(link, 1); line.Children.Add(link); list.Children.Add(line);
+                links.Add((link, id));
+            }
+            else list.Children.Add(card);
         }
         var scroll = new ScrollViewer { Content = list };
         Grid.SetRow(scroll, 1); grid.Children.Add(scroll);
