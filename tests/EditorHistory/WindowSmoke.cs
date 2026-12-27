@@ -9198,6 +9198,7 @@ public partial class MainWindow
     private async Task VerifyRuntimeLightingTrialAsync(DirectoryInfo root)
     {
         var project=await _projectService.CreateAsync(root.FullName,"Runtime lighting trial");await ShowProjectAsync(project);
+        project=_currentProject!; // Reopen parses a fresh, revision-checked manifest; use the live owner.
         var original=PointLight2D.Default;
         ForgeSceneEntity Entity(string name,double x)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name,Enabled=true},new(x,0,15,1,1));
         var first=SceneLighting2D.Write(new SceneSpritePresentation(80,100,100).Write(Entity("Фонарь",-100)),original);
@@ -9307,6 +9308,7 @@ public partial class MainWindow
     private async Task VerifyRuntimeLightingComparisonAsync(DirectoryInfo root)
     {
         var project=await _projectService.CreateAsync(root.FullName,"Runtime lighting comparison");await ShowProjectAsync(project);
+        project=_currentProject!; // Reopen parses a fresh, revision-checked manifest; use the live owner.
         ForgeSceneEntity Entity(string name,double x,bool enabled=true)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name,Enabled=enabled},new(x,0,15,1,1));
         var original=PointLight2D.Default;var first=SceneLighting2D.Write(new SceneSpritePresentation(80,100,100).Write(Entity("Фонарь",-100)),original);
         var second=SceneLighting2D.Write(Entity("Скрытый свет",100),original with{Radius=200});
@@ -9426,7 +9428,10 @@ public partial class MainWindow
     {
         var material=new ForgeMaterial{Id=Guid.NewGuid(),Name="Trial surface",Opacity=80,Tint="#AABBCC",Blend=1};
         var project=(await _projectService.CreateAsync(root.FullName,"Runtime appearance trial")) with{Materials=[material]};
+        await _projectService.SaveAsync(project); // Persist the material fixture before the checked reopen.
         await ShowProjectAsync(project);
+        project=_currentProject!; // Reopen parses a fresh, revision-checked manifest; use the live owner.
+        if(!project.Materials.Any(m=>m.Id==material.Id))throw new Exception("Runtime appearance material fixture missing after reopen");
         ForgeSceneEntity Entity(string name,double x)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name,Enabled=true},new(x,0,0,1,1));
         var free=Entity("Свободный",-100);var linked=SceneMaterials.Assign(Entity("Материал",100),material);
         _currentScene=_currentScene! with{Entities=[free,linked]};ResetHistory();RefreshHierarchy(free.Id);
@@ -9527,7 +9532,10 @@ public partial class MainWindow
     {
         var material=new ForgeMaterial{Id=Guid.NewGuid(),Name="Linked",Tint="#AABBCC",Opacity=80,Blend=1};
         var project=(await _projectService.CreateAsync(root.FullName,"Runtime appearance transfer")) with{Materials=[material]};
+        await _projectService.SaveAsync(project); // Persist the material fixture before the checked reopen.
         await ShowProjectAsync(project);
+        project=_currentProject!; // Reopen parses a fresh, revision-checked manifest; use the live owner.
+        if(!project.Materials.Any(m=>m.Id==material.Id))throw new Exception("Runtime appearance material fixture missing after reopen");
         ForgeSceneEntity Entity(string name,double x)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name,Enabled=true},new(x,0,0,1,1));
         var appearance=new SceneSpritePresentation(70,50,120,4,-3,0,0xCCDDFF);
         var first=appearance.Write(Entity("Свободный",-100));
@@ -9814,6 +9822,7 @@ public partial class MainWindow
             throw new Exception("Runtime pose transfer plan protections");
         var project=await _projectService.CreateAsync(root.FullName,"Runtime pose transfer");
         await ShowProjectAsync(project);
+        project=_currentProject!; // Reopen parses a fresh, revision-checked manifest; use the live owner.
         var mover=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=id,Name="Перенос",Enabled=true},authored);
         var other=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Другой",Enabled=true},
             authored with{PositionX=100});
@@ -9880,6 +9889,7 @@ public partial class MainWindow
     {
         var project=await _projectService.CreateAsync(root.FullName,"Runtime pose batch");
         await ShowProjectAsync(project);
+        project=_currentProject!; // Reopen parses a fresh, revision-checked manifest; use the live owner.
         var mover=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Движение",Enabled=true},
             ForgeTransform2D.Default);
         var decoration=new SceneDecorBehaviour("rotate",90,0).Write(ForgeSceneTransform2D.Write(
@@ -10016,6 +10026,7 @@ public partial class MainWindow
     {
         var project=await _projectService.CreateAsync(root.FullName,"Runtime pose trial");
         await ShowProjectAsync(project);
+        project=_currentProject!; // Reopen parses a fresh, revision-checked manifest; use the live owner.
         ForgeSceneEntity Entity(string name,double x)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity
             {Id=Guid.NewGuid(),Name=name,Enabled=true},new(x,0,0,1,1));
         var player=Entity("Игрок",0);var free=Entity("Декор",90);
@@ -12728,6 +12739,12 @@ public partial class MainWindow
             if (demoPhysics.CaptureSnapshot().Any(e => !double.IsFinite(e.Transform.PositionY) || e.Transform.PositionY > 125))
                 throw new Exception("Physics demo fall through floor");
         }
+        await VerifySample2DAsync(root);
+    }
+
+    /// <summary>Exercise the shipped sample and its complete checked-save, preview and animation workflow.</summary>
+    private async Task VerifySample2DAsync(DirectoryInfo root)
+    {
         var source = Path.GetFullPath("samples/2D-Demo");
         var target = Path.Combine(root.FullName, "2D пример");
         foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
@@ -12745,7 +12762,7 @@ public partial class MainWindow
         CheckpointAutosaveInput.IsChecked = true;
         OnCheckpointAutosaveClick(CheckpointAutosaveInput, new RoutedEventArgs());
         if (!SceneCheckpointAutosave.Read(_currentScene)) throw new Exception("Autosave editor toggle");
-        await _projectService.SaveSceneAsync(project, _currentScene!);
+        if (!await SaveCurrentAsync()) throw new Exception("Sample autosave setting checked save");
         if (!SceneCheckpointAutosave.Read(await _projectService.LoadMainSceneAsync(project)))
             throw new Exception("Autosave setting did not round-trip");
         MoveHistory(false);
@@ -12755,7 +12772,7 @@ public partial class MainWindow
         if (CheckpointAutosaveInput.IsChecked != true || !SceneCheckpointAutosave.Read(_currentScene))
             throw new Exception("Autosave editor redo");
         MoveHistory(false);
-        await _projectService.SaveSceneAsync(project, _currentScene!);
+        if (!await SaveCurrentAsync()) throw new Exception("Sample autosave setting restoration checked save");
         ResetHistory();
         var player = ScenePlayer.Read(scene);
         var camera = SceneCamera.Read(scene);
