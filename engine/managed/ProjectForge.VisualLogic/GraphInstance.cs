@@ -212,6 +212,12 @@ public interface IGraphPose3DReader
     bool TryReadPose3D(Guid objectId,out GraphPose3DSample sample);
 }
 
+/// <summary>Reads the committed entity-local active animation clip before deferred commands are applied.</summary>
+public interface IGraphAnimationReader
+{
+    bool TryReadActiveAnimation(Guid entity, out Guid clip);
+}
+
 /// <summary>Immutable host counters captured at the start of one event, before deferred game commands.</summary>
 public readonly record struct GraphGameSnapshot(int Health, int Collected, int Goal, int SpeedPercent = 100, bool PlayerMoving = false)
 {
@@ -244,6 +250,9 @@ public readonly record struct GraphGameSnapshot(int Health, int Collected, int G
 
     /// <summary>Optional committed live pose reader, independent of the physics backend.</summary>
     public IGraphTransformReader? TransformReader { get; init; }
+
+    /// <summary>Optional local animation state provider, independent of the renderer or physics.</summary>
+    public IGraphAnimationReader? AnimationReader { get; init; }
 
     /// <summary>Optional live native 3D position provider, including nonphysical objects.</summary>
     public IGraphPosition3DReader? Position3DReader { get; init; }
@@ -609,6 +618,12 @@ public sealed class GraphInstance
                             throw new GraphDiagnosticException("GRAPH_PHYSICS", _graph.GraphId, instruction.Node, "3D segment query unavailable.");
                         index = intersected ? instruction.Next : instruction.FalseNext;
                         continue;
+                    }
+                    case Op.BranchAnimationClip:
+                    {
+                        if(game?.AnimationReader is not { } reader || !reader.TryReadActiveAnimation(instruction.Target,out Guid active))
+                            throw new GraphDiagnosticException("GRAPH_ANIMATION",_graph.GraphId,instruction.Node,"Active animation state unavailable.");
+                        index=active==instruction.SecondaryTarget?instruction.Next:instruction.FalseNext;continue;
                     }
                     case Op.BranchGround3D:
                     {
