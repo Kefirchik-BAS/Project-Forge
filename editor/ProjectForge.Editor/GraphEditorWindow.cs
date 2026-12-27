@@ -517,7 +517,11 @@ internal sealed partial class GraphEditorWindow : Window
         PlaceControl(header, layout.Title);
         content.Children.Add(header);
         var summary = new TextBlock { FontSize = 11, Text = CardSummary(node), TextWrapping = TextWrapping.Wrap };
-        if(_draft.NodeNote(node.Id) is { } note)ToolTip.SetTip(card,note);
+        var scope=_draft.FunctionScope(node.Id);
+        var note=_draft.NodeNote(node.Id);
+        if(scope is not null)ToolTip.SetTip(card,EditorLocalization.Format("GraphFunctionOwner",scope.Name)+
+            (string.IsNullOrEmpty(note)?"":"\n"+note));
+        else if(note is not null)ToolTip.SetTip(card,note);
         PlaceControl(summary, layout.Summary);
         content.Children.Add(summary);
         foreach (var port in GraphNodeTypes.Ports(node.NodeTypeId))
@@ -835,8 +839,10 @@ internal sealed partial class GraphEditorWindow : Window
     /// <summary>Shows which node and output are selected without recreating the card being dragged.</summary>
     private void RefreshSelection()
     {
+        Guid? scope=_selected is Guid chosen?_draft.FunctionScope(chosen)?.Id:null;
         foreach (var (id, card) in _cards)
-            card.BorderBrush = _armed?.Id == id ? Brushes.MediumAquamarine : _selected == id ? Brushes.Gold : Brushes.SlateGray;
+            card.BorderBrush = _armed?.Id == id ? Brushes.MediumAquamarine : _selected == id ? Brushes.Gold :
+                scope is Guid owner&&_draft.FunctionScope(id)?.Id==owner?Brushes.MediumPurple:Brushes.SlateGray;
         _delete.IsEnabled = _selected is Guid removable && _draft.CanRemove(removable);
         _duplicate.IsEnabled = _selected is Guid selectedId && _draft.CanDuplicate(selectedId);
         _disconnect.IsEnabled = _armed.HasValue;
@@ -858,6 +864,13 @@ internal sealed partial class GraphEditorWindow : Window
             _inspector.Children.Add(Label(T("GraphSelectHelp"))); return;
         }
         _inspector.Children.Add(Label(NodeLabel(node.NodeTypeId), true));
+        if(_draft.FunctionScope(id) is { } owner&&owner.EntryNodeId!=id)
+        {
+            var scope=Label(EditorLocalization.Format("GraphFunctionOwner",owner.Name));scope.Name="GraphFunctionOwner";
+            _inspector.Children.Add(scope);
+            var go=MakeButton("GraphFunctionGoOwner",()=>FocusNode(owner.EntryNodeId));go.Name="GraphFunctionGoOwner";
+            _inspector.Children.Add(go);
+        }
         BuildNodeNoteEditor(node);
         BuildExtractFunctionTools(node);
         if(node.NodeTypeId is GraphNodeTypes.FunctionEntry or GraphNodeTypes.CallFunction or GraphNodeTypes.ReturnFunction)
