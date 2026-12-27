@@ -28,12 +28,12 @@ public sealed partial class ProjectService
         var stop=Button("SessionLabStop",544,"#456888");
         scene=SceneHud.Write(scene,new HudDocument {Version=1,Texts=[],Buttons=[forward,backward,stop]});
         var graph=SceneGraphDraft.Create(scene.Name,[],sceneButtons:GraphButtons(scene));
-        var speed=graph.AddVariable("CommandSpeed",90);
         var angle=graph.AddVariable("MeasuredAngle",0);
         Guid Node(string type,double x,double y,string text="",Guid? target=null,int value=0)
         {
             var id=graph.AddNode(type,x,y);
-            if(type!=GraphNodeTypes.End)graph.SetProperties(id,text,target,value);
+            if(type!=GraphNodeTypes.End)graph.SetProperties(id,text,target,value,
+                sessionOperation:type==GraphNodeTypes.CommandSessionInt?"set":null);
             return id;
         }
         void Link(params Guid[] nodes)
@@ -41,18 +41,16 @@ public sealed partial class ProjectService
         var start=graph.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
         var message=graph.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Message).Id;
         graph.SetProperties(message,L("SessionLabHint"),null,0);
-        var initial=Node(GraphNodeTypes.SetInt,280,40,target:speed,value:90);
-        var initialStore=Node(GraphNodeTypes.StoreSessionInt,560,40,speedKey,speed);
-        graph.Move(message,840,40);
-        graph.Move(graph.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.End).Id,1120,40);
-        Link(start,initial,initialStore,message);
+        var initial=Node(GraphNodeTypes.CommandSessionInt,280,40,speedKey,value:90);
+        graph.Move(message,560,40);
+        graph.Move(graph.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.End).Id,840,40);
+        Link(start,initial,message);
         void Command(HudButton button,string key,int value,double y)
         {
-            var set=Node(GraphNodeTypes.SetInt,300,y+80,target:speed,value:value);
+            var set=Node(GraphNodeTypes.CommandSessionInt,300,y+80,speedKey,value:value);
             Link(Node(GraphNodeTypes.KeyDown,20,y,key),set);
             Link(Node(GraphNodeTypes.UiClick,20,y+165,target:button.Id),set);
-            Link(set,Node(GraphNodeTypes.StoreSessionInt,580,y+80,speedKey,speed),
-                Node(GraphNodeTypes.End,860,y+80));
+            Link(set,Node(GraphNodeTypes.End,580,y+80));
         }
         Command(forward,"1",90,280);Command(backward,"2",-90,630);Command(stop,"3",0,980);
         var timer=Node(GraphNodeTypes.Timer,20,1330,value:1);

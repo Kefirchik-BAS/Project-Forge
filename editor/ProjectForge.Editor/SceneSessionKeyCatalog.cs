@@ -21,9 +21,16 @@ internal static class SceneSessionKeyCatalog
         }
         foreach (var node in graph?.Nodes ?? [])
         {
-            if (node is null || !GraphNodeTypes.IsSession(node.NodeTypeId) ||
+            if (node is null || !(GraphNodeTypes.IsSession(node.NodeTypeId) || GraphNodeTypes.IsSessionDirect(node.NodeTypeId)) ||
                 !node.Properties.TryGetValue("key", out var key) || key.ValueKind != JsonValueKind.String) continue;
-            if (node.NodeTypeId == GraphNodeTypes.LoadSessionInt) Add(key.GetString(), u => u with { GraphReads=u.GraphReads+1 });
+            if (node.NodeTypeId is GraphNodeTypes.LoadSessionInt or GraphNodeTypes.BranchSessionInt)
+                Add(key.GetString(), u => u with { GraphReads=u.GraphReads+1 });
+            else if (node.NodeTypeId == GraphNodeTypes.CommandSessionInt)
+            {
+                if (!node.Properties.TryGetValue("operation",out var operation) || operation.ValueKind != JsonValueKind.String ||
+                    !GraphNodeTypes.IsSessionOperation(node.NodeTypeId,operation.GetString())) continue;
+                Add(key.GetString(), u => u with { GraphWrites=u.GraphWrites+1, GraphReads=u.GraphReads+(operation.GetString()=="set"?0:1) });
+            }
             else Add(key.GetString(), u => u with { GraphWrites=u.GraphWrites+1 });
         }
         foreach (var element in hud.Texts.Concat(hud.Meters))
