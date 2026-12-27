@@ -2716,8 +2716,8 @@ public partial class MainWindow
             choice.SelectedIndex = 3; await Task.Delay(40);
             if (!key.IsVisible || !Equals(key.SelectedItem, "E") || amount.Text != "1" || !accept.IsEnabled)
                 throw new Exception("Interaction configuration default");
-            amount.Text = "0"; if (accept.IsEnabled) throw new Exception("Interaction configuration accepted zero");
-            amount.Text = "5"; prefix.Text = " "; if (accept.IsEnabled) throw new Exception("Interaction configuration accepted blank text");
+            amount.Text = "0"; await Task.Delay(60); if (accept.IsEnabled) throw new Exception("Interaction configuration accepted zero");
+            amount.Text = "5"; prefix.Text = " "; await Task.Delay(60); if (accept.IsEnabled) throw new Exception("Interaction configuration accepted blank text");
             key.SelectedItem = "R"; prefix.Text = "Счёт: "; await Task.Delay(40);
             if (!accept.IsEnabled) throw new Exception("Valid interaction configuration rejected");
             accept.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
