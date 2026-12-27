@@ -10766,6 +10766,110 @@ public partial class MainWindow
     }
 
     /// <summary>Existing authored mechanics require explicit replacement, while protected shapes never convert in the catalog.</summary>
+    /// <summary>Filter actual modal choices by compatibility without losing a hidden draft, changing the scene or writing preferences.</summary>
+    private async Task VerifyMechanicCompatibilityFilterAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Compatible mechanics filter");
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        ForgeSceneEntity Entity(string name, double x) => ForgeSceneTransform2D.Write(new ForgeSceneEntity
+            { Id = Guid.NewGuid(), Name = name, Enabled = true }, new ForgeTransform2D(x,0,0,1,1));
+        var player = Entity("Другой игрок", 0);
+        var target = SceneLighting2D.Write(SceneBox2D.Write(Entity("Тело со светом",100),new SceneBox2D(40,40,Dynamic:true)),
+            new PointLight2D(170,50,0xCC8844,25,60));
+        scene = new SceneCamera(player.Id,1,default).Write(new ScenePlayer(player.Id,155).Write(scene with { Entities=[player,target] }));
+        await _projectService.SaveSceneAsync(project,scene);
+        await ShowProjectAsync(project); RefreshHierarchy(target.Id); ResetHistory(); RefreshHierarchy(target.Id);
+        var before = _currentScene;
+        static T Control<T>(Window window,string name) where T:Control => window.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        static async Task Until(Func<bool> done,string error)
+        {for(int i=0;i<150;i++){if(done())return;await Task.Delay(20);}throw new Exception(error);}
+        var task = ShowMechanicsAsync();
+        await Until(()=>OwnedWindows.OfType<MechanicsWindow>().Any(w=>w.IsVisible),"Compatible catalog did not open");
+        var catalog = OwnedWindows.OfType<MechanicsWindow>().Single(w=>w.IsVisible);
+        try
+        {
+            var list = Control<ListBox>(catalog,"MechanicList");
+            var checkbox = Control<CheckBox>(catalog,"MechanicCompatibleOnly");
+            var category = Control<ComboBox>(catalog,"MechanicCategories");
+            var search = Control<TextBox>(catalog,"MechanicSearch");
+            var value = Control<TextBox>(catalog,"MechanicValue");
+            var hint = Control<TextBlock>(catalog,"MechanicCompatibleHint");
+            var confirmation = Control<CheckBox>(catalog,"MechanicReplacementConfirm");
+            string[] Ids()=>list.Items.OfType<MechanicPreset>().Select(p=>p.Id).ToArray();
+            if(!checkbox.IsEnabled||checkbox.IsChecked==true||Ids().Length!=MechanicPreset.All.Length)
+                throw new Exception("Compatibility filter must be opt-in");
+            list.SelectedItem=MechanicPreset.All.Single(p=>p.Id=="Player");
+            await Until(()=>confirmation.IsVisible,"Existing player replacement warning missing");
+            value.Text="321"; checkbox.IsChecked=true;
+            await Until(()=>checkbox.IsChecked!=true&&hint.IsVisible,"Dirty hidden draft was not protected");
+            if(value.Text!="321"||Ids().Length!=MechanicPreset.All.Length||(list.SelectedItem as MechanicPreset)?.Id!="Player"||
+                !ReferenceEquals(before,_currentScene)||_history.CanUndo)
+                throw new Exception("Compatibility filter reset draft or scene without consent");
+            var restore=Control<Button>(catalog,"MechanicRestoreDraft");
+            await Until(()=>restore.IsEnabled,"Dirty hidden draft cannot be restored");
+            restore.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(()=>value.Text!="321"&&!hint.IsVisible,"Cannot recover from blocked filter");
+            confirmation.IsChecked=true;checkbox.IsChecked=true;
+            await Until(()=>checkbox.IsChecked!=true&&hint.IsVisible,"Confirmed replacement was hidden without consent");
+            if(confirmation.IsChecked!=true)throw new Exception("Compatibility filter reset replacement consent");
+            confirmation.IsChecked=false;checkbox.IsChecked=true;
+            string[] expected=["DynamicBody","ConeLight","Fire","Smoke","Sparks","Magic"];
+            await Until(()=>Ids().SequenceEqual(expected),"Wrong compatible subset for custom body and cone light");
+            if(hint.IsVisible||Control<TextBlock>(catalog,"MechanicCount").Text!=EditorLocalization.Format("PresetCount",6,30)||
+                !ReferenceEquals(before,_currentScene)||_history.CanUndo)throw new Exception("Filtered count or authored state incorrect");
+            category.SelectedIndex=3;
+            await Until(()=>Ids().SequenceEqual(new[]{"DynamicBody"}),"Compatibility category intersection");
+            await Until(()=>list.GetVisualDescendants().OfType<TextBlock>().Any(b=>b.Text?.Contains(EditorLocalization.Get("PresetDynamicBody"),StringComparison.Ordinal)==true && b.Bounds.Height>0) &&
+                Control<TextBox>(catalog,"MechanicExtra").IsVisible && Control<TextBox>(catalog,"MechanicExtra").Bounds.Height>0,
+                "Compatible result and both dimensions did not render");
+            await Task.Delay(50); // Capture the rendered list and both dimension fields rather than the transitional frame.
+            CaptureTestWindow(catalog,"mechanics-compatible-filter");
+            value.Text="65"; checkbox.IsChecked=false;
+            await Until(()=>Ids().Length==5,"Compatibility filter did not reveal other physical choices");
+            if(value.Text!="65"||(list.SelectedItem as MechanicPreset)?.Id!="DynamicBody")throw new Exception("Compatible draft lost when revealing list");
+            checkbox.IsChecked=true;
+            await Until(()=>Ids().SequenceEqual(new[]{"DynamicBody"}),"Compatibility filter did not reapply");
+            if(value.Text!="65")throw new Exception("Compatible draft lost when filtering");
+            category.SelectedIndex=0;search.Text="направленный свет";
+            await Until(()=>Ids().SequenceEqual(new[]{"ConeLight"}),"Compatibility bilingual search intersection failed");
+            search.Text="DynamicBody";
+            await Until(()=>Ids().SequenceEqual(new[]{"DynamicBody"}),"Compatibility identifier search intersection failed");
+            if(!ReferenceEquals(before,_currentScene)||_history.CanUndo)throw new Exception("Browsing compatible choices changed scene");
+        }
+        finally { if(catalog.IsVisible)catalog.Close();await task; }
+        var preferences = new MechanicFavorites(Path.Combine(root.FullName,"compatible-filter-favorites.json"));
+        preferences.Toggle("DynamicBody"); preferences.Toggle("PointLight");
+        var favoriteCatalog = new MechanicsWindow(scene,target,false,false,preferences);
+        var favoritesTask = favoriteCatalog.ShowDialog<MechanicsWindow.Selection?>(this);
+        try
+        {
+            await Until(()=>favoriteCatalog.IsVisible,"Favorite compatibility dialog missing");
+            Control<ComboBox>(favoriteCatalog,"MechanicCategories").SelectedIndex=6;
+            Control<CheckBox>(favoriteCatalog,"MechanicCompatibleOnly").IsChecked=true;
+            var list=Control<ListBox>(favoriteCatalog,"MechanicList");
+            await Until(()=>list.Items.OfType<MechanicPreset>().Select(p=>p.Id).SequenceEqual(new[]{"DynamicBody"}),"Favorites did not intersect compatibility");
+            if(preferences.Count!=2)throw new Exception("Filtering changed saved favorites");
+        }
+        finally { if(favoriteCatalog.IsVisible)favoriteCatalog.Close();await favoritesTask; }
+        foreach(var unavailable in new[]{(Entity:(ForgeSceneEntity?)null,Locked:false,Multiple:false),
+            (Entity:(ForgeSceneEntity?)target,Locked:true,Multiple:false),(Entity:(ForgeSceneEntity?)target,Locked:false,Multiple:true)})
+        {
+            var window=new MechanicsWindow(scene,unavailable.Entity,unavailable.Locked,unavailable.Multiple,preferences);
+            var open=window.ShowDialog<MechanicsWindow.Selection?>(this);
+            try
+            {
+                await Until(()=>window.IsVisible,"Unavailable filter dialog missing");
+                var box=Control<CheckBox>(window,"MechanicCompatibleOnly");
+                if(box.IsEnabled)throw new Exception("Compatibility filtering enabled for missing/locked/group selection");
+                box.IsChecked=true;
+                if(box.IsChecked==true||Control<ListBox>(window,"MechanicList").Items.OfType<MechanicPreset>().Count()!=30)
+                    throw new Exception("Disabled filter hid the browse-only catalog");
+            }
+            finally { if(window.IsVisible)window.Close();await open; }
+        }
+        if(!ReferenceEquals(before,_currentScene)||_history.CanUndo)throw new Exception("Compatibility browsing changed authored scene");
+    }
+
     private async Task VerifyMechanicReplacementAsync(DirectoryInfo root)
     {
         var project=await _projectService.CreateAsync(root.FullName,"Mechanic replacement");
@@ -11052,6 +11156,7 @@ public partial class MainWindow
         await VerifyMechanicReplacementAsync(root);
         await VerifyMechanicTileRoutesAsync(root);
         await VerifyMechanicOverviewAsync(root);
+        await VerifyMechanicCompatibilityFilterAsync(root);
         await VerifyDecorBehavioursAsync(root);
         await VerifyDecorExampleAsync(root);
         await VerifySpriteAuditAsync(root);

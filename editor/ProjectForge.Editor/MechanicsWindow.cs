@@ -345,12 +345,24 @@ internal sealed class MechanicsWindow : Window
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         var grid = new Grid { Margin = new Thickness(16), ColumnDefinitions = new ColumnDefinitions("245,*"), ColumnSpacing = 16,
             RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 12 };
-        var left = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,*"), RowSpacing = 8 };
+        var left = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,Auto,*"), RowSpacing = 8 };
         string[] categoryKeys = ["All", "Gameplay", "Behaviour", "Physics", "Particles", "View", "Favorites"];
         var categories = new ComboBox { Name = "MechanicCategories", ItemsSource = categoryKeys.Select(x => T("Preset" + x)).ToArray(),
             SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
         var search = new TextBox { Name = "MechanicSearch", PlaceholderText = T("PresetSearch"), MaxLength = 100 };
         ToolTip.SetTip(search, T("PresetSearchHelp"));
+        // The modal captures immutable authored state; evaluate compatibility lazily once, independently of numeric drafts.
+        bool canFilter = scene is not null && entity is not null && !locked && !multiple;
+        HashSet<string>? compatibleIds = null;
+        HashSet<string> CompatibleIds() => compatibleIds ??= canFilter ? MechanicPreset.All.Where(p => p.Unavailable(scene, entity, locked, multiple) is null &&
+            p.ReplacementWarning(scene, entity) is null).Select(p => p.Id).ToHashSet(StringComparer.Ordinal) : new HashSet<string>(StringComparer.Ordinal);
+        var compatibleOnly = new CheckBox { Name = "MechanicCompatibleOnly", IsEnabled = canFilter, IsChecked = false,
+            Content = new TextBlock { Text = T("PresetCompatibleOnly"), TextWrapping = TextWrapping.Wrap } };
+        ToolTip.SetTip(compatibleOnly, T("PresetCompatibleHelp"));
+        var filterHint = new TextBlock { Name = "MechanicCompatibleHint", Text = T("PresetCompatibleDraftBlocked"),
+            TextWrapping = TextWrapping.Wrap, Foreground = Brushes.Gold, IsVisible = false };
+        var compatibility = new StackPanel { Spacing = 3 };
+        compatibility.Children.Add(compatibleOnly); compatibility.Children.Add(filterHint);
         var count = new TextBlock { Name = "MechanicCount", Opacity = .8 };
         var assignments = scene is not null && entity is not null && !multiple ? MechanicOverview.Describe(scene, entity) : [];
         var overview = new Button { Name = "MechanicOverview", HorizontalContentAlignment = HorizontalAlignment.Left,
@@ -362,7 +374,8 @@ internal sealed class MechanicsWindow : Window
         list.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<MechanicPreset>((preset, _) =>
             new TextBlock { Text = preset is null ? "" : (favorites.Contains(preset.Id) ? "★ " : "") + preset.Title, TextWrapping = TextWrapping.Wrap });
         left.Children.Add(categories); Grid.SetRow(search, 1); left.Children.Add(search);
-        Grid.SetRow(count, 2); left.Children.Add(count); Grid.SetRow(overview, 3); left.Children.Add(overview); Grid.SetRow(list, 4); left.Children.Add(list); grid.Children.Add(left);
+        Grid.SetRow(compatibility, 2); left.Children.Add(compatibility); Grid.SetRow(count, 3); left.Children.Add(count);
+        Grid.SetRow(overview, 4); left.Children.Add(overview); Grid.SetRow(list, 5); left.Children.Add(list); grid.Children.Add(left);
         var right = new StackPanel { Spacing = 10 };
         var title = new TextBlock { Name = "MechanicTitle", FontSize = 22, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap };
         var description = new TextBlock { Name = "MechanicDescription", TextWrapping = TextWrapping.Wrap };
@@ -441,6 +454,7 @@ internal sealed class MechanicsWindow : Window
             restore.IsEnabled = false;
             if (current is not { } p) { status.Text = ""; return; }
             restore.IsEnabled = DraftDiffers(p);
+            if (!restore.IsEnabled && confirm.IsChecked != true) filterHint.IsVisible = false;
             string? reason = p.Unavailable(scene, entity, locked, multiple);
             if (reason is not null) { status.Text = T(reason); status.Foreground = Brushes.Gold; return; }
             if (!p.TryValues(value.Text, extra.Text, out _, out _, out string? invalid))
@@ -464,7 +478,7 @@ internal sealed class MechanicsWindow : Window
         void Select(MechanicPreset? p)
         {
             if (p is not null && ReferenceEquals(current, p)) { RefreshFavorite(); Validate(); return; }
-            updating = true; current = p;
+            updating = true; current = p; filterHint.IsVisible = false;
             string? replacement = p?.Unavailable(scene, entity, locked, multiple) is null ? p?.ReplacementWarning(scene, entity) : null;
             warning.Text = replacement ?? "";
             warning.IsVisible = confirm.IsVisible = replacement is not null;
@@ -492,7 +506,8 @@ internal sealed class MechanicsWindow : Window
             int category = Math.Max(0, categories.SelectedIndex);
             string key = categoryKeys[category];
             var results = MechanicPreset.All.Where(p => (category == 0 || p.Category == key ||
-                key == "Favorites" && favorites.Contains(p.Id)) && p.Matches(query)).ToArray();
+                key == "Favorites" && favorites.Contains(p.Id)) && p.Matches(query) &&
+                (compatibleOnly.IsChecked != true || CompatibleIds().Contains(p.Id))).ToArray();
             var retain = results.FirstOrDefault(p => p == preferred) ?? results.FirstOrDefault(p => p == current) ?? results.FirstOrDefault();
             updating = true; list.ItemsSource = results; list.SelectedItem = retain; updating = false;
             count.Text = EditorLocalization.Format("PresetCount", results.Length, MechanicPreset.All.Length);
@@ -501,6 +516,22 @@ internal sealed class MechanicsWindow : Window
         list.SelectionChanged += (_, _) => { if (!updating) Select(list.SelectedItem as MechanicPreset); };
         categories.SelectionChanged += (_, _) => { if (!updating) Filter(); };
         search.TextChanged += (_, _) => { if (!updating) Filter(); };
+        /// <summary>Filter compatible choices without discarding a hidden draft or confirmed replacement.</summary>
+        void ChangeCompatibilityFilter()
+        {
+            if (updating) return;
+            if (compatibleOnly.IsChecked == true && (!canFilter || current is { } selected &&
+                !CompatibleIds().Contains(selected.Id) && (DraftDiffers(selected) || confirm.IsChecked == true)))
+            {
+                updating = true; compatibleOnly.IsChecked = false; updating = false;
+                Validate(); // A pending text event must not leave the recovery button disabled.
+                filterHint.IsVisible = canFilter;
+                return;
+            }
+            filterHint.IsVisible = false;
+            Filter();
+        }
+        compatibleOnly.IsCheckedChanged += (_, _) => ChangeCompatibilityFilter();
         /// <summary>Navigate to a compatible current component without applying or silently losing the existing draft.</summary>
         async Task OpenOverviewAsync()
         {
@@ -554,6 +585,7 @@ internal sealed class MechanicsWindow : Window
             updating = true;
             LoadDraft(p);
             confirm.IsChecked = false;
+            filterHint.IsVisible = false;
             updating = false;
             Validate();
         };
