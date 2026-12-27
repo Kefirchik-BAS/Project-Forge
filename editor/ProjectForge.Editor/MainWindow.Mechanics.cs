@@ -6,6 +6,8 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    private readonly MechanicFavorites _mechanicFavorites = MechanicFavorites.LoadDefault();
+
     private async void OnMechanicsClick(object? sender, RoutedEventArgs args) => await ShowMechanicsAsync();
 
     /// <summary>Browse and apply a catalog entry as one scene edit, retaining unrelated components.</summary>
@@ -20,7 +22,7 @@ public partial class MainWindow
             _selectedEntityId == entity.Id && !Multiple() && !Locked() && !_dragEntityId.HasValue && !_switching && !_saving && !_confirming;
         try
         {
-            var choice = await new MechanicsWindow(scene, entity, Locked(), Multiple()).ShowDialog<MechanicsWindow.Selection?>(this);
+            var choice = await new MechanicsWindow(scene, entity, Locked(), Multiple(), _mechanicFavorites).ShowDialog<MechanicsWindow.Selection?>(this);
             if (choice is null || !StillCurrent() || scene is null || entity is null) return;
             var preset = choice.Preset;
             var unavailable = preset.Unavailable(scene, entity, Locked(), Multiple());

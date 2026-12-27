@@ -223,25 +223,31 @@ internal sealed class MechanicsWindow : Window
     private static string T(string key) => EditorLocalization.Get(key);
     internal sealed record Selection(MechanicPreset Preset, double Value, double Extra);
 
-    internal MechanicsWindow(ForgeSceneManifest? scene, ForgeSceneEntity? entity, bool locked, bool multiple)
+    internal MechanicsWindow(ForgeSceneManifest? scene, ForgeSceneEntity? entity, bool locked, bool multiple, MechanicFavorites favorites)
     {
         Title = T("MechanicsTitle"); Width = 760; Height = 510; MinWidth = 560; MinHeight = 390;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         var grid = new Grid { Margin = new Thickness(16), ColumnDefinitions = new ColumnDefinitions("245,*"), ColumnSpacing = 16,
             RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 12 };
         var left = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*"), RowSpacing = 8 };
-        string[] categoryKeys = ["All", "Gameplay", "Behaviour", "Physics", "Particles", "View"];
+        string[] categoryKeys = ["All", "Gameplay", "Behaviour", "Physics", "Particles", "View", "Favorites"];
         var categories = new ComboBox { Name = "MechanicCategories", ItemsSource = categoryKeys.Select(x => T("Preset" + x)).ToArray(),
             SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
         var search = new TextBox { Name = "MechanicSearch", PlaceholderText = T("PresetSearch"), MaxLength = 100 };
         ToolTip.SetTip(search, T("PresetSearchHelp"));
         var count = new TextBlock { Name = "MechanicCount", Opacity = .8 };
         var list = new ListBox { Name = "MechanicList" };
+        list.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<MechanicPreset>((preset, _) =>
+            new TextBlock { Text = preset is null ? "" : (favorites.Contains(preset.Id) ? "★ " : "") + preset.Title, TextWrapping = TextWrapping.Wrap });
         left.Children.Add(categories); Grid.SetRow(search, 1); left.Children.Add(search);
         Grid.SetRow(count, 2); left.Children.Add(count); Grid.SetRow(list, 3); left.Children.Add(list); grid.Children.Add(left);
         var right = new StackPanel { Spacing = 10 };
         var title = new TextBlock { Name = "MechanicTitle", FontSize = 22, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap };
         var description = new TextBlock { Name = "MechanicDescription", TextWrapping = TextWrapping.Wrap };
+        var favorite = new Button { Name = "MechanicFavorite", Content = T("PresetAddFavorite"), IsEnabled = false };
+        ToolTip.SetTip(favorite, T("PresetFavoriteHelp"));
+        var favoriteStatus = new TextBlock { Name = "MechanicFavoriteStatus", TextWrapping = TextWrapping.Wrap,
+            Foreground = Brushes.Gold, IsVisible = false };
         var valueLabel = new TextBlock { Name = "MechanicValueLabel", TextWrapping = TextWrapping.Wrap };
         var value = new TextBox { Name = "MechanicValue", MaxLength = 40 };
         var extraLabel = new TextBlock { Name = "MechanicExtraLabel", TextWrapping = TextWrapping.Wrap };
@@ -252,7 +258,7 @@ internal sealed class MechanicsWindow : Window
         var cancel = new Button { Content = T("Cancel") };
         var footer = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 10 };
         footer.Children.Add(apply); footer.Children.Add(cancel); Grid.SetRow(footer, 1); Grid.SetColumnSpan(footer, 2); grid.Children.Add(footer);
-        right.Children.Add(title); right.Children.Add(description); right.Children.Add(origin); right.Children.Add(valueLabel); right.Children.Add(value);
+        right.Children.Add(title); right.Children.Add(favorite); right.Children.Add(favoriteStatus); right.Children.Add(description); right.Children.Add(origin); right.Children.Add(valueLabel); right.Children.Add(value);
         right.Children.Add(extraLabel); right.Children.Add(extra); right.Children.Add(status);
         var scroll = new ScrollViewer { Content = right }; Grid.SetColumn(scroll, 1); grid.Children.Add(scroll);
         MechanicPreset? current = null;
@@ -272,12 +278,21 @@ internal sealed class MechanicsWindow : Window
             apply.IsEnabled = true;
         }
 
+        /// <summary>Favorite changes are independent of whether the selected mechanic can apply to this object.</summary>
+        void RefreshFavorite()
+        {
+            favorite.IsEnabled = current is not null;
+            string label = T(current is not null && favorites.Contains(current.Id) ? "PresetRemoveFavorite" : "PresetAddFavorite");
+            favorite.Content = label;
+            Avalonia.Automation.AutomationProperties.SetName(favorite, label);
+        }
+
         /// <summary>Only a different selection resets inputs; filtering the same result preserves draft values.</summary>
         void Select(MechanicPreset? p)
         {
-            if (ReferenceEquals(current, p)) { Validate(); return; }
+            if (p is not null && ReferenceEquals(current, p)) { RefreshFavorite(); Validate(); return; }
             updating = true; current = p;
-            title.Text = p?.Title ?? T("PresetNoResults"); description.Text = p is null ? "" : T(p.DescriptionKey);
+            title.Text = p?.Title ?? T(categories.SelectedIndex == categoryKeys.Length - 1 && favorites.Count == 0 ? "PresetFavoritesEmpty" : "PresetNoResults"); description.Text = p is null ? "" : T(p.DescriptionKey);
             valueLabel.IsVisible = value.IsVisible = p?.Primary is not null;
             extraLabel.IsVisible = extra.IsVisible = p?.Secondary is not null;
             origin.IsVisible = false;
@@ -292,7 +307,7 @@ internal sealed class MechanicsWindow : Window
                 origin.IsVisible = p.Primary is not null;
             }
             apply.Content = T(p?.Kind == "particles" ? "PresetConfigureParticles" : "PresetApply");
-            updating = false; Validate();
+            updating = false; RefreshFavorite(); Validate();
         }
 
         /// <summary>Update category/search intersection, retaining an existing selection by stable preset identity.</summary>
@@ -300,7 +315,9 @@ internal sealed class MechanicsWindow : Window
         {
             string query = search.Text?.Trim() ?? "";
             int category = Math.Max(0, categories.SelectedIndex);
-            var results = MechanicPreset.All.Where(p => (category == 0 || p.Category == categoryKeys[category]) && p.Matches(query)).ToArray();
+            string key = categoryKeys[category];
+            var results = MechanicPreset.All.Where(p => (category == 0 || p.Category == key ||
+                key == "Favorites" && favorites.Contains(p.Id)) && p.Matches(query)).ToArray();
             var retain = results.FirstOrDefault(p => p == current) ?? results.FirstOrDefault();
             updating = true; list.ItemsSource = results; list.SelectedItem = retain; updating = false;
             count.Text = EditorLocalization.Format("PresetCount", results.Length, MechanicPreset.All.Length);
@@ -310,6 +327,13 @@ internal sealed class MechanicsWindow : Window
         categories.SelectionChanged += (_, _) => Filter();
         search.TextChanged += (_, _) => Filter();
         value.TextChanged += (_, _) => Validate(); extra.TextChanged += (_, _) => Validate();
+        favorite.Click += (_, _) =>
+        {
+            if (current is not { } p || !favorites.Toggle(p.Id)) return;
+            favoriteStatus.IsVisible = !favorites.TrySave();
+            favoriteStatus.Text = favoriteStatus.IsVisible ? T("PresetFavoriteSaveFailed") : "";
+            Filter();
+        };
         apply.Click += (_, _) =>
         {
             if (current is not { } p || p.Unavailable(scene, entity, locked, multiple) is not null ||

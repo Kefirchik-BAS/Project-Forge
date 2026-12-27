@@ -10166,6 +10166,106 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>Favorites follow editor-local identities across projects and never author a scene or reset an active draft.</summary>
+    private async Task VerifyMechanicFavoritesAsync(DirectoryInfo root)
+    {
+        string profile = Path.Combine(root.FullName, "mechanic-favorites-test.json");
+        var store = new MechanicFavorites(profile);
+        if (store.Count != 0 || store.Toggle("unknown/path") || !store.Toggle("Bob") ||
+            !store.Toggle("ConeLight") || !store.TrySave()) throw new Exception("Favorite profile creation");
+        var persisted = new MechanicFavorites(profile);
+        if (persisted.Count != 2 || !persisted.Contains("Bob") || !persisted.Contains("ConeLight") ||
+            !persisted.Toggle("ConeLight") || !persisted.TrySave() || new MechanicFavorites(profile).Count != 1)
+            throw new Exception("Favorite profile roundtrip");
+        File.WriteAllText(profile, "{\"Version\":1,\"Favorites\":[\"Bob\",\"unknown\",\"Bob\",null]}");
+        if (new MechanicFavorites(profile).Count != 1) throw new Exception("Unknown/duplicate favorites accepted");
+        File.WriteAllText(profile, "{\"Version\":99,\"Favorites\":[\"Bob\"]}");
+        if (new MechanicFavorites(profile).Count != 0) throw new Exception("Incompatible favorite profile accepted");
+        File.WriteAllText(profile, new string('x', 17000));
+        if (new MechanicFavorites(profile).Count != 0) throw new Exception("Oversized favorite profile accepted");
+        File.WriteAllText(profile, "{");
+        if (new MechanicFavorites(profile).Count != 0) throw new Exception("Damaged favorite profile accepted");
+        var unavailable = new MechanicFavorites(Path.Combine(profile, "favorites.json"));
+        if (!unavailable.Toggle("Bob") || unavailable.TrySave() || !unavailable.Contains("Bob"))
+            throw new Exception("Failed favorite save lost the session state");
+
+        var project = await _projectService.CreateAsync(root.FullName, "Mechanics favorites");
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        var actor = ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id=Guid.NewGuid(), Name="Цель", Enabled=true },
+            new ForgeTransform2D(0,0,0,1,1));
+        scene = new ScenePlayer(null, ScenePlayer.DefaultSpeed).Write(scene with { Entities = [actor] });
+        await _projectService.SaveSceneAsync(project, scene);
+        await ShowProjectAsync(project); RefreshHierarchy(actor.Id); ResetHistory(); RefreshHierarchy(actor.Id);
+        var before = _currentScene;
+        byte[] source = File.ReadAllBytes(scene.SceneFilePath);
+        T Control<T>(MechanicsWindow window, string name) where T : Control =>
+            window.GetVisualDescendants().OfType<T>().Single(x => x.Name == name);
+        async Task<(Task Task, MechanicsWindow Window)> Open()
+        {
+            var task = ShowMechanicsAsync();
+            for (int i=0;i<150;i++)
+            {
+                await Task.Delay(20);
+                if (OwnedWindows.OfType<MechanicsWindow>().FirstOrDefault(w=>w.IsVisible) is { } w) return (task,w);
+            }
+            throw new Exception("Favorites catalog did not open");
+        }
+        var opened = await Open();
+        try
+        {
+            var w=opened.Window;
+            var category=Control<ComboBox>(w,"MechanicCategories");
+            var list=Control<ListBox>(w,"MechanicList");
+            var search=Control<TextBox>(w,"MechanicSearch");
+            var favorite=Control<Button>(w,"MechanicFavorite");
+            var apply=Control<Button>(w,"MechanicApply");
+            category.SelectedIndex=6; await Task.Delay(60);
+            if(list.Items.Count!=0 || favorite.IsEnabled || apply.IsEnabled ||
+                Control<TextBlock>(w,"MechanicTitle").Text!=EditorLocalization.Get("PresetFavoritesEmpty"))
+                throw new Exception("Favorites empty state");
+            category.SelectedIndex=2; search.Text="bobbing"; await Task.Delay(60);
+            if(list.Items.OfType<MechanicPreset>().Single().Id!="Bob") throw new Exception("Favorite search mismatch");
+            var rate=Control<TextBox>(w,"MechanicValue");
+            var extent=Control<TextBox>(w,"MechanicExtra");
+            rate.Text="1,75"; extent.Text="35"; await Task.Delay(60);
+            favorite.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(60);
+            if(rate.Text!="1,75" || extent.Text!="35" || !apply.IsEnabled ||
+                favorite.Content?.ToString()!=EditorLocalization.Get("PresetRemoveFavorite") ||
+                !_mechanicFavorites.Contains("Bob") ||
+                !list.GetVisualDescendants().OfType<TextBlock>().Any(x=>x.Text=="★ "+EditorLocalization.Get("PresetBob")))
+                throw new Exception("Favorite toggle lost draft or visual star");
+            category.SelectedIndex=6; await Task.Delay(60);
+            if(list.Items.OfType<MechanicPreset>().Single().Id!="Bob" || rate.Text!="1,75")
+                throw new Exception("Favorites category did not retain selection/draft");
+            search.Text="damage zone"; await Task.Delay(60);
+            if(list.Items.Count!=0 || favorite.IsEnabled ||
+                Control<TextBlock>(w,"MechanicTitle").Text!=EditorLocalization.Get("PresetNoResults"))
+                throw new Exception("Favorites search intersection");
+            search.Text="Покачивание"; await Task.Delay(60);
+            if(list.Items.OfType<MechanicPreset>().Single().Id!="Bob") throw new Exception("Favorites Russian search");
+            CaptureTestWindow(w,"mechanics-favorites");
+        }
+        finally { if(opened.Window.IsVisible)opened.Window.Close(); await opened.Task; }
+        if(!ReferenceEquals(before,_currentScene) || _history.CanUndo || !source.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)))
+            throw new Exception("Local favorite modified project or undo history");
+        var second=await _projectService.CreateAsync(root.FullName,"Mechanics favorites second");
+        await ShowProjectAsync(second);
+        opened=await Open();
+        try
+        {
+            var w=opened.Window;
+            Control<ComboBox>(w,"MechanicCategories").SelectedIndex=6; await Task.Delay(60);
+            var list=Control<ListBox>(w,"MechanicList");
+            var favorite=Control<Button>(w,"MechanicFavorite");
+            if(list.Items.OfType<MechanicPreset>().Single().Id!="Bob" || !favorite.IsEnabled)
+                throw new Exception("Favorite not shared across projects");
+            favorite.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(60);
+            if(list.Items.Count!=0 || _mechanicFavorites.Count!=0 || favorite.IsEnabled)
+                throw new Exception("Removing last favorite not reflected");
+        }
+        finally { if(opened.Window.IsVisible)opened.Window.Close(); await opened.Task; }
+    }
+
     /// <summary>Exercises authored decoration settings, undo/redo, persistence, prefab and shared runtime.</summary>
     private async Task VerifyDecorBehavioursAsync(DirectoryInfo root)
     {
@@ -10317,6 +10417,7 @@ public partial class MainWindow
         await VerifyPhysicsMechanicCatalogAsync(root);
         await VerifyViewMechanicCatalogAsync(root);
         await VerifyPlayerMechanicCatalogAsync(root);
+        await VerifyMechanicFavoritesAsync(root);
         await VerifyDecorBehavioursAsync(root);
         await VerifyDecorExampleAsync(root);
         await VerifySpriteAuditAsync(root);
