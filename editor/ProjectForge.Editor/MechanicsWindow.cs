@@ -23,6 +23,7 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
         new("Heal", "Gameplay", "trigger", 5, 25),
         new("Checkpoint", "Gameplay", "trigger", 6),
         new("Finish", "Gameplay", "trigger", 3),
+        new("Portal", "Gameplay", "portal", 7),
         new("Rotate", "Behaviour", "decor", 90),
         new("Bob", "Behaviour", "decor", 1, 24),
         new("Orbit", "Behaviour", "decor", 90, 100),
@@ -135,24 +136,29 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
     }
 
     /// <summary>Returns the precise reason a mechanic cannot be applied, without changing the selected scene.</summary>
-    internal string? Unavailable(ForgeSceneManifest? scene, ForgeSceneEntity? entity, bool locked, bool multiple)
+    internal string? Unavailable(ForgeSceneManifest? scene, ForgeSceneEntity? entity, bool locked, bool multiple, bool portalAvailable = false)
     {
         if (multiple) return "PresetSelectSingle";
         if (scene is null || entity is null) return "PresetSelectObject";
         if (locked) return "PresetLocked";
         var player = ScenePlayer.Read(scene);
         var box = SceneBox2D.Read(entity);
-        if (Kind is "trigger" or "scripttrigger" && (player.Id == entity.Id || box is { Dynamic: true }))
+        if (Kind is "trigger" or "scripttrigger" or "portal" && (player.Id == entity.Id || box is { Dynamic: true }))
             return "PresetTriggerConflict";
-        if (Kind is "trigger" or "scripttrigger" && box is { } existingBox &&
-            (existingBox.TargetScene.HasValue || existingBox.TriggerAction == 7 || existingBox.Moving || existingBox.OneWay))
+        if (Kind is "trigger" or "scripttrigger" or "portal" && box is { } existingBox &&
+            (existingBox.Moving || existingBox.OneWay || Kind != "portal" && (existingBox.TargetScene.HasValue || existingBox.TriggerAction == 7)))
             return "PresetProtectedTriggerShape";
-        if (Kind is "trigger" or "scripttrigger" && SceneDecorBehaviour.Read(entity) is not null)
+        if (Kind is "trigger" or "scripttrigger" or "portal" && SceneDecorBehaviour.Read(entity) is not null)
             return "PresetPhysicsDecor";
         // A catalog conversion must not silently retire or invalidate another object's authored physical link.
-        if (Kind is "trigger" or "scripttrigger" && box is { IsTrigger: false } &&
+        if (Kind is "trigger" or "scripttrigger" or "portal" && box is { IsTrigger: false } &&
             (SceneDistanceJoint2D.Read(entity).HasValue || scene.Entities.Any(e => SceneDistanceJoint2D.Read(e)?.Target == entity.Id)))
             return "PresetJointProtectedBody";
+        if (Kind == "portal")
+        {
+            if (entity.PrefabInstance is not null) return "InspectRepairProtected";
+            if (!portalAvailable) return "PresetPortalNoScenes";
+        }
         if (Kind == "player")
         {
             if (!entity.Enabled) return "PresetPlayerDisabled";
@@ -216,7 +222,7 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
         if (Kind == "player" && ScenePlayer.Read(scene).Id is { } player && player != entity.Id &&
             scene.Entities.FirstOrDefault(e => e.Id == player) is { } previous)
             return EditorLocalization.Format("PresetReplacePlayer", previous.Name, entity.Name);
-        if (Kind is "trigger" or "scripttrigger" && SceneBox2D.Read(entity) is { } box)
+        if (Kind is "trigger" or "scripttrigger" or "portal" && SceneBox2D.Read(entity) is { } box)
         {
             if (!box.IsTrigger) return EditorLocalization.Get("PresetReplaceSolid");
             if (box.TriggerAction != (int)Value) return EditorLocalization.Get("PresetReplaceTrigger");
@@ -358,7 +364,7 @@ internal sealed class MechanicsWindow : Window
     internal sealed record EditExistingParticles(ParticleEmitterSettings Settings) : Selection;
     internal sealed record SelectJointOwner(Guid Owner) : Selection;
 
-    internal MechanicsWindow(ForgeSceneManifest? scene, ForgeSceneEntity? entity, bool locked, bool multiple, MechanicFavorites favorites)
+    internal MechanicsWindow(ForgeSceneManifest? scene, ForgeSceneEntity? entity, bool locked, bool multiple, MechanicFavorites favorites, bool portalAvailable = false)
     {
         Title = T("MechanicsTitle"); Width = 760; Height = 510; MinWidth = 560; MinHeight = 390;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -373,7 +379,7 @@ internal sealed class MechanicsWindow : Window
         // The modal captures immutable authored state; evaluate compatibility lazily once, independently of numeric drafts.
         bool canFilter = scene is not null && entity is not null && !locked && !multiple;
         HashSet<string>? compatibleIds = null;
-        HashSet<string> CompatibleIds() => compatibleIds ??= canFilter ? MechanicPreset.All.Where(p => p.Unavailable(scene, entity, locked, multiple) is null &&
+        HashSet<string> CompatibleIds() => compatibleIds ??= canFilter ? MechanicPreset.All.Where(p => p.Unavailable(scene, entity, locked, multiple, portalAvailable) is null &&
             p.ReplacementWarning(scene, entity) is null).Select(p => p.Id).ToHashSet(StringComparer.Ordinal) : new HashSet<string>(StringComparer.Ordinal);
         var compatibleOnly = new CheckBox { Name = "MechanicCompatibleOnly", IsEnabled = canFilter, IsChecked = false,
             Content = new TextBlock { Text = T("PresetCompatibleOnly"), TextWrapping = TextWrapping.Wrap } };
@@ -474,7 +480,7 @@ internal sealed class MechanicsWindow : Window
             if (current is not { } p) { status.Text = ""; return; }
             restore.IsEnabled = DraftDiffers(p);
             if (!restore.IsEnabled && confirm.IsChecked != true) filterHint.IsVisible = false;
-            string? reason = p.Unavailable(scene, entity, locked, multiple);
+            string? reason = p.Unavailable(scene, entity, locked, multiple, portalAvailable);
             if (reason is not null) { status.Text = T(reason); status.Foreground = Brushes.Gold; return; }
             if (!p.TryValues(value.Text, extra.Text, out _, out _, out string? invalid))
             { status.Text = EditorLocalization.Format("PresetParameterInvalid", T(invalid!)); status.Foreground = Brushes.Gold; return; }
@@ -498,7 +504,7 @@ internal sealed class MechanicsWindow : Window
         {
             if (p is not null && ReferenceEquals(current, p)) { RefreshFavorite(); Validate(); return; }
             updating = true; current = p; filterHint.IsVisible = false;
-            string? replacement = p?.Unavailable(scene, entity, locked, multiple) is null ? p?.ReplacementWarning(scene, entity) : null;
+            string? replacement = p?.Unavailable(scene, entity, locked, multiple, portalAvailable) is null ? p?.ReplacementWarning(scene, entity) : null;
             warning.Text = replacement ?? "";
             warning.IsVisible = confirm.IsVisible = replacement is not null;
             confirm.IsChecked = false;
@@ -514,7 +520,7 @@ internal sealed class MechanicsWindow : Window
                 LoadDraft(p);
                 origin.IsVisible = p.Primary is not null;
             }
-            apply.Content = T(p?.Kind switch { "particles" => "PresetConfigureParticles", "route" => "PresetConfigureRoute", "joint" => "PresetConfigureJoint", _ => "PresetApply" });
+            apply.Content = T(p?.Kind switch { "particles" => "PresetConfigureParticles", "route" => "PresetConfigureRoute", "joint" => "PresetConfigureJoint", "portal" => "PresetConfigurePortal", _ => "PresetApply" });
             updating = false; RefreshFavorite(); Validate();
         }
 
@@ -555,8 +561,8 @@ internal sealed class MechanicsWindow : Window
         async Task OpenOverviewAsync()
         {
             if (!overview.IsEnabled || entity is null || scene is null || multiple) return;
-            var allowed = MechanicPreset.All.Where(p => (p.Primary is not null || p.Kind == "joint") &&
-                assignments.Any(row => row.PresetId == p.Id) && p.Unavailable(scene, entity, locked, multiple) is null &&
+            var allowed = MechanicPreset.All.Where(p => (p.Primary is not null || p.Kind is "joint" or "portal") &&
+                assignments.Any(row => row.PresetId == p.Id) && p.Unavailable(scene, entity, locked, multiple, portalAvailable) is null &&
                 p.ReplacementWarning(scene, entity) is null).Select(p => p.Id).ToHashSet(StringComparer.Ordinal);
             var authoredParticles = SceneParticleEmitter.Read(entity);
             if (!locked && authoredParticles.HasValue) allowed.Add(MechanicOverview.EditParticlesAction);
@@ -631,7 +637,7 @@ internal sealed class MechanicsWindow : Window
         };
         apply.Click += (_, _) =>
         {
-            if (current is not { } p || p.Unavailable(scene, entity, locked, multiple) is not null ||
+            if (current is not { } p || p.Unavailable(scene, entity, locked, multiple, portalAvailable) is not null ||
                 p.ReplacementWarning(scene, entity) is not null && confirm.IsChecked != true ||
                 !p.TryValues(value.Text, extra.Text, out double v, out double x, out _)) { Validate(); return; }
             Close(new ApplyPreset(p, v, x, confirm.IsChecked == true));
