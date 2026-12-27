@@ -132,24 +132,34 @@ internal sealed class SpriteAnimationCursor(SceneSpriteAnimation clip)
 {
     private long _phase;
     private bool _paused;
-    /// <summary>Map the sequence phase to an authored frame without duplicating turnaround endpoints.</summary>
-    private int CurrentIndex
-    {
-        get
-        {
-            int frame=(int)(_phase/60);
-            if(clip.PingPong&&frame>=clip.Frames.Length) frame=2*(clip.Frames.Length-1)-frame;
-            return clip.Reverse?clip.Frames.Length-frame-1:frame;
-        }
-    }
-    internal SpriteFrameReference CurrentVisual=>clip.FrameAt(CurrentIndex);
-    internal string Current=>CurrentVisual.Path;
-    internal TileSourceRect? CurrentRegion=>CurrentVisual.Region;
+    /// <summary>Zero-based playback position, independent of repeated image paths or the authored order.</summary>
+    internal int SequenceIndex => (int)(_phase / 60);
 
     /// <summary>One-shot ping-pong returns to the initial frame; looping does not repeat either endpoint.</summary>
-    private int SequenceLength => clip.PingPong && clip.Frames.Length > 1
+    internal int SequenceLength => clip.PingPong && clip.Frames.Length > 1
         ? 2 * (clip.Frames.Length - 1) + (clip.Loop ? 0 : 1)
         : clip.Frames.Length;
+
+    /// <summary>Map an exact playback position to its authored frame, including reverse and ping-pong.</summary>
+    internal int FrameIndexAt(int sequenceIndex)
+    {
+        if ((uint)sequenceIndex >= (uint)SequenceLength) throw new ArgumentOutOfRangeException(nameof(sequenceIndex));
+        int frame = sequenceIndex;
+        if (clip.PingPong && frame >= clip.Frames.Length) frame = 2 * (clip.Frames.Length - 1) - frame;
+        return clip.Reverse ? clip.Frames.Length - frame - 1 : frame;
+    }
+
+    internal int CurrentIndex => FrameIndexAt(SequenceIndex);
+    internal SpriteFrameReference CurrentVisual => clip.FrameAt(CurrentIndex);
+    internal string Current => CurrentVisual.Path;
+    internal TileSourceRect? CurrentRegion => CurrentVisual.Region;
+
+    /// <summary>Seek to the beginning of a playback position without changing pause or playback configuration.</summary>
+    internal void SeekSequenceIndex(int sequenceIndex)
+    {
+        _ = FrameIndexAt(sequenceIndex);
+        _phase = (long)sequenceIndex * 60;
+    }
 
     /// <summary>True after an entire one-shot sequence has elapsed and the final frame is held.</summary>
     internal bool IsComplete => !clip.Loop && _phase >= (long)SequenceLength * 60 - 1;
