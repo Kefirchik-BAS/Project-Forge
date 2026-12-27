@@ -10448,21 +10448,24 @@ public partial class MainWindow
         var portal = SceneBox2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Portal",Enabled=true},
             new ForgeTransform2D(64,0,0,1,1)), new SceneBox2D(48,64,IsTrigger:true,TriggerAction:7,TargetScene:Guid.NewGuid()));
         var empty = ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id=Guid.NewGuid(),Name="Empty",Enabled=true },new ForgeTransform2D(0,64,0,1,1));
+        var damage = SceneBox2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Damage",Enabled=true},
+            new ForgeTransform2D(128,0,0,1,1)), new SceneBox2D(48,64,IsTrigger:true,TriggerAction:4,TriggerAmount:17));
         scene = new SceneCamera(actor.Id,1.25,new CameraProfile(0,0,0,0,.5)).Write(
-            new ScenePlayer(actor.Id,155).Write(scene with { Entities=[actor,npc,portal,empty] }));
+            new ScenePlayer(actor.Id,155).Write(scene with { Entities=[actor,npc,portal,empty,damage] }));
         var actorRows = MechanicOverview.Describe(scene,actor);
         if(actorRows.Length!=5 || actorRows.Any(x=>string.IsNullOrWhiteSpace(x.Detail)) ||
-            !actorRows.Any(x=>x.Title==EditorLocalization.Get("PresetOverviewPlatformBody")&&x.Detail.Contains("37")&&x.Detail.Contains("7")) ||
-            !actorRows.Any(x=>x.Title==EditorLocalization.Get("PresetOverviewParticles")&&x.Detail.Contains("0")) ||
-            !actorRows.Any(x=>x.Title==EditorLocalization.Get("PresetConeLight")&&x.Detail.Contains("CC8844")) ||
-            !actorRows.Any(x=>x.Title==EditorLocalization.Get("PresetFollowCamera")&&x.Detail.Contains("125")))
+            !actorRows.Any(x=>x.Title==EditorLocalization.Get("PresetOverviewPlatformBody")&&x.Detail.Contains("37")&&x.Detail.Contains("7")&&x.PresetId is null) ||
+            !actorRows.Any(x=>x.Title==EditorLocalization.Get("PresetOverviewParticles")&&x.Detail.Contains("0")&&x.PresetId is null) ||
+            !actorRows.Any(x=>x.PresetId=="ConeLight"&&x.Detail.Contains("CC8844")) ||
+            !actorRows.Any(x=>x.PresetId=="FollowCamera"&&x.Detail.Contains("125")) || !actorRows.Any(x=>x.PresetId=="Player"))
             throw new Exception("Authored overview values missing");
         var route=MechanicOverview.Describe(scene,npc).Single();
-        if(route.Title!=EditorLocalization.Get("PresetTilePatrol")||!route.Detail.Contains("-2")||!route.Detail.Contains("123"))
+        if(route.Title!=EditorLocalization.Get("PresetTilePatrol")||route.PresetId!="TilePatrol"||!route.Detail.Contains("-2")||!route.Detail.Contains("123") ||
+            MechanicPreset.All.Single(p=>p.Id==route.PresetId).Unavailable(scene,npc,false,false)!="PresetRouteDisabled")
             throw new Exception("Route overview values missing");
         var portalRow=MechanicOverview.Describe(scene,portal).Single();
-        if(portalRow.Title!=EditorLocalization.Get("PresetOverviewTrigger")||!portalRow.Detail.Contains(SceneBox2D.Read(portal)!.Value.TargetScene!.Value.ToString("D"))||
-            MechanicOverview.Describe(scene,empty).Length!=0)
+        if(portalRow.Title!=EditorLocalization.Get("PresetOverviewTrigger")||portalRow.PresetId is not null||!portalRow.Detail.Contains(SceneBox2D.Read(portal)!.Value.TargetScene!.Value.ToString("D"))||
+            MechanicOverview.Describe(scene,empty).Length!=0||MechanicOverview.Describe(scene,damage).Single().PresetId!="Damage")
             throw new Exception("Portal or empty overview incorrect");
         await _projectService.SaveSceneAsync(project,scene);
         await ShowProjectAsync(project); RefreshHierarchy(actor.Id); ResetHistory(); RefreshHierarchy(actor.Id);
@@ -10477,22 +10480,63 @@ public partial class MainWindow
         try
         {
             var list=Control<ListBox>(catalog,"MechanicList");
+            var search=Control<TextBox>(catalog,"MechanicSearch");search.Text="Player";
             list.SelectedItem=MechanicPreset.All.Single(p=>p.Id=="Player");
             await Task.Delay(40);
             var input=Control<TextBox>(catalog,"MechanicValue");
             input.Text="321";
             var open=Control<Button>(catalog,"MechanicOverview");
             if(!open.IsEnabled||!Equals(open.Content,EditorLocalization.Format("PresetOverviewButton",5)))throw new Exception("Overview count not visible");
-            open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await Until(()=>catalog.OwnedWindows.OfType<MechanicOverviewWindow>().Any(w=>w.IsVisible),"Overview dialog missing");
-            overview=catalog.OwnedWindows.OfType<MechanicOverviewWindow>().Single(w=>w.IsVisible);
+            async Task<MechanicOverviewWindow> OpenOverview()
+            {
+                open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Until(()=>catalog.OwnedWindows.OfType<MechanicOverviewWindow>().Any(w=>w.IsVisible),"Overview dialog missing");
+                var window=catalog.OwnedWindows.OfType<MechanicOverviewWindow>().Single(w=>w.IsVisible);
+                await Until(()=>window.GetVisualDescendants().OfType<Button>().Count(x=>x.Name=="MechanicOverviewNavigate")==3,
+                    "Overview compatible navigation controls did not render");
+                return window;
+            }
+            static Button Link(MechanicOverviewWindow window,string id) => window.GetVisualDescendants().OfType<Button>()
+                .Single(x=>x.Name=="MechanicOverviewNavigate"&&Equals(x.Tag,id));
+            overview=await OpenOverview();
             var titles=overview.GetVisualDescendants().OfType<TextBlock>().Where(b=>b.Name=="MechanicOverviewRowTitle").Select(b=>b.Text).ToArray();
             if(titles.Length!=5||!titles.Contains(EditorLocalization.Get("PresetOverviewPlatformBody")))throw new Exception("Overview UI rows missing");
+            var links=overview.GetVisualDescendants().OfType<Button>().Where(b=>b.Name=="MechanicOverviewNavigate").ToArray();
+            if(links.Length!=3||!Link(overview,"Player").IsEnabled||Link(overview,"ConeLight").IsEnabled||Link(overview,"FollowCamera").IsEnabled||
+                !Control<CheckBox>(overview,"MechanicOverviewDiscardDraft").IsVisible)
+                throw new Exception("Overview navigation not correctly restricted: " + string.Join(", ",links.Select(x=>x.Tag+"="+x.IsEnabled))+
+                    "; consent="+Control<CheckBox>(overview,"MechanicOverviewDiscardDraft").IsVisible+"; draft="+input.Text+
+                    "; selected="+(list.SelectedItem as MechanicPreset)?.Id);
+            Link(overview,"ConeLight").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(30);
+            if(!overview.IsVisible||input.Text!="321"||!ReferenceEquals(before,_currentScene))throw new Exception("Unconfirmed overview navigation accepted");
             CaptureTestWindow(overview,"mechanics-assignment-overview");
             Control<Button>(overview,"MechanicOverviewClose").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Until(()=>!overview.IsVisible,"Overview did not close");
             if(input.Text!="321"||!catalog.IsVisible||!ReferenceEquals(before,_currentScene)||_history.CanUndo)
                 throw new Exception("Overview mutated scene or draft");
+            // Returning to the very same preset preserves its search and draft without consent.
+            overview=await OpenOverview();Link(overview,"Player").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(()=>!overview.IsVisible,"Same-preset navigation did not close");
+            if(input.Text!="321"||search.Text!="Player"||(list.SelectedItem as MechanicPreset)?.Id!="Player")
+                throw new Exception("Same-preset overview navigation lost the draft/filter");
+            // A different matching preset requires explicit discard, and must not apply it to the scene.
+            overview=await OpenOverview();var consent=Control<CheckBox>(overview,"MechanicOverviewDiscardDraft");
+            consent.IsChecked=true;await Task.Delay(30);
+            var lightLink=Link(overview,"ConeLight");
+            if(!lightLink.IsEnabled)throw new Exception("Confirmed overview navigation unavailable");
+            CaptureTestWindow(overview,"mechanics-assignment-navigation");
+            lightLink.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(()=>!overview.IsVisible&&(list.SelectedItem as MechanicPreset)?.Id=="ConeLight","Overview did not select compatible light");
+            if(input.Text!="190"||Control<TextBox>(catalog,"MechanicExtra").Text!="72"||search.Text!=""||
+                Control<ComboBox>(catalog,"MechanicCategories").SelectedIndex!=5||!ReferenceEquals(before,_currentScene)||_history.CanUndo)
+                throw new Exception("Overview navigation did not load authored values or mutated the scene");
+            overview=await OpenOverview();
+            if(Control<CheckBox>(overview,"MechanicOverviewDiscardDraft").IsVisible||!Link(overview,"FollowCamera").IsEnabled)
+                throw new Exception("Clean draft unnecessarily requires discard confirmation");
+            Link(overview,"FollowCamera").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(()=>!overview.IsVisible&&(list.SelectedItem as MechanicPreset)?.Id=="FollowCamera","Clean navigation did not select camera");
+            if(input.Text!="125"||Control<TextBox>(catalog,"MechanicExtra").Text!="0.5"||!ReferenceEquals(before,_currentScene)||_history.CanUndo)
+                throw new Exception("Camera navigation changed scene or loaded wrong values");
         }
         finally
         {

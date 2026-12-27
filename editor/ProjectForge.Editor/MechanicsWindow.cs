@@ -303,11 +303,6 @@ internal sealed class MechanicsWindow : Window
             Content = scene is not null && entity is not null && !multiple
                 ? EditorLocalization.Format("PresetOverviewButton", assignments.Length) : T("PresetOverviewNoSelection") };
         ToolTip.SetTip(overview, T("PresetOverviewHelp"));
-        overview.Click += async (_, _) =>
-        {
-            if (overview.IsEnabled && entity is not null)
-                await new MechanicOverviewWindow(entity, assignments).ShowDialog(this);
-        };
         var list = new ListBox { Name = "MechanicList" };
         list.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<MechanicPreset>((preset, _) =>
             new TextBlock { Text = preset is null ? "" : (favorites.Contains(preset.Id) ? "★ " : "") + preset.Title, TextWrapping = TextWrapping.Wrap });
@@ -367,6 +362,15 @@ internal sealed class MechanicsWindow : Window
             origin.Text = T(initial.Source);
         }
 
+        /// <summary>Compare the actual draft fields to their source, even before a pending TextChanged notification.</summary>
+        bool DraftDiffers(MechanicPreset preset)
+        {
+            if (preset.Primary is null) return false;
+            var initial = DraftValues(preset);
+            return !preset.TryValues(value.Text, extra.Text, out double v, out double x, out _) ||
+                v != initial.Value || (preset.Secondary is not null && x != initial.Extra);
+        }
+
         /// <summary>Updates availability while typing, before the dialog can close or the scene can change.</summary>
         void Validate()
         {
@@ -377,12 +381,7 @@ internal sealed class MechanicsWindow : Window
             forget.IsEnabled = current is not null && favorites.TryGetDefaults(current.Id, out _, out _);
             restore.IsEnabled = false;
             if (current is not { } p) { status.Text = ""; return; }
-            if (p.Primary is not null)
-            {
-                var initial = DraftValues(p);
-                restore.IsEnabled = !p.TryValues(value.Text, extra.Text, out double v, out double x, out _) ||
-                    v != initial.Value || (p.Secondary is not null && x != initial.Extra);
-            }
+            restore.IsEnabled = DraftDiffers(p);
             string? reason = p.Unavailable(scene, entity, locked, multiple);
             if (reason is not null) { status.Text = T(reason); status.Foreground = Brushes.Gold; return; }
             if (!p.TryValues(value.Text, extra.Text, out _, out _, out string? invalid))
@@ -428,21 +427,39 @@ internal sealed class MechanicsWindow : Window
         }
 
         /// <summary>Update category/search intersection, retaining an existing selection by stable preset identity.</summary>
-        void Filter()
+        void Filter(MechanicPreset? preferred = null)
         {
             string query = search.Text?.Trim() ?? "";
             int category = Math.Max(0, categories.SelectedIndex);
             string key = categoryKeys[category];
             var results = MechanicPreset.All.Where(p => (category == 0 || p.Category == key ||
                 key == "Favorites" && favorites.Contains(p.Id)) && p.Matches(query)).ToArray();
-            var retain = results.FirstOrDefault(p => p == current) ?? results.FirstOrDefault();
+            var retain = results.FirstOrDefault(p => p == preferred) ?? results.FirstOrDefault(p => p == current) ?? results.FirstOrDefault();
             updating = true; list.ItemsSource = results; list.SelectedItem = retain; updating = false;
             count.Text = EditorLocalization.Format("PresetCount", results.Length, MechanicPreset.All.Length);
             Select(retain);
         }
         list.SelectionChanged += (_, _) => { if (!updating) Select(list.SelectedItem as MechanicPreset); };
-        categories.SelectionChanged += (_, _) => Filter();
-        search.TextChanged += (_, _) => Filter();
+        categories.SelectionChanged += (_, _) => { if (!updating) Filter(); };
+        search.TextChanged += (_, _) => { if (!updating) Filter(); };
+        /// <summary>Navigate to a compatible current component without applying or silently losing the existing draft.</summary>
+        async Task OpenOverviewAsync()
+        {
+            if (!overview.IsEnabled || entity is null || scene is null || multiple) return;
+            var allowed = MechanicPreset.All.Where(p => p.Primary is not null &&
+                assignments.Any(row => row.PresetId == p.Id) && p.Unavailable(scene, entity, locked, multiple) is null &&
+                p.ReplacementWarning(scene, entity) is null).Select(p => p.Id).ToHashSet(StringComparer.Ordinal);
+            var id = await new MechanicOverviewWindow(entity, assignments, allowed, current?.Id,
+                (current is { } selected && DraftDiffers(selected)) || confirm.IsChecked == true).ShowDialog<string?>(this);
+            if (id is null || !allowed.Contains(id) || current?.Id == id) return;
+            var preset = MechanicPreset.All.Single(p => p.Id == id);
+            updating = true;
+            categories.SelectedIndex = Array.IndexOf(categoryKeys, preset.Category);
+            search.Text = "";
+            updating = false;
+            Filter(preset);
+        }
+        overview.Click += async (_, _) => await OpenOverviewAsync();
         value.TextChanged += (_, _) => Validate(); extra.TextChanged += (_, _) => Validate();
         confirm.IsCheckedChanged += (_, _) => Validate();
         /// <summary>Save editor preferences, never scene data. Keep the current session on a write failure.</summary>
