@@ -7,6 +7,7 @@ public partial class MainWindow
 {
     private Guid? _animationOwner, _animationClipId;
     private bool _refreshingAnimation;
+    private sealed record TransitionChoice(Guid? Id, string Label) { public override string ToString() => Label; }
     private sealed record AnimationChoice(Guid Id, string Label) { public override string ToString() => Label; }
 
     /// <summary>Resolve the selected clip for the current entity only, otherwise use its authored default.</summary>
@@ -48,6 +49,13 @@ public partial class MainWindow
             MovingAnimationClip.IsEnabled = selection is not null && library!.DefaultId != selection.Id;
             MovingAnimationClip.Content = EditorLocalization.Get(selection is not null && selection.Id == library?.MovingId
                 ? "AnimationClearMoving" : "AnimationSetMoving");
+
+            var targets = new[] { new TransitionChoice(null, EditorLocalization.Get("AnimationNoTransition")) }
+                .Concat(choices.Where(choice => choice.Id != selection?.Id).Select(choice => new TransitionChoice(choice.Id, choice.Label))).ToArray();
+            AnimationFinishTarget.ItemsSource = targets;
+            AnimationFinishTarget.SelectedIndex = Array.FindIndex(targets, item => item.Id == selection?.NextId);
+            AnimationFinishTarget.IsEnabled = ApplyAnimationFinishTarget.IsEnabled = selection is not null && entity is not null &&
+                !_fixedObjects.Contains(entity.Id) && (targets.Length > 1 || selection.NextId.HasValue);
 
             var animation = selection?.Clip;
             AnimationFrameList.ItemsSource = animation?.VisualFrames.Select(frame=>frame.Label).ToArray() ?? [];
@@ -98,9 +106,18 @@ public partial class MainWindow
             int suffix = 2;
             string name;
             do { name = stem + " " + suffix++; } while (library.Clips.Any(clip => clip.Name.Equals(name, StringComparison.OrdinalIgnoreCase)));
-            var copied = new NamedSpriteClip(Guid.NewGuid(), name, selected.Clip with { Frames = selected.Clip.Frames.ToArray(),Regions=selected.Clip.Regions?.ToArray() });
+            var copied = new NamedSpriteClip(Guid.NewGuid(), name, selected.Clip with { Frames = selected.Clip.Frames.ToArray(),Regions=selected.Clip.Regions?.ToArray(),Holds=selected.Clip.Holds?.ToArray() });
             library = library with { Clips = library.Clips.Append(copied).ToArray() };
             _animationClipId = copied.Id;
+        }
+        else if (sender == ApplyAnimationFinishTarget)
+        {
+            if (_fixedObjects.Contains(entity.Id) || _groupSelection.Length > 1 ||
+                AnimationFinishTarget.SelectedItem is not TransitionChoice target ||
+                target.Id == selected.NextId || target.Id == selected.Id ||
+                (target.Id is Guid id && library.Find(id) is null)) return;
+            library = library with { Clips = library.Clips.Select(clip => clip.Id == selected.Id
+                ? clip with { NextId = target.Id } : clip).ToArray() };
         }
         else if (sender == DefaultAnimationClip)
         {
@@ -119,11 +136,12 @@ public partial class MainWindow
     /// <summary>Change only the selected clip; removing the final clip removes the component.</summary>
     private ForgeSceneEntity WriteSelectedAnimation(ForgeSceneEntity entity, SceneSpriteAnimation? clip)
     {
-        if (entity.Components.Any(component => component.TypeId == SceneSpriteAnimation.TypeId && component.SchemaVersion is 4 or 5 or 6) &&
+        if (entity.Components.Any(component => component.TypeId == SceneSpriteAnimation.TypeId && component.SchemaVersion is 4 or 5 or 6 or 7 or 8) &&
             SceneAnimationLibrary.Read(entity) is { } library && SelectedAnimation(entity) is { } selected)
         {
             if (clip is not null) return library.Replace(selected.Id, clip).Write(entity);
-            var remaining = library.Clips.Where(item => item.Id != selected.Id).ToArray();
+            var remaining = library.Clips.Where(item => item.Id != selected.Id)
+                .Select(item => item.NextId == selected.Id ? item with { NextId = null } : item).ToArray();
             if (remaining.Length != 0)
             {
                 var defaultId = library.DefaultId == selected.Id ? remaining[0].Id : library.DefaultId;
@@ -207,6 +225,7 @@ public partial class MainWindow
         var current = SelectedAnimation(entity)?.Clip;
         var frames = current?.Frames ?? [];
         var regions=current?.Regions?.ToArray()??new TileSourceRect?[frames.Length];
+        var holds=current?.HoldValues()??[];
         var rate = current?.FramesPerSecond ?? SceneSpriteAnimation.DefaultRate;
         var loop = current?.Loop ?? true;
         var motion = current?.MotionOnly ?? false;
@@ -225,6 +244,7 @@ public partial class MainWindow
             }
             frames = frames.Append(entry.AssetPath).ToArray();
             regions=regions.Append((TileSourceRect?)null).ToArray();
+            holds=holds.Append(1).ToArray();
             selected = frames.Length - 1;
         }
         else if (sender == RemoveAnimationFrame)
@@ -232,6 +252,7 @@ public partial class MainWindow
             if (selected < 0 || selected >= frames.Length) return;
             frames = frames.Where((_, index) => index != selected).ToArray();
             regions=regions.Where((_,index)=>index!=selected).ToArray();
+            holds=holds.Where((_,index)=>index!=selected).ToArray();
             selected = Math.Min(selected, frames.Length - 1);
         }
         else if (sender == MoveAnimationFrameUp || sender == MoveAnimationFrameDown)
@@ -241,6 +262,7 @@ public partial class MainWindow
             frames = frames.ToArray(); // Undo snapshots retain the original order.
             (frames[selected], frames[next]) = (frames[next], frames[selected]);
             (regions[selected],regions[next])=(regions[next],regions[selected]);
+            (holds[selected],holds[next])=(holds[next],holds[selected]);
             selected = next;
         }
         else if (sender == ClearAnimation)
@@ -266,7 +288,7 @@ public partial class MainWindow
         else return;
 
         var updated = WriteSelectedAnimation(entity, frames.Length == 0 ? null :
-            new SceneSpriteAnimation(frames, rate, loop, motion, pingPong, reverse,regions.Any(r=>r.HasValue)?regions:null));
+            new SceneSpriteAnimation(frames, rate, loop, motion, pingPong, reverse,regions.Any(r=>r.HasValue)?regions:null,SceneSpriteAnimation.NormalizeHolds(holds)));
         CommitAnimationEntity(scene, updated, selected);
     }
 }
