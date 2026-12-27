@@ -5649,6 +5649,113 @@ public partial class MainWindow
             throw new Exception("Motion-only marker reentry");
     }
 
+    /// <summary>Play both authored branches in paused F5 and the standalone exported game; verify source isolation.</summary>
+    private async Task VerifyDialogueLabAsync(DirectoryInfo root)
+    {
+        string template = Path.GetFullPath("samples/2D-Demo");
+        var sourcePath = Path.Combine(template, "Scenes/Main.forgeScene");
+        byte[] source = File.ReadAllBytes(sourcePath);
+        var project = await _projectService.CreateFromTemplateAsync(root.FullName, "Dialogue lab", template, dialogueLab: true);
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        var hud = SceneHud.Read(scene);
+        var graph = await ProjectService.LoadSceneGraphAsync(project, scene) ?? throw new Exception("Dialogue graph missing");
+        Guid state = graph.Document.Variables.Single(v => v.Name == EditorLocalization.Get("DialogueLabState")).Id;
+        Guid caption = hud.Texts.Single(x => x.Text == EditorLocalization.Get("DialogueLabWelcome")).Id;
+        Guid crystal = scene.Entities.Single(x => x.Name == EditorLocalization.Get("DialogueLabCrystal")).Id;
+        Guid beacon = scene.Entities.Single(x => x.Name == EditorLocalization.Get("DialogueLabBeacon")).Id;
+        Guid ButtonId(string key) => hud.Buttons.Single(b => b.Text == EditorLocalization.Get(key)).Id;
+        Guid left = ButtonId("DialogueLabChooseCrystal"), right = ButtonId("DialogueLabChooseBeacon"),
+            next = ButtonId("DialogueLabNext"), reset = ButtonId("DialogueLabRestart");
+        string directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+        byte[] saved = File.ReadAllBytes(scene.SceneFilePath);
+        if (scene.Entities.Length != 3 || ScenePlayer.Read(scene).Id is not null || hud.Texts.Length != 4 ||
+            hud.Texts.Count(t => t.Binding is not null) != 1 || hud.Buttons.Length != 4 ||
+            TemplateDialogueLabOption.IsEnabled != TemplateDemoOption.IsEnabled || TemplateDialogueLabOption.Content?.ToString() != EditorLocalization.Get("TemplateDialogueLab"))
+            throw new Exception("Dialogue template content or welcome screen");
+        Button FindButton(Window window, Guid id) => window.GetVisualDescendants().OfType<Button>().Single(b => b.Tag is Guid tag && tag == id);
+        TextBlock FindCaption(Window window) => (TextBlock)window.GetVisualDescendants().OfType<Border>().Single(x => x.Tag is Guid tag && tag == caption).Child!;
+        await ShowProjectAsync(project);
+        StartRuntimeLevel(scene, [scene], null, new() { [scene.SceneId] = graph });
+        var world = _runtimeService ?? throw new Exception("Dialogue F5 missing");
+        var preview = _runtimePreview ?? throw new Exception("Dialogue preview missing");
+        OnPauseRuntimeClick(null, new RoutedEventArgs()); world.SetPreviewFocus(true);
+        try
+        {
+            await Task.Delay(100);
+            void Step() { OnStepRuntimeClick(null, new RoutedEventArgs()); preview.Render(world.CaptureSnapshot()); }
+            void Click(Guid button) => FindButton(preview, button).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            void KeyPress(string key)
+            {
+                if (!world.SetGraphKey(key, true)) throw new Exception("Dialogue key rejected: " + key);
+                Step(); world.SetGraphKey(key, false);
+            }
+            void Check(int expected, string line, bool choices, bool canNext, bool crystalVisible, bool beaconVisible)
+            {
+                var sprites = world.CaptureSnapshot();
+                if (world.InspectLogic()?.Variables.Single(v => v.Id == state).Value != expected ||
+                    world.Hud.Texts.Single(x => x.Id == caption).Text != EditorLocalization.Get(line) ||
+                    FindCaption(preview).Text != EditorLocalization.Get(line) ||
+                    FindButton(preview, left).IsVisible != choices || FindButton(preview, right).IsVisible != choices ||
+                    FindButton(preview, next).IsVisible != canNext || !FindButton(preview, reset).IsVisible ||
+                    sprites.Single(x => x.Id == crystal).Visible != crystalVisible || sprites.Single(x => x.Id == beacon).Visible != beaconVisible)
+                    throw new Exception("Dialogue state or rendering mismatch: " + expected);
+            }
+            Step(); Check(0, "DialogueLabWelcome", true, false, true, true);
+            CaptureTestWindow(preview, "dialogue-lab-start");
+            KeyPress("Enter"); Check(0, "DialogueLabWelcome", true, false, true, true);
+            // Both inputs are queued before applying either hide command; the first accepted choice wins.
+            Click(left); Click(right); Step(); Check(1, "DialogueLabCrystalLine", false, true, true, false);
+            if (world.QueueHudClick(right)) throw new Exception("Hidden dialogue choice remained active");
+            KeyPress("2"); Check(1, "DialogueLabCrystalLine", false, true, true, false);
+            Click(next); Step(); Check(3, "DialogueLabCrystalEnding", false, false, true, false);
+            KeyPress("Enter"); Check(3, "DialogueLabCrystalEnding", false, false, true, false);
+            CaptureTestWindow(preview, "dialogue-lab-crystal");
+            KeyPress("R"); Check(0, "DialogueLabWelcome", true, false, true, true);
+            KeyPress("2"); Check(2, "DialogueLabBeaconLine", false, true, false, true);
+            KeyPress("Enter"); Check(4, "DialogueLabBeaconEnding", false, false, false, true);
+            CaptureTestWindow(preview, "dialogue-lab-beacon");
+            Click(reset); Step(); Check(0, "DialogueLabWelcome", true, false, true, true);
+        }
+        finally { StopRuntime(); }
+        string runtime = Path.Combine(root.FullName, "DialogueLabRuntime");
+        Directory.CreateDirectory(Path.Combine(runtime, "Engine")); Directory.CreateDirectory(Path.Combine(runtime, "Editor"));
+        File.WriteAllText(Path.Combine(runtime, "Project Forge.exe"), "fixture");
+        File.WriteAllText(Path.Combine(runtime, "Engine/forge_abi.dll"), "fixture");
+        File.WriteAllText(Path.Combine(runtime, "Engine/runtime-files.txt"), "");
+        File.WriteAllText(Path.Combine(runtime, "box2d.txt"), "fixture");
+        string exe = await ProjectService.ExportGameAsync(runtime, root.FullName, project, scene);
+        string data = Path.Combine(Path.GetDirectoryName(exe)!, "Data");
+        var game = RuntimePreviewWindow.OpenGame(Path.Combine(data, "Project.forgeproj"), Path.Combine(root.FullName, "DialogueLabSaves"));
+        try
+        {
+            game.Show();
+            async Task WaitText(string key)
+            {
+                for (int i = 0; i < 50; i++)
+                {
+                    await Task.Delay(40);
+                    if (game.GetVisualDescendants().OfType<Border>().Any(x => x.Tag is Guid tag && tag == caption &&
+                        x.Child is TextBlock block && block.Text == EditorLocalization.Get(key))) return;
+                }
+                throw new Exception("Standalone dialogue did not show " + key);
+            }
+            await WaitText("DialogueLabWelcome");
+            FindButton(game, right).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await WaitText("DialogueLabBeaconLine");
+            FindButton(game, next).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await WaitText("DialogueLabBeaconEnding");
+            FindButton(game, reset).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await WaitText("DialogueLabWelcome");
+            if (!FindButton(game, left).IsVisible || FindButton(game, next).IsVisible)
+                throw new Exception("Standalone dialogue reset visibility");
+        }
+        finally { game.Close(); }
+        var copy = await _projectService.DuplicateSceneAsync(project, Path.GetFileName(scene.SceneFilePath), "Dialogue copy");
+        var copiedGraph = await ProjectService.LoadSceneGraphAsync(project, copy) ?? throw new Exception("Copied dialogue graph missing");
+        if (copiedGraph.Document.GraphId == graph.Document.GraphId || !SceneHud.Read(copy).Texts.SequenceEqual(hud.Texts) ||
+            !saved.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)) || !source.SequenceEqual(File.ReadAllBytes(sourcePath)) ||
+            (await ProjectService.ReadSceneGraphSourceAsync(project, scene))?.Digest != graph.Digest ||
+            !File.Exists(Path.Combine(directory, "README.md")))
+            throw new Exception("Dialogue copied graph, project source or bundled template changed");
+    }
+
     /// <summary>Exercises the shipped animation lab through real fixed steps, HUD input and exported project data.</summary>
     private async Task VerifyAnimationLabAsync(DirectoryInfo root)
     {
@@ -9294,6 +9401,7 @@ public partial class MainWindow
         await VerifyAnimationMarkersAsync(root);
         await VerifyAnimationMarkerEventAsync(root);
         await VerifyAnimationLabAsync(root);
+        await VerifyDialogueLabAsync(root);
         await VerifyAnimationTransitionBoardAsync(root);
         await VerifyAnimationStateReadAsync(root);
         await VerifyAnimationInspectionAsync(root);

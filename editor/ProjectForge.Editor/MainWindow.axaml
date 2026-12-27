@@ -355,6 +355,7 @@
                           <ComboBoxItem x:Name="Template3DSensorLabOption" Content="{DynamicResource Template3DSensorLab}"/>
                           <ComboBoxItem x:Name="TemplateAnimationLabOption" Content="{DynamicResource TemplateAnimationLab}" IsEnabled="False"/>
                           <ComboBoxItem x:Name="TemplateRouteLabOption" Content="{DynamicResource TemplateRouteLab}" IsEnabled="False"/>
+                          <ComboBoxItem x:Name="TemplateDialogueLabOption" Content="{DynamicResource TemplateDialogueLab}" IsEnabled="False"/>
                         </ComboBox>
                         <Button Classes="primary" Content="{DynamicResource ButtonCreate}" HorizontalAlignment="Stretch" MinHeight="38" Click="OnNewProjectClick"/>
                         <Button HorizontalAlignment="Stretch" MinHeight="36" Click="OnOpenProjectClick" ToolTip.Tip="{DynamicResource ButtonOpenProject}" ><StackPanel Orientation="Horizontal" Spacing="6"><Path Width="14" Height="14" Stretch="Uniform" Stroke="{StaticResource ForgeAccent}" StrokeThickness="1.6" Data="M2,6 H9 L12,9 H21 L18,20 H2 Z"/><TextBlock Text="{DynamicResource ButtonOpenProject}" VerticalAlignment="Center"/></StackPanel></Button>
