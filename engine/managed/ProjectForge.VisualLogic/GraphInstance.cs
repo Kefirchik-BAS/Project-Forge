@@ -660,13 +660,27 @@ public sealed class GraphInstance
                     case Op.SetHudText: commands.Add(new(GraphGameCommandKind.SetHudText, HudElementId: instruction.Target, HudText: instruction.Message)); break;
                     case Op.SetHudButtonText: commands.Add(new(GraphGameCommandKind.SetHudButtonText, HudElementId: instruction.Target, HudText: instruction.Message)); break;
                     case Op.SetHudButtonEnabled: commands.Add(new(GraphGameCommandKind.SetHudButtonEnabled, Value: instruction.Value, HudElementId: instruction.Target)); break;
+                    case Op.CommandSessionInt:
                     case Op.StoreSessionInt:
                     {
                         var sessionValues = session!;
                         if (!sessionValues.ContainsKey(instruction.Message!) && sessionValues.Count >= GraphSessionState.MaxKeys)
                             throw new GraphDiagnosticException("GRAPH_SESSION_LIMIT", _graph.GraphId, instruction.Node, "Session key limit exceeded.");
-                        sessionValues[instruction.Message!] = values[instruction.Slot];
+                        var old = sessionValues.GetValueOrDefault(instruction.Message!);
+                        sessionValues[instruction.Message!] = instruction.Code == Op.StoreSessionInt ? values[instruction.Slot] :
+                            instruction.SecondaryValue switch { 0 => operand, 1 => checked(old+operand), 2 => checked(old-operand), _ => throw new InvalidOperationException() };
                         break;
+                    }
+                    case Op.BranchSessionInt:
+                    {
+                        int current = session!.GetValueOrDefault(instruction.Message!);
+                        bool matches = instruction.SecondaryValue switch
+                        {
+                            0 => current == operand, 1 => current != operand, 2 => current < operand,
+                            3 => current <= operand, 4 => current > operand, 5 => current >= operand, _ => false
+                        };
+                        index = matches ? instruction.Next : instruction.FalseNext;
+                        continue;
                     }
                     case Op.LoadSessionInt: values[instruction.Slot] = session!.GetValueOrDefault(instruction.Message!); break;
                     case Op.ReadLinearSpeed3D:

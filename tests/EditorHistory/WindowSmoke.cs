@@ -6400,6 +6400,7 @@ public partial class MainWindow
         MoveHistory(false);
         await VerifySessionKeyCatalogAsync(project,scene,new SceneGraphSource(graph.Document,graph.Bytes));
         await VerifySessionDebuggerAsync(project,scene,graph.Document);
+        await VerifyDirectSessionAuthoringAsync(project,scene,new SceneGraphSource(graph.Document,graph.Bytes));
         VerifySessionLabWorld(Path.GetDirectoryName(project.ProjectFilePath)!,scene,graph.Compiled);
         // Normal F5 on a selected rotor must not turn it into the fallback controlled player.
         StartRuntimeLevel(scene,[scene],null,new() {[scene.SceneId]=graph});
@@ -6517,6 +6518,50 @@ public partial class MainWindow
                 throw new Exception("Search did not recover capped key or mutated session");
         }
         finally{preview.Close();}
+    }
+
+    /// <summary>Direct session operations expose an exact key, operation and either a literal or variable; inline changes stay one undo.</summary>
+    private async Task VerifyDirectSessionAuthoringAsync(ForgeProjectManifest project,ForgeSceneManifest scene,SceneGraphSource source)
+    {
+        var node=source.Document.Nodes.First(n=>n.NodeTypeId==GraphNodeTypes.CommandSessionInt&&SceneGraphDraft.ReadValue(n,"value")=="90");
+        var draft=new SceneGraphDraft(source.Document,[]);
+        var compare=draft.AddNode(GraphNodeTypes.BranchSessionInt,1800,800);
+        var existing=source.Document.Variables.Single();
+        draft.SetProperties(compare,"Demo.Speed",null,0,operandVariable:existing.Id,sessionOperation:"ge");
+        if(draft.Find(compare) is not { } branch||SceneGraphDraft.ReadId(branch,"operand_variable_id")!=existing.Id||
+            branch.Ports?.Count(p=>p.Direction=="output")!=2)throw new Exception("Direct session branch draft");
+        draft.SetProperties(node.Id,"Demo.Speed",null,5,sessionOperation:"add");
+        var counts=SceneSessionKeyCatalog.Collect(draft.Document,SceneHud.Read(scene),scene.Entities).Single(k=>k.Key=="Demo.Speed");
+        if(counts.GraphReads!=2||counts.GraphWrites!=4)throw new Exception("Direct session directional catalog");
+        var dialog=new GraphEditorWindow(project,scene,source,initialNode:node.Id);
+        var opened=dialog.ShowDialog<bool>(this);
+        try
+        {
+            await Task.Delay(100);
+            T Find<T>(string name) where T:Control=>dialog.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+            Button Action(string key)=>dialog.GetVisualDescendants().OfType<Button>().Single(x=>x.Content?.ToString()==EditorLocalization.Get(key));
+            var card=dialog.GetVisualDescendants().OfType<Border>().Single(c=>c.Tag is Guid tag&&tag==node.Id);
+            if(!card.GetVisualDescendants().OfType<TextBlock>().Any(t=>(t.Text??"").Contains("Demo.Speed = 90"))||
+                Find<ComboBox>("GraphSessionOperation").Items.Count!=3||Find<TextBox>("GraphSessionLiteral").Text!="90")
+                throw new Exception("Direct session command card and inspector");
+            card.ContextMenu!.Items.OfType<MenuItem>().Single(m=>m.Header?.ToString()==EditorLocalization.Get("GraphSessionLiteralEdit"))
+                .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));await Task.Delay(80);
+            var inline=Find<TextBox>("InlineSessionLiteral");inline.Text="-120";
+            inline.RaiseEvent(new KeyEventArgs {RoutedEvent=KeyDownEvent,Key=Key.Enter});await Task.Delay(100);
+            if(Find<TextBox>("GraphSessionLiteral").Text!="-120"||!Action("GraphUndo").IsEnabled)
+                throw new Exception("Direct inline session edit");
+            Action("GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
+            if(Find<TextBox>("GraphSessionLiteral").Text!="90")throw new Exception("Direct inline undo");
+            Find<ComboBox>("GraphSessionOperation").SelectedIndex=1;
+            Find<ComboBox>("GraphSessionOperand").SelectedIndex=1;
+            Action("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
+            card=dialog.GetVisualDescendants().OfType<Border>().Single(c=>c.Tag is Guid tag&&tag==node.Id);
+            if(Find<TextBox>("GraphSessionLiteral").IsEnabled||
+                !card.GetVisualDescendants().OfType<TextBlock>().Any(t=>(t.Text??"").Contains("Demo.Speed += $"+existing.Name))||
+                card.ContextMenu!.Items.OfType<MenuItem>().Any(m=>m.Header?.ToString()==EditorLocalization.Get("GraphSessionLiteralEdit")))
+                throw new Exception("Direct variable session edit or literal protection");
+        }
+        finally{if(dialog.IsVisible)dialog.Close(false);await opened;}
     }
 
     /// <summary>Check exact scene-local key suggestions and draft-only selection in real graph and HUD windows.</summary>

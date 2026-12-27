@@ -2031,5 +2031,53 @@ internal static class VisualLogicSmoke
             GraphCompiler.Compile(SessionWriter("key" + i, i)).Instantiate(session: session).Start();
         Reject(() => GraphCompiler.Compile(SessionWriter("overflow", 1)).Instantiate(session: session).Start(), "GRAPH_SESSION_LIMIT");
         if (session.Read("overflow") != 0 || session.Read("Экспедиция.Счёт") != 77) throw new Exception("Session overflow changed data");
+
+        // Direct session operations use the same event transaction as graph locals, HUD and C#.
+        GraphDocument DirectChain(params GraphNode[] nodes)
+        {
+            var chain = new[] {start}.Concat(nodes).Append(end).ToArray();
+            return graph with {GraphId=Guid.NewGuid(),Nodes=chain,Events=[Entry(start)],
+                Connections=chain.Zip(chain.Skip(1),(from,to)=>Connect(from,"out",to)).ToArray()};
+        }
+        GraphNode SessionCommand(string key,string operation,int value)=>Node(GraphNodeTypes.CommandSessionInt,
+            ("key",key),("operation",operation),("value",value));
+        var direct=new GraphSessionState();
+        direct.TryWrite("Speed",90);
+        var directVariableSet=Node(GraphNodeTypes.SetInt,("variable_id",variable),("value",30));
+        var directAdd=Node(GraphNodeTypes.CommandSessionInt,("key","Speed"),("operation","add"),("operand_variable_id",variable));
+        GraphCompiler.Compile(DirectChain(directVariableSet,directAdd,SessionCommand("Speed","subtract",15),SessionCommand("speed","set",-5)))
+            .Instantiate(session:direct).Start();
+        if(direct.Read("Speed")!=105||direct.Read("speed")!=-5||direct.Count!=2)throw new Exception("Direct session commands");
+        var directYes=Node(GraphNodeTypes.Message,("text","yes"));var directNo=Node(GraphNodeTypes.Message,("text","no"));
+        GraphDocument SessionCompare(GraphNode compare)=>graph with {GraphId=Guid.NewGuid(),Nodes=[start,compare,directYes,directNo,end],
+            Events=[Entry(start)],Connections=[Connect(start,"out",compare),Connect(compare,"true",directYes),Connect(compare,"false",directNo),
+                Connect(directYes,"out",end),Connect(directNo,"out",end)]};
+        foreach(var (operation,limit,expected) in new (string,int,bool)[]{
+            ("eq",105,true),("eq",104,false),("ne",104,true),("ne",105,false),("lt",106,true),("lt",105,false),
+            ("le",105,true),("le",104,false),("gt",104,true),("gt",105,false),("ge",105,true),("ge",106,false)})
+        {
+            var compare=Node(GraphNodeTypes.BranchSessionInt,("key","Speed"),("operation",operation),("value",limit));
+            var traceResult=GraphCompiler.Compile(SessionCompare(compare)).Instantiate(session:direct).Start();
+            if(traceResult.Message!=(expected?"yes":"no"))throw new Exception("Session comparator "+operation);
+        }
+        var absentCompare=Node(GraphNodeTypes.BranchSessionInt,("key","Absent"),("operation","eq"),("value",0));
+        if(GraphCompiler.Compile(SessionCompare(absentCompare)).Instantiate(session:direct).Start().Message!="yes"||
+            direct.Count!=2||direct.Inspect().Any(p=>p.Key=="Absent")||!direct.TryRead("Absent",out int absent)||absent!=0)throw new Exception("Comparison created absent key");
+        direct.TryWrite("Limit",int.MaxValue);
+        var directChange=SessionCommand("Speed","set",2);var directOverflow=SessionCommand("Limit","add",1);
+        Reject(()=>GraphCompiler.Compile(DirectChain(directChange,directOverflow)).Instantiate(session:direct).Start(),"GRAPH_OVERFLOW");
+        Reject(()=>GraphCompiler.Compile(DirectChain(directChange,directAdd)).Instantiate(maxSteps:3,session:direct).Start(),"GRAPH_BUDGET");
+        if(direct.Read("Speed")!=105||direct.Read("Limit")!=int.MaxValue)throw new Exception("Direct command rollback");
+        Reject(()=>GraphCompiler.Compile(DirectChain(SessionCommand("bad/key","set",0))),"GRAPH_TYPE");
+        Reject(()=>GraphCompiler.Compile(DirectChain(SessionCommand("Speed","eq",0))),"GRAPH_TYPE");
+        Reject(()=>GraphCompiler.Compile(DirectChain(Node(GraphNodeTypes.CommandSessionInt,("key","Speed"),("operation","set"),
+            ("operand_variable_id",Guid.NewGuid())))),"GRAPH_REFERENCE");
+        Reject(()=>GraphCompiler.Compile(DirectChain(Node(GraphNodeTypes.CommandSessionInt,("key","Speed"),("operation","set"),
+            ("value",0),("operand_variable_id",variable)))),"GRAPH_PROPERTY");
+        GraphCompiler.Compile(DirectChain(SessionCommand("Экспедиция.Счёт","add",1))).Instantiate(session:session).Start();
+        Reject(()=>GraphCompiler.Compile(DirectChain(SessionCommand("Экспедиция.Счёт","set",3),SessionCommand("new","add",1)))
+            .Instantiate(session:session).Start(),"GRAPH_SESSION_LIMIT");
+        if(session.Read("Экспедиция.Счёт")!=78||session.Count!=GraphSessionState.MaxKeys)throw new Exception("Full session update or rollback");
+
     }
 }
