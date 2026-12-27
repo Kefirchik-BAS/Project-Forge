@@ -7,7 +7,7 @@ namespace ProjectForge.Editor;
 
 /// <summary>Read-only snapshot of the last successful dispatch and any subsequent graph fault.</summary>
 internal sealed record LogicDebugSnapshot(string EventType, Guid? EntityId, GraphTraceNode[] Trace,
-    GraphVariableValue[] Variables, string? Message, string? Error, string? Key = null, Guid? OtherEntityId = null);
+    GraphVariableValue[] Variables, string? Message, string? Error, string? Key = null, Guid? OtherEntityId = null, Guid? ClipId = null);
 
 internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphRay3DReader, IGraphSphere3DReader, IGraphLastContact3DReader, IGraphPersistentContact3DReader, IGraphSensorContact3DReader, IGraphGround3DReader, IGraphAreaReader, IGraphJointReader, IGraphBodySpeedReader, IGraphBodySpeed3DReader, IGraphTransformReader, IGraphPosition3DReader, IGraphPose3DReader
 {
@@ -42,7 +42,7 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphRay3
     private bool _logicHasHealth;
     private GraphDispatchResult? _logicLast;
     private string _logicEvent = "";
-    private Guid? _logicEventEntity, _logicOtherEntity;
+    private Guid? _logicEventEntity, _logicOtherEntity, _logicClipId;
     private GraphContactPair[] _graphContactPairs = [];
     private GraphContactPair[] _graphContactPairs3D = [];
     private readonly Dictionary<(Guid,Physics3DContactSet,bool),Scene3DObjectId[]> _contactSnapshots3D = new();
@@ -59,7 +59,7 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphRay3
     /// <summary>Copies the current graph state only when the editor debugger requests it.</summary>
     internal LogicDebugSnapshot? InspectLogic() => _logicStoppedSnapshot ?? (_logic is { } graph
         ? new(_logicEvent, _logicEventEntity, graph.DescribeTrace(_logicLast?.Trace ?? []),
-            graph.InspectVariables(), _logicMessage, _logicFault, _logicEventKey, _logicOtherEntity) : null);
+            graph.InspectVariables(), _logicMessage, _logicFault, _logicEventKey, _logicOtherEntity, _logicClipId) : null);
 
     /// <summary>Last graph-authored text or the isolated runtime fault, visible in the preview and standalone HUD.</summary>
     internal string? LogicStatus => _logicFault ?? _logicMessage;
@@ -405,7 +405,7 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphRay3
     }
 
     /// <summary>Commits the graph presentation result only after the compiler runtime accepts the whole event.</summary>
-    private void ApplyLogicResult(GraphDispatchResult result, string eventType, Guid? entity, string? key = null, Guid? otherEntity = null)
+    private void ApplyLogicResult(GraphDispatchResult result, string eventType, Guid? entity, string? key = null, Guid? otherEntity = null, Guid? sourceClipId = null)
     {
         _logicBudget -= result.Trace.Length;
         if (result.Trace.Length != 0)
@@ -415,6 +415,7 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphRay3
             _logicEventEntity = entity;
             _logicEventKey = key;
             _logicOtherEntity = otherEntity;
+            _logicClipId = sourceClipId;
             LogicRevision++;
         }
         if (result.Message is not null) _logicMessage = result.Message;
