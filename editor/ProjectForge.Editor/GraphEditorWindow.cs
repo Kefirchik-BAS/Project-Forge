@@ -345,7 +345,7 @@ internal sealed partial class GraphEditorWindow : Window
     /// <summary>Localizes the supported node and port labels, preserving the stable type identifiers on disk.</summary>
     internal static string NodeLabel(string type) => T(type switch
     {
-        GraphNodeTypes.Start => "GraphStart", GraphNodeTypes.MovementStart => "GraphMovementStart", GraphNodeTypes.MovementStop => "GraphMovementStop", GraphNodeTypes.TriggerEnter => "GraphTrigger", GraphNodeTypes.TriggerExit => "GraphTriggerExit", GraphNodeTypes.ContactEnter => "GraphContactEnter", GraphNodeTypes.ContactExit => "GraphContactExit", GraphNodeTypes.ContactEnter3D => "GraphContactEnter3D", GraphNodeTypes.ContactExit3D => "GraphContactExit3D", GraphNodeTypes.SensorEnter3D => "GraphSensorEnter3D", GraphNodeTypes.SensorExit3D => "GraphSensorExit3D", GraphNodeTypes.SensorEnter => "GraphSensorEnter", GraphNodeTypes.SensorExit => "GraphSensorExit", GraphNodeTypes.Timer => "GraphTimer", GraphNodeTypes.KeyDown => "GraphKeyDown", GraphNodeTypes.KeyUp => "GraphKeyUp", GraphNodeTypes.UiClick => "GraphUiClick",
+        GraphNodeTypes.Start => "GraphStart", GraphNodeTypes.MovementStart => "GraphMovementStart", GraphNodeTypes.MovementStop => "GraphMovementStop", GraphNodeTypes.AnimationCompleted => "GraphAnimationCompleted", GraphNodeTypes.TriggerEnter => "GraphTrigger", GraphNodeTypes.TriggerExit => "GraphTriggerExit", GraphNodeTypes.ContactEnter => "GraphContactEnter", GraphNodeTypes.ContactExit => "GraphContactExit", GraphNodeTypes.ContactEnter3D => "GraphContactEnter3D", GraphNodeTypes.ContactExit3D => "GraphContactExit3D", GraphNodeTypes.SensorEnter3D => "GraphSensorEnter3D", GraphNodeTypes.SensorExit3D => "GraphSensorExit3D", GraphNodeTypes.SensorEnter => "GraphSensorEnter", GraphNodeTypes.SensorExit => "GraphSensorExit", GraphNodeTypes.Timer => "GraphTimer", GraphNodeTypes.KeyDown => "GraphKeyDown", GraphNodeTypes.KeyUp => "GraphKeyUp", GraphNodeTypes.UiClick => "GraphUiClick",
         GraphNodeTypes.Message => "GraphMessage", GraphNodeTypes.MessageInt => "GraphMessageInt",
         GraphNodeTypes.ClearMessage => "GraphClearMessage", GraphNodeTypes.SetInt => "GraphSet",
         GraphNodeTypes.AddInt => "GraphAdd", GraphNodeTypes.SubtractInt => "GraphSubtract",
@@ -712,7 +712,7 @@ internal sealed partial class GraphEditorWindow : Window
             return (SceneHud.Elements(_scene).FirstOrDefault(item => item.Id == SceneGraphDraft.ReadId(node, "element_id"))?.Text ?? T("GraphMissing"))
                 + " · " + T(node.Properties.TryGetValue("visible", out var hudFlag) && hudFlag.ValueKind == System.Text.Json.JsonValueKind.True
                     ? "GraphVisible" : "GraphInvisible");
-        if (node.NodeTypeId == GraphNodeTypes.SelectAnimation)
+        if (node.NodeTypeId is GraphNodeTypes.SelectAnimation or GraphNodeTypes.AnimationCompleted)
         {
             var target = _scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "entity_id"));
             var clip = target is null ? null : SceneAnimationLibrary.Read(target)?.Find(SceneGraphDraft.ReadId(node, "clip_id"));
@@ -1215,14 +1215,14 @@ internal sealed partial class GraphEditorWindow : Window
                 IsChecked = node.Properties.TryGetValue("visible", out var hudFlag) && hudFlag.ValueKind == System.Text.Json.JsonValueKind.True };
             _inspector.Children.Add(visualFlag);
         }
-        else if (node.NodeTypeId == GraphNodeTypes.SelectAnimation)
+        else if (node.NodeTypeId is GraphNodeTypes.SelectAnimation or GraphNodeTypes.AnimationCompleted)
         {
             var choices = _scene.Entities.Where(e => e.Enabled && SceneAnimationLibrary.Read(e) is not null)
                 .Select(e => new Choice(e.Id, e.Name + " (" + e.Id.ToString("N")[..8] + ")")).ToArray();
             Guid? active = SceneGraphDraft.ReadId(node, "entity_id");
-            var targetBox = new ComboBox { ItemsSource = choices, SelectedIndex = Array.FindIndex(choices, c => c.Id == active),
+            var targetBox = new ComboBox { Name = "GraphAnimationTargetInput", ItemsSource = choices, SelectedIndex = Array.FindIndex(choices, c => c.Id == active),
                 HorizontalAlignment = HorizontalAlignment.Stretch };
-            var clipBox = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch };
+            var clipBox = new ComboBox { Name = "GraphAnimationClipInput", HorizontalAlignment = HorizontalAlignment.Stretch };
             reference = targetBox; clipChoice = clipBox;
             void UpdateClips(bool initial)
             {
@@ -1239,7 +1239,7 @@ internal sealed partial class GraphEditorWindow : Window
             _inspector.Children.Add(targetBox);
             _inspector.Children.Add(Label(T("GraphAnimationClip")));
             _inspector.Children.Add(clipBox);
-            _inspector.Children.Add(Label(T("GraphAnimationSelectHelp")));
+            _inspector.Children.Add(Label(T(node.NodeTypeId == GraphNodeTypes.AnimationCompleted ? "GraphAnimationCompletedHelp" : "GraphAnimationSelectHelp")));
         }
         else if (node.NodeTypeId == GraphNodeTypes.ControlAnimation)
         {
