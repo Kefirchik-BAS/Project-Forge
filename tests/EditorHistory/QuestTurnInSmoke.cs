@@ -11,6 +11,406 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Re-edit both composite thresholds and feedback; an older save keeps its counts and faces the new gate checks.</summary>
+    private async Task VerifyExistingCompositeGateEditAsync(DirectoryInfo root)
+    {
+        const string firstKey="Gate.A",secondKey="Gate.B",oldHint="Соберите ресурсы",hintA="Не хватает первых образцов",hintB="Не хватает вторых образцов",successText="Оба новых условия выполнены",captionA="Первые: ",captionB="Вторые: ";
+        string L(string resource)=>EditorLocalization.Get(resource);
+        var project=await _projectService.CreateAsync(root.FullName,"Edit composite goal");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        ForgeSceneEntity Object(string name,double x)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name},new ForgeTransform2D(x,0,0,1,1));
+        ForgeSceneEntity Zone(string name,double x,int action=0)=>SceneBox2D.Write(Object(name,x),new SceneBox2D(12,30,IsTrigger:true,TriggerAction:action));
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        const string sprite="Assets/Sprites/crystal.png";Directory.CreateDirectory(Path.Combine(directory,"Assets/Sprites"));
+        File.Copy(Path.GetFullPath("samples/2D-Demo/Assets/Sprites/crystal.png"),Path.Combine(directory,sprite));
+        ForgeSceneEntity Item(string name,double x)=>ForgeSceneSprite2D.Write(Zone(name,x),sprite);
+        var player=SceneBox2D.Write(Object("Игрок",0),new SceneBox2D(4,4));var a1=Item("Первые",20);var b1=Item("Вторые",40);
+        var checkpoint=Zone("Точка",60,6);var gate=Zone("Цель",85);var a2=Item("Первые дополнительно",120);var b2=Item("Вторые дополнительно",160);
+        HudText Text(string caption,string key,double y)=>new(){Id=Guid.NewGuid(),Text=caption,Anchor=HudAnchor.TopLeft,OffsetX=12,OffsetY=y,Width=260,Height=30,FontSize=17,
+            Color="#FFFFFF",Binding=new HudBinding{Source=HudValueSource.SessionInt,SessionKey=key}};
+        scene=SceneCheckpointAutosave.Write(SceneHud.Write(new ScenePlayer(player.Id,60).Write(scene with{Entities=[player,a1,b1,checkpoint,gate,a2,b2]}),
+            new HudDocument{Version=1,Texts=[Text(captionA,firstKey,8),Text(captionB,secondKey,42)]}),true);
+        await _projectService.SaveSceneAsync(project,scene);
+        var catalog=await _projectService.LoadSceneCatalogAsync(project,scene);
+        SceneGraphDraft New()=>SceneGraphDraft.Create("Составная цель",ProjectService.GraphTriggers(scene),ProjectService.GraphSceneTargets(scene,catalog),
+            ProjectService.GraphEntities(scene),ProjectService.GraphButtons(scene),ProjectService.GraphHudElements(scene),hudTexts:ProjectService.GraphHudTexts(scene));
+        var initialDraft=New();initialDraft.AttachPersistentCollectible(a1,new(firstKey,2,captionA));initialDraft.AttachPersistentCollectible(b1,new(secondKey,1,captionB));
+        initialDraft.AttachPersistentCollectible(a2,new(firstKey,2,captionA));initialDraft.AttachPersistentCollectible(b2,new(secondKey,2,captionB));
+        initialDraft.AttachCompositeGate(gate,new(firstKey,2,secondKey,1,oldHint,ObjectiveGateAction.Win));
+        await ProjectService.SaveSceneGraphAsync(project,scene,initialDraft.Document,null);
+        var source=await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Composite edit initial graph missing");
+        SceneGraphDraft Draft(GraphDocument doc)=>new(doc,ProjectService.GraphTriggers(scene),ProjectService.GraphSceneTargets(scene,catalog),
+            ProjectService.GraphEntities(scene),ProjectService.GraphButtons(scene),ProjectService.GraphHudElements(scene),hudTexts:ProjectService.GraphHudTexts(scene));
+        var fixture=Draft(source.Document);var shape=fixture.CompositeGateEdits(scene).Single();
+        var original=shape.Initial;var edited=new CompositeGateEditValues(4,3,hintA,hintB,successText);
+        var firstFailure=shape.FirstFailure??throw new Exception("Composite edit AND first failure missing");
+        string failA=firstFailure.Prefix(hintA,firstKey,4),failB=shape.SecondFailure.Prefix(hintB,secondKey,3);
+        if(shape.Trigger!=gate.Id||shape.FirstKey!=firstKey||shape.SecondKey!=secondKey||!shape.RequireBoth||shape.Action!=ObjectiveGateAction.Win||
+            original!=new CompositeGateEditValues(2,1,oldHint,oldHint,L("ScriptObjectiveReached"))||
+            fixture.ApplyCompositeGateEdit(scene,shape,original)||fixture.CanUndo||shape.ChangedCount(edited)!=5)
+            throw new Exception("Composite edit initial identity or no-op incorrect");
+        foreach(var invalid in new[]{edited with{FirstThreshold=0},edited with{SecondThreshold=1_000_001},edited with{FirstHint=null},edited with{SecondHint=" "}})
+        {
+            try{fixture.ApplyCompositeGateEdit(scene,shape,invalid);throw new Exception("Composite edit invalid settings accepted");}catch(InvalidOperationException){}
+            if(fixture.CanUndo||!ReferenceEquals(fixture.Document,source.Document))throw new Exception("Composite edit invalid changed graph");
+        }
+        var stale=Draft(source.Document);var staleShape=stale.CompositeGateEdits(scene).Single();
+        stale.SetProperties(staleShape.Success,"Свежая правка",null,0);var retained=stale.Document;
+        try{stale.ApplyCompositeGateEdit(scene,staleShape,edited);throw new Exception("Composite edit stale capture accepted");}catch(InvalidOperationException){}
+        if(!ReferenceEquals(retained,stale.Document))throw new Exception("Composite edit stale apply mutated draft");
+        var altered=Draft(source.Document);altered.SetProperties(shape.First,firstKey,null,2,sessionOperation:"eq");
+        if(altered.CompositeGateEdits(scene).Length!=0)throw new Exception("Composite edit altered comparison accepted");
+        var custom=Draft(source.Document);var failure=source.Document.Nodes.Single(n=>n.Id==firstFailure.MessageId);
+        custom.SetProperties(failure.Id,"Произвольная подсказка",SceneGraphDraft.ReadId(failure,"variable_id"),0);
+        if(custom.CompositeGateEdits(scene).Length!=0)throw new Exception("Composite edit arbitrary failure prefix accepted");
+        var external=Draft(source.Document);var eventNode=external.AddNode(GraphNodeTypes.KeyDown,400,3200);external.SetProperties(eventNode,"F",null,0);
+        external.Connect(eventNode,"out",shape.Second);
+        if(external.CompositeGateEdits(scene).Length!=0)throw new Exception("Composite edit unrelated entry accepted");
+        // OR has only one failure caption. Preserve its originally authored English suffix even in a Russian editor.
+        var any=New();any.AttachCompositeGate(gate,new(firstKey,2,secondKey,1,"Old hint",ObjectiveGateAction.Win,RequireBoth:false));
+        var anyShape=any.CompositeGateEdits(scene).Single();
+        string english=string.Format(System.Globalization.CultureInfo.InvariantCulture,EditorLocalization.DialogVariants("ScriptCompositeAnyProgress")[1],"Old hint",secondKey,1);
+        var anyFailure=any.Document.Nodes.Single(n=>n.Id==anyShape.SecondFailure.MessageId);
+        any.SetProperties(anyFailure.Id,english,SceneGraphDraft.ReadId(anyFailure,"variable_id"),0);
+        anyShape=any.CompositeGateEdits(scene).Single();
+        var anyEdit=new CompositeGateEditValues(3,2,null,"New hint","Any reached");
+        if(anyShape.RequireBoth||anyShape.Initial.FirstHint is not null||!any.ApplyCompositeGateEdit(scene,anyShape,anyEdit))
+            throw new Exception("Composite edit OR shape/English caption unavailable");
+        anyShape=any.CompositeGateEdits(scene).Single();
+        string expectedAny=string.Format(System.Globalization.CultureInfo.InvariantCulture,EditorLocalization.DialogVariants("ScriptCompositeAnyProgress")[1],"New hint",secondKey,2);
+        foreach(var (a,b,won) in new[]{(0,0,false),(3,0,true),(0,2,true),(3,2,true)})
+        {
+            var state=new GraphSessionState();state.TryWrite(firstKey,a);state.TryWrite(secondKey,b);
+            var instance=any.Compile().Instantiate(session:state);instance.Start();var result=instance.Enter(gate.Id);
+            if(result.Commands.Any(c=>c.Kind==GraphGameCommandKind.Win)!=won||result.Message!=(won?"Any reached":expectedAny+b)||
+                state.Read(firstKey)!=a||state.Read(secondKey)!=b)throw new Exception("Composite edit OR truth/feedback mismatch");
+        }
+        // The real Recovery Station includes a terminal HUD caption; recognize it without rewriting that caption.
+        var recovery=await _projectService.CreateFromTemplateAsync(root.FullName,"Edit recovery check",Path.GetFullPath("samples/2D-Demo"),recoveryStation:true);
+        var recoveryScene=await _projectService.LoadMainSceneAsync(recovery);
+        var recoverySource=await ProjectService.ReadSceneGraphSourceAsync(recovery,recoveryScene)??throw new Exception("Composite edit Recovery graph missing");
+        var recoveryDraft=new SceneGraphDraft(recoverySource.Document,ProjectService.GraphTriggers(recoveryScene),sceneEntities:ProjectService.GraphEntities(recoveryScene),
+            sceneButtons:ProjectService.GraphButtons(recoveryScene),hudElements:ProjectService.GraphHudElements(recoveryScene),hudTexts:ProjectService.GraphHudTexts(recoveryScene));
+        var recoveryShape=recoveryDraft.CompositeGateEdits(recoveryScene).Single();
+        var victory=recoverySource.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.SetHudText&&SceneGraphDraft.ReadValue(n,"text")==L("RecoveryVictory"));
+        if(!recoveryDraft.ApplyCompositeGateEdit(recoveryScene,recoveryShape,recoveryShape.Initial with{FirstThreshold=6})||
+            !ReferenceEquals(recoveryDraft.Document.Nodes.Single(n=>n.Id==victory.Id),victory))
+            throw new Exception("Composite edit Recovery terminal caption changed");
+
+        // Capture a genuine old standalone checkpoint with values that met the previous goal.
+        string runtime=Path.Combine(root.FullName,"CompositeEditRuntime"),oldParent=Path.Combine(root.FullName,"CompositeEditOld"),newParent=Path.Combine(root.FullName,"CompositeEditNew"),saves=Path.Combine(root.FullName,"CompositeEditSaves");
+        Directory.CreateDirectory(Path.Combine(runtime,"Engine"));Directory.CreateDirectory(Path.Combine(runtime,"Editor"));Directory.CreateDirectory(oldParent);Directory.CreateDirectory(newParent);
+        File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");WriteRuntimeFixtureManifest(runtime);
+        string Data(string exe)=>Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj");
+        string oldData=Data(await ProjectService.ExportGameAsync(runtime,oldParent,project,scene));
+        var oldExport=await _projectService.OpenAsync(oldData);var auto=CheckpointSaveStore.Autosave(saves,oldExport.ProjectId);
+        var game=RuntimePreviewWindow.OpenGame(oldData,saves);
+        bool Displays(string t)=>game.GetVisualDescendants().OfType<TextBlock>().Any(label=>label.IsEffectivelyVisible&&label.Text==t);
+        bool Counts(int a,int b)=>Displays(captionA+a)&&Displays(captionB+b);
+        async Task Until(Func<bool> ok,string error){for(int i=0;i<240&&!ok();i++)await Task.Delay(40);if(!ok())throw new Exception(error);}
+        void Move(PhysicalKey key,bool down)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=down?KeyDownEvent:KeyUpEvent,PhysicalKey=key});
+        void SmallWindow(){game.Width=640;game.Height=420;game.Show();}
+        try
+        {
+            SmallWindow();await Until(()=>Counts(0,0),"Composite edit old standalone initial HUD");
+            Move(PhysicalKey.D,true);await Until(()=>Counts(2,1)&&auto.Exists()&&auto.Load().ZoneId==checkpoint.Id,"Composite edit old checkpoint missing");Move(PhysicalKey.D,false);
+        }finally{game.Close();}
+        var oldSave=auto.Load();if(oldSave.Session.Single(v=>v.Key==firstKey).Value!=2||oldSave.Session.Single(v=>v.Key==secondKey).Value!=1)
+            throw new Exception("Composite edit old save counts");
+        byte[] sceneBytes=File.ReadAllBytes(scene.SceneFilePath),graphBefore=source.Bytes.ToArray();
+        await ShowProjectAsync(project);
+        var opening=ShowSceneGraphAsync();GraphEditorWindow? graph=null;
+        static T Find<T>(Window window,string name)where T:Control=>window.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+        static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Button Action(Window window,string resource)=>window.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L(resource));
+        async Task<SceneGraphSource> SavedSource()=>await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Composite edit graph source disappeared");
+        try
+        {
+            await Until(()=>(graph=OwnedWindows.OfType<GraphEditorWindow>().SingleOrDefault(w=>w.IsVisible)) is not null,"Composite edit graph editor missing");
+            var window=graph??throw new Exception("Composite edit graph null");
+            var launch=Find<Button>(window,"GraphCompositeGateEditButton");if(!launch.IsEffectivelyVisible)throw new Exception("Composite edit toolbar button missing");
+            Click(Action(window,"GraphMoreTools"));
+            async Task<CompositeGateEditWindow> Open()
+            {
+                Click(launch);await Until(()=>window.OwnedWindows.OfType<CompositeGateEditWindow>().Any(w=>w.IsVisible),"Composite edit modal missing");
+                return window.OwnedWindows.OfType<CompositeGateEditWindow>().Single(w=>w.IsVisible);
+            }
+            void Set(CompositeGateEditWindow dialog)
+            {
+                Find<TextBox>(dialog,"CompositeEditFirst").Text="4";Find<TextBox>(dialog,"CompositeEditSecond").Text="3";
+                Find<TextBox>(dialog,"CompositeEditFirstHint").Text=hintA;Find<TextBox>(dialog,"CompositeEditSecondHint").Text=hintB;Find<TextBox>(dialog,"CompositeEditSuccess").Text=successText;
+            }
+            var modal=await Open();
+            try
+            {
+                var apply=Find<Button>(modal,"CompositeEditApply");
+                if(apply.IsEnabled||!Find<TextBlock>(modal,"CompositeEditIdentity").Text!.Contains(gate.Id.ToString("D"))||
+                    !Find<TextBlock>(modal,"CompositeEditIdentity").Text!.Contains(L("ScriptCompositeAll")))throw new Exception("Composite edit identity/no-op incorrect");
+                Set(modal);await Until(()=>apply.IsEnabled,"Composite edit valid draft rejected");
+                Find<TextBox>(modal,"CompositeEditSecond").Text="0";await Until(()=>!apply.IsEnabled,"Composite edit accepted zero threshold");
+                Click(Find<Button>(modal,"CompositeEditReset"));await Until(()=>!apply.IsEnabled&&Find<TextBox>(modal,"CompositeEditFirst").Text=="2","Composite edit reset failed");
+                Set(modal);await Until(()=>apply.IsEnabled,"Composite edit valid draft not restored");
+                Click(Find<Button>(modal,"CompositeEditCancel"));await Until(()=>!modal.IsVisible,"Composite edit cancel not closed");
+            }
+            finally{if(modal.IsVisible)modal.Close();}
+            var afterCancel=await SavedSource();
+            if(Action(window,"GraphUndo").IsEnabled||!graphBefore.SequenceEqual(afterCancel.Bytes))throw new Exception("Composite edit cancel changed graph/disk");
+            modal=await Open();
+            try
+            {
+                Set(modal);var apply=Find<Button>(modal,"CompositeEditApply");
+                await Until(()=>apply.IsEnabled&&Find<TextBlock>(modal,"CompositeEditPreview").Text!.Contains(failA)&&
+                    Find<TextBlock>(modal,"CompositeEditPreview").Text!.Contains(failB)&&Find<TextBlock>(modal,"CompositeEditChanges").Text!.Contains("2 → 4"),"Composite edit preview exact failure/threshold missing");
+                CaptureTestWindow(modal,"composite-gate-edit-preview");
+                Click(apply);await Until(()=>!modal.IsVisible,"Composite edit apply not closed");
+            }
+            finally{if(modal.IsVisible)modal.Close();}
+            await Until(()=>Action(window,"GraphUndo").IsEnabled,"Composite edit missing Undo");
+            var afterApply=await SavedSource();if(!graphBefore.SequenceEqual(afterApply.Bytes))throw new Exception("Composite edit apply wrote before Save");
+            Click(Action(window,"GraphUndo"));await Until(()=>!Action(window,"GraphUndo").IsEnabled&&Action(window,"GraphRedo").IsEnabled,"Composite edit not one Undo");
+            modal=await Open();
+            try{if(Find<TextBox>(modal,"CompositeEditFirst").Text!="2"||Find<TextBox>(modal,"CompositeEditSecond").Text!="1")throw new Exception("Composite edit Undo incorrect");Click(Find<Button>(modal,"CompositeEditCancel"));await Until(()=>!modal.IsVisible,"Composite edit undo modal not closed");}
+            finally{if(modal.IsVisible)modal.Close();}
+            Click(Action(window,"GraphRedo"));await Until(()=>Action(window,"GraphUndo").IsEnabled&&!Action(window,"GraphRedo").IsEnabled,"Composite edit redo missing");
+            Click(Action(window,"SaveNow"));await Until(()=>!window.IsVisible,"Composite edit Save not closed");await opening;
+        }
+        finally{if(graph?.IsVisible==true)graph.Close(false);await opening;}
+        var saved=await SavedSource();var after=Draft(saved.Document).CompositeGateEdits(scene).Single();
+        if(after.Initial!=edited||after.FirstKey!=firstKey||after.SecondKey!=secondKey||!after.RequireBoth||after.Action!=ObjectiveGateAction.Win||
+            !sceneBytes.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)))throw new Exception("Composite edit saved values/scene incorrect");
+        var changed=new Dictionary<Guid,string>{{shape.First,"value"},{shape.Second,"value"},{firstFailure.MessageId,"text"},{shape.SecondFailure.MessageId,"text"},{shape.Success,"text"}};
+        var reversed=saved.Document with{Nodes=saved.Document.Nodes.Select(n=>changed.TryGetValue(n.Id,out var property)?n with
+            {Properties=new Dictionary<string,System.Text.Json.JsonElement>(n.Properties){[property]=source.Document.Nodes.Single(old=>old.Id==n.Id).Properties[property]}}:n).ToArray()};
+        if(!graphBefore.SequenceEqual(GraphJson.Serialize(reversed)))throw new Exception("Composite edit changed unrelated graph data");
+
+        try
+        {
+            OnRunClick(this,new RoutedEventArgs());OnPauseRuntimeClick(this,new RoutedEventArgs());
+            var world=_runtimeService??throw new Exception("Composite edit F5 missing");await Task.Delay(100);world.SetPreviewFocus(true);
+            void Step(int ticks){for(int i=0;i<ticks;i++)OnStepRuntimeClick(this,new RoutedEventArgs());}
+            void Walk(int direction,Func<bool> done,string error)
+            {
+                world.SetMovementKey(direction,true);for(int i=0;i<260&&!done()&&!world.GameEnded;i++)Step(1);
+                world.SetMovementKey(direction,false);if(!done())throw new Exception(error);
+            }
+            Walk(3,()=>world.LogicStatus==failA+"2","Composite edit F5 revised first denial");
+            var captured=world.CaptureCheckpoint()??throw new Exception("Composite edit F5 checkpoint missing");
+            if(captured.SharedState?.Read(firstKey)!=2||captured.SharedState.Read(secondKey)!=1||world.GameEnded)throw new Exception("Composite edit F5 checkpoint/first denial");
+            Walk(3,()=>world.SessionState.Read(firstKey)==4,"Composite edit F5 first late sample");
+            Walk(1,()=>world.LogicStatus==failB+"1","Composite edit F5 revised second denial");
+            Walk(3,()=>world.SessionState.Read(secondKey)==3,"Composite edit F5 second late sample");
+            Walk(1,()=>world.GameWon,"Composite edit F5 revised success");
+            if(world.GameLost||world.LogicStatus!=successText||world.SessionState.Read(firstKey)!=4||world.SessionState.Read(secondKey)!=3)
+                throw new Exception("Composite edit F5 victory/stock incorrect");
+        }finally{StopRuntime();}
+        string data=Data(await ProjectService.ExportGameAsync(runtime,newParent,project,scene));
+        var exported=await _projectService.OpenAsync(data);if(exported.ProjectId!=oldExport.ProjectId)throw new Exception("Composite edit changed export project identity");
+        game=RuntimePreviewWindow.OpenGame(data,saves);
+        try
+        {
+            SmallWindow();await Until(()=>Counts(0,0),"Composite edit re-export fresh state");
+            game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.Escape});game.UpdateLayout();
+            var slots=game.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="GameSaveSlotChoice");
+            slots.SelectedIndex=CheckpointSaveStore.SlotCount;
+            var load=game.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L("GameLoadCheckpoint"));
+            await Until(()=>load.IsEffectivelyVisible&&load.IsEnabled,"Composite edit prior autosave load unavailable");
+            load.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Until(()=>Counts(2,1),"Composite edit prior saved counts not restored");
+            Move(PhysicalKey.D,true);await Until(()=>Displays(failA+"2"),"Composite edit restored first denial");Move(PhysicalKey.D,false);
+            Move(PhysicalKey.D,true);await Until(()=>Counts(4,1),"Composite edit restored first late sample");Move(PhysicalKey.D,false);
+            Move(PhysicalKey.A,true);await Until(()=>Displays(failB+"1"),"Composite edit restored second denial");Move(PhysicalKey.A,false);
+            Move(PhysicalKey.D,true);await Until(()=>Counts(4,3),"Composite edit restored second late sample");Move(PhysicalKey.D,false);
+            Move(PhysicalKey.A,true);await Until(()=>Displays(successText)&&Counts(4,3),"Composite edit restored success");Move(PhysicalKey.A,false);
+        }finally{game.Close();}
+    }
+
+    /// <summary>Re-edit an existing progress zone atomically; retain and resume a real pre-edit checkpoint.</summary>
+    private async Task VerifyExistingProgressZoneEditAsync(DirectoryInfo root)
+    {
+        const string key="Zone.Progress",oldEnter="Начните накопление",oldComplete="Старый предел",newEnter="Продолжите накопление",newAlready="Новый предел уже готов",newComplete="Новый предел достигнут",caption="Прогресс: ";
+        string L(string resource)=>EditorLocalization.Get(resource);
+        var project=await _projectService.CreateAsync(root.FullName,"Edit accumulation zone");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        ForgeSceneEntity Object(string name,double x)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name},new ForgeTransform2D(x,0,0,1,1));
+        ForgeSceneEntity Zone(string name,double x,double width,int action=0)=>SceneBox2D.Write(Object(name,x),new SceneBox2D(width,30,IsTrigger:true,TriggerAction:action));
+        var player=SceneBox2D.Write(Object("Игрок",0),new SceneBox2D(4,4));var zone=Zone("Накопление",60,48);var checkpoint=Zone("Точка внутри зоны",65,12,6);
+        var text=new HudText{Id=Guid.NewGuid(),Text=caption,Anchor=HudAnchor.TopLeft,OffsetX=12,OffsetY=8,Width=260,Height=30,FontSize=17,Color="#FFFFFF",Binding=new HudBinding{Source=HudValueSource.SessionInt,SessionKey=key}};
+        scene=SceneCheckpointAutosave.Write(SceneHud.Write(new ScenePlayer(player.Id,60).Write(scene with{Entities=[player,zone,checkpoint]}),
+            new HudDocument{Version=1,Texts=[text]}),true);
+        await _projectService.SaveSceneAsync(project,scene);
+        var catalog=await _projectService.LoadSceneCatalogAsync(project,scene);
+        var initialDraft=SceneGraphDraft.Create("Накопление",ProjectService.GraphTriggers(scene),ProjectService.GraphSceneTargets(scene,catalog),
+            ProjectService.GraphEntities(scene),ProjectService.GraphButtons(scene),ProjectService.GraphHudElements(scene),hudTexts:ProjectService.GraphHudTexts(scene));
+        initialDraft.AttachProgressZone(scene,zone,new(key,5,2,120,oldEnter,oldComplete));
+        await ProjectService.SaveSceneGraphAsync(project,scene,initialDraft.Document,null);
+        var source=await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Progress edit initial graph missing");
+        SceneGraphDraft Draft(ForgeSceneManifest level,GraphDocument doc)=>new(doc,ProjectService.GraphTriggers(level),ProjectService.GraphSceneTargets(level,catalog),
+            ProjectService.GraphEntities(level),ProjectService.GraphButtons(level),ProjectService.GraphHudElements(level),hudTexts:ProjectService.GraphHudTexts(level));
+        var fixture=Draft(scene,source.Document);var shape=fixture.ProgressZoneEdits(scene).Single();
+        var original=shape.Initial;var edited=new ProgressZoneEditValues(7,3,30,newEnter,newAlready,newComplete);
+        if(shape.Trigger!=zone.Id||shape.CounterKey!=key||shape.OtherWrites!=0||original!=new ProgressZoneEditValues(5,2,120,oldEnter,oldComplete,oldComplete)||
+            fixture.ApplyProgressZoneEdit(scene,shape,original)||fixture.CanUndo||shape.ChangedCount(edited)!=6)
+            throw new Exception("Progress edit initial identity or no-op incorrect");
+        foreach(var invalid in new[]{edited with{Target=0},edited with{Gain=8},edited with{IntervalTicks=5},edited with{AlreadyText=" "}})
+        {
+            try{fixture.ApplyProgressZoneEdit(scene,shape,invalid);throw new Exception("Progress edit invalid settings accepted");}catch(InvalidOperationException){}
+            if(fixture.CanUndo||!ReferenceEquals(fixture.Document,source.Document))throw new Exception("Progress edit invalid changed graph");
+        }
+        var stale=Draft(scene,source.Document);var staleShape=stale.ProgressZoneEdits(scene).Single();
+        stale.SetProperties(staleShape.EnterMessage,"Свежая правка",null,0);var retained=stale.Document;
+        try{stale.ApplyProgressZoneEdit(scene,staleShape,edited);throw new Exception("Progress edit stale capture accepted");}catch(InvalidOperationException){}
+        if(!ReferenceEquals(retained,stale.Document))throw new Exception("Progress edit stale apply mutated draft");
+        var altered=Draft(scene,source.Document);altered.SetProperties(shape.Safe,key,null,2,sessionOperation:"le");
+        if(altered.ProgressZoneEdits(scene).Length!=0)throw new Exception("Progress edit altered safe-add guard accepted");
+        var external=Draft(scene,source.Document);var eventNode=external.AddNode(GraphNodeTypes.KeyDown,400,3200);external.SetProperties(eventNode,"F",null,0);
+        external.Connect(eventNode,"out",shape.Add);
+        if(external.ProgressZoneEdits(scene).Length!=0)throw new Exception("Progress edit unrelated event jumps into writer");
+        // Multiple zones can intentionally contribute to the same shared key. Edit only the selected zone.
+        var secondZone=Zone("Другая зона",160,48);var extended=scene with{Entities=[..scene.Entities,secondZone]};
+        var two=Draft(extended,source.Document);two.AttachProgressZone(extended,secondZone,new(key,9,1,60,"Другой вход","Другой предел"));
+        var both=two.ProgressZoneEdits(extended);
+        if(both.Length!=2||both.Any(s=>s.OtherWrites!=2)||both[0].Nodes.Overlaps(both[1].Nodes))throw new Exception("Progress edit shared zones crossed identities");
+        var otherBefore=both.Single(s=>s.Trigger==secondZone.Id).Initial;
+        if(!two.ApplyProgressZoneEdit(extended,both.Single(s=>s.Trigger==zone.Id),edited)||
+            two.ProgressZoneEdits(extended).Single(s=>s.Trigger==secondZone.Id).Initial!=otherBefore)
+            throw new Exception("Progress edit changed another zone");
+
+        // Exact compiled arithmetic after editing all linked values, including non-divisible cap and extreme carried values.
+        var direct=Draft(scene,source.Document);
+        if(!direct.ApplyProgressZoneEdit(scene,direct.ProgressZoneEdits(scene).Single(),edited))throw new Exception("Progress edit direct apply failed");
+        var session=new GraphSessionState();session.TryWrite(key,2);var instance=direct.Compile().Instantiate(session:session);instance.Start();instance.Enter(zone.Id);
+        void Tick(int ticks){for(int i=0;i<ticks;i++)foreach(var due in instance.AdvanceTimerTick())instance.FireTimer(due,GraphCompiler.MaxNodes);}
+        Tick(29);if(session.Read(key)!=2)throw new Exception("Progress edit interval changed early");
+        Tick(1);if(session.Read(key)!=5)throw new Exception("Progress edit gain mismatch");
+        Tick(30);if(session.Read(key)!=7)throw new Exception("Progress edit cap clamp mismatch");
+        session.TryWrite(key,int.MaxValue);Tick(60);if(session.Read(key)!=int.MaxValue)throw new Exception("Progress edit reduced high progress");
+        session.TryWrite(key,int.MinValue);Tick(30);if(session.Read(key)!=int.MinValue+3)throw new Exception("Progress edit negative/overflow safety");
+        var lower=edited with{Target=3,Gain=2};
+        direct.ApplyProgressZoneEdit(scene,direct.ProgressZoneEdits(scene).Single(),lower);
+        session.TryWrite(key,7);instance=direct.Compile().Instantiate(session:session);instance.Start();instance.Enter(zone.Id);Tick(60);
+        if(session.Read(key)!=7)throw new Exception("Progress edit lowered carried progress");
+
+        // Author a real save in the old exported game before changing the recipe.
+        string runtime=Path.Combine(root.FullName,"ProgressEditRuntime"),oldParent=Path.Combine(root.FullName,"ProgressEditOld"),newParent=Path.Combine(root.FullName,"ProgressEditNew"),saves=Path.Combine(root.FullName,"ProgressEditSaves");
+        Directory.CreateDirectory(Path.Combine(runtime,"Engine"));Directory.CreateDirectory(Path.Combine(runtime,"Editor"));Directory.CreateDirectory(oldParent);Directory.CreateDirectory(newParent);
+        File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");WriteRuntimeFixtureManifest(runtime);
+        string Data(string exe)=>Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj");
+        string oldData=Data(await ProjectService.ExportGameAsync(runtime,oldParent,project,scene));
+        var oldExport=await _projectService.OpenAsync(oldData);var auto=CheckpointSaveStore.Autosave(saves,oldExport.ProjectId);
+        var game=RuntimePreviewWindow.OpenGame(oldData,saves);
+        bool Displays(string t)=>game.GetVisualDescendants().OfType<TextBlock>().Any(label=>label.IsEffectivelyVisible&&label.Text==t);
+        bool Count(int n)=>Displays(caption+n);
+        async Task Until(Func<bool> ok,string error){for(int i=0;i<240&&!ok();i++)await Task.Delay(40);if(!ok())throw new Exception(error);}
+        void Move(PhysicalKey key,bool down)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=down?KeyDownEvent:KeyUpEvent,PhysicalKey=key});
+        void SmallWindow(){game.Width=640;game.Height=420;game.Show();}
+        try
+        {
+            SmallWindow();await Until(()=>Count(0),"Progress edit old standalone initial HUD");
+            Move(PhysicalKey.D,true);await Until(()=>Displays(oldEnter),"Progress edit old zone unreachable");Move(PhysicalKey.D,false);
+            await Until(()=>Count(2),"Progress edit old first gain");
+            Move(PhysicalKey.D,true);await Until(()=>auto.Exists()&&auto.Load().ZoneId==checkpoint.Id,"Progress edit previous autosave missing");Move(PhysicalKey.D,false);
+        }finally{game.Close();}
+        int oldProgress=auto.Load().Session.Single(v=>v.Key==key).Value;
+        if(oldProgress!=2)throw new Exception("Progress edit old save did not preserve partial amount");
+        byte[] sceneBytes=File.ReadAllBytes(scene.SceneFilePath),graphBefore=source.Bytes.ToArray();
+        await ShowProjectAsync(project);
+        var opening=ShowSceneGraphAsync();GraphEditorWindow? graph=null;
+        static T Find<T>(Window window,string name)where T:Control=>window.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+        static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Button Action(Window window,string resource)=>window.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L(resource));
+        async Task<SceneGraphSource> SavedSource()=>await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Progress edit graph source disappeared");
+        try
+        {
+            await Until(()=>(graph=OwnedWindows.OfType<GraphEditorWindow>().SingleOrDefault(w=>w.IsVisible)) is not null,"Progress edit graph editor missing");
+            var window=graph??throw new Exception("Progress edit graph null");
+            var launch=Find<Button>(window,"GraphProgressZoneEditButton");if(!launch.IsEffectivelyVisible)throw new Exception("Progress edit toolbar button missing");
+            Click(Action(window,"GraphMoreTools"));
+            async Task<ProgressZoneEditWindow> Open()
+            {
+                Click(launch);await Until(()=>window.OwnedWindows.OfType<ProgressZoneEditWindow>().Any(w=>w.IsVisible),"Progress edit modal missing");
+                return window.OwnedWindows.OfType<ProgressZoneEditWindow>().Single(w=>w.IsVisible);
+            }
+            void Set(ProgressZoneEditWindow dialog)
+            {
+                Find<TextBox>(dialog,"ProgressEditTarget").Text="7";Find<TextBox>(dialog,"ProgressEditGain").Text="3";Find<TextBox>(dialog,"ProgressEditInterval").Text="30";
+                Find<TextBox>(dialog,"ProgressEditEnter").Text=newEnter;Find<TextBox>(dialog,"ProgressEditAlready").Text=newAlready;Find<TextBox>(dialog,"ProgressEditComplete").Text=newComplete;
+            }
+            var modal=await Open();
+            try
+            {
+                var apply=Find<Button>(modal,"ProgressEditApply");
+                if(apply.IsEnabled||!Find<TextBlock>(modal,"ProgressEditIdentity").Text!.Contains(zone.Id.ToString("D"))||
+                    !Find<TextBlock>(modal,"ProgressEditIdentity").Text!.Contains(key))throw new Exception("Progress edit identity/no-op incorrect");
+                Set(modal);await Until(()=>apply.IsEnabled,"Progress edit valid draft rejected");
+                Find<TextBox>(modal,"ProgressEditGain").Text="8";await Until(()=>!apply.IsEnabled,"Progress edit accepted gain above cap");
+                Click(Find<Button>(modal,"ProgressEditReset"));await Until(()=>!apply.IsEnabled&&Find<TextBox>(modal,"ProgressEditTarget").Text=="5","Progress edit reset failed");
+                Set(modal);await Until(()=>apply.IsEnabled,"Progress edit valid draft not restored");
+                Click(Find<Button>(modal,"ProgressEditCancel"));await Until(()=>!modal.IsVisible,"Progress edit cancel not closed");
+            }
+            finally{if(modal.IsVisible)modal.Close();}
+            var afterCancel=await SavedSource();
+            if(Action(window,"GraphUndo").IsEnabled||!graphBefore.SequenceEqual(afterCancel.Bytes))throw new Exception("Progress edit cancel changed graph/disk");
+            modal=await Open();
+            try
+            {
+                Set(modal);var apply=Find<Button>(modal,"ProgressEditApply");
+                await Until(()=>apply.IsEnabled&&Find<TextBlock>(modal,"ProgressEditPreview").Text!.Contains("≤ 4")&&
+                    Find<TextBlock>(modal,"ProgressEditChanges").Text!.Contains("5 → 7")&&Find<TextBlock>(modal,"ProgressEditPreview").Text!.Contains(newAlready),"Progress edit preview safe-add/old-new missing");
+                CaptureTestWindow(modal,"progress-zone-edit-preview");
+                Click(apply);await Until(()=>!modal.IsVisible,"Progress edit apply not closed");
+            }
+            finally{if(modal.IsVisible)modal.Close();}
+            await Until(()=>Action(window,"GraphUndo").IsEnabled,"Progress edit missing Undo");
+            var afterApply=await SavedSource();if(!graphBefore.SequenceEqual(afterApply.Bytes))throw new Exception("Progress edit apply wrote before Save");
+            Click(Action(window,"GraphUndo"));await Until(()=>!Action(window,"GraphUndo").IsEnabled&&Action(window,"GraphRedo").IsEnabled,"Progress edit not one Undo");
+            modal=await Open();
+            try{if(Find<TextBox>(modal,"ProgressEditTarget").Text!="5"||Find<TextBox>(modal,"ProgressEditGain").Text!="2")throw new Exception("Progress edit Undo incorrect");Click(Find<Button>(modal,"ProgressEditCancel"));await Until(()=>!modal.IsVisible,"Progress edit undo modal not closed");}
+            finally{if(modal.IsVisible)modal.Close();}
+            Click(Action(window,"GraphRedo"));await Until(()=>Action(window,"GraphUndo").IsEnabled&&!Action(window,"GraphRedo").IsEnabled,"Progress edit redo missing");
+            Click(Action(window,"SaveNow"));await Until(()=>!window.IsVisible,"Progress edit Save not closed");await opening;
+        }
+        finally{if(graph?.IsVisible==true)graph.Close(false);await opening;}
+        var saved=await SavedSource();var after=Draft(scene,saved.Document).ProgressZoneEdits(scene).Single();
+        if(after.Initial!=edited||after.CounterKey!=key||after.Timer!=shape.Timer||!sceneBytes.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)))
+            throw new Exception("Progress edit saved values/scene incorrect");
+        var changed=new Dictionary<Guid,string>{{shape.Already,"value"},{shape.Full,"value"},{shape.Safe,"value"},{shape.Add,"value"},{shape.Cap,"value"},{shape.Completed,"value"},
+            {shape.Timer,"interval_ticks"},{shape.EnterMessage,"text"},{shape.AlreadyMessage,"text"},{shape.CompleteMessage,"text"}};
+        var reversed=saved.Document with{Nodes=saved.Document.Nodes.Select(n=>changed.TryGetValue(n.Id,out var property)?n with
+            {Properties=new Dictionary<string,System.Text.Json.JsonElement>(n.Properties){[property]=source.Document.Nodes.Single(old=>old.Id==n.Id).Properties[property]}}:n).ToArray()};
+        if(!graphBefore.SequenceEqual(GraphJson.Serialize(reversed)))throw new Exception("Progress edit changed unrelated graph data");
+
+        try
+        {
+            OnRunClick(this,new RoutedEventArgs());OnPauseRuntimeClick(this,new RoutedEventArgs());
+            var world=_runtimeService??throw new Exception("Progress edit F5 missing");await Task.Delay(100);world.SetPreviewFocus(true);
+            void Step(int ticks){for(int i=0;i<ticks;i++)OnStepRuntimeClick(this,new RoutedEventArgs());}
+            void Walk(int direction,int ticks){world.SetMovementKey(direction,true);Step(ticks);world.SetMovementKey(direction,false);}
+            Step(60);if(world.SessionState.Read(key)!=0)throw new Exception("Progress edit F5 outside accumulation");
+            world.SetMovementKey(3,true);for(int i=0;i<80&&world.LogicStatus!=newEnter;i++)Step(1);world.SetMovementKey(3,false);
+            if(world.LogicStatus!=newEnter)throw new Exception("Progress edit F5 revised enter message");
+            for(int i=0;i<31&&world.SessionState.Read(key)==0;i++)Step(1);
+            if(world.SessionState.Read(key)!=3)throw new Exception("Progress edit F5 first revised gain");
+            Step(30);if(world.SessionState.Read(key)!=6)throw new Exception("Progress edit F5 revised rate");
+            Step(30);if(world.SessionState.Read(key)!=7||world.LogicStatus!=newComplete)throw new Exception("Progress edit F5 exact cap/message");
+            Walk(3,70);Step(60);if(world.SessionState.Read(key)!=7)throw new Exception("Progress edit F5 outside drift");
+            Walk(1,70);if(world.SessionState.Read(key)!=7||world.LogicStatus!=newAlready)throw new Exception("Progress edit F5 revised already-complete message");
+        }finally{StopRuntime();}
+        string data=Data(await ProjectService.ExportGameAsync(runtime,newParent,project,scene));
+        var exported=await _projectService.OpenAsync(data);if(exported.ProjectId!=oldExport.ProjectId)throw new Exception("Progress edit changed export project identity");
+        game=RuntimePreviewWindow.OpenGame(data,saves);
+        try
+        {
+            SmallWindow();await Until(()=>Count(0),"Progress edit re-export fresh state");
+            game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.Escape});game.UpdateLayout();
+            var slots=game.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="GameSaveSlotChoice");
+            slots.SelectedIndex=CheckpointSaveStore.SlotCount;
+            var load=game.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L("GameLoadCheckpoint"));
+            await Until(()=>load.IsEffectivelyVisible&&load.IsEnabled,"Progress edit prior autosave load unavailable");
+            load.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Until(()=>Count(oldProgress),"Progress edit prior partial progress not restored");
+            await Until(()=>Count(5),"Progress edit restored revised gain missing");await Until(()=>Count(7)&&Displays(newComplete),"Progress edit restored revised cap missing");
+            await Task.Delay(650);if(!Count(7))throw new Exception("Progress edit restored cap repeated");
+        }finally{game.Close();}
+    }
+
     /// <summary>Re-edit an existing timer without replacing its graph or increasing a checkpoint's saved remaining seconds.</summary>
     private async Task VerifyExistingTimedActivationEditAsync(DirectoryInfo root)
     {

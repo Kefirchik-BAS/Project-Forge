@@ -7,14 +7,16 @@ using Avalonia.Interactivity;
 
 namespace ProjectForge.Editor;
 
-/// <summary>One read-only contextual guide action, evaluated against the current editor on every click.</summary>
-internal sealed record EditorHelpContext(string Text, string ButtonText, bool Enabled, Action Navigate);
+/// <summary>One explicit contextual guide command, evaluated against the current editor on every click.</summary>
+internal sealed record EditorHelpContext(string Text, string ButtonText, bool Enabled, Action Navigate,
+    string Command = "locate", object? Target = null);
 
 /// <summary>Keep the same non-modal guide while a newly created starter becomes the current workspace.</summary>
 internal sealed class EditorHelpWindow : Window
 {
     internal Action<string>? NavigateTopic { get; set; }
     internal Action? RefreshContext { get; set; }
+    internal Action? RefreshRoute { get; set; }
 }
 
 /// <summary>Contextual help for the editor's visible sections.</summary>
@@ -33,7 +35,8 @@ internal static class EditorHelp
             .FirstOrDefault(t => t is not null && Topics.Contains(t)) ?? "HeadingInspector";
 
     /// <summary>Show a searchable reference with keyboard-accessible topic selection.</summary>
-    internal static EditorHelpWindow Create(string? initial, Func<string, EditorHelpContext?>? context = null)
+    internal static EditorHelpWindow Create(string? initial, Func<string, EditorHelpContext?>? context = null,
+        Func<string, StarterGuideText?>? routeDescription = null)
     {
         var window = new EditorHelpWindow { Title = EditorLocalization.Get("HelpTitle"), Width = 740, Height = 490,
             MinWidth = 480, MinHeight = 340, WindowStartupLocation = WindowStartupLocation.CenterOwner };
@@ -75,8 +78,8 @@ internal static class EditorHelp
             var terms = (search.Text ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
             filtered = Topics.Where(t => terms.All(term =>
                 EditorLocalization.Get(t).Contains(term, StringComparison.OrdinalIgnoreCase) ||
-                EditorLocalization.Get("Help" + t).Contains(term, StringComparison.OrdinalIgnoreCase) ||
-                EditorLocalization.DialogContains(t, term) || EditorLocalization.DialogContains("Help" + t, term))).ToArray();
+                EditorLocalization.DialogContains(t, term) ||
+                (routeDescription?.Invoke(t) ?? new StarterGuideText("Help" + t)).Matches(term))).ToArray();
             string? keep = selected;
             list.ItemsSource = filtered;
             list.SelectedIndex = filtered.Length == 0 ? -1 : Math.Max(0, Array.IndexOf(filtered, keep ?? ""));
@@ -95,18 +98,25 @@ internal static class EditorHelp
                 list.ScrollIntoView(route[i]);
             }
         }
+        string? displayedTopic = null;
+        EditorHelpContext? displayedContext = null;
         void RefreshContext()
         {
-            var current = list.SelectedItem is string key ? context?.Invoke(key) : null;
+            displayedTopic = list.SelectedItem as string;
+            var current = displayedTopic is string key ? context?.Invoke(key) : null;
+            displayedContext = current;
             contextPanel.IsVisible = current is not null;
             contextText.Text = current?.Text ?? "";
             contextAction.Content = current?.ButtonText ?? "";
             contextAction.IsEnabled = current?.Enabled == true;
         }
-        // Never trust a previously rendered button or selection after the owner changed projects.
+        // Re-evaluate the exact displayed command/target, not just the current enabled state.
+        // In particular a stale Stop button must never become a Run action on the same click.
         contextAction.Click += (_, _) =>
         {
-            if (list.SelectedItem is string key && context?.Invoke(key) is { Enabled: true } current)
+            if (list.SelectedItem is string key && key == displayedTopic &&
+                displayedContext is { Enabled: true } shown && context?.Invoke(key) is { Enabled: true } current &&
+                shown.Command == current.Command && ReferenceEquals(shown.Target, current.Target))
                 current.Navigate();
             RefreshContext();
         };
@@ -123,7 +133,7 @@ internal static class EditorHelp
             }
             selected = key;
             title.Text = EditorLocalization.Get(key);
-            description.Text = EditorLocalization.Get("Help" + key);
+            description.Text = (routeDescription?.Invoke(key) ?? new StarterGuideText("Help" + key)).Text;
             scroll.Offset = default;
             var route = Route(key);
             int i = Array.IndexOf(route, key);
@@ -162,6 +172,7 @@ internal static class EditorHelp
             if (filtered.Contains(key)) list.ScrollIntoView(key);
         };
         window.RefreshContext = RefreshContext;
+        window.RefreshRoute = Filter;
         Filter(); window.Content = grid; return window;
     }
 }
@@ -207,75 +218,140 @@ public partial class MainWindow
     }
 
     private EditorHelpWindow? _firstProjectGuide;
-    private sealed record QuestGuideScope(Guid ProjectId, string ProjectPath, Guid SceneId, string ScenePath, Guid SampleId);
-    private QuestGuideScope? _questGuideScope;
+    private sealed record FirstProjectGuideScope(Guid ProjectId, string ProjectPath, Guid SceneId, string ScenePath,
+        StarterGuideRoute Route, Guid? TargetId);
+    private FirstProjectGuideScope? _firstProjectScope;
 
     /// <summary>Creation uses the same guarded project switch; a cancelled or failed creation cannot start a route.</summary>
-    private async Task<ForgeProjectManifest?> OpenCreatedProjectAsync(Func<Task<ForgeProjectManifest>> load, bool questLab)
+    private async Task<ForgeProjectManifest?> OpenCreatedProjectAsync(Func<Task<ForgeProjectManifest>> load, string? starterId, DialogueLabCopy? dialogue = null)
     {
         var created = await SwitchAsync(load);
-        if (created is not null && questLab) BeginQuestGuide(created);
+        if (created is not null && StarterGuideRoute.Create(starterId, dialogue) is { } route)
+        {
+            // The project is already successfully open; a help-window failure must not report creation failure.
+            try { BeginStarterGuide(created, route); }
+            catch (Exception error) { Log($"First-project guide: {error.Message}"); }
+        }
         return created;
     }
 
-    /// <summary>Bind only the freshly generated QuestLab and its unique original first sample, never a name in an arbitrary project.</summary>
-    private void BeginQuestGuide(ForgeProjectManifest created)
+    /// <summary>Bind only the freshly created starter and its exact original exercise object.</summary>
+    private void BeginStarterGuide(ForgeProjectManifest created, StarterGuideRoute route)
     {
         if (_currentProject is not { } project || project.ProjectId != created.ProjectId ||
             project.ProjectFilePath != created.ProjectFilePath || _currentScene is not { } scene) return;
 
-        var samples = scene.Entities.Where(entity =>
-            ForgeSceneSprite2D.ReadAssetPath(entity) == "Assets/Sprites/crystal.png" &&
-            ForgeSceneTransform2D.Read(entity) is { PositionX: -205, PositionY: 0 }).ToArray();
-        if (samples.Length != 1) return;
-        _questGuideScope = new(project.ProjectId, project.ProjectFilePath, scene.SceneId, scene.SceneFilePath, samples[0].Id);
+        Guid? target = route.ResolveTarget(scene);
+        if (route.Asset is not null && target is null) return;
+        _firstProjectScope = new(project.ProjectId, project.ProjectFilePath, scene.SceneId, scene.SceneFilePath, route, target);
         ShowFirstProjectGuide("GettingStartedEdit");
     }
 
     /// <summary>Discard the transient route on a successful replacement/close; never attach it to a reopened project by name.</summary>
-    private void ClearQuestGuide()
+    private void ClearStarterGuide()
     {
-        _questGuideScope = null;
-        _firstProjectGuide?.RefreshContext?.Invoke();
+        _firstProjectScope = null;
+        _firstProjectGuide?.RefreshRoute?.Invoke();
     }
 
     /// <summary>Resolve the live object by exact project, scene and UUID; do not silently select a replacement.</summary>
-    private ForgeSceneEntity? QuestGuideSample()
+    private bool StarterGuideMatchesScene() => _firstProjectScope is { } scope && _currentProject is { } project &&
+        project.ProjectId == scope.ProjectId && project.ProjectFilePath == scope.ProjectPath &&
+        _currentScene is { } scene && scene.SceneId == scope.SceneId && scene.SceneFilePath == scope.ScenePath;
+
+    /// <summary>Only the original starter object, even if its name or position has changed.</summary>
+    private ForgeSceneEntity? StarterGuideTarget() => StarterGuideMatchesScene()
+        ? _currentScene!.Entities.FirstOrDefault(entity => entity.Id == _firstProjectScope!.TargetId) : null;
+
+    /// <summary>Refresh guide state at real authoring/runtime transitions, never from the frame clock.</summary>
+    private void RefreshFirstProjectGuideContext() => _firstProjectGuide?.RefreshContext?.Invoke();
+
+    /// <summary>Guided commands respect the ordinary authoring UI, including active placement and C# review.</summary>
+    private bool CanUseStarterGuideCommand() => StarterGuideMatchesScene() && CanFindSceneObject() &&
+        _hierarchyDrag is null && !_brushMode && !_stampMode && !_boundPreviewBusy && !_bindingBusy;
+
+    /// <summary>Match the original preview launch scene, not an unrelated diagnostic or another scene.</summary>
+    private bool StarterGuideOwnsPreview() => _firstProjectScope is { } scope && StarterGuideMatchesScene() &&
+        _runtimeService is not null && _runtimeLaunchScene is { } launch &&
+        launch.SceneId == scope.SceneId && launch.SceneFilePath == scope.ScenePath;
+
+    /// <summary>Run or stop exactly the same normal command as the toolbar, with no automatic save or consent.</summary>
+    private void RunStarterGuidePreview()
     {
-        if (_questGuideScope is not { } scope || _currentProject is not { } project ||
-            project.ProjectId != scope.ProjectId || project.ProjectFilePath != scope.ProjectPath ||
-            _currentScene is not { } scene || scene.SceneId != scope.SceneId || scene.SceneFilePath != scope.ScenePath)
-            return null;
-        return scene.Entities.FirstOrDefault(entity => entity.Id == scope.SampleId);
+        if (CanUseStarterGuideCommand() && _runtimeService is null && RunPreviewButton.IsEnabled)
+            OnRunClick(this, new RoutedEventArgs());
+    }
+
+    private void StopStarterGuidePreview()
+    {
+        if (CanUseStarterGuideCommand() && StarterGuideOwnsPreview() && StopRuntimeButton.IsEnabled)
+            OnStopClick(this, new RoutedEventArgs());
+    }
+
+    /// <summary>Only open the ordinary reviewed export flow; never save or export a project automatically.</summary>
+    private void OpenStarterGuideExport()
+    {
+        if (CanUseStarterGuideCommand() && _runtimeService is null && !HasChanges)
+            OnExportGame(this, new RoutedEventArgs());
+    }
+
+    /// <summary>Show real current preview status or an honest reason to stop/save first.</summary>
+    private EditorHelpContext StarterGuidePlayOrExport(string topic)
+    {
+        bool play = topic == "GettingStartedPlay";
+        bool sameScene = StarterGuideMatchesScene();
+        string caption = sameScene ? EditorLocalization.Format("HelpQuestCurrentScene", _currentProject!.Name, _currentScene!.Name) :
+            EditorLocalization.Get("HelpQuestWrongScene");
+        if (play && StarterGuideOwnsPreview())
+        {
+            string state = EditorLocalization.Get(_runtimePaused ? "HelpQuestPreviewPaused" :
+                _firstProjectScope!.Route.IsQuest ? "HelpQuestPreviewRunning" : "HelpStarterPreviewRunning");
+            return new(caption + "\n" + state, EditorLocalization.Get("HelpQuestStopPreview"),
+                CanUseStarterGuideCommand() && StopRuntimeButton.IsEnabled, StopStarterGuidePreview, "stop", _runtimeService);
+        }
+
+        string action = EditorLocalization.Get(play ? "HelpQuestRunPreview" : "HelpQuestOpenExport");
+        bool idle = CanUseStarterGuideCommand() && _runtimeService is null;
+        bool enabled = idle && (play ? RunPreviewButton.IsEnabled : !HasChanges);
+        string detail = !sameScene ? "" : EditorLocalization.Get(
+            !idle ? "HelpQuestActionBusy" :
+            play ? HasChanges ? "HelpQuestPlayDirty" : "HelpQuestPlayClean" :
+                HasChanges ? "HelpQuestExportDirty" : "HelpQuestExportClean");
+        return new(caption + (detail.Length > 0 ? "\n" + detail : ""), action, enabled,
+            play ? RunStarterGuidePreview : OpenStarterGuideExport, play ? "run" : "export", _currentScene);
     }
 
     /// <summary>Respect current editor protections, gestures and runtime state. No unhide, unlock, write or simulation is implicit.</summary>
-    private bool CanNavigateQuestGuide(ForgeSceneEntity? sample) => sample is not null &&
-        CanFindSceneObject() && _hierarchyDrag is null && !_brushMode && !_stampMode && _runtimeService is null && !_boundPreviewBusy && !_bindingBusy &&
+    private bool CanNavigateStarterGuide(ForgeSceneEntity? sample) => sample is not null &&
+        CanUseStarterGuideCommand() && _runtimeService is null &&
         !_hiddenObjects.Contains(sample.Id) && !_fixedObjects.Contains(sample.Id);
 
     /// <summary>Show real context in the edit step and existing selection navigation, not a fictional completion checklist.</summary>
-    private EditorHelpContext? QuestGuideContext(string topic)
+    private EditorHelpContext? StarterGuideContext(string topic)
     {
-        if (topic != "GettingStartedEdit" || _questGuideScope is null) return null;
-        var sample = QuestGuideSample();
-        string text = sample is null ? EditorLocalization.Get("HelpQuestContextMissing") :
-            EditorLocalization.Format("HelpQuestContext", _currentProject!.Name, _currentScene!.Name, sample.Name,
+        if (_firstProjectScope is null) return null;
+        if (topic is "GettingStartedPlay" or "GettingStartedExport") return StarterGuidePlayOrExport(topic);
+        if (topic != "GettingStartedEdit" || _firstProjectScope.Route.Asset is null) return null;
+        var sample = StarterGuideTarget();
+        bool quest = _firstProjectScope.Route.IsQuest;
+        string text = sample is null ? EditorLocalization.Get(quest ? "HelpQuestContextMissing" : "HelpStarterTargetMissing") :
+            EditorLocalization.Format(quest ? "HelpQuestContext" : "HelpStarterTarget", _currentProject!.Name, _currentScene!.Name, sample.Name,
                 sample.Id, ForgeSceneTransform2D.Read(sample).PositionX, ForgeSceneTransform2D.Read(sample).PositionY);
-        if (sample is not null && !CanNavigateQuestGuide(sample))
+        if (sample is not null && !CanNavigateStarterGuide(sample))
             text += "\n" + EditorLocalization.Get("HelpQuestContextBlocked");
-        return new(text, EditorLocalization.Get("HelpQuestContextLocate"), CanNavigateQuestGuide(sample), NavigateQuestGuide);
+        return new(text, EditorLocalization.Get(quest ? "HelpQuestContextLocate" : "HelpStarterTargetLocate"),
+            CanNavigateStarterGuide(sample), NavigateStarterGuide, Target: _firstProjectScope);
     }
 
     /// <summary>Explicit UUID navigation only. Leave object values, project files and undo history unmodified.</summary>
-    private void NavigateQuestGuide()
+    private void NavigateStarterGuide()
     {
-        var sample = QuestGuideSample();
-        if (!CanNavigateQuestGuide(sample)) return;
+        var sample = StarterGuideTarget();
+        if (!CanNavigateStarterGuide(sample)) return;
         RefreshHierarchy(sample!.Id);
         FocusSelection();
         Activate();
-        SetStatus(EditorLocalization.Get("HelpQuestContextLocated"));
+        SetStatus(EditorLocalization.Get(_firstProjectScope!.Route.IsQuest ? "HelpQuestContextLocated" : "HelpStarterTargetLocated"));
     }
 
     /// <summary>Keep one local guide open beside the launcher or scene while the user follows its steps.</summary>
@@ -287,7 +363,8 @@ public partial class MainWindow
             existing.Activate();
             return;
         }
-        var guide = EditorHelp.Create(topic ?? (QuestGuideSample() is not null ? "GettingStartedEdit" : "GettingStartedCreate"), QuestGuideContext);
+        var guide = EditorHelp.Create(topic ?? (StarterGuideMatchesScene() ? "GettingStartedEdit" : "GettingStartedCreate"),
+            StarterGuideContext, key => _firstProjectScope?.Route.Description(key));
         _firstProjectGuide = guide;
         guide.Closed += (_, _) => { if (ReferenceEquals(_firstProjectGuide, guide)) _firstProjectGuide = null; };
         guide.Show(this);

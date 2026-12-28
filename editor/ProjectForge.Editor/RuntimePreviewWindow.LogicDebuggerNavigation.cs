@@ -19,6 +19,10 @@ internal sealed partial class RuntimePreviewWindow
         Foreground = Brushes.White, IsVisible = false
     };
     private string? _logicDebuggerOverviewLabel;
+    private readonly Button _logicDebuggerExpand = new() { Name = "GraphDebuggerExpand", Margin = new Thickness(2), Padding = new Thickness(9, 3) };
+    private bool _logicDebuggerExpanded;
+    private const double DefaultLogicDebuggerHeight = 258;
+
 
     /// <summary>Keep the section selector and event history visible even when a long trace scrolls.</summary>
     private void BuildLogicDebuggerNavigation()
@@ -40,10 +44,31 @@ internal sealed partial class RuntimePreviewWindow
             _logicDebuggerTabs.Add(section, button);
             navigation.Children.Add(button);
         }
+        navigation.Children.Add(_logicDebuggerExpand);
+        _logicDebuggerExpand.Click += (_, _) =>
+        {
+            if (_gameMode || !_logicDebugPanel.IsVisible) return;
+            _logicDebuggerExpanded = !_logicDebuggerExpanded;
+            UpdateLogicDebuggerHeight();
+        };
+        SizeChanged += (_, _) => UpdateLogicDebuggerHeight();
         navigation.GotFocus += (_, _) => _runtimeService.SetPreviewFocus(false);
         navigation.LostFocus += (_, _) => _runtimeService.SetPreviewFocus(IsActive);
         _logicDebugPanel.Children.Add(navigation);
         RefreshLogicDebuggerNavigation();
+    }
+
+    /// <summary>Make a larger inspection area on demand without touching the event, world or debugger section.</summary>
+    private void UpdateLogicDebuggerHeight()
+    {
+        // Even a small window leaves room for the scene and ordinary preview controls.
+        double windowHeight = Bounds.Height > 0 ? Bounds.Height : 640;
+        double height = _logicDebuggerExpanded ? Math.Clamp(windowHeight * .55, 150, 520) :
+            Math.Clamp(windowHeight * .45, 120, DefaultLogicDebuggerHeight);
+        _logicDebugPanel.MaxHeight = height;
+        _logicDebugPanel.Height = _logicDebuggerExpanded ? height : double.NaN;
+        _logicDebuggerExpand.Content = EditorLocalization.Get(_logicDebuggerExpanded ? "GraphDebuggerCompact" : "GraphDebuggerExpand");
+        ToolTip.SetTip(_logicDebuggerExpand, EditorLocalization.Get("GraphDebuggerExpandHelp"));
     }
 
     /// <summary>Keep all existing monitors attached to the same runtime and avoid resetting filters or recorders.</summary>
@@ -86,6 +111,7 @@ internal sealed partial class RuntimePreviewWindow
             Avalonia.Automation.AutomationProperties.SetName(tab, caption);
         }
         _logicNodeValueHelp.Text = EditorLocalization.Get("GraphNodeValueNone");
+        UpdateLogicDebuggerHeight();
     }
 
     /// <summary>All debugger controls and their popups must consume navigation keys without directing game movement.</summary>

@@ -7059,6 +7059,22 @@ public partial class MainWindow
         ResetHistory(); RefreshHierarchy(actor.Id);
         AnimationClipList.SelectedIndex = 1;
         AnimationFrameList.SelectedIndex = 0;
+        // Clip switches and frame selection must update the limits and buttons from the
+        // current validated library, not from the previous clip or previous frame.
+        var inspectedActor = _currentScene!.Entities.Single();
+        if (AnimationCapacity(inspectedActor) != SceneSpriteAnimation.MaxFrames - 3 ||
+            !RemoveAnimationFrame.IsEnabled || MoveAnimationFrameUp.IsEnabled || !MoveAnimationFrameDown.IsEnabled)
+            throw new Exception("Motion clip frame capacity/buttons");
+        AnimationFrameList.SelectedIndex = 2;
+        if (!MoveAnimationFrameUp.IsEnabled || MoveAnimationFrameDown.IsEnabled)
+            throw new Exception("Last animation frame buttons");
+        AnimationClipList.SelectedIndex = 0;
+        AnimationFrameList.SelectedIndex = 0;
+        if (AnimationCapacity(inspectedActor) != SceneSpriteAnimation.MaxFrames - 1 ||
+            !RemoveAnimationFrame.IsEnabled || MoveAnimationFrameUp.IsEnabled || MoveAnimationFrameDown.IsEnabled)
+            throw new Exception("Idle clip frame capacity/buttons");
+        AnimationClipList.SelectedIndex = 1;
+        AnimationFrameList.SelectedIndex = 0;
         var baseline = _currentScene;
         byte[] sourceBefore = File.ReadAllBytes(scene.SceneFilePath);
         byte[] atlasBefore = File.ReadAllBytes(Path.Combine(directory, atlas));
@@ -10183,6 +10199,122 @@ public partial class MainWindow
             if (_currentScene?.Name == "Unsaved authoring edit") _currentScene = originalDraft;
             StopRuntime();
         }
+    }
+
+    /// <summary>Open exact authoring nodes directly from observed values or the breakpoint catalog, never from an approximate label.</summary>
+    private async Task VerifyRuntimeValueAndBreakpointSourceAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Runtime observation source");
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        var draft = SceneGraphDraft.Create("Observed values", []);
+        var counter = draft.AddVariable("Counter", 0);
+        var end = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.End).Id;
+        var timer = draft.AddNode(GraphNodeTypes.Timer, 0, 250);
+        draft.SetProperties(timer, "", null, 1, repeat: true);
+        var add = draft.AddNode(GraphNodeTypes.AddInt, 320, 250);
+        draft.SetProperties(add, "", counter, 1);
+        draft.Connect(timer, "out", add); draft.Connect(add, "out", end);
+        var key = draft.AddNode(GraphNodeTypes.KeyDown, 0, 550);
+        draft.SetProperties(key, "A", null, 0); draft.Connect(key, "out", end);
+        var graph = await ProjectService.SaveSceneGraphAsync(project, scene, draft.Document, null);
+        await ShowProjectAsync(project);
+        T Find<T>(RuntimePreviewWindow view, string name) where T : Control =>
+            view.GetVisualDescendants().OfType<T>().Single(x => x.Name == name);
+        void ClickSection(RuntimePreviewWindow view, string section) =>
+            Find<Avalonia.Controls.Primitives.ToggleButton>(view, "GraphDebuggerTab" + section).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        RuntimePreviewWindow Start()
+        {
+            StartCurrentPreview(null);
+            var view = _runtimePreview ?? throw new Exception("No preview for source selection");
+            OnPauseRuntimeClick(null, new RoutedEventArgs());
+            view.Render(_runtimeService!.CaptureSnapshot());
+            view.GetVisualDescendants().OfType<Button>().Single(b => b.Content?.ToString() == EditorLocalization.Get("GraphDebugShow"))
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            return view;
+        }
+        async Task Until(Func<bool> ready, string fail)
+        {
+            for (int i = 0; i < 150 && !ready(); i++) await Task.Delay(20);
+            if (!ready()) throw new Exception(fail);
+        }
+        Button ChooseValue(RuntimePreviewWindow view)
+        {
+            ClickSection(view, "Values");
+            Find<CheckBox>(view, "GraphHistoryRecord").IsChecked = true;
+            Find<CheckBox>(view, "GraphNodeValueRecord").IsChecked = true;
+            _runtimeService!.Step(); view.Render(_runtimeService.CaptureSnapshot());
+            var button = Find<Button>(view, "GraphValueSourceOpen");
+            var picker = Find<ComboBox>(view, "GraphNodeValuePicker");
+            picker.SelectedIndex = 0;
+            if (button.IsEnabled) throw new Exception("All values must not guess an authoring node");
+            picker.SelectedItem = picker.Items.Cast<object>().Single(item => item.ToString()?.Contains(add.ToString("D")) == true);
+            if (!button.IsEnabled || !button.IsEffectivelyVisible) throw new Exception("Observed UUID action not available");
+            return button;
+        }
+        async Task Opened(RuntimePreviewWindow view, Guid target)
+        {
+            await Until(() => OwnedWindows.OfType<GraphEditorWindow>().Any(w => w.IsVisible), "Graph source selection did not open authoring");
+            var editor = OwnedWindows.OfType<GraphEditorWindow>().Single(w => w.IsVisible);
+            try
+            {
+                if (_runtimeService is not null || view.IsVisible || editor.GraphCloseStateForSmoke().Selected != target ||
+                    editor.GraphCloseStateForSmoke().Scene != scene.SceneId || editor.GraphCloseStateForSmoke().Draft.CanUndo)
+                    throw new Exception("Debugger selected wrong node or altered graph");
+            }
+            finally { editor.Close(); }
+            await Until(() => !_confirming, "Graph window did not finish closing");
+        }
+        try
+        {
+            var stale = Start(); await Task.Delay(100);
+            var action = ChooseValue(stale);
+            draft.SetProperties(add, "", counter, 2);
+            var changed = await ProjectService.SaveSceneGraphAsync(project, scene, draft.Document, graph.Digest);
+            action.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(() => Find<TextBlock>(stale, "GraphValueSourceStatus").IsVisible, "Stale value source not refused");
+            if (_runtimePreview != stale || _runtimeService is null || !stale.IsVisible) throw new Exception("Stale value source stopped F5");
+            StopRuntime();
+            var valid = Start(); await Task.Delay(100);
+            var openValue = ChooseValue(valid);
+            var history = Find<ComboBox>(valid, "GraphHistoryEvent");
+            history.SelectedIndex = 1;
+            _runtimeService!.Step(); valid.Render(_runtimeService.CaptureSnapshot());
+            if (!openValue.IsEnabled) throw new Exception("Historical UUID selection lost");
+            var pane = Find<Grid>(valid, "GraphDebuggerPane");
+            var expand = Find<Button>(valid, "GraphDebuggerExpand");
+            var retained = history.SelectedItem;
+            var observed = Find<ComboBox>(valid, "GraphNodeValuePicker").SelectedItem?.ToString();
+            double originalMax = pane.MaxHeight;
+            expand.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(120); valid.UpdateLayout();
+            if (pane.MaxHeight <= originalMax || pane.Height != pane.MaxHeight || history.SelectedItem != retained ||
+                Find<ComboBox>(valid, "GraphNodeValuePicker").SelectedItem?.ToString() != observed || !openValue.IsEnabled)
+                throw new Exception("Expanded debugger lost the selected event or observation");
+            CaptureTestWindow(valid, "graph-runtime-value-source-expanded");
+            expand.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (pane.MaxHeight != originalMax || !double.IsNaN(pane.Height) || history.SelectedItem != retained || !openValue.IsEnabled)
+                throw new Exception("Compact debugger lost observation or original sizing");
+            expand.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100); valid.UpdateLayout();
+            openValue.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Opened(valid, add);
+            var unexecuted = Start(); await Task.Delay(100);
+            ClickSection(unexecuted, "Breakpoints");
+            var points = Find<ComboBox>(unexecuted, "GraphBreakpointNode");
+            var openPoint = Find<Button>(unexecuted, "GraphBreakpointSourceOpen");
+            points.SelectedIndex = 0;
+            if (openPoint.IsEnabled) throw new Exception("No selected compiled node");
+            points.SelectedItem = points.Items.Cast<object>().Single(item => item.ToString()?.Contains(key.ToString("D")) == true);
+            if (!openPoint.IsEnabled || !openPoint.IsEffectivelyVisible || _runtimeService!.LogicBreakpointCount != 0 ||
+                _runtimeService.InspectLogic()?.Trace.Any(n => n.Id == key) == true)
+                throw new Exception("Unexecuted compiled UUID unavailable or breakpoint armed automatically");
+            CaptureTestWindow(unexecuted, "graph-runtime-breakpoint-source");
+            openPoint.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Opened(unexecuted, key);
+            if ((await ProjectService.ReadSceneGraphSourceAsync(project, scene))?.Digest != changed.Digest || HasChanges)
+                throw new Exception("Debugger source navigation saved or modified data");
+        }
+        finally { StopRuntime(); }
     }
 
     /// <summary>Exercise bounded event recording through the actual F5 controls and native fixed ticks.</summary>
@@ -15313,6 +15445,7 @@ public partial class MainWindow
         await TraceSmokeStageAsync(nameof(VerifyGraphEventHistoryAsync), () => VerifyGraphEventHistoryAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyRuntimeGraphSourceAsync), () => VerifyRuntimeGraphSourceAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyRuntimeCrossSceneGraphSourceAsync), () => VerifyRuntimeCrossSceneGraphSourceAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyRuntimeValueAndBreakpointSourceAsync), () => VerifyRuntimeValueAndBreakpointSourceAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyGraphBreakpointAsync), () => VerifyGraphBreakpointAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyAdventureAsync), () => VerifyAdventureAsync());
         await TraceSmokeStageAsync(nameof(VerifyAdventureCampaignAsync), () => VerifyAdventureCampaignAsync(root));
@@ -15355,6 +15488,7 @@ public partial class MainWindow
         await TraceSmokeStageAsync(nameof(VerifyCollectibleRecipeAsync), () => VerifyCollectibleRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyObjectiveGateRecipeAsync), () => VerifyObjectiveGateRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyCompositeGateRecipeAsync), () => VerifyCompositeGateRecipeAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyExistingCompositeGateEditAsync), () => VerifyExistingCompositeGateEditAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyConsumableRecipeAsync), () => VerifyConsumableRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyMissionHudRecipeAsync), () => VerifyMissionHudRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyStateIndicatorRecipeAsync), () => VerifyStateIndicatorRecipeAsync(root));
@@ -15362,6 +15496,7 @@ public partial class MainWindow
         await TraceSmokeStageAsync(nameof(VerifyRepeatableExchangeRecipeAsync), () => VerifyRepeatableExchangeRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifySharedSwitchRecipeAsync), () => VerifySharedSwitchRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyProgressZoneRecipeAsync), () => VerifyProgressZoneRecipeAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyExistingProgressZoneEditAsync), () => VerifyExistingProgressZoneEditAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyTimedActivationRecipeAsync), () => VerifyTimedActivationRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyExistingTimedActivationEditAsync), () => VerifyExistingTimedActivationEditAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyStagedConversationRecipeAsync), () => VerifyStagedConversationRecipeAsync(root));
@@ -17384,6 +17519,35 @@ public partial class MainWindow
         if (!Order().SequenceEqual(new[] { locked.Id, parentB.Id, parentA.Id, child.Id, grandchild.Id }) ||
             !ReferenceEquals(before, _currentScene) || UndoMenu.IsEnabled || _selectedEntityId != child.Id)
             throw new Exception("Tree mode order/selection/history");
+        // A camera-only pan may update the noninteractive grid in place, but must
+        // produce the same ordered geometry/axis colors as a full rebuild.
+        var previousGridOffset = _cameraOffset;
+        var previousGridStep = _gridStep;
+        var previousGridVisible = _showGrid;
+        _gridStep = 16;
+        _showGrid = true;
+        _cameraOffset = new Point(0, 0);
+        RenderSceneGrid();
+        var originalGridLines = SceneGridCanvas.Children.ToArray();
+        _cameraOffset = new Point(7.25, -5.5);
+        RenderSceneGrid();
+        if (originalGridLines.Length == 0 || !ReferenceEquals(originalGridLines[0], SceneGridCanvas.Children[0]))
+            throw new Exception("Grid pan rebuilt unchanged line ownership");
+        (Point Start, Point End, double Thickness, Avalonia.Media.Color? Stroke)[] GridGeometry() =>
+            SceneGridCanvas.Children.Cast<Avalonia.Controls.Shapes.Line>()
+                .Select(l => (l.StartPoint, l.EndPoint, l.StrokeThickness, (l.Stroke as Avalonia.Media.ISolidColorBrush)?.Color)).ToArray();
+        var pannedGrid = GridGeometry();
+        _renderedSceneGrid = null;
+        RenderSceneGrid();
+        if (!pannedGrid.SequenceEqual(GridGeometry()))
+            throw new Exception("Grid pan differed from rebuilt geometry");
+        _showGrid = false;
+        RenderSceneGrid();
+        if (SceneGridCanvas.Children.Count != 0) throw new Exception("Hidden grid retained lines");
+        _showGrid = previousGridVisible;
+        _gridStep = previousGridStep;
+        _cameraOffset = previousGridOffset;
+        RenderSceneGrid();
         // Fast CI coverage for the large-tree cache without rendering or assigning a large ListBox.
         // The separate Headless benchmark exercises full refresh/selection and pixels.
         var cacheFixture = new[] { parentA, parentB }.Concat(Enumerable.Range(0, 128)

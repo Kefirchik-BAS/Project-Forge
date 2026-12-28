@@ -251,6 +251,8 @@ public partial class MainWindow : Window
             } : null;
             if (_currentProject is null && ProjectTemplateChoice.SelectedIndex > 0 && !lab3D && !physicsLab3D && !rayLab3D && !sphereLab3D && !contactLab3D && !persistentContactLab3D && !collisionFilterLab3D && !sensorLab3D && !characterLab3D && !graphDecor3D && template is null)
                 throw new IOException(EditorLocalization.Get("TemplateUnavailable"));
+            // Capture the exact launcher option used for this creation, before the optional dialogue draft.
+            string? starterId = _currentProject is null ? (ProjectTemplateChoice.SelectedItem as ComboBoxItem)?.Name : null;
             DialogueLabCopy? dialogueCopy = null;
             if (dialogueLab)
             {
@@ -279,7 +281,7 @@ public partial class MainWindow : Window
                 ? _projectService.Create3DLabAsync(parent.Path.LocalPath, projectName)
                 : template is null
                 ? _projectService.CreateAsync(parent.Path.LocalPath, projectName)
-                : _projectService.CreateFromTemplateAsync(parent.Path.LocalPath, projectName, template, cameraExample, decorExample, contactExample, rayExample, areaExample, jointExample, motionExample, graphDecorExample, tileMapExample, particleExample, gardenExample, nightGardenExample, animationLab, routeLab, dialogueLab, dialogueCopy, interactionLab, sessionLab, questLab, userCSharpLab, vaultEscape, recoveryStation, timedRelay, expeditionPass), questLab);
+                : _projectService.CreateFromTemplateAsync(parent.Path.LocalPath, projectName, template, cameraExample, decorExample, contactExample, rayExample, areaExample, jointExample, motionExample, graphDecorExample, tileMapExample, particleExample, gardenExample, nightGardenExample, animationLab, routeLab, dialogueLab, dialogueCopy, interactionLab, sessionLab, questLab, userCSharpLab, vaultEscape, recoveryStation, timedRelay, expeditionPass), starterId, dialogueCopy);
             if (project is null) return;
             _recentProjects.Add(project.Name, project.ProjectFilePath, project.ProjectId);
             RefreshRecentProjects();
@@ -355,7 +357,7 @@ public partial class MainWindow : Window
         ClearSpriteCache();
         ClearObjectClipboard();
         _currentProject = null;
-        ClearQuestGuide();
+        ClearStarterGuide();
         ClearPinnedInspector();
         ResetHistory();
         _savedScene = null;
@@ -652,6 +654,7 @@ public partial class MainWindow : Window
                 Log("Resumed native ECS runtime.");
             }
             _runtimePreview?.SetPlaybackState(_runtimePaused);
+            RefreshFirstProjectGuideContext();
         }
         catch (Exception exception)
         {
@@ -801,6 +804,7 @@ public partial class MainWindow : Window
         SetProjectStartSceneButton.IsEnabled = _currentProject is not null;
         RenameSceneButton.IsEnabled = _currentProject is not null;
         SceneArchiveButton.IsEnabled = _currentProject is not null;
+        RefreshFirstProjectGuideContext();
     }
 
     /// <summary>
@@ -1225,7 +1229,7 @@ public partial class MainWindow : Window
         if (opened.ProjectId != project.ProjectId) throw new ForgeWriteConflictException("SaveConflictProject");
         project = opened;
         var scene = await _projectService.LoadMainSceneAsync(project);
-        ClearQuestGuide();
+        ClearStarterGuide();
         ResetResourceViews();
         StopRuntime();
         SceneCanvas.Children.Clear();
@@ -1299,7 +1303,7 @@ public partial class MainWindow : Window
         finally { _refreshingHierarchy = false; }
 
         ApplySelectedEntities(selected);
-        _firstProjectGuide?.RefreshContext?.Invoke();
+        RefreshFirstProjectGuideContext();
         _resourceDock?.UpdateScene(_currentScene);
         _floatingResourceBrowser?.Browser.UpdateScene(_currentScene);
         if (_currentScene is not null)
@@ -1814,8 +1818,14 @@ public partial class MainWindow : Window
         var height = SceneGridCanvas.Bounds.Height;
         var presentation = new SceneGridPresentation(width, height, _showGrid, _gridStep, _cameraZoom, _cameraOffset);
         if (_renderedSceneGrid == presentation) return;
-        _renderedSceneGrid = null; // publish a cache key only after rebuilding the actual canvas successfully
-        SceneGridCanvas.Children.Clear();
+        // A pan changes only endpoints and occasionally axis style/count. Keep the existing,
+        // exclusively grid-owned lines attached; size, zoom, spacing and visibility changes
+        // still rebuild through the normal path.
+        var reuse = _renderedSceneGrid is { } previous &&
+            (previous with { Offset = presentation.Offset }) == presentation;
+        _renderedSceneGrid = null; // publish a cache key only after updating the actual canvas successfully
+        if (!reuse || width <= 0 || height <= 0 || !_showGrid)
+            SceneGridCanvas.Children.Clear();
         if (width <= 0 || height <= 0 || !_showGrid)
         {
             _renderedSceneGrid = presentation;
@@ -1827,34 +1837,37 @@ public partial class MainWindow : Window
         var originY = height / 2 + _cameraOffset.Y;
         var firstX = originX - Math.Ceiling(originX / spacing) * spacing;
         var firstY = originY - Math.Ceiling(originY / spacing) * spacing;
-        var minorStroke = new SolidColorBrush(Color.Parse("#303543"));
-        var axisStroke = new SolidColorBrush(Color.Parse("#586172"));
+        int lineIndex = 0;
 
         for (var x = firstX; x <= width; x += spacing)
         {
             if (x < 0) continue;
-            var isAxis = Math.Abs(x - originX) < 0.5;
-            SceneGridCanvas.Children.Add(new Avalonia.Controls.Shapes.Line
-            {
-                StartPoint = new Point(x, 0),
-                EndPoint = new Point(x, height),
-                Stroke = isAxis ? axisStroke : minorStroke,
-                StrokeThickness = isAxis ? 1.5 : 1
-            });
+            PutGridLine(lineIndex++, new Point(x, 0), new Point(x, height), Math.Abs(x - originX) < 0.5);
         }
         for (var y = firstY; y <= height; y += spacing)
         {
             if (y < 0) continue;
-            var isAxis = Math.Abs(y - originY) < 0.5;
-            SceneGridCanvas.Children.Add(new Avalonia.Controls.Shapes.Line
-            {
-                StartPoint = new Point(0, y),
-                EndPoint = new Point(width, y),
-                Stroke = isAxis ? axisStroke : minorStroke,
-                StrokeThickness = isAxis ? 1.5 : 1
-            });
+            PutGridLine(lineIndex++, new Point(0, y), new Point(width, y), Math.Abs(y - originY) < 0.5);
         }
+        while (SceneGridCanvas.Children.Count > lineIndex)
+            SceneGridCanvas.Children.RemoveAt(SceneGridCanvas.Children.Count - 1);
         _renderedSceneGrid = presentation;
+    }
+
+    private static readonly IBrush GridMinorStroke = new ImmutableSolidColorBrush(0xff303543);
+    private static readonly IBrush GridAxisStroke = new ImmutableSolidColorBrush(0xff586172);
+
+    /// <summary>Update a grid-owned line in painter order or append a new line when it is needed.</summary>
+    private void PutGridLine(int index, Point start, Point end, bool axis)
+    {
+        var line = index < SceneGridCanvas.Children.Count
+            ? (Avalonia.Controls.Shapes.Line)SceneGridCanvas.Children[index]
+            : new Avalonia.Controls.Shapes.Line();
+        line.StartPoint = start;
+        line.EndPoint = end;
+        line.Stroke = axis ? GridAxisStroke : GridMinorStroke;
+        line.StrokeThickness = axis ? 1.5 : 1;
+        if (index == SceneGridCanvas.Children.Count) SceneGridCanvas.Children.Add(line);
     }
 
     /// <summary>
