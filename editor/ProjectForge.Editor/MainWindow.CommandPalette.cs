@@ -37,6 +37,7 @@ public partial class MainWindow
         yield return Tool("DependencyTitle", "зависимости ссылки ресурсы поиск dependencies references usage", OnDependencySearchClick);
         yield return Bound("MaterialsTitle", keys.Materials, "материалы materials", OnMaterialsClick);
         if (SaveBranchPrefabButton.IsEnabled) yield return Tool("SaveBranchPrefab", "сохранить ветвь шаблон префаб branch prefab save", OnSaveBranchPrefabClick);
+        if (_layoutOpen) yield return Tool("SceneObjectFindMenu", "найти объект сцены поиск переход find scene object navigate", OnSceneObjectFinderClick);
         if (HierarchyCollapseAllButton.IsEnabled && HierarchyCollapseActions.IsVisible) yield return Tool("HierarchyCollapseAll", "дерево свернуть ветви collapse hierarchy", OnHierarchyCollapseAllClick);
         if (HierarchyExpandAllButton.IsEnabled && HierarchyCollapseActions.IsVisible) yield return Tool("HierarchyExpandAll", "дерево раскрыть ветви expand hierarchy", OnHierarchyExpandAllClick);
         if (HierarchySelectParentButton.IsEnabled) yield return Tool("HierarchySelectParent", "выделить родитель уровень вверх select parent ascend", OnHierarchySelectParentClick);

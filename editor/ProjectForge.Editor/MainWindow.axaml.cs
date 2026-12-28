@@ -1809,7 +1809,7 @@ public partial class MainWindow : Window
             e.Handled = true;
             return;
         }
-        if (HandleWorkspaceShortcut(e))
+        if (HandleSceneObjectFinderShortcut(e) || HandleWorkspaceShortcut(e))
         {
             e.Handled = true;
             return;

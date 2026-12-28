@@ -75,9 +75,13 @@ internal readonly record struct SceneSpritePresentation(int OpacityPercent, int 
     }
 
     /// <summary>Stable back-to-front order, shared by drawing, hit testing and the viewport eyedropper.</summary>
-    internal static IEnumerable<ForgeSceneEntity> DrawOrder(IEnumerable<ForgeSceneEntity> entities, bool depth = false) =>
-        entities.OrderBy(entity => Read(entity)?.RenderLayer ?? 0)
-            .ThenBy(entity => depth ? (Read(entity) ?? Default).Depth(ForgeSceneTransform2D.Read(entity)) : 0);
+    internal static IEnumerable<ForgeSceneEntity> DrawOrder(IEnumerable<ForgeSceneEntity> entities, bool depth = false)
+    {
+        var layered = entities.OrderBy(entity => Read(entity)?.RenderLayer ?? 0);
+        // OrderBy is already stable: an all-zero secondary key in manual mode only
+        // allocates another sort key array and compares equal values.
+        return depth ? layered.ThenBy(entity => (Read(entity) ?? Default).Depth(ForgeSceneTransform2D.Read(entity))) : layered;
+    }
 
     /// <summary>Sort by the authored baseline in world coordinates, not by camera/parallax position.</summary>
     internal double Depth(ForgeTransform2D transform) => transform.PositionY + SortOffsetY;

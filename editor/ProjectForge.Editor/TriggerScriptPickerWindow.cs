@@ -16,7 +16,7 @@ internal sealed record InteractionScriptSettings(string Key, int Amount, string 
         Amount is >= 1 and <= 100 && Prefix is not null && Prefix.Length <= 160 && !string.IsNullOrWhiteSpace(Prefix);
 }
 
-internal sealed record TriggerScriptSelection(int Recipe, InteractionScriptSettings? Interaction, CollectibleScriptSettings? Collectible = null, ObjectiveGateSettings? Objective = null, QuestTurnInSettings? Quest = null, LockedPortalSettings? LockedPortal = null, SharedSwitchSettings? SharedSwitch = null, CompositeGateSettings? CompositeGate = null);
+internal sealed record TriggerScriptSelection(int Recipe, InteractionScriptSettings? Interaction, CollectibleScriptSettings? Collectible = null, ObjectiveGateSettings? Objective = null, QuestTurnInSettings? Quest = null, LockedPortalSettings? LockedPortal = null, SharedSwitchSettings? SharedSwitch = null, CompositeGateSettings? CompositeGate = null, ProgressZoneSettings? ProgressZone = null);
 
 /// <summary>Configure a new visual script in an isolated draft. Closing never edits or saves a scene graph.</summary>
 internal sealed class TriggerScriptPickerWindow : Window
@@ -36,7 +36,7 @@ internal sealed class TriggerScriptPickerWindow : Window
             Name = "TriggerScriptRecipe", HorizontalAlignment = HorizontalAlignment.Stretch,
             ItemsSource = new[] { EditorLocalization.Get("ScriptCustom"), EditorLocalization.Get("ScriptLoot"),
                 EditorLocalization.Get("ScriptLevel"), EditorLocalization.Get("ScriptInteraction"),
-                EditorLocalization.Get("ScriptCollectible"), EditorLocalization.Get("ScriptObjective"), EditorLocalization.Get("ScriptQuest"), EditorLocalization.Get("ScriptLockedPortal"), EditorLocalization.Get("ScriptExchange"), EditorLocalization.Get("ScriptSharedSwitch"), EditorLocalization.Get("ScriptCompositeGate") }, SelectedIndex = 0
+                EditorLocalization.Get("ScriptCollectible"), EditorLocalization.Get("ScriptObjective"), EditorLocalization.Get("ScriptQuest"), EditorLocalization.Get("ScriptLockedPortal"), EditorLocalization.Get("ScriptExchange"), EditorLocalization.Get("ScriptSharedSwitch"), EditorLocalization.Get("ScriptCompositeGate"), EditorLocalization.Get("ScriptProgressZone") }, SelectedIndex = 0
         };
         body.Children.Add(recipes);
         var options = new StackPanel { Spacing = 6, IsVisible = false };
@@ -172,6 +172,21 @@ internal sealed class TriggerScriptPickerWindow : Window
             Label("GraphConsumableKey"),switchKey,Label("GraphConsumableButton"),switchButton,Label("ScriptSwitchOnText"),switchOn,
             Label("ScriptSwitchOffText"),switchOff,switchPreview,Label("ScriptSwitchHelp")}};
         body.Children.Add(switchPanel);
+        var defaultsProgress=ProgressZoneSettings.Default;
+        var progressKey=new TextBox{Name="TriggerProgressKey",Text=defaultsProgress.CounterKey,MaxLength=GraphSessionState.MaxKeyLength};
+        var progressSuggestions=new ComboBox{Name="TriggerProgressSuggestions",HorizontalAlignment=HorizontalAlignment.Stretch,PlaceholderText=EditorLocalization.Get("ScriptCollectibleSuggestions"),
+            ItemsSource=(counterKeys??[]).Where(CollectibleScriptSettings.IsCounterKey).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray()};
+        progressSuggestions.IsVisible=progressSuggestions.Items.Count!=0;
+        var progressTarget=new TextBox{Name="TriggerProgressTarget",Text=defaultsProgress.Target.ToString(CultureInfo.InvariantCulture),MaxLength=7};
+        var progressGain=new TextBox{Name="TriggerProgressGain",Text=defaultsProgress.Gain.ToString(CultureInfo.InvariantCulture),MaxLength=7};
+        var progressInterval=new TextBox{Name="TriggerProgressInterval",Text=defaultsProgress.IntervalTicks.ToString(CultureInfo.InvariantCulture),MaxLength=4};
+        var progressEnter=new TextBox{Name="TriggerProgressEnter",Text=defaultsProgress.EnterText,MaxLength=160};
+        var progressComplete=new TextBox{Name="TriggerProgressComplete",Text=defaultsProgress.CompleteText,MaxLength=160};
+        var progressPreview=new TextBlock{Name="TriggerProgressPreview",TextWrapping=TextWrapping.Wrap,Opacity=.8};
+        var progressPanel=new StackPanel{Spacing=6,IsVisible=false,Children={Label("ScriptCollectibleCounter"),progressKey,progressSuggestions,
+            Label("ScriptProgressTarget"),progressTarget,Label("ScriptProgressGain"),progressGain,Label("ScriptProgressInterval"),progressInterval,
+            Label("ScriptProgressEnter"),progressEnter,Label("ScriptProgressComplete"),progressComplete,progressPreview,Label("ScriptProgressHelp")}};
+        body.Children.Add(progressPanel);
         static TextBlock Label(string resource)=>new(){Text=EditorLocalization.Get(resource),TextWrapping=TextWrapping.Wrap};
 
         var status = new TextBlock { Name = "TriggerScriptStatus", Foreground = Brushes.Gold, TextWrapping = TextWrapping.Wrap };
@@ -184,7 +199,15 @@ internal sealed class TriggerScriptPickerWindow : Window
         TriggerScriptSelection? Read()
         {
             int recipe = recipes.SelectedIndex;
-            if (recipe is < 0 or > 10) return null;
+            if (recipe is < 0 or > 11) return null;
+            if(recipe==11)
+            {
+                if(!canQuest||!int.TryParse(progressTarget.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out int cap)||
+                    !int.TryParse(progressGain.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out int gain)||
+                    !int.TryParse(progressInterval.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out int ticks))return null;
+                var progress=new ProgressZoneSettings(progressKey.Text??"",cap,gain,ticks,progressEnter.Text??"",progressComplete.Text??"");
+                return progress.IsValid?new(recipe,null,ProgressZone:progress):null;
+            }
             if(recipe==9)
             {
                 var toggle=new SharedSwitchSettings(switchState.Text??"",switchOn.Text??"",switchOff.Text??"",
@@ -250,6 +273,7 @@ internal sealed class TriggerScriptPickerWindow : Window
             secondPanel.IsVisible=composite;
             objectiveHelp.Text=EditorLocalization.Get(composite?(conditionMode.SelectedIndex==1?"ScriptCompositeAnyHelp":"ScriptCompositeHelp"):"ScriptObjectiveHelp");
             switchPanel.IsVisible=recipes.SelectedIndex==9;
+            progressPanel.IsVisible=recipes.SelectedIndex==11;
             bool portal=recipes.SelectedIndex==7;
             bool exchange=recipes.SelectedIndex==8;
             quest.IsVisible=recipes.SelectedIndex is 6 or 7 or 8;
@@ -293,6 +317,8 @@ internal sealed class TriggerScriptPickerWindow : Window
             switchPreview.Text=result?.SharedSwitch is { } toggle?EditorLocalization.Format("ScriptSwitchPreview",
                 string.Join(" / ",new[]{toggle.Key,toggle.Button.HasValue?(switchButton.SelectedItem as QuestButtonChoice)?.Label:null}.OfType<string>()),
                 toggle.StateKey,toggle.OnText,toggle.OffText):"";
+            progressPreview.Text=result?.ProgressZone is { } progress?EditorLocalization.Format("ScriptProgressPreview",progress.CounterKey,progress.Gain,progress.Target,
+                progress.IntervalTicks,(progress.IntervalTicks/60d).ToString("0.##",CultureInfo.CurrentCulture),progress.EnterText,progress.CompleteText):"";
             status.Text = apply.IsEnabled ? "" : EditorLocalization.Get(recipes.SelectedIndex switch
             {
                 4 => canCollect ? "ScriptCollectibleInvalid" : "ScriptCollectibleIneligible",
@@ -300,6 +326,7 @@ internal sealed class TriggerScriptPickerWindow : Window
                     ? "ScriptObjectiveChooseScene" : "ScriptObjectiveInvalid",
                 6 => !canQuest ? "ScriptQuestUnavailable" : questOutcome.SelectedIndex==2&&questDestination.SelectedItem is null
                     ? "ScriptObjectiveChooseScene" : "ScriptQuestInvalid",
+                11 => !canQuest?"ScriptQuestUnavailable":"ScriptProgressInvalid",
                 10 => !canObjective?"ScriptObjectiveIneligible":outcome.SelectedIndex==1&&destination.SelectedItem is null?"ScriptObjectiveChooseScene":"ScriptCompositeInvalid",
                 9 => !canQuest?"ScriptQuestUnavailable":"ScriptSwitchInvalid",
                 8 => !canQuest?"ScriptQuestUnavailable":"ScriptExchangeInvalid",
@@ -318,13 +345,16 @@ internal sealed class TriggerScriptPickerWindow : Window
         outcome.SelectionChanged += (_, _) => Validate(); destination.SelectionChanged += (_, _) => Validate();
         questSuggestions.SelectionChanged+=(_,_)=>{if(questSuggestions.SelectedItem is string value)questCounter.Text=value;};
         questCounter.TextChanged+=(_,_)=>Validate();requiredAmount.TextChanged+=(_,_)=>Validate();completion.TextChanged+=(_,_)=>Validate();successText.TextChanged+=(_,_)=>Validate();
+        progressSuggestions.SelectionChanged+=(_,_)=>{if(progressSuggestions.SelectedItem is string value)progressKey.Text=value;};
+        progressKey.TextChanged+=(_,_)=>Validate();progressTarget.TextChanged+=(_,_)=>Validate();progressGain.TextChanged+=(_,_)=>Validate();
+        progressInterval.TextChanged+=(_,_)=>Validate();progressEnter.TextChanged+=(_,_)=>Validate();progressComplete.TextChanged+=(_,_)=>Validate();
         switchSuggestions.SelectionChanged+=(_,_)=>{if(switchSuggestions.SelectedItem is string value)switchState.Text=value;};
         switchState.TextChanged+=(_,_)=>Validate();switchOn.TextChanged+=(_,_)=>Validate();switchOff.TextChanged+=(_,_)=>Validate();
         switchKey.SelectionChanged+=(_,_)=>Validate();switchButton.SelectionChanged+=(_,_)=>Validate();
         exchangeSuccess.TextChanged+=(_,_)=>Validate();rewardKey.TextChanged+=(_,_)=>Validate();rewardAmount.TextChanged+=(_,_)=>Validate();
         portalBlock.TextChanged+=(_,_)=>Validate();questKey.SelectionChanged+=(_,_)=>Validate();questButton.SelectionChanged+=(_,_)=>Validate();
         questOutcome.SelectionChanged+=(_,_)=>Validate();questDestination.SelectionChanged+=(_,_)=>Validate();
-        recipes.SelectionChanged+=(_,_)=>{if((recipes.SelectedIndex is 6 or 7 or 8 or 9 or 10)&&Height<650)Height=650;};
+        recipes.SelectionChanged+=(_,_)=>{if((recipes.SelectedIndex is 6 or 7 or 8 or 9 or 10 or 11)&&Height<650)Height=650;};
         cancel.Click += (_, _) => Close();
         apply.Click += (_, _) => { if (Read() is { } result) Close(result); };
         Content = grid; Validate();

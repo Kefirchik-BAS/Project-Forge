@@ -137,7 +137,8 @@ internal sealed partial class GraphEditorWindow : Window
     }
     private readonly Button _undo, _redo, _delete, _duplicate, _disconnect, _save;
     private readonly Dictionary<Guid, Border> _cards = new();
-    private readonly List<Line> _lines = new();
+    private readonly List<GraphWire> _lines = new();
+    private bool _curvedWires = true;
     private Guid? _selected;
     private (Guid Id, string Port)? _armed;
     private double _originX, _originY;
@@ -186,7 +187,7 @@ internal sealed partial class GraphEditorWindow : Window
     }
 
     /// <summary>Builds a scrollable canvas and a separate property panel; no disk writes occur during editing.</summary>
-    internal GraphEditorWindow(ForgeProjectManifest project, ForgeSceneManifest scene, SceneGraphSource? source, ForgeSceneManifest[]? catalog = null, Guid? attachTrigger = null, int scriptRecipe = 0, Guid? initialNode = null, InteractionScriptSettings? interaction = null, bool allowSceneSwitch = true, GraphSession? session = null, CollectibleScriptSettings? collectible = null, ObjectiveGateSettings? objective = null, QuestTurnInSettings? quest = null, LockedPortalSettings? lockedPortal = null, SharedSwitchSettings? sharedSwitch = null, CompositeGateSettings? compositeGate = null)
+    internal GraphEditorWindow(ForgeProjectManifest project, ForgeSceneManifest scene, SceneGraphSource? source, ForgeSceneManifest[]? catalog = null, Guid? attachTrigger = null, int scriptRecipe = 0, Guid? initialNode = null, InteractionScriptSettings? interaction = null, bool allowSceneSwitch = true, GraphSession? session = null, CollectibleScriptSettings? collectible = null, ObjectiveGateSettings? objective = null, QuestTurnInSettings? quest = null, LockedPortalSettings? lockedPortal = null, SharedSwitchSettings? sharedSwitch = null, CompositeGateSettings? compositeGate = null, ProgressZoneSettings? progressZone = null)
     {
         _project = project; _scene = scene; _digest = source?.Digest;
         var triggers = ProjectService.GraphTriggers(scene);
@@ -474,6 +475,10 @@ internal sealed partial class GraphEditorWindow : Window
         advanced.Children.Add(zoomOut); advanced.Children.Add(_zoomText); advanced.Children.Add(zoomIn);
         advanced.Children.Add(zoomReset); advanced.Children.Add(zoomFit);
         advanced.Children.Add(CreateSnapToggle());
+        var curveToggle = new CheckBox { Name = "GraphCurvedWires", Content = T("GraphCurvedWires"), IsChecked = _curvedWires };
+        ToolTip.SetTip(curveToggle, T("GraphCurvedWiresHelp"));
+        curveToggle.IsCheckedChanged += (_, _) => { _curvedWires = curveToggle.IsChecked == true; DrawEdges(); };
+        advanced.Children.Add(curveToggle);
         var toolArea = new StackPanel { Spacing = 3 };
         if (session is not null)
             toolArea.Children.Add(BuildGraphTabs(session));
@@ -663,6 +668,8 @@ internal sealed partial class GraphEditorWindow : Window
                         objective ?? throw new InvalidOperationException(T("ScriptObjectiveInvalid"))),
                     6 or 8 => _draft.AttachQuestTurnIn(_scene,_scene.Entities.Single(e=>e.Id==trigger),
                         quest??throw new InvalidOperationException(T("ScriptQuestInvalid"))),
+                    11 => _draft.AttachProgressZone(_scene,_scene.Entities.Single(e=>e.Id==trigger),
+                        progressZone??throw new InvalidOperationException(T("ScriptProgressInvalid"))),
                     10 => _draft.AttachCompositeGate(_scene.Entities.Single(e=>e.Id==trigger),
                         compositeGate??throw new InvalidOperationException(T("ScriptCompositeInvalid"))),
                     9 => _draft.AttachSharedSwitch(_scene,_scene.Entities.Single(e=>e.Id==trigger),
@@ -1458,12 +1465,22 @@ internal sealed partial class GraphEditorWindow : Window
             var line = _lines[index];
             if (!ReferenceEquals(line.Tag, edge) || !ReferenceEquals(line.Parent, _canvas) ||
                 !ReferenceEquals(_canvas.Children[_lines.Count - 1 - index], line)) return false;
-            line.StartPoint = a; line.EndPoint = b;
+            UpdateWire(line, edge, a, b);
             index++;
         }
         // An appended/removed/reordered connection (even with the same count) or stale card layout
         // takes the original full redraw path. No new cache or reference to old graph revisions.
         return index == _lines.Count;
+    }
+
+    /// <summary>Route the retained wire along the current outward directions of both ports.</summary>
+    private void UpdateWire(GraphWire wire, GraphConnection edge, Point a, Point b)
+    {
+        var from = _cards[edge.FromNodeId]; var to = _cards[edge.ToNodeId];
+        var sa = new Point(a.X - Canvas.GetLeft(from), a.Y - Canvas.GetTop(from));
+        var ta = new Point(b.X - Canvas.GetLeft(to), b.Y - Canvas.GetTop(to));
+        wire.Update(a, b, GraphWire.Outward(sa, from.Width, from.Height),
+            GraphWire.Outward(ta, to.Width, to.Height), new Size(_canvas.Width, _canvas.Height), _curvedWires);
     }
 
     /// <summary>Redraws flow arrows behind cards and uses different colors for branch outputs.</summary>
@@ -1485,9 +1502,9 @@ internal sealed partial class GraphEditorWindow : Window
         foreach (var edge in _draft.Document.Connections)
         {
             if (!TryGetEdgePoints(edge, document, nodeIds, out var a, out var b)) continue;
-            var line = new Line { StartPoint = a, EndPoint = b, StrokeThickness = 2.5,
-                Stroke = edge.FromPortId == "false" ? Brushes.Salmon : Brushes.MediumAquamarine, IsHitTestVisible = false,
-                Tag = edge };
+            var line = new GraphWire(edge.FromPortId == "false" ? Brushes.Salmon : Brushes.MediumAquamarine)
+                { IsHitTestVisible = false, Tag = edge };
+            UpdateWire(line, edge, a, b);
             _canvas.Children.Insert(0, line); _lines.Add(line);
         }
         RefreshWireFocus();

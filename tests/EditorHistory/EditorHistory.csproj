@@ -45,6 +45,7 @@
     <Compile Remove="SceneBackgroundCopySmoke.cs" />
     <Compile Remove="SpriteSwapSmoke.cs" />
     <Compile Remove="GroupRenameSmoke.cs" />
+    <Compile Remove="SceneObjectFinderSmoke.cs" />
     <ProjectReference Include="../../engine/managed/ProjectForge.VisualLogic/ProjectForge.VisualLogic.csproj" />
     <ProjectReference Include="../../engine/managed/ProjectForge.GameUI/ProjectForge.GameUI.csproj" />
     <ProjectReference Include="../../engine/managed/ProjectForge.Audio/ProjectForge.Audio.csproj" />
