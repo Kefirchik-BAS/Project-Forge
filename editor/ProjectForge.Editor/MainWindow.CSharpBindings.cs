@@ -122,6 +122,7 @@ public partial class MainWindow
         if (_boundPreviewBusy || _runtimeService is not null) return;
         if (HasChanges) { SetStatus(EditorLocalization.Get("BoundSaveFirst")); return; }
         _boundPreviewBusy = true;
+        RefreshFirstProjectGuideContext();
         bool Current() => ReferenceEquals(project, _currentProject) && ReferenceEquals(scene, _currentScene) &&
             !HasChanges && !_switching && !_saving && !_confirming && _runtimeService is null;
         try
@@ -149,6 +150,6 @@ public partial class MainWindow
         }
         catch (Exception error) when (error is IOException or InvalidDataException or InvalidOperationException or UnauthorizedAccessException or ArgumentException)
         { SetStatus(error.Message); }
-        finally { _boundPreviewBusy = false; }
+        finally { _boundPreviewBusy = false; RefreshFirstProjectGuideContext(); }
     }
 }

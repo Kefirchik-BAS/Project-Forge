@@ -11,19 +11,24 @@ public partial class MainWindow
     private sealed record AnimationChoice(Guid Id, string Label) { public override string ToString() => Label; }
 
     /// <summary>Resolve the selected clip for the current entity only, otherwise use its authored default.</summary>
-    private NamedSpriteClip? SelectedAnimation(ForgeSceneEntity entity)
-    {
-        var library = SceneAnimationLibrary.Read(entity);
-        return library is null ? null : (entity.Id == _animationOwner ? library.Find(_animationClipId) : null) ?? library.Default;
-    }
+    private NamedSpriteClip? SelectedAnimation(ForgeSceneEntity entity) =>
+        ResolveSelectedAnimation(entity, SceneAnimationLibrary.Read(entity));
+
+    /// <summary>Resolve selection from the current operation's already validated library, without another JSON decode.</summary>
+    private NamedSpriteClip? ResolveSelectedAnimation(ForgeSceneEntity entity, SceneAnimationLibrary? library) =>
+        library is null ? null : (entity.Id == _animationOwner ? library.Find(_animationClipId) : null) ?? library.Default;
 
     /// <summary>Respect both per-clip and total library frame budgets before importing any image files.</summary>
     private int AnimationCapacity(ForgeSceneEntity entity)
     {
         var library = SceneAnimationLibrary.Read(entity);
-        return Math.Min(SceneSpriteAnimation.MaxFrames - (SelectedAnimation(entity)?.Clip.Frames.Length ?? 0),
-            SceneAnimationLibrary.MaxTotalFrames - (library?.Clips.Sum(item => item.Clip.Frames.Length) ?? 0));
+        return RemainingAnimationCapacity(library, ResolveSelectedAnimation(entity, library));
     }
+
+    /// <summary>Calculate both capacity limits from one validated local snapshot; no library is retained between edits.</summary>
+    private static int RemainingAnimationCapacity(SceneAnimationLibrary? library, NamedSpriteClip? selection) =>
+        Math.Min(SceneSpriteAnimation.MaxFrames - (selection?.Clip.Frames.Length ?? 0),
+            SceneAnimationLibrary.MaxTotalFrames - (library?.Clips.Sum(item => item.Clip.Frames.Length) ?? 0));
 
     /// <summary>Shows selected clip identity, authored frame order and playback settings.</summary>
     private void RefreshAnimationInspector(ForgeSceneEntity? entity, int selectedIndex = -1)
@@ -32,7 +37,7 @@ public partial class MainWindow
         try
         {
             var library = entity is null ? null : SceneAnimationLibrary.Read(entity);
-            var selection = entity is null ? null : SelectedAnimation(entity);
+            var selection = entity is null ? null : ResolveSelectedAnimation(entity, library);
             _animationOwner = entity?.Id;
             _animationClipId = selection?.Id;
             var choices = library?.Clips.Select(clip => new AnimationChoice(clip.Id,
@@ -220,10 +225,12 @@ public partial class MainWindow
     /// <summary>Enables frame operations only when the corresponding selection is valid.</summary>
     private void UpdateAnimationButtons()
     {
-        var entity = _currentScene?.Entities.FirstOrDefault(item => item.Id == _selectedEntityId);
         if (_refreshingAnimation) return;
-        var count = entity is null ? 0 : SelectedAnimation(entity)?.Clip.Frames.Length ?? 0;
-        var capacity = entity is null ? 0 : AnimationCapacity(entity);
+        var entity = _currentScene?.Entities.FirstOrDefault(item => item.Id == _selectedEntityId);
+        var library = entity is null ? null : SceneAnimationLibrary.Read(entity);
+        var selection = entity is null ? null : ResolveSelectedAnimation(entity, library);
+        var count = selection?.Clip.Frames.Length ?? 0;
+        var capacity = entity is null ? 0 : RemainingAnimationCapacity(library, selection);
         AddAnimationFrame.IsEnabled = entity is not null && capacity > 0 &&
             _assetPreviewBitmap is not null && SpriteAssetsList.SelectedItem is SpriteAssetEntry;
         AddAtlasFrames.IsEnabled=ImportSheetFrames.IsEnabled = SheetColumns.IsEnabled = SheetRows.IsEnabled =

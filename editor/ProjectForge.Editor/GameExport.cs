@@ -46,6 +46,7 @@ public partial class MainWindow
             SetStatus(EditorLocalization.Format("ExportDone", output));
         }
         catch (Exception ex) { ReportError(EditorLocalization.Get("ExportGame"), ex); }
+        finally { RefreshFirstProjectGuideContext(); }
     }
 }
 

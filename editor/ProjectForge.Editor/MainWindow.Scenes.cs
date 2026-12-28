@@ -238,6 +238,7 @@ public partial class MainWindow
         {
             IsEnabled = true;
             _switching = false;
+            RefreshFirstProjectGuideContext();
         }
     }
 }

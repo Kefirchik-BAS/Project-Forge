@@ -42,19 +42,29 @@ internal sealed partial class RuntimePreviewWindow
         _logicSourcePicker.DropDownClosed += (_, _) => RefreshLogicDebugger(force: true);
         _logicSourceControls.GotFocus += (_, _) => _runtimeService.SetPreviewFocus(false);
         _logicSourceControls.LostFocus += (_, _) => _runtimeService.SetPreviewFocus(IsActive);
-        _logicSourceOpen.Click += async (_, _) =>
+        BindLogicSourceAction(_logicSourceOpen, _logicSourceStatus, SelectedTraceSource);
+    }
+
+    /// <summary>Only a selected UUID present in the displayed event can navigate from the trace.</summary>
+    private Guid? SelectedTraceSource() => _logicSourcePicker.SelectedItem is SourceChoice choice &&
+        _logicSourceNodes?.Any(node => node.Id == choice.Id) == true ? choice.Id : null;
+
+    /// <summary>All debugger sections share one explicit stop-and-open operation and stale-source guard.</summary>
+    private void BindLogicSourceAction(Button button, TextBlock status, Func<Guid?> selection)
+    {
+        button.Click += async (_, _) =>
         {
-            if (_gameMode || !_logicDebugPanel.IsVisible || _logicSourceBusy ||
-                _openLogicNode is not { } open || _logicSourcePicker.SelectedItem is not SourceChoice choice ||
-                _logicSourceNodes?.Any(node => node.Id == choice.Id) != true) return;
+            if (_gameMode || !_logicDebugPanel.IsVisible || !button.IsEffectivelyVisible || _logicSourceBusy ||
+                _openLogicNode is not { } open || selection() is not Guid node) return;
             _logicSourceBusy = true;
+            status.IsVisible = false;
             RefreshLogicSourceButton();
             try
             {
-                if (!await open(choice.Id))
+                if (!await open(node))
                 {
-                    _logicSourceStatus.Text = EditorLocalization.Get("GraphSourceStale");
-                    _logicSourceStatus.IsVisible = true;
+                    status.Text = EditorLocalization.Get("GraphSourceStale");
+                    status.IsVisible = true;
                 }
             }
             finally
@@ -65,14 +75,21 @@ internal sealed partial class RuntimePreviewWindow
         };
     }
 
+    /// <summary>Use the exact action label, including the destination scene when F5 has changed levels.</summary>
+    private void RefreshSourceAction(Button button, Guid? selected)
+    {
+        button.IsVisible = !_gameMode && _openLogicNode is not null;
+        button.Content = EditorLocalization.Get(_logicSourceOtherScene is null ? "GraphSourceOpen" : "GraphSourceOpenScene");
+        ToolTip.SetTip(button, _logicSourceOtherScene is null ? EditorLocalization.Get("GraphSourceHelp") :
+            EditorLocalization.Format("GraphSourceSceneHelp", _logicSourceOtherScene));
+        button.IsEnabled = button.IsVisible && !_logicSourceBusy && selected.HasValue;
+    }
+
     /// <summary>Retain the selected UUID only while it is actually part of the current or historical trace.</summary>
     private void RefreshLogicSourceNavigation(LogicDebugSnapshot? snapshot)
     {
         if (_openLogicNode is null || _gameMode) return;
         _logicSourcePicker.PlaceholderText = EditorLocalization.Get("GraphSourceSelect");
-        _logicSourceOpen.Content = EditorLocalization.Get(_logicSourceOtherScene is null ? "GraphSourceOpen" : "GraphSourceOpenScene");
-        ToolTip.SetTip(_logicSourceOpen, _logicSourceOtherScene is null ? EditorLocalization.Get("GraphSourceHelp") :
-            EditorLocalization.Format("GraphSourceSceneHelp", _logicSourceOtherScene));
         var nodes = snapshot?.Trace ?? [];
         // Never rebuild a live dropdown under the pointer. The click guard uses the
         // latest trace so a node that disappeared while the list was open cannot be opened.
@@ -96,7 +113,8 @@ internal sealed partial class RuntimePreviewWindow
     /// <summary>Expose only a reviewed, currently traceable node and no action in the exported game.</summary>
     private void RefreshLogicSourceButton()
     {
-        _logicSourceOpen.IsEnabled = !_gameMode && !_logicSourceBusy && _openLogicNode is not null &&
-            _logicSourcePicker.SelectedItem is SourceChoice selected && _logicSourceNodes?.Any(node => node.Id == selected.Id) == true;
+        RefreshSourceAction(_logicSourceOpen, SelectedTraceSource());
+        RefreshSourceAction(_logicNodeValueSourceOpen, SelectedValueSource());
+        RefreshSourceAction(_logicBreakpointSourceOpen, SelectedBreakpointSource());
     }
 }

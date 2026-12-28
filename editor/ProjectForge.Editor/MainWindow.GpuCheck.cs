@@ -107,6 +107,7 @@ public partial class MainWindow
         StepRuntimeButton.IsEnabled = false;
         StopRuntimeButton.IsEnabled = true;
         SetStatus($"{EditorLocalization.Get("PreviewActiveCount")} {_runtimeService.ActiveObjectCount}");
+        RefreshFirstProjectGuideContext();
     }
 
     /// <summary>Creates a temporary scene without altering the project list or any user scene.</summary>

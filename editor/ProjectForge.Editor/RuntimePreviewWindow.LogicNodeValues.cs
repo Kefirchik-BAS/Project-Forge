@@ -14,6 +14,8 @@ internal sealed partial class RuntimePreviewWindow
     private readonly TextBlock _logicNodeValueTitle = new() { FontWeight = FontWeight.SemiBold, Foreground = Brushes.White };
     private readonly ComboBox _logicNodeValuePicker = new() { Name = "GraphNodeValuePicker", MaxWidth = 480, MinWidth = 160, Margin = new Thickness(0, 4) };
     private readonly TextBlock _logicNodeValueReport = new() { Name = "GraphNodeValueReport", TextWrapping = TextWrapping.Wrap, Foreground = Brushes.White };
+    private readonly Button _logicNodeValueSourceOpen = new() { Name = "GraphValueSourceOpen", IsVisible = false, Margin = new Thickness(0, 4) };
+    private readonly TextBlock _logicNodeValueSourceStatus = new() { Name = "GraphValueSourceStatus", IsVisible = false, Foreground = Brushes.Gold, TextWrapping = TextWrapping.Wrap };
     private sealed record NodeValueChoice(Guid? Node, string Caption)
     {
         public override string ToString() => Caption;
@@ -25,8 +27,13 @@ internal sealed partial class RuntimePreviewWindow
     private void BuildLogicNodeValues(StackPanel content)
     {
         _logicNodeValuePanel.Children.Add(_logicNodeValueTitle);
-        _logicNodeValuePanel.Children.Add(_logicNodeValuePicker);
+        var selection = new WrapPanel { Orientation = Avalonia.Layout.Orientation.Horizontal };
+        selection.Children.Add(_logicNodeValuePicker);
+        selection.Children.Add(_logicNodeValueSourceOpen);
+        _logicNodeValuePanel.Children.Add(selection);
+        _logicNodeValuePanel.Children.Add(_logicNodeValueSourceStatus);
         _logicNodeValuePanel.Children.Add(_logicNodeValueReport);
+        BindLogicSourceAction(_logicNodeValueSourceOpen, _logicNodeValueSourceStatus, SelectedValueSource);
         content.Children.Add(_logicNodeValuePanel);
         _logicNodeValueRecord.IsCheckedChanged += (_, _) =>
         {
@@ -59,7 +66,7 @@ internal sealed partial class RuntimePreviewWindow
         _nodeValueSnapshot = snapshot;
         _logicNodeValuePanel.IsVisible = _runtimeService.LogicNodeValueTraceEnabled || (retained && snapshot is { NodeValues.Length: > 0 });
         _logicNodeValueHelp.IsVisible = !_logicNodeValuePanel.IsVisible && _logicDebuggerSection == LogicDebuggerSection.Values;
-        if (!_logicNodeValuePanel.IsVisible) { _logicNodeValueReport.Text = null; return; }
+        if (!_logicNodeValuePanel.IsVisible) { _logicNodeValueReport.Text = null; RefreshLogicSourceButton(); return; }
         _logicNodeValueTitle.Text = EditorLocalization.Get("GraphNodeValueTitle");
         if (!_logicNodeValuePicker.IsDropDownOpen)
         {
@@ -86,6 +93,11 @@ internal sealed partial class RuntimePreviewWindow
         }
         RenderLogicNodeValues();
     }
+
+    /// <summary>All-values and stale selections cannot open an approximate node; require an actual observation.</summary>
+    private Guid? SelectedValueSource() => _logicNodeValuePanel.IsVisible &&
+        _logicNodeValuePicker.SelectedItem is NodeValueChoice { Node: Guid id } &&
+        _nodeValueSnapshot?.NodeValues.Any(value => value.NodeId == id) == true ? id : null;
 
     /// <summary>Display real before/after values and comparison outcomes; unsupported nodes are not fabricated.</summary>
     private void RenderLogicNodeValues()
@@ -116,5 +128,6 @@ internal sealed partial class RuntimePreviewWindow
         }
         if (!any) text.AppendLine(EditorLocalization.Get("GraphNodeValueNone"));
         _logicNodeValueReport.Text = text.ToString().TrimEnd();
+        RefreshLogicSourceButton();
     }
 }

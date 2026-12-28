@@ -41,6 +41,8 @@ internal sealed partial class RuntimePreviewWindow
     private readonly TextBox _logicBreakpointFilter = new() { Name = "GraphBreakpointSearch", Width = 185, MaxLength = 128, Margin = new Thickness(4) };
     private readonly ComboBox _logicBreakpointPicker = new() { Name = "GraphBreakpointNode", Width = 330, Margin = new Thickness(4) };
     private readonly TextBlock _logicBreakpointStatus = new() { Name = "GraphBreakpointStatus", TextWrapping = TextWrapping.Wrap, Foreground = Brushes.White, Margin = new Thickness(10, 4) };
+    private readonly Button _logicBreakpointSourceOpen = new() { Name = "GraphBreakpointSourceOpen", IsVisible = false, Margin = new Thickness(4) };
+    private readonly TextBlock _logicBreakpointSourceStatus = new() { Name = "GraphBreakpointSourceStatus", IsVisible = false, Foreground = Brushes.Gold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(10, 4) };
     private sealed record BreakpointChoice(Guid? Node, string Label)
     {
         public override string ToString() => Label;
@@ -78,7 +80,10 @@ internal sealed partial class RuntimePreviewWindow
         _logicBreakpointControls.Children.Add(_logicBreakpointPicker);
         _logicBreakpointControls.Children.Add(_logicBreakpointToggle);
         _logicBreakpointControls.Children.Add(_logicBreakpointClear);
+        _logicBreakpointControls.Children.Add(_logicBreakpointSourceOpen);
         _logicBreakpointControls.Children.Add(_logicBreakpointStatus);
+        _logicBreakpointControls.Children.Add(_logicBreakpointSourceStatus);
+        BindLogicSourceAction(_logicBreakpointSourceOpen, _logicBreakpointSourceStatus, SelectedBreakpointSource);
         AddLogicDebuggerSection(content, LogicDebuggerSection.Breakpoints).Children.Add(_logicBreakpointControls);
         BuildSessionDebugger(AddLogicDebuggerSection(content, LogicDebuggerSection.Session));
         BuildCSharpExchangeDebugger(AddLogicDebuggerSection(content, LogicDebuggerSection.Exchange));
@@ -251,7 +256,12 @@ internal sealed partial class RuntimePreviewWindow
             EngineRuntimeService.MaxLogicBreakpoints);
         _logicBreakpointStatus.Text = _runtimeService.LastLogicBreakpointHit is { } hit
             ? count + " · " + EditorLocalization.Format("GraphBreakpointHit", hit.Event.Tick, hit.Event.Revision) : count;
+        RefreshLogicSourceButton();
     }
+
+    /// <summary>A compiled authoring UUID can be opened even if execution never reached that breakpoint node.</summary>
+    private Guid? SelectedBreakpointSource() => _logicBreakpointPicker.SelectedItem is BreakpointChoice { Node: Guid id } &&
+        _breakpointCatalog?.Any(node => node.Id == id) == true ? id : null;
 
     /// <summary>Reveal the hit without resuming or changing simulation state.</summary>
     internal void ShowLogicBreakpointHit()

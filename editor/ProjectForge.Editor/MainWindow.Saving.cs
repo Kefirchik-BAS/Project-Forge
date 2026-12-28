@@ -79,7 +79,7 @@ public partial class MainWindow
             ReportError(EditorLocalization.Get("SaveFailed"), error);
             return false;
         }
-        finally { _saving = false; }
+        finally { _saving = false; RefreshFirstProjectGuideContext(); }
     }
 
     /// <summary>Loads the replacement before tearing down the active scene.</summary>

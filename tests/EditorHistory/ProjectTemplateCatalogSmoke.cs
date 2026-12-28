@@ -339,7 +339,7 @@ public partial class MainWindow
                 throw new Exception("Launcher guide did not begin at creation.");
             // The folder picker is OS-owned. Exercise its real successful continuation using a private local fixture.
             var project = await OpenCreatedProjectAsync(() => _projectService.CreateFromTemplateAsync(root.FullName,
-                "Первый проект", Path.GetFullPath("samples/2D-Demo"), questLab: true), questLab: true)
+                "Первый проект", Path.GetFullPath("samples/2D-Demo"), questLab: true), "TemplateQuestLabOption")
                 ?? throw new Exception("Starter creation failed.");
             var scene = _currentScene ?? throw new Exception("Starter scene missing.");
             var sample = scene.Entities.Single(entity => ForgeSceneSprite2D.ReadAssetPath(entity) == "Assets/Sprites/crystal.png" &&
@@ -379,6 +379,41 @@ public partial class MainWindow
                 throw new Exception("Normal guide exercise did not create its own undoable author edit.");
             guide.RefreshContext?.Invoke();
             if (context.Text?.Contains("-195") != true) throw new Exception("Guide context did not show the real edited position.");
+            // The Play step launches ordinary F5 against the current draft; editor-only lock/hide flags
+            // do not change the game or get cleared by the guide. Stop is the ordinary toolbar command.
+            var draft = _currentScene;
+            Click(LockButton); Click(VisibilityButton);
+            guide.NavigateTopic?.Invoke("GettingStartedPlay");
+            if (!action.IsEnabled || action.Content as string != EditorLocalization.Get("HelpQuestRunPreview") ||
+                context.Text?.Contains(EditorLocalization.Get("HelpQuestPlayDirty")) != true)
+                throw new Exception("Play guide did not describe the current unsaved draft.");
+            Click(action);
+            await Until(() => _runtimeService is not null && _runtimePreview is { IsVisible: true } &&
+                action.Content as string == EditorLocalization.Get("HelpQuestStopPreview"), "Guide F5 did not open the ordinary runtime.");
+            if (_runtimeService!.CaptureSnapshot().Single(e => e.Id == sample.Id).Transform.PositionX != -195 ||
+                !ReferenceEquals(_currentScene, draft) || !_fixedObjects.Contains(sample.Id) || !_hiddenObjects.Contains(sample.Id))
+                throw new Exception("F5 ignored the authored draft or changed editor-only protection.");
+            Click(PauseRuntimeButton);
+            await Until(() => _runtimePaused && context.Text?.Contains(EditorLocalization.Get("HelpQuestPreviewPaused")) == true,
+                "Guide did not track the ordinary F7 pause state.");
+            await Task.Delay(100);
+            CaptureTestWindow(guide, "first-project-guide-play-paused");
+            Click(action);
+            await Until(() => _runtimeService is null && _runtimePreview is null &&
+                action.Content as string == EditorLocalization.Get("HelpQuestRunPreview"), "Guide stop did not end the runtime.");
+            if (!ReferenceEquals(_currentScene, draft) || !HasChanges || !UndoMenu.IsEnabled ||
+                !_fixedObjects.Contains(sample.Id) || !_hiddenObjects.Contains(sample.Id) ||
+                !originalScene.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)) ||
+                !originalProject.SequenceEqual(File.ReadAllBytes(project.ProjectFilePath)))
+                throw new Exception("Guide play/stop persisted the draft or modified the source.");
+            Click(VisibilityButton); Click(LockButton);
+            guide.NavigateTopic?.Invoke("GettingStartedExport");
+            if (action.IsEnabled || context.Text?.Contains(EditorLocalization.Get("HelpQuestExportDirty")) != true)
+                throw new Exception("Dirty guide export did not explain saving first.");
+            Click(action);
+            if (OwnedWindows.OfType<GameExportReadinessWindow>().Any(w => w.IsVisible))
+                throw new Exception("Dirty guide export bypassed its save guard.");
+            guide.NavigateTopic?.Invoke("GettingStartedEdit");
             MoveHistory(false);
             if (HasChanges || UndoMenu.IsEnabled || !originalScene.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)))
                 throw new Exception("Exercise undo did not restore the clean authored scene.");
@@ -391,6 +426,28 @@ public partial class MainWindow
             guide = _firstProjectGuide!;
             if (Find<ListBox>(guide, "EditorHelpTopics").SelectedItem as string != "GettingStartedEdit")
                 throw new Exception("Reopened guide restarted creation instead of editing.");
+            // Reapply the authored change and explicitly save using the normal editor command.
+            MoveHistory(true);
+            guide.NavigateTopic?.Invoke("GettingStartedExport");
+            if (Find<Button>(guide, "EditorHelpContextAction").IsEnabled)
+                throw new Exception("Redo left export enabled with a dirty draft.");
+            OnSaveProjectClick(this, new RoutedEventArgs());
+            await Until(() => !HasChanges && !_saving && Find<Button>(guide, "EditorHelpContextAction").IsEnabled,
+                "Ordinary save did not update guide export readiness.");
+            byte[] savedScene = File.ReadAllBytes(scene.SceneFilePath);
+            if (originalScene.SequenceEqual(savedScene)) throw new Exception("Explicit save did not persist the authored exercise.");
+            await Task.Delay(100);
+            CaptureTestWindow(guide, "first-project-guide-export-ready");
+            Click(Find<Button>(guide, "EditorHelpContextAction"));
+            await Until(() => OwnedWindows.OfType<GameExportReadinessWindow>().Any(w => w.IsVisible),
+                "Guide did not open the normal export readiness window.");
+            var readiness = OwnedWindows.OfType<GameExportReadinessWindow>().Single(w => w.IsVisible);
+            Click(Find<Button>(readiness, "ExportReadinessCancel"));
+            await Until(() => !readiness.IsVisible && IsEnabled, "Export cancel did not return to the editor.");
+            if (!savedScene.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)) ||
+                !originalProject.SequenceEqual(File.ReadAllBytes(project.ProjectFilePath)) || HasChanges)
+                throw new Exception("Guide readiness/cancel changed the saved project.");
+            guide.NavigateTopic?.Invoke("GettingStartedEdit");
             var foreignScene = await _projectService.CreateSceneAsync(project, "Other");
             if (!await SwitchSceneAsync(() => Task.FromResult(foreignScene)))
                 throw new Exception("Fixture scene did not switch.");
@@ -398,6 +455,12 @@ public partial class MainWindow
             if (Find<Button>(guide, "EditorHelpContextAction").IsEnabled ||
                 Find<TextBlock>(guide, "EditorHelpContextText").Text != EditorLocalization.Get("HelpQuestContextMissing"))
                 throw new Exception("Guide action stayed available in another scene.");
+            guide.NavigateTopic?.Invoke("GettingStartedPlay");
+            if (Find<Button>(guide, "EditorHelpContextAction").IsEnabled)
+                throw new Exception("Guide allowed preview of a different scene.");
+            guide.NavigateTopic?.Invoke("GettingStartedExport");
+            if (Find<Button>(guide, "EditorHelpContextAction").IsEnabled)
+                throw new Exception("Guide allowed export of a different scene.");
             EditorLocalization.Apply("en");
             guide.Close();
             OnFirstProjectHelpClick(this, new RoutedEventArgs());
@@ -410,6 +473,14 @@ public partial class MainWindow
             if (Find<TextBlock>(guide, "EditorHelpContextText").Text?.Contains("Your project:") != true ||
                 !Find<Button>(guide, "EditorHelpContextAction").IsEnabled)
                 throw new Exception("English guide did not restore the exact original scene context.");
+            guide.NavigateTopic?.Invoke("GettingStartedPlay");
+            if (Find<Button>(guide, "EditorHelpContextAction").Content as string != "Play game (F5)" ||
+                !Find<Button>(guide, "EditorHelpContextAction").IsEnabled)
+                throw new Exception("English guide play command missing.");
+            guide.NavigateTopic?.Invoke("GettingStartedExport");
+            if (Find<Button>(guide, "EditorHelpContextAction").Content as string != "Open export readiness check…" ||
+                !Find<Button>(guide, "EditorHelpContextAction").IsEnabled)
+                throw new Exception("English guide export command missing.");
             // A successfully opened unrelated project discards the route, even with the guide still open.
             var other = await _projectService.CreateAsync(root.FullName, "Other project");
             await ShowProjectAsync(other);
@@ -418,6 +489,9 @@ public partial class MainWindow
         }
         finally
         {
+            StopRuntime();
+            foreach (var readiness in OwnedWindows.OfType<GameExportReadinessWindow>().ToArray())
+                if (readiness.IsVisible) readiness.Close();
             if (_firstProjectGuide is { IsVisible: true } guide) guide.Close();
             if (_currentProject is not null)
             {
@@ -433,10 +507,147 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>Exercise the actual fresh recommended routes without guessing objects by translated names.</summary>
+    private async Task VerifyRecommendedStarterRoutesAsync()
+    {
+        static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static T Find<T>(Window window, string name) where T : Control =>
+            window.GetVisualDescendants().OfType<T>().Single(control => control.Name == name);
+        static async Task Until(Func<bool> done, string error)
+        {
+            for (int i = 0; i < 250; ++i) { if (done()) return; await Task.Delay(20); }
+            throw new Exception(error);
+        }
+        var root = Directory.CreateTempSubdirectory("ForgeRecommendedRoutes-");
+        string? originalName = ProjectNameInput.Text;
+        var originalSelection = ProjectTemplateChoice.SelectedItem;
+        string template = Path.GetFullPath("samples/2D-Demo");
+        try
+        {
+            EditorLocalization.Apply("ru");
+            async Task<(ForgeProjectManifest Project, ForgeSceneManifest Scene, EditorHelpWindow Guide)> Open(
+                string id, string name, Func<Task<ForgeProjectManifest>> create, DialogueLabCopy? copy = null)
+            {
+                var project = await OpenCreatedProjectAsync(create, id, copy) ?? throw new Exception("Starter creation failed: " + name);
+                await Until(() => _firstProjectGuide is { IsVisible: true } && _firstProjectScope?.Route.OptionId == id,
+                    "Exact recommended starter route did not open: " + name);
+                var guide = _firstProjectGuide!;
+                if (Find<ListBox>(guide, "EditorHelpTopics").SelectedItem as string != "GettingStartedEdit")
+                    throw new Exception("Starter route did not continue at Edit: " + name);
+                return (project, _currentScene!, guide);
+            }
+            void CheckTarget(ForgeSceneManifest scene, EditorHelpWindow guide, Guid expected)
+            {
+                var action = Find<Button>(guide, "EditorHelpContextAction");
+                if (!action.IsEnabled || _firstProjectScope?.TargetId != expected ||
+                    Find<TextBlock>(guide, "EditorHelpContextText").Text?.Contains(expected.ToString()) != true)
+                    throw new Exception("Starter route did not bind the exact intended object.");
+                byte[] original = File.ReadAllBytes(scene.SceneFilePath);
+                Click(action);
+                if (_selectedEntityId != expected || HasChanges || UndoMenu.IsEnabled || !ReferenceEquals(_currentScene, scene) ||
+                    !original.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)))
+                    throw new Exception("Starter guide mutated the scene or selected an unrelated object.");
+            }
+            string Description(EditorHelpWindow guide, string topic)
+            {
+                guide.NavigateTopic?.Invoke(topic);
+                return Find<TextBlock>(guide, "EditorHelpDescription").Text!;
+            }
+            var demo = await Open("TemplateDemoOption", "Demo", () => _projectService.CreateFromTemplateAsync(root.FullName, "Demo", template));
+            CheckTarget(demo.Scene, demo.Guide, Guid.Parse("29658894-0f89-5a96-ba27-cedad9b5b47b"));
+            if (!Description(demo.Guide, "GettingStartedPlay").Contains("готового задания и победы нет") ||
+                !Description(demo.Guide, "GettingStartedLogic").Contains("площадка", StringComparison.OrdinalIgnoreCase))
+                throw new Exception("Demo route incorrectly described a finished quest.");
+            await Task.Delay(80); CaptureTestWindow(demo.Guide, "first-project-demo-guide");
+
+            var copy = DialogueLabCopy.Default() with { Speaker = "Наставник", Welcome = "Мой первый диалог", LeftLine = "Моя левая тропа" };
+            var dialogue = await Open("TemplateDialogueLabOption", "Dialogue", () =>
+                _projectService.CreateFromTemplateAsync(root.FullName, "Dialogue", template, dialogueLab: true, dialogueCopy: copy), copy);
+            Guid crystal = dialogue.Scene.Entities.Single(e => ForgeSceneSprite2D.ReadAssetPath(e) == "Assets/Sprites/crystal.png" &&
+                ForgeSceneTransform2D.Read(e).PositionX == -145).Id;
+            CheckTarget(dialogue.Scene, dialogue.Guide, crystal);
+            if (!Description(dialogue.Guide, "GettingStartedPlay").Contains("1/2") ||
+                !Description(dialogue.Guide, "GettingStartedLogic").Contains("ваших реплик"))
+                throw new Exception("Dialogue guide did not describe its own route and custom lines.");
+            Description(dialogue.Guide, "GettingStartedPlay");
+            var action = Find<Button>(dialogue.Guide, "EditorHelpContextAction");
+            Click(action);
+            await Until(() => _runtimeService is not null && _runtimePreview is { IsVisible: true } &&
+                action.Content as string == EditorLocalization.Get("HelpQuestStopPreview"), "Dialogue guide did not launch F5.");
+            var world = _runtimeService!;
+            Click(PauseRuntimeButton);
+            if (!world.Hud.Texts.Any(text => text.Text == copy.Welcome))
+                throw new Exception("Dialogue preview did not use authored custom text.");
+            // The real preview has keyboard focus before the user chooses the branch.
+            world.SetPreviewFocus(true);
+            if (!world.SetGraphKey("1", true)) throw new Exception("Dialogue preview did not accept the choice key.");
+            OnStepRuntimeClick(this, new RoutedEventArgs());
+            world.SetGraphKey("1", false);
+            if (!world.Hud.Texts.Any(text => text.Text == copy.LeftLine))
+                throw new Exception("Representative dialogue route did not respond to its first choice.");
+            Click(action);
+            await Until(() => _runtimeService is null && action.Content as string == EditorLocalization.Get("HelpQuestRunPreview"),
+                "Dialogue guide did not stop its native preview.");
+            if (!ReferenceEquals(_currentScene, dialogue.Scene) || HasChanges)
+                throw new Exception("Dialogue guide preview changed the authored scene.");
+
+            var interaction = DialogueLabCopy.Default() with { Proximity = true, InteractionKey = "E" };
+            var near = await Open("TemplateDialogueLabOption", "Dialogue near", () =>
+                _projectService.CreateFromTemplateAsync(root.FullName, "Dialogue near", template, dialogueLab: true, dialogueCopy: interaction), interaction);
+            Guid nearCrystal = near.Scene.Entities.Single(e => ForgeSceneSprite2D.ReadAssetPath(e) == "Assets/Sprites/crystal.png" &&
+                ForgeSceneTransform2D.Read(e).PositionX == -145).Id;
+            CheckTarget(near.Scene, near.Guide, nearCrystal);
+            if (!Description(near.Guide, "GettingStartedPlay").Contains("нажмите E, как было настроено") ||
+                StarterGuideRoute.Create("TemplateDialogueLabOption", interaction with { InteractionKey = null })!
+                    .Description("GettingStartedPlay")?.Key != "HelpStarterDialogueProximityPlay")
+                throw new Exception("Dialogue interaction/proximity guide ignored the chosen mode.");
+            await Task.Delay(80); CaptureTestWindow(near.Guide, "first-project-dialogue-guide");
+
+            EditorLocalization.Apply("en");
+            near.Guide.Close();
+            var relay = await Open("TemplateTimedRelayOption", "Relay", () =>
+                _projectService.CreateFromTemplateAsync(root.FullName, "Relay", template, timedRelay: true));
+            Guid lamp = relay.Scene.Entities.Single(e => ForgeSceneSprite2D.ReadAssetPath(e) == "Assets/Sprites/beacon.png" &&
+                ForgeSceneTransform2D.Read(e) is { PositionX: 250, PositionY: -25 }).Id;
+            CheckTarget(relay.Scene, relay.Guide, lamp);
+            if (!Description(relay.Guide, "GettingStartedPlay").Contains("within six seconds") ||
+                !Description(relay.Guide, "GettingStartedLogic").Contains("timer-start message") ||
+                !Description(relay.Guide, "GettingStartedExport").Contains("Keep the executable named Game.exe"))
+                throw new Exception("English timed relay guide used incorrect controls/goal/export.");
+            await Task.Delay(80); CaptureTestWindow(relay.Guide, "first-project-relay-guide-en");
+
+            var empty = await Open("TemplateEmptyOption", "Empty", () => _projectService.CreateAsync(root.FullName, "Empty"));
+            if (_firstProjectScope?.TargetId is not null || Find<Border>(empty.Guide, "EditorHelpContext").IsVisible ||
+                !Description(empty.Guide, "GettingStartedEdit").Contains("no ready gameplay") ||
+                !Description(empty.Guide, "GettingStartedPlay").Contains("no complete game"))
+                throw new Exception("Empty route suggested a fabricated exercise or complete game.");
+            // Reopening an identical known project is not creation and must not guess a new route.
+            await ShowProjectAsync(demo.Project);
+            if (_firstProjectScope is not null || Find<Border>(empty.Guide, "EditorHelpContext").IsVisible)
+                throw new Exception("Reopening a known name/path silently attached an onboarding route.");
+        }
+        finally
+        {
+            StopRuntime();
+            if (_firstProjectGuide is { IsVisible: true } guide) guide.Close();
+            if (_currentProject is not null)
+            {
+                OnCloseProjectClick(this, new RoutedEventArgs());
+                await Until(() => _currentProject is null && WelcomePanel.IsVisible, "Recommended starter fixture did not close.");
+            }
+            root.Delete(true);
+            ProjectTemplateChoice.SelectedItem = originalSelection;
+            ProjectNameInput.Text = originalName;
+            EditorLocalization.Apply("ru");
+            RefreshTemplateSummary();
+        }
+    }
+
     private async Task VerifyProjectTemplateCatalogAsync()
     {
         await VerifyFirstProjectRecommendationsAsync();
         await VerifyFirstProjectEditorGuideAsync();
+        await VerifyRecommendedStarterRoutesAsync();
         static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         static T Find<T>(Window window, string name) where T : Control =>
             window.GetVisualDescendants().OfType<T>().Single(control => control.Name == name);
