@@ -68,7 +68,7 @@ public sealed partial class ProjectService
                     if (directories.Contains(child, StringComparer.Ordinal)) Walk(child); else blockers.Add(child);
                     continue;
                 }
-                bool isMetadata = child == "Project.forgeproj" || child == TileBrushStore.RelativePath ||
+                bool isMetadata = child == "Project.forgeproj" || child == TileBrushStore.RelativePath || child == TileStampStore.RelativePath ||
                     (relative is "Scenes" or "Scenes/Archive" && ProjectResourceCatalog.IsSupported(ProjectResourceKind.Scene, name)) ||
                     (relative == "Scripts/Logic" && ProjectResourceCatalog.IsSupported(ProjectResourceKind.Graph, name)) ||
                     (relative == "Prefabs" && (ProjectResourceCatalog.IsSupported(ProjectResourceKind.Prefab, name) ||
@@ -199,6 +199,7 @@ public sealed partial class ProjectService
             }
             // Existing typed validators independently cover live and archived scene/prefab/graph semantics.
             _ = TileBrushStore.Read(root);
+            _ = TileStampStore.Read(root);
             _ = await ReadArchivedSceneCatalogAsync(project).ConfigureAwait(false);
             foreach (string relative in metadata.Where(p => p.StartsWith("Prefabs/", StringComparison.Ordinal)))
                 _ = await ReadPrefabDocumentAsync(Path.Combine(root, relative)).ConfigureAwait(false);

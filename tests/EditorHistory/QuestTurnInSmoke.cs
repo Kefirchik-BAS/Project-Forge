@@ -11,6 +11,277 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Insert live inventory counters using the actual HUD editor, then play and reopen the same quest.</summary>
+    private async Task VerifyInventoryHudCountersAsync(DirectoryInfo root)
+    {
+        const string inventory="Quest.Samples",reward="Quest.Reward",completed="Quest.Delivered",stockLabel="Собрано",rewardLabel="Награда";
+        string L(string resource)=>EditorLocalization.Get(resource);
+        var project=await _projectService.CreateFromTemplateAsync(root.FullName,"HUD запаса",Path.GetFullPath("samples/2D-Demo"),questLab:true);
+        var scene=await _projectService.LoadMainSceneAsync(project);var original=SceneHud.Read(scene);
+        // Keep the actual active quest status/button and completion readout; author only the two missing counters.
+        var oldHud=original with{Texts=original.Texts.Where(t=>t.Binding?.SessionKey!=inventory&&t.Binding?.SessionKey!=reward).ToArray()};
+        scene=SceneHud.Write(scene,oldHud);await _projectService.SaveSceneAsync(project,scene);
+        var source=await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Inventory HUD quest graph missing");
+        var known=SceneSessionKeyCatalog.Collect(source.Document,oldHud,scene.Entities);
+        if(!HudInventoryCounters.AvailableKeys(oldHud,known).ToHashSet().SetEquals([inventory,reward]))throw new Exception("Inventory HUD available keys mismatch");
+        var candidateRows=new[]{new HudInventoryCounter(Guid.NewGuid(),inventory,stockLabel),new HudInventoryCounter(Guid.NewGuid(),reward,rewardLabel)};
+        var direct=HudInventoryCounters.Create(oldHud,known,candidateRows,HudAnchor.BottomRight)??throw new Exception("Inventory HUD no fitting corner");
+        if(direct.Texts.Length!=oldHud.Texts.Length+2||!direct.Texts.Take(oldHud.Texts.Length).SequenceEqual(oldHud.Texts)||
+            HudInventoryCounters.Create(oldHud,known,[candidateRows[0],candidateRows[0]],HudAnchor.TopLeft) is not null||
+            HudInventoryCounters.Create(oldHud,known,[candidateRows[0] with{Key=completed}],HudAnchor.TopLeft) is not null||
+            HudInventoryCounters.Create(oldHud,known,[candidateRows[0] with{Caption=" "}],HudAnchor.TopLeft) is not null)
+            throw new Exception("Inventory HUD exact selection or preservation invalid");
+        var covering=new HudText{Id=Guid.NewGuid(),Text="Occupied",Anchor=HudAnchor.TopLeft,OffsetX=0,OffsetY=0,Width=960,Height=540,FontSize=18,Color="#FFFFFF"};
+        if(HudInventoryCounters.Create(oldHud with{Texts=[..oldHud.Texts,covering]},known,candidateRows,HudAnchor.BottomRight) is not null)
+            throw new Exception("Inventory HUD accepted overlapping layout");
+        await ShowProjectAsync(project);var baseline=_currentScene??throw new Exception("Inventory HUD editor scene missing");ResetHistory();
+        byte[] beforeScene=File.ReadAllBytes(scene.SceneFilePath),graphBytes=source.Bytes.ToArray();
+        async Task Until(Func<bool> ok,string error){for(int i=0;i<240&&!ok();i++)await Task.Delay(40);if(!ok())throw new Exception(error);}
+        static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static T Find<T>(Window window,string name)where T:Control=>window.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+        Button Action(Window window,string resource)=>window.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L(resource));
+        var editing=ShowHudEditorAsync();HudEditorWindow? hudWindow=null;
+        try
+        {
+            await Until(()=>(hudWindow=OwnedWindows.OfType<HudEditorWindow>().SingleOrDefault(w=>w.IsVisible)) is not null,"Inventory HUD editor missing");
+            var editor=hudWindow??throw new Exception("Inventory HUD window null");var list=Find<ListBox>(editor,"HudElementList");int originalCount=list.Items.Count;
+            async Task<Window> Open()
+            {
+                Click(Find<Button>(editor,"HudInventoryOpen"));await Until(()=>editor.OwnedWindows.Any(w=>w.IsVisible&&w.Title==L("HudInventoryTitle")),"Inventory HUD counter picker missing");
+                return editor.OwnedWindows.Single(w=>w.IsVisible&&w.Title==L("HudInventoryTitle"));
+            }
+            void Configure(Window modal)
+            {
+                foreach(var (key,label) in new[]{(inventory,stockLabel),(reward,rewardLabel)})
+                {
+                    var toggle=modal.GetVisualDescendants().OfType<CheckBox>().Single(c=>c.Content?.ToString()==key);
+                    toggle.IsChecked=true;Find<TextBox>(modal,"HudInventoryCaption"+toggle.Name!["HudInventorySelect".Length..]).Text=label;
+                }
+                Find<ComboBox>(modal,"HudInventoryCorner").SelectedIndex=3;
+            }
+            var modal=await Open();
+            try
+            {
+                var apply=Find<Button>(modal,"HudInventoryApply");await Until(()=>!apply.IsEnabled,"Inventory HUD accepted no selection");
+                Configure(modal);await Until(()=>apply.IsEnabled&&Find<TextBlock>(modal,"HudInventoryPreview").Text!.Contains(inventory)&&Find<TextBlock>(modal,"HudInventoryPreview").Text!.Contains(reward),"Inventory HUD exact preview missing");
+                modal.UpdateLayout();await Task.Delay(80);CaptureTestWindow(modal,"inventory-hud-preview");
+                Click(Find<Button>(modal,"HudInventoryCancel"));await Until(()=>!modal.IsVisible,"Inventory HUD cancel not closed");
+            }finally{if(modal.IsVisible)modal.Close();}
+            if(list.Items.Count!=originalCount||Find<Button>(editor,"HudInventoryUndo").IsEnabled)throw new Exception("Inventory HUD cancel changed draft");
+            async Task Insert()
+            {
+                var picker=await Open();
+                try{Configure(picker);var apply=Find<Button>(picker,"HudInventoryApply");await Until(()=>apply.IsEnabled,"Inventory HUD valid setup disabled");Click(apply);await Until(()=>!picker.IsVisible,"Inventory HUD insert not closed");}
+                finally{if(picker.IsVisible)picker.Close();}
+                await Until(()=>list.Items.Count==originalCount+2&&Find<Button>(editor,"HudInventoryUndo").IsEnabled,"Inventory HUD two counters not inserted");
+            }
+            await Insert();Click(Find<Button>(editor,"HudInventoryUndo"));await Until(()=>list.Items.Count==originalCount&&!Find<Button>(editor,"HudInventoryUndo").IsEnabled,"Inventory HUD exact local Undo failed");
+            await Insert();
+            // The new counters are ordinary bound text controls and the source scene remains untouched until HUD save.
+            if(!ReferenceEquals(_currentScene,baseline)||UndoMenu.IsEnabled||!beforeScene.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)))throw new Exception("Inventory HUD wrote source before Save");
+            Click(Action(editor,"SaveNow"));await Until(()=>!editor.IsVisible&&editing.IsCompleted,"Inventory HUD Save not closed");await editing;
+        }finally{if(hudWindow?.IsVisible==true)hudWindow.Close(null);await editing;}
+        var applied=_currentScene??throw new Exception("Inventory HUD scene missing after Save");var authored=SceneHud.Read(applied);
+        var added=authored.Texts.Where(t=>t.Binding?.SessionKey is inventory or reward).ToArray();
+        if(added.Length!=2||!authored.Texts.Take(oldHud.Texts.Length).SequenceEqual(oldHud.Texts)||!UndoMenu.IsEnabled)
+            throw new Exception("Inventory HUD saved group changed other elements");
+        MoveHistory(false);if(!ReferenceEquals(_currentScene,baseline)||UndoMenu.IsEnabled||!RedoMenu.IsEnabled)throw new Exception("Inventory HUD not one scene Undo");
+        MoveHistory(true);if(!ReferenceEquals(_currentScene,applied)||!added.Select(t=>t.Id).ToHashSet().SetEquals(SceneHud.Read(_currentScene!).Texts.Where(t=>t.Binding?.SessionKey is inventory or reward).Select(t=>t.Id)))throw new Exception("Inventory HUD redo lost identities");
+        if(!await SaveCurrentAsync())throw new Exception("Inventory HUD scene save failed");
+        var saved=await _projectService.LoadMainSceneAsync(project);var savedHud=SceneHud.Read(saved);var savedGraph=await ProjectService.ReadSceneGraphSourceAsync(project,saved);
+        if(!added.SequenceEqual(savedHud.Texts.Where(t=>t.Binding?.SessionKey is inventory or reward))||savedGraph is null||!graphBytes.SequenceEqual(savedGraph.Bytes))throw new Exception("Inventory HUD save changed graph or bindings");
+        try
+        {
+            OnRunClick(this,new RoutedEventArgs());OnPauseRuntimeClick(this,new RoutedEventArgs());var world=_runtimeService??throw new Exception("Inventory HUD F5 missing");var view=_runtimePreview??throw new Exception("Inventory HUD F5 view missing");await Task.Delay(80);world.SetPreviewFocus(true);
+            void Step(int ticks){for(int i=0;i<ticks;i++)OnStepRuntimeClick(this,new RoutedEventArgs());}
+            bool Displays(string t)=>view.GetVisualDescendants().OfType<TextBlock>().Any(label=>label.IsEffectivelyVisible&&label.Text==t);
+            void Walk(Func<bool> done){world.SetMovementKey(3,true);for(int i=0;i<240&&!done()&&!world.GameEnded;i++)Step(1);world.SetMovementKey(3,false);if(!done())throw new Exception("Inventory HUD F5 route not reached");}
+            await Until(()=>Displays(stockLabel+": 0")&&Displays(rewardLabel+": 0"),"Inventory HUD F5 initial labels missing");
+            Walk(()=>world.SessionState.Read(inventory)==3);await Until(()=>Displays(stockLabel+": 3"),"Inventory HUD F5 stock did not update");
+            Walk(()=>world.CaptureSnapshot().Single(e=>e.Id==ScenePlayer.Read(saved).Id).Transform.PositionX>=95);
+            world.SetGraphKey("E",true);Step(1);world.SetGraphKey("E",false);Step(15);
+            await Until(()=>Displays(stockLabel+": 0")&&Displays(rewardLabel+": 3"),"Inventory HUD F5 reward did not update");
+            Walk(()=>world.GameWon);
+        }finally{StopRuntime();}
+        string runtime=Path.Combine(root.FullName,"InventoryHudRuntime"),parent=Path.Combine(root.FullName,"InventoryHudExport"),saves=Path.Combine(root.FullName,"InventoryHudSaves");
+        Directory.CreateDirectory(Path.Combine(runtime,"Engine"));Directory.CreateDirectory(Path.Combine(runtime,"Editor"));Directory.CreateDirectory(parent);
+        File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");WriteRuntimeFixtureManifest(runtime);
+        string data=Path.Combine(Path.GetDirectoryName(await ProjectService.ExportGameAsync(runtime,parent,project,saved))!,"Data","Project.forgeproj");
+        var exported=await _projectService.OpenAsync(data);var slot=new CheckpointSaveStore(saves,exported.ProjectId,1);
+        var game=RuntimePreviewWindow.OpenGame(data,saves);var recipient=saved.Entities.Single(e=>e.Name==L("QuestLabRecipient")).Id;
+        var checkpoint=saved.Entities.Single(e=>e.Name==L("QuestLabAfter")).Id;var player=ScenePlayer.Read(saved).Id;
+        bool GameDisplays(string t)=>game.GetVisualDescendants().OfType<TextBlock>().Any(label=>label.IsEffectivelyVisible&&label.Text==t);
+        Border? Marker(Guid? id)=>game.GetVisualDescendants().OfType<Border>().FirstOrDefault(b=>b.Tag is Guid tag&&tag==id&&b.IsEffectivelyVisible);
+        static double Center(Border visual)=>Canvas.GetLeft(visual)+visual.Width*.5;
+        bool At(Guid id)=>Marker(player) is {} p&&Marker(id) is {} target&&Center(p)>=Center(target);
+        void Move(bool down)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=down?KeyDownEvent:KeyUpEvent,PhysicalKey=PhysicalKey.D});
+        void Show(){game.Width=640;game.Height=420;game.Show();}
+        try
+        {
+            Show();await Until(()=>GameDisplays(stockLabel+": 0")&&GameDisplays(rewardLabel+": 0"),"Inventory HUD exported initial state missing");
+            Move(true);await Until(()=>At(recipient)&&GameDisplays(stockLabel+": 3"),"Inventory HUD exported collection missing");Move(false);
+            Click(game.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid tag&&tag==savedHud.Buttons.Single().Id));
+            await Until(()=>GameDisplays(stockLabel+": 0")&&GameDisplays(rewardLabel+": 3"),"Inventory HUD exported delivery missing");
+            Move(true);await Until(()=>At(checkpoint),"Inventory HUD completion checkpoint missing");Move(false);
+            game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.Escape});game.UpdateLayout();
+            var save=Action(game,"GameSaveCheckpoint");await Until(()=>save.IsEffectivelyVisible&&save.IsEnabled,"Inventory HUD saved checkpoint unavailable");Click(save);
+            await Until(()=>slot.Exists(),"Inventory HUD actual slot missing");
+            if(slot.Load().Session.Single(v=>v.Key==reward).Value!=3||slot.Load().ZoneId!=checkpoint)throw new Exception("Inventory HUD saved reward mismatch");
+        }finally{game.Close();}
+        game=RuntimePreviewWindow.OpenGame(data,saves);
+        try
+        {
+            Show();await Until(()=>GameDisplays(rewardLabel+": 0"),"Inventory HUD fresh reopen missing");game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.Escape});game.UpdateLayout();
+            var load=Action(game,"GameLoadCheckpoint");await Until(()=>load.IsEffectivelyVisible&&load.IsEnabled,"Inventory HUD old slot unavailable");Click(load);
+            await Until(()=>GameDisplays(stockLabel+": 0")&&GameDisplays(rewardLabel+": 3"),"Inventory HUD restored live counters mismatch");
+            CaptureTestWindow(game,"inventory-hud-restored-small");
+            Move(true);await Until(()=>GameDisplays(L("ScriptObjectiveReached")),"Inventory HUD exported win missing");Move(false);
+        }finally{game.Close();}
+    }
+
+    /// <summary>Author collection, delivery, reward and status in one operation; resume actual prior and completed checkpoints.</summary>
+    private async Task VerifyCollectionDeliveryRecipeAsync(DirectoryInfo root)
+    {
+        const string key="Inventory.Relics",complete="Quest.RelicsDelivered",reward="Inventory.Stars",countCaption="Реликвии: ",rewardCaption="Звёзды: ";
+        const string initial="Соберите реликвии",progress="Доставьте реликвии",ready="Задание выполнено",success="Реликвии приняты";
+        string L(string resource)=>EditorLocalization.Get(resource);
+        var project=await _projectService.CreateAsync(root.FullName,"Сбор и сдача");
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        const string sprite="Assets/Sprites/crystal.png";Directory.CreateDirectory(Path.Combine(directory,"Assets/Sprites"));
+        File.Copy(Path.GetFullPath("samples/2D-Demo/Assets/Sprites/crystal.png"),Path.Combine(directory,sprite));
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        ForgeSceneEntity Object(string name,double x)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name},new ForgeTransform2D(x,0,0,1,1));
+        ForgeSceneEntity Zone(ForgeSceneEntity e,int action=0,int width=16)=>SceneBox2D.Write(e,new SceneBox2D(width,32,IsTrigger:true,TriggerAction:action));
+        var player=SceneBox2D.Write(Object("Игрок",0),new SceneBox2D(4,4));var receiver=Zone(Object("Получатель",-55),width:28);
+        var first=Zone(ForgeSceneSprite2D.Write(Object("Реликвия",55),sprite));var second=Zone(ForgeSceneSprite2D.Write(Object("Реликвия",125),sprite));
+        var partial=Zone(Object("Сохранение",90),6);var delivered=Zone(Object("Сохранение после сдачи",-100),6);
+        HudText Text(string text,double y,string? binding=null)=>new(){Id=Guid.NewGuid(),Text=text,Anchor=HudAnchor.TopLeft,OffsetX=8,OffsetY=y,Width=340,Height=28,FontSize=17,Color="#FFFFFF",
+            Binding=binding is null?null:new HudBinding{Source=HudValueSource.SessionInt,SessionKey=binding}};
+        var status=Text("Задание",8);var count=Text(countCaption,40,key);var stars=Text(rewardCaption,72,reward);
+        var button=new HudButton{Id=Guid.NewGuid(),Text="Сдать",Anchor=HudAnchor.TopRight,OffsetX=12,OffsetY=12,Width=100,Height=34,FontSize=17,Color="#FFFFFF",Background="#205040"};
+        scene=SceneCheckpointAutosave.Write(SceneHud.Write(new ScenePlayer(player.Id,80).Write(scene with{Entities=[player,receiver,first,second,partial,delivered]}),
+            new HudDocument{Version=1,Texts=[status,count,stars],Buttons=[button]}),true);
+        await _projectService.SaveSceneAsync(project,scene);
+        var catalog=await _projectService.LoadSceneCatalogAsync(project,scene);
+        var draft=SceneGraphDraft.Create("Сдача",ProjectService.GraphTriggers(scene),ProjectService.GraphSceneTargets(scene,catalog),
+            ProjectService.GraphEntities(scene),ProjectService.GraphButtons(scene),ProjectService.GraphHudElements(scene),hudTexts:ProjectService.GraphHudTexts(scene));
+        var original=await ProjectService.SaveSceneGraphAsync(project,scene,draft.Document,null);
+        var settings=new CollectionDeliverySettings(new([first.Id,second.Id],new(key,1,countCaption)),receiver.Id,
+            new(key,2,complete,success,"E",button.Id,QuestTurnInAction.Stay,RewardKey:reward,RewardAmount:4),
+            new(complete,1,status.Id,initial,progress,ready,key,2));
+        SceneGraphDraft Draft(GraphDocument doc)=>new(doc,ProjectService.GraphTriggers(scene),ProjectService.GraphSceneTargets(scene,catalog),
+            ProjectService.GraphEntities(scene),ProjectService.GraphButtons(scene),ProjectService.GraphHudElements(scene),hudTexts:ProjectService.GraphHudTexts(scene));
+        var fixture=Draft(original.Document);
+        foreach(var invalid in new[]{settings with{Receiver=first.Id},settings with{Receiver=partial.Id},settings with{Delivery=settings.Delivery with{Required=3}},
+            settings with{Delivery=settings.Delivery with{CompletionKey=key}},settings with{Delivery=settings.Delivery with{Key="D"}},settings with{Delivery=settings.Delivery with{RewardKey=complete}},
+            settings with{Mission=settings.Mission! with{TextId=count.Id}},settings with{Mission=settings.Mission! with{ProgressCounterKey="Wrong.Key"}}})
+        {
+            try{fixture.InsertCollectionDelivery(scene,invalid);throw new Exception("Invalid delivery wizard accepted");}catch(InvalidOperationException){}
+            if(!ReferenceEquals(fixture.Document,original.Document)||fixture.CanUndo)throw new Exception("Invalid delivery wizard changed graph");
+        }
+        byte[] sceneBytes=File.ReadAllBytes(scene.SceneFilePath);
+        async Task Until(Func<bool> ok,string error){for(int i=0;i<220&&!ok();i++)await Task.Delay(40);if(!ok())throw new Exception(error);}
+        static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static T Find<T>(Window window,string name)where T:Control=>window.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+        Button Action(Window window,string resource)=>window.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L(resource));
+        await ShowProjectAsync(project);var opening=ShowSceneGraphAsync();GraphEditorWindow? graph=null;
+        try
+        {
+            await Until(()=>(graph=OwnedWindows.OfType<GraphEditorWindow>().SingleOrDefault(w=>w.IsVisible)) is not null,"Delivery wizard graph missing");
+            var editor=graph??throw new Exception("Delivery wizard graph null");Click(Action(editor,"GraphMoreTools"));
+            async Task<Window> Open()
+            {
+                Click(Action(editor,"GraphRecipes"));await Until(()=>editor.OwnedWindows.Any(w=>w.IsVisible&&w.Title==L("GraphRecipes")),"Delivery wizard picker missing");
+                var modal=editor.OwnedWindows.Single(w=>w.IsVisible&&w.Title==L("GraphRecipes"));Find<ComboBox>(modal,"GraphRecipeChoice").SelectedIndex=9;return modal;
+            }
+            void Configure(Window modal)
+            {
+                Click(Find<Button>(modal,"CollectionDeliveryGroupSelectAll"));Find<TextBox>(modal,"CollectionDeliveryGroupKey").Text=key;Find<TextBox>(modal,"CollectionDeliveryGroupPrefix").Text=countCaption;
+                void Pick(string name,Guid id){var combo=Find<ComboBox>(modal,name);combo.SelectedItem=combo.Items.Cast<object>().Single(o=>o.ToString()!.Contains(id.ToString("D")));}
+                Pick("CollectionDeliveryReceiver",receiver.Id);Pick("CollectionDeliveryButton",button.Id);Pick("CollectionDeliveryHud",status.Id);
+                Find<TextBox>(modal,"CollectionDeliveryRequired").Text="2";Find<TextBox>(modal,"CollectionDeliveryCompletion").Text=complete;Find<TextBox>(modal,"CollectionDeliverySuccess").Text=success;
+                Find<CheckBox>(modal,"CollectionDeliveryRewardEnabled").IsChecked=true;Find<TextBox>(modal,"CollectionDeliveryRewardKey").Text=reward;Find<TextBox>(modal,"CollectionDeliveryRewardAmount").Text="4";
+                Find<TextBox>(modal,"CollectionDeliveryInitial").Text=initial;Find<TextBox>(modal,"CollectionDeliveryProgress").Text=progress;Find<TextBox>(modal,"CollectionDeliveryReady").Text=ready;
+            }
+            var modal=await Open();
+            try
+            {
+                Configure(modal);var insert=Find<Button>(modal,"GraphRecipeInsert");await Until(()=>insert.IsEnabled,"Delivery wizard valid setup disabled");
+                Find<TextBox>(modal,"CollectionDeliveryCompletion").Text=key;await Until(()=>!insert.IsEnabled,"Delivery wizard duplicate completion key accepted");
+                Find<TextBox>(modal,"CollectionDeliveryCompletion").Text=complete;await Until(()=>insert.IsEnabled&&new[]{receiver.Id,button.Id,status.Id}.All(id=>Find<TextBlock>(modal,"CollectionDeliveryPreview").Text!.Contains(id.ToString("D")))&&Find<TextBlock>(modal,"CollectionDeliveryPreview").Text!.Contains(reward),"Delivery wizard preview missing exact identities");
+                Click(Find<Button>(modal,"GraphRecipeCancel"));await Until(()=>!modal.IsVisible,"Delivery wizard cancel not closed");
+            }finally{if(modal.IsVisible)modal.Close();}
+            if(Action(editor,"GraphUndo").IsEnabled)throw new Exception("Delivery wizard cancel changed history");
+            modal=await Open();
+            try{Configure(modal);var insert=Find<Button>(modal,"GraphRecipeInsert");await Until(()=>insert.IsEnabled,"Delivery wizard valid setup rejected");Click(insert);await Until(()=>!modal.IsVisible,"Delivery wizard apply not closed");}
+            finally{if(modal.IsVisible)modal.Close();}
+            await Until(()=>Action(editor,"GraphUndo").IsEnabled,"Delivery wizard Undo missing");Click(Action(editor,"GraphUndo"));
+            await Until(()=>!Action(editor,"GraphUndo").IsEnabled&&Action(editor,"GraphRedo").IsEnabled,"Delivery wizard not one Undo");Click(Action(editor,"GraphRedo"));
+            await Until(()=>Action(editor,"GraphUndo").IsEnabled&&!Action(editor,"GraphRedo").IsEnabled,"Delivery wizard redo missing");Click(Action(editor,"SaveNow"));
+            await Until(()=>!editor.IsVisible,"Delivery wizard Save not closed");await opening;
+        }finally{if(graph?.IsVisible==true)graph.Close(false);await opening;}
+        var saved=await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Delivery wizard saved graph missing");
+        var savedDraft=Draft(saved.Document);var quest=savedDraft.QuestTurnInEdits(scene).Single();
+        if(!sceneBytes.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath))||savedDraft.CollectibleEdits(scene).Length!=2||
+            savedDraft.LinkedQuestMissionHuds(scene,quest).Single().Target!=status.Id||quest.Trigger!=receiver.Id||quest.RewardAmount!=4)
+            throw new Exception("Delivery wizard broke re-edit compatibility or scene identity");
+        try
+        {
+            OnRunClick(this,new RoutedEventArgs());OnPauseRuntimeClick(this,new RoutedEventArgs());var world=_runtimeService??throw new Exception("Delivery wizard F5 missing");await Task.Delay(80);world.SetPreviewFocus(true);
+            void Step(int ticks){for(int i=0;i<ticks;i++)OnStepRuntimeClick(this,new RoutedEventArgs());}
+            void Walk(int direction,Func<bool> done){world.SetMovementKey(direction,true);for(int i=0;i<350&&!done()&&!world.GameEnded;i++)Step(1);world.SetMovementKey(direction,false);if(!done())throw new Exception("Delivery wizard F5 route not reached");}
+            void Press(){world.SetGraphKey("E",true);Step(1);world.SetGraphKey("E",false);Step(1);}
+            Press();if(world.SessionState.Read(complete)!=0)throw new Exception("Outside delivery accepted");
+            Walk(1,()=>world.CaptureSnapshot().Single(e=>e.Id==player.Id).Transform.PositionX<=-55);Press();
+            if(world.SessionState.Read(complete)!=0||world.SessionState.Read(reward)!=0)throw new Exception("Insufficient delivery accepted");
+            Walk(3,()=>world.SessionState.Read(key)==2);Walk(1,()=>world.CaptureSnapshot().Single(e=>e.Id==player.Id).Transform.PositionX<=-55);
+            Press();Press();if(world.SessionState.Read(key)!=0||world.SessionState.Read(complete)!=1||world.SessionState.Read(reward)!=4||world.GameEnded)throw new Exception("Delivery wizard F5 atomic one-time reward mismatch");
+        }finally{StopRuntime();}
+        string runtime=Path.Combine(root.FullName,"DeliveryWizardRuntime"),parent=Path.Combine(root.FullName,"DeliveryWizardExport"),saves=Path.Combine(root.FullName,"DeliveryWizardSaves");
+        Directory.CreateDirectory(Path.Combine(runtime,"Engine"));Directory.CreateDirectory(Path.Combine(runtime,"Editor"));Directory.CreateDirectory(parent);
+        File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");WriteRuntimeFixtureManifest(runtime);
+        string data=Path.Combine(Path.GetDirectoryName(await ProjectService.ExportGameAsync(runtime,parent,project,scene))!,"Data","Project.forgeproj");
+        var exported=await _projectService.OpenAsync(data);var auto=CheckpointSaveStore.Autosave(saves,exported.ProjectId);var game=RuntimePreviewWindow.OpenGame(data,saves);
+        bool Displays(string t)=>game.GetVisualDescendants().OfType<TextBlock>().Any(label=>label.IsEffectivelyVisible&&label.Text==t);
+        void Move(PhysicalKey k,bool down)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=down?KeyDownEvent:KeyUpEvent,PhysicalKey=k});
+        void Show(){game.Width=640;game.Height=420;game.Show();}
+        void Deliver()=>Click(game.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid tag&&tag==button.Id&&b.IsEffectivelyVisible));
+        Border? Marker(Guid id)=>game.GetVisualDescendants().OfType<Border>().FirstOrDefault(b=>b.Tag is Guid tag&&tag==id&&b.IsEffectivelyVisible);
+        static double Center(Border visual)=>Canvas.GetLeft(visual)+visual.Width*.5;
+        bool Near()=>Marker(player.Id) is {} actor&&Marker(receiver.Id) is {} npc&&Center(actor)<=Center(npc);
+        async Task Load(Guid zone)
+        {
+            Show();await Until(()=>Displays(initial),"Delivery wizard fresh reopen missing");game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.Escape});game.UpdateLayout();
+            var slots=game.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="GameSaveSlotChoice");slots.SelectedIndex=CheckpointSaveStore.SlotCount;
+            var load=Action(game,"GameLoadCheckpoint");await Until(()=>load.IsEffectivelyVisible&&load.IsEnabled,"Delivery wizard checkpoint unavailable");
+            if(auto.Load().ZoneId!=zone)throw new Exception("Delivery wizard wrong saved zone");Click(load);
+        }
+        try
+        {
+            Show();await Until(()=>Displays(initial)&&Displays(countCaption+"0"),"Delivery wizard standalone initial missing");
+            Move(PhysicalKey.D,true);await Until(()=>auto.Exists()&&auto.Load().ZoneId==partial.Id&&auto.Load().Session.Any(v=>v.Key==key&&v.Value==1),"Delivery wizard partial save missing");Move(PhysicalKey.D,false);
+        }finally{game.Close();}
+        game=RuntimePreviewWindow.OpenGame(data,saves);
+        try
+        {
+            await Load(partial.Id);await Until(()=>Displays(initial)&&Displays(countCaption+"1"),"Delivery wizard partial stock not restored");
+            Move(PhysicalKey.D,true);await Until(()=>Displays(progress)&&Displays(countCaption+"2"),"Delivery wizard ready to deliver missing");Move(PhysicalKey.D,false);
+            Deliver();await Until(()=>Displays(L("ScriptQuestOutside"))&&Displays(countCaption+"2")&&Displays(rewardCaption+"0"),"Outside HUD delivery changed stock or missing refusal");
+            Move(PhysicalKey.A,true);await Until(Near,"Delivery wizard receiver interior not reached");Move(PhysicalKey.A,false);Deliver();
+            await Until(()=>Displays(ready)&&Displays(countCaption+"0")&&Displays(rewardCaption+"4"),"Delivery wizard completed HUD/reward missing");
+            Deliver();await Until(()=>Displays(L("ScriptQuestAlready"))&&Displays(countCaption+"0")&&Displays(rewardCaption+"4"),"Delivery wizard duplicate reward or missing already-complete hint");
+            Move(PhysicalKey.A,true);await Until(()=>auto.Exists()&&auto.Load().ZoneId==delivered.Id&&auto.Load().Session.Any(v=>v.Key==complete&&v.Value==1),"Delivery wizard completed save missing");Move(PhysicalKey.A,false);
+            CaptureTestWindow(game,"collection-delivery-completed");
+        }finally{game.Close();}
+        game=RuntimePreviewWindow.OpenGame(data,saves);
+        try
+        {
+            await Load(delivered.Id);await Until(()=>Displays(ready)&&Displays(countCaption+"0")&&Displays(rewardCaption+"4"),"Delivery wizard completed state lost");
+            Move(PhysicalKey.D,true);await Until(()=>Marker(player.Id) is {} actor&&Marker(receiver.Id) is {} npc&&Center(actor)>=Center(npc),"Delivery wizard restored receiver interior not reached");Move(PhysicalKey.D,false);
+            Deliver();await Until(()=>Displays(L("ScriptQuestAlready"))&&Displays(rewardCaption+"4")&&Displays(countCaption+"0"),"Delivery wizard restored completion was repeatable");
+        }finally{game.Close();}
+    }
+
     /// <summary>Build a complete no-code collection objective, try the closed finish and resume a real exported checkpoint.</summary>
     private async Task VerifyCollectionObjectiveRecipeAsync(DirectoryInfo root)
     {
@@ -110,6 +381,7 @@ public partial class MainWindow
             Move(PhysicalKey.D,true);await Until(()=>Displays(progress)&&Displays(caption+"1")&&auto.Exists()&&auto.Load().ZoneId==checkpoint.Id&&auto.Load().Session.Any(v=>v.Key==key&&v.Value==1),"Objective partial checkpoint missing");Move(PhysicalKey.D,false);
             CaptureTestWindow(game,"collection-objective-partial");
         }finally{game.Close();}
+        var oldPartial=auto.Load(); // Exact runtime-produced checkpoint, retained for the later re-export acceptance.
         game=RuntimePreviewWindow.OpenGame(data,saves);
         try
         {
@@ -120,6 +392,77 @@ public partial class MainWindow
             Move(PhysicalKey.D,true);await Until(()=>Displays(ready)&&Displays(caption+"2"),"Objective ready HUD missing");Move(PhysicalKey.D,false);
             CaptureTestWindow(game,"collection-objective-ready");
             Move(PhysicalKey.A,true);await Until(()=>Displays(L("ScriptObjectiveReached")),"Objective standalone victory missing");Move(PhysicalKey.A,false);
+        }finally{game.Close();}
+        var editDraft=Draft(saved.Document);var shape=editDraft.ObjectiveGateEdits(scene).Single();
+        var linked=editDraft.LinkedObjectiveHuds(scene,shape).Single();
+        if(linked.Target!=status.Id||shape.Threshold!=2||shape.Trigger!=finish.Id)throw new Exception("Objective edit exact shape/HUD mismatch");
+        var beforeEdit=editDraft.Document;
+        try{editDraft.ApplyObjectiveGateEdit(scene,shape,new(1,blocked,"Новая победа",new(Guid.NewGuid(),initial,progress,ready)));throw new Exception("Incorrect HUD linked to objective");}catch(InvalidOperationException){}
+        if(!ReferenceEquals(beforeEdit,editDraft.Document)||editDraft.CanUndo)throw new Exception("Invalid objective edit changed graph");
+        var customized=Draft(beforeEdit with{Nodes=beforeEdit.Nodes.Select(n=>n.Id==shape.Failure?n with{Properties=new(n.Properties){["text"]=System.Text.Json.JsonSerializer.SerializeToElement("Чужая подпись")}}:n).ToArray()});
+        if(customized.ObjectiveGateEdits(scene).Length!=0)throw new Exception("Customized objective incorrectly recognized");
+        const string editedReady="Одна реликвия достаточна",editedSuccess="Новая победа",editedBlocked="Нужна реликвия.";
+        var editOpening=ShowSceneGraphAsync();GraphEditorWindow? editWindow=null;
+        try
+        {
+            await Until(()=>(editWindow=OwnedWindows.OfType<GraphEditorWindow>().SingleOrDefault(w=>w.IsVisible)) is not null,"Objective edit graph missing");
+            var editor=editWindow??throw new Exception("Objective edit graph null");Click(Action(editor,"GraphMoreTools"));
+            async Task<Window> OpenEdit()
+            {
+                var button=Find<Button>(editor,"GraphObjectiveGateEditButton");await Until(()=>button.IsEffectivelyVisible,"Objective edit action missing");
+                Click(button);await Until(()=>editor.OwnedWindows.Any(w=>w.IsVisible&&w.Title==L("ScriptObjectiveEditTitle")),"Objective edit modal missing");
+                return editor.OwnedWindows.Single(w=>w.IsVisible&&w.Title==L("ScriptObjectiveEditTitle"));
+            }
+            void ConfigureEdit(Window modal)
+            {
+                Find<TextBox>(modal,"ObjectiveEditThreshold").Text="1";Find<TextBox>(modal,"ObjectiveEditHint").Text=editedBlocked;Find<TextBox>(modal,"ObjectiveEditSuccess").Text=editedSuccess;
+                var hud=Find<ComboBox>(modal,"ObjectiveEditHud");hud.SelectedItem=hud.Items.Cast<object>().Single(o=>o.ToString()!.Contains(status.Id.ToString("D")));
+                Find<TextBox>(modal,"ObjectiveEditHudReady").Text=editedReady;
+            }
+            var modal=await OpenEdit();
+            try
+            {
+                var apply=Find<Button>(modal,"ObjectiveEditApply");await Until(()=>!apply.IsEnabled,"Unchanged objective edit enabled");
+                ConfigureEdit(modal);await Until(()=>apply.IsEnabled&&Find<TextBlock>(modal,"ObjectiveEditPreview").Text!.Contains(status.Id.ToString("D"))&&Find<TextBlock>(modal,"ObjectiveEditPreview").Text!.Contains(editedReady),"Objective edit preview missing linked HUD");
+                Find<TextBox>(modal,"ObjectiveEditThreshold").Text="0";await Until(()=>!apply.IsEnabled,"Objective edit zero threshold enabled");
+                Find<TextBox>(modal,"ObjectiveEditThreshold").Text="1";await Until(()=>apply.IsEnabled,"Objective edit valid threshold disabled");
+                modal.UpdateLayout();await Task.Delay(100);CaptureTestWindow(modal,"collection-objective-edit");
+                Click(Find<Button>(modal,"ObjectiveEditCancel"));await Until(()=>!modal.IsVisible,"Objective edit cancel not closed");
+            }finally{if(modal.IsVisible)modal.Close();}
+            if(Action(editor,"GraphUndo").IsEnabled)throw new Exception("Objective edit cancellation changed history");
+            modal=await OpenEdit();
+            try{ConfigureEdit(modal);var apply=Find<Button>(modal,"ObjectiveEditApply");await Until(()=>apply.IsEnabled,"Objective edit apply disabled");Click(apply);await Until(()=>!modal.IsVisible,"Objective edit apply not closed");}
+            finally{if(modal.IsVisible)modal.Close();}
+            await Until(()=>Action(editor,"GraphUndo").IsEnabled,"Objective edit Undo missing");Click(Action(editor,"GraphUndo"));
+            await Until(()=>!Action(editor,"GraphUndo").IsEnabled&&Action(editor,"GraphRedo").IsEnabled,"Objective edit not one Undo");Click(Action(editor,"GraphRedo"));
+            await Until(()=>Action(editor,"GraphUndo").IsEnabled&&!Action(editor,"GraphRedo").IsEnabled,"Objective edit Redo missing");
+            Click(Action(editor,"SaveNow"));await Until(()=>!editor.IsVisible,"Objective edit Save not closed");await editOpening;
+        }finally{if(editWindow?.IsVisible==true)editWindow.Close(false);await editOpening;}
+        var balanced=await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Edited objective source missing");
+        var afterDraft=Draft(balanced.Document);var edited=afterDraft.ObjectiveGateEdits(scene).Single();var editedHud=afterDraft.LinkedObjectiveHuds(scene,edited).Single();
+        if(edited.Entry!=shape.Entry||edited.Threshold!=1||edited.Hint!=editedBlocked||edited.Initial.Success!=editedSuccess||editedHud.Entry!=linked.Entry||
+            editedHud.Initial.Threshold!=1||editedHud.Initial.ReadyText!=editedReady||!balanced.Document.Connections.SequenceEqual(saved.Document.Connections)||!sceneBytes.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)))
+            throw new Exception("Objective edit changed topology or failed linked HUD sync");
+        try
+        {
+            OnRunClick(this,new RoutedEventArgs());OnPauseRuntimeClick(this,new RoutedEventArgs());var world=_runtimeService??throw new Exception("Edited objective F5 missing");await Task.Delay(80);world.SetPreviewFocus(true);
+            void Walk(int direction,Func<bool> done){world.SetMovementKey(direction,true);for(int i=0;i<320&&!done()&&!world.GameEnded;i++)OnStepRuntimeClick(this,new RoutedEventArgs());world.SetMovementKey(direction,false);if(!done())throw new Exception("Edited objective F5 route not reached");}
+            Walk(1,()=>world.LogicStatus?.StartsWith(editedBlocked)==true);Walk(3,()=>world.SessionState.Read(key)==1);Walk(1,()=>world.GameWon);
+            if(world.SessionState.Read(key)!=1||!world.CaptureSnapshot().Single(e=>e.Id==second.Id).Visible)throw new Exception("Edited objective incorrectly collected second item");
+        }finally{StopRuntime();}
+        string editedParent=Path.Combine(root.FullName,"ObjectiveEdited"),oldProfile=Path.Combine(root.FullName,"ObjectivePriorPartial");Directory.CreateDirectory(editedParent);
+        var kept=CheckpointSaveStore.Autosave(oldProfile,exported.ProjectId);kept.Save(oldPartial);
+        data=Path.Combine(Path.GetDirectoryName(await ProjectService.ExportGameAsync(runtime,editedParent,project,scene))!,"Data","Project.forgeproj");
+        game=RuntimePreviewWindow.OpenGame(data,oldProfile);
+        try
+        {
+            Show();await Until(()=>Displays(initial),"Edited objective fresh reopen failed");game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.Escape});game.UpdateLayout();
+            var slots=game.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="GameSaveSlotChoice");slots.SelectedIndex=CheckpointSaveStore.SlotCount;
+            var load=Action(game,"GameLoadCheckpoint");await Until(()=>load.IsEffectivelyVisible&&load.IsEnabled,"Edited objective old save unavailable");Click(load);
+            await Until(()=>Displays(editedReady)&&Displays(caption+"1"),"Edited objective did not re-evaluate old count");
+            CaptureTestWindow(game,"collection-objective-edited-restore");
+            Move(PhysicalKey.A,true);await Until(()=>Displays(editedSuccess),"Edited objective old save victory missing");Move(PhysicalKey.A,false);
+            if(!Displays(caption+"1"))throw new Exception("Edited objective old stock changed");
         }finally{game.Close();}
     }
 
@@ -838,7 +1181,7 @@ public partial class MainWindow
         SceneGraphDraft Draft(ForgeSceneManifest level,GraphDocument doc)=>new(doc,ProjectService.GraphTriggers(level),ProjectService.GraphSceneTargets(level,catalog),
             ProjectService.GraphEntities(level),ProjectService.GraphButtons(level),ProjectService.GraphHudElements(level),hudTexts:ProjectService.GraphHudTexts(level));
         var fixture=Draft(scene,source.Document);var quest=fixture.QuestTurnInEdits(scene).Single();var linked=fixture.LinkedQuestMissionHuds(scene,quest).Single();
-        var original=quest.Initial;var edit=new QuestTurnInEditValues(2,0,success,new(linked.Entry,initialCaption,readyCaption,doneCaption));
+        var original=quest.Initial;var edit=new QuestTurnInEditValues(2,original.RewardAmount,success,new(linked.Entry,initialCaption,readyCaption,doneCaption));
         if(quest.StockKey!=inventory||quest.CompletionKey!=completed||quest.Required!=3||linked.Target!=goal.Id||linked.Initial.ProgressThreshold!=3||
             fixture.ApplyQuestTurnInEdit(scene,quest,original)||fixture.CanUndo)throw new Exception("Linked quest identity or no-op incorrect");
         foreach(var invalid in new[]{edit with{Hud=edit.Hud! with{Entry=Guid.NewGuid()}},edit with{Hud=edit.Hud! with{ProgressText=" "}},edit with{Required=0}})
@@ -1380,15 +1723,12 @@ public partial class MainWindow
         var outcome=instance.ClickUi(button.Id,GraphCompiler.MaxNodes);
         if(!outcome.Commands.Any(c=>c.Kind==GraphGameCommandKind.ChangeScene&&c.SceneId==destination)||carried.Read(flag)!=1||carried.Read(reward)!=5)
             throw new Exception("Quest edit transition outcome changed");
-        // A ready QuestLab without a reward remains editable without inventing a reward key or writer.
-        var labProject=await _projectService.CreateFromTemplateAsync(root.FullName,"Edit quest without reward check",Path.GetFullPath("samples/2D-Demo"),questLab:true);
-        var labScene=await _projectService.LoadMainSceneAsync(labProject);
-        var labSource=await ProjectService.ReadSceneGraphSourceAsync(labProject,labScene)??throw new Exception("Quest edit QuestLab graph missing");
-        var labDraft=new SceneGraphDraft(labSource.Document,ProjectService.GraphTriggers(labScene),sceneEntities:ProjectService.GraphEntities(labScene),
-            sceneButtons:ProjectService.GraphButtons(labScene),hudElements:ProjectService.GraphHudElements(labScene),hudTexts:ProjectService.GraphHudTexts(labScene));
-        var labShape=labDraft.QuestTurnInEdits(labScene).Single();
-        if(labShape.RewardKey is not null||labShape.Capacity.HasValue||!labDraft.ApplyQuestTurnInEdit(labScene,labShape,labShape.Initial with{Required=2}))
-            throw new Exception("Quest edit no-reward QuestLab unavailable");
+        // Existing no-reward recipes remain editable independently of the upgraded rewarded beginner template.
+        var labDraft=New();
+        labDraft.AttachQuestTurnIn(scene,recipient,settings with{RewardKey=null,RewardAmount=0});
+        var labShape=labDraft.QuestTurnInEdits(scene).Single();
+        if(labShape.RewardKey is not null||labShape.Capacity.HasValue||!labDraft.ApplyQuestTurnInEdit(scene,labShape,labShape.Initial with{Required=3}))
+            throw new Exception("Quest edit no-reward recipe unavailable");
 
         // Capture separate genuine old standalone checkpoints: unfinished stock and completed old reward.
         string runtime=Path.Combine(root.FullName,"QuestEditRuntime"),oldParent=Path.Combine(root.FullName,"QuestEditOld"),newParent=Path.Combine(root.FullName,"QuestEditNew");
@@ -3628,7 +3968,7 @@ public partial class MainWindow
     /// <summary>Open the ready quest template and play the actual F5 and exported standalone route.</summary>
     private async Task VerifyQuestLabTemplateAsync(DirectoryInfo root)
     {
-        const string inventory="Quest.Samples",completed="Quest.Delivered";
+        const string inventory="Quest.Samples",completed="Quest.Delivered",reward="Quest.Reward";
         string L(string key)=>EditorLocalization.Get(key);
         string template=Path.GetFullPath("samples/2D-Demo");
         var originals=Directory.EnumerateFiles(template,"*",SearchOption.AllDirectories).ToDictionary(path=>path,File.ReadAllBytes);
@@ -3641,6 +3981,14 @@ public partial class MainWindow
             scene.Entities.Count(e=>SceneBox2D.Read(e)?.TriggerAction==6)!=2||
             !ProjectTemplateCatalog.Describe("TemplateQuestLabOption",scene.Name,true).Matches("quest"))
             throw new Exception("Quest template catalog or generated room incomplete");
+        var source=await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Quest starter graph missing");
+        var editable=new SceneGraphDraft(source.Document,ProjectService.GraphTriggers(scene),sceneEntities:ProjectService.GraphEntities(scene),
+            sceneButtons:ProjectService.GraphButtons(scene),hudElements:ProjectService.GraphHudElements(scene),hudTexts:ProjectService.GraphHudTexts(scene));
+        var delivery=editable.QuestTurnInEdits(scene).Single();
+        if(editable.CollectibleEdits(scene).Length!=3||delivery.RewardKey!=reward||delivery.RewardAmount!=3||
+            editable.LinkedQuestMissionHuds(scene,delivery).Single().Target!=goal||editable.ObjectiveGateEdits(scene).Length!=1||
+            !hud.Texts.Any(t=>t.Binding?.SessionKey==reward&&t.Text==L("QuestLabReward")))
+            throw new Exception("Quest starter does not expose editable complete quest and reward HUD");
         await ShowProjectAsync(project);
         try
         {
@@ -3657,20 +4005,20 @@ public partial class MainWindow
                 if(!done())throw new Exception(error);
             }
             string Goal()=>world.Hud.Texts.Single(t=>t.Id==goal).Text;
-            if(Goal()!=L("QuestLabInitial")||world.SessionState.Read(inventory)!=0)throw new Exception("Quest template fresh goal");
+            if(Goal()!=L("QuestLabInitial")||world.SessionState.Read(inventory)!=0||world.SessionState.Read(reward)!=0)throw new Exception("Quest template fresh goal");
             Walk(()=>world.SessionState.Read(inventory)==3,"Quest template crystals not reachable");Step(15);
             if(Goal()!=L("QuestLabReady"))throw new Exception("Quest template did not show delivery instruction");
             await Task.Delay(80);CaptureTestWindow(view,"quest-lab-ready");
-            Walk(()=>world.LogicStatus==EditorLocalization.Format("ScriptQuestNearBoth","E"),"Quest template recipient not reachable");
+            Walk(()=>world.LogicStatus==EditorLocalization.Format("ScriptQuestNearBoth","E")&&world.CaptureSnapshot().Single(e=>e.Id==ScenePlayer.Read(scene).Id).Transform.PositionX>=95,"Quest template recipient not reachable");
             var before=world.CaptureCheckpoint()??throw new Exception("Quest template before checkpoint missing");
-            if(before.SharedState?.Read(inventory)!=3||before.SharedState.Read(completed)!=0)throw new Exception("Quest template before checkpoint incorrect");
+            if(before.SharedState?.Read(inventory)!=3||before.SharedState.Read(completed)!=0||before.SharedState.Read(reward)!=0)throw new Exception("Quest template before checkpoint incorrect");
             world.SetGraphKey("E",true);Step(1);world.SetGraphKey("E",false);Step(15);
-            if(world.SessionState.Read(inventory)!=0||world.SessionState.Read(completed)!=1||Goal()!=L("QuestLabDone"))
+            if(world.SessionState.Read(inventory)!=0||world.SessionState.Read(completed)!=1||world.SessionState.Read(reward)!=3||Goal()!=L("QuestLabDone"))
                 throw new Exception("Quest template delivery or final goal incorrect");
             await Task.Delay(80);CaptureTestWindow(view,"quest-lab-delivered");
             Walk(()=>world.GameWon,"Quest template exit not reachable");
             var after=world.CaptureCheckpoint()??throw new Exception("Quest template after checkpoint missing");
-            if(world.GameLost||world.CheckpointRevision<2||after.SharedState?.Read(completed)!=1||after.SharedState.Read(inventory)!=0)
+            if(world.GameLost||world.CheckpointRevision<2||after.SharedState?.Read(completed)!=1||after.SharedState.Read(inventory)!=0||after.SharedState.Read(reward)!=3)
                 throw new Exception("Quest template final checkpoint incorrect");
         }
         finally{StopRuntime();}
@@ -3695,7 +4043,7 @@ public partial class MainWindow
         Button Control(string key)=>game.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L(key));
         ComboBox Slots()=>game.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="GameSaveSlotChoice");
         bool Displays(string text)=>game.GetVisualDescendants().OfType<TextBlock>().Any(label=>label.IsVisible&&label.Text==text);
-        bool State(int count,int flag)=>Displays(L("QuestLabInventory")+count)&&Displays(L("QuestLabDelivered")+flag);
+        bool State(int count,int flag)=>Displays(L("QuestLabInventory")+count)&&Displays(L("QuestLabDelivered")+flag)&&Displays(L("QuestLabReward")+(flag==1?3:0));
         async Task Until(Func<bool> ready,string error){for(int i=0;i<180&&!ready();i++)await Task.Delay(50);if(!ready())throw new Exception(error);}
         void MoveKey(bool down,PhysicalKey key=PhysicalKey.D)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=down?KeyDownEvent:KeyUpEvent,PhysicalKey=key});
         void Pause()=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.Escape});
@@ -3740,7 +4088,7 @@ public partial class MainWindow
         {
             int Read(string key)=>saved.Session.SingleOrDefault(value=>value.Key==key)?.Value??0;
             if(saved.ProjectId!=exported.ProjectId||saved.SceneId!=scene.SceneId||saved.ZoneId!=zone||
-                Read(inventory)!=amount||Read(completed)!=flag||saved.Session.Count(value=>value.Key.StartsWith("ForgePickup.",StringComparison.Ordinal)&&value.Value==1)!=3)
+                Read(inventory)!=amount||Read(completed)!=flag||Read(reward)!=(flag==1?3:0)||saved.Session.Count(value=>value.Key.StartsWith("ForgePickup.",StringComparison.Ordinal)&&value.Value==1)!=3)
                 throw new Exception("Quest standalone saved unexpected mission or pickup state");
         }
         async Task OpenFresh()
@@ -3792,7 +4140,7 @@ public partial class MainWindow
                 throw new Exception("Quest first slot unavailable after reopen");
             Click("GameLoadCheckpoint");
             await Until(()=>!Slots().IsVisible&&State(3,0)&&Displays(L("QuestLabReady")),"Quest first slot failed to restore ready mission");
-            MoveKey(true);await Until(()=>Displays(EditorLocalization.Format("ScriptQuestNearBoth","E")),"Quest restored recipient not reached");MoveKey(false);
+            MoveKey(true);await Until(()=>Displays(EditorLocalization.Format("ScriptQuestNearBoth","E"))&&AtOrPast(recipient),"Quest restored recipient not reached");MoveKey(false);
             Deliver();
             await Until(()=>Displays(L("QuestLabDone"))&&State(0,1),"Quest restored delivery failed");
             // The after-checkpoint is physically beyond the recipient but before the finish.

@@ -323,6 +323,7 @@ public partial class MainWindow
     /// <summary>Route mode is read-only, sees solid tiles in every layer and respects the displayed page boundary.</summary>
     private async Task VerifyTileRoutePreviewAsync(DirectoryInfo root)
     {
+        await VerifyTileStampLibraryAsync(root);
         string directory=Directory.CreateDirectory(Path.Combine(root.FullName,"TileRoutePreview")).FullName;
         const string tile="Assets/Sprites/route-wall.png";
         var cells=Enumerable.Range(-9,18).Where(y=>y!=1).Select(y=>new TileCell(0,y,tile,true,2)).ToArray();

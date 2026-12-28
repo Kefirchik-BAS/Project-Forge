@@ -25,6 +25,10 @@ public partial class MainWindow
         project = _currentProject!;
         var baseline = _currentScene!;
         var initialTree = HierarchyTreeToggle.IsChecked;
+        var initialLayout = CapturePanels();
+        var initialMode = _leftRailMode;
+        double initialHeight = SceneHierarchyList.Height;
+        var initialOuterOffset = ForgeLeftScroll.Offset;
         byte[] manifest = File.ReadAllBytes(project.ProjectFilePath), saved = File.ReadAllBytes(baseline.SceneFilePath);
         var group = new[] { parent.Id, child.Id, other.Id };
         void Unchanged()
@@ -33,47 +37,74 @@ public partial class MainWindow
                 !File.ReadAllBytes(baseline.SceneFilePath).SequenceEqual(saved) || !File.ReadAllBytes(project.ProjectFilePath).SequenceEqual(manifest))
                 throw new Exception("Unconfirmed hierarchy drag changed scene/history/files.");
         }
-        var expectedIds = baseline.Entities.Select(e => e.Id).ToHashSet();
-        Grid? HitRow(Point windowPoint)
+        Grid? RowFromHit(Visual? hit)
         {
-            if (this.TranslatePoint(windowPoint, SceneHierarchyList) is not Point point ||
-                SceneHierarchyList.InputHitTest(point) is not Visual hit ||
-                hit.GetSelfAndVisualAncestors().OfType<ListBoxItem>().FirstOrDefault() is not { Content: ForgeSceneEntity entity } item)
+            if(hit?.GetSelfAndVisualAncestors().OfType<ListBoxItem>().FirstOrDefault() is not { Content: ForgeSceneEntity entity } item)
                 return null;
             return item.GetVisualDescendants().OfType<Grid>()
-                .FirstOrDefault(row => row.Name == "HierarchyDragRow" && Equals(row.Tag, entity.Id));
+                .FirstOrDefault(row=>row.Name=="HierarchyDragRow"&&Equals(row.Tag,entity.Id));
+        }
+        Grid? HitRow(Point windowPoint)
+        {
+            if(this.TranslatePoint(windowPoint,SceneHierarchyList) is not Point point)return null;
+            // Both the actual top-level clipped hit test and the product's list-local hit must agree.
+            var row=RowFromHit(SceneHierarchyList.InputHitTest(point) as Visual);
+            return row is not null&&ReferenceEquals(row,RowFromHit(this.InputHitTest(windowPoint) as Visual))?row:null;
         }
         Point Center(Control control) => control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), this)
             ?? throw new Exception("Hierarchy drag target has no window position.");
+        void ScrollListIntoRail()
+        {
+            if(SceneHierarchyList.TranslatePoint(new Point(0,0),LeftRailContent) is Point top&&ForgeLeftScroll.Viewport.Height>0)
+                ForgeLeftScroll.Offset=new Vector(0,Math.Clamp(top.Y-4,0,Math.Max(0,ForgeLeftScroll.Extent.Height-ForgeLeftScroll.Viewport.Height)));
+        }
         async Task<(TextBlock Handle, Point Destination)> Layout(Guid target)
         {
-            // A completed click/capture or selection refresh can recycle native virtualized containers.
-            // Reacquire both hit-tested rows before EVERY new gesture, never while pointer capture is active.
-            if (HierarchyListScroll() is { } scroll && scroll.Offset.Y != 0) scroll.Offset = default;
-            Grid[] previous = [];
-            Point[] positions = [];
-            int stable = 0;
-            for (int i = 0; i < 250; i++)
+            // This gesture fixture does not test the default 176px rail size (the dedicated rail
+            // scenario already does). Native DPI/font metrics can realize fewer rows in that size.
+            // Scroll the actual list into view; only the required source and destination must be
+            // concurrently visible/hittable, never every unrelated row in a virtualized control.
+            SceneHierarchyList.BringIntoView();
+            ScrollListIntoRail();
+            if(HierarchyListScroll() is { } scroll&&scroll.Offset.Y!=0)scroll.Offset=default;
+            Grid? previousSource=null,previousTarget=null;
+            Point previousSourcePoint=default,previousTargetPoint=default;
+            int stable=0,realized=0;
+            bool sourceHit=false,targetHit=false;
+            for(int i=0;i<250;i++)
             {
                 await Task.Delay(20);
-                var rows = SceneHierarchyList.GetVisualDescendants().OfType<Grid>()
-                    .Where(row => row.Name == "HierarchyDragRow" && row.Bounds.Width > 0 && row.Tag is Guid)
-                    .OrderBy(row => (Guid)row.Tag!).ToArray();
-                if (rows.Length != expectedIds.Count || !rows.Select(row => (Guid)row.Tag!).ToHashSet().SetEquals(expectedIds) ||
-                    rows.Any(row => row.TranslatePoint(new Point(row.Bounds.Width/2,row.Bounds.Height/2),this) is not Point point ||
-                        !ReferenceEquals(HitRow(point),row)))
-                {stable=0;previous=[];positions=[];continue;}
-                var currentPositions=rows.Select(Center).ToArray();
-                stable=previous.SequenceEqual(rows)&&positions.SequenceEqual(currentPositions)?stable+1:1;
-                previous=rows;positions=currentPositions;
-                if(stable<3)continue;
-                var source=rows.Single(row=>Equals(row.Tag,parent.Id));
+                var rows=SceneHierarchyList.GetVisualDescendants().OfType<Grid>()
+                    .Where(row=>row.Name=="HierarchyDragRow"&&row.IsEffectivelyVisible&&row.Bounds.Width>0&&row.Bounds.Height>0).ToArray();
+                realized=rows.Length;
+                Grid? Find(Guid id)=>rows.FirstOrDefault(row=>Equals(row.Tag,id)&&
+                    row.TranslatePoint(new Point(row.Bounds.Width/2,row.Bounds.Height/2),this) is Point at&&ReferenceEquals(HitRow(at),row));
+                var source=Find(parent.Id);var destination=Find(target);
+                sourceHit=source is not null;targetHit=destination is not null;
+                if(source is null||destination is null)
+                {
+                    stable=0;previousSource=null;previousTarget=null;
+                    // A previous click can auto-scroll the outer rail or the inner virtualized list.
+                    ScrollListIntoRail();
+                    if(HierarchyListScroll() is { } inner&&inner.Offset.Y!=0)inner.Offset=default;
+                    continue;
+                }
                 var handle=source.GetVisualDescendants().OfType<TextBlock>()
-                    .SingleOrDefault(item=>item.Name=="HierarchyDragHandle"&&Equals(item.Tag,parent.Id));
-                if(handle is null||!ReferenceEquals(HitRow(Center(handle)),source))continue;
-                return(handle,Center(rows.Single(row=>Equals(row.Tag,target))));
+                    .FirstOrDefault(item=>item.Name=="HierarchyDragHandle"&&Equals(item.Tag,parent.Id)&&
+                        item.IsEffectivelyVisible&&item.Bounds.Width>0&&item.Bounds.Height>0);
+                if(handle is null){stable=0;continue;}
+                var start=Center(handle);var end=Center(destination);
+                if(!ReferenceEquals(HitRow(start),source)||this.InputHitTest(start) is not Visual actual||
+                    !actual.GetSelfAndVisualAncestors().Any(visual=>ReferenceEquals(visual,handle)))
+                {stable=0;continue;}
+                stable=ReferenceEquals(previousSource,source)&&ReferenceEquals(previousTarget,destination)&&
+                    previousSourcePoint==start&&previousTargetPoint==end?stable+1:1;
+                previousSource=source;previousTarget=destination;previousSourcePoint=start;previousTargetPoint=end;
+                if(stable>=3)return(handle,end);
             }
-            throw new Exception($"Hierarchy drag rows did not become stable and hittable for {target:D}; visible={previous.Length}, list={SceneHierarchyList.Bounds.Height:0.##}, offset={HierarchyListScroll()?.Offset.Y:0.##}.");
+            throw new Exception($"Hierarchy drag source/target did not become stable and hittable for {target:D}; " +
+                $"realized={realized}, sourceHit={sourceHit}, targetHit={targetHit}, list={SceneHierarchyList.Bounds.Height:0.##}, " +
+                $"rail={ForgeLeftScroll.Viewport.Height:0.##}, outerOffset={ForgeLeftScroll.Offset.Y:0.##}, innerOffset={HierarchyListScroll()?.Offset.Y:0.##}.");
         }
         bool HighlightMatches(Point point,Guid id) => HitRow(point) is { } row && Equals(row.Tag,id) &&
             ReferenceEquals(_hierarchyDrag?.Highlight,row);
@@ -98,6 +129,15 @@ public partial class MainWindow
 
         try
         {
+            // Give the actual hierarchy list a deliberate gesture-testing height and the outer rail room
+            // to display it. This is a local fixture layout only, restored below; no product sizing changes.
+            ApplyPanelProfile(initialLayout with{Hierarchy=true,Inspector=true,Output=false,ResourceTab=false,
+                SwapSides=false,OutputAcrossWidth=false,Left=285});
+            if(_leftRailMode!=LeftRailMode.All&&!SetLeftRailMode(LeftRailMode.All))
+                throw new Exception("Hierarchy gesture fixture could not open all sections.");
+            for(int i=0;i<250&&ForgeLeftScroll.Viewport.Height<=0;i++)await Task.Delay(20);
+            if(ForgeLeftScroll.Viewport.Height<=0)throw new Exception("Hierarchy gesture fixture has no rail viewport.");
+            SceneHierarchyList.Height=Math.Clamp(Math.Floor(ForgeLeftScroll.Viewport.Height-8),DefaultHierarchyHeight,320);
             HierarchyTreeToggle.IsChecked = true;
             RefreshHierarchy(selectionIds: group);
             var (handle,destination)=await Layout(parent.Id);
@@ -174,6 +214,14 @@ public partial class MainWindow
                 throw new Exception("Hierarchy drop did not redo exact authored links.");
             if (!File.ReadAllBytes(baseline.SceneFilePath).SequenceEqual(saved)) throw new Exception("Hierarchy drag wrote before save.");
         }
-        finally { CancelHierarchyDrag(); HierarchyTreeToggle.IsChecked = initialTree; }
+        finally
+        {
+            CancelHierarchyDrag();
+            HierarchyTreeToggle.IsChecked=initialTree;
+            SceneHierarchyList.Height=initialHeight;
+            ApplyPanelProfile(initialLayout);
+            if(_leftRailMode!=initialMode)SetLeftRailMode(initialMode);
+            ForgeLeftScroll.Offset=initialOuterOffset;
+        }
     }
 }

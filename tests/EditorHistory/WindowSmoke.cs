@@ -9428,11 +9428,29 @@ public partial class MainWindow
         var opened=dialog.ShowDialog<bool>(this);
         T Find<T>(string name) where T:Control=>dialog.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
         Button Action(string key)=>dialog.GetVisualDescendants().OfType<Button>().Single(x=>x.Content?.ToString()==EditorLocalization.Get(key));
+        static async Task Until(Func<bool> ready, string error)
+        {
+            for (int i = 0; i < 200; i++) { if (ready()) return; await Task.Delay(20); }
+            throw new Exception(error);
+        }
         try
         {
             await Task.Delay(100);
             Find<TextBox>("GraphPaletteSearch").Text=GraphNodeTypes.FunctionEntry;await Task.Delay(70);
             if(Find<ComboBox>("GraphPaletteType").Items.Count!=1)throw new Exception("Function entry palette");
+            var cardsBefore = dialog.GetVisualDescendants().OfType<Border>().Count(c => c.Tag is Guid);
+            Find<Button>("GraphPalettePassport").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Window? passport = null;
+            await Until(() => (passport = dialog.OwnedWindows.FirstOrDefault(w => w.Name == "GraphNodePassport" && w.IsVisible)) is not null,
+                "Node passport");
+            if (passport!.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "GraphPassportHint").Text !=
+                EditorLocalization.Get("GraphPassportEntryHint") ||
+                passport!.GetVisualDescendants().OfType<TextBlock>().Count(t => t.Name?.StartsWith("GraphPassportPort_", StringComparison.Ordinal) == true) != 1)
+                throw new Exception("Entry passport must describe actual flow and atomic function creation");
+            passport!.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "GraphPassportClose").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(() => !passport!.IsVisible, "Close node passport");
+            if (dialog.GetVisualDescendants().OfType<Border>().Count(c => c.Tag is Guid) != cardsBefore)
+                throw new Exception("Opening passport changed graph");
             Find<Button>("GraphPaletteAdd").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
             Find<TextBox>("GraphFunctionName").Text="Вторая";
             Find<Button>("GraphFunctionRename").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
@@ -9441,6 +9459,15 @@ public partial class MainWindow
             Find<Button>("GraphFunctionDescriptionApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(70);
             Find<TextBox>("GraphPaletteSearch").Text="ВТОРАЯ суммы";await Task.Delay(70);
             if(Find<ComboBox>("GraphPaletteType").Items.Count!=1)throw new Exception("Named function palette search");
+            Find<Button>("GraphPalettePassport").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(() => (passport = dialog.OwnedWindows.FirstOrDefault(w => w.Name == "GraphNodePassport" && w.IsVisible)) is not null,
+                "Named call passport");
+            if (passport!.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "GraphPassportDescription").Text != "Вычисление суммы" ||
+                !Guid.TryParse(passport!.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "GraphPassportFunctionId").Text, out _) ||
+                passport!.GetVisualDescendants().OfType<TextBlock>().Count(t => t.Name?.StartsWith("GraphPassportPort_", StringComparison.Ordinal) == true) != 2)
+                throw new Exception("Named call passport must describe exact declaration and actual ports");
+            passport!.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "GraphPassportClose").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(() => !passport!.IsVisible, "Close named call passport");
             Find<Button>("GraphPaletteAdd").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
             if(Find<ComboBox>("GraphFunctionTarget").SelectedItem?.ToString()!="Вторая")throw new Exception("Named call bound to wrong function");
             if(!dialog.GetVisualDescendants().OfType<Border>().Where(c=>c.Tag is Guid).Any(c=>
@@ -15990,6 +16017,8 @@ public partial class MainWindow
         await TraceSmokeStageAsync(nameof(VerifyStateIndicatorRecipeAsync), () => VerifyStateIndicatorRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyQuestTurnInRecipeAsync), () => VerifyQuestTurnInRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyLinkedQuestMissionHudEditAsync), () => VerifyLinkedQuestMissionHudEditAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyInventoryHudCountersAsync), () => VerifyInventoryHudCountersAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyCollectionDeliveryRecipeAsync), () => VerifyCollectionDeliveryRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyCollectionObjectiveRecipeAsync), () => VerifyCollectionObjectiveRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyCollectibleGroupRecipeAsync), () => VerifyCollectibleGroupRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyExistingQuestTurnInEditAsync), () => VerifyExistingQuestTurnInEditAsync(root));
@@ -18186,6 +18215,22 @@ public partial class MainWindow
         if (!TryPanPlainScene()) throw new Exception("Selected pan return failed");
         _isPanning = false;
         DecorTileRouteGuide.IsChecked = routeGuideBeforePan;
+        // A wheel zoom changes dimensions as well as coordinates, but must validate
+        // the prior exact zoom before mutating any retained marker.
+        double oldZoom = _cameraZoom;
+        _cameraZoom = Math.Min(4, oldZoom * 1.15);
+        var zoomedSize = MarkerSize(groupSprite, ForgeSceneTransform2D.Read(groupSprite));
+        if (!TryMovePlainSceneMarkers(singleDrag: false, previousZoom: oldZoom) ||
+            !SceneCanvas.Children.Take(singleMarkers.Length).SequenceEqual(singleMarkers) ||
+            Marker().Width != zoomedSize.Width || Marker().Height != zoomedSize.Height ||
+            Canvas.GetLeft(Marker()) != ScreenCenter(ForgeSceneTransform2D.Read(groupSprite)).X - zoomedSize.Width / 2 ||
+            Canvas.GetTop(Marker()) != ScreenCenter(ForgeSceneTransform2D.Read(groupSprite)).Y - zoomedSize.Height / 2 ||
+            !ReferenceEquals(spriteScene, _currentScene) || UndoMenu.IsEnabled)
+            throw new Exception("Wheel zoom changed marker identity, geometry or authored scene");
+        double appliedZoom = _cameraZoom;
+        _cameraZoom = oldZoom;
+        if (!TryMovePlainSceneMarkers(singleDrag: false, previousZoom: appliedZoom))
+            throw new Exception("Wheel zoom return failed");
         BeginTransform(groupSprite, groupCenter, DragTool.Move);
         var singleEnd = groupCenter + new Vector(7, -4);
         PreviewTransform(singleEnd, false);
@@ -18202,6 +18247,51 @@ public partial class MainWindow
             UndoMenu.IsEnabled)
             throw new Exception("Single drag changed marker ownership or handle geometry");
         FinishTransform(true);
+        // Rotate/scale use the exact previous preview geometry of only the active marker.
+        // Test a second sample as well as a return to the original immutable draft.
+        foreach (var tool in new[] { DragTool.Rotate, DragTool.Scale })
+        {
+            var ownedMarkers = SceneCanvas.Children.Take(SceneCanvas.Children.Count - 2).ToArray();
+            var (rotatePoint, scalePoint) = Handles(groupSprite);
+            var grip = tool == DragTool.Rotate ? rotatePoint : scalePoint;
+            var arm = grip - groupCenter;
+            BeginTransform(groupSprite, grip, tool);
+            foreach (double factor in new[] { 1.25, 1.5 })
+            {
+                var (sin, cos) = Math.SinCos(factor * Math.PI / 6);
+                var pointer = tool == DragTool.Rotate ? groupCenter + new Vector(arm.X * cos - arm.Y * sin, arm.X * sin + arm.Y * cos) :
+                    groupCenter + arm * factor;
+                var expected = TransformAt(pointer, false);
+                PreviewTransform(pointer, false);
+                var actual = _currentScene!.Entities.Single(e => e.Id == plainId);
+                var expectedSize = MarkerSize(actual, expected);
+                if (!SceneCanvas.Children.Take(ownedMarkers.Length).SequenceEqual(ownedMarkers) ||
+                    ForgeSceneTransform2D.Read(actual) != expected || Marker().Width != expectedSize.Width ||
+                    Marker().Height != expectedSize.Height ||
+                    Marker().RenderTransform is not Avalonia.Media.RotateTransform rotation ||
+                    rotation.Angle != expected.RotationDegrees || UndoMenu.IsEnabled)
+                    throw new Exception("Rotate/scale preview changed marker ownership or exact geometry");
+            }
+            PreviewTransform(grip, true);
+            if (!ReferenceEquals(spriteScene, _currentScene)) throw new Exception("Rotate/scale return changed the authored scene");
+            FinishTransform(true);
+        }
+        // Keyboard translation still updates the complete hierarchy and records exactly one
+        // undo entry; only the matching viewport controls can remain in place.
+        var nudgeMarkers = SceneCanvas.Children.Take(SceneCanvas.Children.Count - 2).ToArray();
+        bool oldSnapAlways = _snapAlways;
+        _snapAlways = false;
+        if (!NudgeSelection(Key.Right, false) || !UndoMenu.IsEnabled ||
+            !SceneCanvas.Children.Take(nudgeMarkers.Length).SequenceEqual(nudgeMarkers) ||
+            ForgeSceneTransform2D.Read(_currentScene!.Entities.Single(e => e.Id == plainId)) !=
+                GroupTranslation(ForgeSceneTransform2D.Read(groupSprite), 1, 0) ||
+            _selectedEntityId != plainId)
+            throw new Exception("Keyboard translation rebuilt markers or changed selection/history");
+        _snapAlways = oldSnapAlways;
+        MoveHistory(false);
+        if (!ReferenceEquals(spriteScene, _currentScene) || UndoMenu.IsEnabled || !RedoMenu.IsEnabled)
+            throw new Exception("Keyboard translation undo did not restore the exact draft");
+        _history.Clear(); UpdateHistoryMenu(); // temporary fixture must not affect later smoke operations
         _selectedEntityId = null;
         ReplaceGroupSelection([]);
         RenderScene();
@@ -20048,6 +20138,18 @@ public partial class MainWindow
             if (GetSpriteBitmap(path, frame) is not null || GetSpriteBitmap(path, frame) is not null ||
                 _spriteLoadAttempts != attempts + 1 || frame.ContainsMissing(path.ToUpperInvariant()))
                 throw new Exception("Repeated unresolved frame path was not coalesced exactly");
+            // The same exact miss is shared within a dense synchronous marker hit test,
+            // without persisting into another click or the final eyedropper validation.
+            var hitFrame = CreateHitTestFrame(128) ?? throw new Exception("Dense hit frame missing");
+            var hitEntity = ForgeSceneSprite2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid() }, path);
+            bool initialHit = IsPointInsideEntityMarker(hitEntity, new Point(-10000, -10000), hitFrame);
+            long hitAttempts = _spriteLoadAttempts;
+            for (int i = 0; i < 128; i++)
+                if (IsPointInsideEntityMarker(hitEntity, new Point(-10000, -10000), hitFrame) != initialHit)
+                    throw new Exception("Repeated missing hit geometry changed");
+            if (hitAttempts != attempts + 2 || _spriteLoadAttempts != hitAttempts || CreateHitTestFrame(64) is not null)
+                throw new Exception("Dense hit did not coalesce unresolved paths");
+            attempts = _spriteLoadAttempts - 1; // original frame remains independently cached
             File.Copy(target, file);
             if (GetSpriteBitmap(path, frame) is not null || _spriteLoadAttempts != attempts + 1 ||
                 GetSpriteBitmap(path, new SceneSpriteFrame(_currentProject, _spriteCacheRevision)) is null ||

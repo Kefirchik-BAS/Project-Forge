@@ -10,6 +10,8 @@ public partial class MainWindow
     /// <summary>Exercise the actual find-object entry points, exact selection, cancellation and safe viewport framing.</summary>
     private async Task VerifySceneObjectFinderAsync(DirectoryInfo root)
     {
+        await VerifyViewportBookmarksAsync(root);
+        await VerifySceneSelectionSetsAsync(root);
         VerifyBoundedFinderPaths();
         static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         static T Find<T>(Control owner, string name) where T : Control =>

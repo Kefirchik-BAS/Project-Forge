@@ -118,6 +118,7 @@ internal sealed partial class HudEditorWindow : Window
         frameButton.IsEnabled=projectDirectory is not null;
         ToolTip.SetTip(frameButton,T("HudAddFrameHint"));
         listButtons.Children.Add(frameButton);
+        AddInventoryCounterTools(listButtons);
         _remove = Button("HudRemove", Remove);
         listButtons.Children.Add(_remove); Grid.SetRow(listButtons, 1); listPanel.Children.Add(listButtons);
         Grid.SetRow(listPanel, 1); grid.Children.Add(listPanel);
@@ -287,6 +288,7 @@ internal sealed partial class HudEditorWindow : Window
         int index = _list.SelectedIndex;
         bool selected = index >= 0 && index < Items.Length;
         RefreshGroupLayoutTools();
+        RefreshInventoryCounterTools();
         _text.IsEnabled = _anchor.IsEnabled = _color.IsEnabled = _remove.IsEnabled = _apply.IsEnabled = selected;
         foreach (var field in _numbers) field.IsEnabled = selected;
         _background.IsEnabled = selected && (Items[index] is HudButton or HudMeter);

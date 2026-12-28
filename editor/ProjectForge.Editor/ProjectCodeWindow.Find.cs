@@ -41,6 +41,8 @@ internal sealed partial class ProjectCodeWindow
         replace.Click += async (_, _) => await ReplaceSourceAsync(); row.Children.Add(replace);
         var projectFind = new Button { Name = "CodeProjectSearchOpen", Content = EditorLocalization.Get("CodeProjectSearchTitle"), Margin = new Thickness(4, 0) };
         projectFind.Click += async (_, _) => await SearchProjectAsync(); row.Children.Add(projectFind);
+        row.Children.Add(CreateLineEditMenu());
+        row.Children.Add(CreateDraftReviewButton());
         _gotoText.TextChanged += (_, _) => _gotoResult.Text = "";
         _findText.TextChanged += (_, _) => _findResult.Text = "";
         _findCase.IsCheckedChanged += (_, _) => _findResult.Text = "";

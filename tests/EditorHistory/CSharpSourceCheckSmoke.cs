@@ -435,11 +435,133 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>Actual line tools preserve separators, work with a selected range, and undo each command atomically.</summary>
+    private async Task VerifyCSharpLineEditAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "CSharp line edit");
+        string path = Path.Combine(Path.GetDirectoryName(project.ProjectFilePath)!, "Scripts", "Lines.cs");
+        string original = "  first😀\r\n\tsecond\nthird\r\nfourth";
+        File.WriteAllText(path, original);
+        var window = new ProjectCodeWindow(project, "Lines.cs"); window.Show();
+        try
+        {
+            await Task.Delay(100);
+            var source = window.GetVisualDescendants().OfType<TextBox>().Single(x => x.Name == "CodeSource");
+            var menu = window.GetVisualDescendants().OfType<Button>().Single(x => x.Name == "CodeLineEditMenu");
+            void Invoke(string name)
+            {
+                var flyout = (MenuFlyout)menu.Flyout!;
+                flyout.ShowAt(menu);
+                flyout.Items.OfType<MenuItem>().Single(x => x.Name == name).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                flyout.Hide();
+            }
+            int third = original.IndexOf("third", StringComparison.Ordinal);
+            var position = window.GetVisualDescendants().OfType<TextBlock>().Single(x => x.Name == "CodeViewPosition");
+            source.CaretIndex = source.SelectionStart = source.SelectionEnd = third + 2;
+            await Task.Delay(30);
+            if (position.Text != EditorLocalization.Format("CodeViewPosition", 3, 3, 4, 0))
+                throw new Exception("Physical source position miscounted mixed line endings");
+            source.SelectionStart = third; source.SelectionEnd = third + 2;
+            await Task.Delay(30);
+            if (position.Text != EditorLocalization.Format("CodeViewPosition", 3, source.CaretIndex - third + 1, 4, 2))
+                throw new Exception("Selection status miscounted UTF-16 units");
+            double originalFont = source.FontSize;
+            window.GetVisualDescendants().OfType<Button>().Single(x => x.Name == "CodeViewZoomIn").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (source.FontSize != originalFont + 1) throw new Exception("Source font increase unavailable");
+            window.GetVisualDescendants().OfType<Button>().Single(x => x.Name == "CodeViewZoomReset").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var wrap = window.GetVisualDescendants().OfType<CheckBox>().Single(x => x.Name == "CodeViewWrap");
+            wrap.IsChecked = true;
+            if (source.TextWrapping != Avalonia.Media.TextWrapping.Wrap) throw new Exception("Source wrapping unavailable");
+            wrap.IsChecked = false;
+            if (source.FontSize != originalFont || source.TextWrapping != Avalonia.Media.TextWrapping.NoWrap || source.Text != original ||
+                File.ReadAllText(path) != original) throw new Exception("View preferences modified source");
+            source.Focus(); source.SelectionStart = 0; source.SelectionEnd = third;
+            Invoke("CodeLineComment"); await Task.Delay(50);
+            string commented = "  // first😀\r\n\t// second\nthird\r\nfourth";
+            if (source.Text != commented || File.ReadAllText(path) != original)
+                throw new Exception($"Comment selected lines changed the next line, separators or source file: text={source.Text?.Replace("\r", "<CR>").Replace("\n", "<LF>")}; selection {source.SelectionStart}/{source.SelectionEnd}; expected {commented.Replace("\r", "<CR>").Replace("\n", "<LF>")}; disk={File.ReadAllText(path) == original}");
+            source.Undo(); await Task.Delay(30);
+            if (source.Text != original) throw new Exception("Comment was not one Undo");
+            source.Redo(); await Task.Delay(30);
+            if (source.Text != commented) throw new Exception("Comment Redo failed");
+            source.SelectionStart = 0; source.SelectionEnd = commented.IndexOf("third", StringComparison.Ordinal);
+            Invoke("CodeLineComment"); await Task.Delay(30);
+            if (source.Text != original) throw new Exception("Toggle comment did not restore original lines");
+            source.SelectionStart = 0; source.SelectionEnd = third;
+            Invoke("CodeLineIndent"); await Task.Delay(30);
+            string indented = "      first😀\r\n    \tsecond\nthird\r\nfourth";
+            if (source.Text != indented) throw new Exception("Indent touched the next line or separators");
+            source.SelectionStart = 0; source.SelectionEnd = indented.IndexOf("third", StringComparison.Ordinal);
+            Invoke("CodeLineOutdent"); await Task.Delay(30);
+            if (source.Text != original || File.ReadAllText(path) != original) throw new Exception("Outdent changed unrelated source");
+            source.CaretIndex = source.SelectionStart = source.SelectionEnd = original.Length;
+            Invoke("CodeLineComment"); await Task.Delay(30);
+            if (source.Text != original[..^6] + "// fourth" || source.SelectionStart != source.SelectionEnd || source.CaretIndex != source.Text.Length)
+                throw new Exception("Single current-line edit lost caret or text");
+            source.Undo(); await Task.Delay(30);
+            if (source.Text != original) throw new Exception("Current-line comment Undo failed");
+            if (CSharpSourceLineEdit.Prepare(new string('a', CSharpSourceCheck.MaxSourceBytes), 0, 0, CSharpSourceLineEdit.Action.Indent) is not null ||
+                CSharpSourceLineEdit.Prepare("", 0, 0, CSharpSourceLineEdit.Action.ToggleComment) is not null)
+                throw new Exception("Line tools failed source limit or no-op guard");
+            CaptureTestWindow(window, "csharp-line-tools");
+        }
+        finally
+        {
+            if (window.IsVisible)
+            {
+                window.GetVisualDescendants().OfType<Button>().Single(x => Equals(x.Content, EditorLocalization.Get("CodeDiscard")))
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); window.Close();
+            }
+        }
+    }
+
+    /// <summary>The draft overview compares actual acquired text and pending buffers, and resumes without writing a file.</summary>
+    private async Task VerifyCSharpDraftReviewAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "CSharp draft review");
+        string dir = Path.Combine(Path.GetDirectoryName(project.ProjectFilePath)!, "Scripts");
+        string a = Path.Combine(dir, "A.cs"), b = Path.Combine(dir, "B.cs");
+        string savedA = "// A saved\r\n", savedB = "// B saved\n";
+        File.WriteAllText(a, savedA); File.WriteAllText(b, savedB);
+        var window = new ProjectCodeWindow(project, "A.cs"); window.Show();
+        T Find<T>(Window w, string name) where T : Control => w.GetVisualDescendants().OfType<T>().Single(x => x.Name == name);
+        void Click(Window w, string name) => Find<Button>(w, name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Button Action(string key) => window.GetVisualDescendants().OfType<Button>().Single(x => Equals(x.Content, EditorLocalization.Get(key)));
+        var source = Find<TextBox>(window, "CodeSource"); var files = Find<ComboBox>(window, "CodeFiles");
+        try
+        {
+            await Task.Delay(100); string draftA = savedA + "// unsaved A", draftB = savedB + "// unsaved B";
+            source.Text = draftA; files.SelectedItem = "B.cs"; Action("CodeOpen").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); source.Text = draftB; await Task.Delay(50);
+            Click(window, "CodeDraftReviewOpen"); CSharpDraftsWindow? dialog = null;
+            for (int i = 0; i < 100 && dialog is null; i++) { dialog = window.OwnedWindows.OfType<CSharpDraftsWindow>().FirstOrDefault(w => w.IsVisible); if (dialog is null) await Task.Delay(20); }
+            if (dialog is null) throw new Exception("Draft overview did not open");
+            var list = Find<ListBox>(dialog, "CodeDraftsList"); var rows = list.Items.OfType<CSharpDraftReview>().ToArray();
+            if (rows.Length != 2 || rows[0].Name != "B.cs" || !rows[0].Active || rows[1].Name != "A.cs" || rows[1].Active)
+                throw new Exception("Draft overview did not identify exact active and inactive buffers");
+            list.SelectedItem = rows[1]; await Task.Delay(40);
+            if (Find<TextBox>(dialog, "CodeDraftOriginal").Text != savedA || Find<TextBox>(dialog, "CodeDraftPending").Text != draftA)
+                throw new Exception("Draft comparison did not show exact acquired and pending text");
+            CaptureTestWindow(dialog, "csharp-draft-review");
+            File.WriteAllText(a, "// external changed\n"); Click(dialog, "CodeDraftResume"); await Task.Delay(80);
+            if (source.Text != draftA || File.ReadAllText(b) != savedB) throw new Exception("Draft review did not resume exact private buffer");
+            Action("ButtonSave").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(50);
+            if (File.ReadAllText(a) != "// external changed\n" || source.Text != draftA || Find<TextBlock>(window, "CodeStatus").Text != EditorLocalization.Get("CodeChanged"))
+                throw new Exception("Draft navigation bypassed external revision protection");
+        }
+        finally
+        {
+            foreach (var dialog in window.OwnedWindows.OfType<CSharpDraftsWindow>().ToArray()) if (dialog.IsVisible) dialog.Close();
+            for (int i = 0; i < 4 && window.IsVisible; i++) { Action("CodeDiscard").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); window.Close(); await Task.Delay(30); }
+        }
+    }
+
     /// <summary>Exercise the actual local compiler and active/inactive buffers without running user code.</summary>
     private async Task VerifyCSharpSourceCheckAsync(DirectoryInfo root)
     {
         await VerifyCSharpSourceFindAsync(root);
         await VerifyCSharpProjectSearchAsync(root);
+        await VerifyCSharpLineEditAsync(root);
+        await VerifyCSharpDraftReviewAsync(root);
         await VerifyCSharpExactSourceSaveAsync(root);
         await VerifyCSharpStarterTemplatesAsync(root);
         static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
