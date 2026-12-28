@@ -16,6 +16,124 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Actual hierarchy selection and branch-action eligibility on validated large trees.</summary>
+    private static async Task BenchmarkHierarchyActionRefreshAsync()
+    {
+        const int probes = 40, refreshes = 6, trials = 3;
+        var root = Directory.CreateTempSubdirectory("forge-hierarchy-action-");
+        var window = new MainWindow();
+        window.Opened -= window.RunSceneSmoke;
+        window.Show();
+        try
+        {
+            var project = await window._projectService.CreateAsync(root.FullName, "Hierarchy action workload");
+            await window.ShowProjectAsync(project);
+            foreach (var (groups, length) in new[] { (8, 8), (64, 16) })
+            {
+                int next = 0;
+                var entities = new List<ForgeSceneEntity>();
+                var roots = new List<ForgeSceneEntity>();
+                ForgeSceneEntity Make(string title, Guid? parent, double x, double y) => ForgeSceneTransform2D.Write(
+                    new ForgeSceneEntity { Id = new Guid(++next, 0, 0, new byte[8]), Name = title, Enabled = true, ParentId = parent },
+                    new ForgeTransform2D(x, y, 0, .35, .35));
+                for (int i = 0; i < groups; i++)
+                {
+                    var parent = Make($"Root {i:D2}", null, -170 + i % 8 * 48, -110 + i / 8 * 28);
+                    roots.Add(parent); var previous = parent;
+                    for (int j = 1; j < length; j++)
+                    {
+                        var child = Make($"Prop {i:D2}-{j:D2}", j % 4 == 1 ? parent.Id : previous.Id, i * 5 - 100, j * 7 - 50);
+                        entities.Add(child); previous = child;
+                    }
+                    entities.Add(parent);
+                }
+                var array = entities.ToArray();
+                var scene = window._currentScene! with { Entities = array };
+                window._currentScene = scene;
+                window._hiddenObjects.Clear(); window._fixedObjects.Clear();
+                if (array.Length >= 1024) window._hiddenObjects.UnionWith(array.Where(e => e.ParentId.HasValue).Select(e => e.Id));
+                window.HierarchyTreeToggle.IsChecked = true;
+                window.SceneHierarchySearch.Text = "";
+                window.ResetHistory();
+                window.RefreshHierarchy(roots[0].Id);
+                await Task.Delay(50);
+                Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                if (!window.HierarchyTransformButton.IsEnabled || window.SceneCanvas.Bounds.Width < 100)
+                    throw new Exception("Parent eligibility fixture did not initialize.");
+                ulong checksum = 14695981039346656037UL;
+                void Add(byte[] bytes) { foreach (byte value in bytes) checksum = unchecked((checksum ^ value) * 1099511628211UL); }
+                void Check(Guid id, bool expected)
+                {
+                    if (window._selectedEntityId != id || window.HierarchyTransformButton.IsEnabled != expected ||
+                        !ReferenceEquals(window._currentScene, scene) || window.UndoMenu.IsEnabled)
+                        throw new Exception("Actual branch eligibility, selection or authored state changed.");
+                    var rows = window.SceneHierarchyList.Items.Cast<ForgeSceneEntity>().ToArray();
+                    var expectedRows = SceneHierarchy2D.TreeRows(array).Select(r => r.Entity).ToArray();
+                    if (rows.Length != expectedRows.Length || rows.Where((e, i) => !ReferenceEquals(e, expectedRows[i])).Any())
+                        throw new Exception("Hierarchy order or entity identity changed.");
+                    foreach (var item in rows) Add(item.Id.ToByteArray());
+                    Add(id.ToByteArray()); Add(new byte[] { expected ? (byte)1 : (byte)0 });
+                }
+                void Pixels()
+                {
+                    Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                    using var raster = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)window.SceneCanvas.Bounds.Width, (int)window.SceneCanvas.Bounds.Height));
+                    raster.Render(window.SceneCanvas);
+                    using var stream = new MemoryStream(); raster.Save(stream, new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+                    using var bitmap = SkiaSharp.SKBitmap.Decode(stream.ToArray()) ?? throw new Exception("Missing raster.");
+                    if (bitmap.Pixels.Distinct().Take(3).Count() < 3) throw new Exception("Empty actual viewport.");
+                    Add(bitmap.Bytes);
+                }
+                Check(roots[0].Id, true); Pixels();
+                var leaf = array[length - 2];
+                window.RefreshHierarchy(leaf.Id); Check(leaf.Id, false);
+                window._fixedObjects.Add(leaf.Id);
+                window.RefreshHierarchy(roots[0].Id); Check(roots[0].Id, false); Pixels();
+                window.RefreshHierarchy(roots[1].Id); Check(roots[1].Id, true);
+                window._fixedObjects.Clear();
+                window.RefreshHierarchy(roots[0].Id); Check(roots[0].Id, true);
+                (double Ms, long Alloc) Eligibility()
+                {
+                    long b = GC.GetAllocatedBytesForCurrentThread(), t = System.Diagnostics.Stopwatch.GetTimestamp();
+                    for (int i = 0; i < probes; i++) window.RefreshHierarchyTransformAction();
+                    return ((System.Diagnostics.Stopwatch.GetTimestamp() - t) * 1000.0 / System.Diagnostics.Stopwatch.Frequency / probes,
+                        (GC.GetAllocatedBytesForCurrentThread() - b) / probes);
+                }
+                (double Ms, long Alloc) Refresh(bool locked)
+                {
+                    long elapsed = 0, bytes = 0;
+                    for (int i = 0; i < refreshes; i++)
+                    {
+                        Guid id = roots[i % 2].Id;
+                        long b = GC.GetAllocatedBytesForCurrentThread(), t = System.Diagnostics.Stopwatch.GetTimestamp();
+                        window.RefreshHierarchy(id);
+                        elapsed += System.Diagnostics.Stopwatch.GetTimestamp() - t;
+                        bytes += GC.GetAllocatedBytesForCurrentThread() - b;
+                        if (window.HierarchyTransformButton.IsEnabled != (!locked || id != roots[0].Id))
+                            throw new Exception("Measured full refresh changed branch eligibility.");
+                    }
+                    return (elapsed * 1000.0 / System.Diagnostics.Stopwatch.Frequency / refreshes, bytes / refreshes);
+                }
+                for (int i = 0; i < 2; i++) { _ = Eligibility(); _ = Refresh(false); Avalonia.Threading.Dispatcher.UIThread.RunJobs(); }
+                var probe = new (double Ms, long Alloc)[trials];
+                var full = new (double Ms, long Alloc)[trials];
+                var lockedFull = new (double Ms, long Alloc)[trials];
+                for (int i = 0; i < trials; i++)
+                {
+                    window._fixedObjects.Clear();
+                    probe[i] = Eligibility(); full[i] = Refresh(false);
+                    window._fixedObjects.Add(leaf.Id); lockedFull[i] = Refresh(true);
+                    Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                }
+                window._fixedObjects.Clear(); window.RefreshHierarchy(roots[0].Id); Check(roots[0].Id, true); Pixels();
+                string Median((double Ms, long Alloc)[] samples) => FormattableString.Invariant($"{samples.Select(x => x.Ms).Order().ElementAt(trials/2):F3} ms / {samples.Select(x => x.Alloc).Order().ElementAt(trials/2)} B");
+                Console.WriteLine(FormattableString.Invariant($"{array.Length} rows / {window.SceneCanvas.Children.Count} viewport children; checksum {checksum:X16}; eligibility {Median(probe)}; full parent selection {Median(full)}; locked descendant {Median(lockedFull)}"));
+            }
+            Console.WriteLine("Actual hierarchy branch eligibility, lock/leaf/selection/order/scene and Skia pixels PASS");
+        }
+        finally { window._savedScene = window._currentScene; window.Close(); root.Delete(true); }
+    }
+
     /// <summary>Actual viewport cost of repeated unresolved project-local sprite paths, with file arrival and exact pixels.</summary>
     private static async Task BenchmarkEditorMissingSpriteAsync()
     {
@@ -13574,6 +13692,7 @@ public partial class MainWindow
         await VerifySessionLabAsync(root);
         await VerifyDialogueCopyTemplateAsync(root);
         await VerifyDialogueAuthoringAsync(root);
+        await VerifyExistingDialogueTextAsync(root);
         await VerifyAnimationTransitionBoardAsync(root);
         await VerifyAnimationStateReadAsync(root);
         await VerifyAnimationInspectionAsync(root);
@@ -14637,9 +14756,99 @@ public partial class MainWindow
         MoveHistory(false);
         if (!ReferenceEquals(baseline, _currentScene)) throw new Exception("Pinned no-op history");
         MoveHistory(true);
+        // A pinned appearance edit must target A while ordinary inspector and selection stay on B.
+        async Task<GroupAppearanceWindow> OpenAppearance()
+        {
+            EditPinnedAppearanceButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitFor(() => OwnedWindows.OfType<GroupAppearanceWindow>().Any(w => w.IsVisible), "Pinned appearance dialog unavailable");
+            return OwnedWindows.OfType<GroupAppearanceWindow>().Single(w => w.IsVisible);
+        }
+        T AppearanceControl<T>(Window window, string name) where T : Control =>
+            window.GetLogicalDescendants().OfType<T>().Single(x => x.Name == name);
+        async Task SubmitAppearance(GroupAppearanceWindow window, bool succeeds)
+        {
+            var action = AppearanceControl<Button>(window, "GroupAppearanceApply");
+            await WaitFor(() => action.IsEnabled, "Pinned appearance apply disabled");
+            action.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitFor(() => succeeds ? !window.IsVisible && !_confirming :
+                !string.IsNullOrWhiteSpace(AppearanceControl<TextBlock>(window, "GroupAppearanceError").Text),
+                "Pinned appearance apply did not finish");
+        }
+        var originalA = Entity(a);
+        var originalB = Entity(b);
+        var originalPresentation = SceneSpritePresentation.Read(originalA) ?? SceneSpritePresentation.Default;
+        var appearanceDialog = await OpenAppearance();
+        await Task.Delay(150); CaptureTestWindow(appearanceDialog, "pinned-appearance");
+        if (appearanceDialog.Title != EditorLocalization.Get("PinnedAppearanceTitle") ||
+            AppearanceControl<TextBox>(appearanceDialog, "GroupAppearanceOpacity").PlaceholderText !=
+                EditorLocalization.Format("GroupTransformCurrent", "70"))
+            throw new Exception("Pinned appearance wrong target");
+        AppearanceControl<TextBox>(appearanceDialog, "GroupAppearanceRenderLayer").Text = "1001";
+        await SubmitAppearance(appearanceDialog, false);
+        if (!ReferenceEquals(changed, _currentScene)) throw new Exception("Invalid pinned appearance wrote scene");
+        AppearanceControl<TextBox>(appearanceDialog, "GroupAppearanceRenderLayer").Text = "12";
+        AppearanceControl<ComboBox>(appearanceDialog, "GroupAppearanceMirrorX").SelectedIndex = 2;
+        await SubmitAppearance(appearanceDialog, true);
+        var appearanceChanged = _currentScene!;
+        var expectedPresentation = originalPresentation with { RenderLayer = 12, MirrorFlags = originalPresentation.MirrorFlags | 1 };
+        if (SceneSpritePresentation.Read(Entity(a)) != expectedPresentation || !ReferenceEquals(originalB, Entity(b)) ||
+            SceneMaterials.Read(Entity(a)) != material.Id || Pose(a) != expected || SceneBox2D.Read(Entity(a)) != box ||
+            _selectedEntityId != b || SelectedObjectNameInput.Text != "Selected B" || !PinnedInspectorDetails.Text!.Contains("12"))
+            throw new Exception("Pinned appearance independent non-material edit");
+        MoveHistory(false);
+        if (!ReferenceEquals(changed, _currentScene)) throw new Exception("Pinned appearance one-step undo");
+        MoveHistory(true);
+        if (!ReferenceEquals(appearanceChanged, _currentScene)) throw new Exception("Pinned appearance redo");
+
+        appearanceDialog = await OpenAppearance();
+        var tint = AppearanceControl<TextBox>(appearanceDialog, "GroupAppearanceTint");
+        AppearanceControl<Button>(appearanceDialog, "GroupAppearanceTintPalette").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await WaitFor(() => appearanceDialog.OwnedWindows.Any(w => w.IsVisible), "Pinned RGB palette unavailable");
+        var palette = appearanceDialog.OwnedWindows.Single(w => w.IsVisible);
+        var paletteHex = AppearanceControl<TextBox>(palette, "PaletteHex");
+        if (paletteHex.Text != "123456") throw new Exception("Pinned palette did not open current tint");
+        paletteHex.Text = "CC4433";
+        AppearanceControl<Button>(palette, "PaletteApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await WaitFor(() => tint.Text == "CC4433", "Pinned palette confirmation did not update draft");
+        AppearanceControl<TextBox>(appearanceDialog, "GroupAppearanceOpacity").Text = "50";
+        await SubmitAppearance(appearanceDialog, false);
+        if (!ReferenceEquals(appearanceChanged, _currentScene) || !appearanceDialog.IsVisible)
+            throw new Exception("Pinned appearance bypassed linked material guard");
+        AppearanceControl<CheckBox>(appearanceDialog, "GroupAppearanceDetach").IsChecked = true;
+        await SubmitAppearance(appearanceDialog, true);
+        var detached = _currentScene!;
+        if (SceneMaterials.Read(Entity(a)) is not null || SceneSpritePresentation.Read(Entity(a)) !=
+            (expectedPresentation with { TintRgb = 0xCC4433, OpacityPercent = 50 }) ||
+            !ReferenceEquals(originalB, Entity(b)) || _selectedEntityId != b ||
+            _currentProject!.Materials.Single(m => m.Id == material.Id) != material)
+            throw new Exception("Pinned material detachment changed other data");
+        appearanceDialog = await OpenAppearance();
+        AppearanceControl<TextBox>(appearanceDialog, "GroupAppearanceOpacity").Text = "50";
+        await SubmitAppearance(appearanceDialog, true);
+        if (!ReferenceEquals(detached, _currentScene)) throw new Exception("Pinned appearance no-op");
+        appearanceDialog = await OpenAppearance();
+        AppearanceControl<TextBox>(appearanceDialog, "GroupAppearanceOpacity").Text = "1";
+        AppearanceControl<Button>(appearanceDialog, "GroupAppearanceCancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await WaitFor(() => !appearanceDialog.IsVisible && !_confirming, "Pinned appearance cancel");
+        if (!ReferenceEquals(detached, _currentScene)) throw new Exception("Pinned appearance cancel wrote scene");
+        MoveHistory(false);
+        if (!ReferenceEquals(appearanceChanged, _currentScene) || SceneMaterials.Read(Entity(a)) != material.Id)
+            throw new Exception("Pinned detachment undo/no-op history");
+        MoveHistory(false);
+        if (!ReferenceEquals(changed, _currentScene)) throw new Exception("Pinned appearance undo sequence");
+        // Stale pinned appearance operation is rejected even when its private draft is valid.
+        appearanceDialog = await OpenAppearance();
+        AppearanceControl<TextBox>(appearanceDialog, "GroupAppearanceRenderLayer").Text = "99";
+        ClearPinnedInspector();
+        await SubmitAppearance(appearanceDialog, true);
+        if (!ReferenceEquals(changed, _currentScene)) throw new Exception("Stale pinned appearance wrote scene");
+        RefreshHierarchy(a); PinCurrentInspectorButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); RefreshHierarchy(b);
         RefreshHierarchy(a); OnViewStateClick(LockButton, new RoutedEventArgs()); RefreshHierarchy(b);
-        if (EditPinnedInspectorButton.IsEnabled || EditPinnedInspectorMenu.IsEnabled || !FindPinnedInspectorButton.IsEnabled)
-            throw new Exception("Pinned transform ignores pinned object's lock");
+        if (EditPinnedInspectorButton.IsEnabled || EditPinnedInspectorMenu.IsEnabled || EditPinnedAppearanceButton.IsEnabled ||
+            EditPinnedAppearanceMenu.IsEnabled || !FindPinnedInspectorButton.IsEnabled)
+            throw new Exception("Pinned edit ignores pinned object's lock");
+        OnEditPinnedAppearanceClick(this, new RoutedEventArgs());
+        if (_confirming || !ReferenceEquals(changed, _currentScene)) throw new Exception("Locked pinned appearance direct action");
         OnViewStateClick(UnlockAll, new RoutedEventArgs());
         if (!EditPinnedInspectorButton.IsEnabled) throw new Exception("Pinned unlock");
         // A changed pin during the modal operation must never write the former target.
@@ -14659,13 +14868,19 @@ public partial class MainWindow
         if (PinnedInspectorName.Text != "Pinned A renamed" || SelectedObjectNameInput.Text != "Selected B")
             throw new Exception("Live pinned rename");
         EditorLocalization.Apply("en"); RenderScene();
-        if (!PinnedInspectorDetails.Text!.Contains("Game state:") || PinnedInspectorName.Text != "Pinned A renamed")
+        if (!PinnedInspectorDetails.Text!.Contains("Game state:") || !PinnedInspectorDetails.Text.Contains("Parallax") ||
+            PinnedInspectorName.Text != "Pinned A renamed")
             throw new Exception("Pinned language refresh");
+        appearanceDialog = await OpenAppearance();
+        if (appearanceDialog.Title != "Pinned appearance") throw new Exception("Pinned appearance English title");
+        appearanceDialog.Close();
+        await WaitFor(() => !_confirming, "Pinned appearance English close");
         EditorLocalization.Apply("ru"); RenderScene();
         var beforeDelete = _currentScene;
         RefreshHierarchy(a); OnDeleteObjectClick(this, new RoutedEventArgs());
         if (!PinnedInspectorPanel.IsVisible || PinnedInspectorDetails.Text != EditorLocalization.Get("PinnedInspectorMissing") ||
-            FindPinnedInspectorButton.IsEnabled || EditPinnedInspectorButton.IsEnabled || PinnedInspectorId.Text != a.ToString("D"))
+            FindPinnedInspectorButton.IsEnabled || EditPinnedInspectorButton.IsEnabled || EditPinnedAppearanceButton.IsEnabled ||
+            EditPinnedAppearanceMenu.IsEnabled || PinnedInspectorId.Text != a.ToString("D"))
             throw new Exception("Missing pin must not rebind");
         MoveHistory(false);
         if (!ReferenceEquals(beforeDelete, _currentScene) || PinnedInspectorName.Text != "Pinned A renamed" ||
@@ -14678,10 +14893,20 @@ public partial class MainWindow
         if (PinnedInspectorPanel.IsVisible || _selectedEntityId != b || !ReferenceEquals(beforeDelete, _currentScene))
             throw new Exception("Unpin changed selection or scene");
         PinCurrentInspectorButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        RefreshHierarchy(selectionIds: [a, b]);
+        appearanceDialog = await OpenAppearance();
+        AppearanceControl<TextBox>(appearanceDialog, "GroupAppearanceRenderLayer").Text = "-17";
+        await SubmitAppearance(appearanceDialog, true);
+        if (!SelectedIds().ToHashSet().SetEquals(new[] { a, b })) throw new Exception("Pinned appearance changed group selection");
         if (!await SaveCurrentAsync()) throw new Exception("Pinned save fixture");
+        var persisted = await _projectService.LoadSceneAsync(_currentProject!, Path.GetFileName(_currentScene!.SceneFilePath));
+        if (SceneSpritePresentation.Read(persisted.Entities.Single(e => e.Id == b))?.RenderLayer != -17 ||
+            SceneMaterials.Read(persisted.Entities.Single(e => e.Id == a)) != material.Id)
+            throw new Exception("Pinned appearance save/reload");
         if (!await SwitchSceneAsync(() => _projectService.CreateSceneAsync(project, "Pinned scope")))
             throw new Exception("Pinned scene switch");
-        if (PinnedInspectorPanel.IsVisible || EditPinnedInspectorMenu.IsEnabled || _inspectorPin is not null)
+        if (PinnedInspectorPanel.IsVisible || EditPinnedInspectorMenu.IsEnabled || EditPinnedAppearanceMenu.IsEnabled ||
+            _inspectorPin is not null)
             throw new Exception("Pinned inspector leaked into another scene");
     }
 
@@ -15416,7 +15641,25 @@ public partial class MainWindow
         CheckCachedProjection();
         if (!ReferenceEquals(originalProjection, _hierarchyProjectionRows))
             throw new Exception("Unchanged large hierarchy was not reused");
+        // Direct ordinary CI check of action eligibility on the exact validated large projection.
+        var priorSelected = _selectedEntityId;
+        _currentScene = before! with { Entities = cacheFixture };
+        _selectedEntityId = parentA.Id;
+        RefreshHierarchyTransformAction();
+        if (!HierarchyTransformButton.IsEnabled) throw new Exception("Cached parent action unavailable");
+        _selectedEntityId = parentB.Id;
+        RefreshHierarchyTransformAction();
+        if (HierarchyTransformButton.IsEnabled) throw new Exception("Cached leaf action offered");
+        _selectedEntityId = parentA.Id;
+        _fixedObjects.Add(cacheFixture[2].Id);
+        RefreshHierarchyTransformAction();
+        if (HierarchyTransformButton.IsEnabled) throw new Exception("Cached branch ignored locked descendant");
+        _fixedObjects.Remove(cacheFixture[2].Id);
         cacheFixture[2] = cacheFixture[2] with { Name = "Renamed cached row", ParentId = parentB.Id };
+        _selectedEntityId = parentB.Id;
+        RefreshHierarchyTransformAction(); // old projection still exists, but in-place slot edit must reject it.
+        if (!HierarchyTransformButton.IsEnabled) throw new Exception("Stale parent action used old cache");
+        _currentScene = before; _selectedEntityId = priorSelected;
         CheckCachedProjection();
         if (ReferenceEquals(originalProjection, _hierarchyProjectionRows))
             throw new Exception("Replacement within source array did not invalidate projection");

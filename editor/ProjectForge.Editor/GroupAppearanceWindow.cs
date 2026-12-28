@@ -33,16 +33,16 @@ internal sealed class GroupAppearanceWindow : Window
     private readonly Button _apply = new() { Name = "GroupAppearanceApply", IsEnabled = false, IsDefault = true };
 
     /// <summary>Show common/mixed values; an empty field or first combo option preserves each object's current setting.</summary>
-    internal GroupAppearanceWindow(ForgeSceneEntity[] entities)
+    internal GroupAppearanceWindow(ForgeSceneEntity[] entities, bool pinned = false)
     {
         _targets = entities.Select(e => new Target(e, SceneSpritePresentation.Read(e) ?? SceneSpritePresentation.Default,
             SceneMaterials.Read(e))).ToArray();
         string T(string key) => EditorLocalization.Get(key);
-        Title = T("GroupAppearanceTitle"); Width = 540; Height = 680; MinWidth = 480; MinHeight = 420;
+        Title = T(pinned ? "PinnedAppearanceTitle" : "GroupAppearanceTitle"); Width = 540; Height = 680; MinWidth = 480; MinHeight = 420;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         var panel = new StackPanel { Spacing = 9 };
-        panel.Children.Add(new TextBlock { Text = EditorLocalization.Format("GroupTransformCount", entities.Length), FontWeight = FontWeight.SemiBold });
-        panel.Children.Add(new TextBlock { Text = T("GroupAppearanceHelp"), TextWrapping = TextWrapping.Wrap });
+        panel.Children.Add(new TextBlock { Text = pinned ? EditorLocalization.Format("PinnedAppearanceTarget", entities.Single().Name) : EditorLocalization.Format("GroupTransformCount", entities.Length), TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.SemiBold });
+        panel.Children.Add(new TextBlock { Text = T(pinned ? "PinnedAppearanceHelp" : "GroupAppearanceHelp"), TextWrapping = TextWrapping.Wrap });
         void Row(string key, Control control)
         {
             string label = T(key);
@@ -60,7 +60,12 @@ internal sealed class GroupAppearanceWindow : Window
             Row(field.Label, input);
         }
         _tint.PlaceholderText = Hint(_targets.Select(t => t.Appearance.TintRgb.ToString("X6", CultureInfo.InvariantCulture)));
-        Row("SpriteTintLabel", _tint);
+        if (pinned)
+        {
+            Avalonia.Automation.AutomationProperties.SetName(_tint, T("SpriteTintLabel"));
+            Row("SpriteTintLabel", ForgeColorPicker.Row(this, _tint, _targets.Single().Appearance.TintRgb));
+        }
+        else Row("SpriteTintLabel", _tint);
         SetOptions(_blend, _targets.Select(t => t.Appearance.BlendMode == 0 ? T("SpriteBlendNormal") : T("SpriteBlendAdditive")),
             T("SpriteBlendNormal"), T("SpriteBlendAdditive"));
         SetOptions(_mirrorX, _targets.Select(t => T(t.Appearance.MirrorX ? "GroupAppearanceOn" : "GroupAppearanceOff")),

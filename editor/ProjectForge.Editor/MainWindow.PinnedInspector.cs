@@ -52,7 +52,7 @@ public partial class MainWindow
     }
 
     /// <summary>Resolve the pin and its lock independently of the current selection before editing.</summary>
-    private bool TryPinnedTransformTarget(out ForgeProjectManifest project, out ForgeSceneManifest scene, out ForgeSceneEntity entity)
+    private bool TryPinnedEditTarget(out ForgeProjectManifest project, out ForgeSceneManifest scene, out ForgeSceneEntity entity)
     {
         project = null!; scene = null!; entity = null!;
         if (_inspectorPin is not { } pin || !PinInCurrentScope(pin) || !CanUsePinnedActions() ||
@@ -64,7 +64,7 @@ public partial class MainWindow
     /// <summary>Use the shared expression dialog for just the pinned object; the selected object remains the normal inspector target.</summary>
     private async void OnEditPinnedInspectorClick(object? sender, RoutedEventArgs args)
     {
-        if (!TryPinnedTransformTarget(out var project, out var scene, out var entity)) return;
+        if (!TryPinnedEditTarget(out var project, out var scene, out var entity)) return;
         var pin = _inspectorPin;
         var target = new GroupTransformTarget(entity.Id, entity.Name, ForgeSceneTransform2D.Read(entity));
         Dictionary<Guid, ForgeTransform2D>? changes;
@@ -73,7 +73,7 @@ public partial class MainWindow
         catch (Exception error) { ReportError(EditorLocalization.Get("PinnedTransformTitle"), error); return; }
         finally { _confirming = false; }
         if (changes is null) return;
-        if (_inspectorPin != pin || !TryPinnedTransformTarget(out var currentProject, out var currentScene, out var current) ||
+        if (_inspectorPin != pin || !TryPinnedEditTarget(out var currentProject, out var currentScene, out var current) ||
             !ReferenceEquals(project, currentProject) || !ReferenceEquals(scene, currentScene) || current.Id != entity.Id ||
             changes.Any(pair => pair.Key != entity.Id || !InspectorTransformRules.IsValid(pair.Value)))
         {
@@ -85,6 +85,31 @@ public partial class MainWindow
         _currentScene = scene with { Entities = scene.Entities.Select(e => e.Id == entity.Id ? ForgeSceneTransform2D.Write(e, pose) : e).ToArray() };
         RefreshHierarchy(preserveFilter: true, selectionIds: selection);
         SetStatus(EditorLocalization.Format("PinnedTransformApplied", entity.Name));
+    }
+
+    /// <summary>Edit only the pinned UUID via the shared validated appearance plan, independently of selection.</summary>
+    private async void OnEditPinnedAppearanceClick(object? sender, RoutedEventArgs args)
+    {
+        if (!TryPinnedEditTarget(out var project, out var scene, out var entity)) return;
+        var pin = _inspectorPin;
+        Dictionary<Guid, ForgeSceneEntity>? changes;
+        _confirming = true;
+        try { changes = await new GroupAppearanceWindow([entity], pinned: true).ShowDialog<Dictionary<Guid, ForgeSceneEntity>?>(this); }
+        catch (Exception error) { ReportError(EditorLocalization.Get("PinnedAppearanceTitle"), error); return; }
+        finally { _confirming = false; }
+        if (changes is null) return;
+        if (_inspectorPin != pin || !TryPinnedEditTarget(out var currentProject, out var currentScene, out var current) ||
+            !ReferenceEquals(project, currentProject) || !ReferenceEquals(scene, currentScene) ||
+            !ReferenceEquals(entity, current) || changes.Any(pair => pair.Key != entity.Id || pair.Value.Id != pair.Key))
+        {
+            SetStatus(EditorLocalization.Get("PinnedAppearanceStale")); return;
+        }
+        if (!changes.TryGetValue(entity.Id, out var updated)) { SetStatus(EditorLocalization.Get("GroupAppearanceUnchanged")); return; }
+        var selection = SelectedIds();
+        RememberScene();
+        _currentScene = scene with { Entities = scene.Entities.Select(e => e.Id == entity.Id ? updated : e).ToArray() };
+        RefreshHierarchy(preserveFilter: true, selectionIds: selection);
+        SetStatus(EditorLocalization.Format("PinnedAppearanceApplied", entity.Name));
     }
 
     /// <summary>Refresh the pinned summary only when its immutable authored data, material library, editor flags or language change.</summary>
@@ -103,13 +128,15 @@ public partial class MainWindow
         if (_inspectorPin is not { } pin)
         {
             FindPinnedInspectorButton.IsEnabled = FindPinnedInspectorMenu.IsEnabled =
-                EditPinnedInspectorButton.IsEnabled = EditPinnedInspectorMenu.IsEnabled = false;
+                EditPinnedInspectorButton.IsEnabled = EditPinnedInspectorMenu.IsEnabled =
+                EditPinnedAppearanceButton.IsEnabled = EditPinnedAppearanceMenu.IsEnabled = false;
             return;
         }
         var entity = _currentScene!.Entities.FirstOrDefault(e => e.Id == pin.Entity);
         bool hidden = _hiddenObjects.Contains(pin.Entity), locked = _fixedObjects.Contains(pin.Entity);
         FindPinnedInspectorButton.IsEnabled = FindPinnedInspectorMenu.IsEnabled = entity is not null;
-        EditPinnedInspectorButton.IsEnabled = EditPinnedInspectorMenu.IsEnabled = entity is not null && !locked;
+        EditPinnedInspectorButton.IsEnabled = EditPinnedInspectorMenu.IsEnabled =
+            EditPinnedAppearanceButton.IsEnabled = EditPinnedAppearanceMenu.IsEnabled = entity is not null && !locked;
         var library = _currentProject!.Materials;
         string locale = EditorLocalization.Get("PinnedInspectorHeading");
         if (_pinDisplay is { } previous && ReferenceEquals(previous.Entity, entity) && ReferenceEquals(previous.Library, library) &&
@@ -149,6 +176,10 @@ public partial class MainWindow
             EditorLocalization.Format("PinnedPose", F(pose.PositionX), F(pose.PositionY), F(pose.RotationDegrees), F(pose.ScaleX), F(pose.ScaleY)),
             EditorLocalization.Format("PinnedAppearance", appearance.TintRgb.ToString("X6", CultureInfo.InvariantCulture),
                 appearance.OpacityPercent, appearance.RenderLayer, materialName),
+            EditorLocalization.Format("PinnedAppearanceDetails", appearance.ParallaxXPercent, appearance.ParallaxYPercent, appearance.SortOffsetY,
+                T(appearance.MirrorX ? "GroupAppearanceOn" : "GroupAppearanceOff"),
+                T(appearance.MirrorY ? "GroupAppearanceOn" : "GroupAppearanceOff"),
+                T(appearance.BlendMode == 0 ? "SpriteBlendNormal" : "SpriteBlendAdditive")),
             EditorLocalization.Format("PinnedSprite", ForgeSceneSprite2D.ReadAssetPath(entity) ?? T("NoSpriteAssigned")),
             colliderInfo
         });

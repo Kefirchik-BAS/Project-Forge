@@ -17,8 +17,18 @@ public partial class MainWindow
     /// <summary>Expose explicit whole-branch editing only when every member can be edited.</summary>
     private void RefreshHierarchyTransformAction()
     {
-        if (HierarchyTransformButton is not null)
-            HierarchyTransformButton.IsEnabled = HierarchyTransformTargets().Length > 1;
+        if (HierarchyTransformButton is null) return;
+        // A validated, unchanged large tree already proves that a parent has descendants.
+        // With no locks, the button needs only that fact, not a second full subtree projection.
+        // Small/flat/stale trees and any locks keep the original authoritative branch check;
+        // the actual command always resolves and validates every target independently.
+        if (_fixedObjects.Count == 0 && _groupSelection.Length <= 1 && _selectedEntityId is Guid selected &&
+            _currentScene is { } scene && MatchesHierarchyProjection(scene.Entities))
+        {
+            HierarchyTransformButton.IsEnabled = _hierarchyParentIds.Contains(selected);
+            return;
+        }
+        HierarchyTransformButton.IsEnabled = HierarchyTransformTargets().Length > 1;
     }
 
     /// <summary>Open a world-space transformation around the selected parent's origin.</summary>

@@ -8,18 +8,18 @@ namespace ProjectForge.Editor;
 /// <summary>Shared RGB editor. Only an explicit confirmation changes the owning draft.</summary>
 internal static class ForgeColorPicker
 {
-    internal static Grid Row(Window owner, TextBox input)
+    internal static Grid Row(Window owner, TextBox input, int? blankColor = null)
     {
         var grid = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 5 };
         grid.Children.Add(input);
-        var button = Swatch(owner, input);
+        var button = Swatch(owner, input, blankColor);
         Grid.SetColumn(button, 1);
         grid.Children.Add(button);
         return grid;
     }
 
     /// <summary>Keep the swatch in sync with typed hex, selection and variable overrides.</summary>
-    internal static Button Swatch(Window owner, TextBox input)
+    internal static Button Swatch(Window owner, TextBox input, int? blankColor = null)
     {
         var chip = new Border { Width = 25, Height = 18, CornerRadius = new(3),
             BorderBrush = Brushes.Gray, BorderThickness = new(1) };
@@ -29,7 +29,7 @@ internal static class ForgeColorPicker
         void Update()
         {
             chip.Background = SceneSpritePresentation.TryParseTint(input.Text, out int rgb)
-                ? Brush(rgb) : Brushes.Transparent;
+                ? Brush(rgb) : string.IsNullOrWhiteSpace(input.Text) && blankColor is int current ? Brush(current) : Brushes.Transparent;
             button.IsEnabled = input.IsEnabled;
         }
         input.TextChanged += (_, _) => Update();
@@ -37,7 +37,7 @@ internal static class ForgeColorPicker
         button.Click += async (_, _) =>
         {
             if (!input.IsEnabled) return;
-            int rgb = SceneSpritePresentation.TryParseTint(input.Text, out var value) ? value : 0xffffff;
+            int rgb = SceneSpritePresentation.TryParseTint(input.Text, out var value) ? value : blankColor ?? 0xffffff;
             var result = await Build(rgb).ShowDialog<string?>(owner);
             if (result is not null && input.IsEnabled) input.Text = result;
         };
