@@ -12,6 +12,7 @@ internal sealed partial class RuntimePreviewWindow
     private readonly Button _logicSourceOpen = new() { Name = "GraphSourceOpen", Margin = new Thickness(4) };
     private readonly TextBlock _logicSourceStatus = new() { Name = "GraphSourceStatus", Foreground = Brushes.Gold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(10, 4), IsVisible = false };
     private Func<Guid, Task<bool>>? _openLogicNode;
+    private string? _logicSourceOtherScene;
     private GraphTraceNode[]? _logicSourceNodes, _displayedLogicSourceNodes;
     private string? _logicSourceLanguage;
     private bool _logicSourceBusy;
@@ -20,11 +21,12 @@ internal sealed partial class RuntimePreviewWindow
         public override string ToString() => Caption;
     }
 
-    /// <summary>Allow navigation only from an editor-owned preview of the current authored scene.</summary>
-    internal void EnableLogicSourceNavigation(Func<Guid, Task<bool>> open)
+    /// <summary>Allow editor-owned preview navigation, clearly labeling any separate scene switch.</summary>
+    internal void EnableLogicSourceNavigation(Func<Guid, Task<bool>> open, string? otherScene = null)
     {
         if (_gameMode) return;
         _openLogicNode = open;
+        _logicSourceOtherScene = otherScene;
         _logicSourceControls.IsVisible = true;
         RefreshLogicDebugger(force: true);
     }
@@ -68,8 +70,9 @@ internal sealed partial class RuntimePreviewWindow
     {
         if (_openLogicNode is null || _gameMode) return;
         _logicSourcePicker.PlaceholderText = EditorLocalization.Get("GraphSourceSelect");
-        _logicSourceOpen.Content = EditorLocalization.Get("GraphSourceOpen");
-        ToolTip.SetTip(_logicSourceOpen, EditorLocalization.Get("GraphSourceHelp"));
+        _logicSourceOpen.Content = EditorLocalization.Get(_logicSourceOtherScene is null ? "GraphSourceOpen" : "GraphSourceOpenScene");
+        ToolTip.SetTip(_logicSourceOpen, _logicSourceOtherScene is null ? EditorLocalization.Get("GraphSourceHelp") :
+            EditorLocalization.Format("GraphSourceSceneHelp", _logicSourceOtherScene));
         var nodes = snapshot?.Trace ?? [];
         // Never rebuild a live dropdown under the pointer. The click guard uses the
         // latest trace so a node that disappeared while the list was open cannot be opened.

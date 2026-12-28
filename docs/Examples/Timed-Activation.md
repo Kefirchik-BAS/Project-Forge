@@ -24,6 +24,18 @@
 (до 59 тиков разницы). В другой сцене без отдельного таймера значение не уменьшается.
 В экспортированной игре используется тот же визуальный граф и сохранение.
 
+## Настроить уже созданный таймер
+
+Откройте граф существующей зоны и нажмите «Настроить таймер». Если в графе несколько
+таймеров, выделите узел нужной последовательности. Окно показывает точный UUID зоны,
+общий ключ и ввод. Измените длительность **следующего запуска** и два сообщения.
+Предпросмотр сравнивает старые и новые значения; сброс и отмена не меняют граф, применение
+создаёт одну отмену. В конце сохраните граф обычным способом. Ключ, ввод, связи, интервалы
+и текущие сохранённые секунды не меняются. Старый автослот после переэкспорта продолжит
+старый остаток времени, а следующий запуск будет иметь новую длительность. Статические
+надписи HUD и руководство проекта при необходимости редактируйте отдельно.
+Если структура таймера изменена вручную, мастер не пытается её заменить.
+
 ## English
 
 Use **Activation · countdown** on a passive trigger. Choose a shared remaining-seconds key,
@@ -32,3 +44,5 @@ repeated input while active cannot renew the time. The countdown continues outsi
 in the current world, pauses with gameplay, and expires once at zero. Bind the key to a numeric HUD,
 indicator or objective threshold 1. Checkpoints preserve whole seconds; the local fractional phase
 restarts on load or scene reentry. Other scenes without an authored countdown do not consume time.
+
+To re-edit a recognized existing countdown, open its graph and choose **Edit countdown**. Change the next starting duration and feedback messages with preview, one Undo and normal Save. Existing active or saved remaining seconds are not increased; only a fresh activation uses the new duration. Other authored HUD captions and documentation remain unchanged.

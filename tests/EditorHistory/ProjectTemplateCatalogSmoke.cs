@@ -314,9 +314,129 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>Use the actual creation continuation and non-modal guide against a temporary generated QuestLab.</summary>
+    private async Task VerifyFirstProjectEditorGuideAsync()
+    {
+        static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static T Find<T>(Window window, string name) where T : Control =>
+            window.GetVisualDescendants().OfType<T>().Single(control => control.Name == name);
+        static async Task Until(Func<bool> done, string error)
+        {
+            for (int i = 0; i < 250; ++i) { if (done()) return; await Task.Delay(20); }
+            throw new Exception(error);
+        }
+        var root = Directory.CreateTempSubdirectory("ForgeFirstEditorGuide-");
+        string? originalName = ProjectNameInput.Text;
+        var originalSelection = ProjectTemplateChoice.SelectedItem;
+        try
+        {
+            EditorLocalization.Apply("ru");
+            Click(FirstProjectHelp);
+            await Until(() => _firstProjectGuide is { IsVisible: true }, "Launcher guide did not open.");
+            var guide = _firstProjectGuide!;
+            var list = Find<ListBox>(guide, "EditorHelpTopics");
+            if (list.SelectedItem as string != "GettingStartedCreate")
+                throw new Exception("Launcher guide did not begin at creation.");
+            // The folder picker is OS-owned. Exercise its real successful continuation using a private local fixture.
+            var project = await OpenCreatedProjectAsync(() => _projectService.CreateFromTemplateAsync(root.FullName,
+                "Первый проект", Path.GetFullPath("samples/2D-Demo"), questLab: true), questLab: true)
+                ?? throw new Exception("Starter creation failed.");
+            var scene = _currentScene ?? throw new Exception("Starter scene missing.");
+            var sample = scene.Entities.Single(entity => ForgeSceneSprite2D.ReadAssetPath(entity) == "Assets/Sprites/crystal.png" &&
+                ForgeSceneTransform2D.Read(entity).PositionX == -205);
+            var otherSample = scene.Entities.First(entity => entity.Id != sample.Id && entity.Name == sample.Name);
+            byte[] originalScene = File.ReadAllBytes(scene.SceneFilePath);
+            byte[] originalProject = File.ReadAllBytes(project.ProjectFilePath);
+            await Until(() => ReferenceEquals(_firstProjectGuide, guide) && list.SelectedItem as string == "GettingStartedEdit" &&
+                Find<Border>(guide, "EditorHelpContext").IsVisible, "Existing guide did not continue into the new editor.");
+            var action = Find<Button>(guide, "EditorHelpContextAction");
+            var context = Find<TextBlock>(guide, "EditorHelpContextText");
+            if (!IsEnabled || !action.IsEnabled || context.Text?.Contains(sample.Id.ToString()) != true ||
+                context.Text.Contains(project.Name) != true)
+                throw new Exception("Guide did not show the actual sample and active project.");
+            RefreshHierarchy(otherSample.Id);
+            Click(action);
+            if (_selectedEntityId != sample.Id || !ReferenceEquals(_currentScene, scene) || HasChanges || UndoMenu.IsEnabled ||
+                !originalScene.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)) ||
+                !originalProject.SequenceEqual(File.ReadAllBytes(project.ProjectFilePath)))
+                throw new Exception("Guide did not navigate only to the unique original sample.");
+            // Reuse ordinary editor protection and exercise an actual user-authored transform/undo.
+            Click(LockButton);
+            await Until(() => !action.IsEnabled && _fixedObjects.Contains(sample.Id), "Locked sample remained actionable.");
+            RefreshHierarchy(otherSample.Id);
+            Click(action);
+            if (_selectedEntityId != otherSample.Id || !_fixedObjects.Contains(sample.Id))
+                throw new Exception("Guide bypassed editor lock.");
+            RefreshHierarchy(sample.Id);
+            Click(LockButton);
+            Click(VisibilityButton);
+            await Until(() => !action.IsEnabled && _hiddenObjects.Contains(sample.Id), "Hidden sample remained actionable.");
+            Click(VisibilityButton);
+            await Until(() => action.IsEnabled && !_hiddenObjects.Contains(sample.Id), "Guide did not update after unhide.");
+            TransformXInput.Text = "-195";
+            OnApplyTransformClick(this, new RoutedEventArgs());
+            if (!HasChanges || !UndoMenu.IsEnabled || ForgeSceneTransform2D.Read(_currentScene!.Entities.Single(e => e.Id == sample.Id)).PositionX != -195)
+                throw new Exception("Normal guide exercise did not create its own undoable author edit.");
+            guide.RefreshContext?.Invoke();
+            if (context.Text?.Contains("-195") != true) throw new Exception("Guide context did not show the real edited position.");
+            MoveHistory(false);
+            if (HasChanges || UndoMenu.IsEnabled || !originalScene.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)))
+                throw new Exception("Exercise undo did not restore the clean authored scene.");
+            guide.RefreshContext?.Invoke();
+            await Task.Delay(100);
+            CaptureTestWindow(guide, "first-project-editor-context");
+            guide.Close();
+            OnFirstProjectHelpClick(this, new RoutedEventArgs());
+            await Until(() => _firstProjectGuide is { IsVisible: true }, "Guide did not reopen.");
+            guide = _firstProjectGuide!;
+            if (Find<ListBox>(guide, "EditorHelpTopics").SelectedItem as string != "GettingStartedEdit")
+                throw new Exception("Reopened guide restarted creation instead of editing.");
+            var foreignScene = await _projectService.CreateSceneAsync(project, "Other");
+            if (!await SwitchSceneAsync(() => Task.FromResult(foreignScene)))
+                throw new Exception("Fixture scene did not switch.");
+            guide.RefreshContext?.Invoke();
+            if (Find<Button>(guide, "EditorHelpContextAction").IsEnabled ||
+                Find<TextBlock>(guide, "EditorHelpContextText").Text != EditorLocalization.Get("HelpQuestContextMissing"))
+                throw new Exception("Guide action stayed available in another scene.");
+            EditorLocalization.Apply("en");
+            guide.Close();
+            OnFirstProjectHelpClick(this, new RoutedEventArgs());
+            await Until(() => _firstProjectGuide is { IsVisible: true }, "English guide missing.");
+            guide = _firstProjectGuide!;
+            // Return to the exact original scene; selecting a different scene never changes its own selection.
+            if (!await SwitchSceneAsync(() => _projectService.LoadSceneAsync(project, Path.GetFileName(scene.SceneFilePath))))
+                throw new Exception("Fixture could not return to starter scene.");
+            guide.NavigateTopic?.Invoke("GettingStartedEdit");
+            if (Find<TextBlock>(guide, "EditorHelpContextText").Text?.Contains("Your project:") != true ||
+                !Find<Button>(guide, "EditorHelpContextAction").IsEnabled)
+                throw new Exception("English guide did not restore the exact original scene context.");
+            // A successfully opened unrelated project discards the route, even with the guide still open.
+            var other = await _projectService.CreateAsync(root.FullName, "Other project");
+            await ShowProjectAsync(other);
+            if (Find<Border>(guide, "EditorHelpContext").IsVisible || Find<Button>(guide, "EditorHelpContextAction").IsEnabled)
+                throw new Exception("Guide leaked the old project's object action into a replacement project.");
+        }
+        finally
+        {
+            if (_firstProjectGuide is { IsVisible: true } guide) guide.Close();
+            if (_currentProject is not null)
+            {
+                if (HasChanges) { _currentScene = _savedScene; ResetHistory(); }
+                OnCloseProjectClick(this, new RoutedEventArgs());
+                await Until(() => _currentProject is null && WelcomePanel.IsVisible, "Guide fixture did not close.");
+            }
+            root.Delete(true);
+            ProjectTemplateChoice.SelectedItem = originalSelection;
+            ProjectNameInput.Text = originalName;
+            EditorLocalization.Apply("ru");
+            RefreshTemplateSummary();
+        }
+    }
+
     private async Task VerifyProjectTemplateCatalogAsync()
     {
         await VerifyFirstProjectRecommendationsAsync();
+        await VerifyFirstProjectEditorGuideAsync();
         static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         static T Find<T>(Window window, string name) where T : Control =>
             window.GetVisualDescendants().OfType<T>().Single(control => control.Name == name);

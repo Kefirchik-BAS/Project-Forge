@@ -257,7 +257,7 @@ public partial class MainWindow : Window
                 dialogueCopy = await new DialogueLabCopyWindow(DialogueLabCopy.Default()).ShowDialog<DialogueLabCopy?>(this);
                 if (dialogueCopy is null) return; // Closing the draft never creates any project files.
             }
-            var project = await SwitchAsync(() => sensorLab3D
+            var project = await OpenCreatedProjectAsync(() => sensorLab3D
                 ? _projectService.Create3DSensorLabAsync(parent.Path.LocalPath,projectName)
                 : collisionFilterLab3D
                 ? _projectService.Create3DCollisionFilterLabAsync(parent.Path.LocalPath,projectName)
@@ -279,7 +279,7 @@ public partial class MainWindow : Window
                 ? _projectService.Create3DLabAsync(parent.Path.LocalPath, projectName)
                 : template is null
                 ? _projectService.CreateAsync(parent.Path.LocalPath, projectName)
-                : _projectService.CreateFromTemplateAsync(parent.Path.LocalPath, projectName, template, cameraExample, decorExample, contactExample, rayExample, areaExample, jointExample, motionExample, graphDecorExample, tileMapExample, particleExample, gardenExample, nightGardenExample, animationLab, routeLab, dialogueLab, dialogueCopy, interactionLab, sessionLab, questLab, userCSharpLab, vaultEscape, recoveryStation, timedRelay, expeditionPass));
+                : _projectService.CreateFromTemplateAsync(parent.Path.LocalPath, projectName, template, cameraExample, decorExample, contactExample, rayExample, areaExample, jointExample, motionExample, graphDecorExample, tileMapExample, particleExample, gardenExample, nightGardenExample, animationLab, routeLab, dialogueLab, dialogueCopy, interactionLab, sessionLab, questLab, userCSharpLab, vaultEscape, recoveryStation, timedRelay, expeditionPass), questLab);
             if (project is null) return;
             _recentProjects.Add(project.Name, project.ProjectFilePath, project.ProjectId);
             RefreshRecentProjects();
@@ -355,6 +355,7 @@ public partial class MainWindow : Window
         ClearSpriteCache();
         ClearObjectClipboard();
         _currentProject = null;
+        ClearQuestGuide();
         ClearPinnedInspector();
         ResetHistory();
         _savedScene = null;
@@ -1089,7 +1090,7 @@ public partial class MainWindow : Window
         if (_isPanning)
         {
             _cameraOffset = _panStartOffset + (e.GetPosition(SceneCanvas) - _panStartPointer);
-            RenderScene();
+            if (!TryPanPlainScene()) RenderScene();
             e.Handled = true;
             return;
         }
@@ -1224,6 +1225,7 @@ public partial class MainWindow : Window
         if (opened.ProjectId != project.ProjectId) throw new ForgeWriteConflictException("SaveConflictProject");
         project = opened;
         var scene = await _projectService.LoadMainSceneAsync(project);
+        ClearQuestGuide();
         ResetResourceViews();
         StopRuntime();
         SceneCanvas.Children.Clear();
@@ -1297,6 +1299,7 @@ public partial class MainWindow : Window
         finally { _refreshingHierarchy = false; }
 
         ApplySelectedEntities(selected);
+        _firstProjectGuide?.RefreshContext?.Invoke();
         _resourceDock?.UpdateScene(_currentScene);
         _floatingResourceBrowser?.Browser.UpdateScene(_currentScene);
         if (_currentScene is not null)
@@ -1645,6 +1648,63 @@ public partial class MainWindow : Window
         ReferenceEquals(marker.Background, fill) && ReferenceEquals(marker.BorderBrush, outline) &&
         marker.RenderTransform is RotateTransform transform && transform.Angle == rotation;
 
+    /// <summary>Move only an already matching large, transform-only viewport during a middle-button pan.</summary>
+    private bool TryPanPlainScene()
+    {
+        if (_currentScene is not { } scene || _selectedEntityId.HasValue || SceneCanvas.Children.Count < 128 ||
+            SceneCanvas.Bounds.Width <= 0 || SceneCanvas.Bounds.Height <= 0 || SceneDepthSort.Read(scene))
+            return false;
+        var tiles = SceneTileMap.Read(scene);
+        if (tiles.HasBackground || tiles.HasForeground) return false;
+
+        // Only the simple transform-only scene is eligible. No sprite/tint, collider, joint,
+        // material, selection handles, or custom overlay can be skipped.
+        // Validate every current entity/marker in the existing manual painter order first.
+        // A failed check must not move any existing control before the ordinary rebuild.
+        var positions = new Point[SceneCanvas.Children.Count];
+        int index = 0;
+        foreach (var entity in scene.Entities)
+        {
+            if (entity.Components.Length > 1 ||
+                (entity.Components.Length == 1 && entity.Components[0].TypeId != "forge.transform2d"))
+                return false;
+            if (_hiddenObjects.Contains(entity.Id)) continue;
+            if (index >= positions.Length || SceneCanvas.Children[index] is not Border { Tag: Guid id } marker || id != entity.Id)
+                return false;
+            var transform = ForgeSceneTransform2D.Read(entity);
+            var size = MarkerSize(entity, transform, sprite: new SceneMarkerSprite(null, null));
+            var selected = IsSelected(entity.Id);
+            var (fill, outline, opacity) = MarkerColors(entity, selected);
+            if (!PlainMarkerMatches(marker, entity, size.Width, size.Height, transform.RotationDegrees, fill, outline, opacity))
+                return false;
+            positions[index++] = new Point(
+                SceneCanvas.Bounds.Width / 2 + _cameraOffset.X + transform.PositionX * _cameraZoom - size.Width / 2,
+                SceneCanvas.Bounds.Height / 2 + _cameraOffset.Y + transform.PositionY * _cameraZoom - size.Height / 2);
+        }
+        // Extra controls include ghosts, brushes, marquee or other overlays; use the normal path.
+        if (index != positions.Length) return false;
+
+        RefreshPinnedInspector();
+        _spriteTints.BeginFrame();
+        RenderSceneGrid();
+        DrawCameraGuide();
+        SceneEmptyText.IsVisible = false;
+        for (int i = 0; i < positions.Length; i++)
+        {
+            var marker = SceneCanvas.Children[i];
+            Canvas.SetLeft(marker, positions[i].X);
+            Canvas.SetTop(marker, positions[i].Y);
+        }
+        return true;
+    }
+
+    /// <summary>Share the exact editor state colors between an ordinary marker and the plain pan guard.</summary>
+    private (IBrush Fill, IBrush Outline, double Opacity) MarkerColors(ForgeSceneEntity entity, bool selected) =>
+        (!entity.Enabled ? MarkerDisabledFill : selected ? MarkerSelectedFill : MarkerNormalFill,
+         _fixedObjects.Contains(entity.Id) ? MarkerLockedOutline : !entity.Enabled ? MarkerDisabledOutline :
+            selected ? MarkerSelectedOutline : MarkerNormalOutline,
+         entity.Enabled ? 1.0 : 0.55);
+
     /// <summary>
     /// Draws scene objects as transformable markers around the viewport origin.
     /// </summary>
@@ -1681,10 +1741,7 @@ public partial class MainWindow : Window
             var markerWidth = size.Width;
             var markerHeight = size.Height;
             var selected = IsSelected(entity.Id);
-            var fill = !entity.Enabled ? MarkerDisabledFill : selected ? MarkerSelectedFill : MarkerNormalFill;
-            var outline = _fixedObjects.Contains(entity.Id) ? MarkerLockedOutline : !entity.Enabled ? MarkerDisabledOutline :
-                selected ? MarkerSelectedOutline : MarkerNormalOutline;
-            double opacity = entity.Enabled ? 1.0 : 0.55;
+            var (fill, outline, opacity) = MarkerColors(entity, selected);
             Border marker;
             // Do not share visual instances with a new sprite, material, missing texture, renamed
             // object, or changed geometry/style. The ordinary creation and validation path stays intact.

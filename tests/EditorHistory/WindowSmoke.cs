@@ -10018,7 +10018,6 @@ public partial class MainWindow
             throw new Exception("Debugger changed graph source");
     }
 
-    /// <summary>Exercise bounded event recording through the actual F5 controls and native fixed ticks.</summary>
     /// <summary>Navigate from the exact running event to its saved authoring node, refusing stale source without stopping F5.</summary>
     private async Task VerifyRuntimeGraphSourceAsync(DirectoryInfo root)
     {
@@ -10090,6 +10089,103 @@ public partial class MainWindow
         finally { StopRuntime(); }
     }
 
+    /// <summary>Navigate from a portal destination preview to its exact saved scene and node without saving or discarding the active draft.</summary>
+    private async Task VerifyRuntimeCrossSceneGraphSourceAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Runtime cross-scene source");
+        var origin = await _projectService.LoadMainSceneAsync(project);
+        var destination = await _projectService.CreateSceneAsync(project, "Destination");
+        var draft = SceneGraphDraft.Create("Destination graph", []);
+        var message = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Message).Id;
+        var graph = await ProjectService.SaveSceneGraphAsync(project, destination, draft.Document, null);
+        byte[] originBytes = File.ReadAllBytes(origin.SceneFilePath), destinationBytes = File.ReadAllBytes(destination.SceneFilePath);
+        await ShowProjectAsync(project);
+        var originalDraft = _currentScene ?? throw new Exception("No authoring scene");
+        RuntimePreviewWindow Start(SceneGraphAsset source)
+        {
+            // The same runtime-only destination path is used after a portal transition.
+            StartRuntimeLevel(destination, [originalDraft, destination], null, new() { [destination.SceneId] = source });
+            var view = _runtimePreview ?? throw new Exception("No destination preview");
+            OnPauseRuntimeClick(null, new RoutedEventArgs());
+            view.Render(_runtimeService!.CaptureSnapshot());
+            view.GetVisualDescendants().OfType<Button>().Single(b => b.Content?.ToString() == EditorLocalization.Get("GraphDebugShow"))
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            view.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ToggleButton>().Single(b => b.Name == "GraphDebuggerTabEvents")
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            return view;
+        }
+        T Find<T>(RuntimePreviewWindow view, string name) where T : Control =>
+            view.GetVisualDescendants().OfType<T>().Single(x => x.Name == name);
+        Button Choose(RuntimePreviewWindow view)
+        {
+            var picker = Find<ComboBox>(view, "GraphSourceNode");
+            picker.SelectedItem = picker.Items.Cast<object>().Single(item => item.ToString()?.Contains(message.ToString("D")) == true);
+            var button = Find<Button>(view, "GraphSourceOpen");
+            if (!button.IsEnabled || !button.IsEffectivelyVisible || button.Content?.ToString() != EditorLocalization.Get("GraphSourceOpenScene"))
+                throw new Exception("Cross-scene trace action not explicitly labeled");
+            return button;
+        }
+        async Task Until(Func<bool> ready, string fail)
+        {
+            for (int i = 0; i < 150 && !ready(); i++) await Task.Delay(20);
+            if (!ready()) throw new Exception(fail);
+        }
+        async Task Refused(RuntimePreviewWindow view, ForgeSceneManifest expected)
+        {
+            await Until(() => Find<TextBlock>(view, "GraphSourceStatus").IsVisible, "Cross-scene refusal missing");
+            if (!ReferenceEquals(view, _runtimePreview) || !view.IsVisible || _runtimeService is null ||
+                !ReferenceEquals(_currentScene, expected) || OwnedWindows.OfType<GraphEditorWindow>().Any(w => w.IsVisible))
+                throw new Exception("Refused trace navigation stopped preview or changed the authoring draft");
+        }
+        try
+        {
+            var dirtyPreview = Start(graph);
+            await Task.Delay(100);
+            var dirty = originalDraft with { Name = "Unsaved authoring edit" };
+            _currentScene = dirty;
+            Choose(dirtyPreview).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Refused(dirtyPreview, dirty);
+            if (!HasChanges) throw new Exception("Dirty draft was resolved automatically");
+            _currentScene = originalDraft;
+            StopRuntime();
+
+            var stalePreview = Start(graph);
+            await Task.Delay(100);
+            draft.SetProperties(message, "Latest destination source", null, 0);
+            var changed = await ProjectService.SaveSceneGraphAsync(project, destination, draft.Document, graph.Digest);
+            Choose(stalePreview).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Refused(stalePreview, originalDraft);
+            StopRuntime();
+
+            var validPreview = Start(changed);
+            await Task.Delay(100);
+            Choose(validPreview).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(() => OwnedWindows.OfType<GraphEditorWindow>().Any(w => w.IsVisible), "Destination graph did not open");
+            var editor = OwnedWindows.OfType<GraphEditorWindow>().Single(w => w.IsVisible);
+            try
+            {
+                if (_runtimeService is not null || validPreview.IsVisible || _currentScene?.SceneId != destination.SceneId ||
+                    HasChanges || editor.GraphCloseStateForSmoke().Scene != destination.SceneId ||
+                    editor.GraphCloseStateForSmoke().Selected != message || editor.GraphCloseStateForSmoke().Draft.CanUndo ||
+                    SceneGraphDraft.ReadValue(editor.GraphCloseStateForSmoke().Draft.Find(message)!, "text") != "Latest destination source")
+                    throw new Exception("Destination authoring opened an incorrect scene, node or draft");
+                CaptureTestWindow(editor, "graph-runtime-cross-scene-source");
+            }
+            finally { editor.Close(); }
+            await Until(() => !_confirming, "Destination graph close did not finish");
+            var after = await ProjectService.ReadSceneGraphSourceAsync(project, destination);
+            if (after?.Digest != changed.Digest || HasChanges || !originBytes.SequenceEqual(File.ReadAllBytes(origin.SceneFilePath)) ||
+                !destinationBytes.SequenceEqual(File.ReadAllBytes(destination.SceneFilePath)))
+                throw new Exception("Trace navigation unexpectedly changed authored files");
+        }
+        finally
+        {
+            if (_currentScene?.Name == "Unsaved authoring edit") _currentScene = originalDraft;
+            StopRuntime();
+        }
+    }
+
+    /// <summary>Exercise bounded event recording through the actual F5 controls and native fixed ticks.</summary>
     private async Task VerifyGraphEventHistoryAsync(DirectoryInfo root)
     {
         var project = await _projectService.CreateAsync(root.FullName, "Graph event history");
@@ -15216,6 +15312,7 @@ public partial class MainWindow
         await TraceSmokeStageAsync(nameof(VerifyGraphNodeValuesAsync), () => VerifyGraphNodeValuesAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyGraphEventHistoryAsync), () => VerifyGraphEventHistoryAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyRuntimeGraphSourceAsync), () => VerifyRuntimeGraphSourceAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyRuntimeCrossSceneGraphSourceAsync), () => VerifyRuntimeCrossSceneGraphSourceAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyGraphBreakpointAsync), () => VerifyGraphBreakpointAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyAdventureAsync), () => VerifyAdventureAsync());
         await TraceSmokeStageAsync(nameof(VerifyAdventureCampaignAsync), () => VerifyAdventureCampaignAsync(root));
@@ -15266,6 +15363,7 @@ public partial class MainWindow
         await TraceSmokeStageAsync(nameof(VerifySharedSwitchRecipeAsync), () => VerifySharedSwitchRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyProgressZoneRecipeAsync), () => VerifyProgressZoneRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyTimedActivationRecipeAsync), () => VerifyTimedActivationRecipeAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyExistingTimedActivationEditAsync), () => VerifyExistingTimedActivationEditAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyStagedConversationRecipeAsync), () => VerifyStagedConversationRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyExistingStagedConversationTextAsync), () => VerifyExistingStagedConversationTextAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyLockedPortalRecipeAsync), () => VerifyLockedPortalRecipeAsync(root));
@@ -17323,15 +17421,29 @@ public partial class MainWindow
         // Exercise the real viewport with the existing temporary dense fixture, without touching its ListBox.
         Guid plainId = cacheFixture[2].Id;
         Border Marker() => SceneCanvas.Children.OfType<Border>().Single(b => Equals(b.Tag, plainId));
+        _selectedEntityId = null;
         RenderScene();
         var plain = Marker();
         RenderScene();
         if (!ReferenceEquals(plain, Marker())) throw new Exception("Unchanged plain marker rebuilt");
         var denseScene = _currentScene!;
+        var oldOffset = _cameraOffset;
+        _cameraOffset += new Vector(7, -3);
+        var pose = ForgeSceneTransform2D.Read(cacheFixture[2]);
+        var oldControls = SceneCanvas.Children.ToArray();
+        if (!TryPanPlainScene() || !SceneCanvas.Children.SequenceEqual(oldControls) || !ReferenceEquals(plain, Marker()) ||
+            Math.Abs(Canvas.GetLeft(plain) - (ScreenCenter(pose).X - plain.Width / 2)) > 1e-8 ||
+            Math.Abs(Canvas.GetTop(plain) - (ScreenCenter(pose).Y - plain.Height / 2)) > 1e-8 ||
+            !ReferenceEquals(denseScene, _currentScene) || UndoMenu.IsEnabled)
+            throw new Exception("Plain pan did not preserve actual controls, geometry and scene");
+        var firstMarkerPosition = Canvas.GetLeft(oldControls[0]);
+        _cameraOffset = oldOffset;
         _fixedObjects.Add(plainId);
         _currentScene = denseScene with { Entities = denseScene.Entities.Select(e => e.Id == plainId
             ? ForgeSceneTransform2D.Write(e with { Name = "Updated plain marker", Enabled = false },
                 ForgeSceneTransform2D.Read(e) with { RotationDegrees = 17 }) : e).ToArray() };
+        if (TryPanPlainScene() || Canvas.GetLeft(oldControls[0]) != firstMarkerPosition)
+            throw new Exception("Changed marker did not use ordinary pan fallback or partially moved controls");
         RenderScene();
         var changedPlainMarker = Marker();
         if (ReferenceEquals(plain, changedPlainMarker) || changedPlainMarker.Child is not TextBlock { Text: "Updated plain marker" } ||
