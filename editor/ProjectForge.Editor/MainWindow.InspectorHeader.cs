@@ -1,0 +1,86 @@
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+
+namespace ProjectForge.Editor;
+
+public partial class MainWindow
+{
+    /// <summary>Show the actual authored selection, not the uncommitted text in a lower inspector field.</summary>
+    private void RefreshInspectorHeader(ForgeSceneEntity[] selected)
+    {
+        if (selected.Length != 1)
+        {
+            InspectorHeaderName.Text = selected.Length > 1
+                ? EditorLocalization.Format("InspectorHeaderGroupCount", selected.Length) : "";
+            ToolTip.SetTip(InspectorHeaderName, null);
+            InspectorHeaderActions.IsVisible = false;
+            InspectorHeaderEnabled.IsEnabled = InspectorHeaderVisibility.IsEnabled = InspectorHeaderLock.IsEnabled = false;
+            return;
+        }
+
+        var entity = selected[0];
+        InspectorHeaderName.Text = entity.Name;
+        ToolTip.SetTip(InspectorHeaderName, entity.Name + " · " + entity.Id.ToString("D"));
+        InspectorHeaderActions.IsVisible = true;
+        RefreshSingleRuntimeControls(entity);
+        bool hidden = _hiddenObjects.Contains(entity.Id), locked = _fixedObjects.Contains(entity.Id);
+        InspectorHeaderVisibility.Content = EditorLocalization.Get(hidden ? "RevealObjects" : "HideObjects");
+        InspectorHeaderLock.Content = EditorLocalization.Get(locked ? "UnlockObjects" : "LockObjects");
+        InspectorHeaderVisibility.IsEnabled = InspectorHeaderLock.IsEnabled = true;
+        ToolTip.SetTip(InspectorHeaderVisibility, EditorLocalization.Get(hidden ? "InspectorHeaderShowHelp" : "InspectorHeaderHideHelp"));
+        ToolTip.SetTip(InspectorHeaderLock, EditorLocalization.Get(locked ? "InspectorHeaderUnlockHelp" : "InspectorHeaderLockHelp"));
+    }
+
+    /// <summary>Keep both runtime checkboxes in sync without writing history or resetting other inspector inputs.</summary>
+    private void RefreshSingleRuntimeControls(ForgeSceneEntity entity)
+    {
+        bool writable = !_fixedObjects.Contains(entity.Id);
+        InspectorHeaderEnabled.IsChecked = ObjectEnabledInput.IsChecked = entity.Enabled;
+        InspectorHeaderEnabled.IsEnabled = ObjectEnabledInput.IsEnabled = writable;
+    }
+
+    /// <summary>Resolve the current single object only while the scene and editor interaction are stable.</summary>
+    private bool TryInspectorHeaderTarget(out ForgeSceneManifest scene, out ForgeSceneEntity entity)
+    {
+        scene = null!; entity = null!;
+        if (!CanUseResources() || _currentScene is not { } current || _selectedEntityId is not Guid id ||
+            _groupSelection.Length > 1 || _isPanning || _brushStroke is not null || _eraseOperation is not null ||
+            _dockPointer is not null || current.Entities.FirstOrDefault(e => e.Id == id) is not { } selected)
+            return false;
+        scene = current; entity = selected;
+        return true;
+    }
+
+    /// <summary>Use the same guarded authoring command for the sticky and original activity checkboxes.</summary>
+    private void OnInspectorHeaderEnabledClick(object? sender, RoutedEventArgs args) =>
+        SetSingleObjectRuntimeEnabled(InspectorHeaderEnabled.IsChecked == true);
+
+    /// <summary>Only a validated change of runtime activity records history; locked or no-op attempts resynchronize.</summary>
+    private void SetSingleObjectRuntimeEnabled(bool enabled)
+    {
+        if (!TryInspectorHeaderTarget(out var scene, out var entity) || _fixedObjects.Contains(entity.Id))
+        {
+            // A disabled/programmatically clicked checkbox can still change its own display; restore actual state.
+            if (_selectedEntityId is Guid id && _currentScene?.Entities.FirstOrDefault(e => e.Id == id) is { } actual)
+                RefreshSingleRuntimeControls(actual);
+            if (_selectedEntityId is Guid locked && _fixedObjects.Contains(locked))
+                SetStatus(EditorLocalization.Get("ProtectedSelection"));
+            return;
+        }
+        if (entity.Enabled == enabled) { RefreshSingleRuntimeControls(entity); return; }
+        RememberScene();
+        _currentScene = scene with { Entities = scene.Entities.Select(item =>
+            item.Id == entity.Id ? item with { Enabled = enabled } : item).ToArray() };
+        RefreshHierarchy(entity.Id);
+        Log($"Object {(enabled ? "enabled" : "disabled")}: {entity.Id}");
+        SetStatus(EditorLocalization.Get("InspectorHeaderRuntimeChanged"));
+    }
+
+    /// <summary>Reuse editor-only visibility and protection commands; never confuse them with runtime activity.</summary>
+    private void OnInspectorHeaderViewStateClick(object? sender, RoutedEventArgs args)
+    {
+        if (!TryInspectorHeaderTarget(out _, out _)) return;
+        if (sender == InspectorHeaderVisibility) OnViewStateClick(VisibilityButton, args);
+        else if (sender == InspectorHeaderLock) OnViewStateClick(LockButton, args);
+    }
+}

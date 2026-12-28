@@ -15080,6 +15080,7 @@ public partial class MainWindow
         await TraceSmokeStageAsync(nameof(VerifyGraphFunctionRecipesAsync), () => VerifyGraphFunctionRecipesAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyGraphMeasuredLayoutAsync), () => VerifyGraphMeasuredLayoutAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyGraphFunctionTraceAsync), () => VerifyGraphFunctionTraceAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyGraphNodeValuesAsync), () => VerifyGraphNodeValuesAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyGraphEventHistoryAsync), () => VerifyGraphEventHistoryAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyGraphBreakpointAsync), () => VerifyGraphBreakpointAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyAdventureAsync), () => VerifyAdventureAsync());
@@ -15130,6 +15131,7 @@ public partial class MainWindow
         await TraceSmokeStageAsync(nameof(VerifyRepeatableExchangeRecipeAsync), () => VerifyRepeatableExchangeRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifySharedSwitchRecipeAsync), () => VerifySharedSwitchRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyProgressZoneRecipeAsync), () => VerifyProgressZoneRecipeAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyTimedActivationRecipeAsync), () => VerifyTimedActivationRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyLockedPortalRecipeAsync), () => VerifyLockedPortalRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyQuestLabTemplateAsync), () => VerifyQuestLabTemplateAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyVaultEscapeTemplateAsync), () => VerifyVaultEscapeTemplateAsync(root));
@@ -20277,6 +20279,7 @@ public partial class MainWindow
             await TraceAuthoringSmokeStageAsync(nameof(VerifyGroupRenameAsync), () => VerifyGroupRenameAsync(root));
             await TraceAuthoringSmokeStageAsync(nameof(VerifySceneObjectFinderAsync), () => VerifySceneObjectFinderAsync(root));
             await TraceAuthoringSmokeStageAsync(nameof(VerifyHierarchyGroupingAsync), () => VerifyHierarchyGroupingAsync(root));
+            await TraceAuthoringSmokeStageAsync(nameof(VerifyInspectorHeaderAsync), () => VerifyInspectorHeaderAsync(root));
             await TraceAuthoringSmokeStageAsync(nameof(VerifyGroupPivotAsync), () => VerifyGroupPivotAsync(root));
             await TraceAuthoringSmokeStageAsync(nameof(VerifyGroupAppearanceAsync), () => VerifyGroupAppearanceAsync(root));
             await TraceSmokeStageAsync(nameof(VerifyGroupRuntimeStateAsync), () => VerifyGroupRuntimeStateAsync(root));

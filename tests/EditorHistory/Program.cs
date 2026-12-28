@@ -30,6 +30,7 @@ PainterOrderSmoke.Run();
 RuntimeEntityIndexSmoke.Run();
 
 VisualLogicSmoke.Run();
+GraphTimerSchedulingSmoke.Run();
 
 HudLayoutSmoke.Run();
 ResourceMetricsSmoke.Run();

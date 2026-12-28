@@ -406,6 +406,7 @@ public sealed class CompiledGraph
     internal Instruction[] Instructions { get; }
     internal Dictionary<Guid, int> VariableSlots { get; }
     internal Dictionary<Guid, string> VariableNames { get; }
+    internal Dictionary<int, (Guid Id, string Name)> DebugSlots { get; }
     internal Dictionary<Guid, string> NodeTypes { get; }
     internal int[] InitialValues { get; }
     internal int Start { get; }
@@ -429,14 +430,14 @@ public sealed class CompiledGraph
         int start, Dictionary<Guid, int> triggers, Dictionary<Guid, int> exits,
         Dictionary<GraphContactPair, int> contactEntries, Dictionary<GraphContactPair, int> contactExits,
         Dictionary<GraphContactPair, int> contactEntries3D, Dictionary<GraphContactPair, int> contactExits3D,
-        Dictionary<Guid, string> variableNames, Dictionary<Guid, string> nodeTypes, TimerEntry[] timers,
+        Dictionary<Guid, string> variableNames, Dictionary<int, (Guid Id, string Name)> debugSlots, Dictionary<Guid, string> nodeTypes, TimerEntry[] timers,
         Dictionary<string, int> keyDowns, Dictionary<string, int> keyUps, Dictionary<Guid, int> uiClicks, int movementStart, int movementStop, Dictionary<(Guid Entity, Guid Clip), int> animationCompletions, Dictionary<(Guid Entity, Guid Marker), int> animationMarkers,Dictionary<(Guid Source,string Name),int> behaviourEvents)
     {
         GraphId = graphId; Instructions = instructions; VariableSlots = slots; InitialValues = values;
         Start = start; TriggerEntries = triggers; TriggerExits = exits;
         ContactEntries = contactEntries; ContactExits = contactExits;
         ContactEntries3D=contactEntries3D;ContactExits3D=contactExits3D;
-        VariableNames = variableNames; NodeTypes = nodeTypes; Timers = timers;
+        VariableNames = variableNames; DebugSlots = debugSlots; NodeTypes = nodeTypes; Timers = timers;
         KeyDownEntries = keyDowns; KeyUpEntries = keyUps; UiClickEntries = uiClicks;
         MovementStart = movementStart; MovementStop = movementStop;
         AnimationCompletionEntries = animationCompletions;
@@ -1475,7 +1476,11 @@ public static class GraphCompiler
         foreach (int entry in functionEntryNodes) Visit(entry);
         for (int i = 0; i < owners.Length; i++)
             if (owners[i] == -2) throw Error("GRAPH_UNREACHABLE", instructions[i].Node, "Node is not reachable from an event or function.");
+        // Preserve the public graph-local variable map while letting optional debugger observations name function parameters precisely.
+        var debugSlots = graph.Variables.Select(v => (v.Id, v.Name)).Concat(
+            functions.Values.SelectMany(function => function.Inputs.Concat(function.Outputs)).Select(p => (p.Id, p.Name)))
+            .ToDictionary(v => slots[v.Id], v => v);
         return new(graph.GraphId, instructions, graph.Variables.ToDictionary(v=>v.Id,v=>slots[v.Id]), values.ToArray(), start, triggers, exits, contactEntries, contactExits, contactEntries3D, contactExits3D,
-            graph.Variables.ToDictionary(v => v.Id, v => v.Name), graph.Nodes.ToDictionary(n => n.Id, n => n.NodeTypeId), timers.ToArray(), keyDowns, keyUps, uiClicks, movementStart, movementStop, animationCompletions, markerEntries,behaviourEntries);
+            graph.Variables.ToDictionary(v => v.Id, v => v.Name), debugSlots, graph.Nodes.ToDictionary(n => n.Id, n => n.NodeTypeId), timers.ToArray(), keyDowns, keyUps, uiClicks, movementStart, movementStop, animationCompletions, markerEntries,behaviourEntries);
     }
 }
