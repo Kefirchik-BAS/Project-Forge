@@ -38,15 +38,16 @@ public partial class MainWindow : Window
     private Dictionary<Guid, SceneGraphAsset>? _runtimeGraphs;
     private ForgeSceneManifest? _runtimeScene;
 
-    /// <summary>Restart the current runtime level, using its checkpoint if available.</summary>
+    /// <summary>Restart the current level from its checkpoint or inherited scene-entry state after a loss.</summary>
     private void RestartGame(object? sender, RoutedEventArgs args)
     {
         if (_runtimeService?.GameEnded != true || _runtimeScene is not { } level || _runtimeCatalog is not { } catalog) return;
         var checkpoint = _runtimeService.RetryCheckpoint;
+        var entrySession = _runtimeService.RetryEntrySession();
         var graphs = _runtimeGraphs;
         var placement = CaptureRuntimePreviewPlacement();
         StopRuntime();
-        try { StartRuntimeLevel(level, catalog, checkpoint, graphs, placement: placement); }
+        try { StartRuntimeLevel(level, catalog, checkpoint, graphs, entrySession, placement); }
         catch (Exception error) { StopRuntime(); ReportError("Could not restart runtime preview", error); }
     }
 

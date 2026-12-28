@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using Avalonia;
@@ -17,11 +18,17 @@ internal sealed partial class ProjectCodeWindow : Window
         FontFamily = SourceFont(), HorizontalAlignment = HorizontalAlignment.Stretch,
         VerticalAlignment = VerticalAlignment.Stretch };
     private readonly ListBox _outline = new();
-    private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _status = new() { Name = "CodeStatus", TextWrapping = TextWrapping.Wrap };
     private readonly TextBox _name = new() { PlaceholderText = EditorLocalization.Get("CodeFileName"), MaxLength = 64 };
-    private string? _path, _original;
+    private string? _path, _original, _sourceRevision, _conflictText;
+    private bool _sourceHasBom;
+    private const int SourceByteLimit = CSharpSourceCheck.MaxSourceBytes;
+    private static readonly UTF8Encoding StrictUtf8 = new(false, true);
+    private static readonly byte[] Utf8Bom = [0xef, 0xbb, 0xbf];
+    private string CurrentText => _source.Text ?? "";
+    private bool IsDirty => _path is not null && !string.Equals(CurrentText, _original, StringComparison.Ordinal);
     private bool _loading;
-    private sealed record Buffer(string Original, string Text, int Caret);
+    private sealed record Buffer(string Original, string Text, int Caret, string Revision, bool HasBom);
     private readonly Dictionary<string, Buffer> _drafts = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> _positions = new(StringComparer.Ordinal);
 
@@ -29,7 +36,7 @@ internal sealed partial class ProjectCodeWindow : Window
     private void UpdateCaption()
     {
         Title = EditorLocalization.Get("CodeTitle") + (_path is null ? "" : " · " + Path.GetFileName(_path)) +
-            (_source.Text != _original && _path is not null ? " *" : "") +
+            (IsDirty ? " *" : "") +
             (_drafts.Count == 0 ? "" : "  ·  " + EditorLocalization.Get("CodeBuffers") + " " + _drafts.Count);
     }
 
@@ -84,8 +91,8 @@ internal sealed partial class ProjectCodeWindow : Window
         bar.Children.Add(Button("CodeDiscard", () =>
         {
             if (_path is null) return;
-            _loading = true; _source.Text = _original; _loading = false;
-            RefreshOutline(); _status.Text = EditorLocalization.Get("CodeDiscarded");
+            _loading = true; _source.Text = _original; _loading = false; _conflictText = null;
+            RefreshOutline(); UpdateCaption(); _status.Text = EditorLocalization.Get("CodeDiscarded");
         }));
         root.Children.Add(bar);
         var body = new Grid { ColumnDefinitions = new ColumnDefinitions("205,*"), ColumnSpacing = 10 };
@@ -100,8 +107,13 @@ internal sealed partial class ProjectCodeWindow : Window
         {
             if (_loading) return;
             RefreshOutline(); UpdateCaption();
-            if (_source.Text != _original) _status.Text = EditorLocalization.Get("CodeDirty");
-            else if (_status.Text == EditorLocalization.Get("CodeDirty")) _status.Text = Path.GetFileName(_path);
+            // A deferred same-text notification after a failed save must not erase the conflict notice.
+            if (_conflictText != CurrentText)
+            {
+                _conflictText = null;
+                if (IsDirty) _status.Text = EditorLocalization.Get("CodeDirty");
+                else if (_status.Text == EditorLocalization.Get("CodeDirty")) _status.Text = Path.GetFileName(_path);
+            }
             NotifySourceCheckChanged();
         };
         _outline.SelectionChanged += (_, _) =>
@@ -118,7 +130,7 @@ internal sealed partial class ProjectCodeWindow : Window
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         Closing += (_, e) =>
         {
-            if (_path is not null && _source.Text != _original)
+            if (IsDirty)
             { e.Cancel = true; _status.Text = EditorLocalization.Get("CodeSaveBeforeClose"); }
             else if (_drafts.Count > 0)
             {
@@ -199,7 +211,7 @@ internal sealed partial class ProjectCodeWindow : Window
             if (!opened)
             {
                 // Any buffer acquired before an intervening stale check is private and untouched.
-                _loading = true; _path = _original = null; _files.SelectedIndex = -1;
+                _loading = true; _path = _original = _sourceRevision = _conflictText = null; _sourceHasBom = false; _files.SelectedIndex = -1;
                 _source.IsUndoEnabled = false; _source.Text = ""; _source.IsUndoEnabled = true;
                 // Deferred TextChanged must see an empty unchanged buffer, not mark the list dirty.
                 _original = _source.Text;
@@ -222,8 +234,51 @@ internal sealed partial class ProjectCodeWindow : Window
     private bool SafeDirectory()
     {
         string root = Path.GetDirectoryName(_projectPath)!;
-        return Directory.Exists(root) && (File.GetAttributes(root) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) == FileAttributes.Directory &&
-            (!Directory.Exists(_directory) || (File.GetAttributes(_directory) & FileAttributes.ReparsePoint) == 0);
+        // The entire acquired root path must remain ordinary; a linked ancestor is just as unsafe.
+        for (DirectoryInfo? part = new(root); part is not null; part = part.Parent)
+            if (!part.Exists || (part.Attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != FileAttributes.Directory)
+                return false;
+        return !Directory.Exists(_directory) ||
+            (File.GetAttributes(_directory) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) == FileAttributes.Directory;
+    }
+
+    /// <summary>Read at most the supported byte limit from a regular source, with the path checked on both sides.</summary>
+    private byte[] ReadSourceBytes(string path)
+    {
+        if (!SafePath(path) || !File.Exists(path) ||
+            (File.GetAttributes(path) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+            throw new IOException(Path.GetFileName(path));
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        if (stream.Length > SourceByteLimit) throw new InvalidDataException(EditorLocalization.Get("CodeTooLarge"));
+        byte[] bytes = new byte[checked((int)stream.Length)];
+        stream.ReadExactly(bytes);
+        if (stream.ReadByte() != -1 || !File.Exists(path) || !SafePath(path))
+            throw new IOException(Path.GetFileName(path));
+        return bytes;
+    }
+
+    /// <summary>Acquire text, encoding marker and exact byte revision from the same bounded disk snapshot.</summary>
+    private Buffer ReadBuffer(string path)
+    {
+        byte[] bytes = ReadSourceBytes(path);
+        bool hasBom = bytes.AsSpan().StartsWith(Utf8Bom);
+        string text = StrictUtf8.GetString(bytes.AsSpan(hasBom ? Utf8Bom.Length : 0));
+        return new Buffer(text, text, _positions.GetValueOrDefault(path),
+            Convert.ToHexString(SHA256.HashData(bytes)), hasBom);
+    }
+
+    /// <summary>Missing, redirected, unreadable or byte-changed source invalidates the acquired revision.</summary>
+    private bool MatchesSourceRevision(string path, string expected)
+    {
+        try { return Convert.ToHexString(SHA256.HashData(ReadSourceBytes(path))) == expected; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException) { return false; }
+    }
+
+    /// <summary>Retain the complete live draft and explain that no source bytes were published.</summary>
+    private void ReportSourceConflict()
+    {
+        _conflictText = CurrentText;
+        _status.Text = EditorLocalization.Get("CodeChanged");
     }
 
     /// <summary>Refresh the file selector without traversing subdirectories.</summary>
@@ -249,13 +304,11 @@ internal sealed partial class ProjectCodeWindow : Window
         try
         {
             string path = Path.Combine(_directory, name);
-            if (_path == path && _source.Text != _original)
+            if (_path == path && IsDirty)
                 return expectedText is null || string.Equals(_source.Text, expectedText, StringComparison.Ordinal);
             if (!_drafts.TryGetValue(path, out var next))
             {
-                if (!SafePath(path) || new FileInfo(path).Length > 262144) throw new IOException(name);
-                var disk = File.ReadAllText(path);
-                next = new Buffer(disk, disk, _positions.GetValueOrDefault(path));
+                next = ReadBuffer(path);
             }
             if (expectedText is not null && !string.Equals(next.Text, expectedText, StringComparison.Ordinal))
             {
@@ -264,17 +317,17 @@ internal sealed partial class ProjectCodeWindow : Window
             if (_path is { } current)
             {
                 _positions[current] = _source.CaretIndex;
-                if (_source.Text != _original)
+                if (IsDirty)
                 {
                     if ((_drafts.Count >= 16 && !_drafts.ContainsKey(path)) ||
-                        Encoding.UTF8.GetByteCount(_source.Text ?? "") > 262144)
+                        Encoding.UTF8.GetByteCount(CurrentText) > SourceByteLimit)
                     { _status.Text = EditorLocalization.Get("CodeSaveBeforeSwitch"); return false; }
-                    _drafts[current] = new Buffer(_original ?? "", _source.Text ?? "", _source.CaretIndex);
+                    _drafts[current] = new Buffer(_original ?? "", CurrentText, _source.CaretIndex, _sourceRevision!, _sourceHasBom);
                 }
             }
             _drafts.Remove(path);
             _loading = true;
-            _path = path; _original = next.Original;
+            _path = path; _original = next.Original; _sourceRevision = next.Revision; _sourceHasBom = next.HasBom; _conflictText = null;
             _source.IsUndoEnabled = false;
             _source.Text = next.Text;
             _source.IsUndoEnabled = true;
@@ -284,10 +337,11 @@ internal sealed partial class ProjectCodeWindow : Window
             NotifySourceCheckChanged();
             return true;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or DecoderFallbackException)
         {
             if (expectedText is not null) { _checkMarkedStale = true; RefreshDiagnosticStatus(); }
-            _status.Text = e.Message; return false;
+            _status.Text = e is DecoderFallbackException ? EditorLocalization.Get("CodeInvalidUtf8") : e.Message;
+            return false;
         }
         finally { _loading = false; }
     }
@@ -295,7 +349,7 @@ internal sealed partial class ProjectCodeWindow : Window
     /// <summary>Create an editable C# source file with an exclusive write.</summary>
     private void CreateFile()
     {
-        if (_path is not null && _source.Text != _original) { _status.Text = EditorLocalization.Get("CodeSaveBeforeSwitch"); return; }
+        if (IsDirty) { _status.Text = EditorLocalization.Get("CodeSaveBeforeSwitch"); return; }
         string name = (_name.Text ?? "").Trim();
         if (!name.EndsWith(".cs", StringComparison.Ordinal)) name += ".cs";
         if (!FileName().IsMatch(name)) { _status.Text = EditorLocalization.Get("CodeFileName"); return; }
@@ -312,22 +366,55 @@ internal sealed partial class ProjectCodeWindow : Window
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _status.Text = e.Message; }
     }
 
-    /// <summary>Reject external changes and replace the saved file atomically.</summary>
+    /// <summary>Verify the acquired byte revision even on a clean save; preserve UTF-8 BOM if present.
+    /// Recheck before atomic single-file replacement, without claiming an interprocess compare-and-swap.</summary>
     private void Save()
     {
-        if (_path is null) return;
-        string text = _source.Text ?? "";
-        if (Encoding.UTF8.GetByteCount(text) > 262144) { _status.Text = EditorLocalization.Get("CodeTooLarge"); return; }
-        string temporary = _path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        if (_path is not { } path || _sourceRevision is not { } expected) return;
+        string text = CurrentText;
+        string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        bool created = false;
         try
         {
-            if (!SafePath(_path) || !File.Exists(_path) || File.ReadAllText(_path) != _original)
-            { _status.Text = EditorLocalization.Get("CodeChanged"); return; }
-            File.WriteAllText(temporary, text, new UTF8Encoding(false)); File.Move(temporary, _path, true);
-            _original = text; UpdateCaption(); _status.Text = EditorLocalization.Get("CodeSaved"); NotifySourceCheckChanged();
+            if (!MatchesSourceRevision(path, expected)) { ReportSourceConflict(); return; }
+            if (!IsDirty)
+            {
+                _conflictText = null;
+                _status.Text = EditorLocalization.Get("CodeUnchanged");
+                return;
+            }
+            int byteCount = StrictUtf8.GetByteCount(text);
+            int prefix = _sourceHasBom ? Utf8Bom.Length : 0;
+            if (byteCount > SourceByteLimit - prefix) { _status.Text = EditorLocalization.Get("CodeTooLarge"); return; }
+            byte[] bytes = new byte[byteCount + prefix];
+            if (_sourceHasBom) Utf8Bom.CopyTo(bytes, 0);
+            StrictUtf8.GetBytes(text.AsSpan(), bytes.AsSpan(prefix));
+            if (!SafePath(temporary)) { ReportSourceConflict(); return; }
+            using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                created = true;
+                stream.Write(bytes);
+            }
+            string revision = Convert.ToHexString(SHA256.HashData(bytes));
+            if (!MatchesSourceRevision(temporary, revision) || !MatchesSourceRevision(path, expected) ||
+                !SafePath(temporary) || !File.Exists(path) || !SafePath(path))
+            { ReportSourceConflict(); return; }
+            File.Move(temporary, path, overwrite: true);
+            created = false;
+            _original = text; _sourceRevision = revision; _conflictText = null;
+            UpdateCaption(); _status.Text = EditorLocalization.Get("CodeSaved"); NotifySourceCheckChanged();
         }
+        catch (EncoderFallbackException) { _status.Text = EditorLocalization.Get("CodeInvalidUtf8"); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _status.Text = e.Message; }
-        finally { File.Delete(temporary); }
+        finally
+        {
+            if (created)
+            {
+                try { if (File.Exists(temporary) && SafePath(temporary)) File.Delete(temporary); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                { Console.Error.WriteLine("Could not safely remove the temporary C# source file."); }
+            }
+        }
     }
 
     /// <summary>Rebuild the outline from the current buffer without compiling it.</summary>

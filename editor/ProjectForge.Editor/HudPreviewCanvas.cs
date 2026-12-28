@@ -70,6 +70,15 @@ internal sealed class HudPreviewCanvas : Canvas
         SizeChanged += (_, _) => Redraw();
     }
 
+    /// <summary>Detach HUD images and bindings before their scene-owned decoded textures are released.</summary>
+    internal void ClearDocument()
+    {
+        _document = null;
+        Children.Clear();
+        _boundLabels.Clear();
+        IsHitTestVisible = false;
+    }
+
     /// <summary>Replaces the authored document on level change, never rebuilding a static HUD each frame.</summary>
     internal void SetDocument(HudDocument document)
     {

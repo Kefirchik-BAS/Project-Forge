@@ -988,3 +988,131 @@ public partial class MainWindow
         if(reopened.IsVisible||saved.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key))))throw new Exception("Acceptance reopen/F5/export changed saved authored project bytes");
     }
 }
+
+public partial class MainWindow
+{
+    /// <summary>A death before the first local checkpoint must not erase the inventory required to leave a later scene.</summary>
+    private async Task VerifyCrossSceneRetrySessionAsync(DirectoryInfo root)
+    {
+        const string keys="Vault.Keys",core="Vault.Core";
+        string L(string key)=>EditorLocalization.Get(key);
+        var project=await _projectService.CreateFromTemplateAsync(root.FullName,"Retry session acceptance",Path.GetFullPath("samples/2D-Demo"),vaultEscape:true);
+        var camp=await _projectService.LoadMainSceneAsync(project);
+        var catalog=await _projectService.LoadSceneCatalogAsync(project);
+        var vault=catalog.Single(s=>s.SceneId!=camp.SceneId);
+        var source=await ProjectService.ReadSceneGraphSourceAsync(project,vault)??throw new Exception("Retry fixture graph missing");
+        var portal=vault.Entities.Single(e=>SceneBox2D.Read(e)?.TriggerAction==7);
+        var gate=SceneBox2D.Write(portal,(SceneBox2D.Read(portal)??throw new Exception("Retry fixture gate collider missing")) with{TriggerAction=0,TargetScene=null});
+        // A genuine hazard above the core is avoidable on the straight route; the exit deliberately
+        // requires both inherited keys, which cannot be found anywhere in this room.
+        var hazard=SceneBox2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Retry hazard"},
+            new ForgeTransform2D(-65,-80,0,1,1)),new SceneBox2D(100,30,IsTrigger:true,TriggerAction:2));
+        vault=vault with{Entities=[..vault.Entities.Select(e=>e.Id==gate.Id?gate:e),hazard]};
+        await _projectService.SaveSceneAsync(project,vault);
+        var draft=new SceneGraphDraft(source.Document,ProjectService.GraphTriggers(vault),new HashSet<Guid>{camp.SceneId},
+            ProjectService.GraphEntities(vault),ProjectService.GraphButtons(vault),ProjectService.GraphHudElements(vault),hudTexts:ProjectService.GraphHudTexts(vault));
+        draft.AttachObjectiveGate(gate,new(keys,2,"Required inherited keys",ObjectiveGateAction.ChangeScene,camp.SceneId));
+        await ProjectService.SaveSceneGraphAsync(project,vault,draft.Document,source.Digest);
+        var control=SceneHud.Read(camp).Buttons.Single();
+        var artifact=vault.Entities.Single(e=>e.Name==L("VaultEscapeCore"));
+        var gatePrompt=new LockedPortalSettings(keys,2,L("VaultEscapeBlocked"),"E",control.Id,vault.SceneId).NearPrompt;
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        var authored=Directory.EnumerateFiles(directory,"*",SearchOption.AllDirectories).ToDictionary(path=>path,File.ReadAllBytes);
+        var failures=new List<string>();
+        await ShowProjectAsync(project);
+        try
+        {
+            EngineRuntimeService World()=>_runtimeService??throw new Exception("Retry F5 world missing");
+            void Step(int ticks){for(int i=0;i<ticks;i++)OnStepRuntimeClick(this,new RoutedEventArgs());}
+            async Task Focus(){await Task.Delay(60);World().SetPreviewFocus(true);}
+            void Walk(int direction,Func<bool> done,string error)
+            {
+                var old=World();old.SetMovementKey(direction,true);
+                for(int i=0;i<280&&!done()&&!World().GameEnded;i++)Step(1);
+                if(ReferenceEquals(old,_runtimeService))old.SetMovementKey(direction,false);
+                if(!done())throw new Exception(error);
+            }
+            void Expect(int stock,int found,string stage)
+            {
+                if(World().SessionState.Read(keys)!=stock||World().SessionState.Read(core)!=found)
+                    throw new Exception(stage+": expected "+stock+"/"+found+", got "+World().SessionState.Read(keys)+"/"+World().SessionState.Read(core));
+            }
+            void Retry()
+            {
+                var button=_runtimePreview!.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L("GameRetry"));
+                if(!button.IsVisible)throw new Exception("Retry F5 button hidden");
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                OnPauseRuntimeClick(this,new RoutedEventArgs());
+            }
+            OnRunClick(this,new RoutedEventArgs());OnPauseRuntimeClick(this,new RoutedEventArgs());await Focus();
+            Walk(3,()=>World().LogicStatus==gatePrompt,"Retry F5 key portal unreachable");
+            Expect(2,0,"F5 inherited keys at first gate");
+            World().QueueHudClick(control.Id);Step(1);
+            if(_runtimeScene?.SceneId!=vault.SceneId)throw new Exception("Retry F5 vault entry failed");
+            await Focus();
+            for(int attempt=0;attempt<2;attempt++)
+            {
+                Walk(3,()=>World().SessionState.Read(core)==1,"Retry F5 core unreachable");
+                Walk(0,()=>World().GameLost,"Retry F5 hazard not reached");
+                if(World().HasCheckpoint)throw new Exception("Retry fixture unexpectedly reached a checkpoint");
+                Expect(2,1,"F5 before loss");
+                Retry();await Focus();
+                if(_runtimeScene?.SceneId!=vault.SceneId)throw new Exception("F5 retry changed level");
+                Expect(2,0,"F5 retry entry state");
+                if(!World().CaptureSnapshot().Single(e=>e.Id==artifact.Id).Visible)throw new Exception("F5 retry core remained hidden");
+            }
+            Walk(3,()=>_runtimeScene?.SceneId==camp.SceneId,"F5 retry cannot leave vault with inherited keys");await Focus();
+            Expect(2,1,"F5 return after retry");
+            Walk(3,()=>World().GameWon,"F5 retry victory unreachable");
+            Retry();await Focus();Expect(0,0,"F5 victory restart fresh state");
+            StopRuntime();OnRunClick(this,new RoutedEventArgs());OnPauseRuntimeClick(this,new RoutedEventArgs());await Focus();
+            Expect(0,0,"Independent F5 fresh state");
+            Console.WriteLine("Cross-scene retry: F5 inherited keys, rollback and victory PASS");
+        }
+        catch(Exception error){failures.Add("F5: "+error.Message);}
+        finally{StopRuntime();}
+
+        string runtime=Path.Combine(root.FullName,"RetryRuntime"),parent=Path.Combine(root.FullName,"RetryExport"),saves=Path.Combine(root.FullName,"RetrySaves");
+        Directory.CreateDirectory(Path.Combine(runtime,"Engine"));Directory.CreateDirectory(Path.Combine(runtime,"Editor"));Directory.CreateDirectory(parent);
+        File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/runtime-files.txt"),"");
+        string exe=await ProjectService.ExportGameAsync(runtime,parent,project,camp),data=Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj");
+        var exported=Directory.EnumerateFiles(Path.GetDirectoryName(data)!,"*",SearchOption.AllDirectories).ToDictionary(path=>path,File.ReadAllBytes);
+        var game=RuntimePreviewWindow.OpenGame(data,saves);
+        try
+        {
+            game.Width=740;game.Height=540;game.Show();
+            bool Displays(string text)=>game.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.IsVisible&&t.Text==text);
+            bool State(int stock,int found)=>Displays(L("VaultEscapeKeys")+stock)&&Displays(L("VaultEscapeCoreCount")+found);
+            async Task Until(Func<bool> done,string error){for(int i=0;i<200&&!done();i++)await Task.Delay(40);if(!done())throw new Exception(error);}
+            void Move(PhysicalKey key,bool down)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=down?KeyDownEvent:KeyUpEvent,PhysicalKey=key});
+            async Task Walk(PhysicalKey key,Func<bool> done,string error){Move(key,true);try{await Until(done,error);}finally{Move(key,false);}}
+            Button Retry()=>game.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L("GameRetry"));
+            await Until(()=>State(0,0)&&Displays(L("VaultEscapeStart")),"Standalone retry initial state");
+            await Walk(PhysicalKey.D,()=>Displays(gatePrompt)&&State(2,0),"Standalone retry first gate");
+            game.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid id&&id==control.Id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(()=>State(2,0)&&Displays(L("VaultEscapeVault")),"Standalone retry vault entry");
+            for(int attempt=0;attempt<2;attempt++)
+            {
+                await Walk(PhysicalKey.D,()=>State(2,1),"Standalone retry core unreachable");
+                await Walk(PhysicalKey.W,()=>Displays(L("GameLost")),"Standalone retry hazard not reached");
+                if(!Retry().IsVisible)throw new Exception("Standalone retry button hidden");
+                Retry().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                // Render is synchronous on retry. Do not mask a zeroed inherited session with another pickup.
+                if(!State(2,0)||!Displays(L("VaultEscapeVault")))
+                    throw new Exception("Standalone retry did not retain keys and roll back the core");
+                await Until(()=>game.GetVisualDescendants().OfType<Border>().Any(b=>b.IsVisible&&b.Tag is Guid id&&id==artifact.Id),
+                    "Standalone retry core remained hidden");
+            }
+            await Walk(PhysicalKey.D,()=>State(2,1)&&Displays(L("VaultEscapeCamp")),"Standalone retry cannot leave vault");
+            await Walk(PhysicalKey.D,()=>Displays(L("VaultEscapeVictory"))&&State(2,1),"Standalone retry victory unreachable");
+            Retry().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(()=>State(0,0)&&Displays(L("VaultEscapeStart")),"Standalone victory restart not fresh");
+            Console.WriteLine("Cross-scene retry: standalone inherited keys, rollback and victory PASS");
+        }
+        catch(Exception error){failures.Add("Standalone: "+error.Message);}
+        finally{game.Close();}
+        if(authored.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key)))||exported.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key))))
+            throw new Exception("Retry changed authored or exported Data");
+        if(failures.Count>0)throw new Exception(string.Join(" | ",failures));
+    }
+}

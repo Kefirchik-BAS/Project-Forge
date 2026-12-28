@@ -939,6 +939,14 @@ internal sealed partial class RuntimePreviewWindow : Window
         _lightOverlay = null;
     }
 
+    /// <summary>After detaching world controls, release HUD images, derived tints and decoded sources in that order.</summary>
+    private void ReleaseSceneTextures()
+    {
+        _authoredHud.ClearDocument();
+        _spriteTints.Dispose();
+        _bitmapCache.Dispose();
+    }
+
     /// <summary>
     /// Releases cached GPU-backed/decoded image resources when the preview window closes.
     /// </summary>
@@ -951,8 +959,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         CloseTriggerTimeline();
         ClearWorldVisuals();
         DisposeLightBitmap();
-        _spriteTints.Dispose();
-        _bitmapCache.Dispose();
+        ReleaseSceneTextures();
         _lastSnapshot = Array.Empty<RuntimeEntitySnapshot>();
         DestroyNativeRenderer();
         if (_gameMode)

@@ -9,6 +9,14 @@ internal sealed record PreviewCheckpoint(Guid Player, Guid Zone, Vector Position
 
 internal sealed partial class EngineRuntimeService
 {
+    // Capture only the incoming session, before Start/OnCreate can mutate it. The live world
+    // must not share this snapshot, otherwise retries could retain post-entry pickups.
+    private GraphSessionState? _entrySession;
+
+    /// <summary>A loss before the first local checkpoint rolls back to scene entry; victory still starts fresh.</summary>
+    internal GraphSessionState? RetryEntrySession() =>
+        GameLost && RetryCheckpoint is null ? _entrySession?.Clone() : null;
+
     /// <summary>Builds a fresh world and optionally restores a valid checkpoint from the same scene.</summary>
     internal static EngineRuntimeService StartScene(string directory, ForgeSceneEntity[] entities,
         ForgeSceneEntity? player, double speed, string keys, PreviewCheckpoint? checkpoint = null, CompiledGraph? graph = null, HudDocument? hud = null, GraphSessionState? session = null, SceneTileMap? tileMap = null, bool depthSort = false, int ambientLight = 100, ScenePrimitive3D[]? scene3D = null, SceneCamera3D? camera3D = null, ForgeMaterial[]? materials = null, bool deferBehaviourSignals = false)
@@ -35,6 +43,9 @@ internal sealed partial class EngineRuntimeService
         var world = new EngineRuntimeService(directory, entities.Concat(tileBodies)) { TileMap = tileMap, DepthSortEnabled = depthSort, AmbientLight = ambientLight };
         world._hiddenVisuals.UnionWith(tileBodies.Select(body=>body.Id));
         world.SessionState = checkpoint?.SharedState?.Clone() ?? session ?? new GraphSessionState();
+        // A restored checkpoint retains its own retry contract; only ordinary scene admission
+        // needs a separate bounded snapshot of the inherited session.
+        if (checkpoint is null) world._entrySession = session?.Clone();
         try
         {
             // Start/OnCreate must see the final live 3D world, not a later rendering-side replacement.

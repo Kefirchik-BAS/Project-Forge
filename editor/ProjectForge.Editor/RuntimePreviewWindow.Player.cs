@@ -139,6 +139,9 @@ internal sealed partial class RuntimePreviewWindow
             try
             {
                 ClearWorldVisuals();
+                // The budget belongs to the current level, not every texture ever visited in this game.
+                // Same-level retry/checkpoint keeps its already decoded sources.
+                if (current.SceneId != level.SceneId) ReleaseSceneTextures();
                 _runtimeService.Dispose();
                 _runtimeService = startWorld(level, checkpoint, session);
                 current = level;
@@ -264,7 +267,7 @@ internal sealed partial class RuntimePreviewWindow
         RetryRequested += (_, _) =>
         {
             if (failed || !_runtimeService.GameEnded) return;
-            ReplaceWorld(current, _runtimeService.RetryCheckpoint, null);
+            ReplaceWorld(current, _runtimeService.RetryCheckpoint, _runtimeService.RetryEntrySession());
         };
     }
 }
