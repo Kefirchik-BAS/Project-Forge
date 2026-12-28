@@ -11334,8 +11334,10 @@ public partial class MainWindow
         var c = draft.AddNode(GraphNodeTypes.Message, 750, 550);
         var start = draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
         var message = draft.Document.Nodes.First(n=>n.NodeTypeId==GraphNodeTypes.Message).Id;
+        var end = draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.End).Id;
         draft.Connect(start,"out",a); draft.Connect(a,"out",b); draft.Connect(b,"out",c); draft.Connect(c,"out",message);
         draft.SetNodeNote(a, "Keep note");
+        draft.SetNodeNote(b, "Keep note B");
         var saved = await ProjectService.SaveSceneGraphAsync(project, scene, draft.Document, null);
         var source = await ProjectService.ReadSceneGraphSourceAsync(project, scene) ?? throw new Exception("Layout source missing");
         var direct = new SceneGraphDraft(source.Document, []);
@@ -11361,7 +11363,7 @@ public partial class MainWindow
 
         var editor = new GraphEditorWindow(project,scene,source,initialNode:a);
         var shown = editor.ShowDialog<bool>(this);
-        T Find<T>(string name) where T:Control => editor.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        T Find<T>(string name) where T:Control => editor.GetVisualDescendants().OfType<T>().SingleOrDefault(x=>x.Name==name)??throw new Exception("Missing graph group control: "+name);
         void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         try
         {
@@ -11388,6 +11390,57 @@ public partial class MainWindow
             if (search.Text != a.ToString("D") || Find<ComboBox>("FindGraphNodeResults").ItemCount != 1)
                 throw new Exception("Graph navigation filter lost when switching sidebar sections");
             CaptureTestWindow(editor,"graph-sidebar-navigation");
+            // Bulk selection must be explicit, bounded by the current finder query, and presentation-only.
+            var matchGroup = Find<Button>("GraphFindSelectResultsButton");
+            if (matchGroup.IsEnabled) throw new Exception("A single exact UUID allows group selection");
+            search.Text = ""; await Task.Delay(70);
+            if (matchGroup.IsEnabled) throw new Exception("Unfiltered graph offers implicit bulk selection");
+            search.Text = "Keep note"; await Task.Delay(70);
+            if (!matchGroup.IsEnabled || Find<ComboBox>("FindGraphNodeResults").ItemCount != 2)
+                throw new Exception("Explicit matching selection unavailable");
+            CaptureTestWindow(editor,"graph-finder-group");
+            Click(matchGroup); await Task.Delay(100);
+            Guid[] highlighted=editor.GetVisualDescendants().OfType<Border>()
+                .Where(x=>x.Tag is Guid && x.BorderBrush is Avalonia.Media.ISolidColorBrush brush && brush.Color==Avalonia.Media.Colors.Gold)
+                .Select(x=>(Guid)x.Tag!).ToArray();
+            if (!highlighted.ToHashSet().SetEquals(new[]{a,b}) || search.IsEffectivelyVisible ||
+                !Find<Button>("GraphGroupLayoutApply").IsEffectivelyVisible ||
+                !ReferenceEquals(editor.GraphCloseStateForSmoke().Document,editor.GraphCloseStateForSmoke().Baseline) ||
+                editor.GraphCloseStateForSmoke().Draft.CanUndo)
+                throw new Exception("Finder group selection changed authored state or picked unrelated cards");
+            editor.RaiseEvent(new KeyEventArgs { RoutedEvent=KeyDownEvent, Key=Key.F, KeyModifiers=KeyModifiers.Control });
+            await Task.Delay(70); search.Text = a.ToString("D"); await Task.Delay(70);
+            Click(editor.GetVisualDescendants().OfType<Button>().Single(x=>x.Content?.ToString()==EditorLocalization.Get("GraphFindGo")));
+            await Task.Delay(70);
+            // Single-result navigation intentionally stays on the search tab; explicitly open the property tools.
+            Click(Find<Avalonia.Controls.Primitives.ToggleButton>("GraphSidebarPropertiesTab")); await Task.Delay(100);
+            // Directed group navigation includes only reachable cards and never writes an Undo entry.
+            Find<Expander>("GraphConnectedNodes").IsExpanded = true;
+            await Task.Delay(70);
+            Click(Find<Button>("GraphSelectDownstreamButton")); await Task.Delay(70);
+            HashSet<Guid> SelectedCards()=>editor.GetVisualDescendants().OfType<Border>()
+                .Where(x=>x.Tag is Guid && x.BorderBrush is Avalonia.Media.ISolidColorBrush brush && brush.Color==Avalonia.Media.Colors.Gold)
+                .Select(x=>(Guid)x.Tag!).ToHashSet();
+            if(!SelectedCards().SetEquals(new[]{a,b,c,message,end}) || editor.GraphCloseStateForSmoke().Draft.CanUndo)
+                throw new Exception("Directed successor group missed a reachable card or changed the draft");
+            async Task ReturnToLead()
+            {
+                editor.RaiseEvent(new KeyEventArgs { RoutedEvent=KeyDownEvent, Key=Key.F, KeyModifiers=KeyModifiers.Control });
+                await Task.Delay(70);
+                search.Text=a.ToString("D");
+                await Task.Delay(70);
+                Click(editor.GetVisualDescendants().OfType<Button>().Single(x=>x.Content?.ToString()==EditorLocalization.Get("GraphFindGo")));
+                await Task.Delay(70);
+            }
+            await ReturnToLead();
+            Click(Find<Avalonia.Controls.Primitives.ToggleButton>("GraphSidebarPropertiesTab")); await Task.Delay(100);
+            Find<Expander>("GraphConnectedNodes").IsExpanded = true;
+            await Task.Delay(70);
+            Click(Find<Button>("GraphSelectUpstreamButton")); await Task.Delay(70);
+            if(!SelectedCards().SetEquals(new[]{start,a}) || Find<Button>("GraphGroupDeleteInspectorButton").IsEnabled ||
+                editor.GraphCloseStateForSmoke().Draft.CanUndo)
+                throw new Exception("Directed predecessor group missed the event or allowed its removal");
+            await ReturnToLead();
             var card=editor.GetVisualDescendants().OfType<Border>().Single(x=>x.Tag is Guid tag&&tag==b);
             var header=(Border)((Canvas)card.Child!).Children[0];
             var point=header.TranslatePoint(new Point(5,5),editor)??throw new Exception("Layout card header invalid");
@@ -13238,9 +13291,57 @@ public partial class MainWindow
         finally{_fixedObjects.Clear();StopRuntime();}
     }
 
+    /// <summary>Actual passive HUD canvas retains exact controls only for validated translations.</summary>
+    private static void VerifyHudAuthoringTranslationVisuals()
+    {
+        Guid textId = Guid.NewGuid(), meterId = Guid.NewGuid(), buttonId = Guid.NewGuid();
+        var text = new HudText { Id = textId, Text = "Label", Anchor = HudAnchor.TopLeft,
+            OffsetX = 20, OffsetY = 30, Width = 100, Height = 40, FontSize = 14, Color = "#FFFFFF" };
+        var meter = new HudMeter { Id = meterId, Text = "Health: ", Anchor = HudAnchor.BottomRight,
+            OffsetX = 30, OffsetY = 40, Width = 100, Height = 32, FontSize = 14, Color = "#FFFFFF",
+            Fill = "#88CC66", Background = "#112233", Minimum = 0, Maximum = 100,
+            Binding = new HudBinding { Source = HudValueSource.Health } };
+        var button = new HudButton { Id = buttonId, Text = "Action", Anchor = HudAnchor.Center,
+            OffsetX = -40, OffsetY = 20, Width = 96, Height = 32, FontSize = 14, Color = "#FFFFFF", Background = "#334455" };
+        var initial = new HudDocument { Version = 1, Texts = [text], Meters = [meter], Buttons = [button] };
+        var canvas = new HudPreviewCanvas { ReadValue = _ => 40 };
+        canvas.Measure(new Size(640, 360));
+        canvas.Arrange(new Rect(0, 0, 640, 360));
+        canvas.SetDocument(initial);
+        var visuals = canvas.Children.ToArray();
+        if (visuals.Length != 3) throw new Exception("HUD translation fixture did not lay out");
+        var translated = initial with { Texts = [text with { OffsetX = 47, OffsetY = 48 }],
+            Meters = [meter with { OffsetX = 51, OffsetY = 63 }], Buttons = [button with { OffsetX = -17, OffsetY = 34 }] };
+        canvas.SetAuthoringTranslation(translated);
+        var expected = HudLayout.Arrange(translated, canvas.Bounds.Width, canvas.Bounds.Height);
+        if (!canvas.Children.SequenceEqual(visuals) ||
+            visuals.Where((v, i) => !Equals(v.Tag, expected[i].Element.Id) ||
+                Canvas.GetLeft(v) != expected[i].X || Canvas.GetTop(v) != expected[i].Y).Any())
+            throw new Exception("HUD translation changed identity, order or geometry");
+        var meterVisual = (ProgressBar)((Grid)visuals[1]).Children[0];
+        if (meterVisual.Value != .4) throw new Exception("HUD translated meter lost bound value");
+        canvas.ReadValue = _ => 80;
+        canvas.RefreshValues();
+        if (meterVisual.Value != .8) throw new Exception("HUD translated meter stopped refreshing binding");
+        var oldPosition = Canvas.GetLeft(visuals[0]);
+        try
+        {
+            canvas.SetAuthoringTranslation(translated with { Buttons = [translated.Buttons[0] with { OffsetX = 1001 }] });
+            throw new Exception("Invalid HUD translation accepted");
+        }
+        catch (InvalidDataException) { }
+        if (Canvas.GetLeft(visuals[0]) != oldPosition || !canvas.Children.SequenceEqual(visuals))
+            throw new Exception("Invalid HUD translation partly moved controls");
+        canvas.SetAuthoringTranslation(translated with { Texts = [translated.Texts[0] with { Color = "#AAFFFF" }] });
+        if (ReferenceEquals(canvas.Children[0], visuals[0])) throw new Exception("HUD style edit skipped ordinary redraw");
+        canvas.ClearDocument();
+    }
+
     /// <summary>Exercises the actual HUD editor dialog and persisted HUD data without publishing source changes.</summary>
     private async Task VerifyHudEditorAsync(DirectoryInfo root)
     {
+        VerifyHudAuthoringTranslationVisuals();
+        await VerifyHudGroupLayoutAsync(root);
         var project = await _projectService.CreateAsync(root.FullName, "HUD editor smoke");
         var scene = await _projectService.LoadMainSceneAsync(project);
         var previous = SceneHud.Read(scene);
@@ -15886,6 +15987,7 @@ public partial class MainWindow
         await TraceSmokeStageAsync(nameof(VerifyMissionHudRecipeAsync), () => VerifyMissionHudRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyStateIndicatorRecipeAsync), () => VerifyStateIndicatorRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyQuestTurnInRecipeAsync), () => VerifyQuestTurnInRecipeAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyLinkedQuestMissionHudEditAsync), () => VerifyLinkedQuestMissionHudEditAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyExistingQuestTurnInEditAsync), () => VerifyExistingQuestTurnInEditAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyRepeatableExchangeRecipeAsync), () => VerifyRepeatableExchangeRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifySharedSwitchRecipeAsync), () => VerifySharedSwitchRecipeAsync(root));
@@ -15894,6 +15996,7 @@ public partial class MainWindow
         await TraceSmokeStageAsync(nameof(VerifyTimedActivationRecipeAsync), () => VerifyTimedActivationRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyExistingTimedActivationEditAsync), () => VerifyExistingTimedActivationEditAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyExistingBranchConversationEditAsync), () => VerifyExistingBranchConversationEditAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyChoicePortalRecipeAsync), () => VerifyChoicePortalRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyBranchConversationRecipeAsync), () => VerifyBranchConversationRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyStagedConversationRecipeAsync), () => VerifyStagedConversationRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyExistingStagedConversationTextAsync), () => VerifyExistingStagedConversationTextAsync(root));
@@ -22118,6 +22221,9 @@ internal sealed partial class GraphEditorWindow
         var oldSelection = _selected;
         var oldGroup = _groupNodes.ToArray();
         var oldArmed = _armed;
+        var initialOutline = _outline.Items.Cast<TreeViewItem>().ToArray();
+        if (initialOutline.Length == 0 || !CanRetainDefaultOutline())
+            throw new Exception("Default graph outline fixture unavailable");
         var before = _canvas.Children.ToArray();
         var card = _cards[id];
         var header = (Border)((Canvas)card.Child!).Children[0];
@@ -22133,6 +22239,17 @@ internal sealed partial class GraphEditorWindow
             _selected != id || !_canvas.Children.SequenceEqual(before) || !ReferenceEquals(_cards[id], card) ||
             !ReferenceEquals(card.BorderBrush, Avalonia.Media.Brushes.Gold))
             throw new Exception("Graph header click changed history or rebuilt the unchanged canvas");
+        if (!_outline.Items.Cast<TreeViewItem>().SequenceEqual(initialOutline))
+            throw new Exception("Unchanged default outline was rebuilt");
+        initialOutline[0].IsExpanded = true;
+        RefreshCore(oldDocument);
+        if (ReferenceEquals(_outline.Items[0], initialOutline[0]) || _outline.Items[0] is not TreeViewItem { IsExpanded: false })
+            throw new Exception("Expanded outline skipped its ordinary reset");
+        var staleOutline = (TreeViewItem)_outline.Items[0]!;
+        staleOutline.Header = "Stale outline label";
+        RefreshCore(oldDocument);
+        if (ReferenceEquals(_outline.Items[0], staleOutline) || !CanRetainDefaultOutline())
+            throw new Exception("Changed outline projection skipped rebuild");
         _selected = oldSelection; _groupNodes.Clear(); _groupNodes.UnionWith(oldGroup); _armed = oldArmed;
         Refresh();
     }

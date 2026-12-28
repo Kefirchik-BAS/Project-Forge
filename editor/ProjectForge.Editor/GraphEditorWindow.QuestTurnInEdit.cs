@@ -31,7 +31,7 @@ internal sealed partial class GraphEditorWindow
         if(entity is null)return;
         try
         {
-            var result=await new QuestTurnInEditWindow(shape,entity,_targets).ShowDialog<QuestTurnInEditValues?>(this);
+            var result=await new QuestTurnInEditWindow(shape,entity,_targets,_draft.LinkedQuestMissionHuds(_scene,shape),_scene).ShowDialog<QuestTurnInEditValues?>(this);
             if(result is null||!IsVisible||_saving)return;
             TryEdit(()=>{if(!_draft.ApplyQuestTurnInEdit(_scene,shape,result))return;_armed=null;Refresh();_status.Text=T("ScriptQuestEditApplied");});
         }

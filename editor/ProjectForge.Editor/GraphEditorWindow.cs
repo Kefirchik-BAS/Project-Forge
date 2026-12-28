@@ -49,6 +49,9 @@ internal sealed partial class GraphEditorWindow : Window
     private readonly TextBox _findText = new() { Name = "FindGraphNodeText", MaxLength = 120 };
     private readonly ComboBox _findResults = new() { Name = "FindGraphNodeResults", HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly Button _findNode;
+    private Button? _findGroup;
+    private string _finderQuery = "";
+    private int _finderScope;
     private readonly ComboBox _findScope = new() { Name = "GraphSearchScope", HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly TextBlock _matchCount = new() { VerticalAlignment = VerticalAlignment.Center };
     private readonly List<Guid> _backNodes = new(), _forwardNodes = new();
@@ -59,6 +62,11 @@ internal sealed partial class GraphEditorWindow : Window
     {
         _findNode.IsEnabled = _findResults.SelectedItem is Choice;
         _matchCount.Text = $"{_findResults.SelectedIndex + 1} / {_findResults.ItemCount}";
+        if (_findGroup is not null)
+        {
+            _findGroup.IsEnabled = (_finderQuery.Length != 0 || _finderScope > 0) && _findResults.ItemCount > 1;
+            _findGroup.Content = EditorLocalization.Format("GraphFindSelectResults", _findResults.ItemCount);
+        }
     }
 
     /// <summary>Show the exact incoming and outgoing endpoints of the selected node without editing the graph.</summary>
@@ -97,10 +105,35 @@ internal sealed partial class GraphEditorWindow : Window
         }
         picker.SelectionChanged += (_, _) => UpdateSelection();
         UpdateSelection();
+        var before = MakeButton("GraphSelectUpstream", () => SelectConnectedGroup(node.Id, false));
+        before.Name = "GraphSelectUpstreamButton";
+        before.IsEnabled = _draft.Document.Connections.Any(edge => edge.ToNodeId == node.Id && edge.FromNodeId != node.Id);
+        var after = MakeButton("GraphSelectDownstream", () => SelectConnectedGroup(node.Id, true));
+        after.Name = "GraphSelectDownstreamButton";
+        after.IsEnabled = _draft.Document.Connections.Any(edge => edge.FromNodeId == node.Id && edge.ToNodeId != node.Id);
+        ToolTip.SetTip(before, T("GraphSelectConnectedHelp"));
+        ToolTip.SetTip(after, T("GraphSelectConnectedHelp"));
         _inspector.Children.Add(new Expander { Name = "GraphConnectedNodes",
             Header = EditorLocalization.Format("GraphConnectedNodes", links.Length),
             HorizontalAlignment = HorizontalAlignment.Stretch,
-            Content = new StackPanel { Spacing = 4, Children = { picker, go } } });
+            Content = new StackPanel { Spacing = 4, Children = { picker, go, before, after } } });
+    }
+
+    /// <summary>Choose the current node and every reachable predecessor or successor, following authored edges once.</summary>
+    private void SelectConnectedGroup(Guid id, bool downstream)
+    {
+        if (_selected != id || _groupNodes.Count > 1 || _draft.Find(id) is null) return;
+        var live = _draft.Document.Nodes.Select(node => node.Id).ToHashSet();
+        var adjacent = _draft.Document.Connections.Where(edge => live.Contains(edge.FromNodeId) && live.Contains(edge.ToNodeId))
+            .ToLookup(edge => downstream ? edge.FromNodeId : edge.ToNodeId,
+                edge => downstream ? edge.ToNodeId : edge.FromNodeId);
+        HashSet<Guid> seen = [id];
+        Queue<Guid> pending = new();
+        pending.Enqueue(id);
+        while (pending.TryDequeue(out Guid current))
+            foreach (Guid next in adjacent[current])
+                if (seen.Add(next)) pending.Enqueue(next);
+        SelectCardGroup(_draft.Document.Nodes.Where(node => seen.Contains(node.Id)).Select(node => node.Id).ToArray(), id);
     }
 
     /// <summary>Visit the highlighted result first, then wrap in either direction.</summary>
@@ -189,7 +222,7 @@ internal sealed partial class GraphEditorWindow : Window
     }
 
     /// <summary>Builds a scrollable canvas and a separate property panel; no disk writes occur during editing.</summary>
-    internal GraphEditorWindow(ForgeProjectManifest project, ForgeSceneManifest scene, SceneGraphSource? source, ForgeSceneManifest[]? catalog = null, Guid? attachTrigger = null, int scriptRecipe = 0, Guid? initialNode = null, InteractionScriptSettings? interaction = null, bool allowSceneSwitch = true, GraphSession? session = null, CollectibleScriptSettings? collectible = null, ObjectiveGateSettings? objective = null, QuestTurnInSettings? quest = null, LockedPortalSettings? lockedPortal = null, SharedSwitchSettings? sharedSwitch = null, CompositeGateSettings? compositeGate = null, ProgressZoneSettings? progressZone = null, TimedActivationSettings? timedActivation = null, StagedConversationSettings? stagedConversation = null, BranchConversationSettings? branchConversation = null)
+    internal GraphEditorWindow(ForgeProjectManifest project, ForgeSceneManifest scene, SceneGraphSource? source, ForgeSceneManifest[]? catalog = null, Guid? attachTrigger = null, int scriptRecipe = 0, Guid? initialNode = null, InteractionScriptSettings? interaction = null, bool allowSceneSwitch = true, GraphSession? session = null, CollectibleScriptSettings? collectible = null, ObjectiveGateSettings? objective = null, QuestTurnInSettings? quest = null, LockedPortalSettings? lockedPortal = null, SharedSwitchSettings? sharedSwitch = null, CompositeGateSettings? compositeGate = null, ProgressZoneSettings? progressZone = null, TimedActivationSettings? timedActivation = null, StagedConversationSettings? stagedConversation = null, BranchConversationSettings? branchConversation = null, ChoicePortalSettings? choicePortal = null)
     {
         _project = project; _scene = scene; _digest = source?.Digest;
         var triggers = ProjectService.GraphTriggers(scene);
@@ -518,7 +551,12 @@ internal sealed partial class GraphEditorWindow : Window
         {
             if (_findResults.SelectedItem is Choice result) { _armed = null; FocusNode(result.Id); }
         });
-        side.Children.Add(_findNode);
+        var findActions = new WrapPanel { Children = { _findNode } };
+        _findGroup = MakeButton("GraphFindSelectResults", SelectFinderResults);
+        _findGroup.Name = "GraphFindSelectResultsButton";
+        ToolTip.SetTip(_findGroup, T("GraphFindSelectResultsHelp"));
+        findActions.Children.Add(_findGroup);
+        side.Children.Add(findActions);
         var tools = new WrapPanel();
         foreach (var (symbol, hint, action) in new (string, string, Action)[] {
             ("←", "GraphFindBack", () => NavigateHistory(_backNodes, _forwardNodes)),
@@ -682,6 +720,8 @@ internal sealed partial class GraphEditorWindow : Window
                         objective ?? throw new InvalidOperationException(T("ScriptObjectiveInvalid"))),
                     6 or 8 => _draft.AttachQuestTurnIn(_scene,_scene.Entities.Single(e=>e.Id==trigger),
                         quest??throw new InvalidOperationException(T("ScriptQuestInvalid"))),
+                    15 => _draft.AttachChoicePortal(_scene.Entities.Single(e=>e.Id==trigger),
+                        choicePortal??throw new InvalidOperationException(T("ScriptChoicePortalInvalid"))),
                     14 => _draft.AttachBranchConversation(_scene,_scene.Entities.Single(e=>e.Id==trigger),
                         branchConversation??throw new InvalidOperationException(T("ScriptBranchInvalid"))),
                     13 => _draft.AttachStagedConversation(_scene,_scene.Entities.Single(e=>e.Id==trigger),
@@ -828,7 +868,8 @@ internal sealed partial class GraphEditorWindow : Window
         _originY = 25 - Math.Min(0, _draft.Document.Nodes.Select(n => n.Position.Y).DefaultIfEmpty().Min());
         _canvas.Width = Math.Max(1500, _draft.Document.Nodes.Select(n => n.Position.X + _originX + NodeWidth(n.NodeTypeId, n.Id) + 250).DefaultIfEmpty().Max());
         _canvas.Height = Math.Max(1000, _draft.Document.Nodes.Select(n => n.Position.Y + _originY + NodeHeight(n.NodeTypeId, n.Id) + 250).DefaultIfEmpty().Max());
-        if (!CanRetainClickCanvas(unchangedClickDocument, oldOriginX, oldOriginY, oldWidth, oldHeight))
+        bool retainedCanvas = CanRetainClickCanvas(unchangedClickDocument, oldOriginX, oldOriginY, oldWidth, oldHeight);
+        if (!retainedCanvas)
         {
             _canvas.Children.Clear(); _cards.Clear(); _lines.Clear(); _nodeLayouts.Clear(); _regionVisuals.Clear();
             foreach (var node in _draft.Document.Nodes) AddCard(node);
@@ -836,7 +877,7 @@ internal sealed partial class GraphEditorWindow : Window
         DrawEdges();
         RefreshInspector();
         RefreshNodeFinder();
-        RefreshOutline();
+        if (!retainedCanvas || !CanRetainDefaultOutline()) RefreshOutline();
         var selectedZone = (_cameraZone.SelectedItem as Choice)?.Id;
         // A pickup disappears before Exit. Terminal actions also cannot guarantee the restore event.
         var zones = _scene.Entities.Where(e => IsCameraZone(e) && _draft.CanAddCameraZone(e.Id))
@@ -862,6 +903,53 @@ internal sealed partial class GraphEditorWindow : Window
         RefreshSelection();
     }
 
+    /// <summary>List event and function roots in their authored order with current localized labels.</summary>
+    private IEnumerable<(Guid EntryNodeId, string Label)> OutlineEntries() =>
+        _draft.Document.Events.Select(e => (e.EntryNodeId, Label: NodeLabel(e.EventTypeId)))
+            .Concat(_draft.LocalFunctions().Select(f => (f.EntryNodeId, Label: T("GraphFunctionEntry") + " · " + f.Name)));
+
+    /// <summary>Traverse each root's reachable nodes in the exact existing breadth-first connection order.</summary>
+    private IEnumerable<(Guid Id, string Label)> OutlineChildren(Guid entry)
+    {
+        var seen = new HashSet<Guid> { entry };
+        var pending = new Queue<Guid>();
+        pending.Enqueue(entry);
+        while (pending.TryDequeue(out var id))
+            foreach (var edge in _draft.Document.Connections.Where(e => e.FromNodeId == id))
+            {
+                if (!seen.Add(edge.ToNodeId) || _draft.Find(edge.ToNodeId) is not { } node) continue;
+                yield return (node.Id, NoteLabel(node.Id, PortLabel(edge.FromPortId) + " · " + NodeLabel(node.NodeTypeId)));
+                pending.Enqueue(node.Id);
+            }
+    }
+
+    /// <summary>Keep only an exact already-default outline on a selection-only canvas click.</summary>
+    private bool CanRetainDefaultOutline()
+    {
+        // Ordinary refresh intentionally collapses and clears selection. An active tree
+        // must still take that original path, including any focused/expanded row.
+        if (_outline.SelectedItem is not null || _outline.IsKeyboardFocusWithin) return false;
+#if FORGE_EDITOR_TEST
+        if (Environment.GetEnvironmentVariable("FORGE_DISABLE_RETAIN_GRAPH_OUTLINE") == "1") return false;
+#endif
+        static bool Matches(TreeViewItem row, Guid id, string label) =>
+            Equals(row.Tag, id) && Equals(row.Header, label) && !row.IsExpanded && !row.IsSelected;
+        int rootIndex = 0;
+        foreach (var entry in OutlineEntries())
+        {
+            if (rootIndex >= _outline.Items.Count || _outline.Items[rootIndex++] is not TreeViewItem root ||
+                !Matches(root, entry.EntryNodeId, NoteLabel(entry.EntryNodeId, entry.Label))) return false;
+            int childIndex = 0;
+            foreach (var child in OutlineChildren(entry.EntryNodeId))
+            {
+                if (childIndex >= root.Items.Count || root.Items[childIndex++] is not TreeViewItem row ||
+                    row.Items.Count != 0 || !Matches(row, child.Id, child.Label)) return false;
+            }
+            if (childIndex != root.Items.Count) return false;
+        }
+        return rootIndex == _outline.Items.Count;
+    }
+
     /// <summary>Group reachable nodes by event for fast navigation through the authored flow.</summary>
     private void RefreshOutline()
     {
@@ -869,21 +957,11 @@ internal sealed partial class GraphEditorWindow : Window
         try
         {
             var roots = new List<TreeViewItem>();
-            foreach (var entry in _draft.Document.Events.Select(e=>(e.EntryNodeId,Label:NodeLabel(e.EventTypeId)))
-                .Concat(_draft.LocalFunctions().Select(f=>(f.EntryNodeId,Label:T("GraphFunctionEntry")+" · "+f.Name))))
+            foreach (var entry in OutlineEntries())
             {
-                var root = new TreeViewItem { Header = NoteLabel(entry.EntryNodeId,entry.Label), Tag = entry.EntryNodeId };
-                var seen = new HashSet<Guid> { entry.EntryNodeId };
-                var pending = new Queue<Guid>(); pending.Enqueue(entry.EntryNodeId);
-                while (pending.TryDequeue(out var id))
-                {
-                    foreach (var edge in _draft.Document.Connections.Where(e => e.FromNodeId == id))
-                    {
-                        if (!seen.Add(edge.ToNodeId) || _draft.Find(edge.ToNodeId) is not { } node) continue;
-                        root.Items.Add(new TreeViewItem { Header = NoteLabel(node.Id,PortLabel(edge.FromPortId) + " · " + NodeLabel(node.NodeTypeId)), Tag = node.Id });
-                        pending.Enqueue(node.Id);
-                    }
-                }
+                var root = new TreeViewItem { Header = NoteLabel(entry.EntryNodeId, entry.Label), Tag = entry.EntryNodeId };
+                foreach (var child in OutlineChildren(entry.EntryNodeId))
+                    root.Items.Add(new TreeViewItem { Header = child.Label, Tag = child.Id });
                 roots.Add(root);
             }
             _outline.ItemsSource = roots;
@@ -896,6 +974,8 @@ internal sealed partial class GraphEditorWindow : Window
     private void RefreshNodeFinder()
     {
         string query = _findText.Text?.Trim() ?? "";
+        _finderQuery = query;
+        _finderScope = _findScope.SelectedIndex;
         var selected = (_findResults.SelectedItem as Choice)?.Id;
         string[] words = query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         // Keep private declarations in structural scope; calls also expose their target.
@@ -934,6 +1014,42 @@ internal sealed partial class GraphEditorWindow : Window
         _findResults.ItemsSource = choices;
         _findResults.SelectedIndex = choices.Length == 0 ? -1 : Math.Max(0, Array.FindIndex(choices, item => item.Id == selected));
         UpdateMatchCount();
+    }
+
+    /// <summary>Select the exact visible search-result group for the existing batch actions without modifying the draft.</summary>
+    private void SelectFinderResults()
+    {
+        // A delayed TextChanged/SelectionChanged must never select a newly typed but not yet shown result set.
+        if (_finderQuery != (_findText.Text?.Trim() ?? "") || _finderScope != _findScope.SelectedIndex)
+        {
+            RefreshNodeFinder();
+            return;
+        }
+        if (_finderQuery.Length == 0 && _finderScope <= 0) return;
+        var ids = _findResults.Items.OfType<Choice>().Select(choice => choice.Id).Distinct().ToArray();
+        if (ids.Length < 2) return;
+        Guid lead = _findResults.SelectedItem is Choice choice && ids.Contains(choice.Id) ? choice.Id : ids[0];
+        SelectCardGroup(ids, lead);
+    }
+
+    /// <summary>Publish a validated presentation-only selection and its existing group inspector.</summary>
+    private void SelectCardGroup(Guid[] ids, Guid lead)
+    {
+        if (ids.Length < 2 || !ids.Contains(lead) || ids.Any(id => _draft.Find(id) is null || !_cards.ContainsKey(id))) return;
+        if (_selected != lead)
+        {
+            RememberNode(_backNodes);
+            _forwardNodes.Clear();
+        }
+        _groupNodes.Clear();
+        _groupNodes.UnionWith(ids);
+        _selected = lead;
+        _armed = null;
+        RefreshSelection();
+        RefreshInspector();
+        ShowGraphSidebar(GraphSidebarSection.Properties);
+        FrameSelectedNodes();
+        _status.Text = EditorLocalization.Format("GraphGroupSelected", ids.Length);
     }
 
     /// <summary>Creates a disconnected copy beside the selected node, looking for a non-overlapping cell.</summary>

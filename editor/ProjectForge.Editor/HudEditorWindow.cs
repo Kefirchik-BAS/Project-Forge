@@ -10,7 +10,7 @@ using ProjectForge.VisualLogic;
 namespace ProjectForge.Editor;
 
 /// <summary>Modal authoring of a scene-local HUD. The original scene is unchanged until the user saves.</summary>
-internal sealed class HudEditorWindow : Window
+internal sealed partial class HudEditorWindow : Window
 {
     private HudDocument _draft;
     private readonly ListBox _list = new() { Name = "HudElementList" };
@@ -39,7 +39,8 @@ internal sealed class HudEditorWindow : Window
     private readonly TextBox _maximum = new();
     private HudText[] Items => _draft.Texts.Concat(_draft.Images).Concat(_draft.Meters).Concat(_draft.Buttons).ToArray();
     private readonly TextBox _color = new() { MaxLength = 7 };
-    private readonly TextBlock _status = new() { Foreground = Brushes.Gold, TextWrapping = TextWrapping.Wrap };
+    // Reserve a status line from the first preview layout; ordinary group status must not resize the HUD canvas.
+    private readonly TextBlock _status = new() { Foreground = Brushes.Gold, TextWrapping = TextWrapping.Wrap, MinHeight = 32 };
     private readonly TextBox _rotation = new() { Text = "0" };
     private readonly HudManipulationLayer _manipulation = new();
     private readonly HudPreviewCanvas _preview = new();
@@ -160,15 +161,17 @@ internal sealed class HudEditorWindow : Window
         fields.Children.Add(_apply);
         var scroll = new ScrollViewer { Content = fields, VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto };
         Grid.SetColumn(scroll, 2); Grid.SetRow(scroll, 1); grid.Children.Add(scroll);
-        var previewStack = new Grid { RowDefinitions = new RowDefinitions("Auto,*") };
+        var previewStack = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*"), RowSpacing = 4 };
         var snap = new CheckBox { Content = T("HudSnap"), IsChecked = false };
         ToolTip.SetTip(snap, T("HudSnapHelp"));
         snap.IsCheckedChanged += (_, _) => _manipulation.Snap = snap.IsChecked == true;
         previewStack.Children.Add(snap);
+        var groupTools = BuildGroupLayoutTools();
+        Grid.SetRow(groupTools, 1); previewStack.Children.Add(groupTools);
         var viewport = new Grid { ClipToBounds = true };
         viewport.Children.Add(_preview); viewport.Children.Add(_manipulation);
         ToolTip.SetTip(_manipulation, T("HudMouseHelp"));
-        Grid.SetRow(viewport, 1); previewStack.Children.Add(viewport);
+        Grid.SetRow(viewport, 2); previewStack.Children.Add(viewport);
         var sample = new Border { Background = new SolidColorBrush(Color.Parse("#202635")), ClipToBounds = true, Child = previewStack };
         Grid.SetColumn(sample, 1); Grid.SetRow(sample, 1); grid.Children.Add(sample);
         _manipulation.Document = () => _draft;
@@ -184,14 +187,15 @@ internal sealed class HudEditorWindow : Window
         _manipulation.ChangeGroup = changes =>
         {
             _draft = WithItems(Items.Select(old => changes.GetValueOrDefault(old.Id, old)));
-            _preview.SetDocument(_draft); LoadSelection();
+            _preview.SetAuthoringTranslation(_draft); LoadSelection();
         };
         _manipulation.Change = item =>
         {
             _draft = WithItems(Items.Select(old => old.Id == item.Id ? item : old));
-            _preview.SetDocument(_draft); LoadSelection();
+            _preview.SetAuthoringTranslation(_draft); LoadSelection();
         };
-        _manipulation.SizeChanged += (_, _) => _manipulation.InvalidateVisual();
+        _manipulation.SelectionChanged = RefreshGroupLayoutTools;
+        _manipulation.SizeChanged += (_, _) => { _manipulation.InvalidateVisual(); RefreshGroupLayoutTools(); };
         var footer = new StackPanel { Spacing = 5 };
         footer.Children.Add(_status);
         var actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
@@ -282,6 +286,7 @@ internal sealed class HudEditorWindow : Window
     {
         int index = _list.SelectedIndex;
         bool selected = index >= 0 && index < Items.Length;
+        RefreshGroupLayoutTools();
         _text.IsEnabled = _anchor.IsEnabled = _color.IsEnabled = _remove.IsEnabled = _apply.IsEnabled = selected;
         foreach (var field in _numbers) field.IsEnabled = selected;
         _background.IsEnabled = selected && (Items[index] is HudButton or HudMeter);
@@ -389,7 +394,8 @@ internal sealed class HudEditorWindow : Window
         var candidate = WithItems(elements);
         try { HudLayout.Validate(candidate); }
         catch (InvalidDataException) { _status.Text = T("HudInvalid"); return false; }
-        _draft = candidate;
+        // Preserve the exact draft when the property form has no edits; the last layout can still be undone.
+        if (!Items.SequenceEqual(elements)) _draft = candidate;
         _status.Text = "";
         Refresh(index);
         return true;

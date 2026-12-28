@@ -1,0 +1,205 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
+using ProjectForge.GameUI;
+
+namespace ProjectForge.Editor;
+
+public partial class MainWindow
+{
+    /// <summary>Exercise the ordinary HUD modal, marquee selection, geometry commands and whole-scene history.</summary>
+    private async Task VerifyHudGroupLayoutAsync(DirectoryInfo root)
+    {
+        static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static T Find<T>(Control parent, string name) where T : Control =>
+            parent.GetVisualDescendants().OfType<T>().Single(x => x.Name == name);
+        async Task Until(Func<bool> done, string error)
+        {
+            for (int i = 0; i < 250; i++) { if (done()) return; await Task.Delay(20); }
+            throw new Exception(error);
+        }
+        var a = new HudText { Id = Guid.NewGuid(), Text = "Left", Anchor = HudAnchor.TopLeft,
+            OffsetX = 70, OffsetY = 60, Width = 100, Height = 50, FontSize = 16, Color = "#FFDD88" };
+        var b = new HudButton { Id = Guid.NewGuid(), Text = "Right", Anchor = HudAnchor.TopRight,
+            OffsetX = 200, OffsetY = 150, Width = 130, Height = 42, FontSize = 16, Color = "#FFFFFF",
+            Background = "#405A78", Rotation = 12 };
+        var c = new HudMeter { Id = Guid.NewGuid(), Text = "Meter: ", Anchor = HudAnchor.Center,
+            OffsetX = 35, OffsetY = -110, Width = 100, Height = 45, FontSize = 14, Color = "#FFFFFF",
+            Binding = new HudBinding { Source = HudValueSource.Health }, Minimum = 0, Maximum = 100,
+            Fill = "#397E6D", Background = "#263142" };
+        var independent = a with { Id = Guid.NewGuid(), Text = "Unrelated", Anchor = HudAnchor.BottomLeft,
+            OffsetX = 20, OffsetY = 20 };
+        var original = HudDocument.Empty with { Texts = [a, independent], Buttons = [b], Meters = [c] };
+        HashSet<Guid> group = [a.Id, b.Id, c.Id];
+        static HudText[] Elements(HudDocument doc) => doc.Texts.Concat(doc.Images).Concat(doc.Meters).Concat(doc.Buttons).ToArray();
+        // Dimension modes use only the exact leading UUID, preserving anchors, insets and all subtype data.
+        var widths = HudGroupLayout.Arrange(original, new HashSet<Guid> { a.Id, b.Id }, HudGroupLayout.Mode.MatchWidth, 960, 540, a.Id);
+        if (widths.Buttons.Single() != (b with { Width = a.Width }) ||
+            !ReferenceEquals(widths.Meters.Single(), c) || !ReferenceEquals(widths.Texts[1], independent))
+            throw new Exception("HUD match lead width changed unrelated geometry");
+        var heights = HudGroupLayout.Arrange(original, group, HudGroupLayout.Mode.MatchHeight, 960, 540, b.Id);
+        if (heights.Texts[0] != (a with { Height = b.Height }) || heights.Meters.Single() != (c with { Height = b.Height }) ||
+            !ReferenceEquals(heights.Buttons.Single(), b))
+            throw new Exception("HUD match lead height lost subtype fields or leading identity");
+        try
+        {
+            HudGroupLayout.Arrange(original, group, HudGroupLayout.Mode.MatchSize, 960, 540, independent.Id);
+            throw new Exception("HUD accepted lead outside selection");
+        }
+        catch (InvalidOperationException) { }
+        var edge = original with { Texts = [a with { Width = 200 }, independent], Buttons = [b with { Width = 100, OffsetX = 850 }] };
+        try
+        {
+            HudGroupLayout.Arrange(edge, group, HudGroupLayout.Mode.MatchWidth, 960, 540, a.Id);
+            throw new Exception("HUD resized a group beyond the existing anchor inset");
+        }
+        catch (InvalidOperationException) { }
+        // Pure geometry: mixed anchors and derived data survive, deterministic equal gaps, no-op and rejection.
+        var left = HudGroupLayout.Arrange(original, group, HudGroupLayout.Mode.Left, 960, 540);
+        if (HudLayout.Arrange(left, 960, 540).Where(p => group.Contains(p.Element.Id)).Any(p => p.X != 70) ||
+            !ReferenceEquals(left, HudGroupLayout.Arrange(left, group, HudGroupLayout.Mode.Left, 960, 540)))
+            throw new Exception("HUD left alignment or exact no-op failed");
+        var spread = HudGroupLayout.Arrange(original, group, HudGroupLayout.Mode.HorizontalGap, 960, 540);
+        var placements = HudLayout.Arrange(spread, 960, 540).Where(p => group.Contains(p.Element.Id)).OrderBy(p => p.X).ToArray();
+        if (Math.Abs(placements[1].X - placements[0].X - placements[0].Width -
+            (placements[2].X - placements[1].X - placements[1].Width)) > 1e-7)
+            throw new Exception("HUD equal gaps differ");
+        var overlap = original with { Texts = [a with { Width = 700 }, independent],
+            Buttons = [b with { Width = 700, OffsetX = 0 }], Meters = [c with { Width = 700 }] };
+        try
+        {
+            HudGroupLayout.Arrange(overlap, group, HudGroupLayout.Mode.HorizontalGap, 960, 540);
+            throw new Exception("HUD accepted negative gaps");
+        }
+        catch (InvalidOperationException) { }
+        try
+        {
+            HudGroupLayout.Arrange(original, new HashSet<Guid> { a.Id, b.Id }, HudGroupLayout.Mode.HorizontalGap, 960, 540);
+            throw new Exception("HUD accepted two-element distribution");
+        }
+        catch (InvalidOperationException) { }
+        // A wide viewport can place opposite anchors beyond the representable logical inset.
+        try
+        {
+            HudGroupLayout.Arrange(original, new HashSet<Guid> { a.Id, b.Id }, HudGroupLayout.Mode.Left, 2500, 540);
+            throw new Exception("HUD silently clipped an unrepresentable anchor");
+        }
+        catch (InvalidOperationException) { }
+
+        var project = await _projectService.CreateAsync(root.FullName, "HUD group layout");
+        var scene = SceneHud.Write(await _projectService.LoadMainSceneAsync(project), original);
+        await _projectService.SaveSceneAsync(project, scene);
+        await ShowProjectAsync(project);
+        var baseline = _currentScene!;
+        byte[] source = File.ReadAllBytes(baseline.SceneFilePath);
+        ResetHistory();
+        var action = ShowHudEditorAsync();
+        HudEditorWindow? dialog = null;
+        try
+        {
+            await Until(() => (dialog = OwnedWindows.OfType<HudEditorWindow>().FirstOrDefault(w => w.IsVisible)) is not null,
+                "HUD group editor did not open");
+            var editor = dialog!;
+            var layer = editor.GetVisualDescendants().OfType<HudManipulationLayer>().Single();
+            var preview = editor.GetVisualDescendants().OfType<HudPreviewCanvas>().Single();
+            await Until(() => layer.Bounds.Width > 200 && layer.Bounds.Height > 150 && preview.Children.Count == 4,
+                "HUD preview did not lay out");
+            var modes = Find<ComboBox>(editor, "HudGroupLayoutMode");
+            var apply = Find<Button>(editor, "HudGroupLayoutApply");
+            var undo = Find<Button>(editor, "HudGroupLayoutUndo");
+            if (apply.IsEnabled || undo.IsEnabled) throw new Exception("HUD group command active without a group");
+
+            var current = HudLayout.Arrange(original, layer.Bounds.Width, layer.Bounds.Height);
+            var targets = current.Where(p => group.Contains(p.Element.Id)).ToArray();
+            Point Center(HudPlacement p) => new(p.X + p.Width/2, p.Y + p.Height/2);
+            var centers = targets.Select(Center).ToArray();
+            var start = new Point(Math.Max(0, centers.Min(p => p.X) - 5), Math.Max(0, centers.Min(p => p.Y) - 5));
+            var end = new Point(Math.Min(layer.Bounds.Width, centers.Max(p => p.X) + 5), Math.Min(layer.Bounds.Height, centers.Max(p => p.Y) + 5));
+            var pointer = new Pointer(83, PointerType.Mouse, true);
+            Point At(Point point) => layer.TranslatePoint(point, editor) ?? throw new Exception("HUD marquee position");
+            layer.RaiseEvent(new PointerPressedEventArgs(layer, pointer, editor, At(start), 1,
+                new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed), KeyModifiers.Alt, 1));
+            layer.RaiseEvent(new PointerEventArgs(InputElement.PointerMovedEvent, layer, pointer, editor, At(end), 2,
+                new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.Other), KeyModifiers.Alt));
+            layer.RaiseEvent(new PointerReleasedEventArgs(layer, pointer, editor, At(end), 3,
+                new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.LeftButtonReleased), KeyModifiers.Alt, MouseButton.Left));
+            await Until(() => layer.LayoutSelection().SetEquals(group) && apply.IsEnabled, "HUD real marquee did not select exact group");
+            modes.SelectedIndex = 0;
+            Click(apply);
+            Control FindElement(Guid id) => preview.Children.OfType<Control>().Single(x => x.Tag is Guid tag && tag == id);
+            await Until(() => undo.IsEnabled && group.All(id => Math.Abs(Canvas.GetLeft(FindElement(id)) -
+                Canvas.GetLeft(FindElement(a.Id))) < 1e-6), "HUD preview did not align mixed anchors");
+            CaptureTestWindow(editor, "hud-group-alignment");
+            // A repeated no-op must not consume the local undo snapshot.
+            Click(apply);
+            if (!undo.IsEnabled) throw new Exception("HUD no-op lost layout undo");
+            Click(undo);
+            await Until(() => !undo.IsEnabled && current.All(p => Math.Abs(Canvas.GetLeft(FindElement(p.Element.Id)) - p.X) < 1e-6),
+                "HUD local undo failed to restore exact layout");
+            modes.SelectedIndex = 3;
+            Click(apply);
+            await Until(() => undo.IsEnabled && group.All(id => Math.Abs(Canvas.GetTop(FindElement(id)) -
+                Canvas.GetTop(FindElement(a.Id))) < 1e-6), "HUD vertical alignment did not fit current mixed anchors");
+            await Task.Delay(100);
+            if (group.Any(id => Math.Abs(Canvas.GetTop(FindElement(id)) - Canvas.GetTop(FindElement(a.Id))) >= 1e-6))
+                throw new Exception("HUD status resized preview and broke vertical alignment");
+            Click(undo);
+            await Until(() => !undo.IsEnabled && current.All(p => Math.Abs(Canvas.GetTop(FindElement(p.Element.Id)) - p.Y) < 1e-6),
+                "HUD local undo failed to restore vertical layout");
+            // Match both dimensions of the blue-handle lead, not another same-size target.
+            modes.SelectedIndex = 10;
+            if (!apply.IsEnabled || modes.SelectedItem?.ToString() != EditorLocalization.Get("HudGroupModeMatchSize"))
+                throw new Exception("HUD group size command not accessible");
+            Click(apply);
+            await Until(() => undo.IsEnabled && group.All(id => Math.Abs(FindElement(id).Width - FindElement(a.Id).Width) < 1e-6 &&
+                Math.Abs(FindElement(id).Height - FindElement(a.Id).Height) < 1e-6), "HUD preview did not match lead size");
+            await Task.Delay(150);
+            CaptureTestWindow(editor, "hud-group-match-size");
+            Click(apply);
+            if (!undo.IsEnabled) throw new Exception("HUD size no-op lost undo");
+            Click(undo);
+            await Until(() => !undo.IsEnabled && current.All(p => Math.Abs(FindElement(p.Element.Id).Width - p.Width) < 1e-6 &&
+                Math.Abs(FindElement(p.Element.Id).Height - p.Height) < 1e-6 &&
+                Math.Abs(Canvas.GetLeft(FindElement(p.Element.Id)) - p.X) < 1e-6 &&
+                Math.Abs(Canvas.GetTop(FindElement(p.Element.Id)) - p.Y) < 1e-6), "HUD size undo did not restore exact geometry");
+            modes.SelectedIndex = 6;
+            Click(apply);
+            await Until(() => undo.IsEnabled, "HUD equal gaps did not apply");
+            var positions = group.Select(id => FindElement(id)).OrderBy(Canvas.GetLeft).ToArray();
+            if (Math.Abs(Canvas.GetLeft(positions[1]) - Canvas.GetLeft(positions[0]) - positions[0].Width -
+                (Canvas.GetLeft(positions[2]) - Canvas.GetLeft(positions[1]) - positions[1].Width)) > 1e-6)
+                throw new Exception("HUD preview equal gaps differ");
+            CaptureTestWindow(editor, "hud-group-distribution");
+            if (!ReferenceEquals(baseline, _currentScene) || UndoMenu.IsEnabled || HasChanges ||
+                !File.ReadAllBytes(baseline.SceneFilePath).SequenceEqual(source))
+                throw new Exception("HUD draft wrote or committed before Save");
+            Click(editor.GetVisualDescendants().OfType<Button>().Single(x => x.Content?.ToString() == EditorLocalization.Get("SaveNow")));
+            await Until(() => !editor.IsVisible && action.IsCompleted, "HUD group Save did not finish");
+            await action;
+            var saved = _currentScene!;
+            var result = SceneHud.Read(saved);
+            foreach (var old in Elements(original))
+            {
+                var actual = Elements(result).Single(x => x.Id == old.Id);
+                if (group.Contains(old.Id) ? actual with { OffsetX = old.OffsetX, OffsetY = old.OffsetY } != old : actual != old)
+                    throw new Exception("HUD group layout changed non-position data or unrelated element");
+            }
+            if (!UndoMenu.IsEnabled || !HasChanges || !File.ReadAllBytes(baseline.SceneFilePath).SequenceEqual(source))
+                throw new Exception("HUD save was not a single unsaved scene history action");
+            MoveHistory(false);
+            if (!ReferenceEquals(baseline, _currentScene) || UndoMenu.IsEnabled || HasChanges)
+                throw new Exception("HUD scene undo was not atomic");
+            MoveHistory(true);
+            if (!ReferenceEquals(saved, _currentScene)) throw new Exception("HUD scene redo changed snapshot");
+            MoveHistory(false);
+        }
+        finally
+        {
+            if (dialog?.IsVisible == true) dialog.Close(null);
+            await action;
+        }
+    }
+}

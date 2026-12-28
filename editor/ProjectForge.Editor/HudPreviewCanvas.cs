@@ -40,7 +40,7 @@ internal sealed class HudPreviewCanvas : Canvas
     }
     private sealed class BoundLabel(HudText item, TextBlock control, ProgressBar? meter = null)
     {
-        internal readonly HudText Item = item;
+        internal HudText Item = item;
         internal readonly TextBlock Control = control;
         internal readonly ProgressBar? Meter = meter;
         internal int? Last;
@@ -107,6 +107,76 @@ internal sealed class HudPreviewCanvas : Canvas
         }
         _document = document;
         Redraw();
+    }
+
+    /// <summary>During passive authoring, move exact existing HUD controls for offset-only changes.</summary>
+    internal void SetAuthoringTranslation(HudDocument document)
+    {
+        if (ReferenceEquals(_document, document)) return;
+        if (!TryMoveAuthoringVisuals(document))
+        {
+            SetDocument(document);
+            return;
+        }
+        _document = document;
+        RefreshValues();
+        RefreshVisibility();
+    }
+
+    /// <summary>Preflight a pure translation; all other edits and resource updates use the existing redraw.</summary>
+    private bool TryMoveAuthoringVisuals(HudDocument document)
+    {
+        // Runtime buttons, live visibility callbacks and image decoding keep the ordinary path.
+        if (_document is not { } previous || previous.Version != document.Version ||
+            Activated is not null || IsElementVisible is not null || IsButtonEnabled is not null ||
+            previous.Images.Length != 0 || document.Images.Length != 0 || IsKeyboardFocusWithin ||
+            !OnlyOffsetsChanged(previous.Texts, document.Texts) ||
+            !OnlyOffsetsChanged(previous.Meters, document.Meters) ||
+            !OnlyOffsetsChanged(previous.Buttons, document.Buttons)) return false;
+#if FORGE_EDITOR_TEST
+        // Same-DLL A/B control, never present in a production build.
+        if (Environment.GetEnvironmentVariable("FORGE_DISABLE_HUD_TRANSLATION") == "1") return false;
+#endif
+
+        // Use the complete validated layout and its existing order, dimensions and clamping.
+        // Do not move any control until every current child and binding matches.
+        var placements = HudLayout.Arrange(document, Bounds.Width, Bounds.Height);
+        if (placements.Length != Children.Count) return false;
+        int bound = 0;
+        for (int i = 0; i < placements.Length; i++)
+        {
+            var placement = placements[i];
+            var child = Children[i];
+            if (child.Tag is not Guid id || id != placement.Element.Id ||
+                child.Width != placement.Width || child.Height != placement.Height) return false;
+            if (placement.Element.Binding is not null)
+            {
+                if (bound >= _boundLabels.Count || _boundLabels[bound++].Item.Id != id) return false;
+            }
+        }
+        if (bound != _boundLabels.Count) return false;
+        bound = 0;
+        for (int i = 0; i < placements.Length; i++)
+        {
+            var placement = placements[i];
+            var child = Children[i];
+            SetLeft(child, placement.X); SetTop(child, placement.Y);
+            if (placement.Element.Binding is not null) _boundLabels[bound++].Item = placement.Element;
+        }
+        return true;
+    }
+
+    /// <summary>Record equality includes the complete derived element style, binding and identity.</summary>
+    private static bool OnlyOffsetsChanged(HudText[] before, HudText[] after)
+    {
+        if (before.Length != after.Length) return false;
+        for (int i = 0; i < before.Length; i++)
+        {
+            if (ReferenceEquals(before[i], after[i])) continue;
+            if ((before[i] with { OffsetX = after[i].OffsetX, OffsetY = after[i].OffsetY }) != after[i])
+                return false;
+        }
+        return true;
     }
 
     /// <summary>Apply authored rotation about each element's center in both editor and game previews.</summary>
