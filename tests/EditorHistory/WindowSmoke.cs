@@ -8394,6 +8394,7 @@ public partial class MainWindow
         {
             await Task.Delay(100);
             if(Cards().Length!=5||Clear(Cards()))throw new Exception("Overlapping fixture not displayed");
+            dialog.VerifyRetainedEdgesForSmoke();
             Find<Button>("GraphArrangeButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(90);
             if(Cards().Length!=5||!Clear(Cards()))throw new Exception("Measured GUI cards overlap");
             Find<Button>("GraphArrangeButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(70);
@@ -13640,6 +13641,7 @@ public partial class MainWindow
         await VerifyMaterialPhysicsAsync(root);
         await VerifyGroupMaterialPhysicsAsync(root);
         await VerifyMaterialSurfaceAudioAsync(root);
+        await VerifyContactSoundRecipeAsync(root);
         await VerifyProjectInspectionAsync(root);
         await VerifyInspectionNavigationAsync(root);
         await VerifyInspectionHudNavigationAsync(root);
@@ -16883,6 +16885,195 @@ public partial class MainWindow
         finally { CloseFloatingResourceBrowser(); }
     }
 
+    /// <summary>Only a fully reviewed unreferenced direct asset can move; real resource catalog, nested modal and byte checks.</summary>
+    private async Task VerifyResourceRenameAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Resource rename");
+        await ShowProjectAsync(project);
+        project = _currentProject!;
+        var scene = _currentScene!;
+        string directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+        const string asset = "Assets/Sprites/rename-source.png";
+        const string moved = "Assets/Sprites/rename-target.png";
+        string source = Path.Combine(directory, asset), target = Path.Combine(directory, moved);
+        using (var input = Avalonia.Platform.AssetLoader.Open(new Uri("avares://ProjectForge.Editor/Assets/project-forge-icon.png")))
+        using (var output = File.Create(source)) input.CopyTo(output);
+        byte[] sourceBytes = File.ReadAllBytes(source);
+        byte[] sceneBytes = File.ReadAllBytes(scene.SceneFilePath);
+        byte[] projectBytes = File.ReadAllBytes(project.ProjectFilePath);
+        var entry = new ProjectResourceEntry(ProjectResourceKind.Sprite, Path.GetFileName(asset), asset);
+        async Task Until(Func<bool> ready, string error)
+        {
+            for (int i = 0; i < 250; i++) { if (ready()) return; await Task.Delay(20); }
+            throw new Exception(error);
+        }
+        T Find<T>(Control parent, string name) where T : Control =>
+            parent.GetLogicalDescendants().OfType<T>().Single(c => c.Name == name);
+        Task<ResourceRenamePreview> Inspect(string name) =>
+            _projectService.InspectResourceRenameAsync(project, scene, _savedSceneRevision, entry, name);
+        void Unchanged()
+        {
+            if (!File.Exists(source) || !File.ReadAllBytes(source).SequenceEqual(sourceBytes) || File.Exists(target) ||
+                !File.ReadAllBytes(project.ProjectFilePath).SequenceEqual(projectBytes) || !ReferenceEquals(scene, _currentScene) || UndoMenu.IsEnabled)
+                throw new Exception("Blocked rename changed source/project/scene/history");
+        }
+        // Portable destination and case-insensitive collision checking, even on Linux.
+        foreach (var name in new[] { "../escape", "CON", "new:stream", "rename-source", "RENAME-SOURCE", "new.", " new" })
+            if (ProjectService.RenameDestination(entry, name) is not null) throw new Exception("Unsafe rename name: " + name);
+        string collision = Path.Combine(directory, "Assets/Sprites/RENAME-TARGET.PNG");
+        File.WriteAllBytes(collision, sourceBytes);
+        if ((await Inspect("rename-target")).CanRename) throw new Exception("Case collision allowed");
+        File.Delete(collision);
+        // Unknown C# source and unsupported/incomplete data must block without reading arbitrary files.
+        string code = Path.Combine(directory, "Scripts", "Unknown.cs");
+        File.WriteAllText(code, "class Unknown {}");
+        if ((await Inspect("rename-target")).CanRename) throw new Exception("C# uncertainty allowed");
+        File.Delete(code);
+        var archive = Directory.CreateDirectory(Path.Combine(directory, "Scenes", "Archive"));
+        string archived = Path.Combine(archive.FullName, "Archived.forgeScene");
+        var archiveEntity = ForgeSceneSprite2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Archived sprite" }, asset);
+        var archiveScene = scene with { SceneId = Guid.NewGuid(), Name = "Archived", Entities = [archiveEntity] };
+        File.WriteAllText(archived, System.Text.Json.JsonSerializer.Serialize(archiveScene, new System.Text.Json.JsonSerializerOptions
+            { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.SnakeCaseLower }));
+        var archiveReport = await Inspect("rename-target");
+        if (archiveReport.CanRename || !archiveReport.References.Any(r => r.Contains("Scenes/Archive/Archived.forgeScene", StringComparison.Ordinal)))
+            throw new Exception("Archive reference was not found");
+        File.Delete(archived);
+        string prefab = await _projectService.CreatePrefabAsync(project, "Rename backup", archiveEntity);
+        string prefabPath = Path.Combine(directory, "Prefabs", prefab);
+        string backupPath = prefabPath + "." + Guid.NewGuid().ToString("N") + ".bak";
+        File.Move(prefabPath, backupPath);
+        var backupReport = await Inspect("rename-target");
+        if (backupReport.CanRename || !backupReport.References.Any(r => r.Contains(Path.GetFileName(backupPath), StringComparison.Ordinal)))
+            throw new Exception("Prefab backup reference was not found");
+        File.Delete(backupPath);
+        string bad = Path.Combine(directory, "Settings", "Unknown.json");
+        File.WriteAllText(bad, "{}");
+        if ((await Inspect("rename-target")).CanRename) throw new Exception("Unknown settings allowed");
+        File.Delete(bad);
+        var safePreview = await Inspect("rename-target");
+        if (!safePreview.CanRename) throw new Exception("Unreferenced source did not pass: " + string.Join("; ", safePreview.Blockers));
+        File.WriteAllBytes(target, [1, 2, 3]);
+        if (await _projectService.ApplyResourceRenameAsync(project, scene, _savedSceneRevision, entry, "rename-target", safePreview) ||
+            !File.ReadAllBytes(target).SequenceEqual(new byte[] { 1, 2, 3 }))
+            throw new Exception("Rename overwrote a newly occupied destination");
+        File.Delete(target);
+        Unchanged();
+        // Open the real modal catalog and act through its nested rename dialog.
+        if (_resourceDock is not null) SetResourceTab(false);
+        OnResourceBrowserClick(this, new RoutedEventArgs());
+        await Until(() => OwnedWindows.OfType<ResourceBrowserWindow>().Any(w => w.IsVisible), "Rename catalog unavailable");
+        var catalog = OwnedWindows.OfType<ResourceBrowserWindow>().Single(w => w.IsVisible);
+        var list = Find<ListBox>(catalog, "ResourceResults");
+        await Until(() => list.Items.OfType<ProjectResourceEntry>().Any(e => e.RelativePath == asset), "Rename source not listed");
+        list.SelectedItem = list.Items.OfType<ProjectResourceEntry>().Single(e => e.RelativePath == asset);
+        var star = Find<Button>(catalog, "ResourceStar");
+        star.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        async Task<ResourceRenameWindow> Open()
+        {
+            var action = Find<Button>(catalog, "ResourceRename");
+            await Until(() => action.IsEnabled, "Rename button unavailable");
+            action.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(() => catalog.OwnedWindows.OfType<ResourceRenameWindow>().Any(w => w.IsVisible), "Rename dialog unavailable");
+            return catalog.OwnedWindows.OfType<ResourceRenameWindow>().Single(w => w.IsVisible);
+        }
+        async Task Preview(ResourceRenameWindow dialog)
+        {
+            Find<TextBox>(dialog, "ResourceRenameName").Text = "rename-target";
+            var inspect = Find<Button>(dialog, "ResourceRenameInspect");
+            await Until(() => inspect.IsEnabled, "Rename inspect unavailable");
+            inspect.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(() => Find<Button>(dialog, "ResourceRenameApply").IsEnabled, "Rename valid preview unavailable: " +
+                Find<SelectableTextBlock>(dialog, "ResourceRenameReport").Text);
+        }
+        var rename = await Open();
+        await Preview(rename);
+        await Task.Delay(150); CaptureTestWindow(rename, "resource-rename-preview");
+        Find<Button>(rename, "ResourceRenameCancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Until(() => !rename.IsVisible && !_confirming, "Rename cancel");
+        Unchanged();
+        rename = await Open(); await Preview(rename);
+        File.AppendAllText(scene.SceneFilePath, " ");
+        Find<Button>(rename, "ResourceRenameApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Until(() => Find<SelectableTextBlock>(rename, "ResourceRenameReport").Text == EditorLocalization.Get("RenameChanged"),
+            "Stale rename preview was not rejected");
+        File.WriteAllBytes(scene.SceneFilePath, sceneBytes);
+        Unchanged();
+        await Preview(rename);
+        // Direct change immediately followed by Apply (before deferred TextChanged) must not reuse approval.
+        Find<TextBox>(rename, "ResourceRenameName").Text = "third-name";
+        Find<Button>(rename, "ResourceRenameApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Task.Delay(50); Unchanged();
+        await Preview(rename);
+        Find<Button>(rename, "ResourceRenameApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Until(() => !rename.IsVisible && !_confirming && list.Items.OfType<ProjectResourceEntry>().Any(e => e.RelativePath == moved),
+            "Rename failed to refresh catalog after confirmation");
+        if (File.Exists(source) || !File.ReadAllBytes(target).SequenceEqual(sourceBytes) ||
+            !File.ReadAllBytes(scene.SceneFilePath).SequenceEqual(sceneBytes) || !File.ReadAllBytes(project.ProjectFilePath).SequenceEqual(projectBytes) ||
+            !ReferenceEquals(scene, _currentScene) || UndoMenu.IsEnabled || list.SelectedItem is not ProjectResourceEntry selected ||
+            selected.RelativePath != moved || !_resourceFavorites!.Contains(selected))
+            throw new Exception("Rename byte preservation, selection or favorite refresh failed");
+        catalog.Close(); await Until(() => !catalog.IsVisible, "Rename catalog close");
+        // Valid PCM WAV uses the same service; rename back is a fresh, independently checked operation.
+        string audioFolder = Directory.CreateDirectory(Path.Combine(directory, "Assets", "Audio")).FullName;
+        byte[] wave = new byte[48];
+        "RIFF"u8.CopyTo(wave); System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(wave.AsSpan(4), 40);
+        "WAVEfmt "u8.CopyTo(wave.AsSpan(8)); System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(wave.AsSpan(16), 16);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(wave.AsSpan(20), 1);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(wave.AsSpan(22), 1);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(wave.AsSpan(24), 8000);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(wave.AsSpan(28), 16000);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(wave.AsSpan(32), 2);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(wave.AsSpan(34), 16);
+        "data"u8.CopyTo(wave.AsSpan(36)); System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(wave.AsSpan(40), 4);
+        File.WriteAllBytes(Path.Combine(audioFolder, "clip.wav"), wave);
+        var audio = new ProjectResourceEntry(ProjectResourceKind.Audio, "clip.wav", "Assets/Audio/clip.wav");
+        var audioPreview = await _projectService.InspectResourceRenameAsync(project, scene, _savedSceneRevision, audio, "other");
+        if (!audioPreview.CanRename || !await _projectService.ApplyResourceRenameAsync(project, scene, _savedSceneRevision, audio, "other", audioPreview) ||
+            File.Exists(Path.Combine(audioFolder, "clip.wav")) || !File.ReadAllBytes(Path.Combine(audioFolder, "other.wav")).SequenceEqual(wave))
+            throw new Exception("WAV rename did not preserve bytes");
+        var reverse = audio with { Name = "other.wav", RelativePath = "Assets/Audio/other.wav" };
+        var reversePreview = await _projectService.InspectResourceRenameAsync(project, scene, _savedSceneRevision, reverse, "clip");
+        if (!reversePreview.CanRename || !await _projectService.ApplyResourceRenameAsync(project, scene, _savedSceneRevision, reverse, "clip", reversePreview) ||
+            !File.ReadAllBytes(Path.Combine(audioFolder, "clip.wav")).SequenceEqual(wave))
+            throw new Exception("Checked reverse rename failed");
+        if (!OperatingSystem.IsWindows())
+        {
+            string link = Path.Combine(directory, "Assets/Sprites/link.png");
+            File.CreateSymbolicLink(link, target);
+            var redirected = selected with { RelativePath = "Assets/Sprites/link.png", Name = "link.png" };
+            if ((await _projectService.InspectResourceRenameAsync(project, scene, _savedSceneRevision, redirected, "safe")).CanRename)
+                throw new Exception("Redirected asset accepted");
+            File.Delete(link);
+        }
+        // Floating tool must suspend the main editor during preview. A dirty draft is a blocker.
+        OnAddObjectClick(this, new RoutedEventArgs());
+        var dirty = _currentScene;
+        EditorLocalization.Apply("en");
+        OnFloatingResourceBrowserClick(this, new RoutedEventArgs());
+        var floating = _floatingResourceBrowser ?? throw new Exception("Floating rename catalog missing");
+        var floatingList = Find<ListBox>(floating, "ResourceResults");
+        await Until(() => floatingList.Items.OfType<ProjectResourceEntry>().Any(e => e.RelativePath == moved), "Floating rename source missing");
+        floatingList.SelectedItem = floatingList.Items.OfType<ProjectResourceEntry>().Single(e => e.RelativePath == moved);
+        Find<Button>(floating, "ResourceRename").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Until(() => floating.OwnedWindows.OfType<ResourceRenameWindow>().Any(w => w.IsVisible), "Floating rename dialog missing");
+        var blocked = floating.OwnedWindows.OfType<ResourceRenameWindow>().Single(w => w.IsVisible);
+        if (IsEnabled || blocked.Title != "Rename") throw new Exception("Main editor remained enabled or English rename title missing");
+        Find<TextBox>(blocked, "ResourceRenameName").Text = "rename-source";
+        var check = Find<Button>(blocked, "ResourceRenameInspect");
+        await Until(() => check.IsEnabled, "Floating inspect unavailable");
+        check.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Until(() => Find<SelectableTextBlock>(blocked, "ResourceRenameReport").Text!.Contains(EditorLocalization.Get("RenameCleanScene")),
+            "Dirty draft rename block not shown");
+        if (Find<Button>(blocked, "ResourceRenameApply").IsEnabled || !ReferenceEquals(dirty, _currentScene) || File.Exists(source))
+            throw new Exception("Dirty draft allowed rename");
+        blocked.Close(); await Until(() => !_confirming && IsEnabled, "Floating rename did not restore main editor");
+        CloseFloatingResourceBrowser();
+        EditorLocalization.Apply("ru");
+        MoveHistory(false);
+        if (!ReferenceEquals(scene, _currentScene)) throw new Exception("Dirty rename lost scene history");
+    }
+
     /// <summary>Exercise the real unified catalog, search, preview and navigation without authoring edits.</summary>
     private async Task VerifyResourceBrowserAsync(ForgeProjectManifest previouslyLoaded, string asset)
     {
@@ -18431,6 +18622,7 @@ public partial class MainWindow
             await VerifyPrefabSourceReplacementAsync(root);
             await VerifyLinkedPrefabAsync(root);
             await VerifyLinkedPrefabRuntimeAsync();
+            await VerifyResourceRenameAsync(root);
             await VerifyFloatingResourceBrowserAsync(root);
             var project = await _projectService.CreateAsync(root.FullName, "Тест предпросмотра");
             await ShowProjectAsync(project);
@@ -19212,5 +19404,159 @@ public partial class MainWindow
             root.Delete(true);
             Environment.Exit(result);
         }
+    }
+}
+
+internal sealed partial class GraphEditorWindow
+{
+    /// <summary>Small ordinary CI guard: moved cards update endpoints without detaching/reordering existing arrows or editing the draft.</summary>
+    internal void VerifyRetainedEdgesForSmoke()
+    {
+        var document = _draft.Document;
+        var edge = document.Connections[0];
+        var card = _cards[edge.FromNodeId];
+        double left = Canvas.GetLeft(card);
+        var lines = _lines.ToArray();
+        var endpoints = lines.Select(line => (line.StartPoint, line.EndPoint)).ToArray();
+        var selected = _selected;
+        var brush = card.BorderBrush;
+        Canvas.SetLeft(card, left + 17); DrawEdges();
+        if (!_lines.SequenceEqual(lines) || lines[0].StartPoint.X != endpoints[0].StartPoint.X + 17 ||
+            lines.Where((line, i) => !ReferenceEquals(_canvas.Children[lines.Length - 1 - i], line)).Any() ||
+            !ReferenceEquals(document, _draft.Document) || _selected != selected || !ReferenceEquals(card.BorderBrush, brush))
+            throw new Exception("Moved graph card rebuilt arrows or altered source/selection/order");
+        Canvas.SetLeft(card, left); DrawEdges();
+        if (!_lines.SequenceEqual(lines) ||
+            !lines.Select(line => (line.StartPoint, line.EndPoint)).SequenceEqual(endpoints))
+            throw new Exception("Restored graph card did not restore retained endpoints");
+    }
+
+    /// <summary>Actual graph canvas edge redraw on repeated card movement/resize, with topology and pixels checked.</summary>
+    private static async Task BenchmarkGraphEdgeDragAsync()
+    {
+        const int repeats = 40, trials = 3;
+        var root = Directory.CreateTempSubdirectory("forge-graph-edge-drag-");
+        try
+        {
+            var service = new ProjectService();
+            var project = await service.CreateAsync(root.FullName, "Graph edge workload");
+            var scene = await service.LoadMainSceneAsync(project);
+            foreach (int count in new[] { 16, 240 })
+            {
+                var draft = SceneGraphDraft.Create("Edge workload", []);
+                var start = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Start).Id;
+                var message = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Message).Id;
+                var end = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.End).Id;
+                var variable = draft.AddVariable("Counter", 2);
+                var branch = draft.AddNode(GraphNodeTypes.BranchIntGe, 300, 240);
+                draft.SetProperties(branch, "", variable, 2);
+                draft.Connect(start, "out", branch);
+                draft.Connect(branch, "true", message);
+                draft.Connect(branch, "false", end);
+                var chain = new List<Guid> { start, branch, message };
+                for (int i = draft.Document.Nodes.Length; i < count; i++)
+                {
+                    var next = draft.AddNode(GraphNodeTypes.Message, 0, 0);
+                    draft.Connect(chain[^1], "out", next); chain.Add(next);
+                }
+                draft.Connect(chain[^1], "out", end); chain.Add(end);
+                for (int i = 0; i < chain.Count; i++) draft.Move(chain[i], (i % 10) * 340, (i / 10) * 280);
+                draft.Compile();
+                var graph = draft.Document;
+                var dialog = new GraphEditorWindow(project, scene, new SceneGraphSource(graph, GraphJson.Serialize(graph)), initialNode: branch);
+                dialog.Show();
+                try
+                {
+                    await Task.Delay(50);
+                    Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                    var initial = dialog._draft.Document;
+                    var card = dialog._cards[branch];
+                    double x = Canvas.GetLeft(card), y = Canvas.GetTop(card), initialWidth = card.Width;
+                    ulong checksum = 14695981039346656037UL;
+                    void Add(byte[] bytes) { foreach (byte value in bytes) checksum = unchecked((checksum ^ value) * 1099511628211UL); }
+                    void Edges()
+                    {
+                        var connections = dialog._draft.Document.Connections;
+                        if (dialog._lines.Count != connections.Length || dialog._canvas.Children.Count != dialog._cards.Count + connections.Length)
+                            throw new Exception("Graph edge count changed.");
+                        for (int i = 0; i < connections.Length; i++)
+                        {
+                            var edge = connections[i]; var from = dialog._cards[edge.FromNodeId]; var to = dialog._cards[edge.ToNodeId];
+                            var sa = dialog.PortAnchor(edge.FromNodeId, edge.FromPortId, from);
+                            var ta = dialog.PortAnchor(edge.ToNodeId, edge.ToPortId, to);
+                            Point a = new(Canvas.GetLeft(from) + sa.X, Canvas.GetTop(from) + sa.Y);
+                            Point b = new(Canvas.GetLeft(to) + ta.X, Canvas.GetTop(to) + ta.Y);
+                            var line = dialog._lines[i];
+                            var expected = edge.FromPortId == "false" ? Avalonia.Media.Colors.Salmon : Avalonia.Media.Colors.MediumAquamarine;
+                            if (line.StartPoint != a || line.EndPoint != b || line.StrokeThickness != 2.5 || line.IsHitTestVisible ||
+                                line.Stroke is not Avalonia.Media.ISolidColorBrush brush || brush.Color != expected ||
+                                !ReferenceEquals(dialog._canvas.Children[connections.Length - 1 - i], line))
+                                throw new Exception("Graph endpoints, stroke or painter order changed.");
+                            Add(BitConverter.GetBytes(a.X)); Add(BitConverter.GetBytes(a.Y)); Add(BitConverter.GetBytes(b.X)); Add(BitConverter.GetBytes(b.Y));
+                            Add(new byte[] { brush.Color.R, brush.Color.G, brush.Color.B });
+                        }
+                    }
+                    void Pixels()
+                    {
+                        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                        // Raster the actual scroll viewport, not the finder label with a randomly generated UUID suffix.
+                        using var raster = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)dialog._scroll.Bounds.Width, (int)dialog._scroll.Bounds.Height));
+                        raster.Render(dialog._scroll);
+                        using var stream = new MemoryStream(); raster.Save(stream, new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+                        using var bitmap = SkiaSharp.SKBitmap.Decode(stream.ToArray()) ?? throw new Exception("Missing graph scroll raster.");
+                        if (bitmap.Pixels.Distinct().Take(3).Count() < 3) throw new Exception("Empty actual graph viewport.");
+                        Add(bitmap.Bytes);
+                    }
+                    Edges(); Pixels();
+                    void Selection()
+                    {
+                        if (dialog._selected != branch || (card.BorderBrush as Avalonia.Media.ISolidColorBrush)?.Color != Avalonia.Media.Colors.Gold ||
+                            dialog._cards.Where(pair => pair.Key != branch).Any(pair => (pair.Value.BorderBrush as Avalonia.Media.ISolidColorBrush)?.Color != Avalonia.Media.Colors.SlateGray))
+                            throw new Exception("Graph selection highlight changed.");
+                    }
+                    Selection();
+                    dialog._armed = (branch, "true"); dialog.RefreshSelection();
+                    if ((card.BorderBrush as Avalonia.Media.ISolidColorBrush)?.Color != Avalonia.Media.Colors.MediumAquamarine)
+                        throw new Exception("Armed output highlight changed.");
+                    dialog._armed = null; dialog.RefreshSelection(); Selection();
+                    void Move(int i)
+                    {
+                        // Same card position updates and production DrawEdges call as the header PointerMoved.
+                        Canvas.SetLeft(card, x + (i % 5 + 1) * 7);
+                        Canvas.SetTop(card, y + (i % 4 + 1) * 5);
+                        dialog.DrawEdges();
+                    }
+                    (double Ms, long Alloc) Measure()
+                    {
+                        long bytes = GC.GetAllocatedBytesForCurrentThread(), t = System.Diagnostics.Stopwatch.GetTimestamp();
+                        for (int i = 0; i < repeats; i++) Move(i);
+                        return ((System.Diagnostics.Stopwatch.GetTimestamp() - t) * 1000.0 / System.Diagnostics.Stopwatch.Frequency / repeats,
+                            (GC.GetAllocatedBytesForCurrentThread() - bytes) / repeats);
+                    }
+                    for (int i = 0; i < 2; i++) { _ = Measure(); Avalonia.Threading.Dispatcher.UIThread.RunJobs(); }
+                    var result = new (double Ms, long Alloc)[trials];
+                    for (int i = 0; i < trials; i++) { result[i] = Measure(); Avalonia.Threading.Dispatcher.UIThread.RunJobs(); }
+                    Edges(); Pixels(); Selection();
+                    if (!ReferenceEquals(dialog._draft.Document, initial) || dialog._draft.CanUndo || dialog._draft.CanRedo)
+                        throw new Exception("Pointer preview changed source/history.");
+                    // Actual resize geometry uses the same edge update path, and must restore exactly.
+                    card.Width = initialWidth + 32; dialog.DrawEdges(); Edges();
+                    card.Width = initialWidth; Canvas.SetLeft(card, x); Canvas.SetTop(card, y); dialog.DrawEdges(); Edges();
+                    // An explicit topology change without a full refresh must not retain stale edges.
+                    dialog._draft.Disconnect(branch, "false"); dialog.DrawEdges(); Edges();
+                    dialog._draft.Undo(false); dialog.DrawEdges(); Edges();
+                    if (!ReferenceEquals(dialog._draft.Document, initial)) throw new Exception("Graph topology undo did not restore source.");
+                    // Same connection count, but a newly replaced connection is appended in document order.
+                    dialog._draft.Connect(branch, "false", end); dialog.DrawEdges(); Edges();
+                    dialog._draft.Undo(false); dialog.DrawEdges(); Edges();
+                    if (!ReferenceEquals(dialog._draft.Document, initial)) throw new Exception("Same-count topology undo did not restore source.");
+                    Selection(); Pixels();
+                    Console.WriteLine(FormattableString.Invariant($"{count} nodes/{initial.Connections.Length} edges, viewport {dialog.Bounds.Width:F0}x{dialog.Bounds.Height:F0}, checksum {checksum:X16}; drag redraw {result.Select(v => v.Ms).Order().ElementAt(trials/2):F3} ms / {result.Select(v => v.Alloc).Order().ElementAt(trials/2)} B"));
+                }
+                finally { dialog.Close(); }
+            }
+            Console.WriteLine("Actual graph edge endpoints/colors/order, drag/resize/topology/undo state and Skia pixels PASS");
+        }
+        finally { root.Delete(true); }
     }
 }

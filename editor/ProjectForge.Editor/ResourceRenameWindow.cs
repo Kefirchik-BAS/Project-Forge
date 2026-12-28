@@ -1,0 +1,120 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+
+namespace ProjectForge.Editor;
+
+/// <summary>Explicit inspect/confirm for one unreferenced direct asset; no filesystem writes on open, typing or cancellation.</summary>
+internal sealed class ResourceRenameWindow : Window
+{
+    private readonly ProjectResourceEntry _entry;
+    private readonly Func<string, Task<ResourceRenamePreview>> _inspect;
+    private readonly Func<string, ResourceRenamePreview, Task<bool>> _apply;
+    private readonly TextBox _name = new() { Name = "ResourceRenameName", MaxLength = 100 };
+    private readonly SelectableTextBlock _report = new() { Name = "ResourceRenameReport", TextWrapping = TextWrapping.Wrap };
+    private readonly Button _check = new() { Name = "ResourceRenameInspect" };
+    private readonly Button _confirm = new() { Name = "ResourceRenameApply", IsEnabled = false };
+    private readonly Button _cancel = new() { Name = "ResourceRenameCancel", IsCancel = true };
+    private ResourceRenamePreview? _preview;
+    private string? _inspected;
+    private bool _busy, _closed;
+    private static string T(string key) => EditorLocalization.Get(key);
+
+    internal ResourceRenameWindow(ProjectResourceEntry entry, Func<string, Task<ResourceRenamePreview>> inspect,
+        Func<string, ResourceRenamePreview, Task<bool>> apply)
+    {
+        _entry = entry; _inspect = inspect; _apply = apply;
+        Title = T("RenameTitle"); Width = 620; Height = 510; MinWidth = 470; MinHeight = 350;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        var body = new Grid { Margin = new Thickness(16), RowDefinitions = new("Auto,Auto,*,Auto"), RowSpacing = 10 };
+        var intro = new StackPanel { Spacing = 6 };
+        intro.Children.Add(new SelectableTextBlock { Text = entry.RelativePath, TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.SemiBold });
+        intro.Children.Add(new TextBlock { Text = T("RenameHelp"), TextWrapping = TextWrapping.Wrap });
+        intro.Children.Add(new TextBlock { Text = T("RenameName"), TextWrapping = TextWrapping.Wrap });
+        var row = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 5 };
+        _name.Text = Path.GetFileNameWithoutExtension(entry.RelativePath);
+        Avalonia.Automation.AutomationProperties.SetName(_name, T("RenameName"));
+        row.Children.Add(_name);
+        var extension = new TextBlock { Text = Path.GetExtension(entry.RelativePath), VerticalAlignment = VerticalAlignment.Center };
+        Grid.SetColumn(extension, 1); row.Children.Add(extension); intro.Children.Add(row);
+        body.Children.Add(intro);
+        _check.Content = T("RenameInspect"); Grid.SetRow(_check, 1); body.Children.Add(_check);
+        var scroll = new ScrollViewer { Content = _report };
+        Grid.SetRow(scroll, 2); body.Children.Add(scroll);
+        _confirm.Content = T("RenameApply"); _cancel.Content = T("Cancel");
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
+            Spacing = 8, Children = { _confirm, _cancel } };
+        Grid.SetRow(buttons, 3); body.Children.Add(buttons); Content = body;
+        _name.TextChanged += (_, _) => { if (_inspected != _name.Text) Invalidate(); };
+        _check.Click += async (_, _) => await InspectAsync();
+        _confirm.Click += async (_, _) => await ApplyAsync();
+        _cancel.Click += (_, _) => Close();
+        Closing += (_, args) => { if (_busy) args.Cancel = true; };
+        Closed += (_, _) => _closed = true;
+        Opened += (_, _) => { _name.Focus(); _name.SelectAll(); };
+        Invalidate();
+    }
+
+    /// <summary>A late same-text notification cannot discard a completed scan; changed text cannot reuse it.</summary>
+    private void Invalidate()
+    {
+        _preview = null; _inspected = null;
+        _confirm.IsEnabled = false;
+        _check.IsEnabled = !_busy && ProjectService.RenameDestination(_entry, _name.Text ?? "") is not null;
+        _report.Text = T(_check.IsEnabled ? "RenameInspectFirst" : "RenameInvalidName");
+    }
+
+    /// <summary>Disable input while reading; update only the preview corresponding to this exact typed name.</summary>
+    private async Task InspectAsync()
+    {
+        string stem = _name.Text ?? "";
+        if (_busy || ProjectService.RenameDestination(_entry, stem) is null) return;
+        _busy = true; _name.IsEnabled = _check.IsEnabled = _confirm.IsEnabled = _cancel.IsEnabled = false;
+        _report.Text = T("ResourceLoading");
+        _inspected = stem; _preview = null;
+        try
+        {
+            var preview = await _inspect(stem);
+            if (_closed || _name.Text != stem) return;
+            _preview = preview;
+            var details = new List<string> { preview.Source + " → " + preview.Destination };
+            if (preview.CanRename) details.Add(T("RenameNoReferences"));
+            else
+            {
+                if (preview.References.Length > 0) details.Add(T("RenameReferences"));
+                details.AddRange(preview.References);
+                details.AddRange(preview.Blockers);
+            }
+            _report.Text = string.Join("\n", details);
+        }
+        catch (Exception) { _report.Text = T("RenameUnknownScope"); }
+        finally
+        {
+            _busy = false;
+            if (!_closed)
+            {
+                _name.IsEnabled = _cancel.IsEnabled = true;
+                if (_name.Text != stem) Invalidate();
+                else { _check.IsEnabled = true; _confirm.IsEnabled = _preview?.CanRename == true; }
+            }
+        }
+    }
+
+    /// <summary>Do not allow Enter or a stale click to commit a different name from the preview.</summary>
+    private async Task ApplyAsync()
+    {
+        string stem = _name.Text ?? "";
+        if (_busy || _inspected != stem || _preview is not { CanRename: true } preview) return;
+        _busy = true; _name.IsEnabled = _check.IsEnabled = _confirm.IsEnabled = _cancel.IsEnabled = false;
+        _report.Text = T("ResourceLoading");
+        bool applied = false;
+        try { applied = await _apply(stem, preview); }
+        catch (Exception) { }
+        finally { _busy = false; }
+        if (applied) { Close(preview.Destination); return; }
+        _preview = null; _inspected = stem;
+        _name.IsEnabled = _check.IsEnabled = _cancel.IsEnabled = true;
+        _report.Text = T("RenameChanged");
+    }
+}

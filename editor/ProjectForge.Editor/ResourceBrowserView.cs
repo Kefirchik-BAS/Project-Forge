@@ -48,6 +48,7 @@ internal sealed class ResourceBrowserView : UserControl
     private readonly Button _star = new() { Name = "ResourceStar" };
     private readonly Button _place = new() { Name = "ResourcePlace", IsVisible = false };
     private readonly Button _uses = new() { Name = "ResourceUses", IsVisible = false };
+    private readonly Button _rename = new() { Name = "ResourceRename", IsVisible = false };
     private readonly bool _compact;
     private string? _requestedPath;
     internal Action<ProjectResourceEntry>? ActivateEntry { get; set; }
@@ -55,6 +56,7 @@ internal sealed class ResourceBrowserView : UserControl
     internal Action? DockView { get; set; }
     internal Action<ProjectResourceEntry>? PlaceSprite { get; set; }
     internal Action<ProjectResourceEntry>? SelectUses { get; set; }
+    internal Func<ProjectResourceEntry, Task>? RenameResource { get; set; }
     internal Image Preview => _image;
     internal ProjectResourceEntry? Selected => _closed || _busy ? null : _list.SelectedItem as ProjectResourceEntry;
     internal ResourceViewState State => new((_category.SelectedItem as Category)?.Kind,
@@ -107,7 +109,9 @@ internal sealed class ResourceBrowserView : UserControl
             return row;
         });
         body.Children.Add(_list);
-        _open.Padding = _star.Padding = _place.Padding = _uses.Padding = new Thickness(7, 3);
+        _open.Padding = _star.Padding = _place.Padding = _uses.Padding = _rename.Padding = new Thickness(7, 3);
+        _rename.Content = T("RenameTitle");
+        Describe(_rename, T("RenameHelp"));
         _place.Content = T("DockPlace");
         _uses.Content = T("DockUses");
         Describe(_place, T("DockPlaceHelp"));
@@ -128,7 +132,7 @@ internal sealed class ResourceBrowserView : UserControl
         var side = new Grid { RowDefinitions = new("*,Auto"), RowSpacing = 3 };
         side.Children.Add(detailScroll);
         var actions = new WrapPanel { Orientation = Orientation.Horizontal };
-        foreach (var button in new[] { _star, _open, _place, _uses })
+        foreach (var button in new[] { _star, _open, _place, _uses, _rename })
         {
             button.Margin = new Thickness(0, 1, 4, 1);
             actions.Children.Add(button);
@@ -162,6 +166,7 @@ internal sealed class ResourceBrowserView : UserControl
         _list.SelectionChanged += (_, _) => { if (!_filtering) ShowSelection(); };
         _refresh.Click += async (_, _) => await RefreshAsync();
         _open.Click += (_, _) => Accept();
+        _rename.Click += async (_, _) => { if (_rename.IsEnabled && Selected is { Kind: ProjectResourceKind.Sprite or ProjectResourceKind.Audio } entry && RenameResource is { } rename) await rename(entry); };
         _list.DoubleTapped += (_, e) =>
         {
             if (e.Source is Control control && control.GetSelfAndVisualAncestors().OfType<ListBoxItem>().Any()) Accept();
@@ -253,7 +258,7 @@ internal sealed class ResourceBrowserView : UserControl
     internal async Task RefreshAsync()
     {
         if (_busy || _closed) return;
-        _busy = true; _refresh.IsEnabled = _open.IsEnabled = _star.IsEnabled = _place.IsEnabled = _uses.IsEnabled = false;
+        _busy = true; _refresh.IsEnabled = _open.IsEnabled = _star.IsEnabled = _place.IsEnabled = _uses.IsEnabled = _rename.IsEnabled = false;
         _count.Text = EditorLocalization.Get("ResourceLoading");
         try { _snapshot = await _load(); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
@@ -323,6 +328,8 @@ internal sealed class ResourceBrowserView : UserControl
         _uses.IsEnabled = _uses.IsVisible;
         _place.IsVisible = _compact && entry?.Kind == ProjectResourceKind.Sprite;
         _place.IsEnabled = false;
+        _rename.IsVisible = RenameResource is not null && entry?.Kind is ProjectResourceKind.Sprite or ProjectResourceKind.Audio;
+        _rename.IsEnabled = _rename.IsVisible && entry is not null && _canOpen(entry);
         if (entry is null) { _details.Text = EditorLocalization.Get("ResourceSelect"); return; }
         _details.Text = (_compact ? "" : Label(entry.Kind) + "\n") + entry.Name + "\n" + entry.RelativePath;
         if (entry.Bytes is long bytes) _details.Text += "\n" + EditorLocalization.Format("ResourceBytes", bytes);

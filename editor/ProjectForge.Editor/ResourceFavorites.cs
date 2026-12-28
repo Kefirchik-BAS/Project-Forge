@@ -51,6 +51,14 @@ internal sealed class ResourceFavorites
             !entry.RelativePath.Any(char.IsControl) && _keys.Add(entry.RelativePath);
     }
 
+    /// <summary>Move only an existing local bookmark after an actual resource rename; never write project data.</summary>
+    internal bool Rename(string source, string destination)
+    {
+        if (!_keys.Remove(source)) return true;
+        _keys.Add(destination); // No increase in count; both paths came from the validated catalog.
+        return TrySave();
+    }
+
     /// <summary>Rewrite through a private temporary file, retaining the session state on a storage failure.</summary>
     internal bool TrySave()
     {

@@ -214,7 +214,8 @@ internal sealed partial class GraphEditorWindow : Window
             if (recipe is not { } settings) return;
             TryEdit(() =>
             {
-                _selected = settings.Mission is { } mission ? _draft.InsertMissionHudRecipe(_scene, mission) :
+                _selected = settings.ContactSound is { } sound ? _draft.InsertContactSoundRecipe(_scene,_project.Materials,sound) :
+                    settings.Mission is { } mission ? _draft.InsertMissionHudRecipe(_scene, mission) :
                     settings.Consumable is { } consumable ? _draft.InsertConsumableRecipe(_scene, consumable) :
                     _draft.InsertRecipe(settings.Index, settings.Message, settings.Variable, settings.Threshold);
                 _armed = null; Refresh(); if (_selected is Guid id) FocusNode(id);
@@ -1130,23 +1131,51 @@ internal sealed partial class GraphEditorWindow : Window
 
 
 
+    /// <summary>Resolve the current canvas endpoints using the same port layout for both new and retained edge visuals.</summary>
+    private bool TryGetEdgePoints(GraphConnection edge, out Point a, out Point b)
+    {
+        a = b = default;
+        if (!_cards.TryGetValue(edge.FromNodeId, out var from) || !_cards.TryGetValue(edge.ToNodeId, out var to) ||
+            _draft.Find(edge.FromNodeId) is null || _draft.Find(edge.ToNodeId) is null) return false;
+        var sa = PortAnchor(edge.FromNodeId, edge.FromPortId, from);
+        var ta = PortAnchor(edge.ToNodeId, edge.ToPortId, to);
+        a = new Point(Canvas.GetLeft(from) + sa.X, Canvas.GetTop(from) + sa.Y);
+        b = new Point(Canvas.GetLeft(to) + ta.X, Canvas.GetTop(to) + ta.Y);
+        return true;
+    }
+
+    /// <summary>Retain lines during position/size preview only while exact connections and their reverse insertion order still match.</summary>
+    private bool TryUpdateEdgeGeometry()
+    {
+        if (_lines.Count == 0 || _canvas.Children.Count < _lines.Count) return false;
+        int index = 0;
+        foreach (var edge in _draft.Document.Connections)
+        {
+            if (!TryGetEdgePoints(edge, out var a, out var b)) continue;
+            if (index >= _lines.Count) return false;
+            var line = _lines[index];
+            if (!ReferenceEquals(line.Tag, edge) || !ReferenceEquals(line.Parent, _canvas) ||
+                !ReferenceEquals(_canvas.Children[_lines.Count - 1 - index], line)) return false;
+            line.StartPoint = a; line.EndPoint = b;
+            index++;
+        }
+        // An appended/removed/reordered connection (even with the same count) or stale card layout
+        // takes the original full redraw path. No new cache or reference to old graph revisions.
+        return index == _lines.Count;
+    }
+
     /// <summary>Redraws flow arrows behind cards and uses different colors for branch outputs.</summary>
     private void DrawEdges()
     {
+        if (TryUpdateEdgeGeometry()) return;
         foreach (var line in _lines) _canvas.Children.Remove(line);
         _lines.Clear();
         foreach (var edge in _draft.Document.Connections)
         {
-            if (!_cards.TryGetValue(edge.FromNodeId, out var from) || !_cards.TryGetValue(edge.ToNodeId, out var to)) continue;
-            var source = _draft.Find(edge.FromNodeId);
-            var target = _draft.Find(edge.ToNodeId);
-            if (source is null || target is null) continue;
-            var sa = PortAnchor(source.Id, edge.FromPortId, from);
-            var ta = PortAnchor(target.Id, edge.ToPortId, to);
-            var a = new Point(Canvas.GetLeft(from) + sa.X, Canvas.GetTop(from) + sa.Y);
-            var b = new Point(Canvas.GetLeft(to) + ta.X, Canvas.GetTop(to) + ta.Y);
+            if (!TryGetEdgePoints(edge, out var a, out var b)) continue;
             var line = new Line { StartPoint = a, EndPoint = b, StrokeThickness = 2.5,
-                Stroke = edge.FromPortId == "false" ? Brushes.Salmon : Brushes.MediumAquamarine, IsHitTestVisible = false };
+                Stroke = edge.FromPortId == "false" ? Brushes.Salmon : Brushes.MediumAquamarine, IsHitTestVisible = false,
+                Tag = edge };
             _canvas.Children.Insert(0, line); _lines.Add(line);
         }
     }
