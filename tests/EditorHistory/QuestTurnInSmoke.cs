@@ -11,6 +11,136 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Play the generated expedition, including partial briefing and completed lab checkpoint reopen in exported Data.</summary>
+    private async Task VerifyExpeditionPassTemplateAsync(DirectoryInfo root)
+    {
+        const string briefing="Expedition.Briefing",samples="Expedition.Samples";
+        string L(string resource)=>EditorLocalization.Get(resource);
+        string[] lines=[L("ExpeditionLine1"),L("ExpeditionLine2"),L("ExpeditionLine3")];
+        string template=Path.GetFullPath("samples/2D-Demo");
+        var originals=Directory.EnumerateFiles(template,"*",SearchOption.AllDirectories).ToDictionary(path=>path,File.ReadAllBytes);
+        var project=await _projectService.CreateFromTemplateAsync(root.FullName,"Expedition pass",template,expeditionPass:true);
+        var camp=await _projectService.LoadMainSceneAsync(project);var catalog=await _projectService.LoadSceneCatalogAsync(project);
+        var lab=catalog.Single(s=>s.SceneId!=camp.SceneId);
+        var campHud=SceneHud.Read(camp);var labHud=SceneHud.Read(lab);
+        var campGoal=campHud.Texts.Single(t=>t.Text==L("ExpeditionInitial")).Id;
+        var labGoal=labHud.Texts.Single(t=>t.Text==L("ExpeditionLabInitial")).Id;
+        var button=campHud.Buttons.Single();
+        var guide=camp.Entities.Single(e=>e.Name==L("ExpeditionGuide"));
+        var campSave=camp.Entities.Single(e=>e.Name==L("ExpeditionCheckpoint"));
+        var labSave=lab.Entities.Single(e=>e.Name==L("ExpeditionCheckpoint"));
+        var items=lab.Entities.Where(e=>e.Name==L("ExpeditionSample")).ToArray();
+        var conversation=new StagedConversationSettings(briefing,lines,L("ExpeditionRevisit"),"E",button.Id);
+        var portal=new ObjectiveGateSettings(briefing,3,L("ExpeditionBlocked"),ObjectiveGateAction.ChangeScene,lab.SceneId);
+        if(catalog.Length!=2||guide.Id==ScenePlayer.Read(camp).Id||ForgeSceneSprite2D.ReadAssetPath(guide) is null||items.Length!=2||
+            !SceneCheckpointAutosave.Read(camp)||!SceneCheckpointAutosave.Read(lab)||
+            !ProjectTemplateCatalog.Describe("TemplateExpeditionPassOption",L("TemplateExpeditionPass"),true).Matches("expedition"))
+            throw new Exception("Expedition missing guide, samples, saves or catalog metadata");
+        var authored=Directory.EnumerateFiles(Path.GetDirectoryName(project.ProjectFilePath)!,"*",SearchOption.AllDirectories).ToDictionary(path=>path,File.ReadAllBytes);
+        await ShowProjectAsync(project);
+        try
+        {
+            OnRunClick(this,new RoutedEventArgs());OnPauseRuntimeClick(this,new RoutedEventArgs());
+            EngineRuntimeService World()=>_runtimeService??throw new Exception("Expedition F5 world missing");
+            async Task Focus(){if(_runtimePreview is {} view){view.Width=740;view.Height=540;view.UpdateLayout();}await Task.Delay(60);World().SetPreviewFocus(true);}
+            void Step(int ticks){for(int i=0;i<ticks;i++)OnStepRuntimeClick(this,new RoutedEventArgs());}
+            void Walk(Func<bool> done,string error,int direction=3)
+            {
+                var old=World();old.SetMovementKey(direction,true);
+                for(int i=0;i<280&&!done()&&!World().GameEnded;i++)Step(1);
+                if(ReferenceEquals(old,_runtimeService))old.SetMovementKey(direction,false);
+                if(!done())throw new Exception(error);
+            }
+            void Press(){World().SetGraphKey("E",true);Step(1);World().SetGraphKey("E",false);Step(16);}
+            string Goal(Guid id)=>World().Hud.Texts.Single(t=>t.Id==id).Text;
+            void Expect(int read,int count){if(World().SessionState.Read(briefing)!=read||World().SessionState.Read(samples)!=count)throw new Exception("Expedition F5 state mismatch");}
+            await Focus();Expect(0,0);if(Goal(campGoal)!=L("ExpeditionInitial"))throw new Exception("Expedition F5 initial objective");
+            Walk(()=>World().LogicStatus==conversation.NearPrompt,"Expedition F5 guide unreachable");Press();Expect(1,0);
+            if(World().LogicStatus!=lines[0]||Goal(campGoal)!=L("ExpeditionProgress"))throw new Exception("Expedition F5 first line/goal");
+            Walk(()=>World().LogicStatus==portal.FailurePrefix+"1","Expedition F5 incomplete portal did not refuse");
+            if(_runtimeScene?.SceneId!=camp.SceneId||World().GameEnded)throw new Exception("Expedition F5 incomplete portal transitioned");
+            var midway=World().CaptureCheckpoint()??throw new Exception("Expedition F5 partial checkpoint");
+            if(midway.Zone!=campSave.Id||midway.SharedState?.Read(briefing)!=1)throw new Exception("Expedition F5 partial briefing save");
+            Walk(()=>World().LogicStatus==conversation.NearPrompt,"Expedition F5 guide return",1);
+            Press();Expect(2,0);if(World().LogicStatus!=lines[1])throw new Exception("Expedition F5 second line");
+            World().QueueHudClick(button.Id);Step(16);Expect(3,0);
+            if(World().LogicStatus!=lines[2]||Goal(campGoal)!=L("ExpeditionReady"))throw new Exception("Expedition F5 pass readiness");
+            Press();Expect(3,0);if(World().LogicStatus!=conversation.RevisitText||midway.SharedState.Read(briefing)!=1)throw new Exception("Expedition F5 revisit changed progress");
+            Walk(()=>_runtimeScene?.SceneId==lab.SceneId,"Expedition F5 completed portal unreachable");await Focus();Expect(3,0);
+            if(Goal(labGoal)!=L("ExpeditionLabInitial"))throw new Exception("Expedition F5 lab initial goal");
+            Walk(()=>World().SessionState.Read(samples)==1,"Expedition F5 first sample unreachable");Step(15);Expect(3,1);
+            if(Goal(labGoal)!=L("ExpeditionLabProgress"))throw new Exception("Expedition F5 intermediate sample goal");
+            Walk(()=>World().SessionState.Read(samples)==2,"Expedition F5 second sample unreachable");Step(15);Expect(3,2);
+            if(Goal(labGoal)!=L("ExpeditionLabReady"))throw new Exception("Expedition F5 final samples goal");
+            Walk(()=>World().GameWon,"Expedition F5 finish unreachable");
+            var saved=World().CaptureCheckpoint()??throw new Exception("Expedition F5 lab checkpoint");
+            if(World().GameLost||Goal(labGoal)!=L("ExpeditionVictory")||saved.Zone!=labSave.Id||
+                saved.SharedState?.Read(briefing)!=3||saved.SharedState.Read(samples)!=2)
+                throw new Exception("Expedition F5 victory/captured state");
+        }
+        finally{StopRuntime();}
+        string runtime=Path.Combine(root.FullName,"ExpeditionRuntime"),parent=Path.Combine(root.FullName,"ExpeditionExport"),saves=Path.Combine(root.FullName,"ExpeditionSaves");
+        Directory.CreateDirectory(Path.Combine(runtime,"Engine"));Directory.CreateDirectory(Path.Combine(runtime,"Editor"));Directory.CreateDirectory(parent);
+        File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");WriteRuntimeFixtureManifest(runtime);
+        string exe=await ProjectService.ExportGameAsync(runtime,parent,project,camp),data=Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj");
+        var exported=await _projectService.OpenAsync(data);var auto=CheckpointSaveStore.Autosave(saves,exported.ProjectId);
+        var game=RuntimePreviewWindow.OpenGame(data,saves);
+        bool Displays(string t)=>game.GetVisualDescendants().OfType<TextBlock>().Any(label=>label.IsEffectivelyVisible&&label.Text==t);
+        bool State(int read,int count)=>Displays(L("ExpeditionDialogueCount")+read)&&Displays(L("ExpeditionSamplesCount")+count);
+        async Task Until(Func<bool> ok,string error){for(int i=0;i<220&&!ok();i++)await Task.Delay(40);if(!ok())throw new Exception(error);}
+        void Move(PhysicalKey key,bool down)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=down?KeyDownEvent:KeyUpEvent,PhysicalKey=key});
+        void Click()=>game.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid id&&id==button.Id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        void SmallWindow(){game.Width=640;game.Height=420;game.Show();}
+        async Task Talk(int read,string message)
+        {Click();await Until(()=>State(read,0)&&Displays(message),"Expedition standalone line "+read);}
+        async Task Approach(PhysicalKey direction)
+        {Move(direction,true);await Until(()=>Displays(conversation.NearPrompt),"Expedition standalone guide unreachable");Move(direction,false);}
+        async Task Load(Guid sceneId,int read,int count,string goal)
+        {
+            SmallWindow();await Until(()=>State(0,0)&&Displays(L("ExpeditionCamp")),"Expedition standalone fresh reopen");
+            game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.Escape});game.UpdateLayout();
+            var slots=game.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="GameSaveSlotChoice");
+            slots.SelectedIndex=CheckpointSaveStore.SlotCount;
+            var load=game.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L("GameLoadCheckpoint"));
+            await Until(()=>load.IsEffectivelyVisible&&load.IsEnabled,"Expedition autosave load unavailable");
+            if(auto.Load().SceneId!=sceneId)throw new Exception("Expedition wrong autosave scene");
+            load.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Until(()=>State(read,count)&&Displays(goal),"Expedition restored progress/goal");
+        }
+        try
+        {
+            SmallWindow();await Until(()=>State(0,0)&&Displays(L("ExpeditionInitial"))&&Displays(L("ExpeditionCampLegend")),"Expedition standalone initial HUD");
+            await Approach(PhysicalKey.D);await Talk(1,lines[0]);
+            await Until(()=>Displays(L("ExpeditionProgress")),"Expedition standalone partial objective");
+            game.UpdateLayout();await Task.Delay(80);CaptureTestWindow(game,"expedition-guide-small");
+            Move(PhysicalKey.D,true);await Until(()=>auto.Exists()&&auto.Load().SceneId==camp.SceneId&&auto.Load().ZoneId==campSave.Id,"Expedition standalone partial autosave");Move(PhysicalKey.D,false);
+            if(auto.Load().Session.Single(v=>v.Key==briefing).Value!=1)throw new Exception("Expedition standalone saved wrong partial conversation");
+        }
+        finally{game.Close();}
+        game=RuntimePreviewWindow.OpenGame(data,saves);
+        try
+        {
+            await Load(camp.SceneId,1,0,L("ExpeditionProgress"));await Approach(PhysicalKey.A);await Talk(2,lines[1]);await Talk(3,lines[2]);
+            await Until(()=>Displays(L("ExpeditionReady")),"Expedition standalone pass objective");await Talk(3,conversation.RevisitText);
+            Move(PhysicalKey.D,true);await Until(()=>Displays(L("ExpeditionLab"))&&Displays(L("ExpeditionLabInitial"))&&Displays(L("ExpeditionLabControls"))&&State(3,0),"Expedition standalone portal transition");Move(PhysicalKey.D,false);
+            Move(PhysicalKey.D,true);await Until(()=>State(3,2)&&Displays(L("ExpeditionLabReady"))&&auto.Exists()&&auto.Load().SceneId==lab.SceneId,"Expedition standalone samples/checkpoint");Move(PhysicalKey.D,false);
+            var saved=auto.Load();if(saved.ZoneId!=labSave.Id||saved.Session.Single(v=>v.Key==briefing).Value!=3||saved.Session.Single(v=>v.Key==samples).Value!=2)
+                throw new Exception("Expedition standalone lab autosave state");
+            game.UpdateLayout();await Task.Delay(80);CaptureTestWindow(game,"expedition-lab-small");
+        }
+        finally{game.Close();}
+        game=RuntimePreviewWindow.OpenGame(data,saves);
+        try
+        {
+            await Load(lab.SceneId,3,2,L("ExpeditionLabReady"));
+            if(!Displays(L("ExpeditionLab"))||game.GetVisualDescendants().OfType<Border>().Any(b=>b.Tag is Guid id&&items.Any(e=>e.Id==id)&&b.IsEffectivelyVisible&&b.Child is Image{Source:not null}))
+                throw new Exception("Expedition standalone restored collected samples or wrong scene");
+            Move(PhysicalKey.D,true);await Until(()=>Displays(L("ScriptObjectiveReached"))&&Displays(L("ExpeditionVictory"))&&State(3,2),"Expedition standalone restored victory");Move(PhysicalKey.D,false);
+        }
+        finally{game.Close();}
+        if(originals.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key)))||authored.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key))))
+            throw new Exception("Expedition source/template changed during play/export");
+    }
+
     /// <summary>Author a four-line conversation and prove fresh inputs, saved progress and post-completion revisit.</summary>
     private async Task VerifyStagedConversationRecipeAsync(DirectoryInfo root)
     {

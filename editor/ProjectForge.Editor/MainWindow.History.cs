@@ -31,7 +31,7 @@ public partial class MainWindow
         CancelSpritePlacement();
         _dragEntityId = null;
         _beforeDrag = null;
-        _groupSelection = [];
+        ReplaceGroupSelection([]);
         _dragSelection = [];
         _hiddenObjects.Clear();
         _fixedObjects.Clear();
