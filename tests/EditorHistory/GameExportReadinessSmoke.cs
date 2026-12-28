@@ -25,7 +25,8 @@ public partial class MainWindow
         File.WriteAllText(Path.Combine(runtime, "Engine", "forge_abi.dll"), "ABI fixture");
         string manifest = Path.Combine(runtime, "Engine", "runtime-files.txt");
         string runtimeFile = Path.Combine(runtime, "Editor", "nested", "notice.txt");
-        File.WriteAllLines(manifest, ["nested/notice.txt"]);
+        // Official Windows manifests can use backslashes. Canonical output must still be a nested file.
+        WriteRuntimeFixtureManifest(runtime, "nested\\notice.txt");
         File.WriteAllText(runtimeFile, "notice fixture");
         string output = Directory.CreateDirectory(Path.Combine(root.FullName, "ExportReadinessOutput")).FullName;
         var project = await _projectService.CreateAsync(root.FullName, "Export Readiness");
@@ -147,16 +148,89 @@ public partial class MainWindow
         File.WriteAllText(runtimeFile, "notice fixture");
         File.WriteAllBytes(Path.Combine(directory, asset), image);
         File.WriteAllBytes(Path.Combine(directory, otherAsset), jpeg);
-        // Package path traversal and duplicate targets cannot pass the shared runtime manifest checks.
-        File.WriteAllLines(manifest, ["../Project Forge.exe"]);
+        // Package path traversal and duplicate targets cannot pass the shared runtime manifest checks,
+        // even if all mandatory managed files are present.
+        File.WriteAllLines(manifest, StandaloneRuntimeManifest.RequiredCoreFiles.Append("../Project Forge.exe"));
         var unsafeRuntime = await Scan(active);
-        if (unsafeRuntime.CanExport || !unsafeRuntime.Issues.Any(i => i.Code == "EXPORT_RUNTIME_FILE"))
+        if (unsafeRuntime.CanExport || !unsafeRuntime.Issues.Any(i => i.Code == "EXPORT_RUNTIME_MANIFEST"))
             throw new Exception("Unsafe runtime package path passed preflight.");
-        File.WriteAllLines(manifest, ["nested/notice.txt", "NESTED/notice.txt"]);
+        File.WriteAllLines(manifest, StandaloneRuntimeManifest.RequiredCoreFiles.Concat(["nested/notice.txt", "NESTED/notice.txt"]));
         var duplicate = await Scan(active);
         if (duplicate.CanExport || !duplicate.Issues.Any(i => i.Code == "EXPORT_RUNTIME_MANIFEST"))
             throw new Exception("Duplicate runtime output passed preflight.");
-        File.WriteAllLines(manifest, ["nested/notice.txt"]);
+        WriteRuntimeFixtureManifest(runtime, "nested/notice.txt");
+
+        // The old Ready report accepted an empty or truncated list even though the source apphost
+        // existed; the copied Game.exe then targeted a nonexistent Editor/ProjectForge.Editor.exe.
+        async Task RejectManifest(byte[] bytes)
+        {
+            File.WriteAllBytes(manifest, bytes);
+            var incomplete = await Scan(active);
+            if (incomplete.CanExport || incomplete.HasProjectIssues ||
+                !incomplete.Issues.Any(issue => issue.Code == "EXPORT_RUNTIME_MANIFEST"))
+                throw new Exception("Incomplete or corrupt standalone runtime list passed readiness.");
+            bool invalidRejected = false;
+            try { _ = await ProjectService.ExportGameAsync(runtime, output, project, active); }
+            catch (InvalidDataException) { invalidRejected = true; }
+            if (!invalidRejected || !File.ReadAllBytes(manifest).SequenceEqual(bytes) ||
+                !File.Exists(Path.Combine(runtime, "Editor", "ProjectForge.Editor.exe")) ||
+                Directory.EnumerateFileSystemEntries(output).Any())
+                throw new Exception("Invalid runtime list published a game or changed source.");
+            Unchanged();
+        }
+        await RejectManifest([]);
+        await RejectManifest("nested/notice.txt\n"u8.ToArray());
+        await RejectManifest([0xff, 0x00]); // not valid UTF-8
+        File.WriteAllLines(manifest, StandaloneRuntimeManifest.RequiredCoreFiles.Where(file => file != "ProjectForge.Editor.exe")
+            .Append("nested/notice.txt"));
+        await RejectManifest(File.ReadAllBytes(manifest));
+        var incompleteWindow = new GameExportReadinessWindow(token =>
+            ProjectService.InspectGameExportAsync(runtime, project, active, true, token), true);
+        var incompleteChoice = incompleteWindow.ShowDialog<GameExportReadinessDecision?>(this);
+        try
+        {
+            await Until(() => Find<TextBox>(incompleteWindow, "ExportReadinessReport").Text?.Contains("EXPORT_RUNTIME_MANIFEST", StringComparison.Ordinal) == true,
+                "Actual incomplete runtime modal did not show the blocker.");
+            var next = Find<Button>(incompleteWindow, "ExportReadinessContinue");
+            if (next.IsEnabled || Find<Button>(incompleteWindow, "ExportReadinessInspect").IsEnabled)
+                throw new Exception("Incomplete editor package permitted export or offered unrelated project inspection.");
+            Click(next);
+            if (!incompleteWindow.IsVisible) throw new Exception("Incomplete runtime export continued.");
+            CaptureTestWindow(incompleteWindow, "export-readiness-incomplete-runtime");
+            Click(Find<Button>(incompleteWindow, "ExportReadinessCancel"));
+            if (await incompleteChoice is not null) throw new Exception("Incomplete runtime cancellation returned an export decision.");
+        }
+        finally { if (incompleteWindow.IsVisible) incompleteWindow.Close(); await incompleteChoice; }
+        WriteRuntimeFixtureManifest(runtime, "nested/notice.txt");
+
+        // Audio stays optional for the base package, but not for an installed backend or official release.
+        string audioRuntime = Path.Combine(runtime, "Editor", "forge_audio.dll");
+        string officialMarker = Path.Combine(runtime, "forge-build.txt");
+        File.WriteAllText(officialMarker, "fixture");
+        await RejectManifest(File.ReadAllBytes(manifest));
+        File.Delete(officialMarker);
+        File.WriteAllText(audioRuntime, "audio fixture");
+        await RejectManifest(File.ReadAllBytes(manifest));
+        WriteRuntimeFixtureManifest(runtime, "nested/notice.txt", "forge_audio.dll");
+        if (!(await Scan(active)).CanExport) throw new Exception("Installed audio backend in manifest failed readiness.");
+        File.Delete(audioRuntime);
+        WriteRuntimeFixtureManifest(runtime, "nested/notice.txt");
+
+        // A declared core file must be nonempty and a changed file after a valid report must still
+        // fail actual packaging before any game directory is published.
+        string core = Path.Combine(runtime, "Editor", "coreclr.dll");
+        byte[] coreBytes = File.ReadAllBytes(core);
+        if (!(await Scan(active)).CanExport) throw new Exception("Valid standalone core list did not pass readiness.");
+        File.WriteAllBytes(core, []);
+        var emptyCore = await Scan(active);
+        if (emptyCore.CanExport || !emptyCore.Issues.Any(issue => issue.Code == "EXPORT_RUNTIME_FILE" && issue.Location == "Editor/coreclr.dll"))
+            throw new Exception("Empty declared core runtime file passed readiness.");
+        bool emptyCoreRejected = false;
+        try { _ = await ProjectService.ExportGameAsync(runtime, output, project, active); }
+        catch (InvalidDataException) { emptyCoreRejected = true; }
+        if (!emptyCoreRejected || new FileInfo(core).Length != 0 || Directory.EnumerateFileSystemEntries(output).Any())
+            throw new Exception("Empty core file was packaged or source changed.");
+        File.WriteAllBytes(core, coreBytes);
 
         var dynamicActive = active with { Entities = [SceneBox2D.Write(actor, new SceneBox2D(16, 16, Dynamic: true)), disabled] };
         var physics = await Scan(dynamicActive);
@@ -182,6 +256,7 @@ public partial class MainWindow
             throw new Exception("Invalid graph preflight failed or changed graph.");
         File.Delete(graph);
 
+        WriteRuntimeFixtureManifest(runtime, "nested\\notice.txt");
         ready = await Scan(active);
         var readyWindow = new GameExportReadinessWindow(_ => Task.FromResult(ready), true);
         var choiceTask = readyWindow.ShowDialog<GameExportReadinessDecision?>(this);
@@ -268,8 +343,11 @@ public partial class MainWindow
             !File.ReadAllBytes(Path.Combine(data, otherAsset)).SequenceEqual(jpeg) ||
             File.Exists(Path.Combine(data, unused)) || new FileInfo(Path.Combine(directory, unused)).Length != 0 ||
             File.Exists(Path.Combine(data, "Prefabs", Path.GetFileName(prefab))) ||
-            !File.Exists(Path.Combine(Path.GetDirectoryName(executable)!, "Editor", "nested", "notice.txt")))
-            throw new Exception("Ready export omitted live snapshot, disabled asset, runtime file or chosen startup.");
+            !File.ReadAllBytes(runtimeFile).SequenceEqual(File.ReadAllBytes(Path.Combine(Path.GetDirectoryName(executable)!, "Editor", "nested", "notice.txt"))) ||
+            StandaloneRuntimeManifest.RequiredCoreFiles.Any(file =>
+                !File.ReadAllBytes(Path.Combine(runtime, "Editor", file)).SequenceEqual(
+                    File.ReadAllBytes(Path.Combine(Path.GetDirectoryName(executable)!, "Editor", file)))))
+            throw new Exception("Ready export omitted live snapshot, disabled asset, required runtime file or chosen startup.");
         Unchanged();
     }
 }

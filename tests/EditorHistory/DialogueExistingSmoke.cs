@@ -162,7 +162,7 @@ public partial class MainWindow
         finally{StopRuntime();}
         string runtime=Path.Combine(root.FullName,"ExistingDialogueRuntime"),parent=Path.Combine(root.FullName,"ExistingDialogueExport");
         Directory.CreateDirectory(Path.Combine(runtime,"Engine"));Directory.CreateDirectory(Path.Combine(runtime,"Editor"));Directory.CreateDirectory(parent);
-        File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/runtime-files.txt"),"");
+        File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");WriteRuntimeFixtureManifest(runtime);
         string exe=await ProjectService.ExportGameAsync(runtime,parent,project,scene);
         var game=RuntimePreviewWindow.OpenGame(Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj"),Path.Combine(root.FullName,"ExistingDialogueSaves"));
         try

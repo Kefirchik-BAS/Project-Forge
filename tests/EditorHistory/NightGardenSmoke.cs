@@ -170,7 +170,7 @@ public partial class MainWindow
         Directory.CreateDirectory(output);
         File.WriteAllText(Path.Combine(fixture, "Project Forge.exe"), "fixture");
         File.WriteAllText(Path.Combine(fixture, "Engine", "forge_abi.dll"), "fixture");
-        File.WriteAllText(Path.Combine(fixture, "Engine", "runtime-files.txt"), "");
+        WriteRuntimeFixtureManifest(fixture);
         string exe = await ProjectService.ExportGameAsync(fixture, output, project, scene);
         var exported = await _projectService.OpenAsync(Path.Combine(Path.GetDirectoryName(exe)!, "Data", "Project.forgeproj"));
         var exportedScene = await _projectService.LoadMainSceneAsync(exported);

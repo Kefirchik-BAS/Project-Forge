@@ -24,8 +24,6 @@ internal sealed record GameExportReadiness(GameExportSceneChoice[] Scenes, int? 
 public sealed partial class ProjectService
 {
     private const int GameExportIssueLimit = 200;
-    private const int GameRuntimeEntryLimit = 4096;
-    private const long GameRuntimeManifestBytes = 2L * 1024 * 1024;
 
     /// <summary>Validate the same scene snapshot used by the exporter; no directory or file is created.</summary>
     internal static async Task<GameExportReadiness> InspectGameExportAsync(string root, ForgeProjectManifest project,
@@ -47,7 +45,7 @@ public sealed partial class ProjectService
             if (issues.Count < GameExportIssueLimit)
                 issues.Add(new(code, location, explanation, projectIssue, codeTarget));
         }
-        bool CheckFile(string trustedRoot, string path, string location, bool inProject)
+        bool CheckFile(string trustedRoot, string path, string location, bool inProject, bool requireNonempty = false)
         {
             cancellation.ThrowIfCancellationRequested();
             try
@@ -55,6 +53,8 @@ public sealed partial class ProjectService
                 var file = ResolveGameFile(trustedRoot, path);
                 // Open read-only, no full file copy. This verifies readability as well as existence and path safety.
                 using var input = File.OpenRead(file);
+                if (requireNonempty && input.Length <= 0)
+                    throw new InvalidDataException("Empty runtime file.");
                 return true;
             }
             catch (Exception error) when (IsInspectionInputError(error))
@@ -70,16 +70,16 @@ public sealed partial class ProjectService
             Issue("EXPORT_WINDOWS_PACKAGE", "Engine/", "ExportRequiresWindows", false);
         else
         {
-            CheckFile(root, "Project Forge.exe", "Project Forge.exe", false);
-            CheckFile(root, "Engine/forge_abi.dll", "Engine/forge_abi.dll", false);
+            CheckFile(root, "Project Forge.exe", "Project Forge.exe", false, requireNonempty: true);
+            CheckFile(root, "Engine/forge_abi.dll", "Engine/forge_abi.dll", false, requireNonempty: true);
             foreach (var marker in new[] { "box2d.txt", "jolt.txt" })
-                if (File.Exists(Path.Combine(root, marker))) CheckFile(root, marker, marker, false);
+                if (File.Exists(Path.Combine(root, marker))) CheckFile(root, marker, marker, false, requireNonempty: true);
             if (CheckFile(root, "Engine/runtime-files.txt", "Engine/runtime-files.txt", false))
             {
                 try
                 {
                     foreach (var entry in ReadGameRuntimeFiles(root))
-                        CheckFile(Path.Combine(root, "Editor"), entry, "Editor/" + entry, false);
+                        CheckFile(Path.Combine(root, "Editor"), entry, "Editor/" + entry, false, requireNonempty: true);
                 }
                 catch (Exception error) when (IsInspectionInputError(error))
                 { Issue("EXPORT_RUNTIME_MANIFEST", "Engine/runtime-files.txt", "ExportReadinessRuntimeManifest", false); }
@@ -230,27 +230,18 @@ public sealed partial class ProjectService
         return path;
     }
 
-    /// <summary>Read the bounded published runtime-file manifest once, rejecting duplicate output paths.</summary>
+    /// <summary>Read the common standalone baseline list. The optional audio backend is required
+    /// when installed, including the official audio/update release; base editor packages remain valid.</summary>
     private static string[] ReadGameRuntimeFiles(string root)
     {
         string path = ResolveGameFile(root, "Engine/runtime-files.txt");
         using var stream = File.OpenRead(path);
-        long length = stream.Length;
-        if (length > GameRuntimeManifestBytes) throw new InvalidDataException("Runtime manifest size limit exceeded.");
-        var bytes = new byte[checked((int)length)];
-        stream.ReadExactly(bytes);
-        if (stream.ReadByte() != -1) throw new InvalidDataException("Runtime manifest changed while being read.");
-        using var snapshot = new MemoryStream(bytes, writable: false);
-        using var text = new StreamReader(snapshot);
-        var entries = new List<string>();
-        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        while (text.ReadLine() is { } line)
-        {
-            if (entries.Count >= GameRuntimeEntryLimit || !names.Add(line.Replace('\\', '/')))
-                throw new InvalidDataException("Duplicate or oversized runtime manifest.");
-            entries.Add(line);
-        }
-        return entries.ToArray();
+        var entries = StandaloneRuntimeManifest.Read(stream);
+        if ((Path.Exists(Path.Combine(root, "Editor", "forge_audio.dll")) ||
+            File.Exists(Path.Combine(root, "forge-build.txt"))) &&
+            !entries.Contains("forge_audio.dll", StringComparer.OrdinalIgnoreCase))
+            throw new InvalidDataException("Runtime manifest omits the installed audio backend.");
+        return entries;
     }
 
     /// <summary>Use the actual enabled authoring state and installed solver features for both preflight and export.</summary>

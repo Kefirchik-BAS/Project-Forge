@@ -16,6 +16,21 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Inert files for tests that exercise export contents or in-process runtime only.
+    /// A real Windows launcher is never run from this fixture; published-package tests use the real package.</summary>
+    private static void WriteRuntimeFixtureManifest(string root, params string[] additionalEntries)
+    {
+        var editor = Directory.CreateDirectory(Path.Combine(root, "Editor"));
+        Directory.CreateDirectory(Path.Combine(root, "Engine"));
+        foreach (string file in StandaloneRuntimeManifest.RequiredCoreFiles)
+        {
+            string path = Path.Combine(editor.FullName, file);
+            if (!File.Exists(path)) File.WriteAllText(path, "nonempty standalone core fixture");
+        }
+        File.WriteAllLines(Path.Combine(root, "Engine", "runtime-files.txt"),
+            StandaloneRuntimeManifest.RequiredCoreFiles.Concat(additionalEntries));
+    }
+
     /// <summary>Actual exported standalone 2D world replacement with each individual scene below the decoded texture budget.</summary>
     private static async Task BenchmarkStandaloneSceneTextureBudgetAsync()
     {
@@ -86,7 +101,7 @@ public partial class MainWindow
             Directory.CreateDirectory(parent);
             File.WriteAllText(Path.Combine(fixture, "Project Forge.exe"), "fixture");
             File.WriteAllText(Path.Combine(fixture, "Engine/forge_abi.dll"), "fixture");
-            File.WriteAllText(Path.Combine(fixture, "Engine/runtime-files.txt"), "");
+            WriteRuntimeFixtureManifest(fixture);
             string Data(string exe) => Path.Combine(Path.GetDirectoryName(exe)!, "Data", "Project.forgeproj");
             var firstData = Data(await ProjectService.ExportGameAsync(fixture, parent, project, first, first.SceneId));
             var secondData = Data(await ProjectService.ExportGameAsync(fixture, parent, project, first, second.SceneId));
@@ -2197,7 +2212,7 @@ public partial class MainWindow
         Directory.CreateDirectory(Path.Combine(root, "Editor"));
         foreach (var file in new[] { "Project Forge.exe", "Engine/forge_abi.dll", "Editor/ProjectForge.Editor.exe", "Editor/unrelated.txt" })
             File.WriteAllText(Path.Combine(root, file), "fixture");
-        File.WriteAllText(Path.Combine(root, "Engine/runtime-files.txt"), "ProjectForge.Editor.exe");
+        WriteRuntimeFixtureManifest(root);
         Directory.CreateDirectory(Path.Combine(root, "Game"));
         File.WriteAllText(Path.Combine(root, "box2d.txt"), "fixture");
         // An unsaved authored HUD must travel in the exact exported scene snapshot.
@@ -3669,7 +3684,7 @@ public partial class MainWindow
         Directory.CreateDirectory(Path.Combine(runtime, "Engine")); Directory.CreateDirectory(Path.Combine(runtime, "Editor"));
         foreach (var file in new[] { "Project Forge.exe", "Engine/forge_abi.dll", "Editor/ProjectForge.Editor.exe" })
             File.WriteAllText(Path.Combine(runtime, file), "fixture");
-        File.WriteAllText(Path.Combine(runtime, "Engine/runtime-files.txt"), "ProjectForge.Editor.exe");
+        WriteRuntimeFixtureManifest(runtime);
         string export = Path.GetDirectoryName(await ProjectService.ExportGameAsync(runtime, runtime, project, scene))!;
         string data = Path.Combine(export, "Data");
         if (!File.ReadAllBytes(Path.Combine(data, clip)).SequenceEqual(wave) || File.Exists(Path.Combine(data, unusedClip)))
@@ -6532,7 +6547,7 @@ public partial class MainWindow
         Directory.CreateDirectory(Path.Combine(runtime, "Editor"));
         File.WriteAllText(Path.Combine(runtime, "Project Forge.exe"), "fixture");
         File.WriteAllText(Path.Combine(runtime, "Engine/forge_abi.dll"), "fixture");
-        File.WriteAllText(Path.Combine(runtime, "Engine/runtime-files.txt"), "");
+        WriteRuntimeFixtureManifest(runtime);
         File.WriteAllText(Path.Combine(runtime, "box2d.txt"), "fixture");
         string output = Path.GetDirectoryName(await ProjectService.ExportGameAsync(runtime, root.FullName, project, scene))!;
         if (!File.Exists(Path.Combine(output, "Data", last)) || !File.Exists(Path.Combine(output, "Data", third)))
@@ -6929,7 +6944,7 @@ public partial class MainWindow
         Directory.CreateDirectory(Path.Combine(runtime,"Editor"));
         File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");
         File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");
-        File.WriteAllText(Path.Combine(runtime,"Engine/runtime-files.txt"),"");
+        WriteRuntimeFixtureManifest(runtime);
         File.WriteAllText(Path.Combine(runtime,"box2d.txt"),"fixture");
         var exe = await ProjectService.ExportGameAsync(runtime,root.FullName,project,saved);
         string data = Path.Combine(Path.GetDirectoryName(exe)!,"Data");
@@ -7563,7 +7578,7 @@ public partial class MainWindow
         Directory.CreateDirectory(Path.Combine(runtime, "Engine")); Directory.CreateDirectory(Path.Combine(runtime, "Editor"));
         File.WriteAllText(Path.Combine(runtime, "Project Forge.exe"), "fixture");
         File.WriteAllText(Path.Combine(runtime, "Engine/forge_abi.dll"), "fixture");
-        File.WriteAllText(Path.Combine(runtime, "Engine/runtime-files.txt"), "");
+        WriteRuntimeFixtureManifest(runtime);
         File.WriteAllText(Path.Combine(runtime, "box2d.txt"), "fixture");
         string exe = await ProjectService.ExportGameAsync(runtime, root.FullName, project, scene);
         string data = Path.Combine(Path.GetDirectoryName(exe)!, "Data");
@@ -7648,7 +7663,7 @@ public partial class MainWindow
         Directory.CreateDirectory(Path.Combine(runtime, "Engine")); Directory.CreateDirectory(Path.Combine(runtime, "Editor"));
         File.WriteAllText(Path.Combine(runtime, "Project Forge.exe"), "fixture");
         File.WriteAllText(Path.Combine(runtime, "Engine/forge_abi.dll"), "fixture");
-        File.WriteAllText(Path.Combine(runtime, "Engine/runtime-files.txt"), "");
+        WriteRuntimeFixtureManifest(runtime);
         File.WriteAllText(Path.Combine(runtime, "box2d.txt"), "fixture");
         string exe = await ProjectService.ExportGameAsync(runtime, root.FullName, project, scene);
         var exported = await _projectService.OpenAsync(Path.Combine(Path.GetDirectoryName(exe)!, "Data", "Project.forgeproj"));
@@ -7823,7 +7838,7 @@ public partial class MainWindow
         Directory.CreateDirectory(Path.Combine(runtime,"Engine"));Directory.CreateDirectory(Path.Combine(runtime,"Editor"));
         File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");
         File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");
-        File.WriteAllText(Path.Combine(runtime,"Engine/runtime-files.txt"),"");
+        WriteRuntimeFixtureManifest(runtime);
         string exe=await ProjectService.ExportGameAsync(runtime,root.FullName,project,scene);
         var exported=await _projectService.OpenAsync(Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj"));
         var exportedScene=await _projectService.LoadMainSceneAsync(exported);
@@ -8227,7 +8242,7 @@ public partial class MainWindow
             File.WriteAllText(Path.Combine(runtime, "Project Forge.exe"), "fixture");
             File.WriteAllText(Path.Combine(runtime, "Engine", "forge_abi.dll"), "fixture");
             File.WriteAllText(Path.Combine(notice, "LICENSE.txt"), "Nested notice fixture");
-            File.WriteAllLines(Path.Combine(runtime, "Engine", "runtime-files.txt"), ["ThirdPartyNotices/Fixture/LICENSE.txt"]);
+            WriteRuntimeFixtureManifest(runtime, "ThirdPartyNotices/Fixture/LICENSE.txt");
         }
         string parent = exportParent ?? Path.Combine(root.FullName, "DialogueAuthoringExport");
         Directory.CreateDirectory(parent);
@@ -8350,7 +8365,7 @@ public partial class MainWindow
         Directory.CreateDirectory(Path.Combine(runtime,"Editor"));
         File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");
         File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");
-        File.WriteAllText(Path.Combine(runtime,"Engine/runtime-files.txt"),"");
+        WriteRuntimeFixtureManifest(runtime);
         File.WriteAllText(Path.Combine(runtime,"box2d.txt"),"fixture");
         string exe=await ProjectService.ExportGameAsync(runtime,root.FullName,project,scene);
         string data=Path.Combine(Path.GetDirectoryName(exe)!,"Data");
@@ -10682,7 +10697,7 @@ public partial class MainWindow
         Directory.CreateDirectory(Path.Combine(runtimeRoot,"Engine"));Directory.CreateDirectory(Path.Combine(runtimeRoot,"Editor"));
         foreach(var file in new[]{"Project Forge.exe","Engine/forge_abi.dll","Editor/ProjectForge.Editor.exe"})
             File.WriteAllText(Path.Combine(runtimeRoot,file),"fixture");
-        File.WriteAllText(Path.Combine(runtimeRoot,"Engine/runtime-files.txt"),"ProjectForge.Editor.exe");
+        WriteRuntimeFixtureManifest(runtimeRoot);
         string export=Path.GetDirectoryName(await ProjectService.ExportGameAsync(runtimeRoot,root.FullName,project,reloaded))!;
         string data=Path.Combine(export,"Data");
         if(!File.ReadAllBytes(Path.Combine(data,asset)).SequenceEqual(source))throw new Exception("HUD-only frame image missing in export");

@@ -19,3 +19,5 @@
 - В обеих сценах включено автосохранение контрольных точек; проект и исходный комплект ресурсов не меняются при игре. Для редактирования откройте нужную сцену и её визуальный скрипт.
 
 **EN:** Choose 2D · Vault core escape. Collect two keys, explicitly enter the golden portal with E or the HUD button, recover the core, reach the vault save point, enter the return beacon, cross the station and reach EXIT. Revisit is allowed and never spends keys. Standalone autosave restores the scene and inventory after reopening via Esc → Autosave → Load checkpoint.
+
+После повторного экспорта старое сохранение, положение которого не может соприкасаться с текущей контрольной точкой, отклоняется без замены игрового мира и без удаления слота. Другие совместимые слоты доступны. Это не гарантирует совместимость любых изменений уровня.

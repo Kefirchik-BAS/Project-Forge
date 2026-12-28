@@ -978,7 +978,7 @@ public partial class MainWindow
         Directory.CreateDirectory(Path.Combine(runtime, "Engine")); Directory.CreateDirectory(Path.Combine(runtime, "Editor"));
         File.WriteAllText(Path.Combine(runtime, "Project Forge.exe"), "launcher fixture");
         File.WriteAllText(Path.Combine(runtime, "Engine/forge_abi.dll"), "ABI fixture");
-        File.WriteAllText(Path.Combine(runtime, "Engine/runtime-files.txt"), "");
+        WriteRuntimeFixtureManifest(runtime);
         var project = await _projectService.CreateAsync(root.FullName, "CSharp export diagnostics");
         var scene = await _projectService.LoadMainSceneAsync(project);
         var actor = SceneCSharpBehaviour.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity
@@ -1273,7 +1273,7 @@ public partial class MainWindow
             File.WriteAllText(Path.Combine(runtime, "Project Forge.exe"), "launcher fixture");
             File.WriteAllText(Path.Combine(runtime, "Engine", "forge_abi.dll"), "ABI fixture");
             File.WriteAllText(Path.Combine(runtime, "Editor", "notice.txt"), "notice fixture");
-            File.WriteAllLines(Path.Combine(runtime, "Engine", "runtime-files.txt"), ["notice.txt"]);
+            WriteRuntimeFixtureManifest(runtime, "notice.txt");
         }
         var originalBytes = Directory.GetFiles(directory, "*", SearchOption.AllDirectories).ToDictionary(path => path, File.ReadAllBytes);
         var report = await ProjectService.InspectGameExportAsync(runtime, project, active, true, prepareCSharp: true);
@@ -1413,7 +1413,7 @@ public partial class MainWindow
         File.WriteAllText(Path.Combine(runtime, "Project Forge.exe"), "launcher fixture");
         File.WriteAllText(Path.Combine(runtime, "Engine", "forge_abi.dll"), "ABI fixture");
         File.WriteAllText(Path.Combine(runtime, "Editor", "notice.txt"), "notice fixture");
-        File.WriteAllLines(Path.Combine(runtime, "Engine", "runtime-files.txt"), ["notice.txt"]);
+        WriteRuntimeFixtureManifest(runtime, "notice.txt");
         string output = Directory.CreateDirectory(Path.Combine(root.FullName, "ConstructorExport")).FullName;
         string exe = await ProjectService.ExportGameAsync(runtime, output, project, scene, scene.SceneId, plan);
         string packaged = Path.Combine(Path.GetDirectoryName(exe)!, "Data", "Project.forgeproj");

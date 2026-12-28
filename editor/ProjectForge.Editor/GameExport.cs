@@ -52,11 +52,16 @@ public partial class MainWindow
 public sealed partial class ProjectService
 {
     /// <summary>Copy a relative path under a trusted root only, never following links or replacing files.</summary>
-    private static void CopyGameFile(string root, string relative, string destination)
+    private static void CopyGameFile(string root, string relative, string destination, bool requireNonempty = false)
     {
         var path = ResolveGameFile(root, relative);
+        if (requireNonempty && new FileInfo(path).Length <= 0)
+            throw new InvalidDataException(EditorLocalization.Get("ExportReadinessRuntimeFile") + " · " + relative);
         Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
         File.Copy(path, destination);
+        // Verify the actual copied runtime file as well, including a change after readiness.
+        if (requireNonempty && new FileInfo(destination).Length <= 0)
+            throw new InvalidDataException(EditorLocalization.Get("ExportReadinessRuntimeFile") + " · " + relative);
     }
 
     /// <summary>Copy a bounded referenced sprite into staging, then decode the actual copied bytes.
@@ -120,14 +125,14 @@ public sealed partial class ProjectService
         Directory.CreateDirectory(staging);
         try
         {
-            CopyGameFile(root, "Project Forge.exe", Path.Combine(staging, "Game.exe"));
-            CopyGameFile(root, "Engine/forge_abi.dll", Path.Combine(staging, "Engine", "forge_abi.dll"));
+            CopyGameFile(root, "Project Forge.exe", Path.Combine(staging, "Game.exe"), requireNonempty: true);
+            CopyGameFile(root, "Engine/forge_abi.dll", Path.Combine(staging, "Engine", "forge_abi.dll"), requireNonempty: true);
             if (File.Exists(Path.Combine(root, "box2d.txt")))
-                CopyGameFile(root, "box2d.txt", Path.Combine(staging, "box2d.txt"));
+                CopyGameFile(root, "box2d.txt", Path.Combine(staging, "box2d.txt"), requireNonempty: true);
             if (File.Exists(Path.Combine(root,"jolt.txt")))
-                CopyGameFile(root,"jolt.txt",Path.Combine(staging,"jolt.txt"));
+                CopyGameFile(root,"jolt.txt",Path.Combine(staging,"jolt.txt"), requireNonempty: true);
             foreach (var entry in runtimePaths)
-                CopyGameFile(Path.Combine(root, "Editor"), entry, Path.Combine(staging, "Editor", entry));
+                CopyGameFile(Path.Combine(root, "Editor"), entry, Path.Combine(staging, "Editor", entry), requireNonempty: true);
             var data = Path.Combine(staging, "Data");
             Directory.CreateDirectory(Path.Combine(data, "Scenes"));
             Directory.CreateDirectory(Path.Combine(data, "Assets", "Sprites"));

@@ -199,7 +199,7 @@ public partial class MainWindow
             var noticeFixture=Path.Combine(runtimeRoot,"Editor","ThirdPartyNotices","Fixture");
             Directory.CreateDirectory(noticeFixture);
             File.WriteAllText(Path.Combine(noticeFixture,"LICENSE.txt"),"Nested notice fixture");
-            File.WriteAllLines(Path.Combine(runtimeRoot,"Engine","runtime-files.txt"),["ThirdPartyNotices/Fixture/LICENSE.txt"]);
+            WriteRuntimeFixtureManifest(runtimeRoot, "ThirdPartyNotices/Fixture/LICENSE.txt");
         }
         var readiness=await ProjectService.InspectGameExportAsync(runtimeRoot,project,active,true);
         if(!readiness.CanExport) throw new Exception("Adventure preflight unexpectedly blocked: "+
