@@ -55,6 +55,7 @@ public partial class MainWindow
         if (PreviousSelectionMenu.IsEnabled) yield return Tool("PreviousSelection", "назад история выделения previous selection back", OnPreviousSelectionClick);
         if (NextSelectionMenu.IsEnabled) yield return Tool("NextSelection", "вперёд история выделения next selection forward", OnNextSelectionClick);
         if (PinCurrentInspectorMenu.IsEnabled) yield return Tool("PinCurrentInspector", "закрепить объект сравнение инспектор pin inspector compare", OnPinCurrentInspectorClick);
+        if (EditPinnedAppearanceMenu.IsEnabled) yield return Tool("PinnedAppearanceTitle", "закреплённый объект цвет слой прозрачность отражение pinned object appearance tint layer opacity mirror", OnEditPinnedAppearanceClick);
         if (EditPinnedInspectorMenu.IsEnabled) yield return Tool("PinnedTransformTitle", "закреплённый объект трансформация pinned object transform", OnEditPinnedInspectorClick);
         if (FindPinnedInspectorMenu.IsEnabled) yield return Tool("FindPinnedInspector", "найти закреплённый объект find pinned object", OnFindPinnedInspectorClick);
         if (ClearPinnedInspectorMenu.IsEnabled) yield return Tool("ClearPinnedInspector", "снять закрепление unpin inspector", OnClearPinnedInspectorClick);

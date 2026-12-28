@@ -56,6 +56,7 @@
           <Separator/>
           <MenuItem x:Name="PinCurrentInspectorMenu" Header="{DynamicResource PinCurrentInspector}" IsEnabled="False" Click="OnPinCurrentInspectorClick"/>
           <MenuItem x:Name="EditPinnedInspectorMenu" Header="{DynamicResource PinnedTransformTitle}" IsEnabled="False" Click="OnEditPinnedInspectorClick"/>
+          <MenuItem x:Name="EditPinnedAppearanceMenu" Header="{DynamicResource PinnedAppearanceTitle}" IsEnabled="False" Click="OnEditPinnedAppearanceClick"/>
           <MenuItem x:Name="FindPinnedInspectorMenu" Header="{DynamicResource FindPinnedInspector}" IsEnabled="False" Click="OnFindPinnedInspectorClick"/>
           <MenuItem x:Name="ClearPinnedInspectorMenu" Header="{DynamicResource ClearPinnedInspector}" IsEnabled="False" Click="OnClearPinnedInspectorClick"/>
           <Separator/>
@@ -463,6 +464,7 @@
               <TextBlock x:Name="PinnedInspectorName" FontWeight="SemiBold" TextWrapping="Wrap"/>
               <SelectableTextBlock x:Name="PinnedInspectorId" FontSize="10" Opacity="0.72" TextWrapping="Wrap"/>
               <SelectableTextBlock x:Name="PinnedInspectorDetails" FontSize="11" TextWrapping="Wrap"/>
+              <Button x:Name="EditPinnedAppearanceButton" Content="{DynamicResource PinnedAppearanceTitle}" HorizontalAlignment="Stretch" IsEnabled="False" Click="OnEditPinnedAppearanceClick"/>
               <Button x:Name="EditPinnedInspectorButton" Content="{DynamicResource PinnedTransformTitle}" HorizontalAlignment="Stretch" IsEnabled="False" Click="OnEditPinnedInspectorClick"/>
               <Grid ColumnDefinitions="*,*" ColumnSpacing="4">
                 <Button x:Name="FindPinnedInspectorButton" Content="{DynamicResource FindPinnedInspector}" HorizontalAlignment="Stretch" IsEnabled="False" Click="OnFindPinnedInspectorClick"/>

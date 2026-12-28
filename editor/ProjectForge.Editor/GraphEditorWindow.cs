@@ -220,6 +220,7 @@ internal sealed partial class GraphEditorWindow : Window
                 _armed = null; Refresh(); if (_selected is Guid id) FocusNode(id);
             });
         }));
+        AddDialogueTextButton(toolbar);
         var addFunction=MakeButton("GraphAddFunction",()=>TryEdit(AddLocalFunction));
         addFunction.Name="GraphAddFunction"; toolbar.Children.Add(addFunction);
         var library=MakeButton("GraphFunctionLibrary",async ()=>await ImportProjectFunctionAsync());
@@ -571,6 +572,7 @@ internal sealed partial class GraphEditorWindow : Window
     private void Refresh()
     {
         _refreshFunctionPalette?.Invoke();
+        RefreshDialogueTextButton();
         if (_selected is Guid selected && _draft.Find(selected) is null) _selected = null;
         _originX = 25 - Math.Min(0, _draft.Document.Nodes.Select(n => n.Position.X).DefaultIfEmpty().Min());
         _originY = 25 - Math.Min(0, _draft.Document.Nodes.Select(n => n.Position.Y).DefaultIfEmpty().Min());
