@@ -52,8 +52,12 @@
     <Compile Include="../../tests/EditorHistory/NewAnimationClipSmoke.cs" Link="NewAnimationClipSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/HudGroupLayoutSmoke.cs" Link="HudGroupLayoutSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/GroupRenameSmoke.cs" Link="GroupRenameSmoke.cs" />
+    <Compile Include="../../tests/EditorHistory/ViewportBookmarksSmoke.cs" Link="ViewportBookmarksSmoke.cs" />
+    <Compile Include="../../tests/EditorHistory/SceneSelectionSetsSmoke.cs" Link="SceneSelectionSetsSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/SceneObjectFinderSmoke.cs" Link="SceneObjectFinderSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/HierarchyGroupingSmoke.cs" Link="HierarchyGroupingSmoke.cs" />
+    <Compile Include="../../tests/EditorHistory/PrefabPlacementSmoke.cs" Link="PrefabPlacementSmoke.cs" />
+    <Compile Include="../../tests/EditorHistory/LeftRailModesSmoke.cs" Link="LeftRailModesSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/GraphNodeValuesSmoke.cs" Link="GraphNodeValuesSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/InspectorHeaderSmoke.cs" Link="InspectorHeaderSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/ObjectResourceSourcesSmoke.cs" Link="ObjectResourceSourcesSmoke.cs" />
@@ -71,6 +75,8 @@
     <Compile Include="../../tests/EditorHistory/DialogueExistingSmoke.cs" Link="DialogueExistingSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/SceneArchiveSmoke.cs" Link="SceneArchiveSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/GraphTransformSmoke.cs" Link="GraphTransformSmoke.cs" />
+    <Compile Include="../../tests/EditorHistory/CompositeTileStampSmoke.cs" Link="CompositeTileStampSmoke.cs" />
+    <Compile Include="../../tests/EditorHistory/TileStampLibrarySmoke.cs" Link="TileStampLibrarySmoke.cs" />
     <Compile Include="../../tests/EditorHistory/TileMapSmoke.cs" Link="TileMapSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/SpriteRegionSmoke.cs" Link="SpriteRegionSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/ParticleEditorSmoke.cs" Link="ParticleEditorSmoke.cs" />

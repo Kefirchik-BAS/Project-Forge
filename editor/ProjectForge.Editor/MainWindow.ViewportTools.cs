@@ -131,7 +131,7 @@ public partial class MainWindow
         _currentScene = _currentScene with { Entities = _currentScene.Entities.Select(e =>
             positions.TryGetValue(e.Id, out var t)
                 ? ForgeSceneTransform2D.Write(e, GroupTranslation(t, dx, dy)) : e).ToArray() };
-        RefreshHierarchy(selectionIds: selection);
+        RefreshHierarchyCore(null, preserveFilter: false, selectionIds: selection, committedTranslation: true);
         return true;
     }
 }

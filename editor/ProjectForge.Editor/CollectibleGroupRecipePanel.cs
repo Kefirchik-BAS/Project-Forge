@@ -17,27 +17,27 @@ internal sealed class CollectibleGroupRecipePanel:StackPanel
     private readonly PickupChoice[] _eligible;
     internal event Action? Changed;
 
-    internal CollectibleGroupRecipePanel(ForgeSceneManifest scene,GraphDocument graph)
+    internal CollectibleGroupRecipePanel(ForgeSceneManifest scene,GraphDocument graph,string controlPrefix="GraphCollectibleGroup")
     {
         string L(string key)=>EditorLocalization.Get(key);
         Spacing=6;IsVisible=false;
         _eligible=CollectibleGroupSettings.AvailableEntities(scene,graph).Select(e=>new PickupChoice(e.Id,PortalRepairWindow.Destination.Safe(e.Name)+" · "+e.Id.ToString("D"))).ToArray();
-        _items=new ListBox{Name="GraphCollectibleGroupItems",ItemsSource=_eligible,SelectionMode=SelectionMode.Multiple,Height=190};
-        _key=new TextBox{Name="GraphCollectibleGroupKey",Text=CollectibleScriptSettings.Default.CounterKey,MaxLength=GraphSessionState.MaxKeyLength};
-        _quantity=new TextBox{Name="GraphCollectibleGroupAmount",Text="1",MaxLength=3};
-        _prefix=new TextBox{Name="GraphCollectibleGroupPrefix",Text=CollectibleScriptSettings.Default.Prefix,MaxLength=160};
-        var suggestions=new ComboBox{Name="GraphCollectibleGroupSuggestions",HorizontalAlignment=HorizontalAlignment.Stretch,PlaceholderText=L("ScriptCollectibleSuggestions"),
+        _items=new ListBox{Name=controlPrefix+"Items",ItemsSource=_eligible,SelectionMode=SelectionMode.Multiple,Height=190};
+        _key=new TextBox{Name=controlPrefix+"Key",Text=CollectibleScriptSettings.Default.CounterKey,MaxLength=GraphSessionState.MaxKeyLength};
+        _quantity=new TextBox{Name=controlPrefix+"Amount",Text="1",MaxLength=3};
+        _prefix=new TextBox{Name=controlPrefix+"Prefix",Text=CollectibleScriptSettings.Default.Prefix,MaxLength=160};
+        var suggestions=new ComboBox{Name=controlPrefix+"Suggestions",HorizontalAlignment=HorizontalAlignment.Stretch,PlaceholderText=L("ScriptCollectibleSuggestions"),
             ItemsSource=SceneSessionKeyCatalog.Collect(graph,SceneHud.Read(scene),scene.Entities).Select(k=>k.Key).Where(CollectibleScriptSettings.IsCounterKey).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray()};
         suggestions.IsVisible=suggestions.Items.Count!=0;
-        var all=new Button{Name="GraphCollectibleGroupSelectAll",Content=L("GraphCollectibleGroupAll"),IsEnabled=_eligible.Length is >=2 and <=CollectibleGroupSettings.MaximumItems};
-        var clear=new Button{Name="GraphCollectibleGroupClear",Content=L("GraphCollectibleGroupClear")};
+        var all=new Button{Name=controlPrefix+"SelectAll",Content=L("GraphCollectibleGroupAll"),IsEnabled=_eligible.Length is >=2 and <=CollectibleGroupSettings.MaximumItems};
+        var clear=new Button{Name=controlPrefix+"Clear",Content=L("GraphCollectibleGroupClear")};
         var actions=new WrapPanel{Orientation=Orientation.Horizontal,Children={all,clear}};all.Margin=new Thickness(0,0,8,2);
-        _preview=new TextBlock{Name="GraphCollectibleGroupPreview",TextWrapping=TextWrapping.Wrap,Opacity=.9};
+        _preview=new TextBlock{Name=controlPrefix+"Preview",TextWrapping=TextWrapping.Wrap,Opacity=.9};
         Children.Add(new TextBlock{Text=L("GraphCollectibleGroupChoose"),TextWrapping=TextWrapping.Wrap});Children.Add(_items);Children.Add(actions);
         Children.Add(new TextBlock{Text=L("ScriptCollectibleCounter")});Children.Add(_key);Children.Add(suggestions);
         Children.Add(new TextBlock{Text=L("GraphCollectibleGroupPerItem")});Children.Add(_quantity);
         Children.Add(new TextBlock{Text=L("ScriptInteractionPrefix")});Children.Add(_prefix);Children.Add(_preview);
-        Children.Add(new TextBlock{Text=L("GraphCollectibleGroupHelp"),TextWrapping=TextWrapping.Wrap,Opacity=.8});
+        Children.Add(new TextBlock{Text=L(controlPrefix=="GraphCollectibleGroup"?"GraphCollectibleGroupHelp":"GraphCollectionObjectiveGroupHelp"),TextWrapping=TextWrapping.Wrap,Opacity=.8});
         all.Click+=(_,_)=>{_items.SelectedItems!.Clear();foreach(var item in _eligible)_items.SelectedItems!.Add(item);};
         clear.Click+=(_,_)=>_items.SelectedItems!.Clear();
         suggestions.SelectionChanged+=(_,_)=>{if(suggestions.SelectedItem is string key)_key.Text=key;};

@@ -20,14 +20,16 @@ public partial class MainWindow
     private double _startRadius;
 
     /// <summary>Uses the same screen dimensions for rendering, picking and transform handles.</summary>
-    private Size MarkerSize(ForgeSceneEntity entity, ForgeTransform2D transform, SceneSpriteFrame? frame = null, SceneMarkerSprite? sprite = null)
+    private Size MarkerSize(ForgeSceneEntity entity, ForgeTransform2D transform, SceneSpriteFrame? frame = null, SceneMarkerSprite? sprite = null,
+        double? zoom = null)
     {
         var path = sprite.HasValue ? sprite.Value.Path : SceneSpriteAnimation.EditorSprite(entity);
         var bitmap = path is null ? null : GetSpriteBitmap(path, frame);
         var region = sprite.HasValue ? sprite.Value.Region : SceneSpriteRegion.Displayed(entity);
         var size = SpritePreviewGeometry.BaseSize(SceneSpriteRegion.Pixels(bitmap, region));
-        return new Size(Math.Clamp(size.Width * transform.ScaleX * _cameraZoom, 8, 640),
-            Math.Clamp(size.Height * transform.ScaleY * _cameraZoom, 8, 640));
+        double scale = zoom ?? _cameraZoom;
+        return new Size(Math.Clamp(size.Width * transform.ScaleX * scale, 8, 640),
+            Math.Clamp(size.Height * transform.ScaleY * scale, 8, 640));
     }
 
     /// <summary>Projects a world-space object center onto the viewport.</summary>
@@ -56,12 +58,15 @@ public partial class MainWindow
         AddHandle(scale, false);
     }
 
+    private enum TransformHandleKind { Rotation, Scale }
+
     /// <summary>Creates a fixed-size high-contrast manipulation target.</summary>
     private void AddHandle(Point point, bool rotation)
     {
         var handle = new Border
         {
             Width = 16, Height = 16, IsHitTestVisible = false,
+            Tag = rotation ? TransformHandleKind.Rotation : TransformHandleKind.Scale,
             CornerRadius = new CornerRadius(rotation ? 8 : 2),
             Background = new SolidColorBrush(Color.Parse(rotation ? "#FFAB74" : "#70DBEA")),
             BorderBrush = Brushes.Black, BorderThickness = new Thickness(2)
@@ -156,6 +161,11 @@ public partial class MainWindow
             if (!TryPanPlainScene()) RenderScene();
             return;
         }
+        // The current draft still contains the previous preview, not the gesture baseline.
+        // Rotate/scale must validate the marker against that exact previous geometry.
+        ForgeTransform2D? previousTransform = _tool != DragTool.Move && _currentScene is { Entities.Length: >= 128 } previousScene &&
+            previousScene.Entities.FirstOrDefault(e => e.Id == _dragEntityId) is { } previousEntity
+                ? ForgeSceneTransform2D.Read(previousEntity) : null;
         var transform = TransformAt(pointer, snap);
         _currentScene = transform == _dragStartTransform ? _beforeDrag : _beforeDrag with
         {
@@ -163,7 +173,9 @@ public partial class MainWindow
                 ? ForgeSceneTransform2D.Write(entity, transform) : entity).ToArray()
         };
         UpdateTransformInspector(transform);
-        RenderScene();
+        if ((_tool != DragTool.Move && previousTransform is null) ||
+            !TryMovePlainSceneMarkers(singleDrag: true, previousTransform: previousTransform))
+            RenderScene();
     }
 
     /// <summary>Commits one undo entry or restores the original scene on cancellation.</summary>

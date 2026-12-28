@@ -34,8 +34,8 @@ internal sealed class TileMapDraft
         return Commit(changes,cellSize);
     }
 
-    /// <summary>Copy a layer-local rectangle into an immutable relative stamp; no map history is changed.</summary>
-    internal TileMapStamp Copy((int X,int Y) first,(int X,int Y) last,int cellSize,int layer)
+    /// <summary>Copy a layer-local or composite rectangle into an immutable relative stamp; no map history is changed.</summary>
+    internal TileMapStamp Copy((int X,int Y) first,(int X,int Y) last,int cellSize,int layer,bool allLayers=false)
     {
         if(layer is <0 or >=SceneTileMap.LayerCount||!SceneTileMap.ValidCell(cellSize,first.X,first.Y)||
             !SceneTileMap.ValidCell(cellSize,last.X,last.Y)) throw new InvalidDataException(EditorLocalization.Get("TileMapInvalidStroke"));
@@ -44,11 +44,13 @@ internal sealed class TileMapDraft
         if(width>TileMapEditorWindow.Columns||height>TileMapEditorWindow.Rows)
             throw new InvalidDataException(EditorLocalization.Get("TileMapInvalidStroke"));
         var tiles=new List<TileCell>();
-        for(int dy=0;dy<height;dy++)
-        for(int dx=0;dx<width;dx++)
-            if(ValueAt((x+dx,y+dy),layer) is {} cell) tiles.Add(cell with{X=dx,Y=dy,Layer=0});
-        if(tiles.Count==0) throw new InvalidDataException(EditorLocalization.Get("TileStampEmpty"));
-        return new(width,height,Array.AsReadOnly(tiles.ToArray()));
+        foreach(int sourceLayer in allLayers?Enumerable.Range(0,SceneTileMap.LayerCount):new[]{layer})
+            for(int dy=0;dy<height;dy++)
+            for(int dx=0;dx<width;dx++)
+                if(ValueAt((x+dx,y+dy),sourceLayer) is {} cell)
+                    tiles.Add(cell with{X=dx,Y=dy,Layer=allLayers?sourceLayer:0});
+        if(tiles.Count==0) throw new InvalidDataException(EditorLocalization.Get(allLayers?"TileStampAllEmpty":"TileStampEmpty"));
+        return new(width,height,Array.AsReadOnly(tiles.ToArray()),allLayers);
     }
 
     /// <summary>Apply a complete stamp atomically, retaining unoccupied destinations unless holes are enabled.</summary>
@@ -56,17 +58,20 @@ internal sealed class TileMapDraft
     {
         if(layer is <0 or >=SceneTileMap.LayerCount||!stamp.Fits(anchor,cellSize))
             throw new InvalidDataException(EditorLocalization.Get("TileMapInvalidStroke"));
-        var cells=stamp.Tiles.ToDictionary(c=>(c.X,c.Y));
+        var cells=stamp.Tiles.ToDictionary(c=>(c.Layer,c.X,c.Y));
         var changes=new List<CellChange>();
+        // Composite placement preserves all four exact authored layer IDs. All changes share one preflight/undo,
+        // including erased holes and auto-terrain neighbors, instead of applying four partial edits.
+        foreach(int targetLayer in stamp.AllLayers?Enumerable.Range(0,SceneTileMap.LayerCount):new[]{layer})
         for(int dy=0;dy<stamp.Height;dy++)
         for(int dx=0;dx<stamp.Width;dx++)
         {
-            var relative=(dx,dy);
+            var relative=(stamp.AllLayers?targetLayer:0,dx,dy);
             var position=(anchor.X+dx,anchor.Y+dy);
-            var before=ValueAt(position,layer);
-            var after=cells.TryGetValue(relative,out var tile)?tile with{X=position.Item1,Y=position.Item2,Layer=layer}:null;
+            var before=ValueAt(position,targetLayer);
+            var after=cells.TryGetValue(relative,out var tile)?tile with{X=position.Item1,Y=position.Item2,Layer=targetLayer}:null;
             if(after is null&&!holes||before==after) continue;
-            changes.Add(new((layer,position.Item1,position.Item2),before,after));
+            changes.Add(new((targetLayer,position.Item1,position.Item2),before,after));
         }
         return Commit(changes.ToArray(),cellSize);
     }
@@ -131,6 +136,8 @@ internal sealed class TileMapEditorWindow : Window
     private readonly ComboBox _layer,_mode;
     private readonly CheckBox _otherLayers,_stampHoles;
     private TileMapStamp? _stamp;
+    private int _stampCellSize;
+    private ReviewedTileStamp? _loadedStamp;
     private readonly CheckBox _solid;
     private readonly ComboBox _collisionLayer;
     private readonly CheckBox[] _collisionMask;
@@ -184,13 +191,22 @@ internal sealed class TileMapEditorWindow : Window
         _status=new TextBlock { Name="TileMapStatus",TextWrapping=TextWrapping.Wrap,Foreground=Brushes.Gold };
         _surface=new TilePaintSurface(_draft,_cache.Get,()=>((_asset.SelectedItem as AssetChoice)?.Path,ReadSize(),_solid.IsChecked==true,_layer.SelectedIndex,(TileMapPaintMode)_mode.SelectedIndex,_region,CurrentOrientation),
             ()=> (_x,_y),()=> (_layer.SelectedIndex,_otherLayers.IsChecked==true),SampleTile,RefreshStatus,
-            ()=> (_stamp,_stampHoles.IsChecked==true,(TileMapPaintMode)_mode.SelectedIndex),CopyStamp)
+            ()=> (_stamp,_stampHoles.IsChecked==true,(TileMapPaintMode)_mode.SelectedIndex),CopyStamp,ConfirmLoadedStamp)
             { Name="TileMapSurface",Width=Columns*PixelCell,Height=Rows*PixelCell };
         _layer.SelectionChanged+=(_,_)=>{_surface.Cancel();RefreshStatus(null);};
         _mode.SelectionChanged+=(_,_)=>{_surface.Cancel();RefreshBrush();RefreshPresetActions();RefreshStatus(null);};
         _otherLayers.IsCheckedChanged+=(_,_)=>_surface.InvalidateVisual();
         _size.PropertyChanged+=(_,change)=>
-        {if(change.Property==TextBox.TextProperty&&_mode.SelectedIndex==(int)TileMapPaintMode.Route){_surface.Cancel();RefreshStatus(null);}};
+        {
+            if(change.Property!=TextBox.TextProperty)return;
+            if(_mode.SelectedIndex==(int)TileMapPaintMode.Route){_surface.Cancel();RefreshStatus(null);}
+            else if(_mode.SelectedIndex==(int)TileMapPaintMode.Stamp&&_loadedStamp is {} reviewed)
+            {
+                _surface.Cancel();
+                RefreshStatus(int.TryParse(_size.Text,out int size)&&size==reviewed.Preset.CellSize?null:
+                    EditorLocalization.Format("TileStampSizeMismatch",reviewed.Preset.CellSize,_size.Text??""));
+            }
+        };
         _stampHoles.IsCheckedChanged+=(_,_)=>{_surface.Cancel();RefreshStatus(null);};
         var toolbar=new WrapPanel { Orientation=Orientation.Horizontal };
         void Add(Control control){ control.Margin=new Thickness(4);toolbar.Children.Add(control); }
@@ -256,6 +272,9 @@ internal sealed class TileMapEditorWindow : Window
         _brushPresets.SelectionChanged+=(_,_)=>RefreshPresetActions();
         ToolTip.SetTip(_saveBrush,T("TileBrushPersistHint"));
         Preset(_brushPresets);Preset(_applyBrush);Preset(_brushName);Preset(_saveBrush);Preset(_removeBrush);
+        var stampLibrary = new Button { Name = "TileStampLibrary", Content = T("TileStampLibrary") };
+        stampLibrary.Click += async (_, _) => await OpenStampLibraryAsync();
+        Preset(stampLibrary);
         RefreshPresets(null);
         var controls=new StackPanel{Spacing=3,Children={toolbar,nav,layers,filters,presets}};
         var grid=new Grid{Margin=new Thickness(10),RowDefinitions=new RowDefinitions("Auto,*,Auto,Auto")};
@@ -457,11 +476,74 @@ internal sealed class TileMapEditorWindow : Window
     }
 
     /// <summary>Keep the copied rectangle in this dialog only; switch directly to reusable placement mode.</summary>
-    private void CopyStamp((int X,int Y) first,(int X,int Y) last,int size,int layer)
+    private void CopyStamp((int X,int Y) first,(int X,int Y) last,int size,int layer,bool allLayers)
     {
-        _stamp=_draft.Copy(first,last,size,layer);
+        var stamp=_draft.Copy(first,last,size,layer,allLayers);
+        ReviewedTileStamp? reviewed=null;
+        // A composite operation can affect four layers. Review exact source asset bytes even for a
+        // dialog-local copy; a missing/changed sprite cannot authorize a broader edit from a stale cache.
+        if(allLayers)
+        {
+            try
+            {
+                var preset=new TileStampPreset("Composite",size,0,false,stamp.Width,stamp.Height,stamp.Tiles.ToArray(),true);
+                var assets=TileStampStore.ReviewAssets(_directory,preset);
+                _cache.Dispose();
+                foreach(var asset in assets)
+                    if(_cache.Get(asset.Path) is not {} image||image.PixelSize!=asset.Size)
+                        throw new InvalidDataException(T("TileStampSourceInvalid")+": "+asset.Path);
+                TileStampStore.ConfirmAssets(_directory,assets);
+                reviewed=new(preset,assets);
+            }
+            catch(Exception error) when(error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            {throw new InvalidDataException(T("TileStampSourceInvalid"),error);}
+        }
+        bool resetHoles=allLayers||_stamp?.AllLayers==true;
+        _stamp=stamp;
+        if(resetHoles)_stampHoles.IsChecked=false; // Never inherit an all-layer erase policy across copied scopes.
+        _stampCellSize=size; _loadedStamp=reviewed;
         _mode.SelectedIndex=(int)TileMapPaintMode.Stamp;
         RefreshStatus(null);
+    }
+
+    /// <summary>Open the project library without altering the map. A loaded stamp restores explicit placement defaults.</summary>
+    private async Task OpenStampLibraryAsync()
+    {
+        _surface.Cancel();
+        try
+        {
+            int size=ReadSize();
+            TileStampPreset? candidate=_stamp is {} stamp
+                ? new("",_stampCellSize,stamp.AllLayers?0:_layer.SelectedIndex,_stampHoles.IsChecked==true,stamp.Width,stamp.Height,stamp.Tiles.ToArray(),stamp.AllLayers) : null;
+            var reviewed=await new TileStampLibraryWindow(_directory,size,candidate).ShowDialog<ReviewedTileStamp?>(this);
+            if(reviewed is null)return;
+            if(ReadSize()!=reviewed.Preset.CellSize) throw new InvalidDataException(EditorLocalization.Format("TileStampSizeMismatch",reviewed.Preset.CellSize,ReadSize()));
+            TileStampStore.ConfirmAssets(_directory,reviewed.Assets);
+            // The old brush cache may have a previous revision. Re-decode the reviewed textures before arming.
+            _cache.Dispose();
+            foreach(var asset in reviewed.Assets)
+                if(_cache.Get(asset.Path) is not {} image||image.PixelSize!=asset.Size)
+                    throw new InvalidDataException(T("TileStampSourceInvalid")+": "+asset.Path);
+            TileStampStore.ConfirmAssets(_directory,reviewed.Assets);
+            _stamp=reviewed.Preset.ToStamp();_stampCellSize=reviewed.Preset.CellSize;_loadedStamp=reviewed;
+            if(!reviewed.Preset.AllLayers)_layer.SelectedIndex=reviewed.Preset.Layer;
+            // All-layer deletion must be re-armed explicitly on each load, even if a preset remembers it.
+            _stampHoles.IsChecked=!reviewed.Preset.AllLayers&&reviewed.Preset.Holes;
+            _mode.SelectedIndex=(int)TileMapPaintMode.Stamp;RefreshBrush();
+            RefreshStatus(reviewed.Preset.AllLayers&&reviewed.Preset.Holes?T("TileStampAllHolesRearm"):null);
+        }
+        catch(Exception error) when(error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {RefreshStatus(error.Message);}
+    }
+
+    /// <summary>A reviewed library or composite stamp keeps its exact cell size and asset revisions through each placement.</summary>
+    private void ConfirmLoadedStamp(TileMapStamp stamp,int size)
+    {
+        if(!ReferenceEquals(_stamp,stamp)||_loadedStamp is not {} reviewed)return;
+        if(size!=reviewed.Preset.CellSize)throw new InvalidDataException(EditorLocalization.Format("TileStampSizeMismatch",reviewed.Preset.CellSize,size));
+        try{TileStampStore.ConfirmAssets(_directory,reviewed.Assets);}
+        catch(Exception error) when(error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {throw new InvalidDataException(T("TileStampSourceInvalid"),error);}
     }
 
     /// <summary>Round-trippable bounded integer world cell size.</summary>
@@ -480,13 +562,26 @@ internal sealed class TileMapEditorWindow : Window
     private void RefreshStatus(string? error)
     {
         var mode=(TileMapPaintMode)_mode.SelectedIndex;
+        bool composite=mode==TileMapPaintMode.CopyAll||mode==TileMapPaintMode.Stamp&&_stamp?.AllLayers==true;
+        _layer.IsEnabled=!composite;_otherLayers.IsEnabled=!composite;
         _stampHoles.IsEnabled=mode==TileMapPaintMode.Stamp;
-        string hint=mode switch{TileMapPaintMode.Copy=>T("TileStampCopyHint"),TileMapPaintMode.Stamp=>T("TileStampPlaceHint"),TileMapPaintMode.Route=>_surface.RouteStatus,TileMapPaintMode.AutoTerrain=>T("TileAutoTerrainHint"),_=>T("TileMapHint")};
+        _stampHoles.Content=T(composite?"TileStampAllHoles":"TileStampHoles");
+        ToolTip.SetTip(_stampHoles,composite?T("TileStampAllHolesHint"):null);
+        string hint=mode switch{TileMapPaintMode.Copy=>T("TileStampCopyHint"),TileMapPaintMode.CopyAll=>T("TileStampAllCopyHint"),
+            TileMapPaintMode.Stamp=>T(composite?"TileStampAllPlaceHint":"TileStampPlaceHint"),TileMapPaintMode.Route=>_surface.RouteStatus,TileMapPaintMode.AutoTerrain=>T("TileAutoTerrainHint"),_=>T("TileMapHint")};
         _status.Text=error??EditorLocalization.Format("TileMapCount",_draft.Count,SceneTileMap.MaxCells)+
-            (mode is TileMapPaintMode.Stamp or TileMapPaintMode.Copy
-                ?_stamp is {} stamp?" · "+EditorLocalization.Format("TileStampSize",stamp.Width,stamp.Height,stamp.Tiles.Count):""
+            (mode is TileMapPaintMode.Stamp or TileMapPaintMode.Copy or TileMapPaintMode.CopyAll
+                ?_stamp is {} stamp?" · "+EditorLocalization.Format("TileStampSize",stamp.Width,stamp.Height,stamp.Tiles.Count)+
+                    (stamp.AllLayers?" · "+CompositeLayerCounts(stamp.Tiles):""):""
                 :mode!=TileMapPaintMode.AutoTerrain&&_region is {} r?" · "+EditorLocalization.Format("TileRegionInfo",r.X,r.Y,r.Width,r.Height):"")+" · "+hint;
         _undo.IsEnabled=_draft.CanUndo;_redo.IsEnabled=_draft.CanRedo;_surface.InvalidateVisual();
+    }
+
+    internal static string CompositeLayerCounts(IEnumerable<TileCell> tiles)
+    {
+        var counts=new int[SceneTileMap.LayerCount];
+        foreach(var tile in tiles)if(tile.Layer>=0&&tile.Layer<counts.Length)counts[tile.Layer]++;
+        return EditorLocalization.Format("TileStampLayerCounts",counts[0],counts[1],counts[2],counts[3]);
     }
 
     /// <summary>Build a localized ordinary navigation/edit control.</summary>
@@ -510,7 +605,7 @@ internal sealed class TileMapEditorWindow : Window
     private sealed class TilePaintSurface(TileMapDraft draft,Func<string,Bitmap?> bitmap,
         Func<(string? Asset,int Size,bool Solid,int Layer,TileMapPaintMode Mode,TileSourceRect? Region,TileOrientation Orientation)> selection,Func<(int X,int Y)> origin,
         Func<(int Layer,bool Other)> display,Action<(int X,int Y)> pick,Action<string?> refresh,
-        Func<(TileMapStamp? Stamp,bool Holes,TileMapPaintMode Mode)> stampSelection, Action<(int X,int Y),(int X,int Y),int,int> copyStamp):Control
+        Func<(TileMapStamp? Stamp,bool Holes,TileMapPaintMode Mode)> stampSelection, Action<(int X,int Y),(int X,int Y),int,int,bool> copyStamp, Action<TileMapStamp,int> confirmStamp):Control
     {
         private TileMapPaintStroke? _stroke;
         private string? _paint;
@@ -568,7 +663,9 @@ internal sealed class TileMapEditorWindow : Window
             base.Render(context);
             var (ox,oy)=origin();
             var (layer,other)=display();
-            bool route=stampSelection().Mode==TileMapPaintMode.Route;
+            var stampChoice=stampSelection();
+            bool route=stampChoice.Mode==TileMapPaintMode.Route;
+            bool composite=stampChoice.Mode==TileMapPaintMode.CopyAll||stampChoice.Mode==TileMapPaintMode.Stamp&&stampChoice.Stamp?.AllLayers==true;
             var gridPen=new Pen(new SolidColorBrush(Color.Parse("#465064")),1);
             var axisPen=new Pen(new SolidColorBrush(Color.Parse("#91A6CD")),1.5);
             var solidPen=new Pen(Brushes.Orange,2);
@@ -577,14 +674,29 @@ internal sealed class TileMapEditorWindow : Window
             for(int x=0;x<Columns;x++)
             {
                 var rect=new Rect(x*PixelCell,y*PixelCell,PixelCell,PixelCell);
-                if(other)
-                    for(int i=0;i<SceneTileMap.LayerCount;i++)
-                        if(i!=layer&&draft.ValueAt((ox+x,oy+y),i) is {} ghost)
-                            using(context.PushOpacity(.35)) TileMapCanvas.DrawTile(context,bitmap(ghost.AssetPath),rect,ghost.Region,ghost.Orientation);
-                if(draft.ValueAt((ox+x,oy+y),layer) is {} tile)
+                if(composite)
                 {
-                    TileMapCanvas.DrawTile(context,bitmap(tile.AssetPath),rect,tile.Region,tile.Orientation);
-                    if(tile.Solid) context.DrawRectangle(null,solidPen,rect.Deflate(2));
+                    // Show the actual complete authored layer composition even if normal layer ghosting was off.
+                    bool anySolid=false;
+                    for(int i=0;i<SceneTileMap.LayerCount;i++)
+                        if(draft.ValueAt((ox+x,oy+y),i) is {} member)
+                        {
+                            TileMapCanvas.DrawTile(context,bitmap(member.AssetPath),rect,member.Region,member.Orientation);
+                            anySolid|=member.Solid;
+                        }
+                    if(anySolid)context.DrawRectangle(null,solidPen,rect.Deflate(2));
+                }
+                else
+                {
+                    if(other)
+                        for(int i=0;i<SceneTileMap.LayerCount;i++)
+                            if(i!=layer&&draft.ValueAt((ox+x,oy+y),i) is {} ghost)
+                                using(context.PushOpacity(.35)) TileMapCanvas.DrawTile(context,bitmap(ghost.AssetPath),rect,ghost.Region,ghost.Orientation);
+                    if(draft.ValueAt((ox+x,oy+y),layer) is {} tile)
+                    {
+                        TileMapCanvas.DrawTile(context,bitmap(tile.AssetPath),rect,tile.Region,tile.Orientation);
+                        if(tile.Solid) context.DrawRectangle(null,solidPen,rect.Deflate(2));
+                    }
                 }
                 context.DrawRectangle(null,gridPen,rect);
                 if(route&&AnySolid(ox+x,oy+y))
@@ -596,31 +708,34 @@ internal sealed class TileMapEditorWindow : Window
                 foreach(var cell in _stroke.Cells)
                 {
                     var rect=new Rect((cell.X-ox)*PixelCell,(cell.Y-oy)*PixelCell,PixelCell,PixelCell);
-                    if (_gestureMode!=TileMapPaintMode.Copy&&_paint is not null)
+                    if (_gestureMode is not (TileMapPaintMode.Copy or TileMapPaintMode.CopyAll)&&_paint is not null)
                     {
                         TileMapCanvas.DrawTile(context,bitmap(_paint),rect,_strokeRegion,_strokeOrientation);
                         if(_solid) context.DrawRectangle(null,solidPen,rect.Deflate(2));
                     }
                     context.DrawRectangle(new SolidColorBrush(Color.Parse(_stroke.Exceeded?"#60FF3333":"#408AA9FF")),null,rect);
                 }
-            var stampChoice=stampSelection();
             if(stampChoice.Mode==TileMapPaintMode.Stamp&&stampChoice.Stamp is {} stamp&&_hover is {} anchor)
             {
                 bool fits=stamp.FitsPage(anchor,(ox,oy));
                 try{fits&=stamp.Fits(anchor,selection().Size);}catch(InvalidDataException){fits=false;}
-                var tiles=stamp.Tiles.ToDictionary(t=>(t.X,t.Y));
+                var tiles=stamp.Tiles.OrderBy(t=>t.Layer).ToLookup(t=>(t.X,t.Y));
                 for(int dy=0;dy<stamp.Height;dy++)
                 for(int dx=0;dx<stamp.Width;dx++)
                 {
                     int x=anchor.X-ox+dx,y=anchor.Y-oy+dy;
                     if(x<0||x>=Columns||y<0||y>=Rows) continue;
                     var rect=new Rect(x*PixelCell,y*PixelCell,PixelCell,PixelCell);
-                    if(tiles.TryGetValue((dx,dy),out var tile))
+                    var members=tiles[(dx,dy)];
+                    bool occupied=false,solid=false;int count=0;
+                    foreach(var tile in members)
                     {
                         using(context.PushOpacity(.65)) TileMapCanvas.DrawTile(context,bitmap(tile.AssetPath),rect,tile.Region,tile.Orientation);
-                        if(tile.Solid) context.DrawRectangle(null,solidPen,rect.Deflate(2));
+                        occupied=true;solid|=tile.Solid;count++;
                     }
-                    var color=!fits?"#70FF3333":tiles.ContainsKey((dx,dy))?"#4098E6AF":stampChoice.Holes?"#60F5BC61":"#203FD9DB";
+                    if(solid)context.DrawRectangle(null,solidPen,rect.Deflate(2));
+                    bool erasesHoles=stampChoice.Holes&&count<(stamp.AllLayers?SceneTileMap.LayerCount:1);
+                    var color=!fits?"#70FF3333":erasesHoles?"#60F5BC61":occupied?"#4098E6AF":"#203FD9DB";
                     context.DrawRectangle(new SolidColorBrush(Color.Parse(color)),null,rect);
                 }
             }
@@ -667,10 +782,10 @@ internal sealed class TileMapEditorWindow : Window
             try
             {
                 var chosen=selection();_size=chosen.Size;_solid=chosen.Solid;_strokeLayer=chosen.Layer;_gestureMode=chosen.Mode;
-                if(chosen.Mode is TileMapPaintMode.Copy or TileMapPaintMode.Stamp)
+                if(chosen.Mode is TileMapPaintMode.Copy or TileMapPaintMode.CopyAll or TileMapPaintMode.Stamp)
                 {
                     if(!props.IsLeftButtonPressed) return;
-                    if(chosen.Mode==TileMapPaintMode.Copy)
+                    if(chosen.Mode is TileMapPaintMode.Copy or TileMapPaintMode.CopyAll)
                     {
                         _copyStart=cell;_paint=null;_stroke=new TileMapPaintStroke(TileMapPaintMode.Rectangle,origin(),draft,_strokeLayer);
                         _stroke.Extend(cell);
@@ -719,17 +834,18 @@ internal sealed class TileMapEditorWindow : Window
             base.OnPointerReleased(e);
             if(_pointer!=e.Pointer) return;
             var end=Cell(e.GetPosition(this));
-            if(_gestureMode is TileMapPaintMode.Copy or TileMapPaintMode.Stamp)
+            if(_gestureMode is TileMapPaintMode.Copy or TileMapPaintMode.CopyAll or TileMapPaintMode.Stamp)
             {
                 var mode=_gestureMode;var first=_copyStart;var stamp=_placingStamp;int chosenSize=_size,chosenLayer=_strokeLayer;bool holes=_placeHoles;
                 Cancel();
                 try
                 {
                     if(end is not {} target) return;
-                    if(mode==TileMapPaintMode.Copy&&first is {} start) copyStamp(start,target,chosenSize,chosenLayer);
+                    if((mode is TileMapPaintMode.Copy or TileMapPaintMode.CopyAll)&&first is {} start) copyStamp(start,target,chosenSize,chosenLayer,mode==TileMapPaintMode.CopyAll);
                     else if(mode==TileMapPaintMode.Stamp&&stamp is not null)
                     {
                         if(!stamp.FitsPage(target,origin())) throw new InvalidDataException(T("TileStampOutsidePage"));
+                        confirmStamp(stamp,chosenSize);
                         foreach(var group in stamp.Tiles.GroupBy(t=>t.AssetPath,StringComparer.Ordinal))
                         {
                             var image=bitmap(group.Key)??throw new InvalidDataException(T("SpriteUnavailable")+": "+group.Key);

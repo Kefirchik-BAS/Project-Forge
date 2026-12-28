@@ -176,6 +176,21 @@ public sealed partial class ProjectService
         }
         catch(Exception error) when(IsInspectionInputError(error))
         {Issue("PI_TILE_BRUSH_CATALOG",TileBrushStore.RelativePath,"TileBrushCatalogInvalid");}
+        try
+        {
+            foreach(var stamp in TileStampStore.Read(directory).Presets)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                foreach(var group in stamp.Tiles.GroupBy(t=>t.AssetPath,StringComparer.Ordinal))
+                {
+                    string location=TileStampStore.RelativePath+" · "+stamp.Name+" · "+group.Key;
+                    if(ReferenceMissing(group.Key)||!TileStampStore.SourceAvailable(directory,group.Key,group))
+                        Issue("PI_TILE_STAMP_SOURCE",location,"TileStampSourceInvalid");
+                }
+            }
+        }
+        catch(Exception error) when(IsInspectionInputError(error))
+        {Issue("PI_TILE_STAMP_CATALOG",TileStampStore.RelativePath,"TileStampCatalogInvalid");}
         foreach (var (file, scene, isActive, revision) in scenes)
         {
             cancellation.ThrowIfCancellationRequested();

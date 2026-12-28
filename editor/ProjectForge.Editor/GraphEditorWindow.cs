@@ -292,6 +292,11 @@ internal sealed partial class GraphEditorWindow : Window
             });
         });
         add.Name="GraphPaletteAdd";
+        var passport = MakeButton("GraphPalettePassport", async () =>
+        {
+            if (choice.SelectedItem is PaletteChoice selected) await ShowNodePassportAsync(selected);
+        });
+        passport.Name = "GraphPalettePassport";
         var insert = MakeButton("GraphInsertConnection", () => TryEdit(() =>
         {
             if (_armed is not { } output || choice.SelectedItem is not PaletteChoice selected ||
@@ -343,13 +348,13 @@ internal sealed partial class GraphEditorWindow : Window
             choice.ItemsSource=results;
             var index=Array.FindIndex(results,item=>item.Type==selected&&item.Function?.Id==selectedFunction);
             choice.SelectedIndex=index>=0 ? index : results.Length>0 ? 0 : -1;
-            add.IsEnabled=choice.SelectedItem is PaletteChoice;
+            add.IsEnabled=passport.IsEnabled=choice.SelectedItem is PaletteChoice;
             RefreshInsert();
             paletteCount.Text=EditorLocalization.Format("GraphPaletteCount",results.Length);
         }
         category.SelectionChanged+=(_,_)=>RefreshPalette();
         paletteSearch.TextChanged+=(_,_)=>RefreshPalette();
-        choice.SelectionChanged+=(_,_)=>{add.IsEnabled=choice.SelectedItem is PaletteChoice;RefreshInsert();};
+        choice.SelectionChanged+=(_,_)=>{add.IsEnabled=passport.IsEnabled=choice.SelectedItem is PaletteChoice;RefreshInsert();};
         RefreshPalette(SceneGraphDraft.Types[2]);
         var paletteFunctions=_draft.Document.Functions;
         _refreshFunctionPalette=()=>
@@ -358,7 +363,7 @@ internal sealed partial class GraphEditorWindow : Window
             paletteFunctions=_draft.Document.Functions;RefreshPalette();
         };
         toolbar.Children.Add(category); toolbar.Children.Add(paletteSearch); toolbar.Children.Add(choice);
-        toolbar.Children.Add(add); toolbar.Children.Add(insert); toolbar.Children.Add(paletteCount);
+        toolbar.Children.Add(add); toolbar.Children.Add(passport); toolbar.Children.Add(insert); toolbar.Children.Add(paletteCount);
         toolbar.Children.Add(MakeButton("GraphWorkspaceSettings", async () =>
         {
             var updated = await EditWorkspaceAsync();
@@ -372,7 +377,9 @@ internal sealed partial class GraphEditorWindow : Window
             if (recipe is not { } settings) return;
             TryEdit(() =>
             {
-                _selected = settings.CollectibleGroup is {} group ? _draft.InsertCollectibleGroup(_scene,group) :
+                _selected = settings.CollectionDelivery is {} delivery ? _draft.InsertCollectionDelivery(_scene,delivery) :
+                    settings.CollectionObjective is {} objective ? _draft.InsertCollectionObjective(_scene,objective) :
+                    settings.CollectibleGroup is {} group ? _draft.InsertCollectibleGroup(_scene,group) :
                     settings.Indicator is { } indicator ? _draft.InsertStateIndicatorRecipe(_scene,indicator) :
                     settings.ContactSound is { } sound ? _draft.InsertContactSoundRecipe(_scene,_project.Materials,sound) :
                     settings.Mission is { } mission ? _draft.InsertMissionHudRecipe(_scene, mission) :

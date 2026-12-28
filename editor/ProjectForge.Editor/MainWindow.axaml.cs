@@ -96,6 +96,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        InitializeLeftRail();
         InstallTransformEditing();
         SpriteTintInputChip.Content = ForgeColorPicker.Swatch(this, SpriteTintInput);
         LightColorInputChip.Content = ForgeColorPicker.Swatch(this, LightColorInput);
@@ -406,6 +407,7 @@ public partial class MainWindow : Window
         ForgeInspectorDock.IsVisible = open;
         OutputPanelBorder.IsVisible = open;
         StatusBarBorder.IsVisible = open;
+        ResetLeftRail();
         ConfigurePanels(open);
     }
     /// <summary>Reloads the persisted recent-project list.</summary>
@@ -977,13 +979,14 @@ public partial class MainWindow : Window
     /// <summary>
     /// Clears the current object selection when the user clicks empty viewport space.
     /// </summary>
-    private void OnSceneCanvasPointerPressed(object? sender, PointerPressedEventArgs e)
+    private async void OnSceneCanvasPointerPressed(object? sender, PointerPressedEventArgs e)
     {
         if (_currentScene is null || _dragEntityId.HasValue || _isPanning || _marquee is not null) return;
         var properties = e.GetCurrentPoint(SceneCanvas).Properties;
         if (properties.IsRightButtonPressed)
         {
-            if (_placementAsset is not null || _spritePickerMode) CancelSpritePlacement();
+            if (_prefabPlacement is not null) { CancelPrefabPlacement(); SetStatus(EditorLocalization.Get("PrefabPlacementCancelled")); }
+            else if (_placementAsset is not null || _spritePickerMode) CancelSpritePlacement();
             else ShowLayerMenu(e.GetPosition(SceneCanvas));
             e.Handled = true;
             return;
@@ -991,6 +994,7 @@ public partial class MainWindow : Window
         if (properties.IsMiddleButtonPressed)
         {
             if (_brushStroke is not null) CancelSpritePlacement();
+            PrefabPlacementCanvas.Children.Clear();
             _isPanning = true;
             _panStartPointer = e.GetPosition(SceneCanvas);
             _panStartOffset = _cameraOffset;
@@ -1001,6 +1005,12 @@ public partial class MainWindow : Window
         if (!properties.IsLeftButtonPressed) return;
         SceneCanvas.Focus();
         var point = e.GetPosition(SceneCanvas);
+        if (_prefabPlacement is not null)
+        {
+            e.Handled = true;
+            await CommitPrefabPlacementAsync(point, _snapAlways || e.KeyModifiers.HasFlag(KeyModifiers.Shift));
+            return;
+        }
         if (_spritePickerMode)
         {
             PickSceneSprite(point);
@@ -1023,7 +1033,8 @@ public partial class MainWindow : Window
             return;
         }
         var selected = _currentScene.Entities.FirstOrDefault(item => item.Id == _selectedEntityId && CanPick(item.Id));
-        var hit = SceneSpritePresentation.DrawOrder(_currentScene.Entities, SceneDepthSort.Read(_currentScene)).Reverse().FirstOrDefault(item => CanPick(item.Id) && IsPointInsideEntityMarker(item, point));
+        var hitFrame = CreateHitTestFrame(_currentScene.Entities.Length);
+        var hit = SceneSpritePresentation.DrawOrder(_currentScene.Entities, SceneDepthSort.Read(_currentScene)).Reverse().FirstOrDefault(item => CanPick(item.Id) && IsPointInsideEntityMarker(item, point, hitFrame));
         if (e.KeyModifiers.HasFlag(KeyModifiers.Control))
         {
             if (hit is not null) ToggleSelection(hit.Id);
@@ -1057,10 +1068,10 @@ public partial class MainWindow : Window
     }
 
     /// <summary>Hit-tests scene markers in reverse render order, including imported sprites.</summary>
-    private bool IsPointInsideEntityMarker(ForgeSceneEntity entity, Point point)
+    private bool IsPointInsideEntityMarker(ForgeSceneEntity entity, Point point, SceneSpriteFrame? frame = null)
     {
         var transform = ForgeSceneTransform2D.Read(entity);
-        var size = MarkerSize(entity, transform);
+        var size = MarkerSize(entity, transform, frame);
         var width = size.Width;
         var height = size.Height;
         var centerX = ScreenCenter(transform).X;
@@ -1091,6 +1102,7 @@ public partial class MainWindow : Window
             e.Handled = true;
             return;
         }
+        if (_prefabPlacement is not null && !_isPanning) UpdatePrefabPlacementGhost(e.GetPosition(SceneCanvas), _snapAlways || e.KeyModifiers.HasFlag(KeyModifiers.Shift));
         if (_placementAsset is not null && !_isPanning)
             UpdatePlacementGhost(e.GetPosition(SceneCanvas), _snapAlways || e.KeyModifiers.HasFlag(KeyModifiers.Shift));
         if (_isPanning)
@@ -1165,13 +1177,15 @@ public partial class MainWindow : Window
         var center = new Point(SceneCanvas.Bounds.Width / 2, SceneCanvas.Bounds.Height / 2);
         var worldX = (pointer.X - center.X - _cameraOffset.X) / _cameraZoom;
         var worldY = (pointer.Y - center.Y - _cameraOffset.Y) / _cameraZoom;
-        var nextZoom = Math.Clamp(_cameraZoom * Math.Pow(1.15, e.Delta.Y), SceneTileMap.Read(_currentScene).Cells.Count>0 ? 0.01 : 0.15, 4.0);
+        double previousZoom = _cameraZoom;
+        var nextZoom = Math.Clamp(previousZoom * Math.Pow(1.15, e.Delta.Y), SceneTileMap.Read(_currentScene).Cells.Count>0 ? 0.01 : 0.15, 4.0);
         _cameraZoom = nextZoom;
         _cameraOffset = new Point(
             pointer.X - center.X - worldX * nextZoom,
             pointer.Y - center.Y - worldY * nextZoom);
-        RenderScene();
+        if (!TryMovePlainSceneMarkers(singleDrag: false, previousZoom: previousZoom)) RenderScene();
         UpdatePlacementGhost(pointer, _snapAlways || e.KeyModifiers.HasFlag(KeyModifiers.Shift));
+        UpdatePrefabPlacementGhost(pointer, _snapAlways || e.KeyModifiers.HasFlag(KeyModifiers.Shift));
         SetStatus(EditorLocalization.Format("ViewportZoom", _cameraZoom * 100));
         e.Handled = true;
     }
@@ -1276,7 +1290,11 @@ public partial class MainWindow : Window
     /// User-entered filters clear an excluded selection; editor actions that select an
     /// excluded object clear the filter instead. Search never changes scene data or history.
     /// </summary>
-    private void RefreshHierarchy(Guid? selectedEntityId = null, bool preserveFilter = false, Guid[]? selectionIds = null)
+    private void RefreshHierarchy(Guid? selectedEntityId = null, bool preserveFilter = false, Guid[]? selectionIds = null) =>
+        RefreshHierarchyCore(selectedEntityId, preserveFilter, selectionIds, committedTranslation: false);
+
+    /// <summary>Keep every hierarchy/inspector/resource update; an exact translation may reuse only viewport markers.</summary>
+    private void RefreshHierarchyCore(Guid? selectedEntityId, bool preserveFilter, Guid[]? selectionIds, bool committedTranslation)
     {
         var all = _currentScene?.Entities ?? [];
         var requested = (selectionIds ?? (selectedEntityId is Guid id ? [id] : Array.Empty<Guid>())).ToHashSet();
@@ -1310,7 +1328,8 @@ public partial class MainWindow : Window
         _floatingResourceBrowser?.Browser.UpdateScene(_currentScene);
         if (_currentScene is not null)
             SceneTitleText.Text = EditorLocalization.Format("SceneTitleWithCount", _currentScene.Name, all.Length);
-        RenderScene();
+        if (!committedTranslation || !TryMovePlainSceneMarkers(singleDrag: false, committedTranslation: true))
+            RenderScene();
     }
 
     /// <summary>Updates only the editor's visible hierarchy; excluded objects remain in the scene.</summary>
@@ -1353,7 +1372,11 @@ public partial class MainWindow : Window
 
     private long _spriteCacheRevision;
 
-    /// <summary>Remember only unresolved exact paths within one synchronous viewport build; never retain source bitmaps.</summary>
+    /// <summary>Use a bounded, traversal-local miss set only for a dense synchronous hit test.</summary>
+    private SceneSpriteFrame? CreateHitTestFrame(int count) =>
+        count >= 128 ? new SceneSpriteFrame(_currentProject, _spriteCacheRevision) : null;
+
+    /// <summary>Remember only unresolved exact paths within one synchronous viewport traversal; never retain source bitmaps.</summary>
     private sealed class SceneSpriteFrame(ForgeProjectManifest? project, long revision)
     {
         private const int MissingLimit = 256;
@@ -1660,19 +1683,52 @@ public partial class MainWindow : Window
         marker.RenderTransform is RotateTransform transform && transform.Angle == rotation;
 
     /// <summary>Move only an already matching large viewport of plain labels or default whole-image sprites during pan or group translation.</summary>
-    private bool TryPanPlainScene()
+    private bool TryPanPlainScene() => TryMovePlainSceneMarkers(singleDrag: false,
+        selectedPan: _isPanning && !_dragEntityId.HasValue && _selectedEntityId.HasValue);
+
+    /// <summary>Also allow single transform, selected pan or wheel zoom, with matching markers and owned handles.</summary>
+    private bool TryMovePlainSceneMarkers(bool singleDrag, bool selectedPan = false, double? previousZoom = null,
+        ForgeTransform2D? previousTransform = null, bool committedTranslation = false)
     {
-        if (_currentScene is not { } scene || _selectedEntityId.HasValue || SceneCanvas.Children.Count < 128 ||
-            SceneCanvas.Bounds.Width <= 0 || SceneCanvas.Bounds.Height <= 0 || SceneDepthSort.Read(scene))
+        bool zooming = previousZoom.HasValue;
+        bool reshaping = previousTransform.HasValue;
+        if (reshaping && (!singleDrag || zooming || selectedPan || _tool == DragTool.Move)) return false;
+        bool selectedMotion = singleDrag || selectedPan || ((zooming || committedTranslation) && _selectedEntityId.HasValue);
+        if (committedTranslation && (singleDrag || selectedPan || zooming || reshaping ||
+            _isPanning || _dragEntityId.HasValue || _marquee is not null || _placementAsset is not null))
             return false;
+        // A wheel with any ongoing manipulation or placement ghost keeps the full-render path.
+        if (zooming && (_isPanning || _dragEntityId.HasValue || _placementAsset is not null ||
+            !double.IsFinite(previousZoom!.Value) || previousZoom.Value <= 0))
+            return false;
+        if (_currentScene is not { } scene || (!selectedMotion && _selectedEntityId.HasValue) ||
+            SceneCanvas.Children.Count < 128 || SceneCanvas.Bounds.Width <= 0 || SceneCanvas.Bounds.Height <= 0 || SceneDepthSort.Read(scene))
+            return false;
+        int handles = selectedMotion ? 2 : 0;
+        if (selectedMotion)
+        {
+            if (_selectedEntityId is not Guid activeId ||
+                (singleDrag && (_dragEntityId != activeId || (_tool != DragTool.Move && !reshaping))) ||
+                (selectedPan && (!_isPanning || _dragEntityId.HasValue)) ||
+                !CanPick(activeId) || SceneCanvas.Children.Count - handles < 128 ||
+                SceneCanvas.Children[^2] is not Border { Tag: TransformHandleKind.Rotation } ||
+                SceneCanvas.Children[^1] is not Border { Tag: TransformHandleKind.Scale })
+                return false;
+        }
         var tiles = SceneTileMap.Read(scene);
         if (tiles.HasBackground || tiles.HasForeground) return false;
 
         // Only simple transform/default whole-image sprites are eligible. No crop, animation,
-        // presentation/tint, collider, joint, material, selection handles or custom overlay is skipped.
+        // presentation/tint, collider, joint, material or custom overlay is skipped.
         // Validate every current entity/marker in the existing manual painter order first.
         // A failed check must not move any existing control before the ordinary rebuild.
-        var positions = new Point[SceneCanvas.Children.Count];
+        var positions = new Point[SceneCanvas.Children.Count - handles];
+        // Non-zoom motion keeps its existing compact position-only scratch.
+        var sizes = zooming ? new Size[positions.Length] : null;
+        ForgeSceneEntity? active = null;
+        int activeIndex = -1;
+        Size activeSize = default;
+        ForgeTransform2D activeTransform = default;
         int index = 0;
         foreach (var entity in scene.Entities)
         {
@@ -1686,7 +1742,12 @@ public partial class MainWindow : Window
             if (_hiddenObjects.Contains(entity.Id)) continue;
             if (index >= positions.Length || SceneCanvas.Children[index] is not Border { Tag: Guid id } marker || id != entity.Id)
                 return false;
+            bool isActive = selectedMotion && entity.Id == _selectedEntityId;
+            if (isActive) active = entity;
             var transform = ForgeSceneTransform2D.Read(entity);
+            // Only the active rotate/scale marker may have different old geometry.
+            var oldTransform = isActive && previousTransform.HasValue ? previousTransform.Value : transform;
+            bool resizeMarker = zooming || isActive && reshaping;
             var path = hasSprite ? ForgeSceneSprite2D.ReadAssetPath(entity) : null;
             var selected = IsSelected(entity.Id);
             var (fill, outline, opacity) = MarkerColors(entity, selected);
@@ -1702,22 +1763,31 @@ public partial class MainWindow : Window
                     image.Stretch != Stretch.Fill || image.Margin != new Thickness(2) ||
                     image.IsHitTestVisible || RenderOptions.GetBitmapBlendingMode(image) == BitmapBlendingMode.Plus)
                     return false;
-                size = MarkerSize(entity, transform, sprite: new SceneMarkerSprite(path, null));
-                if (!MarkerShellMatches(marker, size.Width, size.Height, transform.RotationDegrees, fill, outline, opacity))
+                size = MarkerSize(entity, oldTransform, sprite: new SceneMarkerSprite(path, null), zoom: previousZoom);
+                if (!MarkerShellMatches(marker, size.Width, size.Height, oldTransform.RotationDegrees, fill, outline, opacity))
                     return false;
+                if (resizeMarker) size = MarkerSize(entity, transform, sprite: new SceneMarkerSprite(path, null));
             }
             else
             {
-                size = MarkerSize(entity, transform, sprite: new SceneMarkerSprite(null, null));
-                if (!PlainMarkerMatches(marker, entity, size.Width, size.Height, transform.RotationDegrees, fill, outline, opacity))
+                size = MarkerSize(entity, oldTransform, sprite: new SceneMarkerSprite(null, null), zoom: previousZoom);
+                if (!PlainMarkerMatches(marker, entity, size.Width, size.Height, oldTransform.RotationDegrees, fill, outline, opacity))
                     return false;
+                if (resizeMarker) size = MarkerSize(entity, transform, sprite: new SceneMarkerSprite(null, null));
+            }
+            if (sizes is not null) sizes[index] = size;
+            if (isActive && reshaping)
+            {
+                activeIndex = index;
+                activeSize = size;
+                activeTransform = transform;
             }
             positions[index++] = new Point(
                 SceneCanvas.Bounds.Width / 2 + _cameraOffset.X + transform.PositionX * _cameraZoom - size.Width / 2,
                 SceneCanvas.Bounds.Height / 2 + _cameraOffset.Y + transform.PositionY * _cameraZoom - size.Height / 2);
         }
         // Extra controls include ghosts, brushes, marquee or other overlays; use the normal path.
-        if (index != positions.Length) return false;
+        if (index != positions.Length || selectedMotion && active is null) return false;
 
         RefreshPinnedInspector();
         _spriteTints.BeginFrame();
@@ -1727,8 +1797,32 @@ public partial class MainWindow : Window
         for (int i = 0; i < positions.Length; i++)
         {
             var marker = SceneCanvas.Children[i];
+            if (sizes is not null)
+            {
+                marker.Width = sizes[i].Width;
+                marker.Height = sizes[i].Height;
+            }
+            else if (i == activeIndex)
+            {
+                marker.Width = activeSize.Width;
+                marker.Height = activeSize.Height;
+                marker.RenderTransform = new RotateTransform(activeTransform.RotationDegrees);
+            }
             Canvas.SetLeft(marker, positions[i].X);
             Canvas.SetTop(marker, positions[i].Y);
+        }
+        if (active is not null)
+        {
+            // Only the two owned trailing handles are replaced, using their original rendering path.
+            SceneCanvas.Children.RemoveAt(positions.Length + 1);
+            SceneCanvas.Children.RemoveAt(positions.Length);
+            // Preserve the ordinary selected guide evaluation even during a camera pan.
+            // Eligible simple entities have no route/light/shadow component; more complex
+            // scenes have already taken the unchanged full-render fallback.
+            DrawTileRouteGuide(active, tiles);
+            DrawLightGuide(active);
+            DrawShadowGuide(active);
+            DrawHandles(active);
         }
         return true;
     }
@@ -1915,6 +2009,13 @@ public partial class MainWindow : Window
         if (_marquee is not null)
         {
             if (e.Key == Key.Escape) FinishBox(null);
+            e.Handled = true;
+            return;
+        }
+        if (e.Key == Key.Escape && _prefabPlacement is not null)
+        {
+            CancelPrefabPlacement();
+            SetStatus(EditorLocalization.Get("PrefabPlacementCancelled"));
             e.Handled = true;
             return;
         }

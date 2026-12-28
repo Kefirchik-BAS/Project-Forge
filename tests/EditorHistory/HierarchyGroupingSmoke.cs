@@ -9,6 +9,7 @@ public partial class MainWindow
     /// <summary>Exercise the actual group preview and one undoable creation of a disabled organizational parent.</summary>
     private async Task VerifyHierarchyGroupingAsync(DirectoryInfo root)
     {
+        await VerifyLeftRailModesAsync(root);
         static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         static T Find<T>(Control owner, string name) where T : Control =>
             owner.GetLogicalDescendants().OfType<T>().Single(item => item.Name == name);

@@ -1,0 +1,169 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
+using SkiaSharp;
+
+namespace ProjectForge.Editor;
+
+public partial class MainWindow
+{
+    /// <summary>Exercise actual rail modes, expanded hierarchy geometry, resource reveal and exact transient state restoration.</summary>
+    private async Task VerifyLeftRailModesAsync(DirectoryInfo root)
+    {
+        async Task Until(Func<bool> done,string error)
+        {
+            for(int i=0;i<250;i++) { if(done())return; await Task.Delay(20); }
+            throw new Exception($"{error} mode={_leftRailMode}, selector={LeftRailModeCombo.SelectedIndex}, " +
+                $"viewport={ForgeLeftScroll.Viewport.Height:0.##}, extent={ForgeLeftScroll.Extent.Height:0.##}, " +
+                $"list={SceneHierarchyList.Bounds.Height:0.##}/{SceneHierarchyList.Height:0.##}, " +
+                $"origin={SceneHierarchyList.TranslatePoint(new Point(0,0),LeftRailContent)?.Y:0.##}, " +
+                $"tools={HierarchyOptionalMiddle.IsEffectivelyVisible}, rail={ProjectHierarchyPanel.IsEffectivelyVisible}.");
+        }
+        var previousLayout=CapturePanels();
+        var previousTree=HierarchyTreeToggle.IsChecked;
+        var project=await _projectService.CreateAsync(root.FullName,"Left rail modes");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        const string asset="Assets/Sprites/rail-source.png";
+        using(var bitmap=new SKBitmap(32,16))
+        {
+            bitmap.Erase(SKColors.CornflowerBlue);
+            using var image=SKImage.FromBitmap(bitmap);
+            using var data=image.Encode(SKEncodedImageFormat.Png,100);
+            File.WriteAllBytes(Path.Combine(directory,asset),data.ToArray());
+        }
+        var items=Enumerable.Range(1,36).Select(i=>ForgeSceneTransform2D.Write(
+            new ForgeSceneEntity{Id=Guid.NewGuid(),Name=$"Panel object {i:D2}"}, new ForgeTransform2D(i*15,0,0,1,1))).ToArray();
+        items[0]=ForgeSceneSprite2D.Write(items[0],asset);
+        items[2]=items[2] with{ParentId=items[0].Id};
+        items[3]=items[3] with{ParentId=items[0].Id};
+        await _projectService.SaveSceneAsync(project,scene with{Entities=items});
+        await ShowProjectAsync(project);
+        var baseline=_currentScene!;
+        var profiles=_workspaceProfiles.Items.ToArray();
+        var layout=CapturePanels() with{Hierarchy=true,Inspector=true,Output=false,ResourceTab=false,SwapSides=false,OutputAcrossWidth=false,Left=285};
+        ApplyPanelProfile(layout);
+        HierarchyTreeToggle.IsChecked=true;
+        RefreshHierarchy(selectionIds:[items[0].Id,items[1].Id]);
+        var selection=SelectedIds();
+        SceneHierarchySearch.Text="Panel object";
+        await Until(()=>SceneHierarchyList.ItemCount==36 && SelectedIds().SequenceEqual(selection) &&
+            SceneHierarchyList.Bounds.Height>=175,"Left rail hierarchy fixture did not settle.");
+        LeftProjectSection.IsExpanded=false;
+        LeftSpritesSection.IsExpanded=true;
+        // Scroll the ordinary rail away from the top; returning must restore this independently of focus.
+        ForgeLeftScroll.Offset=new Vector(0,Math.Min(120,ForgeLeftScroll.Extent.Height-ForgeLeftScroll.Viewport.Height));
+        await Task.Delay(100);
+        var allOffset=ForgeLeftScroll.Offset;
+        if(allOffset.Y<20 || _leftRailMode!=LeftRailMode.All || SceneHierarchyList.Height!=DefaultHierarchyHeight)
+            throw new Exception("Ordinary left rail did not have independently scrollable sections.");
+        void Unchanged()
+        {
+            if(!ReferenceEquals(baseline,_currentScene)||!SelectedIds().SequenceEqual(selection)||HasChanges||UndoMenu.IsEnabled||
+                CapturePanels()!=layout||!_workspaceProfiles.Items.SequenceEqual(profiles)||SceneHierarchySearch.Text!="Panel object"||
+                HierarchyTreeToggle.IsChecked!=true)
+                throw new Exception("Left rail mode changed authored scene, selection, filter, tree or profile.");
+        }
+        // Native CI windows can have a smaller available client area (monitor work area/DPI).
+        // Assert the actual allocated list against the measured available rail, not a headless 900px fixture.
+        double? ListOrigin()=>SceneHierarchyList.TranslatePoint(new Point(0,0),LeftRailContent)?.Y;
+        bool FocusedGeometry()
+        {
+            if(_leftRailMode!=LeftRailMode.Hierarchy||!LeftHierarchySection.IsExpanded||
+                !SceneHierarchyList.IsEffectivelyVisible||ForgeLeftScroll.Viewport.Height<=0||
+                ListOrigin() is not double top||!double.IsFinite(top)||top<=0)return false;
+            double available=ForgeLeftScroll.Viewport.Height-top-8;
+            double expected=Math.Clamp(Math.Floor(available),DefaultHierarchyHeight,1600);
+            // The minimum permits short windows to retain the useful list via the outer scrollbar.
+            // A large viewport must allocate its full available height, not merely the old 176px.
+            return Math.Abs(SceneHierarchyList.Height-expected)<1&&
+                Math.Abs(SceneHierarchyList.Bounds.Height-expected)<2&&
+                HierarchyListScroll() is {Viewport.Height:>0}&&
+                (available>=DefaultHierarchyHeight||ForgeLeftScroll.Extent.Height>ForgeLeftScroll.Viewport.Height);
+        }
+        // Visibility can change before the native Expander/ListBox is arranged. In a short viewport
+        // both old and new list allocations clamp to 176, so also require stable actual header geometry.
+        (double Top,double Viewport,double List)? lastGeometry=null;
+        int settled=0;
+        bool SettledFocusedGeometry()
+        {
+            if(!FocusedGeometry()){lastGeometry=null;settled=0;return false;}
+            var current=(ListOrigin()!.Value,ForgeLeftScroll.Viewport.Height,SceneHierarchyList.Bounds.Height);
+            if(lastGeometry==current)settled++;else{lastGeometry=current;settled=1;}
+            return settled>=4;
+        }
+        try
+        {
+            LeftRailModeCombo.SelectedIndex=1;
+            await Until(()=>SettledFocusedGeometry()&&!LeftProjectSection.IsEffectivelyVisible&&!HierarchyOptionalMiddle.IsEffectivelyVisible,
+                "Full hierarchy did not fill measured available list space.");
+            double expanded=SceneHierarchyList.Bounds.Height,compactOrigin=ListOrigin()!.Value;
+            if(!SceneHierarchySearch.IsEffectivelyVisible || !HierarchyTreeToggle.IsEffectivelyVisible ||
+                !HierarchyFocusToolsToggle.IsEffectivelyVisible || SceneHierarchyList.ItemCount!=36)
+                throw new Exception("Full hierarchy lost search, tree or list access.");
+            Unchanged();
+            await Task.Delay(100); CaptureTestWindow(this,"workspace-rail-full-hierarchy");
+            lastGeometry=null;settled=0;
+            HierarchyFocusToolsToggle.IsChecked=true;
+            await Until(()=>HierarchyOptionalMiddle.IsEffectivelyVisible && ListOrigin() is double toolsOrigin&&
+                toolsOrigin>compactOrigin+30&&SettledFocusedGeometry()&&
+                SceneHierarchyList.Bounds.Height<=expanded+2,
+                "Optional hierarchy tools did not reallocate measured list space.");
+            // When there is room above the minimum, revealing actual toolbar geometry must shrink the inner list.
+            if(expanded>DefaultHierarchyHeight+30&&SceneHierarchyList.Bounds.Height>=expanded-30)
+                throw new Exception("Optional tools consumed visible space without shrinking the expanded list.");
+            lastGeometry=null;settled=0;
+            HierarchyFocusToolsToggle.IsChecked=false;
+            await Until(()=>ListOrigin() is double restored&&Math.Abs(restored-compactOrigin)<3&&SettledFocusedGeometry()&&
+                Math.Abs(SceneHierarchyList.Bounds.Height-expanded)<3,"Collapsing tools did not restore measured list space.");
+            lastGeometry=null;settled=0;
+            OnFocusSceneClick(this,new RoutedEventArgs());
+            OnFocusSceneClick(this,new RoutedEventArgs());
+            await Until(()=>SettledFocusedGeometry()&&Math.Abs(SceneHierarchyList.Bounds.Height-expanded)<3,
+                "Temporary F11 lost the rail mode or measured list size.");
+            Unchanged();
+
+            LeftRailModeCombo.SelectedIndex=2;
+            await Until(()=>_leftRailMode==LeftRailMode.Project && LeftProjectSection.IsEffectivelyVisible &&
+                LeftScenesSection.IsEffectivelyVisible && !LeftSpritesSection.IsEffectivelyVisible &&
+                !LeftHierarchySection.IsEffectivelyVisible && SceneHierarchyList.Height==DefaultHierarchyHeight,
+                "Project/scenes mode did not reveal the correct sections.");
+            if(!LeftProjectSection.IsExpanded) throw new Exception("Dedicated project mode hid its first section.");
+            Unchanged();
+            await Task.Delay(100); CaptureTestWindow(this,"workspace-rail-project");
+            // Ordinary metadata navigation reveals the existing specialized asset controls from another mode.
+            var entry=ProjectResourceCatalog.Scan(directory).Entries.Single(e=>e.RelativePath==asset);
+            await NavigateResourceAsync(_currentProject!,entry);
+            await Until(()=>_leftRailMode==LeftRailMode.Assets && LeftSpritesSection.IsEffectivelyVisible &&
+                LeftPrefabsSection.IsEffectivelyVisible && !LeftScenesSection.IsEffectivelyVisible &&
+                SpriteAssetsList.SelectedItem is SpriteAssetEntry selected && selected.AssetPath==asset,
+                "Resource reveal did not select the exact asset in the visible resources rail.");
+            Unchanged();
+            await Task.Delay(100); CaptureTestWindow(this,"workspace-rail-assets");
+
+            LeftRailModeCombo.SelectedIndex=0;
+            await Until(()=>_leftRailMode==LeftRailMode.All && LeftProjectSection.IsEffectivelyVisible &&
+                !LeftProjectSection.IsExpanded && LeftSpritesSection.IsExpanded &&
+                SceneHierarchyList.Bounds.Height>=175 && SceneHierarchyList.Height==DefaultHierarchyHeight &&
+                Math.Abs(ForgeLeftScroll.Offset.Y-allOffset.Y)<3,
+                "Returning to ordinary rail lost expansion or scroll state.");
+            Unchanged();
+            _saving=true;
+            try
+            {
+                LeftRailModeCombo.SelectedIndex=1;
+                await Until(()=>_leftRailMode==LeftRailMode.All&&LeftRailModeCombo.SelectedIndex==0,
+                    "A busy editor permitted changing the rail mode.");
+            }
+            finally { _saving=false; }
+            Unchanged();
+        }
+        finally
+        {
+            ResetLeftRail();
+            HierarchyTreeToggle.IsChecked=previousTree;
+            ApplyPanelProfile(previousLayout);
+        }
+    }
+}

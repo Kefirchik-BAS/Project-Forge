@@ -44,6 +44,8 @@ public partial class MainWindow
             return;
         }
         RefreshHierarchy(choice.Id);
+        if (ProjectHierarchyPanel.IsEffectivelyVisible && _leftRailMode is not (LeftRailMode.All or LeftRailMode.Hierarchy))
+            SetLeftRailMode(LeftRailMode.Hierarchy);
         if (choice.Frame) FocusSelection();
         // Keep the hierarchy in sync if it is visible; never reopen a dock or unhide an object implicitly.
         Dispatcher.UIThread.Post(() =>

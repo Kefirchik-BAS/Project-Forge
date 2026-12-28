@@ -37,6 +37,12 @@ internal sealed partial class ProjectCodeWindow
         var go = new Button { Name = "CodeGotoLine", Content = EditorLocalization.Get("CodeGotoLine"), Margin = new Thickness(4, 0) };
         go.Click += (_, _) => GoToSourcePosition();
         row.Children.Add(go); row.Children.Add(_gotoResult);
+        var replace = new Button { Name = "CodeReplaceOpen", Content = EditorLocalization.Get("CodeReplaceTitle"), Margin = new Thickness(4, 0) };
+        replace.Click += async (_, _) => await ReplaceSourceAsync(); row.Children.Add(replace);
+        var projectFind = new Button { Name = "CodeProjectSearchOpen", Content = EditorLocalization.Get("CodeProjectSearchTitle"), Margin = new Thickness(4, 0) };
+        projectFind.Click += async (_, _) => await SearchProjectAsync(); row.Children.Add(projectFind);
+        row.Children.Add(CreateLineEditMenu());
+        row.Children.Add(CreateDraftReviewButton());
         _gotoText.TextChanged += (_, _) => _gotoResult.Text = "";
         _findText.TextChanged += (_, _) => _findResult.Text = "";
         _findCase.IsCheckedChanged += (_, _) => _findResult.Text = "";
@@ -45,7 +51,13 @@ internal sealed partial class ProjectCodeWindow
         {
             if (e.Key == Key.F && e.KeyModifiers.HasFlag(KeyModifiers.Control))
             {
-                _findText.Focus(); _findText.SelectAll(); e.Handled = true;
+                if (e.KeyModifiers.HasFlag(KeyModifiers.Shift)) _ = SearchProjectAsync();
+                else { _findText.Focus(); _findText.SelectAll(); }
+                e.Handled = true;
+            }
+            else if (e.Key == Key.H && e.KeyModifiers.HasFlag(KeyModifiers.Control))
+            {
+                _ = ReplaceSourceAsync(); e.Handled = true;
             }
             else if (e.Key == Key.G && e.KeyModifiers.HasFlag(KeyModifiers.Control))
             {
@@ -61,6 +73,29 @@ internal sealed partial class ProjectCodeWindow
             }
         }, RoutingStrategies.Tunnel);
         return row;
+    }
+
+    private bool _replaceOpen;
+
+    /// <summary>Use an exact reviewed snapshot, never a changed active source or disk file.</summary>
+    private async Task ReplaceSourceAsync()
+    {
+        if (_path is not string path || _replaceOpen) return;
+        string original = CurrentText;
+        _replaceOpen = true;
+        try
+        {
+            var dialog = new CSharpSourceReplaceWindow(Path.GetFileName(path), original, _findText.Text ?? "", _findCase.IsChecked == true);
+            var reviewed = await dialog.ShowDialog<CSharpSourceReplacement?>(this);
+            if (reviewed is null || _path != path || CurrentText != original) return;
+            var confirmed = CSharpSourceReplace.Prepare(original, reviewed.Query, reviewed.Replacement, reviewed.MatchCase);
+            if (confirmed is null || confirmed != reviewed || confirmed.Count == 0 || confirmed.Preview == original) return;
+            _source.Focus();
+            _source.SelectAll();
+            _source.SelectedText = confirmed.Preview;
+            _findResult.Text = EditorLocalization.Format("CodeReplaceApplied", confirmed.Count);
+        }
+        finally { _replaceOpen = false; }
     }
 
     /// <summary>Navigate to a physical one-based UTF-16 position in the visible draft; never interprets #line.</summary>

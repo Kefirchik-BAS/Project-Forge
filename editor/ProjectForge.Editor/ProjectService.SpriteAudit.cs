@@ -42,6 +42,9 @@ public sealed partial class ProjectService
         // A saved authoring brush is also a known project use; it does not enter the game export.
         foreach(var brush in TileBrushStore.Read(directory).Brushes)
             Record(brush.AssetPath,TileBrushStore.RelativePath+" · "+brush.Name);
+        foreach(var stamp in TileStampStore.Read(directory).Presets)
+            foreach(var asset in stamp.Tiles.Select(t=>t.AssetPath).Distinct(StringComparer.Ordinal))
+                Record(asset,TileStampStore.RelativePath+" · "+stamp.Name);
         var prefabs = ListPrefabFiles(project);
         if (prefabs.Length > 4096) throw new InvalidDataException("Sprite audit prefab limit (4096).");
         foreach (string file in prefabs)

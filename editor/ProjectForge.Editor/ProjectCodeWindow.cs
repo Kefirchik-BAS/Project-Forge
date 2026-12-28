@@ -14,8 +14,8 @@ internal sealed partial class ProjectCodeWindow : Window
 {
     private readonly string _directory, _projectPath;
     private readonly ComboBox _files = new() { Name = "CodeFiles" };
-    private readonly TextBox _source = new() { Name = "CodeSource", AcceptsReturn = true, AcceptsTab = true, TextWrapping = TextWrapping.NoWrap,
-        FontFamily = SourceFont(), HorizontalAlignment = HorizontalAlignment.Stretch,
+    private readonly TextBox _source = new() { Name = "CodeSource", AcceptsReturn = true, AcceptsTab = true, ClearSelectionOnLostFocus = false, TextWrapping = TextWrapping.NoWrap,
+        FontFamily = SourceFont(), FontSize = DefaultSourceFontSize, HorizontalAlignment = HorizontalAlignment.Stretch,
         VerticalAlignment = VerticalAlignment.Stretch };
     private readonly ListBox _outline = new();
     private readonly TextBlock _status = new() { Name = "CodeStatus", TextWrapping = TextWrapping.Wrap };
@@ -36,6 +36,7 @@ internal sealed partial class ProjectCodeWindow : Window
     /// <summary>Keep the active filename distinct from the pending selection in the file list.</summary>
     private void UpdateCaption()
     {
+        RefreshSourceViewStatus();
         Title = EditorLocalization.Get("CodeTitle") + (_path is null ? "" : " · " + Path.GetFileName(_path)) +
             (IsDirty ? " *" : "") +
             (_drafts.Count == 0 ? "" : "  ·  " + EditorLocalization.Get("CodeBuffers") + " " + _drafts.Count);
@@ -112,7 +113,8 @@ internal sealed partial class ProjectCodeWindow : Window
         nav.Children.Add(new TextBlock { Text = EditorLocalization.Get("CodeOutline"), FontWeight = FontWeight.SemiBold });
         Grid.SetRow(_outline, 1); nav.Children.Add(_outline); body.Children.Add(nav);
         Grid.SetColumn(_source, 1); body.Children.Add(_source); Grid.SetRow(body, 1); root.Children.Add(body);
-        Grid.SetRow(_status, 2); root.Children.Add(_status);
+        var sourceStatus = CreateSourceStatus();
+        Grid.SetRow(sourceStatus, 2); root.Children.Add(sourceStatus);
         var diagnosticPanel = CreateDiagnosticPanel();
         Grid.SetRow(diagnosticPanel, 3); root.Children.Add(diagnosticPanel); Content = root;
         _source.TextChanged += (_, _) =>

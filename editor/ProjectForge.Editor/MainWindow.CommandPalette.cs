@@ -39,6 +39,7 @@ public partial class MainWindow
         yield return Bound("MaterialsTitle", keys.Materials, "материалы materials", OnMaterialsClick);
         if (SaveBranchPrefabButton.IsEnabled) yield return Tool("SaveBranchPrefab", "сохранить ветвь шаблон префаб branch prefab save", OnSaveBranchPrefabClick);
         if (_layoutOpen) yield return Tool("SceneObjectFindMenu", "найти объект сцены поиск переход find scene object navigate", OnSceneObjectFinderClick);
+        if (_layoutOpen) yield return Tool("SceneSelectionSetsManage", "наборы выделения сохранить группу uuid saved selection sets", OnSceneSelectionSetsManageClick);
         if (HierarchyCollapseAllButton.IsEnabled && HierarchyCollapseActions.IsVisible) yield return Tool("HierarchyCollapseAll", "дерево свернуть ветви collapse hierarchy", OnHierarchyCollapseAllClick);
         if (HierarchyExpandAllButton.IsEnabled && HierarchyCollapseActions.IsVisible) yield return Tool("HierarchyExpandAll", "дерево раскрыть ветви expand hierarchy", OnHierarchyExpandAllClick);
         if (HierarchySelectParentButton.IsEnabled) yield return Tool("HierarchySelectParent", "выделить родитель уровень вверх select parent ascend", OnHierarchySelectParentClick);
@@ -84,6 +85,13 @@ public partial class MainWindow
             "фокус сцена focus scene", () => OnFocusSceneClick(this, new RoutedEventArgs()));
         yield return Tool("WorkspaceShortcuts", "горячие клавиши shortcuts keyboard", OnWorkspaceShortcutsClick);
         yield return Tool("WorkspaceProfiles", "профили workspace profiles", OnWorkspaceProfilesClick);
+        if (_layoutOpen && ProjectHierarchyPanel.IsVisible)
+        {
+            yield return new PaletteEntry(EditorLocalization.Get("LeftRailAll"), "левая панель все разделы left rail all sections", () => SetLeftRailMode(LeftRailMode.All));
+            yield return new PaletteEntry(EditorLocalization.Get("LeftRailHierarchy"), "левая панель полная иерархия left rail full hierarchy", () => SetLeftRailMode(LeftRailMode.Hierarchy));
+            yield return new PaletteEntry(EditorLocalization.Get("LeftRailProject"), "левая панель проект сцены left rail project scenes", () => SetLeftRailMode(LeftRailMode.Project));
+            yield return new PaletteEntry(EditorLocalization.Get("LeftRailAssets"), "левая панель ресурсы префабы left rail assets prefabs", () => SetLeftRailMode(LeftRailMode.Assets));
+        }
         if (_layoutOpen)
         {
             yield return new PaletteEntry(EditorLocalization.Get("WorkspacePresetScene"), "раскладка сцена layout scene", () => ApplyWorkspacePreset(WorkspacePreset.Scene));

@@ -270,6 +270,18 @@ public partial class MainWindow
     {
         var panels = CapturePanels();
         if (_focusScene || !panels.Hierarchy) ApplyPanelProfile(panels with { Hierarchy = true });
+        if (_leftRailMode is not (LeftRailMode.All or LeftRailMode.Assets))
+        {
+            if (!SetLeftRailMode(LeftRailMode.Assets)) return;
+            var project = _currentProject;
+            foreach (var expander in list.GetLogicalAncestors().OfType<Expander>()) expander.IsExpanded = true;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (ReferenceEquals(project, _currentProject) && _leftRailMode == LeftRailMode.Assets && list.IsEffectivelyVisible)
+                { list.BringIntoView(); list.Focus(); }
+            }, DispatcherPriority.Loaded);
+            return;
+        }
         foreach (var expander in list.GetLogicalAncestors().OfType<Expander>()) expander.IsExpanded = true;
         list.BringIntoView();
         list.Focus();

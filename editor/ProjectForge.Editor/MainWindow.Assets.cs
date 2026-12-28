@@ -236,6 +236,7 @@ public partial class MainWindow
     /// <summary>Arm the same canvas tool from either the sprite library or the project browser.</summary>
     private void ArmSpritePlacement(string path, TileSourceRect? region)
     {
+        CancelPrefabPlacement();
         _placementAsset = path;
         _placementRegion = region;
         SpritePlacementHint.IsVisible = true;
@@ -270,6 +271,7 @@ public partial class MainWindow
     private void OnPlacementExited(object? sender, Avalonia.Input.PointerEventArgs e)
     {
         HidePlacementGhost();
+        PrefabPlacementCanvas.Children.Clear();
         if (_brushStroke is null) HideBrushGhost();
     }
 
@@ -297,6 +299,7 @@ public partial class MainWindow
     /// <summary>Disarms placement without modifying the scene.</summary>
     private void CancelSpritePlacement()
     {
+        CancelPrefabPlacement();
         HidePlacementGhost();
         CancelBrushStroke();
         _brushMode = _eraseMode = _spritePickerMode = false;

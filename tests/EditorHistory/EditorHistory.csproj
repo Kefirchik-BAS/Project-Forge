@@ -26,6 +26,8 @@
     <Compile Remove="DialogueExistingSmoke.cs" />
     <Compile Remove="SceneArchiveSmoke.cs" />
     <Compile Remove="GraphTransformSmoke.cs" />
+    <Compile Remove="CompositeTileStampSmoke.cs" />
+    <Compile Remove="TileStampLibrarySmoke.cs" />
     <Compile Remove="TileMapSmoke.cs" />
     <Compile Remove="SpriteRegionSmoke.cs" />
     <Compile Remove="ParticleEditorSmoke.cs" />
@@ -49,8 +51,12 @@
     <Compile Remove="SceneBackgroundCopySmoke.cs" />
     <Compile Remove="SpriteSwapSmoke.cs" />
     <Compile Remove="GroupRenameSmoke.cs" />
+    <Compile Remove="ViewportBookmarksSmoke.cs" />
+    <Compile Remove="SceneSelectionSetsSmoke.cs" />
     <Compile Remove="SceneObjectFinderSmoke.cs" />
     <Compile Remove="HierarchyGroupingSmoke.cs" />
+    <Compile Remove="PrefabPlacementSmoke.cs" />
+    <Compile Remove="LeftRailModesSmoke.cs" />
     <Compile Remove="GraphNodeValuesSmoke.cs" />
     <Compile Remove="InspectorHeaderSmoke.cs" />
     <Compile Remove="ObjectResourceSourcesSmoke.cs" />
