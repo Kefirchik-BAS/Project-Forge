@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
+using ProjectForge.Gameplay;
 using ProjectForge.GameUI;
 using ProjectForge.VisualLogic;
 
@@ -9,6 +10,170 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Two-counter goal HUD authoring and exact re-edit of QuestLab with a real previous manual save.</summary>
+    private async Task VerifyExistingMissionHudEditAsync(DirectoryInfo root)
+    {
+        const string inventory="Quest.Samples",completed="Quest.Delivered";
+        string L(string key)=>EditorLocalization.Get(key);
+        var project=await _projectService.CreateFromTemplateAsync(root.FullName,"Edit quest goal HUD",Path.GetFullPath("samples/2D-Demo"),questLab:true);
+        var scene=await _projectService.LoadMainSceneAsync(project);var catalog=await _projectService.LoadSceneCatalogAsync(project,scene);
+        var hud=SceneHud.Read(scene);var button=hud.Buttons.Single();var goal=hud.Texts.Single(t=>t.Text==L("QuestLabInitial"));
+        var source=await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Mission edit initial graph missing");
+        SceneGraphDraft Draft(ForgeSceneManifest level,GraphDocument doc)=>new(doc,ProjectService.GraphTriggers(level),ProjectService.GraphSceneTargets(level,catalog),
+            ProjectService.GraphEntities(level),ProjectService.GraphButtons(level),ProjectService.GraphHudElements(level),hudTexts:ProjectService.GraphHudTexts(level));
+        var fixture=Draft(scene,source.Document);var shape=fixture.MissionHudEdits(scene).Single();
+        var original=shape.Initial;var edited=original with{InitialText="Соберите образцы.",ProgressText="Образцы готовы, сдайте их роботу.",ReadyText="Задание сдано. К выходу!",ProgressThreshold=2};
+        if(!shape.TwoKeys||shape.ReadyKey!=completed||shape.ProgressKey!=inventory||shape.Target!=goal.Id||
+            original.Threshold!=1||original.ProgressThreshold!=3||fixture.ApplyMissionHudEdit(scene,shape,original)||fixture.CanUndo||shape.Changes(edited).Length!=4)
+            throw new Exception("Mission edit initial identity or no-op incorrect");
+        foreach(var invalid in new[]{edited with{CounterKey="Other"},edited with{ProgressCounterKey=null},edited with{ProgressThreshold=0},edited with{ReadyText=" "}})
+        {
+            try{fixture.ApplyMissionHudEdit(scene,shape,invalid);throw new Exception("Mission edit invalid settings accepted");}catch(InvalidOperationException){}
+            if(!ReferenceEquals(fixture.Document,source.Document))throw new Exception("Mission invalid edit changed graph");
+        }
+        var stale=Draft(scene,source.Document);var staleShape=stale.MissionHudEdits(scene).Single();
+        stale.SetProperties(staleShape.InitialCaption,"Новая правка",goal.Id,0);var retained=stale.Document;
+        try{stale.ApplyMissionHudEdit(scene,staleShape,edited);throw new Exception("Mission stale capture accepted");}catch(InvalidOperationException){}
+        if(!ReferenceEquals(retained,stale.Document))throw new Exception("Mission stale edit changed draft");
+        var competing=Draft(scene,source.Document);var writer=competing.AddNode(GraphNodeTypes.SetHudText,400,3200);
+        competing.SetProperties(writer,"Чужой писатель",goal.Id,0);if(competing.MissionHudEdits(scene).Length!=0)throw new Exception("Mission competing caption writer accepted");
+        var altered=Draft(scene,source.Document);altered.SetProperties(shape.ProgressCondition,inventory,null,3,sessionOperation:"eq");
+        if(altered.MissionHudEdits(scene).Length!=0)throw new Exception("Mission altered predicate accepted");
+        // New no-code two-key insertion can coexist with the original goal on a different exact HUD text.
+        var secondText=goal with{Id=Guid.NewGuid(),Text="Другой статус"};var extended=SceneHud.Write(scene,hud with{Texts=[..hud.Texts,secondText]});
+        var two=Draft(extended,source.Document);var otherOptions=new MissionHudRecipeSettings("Other.Done",1,secondText.Id,"Начало","Готовность","Завершено","Other.Stock",2);
+        if((otherOptions with{ProgressCounterKey=otherOptions.CounterKey}).IsValid)throw new Exception("Mission insertion accepted duplicate keys");
+        two.InsertMissionHudRecipe(extended,otherOptions);
+        var both=two.MissionHudEdits(extended);
+        if(both.Length!=2||both.Single(s=>s.Target==secondText.Id).Initial!=otherOptions)throw new Exception("Mission two-key insertion not recognized");
+        var state=new GraphSessionState();state.TryWrite("Other.Stock",2);
+        var instance=two.Compile().Instantiate(session:state);var start=instance.Start();
+        if(!start.Commands.Any(c=>c.Kind==GraphGameCommandKind.SetHudText&&c.HudElementId==secondText.Id&&c.HudText=="Готовность"))throw new Exception("Mission two-key readiness unavailable on Start");
+
+        string runtime=Path.Combine(root.FullName,"MissionEditRuntime"),oldParent=Path.Combine(root.FullName,"MissionEditOld"),newParent=Path.Combine(root.FullName,"MissionEditNew"),saves=Path.Combine(root.FullName,"MissionEditSaves");
+        Directory.CreateDirectory(Path.Combine(runtime,"Engine"));Directory.CreateDirectory(Path.Combine(runtime,"Editor"));Directory.CreateDirectory(oldParent);Directory.CreateDirectory(newParent);
+        File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");WriteRuntimeFixtureManifest(runtime);
+        string Data(string exe)=>Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj");
+        string oldData=Data(await ProjectService.ExportGameAsync(runtime,oldParent,project,scene));
+        var oldExport=await _projectService.OpenAsync(oldData);var store=new CheckpointSaveStore(saves,oldExport.ProjectId,1);
+        var game=RuntimePreviewWindow.OpenGame(oldData,saves);
+        string near=EditorLocalization.Format("ScriptQuestNearBoth","E");
+        bool Displays(string t)=>game.GetVisualDescendants().OfType<TextBlock>().Any(label=>label.IsEffectivelyVisible&&label.Text==t);
+        bool State(int count,int flag)=>Displays(L("QuestLabInventory")+count)&&Displays(L("QuestLabDelivered")+flag);
+        async Task Until(Func<bool> ok,string error){for(int i=0;i<220&&!ok();i++)await Task.Delay(40);if(!ok())throw new Exception(error);}
+        void Move(bool down)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=down?KeyDownEvent:KeyUpEvent,PhysicalKey=PhysicalKey.D});
+        void Pause()=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.Escape});
+        Button GameAction(string resource)=>game.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L(resource));
+        void SmallWindow(){game.Width=640;game.Height=420;game.Show();}
+        try
+        {
+            SmallWindow();await Until(()=>State(0,0)&&Displays(original.InitialText),"Mission old standalone initial HUD");
+            Move(true);await Until(()=>State(3,0)&&Displays(near)&&Displays(original.ProgressText),"Mission old recipient unreachable");Move(false);
+            Pause();game.UpdateLayout();var save=GameAction("GameSaveCheckpoint");
+            await Until(()=>save.IsEffectivelyVisible&&save.IsEnabled,"Mission old manual save unavailable");save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(()=>store.Exists(),"Mission old slot missing");
+            var snapshot=store.Load();if(snapshot.Session.Single(v=>v.Key==inventory).Value!=3||snapshot.Session.Any(v=>v.Key==completed&&v.Value!=0))throw new Exception("Mission old save incorrect");
+        }finally{game.Close();}
+        byte[] sceneBytes=File.ReadAllBytes(scene.SceneFilePath),graphBefore=source.Bytes.ToArray();
+        await ShowProjectAsync(project);
+        var opening=ShowSceneGraphAsync();GraphEditorWindow? graph=null;
+        static T Find<T>(Window window,string name)where T:Control=>window.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+        static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Button Action(Window window,string resource)=>window.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L(resource));
+        async Task<SceneGraphSource> SavedSource()=>await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Mission source disappeared");
+        try
+        {
+            await Until(()=>(graph=OwnedWindows.OfType<GraphEditorWindow>().SingleOrDefault(w=>w.IsVisible)) is not null,"Mission edit graph missing");
+            var window=graph??throw new Exception("Mission edit graph null");var launch=Find<Button>(window,"GraphMissionEditButton");
+            if(!launch.IsEffectivelyVisible)throw new Exception("Mission edit toolbar action missing");Click(Action(window,"GraphMoreTools"));
+            Click(Action(window,"GraphRecipes"));
+            await Until(()=>window.OwnedWindows.Any(w=>w.IsVisible&&w.Title==L("GraphRecipes")),"Mission creation picker missing");
+            var creation=window.OwnedWindows.Single(w=>w.IsVisible&&w.Title==L("GraphRecipes"));
+            try
+            {
+                Find<ComboBox>(creation,"GraphRecipeChoice").SelectedIndex=4;
+                var target=Find<ComboBox>(creation,"GraphMissionText");target.SelectedIndex=0;
+                Find<TextBox>(creation,"GraphMissionCounter").Text=completed;Find<TextBox>(creation,"GraphMissionThreshold").Text="1";
+                Find<CheckBox>(creation,"GraphMissionTwoKeys").IsChecked=true;
+                var progress=Find<TextBox>(creation,"GraphMissionProgressKey");
+                progress.Text=completed;Find<TextBox>(creation,"GraphMissionProgressThreshold").Text="3";
+                var insert=Find<Button>(creation,"GraphRecipeInsert");await Until(()=>!insert.IsEnabled&&progress.IsEffectivelyVisible,"Mission creation accepted duplicate keys");
+                progress.Text=inventory;await Until(()=>insert.IsEnabled&&Find<TextBlock>(creation,"GraphMissionPreview").Text is {} preview&&preview.Contains(completed)&&preview.Contains(inventory),"Mission creation two-key preview missing");
+                Click(Find<Button>(creation,"GraphRecipeCancel"));await Until(()=>!creation.IsVisible,"Mission creation cancel not closed");
+            }finally{if(creation.IsVisible)creation.Close();}
+            async Task<MissionHudEditWindow> Open()
+            {
+                Click(launch);await Until(()=>window.OwnedWindows.OfType<MissionHudEditWindow>().Any(w=>w.IsVisible),"Mission edit modal missing");
+                return window.OwnedWindows.OfType<MissionHudEditWindow>().Single(w=>w.IsVisible);
+            }
+            void Set(MissionHudEditWindow dialog)
+            {
+                Find<TextBox>(dialog,"MissionEditProgressThreshold").Text="2";Find<TextBox>(dialog,"MissionEditInitial").Text=edited.InitialText;
+                Find<TextBox>(dialog,"MissionEditProgress").Text=edited.ProgressText;Find<TextBox>(dialog,"MissionEditReady").Text=edited.ReadyText;
+            }
+            var modal=await Open();
+            try
+            {
+                var apply=Find<Button>(modal,"MissionEditApply");
+                if(apply.IsEnabled||!Find<TextBlock>(modal,"MissionEditIdentity").Text!.Contains(goal.Id.ToString("D"))||
+                    !Find<TextBlock>(modal,"MissionEditIdentity").Text!.Contains(completed)||!Find<TextBlock>(modal,"MissionEditIdentity").Text!.Contains(inventory))throw new Exception("Mission edit identity/no-op incorrect");
+                Set(modal);await Until(()=>apply.IsEnabled,"Mission edit valid draft rejected");
+                Find<TextBox>(modal,"MissionEditProgressThreshold").Text="0";await Until(()=>!apply.IsEnabled,"Mission edit invalid threshold accepted");
+                Click(Find<Button>(modal,"MissionEditReset"));await Until(()=>!apply.IsEnabled&&Find<TextBox>(modal,"MissionEditProgressThreshold").Text=="3","Mission edit reset failed");
+                Set(modal);await Until(()=>apply.IsEnabled,"Mission edit restored draft rejected");
+                Click(Find<Button>(modal,"MissionEditCancel"));await Until(()=>!modal.IsVisible,"Mission edit cancel not closed");
+            }
+            finally{if(modal.IsVisible)modal.Close();}
+            var afterCancel=await SavedSource();if(Action(window,"GraphUndo").IsEnabled||!graphBefore.SequenceEqual(afterCancel.Bytes))throw new Exception("Mission edit cancel changed graph");
+            modal=await Open();
+            try
+            {
+                Set(modal);var apply=Find<Button>(modal,"MissionEditApply");
+                await Until(()=>apply.IsEnabled&&Find<TextBlock>(modal,"MissionEditPreview").Text is {} preview&&preview.Contains(edited.ProgressText)&&preview.Contains(edited.ReadyText)&&preview.Contains(inventory)&&preview.Contains(completed),"Mission preview incomplete");
+                CaptureTestWindow(modal,"mission-hud-two-key-edit");Click(apply);await Until(()=>!modal.IsVisible,"Mission edit apply not closed");
+            }finally{if(modal.IsVisible)modal.Close();}
+            await Until(()=>Action(window,"GraphUndo").IsEnabled,"Mission edit Undo missing");var afterApply=await SavedSource();if(!graphBefore.SequenceEqual(afterApply.Bytes))throw new Exception("Mission edit wrote before Save");
+            Click(Action(window,"GraphUndo"));await Until(()=>!Action(window,"GraphUndo").IsEnabled&&Action(window,"GraphRedo").IsEnabled,"Mission edit not one Undo");
+            modal=await Open();
+            try{if(Find<TextBox>(modal,"MissionEditProgressThreshold").Text!="3"||Find<TextBox>(modal,"MissionEditReady").Text!=original.ReadyText)throw new Exception("Mission Undo incorrect");Click(Find<Button>(modal,"MissionEditCancel"));await Until(()=>!modal.IsVisible,"Mission Undo modal not closed");}
+            finally{if(modal.IsVisible)modal.Close();}
+            Click(Action(window,"GraphRedo"));await Until(()=>Action(window,"GraphUndo").IsEnabled&&!Action(window,"GraphRedo").IsEnabled,"Mission redo missing");
+            Click(Action(window,"SaveNow"));await Until(()=>!window.IsVisible,"Mission edit Save not closed");await opening;
+        }
+        finally{if(graph?.IsVisible==true)graph.Close(false);await opening;}
+        var saved=await SavedSource();var after=Draft(scene,saved.Document).MissionHudEdits(scene).Single().Initial;
+        if(after!=edited||!sceneBytes.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)))throw new Exception("Mission saved values/scene incorrect");
+        var patch=shape.Changes(edited).ToDictionary(change=>change.Id);
+        var reversed=saved.Document with{Nodes=saved.Document.Nodes.Select(n=>patch.TryGetValue(n.Id,out var change)?n with
+            {Properties=new Dictionary<string,System.Text.Json.JsonElement>(n.Properties){[change.Property]=change.Before}}:n).ToArray()};
+        if(!graphBefore.SequenceEqual(GraphJson.Serialize(reversed)))throw new Exception("Mission edit changed unrelated graph data");
+        try
+        {
+            OnRunClick(this,new RoutedEventArgs());OnPauseRuntimeClick(this,new RoutedEventArgs());var world=_runtimeService??throw new Exception("Mission F5 missing");await Task.Delay(80);world.SetPreviewFocus(true);
+            void Step(int ticks){for(int i=0;i<ticks;i++)OnStepRuntimeClick(this,new RoutedEventArgs());}
+            string Goal()=>world.Hud.Texts.Single(t=>t.Id==goal.Id).Text;
+            void Walk(Func<bool> done){world.SetMovementKey(3,true);for(int i=0;i<240&&!done()&&!world.GameEnded;i++)Step(1);world.SetMovementKey(3,false);if(!done())throw new Exception("Mission F5 route not reached");}
+            if(Goal()!=edited.InitialText)throw new Exception("Mission F5 initial caption");
+            Walk(()=>world.SessionState.Read(inventory)==2);Step(15);
+            if(Goal()!=edited.ProgressText||world.SessionState.Read(completed)!=0)throw new Exception("Mission F5 changed readiness threshold/actual flag");
+            Walk(()=>world.LogicStatus==near);world.QueueHudClick(button.Id);Step(15);
+            if(Goal()!=edited.ReadyText||world.SessionState.Read(inventory)!=0||world.SessionState.Read(completed)!=1)throw new Exception("Mission F5 delivery changed");
+            Walk(()=>world.GameWon);
+        }finally{StopRuntime();}
+        string data=Data(await ProjectService.ExportGameAsync(runtime,newParent,project,scene));var exported=await _projectService.OpenAsync(data);
+        if(exported.ProjectId!=oldExport.ProjectId)throw new Exception("Mission edit export changed project ID");
+        game=RuntimePreviewWindow.OpenGame(data,saves);
+        try
+        {
+            SmallWindow();await Until(()=>State(0,0)&&Displays(edited.InitialText),"Mission re-export fresh state");
+            Pause();game.UpdateLayout();var load=GameAction("GameLoadCheckpoint");await Until(()=>load.IsEffectivelyVisible&&load.IsEnabled,"Mission prior slot load missing");
+            Click(load);await Until(()=>State(3,0)&&Displays(edited.ProgressText),"Mission prior save/readiness not restored");
+            Move(true);await Until(()=>Displays(near),"Mission restored recipient not reached");Move(false);
+            game.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid id&&id==button.Id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(()=>State(0,1)&&Displays(edited.ReadyText),"Mission standalone completed text/flag missing");CaptureTestWindow(game,"mission-hud-edited-delivered-small");
+        }finally{game.Close();}
+    }
+
     /// <summary>Author a decorative state indicator from real graph recipes, then observe F5 and exported game visuals.</summary>
     private async Task VerifyStateIndicatorRecipeAsync(DirectoryInfo root)
     {

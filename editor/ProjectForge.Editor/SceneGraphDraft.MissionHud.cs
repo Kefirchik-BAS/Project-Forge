@@ -29,8 +29,8 @@ internal sealed partial class SceneGraphDraft
         Guid functionEntry = next.AddFunction(name, 40, y + 320, 1440);
         Guid function = next.LocalFunctions().Single(f => f.EntryNodeId == functionEntry).Id;
         Guid result = next.Document.Connections.Single(edge => edge.FromNodeId == functionEntry && edge.FromPortId == "out").ToNodeId;
-        var ready = Condition("ge", options.Threshold, 320, y + 320);
-        var started = Condition("ge", 1, 600, y + 580);
+        var ready = Condition(options.CounterKey, "ge", options.Threshold, 320, y + 320);
+        var started = Condition(options.ProgressCounterKey??options.CounterKey, "ge", options.ProgressThreshold, 600, y + 580);
         var readyText = Caption(options.ReadyText, 880, y + 320);
         var progressText = Caption(options.ProgressText, 880, y + 580);
         var initialText = Caption(options.InitialText, 880, y + 840);
@@ -63,10 +63,10 @@ internal sealed partial class SceneGraphDraft
         Change(next.Document);
         return functionEntry;
 
-        Guid Condition(string operation, int value, double x, double py)
+        Guid Condition(string key, string operation, int value, double x, double py)
         {
             Guid id = next.AddNode(GraphNodeTypes.BranchSessionInt, x, py);
-            next.SetProperties(id, options.CounterKey, null, value, sessionOperation: operation);
+            next.SetProperties(id, key, null, value, sessionOperation: operation);
             return id;
         }
 

@@ -31,14 +31,14 @@ internal static class GraphNodeNotes
         !text.Any(c=>char.IsControl(c) && c is not ('\r' or '\n' or '\t'));
 
     /// <summary>Write only the reserved map and preserve unrelated custom metadata verbatim as JSON values.</summary>
-    internal static GraphDocument Write(GraphDocument document,Dictionary<Guid,string> notes)
+    internal static GraphDocument Write(GraphDocument document,Dictionary<Guid,string> notes, bool pruneStale = true)
     {
         var metadata=document.Metadata is {ValueKind:JsonValueKind.Object} source
             ? source.EnumerateObject().ToDictionary(p=>p.Name,p=>p.Value,StringComparer.Ordinal)
             : new Dictionary<string,JsonElement>(StringComparer.Ordinal);
         // Older editors can leave annotations of deleted nodes behind. Reclaim them on an explicit annotation edit.
         var live=document.Nodes.Select(n=>n.Id).ToHashSet();
-        var values=notes.Where(p=>live.Contains(p.Key)).OrderBy(p=>p.Key)
+        var values=notes.Where(p=>!pruneStale || live.Contains(p.Key)).OrderBy(p=>p.Key)
             .ToDictionary(p=>p.Key.ToString("D"),p=>p.Value,StringComparer.Ordinal);
         if(values.Count==0)metadata.Remove(Key);
         else metadata[Key]=JsonSerializer.SerializeToElement(values);

@@ -86,6 +86,7 @@ internal sealed partial class GraphEditorWindow
                 }
                 _selected = _groupNodes.Count == 0 ? null : _groupNodes.First();
                 _armed = null;
+                ShowGraphSidebar(GraphSidebarSection.Properties);
                 RefreshSelection();
                 RefreshInspector();
                 _status.Text = T("GraphGroupHelp") + " · " + _groupNodes.Count;

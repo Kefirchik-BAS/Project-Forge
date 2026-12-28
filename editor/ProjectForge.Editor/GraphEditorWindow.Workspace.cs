@@ -185,6 +185,13 @@ internal sealed partial class GraphEditorWindow
             SelectedIndex = textTargets.Length == 1 ? 0 : -1, PlaceholderText = T("GraphMissionChooseText") };
         var missionThreshold = new TextBox { Name = "GraphMissionThreshold", Text = "3", MaxLength = 7 };
         TextBox Caption(string name,string label) => new() { Name = name, Text = T(label), MaxLength = 300, TextWrapping = Avalonia.Media.TextWrapping.Wrap, AcceptsReturn = true, MinHeight = 34, MaxHeight = 80 };
+        var missionMode=new CheckBox{Name="GraphMissionTwoKeys",Content=T("GraphMissionTwoKeys")};
+        var missionSecondKey=new TextBox{Name="GraphMissionProgressKey",Text="Inventory.Items",MaxLength=GraphSessionState.MaxKeyLength};
+        var missionSecondSuggestions=new ComboBox{Name="GraphMissionProgressSuggestions",HorizontalAlignment=HorizontalAlignment.Stretch,PlaceholderText=T("ScriptCollectibleSuggestions"),ItemsSource=missionSuggestions.ItemsSource};
+        missionSecondSuggestions.IsVisible=missionSecondSuggestions.Items.Count!=0;
+        var missionSecondThreshold=new TextBox{Name="GraphMissionProgressThreshold",Text="3",MaxLength=7};
+        var missionSecondPanel=new StackPanel{Spacing=4,IsVisible=false,Children={Label(T("GraphMissionProgressKey")),missionSecondKey,missionSecondSuggestions,
+            Label(T("GraphRecipeThreshold")),missionSecondThreshold}};
         var missionInitial = Caption("GraphMissionInitial", "GraphMissionDefaultInitial");
         var missionProgress = Caption("GraphMissionProgress", "GraphMissionDefaultProgress");
         var missionReady = Caption("GraphMissionReady", "GraphMissionDefaultReady");
@@ -194,9 +201,10 @@ internal sealed partial class GraphEditorWindow
         var missionKeyPanel = new StackPanel { Spacing = 4, Children = { Label(T("ScriptCollectibleCounter")), missionKey, missionSuggestions } };
         var missionThresholdPanel = new StackPanel { Spacing = 4, Children = { Label(T("GraphRecipeThreshold")), missionThreshold } };
         Grid.SetColumn(missionThresholdPanel, 1); missionNumbers.Children.Add(missionKeyPanel); missionNumbers.Children.Add(missionThresholdPanel);
-        mission.Children.Add(missionNumbers);
-        mission.Children.Add(Label(T("GraphMissionInitial"))); mission.Children.Add(missionInitial);
-        mission.Children.Add(Label(T("GraphMissionProgress"))); mission.Children.Add(missionProgress);
+        mission.Children.Add(missionNumbers);mission.Children.Add(missionMode);mission.Children.Add(missionSecondPanel);
+        var missionInitialLabel=Label(T("GraphMissionInitial"));var missionProgressLabel=Label(T("GraphMissionProgress"));
+        mission.Children.Add(missionInitialLabel); mission.Children.Add(missionInitial);
+        mission.Children.Add(missionProgressLabel); mission.Children.Add(missionProgress);
         mission.Children.Add(Label(T("GraphMissionReady"))); mission.Children.Add(missionReady);
         mission.Children.Add(missionPreview); mission.Children.Add(Label(T("GraphMissionHelp")));
 
@@ -240,8 +248,10 @@ internal sealed partial class GraphEditorWindow
                 if(missionTarget.SelectedItem is not Choice target ||
                     !int.TryParse(missionThreshold.Text,System.Globalization.NumberStyles.Integer,System.Globalization.CultureInfo.InvariantCulture,out int missionLimit))
                     return null;
+                bool two=missionMode.IsChecked==true;int progressLimit=1;
+                if(two&&!int.TryParse(missionSecondThreshold.Text,System.Globalization.NumberStyles.Integer,System.Globalization.CultureInfo.InvariantCulture,out progressLimit))return null;
                 var settings = new MissionHudRecipeSettings(missionKey.Text??"",missionLimit,target.Id,missionInitial.Text??"",
-                    missionProgress.Text??"",missionReady.Text??"");
+                    missionProgress.Text??"",missionReady.Text??"",two?missionSecondKey.Text??"":null,progressLimit);
                 return settings.TargetAvailable(_scene,_draft.Document)?new(index,"","",1,Mission:settings):null;
             }
             if(index==3)
@@ -262,11 +272,14 @@ internal sealed partial class GraphEditorWindow
         void Validate()
         {
             standard.IsVisible=picker.SelectedIndex<3;counter.IsVisible=picker.SelectedIndex==2;consumable.IsVisible=picker.SelectedIndex==3;mission.IsVisible=picker.SelectedIndex==4;contactSound.IsVisible=picker.SelectedIndex==5;indicator.IsVisible=picker.SelectedIndex==6;
+            bool two=missionMode.IsChecked==true;missionSecondPanel.IsVisible=two;missionInitialLabel.Text=T(two?"GraphMissionTwoInitial":"GraphMissionInitial");missionProgressLabel.Text=T(two?"GraphMissionTwoProgress":"GraphMissionProgress");
             var result=Read(); insert.IsEnabled=result is not null;
             preview.Text=result?.Consumable is { } item ? EditorLocalization.Format("GraphConsumablePreview",item.CounterKey,item.Cost,item.Healing,
                 string.Join(" / ",new[]{item.Key is string selected?KeyLabel(selected):null,
                     item.Button.HasValue?(button.SelectedItem as Choice)?.Label:null}.OfType<string>())):"";
-            missionPreview.Text=result?.Mission is { } goal ? EditorLocalization.Format("GraphMissionPreview",
+            missionPreview.Text=result?.Mission is {ProgressCounterKey: not null} twoGoal?EditorLocalization.Format("GraphMissionTwoPreview",
+                (missionTarget.SelectedItem as Choice)?.Label??"",twoGoal.CounterKey,twoGoal.Threshold,twoGoal.ReadyText,twoGoal.ProgressCounterKey??"",twoGoal.ProgressThreshold,twoGoal.ProgressText,twoGoal.InitialText):
+                result?.Mission is { } goal ? EditorLocalization.Format("GraphMissionPreview",
                 (missionTarget.SelectedItem as Choice)?.Label??"", goal.CounterKey,goal.Threshold,goal.InitialText,
                 goal.Threshold==1?T("GraphMissionNoProgress"):EditorLocalization.Format("GraphMissionProgressPreview",goal.Threshold-1,goal.ProgressText),goal.ReadyText):"";
             indicatorPreview.Text=result?.Indicator is { } visual?EditorLocalization.Format("GraphIndicatorPreview",(indicatorTarget.SelectedItem as Choice)?.Label??"",
@@ -283,6 +296,8 @@ internal sealed partial class GraphEditorWindow
         resource.TextChanged+=(_,_)=>Validate();cost.TextChanged+=(_,_)=>Validate();heal.TextChanged+=(_,_)=>Validate();
         key.SelectionChanged+=(_,_)=>Validate();button.SelectionChanged+=(_,_)=>Validate();
         suggestions.SelectionChanged+=(_,_)=>{if(suggestions.SelectedItem is string value)resource.Text=value;};
+        missionMode.IsCheckedChanged+=(_,_)=>Validate();missionSecondKey.TextChanged+=(_,_)=>Validate();missionSecondThreshold.TextChanged+=(_,_)=>Validate();
+        missionSecondSuggestions.SelectionChanged+=(_,_)=>{if(missionSecondSuggestions.SelectedItem is string value)missionSecondKey.Text=value;};
         missionKey.TextChanged+=(_,_)=>Validate();missionThreshold.TextChanged+=(_,_)=>Validate();
         missionInitial.TextChanged+=(_,_)=>Validate();missionProgress.TextChanged+=(_,_)=>Validate();missionReady.TextChanged+=(_,_)=>Validate();
         missionTarget.SelectionChanged+=(_,_)=>Validate();

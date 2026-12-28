@@ -1648,11 +1648,16 @@ public partial class MainWindow : Window
     private static bool PlainMarkerMatches(Border marker, ForgeSceneEntity entity, double width, double height,
         double rotation, IBrush fill, IBrush outline, double opacity) =>
         marker.Child is TextBlock label && label.Text == entity.Name && ReferenceEquals(label.Foreground, MarkerLabel) &&
+        MarkerShellMatches(marker, width, height, rotation, fill, outline, opacity);
+
+    /// <summary>Check the common border geometry and editor-owned colors independently of its content.</summary>
+    private static bool MarkerShellMatches(Border marker, double width, double height, double rotation,
+        IBrush fill, IBrush outline, double opacity) =>
         marker.Width == width && marker.Height == height && marker.Opacity == opacity &&
         ReferenceEquals(marker.Background, fill) && ReferenceEquals(marker.BorderBrush, outline) &&
         marker.RenderTransform is RotateTransform transform && transform.Angle == rotation;
 
-    /// <summary>Move only an already matching large, transform-only viewport during a middle-button pan.</summary>
+    /// <summary>Move only an already matching large viewport of plain labels or default whole-image sprites during a pan.</summary>
     private bool TryPanPlainScene()
     {
         if (_currentScene is not { } scene || _selectedEntityId.HasValue || SceneCanvas.Children.Count < 128 ||
@@ -1661,26 +1666,50 @@ public partial class MainWindow : Window
         var tiles = SceneTileMap.Read(scene);
         if (tiles.HasBackground || tiles.HasForeground) return false;
 
-        // Only the simple transform-only scene is eligible. No sprite/tint, collider, joint,
-        // material, selection handles, or custom overlay can be skipped.
+        // Only simple transform/default whole-image sprites are eligible. No crop, animation,
+        // presentation/tint, collider, joint, material, selection handles or custom overlay is skipped.
         // Validate every current entity/marker in the existing manual painter order first.
         // A failed check must not move any existing control before the ordinary rebuild.
         var positions = new Point[SceneCanvas.Children.Count];
         int index = 0;
         foreach (var entity in scene.Entities)
         {
-            if (entity.Components.Length > 1 ||
-                (entity.Components.Length == 1 && entity.Components[0].TypeId != "forge.transform2d"))
-                return false;
+            bool hasTransform = false, hasSprite = false;
+            foreach (var component in entity.Components)
+            {
+                if (component.TypeId == "forge.transform2d" && !hasTransform) hasTransform = true;
+                else if (component.TypeId == "forge.sprite2d" && !hasSprite) hasSprite = true;
+                else return false;
+            }
             if (_hiddenObjects.Contains(entity.Id)) continue;
             if (index >= positions.Length || SceneCanvas.Children[index] is not Border { Tag: Guid id } marker || id != entity.Id)
                 return false;
             var transform = ForgeSceneTransform2D.Read(entity);
-            var size = MarkerSize(entity, transform, sprite: new SceneMarkerSprite(null, null));
+            var path = hasSprite ? ForgeSceneSprite2D.ReadAssetPath(entity) : null;
             var selected = IsSelected(entity.Id);
             var (fill, outline, opacity) = MarkerColors(entity, selected);
-            if (!PlainMarkerMatches(marker, entity, size.Width, size.Height, transform.RotationDegrees, fill, outline, opacity))
-                return false;
+            Size size;
+            if (hasSprite)
+            {
+                // A missing/unresolved or changed bitmap must use the ordinary loader next frame.
+                // No image or path is retained here; compare the actual live source against the
+                // current project's existing positive cache, preserving explicit resource refresh.
+                if (_currentProject is null || path is null || !ForgeSceneSprite2D.IsValidAssetPath(path) ||
+                    !_spriteBitmaps.TryGetValue(path, out var bitmap) || marker.Child is not Image image ||
+                    !ReferenceEquals(image.Source, bitmap) || image.Opacity != 1 || image.RenderTransform is not null ||
+                    image.Stretch != Stretch.Fill || image.Margin != new Thickness(2) ||
+                    image.IsHitTestVisible || RenderOptions.GetBitmapBlendingMode(image) == BitmapBlendingMode.Plus)
+                    return false;
+                size = MarkerSize(entity, transform, sprite: new SceneMarkerSprite(path, null));
+                if (!MarkerShellMatches(marker, size.Width, size.Height, transform.RotationDegrees, fill, outline, opacity))
+                    return false;
+            }
+            else
+            {
+                size = MarkerSize(entity, transform, sprite: new SceneMarkerSprite(null, null));
+                if (!PlainMarkerMatches(marker, entity, size.Width, size.Height, transform.RotationDegrees, fill, outline, opacity))
+                    return false;
+            }
             positions[index++] = new Point(
                 SceneCanvas.Bounds.Width / 2 + _cameraOffset.X + transform.PositionX * _cameraZoom - size.Width / 2,
                 SceneCanvas.Bounds.Height / 2 + _cameraOffset.Y + transform.PositionY * _cameraZoom - size.Height / 2);
