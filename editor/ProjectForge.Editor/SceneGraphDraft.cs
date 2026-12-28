@@ -1225,6 +1225,40 @@ internal sealed partial class SceneGraphDraft
         Change(Document with { Nodes = Document.Nodes.Select(n => n.Id == id ? n with { Properties = properties, Ports = GraphNodeTypes.Ports(n.NodeTypeId) } : n).ToArray() });
     }
 
+    /// <summary>Only expose existing numeric constants; variable bindings and unsupported fields are never replaced.</summary>
+    internal static bool TryReadInlineLiteral(GraphNode node, out int value)
+    {
+        value = 0;
+        if (node.Properties.ContainsKey("operand_variable_id")) return false;
+        string? key = node.NodeTypeId switch
+        {
+            GraphNodeTypes.Timer => "interval_ticks",
+            GraphNodeTypes.PlayerSpeed => "percent",
+            GraphNodeTypes.ChangeHealth or GraphNodeTypes.SendBehaviourInt => "value",
+            _ when IsInteger(node.NodeTypeId) || GraphNodeTypes.IsSessionDirect(node.NodeTypeId) => "value",
+            _ => null
+        };
+        return key is not null && node.Properties.TryGetValue(key,out var item) &&
+            item.ValueKind==JsonValueKind.Number && item.TryGetInt32(out value);
+    }
+
+    /// <summary>Change one visible node constant using normal inspector validation, retaining links and graph history.</summary>
+    internal void SetInlineLiteral(GraphNode expected, int value)
+    {
+        if (!ReferenceEquals(Find(expected.Id),expected) || !TryReadInlineLiteral(expected,out var old))
+            throw new InvalidOperationException(EditorLocalization.Get("GraphInlineLiteralStale"));
+        if (old==value) return;
+        if (IsInteger(expected.NodeTypeId))
+            SetProperties(expected.Id,"",ReadId(expected,"variable_id"),value);
+        else if (GraphNodeTypes.IsSessionDirect(expected.NodeTypeId))
+            SetProperties(expected.Id,ReadValue(expected,"key"),null,value,sessionOperation:ReadValue(expected,"operation"));
+        else if (expected.NodeTypeId==GraphNodeTypes.SendBehaviourInt)
+            SetProperties(expected.Id,ReadValue(expected,"signal"),ReadId(expected,"entity_id"),value);
+        else if (expected.NodeTypeId==GraphNodeTypes.Timer)
+            SetProperties(expected.Id,"",null,value,repeat:expected.Properties.TryGetValue("repeat",out var repeat)&&repeat.ValueKind==JsonValueKind.True);
+        else SetProperties(expected.Id,"",null,value);
+    }
+
     /// <summary>Only unused trigger pairs are offered so a template cannot replace authored logic.</summary>
     internal bool CanAddCameraZone(Guid id) => _triggers.Contains(id) &&
         !Document.Nodes.Any(n => IsTrigger(n.NodeTypeId) && ReadId(n, "entity_id") == id);

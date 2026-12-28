@@ -774,7 +774,8 @@ internal sealed partial class GraphEditorWindow : Window
             item.Click += (_, _) => { _selected = node.Id; action(); };
             menu.Items.Add(item);
         }
-        // Edit the shared default directly on a card, keeping local parameters in their own scope.
+        bool nodeLiteral = SceneGraphDraft.TryReadInlineLiteral(node, out _);
+        // Shared initial value remains distinct from this node's runtime operand.
         if (SceneGraphDraft.ReadId(node, "variable_id") is Guid variableId &&
             _draft.Document.Variables.FirstOrDefault(v => v.Id == variableId) is { } variable)
         {
@@ -804,17 +805,18 @@ internal sealed partial class GraphEditorWindow : Window
                 field.SelectAll();
             }
             ToolTip.SetTip(summary, T("ForgeInitial") + " · " + variable.Name + " = " + (variable.DefaultValue?.ToString() ?? "0"));
-            summary.DoubleTapped += (_, e) => { EditDefault(); e.Handled = true; };
+            if (!nodeLiteral) summary.DoubleTapped += (_, e) => { EditDefault(); e.Handled = true; };
             Item("ForgeInitial", () => Avalonia.Threading.Dispatcher.UIThread.Post(EditDefault));
         }
-        // A direct session literal can be edited without touching its key, operation or edges.
-        if ((GraphNodeTypes.IsSessionDirect(node.NodeTypeId)||node.NodeTypeId==GraphNodeTypes.SendBehaviourInt)&&SceneGraphDraft.ReadId(node,"operand_variable_id") is null)
+        // Prefer the visible node operand over a shared variable default on double-click.
+        if (nodeLiteral)
         {
             void EditLiteral()
             {
                 if(content.Children.OfType<TextBox>().Any()||_draft.Find(node.Id) is not { } current||
-                    SceneGraphDraft.ReadId(current,"operand_variable_id") is not null)return;
-                var field=new TextBox {Name="InlineSessionLiteral",Text=SceneGraphDraft.ReadValue(current,"value"),
+                    !SceneGraphDraft.TryReadInlineLiteral(current,out int currentLiteral))return;
+                var field=new TextBox {Name=GraphNodeTypes.IsSessionDirect(node.NodeTypeId)||node.NodeTypeId==GraphNodeTypes.SendBehaviourInt?"InlineSessionLiteral":"InlineNodeLiteral",
+                    Text=currentLiteral.ToString(System.Globalization.CultureInfo.InvariantCulture),
                     Width=Math.Min(156,width-18),Height=32,MaxLength=11};
                 Canvas.SetLeft(field,6);Canvas.SetTop(field,Math.Max(0,(height-36)/2));
                 field.KeyDown+=(_,e)=>
@@ -823,9 +825,7 @@ internal sealed partial class GraphEditorWindow : Window
                     else if(e.Key==Key.Enter)
                     {
                         if(int.TryParse(field.Text,out int literal))
-                            TryEdit(()=>{if(ReferenceEquals(_draft.Find(node.Id),current))
-                                _draft.SetProperties(node.Id,SceneGraphDraft.ReadValue(current,"key"),SceneGraphDraft.ReadId(current,"entity_id"),literal,
-                                    sessionOperation:SceneGraphDraft.ReadValue(current,"operation"));Refresh();});
+                            TryEdit(()=>{_draft.SetInlineLiteral(current,literal);Refresh();});
                         else field.BorderBrush=Brushes.OrangeRed;
                     }
                     else return;
@@ -835,7 +835,7 @@ internal sealed partial class GraphEditorWindow : Window
                 content.Children.Add(field);field.Focus();field.SelectAll();
             }
             ToolTip.SetTip(summary,T("GraphSessionLiteralEdit"));
-            summary.DoubleTapped+=(_,e)=>{EditLiteral();e.Handled=true;};
+            summary.DoubleTapped+=(_,e)=>{_selected=node.Id;EditLiteral();e.Handled=true;};
             Item("GraphSessionLiteralEdit",()=>Avalonia.Threading.Dispatcher.UIThread.Post(EditLiteral));
         }
         if(node.NodeTypeId==GraphNodeTypes.CallFunction)
@@ -1740,7 +1740,7 @@ internal sealed partial class GraphEditorWindow : Window
                 var operandChoices = new[] { new Choice(Guid.Empty, T("GraphOperandConstant")) }.Concat(choices).ToArray();
                 var operandId = SceneGraphDraft.ReadId(node, "operand_variable_id") ?? Guid.Empty;
                 var valueText = SceneGraphDraft.ReadValue(node, "value");
-                var valueInput = new TextBox { Text = valueText.Length == 0 ? "1" : valueText, IsEnabled = operandId == Guid.Empty };
+                var valueInput = new TextBox { Name="GraphIntegerLiteral",Text = valueText.Length == 0 ? "1" : valueText, IsEnabled = operandId == Guid.Empty };
                 operandChoice = new ComboBox { ItemsSource = operandChoices,
                     SelectedIndex = Array.FindIndex(operandChoices, item => item.Id == operandId),
                     HorizontalAlignment = HorizontalAlignment.Stretch };

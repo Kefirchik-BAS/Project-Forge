@@ -14,7 +14,7 @@ public partial class MainWindow
     /// <summary>Author a one-time quest delivery through the mechanics UI and prove atomic, explicit, portable gameplay.</summary>
     private async Task VerifyQuestTurnInRecipeAsync(DirectoryInfo root)
     {
-        const string inventory="Inventory.Samples",completed="Quest.Delivered",secondCompleted="Quest.SecondDelivered";
+        const string inventory="Inventory.Samples",completed="Quest.Delivered",secondCompleted="Quest.SecondDelivered",reward="Inventory.Coins";
         const string success="Образцы приняты!",finalSuccess="Задание завершено!",initialGoal="Сдайте образцы",readyGoal="Образцы сданы";
         var project=await _projectService.CreateAsync(root.FullName,"Сдача задания");
         string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
@@ -32,14 +32,15 @@ public partial class MainWindow
         var exit=Zone("Закрытый выход",230);var nextActor=Actor("Игрок 2");var finalRecipient=Zone("Второй получатель",80);
         HudBinding supply=new(){Source=HudValueSource.SessionInt,SessionKey=inventory};
         HudBinding flag=new(){Source=HudValueSource.SessionInt,SessionKey=completed};
+        HudBinding rewards=new(){Source=HudValueSource.SessionInt,SessionKey=reward};
         HudBinding finalFlag=new(){Source=HudValueSource.SessionInt,SessionKey=secondCompleted};
         HudText Text(string text,double y,HudBinding? binding=null)=>new(){Id=Guid.NewGuid(),Text=text,Anchor=HudAnchor.TopLeft,
             OffsetX=12,OffsetY=y,Width=420,Height=30,FontSize=17,Color="#FFFFFF",Binding=binding};
         HudButton ButtonText(string text,double x)=>new(){Id=Guid.NewGuid(),Text=text,Anchor=HudAnchor.TopRight,OffsetX=x,OffsetY=12,
             Width=150,Height=40,FontSize=15,Color="#FFFFFF",Background="#205040"};
         var goal=Text("Цель",8);var occupied=ButtonText("Сдать",12);var button=ButtonText("Сдать",180);var finalButton=ButtonText("Сдать последние",12);
-        var hud=new HudDocument{Version=1,Texts=[goal,Text("Запас: ",42,supply),Text("Сдано: ",76,flag)],Buttons=[occupied,button]};
-        var secondHud=new HudDocument{Version=1,Texts=[Text("Запас: ",8,supply),Text("Первая сдача: ",42,flag),Text("Вторая сдача: ",76,finalFlag)],Buttons=[finalButton]};
+        var hud=new HudDocument{Version=1,Texts=[goal,Text("Запас: ",42,supply),Text("Сдано: ",76,flag),Text("Награда: ",110,rewards)],Buttons=[occupied,button]};
+        var secondHud=new HudDocument{Version=1,Texts=[Text("Запас: ",8,supply),Text("Первая сдача: ",42,flag),Text("Вторая сдача: ",76,finalFlag),Text("Награда: ",110,rewards)],Buttons=[finalButton]};
         scene=SceneHud.Write(new ScenePlayer(actor.Id,60).Write(scene with{Entities=[actor,pack,pre,recipient,post,exit]}),hud);
         second=SceneHud.Write(new ScenePlayer(nextActor.Id,60).Write(second with{Entities=[nextActor,finalRecipient]}),secondHud);
         await _projectService.SaveSceneAsync(project,scene);await _projectService.SaveSceneAsync(project,second);
@@ -88,13 +89,15 @@ public partial class MainWindow
         OriginalInput(GraphNodeTypes.UiClick,"",occupied.Id,4000);
         var source=await ProjectService.SaveSceneGraphAsync(project,scene,initial.Document,null);
         var beforeBytes=source.Bytes.ToArray();var sceneBytes=File.ReadAllBytes(scene.SceneFilePath);
-        var settings=new QuestTurnInSettings(inventory,3,completed,success,"E",button.Id,QuestTurnInAction.Stay);
+        var settings=new QuestTurnInSettings(inventory,3,completed,success,"E",button.Id,QuestTurnInAction.Stay,RewardKey:reward,RewardAmount:7);
         var untouched=Draft(scene,source.Document);var original=untouched.Document;
         foreach(var invalid in new[]{settings with{CounterKey="invalid key"},settings with{CompletionKey=inventory},
             settings with{CompletionKey=CollectibleScriptSettings.FlagKey(pack.Id)},settings with{Required=0},settings with{Required=1_000_001},
             settings with{Key="W"},settings with{Key="R"},settings with{Key="J"},settings with{Button=occupied.Id},settings with{Button=Guid.NewGuid()},
             settings with{Key=null,Button=null},settings with{Action=QuestTurnInAction.ChangeScene,Destination=scene.SceneId},
-            settings with{Action=QuestTurnInAction.ChangeScene,Destination=null},settings with{SuccessText=" "}})
+            settings with{Action=QuestTurnInAction.ChangeScene,Destination=null},settings with{SuccessText=" "},settings with{RewardKey=inventory},settings with{RewardKey=completed},
+            settings with{RewardKey=CollectibleScriptSettings.FlagKey(pack.Id)},settings with{RewardAmount=0},
+            settings with{RewardAmount=1_000_001},settings with{RewardKey=null}})
         {
             try{untouched.AttachQuestTurnIn(scene,recipient,invalid);throw new Exception("Invalid quest settings accepted");}
             catch(InvalidOperationException){}
@@ -134,13 +137,19 @@ public partial class MainWindow
                 completion.Text=inventory;await Task.Delay(60);if(save.IsEnabled)throw new Exception("Quest accepted aliased state key");
                 completion.Text=completed;amount.Text="0";await Task.Delay(60);if(save.IsEnabled)throw new Exception("Quest accepted zero quantity");
                 amount.Text="3";Find<TextBox>("TriggerQuestSuccess").Text=success;
+                var rewardKey=Find<TextBox>("TriggerQuestRewardKey");var rewardAmount=Find<TextBox>("TriggerQuestRewardAmount");
+                if(rewardAmount.IsEnabled)throw new Exception("Quest optional reward must be off by default");
+                rewardKey.Text=inventory;await Task.Delay(60);if(save.IsEnabled)throw new Exception("Quest accepted stock as reward");
+                rewardKey.Text=completed;await Task.Delay(60);if(save.IsEnabled)throw new Exception("Quest accepted completion as reward");
+                rewardKey.Text=reward;rewardAmount.Text="0";await Task.Delay(60);if(save.IsEnabled)throw new Exception("Quest accepted zero reward");
+                rewardAmount.Text="7";
                 buttons.SelectedItem=buttons.Items.Cast<object>().Single(o=>o.ToString()!.Contains(button.Id.ToString("D")));
                 outcome.SelectedIndex=2;await Task.Delay(60);if(save.IsEnabled||!destination.IsVisible)throw new Exception("Quest transition accepted no destination");
                 destination.SelectedIndex=0;await Task.Delay(60);
                 if(!save.IsEnabled||preview.Text?.Contains(second.SceneId.ToString("D"))!=true)throw new Exception("Quest transition preview omitted exact scene");
                 outcome.SelectedIndex=0;await Task.Delay(60);
                 if(!save.IsEnabled||destination.IsVisible||preview.Text is not { } text||!text.Contains(inventory)||!text.Contains(completed)||
-                    !text.Contains(button.Id.ToString("D"))||!text.Contains(success))throw new Exception("Quest preview omitted exact inputs/keys");
+                    !text.Contains(button.Id.ToString("D"))||!text.Contains(success)||!text.Contains(reward)||!text.Contains("7"))throw new Exception("Quest preview omitted exact inputs/keys");
                 if(apply)CaptureTestWindow(picker,"quest-delivery-preview");
                 Find<Button>(apply?"TriggerScriptApply":"TriggerScriptCancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 for(int i=0;i<100&&picker.IsVisible;i++)await Task.Delay(20);
@@ -184,11 +193,28 @@ public partial class MainWindow
         var instance=authored.Compiled.Instantiate(session:full);instance.Start();instance.Enter(recipient.Id);
         try{instance.KeyChanged("E",true,GraphCompiler.MaxNodes);throw new Exception("Quest quota failure did not fault");}
         catch(GraphDiagnosticException){}
-        if(full.Count!=GraphSessionState.MaxKeys||full.Read(inventory)!=3||full.Read(completed)!=0)throw new Exception("Quest atomic rollback lost inventory");
+        if(full.Count!=GraphSessionState.MaxKeys||full.Read(inventory)!=3||full.Read(completed)!=0||full.Read(reward)!=0)throw new Exception("Quest atomic rollback lost inventory");
+        // Even when the completion key fits, the final reward write can exhaust the quota.
+        var rewardFull=new GraphSessionState();rewardFull.TryWrite(inventory,3);rewardFull.TryWrite(completed,0);
+        for(int i=0;i<GraphSessionState.MaxKeys-2;i++)rewardFull.TryWrite("Fill."+i,0);
+        instance=authored.Compiled.Instantiate(session:rewardFull);instance.Start();instance.Enter(recipient.Id);
+        try{instance.KeyChanged("E",true,GraphCompiler.MaxNodes);throw new Exception("Quest reward quota failure did not fault");}
+        catch(GraphDiagnosticException){}
+        if(rewardFull.Read(inventory)!=3||rewardFull.Read(completed)!=0||rewardFull.Read(reward)!=0||rewardFull.Count!=GraphSessionState.MaxKeys)
+            throw new Exception("Quest reward fault did not roll back spending and completion");
+        var overflowState=new GraphSessionState();overflowState.TryWrite(inventory,5);overflowState.TryWrite(reward,int.MaxValue-6);
+        instance=authored.Compiled.Instantiate(session:overflowState);instance.Start();instance.Enter(recipient.Id);
+        var overflow=instance.KeyChanged("E",true,GraphCompiler.MaxNodes);
+        if(overflowState.Read(inventory)!=5||overflowState.Read(completed)!=0||overflowState.Read(reward)!=int.MaxValue-6||
+            overflow.Message!=EditorLocalization.Get("ScriptQuestRewardFull"))throw new Exception("Quest reward overflow spent items");
+        overflowState.TryWrite(reward,int.MaxValue-7);instance.KeyChanged("E",false,GraphCompiler.MaxNodes);
+        instance.KeyChanged("E",true,GraphCompiler.MaxNodes);
+        if(overflowState.Read(inventory)!=2||overflowState.Read(completed)!=1||overflowState.Read(reward)!=int.MaxValue)
+            throw new Exception("Quest reward exact representable limit rejected");
         var advanced=new GraphSessionState();advanced.TryWrite(inventory,5);advanced.TryWrite(completed,int.MaxValue);
         instance=authored.Compiled.Instantiate(session:advanced);instance.Start();instance.Enter(recipient.Id);
         var advancedResult=instance.KeyChanged("E",true,GraphCompiler.MaxNodes);
-        if(advanced.Read(inventory)!=5||advanced.Read(completed)!=int.MaxValue||advancedResult.Message!=EditorLocalization.Get("ScriptQuestAlready"))
+        if(advanced.Read(inventory)!=5||advanced.Read(completed)!=int.MaxValue||advanced.Read(reward)!=0||advancedResult.Message!=EditorLocalization.Get("ScriptQuestAlready"))
             throw new Exception("Quest overwrote an already advanced completion state");
 
         var transition=Draft(scene,source.Document);
@@ -196,12 +222,12 @@ public partial class MainWindow
         var transitionState=new GraphSessionState();transitionState.TryWrite(inventory,3);
         instance=transition.Compile().Instantiate(session:transitionState);instance.Start();instance.Enter(recipient.Id);
         var transitionResult=instance.KeyChanged("E",true,GraphCompiler.MaxNodes);
-        if(transitionState.Read(inventory)!=0||transitionState.Read(completed)!=1||
+        if(transitionState.Read(inventory)!=0||transitionState.Read(completed)!=1||transitionState.Read(reward)!=7||
             !transitionResult.Commands.Any(c=>c.Kind==GraphGameCommandKind.ChangeScene&&c.SceneId==second.SceneId))
             throw new Exception("Quest explicit scene transition did not commit before terminal command");
 
         var nextDraft=New(second);nextDraft.AttachQuestTurnIn(second,finalRecipient,settings with
-        {Required=2,CompletionKey=secondCompleted,Key=null,Button=finalButton.Id,Action=QuestTurnInAction.Win,SuccessText=finalSuccess});
+        {Required=2,CompletionKey=secondCompleted,Key=null,Button=finalButton.Id,Action=QuestTurnInAction.Win,SuccessText=finalSuccess,RewardKey=null,RewardAmount=0});
         var nextGraph=await ProjectService.SaveSceneGraphAsync(project,second,nextDraft.Document,null);
         EngineRuntimeService Start(ForgeSceneManifest level,CompiledGraph logic,GraphSessionState? state=null,PreviewCheckpoint? snapshot=null,string? dir=null)
         {
@@ -219,7 +245,7 @@ public partial class MainWindow
         void Expect(EngineRuntimeService world,int stock,int delivered)
         {
             if(world.SessionState.Read(inventory)!=stock||world.SessionState.Read(completed)!=delivered||world.ReadHudValue(supply)!=stock||
-                world.ReadHudValue(flag)!=delivered||world.InspectLogic()?.Error is not null)throw new Exception($"Quest shared stock/flag/HUD mismatch {stock}/{delivered}");
+                world.ReadHudValue(flag)!=delivered||world.SessionState.Read(reward)!=delivered*7||world.ReadHudValue(rewards)!=delivered*7||world.InspectLogic()?.Error is not null)throw new Exception($"Quest shared stock/flag/HUD mismatch {stock}/{delivered}");
         }
 
         // Real editor F5/F6, including visible mission caption driven by the completion flag.
@@ -249,7 +275,7 @@ public partial class MainWindow
             if(!terminalWorld.QueueHudClick(finalButton.Id))throw new Exception("Quest F5 terminal delivery unavailable");
             OnStepRuntimeClick(this,new RoutedEventArgs());
             if(!terminalWorld.GameWon||terminalWorld.SessionState.Read(inventory)!=0||
-                terminalWorld.SessionState.Read(secondCompleted)!=1)throw new Exception("Quest F5 terminal victory missing");
+                terminalWorld.SessionState.Read(secondCompleted)!=1||terminalWorld.SessionState.Read(reward)!=7)throw new Exception("Quest F5 terminal victory missing");
             var restart=terminalView.GetVisualDescendants().OfType<Button>()
                 .Single(b=>b.Content?.ToString()==EditorLocalization.Get("GameRetry"));
             if(!restart.IsEffectivelyVisible||!restart.IsEnabled)throw new Exception("Quest F5 victory restart unavailable");
@@ -270,7 +296,7 @@ public partial class MainWindow
                 throw new Exception("Quest outside wrote state");
             Move(world,3,75);Expect(world,5,0);
             previous=world.CaptureCheckpoint()??throw new Exception("Quest pre-delivery checkpoint missing");
-            if(previous.SharedState?.Read(inventory)!=5||previous.SharedState.Read(completed)!=0)throw new Exception("Quest pre-delivery snapshot mismatch");
+            if(previous.SharedState?.Read(inventory)!=5||previous.SharedState.Read(completed)!=0||previous.SharedState.Read(reward)!=0)throw new Exception("Quest pre-delivery snapshot mismatch");
             Move(world,3,35);Expect(world,5,0); // Entering is not delivery.
             world.SessionState.TryWrite(inventory,2);Press(world);Expect(world,2,0);
             if(world.LogicStatus!=settings.MissingPrefix+"2"||world.SessionState.Inspect().Any(pair=>pair.Key==completed))
@@ -284,7 +310,7 @@ public partial class MainWindow
             world.SetGraphKey("E",false);world.Step();Click(world,button.Id);Expect(world,2,1);
             if(world.LogicStatus!=EditorLocalization.Get("ScriptQuestAlready"))throw new Exception("Quest repeated input did not report completed");
             Move(world,3,65);deliveredCheckpoint=world.CaptureCheckpoint()??throw new Exception("Quest post-delivery checkpoint missing");
-            if(deliveredCheckpoint.SharedState?.Read(inventory)!=2||deliveredCheckpoint.SharedState.Read(completed)!=1)
+            if(deliveredCheckpoint.SharedState?.Read(inventory)!=2||deliveredCheckpoint.SharedState.Read(completed)!=1||deliveredCheckpoint.SharedState.Read(reward)!=7)
                 throw new Exception("Quest post-delivery snapshot mismatch");
             Move(world,3,80);if(world.PendingScene!=second.SceneId||world.GameEnded)throw new Exception("Quest completion gate did not transition");
             carried=world.SessionState;
@@ -292,7 +318,7 @@ public partial class MainWindow
         using(var world=Start(second,nextGraph.Compiled,carried))
         {
             Expect(world,2,1);Move(world,3,80);Click(world,finalButton.Id);
-            if(!world.GameWon||world.GameLost||world.SessionState.Read(inventory)!=0||world.ReadHudValue(finalFlag)!=1)
+            if(!world.GameWon||world.GameLost||world.SessionState.Read(inventory)!=0||world.ReadHudValue(finalFlag)!=1||world.SessionState.Read(reward)!=7)
                 throw new Exception("Quest second delivery did not finish");
         }
         // The direct terminal variant is also executed in a real native world, not only inspected as a compiled command.
@@ -331,15 +357,15 @@ public partial class MainWindow
             void MoveKey(bool down)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=down?KeyDownEvent:KeyUpEvent,PhysicalKey=PhysicalKey.D});
             async Task CompleteQuest()
             {
-                await Until(()=>Displays("Запас: 0")&&Displays("Сдано: 0"),"Exported quest initial HUD");
+                await Until(()=>Displays("Запас: 0")&&Displays("Сдано: 0")&&Displays("Награда: 0"),"Exported quest initial HUD");
                 MoveKey(true);await Until(()=>Displays(settings.NearPrompt)&&Displays("Запас: 5"),"Exported quest recipient not reached");MoveKey(false);
                 game.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid id&&id==button.Id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                await Until(()=>Displays("Сдано: 1")&&Displays("Запас: 2"),"Exported quest delivery failed");
-                MoveKey(true);await Until(()=>game.Title?.EndsWith(second.Name,StringComparison.Ordinal)==true&&Displays("Первая сдача: 1")&&Displays("Запас: 2"),
+                await Until(()=>Displays("Сдано: 1")&&Displays("Запас: 2")&&Displays("Награда: 7"),"Exported quest delivery failed");
+                MoveKey(true);await Until(()=>game.Title?.EndsWith(second.Name,StringComparison.Ordinal)==true&&Displays("Первая сдача: 1")&&Displays("Запас: 2")&&Displays("Награда: 7"),
                     "Exported quest gate/second scene failed");MoveKey(false);
                 MoveKey(true);await Until(()=>Displays(EditorLocalization.Get("ScriptQuestNearButton")),"Second quest recipient not reached");MoveKey(false);
                 game.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid id&&id==finalButton.Id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                await Until(()=>Displays("Вторая сдача: 1")&&Displays("Запас: 0")&&Displays(finalSuccess),"Exported quest victory HUD missing");
+                await Until(()=>Displays("Вторая сдача: 1")&&Displays("Запас: 0")&&Displays("Награда: 7")&&Displays(finalSuccess),"Exported quest victory HUD missing");
             }
             await CompleteQuest();
             var restart=game.GetVisualDescendants().OfType<Button>()
@@ -348,7 +374,7 @@ public partial class MainWindow
                 throw new Exception("Exported winning quest restart unavailable");
             restart.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Until(()=>game.Title?.EndsWith(scene.Name,StringComparison.Ordinal)==true&&
-                Displays("Запас: 0")&&Displays("Сдано: 0")&&!Displays("Вторая сдача: 0"),
+                Displays("Запас: 0")&&Displays("Сдано: 0")&&Displays("Награда: 0")&&!Displays("Вторая сдача: 0"),
                 "Victory restart did not return to first quest room with a fresh session");
             await CompleteQuest();
         }
@@ -359,7 +385,7 @@ public partial class MainWindow
         if(copyRecipient.Id==recipient.Id||!copyGraph.Document.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.TriggerEnter&&SceneGraphDraft.ReadId(n,"entity_id")==copyRecipient.Id)||
             !copyGraph.Document.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.CommandSessionInt&&SceneGraphDraft.ReadValue(n,"key")==completed))
             throw new Exception("Copied quest lost local zone or shared completion key");
-        var copiedState=new GraphSessionState();copiedState.TryWrite(inventory,2);copiedState.TryWrite(completed,1);
+        var copiedState=new GraphSessionState();copiedState.TryWrite(inventory,2);copiedState.TryWrite(completed,1);copiedState.TryWrite(reward,7);
         using(var world=Start(copy,copyGraph.Compiled,copiedState))
         {Move(world,0,40);Move(world,3,110);Move(world,2,40);Press(world);Expect(world,2,1);}
         var disk=await ProjectService.ReadSceneGraphSourceAsync(project,scene);

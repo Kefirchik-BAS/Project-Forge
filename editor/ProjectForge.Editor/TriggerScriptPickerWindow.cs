@@ -128,6 +128,14 @@ internal sealed class TriggerScriptPickerWindow : Window
         var keyPanel = new StackPanel { Spacing = 4, Children = { Label("GraphConsumableKey"),questKey } };
         var buttonPanel = new StackPanel { Spacing = 4, Children = { Label("GraphConsumableButton"),questButton } };
         Grid.SetColumn(buttonPanel,1);inputs.Children.Add(keyPanel);inputs.Children.Add(buttonPanel);quest.Children.Add(inputs);
+        var rewardPanel=new Grid { ColumnDefinitions=new("3*,2*"), ColumnSpacing=8 };
+        var rewardKey=new TextBox { Name="TriggerQuestRewardKey", MaxLength=GraphSessionState.MaxKeyLength,
+            PlaceholderText=EditorLocalization.Get("ScriptQuestRewardOptional") };
+        var rewardAmount=new TextBox { Name="TriggerQuestRewardAmount", Text="1", MaxLength=7 };
+        var rewardKeyColumn=new StackPanel { Spacing=4, Children={Label("ScriptQuestRewardKey"),rewardKey} };
+        var rewardAmountColumn=new StackPanel { Spacing=4, Children={Label("ScriptQuestRewardAmount"),rewardAmount} };
+        Grid.SetColumn(rewardAmountColumn,1);rewardPanel.Children.Add(rewardKeyColumn);rewardPanel.Children.Add(rewardAmountColumn);
+        quest.Children.Add(rewardPanel);
         var successLabel=Label("ScriptQuestSuccessText");quest.Children.Add(successLabel);quest.Children.Add(successText);
         var portalBlockLabel=Label("ScriptObjectiveBlockedText");
         var portalBlock=new TextBox{Name="TriggerLockedPortalBlockedText",Text=EditorLocalization.Get("ScriptLockedPortalBlocked"),MaxLength=160};
@@ -162,8 +170,11 @@ internal sealed class TriggerScriptPickerWindow : Window
                     questOutcome.SelectedIndex is <0 or >2)return null;
                 var action=(QuestTurnInAction)questOutcome.SelectedIndex;
                 var target=action==QuestTurnInAction.ChangeScene?(questDestination.SelectedItem as PortalRepairWindow.Destination)?.Id:null;
+                string? reward=string.IsNullOrEmpty(rewardKey.Text)?null:rewardKey.Text;
+                int award=0;
+                if(reward is not null&&!int.TryParse(rewardAmount.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out award))return null;
                 var delivery=new QuestTurnInSettings(questCounter.Text??"",units,completion.Text??"",successText.Text??"",
-                    (questKey.SelectedItem as QuestKeyChoice)?.Key,(questButton.SelectedItem as QuestButtonChoice)?.Id,action,target);
+                    (questKey.SelectedItem as QuestKeyChoice)?.Key,(questButton.SelectedItem as QuestButtonChoice)?.Id,action,target,reward,award);
                 return delivery.IsValid?new(recipe,null,Quest:delivery):null;
             }
             if (recipe == 5)
@@ -197,6 +208,8 @@ internal sealed class TriggerScriptPickerWindow : Window
             quest.IsVisible=recipes.SelectedIndex is 6 or 7;
             completionLabel.IsVisible=completion.IsVisible=successLabel.IsVisible=successText.IsVisible=outcomeLabel.IsVisible=questOutcome.IsVisible=!portal;
             portalBlockLabel.IsVisible=portalBlock.IsVisible=portalDestinationLabel.IsVisible=portal;
+            rewardPanel.IsVisible=!portal;
+            rewardAmount.IsEnabled=!string.IsNullOrEmpty(rewardKey.Text);
             amountLabel.Text=EditorLocalization.Get(portal?"ScriptLockedPortalRequired":"ScriptQuestRequired");
             questHelp.Text=EditorLocalization.Get(portal?"ScriptLockedPortalHelp":"ScriptQuestHelp");
             questDestination.IsVisible=quest.IsVisible&&(portal||questOutcome.SelectedIndex==2);
@@ -215,7 +228,7 @@ internal sealed class TriggerScriptPickerWindow : Window
                 delivery.CounterKey,delivery.Required,delivery.CompletionKey,
                 delivery.Action switch { QuestTurnInAction.Stay=>EditorLocalization.Get("ScriptQuestStay"),
                     QuestTurnInAction.Win=>EditorLocalization.Get("ScriptObjectiveWin"),_=>questDestination.SelectedItem?.ToString()??"" },
-                delivery.SuccessText): result?.LockedPortal is { } access ? EditorLocalization.Format("ScriptLockedPortalPreview",
+                delivery.SuccessText)+(delivery.RewardKey is { } reward ? "\n"+EditorLocalization.Format("ScriptQuestRewardPreview",reward,delivery.RewardAmount):""): result?.LockedPortal is { } access ? EditorLocalization.Format("ScriptLockedPortalPreview",
                 string.Join(" / ",new[]{access.Key,access.Button.HasValue?(questButton.SelectedItem as QuestButtonChoice)?.Label:null}.OfType<string>()),
                 access.CounterKey,access.Required,questDestination.SelectedItem?.ToString()??"",access.BlockMessage):"";
             status.Text = apply.IsEnabled ? "" : EditorLocalization.Get(recipes.SelectedIndex switch
@@ -238,6 +251,7 @@ internal sealed class TriggerScriptPickerWindow : Window
         outcome.SelectionChanged += (_, _) => Validate(); destination.SelectionChanged += (_, _) => Validate();
         questSuggestions.SelectionChanged+=(_,_)=>{if(questSuggestions.SelectedItem is string value)questCounter.Text=value;};
         questCounter.TextChanged+=(_,_)=>Validate();requiredAmount.TextChanged+=(_,_)=>Validate();completion.TextChanged+=(_,_)=>Validate();successText.TextChanged+=(_,_)=>Validate();
+        rewardKey.TextChanged+=(_,_)=>Validate();rewardAmount.TextChanged+=(_,_)=>Validate();
         portalBlock.TextChanged+=(_,_)=>Validate();questKey.SelectionChanged+=(_,_)=>Validate();questButton.SelectionChanged+=(_,_)=>Validate();
         questOutcome.SelectionChanged+=(_,_)=>Validate();questDestination.SelectionChanged+=(_,_)=>Validate();
         recipes.SelectionChanged+=(_,_)=>{if((recipes.SelectedIndex is 6 or 7)&&Height<650)Height=650;};

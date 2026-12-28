@@ -10320,12 +10320,47 @@ public partial class MainWindow
         var math = mathDraft.Compile().Instantiate();
         math.Start();
         if (math.ReadInt(amount) != 4) throw new Exception("Graph draft arithmetic");
+        // A node operand and a variable's initial value are separate. One edit changes only the operand.
+        var originalMath=mathDraft.Document; var oldDivide=mathDraft.Find(divide)!;
+        mathDraft.SetInlineLiteral(oldDivide,6);
+        var editedMath=mathDraft.Document;
+        var editedRuntime=mathDraft.Compile().Instantiate();editedRuntime.Start();
+        if(editedRuntime.ReadInt(amount)!=2||mathDraft.Document.Variables.Single().DefaultValue?.GetInt32()!=12||
+            !editedMath.Connections.SequenceEqual(originalMath.Connections))throw new Exception("Inline arithmetic changed default or edges");
+        mathDraft.SetInlineLiteral(mathDraft.Find(divide)!,6);
+        if(!ReferenceEquals(editedMath,mathDraft.Document))throw new Exception("Same inline operand changed graph");
+        try{mathDraft.SetInlineLiteral(oldDivide,2);throw new Exception("Stale inline node accepted");}catch(InvalidOperationException){}
+        mathDraft.Undo(false);if(!ReferenceEquals(originalMath,mathDraft.Document))throw new Exception("Inline operand undo");
+        // Exercise the real card context menu, invalid input and Undo without a new full test suite.
+        var inlineDialog=new GraphEditorWindow(sceneProject,scene,new SceneGraphSource(originalMath,GraphJson.Serialize(originalMath)),initialNode:divide);
+        var inlineOpened=inlineDialog.ShowDialog<bool>(this);
+        try
+        {
+            await Task.Delay(100);
+            T Field<T>(string name) where T:Control=>inlineDialog.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+            Button Action(string key)=>inlineDialog.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==EditorLocalization.Get(key));
+            var card=inlineDialog.GetVisualDescendants().OfType<Border>().Single(c=>c.Tag is Guid tag&&tag==divide);
+            if(!card.ContextMenu!.Items.OfType<MenuItem>().Any(m=>m.Header?.ToString()==EditorLocalization.Get("ForgeInitial")))
+                throw new Exception("Variable initial value menu missing");
+            card.ContextMenu.Items.OfType<MenuItem>().Single(m=>m.Header?.ToString()==EditorLocalization.Get("GraphSessionLiteralEdit"))
+                .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));await Task.Delay(80);
+            var inline=Field<TextBox>("InlineNodeLiteral");inline.Text="0";
+            inline.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.Enter});await Task.Delay(60);
+            if(Field<TextBox>("GraphIntegerLiteral").Text!="3"||Action("GraphUndo").IsEnabled)throw new Exception("Inline zero divisor accepted");
+            inline=Field<TextBox>("InlineNodeLiteral");inline.Text="6";
+            inline.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.Enter});await Task.Delay(100);
+            if(Field<TextBox>("GraphIntegerLiteral").Text!="6"||!Action("GraphUndo").IsEnabled)throw new Exception("Inline arithmetic UI");
+            Action("GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
+            if(Field<TextBox>("GraphIntegerLiteral").Text!="3")throw new Exception("Inline arithmetic UI undo");
+        }
+        finally{if(inlineDialog.IsVisible)inlineDialog.Close(false);await inlineOpened;}
         var mathBefore = GraphJson.Serialize(mathDraft.Document);
         try { mathDraft.SetProperties(divide, "", amount, 0); throw new Exception("Zero divisor accepted"); }
         catch (InvalidOperationException) { }
         if (!mathBefore.SequenceEqual(GraphJson.Serialize(mathDraft.Document))) throw new Exception("Zero divisor changed draft");
         var divisor = mathDraft.AddVariable("Divisor", 6);
         mathDraft.SetProperties(divide, "", amount, 0, operandVariable: divisor);
+        if(SceneGraphDraft.TryReadInlineLiteral(mathDraft.Find(divide)!,out _))throw new Exception("Variable operand offered as inline literal");
         var variableMath = mathDraft.Compile().Instantiate();
         variableMath.Start();
         if (variableMath.ReadInt(amount) != 2) throw new Exception("Graph draft variable operand");
@@ -10346,6 +10381,10 @@ public partial class MainWindow
         var timeEnd = timeDraft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.End).Id;
         timeDraft.Connect(once, "out", onceAdd); timeDraft.Connect(onceAdd, "out", timeEnd);
         timeDraft.Connect(repeating, "out", repeatAdd); timeDraft.Connect(repeatAdd, "out", timeEnd);
+        var clockBefore=timeDraft.Document;timeDraft.SetInlineLiteral(timeDraft.Find(once)!,5);
+        if(SceneGraphDraft.ReadValue(timeDraft.Find(once)!,"interval_ticks")!="5"||timeDraft.Find(once)!.Properties["repeat"].GetBoolean())
+            throw new Exception("Inline timer lost one-shot mode");
+        timeDraft.Undo(false);if(!ReferenceEquals(timeDraft.Document,clockBefore))throw new Exception("Inline timer undo");
         var compiledClock = timeDraft.Compile();
         using (var timeWorld = EngineRuntimeService.StartScene(Path.GetDirectoryName(sceneProject.ProjectFilePath)!,
             scene.Entities, null, 1, SceneMovementKeys.Default, graph: compiledClock))
@@ -14267,6 +14306,20 @@ public partial class MainWindow
         Console.Out.Flush();
     }
 
+    /// <summary>Skip only independent authoring-only fixtures already run by mandatory editor CI.
+    /// Backend integration and shared setup keep the normal TraceSmokeStageAsync path.</summary>
+    private static Task TraceAuthoringSmokeStageAsync(string stage, Func<Task> run)
+    {
+        if (Environment.GetEnvironmentVariable("FORGE_TEST_BACKEND_PROFILE") != "1")
+            return TraceSmokeStageAsync(stage, run);
+        if (Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D") != "1" &&
+            Environment.GetEnvironmentVariable("FORGE_TEST_JOLT") != "1" &&
+            Environment.GetEnvironmentVariable("FORGE_TEST_NATIVE_PREVIEW") != "1")
+            throw new InvalidOperationException("Сокращённый профиль требует явной проверки нативного бэкенда.");
+        SmokeStageMarker("Авторский сценарий проверяется в основном CI: " + stage);
+        return Task.CompletedTask;
+    }
+
     private async Task VerifyExampleAsync(DirectoryInfo root)
     {
         VerifyUpdateArchive(root.FullName);
@@ -17768,7 +17821,14 @@ public partial class MainWindow
                 throw new Exception("Redirected asset accepted");
             File.Delete(link);
         }
-        // Floating tool must suspend the main editor during preview. A dirty draft is a blocker.
+        // The same bounded copy path works with WAV bytes, occupied targets and changed source fingerprints.
+        var clipCopy = await _projectService.InspectResourceCopyAsync(project, audio, "clip-copy");
+        string clipTarget = Path.Combine(audioFolder, "clip-copy.wav");
+        if (!clipCopy.CanRename || !await _projectService.ApplyResourceCopyAsync(project, audio, "clip-copy", clipCopy) ||
+            !File.ReadAllBytes(clipTarget).SequenceEqual(wave) || !File.ReadAllBytes(Path.Combine(audioFolder, "clip.wav")).SequenceEqual(wave) ||
+            (await _projectService.InspectResourceCopyAsync(project, audio, "CLIP-COPY")).CanRename)
+            throw new Exception("WAV copy failed or accepted occupied case-insensitive name.");
+        // Floating tool must suspend the main editor during preview. A dirty draft is a blocker for rename.
         OnAddObjectClick(this, new RoutedEventArgs());
         var dirty = _currentScene;
         EditorLocalization.Apply("en");
@@ -17790,10 +17850,55 @@ public partial class MainWindow
         if (Find<Button>(blocked, "ResourceRenameApply").IsEnabled || !ReferenceEquals(dirty, _currentScene) || File.Exists(source))
             throw new Exception("Dirty draft allowed rename");
         blocked.Close(); await Until(() => !_confirming && IsEnabled, "Floating rename did not restore main editor");
+        // Copy is allowed while the live authoring scene has an undoable draft.
+        string copyPath = Path.Combine(directory, "Assets/Sprites/rename-copy.png");
+        Find<Button>(floating, "ResourceCopy").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Until(() => floating.OwnedWindows.OfType<ResourceRenameWindow>().Any(w => w.IsVisible), "Floating copy dialog missing");
+        var copy = floating.OwnedWindows.OfType<ResourceRenameWindow>().Single(w => w.IsVisible);
+        if (IsEnabled || copy.Title != EditorLocalization.Get("CopyResourceTitle")) throw new Exception("Copy dialog ownership/title");
+        async Task CopyPreview()
+        {
+            Find<TextBox>(copy, "ResourceRenameName").Text = "rename-copy";
+            var inspect = Find<Button>(copy, "ResourceRenameInspect");
+            await Until(() => inspect.IsEnabled, "Copy inspect unavailable");
+            inspect.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(() => Find<Button>(copy, "ResourceRenameApply").IsEnabled, "Copy preview unavailable");
+        }
+        await CopyPreview();
+        File.AppendAllText(target, "changed");
+        Find<Button>(copy, "ResourceRenameApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Until(() => Find<SelectableTextBlock>(copy, "ResourceRenameReport").Text == EditorLocalization.Get("CopyResourceChanged"),
+            "Stale copy preview was not rejected.");
+        if (File.Exists(copyPath)) throw new Exception("Stale source created a copy.");
+        File.WriteAllBytes(target, sourceBytes);
+        await CopyPreview();
+        File.WriteAllBytes(copyPath, [1, 2, 3]);
+        Find<Button>(copy, "ResourceRenameApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Until(() => Find<SelectableTextBlock>(copy, "ResourceRenameReport").Text == EditorLocalization.Get("CopyResourceChanged"),
+            "New destination collision was not rejected.");
+        if (!File.ReadAllBytes(copyPath).SequenceEqual(new byte[] { 1, 2, 3 })) throw new Exception("Copy overwrote destination.");
+        File.Delete(copyPath);
+        await CopyPreview();
+        Find<Button>(copy, "ResourceRenameCancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Until(() => !copy.IsVisible && !_confirming && IsEnabled, "Copy cancel");
+        if (File.Exists(copyPath)) throw new Exception("Copy cancel published file.");
+        Find<Button>(floating, "ResourceCopy").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Until(() => floating.OwnedWindows.OfType<ResourceRenameWindow>().Any(w => w.IsVisible), "Second floating copy dialog missing.");
+        copy = floating.OwnedWindows.OfType<ResourceRenameWindow>().Single(w => w.IsVisible);
+        await CopyPreview();
+        await Task.Delay(150); CaptureTestWindow(copy, "resource-copy-preview-en");
+        Find<Button>(copy, "ResourceRenameApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Until(() => !copy.IsVisible && !_confirming && IsEnabled &&
+            floatingList.SelectedItem is ProjectResourceEntry chosen && chosen.RelativePath == "Assets/Sprites/rename-copy.png",
+            "Completed copy did not select the new resource.");
+        if (!ReferenceEquals(dirty, _currentScene) || !UndoMenu.IsEnabled ||
+            !File.ReadAllBytes(copyPath).SequenceEqual(sourceBytes) || !File.ReadAllBytes(target).SequenceEqual(sourceBytes) ||
+            !File.ReadAllBytes(scene.SceneFilePath).SequenceEqual(sceneBytes) || !File.ReadAllBytes(project.ProjectFilePath).SequenceEqual(projectBytes))
+            throw new Exception("Copy changed source, authored scene or its history.");
         CloseFloatingResourceBrowser();
         EditorLocalization.Apply("ru");
         MoveHistory(false);
-        if (!ReferenceEquals(scene, _currentScene)) throw new Exception("Dirty rename lost scene history");
+        if (!ReferenceEquals(scene, _currentScene)) throw new Exception("Dirty rename/copy lost scene history");
     }
 
     /// <summary>Exercise the real unified catalog, search, preview and navigation without authoring edits.</summary>
@@ -19322,31 +19427,31 @@ public partial class MainWindow
             await TraceSmokeStageAsync(nameof(VerifyCSharpParametersAsync), () => VerifyCSharpParametersAsync(root));
             await TraceSmokeStageAsync(nameof(VerifyUserCSharpBridgeAuthoringAsync), () => VerifyUserCSharpBridgeAuthoringAsync(root));
             await TraceSmokeStageAsync(nameof(VerifyExportReadinessAsync), () => VerifyExportReadinessAsync(root));
-            await TraceSmokeStageAsync(nameof(VerifySaveRevisionsAsync), () => VerifySaveRevisionsAsync(root));
-            await TraceSmokeStageAsync(nameof(VerifyInspectorTransformToolsAsync), () => VerifyInspectorTransformToolsAsync(root));
-            await TraceSmokeStageAsync(nameof(VerifyGroupTransformAsync), () => VerifyGroupTransformAsync(root));
-            await TraceSmokeStageAsync(nameof(VerifyGroupPivotAsync), () => VerifyGroupPivotAsync(root));
-            await TraceSmokeStageAsync(nameof(VerifyGroupAppearanceAsync), () => VerifyGroupAppearanceAsync(root));
+            await TraceAuthoringSmokeStageAsync(nameof(VerifySaveRevisionsAsync), () => VerifySaveRevisionsAsync(root));
+            await TraceAuthoringSmokeStageAsync(nameof(VerifyInspectorTransformToolsAsync), () => VerifyInspectorTransformToolsAsync(root));
+            await TraceAuthoringSmokeStageAsync(nameof(VerifyGroupTransformAsync), () => VerifyGroupTransformAsync(root));
+            await TraceAuthoringSmokeStageAsync(nameof(VerifyGroupPivotAsync), () => VerifyGroupPivotAsync(root));
+            await TraceAuthoringSmokeStageAsync(nameof(VerifyGroupAppearanceAsync), () => VerifyGroupAppearanceAsync(root));
             await TraceSmokeStageAsync(nameof(VerifyGroupRuntimeStateAsync), () => VerifyGroupRuntimeStateAsync(root));
             await TraceSmokeStageAsync(nameof(VerifyGroupPhysicsAsync), () => VerifyGroupPhysicsAsync(root));
-            await TraceSmokeStageAsync(nameof(VerifyPinnedInspectorAsync), () => VerifyPinnedInspectorAsync(root));
-            await TraceSmokeStageAsync(nameof(VerifySelectionNavigationAsync), () => VerifySelectionNavigationAsync(root));
+            await TraceAuthoringSmokeStageAsync(nameof(VerifyPinnedInspectorAsync), () => VerifyPinnedInspectorAsync(root));
+            await TraceAuthoringSmokeStageAsync(nameof(VerifySelectionNavigationAsync), () => VerifySelectionNavigationAsync(root));
             await TraceSmokeStageAsync(nameof(VerifyHierarchyOrganizerAsync), () => VerifyHierarchyOrganizerAsync(root));
             await TraceSmokeStageAsync(nameof(VerifyHierarchyTransformAsync), () => VerifyHierarchyTransformAsync(root));
-            await TraceSmokeStageAsync(nameof(VerifyHierarchyBranchSelectionAsync), () => VerifyHierarchyBranchSelectionAsync(root));
+            await TraceAuthoringSmokeStageAsync(nameof(VerifyHierarchyBranchSelectionAsync), () => VerifyHierarchyBranchSelectionAsync(root));
             await TraceSmokeStageAsync(nameof(VerifyBranchPrefabAsync), () => VerifyBranchPrefabAsync(root));
-            await TraceSmokeStageAsync(nameof(VerifyBranchPrefabRevisionsAsync), () => VerifyBranchPrefabRevisionsAsync(root));
-            await TraceSmokeStageAsync(nameof(VerifyHierarchyCollapseAsync), () => VerifyHierarchyCollapseAsync(root));
-            await TraceSmokeStageAsync(nameof(VerifyHierarchyRelativeSelectionAsync), () => VerifyHierarchyRelativeSelectionAsync(root));
-            await TraceSmokeStageAsync(nameof(VerifyHierarchyPathSearchAsync), () => VerifyHierarchyPathSearchAsync(root));
-            await TraceSmokeStageAsync(nameof(VerifyPrefabBackupRestoreAsync), () => VerifyPrefabBackupRestoreAsync(root));
-            await TraceSmokeStageAsync(nameof(VerifyPrefabOverrideResetAsync), () => VerifyPrefabOverrideResetAsync(root));
-            await TraceSmokeStageAsync(nameof(VerifyPrefabBatchRefreshAsync), () => VerifyPrefabBatchRefreshAsync(root));
-            await TraceSmokeStageAsync(nameof(VerifyPrefabSourceReplacementAsync), () => VerifyPrefabSourceReplacementAsync(root));
+            await TraceAuthoringSmokeStageAsync(nameof(VerifyBranchPrefabRevisionsAsync), () => VerifyBranchPrefabRevisionsAsync(root));
+            await TraceAuthoringSmokeStageAsync(nameof(VerifyHierarchyCollapseAsync), () => VerifyHierarchyCollapseAsync(root));
+            await TraceAuthoringSmokeStageAsync(nameof(VerifyHierarchyRelativeSelectionAsync), () => VerifyHierarchyRelativeSelectionAsync(root));
+            await TraceAuthoringSmokeStageAsync(nameof(VerifyHierarchyPathSearchAsync), () => VerifyHierarchyPathSearchAsync(root));
+            await TraceAuthoringSmokeStageAsync(nameof(VerifyPrefabBackupRestoreAsync), () => VerifyPrefabBackupRestoreAsync(root));
+            await TraceAuthoringSmokeStageAsync(nameof(VerifyPrefabOverrideResetAsync), () => VerifyPrefabOverrideResetAsync(root));
+            await TraceAuthoringSmokeStageAsync(nameof(VerifyPrefabBatchRefreshAsync), () => VerifyPrefabBatchRefreshAsync(root));
+            await TraceAuthoringSmokeStageAsync(nameof(VerifyPrefabSourceReplacementAsync), () => VerifyPrefabSourceReplacementAsync(root));
             await TraceSmokeStageAsync(nameof(VerifyLinkedPrefabAsync), () => VerifyLinkedPrefabAsync(root));
             await TraceSmokeStageAsync(nameof(VerifyLinkedPrefabRuntimeAsync), () => VerifyLinkedPrefabRuntimeAsync());
-            await TraceSmokeStageAsync(nameof(VerifyResourceRenameAsync), () => VerifyResourceRenameAsync(root));
-            await TraceSmokeStageAsync(nameof(VerifyFloatingResourceBrowserAsync), () => VerifyFloatingResourceBrowserAsync(root));
+            await TraceAuthoringSmokeStageAsync(nameof(VerifyResourceRenameAsync), () => VerifyResourceRenameAsync(root));
+            await TraceAuthoringSmokeStageAsync(nameof(VerifyFloatingResourceBrowserAsync), () => VerifyFloatingResourceBrowserAsync(root));
             var project = await _projectService.CreateAsync(root.FullName, "Тест предпросмотра");
             await ShowProjectAsync(project);
             var initial = _currentScene!.Entities.Length;
