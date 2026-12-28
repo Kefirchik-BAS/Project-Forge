@@ -109,6 +109,7 @@ public partial class MainWindow
             Add("MaterialSelectMatching", () => OnSelectMatchingMaterialClick(this, new RoutedEventArgs()), MatchingMaterialIds().Length > 0);
             if (SelectedIds().Length > 1)
             {
+                Add("GroupRenameTitle", () => OnGroupRenameClick(this, new RoutedEventArgs()), GroupRenameMenu.IsEnabled);
                 Add("GroupTransformTitle", () => OnGroupTransformClick(this, new RoutedEventArgs()), GroupTransformMenu.IsEnabled);
                 Add("GroupPivotTitle", () => OnGroupPivotClick(this, new RoutedEventArgs()), GroupPivotMenu.IsEnabled);
                 Add("GroupAppearanceTitle", () => OnGroupAppearanceClick(this, new RoutedEventArgs()), GroupAppearanceMenu.IsEnabled);

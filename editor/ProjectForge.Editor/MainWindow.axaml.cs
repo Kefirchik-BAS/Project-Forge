@@ -853,6 +853,7 @@ public partial class MainWindow : Window
     /// </summary>
     private void OnApplyObjectNameClick(object? sender, RoutedEventArgs e)
     {
+        if (_saving || _switching || _confirming || _dragEntityId.HasValue || _marquee is not null || ProtectedSelection()) return;
         if (_currentScene is null || !_selectedEntityId.HasValue)
         {
             SetStatus("Select an object before editing its name.");
@@ -860,13 +861,15 @@ public partial class MainWindow : Window
         }
 
         var newName = SelectedObjectNameInput.Text?.Trim() ?? "";
-        if (string.IsNullOrWhiteSpace(newName) || newName.Length > 128)
+        if (!GroupRenamePlan.ValidName(newName))
         {
-            SetStatus("Object names must contain between 1 and 128 characters.");
+            SetStatus(EditorLocalization.Get("GroupRenameInvalidName"));
             return;
         }
 
         var selectedId = _selectedEntityId.Value;
+        if (_currentScene.Entities.FirstOrDefault(entity => entity.Id == selectedId) is not { } target ||
+            target.Name == newName) return;
         RememberScene();
         _currentScene = _currentScene with
         {
@@ -935,8 +938,7 @@ public partial class MainWindow : Window
         RefreshParameterMenu(entity);
         RefreshCSharpBindingInspector(entity);
         SelectedObjectNameInput.Text = entity.Name;
-        SelectedObjectNameInput.IsEnabled = true;
-        ApplyObjectNameButton.IsEnabled = true;
+        SelectedObjectNameInput.IsEnabled = ApplyObjectNameButton.IsEnabled = !_fixedObjects.Contains(entity.Id);
         ObjectEnabledInput.IsEnabled = true;
         ObjectEnabledInput.IsChecked = entity.Enabled;
         SelectedObjectIdText.Text = entity.Id.ToString();
@@ -1533,15 +1535,64 @@ public partial class MainWindow : Window
     private static readonly IBrush MarkerLockedOutline = new ImmutableSolidColorBrush(0xffb7a1ff);
     private static readonly IBrush MarkerLabel = new ImmutableSolidColorBrush(0xffffffff);
 
-    // One authored path/region pair per visible marker, not a persistent scene or bitmap cache.
+    // Only the validated initial path/region, never a library, scene, bitmap or mutable frame array.
     private readonly record struct SceneMarkerSprite(string? Path, TileSourceRect? Region);
+    private readonly record struct MarkerAnimationKey(int Version, System.Text.Json.JsonElement Clips, Guid Default, Guid? Moving);
+    private sealed record MarkerAnimationEntry(MarkerAnimationKey Key, SceneMarkerSprite Sprite);
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<ForgeSceneComponent, MarkerAnimationEntry> _markerAnimations = new();
 
-    /// <summary>Read the current validated initial animation frame once, or the authored static sprite.</summary>
-    private static SceneMarkerSprite ReadMarkerSprite(ForgeSceneEntity entity)
+    /// <summary>Recognize the exact immutable JSON payload and validated scalar identities of a named library.</summary>
+    private static bool TryMarkerAnimationKey(ForgeSceneComponent component, out MarkerAnimationKey key)
     {
-        var clip = SceneSpriteAnimation.Read(entity);
-        return clip is not null ? new(clip.Initial, clip.InitialRegion)
-            : new(ForgeSceneSprite2D.ReadAssetPath(entity), SceneSpriteRegion.Read(entity));
+        key = default;
+        if (component.SchemaVersion is not (4 or 5 or 6 or 7 or 8 or 9)) return false;
+        var data = component.Data;
+        bool hasMoving = component.SchemaVersion == 5 || (component.SchemaVersion >= 6 && data.ContainsKey("moving_clip_id"));
+        if (data.Count != (hasMoving ? 3 : 2) ||
+            !data.TryGetValue("clips", out var rawClips) ||
+            rawClips is not System.Text.Json.JsonElement { ValueKind: System.Text.Json.JsonValueKind.Array } clips ||
+            !data.TryGetValue("default_clip_id", out var rawDefault) || ReadId(rawDefault) is not Guid defaultId)
+            return false;
+        Guid? moving = null;
+        if (hasMoving && (!data.TryGetValue("moving_clip_id", out var rawMoving) ||
+            (moving = ReadId(rawMoving)) is null)) return false;
+        key = new(component.SchemaVersion, clips, defaultId, moving);
+        return true;
+
+        static Guid? ReadId(object? raw)
+        {
+            var id = raw switch
+            {
+                Guid value => value,
+                System.Text.Json.JsonElement { ValueKind: System.Text.Json.JsonValueKind.String } element
+                    when element.TryGetGuid(out var value) => value,
+                _ => Guid.Empty
+            };
+            return id == Guid.Empty ? null : id;
+        }
+    }
+
+    /// <summary>Reuse only the initial frame of an unchanged, fully validated named animation payload.</summary>
+    private SceneMarkerSprite ReadMarkerSprite(ForgeSceneEntity entity)
+    {
+        var component = entity.Components.FirstOrDefault(item => item.TypeId == SceneSpriteAnimation.TypeId);
+        if (component is null)
+            return new(ForgeSceneSprite2D.ReadAssetPath(entity), SceneSpriteRegion.Read(entity));
+
+        // Legacy authoring may contain mutable CLR arrays; keep its existing strict read path.
+        bool cacheable = TryMarkerAnimationKey(component, out var key);
+        if (_markerAnimations.TryGetValue(component, out var cached))
+        {
+            if (cacheable && cached.Key == key) return cached.Sprite;
+            // Do not retain the old JSON document after a replacement, even if the new payload is invalid.
+            _markerAnimations.Remove(component);
+        }
+
+        // A missing/malformed/new key must always follow the original full validation.
+        var clip = SceneSpriteAnimation.Read(entity)!;
+        var sprite = new SceneMarkerSprite(clip.Initial, clip.InitialRegion);
+        if (cacheable) _markerAnimations.Add(component, new(key, sprite));
+        return sprite;
     }
 
     /// <summary>

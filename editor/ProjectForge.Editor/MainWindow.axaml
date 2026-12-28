@@ -60,6 +60,7 @@
           <MenuItem x:Name="FindPinnedInspectorMenu" Header="{DynamicResource FindPinnedInspector}" IsEnabled="False" Click="OnFindPinnedInspectorClick"/>
           <MenuItem x:Name="ClearPinnedInspectorMenu" Header="{DynamicResource ClearPinnedInspector}" IsEnabled="False" Click="OnClearPinnedInspectorClick"/>
           <Separator/>
+          <MenuItem x:Name="GroupRenameMenu" Header="{DynamicResource GroupRenameTitle}" IsEnabled="False" Click="OnGroupRenameClick"/>
           <MenuItem x:Name="GroupTransformMenu" Header="{DynamicResource GroupTransformTitle}" IsEnabled="False" Click="OnGroupTransformClick"/>
           <MenuItem x:Name="GroupPivotMenu" Header="{DynamicResource GroupPivotTitle}" IsEnabled="False" Click="OnGroupPivotClick"/>
           <MenuItem x:Name="GroupAppearanceMenu" Header="{DynamicResource GroupAppearanceTitle}" IsEnabled="False" Click="OnGroupAppearanceClick"/>
@@ -529,6 +530,7 @@
               </Grid>
             </StackPanel>
           </Border>
+          <Button x:Name="GroupRenameButton" Content="{DynamicResource GroupRenameTitle}" IsVisible="False" IsEnabled="False" Click="OnGroupRenameClick" HorizontalAlignment="Stretch" ToolTip.Tip="{DynamicResource GroupRenameHelp}"/>
           <Button x:Name="GroupTransformButton" Content="{DynamicResource GroupTransformTitle}" IsVisible="False" IsEnabled="False" Click="OnGroupTransformClick" HorizontalAlignment="Stretch" ToolTip.Tip="{DynamicResource GroupTransformHelp}"/>
           <Button x:Name="GroupPivotButton" Content="{DynamicResource GroupPivotTitle}" IsVisible="False" IsEnabled="False" Click="OnGroupPivotClick" HorizontalAlignment="Stretch" ToolTip.Tip="{DynamicResource GroupPivotHelp}"/>
           <Button x:Name="GroupAppearanceButton" Content="{DynamicResource GroupAppearanceTitle}" IsVisible="False" IsEnabled="False" Click="OnGroupAppearanceClick" HorizontalAlignment="Stretch" ToolTip.Tip="{DynamicResource GroupAppearanceHelp}"/>

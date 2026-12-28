@@ -1352,6 +1352,57 @@ internal sealed partial class SceneGraphDraft
         return copy.Id;
     }
 
+    /// <summary>Group copying is limited to ordinary scene-flow nodes, never function bodies or event registrations.</summary>
+    internal bool CanGroupSelect(Guid id)
+    {
+        if (Find(id) is not { NodeVersion: 1 } node || !Types.Contains(node.NodeTypeId) || IsEvent(node.NodeTypeId) ||
+            node.NodeTypeId is GraphNodeTypes.FunctionEntry or GraphNodeTypes.ReturnFunction || FunctionScope(id) is not null)
+            return false;
+        return !LocalFunctions().SelectMany(f => f.Inputs.Concat(f.Outputs)).Any(p => UsesVariable(node, p.Id));
+    }
+
+    internal const int MaxGroupNodes = 32;
+
+    /// <summary>Validate the entire induced subgraph before cloning, including port identity, capacity and notes.</summary>
+    internal bool CanDuplicateGroup(IReadOnlyCollection<Guid> selected)
+    {
+        if (selected.Count is < 2 or > MaxGroupNodes || Document.Nodes.Length + selected.Count > GraphCompiler.MaxNodes ||
+            Notes() is null || selected.Distinct().Count() != selected.Count || !selected.All(CanGroupSelect)) return false;
+        var ids = selected.ToHashSet();
+        var edges = Document.Connections.Where(e => ids.Contains(e.FromNodeId) && ids.Contains(e.ToNodeId)).ToArray();
+        return Document.Connections.Length + edges.Length <= GraphCompiler.MaxNodes * 2 &&
+            edges.All(e => e.Id != Guid.Empty &&
+                GraphNodeTypes.Ports(Find(e.FromNodeId)!.NodeTypeId).Any(p => p.Id == e.FromPortId && p.Direction == "output" && p.DataType == "Flow") &&
+                GraphNodeTypes.Ports(Find(e.ToNodeId)!.NodeTypeId).Any(p => p.Id == e.ToPortId && p.Direction == "input" && p.DataType == "Flow")) &&
+            edges.Select(e => e.Id).Distinct().Count() == edges.Length &&
+            edges.Select(e => (e.FromNodeId, e.FromPortId)).Distinct().Count() == edges.Length;
+    }
+
+    /// <summary>Copy nodes, internal links and annotations as one snapshot; keep external links and declarations untouched.</summary>
+    internal Guid[] DuplicateGroup(IReadOnlyCollection<Guid> selected, double dx, double dy)
+    {
+        if (!CanDuplicateGroup(selected) || !double.IsFinite(dx) || !double.IsFinite(dy))
+            throw new InvalidOperationException(EditorLocalization.Get("GraphGroupUnavailable"));
+        var ids = selected.ToHashSet();
+        var sources = Document.Nodes.Where(n => ids.Contains(n.Id)).ToArray();
+        if (sources.Any(n => !double.IsFinite(n.Position.X + dx) || !double.IsFinite(n.Position.Y + dy) ||
+            n.Position.X + dx is < -100000 or > 100000 || n.Position.Y + dy is < -100000 or > 100000))
+            throw new InvalidOperationException(EditorLocalization.Get("GraphPlacementUnavailable"));
+        var map = sources.ToDictionary(n => n.Id, _ => Guid.NewGuid());
+        var copies = sources.Select(n => n with { Id = map[n.Id], Position = Position(n.Position.X + dx, n.Position.Y + dy),
+            Properties = new(n.Properties), Ports = GraphNodeTypes.Ports(n.NodeTypeId) }).ToArray();
+        var links = Document.Connections.Where(e => map.ContainsKey(e.FromNodeId) && map.ContainsKey(e.ToNodeId))
+            .Select(e => e with { Id = Guid.NewGuid(), FromNodeId = map[e.FromNodeId], ToNodeId = map[e.ToNodeId] }).ToArray();
+        var next = Document with { Nodes = Document.Nodes.Concat(copies).ToArray(), Connections = Document.Connections.Concat(links).ToArray() };
+        var notes = new Dictionary<Guid,string>(Notes()!);
+        bool added = false;
+        foreach (var (source, copy) in map)
+            if (notes.TryGetValue(source, out string? note)) { notes.Add(copy, note); added = true; }
+        if (added) next = GraphNodeNotes.Write(next, notes);
+        Change(next);
+        return copies.Select(n => n.Id).ToArray();
+    }
+
     /// <summary>Moves a node without changing runtime data.</summary>
     internal void Move(Guid id, double x, double y)
     {
