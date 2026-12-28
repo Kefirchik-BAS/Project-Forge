@@ -151,7 +151,9 @@ public partial class MainWindow
                     ? ForgeSceneTransform2D.Write(entity, GroupTranslation(ForgeSceneTransform2D.Read(entity), dx, dy))
                     : entity).ToArray()
             };
-            RenderScene();
+            // Group moves have no primary inspector target or transform handles. Reuse
+            // the same exact-state marker guard as a pan; complex scenes still rebuild.
+            if (!TryPanPlainScene()) RenderScene();
             return;
         }
         var transform = TransformAt(pointer, snap);

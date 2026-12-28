@@ -86,8 +86,13 @@ internal static class ProjectTemplateCatalog
         FirstProject.SelectMany(starter => items.Where(item => item.Id == starter.Id && item.Available)).ToArray();
 
     /// <summary>Concrete next steps for known first-project choices, independent of translated titles.</summary>
-    internal static string? FirstProjectGuide(string id) =>
-        FirstProject.FirstOrDefault(starter => starter.Id == id).GuideKey;
+    internal static string? FirstProjectGuide(string id) => id switch
+    {
+        // More advanced samples have their own quick start without crowding the introductory shortlist.
+        "TemplateBranchExpeditionOption" => "TemplateFirstBranchExpedition",
+        "TemplateExpeditionPassOption" => "TemplateFirstExpeditionPass",
+        _ => FirstProject.FirstOrDefault(starter => starter.Id == id).GuideKey
+    };
 
     /// <summary>Unknown newly added options remain accessible with a neutral description rather than disappearing.</summary>
     internal static ProjectTemplateEntry Describe(string id, string title, bool available)

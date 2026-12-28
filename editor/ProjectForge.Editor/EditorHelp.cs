@@ -219,8 +219,9 @@ public partial class MainWindow
 
     private EditorHelpWindow? _firstProjectGuide;
     private sealed record FirstProjectGuideScope(Guid ProjectId, string ProjectPath, Guid SceneId, string ScenePath,
-        StarterGuideRoute Route, Guid? TargetId);
+        StarterGuideRoute Route, Guid? TargetId, StarterGuideBranchScene[]? BranchScenes = null);
     private FirstProjectGuideScope? _firstProjectScope;
+    private bool _starterGuideMapPending;
 
     /// <summary>Creation uses the same guarded project switch; a cancelled or failed creation cannot start a route.</summary>
     private async Task<ForgeProjectManifest?> OpenCreatedProjectAsync(Func<Task<ForgeProjectManifest>> load, string? starterId, DialogueLabCopy? dialogue = null)
@@ -229,21 +230,31 @@ public partial class MainWindow
         if (created is not null && StarterGuideRoute.Create(starterId, dialogue) is { } route)
         {
             // The project is already successfully open; a help-window failure must not report creation failure.
-            try { BeginStarterGuide(created, route); }
+            try { await BeginStarterGuideAsync(created, route); }
             catch (Exception error) { Log($"First-project guide: {error.Message}"); }
         }
         return created;
     }
 
     /// <summary>Bind only the freshly created starter and its exact original exercise object.</summary>
-    private void BeginStarterGuide(ForgeProjectManifest created, StarterGuideRoute route)
+    private async Task BeginStarterGuideAsync(ForgeProjectManifest created, StarterGuideRoute route)
     {
         if (_currentProject is not { } project || project.ProjectId != created.ProjectId ||
             project.ProjectFilePath != created.ProjectFilePath || _currentScene is not { } scene) return;
 
         Guid? target = route.ResolveTarget(scene);
         if (route.Asset is not null && target is null) return;
-        _firstProjectScope = new(project.ProjectId, project.ProjectFilePath, scene.SceneId, scene.SceneFilePath, route, target);
+        StarterGuideBranchScene[]? branchScenes = null;
+        if (route.IsBranchExpedition)
+        {
+            // The fresh graph itself supplies choice 1/2 destination UUIDs. Never infer them from display names.
+            var rows = _sceneRows.ToArray();
+            var graph = await ProjectService.ReadSceneGraphSourceAsync(project, scene);
+            if (!ReferenceEquals(project, _currentProject) || !ReferenceEquals(scene, _currentScene) || graph is null) return;
+            branchScenes = route.ResolveBranchScenes(scene, graph.Document, rows);
+            if (branchScenes is null) return;
+        }
+        _firstProjectScope = new(project.ProjectId, project.ProjectFilePath, scene.SceneId, scene.SceneFilePath, route, target, branchScenes);
         ShowFirstProjectGuide("GettingStartedEdit");
     }
 
@@ -331,6 +342,17 @@ public partial class MainWindow
     {
         if (_firstProjectScope is null) return null;
         if (topic is "GettingStartedPlay" or "GettingStartedExport") return StarterGuidePlayOrExport(topic);
+        if (topic == "GettingStartedLogic" && _firstProjectScope.BranchScenes is { Length: 2 } scenes)
+        {
+            // Label this as the original authored mapping; the ordinary map reads the current graph again.
+            var scope = _firstProjectScope;
+            string description = EditorLocalization.Get("HelpStarterBranchSceneSnapshot") + "\n" +
+                string.Join("\n", scenes.Select(s => $"{s.Choice} → {s.Name} ({s.File})\n{s.Id:D}"));
+            if (!StarterGuideMatchesScene()) description += "\n" + EditorLocalization.Get("HelpQuestWrongScene");
+            return new(description, EditorLocalization.Get("SceneConnections"),
+                !_starterGuideMapPending && CanUseStarterGuideCommand() && _runtimeService is null,
+                OpenStarterGuideConnections, "scene-links", scope);
+        }
         if (topic != "GettingStartedEdit" || _firstProjectScope.Route.Asset is null) return null;
         var sample = StarterGuideTarget();
         bool quest = _firstProjectScope.Route.IsQuest;
@@ -341,6 +363,17 @@ public partial class MainWindow
             text += "\n" + EditorLocalization.Get("HelpQuestContextBlocked");
         return new(text, EditorLocalization.Get(quest ? "HelpQuestContextLocate" : "HelpStarterTargetLocate"),
             CanNavigateStarterGuide(sample), NavigateStarterGuide, Target: _firstProjectScope);
+    }
+
+    /// <summary>Open the ordinary live scene connection map once; only explicit choices inside it navigate.</summary>
+    private async void OpenStarterGuideConnections()
+    {
+        if (_starterGuideMapPending || _firstProjectScope?.BranchScenes is not { Length: 2 } ||
+            !CanUseStarterGuideCommand() || _runtimeService is not null) return;
+        _starterGuideMapPending = true;
+        RefreshFirstProjectGuideContext();
+        try { await ShowSceneConnectionsAsync(); }
+        finally { _starterGuideMapPending = false; RefreshFirstProjectGuideContext(); }
     }
 
     /// <summary>Explicit UUID navigation only. Leave object values, project files and undo history unmodified.</summary>

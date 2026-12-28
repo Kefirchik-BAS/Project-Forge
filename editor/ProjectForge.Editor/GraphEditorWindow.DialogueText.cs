@@ -23,6 +23,7 @@ internal sealed partial class GraphEditorWindow
         ToolTip.SetTip(_dialogueInteractionButton,T("DialogueInteractionHelp"));toolbar.Children.Add(_dialogueInteractionButton);
         AddStagedConversationTextButton(toolbar);
         AddBranchConversationEditButton(toolbar);
+        AddChoicePortalEditButton(toolbar);
         AddTimedActivationEditButton(toolbar);
         AddProgressZoneEditButton(toolbar);
         AddCompositeGateEditButton(toolbar);
@@ -34,6 +35,7 @@ internal sealed partial class GraphEditorWindow
     {
         RefreshStagedConversationTextButton();
         RefreshBranchConversationEditButton();
+        RefreshChoicePortalEditButton();
         RefreshTimedActivationEditButton();
         RefreshProgressZoneEditButton();
         RefreshCompositeGateEditButton();

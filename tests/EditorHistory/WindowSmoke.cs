@@ -15990,6 +15990,7 @@ public partial class MainWindow
         await TraceSmokeStageAsync(nameof(VerifyStateIndicatorRecipeAsync), () => VerifyStateIndicatorRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyQuestTurnInRecipeAsync), () => VerifyQuestTurnInRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyLinkedQuestMissionHudEditAsync), () => VerifyLinkedQuestMissionHudEditAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyCollectibleGroupRecipeAsync), () => VerifyCollectibleGroupRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyExistingQuestTurnInEditAsync), () => VerifyExistingQuestTurnInEditAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyRepeatableExchangeRecipeAsync), () => VerifyRepeatableExchangeRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifySharedSwitchRecipeAsync), () => VerifySharedSwitchRecipeAsync(root));
@@ -15998,6 +15999,7 @@ public partial class MainWindow
         await TraceSmokeStageAsync(nameof(VerifyTimedActivationRecipeAsync), () => VerifyTimedActivationRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyExistingTimedActivationEditAsync), () => VerifyExistingTimedActivationEditAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyExistingBranchConversationEditAsync), () => VerifyExistingBranchConversationEditAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyExistingChoicePortalEditAsync), () => VerifyExistingChoicePortalEditAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyChoicePortalRecipeAsync), () => VerifyChoicePortalRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyBranchConversationRecipeAsync), () => VerifyBranchConversationRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyStagedConversationRecipeAsync), () => VerifyStagedConversationRecipeAsync(root));
@@ -18140,6 +18142,28 @@ public partial class MainWindow
             Math.Abs(Canvas.GetLeft(originalSpriteMarker) - (ScreenCenter(pose).X - originalSpriteMarker.Width / 2)) > 1e-8 ||
             !ReferenceEquals(spriteScene, _currentScene) || UndoMenu.IsEnabled)
             throw new Exception("Static sprite pan changed visual ownership, position or scene");
+        // The same exact-state guard applies to real group movement, without introducing
+        // a new marker cache or changing the authored preview/undo transaction.
+        ReplaceGroupSelection([plainId, parentA.Id]);
+        RenderScene();
+        var groupControls = SceneCanvas.Children.ToArray();
+        var groupSprite = spriteScene.Entities.Single(e => e.Id == plainId);
+        var groupCenter = ScreenCenter(ForgeSceneTransform2D.Read(groupSprite));
+        BeginTransform(groupSprite, groupCenter, DragTool.Move);
+        PreviewTransform(groupCenter + new Vector(5, 6), false);
+        var translated = _currentScene!.Entities.Single(e => e.Id == plainId);
+        if (!SceneCanvas.Children.SequenceEqual(groupControls) ||
+            ForgeSceneTransform2D.Read(translated) != GroupTranslation(ForgeSceneTransform2D.Read(groupSprite), 5 / _cameraZoom, 6 / _cameraZoom) ||
+            !ReferenceEquals(_currentScene.Entities.Single(e => e.Id == parentB.Id), spriteScene.Entities.Single(e => e.Id == parentB.Id)) ||
+            UndoMenu.IsEnabled)
+            throw new Exception("Group drag rebuilt matching controls or changed the preview transaction");
+        PreviewTransform(groupCenter, true);
+        if (!ReferenceEquals(spriteScene, _currentScene) || !SceneCanvas.Children.SequenceEqual(groupControls) || UndoMenu.IsEnabled)
+            throw new Exception("Group drag return did not preserve the exact scene and controls");
+        FinishTransform(true);
+        ReplaceGroupSelection([]);
+        RenderScene();
+        spriteControls = SceneCanvas.Children.ToArray();
         var spriteFirstPosition = Canvas.GetLeft(spriteControls[0]);
         var otherBitmap = GetSpriteBitmap(panOther) ?? throw new Exception("Static pan alternate asset missing");
         _currentScene = spriteScene with { Entities = spriteScene.Entities.Select(e => e.Id == plainId ?

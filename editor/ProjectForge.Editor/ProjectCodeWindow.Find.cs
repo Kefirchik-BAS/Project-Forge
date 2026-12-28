@@ -1,3 +1,4 @@
+using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -12,6 +13,10 @@ internal sealed partial class ProjectCodeWindow
         PlaceholderText = EditorLocalization.Get("CodeFind") };
     private readonly CheckBox _findCase = new() { Name = "CodeFindCase", Content = EditorLocalization.Get("CodeFindCase") };
     private readonly TextBlock _findResult = new() { Name = "CodeFindResult", VerticalAlignment = VerticalAlignment.Center };
+
+    private readonly TextBox _gotoText = new() { Name = "CodeGotoText", Width = 120, MaxLength = 17,
+        PlaceholderText = EditorLocalization.Get("CodeGotoPlaceholder") };
+    private readonly TextBlock _gotoResult = new() { Name = "CodeGotoResult", VerticalAlignment = VerticalAlignment.Center };
 
     /// <summary>Literal search of the visible draft only; keyboard and buttons never save or execute the file.</summary>
     private Control CreateFindBar()
@@ -28,14 +33,27 @@ internal sealed partial class ProjectCodeWindow
         row.Children.Add(Navigation("CodeFindPrevious", false));
         row.Children.Add(Navigation("CodeFindNext", true));
         row.Children.Add(_findResult);
+        row.Children.Add(_gotoText);
+        var go = new Button { Name = "CodeGotoLine", Content = EditorLocalization.Get("CodeGotoLine"), Margin = new Thickness(4, 0) };
+        go.Click += (_, _) => GoToSourcePosition();
+        row.Children.Add(go); row.Children.Add(_gotoResult);
+        _gotoText.TextChanged += (_, _) => _gotoResult.Text = "";
         _findText.TextChanged += (_, _) => _findResult.Text = "";
         _findCase.IsCheckedChanged += (_, _) => _findResult.Text = "";
-        _source.TextChanged += (_, _) => _findResult.Text = "";
+        _source.TextChanged += (_, _) => { _findResult.Text = ""; _gotoResult.Text = ""; };
         AddHandler(KeyDownEvent, (_, e) =>
         {
             if (e.Key == Key.F && e.KeyModifiers.HasFlag(KeyModifiers.Control))
             {
                 _findText.Focus(); _findText.SelectAll(); e.Handled = true;
+            }
+            else if (e.Key == Key.G && e.KeyModifiers.HasFlag(KeyModifiers.Control))
+            {
+                _gotoText.Focus(); _gotoText.SelectAll(); e.Handled = true;
+            }
+            else if (e.Key == Key.Enter && _gotoText.IsFocused)
+            {
+                GoToSourcePosition(); e.Handled = true;
             }
             else if (e.Key == Key.F3 || (e.Key == Key.Enter && _findText.IsFocused))
             {
@@ -43,6 +61,23 @@ internal sealed partial class ProjectCodeWindow
             }
         }, RoutingStrategies.Tunnel);
         return row;
+    }
+
+    /// <summary>Navigate to a physical one-based UTF-16 position in the visible draft; never interprets #line.</summary>
+    private void GoToSourcePosition()
+    {
+        if (_path is null) { _gotoResult.Text = ""; return; }
+        string[] fields = (_gotoText.Text ?? "").Trim().Split(':');
+        int column = 1;
+        if (fields.Length is < 1 or > 2 ||
+            !int.TryParse(fields[0], NumberStyles.None, CultureInfo.InvariantCulture, out int line) ||
+            (fields.Length == 2 && !int.TryParse(fields[1], NumberStyles.None, CultureInfo.InvariantCulture, out column)) ||
+            !CSharpDiagnosticNavigation.TryGetOffset(CurrentText, line, column, out int offset))
+        { _gotoResult.Text = EditorLocalization.Get("CodeGotoInvalid"); return; }
+        _source.Focus();
+        _source.CaretIndex = _source.SelectionStart = _source.SelectionEnd = offset;
+        _findResult.Text = "";
+        _gotoResult.Text = string.Format(CultureInfo.CurrentCulture, EditorLocalization.Get("CodeGotoAt"), line, column);
     }
 
     /// <summary>Search from the current selection or caret, wrapping once; empty or missing queries retain it.</summary>
@@ -61,6 +96,7 @@ internal sealed partial class ProjectCodeWindow
         if (wrapped)
             index = forward ? source.IndexOf(query, comparison) : source.LastIndexOf(query, comparison);
         if (index < 0) { _findResult.Text = EditorLocalization.Get("CodeFindMissing"); return; }
+        _gotoResult.Text = "";
         _source.Focus();
         _source.CaretIndex = index + query.Length;
         _source.SelectionStart = index;

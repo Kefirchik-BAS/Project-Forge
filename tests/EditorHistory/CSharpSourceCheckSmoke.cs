@@ -221,7 +221,7 @@ public partial class MainWindow
         finally { if(window.IsVisible) window.Close(); }
     }
 
-    /// <summary>Exercise literal search in the visible unsaved source without changing source bytes.</summary>
+    /// <summary>Search and navigate the actual visible draft without changing its bytes or selection on invalid input.</summary>
     private async Task VerifyCSharpSourceFindAsync(DirectoryInfo root)
     {
         var project = await _projectService.CreateAsync(root.FullName, "CSharp source find");
@@ -276,6 +276,24 @@ public partial class MainWindow
             if (!string.IsNullOrEmpty(status.Text) || source.Text != draft || File.ReadAllText(path) != original)
                 throw new Exception("Finding edited or saved a source draft");
             CaptureTestWindow(window, "csharp-source-find");
+            var position = Find<TextBox>("CodeGotoText");
+            var positionResult = Find<TextBlock>("CodeGotoResult");
+            draft = "// A😀\r\nclass Search {}\n";
+            source.Text = draft; await Task.Delay(50);
+            position.Text = "2:7"; await Task.Delay(40); Click("CodeGotoLine");
+            int offset = draft.IndexOf("Search", StringComparison.Ordinal);
+            if (source.CaretIndex != offset || source.SelectionStart != offset || source.SelectionEnd != offset)
+                throw new Exception("Go-to did not use physical line and column of unsaved CRLF draft");
+            position.Text = "2:100"; await Task.Delay(40); Click("CodeGotoLine");
+            if (positionResult.Text != EditorLocalization.Get("CodeGotoInvalid") || source.CaretIndex != offset)
+                throw new Exception("Out of range position changed the caret");
+            position.Text = "3"; await Task.Delay(40); Click("CodeGotoLine");
+            if (source.CaretIndex != draft.Length || source.Text != draft || File.ReadAllText(path) != original)
+                throw new Exception("Go-to trailing empty physical line failed or edited source");
+            position.Text = "1:7"; await Task.Delay(40); Click("CodeGotoLine");
+            if (source.CaretIndex != 6 || source.Text != draft)
+                throw new Exception("UTF-16 column navigation failed");
+            CaptureTestWindow(window, "csharp-source-goto");
             window.GetVisualDescendants().OfType<Button>().Single(x => Equals(x.Content, EditorLocalization.Get("CodeDiscard")))
                 .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         }

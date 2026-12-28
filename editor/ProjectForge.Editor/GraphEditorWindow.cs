@@ -372,7 +372,8 @@ internal sealed partial class GraphEditorWindow : Window
             if (recipe is not { } settings) return;
             TryEdit(() =>
             {
-                _selected = settings.Indicator is { } indicator ? _draft.InsertStateIndicatorRecipe(_scene,indicator) :
+                _selected = settings.CollectibleGroup is {} group ? _draft.InsertCollectibleGroup(_scene,group) :
+                    settings.Indicator is { } indicator ? _draft.InsertStateIndicatorRecipe(_scene,indicator) :
                     settings.ContactSound is { } sound ? _draft.InsertContactSoundRecipe(_scene,_project.Materials,sound) :
                     settings.Mission is { } mission ? _draft.InsertMissionHudRecipe(_scene, mission) :
                     settings.Consumable is { } consumable ? _draft.InsertConsumableRecipe(_scene, consumable) :
