@@ -1116,3 +1116,137 @@ public partial class MainWindow
         if(failures.Count>0)throw new Exception(string.Join(" | ",failures));
     }
 }
+
+public partial class MainWindow
+{
+    /// <summary>A checkpoint saved at swept contact must not emit a phantom exit or award another entry on restore.</summary>
+    private async Task VerifyCheckpointBoundaryRestoreAsync(DirectoryInfo root)
+    {
+        const string visits="Checkpoint.Visits",exits="Checkpoint.Exits";
+        string L(string key)=>EditorLocalization.Get(key);
+        var project=await _projectService.CreateAsync(root.FullName,"Checkpoint boundary acceptance");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        var next=await _projectService.CreateSceneAsync(project,"Checkpoint destination");
+        ForgeSceneEntity Object(string name,double x,double y=0)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name},
+            new ForgeTransform2D(x,y,0,1,1));
+        ForgeSceneEntity Actor(string name)=>SceneBox2D.Write(Object(name,0),new SceneBox2D(12,12));
+        var player=Actor("Checkpoint player");
+        var checkpoint=SceneBox2D.Write(Object("Checkpoint",80),new SceneBox2D(28,32,IsTrigger:true,TriggerAction:6));
+        var hazard=SceneBox2D.Write(Object("Hazard",80,-70),new SceneBox2D(70,24,IsTrigger:true,TriggerAction:2));
+        var portal=SceneBox2D.Write(Object("Next",200),new SceneBox2D(20,40,IsTrigger:true,TriggerAction:7,TargetScene:next.SceneId));
+        var other=Actor("Destination player");
+        HudText Count(string title,string key,double y)=>new(){Id=Guid.NewGuid(),Text=title,Anchor=HudAnchor.TopLeft,
+            OffsetX=12,OffsetY=y,Width=280,Height=30,FontSize=17,Color="#FFFFFF",Binding=new HudBinding{Source=HudValueSource.SessionInt,SessionKey=key}};
+        HudDocument Hud()=>new(){Version=1,Texts=[Count("Visits: ",visits,8),Count("Exits: ",exits,40)]};
+        scene=SceneCheckpointAutosave.Write(SceneHud.Write(new ScenePlayer(player.Id,120).Write(scene with{Entities=[player,checkpoint,hazard,portal]}),Hud()),true);
+        next=SceneHud.Write(new ScenePlayer(other.Id,120).Write(next with{Entities=[other]}),Hud());
+        await _projectService.SaveSceneAsync(project,scene);await _projectService.SaveSceneAsync(project,next);
+        var draft=SceneGraphDraft.Create("Checkpoint counter",ProjectService.GraphTriggers(scene),new HashSet<Guid>{next.SceneId},ProjectService.GraphEntities(scene));
+        void CountEvent(string eventType,string key,double y)
+        {
+            var entry=draft.AddNode(eventType,40,y);draft.SetProperties(entry,"",checkpoint.Id,0);
+            var count=draft.AddNode(GraphNodeTypes.CommandSessionInt,340,y);draft.SetProperties(count,key,null,1,sessionOperation:"add");
+            var done=draft.AddNode(GraphNodeTypes.End,620,y);draft.Connect(entry,"out",count);draft.Connect(count,"out",done);
+        }
+        CountEvent(GraphNodeTypes.TriggerEnter,visits,220);CountEvent(GraphNodeTypes.TriggerExit,exits,400);
+        await ProjectService.SaveSceneGraphAsync(project,scene,draft.Document,null);
+        var authored=Directory.EnumerateFiles(Path.GetDirectoryName(project.ProjectFilePath)!,"*",SearchOption.AllDirectories).ToDictionary(path=>path,File.ReadAllBytes);
+        var failures=new List<string>();
+        await ShowProjectAsync(project);
+        try
+        {
+            EngineRuntimeService World()=>_runtimeService??throw new Exception("Boundary F5 world missing");
+            void Step(int ticks){for(int i=0;i<ticks;i++)OnStepRuntimeClick(this,new RoutedEventArgs());}
+            async Task Focus(){await Task.Delay(60);World().SetPreviewFocus(true);}
+            double X()=>World().CaptureSnapshot().Single(e=>e.Id==player.Id).Transform.PositionX;
+            void Walk(int direction,Func<bool> done,string error)
+            {
+                var old=World();old.SetMovementKey(direction,true);
+                for(int i=0;i<240&&!done()&&!World().GameEnded;i++)Step(1);
+                if(ReferenceEquals(old,_runtimeService))old.SetMovementKey(direction,false);
+                if(!done())throw new Exception(error);
+            }
+            void Expect(int count,int exit,ulong revision,string stage)
+            {
+                if(World().SessionState.Read(visits)!=count||World().SessionState.Read(exits)!=exit||World().CheckpointRevision!=revision)
+                    throw new Exception(stage+": expected "+count+"/"+exit+"/"+revision+", got "+World().SessionState.Read(visits)+"/"+World().SessionState.Read(exits)+"/"+World().CheckpointRevision);
+            }
+            OnRunClick(this,new RoutedEventArgs());OnPauseRuntimeClick(this,new RoutedEventArgs());await Focus();
+            Walk(3,()=>World().HasCheckpoint,"Boundary F5 checkpoint unreachable");Expect(1,0,1,"F5 initial checkpoint");
+            var reached=World().CaptureCheckpoint()??throw new Exception("Boundary F5 checkpoint missing");
+            if(Math.Abs(reached.Position.X-60)>.001)throw new Exception("Boundary fixture did not capture swept contact: "+reached.Position.X);
+            Walk(0,()=>World().GameLost,"Boundary F5 hazard unreachable");
+            var retry=_runtimePreview!.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L("GameCheckpointRetry"));
+            if(!retry.IsVisible)throw new Exception("Boundary F5 retry button hidden");
+            retry.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));OnPauseRuntimeClick(this,new RoutedEventArgs());await Focus();
+            Step(4);
+            var idle=$"{World().SessionState.Read(visits)}/{World().SessionState.Read(exits)}/{World().CheckpointRevision}";
+            Walk(3,()=>X()>=80,"Boundary F5 inward movement failed");
+            Expect(1,0,0,"F5 after restore/inward (idle "+idle+")");
+            Walk(1,()=>X()<45,"Boundary F5 genuine departure failed");Expect(1,1,0,"F5 genuine departure");
+            Walk(3,()=>World().CheckpointRevision==1,"Boundary F5 genuine reentry failed");Expect(2,1,1,"F5 genuine reentry");
+            Walk(3,()=>_runtimeScene?.SceneId==next.SceneId,"Boundary F5 scene transition failed");await Focus();
+            if(World().SessionState.Read(visits)!=2||World().SessionState.Read(exits)!=2)
+                throw new Exception("Boundary F5 scene transfer changed visit/exit counts");
+            Console.WriteLine("Checkpoint boundary: F5 retry, genuine departure/reentry and scene transfer PASS");
+        }
+        catch(Exception error){failures.Add("F5: "+error.Message);}
+        finally{StopRuntime();}
+
+        string runtime=Path.Combine(root.FullName,"BoundaryRuntime"),parent=Path.Combine(root.FullName,"BoundaryExport"),saves=Path.Combine(root.FullName,"BoundarySaves");
+        Directory.CreateDirectory(Path.Combine(runtime,"Engine"));Directory.CreateDirectory(Path.Combine(runtime,"Editor"));Directory.CreateDirectory(parent);
+        File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/runtime-files.txt"),"");
+        string exe=await ProjectService.ExportGameAsync(runtime,parent,project,scene),data=Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj");
+        var exported=Directory.EnumerateFiles(Path.GetDirectoryName(data)!,"*",SearchOption.AllDirectories).ToDictionary(path=>path,File.ReadAllBytes);
+        var auto=CheckpointSaveStore.Autosave(saves,project.ProjectId);var manual=new CheckpointSaveStore(saves,project.ProjectId);
+        string slots=Path.Combine(saves,"ProjectForge","Saves",project.ProjectId.ToString("N"));
+        string autoPath=Path.Combine(slots,"checkpoint-auto.json"),manualPath=Path.Combine(slots,"checkpoint.json");
+        RuntimePreviewWindow? game=null;
+        try
+        {
+            void Open(){game=RuntimePreviewWindow.OpenGame(data,saves);game.Width=740;game.Height=540;game.Show();}
+            bool Displays(string text)=>game!.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.IsVisible&&t.Text==text);
+            bool State(int count,int exit)=>Displays("Visits: "+count)&&Displays("Exits: "+exit);
+            async Task Until(Func<bool> done,string error){for(int i=0;i<200&&!done();i++)await Task.Delay(40);if(!done())throw new Exception(error);}
+            void Move(PhysicalKey key,bool down)=>game!.RaiseEvent(new KeyEventArgs{RoutedEvent=down?KeyDownEvent:KeyUpEvent,PhysicalKey=key});
+            async Task Walk(PhysicalKey key,Func<bool> done,string error){Move(key,true);try{await Until(done,error);}finally{Move(key,false);}}
+            void Pause()=>game!.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.Escape});
+            Button FindButton(string key)=>game!.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L(key));
+            double Center(Guid id)
+            {
+                var marker=game!.GetVisualDescendants().OfType<Border>().Single(b=>b.IsVisible&&b.Tag is Guid tag&&tag==id);
+                return Canvas.GetLeft(marker)+marker.Width/2;
+            }
+            int Value(CheckpointSave saved,string key)=>saved.Session.SingleOrDefault(p=>p.Key==key)?.Value??0;
+            Open();await Until(()=>State(0,0),"Boundary standalone fresh state");
+            await Walk(PhysicalKey.D,()=>State(1,0)&&auto.Exists(),"Boundary standalone checkpoint/autosave");
+            Pause();await Until(()=>FindButton("GameSaveCheckpoint").IsEnabled,"Boundary manual save unavailable");
+            FindButton("GameSaveCheckpoint").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(!manual.Exists()||Value(manual.Load(),visits)!=1||Value(manual.Load(),exits)!=0||Math.Abs(manual.Load().X-60)>.001)
+                throw new Exception("Boundary real manual checkpoint data mismatch");
+            byte[] originalAuto=File.ReadAllBytes(autoPath),originalManual=File.ReadAllBytes(manualPath);
+            game!.Close();game=null;
+            Open();await Until(()=>State(0,0),"Boundary standalone reopened fresh state");
+            Pause();await Until(()=>FindButton("GameLoadCheckpoint").IsEnabled,"Boundary manual slot unavailable after reopen");
+            FindButton("GameLoadCheckpoint").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(160);
+            bool idle=State(1,0);
+            await Walk(PhysicalKey.D,()=>Center(player.Id)>=Center(checkpoint.Id),"Boundary standalone inward movement");
+            if(!idle||!State(1,0)||!originalAuto.SequenceEqual(File.ReadAllBytes(autoPath))||!originalManual.SequenceEqual(File.ReadAllBytes(manualPath)))
+                throw new Exception("Standalone restore emitted a phantom event or rewrote autosave (idle intact="+idle+", visits="+State(1,0)+")");
+            await Walk(PhysicalKey.A,()=>Center(player.Id)<Center(checkpoint.Id)-35,"Boundary standalone true departure");
+            await Until(()=>State(1,1),"Boundary standalone true exit event missing");
+            await Walk(PhysicalKey.D,()=>State(2,1)&&Value(auto.Load(),visits)==2,"Boundary standalone true reentry/autosave missing");
+            if(!originalManual.SequenceEqual(File.ReadAllBytes(manualPath))||originalAuto.SequenceEqual(File.ReadAllBytes(autoPath)))
+                throw new Exception("Boundary true reentry did not update only autosave");
+            await Walk(PhysicalKey.D,()=>game!.Title?.EndsWith(next.Name,StringComparison.Ordinal)==true,"Boundary standalone scene transition");
+            await Until(()=>State(2,2),"Boundary standalone scene transfer changed state");
+            Console.WriteLine("Checkpoint boundary: standalone save/reopen, real inward move, true departure/reentry, autosave and transition PASS");
+        }
+        catch(Exception error){failures.Add("Standalone: "+error.Message);}
+        finally{game?.Close();}
+        if(authored.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key)))||exported.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key))))
+            throw new Exception("Boundary test mutated authored/exported files");
+        if(failures.Count>0)throw new Exception(string.Join(" | ",failures));
+    }
+}
