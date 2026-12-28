@@ -101,7 +101,7 @@ internal sealed class HudEditorWindow : Window
         Title = T("HudEditor");
         Width = 1000; Height = 670; MinWidth = 780; MinHeight = 490;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        var grid = new Grid { Margin = new Thickness(14), ColumnDefinitions = new ColumnDefinitions("205,255,*"),
+        var grid = new Grid { Margin = new Thickness(14), ColumnDefinitions = new ColumnDefinitions("190,*,245"),
             RowDefinitions = new RowDefinitions("Auto,*,Auto"), ColumnSpacing = 12, RowSpacing = 8 };
         var help = new TextBlock { Text = T("HudHelp"), TextWrapping = TextWrapping.Wrap };
         Grid.SetColumnSpan(help, 3); grid.Children.Add(help);
@@ -159,7 +159,7 @@ internal sealed class HudEditorWindow : Window
         _apply = Button("GraphApply", () => { Apply(); });
         fields.Children.Add(_apply);
         var scroll = new ScrollViewer { Content = fields, VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto };
-        Grid.SetColumn(scroll, 1); Grid.SetRow(scroll, 1); grid.Children.Add(scroll);
+        Grid.SetColumn(scroll, 2); Grid.SetRow(scroll, 1); grid.Children.Add(scroll);
         var previewStack = new Grid { RowDefinitions = new RowDefinitions("Auto,*") };
         var snap = new CheckBox { Content = T("HudSnap"), IsChecked = false };
         ToolTip.SetTip(snap, T("HudSnapHelp"));
@@ -170,7 +170,7 @@ internal sealed class HudEditorWindow : Window
         ToolTip.SetTip(_manipulation, T("HudMouseHelp"));
         Grid.SetRow(viewport, 1); previewStack.Children.Add(viewport);
         var sample = new Border { Background = new SolidColorBrush(Color.Parse("#202635")), ClipToBounds = true, Child = previewStack };
-        Grid.SetColumn(sample, 2); Grid.SetRow(sample, 1); grid.Children.Add(sample);
+        Grid.SetColumn(sample, 1); Grid.SetRow(sample, 1); grid.Children.Add(sample);
         _manipulation.Document = () => _draft;
         _manipulation.Selected = () => _list.SelectedIndex >= 0 ? Items[_list.SelectedIndex].Id : null;
         _manipulation.Select = id =>

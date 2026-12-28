@@ -148,42 +148,6 @@
             <Button Grid.Column="2" Content="−" Tag="Left" Click="OnFoldSections" ToolTip.Tip="{DynamicResource ForgeFoldSections}" AutomationProperties.Name="{DynamicResource ForgeFoldSections}"/>
           </Grid>
           <ScrollViewer x:Name="ForgeLeftScroll" Grid.Row="1" HorizontalScrollBarVisibility="Disabled"><StackPanel Spacing="8" Margin="0,0,5,0">
-          <Expander Header="{DynamicResource HeadingProject}" IsExpanded="True" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"><StackPanel Spacing="6">
-          <TextBlock x:Name="ProjectNameText" Text="{DynamicResource NoProjectOpen}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
-          <TextBlock x:Name="ProjectPathText" MaxLines="2" TextTrimming="CharacterEllipsis" Text="{DynamicResource StartProjectHint}" FontSize="11" Foreground="#B3BAC9" TextWrapping="Wrap" />
-          <Button x:Name="ResourceBrowserButton" Content="{DynamicResource ResourceBrowser}" ContentTemplate="{StaticResource SidebarCaption}" Click="OnResourceBrowserClick" HorizontalAlignment="Stretch"/>
-          <Button Content="{DynamicResource ResourceBrowserFloating}" ContentTemplate="{StaticResource SidebarCaption}" Click="OnFloatingResourceBrowserClick" ToolTip.Tip="{DynamicResource ResourceBrowserFloatingHelp}" HorizontalAlignment="Stretch"/>
-          </StackPanel></Expander>
-          <Border Height="1" Background="#363D50" Margin="0,5" />
-          <Expander Header="{DynamicResource HeadingScenes}" IsExpanded="True" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"><StackPanel Spacing="6">
-          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="5">
-            <ComboBox x:Name="ProjectScenesList" HorizontalAlignment="Stretch" ToolTip.Tip="{Binding SelectedItem.Label, RelativeSource={RelativeSource Self}}" AutomationProperties.Name="{DynamicResource HeadingScenes}">
-              <ComboBox.ItemTemplate>
-                <DataTemplate><TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" MaxLines="1"/></DataTemplate>
-              </ComboBox.ItemTemplate>
-            </ComboBox>
-            <Button Grid.Column="1" AutomationProperties.Name="{DynamicResource ButtonOpen}" Padding="8,5" Click="OnOpenSceneClick" ToolTip.Tip="{DynamicResource HintOpen}">
-              <PathIcon Width="16" Height="16" Data="M2,4 L9,4 11,6 21,6 21,9 19,9 19,8 4,8 4,16 7,10 24,10 19,20 2,20 Z"/>
-            </Button>
-          </Grid>
-          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="5">
-            <TextBlock Text="{DynamicResource SceneStartLabel}" Foreground="#B3BAC9" FontSize="10" VerticalAlignment="Center"/>
-            <TextBlock Grid.Column="1" x:Name="ProjectStartSceneText" Foreground="{StaticResource ForgeAccent}" FontSize="10" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip.Tip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
-          </Grid>
-          <Button x:Name="SetProjectStartSceneButton" Content="{DynamicResource SceneSetStart}" ContentTemplate="{StaticResource SidebarCaption}" ToolTip.Tip="{DynamicResource SceneSetStartHelp}" HorizontalAlignment="Stretch" Click="OnSetStartSceneClick"/>
-          <TextBlock Text="{DynamicResource NewSceneName}" FontSize="10" Foreground="#B3BAC9" />
-          <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="5">
-            <TextBox x:Name="NewSceneNameInput" AutomationProperties.Name="{DynamicResource NewSceneName}" />
-            <Button Grid.Column="1" Content="+" ToolTip.Tip="{DynamicResource CreateScene}" AutomationProperties.Name="{DynamicResource CreateScene}" Click="OnCreateSceneClick" />
-            <Button Grid.Column="2" Content="⎘" ToolTip.Tip="{DynamicResource DuplicateScene}" AutomationProperties.Name="{DynamicResource DuplicateScene}" Click="OnDuplicateSceneClick" />
-          </Grid>
-          <Button x:Name="SceneCopyWithoutOpenButton" Content="{DynamicResource SceneCopyTitle}" ContentTemplate="{StaticResource SidebarCaption}" ToolTip.Tip="{DynamicResource SceneCopyHelp}" HorizontalAlignment="Stretch" Click="OnSceneCopyWithoutOpenClick"/>
-          <Button x:Name="RenameSceneButton" Content="{DynamicResource SceneRename}" ContentTemplate="{StaticResource SidebarCaption}" ToolTip.Tip="{DynamicResource SceneRenameHelp}" HorizontalAlignment="Stretch" Click="OnRenameSceneClick"/>
-          <Button Content="{DynamicResource SceneConnections}" ContentTemplate="{StaticResource SidebarCaption}" HorizontalAlignment="Stretch" Click="OnSceneConnectionsClick"/>
-          <Button Content="{DynamicResource SceneEvents}" ContentTemplate="{StaticResource SidebarCaption}" HorizontalAlignment="Stretch" Click="OnSceneEventsClick"/>
-          <Button Content="{DynamicResource Scene3D}" ContentTemplate="{StaticResource SidebarCaption}" HorizontalAlignment="Stretch" Click="OnScene3DClick"/>
-          </StackPanel></Expander>
-          <Border Height="1" Background="#363D50" Margin="0,5" />
           <Expander Header="{DynamicResource HeadingHierarchy}" IsExpanded="True" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"><StackPanel Spacing="6">
             <TextBlock  HorizontalAlignment="Right" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" x:Name="SceneObjectCountText" Text="{DynamicResource ZeroObjects}" FontSize="10" Foreground="#B3BAC9" />
           <Grid ColumnDefinitions="*,*" ColumnSpacing="5">
@@ -227,6 +191,42 @@
             <Button x:Name="HierarchyExpandAllButton" Grid.Column="1" Content="{DynamicResource HierarchyExpandAll}" ContentTemplate="{StaticResource SidebarCaption}" IsEnabled="False" Padding="4" HorizontalAlignment="Stretch" Click="OnHierarchyExpandAllClick"/>
           </Grid>
           <ListBox x:Name="SceneHierarchyList" SelectionMode="Multiple" Height="176" Background="Transparent" BorderThickness="0" Foreground="#C5D1DE" SelectionChanged="OnHierarchySelectionChanged" />
+          </StackPanel></Expander>
+          <Border Height="1" Background="#363D50" Margin="0,5" />
+          <Expander Header="{DynamicResource HeadingProject}" IsExpanded="True" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"><StackPanel Spacing="6">
+          <TextBlock x:Name="ProjectNameText" Text="{DynamicResource NoProjectOpen}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
+          <TextBlock x:Name="ProjectPathText" MaxLines="2" TextTrimming="CharacterEllipsis" Text="{DynamicResource StartProjectHint}" FontSize="11" Foreground="#B3BAC9" TextWrapping="Wrap" />
+          <Button x:Name="ResourceBrowserButton" Content="{DynamicResource ResourceBrowser}" ContentTemplate="{StaticResource SidebarCaption}" Click="OnResourceBrowserClick" HorizontalAlignment="Stretch"/>
+          <Button Content="{DynamicResource ResourceBrowserFloating}" ContentTemplate="{StaticResource SidebarCaption}" Click="OnFloatingResourceBrowserClick" ToolTip.Tip="{DynamicResource ResourceBrowserFloatingHelp}" HorizontalAlignment="Stretch"/>
+          </StackPanel></Expander>
+          <Border Height="1" Background="#363D50" Margin="0,5" />
+          <Expander Header="{DynamicResource HeadingScenes}" IsExpanded="True" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"><StackPanel Spacing="6">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="5">
+            <ComboBox x:Name="ProjectScenesList" HorizontalAlignment="Stretch" ToolTip.Tip="{Binding SelectedItem.Label, RelativeSource={RelativeSource Self}}" AutomationProperties.Name="{DynamicResource HeadingScenes}">
+              <ComboBox.ItemTemplate>
+                <DataTemplate><TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" MaxLines="1"/></DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+            <Button Grid.Column="1" AutomationProperties.Name="{DynamicResource ButtonOpen}" Padding="8,5" Click="OnOpenSceneClick" ToolTip.Tip="{DynamicResource HintOpen}">
+              <PathIcon Width="16" Height="16" Data="M2,4 L9,4 11,6 21,6 21,9 19,9 19,8 4,8 4,16 7,10 24,10 19,20 2,20 Z"/>
+            </Button>
+          </Grid>
+          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="5">
+            <TextBlock Text="{DynamicResource SceneStartLabel}" Foreground="#B3BAC9" FontSize="10" VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="1" x:Name="ProjectStartSceneText" Foreground="{StaticResource ForgeAccent}" FontSize="10" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip.Tip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+          </Grid>
+          <Button x:Name="SetProjectStartSceneButton" Content="{DynamicResource SceneSetStart}" ContentTemplate="{StaticResource SidebarCaption}" ToolTip.Tip="{DynamicResource SceneSetStartHelp}" HorizontalAlignment="Stretch" Click="OnSetStartSceneClick"/>
+          <TextBlock Text="{DynamicResource NewSceneName}" FontSize="10" Foreground="#B3BAC9" />
+          <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="5">
+            <TextBox x:Name="NewSceneNameInput" AutomationProperties.Name="{DynamicResource NewSceneName}" />
+            <Button Grid.Column="1" Content="+" ToolTip.Tip="{DynamicResource CreateScene}" AutomationProperties.Name="{DynamicResource CreateScene}" Click="OnCreateSceneClick" />
+            <Button Grid.Column="2" Content="⎘" ToolTip.Tip="{DynamicResource DuplicateScene}" AutomationProperties.Name="{DynamicResource DuplicateScene}" Click="OnDuplicateSceneClick" />
+          </Grid>
+          <Button x:Name="SceneCopyWithoutOpenButton" Content="{DynamicResource SceneCopyTitle}" ContentTemplate="{StaticResource SidebarCaption}" ToolTip.Tip="{DynamicResource SceneCopyHelp}" HorizontalAlignment="Stretch" Click="OnSceneCopyWithoutOpenClick"/>
+          <Button x:Name="RenameSceneButton" Content="{DynamicResource SceneRename}" ContentTemplate="{StaticResource SidebarCaption}" ToolTip.Tip="{DynamicResource SceneRenameHelp}" HorizontalAlignment="Stretch" Click="OnRenameSceneClick"/>
+          <Button Content="{DynamicResource SceneConnections}" ContentTemplate="{StaticResource SidebarCaption}" HorizontalAlignment="Stretch" Click="OnSceneConnectionsClick"/>
+          <Button Content="{DynamicResource SceneEvents}" ContentTemplate="{StaticResource SidebarCaption}" HorizontalAlignment="Stretch" Click="OnSceneEventsClick"/>
+          <Button Content="{DynamicResource Scene3D}" ContentTemplate="{StaticResource SidebarCaption}" HorizontalAlignment="Stretch" Click="OnScene3DClick"/>
           </StackPanel></Expander>
           <Border Height="1" Background="#363D50" Margin="0,5" />
           <Expander Header="{DynamicResource HeadingSpriteAssets}" IsExpanded="True" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"><StackPanel Spacing="6">
@@ -455,7 +455,9 @@
 
       <Grid x:Name="ForgeInspectorDock" Grid.Column="4" Grid.Row="0" RowDefinitions="Auto,*" Background="{StaticResource ForgePaper}">
         <StackPanel Spacing="4" Margin="0,6,10,0">
-          <Grid ColumnDefinitions="*,Auto"><TextBlock Text="{DynamicResource HeadingInspector}" FontSize="12" FontWeight="Bold" VerticalAlignment="Center"/><Button Grid.Column="1" Content="?" Tag="HeadingInspector" Click="OnInspectorHelpClick" ToolTip.Tip="{DynamicResource HelpTitle}"/></Grid>
+          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6"><TextBlock Text="{DynamicResource HeadingInspector}" FontSize="12" FontWeight="Bold" VerticalAlignment="Center"/>
+          <TextBlock Grid.Column="1" Text="{Binding #SelectedObjectNameInput.Text}" TextTrimming="CharacterEllipsis" Foreground="#FFA665" VerticalAlignment="Center" ToolTip.Tip="{Binding #SelectedObjectNameInput.Text}"/>
+          <Button Grid.Column="2" Content="?" Tag="HeadingInspector" Click="OnInspectorHelpClick" ToolTip.Tip="{DynamicResource HelpTitle}"/></Grid>
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4">
             <TextBox x:Name="InspectorSearch" PlaceholderText="{DynamicResource InspectorSearchLabel}" AutomationProperties.Name="{DynamicResource InspectorSearchLabel}" ToolTip.Tip="{DynamicResource InspectorSearchHint}" MaxLength="120" IsEnabled="False"/>
             <Button x:Name="ClearInspectorSearch" Grid.Column="1" Padding="8,4" IsEnabled="False" Click="OnClearInspectorSearch" ToolTip.Tip="{DynamicResource InspectorSearchClear}" AutomationProperties.Name="{DynamicResource InspectorSearchClear}"><PathIcon Width="12" Height="12" Data="M3,3 L13,13 M13,3 L3,13"/></Button>
@@ -472,6 +474,36 @@
         </StackPanel>
         <ScrollViewer x:Name="InspectorScrollViewer" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><Border Background="{StaticResource ForgePaper}" Padding="0,4,10,12">
         <StackPanel Spacing="10">
+          <Border Classes="card" Padding="6"><Expander IsExpanded="True" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Tag="HeadingTransform" ToolTip.Tip="{DynamicResource HelpHeadingTransform}"><Expander.Header><StackPanel Orientation="Horizontal" Spacing="8"><PathIcon Width="16" Height="16" Data="M12,2 L12,22 M2,12 L22,12 M8,6 L12,2 16,6 M18,8 L22,12 18,16"/><TextBlock Text="{DynamicResource HeadingTransform}" VerticalAlignment="Center"/><Button Content="?" Padding="5,1" Tag="HeadingTransform" Click="OnInspectorHelpClick" ToolTip.Tip="{DynamicResource HelpHeadingTransform}" AutomationProperties.Name="{DynamicResource HelpTitle}"/></StackPanel></Expander.Header><StackPanel Spacing="7">
+          <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto">
+            <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,0,6,6" Spacing="3">
+              <TextBlock Text="{DynamicResource LabelX}" FontSize="11" Foreground="#D1D5DF" />
+              <TextBox x:Name="TransformXInput" ToolTip.Tip="{DynamicResource InspectorNumericExpressionHelp}" Text="0" IsEnabled="False" />
+            </StackPanel>
+            <StackPanel Grid.Row="0" Grid.Column="1" Margin="6,0,0,6" Spacing="3">
+              <TextBlock Text="{DynamicResource LabelY}" FontSize="11" Foreground="#D1D5DF" />
+              <TextBox x:Name="TransformYInput" ToolTip.Tip="{DynamicResource InspectorNumericExpressionHelp}" Text="0" IsEnabled="False" />
+            </StackPanel>
+            <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,0,6,6" Spacing="3">
+              <TextBlock Text="{DynamicResource LabelRotation}" FontSize="11" Foreground="#D1D5DF" />
+              <TextBox x:Name="TransformRotationInput" ToolTip.Tip="{DynamicResource InspectorNumericExpressionHelp}" Text="0" IsEnabled="False" />
+            </StackPanel>
+            <StackPanel Grid.Row="1" Grid.Column="1" Margin="6,0,0,6" Spacing="3">
+              <TextBlock Text="{DynamicResource LabelScaleX}" FontSize="11" Foreground="#D1D5DF" />
+              <TextBox x:Name="TransformScaleXInput" ToolTip.Tip="{DynamicResource InspectorNumericExpressionHelp}" Text="1" IsEnabled="False" />
+            </StackPanel>
+            <StackPanel Grid.Row="2" Grid.Column="0" Margin="0,0,6,6" Spacing="3">
+              <TextBlock Text="{DynamicResource LabelScaleY}" FontSize="11" Foreground="#D1D5DF" />
+              <TextBox x:Name="TransformScaleYInput" ToolTip.Tip="{DynamicResource InspectorNumericExpressionHelp}" Text="1" IsEnabled="False" />
+            </StackPanel>
+          </Grid>
+          <Button x:Name="ApplyTransformButton" Content="{DynamicResource ButtonApplyTransform}" IsEnabled="False" Click="OnApplyTransformClick" />
+          <WrapPanel Orientation="Horizontal">
+            <Button x:Name="TransformCopyButton" Content="{DynamicResource InspectorTransformCopy}" ToolTip.Tip="{DynamicResource InspectorTransformCopyHelp}" IsEnabled="False" Margin="0,0,4,4" Click="OnCopyInspectorTransformClick"/>
+            <Button x:Name="TransformPasteButton" Content="{DynamicResource InspectorTransformPaste}" ToolTip.Tip="{DynamicResource InspectorTransformPasteHelp}" IsEnabled="False" Margin="0,0,4,4" Click="OnPasteInspectorTransformClick"/>
+            <Button x:Name="TransformResetButton" Content="{DynamicResource InspectorTransformReset}" ToolTip.Tip="{DynamicResource InspectorTransformResetHelp}" IsEnabled="False" Margin="0,0,4,4" Click="OnResetInspectorTransformClick"/>
+          </WrapPanel>
+          </StackPanel></Expander></Border>
           <Button x:Name="PinCurrentInspectorButton" Content="{DynamicResource PinCurrentInspector}" HorizontalAlignment="Stretch" IsEnabled="False" Click="OnPinCurrentInspectorClick" ToolTip.Tip="{DynamicResource PinnedInspectorHelp}"/>
           <Border x:Name="PinnedInspectorPanel" Classes="card" Padding="8" IsVisible="False">
             <StackPanel Spacing="6">
@@ -845,36 +877,6 @@
               <TextBlock Text="{DynamicResource BoxHelp}" TextWrapping="Wrap" FontSize="11" Foreground="#B3BAC9"/>
               <Button x:Name="DistanceJointButton" Content="{DynamicResource JointHeader}" Click="OnDistanceJointClick" HorizontalAlignment="Stretch"/>
             </StackPanel>
-          </StackPanel></Expander></Border>
-          <Border Classes="card" Padding="12"><Expander IsExpanded="True" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Tag="HeadingTransform" ToolTip.Tip="{DynamicResource HelpHeadingTransform}"><Expander.Header><StackPanel Orientation="Horizontal" Spacing="8"><PathIcon Width="16" Height="16" Data="M12,2 L12,22 M2,12 L22,12 M8,6 L12,2 16,6 M18,8 L22,12 18,16"/><TextBlock Text="{DynamicResource HeadingTransform}" VerticalAlignment="Center"/><Button Content="?" Padding="5,1" Tag="HeadingTransform" Click="OnInspectorHelpClick" ToolTip.Tip="{DynamicResource HelpHeadingTransform}" AutomationProperties.Name="{DynamicResource HelpTitle}"/></StackPanel></Expander.Header><StackPanel Spacing="7">
-          <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto">
-            <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,0,6,6" Spacing="3">
-              <TextBlock Text="{DynamicResource LabelX}" FontSize="11" Foreground="#D1D5DF" />
-              <TextBox x:Name="TransformXInput" ToolTip.Tip="{DynamicResource InspectorNumericExpressionHelp}" Text="0" IsEnabled="False" />
-            </StackPanel>
-            <StackPanel Grid.Row="0" Grid.Column="1" Margin="6,0,0,6" Spacing="3">
-              <TextBlock Text="{DynamicResource LabelY}" FontSize="11" Foreground="#D1D5DF" />
-              <TextBox x:Name="TransformYInput" ToolTip.Tip="{DynamicResource InspectorNumericExpressionHelp}" Text="0" IsEnabled="False" />
-            </StackPanel>
-            <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,0,6,6" Spacing="3">
-              <TextBlock Text="{DynamicResource LabelRotation}" FontSize="11" Foreground="#D1D5DF" />
-              <TextBox x:Name="TransformRotationInput" ToolTip.Tip="{DynamicResource InspectorNumericExpressionHelp}" Text="0" IsEnabled="False" />
-            </StackPanel>
-            <StackPanel Grid.Row="1" Grid.Column="1" Margin="6,0,0,6" Spacing="3">
-              <TextBlock Text="{DynamicResource LabelScaleX}" FontSize="11" Foreground="#D1D5DF" />
-              <TextBox x:Name="TransformScaleXInput" ToolTip.Tip="{DynamicResource InspectorNumericExpressionHelp}" Text="1" IsEnabled="False" />
-            </StackPanel>
-            <StackPanel Grid.Row="2" Grid.Column="0" Margin="0,0,6,6" Spacing="3">
-              <TextBlock Text="{DynamicResource LabelScaleY}" FontSize="11" Foreground="#D1D5DF" />
-              <TextBox x:Name="TransformScaleYInput" ToolTip.Tip="{DynamicResource InspectorNumericExpressionHelp}" Text="1" IsEnabled="False" />
-            </StackPanel>
-          </Grid>
-          <Button x:Name="ApplyTransformButton" Content="{DynamicResource ButtonApplyTransform}" IsEnabled="False" Click="OnApplyTransformClick" />
-          <WrapPanel Orientation="Horizontal">
-            <Button x:Name="TransformCopyButton" Content="{DynamicResource InspectorTransformCopy}" ToolTip.Tip="{DynamicResource InspectorTransformCopyHelp}" IsEnabled="False" Margin="0,0,4,4" Click="OnCopyInspectorTransformClick"/>
-            <Button x:Name="TransformPasteButton" Content="{DynamicResource InspectorTransformPaste}" ToolTip.Tip="{DynamicResource InspectorTransformPasteHelp}" IsEnabled="False" Margin="0,0,4,4" Click="OnPasteInspectorTransformClick"/>
-            <Button x:Name="TransformResetButton" Content="{DynamicResource InspectorTransformReset}" ToolTip.Tip="{DynamicResource InspectorTransformResetHelp}" IsEnabled="False" Margin="0,0,4,4" Click="OnResetInspectorTransformClick"/>
-          </WrapPanel>
           </StackPanel></Expander></Border>
           <Border Classes="card" Padding="12"><Expander IsExpanded="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Tag="HeadingSpriteAssets" ToolTip.Tip="{DynamicResource HelpHeadingSpriteAssets}"><Expander.Header><StackPanel Orientation="Horizontal" Spacing="8"><PathIcon Width="16" Height="16" Data="M3,4 L21,4 21,20 3,20 Z M4,17 L10,10 14,15 17,12 21,17"/><TextBlock Text="{DynamicResource HeadingSpriteAssets}" VerticalAlignment="Center"/><Button Content="?" Padding="5,1" Tag="HeadingSpriteAssets" Click="OnInspectorHelpClick" ToolTip.Tip="{DynamicResource HelpHeadingSpriteAssets}" AutomationProperties.Name="{DynamicResource HelpTitle}"/></StackPanel></Expander.Header><StackPanel Spacing="7">
           <TextBlock x:Name="SelectedSpriteAssetText" Text="{DynamicResource NoSpriteAssigned}" TextWrapping="Wrap" FontSize="11" Foreground="#B3BAC9"/>
