@@ -75,6 +75,7 @@ public partial class MainWindow
         yield return Tool("WorkspaceSettings", "панели настройки panels settings", OnWorkspaceSettingsClick);
         yield return Tool("WorkspaceSwapPanels", "стыковка dock swap side panels", OnSwapPanelsClick);
         yield return Tool("WorkspaceToggleOutput", "нижняя панель console dock output width", OnToggleOutputDockClick);
+        yield return Tool("WorkspaceBottomPanelToggle", "нижняя панель свернуть развернуть output bottom panel collapse restore", OnToggleBottomPanelClick);
         yield return new PaletteEntry(ShortcutLabel("FocusSceneTip", _workspaceShortcuts.Bindings.FocusScene),
             "фокус сцена focus scene", () => OnFocusSceneClick(this, new RoutedEventArgs()));
         yield return Tool("WorkspaceShortcuts", "горячие клавиши shortcuts keyboard", OnWorkspaceShortcutsClick);

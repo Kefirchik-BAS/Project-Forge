@@ -78,6 +78,7 @@ public partial class MainWindow
         _snapAlways = sizes.Snap;
         _showGrid = sizes.Visible;
         _focusScene = false;
+        _bottomPanelCollapsed = false; // explicitly applying a profile restores its requested panes
         ArrangePanels();
         RefreshGridMenu();
         RenderSceneGrid();
@@ -103,6 +104,7 @@ public partial class MainWindow
         _layout = sizes;
         _layoutOpen = open;
         _focusScene = false;
+        _bottomPanelCollapsed = false;
         ArrangePanels();
         RefreshWorkspaceProfileMenu();
     }
@@ -113,7 +115,7 @@ public partial class MainWindow
         var cols = EditorLayoutGrid.ColumnDefinitions;
         var rows = EditorLayoutGrid.RowDefinitions;
         bool show = _layoutOpen && !_focusScene;
-        bool hierarchy = show && _layout.Hierarchy, inspector = show && _layout.Inspector, bottom = show && (_layout.Output || _layout.ResourceTab);
+        bool hierarchy = show && _layout.Hierarchy, inspector = show && _layout.Inspector, bottom = show && !_bottomPanelCollapsed && (_layout.Output || _layout.ResourceTab);
         bool swapped = _layout.SwapSides, fullOutput = _layout.OutputAcrossWidth;
         int hierarchyColumn = swapped ? 4 : 0, inspectorColumn = swapped ? 0 : 4;
         var hierarchyGrip = swapped ? RightGrip : LeftGrip;
@@ -149,6 +151,7 @@ public partial class MainWindow
         rows[2].Height = new GridLength(!bottom ? 0 : _layout.ResourceTab
             ? Math.Clamp(_layout.ResourceHeight, 195, 335) : Math.Clamp(_layout.Bottom, 85, 310));
         UpdateResourceDock(bottom && _layout.ResourceTab);
+        RefreshBottomPanelToggle(bottom);
     }
 
     /// <summary>Swap the two side docks without changing the saved width or visibility of either panel.</summary>

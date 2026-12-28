@@ -10,6 +10,11 @@ internal sealed record SceneSessionKeyUsage(string Key, int GraphReads=0, int Gr
 
 internal static class SceneSessionKeyCatalog
 {
+    /// <summary>Find keys already controlled by known graph or built-in behaviour writers in this scene.</summary>
+    internal static HashSet<string> WrittenKeys(ForgeSceneManifest scene,GraphDocument? graph)=>
+        Collect(graph,SceneHud.Read(scene),scene.Entities).Where(x=>x.GraphWrites>0||x.BehaviourWrites>0)
+            .Select(x=>x.Key).ToHashSet(StringComparer.Ordinal);
+
     /// <summary>Collect exact case-sensitive names from graph nodes (including local functions), HUD and known behaviours.</summary>
     internal static SceneSessionKeyUsage[] Collect(GraphDocument? graph, HudDocument hud, IEnumerable<ForgeSceneEntity> entities)
     {

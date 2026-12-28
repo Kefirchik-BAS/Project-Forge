@@ -94,7 +94,7 @@
           <MenuItem x:Name="GridVisibility" Click="OnGridOption"/>
         </MenuItem>
         <MenuItem x:Name="QuickWorkspaceProfilesMenu" Header="{DynamicResource WorkspaceQuickSwitch}" IsEnabled="False"/>
-        <MenuItem Header="{DynamicResource MenuSettings}"><MenuItem Header="{DynamicResource WorkspaceSettings}" Click="OnWorkspaceSettingsClick"/><MenuItem Header="{DynamicResource WorkspaceSwapPanels}" Click="OnSwapPanelsClick"/><MenuItem Header="{DynamicResource WorkspaceToggleOutput}" Click="OnToggleOutputDockClick"/><MenuItem Header="{DynamicResource WorkspaceProfiles}" Click="OnWorkspaceProfilesClick"/><MenuItem Header="{DynamicResource WorkspaceShortcuts}" Click="OnWorkspaceShortcutsClick"/><Separator/><MenuItem Header="{DynamicResource ResetPanels}" Click="OnResetPanels"/><Separator/><MenuItem Header="Русский" Click="OnRussianLanguageClick"/><MenuItem Header="English" Click="OnEnglishLanguageClick"/></MenuItem>
+        <MenuItem Header="{DynamicResource MenuSettings}"><MenuItem Header="{DynamicResource WorkspaceSettings}" Click="OnWorkspaceSettingsClick"/><MenuItem Header="{DynamicResource WorkspaceSwapPanels}" Click="OnSwapPanelsClick"/><MenuItem Header="{DynamicResource WorkspaceToggleOutput}" Click="OnToggleOutputDockClick"/><MenuItem Header="{DynamicResource WorkspaceBottomPanelToggle}" Click="OnToggleBottomPanelClick"/><MenuItem Header="{DynamicResource WorkspaceProfiles}" Click="OnWorkspaceProfilesClick"/><MenuItem Header="{DynamicResource WorkspaceShortcuts}" Click="OnWorkspaceShortcutsClick"/><Separator/><MenuItem Header="{DynamicResource ResetPanels}" Click="OnResetPanels"/><Separator/><MenuItem Header="Русский" Click="OnRussianLanguageClick"/><MenuItem Header="English" Click="OnEnglishLanguageClick"/></MenuItem>
         <MenuItem Header="{DynamicResource HelpTitle}"><MenuItem Header="{DynamicResource HelpFirstProject}" Click="OnFirstProjectHelpClick"/></MenuItem>
       </Menu></DockPanel>
     </Border>
@@ -1021,7 +1021,7 @@
 
       <Border x:Name="OutputPanelBorder" Grid.Column="2" Grid.Row="2" Grid.ColumnSpan="3" Background="#292D39" BorderBrush="#363D50" BorderThickness="0,1,0,0" Padding="8,4,8,6">
         <Grid RowDefinitions="Auto,*" RowSpacing="4">
-          <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto" ColumnSpacing="5">
+          <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="5">
             <Button x:Name="ConsoleTabButton" Click="OnConsoleTab" Padding="8,3" MinHeight="24" FontSize="11"
                     Content="{DynamicResource HeadingOutput}" ToolTip.Tip="{DynamicResource PanelOutput}"/>
             <Button x:Name="ResourceTabButton" Grid.Column="1" Padding="8,3" MinHeight="24" Click="OnResourcesTab">
@@ -1037,6 +1037,8 @@
                     Content="{DynamicResource DockFloat}" ToolTip.Tip="{DynamicResource ResourceBrowserFloatingHelp}" Click="OnFloatingResourceBrowserClick"/>
             <Button x:Name="HideResourceButton" Grid.Column="5" Padding="7,2" MinHeight="24" Content="×"
                     AutomationProperties.Name="{DynamicResource DockHide}" ToolTip.Tip="{DynamicResource DockHide}" Click="OnToggleResourceDock"/>
+            <Button x:Name="CollapseBottomPanelButton" Grid.Column="6" Padding="7,2" MinHeight="24" Content="▾"
+                    AutomationProperties.Name="{DynamicResource WorkspaceBottomCollapse}" ToolTip.Tip="{DynamicResource WorkspaceBottomCollapse}" Click="OnToggleBottomPanelClick"/>
           </Grid>
           <ContentControl x:Name="ResourceDockHost" Grid.Row="1" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" IsVisible="False"/>
           <TextBox x:Name="OutputTextBox" Grid.Row="1" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" ScrollViewer.VerticalScrollBarVisibility="Auto" Background="#222734" BorderThickness="0" FontFamily="Consolas" FontSize="11" />
@@ -1045,12 +1047,14 @@
     </Grid>
 
     <Border x:Name="StatusBarBorder" Grid.Row="3" Background="#222837" Padding="10,6">
-      <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
+      <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="12">
         <TextBlock x:Name="StatusText" TextTrimming="CharacterEllipsis" Text="{DynamicResource StatusReady}" FontSize="11" Foreground="#D1D5DF" VerticalAlignment="Center" />
         <Button x:Name="RecoveryConflictButton" Grid.Column="1" IsVisible="False" Classes="primary"
                 Content="{DynamicResource RecoveryShortAction}" ToolTip.Tip="{DynamicResource RecoveryMenu}"
                 Padding="8,3" MinHeight="24" FontSize="11" Click="OnSaveRecoveryCopyClick"/>
-        <TextBlock Text="{DynamicResource EditorFooter}" Grid.Column="2" FontSize="10" Foreground="#A6AFC0" VerticalAlignment="Center" />
+        <ToggleButton x:Name="BottomPanelToggleButton" Grid.Column="2" IsVisible="False" IsEnabled="False"
+                      Padding="6,2" MinHeight="20" FontSize="11" Click="OnToggleBottomPanelClick"/>
+        <TextBlock Text="{DynamicResource EditorFooter}" Grid.Column="3" FontSize="10" Foreground="#A6AFC0" VerticalAlignment="Center" />
       </Grid>
     </Border>
   </Grid>

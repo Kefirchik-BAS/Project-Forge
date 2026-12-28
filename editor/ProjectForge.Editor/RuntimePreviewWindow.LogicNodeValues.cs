@@ -31,7 +31,9 @@ internal sealed partial class RuntimePreviewWindow
         _logicNodeValueRecord.IsCheckedChanged += (_, _) =>
         {
             if (_refreshingHistory || _gameMode || !_logicDebugPanel.IsVisible) return;
-            _runtimeService.SetLogicNodeValueTraceEnabled(_logicNodeValueRecord.IsChecked == true);
+            bool enabled = _logicNodeValueRecord.IsChecked == true;
+            _runtimeService.SetLogicNodeValueTraceEnabled(enabled);
+            if (enabled) SelectLogicDebuggerSection(LogicDebuggerSection.Values);
             RefreshLogicDebugger(force: true);
         };
         _logicNodeValuePicker.SelectionChanged += (_, _) =>
@@ -39,7 +41,7 @@ internal sealed partial class RuntimePreviewWindow
             if (!_refreshingNodeValues && !_gameMode && _logicDebugPanel.IsVisible) RenderLogicNodeValues();
         };
         _logicNodeValuePicker.DropDownClosed += (_, _) => RefreshLogicDebugger(force: true, rebuildChoices: false);
-        // The recording toggle lives in the separate history toolbar, so it must also clear held game input.
+        // The recording toggle sits outside the report and must also clear held game input.
         _logicNodeValueRecord.GotFocus += (_, _) => _runtimeService.SetPreviewFocus(false);
         _logicNodeValueRecord.LostFocus += (_, _) => _runtimeService.SetPreviewFocus(IsActive);
         _logicNodeValuePanel.GotFocus += (_, _) => _runtimeService.SetPreviewFocus(false);
@@ -56,6 +58,7 @@ internal sealed partial class RuntimePreviewWindow
     {
         _nodeValueSnapshot = snapshot;
         _logicNodeValuePanel.IsVisible = _runtimeService.LogicNodeValueTraceEnabled || (retained && snapshot is { NodeValues.Length: > 0 });
+        _logicNodeValueHelp.IsVisible = !_logicNodeValuePanel.IsVisible && _logicDebuggerSection == LogicDebuggerSection.Values;
         if (!_logicNodeValuePanel.IsVisible) { _logicNodeValueReport.Text = null; return; }
         _logicNodeValueTitle.Text = EditorLocalization.Get("GraphNodeValueTitle");
         if (!_logicNodeValuePicker.IsDropDownOpen)

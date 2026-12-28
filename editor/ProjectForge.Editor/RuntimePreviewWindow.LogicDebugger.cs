@@ -15,13 +15,18 @@ internal sealed partial class RuntimePreviewWindow
     {
         Name = "GraphDebugReport", TextWrapping = TextWrapping.Wrap, Foreground = Brushes.White, Margin = new Thickness(10, 5)
     };
-    private readonly ScrollViewer _logicDebugPanel = new()
+    private readonly Grid _logicDebugPanel = new()
     {
-        IsVisible = false, MaxHeight = 235, VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+        Name = "GraphDebuggerPane", IsVisible = false, MaxHeight = 258,
+        RowDefinitions = new RowDefinitions("Auto,Auto,*"), Background = new SolidColorBrush(Color.Parse("#303B4D"))
+    };
+    private readonly ScrollViewer _logicDebugScroll = new()
+    {
+        Name = "GraphDebuggerScroll", VerticalScrollBarVisibility = ScrollBarVisibility.Auto
     };
     private readonly CheckBox _logicFunctionTraceRecord = new() { Name = "GraphFunctionTraceRecord", Margin = new Thickness(4) };
     private readonly CheckBox _logicHistoryRecord = new() { Name = "GraphHistoryRecord", Margin = new Thickness(4) };
-    private readonly ComboBox _logicHistoryPicker = new() { Name = "GraphHistoryEvent", Width = 285, Margin = new Thickness(4) };
+    private readonly ComboBox _logicHistoryPicker = new() { Name = "GraphHistoryEvent", Width = 244, Margin = new Thickness(4) };
     private readonly Button _logicHistoryClear = new() { Name = "GraphHistoryClear", Margin = new Thickness(4) };
     private sealed record HistoryChoice(LogicHistoryEntry? Entry, string Label, bool IsBreakpoint = false)
     {
@@ -51,28 +56,36 @@ internal sealed partial class RuntimePreviewWindow
     private void BuildLogicDebugger(WrapPanel controls, StackPanel footer)
     {
         controls.Children.Add(_logicDebugButton);
-        var historyControls = new WrapPanel { Margin = new Thickness(6, 2) };
+        BuildLogicDebuggerNavigation();
+        var historyControls = new WrapPanel { Name = "GraphDebuggerHistoryToolbar", Margin = new Thickness(6, 0) };
         historyControls.Children.Add(_logicHistoryRecord);
-        historyControls.Children.Add(_logicFunctionTraceRecord);
-        historyControls.Children.Add(_logicNodeValueRecord);
         historyControls.Children.Add(_logicHistoryPicker);
         historyControls.Children.Add(_logicHistoryClear);
+        Grid.SetRow(historyControls, 1);
+        _logicDebugPanel.Children.Add(historyControls);
+        historyControls.GotFocus += (_, _) => _runtimeService.SetPreviewFocus(false);
+        historyControls.LostFocus += (_, _) => _runtimeService.SetPreviewFocus(IsActive);
         var content = new StackPanel();
-        content.Children.Add(historyControls);
-        BuildLogicNodeValues(content);
+        var values = AddLogicDebuggerSection(content, LogicDebuggerSection.Values);
+        values.Children.Add(_logicNodeValueRecord);
+        BuildLogicNodeValues(values);
+        values.Children.Add(_logicNodeValueHelp);
         _logicBreakpointControls.Children.Add(_logicBreakpointFilter);
         _logicBreakpointControls.Children.Add(_logicBreakpointPicker);
         _logicBreakpointControls.Children.Add(_logicBreakpointToggle);
         _logicBreakpointControls.Children.Add(_logicBreakpointClear);
         _logicBreakpointControls.Children.Add(_logicBreakpointStatus);
-        content.Children.Add(_logicBreakpointControls);
-        BuildSessionDebugger(content);
-        BuildCSharpExchangeDebugger(content);
-        content.Children.Add(_logicDebugText);
-        _logicDebugPanel.Content = new Border
-        {
-            Background = new SolidColorBrush(Color.Parse("#303B4D")), Child = content
-        };
+        AddLogicDebuggerSection(content, LogicDebuggerSection.Breakpoints).Children.Add(_logicBreakpointControls);
+        BuildSessionDebugger(AddLogicDebuggerSection(content, LogicDebuggerSection.Session));
+        BuildCSharpExchangeDebugger(AddLogicDebuggerSection(content, LogicDebuggerSection.Exchange));
+        var events = AddLogicDebuggerSection(content, LogicDebuggerSection.Events);
+        events.Children.Add(_logicFunctionTraceRecord);
+        events.Children.Add(_logicDebugText);
+        _logicFunctionTraceRecord.GotFocus += (_, _) => _runtimeService.SetPreviewFocus(false);
+        _logicFunctionTraceRecord.LostFocus += (_, _) => _runtimeService.SetPreviewFocus(IsActive);
+        Grid.SetRow(_logicDebugScroll, 2);
+        _logicDebugScroll.Content = content;
+        _logicDebugPanel.Children.Add(_logicDebugScroll);
         footer.Children.Add(_logicDebugPanel);
         _logicDebugButton.Click += (_, _) =>
         {
@@ -225,6 +238,7 @@ internal sealed partial class RuntimePreviewWindow
     {
         if (_gameMode) return;
         _logicDebugPanel.IsVisible = true;
+        SelectLogicDebuggerSection(LogicDebuggerSection.Events);
         _selectBreakpointHit = true;
         _logicHistoryPicker.IsDropDownOpen = false;
         RefreshLogicDebugger(force: true);
@@ -243,6 +257,7 @@ internal sealed partial class RuntimePreviewWindow
         if (!_logicDebugButton.IsVisible) { _logicDebugPanel.IsVisible = false; return; }
         _logicDebugButton.Content = EditorLocalization.Get(_logicDebugPanel.IsVisible ? "GraphDebugHide" : "GraphDebugShow");
         if (!_logicDebugPanel.IsVisible) return;
+        RefreshLogicDebuggerNavigation();
         RefreshCSharpExchangeDebugger(force||forceSession);
         bool historyChanged = _shownHistoryRevision != _runtimeService.LogicHistoryRevision ||
             !ReferenceEquals(_shownBreakpointHit, _runtimeService.LastLogicBreakpointHit);

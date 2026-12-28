@@ -3042,6 +3042,18 @@ public partial class MainWindow
     /// <summary>Play the camera tutorial through both sensors, leaving and re-entering the first in reverse.</summary>
     private async Task VerifyCameraExampleAsync(DirectoryInfo root)
     {
+        // Hidden visuals remain valid camera targets. Synthetic duplicate IDs retain
+        // FirstOrDefault precedence without assuming a mutable index or stale frame.
+        var first = new RuntimeEntitySnapshot(Guid.NewGuid(), new ForgeTransform2D(1, 2, 0, 1, 1), null, "First", false);
+        var second = new RuntimeEntitySnapshot(Guid.NewGuid(), new ForgeTransform2D(3, 4, 0, 1, 1), null, "Second");
+        var duplicate = first with { Transform = new ForgeTransform2D(5, 6, 0, 1, 1), Visible = true };
+        RuntimeEntitySnapshot[] rows = [first, second, duplicate];
+        foreach (Guid? target in new Guid?[] { null, Guid.NewGuid(), first.Id, second.Id })
+            if (!ReferenceEquals(RuntimePreviewWindow.FindFollowTarget(rows, target), rows.FirstOrDefault(e => e.Id == target)))
+                throw new Exception("Free, absent, hidden or duplicate camera target semantics");
+        if (!ReferenceEquals(RuntimePreviewWindow.FindFollowTarget([duplicate, second, first], first.Id), duplicate) ||
+            RuntimePreviewWindow.FindFollowTarget([], first.Id) is not null)
+            throw new Exception("Camera target retained a stale frame");
         var source = Path.GetFullPath("samples/2D-Demo");
         var project = await _projectService.CreateFromTemplateAsync(root.FullName, "Проверка камеры", source, cameraExample: true);
         var scene = await _projectService.LoadMainSceneAsync(project);
@@ -15150,6 +15162,7 @@ public partial class MainWindow
         await TraceSmokeStageAsync(nameof(VerifySharedSwitchRecipeAsync), () => VerifySharedSwitchRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyProgressZoneRecipeAsync), () => VerifyProgressZoneRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyTimedActivationRecipeAsync), () => VerifyTimedActivationRecipeAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyStagedConversationRecipeAsync), () => VerifyStagedConversationRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyLockedPortalRecipeAsync), () => VerifyLockedPortalRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyQuestLabTemplateAsync), () => VerifyQuestLabTemplateAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyVaultEscapeTemplateAsync), () => VerifyVaultEscapeTemplateAsync(root));
@@ -18231,6 +18244,7 @@ public partial class MainWindow
     private async Task VerifyWorkspaceDockingAsync()
     {
         var saved = CapturePanels();
+        var savedCollapsed = _bottomPanelCollapsed;
         var previousPreset = _previousPresetLayout;
         var scene = _currentScene;
         var selection = _selectedEntityId;
@@ -18333,12 +18347,75 @@ public partial class MainWindow
                 throw new Exception("One-click resource layout did not expose wide resource browser");
             CaptureTestWindow(this, "workspace-preset-resources");
 
+            // A temporary collapse retains the logical tab, both splitter sizes and exact resource search/selection.
+            rows[2].Height = new GridLength(267);
+            assets = assets with { ResourceHeight = 267 };
+            static T DockControl<T>(ResourceBrowserView dock, string name) where T : Control =>
+                dock.GetLogicalDescendants().OfType<T>().Single(control => control.Name == name);
+            async Task UntilDock(Func<bool> ready, string message)
+            {
+                for (int i = 0; i < 250; i++) { if (ready()) return; await Task.Delay(20); }
+                throw new Exception(message);
+            }
+            var dockBefore = _resourceDock!;
+            DockControl<ComboBox>(dockBefore, "ResourceCategory").SelectedIndex = 0;
+            DockControl<CheckBox>(dockBefore, "ResourceStarred").IsChecked = false;
+            DockControl<CheckBox>(dockBefore, "ResourceSceneOnly").IsChecked = false;
+            DockControl<TextBox>(dockBefore, "ResourceSearch").Text = scene!.Name;
+            var results = DockControl<ListBox>(dockBefore, "ResourceResults");
+            await UntilDock(() => results.Items.OfType<ProjectResourceEntry>().Any(entry =>
+                entry.Kind == ProjectResourceKind.Scene && entry.Identity == scene.SceneId), "Resource fixture not searchable");
+            results.SelectedItem = results.Items.OfType<ProjectResourceEntry>().Single(entry =>
+                entry.Kind == ProjectResourceKind.Scene && entry.Identity == scene.SceneId);
+            await UntilDock(() => dockBefore.Selected is not null, "Resource selection unavailable");
+            var viewState = dockBefore.State;
+            var beforeHeight = SceneCanvas.Bounds.Height;
+            CollapseBottomPanelButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (!_bottomPanelCollapsed || OutputPanelBorder.IsVisible || OutputGrip.IsVisible || rows[2].Height.Value != 0 ||
+                _resourceDock is not null || _resourceState != viewState || CapturePanels() != assets ||
+                !BottomPanelToggleButton.IsVisible || BottomPanelToggleButton.IsChecked != false ||
+                !BottomPanelToggleButton.Content!.ToString()!.Contains(EditorLocalization.Get("WorkspaceBottomResources")))
+                throw new Exception("Resource collapse lost logical tab, view state or saved sizes");
+            await UntilDock(() => SceneCanvas.Bounds.Height > beforeHeight, "Collapsed bottom panel did not free viewport height");
+            // Temporary full-scene focus must not forget a separately collapsed dock.
+            OnFocusSceneClick(this, new RoutedEventArgs());
+            OnFocusSceneClick(this, new RoutedEventArgs());
+            if (!_bottomPanelCollapsed || OutputPanelBorder.IsVisible || CapturePanels() != assets)
+                throw new Exception("Focus roundtrip reopened collapsed bottom panel");
+            CaptureTestWindow(this, "workspace-bottom-collapsed");
+            BottomPanelToggleButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (_bottomPanelCollapsed || !OutputPanelBorder.IsVisible || !OutputGrip.IsVisible ||
+                BottomPanelToggleButton.IsChecked != true || CapturePanels() != assets || _resourceDock is null ||
+                ReferenceEquals(dockBefore, _resourceDock))
+                throw new Exception("Status toggle did not restore prior resource tab and height");
+            await UntilDock(() => _resourceDock is { } restored && restored.Selected?.RelativePath == viewState.Path &&
+                restored.State == viewState && ResourceDockHost.Bounds.Height > 0, "Resource query and selection not restored");
+            CaptureTestWindow(this, "workspace-bottom-restored");
+
+            // Explicit preset application while collapsed should restore its own chosen bottom content.
+            BottomPanelToggleButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (!_bottomPanelCollapsed) throw new Exception("Status toggle failed to collapse");
             FilterPalette(PaletteCommands(), "layout console").Single().Execute();
             var console = CapturePanels();
             VerifyPlacement(false, true);
             if (console.ResourceTab || !console.Output || _resourceDock is not null || !OutputTextBox.IsVisible ||
-                console.Step != 32 || !console.Snap || console.Visible)
+                _bottomPanelCollapsed || !OutputPanelBorder.IsVisible || console.Step != 32 || !console.Snap || console.Visible)
                 throw new Exception("One-click console layout did not return to console");
+            rows[2].Height = new GridLength(213);
+            console = console with { Bottom = 213 };
+            var consoleText = OutputTextBox.Text;
+            FilterPalette(PaletteCommands(), "bottom panel collapse restore").Single().Execute();
+            if (!_bottomPanelCollapsed || OutputPanelBorder.IsVisible || CapturePanels() != console)
+                throw new Exception("Console collapse failed to retain logical layout");
+            _isPanning = true;
+            try { BottomPanelToggleButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); }
+            finally { _isPanning = false; }
+            if (!_bottomPanelCollapsed || BottomPanelToggleButton.IsChecked != false)
+                throw new Exception("Bottom panel toggle interrupted panning");
+            BottomPanelToggleButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (_bottomPanelCollapsed || !OutputPanelBorder.IsVisible || !OutputTextBox.IsVisible ||
+                _resourceDock is not null || CapturePanels() != console || OutputTextBox.Text != consoleText)
+                throw new Exception("Console restore lost previous size, content or tab");
             UsePreset("WorkspacePresetPrevious");
             if (CapturePanels() != assets || _resourceDock is null) throw new Exception("Previous layout did not reopen resource browser");
             // Even a direct programmatic menu click cannot interrupt a scene gesture.
@@ -18355,6 +18432,7 @@ public partial class MainWindow
         {
             _previousPresetLayout = previousPreset;
             ApplyPanelProfile(saved);
+            if (savedCollapsed) { _bottomPanelCollapsed = true; ArrangePanels(); }
             RefreshWorkspaceProfileMenu();
         }
     }
