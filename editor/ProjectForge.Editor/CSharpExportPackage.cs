@@ -115,7 +115,7 @@ internal static class CSharpExportPackage
         void Attach(ForgeSceneManifest scene, EngineRuntimeService runtime)
         {
             foreach (var binding in reviewed.Bindings.Where(binding => binding.SceneId == scene.SceneId))
-                runtime.AttachBoundCSharpBehaviour(binding.EntityId, (GameBehaviour)Activator.CreateInstance(types[binding.ClassName])!, binding.Authored);
+                runtime.ConstructBoundCSharpBehaviour(binding.EntityId, types[binding.ClassName], binding.Authored);
         }
         return RuntimePreviewWindow.OpenPreparedGame(reviewed.Project, reviewed.Scenes, reviewed.Graphs, manifest.StartupScene, saveRoot, Attach);
     }

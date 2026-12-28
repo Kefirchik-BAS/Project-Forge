@@ -33,6 +33,11 @@ internal sealed partial class RuntimePreviewWindow : Window
         TextWrapping = TextWrapping.Wrap, IsVisible = false
     };
     private readonly TextBlock _gameStatus = new() { Margin = new Thickness(10, 4), FontSize = 16, Foreground = Brushes.Gold, IsVisible = false };
+    private readonly TextBlock _userBehaviourStatus = new()
+    {
+        Name = "UserBehaviourStatus", Margin = new Thickness(10, 4), FontSize = 13,
+        Foreground = Brushes.Gold, TextWrapping = TextWrapping.Wrap, IsVisible = false
+    };
     private readonly ProgressBar _healthMeter = new()
     {
         Minimum = 0, Maximum = 100, Width = 160, Height = 8, Margin = new Thickness(10, 4),
@@ -188,8 +193,13 @@ internal sealed partial class RuntimePreviewWindow : Window
     /// <summary>
     /// Creates a separate preview surface so the editor workspace remains available while the runtime runs.
     /// </summary>
-    public RuntimePreviewWindow(string projectDirectory, EngineRuntimeService runtimeService, SceneCamera camera)
+    public RuntimePreviewWindow(string projectDirectory, EngineRuntimeService runtimeService, SceneCamera camera,
+        bool gameMode = false, bool boundGamePreview = false, bool hasUserBehaviour = false)
     {
+        // Set the mode before ApplyLanguage can inspect or drain editor-only script diagnostics.
+        _gameMode = gameMode;
+        _boundGamePreview = boundGamePreview;
+        _hasUserBehaviour = hasUserBehaviour;
         _projectDirectory = Path.GetFullPath(projectDirectory);
         _bitmapCache = new ProjectBitmapCache(_projectDirectory, 256L * 1024 * 1024);
         _runtimeService = runtimeService;
@@ -312,6 +322,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         BuildAnimationInspector(controls, footer);
         footer.Children.Add(_logicText);
         footer.Children.Add(_gameStatus);
+        footer.Children.Add(_userBehaviourStatus);
         footer.Children.Add(_saveSlotStatus);
         footer.Children.Add(_saveStatus);
         footer.Children.Add(_autoSaveStatus);
@@ -340,6 +351,7 @@ internal sealed partial class RuntimePreviewWindow : Window
     /// </summary>
     public void ApplyLanguage()
     {
+        if (_userBehaviourStatus.IsVisible) _userBehaviourStatus.Text = EditorLocalization.Get("BoundCallbackFault");
         RefreshPhysicsButton();
         _profilerButton.Content=EditorLocalization.Get("FrameProfilerTitle");
         _triggerTimelineButton.Content=EditorLocalization.Get("TriggerTimelineTitle");

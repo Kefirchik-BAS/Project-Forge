@@ -2288,7 +2288,7 @@ internal sealed partial class GraphEditorWindow : Window
         {
             _draft.Compile();
             _saving = true; IsEnabled = false;
-            await ProjectService.SaveSceneGraphAsync(_project, _scene, _draft.Document, _digest);
+            await ProjectService.SaveAuthoredSceneGraphAsync(_project, _scene, _draft.Document, _digest);
             _saving = false; Close(true);
         }
         catch (GraphDiagnosticException error)
@@ -2316,15 +2316,19 @@ public partial class MainWindow
         _confirming = true;
         try
         {
-            var source = await ProjectService.ReadSceneGraphSourceAsync(project, scene);
-            var catalog = await _projectService.LoadSceneCatalogAsync(project, scene);
+            // The editor's saved revision advances on Ctrl+S; the immutable scene/history record
+            // deliberately keeps its original revision. Give the graph its actual acquired saved snapshot.
+            var graphScene = scene with { SourceRevision = _savedSceneRevision };
+            await ProjectService.VerifyGraphAuthoringSourcesAsync(project, graphScene);
+            var source = await ProjectService.ReadSceneGraphSourceAsync(project, graphScene);
+            var catalog = await _projectService.LoadSceneCatalogAsync(project, graphScene);
             // Recheck the source after the catalog load so an inspection never opens an older revision.
             if (initialNode.HasValue) source = await ProjectService.ReadSceneGraphSourceAsync(project, scene);
             if (!ReferenceEquals(scene, _currentScene) || !ReferenceEquals(project, _currentProject) || HasChanges) return;
             if (initialNode is Guid node && (source is null || expectedDigest is null || source.Digest != expectedDigest ||
                 source.Document.Nodes?.Count(candidate => candidate?.Id == node) != 1))
             { SetStatus(EditorLocalization.Get("InspectGraphSourceChanged")); return; }
-            if (await GraphEditorWindow.RunSessionAsync(this, project, scene, source, catalog, initialNode))
+            if (await GraphEditorWindow.RunSessionAsync(this, project, graphScene, source, catalog, initialNode))
                 SetStatus(EditorLocalization.Get("GraphSaved"));
         }
         catch (Exception error) { ReportError(EditorLocalization.Get("GraphEditor"), error); }

@@ -189,10 +189,7 @@ internal static class CSharpBoundGame
         void Attach(ForgeSceneManifest scene, EngineRuntimeService runtime)
         {
             foreach (var binding in reviewed.Bindings.Where(binding => binding.SceneId == scene.SceneId))
-            {
-                var behaviour = (GameBehaviour)Activator.CreateInstance(types[binding.ClassName])!;
-                runtime.AttachBoundCSharpBehaviour(binding.EntityId, behaviour, binding.Authored);
-            }
+                runtime.ConstructBoundCSharpBehaviour(binding.EntityId, types[binding.ClassName], binding.Authored);
         }
         var game = RuntimePreviewWindow.OpenPreparedGame(reviewed.Project, reviewed.Scenes, reviewed.Graphs,
             request.StartScene, Path.Combine(temporary, "save-data"), Attach, preview: true);

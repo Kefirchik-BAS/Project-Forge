@@ -9692,6 +9692,129 @@ public partial class MainWindow
             throw new Exception("Debug recording changed graph source");
     }
 
+    /// <summary>Reproduce the old graph save against a removed scene target, then exercise exact project/scene/graph
+    /// revisions, preserved draft/history and normal save through the actual workspace graph button.</summary>
+    private async Task VerifyGraphAuthoringRevisionAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Graph authoring revision");
+        await ShowProjectAsync(project);
+        project = _currentProject!;
+        var removed = new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Removed target" };
+        var kept = new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Kept target" };
+        RememberScene();
+        _currentScene = _currentScene! with { Entities = [removed, kept] };
+        RefreshHierarchy();
+        if (!await SaveCurrentAsync()) throw new Exception("Graph authoring fixture scene did not save.");
+        var scene = _currentScene!;
+        if (_savedSceneRevision == scene.SourceRevision)
+            throw new Exception("Fixture must exercise an updated saved revision, not the older immutable scene record.");
+        var draft = SceneGraphDraft.Create(scene.Name, [], sceneEntities: ProjectService.GraphEntities(scene));
+        var start = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Start).Id;
+        var message = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Message).Id;
+        var target = draft.AddNode(GraphNodeTypes.SetVisible, 200, 200);
+        draft.SetProperties(target, "", kept.Id, 0, visible: false);
+        draft.Connect(start, "out", target); draft.Connect(target, "out", message);
+        var original = await ProjectService.SaveSceneGraphAsync(project, scene, draft.Document, null);
+        string directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+        string graphPath = Path.Combine(directory, ProjectService.SceneGraphRelative(scene.SceneId));
+        byte[] sceneBytes = File.ReadAllBytes(scene.SceneFilePath), projectBytes = File.ReadAllBytes(project.ProjectFilePath);
+        static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static async Task Until(Func<bool> done, string error)
+        {
+            for (int i = 0; i < 250; i++) { if (done()) return; await Task.Delay(20); }
+            throw new Exception(error);
+        }
+        GraphEditorWindow? graph = null;
+        Button Action(string resource) => graph!.GetLogicalDescendants().OfType<Button>()
+            .Single(button => button.Content?.ToString() == EditorLocalization.Get(resource));
+        Guid EditedTarget() => SceneGraphDraft.ReadId(graph!.GraphCloseStateForSmoke().Draft.Find(target)!, "entity_id") ??
+            throw new Exception("Graph draft lost visibility target.");
+        void BytesUnchanged(byte[] expectedScene, byte[] expectedProject, byte[] expectedGraph)
+        {
+            if (!File.ReadAllBytes(scene.SceneFilePath).SequenceEqual(expectedScene) ||
+                !File.ReadAllBytes(project.ProjectFilePath).SequenceEqual(expectedProject) ||
+                !File.ReadAllBytes(graphPath).SequenceEqual(expectedGraph) ||
+                Directory.EnumerateFiles(Path.GetDirectoryName(graphPath)!, "*.tmp").Any())
+                throw new Exception("Rejected graph save modified project/scene/graph source or left a staged file.");
+        }
+        async Task Conflict(string key, byte[] expectedScene, byte[] expectedProject, byte[] expectedGraph)
+        {
+            var activeGraph = graph ?? throw new Exception("Graph revision fixture is not open.");
+            var exact = activeGraph.GraphCloseStateForSmoke();
+            bool canUndo = exact.Draft.CanUndo, canRedo = exact.Draft.CanRedo;
+            Click(activeGraph.GetLogicalDescendants().OfType<Button>().Single(x => x.Name == "GraphSaveButton"));
+            await Until(() => activeGraph.IsVisible && activeGraph.IsEnabled &&
+                activeGraph.GraphCloseStatusForSmoke().Contains(EditorLocalization.Get(key), StringComparison.Ordinal),
+                "Expected localized graph revision conflict: " + key);
+            var retained = activeGraph.GraphCloseStateForSmoke();
+            if (!ReferenceEquals(retained.Draft, exact.Draft) || !ReferenceEquals(retained.Document, exact.Document) ||
+                !ReferenceEquals(retained.Baseline, exact.Baseline) || retained.Selected != exact.Selected ||
+                retained.Digest != exact.Digest || retained.Zoom != exact.Zoom ||
+                retained.Draft.CanUndo != canUndo || retained.Draft.CanRedo != canRedo || EditedTarget() != removed.Id)
+                throw new Exception("Graph conflict lost the exact draft, selection or history.");
+            BytesUnchanged(expectedScene, expectedProject, expectedGraph);
+        }
+        try
+        {
+            Click(WorkspaceGraphTool);
+            await Until(() => OwnedWindows.OfType<GraphEditorWindow>().Any(w => w.IsVisible), "Actual graph workspace tool did not open.");
+            graph = OwnedWindows.OfType<GraphEditorWindow>().Single(w => w.IsVisible);
+            graph.FocusGraphNodeForSmoke(target);
+            var chooser = graph.GetLogicalDescendants().OfType<ComboBox>().Single(box =>
+                box.Items.OfType<object>().Any(item => item.ToString()?.StartsWith("Removed target (", StringComparison.Ordinal) == true));
+            chooser.SelectedItem = chooser.Items.OfType<object>().Single(item =>
+                item.ToString()?.StartsWith("Removed target (", StringComparison.Ordinal) == true);
+            Click(Action("GraphApply"));
+            if (EditedTarget() != removed.Id || !graph.GraphCloseStateForSmoke().Draft.CanUndo)
+                throw new Exception("Actual inspector target edit was not applied.");
+
+            // This was the old failure: the saved graph refers only to the kept object and still compiles.
+            // Another writer removes the newly selected draft target while the modal is open.
+            await _projectService.SaveSceneAsync(project, scene with { Entities = [kept] });
+            var external = await _projectService.LoadMainSceneAsync(project);
+            byte[] externalBytes = File.ReadAllBytes(external.SceneFilePath);
+            _ = GraphCompiler.Compile(GraphJson.Parse(original.Bytes), sceneEntities: ProjectService.GraphEntities(external));
+            await Conflict("GraphSaveSceneChanged", externalBytes, projectBytes, original.Bytes);
+            await Task.Delay(150); CaptureTestWindow(graph, "graph-authoring-scene-conflict");
+            Click(Action("GraphUndo"));
+            if (EditedTarget() != kept.Id || !graph.GraphCloseStateForSmoke().Draft.CanRedo)
+                throw new Exception("Conflict disabled graph undo.");
+            Click(Action("GraphRedo"));
+            if (EditedTarget() != removed.Id) throw new Exception("Conflict disabled graph redo.");
+            BytesUnchanged(externalBytes, projectBytes, original.Bytes);
+
+            // Restore the exact test fixture, then independently change only the manifest or graph bytes.
+            File.WriteAllBytes(scene.SceneFilePath, sceneBytes);
+            EditorLocalization.Apply("en");
+            File.AppendAllText(project.ProjectFilePath, "\n");
+            byte[] changedManifest = File.ReadAllBytes(project.ProjectFilePath);
+            await Conflict("GraphSaveProjectChanged", sceneBytes, changedManifest, original.Bytes);
+            await Task.Delay(150); CaptureTestWindow(graph, "graph-authoring-project-conflict-en");
+            File.WriteAllBytes(project.ProjectFilePath, projectBytes);
+            EditorLocalization.Apply("ru");
+            File.AppendAllText(graphPath, "\n");
+            byte[] changedGraph = File.ReadAllBytes(graphPath);
+            await Conflict("GraphSaveSourceChanged", sceneBytes, projectBytes, changedGraph);
+            File.WriteAllBytes(graphPath, original.Bytes);
+
+            // Once the exact acquired test context is restored, the same draft can be normally saved.
+            Click(graph.GetLogicalDescendants().OfType<Button>().Single(x => x.Name == "GraphSaveButton"));
+            await Until(() => !graph!.IsVisible && !_confirming, "Current graph authoring snapshot did not save.");
+            var saved = await ProjectService.ReadSceneGraphSourceAsync(project, scene);
+            if (saved is null || saved.Bytes.SequenceEqual(original.Bytes) ||
+                SceneGraphDraft.ReadId(saved.Document.Nodes.Single(x => x.Id == target), "entity_id") != removed.Id)
+                throw new Exception("Current graph save did not publish the exact retained draft.");
+            _ = GraphCompiler.Compile(saved.Document, sceneEntities: ProjectService.GraphEntities(scene));
+            BytesUnchanged(sceneBytes, projectBytes, saved.Bytes);
+            graph = null;
+        }
+        finally
+        {
+            if (graph is { IsVisible: true }) graph.Close(false); // test-only fixture disposal
+            EditorLocalization.Apply("ru");
+        }
+    }
+
     /// <summary>Actual native graph close, confirmation, fail-safe scene tab switching and exact source revisions.</summary>
     private async Task VerifyGraphCloseGuardAsync(DirectoryInfo root)
     {
@@ -14178,6 +14301,7 @@ public partial class MainWindow
         await TraceSmokeStageAsync(nameof(VerifyRuntimePosePickAsync), () => VerifyRuntimePosePickAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyRuntimePoseTrialAsync), () => VerifyRuntimePoseTrialAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyRuntimePoseDragAsync), () => VerifyRuntimePoseDragAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyGraphAuthoringRevisionAsync), () => VerifyGraphAuthoringRevisionAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyGraphCloseGuardAsync), () => VerifyGraphCloseGuardAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyGraphEditorAsync), () => VerifyGraphEditorAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyGraphNodeNotesAsync), () => VerifyGraphNodeNotesAsync(root));
@@ -19163,6 +19287,7 @@ public partial class MainWindow
             }
             if (Environment.GetEnvironmentVariable("FORGE_TEST_CSHARP_EXPORT_ONLY") == "1")
             {
+                await TraceSmokeStageAsync(nameof(VerifyCSharpConstructionFaultAsync), () => VerifyCSharpConstructionFaultAsync(root));
                 await TraceSmokeStageAsync(nameof(VerifyCSharpExportAsync), () => VerifyCSharpExportAsync(root));
                 result = 0;
                 return;

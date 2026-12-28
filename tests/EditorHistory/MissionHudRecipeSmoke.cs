@@ -94,7 +94,8 @@ public partial class MainWindow
         if(!ReferenceEquals(broken.Document,brokenOriginal))throw new Exception("Failed mission compilation altered graph");
 
         await ShowProjectAsync(project);
-        var editor = new GraphEditorWindow(project,scene,new SceneGraphSource(source.Document,source.Bytes),catalog);
+        scene = _currentScene!; // The fixture now uses the acquired scene after its explicit setup write.
+        var editor = new GraphEditorWindow(_currentProject!,scene,new SceneGraphSource(source.Document,source.Bytes),catalog);
         var opened = editor.ShowDialog<bool>(this);
         Button MainButton(string name) => editor.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==EditorLocalization.Get(name));
         async Task Configure(bool apply)

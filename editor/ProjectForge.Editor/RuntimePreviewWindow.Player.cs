@@ -30,6 +30,18 @@ internal sealed partial class RuntimePreviewWindow
         UnauthorizedAccessException or ArgumentException or NotSupportedException;
     private PreviewFrameClock? _gameTimer;
 
+    /// <summary>Persist isolated user-script faults separately from pause, objective and victory text, which refresh every frame.</summary>
+    private void ObserveUserBehaviourDiagnostics()
+    {
+        if (!_hasUserBehaviour) return;
+        var diagnostics = _runtimeService.DrainBehaviourDiagnostics();
+        if (diagnostics.Length == 0) return;
+        foreach (var diagnostic in diagnostics.Take(32))
+            Console.Error.WriteLine($"C# {diagnostic.Type} [{diagnostic.Entity.Value:D}] {diagnostic.Callback}: {diagnostic.Message}");
+        _userBehaviourStatus.Text = EditorLocalization.Get("BoundCallbackFault");
+        _userBehaviourStatus.IsVisible = true;
+    }
+
     /// <summary>Load the project before opening a window. Only data loading runs off the UI thread.</summary>
     internal static RuntimePreviewWindow OpenGame(string path, string? saveRoot = null, bool allowPackagedCSharp = false)
     {
@@ -74,12 +86,10 @@ internal sealed partial class RuntimePreviewWindow
         var runtime = StartWorld(scene, null, null);
         try
         {
-            var game = new RuntimePreviewWindow(directory, runtime, SceneCamera.Read(scene))
+            var game = new RuntimePreviewWindow(directory, runtime, SceneCamera.Read(scene),
+                gameMode: true, boundGamePreview: preview, hasUserBehaviour: attach is not null)
             {
-                Title = preview ? EditorLocalization.Get("BoundPreviewTitle") + " · " + project.Name : project.Name,
-                _gameMode = true,
-                _boundGamePreview = preview,
-                _hasUserBehaviour = attach is not null
+                Title = preview ? EditorLocalization.Get("BoundPreviewTitle") + " · " + project.Name : project.Name
             };
             game.ShowPreparedScene3D(scene);
             game.EnableGameMode(project, scene, catalog, StartWorld, saveRoot);
@@ -145,6 +155,7 @@ internal sealed partial class RuntimePreviewWindow
                 _runtimeService.Dispose();
                 _runtimeService = startWorld(level, checkpoint, session);
                 current = level;
+                ObserveUserBehaviourDiagnostics();
                 SetPlaybackState(false);
                 ResetSceneCamera(SceneCamera.Read(level));
                 ShowPreparedScene3D(level);
@@ -177,17 +188,7 @@ internal sealed partial class RuntimePreviewWindow
             var frame = _runtimeService.Update(elapsed);
             double updateMs = Stopwatch.GetElapsedTime(updateStart).TotalMilliseconds;
             _runtimeService.DrainTriggerEvents();
-            if (_hasUserBehaviour)
-            {
-                var diagnostics = _runtimeService.DrainBehaviourDiagnostics();
-                foreach (var diagnostic in diagnostics.Take(32))
-                    Console.Error.WriteLine($"C# {diagnostic.Callback}: {diagnostic.Message}");
-                if (diagnostics.Length != 0)
-                {
-                    _gameStatus.IsVisible = true;
-                    _gameStatus.Text = EditorLocalization.Get("BoundCallbackFault");
-                }
-            }
+            ObserveUserBehaviourDiagnostics();
             // The observer runs outside the simulation and before a possible scene transition.
             try
             {
@@ -220,6 +221,7 @@ internal sealed partial class RuntimePreviewWindow
         Opened += (_, _) =>
         {
             _runtimeService.SetPreviewFocus(true);
+            ObserveUserBehaviourDiagnostics();
             Render(_runtimeService.CaptureSnapshot());
             clock.Start();
             timer.Start();

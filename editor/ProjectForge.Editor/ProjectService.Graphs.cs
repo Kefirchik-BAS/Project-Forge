@@ -241,29 +241,91 @@ public sealed partial class ProjectService
         return graphs;
     }
 
-    /// <summary>Atomically saves a validated graph only if its previously read source still matches.</summary>
-    internal static async Task<SceneGraphAsset> SaveSceneGraphAsync(ForgeProjectManifest project, ForgeSceneManifest scene,
-        GraphDocument document, string? expectedDigest)
+    /// <summary>Check the exact project and scene bytes on which the editor acquired its authoring context.
+    /// Never refresh these expected revisions from the current disk when saving a draft.</summary>
+    internal static async Task VerifyGraphAuthoringSourcesAsync(ForgeProjectManifest project, ForgeSceneManifest scene)
     {
+        string manifest = Path.GetFullPath(project.ProjectFilePath);
+        string root = Path.GetDirectoryName(manifest)!;
+        await RequireRevisionAsync(root, manifest, project.SourceRevision, "GraphSaveProjectChanged").ConfigureAwait(false);
+        string scenePath;
+        try
+        {
+            scenePath = ScenePath(project, Path.GetFileName(scene.SceneFilePath));
+            var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            if (scene.SceneId == Guid.Empty || !Path.GetFullPath(scene.SceneFilePath).Equals(scenePath, comparison))
+                throw new InvalidDataException("Acquired graph scene identity changed.");
+        }
+        catch (Exception error) when (IsInspectionInputError(error))
+        { throw new ForgeWriteConflictException("GraphSaveSceneChanged"); }
+        await RequireRevisionAsync(root, scenePath, scene.SourceRevision, "GraphSaveSceneChanged").ConfigureAwait(false);
+    }
+
+    /// <summary>Trusted explicit service writes (e.g. creating a template) may precede the scene's final on-disk revision.</summary>
+    internal static Task<SceneGraphAsset> SaveSceneGraphAsync(ForgeProjectManifest project, ForgeSceneManifest scene,
+        GraphDocument document, string? expectedDigest) =>
+        SaveSceneGraphCoreAsync(project, scene, document, expectedDigest, requireAuthoringRevisions: false);
+
+    /// <summary>Graph editor writes additionally verify the exact saved project and scene used for compilation.</summary>
+    internal static Task<SceneGraphAsset> SaveAuthoredSceneGraphAsync(ForgeProjectManifest project, ForgeSceneManifest scene,
+        GraphDocument document, string? expectedDigest) =>
+        SaveSceneGraphCoreAsync(project, scene, document, expectedDigest, requireAuthoringRevisions: true);
+
+    /// <summary>Fail closed on changed, invalid, missing or redirected graph source; no new revision is acquired implicitly.</summary>
+    private static async Task RequireGraphRevisionAsync(ForgeProjectManifest project, ForgeSceneManifest scene, string? expectedDigest)
+    {
+        try
+        {
+            var current = await ReadSceneGraphSourceAsync(project, scene).ConfigureAwait(false);
+            if (current?.Digest == expectedDigest) return;
+        }
+        catch (Exception error) when (IsInspectionInputError(error)) { }
+        throw new ForgeWriteConflictException("GraphSaveSourceChanged");
+    }
+
+    /// <summary>Publish complete validated graph bytes only after rechecking the acquired sources; not a multi-file CAS.</summary>
+    private static async Task<SceneGraphAsset> SaveSceneGraphCoreAsync(ForgeProjectManifest project, ForgeSceneManifest scene,
+        GraphDocument document, string? expectedDigest, bool requireAuthoringRevisions)
+    {
+        if (requireAuthoringRevisions)
+            await VerifyGraphAuthoringSourcesAsync(project, scene).ConfigureAwait(false);
         SceneHud.ValidateBindings(scene, document);
         var bytes = GraphJson.Serialize(document);
         var targets = await ResolveGraphTargetsAsync(project, scene, document).ConfigureAwait(false);
         var compiled = GraphCompiler.Compile(document, GraphTriggers(scene), targets, GraphEntities(scene), GraphButtons(scene), GraphHudElements(scene), GraphAnimations(scene), GraphAnimationClips(scene), GraphDynamicBodies(scene), GraphSolidBodies(scene), GraphAngularBodies(scene), GraphTransformTargets(scene), GraphLights(scene), GraphEmitters(scene), GraphObjects3D(scene), GraphDynamicBodies3D(scene), GraphPhysicalBodies3D(scene), GraphPositionTargets3D(scene), GraphAnimationMarkers(scene), GraphHudTexts(scene), behaviourKinds:GraphBehaviourKinds(scene));
-        ProjectAudioAssets.ValidateGraphClips(Path.GetDirectoryName(Path.GetFullPath(project.ProjectFilePath))!, compiled,
+        string root = Path.GetDirectoryName(Path.GetFullPath(project.ProjectFilePath))!;
+        ProjectAudioAssets.ValidateGraphClips(root, compiled,
             SceneMaterials.AudioVoices(scene.Entities, project.Materials, compiled).Values.Select(v => v.AssetPath));
+        await RequireGraphRevisionAsync(project, scene, expectedDigest).ConfigureAwait(false);
         var path = GraphFilePath(project, scene.SceneId, true);
-        var current = await ReadSceneGraphSourceAsync(project, scene).ConfigureAwait(false);
-        if (current?.Digest != expectedDigest) throw new IOException("The graph has changed on disk; reopen it before saving.");
         var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        bool created = false;
         try
         {
             await using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, useAsync: true))
+            {
+                created = true;
                 await stream.WriteAsync(bytes).ConfigureAwait(false);
-            var beforePublish = await ReadSceneGraphSourceAsync(project, scene).ConfigureAwait(false);
-            if (beforePublish?.Digest != expectedDigest) throw new IOException("The graph has changed on disk; reopen it before saving.");
+            }
+            // The uniquely staged graph must still contain the exact compiled draft bytes.
+            await RequireRevisionAsync(root, temporary, Convert.ToHexString(SHA256.HashData(bytes)),
+                "GraphSaveSourceChanged").ConfigureAwait(false);
+            if (requireAuthoringRevisions)
+                await VerifyGraphAuthoringSourcesAsync(project, scene).ConfigureAwait(false);
+            await RequireGraphRevisionAsync(project, scene, expectedDigest).ConfigureAwait(false);
+            RequireRegularRevisionFile(root, temporary);
             File.Move(temporary, path, expectedDigest is not null);
+            created = false;
         }
-        finally { if (File.Exists(temporary)) File.Delete(temporary); }
+        finally
+        {
+            if (created && File.Exists(temporary))
+            {
+                try { RequireRegularRevisionFile(root, temporary); File.Delete(temporary); }
+                catch (Exception error) when (IsInspectionInputError(error))
+                { Console.Error.WriteLine("Could not safely remove the temporary graph file."); }
+            }
+        }
         return new(document, bytes, compiled);
     }
 }

@@ -154,7 +154,7 @@ public partial class MainWindow
         var outcome=new ObjectiveGateSettings(count,5,"Соберите образцы.",ObjectiveGateAction.Win);
         async Task Edit(bool save)
         {
-            var graph=new GraphEditorWindow(project,scene,new SceneGraphSource(source.Document,source.Bytes),catalog,gate.Id,
+            var graph=new GraphEditorWindow(project,scene with {SourceRevision=_savedSceneRevision},new SceneGraphSource(source.Document,source.Bytes),catalog,gate.Id,
                 scriptRecipe:5,objective:outcome);
             var opened=graph.ShowDialog<bool>(this);
             try
