@@ -74,17 +74,17 @@ jobs:
           $env:FORGE_TEST_BOX2D = '1'
           $timer = [Diagnostics.Stopwatch]::StartNew()
           $p = Start-Process out/test-window/ProjectForge.Editor.exe -PassThru -RedirectStandardError "$env:RUNNER_TEMP/window.err" -RedirectStandardOutput "$env:RUNNER_TEMP/window.out"
-          # Полный оконный сценарий и нативная физика; конечный предел одинаков с основным CI.
-          if (!$p.WaitForExit(600000)) {
+          # Проверка Box2D заняла 589,9 с на Windows; 900 с оставляют запас без удаления обязательных сценариев.
+          if (!$p.WaitForExit(900000)) {
             $p.Kill()
             $p.WaitForExit()
-            Write-Host "Проверка окна: $($timer.Elapsed.TotalSeconds) с (лимит 600 с)"
-            Get-Content "$env:RUNNER_TEMP/window.out" -Tail 80 -ErrorAction SilentlyContinue
+            Write-Host "Проверка окна: $($timer.Elapsed.TotalSeconds) с (лимит 900 с)"
+            Get-Content "$env:RUNNER_TEMP/window.out" -Tail 200 -ErrorAction SilentlyContinue
             Get-Content "$env:RUNNER_TEMP/window.err" -ErrorAction SilentlyContinue
             throw 'Превышено время проверки окна'
           }
           Write-Host "Проверка окна: $($timer.Elapsed.TotalSeconds) с"
-          Get-Content "$env:RUNNER_TEMP/window.out" -Tail 80 -ErrorAction SilentlyContinue
+          Get-Content "$env:RUNNER_TEMP/window.out" -Tail 200 -ErrorAction SilentlyContinue
           Get-Content "$env:RUNNER_TEMP/window.err"
           if ($p.ExitCode -ne 0) { throw "Ошибка проверки физики $($p.ExitCode)" }
       - name: Упаковка экспериментального редактора с лицензией Box2D

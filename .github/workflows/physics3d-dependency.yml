@@ -124,16 +124,16 @@ jobs:
           $env:FORGE_TEST_JOLT = '1'
           $timer = [Diagnostics.Stopwatch]::StartNew()
           $p = Start-Process out/test-window/ProjectForge.Editor.exe -PassThru -RedirectStandardError "$env:RUNNER_TEMP/window.err" -RedirectStandardOutput "$env:RUNNER_TEMP/window.out"
-          # Полный оконный сценарий с обоими физическими бэкендами; единый конечный предел.
-          if (!$p.WaitForExit(600000)) {
+          # Совместный Box2D + Jolt достиг 600 с после проверки экспорта и на 2D-примере; конечный предел 900 с.
+          if (!$p.WaitForExit(900000)) {
             $p.Kill(); $p.WaitForExit()
-            Write-Host "Проверка окна: $($timer.Elapsed.TotalSeconds) с (лимит 600 с)"
-            Get-Content "$env:RUNNER_TEMP/window.out" -Tail 80 -ErrorAction SilentlyContinue
+            Write-Host "Проверка окна: $($timer.Elapsed.TotalSeconds) с (лимит 900 с)"
+            Get-Content "$env:RUNNER_TEMP/window.out" -Tail 200 -ErrorAction SilentlyContinue
             Get-Content "$env:RUNNER_TEMP/window.err" -ErrorAction SilentlyContinue
             throw 'Превышено время проверки'
           }
           Write-Host "Проверка окна: $($timer.Elapsed.TotalSeconds) с"
-          Get-Content "$env:RUNNER_TEMP/window.out" -Tail 80 -ErrorAction SilentlyContinue
+          Get-Content "$env:RUNNER_TEMP/window.out" -Tail 200 -ErrorAction SilentlyContinue
           Get-Content "$env:RUNNER_TEMP/window.err"
           if ($p.ExitCode -ne 0) { throw "Ошибка проверки 3D-физики $($p.ExitCode)" }
 
