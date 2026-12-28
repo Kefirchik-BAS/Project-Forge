@@ -37,17 +37,20 @@ public partial class MainWindow : Window
     private ForgeSceneManifest[]? _runtimeCatalog;
     private Dictionary<Guid, SceneGraphAsset>? _runtimeGraphs;
     private ForgeSceneManifest? _runtimeScene;
+    private ForgeSceneManifest? _runtimeLaunchScene;
 
-    /// <summary>Restart the current level from its checkpoint or inherited scene-entry state after a loss.</summary>
+    /// <summary>Start a new run at the launch scene after victory; retry the current level after defeat.</summary>
     private void RestartGame(object? sender, RoutedEventArgs args)
     {
         if (_runtimeService?.GameEnded != true || _runtimeScene is not { } level || _runtimeCatalog is not { } catalog) return;
+        var launchScene = _runtimeLaunchScene ?? level;
+        var target = _runtimeService.GameWon ? launchScene : level;
         var checkpoint = _runtimeService.RetryCheckpoint;
         var entrySession = _runtimeService.RetryEntrySession();
         var graphs = _runtimeGraphs;
         var placement = CaptureRuntimePreviewPlacement();
         StopRuntime();
-        try { StartRuntimeLevel(level, catalog, checkpoint, graphs, entrySession, placement); }
+        try { StartRuntimeLevel(target, catalog, checkpoint, graphs, entrySession, placement, launchScene); }
         catch (Exception error) { StopRuntime(); ReportError("Could not restart runtime preview", error); }
     }
 
@@ -539,13 +542,14 @@ public partial class MainWindow : Window
 
     /// <summary>Opens a runtime-only scene without switching or modifying the editor's active scene.</summary>
     private void StartRuntimeLevel(ForgeSceneManifest level, ForgeSceneManifest[] catalog, PreviewCheckpoint? checkpoint,
-        Dictionary<Guid, SceneGraphAsset>? graphs, ProjectForge.VisualLogic.GraphSessionState? session = null, RuntimePreviewPlacement? placement = null)
+        Dictionary<Guid, SceneGraphAsset>? graphs, ProjectForge.VisualLogic.GraphSessionState? session = null, RuntimePreviewPlacement? placement = null, ForgeSceneManifest? launchScene = null)
     {
         if (SceneCSharpBehaviour.HasBindings(catalog)) throw new InvalidOperationException(EditorLocalization.Get("BoundCheckpointUnsupported"));
         var directory = Path.GetDirectoryName(_currentProject!.ProjectFilePath)!;
         _runtimeCatalog = catalog;
         _runtimeGraphs = graphs;
         _runtimeScene = level;
+        _runtimeLaunchScene = launchScene ?? level;
         StartPreview(directory, level.Entities, false, checkpoint, level, session, placement: placement);
         if (_runtimePreview is not null)
         {
@@ -563,9 +567,10 @@ public partial class MainWindow : Window
         bool paused = _runtimePaused;
         var graphs = _runtimeGraphs;
         var session = runtime.SessionState;
+        var launchScene = _runtimeLaunchScene ?? _runtimeScene ?? level;
         var placement = CaptureRuntimePreviewPlacement();
         StopRuntime();
-        StartRuntimeLevel(level, catalog, null, graphs, session, placement);
+        StartRuntimeLevel(level, catalog, null, graphs, session, placement, launchScene);
         if (paused) OnPauseRuntimeClick(null, new RoutedEventArgs());
         return true;
     }
@@ -739,6 +744,7 @@ public partial class MainWindow : Window
         _runtimeService?.Dispose();
         _runtimeService = null;
         _runtimeScene = null;
+        _runtimeLaunchScene = null;
         _runtimeCatalog = null;
         _runtimeGraphs = null;
         CleanupGpuCheck();

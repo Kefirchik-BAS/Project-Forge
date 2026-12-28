@@ -59,6 +59,34 @@ public sealed partial class ProjectService
         File.Copy(path, destination);
     }
 
+    /// <summary>Copy a bounded referenced sprite into staging, then decode the actual copied bytes.
+    /// A successful earlier readiness check is not permission to publish a changed or corrupted source.</summary>
+    private static void CopyGameSprite(string root, string asset, string destination)
+    {
+        string source = ResolveGameFile(root, asset);
+        string errorMessage = EditorLocalization.Get("ExportReadinessSpriteInvalid") + " · " + asset;
+        using (var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            long length = input.Length;
+            if (length <= 0 || length > SpriteImageValidation.MaxRuntimeFileBytes)
+                throw new InvalidDataException(errorMessage);
+            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            using var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            var buffer = new byte[64 * 1024];
+            for (long remaining = length; remaining > 0;)
+            {
+                int count = (int)Math.Min(remaining, buffer.Length);
+                input.ReadExactly(buffer.AsSpan(0, count));
+                output.Write(buffer, 0, count);
+                remaining -= count;
+            }
+            if (input.ReadByte() != -1) throw new IOException(errorMessage);
+        }
+        try { SpriteImageValidation.Validate(destination, SpriteImageValidation.MaxRuntimeFileBytes); }
+        catch (Exception error) when (IsInspectionInputError(error))
+        { throw new InvalidDataException(errorMessage, error); }
+    }
+
     /// <summary>Stage only published runtime files and referenced sprites. Publish by a same-volume directory rename.</summary>
     internal static async Task<string> ExportGameAsync(string root, string parent, ForgeProjectManifest project, ForgeSceneManifest scene, Guid? startupSceneId = null, CSharpExportPlan? csharpPlan = null)
     {
@@ -106,7 +134,7 @@ public sealed partial class ProjectService
             foreach (var asset in spritePaths)
             {
                 if (!ForgeSceneSprite2D.IsValidAssetPath(asset)) throw new InvalidDataException(asset);
-                CopyGameFile(projectFolder, asset, Path.Combine(data, asset));
+                CopyGameSprite(projectFolder, asset, Path.Combine(data, asset));
             }
             // Export only scene-referenced OBJ position resources, including disabled instances.
             foreach(var asset in meshPaths)

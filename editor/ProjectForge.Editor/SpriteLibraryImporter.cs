@@ -1,4 +1,3 @@
-using SkiaSharp;
 using System.Text;
 
 namespace ProjectForge.Editor;
@@ -50,7 +49,7 @@ internal static class SpriteLibraryImporter
                 {
                     if (ProjectSpritePath.Resolve(root, "Assets/Sprites/" + name) is null)
                         throw new InvalidDataException("The existing project sprite is unavailable.");
-                    ValidateImage(full, Path.GetExtension(name));
+                    SpriteImageValidation.Validate(full, MaxFileBytes, Path.GetExtension(name));
                     result.Add(new(name, "Assets/Sprites/" + name, true, null));
                     continue;
                 }
@@ -63,7 +62,7 @@ internal static class SpriteLibraryImporter
                     ownsStage = true;
                     CopyBounded(full, output, length);
                 }
-                ValidateImage(stage, Path.GetExtension(name));
+                SpriteImageValidation.Validate(stage, MaxFileBytes, Path.GetExtension(name));
                 PrepareDirectory(root);
                 var destination = UniqueName(directory, name, used);
                 File.Move(stage, Path.Combine(directory, destination), overwrite: false);
@@ -152,21 +151,4 @@ internal static class SpriteLibraryImporter
         if (total != length) throw new IOException("Source size changed during import.");
     }
 
-    /// <summary>Checks encoded format and dimensions before allocating one bounded decoded image.</summary>
-    private static void ValidateImage(string path, string extension)
-    {
-        using var codec = SKCodec.Create(path) ?? throw new InvalidDataException("The image could not be decoded.");
-        var format = extension.Equals(".png", StringComparison.OrdinalIgnoreCase)
-            ? SKEncodedImageFormat.Png : SKEncodedImageFormat.Jpeg;
-        if (codec.EncodedFormat != format) throw new InvalidDataException("Image contents do not match its file extension.");
-        var info = codec.Info;
-        if (info.Width is <= 0 or > 8192 || info.Height is <= 0 or > 8192 ||
-            (long)info.Width * info.Height > 64_000_000)
-            throw new InvalidDataException("Image exceeds the 8192 × 8192 / 64 million pixel limit.");
-        var outputInfo = new SKImageInfo(info.Width, info.Height, SKColorType.Rgba8888,
-            info.AlphaType == SKAlphaType.Opaque ? SKAlphaType.Opaque : SKAlphaType.Premul);
-        using var bitmap = new SKBitmap(outputInfo);
-        if (bitmap.GetPixels() == IntPtr.Zero || codec.GetPixels(outputInfo, bitmap.GetPixels()) != SKCodecResult.Success)
-            throw new InvalidDataException("Image pixel data is incomplete or invalid.");
-    }
 }

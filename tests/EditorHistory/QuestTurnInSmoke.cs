@@ -235,6 +235,30 @@ public partial class MainWindow
             if(!view.GetVisualDescendants().OfType<TextBlock>().Any(label=>label.IsVisible&&label.Text==readyGoal))
                 throw new Exception("Quest mission HUD not updated in F5");
             CaptureTestWindow(view,"quest-delivery-f5");
+            // Victory in the second room must start a fresh run in the actual F5 launch scene.
+            runtime.SetMovementKey(3,true);
+            for(int i=0;i<240&&_runtimeScene?.SceneId!=second.SceneId;i++)OnStepRuntimeClick(this,new RoutedEventArgs());
+            if(ReferenceEquals(runtime,_runtimeService))runtime.SetMovementKey(3,false);
+            if(_runtimeScene?.SceneId!=second.SceneId)throw new Exception("Quest F5 second room unreachable");
+            var terminalWorld=_runtimeService??throw new Exception("Quest F5 terminal world missing");
+            var terminalView=_runtimePreview??throw new Exception("Quest F5 terminal window missing");
+            await Task.Delay(80);terminalWorld.SetPreviewFocus(true);
+            terminalWorld.SetMovementKey(3,true);
+            for(int i=0;i<80;i++)OnStepRuntimeClick(this,new RoutedEventArgs());
+            terminalWorld.SetMovementKey(3,false);
+            if(!terminalWorld.QueueHudClick(finalButton.Id))throw new Exception("Quest F5 terminal delivery unavailable");
+            OnStepRuntimeClick(this,new RoutedEventArgs());
+            if(!terminalWorld.GameWon||terminalWorld.SessionState.Read(inventory)!=0||
+                terminalWorld.SessionState.Read(secondCompleted)!=1)throw new Exception("Quest F5 terminal victory missing");
+            var restart=terminalView.GetVisualDescendants().OfType<Button>()
+                .Single(b=>b.Content?.ToString()==EditorLocalization.Get("GameRetry"));
+            if(!restart.IsEffectivelyVisible||!restart.IsEnabled)throw new Exception("Quest F5 victory restart unavailable");
+            restart.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            OnPauseRuntimeClick(this,new RoutedEventArgs());
+            var restarted=_runtimeService??throw new Exception("Quest F5 restarted world missing");
+            if(_runtimeScene?.SceneId!=scene.SceneId||restarted.SessionState.Read(secondCompleted)!=0)
+                throw new Exception("Quest F5 victory restart did not return to launch scene");
+            Expect(restarted,0,0);
         }
         finally{StopRuntime();}
 
@@ -305,15 +329,28 @@ public partial class MainWindow
             bool Displays(string text)=>game.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.IsVisible&&t.Text==text);
             async Task Until(Func<bool> ready,string error){for(int i=0;i<160&&!ready();i++)await Task.Delay(50);if(!ready())throw new Exception(error);}
             void MoveKey(bool down)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=down?KeyDownEvent:KeyUpEvent,PhysicalKey=PhysicalKey.D});
-            await Until(()=>Displays("Запас: 0")&&Displays("Сдано: 0"),"Exported quest initial HUD");
-            MoveKey(true);await Until(()=>Displays(settings.NearPrompt)&&Displays("Запас: 5"),"Exported quest recipient not reached");MoveKey(false);
-            game.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid id&&id==button.Id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await Until(()=>Displays("Сдано: 1")&&Displays("Запас: 2"),"Exported quest delivery failed");
-            MoveKey(true);await Until(()=>game.Title?.EndsWith(second.Name,StringComparison.Ordinal)==true&&Displays("Первая сдача: 1")&&Displays("Запас: 2"),
-                "Exported quest gate/second scene failed");MoveKey(false);
-            MoveKey(true);await Until(()=>Displays(EditorLocalization.Get("ScriptQuestNearButton")),"Second quest recipient not reached");MoveKey(false);
-            game.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid id&&id==finalButton.Id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await Until(()=>Displays("Вторая сдача: 1")&&Displays("Запас: 0")&&Displays(finalSuccess),"Exported quest victory HUD missing");
+            async Task CompleteQuest()
+            {
+                await Until(()=>Displays("Запас: 0")&&Displays("Сдано: 0"),"Exported quest initial HUD");
+                MoveKey(true);await Until(()=>Displays(settings.NearPrompt)&&Displays("Запас: 5"),"Exported quest recipient not reached");MoveKey(false);
+                game.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid id&&id==button.Id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Until(()=>Displays("Сдано: 1")&&Displays("Запас: 2"),"Exported quest delivery failed");
+                MoveKey(true);await Until(()=>game.Title?.EndsWith(second.Name,StringComparison.Ordinal)==true&&Displays("Первая сдача: 1")&&Displays("Запас: 2"),
+                    "Exported quest gate/second scene failed");MoveKey(false);
+                MoveKey(true);await Until(()=>Displays(EditorLocalization.Get("ScriptQuestNearButton")),"Second quest recipient not reached");MoveKey(false);
+                game.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid id&&id==finalButton.Id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Until(()=>Displays("Вторая сдача: 1")&&Displays("Запас: 0")&&Displays(finalSuccess),"Exported quest victory HUD missing");
+            }
+            await CompleteQuest();
+            var restart=game.GetVisualDescendants().OfType<Button>()
+                .Single(b=>b.Content?.ToString()==EditorLocalization.Get("GameRetry"));
+            if(!restart.IsEffectivelyVisible||!restart.IsEnabled)
+                throw new Exception("Exported winning quest restart unavailable");
+            restart.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(()=>game.Title?.EndsWith(scene.Name,StringComparison.Ordinal)==true&&
+                Displays("Запас: 0")&&Displays("Сдано: 0")&&!Displays("Вторая сдача: 0"),
+                "Victory restart did not return to first quest room with a fresh session");
+            await CompleteQuest();
         }
         finally{game.Close();}
         var copy=await _projectService.DuplicateSceneAsync(project,Path.GetFileName(scene.SceneFilePath),"Копия получателя");
