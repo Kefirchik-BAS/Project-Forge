@@ -264,7 +264,7 @@ public partial class MainWindow : Window
                 ? _projectService.CreateAsync(parent.Path.LocalPath, projectName)
                 : _projectService.CreateFromTemplateAsync(parent.Path.LocalPath, projectName, template, cameraExample, decorExample, contactExample, rayExample, areaExample, jointExample, motionExample, graphDecorExample, tileMapExample, particleExample, gardenExample, nightGardenExample, animationLab, routeLab, dialogueLab, dialogueCopy, interactionLab, sessionLab, questLab, userCSharpLab, vaultEscape));
             if (project is null) return;
-            _recentProjects.Add(project.Name, project.ProjectFilePath);
+            _recentProjects.Add(project.Name, project.ProjectFilePath, project.ProjectId);
             RefreshRecentProjects();
             Log($"Created project: {project.Name}");
         }
@@ -311,7 +311,7 @@ public partial class MainWindow : Window
 
             var project = await SwitchAsync(() => _projectService.OpenAsync(selected.Path.LocalPath));
             if (project is null) return;
-            _recentProjects.Add(project.Name, project.ProjectFilePath);
+            _recentProjects.Add(project.Name, project.ProjectFilePath, project.ProjectId);
             RefreshRecentProjects();
             Log($"Opened project: {project.Name}");
         }
@@ -414,35 +414,71 @@ public partial class MainWindow : Window
         RecentProjectsList.ScrollIntoView(_recentProjectItems[0]);
     }
     /// <summary>Opens the currently selected recent project.</summary>
-    private async Task OpenRecentProjectAsync() { ClearWelcomeStatus(); if (RecentProjectsList.SelectedItem is not RecentProjectEntry recent) return; try { var project = await SwitchAsync(() => _projectService.OpenAsync(recent.ProjectFilePath)); if (project is null) return; _recentProjects.Add(project.Name, project.ProjectFilePath); RefreshRecentProjects(); } catch (Exception exception) { ReportLauncherProjectError(EditorLocalization.Get("CouldNotOpenRecent"), exception); RefreshRecentProjects(); } }
+    private async Task OpenRecentProjectAsync() { ClearWelcomeStatus(); if (RecentProjectsList.SelectedItem is not RecentProjectEntry recent) return; try { var project = await SwitchAsync(() => _projectService.OpenAsync(recent.ProjectFilePath)); if (project is null) return; _recentProjects.Add(project.Name, project.ProjectFilePath, project.ProjectId); RefreshRecentProjects(); } catch (Exception exception) { ReportLauncherProjectError(EditorLocalization.Get("CouldNotOpenRecent"), exception); RefreshRecentProjects(); } }
     /// <summary>Opens a recent project using the welcome screen button.</summary>
     private async void OnOpenRecentProjectClick(object? sender, RoutedEventArgs e) => await OpenRecentProjectAsync();
     /// <summary>Opens a recent project when its list item is double-clicked.</summary>
     private async void OnRecentProjectDoubleClick(object? sender, Avalonia.Input.TappedEventArgs e) => await OpenRecentProjectAsync();
     /// <summary>Removes a recent shortcut without deleting project files.</summary>
     private void OnRemoveRecentProjectClick(object? sender, RoutedEventArgs e) { if (RecentProjectsList.SelectedItem is RecentProjectEntry item) { _recentProjects.Remove(item.ProjectFilePath); RefreshRecentProjects(); } }
-    /// <summary>Confirms and permanently deletes the selected project directory.</summary>
+    private bool _deletingRecent;
+
+    /// <summary>Confirm the exact known project and directory; never reuse an old confirmation for a changed manifest.</summary>
     private async void OnDeleteRecentProjectClick(object? sender, RoutedEventArgs e)
     {
-        if (RecentProjectsList.SelectedItem is not RecentProjectEntry item) return;
-        var dialog = new Window { Title = EditorLocalization.Get("DeleteProjectTitle"), Width = 430, Height = 175, CanResize = false, WindowStartupLocation = WindowStartupLocation.CenterOwner, Background = new SolidColorBrush(Color.Parse("#303440")) };
-        var stack = new StackPanel { Margin = new Thickness(18), Spacing = 14 };
-        stack.Children.Add(new TextBlock { Text = EditorLocalization.Format("DeleteProjectMessage", item.Name), TextWrapping = Avalonia.Media.TextWrapping.Wrap, Foreground = Brushes.White });
-        var row = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right, Spacing = 8 };
-        var cancel = new Button { Content = EditorLocalization.Get("Cancel"), MinWidth = 90 };
-        var remove = new Button { Content = EditorLocalization.Get("DeletePermanently"), MinWidth = 130, Background = new SolidColorBrush(Color.Parse("#7B3030")) };
-        cancel.Click += (_, _) => dialog.Close(false); remove.Click += (_, _) => dialog.Close(true);
-        row.Children.Add(cancel); row.Children.Add(remove); stack.Children.Add(row); dialog.Content = stack;
-        if (await dialog.ShowDialog<bool>(this) != true) return;
+        if (_deletingRecent || _currentProject is not null || _switching ||
+            RecentProjectsList.SelectedItem is not RecentProjectEntry item) return;
+        _deletingRecent = true;
+        ClearWelcomeStatus();
         try
         {
-            var manifest = Path.GetFullPath(item.ProjectFilePath);
-            if (!string.Equals(Path.GetFileName(manifest), "Project.forgeproj", StringComparison.OrdinalIgnoreCase) || !File.Exists(manifest)) throw new InvalidDataException(EditorLocalization.Get("UnsafeProjectPath"));
-            var directory = Path.GetDirectoryName(manifest)!;
-            if (string.IsNullOrWhiteSpace(directory) || directory == Path.GetPathRoot(directory)) throw new InvalidDataException(EditorLocalization.Get("UnsafeProjectPath"));
-            Directory.Delete(directory, true); _recentProjects.Remove(manifest); RefreshRecentProjects();
+            if (item.ProjectId is not Guid projectId || projectId == Guid.Empty)
+            {
+                SetStatus(EditorLocalization.Get("DeleteProjectReopen"), warning: true);
+                return;
+            }
+            var snapshot = await ProjectService.InspectRecentDeletionAsync(item.ProjectFilePath, projectId);
+            if (_currentProject is not null || _switching || !ReferenceEquals(RecentProjectsList.SelectedItem, item)) return;
+            var directory = Path.GetDirectoryName(snapshot.ProjectFilePath)!;
+            var dialog = new Window
+            {
+                Title = EditorLocalization.Get("DeleteProjectTitle"), Width = 560, Height = 290,
+                CanResize = false, WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                Background = new SolidColorBrush(Color.Parse("#303440"))
+            };
+            var stack = new StackPanel { Spacing = 12 };
+            stack.Children.Add(new TextBlock { Text = EditorLocalization.Format("DeleteProjectMessage", snapshot.Name), TextWrapping = Avalonia.Media.TextWrapping.Wrap, Foreground = Brushes.White });
+            stack.Children.Add(new TextBlock { Text = EditorLocalization.Get("DeleteProjectDirectory"), Foreground = Brushes.White });
+            stack.Children.Add(new TextBlock { Name = "DeleteProjectPath", Text = directory, TextWrapping = Avalonia.Media.TextWrapping.Wrap, Foreground = Brushes.White });
+            var row = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right, Spacing = 8 };
+            var cancel = new Button { Name = "DeleteProjectCancel", Content = EditorLocalization.Get("Cancel"), MinWidth = 90 };
+            var remove = new Button { Name = "DeleteProjectConfirm", Content = EditorLocalization.Get("DeletePermanently"), MinWidth = 130, Background = new SolidColorBrush(Color.Parse("#7B3030")) };
+            cancel.Click += (_, _) => dialog.Close(false); remove.Click += (_, _) => dialog.Close(true);
+            row.Children.Add(cancel); row.Children.Add(remove);
+            var layout = new DockPanel { Margin = new Thickness(18), LastChildFill = true };
+            row.Margin = new Thickness(0, 12, 0, 0);
+            DockPanel.SetDock(row, Dock.Bottom);
+            layout.Children.Add(row);
+            layout.Children.Add(new ScrollViewer { Content = stack });
+            dialog.Content = layout;
+            dialog.Opened += (_, _) => cancel.Focus();
+            if (await dialog.ShowDialog<bool>(this) != true) return;
+            if (_currentProject is not null || _switching || !ReferenceEquals(RecentProjectsList.SelectedItem, item))
+                throw new ForgeWriteConflictException("DeleteProjectChanged");
+            // The modal has closed; don't permit another launcher action during the final verification/delete.
+            IsEnabled = false;
+            try { await ProjectService.DeleteConfirmedRecentAsync(snapshot); }
+            finally { IsEnabled = true; }
+            _recentProjects.Remove(snapshot.ProjectFilePath);
+            RefreshRecentProjects();
+            SetStatus(EditorLocalization.Get("DeleteProjectDone"));
         }
-        catch (Exception exception) { ReportError(EditorLocalization.Get("CouldNotDeleteProject"), exception); }
+        catch (ForgeWriteConflictException exception)
+        {
+            ReportError(EditorLocalization.Get("CouldNotDeleteProject"), exception);
+        }
+        catch (Exception exception) { ReportLauncherProjectError(EditorLocalization.Get("CouldNotDeleteProject"), exception); }
+        finally { _deletingRecent = false; }
     }
 
     /// <summary>
