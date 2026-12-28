@@ -49,10 +49,24 @@ internal sealed partial class SceneGraphDraft
     }
 
     /// <summary>Check direct variable fields and anonymous call maps for a stable variable/parameter reference.</summary>
-    private static bool UsesVariable(GraphNode node,Guid id) =>
-        new[]{"variable_id","operand_variable_id","secondary_operand_variable_id","tertiary_operand_variable_id"}.Any(k=>ReadId(node,k)==id)||
-        new[]{"inputs","outputs"}.Any(k=>node.Properties.TryGetValue(k,out var map)&&map.ValueKind==JsonValueKind.Object&&
-            map.EnumerateObject().Any(p=>p.Value.ValueKind==JsonValueKind.String&&p.Value.TryGetGuid(out var key)&&key==id));
+    private static bool UsesVariable(GraphNode node, Guid id) =>
+        VariableReferences(node).Any(reference => reference.Id == id);
+
+    /// <summary>Share direct operands and mapped call arguments between navigation and deletion.</summary>
+    internal static IEnumerable<(Guid Id, string Role)> VariableReferences(GraphNode node)
+    {
+        if (ReadId(node, "variable_id") is Guid main) yield return (main, "GraphUseMain");
+        if (ReadId(node, "operand_variable_id") is Guid operand) yield return (operand, "GraphUseOperand");
+        if (ReadId(node, "secondary_operand_variable_id") is Guid second) yield return (second, "GraphUseSecond");
+        if (ReadId(node, "tertiary_operand_variable_id") is Guid third) yield return (third, "GraphUseThird");
+        foreach (var key in new[] { "inputs", "outputs" })
+        {
+            if (!node.Properties.TryGetValue(key, out var map) || map.ValueKind != JsonValueKind.Object) continue;
+            foreach (var property in map.EnumerateObject())
+                if (property.Value.ValueKind == JsonValueKind.String && property.Value.TryGetGuid(out var id))
+                    yield return (id, key == "inputs" ? "GraphUseInput" : "GraphUseOutput");
+        }
+    }
 
     /// <summary>Add one parameter with an independent default; existing calls automatically use that default or discard output.</summary>
     internal Guid AddFunctionParameter(Guid functionId,bool output,string name,int defaultValue)
