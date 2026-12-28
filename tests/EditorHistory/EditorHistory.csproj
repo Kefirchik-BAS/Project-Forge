@@ -49,6 +49,7 @@
     <Compile Remove="HierarchyGroupingSmoke.cs" />
     <Compile Remove="GraphNodeValuesSmoke.cs" />
     <Compile Remove="InspectorHeaderSmoke.cs" />
+    <Compile Remove="ObjectResourceSourcesSmoke.cs" />
     <Compile Remove="HierarchyDragSmoke.cs" />
     <ProjectReference Include="../../engine/managed/ProjectForge.VisualLogic/ProjectForge.VisualLogic.csproj" />
     <ProjectReference Include="../../engine/managed/ProjectForge.GameUI/ProjectForge.GameUI.csproj" />

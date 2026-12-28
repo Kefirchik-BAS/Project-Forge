@@ -27,6 +27,9 @@ internal sealed partial class RuntimePreviewWindow
     private readonly CheckBox _logicFunctionTraceRecord = new() { Name = "GraphFunctionTraceRecord", Margin = new Thickness(4) };
     private readonly CheckBox _logicHistoryRecord = new() { Name = "GraphHistoryRecord", Margin = new Thickness(4) };
     private readonly ComboBox _logicHistoryPicker = new() { Name = "GraphHistoryEvent", Width = 244, Margin = new Thickness(4) };
+    private readonly Button _logicHistoryPin = new() { Name = "GraphHistoryPin", Margin = new Thickness(4) };
+    // Retain at most one existing immutable dispatch beyond the bounded rolling history.
+    private LogicHistoryEntry? _pinnedLogicHistory;
     private readonly Button _logicHistoryClear = new() { Name = "GraphHistoryClear", Margin = new Thickness(4) };
     private sealed record HistoryChoice(LogicHistoryEntry? Entry, string Label, bool IsBreakpoint = false)
     {
@@ -61,6 +64,7 @@ internal sealed partial class RuntimePreviewWindow
         historyControls.Children.Add(_logicHistoryRecord);
         historyControls.Children.Add(_logicHistoryPicker);
         historyControls.Children.Add(_logicHistoryClear);
+        historyControls.Children.Add(_logicHistoryPin);
         Grid.SetRow(historyControls, 1);
         _logicDebugPanel.Children.Add(historyControls);
         historyControls.GotFocus += (_, _) => _runtimeService.SetPreviewFocus(false);
@@ -96,6 +100,7 @@ internal sealed partial class RuntimePreviewWindow
         _logicHistoryRecord.IsCheckedChanged += (_, _) =>
         {
             if (_refreshingHistory || _gameMode || !_logicDebugPanel.IsVisible) return;
+            if (_logicHistoryRecord.IsChecked != true) _pinnedLogicHistory = null;
             _runtimeService.SetLogicHistoryEnabled(_logicHistoryRecord.IsChecked == true);
             RefreshLogicDebugger(force: true);
         };
@@ -135,9 +140,19 @@ internal sealed partial class RuntimePreviewWindow
             _runtimeService.ClearLogicBreakpoints();
             RefreshLogicDebugger(force: true);
         };
+        _logicHistoryPin.Click += (_, _) =>
+        {
+            if (_gameMode || !_logicDebugPanel.IsVisible || !_runtimeService.LogicHistoryEnabled ||
+                _logicHistoryPicker.SelectedItem is not HistoryChoice { IsBreakpoint: false, Entry: { } entry }) return;
+            if (ReferenceEquals(_pinnedLogicHistory, entry)) _pinnedLogicHistory = null;
+            else if (_runtimeService.InspectLogicHistory().Any(item => ReferenceEquals(item, entry)))
+                _pinnedLogicHistory = entry;
+            RefreshLogicDebugger(force: true);
+        };
         _logicHistoryClear.Click += (_, _) =>
         {
             if (_gameMode || !_logicDebugPanel.IsVisible) return;
+            _pinnedLogicHistory = null;
             _runtimeService.ClearLogicHistory();
             RefreshLogicDebugger(force: true);
         };
@@ -147,12 +162,16 @@ internal sealed partial class RuntimePreviewWindow
     private void RefreshLogicHistoryChoices()
     {
         var previous = _logicHistoryPicker.SelectedItem as HistoryChoice;
-        var selectedRevision = previous?.Entry?.Revision;
+        var previousEntry = previous?.Entry;
+        if (!_runtimeService.LogicHistoryEnabled) _pinnedLogicHistory = null;
         var entries = _runtimeService.InspectLogicHistory();
         var choices = new List<HistoryChoice> { new(null, EditorLocalization.Get("GraphHistoryLive")) };
         if (_runtimeService.LastLogicBreakpointHit is { } hit)
             choices.Add(new(hit.Event, EditorLocalization.Format("GraphBreakpointHit", hit.Event.Tick, hit.Event.Revision), true));
-        choices.AddRange(entries.Reverse().Select(entry => new HistoryChoice(entry, HistoryLabel(entry))));
+        if (_pinnedLogicHistory is { } pinned)
+            choices.Add(new(pinned, EditorLocalization.Format("GraphHistoryPinned", HistoryLabel(pinned))));
+        choices.AddRange(entries.Reverse().Where(entry => !ReferenceEquals(entry, _pinnedLogicHistory))
+            .Select(entry => new HistoryChoice(entry, HistoryLabel(entry))));
         _refreshingHistory = true;
         try
         {
@@ -166,12 +185,12 @@ internal sealed partial class RuntimePreviewWindow
             _logicNodeValueRecord.IsChecked = _runtimeService.LogicNodeValueTraceEnabled;
             _logicNodeValueRecord.IsEnabled = _runtimeService.HasLogicGraph;
             _logicHistoryClear.Content = EditorLocalization.Get("GraphHistoryClear");
-            _logicHistoryClear.IsEnabled = entries.Length != 0;
+            _logicHistoryClear.IsEnabled = entries.Length != 0 || _pinnedLogicHistory is not null;
             _logicHistoryPicker.IsEnabled = choices.Count > 1;
             _logicHistoryPicker.ItemsSource = choices;
             _logicHistoryPicker.SelectedItem = (_selectBreakpointHit || previous?.IsBreakpoint == true
                 ? choices.FirstOrDefault(choice => choice.IsBreakpoint)
-                : choices.FirstOrDefault(choice => !choice.IsBreakpoint && choice.Entry?.Revision == selectedRevision)) ?? choices[0];
+                : choices.FirstOrDefault(choice => !choice.IsBreakpoint && ReferenceEquals(choice.Entry, previousEntry))) ?? choices[0];
             _selectBreakpointHit = false;
             _shownBreakpointHit = _runtimeService.LastLogicBreakpointHit;
             _shownHistoryRevision = _runtimeService.LogicHistoryRevision;
@@ -273,6 +292,10 @@ internal sealed partial class RuntimePreviewWindow
         RefreshLogicBreakpointChoices();
         var choice = _logicHistoryPicker.SelectedItem as HistoryChoice;
         var selected = choice?.Entry;
+        bool pinned = selected is not null && ReferenceEquals(selected, _pinnedLogicHistory);
+        _logicHistoryPin.Content = EditorLocalization.Get(pinned ? "GraphHistoryUnpin" : "GraphHistoryPin");
+        _logicHistoryPin.IsEnabled = _runtimeService.LogicHistoryEnabled && selected is not null && choice?.IsBreakpoint == false;
+        ToolTip.SetTip(_logicHistoryPin, EditorLocalization.Get("GraphHistoryPinHelp"));
         var snapshot = selected?.Snapshot ?? _runtimeService.InspectLogic();
         RefreshLogicNodeValues(snapshot, selected is not null);
 

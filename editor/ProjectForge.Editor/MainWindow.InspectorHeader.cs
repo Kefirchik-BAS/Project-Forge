@@ -14,6 +14,7 @@ public partial class MainWindow
                 ? EditorLocalization.Format("InspectorHeaderGroupCount", selected.Length) : "";
             ToolTip.SetTip(InspectorHeaderName, null);
             InspectorHeaderActions.IsVisible = false;
+            RefreshObjectResourceSourceAction(null);
             InspectorHeaderEnabled.IsEnabled = InspectorHeaderVisibility.IsEnabled = InspectorHeaderLock.IsEnabled = false;
             return;
         }
@@ -22,6 +23,7 @@ public partial class MainWindow
         InspectorHeaderName.Text = entity.Name;
         ToolTip.SetTip(InspectorHeaderName, entity.Name + " · " + entity.Id.ToString("D"));
         InspectorHeaderActions.IsVisible = true;
+        RefreshObjectResourceSourceAction(entity);
         RefreshSingleRuntimeControls(entity);
         bool hidden = _hiddenObjects.Contains(entity.Id), locked = _fixedObjects.Contains(entity.Id);
         InspectorHeaderVisibility.Content = EditorLocalization.Get(hidden ? "RevealObjects" : "HideObjects");

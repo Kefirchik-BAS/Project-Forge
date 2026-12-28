@@ -394,6 +394,7 @@
                           <ComboBoxItem x:Name="TemplateVaultEscapeOption" Content="{DynamicResource TemplateVaultEscape}" IsEnabled="False"/>
                           <ComboBoxItem x:Name="TemplateRecoveryStationOption" Content="{DynamicResource TemplateRecoveryStation}" IsEnabled="False"/>
                           <ComboBoxItem x:Name="TemplateTimedRelayOption" Content="{DynamicResource TemplateTimedRelay}" IsEnabled="False"/>
+                          <ComboBoxItem x:Name="TemplateExpeditionPassOption" Content="{DynamicResource TemplateExpeditionPass}" IsEnabled="False"/>
                         </ComboBox>
                         <Button x:Name="BrowseProjectTemplates" Content="{DynamicResource TemplateCatalogBrowse}" HorizontalAlignment="Stretch" Click="OnBrowseProjectTemplates"/>
                         <TextBlock x:Name="ProjectTemplateSummary" TextWrapping="Wrap" Foreground="#C3C7D3" FontSize="12"/>
@@ -483,6 +484,8 @@
             <Button x:Name="InspectorHeaderVisibility" Grid.Column="1" FontSize="11" MinWidth="0" Padding="3,4" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" IsEnabled="False" Click="OnInspectorHeaderViewStateClick"/>
             <Button x:Name="InspectorHeaderLock" Grid.Column="2" FontSize="11" MinWidth="0" Padding="3,4" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" IsEnabled="False" Click="OnInspectorHeaderViewStateClick"/>
           </Grid>
+          <Button x:Name="InspectorObjectSources" Content="{DynamicResource ObjectSourcesTitle}" FontSize="11" Padding="4,3"
+                  HorizontalAlignment="Stretch" IsVisible="False" IsEnabled="False" ToolTip.Tip="{DynamicResource ObjectSourcesHelp}" Click="OnObjectResourceSourcesClick"/>
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4">
             <TextBox x:Name="InspectorSearch" PlaceholderText="{DynamicResource InspectorSearchLabel}" AutomationProperties.Name="{DynamicResource InspectorSearchLabel}" ToolTip.Tip="{DynamicResource InspectorSearchHint}" MaxLength="120" IsEnabled="False"/>
             <Button x:Name="ClearInspectorSearch" Grid.Column="1" Padding="8,4" IsEnabled="False" Click="OnClearInspectorSearch" ToolTip.Tip="{DynamicResource InspectorSearchClear}" AutomationProperties.Name="{DynamicResource InspectorSearchClear}"><PathIcon Width="12" Height="12" Data="M3,3 L13,13 M13,3 L3,13"/></Button>

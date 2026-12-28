@@ -27,6 +27,7 @@ public partial class MainWindow
             new(ShortcutLabel(key, chord), aliases, () => handler(this, new RoutedEventArgs()));
         yield return Bound("DockToggle", keys.ResourceDock, "ресурсы панель assets browser drawer", OnToggleResourceDock);
         yield return Bound("DockLocate", keys.LocateResource, "спрайт материал источник выделение locate asset sprite", OnLocateResource);
+        if (InspectorObjectSources.IsEnabled) yield return Tool("ObjectSourcesTitle", "источники объекта кадры звук материал object sources asset references", OnObjectResourceSourcesClick);
         yield return Bound("MechanicsTitle", keys.Mechanics, "механики mechanics", OnMechanicsClick);
         yield return Bound("GraphEditor", keys.Logic, "логика граф graph logic", OnSceneGraphClick);
         yield return Bound("CodeTitle", keys.Script, "код скрипты code scripts c#", OnCodeEditorClick);

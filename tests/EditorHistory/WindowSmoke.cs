@@ -10060,6 +10060,7 @@ public partial class MainWindow
                 var check = Find<CheckBox>("GraphHistoryRecord");
                 var picker = Find<ComboBox>("GraphHistoryEvent");
                 var clear = Find<Button>("GraphHistoryClear");
+                var pin = Find<Button>("GraphHistoryPin");
                 var report = Find<TextBlock>("GraphDebugReport");
                 var sessionReport = Find<TextBlock>("GraphSessionReport");
                 check.IsChecked = true;
@@ -10090,6 +10091,12 @@ public partial class MainWindow
                 if (picker.SelectedIndex != 0 || !ReadReport().Contains("Counter = 37") || sessionReport.Text?.Contains("Recorded = 37") != true ||
                     history[1].Snapshot.Variables.Single(v => v.Id == count).Value != 5)
                     throw new Exception("Expired history didn't return to live or old snapshot was mutated");
+                if (pin.IsEnabled) throw new Exception("Live history must not be pinned");
+                picker.SelectedIndex = 32; // oldest retained entry, tick 6
+                pin.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (pin.Content?.ToString() != EditorLocalization.Get("GraphHistoryUnpin") ||
+                    picker.ItemCount != 33 || !ReadReport().Contains("Counter = 6"))
+                    throw new Exception("Pin must select the exact existing entry without duplicating it");
                 world.SetPreviewFocus(true);
                 world.SetGraphKey("A", true); world.SetGraphKey("A", false); world.Step();
                 var sameTick = world.InspectLogicHistory().Where(e => e.Tick == 38).ToArray();
@@ -10097,13 +10104,38 @@ public partial class MainWindow
                     new[] { "GraphKeyDown", "GraphKeyUp", "GraphTimer" }) || sameTick[0].Snapshot.Key != "A")
                     throw new Exception("Same-tick dispatch ordering");
                 preview.Render(world.CaptureSnapshot());
+                if (picker.ItemCount != 34 || pin.Content?.ToString() != EditorLocalization.Get("GraphHistoryUnpin") ||
+                    !ReadReport().Contains("Counter = 6") || sessionReport.Text?.Contains("Recorded = 6") != true ||
+                    world.InspectLogicHistory().Any(e => e.Tick == 6))
+                    throw new Exception("Pinned event did not survive eviction with its exact historical state");
+                await Task.Delay(100);
+                CaptureTestWindow(preview, "graph-event-pinned");
+                picker.SelectedIndex = 0;
+                if (!ReadReport().Contains("Counter = 38") || pin.IsEnabled)
+                    throw new Exception("Live state unavailable while an event is pinned");
+                picker.SelectedIndex = 1;
+                if (!ReadReport().Contains("Counter = 6"))
+                    throw new Exception("Pinned event unavailable after selecting live");
+                pin.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (picker.ItemCount != 33 || picker.SelectedIndex != 0 || !ReadReport().Contains("Counter = 38"))
+                    throw new Exception("Unpin of expired event must return to live");
+                picker.SelectedIndex = 2;
+                pin.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                picker.SelectedIndex = 3;
+                string replacement = ReadReport();
+                pin.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (picker.ItemCount != 33 || picker.SelectedIndex != 1 ||
+                    !ReadReport().EndsWith(replacement[(replacement.IndexOf('\n') + 1)..], StringComparison.Ordinal))
+                    throw new Exception("Replacing pinned event must keep only the newly selected immutable snapshot");
                 clear.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 if (!world.LogicHistoryEnabled || world.InspectLogicHistory().Length != 0 || picker.ItemCount != 1)
                     throw new Exception("Clear should preserve recording");
                 world.Step(); preview.Render(world.CaptureSnapshot());
+                picker.SelectedIndex = 1;
+                pin.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 check.IsChecked = false;
                 world.Step();
-                if (world.LogicHistoryEnabled || world.InspectLogicHistory().Length != 0)
+                if (world.LogicHistoryEnabled || world.InspectLogicHistory().Length != 0 || picker.ItemCount != 1 || pin.IsEnabled)
                     throw new Exception("Disabled recording retained or collected events");
             }
             finally { preview.Close(); }
@@ -10140,7 +10172,7 @@ public partial class MainWindow
             game.Show();
             await Task.Delay(150);
             if (game.GetVisualDescendants().OfType<Control>().Any(c => c.IsEffectivelyVisible &&
-                (c.Name is "GraphHistoryRecord" or "GraphFunctionTraceRecord" or "GraphHistoryEvent" or "GraphHistoryClear" or "GraphBreakpointNode" or "GraphBreakpointSearch" or "GraphBreakpointToggle" or "GraphBreakpointClear" ||
+                (c.Name is "GraphHistoryRecord" or "GraphFunctionTraceRecord" or "GraphHistoryEvent" or "GraphHistoryClear" or "GraphHistoryPin" or "GraphBreakpointNode" or "GraphBreakpointSearch" or "GraphBreakpointToggle" or "GraphBreakpointClear" ||
                     c is Button b && b.Content?.ToString() == EditorLocalization.Get("GraphDebugShow"))))
                 throw new Exception("History tools leaked into standalone game");
         }
@@ -15168,6 +15200,7 @@ public partial class MainWindow
         await TraceSmokeStageAsync(nameof(VerifyVaultEscapeTemplateAsync), () => VerifyVaultEscapeTemplateAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyRecoveryStationTemplateAsync), () => VerifyRecoveryStationTemplateAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyTimedRelayTemplateAsync), () => VerifyTimedRelayTemplateAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyExpeditionPassTemplateAsync), () => VerifyExpeditionPassTemplateAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyCrossSceneRetrySessionAsync), () => VerifyCrossSceneRetrySessionAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyCheckpointBoundaryRestoreAsync), () => VerifyCheckpointBoundaryRestoreAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyPlayableAuthoringRoundTripAsync), () => VerifyPlayableAuthoringRoundTripAsync(root));
@@ -15520,6 +15553,42 @@ public partial class MainWindow
         if (!ReferenceEquals(before, _currentScene)) throw new Exception("Undo nudges");
         OnGridOption(new MenuItem { Tag = "16" }, new RoutedEventArgs());
         RefreshHierarchy(b.Id);
+    }
+
+    /// <summary>Check exact membership/order across large, replacement, small and cleared group snapshots.</summary>
+    private void VerifyGroupMembershipIndex()
+    {
+        var previousGroup = _groupSelection;
+        Guid? previousPrimary = _selectedEntityId;
+        try
+        {
+            Guid[] ids = Enumerable.Range(1, 128).Select(i => new Guid(i, 0, 0, new byte[8])).ToArray();
+            Guid outsider = Guid.NewGuid();
+            _selectedEntityId = null;
+            var first = ids.Take(64).Reverse().ToArray();
+            ReplaceGroupSelection(first);
+            if (!SelectedIds().SequenceEqual(first) || ids.Any(id => IsSelected(id) != first.Contains(id)) || IsSelected(outsider))
+                throw new Exception("Large group membership/order");
+            var detached = SelectedIds();
+            detached[0] = outsider;
+            if (IsSelected(outsider) || !IsSelected(first[0])) throw new Exception("Group snapshot escaped");
+            var second = ids.Skip(64).ToArray();
+            ReplaceGroupSelection(second);
+            if (!SelectedIds().SequenceEqual(second) || ids.Any(id => IsSelected(id) != second.Contains(id)))
+                throw new Exception("Group membership retained previous same-size selection");
+            ReplaceGroupSelection(ids.Take(63).ToArray());
+            if (_groupMembership is not null || ids.Any(id => IsSelected(id) != (Array.IndexOf(ids, id) < 63)))
+                throw new Exception("Small group membership or stale index");
+            ReplaceGroupSelection([]);
+            _selectedEntityId = outsider;
+            if (!IsSelected(outsider) || ids.Any(IsSelected) || !SelectedIds().SequenceEqual([outsider]))
+                throw new Exception("Single or cleared group membership");
+        }
+        finally
+        {
+            ReplaceGroupSelection(previousGroup);
+            _selectedEntityId = previousPrimary;
+        }
     }
 
     /// <summary>Verifies multi-selection, shared translation, bounds, history and group deletion.</summary>
@@ -17387,6 +17456,7 @@ public partial class MainWindow
     /// <summary>Select a complete branch independent of the filter; use existing copy/duplicate plans with remapped internal UUIDs.</summary>
     private async Task VerifyHierarchyBranchSelectionAsync(DirectoryInfo root)
     {
+        VerifyGroupMembershipIndex();
         var project = await _projectService.CreateAsync(root.FullName, "Hierarchy branch selection");
         await ShowProjectAsync(project);
         ForgeSceneEntity Make(string name, double x, Guid? parent = null) => ForgeSceneTransform2D.Write(
@@ -20377,6 +20447,7 @@ public partial class MainWindow
             await TraceAuthoringSmokeStageAsync(nameof(VerifySceneObjectFinderAsync), () => VerifySceneObjectFinderAsync(root));
             await TraceAuthoringSmokeStageAsync(nameof(VerifyHierarchyGroupingAsync), () => VerifyHierarchyGroupingAsync(root));
             await TraceAuthoringSmokeStageAsync(nameof(VerifyInspectorHeaderAsync), () => VerifyInspectorHeaderAsync(root));
+            await TraceAuthoringSmokeStageAsync(nameof(VerifyObjectResourceSourcesAsync), () => VerifyObjectResourceSourcesAsync(root));
             await TraceAuthoringSmokeStageAsync(nameof(VerifyHierarchyDragAsync), () => VerifyHierarchyDragAsync(root));
             await TraceAuthoringSmokeStageAsync(nameof(VerifyGroupPivotAsync), () => VerifyGroupPivotAsync(root));
             await TraceAuthoringSmokeStageAsync(nameof(VerifyGroupAppearanceAsync), () => VerifyGroupAppearanceAsync(root));
