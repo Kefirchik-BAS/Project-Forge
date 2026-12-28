@@ -16,6 +16,188 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Actual viewport marker redraw with a mixture of authored static, legacy and named animated sprites.</summary>
+    private static async Task BenchmarkEditorSpriteFrameAsync()
+    {
+        const int repeats = 4, trials = 3;
+        var root = Directory.CreateTempSubdirectory("forge-editor-sprite-frame-");
+        var window = new MainWindow();
+        window.Opened -= window.RunSceneSmoke;
+        window.Show();
+        try
+        {
+            var project = await window._projectService.CreateAsync(root.FullName, "Sprite frame workload");
+            await window.ShowProjectAsync(project);
+            const string atlas = "Assets/Sprites/frames.png", other = "Assets/Sprites/alternate.png", absent = "Assets/Sprites/absent.png";
+            string directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+            Directory.CreateDirectory(Path.Combine(directory, "Assets/Sprites"));
+            foreach (var (path, color) in new[] { (atlas, new SkiaSharp.SKColor(30, 190, 80)), (other, new SkiaSharp.SKColor(190, 50, 90)) })
+            {
+                using var sprite = new SkiaSharp.SKBitmap(32, 32);
+                sprite.Erase(color);
+                for (int i = 0; i < 32; i++) sprite.SetPixel(i, i, SkiaSharp.SKColors.White);
+                using var data = sprite.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+                File.WriteAllBytes(Path.Combine(directory, path), data.ToArray());
+            }
+            Guid idle = new(1001, 0, 0, new byte[8]), run = new(1002, 0, 0, new byte[8]), mark = new(1003, 0, 0, new byte[8]);
+            var wide = new TileSourceRect(0, 0, 16, 8);
+            var tall = new TileSourceRect(16, 0, 8, 16);
+            var frames = Enumerable.Range(0, 8).Select(i => i % 2 == 0 ? atlas : other).ToArray();
+            var regions = Enumerable.Range(0, 8).Select(i => (TileSourceRect?)(i % 2 == 0 ? wide : tall)).ToArray();
+            var markers = new AnimationFrameMarker?[8]; markers[2] = new(mark, "step");
+            var clip = new SceneSpriteAnimation(frames, 12, true, Reverse: true, Regions: regions, Holds: [1,2,1,1,1,1,1,1], Markers: markers);
+            var library = new SceneAnimationLibrary(idle, [new(idle, "Idle", clip), new(run, "Run", clip with { Reverse = false, Markers = null })], run);
+            foreach (var (count, animated) in new[] { (64, false), (64, true), (1024, true) })
+            {
+                ForgeSceneEntity Make(int i)
+                {
+                    var item = ForgeSceneTransform2D.Write(new ForgeSceneEntity
+                    {
+                        Id = new Guid(i + 1, 0, 0, new byte[8]), Name = $"Frame {i:D4}", Enabled = i % 19 != 18
+                    }, new ForgeTransform2D((i % 32 - 16) * 18, (i / 32 - 16) * 14, i % 4 * 3, .25, .25));
+                    if (i == 3) return ForgeSceneSprite2D.Write(item, absent);
+                    if (i % 8 == 7) return item;
+                    var staticSprite = SceneSpriteRegion.Write(ForgeSceneSprite2D.Write(item, atlas), wide);
+                    return animated && i % 8 < 4 ? library.Write(staticSprite)
+                        : animated && i % 8 == 4 ? new SceneSpriteAnimation([atlas, other], 12, true, Reverse: true).Write(staticSprite)
+                        : staticSprite;
+                }
+                var entities = Enumerable.Range(0, count).Select(Make).ToArray();
+                var scene = window._currentScene! with { Entities = entities };
+                window._currentScene = scene;
+                window._hiddenObjects.Clear(); window._fixedObjects.Clear();
+                window._cameraZoom = 1; window._cameraOffset = new Point(0, 0);
+                window.HierarchyTreeToggle.IsChecked = false;
+                window.SceneHierarchySearch.Text = "";
+                window.ResetHistory();
+                window.RefreshHierarchy(entities[0].Id);
+                await Task.Delay(60);
+                Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                Border[] Markers() => window.SceneCanvas.Children.OfType<Border>().Where(b => b.Tag is Guid).ToArray();
+                Border Marker(int i) => Markers().Single(b => Equals(b.Tag, entities[i].Id));
+                void Crop(int i, TileSourceRect expected)
+                {
+                    if (Marker(i).Child is not Image { Source: Avalonia.Media.Imaging.CroppedBitmap crop } ||
+                        crop.SourceRect != new PixelRect(expected.X, expected.Y, expected.Width, expected.Height))
+                        throw new Exception("Displayed crop did not match authored initial frame.");
+                }
+                Crop(0, animated ? tall : wide); Crop(5, wide);
+                if (animated && Marker(4).Child is not Image { Source: Avalonia.Media.Imaging.Bitmap })
+                    throw new Exception("Legacy reverse frame must ignore static sprite region.");
+                if (Marker(3).Child is not TextBlock || Marker(7).Child is not TextBlock)
+                    throw new Exception("Missing and absent sprite fallback changed.");
+                ulong checksum = 14695981039346656037UL;
+                void Add(byte[] bytes) { foreach (byte value in bytes) checksum = unchecked((checksum ^ value) * 1099511628211UL); }
+                void CheckVisuals(bool hidden = false)
+                {
+                    Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                    var actual = Markers();
+                    if (!actual.Select(b => (Guid)b.Tag!).SequenceEqual(entities.Where((e, i) => !hidden || i != 5).Select(e => e.Id)))
+                        throw new Exception("Marker painter order/visibility changed.");
+                    foreach (var marker in actual)
+                    {
+                        Add(((Guid)marker.Tag!).ToByteArray());
+                        Add(BitConverter.GetBytes(marker.Width)); Add(BitConverter.GetBytes(marker.Height));
+                        Add(BitConverter.GetBytes(Canvas.GetLeft(marker))); Add(BitConverter.GetBytes(Canvas.GetTop(marker)));
+                        if (marker.Child is Image { Source: Avalonia.Media.Imaging.CroppedBitmap crop })
+                        {
+                            Add(BitConverter.GetBytes(crop.SourceRect.X)); Add(BitConverter.GetBytes(crop.SourceRect.Y));
+                            Add(BitConverter.GetBytes(crop.SourceRect.Width)); Add(BitConverter.GetBytes(crop.SourceRect.Height));
+                        }
+                        else if (marker.Child is TextBlock label) Add(System.Text.Encoding.UTF8.GetBytes(label.Text ?? ""));
+                        else if (marker.Child is Image { Source: not null }) Add([255]);
+                        else throw new Exception("Marker content missing.");
+                        if (marker.Background is Avalonia.Media.ISolidColorBrush fill) Add(BitConverter.GetBytes(fill.Color.ToUInt32()));
+                        if (marker.BorderBrush is Avalonia.Media.ISolidColorBrush border) Add(BitConverter.GetBytes(border.Color.ToUInt32()));
+                    }
+                    using var raster = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)window.SceneCanvas.Bounds.Width, (int)window.SceneCanvas.Bounds.Height));
+                    raster.Render(window.SceneCanvas);
+                    using var stream = new MemoryStream(); raster.Save(stream, new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+                    using var bitmap = SkiaSharp.SKBitmap.Decode(stream.ToArray()) ?? throw new Exception("No Skia viewport raster.");
+                    if (bitmap.Pixels.Distinct().Take(3).Count() < 3) throw new Exception("Empty actual viewport.");
+                    Add(bitmap.Bytes);
+                }
+                CheckVisuals();
+                (double Ms, long Alloc) Measure()
+                {
+                    long elapsed = 0, allocated = 0;
+                    for (int i = 0; i < repeats; i++)
+                    {
+                        long bytes = GC.GetAllocatedBytesForCurrentThread(), t = System.Diagnostics.Stopwatch.GetTimestamp();
+                        window.RenderScene();
+                        elapsed += System.Diagnostics.Stopwatch.GetTimestamp() - t;
+                        allocated += GC.GetAllocatedBytesForCurrentThread() - bytes;
+                        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                    }
+                    return (elapsed * 1000.0 / System.Diagnostics.Stopwatch.Frequency / repeats, allocated / repeats);
+                }
+                _ = Measure(); _ = Measure();
+                var measurements = Enumerable.Range(0, trials).Select(_ => Measure()).ToArray();
+                CheckVisuals();
+                if (!ReferenceEquals(window._currentScene, scene) || window.UndoMenu.IsEnabled || window._selectedEntityId != entities[0].Id)
+                    throw new Exception("Marker redraw altered authored scene/selection/undo.");
+                // Isolate exactly the old two size/content pairs versus one validated clip read;
+                // asset loading and rendering are excluded from this separate diagnostic.
+                (double Ms, long Alloc) Descriptor(int mode)
+                {
+                    long bytes = GC.GetAllocatedBytesForCurrentThread(), start = System.Diagnostics.Stopwatch.GetTimestamp();
+                    int sum = 0;
+                    for (int j = 0; j < repeats; j++)
+                        foreach (var entity in entities)
+                        {
+                            if (mode == 0)
+                            {
+                                for (int k = 0; k < 2; k++) sum += (SceneSpriteAnimation.EditorSprite(entity)?.Length ?? 0) + (SceneSpriteRegion.Displayed(entity)?.Width ?? 0);
+                            }
+                            else
+                            {
+                                var current = SceneSpriteAnimation.Read(entity);
+                                var path = current?.Initial ?? ForgeSceneSprite2D.ReadAssetPath(entity);
+                                var region = current is null ? SceneSpriteRegion.Read(entity) : current.InitialRegion;
+                                sum += 2 * ((path?.Length ?? 0) + (region?.Width ?? 0));
+                            }
+                        }
+                    if (sum == 0) throw new Exception("Descriptor diagnostic did not read the fixture.");
+                    return ((System.Diagnostics.Stopwatch.GetTimestamp() - start) * 1000.0 / System.Diagnostics.Stopwatch.Frequency / repeats,
+                        (GC.GetAllocatedBytesForCurrentThread() - bytes) / repeats);
+                }
+                for (int mode = 0; mode < 2; mode++)
+                {
+                    _ = Descriptor(mode); var value = Descriptor(mode);
+                    Console.WriteLine(FormattableString.Invariant($"{count}/{animated} descriptor {mode}: {value.Ms:F3} ms / {value.Alloc} B"));
+                }
+                if (animated)
+                {
+                    var current = SceneAnimationLibrary.Read(entities[0])!;
+                    var next = (current with { DefaultId = run, MovingId = idle }).Write(entities[0]);
+                    window._currentScene = scene with { Entities = [next, ..entities.Skip(1)] };
+                    window.RenderScene(); Crop(0, wide); CheckVisuals();
+                    if (SceneSpriteRegion.Displayed(entities[0]) != tall) throw new Exception("Animation edit mutated previous snapshot.");
+                    window._currentScene = scene; window.RenderScene(); Crop(0, tall); CheckVisuals();
+                }
+                window._fixedObjects.Add(entities[5].Id);
+                window._hiddenObjects.Add(entities[5].Id); window.RenderScene(); CheckVisuals(true);
+                window._hiddenObjects.Clear(); window.RenderScene(); CheckVisuals();
+                window._fixedObjects.Clear(); window.RenderScene(); CheckVisuals();
+                File.Copy(Path.Combine(directory, atlas), Path.Combine(directory, absent));
+                window.RenderScene();
+                if (Marker(3).Child is not Image) throw new Exception("Newly arrived asset not retried.");
+                CheckVisuals();
+                window.ClearSpriteCache(); File.Delete(Path.Combine(directory, absent)); window.RenderScene();
+                if (Marker(3).Child is not TextBlock) throw new Exception("Missing fallback not restored.");
+                CheckVisuals();
+                Console.WriteLine(FormattableString.Invariant($"{count}/{animated} markers, checksum {checksum:X16}; redraw {measurements.Select(x => x.Ms).Order().ElementAt(trials/2):F3} ms / {measurements.Select(x => x.Alloc).Order().ElementAt(trials/2)} B"));
+            }
+            Console.WriteLine("Actual marker animation/crop, edit/restore, visibility/lock, missing arrival, state/order and Skia pixels PASS");
+        }
+        finally
+        {
+            window._savedScene = window._currentScene;
+            window.Close();
+            root.Delete(true);
+        }
+    }
+
     /// <summary>Actual hierarchy selection and branch-action eligibility on validated large trees.</summary>
     private static async Task BenchmarkHierarchyActionRefreshAsync()
     {
@@ -6218,6 +6400,22 @@ public partial class MainWindow
         RefreshHierarchy(entity.Id);
         ResetHistory(); RefreshHierarchy(entity.Id);
         var baseline = _currentScene;
+        Border Marker() => SceneCanvas.Children.OfType<Border>().Single(marker => Equals(marker.Tag, entity.Id));
+        RenderScene();
+        if (Marker().Child is not Image { Source: Avalonia.Media.Imaging.Bitmap })
+            throw new Exception("Editor marker did not use whole reverse initial animation frame.");
+        try
+        {
+            var forward = (clip with { Reverse = false }).Write(baseline!.Entities.Single());
+            _currentScene = baseline with { Entities = [forward] };
+            RenderScene();
+            if (Marker().Child is not Image { Source: Avalonia.Media.Imaging.CroppedBitmap crop } ||
+                crop.SourceRect != new PixelRect(left.X, left.Y, left.Width, left.Height))
+                throw new Exception("Editor marker did not update to the authored forward frame crop.");
+        }
+        finally { _currentScene = baseline; RenderScene(); }
+        if (Marker().Child is not Image { Source: Avalonia.Media.Imaging.Bitmap } || UndoMenu.IsEnabled)
+            throw new Exception("Restored editor animation snapshot did not restore the initial frame.");
         byte[] sourceBefore = File.ReadAllBytes(scene.SceneFilePath);
         PreviewAnimation.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         AnimationPreviewWindow? preview = null;
@@ -8725,6 +8923,7 @@ public partial class MainWindow
         var function=draft.LocalFunctions().Single();
         Guid input=draft.AddFunctionParameter(function.Id,false,"Количество",2);
         Guid output=draft.AddFunctionParameter(function.Id,true,"Итог",1);
+        draft.SetFunctionDescription(function.Id,"Проверка суммы");
         Guid exit=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.ReturnFunction).Id;
         Guid add=draft.AddNode(GraphNodeTypes.AddInt,350,450);
         draft.Connect(entry,"out",add);draft.Connect(add,"out",exit);
@@ -8733,6 +8932,7 @@ public partial class MainWindow
         Guid message=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Message).Id;
         Guid call=draft.AddNode(GraphNodeTypes.CallFunction,350,50);
         draft.Connect(start,"out",call);draft.Connect(call,"out",message);
+        draft.SetNodeNote(message, entry.ToString("D"));
         if(draft.VariablesForNode(add).Length!=3||draft.VariablesForNode(call).Length!=1)
             throw new Exception("Editor parameter visibility");
         var before=draft.Document;
@@ -8762,7 +8962,16 @@ public partial class MainWindow
         try
         {
             await Task.Delay(100);
-            Find<TextBox>("FindGraphNodeText").Text=entry.ToString("D");await Task.Delay(70);
+            var search=Find<TextBox>("FindGraphNodeText");
+            var results=Find<ComboBox>("FindGraphNodeResults");
+            search.Text="суммы  количество";await Task.Delay(70);
+            if(results.Items.Count!=4)throw new Exception("Search by independent function description and parameter words");
+            search.Text="суммы неизвестное";await Task.Delay(70);
+            if(results.Items.Count!=0||Action("GraphFindGo").IsEnabled)throw new Exception("Search should require every term");
+            search.Text=entry.ToString("D");await Task.Delay(70);
+            if(results.Items.Count!=1)throw new Exception("Exact UUID search matched unrelated comment");
+            search.Text=entry.ToString("N");await Task.Delay(70);
+            if(results.Items.Count!=1)throw new Exception("Compact UUID search is not exact");
             Action("GraphFindGo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
             Find<TextBox>("GraphParameterNameInput0").Text="Число";
             Find<TextBox>("GraphParameterDefaultInput0").Text="4";
@@ -9304,6 +9513,174 @@ public partial class MainWindow
         finally { game.Close(); }
         if ((await ProjectService.ReadSceneGraphSourceAsync(project, scene))?.Digest != graph.Digest)
             throw new Exception("Debug recording changed graph source");
+    }
+
+    /// <summary>Actual native graph close, confirmation, fail-safe scene tab switching and exact source revisions.</summary>
+    private async Task VerifyGraphCloseGuardAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Graph close guard");
+        var first = await _projectService.LoadMainSceneAsync(project);
+        var second = await _projectService.CreateSceneAsync(project, "Second graph");
+        var broken = await _projectService.CreateSceneAsync(project, "Unsupported graph");
+        var empty = await _projectService.CreateSceneAsync(project, "Empty graph");
+        var draftA = SceneGraphDraft.Create(first.Name, []);
+        var draftB = SceneGraphDraft.Create(second.Name, []);
+        var assetA = await ProjectService.SaveSceneGraphAsync(project, first, draftA.Document, null);
+        var assetB = await ProjectService.SaveSceneGraphAsync(project, second, draftB.Document, null);
+        string directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+        string brokenPath = Path.Combine(directory, ProjectService.SceneGraphRelative(broken.SceneId));
+        byte[] badBytes = GraphJson.Serialize(SceneGraphDraft.Create(broken.Name, []).Document with { SchemaVersion = 2 });
+        File.WriteAllBytes(brokenPath, badBytes);
+        await ShowProjectAsync(project);
+        project = _currentProject!;
+        first = _currentScene!;
+        var firstNode = draftA.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Message).Id;
+        var secondNode = draftB.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Message).Id;
+        async Task Until(Func<bool> ready, string error)
+        {
+            for (int i = 0; i < 250; i++) { if (ready()) return; await Task.Delay(20); }
+            throw new Exception(error);
+        }
+        T Find<T>(Control parent, string name) where T : Control =>
+            parent.GetLogicalDescendants().OfType<T>().Single(x => x.Name == name);
+        Button Action(GraphEditorWindow editor, string key) => editor.GetLogicalDescendants().OfType<Button>()
+            .Single(button => button.Content?.ToString() == EditorLocalization.Get(key));
+        GraphEditorWindow? VisibleGraph() => OwnedWindows.OfType<GraphEditorWindow>().SingleOrDefault(w => w.IsVisible);
+        async Task<GraphEditorWindow> Current(Guid id)
+        {
+            await Until(() => VisibleGraph()?.GraphCloseStateForSmoke().Scene == id, "Expected graph tab did not open: " + id);
+            return VisibleGraph()!;
+        }
+        void Edit(GraphEditorWindow editor, Guid node, string value)
+        {
+            editor.FocusGraphNodeForSmoke(node);
+            Find<TextBox>(editor, "GraphMessageText").Text = value;
+            Action(editor, "GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (SceneGraphDraft.ReadValue(editor.GraphCloseStateForSmoke().Draft.Find(node)!, "text") != value)
+                throw new Exception("Graph edit fixture did not apply");
+        }
+        async Task<Window> Prompt(GraphEditorWindow editor)
+        {
+            await Until(() => editor.OwnedWindows.Any(w => w.IsVisible && w.Title == EditorLocalization.Get("GraphUnsavedTitle")),
+                "Dirty graph close confirmation unavailable");
+            return editor.OwnedWindows.Single(w => w.IsVisible && w.Title == EditorLocalization.Get("GraphUnsavedTitle"));
+        }
+        async Task Keep(GraphEditorWindow editor, Window prompt)
+        {
+            Find<Button>(prompt, "GraphKeepEditing").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(() => !prompt.IsVisible && !editor.GraphClosePromptPendingForSmoke(), "Graph keep editing did not finish");
+            if (!editor.IsVisible) throw new Exception("Keep editing closed the graph");
+        }
+        void Script(GraphEditorWindow editor, ForgeSceneManifest target)
+        {
+            var menu = Find<Button>(editor, "GraphScriptsButton").ContextMenu!;
+            menu.Items.OfType<MenuItem>().Single(m => m.Header is TextBlock label &&
+                label.Text == target.Name + " · " + Path.GetFileName(target.SceneFilePath))
+                .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        }
+        void Tab(GraphEditorWindow editor, Guid id) =>
+            editor.GetLogicalDescendants().OfType<Button>().Single(b => b.Name == "GraphSceneTab" && b.Tag is Guid tag && tag == id)
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        async Task SourceEquals(ForgeSceneManifest scene, byte[] bytes)
+        {
+            var source = await ProjectService.ReadSceneGraphSourceAsync(project, scene);
+            if (source is null || !source.Bytes.SequenceEqual(bytes)) throw new Exception("Graph close rewrote source: " + scene.Name);
+        }
+        var task = ShowSceneGraphAsync();
+        var a = await Current(first.SceneId);
+        Edit(a, firstNode, "first unsaved draft");
+        Find<Button>(a, "GraphZoomInButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Task.Delay(80);
+        var stateA = a.GraphCloseStateForSmoke();
+        if (!stateA.Draft.CanUndo || stateA.Selected != firstNode || stateA.Digest != assetA.Digest)
+            throw new Exception("Graph A initial authored state");
+        if (!a.NativeGraphCloseForSmoke()) throw new Exception("Native X allowed loss of dirty graph");
+        var prompt = await Prompt(a);
+        await Task.Delay(150); CaptureTestWindow(prompt, "graph-unsaved-close");
+        if (!a.NativeGraphCloseForSmoke() || a.OwnedWindows.Count(w => w.IsVisible) != 1)
+            throw new Exception("Repeated X stacked graph prompts");
+        await Keep(a, prompt);
+        if (a.GraphCloseStateForSmoke() != stateA) throw new Exception("Keep editing lost graph draft, selection or viewport");
+        await SourceEquals(first, assetA.Bytes);
+        Script(a, broken);
+        await Until(() => a.GraphCloseStatusForSmoke().Contains(EditorLocalization.Get("GraphSwitchFailed")),
+            "Unsupported graph target did not report failure");
+        if (!ReferenceEquals(a, VisibleGraph()) || a.GraphCloseStateForSmoke() != stateA ||
+            !File.ReadAllBytes(brokenPath).SequenceEqual(badBytes))
+            throw new Exception("Failed target graph open lost previous draft or rewrote source");
+        Script(a, second);
+        var b = await Current(second.SceneId);
+        Edit(b, secondNode, "second unsaved draft");
+        var stateB = b.GraphCloseStateForSmoke();
+        Tab(b, first.SceneId);
+        a = await Current(first.SceneId);
+        await Until(() => a.GraphCloseStateForSmoke().Zoom == stateA.Zoom, "Graph tab zoom not restored");
+        await Task.Delay(150);
+        var restoredA = a.GraphCloseStateForSmoke();
+        if (!ReferenceEquals(restoredA.Draft, stateA.Draft) || !ReferenceEquals(restoredA.Document, stateA.Document) ||
+            !ReferenceEquals(restoredA.Baseline, stateA.Baseline) ||
+            restoredA.Selected != stateA.Selected || restoredA.Digest != stateA.Digest || !restoredA.Draft.CanUndo ||
+            (restoredA.Offset - stateA.Offset).Length > 1 ||
+            SceneGraphDraft.ReadValue(restoredA.Draft.Find(firstNode)!, "text") != "first unsaved draft")
+            throw new Exception("Graph tab A lost draft, baseline, history, selection or digest");
+        Find<Button>(a, "GraphCloseButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        prompt = await Prompt(a); prompt.Close();
+        await Until(() => !a.GraphClosePromptPendingForSmoke(), "Close prompt X did not return to graph");
+        if (!a.IsVisible || !ReferenceEquals(a.GraphCloseStateForSmoke().Draft, stateA.Draft))
+            throw new Exception("Closing confirmation itself discarded graph");
+        await SourceEquals(first, assetA.Bytes);
+        await SourceEquals(second, assetB.Bytes);
+        Find<Button>(a, "GraphSaveButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        b = await Current(second.SceneId);
+        if (!ReferenceEquals(b.GraphCloseStateForSmoke().Draft, stateB.Draft) ||
+            !ReferenceEquals(b.GraphCloseStateForSmoke().Document, stateB.Document) ||
+            !ReferenceEquals(b.GraphCloseStateForSmoke().Baseline, stateB.Baseline) ||
+            b.GraphCloseStateForSmoke().Selected != stateB.Selected || b.GraphCloseStateForSmoke().Digest != stateB.Digest)
+            throw new Exception("Saving first graph lost second tab draft");
+        var savedA = await ProjectService.ReadSceneGraphSourceAsync(project, first);
+        if (savedA is null || savedA.Bytes.SequenceEqual(assetA.Bytes) ||
+            SceneGraphDraft.ReadValue(savedA.Document.Nodes.Single(n => n.Id == firstNode), "text") != "first unsaved draft")
+            throw new Exception("Graph A save did not publish the exact selected draft");
+        Console.WriteLine("Graph close guard: dirty X, failed target, tab restore and save passed");
+        EditorLocalization.Apply("en");
+        if (!b.NativeGraphCloseForSmoke()) throw new Exception("English dirty graph native close was not blocked");
+        prompt = await Prompt(b);
+        if (prompt.Title != "Unsaved graph" || Find<Button>(prompt, "GraphKeepEditing").Content?.ToString() != "Keep editing")
+            throw new Exception("English graph close labels");
+        Find<Button>(prompt, "GraphDiscardDraft").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Until(() => task.IsCompleted && !_confirming, "Graph discard did not finish session");
+        await task;
+        await SourceEquals(first, savedA.Bytes);
+        await SourceEquals(second, assetB.Bytes);
+        EditorLocalization.Apply("ru");
+        Console.WriteLine("Graph close guard: discard preserved exact source bytes");
+        // Test a clean close using the actual event args, without simulating platform teardown.
+        // The dirty cases above invoke the actual native handler and keep the backing surface.
+        var direct = new GraphEditorWindow(project, first, savedA);
+        var result = direct.ShowDialog<bool>(this);
+        Edit(direct, firstNode, "temporary");
+        Action(direct, "GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (direct.GraphCloseStateForSmoke().Draft.CanUndo || !direct.GraphCloseStateForSmoke().Draft.CanRedo ||
+            direct.GraphClosingEventForSmoke())
+            throw new Exception("Undo to exact baseline incorrectly prompted");
+        direct.Close(false);
+        if (await result.WaitAsync(TimeSpan.FromSeconds(10))) throw new Exception("Clean close reported save");
+        await SourceEquals(first, savedA.Bytes);
+        direct = new GraphEditorWindow(project, empty, null);
+        result = direct.ShowDialog<bool>(this);
+        if (direct.GraphClosingEventForSmoke()) throw new Exception("Untouched new graph prompted");
+        direct.Close(false);
+        await result.WaitAsync(TimeSpan.FromSeconds(10));
+        if (await ProjectService.ReadSceneGraphSourceAsync(project, empty) is not null)
+            throw new Exception("Untouched graph was written");
+        var trigger = SceneBox2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Trigger" }, new SceneBox2D(32, 32, IsTrigger: true));
+        direct = new GraphEditorWindow(project, empty with { Entities = [trigger] }, null, attachTrigger: trigger.Id);
+        result = direct.ShowDialog<bool>(this);
+        if (!direct.NativeGraphCloseForSmoke()) throw new Exception("Automatic recipe draft was treated as clean");
+        prompt = await Prompt(direct);
+        Find<Button>(prompt, "GraphDiscardDraft").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (await result.WaitAsync(TimeSpan.FromSeconds(10)) || await ProjectService.ReadSceneGraphSourceAsync(project, empty) is not null)
+            throw new Exception("Discarded recipe created a graph");
     }
 
     /// <summary>A watched node pauses only after its complete fixed tick, with a retained event snapshot.</summary>
@@ -13624,6 +14001,7 @@ public partial class MainWindow
         await TraceSmokeStageAsync(nameof(VerifyRuntimePosePickAsync), () => VerifyRuntimePosePickAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyRuntimePoseTrialAsync), () => VerifyRuntimePoseTrialAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyRuntimePoseDragAsync), () => VerifyRuntimePoseDragAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyGraphCloseGuardAsync), () => VerifyGraphCloseGuardAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyGraphEditorAsync), () => VerifyGraphEditorAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyGraphNodeNotesAsync), () => VerifyGraphNodeNotesAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyGraphFunctionsAsync), () => VerifyGraphFunctionsAsync(root));
@@ -13719,6 +14097,8 @@ public partial class MainWindow
         await TraceSmokeStageAsync(nameof(VerifyDialogueCopyTemplateAsync), () => VerifyDialogueCopyTemplateAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyDialogueAuthoringAsync), () => VerifyDialogueAuthoringAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyExistingDialogueTextAsync), () => VerifyExistingDialogueTextAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyDialogueProximityAsync), () => VerifyDialogueProximityAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyDialogueInteractionAsync), () => VerifyDialogueInteractionAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyAnimationTransitionBoardAsync), () => VerifyAnimationTransitionBoardAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyAnimationStateReadAsync), () => VerifyAnimationStateReadAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyAnimationInspectionAsync), () => VerifyAnimationInspectionAsync(root));
@@ -19433,6 +19813,29 @@ public partial class MainWindow
 
 internal sealed partial class GraphEditorWindow
 {
+    /// <summary>Exact graph editor state used by the close/transition regression.</summary>
+    internal (Guid Scene, SceneGraphDraft Draft, GraphDocument Document, GraphDocument Baseline, Guid? Selected, double Zoom, Vector Offset, string? Digest)
+        GraphCloseStateForSmoke() => (_scene.SceneId, _draft, _draft.Document, _baseline, _selected, _zoom, _scroll.Offset, _digest);
+    internal bool GraphClosePromptPendingForSmoke() => _closePromptPending;
+    internal string GraphCloseStatusForSmoke() => _status.Text ?? "";
+    internal void FocusGraphNodeForSmoke(Guid id) => FocusNode(id);
+    /// <summary>Invoke the real Avalonia native-window closing handler without destroying a headless backing surface.</summary>
+    internal bool NativeGraphCloseForSmoke() => (bool)typeof(Window).GetMethod("HandleClosing",
+        System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+        .Invoke(this, new object[] { WindowCloseReason.WindowClosing })!;
+    /// <summary>Exercise the exact native event args without invoking framework destruction of a clean Headless window.</summary>
+    internal bool GraphClosingEventForSmoke()
+    {
+        var ctor = typeof(WindowClosingEventArgs).GetConstructors(System.Reflection.BindingFlags.Instance |
+            System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic).Single(c =>
+            c.GetParameters().Length == 2 && c.GetParameters().Any(p => p.ParameterType == typeof(WindowCloseReason)));
+        var args = (WindowClosingEventArgs)ctor.Invoke(ctor.GetParameters().Select(p =>
+            p.ParameterType == typeof(WindowCloseReason) ? (object)WindowCloseReason.WindowClosing : false).ToArray());
+        if (args.IsProgrammatic) throw new Exception("Graph close fixture constructed programmatic args");
+        OnGraphClosing(this, args);
+        return args.Cancel;
+    }
+
     /// <summary>Small ordinary CI guard: moved cards update endpoints without detaching/reordering existing arrows or editing the draft.</summary>
     internal void VerifyRetainedEdgesForSmoke()
     {
@@ -19453,6 +19856,20 @@ internal sealed partial class GraphEditorWindow
         if (!_lines.SequenceEqual(lines) ||
             !lines.Select(line => (line.StartPoint, line.EndPoint)).SequenceEqual(endpoints))
             throw new Exception("Restored graph card did not restore retained endpoints");
+        int index = Array.FindIndex(document.Nodes, node => node.Id == edge.FromNodeId);
+        var original = document.Nodes[index];
+        try
+        {
+            document.Nodes[index] = original with { Id = Guid.NewGuid() };
+            DrawEdges();
+            if (_lines.Count != document.Connections.Count(connection => connection.FromNodeId != original.Id && connection.ToNodeId != original.Id))
+                throw new Exception("Stale card retained a missing endpoint");
+        }
+        finally { document.Nodes[index] = original; }
+        DrawEdges();
+        if (!_lines.Select(line => (line.StartPoint, line.EndPoint)).SequenceEqual(endpoints) ||
+            !ReferenceEquals(_draft.Document, document))
+            throw new Exception("Restored graph node did not restore the original arrows");
     }
 
     /// <summary>Actual graph canvas edge redraw on repeated card movement/resize, with topology and pixels checked.</summary>
@@ -19575,6 +19992,54 @@ internal sealed partial class GraphEditorWindow
                     dialog._draft.Undo(false); dialog.DrawEdges(); Edges();
                     if (!ReferenceEquals(dialog._draft.Document, initial)) throw new Exception("Same-count topology undo did not restore source.");
                     Selection(); Pixels();
+                    var nodes = initial.Nodes;
+                    int nodeIndex = Array.FindIndex(nodes, node => node.Id == branch);
+                    var savedNode = nodes[nodeIndex];
+                    try
+                    {
+                        nodes[nodeIndex] = savedNode with { Id = Guid.NewGuid() };
+                        dialog.DrawEdges();
+                        if (dialog._lines.Count != initial.Connections.Count(edge => edge.FromNodeId != branch && edge.ToNodeId != branch))
+                            throw new Exception("Stale card retained an arrow to a missing node.");
+                    }
+                    finally { nodes[nodeIndex] = savedNode; }
+                    dialog.DrawEdges(); Edges();
+                    if (!ReferenceEquals(dialog._draft.Document, initial)) throw new Exception("Node restoration changed graph source.");
+                    // Measure the exact endpoint membership work separately, outside the redraw timing.
+                    bool Linear(Guid id)
+                    {
+                        foreach (var node in nodes) if (node.Id == id) return true;
+                        return false;
+                    }
+                    (double Ms, long Alloc) Lookup(int mode)
+                    {
+                        long bytes = GC.GetAllocatedBytesForCurrentThread(), t = System.Diagnostics.Stopwatch.GetTimestamp();
+                        int found = 0;
+                        for (int i = 0; i < repeats; i++)
+                        {
+                            HashSet<Guid>? ids = null;
+                            if (mode == 2)
+                            {
+                                ids = new HashSet<Guid>(nodes.Length);
+                                foreach (var node in nodes) ids.Add(node.Id);
+                            }
+                            foreach (var edge in initial.Connections)
+                            {
+                                bool a = mode == 0 ? dialog._draft.Find(edge.FromNodeId) is not null : mode == 1 ? Linear(edge.FromNodeId) : ids!.Contains(edge.FromNodeId);
+                                bool b = mode == 0 ? dialog._draft.Find(edge.ToNodeId) is not null : mode == 1 ? Linear(edge.ToNodeId) : ids!.Contains(edge.ToNodeId);
+                                if (a && b) found++;
+                            }
+                        }
+                        if (found != repeats * initial.Connections.Length) throw new Exception("Endpoint membership differs.");
+                        return ((System.Diagnostics.Stopwatch.GetTimestamp() - t) * 1000.0 / System.Diagnostics.Stopwatch.Frequency / repeats,
+                            (GC.GetAllocatedBytesForCurrentThread() - bytes) / repeats);
+                    }
+                    for (int mode = 0; mode < 3; mode++)
+                    {
+                        _ = Lookup(mode); _ = Lookup(mode);
+                        var sample = Lookup(mode);
+                        Console.WriteLine(FormattableString.Invariant($"{count} membership {mode}: {sample.Ms:F3} ms / {sample.Alloc} B"));
+                    }
                     Console.WriteLine(FormattableString.Invariant($"{count} nodes/{initial.Connections.Length} edges, viewport {dialog.Bounds.Width:F0}x{dialog.Bounds.Height:F0}, checksum {checksum:X16}; drag redraw {result.Select(v => v.Ms).Order().ElementAt(trials/2):F3} ms / {result.Select(v => v.Alloc).Order().ElementAt(trials/2)} B"));
                 }
                 finally { dialog.Close(); }

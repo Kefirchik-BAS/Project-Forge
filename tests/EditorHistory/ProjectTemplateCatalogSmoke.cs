@@ -50,6 +50,48 @@ public partial class MainWindow
             ProjectNameInput.Text = "Каталог-шаблон-тест";
             await Until(() => !WelcomeStatusArea.IsVisible && WelcomeStatusText.Text == "", "Editing the project name left a stale notice.");
 
+            // Nonempty but nonportable names must be rejected before the platform folder picker.
+            // Rapid input + Create and delayed TextChanged must retain the exact visible error.
+            var create = this.GetVisualDescendants().OfType<Button>().Single(button =>
+                button.Content as string == EditorLocalization.Get("ButtonCreate"));
+            foreach (string invalid in new[] { "CON", "Миссия.", "путь/игра", "COM¹.txt" })
+            {
+                ProjectNameInput.Text = invalid;
+                Click(create);
+                if (!WelcomeStatusArea.IsVisible || WelcomeStatusText.Text != EditorLocalization.Get("LauncherProjectInvalidName") ||
+                    !WelcomePanel.IsVisible || _currentProject is not null)
+                    throw new Exception("Invalid nonempty project name did not fail before the folder picker: " + invalid);
+                await Task.Delay(150);
+                if (!WelcomeStatusArea.IsVisible || WelcomeStatusText.Text != EditorLocalization.Get("LauncherProjectInvalidName"))
+                    throw new Exception("Delayed project-name notification cleared its own validation notice.");
+            }
+            await Until(() => WelcomeStatusArea.Bounds.Height > 0 && WelcomeStatusArea.TranslatePoint(default, this) is { } point &&
+                point.Y >= 0 && point.Y + WelcomeStatusArea.Bounds.Height <= Bounds.Height + .5,
+                "Invalid nonempty project-name notice was not visible.");
+            CaptureTestWindow(this, "launcher-portable-name-error");
+            ProjectNameInput.Text = "Моя миссия 2D";
+            await Until(() => !WelcomeStatusArea.IsVisible, "Correcting invalid project name left a stale notice.");
+            ProjectService.ValidateNewProjectName(ProjectNameInput.Text!);
+
+            // The identical portable guard is applied by both direct authoring APIs, even on Linux.
+            // The template path is intentionally empty: validation must occur before reading it.
+            var nameRoot = Directory.CreateTempSubdirectory("ForgeLauncherPortableNames-");
+            try
+            {
+                foreach (string invalid in new[] { "CON", "nul.txt", "LPT9", "COM¹.txt", "CON .txt", "Mission.",
+                    "Mission ", "A\nB", "a/b", new string('x', 81) })
+                {
+                    bool emptyRejected = false, templateRejected = false;
+                    try { await _projectService.CreateAsync(nameRoot.FullName, invalid); }
+                    catch (ArgumentException) { emptyRejected = true; }
+                    try { await _projectService.CreateFromTemplateAsync(nameRoot.FullName, invalid, nameRoot.FullName); }
+                    catch (ArgumentException) { templateRejected = true; }
+                    if (!emptyRejected || !templateRejected || nameRoot.EnumerateFileSystemInfos().Any())
+                        throw new Exception("Project creation paths disagree or wrote an invalid directory: " + invalid);
+                }
+            }
+            finally { nameRoot.Delete(true); }
+
             if (LauncherProjectErrorKey(new System.Text.Json.JsonException()) != "LauncherProjectBadJson" ||
                 LauncherProjectErrorKey(new InvalidDataException()) != "LauncherProjectInvalidData" ||
                 LauncherProjectErrorKey(new FileNotFoundException()) != "LauncherProjectMissingFile" ||
@@ -100,6 +142,15 @@ public partial class MainWindow
             OnNewProjectClick(this, new RoutedEventArgs());
             await Until(() => WelcomeStatusArea.IsVisible &&
                 WelcomeStatusText.Text == "Enter a project name first.", "Launcher error did not localize to English.");
+            ProjectNameInput.Text = "AUX.txt";
+            create = this.GetVisualDescendants().OfType<Button>().Single(button =>
+                button.Content as string == EditorLocalization.Get("ButtonCreate"));
+            Click(create);
+            await Task.Delay(150);
+            if (!WelcomeStatusArea.IsVisible || WelcomeStatusText.Text != EditorLocalization.Get("LauncherProjectInvalidName") ||
+                !WelcomeStatusText.Text!.Contains("reserved Windows names", StringComparison.Ordinal))
+                throw new Exception("Nonempty project name error was not localized to English.");
+            CaptureTestWindow(this, "launcher-portable-name-error-en");
             EditorLocalization.Apply("ru");
             ProjectNameInput.Text = "Каталог-шаблон-тест";
             await Until(() => !WelcomeStatusArea.IsVisible, "English notice persisted after new input.");

@@ -62,7 +62,7 @@ internal sealed partial class ProjectCodeWindow : Window
 
     /// <summary>Open only top-level C# files under the project's Scripts directory.</summary>
     internal ProjectCodeWindow(ForgeProjectManifest project, string? selectedFile = null, string? expectedText = null,
-        bool bindingNavigation = false, string? listNotice = null)
+        bool bindingNavigation = false, string? listNotice = null, CSharpExportDiagnosticTarget? exportLocation = null)
     {
         _projectPath = Path.GetFullPath(project.ProjectFilePath);
         _directory = Path.Combine(Path.GetDirectoryName(_projectPath)!, "Scripts");
@@ -133,7 +133,12 @@ internal sealed partial class ProjectCodeWindow : Window
         };
         Closed += (_, _) => _sourceCheckCancellation?.Cancel();
         RefreshFiles();
-        if (listNotice is not null)
+        if (exportLocation is not null)
+        {
+            _files.SelectedIndex = -1;
+            OpenExportLocation(project, exportLocation);
+        }
+        else if (listNotice is not null)
         {
             // The caller has intentionally not selected a source file. Do not select or open one.
             _files.SelectedIndex = -1;
@@ -154,6 +159,54 @@ internal sealed partial class ProjectCodeWindow : Window
         {
             _files.SelectedItem = selectedFile;
             OpenSelected();
+        }
+    }
+
+    /// <summary>Navigate only to an explicitly chosen compiler position in the exact saved snapshot.
+    /// This is a new, empty code window; on any mismatch leave every file unselected and unmodified.</summary>
+    private void OpenExportLocation(ForgeProjectManifest project, CSharpExportDiagnosticTarget location)
+    {
+        bool opened = false;
+        try
+        {
+            CSharpSourceSnapshot[] sources = ProjectService.ReadSavedCSharpSources(project);
+            if (!CSharpSourceCheck.ValidSources(sources) || ProjectService.CSharpSourceDigest(sources) != location.SourceDigest ||
+                CSharpDiagnosticNavigation.HasLineMapping(sources.Select(source => source.Text)) ||
+                !FileName().IsMatch(location.FileName) || !_files.Items.OfType<string>().Contains(location.FileName, StringComparer.Ordinal))
+                return;
+            var target = sources.SingleOrDefault(source => source.Name == location.FileName);
+            if (target is null || !CSharpDiagnosticNavigation.TryGetOffset(target.Text, location.Line, location.Column, out int offset) ||
+                offset != location.Offset) return;
+            _files.SelectedItem = location.FileName;
+            if (!OpenSelected(target.Text) || !string.Equals(_source.Text, target.Text, StringComparison.Ordinal)) return;
+            // Revalidate the entire saved snapshot after the exact file open, not only the target file.
+            // Another source could have been added or changed since the first read.
+            if (ProjectService.CSharpSourceDigest(ProjectService.ReadSavedCSharpSources(project)) != location.SourceDigest) return;
+            _source.SelectionStart = _source.SelectionEnd = offset;
+            _source.CaretIndex = offset;
+            _status.Text = EditorLocalization.Format("CodeDiagnosticAt", location.FileName, location.Line, location.Column);
+            opened = true;
+            Opened += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                if (IsVisible && _path is not null && Path.GetFileName(_path) == location.FileName &&
+                    _source.Text == target.Text && _source.CaretIndex == offset) _source.Focus();
+            }, Avalonia.Threading.DispatcherPriority.Loaded);
+        }
+        catch (Exception error) when (CSharpExportDiagnostics.InputError(error) || error is DecoderFallbackException)
+        { }
+        finally
+        {
+            if (!opened)
+            {
+                // Any buffer acquired before an intervening stale check is private and untouched.
+                _loading = true; _path = _original = null; _files.SelectedIndex = -1;
+                _source.IsUndoEnabled = false; _source.Text = ""; _source.IsUndoEnabled = true;
+                // Deferred TextChanged must see an empty unchanged buffer, not mark the list dirty.
+                _original = _source.Text;
+                _source.CaretIndex = _source.SelectionStart = _source.SelectionEnd = 0;
+                RefreshOutline(); UpdateCaption(); _loading = false;
+                _status.Text = EditorLocalization.Get("BoundExportLocationStale");
+            }
         }
     }
 

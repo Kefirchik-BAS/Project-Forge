@@ -8,9 +8,7 @@ public sealed partial class ProjectService
         if (dialogueCopy is not null && (!dialogueLab || !dialogueCopy.IsValid))
             throw new ArgumentException(EditorLocalization.Get("DialogueCopyInvalid"), nameof(dialogueCopy));
         if ((cameraExample ? 1 : 0) + (decorExample ? 1 : 0) + (contactExample ? 1 : 0) + (rayExample ? 1 : 0) + (areaExample ? 1 : 0) + (jointExample ? 1 : 0) + (motionExample ? 1 : 0) + (graphDecorExample ? 1 : 0) + (tileMapExample ? 1 : 0) + (particleExample ? 1 : 0) + (gardenExample ? 1 : 0) + (nightGardenExample ? 1 : 0) + (animationLab ? 1 : 0) + (routeLab ? 1 : 0) + (dialogueLab ? 1 : 0) + (interactionLab ? 1 : 0) + (sessionLab ? 1 : 0) + (questLab ? 1 : 0) + (userCSharpLab ? 1 : 0) + (vaultEscape ? 1 : 0) > 1) throw new ArgumentException("Choose only one example.");
-        ValidateProjectName(projectName);
-        if (projectName.EndsWith(".", StringComparison.Ordinal) || IsReservedWindowsName(projectName))
-            throw new ArgumentException("Choose a non-reserved project name.", nameof(projectName));
+        ValidateNewProjectName(projectName);
         var parent = Path.GetFullPath(parentDirectory);
         var root = Path.GetFullPath(templateRoot);
         if (!Directory.Exists(parent)) throw new DirectoryNotFoundException(parent);

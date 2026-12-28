@@ -8,7 +8,7 @@ namespace ProjectForge.Editor;
 
 /// <summary>One explicit user decision; no report, startup choice or inspection writes project data.</summary>
 internal sealed record GameExportReadinessDecision(Guid? Entry, bool InspectProject = false, CSharpExportPlan? CSharpPlan = null,
-    bool OpenCSharpEditor = false);
+    bool OpenCSharpEditor = false, CSharpExportDiagnosticTarget? CodeLocation = null);
 
 /// <summary>Read-only, cancellable export preflight and independent startup scene choice before selecting an output folder.</summary>
 internal sealed class GameExportReadinessWindow : Window
@@ -21,12 +21,17 @@ internal sealed class GameExportReadinessWindow : Window
     private readonly Button _continue = new() { Name = "ExportReadinessContinue", IsEnabled = false, IsDefault = true, MinWidth = 140 };
     private readonly CheckBox _csharpTrust = new() { Name = "ExportCSharpTrust", IsVisible = false };
     private readonly Button _code = new() { Name = "ExportReadinessCode", IsVisible = false, IsEnabled = false };
+    private readonly ComboBox _codeLocations = new() { Name = "ExportReadinessLocations", MaxDropDownHeight = 250,
+        HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly Button _codeJump = new() { Name = "ExportReadinessGoCode", IsEnabled = false };
+    private readonly Grid _codeLocationPanel = new() { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 6, IsVisible = false };
     private readonly Button _inspect = new() { Name = "ExportReadinessInspect", IsEnabled = false };
     private readonly CancellationTokenSource _cancellation = new();
     private GameExportReadiness? _snapshot;
     private bool _closed, _finished;
     private static string T(string key) => EditorLocalization.Get(key);
     private sealed record Choice(Guid Id, string Label) { public override string ToString() => Label; }
+    private sealed record LocationChoice(CSharpExportDiagnosticTarget Target, string Label) { public override string ToString() => Label; }
 
     internal GameExportReadinessWindow(Func<CancellationToken, Task<GameExportReadiness>> scan, bool unsavedActive)
     {
@@ -38,6 +43,12 @@ internal sealed class GameExportReadinessWindow : Window
         _continue.Content = T("ExportContinue");
         _inspect.Content = T("ExportReadinessInspect");
         _code.Content = T("BoundExportOpenCode");
+        _codeLocations.PlaceholderText = T("BoundExportLocationChoose");
+        Avalonia.Automation.AutomationProperties.SetName(_codeLocations, T("BoundExportLocationChoose"));
+        _codeJump.Content = T("BoundExportGoCode");
+        ToolTip.SetTip(_codeJump, T("BoundExportGoCodeHelp"));
+        _codeLocationPanel.Children.Add(_codeLocations);
+        Grid.SetColumn(_codeJump, 1); _codeLocationPanel.Children.Add(_codeJump);
         var cancel = new Button { Name = "ExportReadinessCancel", Content = T("Cancel"), IsCancel = true, MinWidth = 88 };
         var intro = new TextBlock { Text = T("ExportReadinessHelp"), TextWrapping = TextWrapping.Wrap, Opacity = .9 };
         var snapshotNote = new TextBlock
@@ -49,7 +60,7 @@ internal sealed class GameExportReadinessWindow : Window
         var buttons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Children = { _code, _inspect, cancel, _continue } };
         foreach (var button in buttons.Children.OfType<Button>()) button.Margin = new Thickness(4, 0, 0, 4);
         _csharpTrust.Content = new TextBlock { Text = T("BoundExportTrust"), TextWrapping = TextWrapping.Wrap };
-        var footer = new StackPanel { Spacing = 8, Children = { _csharpTrust, _startLabel, _start, buttons } };
+        var footer = new StackPanel { Spacing = 8, Children = { _csharpTrust, _startLabel, _start, _codeLocationPanel, buttons } };
         var body = new Grid { RowDefinitions = new("Auto,*,Auto"), RowSpacing = 12, Margin = new Thickness(14) };
         body.Children.Add(header); Grid.SetRow(_report, 1); body.Children.Add(_report);
         Grid.SetRow(footer, 2); body.Children.Add(footer); Content = body;
@@ -65,6 +76,13 @@ internal sealed class GameExportReadinessWindow : Window
         _inspect.Click += (_, _) =>
         {
             if (_snapshot is { HasInspectionIssues: true }) Close(new GameExportReadinessDecision(null, true));
+        };
+        _codeLocations.SelectionChanged += (_, _) => UpdateCodeJump();
+        _codeJump.Click += (_, _) =>
+        {
+            // A typed row from this precise report is required; report text never becomes a path or a caret.
+            if (SelectedCodeLocation() is { } location)
+                Close(new GameExportReadinessDecision(null, OpenCSharpEditor: true, CodeLocation: location));
         };
         _code.Click += (_, _) =>
         {
@@ -150,6 +168,12 @@ internal sealed class GameExportReadinessWindow : Window
         _inspect.IsEnabled = result.HasInspectionIssues;
         _inspect.IsVisible = !result.CanOpenCSharpEditor || result.HasInspectionIssues;
         _code.IsVisible = _code.IsEnabled = !result.CanExport && result.CanOpenCSharpEditor;
+        var locations = result.Issues.Where(issue => issue.CodeTarget is not null).Select(issue =>
+            new LocationChoice(issue.CodeTarget!, Safe(issue.Code) + " · " + Safe(issue.Location))).ToArray();
+        _codeLocations.ItemsSource = locations;
+        _codeLocations.SelectedIndex = -1; // The author explicitly selects a physical position.
+        _codeLocationPanel.IsVisible = _code.IsVisible && locations.Length > 0;
+        UpdateCodeJump();
         if (result.CanExport)
         {
             var choices = result.Scenes.OrderByDescending(scene => scene.Default)
@@ -164,6 +188,15 @@ internal sealed class GameExportReadinessWindow : Window
         }
         UpdateContinue();
     }
+
+    /// <summary>Only a selected typed location from the current blocked report can authorize navigation.</summary>
+    private CSharpExportDiagnosticTarget? SelectedCodeLocation() =>
+        _snapshot is { CanExport: false, CanOpenCSharpEditor: true } report &&
+        _codeLocations.SelectedItem is LocationChoice choice &&
+        report.Issues.Any(issue => ReferenceEquals(issue.CodeTarget, choice.Target)) ? choice.Target : null;
+
+    /// <summary>Keep the explicit action disabled until a verified row is selected.</summary>
+    private void UpdateCodeJump() => _codeJump.IsEnabled = SelectedCodeLocation() is not null;
 
     /// <summary>Disable approval unless a complete check passed and an exact scene identity remains selected.</summary>
     private void UpdateContinue() => _continue.IsEnabled = _snapshot is { CanExport: true } && _start.SelectedItem is Choice choice &&

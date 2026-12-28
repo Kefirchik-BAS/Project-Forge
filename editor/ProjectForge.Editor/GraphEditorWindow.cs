@@ -22,6 +22,7 @@ internal sealed partial class GraphEditorWindow : Window
         return Math.Max(_workspace.Style(type, id).Height, 100 + 24 * rows);
     }
     private readonly SceneGraphDraft _draft;
+    private readonly GraphDocument _baseline;
     private Action? _refreshFunctionPalette;
     private GraphWorkspacePreferences _workspace = GraphWorkspacePreferences.Load();
     private readonly ForgeProjectManifest _project;
@@ -123,6 +124,8 @@ internal sealed partial class GraphEditorWindow : Window
         var positionTargets3D=ProjectService.GraphPositionTargets3D(scene);
         var restored = session?.Find(scene.SceneId);
         _draft = restored?.Draft ?? (source is null ? SceneGraphDraft.Create(scene.Name, triggers, targetIds, entities, hudButtons, hudElements, animations, animationClips, dynamicBodies, solidBodies, angularBodies, transformTargets, sceneLights, sceneEmitters, sceneObjects3D, dynamicBodies3D, physicalBodies3D, positionTargets3D, animationMarkers, hudTexts, behaviourKinds) : new(source.Document, triggers, targetIds, entities, hudButtons, hudElements, animations, animationClips, dynamicBodies, solidBodies, angularBodies, transformTargets, sceneLights, sceneEmitters, sceneObjects3D, dynamicBodies3D, physicalBodies3D, positionTargets3D, animationMarkers, hudTexts, behaviourKinds));
+        // An unopened graph starts clean; recipe insertion below is an authored draft change.
+        _baseline = restored?.Baseline ?? _draft.Document;
         Title = T("GraphEditor") + " · " + scene.Name;
         Width = 1120; Height = 750; MinWidth = 780; MinHeight = 520;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -234,6 +237,7 @@ internal sealed partial class GraphEditorWindow : Window
         var showTools = MakeButton("GraphMoreTools", () => { advanced.IsVisible = !advanced.IsVisible; });
         toolbar.Children.Add(showTools);
         var scripts = MakeButton("GraphScripts", () => { });
+        scripts.Name = "GraphScriptsButton";
         var scriptMenu = new ContextMenu();
         var code = new MenuItem { Header = T("CodeTitle") };
         code.Click += async (_, _) =>
@@ -281,7 +285,7 @@ internal sealed partial class GraphEditorWindow : Window
                 System.IO.Path.GetFileName(target.SceneFilePath) } };
             item.Click += async (_, _) =>
             {
-                if (_saving || !scripts.IsEnabled) return;
+                if (_saving || _closePromptPending || !scripts.IsEnabled) return;
                 scripts.IsEnabled = false;
                 try
                 {
@@ -289,11 +293,11 @@ internal sealed partial class GraphEditorWindow : Window
                     {
                         var saved = session.Find(target.SceneId);
                         var file = saved is null ? await ProjectService.ReadSceneGraphSourceAsync(_project, target) : saved.Source;
-                        if (IsVisible) SwitchTab(session, target, file);
+                        if (IsVisible && !_closePromptPending) SwitchTab(session, target, file);
                         return;
                     }
                     var other = await ProjectService.ReadSceneGraphSourceAsync(_project, target);
-                    if (!IsVisible) return;
+                    if (!IsVisible || _closePromptPending) return;
                     var child = new GraphEditorWindow(_project, target, other, _targets.Append(_scene).ToArray(),
                         allowSceneSwitch: false);
                     if (await child.ShowDialog<bool>(this)) _status.Text = T("GraphSaved") + " · " + target.Name;
@@ -435,14 +439,15 @@ internal sealed partial class GraphEditorWindow : Window
         var footer = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 10 };
         footer.Children.Add(_status);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, VerticalAlignment = VerticalAlignment.Center };
-        _save = new Button { Content = T("SaveNow") };
+        _save = new Button { Name = "GraphSaveButton", Content = T("SaveNow") };
         _save.Click += async (_, _) => await SaveAsync();
         buttons.Children.Add(_save);
-        var cancel = new Button { Content = T("Cancel"), IsCancel = true };
-        cancel.Click += (_, _) => { if (!_saving) Close(false); };
+        var cancel = new Button { Name = "GraphCloseButton", Content = T("GraphClose"), IsCancel = true };
+        ToolTip.SetTip(cancel, T("GraphCloseHelp"));
+        cancel.Click += (_, _) => RequestGraphClose();
         buttons.Children.Add(cancel); Grid.SetColumn(buttons, 1); footer.Children.Add(buttons);
         Grid.SetRow(footer, 2); root.Children.Add(footer);
-        Closing += (_, e) => { if (_saving) e.Cancel = true; };
+        Closing += OnGraphClosing;
         KeyDown += (_, e) =>
         {
             if (e.Source is TextBox || !e.KeyModifiers.HasFlag(KeyModifiers.Control)) return;
@@ -604,6 +609,7 @@ internal sealed partial class GraphEditorWindow : Window
                 new Point((Canvas.GetLeft(card) + card.Width / 2)*_zoom, (Canvas.GetTop(card) + card.Height / 2)*_zoom))))
             GoToStart();
         _undo.IsEnabled = _draft.CanUndo; _redo.IsEnabled = _draft.CanRedo;
+        RefreshGraphDirtyLabel();
         _status.Text = _armed is { } output
             ? EditorLocalization.Format("GraphArmed", PortLabel(output.Port)) : T("GraphHelp");
         RefreshSelection();
@@ -638,20 +644,35 @@ internal sealed partial class GraphEditorWindow : Window
         finally { _refreshingOutline = false; }
     }
 
-    /// <summary>Refresh the searchable node list.</summary>
+    /// <summary>Find nodes by every search word, including named function scope and parameters.
+    /// A complete node UUID always targets that node, not a coincidental mention in a comment.</summary>
     private void RefreshNodeFinder()
     {
         string query = _findText.Text?.Trim() ?? "";
         var selected = (_findResults.SelectedItem as Choice)?.Id;
-        var choices = _draft.Document.Nodes.Select(node =>
+        string[] words = query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        // Keep private declarations in structural scope; calls also expose their target.
+        var functions = _draft.LocalFunctions().ToDictionary(f => f.Id, f =>
+            string.Join(" ", new[] { f.Name, f.Description ?? "", f.Id.ToString("D"), f.Id.ToString("N") }
+                .Concat(f.Inputs.Select(p => p.Name)).Concat(f.Outputs.Select(p => p.Name))));
+        // Preserve document order and resolve complete node UUIDs unambiguously.
+        var exactNode = Guid.TryParse(query, out Guid exact) ? _draft.Find(exact) : null;
+        var candidates = exactNode is not null ? new[] { exactNode } : _draft.Document.Nodes;
+        var choices = candidates.Select(node =>
         {
-            string label = NodeLabel(node.NodeTypeId), summary = Summary(node), note = _draft.NodeNote(node.Id)??"";
+            string label = NodeLabel(node.NodeTypeId), summary = Summary(node), note = _draft.NodeNote(node.Id) ?? "";
             string id = node.Id.ToString("D");
+            var owner = _draft.FunctionScope(node.Id);
+            var target = node.NodeTypeId == GraphNodeTypes.CallFunction &&
+                SceneGraphDraft.ReadId(node, "function_id") is Guid targetId ? functions.GetValueOrDefault(targetId) : null;
             string detail = summary.Replace('\r', ' ').Replace('\n', ' ');
             if (detail.Length > 90) detail = detail[..90] + "…";
-            return (Id: node.Id, Search: label + " " + summary + " " + note + " " + node.NodeTypeId + " " + id,
-                Label: label + " · " + detail + (note.Length==0?"":" · ✎ "+GraphNodeNotes.Preview(note,40)) + " [" + id[..8] + "]");
-        }).Where(node => node.Search.Contains(query, StringComparison.OrdinalIgnoreCase))
+            string scope = owner is not null ? " · " + owner.Name : "";
+            string search = words.Length == 0 ? "" : string.Join(" ", label, summary, note, node.NodeTypeId,
+                id, node.Id.ToString("N"), owner is null ? null : functions.GetValueOrDefault(owner.Id), target);
+            return (Id: node.Id, Search: search,
+                Label: label + " · " + detail + scope + (note.Length == 0 ? "" : " · ✎ " + GraphNodeNotes.Preview(note, 40)) + " [" + id[..8] + "]");
+        }).Where(node => exactNode is not null || words.All(word => node.Search.Contains(word, StringComparison.OrdinalIgnoreCase)))
           .Select(node => new Choice(node.Id, node.Label)).ToArray();
         _findResults.ItemsSource = choices;
         _findResults.SelectedIndex = choices.Length == 0 ? -1 : Math.Max(0, Array.FindIndex(choices, item => item.Id == selected));
@@ -1132,11 +1153,11 @@ internal sealed partial class GraphEditorWindow : Window
 
 
     /// <summary>Resolve the current canvas endpoints using the same port layout for both new and retained edge visuals.</summary>
-    private bool TryGetEdgePoints(GraphConnection edge, out Point a, out Point b)
+    private bool TryGetEdgePoints(GraphConnection edge, GraphDocument document, HashSet<Guid>? nodeIds, out Point a, out Point b)
     {
         a = b = default;
         if (!_cards.TryGetValue(edge.FromNodeId, out var from) || !_cards.TryGetValue(edge.ToNodeId, out var to) ||
-            _draft.Find(edge.FromNodeId) is null || _draft.Find(edge.ToNodeId) is null) return false;
+            !HasEdgeNode(edge.FromNodeId, document, nodeIds) || !HasEdgeNode(edge.ToNodeId, document, nodeIds)) return false;
         var sa = PortAnchor(edge.FromNodeId, edge.FromPortId, from);
         var ta = PortAnchor(edge.ToNodeId, edge.ToPortId, to);
         a = new Point(Canvas.GetLeft(from) + sa.X, Canvas.GetTop(from) + sa.Y);
@@ -1144,14 +1165,24 @@ internal sealed partial class GraphEditorWindow : Window
         return true;
     }
 
+    /// <summary>Check membership in this redraw's graph revision without creating a predicate per endpoint.</summary>
+    private bool HasEdgeNode(Guid id, GraphDocument document, HashSet<Guid>? nodeIds)
+    {
+        if (!ReferenceEquals(document, _draft.Document)) return _draft.Find(id) is not null;
+        if (nodeIds is not null) return nodeIds.Contains(id);
+        foreach (var node in document.Nodes)
+            if (node.Id == id) return true;
+        return false;
+    }
+
     /// <summary>Retain lines during position/size preview only while exact connections and their reverse insertion order still match.</summary>
-    private bool TryUpdateEdgeGeometry()
+    private bool TryUpdateEdgeGeometry(GraphDocument document, HashSet<Guid>? nodeIds)
     {
         if (_lines.Count == 0 || _canvas.Children.Count < _lines.Count) return false;
         int index = 0;
         foreach (var edge in _draft.Document.Connections)
         {
-            if (!TryGetEdgePoints(edge, out var a, out var b)) continue;
+            if (!TryGetEdgePoints(edge, document, nodeIds, out var a, out var b)) continue;
             if (index >= _lines.Count) return false;
             var line = _lines[index];
             if (!ReferenceEquals(line.Tag, edge) || !ReferenceEquals(line.Parent, _canvas) ||
@@ -1167,12 +1198,21 @@ internal sealed partial class GraphEditorWindow : Window
     /// <summary>Redraws flow arrows behind cards and uses different colors for branch outputs.</summary>
     private void DrawEdges()
     {
-        if (TryUpdateEdgeGeometry()) return;
+        var document = _draft.Document;
+        // A redraw-local lookup only: small graphs avoid a collection; larger graphs avoid
+        // repeated scans of the same node array. Nothing survives this DrawEdges call.
+        HashSet<Guid>? nodeIds = null;
+        if (document.Connections.Length >= 32)
+        {
+            nodeIds = new HashSet<Guid>(document.Nodes.Length);
+            foreach (var node in document.Nodes) nodeIds.Add(node.Id);
+        }
+        if (TryUpdateEdgeGeometry(document, nodeIds)) return;
         foreach (var line in _lines) _canvas.Children.Remove(line);
         _lines.Clear();
         foreach (var edge in _draft.Document.Connections)
         {
-            if (!TryGetEdgePoints(edge, out var a, out var b)) continue;
+            if (!TryGetEdgePoints(edge, document, nodeIds, out var a, out var b)) continue;
             var line = new Line { StartPoint = a, EndPoint = b, StrokeThickness = 2.5,
                 Stroke = edge.FromPortId == "false" ? Brushes.Salmon : Brushes.MediumAquamarine, IsHitTestVisible = false,
                 Tag = edge };
@@ -1223,7 +1263,7 @@ internal sealed partial class GraphEditorWindow : Window
         if (node.NodeTypeId == GraphNodeTypes.Message)
         {
             _inspector.Children.Add(Label(T("GraphMessage")));
-            text = new TextBox { Text = SceneGraphDraft.ReadValue(node, "text"), MaxLength = 300,
+            text = new TextBox { Name = "GraphMessageText", Text = SceneGraphDraft.ReadValue(node, "text"), MaxLength = 300,
                 AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 70 };
             _inspector.Children.Add(text);
         }
@@ -2243,7 +2283,7 @@ internal sealed partial class GraphEditorWindow : Window
     /// <summary>Performs an optimistic atomic write and leaves the draft visible when validation fails.</summary>
     private async Task SaveAsync()
     {
-        if (_saving) return;
+        if (_saving || _closePromptPending) return;
         try
         {
             _draft.Compile();

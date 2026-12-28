@@ -17,6 +17,8 @@
     <Compile Remove="MissionHudRecipeSmoke.cs" />
     <Compile Remove="QuestTurnInSmoke.cs" />
     <Compile Remove="ContactSoundRecipeSmoke.cs" />
+    <Compile Remove="DialogueInteractionSmoke.cs" />
+    <Compile Remove="DialogueProximitySmoke.cs" />
     <Compile Remove="DialogueExistingSmoke.cs" />
     <Compile Remove="SceneArchiveSmoke.cs" />
     <Compile Remove="GraphTransformSmoke.cs" />

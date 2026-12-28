@@ -70,7 +70,7 @@ public sealed partial class ProjectService
     /// <summary>Stage an independent built-in project before publishing its directory.</summary>
     private async Task<ForgeProjectManifest> CreateCoreAsync(string parentDirectory, string projectName, BuiltInProjectKind kind)
     {
-        ValidateProjectName(projectName);
+        ValidateNewProjectName(projectName);
 
         var parent = Path.GetFullPath(parentDirectory);
         if (!Directory.Exists(parent))
@@ -228,6 +228,22 @@ public sealed partial class ProjectService
         var existing = await LoadMainSceneAsync(project);
         await SaveSceneAsync(project, string.IsNullOrEmpty(scene.SceneFilePath)
             ? scene with { SceneFilePath = existing.SceneFilePath } : scene);
+    }
+
+    /// <summary>Require one portable new project directory name for both empty and template creation.
+    /// Existing project manifests can still be opened; scene and prefab validation remain independent.</summary>
+    internal static void ValidateNewProjectName(string projectName)
+    {
+        ValidateProjectName(projectName);
+        // Windows also treats a reserved device stem followed by an extension as a device.
+        // Trim spaces before the extension and reject the documented superscript digit aliases.
+        string device = projectName.Split('.')[0].TrimEnd().ToUpperInvariant();
+        bool superscriptDevice = device.Length == 4 && (device.StartsWith("COM", StringComparison.Ordinal) ||
+            device.StartsWith("LPT", StringComparison.Ordinal)) && device[3] is '¹' or '²' or '³';
+        if (projectName != projectName.Trim() || projectName.EndsWith(".", StringComparison.Ordinal) ||
+            projectName.Any(char.IsControl) || IsReservedWindowsName(device) ||
+            device is "CONIN$" or "CONOUT$" || superscriptDevice)
+            throw new ArgumentException("Enter a portable project folder name (1–80 characters), not a reserved Windows device name.", nameof(projectName));
     }
 
     /// <summary>

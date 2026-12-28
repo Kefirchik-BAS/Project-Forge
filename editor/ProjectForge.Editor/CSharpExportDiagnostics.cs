@@ -9,6 +9,10 @@ internal sealed class CSharpExportPreparationException(GameExportIssue[] issues,
     internal bool OpenCode { get; } = openCode;
 }
 
+/// <summary>One compiler-proven physical location tied to the exact complete saved compiler-text snapshot.
+/// No source text, raw compiler message or arbitrary path is carried in the navigation token.</summary>
+internal sealed record CSharpExportDiagnosticTarget(string FileName, int Line, int Column, int Offset, string SourceDigest);
+
 /// <summary>Report only known saved source positions and compiler codes, not user literals or external paths.</summary>
 internal static class CSharpExportDiagnostics
 {
@@ -50,9 +54,10 @@ internal static class CSharpExportDiagnostics
                 var locations = CSharpDiagnosticNavigation.Read(result.Diagnostics, snapshot)
                     .DistinctBy(location => (location.FileName, location.Line, location.Column, location.Code))
                     .Take(MaxLocations).ToArray();
+                string digest = ProjectService.CSharpSourceDigest(sources);
                 foreach (var location in locations)
                     issues.Add(new(location.Code, FormattableString.Invariant($"Scripts/{location.FileName}({location.Line},{location.Column})"),
-                        "BoundExportCompilerLocation", true));
+                        "BoundExportCompilerLocation", true, new(location.FileName, location.Line, location.Column, location.Offset, digest)));
                 if (locations.Length == 0)
                     issues.Add(new("EXPORT_CSHARP_NO_LOCATION", "Scripts/", "BoundExportNoSafeLocation", true));
             }

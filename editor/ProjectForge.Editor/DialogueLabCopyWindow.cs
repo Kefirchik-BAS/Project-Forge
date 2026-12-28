@@ -7,7 +7,7 @@ namespace ProjectForge.Editor;
 
 /// <summary>Bounded authored strings for the two-choice starter. The existing HUD and graph remain editable.</summary>
 internal sealed record DialogueLabCopy(string Speaker, string Welcome, string LeftChoice, string RightChoice,
-    string LeftLine, string RightLine, string LeftEnding, string RightEnding)
+    string LeftLine, string RightLine, string LeftEnding, string RightEnding,bool Proximity=false,string? InteractionKey=null)
 {
     internal const int SpeakerLimit = 48;
     internal const int ChoiceLimit = 20;
@@ -26,7 +26,8 @@ internal sealed record DialogueLabCopy(string Speaker, string Welcome, string Le
     internal bool IsValid => Plain(Speaker, SpeakerLimit, false) && Plain(LeftChoice, ChoiceLimit, false) &&
         Plain(RightChoice, ChoiceLimit, false) && !string.Equals(LeftChoice.Trim(), RightChoice.Trim(), StringComparison.OrdinalIgnoreCase) &&
         Plain(Welcome, LineLimit, true) && Plain(LeftLine, LineLimit, true) && Plain(RightLine, LineLimit, true) &&
-        Plain(LeftEnding, LineLimit, true) && Plain(RightEnding, LineLimit, true);
+        Plain(LeftEnding, LineLimit, true) && Plain(RightEnding, LineLimit, true)&&
+        (InteractionKey is null||Proximity&&DialogueInteractionSettings.StarterKeys().Contains(InteractionKey,StringComparer.Ordinal));
 
     private static bool Plain(string? text, int limit, bool multiline)
     {
@@ -79,6 +80,13 @@ internal sealed class DialogueLabCopyWindow : Window
         var fields = new StackPanel { Spacing = 8 };
         var intro = new TextBlock { Text = T("DialogueCopyHelp"), TextWrapping = TextWrapping.Wrap, Opacity = .85 };
         fields.Children.Add(intro);
+        var proximity=new CheckBox{Name="DialogueCopyProximity",Content=T("DialogueProximityCreate"),IsChecked=initial.Proximity};
+        fields.Children.Add(proximity);fields.Children.Add(new TextBlock{Text=T("DialogueProximityCreateHelp"),TextWrapping=TextWrapping.Wrap,Opacity=.8});
+        var keyOptions=new[]{T("DialogueInteractionAutomatic")}.Concat(DialogueInteractionSettings.StarterKeys()).ToArray();
+        var key=new ComboBox{Name="DialogueCopyInteractionKey",ItemsSource=keyOptions,SelectedIndex=initial.InteractionKey is string selected?Array.IndexOf(keyOptions,selected):0,
+            HorizontalAlignment=HorizontalAlignment.Stretch};
+        var keyPanel=new StackPanel{Spacing=4,IsVisible=initial.Proximity,Children={new TextBlock{Text=T("DialogueInteractionOpeningMode"),FontWeight=FontWeight.SemiBold},key}};
+        fields.Children.Add(keyPanel);
         TextBox Input(string name, string label, string value, int limit, bool multiline = false)
         {
             var box = new TextBox { Name = name, Text = value, MaxLength = limit, AcceptsReturn = multiline,
@@ -109,7 +117,8 @@ internal sealed class DialogueLabCopyWindow : Window
         // Normalize platform line endings without changing author-visible whitespace within a line.
         string Value(TextBox box) => (box.Text ?? "").Replace("\r\n", "\n").Trim();
         DialogueLabCopy Draft() => new(Value(speaker), Value(welcome), Value(left), Value(right),
-            Value(leftLine), Value(rightLine), Value(leftEnd), Value(rightEnd));
+            Value(leftLine), Value(rightLine), Value(leftEnd), Value(rightEnd),proximity.IsChecked==true,
+            proximity.IsChecked==true&&key.SelectedIndex>0?key.SelectedItem as string:null);
         void Validate()
         {
             create.IsEnabled = Draft().IsValid;
@@ -118,10 +127,12 @@ internal sealed class DialogueLabCopyWindow : Window
         }
         foreach (var input in new[] { speaker, welcome, left, right, leftLine, rightLine, leftEnd, rightEnd })
             input.TextChanged += (_, _) => Validate();
+        proximity.IsCheckedChanged+=(_,_)=>{keyPanel.IsVisible=proximity.IsChecked==true;Validate();};
+        key.SelectionChanged+=(_,_)=>Validate();
         reset.Click += (_, _) =>
         {
             var sample = DialogueLabCopy.Default();
-            speaker.Text = sample.Speaker; welcome.Text = sample.Welcome;
+            proximity.IsChecked=sample.Proximity;key.SelectedIndex=0;speaker.Text = sample.Speaker; welcome.Text = sample.Welcome;
             left.Text = sample.LeftChoice; right.Text = sample.RightChoice;
             leftLine.Text = sample.LeftLine; rightLine.Text = sample.RightLine;
             leftEnd.Text = sample.LeftEnding; rightEnd.Text = sample.RightEnding;

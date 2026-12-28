@@ -414,15 +414,28 @@ public partial class MainWindow
             game.UpdateLayout();
             await Until(()=>InWindow(Slots())&&InWindow(Control("GameSaveCheckpoint"))&&InWindow(Control("GameLoadCheckpoint")),
                 "Quest compact pause menu controls lie outside the visible window");
-            // Verify enabled controls receive actual pointer hits rather than an overlay obscuring them.
-            await Task.Delay(80);game.UpdateLayout();
-            foreach(var control in new Control[]{Slots(),Control("GameSaveCheckpoint"),Control("GameLoadCheckpoint")}.Where(c=>c.IsEnabled))
+            // Layout may finish before the compositor publishes its new hit-test tree. Wait for
+            // the same real pointer hit predicate, not a fixed render delay or a geometry-only substitute.
+            var enabled=new Control[]{Slots(),Control("GameSaveCheckpoint"),Control("GameLoadCheckpoint")}.Where(c=>c.IsEnabled).ToArray();
+            string? Obscured()
             {
-                var center=control.TranslatePoint(new Point(control.Bounds.Width/2,control.Bounds.Height/2),game);
-                var hit=center is Point point?game.InputHitTest(point) as Visual:null;
-                if(hit is null||!(ReferenceEquals(hit,control)||hit.GetVisualAncestors().Contains(control)))
-                    throw new Exception("Quest compact pause menu control is obscured: "+control.GetType().Name+" "+center+" hit "+hit?.GetType().Name);
+                game.UpdateLayout();
+                foreach(var control in enabled)
+                {
+                    var center=control.TranslatePoint(new Point(control.Bounds.Width/2,control.Bounds.Height/2),game);
+                    var hit=center is Point point?game.InputHitTest(point) as Visual:null;
+                    if(hit is null||!(ReferenceEquals(hit,control)||hit.GetVisualAncestors().Contains(control)))
+                        return "Quest compact pause menu control is obscured: "+control.GetType().Name+" "+center+" hit "+hit?.GetType().Name;
+                }
+                return null;
             }
+            string? obstruction=Obscured();
+            for(int frame=0;frame<60&&obstruction is not null;frame++)
+            {
+                await Task.Delay(50);
+                obstruction=Obscured();
+            }
+            if(obstruction is not null)throw new Exception(obstruction);
         }
         void Click(string key)=>Control(key).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         void Deliver()=>game.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid id&&id==button.Id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
