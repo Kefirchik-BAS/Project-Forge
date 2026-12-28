@@ -52,6 +52,7 @@
     <Compile Include="../../tests/EditorHistory/ConsumableRecipeSmoke.cs" Link="ConsumableRecipeSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/MissionHudRecipeSmoke.cs" Link="MissionHudRecipeSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/QuestTurnInSmoke.cs" Link="QuestTurnInSmoke.cs" />
+    <Compile Include="../../tests/EditorHistory/ContactSoundRecipeSmoke.cs" Link="ContactSoundRecipeSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/DialogueExistingSmoke.cs" Link="DialogueExistingSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/SceneArchiveSmoke.cs" Link="SceneArchiveSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/GraphTransformSmoke.cs" Link="GraphTransformSmoke.cs" />

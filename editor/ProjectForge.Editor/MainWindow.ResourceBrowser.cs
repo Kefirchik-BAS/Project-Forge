@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
+using Avalonia.Threading;
 
 namespace ProjectForge.Editor;
 
@@ -127,8 +128,48 @@ public partial class MainWindow
         var favorites = _resourceFavorites ??= ResourceFavorites.ForProject(project.ProjectId);
         var view = new ResourceBrowserView(Load, e => resolve() is not null && ProjectResourceCatalog.IsAvailable(root, e)
             ? LoadSpriteBitmap(e.RelativePath) : null, CanOpen, favorites, compact, floating, state);
+        view.RenameResource = entry => RenameResourceAsync(view, resolve, entry);
         view.UpdateScene(_currentScene);
         return view;
+    }
+
+    /// <summary>The same explicit rename dialog works in the dock, modal catalog and floating catalog.
+    /// No history or unsaved scene may contain an unseen reference; reopen a saved project to clear scene history.</summary>
+    private async Task RenameResourceAsync(ResourceBrowserView view, Func<ForgeProjectManifest?> resolve, ProjectResourceEntry entry)
+    {
+        if (view.Selected != entry || resolve() is not { } project || _currentScene is not { } scene ||
+            TopLevel.GetTopLevel(view) is not Window owner || _confirming || _saving || _switching ||
+            _dragEntityId.HasValue || _marquee is not null || _brushStroke is not null ||
+            _runtimeService is not null || _boundPreviewBusy || _bindingBusy ||
+            OwnedWindows.Any(w => w.IsVisible && w.IsDialog && w != owner)) return;
+        string? revision = _savedSceneRevision;
+        bool ScopeValid() => ReferenceEquals(resolve(), project) && ReferenceEquals(_currentProject, project) &&
+            ReferenceEquals(_currentScene, scene) && ReferenceEquals(_savedScene, scene) &&
+            _savedSceneRevision == revision && !HasChanges && !_history.CanUndo && !_history.CanRedo &&
+            !_saving && !_switching && _runtimeService is null && !_boundPreviewBusy && !_bindingBusy;
+        Task<ResourceRenamePreview> Inspect(string stem) => ScopeValid()
+            ? Task.Run(() => _projectService.InspectResourceRenameAsync(project, scene, revision, entry, stem))
+            : Task.FromResult(new ResourceRenamePreview(entry.RelativePath,
+                ProjectService.RenameDestination(entry, stem) ?? "", [], [EditorLocalization.Get("RenameCleanScene")], null));
+        Task<bool> Apply(string stem, ResourceRenamePreview preview) => ScopeValid()
+            ? Task.Run(() => _projectService.ApplyResourceRenameAsync(project, scene, revision, entry, stem, preview,
+                async () => await Dispatcher.UIThread.InvokeAsync(ScopeValid)))
+            : Task.FromResult(false);
+        _confirming = true;
+        bool suspendMain = owner != this && !owner.IsDialog && IsEnabled;
+        if (suspendMain) IsEnabled = false;
+        string? renamed;
+        try { renamed = await new ResourceRenameWindow(entry, Inspect, Apply).ShowDialog<string?>(owner); }
+        catch (Exception error) { ReportError(EditorLocalization.Get("RenameTitle"), error); return; }
+        finally { _confirming = false; if (suspendMain) IsEnabled = true; }
+        if (renamed is null || !ReferenceEquals(resolve(), project)) return;
+        bool bookmarkSaved = _resourceFavorites?.Rename(entry.RelativePath, renamed) ?? true;
+        if (entry.Kind == ProjectResourceKind.Sprite)
+        {
+            SceneCanvas.Children.Clear(); ClearSpriteCache(); RefreshSpriteAssets(renamed); RenderScene();
+        }
+        await view.LocateAsync(entry.Kind, renamed);
+        SetStatus(EditorLocalization.Format(bookmarkSaved ? "RenameComplete" : "RenameCompleteBookmark", renamed));
     }
 
     /// <summary>Make the chosen specialized list visible without changing authored scene content.</summary>
