@@ -5,7 +5,13 @@ using ProjectForge.VisualLogic;
 namespace ProjectForge.Editor;
 
 /// <summary>Economy edit for an existing delivery/exchange; keys, completion state, outcome and bindings remain fixed.</summary>
-internal sealed record QuestTurnInEditValues(int Required,int RewardAmount,string SuccessText)
+internal sealed record QuestMissionHudEdit(Guid Entry,string InitialText,string ProgressText,string ReadyText)
+{
+    internal MissionHudRecipeSettings Apply(MissionHudEditShape shape,int required)=>shape.Initial with
+    {ProgressThreshold=required,InitialText=InitialText,ProgressText=ProgressText,ReadyText=ReadyText};
+}
+
+internal sealed record QuestTurnInEditValues(int Required,int RewardAmount,string SuccessText,QuestMissionHudEdit? Hud=null)
 {
     internal bool IsValid=>Required is >=1 and <=1_000_000&&RewardAmount is >=0 and <=1_000_000&&
         SuccessText is {Length:>0 and <=160}&&!string.IsNullOrWhiteSpace(SuccessText);
@@ -159,6 +165,14 @@ internal sealed partial class SceneGraphDraft
         catch(InvalidOperationException){return null;}
     }
 
+    /// <summary>Only recognized two-counter displays that read the delivery's exact stock and exclusive completion flag are eligible.</summary>
+    internal MissionHudEditShape[] LinkedQuestMissionHuds(ForgeSceneManifest scene,QuestTurnInEditShape quest)
+    {
+        if(!ReferenceEquals(quest.Source,Document)||quest.Repeatable||quest.CompletionKey is null)return [];
+        return MissionHudEdits(scene).Where(h=>h.TwoKeys&&h.ReadyKey==quest.CompletionKey&&h.ProgressKey==quest.StockKey&&
+            h.Initial.Threshold==1&&!h.Nodes.Overlaps(quest.Nodes)).ToArray();
+    }
+
     /// <summary>Recompute stock/spend and reward-capacity/award pairs together, without changing completion or shared keys.</summary>
     internal bool ApplyQuestTurnInEdit(ForgeSceneManifest scene,QuestTurnInEditShape shape,QuestTurnInEditValues values)
     {
@@ -166,7 +180,13 @@ internal sealed partial class SceneGraphDraft
             current.Trigger!=shape.Trigger||current.Enough!=shape.Enough||current.StockKey!=shape.StockKey||!values.IsValid||
             (current.RewardKey is null?values.RewardAmount!=0:values.RewardAmount<1))
             throw new InvalidOperationException(EditorLocalization.Get("ScriptQuestEditUnsupported"));
-        if(current.ChangedCount(values)==0)return false;
+        MissionHudEditShape? linked=null;MissionHudRecipeSettings? hudValues=null;
+        if(values.Hud is {} edit)
+        {
+            linked=LinkedQuestMissionHuds(scene,current).SingleOrDefault(h=>h.Entry==edit.Entry);
+            if(linked is null||!linked.Accepts(hudValues=edit.Apply(linked,values.Required)))
+                throw new InvalidOperationException(EditorLocalization.Get("ScriptQuestEditHudUnsupported"));
+        }
         var patch=new Dictionary<Guid,(string Property,JsonElement Value)>();
         void Number(Guid id,int before,int after){if(before!=after)patch.Add(id,("value",JsonSerializer.SerializeToElement(after)));}
         void Text(Guid id,string after){if(ReadValue(Document.Nodes.Single(n=>n.Id==id),"text")!=after)patch.Add(id,("text",JsonSerializer.SerializeToElement(after)));}
@@ -178,6 +198,9 @@ internal sealed partial class SceneGraphDraft
             Number(award,current.RewardAmount,values.RewardAmount);
         }
         Text(current.Success,values.SuccessText);
+        if(linked is not null&&hudValues is not null)
+            foreach(var change in linked.Changes(hudValues))patch.Add(change.Id,(change.Property,change.After));
+        if(patch.Count==0)return false;
         var candidate=Document with{Nodes=Document.Nodes.Select(node=>patch.TryGetValue(node.Id,out var change)?node with
         {Properties=new Dictionary<string,JsonElement>(node.Properties){[change.Property]=change.Value}}:node).ToArray()};
         var checkedDraft=new SceneGraphDraft(candidate,_triggers,_sceneTargets,_sceneEntities,_sceneButtons,_hudElements,_sceneAnimations,

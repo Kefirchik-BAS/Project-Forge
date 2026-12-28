@@ -9,7 +9,10 @@ namespace ProjectForge.Editor;
 /// <summary>Isolated editable stock cost, existing reward and success message; mode and references are immutable.</summary>
 internal sealed class QuestTurnInEditWindow:Window
 {
-    internal QuestTurnInEditWindow(QuestTurnInEditShape shape,ForgeSceneEntity entity,ForgeSceneManifest[] targets)
+    private sealed record HudChoice(MissionHudEditShape? Shape,string Label){public override string ToString()=>Label;}
+
+    internal QuestTurnInEditWindow(QuestTurnInEditShape shape,ForgeSceneEntity entity,ForgeSceneManifest[] targets,
+        MissionHudEditShape[]? linkedHuds=null,ForgeSceneManifest? scene=null)
     {
         string L(string key)=>EditorLocalization.Get(key);
         Title=L(shape.Repeatable?"ScriptExchangeEditTitle":"ScriptQuestEditTitle");Width=900;Height=690;MinWidth=550;MinHeight=420;
@@ -26,6 +29,21 @@ internal sealed class QuestTurnInEditWindow:Window
         var required=Input("QuestEditRequired",StockLabel(),Number(original.Required),7,false);
         var reward=shape.RewardKey is not null?Input("QuestEditReward",RewardLabel(),Number(original.RewardAmount),7,false):null;
         var success=Input("QuestEditSuccess",L(shape.Repeatable?"ScriptExchangeSuccessText":"ScriptQuestSuccessText"),original.SuccessText,160,true);
+        var hudChoices=new[]{new HudChoice(null,L("ScriptQuestEditHudNone"))}.Concat((linkedHuds??[]).Select(h=>
+            new HudChoice(h,(scene is null?"":PortalRepairWindow.Destination.Safe(SceneHud.Read(scene).Texts.Single(t=>t.Id==h.Target).Text)+" · ")+h.Target.ToString("D")))).ToArray();
+        var hudChoice=new ComboBox{Name="QuestEditHudChoice",ItemsSource=hudChoices,SelectedIndex=0,HorizontalAlignment=HorizontalAlignment.Stretch};
+        TextBox HudInput(string name)=>new(){Name=name,MaxLength=300,TextWrapping=TextWrapping.Wrap,AcceptsReturn=true,MinHeight=44};
+        var hudInitial=HudInput("QuestEditHudInitial");var hudProgress=HudInput("QuestEditHudProgress");var hudReady=HudInput("QuestEditHudReady");
+        var hudFields=new StackPanel{Spacing=5,IsVisible=false,Children={
+            new TextBlock{Text=L("GraphMissionTwoInitial"),TextWrapping=TextWrapping.Wrap},hudInitial,
+            new TextBlock{Text=L("GraphMissionTwoProgress"),TextWrapping=TextWrapping.Wrap},hudProgress,
+            new TextBlock{Text=L("GraphMissionReady"),TextWrapping=TextWrapping.Wrap},hudReady}};
+        if(!shape.Repeatable)
+        {
+            fields.Children.Add(new TextBlock{Text=L("ScriptQuestEditHudLabel"),FontWeight=FontWeight.Bold,TextWrapping=TextWrapping.Wrap});
+            fields.Children.Add(new TextBlock{Text=L(hudChoices.Length>1?"ScriptQuestEditHudHelp":"ScriptQuestEditHudUnavailable"),TextWrapping=TextWrapping.Wrap,Opacity=.8});
+            if(hudChoices.Length>1){fields.Children.Add(hudChoice);fields.Children.Add(hudFields);}
+        }
         var preview=new TextBlock{Name="QuestEditPreview",TextWrapping=TextWrapping.Wrap,FontSize=15};
         var changes=new TextBlock{Name="QuestEditChanges",TextWrapping=TextWrapping.Wrap};
         var body=new Grid{ColumnDefinitions=new("*,*"),ColumnSpacing=12};
@@ -55,27 +73,48 @@ internal sealed class QuestTurnInEditWindow:Window
         grid.Children.Add(new StackPanel{Spacing=4,Children={header,help,other}});
         Grid.SetRow(body,1);grid.Children.Add(body);var footer=new StackPanel{Spacing=6,Children={status,buttons}};Grid.SetRow(footer,2);grid.Children.Add(footer);Content=grid;
         int Read(TextBox box)=>int.TryParse(box.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out int amount)?amount:0;
-        QuestTurnInEditValues Draft()=>new(Read(required),reward is null?0:Read(reward),success.Text??"");
+        MissionHudEditShape? SelectedHud()=>(hudChoice.SelectedItem as HudChoice)?.Shape;
+        QuestTurnInEditValues Draft()=>new(Read(required),reward is null?0:Read(reward),success.Text??"",
+            SelectedHud() is {} hud?new(hud.Entry,hudInitial.Text??"",hudProgress.Text??"",hudReady.Text??""):null);
+        bool Valid(QuestTurnInEditValues draft)=>draft.IsValid&&(reward is null||draft.RewardAmount>=1)&&
+            (draft.Hud is null||SelectedHud() is {} hud&&hud.Accepts(draft.Hud.Apply(hud,draft.Required)));
+        int Count(QuestTurnInEditValues draft)=>shape.ChangedCount(draft)+
+            (draft.Hud is {} edit&&SelectedHud() is {} hud?hud.Changes(edit.Apply(hud,draft.Required)).Length:0);
         void Update()
         {
-            var draft=Draft();int count=shape.ChangedCount(draft);
-            bool valid=draft.IsValid&&(reward is null||draft.RewardAmount>=1);
+            var draft=Draft();int count=Count(draft);
+            bool valid=Valid(draft);
             string text=EditorLocalization.Format("ScriptQuestEditPreview",shape.StockKey,draft.Required,outcome,draft.SuccessText,shape.MissingPrefix(draft.Required)+L("ScriptCompositeEditActual"));
             if(reward is not null&&valid)text+="\n"+EditorLocalization.Format("ScriptQuestEditRewardPreview",shape.RewardKey??"",draft.RewardAmount,int.MaxValue-draft.RewardAmount);
             if(!shape.Repeatable)text+="\n"+EditorLocalization.Format("ScriptQuestEditCompletedPreview",shape.CompletionKey??"");
+            if(draft.Hud is {} edit&&SelectedHud() is {} hud)
+            {
+                var values=edit.Apply(hud,draft.Required);
+                text+="\n\n"+EditorLocalization.Format("GraphMissionTwoPreview",(hudChoice.SelectedItem as HudChoice)?.Label??"",values.CounterKey,
+                    values.Threshold,values.ReadyText,values.ProgressCounterKey??"",values.ProgressThreshold,values.ProgressText,values.InitialText);
+            }
             preview.Text=valid?text:L("ScriptQuestEditInvalid");
             var diff=new List<string>();
             void Change(string label,int before,int after){if(before!=after)diff.Add(label+": "+before+" → "+after);}
             Change(StockLabel(),original.Required,draft.Required);
             if(reward is not null)Change(RewardLabel(),original.RewardAmount,draft.RewardAmount);
             if(original.SuccessText!=draft.SuccessText)diff.Add("− "+original.SuccessText+"\n+ "+draft.SuccessText);
+            if(draft.Hud is {} hudEdit&&SelectedHud() is {} selected)
+            {
+                var changed=selected.Changes(hudEdit.Apply(selected,draft.Required));
+                if(changed.Length>0)diff.Add(L("ScriptQuestEditHudLabel")+" · "+selected.Target.ToString("D")+"\n"+
+                    string.Join("\n",changed.Select(c=>"− "+c.Before.ToString()+"\n+ "+c.After.ToString())));
+            }
             changes.Text=count==0?L("ScriptTimedEditNoChanges"):string.Join("\n\n",diff);
             apply.IsEnabled=valid&&count>0;
             status.Text=!valid?L("ScriptQuestEditInvalid"):count==0?L("ScriptTimedEditNoChanges"):EditorLocalization.Format("ScriptTimedEditCount",count);
         }
         required.TextChanged+=(_,_)=>Update();success.TextChanged+=(_,_)=>Update();if(reward is not null)reward.TextChanged+=(_,_)=>Update();
-        reset.Click+=(_,_)=>{required.Text=Number(original.Required);if(reward is not null)reward.Text=Number(original.RewardAmount);success.Text=original.SuccessText;Update();};
-        cancel.Click+=(_,_)=>Close();apply.Click+=(_,_)=>{var draft=Draft();if(draft.IsValid&&(reward is null||draft.RewardAmount>=1)&&shape.ChangedCount(draft)>0)Close(draft);else Update();};
+        hudChoice.SelectionChanged+=(_,_)=>{var selected=SelectedHud();hudFields.IsVisible=selected is not null;if(selected is not null)
+            {var before=selected.Initial;hudInitial.Text=before.InitialText;hudProgress.Text=before.ProgressText;hudReady.Text=before.ReadyText;}Update();};
+        foreach(var box in new[]{hudInitial,hudProgress,hudReady})box.TextChanged+=(_,_)=>Update();
+        reset.Click+=(_,_)=>{hudChoice.SelectedIndex=0;required.Text=Number(original.Required);if(reward is not null)reward.Text=Number(original.RewardAmount);success.Text=original.SuccessText;Update();};
+        cancel.Click+=(_,_)=>Close();apply.Click+=(_,_)=>{var draft=Draft();if(Valid(draft)&&Count(draft)>0)Close(draft);else Update();};
         Opened+=(_,_)=>required.Focus();Update();
     }
 }

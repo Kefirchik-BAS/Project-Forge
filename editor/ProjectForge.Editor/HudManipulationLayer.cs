@@ -19,6 +19,16 @@ internal sealed class HudManipulationLayer : Control
     private Rect? _box;
     private bool _extend;
     internal bool Snap { get; set; }
+    internal Action? SelectionChanged { get; set; }
+    internal bool GestureActive => _start.HasValue || _box.HasValue;
+
+    /// <summary>Return only the current exact group, never stale IDs after list selection or removal.</summary>
+    internal HashSet<Guid> LayoutSelection()
+    {
+        if (Selected?.Invoke() is not Guid lead || !_group.Contains(lead) || Document?.Invoke() is not { } document) return [];
+        return document.Texts.Concat(document.Images).Concat(document.Meters).Concat(document.Buttons)
+            .Where(item => _group.Contains(item.Id)).Select(item => item.Id).ToHashSet();
+    }
     private HudPlacement? _start;
     private Point _pointer;
     private int _handle = -1;
@@ -83,7 +93,7 @@ internal sealed class HudManipulationLayer : Control
         {
             _pointer = p; _box = new Rect(p,p);
             _extend = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
-            e.Pointer.Capture(this); e.Handled = true; InvalidateVisual(); return;
+            e.Pointer.Capture(this); e.Handled = true; SelectionChanged?.Invoke(); InvalidateVisual(); return;
         }
         if (Select?.Invoke(hit.Element.Id) != true) return;
         if (!_group.Contains(hit.Element.Id)) _group.Clear();
@@ -93,7 +103,7 @@ internal sealed class HudManipulationLayer : Control
         hit = placements.FirstOrDefault(x => x.Element.Id == hitId);
         if (hit.Element is null) return;
         _start = hit; _pointer = p; _handle = handle;
-        e.Pointer.Capture(this); e.Handled = true; InvalidateVisual();
+        e.Pointer.Capture(this); e.Handled = true; SelectionChanged?.Invoke(); InvalidateVisual();
     }
 
     /// <summary>Convert screen-space edits back to the element's anchor-relative coordinates.</summary>
@@ -214,11 +224,11 @@ internal sealed class HudManipulationLayer : Control
             _box = null;
         }
         _moving = [];
-        _start = null; e.Pointer.Capture(null); InvalidateVisual(); base.OnPointerReleased(e);
+        _start = null; e.Pointer.Capture(null); SelectionChanged?.Invoke(); InvalidateVisual(); base.OnPointerReleased(e);
     }
 
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
     {
-        _box = null; _moving = []; _start = null; InvalidateVisual(); base.OnPointerCaptureLost(e);
+        _box = null; _moving = []; _start = null; SelectionChanged?.Invoke(); InvalidateVisual(); base.OnPointerCaptureLost(e);
     }
 }

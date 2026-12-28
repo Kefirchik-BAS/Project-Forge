@@ -11,6 +11,301 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Connect an actual saved two-branch conversation to two exclusive scene destinations.</summary>
+    private async Task VerifyChoicePortalRecipeAsync(DirectoryInfo root)
+    {
+        const string key="Dialogue.Choice",caption="Путь: ",prompt="1 — сад, 2 — башня?",first="Сад выбран.",second="Башня выбрана.",blocked="Сначала поговорите с проводником.",gardenLabel="Вы в саду",towerLabel="Вы в башне";
+        string L(string resource)=>EditorLocalization.Get(resource);
+        var project=await _projectService.CreateAsync(root.FullName,"Маршрут по диалогу");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        var garden=await _projectService.CreateSceneAsync(project,"Сад");var tower=await _projectService.CreateSceneAsync(project,"Башня");
+        ForgeSceneEntity Object(string name,double x)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name},new ForgeTransform2D(x,0,0,1,1));
+        ForgeSceneEntity Actor(string name)=>SceneBox2D.Write(Object(name,0),new SceneBox2D(4,4));
+        ForgeSceneEntity Zone(string name,double x,int action=0,Guid? dest=null)=>SceneBox2D.Write(Object(name,x),new SceneBox2D(12,30,IsTrigger:true,TriggerAction:action,TargetScene:dest));
+        HudText Text(string text,double y,HudBinding? binding=null)=>new(){Id=Guid.NewGuid(),Text=text,Anchor=HudAnchor.TopLeft,OffsetX=8,OffsetY=y,Width=420,Height=28,FontSize=18,Color="#FFFFFF",Binding=binding};
+        var binding=new HudBinding{Source=HudValueSource.SessionInt,SessionKey=key};
+        var player=Actor("Игрок");var npc=SceneBox2D.Write(Object("Проводник",60),new SceneBox2D(24,30,IsTrigger:true));var checkpoint=Zone("Сохранение",100,6);var portal=Zone("Развилка",150);
+        HudButton Choice(string title,double x)=>new(){Id=Guid.NewGuid(),Text=title,Anchor=HudAnchor.TopRight,OffsetX=x,OffsetY=12,Width=110,Height=40,FontSize=16,Color="#FFFFFF",Background="#205040"};
+        var firstButton=Choice("Сад",134);var secondButton=Choice("Башня",12);
+        scene=SceneCheckpointAutosave.Write(SceneHud.Write(new ScenePlayer(player.Id,80).Write(scene with{Entities=[player,npc,checkpoint,portal]}),
+            new HudDocument{Version=1,Texts=[Text(caption,8,binding)],Buttons=[firstButton,secondButton]}),true);
+        ForgeSceneManifest Room(ForgeSceneManifest level,string label)
+        {
+            var actor=Actor("Игрок");var back=Zone("Назад",70,7,scene.SceneId);
+            return SceneHud.Write(new ScenePlayer(actor.Id,80).Write(level with{Entities=[actor,back]}),new HudDocument{Version=1,Texts=[Text(label,8),Text(caption,40,binding)]});
+        }
+        garden=Room(garden,gardenLabel);tower=Room(tower,towerLabel);
+        await _projectService.SaveSceneAsync(project,scene);await _projectService.SaveSceneAsync(project,garden);await _projectService.SaveSceneAsync(project,tower);
+        var catalog=await _projectService.LoadSceneCatalogAsync(project,scene);
+        SceneGraphDraft Draft(GraphDocument doc)=>new(doc,ProjectService.GraphTriggers(scene),ProjectService.GraphSceneTargets(scene,catalog),
+            ProjectService.GraphEntities(scene),ProjectService.GraphButtons(scene),ProjectService.GraphHudElements(scene),hudTexts:ProjectService.GraphHudTexts(scene));
+        var initial=SceneGraphDraft.Create("Диалог и маршрут",ProjectService.GraphTriggers(scene),ProjectService.GraphSceneTargets(scene,catalog),ProjectService.GraphEntities(scene),ProjectService.GraphButtons(scene),ProjectService.GraphHudElements(scene),hudTexts:ProjectService.GraphHudTexts(scene));
+        initial.AttachBranchConversation(scene,npc,new(key,prompt,first,second,"1",firstButton.Id,"2",secondButton.Id));
+        var source=await ProjectService.SaveSceneGraphAsync(project,scene,initial.Document,null);
+        var settings=new ChoicePortalSettings(key,garden.SceneId,tower.SceneId,blocked);
+        var fixture=Draft(source.Document);
+        foreach(var bad in new[]{settings with{ChoiceKey="bad key"},settings with{FirstScene=scene.SceneId},settings with{SecondScene=garden.SceneId},settings with{SecondScene=Guid.NewGuid()},settings with{BlockMessage=" "}})
+        {
+            try{fixture.AttachChoicePortal(portal,bad);throw new Exception("Invalid choice portal accepted");}catch(InvalidOperationException){}
+            if(!ReferenceEquals(fixture.Document,source.Document))throw new Exception("Invalid choice portal changed draft");
+        }
+        var preset=MechanicPreset.All.Single(p=>p.Id=="ChoicePortal");
+        if(preset.Unavailable(scene,portal,false,false,true) is not null||preset.Unavailable(scene,player,false,false,true) is null||preset.Unavailable(scene,portal,false,false,false) is null)
+            throw new Exception("Choice portal catalog eligibility");
+        await ShowProjectAsync(project);RefreshHierarchy(portal.Id);OnAttachVisualScriptClick(this,new RoutedEventArgs());
+        async Task Until(Func<bool> ok,string error){for(int i=0;i<220&&!ok();i++)await Task.Delay(40);if(!ok())throw new Exception(error);}
+        TriggerScriptPickerWindow? picker=null;
+        await Until(()=>(picker=OwnedWindows.OfType<TriggerScriptPickerWindow>().SingleOrDefault(w=>w.IsVisible)) is not null,"Choice portal picker missing");
+        T Find<T>(string name)where T:Control=>picker!.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        try
+        {
+            Find<ComboBox>("TriggerScriptRecipe").SelectedIndex=15;
+            var apply=Find<Button>("TriggerScriptApply");var a=Find<ComboBox>("TriggerChoicePortalFirst");var b=Find<ComboBox>("TriggerChoicePortalSecond");
+            await Until(()=>a.IsEffectivelyVisible&&!Find<TextBox>("TriggerBranchState").IsEffectivelyVisible&&!apply.IsEnabled,"Choice portal implicit destination");
+            Find<TextBox>("TriggerChoicePortalKey").Text=key;Find<TextBox>("TriggerChoicePortalBlocked").Text=blocked;
+            a.SelectedItem=a.Items.OfType<PortalRepairWindow.Destination>().Single(d=>d.Id==garden.SceneId);
+            b.SelectedItem=b.Items.OfType<PortalRepairWindow.Destination>().Single(d=>d.Id==garden.SceneId);await Until(()=>!apply.IsEnabled,"Choice portal accepted same scene");
+            b.SelectedItem=b.Items.OfType<PortalRepairWindow.Destination>().Single(d=>d.Id==tower.SceneId);
+            await Until(()=>apply.IsEnabled&&Find<TextBlock>("TriggerChoicePortalPreview").Text is {} preview&&preview.Contains(key)&&preview.Contains(garden.SceneId.ToString("D"))&&preview.Contains(tower.SceneId.ToString("D"))&&preview.Contains(blocked),"Choice portal preview incomplete");
+            CaptureTestWindow(picker!,"choice-portal-preview");apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Until(()=>!picker!.IsVisible,"Choice portal picker not closed");
+        }finally{if(picker?.IsVisible==true)picker.Close();}
+        GraphEditorWindow? graph=null;
+        await Until(()=>(graph=OwnedWindows.OfType<GraphEditorWindow>().SingleOrDefault(w=>w.IsVisible)) is not null,"Choice portal graph missing");
+        try
+        {
+            Button Action(string resource)=>graph!.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L(resource));
+            var undo=Action("GraphUndo");var redo=Action("GraphRedo");if(!undo.IsEnabled)throw new Exception("Choice portal Undo missing");
+            undo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Until(()=>!undo.IsEnabled&&redo.IsEnabled,"Choice portal was not one Undo");
+            redo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Until(()=>undo.IsEnabled,"Choice portal redo missing");
+            Action("SaveNow").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Until(()=>!graph!.IsVisible,"Choice portal graph save failed");
+        }finally{if(graph?.IsVisible==true)graph.Close(false);}
+        var authored=await ProjectService.LoadSceneGraphAsync(project,scene)??throw new Exception("Choice portal authored graph missing");
+        if(source.Document.Connections.Any(e=>!authored.Document.Connections.Contains(e))||
+            authored.Document.Nodes.Where(n=>!source.Document.Nodes.Any(old=>old.Id==n.Id)).Any(n=>n.NodeTypeId is GraphNodeTypes.CommandSessionInt or GraphNodeTypes.StoreSessionInt))
+            throw new Exception("Choice portal mutated old graph or writes shared state");
+        foreach(int value in new[]{int.MinValue,0,1,2,3,int.MaxValue})
+        {
+            var session=new GraphSessionState();session.TryWrite(key,value);var instance=authored.Compiled.Instantiate(session:session);instance.Start();
+            var dispatch=instance.Enter(portal.Id);var transfers=dispatch.Commands.Where(c=>c.Kind==GraphGameCommandKind.ChangeScene).ToArray();
+            if(value is 1 or 2?transfers.Length!=1||transfers[0].SceneId!=(value==1?garden.SceneId:tower.SceneId):transfers.Length!=0||dispatch.Message!=blocked)
+                throw new Exception("Choice portal exact equality mismatch "+value);
+            if(session.Read(key)!=value)throw new Exception("Choice portal changed decision");
+        }
+        foreach(int selected in new[]{1,2})
+        {
+            try
+            {
+                OnRunClick(this,new RoutedEventArgs());OnPauseRuntimeClick(this,new RoutedEventArgs());var world=_runtimeService??throw new Exception("Choice portal F5 missing");await Task.Delay(80);world.SetPreviewFocus(true);
+                void Step(int ticks){for(int i=0;i<ticks;i++)OnStepRuntimeClick(this,new RoutedEventArgs());}
+                void Walk(int direction,Func<bool> done){world.SetMovementKey(direction,true);for(int i=0;i<240&&!done()&&ReferenceEquals(_runtimeService,world);i++)Step(1);if(ReferenceEquals(_runtimeService,world))world.SetMovementKey(direction,false);if(!done())throw new Exception("Choice portal F5 route not reached");}
+                Walk(3,()=>world.LogicStatus==blocked);if(_runtimeScene?.SceneId!=scene.SceneId||world.SessionState.Read(key)!=0)throw new Exception("Choice portal no-choice entry transitioned");
+                Walk(1,()=>world.LogicStatus==prompt&&world.CaptureSnapshot().Single(e=>e.Id==player.Id).Transform.PositionX<=60);world.SetGraphKey(selected.ToString(),true);Step(1);world.SetGraphKey(selected.ToString(),false);Step(1);
+                if(world.SessionState.Read(key)!=selected)throw new Exception("Choice portal F5 decision missing");
+                Guid destination=selected==1?garden.SceneId:tower.SceneId;
+                Walk(3,()=>_runtimeScene?.SceneId==destination);
+                if(_runtimeService?.SessionState.Read(key)!=selected)throw new Exception("Choice portal F5 lost decision");
+            }finally{StopRuntime();}
+        }
+        string runtime=Path.Combine(root.FullName,"ChoicePortalRuntime"),parent=Path.Combine(root.FullName,"ChoicePortalExport"),saves=Path.Combine(root.FullName,"ChoicePortalSaves");
+        Directory.CreateDirectory(Path.Combine(runtime,"Engine"));Directory.CreateDirectory(Path.Combine(runtime,"Editor"));Directory.CreateDirectory(parent);
+        File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");WriteRuntimeFixtureManifest(runtime);
+        string exe=await ProjectService.ExportGameAsync(runtime,parent,project,scene),data=Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj");
+        var exported=await _projectService.OpenAsync(data);var auto=CheckpointSaveStore.Autosave(saves,exported.ProjectId);
+        var game=RuntimePreviewWindow.OpenGame(data,saves);
+        bool Displays(string t)=>game.GetVisualDescendants().OfType<TextBlock>().Any(label=>label.IsEffectivelyVisible&&label.Text==t);
+        void Move(PhysicalKey input,bool down)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=down?KeyDownEvent:KeyUpEvent,PhysicalKey=input});
+        void Click(Guid button)=>game.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid id&&id==button).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        void SmallWindow(){game.Width=640;game.Height=420;game.Show();}
+        try
+        {
+            SmallWindow();await Until(()=>Displays(caption+"0"),"Choice portal standalone initial state");
+            // The swept entry message can be published at the exact collision boundary, where
+            // an idle frame is correctly outside. Walk to the actual rendered guide center,
+            // not merely the entry message, before releasing movement and selecting a branch.
+            Border? Marker(Guid id)=>game.GetVisualDescendants().OfType<Border>().FirstOrDefault(b=>b.Tag is Guid tag&&tag==id&&b.IsEffectivelyVisible);
+            static double Center(Border visual)=>Canvas.GetLeft(visual)+visual.Width*.5;
+            Move(PhysicalKey.D,true);
+            await Until(()=>Displays(prompt)&&Marker(player.Id) is {} actor&&Marker(npc.Id) is {} guide&&Center(actor)>=Center(guide),
+                "Choice portal standalone guide interior not reached");Move(PhysicalKey.D,false);
+            Click(secondButton.Id);
+            try{await Until(()=>Displays(caption+"2")&&Displays(second),"Choice portal standalone branch2 missing");}
+            catch
+            {
+                CaptureTestWindow(game,"choice-portal-branch2-failure");
+                string visible=string.Join(" | ",game.GetVisualDescendants().OfType<TextBlock>().Where(t=>t.IsEffectivelyVisible&&!string.IsNullOrEmpty(t.Text)).Select(t=>t.Text));
+                throw new Exception("Choice portal standalone branch2 missing; visible: "+visible);
+            }
+            Move(PhysicalKey.D,true);await Until(()=>auto.Exists()&&auto.Load().ZoneId==checkpoint.Id&&auto.Load().Session.Any(v=>v.Key==key&&v.Value==2),"Choice portal standalone autosave missing");Move(PhysicalKey.D,false);
+        }finally{game.Close();}
+        game=RuntimePreviewWindow.OpenGame(data,saves);
+        try
+        {
+            SmallWindow();await Until(()=>Displays(caption+"0"),"Choice portal standalone reopen fresh");
+            game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.Escape});game.UpdateLayout();
+            var slots=game.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="GameSaveSlotChoice");slots.SelectedIndex=CheckpointSaveStore.SlotCount;
+            var load=game.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L("GameLoadCheckpoint"));
+            await Until(()=>load.IsEffectivelyVisible&&load.IsEnabled,"Choice portal auto load unavailable");load.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(()=>Displays(caption+"2"),"Choice portal previous decision not restored");
+            Move(PhysicalKey.D,true);await Until(()=>Displays(towerLabel)&&Displays(caption+"2"),"Choice portal wrong restored destination");Move(PhysicalKey.D,false);
+            CaptureTestWindow(game,"choice-portal-restored-tower");
+            Move(PhysicalKey.D,true);await Until(()=>!Displays(towerLabel)&&Displays(caption+"2"),"Choice portal return lost decision");Move(PhysicalKey.D,false);
+            Move(PhysicalKey.D,true);await Until(()=>Displays(towerLabel)&&Displays(caption+"2"),"Choice portal repeated branch changed");Move(PhysicalKey.D,false);
+        }finally{game.Close();}
+        var copied=await _projectService.DuplicateSceneAsync(project,Path.GetFileName(scene.SceneFilePath),"Копия выбора");
+        var copiedGraph=await ProjectService.LoadSceneGraphAsync(project,copied)??throw new Exception("Choice portal copy graph missing");
+        var copyPortal=copied.Entities.Single(e=>e.Name==portal.Name);
+        if(copyPortal.Id==portal.Id||!copiedGraph.Document.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.TriggerEnter&&SceneGraphDraft.ReadId(n,"entity_id")==copyPortal.Id)||
+            !copiedGraph.Document.Nodes.Where(n=>n.NodeTypeId==GraphNodeTypes.ChangeScene).Select(n=>SceneGraphDraft.ReadId(n,"scene_id")).OfType<Guid>().ToHashSet().SetEquals([garden.SceneId,tower.SceneId]))
+            throw new Exception("Choice portal copy lost local or destination identity");
+    }
+
+    /// <summary>Balance a real QuestLab delivery and exact objective HUD together with one graph Undo.</summary>
+    private async Task VerifyLinkedQuestMissionHudEditAsync(DirectoryInfo root)
+    {
+        const string inventory="Quest.Samples",completed="Quest.Delivered",initialCaption="Соберите два кристалла.",readyCaption="Два образца готовы. Сдайте их маяку.",doneCaption="Задание сдано. К выходу!",success="Два образца приняты!";
+        string L(string key)=>EditorLocalization.Get(key);
+        var project=await _projectService.CreateFromTemplateAsync(root.FullName,"Balance linked quest HUD",Path.GetFullPath("samples/2D-Demo"),questLab:true);
+        var scene=await _projectService.LoadMainSceneAsync(project);var catalog=await _projectService.LoadSceneCatalogAsync(project,scene);
+        var hud=SceneHud.Read(scene);var button=hud.Buttons.Single();var goal=hud.Texts.Single(t=>t.Text==L("QuestLabInitial"));
+        var source=await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Linked quest graph missing");
+        SceneGraphDraft Draft(ForgeSceneManifest level,GraphDocument doc)=>new(doc,ProjectService.GraphTriggers(level),ProjectService.GraphSceneTargets(level,catalog),
+            ProjectService.GraphEntities(level),ProjectService.GraphButtons(level),ProjectService.GraphHudElements(level),hudTexts:ProjectService.GraphHudTexts(level));
+        var fixture=Draft(scene,source.Document);var quest=fixture.QuestTurnInEdits(scene).Single();var linked=fixture.LinkedQuestMissionHuds(scene,quest).Single();
+        var original=quest.Initial;var edit=new QuestTurnInEditValues(2,0,success,new(linked.Entry,initialCaption,readyCaption,doneCaption));
+        if(quest.StockKey!=inventory||quest.CompletionKey!=completed||quest.Required!=3||linked.Target!=goal.Id||linked.Initial.ProgressThreshold!=3||
+            fixture.ApplyQuestTurnInEdit(scene,quest,original)||fixture.CanUndo)throw new Exception("Linked quest identity or no-op incorrect");
+        foreach(var invalid in new[]{edit with{Hud=edit.Hud! with{Entry=Guid.NewGuid()}},edit with{Hud=edit.Hud! with{ProgressText=" "}},edit with{Required=0}})
+        {
+            try{fixture.ApplyQuestTurnInEdit(scene,quest,invalid);throw new Exception("Linked quest invalid HUD accepted");}catch(InvalidOperationException){}
+            if(!ReferenceEquals(fixture.Document,source.Document))throw new Exception("Linked invalid edit changed graph");
+        }
+        var wrong=Draft(scene,source.Document);wrong.SetProperties(linked.ReadyCondition,completed,null,2,sessionOperation:"ge");
+        var wrongQuest=wrong.QuestTurnInEdits(scene).Single();
+        if(wrong.LinkedQuestMissionHuds(scene,wrongQuest).Length!=0)throw new Exception("Linked quest accepted mismatched completion threshold");
+        var writer=Draft(scene,source.Document);var write=writer.AddNode(GraphNodeTypes.SetHudText,400,3200);writer.SetProperties(write,"Чужая подпись",goal.Id,0);
+        if(writer.LinkedQuestMissionHuds(scene,writer.QuestTurnInEdits(scene).Single()).Length!=0)throw new Exception("Linked quest accepted competing HUD writer");
+        var secondText=goal with{Id=Guid.NewGuid(),Text="Другой HUD"};var extended=SceneHud.Write(scene,hud with{Texts=[..hud.Texts,secondText]});
+        var two=Draft(extended,source.Document);
+        two.InsertMissionHudRecipe(extended,new(completed,1,secondText.Id,"Другой сбор","Другая сдача","Другое завершение",inventory,3));
+        var twoQuest=two.QuestTurnInEdits(extended).Single();var targets=two.LinkedQuestMissionHuds(extended,twoQuest);
+        if(targets.Length!=2)throw new Exception("Linked quest exact multiple HUDs not offered");
+        if(!two.ApplyQuestTurnInEdit(extended,twoQuest,edit with{Hud=edit.Hud! with{Entry=targets.Single(h=>h.Target==secondText.Id).Entry}})||
+            two.MissionHudEdits(extended).Single(h=>h.Target==goal.Id).Initial!=linked.Initial||
+            two.MissionHudEdits(extended).Single(h=>h.Target==secondText.Id).Initial.ProgressThreshold!=2)throw new Exception("Linked quest changed unselected HUD");
+
+        string runtime=Path.Combine(root.FullName,"LinkedQuestRuntime"),oldParent=Path.Combine(root.FullName,"LinkedQuestOld"),newParent=Path.Combine(root.FullName,"LinkedQuestNew"),saves=Path.Combine(root.FullName,"LinkedQuestSaves");
+        Directory.CreateDirectory(Path.Combine(runtime,"Engine"));Directory.CreateDirectory(Path.Combine(runtime,"Editor"));Directory.CreateDirectory(oldParent);Directory.CreateDirectory(newParent);
+        File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");WriteRuntimeFixtureManifest(runtime);
+        string Data(string exe)=>Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj");
+        string oldData=Data(await ProjectService.ExportGameAsync(runtime,oldParent,project,scene));
+        var oldExport=await _projectService.OpenAsync(oldData);var store=new CheckpointSaveStore(saves,oldExport.ProjectId,1);
+        var game=RuntimePreviewWindow.OpenGame(oldData,saves);
+        string near=EditorLocalization.Format("ScriptQuestNearBoth","E");
+        bool Displays(string t)=>game.GetVisualDescendants().OfType<TextBlock>().Any(label=>label.IsEffectivelyVisible&&label.Text==t);
+        bool State(int count,int flag)=>Displays(L("QuestLabInventory")+count)&&Displays(L("QuestLabDelivered")+flag);
+        async Task Until(Func<bool> ok,string error){for(int i=0;i<220&&!ok();i++)await Task.Delay(40);if(!ok())throw new Exception(error);}
+        void Move(bool down)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=down?KeyDownEvent:KeyUpEvent,PhysicalKey=PhysicalKey.D});
+        void Pause()=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.Escape});
+        Button GameAction(string resource)=>game.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L(resource));
+        void SmallWindow(){game.Width=640;game.Height=420;game.Show();}
+        try
+        {
+            SmallWindow();await Until(()=>State(0,0)&&Displays(linked.Initial.InitialText),"Linked quest old standalone initial HUD");
+            Move(true);await Until(()=>State(3,0)&&Displays(near)&&Displays(linked.Initial.ProgressText),"Linked quest old recipient unreachable");Move(false);
+            Pause();game.UpdateLayout();var save=GameAction("GameSaveCheckpoint");
+            await Until(()=>save.IsEffectivelyVisible&&save.IsEnabled,"Linked quest old manual save unavailable");save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(()=>store.Exists(),"Linked quest old slot missing");
+            var snapshot=store.Load();if(snapshot.Session.Single(v=>v.Key==inventory).Value!=3||snapshot.Session.Any(v=>v.Key==completed&&v.Value!=0))throw new Exception("Linked quest old slot incorrect");
+        }finally{game.Close();}
+        byte[] sceneBytes=File.ReadAllBytes(scene.SceneFilePath),graphBefore=source.Bytes.ToArray();
+        await ShowProjectAsync(project);
+        var opening=ShowSceneGraphAsync();GraphEditorWindow? graph=null;
+        static T Find<T>(Window window,string name)where T:Control=>window.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+        static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Button Action(Window window,string resource)=>window.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L(resource));
+        async Task<SceneGraphSource> SavedSource()=>await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Linked source disappeared");
+        try
+        {
+            await Until(()=>(graph=OwnedWindows.OfType<GraphEditorWindow>().SingleOrDefault(w=>w.IsVisible)) is not null,"Linked quest graph editor missing");
+            var window=graph??throw new Exception("Linked quest graph null");var launch=Find<Button>(window,"GraphQuestTurnInEditButton");
+            if(!launch.IsEffectivelyVisible)throw new Exception("Linked quest toolbar action missing");Click(Action(window,"GraphMoreTools"));
+            async Task<QuestTurnInEditWindow> Open()
+            {
+                Click(launch);await Until(()=>window.OwnedWindows.OfType<QuestTurnInEditWindow>().Any(w=>w.IsVisible),"Linked quest modal missing");
+                return window.OwnedWindows.OfType<QuestTurnInEditWindow>().Single(w=>w.IsVisible);
+            }
+            void Set(QuestTurnInEditWindow dialog)
+            {
+                Find<TextBox>(dialog,"QuestEditRequired").Text="2";Find<TextBox>(dialog,"QuestEditSuccess").Text=success;
+                var pick=Find<ComboBox>(dialog,"QuestEditHudChoice");pick.SelectedItem=pick.Items.Cast<object>().Single(o=>o.ToString()!.Contains(goal.Id.ToString("D")));
+                Find<TextBox>(dialog,"QuestEditHudInitial").Text=initialCaption;Find<TextBox>(dialog,"QuestEditHudProgress").Text=readyCaption;Find<TextBox>(dialog,"QuestEditHudReady").Text=doneCaption;
+            }
+            var modal=await Open();
+            try
+            {
+                var apply=Find<Button>(modal,"QuestEditApply");var pick=Find<ComboBox>(modal,"QuestEditHudChoice");
+                if(apply.IsEnabled||pick.Items.Count!=2||pick.SelectedIndex!=0||Find<TextBox>(modal,"QuestEditHudInitial").IsEffectivelyVisible)throw new Exception("Linked quest must opt in exact HUD");
+                Set(modal);await Until(()=>apply.IsEnabled&&Find<TextBox>(modal,"QuestEditHudProgress").IsEffectivelyVisible,"Linked quest valid settings unavailable");
+                Find<TextBox>(modal,"QuestEditHudReady").Text=" ";await Until(()=>!apply.IsEnabled,"Linked quest accepted blank HUD caption");
+                Click(Find<Button>(modal,"QuestEditReset"));await Until(()=>!apply.IsEnabled&&pick.SelectedIndex==0&&Find<TextBox>(modal,"QuestEditRequired").Text=="3","Linked quest reset failed");
+                Set(modal);await Until(()=>apply.IsEnabled,"Linked quest settings not restored");Click(Find<Button>(modal,"QuestEditCancel"));await Until(()=>!modal.IsVisible,"Linked quest cancel not closed");
+            }finally{if(modal.IsVisible)modal.Close();}
+            var afterCancel=await SavedSource();if(Action(window,"GraphUndo").IsEnabled||!graphBefore.SequenceEqual(afterCancel.Bytes))throw new Exception("Linked quest cancel changed graph");
+            modal=await Open();
+            try
+            {
+                Set(modal);var apply=Find<Button>(modal,"QuestEditApply");
+                await Until(()=>apply.IsEnabled&&Find<TextBlock>(modal,"QuestEditPreview").Text is {} preview&&preview.Contains(success)&&preview.Contains(readyCaption)&&preview.Contains(goal.Id.ToString("D"))&&preview.Contains(inventory)&&preview.Contains(completed),"Linked quest preview incomplete");
+                CaptureTestWindow(modal,"quest-linked-hud-edit");Click(apply);await Until(()=>!modal.IsVisible,"Linked quest apply not closed");
+            }finally{if(modal.IsVisible)modal.Close();}
+            await Until(()=>Action(window,"GraphUndo").IsEnabled,"Linked quest Undo missing");var afterApply=await SavedSource();if(!graphBefore.SequenceEqual(afterApply.Bytes))throw new Exception("Linked quest wrote before Save");
+            Click(Action(window,"GraphUndo"));await Until(()=>!Action(window,"GraphUndo").IsEnabled&&Action(window,"GraphRedo").IsEnabled,"Linked quest not one Undo");
+            modal=await Open();
+            try
+            {
+                var pick=Find<ComboBox>(modal,"QuestEditHudChoice");pick.SelectedIndex=1;
+                await Until(()=>Find<TextBox>(modal,"QuestEditHudProgress").Text==linked.Initial.ProgressText&&!Find<Button>(modal,"QuestEditApply").IsEnabled,"Linked quest HUD Undo incomplete");
+                if(Find<TextBox>(modal,"QuestEditRequired").Text!="3")throw new Exception("Linked quest quantity Undo incorrect");
+                Click(Find<Button>(modal,"QuestEditCancel"));await Until(()=>!modal.IsVisible,"Linked quest Undo modal not closed");
+            }finally{if(modal.IsVisible)modal.Close();}
+            Click(Action(window,"GraphRedo"));await Until(()=>Action(window,"GraphUndo").IsEnabled&&!Action(window,"GraphRedo").IsEnabled,"Linked quest redo missing");
+            Click(Action(window,"SaveNow"));await Until(()=>!window.IsVisible,"Linked quest Save not closed");await opening;
+        }
+        finally{if(graph?.IsVisible==true)graph.Close(false);await opening;}
+        var saved=await SavedSource();var afterDraft=Draft(scene,saved.Document);var afterQuest=afterDraft.QuestTurnInEdits(scene).Single();var afterHud=afterDraft.LinkedQuestMissionHuds(scene,afterQuest).Single();
+        if(afterQuest.Initial.Required!=2||afterQuest.Initial.SuccessText!=success||afterHud.Initial!=edit.Hud!.Apply(linked,2)||
+            !sceneBytes.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)))throw new Exception("Linked quest saved settings/scene incorrect");
+        var touched=new[]{quest.Enough,quest.Spend,quest.Missing,quest.Success,linked.ProgressCondition,linked.InitialCaption,linked.ProgressCaption,linked.ReadyCaption}.ToHashSet();
+        var reversed=saved.Document with{Nodes=saved.Document.Nodes.Select(n=>touched.Contains(n.Id)?source.Document.Nodes.Single(before=>before.Id==n.Id):n).ToArray()};
+        if(!graphBefore.SequenceEqual(GraphJson.Serialize(reversed)))throw new Exception("Linked quest edit changed other graph data");
+        try
+        {
+            OnRunClick(this,new RoutedEventArgs());OnPauseRuntimeClick(this,new RoutedEventArgs());var world=_runtimeService??throw new Exception("Linked quest F5 missing");await Task.Delay(80);world.SetPreviewFocus(true);
+            void Step(int ticks){for(int i=0;i<ticks;i++)OnStepRuntimeClick(this,new RoutedEventArgs());}
+            string Goal()=>world.Hud.Texts.Single(t=>t.Id==goal.Id).Text;
+            void Walk(Func<bool> done){world.SetMovementKey(3,true);for(int i=0;i<240&&!done()&&!world.GameEnded;i++)Step(1);world.SetMovementKey(3,false);if(!done())throw new Exception("Linked quest F5 route not reached");}
+            if(Goal()!=initialCaption)throw new Exception("Linked quest F5 initial caption");Walk(()=>world.SessionState.Read(inventory)==2);Step(15);
+            if(Goal()!=readyCaption||world.SessionState.Read(completed)!=0)throw new Exception("Linked quest F5 readiness not synchronized");
+            Walk(()=>world.LogicStatus==near);world.QueueHudClick(button.Id);Step(15);
+            if(Goal()!=doneCaption||world.SessionState.Read(inventory)!=1||world.SessionState.Read(completed)!=1)throw new Exception("Linked quest F5 delivery mismatch");
+            world.QueueHudClick(button.Id);Step(15);if(world.SessionState.Read(inventory)!=1)throw new Exception("Linked quest repeated spend");Walk(()=>world.GameWon);
+        }finally{StopRuntime();}
+        string data=Data(await ProjectService.ExportGameAsync(runtime,newParent,project,scene));var exported=await _projectService.OpenAsync(data);
+        if(exported.ProjectId!=oldExport.ProjectId)throw new Exception("Linked quest export changed project ID");
+        game=RuntimePreviewWindow.OpenGame(data,saves);
+        try
+        {
+            SmallWindow();await Until(()=>State(0,0)&&Displays(initialCaption),"Linked quest re-export fresh state");
+            Pause();game.UpdateLayout();var load=GameAction("GameLoadCheckpoint");await Until(()=>load.IsEffectivelyVisible&&load.IsEnabled,"Linked quest prior slot load missing");
+            Click(load);await Until(()=>State(3,0)&&Displays(readyCaption),"Linked quest prior saved stock not restored");
+            Move(true);await Until(()=>Displays(near),"Linked quest restored recipient not reached");Move(false);
+            var deliver=game.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid id&&id==button.Id);
+            Click(deliver);await Until(()=>State(1,1)&&Displays(doneCaption),"Linked quest standalone new spend or final HUD incorrect");
+            Click(deliver);await Until(()=>State(1,1)&&Displays(doneCaption),"Linked quest standalone repeated spend");
+            CaptureTestWindow(game,"quest-linked-hud-delivered-small");
+        }finally{game.Close();}
+    }
+
     /// <summary>Re-edit a persistent decision without modifying graph identities, its original HUD or already saved choice.</summary>
     private async Task VerifyExistingBranchConversationEditAsync(DirectoryInfo root)
     {
