@@ -547,6 +547,8 @@ internal sealed partial class GraphEditorWindow : Window
         side.Children.Add(new Border { Height = 1, Background = Brushes.DimGray });
         side.Children.Add(Label(T("GraphVariables"), true));
         side.Children.Add(_variablePicker);
+        side.Children.Add(MakeButton("GraphUses", async () =>
+            await ShowVariableUsesAsync((_variablePicker.SelectedItem as Choice)?.Id)));
         _variableName.PlaceholderText = T("GraphVariableName");
         _variableInitial.PlaceholderText = T("GraphInitial");
         _variablePicker.SelectionChanged += (_, _) =>
@@ -1032,6 +1034,9 @@ internal sealed partial class GraphEditorWindow : Window
             if (BridgeBinding(endpoint) is not null)
                 Item("GraphBridgeOpen", async () => await OpenBridgeSourceAsync(endpoint));
         }
+        if (SceneGraphDraft.VariableReferences(node).Any(pair => _draft.Document.Variables.Any(v => v.Id == pair.Id)))
+            Item("GraphUses", async () => await ShowVariableUsesAsync(SceneGraphDraft.VariableReferences(node)
+                .First(pair => _draft.Document.Variables.Any(v => v.Id == pair.Id)).Id));
         Item("GraphTrace", async () => await ShowNodeTraceAsync(node.Id));
         Item("GraphNodeAppearance", () => EditNodeAppearance(node.NodeTypeId));
         Item("GraphDuplicateNode", () => TryEdit(DuplicateSelection), _draft.CanDuplicate(node.Id));
