@@ -11,6 +11,356 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Author several persistent pickups in one operation and resume both old and newly collected items after re-export.</summary>
+    private async Task VerifyCollectibleGroupRecipeAsync(DirectoryInfo root)
+    {
+        const string key="Inventory.Crystals",caption="Кристаллы: ",prefix="Собрано: ";
+        string L(string resource)=>EditorLocalization.Get(resource);
+        var project=await _projectService.CreateAsync(root.FullName,"Группа предметов");
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        const string sprite="Assets/Sprites/crystal.png";Directory.CreateDirectory(Path.Combine(directory,"Assets/Sprites"));
+        File.Copy(Path.GetFullPath("samples/2D-Demo/Assets/Sprites/crystal.png"),Path.Combine(directory,sprite));
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        ForgeSceneEntity Object(string name,double x)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name},new ForgeTransform2D(x,0,0,1,1));
+        ForgeSceneEntity Zone(ForgeSceneEntity e,int action=0)=>SceneBox2D.Write(e,new SceneBox2D(12,30,IsTrigger:true,TriggerAction:action));
+        ForgeSceneEntity Item(string name,double x,int action=0)=>Zone(ForgeSceneSprite2D.Write(Object(name,x),sprite),action);
+        var player=SceneBox2D.Write(Object("Игрок",0),new SceneBox2D(4,4));var prior=Item("Кристалл",25);
+        var oldSave=Zone(Object("Первая точка",60),6);var a=Item("Кристалл",90);var newSave=Zone(Object("Вторая точка",115),6);var b=Item("Кристалл",145);var c=Item("Кристалл",190);
+        var finish=Zone(Object("Выход",240));var occupied=Item("С чужим входом",300);var visible=Item("С чужой видимостью",340);var builtin=Item("Встроенный финиш",380,3);
+        var text=new HudText{Id=Guid.NewGuid(),Text=caption,Anchor=HudAnchor.TopLeft,OffsetX=12,OffsetY=8,Width=260,Height=30,FontSize=17,Color="#FFFFFF",Binding=new HudBinding{Source=HudValueSource.SessionInt,SessionKey=key}};
+        scene=SceneCheckpointAutosave.Write(SceneHud.Write(new ScenePlayer(player.Id,60).Write(scene with{Entities=[player,prior,oldSave,a,newSave,b,c,finish,occupied,visible,builtin]}),
+            new HudDocument{Version=1,Texts=[text]}),true);
+        await _projectService.SaveSceneAsync(project,scene);
+        var catalog=await _projectService.LoadSceneCatalogAsync(project,scene);
+        var draft=SceneGraphDraft.Create("Сбор",ProjectService.GraphTriggers(scene),ProjectService.GraphSceneTargets(scene,catalog),
+            ProjectService.GraphEntities(scene),ProjectService.GraphButtons(scene),ProjectService.GraphHudElements(scene),hudTexts:ProjectService.GraphHudTexts(scene));
+        draft.AttachPersistentCollectible(prior,new(key,1,prefix));draft.AttachObjectiveGate(finish,new(key,7,"Нужно больше кристаллов.",ObjectiveGateAction.Win));
+        var existing=draft.AddNode(GraphNodeTypes.TriggerEnter,40,3000);draft.SetProperties(existing,"",occupied.Id,0);draft.Connect(existing,"out",draft.AddNode(GraphNodeTypes.End,320,3000));
+        var start=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;var continuation=draft.Document.Connections.Single(e=>e.FromNodeId==start&&e.FromPortId=="out").ToNodeId;
+        var hide=draft.AddNode(GraphNodeTypes.SetVisible,40,3300);draft.SetProperties(hide,"",visible.Id,0,visible:false);draft.Connect(start,"out",hide);draft.Connect(hide,"out",continuation);
+        var source=await ProjectService.SaveSceneGraphAsync(project,scene,draft.Document,null);
+        var settings=new CollectibleGroupSettings([a.Id,b.Id,c.Id],new(key,2,prefix));
+        var eligible=CollectibleGroupSettings.AvailableEntities(scene,source.Document);
+        if(!eligible.Select(e=>e.Id).ToHashSet().SetEquals(settings.Entities))throw new Exception("Collection group eligible set mismatch");
+        SceneGraphDraft Draft(GraphDocument doc)=>new(doc,ProjectService.GraphTriggers(scene),ProjectService.GraphSceneTargets(scene,catalog),
+            ProjectService.GraphEntities(scene),ProjectService.GraphButtons(scene),ProjectService.GraphHudElements(scene),hudTexts:ProjectService.GraphHudTexts(scene));
+        var fixture=Draft(source.Document);
+        foreach(var invalid in new[]{settings with{Entities=[a.Id,a.Id]},settings with{Entities=[a.Id,prior.Id]},settings with{Entities=[a.Id,occupied.Id]},settings with{Entities=[a.Id,visible.Id]},settings with{Entities=[a.Id,builtin.Id]},settings with{Entities=[a.Id,Guid.NewGuid()]},settings with{Item=settings.Item with{CounterKey=CollectibleScriptSettings.FlagKey(a.Id)}},settings with{Item=settings.Item with{Amount=0}},settings with{Entities=Enumerable.Repeat(a.Id,17).ToArray()}})
+        {
+            try{fixture.InsertCollectibleGroup(scene,invalid);throw new Exception("Invalid collection group accepted");}catch(InvalidOperationException){}
+            if(!ReferenceEquals(fixture.Document,source.Document)||fixture.CanUndo)throw new Exception("Invalid group changed graph");
+        }
+        // Prove rollback even if a later item exhausts the existing graph node budget.
+        var dense=Draft(source.Document);var denseStart=dense.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
+        var oldNext=dense.Document.Connections.Single(e=>e.FromNodeId==denseStart&&e.FromPortId=="out").ToNodeId;
+        Guid tail=denseStart;
+        while(dense.Document.Nodes.Length<GraphCompiler.MaxNodes-16)
+        {
+            var filler=dense.AddNode(GraphNodeTypes.Message,40,4000);dense.SetProperties(filler,"Прочее авторское начало",null,0);dense.Connect(tail,"out",filler);tail=filler;
+        }
+        dense.Connect(tail,"out",oldNext);_=dense.Compile();var denseBefore=dense.Document;
+        try{dense.InsertCollectibleGroup(scene,settings);throw new Exception("Over-budget group accepted");}
+        catch(InvalidOperationException){}catch(GraphDiagnosticException){}
+        if(!ReferenceEquals(dense.Document,denseBefore))throw new Exception("Over-budget group partially changed draft");
+
+        string runtime=Path.Combine(root.FullName,"GroupPickupRuntime"),oldParent=Path.Combine(root.FullName,"GroupPickupOld"),newParent=Path.Combine(root.FullName,"GroupPickupNew"),saves=Path.Combine(root.FullName,"GroupPickupSaves");
+        Directory.CreateDirectory(Path.Combine(runtime,"Engine"));Directory.CreateDirectory(Path.Combine(runtime,"Editor"));Directory.CreateDirectory(oldParent);Directory.CreateDirectory(newParent);
+        File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");WriteRuntimeFixtureManifest(runtime);
+        string Data(string exe)=>Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj");
+        string oldData=Data(await ProjectService.ExportGameAsync(runtime,oldParent,project,scene));var oldExport=await _projectService.OpenAsync(oldData);
+        var auto=CheckpointSaveStore.Autosave(saves,oldExport.ProjectId);
+        var game=RuntimePreviewWindow.OpenGame(oldData,saves);
+        bool Displays(string t)=>game.GetVisualDescendants().OfType<TextBlock>().Any(label=>label.IsEffectivelyVisible&&label.Text==t);
+        bool Count(int n)=>Displays(caption+n);
+        bool Visible(Guid id)=>game.GetVisualDescendants().OfType<Border>().Any(b=>b.Tag is Guid tag&&tag==id&&b.IsEffectivelyVisible&&b.Child is Image{Source:not null});
+        async Task Until(Func<bool> ok,string error){for(int i=0;i<220&&!ok();i++)await Task.Delay(40);if(!ok())throw new Exception(error);}
+        void Move(bool down)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=down?KeyDownEvent:KeyUpEvent,PhysicalKey=PhysicalKey.D});
+        void SmallWindow(){game.Width=640;game.Height=420;game.Show();}
+        try
+        {
+            SmallWindow();await Until(()=>Count(0)&&Visible(prior.Id),"Group old standalone fresh state");
+            Move(true);await Until(()=>auto.Exists()&&auto.Load().ZoneId==oldSave.Id&&auto.Load().Session.Any(v=>v.Key==key&&v.Value==1),"Group old checkpoint missing");Move(false);
+            if(!auto.Load().Session.Any(v=>v.Key==CollectibleScriptSettings.FlagKey(prior.Id)&&v.Value==1))throw new Exception("Group old pickup flag missing");
+        }finally{game.Close();}
+        byte[] sceneBytes=File.ReadAllBytes(scene.SceneFilePath),graphBefore=source.Bytes.ToArray();
+        await ShowProjectAsync(project);
+        var opening=ShowSceneGraphAsync();GraphEditorWindow? graph=null;
+        static T Find<T>(Window window,string name)where T:Control=>window.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+        static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Button Action(Window window,string resource)=>window.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L(resource));
+        async Task<SceneGraphSource> SavedSource()=>await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Group graph source disappeared");
+        try
+        {
+            await Until(()=>(graph=OwnedWindows.OfType<GraphEditorWindow>().SingleOrDefault(w=>w.IsVisible)) is not null,"Group graph editor missing");
+            var window=graph??throw new Exception("Group null graph");Click(Action(window,"GraphMoreTools"));
+            async Task<Window> Open()
+            {
+                Click(Action(window,"GraphRecipes"));await Until(()=>window.OwnedWindows.Any(w=>w.IsVisible&&w.Title==L("GraphRecipes")),"Group recipe picker missing");
+                return window.OwnedWindows.Single(w=>w.IsVisible&&w.Title==L("GraphRecipes"));
+            }
+            var modal=await Open();
+            try
+            {
+                Find<ComboBox>(modal,"GraphRecipeChoice").SelectedIndex=7;
+                var list=Find<ListBox>(modal,"GraphCollectibleGroupItems");var insert=Find<Button>(modal,"GraphRecipeInsert");
+                await Until(()=>list.IsEffectivelyVisible&&list.Items.Count==3&&!insert.IsEnabled,"Group picker eligibility/implicit selection mismatch");
+                Click(Find<Button>(modal,"GraphCollectibleGroupSelectAll"));Find<TextBox>(modal,"GraphCollectibleGroupKey").Text=key;Find<TextBox>(modal,"GraphCollectibleGroupAmount").Text="2";Find<TextBox>(modal,"GraphCollectibleGroupPrefix").Text=prefix;
+                await Until(()=>insert.IsEnabled&&list.SelectedItems!.Count==3&&Find<TextBlock>(modal,"GraphCollectibleGroupPreview").Text is {} preview&&preview.Contains(key)&&settings.Entities.All(id=>preview.Contains(id.ToString("D")))&&preview.Contains("6"),"Group preview missing exact identities/total");
+                Find<TextBox>(modal,"GraphCollectibleGroupAmount").Text="0";await Until(()=>!insert.IsEnabled,"Group accepted zero award");
+                Find<TextBox>(modal,"GraphCollectibleGroupAmount").Text="2";Click(Find<Button>(modal,"GraphCollectibleGroupClear"));await Until(()=>!insert.IsEnabled&&list.SelectedItems!.Count==0,"Group clear retained selection");
+                list.SelectedItems!.Add(list.Items.Cast<object>().Single(o=>o.ToString()!.Contains(a.Id.ToString("D"))));
+                await Until(()=>!insert.IsEnabled,"Group accepted single item");
+                list.SelectedItems!.Add(list.Items.Cast<object>().Single(o=>o.ToString()!.Contains(b.Id.ToString("D"))));
+                await Until(()=>insert.IsEnabled&&Find<TextBlock>(modal,"GraphCollectibleGroupPreview").Text!.Contains("4"),"Group custom subset preview missing");
+                Click(Find<Button>(modal,"GraphRecipeCancel"));await Until(()=>!modal.IsVisible,"Group cancel not closed");
+            }
+            finally{if(modal.IsVisible)modal.Close();}
+            var afterCancel=await SavedSource();if(Action(window,"GraphUndo").IsEnabled||!graphBefore.SequenceEqual(afterCancel.Bytes))throw new Exception("Group cancel changed graph");
+            modal=await Open();
+            try
+            {
+                Find<ComboBox>(modal,"GraphRecipeChoice").SelectedIndex=7;Click(Find<Button>(modal,"GraphCollectibleGroupSelectAll"));
+                Find<TextBox>(modal,"GraphCollectibleGroupKey").Text=key;Find<TextBox>(modal,"GraphCollectibleGroupAmount").Text="2";Find<TextBox>(modal,"GraphCollectibleGroupPrefix").Text=prefix;
+                var insert=Find<Button>(modal,"GraphRecipeInsert");await Until(()=>insert.IsEnabled,"Group valid draft rejected");modal.UpdateLayout();await Task.Delay(100);CaptureTestWindow(modal,"collectible-group-preview");
+                Click(insert);await Until(()=>!modal.IsVisible,"Group insert not closed");
+            }finally{if(modal.IsVisible)modal.Close();}
+            await Until(()=>Action(window,"GraphUndo").IsEnabled,"Group Undo missing");var afterApply=await SavedSource();if(!graphBefore.SequenceEqual(afterApply.Bytes))throw new Exception("Group wrote before Save");
+            Click(Action(window,"GraphUndo"));await Until(()=>!Action(window,"GraphUndo").IsEnabled&&Action(window,"GraphRedo").IsEnabled,"Group not one Undo");
+            Click(Action(window,"GraphRedo"));await Until(()=>Action(window,"GraphUndo").IsEnabled&&!Action(window,"GraphRedo").IsEnabled,"Group redo missing");
+            Click(Action(window,"SaveNow"));await Until(()=>!window.IsVisible,"Group Save not closed");await opening;
+        }
+        finally{if(graph?.IsVisible==true)graph.Close(false);await opening;}
+        var saved=await SavedSource();
+        if(!sceneBytes.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath))||CollectibleGroupSettings.AvailableEntities(scene,saved.Document).Length!=0||
+            source.Document.Nodes.Any(n=>!saved.Document.Nodes.Any(after=>after.Id==n.Id&&after.NodeTypeId==n.NodeTypeId&&after.Properties.Count==n.Properties.Count&&n.Properties.All(p=>after.Properties.TryGetValue(p.Key,out var value)&&value.GetRawText()==p.Value.GetRawText())))||
+            saved.Document.Nodes.Where(n=>n.NodeTypeId==GraphNodeTypes.CommandSessionInt&&SceneGraphDraft.ReadValue(n,"operation")=="set"&&settings.Entities.Select(CollectibleScriptSettings.FlagKey).Contains(SceneGraphDraft.ReadValue(n,"key"))).Count()!=3)
+            throw new Exception("Group changed authored entities/nodes or missing exact private flags");
+        try
+        {
+            OnRunClick(this,new RoutedEventArgs());OnPauseRuntimeClick(this,new RoutedEventArgs());var world=_runtimeService??throw new Exception("Group F5 missing");await Task.Delay(80);world.SetPreviewFocus(true);
+            void Step(int ticks){for(int i=0;i<ticks;i++)OnStepRuntimeClick(this,new RoutedEventArgs());}
+            void Walk(int direction,Func<bool> done){world.SetMovementKey(direction,true);for(int i=0;i<300&&!done()&&!world.GameEnded;i++)Step(1);world.SetMovementKey(direction,false);if(!done())throw new Exception("Group F5 route not reached");}
+            Walk(3,()=>world.SessionState.Read(key)==3);if(world.CaptureSnapshot().Single(e=>e.Id==prior.Id).Visible||world.CaptureSnapshot().Single(e=>e.Id==a.Id).Visible)throw new Exception("Group F5 first flags/visibility");
+            Walk(1,()=>world.CaptureSnapshot().Single(e=>e.Id==player.Id).Transform.PositionX<70);
+            Walk(3,()=>world.SessionState.Read(key)==7);
+            if(settings.Entities.Any(id=>world.SessionState.Read(CollectibleScriptSettings.FlagKey(id))!=1||world.CaptureSnapshot().Single(e=>e.Id==id).Visible))throw new Exception("Group F5 individual item flags missing");
+            Walk(3,()=>world.GameWon);
+        }finally{StopRuntime();}
+        string data=Data(await ProjectService.ExportGameAsync(runtime,newParent,project,scene));var exported=await _projectService.OpenAsync(data);
+        if(exported.ProjectId!=oldExport.ProjectId)throw new Exception("Group re-export changed project identity");
+        async Task Load(Guid zone,int count)
+        {
+            SmallWindow();await Until(()=>Count(0),"Group standalone fresh reopen");game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.Escape});game.UpdateLayout();
+            var slots=game.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="GameSaveSlotChoice");slots.SelectedIndex=CheckpointSaveStore.SlotCount;
+            var load=game.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L("GameLoadCheckpoint"));
+            await Until(()=>load.IsEffectivelyVisible&&load.IsEnabled,"Group previous autosave unavailable");
+            if(auto.Load().ZoneId!=zone)throw new Exception("Group incorrect autosave zone");
+            Click(load);await Until(()=>Count(count),"Group restored stock incorrect");
+        }
+        game=RuntimePreviewWindow.OpenGame(data,saves);
+        try
+        {
+            await Load(oldSave.Id,1);await Until(()=>!Visible(prior.Id)&&Visible(a.Id)&&Visible(b.Id)&&Visible(c.Id),"Group old save flags/remaining items incorrect");
+            Move(true);await Until(()=>Count(3)&&auto.Exists()&&auto.Load().ZoneId==newSave.Id&&auto.Load().Session.Any(v=>v.Key==CollectibleScriptSettings.FlagKey(a.Id)&&v.Value==1),"Group new partial autosave missing");Move(false);
+            CaptureTestWindow(game,"collectible-group-partial-small");
+        }finally{game.Close();}
+        game=RuntimePreviewWindow.OpenGame(data,saves);
+        try
+        {
+            await Load(newSave.Id,3);await Until(()=>!Visible(prior.Id)&&!Visible(a.Id)&&Visible(b.Id)&&Visible(c.Id),"Group partial save restored wrong pickups");
+            Move(true);await Until(()=>Count(7)&&Displays(L("ScriptObjectiveReached")),"Group remaining pickups/finish missing");Move(false);
+            if(settings.Entities.Any(Visible))throw new Exception("Group collected items visible again");
+        }finally{game.Close();}
+    }
+
+    /// <summary>Retarget one saved branching route without changing the branch decision or relocating old saves.</summary>
+    private async Task VerifyExistingChoicePortalEditAsync(DirectoryInfo root)
+    {
+        const string key="Route.Choice",power="Route.Power",alternateLabel="Новая башня",blocked="Выберите дорогу у проводника.";
+        string L(string resource)=>EditorLocalization.Get(resource);
+        var project=await _projectService.CreateFromTemplateAsync(root.FullName,"Edit expedition routes",Path.GetFullPath("samples/2D-Demo"),branchExpedition:true);
+        var camp=await _projectService.LoadMainSceneAsync(project);var initialCatalog=await _projectService.LoadSceneCatalogAsync(project);
+        var garden=initialCatalog.Single(s=>s.Name==L("BranchExpeditionGarden"));var tower=initialCatalog.Single(s=>s.Name==L("BranchExpeditionTower"));
+        var alternate=await _projectService.CreateSceneAsync(project,alternateLabel);
+        var alternateActor=SceneBox2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Игрок"},new ForgeTransform2D(0,0,0,1,1)),new SceneBox2D(4,4));
+        HudText Text(string text,double y,HudBinding? binding=null)=>new(){Id=Guid.NewGuid(),Text=text,Anchor=HudAnchor.TopLeft,OffsetX=8,OffsetY=y,Width=420,Height=28,FontSize=18,Color="#FFFFFF",Binding=binding};
+        alternate=SceneHud.Write(new ScenePlayer(alternateActor.Id,80).Write(alternate with{Entities=[alternateActor]}),new HudDocument{Version=1,
+            Texts=[Text(alternateLabel,8),Text(L("BranchExpeditionChoiceCount"),40,new HudBinding{Source=HudValueSource.SessionInt,SessionKey=key})]});
+        await _projectService.SaveSceneAsync(project,alternate);var catalog=await _projectService.LoadSceneCatalogAsync(project,camp);
+        var campHud=SceneHud.Read(camp);var towerHud=SceneHud.Read(tower);
+        var gardenButton=campHud.Buttons.Single(b=>b.Text==L("BranchExpeditionGardenButton"));var towerButton=campHud.Buttons.Single(b=>b.Text==L("BranchExpeditionTowerButton"));var powerButton=towerHud.Buttons.Single();
+        var guide=camp.Entities.Single(e=>e.Name==L("ExpeditionGuide"));var portal=camp.Entities.Single(e=>e.Name==L("BranchExpeditionPortal"));
+        var console=tower.Entities.Single(e=>e.Name==L("BranchExpeditionConsole"));var campSave=camp.Entities.Single(e=>e.Name==L("ExpeditionCheckpoint"));var towerSave=tower.Entities.Single(e=>e.Name==L("ExpeditionCheckpoint"));
+        var campPlayer=ScenePlayer.Read(camp).Id??throw new Exception("Choice portal edit camp actor missing");var towerPlayer=ScenePlayer.Read(tower).Id??throw new Exception("Choice portal edit tower actor missing");
+        var toggle=new SharedSwitchSettings(power,L("BranchExpeditionPowerOn"),L("BranchExpeditionPowerOff"),"E",powerButton.Id);
+        var source=await ProjectService.ReadSceneGraphSourceAsync(project,camp)??throw new Exception("Choice portal edit initial graph missing");
+        SceneGraphDraft Draft(ForgeSceneManifest scene,GraphDocument doc)=>new(doc,ProjectService.GraphTriggers(scene),ProjectService.GraphSceneTargets(scene,catalog),
+            ProjectService.GraphEntities(scene),ProjectService.GraphButtons(scene),ProjectService.GraphHudElements(scene),hudTexts:ProjectService.GraphHudTexts(scene));
+        var fixture=Draft(camp,source.Document);var shape=fixture.ChoicePortalEdits(camp).Single();
+        var original=shape.Initial;var edited=original with{SecondScene=alternate.SceneId,BlockMessage=blocked};
+        if(shape.Trigger!=portal.Id||shape.ChoiceKey!=key||original.FirstScene!=garden.SceneId||original.SecondScene!=tower.SceneId||
+            fixture.ApplyChoicePortalEdit(camp,shape,original)||fixture.CanUndo||shape.ChangedCount(edited)!=2)throw new Exception("Choice portal edit initial identity or no-op incorrect");
+        foreach(var invalid in new[]{edited with{ChoiceKey="Different.Key"},edited with{SecondScene=camp.SceneId},edited with{SecondScene=garden.SceneId},edited with{SecondScene=Guid.NewGuid()},edited with{BlockMessage=" "}})
+        {
+            try{fixture.ApplyChoicePortalEdit(camp,shape,invalid);throw new Exception("Choice portal edit invalid choice accepted");}catch(InvalidOperationException){}
+            if(!ReferenceEquals(fixture.Document,source.Document))throw new Exception("Choice portal invalid edit changed graph");
+        }
+        var stale=Draft(camp,source.Document);var staleShape=stale.ChoicePortalEdits(camp).Single();stale.SetProperties(staleShape.BlockMessage,"Новая правка",null,0);var retained=stale.Document;
+        try{stale.ApplyChoicePortalEdit(camp,staleShape,edited);throw new Exception("Choice portal edit stale shape accepted");}catch(InvalidOperationException){}
+        if(!ReferenceEquals(stale.Document,retained))throw new Exception("Choice portal stale apply mutated draft");
+        var altered=Draft(camp,source.Document);var condition=altered.Document.Nodes.First(n=>shape.Nodes.Contains(n.Id)&&n.NodeTypeId==GraphNodeTypes.BranchSessionInt);
+        altered.SetProperties(condition.Id,key,null,1,sessionOperation:"ge");
+        if(altered.ChoicePortalEdits(camp).Length!=0)throw new Exception("Choice portal edited nonexclusive comparison accepted");
+        var external=Draft(camp,source.Document);var input=external.AddNode(GraphNodeTypes.KeyDown,40,3200);external.SetProperties(input,"F",null,0);external.Connect(input,"out",shape.SecondTransition);
+        if(external.ChoicePortalEdits(camp).Length!=0)throw new Exception("Choice portal extra event accepted");
+        var otherPortal=portal with{Id=Guid.NewGuid(),Name="Другой портал"};var extended=camp with{Entities=[..camp.Entities,otherPortal]};
+        var two=Draft(extended,source.Document);two.AttachChoicePortal(otherPortal,new("Other.Choice",garden.SceneId,tower.SceneId,"Другой выбор"));
+        var both=two.ChoicePortalEdits(extended);
+        if(both.Length!=2||both.Single(s=>s.Trigger==portal.Id).Nodes.Overlaps(both.Single(s=>s.Trigger==otherPortal.Id).Nodes)||
+            !two.ApplyChoicePortalEdit(extended,both.Single(s=>s.Trigger==portal.Id),edited)||
+            two.ChoicePortalEdits(extended).Single(s=>s.Trigger==otherPortal.Id).Initial.ChoiceKey!="Other.Choice")
+            throw new Exception("Choice portal independent route identity lost");
+
+        string runtime=Path.Combine(root.FullName,"ChoiceEditRuntime"),oldParent=Path.Combine(root.FullName,"ChoiceEditOld"),newParent=Path.Combine(root.FullName,"ChoiceEditNew"),saves=Path.Combine(root.FullName,"ChoiceEditSaves");
+        Directory.CreateDirectory(Path.Combine(runtime,"Engine"));Directory.CreateDirectory(Path.Combine(runtime,"Editor"));Directory.CreateDirectory(oldParent);Directory.CreateDirectory(newParent);
+        File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");WriteRuntimeFixtureManifest(runtime);
+        string Data(string exe)=>Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj");
+        string oldData=Data(await ProjectService.ExportGameAsync(runtime,oldParent,project,camp));var exportedOld=await _projectService.OpenAsync(oldData);
+        var store=new CheckpointSaveStore(saves,exportedOld.ProjectId,1);var towerStore=new CheckpointSaveStore(saves,exportedOld.ProjectId,2);var auto=CheckpointSaveStore.Autosave(saves,exportedOld.ProjectId);
+        var game=RuntimePreviewWindow.OpenGame(oldData,saves);
+        bool Displays(string t)=>game.GetVisualDescendants().OfType<TextBlock>().Any(label=>label.IsEffectivelyVisible&&label.Text==t);
+        bool Choice(int value)=>Displays(L("BranchExpeditionChoiceCount")+value);
+        async Task Until(Func<bool> ok,string error){for(int i=0;i<220&&!ok();i++)await Task.Delay(40);if(!ok())throw new Exception(error);}
+        void Move(PhysicalKey input,bool down)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=down?KeyDownEvent:KeyUpEvent,PhysicalKey=input});
+        void ClickHud(Guid button)=>game.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid id&&id==button).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        void Pause()=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.Escape});
+        Button GameAction(string resource)=>game.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L(resource));
+        void SmallWindow(){game.Width=640;game.Height=420;game.Show();}
+        Border? Marker(Guid id)=>game.GetVisualDescendants().OfType<Border>().FirstOrDefault(b=>b.Tag is Guid tag&&tag==id&&b.IsEffectivelyVisible);
+        static double Center(Border visual)=>Canvas.GetLeft(visual)+visual.Width*.5;
+        async Task Approach(Guid actor,Guid interaction,string message)
+        {
+            Move(PhysicalKey.D,true);await Until(()=>Displays(message)&&Marker(actor) is {} player&&Marker(interaction) is {} target&&Center(player)>=Center(target),"Choice portal edit guide/console interior unreachable");Move(PhysicalKey.D,false);
+        }
+        try
+        {
+            SmallWindow();await Until(()=>Choice(0)&&Displays(L("BranchExpeditionCamp")),"Choice portal edit old fresh camp");
+            await Approach(campPlayer,guide.Id,L("BranchExpeditionPrompt"));ClickHud(towerButton.Id);await Until(()=>Choice(2)&&Displays(L("BranchExpeditionTowerChoice")),"Choice portal edit old chosen route");
+            Move(PhysicalKey.D,true);await Until(()=>auto.Exists()&&auto.Load().SceneId==camp.SceneId&&auto.Load().ZoneId==campSave.Id,"Choice portal edit old camp autosave");Move(PhysicalKey.D,false);
+            Pause();game.UpdateLayout();var save=GameAction("GameSaveCheckpoint");await Until(()=>save.IsEffectivelyVisible&&save.IsEnabled,"Choice portal edit old manual save unavailable");
+            save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Until(()=>store.Exists(),"Choice portal edit old manual slot missing");
+            if(store.Load().Session.Single(v=>v.Key==key).Value!=2)throw new Exception("Choice portal edit old slot branch incorrect");
+            Pause();Move(PhysicalKey.D,true);await Until(()=>Choice(2)&&Displays(L("BranchExpeditionTower")),"Choice portal old tower transition missing");Move(PhysicalKey.D,false);
+            await Approach(towerPlayer,console.Id,toggle.NearPrompt);ClickHud(powerButton.Id);await Until(()=>Displays(L("BranchExpeditionTowerReady")),"Choice portal old power not enabled");
+            Move(PhysicalKey.D,true);await Until(()=>auto.Exists()&&auto.Load().SceneId==tower.SceneId&&auto.Load().ZoneId==towerSave.Id&&auto.Load().Session.Any(v=>v.Key==power&&v.Value==1),"Choice portal old tower checkpoint missing");Move(PhysicalKey.D,false);
+            Pause();game.UpdateLayout();var slots=game.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="GameSaveSlotChoice");slots.SelectedIndex=1;
+            var towerSaveButton=GameAction("GameSaveCheckpoint");await Until(()=>towerSaveButton.IsEffectivelyVisible&&towerSaveButton.IsEnabled,"Choice portal old tower manual save unavailable");
+            towerSaveButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Until(()=>towerStore.Exists()&&towerStore.Load().SceneId==tower.SceneId,"Choice portal old tower slot missing");
+        }finally{game.Close();}
+        byte[] sceneBytes=File.ReadAllBytes(camp.SceneFilePath),graphBefore=source.Bytes.ToArray(),destinationBytes=File.ReadAllBytes(alternate.SceneFilePath);
+        DateTime destinationTime=File.GetLastWriteTimeUtc(alternate.SceneFilePath);
+        await ShowProjectAsync(project);
+        var opening=ShowSceneGraphAsync();GraphEditorWindow? graph=null;
+        static T Find<T>(Window window,string name)where T:Control=>window.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+        static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Button Action(Window window,string resource)=>window.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L(resource));
+        async Task<SceneGraphSource> SavedSource()=>await ProjectService.ReadSceneGraphSourceAsync(project,camp)??throw new Exception("Choice portal edit source disappeared");
+        try
+        {
+            await Until(()=>(graph=OwnedWindows.OfType<GraphEditorWindow>().SingleOrDefault(w=>w.IsVisible)) is not null,"Choice portal edit graph editor missing");
+            var window=graph??throw new Exception("Choice portal edit graph null");var launch=Find<Button>(window,"GraphChoicePortalEditButton");
+            if(!launch.IsEffectivelyVisible)throw new Exception("Choice portal edit toolbar action missing");Click(Action(window,"GraphMoreTools"));
+            async Task<ChoicePortalEditWindow> Open()
+            {
+                Click(launch);await Until(()=>window.OwnedWindows.OfType<ChoicePortalEditWindow>().Any(w=>w.IsVisible),"Choice portal edit modal missing");
+                return window.OwnedWindows.OfType<ChoicePortalEditWindow>().Single(w=>w.IsVisible);
+            }
+            void Set(ChoicePortalEditWindow dialog)
+            {
+                var pick=Find<ComboBox>(dialog,"ChoicePortalEditSecond");pick.SelectedItem=pick.Items.OfType<PortalRepairWindow.Destination>().Single(d=>d.Id==alternate.SceneId);
+                Find<TextBox>(dialog,"ChoicePortalEditBlocked").Text=blocked;
+            }
+            var modal=await Open();
+            try
+            {
+                var apply=Find<Button>(modal,"ChoicePortalEditApply");var pick=Find<ComboBox>(modal,"ChoicePortalEditSecond");
+                if(apply.IsEnabled||pick.Items.Count!=3||!Find<TextBlock>(modal,"ChoicePortalEditIdentity").Text!.Contains(portal.Id.ToString("D"))||
+                    !Find<TextBlock>(modal,"ChoicePortalEditIdentity").Text!.Contains(key))throw new Exception("Choice portal edit identity/no-op incorrect");
+                Set(modal);await Until(()=>apply.IsEnabled,"Choice portal valid re-edit rejected");
+                pick.SelectedItem=pick.Items.OfType<PortalRepairWindow.Destination>().Single(d=>d.Id==garden.SceneId);await Until(()=>!apply.IsEnabled,"Choice portal accepted duplicate target");
+                Click(Find<Button>(modal,"ChoicePortalEditReset"));await Until(()=>!apply.IsEnabled&&pick.SelectedItem is PortalRepairWindow.Destination d&&d.Id==tower.SceneId,"Choice portal edit reset failed");
+                Set(modal);await Until(()=>apply.IsEnabled,"Choice portal valid draft not restored");Click(Find<Button>(modal,"ChoicePortalEditCancel"));await Until(()=>!modal.IsVisible,"Choice portal edit cancel not closed");
+            }finally{if(modal.IsVisible)modal.Close();}
+            var afterCancel=await SavedSource();if(Action(window,"GraphUndo").IsEnabled||!graphBefore.SequenceEqual(afterCancel.Bytes))throw new Exception("Choice portal cancel changed graph");
+            // A valid scene file can be edited while the modal is open. Do not silently accept the stale destination snapshot.
+            modal=await Open();
+            try
+            {
+                Set(modal);var apply=Find<Button>(modal,"ChoicePortalEditApply");await Until(()=>apply.IsEnabled,"Choice portal stale target setup");
+                File.AppendAllText(alternate.SceneFilePath,"\n");Click(apply);await Until(()=>!modal.IsVisible,"Choice portal stale modal did not close");
+                await Until(()=>window.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text==L("ScriptChoicePortalEditUnsupported")),"Choice portal stale destination not rejected");
+                if(Action(window,"GraphUndo").IsEnabled)throw new Exception("Choice portal stale destination changed draft");
+            }
+            finally
+            {
+                if(modal.IsVisible)modal.Close();File.WriteAllBytes(alternate.SceneFilePath,destinationBytes);File.SetLastWriteTimeUtc(alternate.SceneFilePath,destinationTime);
+            }
+            modal=await Open();
+            try
+            {
+                Set(modal);var apply=Find<Button>(modal,"ChoicePortalEditApply");
+                await Until(()=>apply.IsEnabled&&Find<TextBlock>(modal,"ChoicePortalEditPreview").Text is {} preview&&preview.Contains(key)&&preview.Contains(garden.SceneId.ToString("D"))&&preview.Contains(alternate.SceneId.ToString("D"))&&preview.Contains(blocked),"Choice portal edit preview incomplete");
+                modal.UpdateLayout();await Task.Delay(100);CaptureTestWindow(modal,"choice-portal-edit-preview");Click(apply);await Until(()=>!modal.IsVisible,"Choice portal apply not closed");
+            }finally{if(modal.IsVisible)modal.Close();}
+            await Until(()=>Action(window,"GraphUndo").IsEnabled,"Choice portal edit Undo missing");var afterApply=await SavedSource();if(!graphBefore.SequenceEqual(afterApply.Bytes))throw new Exception("Choice portal edit wrote before Save");
+            Click(Action(window,"GraphUndo"));await Until(()=>!Action(window,"GraphUndo").IsEnabled&&Action(window,"GraphRedo").IsEnabled,"Choice portal edit not one Undo");
+            modal=await Open();
+            try{if(Find<ComboBox>(modal,"ChoicePortalEditSecond").SelectedItem is not PortalRepairWindow.Destination target||target.Id!=tower.SceneId||Find<TextBox>(modal,"ChoicePortalEditBlocked").Text!=original.BlockMessage)throw new Exception("Choice portal edit Undo incorrect");Click(Find<Button>(modal,"ChoicePortalEditCancel"));await Until(()=>!modal.IsVisible,"Choice portal Undo modal not closed");}
+            finally{if(modal.IsVisible)modal.Close();}
+            Click(Action(window,"GraphRedo"));await Until(()=>Action(window,"GraphUndo").IsEnabled&&!Action(window,"GraphRedo").IsEnabled,"Choice portal edit redo missing");
+            Click(Action(window,"SaveNow"));await Until(()=>!window.IsVisible,"Choice portal edit Save not closed");await opening;
+        }
+        finally{if(graph?.IsVisible==true)graph.Close(false);await opening;}
+        var saved=await SavedSource();var after=Draft(camp,saved.Document).ChoicePortalEdits(camp).Single();
+        if(after.Initial!=edited||!sceneBytes.SequenceEqual(File.ReadAllBytes(camp.SceneFilePath)))throw new Exception("Choice portal saved values/scene incorrect");
+        var touched=new[]{shape.SecondTransition,shape.BlockMessage}.ToHashSet();
+        var reversed=saved.Document with{Nodes=saved.Document.Nodes.Select(n=>touched.Contains(n.Id)?source.Document.Nodes.Single(before=>before.Id==n.Id):n).ToArray()};
+        if(!graphBefore.SequenceEqual(GraphJson.Serialize(reversed)))throw new Exception("Choice portal edit changed other graph data");
+        try
+        {
+            OnRunClick(this,new RoutedEventArgs());OnPauseRuntimeClick(this,new RoutedEventArgs());var world=_runtimeService??throw new Exception("Choice portal edit F5 missing");await Task.Delay(80);world.SetPreviewFocus(true);
+            void Step(int ticks){for(int i=0;i<ticks;i++)OnStepRuntimeClick(this,new RoutedEventArgs());}
+            void Walk(int direction,Func<bool> done){world.SetMovementKey(direction,true);for(int i=0;i<300&&!done()&&ReferenceEquals(_runtimeService,world);i++)Step(1);if(ReferenceEquals(_runtimeService,world))world.SetMovementKey(direction,false);if(!done())throw new Exception("Choice portal edit F5 route not reached");}
+            Walk(3,()=>world.LogicStatus==blocked);if(_runtimeScene?.SceneId!=camp.SceneId||world.SessionState.Read(key)!=0)throw new Exception("Choice portal edited block not enforced");
+            Walk(1,()=>world.LogicStatus==L("BranchExpeditionPrompt")&&world.CaptureSnapshot().Single(e=>e.Id==campPlayer).Transform.PositionX<=-175);
+            world.QueueHudClick(gardenButton.Id);Step(16);if(world.SessionState.Read(key)!=1)throw new Exception("Choice portal edit first choice missing");
+            Walk(3,()=>_runtimeScene?.SceneId==garden.SceneId);if(_runtimeService?.SessionState.Read(key)!=1)throw new Exception("Choice portal edit original first route changed");
+        }finally{StopRuntime();}
+        string data=Data(await ProjectService.ExportGameAsync(runtime,newParent,project,camp));var exported=await _projectService.OpenAsync(data);
+        if(exported.ProjectId!=exportedOld.ProjectId)throw new Exception("Choice portal edit project ID changed");
+        async Task Load(int slot,string goal)
+        {
+            SmallWindow();await Until(()=>Choice(0)&&Displays(L("BranchExpeditionCamp")),"Choice portal edit fresh reopen");
+            Pause();game.UpdateLayout();var slots=game.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="GameSaveSlotChoice");slots.SelectedIndex=slot;
+            var load=GameAction("GameLoadCheckpoint");await Until(()=>load.IsEffectivelyVisible&&load.IsEnabled,"Choice portal edit prior save unavailable");
+            Click(load);await Until(()=>Choice(2)&&Displays(goal),"Choice portal edit saved choice not restored");
+        }
+        game=RuntimePreviewWindow.OpenGame(data,saves);
+        try
+        {
+            await Load(0,L("BranchExpeditionReady"));Move(PhysicalKey.D,true);
+            await Until(()=>Choice(2)&&Displays(alternateLabel),"Choice portal edit saved branch did not reach new destination");Move(PhysicalKey.D,false);
+            CaptureTestWindow(game,"choice-portal-edited-destination");
+        }finally{game.Close();}
+        game=RuntimePreviewWindow.OpenGame(data,saves);
+        try
+        {
+            await Load(1,L("BranchExpeditionTowerReady"));
+            if(!Displays(L("BranchExpeditionTower"))||!Displays(L("BranchExpeditionPowerCount")+"1")||Displays(alternateLabel))
+                throw new Exception("Choice portal edit relocated a player saved in the old destination");
+        }finally{game.Close();}
+    }
+
     /// <summary>Play the branching expedition with both endings and restore a chosen tower path through two real autosaves.</summary>
     private async Task VerifyBranchExpeditionTemplateAsync(DirectoryInfo root)
     {

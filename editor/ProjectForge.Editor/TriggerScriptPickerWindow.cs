@@ -246,7 +246,7 @@ internal sealed class TriggerScriptPickerWindow : Window
         var routeBlock=new TextBox{Name="TriggerChoicePortalBlocked",Text=routeDefaults.BlockMessage,MaxLength=160};
         var routePreview=new TextBlock{Name="TriggerChoicePortalPreview",TextWrapping=TextWrapping.Wrap,Opacity=.8};
         var routePanel=new StackPanel{Spacing=6,IsVisible=false,Children={Label("ScriptBranchState"),routeKey,routeSuggestions,
-            Label("ScriptChoicePortalFirst"),routeFirst,Label("ScriptChoicePortalSecond"),routeSecond,Label("ScriptObjectiveBlockedText"),routeBlock,routePreview,Label("ScriptChoicePortalHelp")}};
+            Label("ScriptChoicePortalFirst"),routeFirst,Label("ScriptChoicePortalSecond"),routeSecond,Label("ScriptChoicePortalBlockLabel"),routeBlock,routePreview,Label("ScriptChoicePortalHelp")}};
         body.Children.Add(routePanel);
         static TextBlock Label(string resource)=>new(){Text=EditorLocalization.Get(resource),TextWrapping=TextWrapping.Wrap};
 

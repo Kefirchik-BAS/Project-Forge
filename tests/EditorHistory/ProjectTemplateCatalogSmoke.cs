@@ -643,11 +643,161 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>Fresh expedition routes use actual scene/graph identity and ordinary guide commands.</summary>
+    private async Task VerifyExpeditionStarterGuidesAsync()
+    {
+        static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static T Find<T>(Window window, string name) where T : Control =>
+            window.GetVisualDescendants().OfType<T>().Single(control => control.Name == name);
+        static async Task Until(Func<bool> done, string error)
+        {
+            for (int i = 0; i < 250; ++i) { if (done()) return; await Task.Delay(20); }
+            throw new Exception(error);
+        }
+        var root = Directory.CreateTempSubdirectory("ForgeExpeditionGuide-");
+        string template = Path.GetFullPath("samples/2D-Demo");
+        var oldSelection = ProjectTemplateChoice.SelectedItem;
+        string? oldName = ProjectNameInput.Text;
+        try
+        {
+            EditorLocalization.Apply("ru");
+            if (ProjectTemplateCatalog.FirstProjectGuide("TemplateBranchExpeditionOption") != "TemplateFirstBranchExpedition" ||
+                ProjectTemplateCatalog.FirstProjectGuide("TemplateExpeditionPassOption") != "TemplateFirstExpeditionPass" ||
+                ProjectTemplateCatalog.Recommended([ProjectTemplateCatalog.Describe("TemplateBranchExpeditionOption", "Branch", true),
+                    ProjectTemplateCatalog.Describe("TemplateExpeditionPassOption", "Pass", true)]).Length != 0)
+                throw new Exception("Advanced expedition guidance crowded the introductory shortlist.");
+            async Task<(ForgeProjectManifest Project, ForgeSceneManifest Camp, EditorHelpWindow Guide)> Open(string option, bool branch)
+            {
+                var created = await OpenCreatedProjectAsync(() => _projectService.CreateFromTemplateAsync(root.FullName,
+                    branch ? "Branch guide" : "Pass guide", template, branchExpedition: branch, expeditionPass: !branch), option);
+                if (created is null) throw new Exception("Expedition guide project creation failed");
+                await Until(() => _firstProjectScope?.Route.OptionId == option && _firstProjectGuide is { IsVisible: true },
+                    "Fresh expedition contextual guide did not open.");
+                return (created, _currentScene!, _firstProjectGuide!);
+            }
+            string Description(EditorHelpWindow guide, string topic)
+            {
+                guide.NavigateTopic?.Invoke(topic);
+                return Find<TextBlock>(guide, "EditorHelpDescription").Text!;
+            }
+            void CheckGuideRobot(ForgeSceneManifest scene, EditorHelpWindow guide)
+            {
+                Guid expected = scene.Entities.Single(entity => ForgeSceneSprite2D.ReadAssetPath(entity) == "Assets/Sprites/robot-02.png" &&
+                    ForgeSceneTransform2D.Read(entity) is { PositionX: -175, PositionY: 0 }).Id;
+                var action = Find<Button>(guide, "EditorHelpContextAction");
+                if (_firstProjectScope?.TargetId != expected || !action.IsEnabled ||
+                    Find<TextBlock>(guide, "EditorHelpContextText").Text?.Contains(expected.ToString("D")) != true)
+                    throw new Exception("Expedition guide robot identity was not exact.");
+                Click(action);
+                if (_selectedEntityId != expected || !ReferenceEquals(scene,_currentScene) || HasChanges || UndoMenu.IsEnabled)
+                    throw new Exception("Expedition guide changed the source scene while locating its robot.");
+            }
+            var branch = await Open("TemplateBranchExpeditionOption", true);
+            CheckGuideRobot(branch.Camp, branch.Guide);
+            var catalog = await _projectService.LoadSceneCatalogAsync(branch.Project, branch.Camp);
+            var garden = catalog.Single(scene => scene.Name == EditorLocalization.Get("BranchExpeditionGarden"));
+            var tower = catalog.Single(scene => scene.Name == EditorLocalization.Get("BranchExpeditionTower"));
+            if (_firstProjectScope?.BranchScenes is not { Length: 2 } routes ||
+                routes[0].Choice != 1 || routes[0].Id != garden.SceneId || routes[0].File != Path.GetFileName(garden.SceneFilePath) ||
+                routes[1].Choice != 2 || routes[1].Id != tower.SceneId || routes[1].File != Path.GetFileName(tower.SceneFilePath))
+                throw new Exception("Expedition guide did not capture exact authored branch destinations.");
+            byte[] original = File.ReadAllBytes(branch.Camp.SceneFilePath);
+            var graph = await ProjectService.ReadSceneGraphSourceAsync(branch.Project, branch.Camp)
+                ?? throw new Exception("Expedition authored graph missing.");
+            var changed = graph.Document with { Nodes = graph.Document.Nodes.Where(n => n.NodeTypeId != ProjectForge.VisualLogic.GraphNodeTypes.ChangeScene).ToArray() };
+            if (_firstProjectScope.Route.ResolveBranchScenes(branch.Camp,changed,_sceneRows) is not null)
+                throw new Exception("Expedition guide guessed destinations from a broken graph.");
+            var logic = Description(branch.Guide, "GettingStartedLogic");
+            var context = Find<TextBlock>(branch.Guide, "EditorHelpContextText").Text!;
+            var action = Find<Button>(branch.Guide, "EditorHelpContextAction");
+            if (!logic.Contains("Route.Choice") || !logic.Contains("Route.Crystals") || !logic.Contains("Route.Power") ||
+                !context.Contains(garden.SceneId.ToString("D")) || !context.Contains(tower.SceneId.ToString("D")) ||
+                !context.Contains(Path.GetFileName(garden.SceneFilePath)) || !context.Contains(Path.GetFileName(tower.SceneFilePath)) ||
+                !action.IsEnabled)
+                throw new Exception("Expedition logic guide omitted exact created scene references.");
+            await Task.Delay(100); CaptureTestWindow(branch.Guide,"first-project-branch-expedition-logic");
+            Click(action);
+            await Until(() => OwnedWindows.OfType<SceneConnectionsWindow>().Any(w=>w.IsVisible), "Guide did not open the live scene map.");
+            var map = OwnedWindows.OfType<SceneConnectionsWindow>().Single(w=>w.IsVisible);
+            try
+            {
+                var links = Find<ListBox>(map,"ConnectionList").Items.Cast<object>().Select(item=>item.ToString() ?? "").ToArray();
+                if (!links.Any(link=>link.Contains(garden.Name) && link.Contains(Path.GetFileName(garden.SceneFilePath))) ||
+                    !links.Any(link=>link.Contains(tower.Name) && link.Contains(Path.GetFileName(tower.SceneFilePath))))
+                    throw new Exception("Live scene map did not show both actual expedition destinations.");
+            }
+            finally { map.Close(null); }
+            await Until(()=>!_starterGuideMapPending, "Scene map action did not return to guide.");
+            if (!ReferenceEquals(branch.Camp,_currentScene) || HasChanges || UndoMenu.IsEnabled)
+                throw new Exception("Guide scene map mutated or switched the source scene.");
+
+            var play = Description(branch.Guide,"GettingStartedPlay");
+            if (!play.Contains("1 или «Сад»") || !play.Contains("2 или «Башня»") || !play.Contains("два кристалла") ||
+                !play.Contains("E или «Энергия»"))
+                throw new Exception("Branch expedition controls did not describe both actual routes.");
+            action = Find<Button>(branch.Guide,"EditorHelpContextAction");
+            Click(action);
+            await Until(()=>_runtimeService is not null && _runtimePreview is { IsVisible: true } &&
+                action.Content as string == EditorLocalization.Get("HelpQuestStopPreview"), "Branch guide did not start native F5 in camp.");
+            if (!_runtimeService!.Hud.Buttons.Any(b=>b.Text == EditorLocalization.Get("BranchExpeditionGardenButton")) ||
+                !_runtimeService.Hud.Buttons.Any(b=>b.Text == EditorLocalization.Get("BranchExpeditionTowerButton")))
+                throw new Exception("Branch guide F5 did not contain both authored route buttons.");
+            await Task.Delay(100); CaptureTestWindow(branch.Guide,"first-project-branch-expedition-play");
+            Click(action);
+            await Until(()=>_runtimeService is null && action.Content as string == EditorLocalization.Get("HelpQuestRunPreview"),
+                "Branch guide did not stop its native preview.");
+            string export=Description(branch.Guide,"GettingStartedExport");
+            if (!export.Contains("лагерь как начальную сцену") || !export.Contains("Game.exe") || !export.Contains("автослот"))
+                throw new Exception("Branch guide export omitted startup scene or standalone progress.");
+            if (!original.SequenceEqual(File.ReadAllBytes(branch.Camp.SceneFilePath)) ||
+                !(await ProjectService.ReadSceneGraphSourceAsync(branch.Project,branch.Camp))!.Bytes.SequenceEqual(graph.Bytes) ||
+                !ReferenceEquals(branch.Camp,_currentScene) || HasChanges)
+                throw new Exception("Expedition guidance rewrote the authored scene or graph.");
+            if (!await SwitchSceneAsync(()=>_projectService.LoadSceneAsync(branch.Project,Path.GetFileName(garden.SceneFilePath))))
+                throw new Exception("Could not explicitly open the generated garden.");
+            Description(branch.Guide,"GettingStartedPlay");
+            if (Find<Button>(branch.Guide,"EditorHelpContextAction").IsEnabled || _currentScene?.SceneId != garden.SceneId)
+                throw new Exception("Expedition guide tried to run from the wrong scene.");
+            await ShowProjectAsync(branch.Project);
+            if (_firstProjectScope is not null || Find<Border>(branch.Guide,"EditorHelpContext").IsVisible)
+                throw new Exception("Reopening an expedition silently reattached its fresh guide.");
+
+            var pass = await Open("TemplateExpeditionPassOption", false);
+            CheckGuideRobot(pass.Camp,pass.Guide);
+            if (_firstProjectScope?.BranchScenes is not null ||
+                !Description(pass.Guide,"GettingStartedPlay").Contains("«Говорить» три раза") ||
+                !Description(pass.Guide,"GettingStartedLogic").Contains("Expedition.Samples"))
+                throw new Exception("Expedition pass used the branching expedition instructions.");
+            EditorLocalization.Apply("en"); pass.Guide.RefreshRoute?.Invoke();
+            if (!Description(pass.Guide,"GettingStartedPlay").Contains("E or Talk three times") ||
+                !Description(pass.Guide,"GettingStartedExport").Contains("Both scenes") ||
+                !Description(pass.Guide,"GettingStartedExport").Contains("choose camp as the startup scene"))
+                throw new Exception("English expedition pass guidance omitted its own route/export.");
+            await Task.Delay(100); CaptureTestWindow(pass.Guide,"first-project-expedition-pass-en");
+        }
+        finally
+        {
+            StopRuntime();
+            foreach (var map in OwnedWindows.OfType<SceneConnectionsWindow>().ToArray())
+                if (map.IsVisible) map.Close(null);
+            if (_firstProjectGuide is { IsVisible: true } guide) guide.Close();
+            if (_currentProject is not null)
+            {
+                OnCloseProjectClick(this,new RoutedEventArgs());
+                await Until(()=>_currentProject is null && WelcomePanel.IsVisible,"Expedition guide fixture did not close.");
+            }
+            root.Delete(true);
+            ProjectTemplateChoice.SelectedItem = oldSelection; ProjectNameInput.Text = oldName;
+            EditorLocalization.Apply("ru"); RefreshTemplateSummary();
+        }
+    }
+
     private async Task VerifyProjectTemplateCatalogAsync()
     {
         await VerifyFirstProjectRecommendationsAsync();
         await VerifyFirstProjectEditorGuideAsync();
         await VerifyRecommendedStarterRoutesAsync();
+        await VerifyExpeditionStarterGuidesAsync();
         static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         static T Find<T>(Window window, string name) where T : Control =>
             window.GetVisualDescendants().OfType<T>().Single(control => control.Name == name);

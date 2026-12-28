@@ -1659,7 +1659,7 @@ public partial class MainWindow : Window
         ReferenceEquals(marker.Background, fill) && ReferenceEquals(marker.BorderBrush, outline) &&
         marker.RenderTransform is RotateTransform transform && transform.Angle == rotation;
 
-    /// <summary>Move only an already matching large viewport of plain labels or default whole-image sprites during a pan.</summary>
+    /// <summary>Move only an already matching large viewport of plain labels or default whole-image sprites during pan or group translation.</summary>
     private bool TryPanPlainScene()
     {
         if (_currentScene is not { } scene || _selectedEntityId.HasValue || SceneCanvas.Children.Count < 128 ||

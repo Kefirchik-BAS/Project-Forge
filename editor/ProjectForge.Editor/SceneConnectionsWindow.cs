@@ -122,7 +122,10 @@ internal sealed class SceneConnectionsWindow : Window
 public partial class MainWindow
 {
     /// <summary>Inspect all direct scene links and navigate to the selected source without losing unsaved work.</summary>
-    private async void OnSceneConnectionsClick(object? sender, RoutedEventArgs args)
+    private async void OnSceneConnectionsClick(object? sender, RoutedEventArgs args) => await ShowSceneConnectionsAsync();
+
+    /// <summary>Share the ordinary live map with the fresh-template contextual guide.</summary>
+    private async Task ShowSceneConnectionsAsync()
     {
         if (_currentProject is not { } project || _currentScene is not { } scene || _saving || _switching || _confirming || _dragEntityId.HasValue) return;
         try
