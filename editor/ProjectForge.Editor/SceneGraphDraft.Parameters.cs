@@ -53,18 +53,18 @@ internal sealed partial class SceneGraphDraft
         VariableReferences(node).Any(reference => reference.Id == id);
 
     /// <summary>Share direct operands and mapped call arguments between navigation and deletion.</summary>
-    internal static IEnumerable<(Guid Id, string Role)> VariableReferences(GraphNode node)
+    internal static IEnumerable<(Guid Id, string Role, string Field, string? Parameter)> VariableReferences(GraphNode node)
     {
-        if (ReadId(node, "variable_id") is Guid main) yield return (main, "GraphUseMain");
-        if (ReadId(node, "operand_variable_id") is Guid operand) yield return (operand, "GraphUseOperand");
-        if (ReadId(node, "secondary_operand_variable_id") is Guid second) yield return (second, "GraphUseSecond");
-        if (ReadId(node, "tertiary_operand_variable_id") is Guid third) yield return (third, "GraphUseThird");
+        if (ReadId(node, "variable_id") is Guid main) yield return (main, "GraphUseMain", "variable_id", null);
+        if (ReadId(node, "operand_variable_id") is Guid operand) yield return (operand, "GraphUseOperand", "operand_variable_id", null);
+        if (ReadId(node, "secondary_operand_variable_id") is Guid second) yield return (second, "GraphUseSecond", "secondary_operand_variable_id", null);
+        if (ReadId(node, "tertiary_operand_variable_id") is Guid third) yield return (third, "GraphUseThird", "tertiary_operand_variable_id", null);
         foreach (var key in new[] { "inputs", "outputs" })
         {
             if (!node.Properties.TryGetValue(key, out var map) || map.ValueKind != JsonValueKind.Object) continue;
             foreach (var property in map.EnumerateObject())
                 if (property.Value.ValueKind == JsonValueKind.String && property.Value.TryGetGuid(out var id))
-                    yield return (id, key == "inputs" ? "GraphUseInput" : "GraphUseOutput");
+                    yield return (id, key == "inputs" ? "GraphUseInput" : "GraphUseOutput", key, property.Name);
         }
     }
 
@@ -160,5 +160,52 @@ internal sealed partial class SceneGraphDraft
         if(inputs.Count>0)properties["inputs"]=JsonSerializer.SerializeToElement(inputs);
         if(outputs.Count>0)properties["outputs"]=JsonSerializer.SerializeToElement(outputs);
         Change(Document with{Nodes=Document.Nodes.Select(n=>n.Id==nodeId?n with{Properties=properties}:n).ToArray()});
+    }
+
+    /// <summary>Build and validate a separate candidate before recording one undo step.</summary>
+    internal Guid RedirectVariable(Guid source, Guid? existing, string newName, HashSet<Guid> selection)
+    {
+        var original = Document.Variables.Single(v => v.Id == source);
+        var variables = Document.Variables.ToList();
+        var target = existing ?? Guid.NewGuid();
+        if (existing is null)
+        {
+            newName = newName.Trim();
+            if (newName.Length is < 1 or > 80 || variables.Any(v => string.Equals(v.Name, newName, StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidOperationException(EditorLocalization.Get("GraphVariableInvalid"));
+            variables.Add(original with { Id = target, Name = newName });
+        }
+        else if (target == source || !variables.Any(v => v.Id == target && v.DataType == original.DataType))
+            throw new InvalidOperationException(EditorLocalization.Get("GraphVariableInvalid"));
+
+        var nodes = Document.Nodes.ToArray();
+        int changed = 0;
+        var replacement = JsonSerializer.SerializeToElement(target);
+        for (int i = 0; i < nodes.Length; i++)
+        {
+            var node = nodes[i];
+            if (!selection.Contains(node.Id)) continue;
+            var refs = VariableReferences(node).Where(r => r.Id == source).ToArray();
+            if (refs.Length == 0) continue;
+            var properties = node.Properties.ToDictionary(p => p.Key, p => p.Value);
+            foreach (var group in refs.GroupBy(r => r.Field))
+            {
+                if (group.First().Parameter is null) properties[group.Key] = replacement;
+                else
+                {
+                    var map = properties[group.Key].EnumerateObject().ToDictionary(p => p.Name, p => p.Value);
+                    foreach (var slot in group) map[slot.Parameter!] = replacement;
+                    properties[group.Key] = JsonSerializer.SerializeToElement(map);
+                }
+            }
+            nodes[i] = node with { Properties = properties };
+            changed++;
+        }
+        if (changed == 0 || changed != selection.Count)
+            throw new InvalidOperationException(EditorLocalization.Get("GraphVariableInvalid"));
+        var next = Document with { Nodes = nodes, Variables = variables.ToArray() };
+        CompileDocument(next);
+        Change(next);
+        return target;
     }
 }
