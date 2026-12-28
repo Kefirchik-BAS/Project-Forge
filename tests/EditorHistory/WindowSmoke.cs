@@ -16,6 +16,115 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Реальный viewport при панорамировании сцены с авторскими и JSON-масками разных размеров.</summary>
+    private static async Task BenchmarkEditorColliderMaskAsync()
+    {
+        var root = Directory.CreateTempSubdirectory("forge-collider-mask-bench-");
+        var window = new MainWindow();
+        window.Opened -= window.RunSceneSmoke;
+        window.Show();
+        try
+        {
+            var project = await window._projectService.CreateAsync(root.FullName, "Collider mask workload");
+            await window.ShowProjectAsync(project);
+            var baseline = window._currentScene!;
+            string Hash(string value) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(value)));
+            string Raster()
+            {
+                Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+                using var raster = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)window.SceneCanvas.Bounds.Width, (int)window.SceneCanvas.Bounds.Height));
+                raster.Render(window.SceneCanvas);
+                using var png = new MemoryStream(); raster.Save(png, new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+                using var bitmap = SkiaSharp.SKBitmap.Decode(png.ToArray()) ?? throw new Exception("No actual viewport raster.");
+                if (bitmap.Pixels.Distinct().Take(3).Count() < 3) throw new Exception("Blank viewport.");
+                return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bitmap.Bytes));
+            }
+            string State()
+            {
+                var canvas = window.SceneCanvas;
+                return Hash(string.Join("|", canvas.Children.Select(c => c switch
+                {
+                    Border b when b.Tag is Guid id => FormattableString.Invariant($"{id}:{Canvas.GetLeft(b):R}:{Canvas.GetTop(b):R}:{b.Width:R}:{b.Height:R}:{b.Opacity:R}"),
+                    MaskSurface m => "mask:" + Hash(new string(m.Cells)) + FormattableString.Invariant($":{Canvas.GetLeft(m):R}:{Canvas.GetTop(m):R}:{m.Width:R}:{m.Height:R}"),
+                    _ => c.GetType().Name
+                })));
+            }
+            var masks = new[] {16,32,64,128}.Select(n =>
+            {
+                var cells = new string('0', n*n).ToCharArray();
+                for(int x = n/4; x < n/2; x++) cells[(n/2)*n+x] = '1';
+                cells[n*n-1] = '1';
+                return new string(cells);
+            }).ToArray();
+            foreach (var (count, dense) in new[]{(64,false),(1024,true)})
+            foreach (bool loaded in new[]{false,true})
+            {
+                var entities = Enumerable.Range(0,count).Select(i =>
+                {
+                    var e = ForgeSceneTransform2D.Write(new ForgeSceneEntity
+                    {
+                        Id = new Guid(i+1,0,0,new byte[8]), Name = $"Masked {i:D4}", Enabled = i%17!=16
+                    }, new ForgeTransform2D((i%32-16)*22, (i/32-(count/32-1)/2.0)*17, i%4*3, .32,.32));
+                    return SceneBox2D.Write(e,new SceneBox2D(48,48,masks[dense?3:i%4],i%3,-1,1,255,i%5==0));
+                }).ToArray();
+                // Recreate exact serialized values, including JsonElement mask strings.
+                if (loaded) entities = JsonSerializer.Deserialize<ForgeSceneEntity[]>(JsonSerializer.SerializeToUtf8Bytes(entities))!;
+                if (entities.Any(e=>SceneBox2D.Read(e) is null)) throw new Exception("Fixture collider missing.");
+                var scene=baseline with { Entities=entities };
+                window._currentScene=scene;
+                window.ResetHistory();
+                window._cameraZoom=1;
+                window._cameraOffset=new Point(0,0);
+                window._hiddenObjects.Add(entities[2].Id);
+                window._fixedObjects.Add(entities[3].Id);
+                window.ShowBoxes.IsChecked=false;
+                window.RefreshHierarchy(entities[0].Id);
+                Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                const int samples=6;
+                string? previous=null;
+                for(int trial=0;trial<4;trial++)
+                {
+                    window._cameraOffset = new Point(0,0);
+                    var pointer = new Pointer(42, PointerType.Mouse, true);
+                    var origin = window.SceneCanvas.TranslatePoint(new Point(100,100),window) ?? throw new Exception("Viewport pointer layout");
+                    window.SceneCanvas.RaiseEvent(new PointerPressedEventArgs(window.SceneCanvas,pointer,window,origin,1,
+                        new PointerPointProperties(RawInputModifiers.MiddleMouseButton,PointerUpdateKind.MiddleButtonPressed),KeyModifiers.None,1));
+                    if (!window._isPanning) throw new Exception("Actual middle button pan did not start.");
+                    double total=0;long bytes=0;
+                    for(int i=1;i<=samples;i++)
+                    {
+                        var moved = new PointerEventArgs(InputElement.PointerMovedEvent,window.SceneCanvas,pointer,window,
+                            origin+new Vector(i*3,i*2),(ulong)(i+1),new PointerPointProperties(RawInputModifiers.MiddleMouseButton,PointerUpdateKind.Other),KeyModifiers.None);
+                        long start=System.Diagnostics.Stopwatch.GetTimestamp(), b=GC.GetAllocatedBytesForCurrentThread();
+                        window.SceneCanvas.RaiseEvent(moved);
+                        bytes+=GC.GetAllocatedBytesForCurrentThread()-b;
+                        total+=System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+                        if (!moved.Handled || window._cameraOffset != new Point(i*3,i*2)) throw new Exception("Actual pan movement did not apply.");
+                    }
+                    window.SceneCanvas.RaiseEvent(new PointerReleasedEventArgs(window.SceneCanvas,pointer,window,origin+new Vector(samples*3,samples*2),100,
+                        new PointerPointProperties(RawInputModifiers.None,PointerUpdateKind.MiddleButtonReleased),KeyModifiers.None,MouseButton.Middle));
+                    if (window._isPanning) throw new Exception("Actual pan release did not end.");
+                    if(!ReferenceEquals(window._currentScene,scene)||!window.SelectedIds().SequenceEqual([entities[0].Id])||window.UndoMenu.IsEnabled||
+                       window.SceneCanvas.Children.OfType<Border>().Count(b=>b.Tag is Guid)!=count-1 ||
+                       window.SceneCanvas.Children.OfType<MaskSurface>().Count()!=1) throw new Exception("Authored state or collider visibility changed.");
+                    var result=State()+"/"+Raster();
+                    previous??=result;if(result!=previous)throw new Exception("Nondeterministic viewport");
+                    Console.WriteLine(FormattableString.Invariant($"{count} loaded={loaded} trial={trial} render {total/samples:F3}ms/{bytes/samples}B checksum={result}"));
+                }
+                // Visible outlines for all four mask sizes and hidden/locked/disabled entities.
+                if(!dense)
+                {
+                    window.ShowBoxes.IsChecked=true;window.RenderScene();
+                    if(window.SceneCanvas.Children.OfType<MaskSurface>().Count()!=count-1)throw new Exception("Visible masks missing");
+                    Console.WriteLine($"{count} loaded={loaded} all outlines {State()}/{Raster()}");
+                    window.ShowBoxes.IsChecked=false;
+                }
+            }
+        }
+        finally {window._savedScene=window._currentScene;window.Close();root.Delete(true);}
+    }
+
     /// <summary>Inert files for tests that exercise export contents or in-process runtime only.
     /// A real Windows launcher is never run from this fixture; published-package tests use the real package.</summary>
     private static void WriteRuntimeFixtureManifest(string root, params string[] additionalEntries)
@@ -1318,6 +1427,28 @@ public partial class MainWindow
             if (draft.Count(c => c == '1') != 3) throw new Exception("Clipped erase");
             var shape = new SceneBox2D(size, size, new string(draft));
             if (SceneBox2D.Read(SceneBox2D.Write(robot, shape)) != shape) throw new Exception("Mask version");
+            // Strict UTF-16 alphabet and nonempty occupancy are unchanged for every supported mask dimension.
+            var encoded = SceneBox2D.Write(robot, shape);
+            var collider = encoded.Components.Single(c => c.TypeId == SceneBox2D.TypeId);
+            void RejectMask(string invalid, bool json)
+            {
+                object raw = json ? JsonSerializer.SerializeToElement(invalid) : invalid;
+                var replacement = collider with { Data = new(collider.Data) { ["mask"] = raw } };
+                var malformed = encoded with { Components = encoded.Components.Select(c => ReferenceEquals(c, collider) ? replacement : c).ToArray() };
+                try { _ = SceneBox2D.Read(malformed); throw new Exception("Invalid collider mask accepted."); }
+                catch (InvalidDataException) { }
+            }
+            foreach (bool json in new[] { false, true })
+            {
+                RejectMask(new string('0', size*size), json);
+                foreach (char invalid in new[] { '2', ' ', '\0', '１', 'é' })
+                foreach (int index in new[] { 0, size*size/2, size*size-1 })
+                {
+                    var damaged = shape.Mask!.ToCharArray(); damaged[index] = invalid;
+                    RejectMask(new string(damaged), json);
+                }
+            }
+
             var parts = shape.Parts(ForgeTransform2D.Default);
             if (Math.Abs(parts.Sum(b => b.HalfX * b.HalfY * 4) - 3) > 1e-6) throw new Exception("Mask area");
         }
@@ -9904,6 +10035,21 @@ public partial class MainWindow
         var task = ShowSceneGraphAsync();
         var a = await Current(first.SceneId);
         Edit(a, firstNode, "first unsaved draft");
+        Guid firstStart = draftA.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Start).Id;
+        var beforeNavigation = a.GraphCloseStateForSmoke();
+        Find<Expander>(a, "GraphConnectedNodes").IsExpanded = true;
+        var links = Find<ComboBox>(a, "GraphConnectedNodePicker");
+        links.SelectedItem = links.Items.Cast<object>().Single(item =>
+            item.ToString()?.StartsWith(EditorLocalization.Get("GraphLinkIncoming") + " ·", StringComparison.Ordinal) == true);
+        Find<Button>(a, "GraphConnectedNodeGo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (a.GraphCloseStateForSmoke().Selected != firstStart ||
+            !ReferenceEquals(a.GraphCloseStateForSmoke().Document, beforeNavigation.Document))
+            throw new Exception("Connection navigation did not visit exact incoming endpoint without changes");
+        Find<ComboBox>(a, "GraphSearchScope").SelectedIndex = 3;
+        Find<TextBox>(a, "FindGraphNodeText").Text = firstNode.ToString("D");
+        await Until(() => Find<ComboBox>(a, "FindGraphNodeResults").ItemCount == 1, "Exact node search unavailable");
+        Action(a, "GraphFindGo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (a.GraphCloseStateForSmoke().Selected != firstNode) throw new Exception("Exact selected search result");
         Find<Button>(a, "GraphZoomInButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await Task.Delay(80);
         var stateA = a.GraphCloseStateForSmoke();
@@ -9925,6 +10071,9 @@ public partial class MainWindow
             throw new Exception("Failed target graph open lost previous draft or rewrote source");
         Script(a, second);
         var b = await Current(second.SceneId);
+        if (!string.IsNullOrEmpty(Find<TextBox>(b, "FindGraphNodeText").Text) ||
+            Find<ComboBox>(b, "GraphSearchScope").SelectedIndex != 0)
+            throw new Exception("New graph tab inherited unrelated navigation");
         Edit(b, secondNode, "second unsaved draft");
         var stateB = b.GraphCloseStateForSmoke();
         Tab(b, first.SceneId);
@@ -9938,6 +10087,16 @@ public partial class MainWindow
             (restoredA.Offset - stateA.Offset).Length > 1 ||
             SceneGraphDraft.ReadValue(restoredA.Draft.Find(firstNode)!, "text") != "first unsaved draft")
             throw new Exception("Graph tab A lost draft, baseline, history, selection or digest");
+        if (Find<TextBox>(a, "FindGraphNodeText").Text != firstNode.ToString("D") ||
+            Find<ComboBox>(a, "GraphSearchScope").SelectedIndex != 3 ||
+            Find<ComboBox>(a, "FindGraphNodeResults").ItemCount != 1)
+            throw new Exception("Graph tab lost its independent search and filter");
+        Find<Button>(a, "GraphFindBack").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (a.GraphCloseStateForSmoke().Selected != firstStart) throw new Exception("Graph tab lost back history");
+        Find<Button>(a, "GraphFindForward").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (a.GraphCloseStateForSmoke().Selected != firstNode ||
+            !ReferenceEquals(a.GraphCloseStateForSmoke().Document, stateA.Document))
+            throw new Exception("Graph tab lost forward navigation or mutated draft");
         Find<Button>(a, "GraphCloseButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         prompt = await Prompt(a); prompt.Close();
         await Until(() => !a.GraphClosePromptPendingForSmoke(), "Close prompt X did not return to graph");
@@ -14425,6 +14584,7 @@ public partial class MainWindow
         await TraceSmokeStageAsync(nameof(VerifyConsumableRecipeAsync), () => VerifyConsumableRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyMissionHudRecipeAsync), () => VerifyMissionHudRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyQuestTurnInRecipeAsync), () => VerifyQuestTurnInRecipeAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyRepeatableExchangeRecipeAsync), () => VerifyRepeatableExchangeRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyLockedPortalRecipeAsync), () => VerifyLockedPortalRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyQuestLabTemplateAsync), () => VerifyQuestLabTemplateAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyVaultEscapeTemplateAsync), () => VerifyVaultEscapeTemplateAsync(root));
@@ -19428,6 +19588,7 @@ public partial class MainWindow
             await TraceSmokeStageAsync(nameof(VerifyUserCSharpBridgeAuthoringAsync), () => VerifyUserCSharpBridgeAuthoringAsync(root));
             await TraceSmokeStageAsync(nameof(VerifyExportReadinessAsync), () => VerifyExportReadinessAsync(root));
             await TraceAuthoringSmokeStageAsync(nameof(VerifySaveRevisionsAsync), () => VerifySaveRevisionsAsync(root));
+            await TraceAuthoringSmokeStageAsync(nameof(VerifySceneBackgroundCopyAsync), () => VerifySceneBackgroundCopyAsync(root));
             await TraceAuthoringSmokeStageAsync(nameof(VerifyInspectorTransformToolsAsync), () => VerifyInspectorTransformToolsAsync(root));
             await TraceAuthoringSmokeStageAsync(nameof(VerifyGroupTransformAsync), () => VerifyGroupTransformAsync(root));
             await TraceAuthoringSmokeStageAsync(nameof(VerifyGroupPivotAsync), () => VerifyGroupPivotAsync(root));

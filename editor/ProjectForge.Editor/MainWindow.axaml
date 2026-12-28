@@ -171,6 +171,7 @@
             <Button Grid.Column="1" Content="+" ToolTip.Tip="{DynamicResource CreateScene}" AutomationProperties.Name="{DynamicResource CreateScene}" Click="OnCreateSceneClick" />
             <Button Grid.Column="2" Content="⎘" ToolTip.Tip="{DynamicResource DuplicateScene}" AutomationProperties.Name="{DynamicResource DuplicateScene}" Click="OnDuplicateSceneClick" />
           </Grid>
+          <Button x:Name="SceneCopyWithoutOpenButton" Content="{DynamicResource SceneCopyTitle}" ContentTemplate="{StaticResource SidebarCaption}" ToolTip.Tip="{DynamicResource SceneCopyHelp}" HorizontalAlignment="Stretch" Click="OnSceneCopyWithoutOpenClick"/>
           <Button x:Name="RenameSceneButton" Content="{DynamicResource SceneRename}" ContentTemplate="{StaticResource SidebarCaption}" ToolTip.Tip="{DynamicResource SceneRenameHelp}" HorizontalAlignment="Stretch" Click="OnRenameSceneClick"/>
           <Button Content="{DynamicResource SceneConnections}" ContentTemplate="{StaticResource SidebarCaption}" HorizontalAlignment="Stretch" Click="OnSceneConnectionsClick"/>
           <Button Content="{DynamicResource SceneEvents}" ContentTemplate="{StaticResource SidebarCaption}" HorizontalAlignment="Stretch" Click="OnSceneEventsClick"/>

@@ -6,15 +6,16 @@ namespace ProjectForge.Editor;
 /// <summary>After an explicit delivery, continue playing, finish, or transition to another existing scene.</summary>
 internal enum QuestTurnInAction { Stay, Win, ChangeScene }
 
-/// <summary>One shared-inventory delivery, recorded by a distinct shared completion flag.</summary>
+/// <summary>One shared-inventory delivery or a repeatable exchange with no completion flag.</summary>
 internal sealed record QuestTurnInSettings(string CounterKey, int Required, string CompletionKey, string SuccessText,
-    string? Key, Guid? Button, QuestTurnInAction Action, Guid? Destination = null, string? RewardKey = null, int RewardAmount = 0)
+    string? Key, Guid? Button, QuestTurnInAction Action, Guid? Destination = null, string? RewardKey = null, int RewardAmount = 0, bool Repeatable = false)
 {
     internal static QuestTurnInSettings Default => new(CollectibleScriptSettings.Default.CounterKey,3,"Quest.Delivered",
         EditorLocalization.Get("ScriptQuestDefaultSuccess"),"E",null,QuestTurnInAction.Stay);
 
     internal bool IsValid => CollectibleScriptSettings.IsCounterKey(CounterKey) &&
-        CollectibleScriptSettings.IsCounterKey(CompletionKey) && !string.Equals(CounterKey,CompletionKey,StringComparison.Ordinal) &&
+        (Repeatable ? CompletionKey == "" && RewardKey is not null && Action == QuestTurnInAction.Stay :
+            CollectibleScriptSettings.IsCounterKey(CompletionKey) && !string.Equals(CounterKey,CompletionKey,StringComparison.Ordinal)) &&
         Required is >= 1 and <= 1_000_000 && ValidReward && SuccessText is { Length: >0 and <=160 } && !string.IsNullOrWhiteSpace(SuccessText) &&
         (Key is not null || Button.HasValue) && (Key is null || GraphInputKeys.IsSupported(Key)) &&
         (!Button.HasValue || Button.Value!=Guid.Empty) && (Action switch
@@ -33,8 +34,8 @@ internal sealed record QuestTurnInSettings(string CounterKey, int Required, stri
 
     internal string MissingPrefix => EditorLocalization.Format("ScriptQuestMissing",Required);
     internal string NearPrompt => Key is { } key
-        ? EditorLocalization.Format(Button.HasValue ? "ScriptQuestNearBoth" : "ScriptQuestNearKey",key)
-        : EditorLocalization.Get("ScriptQuestNearButton");
+        ? EditorLocalization.Format(Repeatable ? (Button.HasValue?"ScriptExchangeNearBoth":"ScriptExchangeNearKey") : (Button.HasValue ? "ScriptQuestNearBoth" : "ScriptQuestNearKey"),key)
+        : EditorLocalization.Get(Repeatable?"ScriptExchangeNearButton":"ScriptQuestNearButton");
 
     /// <summary>Only a passive enabled zone is eligible; the catalog may create the missing passive collider.</summary>
     internal static bool SupportsEntity(ForgeSceneEntity entity,bool allowMissingCollider=false) =>

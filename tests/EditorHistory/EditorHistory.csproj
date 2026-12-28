@@ -42,6 +42,7 @@
     <Compile Remove="Physics3DLabSmoke.cs" />
     <Compile Remove="GameExportReadinessSmoke.cs" />
     <Compile Remove="SaveRevisionSmoke.cs" />
+    <Compile Remove="SceneBackgroundCopySmoke.cs" />
     <ProjectReference Include="../../engine/managed/ProjectForge.VisualLogic/ProjectForge.VisualLogic.csproj" />
     <ProjectReference Include="../../engine/managed/ProjectForge.GameUI/ProjectForge.GameUI.csproj" />
     <ProjectReference Include="../../engine/managed/ProjectForge.Audio/ProjectForge.Audio.csproj" />

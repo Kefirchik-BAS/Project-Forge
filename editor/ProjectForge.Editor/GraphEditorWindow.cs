@@ -58,6 +58,48 @@ internal sealed partial class GraphEditorWindow : Window
         _matchCount.Text = $"{_findResults.SelectedIndex + 1} / {_findResults.ItemCount}";
     }
 
+    /// <summary>Show the exact incoming and outgoing endpoints of the selected node without editing the graph.</summary>
+    private void BuildConnectedNodeNavigation(GraphNode node)
+    {
+        var links = _draft.Document.Connections
+            .Where(edge => edge.FromNodeId == node.Id || edge.ToNodeId == node.Id)
+            .Select(edge =>
+            {
+                bool outgoing = edge.FromNodeId == node.Id;
+                Guid otherId = outgoing ? edge.ToNodeId : edge.FromNodeId;
+                var other = _draft.Find(otherId);
+                if (other is null) return null;
+                string ports = PortLabel(edge.FromPortId) + " → " + PortLabel(edge.ToPortId);
+                string direction = T(outgoing ? "GraphLinkOutgoing" : "GraphLinkIncoming");
+                return new Choice(otherId, direction + " · " + NodeLabel(other.NodeTypeId) +
+                    " · " + ports + " [" + otherId.ToString("D")[..8] + "]");
+            }).OfType<Choice>().ToArray();
+        if (links.Length == 0) return;
+        var picker = new ComboBox { Name = "GraphConnectedNodePicker", ItemsSource = links,
+            SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var go = MakeButton("GraphConnectedNodeGo", () =>
+        {
+            if (picker.SelectedItem is Choice choice && _draft.Find(choice.Id) is not null &&
+                _draft.Document.Connections.Any(edge =>
+                    edge.FromNodeId == node.Id && edge.ToNodeId == choice.Id ||
+                    edge.ToNodeId == node.Id && edge.FromNodeId == choice.Id))
+            { _armed = null; FocusNode(choice.Id); }
+        });
+        go.Name = "GraphConnectedNodeGo";
+        void UpdateSelection()
+        {
+            go.IsEnabled = picker.SelectedItem is Choice;
+            ToolTip.SetTip(picker, picker.SelectedItem is Choice choice
+                ? choice.Label + "\n" + choice.Id.ToString("D") : null);
+        }
+        picker.SelectionChanged += (_, _) => UpdateSelection();
+        UpdateSelection();
+        _inspector.Children.Add(new Expander { Name = "GraphConnectedNodes",
+            Header = EditorLocalization.Format("GraphConnectedNodes", links.Length),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Content = new StackPanel { Spacing = 4, Children = { picker, go } } });
+    }
+
     /// <summary>Visit the highlighted result first, then wrap in either direction.</summary>
     private void StepMatch(int direction)
     {
@@ -437,6 +479,7 @@ internal sealed partial class GraphEditorWindow : Window
         {
             var button = MakeButton(hint, action);
             button.Content = symbol;
+            button.Name = hint;
             ToolTip.SetTip(button, T(hint));
             Avalonia.Automation.AutomationProperties.SetName(button, T(hint));
             tools.Children.Add(button);
@@ -549,6 +592,18 @@ internal sealed partial class GraphEditorWindow : Window
         {
             _selected = restored.Selected;
             Refresh();
+            if (restored.Navigation is { } navigation)
+            {
+                _backNodes.AddRange(navigation.Back.Where(id => _draft.Find(id) is not null).TakeLast(64));
+                _forwardNodes.AddRange(navigation.Forward.Where(id => _draft.Find(id) is not null).TakeLast(64));
+                _findScope.SelectedIndex = navigation.Scope is >= 0 and <= 4 ? navigation.Scope : 0;
+                _findText.Text = navigation.Query;
+                RefreshNodeFinder();
+                _findResults.SelectedIndex = Array.FindIndex(_findResults.Items.OfType<Choice>().ToArray(),
+                    choice => choice.Id == navigation.Result);
+                if (_findResults.SelectedIndex < 0 && _findResults.ItemCount > 0) _findResults.SelectedIndex = 0;
+                UpdateMatchCount();
+            }
             Opened += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
             {
                 if (!IsVisible) return;
@@ -565,7 +620,7 @@ internal sealed partial class GraphEditorWindow : Window
                         collectible ?? throw new InvalidOperationException(T("ScriptCollectibleInvalid"))),
                     5 => _draft.AttachObjectiveGate(_scene.Entities.Single(e => e.Id == trigger),
                         objective ?? throw new InvalidOperationException(T("ScriptObjectiveInvalid"))),
-                    6 => _draft.AttachQuestTurnIn(_scene,_scene.Entities.Single(e=>e.Id==trigger),
+                    6 or 8 => _draft.AttachQuestTurnIn(_scene,_scene.Entities.Single(e=>e.Id==trigger),
                         quest??throw new InvalidOperationException(T("ScriptQuestInvalid"))),
                     7 => _draft.AttachLockedPortal(_scene,_scene.Entities.Single(e=>e.Id==trigger),
                         lockedPortal??throw new InvalidOperationException(T("ScriptLockedPortalInvalid"))),
@@ -1359,6 +1414,7 @@ internal sealed partial class GraphEditorWindow : Window
             var go=MakeButton("GraphFunctionGoOwner",()=>FocusNode(owner.EntryNodeId));go.Name="GraphFunctionGoOwner";
             _inspector.Children.Add(go);
         }
+        BuildConnectedNodeNavigation(node);
         BuildNodeNoteEditor(node);
         BuildExtractFunctionTools(node);
         if(node.NodeTypeId is GraphNodeTypes.FunctionEntry or GraphNodeTypes.CallFunction or GraphNodeTypes.ReturnFunction)
