@@ -38,6 +38,7 @@ public partial class MainWindow
         {
             var library = entity is null ? null : SceneAnimationLibrary.Read(entity);
             var selection = entity is null ? null : ResolveSelectedAnimation(entity, library);
+            RefreshNewAnimationClipAction(entity, library);
             _animationOwner = entity?.Id;
             _animationClipId = selection?.Id;
             var choices = library?.Clips.Select(clip => new AnimationChoice(clip.Id,

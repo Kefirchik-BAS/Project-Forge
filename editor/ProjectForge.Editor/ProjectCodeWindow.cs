@@ -19,7 +19,8 @@ internal sealed partial class ProjectCodeWindow : Window
         VerticalAlignment = VerticalAlignment.Stretch };
     private readonly ListBox _outline = new();
     private readonly TextBlock _status = new() { Name = "CodeStatus", TextWrapping = TextWrapping.Wrap };
-    private readonly TextBox _name = new() { PlaceholderText = EditorLocalization.Get("CodeFileName"), MaxLength = 64 };
+    private readonly TextBox _name = new() { Name = "CodeNewFileName", PlaceholderText = EditorLocalization.Get("CodeFileName"), MaxLength = 64 };
+    private readonly ComboBox _newTemplate = new() { Name = "CodeNewTemplate", Width = 185 };
     private string? _path, _original, _sourceRevision, _conflictText;
     private bool _sourceHasBom;
     private const int SourceByteLimit = CSharpSourceCheck.MaxSourceBytes;
@@ -78,6 +79,16 @@ internal sealed partial class ProjectCodeWindow : Window
         var root = new Grid { Margin = new Thickness(12), RowDefinitions = new RowDefinitions("Auto,*,Auto,Auto"), RowSpacing = 10 };
         var bar = new WrapPanel { Orientation = Orientation.Horizontal };
         _files.Width = 210; bar.Children.Add(_files); bar.Children.Add(_name);
+        string[] labels = ["CodeTemplateEmpty", "CodeTemplateRotate", "CodeTemplateBridge"];
+        _newTemplate.ItemsSource = labels.Select(EditorLocalization.Get).ToArray();
+        _newTemplate.SelectedIndex = 0;
+        void DescribeTemplate()
+        {
+            int index = _newTemplate.SelectedIndex;
+            ToolTip.SetTip(_newTemplate, EditorLocalization.Get(index is >= 0 and < 3 ? labels[index] + "Help" : "CodeTemplateEmptyHelp"));
+        }
+        _newTemplate.SelectionChanged += (_, _) => DescribeTemplate(); DescribeTemplate();
+        bar.Children.Add(_newTemplate);
         Button Button(string key, Action action)
         {
             var b = new Button { Content = EditorLocalization.Get(key), Margin = new Thickness(4, 0) };
@@ -94,7 +105,8 @@ internal sealed partial class ProjectCodeWindow : Window
             _loading = true; _source.Text = _original; _loading = false; _conflictText = null;
             RefreshOutline(); UpdateCaption(); _status.Text = EditorLocalization.Get("CodeDiscarded");
         }));
-        root.Children.Add(bar);
+        var tools = new StackPanel { Spacing = 6 };
+        tools.Children.Add(bar); tools.Children.Add(CreateFindBar()); root.Children.Add(tools);
         var body = new Grid { ColumnDefinitions = new ColumnDefinitions("205,*"), ColumnSpacing = 10 };
         var nav = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), RowSpacing = 6 };
         nav.Children.Add(new TextBlock { Text = EditorLocalization.Get("CodeOutline"), FontWeight = FontWeight.SemiBold });
@@ -353,6 +365,8 @@ internal sealed partial class ProjectCodeWindow : Window
         string name = (_name.Text ?? "").Trim();
         if (!name.EndsWith(".cs", StringComparison.Ordinal)) name += ".cs";
         if (!FileName().IsMatch(name)) { _status.Text = EditorLocalization.Get("CodeFileName"); return; }
+        if (_newTemplate.SelectedIndex is < 0 or > 2) return;
+        string template = CSharpSourceTemplates.Create(Path.GetFileNameWithoutExtension(name), (CSharpSourceTemplates.Kind)_newTemplate.SelectedIndex);
         try
         {
             string path = Path.Combine(_directory, name);
@@ -360,7 +374,7 @@ internal sealed partial class ProjectCodeWindow : Window
             Directory.CreateDirectory(_directory);
             using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             using (var writer = new StreamWriter(stream, new UTF8Encoding(false)))
-                writer.Write("// Project Forge · C#\nusing ProjectForge.GameSdk;\n\nnamespace Game;\n\npublic sealed class @" + Path.GetFileNameWithoutExtension(name) + " : GameBehaviour\n{\n    protected override void OnStart()\n    {\n    }\n}\n");
+                writer.Write(template);
             RefreshFiles(); _files.SelectedItem = name; OpenSelected(); NotifySourceCheckChanged();
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _status.Text = e.Message; }

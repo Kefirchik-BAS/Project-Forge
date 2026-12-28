@@ -28,13 +28,33 @@ internal static class HierarchySearch2D
     /// <summary>Resolve the bounded root-to-object path; validated scenes are acyclic.</summary>
     internal static string PathOf(ForgeSceneEntity entity, IReadOnlyDictionary<Guid, ForgeSceneEntity> byId)
     {
-        var segments = new List<string> { entity.Name };
-        Guid? parent = entity.ParentId;
-        while (parent.HasValue && segments.Count <= SceneHierarchy2D.MaxDepth && byId.TryGetValue(parent.Value, out var item))
+        // The usual root object needs no temporary list or new string.
+        if (entity.ParentId is not Guid parent || !byId.TryGetValue(parent, out var item))
+            return entity.Name ?? string.Empty;
+        return JoinAncestors(entity, item, byId);
+    }
+
+    [System.Runtime.CompilerServices.InlineArray(SceneHierarchy2D.MaxDepth + 1)]
+    private struct PathSegments
+    {
+        private string? _element0;
+    }
+
+    /// <summary>Build the same bounded path into local storage in root-to-child order, allocating only the result.</summary>
+    private static string JoinAncestors(ForgeSceneEntity entity, ForgeSceneEntity item,
+        IReadOnlyDictionary<Guid, ForgeSceneEntity> byId)
+    {
+        PathSegments segments = default;
+        Span<string?> path = segments;
+        int start = path.Length - 1;
+        path[start] = entity.Name;
+        while (true)
         {
-            segments.Add(item.Name); parent = item.ParentId;
+            path[--start] = item.Name;
+            if (start == 0 || item.ParentId is not Guid parent || !byId.TryGetValue(parent, out var next))
+                break;
+            item = next;
         }
-        segments.Reverse();
-        return string.Join("/", segments);
+        return string.Join('/', path[start..]);
     }
 }

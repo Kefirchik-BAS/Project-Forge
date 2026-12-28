@@ -67,7 +67,8 @@ internal static class ProjectTemplateCatalog
             ["TemplateVaultEscapeOption"] = (ProjectTemplateCategory.Gameplay, "TemplateCatalogVaultEscape"),
             ["TemplateRecoveryStationOption"] = (ProjectTemplateCategory.Gameplay, "TemplateCatalogRecoveryStation"),
             ["TemplateTimedRelayOption"] = (ProjectTemplateCategory.Gameplay, "TemplateCatalogTimedRelay"),
-            ["TemplateExpeditionPassOption"] = (ProjectTemplateCategory.Gameplay, "TemplateCatalogExpeditionPass")
+            ["TemplateExpeditionPassOption"] = (ProjectTemplateCategory.Gameplay, "TemplateCatalogExpeditionPass"),
+            ["TemplateBranchExpeditionOption"] = (ProjectTemplateCategory.Gameplay, "TemplateCatalogBranchExpedition")
         };
 
     // Curated by actual starter scope, independent of option order or translated text.

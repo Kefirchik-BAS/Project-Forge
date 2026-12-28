@@ -6697,6 +6697,8 @@ public partial class MainWindow
     /// <summary>Named clips round-trip with stable IDs; only the runtime cursor changes when a graph selects them.</summary>
     private async Task VerifyAnimationLibraryAsync(DirectoryInfo root)
     {
+        await VerifyGroupAnimationCopyAsync(root);
+        await VerifyNewAnimationClipAsync(root);
         var project = await _projectService.CreateFromTemplateAsync(root.FullName, "Библиотека клипов", Path.GetFullPath("samples/2D-Demo"));
         var scene = await _projectService.CreateSceneAsync(project, "Clip selection");
         var directory = Path.GetDirectoryName(project.ProjectFilePath)!;
@@ -16005,6 +16007,7 @@ public partial class MainWindow
         await TraceSmokeStageAsync(nameof(VerifyVaultEscapeTemplateAsync), () => VerifyVaultEscapeTemplateAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyRecoveryStationTemplateAsync), () => VerifyRecoveryStationTemplateAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyTimedRelayTemplateAsync), () => VerifyTimedRelayTemplateAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyBranchExpeditionTemplateAsync), () => VerifyBranchExpeditionTemplateAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyExpeditionPassTemplateAsync), () => VerifyExpeditionPassTemplateAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyCrossSceneRetrySessionAsync), () => VerifyCrossSceneRetrySessionAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyCheckpointBoundaryRestoreAsync), () => VerifyCheckpointBoundaryRestoreAsync(root));

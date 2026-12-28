@@ -67,6 +67,7 @@
           <MenuItem x:Name="GroupPivotMenu" Header="{DynamicResource GroupPivotTitle}" IsEnabled="False" Click="OnGroupPivotClick"/>
           <MenuItem x:Name="GroupAppearanceMenu" Header="{DynamicResource GroupAppearanceTitle}" IsEnabled="False" Click="OnGroupAppearanceClick"/>
           <MenuItem x:Name="GroupMaterialsMenu" Header="{DynamicResource GroupMaterialsTitle}" IsEnabled="False" Click="OnGroupMaterialsClick"/>
+          <MenuItem x:Name="GroupAnimationMenu" Header="{DynamicResource GroupAnimationTitle}" IsEnabled="False" Click="OnGroupAnimationClick"/>
           <MenuItem x:Name="GroupColliderMenu" Header="{DynamicResource GroupColliderTitle}" IsEnabled="False" Click="OnGroupColliderClick"/>
           <MenuItem x:Name="GroupPhysicsMenu" Header="{DynamicResource GroupPhysicsTitle}" IsEnabled="False" Click="OnGroupPhysicsClick"/>
           <MenuItem x:Name="GroupEnableMenu" Header="{DynamicResource GroupEnableTitle}" IsEnabled="False" Click="OnGroupEnableClick"/>
@@ -396,6 +397,7 @@
                           <ComboBoxItem x:Name="TemplateRecoveryStationOption" Content="{DynamicResource TemplateRecoveryStation}" IsEnabled="False"/>
                           <ComboBoxItem x:Name="TemplateTimedRelayOption" Content="{DynamicResource TemplateTimedRelay}" IsEnabled="False"/>
                           <ComboBoxItem x:Name="TemplateExpeditionPassOption" Content="{DynamicResource TemplateExpeditionPass}" IsEnabled="False"/>
+                          <ComboBoxItem x:Name="TemplateBranchExpeditionOption" Content="{DynamicResource TemplateBranchExpedition}" IsEnabled="False"/>
                         </ComboBox>
                         <Button x:Name="BrowseProjectTemplates" Content="{DynamicResource TemplateCatalogBrowse}" HorizontalAlignment="Stretch" Click="OnBrowseProjectTemplates"/>
                         <TextBlock x:Name="ProjectTemplateSummary" TextWrapping="Wrap" Foreground="#C3C7D3" FontSize="12"/>
@@ -553,6 +555,7 @@
           <Button x:Name="GroupPivotButton" Content="{DynamicResource GroupPivotTitle}" IsVisible="False" IsEnabled="False" Click="OnGroupPivotClick" HorizontalAlignment="Stretch" ToolTip.Tip="{DynamicResource GroupPivotHelp}"/>
           <Button x:Name="GroupAppearanceButton" Content="{DynamicResource GroupAppearanceTitle}" IsVisible="False" IsEnabled="False" Click="OnGroupAppearanceClick" HorizontalAlignment="Stretch" ToolTip.Tip="{DynamicResource GroupAppearanceHelp}"/>
           <Button x:Name="GroupMaterialsButton" Content="{DynamicResource GroupMaterialsTitle}" IsVisible="False" IsEnabled="False" Click="OnGroupMaterialsClick" HorizontalAlignment="Stretch" ToolTip.Tip="{DynamicResource GroupMaterialsHelp}"/>
+          <Button x:Name="GroupAnimationButton" Content="{DynamicResource GroupAnimationTitle}" IsVisible="False" IsEnabled="False" Click="OnGroupAnimationClick" HorizontalAlignment="Stretch" ToolTip.Tip="{DynamicResource GroupAnimationShortHelp}"/>
           <Button x:Name="GroupColliderButton" Content="{DynamicResource GroupColliderTitle}" IsVisible="False" IsEnabled="False" Click="OnGroupColliderClick" HorizontalAlignment="Stretch" ToolTip.Tip="{DynamicResource GroupColliderHelp}"/>
           <Button x:Name="GroupPhysicsButton" Content="{DynamicResource GroupPhysicsTitle}" IsVisible="False" IsEnabled="False" Click="OnGroupPhysicsClick" HorizontalAlignment="Stretch" ToolTip.Tip="{DynamicResource GroupPhysicsHelp}"/>
           <StackPanel x:Name="GroupRuntimePanel" IsVisible="False" Spacing="4" ToolTip.Tip="{DynamicResource GroupRuntimeHelp}">
@@ -973,6 +976,7 @@
           </StackPanel></Expander></Border>
           <Border Classes="card" Padding="12"><Expander IsExpanded="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Tag="HeadingAnimation" ToolTip.Tip="{DynamicResource HelpHeadingAnimation}"><Expander.Header><StackPanel Orientation="Horizontal" Spacing="8"><PathIcon Width="16" Height="16" Data="M4,4 L20,4 20,20 4,20 Z M9,8 L16,12 9,16 Z"/><TextBlock Text="{DynamicResource HeadingAnimation}" VerticalAlignment="Center"/><Button Content="?" Padding="5,1" Tag="HeadingAnimation" Click="OnInspectorHelpClick" ToolTip.Tip="{DynamicResource HelpHeadingAnimation}" AutomationProperties.Name="{DynamicResource HelpTitle}"/></StackPanel></Expander.Header><StackPanel Spacing="7">
           <TextBlock Text="{DynamicResource AnimationHint}" TextWrapping="Wrap" FontSize="11" Foreground="#B3BAC9" />
+          <Button x:Name="NewAnimationClipButton" Content="{DynamicResource NewAnimationClipTitle}" Click="OnNewAnimationClipClick" IsEnabled="False"/>
           <ComboBox x:Name="AnimationClipList" HorizontalAlignment="Stretch" IsEnabled="False"/>
           <Button x:Name="AnimationTransitionsBoard" Content="{DynamicResource AnimationBoardTitle}" Click="OnAnimationTransitionsBoardClick" IsEnabled="False"/>
           <TextBox x:Name="AnimationClipName" MaxLength="48" PlaceholderText="{DynamicResource AnimationClipName}" IsEnabled="False"/>

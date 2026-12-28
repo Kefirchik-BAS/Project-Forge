@@ -10,6 +10,7 @@ public partial class MainWindow
     /// <summary>Exercise the actual find-object entry points, exact selection, cancellation and safe viewport framing.</summary>
     private async Task VerifySceneObjectFinderAsync(DirectoryInfo root)
     {
+        VerifyBoundedFinderPaths();
         static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         static T Find<T>(Control owner, string name) where T : Control =>
             owner.GetLogicalDescendants().OfType<T>().Single(item => item.Name == name);
@@ -124,4 +125,32 @@ public partial class MainWindow
         if (OwnedWindows.OfType<SceneObjectFinderWindow>().Any(w => w.IsVisible))
             throw new Exception("Object finder stole Ctrl+F from a text field.");
     }
+    /// <summary>Preserve the exact old path grammar and bounded traversal even for malformed parent references.</summary>
+    private static void VerifyBoundedFinderPaths()
+    {
+        var entries = Enumerable.Range(0, SceneHierarchy2D.MaxDepth + 3).Select(i => new ForgeSceneEntity
+        {
+            Id = new Guid(i + 1, 0, 0, new byte[8]),
+            ParentId = i == 0 ? null : new Guid(i, 0, 0, new byte[8]),
+            Name = i % 3 == 0 ? "Корень " + i : i % 3 == 1 ? "" : "Child/" + i
+        }).ToList();
+        var cyclic = Guid.NewGuid();
+        entries.Add(new ForgeSceneEntity { Id = cyclic, ParentId = cyclic, Name = "loop" });
+        entries.Add(new ForgeSceneEntity { Id = Guid.NewGuid(), ParentId = Guid.NewGuid(), Name = "missing" });
+        entries.Add(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = null! });
+        var byId = entries.ToDictionary(entity => entity.Id);
+        foreach (var entity in entries)
+        {
+            var segments = new List<string> { entity.Name };
+            Guid? parent = entity.ParentId;
+            while (parent.HasValue && segments.Count <= SceneHierarchy2D.MaxDepth && byId.TryGetValue(parent.Value, out var item))
+            {
+                segments.Add(item.Name); parent = item.ParentId;
+            }
+            segments.Reverse();
+            if (HierarchySearch2D.PathOf(entity, byId) != string.Join("/", segments))
+                throw new Exception("Bounded object path grammar changed.");
+        }
+    }
+
 }
