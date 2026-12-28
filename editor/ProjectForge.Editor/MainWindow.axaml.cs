@@ -1644,7 +1644,7 @@ public partial class MainWindow : Window
             Canvas.SetLeft(marker, SceneCanvas.Bounds.Width / 2 + _cameraOffset.X + transform.PositionX * _cameraZoom - markerWidth / 2);
             Canvas.SetTop(marker, SceneCanvas.Bounds.Height / 2 + _cameraOffset.Y + transform.PositionY * _cameraZoom - markerHeight / 2);
             SceneCanvas.Children.Add(marker);
-            DrawCollider(entity, transform);
+            DrawCollider(entity, transform, selected);
         }
         if (tiles.HasForeground && TileForegroundToggle.IsChecked==true)
             SceneCanvas.Children.Add(new TileMapCanvas(tiles,new Point(-_cameraOffset.X/_cameraZoom,-_cameraOffset.Y/_cameraZoom),_cameraZoom,GetSpriteBitmap,true)

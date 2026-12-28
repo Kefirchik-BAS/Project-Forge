@@ -235,9 +235,12 @@ public partial class MainWindow
     }
 
     /// <summary>Draws the same oriented pieces used by the movement solver.</summary>
-    private void DrawCollider(ForgeSceneEntity entity, ForgeTransform2D transform)
+    private void DrawCollider(ForgeSceneEntity entity, ForgeTransform2D transform, bool selected)
     {
-        if (SceneBox2D.Read(entity) is not { } shape || (!IsSelected(entity.Id) && ShowBoxes.IsChecked != true)) return;
+        // Scene admission and authored collider writes validate masks independently of editor overlays.
+        // Do not decode a potentially large JSON mask when its outline is not being drawn.
+        if (!selected && ShowBoxes.IsChecked != true) return;
+        if (SceneBox2D.Read(entity) is not { } shape) return;
         var center = (shape with { Mask = null }).Parts(transform)[0];
         var outline = new MaskSurface((shape.Mask ?? "1").ToCharArray(), false, shape.IsTrigger)
         {

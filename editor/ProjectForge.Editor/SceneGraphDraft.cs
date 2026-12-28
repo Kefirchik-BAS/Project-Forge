@@ -296,6 +296,14 @@ internal sealed partial class SceneGraphDraft
     /// <summary>Creates a node with its exact version-one ports and an event entry when appropriate.</summary>
     internal Guid AddNode(string type, double x, double y, Guid? functionId = null)
     {
+        var (next, id) = BuildAddedNode(type, x, y, functionId);
+        Change(next);
+        return id;
+    }
+
+    /// <summary>Prepare identical default properties without committing an intermediate history state.</summary>
+    private (GraphDocument Document, Guid Id) BuildAddedNode(string type, double x, double y, Guid? functionId)
+    {
         if (functionId.HasValue && type != GraphNodeTypes.CallFunction || !Types.Contains(type) || type == GraphNodeTypes.FunctionEntry || Document.Nodes.Length >= GraphCompiler.MaxNodes ||
             (IsEvent(type) && Document.Events.Length >= 64) ||
             ((type == GraphNodeTypes.Start || IsMovementEvent(type)) && Document.Nodes.Any(n => n.NodeTypeId == type)))
@@ -704,8 +712,38 @@ internal sealed partial class SceneGraphDraft
         var events = Document.Events;
         if (IsEvent(type))
             events = events.Append(new GraphEvent { Id = Guid.NewGuid(), EntryNodeId = node.Id, EventTypeId = type, Name = type, PayloadParameters = [] }).ToArray();
-        Change(Document with { Nodes = Document.Nodes.Append(node).ToArray(), Variables = variables, Events = events });
-        return node.Id;
+        return (Document with { Nodes = Document.Nodes.Append(node).ToArray(), Variables = variables, Events = events }, node.Id);
+    }
+
+    /// <summary>Only a single Flow input and single Flow output can preserve an existing route.</summary>
+    internal bool CanInsertOnConnection(Guid source, string port, string type)
+    {
+        if (!Types.Contains(type) || Document.Nodes.Length >= GraphCompiler.MaxNodes ||
+            Document.Connections.Length >= GraphCompiler.MaxNodes * 2) return false;
+        var ports = GraphNodeTypes.Ports(type);
+        if (ports.Length != 2 || !ports.Any(p => p is { Id: "in", Direction: "input", DataType: "Flow" }) ||
+            !ports.Any(p => p is { Id: "out", Direction: "output", DataType: "Flow" })) return false;
+        var outgoing = Document.Connections.Where(edge => edge.FromNodeId == source && edge.FromPortId == port).ToArray();
+        return outgoing.Length == 1 && outgoing[0].Id != Guid.Empty && outgoing[0].ToNodeId != source &&
+            outgoing[0].ToPortId == "in" && Find(source) is { } from && Find(outgoing[0].ToNodeId) is { } to &&
+            GraphNodeTypes.Ports(from.NodeTypeId).Any(p => p.Id == port && p.Direction == "output" && p.DataType == "Flow") &&
+            GraphNodeTypes.Ports(to.NodeTypeId).Any(p => p is { Id: "in", Direction: "input", DataType: "Flow" });
+    }
+
+    /// <summary>Insert a new ordinary node into one exact edge in one undoable operation.
+    /// Preserve the source edge UUID and every other branch; reject incomplete prerequisites before any change.</summary>
+    internal Guid InsertOnConnection(Guid source, string port, string type, double x, double y, Guid? functionId = null)
+    {
+        if (!CanInsertOnConnection(source, port, type))
+            throw new InvalidOperationException(EditorLocalization.Get("GraphInsertConnectionUnavailable"));
+        var edge = Document.Connections.Single(e => e.FromNodeId == source && e.FromPortId == port);
+        var (next, id) = BuildAddedNode(type, x, y, functionId);
+        var replacement = edge with { ToNodeId = id };
+        var continuation = new GraphConnection { Id = Guid.NewGuid(), FromNodeId = id, FromPortId = "out",
+            ToNodeId = edge.ToNodeId, ToPortId = edge.ToPortId };
+        Change(next with { Connections = Document.Connections.SelectMany(e => ReferenceEquals(e, edge)
+            ? new[] { replacement, continuation } : new[] { e }).ToArray() });
+        return id;
     }
 
     /// <summary>Checks and replaces the editable properties of one supported node.</summary>
@@ -1392,6 +1430,12 @@ internal sealed partial class SceneGraphDraft
     internal void Remove(Guid id)
     {
         if (!CanRemove(id)) return;
+        Change(BuildRemovedNode(id));
+    }
+
+    /// <summary>Prepare removal and comment cleanup without recording history.</summary>
+    private GraphDocument BuildRemovedNode(Guid id)
+    {
         var next=Document with
         {
             Nodes = Document.Nodes.Where(n => n.Id != id).ToArray(),
@@ -1404,7 +1448,40 @@ internal sealed partial class SceneGraphDraft
             notes.Remove(id);
             next=GraphNodeNotes.Write(next,notes);
         }
-        Change(next);
+        return next;
+    }
+
+    /// <summary>Only a uniquely connected ordinary Flow node can be bypassed without choosing a branch.</summary>
+    internal bool CanBypassNode(Guid id)
+    {
+        if (!CanRemove(id) || Find(id) is not { } node || Document.Events.Any(e => e.EntryNodeId == id) ||
+            LocalFunctions().Any(fn => fn.EntryNodeId == id)) return false;
+        var ports = GraphNodeTypes.Ports(node.NodeTypeId);
+        if (ports.Length != 2 || !ports.Any(p => p is { Id: "in", Direction: "input", DataType: "Flow" }) ||
+            !ports.Any(p => p is { Id: "out", Direction: "output", DataType: "Flow" })) return false;
+        var incoming = Document.Connections.Where(edge => edge.ToNodeId == id).ToArray();
+        var outgoing = Document.Connections.Where(edge => edge.FromNodeId == id).ToArray();
+        if (incoming.Length != 1 || outgoing.Length != 1 || incoming[0].ToPortId != "in" ||
+            outgoing[0].FromPortId != "out" || incoming[0].FromNodeId == id || outgoing[0].ToNodeId == id ||
+            incoming[0].FromNodeId == outgoing[0].ToNodeId || incoming[0].Id == Guid.Empty ||
+            Document.Connections.Count(e => e.FromNodeId == incoming[0].FromNodeId &&
+                e.FromPortId == incoming[0].FromPortId) != 1) return false;
+        return Find(incoming[0].FromNodeId) is { } source && Find(outgoing[0].ToNodeId) is { } target &&
+            GraphNodeTypes.Ports(source.NodeTypeId).Any(p => p.Id == incoming[0].FromPortId && p.Direction == "output" && p.DataType == "Flow") &&
+            GraphNodeTypes.Ports(target.NodeTypeId).Any(p => p.Id == outgoing[0].ToPortId && p.Direction == "input" && p.DataType == "Flow");
+    }
+
+    /// <summary>Remove one ordinary node and reconnect its uniquely identified neighbours in one undo.
+    /// Keep the incoming edge UUID and leave variable declarations and all other edges untouched.</summary>
+    internal Guid BypassNode(Guid id)
+    {
+        if (!CanBypassNode(id)) throw new InvalidOperationException(EditorLocalization.Get("GraphBypassUnavailable"));
+        var incoming = Document.Connections.Single(e => e.ToNodeId == id);
+        var outgoing = Document.Connections.Single(e => e.FromNodeId == id);
+        var edge = incoming with { ToNodeId = outgoing.ToNodeId, ToPortId = outgoing.ToPortId };
+        Change(BuildRemovedNode(id) with { Connections = Document.Connections.Where(e => !ReferenceEquals(e, outgoing))
+            .Select(e => ReferenceEquals(e, incoming) ? edge : e).ToArray() });
+        return edge.ToNodeId;
     }
 
     /// <summary>Removes a single output binding without affecting connected nodes.</summary>

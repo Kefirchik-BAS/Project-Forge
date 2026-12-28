@@ -46,6 +46,7 @@
     <Compile Include="../../tests/EditorHistory/GameExportReadinessSmoke.cs" Link="GameExportReadinessSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/SaveRevisionSmoke.cs" Link="SaveRevisionSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/SceneBackgroundCopySmoke.cs" Link="SceneBackgroundCopySmoke.cs" />
+    <Compile Include="../../tests/EditorHistory/SpriteSwapSmoke.cs" Link="SpriteSwapSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/AdventureExportSmoke.cs" Link="AdventureExportSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/AdventureCampaignSmoke.cs" Link="AdventureCampaignSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/CollectibleScriptSmoke.cs" Link="CollectibleScriptSmoke.cs" />

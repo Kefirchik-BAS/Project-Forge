@@ -17,7 +17,7 @@ namespace ProjectForge.Editor;
 public partial class MainWindow
 {
     /// <summary>Реальный viewport при панорамировании сцены с авторскими и JSON-масками разных размеров.</summary>
-    private static async Task BenchmarkEditorColliderMaskAsync()
+    private static async Task BenchmarkEditorColliderMaskAsync(bool visibilityOnly)
     {
         var root = Directory.CreateTempSubdirectory("forge-collider-mask-bench-");
         var window = new MainWindow();
@@ -58,7 +58,7 @@ public partial class MainWindow
                 return new string(cells);
             }).ToArray();
             foreach (var (count, dense) in new[]{(64,false),(1024,true)})
-            foreach (bool loaded in new[]{false,true})
+            foreach (bool loaded in visibilityOnly ? new[]{true} : new[]{false,true})
             {
                 var entities = Enumerable.Range(0,count).Select(i =>
                 {
@@ -83,7 +83,7 @@ public partial class MainWindow
                 Avalonia.Threading.Dispatcher.UIThread.RunJobs();
                 const int samples=6;
                 string? previous=null;
-                for(int trial=0;trial<4;trial++)
+                for(int trial=0;trial<(visibilityOnly?2:4);trial++)
                 {
                     window._cameraOffset = new Point(0,0);
                     var pointer = new Pointer(42, PointerType.Mouse, true);
@@ -119,6 +119,16 @@ public partial class MainWindow
                     if(window.SceneCanvas.Children.OfType<MaskSurface>().Count()!=count-1)throw new Exception("Visible masks missing");
                     Console.WriteLine($"{count} loaded={loaded} all outlines {State()}/{Raster()}");
                     window.ShowBoxes.IsChecked=false;
+                    window.RenderScene();
+                    if (window.SceneCanvas.Children.OfType<MaskSurface>().Count()!=1 || State()+"/"+Raster()!=previous)
+                        throw new Exception("Toggling outlines off changed the original viewport.");
+                    window.RefreshHierarchy(entities[1].Id);
+                    if (window.SceneCanvas.Children.OfType<MaskSurface>().SingleOrDefault() is not { } selectedOutline ||
+                        !selectedOutline.Cells.SequenceEqual(SceneBox2D.Read(entities[1])!.Value.Mask!))
+                        throw new Exception("Selected collider outline did not update.");
+                    window.RefreshHierarchy(entities[0].Id);
+                    if (window.SceneCanvas.Children.OfType<MaskSurface>().Count()!=1 || State()+"/"+Raster()!=previous)
+                        throw new Exception("Restored collider selection changed the original viewport.");
                 }
             }
         }
@@ -10034,8 +10044,61 @@ public partial class MainWindow
         }
         var task = ShowSceneGraphAsync();
         var a = await Current(first.SceneId);
-        Edit(a, firstNode, "first unsaved draft");
         Guid firstStart = draftA.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Start).Id;
+        var beforeSplice = a.GraphCloseStateForSmoke();
+        var originalEdge = beforeSplice.Document.Connections.Single(e => e.FromNodeId == firstStart && e.FromPortId == "out");
+        var insert = Find<Button>(a, "GraphPaletteInsertConnection");
+        async Task ChoosePalette(string type)
+        {
+            Find<TextBox>(a, "GraphPaletteSearch").Text = type;
+            await Until(() => Find<ComboBox>(a, "GraphPaletteType").SelectedItem?.ToString() == GraphEditorWindow.NodeLabel(type),
+                "Insert palette type not available: " + type);
+        }
+        await ChoosePalette(GraphNodeTypes.AddInt);
+        if (insert.IsEnabled) throw new Exception("Insert should require a connected output");
+        var startCard = a.GetVisualDescendants().OfType<Border>().Single(c => c.Tag is Guid tag && tag == firstStart);
+        startCard.GetVisualDescendants().OfType<Button>().Single(b => b.Content is TextBlock text &&
+            text.Text == EditorLocalization.Get("GraphOutput")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await ChoosePalette(GraphNodeTypes.BranchIntGe);
+        if (insert.IsEnabled) throw new Exception("Insert offered a multi-output branch");
+        await ChoosePalette(GraphNodeTypes.AddInt);
+        if (!insert.IsEnabled) throw new Exception("Insert did not activate for a connected single-flow node");
+        insert.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var spliced = a.GraphCloseStateForSmoke();
+        Guid inserted = spliced.Selected ?? throw new Exception("Inserted node not selected");
+        if (spliced.Document.Nodes.Length != beforeSplice.Document.Nodes.Length + 1 ||
+            spliced.Document.Connections.Length != beforeSplice.Document.Connections.Length + 1 ||
+            spliced.Document.Variables.Length != 1 || spliced.Draft.Find(inserted)?.NodeTypeId != GraphNodeTypes.AddInt ||
+            spliced.Document.Connections.Single(e => e.Id == originalEdge.Id) != (originalEdge with { ToNodeId = inserted }) ||
+            !spliced.Document.Connections.Any(e => e.FromNodeId == inserted && e.ToNodeId == originalEdge.ToNodeId &&
+                e.FromPortId == "out" && e.ToPortId == originalEdge.ToPortId) ||
+            beforeSplice.Document.Connections.Where(e => e.Id != originalEdge.Id).Any(e => !spliced.Document.Connections.Contains(e)))
+            throw new Exception("Insert did not preserve original flow, UUID and unaffected connections");
+        var runtime = spliced.Draft.Compile().Instantiate();
+        runtime.Start();
+        if (runtime.ReadInt(spliced.Document.Variables.Single().Id) != 1)
+            throw new Exception("Inserted node not executed on original flow");
+        var insertedCard = a.GetVisualDescendants().OfType<Border>().Single(c => c.Tag is Guid tag && tag == inserted);
+        var bypass = insertedCard.ContextMenu!.Items.OfType<MenuItem>().Single(m => m.Header?.ToString() == EditorLocalization.Get("GraphBypassNode"));
+        if (!bypass.IsEnabled) throw new Exception("Bypass unavailable for uniquely connected ordinary node");
+        bypass.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        var bypassed = a.GraphCloseStateForSmoke();
+        if (bypassed.Draft.Find(inserted) is not null || bypassed.Selected != originalEdge.ToNodeId ||
+            !bypassed.Document.Connections.SequenceEqual(beforeSplice.Document.Connections) ||
+            !bypassed.Document.Variables.SequenceEqual(spliced.Document.Variables))
+            throw new Exception("Bypass did not restore original connection and preserve declarations");
+        Action(a, "GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (!ReferenceEquals(a.GraphCloseStateForSmoke().Document, spliced.Document))
+            throw new Exception("Bypass did not restore exact inserted graph in one undo");
+        Action(a, "GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (!ReferenceEquals(a.GraphCloseStateForSmoke().Document, beforeSplice.Document) || a.GraphCloseStateForSmoke().Draft.CanUndo)
+            throw new Exception("Insert undo must restore the exact graph in one step");
+        Action(a, "GraphRedo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (!ReferenceEquals(a.GraphCloseStateForSmoke().Document, spliced.Document))
+            throw new Exception("Insert redo must preserve exact new graph");
+        Action(a, "GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await SourceEquals(first, assetA.Bytes);
+        Edit(a, firstNode, "first unsaved draft");
         var beforeNavigation = a.GraphCloseStateForSmoke();
         Find<Expander>(a, "GraphConnectedNodes").IsExpanded = true;
         var links = Find<ComboBox>(a, "GraphConnectedNodePicker");
@@ -14529,7 +14592,7 @@ public partial class MainWindow
         await TraceSmokeStageAsync(nameof(VerifyRuntimePoseTrialAsync), () => VerifyRuntimePoseTrialAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyRuntimePoseDragAsync), () => VerifyRuntimePoseDragAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyGraphAuthoringRevisionAsync), () => VerifyGraphAuthoringRevisionAsync(root));
-        await TraceSmokeStageAsync(nameof(VerifyGraphCloseGuardAsync), () => VerifyGraphCloseGuardAsync(root));
+        await TraceAuthoringSmokeStageAsync(nameof(VerifyGraphCloseGuardAsync), () => VerifyGraphCloseGuardAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyGraphEditorAsync), () => VerifyGraphEditorAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyGraphNodeNotesAsync), () => VerifyGraphNodeNotesAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyGraphFunctionsAsync), () => VerifyGraphFunctionsAsync(root));
@@ -14585,6 +14648,7 @@ public partial class MainWindow
         await TraceSmokeStageAsync(nameof(VerifyMissionHudRecipeAsync), () => VerifyMissionHudRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyQuestTurnInRecipeAsync), () => VerifyQuestTurnInRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyRepeatableExchangeRecipeAsync), () => VerifyRepeatableExchangeRecipeAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifySharedSwitchRecipeAsync), () => VerifySharedSwitchRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyLockedPortalRecipeAsync), () => VerifyLockedPortalRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyQuestLabTemplateAsync), () => VerifyQuestLabTemplateAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyVaultEscapeTemplateAsync), () => VerifyVaultEscapeTemplateAsync(root));
@@ -19612,6 +19676,7 @@ public partial class MainWindow
             await TraceSmokeStageAsync(nameof(VerifyLinkedPrefabAsync), () => VerifyLinkedPrefabAsync(root));
             await TraceSmokeStageAsync(nameof(VerifyLinkedPrefabRuntimeAsync), () => VerifyLinkedPrefabRuntimeAsync());
             await TraceAuthoringSmokeStageAsync(nameof(VerifyResourceRenameAsync), () => VerifyResourceRenameAsync(root));
+            await TraceAuthoringSmokeStageAsync(nameof(VerifySpriteSwapAsync), () => VerifySpriteSwapAsync(root));
             await TraceAuthoringSmokeStageAsync(nameof(VerifyFloatingResourceBrowserAsync), () => VerifyFloatingResourceBrowserAsync(root));
             var project = await _projectService.CreateAsync(root.FullName, "Тест предпросмотра");
             await ShowProjectAsync(project);

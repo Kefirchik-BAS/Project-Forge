@@ -50,6 +50,7 @@ internal sealed partial class GraphEditorWindow : Window
     private readonly ComboBox _findScope = new() { Name = "GraphSearchScope", HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly TextBlock _matchCount = new() { VerticalAlignment = VerticalAlignment.Center };
     private readonly List<Guid> _backNodes = new(), _forwardNodes = new();
+    private Action? _refreshInsertConnection;
 
     /// <summary>Report the current position even after a filter removes every match.</summary>
     private void UpdateMatchCount()
@@ -185,7 +186,7 @@ internal sealed partial class GraphEditorWindow : Window
     }
 
     /// <summary>Builds a scrollable canvas and a separate property panel; no disk writes occur during editing.</summary>
-    internal GraphEditorWindow(ForgeProjectManifest project, ForgeSceneManifest scene, SceneGraphSource? source, ForgeSceneManifest[]? catalog = null, Guid? attachTrigger = null, int scriptRecipe = 0, Guid? initialNode = null, InteractionScriptSettings? interaction = null, bool allowSceneSwitch = true, GraphSession? session = null, CollectibleScriptSettings? collectible = null, ObjectiveGateSettings? objective = null, QuestTurnInSettings? quest = null, LockedPortalSettings? lockedPortal = null)
+    internal GraphEditorWindow(ForgeProjectManifest project, ForgeSceneManifest scene, SceneGraphSource? source, ForgeSceneManifest[]? catalog = null, Guid? attachTrigger = null, int scriptRecipe = 0, Guid? initialNode = null, InteractionScriptSettings? interaction = null, bool allowSceneSwitch = true, GraphSession? session = null, CollectibleScriptSettings? collectible = null, ObjectiveGateSettings? objective = null, QuestTurnInSettings? quest = null, LockedPortalSettings? lockedPortal = null, SharedSwitchSettings? sharedSwitch = null)
     {
         _project = project; _scene = scene; _digest = source?.Digest;
         var triggers = ProjectService.GraphTriggers(scene);
@@ -254,6 +255,35 @@ internal sealed partial class GraphEditorWindow : Window
             });
         });
         add.Name="GraphPaletteAdd";
+        var insert = MakeButton("GraphInsertConnection", () => TryEdit(() =>
+        {
+            if (_armed is not { } output || choice.SelectedItem is not PaletteChoice selected ||
+                !_draft.CanInsertOnConnection(output.Id, output.Port, selected.Type))
+                throw new InvalidOperationException(T("GraphInsertConnectionUnavailable"));
+            var edge = _draft.Document.Connections.Single(e => e.FromNodeId == output.Id && e.FromPortId == output.Port);
+            var from = _draft.Find(output.Id)!;
+            var to = _draft.Find(edge.ToNodeId)!;
+            double width = NodeWidth(selected.Type), height = Math.Max(260, NodeHeight(selected.Type));
+            if (selected.Function is { } function)
+            {
+                var preview = new GraphNode { Id = Guid.Empty, NodeTypeId = GraphNodeTypes.CallFunction, NodeVersion = 1,
+                    Position = new GraphPosition { X = 0, Y = 0 },
+                    Properties = new() { ["function_id"] = System.Text.Json.JsonSerializer.SerializeToElement(function.Id) },
+                    Ports = GraphNodeTypes.Ports(GraphNodeTypes.CallFunction) };
+                height = MeasureCard(preview, width, height).Height;
+            }
+            var position = FindFreePosition((from.Position.X + to.Position.X) / 2,
+                (from.Position.Y + to.Position.Y) / 2, width, height);
+            var id = _draft.InsertOnConnection(output.Id, output.Port, selected.Type,
+                position.X, position.Y, selected.Function?.Id);
+            _armed = null; Refresh(); FocusNode(id);
+            _status.Text = T("GraphInsertConnectionDone");
+        }));
+        insert.Name = "GraphPaletteInsertConnection";
+        ToolTip.SetTip(insert, T("GraphInsertConnectionHint"));
+        void RefreshInsert() => insert.IsEnabled = _armed is { } output &&
+            choice.SelectedItem is PaletteChoice selected && _draft.CanInsertOnConnection(output.Id, output.Port, selected.Type);
+        _refreshInsertConnection = RefreshInsert;
         var paletteCount=new TextBlock { Name="GraphPaletteCount", VerticalAlignment=VerticalAlignment.Center, Margin=new Thickness(0,0,8,3) };
         void RefreshPalette(string? preferred=null)
         {
@@ -277,11 +307,12 @@ internal sealed partial class GraphEditorWindow : Window
             var index=Array.FindIndex(results,item=>item.Type==selected&&item.Function?.Id==selectedFunction);
             choice.SelectedIndex=index>=0 ? index : results.Length>0 ? 0 : -1;
             add.IsEnabled=choice.SelectedItem is PaletteChoice;
+            RefreshInsert();
             paletteCount.Text=EditorLocalization.Format("GraphPaletteCount",results.Length);
         }
         category.SelectionChanged+=(_,_)=>RefreshPalette();
         paletteSearch.TextChanged+=(_,_)=>RefreshPalette();
-        choice.SelectionChanged+=(_,_)=>add.IsEnabled=choice.SelectedItem is PaletteChoice;
+        choice.SelectionChanged+=(_,_)=>{add.IsEnabled=choice.SelectedItem is PaletteChoice;RefreshInsert();};
         RefreshPalette(SceneGraphDraft.Types[2]);
         var paletteFunctions=_draft.Document.Functions;
         _refreshFunctionPalette=()=>
@@ -290,7 +321,7 @@ internal sealed partial class GraphEditorWindow : Window
             paletteFunctions=_draft.Document.Functions;RefreshPalette();
         };
         toolbar.Children.Add(category); toolbar.Children.Add(paletteSearch); toolbar.Children.Add(choice);
-        toolbar.Children.Add(add); toolbar.Children.Add(paletteCount);
+        toolbar.Children.Add(add); toolbar.Children.Add(insert); toolbar.Children.Add(paletteCount);
         toolbar.Children.Add(MakeButton("GraphWorkspaceSettings", async () =>
         {
             var updated = await EditWorkspaceAsync();
@@ -622,6 +653,8 @@ internal sealed partial class GraphEditorWindow : Window
                         objective ?? throw new InvalidOperationException(T("ScriptObjectiveInvalid"))),
                     6 or 8 => _draft.AttachQuestTurnIn(_scene,_scene.Entities.Single(e=>e.Id==trigger),
                         quest??throw new InvalidOperationException(T("ScriptQuestInvalid"))),
+                    9 => _draft.AttachSharedSwitch(_scene,_scene.Entities.Single(e=>e.Id==trigger),
+                        sharedSwitch??throw new InvalidOperationException(T("ScriptSwitchInvalid"))),
                     7 => _draft.AttachLockedPortal(_scene,_scene.Entities.Single(e=>e.Id==trigger),
                         lockedPortal??throw new InvalidOperationException(T("ScriptLockedPortalInvalid"))),
                     _ => _draft.AttachTriggerScript(trigger, scriptRecipe, interaction)
@@ -1002,6 +1035,12 @@ internal sealed partial class GraphEditorWindow : Window
         Item("GraphTrace", async () => await ShowNodeTraceAsync(node.Id));
         Item("GraphNodeAppearance", () => EditNodeAppearance(node.NodeTypeId));
         Item("GraphDuplicateNode", () => TryEdit(DuplicateSelection), _draft.CanDuplicate(node.Id));
+        Item("GraphBypassNode", () => TryEdit(() =>
+        {
+            var next = _draft.BypassNode(node.Id);
+            _selected = next; _armed = null; Refresh(); FocusNode(next);
+            _status.Text = T("GraphBypassDone");
+        }), _draft.CanBypassNode(node.Id));
         Item("GraphDeleteNode", () => { _draft.Remove(node.Id); _selected = null; _armed = null; Refresh(); }, _draft.CanRemove(node.Id));
         card.ContextMenu = menu;
         InstallNodeResize(card, content, node);
@@ -1389,6 +1428,7 @@ internal sealed partial class GraphEditorWindow : Window
         _delete.IsEnabled = _selected is Guid removable && _draft.CanRemove(removable);
         _duplicate.IsEnabled = _selected is Guid selectedId && _draft.CanDuplicate(selectedId);
         _disconnect.IsEnabled = _armed.HasValue;
+        _refreshInsertConnection?.Invoke();
     }
 
     /// <summary>Translate stable animation action identifiers without changing their serialized form.</summary>
