@@ -479,6 +479,8 @@ internal sealed partial class GraphEditorWindow : Window
         ToolTip.SetTip(curveToggle, T("GraphCurvedWiresHelp"));
         curveToggle.IsCheckedChanged += (_, _) => { _curvedWires = curveToggle.IsChecked == true; DrawEdges(); };
         advanced.Children.Add(curveToggle);
+        var regionsButton = MakeButton("GraphRegions", async () => await ShowCommentRegionsAsync()); regionsButton.Name = "GraphRegionsButton";
+        toolbar.Children.Add(regionsButton);
         var toolArea = new StackPanel { Spacing = 3 };
         if (session is not null)
             toolArea.Children.Add(BuildGraphTabs(session));
@@ -779,7 +781,7 @@ internal sealed partial class GraphEditorWindow : Window
         _originY = 25 - Math.Min(0, _draft.Document.Nodes.Select(n => n.Position.Y).DefaultIfEmpty().Min());
         _canvas.Width = Math.Max(1500, _draft.Document.Nodes.Select(n => n.Position.X + _originX + NodeWidth(n.NodeTypeId, n.Id) + 250).DefaultIfEmpty().Max());
         _canvas.Height = Math.Max(1000, _draft.Document.Nodes.Select(n => n.Position.Y + _originY + NodeHeight(n.NodeTypeId, n.Id) + 250).DefaultIfEmpty().Max());
-        _canvas.Children.Clear(); _cards.Clear(); _lines.Clear(); _nodeLayouts.Clear();
+        _canvas.Children.Clear(); _cards.Clear(); _lines.Clear(); _nodeLayouts.Clear(); _regionVisuals.Clear();
         foreach (var node in _draft.Document.Nodes) AddCard(node);
         DrawEdges();
         RefreshInspector();
@@ -1487,6 +1489,7 @@ internal sealed partial class GraphEditorWindow : Window
     private void DrawEdges()
     {
         _miniMap?.InvalidateVisual();
+        RefreshCommentRegionVisuals();
         var document = _draft.Document;
         // A redraw-local lookup only: small graphs avoid a collection; larger graphs avoid
         // repeated scans of the same node array. Nothing survives this DrawEdges call.

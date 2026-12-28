@@ -78,7 +78,7 @@ internal sealed partial class EngineRuntimeService
             .Select(pair => (pair.Key, new CollisionIndex(pair.Value.Parts))).ToArray();
         // Spawn inside a portal without immediately bouncing back. Leave and re-enter to activate.
         foreach (var zone in _triggerZones)
-            if (_boxes[zone.Id].Shape.TriggerAction == 7 && _movingBox.Any(piece => zone.Index.HasOverlap(piece, origin)))
+            if (_boxes[zone.Id].Shape.TriggerAction == 7 && HasTriggerOverlap(zone.Index, origin))
                 _insideTriggers.Add(zone.Id);
         _goalCount = _triggerZones.Count(zone => _boxes[zone.Id].Shape.TriggerAction == 1);
         _hasHealthZones = _triggerZones.Any(zone => _boxes[zone.Id].Shape.TriggerAction is 4 or 5);
@@ -144,6 +144,22 @@ internal sealed partial class EngineRuntimeService
         ObserveTriggers(new(Math.Clamp(from.X, -10000, 10000), Math.Clamp(from.Y, -10000, 10000)),
                         new(Math.Clamp(to.X, -10000, 10000), Math.Clamp(to.Y, -10000, 10000)));
 
+    /// <summary>Short-circuit compound overlap without allocating a predicate for every trigger and sample.</summary>
+    private bool HasTriggerOverlap(CollisionIndex index, Vector origin, double tolerance = 0)
+    {
+        foreach (var piece in _movingBox)
+        {
+            // The restore-only tolerance expands both half-extents exactly as the previous predicate did.
+            var test = tolerance == 0 ? piece : piece with
+            {
+                HalfX = piece.HalfX + tolerance,
+                HalfY = piece.HalfY + tolerance
+            };
+            if (index.HasOverlap(test, origin)) return true;
+        }
+        return false;
+    }
+
     /// <summary>Samples compound overlap at each executed segment endpoint. A swept pass wholly
     /// through a zone emits enter and exit even when neither endpoint overlaps it.</summary>
     private void ObserveTriggers(Vector from, Vector to)
@@ -158,16 +174,12 @@ internal sealed partial class EngineRuntimeService
         {
             if (IsConsumedPickup(zone.Id)) continue;
             bool before = _insideTriggers.Contains(zone.Id);
-            bool after = _movingBox.Any(piece => zone.Index.HasOverlap(piece, to));
+            bool after = HasTriggerOverlap(zone.Index, to);
             if (before)
             {
                 if (_restoredCheckpointZone == zone.Id)
                 {
-                    if (!after && _movingBox.Any(piece => zone.Index.HasOverlap(piece with
-                    {
-                        HalfX = piece.HalfX + RestoredCheckpointContactTolerance,
-                        HalfY = piece.HalfY + RestoredCheckpointContactTolerance
-                    }, to)))
+                    if (!after && HasTriggerOverlap(zone.Index, to, RestoredCheckpointContactTolerance))
                         continue; // An idle touch is not a departure; inward motion must not replay the entry.
                     // Positive overlap or genuine separation ends the special restore-only rule.
                     _restoredCheckpointZone = null;
@@ -180,7 +192,7 @@ internal sealed partial class EngineRuntimeService
                 continue;
             }
             double time = 1;
-            if (_movingBox.Any(piece => zone.Index.HasOverlap(piece, from)))
+            if (HasTriggerOverlap(zone.Index, from))
                 time = 0;
             else if (from != to)
             {

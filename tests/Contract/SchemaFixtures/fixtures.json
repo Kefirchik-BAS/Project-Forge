@@ -11432,6 +11432,149 @@
       }
     },
     {
+      "id": "graph.valid.comment-regions",
+      "schema": "docs/DataFormats/schemas/forgeGraph.schema.json",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "format": "forge-graph",
+        "schema_version": 1,
+        "graph_id": "11111111-1111-4111-8111-111111111111",
+        "name": "Fixture Graph",
+        "variables": [],
+        "functions": [],
+        "events": [],
+        "nodes": [],
+        "connections": [],
+        "exposed_parameters": [],
+        "metadata": {
+          "other_extension": {
+            "keep": true
+          },
+          "editor_node_notes": {
+            "b8f5e24d-4c0c-4c21-9b99-36fe08165f94": "Описание узла.\nВторая строка."
+          },
+          "editor_comment_regions": [
+            {
+              "id": "22222222-2222-4222-8222-222222222222",
+              "title": "Область",
+              "color": "teal",
+              "nodes": [
+                "b8f5e24d-4c0c-4c21-9b99-36fe08165f94"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "graph.invalid.comment-region-duplicate-member",
+      "schema": "docs/DataFormats/schemas/forgeGraph.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "format": "forge-graph",
+        "schema_version": 1,
+        "graph_id": "11111111-1111-4111-8111-111111111111",
+        "name": "Fixture Graph",
+        "variables": [],
+        "functions": [],
+        "events": [],
+        "nodes": [],
+        "connections": [],
+        "exposed_parameters": [],
+        "metadata": {
+          "other_extension": {
+            "keep": true
+          },
+          "editor_node_notes": {
+            "b8f5e24d-4c0c-4c21-9b99-36fe08165f94": "Описание узла.\nВторая строка."
+          },
+          "editor_comment_regions": [
+            {
+              "id": "22222222-2222-4222-8222-222222222222",
+              "title": "Область",
+              "color": "teal",
+              "nodes": [
+                "b8f5e24d-4c0c-4c21-9b99-36fe08165f94",
+                "b8f5e24d-4c0c-4c21-9b99-36fe08165f94"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "graph.invalid.comment-region-color",
+      "schema": "docs/DataFormats/schemas/forgeGraph.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "format": "forge-graph",
+        "schema_version": 1,
+        "graph_id": "11111111-1111-4111-8111-111111111111",
+        "name": "Fixture Graph",
+        "variables": [],
+        "functions": [],
+        "events": [],
+        "nodes": [],
+        "connections": [],
+        "exposed_parameters": [],
+        "metadata": {
+          "other_extension": {
+            "keep": true
+          },
+          "editor_node_notes": {
+            "b8f5e24d-4c0c-4c21-9b99-36fe08165f94": "Описание узла.\nВторая строка."
+          },
+          "editor_comment_regions": [
+            {
+              "id": "22222222-2222-4222-8222-222222222222",
+              "title": "Область",
+              "color": "unrecognized",
+              "nodes": [
+                "b8f5e24d-4c0c-4c21-9b99-36fe08165f94"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "graph.invalid.comment-region-empty-members",
+      "schema": "docs/DataFormats/schemas/forgeGraph.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "format": "forge-graph",
+        "schema_version": 1,
+        "graph_id": "11111111-1111-4111-8111-111111111111",
+        "name": "Fixture Graph",
+        "variables": [],
+        "functions": [],
+        "events": [],
+        "nodes": [],
+        "connections": [],
+        "exposed_parameters": [],
+        "metadata": {
+          "other_extension": {
+            "keep": true
+          },
+          "editor_node_notes": {
+            "b8f5e24d-4c0c-4c21-9b99-36fe08165f94": "Описание узла.\nВторая строка."
+          },
+          "editor_comment_regions": [
+            {
+              "id": "22222222-2222-4222-8222-222222222222",
+              "title": "Область",
+              "color": "teal",
+              "nodes": []
+            }
+          ]
+        }
+      }
+    },
+    {
       "id": "graph.invalid.comment-key",
       "schema": "docs/DataFormats/schemas/forgeGraph.schema.json",
       "layer": "schema",

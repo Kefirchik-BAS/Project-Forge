@@ -2177,9 +2177,84 @@ public partial class MainWindow
             throw new Exception("New session kept checkpoint");
     }
 
+    /// <summary>Exercise the second compound part, its empty gap and deterministic swept transitions.</summary>
+    private static void VerifyCompoundTriggerTraversal(string directory)
+    {
+        string mask = string.Concat(Enumerable.Range(0, 256).Select(i => i % 16 < 4 || i % 16 >= 12 ? '1' : '0'));
+        var shape = new SceneBox2D(4, 4, mask);
+        ForgeSceneEntity At(double x, double y, SceneBox2D collider, Guid id) =>
+            SceneBox2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id = id },
+                new ForgeTransform2D(x, y, 0, 1, 1)), collider);
+        var player = At(0, 0, shape, Guid.NewGuid());
+        var right = At(1.5, 0, new SceneBox2D(1, 4, IsTrigger: true), new Guid(1, 0, 0, new byte[8]));
+        var gap = At(0, 0, new SceneBox2D(1, 4, IsTrigger: true), new Guid(2, 0, 0, new byte[8]));
+        if (shape.Parts(ForgeTransform2D.Default).Length != 2) throw new Exception("Compound trigger fixture");
+        using (var world = new EngineRuntimeService(directory, [player, right, gap]))
+        {
+            world.ConfigureMovement(player, 3600, "WASD");
+            world.SetPaused(true);
+            world.Step();
+            if (!world.DrainTriggerEvents().Events.SequenceEqual(new PreviewTriggerEvent[] { new(right.Id, true) }))
+                throw new Exception("Compound second-part overlap or empty-gap trigger");
+            world.Step();
+            if (world.DrainTriggerEvents().Events.Length != 0) throw new Exception("Duplicate compound enter");
+            world.SetPreviewFocus(true);
+            world.SetMovementKey(3, true);
+            world.Step();
+            var transitions = world.DrainTriggerEvents();
+            if (transitions.Dropped != 0 || !transitions.Events.SequenceEqual(new PreviewTriggerEvent[]
+                { new(gap.Id, true), new(right.Id, false), new(gap.Id, false) }) ||
+                world.CaptureSnapshot().Single(e => e.Id == player.Id).Transform.PositionX != 60)
+                throw new Exception("Compound swept trigger order or pose changed");
+        }
+
+        // Opt-in allocation probe: actual native-backed fixed-step path, no rendering or GPU claims.
+        if (Environment.GetEnvironmentVariable("FORGE_MEASURE_TRIGGER_TRAVERSAL") != "1") return;
+        foreach (int count in new[] { 64, 1024 })
+        foreach (bool moving in new[] { false, true })
+        {
+            var zones = Enumerable.Range(0, count).Select(i => At((i % 32) * 25 - 400, 600 + (i / 32) * 25,
+                new SceneBox2D(4, 4, IsTrigger: true), Guid.NewGuid())).ToArray();
+            using var world = new EngineRuntimeService(directory, new[] { player }.Concat(zones));
+            world.ConfigureMovement(player, 60, "WASD");
+            world.SetPaused(true);
+            world.SetPreviewFocus(true);
+            if (moving) world.SetMovementKey(3, true);
+            for (int i = 0; i < 16; ++i) world.Step();
+            for (int trial = 0; trial < 2; ++trial)
+            {
+                const int repetitions = 128;
+                long bytes = GC.GetAllocatedBytesForCurrentThread();
+                long start = System.Diagnostics.Stopwatch.GetTimestamp();
+                for (int i = 0; i < repetitions; ++i) world.Step();
+                double elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds / repetitions;
+                bytes = (GC.GetAllocatedBytesForCurrentThread() - bytes) / repetitions;
+                Console.WriteLine($"Actual trigger traversal {count} moving={moving} trial={trial}: {elapsed:F3}ms/{bytes}B");
+            }
+            var events = world.DrainTriggerEvents();
+            var pose = world.CaptureSnapshot().Single(e => e.Id == player.Id).Transform;
+            if (events.Dropped != 0 || events.Events.Length != 0 || pose.PositionX != (moving ? 272 : 0) || pose.PositionY != 0)
+                throw new Exception("Distant compound trigger probe pose/events");
+            Console.WriteLine($"Actual trigger traversal pose={pose.PositionX:R}/{pose.PositionY:R}, events={events.Events.Length}");
+        }
+    }
+
+    /// <summary>Standalone targeted invocation of the ordinary F5 trigger/checkpoint compatibility test.</summary>
+    private Task VerifyTriggerTraversalAsync(DirectoryInfo root)
+    {
+        var player = SceneBox2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid() },
+            ForgeTransform2D.Default), new SceneBox2D(4, 4));
+        var zone = SceneBox2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid() },
+            new ForgeTransform2D(50, 0, 0, 1, 1)), new SceneBox2D(1, 100));
+        VerifyTriggerPreview(root.FullName, player, zone);
+        Console.WriteLine("Actual F5 compound trigger, swept ordering, filtering, health and checkpoint compatibility PASS.");
+        return Task.CompletedTask;
+    }
+
     /// <summary>Exercises nonblocking triggers, stationary initial contact, swept crossing and filtered pairs.</summary>
     private static void VerifyTriggerPreview(string directory, ForgeSceneEntity player, ForgeSceneEntity obstacle)
     {
+        VerifyCompoundTriggerTraversal(directory);
         var zoneShape = new SceneBox2D(2, 20, IsTrigger: true);
         var zone = SceneBox2D.Write(obstacle, zoneShape);
         var pickup = SceneBox2D.Write(zone, zoneShape with { TriggerAction = 1 });
@@ -9059,6 +9134,99 @@ public partial class MainWindow
     }
 
     /// <summary>Editor-only annotations are durable, undoable and searchable without changing runtime graph behavior.</summary>
+    /// <summary>Actual region manager, member-following visual geometry, one Undo, metadata roundtrip and runtime identity.</summary>
+    private async Task VerifyGraphCommentRegionsAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Graph comment regions");
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        var original = SceneGraphDraft.Create("Regions", []).Document with { Metadata = JsonSerializer.SerializeToElement(new { custom = 42 }) };
+        await ProjectService.SaveSceneGraphAsync(project, scene, original, null);
+        var source = await ProjectService.ReadSceneGraphSourceAsync(project, scene);
+        var dialog = new GraphEditorWindow(project, scene, source);
+        var opened = dialog.ShowDialog<bool>(this);
+        async Task Until(Func<bool> ready, string message) { for (int i = 0; i < 200; i++) { if (ready()) return; await Task.Delay(20); } throw new Exception(message); }
+        T Find<T>(Control parent, string name) where T : Control => parent.GetVisualDescendants().OfType<T>().Single(x => x.Name == name);
+        Button Action(string key) => dialog.GetVisualDescendants().OfType<Button>().Single(b => b.Content?.ToString() == EditorLocalization.Get(key));
+        async Task<Window> Manager()
+        {
+            Find<Button>(dialog, "GraphRegionsButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(() => dialog.OwnedWindows.Any(w => w.IsVisible && w.Title == EditorLocalization.Get("GraphRegions")), "Region manager missing");
+            return dialog.OwnedWindows.Single(w => w.IsVisible && w.Title == EditorLocalization.Get("GraphRegions"));
+        }
+        async Task CloseManager(Window manager, string action)
+        {
+            Find<Button>(manager, action).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(() => !manager.IsVisible, "Region manager did not close"); await Task.Delay(20);
+        }
+        try
+        {
+            await Until(() => dialog.IsVisible && dialog.GetVisualDescendants().OfType<Border>().Count(c => c.Tag is Guid) >= 3, "Graph not visible");
+            Guid start = original.Nodes[0].Id, message = original.Nodes[1].Id;
+            dialog.FocusGraphNodeForSmoke(start);
+            var card = dialog.GetVisualDescendants().OfType<Border>().Single(c => c.Tag is Guid id && id == message);
+            var header = (Border)((Canvas)card.Child!).Children[0];
+            var pt = header.TranslatePoint(new Point(8, 8), dialog) ?? throw new Exception("Region selection header unavailable");
+            header.RaiseEvent(new PointerPressedEventArgs(header, new Pointer(87, PointerType.Mouse, true), dialog, pt, 1,
+                new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed), KeyModifiers.Control, 1));
+            var before = dialog.GraphCloseStateForSmoke();
+            var manager = await Manager(); Find<TextBox>(manager, "GraphRegionTitle").Text = "Механика";
+            Find<ComboBox>(manager, "GraphRegionColor").SelectedIndex = 2;
+            await CloseManager(manager, "GraphRegionCreate");
+            var authored = dialog.GraphCloseStateForSmoke();
+            var region = authored.Draft.CommentRegions()!.Single();
+            if (region.Title != "Механика" || region.Color != "amber" || !region.Nodes.Order().SequenceEqual(new[] { start, message }.Order()) ||
+                !ReferenceEquals(before.Document.Nodes, authored.Document.Nodes) || !ReferenceEquals(before.Document.Connections, authored.Document.Connections))
+                throw new Exception("Region creation changed members or flow");
+            var roundTrip = GraphJson.Parse(GraphJson.Serialize(authored.Document));
+            var after = GraphCompiler.Compile(roundTrip).Instantiate().Start(); var prior = GraphCompiler.Compile(before.Document).Instantiate().Start();
+            if (GraphCommentRegions.Read(roundTrip)!.Single().Id != region.Id || after.Message != prior.Message || !after.Trace.SequenceEqual(prior.Trace) ||
+                roundTrip.Metadata!.Value.GetProperty("custom").GetInt32() != 42) throw new Exception("Region metadata interfered with runtime or unrelated data");
+            var visual = Find<Border>(dialog, "GraphCommentRegion");
+            if (visual.IsHitTestVisible || visual.ZIndex >= 0 || visual.Tag is not Guid tag || tag != region.Id) throw new Exception("Region intercepts graph input");
+            dialog.FocusGraphNodeForSmoke(message);
+            await Task.Delay(20);
+            card = dialog.GetVisualDescendants().OfType<Border>().Single(c => c.Tag is Guid id && id == message);
+            header = (Border)((Canvas)card.Child!).Children[0];
+            var startDrag = header.TranslatePoint(new Point(8,8), dialog) ?? throw new Exception("Region drag header unavailable");
+            double height = visual.Height; var pointer = new Pointer(88, PointerType.Mouse, true);
+            // Single-select first, then move one member down so the region must expand during preview.
+            header.RaiseEvent(new PointerPressedEventArgs(header, pointer, dialog, startDrag, 1,
+                new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed), KeyModifiers.Alt, 1));
+            header.RaiseEvent(new PointerEventArgs(InputElement.PointerMovedEvent, header, pointer, dialog, startDrag + new Vector(0, 130), 2,
+                new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.Other), KeyModifiers.Alt));
+            if (visual.Height <= height || !ReferenceEquals(dialog.GraphCloseStateForSmoke().Document, authored.Document)) throw new Exception("Region did not follow member during drag preview");
+            header.RaiseEvent(new PointerReleasedEventArgs(header, pointer, dialog, startDrag + new Vector(0, 130), 3,
+                new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.LeftButtonReleased), KeyModifiers.Alt, MouseButton.Left));
+            Action("GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (!ReferenceEquals(dialog.GraphCloseStateForSmoke().Document, authored.Document)) throw new Exception("Region drag did not undo one move");
+            Action("GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (!ReferenceEquals(dialog.GraphCloseStateForSmoke().Document, before.Document) || dialog.GetVisualDescendants().OfType<Border>().Any(c => c.Name == "GraphCommentRegion")) throw new Exception("Region creation did not undo once");
+            Action("GraphRedo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (!ReferenceEquals(dialog.GraphCloseStateForSmoke().Document, authored.Document)) throw new Exception("Region redo failed");
+            manager = await Manager(); Find<ListBox>(manager, "GraphRegionList").SelectedIndex = 0;
+            Find<TextBox>(manager, "GraphRegionTitle").Text = "Другой цвет"; Find<ComboBox>(manager, "GraphRegionColor").SelectedIndex = 3;
+            await CloseManager(manager, "GraphRegionUpdate");
+            if (dialog.GraphCloseStateForSmoke().Draft.CommentRegions()!.Single() is not { Title: "Другой цвет", Color: "purple" }) throw new Exception("Region edit failed");
+            var updated = dialog.GraphCloseStateForSmoke().Document;
+            manager = await Manager(); Find<ListBox>(manager, "GraphRegionList").SelectedIndex = 0; await CloseManager(manager, "GraphRegionSelect");
+            if (!ReferenceEquals(dialog.GraphCloseStateForSmoke().Document, updated) || dialog.GetVisualDescendants().OfType<Border>()
+                .Where(c => c.Tag is Guid cardId && (cardId == start || cardId == message)).Any(c => (c.BorderBrush as Avalonia.Media.ISolidColorBrush)?.Color != Avalonia.Media.Colors.Gold))
+                throw new Exception("Region select changed source or did not select both members");
+            CaptureTestWindow(dialog, "graph-comment-regions");
+            manager = await Manager(); Find<ListBox>(manager, "GraphRegionList").SelectedIndex = 0; await CloseManager(manager, "GraphRegionRemove");
+            if (dialog.GraphCloseStateForSmoke().Draft.CommentRegions()!.Length != 0) throw new Exception("Region removal failed");
+            var malformed = original with { Metadata = JsonSerializer.SerializeToElement(new { editor_comment_regions = new { invalid = true }, keep = 42 }) };
+            var protectedDraft = new SceneGraphDraft(malformed, []);
+            bool rejected = false; try { protectedDraft.SetCommentRegion(null, "x", "blue", [start]); } catch (InvalidOperationException) { rejected = true; }
+            if (!rejected || !ReferenceEquals(protectedDraft.Document, malformed)) throw new Exception("Malformed region metadata overwritten");
+            await ProjectService.SaveSceneGraphAsync(project, scene, updated, source?.Digest);
+            var saved = await ProjectService.ReadSceneGraphSourceAsync(project, scene);
+            if (saved is null || GraphCommentRegions.Read(saved.Document)!.Single() is not { Title: "Другой цвет", Color: "purple" })
+                throw new Exception("Region save did not preserve metadata");
+        }
+        finally { dialog.Close(false); await opened; }
+    }
+
     private async Task VerifyGraphNodeNotesAsync(DirectoryInfo root)
     {
         var project=await _projectService.CreateAsync(root.FullName,"Graph comments");
@@ -14904,6 +15072,7 @@ public partial class MainWindow
         await TraceAuthoringSmokeStageAsync(nameof(VerifyGraphCloseGuardAsync), () => VerifyGraphCloseGuardAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyGraphEditorAsync), () => VerifyGraphEditorAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyGraphNodeNotesAsync), () => VerifyGraphNodeNotesAsync(root));
+        await TraceAuthoringSmokeStageAsync(nameof(VerifyGraphCommentRegionsAsync), () => VerifyGraphCommentRegionsAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyGraphFunctionsAsync), () => VerifyGraphFunctionsAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyGraphFunctionWorkflowAsync), () => VerifyGraphFunctionWorkflowAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyGraphFunctionParametersAsync), () => VerifyGraphFunctionParametersAsync(root));
@@ -14964,6 +15133,7 @@ public partial class MainWindow
         await TraceSmokeStageAsync(nameof(VerifyLockedPortalRecipeAsync), () => VerifyLockedPortalRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyQuestLabTemplateAsync), () => VerifyQuestLabTemplateAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyVaultEscapeTemplateAsync), () => VerifyVaultEscapeTemplateAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyRecoveryStationTemplateAsync), () => VerifyRecoveryStationTemplateAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyCrossSceneRetrySessionAsync), () => VerifyCrossSceneRetrySessionAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyCheckpointBoundaryRestoreAsync), () => VerifyCheckpointBoundaryRestoreAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyPlayableAuthoringRoundTripAsync), () => VerifyPlayableAuthoringRoundTripAsync(root));
@@ -20104,6 +20274,7 @@ public partial class MainWindow
             await TraceAuthoringSmokeStageAsync(nameof(VerifyGroupTransformAsync), () => VerifyGroupTransformAsync(root));
             await TraceAuthoringSmokeStageAsync(nameof(VerifyGroupRenameAsync), () => VerifyGroupRenameAsync(root));
             await TraceAuthoringSmokeStageAsync(nameof(VerifySceneObjectFinderAsync), () => VerifySceneObjectFinderAsync(root));
+            await TraceAuthoringSmokeStageAsync(nameof(VerifyHierarchyGroupingAsync), () => VerifyHierarchyGroupingAsync(root));
             await TraceAuthoringSmokeStageAsync(nameof(VerifyGroupPivotAsync), () => VerifyGroupPivotAsync(root));
             await TraceAuthoringSmokeStageAsync(nameof(VerifyGroupAppearanceAsync), () => VerifyGroupAppearanceAsync(root));
             await TraceSmokeStageAsync(nameof(VerifyGroupRuntimeStateAsync), () => VerifyGroupRuntimeStateAsync(root));

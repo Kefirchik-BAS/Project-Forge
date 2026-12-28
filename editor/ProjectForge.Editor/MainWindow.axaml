@@ -61,6 +61,7 @@
           <MenuItem x:Name="FindPinnedInspectorMenu" Header="{DynamicResource FindPinnedInspector}" IsEnabled="False" Click="OnFindPinnedInspectorClick"/>
           <MenuItem x:Name="ClearPinnedInspectorMenu" Header="{DynamicResource ClearPinnedInspector}" IsEnabled="False" Click="OnClearPinnedInspectorClick"/>
           <Separator/>
+          <MenuItem x:Name="HierarchyGroupMenu" Header="{DynamicResource HierarchyGroupTitle}" IsEnabled="False" Click="OnHierarchyGroupClick"/>
           <MenuItem x:Name="GroupRenameMenu" Header="{DynamicResource GroupRenameTitle}" IsEnabled="False" Click="OnGroupRenameClick"/>
           <MenuItem x:Name="GroupTransformMenu" Header="{DynamicResource GroupTransformTitle}" IsEnabled="False" Click="OnGroupTransformClick"/>
           <MenuItem x:Name="GroupPivotMenu" Header="{DynamicResource GroupPivotTitle}" IsEnabled="False" Click="OnGroupPivotClick"/>
@@ -181,6 +182,7 @@
             <CheckBox x:Name="HierarchyTreeToggle" Content="{DynamicResource HierarchyTreeMode}" ContentTemplate="{StaticResource SidebarCaption}" IsChecked="False" IsCheckedChanged="OnHierarchyTreeModeChanged" ToolTip.Tip="{DynamicResource HierarchyTreeHelp}"/>
             <Button x:Name="ChangeHierarchyParentButton" Grid.Column="1" Content="{DynamicResource HierarchyParentShort}" ContentTemplate="{StaticResource SidebarCaption}" ToolTip.Tip="{DynamicResource HierarchyParentHelp}" AutomationProperties.Name="{DynamicResource HierarchyParentTitle}" IsEnabled="False" Padding="4" HorizontalAlignment="Stretch" Click="OnChangeHierarchyParentClick"/>
           </Grid>
+          <Button x:Name="HierarchyGroupButton" Content="{DynamicResource HierarchyGroupTitle}" ContentTemplate="{StaticResource SidebarCaption}" IsEnabled="False" IsVisible="False" Padding="4" HorizontalAlignment="Stretch" Click="OnHierarchyGroupClick" ToolTip.Tip="{DynamicResource HierarchyGroupHelp}"/>
           <StackPanel x:Name="HierarchyBranchActions" Spacing="6" IsVisible="False">
             <Grid ColumnDefinitions="*,*" ColumnSpacing="5">
               <Button x:Name="HierarchySelectBranchButton" Content="{DynamicResource HierarchySelectBranch}" ContentTemplate="{StaticResource SidebarCaption}" IsEnabled="False" Padding="4" HorizontalAlignment="Stretch" Click="OnHierarchySelectBranchClick" ToolTip.Tip="{DynamicResource HierarchySelectBranchHelp}"/>
@@ -390,6 +392,7 @@
                           <ComboBoxItem x:Name="TemplateQuestLabOption" Content="{DynamicResource TemplateQuestLab}" IsEnabled="False"/>
                           <ComboBoxItem x:Name="TemplateUserCSharpLabOption" Content="{DynamicResource TemplateUserCSharpLab}" IsEnabled="False"/>
                           <ComboBoxItem x:Name="TemplateVaultEscapeOption" Content="{DynamicResource TemplateVaultEscape}" IsEnabled="False"/>
+                          <ComboBoxItem x:Name="TemplateRecoveryStationOption" Content="{DynamicResource TemplateRecoveryStation}" IsEnabled="False"/>
                         </ComboBox>
                         <Button x:Name="BrowseProjectTemplates" Content="{DynamicResource TemplateCatalogBrowse}" HorizontalAlignment="Stretch" Click="OnBrowseProjectTemplates"/>
                         <TextBlock x:Name="ProjectTemplateSummary" TextWrapping="Wrap" Foreground="#C3C7D3" FontSize="12"/>
