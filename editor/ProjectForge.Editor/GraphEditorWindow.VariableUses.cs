@@ -4,6 +4,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using ProjectForge.GameUI;
+using ProjectForge.VisualLogic;
 
 namespace ProjectForge.Editor;
 
@@ -62,7 +63,27 @@ internal sealed partial class GraphEditorWindow
         {
             if (references.SelectedItem is UsageRow { Node: Guid id }) dialog.Close(id);
         });
+        var filtered = new Dictionary<Guid, UsageRow[]>();
+        // Freeze the visible graph rows before opening the confirmation dialog.
+        async Task Replace(bool all)
+        {
+            if (variables.SelectedItem is not Choice source || !filtered.TryGetValue(source.Id, out var matches)) return;
+            var rows = matches.Where(r => r.Node.HasValue && (all || ReferenceEquals(r, references.SelectedItem))).ToArray();
+            if (rows.Length == 0) return;
+            if (await ConfirmRedirectAsync(dialog, source.Id, rows) is Guid destination)
+            {
+                dialog.Close();
+                _armed = null;
+                Refresh();
+                _variablePicker.SelectedItem = _variablePicker.Items.OfType<Choice>().FirstOrDefault(c => c.Id == destination);
+                _status.Text = T("GraphRedirectDone") + " " + rows.Length;
+            }
+        }
+        var one = MakeButton("GraphRedirectOne", async () => await Replace(false));
+        var many = MakeButton("GraphRedirectMany", async () => await Replace(true));
         actions.Children.Add(go);
+        actions.Children.Add(one);
+        actions.Children.Add(many);
         actions.Children.Add(MakeButton("GraphTraceClose", () => dialog.Close()));
         Control[] controls = { top, lists, info, actions };
         for (int i = 0; i < controls.Length; i++)
@@ -76,12 +97,14 @@ internal sealed partial class GraphEditorWindow
         void Sync()
         {
             go.IsEnabled = references.SelectedItem is UsageRow { Node: not null };
+            one.IsEnabled = go.IsEnabled;
+            many.IsEnabled = variables.SelectedItem is Choice choice && filtered.TryGetValue(choice.Id, out var found)
+                && found.Any(r => r.Node.HasValue);
             info.Text = references.SelectedItem is UsageRow row
                 ? (row.Node is null ? T("GraphUseHud") + " · " : "") + row.Caption
                 : T(variables.SelectedItem is Choice ? "GraphUseNone" : "GraphUseNoMatch");
         }
         // A variable name match shows all its references. Otherwise narrow down to matching rows.
-        var filtered = new Dictionary<Guid, UsageRow[]>();
         void SelectVariable()
         {
             var rows = variables.SelectedItem is Choice item && filtered.TryGetValue(item.Id, out var matches)
@@ -124,5 +147,45 @@ internal sealed partial class GraphEditorWindow
             _armed = null;
             FocusNode(target);
         }
+    }
+
+    /// <summary>Show the exact scope and keep validation errors inside the dialog.</summary>
+    private async Task<Guid?> ConfirmRedirectAsync(Window owner, Guid source, UsageRow[] rows)
+    {
+        var original = _draft.Document.Variables.Single(v => v.Id == source);
+        var dialog = new Window { Title = T("GraphRedirectTitle"), Width = 680, Height = 450,
+            MinHeight = 350, MinWidth = 440, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+        var body = new Grid { Margin = new Thickness(14), RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*,Auto,Auto") };
+        var options = _draft.Document.Variables.Where(v => v.Id != source && v.DataType == original.DataType)
+            .Select(v => new Choice(v.Id, v.Name + " = " + v.DefaultValue)).ToArray();
+        var picker = new ComboBox { ItemsSource = new[] { T("GraphRedirectCopy") }.Concat(options.Select(o => o.Label)).ToArray(),
+            SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var name = new TextBox { MaxLength = 80, PlaceholderText = T("GraphVariableName"), Text = original.Name[..Math.Min(75, original.Name.Length)] + "_2" };
+        picker.SelectionChanged += (_, _) => name.IsVisible = picker.SelectedIndex == 0;
+        var hint = new TextBlock { Text = T("GraphRedirectHint"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0,8) };
+        var actions = new WrapPanel();
+        actions.Children.Add(MakeButton("GraphRedirectApply", () =>
+        {
+            if (picker.SelectedIndex < 0) return;
+            Guid? existing = picker.SelectedIndex == 0 ? null : options[picker.SelectedIndex - 1].Id;
+            try
+            {
+                var ids = rows.Select(r => r.Node!.Value).ToHashSet();
+                dialog.Close(_draft.RedirectVariable(source, existing, name.Text ?? "", ids));
+            }
+            catch (GraphDiagnosticException error) { hint.Text = DiagnosticText(error); }
+            catch (Exception error) { hint.Text = error.Message; }
+        }));
+        actions.Children.Add(MakeButton("GraphTraceClose", () => dialog.Close()));
+        Control[] controls = { new TextBlock { Text = $"{original.Name} = {original.DefaultValue} · {T("GraphRedirectCount")} {rows.Length} →",
+            TextWrapping = TextWrapping.Wrap }, picker, name, new ListBox { ItemsSource = rows }, hint, actions };
+        for (int i = 0; i < controls.Length; i++)
+        {
+            Grid.SetRow(controls[i], i);
+            body.Children.Add(controls[i]);
+        }
+        dialog.Content = body;
+        dialog.KeyDown += (_, e) => { if (e.Key == Key.Escape) { e.Handled = true; dialog.Close(); } };
+        return await dialog.ShowDialog<Guid?>(owner);
     }
 }
