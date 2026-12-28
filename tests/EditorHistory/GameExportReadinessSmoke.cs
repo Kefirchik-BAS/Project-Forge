@@ -266,6 +266,8 @@ public partial class MainWindow
             await Task.Delay(80);
             var next = Find<Button>(readyWindow, "ExportReadinessContinue");
             await Until(() => next.IsEnabled, "Ready preflight did not permit choosing destination.");
+            if (Find<TextBox>(readyWindow, "ExportReadinessReport").Text?.Contains(EditorLocalization.Get("ExportReadinessReadyHelp")) != true)
+                throw new Exception("Ready export report omitted the full folder and fixed executable name guidance.");
             var picker = Find<ComboBox>(readyWindow, "ExportReadinessEntry");
             if (!picker.IsEnabled || picker.Items.Count != 2 || picker.SelectedIndex != 0 ||
                 picker.SelectedItem?.ToString()?.Contains(first.Name) != true)
