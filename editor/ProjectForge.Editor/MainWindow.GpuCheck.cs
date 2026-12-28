@@ -63,15 +63,16 @@ public partial class MainWindow
                     lightingTransfer=request=>ApplyCapturedRuntimeLighting(project,level,runtime,request);
                     lightingTrialAllowed=target=>CanTrialRuntimeLighting(project,level,runtime,target);
                 }
-                // Only the authored scene can open its graph directly. Runtime-only portal
-                // destinations remain observations; navigation must never switch or save a draft.
+                // Source navigation from a portal destination requires a separate explicit
+                // scene switch after exact saved-source verification; never save/discard a draft.
                 if (_currentProject is { } sourceProject && _currentScene is { } sourceScene &&
-                    sourceScene.SceneId == level.SceneId && _runtimeGraphs?.GetValueOrDefault(level.SceneId) is { } graph)
+                    _runtimeGraphs?.GetValueOrDefault(level.SceneId) is { } graph)
                 {
                     var preview = _runtimePreview;
                     string digest = graph.Digest;
+                    string? otherScene = sourceScene.SceneId == level.SceneId ? null : level.Name;
                     preview.EnableLogicSourceNavigation(node => OpenRuntimeGraphNodeAsync(
-                        sourceProject, sourceScene, runtime, preview, digest, node));
+                        sourceProject, sourceScene, level, runtime, preview, digest, node), otherScene);
                 }
                 _runtimePreview.EnablePoseComparison(level,transfer,trialAllowed,appearanceTransfer,appearanceTrialAllowed,lightingTransfer,lightingTrialAllowed);
             }

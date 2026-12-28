@@ -11,6 +11,162 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Re-edit an existing timer without replacing its graph or increasing a checkpoint's saved remaining seconds.</summary>
+    private async Task VerifyExistingTimedActivationEditAsync(DirectoryInfo root)
+    {
+        const string key="Relay.Seconds",newStart="Новый запуск: девять секунд!",newEnd="Новый таймер истёк.";
+        string L(string resource)=>EditorLocalization.Get(resource);
+        var project=await _projectService.CreateFromTemplateAsync(root.FullName,"Edit timed relay",Path.GetFullPath("samples/2D-Demo"),timedRelay:true);
+        var scene=await _projectService.LoadMainSceneAsync(project);var catalog=await _projectService.LoadSceneCatalogAsync(project);
+        var console=scene.Entities.Single(e=>e.Name==L("RelayConsole"));var save=scene.Entities.Single(e=>e.Name==L("RelayCheckpoint"));
+        var button=SceneHud.Read(scene).Buttons.Single();
+        var source=await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Timed edit initial graph missing");
+        SceneGraphDraft Draft(GraphDocument doc)=>new(doc,ProjectService.GraphTriggers(scene),ProjectService.GraphSceneTargets(scene,catalog),
+            ProjectService.GraphEntities(scene),ProjectService.GraphButtons(scene),ProjectService.GraphHudElements(scene),hudTexts:ProjectService.GraphHudTexts(scene));
+        var fixture=Draft(source.Document);var shape=fixture.TimedActivationEdits(scene).Single();
+        var initial=shape.Initial;var edited=new TimedActivationEditValues(9,newStart,newEnd);
+        var settings=new TimedActivationSettings(key,6,initial.StartText,initial.EndText,"E",button.Id);
+        if(shape.Trigger!=console.Id||shape.RemainingKey!=key||shape.Key!="E"||shape.Button!=button.Id||initial.Seconds!=6||
+            fixture.ApplyTimedActivationEdit(scene,shape,initial)||fixture.CanUndo||shape.ChangedCount(edited)!=3)
+            throw new Exception("Timed edit initial identity or no-op incorrect");
+        foreach(var invalid in new[]{edited with{Seconds=0},edited with{Seconds=301},edited with{StartText=" "}})
+        {
+            try{fixture.ApplyTimedActivationEdit(scene,shape,invalid);throw new Exception("Timed edit invalid settings accepted");}catch(InvalidOperationException){}
+            if(fixture.CanUndo||!ReferenceEquals(fixture.Document,source.Document))throw new Exception("Timed edit invalid changed graph");
+        }
+        var stale=Draft(source.Document);var staleShape=stale.TimedActivationEdits(scene).Single();
+        stale.SetProperties(staleShape.StartMessage,"Свежая правка",null,0);var retained=stale.Document;
+        try{stale.ApplyTimedActivationEdit(scene,staleShape,edited);throw new Exception("Timed edit stale capture accepted");}catch(InvalidOperationException){}
+        if(!ReferenceEquals(retained,stale.Document))throw new Exception("Timed edit stale apply mutated draft");
+        var altered=Draft(source.Document);altered.SetProperties(shape.Timer,"",null,2,repeat:true);
+        if(altered.TimedActivationEdits(scene).Length!=0)throw new Exception("Timed edit altered timer accepted");
+        var competing=Draft(source.Document);var writer=competing.AddNode(GraphNodeTypes.CommandSessionInt,400,3200);
+        competing.SetProperties(writer,key,null,1,sessionOperation:"set");
+        if(competing.TimedActivationEdits(scene).Length!=0)throw new Exception("Timed edit competing writer accepted");
+        var external=Draft(source.Document);var eventNode=external.AddNode(GraphNodeTypes.KeyDown,400,3200);external.SetProperties(eventNode,"F",null,0);
+        external.Connect(eventNode,"out",shape.StartMessage);
+        if(external.TimedActivationEdits(scene).Length!=0)throw new Exception("Timed edit unrelated event jumps into timer");
+
+        // Capture a genuine active countdown in the prior standalone export before editing.
+        string runtime=Path.Combine(root.FullName,"TimedEditRuntime"),oldParent=Path.Combine(root.FullName,"TimedEditOld"),newParent=Path.Combine(root.FullName,"TimedEditNew"),saves=Path.Combine(root.FullName,"TimedEditSaves");
+        Directory.CreateDirectory(Path.Combine(runtime,"Engine"));Directory.CreateDirectory(Path.Combine(runtime,"Editor"));Directory.CreateDirectory(oldParent);Directory.CreateDirectory(newParent);
+        File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");WriteRuntimeFixtureManifest(runtime);
+        string Data(string exe)=>Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj");
+        string oldData=Data(await ProjectService.ExportGameAsync(runtime,oldParent,project,scene));
+        var oldExport=await _projectService.OpenAsync(oldData);var auto=CheckpointSaveStore.Autosave(saves,oldExport.ProjectId);
+        var game=RuntimePreviewWindow.OpenGame(oldData,saves);
+        bool Displays(string t)=>game.GetVisualDescendants().OfType<TextBlock>().Any(label=>label.IsEffectivelyVisible&&label.Text==t);
+        bool TimeIs(int seconds)=>Displays(L("RelayCount")+seconds);
+        async Task Until(Func<bool> ok,string error){for(int i=0;i<220&&!ok();i++)await Task.Delay(40);if(!ok())throw new Exception(error);}
+        void Move(PhysicalKey key,bool down)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=down?KeyDownEvent:KeyUpEvent,PhysicalKey=key});
+        void ClickStart()=>game.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid id&&id==button.Id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        void SmallWindow(){game.Width=640;game.Height=420;game.Show();}
+        try
+        {
+            SmallWindow();await Until(()=>TimeIs(0),"Timed edit old standalone initial HUD");
+            Move(PhysicalKey.D,true);await Until(()=>Displays(settings.NearPrompt),"Timed edit old console unreachable");Move(PhysicalKey.D,false);
+            ClickStart();await Until(()=>TimeIs(6)&&Displays(initial.StartText),"Timed edit old start");
+            Move(PhysicalKey.D,true);await Until(()=>auto.Exists()&&auto.Load().ZoneId==save.Id,"Timed edit previous autosave missing");Move(PhysicalKey.D,false);
+        }finally{game.Close();}
+        int savedSeconds=auto.Load().Session.Single(v=>v.Key==key).Value;
+        if(savedSeconds is <4 or >6)throw new Exception("Timed edit old save remaining time");
+        byte[] sceneBytes=File.ReadAllBytes(scene.SceneFilePath),graphBefore=source.Bytes.ToArray();
+        await ShowProjectAsync(project);
+        var opening=ShowSceneGraphAsync();GraphEditorWindow? graph=null;
+        static T Find<T>(Window window,string name)where T:Control=>window.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+        static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Button Action(Window window,string resource)=>window.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L(resource));
+        async Task<SceneGraphSource> SavedSource()=>await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Timed edit graph source disappeared");
+        try
+        {
+            await Until(()=>(graph=OwnedWindows.OfType<GraphEditorWindow>().SingleOrDefault(w=>w.IsVisible)) is not null,"Timed edit graph editor missing");
+            var window=graph??throw new Exception("Timed edit graph null");
+            var launch=Find<Button>(window,"GraphTimedActivationEditButton");if(!launch.IsEffectivelyVisible)throw new Exception("Timed edit toolbar button missing");
+            Click(Action(window,"GraphMoreTools"));
+            async Task<TimedActivationEditWindow> Open()
+            {
+                Click(launch);await Until(()=>window.OwnedWindows.OfType<TimedActivationEditWindow>().Any(w=>w.IsVisible),"Timed edit modal missing");
+                return window.OwnedWindows.OfType<TimedActivationEditWindow>().Single(w=>w.IsVisible);
+            }
+            void Set(TimedActivationEditWindow dialog)
+            {
+                Find<TextBox>(dialog,"TimedEditSeconds").Text="9";Find<TextBox>(dialog,"TimedEditStart").Text=newStart;Find<TextBox>(dialog,"TimedEditEnd").Text=newEnd;
+            }
+            var modal=await Open();
+            try
+            {
+                var apply=Find<Button>(modal,"TimedEditApply");
+                if(apply.IsEnabled||!Find<TextBlock>(modal,"TimedEditIdentity").Text!.Contains(console.Id.ToString("D"))||
+                    !Find<TextBlock>(modal,"TimedEditIdentity").Text!.Contains(key)||!Find<TextBlock>(modal,"TimedEditIdentity").Text!.Contains(button.Id.ToString("D")))
+                    throw new Exception("Timed edit identity/no-op incorrect");
+                Set(modal);await Until(()=>apply.IsEnabled,"Timed edit valid draft rejected");
+                Find<TextBox>(modal,"TimedEditSeconds").Text="301";await Until(()=>!apply.IsEnabled,"Timed edit accepted excessive duration");
+                Click(Find<Button>(modal,"TimedEditReset"));await Until(()=>!apply.IsEnabled&&Find<TextBox>(modal,"TimedEditSeconds").Text=="6","Timed edit reset failed");
+                Set(modal);await Until(()=>apply.IsEnabled,"Timed edit valid draft not restored");
+                Click(Find<Button>(modal,"TimedEditCancel"));await Until(()=>!modal.IsVisible,"Timed edit cancel not closed");
+            }
+            finally{if(modal.IsVisible)modal.Close();}
+            var afterCancel=await SavedSource();
+            if(Action(window,"GraphUndo").IsEnabled||!graphBefore.SequenceEqual(afterCancel.Bytes))throw new Exception("Timed edit cancel changed graph/disk");
+            modal=await Open();
+            try
+            {
+                Set(modal);var apply=Find<Button>(modal,"TimedEditApply");
+                await Until(()=>apply.IsEnabled&&Find<TextBlock>(modal,"TimedEditPreview").Text!.Contains(newStart)&&
+                    Find<TextBlock>(modal,"TimedEditChanges").Text!.Contains("6 → 9")&&Find<TextBlock>(modal,"TimedEditChanges").Text!.Contains(newEnd),"Timed edit preview old/new missing");
+                CaptureTestWindow(modal,"timed-activation-edit-preview");
+                Click(apply);await Until(()=>!modal.IsVisible,"Timed edit apply not closed");
+            }
+            finally{if(modal.IsVisible)modal.Close();}
+            await Until(()=>Action(window,"GraphUndo").IsEnabled,"Timed edit missing Undo");
+            var afterApply=await SavedSource();if(!graphBefore.SequenceEqual(afterApply.Bytes))throw new Exception("Timed edit apply wrote before Save");
+            Click(Action(window,"GraphUndo"));await Until(()=>!Action(window,"GraphUndo").IsEnabled&&Action(window,"GraphRedo").IsEnabled,"Timed edit not one Undo");
+            modal=await Open();
+            try{if(Find<TextBox>(modal,"TimedEditSeconds").Text!="6")throw new Exception("Timed edit Undo incorrect");Click(Find<Button>(modal,"TimedEditCancel"));await Until(()=>!modal.IsVisible,"Timed edit undo modal not closed");}
+            finally{if(modal.IsVisible)modal.Close();}
+            Click(Action(window,"GraphRedo"));await Until(()=>Action(window,"GraphUndo").IsEnabled&&!Action(window,"GraphRedo").IsEnabled,"Timed edit redo missing");
+            Click(Action(window,"SaveNow"));await Until(()=>!window.IsVisible,"Timed edit Save not closed");await opening;
+        }
+        finally{if(graph?.IsVisible==true)graph.Close(false);await opening;}
+        var saved=await SavedSource();var after=Draft(saved.Document).TimedActivationEdits(scene).Single();
+        if(after.Initial!=edited||after.RemainingKey!=key||after.Timer!=shape.Timer||!sceneBytes.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)))
+            throw new Exception("Timed edit saved values/scene incorrect");
+        var changed=new Dictionary<Guid,string>{{shape.StartValue,"value"},{shape.StartMessage,"text"},{shape.EndMessage,"text"}};
+        var reversed=saved.Document with{Nodes=saved.Document.Nodes.Select(n=>changed.TryGetValue(n.Id,out string? property)?n with
+            {Properties=new Dictionary<string,System.Text.Json.JsonElement>(n.Properties){[property]=source.Document.Nodes.Single(old=>old.Id==n.Id).Properties[property]}}:n).ToArray()};
+        if(!graphBefore.SequenceEqual(GraphJson.Serialize(reversed)))throw new Exception("Timed edit changed unrelated graph data");
+
+        try
+        {
+            OnRunClick(this,new RoutedEventArgs());OnPauseRuntimeClick(this,new RoutedEventArgs());
+            var world=_runtimeService??throw new Exception("Timed edit F5 missing");await Task.Delay(100);world.SetPreviewFocus(true);
+            void Step(int ticks){for(int i=0;i<ticks;i++)OnStepRuntimeClick(this,new RoutedEventArgs());}
+            void Press(){world.SetGraphKey("E",true);Step(1);world.SetGraphKey("E",false);Step(1);}
+            world.SetMovementKey(3,true);for(int i=0;i<120&&world.LogicStatus!=settings.NearPrompt;i++)Step(1);world.SetMovementKey(3,false);
+            if(world.LogicStatus!=settings.NearPrompt)throw new Exception("Timed edit F5 console unreachable");
+            Press();if(world.SessionState.Read(key)!=9||world.LogicStatus!=newStart)throw new Exception("Timed edit F5 new duration/start message");
+            Step(60);Press();if(world.SessionState.Read(key)!=8||world.LogicStatus!=L("ScriptTimedAlready"))throw new Exception("Timed edit F5 active timer reset");
+            Step(480);if(world.SessionState.Read(key)!=0||world.LogicStatus!=newEnd||world.GameEnded)throw new Exception("Timed edit F5 expiration message");
+            world.QueueHudClick(button.Id);Step(1);if(world.SessionState.Read(key)!=9||world.LogicStatus!=newStart)throw new Exception("Timed edit F5 repeat start");
+        }finally{StopRuntime();}
+        string data=Data(await ProjectService.ExportGameAsync(runtime,newParent,project,scene));
+        var exported=await _projectService.OpenAsync(data);if(exported.ProjectId!=oldExport.ProjectId)throw new Exception("Timed edit changed export project identity");
+        game=RuntimePreviewWindow.OpenGame(data,saves);
+        try
+        {
+            SmallWindow();await Until(()=>TimeIs(0),"Timed edit re-export fresh state");
+            game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.Escape});game.UpdateLayout();
+            var slots=game.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="GameSaveSlotChoice");
+            slots.SelectedIndex=CheckpointSaveStore.SlotCount;
+            var load=game.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L("GameLoadCheckpoint"));
+            await Until(()=>load.IsEffectivelyVisible&&load.IsEnabled,"Timed edit prior autosave load unavailable");
+            load.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Until(()=>TimeIs(savedSeconds)&&Displays(L("RelayActive")),"Timed edit prior remaining seconds not restored");
+            if(TimeIs(9))throw new Exception("Timed edit reset existing saved timer");
+            Move(PhysicalKey.W,true);await Until(()=>Displays(L("RelayUpperHint")),"Timed edit restored route upper passage");Move(PhysicalKey.W,false);
+            Move(PhysicalKey.D,true);await Until(()=>Displays(L("RelayVictory"))&&Displays(L("ScriptObjectiveReached")),"Timed edit restored route did not win");Move(PhysicalKey.D,false);
+        }finally{game.Close();}
+    }
+
     /// <summary>Re-edit existing staged lines by exact identity and resume a pre-edit standalone checkpoint in the re-exported game.</summary>
     private async Task VerifyExistingStagedConversationTextAsync(DirectoryInfo root)
     {
