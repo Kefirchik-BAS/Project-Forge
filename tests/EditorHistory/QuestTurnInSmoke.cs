@@ -856,3 +856,122 @@ public partial class MainWindow
             throw new Exception("Vault template or project changed while playing/exporting");
     }
 }
+
+public partial class MainWindow
+{
+    /// <summary>Release acceptance: change actual authoring controls in a playable project, close/reopen and play the changed exported game.</summary>
+    private async Task VerifyPlayableAuthoringRoundTripAsync(DirectoryInfo root)
+    {
+        const string keys="Vault.Keys";
+        string L(string key)=>EditorLocalization.Get(key);
+        var project=await _projectService.CreateFromTemplateAsync(root.FullName,"Release authoring round trip",Path.GetFullPath("samples/2D-Demo"),vaultEscape:true);
+        var scene=await _projectService.LoadMainSceneAsync(project);var originalPlayer=ScenePlayer.Read(scene);
+        Guid actor=originalPlayer.Id??throw new Exception("Acceptance player missing");
+        var catalog=await _projectService.LoadSceneCatalogAsync(project);var vault=catalog.Single(s=>s.SceneId!=scene.SceneId);
+        var gate=scene.Entities.Single(e=>e.Name==L("VaultEscapeGate"));var button=SceneHud.Read(scene).Buttons.Single();
+        var source=await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Acceptance graph missing");
+        var condition=source.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.BranchSessionInt&&SceneGraphDraft.ReadValue(n,"key")==keys&&
+            source.Document.Connections.Any(edge=>edge.FromNodeId==n.Id&&edge.FromPortId=="true"&&source.Document.Nodes.Any(target=>target.Id==edge.ToNodeId&&target.NodeTypeId==GraphNodeTypes.ChangeScene)));
+        string Value(GraphDocument graph)=>SceneGraphDraft.ReadValue(graph.Nodes.Single(n=>n.Id==condition.Id),"value");
+        if(Value(source.Document)!="2"||originalPlayer.Speed!=180)throw new Exception("Acceptance initial template parameter changed");
+        async Task<MainWindow> OpenEditor()
+        {
+            var editor=new MainWindow();editor.Opened-=editor.RunSceneSmoke;editor.Show();
+            try{await editor.ShowProjectAsync(await _projectService.OpenAsync(project.ProjectFilePath));return editor;}
+            catch{editor.Close();throw;}
+        }
+        static Button Find(Window window,string key)=>window.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==EditorLocalization.Get(key));
+        static async Task Until(Func<bool> ready,string error){for(int i=0;i<200&&!ready();i++)await Task.Delay(30);if(!ready())throw new Exception(error);}
+        var first=await OpenEditor();
+        try
+        {
+            // Actual inspector saves a new player speed, with one Undo/Redo and the same designated actor.
+            first.RefreshHierarchy(actor);first.PlayerSpeed.Text="240";first.AssignPlayer.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(ScenePlayer.Read(first._currentScene)!=new ScenePlayer(actor,240)||!first.HasChanges||!first._history.CanUndo)throw new Exception("Acceptance speed inspector did not apply");
+            first.MoveHistory(false);if(ScenePlayer.Read(first._currentScene)!=originalPlayer||first.HasChanges)throw new Exception("Acceptance speed undo lost original scene");
+            first.MoveHistory(true);if(ScenePlayer.Read(first._currentScene).Speed!=240||!first.HasChanges||!await first.SaveCurrentAsync())throw new Exception("Acceptance speed redo/save failed");
+            if(first.HasChanges)throw new Exception("Acceptance scene still dirty after save");
+            var graph=new GraphEditorWindow(first._currentProject!,first._currentScene!,source,catalog,initialNode:condition.Id);
+            var opened=graph.ShowDialog<bool>(first);
+            try
+            {
+                TextBox Literal()=>graph.GetVisualDescendants().OfType<TextBox>().Single(box=>box.Name=="GraphSessionLiteral");
+                await Until(()=>graph.GetVisualDescendants().OfType<TextBox>().Any(box=>box.Name=="GraphSessionLiteral"&&box.Text=="2"),"Acceptance gate property not shown");
+                Literal().Text="1";Find(graph,"GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(70);
+                var undo=Find(graph,"GraphUndo");var redo=Find(graph,"GraphRedo");
+                if(!undo.IsEnabled||Literal().Text!="1")throw new Exception("Acceptance gate threshold edit not applied");
+                undo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(50);if(Literal().Text!="2"||!redo.IsEnabled)throw new Exception("Acceptance graph undo failed");
+                redo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(50);if(Literal().Text!="1")throw new Exception("Acceptance graph redo failed");
+                Find(graph,"SaveNow").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if(await Task.WhenAny(opened,Task.Delay(5000))!=opened||!await opened)throw new Exception("Acceptance graph did not save");
+            }
+            finally{if(graph.IsVisible)graph.Close(false);}
+            var disk=await ProjectService.ReadSceneGraphSourceAsync(project,first._currentScene!)??throw new Exception("Acceptance saved graph missing");
+            if(Value(disk.Document)!="1")throw new Exception("Acceptance saved gate threshold wrong");
+        }
+        finally{first.Close();}
+        if(first.IsVisible)throw new Exception("Acceptance edited clean editor did not close");
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        var saved=Directory.EnumerateFiles(directory,"*",SearchOption.AllDirectories).ToDictionary(path=>path,File.ReadAllBytes);
+        var reopened=await OpenEditor();
+        try
+        {
+            scene=reopened._currentScene??throw new Exception("Acceptance reopened scene missing");project=reopened._currentProject!;
+            var reopenedGraph=await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Acceptance reopened graph missing");
+            if(scene.SceneId!=project.DefaultScene||ScenePlayer.Read(scene)!=new ScenePlayer(actor,240)||Value(reopenedGraph.Document)!="1"||reopened.HasChanges||reopened._history.CanUndo)throw new Exception("Acceptance reopen did not acquire saved values and fresh history");
+            // A new edit after reloading can be undone/redone against the newly saved snapshot.
+            reopened.RefreshHierarchy(actor);reopened.PlayerSpeed.Text="300";reopened.AssignPlayer.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            reopened.MoveHistory(false);if(ScenePlayer.Read(reopened._currentScene).Speed!=240||reopened.HasChanges)throw new Exception("Acceptance reopened undo baseline incorrect");
+            reopened.MoveHistory(true);if(ScenePlayer.Read(reopened._currentScene).Speed!=300||!reopened.HasChanges)throw new Exception("Acceptance reopened redo incorrect");
+            reopened.MoveHistory(false);if(reopened.HasChanges||!await reopened.SaveCurrentAsync())throw new Exception("Acceptance clean save after reopen history failed");
+            // Real F5/F6 measures authored movement and the changed lock with just one key.
+            try
+            {
+                reopened.OnRunClick(reopened,new RoutedEventArgs());reopened.OnPauseRuntimeClick(reopened,new RoutedEventArgs());
+                var world=reopened._runtimeService??throw new Exception("Acceptance F5 missing");await Task.Delay(80);world.SetPreviewFocus(true);
+                void Step(int ticks){for(int i=0;i<ticks;i++)reopened.OnStepRuntimeClick(reopened,new RoutedEventArgs());}
+                double X()=>world.CaptureSnapshot().Single(e=>e.Id==actor).Transform.PositionX;
+                double start=X();world.SetMovementKey(3,true);Step(10);world.SetMovementKey(3,false);
+                if(Math.Abs(X()-start-40)>.2)throw new Exception("Acceptance edited speed not used in F5");
+                world.SetMovementKey(3,true);for(int i=0;i<60&&world.SessionState.Read(keys)==0;i++)Step(1);world.SetMovementKey(3,false);
+                if(world.SessionState.Read(keys)!=1)throw new Exception("Acceptance did not collect exactly one key");
+                world.SetMovementKey(0,true);Step(25);world.SetMovementKey(0,false);
+                world.SetMovementKey(3,true);for(int i=0;i<130&&X()<70;i++)Step(1);world.SetMovementKey(3,false);
+                world.SetMovementKey(2,true);Step(25);world.SetMovementKey(2,false);
+                if(world.SessionState.Read(keys)!=1||world.LogicStatus!=EditorLocalization.Format("ScriptLockedPortalNearBoth","E"))throw new Exception("Acceptance bypass failed to approach edited gate with one key");
+                world.SetGraphKey("E",true);Step(1);
+                if(reopened._runtimeScene?.SceneId!=vault.SceneId||reopened._runtimeService?.SessionState.Read(keys)!=1)throw new Exception("Acceptance edited threshold did not control actual F5 transition");
+            }
+            finally{reopened.StopRuntime();}
+            if(reopened.HasChanges||!ReferenceEquals(reopened._currentScene,reopened._savedScene))throw new Exception("Acceptance F5 modified authored scene");
+            string runtime=Path.Combine(root.FullName,"AcceptanceRuntime"),parent=Path.Combine(root.FullName,"AcceptanceExport");
+            Directory.CreateDirectory(Path.Combine(runtime,"Engine"));Directory.CreateDirectory(Path.Combine(runtime,"Editor"));Directory.CreateDirectory(parent);
+            File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/runtime-files.txt"),"");
+            string exe=await ProjectService.ExportGameAsync(runtime,parent,project,reopened._currentScene!);
+            string data=Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj");var exported=await _projectService.OpenAsync(data);
+            var exportedScene=await _projectService.LoadMainSceneAsync(exported);var exportedGraph=await ProjectService.ReadSceneGraphSourceAsync(exported,exportedScene)??throw new Exception("Acceptance exported graph missing");
+            if(ScenePlayer.Read(exportedScene)!=new ScenePlayer(actor,240)||Value(exportedGraph.Document)!="1")throw new Exception("Acceptance export lost authored edits");
+            var game=RuntimePreviewWindow.OpenGame(data,Path.Combine(root.FullName,"AcceptanceSaves"));
+            try
+            {
+                game.Width=740;game.Height=540;game.Show();
+                bool Displays(string text)=>game.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.IsVisible&&t.Text==text);
+                Border? Marker(Guid id)=>game.GetVisualDescendants().OfType<Border>().FirstOrDefault(b=>b.Tag is Guid tag&&tag==id&&b.IsVisible);
+                double CX(Border b)=>Canvas.GetLeft(b)+b.Width/2;double CY(Border b)=>Canvas.GetTop(b)+b.Height/2;
+                void Key(PhysicalKey key,bool down)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=down?KeyDownEvent:KeyUpEvent,PhysicalKey=key});
+                await Until(()=>Displays(L("VaultEscapeKeys")+"0")&&Marker(actor) is not null&&Marker(gate.Id) is not null,"Acceptance standalone start missing");
+                Key(PhysicalKey.D,true);await Until(()=>Displays(L("VaultEscapeKeys")+"1"),"Acceptance standalone first key missing");Key(PhysicalKey.D,false);
+                Key(PhysicalKey.W,true);await Until(()=>Marker(actor) is {} p&&Marker(gate.Id) is {} g&&CY(g)-CY(p)>65,"Acceptance standalone bypass up missing");Key(PhysicalKey.W,false);
+                Key(PhysicalKey.D,true);await Until(()=>Marker(actor) is {} p&&Marker(gate.Id) is {} g&&CX(p)>=CX(g),"Acceptance standalone bypass right missing");Key(PhysicalKey.D,false);
+                Key(PhysicalKey.S,true);await Until(()=>Displays(EditorLocalization.Format("ScriptLockedPortalNearBoth","E")),"Acceptance standalone edited gate not reached");Key(PhysicalKey.S,false);
+                if(!Displays(L("VaultEscapeKeys")+"1"))throw new Exception("Acceptance standalone bypass collected two keys");
+                game.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid id&&id==button.Id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Until(()=>Displays(L("VaultEscapeVault"))&&Displays(L("VaultEscapeKeys")+"1"),"Acceptance standalone did not use edited threshold");
+                game.UpdateLayout();CaptureTestWindow(game,"release-authoring-exported-edit");
+            }
+            finally{game.Close();}
+        }
+        finally{reopened.Close();}
+        if(reopened.IsVisible||saved.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key))))throw new Exception("Acceptance reopen/F5/export changed saved authored project bytes");
+    }
+}

@@ -108,6 +108,7 @@ public partial class MainWindow : Window
         AnimationClipList.SelectionChanged += OnAnimationClipSelectionChanged;
         PrefabFilesList.SelectionChanged += OnPrefabSelectionChanged;
         DecorMode.SelectionChanged += (_, _) => UpdateDecorFields();
+        ProjectNameInput.TextChanged += (_, _) => { if (WelcomePanel.IsVisible && !string.IsNullOrWhiteSpace(ProjectNameInput.Text)) ClearWelcomeStatus(); };
         RecentProjectsList.ItemsSource = _recentProjectItems;
         RefreshRecentProjects();
         SetProjectOpenState(false);
@@ -144,10 +145,11 @@ public partial class MainWindow : Window
     /// </summary>
     private async void OnNewProjectClick(object? sender, RoutedEventArgs e)
     {
+        ClearWelcomeStatus();
         var projectName = ProjectNameInput.Text?.Trim() ?? "";
         if (string.IsNullOrWhiteSpace(projectName))
         {
-            SetStatus("Enter a project name first.");
+            SetStatus("Enter a project name first.", warning: true);
             return;
         }
 
@@ -241,7 +243,7 @@ public partial class MainWindow : Window
         }
         catch (Exception exception)
         {
-            ReportError("Could not create project", exception);
+            ReportLauncherProjectError("Could not create project", exception);
         }
     }
 
@@ -258,15 +260,16 @@ public partial class MainWindow : Window
     /// </summary>
     private async void OnOpenProjectClick(object? sender, RoutedEventArgs e)
     {
+        ClearWelcomeStatus();
         try
         {
             var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
             {
-                Title = "Open Forge project",
+                Title = EditorLocalization.Get("ButtonOpenProject"),
                 AllowMultiple = false,
                 FileTypeFilter =
                 [
-                    new FilePickerFileType("Forge project")
+                    new FilePickerFileType(EditorLocalization.Get("OpenProjectFileType"))
                     {
                         Patterns = ["*.forgeproj"]
                     }
@@ -287,7 +290,7 @@ public partial class MainWindow : Window
         }
         catch (Exception exception)
         {
-            ReportError("Could not open project", exception);
+            ReportLauncherProjectError("Could not open project", exception);
         }
     }
 
@@ -340,10 +343,11 @@ public partial class MainWindow : Window
     /// <summary>Switches the interface to English from Settings.</summary>
     private void OnEnglishLanguageClick(object? sender, RoutedEventArgs e) => ApplyLanguage("en");
     /// <summary>Applies and persists a language choice independently of the active project.</summary>
-    private void ApplyLanguage(string language) { CloseFloatingResourceBrowser(); ReleaseResourceDock(); EditorPreferences.SaveLanguage(language); EditorLocalization.Apply(language); RefreshTemplateSummary(); UpdateResourceDock(_layoutOpen && !_focusScene && _layout.ResourceTab); RefreshWorkspaceShortcutLabels(); RefreshWorkspaceProfileMenu(); RefreshBuildBadge(); RefreshInspectorHints(); RefreshEditorHints(); RefreshParameterMenu(_currentScene?.Entities.FirstOrDefault(e => e.Id == _selectedEntityId)); RefreshGridMenu(); _changingLanguage = true; WelcomeLanguageSelector.SelectedIndex = language == "en" ? 1 : 0; _changingLanguage = false; if (ProjectNameInput.Text is "My First Game" or "Моя первая игра" or "") ProjectNameInput.Text = EditorLocalization.Get("DefaultProjectName"); if (_runtimeService is not null) PauseRuntimeButton.Content = EditorLocalization.Get(_runtimePaused ? "ButtonResume" : "ButtonPause"); _runtimePreview?.ApplyLanguage(); _hierarchyTreeTemplate = null; RefreshHierarchy(selectionIds: SelectedIds()); RefreshPrefabFileActions(); ApplySpriteFilter((SpriteAssetsList.SelectedItem as SpriteAssetEntry)?.AssetPath); }
+    private void ApplyLanguage(string language) { ClearWelcomeStatus(); CloseFloatingResourceBrowser(); ReleaseResourceDock(); EditorPreferences.SaveLanguage(language); EditorLocalization.Apply(language); RefreshTemplateSummary(); UpdateResourceDock(_layoutOpen && !_focusScene && _layout.ResourceTab); RefreshWorkspaceShortcutLabels(); RefreshWorkspaceProfileMenu(); RefreshBuildBadge(); RefreshInspectorHints(); RefreshEditorHints(); RefreshParameterMenu(_currentScene?.Entities.FirstOrDefault(e => e.Id == _selectedEntityId)); RefreshGridMenu(); _changingLanguage = true; WelcomeLanguageSelector.SelectedIndex = language == "en" ? 1 : 0; _changingLanguage = false; if (ProjectNameInput.Text is "My First Game" or "Моя первая игра" or "") ProjectNameInput.Text = EditorLocalization.Get("DefaultProjectName"); if (_runtimeService is not null) PauseRuntimeButton.Content = EditorLocalization.Get(_runtimePaused ? "ButtonResume" : "ButtonPause"); _runtimePreview?.ApplyLanguage(); _hierarchyTreeTemplate = null; RefreshHierarchy(selectionIds: SelectedIds()); RefreshPrefabFileActions(); ApplySpriteFilter((SpriteAssetsList.SelectedItem as SpriteAssetEntry)?.AssetPath); }
     /// <summary>Shows only the project launcher until a project is opened.</summary>
     private void SetProjectOpenState(bool open)
     {
+        ClearWelcomeStatus();
         SceneHierarchySearch.Text = "";
         _refreshingAssets = true;
         SpriteAssetSearch.Text = "";
@@ -383,7 +387,7 @@ public partial class MainWindow : Window
         RecentProjectsList.ScrollIntoView(_recentProjectItems[0]);
     }
     /// <summary>Opens the currently selected recent project.</summary>
-    private async Task OpenRecentProjectAsync() { if (RecentProjectsList.SelectedItem is not RecentProjectEntry recent) return; try { var project = await SwitchAsync(() => _projectService.OpenAsync(recent.ProjectFilePath)); if (project is null) return; _recentProjects.Add(project.Name, project.ProjectFilePath); RefreshRecentProjects(); } catch (Exception exception) { ReportError(EditorLocalization.Get("CouldNotOpenRecent"), exception); RefreshRecentProjects(); } }
+    private async Task OpenRecentProjectAsync() { ClearWelcomeStatus(); if (RecentProjectsList.SelectedItem is not RecentProjectEntry recent) return; try { var project = await SwitchAsync(() => _projectService.OpenAsync(recent.ProjectFilePath)); if (project is null) return; _recentProjects.Add(project.Name, project.ProjectFilePath); RefreshRecentProjects(); } catch (Exception exception) { ReportLauncherProjectError(EditorLocalization.Get("CouldNotOpenRecent"), exception); RefreshRecentProjects(); } }
     /// <summary>Opens a recent project using the welcome screen button.</summary>
     private async void OnOpenRecentProjectClick(object? sender, RoutedEventArgs e) => await OpenRecentProjectAsync();
     /// <summary>Opens a recent project when its list item is double-clicked.</summary>
@@ -1243,10 +1247,34 @@ public partial class MainWindow : Window
     private static string[] BuildProjectFileList() =>
         ["Assets/", "  Sprites/", "Scenes/", "Prefabs/", "Scripts/", "Settings/", "Project.forgeproj"];
 
+    private long _spriteCacheRevision;
+
+    /// <summary>Remember only unresolved exact paths within one synchronous viewport build; never retain source bitmaps.</summary>
+    private sealed class SceneSpriteFrame(ForgeProjectManifest? project, long revision)
+    {
+        private const int MissingLimit = 256;
+        private HashSet<string>? _missing;
+
+        internal bool IsCurrent(ForgeProjectManifest? current, long version) =>
+            ReferenceEquals(project, current) && revision == version;
+
+        // Exact spelling is important on case-sensitive filesystems, even if the existing positive cache is case-insensitive.
+        internal bool ContainsMissing(string path) => _missing?.Contains(path) == true;
+
+        internal void RememberMissing(string path)
+        {
+            _missing ??= new(StringComparer.Ordinal);
+            if (_missing.Count < MissingLimit) _missing.Add(path);
+        }
+    }
+
     /// <summary>
     /// Loads and caches a project-local sprite bitmap after checking its path and resource limits.
     /// </summary>
-    private Bitmap? GetSpriteBitmap(string assetPath)
+    private Bitmap? GetSpriteBitmap(string assetPath) => GetSpriteBitmap(assetPath, null);
+
+    /// <summary>Use the existing caches first; only null path resolution results may be shared in the current viewport frame.</summary>
+    private Bitmap? GetSpriteBitmap(string assetPath, SceneSpriteFrame? frame)
     {
         if (_currentProject is null || !ForgeSceneSprite2D.IsValidAssetPath(assetPath))
         {
@@ -1263,10 +1291,15 @@ public partial class MainWindow : Window
             return null;
         }
 
+        if (frame is not null && frame.IsCurrent(_currentProject, _spriteCacheRevision) && frame.ContainsMissing(assetPath))
+            return null;
+
         try
         {
             var bitmap = LoadSpriteBitmap(assetPath);
             if (bitmap is not null) _spriteBitmaps[assetPath] = bitmap;
+            else if (frame is not null && frame.IsCurrent(_currentProject, _spriteCacheRevision))
+                frame.RememberMissing(assetPath);
             return bitmap;
         }
         catch (Exception exception)
@@ -1277,12 +1310,20 @@ public partial class MainWindow : Window
         }
     }
 
+#if FORGE_EDITOR_TEST
+    // Actual LoadSpriteBitmap path-resolution attempts, including misses; never present in a release build.
+    private long _spriteLoadAttempts;
+#endif
+
     /// <summary>Returns a newly owned, validated bitmap without retaining it in the scene cache.</summary>
     private Bitmap? LoadSpriteBitmap(string assetPath)
     {
         if (_currentProject is null || !ForgeSceneSprite2D.IsValidAssetPath(assetPath)) return null;
         var projectDirectory = Path.GetDirectoryName(_currentProject.ProjectFilePath);
         if (string.IsNullOrWhiteSpace(projectDirectory)) return null;
+#if FORGE_EDITOR_TEST
+        _spriteLoadAttempts++;
+#endif
         var fullPath = ProjectSpritePath.Resolve(projectDirectory, assetPath);
         if (fullPath is null) return null;
         var fileInfo = new FileInfo(fullPath);
@@ -1304,6 +1345,7 @@ public partial class MainWindow : Window
     /// </summary>
     private void ClearSpriteCache()
     {
+        _spriteCacheRevision++;
         _spriteTints.Dispose();
         foreach (var bitmap in _spriteBitmaps.Values)
         {
@@ -1387,10 +1429,10 @@ public partial class MainWindow : Window
     /// <summary>
     /// Creates either the imported sprite image or a labeled placeholder for a scene object.
     /// </summary>
-    private Control CreateSceneMarkerContent(ForgeSceneEntity entity)
+    private Control CreateSceneMarkerContent(ForgeSceneEntity entity, SceneSpriteFrame? frame = null)
     {
         var assetPath = SceneSpriteAnimation.EditorSprite(entity);
-        var bitmap = assetPath is null ? null : GetSpriteBitmap(assetPath);
+        var bitmap = assetPath is null ? null : GetSpriteBitmap(assetPath, frame);
         var region=SceneSpriteRegion.Displayed(entity);
         if (bitmap is not null&&SceneSpriteRegion.Pixels(bitmap,region).HasValue)
         {
@@ -1450,11 +1492,14 @@ public partial class MainWindow : Window
             SceneCanvas.Children.Add(new TileMapCanvas(tiles, new Point(-_cameraOffset.X/_cameraZoom,-_cameraOffset.Y/_cameraZoom), _cameraZoom, GetSpriteBitmap)
                 { Width=SceneCanvas.Bounds.Width, Height=SceneCanvas.Bounds.Height, IsHitTestVisible=false });
 
+        // The frame is passed only to synchronous marker/handle lookup. Deferred TileMapCanvas and
+        // all external resource, hit-test and import lookups keep the original method and retry independently.
+        var spriteFrame = new SceneSpriteFrame(_currentProject, _spriteCacheRevision);
         foreach (var entity in SceneSpritePresentation.DrawOrder(entities, SceneDepthSort.Read(_currentScene)))
         {
             if (_hiddenObjects.Contains(entity.Id)) continue;
             var transform = ForgeSceneTransform2D.Read(entity);
-            var size = MarkerSize(entity, transform);
+            var size = MarkerSize(entity, transform, spriteFrame);
             var markerWidth = size.Width;
             var markerHeight = size.Height;
             var selected = IsSelected(entity.Id);
@@ -1471,7 +1516,7 @@ public partial class MainWindow : Window
                 RenderTransform = new RotateTransform(transform.RotationDegrees),
                 RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative),
                 Tag = entity.Id,
-                Child = CreateSceneMarkerContent(entity)
+                Child = CreateSceneMarkerContent(entity, spriteFrame)
             };
 
             if (SceneMaterials.Read(entity).HasValue && marker.Child is not Image)
@@ -1500,7 +1545,7 @@ public partial class MainWindow : Window
         {
             DrawLightGuide(active);
             DrawShadowGuide(active);
-            DrawHandles(active);
+            DrawHandles(active, spriteFrame);
         }
     }
 
@@ -1668,12 +1713,40 @@ public partial class MainWindow : Window
         OutputTextBox.Text += $"[{DateTime.Now:HH:mm:ss}] {EditorLocalization.Translate(message)}{Environment.NewLine}";
     }
 
-    /// <summary>
-    /// Updates the editor status bar with the latest user-visible operation state.
-    /// </summary>
-    private void SetStatus(string message)
+    /// <summary>Dismiss a launcher notice when the user changes input, starts a new operation or leaves the launcher.</summary>
+    private void ClearWelcomeStatus()
     {
-        StatusText.Text = EditorLocalization.Translate(message);
+        WelcomeStatusArea.IsVisible = false;
+        WelcomeStatusText.Text = "";
+    }
+
+    /// <summary>Route status to the visible surface: editor status bar or launcher message area.</summary>
+    private void SetStatus(string message, bool warning = false)
+    {
+        string localized = EditorLocalization.Translate(message);
+        StatusText.Text = localized;
+        if (!WelcomePanel.IsVisible) return;
+        WelcomeStatusText.Text = localized;
+        WelcomeStatusText.Foreground = warning ? Brushes.Gold : Brushes.LightGray;
+        WelcomeStatusArea.IsVisible = !string.IsNullOrWhiteSpace(localized);
+    }
+
+    /// <summary>Give a novice-friendly, path-free explanation for known start-screen project failures only.</summary>
+    private static string? LauncherProjectErrorKey(Exception error) => error switch
+    {
+        System.Text.Json.JsonException => "LauncherProjectBadJson",
+        InvalidDataException => "LauncherProjectInvalidData",
+        FileNotFoundException => "LauncherProjectMissingFile",
+        UnauthorizedAccessException => "LauncherProjectNoAccess",
+        _ => null
+    };
+
+    /// <summary>Keep full diagnostics in the existing editor log/status; simplify only the visible launcher notice.</summary>
+    private void ReportLauncherProjectError(string operation, Exception error)
+    {
+        ReportError(operation, error);
+        if (WelcomePanel.IsVisible && LauncherProjectErrorKey(error) is { } key)
+            WelcomeStatusText.Text = $"{EditorLocalization.Translate(operation)}. {EditorLocalization.Get(key)}";
     }
 
     /// <summary>
@@ -1682,7 +1755,7 @@ public partial class MainWindow : Window
     private void ReportError(string operation, Exception exception)
     {
         Console.Error.WriteLine($"{operation}: {exception}");
-        SetStatus($"{EditorLocalization.Translate(operation)}: {exception.Message}");
+        SetStatus($"{EditorLocalization.Translate(operation)}: {exception.Message}", warning: true);
         Log($"ERROR — {EditorLocalization.Translate(operation)}: {exception.Message}");
     }
 }

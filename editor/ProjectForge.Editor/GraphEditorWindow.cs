@@ -60,6 +60,22 @@ internal sealed partial class GraphEditorWindow : Window
     private static string EndpointLabel(string name,GraphIntEndpointDirection direction)
         =>GraphIntEndpointCatalog.Describe(name,direction) is { } endpoint?T(endpoint.LabelKey):T("GraphMissing");
 
+    /// <summary>Show the full entity identity even when several user behaviours share their display name or UUID prefix.</summary>
+    private static string BehaviourTargetLabel(ForgeSceneEntity entity) =>
+        PortalRepairWindow.Destination.Safe(entity.Name)+" · "+entity.Id.ToString("D");
+
+    /// <summary>Keep full target IDs readable in the inspector and available on hover when the panel is narrow.</summary>
+    private static ComboBox BehaviourTargetPicker(string name,IEnumerable<ForgeSceneEntity> entities,GraphNode node)
+    {
+        var choices=entities.Select(e=>new Choice(e.Id,BehaviourTargetLabel(e))).ToArray();
+        var picker=new ComboBox {Name=name,ItemsSource=choices,HorizontalAlignment=HorizontalAlignment.Stretch,
+            SelectedIndex=Array.FindIndex(choices,c=>c.Id==SceneGraphDraft.ReadId(node,"entity_id")),
+            ItemTemplate=new Avalonia.Controls.Templates.FuncDataTemplate<Choice>((choice,_)=>
+                choice is null?null:new TextBlock{Text=choice.Label,TextWrapping=TextWrapping.Wrap})};
+        void UpdateTip()=>ToolTip.SetTip(picker,(picker.SelectedItem as Choice)?.Label);
+        picker.SelectionChanged+=(_,_)=>UpdateTip();UpdateTip();return picker;
+    }
+
     /// <summary>Populate only available exact source endpoints; duplicate event subscriptions are not offered.</summary>
     private ComboBox BehaviourEndpointPicker(ComboBox source,GraphNode node,IReadOnlyDictionary<Guid,string> kinds,GraphIntEndpointDirection direction)
     {
@@ -73,8 +89,10 @@ internal sealed partial class GraphEditorWindow : Window
             picker.ItemsSource=options;
             int index=Array.FindIndex(options,o=>o.Key==before);
             picker.SelectedIndex=index>=0?index:!initial&&options.Length>0?0:-1;
+            UpdateTip();
         }
-        Refresh(true);source.SelectionChanged+=(_,_)=>Refresh(false);
+        void UpdateTip()=>ToolTip.SetTip(picker,picker.SelectedItem is KeyOption endpoint?endpoint.Label+"\n"+endpoint.Key:null);
+        picker.SelectionChanged+=(_,_)=>UpdateTip();Refresh(true);source.SelectionChanged+=(_,_)=>Refresh(false);
         return picker;
     }
 
@@ -685,9 +703,16 @@ internal sealed partial class GraphEditorWindow : Window
         var summary = new TextBlock { FontSize = 11, Text = CardSummary(node), TextWrapping = TextWrapping.Wrap };
         var scope=_draft.FunctionScope(node.Id);
         var note=_draft.NodeNote(node.Id);
-        if(scope is not null)ToolTip.SetTip(card,EditorLocalization.Format("GraphFunctionOwner",scope.Name)+
-            (string.IsNullOrEmpty(note)?"":"\n"+note));
-        else if(note is not null)ToolTip.SetTip(card,note);
+        var cardTip=scope is not null?EditorLocalization.Format("GraphFunctionOwner",scope.Name)+
+            (string.IsNullOrEmpty(note)?"":"\n"+note):note;
+        if((node.NodeTypeId is GraphNodeTypes.SendBehaviourInt or GraphNodeTypes.BehaviourIntEvent)&&
+            SceneGraphDraft.ReadId(node,"entity_id") is Guid target)
+        {
+            var entity=_scene.Entities.FirstOrDefault(e=>e.Id==target);
+            string targetTip=(entity is null?T("GraphMissing")+" · "+target.ToString("D"):BehaviourTargetLabel(entity))+"\n"+SceneGraphDraft.ReadValue(node,"signal");
+            cardTip=string.IsNullOrEmpty(cardTip)?targetTip:cardTip+"\n"+targetTip;
+        }
+        if(cardTip is not null)ToolTip.SetTip(card,cardTip);
         PlaceControl(summary, layout.Summary);
         content.Children.Add(summary);
         foreach (var port in GraphNodeTypes.Ports(node.NodeTypeId))
@@ -1314,8 +1339,8 @@ internal sealed partial class GraphEditorWindow : Window
         {
             var eligible=ProjectService.GraphBehaviourKinds(_scene);
             var targets=_scene.Entities.Where(e=>eligible.TryGetValue(e.Id,out var mode)&&GraphIntEndpointCatalog.ForBehaviour(mode,GraphIntEndpointDirection.Event)
-                .Any(endpoint=>!_draft.BehaviourEventUsed(e.Id,endpoint.Id,node.Id))).Select(e=>new Choice(e.Id,e.Name+" · "+e.Id.ToString("N")[..8])).ToArray();
-            reference=new ComboBox {Name="GraphBehaviourEventSource",ItemsSource=targets,SelectedIndex=Array.FindIndex(targets,c=>c.Id==SceneGraphDraft.ReadId(node,"entity_id")),HorizontalAlignment=HorizontalAlignment.Stretch};
+                .Any(endpoint=>!_draft.BehaviourEventUsed(e.Id,endpoint.Id,node.Id)));
+            reference=BehaviourTargetPicker("GraphBehaviourEventSource",targets,node);
             var variables=_draft.VariablesForNode(node.Id).Select(v=>new Choice(v.Id,v.Name)).ToArray();
             otherChoice=new ComboBox {Name="GraphBehaviourEventVariable",ItemsSource=variables,SelectedIndex=Array.FindIndex(variables,c=>c.Id==SceneGraphDraft.ReadId(node,"variable_id")),HorizontalAlignment=HorizontalAlignment.Stretch};
             _inspector.Children.Add(Label(T("GraphSignalTarget")));_inspector.Children.Add(reference);
@@ -1327,10 +1352,8 @@ internal sealed partial class GraphEditorWindow : Window
         else if(node.NodeTypeId==GraphNodeTypes.SendBehaviourInt)
         {
             var eligible=ProjectService.GraphBehaviourKinds(_scene);
-            var targets=_scene.Entities.Where(e=>eligible.TryGetValue(e.Id,out var mode)&&GraphIntEndpointCatalog.ForBehaviour(mode,GraphIntEndpointDirection.Command).Length>0)
-                .Select(e=>new Choice(e.Id,e.Name+" · "+e.Id.ToString("N")[..8])).ToArray();
-            reference=new ComboBox {Name="GraphSignalTarget",ItemsSource=targets,
-                SelectedIndex=Array.FindIndex(targets,c=>c.Id==SceneGraphDraft.ReadId(node,"entity_id")),HorizontalAlignment=HorizontalAlignment.Stretch};
+            var targets=_scene.Entities.Where(e=>eligible.TryGetValue(e.Id,out var mode)&&GraphIntEndpointCatalog.ForBehaviour(mode,GraphIntEndpointDirection.Command).Length>0);
+            reference=BehaviourTargetPicker("GraphSignalTarget",targets,node);
             _inspector.Children.Add(Label(T("GraphSignalTarget")));_inspector.Children.Add(reference);
             keyChoice=BehaviourEndpointPicker(reference,node,eligible,GraphIntEndpointDirection.Command);
             _inspector.Children.Add(Label(T("GraphSignalEndpoint")));_inspector.Children.Add(keyChoice);
