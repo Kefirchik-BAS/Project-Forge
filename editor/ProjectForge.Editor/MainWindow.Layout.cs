@@ -18,7 +18,7 @@ public partial class MainWindow
         return _layout with {
             // Left/Right in the saved document remain the logical hierarchy/inspector widths.
             Left = ProjectHierarchyPanel.IsVisible ? cols[Grid.GetColumn(ProjectHierarchyPanel)].Width.Value : _layout.Left,
-            Right = InspectorScrollViewer.IsVisible ? cols[Grid.GetColumn(InspectorScrollViewer)].Width.Value : _layout.Right,
+            Right = ForgeInspectorDock.IsVisible ? cols[Grid.GetColumn(ForgeInspectorDock)].Width.Value : _layout.Right,
             Bottom = OutputGrip.IsVisible && !_layout.ResourceTab ? EditorLayoutGrid.RowDefinitions[2].Height.Value : _layout.Bottom,
             ResourceHeight = OutputGrip.IsVisible && _layout.ResourceTab ? EditorLayoutGrid.RowDefinitions[2].Height.Value : _layout.ResourceHeight,
             Step = _gridStep, Snap = _snapAlways, Visible = _showGrid };
@@ -117,7 +117,7 @@ public partial class MainWindow
 
         // The hierarchy occupies the full height unless the console spans the entire workspace.
         Grid.SetColumn(ProjectHierarchyPanel, hierarchyColumn);
-        Grid.SetColumn(InspectorScrollViewer, inspectorColumn);
+        Grid.SetColumn(ForgeInspectorDock, inspectorColumn);
         Grid.SetRowSpan(ProjectHierarchyPanel, fullOutput ? 1 : 3);
         Grid.SetRowSpan(hierarchyGrip, fullOutput ? 1 : 3);
         Grid.SetRowSpan(inspectorGrip, 1);
@@ -129,7 +129,7 @@ public partial class MainWindow
         Grid.SetColumnSpan(OutputGrip, outputSpan);
 
         ProjectHierarchyPanel.IsVisible = hierarchyGrip.IsVisible = hierarchy;
-        InspectorScrollViewer.IsVisible = inspectorGrip.IsVisible = inspector;
+        ForgeInspectorDock.IsVisible = inspectorGrip.IsVisible = inspector;
         OutputPanelBorder.IsVisible = OutputGrip.IsVisible = bottom;
         cols[hierarchyColumn].MinWidth = hierarchy ? 220 : 0;
         cols[inspectorColumn].MinWidth = inspector ? 255 : 0;

@@ -225,6 +225,7 @@ internal sealed partial class GraphEditorWindow : Window
             HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
             VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto
         };
+        InstallGraphGestures();
         var root = new Grid { Margin = new Thickness(12), RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 10 };
         var toolbar = new WrapPanel { Orientation = Orientation.Horizontal };
         var category = new ComboBox { Name="GraphPaletteCategory", ItemsSource = PaletteCategories.Select(T).ToArray(),
@@ -1050,18 +1051,25 @@ internal sealed partial class GraphEditorWindow : Window
         card.ContextMenu = menu;
         InstallNodeResize(card, content, node);
         Point start = default; bool dragging = false;
+        GraphNode[] moving = [];
         header.PointerPressed += (_, e) =>
         {
             if (!e.GetCurrentPoint(header).Properties.IsLeftButtonPressed) return;
             _selected = node.Id; RefreshSelection(); RefreshInspector();
+            moving = _draft.Document.Nodes.Where(n => n.Id == node.Id || _groupNodes.Contains(n.Id)).ToArray();
             start = e.GetPosition(_canvas); dragging = true; e.Pointer.Capture(header); e.Handled = true;
         };
         header.PointerMoved += (_, e) =>
         {
             if (!dragging) return;
             var delta = e.GetPosition(_canvas) - start;
-            Canvas.SetLeft(card, Math.Clamp(node.Position.X + _originX + delta.X, 4, 100000 + _originX));
-            Canvas.SetTop(card, Math.Clamp(node.Position.Y + _originY + delta.Y, 4, 100000 + _originY));
+            double dx = Math.Clamp(delta.X, 4 - _originX - moving.Min(n => n.Position.X), 100000 - moving.Max(n => n.Position.X));
+            double dy = Math.Clamp(delta.Y, 4 - _originY - moving.Min(n => n.Position.Y), 100000 - moving.Max(n => n.Position.Y));
+            foreach (var n in moving)
+            {
+                Canvas.SetLeft(_cards[n.Id], n.Position.X + _originX + dx);
+                Canvas.SetTop(_cards[n.Id], n.Position.Y + _originY + dy);
+            }
             DrawEdges();
         };
         header.PointerReleased += (_, e) =>
@@ -1069,13 +1077,17 @@ internal sealed partial class GraphEditorWindow : Window
             if (!dragging) return;
             dragging = false; e.Pointer.Capture(null);
             var x = Canvas.GetLeft(card) - _originX; var y = Canvas.GetTop(card) - _originY;
-            _draft.Move(node.Id, x, y); Refresh(); e.Handled = true;
+            _draft.MoveGroup(moving.Select(n => n.Id).ToHashSet(), x - node.Position.X, y - node.Position.Y); Refresh(); e.Handled = true;
         };
         header.PointerCaptureLost += (_, _) =>
         {
             if (!dragging) return;
             dragging = false;
-            Canvas.SetLeft(card, node.Position.X + _originX); Canvas.SetTop(card, node.Position.Y + _originY);
+            foreach (var n in moving)
+            {
+                Canvas.SetLeft(_cards[n.Id], n.Position.X + _originX);
+                Canvas.SetTop(_cards[n.Id], n.Position.Y + _originY);
+            }
             DrawEdges();
         };
     }
@@ -1426,9 +1438,11 @@ internal sealed partial class GraphEditorWindow : Window
     /// <summary>Shows which node and output are selected without recreating the card being dragged.</summary>
     private void RefreshSelection()
     {
+        if (_selected is not Guid lead || !_groupNodes.Contains(lead)) _groupNodes.Clear();
+        _groupNodes.RemoveWhere(id => !_cards.ContainsKey(id));
         Guid? scope=_selected is Guid chosen?_draft.FunctionScope(chosen)?.Id:null;
         foreach (var (id, card) in _cards)
-            card.BorderBrush = _armed?.Id == id ? Brushes.MediumAquamarine : _selected == id ? Brushes.Gold :
+            card.BorderBrush = _armed?.Id == id ? Brushes.MediumAquamarine : (_selected == id || _groupNodes.Contains(id)) ? Brushes.Gold :
                 scope is Guid owner&&_draft.FunctionScope(id)?.Id==owner?Brushes.MediumPurple:Brushes.SlateGray;
         _delete.IsEnabled = _selected is Guid removable && _draft.CanRemove(removable);
         _duplicate.IsEnabled = _selected is Guid selectedId && _draft.CanDuplicate(selectedId);

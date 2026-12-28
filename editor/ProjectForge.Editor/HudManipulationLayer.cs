@@ -13,6 +13,11 @@ internal sealed class HudManipulationLayer : Control
     internal Func<Guid?>? Selected { get; set; }
     internal Func<Guid, bool>? Select { get; set; }
     internal Action<HudText>? Change { get; set; }
+    internal Action<Dictionary<Guid,HudText>>? ChangeGroup { get; set; }
+    private readonly HashSet<Guid> _group = new();
+    private HudPlacement[] _moving = [];
+    private Rect? _box;
+    private bool _extend;
     internal bool Snap { get; set; }
     private HudPlacement? _start;
     private Point _pointer;
@@ -42,7 +47,17 @@ internal sealed class HudManipulationLayer : Control
     {
         base.Render(context);
         context.DrawRectangle(Brushes.Transparent, null, new Rect(Bounds.Size));
-        var selected = Placements().FirstOrDefault(p => p.Element.Id == Selected?.Invoke());
+        var placements = Placements();
+        if (_box is Rect area)
+            context.DrawRectangle(new SolidColorBrush(Color.Parse("#335DCBFF")), new Pen(Brushes.DeepSkyBlue,1), area);
+        if (Selected?.Invoke() is not Guid lead || !_group.Contains(lead)) _group.Clear();
+        foreach (var member in placements.Where(x => _group.Contains(x.Element.Id)))
+        {
+            var corners = Handles(Rectangle(member), member.Element.Rotation);
+            for (int i = 0; i < 8; i += 2)
+                context.DrawLine(new Pen(Brushes.Gold, 1.5), corners[i], corners[(i+2)%8]);
+        }
+        var selected = placements.FirstOrDefault(p => p.Element.Id == Selected?.Invoke());
         if (selected.Element is null) return;
         var points = Handles(Rectangle(selected), selected.Element.Rotation);
         var pen = new Pen(Brushes.DeepSkyBlue, 1.5);
@@ -64,7 +79,19 @@ internal sealed class HudManipulationLayer : Control
         int handle = current.Element is null ? -1 : Array.FindIndex(Handles(Rectangle(current), current.Element.Rotation), h => Distance(h, p) <= 9);
         var hit = handle >= 0 ? current : placements.Reverse().FirstOrDefault(x =>
             Rectangle(x).Contains(Rotate(p, Rectangle(x).Center, -x.Element.Rotation)));
-        if (hit.Element is null || Select?.Invoke(hit.Element.Id) != true) return;
+        if (hit.Element is null || e.KeyModifiers.HasFlag(KeyModifiers.Alt))
+        {
+            _pointer = p; _box = new Rect(p,p);
+            _extend = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+            e.Pointer.Capture(this); e.Handled = true; InvalidateVisual(); return;
+        }
+        if (Select?.Invoke(hit.Element.Id) != true) return;
+        if (!_group.Contains(hit.Element.Id)) _group.Clear();
+        placements = Placements();
+        _moving = placements.Where(x => _group.Contains(x.Element.Id)).ToArray();
+        var hitId = hit.Element.Id;
+        hit = placements.FirstOrDefault(x => x.Element.Id == hitId);
+        if (hit.Element is null) return;
         _start = hit; _pointer = p; _handle = handle;
         e.Pointer.Capture(this); e.Handled = true; InvalidateVisual();
     }
@@ -73,6 +100,13 @@ internal sealed class HudManipulationLayer : Control
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
+        if (_box.HasValue)
+        {
+            var end = e.GetPosition(this);
+            _box = new Rect(Math.Min(end.X,_pointer.X), Math.Min(end.Y,_pointer.Y),
+                Math.Abs(end.X-_pointer.X), Math.Abs(end.Y-_pointer.Y));
+            InvalidateVisual(); return;
+        }
         if (_start is not { } start || Scale <= 0) return;
         var p = e.GetPosition(this);
         var r = Rectangle(start);
@@ -115,6 +149,11 @@ internal sealed class HudManipulationLayer : Control
             var center = Rotate(new Point(cx, cy), r.Center, item.Rotation);
             x = center.X - w / 2; y = center.Y - h / 2;
         }
+        if (_handle < 0 && _moving.Length > 1)
+        {
+            MoveGroup((x-r.X)/Scale, (y-r.Y)/Scale);
+            InvalidateVisual(); return;
+        }
         double width = Math.Clamp(w / Scale, 32, HudLayout.ReferenceWidth);
         double height = Math.Clamp(h / Scale, 16, HudLayout.ReferenceHeight);
         x = Math.Clamp(x, 0, Math.Max(0, Bounds.Width - width * Scale));
@@ -137,13 +176,49 @@ internal sealed class HudManipulationLayer : Control
         InvalidateVisual();
     }
 
+    /// <summary>Intersect each member's allowed translation before applying anchor signs.</summary>
+    private void MoveGroup(double dx, double dy)
+    {
+        foreach (var placement in _moving)
+        {
+            var item = placement.Element;
+            var right = item.Anchor is HudAnchor.TopRight or HudAnchor.BottomRight;
+            var bottom = item.Anchor is HudAnchor.BottomRight or HudAnchor.BottomLeft;
+            var center = item.Anchor == HudAnchor.Center;
+            var rect = Rectangle(placement);
+            dx = Math.Clamp(dx, Math.Min(0,-rect.Left/Scale), Math.Max(0,(Bounds.Width-rect.Right)/Scale));
+            dy = Math.Clamp(dy, Math.Min(0,-rect.Top/Scale), Math.Max(0,(Bounds.Height-rect.Bottom)/Scale));
+            dx = Math.Clamp(dx, right ? item.OffsetX-960 : (center ? -960 : 0)-item.OffsetX,
+                right ? item.OffsetX : 960-item.OffsetX);
+            dy = Math.Clamp(dy, bottom ? item.OffsetY-540 : (center ? -540 : 0)-item.OffsetY,
+                bottom ? item.OffsetY : 540-item.OffsetY);
+        }
+        ChangeGroup?.Invoke(_moving.Select(p => p.Element).ToDictionary(i => i.Id, i => i with
+        {
+            OffsetX = i.OffsetX + (i.Anchor is HudAnchor.TopRight or HudAnchor.BottomRight ? -dx : dx),
+            OffsetY = i.OffsetY + (i.Anchor is HudAnchor.BottomLeft or HudAnchor.BottomRight ? -dy : dy)
+        }));
+    }
+
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
+        if (_box is Rect area)
+        {
+            var hits = Placements().Where(p => area.Width > 2 && area.Height > 2 &&
+                area.Contains(Rectangle(p).Center)).Select(p => p.Element.Id).ToArray();
+            if (hits.Length == 0 || Select?.Invoke(hits[0]) == true)
+            {
+                if (!_extend) _group.Clear();
+                _group.UnionWith(hits);
+            }
+            _box = null;
+        }
+        _moving = [];
         _start = null; e.Pointer.Capture(null); InvalidateVisual(); base.OnPointerReleased(e);
     }
 
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
     {
-        _start = null; InvalidateVisual(); base.OnPointerCaptureLost(e);
+        _box = null; _moving = []; _start = null; InvalidateVisual(); base.OnPointerCaptureLost(e);
     }
 }
