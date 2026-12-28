@@ -81,7 +81,7 @@ public partial class MainWindow
                         TriggerAmount = action is 4 or 5 ? (int)selection.Value : 25, TargetScene = null };
                     if (existingBox == nextBox)
                     {
-                        if (preset.Kind == "scripttrigger") SetStatus(EditorLocalization.Get(preset.Id == "PersistentPickup" ? "PresetCollectibleNext" : preset.Id == "ObjectiveGate" ? "PresetObjectiveNext" : preset.Id == "CompositeGate" ? "PresetCompositeNext" : preset.Id == "QuestTurnIn" ? "PresetQuestNext" : preset.Id == "RepeatableExchange" ? "PresetExchangeNext" : preset.Id == "SharedSwitch" ? "PresetSwitchNext" : preset.Id == "ProgressZone" ? "PresetProgressNext" : preset.Id == "TimedActivation" ? "PresetTimedNext" : preset.Id == "StagedConversation" ? "PresetStagesNext" : preset.Id == "LockedPortal" ? "PresetLockedPortalNext" : "PresetScriptNext"));
+                        if (preset.Kind == "scripttrigger") SetStatus(EditorLocalization.Get(preset.Id == "PersistentPickup" ? "PresetCollectibleNext" : preset.Id == "ObjectiveGate" ? "PresetObjectiveNext" : preset.Id == "CompositeGate" ? "PresetCompositeNext" : preset.Id == "QuestTurnIn" ? "PresetQuestNext" : preset.Id == "RepeatableExchange" ? "PresetExchangeNext" : preset.Id == "SharedSwitch" ? "PresetSwitchNext" : preset.Id == "ProgressZone" ? "PresetProgressNext" : preset.Id == "TimedActivation" ? "PresetTimedNext" : preset.Id == "BranchConversation" ? "PresetBranchNext" : preset.Id == "StagedConversation" ? "PresetStagesNext" : preset.Id == "LockedPortal" ? "PresetLockedPortalNext" : "PresetScriptNext"));
                         return;
                     }
                     updated = SceneBox2D.Write(entity, nextBox);
@@ -191,7 +191,7 @@ public partial class MainWindow
                     break;
                 default: return;
             }
-            CommitMechanicEdit(nextScene, updated, preset.Id == "PersistentPickup" ? "PresetCollectibleNext" : preset.Id == "ObjectiveGate" ? "PresetObjectiveNext" : preset.Id == "CompositeGate" ? "PresetCompositeNext" : preset.Id == "QuestTurnIn" ? "PresetQuestNext" : preset.Id == "RepeatableExchange" ? "PresetExchangeNext" : preset.Id == "SharedSwitch" ? "PresetSwitchNext" : preset.Id == "ProgressZone" ? "PresetProgressNext" : preset.Id == "TimedActivation" ? "PresetTimedNext" : preset.Id == "StagedConversation" ? "PresetStagesNext" : preset.Id == "LockedPortal" ? "PresetLockedPortalNext" : preset.Kind == "scripttrigger" ? "PresetScriptNext" : "PresetApplied");
+            CommitMechanicEdit(nextScene, updated, preset.Id == "PersistentPickup" ? "PresetCollectibleNext" : preset.Id == "ObjectiveGate" ? "PresetObjectiveNext" : preset.Id == "CompositeGate" ? "PresetCompositeNext" : preset.Id == "QuestTurnIn" ? "PresetQuestNext" : preset.Id == "RepeatableExchange" ? "PresetExchangeNext" : preset.Id == "SharedSwitch" ? "PresetSwitchNext" : preset.Id == "ProgressZone" ? "PresetProgressNext" : preset.Id == "TimedActivation" ? "PresetTimedNext" : preset.Id == "BranchConversation" ? "PresetBranchNext" : preset.Id == "StagedConversation" ? "PresetStagesNext" : preset.Id == "LockedPortal" ? "PresetLockedPortalNext" : preset.Kind == "scripttrigger" ? "PresetScriptNext" : "PresetApplied");
         }
         catch (Exception error) when (error is InvalidOperationException or ArgumentException or InvalidDataException or IOException or UnauthorizedAccessException)
         { SetStatus(error.Message); }
@@ -256,7 +256,7 @@ public partial class MainWindow
             await ProjectService.VerifyGraphAuthoringSourcesAsync(project, graphScene);
             if (!Current()) return;
             var window = new GraphEditorWindow(project, graphScene, source, catalog, entity.Id, selection.Recipe,
-                interaction: selection.Interaction, collectible: selection.Collectible, objective: selection.Objective,quest:selection.Quest,lockedPortal:selection.LockedPortal,sharedSwitch:selection.SharedSwitch,compositeGate:selection.CompositeGate,progressZone:selection.ProgressZone,timedActivation:selection.TimedActivation,stagedConversation:selection.StagedConversation);
+                interaction: selection.Interaction, collectible: selection.Collectible, objective: selection.Objective,quest:selection.Quest,lockedPortal:selection.LockedPortal,sharedSwitch:selection.SharedSwitch,compositeGate:selection.CompositeGate,progressZone:selection.ProgressZone,timedActivation:selection.TimedActivation,stagedConversation:selection.StagedConversation,branchConversation:selection.BranchConversation);
             if (await window.ShowDialog<bool>(this)) SetStatus(EditorLocalization.Get("GraphSaved"));
         }
         catch (Exception error) { ReportError(EditorLocalization.Get("GraphEditor"), error); }

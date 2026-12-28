@@ -13,11 +13,16 @@ internal static class SceneHierarchy2D
     {
         var byId = entities.ToDictionary(entity => entity.Id);
         var depths = new Dictionary<Guid, int>();
+        if (entities.Length == 0) return depths;
+        // The current ancestor walk ends before the next entity starts. Reuse its
+        // bounded scratch for this validation only; no previous branch is still active.
+        var path = new List<Guid>();
+        var active = new HashSet<Guid>();
         foreach (var entity in entities)
         {
             if (depths.ContainsKey(entity.Id)) continue;
-            var path = new List<Guid>();
-            var active = new HashSet<Guid>();
+            path.Clear();
+            active.Clear();
             Guid cursor = entity.Id;
             int depth;
             while (!depths.TryGetValue(cursor, out depth))

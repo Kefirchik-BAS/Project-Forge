@@ -51,6 +51,8 @@ internal sealed class ResourceBrowserView : UserControl
     private readonly Button _rename = new() { Name = "ResourceRename", IsVisible = false };
     private readonly Button _copy = new() { Name = "ResourceCopy", IsVisible = false };
     private readonly Button _swap = new() { Name = "ResourceSpriteSwap", IsVisible = false };
+    private readonly Button _assign = new() { Name = "ResourceAssignSelection", IsVisible = false };
+    private readonly Button _batch = new() { Name = "ResourceBatchCreate", IsVisible = false };
     private readonly bool _compact;
     private string? _requestedPath;
     internal Action<ProjectResourceEntry>? ActivateEntry { get; set; }
@@ -61,6 +63,9 @@ internal sealed class ResourceBrowserView : UserControl
     internal Func<ProjectResourceEntry, Task>? RenameResource { get; set; }
     internal Func<ProjectResourceEntry, Task>? CopyResource { get; set; }
     internal Func<ProjectResourceEntry, Task>? SwapSprite { get; set; }
+    internal Func<ProjectResourceEntry, Task>? AssignResource { get; set; }
+    internal Func<ProjectResourceEntry, Task>? CreateSpriteBatch { get; set; }
+    internal Func<bool>? HasObjectSelection { get; set; }
     internal Image Preview => _image;
     internal ProjectResourceEntry? Selected => _closed || _busy ? null : _list.SelectedItem as ProjectResourceEntry;
     internal ResourceViewState State => new((_category.SelectedItem as Category)?.Kind,
@@ -113,13 +118,17 @@ internal sealed class ResourceBrowserView : UserControl
             return row;
         });
         body.Children.Add(_list);
-        _open.Padding = _star.Padding = _place.Padding = _uses.Padding = _rename.Padding = _copy.Padding = _swap.Padding = new Thickness(7, 3);
+        _open.Padding = _star.Padding = _place.Padding = _uses.Padding = _rename.Padding = _copy.Padding = _swap.Padding = _assign.Padding = _batch.Padding = new Thickness(7, 3);
         _rename.Content = T("RenameTitle");
         Describe(_rename, T("RenameHelp"));
         _copy.Content = T("CopyResourceTitle");
         Describe(_copy, T("CopyResourceHelp"));
         _swap.Content = T("SpriteSwapTitle");
         Describe(_swap, T("SpriteSwapHelp"));
+        _batch.Content = T("BatchSpriteShort");
+        Describe(_batch, T("BatchSpriteTip"));
+        _assign.Content = T("ResourceAssignShort");
+        Describe(_assign, T("ResourceAssignTip"));
         _place.Content = T("DockPlace");
         _uses.Content = T("DockUses");
         Describe(_place, T("DockPlaceHelp"));
@@ -140,7 +149,7 @@ internal sealed class ResourceBrowserView : UserControl
         var side = new Grid { RowDefinitions = new("*,Auto"), RowSpacing = 3 };
         side.Children.Add(detailScroll);
         var actions = new WrapPanel { Orientation = Orientation.Horizontal };
-        foreach (var button in new[] { _star, _open, _place, _uses, _rename, _copy, _swap })
+        foreach (var button in new[] { _star, _open, _assign, _place, _batch, _uses, _rename, _copy, _swap })
         {
             button.Margin = new Thickness(0, 1, 4, 1);
             actions.Children.Add(button);
@@ -177,6 +186,8 @@ internal sealed class ResourceBrowserView : UserControl
         _rename.Click += async (_, _) => { if (_rename.IsEnabled && Selected is { Kind: ProjectResourceKind.Sprite or ProjectResourceKind.Audio } entry && RenameResource is { } rename) await rename(entry); };
         _copy.Click += async (_, _) => { if (_copy.IsEnabled && Selected is { Kind: ProjectResourceKind.Sprite or ProjectResourceKind.Audio } entry && CopyResource is { } copy) await copy(entry); };
         _swap.Click += async (_, _) => { if (_swap.IsEnabled && Selected is { Kind: ProjectResourceKind.Sprite } sprite && SwapSprite is { } swap) await swap(sprite); };
+        _assign.Click += async (_, _) => { if (_assign.IsEnabled && Selected is { } entry && AssignResource is { } assign) await assign(entry); };
+        _batch.Click += async (_, _) => { if (_batch.IsEnabled && Selected is { Kind: ProjectResourceKind.Sprite } sprite && CreateSpriteBatch is { } create) await create(sprite); };
         _list.DoubleTapped += (_, e) =>
         {
             if (e.Source is Control control && control.GetSelfAndVisualAncestors().OfType<ListBoxItem>().Any()) Accept();
@@ -319,6 +330,14 @@ internal sealed class ResourceBrowserView : UserControl
         _image.IsVisible = false; _previewEntry = null;
     }
 
+    /// <summary>Refresh only assignment enablement on editor selection changes, without another resource scan or preview decode.</summary>
+    internal void UpdateAssignmentAvailability()
+    {
+        var entry = Selected;
+        _assign.IsVisible = AssignResource is not null && entry?.Kind is ProjectResourceKind.Sprite or ProjectResourceKind.Material;
+        _assign.IsEnabled = _assign.IsVisible && entry is not null && _canOpen(entry) && HasObjectSelection?.Invoke() == true;
+    }
+
     /// <summary>Decode at most one explicitly selected sprite, never an entire collection.</summary>
     private void ShowSelection()
     {
@@ -344,6 +363,9 @@ internal sealed class ResourceBrowserView : UserControl
         _copy.IsEnabled = _copy.IsVisible && entry is not null && _canOpen(entry);
         _swap.IsVisible = SwapSprite is not null && entry?.Kind == ProjectResourceKind.Sprite;
         _swap.IsEnabled = _swap.IsVisible && entry is not null && _canOpen(entry);
+        UpdateAssignmentAvailability();
+        _batch.IsVisible = CreateSpriteBatch is not null && entry?.Kind == ProjectResourceKind.Sprite;
+        _batch.IsEnabled = _batch.IsVisible && entry is not null && _canOpen(entry);
         if (entry is null) { _details.Text = EditorLocalization.Get("ResourceSelect"); return; }
         _details.Text = (_compact ? "" : Label(entry.Kind) + "\n") + entry.Name + "\n" + entry.RelativePath;
         if (entry.Bytes is long bytes) _details.Text += "\n" + EditorLocalization.Format("ResourceBytes", bytes);

@@ -131,6 +131,9 @@ public partial class MainWindow
         view.RenameResource = entry => RenameResourceAsync(view, resolve, entry);
         view.CopyResource = entry => CopyResourceAsync(view, resolve, entry);
         view.SwapSprite = entry => SwapSceneSpriteAsync(view, resolve, entry);
+        view.AssignResource = entry => AssignResourceToSelectionAsync(view, resolve, entry);
+        view.CreateSpriteBatch = entry => CreateSpriteBatchAsync(view, resolve, entry);
+        view.HasObjectSelection = () => resolve() is not null && (_selectedEntityId.HasValue || _groupSelection.Length > 1);
         view.UpdateScene(_currentScene);
         return view;
     }

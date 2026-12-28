@@ -16,7 +16,7 @@ internal sealed record InteractionScriptSettings(string Key, int Amount, string 
         Amount is >= 1 and <= 100 && Prefix is not null && Prefix.Length <= 160 && !string.IsNullOrWhiteSpace(Prefix);
 }
 
-internal sealed record TriggerScriptSelection(int Recipe, InteractionScriptSettings? Interaction, CollectibleScriptSettings? Collectible = null, ObjectiveGateSettings? Objective = null, QuestTurnInSettings? Quest = null, LockedPortalSettings? LockedPortal = null, SharedSwitchSettings? SharedSwitch = null, CompositeGateSettings? CompositeGate = null, ProgressZoneSettings? ProgressZone = null, TimedActivationSettings? TimedActivation = null, StagedConversationSettings? StagedConversation = null);
+internal sealed record TriggerScriptSelection(int Recipe, InteractionScriptSettings? Interaction, CollectibleScriptSettings? Collectible = null, ObjectiveGateSettings? Objective = null, QuestTurnInSettings? Quest = null, LockedPortalSettings? LockedPortal = null, SharedSwitchSettings? SharedSwitch = null, CompositeGateSettings? CompositeGate = null, ProgressZoneSettings? ProgressZone = null, TimedActivationSettings? TimedActivation = null, StagedConversationSettings? StagedConversation = null, BranchConversationSettings? BranchConversation = null);
 
 /// <summary>Configure a new visual script in an isolated draft. Closing never edits or saves a scene graph.</summary>
 internal sealed class TriggerScriptPickerWindow : Window
@@ -36,7 +36,7 @@ internal sealed class TriggerScriptPickerWindow : Window
             Name = "TriggerScriptRecipe", HorizontalAlignment = HorizontalAlignment.Stretch,
             ItemsSource = new[] { EditorLocalization.Get("ScriptCustom"), EditorLocalization.Get("ScriptLoot"),
                 EditorLocalization.Get("ScriptLevel"), EditorLocalization.Get("ScriptInteraction"),
-                EditorLocalization.Get("ScriptCollectible"), EditorLocalization.Get("ScriptObjective"), EditorLocalization.Get("ScriptQuest"), EditorLocalization.Get("ScriptLockedPortal"), EditorLocalization.Get("ScriptExchange"), EditorLocalization.Get("ScriptSharedSwitch"), EditorLocalization.Get("ScriptCompositeGate"), EditorLocalization.Get("ScriptProgressZone"), EditorLocalization.Get("ScriptTimedActivation"), EditorLocalization.Get("ScriptStagedConversation") }, SelectedIndex = 0
+                EditorLocalization.Get("ScriptCollectible"), EditorLocalization.Get("ScriptObjective"), EditorLocalization.Get("ScriptQuest"), EditorLocalization.Get("ScriptLockedPortal"), EditorLocalization.Get("ScriptExchange"), EditorLocalization.Get("ScriptSharedSwitch"), EditorLocalization.Get("ScriptCompositeGate"), EditorLocalization.Get("ScriptProgressZone"), EditorLocalization.Get("ScriptTimedActivation"), EditorLocalization.Get("ScriptStagedConversation"), EditorLocalization.Get("ScriptBranchConversation") }, SelectedIndex = 0
         };
         body.Children.Add(recipes);
         var options = new StackPanel { Spacing = 6, IsVisible = false };
@@ -220,6 +220,22 @@ internal sealed class TriggerScriptPickerWindow : Window
         foreach(var linePanel in stagesLinePanels)stagesPanel.Children.Add(linePanel);
         stagesPanel.Children.Add(Label("ScriptStagesRevisit"));stagesPanel.Children.Add(stagesRevisit);stagesPanel.Children.Add(stagesPreview);stagesPanel.Children.Add(Label("ScriptStagesHelp"));
         body.Children.Add(stagesPanel);
+        var branchDefaults=BranchConversationSettings.Default;
+        var branchState=new TextBox{Name="TriggerBranchState",Text=branchDefaults.StateKey,MaxLength=GraphSessionState.MaxKeyLength};
+        var branchPrompt=new TextBox{Name="TriggerBranchPrompt",Text=branchDefaults.Prompt,MaxLength=160};
+        var branchFirst=new TextBox{Name="TriggerBranchFirst",Text=branchDefaults.FirstText,MaxLength=160};
+        var branchSecond=new TextBox{Name="TriggerBranchSecond",Text=branchDefaults.SecondText,MaxLength=160};
+        ComboBox BranchKey(string name,string preferred)=>new(){Name=name,ItemsSource=freeKeys,HorizontalAlignment=HorizontalAlignment.Stretch,
+            SelectedIndex=Math.Max(0,Array.FindIndex(freeKeys,k=>k.Key==preferred))};
+        var branchKey1=BranchKey("TriggerBranchKey1","1");var branchKey2=BranchKey("TriggerBranchKey2","2");
+        var branchButton1=new ComboBox{Name="TriggerBranchButton1",ItemsSource=freeButtons,SelectedIndex=0,HorizontalAlignment=HorizontalAlignment.Stretch};
+        var branchButton2=new ComboBox{Name="TriggerBranchButton2",ItemsSource=freeButtons,SelectedIndex=0,HorizontalAlignment=HorizontalAlignment.Stretch};
+        var branchPreview=new TextBlock{Name="TriggerBranchPreview",TextWrapping=TextWrapping.Wrap,Opacity=.8};
+        var branchPanel=new StackPanel{Spacing=6,IsVisible=false,Children={Label("ScriptBranchState"),branchState,Label("ScriptBranchPromptLabel"),branchPrompt,
+            Label("ScriptBranchFirst"),branchFirst,Label("GraphConsumableKey"),branchKey1,Label("GraphConsumableButton"),branchButton1,
+            Label("ScriptBranchSecond"),branchSecond,Label("GraphConsumableKey"),branchKey2,Label("GraphConsumableButton"),branchButton2,
+            branchPreview,Label("ScriptBranchHelp")}};
+        body.Children.Add(branchPanel);
         static TextBlock Label(string resource)=>new(){Text=EditorLocalization.Get(resource),TextWrapping=TextWrapping.Wrap};
 
         var status = new TextBlock { Name = "TriggerScriptStatus", Foreground = Brushes.Gold, TextWrapping = TextWrapping.Wrap };
@@ -232,7 +248,15 @@ internal sealed class TriggerScriptPickerWindow : Window
         TriggerScriptSelection? Read()
         {
             int recipe = recipes.SelectedIndex;
-            if (recipe is < 0 or > 13) return null;
+            if (recipe is < 0 or > 14) return null;
+            if(recipe==14)
+            {
+                if(!canQuest||occupiedKeys?.Contains(branchState.Text??"")==true)return null;
+                var branch=new BranchConversationSettings(branchState.Text??"",branchPrompt.Text??"",branchFirst.Text??"",branchSecond.Text??"",
+                    (branchKey1.SelectedItem as QuestKeyChoice)?.Key,(branchButton1.SelectedItem as QuestButtonChoice)?.Id,
+                    (branchKey2.SelectedItem as QuestKeyChoice)?.Key,(branchButton2.SelectedItem as QuestButtonChoice)?.Id);
+                return branch.IsValid?new(recipe,null,BranchConversation:branch):null;
+            }
             if(recipe==13)
             {
                 if(!canQuest||occupiedKeys?.Contains(stagesKey.Text??"")==true||stagesCount.SelectedItem is not int count||count is <2 or >4)return null;
@@ -324,6 +348,7 @@ internal sealed class TriggerScriptPickerWindow : Window
             progressPanel.IsVisible=recipes.SelectedIndex==11;
             timedPanel.IsVisible=recipes.SelectedIndex==12;
             stagesPanel.IsVisible=recipes.SelectedIndex==13;
+            branchPanel.IsVisible=recipes.SelectedIndex==14;
             for(int i=0;i<stagesLinePanels.Length;i++)stagesLinePanels[i].IsVisible=stagesCount.SelectedItem is int lineCount&&i<lineCount;
             bool portal=recipes.SelectedIndex==7;
             bool exchange=recipes.SelectedIndex==8;
@@ -376,6 +401,9 @@ internal sealed class TriggerScriptPickerWindow : Window
             stagesPreview.Text=result?.StagedConversation is { } staged?EditorLocalization.Format("ScriptStagesPreview",
                 string.Join(" / ",new[]{staged.Key,staged.Button.HasValue?(stagesButton.SelectedItem as QuestButtonChoice)?.Label:null}.OfType<string>()),
                 staged.ProgressKey,staged.Lines.Length,staged.RevisitText)+"\n"+string.Join("\n",staged.Lines.Select((line,i)=>(i+1)+". "+line)):"";
+            string BranchInput(string? key,ComboBox button)=>string.Join(" / ",new[]{key,(button.SelectedItem as QuestButtonChoice)?.Id is not null?(button.SelectedItem as QuestButtonChoice)?.Label:null}.OfType<string>());
+            branchPreview.Text=result?.BranchConversation is {} branch?EditorLocalization.Format("ScriptBranchPreview",branch.StateKey,branch.Prompt,
+                BranchInput(branch.FirstKey,branchButton1),branch.FirstText,BranchInput(branch.SecondKey,branchButton2),branch.SecondText):"";
             status.Text = apply.IsEnabled ? "" : EditorLocalization.Get(recipes.SelectedIndex switch
             {
                 4 => canCollect ? "ScriptCollectibleInvalid" : "ScriptCollectibleIneligible",
@@ -383,6 +411,7 @@ internal sealed class TriggerScriptPickerWindow : Window
                     ? "ScriptObjectiveChooseScene" : "ScriptObjectiveInvalid",
                 6 => !canQuest ? "ScriptQuestUnavailable" : questOutcome.SelectedIndex==2&&questDestination.SelectedItem is null
                     ? "ScriptObjectiveChooseScene" : "ScriptQuestInvalid",
+                14 => !canQuest||occupiedKeys?.Contains(branchState.Text??"")==true?"ScriptBranchUnavailable":"ScriptBranchInvalid",
                 13 => !canQuest||occupiedKeys?.Contains(stagesKey.Text??"")==true?"ScriptStagesUnavailable":"ScriptStagesInvalid",
                 12 => !canQuest||occupiedKeys?.Contains(timedKey.Text??"")==true?"ScriptTimedUnavailable":"ScriptTimedInvalid",
                 11 => !canQuest?"ScriptQuestUnavailable":"ScriptProgressInvalid",
@@ -404,6 +433,8 @@ internal sealed class TriggerScriptPickerWindow : Window
         outcome.SelectionChanged += (_, _) => Validate(); destination.SelectionChanged += (_, _) => Validate();
         questSuggestions.SelectionChanged+=(_,_)=>{if(questSuggestions.SelectedItem is string value)questCounter.Text=value;};
         questCounter.TextChanged+=(_,_)=>Validate();requiredAmount.TextChanged+=(_,_)=>Validate();completion.TextChanged+=(_,_)=>Validate();successText.TextChanged+=(_,_)=>Validate();
+        foreach(var field in new[]{branchState,branchPrompt,branchFirst,branchSecond})field.TextChanged+=(_,_)=>Validate();
+        foreach(var field in new[]{branchKey1,branchKey2,branchButton1,branchButton2})field.SelectionChanged+=(_,_)=>Validate();
         stagesSuggestions.SelectionChanged+=(_,_)=>{if(stagesSuggestions.SelectedItem is string value)stagesKey.Text=value;};
         stagesKey.TextChanged+=(_,_)=>Validate();stagesCount.SelectionChanged+=(_,_)=>Validate();stagesRevisit.TextChanged+=(_,_)=>Validate();
         stagesInput.SelectionChanged+=(_,_)=>Validate();stagesButton.SelectionChanged+=(_,_)=>Validate();

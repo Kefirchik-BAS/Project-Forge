@@ -74,13 +74,23 @@ public static class ForgeSceneSprite2D
             return false;
         }
 
-        var normalized = assetPath.Replace('\\', '/');
-        if (!normalized.StartsWith("Assets/Sprites/", StringComparison.Ordinal) ||
-            normalized.StartsWith("/", StringComparison.Ordinal) ||
-            normalized.Contains(':') ||
-            normalized.Split('/').Any(segment => segment is "" or "." or ".."))
-        {
+        // Preserve the existing slash normalization and exact ordinal project prefix.
+        // On normal authored paths Replace returns the same string, and segment/extension
+        // validation needs no split array or substring allocations.
+        var normalized = assetPath.Replace('\\', '/').AsSpan();
+        const string prefix = "Assets/Sprites/";
+        if (!normalized.StartsWith(prefix, StringComparison.Ordinal) || normalized.Contains(':'))
             return false;
+
+        var remaining = normalized[prefix.Length..];
+        while (true)
+        {
+            int slash = remaining.IndexOf('/');
+            var segment = slash < 0 ? remaining : remaining[..slash];
+            if (segment.IsEmpty || segment.SequenceEqual(".") || segment.SequenceEqual(".."))
+                return false;
+            if (slash < 0) break;
+            remaining = remaining[(slash + 1)..];
         }
 
         var extension = Path.GetExtension(normalized);

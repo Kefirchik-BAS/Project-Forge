@@ -13,6 +13,43 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Preserve the previous path grammar on this OS, including both separators and UTF-8 limits.</summary>
+    private static void VerifySpritePathGrammar()
+    {
+        static bool OriginalSpritePath(string? path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return false;
+            var normalized = path.Replace('\\', '/');
+            if (!normalized.StartsWith("Assets/Sprites/", StringComparison.Ordinal) ||
+                normalized.StartsWith("/", StringComparison.Ordinal) || normalized.Contains(':') ||
+                normalized.Split('/').Any(s => s is "" or "." or "..")) return false;
+            var extension = Path.GetExtension(normalized);
+            return extension.Equals(".png", StringComparison.OrdinalIgnoreCase) ||
+                extension.Equals(".jpg", StringComparison.OrdinalIgnoreCase) ||
+                extension.Equals(".jpeg", StringComparison.OrdinalIgnoreCase);
+        }
+        static bool OriginalFramePath(string? path) =>
+            path is not null && !path.Contains('\\') && !path.Contains('\0') &&
+            path.Split('/').Length == 3 && System.Text.Encoding.UTF8.GetByteCount(path) <= 512 &&
+            OriginalSpritePath(path);
+        static void Check(string? path)
+        {
+            if (ForgeSceneSprite2D.IsValidAssetPath(path) != OriginalSpritePath(path) ||
+                SceneSpriteAnimation.IsFramePath(path) != OriginalFramePath(path))
+                throw new Exception("Sprite path grammar changed.");
+        }
+        foreach (var prefix in new[] { "Assets/Sprites/", "Assets\\Sprites\\", "/Assets/Sprites/", "assets/Sprites/", "" })
+            foreach (var segment in new[] { "", ".", "..", "a", "x:y", " x", "x ", "猫", "\0", "a/b", "a\\b" })
+                foreach (var suffix in new[] { "", ".png", ".JPG", ".JpEg", ".png.", ".png ", "/x.png", "\\x.png", "/../x.png" })
+                    Check(prefix + segment + suffix);
+        foreach (int length in new[] { 494, 495, 496, 497, 498, 499, 500, 512 })
+        {
+            Check("Assets/Sprites/" + new string('a', length) + ".png");
+            Check("Assets/Sprites/" + new string('猫', length / 3) + ".png");
+        }
+        Check(null); Check(""); Check(" \t");
+    }
+
     /// <summary>Exact eviction order, byte/entry limits, and current/previous frame protection under multiple removals.</summary>
     private static void VerifyTintEvictionOrder()
     {

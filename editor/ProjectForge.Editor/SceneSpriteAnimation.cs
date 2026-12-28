@@ -115,7 +115,7 @@ internal sealed record SceneSpriteAnimation(string[] Frames, int FramesPerSecond
     /// <summary>Uses the currently supported direct project-local sprite assets and native UTF-8 path limit.</summary>
     internal static bool IsFramePath(string? path) =>
         path is not null && !path.Contains('\\') && !path.Contains('\0') &&
-        path.Split('/').Length == 3 && Encoding.UTF8.GetByteCount(path) <= 512 &&
+        path.AsSpan().Count('/') == 2 && Encoding.UTF8.GetByteCount(path) <= 512 &&
         ForgeSceneSprite2D.IsValidAssetPath(path);
 
     /// <summary>Replaces the animation payload without mutating earlier undo snapshots.</summary>

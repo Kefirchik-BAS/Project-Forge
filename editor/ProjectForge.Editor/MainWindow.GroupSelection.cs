@@ -56,6 +56,8 @@ public partial class MainWindow
         RefreshPrefabBatchActions();
         RefreshHierarchyParentAction();
         UpdateSpriteAssignButton();
+        _resourceDock?.UpdateAssignmentAvailability();
+        _floatingResourceBrowser?.Browser.UpdateAssignmentAvailability();
         RememberSelectionNavigation(entities);
     }
 
