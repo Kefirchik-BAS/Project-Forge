@@ -5661,9 +5661,11 @@ public partial class MainWindow
             throw new Exception("Create joint copy endpoints");
         string directory = Path.GetDirectoryName(project.ProjectFilePath)!;
         var staticOwner = SceneBox2D.Write(SceneDistanceJoint2D.Write(owner,null),new SceneBox2D(20,20));
+        SmokeStageMarker("JointGraph: unsupported solver fixture");
         using(var noSolver = EngineRuntimeService.StartScene(directory,[support,staticOwner,sensor],null,100,"WASD",graph:asset.Compiled))
             if (noSolver.InspectLogic()?.Error?.Contains("GRAPH_PHYSICS")!=true)
                 throw new Exception("Unavailable joint treated as absent");
+        SmokeStageMarker("JointGraph: unsupported solver disposed");
         if (Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D")!="1") return;
         if (Environment.GetEnvironmentVariable("FORGE_TEST_LEGACY_JOINT_ABI") == "1")
         {
@@ -5673,11 +5675,15 @@ public partial class MainWindow
                 throw new Exception("Old ABI joint query treated as absent");
             return;
         }
+        SmokeStageMarker("JointGraph: actual Box2D world start");
         using var world = EngineRuntimeService.StartScene(directory,scene.Entities,null,100,"WASD",graph:asset.Compiled);
+        SmokeStageMarker("JointGraph: actual Box2D world ready");
         if (world.LogicStatus!="Разрыв" || world.TryReadDistanceJoint(owner.Id,out _,out _) ||
             world.InspectLogic()?.Trace.Any(n=>n.Id==breaker)!=true)
             throw new Exception("Graph did not break actual stretched joint");
+        SmokeStageMarker("JointGraph: before fixed tick");
         world.SetPaused(true); world.Step();
+        SmokeStageMarker("JointGraph: fixed tick complete");
         if (world.LogicStatus!="Нет связи" || world.InspectLogic()?.Error is not null ||
             SceneDistanceJoint2D.Read((await _projectService.LoadMainSceneAsync(project)).Entities.Single(e=>e.Id==owner.Id)) is null)
             throw new Exception("Graph broken joint state or scene mutation");
@@ -13551,160 +13557,178 @@ public partial class MainWindow
             throw new Exception("Decor remove");
     }
 
+    /// <summary>Flush an exact nested checkpoint for timeout diagnosis without changing the tested operation.</summary>
+    private static void SmokeStageMarker(string stage)
+    {
+        Console.WriteLine($"[Проверка окна] {stage}");
+        Console.Out.Flush();
+    }
+
+    /// <summary>Emit flushed stage and elapsed markers for mandatory window-smoke timeout diagnostics.</summary>
+    private static async Task TraceSmokeStageAsync(string stage, Func<Task> run)
+    {
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        Console.WriteLine($"[Проверка окна] Начало: {stage}");
+        Console.Out.Flush();
+        await run();
+        Console.WriteLine(FormattableString.Invariant($"[Проверка окна] Готово: {stage}; {timer.Elapsed.TotalSeconds:F2} с"));
+        Console.Out.Flush();
+    }
+
     private async Task VerifyExampleAsync(DirectoryInfo root)
     {
         VerifyUpdateArchive(root.FullName);
         VerifyGpuMeshDemo();
-        await VerifyScene3DSearchAsync(root);
-        await VerifyScene3DShortcutsAsync();
-        await VerifyScene3DClipboardAsync();
-        await VerifyScene3DArrayAsync();
-        await VerifyScene3DBuiltInShapesAsync(root);
-        await VerifyScene3DCollisionFiltersAsync(root);
-        await VerifyScene3DSensorsAsync(root);
-        await VerifyScene3DAuthorAsync(root);
-        await VerifyScene3DPhysicsAsync(root);
-        await VerifyScene3DCharacterAsync(root);
-        await VerifyRay3DGraphAsync(root);
-        await VerifyRay3DLabAsync(root);
-        await VerifyColor3DGraphAsync(root);
-        await VerifyVisible3DGraphAsync(root);
-        await VerifyMotion3DGraphAsync(root);
-        await VerifySpeed3DGraphAsync(root);
-        await VerifyPosition3DGraphAsync();
-        await VerifyPose3DGraphAsync();
-        await VerifyRotation3DGraphAsync();
-        await VerifyPosition3DSetGraphAsync();
-        await VerifySphere3DGraphAsync(root);
-        await VerifySphere3DLabAsync(root);
-        await VerifyContact3DLabAsync(root);
-        await VerifyPhysics3DLabAsync(root);
-        await VerifyScene3DMotionAsync(root);
-        await VerifyScene3DCameraAsync(root);
-        await VerifyObjMeshAsync(root);
-        await VerifyLab3DAsync(root);
+        await TraceSmokeStageAsync(nameof(VerifyScene3DSearchAsync), () => VerifyScene3DSearchAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyScene3DShortcutsAsync), () => VerifyScene3DShortcutsAsync());
+        await TraceSmokeStageAsync(nameof(VerifyScene3DClipboardAsync), () => VerifyScene3DClipboardAsync());
+        await TraceSmokeStageAsync(nameof(VerifyScene3DArrayAsync), () => VerifyScene3DArrayAsync());
+        await TraceSmokeStageAsync(nameof(VerifyScene3DBuiltInShapesAsync), () => VerifyScene3DBuiltInShapesAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyScene3DCollisionFiltersAsync), () => VerifyScene3DCollisionFiltersAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyScene3DSensorsAsync), () => VerifyScene3DSensorsAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyScene3DAuthorAsync), () => VerifyScene3DAuthorAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyScene3DPhysicsAsync), () => VerifyScene3DPhysicsAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyScene3DCharacterAsync), () => VerifyScene3DCharacterAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyRay3DGraphAsync), () => VerifyRay3DGraphAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyRay3DLabAsync), () => VerifyRay3DLabAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyColor3DGraphAsync), () => VerifyColor3DGraphAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyVisible3DGraphAsync), () => VerifyVisible3DGraphAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyMotion3DGraphAsync), () => VerifyMotion3DGraphAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifySpeed3DGraphAsync), () => VerifySpeed3DGraphAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyPosition3DGraphAsync), () => VerifyPosition3DGraphAsync());
+        await TraceSmokeStageAsync(nameof(VerifyPose3DGraphAsync), () => VerifyPose3DGraphAsync());
+        await TraceSmokeStageAsync(nameof(VerifyRotation3DGraphAsync), () => VerifyRotation3DGraphAsync());
+        await TraceSmokeStageAsync(nameof(VerifyPosition3DSetGraphAsync), () => VerifyPosition3DSetGraphAsync());
+        await TraceSmokeStageAsync(nameof(VerifySphere3DGraphAsync), () => VerifySphere3DGraphAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifySphere3DLabAsync), () => VerifySphere3DLabAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyContact3DLabAsync), () => VerifyContact3DLabAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyPhysics3DLabAsync), () => VerifyPhysics3DLabAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyScene3DMotionAsync), () => VerifyScene3DMotionAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyScene3DCameraAsync), () => VerifyScene3DCameraAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyObjMeshAsync), () => VerifyObjMeshAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyLab3DAsync), () => VerifyLab3DAsync(root));
         if(!ProjectTemplateChoice.Items.OfType<ComboBoxItem>().Any(item=>item.Name=="Template3DGraphDecorOption"))throw new Exception("3D graph decor start-screen template");
-        await VerifyGraphDecor3DAsync();
-        await VerifyHudEditorAsync(root);
-        await VerifyHudNineSliceAsync(root);
-        await VerifyHudFrameExampleAsync(root);
-        await VerifyRuntimeAppearanceComparisonAsync(root);
-        await VerifyRuntimeAppearanceTransferAsync(root);
-        await VerifyRuntimeAppearanceTrialAsync(root);
-        await VerifyRuntimeLightingComparisonAsync(root);
-        await VerifyRuntimeLightingTrialAsync(root);
-        await VerifyRuntimeFrameProfilerAsync(root);
-        await VerifyRuntimePoseComparisonAsync(root);
-        await VerifyRuntimePoseTransferAsync(root);
-        await VerifyRuntimePoseBatchAsync(root);
-        await VerifyRuntimePosePickAsync(root);
-        await VerifyRuntimePoseTrialAsync(root);
-        await VerifyRuntimePoseDragAsync(root);
-        await VerifyGraphEditorAsync(root);
-        await VerifyGraphNodeNotesAsync(root);
-        await VerifyGraphFunctionsAsync(root);
-        await VerifyGraphFunctionWorkflowAsync(root);
-        await VerifyGraphFunctionParametersAsync(root);
-        await VerifyGraphFunctionLibraryAsync(root);
-        await VerifyGraphFunctionRecipesAsync(root);
-        await VerifyGraphMeasuredLayoutAsync(root);
-        await VerifyGraphFunctionTraceAsync(root);
-        await VerifyGraphEventHistoryAsync(root);
-        await VerifyGraphBreakpointAsync(root);
-        await VerifyAdventureAsync();
-        await VerifyAdventureCampaignAsync(root);
-        await VerifyTemplateCopiesAsync(root);
-        await VerifyCameraExampleAsync(root);
-        await VerifyMechanicCatalogAsync(root);
-        await VerifyPhysicsMechanicCatalogAsync(root);
-        await VerifyViewMechanicCatalogAsync(root);
-        await VerifyPlayerMechanicCatalogAsync(root);
-        await VerifyMechanicFavoritesAsync(root);
-        await VerifyMechanicDefaultsAsync(root);
-        await VerifyMechanicReplacementAsync(root);
-        await VerifyMechanicTileRoutesAsync(root);
-        await VerifyMechanicOverviewAsync(root);
-        await VerifyMechanicCompatibilityFilterAsync(root);
-        await VerifyMechanicParticleEditingAsync(root);
-        await VerifyJointMechanicCatalogAsync(root);
-        await VerifyIncomingJointConnectionsAsync(root);
-        await VerifyPortalMechanicCatalogAsync(root);
-        await VerifyDecorBehavioursAsync(root);
-        await VerifyDecorExampleAsync(root);
-        await VerifySpriteAuditAsync(root);
-        await VerifyMaterialAuditAsync(root);
-        await VerifyDependencySearchAsync(root);
-        await VerifySceneDependencySearchAsync(root);
-        await VerifyGraphDependencySearchAsync(root);
-        await VerifyMaterialPrefabAsync(root);
-        await VerifyMaterialLibrarySearchCopyAsync();
-        await VerifyMaterialPhysicsAsync(root);
-        await VerifyGroupMaterialPhysicsAsync(root);
-        await VerifyMaterialSurfaceAudioAsync(root);
-        await VerifyContactSoundRecipeAsync(root);
-        await VerifyProjectInspectionAsync(root);
-        await VerifyInspectionNavigationAsync(root);
-        await VerifyInspectionHudNavigationAsync(root);
-        await VerifyInspectionGraphNavigationAsync(root);
-        await VerifyInspectionPortalRepairAsync(root);
-        await VerifyTriggerTimelineAsync(root);
-        await VerifyInteractionScriptAsync(root);
-        await VerifyCollectibleRecipeAsync(root);
-        await VerifyObjectiveGateRecipeAsync(root);
-        await VerifyConsumableRecipeAsync(root);
-        await VerifyMissionHudRecipeAsync(root);
-        await VerifyQuestTurnInRecipeAsync(root);
-        await VerifyLockedPortalRecipeAsync(root);
-        await VerifyQuestLabTemplateAsync(root);
-        await VerifyVaultEscapeTemplateAsync(root);
-        await VerifyPlayableAuthoringRoundTripAsync(root);
-        await VerifyGraphTimelineAsync(root);
-        await VerifyScriptTimelineAsync(root);
-        await VerifyHudTextGraphAsync(root);
-        await VerifyHudButtonTextGraphAsync(root);
-        await VerifyHudButtonEnabledGraphAsync(root);
-        await VerifyLocalAiAsync(root);
-        await VerifyPlayerSpeedGraphAsync(root);
-        await VerifyImpulseGraphAsync(root);
-        await VerifyContactGraphAsync(root);
-        await VerifySensorGraphAsync(root);
-        await VerifyRayGraphAsync(root);
-        await VerifyAreaGraphAsync(root);
-        await VerifyJointGraphAsync(root);
-        await VerifyBodyMotionAsync(root);
-        await VerifyDistanceJointSceneAsync(root);
-        await VerifyContactExampleAsync(root);
-        await VerifyRayExampleAsync(root);
-        await VerifyAreaExampleAsync(root);
-        await VerifyJointExampleAsync(root);
-        await VerifyMotionExampleAsync(root);
-        await VerifyOpacityGraphAsync(root);
-        await VerifyAnimationGraphAsync(root);
-        await VerifyAnimationLibraryAsync(root);
-        await VerifyAnimationTimelineAsync(root);
-        await VerifyAnimationTimelineEditAsync(root);
-        await VerifyAnimationHoldsAsync(root);
-        await VerifyAnimationCompletionAsync(root);
-        await VerifyAnimationCompletionEventAsync(root);
-        await VerifyAnimationMarkersAsync(root);
-        await VerifyAnimationMarkerEventAsync(root);
-        await VerifyAnimationLabAsync(root);
-        await VerifyDialogueLabAsync(root);
-        await VerifyInteractionLabAsync(root);
-        await VerifySessionLabAsync(root);
-        await VerifyDialogueCopyTemplateAsync(root);
-        await VerifyDialogueAuthoringAsync(root);
-        await VerifyExistingDialogueTextAsync(root);
-        await VerifyAnimationTransitionBoardAsync(root);
-        await VerifyAnimationStateReadAsync(root);
-        await VerifyAnimationInspectionAsync(root);
+        await TraceSmokeStageAsync(nameof(VerifyGraphDecor3DAsync), () => VerifyGraphDecor3DAsync());
+        await TraceSmokeStageAsync(nameof(VerifyHudEditorAsync), () => VerifyHudEditorAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyHudNineSliceAsync), () => VerifyHudNineSliceAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyHudFrameExampleAsync), () => VerifyHudFrameExampleAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyRuntimeAppearanceComparisonAsync), () => VerifyRuntimeAppearanceComparisonAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyRuntimeAppearanceTransferAsync), () => VerifyRuntimeAppearanceTransferAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyRuntimeAppearanceTrialAsync), () => VerifyRuntimeAppearanceTrialAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyRuntimeLightingComparisonAsync), () => VerifyRuntimeLightingComparisonAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyRuntimeLightingTrialAsync), () => VerifyRuntimeLightingTrialAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyRuntimeFrameProfilerAsync), () => VerifyRuntimeFrameProfilerAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyRuntimePoseComparisonAsync), () => VerifyRuntimePoseComparisonAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyRuntimePoseTransferAsync), () => VerifyRuntimePoseTransferAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyRuntimePoseBatchAsync), () => VerifyRuntimePoseBatchAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyRuntimePosePickAsync), () => VerifyRuntimePosePickAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyRuntimePoseTrialAsync), () => VerifyRuntimePoseTrialAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyRuntimePoseDragAsync), () => VerifyRuntimePoseDragAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyGraphEditorAsync), () => VerifyGraphEditorAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyGraphNodeNotesAsync), () => VerifyGraphNodeNotesAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyGraphFunctionsAsync), () => VerifyGraphFunctionsAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyGraphFunctionWorkflowAsync), () => VerifyGraphFunctionWorkflowAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyGraphFunctionParametersAsync), () => VerifyGraphFunctionParametersAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyGraphFunctionLibraryAsync), () => VerifyGraphFunctionLibraryAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyGraphFunctionRecipesAsync), () => VerifyGraphFunctionRecipesAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyGraphMeasuredLayoutAsync), () => VerifyGraphMeasuredLayoutAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyGraphFunctionTraceAsync), () => VerifyGraphFunctionTraceAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyGraphEventHistoryAsync), () => VerifyGraphEventHistoryAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyGraphBreakpointAsync), () => VerifyGraphBreakpointAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyAdventureAsync), () => VerifyAdventureAsync());
+        await TraceSmokeStageAsync(nameof(VerifyAdventureCampaignAsync), () => VerifyAdventureCampaignAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyTemplateCopiesAsync), () => VerifyTemplateCopiesAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyCameraExampleAsync), () => VerifyCameraExampleAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyMechanicCatalogAsync), () => VerifyMechanicCatalogAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyPhysicsMechanicCatalogAsync), () => VerifyPhysicsMechanicCatalogAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyViewMechanicCatalogAsync), () => VerifyViewMechanicCatalogAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyPlayerMechanicCatalogAsync), () => VerifyPlayerMechanicCatalogAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyMechanicFavoritesAsync), () => VerifyMechanicFavoritesAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyMechanicDefaultsAsync), () => VerifyMechanicDefaultsAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyMechanicReplacementAsync), () => VerifyMechanicReplacementAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyMechanicTileRoutesAsync), () => VerifyMechanicTileRoutesAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyMechanicOverviewAsync), () => VerifyMechanicOverviewAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyMechanicCompatibilityFilterAsync), () => VerifyMechanicCompatibilityFilterAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyMechanicParticleEditingAsync), () => VerifyMechanicParticleEditingAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyJointMechanicCatalogAsync), () => VerifyJointMechanicCatalogAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyIncomingJointConnectionsAsync), () => VerifyIncomingJointConnectionsAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyPortalMechanicCatalogAsync), () => VerifyPortalMechanicCatalogAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyDecorBehavioursAsync), () => VerifyDecorBehavioursAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyDecorExampleAsync), () => VerifyDecorExampleAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifySpriteAuditAsync), () => VerifySpriteAuditAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyMaterialAuditAsync), () => VerifyMaterialAuditAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyDependencySearchAsync), () => VerifyDependencySearchAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifySceneDependencySearchAsync), () => VerifySceneDependencySearchAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyGraphDependencySearchAsync), () => VerifyGraphDependencySearchAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyMaterialPrefabAsync), () => VerifyMaterialPrefabAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyMaterialLibrarySearchCopyAsync), () => VerifyMaterialLibrarySearchCopyAsync());
+        await TraceSmokeStageAsync(nameof(VerifyMaterialPhysicsAsync), () => VerifyMaterialPhysicsAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyGroupMaterialPhysicsAsync), () => VerifyGroupMaterialPhysicsAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyMaterialSurfaceAudioAsync), () => VerifyMaterialSurfaceAudioAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyContactSoundRecipeAsync), () => VerifyContactSoundRecipeAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyProjectInspectionAsync), () => VerifyProjectInspectionAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyInspectionNavigationAsync), () => VerifyInspectionNavigationAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyInspectionHudNavigationAsync), () => VerifyInspectionHudNavigationAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyInspectionGraphNavigationAsync), () => VerifyInspectionGraphNavigationAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyInspectionPortalRepairAsync), () => VerifyInspectionPortalRepairAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyTriggerTimelineAsync), () => VerifyTriggerTimelineAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyInteractionScriptAsync), () => VerifyInteractionScriptAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyCollectibleRecipeAsync), () => VerifyCollectibleRecipeAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyObjectiveGateRecipeAsync), () => VerifyObjectiveGateRecipeAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyConsumableRecipeAsync), () => VerifyConsumableRecipeAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyMissionHudRecipeAsync), () => VerifyMissionHudRecipeAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyQuestTurnInRecipeAsync), () => VerifyQuestTurnInRecipeAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyLockedPortalRecipeAsync), () => VerifyLockedPortalRecipeAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyQuestLabTemplateAsync), () => VerifyQuestLabTemplateAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyVaultEscapeTemplateAsync), () => VerifyVaultEscapeTemplateAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyPlayableAuthoringRoundTripAsync), () => VerifyPlayableAuthoringRoundTripAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyGraphTimelineAsync), () => VerifyGraphTimelineAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyScriptTimelineAsync), () => VerifyScriptTimelineAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyHudTextGraphAsync), () => VerifyHudTextGraphAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyHudButtonTextGraphAsync), () => VerifyHudButtonTextGraphAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyHudButtonEnabledGraphAsync), () => VerifyHudButtonEnabledGraphAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyLocalAiAsync), () => VerifyLocalAiAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyPlayerSpeedGraphAsync), () => VerifyPlayerSpeedGraphAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyImpulseGraphAsync), () => VerifyImpulseGraphAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyContactGraphAsync), () => VerifyContactGraphAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifySensorGraphAsync), () => VerifySensorGraphAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyRayGraphAsync), () => VerifyRayGraphAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyAreaGraphAsync), () => VerifyAreaGraphAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyJointGraphAsync), () => VerifyJointGraphAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyBodyMotionAsync), () => VerifyBodyMotionAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyDistanceJointSceneAsync), () => VerifyDistanceJointSceneAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyContactExampleAsync), () => VerifyContactExampleAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyRayExampleAsync), () => VerifyRayExampleAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyAreaExampleAsync), () => VerifyAreaExampleAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyJointExampleAsync), () => VerifyJointExampleAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyMotionExampleAsync), () => VerifyMotionExampleAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyOpacityGraphAsync), () => VerifyOpacityGraphAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyAnimationGraphAsync), () => VerifyAnimationGraphAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyAnimationLibraryAsync), () => VerifyAnimationLibraryAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyAnimationTimelineAsync), () => VerifyAnimationTimelineAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyAnimationTimelineEditAsync), () => VerifyAnimationTimelineEditAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyAnimationHoldsAsync), () => VerifyAnimationHoldsAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyAnimationCompletionAsync), () => VerifyAnimationCompletionAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyAnimationCompletionEventAsync), () => VerifyAnimationCompletionEventAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyAnimationMarkersAsync), () => VerifyAnimationMarkersAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyAnimationMarkerEventAsync), () => VerifyAnimationMarkerEventAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyAnimationLabAsync), () => VerifyAnimationLabAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyDialogueLabAsync), () => VerifyDialogueLabAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyInteractionLabAsync), () => VerifyInteractionLabAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifySessionLabAsync), () => VerifySessionLabAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyDialogueCopyTemplateAsync), () => VerifyDialogueCopyTemplateAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyDialogueAuthoringAsync), () => VerifyDialogueAuthoringAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyExistingDialogueTextAsync), () => VerifyExistingDialogueTextAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyAnimationTransitionBoardAsync), () => VerifyAnimationTransitionBoardAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyAnimationStateReadAsync), () => VerifyAnimationStateReadAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyAnimationInspectionAsync), () => VerifyAnimationInspectionAsync(root));
         if (Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D") == "1")
         {
             var collect = await _projectService.OpenAsync(Path.GetFullPath("out/physics-examples/Box2D/../Collect/Project.forgeproj"));
             var collectScene = await _projectService.LoadSceneAsync(collect, "Main.forgeScene");
             if (collectScene.Entities.Count(e => SceneBox2D.Read(e)?.TriggerAction == 1) != 2)
                 throw new Exception("Collect sample");
-            await VerifyGameExportAsync(root.FullName, collect, collectScene);
+            await TraceSmokeStageAsync(nameof(VerifyGameExportAsync), () => VerifyGameExportAsync(root.FullName, collect, collectScene));
             var demoPath = Path.GetFullPath("out/physics-examples/Box2D");
             var demo = await _projectService.OpenAsync(Path.Combine(demoPath, "Project.forgeproj"));
             var level = await _projectService.LoadSceneAsync(demo, "Main.forgeScene");
@@ -13715,7 +13739,7 @@ public partial class MainWindow
             if (demoPhysics.CaptureSnapshot().Any(e => !double.IsFinite(e.Transform.PositionY) || e.Transform.PositionY > 125))
                 throw new Exception("Physics demo fall through floor");
         }
-        await VerifySample2DAsync(root);
+        await TraceSmokeStageAsync(nameof(VerifySample2DAsync), () => VerifySample2DAsync(root));
     }
 
     /// <summary>Exercise the shipped sample and its complete checked-save, preview and animation workflow.</summary>
@@ -18575,13 +18599,13 @@ public partial class MainWindow
                     ?? throw new Exception("Dialogue package root not supplied");
                 string export = Environment.GetEnvironmentVariable("FORGE_TEST_EDIT_EXPORT_PARENT")
                     ?? throw new Exception("Dialogue export destination not supplied");
-                await VerifyDialogueAuthoringCoreAsync(root, package, export);
+                await TraceSmokeStageAsync(nameof(VerifyDialogueAuthoringCoreAsync), () => VerifyDialogueAuthoringCoreAsync(root, package, export));
                 result = 0;
                 return;
             }
             if (Environment.GetEnvironmentVariable("FORGE_TEST_CSHARP_EXPORT_ONLY") == "1")
             {
-                await VerifyCSharpExportAsync(root);
+                await TraceSmokeStageAsync(nameof(VerifyCSharpExportAsync), () => VerifyCSharpExportAsync(root));
                 result = 0;
                 return;
             }
@@ -18589,41 +18613,41 @@ public partial class MainWindow
             {
                 string? package=Environment.GetEnvironmentVariable("FORGE_TEST_PACKAGED_ROOT");
                 string? export=Environment.GetEnvironmentVariable("FORGE_TEST_EDIT_EXPORT_PARENT");
-                await VerifyEditedAdventureExportAsync(root,package,export);
+                await TraceSmokeStageAsync(nameof(VerifyEditedAdventureExportAsync), () => VerifyEditedAdventureExportAsync(root,package,export));
                 result=0;
                 return;
             }
             CaptureEditorView("home");
-            await VerifyProjectTemplateCatalogAsync();
-            await VerifyCSharpSourceCheckAsync(root);
-            await VerifyCSharpParametersAsync(root);
-            await VerifyUserCSharpBridgeAuthoringAsync(root);
-            await VerifyExportReadinessAsync(root);
-            await VerifySaveRevisionsAsync(root);
-            await VerifyInspectorTransformToolsAsync(root);
-            await VerifyGroupTransformAsync(root);
-            await VerifyGroupPivotAsync(root);
-            await VerifyGroupAppearanceAsync(root);
-            await VerifyGroupRuntimeStateAsync(root);
-            await VerifyGroupPhysicsAsync(root);
-            await VerifyPinnedInspectorAsync(root);
-            await VerifySelectionNavigationAsync(root);
-            await VerifyHierarchyOrganizerAsync(root);
-            await VerifyHierarchyTransformAsync(root);
-            await VerifyHierarchyBranchSelectionAsync(root);
-            await VerifyBranchPrefabAsync(root);
-            await VerifyBranchPrefabRevisionsAsync(root);
-            await VerifyHierarchyCollapseAsync(root);
-            await VerifyHierarchyRelativeSelectionAsync(root);
-            await VerifyHierarchyPathSearchAsync(root);
-            await VerifyPrefabBackupRestoreAsync(root);
-            await VerifyPrefabOverrideResetAsync(root);
-            await VerifyPrefabBatchRefreshAsync(root);
-            await VerifyPrefabSourceReplacementAsync(root);
-            await VerifyLinkedPrefabAsync(root);
-            await VerifyLinkedPrefabRuntimeAsync();
-            await VerifyResourceRenameAsync(root);
-            await VerifyFloatingResourceBrowserAsync(root);
+            await TraceSmokeStageAsync(nameof(VerifyProjectTemplateCatalogAsync), () => VerifyProjectTemplateCatalogAsync());
+            await TraceSmokeStageAsync(nameof(VerifyCSharpSourceCheckAsync), () => VerifyCSharpSourceCheckAsync(root));
+            await TraceSmokeStageAsync(nameof(VerifyCSharpParametersAsync), () => VerifyCSharpParametersAsync(root));
+            await TraceSmokeStageAsync(nameof(VerifyUserCSharpBridgeAuthoringAsync), () => VerifyUserCSharpBridgeAuthoringAsync(root));
+            await TraceSmokeStageAsync(nameof(VerifyExportReadinessAsync), () => VerifyExportReadinessAsync(root));
+            await TraceSmokeStageAsync(nameof(VerifySaveRevisionsAsync), () => VerifySaveRevisionsAsync(root));
+            await TraceSmokeStageAsync(nameof(VerifyInspectorTransformToolsAsync), () => VerifyInspectorTransformToolsAsync(root));
+            await TraceSmokeStageAsync(nameof(VerifyGroupTransformAsync), () => VerifyGroupTransformAsync(root));
+            await TraceSmokeStageAsync(nameof(VerifyGroupPivotAsync), () => VerifyGroupPivotAsync(root));
+            await TraceSmokeStageAsync(nameof(VerifyGroupAppearanceAsync), () => VerifyGroupAppearanceAsync(root));
+            await TraceSmokeStageAsync(nameof(VerifyGroupRuntimeStateAsync), () => VerifyGroupRuntimeStateAsync(root));
+            await TraceSmokeStageAsync(nameof(VerifyGroupPhysicsAsync), () => VerifyGroupPhysicsAsync(root));
+            await TraceSmokeStageAsync(nameof(VerifyPinnedInspectorAsync), () => VerifyPinnedInspectorAsync(root));
+            await TraceSmokeStageAsync(nameof(VerifySelectionNavigationAsync), () => VerifySelectionNavigationAsync(root));
+            await TraceSmokeStageAsync(nameof(VerifyHierarchyOrganizerAsync), () => VerifyHierarchyOrganizerAsync(root));
+            await TraceSmokeStageAsync(nameof(VerifyHierarchyTransformAsync), () => VerifyHierarchyTransformAsync(root));
+            await TraceSmokeStageAsync(nameof(VerifyHierarchyBranchSelectionAsync), () => VerifyHierarchyBranchSelectionAsync(root));
+            await TraceSmokeStageAsync(nameof(VerifyBranchPrefabAsync), () => VerifyBranchPrefabAsync(root));
+            await TraceSmokeStageAsync(nameof(VerifyBranchPrefabRevisionsAsync), () => VerifyBranchPrefabRevisionsAsync(root));
+            await TraceSmokeStageAsync(nameof(VerifyHierarchyCollapseAsync), () => VerifyHierarchyCollapseAsync(root));
+            await TraceSmokeStageAsync(nameof(VerifyHierarchyRelativeSelectionAsync), () => VerifyHierarchyRelativeSelectionAsync(root));
+            await TraceSmokeStageAsync(nameof(VerifyHierarchyPathSearchAsync), () => VerifyHierarchyPathSearchAsync(root));
+            await TraceSmokeStageAsync(nameof(VerifyPrefabBackupRestoreAsync), () => VerifyPrefabBackupRestoreAsync(root));
+            await TraceSmokeStageAsync(nameof(VerifyPrefabOverrideResetAsync), () => VerifyPrefabOverrideResetAsync(root));
+            await TraceSmokeStageAsync(nameof(VerifyPrefabBatchRefreshAsync), () => VerifyPrefabBatchRefreshAsync(root));
+            await TraceSmokeStageAsync(nameof(VerifyPrefabSourceReplacementAsync), () => VerifyPrefabSourceReplacementAsync(root));
+            await TraceSmokeStageAsync(nameof(VerifyLinkedPrefabAsync), () => VerifyLinkedPrefabAsync(root));
+            await TraceSmokeStageAsync(nameof(VerifyLinkedPrefabRuntimeAsync), () => VerifyLinkedPrefabRuntimeAsync());
+            await TraceSmokeStageAsync(nameof(VerifyResourceRenameAsync), () => VerifyResourceRenameAsync(root));
+            await TraceSmokeStageAsync(nameof(VerifyFloatingResourceBrowserAsync), () => VerifyFloatingResourceBrowserAsync(root));
             var project = await _projectService.CreateAsync(root.FullName, "Тест предпросмотра");
             await ShowProjectAsync(project);
             var initial = _currentScene!.Entities.Length;
@@ -18690,7 +18714,7 @@ public partial class MainWindow
             OnFocusSceneClick(this, new RoutedEventArgs());
             if (CapturePanels() != savedPanels || !InspectorScrollViewer.IsVisible || !OutputPanelBorder.IsVisible)
                 throw new Exception("Scene focus did not restore panes");
-            await VerifyWorkspaceDockingAsync();
+            await TraceSmokeStageAsync(nameof(VerifyWorkspaceDockingAsync), () => VerifyWorkspaceDockingAsync());
             var panelSceneBefore = _currentScene;
             var alternatePanels = savedPanels with { Hierarchy = false, Output = false, Step = 32, Snap = true, Visible = false, SwapSides = true, OutputAcrossWidth = true };
             // The real profile dialog captures the current layout, then recalls it from another layout.
@@ -18797,7 +18821,7 @@ public partial class MainWindow
                 !_currentScene.Entities.Last().Name.EndsWith(" (копия)", StringComparison.Ordinal))
                 throw new Exception("Duplicate");
             var copyId = _selectedEntityId;
-            await VerifyGroupSelectionAsync(original!.Value, copyId!.Value);
+            await TraceSmokeStageAsync(nameof(VerifyGroupSelectionAsync), () => VerifyGroupSelectionAsync(original!.Value, copyId!.Value));
             var beforeSearch = _currentScene;
             SceneHierarchySearch.Text = "КОПИЯ";
             await Task.Delay(100);
@@ -18849,7 +18873,7 @@ public partial class MainWindow
             resetMenu.Close();
             await Task.Delay(60);
             if (lightCard.IsVisible) throw new Exception("Inspector reset failed");
-            await VerifyInspectorFavoritesAsync();
+            await TraceSmokeStageAsync(nameof(VerifyInspectorFavoritesAsync), () => VerifyInspectorFavoritesAsync());
             var transformCard = InspectorScrollViewer.GetLogicalDescendants().OfType<Border>()
                 .Single(border => border.Child is Expander { Tag: "HeadingTransform" });
             var objectCard = InspectorScrollViewer.GetLogicalDescendants().OfType<Border>()
@@ -18933,10 +18957,10 @@ public partial class MainWindow
             RefreshSpriteAssets(asset);
             if (!AssignSpriteButton.IsEnabled || SpriteAssetsList.Items.Count != 1)
                 throw new Exception("Sprite resource listing");
-            await VerifyResourceBrowserAsync(project, asset);
-            await VerifyDockedResourceBrowserAsync(asset);
-            await VerifySpriteBrowserAsync(asset, target);
-            await VerifySpritePresentationRuntimeAsync(Path.GetDirectoryName(project.ProjectFilePath)!);
+            await TraceSmokeStageAsync(nameof(VerifyResourceBrowserAsync), () => VerifyResourceBrowserAsync(project, asset));
+            await TraceSmokeStageAsync(nameof(VerifyDockedResourceBrowserAsync), () => VerifyDockedResourceBrowserAsync(asset));
+            await TraceSmokeStageAsync(nameof(VerifySpriteBrowserAsync), () => VerifySpriteBrowserAsync(asset, target));
+            await TraceSmokeStageAsync(nameof(VerifySpritePresentationRuntimeAsync), () => VerifySpritePresentationRuntimeAsync(Path.GetDirectoryName(project.ProjectFilePath)!));
             OnAssignSpriteClick(this, new RoutedEventArgs());
             if (ForgeSceneSprite2D.ReadAssetPath(_currentScene.Entities[^1]) != asset || !RemoveSpriteButton.IsEnabled)
                 throw new Exception("Existing sprite assignment");
@@ -19392,10 +19416,10 @@ public partial class MainWindow
                 if (Directory.Exists(meshPath) || _runtimeService is not null || _currentProject is not null)
                     throw new Exception("GPU 3D sample cleanup failed");
                 Console.WriteLine("GPU 3D diagnostic: actual window, animated indexed mesh, 2D fallback and temporary cleanup PASS");
-                await VerifyGpuTileRegionsAsync(Path.Combine(root.FullName,"GpuTileRegions"));
-                await VerifyGpuStaticRegionsAsync(Path.Combine(root.FullName,"GpuStaticRegions"));
+                await TraceSmokeStageAsync(nameof(VerifyGpuTileRegionsAsync), () => VerifyGpuTileRegionsAsync(Path.Combine(root.FullName,"GpuTileRegions")));
+                await TraceSmokeStageAsync(nameof(VerifyGpuStaticRegionsAsync), () => VerifyGpuStaticRegionsAsync(Path.Combine(root.FullName,"GpuStaticRegions")));
             }
-            await VerifyExampleAsync(root);
+            await TraceSmokeStageAsync(nameof(VerifyExampleAsync), () => VerifyExampleAsync(root));
             result = 0;
         }
         catch (Exception error) { Console.Error.WriteLine(error); }
