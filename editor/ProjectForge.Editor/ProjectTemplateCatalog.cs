@@ -70,6 +70,24 @@ internal static class ProjectTemplateCatalog
             ["TemplateExpeditionPassOption"] = (ProjectTemplateCategory.Gameplay, "TemplateCatalogExpeditionPass")
         };
 
+    // Curated by actual starter scope, independent of option order or translated text.
+    private static readonly (string Id, string GuideKey)[] FirstProject =
+    [
+        ("TemplateQuestLabOption", "TemplateFirstQuest"),
+        ("TemplateDemoOption", "TemplateFirstDemo"),
+        ("TemplateDialogueLabOption", "TemplateFirstDialogue"),
+        ("TemplateTimedRelayOption", "TemplateFirstRelay"),
+        ("TemplateEmptyOption", "TemplateFirstEmpty")
+    ];
+
+    /// <summary>Only available, curated starters; never recommend an unavailable or experimental template.</summary>
+    internal static ProjectTemplateEntry[] Recommended(IEnumerable<ProjectTemplateEntry> items) =>
+        FirstProject.SelectMany(starter => items.Where(item => item.Id == starter.Id && item.Available)).ToArray();
+
+    /// <summary>Concrete next steps for known first-project choices, independent of translated titles.</summary>
+    internal static string? FirstProjectGuide(string id) =>
+        FirstProject.FirstOrDefault(starter => starter.Id == id).GuideKey;
+
     /// <summary>Unknown newly added options remain accessible with a neutral description rather than disappearing.</summary>
     internal static ProjectTemplateEntry Describe(string id, string title, bool available)
     {

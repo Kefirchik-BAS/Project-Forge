@@ -205,8 +205,118 @@ public partial class MainWindow
     }
 
     /// <summary>Exercise the actual welcome catalog and launcher outcome, including unavailable and cancelled drafts.</summary>
+    /// <summary>Exercise the curated route through the actual launcher without creating or changing any project.</summary>
+    private async Task VerifyFirstProjectRecommendationsAsync()
+    {
+        static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static T Find<T>(Window window, string name) where T : Control =>
+            window.GetVisualDescendants().OfType<T>().Single(control => control.Name == name);
+        static async Task Until(Func<bool> done, string error)
+        {
+            for (int i = 0; i < 250; ++i) { if (done()) return; await Task.Delay(20); }
+            throw new Exception(error);
+        }
+
+        var originalSelection = ProjectTemplateChoice.SelectedItem;
+        string? originalName = ProjectNameInput.Text;
+        bool questEnabled = TemplateQuestLabOption.IsEnabled, demoEnabled = TemplateDemoOption.IsEnabled,
+            dialogueEnabled = TemplateDialogueLabOption.IsEnabled, relayEnabled = TemplateTimedRelayOption.IsEnabled;
+        ProjectTemplateBrowserWindow? modal = null;
+        try
+        {
+            // Fixed local availability fixture; missing starters must not appear as recommendations.
+            TemplateQuestLabOption.IsEnabled = true;
+            TemplateDemoOption.IsEnabled = false;
+            TemplateDialogueLabOption.IsEnabled = true;
+            TemplateTimedRelayOption.IsEnabled = true;
+            EditorLocalization.Apply("ru");
+            ProjectTemplateChoice.SelectedItem = TemplateEmptyOption;
+            ProjectNameInput.Text = "Моя первая игра";
+            RefreshTemplateSummary();
+            if (ProjectTemplateSummary.Text?.Contains(EditorLocalization.Get("TemplateFirstLauncherHint")) != true)
+                throw new Exception("Launcher did not guide a new author to the catalog.");
+
+            async Task Open()
+            {
+                Click(BrowseProjectTemplates);
+                await Until(() => OwnedWindows.OfType<ProjectTemplateBrowserWindow>().Any(w => w.IsVisible), "First-project catalog did not open.");
+                modal = OwnedWindows.OfType<ProjectTemplateBrowserWindow>().Single(w => w.IsVisible);
+            }
+
+            await Open();
+            var list = Find<ListBox>(modal!, "TemplateCatalogList");
+            var category = Find<ComboBox>(modal!, "TemplateCatalogCategory");
+            var search = Find<TextBox>(modal!, "TemplateCatalogSearch");
+            var choose = Find<Button>(modal!, "TemplateCatalogChoose");
+            var steps = Find<TextBlock>(modal!, "TemplateCatalogFirstSteps");
+            string[] Expected = ["TemplateQuestLabOption", "TemplateDialogueLabOption", "TemplateTimedRelayOption", "TemplateEmptyOption"];
+            await Until(() => list.Items.OfType<ProjectTemplateEntry>().Select(row => row.Id).SequenceEqual(Expected),
+                "Default catalog did not show only the available curated 2D starters in order.");
+            if (category.SelectedItem?.ToString() != EditorLocalization.Get("TemplateCatalogRecommended") ||
+                list.SelectedItem is not ProjectTemplateEntry { Id: "TemplateEmptyOption" })
+                throw new Exception("Curated view did not preserve the current template.");
+            list.SelectedItem = list.Items.OfType<ProjectTemplateEntry>().First();
+            await Until(() => steps.IsVisible && steps.Text?.Contains("F5") == true && steps.Text.Contains("без C#"),
+                "Recommended quest omitted the first-project guidance.");
+            modal!.Width = modal.MinWidth; modal.Height = modal.MinHeight;
+            await Until(() => steps.Bounds.Height > 0 && choose.Bounds.Height > 0, "Compact starter catalog did not lay out.");
+            await Task.Delay(100);
+            CaptureTestWindow(modal, "project-template-recommended");
+            search.Text = "camera";
+            await Until(() => category.SelectedItem?.ToString() == EditorLocalization.Get("TemplateCatalogAll") &&
+                list.Items.OfType<ProjectTemplateEntry>().Any(row => row.Id == "TemplateCameraOption"),
+                "Searching from recommendations did not expose other categories.");
+            category.SelectedItem = category.Items.Cast<object>().Single(item =>
+                item.ToString() == EditorLocalization.Get("TemplateCatalogRecommended"));
+            await Until(() => list.Items.Count == 0 && !choose.IsEnabled, "Explicit recommendations filter leaked other categories.");
+            category.SelectedItem = category.Items.Cast<object>().Single(item =>
+                item.ToString() == EditorLocalization.Get("TemplateCatalogAll"));
+            search.Text = "";
+            await Until(() => list.Items.Count == ProjectTemplateChoice.Items.Count &&
+                list.Items.OfType<ProjectTemplateEntry>().Any(row => row.Id == "TemplateDemoOption" && !row.Available) &&
+                list.Items.OfType<ProjectTemplateEntry>().Any(row => row.Category == ProjectTemplateCategory.Experimental3D),
+                "All categories did not retain unavailable/experimental options.");
+            Click(Find<Button>(modal, "TemplateCatalogCancel"));
+            await Until(() => !modal.IsVisible && IsEnabled, "Cancel did not return to the launcher.");
+            if (ProjectTemplateChoice.SelectedItem != TemplateEmptyOption || ProjectNameInput.Text != "Моя первая игра" || _currentProject is not null)
+                throw new Exception("Recommendation/cancel changed the launcher or created a project.");
+
+            await Open();
+            list = Find<ListBox>(modal!, "TemplateCatalogList");
+            list.SelectedItem = list.Items.OfType<ProjectTemplateEntry>().First();
+            Click(Find<Button>(modal!, "TemplateCatalogChoose"));
+            await Until(() => ProjectTemplateChoice.SelectedItem == TemplateQuestLabOption && IsEnabled,
+                "Recommendation did not select the exact existing template option.");
+            if (_currentProject is not null || ProjectNameInput.Text != "Моя первая игра")
+                throw new Exception("Selecting a recommendation created a project or changed its name.");
+
+            EditorLocalization.Apply("en");
+            await Open();
+            list = Find<ListBox>(modal!, "TemplateCatalogList");
+            steps = Find<TextBlock>(modal!, "TemplateCatalogFirstSteps");
+            if (list.SelectedItem is not ProjectTemplateEntry { Id: "TemplateQuestLabOption" } ||
+                !steps.IsVisible || steps.Text?.Contains("without C#") != true)
+                throw new Exception("English recommendations did not preserve exact selection and guidance.");
+            Click(Find<Button>(modal!, "TemplateCatalogCancel"));
+            await Until(() => !modal!.IsVisible && IsEnabled, "English catalog cancel did not return.");
+        }
+        finally
+        {
+            if (modal is { IsVisible: true }) modal.Close();
+            TemplateQuestLabOption.IsEnabled = questEnabled;
+            TemplateDemoOption.IsEnabled = demoEnabled;
+            TemplateDialogueLabOption.IsEnabled = dialogueEnabled;
+            TemplateTimedRelayOption.IsEnabled = relayEnabled;
+            ProjectTemplateChoice.SelectedItem = originalSelection;
+            ProjectNameInput.Text = originalName;
+            EditorLocalization.Apply("ru");
+            RefreshTemplateSummary();
+        }
+    }
+
     private async Task VerifyProjectTemplateCatalogAsync()
     {
+        await VerifyFirstProjectRecommendationsAsync();
         static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         static T Find<T>(Window window, string name) where T : Control =>
             window.GetVisualDescendants().OfType<T>().Single(control => control.Name == name);

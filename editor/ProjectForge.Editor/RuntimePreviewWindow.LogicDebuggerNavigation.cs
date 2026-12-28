@@ -90,6 +90,6 @@ internal sealed partial class RuntimePreviewWindow
 
     /// <summary>All debugger controls and their popups must consume navigation keys without directing game movement.</summary>
     private bool IsLogicDebuggerInput(KeyEventArgs e) => _logicDebugPanel.IsVisible &&
-        (_logicHistoryPicker.IsDropDownOpen || _logicBreakpointPicker.IsDropDownOpen || _logicNodeValuePicker.IsDropDownOpen ||
+        (_logicHistoryPicker.IsDropDownOpen || _logicBreakpointPicker.IsDropDownOpen || _logicNodeValuePicker.IsDropDownOpen || _logicSourcePicker.IsDropDownOpen ||
             e.Source is Visual source && (source == _logicDebugPanel || _logicDebugPanel.IsVisualAncestorOf(source)));
 }

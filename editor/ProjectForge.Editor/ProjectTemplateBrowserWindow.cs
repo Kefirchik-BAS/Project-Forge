@@ -14,13 +14,14 @@ internal sealed class ProjectTemplateBrowserWindow : Window
     private readonly CheckBox _availableOnly = new() { Name = "TemplateCatalogAvailableOnly" };
     private readonly TextBox _search = new() { Name = "TemplateCatalogSearch", MaxLength = 128 };
     private readonly ListBox _list = new() { Name = "TemplateCatalogList" };
+    private readonly TextBlock _firstSteps = new() { Name = "TemplateCatalogFirstSteps", TextWrapping = TextWrapping.Wrap, Foreground = Brushes.LightSkyBlue };
     private readonly TextBlock _count = new() { Name = "TemplateCatalogCount", TextWrapping = TextWrapping.Wrap, Opacity = .8 };
     private readonly TextBlock _title = new() { Name = "TemplateCatalogSelectedTitle", FontSize = 21, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _group = new() { Name = "TemplateCatalogSelectedGroup", TextWrapping = TextWrapping.Wrap, Opacity = .8 };
     private readonly TextBlock _description = new() { Name = "TemplateCatalogDescription", TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _availability = new() { Name = "TemplateCatalogAvailability", TextWrapping = TextWrapping.Wrap };
     private readonly Button _choose = new() { Name = "TemplateCatalogChoose", IsEnabled = false, IsDefault = true, MinWidth = 128 };
-    private sealed record CategoryChoice(ProjectTemplateCategory? Value, string Label) { public override string ToString() => Label; }
+    private sealed record CategoryChoice(ProjectTemplateCategory? Value, string Label, bool Recommended = false) { public override string ToString() => Label; }
     private static string T(string key) => EditorLocalization.Get(key);
 
     /// <summary>Keep the original selection until explicit confirmation; search and filtering stay draft-only.</summary>
@@ -29,10 +30,10 @@ internal sealed class ProjectTemplateBrowserWindow : Window
         _entries = entries;
         Title = T("TemplateCatalogTitle"); Width = 840; Height = 560; MinWidth = 640; MinHeight = 440;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        _category.ItemsSource = new[] { new CategoryChoice(null, T("TemplateCatalogAll")) }.Concat(
+        _category.ItemsSource = new[] { new CategoryChoice(null, T("TemplateCatalogRecommended"), true), new CategoryChoice(null, T("TemplateCatalogAll")) }.Concat(
             entries.Select(e => e.Category).Distinct().Order().Select(category =>
                 new CategoryChoice(category, T(ProjectTemplateCatalog.CategoryKey(category))))).ToArray();
-        _category.SelectedIndex = 0;
+        _category.SelectedIndex = selectedId is null || ProjectTemplateCatalog.Recommended(entries).Any(entry => entry.Id == selectedId) ? 0 : 1;
         _availableOnly.Content = T("TemplateCatalogAvailableOnly");
         _search.PlaceholderText = T("TemplateCatalogSearch");
         _choose.Content = T("TemplateCatalogChoose");
@@ -64,7 +65,7 @@ internal sealed class ProjectTemplateBrowserWindow : Window
             Background = new SolidColorBrush(Color.Parse("#2A3144")), CornerRadius = new CornerRadius(8),
             Padding = new Thickness(16), Child = new ScrollViewer
             {
-                Content = new StackPanel { Spacing = 14, Children = { _title, _group, _description, _availability } }
+                Content = new StackPanel { Spacing = 14, Children = { _title, _group, _description, _firstSteps, _availability } }
             }
         };
         var body = new Grid { ColumnDefinitions = new("1.1*,*"), ColumnSpacing = 12 };
@@ -76,7 +77,14 @@ internal sealed class ProjectTemplateBrowserWindow : Window
         Content = root;
         _category.SelectionChanged += (_, _) => Refresh();
         _availableOnly.IsCheckedChanged += (_, _) => Refresh();
-        _search.TextChanged += (_, _) => Refresh();
+        _search.TextChanged += (_, _) =>
+        {
+            // Search starts across the complete catalog from the curated home view.
+            // A category the author explicitly selected remains scoped.
+            if ((_category.SelectedItem as CategoryChoice)?.Recommended == true && !string.IsNullOrWhiteSpace(_search.Text))
+                _category.SelectedIndex = 1;
+            Refresh();
+        };
         _list.SelectionChanged += (_, _) => ShowSelection();
         _list.DoubleTapped += (_, _) => Confirm();
         _choose.Click += (_, _) => Confirm();
@@ -89,12 +97,20 @@ internal sealed class ProjectTemplateBrowserWindow : Window
     private void Refresh(string? preferredId = null)
     {
         string? selected = preferredId ?? (_list.SelectedItem as ProjectTemplateEntry)?.Id;
-        var rows = ProjectTemplateCatalog.Filter(_entries, (_category.SelectedItem as CategoryChoice)?.Value,
-            _availableOnly.IsChecked == true, _search.Text);
+        var rows = CurrentRows();
         _list.ItemsSource = rows;
         _list.SelectedItem = rows.FirstOrDefault(e => e.Id == selected) ?? rows.FirstOrDefault(e => e.Available) ?? rows.FirstOrDefault();
         _count.Text = EditorLocalization.Format("TemplateCatalogCount", rows.Length, _entries.Length);
         ShowSelection();
+    }
+
+    /// <summary>Evaluate the raw live controls, including before a delayed text-change notification.</summary>
+    private ProjectTemplateEntry[] CurrentRows()
+    {
+        var category = _category.SelectedItem as CategoryChoice;
+        return category?.Recommended == true
+            ? ProjectTemplateCatalog.Recommended(_entries).Where(row => row.Matches(_search.Text)).ToArray()
+            : ProjectTemplateCatalog.Filter(_entries, category?.Value, _availableOnly.IsChecked == true, _search.Text);
     }
 
     /// <summary>Explain missing optional assets without offering a broken selection.</summary>
@@ -104,6 +120,9 @@ internal sealed class ProjectTemplateBrowserWindow : Window
         _title.Text = selected?.Title ?? T("TemplateCatalogNoResults");
         _group.Text = selected is null ? "" : T(ProjectTemplateCatalog.CategoryKey(selected.Category));
         _description.Text = selected?.Description ?? T("TemplateCatalogNoResultsHelp");
+        var guide = selected is null ? null : ProjectTemplateCatalog.FirstProjectGuide(selected.Id);
+        _firstSteps.IsVisible = selected?.Available == true && guide is not null;
+        _firstSteps.Text = guide is null ? "" : T(guide);
         _availability.Text = selected?.Availability ?? "";
         _availability.Foreground = selected?.Available == true ? Brushes.LightGreen : Brushes.Gold;
         _choose.IsEnabled = selected?.Available == true;
@@ -112,7 +131,7 @@ internal sealed class ProjectTemplateBrowserWindow : Window
     /// <summary>Return only the exact available option ID to the launcher, even on keyboard or double-click.</summary>
     private void Confirm()
     {
-        if (_list.SelectedItem is ProjectTemplateEntry { Available: true } selected)
+        if (_list.SelectedItem is ProjectTemplateEntry { Available: true } selected && CurrentRows().Any(row => row.Id == selected.Id))
             Close(selected.Id);
     }
 }

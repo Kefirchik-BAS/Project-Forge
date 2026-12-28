@@ -17,7 +17,8 @@ public partial class MainWindow
         var description = selected is { Name: not null } ?
             ProjectTemplateCatalog.Describe(selected.Name, selected.Content?.ToString() ?? selected.Name, selected.IsEnabled) : null;
         ProjectTemplateSummary.Text = description is null ? "" : description.Description +
-            (description.Available ? "" : "\n" + description.Availability);
+            (description.Available ? "" : "\n" + description.Availability) +
+            (description.Id == "TemplateEmptyOption" ? "\n" + EditorLocalization.Get("TemplateFirstLauncherHint") : "");
     }
 
     /// <summary>Choose a template without creating a project or changing the entered project name.</summary>

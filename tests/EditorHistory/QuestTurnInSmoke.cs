@@ -11,6 +11,175 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Re-edit existing staged lines by exact identity and resume a pre-edit standalone checkpoint in the re-exported game.</summary>
+    private async Task VerifyExistingStagedConversationTextAsync(DirectoryInfo root)
+    {
+        const string key="Expedition.Briefing";
+        const string changedNear="Проводник ждёт вас.",changedOutside="Подойдите ближе к проводнику.",changedSecond="Проводник: два образца находятся в лаборатории.",changedRevisit="Проводник: пропуск уже выдан.";
+        string L(string resource)=>EditorLocalization.Get(resource);
+        var project=await _projectService.CreateFromTemplateAsync(root.FullName,"Edit expedition briefing",Path.GetFullPath("samples/2D-Demo"),expeditionPass:true);
+        var scene=await _projectService.LoadMainSceneAsync(project);var catalog=await _projectService.LoadSceneCatalogAsync(project);
+        var lab=catalog.Single(s=>s.SceneId!=scene.SceneId);
+        var guide=scene.Entities.Single(e=>e.Name==L("ExpeditionGuide"));var checkpoint=scene.Entities.Single(e=>e.Name==L("ExpeditionCheckpoint"));
+        var button=SceneHud.Read(scene).Buttons.Single();
+        var source=await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Staged text initial graph missing");
+        SceneGraphDraft Draft(ForgeSceneManifest level,GraphDocument doc)=>new(doc,ProjectService.GraphTriggers(level),ProjectService.GraphSceneTargets(level,catalog),
+            ProjectService.GraphEntities(level),ProjectService.GraphButtons(level),ProjectService.GraphHudElements(level),hudTexts:ProjectService.GraphHudTexts(level));
+        var fixture=Draft(scene,source.Document);var shape=fixture.StagedConversationTexts(scene).Single();
+        var initial=shape.Initial;var edited=initial with{Near=changedNear,Outside=changedOutside,Lines=[initial.Lines[0],changedSecond,initial.Lines[2]],Revisit=changedRevisit};
+        if(shape.Trigger!=guide.Id||shape.ProgressKey!=key||shape.Key!="E"||shape.Button!=button.Id||
+            fixture.ApplyStagedConversationText(scene,shape,initial)||fixture.CanUndo||shape.Changes(edited).Length!=4)
+            throw new Exception("Staged text initial identity or no-op incorrect");
+        var stale=Draft(scene,source.Document);var staleShape=stale.StagedConversationTexts(scene).Single();
+        stale.SetProperties(staleShape.Near,"Новая правка",null,0);var retained=stale.Document;
+        try{stale.ApplyStagedConversationText(scene,staleShape,edited);throw new Exception("Staged text stale capture accepted");}catch(InvalidOperationException){}
+        if(!ReferenceEquals(retained,stale.Document))throw new Exception("Staged text stale apply mutated draft");
+        var competing=Draft(scene,source.Document);var writer=competing.AddNode(GraphNodeTypes.CommandSessionInt,400,3200);
+        competing.SetProperties(writer,key,null,1,sessionOperation:"set");
+        if(competing.StagedConversationTexts(scene).Length!=0)throw new Exception("Staged text competing writer accepted");
+        var external=Draft(scene,source.Document);var eventNode=external.AddNode(GraphNodeTypes.KeyDown,400,3200);external.SetProperties(eventNode,"F",null,0);
+        external.Connect(eventNode,"out",shape.Lines[1]);
+        if(external.StagedConversationTexts(scene).Length!=0)throw new Exception("Staged text unrelated event jumps into sequence");
+        var altered=Draft(scene,source.Document);var condition=altered.Document.Nodes.First(n=>shape.Nodes.Contains(n.Id)&&n.NodeTypeId==GraphNodeTypes.BranchSessionInt);
+        altered.SetProperties(condition.Id,key,null,8,sessionOperation:"ge");
+        if(altered.StagedConversationTexts(scene).Length!=0)throw new Exception("Staged text altered stage condition accepted");
+        // Multiple independent conversations keep separate exact entity and node IDs.
+        var otherGuide=guide with{Id=Guid.NewGuid(),Name="Другой проводник"};var extended=scene with{Entities=[..scene.Entities,otherGuide]};
+        var two=Draft(extended,source.Document);
+        two.AttachStagedConversation(extended,otherGuide,new("Dialogue.Other",["Первый","Второй"],"Готово","F",null));
+        var both=two.StagedConversationTexts(extended);
+        if(both.Length!=2||both.Single(s=>s.Trigger==guide.Id).Nodes.Overlaps(both.Single(s=>s.Trigger==otherGuide.Id).Nodes))
+            throw new Exception("Staged text independent conversations crossed identities");
+        var otherBefore=both.Single(s=>s.Trigger==otherGuide.Id).Initial;
+        if(!two.ApplyStagedConversationText(extended,both.Single(s=>s.Trigger==guide.Id),edited)||
+            !two.StagedConversationTexts(extended).Single(s=>s.Trigger==otherGuide.Id).Initial.Lines.SequenceEqual(otherBefore.Lines))
+            throw new Exception("Staged text editing another guide changed unrelated conversation");
+
+        // Create a real autosave from the previous authored graph before changing any text.
+        string runtime=Path.Combine(root.FullName,"StagesEditRuntime"),oldParent=Path.Combine(root.FullName,"StagesEditOld"),newParent=Path.Combine(root.FullName,"StagesEditNew"),saves=Path.Combine(root.FullName,"StagesEditSaves");
+        Directory.CreateDirectory(Path.Combine(runtime,"Engine"));Directory.CreateDirectory(Path.Combine(runtime,"Editor"));Directory.CreateDirectory(oldParent);Directory.CreateDirectory(newParent);
+        File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");WriteRuntimeFixtureManifest(runtime);
+        string Data(string exe)=>Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj");
+        string oldData=Data(await ProjectService.ExportGameAsync(runtime,oldParent,project,scene));
+        var oldExport=await _projectService.OpenAsync(oldData);var auto=CheckpointSaveStore.Autosave(saves,oldExport.ProjectId);
+        var game=RuntimePreviewWindow.OpenGame(oldData,saves);
+        bool Displays(string t)=>game.GetVisualDescendants().OfType<TextBlock>().Any(label=>label.IsEffectivelyVisible&&label.Text==t);
+        bool State(int read,int count)=>Displays(L("ExpeditionDialogueCount")+read)&&Displays(L("ExpeditionSamplesCount")+count);
+        async Task Until(Func<bool> ok,string error){for(int i=0;i<220&&!ok();i++)await Task.Delay(40);if(!ok())throw new Exception(error);}
+        void Move(PhysicalKey key,bool down)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=down?KeyDownEvent:KeyUpEvent,PhysicalKey=key});
+        void ClickTalk()=>game.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid id&&id==button.Id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        void SmallWindow(){game.Width=640;game.Height=420;game.Show();}
+        async Task Approach(PhysicalKey direction,string prompt)
+        {Move(direction,true);await Until(()=>Displays(prompt),"Staged text guide unreachable");Move(direction,false);}
+        try
+        {
+            SmallWindow();await Until(()=>State(0,0),"Staged text old standalone initial HUD");
+            await Approach(PhysicalKey.D,initial.Near);ClickTalk();await Until(()=>State(1,0)&&Displays(initial.Lines[0]),"Staged text old first line");
+            Move(PhysicalKey.D,true);await Until(()=>auto.Exists()&&auto.Load().ZoneId==checkpoint.Id,"Staged text previous autosave missing");Move(PhysicalKey.D,false);
+        }finally{game.Close();}
+        var oldSave=auto.Load();if(oldSave.Session.Single(v=>v.Key==key).Value!=1)throw new Exception("Staged text old save progress");
+        byte[] sceneBytes=File.ReadAllBytes(scene.SceneFilePath),graphBefore=source.Bytes.ToArray();
+        await ShowProjectAsync(project);
+        var opening=ShowSceneGraphAsync();GraphEditorWindow? graph=null;
+        static T Find<T>(Window window,string name)where T:Control=>window.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+        static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Button Action(Window window,string resource)=>window.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L(resource));
+        async Task<SceneGraphSource> SavedSource()=>await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Staged text graph source disappeared");
+        try
+        {
+            await Until(()=>(graph=OwnedWindows.OfType<GraphEditorWindow>().SingleOrDefault(w=>w.IsVisible)) is not null,"Staged text graph editor missing");
+            var window=graph??throw new Exception("Staged text graph null");
+            var launch=Find<Button>(window,"GraphStagedConversationTextButton");if(!launch.IsEffectivelyVisible)throw new Exception("Staged text toolbar button missing");
+            Click(Action(window,"GraphMoreTools"));
+            async Task<StagedConversationTextWindow> Open()
+            {
+                Click(launch);await Until(()=>window.OwnedWindows.OfType<StagedConversationTextWindow>().Any(w=>w.IsVisible),"Staged text modal missing");
+                return window.OwnedWindows.OfType<StagedConversationTextWindow>().Single(w=>w.IsVisible);
+            }
+            void Set(StagedConversationTextWindow dialog)
+            {
+                Find<TextBox>(dialog,"StagesEditNear").Text=edited.Near;Find<TextBox>(dialog,"StagesEditOutside").Text=edited.Outside;
+                for(int i=0;i<edited.Lines.Length;i++)Find<TextBox>(dialog,"StagesEditLine"+(i+1)).Text=edited.Lines[i];
+                Find<TextBox>(dialog,"StagesEditRevisit").Text=edited.Revisit;
+            }
+            var modal=await Open();
+            try
+            {
+                var apply=Find<Button>(modal,"StagesEditApply");
+                if(apply.IsEnabled||!Find<TextBlock>(modal,"StagesEditIdentity").Text!.Contains(guide.Id.ToString("D"))||
+                    !Find<TextBlock>(modal,"StagesEditIdentity").Text!.Contains(key)||!Find<TextBlock>(modal,"StagesEditIdentity").Text!.Contains(button.Id.ToString("D")))
+                    throw new Exception("Staged text identity/no-op incorrect");
+                Set(modal);await Until(()=>apply.IsEnabled,"Staged text valid draft rejected");
+                Find<TextBox>(modal,"StagesEditLine2").Text=" ";await Until(()=>!apply.IsEnabled,"Staged text accepted blank");
+                Click(Find<Button>(modal,"StagesEditReset"));await Until(()=>!apply.IsEnabled&&Find<TextBox>(modal,"StagesEditLine2").Text==initial.Lines[1],"Staged text reset failed");
+                Set(modal);await Until(()=>apply.IsEnabled,"Staged text valid draft not restored");
+                Click(Find<Button>(modal,"StagesEditCancel"));await Until(()=>!modal.IsVisible,"Staged text cancel not closed");
+            }
+            finally{if(modal.IsVisible)modal.Close();}
+            var afterCancel=await SavedSource();
+            if(Action(window,"GraphUndo").IsEnabled||!graphBefore.SequenceEqual(afterCancel.Bytes))throw new Exception("Staged text cancel changed graph/disk");
+            modal=await Open();
+            try
+            {
+                Set(modal);var apply=Find<Button>(modal,"StagesEditApply");
+                await Until(()=>apply.IsEnabled&&Find<TextBlock>(modal,"StagesEditPreview").Text!.Contains(changedSecond)&&
+                    Find<TextBlock>(modal,"StagesEditChanges").Text!.Contains(initial.Lines[1])&&Find<TextBlock>(modal,"StagesEditChanges").Text!.Contains(changedSecond),"Staged text preview old/new missing");
+                CaptureTestWindow(modal,"staged-conversation-text-edit");
+                Click(apply);await Until(()=>!modal.IsVisible,"Staged text apply not closed");
+            }
+            finally{if(modal.IsVisible)modal.Close();}
+            await Until(()=>Action(window,"GraphUndo").IsEnabled,"Staged text missing Undo");
+            var afterApply=await SavedSource();
+            if(!graphBefore.SequenceEqual(afterApply.Bytes))throw new Exception("Staged text apply wrote before Save");
+            Click(Action(window,"GraphUndo"));await Until(()=>!Action(window,"GraphUndo").IsEnabled&&Action(window,"GraphRedo").IsEnabled,"Staged text not one Undo");
+            modal=await Open();
+            try{if(Find<TextBox>(modal,"StagesEditLine2").Text!=initial.Lines[1])throw new Exception("Staged text Undo incorrect");Click(Find<Button>(modal,"StagesEditCancel"));await Until(()=>!modal.IsVisible,"Staged text undo modal not closed");}
+            finally{if(modal.IsVisible)modal.Close();}
+            Click(Action(window,"GraphRedo"));await Until(()=>Action(window,"GraphUndo").IsEnabled&&!Action(window,"GraphRedo").IsEnabled,"Staged text redo missing");
+            Click(Action(window,"SaveNow"));await Until(()=>!window.IsVisible,"Staged text Save not closed");await opening;
+        }
+        finally{if(graph?.IsVisible==true)graph.Close(false);await opening;}
+        var saved=await SavedSource();var after=Draft(scene,saved.Document).StagedConversationTexts(scene).Single().Initial;
+        if(after.Near!=edited.Near||after.Outside!=edited.Outside||after.Revisit!=edited.Revisit||!after.Lines.SequenceEqual(edited.Lines)||
+            !sceneBytes.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)))throw new Exception("Staged text saved values/scene incorrect");
+        var patch=shape.Changes(edited).ToDictionary(change=>change.NodeId);
+        var reversed=saved.Document with{Nodes=saved.Document.Nodes.Select(n=>patch.TryGetValue(n.Id,out var change)?n with
+            {Properties=new Dictionary<string,System.Text.Json.JsonElement>(n.Properties){["text"]=System.Text.Json.JsonSerializer.SerializeToElement(change.Before)}}:n).ToArray()};
+        if(!graphBefore.SequenceEqual(GraphJson.Serialize(reversed)))throw new Exception("Staged text edit changed non-text graph data");
+
+        try
+        {
+            OnRunClick(this,new RoutedEventArgs());OnPauseRuntimeClick(this,new RoutedEventArgs());
+            var world=_runtimeService??throw new Exception("Staged text F5 missing");await Task.Delay(100);world.SetPreviewFocus(true);
+            void Step(int ticks){for(int i=0;i<ticks;i++)OnStepRuntimeClick(this,new RoutedEventArgs());}
+            void Press(){world.SetGraphKey("E",true);Step(1);world.SetGraphKey("E",false);Step(1);}
+            Press();if(world.LogicStatus!=changedOutside||world.SessionState.Read(key)!=0)throw new Exception("Staged text F5 outside");
+            world.SetMovementKey(3,true);for(int i=0;i<120&&world.LogicStatus!=changedNear;i++)Step(1);world.SetMovementKey(3,false);
+            if(world.LogicStatus!=changedNear)throw new Exception("Staged text F5 edited prompt");
+            Press();if(world.LogicStatus!=edited.Lines[0]||world.SessionState.Read(key)!=1)throw new Exception("Staged text F5 original first line");
+            world.QueueHudClick(button.Id);Step(1);if(world.LogicStatus!=changedSecond||world.SessionState.Read(key)!=2)throw new Exception("Staged text F5 edited second line");
+            Press();if(world.LogicStatus!=edited.Lines[2]||world.SessionState.Read(key)!=3)throw new Exception("Staged text F5 third line");
+            Press();if(world.LogicStatus!=changedRevisit||world.SessionState.Read(key)!=3)throw new Exception("Staged text F5 revisit");
+        }finally{StopRuntime();}
+        string data=Data(await ProjectService.ExportGameAsync(runtime,newParent,project,scene));
+        var exported=await _projectService.OpenAsync(data);if(exported.ProjectId!=oldExport.ProjectId)throw new Exception("Staged text export changed project identity");
+        game=RuntimePreviewWindow.OpenGame(data,saves);
+        try
+        {
+            SmallWindow();await Until(()=>State(0,0),"Staged text re-export fresh state");
+            game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.Escape});game.UpdateLayout();
+            var slots=game.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="GameSaveSlotChoice");
+            slots.SelectedIndex=CheckpointSaveStore.SlotCount;
+            var load=game.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L("GameLoadCheckpoint"));
+            await Until(()=>load.IsEffectivelyVisible&&load.IsEnabled,"Staged text prior autosave load unavailable");
+            load.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Until(()=>State(1,0),"Staged text prior save progress not restored");
+            await Approach(PhysicalKey.A,changedNear);ClickTalk();await Until(()=>State(2,0)&&Displays(changedSecond),"Staged text restored next edited line");
+            ClickTalk();await Until(()=>State(3,0)&&Displays(edited.Lines[2]),"Staged text restored third line");
+            ClickTalk();await Until(()=>State(3,0)&&Displays(changedRevisit),"Staged text restored revisit");
+            Move(PhysicalKey.D,true);await Until(()=>Displays(L("ExpeditionLab"))&&State(3,0),"Staged text preserved portal transition");Move(PhysicalKey.D,false);
+        }finally{game.Close();}
+    }
+
     /// <summary>Play the generated expedition, including partial briefing and completed lab checkpoint reopen in exported Data.</summary>
     private async Task VerifyExpeditionPassTemplateAsync(DirectoryInfo root)
     {
