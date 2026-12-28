@@ -154,6 +154,7 @@ public partial class MainWindow : Window
         TemplateRecoveryStationOption.IsEnabled = TemplateDemoOption.IsEnabled;
         TemplateTimedRelayOption.IsEnabled = TemplateDemoOption.IsEnabled;
         TemplateExpeditionPassOption.IsEnabled = TemplateDemoOption.IsEnabled;
+        TemplateBranchExpeditionOption.IsEnabled = TemplateDemoOption.IsEnabled;
         TemplateUserCSharpLabOption.IsEnabled = TemplateDemoOption.IsEnabled;
         // Box2D example directory is packaged only in the experimental physics build.
         TemplateContactOption.IsEnabled = TemplateDemoOption.IsEnabled && BundledTemplate("Box2D") is not null;
@@ -239,11 +240,12 @@ public partial class MainWindow : Window
             bool vaultEscape = _currentProject is null && ProjectTemplateChoice.SelectedItem is ComboBoxItem { Name: "TemplateVaultEscapeOption" };
             bool recoveryStation = _currentProject is null && ProjectTemplateChoice.SelectedItem is ComboBoxItem { Name: "TemplateRecoveryStationOption" };
             bool timedRelay = _currentProject is null && ProjectTemplateChoice.SelectedItem is ComboBoxItem { Name: "TemplateTimedRelayOption" };
+            bool branchExpedition = _currentProject is null && ProjectTemplateChoice.SelectedItem is ComboBoxItem { Name: "TemplateBranchExpeditionOption" };
             bool expeditionPass = _currentProject is null && ProjectTemplateChoice.SelectedItem is ComboBoxItem { Name: "TemplateExpeditionPassOption" };
             bool userCSharpLab = _currentProject is null && ProjectTemplateChoice.SelectedItem is ComboBoxItem { Name: "TemplateUserCSharpLabOption" };
             if ((contactExample || rayExample || areaExample || jointExample || motionExample) && BundledTemplate("Box2D") is null)
                 throw new NotSupportedException(EditorLocalization.Get("PhysicsBuildRequired"));
-            var template = animationLab || routeLab || dialogueLab || interactionLab || sessionLab || questLab || userCSharpLab || vaultEscape || recoveryStation || timedRelay || expeditionPass ? BundledTemplate("2D-Demo") : _currentProject is null ? ProjectTemplateChoice.SelectedIndex switch
+            var template = animationLab || routeLab || dialogueLab || interactionLab || sessionLab || questLab || userCSharpLab || vaultEscape || recoveryStation || timedRelay || expeditionPass || branchExpedition ? BundledTemplate("2D-Demo") : _currentProject is null ? ProjectTemplateChoice.SelectedIndex switch
             {
                 1 or 3 or 4 or 5 or 6 or 7 or 8 or 9 or 10 or 11 or 12 or 13 or 14 => BundledTemplate("2D-Demo"),
                 2 => BundledTemplate("Adventure"),
@@ -281,7 +283,7 @@ public partial class MainWindow : Window
                 ? _projectService.Create3DLabAsync(parent.Path.LocalPath, projectName)
                 : template is null
                 ? _projectService.CreateAsync(parent.Path.LocalPath, projectName)
-                : _projectService.CreateFromTemplateAsync(parent.Path.LocalPath, projectName, template, cameraExample, decorExample, contactExample, rayExample, areaExample, jointExample, motionExample, graphDecorExample, tileMapExample, particleExample, gardenExample, nightGardenExample, animationLab, routeLab, dialogueLab, dialogueCopy, interactionLab, sessionLab, questLab, userCSharpLab, vaultEscape, recoveryStation, timedRelay, expeditionPass), starterId, dialogueCopy);
+                : _projectService.CreateFromTemplateAsync(parent.Path.LocalPath, projectName, template, cameraExample, decorExample, contactExample, rayExample, areaExample, jointExample, motionExample, graphDecorExample, tileMapExample, particleExample, gardenExample, nightGardenExample, animationLab, routeLab, dialogueLab, dialogueCopy, interactionLab, sessionLab, questLab, userCSharpLab, vaultEscape, recoveryStation, timedRelay, expeditionPass, branchExpedition), starterId, dialogueCopy);
             if (project is null) return;
             _recentProjects.Add(project.Name, project.ProjectFilePath, project.ProjectId);
             RefreshRecentProjects();

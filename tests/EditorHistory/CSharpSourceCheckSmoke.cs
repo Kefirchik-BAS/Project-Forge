@@ -178,11 +178,124 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>Exercise the actual local C# compiler and the editor's active and inactive snapshot buffers.
-    /// The compiled fixture contains a module initializer that would create a test marker if executed.</summary>
+    /// <summary>Create each editable recipe through the actual code editor; check compiler metadata without executing.</summary>
+    private async Task VerifyCSharpStarterTemplatesAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "CSharp starter templates");
+        string directory = Path.Combine(Path.GetDirectoryName(project.ProjectFilePath)!, "Scripts");
+        var originalScene = await _projectService.LoadMainSceneAsync(project);
+        var window = new ProjectCodeWindow(project);
+        window.Show();
+        try
+        {
+            await Task.Delay(150);
+            T Find<T>(string name) where T:Control => window.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+            var picker = Find<ComboBox>("CodeNewTemplate");
+            var name = Find<TextBox>("CodeNewFileName");
+            var source = Find<TextBox>("CodeSource");
+            var create = window.GetVisualDescendants().OfType<Button>().Single(x=>Equals(x.Content,EditorLocalization.Get("CodeNew")));
+            if(picker.ItemCount != 3 || picker.SelectedIndex != 0) throw new Exception("Missing localized starter recipe choices");
+            string[] names = ["EmptyRecipe", "SpinRecipe", "BridgeRecipe"];
+            for(int i=0;i<names.Length;i++)
+            {
+                picker.SelectedIndex=i; name.Text=names[i];
+                create.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(60);
+                string expected=CSharpSourceTemplates.Create(names[i],(CSharpSourceTemplates.Kind)i);
+                if(source.Text!=expected || File.ReadAllText(Path.Combine(directory,names[i]+".cs"))!=expected)
+                    throw new Exception("Wrong persisted editable recipe: "+names[i]);
+            }
+            // File creation must not overwrite an existing source or publish a scene/behaviour binding.
+            picker.SelectedIndex=0; name.Text=names[1];
+            create.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(File.ReadAllText(Path.Combine(directory,names[1]+".cs"))!=CSharpSourceTemplates.Create(names[1],CSharpSourceTemplates.Kind.Rotate2D) ||
+                Directory.GetFiles(directory,"*.cs").Length!=3 ||
+                !System.Text.Json.JsonSerializer.Serialize(originalScene).Equals(System.Text.Json.JsonSerializer.Serialize(await _projectService.LoadMainSceneAsync(project)),StringComparison.Ordinal))
+                throw new Exception("Recipe creation replaced a file or modified the scene");
+            CaptureTestWindow(window,"csharp-starter-recipes");
+            var checkedSources=await CSharpSourceCheck.CheckAsync(ProjectService.ReadSavedCSharpSources(project),CancellationToken.None);
+            if(checkedSources.Status!=CSharpCheckStatus.Success || checkedSources.TrialAssembly is not null ||
+                checkedSources.Behaviours is not { Complete:true } catalog ||
+                !catalog.Names.ToHashSet(StringComparer.Ordinal).SetEquals(names.Select(n=>"Game."+n)))
+                throw new Exception("Starter recipe compiler/metadata: "+checkedSources.Status+" "+checkedSources.Diagnostics);
+        }
+        finally { if(window.IsVisible) window.Close(); }
+    }
+
+    /// <summary>Exercise literal search in the visible unsaved source without changing source bytes.</summary>
+    private async Task VerifyCSharpSourceFindAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "CSharp source find");
+        string path = Path.Combine(Path.GetDirectoryName(project.ProjectFilePath)!, "Scripts", "Search.cs");
+        string original = "// Needle needle NEEDLE\nclass Search {}\n";
+        File.WriteAllText(path, original);
+        var window = new ProjectCodeWindow(project);
+        window.Show();
+        try
+        {
+            await Task.Delay(150);
+            T Find<T>(string name) where T : Control => window.GetVisualDescendants().OfType<T>().Single(x => x.Name == name);
+            void Click(string name) => Find<Button>(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var source = Find<TextBox>("CodeSource");
+            var query = Find<TextBox>("CodeFindText");
+            var matchCase = Find<CheckBox>("CodeFindCase");
+            var status = Find<TextBlock>("CodeFindResult");
+            var files = Find<ComboBox>("CodeFiles");
+            files.SelectedItem = "Search.cs";
+            window.GetVisualDescendants().OfType<Button>().Single(x => Equals(x.Content, EditorLocalization.Get("CodeOpen")))
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(70);
+            if (source.Text != original) throw new Exception("Search fixture not opened");
+            string draft = original + "// needle unsaved";
+            source.Text = draft;
+            source.CaretIndex = source.SelectionStart = source.SelectionEnd = 0;
+            query.Text = "needle";
+            await Task.Delay(70);
+            void Selection(int start, string message)
+            {
+                if (Math.Min(source.SelectionStart, source.SelectionEnd) != start ||
+                    Math.Max(source.SelectionStart, source.SelectionEnd) != start + 6 ||
+                    status.Text != EditorLocalization.Get(message))
+                    throw new Exception($"Search selection mismatch: {source.SelectionStart}/{source.SelectionEnd} / {status.Text}; expected {start} {message}");
+            }
+            int first = draft.IndexOf("Needle", StringComparison.Ordinal), second = draft.IndexOf("needle", StringComparison.Ordinal),
+                third = draft.IndexOf("NEEDLE", StringComparison.Ordinal), last = draft.LastIndexOf("needle", StringComparison.Ordinal);
+            Click("CodeFindNext"); Selection(first, "CodeFindFound");
+            Click("CodeFindNext"); Selection(second, "CodeFindFound");
+            Click("CodeFindNext"); Selection(third, "CodeFindFound");
+            Click("CodeFindNext"); Selection(last, "CodeFindFound");
+            Click("CodeFindNext"); Selection(first, "CodeFindWrapped");
+            Click("CodeFindPrevious"); Selection(last, "CodeFindWrapped");
+            matchCase.IsChecked = true;
+            Click("CodeFindPrevious"); Selection(second, "CodeFindFound");
+            query.Text = "not present"; await Task.Delay(40);
+            Click("CodeFindNext");
+            if (status.Text != EditorLocalization.Get("CodeFindMissing") ||
+                Math.Min(source.SelectionStart, source.SelectionEnd) != second)
+                throw new Exception("Missing search changed selection");
+            query.Text = ""; await Task.Delay(40); Click("CodeFindNext");
+            if (!string.IsNullOrEmpty(status.Text) || source.Text != draft || File.ReadAllText(path) != original)
+                throw new Exception("Finding edited or saved a source draft");
+            CaptureTestWindow(window, "csharp-source-find");
+            window.GetVisualDescendants().OfType<Button>().Single(x => Equals(x.Content, EditorLocalization.Get("CodeDiscard")))
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        }
+        finally
+        {
+            if (window.IsVisible)
+            {
+                window.GetVisualDescendants().OfType<Button>().Single(x => Equals(x.Content, EditorLocalization.Get("CodeDiscard")))
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                window.Close();
+            }
+        }
+    }
+
+    /// <summary>Exercise the actual local compiler and active/inactive buffers without running user code.</summary>
     private async Task VerifyCSharpSourceCheckAsync(DirectoryInfo root)
     {
+        await VerifyCSharpSourceFindAsync(root);
         await VerifyCSharpExactSourceSaveAsync(root);
+        await VerifyCSharpStarterTemplatesAsync(root);
         static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         static T Find<T>(Window window, string name) where T : Control =>
             window.GetVisualDescendants().OfType<T>().Single(control => control.Name == name);

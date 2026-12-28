@@ -11,6 +11,152 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Play the branching expedition with both endings and restore a chosen tower path through two real autosaves.</summary>
+    private async Task VerifyBranchExpeditionTemplateAsync(DirectoryInfo root)
+    {
+        const string choice="Route.Choice",samples="Route.Crystals",power="Route.Power";
+        string L(string resource)=>EditorLocalization.Get(resource);
+        string template=Path.GetFullPath("samples/2D-Demo");
+        var originals=Directory.EnumerateFiles(template,"*",SearchOption.AllDirectories).ToDictionary(path=>path,File.ReadAllBytes);
+        var project=await _projectService.CreateFromTemplateAsync(root.FullName,"Развилка экспедиции",template,branchExpedition:true);
+        var camp=await _projectService.LoadMainSceneAsync(project);var catalog=await _projectService.LoadSceneCatalogAsync(project);
+        var garden=catalog.Single(s=>s.Name==L("BranchExpeditionGarden"));var tower=catalog.Single(s=>s.Name==L("BranchExpeditionTower"));
+        var campHud=SceneHud.Read(camp);var gardenHud=SceneHud.Read(garden);var towerHud=SceneHud.Read(tower);
+        var campGoal=campHud.Texts.Single(t=>t.Text==L("BranchExpeditionInitial")).Id;
+        var gardenGoal=gardenHud.Texts.Single(t=>t.Text==L("BranchExpeditionGardenInitial")).Id;
+        var towerGoal=towerHud.Texts.Single(t=>t.Text==L("BranchExpeditionTowerInitial")).Id;
+        var gardenButton=campHud.Buttons.Single(b=>b.Text==L("BranchExpeditionGardenButton"));var towerButton=campHud.Buttons.Single(b=>b.Text==L("BranchExpeditionTowerButton"));
+        var powerButton=towerHud.Buttons.Single();var guide=camp.Entities.Single(e=>e.Name==L("ExpeditionGuide"));
+        var console=tower.Entities.Single(e=>e.Name==L("BranchExpeditionConsole"));var lamp=tower.Entities.Single(e=>e.Name==L("BranchExpeditionLamp"));
+        var campSave=camp.Entities.Single(e=>e.Name==L("ExpeditionCheckpoint"));var gardenSave=garden.Entities.Single(e=>e.Name==L("ExpeditionCheckpoint"));var towerSave=tower.Entities.Single(e=>e.Name==L("ExpeditionCheckpoint"));
+        var gardenItems=garden.Entities.Where(e=>e.Name==L("ExpeditionSample")).ToArray();
+        var campPlayer=ScenePlayer.Read(camp).Id??throw new Exception("Branch camp actor missing");var towerPlayer=ScenePlayer.Read(tower).Id??throw new Exception("Branch tower actor missing");
+        var toggle=new SharedSwitchSettings(power,L("BranchExpeditionPowerOn"),L("BranchExpeditionPowerOff"),"E",powerButton.Id);
+        if(catalog.Length!=3||gardenItems.Length!=2||catalog.Any(s=>!SceneCheckpointAutosave.Read(s))||ForgeSceneSprite2D.ReadAssetPath(guide) is null||
+            !ProjectTemplateCatalog.Describe("TemplateBranchExpeditionOption",L("TemplateBranchExpedition"),true).Matches("expedition"))
+            throw new Exception("Branch expedition missing three scenes, actor, saves or catalog metadata");
+        var authored=Directory.EnumerateFiles(Path.GetDirectoryName(project.ProjectFilePath)!,"*",SearchOption.AllDirectories).ToDictionary(path=>path,File.ReadAllBytes);
+        await ShowProjectAsync(project);
+        foreach(int selected in new[]{1,2})
+        {
+            try
+            {
+                OnRunClick(this,new RoutedEventArgs());OnPauseRuntimeClick(this,new RoutedEventArgs());
+                EngineRuntimeService World()=>_runtimeService??throw new Exception("Branch expedition F5 world missing");
+                async Task Focus(){if(_runtimePreview is {} view){view.Width=740;view.Height=540;view.UpdateLayout();}await Task.Delay(60);World().SetPreviewFocus(true);}
+                void Step(int ticks){for(int i=0;i<ticks;i++)OnStepRuntimeClick(this,new RoutedEventArgs());}
+                void Walk(Func<bool> done,string error,int direction=3)
+                {
+                    var old=World();old.SetMovementKey(direction,true);for(int i=0;i<300&&!done()&&!World().GameEnded;i++)Step(1);
+                    if(ReferenceEquals(old,_runtimeService))old.SetMovementKey(direction,false);
+                    if(!done())throw new Exception(error);
+                }
+                string Goal(Guid id)=>World().Hud.Texts.Single(t=>t.Id==id).Text;
+                double ActorX(Guid id)=>World().CaptureSnapshot().Single(e=>e.Id==id).Transform.PositionX;
+                await Focus();if(World().SessionState.Read(choice)!=0||Goal(campGoal)!=L("BranchExpeditionInitial"))throw new Exception("Branch fresh camp goal/choice");
+                if(selected==1)
+                {
+                    Walk(()=>World().LogicStatus==L("ScriptChoicePortalBlocked"),"Branch undecided portal not denied");
+                    if(_runtimeScene?.SceneId!=camp.SceneId)throw new Exception("Branch no-choice portal transitioned");
+                    Walk(()=>World().LogicStatus==L("BranchExpeditionPrompt")&&ActorX(campPlayer)<=-175,"Branch guide return",1);
+                }
+                else Walk(()=>World().LogicStatus==L("BranchExpeditionPrompt")&&ActorX(campPlayer)>=-175,"Branch guide approach");
+                World().QueueHudClick(selected==1?gardenButton.Id:towerButton.Id);Step(16);
+                if(World().SessionState.Read(choice)!=selected||Goal(campGoal)!=L("BranchExpeditionReady"))throw new Exception("Branch choice or ready objective missing");
+                World().QueueHudClick(selected==1?towerButton.Id:gardenButton.Id);Step(1);
+                if(World().SessionState.Read(choice)!=selected)throw new Exception("Branch contrary choice overwrote decision");
+                Walk(()=>_runtimeScene?.SceneId==(selected==1?garden.SceneId:tower.SceneId),"Branch chosen destination missing");await Focus();
+                if(World().SessionState.Read(choice)!=selected)throw new Exception("Branch transition lost choice");
+                if(selected==1)
+                {
+                    if(Goal(gardenGoal)!=L("BranchExpeditionGardenInitial"))throw new Exception("Branch garden initial goal");
+                    Walk(()=>World().SessionState.Read(samples)==1,"Branch first crystal missing");Step(15);
+                    if(Goal(gardenGoal)!=L("BranchExpeditionGardenProgress"))throw new Exception("Branch garden intermediate goal");
+                    Walk(()=>World().SessionState.Read(samples)==2,"Branch second crystal missing");Step(15);
+                    if(Goal(gardenGoal)!=L("BranchExpeditionGardenReady"))throw new Exception("Branch garden ready goal");
+                    Walk(()=>World().GameWon,"Branch garden victory missing");
+                    var checkpoint=World().CaptureCheckpoint()??throw new Exception("Branch garden checkpoint missing");
+                    if(World().GameLost||Goal(gardenGoal)!=L("BranchExpeditionGardenVictory")||checkpoint.Zone!=gardenSave.Id||
+                        checkpoint.SharedState?.Read(choice)!=1||checkpoint.SharedState.Read(samples)!=2)throw new Exception("Branch garden victory/checkpoint mismatch");
+                }
+                else
+                {
+                    if(Goal(towerGoal)!=L("BranchExpeditionTowerInitial")||World().CaptureSnapshot().Single(e=>e.Id==lamp.Id).Visible)throw new Exception("Branch tower initial goal/indicator");
+                    Walk(()=>World().LogicStatus?.StartsWith(L("BranchExpeditionBlocked"),StringComparison.Ordinal)==true,"Branch tower unpowered finish not blocked");
+                    if(World().GameEnded)throw new Exception("Branch unpowered tower won");
+                    Walk(()=>World().LogicStatus==toggle.NearPrompt&&ActorX(towerPlayer)<=-165,"Branch tower console return",1);
+                    World().SetGraphKey("E",true);Step(1);World().SetGraphKey("E",false);Step(15);
+                    if(World().SessionState.Read(power)!=1||Goal(towerGoal)!=L("BranchExpeditionTowerReady")||!World().CaptureSnapshot().Single(e=>e.Id==lamp.Id).Visible)
+                        throw new Exception("Branch tower power/HUD/indicator missing");
+                    Walk(()=>World().GameWon,"Branch tower victory missing");
+                    var checkpoint=World().CaptureCheckpoint()??throw new Exception("Branch tower checkpoint missing");
+                    if(World().GameLost||Goal(towerGoal)!=L("BranchExpeditionTowerVictory")||checkpoint.Zone!=towerSave.Id||
+                        checkpoint.SharedState?.Read(choice)!=2||checkpoint.SharedState.Read(power)!=1)throw new Exception("Branch tower victory/checkpoint mismatch");
+                }
+            }finally{StopRuntime();}
+        }
+        string runtime=Path.Combine(root.FullName,"BranchExpeditionRuntime"),parent=Path.Combine(root.FullName,"BranchExpeditionExport"),saves=Path.Combine(root.FullName,"BranchExpeditionSaves");
+        Directory.CreateDirectory(Path.Combine(runtime,"Engine"));Directory.CreateDirectory(Path.Combine(runtime,"Editor"));Directory.CreateDirectory(parent);
+        File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");WriteRuntimeFixtureManifest(runtime);
+        string exe=await ProjectService.ExportGameAsync(runtime,parent,project,camp),data=Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj");
+        var exported=await _projectService.OpenAsync(data);var auto=CheckpointSaveStore.Autosave(saves,exported.ProjectId);
+        var game=RuntimePreviewWindow.OpenGame(data,saves);
+        bool Displays(string t)=>game.GetVisualDescendants().OfType<TextBlock>().Any(label=>label.IsEffectivelyVisible&&label.Text==t);
+        bool Choice(int value)=>Displays(L("BranchExpeditionChoiceCount")+value);
+        bool Power(int value)=>Displays(L("BranchExpeditionPowerCount")+value);
+        bool Indicator()=>game.GetVisualDescendants().OfType<Border>().Any(b=>b.Tag is Guid id&&id==lamp.Id&&b.IsEffectivelyVisible&&b.Child is Image{Source:not null});
+        async Task Until(Func<bool> ok,string error){for(int i=0;i<220&&!ok();i++)await Task.Delay(40);if(!ok())throw new Exception(error);}
+        void Move(PhysicalKey input,bool down)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=down?KeyDownEvent:KeyUpEvent,PhysicalKey=input});
+        void Click(Guid button)=>game.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid id&&id==button).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        void SmallWindow(){game.Width=640;game.Height=420;game.Show();}
+        Border? Marker(Guid id)=>game.GetVisualDescendants().OfType<Border>().FirstOrDefault(b=>b.Tag is Guid tag&&tag==id&&b.IsEffectivelyVisible);
+        static double Center(Border visual)=>Canvas.GetLeft(visual)+visual.Width*.5;
+        async Task Approach(Guid actor,Guid interaction,string message)
+        {
+            Move(PhysicalKey.D,true);
+            await Until(()=>Displays(message)&&Marker(actor) is {} player&&Marker(interaction) is {} target&&Center(player)>=Center(target),"Branch expedition guide/console interior unreachable");
+            Move(PhysicalKey.D,false);
+        }
+        async Task Load(Guid sceneId,string goal)
+        {
+            SmallWindow();await Until(()=>Choice(0)&&Displays(L("BranchExpeditionCamp")),"Branch expedition standalone fresh reopen");
+            game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.Escape});game.UpdateLayout();
+            var slots=game.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="GameSaveSlotChoice");slots.SelectedIndex=CheckpointSaveStore.SlotCount;
+            var load=game.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L("GameLoadCheckpoint"));
+            await Until(()=>load.IsEffectivelyVisible&&load.IsEnabled,"Branch expedition autosave load unavailable");
+            if(auto.Load().SceneId!=sceneId)throw new Exception("Branch expedition wrong autosave scene");
+            load.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Until(()=>Choice(2)&&Displays(goal),"Branch expedition restored choice/goal");
+        }
+        try
+        {
+            SmallWindow();await Until(()=>Choice(0)&&Displays(L("BranchExpeditionInitial")),"Branch expedition standalone initial camp");
+            await Approach(campPlayer,guide.Id,L("BranchExpeditionPrompt"));Click(towerButton.Id);
+            await Until(()=>Choice(2)&&Displays(L("BranchExpeditionTowerChoice"))&&Displays(L("BranchExpeditionReady")),"Branch expedition standalone tower choice");
+            game.UpdateLayout();await Task.Delay(80);CaptureTestWindow(game,"branch-expedition-camp-small");
+            Move(PhysicalKey.D,true);await Until(()=>auto.Exists()&&auto.Load().SceneId==camp.SceneId&&auto.Load().ZoneId==campSave.Id&&auto.Load().Session.Any(v=>v.Key==choice&&v.Value==2),"Branch expedition standalone camp autosave");Move(PhysicalKey.D,false);
+        }finally{game.Close();}
+        game=RuntimePreviewWindow.OpenGame(data,saves);
+        try
+        {
+            await Load(camp.SceneId,L("BranchExpeditionReady"));
+            Move(PhysicalKey.D,true);await Until(()=>Displays(L("BranchExpeditionTower"))&&Displays(L("BranchExpeditionTowerInitial"))&&Choice(2)&&Power(0),"Branch expedition restored tower transition");Move(PhysicalKey.D,false);
+            if(Indicator())throw new Exception("Branch expedition initial tower indicator visible");
+            await Approach(towerPlayer,console.Id,toggle.NearPrompt);Click(powerButton.Id);
+            await Until(()=>Choice(2)&&Power(1)&&Displays(L("BranchExpeditionTowerReady"))&&Indicator(),"Branch expedition standalone switch/indicator");
+            Move(PhysicalKey.D,true);await Until(()=>auto.Exists()&&auto.Load().SceneId==tower.SceneId&&auto.Load().ZoneId==towerSave.Id&&auto.Load().Session.Any(v=>v.Key==power&&v.Value==1),"Branch expedition standalone tower autosave");Move(PhysicalKey.D,false);
+            game.UpdateLayout();await Task.Delay(80);CaptureTestWindow(game,"branch-expedition-powered-small");
+        }finally{game.Close();}
+        game=RuntimePreviewWindow.OpenGame(data,saves);
+        try
+        {
+            await Load(tower.SceneId,L("BranchExpeditionTowerReady"));
+            await Until(()=>Power(1)&&Indicator(),"Branch expedition restored tower power/indicator");
+            Move(PhysicalKey.D,true);await Until(()=>Displays(L("ScriptObjectiveReached"))&&Displays(L("BranchExpeditionTowerVictory"))&&Choice(2)&&Power(1),"Branch expedition restored tower victory");Move(PhysicalKey.D,false);
+        }finally{game.Close();}
+        if(originals.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key)))||authored.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key))))
+            throw new Exception("Branch expedition authored source/template changed during play/export");
+    }
+
     /// <summary>Connect an actual saved two-branch conversation to two exclusive scene destinations.</summary>
     private async Task VerifyChoicePortalRecipeAsync(DirectoryInfo root)
     {

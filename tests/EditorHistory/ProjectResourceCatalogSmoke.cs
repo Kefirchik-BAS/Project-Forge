@@ -38,6 +38,20 @@ internal static class ProjectResourceCatalogSmoke
                 ProjectResourceCatalog.Filter(snapshot.Entries, ProjectResourceKind.Audio, "hero").Length != 0 ||
                 ProjectResourceCatalog.Filter(snapshot.Entries, null, "  ").Length != 7)
                 throw new Exception("Resource filtering");
+            // The browser must retain exactly the same ordered entries (including repeated terms
+            // and Unicode whitespace), not normalize resource identities or create replacement records.
+            var entries = snapshot.Entries.Reverse().Concat(snapshot.Entries).ToArray();
+            foreach (ProjectResourceKind? kind in new ProjectResourceKind?[] { null, ProjectResourceKind.Sprite, ProjectResourceKind.Audio })
+                foreach (string? query in new string?[] { null, "", "  \t", "ГЕРОЙ ГЕРОЙ", "assets\u2003ГЕРОЙ", "Герой\u00a0.wav", "not-found" })
+                {
+                    var words = (query ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+                    var expected = entries.Where(e => (!kind.HasValue || e.Kind == kind) && words.All(word =>
+                        e.Name.Contains(word, StringComparison.OrdinalIgnoreCase) ||
+                        e.RelativePath.Contains(word, StringComparison.OrdinalIgnoreCase))).ToArray();
+                    var actual = ProjectResourceCatalog.Filter(entries, kind, query);
+                    if (actual.Length != expected.Length || actual.Where((e, index) => !ReferenceEquals(e, expected[index])).Any())
+                        throw new Exception("Resource filtering changed order or entry identity");
+                }
             var asset = snapshot.Entries.First(e => e.Kind == ProjectResourceKind.Sprite);
             var bookmarks = Path.Combine(root, "stars.json");
             var stars = new ResourceFavorites(bookmarks);

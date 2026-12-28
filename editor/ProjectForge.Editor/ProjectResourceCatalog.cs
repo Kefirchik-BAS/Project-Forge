@@ -133,8 +133,16 @@ internal static class ProjectResourceCatalog
     internal static ProjectResourceEntry[] Filter(IEnumerable<ProjectResourceEntry> entries, ProjectResourceKind? kind, string? query)
     {
         var words = (query ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        return entries.Where(e => (!kind.HasValue || e.Kind == kind) && words.All(word =>
-            e.Name.Contains(word, StringComparison.OrdinalIgnoreCase) ||
-            e.RelativePath.Contains(word, StringComparison.OrdinalIgnoreCase))).ToArray();
+        return entries.Where(e => (!kind.HasValue || e.Kind == kind) && MatchesWords(e, words)).ToArray();
+    }
+
+    /// <summary>Short-circuit the same terms in order without allocating a captured predicate for every entry.</summary>
+    private static bool MatchesWords(ProjectResourceEntry entry, string[] words)
+    {
+        foreach (var word in words)
+            if (!entry.Name.Contains(word, StringComparison.OrdinalIgnoreCase) &&
+                !entry.RelativePath.Contains(word, StringComparison.OrdinalIgnoreCase))
+                return false;
+        return true;
     }
 }
