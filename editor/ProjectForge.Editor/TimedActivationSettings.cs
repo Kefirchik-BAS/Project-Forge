@@ -17,8 +17,7 @@ internal sealed record TimedActivationSettings(string RemainingKey,int Seconds,s
 
     /// <summary>A countdown owns its key in this scene. Readers are welcome; never attach a second known writer.</summary>
     internal static HashSet<string> OccupiedKeys(ForgeSceneManifest scene,GraphDocument? graph)=>
-        SceneSessionKeyCatalog.Collect(graph,SceneHud.Read(scene),scene.Entities)
-            .Where(x=>x.GraphWrites>0||x.BehaviourWrites>0).Select(x=>x.Key).ToHashSet(StringComparer.Ordinal);
+        SceneSessionKeyCatalog.WrittenKeys(scene,graph);
 
     /// <summary>Validate the current passive zone, exact free input and key before any graph change.</summary>
     internal bool SourcesAvailable(ForgeSceneManifest scene,ForgeSceneEntity entity,GraphDocument graph)=>

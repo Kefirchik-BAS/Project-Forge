@@ -16,14 +16,14 @@ internal sealed record InteractionScriptSettings(string Key, int Amount, string 
         Amount is >= 1 and <= 100 && Prefix is not null && Prefix.Length <= 160 && !string.IsNullOrWhiteSpace(Prefix);
 }
 
-internal sealed record TriggerScriptSelection(int Recipe, InteractionScriptSettings? Interaction, CollectibleScriptSettings? Collectible = null, ObjectiveGateSettings? Objective = null, QuestTurnInSettings? Quest = null, LockedPortalSettings? LockedPortal = null, SharedSwitchSettings? SharedSwitch = null, CompositeGateSettings? CompositeGate = null, ProgressZoneSettings? ProgressZone = null, TimedActivationSettings? TimedActivation = null);
+internal sealed record TriggerScriptSelection(int Recipe, InteractionScriptSettings? Interaction, CollectibleScriptSettings? Collectible = null, ObjectiveGateSettings? Objective = null, QuestTurnInSettings? Quest = null, LockedPortalSettings? LockedPortal = null, SharedSwitchSettings? SharedSwitch = null, CompositeGateSettings? CompositeGate = null, ProgressZoneSettings? ProgressZone = null, TimedActivationSettings? TimedActivation = null, StagedConversationSettings? StagedConversation = null);
 
 /// <summary>Configure a new visual script in an isolated draft. Closing never edits or saves a scene graph.</summary>
 internal sealed class TriggerScriptPickerWindow : Window
 {
     internal TriggerScriptPickerWindow(bool canCollect = false, IReadOnlyList<string>? counterKeys = null,
         bool canObjective = false, IReadOnlyList<PortalRepairWindow.Destination>? destinations = null,
-        bool canQuest = false, IReadOnlyList<string>? questKeys = null, IReadOnlyList<HudButton>? questButtons = null, IReadOnlySet<string>? timedOccupied = null)
+        bool canQuest = false, IReadOnlyList<string>? questKeys = null, IReadOnlyList<HudButton>? questButtons = null, IReadOnlySet<string>? occupiedKeys = null)
     {
         Title = EditorLocalization.Get("AttachScript");
         Width = 550; Height = 530; MinWidth = 400; MinHeight = 340;
@@ -36,7 +36,7 @@ internal sealed class TriggerScriptPickerWindow : Window
             Name = "TriggerScriptRecipe", HorizontalAlignment = HorizontalAlignment.Stretch,
             ItemsSource = new[] { EditorLocalization.Get("ScriptCustom"), EditorLocalization.Get("ScriptLoot"),
                 EditorLocalization.Get("ScriptLevel"), EditorLocalization.Get("ScriptInteraction"),
-                EditorLocalization.Get("ScriptCollectible"), EditorLocalization.Get("ScriptObjective"), EditorLocalization.Get("ScriptQuest"), EditorLocalization.Get("ScriptLockedPortal"), EditorLocalization.Get("ScriptExchange"), EditorLocalization.Get("ScriptSharedSwitch"), EditorLocalization.Get("ScriptCompositeGate"), EditorLocalization.Get("ScriptProgressZone"), EditorLocalization.Get("ScriptTimedActivation") }, SelectedIndex = 0
+                EditorLocalization.Get("ScriptCollectible"), EditorLocalization.Get("ScriptObjective"), EditorLocalization.Get("ScriptQuest"), EditorLocalization.Get("ScriptLockedPortal"), EditorLocalization.Get("ScriptExchange"), EditorLocalization.Get("ScriptSharedSwitch"), EditorLocalization.Get("ScriptCompositeGate"), EditorLocalization.Get("ScriptProgressZone"), EditorLocalization.Get("ScriptTimedActivation"), EditorLocalization.Get("ScriptStagedConversation") }, SelectedIndex = 0
         };
         body.Children.Add(recipes);
         var options = new StackPanel { Spacing = 6, IsVisible = false };
@@ -190,7 +190,7 @@ internal sealed class TriggerScriptPickerWindow : Window
         var timedDefaults=TimedActivationSettings.Default;
         var timedKey=new TextBox{Name="TriggerTimedKey",Text=timedDefaults.RemainingKey,MaxLength=GraphSessionState.MaxKeyLength};
         var timedSuggestions=new ComboBox{Name="TriggerTimedSuggestions",HorizontalAlignment=HorizontalAlignment.Stretch,PlaceholderText=EditorLocalization.Get("ScriptCollectibleSuggestions"),
-            ItemsSource=(counterKeys??[]).Where(key=>CollectibleScriptSettings.IsCounterKey(key)&&timedOccupied?.Contains(key)!=true).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray()};
+            ItemsSource=(counterKeys??[]).Where(key=>CollectibleScriptSettings.IsCounterKey(key)&&occupiedKeys?.Contains(key)!=true).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray()};
         timedSuggestions.IsVisible=timedSuggestions.Items.Count!=0;
         var timedSeconds=new TextBox{Name="TriggerTimedSeconds",Text=timedDefaults.Seconds.ToString(CultureInfo.InvariantCulture),MaxLength=3};
         var timedInput=new ComboBox{Name="TriggerTimedInput",ItemsSource=freeKeys,SelectedIndex=eIndex>=0?eIndex:freeKeys.Length>1?1:0};
@@ -202,6 +202,24 @@ internal sealed class TriggerScriptPickerWindow : Window
             Label("GraphConsumableKey"),timedInput,Label("GraphConsumableButton"),timedButton,Label("ScriptTimedStart"),timedStart,
             Label("ScriptTimedEnd"),timedEnd,timedPreview,Label("ScriptTimedHelp")}};
         body.Children.Add(timedPanel);
+        var stagedDefaults=StagedConversationSettings.Default;
+        var stagesKey=new TextBox{Name="TriggerStagesKey",Text=stagedDefaults.ProgressKey,MaxLength=GraphSessionState.MaxKeyLength};
+        var stagesSuggestions=new ComboBox{Name="TriggerStagesSuggestions",HorizontalAlignment=HorizontalAlignment.Stretch,PlaceholderText=EditorLocalization.Get("ScriptCollectibleSuggestions"),
+            ItemsSource=(counterKeys??[]).Where(key=>CollectibleScriptSettings.IsCounterKey(key)&&occupiedKeys?.Contains(key)!=true).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray()};
+        stagesSuggestions.IsVisible=stagesSuggestions.Items.Count!=0;
+        var stagesCount=new ComboBox{Name="TriggerStagesCount",ItemsSource=new[]{2,3,4},SelectedIndex=1,HorizontalAlignment=HorizontalAlignment.Stretch};
+        var stagesInput=new ComboBox{Name="TriggerStagesInput",ItemsSource=freeKeys,SelectedIndex=eIndex>=0?eIndex:freeKeys.Length>1?1:0};
+        var stagesButton=new ComboBox{Name="TriggerStagesButton",ItemsSource=freeButtons,SelectedIndex=freeKeys.Length==1&&freeButtons.Length>1?1:0};
+        var stagesLines=Enumerable.Range(0,4).Select(i=>new TextBox{Name="TriggerStagesLine"+(i+1),Text=i<stagedDefaults.Lines.Length?stagedDefaults.Lines[i]:EditorLocalization.Get("ScriptStagesDefault4"),
+            MaxLength=160}).ToArray();
+        var stagesLinePanels=stagesLines.Select((line,i)=>new StackPanel{Spacing=4,Children={new TextBlock{Text=EditorLocalization.Format("ScriptStagesLine",i+1)},line}}).ToArray();
+        var stagesRevisit=new TextBox{Name="TriggerStagesRevisit",Text=stagedDefaults.RevisitText,MaxLength=160};
+        var stagesPreview=new TextBlock{Name="TriggerStagesPreview",TextWrapping=TextWrapping.Wrap,Opacity=.8};
+        var stagesPanel=new StackPanel{Spacing=6,IsVisible=false,Children={Label("ScriptStagesKey"),stagesKey,stagesSuggestions,Label("ScriptStagesCount"),stagesCount,
+            Label("GraphConsumableKey"),stagesInput,Label("GraphConsumableButton"),stagesButton}};
+        foreach(var linePanel in stagesLinePanels)stagesPanel.Children.Add(linePanel);
+        stagesPanel.Children.Add(Label("ScriptStagesRevisit"));stagesPanel.Children.Add(stagesRevisit);stagesPanel.Children.Add(stagesPreview);stagesPanel.Children.Add(Label("ScriptStagesHelp"));
+        body.Children.Add(stagesPanel);
         static TextBlock Label(string resource)=>new(){Text=EditorLocalization.Get(resource),TextWrapping=TextWrapping.Wrap};
 
         var status = new TextBlock { Name = "TriggerScriptStatus", Foreground = Brushes.Gold, TextWrapping = TextWrapping.Wrap };
@@ -214,10 +232,17 @@ internal sealed class TriggerScriptPickerWindow : Window
         TriggerScriptSelection? Read()
         {
             int recipe = recipes.SelectedIndex;
-            if (recipe is < 0 or > 12) return null;
+            if (recipe is < 0 or > 13) return null;
+            if(recipe==13)
+            {
+                if(!canQuest||occupiedKeys?.Contains(stagesKey.Text??"")==true||stagesCount.SelectedItem is not int count||count is <2 or >4)return null;
+                var staged=new StagedConversationSettings(stagesKey.Text??"",stagesLines.Take(count).Select(t=>t.Text??"").ToArray(),stagesRevisit.Text??"",
+                    (stagesInput.SelectedItem as QuestKeyChoice)?.Key,(stagesButton.SelectedItem as QuestButtonChoice)?.Id);
+                return staged.IsValid?new(recipe,null,StagedConversation:staged):null;
+            }
             if(recipe==12)
             {
-                if(!canQuest||timedOccupied?.Contains(timedKey.Text??"")==true||
+                if(!canQuest||occupiedKeys?.Contains(timedKey.Text??"")==true||
                     !int.TryParse(timedSeconds.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out int seconds))return null;
                 var timed=new TimedActivationSettings(timedKey.Text??"",seconds,timedStart.Text??"",timedEnd.Text??"",
                     (timedInput.SelectedItem as QuestKeyChoice)?.Key,(timedButton.SelectedItem as QuestButtonChoice)?.Id);
@@ -298,6 +323,8 @@ internal sealed class TriggerScriptPickerWindow : Window
             switchPanel.IsVisible=recipes.SelectedIndex==9;
             progressPanel.IsVisible=recipes.SelectedIndex==11;
             timedPanel.IsVisible=recipes.SelectedIndex==12;
+            stagesPanel.IsVisible=recipes.SelectedIndex==13;
+            for(int i=0;i<stagesLinePanels.Length;i++)stagesLinePanels[i].IsVisible=stagesCount.SelectedItem is int lineCount&&i<lineCount;
             bool portal=recipes.SelectedIndex==7;
             bool exchange=recipes.SelectedIndex==8;
             quest.IsVisible=recipes.SelectedIndex is 6 or 7 or 8;
@@ -346,6 +373,9 @@ internal sealed class TriggerScriptPickerWindow : Window
             timedPreview.Text=result?.TimedActivation is { } timed?EditorLocalization.Format("ScriptTimedPreview",
                 string.Join(" / ",new[]{timed.Key,timed.Button.HasValue?(timedButton.SelectedItem as QuestButtonChoice)?.Label:null}.OfType<string>()),
                 timed.RemainingKey,timed.Seconds,timed.StartText,timed.EndText):"";
+            stagesPreview.Text=result?.StagedConversation is { } staged?EditorLocalization.Format("ScriptStagesPreview",
+                string.Join(" / ",new[]{staged.Key,staged.Button.HasValue?(stagesButton.SelectedItem as QuestButtonChoice)?.Label:null}.OfType<string>()),
+                staged.ProgressKey,staged.Lines.Length,staged.RevisitText)+"\n"+string.Join("\n",staged.Lines.Select((line,i)=>(i+1)+". "+line)):"";
             status.Text = apply.IsEnabled ? "" : EditorLocalization.Get(recipes.SelectedIndex switch
             {
                 4 => canCollect ? "ScriptCollectibleInvalid" : "ScriptCollectibleIneligible",
@@ -353,7 +383,8 @@ internal sealed class TriggerScriptPickerWindow : Window
                     ? "ScriptObjectiveChooseScene" : "ScriptObjectiveInvalid",
                 6 => !canQuest ? "ScriptQuestUnavailable" : questOutcome.SelectedIndex==2&&questDestination.SelectedItem is null
                     ? "ScriptObjectiveChooseScene" : "ScriptQuestInvalid",
-                12 => !canQuest||timedOccupied?.Contains(timedKey.Text??"")==true?"ScriptTimedUnavailable":"ScriptTimedInvalid",
+                13 => !canQuest||occupiedKeys?.Contains(stagesKey.Text??"")==true?"ScriptStagesUnavailable":"ScriptStagesInvalid",
+                12 => !canQuest||occupiedKeys?.Contains(timedKey.Text??"")==true?"ScriptTimedUnavailable":"ScriptTimedInvalid",
                 11 => !canQuest?"ScriptQuestUnavailable":"ScriptProgressInvalid",
                 10 => !canObjective?"ScriptObjectiveIneligible":outcome.SelectedIndex==1&&destination.SelectedItem is null?"ScriptObjectiveChooseScene":"ScriptCompositeInvalid",
                 9 => !canQuest?"ScriptQuestUnavailable":"ScriptSwitchInvalid",
@@ -373,6 +404,10 @@ internal sealed class TriggerScriptPickerWindow : Window
         outcome.SelectionChanged += (_, _) => Validate(); destination.SelectionChanged += (_, _) => Validate();
         questSuggestions.SelectionChanged+=(_,_)=>{if(questSuggestions.SelectedItem is string value)questCounter.Text=value;};
         questCounter.TextChanged+=(_,_)=>Validate();requiredAmount.TextChanged+=(_,_)=>Validate();completion.TextChanged+=(_,_)=>Validate();successText.TextChanged+=(_,_)=>Validate();
+        stagesSuggestions.SelectionChanged+=(_,_)=>{if(stagesSuggestions.SelectedItem is string value)stagesKey.Text=value;};
+        stagesKey.TextChanged+=(_,_)=>Validate();stagesCount.SelectionChanged+=(_,_)=>Validate();stagesRevisit.TextChanged+=(_,_)=>Validate();
+        stagesInput.SelectionChanged+=(_,_)=>Validate();stagesButton.SelectionChanged+=(_,_)=>Validate();
+        foreach(var line in stagesLines)line.TextChanged+=(_,_)=>Validate();
         timedSuggestions.SelectionChanged+=(_,_)=>{if(timedSuggestions.SelectedItem is string value)timedKey.Text=value;};
         timedKey.TextChanged+=(_,_)=>Validate();timedSeconds.TextChanged+=(_,_)=>Validate();timedStart.TextChanged+=(_,_)=>Validate();timedEnd.TextChanged+=(_,_)=>Validate();
         timedInput.SelectionChanged+=(_,_)=>Validate();timedButton.SelectionChanged+=(_,_)=>Validate();
@@ -385,7 +420,7 @@ internal sealed class TriggerScriptPickerWindow : Window
         exchangeSuccess.TextChanged+=(_,_)=>Validate();rewardKey.TextChanged+=(_,_)=>Validate();rewardAmount.TextChanged+=(_,_)=>Validate();
         portalBlock.TextChanged+=(_,_)=>Validate();questKey.SelectionChanged+=(_,_)=>Validate();questButton.SelectionChanged+=(_,_)=>Validate();
         questOutcome.SelectionChanged+=(_,_)=>Validate();questDestination.SelectionChanged+=(_,_)=>Validate();
-        recipes.SelectionChanged+=(_,_)=>{if((recipes.SelectedIndex is 6 or 7 or 8 or 9 or 10 or 11 or 12)&&Height<650)Height=650;};
+        recipes.SelectionChanged+=(_,_)=>{if((recipes.SelectedIndex is 6 or 7 or 8 or 9 or 10 or 11 or 12 or 13)&&Height<650)Height=650;};
         cancel.Click += (_, _) => Close();
         apply.Click += (_, _) => { if (Read() is { } result) Close(result); };
         Content = grid; Validate();

@@ -33,12 +33,22 @@ internal sealed partial class RuntimePreviewWindow
     internal Point CameraCenter => new(-_cameraOffset.X / _cameraZoom, -_cameraOffset.Y / _cameraZoom);
     internal double CameraZoom => _cameraZoom;
 
+    /// <summary>Resolve the first matching live snapshot; free cameras never scan the scene.</summary>
+    internal static RuntimeEntitySnapshot? FindFollowTarget(IReadOnlyList<RuntimeEntitySnapshot> snapshots, Guid? id)
+    {
+        return id.HasValue ? FindConfiguredFollowTarget(snapshots, id) : null;
+    }
+
+    /// <summary>Preserve the previous enumeration and first-match semantics for configured cameras.</summary>
+    private static RuntimeEntitySnapshot? FindConfiguredFollowTarget(IReadOnlyList<RuntimeEntitySnapshot> snapshots, Guid? id)
+        => snapshots.FirstOrDefault(e => e.Id == id);
+
     /// <summary>Centers on the live native transform; missing or disabled targets fall back to free view.</summary>
     private void UpdateFollowCamera(double elapsed)
     {
         ApplyCameraChanges();
         var targetId = _graphCameraTarget ?? _authoredCamera.Target;
-        var target = _lastSnapshot.FirstOrDefault(entity => entity.Id == targetId);
+        var target = FindFollowTarget(_lastSnapshot, targetId);
         _cameraTargetAvailable = target is not null;
         _followCameraButton.IsEnabled = _cameraTargetAvailable;
         if (FollowingCamera && target is not null)

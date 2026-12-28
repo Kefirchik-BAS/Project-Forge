@@ -1,4 +1,6 @@
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 using Avalonia.Input;
 using Avalonia.VisualTree;
@@ -88,6 +90,20 @@ public partial class MainWindow
             T Find<T>(string name) where T : Control => preview.GetVisualDescendants().OfType<T>().Single(x => x.Name == name);
             var toggle = Find<CheckBox>("GraphNodeValueRecord"); var history = Find<CheckBox>("GraphHistoryRecord");
             var report = Find<TextBlock>("GraphNodeValueReport"); var picker = Find<ComboBox>("GraphNodeValuePicker");
+            var valuesTab = Find<ToggleButton>("GraphDebuggerTabValues");
+            var sessionTab = Find<ToggleButton>("GraphDebuggerTabSession");
+            var eventsTab = Find<ToggleButton>("GraphDebuggerTabEvents");
+            var pointsTab = Find<ToggleButton>("GraphDebuggerTabBreakpoints");
+            var exchangeTab = Find<ToggleButton>("GraphDebuggerTabExchange");
+            var overviewTab = Find<ToggleButton>("GraphDebuggerTabOverview");
+            var scroll = Find<ScrollViewer>("GraphDebuggerScroll");
+            void Select(ToggleButton tab) => tab.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Select(valuesTab);
+            if (valuesTab.IsChecked != true || overviewTab.IsChecked == true || !toggle.IsEffectivelyVisible ||
+                !history.IsEffectivelyVisible || Find<TextBlock>("GraphSessionReport").IsEffectivelyVisible ||
+                Find<TextBlock>("GraphDebugReport").IsEffectivelyVisible || !Find<TextBlock>("GraphNodeValueHelp").IsEffectivelyVisible ||
+                world.LogicNodeValueTraceEnabled)
+                throw new Exception("Focused values section did not preserve opt-in and shared event toolbar");
             world.SetPreviewFocus(true);
             if (!world.SetGraphKey("A", true)) throw new Exception("Focus fixture could not hold game input");
             // Use the real focus route; on a host without native focus, raise its same routed event deterministically.
@@ -96,7 +112,8 @@ public partial class MainWindow
             if (world.SetGraphKey("A", false)) throw new Exception("Recording checkbox did not clear game input focus");
             world.SetPreviewFocus(true);
             toggle.IsChecked = true; history.IsChecked = true;
-            if (world.InspectLogic()!.NodeValues.Length != 0 || !world.LogicNodeValueTraceEnabled)
+            if (world.InspectLogic()!.NodeValues.Length != 0 || !world.LogicNodeValueTraceEnabled || valuesTab.IsChecked != true ||
+                Find<TextBlock>("GraphNodeValueHelp").IsEffectivelyVisible)
                 throw new Exception("Node values fabricated before recording");
             world.Step(); preview.Render(world.CaptureSnapshot());
             var first = world.InspectLogic()!.NodeValues;
@@ -120,14 +137,56 @@ public partial class MainWindow
             var historyPicker = Find<ComboBox>("GraphHistoryEvent"); historyPicker.SelectedIndex = 2;
             if (!(report.Text ?? "").Contains("1 → 2") || (report.Text ?? "").Contains("2 → 3"))
                 throw new Exception("History showed current rather than captured node values");
-            picker.SelectedIndex = 0; CaptureTestWindow(preview, "graph-node-values");
+            var selectedEvent = historyPicker.SelectedItem;
+            var selectedValue = picker.SelectedItem!.ToString();
+            Select(sessionTab);
+            if (sessionTab.IsChecked != true || !Find<TextBlock>("GraphSessionReport").IsEffectivelyVisible ||
+                report.IsEffectivelyVisible || !(Find<TextBlock>("GraphSessionReport").Text ?? "").Contains("Energy = 2") ||
+                !historyPicker.IsEffectivelyVisible || !ReferenceEquals(selectedEvent, historyPicker.SelectedItem) &&
+                    selectedEvent?.ToString() != historyPicker.SelectedItem?.ToString())
+                throw new Exception("Session navigation switched the historical event or exposed other sections");
+            Select(eventsTab);
+            if (!Find<TextBlock>("GraphDebugReport").IsEffectivelyVisible || report.IsEffectivelyVisible ||
+                !(Find<TextBlock>("GraphDebugReport").Text ?? "").Contains("Counter = 2"))
+                throw new Exception("Event section did not share the selected history");
+            Select(pointsTab);
+            if (!Find<TextBlock>("GraphBreakpointStatus").IsEffectivelyVisible || report.IsEffectivelyVisible)
+                throw new Exception("Breakpoint controls not reachable independently");
+            Select(exchangeTab);
+            if (!Find<TextBlock>("GraphCSharpExchangeReport").IsEffectivelyVisible || report.IsEffectivelyVisible)
+                throw new Exception("C# exchange controls not reachable independently");
+            world.SetPreviewFocus(true);
+            // Focused navigation keys must not queue a gameplay key, even if a host restored world focus.
+            exchangeTab.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.A });
+            exchangeTab.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyUpEvent, Key = Key.A });
+            Select(overviewTab);
+            if (!report.IsEffectivelyVisible || !Find<TextBlock>("GraphDebugReport").IsEffectivelyVisible)
+                throw new Exception("Overview no longer exposes the complete debugger");
+            Select(valuesTab);
+            if (picker.SelectedItem?.ToString() != selectedValue || !world.LogicHistoryEnabled || !world.LogicNodeValueTraceEnabled ||
+                world.InspectLogicHistory().Length != 2 || world.InspectLogic()!.Variables.Single(v => v.Id == count).Value != 3)
+                throw new Exception("Switching debugger views changed capture, selected node or world");
+            picker.SelectedIndex = 0;
+            // Wait for real geometry; the captured value row and fixed history must be visible above the fold.
+            bool visible = false;
+            for (int attempt = 0; attempt < 100; attempt++)
+            {
+                await Task.Delay(20);
+                if (report.Bounds.Height > 0 && report.TranslatePoint(new Point(0,0), scroll) is Point top &&
+                    top.Y >= -1 && scroll.Viewport.Height > top.Y + Math.Min(report.Bounds.Height, 18) &&
+                    scroll.Offset.Y < 1 && historyPicker.IsEffectivelyVisible && valuesTab.IsEffectivelyVisible)
+                { visible = true; break; }
+            }
+            if (!visible) throw new Exception($"Visible value report not reachable without scrolling: offset={scroll.Offset}, viewport={scroll.Viewport}, report={report.Bounds}");
+            CaptureTestWindow(preview, "graph-node-values-focused");
             toggle.IsChecked = false;
             if (world.InspectLogic()!.NodeValues.Length != 0 || !(report.Text ?? "").Contains("1 → 2"))
                 throw new Exception("Disabling capture retained live values or destroyed history");
             historyPicker.SelectedIndex = 0;
             world.Step(); preview.Render(world.CaptureSnapshot());
-            if (world.InspectLogic()!.NodeValues.Length != 0 || world.InspectLogic()!.Variables.Single(v => v.Id == count).Value != 4)
-                throw new Exception("Stopping capture changed graph execution");
+            if (world.InspectLogic()!.NodeValues.Length != 0 || world.InspectLogic()!.Variables.Single(v => v.Id == count).Value != 4 ||
+                world.InspectLogicHistory().Length != 3 || world.InspectLogicHistory().Last().Snapshot.EventType != "GraphTimer")
+                throw new Exception("Stopping capture or debugger navigation changed graph execution");
         }
         finally { preview.Close(); }
         if ((await ProjectService.ReadSceneGraphSourceAsync(project, scene))?.Digest != graph.Digest)

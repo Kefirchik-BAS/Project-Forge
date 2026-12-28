@@ -11,6 +11,150 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Author a four-line conversation and prove fresh inputs, saved progress and post-completion revisit.</summary>
+    private async Task VerifyStagedConversationRecipeAsync(DirectoryInfo root)
+    {
+        const string key="Dialogue.Progress",occupied="Dialogue.Other",revisit="Больше сведений нет",caption="Реплики: ";
+        string[] lines=["Здравствуйте, путешественник.","Верхняя тропа свободна.","Не забудьте точку сохранения.","Удачи в пути!"];
+        string L(string resource)=>EditorLocalization.Get(resource);
+        var project=await _projectService.CreateAsync(root.FullName,"Последовательный диалог");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        ForgeSceneEntity Object(string name,double x)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name},new ForgeTransform2D(x,0,0,1,1));
+        ForgeSceneEntity Zone(string name,double x,int action=0)=>SceneBox2D.Write(Object(name,x),new SceneBox2D(12,30,IsTrigger:true,TriggerAction:action));
+        var player=SceneBox2D.Write(Object("Игрок",0),new SceneBox2D(4,4));var npc=Zone("Собеседник",60);var checkpoint=Zone("Точка",100,6);
+        var button=new HudButton{Id=Guid.NewGuid(),Text="Говорить",Anchor=HudAnchor.TopRight,OffsetX=12,OffsetY=12,Width=160,Height=40,FontSize=16,Color="#FFFFFF",Background="#205040"};
+        var text=new HudText{Id=Guid.NewGuid(),Text=caption,Anchor=HudAnchor.TopLeft,OffsetX=12,OffsetY=8,Width=260,Height=30,FontSize=17,Color="#FFFFFF",Binding=new HudBinding{Source=HudValueSource.SessionInt,SessionKey=key}};
+        scene=SceneCheckpointAutosave.Write(SceneHud.Write(new ScenePlayer(player.Id,60).Write(scene with{Entities=[player,npc,checkpoint]}),
+            new HudDocument{Version=1,Texts=[text],Buttons=[button]}),true);
+        await _projectService.SaveSceneAsync(project,scene);
+        var catalog=await _projectService.LoadSceneCatalogAsync(project,scene);
+        var initial=SceneGraphDraft.Create("Диалог",ProjectService.GraphTriggers(scene),ProjectService.GraphSceneTargets(scene,catalog),
+            ProjectService.GraphEntities(scene),ProjectService.GraphButtons(scene),ProjectService.GraphHudElements(scene),hudTexts:ProjectService.GraphHudTexts(scene));
+        var start=initial.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
+        var continuation=initial.Document.Connections.Single(e=>e.FromNodeId==start&&e.FromPortId=="out").ToNodeId;
+        var writer=initial.AddNode(GraphNodeTypes.CommandSessionInt,600,300);initial.SetProperties(writer,occupied,null,1,sessionOperation:"set");
+        initial.Connect(start,"out",writer);initial.Connect(writer,"out",continuation);
+        var original=initial.Document;var settings=new StagedConversationSettings(key,lines,revisit,"E",button.Id);
+        foreach(var invalid in new[]{settings with{ProgressKey=occupied},settings with{Lines=["одна"]},settings with{Lines=["1","2","3","4","5"]},
+            settings with{Lines=["1"," "]},settings with{Key=null,Button=null},settings with{ProgressKey=CollectibleScriptSettings.FlagKey(npc.Id)}})
+        {
+            try{initial.AttachStagedConversation(scene,npc,invalid);throw new Exception("Invalid staged conversation accepted");}catch(InvalidOperationException){}
+            if(!ReferenceEquals(initial.Document,original))throw new Exception("Invalid staged conversation changed graph");
+        }
+        await ProjectService.SaveSceneGraphAsync(project,scene,initial.Document,null);
+        var preset=MechanicPreset.All.Single(p=>p.Id=="StagedConversation");
+        if(preset.Unavailable(scene,npc,false,false) is not null||preset.Unavailable(scene,player,false,false) is null||preset.Unavailable(scene,checkpoint,false,false) is null)
+            throw new Exception("Staged conversation catalog eligibility");
+        await ShowProjectAsync(project);RefreshHierarchy(npc.Id);OnAttachVisualScriptClick(this,new RoutedEventArgs());
+        async Task Until(Func<bool> ok,string error){for(int i=0;i<200&&!ok();i++)await Task.Delay(40);if(!ok())throw new Exception(error);}
+        TriggerScriptPickerWindow? picker=null;
+        await Until(()=>(picker=OwnedWindows.OfType<TriggerScriptPickerWindow>().SingleOrDefault(w=>w.IsVisible)) is not null,"Staged conversation picker missing");
+        T Find<T>(string name)where T:Control=>picker!.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        try
+        {
+            Find<ComboBox>("TriggerScriptRecipe").SelectedIndex=13;
+            var apply=Find<Button>("TriggerScriptApply");var resource=Find<TextBox>("TriggerStagesKey");var count=Find<ComboBox>("TriggerStagesCount");
+            await Until(()=>resource.IsEffectivelyVisible&&!Find<TextBox>("TriggerTimedSeconds").IsEffectivelyVisible,"Staged conversation exposed unrelated settings");
+            resource.Text=key;count.SelectedItem=4;
+            for(int i=0;i<lines.Length;i++)Find<TextBox>("TriggerStagesLine"+(i+1)).Text=lines[i];
+            Find<TextBox>("TriggerStagesRevisit").Text=revisit;
+            var buttons=Find<ComboBox>("TriggerStagesButton");buttons.SelectedItem=buttons.Items.Cast<object>().Single(o=>o.ToString()!.Contains(button.Id.ToString("D")));
+            await Until(()=>apply.IsEnabled&&Find<TextBox>("TriggerStagesLine4").IsEffectivelyVisible,"Valid four-line conversation unavailable");
+            resource.Text=occupied;await Until(()=>!apply.IsEnabled,"Staged conversation accepted existing writer");
+            resource.Text=key;await Until(()=>apply.IsEnabled,"Staged conversation key not restored");
+            Find<TextBox>("TriggerStagesLine4").Text=" ";await Until(()=>!apply.IsEnabled,"Staged conversation accepted blank line");
+            count.SelectedItem=2;await Until(()=>apply.IsEnabled&&!Find<TextBox>("TriggerStagesLine4").IsEffectivelyVisible,"Hidden unused lines affected two-line conversation");
+            count.SelectedItem=4;await Until(()=>!apply.IsEnabled&&Find<TextBox>("TriggerStagesLine4").IsEffectivelyVisible,"Staged conversation ignored blank visible line");
+            Find<TextBox>("TriggerStagesLine4").Text=lines[3];
+            await Until(()=>apply.IsEnabled&&Find<TextBlock>("TriggerStagesPreview").Text is {} preview&&preview.Contains(key)&&
+                lines.All(line=>preview.Contains(line))&&preview.Contains(revisit)&&preview.Contains(button.Id.ToString("D")),"Staged conversation preview insufficient");
+            apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Until(()=>!picker!.IsVisible,"Staged conversation picker not closed");
+        }finally{if(picker?.IsVisible==true)picker.Close();}
+        GraphEditorWindow? graph=null;
+        await Until(()=>(graph=OwnedWindows.OfType<GraphEditorWindow>().SingleOrDefault(w=>w.IsVisible)) is not null,"Staged conversation graph editor missing");
+        try
+        {
+            Button Action(string resource)=>graph!.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L(resource));
+            var undo=Action("GraphUndo");var redo=Action("GraphRedo");
+            if(!undo.IsEnabled)throw new Exception("Staged conversation missing undo");
+            undo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Until(()=>!undo.IsEnabled&&redo.IsEnabled,"Staged conversation not one undo");
+            redo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Until(()=>undo.IsEnabled,"Staged conversation redo missing");
+            Action("SaveNow").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Until(()=>!graph!.IsVisible,"Staged conversation graph not saved");
+        }finally{if(graph?.IsVisible==true)graph.Close(false);}
+        var authored=await ProjectService.LoadSceneGraphAsync(project,scene)??throw new Exception("Staged conversation graph missing");
+        if(authored.Document.Nodes.Any(n=>n.NodeTypeId is GraphNodeTypes.Timer or GraphNodeTypes.Win or GraphNodeTypes.Lose or GraphNodeTypes.ChangeScene)||
+            !SceneSessionKeyCatalog.WrittenKeys(scene,authored.Document).SetEquals(new[]{key,occupied}))
+            throw new Exception("Staged conversation generated unexpected timer, terminal or state");
+        var session=new GraphSessionState();var instance=authored.Compiled.Instantiate(session:session);instance.Start();
+        if(instance.ClickUi(button.Id,GraphCompiler.MaxNodes).Message!=L("ScriptStagesOutside")||session.Read(key)!=0)throw new Exception("Staged conversation direct outside input");
+        session.TryWrite(key,int.MinValue);instance.Enter(npc.Id);
+        for(int i=0;i<lines.Length;i++)
+            if(instance.ClickUi(button.Id,GraphCompiler.MaxNodes).Message!=lines[i]||session.Read(key)!=i+1)
+                throw new Exception("Staged conversation direct sequence mismatch");
+        if(instance.ClickUi(button.Id,GraphCompiler.MaxNodes).Message!=revisit||session.Read(key)!=4)throw new Exception("Staged conversation direct revisit");
+        session.TryWrite(key,int.MaxValue);
+        if(instance.ClickUi(button.Id,GraphCompiler.MaxNodes).Message!=revisit||session.Read(key)!=int.MaxValue)throw new Exception("Staged conversation lowered completed state");
+        try
+        {
+            OnRunClick(this,new RoutedEventArgs());OnPauseRuntimeClick(this,new RoutedEventArgs());
+            var world=_runtimeService??throw new Exception("Staged conversation F5 missing");await Task.Delay(100);world.SetPreviewFocus(true);
+            void Step(int ticks){for(int i=0;i<ticks;i++)OnStepRuntimeClick(this,new RoutedEventArgs());}
+            void Walk(int direction,int ticks){world.SetMovementKey(direction,true);Step(ticks);world.SetMovementKey(direction,false);}
+            void Press(){world.SetGraphKey("E",true);Step(1);world.SetGraphKey("E",false);Step(1);}
+            void ClickInPreview(){world.QueueHudClick(button.Id);Step(1);}
+            void Expect(int value,string message){if(world.SessionState.Read(key)!=value||world.LogicStatus!=message||world.GameEnded)throw new Exception("Staged conversation F5 mismatch "+value+"/"+world.SessionState.Read(key)+"/"+world.LogicStatus);}
+            Press();Expect(0,L("ScriptStagesOutside"));Walk(3,60);Expect(0,settings.NearPrompt);
+            world.SetGraphKey("E",true);Step(10);Expect(1,lines[0]);world.SetGraphKey("E",false);Step(1);
+            ClickInPreview();Expect(2,lines[1]);Walk(3,40);
+            var midway=world.CaptureCheckpoint()??throw new Exception("Staged conversation F5 midway checkpoint missing");
+            if(midway.Zone!=checkpoint.Id||midway.SharedState?.Read(key)!=2)throw new Exception("Staged conversation F5 midway progress");
+            Press();Expect(2,L("ScriptStagesOutside"));Walk(1,40);Press();Expect(3,lines[2]);ClickInPreview();Expect(4,lines[3]);Press();Expect(4,revisit);
+            Walk(3,40);var completed=world.CaptureCheckpoint()??throw new Exception("Staged conversation F5 completion checkpoint missing");
+            if(completed.SharedState?.Read(key)!=4||midway.SharedState.Read(key)!=2)throw new Exception("Staged conversation checkpoint immutability");
+        }finally{StopRuntime();}
+        string runtime=Path.Combine(root.FullName,"StagesRuntimeFixture"),parent=Path.Combine(root.FullName,"StagesExport"),saves=Path.Combine(root.FullName,"StagesSaves");
+        Directory.CreateDirectory(Path.Combine(runtime,"Engine"));Directory.CreateDirectory(Path.Combine(runtime,"Editor"));Directory.CreateDirectory(parent);
+        File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");WriteRuntimeFixtureManifest(runtime);
+        string exe=await ProjectService.ExportGameAsync(runtime,parent,project,scene),data=Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj");
+        var exported=await _projectService.OpenAsync(data);var auto=CheckpointSaveStore.Autosave(saves,exported.ProjectId);
+        var game=RuntimePreviewWindow.OpenGame(data,saves);
+        bool Displays(string t)=>game.GetVisualDescendants().OfType<TextBlock>().Any(label=>label.IsEffectivelyVisible&&label.Text==t);
+        bool Count(int n)=>Displays(caption+n);
+        void Move(PhysicalKey key,bool down)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=down?KeyDownEvent:KeyUpEvent,PhysicalKey=key});
+        void Click()=>game.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid id&&id==button.Id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        void SmallWindow(){game.Width=640;game.Height=420;game.Show();}
+        async Task Talk(int n,string message)
+        {Click();await Until(()=>Count(n)&&Displays(message),"Staged conversation standalone line "+n+" missing");}
+        async Task Approach(PhysicalKey direction)
+        {Move(direction,true);await Until(()=>Displays(settings.NearPrompt),"Staged conversation standalone NPC unreachable");Move(direction,false);}
+        async Task Save(int n)
+        {Move(PhysicalKey.D,true);await Until(()=>auto.Exists()&&auto.Load().ZoneId==checkpoint.Id&&auto.Load().Session.Any(v=>v.Key==key&&v.Value==n),"Staged conversation standalone save "+n);Move(PhysicalKey.D,false);}
+        async Task Load(int n)
+        {
+            SmallWindow();await Until(()=>Count(0),"Staged conversation standalone reopen fresh state");
+            game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.Escape});game.UpdateLayout();
+            var slots=game.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="GameSaveSlotChoice");
+            slots.SelectedIndex=CheckpointSaveStore.SlotCount;
+            var load=game.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L("GameLoadCheckpoint"));
+            await Until(()=>load.IsEffectivelyVisible&&load.IsEnabled,"Staged conversation auto load unavailable");
+            load.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Until(()=>Count(n),"Staged conversation restored progress "+n);
+        }
+        try
+        {
+            SmallWindow();await Until(()=>Count(0),"Staged conversation standalone initial HUD");await Talk(0,L("ScriptStagesOutside"));
+            await Approach(PhysicalKey.D);await Talk(1,lines[0]);await Talk(2,lines[1]);await Save(2);
+        }finally{game.Close();}
+        game=RuntimePreviewWindow.OpenGame(data,saves);
+        try
+        {
+            await Load(2);await Approach(PhysicalKey.A);await Talk(3,lines[2]);await Talk(4,lines[3]);await Talk(4,revisit);
+            CaptureTestWindow(game,"staged-conversation-complete-small");await Save(4);
+        }finally{game.Close();}
+        game=RuntimePreviewWindow.OpenGame(data,saves);
+        try{await Load(4);await Approach(PhysicalKey.A);await Talk(4,revisit);}
+        finally{game.Close();}
+    }
+
     /// <summary>Complete a generated timed route after expiry and retry, then win after reopening the exported checkpoint.</summary>
     private async Task VerifyTimedRelayTemplateAsync(DirectoryInfo root)
     {

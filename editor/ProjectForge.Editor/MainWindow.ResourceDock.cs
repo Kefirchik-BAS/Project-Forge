@@ -88,6 +88,7 @@ public partial class MainWindow
         var current = CapturePanels();
         _layout = current with { ResourceTab = active, Output = showConsole || current.Output };
         _focusScene = false;
+        _bottomPanelCollapsed = false; // explicit tab navigation reopens the bottom pane
         ArrangePanels();
         SavePanels();
         if (focus && active) _resourceDock?.FocusSearch();
