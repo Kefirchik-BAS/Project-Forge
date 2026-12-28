@@ -47,6 +47,7 @@
           <MenuItem x:Name="CutObjectsMenu" Header="{DynamicResource CutObjectsMenu}" Click="OnObjectClipboardClick"/>
           <MenuItem x:Name="PasteObjectsMenu" Header="{DynamicResource PasteObjectsMenu}" IsEnabled="False" Click="OnObjectClipboardClick"/>
           <MenuItem x:Name="PasteOriginalMenu" Header="{DynamicResource PasteOriginalMenu}" IsEnabled="False" Click="OnObjectClipboardClick"/>
+          <MenuItem x:Name="SceneObjectFindMenu" Header="{DynamicResource SceneObjectFindMenu}" Click="OnSceneObjectFinderClick"/>
           <MenuItem x:Name="FocusObjectsMenu" Header="{DynamicResource FocusObjectsMenu}" Click="OnObjectClipboardClick"/>
           <MenuItem Header="{DynamicResource MenuDuplicate}" Click="OnEditClick" />
           <MenuItem x:Name="SelectVisibleMenu" Header="{DynamicResource SelectVisibleMenu}" Click="OnEditClick"/>
@@ -160,9 +161,12 @@
             <Button x:Name="LowerLayer" Grid.Column="1" Content="{DynamicResource LayerDown}" ContentTemplate="{StaticResource SidebarCaption}" IsEnabled="False" HorizontalAlignment="Stretch" Padding="5,4" Click="OnLayerClick"/>
           </Grid>
           <TextBlock Text="{DynamicResource HierarchySearch}" FontSize="10" Foreground="#B3BAC9" />
-          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="5">
+          <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="5">
             <TextBox x:Name="SceneHierarchySearch" AutomationProperties.Name="{DynamicResource HierarchySearch}" ToolTip.Tip="{DynamicResource HierarchySearchHelp}" />
             <Button Grid.Column="1" Content="×" ToolTip.Tip="{DynamicResource ClearHierarchySearch}" Click="OnClearHierarchySearch" />
+            <Button Grid.Column="2" x:Name="SceneObjectFindButton" Padding="5,4" Click="OnSceneObjectFinderClick" ToolTip.Tip="{DynamicResource SceneObjectFindMenu}" AutomationProperties.Name="{DynamicResource SceneObjectFindTitle}">
+              <PathIcon Width="12" Height="12" Data="M6,2 A4,4 0 1 1 6,10 A4,4 0 1 1 6,2 M9,9 L13,13"/>
+            </Button>
           </Grid>
           <Grid ColumnDefinitions="*,*" ColumnSpacing="5">
             <Button x:Name="VisibilityButton" Content="{DynamicResource HideObjects}" ContentTemplate="{StaticResource SidebarCaption}" IsEnabled="False" Padding="4" HorizontalAlignment="Stretch" Click="OnViewStateClick"/>

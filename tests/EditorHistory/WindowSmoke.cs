@@ -10149,6 +10149,28 @@ public partial class MainWindow
         var a = await Current(first.SceneId);
         Guid firstStart = draftA.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Start).Id;
         var beforeSplice = a.GraphCloseStateForSmoke();
+        // A real toolbar toggle changes only the presentation, retaining exact links and selected-wire styling.
+        var wireToggle = Find<CheckBox>(a, "GraphCurvedWires");
+        var wires = a.GetVisualDescendants().OfType<GraphWire>().ToArray();
+        if (wires.Length == 0 || !wireToggle.IsChecked.GetValueOrDefault() || wires.Any(w => !w.Curved || w.IsHitTestVisible))
+            throw new Exception("Smooth graph wires missing by default");
+        var wireState = wires.Select(w => (w.StartPoint, w.EndPoint, w.Stroke, w.StrokeThickness, w.Opacity)).ToArray();
+        wireToggle.IsChecked = false;
+        if (!a.GetVisualDescendants().OfType<GraphWire>().SequenceEqual(wires) || wires.Any(w => w.Curved) ||
+            !wires.Select(w => (w.StartPoint, w.EndPoint, w.Stroke, w.StrokeThickness, w.Opacity)).SequenceEqual(wireState))
+            throw new Exception("Straight wire setting rebuilt links or changed selection/styling");
+        wireToggle.IsChecked = true;
+        if (wires.Any(w => !w.Curved) || !ReferenceEquals(a.GraphCloseStateForSmoke().Document, beforeSplice.Document))
+            throw new Exception("Wire style altered the authored graph");
+        var route = new GraphWire(Avalonia.Media.Brushes.MediumAquamarine);
+        route.Update(new Point(120, 100), new Point(40, 260), GraphWire.Outward(new Point(80, 0), 160, 100),
+            GraphWire.Outward(new Point(60, 100), 160, 100), new Size(800, 600), true);
+        if (route.FirstHandle.X != route.StartPoint.X || route.FirstHandle.Y >= route.StartPoint.Y ||
+            route.SecondHandle.X != route.EndPoint.X || route.SecondHandle.Y <= route.EndPoint.Y || route.Width <= 0 || route.Height <= 0)
+            throw new Exception("Curve did not follow customized top/bottom ports for a backwards connection");
+        route.Update(new Point(20, 20), new Point(120, 240), new Vector(-1, 0), new Vector(1, 0), new Size(800, 600), true);
+        if (route.FirstHandle.X < 4 || route.FirstHandle.X >= route.StartPoint.X || route.SecondHandle.X <= route.EndPoint.X)
+            throw new Exception("Curve handle exceeded the reachable canvas");
         // The minimap navigates the real ScrollViewer, not the authored graph or the selection.
         var miniSection = Find<Expander>(a, "GraphMiniMapSection");
         miniSection.IsExpanded = true;
@@ -14938,6 +14960,7 @@ public partial class MainWindow
         await TraceSmokeStageAsync(nameof(VerifyQuestTurnInRecipeAsync), () => VerifyQuestTurnInRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyRepeatableExchangeRecipeAsync), () => VerifyRepeatableExchangeRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifySharedSwitchRecipeAsync), () => VerifySharedSwitchRecipeAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyProgressZoneRecipeAsync), () => VerifyProgressZoneRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyLockedPortalRecipeAsync), () => VerifyLockedPortalRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyQuestLabTemplateAsync), () => VerifyQuestLabTemplateAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyVaultEscapeTemplateAsync), () => VerifyVaultEscapeTemplateAsync(root));
@@ -19109,9 +19132,93 @@ public partial class MainWindow
         if (!rejected) throw new Exception("Duplicate material identity");
     }
 
+    /// <summary>Compare the real editor painter order to its original stable two-key implementation.</summary>
+    private Task VerifyManualPainterOrderAsync()
+    {
+        static IEnumerable<ForgeSceneEntity> Before(IEnumerable<ForgeSceneEntity> rows, bool depth) =>
+            rows.OrderBy(entity => SceneSpritePresentation.Read(entity)?.RenderLayer ?? 0)
+                .ThenBy(entity => depth ? (SceneSpritePresentation.Read(entity) ?? SceneSpritePresentation.Default)
+                    .Depth(ForgeSceneTransform2D.Read(entity)) : 0);
+
+        static ForgeSceneEntity[] Fixture(int count)
+        {
+            var rows = Enumerable.Range(0, count).Select(i =>
+            {
+                var entity = ForgeSceneTransform2D.Write(new ForgeSceneEntity
+                {
+                    Id = Guid.NewGuid(), Enabled = i % 3 != 0
+                }, new ForgeTransform2D(0, (i % 17) - 8, 0, 1, 1));
+                return i % 11 == 0 ? entity : (SceneSpritePresentation.Default with
+                {
+                    RenderLayer = (i % 7) switch { 0 => -1000, 1 => 1000, _ => (i % 7) - 3 },
+                    SortOffsetY = (i % 9) switch { 0 => -10000, 1 => 10000, _ => (i % 9) - 4 },
+                    OpacityPercent = 40 + i % 61, MirrorFlags = i % 4, TintRgb = 0xCC8844, BlendMode = i % 2
+                }).Write(entity);
+            }).ToArray();
+            return JsonSerializer.Deserialize<ForgeSceneEntity[]>(JsonSerializer.Serialize(rows))!;
+        }
+
+        static void Check(ForgeSceneEntity[] rows)
+        {
+            foreach (bool depth in new[] { false, true })
+            {
+                var expected = Before(rows, depth).ToArray();
+                var actual = SceneSpritePresentation.DrawOrder(rows, depth);
+                if (!expected.SequenceEqual(actual) || !expected.Reverse().SequenceEqual(actual.Reverse()) ||
+                    !ReferenceEquals(expected.LastOrDefault(e => e.Enabled), actual.LastOrDefault(e => e.Enabled)))
+                    throw new Exception("Editor painter order, ties, reverse hit-test order or enabled hit mismatch");
+            }
+        }
+
+        var sample = Fixture(64);
+        Check(sample);
+        // The sort is deferred and must reflect current component payload/order, never a cached revision.
+        var deferred = SceneSpritePresentation.DrawOrder(sample);
+        var component = sample.First(e => SceneSpritePresentation.Read(e).HasValue).Components
+            .Single(c => c.TypeId == SceneSpritePresentation.TypeId);
+        component.Data["render_layer"] = -1000;
+        Array.Reverse(sample);
+        Check(sample);
+        if (!Before(sample, false).SequenceEqual(deferred)) throw new Exception("Stale editor painter order");
+        component.Data["render_layer"] = 1001;
+        try
+        {
+            _ = SceneSpritePresentation.DrawOrder(sample).ToArray();
+            throw new Exception("Malformed painter key was accepted");
+        }
+        catch (InvalidDataException) { }
+
+        if (Environment.GetEnvironmentVariable("FORGE_MEASURE_MANUAL_PAINTER") == "1")
+        {
+            foreach (int count in new[] { 64, 1024 })
+            {
+                var rows = Fixture(count);
+                Check(rows);
+                foreach (bool current in new[] { false, true, true, false })
+                {
+                    IEnumerable<ForgeSceneEntity> Order() => current
+                        ? SceneSpritePresentation.DrawOrder(rows) : Before(rows, false);
+                    for (int i = 0; i < 16; ++i) foreach (var _ in Order()) { }
+                    long checksum = 0;
+                    long bytes = GC.GetAllocatedBytesForCurrentThread();
+                    long start = System.Diagnostics.Stopwatch.GetTimestamp();
+                    const int repetitions = 128;
+                    for (int i = 0; i < repetitions; ++i)
+                        foreach (var entity in Order()) checksum += entity.Id.GetHashCode();
+                    var elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds / repetitions;
+                    bytes = (GC.GetAllocatedBytesForCurrentThread() - bytes) / repetitions;
+                    Console.WriteLine($"Actual editor painter manual {count}, current={current}: {elapsed:F3}ms/{bytes}B checksum={checksum}");
+                }
+            }
+        }
+        Console.WriteLine("Actual editor painter manual/depth order, ties, hit-test and mutation PASS.");
+        return Task.CompletedTask;
+    }
+
     /// <summary>Checks bounded appearance settings, editor rendering, history, persistence and prefab copying.</summary>
     private async Task VerifySpritePresentationAuthoringAsync(string asset, ForgeSceneManifest baseline)
     {
+        await VerifyManualPainterOrderAsync();
         VerifyMaterials(baseline);
         var pose = new ForgeTransform2D(10, 20, 15, 1, 1);
         var appearance = new SceneSpritePresentation(50, 50, 0, 20);
@@ -19996,6 +20103,7 @@ public partial class MainWindow
             await TraceAuthoringSmokeStageAsync(nameof(VerifyInspectorTransformToolsAsync), () => VerifyInspectorTransformToolsAsync(root));
             await TraceAuthoringSmokeStageAsync(nameof(VerifyGroupTransformAsync), () => VerifyGroupTransformAsync(root));
             await TraceAuthoringSmokeStageAsync(nameof(VerifyGroupRenameAsync), () => VerifyGroupRenameAsync(root));
+            await TraceAuthoringSmokeStageAsync(nameof(VerifySceneObjectFinderAsync), () => VerifySceneObjectFinderAsync(root));
             await TraceAuthoringSmokeStageAsync(nameof(VerifyGroupPivotAsync), () => VerifyGroupPivotAsync(root));
             await TraceAuthoringSmokeStageAsync(nameof(VerifyGroupAppearanceAsync), () => VerifyGroupAppearanceAsync(root));
             await TraceSmokeStageAsync(nameof(VerifyGroupRuntimeStateAsync), () => VerifyGroupRuntimeStateAsync(root));

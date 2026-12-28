@@ -11,6 +11,132 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Author a periodic progress zone via real picker, prove fixed-tick/cap semantics, and play F5/exported game.</summary>
+    private async Task VerifyProgressZoneRecipeAsync(DirectoryInfo root)
+    {
+        const string key="Zone.Progress",enterText="Оставайтесь здесь",completeText="Зона заполнена";
+        var project=await _projectService.CreateAsync(root.FullName,"Зона накопления");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        ForgeSceneEntity Object(string name,double x)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name},new ForgeTransform2D(x,0,0,1,1));
+        ForgeSceneEntity Zone(string name,double x,int action=0)=>SceneBox2D.Write(Object(name,x),new SceneBox2D(12,30,IsTrigger:true,TriggerAction:action));
+        var player=SceneBox2D.Write(Object("Игрок",0),new SceneBox2D(4,4));var zone=Zone("Накопление",60);var insideCheckpoint=Zone("Точка внутри",65,6);var checkpoint=Zone("Точка",100,6);
+        var text=new HudText{Id=Guid.NewGuid(),Text="Прогресс: ",Anchor=HudAnchor.TopLeft,OffsetX=12,OffsetY=8,Width=260,Height=30,FontSize=17,Color="#FFFFFF",Binding=new HudBinding{Source=HudValueSource.SessionInt,SessionKey=key}};
+        scene=SceneHud.Write(new ScenePlayer(player.Id,60).Write(scene with{Entities=[player,zone,insideCheckpoint,checkpoint]}),new HudDocument{Version=1,Texts=[text]});
+        await _projectService.SaveSceneAsync(project,scene);
+        var catalog=await _projectService.LoadSceneCatalogAsync(project,scene);
+        SceneGraphDraft New()=>SceneGraphDraft.Create("Накопление",ProjectService.GraphTriggers(scene),ProjectService.GraphSceneTargets(scene,catalog),
+            ProjectService.GraphEntities(scene),ProjectService.GraphButtons(scene),ProjectService.GraphHudElements(scene),hudTexts:ProjectService.GraphHudTexts(scene));
+        var settings=new ProgressZoneSettings(key,5,2,30,enterText,completeText);
+        var empty=New();var original=empty.Document;
+        foreach(var invalid in new[]{settings with{CounterKey=CollectibleScriptSettings.FlagKey(zone.Id)},settings with{Gain=6},settings with{IntervalTicks=5},settings with{Target=0}})
+        {
+            try{empty.AttachProgressZone(scene,zone,invalid);throw new Exception("Invalid progress zone accepted");}catch(InvalidOperationException){}
+            if(!ReferenceEquals(empty.Document,original)||empty.CanUndo)throw new Exception("Invalid progress zone changed draft");
+        }
+        var preset=MechanicPreset.All.Single(p=>p.Id=="ProgressZone");
+        if(preset.Unavailable(scene,zone,false,false) is not null||preset.Unavailable(scene,player,false,false) is null||
+            preset.Unavailable(scene,checkpoint,false,false) is null)
+            throw new Exception("Progress zone catalog eligibility");
+        await ShowProjectAsync(project);RefreshHierarchy(zone.Id);OnAttachVisualScriptClick(this,new RoutedEventArgs());
+        async Task Until(Func<bool> ok,string error){for(int i=0;i<120&&!ok();i++)await Task.Delay(50);if(!ok())throw new Exception(error);}
+        TriggerScriptPickerWindow? picker=null;
+        await Until(()=>(picker=OwnedWindows.OfType<TriggerScriptPickerWindow>().SingleOrDefault(w=>w.IsVisible)) is not null,"Progress zone picker missing");
+        T Find<T>(string name)where T:Control=>picker!.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        try
+        {
+            Find<ComboBox>("TriggerScriptRecipe").SelectedIndex=11;
+            var apply=Find<Button>("TriggerScriptApply");var resource=Find<TextBox>("TriggerProgressKey");
+            var target=Find<TextBox>("TriggerProgressTarget");var gain=Find<TextBox>("TriggerProgressGain");var interval=Find<TextBox>("TriggerProgressInterval");
+            await Until(()=>resource.IsEffectivelyVisible&&!Find<ComboBox>("TriggerSwitchKey").IsEffectivelyVisible,"Progress zone exposed input binding");
+            resource.Text=key;target.Text="5";gain.Text="2";interval.Text="30";
+            Find<TextBox>("TriggerProgressEnter").Text=enterText;Find<TextBox>("TriggerProgressComplete").Text=completeText;
+            await Until(()=>apply.IsEnabled,"Progress valid settings unavailable");
+            gain.Text="6";await Until(()=>!apply.IsEnabled,"Progress accepted gain above cap");
+            gain.Text="2";await Until(()=>apply.IsEnabled,"Progress gain not restored");
+            interval.Text="0";await Until(()=>!apply.IsEnabled,"Progress accepted zero interval");
+            interval.Text="30";
+            await Until(()=>apply.IsEnabled&&Find<TextBlock>("TriggerProgressPreview").Text is {} preview&&preview.Contains(key)&&preview.Contains("30")&&preview.Contains(enterText)&&preview.Contains(completeText),"Progress preview missing exact terms");
+            apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Until(()=>!picker!.IsVisible,"Progress picker not closed");
+        }finally{if(picker?.IsVisible==true)picker.Close();}
+        GraphEditorWindow? graph=null;
+        await Until(()=>(graph=OwnedWindows.OfType<GraphEditorWindow>().SingleOrDefault(w=>w.IsVisible)) is not null,"Progress graph editor missing");
+        try
+        {
+            Button Action(string resource)=>graph!.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==EditorLocalization.Get(resource));
+            var undo=Action("GraphUndo");var redo=Action("GraphRedo");
+            if(!undo.IsEnabled)throw new Exception("Progress missing undo");
+            undo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Until(()=>!undo.IsEnabled&&redo.IsEnabled,"Progress not one undo");
+            redo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Until(()=>undo.IsEnabled,"Progress redo missing");
+            Action("SaveNow").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Until(()=>!graph!.IsVisible,"Progress graph not saved");
+        }finally{if(graph?.IsVisible==true)graph.Close(false);}
+        var authored=await ProjectService.LoadSceneGraphAsync(project,scene)??throw new Exception("Progress graph missing");
+        if(authored.Document.Nodes.Count(n=>n.NodeTypeId==GraphNodeTypes.Timer)!=1||
+            authored.Document.Nodes.Any(n=>n.NodeTypeId is GraphNodeTypes.Win or GraphNodeTypes.Lose or GraphNodeTypes.ChangeScene))
+            throw new Exception("Progress generated terminal action or duplicate timer");
+        var session=new GraphSessionState();var instance=authored.Compiled.Instantiate(session:session);instance.Start();
+        void Tick(int ticks){for(int i=0;i<ticks;i++)foreach(var due in instance.AdvanceTimerTick())instance.FireTimer(due,GraphCompiler.MaxNodes);}
+        Tick(30);if(session.Read(key)!=0||session.Count!=0)throw new Exception("Progress outside allocated a key");
+        instance.Enter(zone.Id);Tick(29);if(session.Read(key)!=0)throw new Exception("Progress early timer");
+        Tick(1);if(session.Read(key)!=2)throw new Exception("Progress exact interval");
+        instance.Exit(zone.Id);Tick(90);if(session.Read(key)!=2)throw new Exception("Progress outside changed state");
+        instance.Enter(zone.Id);Tick(30);if(session.Read(key)!=4)throw new Exception("Progress resume failed");
+        Tick(30);if(session.Read(key)!=5)throw new Exception("Progress cap overshot");
+        Tick(60);if(session.Read(key)!=5)throw new Exception("Progress cap repeated");
+        session.TryWrite(key,int.MaxValue);Tick(30);if(session.Read(key)!=int.MaxValue)throw new Exception("Progress reduced higher state");
+        session.TryWrite(key,int.MinValue);Tick(30);if(session.Read(key)!=int.MinValue+2)throw new Exception("Progress overflow safety");
+        PreviewCheckpoint? insideSnapshot=null;
+        try
+        {
+            OnRunClick(this,new RoutedEventArgs());OnPauseRuntimeClick(this,new RoutedEventArgs());
+            var world=_runtimeService??throw new Exception("Progress F5 missing");await Task.Delay(100);world.SetPreviewFocus(true);
+            void Step(int ticks){for(int i=0;i<ticks;i++)OnStepRuntimeClick(this,new RoutedEventArgs());}
+            void Walk(int direction,int ticks){world.SetMovementKey(direction,true);Step(ticks);world.SetMovementKey(direction,false);}
+            void Expect(int value){if(world.SessionState.Read(key)!=value||world.GameEnded)throw new Exception("Progress F5 mismatch "+value+"/"+world.SessionState.Read(key));}
+            Step(60);Expect(0);Walk(3,60);
+            for(int i=0;i<30&&world.SessionState.Read(key)==0;i++)Step(1);
+            Expect(2);
+            insideSnapshot=world.CaptureCheckpoint()??throw new Exception("Progress inside checkpoint missing");
+            if(insideSnapshot.Zone!=insideCheckpoint.Id)throw new Exception("Progress wrong inside checkpoint");
+            Walk(1,20);Step(90);Expect(2);
+            Walk(3,20);Step(100);Expect(5);
+            Walk(3,40);Step(30);Expect(5);
+            var captured=world.CaptureCheckpoint()??throw new Exception("Progress checkpoint missing");
+            if(captured.SharedState?.Read(key)!=5)throw new Exception("Progress checkpoint mismatch");
+        }finally{StopRuntime();}
+        // A restored checkpoint retains shared progress, but local presence is reconstructed from
+        // actual overlap with the separate progress trigger; it must not wait for a new key or re-entry.
+        var saved=insideSnapshot??throw new Exception("Progress checkpoint snapshot unavailable");
+        int savedValue=saved.SharedState?.Read(key)??0;
+        using(var restored=EngineRuntimeService.StartScene(Path.GetDirectoryName(project.ProjectFilePath)!,scene.Entities,player,60,
+            SceneMovementKeys.Read(scene),saved,authored.Compiled,SceneHud.Read(scene)))
+        {
+            restored.SetPaused(true);restored.SetPreviewFocus(true);
+            if(restored.SessionState.Read(key)!=savedValue)throw new Exception("Progress restored shared value mismatch");
+            for(int i=0;i<31;i++)restored.Step();
+            int expected=Math.Min(5,savedValue+2);
+            if(restored.SessionState.Read(key)!=expected)throw new Exception("Progress checkpoint did not reconstruct presence");
+            restored.SetMovementKey(1,true);for(int i=0;i<20;i++)restored.Step();restored.SetMovementKey(1,false);
+            for(int i=0;i<60;i++)restored.Step();
+            if(restored.SessionState.Read(key)!=expected)throw new Exception("Progress restored world continued outside");
+        }
+        string runtimePath=Path.Combine(root.FullName,"ProgressRuntimeFixture"),parent=Path.Combine(root.FullName,"ProgressExport");
+        Directory.CreateDirectory(Path.Combine(runtimePath,"Engine"));Directory.CreateDirectory(Path.Combine(runtimePath,"Editor"));Directory.CreateDirectory(parent);
+        File.WriteAllText(Path.Combine(runtimePath,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtimePath,"Engine/forge_abi.dll"),"fixture");WriteRuntimeFixtureManifest(runtimePath);
+        var exe=await ProjectService.ExportGameAsync(runtimePath,parent,project,scene);
+        var game=RuntimePreviewWindow.OpenGame(Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj"),Path.Combine(root.FullName,"ProgressSaves"));
+        try
+        {
+            game.Show();
+            bool Displays(string t)=>game.GetVisualDescendants().OfType<TextBlock>().Any(label=>label.IsVisible&&label.Text==t);
+            void Move(bool down)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=down?KeyDownEvent:KeyUpEvent,PhysicalKey=PhysicalKey.D});
+            await Until(()=>Displays("Прогресс: 0"),"Progress exported initial HUD");
+            Move(true);await Until(()=>Displays(enterText),"Progress exported zone unreachable");Move(false);
+            await Until(()=>Displays("Прогресс: 5")&&Displays(completeText),"Progress exported cap unreachable");
+            await Task.Delay(650);if(!Displays("Прогресс: 5"))throw new Exception("Progress exported cap repeated");
+        }finally{game.Close();}
+    }
+
+
     /// <summary>Exercise a shared-state toggle through the real recipe picker, native F5 and exported Data.</summary>
     private async Task VerifySharedSwitchRecipeAsync(DirectoryInfo root)
     {
