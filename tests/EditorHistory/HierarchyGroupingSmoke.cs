@@ -31,6 +31,7 @@ public partial class MainWindow
         var unrelated = new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Unrelated", ParentId = other.Id };
         await _projectService.SaveSceneAsync(project, scene with { Entities = [parent, a, child, collision, b, lockedChild, other, unrelated] });
         await ShowProjectAsync(project);
+        var initialTreeMode = HierarchyTreeToggle.IsChecked;
         project = _currentProject!;
         var before = _currentScene!;
         var selection = new[] { b.Id, child.Id, a.Id };
@@ -110,34 +111,42 @@ public partial class MainWindow
         await Finish(preview, "HierarchyGroupApply");
         _fixedObjects.Remove(lockedChild.Id); Unchanged(); SelectGroup();
 
-        preview = await Open(() => Click(HierarchyGroupButton));
-        Find<TextBox>(preview, "HierarchyGroupName").Text = "Crate group";
-        await Finish(preview, "HierarchyGroupApply");
-        var grouped = _currentScene!;
-        var group = grouped.Entities.Single(entity => before.Entities.All(old => old.Id != entity.Id));
-        if (group.Name != "Crate group" || group.ParentId != parent.Id || group.Enabled || group.PrefabInstance is not null ||
-            group.Components.Length != 1 || ForgeSceneTransform2D.Read(group) != new ForgeTransform2D(20, 10, 0, 1, 1) ||
-            !grouped.Entities.Where(entity => entity.Id != group.Id).Select(entity => entity.Id).SequenceEqual(before.Entities.Select(e => e.Id)) ||
-            _selectedEntityId != group.Id || HierarchyTreeToggle.IsChecked != true || !UndoMenu.IsEnabled || RedoMenu.IsEnabled)
-            throw new Exception("Group parent, order, pose or selected tree visibility incorrect.");
-        foreach (var old in before.Entities)
+        try
         {
-            var next = grouped.Entities.Single(entity => entity.Id == old.Id);
-            var expected = old.Id == a.Id || old.Id == b.Id ? old with { ParentId = group.Id } : old;
-            if (next != expected) throw new Exception("Grouping modified an existing component, identity or descendant.");
+            preview = await Open(() => Click(HierarchyGroupButton));
+            Find<TextBox>(preview, "HierarchyGroupName").Text = "Crate group";
+            await Finish(preview, "HierarchyGroupApply");
+            var grouped = _currentScene!;
+            var group = grouped.Entities.Single(entity => before.Entities.All(old => old.Id != entity.Id));
+            if (group.Name != "Crate group" || group.ParentId != parent.Id || group.Enabled || group.PrefabInstance is not null ||
+                group.Components.Length != 1 || ForgeSceneTransform2D.Read(group) != new ForgeTransform2D(20, 10, 0, 1, 1) ||
+                !grouped.Entities.Where(entity => entity.Id != group.Id).Select(entity => entity.Id).SequenceEqual(before.Entities.Select(e => e.Id)) ||
+                _selectedEntityId != group.Id || HierarchyTreeToggle.IsChecked != true || !UndoMenu.IsEnabled || RedoMenu.IsEnabled)
+                throw new Exception("Group parent, order, pose or selected tree visibility incorrect.");
+            foreach (var old in before.Entities)
+            {
+                var next = grouped.Entities.Single(entity => entity.Id == old.Id);
+                var expected = old.Id == a.Id || old.Id == b.Id ? old with { ParentId = group.Id } : old;
+                if (next != expected) throw new Exception("Grouping modified an existing component, identity or descendant.");
+            }
+            if (!File.ReadAllBytes(before.SceneFilePath).SequenceEqual(saved) || !File.ReadAllBytes(project.ProjectFilePath).SequenceEqual(manifest))
+                throw new Exception("Grouping wrote before normal Save.");
+            MoveHistory(false); Unchanged();
+            if (!SelectedIds().ToHashSet().SetEquals(selection)) throw new Exception("Grouping Undo did not restore original selection.");
+            MoveHistory(true);
+            if (!ReferenceEquals(grouped, _currentScene) || _selectedEntityId != group.Id || !UndoMenu.IsEnabled || RedoMenu.IsEnabled)
+                throw new Exception("Grouping Redo did not restore exact parent UUID and selection.");
+            if (!await SaveCurrentAsync()) throw new Exception("Group save failed.");
+            var reopened = await _projectService.LoadMainSceneAsync(_currentProject!);
+            if (reopened.Entities.Single(entity => entity.Id == group.Id).Enabled ||
+                reopened.Entities.Single(entity => entity.Id == a.Id).ParentId != group.Id ||
+                reopened.Entities.Single(entity => entity.Id == child.Id).ParentId != a.Id)
+                throw new Exception("Grouping did not survive ordinary save/reopen.");
         }
-        if (!File.ReadAllBytes(before.SceneFilePath).SequenceEqual(saved) || !File.ReadAllBytes(project.ProjectFilePath).SequenceEqual(manifest))
-            throw new Exception("Grouping wrote before normal Save.");
-        MoveHistory(false); Unchanged();
-        if (!SelectedIds().ToHashSet().SetEquals(selection)) throw new Exception("Grouping Undo did not restore original selection.");
-        MoveHistory(true);
-        if (!ReferenceEquals(grouped, _currentScene) || _selectedEntityId != group.Id || !UndoMenu.IsEnabled || RedoMenu.IsEnabled)
-            throw new Exception("Grouping Redo did not restore exact parent UUID and selection.");
-        if (!await SaveCurrentAsync()) throw new Exception("Group save failed.");
-        var reopened = await _projectService.LoadMainSceneAsync(_currentProject!);
-        if (reopened.Entities.Single(entity => entity.Id == group.Id).Enabled ||
-            reopened.Entities.Single(entity => entity.Id == a.Id).ParentId != group.Id ||
-            reopened.Entities.Single(entity => entity.Id == child.Id).ParentId != a.Id)
-            throw new Exception("Grouping did not survive ordinary save/reopen.");
+        finally
+        {
+            // Grouping deliberately opens tree view. Restore the caller's presentation for the next fixture.
+            HierarchyTreeToggle.IsChecked = initialTreeMode;
+        }
     }
 }

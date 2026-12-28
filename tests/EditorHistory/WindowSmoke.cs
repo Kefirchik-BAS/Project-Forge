@@ -17088,6 +17088,8 @@ public partial class MainWindow
     {
         var project = await _projectService.CreateAsync(root.FullName, "Hierarchy organizer");
         await ShowProjectAsync(project);
+        // This fixture checks both presentations; start from explicit flat mode, independently of prior tests.
+        HierarchyTreeToggle.IsChecked = false;
         ForgeSceneEntity Make(string name, double x) => ForgeSceneTransform2D.Write(new ForgeSceneEntity
             { Id = Guid.NewGuid(), Name = name }, new ForgeTransform2D(x, x / 2, 0, 1, 1));
         var parentA = Make("Parent A", 10);
