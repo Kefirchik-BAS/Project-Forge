@@ -393,7 +393,8 @@ public partial class MainWindow
                 await Until(() => guideList.SelectedItem as string == "GettingStartedCreate", "Back did not return to first step.");
                 Click(next); Click(next);
                 await Until(() => guideList.SelectedItem as string == "GettingStartedPlay", "F5 should follow editing.");
-                if (guideText.Text?.Contains(EditorLocalization.Get("QuestLabDeliver")) != true || guideText.Text.Contains("F5") != true)
+                if (guideText.Text?.Contains(EditorLocalization.Get("QuestLabDeliver")) != true || guideText.Text.Contains("В F5: F7") != true ||
+                    guideText.Text.Contains("В самостоятельной игре Esc") != true)
                     throw new Exception("QuestLab F5 guidance is missing exact controls.");
                 Click(next);
                 await Until(() => guideList.SelectedItem as string == "GettingStartedLogic", "Graph step missing.");
@@ -403,7 +404,8 @@ public partial class MainWindow
                 Click(next);
                 await Until(() => guideList.SelectedItem as string == "GettingStartedExport" && !next.IsEnabled,
                     "Export is not the final step of the no-SDK route.");
-                if (guideText.Text?.Contains("Data") != true || guideText.Text.Contains(EditorLocalization.Get("ExportContinue")) != true)
+                if (guideText.Text?.Contains("Data") != true || guideText.Text.Contains(EditorLocalization.Get("ExportContinue")) != true ||
+                    guideText.Text.Contains("Не переименовывайте Game.exe") != true)
                     throw new Exception("Export guide omitted the full folder or readiness workflow.");
                 guideSearch.Text = "Collect and deliver quest";
                 await Until(() => guideList.Items.Cast<string>().Contains("GettingStartedCreate"), "English search failed in Russian help.");
@@ -509,6 +511,12 @@ public partial class MainWindow
                 await Until(() => guideList.Items.Cast<string>().Contains("GettingStartedCreate"), "Russian search failed in English help.");
                 Find<TextBox>(guide, "EditorHelpSearch").Text = "";
                 await Until(() => guideList.Items.Count > 10, "English search did not reset.");
+                guideList.SelectedItem = "GettingStartedPlay";
+                await Until(() => guideText.Text?.Contains("In F5: F7") == true &&
+                    guideText.Text.Contains("In the standalone game, Esc") == true, "English game/preview pause instructions missing.");
+                guideList.SelectedItem = "GettingStartedExport";
+                await Until(() => guideText.Text?.Contains("Keep the executable named Game.exe") == true &&
+                    guideText.Text.Contains("rename the entire game folder") == true, "English fixed executable name guidance missing.");
                 guideList.SelectedItem = "GettingStartedCSharpRun";
                 await Until(() => guideText.Text?.Contains("not a security sandbox", StringComparison.OrdinalIgnoreCase) == true ||
                     guideText.Text?.Contains("nor Game.exe is a security sandbox") == true, "English sandbox warning missing.");
