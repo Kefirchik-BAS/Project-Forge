@@ -14,7 +14,11 @@ public partial class MainWindow
         async Task Until(Func<bool> done,string error)
         {
             for(int i=0;i<250;i++) { if(done())return; await Task.Delay(20); }
-            throw new Exception(error);
+            throw new Exception($"{error} mode={_leftRailMode}, selector={LeftRailModeCombo.SelectedIndex}, " +
+                $"viewport={ForgeLeftScroll.Viewport.Height:0.##}, extent={ForgeLeftScroll.Extent.Height:0.##}, " +
+                $"list={SceneHierarchyList.Bounds.Height:0.##}/{SceneHierarchyList.Height:0.##}, " +
+                $"origin={SceneHierarchyList.TranslatePoint(new Point(0,0),LeftRailContent)?.Y:0.##}, " +
+                $"tools={HierarchyOptionalMiddle.IsEffectivelyVisible}, rail={ProjectHierarchyPanel.IsEffectivelyVisible}.");
         }
         var previousLayout=CapturePanels();
         var previousTree=HierarchyTreeToggle.IsChecked;
@@ -61,27 +65,63 @@ public partial class MainWindow
                 HierarchyTreeToggle.IsChecked!=true)
                 throw new Exception("Left rail mode changed authored scene, selection, filter, tree or profile.");
         }
+        // Native CI windows can have a smaller available client area (monitor work area/DPI).
+        // Assert the actual allocated list against the measured available rail, not a headless 900px fixture.
+        double? ListOrigin()=>SceneHierarchyList.TranslatePoint(new Point(0,0),LeftRailContent)?.Y;
+        bool FocusedGeometry()
+        {
+            if(_leftRailMode!=LeftRailMode.Hierarchy||!LeftHierarchySection.IsExpanded||
+                !SceneHierarchyList.IsEffectivelyVisible||ForgeLeftScroll.Viewport.Height<=0||
+                ListOrigin() is not double top||!double.IsFinite(top)||top<=0)return false;
+            double available=ForgeLeftScroll.Viewport.Height-top-8;
+            double expected=Math.Clamp(Math.Floor(available),DefaultHierarchyHeight,1600);
+            // The minimum permits short windows to retain the useful list via the outer scrollbar.
+            // A large viewport must allocate its full available height, not merely the old 176px.
+            return Math.Abs(SceneHierarchyList.Height-expected)<1&&
+                Math.Abs(SceneHierarchyList.Bounds.Height-expected)<2&&
+                HierarchyListScroll() is {Viewport.Height:>0}&&
+                (available>=DefaultHierarchyHeight||ForgeLeftScroll.Extent.Height>ForgeLeftScroll.Viewport.Height);
+        }
+        // Visibility can change before the native Expander/ListBox is arranged. In a short viewport
+        // both old and new list allocations clamp to 176, so also require stable actual header geometry.
+        (double Top,double Viewport,double List)? lastGeometry=null;
+        int settled=0;
+        bool SettledFocusedGeometry()
+        {
+            if(!FocusedGeometry()){lastGeometry=null;settled=0;return false;}
+            var current=(ListOrigin()!.Value,ForgeLeftScroll.Viewport.Height,SceneHierarchyList.Bounds.Height);
+            if(lastGeometry==current)settled++;else{lastGeometry=current;settled=1;}
+            return settled>=4;
+        }
         try
         {
             LeftRailModeCombo.SelectedIndex=1;
-            await Until(()=>_leftRailMode==LeftRailMode.Hierarchy && SceneHierarchyList.Bounds.Height>300 &&
-                !LeftProjectSection.IsEffectivelyVisible && !HierarchyOptionalMiddle.IsEffectivelyVisible,
-                "Full hierarchy did not expand the actual list.");
-            double expanded=SceneHierarchyList.Bounds.Height;
+            await Until(()=>SettledFocusedGeometry()&&!LeftProjectSection.IsEffectivelyVisible&&!HierarchyOptionalMiddle.IsEffectivelyVisible,
+                "Full hierarchy did not fill measured available list space.");
+            double expanded=SceneHierarchyList.Bounds.Height,compactOrigin=ListOrigin()!.Value;
             if(!SceneHierarchySearch.IsEffectivelyVisible || !HierarchyTreeToggle.IsEffectivelyVisible ||
                 !HierarchyFocusToolsToggle.IsEffectivelyVisible || SceneHierarchyList.ItemCount!=36)
                 throw new Exception("Full hierarchy lost search, tree or list access.");
             Unchanged();
             await Task.Delay(100); CaptureTestWindow(this,"workspace-rail-full-hierarchy");
+            lastGeometry=null;settled=0;
             HierarchyFocusToolsToggle.IsChecked=true;
-            await Until(()=>HierarchyOptionalMiddle.IsEffectivelyVisible && SceneHierarchyList.Bounds.Height<expanded-30,
-                "Optional hierarchy tools did not resize the list.");
+            await Until(()=>HierarchyOptionalMiddle.IsEffectivelyVisible && ListOrigin() is double toolsOrigin&&
+                toolsOrigin>compactOrigin+30&&SettledFocusedGeometry()&&
+                SceneHierarchyList.Bounds.Height<=expanded+2,
+                "Optional hierarchy tools did not reallocate measured list space.");
+            // When there is room above the minimum, revealing actual toolbar geometry must shrink the inner list.
+            if(expanded>DefaultHierarchyHeight+30&&SceneHierarchyList.Bounds.Height>=expanded-30)
+                throw new Exception("Optional tools consumed visible space without shrinking the expanded list.");
+            lastGeometry=null;settled=0;
             HierarchyFocusToolsToggle.IsChecked=false;
-            await Until(()=>Math.Abs(SceneHierarchyList.Bounds.Height-expanded)<3,"Collapsing tools did not restore large list.");
+            await Until(()=>ListOrigin() is double restored&&Math.Abs(restored-compactOrigin)<3&&SettledFocusedGeometry()&&
+                Math.Abs(SceneHierarchyList.Bounds.Height-expanded)<3,"Collapsing tools did not restore measured list space.");
+            lastGeometry=null;settled=0;
             OnFocusSceneClick(this,new RoutedEventArgs());
             OnFocusSceneClick(this,new RoutedEventArgs());
-            await Until(()=>_leftRailMode==LeftRailMode.Hierarchy && SceneHierarchyList.Bounds.Height>300,
-                "Temporary F11 lost the rail mode or list size.");
+            await Until(()=>SettledFocusedGeometry()&&Math.Abs(SceneHierarchyList.Bounds.Height-expanded)<3,
+                "Temporary F11 lost the rail mode or measured list size.");
             Unchanged();
 
             LeftRailModeCombo.SelectedIndex=2;
@@ -110,10 +150,13 @@ public partial class MainWindow
                 "Returning to ordinary rail lost expansion or scroll state.");
             Unchanged();
             _saving=true;
-            try { LeftRailModeCombo.SelectedIndex=1; }
+            try
+            {
+                LeftRailModeCombo.SelectedIndex=1;
+                await Until(()=>_leftRailMode==LeftRailMode.All&&LeftRailModeCombo.SelectedIndex==0,
+                    "A busy editor permitted changing the rail mode.");
+            }
             finally { _saving=false; }
-            if(_leftRailMode!=LeftRailMode.All || LeftRailModeCombo.SelectedIndex!=0)
-                throw new Exception("A busy editor permitted changing the rail mode.");
             Unchanged();
         }
         finally
