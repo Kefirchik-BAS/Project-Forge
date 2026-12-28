@@ -3,6 +3,7 @@ using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Globalization;
+using System.Text;
 
 namespace ProjectForge.Editor;
 
@@ -39,9 +40,64 @@ internal static class ForgeUpdater
     private static bool IsVersionId(string id) =>
         id.Length == 32 && id.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f');
 
-    /// <summary>Use the same mandatory package files for staged-version recovery and fresh installation.</summary>
-    private static bool IsComplete(string packagePath) =>
-        RequiredFiles.All(path => new FileInfo(Path.Combine(packagePath, path)) is { Exists: true, Length: > 0 });
+    private const int RuntimeManifestLimit = 2 * 1024 * 1024;
+    private const int RuntimeEntryLimit = 4096;
+
+    /// <summary>Check a regular, nonempty package file without following nested redirects.</summary>
+    private static string ResolvePackageFile(string root, string relative)
+    {
+        if ((File.GetAttributes(root) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != FileAttributes.Directory)
+            throw new InvalidDataException("Invalid package directory.");
+        string path = root;
+        var parts = relative.Replace('\\', '/').Split('/');
+        for (int i = 0; i < parts.Length; i++)
+        {
+            string part = parts[i];
+            // Apply the Windows path rules even on the portable contract-test host.
+            if (part is "" or "." or ".." || part.TrimEnd(' ', '.') != part ||
+                part.Any(c => c < 32 || "<>:\"|?*".Contains(c)))
+                throw new InvalidDataException("Invalid package path.");
+            path = Path.Combine(path, part);
+            var expected = i + 1 == parts.Length ? (FileAttributes)0 : FileAttributes.Directory;
+            if ((File.GetAttributes(path) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != expected)
+                throw new InvalidDataException("Invalid package file.");
+        }
+        if (new FileInfo(path).Length <= 0) throw new InvalidDataException("Empty package file.");
+        return path;
+    }
+
+    /// <summary>Validate the published runtime closure for extraction and pending-version recovery.
+    /// A locally damaged package can be repaired, but these presence checks are not a digest of its installed bytes.</summary>
+    private static bool IsComplete(string packagePath)
+    {
+        try
+        {
+            foreach (string required in RequiredFiles) ResolvePackageFile(packagePath, required);
+            string manifest = ResolvePackageFile(packagePath, "Engine/runtime-files.txt");
+            using var stream = File.OpenRead(manifest);
+            if (stream.Length is <= 0 or > RuntimeManifestLimit) return false;
+            var bytes = new byte[checked((int)stream.Length)];
+            stream.ReadExactly(bytes);
+            if (stream.ReadByte() != -1) return false;
+            string contents = new UTF8Encoding(false, true).GetString(bytes);
+            if (contents.StartsWith('\uFEFF')) contents = contents[1..];
+            using var reader = new StringReader(contents);
+            var entries = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            while (reader.ReadLine() is { } line)
+            {
+                string entry = line.Replace('\\', '/');
+                if (entries.Count >= RuntimeEntryLimit || !entries.Add(entry)) return false;
+                ResolvePackageFile(packagePath, "Editor/" + entry);
+            }
+            // A corrupted or incomplete list cannot omit the baseline managed files.
+            return RequiredFiles.Where(path => path.StartsWith("Editor/", StringComparison.Ordinal))
+                .All(path => entries.Contains(path["Editor/".Length..]));
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
+        {
+            return false;
+        }
+    }
 
     /// <summary>A partially removed version is not a valid pending installation.</summary>
     private static bool TryReadVersion(string packagePath, out int version)

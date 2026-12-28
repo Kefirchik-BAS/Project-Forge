@@ -15,11 +15,13 @@ internal static class UpdaterSmoke
     [
         "Project Forge.exe", "Editor/ProjectForge.Editor.exe", "Editor/ProjectForge.Editor.dll",
         "Editor/ProjectForge.Editor.runtimeconfig.json", "Editor/ProjectForge.Editor.deps.json",
-        "Editor/coreclr.dll", "Editor/hostfxr.dll", "Editor/hostpolicy.dll", "Editor/forge_audio.dll", "Engine/forge_abi.dll", "Engine/runtime-files.txt", "forge-build.txt"
+        "Editor/coreclr.dll", "Editor/hostfxr.dll", "Editor/hostpolicy.dll", "Editor/forge_audio.dll", "Engine/forge_abi.dll", "Engine/runtime-files.txt", "forge-build.txt",
+        "Editor/Avalonia.Base.dll", "Editor/ThirdPartyNotices/index.json"
     ];
 
     /// <summary>Produce two concrete differently versioned archives, including enough data to stream several chunks.</summary>
-    private static byte[] Archive(int version, string? omitted = null, bool traversal = false, string? empty = null)
+    private static byte[] Archive(int version, string? omitted = null, bool traversal = false, string? empty = null,
+        string? extraManifestLine = null, string? omittedManifestLine = null)
     {
         using var buffer = new MemoryStream();
         using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, true))
@@ -27,7 +29,15 @@ internal static class UpdaterSmoke
             foreach (var name in PackageFiles.Where(name => name != omitted))
             {
                 using var writer = new StreamWriter(zip.CreateEntry(name).Open());
-                if (name != empty) writer.Write(version);
+                if (name == empty) continue;
+                if (name == "Engine/runtime-files.txt")
+                {
+                    foreach (string entry in PackageFiles.Where(f => f.StartsWith("Editor/", StringComparison.Ordinal))
+                        .Select(f => f["Editor/".Length..]).Where(f => f != omittedManifestLine))
+                        writer.WriteLine(entry.Replace('/', '\\'));
+                    if (extraManifestLine is not null) writer.WriteLine(extraManifestLine);
+                }
+                else writer.Write(version);
             }
             using (var payload = zip.CreateEntry("Editor/fixture.bin", CompressionLevel.NoCompression).Open())
                 payload.Write(new byte[190000]);
@@ -171,6 +181,11 @@ internal static class UpdaterSmoke
             await Reject(new ReleaseHandler(79, Archive(79, omitted: "Editor/ProjectForge.Editor.runtimeconfig.json")), package78);
             await Reject(new ReleaseHandler(79, Archive(79, omitted: "Editor/coreclr.dll")), package78);
             await Reject(new ReleaseHandler(79, Archive(79, omitted: "Engine/forge_abi.dll")), package78);
+            await Reject(new ReleaseHandler(79, Archive(79, omitted: "Editor/Avalonia.Base.dll")), package78);
+            await Reject(new ReleaseHandler(79, Archive(79, empty: "Editor/ThirdPartyNotices/index.json")), package78);
+            await Reject(new ReleaseHandler(79, Archive(79, extraManifestLine: "thirdpartynotices/index.json")), package78);
+            await Reject(new ReleaseHandler(79, Archive(79, extraManifestLine: "../forge-build.txt")), package78);
+            await Reject(new ReleaseHandler(79, Archive(79, omittedManifestLine: "hostfxr.dll")), package78);
             await Reject(new ReleaseHandler(79, Archive(79, traversal: true)), package78);
             await Reject(new ReleaseHandler(79, third, tag: "forge-win-079"), package78);
             await Reject(new ReleaseHandler(79, third, unavailable: true), package78);
@@ -189,12 +204,25 @@ internal static class UpdaterSmoke
             if ((await Install(package77, repairFiles)).Last() != new ForgeUpdateProgress(ForgeUpdateStage.Ready, 78)
                 || repairFiles.Downloads != 1 || Active() == repaired || Versions().Length != 4)
                 throw new Exception("Missing mandatory file prevented reinstall");
+            // Missing transitive published dependencies were previously mistaken for a ready update.
+            string repairedAgain = Active()!;
+            File.Delete(Path.Combine(updates, repairedAgain, "Editor", "Avalonia.Base.dll"));
+            var repairDependency = new ReleaseHandler(78, Archive(78));
+            if ((await Install(package77, repairDependency)).Last() != new ForgeUpdateProgress(ForgeUpdateStage.Ready, 78)
+                || repairDependency.Downloads != 1 || Active() == repairedAgain || Versions().Length != 5)
+                throw new Exception("Missing published runtime dependency prevented reinstall");
+            string repairedClosure = Active()!;
+            File.AppendAllText(Path.Combine(updates, repairedClosure, "Engine", "runtime-files.txt"), "../forge-build.txt\n");
+            var repairManifest = new ReleaseHandler(78, Archive(78));
+            if ((await Install(package77, repairManifest)).Last() != new ForgeUpdateProgress(ForgeUpdateStage.Ready, 78)
+                || repairManifest.Downloads != 1 || Active() == repairedClosure || Versions().Length != 6)
+                throw new Exception("Invalid installed runtime manifest prevented reinstall");
             if (File.ReadAllText(Path.Combine(root, "Project Forge.exe")) != "original launcher"
                 || File.ReadAllText(Path.Combine(root, "forge-build.txt")) != "76"
                 || File.ReadAllText(Path.Combine(root, "project-preserve.txt")) != "user work")
                 throw new Exception("Update changed the original installation or user project");
             Clean(Active(), Versions());
-            Console.WriteLine("Updater: successive installs, rollback files, digest, size, malformed ZIP and recovery PASS");
+            Console.WriteLine("Updater: successive installs, rollback files, digest, size, malformed ZIP, runtime closure and recovery PASS");
         }
         finally { Directory.Delete(Directory.GetParent(root)!.FullName, true); }
     }
