@@ -25,10 +25,11 @@ internal sealed class GameExportReadinessWindow : Window
         HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly Button _codeJump = new() { Name = "ExportReadinessGoCode", IsEnabled = false };
     private readonly Grid _codeLocationPanel = new() { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 6, IsVisible = false };
+    private readonly Button _refresh = new() { Name = "ExportReadinessRefresh", IsEnabled = false };
     private readonly Button _inspect = new() { Name = "ExportReadinessInspect", IsEnabled = false };
     private readonly CancellationTokenSource _cancellation = new();
     private GameExportReadiness? _snapshot;
-    private bool _closed, _finished;
+    private bool _closed, _scanning;
     private static string T(string key) => EditorLocalization.Get(key);
     private sealed record Choice(Guid Id, string Label) { public override string ToString() => Label; }
     private sealed record LocationChoice(CSharpExportDiagnosticTarget Target, string Label) { public override string ToString() => Label; }
@@ -42,6 +43,7 @@ internal sealed class GameExportReadinessWindow : Window
         _report.Text = T("ExportReadinessChecking");
         _continue.Content = T("ExportContinue");
         _inspect.Content = T("ExportReadinessInspect");
+        _refresh.Content = T("ExportReadinessRefresh");
         _code.Content = T("BoundExportOpenCode");
         _codeLocations.PlaceholderText = T("BoundExportLocationChoose");
         Avalonia.Automation.AutomationProperties.SetName(_codeLocations, T("BoundExportLocationChoose"));
@@ -57,7 +59,7 @@ internal sealed class GameExportReadinessWindow : Window
             IsVisible = unsavedActive, TextWrapping = TextWrapping.Wrap
         };
         var header = new StackPanel { Spacing = 8, Children = { _status, intro, snapshotNote, _summary } };
-        var buttons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Children = { _code, _inspect, cancel, _continue } };
+        var buttons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Children = { _refresh, _code, _inspect, cancel, _continue } };
         foreach (var button in buttons.Children.OfType<Button>()) button.Margin = new Thickness(4, 0, 0, 4);
         _csharpTrust.Content = new TextBlock { Text = T("BoundExportTrust"), TextWrapping = TextWrapping.Wrap };
         var footer = new StackPanel { Spacing = 8, Children = { _csharpTrust, _startLabel, _start, _codeLocationPanel, buttons } };
@@ -91,34 +93,61 @@ internal sealed class GameExportReadinessWindow : Window
                 Close(new GameExportReadinessDecision(null, OpenCSharpEditor: true));
         };
         cancel.Click += (_, _) => Close();
-        Closed += (_, _) => { _closed = true; if (!_finished) _cancellation.Cancel(); };
-        Opened += async (_, _) =>
+        Closed += (_, _) =>
         {
-            try
-            {
-                var result = await Task.Run(() => scan(_cancellation.Token), _cancellation.Token);
-                if (!_closed) ShowResult(result);
-            }
-            catch (OperationCanceledException)
-            {
-                if (!_closed)
-                {
-                    _status.Text = T("ExportReadinessCancelled");
-                    _status.Foreground = Brushes.Gold;
-                    _report.Text = T("ExportReadinessCancelled");
-                }
-            }
-            catch (Exception)
-            {
-                if (!_closed)
-                {
-                    _status.Text = T("ExportReadinessFailed");
-                    _status.Foreground = Brushes.Gold;
-                    _report.Text = T("InspectFailed");
-                }
-            }
-            finally { _finished = true; _cancellation.Dispose(); }
+            _closed = true;
+            if (_scanning) _cancellation.Cancel();
+            else _cancellation.Dispose();
         };
+        _refresh.Click += async (_, _) => await ScanAsync(scan);
+        Opened += async (_, _) => await ScanAsync(scan);
+    }
+
+    /// <summary>Discard the previous report and its scene choice/trust before an explicit new inspection.</summary>
+    private async Task ScanAsync(Func<CancellationToken, Task<GameExportReadiness>> scan)
+    {
+        if (_closed || _scanning) return;
+        _scanning = true;
+        _snapshot = null;
+        _refresh.IsEnabled = _continue.IsEnabled = _inspect.IsEnabled = _code.IsEnabled = _codeJump.IsEnabled = false;
+        _code.IsVisible = _codeLocationPanel.IsVisible = _startLabel.IsVisible = _start.IsVisible = _csharpTrust.IsVisible = false;
+        _csharpTrust.IsChecked = false;
+        _start.ItemsSource = null;
+        _start.IsEnabled = false;
+        _codeLocations.ItemsSource = null;
+        _summary.Text = "";
+        _status.Text = T("InspectScanning");
+        _status.ClearValue(TextBlock.ForegroundProperty);
+        _report.Text = T("ExportReadinessChecking");
+        try
+        {
+            var result = await Task.Run(() => scan(_cancellation.Token), _cancellation.Token);
+            if (!_closed) ShowResult(result);
+        }
+        catch (OperationCanceledException)
+        {
+            if (!_closed)
+            {
+                _status.Text = T("ExportReadinessCancelled");
+                _status.Foreground = Brushes.Gold;
+                _report.Text = T("ExportReadinessCancelled");
+            }
+        }
+        catch (Exception)
+        {
+            if (!_closed)
+            {
+                _status.Text = T("ExportReadinessFailed");
+                _status.Foreground = Brushes.Gold;
+                _report.Text = T("InspectFailed");
+            }
+        }
+        finally
+        {
+            _scanning = false;
+            if (_closed) _cancellation.Dispose();
+            else _refresh.IsEnabled = true;
+        }
     }
 
     /// <summary>Show bounded localized diagnostics and exact inspected scene identities; no generated paths are opened or written.</summary>

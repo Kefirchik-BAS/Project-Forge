@@ -126,13 +126,24 @@ internal sealed class HudPreviewCanvas : Canvas
     /// <summary>Preflight a pure translation; all other edits and resource updates use the existing redraw.</summary>
     private bool TryMoveAuthoringVisuals(HudDocument document)
     {
-        // Runtime buttons, live visibility callbacks and image decoding keep the ordinary path.
+        // Runtime buttons, live visibility callbacks and arbitrary image providers keep the ordinary path.
         if (_document is not { } previous || previous.Version != document.Version ||
             Activated is not null || IsElementVisible is not null || IsButtonEnabled is not null ||
-            previous.Images.Length != 0 || document.Images.Length != 0 || IsKeyboardFocusWithin ||
+            IsKeyboardFocusWithin ||
             !OnlyOffsetsChanged(previous.Texts, document.Texts) ||
+            !OnlyOffsetsChanged(previous.Images, document.Images) ||
             !OnlyOffsetsChanged(previous.Meters, document.Meters) ||
             !OnlyOffsetsChanged(previous.Buttons, document.Buttons)) return false;
+        ProjectBitmapCache? imageCache = null;
+        if (document.Images.Length != 0)
+        {
+            // Only the exact passive editor's positive bitmap cache is eligible. Never invoke
+            // an arbitrary provider, decode a new file or retain a negative result during preflight.
+            var reader = ReadImage;
+            if (reader?.Target is not ProjectBitmapCache owner ||
+                reader != (Func<string, Bitmap?>)owner.Get) return false;
+            imageCache = owner;
+        }
 #if FORGE_EDITOR_TEST
         // Same-DLL A/B control, never present in a production build.
         if (Environment.GetEnvironmentVariable("FORGE_DISABLE_HUD_TRANSLATION") == "1") return false;
@@ -149,6 +160,16 @@ internal sealed class HudPreviewCanvas : Canvas
             var child = Children[i];
             if (child.Tag is not Guid id || id != placement.Element.Id ||
                 child.Width != placement.Width || child.Height != placement.Height) return false;
+            if (placement.Element is HudImage picture &&
+                (picture.NineSlice is not null ||
+                 child is not Image { Source: Bitmap bitmap, IsHitTestVisible: false } image ||
+                 !ReferenceEquals(imageCache?.FindCached(picture.AssetPath), bitmap) ||
+                 image.Stretch != (picture.Stretch ? Stretch.Fill : Stretch.Uniform) ||
+                 image.Opacity != 1 ||
+                 (picture.Rotation == 0 ? image.RenderTransform is not null :
+                    image.RenderTransform is not RotateTransform rotation || rotation.Angle != picture.Rotation ||
+                    image.RenderTransformOrigin != new RelativePoint(.5, .5, RelativeUnit.Relative))))
+                return false;
             if (placement.Element.Binding is not null)
             {
                 if (bound >= _boundLabels.Count || _boundLabels[bound++].Item.Id != id) return false;

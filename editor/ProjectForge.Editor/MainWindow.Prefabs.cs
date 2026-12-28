@@ -55,6 +55,31 @@ public partial class MainWindow
     private void OnRefreshPrefabsClick(object? sender, RoutedEventArgs e) =>
         RefreshPrefabs(PrefabFilesList.SelectedItem as string);
 
+    /// <summary>Open a saved-source visual catalog, then use the existing exact placement operation.</summary>
+    private async void OnPrefabCatalogClick(object? sender,RoutedEventArgs args)
+    {
+        if(!CanUseResources()||_currentProject is not {} project||_currentScene is not {} scene||
+            _isPanning||_hierarchyDrag is not null||_dockPointer is not null||_brushStroke is not null||_eraseOperation is not null)return;
+        PrefabCatalogChoice? choice=null;
+        _confirming=true;
+        try
+        {
+            var listing=await _projectService.ReadPrefabCatalogAsync(project);
+            if(!ReferenceEquals(project,_currentProject)||!ReferenceEquals(scene,_currentScene))return;
+            choice=await new PrefabCatalogWindow(_projectService,project,listing,PrefabFilesList.SelectedItem as string)
+                .ShowDialog<PrefabCatalogChoice?>(this);
+            if(choice is null)return;
+            await _projectService.ConfirmPrefabCatalogPreviewAsync(project,choice.Review,choice.Action!=PrefabCatalogAction.Select);
+            if(!ReferenceEquals(project,_currentProject)||!ReferenceEquals(scene,_currentScene))return;
+            RefreshPrefabs(choice.Review.Row.File);
+            if(!Equals(PrefabFilesList.SelectedItem,choice.Review.Row.File))return;
+        }
+        catch(Exception error){ReportError(EditorLocalization.Get("PrefabCatalogStale"),error);return;}
+        finally{_confirming=false;}
+        if(choice is not null&&choice.Action!=PrefabCatalogAction.Select)
+            await ArmPrefabPlacementAsync(choice.Action==PrefabCatalogAction.Linked,choice.Review);
+    }
+
     /// <summary>Handles saving a selected standalone object as a reusable project asset.</summary>
     private async void OnSavePrefabClick(object? sender, RoutedEventArgs e) => await SavePrefabAsync();
 

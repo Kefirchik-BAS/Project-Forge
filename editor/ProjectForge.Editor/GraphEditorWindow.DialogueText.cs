@@ -31,6 +31,7 @@ internal sealed partial class GraphEditorWindow
         AddMissionHudEditButton(toolbar);
         AddCollectibleEditButton(toolbar);
         AddObjectiveGateEditButton(toolbar);
+        AddLockedPortalEditButton(toolbar);
     }
 
     private void RefreshDialogueTextButton()
@@ -45,6 +46,7 @@ internal sealed partial class GraphEditorWindow
         RefreshMissionHudEditButton();
         RefreshCollectibleEditButton();
         RefreshObjectiveGateEditButton();
+        RefreshLockedPortalEditButton();
         var shape=_draft.DialogueText();
         if(_dialogueTextButton is not null)_dialogueTextButton.IsVisible=shape is not null;
         if(_dialogueProximityButton is not null)_dialogueProximityButton.IsVisible=shape is not null&&!shape.Topology.Zone.HasValue;

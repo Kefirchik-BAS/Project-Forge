@@ -8641,6 +8641,38 @@ public partial class MainWindow
         var scene=await _projectService.LoadMainSceneAsync(project);
         var actor=scene.Entities.Single();
         var library=SceneAnimationLibrary.Read(actor)!;
+        // A single parser projection must match the former three independent reference sets,
+        // including legacy IDs, disabled malformed data and duplicate diagnostic precedence.
+        var legacy = new SceneSpriteAnimation(["Assets/Sprites/robot-01.png"], 6, true)
+            .Write(new ForgeSceneEntity { Id=Guid.NewGuid(), Name="Legacy" });
+        var plain = new ForgeSceneEntity { Id=Guid.NewGuid(), Name="Plain" };
+        var malformed = plain with { Components=[new ForgeSceneComponent {
+            TypeId=SceneSpriteAnimation.TypeId, SchemaVersion=99, Data=new() }] };
+        var mixed = scene with { Entities=[actor, legacy, plain, malformed with { Id=Guid.NewGuid(), Enabled=false }] };
+        var projected = ProjectService.GraphAnimationTargets(mixed);
+        bool Same(IReadOnlyDictionary<Guid,IReadOnlySet<Guid>> left, IReadOnlyDictionary<Guid,IReadOnlySet<Guid>> right) =>
+            left.Keys.SequenceEqual(right.Keys) && left.All(pair => pair.Value.SetEquals(right[pair.Key]));
+        if (!projected.Animations.SetEquals(ProjectService.GraphAnimations(mixed)) ||
+            !Same(projected.Clips, ProjectService.GraphAnimationClips(mixed)) ||
+            !Same(projected.Markers, ProjectService.GraphAnimationMarkers(mixed)) ||
+            !projected.Clips[legacy.Id].SetEquals([SceneAnimationLibrary.LegacyId]) ||
+            projected.Markers[legacy.Id].Count != 0)
+            throw new Exception("Animation graph UUID projection changed");
+        mixed = mixed with { Entities=[actor, actor, malformed] };
+        string Diagnostic(Action action)
+        {
+            try { action(); }
+            catch (Exception error) when (error is InvalidDataException or ArgumentException)
+            { return error.GetType().FullName + ":" + error.Message; }
+            throw new Exception("Invalid animation graph projection was accepted");
+        }
+        if (Diagnostic(() => ProjectService.GraphAnimations(mixed)) !=
+            Diagnostic(() => ProjectService.GraphAnimationTargets(mixed)))
+            throw new Exception("Animation projection changed invalid library diagnostic order");
+        mixed = mixed with { Entities=[actor, actor] };
+        if (Diagnostic(() => ProjectService.GraphAnimationClips(mixed)) !=
+            Diagnostic(() => ProjectService.GraphAnimationTargets(mixed)))
+            throw new Exception("Animation projection changed duplicate UUID diagnostic");
         var pulse=library.Clips.Single(c=>c.Id!=library.DefaultId);
         if(pulse.NextId!=library.DefaultId||pulse.Clip.FramesPerSecond!=6||
             !pulse.Clip.Holds!.SequenceEqual(new[]{2,3,1})||pulse.Clip.MarkerAt(1) is null)
@@ -13366,6 +13398,65 @@ public partial class MainWindow
         canvas.ClearDocument();
     }
 
+    /// <summary>Only a positive image owned by the exact passive cache may move without a rebuild.</summary>
+    private static void VerifyHudAuthoringImageTranslationVisuals(string directory, string asset)
+    {
+        using var first = new ProjectBitmapCache(directory, 8L * 1024 * 1024);
+        using var replacement = new ProjectBitmapCache(directory, 8L * 1024 * 1024);
+        using var arrived = new ProjectBitmapCache(directory, 8L * 1024 * 1024);
+        var canvas = new HudPreviewCanvas { ReadImage = first.Get };
+        string missing = "Assets/Sprites/translation-missing-" + Guid.NewGuid().ToString("N") + ".png";
+        string missingFile = Path.Combine(directory, missing);
+        try
+        {
+            canvas.Measure(new Size(640, 360)); canvas.Arrange(new Rect(0, 0, 640, 360));
+            var image = new HudImage { Id = Guid.NewGuid(), Text = "Icon", Anchor = HudAnchor.TopLeft,
+                OffsetX = 12, OffsetY = 18, Width = 100, Height = 50, FontSize = 14, Color = "#FFFFFF",
+                Rotation = 12, AssetPath = asset, Stretch = true };
+            var initial = HudDocument.Empty with { Images = [image] };
+            canvas.SetDocument(initial);
+            var original = (Image)canvas.Children.Single();
+            var source = original.Source ?? throw new Exception("HUD image fixture missing");
+            var moved = initial with { Images = [image with { OffsetX = 42, OffsetY = 56 }] };
+            canvas.SetAuthoringTranslation(moved);
+            var placement = HudLayout.Arrange(moved, canvas.Bounds.Width, canvas.Bounds.Height).Single();
+            if (!ReferenceEquals(canvas.Children.Single(), original) || !ReferenceEquals(original.Source, source) ||
+                Canvas.GetLeft(original) != placement.X || Canvas.GetTop(original) != placement.Y)
+                throw new Exception("HUD cached image translation changed control/source/position");
+            // A new cache owner is not a license to retain an earlier image.
+            canvas.ReadImage = replacement.Get;
+            var movedAgain = moved with { Images = [moved.Images[0] with { OffsetX = 67 }] };
+            canvas.SetAuthoringTranslation(movedAgain);
+            var replaced = (Image)canvas.Children.Single();
+            if (ReferenceEquals(replaced, original) || ReferenceEquals(replaced.Source, source) ||
+                !ReferenceEquals(replaced.Source, replacement.FindCached(asset)))
+                throw new Exception("HUD image retained a previous cache owner");
+            // Arbitrary callbacks, and nine-slice mappings, still take the ordinary path.
+            canvas.ReadImage = path => replacement.Get(path);
+            canvas.SetAuthoringTranslation(movedAgain with { Images = [movedAgain.Images[0] with { OffsetX = 72 }] });
+            if (ReferenceEquals(canvas.Children.Single(), replaced)) throw new Exception("HUD arbitrary image callback was retained");
+            canvas.ReadImage = replacement.Get;
+            var frame = movedAgain with { Images = [movedAgain.Images[0] with { Stretch = false, NineSlice = new HudNineSlice(1, 0, 0, 0) }] };
+            canvas.SetDocument(frame);
+            var slice = canvas.Children.Single();
+            if (slice is not HudNineSliceImage) throw new Exception("HUD nine-slice fixture missing");
+            canvas.SetAuthoringTranslation(frame with { Images = [frame.Images[0] with { OffsetX = 80 }] });
+            if (ReferenceEquals(canvas.Children.Single(), slice)) throw new Exception("HUD nine-slice bypassed ordinary redraw");
+            // A missing file stays the ordinary fallback. A refreshed/new cache discovers
+            // the arrived asset on the next authoring translation, not a held fallback.
+            var absent = movedAgain with { Images = [movedAgain.Images[0] with { AssetPath = missing }] };
+            canvas.SetDocument(absent);
+            if (canvas.Children.Single() is not Border) throw new Exception("HUD missing asset fallback");
+            File.Copy(Path.Combine(directory, asset), missingFile);
+            canvas.ReadImage = arrived.Get;
+            canvas.SetAuthoringTranslation(absent with { Images = [absent.Images[0] with { OffsetX = 91 }] });
+            if (canvas.Children.Single() is not Image { Source: not null } loaded ||
+                !ReferenceEquals(loaded.Source, arrived.FindCached(missing)))
+                throw new Exception("HUD image arrival did not use the refreshed cache");
+        }
+        finally { canvas.ClearDocument(); if (File.Exists(missingFile)) File.Delete(missingFile); }
+    }
+
     /// <summary>Exercises the actual HUD editor dialog and persisted HUD data without publishing source changes.</summary>
     private async Task VerifyHudEditorAsync(DirectoryInfo root)
     {
@@ -13378,6 +13469,7 @@ public partial class MainWindow
         Directory.CreateDirectory(Path.Combine(projectDirectory, "Assets", "Sprites"));
         const string imageAsset = "Assets/Sprites/hud.png";
         File.WriteAllBytes(Path.Combine(projectDirectory, imageAsset), Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFUlEQVR4nGP8////fwYGBgYmBigAAD34BADaOyqcAAAAAElFTkSuQmCC"));
+        VerifyHudAuthoringImageTranslationVisuals(projectDirectory, imageAsset);
         var tester = GenreHud.Create("Tester");
         var diagnostics = HudLayout.Arrange(tester, 960, 540);
         if (diagnostics.Length != 12 || diagnostics.Any(d => d.X != 16) ||
@@ -16034,6 +16126,9 @@ public partial class MainWindow
         await TraceSmokeStageAsync(nameof(VerifyBranchConversationRecipeAsync), () => VerifyBranchConversationRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyStagedConversationRecipeAsync), () => VerifyStagedConversationRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyExistingStagedConversationTextAsync), () => VerifyExistingStagedConversationTextAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyGameNewSessionAsync), () => VerifyGameNewSessionAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyProjectSharedKeyPickerAsync), () => VerifyProjectSharedKeyPickerAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyExistingLockedPortalEditAsync), () => VerifyExistingLockedPortalEditAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyLockedPortalRecipeAsync), () => VerifyLockedPortalRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyQuestLabTemplateAsync), () => VerifyQuestLabTemplateAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyVaultEscapeTemplateAsync), () => VerifyVaultEscapeTemplateAsync(root));

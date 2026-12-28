@@ -257,8 +257,7 @@ public sealed partial class ProjectService
                                 Issue("PI_GRAPH_ID", graphLocation, "InspectGraphDuplicate", SceneTarget());
                             try { SceneHud.ValidateBindings(scene, source.Document); }
                             catch (InvalidDataException) { Issue("PI_HUD_BINDING", location, "InspectHudBinding", HudTarget()); }
-                            var compiled = GraphCompiler.Compile(source.Document, GraphTriggers(scene), GraphSceneTargets(scene, catalog),
-                                GraphEntities(scene), GraphButtons(scene), GraphHudElements(scene), GraphAnimations(scene), GraphAnimationClips(scene), GraphDynamicBodies(scene), GraphSolidBodies(scene), GraphAngularBodies(scene), GraphTransformTargets(scene), GraphLights(scene), GraphEmitters(scene), GraphObjects3D(scene), GraphDynamicBodies3D(scene), GraphPhysicalBodies3D(scene), GraphPositionTargets3D(scene), GraphAnimationMarkers(scene), GraphHudTexts(scene), behaviourKinds:GraphBehaviourKinds(scene));
+                            var compiled = CompileSceneGraph(source.Document, scene, GraphSceneTargets(scene, catalog));
                             long pcmBytes = 0;
                             foreach (var clip in ProjectAudioAssets.GraphClipPaths(compiled, SceneMaterials.AudioVoices(scene.Entities, project.Materials, compiled).Values.Select(v => v.AssetPath)))
                             {

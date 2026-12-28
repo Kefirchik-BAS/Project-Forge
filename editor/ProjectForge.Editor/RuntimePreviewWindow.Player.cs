@@ -10,7 +10,7 @@ internal sealed partial class RuntimePreviewWindow
 {
     private bool _gameMode;
     private bool _boundGamePreview, _hasUserBehaviour;
-    private bool _hasSaveSlot, _gameSaveFailed, _saveStorageAvailable;
+    private bool _hasSaveSlot, _gameSaveFailed, _saveStorageAvailable, _newSessionConfirming;
     private bool AutoSlotSelected => _saveSlots.SelectedIndex == CheckpointSaveStore.SlotCount;
 
     /// <summary>Only standalone pause/end menus expose explicit checkpoint controls.</summary>
@@ -18,6 +18,9 @@ internal sealed partial class RuntimePreviewWindow
     {
         bool show = _gameMode && !_gameSaveFailed && (_paused || _runtimeService.GameEnded);
         _saveCheckpoint.IsVisible = _loadCheckpoint.IsVisible = _saveSlots.IsVisible = _saveSlotStatus.IsVisible = show;
+        // A victorious run already exposes the existing fresh-run action; avoid a duplicate button.
+        _newSession.IsVisible=show&&!_runtimeService.GameWon;
+        _newSession.IsEnabled=_newSession.IsVisible&&!_newSessionConfirming;
         _saveCheckpoint.IsEnabled = show && _saveStorageAvailable && !AutoSlotSelected && _runtimeService.HasCheckpoint;
         _loadCheckpoint.IsEnabled = show && _hasSaveSlot;
         if (show) _saveSlotStatus.Text = EditorLocalization.Get(_hasSaveSlot
@@ -229,7 +232,7 @@ internal sealed partial class RuntimePreviewWindow
         };
         PauseRequested += (_, _) =>
         {
-            if (failed || _runtimeService.GameEnded) return;
+            if (failed || _newSessionConfirming || _runtimeService.GameEnded) return;
             if (!_paused) { _saveStatus.Text = ""; CheckSaveSlot(); }
             _runtimeService.SetPaused(!_paused);
             SetPlaybackState(!_paused);
@@ -239,7 +242,7 @@ internal sealed partial class RuntimePreviewWindow
         };
         _saveCheckpoint.Click += (_, _) =>
         {
-            if (failed || AutoSlotSelected || !(_paused || _runtimeService.GameEnded) || SelectedStore() is not { } saves ||
+            if (failed || _newSessionConfirming || AutoSlotSelected || !(_paused || _runtimeService.GameEnded) || SelectedStore() is not { } saves ||
                 _runtimeService.CaptureCheckpoint() is not { } checkpoint) return;
             try
             {
@@ -253,7 +256,7 @@ internal sealed partial class RuntimePreviewWindow
         };
         _loadCheckpoint.Click += (_, _) =>
         {
-            if (failed || !(_paused || _runtimeService.GameEnded) || SelectedStore() is not { } saves) return;
+            if (failed || _newSessionConfirming || !(_paused || _runtimeService.GameEnded) || SelectedStore() is not { } saves) return;
             try
             {
                 // All file, project and scene validation happens before disposing the current World.
@@ -267,11 +270,31 @@ internal sealed partial class RuntimePreviewWindow
                 RefreshGameSaveControls();
             }
         };
+        void StartNewSession()
+        {
+            // Clear previous-run notifications only; no manual or automatic save file is deleted or rewritten here.
+            _saveStatus.Text="";_autoSaveStatus.Text="";_autoSaveStatus.IsVisible=false;
+            _userBehaviourStatus.Text="";_userBehaviourStatus.IsVisible=false;
+            CheckSaveSlot();
+            ReplaceWorld(launchScene,null,null);
+        }
+        _newSession.Click+=async(_,_)=>
+        {
+            if(failed||_newSessionConfirming||!(_paused||_runtimeService.GameEnded)||_runtimeService.GameWon)return;
+            var original=_runtimeService;
+            _newSessionConfirming=true;RefreshGameSaveControls();
+            try
+            {
+                if(!await ConfirmNewSessionAsync()||!IsVisible||failed||!ReferenceEquals(original,_runtimeService)||!(_paused||_runtimeService.GameEnded))return;
+                StartNewSession();
+            }
+            finally{_newSessionConfirming=false;if(IsVisible&&!failed)RefreshGameSaveControls();}
+        };
         RetryRequested += (_, _) =>
         {
-            if (failed || !_runtimeService.GameEnded) return;
+            if (failed || _newSessionConfirming || !_runtimeService.GameEnded) return;
             if (_runtimeService.GameWon)
-                ReplaceWorld(launchScene, null, null);
+                StartNewSession();
             else
                 ReplaceWorld(current, _runtimeService.RetryCheckpoint, _runtimeService.RetryEntrySession());
         };

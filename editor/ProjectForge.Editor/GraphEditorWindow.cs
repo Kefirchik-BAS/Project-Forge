@@ -233,9 +233,10 @@ internal sealed partial class GraphEditorWindow : Window
         var hudElements = ProjectService.GraphHudElements(scene);
         var hudTexts = ProjectService.GraphHudTexts(scene);
         var behaviourKinds = ProjectService.GraphBehaviourKinds(scene);
-        var animations = ProjectService.GraphAnimations(scene);
-        var animationClips = ProjectService.GraphAnimationClips(scene);
-        var animationMarkers = ProjectService.GraphAnimationMarkers(scene);
+        var animationTargets = ProjectService.GraphAnimationTargets(scene);
+        var animations = animationTargets.Animations;
+        var animationClips = animationTargets.Clips;
+        var animationMarkers = animationTargets.Markers;
         var dynamicBodies = ProjectService.GraphDynamicBodies(scene);
         var solidBodies = ProjectService.GraphSolidBodies(scene);
         var angularBodies = ProjectService.GraphAngularBodies(scene);

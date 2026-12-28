@@ -1,0 +1,135 @@
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.LogicalTree;
+
+namespace ProjectForge.Editor;
+
+public partial class MainWindow
+{
+    /// <summary>Exercise the actual edit-menu array dialog, complete branch remapping and single history operation.</summary>
+    private async Task VerifyObjectArrayAsync(DirectoryInfo root)
+    {
+        static void Click(Control control, RoutedEvent routed) => control.RaiseEvent(new RoutedEventArgs(routed));
+        static T Find<T>(Control parent, string name) where T : Control =>
+            parent.GetLogicalDescendants().OfType<T>().Single(x => x.Name == name);
+        async Task Until(Func<bool> done, string message)
+        {
+            for (int i = 0; i < 250; i++) { if (done()) return; await Task.Delay(20); }
+            throw new Exception(message);
+        }
+        var project = await _projectService.CreateAsync(root.FullName, "Object array");
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        var a = SceneBox2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Group root" },
+            new ForgeTransform2D(10, 20, 15, 1, 2)), new SceneBox2D(20, 30, Dynamic:true));
+        var b = SceneBox2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Child", ParentId = a.Id },
+            new ForgeTransform2D(25, 30, -12, 2, 1)), new SceneBox2D(22, 30));
+        a = SceneLighting2D.Write(SceneDistanceJoint2D.Write(a, new SceneDistanceJoint2D(b.Id)), PointLight2D.Default);
+        await _projectService.SaveSceneAsync(project, scene with { Entities = [a, b] });
+        await ShowProjectAsync(project);
+        var before = _currentScene!;
+        var saved = File.ReadAllBytes(before.SceneFilePath);
+        var ids = new[] { a.Id, b.Id };
+        if (ObjectArrayPlan.CheckSources(before, ids.ToHashSet(), new HashSet<Guid> { a.Id }) != "ObjectArrayBindings")
+            throw new Exception("Graph references were not protected.");
+        void Budget(ForgeSceneEntity source, string error)
+        {
+            var fixture = before with { Entities = [source] };
+            var selected = new HashSet<Guid> { source.Id };
+            var request = new ObjectArrayRequest("2", "17", "30", "30");
+            var review = ObjectArrayPlan.Review(fixture, selected, request,
+                ObjectArrayPlan.CheckSources(fixture, selected, new HashSet<Guid>()));
+            if (review.Error != error) throw new Exception("Array failed to enforce " + error + ": " + review.Error);
+        }
+        var budgetObject = new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Budget", Enabled = false };
+        Budget(SceneShadow2D.Write(budgetObject, ShadowBox2D.Default), "ShadowLimit");
+        Budget(SceneParticleEmitter.Write(budgetObject, ProjectForge.Gameplay.ParticleEmitterSettings.Default), "ParticleLimit");
+        var external = new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Outside" };
+        var externalScene = before with { Entities = [SceneDistanceJoint2D.Write(before.Entities[0], new SceneDistanceJoint2D(external.Id)), before.Entities[1], external] };
+        if (ObjectArrayPlan.CheckSources(externalScene, ids.ToHashSet(), new HashSet<Guid>()) != "ObjectArrayExternalJoint")
+            throw new Exception("External joint was not protected.");
+        void Select() => RefreshHierarchy(selectionIds: ids);
+        void Unchanged()
+        {
+            if (!ReferenceEquals(before, _currentScene) || UndoMenu.IsEnabled || HasChanges ||
+                !File.ReadAllBytes(before.SceneFilePath).SequenceEqual(saved))
+                throw new Exception("Array preview changed authored scene, history or source.");
+        }
+        async Task<ObjectArrayWindow> Open()
+        {
+            Click(ObjectArrayMenu, MenuItem.ClickEvent);
+            await Until(() => OwnedWindows.OfType<ObjectArrayWindow>().Any(w => w.IsVisible), "Array dialog unavailable.");
+            return OwnedWindows.OfType<ObjectArrayWindow>().Single(w => w.IsVisible);
+        }
+        async Task CloseDialog(ObjectArrayWindow dialog, string button)
+        {
+            Click(Find<Button>(dialog, button), Button.ClickEvent);
+            await Until(() => !dialog.IsVisible && !_confirming && IsEnabled, "Array dialog did not finish.");
+        }
+        RefreshHierarchy(a.Id);
+        var dialog = await Open();
+        await Until(() => !Find<Button>(dialog, "ObjectArrayApply").IsEnabled, "Incomplete branch allowed.");
+        await CloseDialog(dialog, "ObjectArrayCancel"); Unchanged();
+        Select();
+        _fixedObjects.Add(a.Id); Select();
+        if (ObjectArrayMenu.IsEnabled) throw new Exception("Locked array allowed.");
+        _fixedObjects.Remove(a.Id); Select();
+        dialog = await Open();
+        Find<TextBox>(dialog, "ObjectArrayRows").Text = "32";
+        Find<TextBox>(dialog, "ObjectArrayColumns").Text = "32";
+        await Until(() => !Find<Button>(dialog, "ObjectArrayApply").IsEnabled, "Array object limit missed.");
+        Find<TextBox>(dialog, "ObjectArrayRows").Text = "2";
+        Find<TextBox>(dialog, "ObjectArrayColumns").Text = "9";
+        await Until(() => !Find<Button>(dialog, "ObjectArrayApply").IsEnabled &&
+            Find<TextBlock>(dialog, "ObjectArrayStatus").Text == EditorLocalization.Get("LightLimit"), "Array light budget missed.");
+        Find<TextBox>(dialog, "ObjectArrayColumns").Text = "3";
+        Find<TextBox>(dialog, "ObjectArrayStepX").Text = "10000";
+        await Until(() => !Find<Button>(dialog, "ObjectArrayApply").IsEnabled &&
+            Find<TextBlock>(dialog, "ObjectArrayStatus").Text == EditorLocalization.Get("ObjectArrayBounds"), "Array bounds missed.");
+        Find<TextBox>(dialog, "ObjectArrayStepX").Text = "-75";
+        Find<TextBox>(dialog, "ObjectArrayStepY").Text = "80,5";
+        await Until(() => Find<Button>(dialog, "ObjectArrayApply").IsEnabled &&
+            Find<ListBox>(dialog, "ObjectArrayPreview").Items.OfType<ObjectArrayRow>().Any(row => row.Pose.PositionX == -140 && row.Pose.PositionY == 100.5),
+            "Exact array preview unavailable.");
+        var preview = Find<ListBox>(dialog, "ObjectArrayPreview").Items.OfType<ObjectArrayRow>().ToArray();
+        if (preview.Length != 10) throw new Exception("Array preview count incorrect.");
+        await Task.Delay(100);
+        CaptureTestWindow(dialog, "object-array-preview");
+        await CloseDialog(dialog, "ObjectArrayCancel"); Unchanged();
+
+        dialog = await Open();
+        await Until(() => Find<Button>(dialog, "ObjectArrayApply").IsEnabled, "Ordinary array unavailable.");
+        _fixedObjects.Add(a.Id); // Simulate authoring state changing while the modal review is open.
+        await CloseDialog(dialog, "ObjectArrayApply"); Unchanged();
+        _fixedObjects.Remove(a.Id); Select();
+
+        dialog = await Open();
+        await Until(() => Find<Button>(dialog, "ObjectArrayApply").IsEnabled, "Ordinary array unavailable after stale review.");
+        await CloseDialog(dialog, "ObjectArrayApply");
+        var copies = _currentScene!.Entities.Skip(2).ToArray();
+        if (copies.Length != 6 || copies.Select(e => e.Id).Distinct().Count() != 6 ||
+            copies.Any(e => ids.Contains(e.Id)) || !_currentScene.Entities.Take(2).SequenceEqual(before.Entities) ||
+            !SelectedIds().ToHashSet().SetEquals(copies.Select(e => e.Id)))
+            throw new Exception("Array IDs, originals or selection changed.");
+        foreach (var pair in copies.Chunk(2))
+        {
+            var pa = ForgeSceneTransform2D.Read(pair[0]); var pb = ForgeSceneTransform2D.Read(pair[1]);
+            if (pair[0].ParentId is not null || pair[1].ParentId != pair[0].Id ||
+                SceneDistanceJoint2D.Read(pair[0])?.Target != pair[1].Id ||
+                pb.PositionX - pa.PositionX != 15 || pb.PositionY - pa.PositionY != 10 ||
+                pa.RotationDegrees != 15 || pb.RotationDegrees != -12)
+                throw new Exception("Array pose or internal link was not preserved.");
+        }
+        if (!HasChanges || !UndoMenu.IsEnabled || !File.ReadAllBytes(before.SceneFilePath).SequenceEqual(saved))
+            throw new Exception("Array did not create an unsaved atomic edit.");
+        var after = _currentScene;
+        MoveHistory(false); Unchanged();
+        MoveHistory(true);
+        if (!ReferenceEquals(after, _currentScene)) throw new Exception("Array redo did not restore exact draft.");
+        if (!await SaveCurrentAsync()) throw new Exception("Array normal save failed.");
+        await ShowProjectAsync(_currentProject!);
+        if (!_currentScene!.Entities.Select(entity => entity.Id).SequenceEqual(after!.Entities.Select(entity => entity.Id)) ||
+            !_currentScene.Entities.Skip(2).Chunk(2).All(pair => pair[1].ParentId == pair[0].Id &&
+                SceneDistanceJoint2D.Read(pair[0])?.Target == pair[1].Id))
+            throw new Exception("Array UUIDs and internal links failed save/reopen.");
+    }
+}

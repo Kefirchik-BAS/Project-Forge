@@ -49,7 +49,8 @@ internal sealed partial class RuntimePreviewWindow : Window
         Foreground = new SolidColorBrush(Color.Parse("#FFD36B")), IsVisible = false
     };
     private readonly WrapPanel _meters = new() { IsVisible = false };
-    private readonly Button _retry = new() { IsVisible = false };
+    private readonly Button _retry = new() { Name = "GameRetryAction", IsVisible = false };
+    private readonly Button _newSession = new() { Name = "GameNewSession", IsVisible = false };
     private readonly ComboBox _saveSlots = new() { Name = "GameSaveSlotChoice", IsVisible = false, Margin = new Thickness(3), MinWidth = 112 };
     private readonly TextBlock _saveSlotStatus = new() { IsVisible = false, Margin = new Thickness(10, 4), TextWrapping = TextWrapping.Wrap };
     private readonly Button _saveCheckpoint = new() { IsVisible = false };
@@ -295,7 +296,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         _stop.Click += (_, _) => Close();
         _followCameraButton.Click += (_, _) => ToggleFollowCamera();
         _followCameraButton.IsEnabled = camera.Target.HasValue;
-        foreach (var button in new[] { _pause, _step, _stop, _followCameraButton, _physicsButton, _retry, _saveCheckpoint, _loadCheckpoint })
+        foreach (var button in new[] { _pause, _step, _stop, _followCameraButton, _physicsButton, _retry, _newSession, _saveCheckpoint, _loadCheckpoint })
         {
             button.Margin = new Thickness(3);
             button.Padding = new Thickness(10, 5);
@@ -392,6 +393,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         _paused = paused;
         RefreshSessionDebugger(force:true);
         UpdateFrameProfiler(false, 0);
+        _newSession.Content = EditorLocalization.Get("GameNewSession");
         _saveCheckpoint.Content = EditorLocalization.Get("GameSaveCheckpoint");
         _loadCheckpoint.Content = EditorLocalization.Get("GameLoadCheckpoint");
         _pause.Content = EditorLocalization.Get(paused ? "ButtonResume" : "ButtonPause") + "  F7";
@@ -505,7 +507,8 @@ internal sealed partial class RuntimePreviewWindow : Window
         _gameStatus.IsVisible = !string.IsNullOrEmpty(_gameStatus.Text);
         RefreshGameMeters();
         _retry.IsVisible = _runtimeService.GameEnded;
-        _retry.Content = EditorLocalization.Get(_runtimeService.RetryCheckpoint is null ? "GameRetry" : "GameCheckpointRetry");
+        // Victory always restarts the launch scene, even after reaching checkpoints.
+        _retry.Content = EditorLocalization.Get(_runtimeService.GameWon || _runtimeService.RetryCheckpoint is null ? "GameRetry" : "GameCheckpointRetry");
         RefreshGameSaveControls();
         // Native frames are immutable; copy only caller-owned synthetic lists, not our own camera redraws.
         if (!ReferenceEquals(_lastSnapshot, entities))

@@ -18,6 +18,9 @@ internal sealed class ProjectBitmapCache : IDisposable
         _budget = budget;
     }
 
+    /// <summary>Inspect only an already decoded image; authoring preflight must not decode or remember a miss.</summary>
+    internal Bitmap? FindCached(string assetPath) => _bitmaps.GetValueOrDefault(assetPath);
+
     /// <summary>Returns a cache-owned bitmap or null for missing, invalid, oversized or inaccessible input.</summary>
     internal Bitmap? Get(string assetPath)
     {

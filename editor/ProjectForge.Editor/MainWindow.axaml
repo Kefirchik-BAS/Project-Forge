@@ -50,6 +50,7 @@
           <MenuItem x:Name="SceneObjectFindMenu" Header="{DynamicResource SceneObjectFindMenu}" Click="OnSceneObjectFinderClick"/>
           <MenuItem x:Name="FocusObjectsMenu" Header="{DynamicResource FocusObjectsMenu}" Click="OnObjectClipboardClick"/>
           <MenuItem Header="{DynamicResource MenuDuplicate}" Click="OnEditClick" />
+          <MenuItem x:Name="ObjectArrayMenu" Header="{DynamicResource ObjectArrayTitle}" IsEnabled="False" Click="OnObjectArrayClick"/>
           <MenuItem x:Name="SelectVisibleMenu" Header="{DynamicResource SelectVisibleMenu}" Click="OnEditClick"/>
           <Separator/>
           <MenuItem x:Name="PreviousSelectionMenu" Header="{DynamicResource PreviousSelection}" IsEnabled="False" Click="OnPreviousSelectionClick"/>
@@ -295,6 +296,7 @@
           <TextBox x:Name="PrefabNameInput" Watermark="{DynamicResource PrefabName}" AutomationProperties.Name="{DynamicResource PrefabName}" />
           <Button x:Name="SavePrefabButton" Content="{DynamicResource SavePrefab}" ContentTemplate="{StaticResource SidebarCaption}" IsEnabled="False" Click="OnSavePrefabClick" HorizontalAlignment="Stretch" />
           <Button x:Name="SaveBranchPrefabButton" Content="{DynamicResource SaveBranchPrefab}" ContentTemplate="{StaticResource SidebarCaption}" IsEnabled="False" IsVisible="False" Click="OnSaveBranchPrefabClick" HorizontalAlignment="Stretch" ToolTip.Tip="{DynamicResource SaveBranchPrefabHelp}"/>
+          <Button x:Name="PrefabCatalogButton" Content="{DynamicResource PrefabCatalog}" ContentTemplate="{StaticResource SidebarCaption}" HorizontalAlignment="Stretch" Click="OnPrefabCatalogClick"/>
           <ComboBox x:Name="PrefabFilesList" HorizontalAlignment="Stretch" AutomationProperties.Name="{DynamicResource HeadingPrefabs}" />
           <TextBlock x:Name="PrefabKindText" FontSize="10" Foreground="#B3BAC9" IsVisible="False" TextWrapping="Wrap"/>
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="5">

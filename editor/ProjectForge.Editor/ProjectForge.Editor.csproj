@@ -52,10 +52,12 @@
     <Compile Include="../../tests/EditorHistory/NewAnimationClipSmoke.cs" Link="NewAnimationClipSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/HudGroupLayoutSmoke.cs" Link="HudGroupLayoutSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/GroupRenameSmoke.cs" Link="GroupRenameSmoke.cs" />
+    <Compile Include="../../tests/EditorHistory/ObjectArraySmoke.cs" Link="ObjectArraySmoke.cs" />
     <Compile Include="../../tests/EditorHistory/ViewportBookmarksSmoke.cs" Link="ViewportBookmarksSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/SceneSelectionSetsSmoke.cs" Link="SceneSelectionSetsSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/SceneObjectFinderSmoke.cs" Link="SceneObjectFinderSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/HierarchyGroupingSmoke.cs" Link="HierarchyGroupingSmoke.cs" />
+    <Compile Include="../../tests/EditorHistory/PrefabCatalogSmoke.cs" Link="PrefabCatalogSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/PrefabPlacementSmoke.cs" Link="PrefabPlacementSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/LeftRailModesSmoke.cs" Link="LeftRailModesSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/GraphNodeValuesSmoke.cs" Link="GraphNodeValuesSmoke.cs" />

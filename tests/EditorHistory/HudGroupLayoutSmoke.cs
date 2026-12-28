@@ -90,6 +90,14 @@ public partial class MainWindow
         catch (InvalidOperationException) { }
 
         var project = await _projectService.CreateAsync(root.FullName, "HUD group layout");
+        const string imageAsset = "Assets/Sprites/group-translation-icon.png";
+        var imagePath = Path.Combine(Path.GetDirectoryName(project.ProjectFilePath)!, imageAsset);
+        Directory.CreateDirectory(Path.GetDirectoryName(imagePath)!);
+        File.WriteAllBytes(imagePath, Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFUlEQVR4nGP8////fwYGBgYmBigAAD34BADaOyqcAAAAAElFTkSuQmCC"));
+        var image = new HudImage { Id = Guid.NewGuid(), Text = "Icon", Anchor = HudAnchor.BottomRight,
+            OffsetX = 50, OffsetY = 20, Width = 60, Height = 35, FontSize = 14, Color = "#FFFFFF",
+            AssetPath = imageAsset, Rotation = 12 };
+        original = original with { Images = [image] };
         var scene = SceneHud.Write(await _projectService.LoadMainSceneAsync(project), original);
         await _projectService.SaveSceneAsync(project, scene);
         await ShowProjectAsync(project);
@@ -105,7 +113,7 @@ public partial class MainWindow
             var editor = dialog!;
             var layer = editor.GetVisualDescendants().OfType<HudManipulationLayer>().Single();
             var preview = editor.GetVisualDescendants().OfType<HudPreviewCanvas>().Single();
-            await Until(() => layer.Bounds.Width > 200 && layer.Bounds.Height > 150 && preview.Children.Count == 4,
+            await Until(() => layer.Bounds.Width > 200 && layer.Bounds.Height > 150 && preview.Children.Count == 5,
                 "HUD preview did not lay out");
             var modes = Find<ComboBox>(editor, "HudGroupLayoutMode");
             var apply = Find<Button>(editor, "HudGroupLayoutApply");
@@ -173,6 +181,43 @@ public partial class MainWindow
                 (Canvas.GetLeft(positions[2]) - Canvas.GetLeft(positions[1]) - positions[1].Width)) > 1e-6)
                 throw new Exception("HUD preview equal gaps differ");
             CaptureTestWindow(editor, "hud-group-distribution");
+            // A real icon drag selects the image from the existing group, moves only its offsets
+            // and keeps the cache-owned image until the modal Save.
+            // Select the icon explicitly before dragging. Selecting a different property form
+            // may clear the old group status and lay out the preview; measure the settled drag,
+            // not the preceding selection/Apply transaction or another element's handles.
+            var iconList = editor.GetVisualDescendants().OfType<ListBox>()
+                .Single(list => list.Items.Cast<object>().Any(item => item.ToString()?.Contains(image.Text, StringComparison.Ordinal) == true));
+            iconList.SelectedIndex = iconList.Items.Cast<object>().ToList().FindIndex(item =>
+                item.ToString()?.Contains(image.Text, StringComparison.Ordinal) == true);
+            await Until(() => layer.LayoutSelection().Count == 0 && FindElement(image.Id) is Image { Source: not null },
+                "HUD real icon selection did not settle");
+            Point IconCenter(Control control) => new(Canvas.GetLeft(control) + control.Width / 2, Canvas.GetTop(control) + control.Height / 2);
+            var selectedCenter = IconCenter(FindElement(image.Id));
+            layer.RaiseEvent(new PointerPressedEventArgs(layer, pointer, editor, At(selectedCenter), 4,
+                new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed), KeyModifiers.None, 1));
+            layer.RaiseEvent(new PointerReleasedEventArgs(layer, pointer, editor, At(selectedCenter), 5,
+                new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.LeftButtonReleased), KeyModifiers.None, MouseButton.Left));
+            await Task.Delay(100);
+            editor.UpdateLayout();
+            var iconStart = IconCenter(FindElement(image.Id));
+            var iconEnd = iconStart + new Vector(-9, -6);
+            layer.RaiseEvent(new PointerPressedEventArgs(layer, pointer, editor, At(iconStart), 6,
+                new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed), KeyModifiers.None, 1));
+            if (pointer.Captured != layer) throw new Exception("HUD icon drag did not capture pointer");
+            var icon = (Image)FindElement(image.Id);
+            var iconSource = icon.Source ?? throw new Exception("HUD group icon source");
+            layer.RaiseEvent(new PointerEventArgs(InputElement.PointerMovedEvent, layer, pointer, editor, At(iconEnd), 7,
+                new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.Other), KeyModifiers.None));
+            layer.RaiseEvent(new PointerReleasedEventArgs(layer, pointer, editor, At(iconEnd), 8,
+                new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.LeftButtonReleased), KeyModifiers.None, MouseButton.Left));
+            var actualIcon = (Image)FindElement(image.Id);
+            var actualCenter = IconCenter(actualIcon);
+            // This stable, offset-only gesture is eligible. A fractional preview scale
+            // must not round-trip the authored size and force a needless redraw.
+            if (!ReferenceEquals(actualIcon, icon) || !ReferenceEquals(actualIcon.Source, iconSource) ||
+                Math.Abs(actualCenter.X - iconEnd.X) > 1e-6 || Math.Abs(actualCenter.Y - iconEnd.Y) > 1e-6)
+                throw new Exception($"HUD real icon drag lost control/source/geometry: control={ReferenceEquals(actualIcon, icon)} source={ReferenceEquals(actualIcon.Source, iconSource)} position={actualCenter} expected={iconEnd}");
             if (!ReferenceEquals(baseline, _currentScene) || UndoMenu.IsEnabled || HasChanges ||
                 !File.ReadAllBytes(baseline.SceneFilePath).SequenceEqual(source))
                 throw new Exception("HUD draft wrote or committed before Save");
@@ -184,9 +229,11 @@ public partial class MainWindow
             foreach (var old in Elements(original))
             {
                 var actual = Elements(result).Single(x => x.Id == old.Id);
-                if (group.Contains(old.Id) ? actual with { OffsetX = old.OffsetX, OffsetY = old.OffsetY } != old : actual != old)
+                if (group.Contains(old.Id) || old.Id == image.Id ? actual with { OffsetX = old.OffsetX, OffsetY = old.OffsetY } != old : actual != old)
                     throw new Exception("HUD group layout changed non-position data or unrelated element");
             }
+            if (result.Images.Single().OffsetX == image.OffsetX || result.Images.Single().OffsetY == image.OffsetY)
+                throw new Exception("HUD image drag was not authored by modal Save");
             if (!UndoMenu.IsEnabled || !HasChanges || !File.ReadAllBytes(baseline.SceneFilePath).SequenceEqual(source))
                 throw new Exception("HUD save was not a single unsaved scene history action");
             MoveHistory(false);

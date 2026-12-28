@@ -7,14 +7,14 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
-    private sealed record ArmedPrefab(ForgeProjectManifest Project, ForgeSceneManifest Scene, PrefabPlacementPlan Plan);
+    private sealed record ArmedPrefab(ForgeProjectManifest Project, ForgeSceneManifest Scene, PrefabPlacementPlan Plan,PrefabCatalogPreview? Reviewed=null);
     private ArmedPrefab? _prefabPlacement;
 
     private async void OnPlacePrefabClick(object? sender, RoutedEventArgs e) => await ArmPrefabPlacementAsync(false);
     private async void OnPlaceLinkedPrefabClick(object? sender, RoutedEventArgs e) => await ArmPrefabPlacementAsync(true);
 
     /// <summary>Load the bounded source without creating authored objects, then arm a camera-aware one-shot tool.</summary>
-    private async Task<bool> ArmPrefabPlacementAsync(bool linked)
+    private async Task<bool> ArmPrefabPlacementAsync(bool linked,PrefabCatalogPreview? reviewed=null)
     {
         if (_currentProject is not { } project || _currentScene is not { } scene ||
             PrefabFilesList.SelectedItem is not string file || _saving || _switching || _confirming ||
@@ -25,10 +25,16 @@ public partial class MainWindow
         try
         {
             var plan = await _projectService.PreparePrefabPlacementAsync(project, file, linked);
+            if(reviewed is not null)
+            {
+                if(plan.FileName!=reviewed.Row.File||plan.PrefabId!=reviewed.Row.Id||!plan.Bytes.AsSpan().SequenceEqual(reviewed.Bytes))
+                    throw new InvalidDataException(EditorLocalization.Get("PrefabCatalogStale"));
+                await _projectService.ConfirmPrefabCatalogPreviewAsync(project,reviewed,true);
+            }
             foreach (var copy in plan.Copies) ValidatePrefabAssets(project, copy);
             if (!ReferenceEquals(project, _currentProject) || !ReferenceEquals(scene, _currentScene) ||
                 !string.Equals(file, PrefabFilesList.SelectedItem as string, StringComparison.Ordinal)) return false;
-            _prefabPlacement = new(project, scene, plan);
+            _prefabPlacement = new(project, scene, plan, reviewed);
             SpritePlacementHint.IsVisible = true;
             SpritePlacementMessage.Text = EditorLocalization.Format("PrefabPlacementHint", plan.Copies.Length);
             SetStatus(SpritePlacementMessage.Text);
@@ -107,6 +113,7 @@ public partial class MainWindow
         try
         {
             await _projectService.ConfirmPrefabPlacementAsync(armed.Project, armed.Plan);
+            if(armed.Reviewed is {} reviewed)await _projectService.ConfirmPrefabCatalogPreviewAsync(armed.Project,reviewed,true);
             if (!ReferenceEquals(armed.Project, _currentProject) || !ReferenceEquals(armed.Scene, _currentScene) ||
                 !string.Equals(PrefabFilesList.SelectedItem as string, armed.Plan.FileName, StringComparison.Ordinal))
             { SetStatus(EditorLocalization.Get("PrefabPlacementStale")); return false; }

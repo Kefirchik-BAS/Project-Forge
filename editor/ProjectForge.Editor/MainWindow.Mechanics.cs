@@ -239,7 +239,14 @@ public partial class MainWindow
                     .Select(PortalRepairWindow.Destination.FromScene).ToArray() : [];
                 bool canQuest=QuestTurnInSettings.CanAttach(scene,entity,source?.Document);
                 var chosen = await new TriggerScriptPickerWindow(CollectibleScriptSettings.SupportsEntity(entity), keys, canObjective, destinations,
-                    canQuest,QuestTurnInSettings.AvailableKeys(scene,source?.Document),QuestTurnInSettings.AvailableButtons(scene,source?.Document),SceneSessionKeyCatalog.WrittenKeys(scene,source?.Document))
+                    canQuest,QuestTurnInSettings.AvailableKeys(scene,source?.Document),QuestTurnInSettings.AvailableButtons(scene,source?.Document),SceneSessionKeyCatalog.WrittenKeys(scene,source?.Document),
+                    async ()=>
+                    {
+                        if(!Current())throw new InvalidOperationException(EditorLocalization.Get("InspectRepairStale"));
+                        var report=await ProjectService.ReadProjectSharedKeysAsync(project,graphScene,source?.Document,catalog);
+                        if(!Current())throw new InvalidOperationException(EditorLocalization.Get("InspectRepairStale"));
+                        return report;
+                    })
                     .ShowDialog<TriggerScriptSelection?>(this);
                 if (chosen is null || !Current()) return;
                 Guid? destinationTarget=chosen.CompositeGate?.Destination??chosen.LockedPortal?.Destination??(chosen.Quest is {Action:QuestTurnInAction.ChangeScene}?chosen.Quest.Destination:
