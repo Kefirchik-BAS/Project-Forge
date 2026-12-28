@@ -64,7 +64,8 @@ internal static class ProjectTemplateCatalog
             ["TemplateSessionLabOption"] = (ProjectTemplateCategory.Gameplay, "TemplateCatalogSession"),
             ["TemplateQuestLabOption"] = (ProjectTemplateCategory.Gameplay, "TemplateCatalogQuest"),
             ["TemplateUserCSharpLabOption"] = (ProjectTemplateCategory.Gameplay, "TemplateCatalogUserCSharp"),
-            ["TemplateVaultEscapeOption"] = (ProjectTemplateCategory.Gameplay, "TemplateCatalogVaultEscape")
+            ["TemplateVaultEscapeOption"] = (ProjectTemplateCategory.Gameplay, "TemplateCatalogVaultEscape"),
+            ["TemplateRecoveryStationOption"] = (ProjectTemplateCategory.Gameplay, "TemplateCatalogRecoveryStation")
         };
 
     /// <summary>Unknown newly added options remain accessible with a neutral description rather than disappearing.</summary>

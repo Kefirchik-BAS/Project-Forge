@@ -11,6 +11,107 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Play the generated recovery puzzle in the actual editor and exported game, including checkpoint reopen.</summary>
+    private async Task VerifyRecoveryStationTemplateAsync(DirectoryInfo root)
+    {
+        const string energy="Station.Energy",power="Station.Power";
+        string L(string key)=>EditorLocalization.Get(key);
+        string template=Path.GetFullPath("samples/2D-Demo");
+        var originals=Directory.EnumerateFiles(template,"*",SearchOption.AllDirectories).ToDictionary(path=>path,File.ReadAllBytes);
+        var project=await _projectService.CreateFromTemplateAsync(root.FullName,"Recovery station",template,recoveryStation:true);
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        var hud=SceneHud.Read(scene);
+        var goal=hud.Texts.Single(t=>t.Text==L("RecoveryInitial")).Id;
+        var button=hud.Buttons.Single();
+        var lamp=scene.Entities.Single(e=>e.Name==L("RecoveryLamp"));
+        var save=scene.Entities.Single(e=>e.Name==L("RecoveryCheckpoint"));
+        var gate=new CompositeGateSettings(energy,5,power,1,L("RecoveryBlocked"),ObjectiveGateAction.Win);
+        var toggle=new SharedSwitchSettings(power,L("RecoveryPowerOn"),L("RecoveryPowerOff"),"E",button.Id);
+        if(scene.Name!=L("TemplateRecoveryStation")||!SceneCheckpointAutosave.Read(scene)||
+            !ProjectTemplateCatalog.Describe("TemplateRecoveryStationOption",scene.Name,true).Matches("recovery"))
+            throw new Exception("Recovery station missing catalog metadata or autosave");
+        var authored=Directory.EnumerateFiles(Path.GetDirectoryName(project.ProjectFilePath)!,"*",SearchOption.AllDirectories).ToDictionary(path=>path,File.ReadAllBytes);
+        await ShowProjectAsync(project);
+        try
+        {
+            OnRunClick(this,new RoutedEventArgs());OnPauseRuntimeClick(this,new RoutedEventArgs());
+            var world=_runtimeService??throw new Exception("Recovery F5 missing");
+            await Task.Delay(100);world.SetPreviewFocus(true);
+            void Step(int ticks){for(int i=0;i<ticks;i++)OnStepRuntimeClick(this,new RoutedEventArgs());}
+            void Walk(Func<bool> done,string error,int direction=3)
+            {
+                world.SetMovementKey(direction,true);
+                for(int i=0;i<260&&!done()&&!world.GameEnded;i++)Step(1);
+                world.SetMovementKey(direction,false);if(!done())throw new Exception(error);
+            }
+            string Goal()=>world.Hud.Texts.Single(t=>t.Id==goal).Text;
+            bool Lamp()=>world.CaptureSnapshot().Single(e=>e.Id==lamp.Id).Visible;
+            void Toggle(){world.SetGraphKey("E",true);Step(1);world.SetGraphKey("E",false);Step(16);}
+            Step(60);if(world.SessionState.Read(energy)!=0||Lamp()||Goal()!=L("RecoveryInitial"))throw new Exception("Recovery F5 initial state");
+            Toggle();if(world.SessionState.Read(power)!=0)throw new Exception("Recovery F5 remote switch");
+            Walk(()=>world.LogicStatus==L("RecoveryChargeEnter"),"Recovery F5 charge zone unreachable");
+            Step(180);if(world.SessionState.Read(energy)!=5||Goal()!=L("RecoveryReady"))throw new Exception("Recovery F5 charge/goal");
+            Walk(()=>world.LogicStatus==toggle.NearPrompt,"Recovery F5 console unreachable");
+            Toggle();if(world.SessionState.Read(power)!=1||!Lamp()||Goal()!=L("RecoveryFullyReady"))throw new Exception("Recovery F5 power/lamp/goal");
+            Toggle();if(world.SessionState.Read(power)!=0||Lamp()||Goal()!=L("RecoveryReady"))throw new Exception("Recovery F5 off feedback");
+            Walk(()=>world.LogicStatus==gate.FailurePrefix(true)+"0","Recovery F5 missing-power exit did not reject");
+            if(world.GameEnded)throw new Exception("Recovery F5 incorrect victory");
+            Walk(()=>world.LogicStatus==toggle.NearPrompt,"Recovery F5 return to console",1);
+            world.QueueHudClick(button.Id);Step(16);
+            if(world.SessionState.Read(power)!=1||!Lamp()||Goal()!=L("RecoveryFullyReady"))throw new Exception("Recovery F5 HUD switch");
+            Walk(()=>world.GameWon,"Recovery F5 final condition unreachable");
+            var snapshot=world.CaptureCheckpoint()??throw new Exception("Recovery F5 missing checkpoint");
+            if(world.GameLost||Goal()!=L("RecoveryVictory")||snapshot.Zone!=save.Id||
+                snapshot.SharedState?.Read(energy)!=5||snapshot.SharedState.Read(power)!=1)
+                throw new Exception("Recovery F5 victory/captured state");
+        }
+        finally{StopRuntime();}
+        string runtime=Path.Combine(root.FullName,"RecoveryRuntime"),parent=Path.Combine(root.FullName,"RecoveryExport"),saves=Path.Combine(root.FullName,"RecoverySaves");
+        Directory.CreateDirectory(Path.Combine(runtime,"Engine"));Directory.CreateDirectory(Path.Combine(runtime,"Editor"));Directory.CreateDirectory(parent);
+        File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");WriteRuntimeFixtureManifest(runtime);
+        string exe=await ProjectService.ExportGameAsync(runtime,parent,project,scene),data=Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj");
+        var exported=await _projectService.OpenAsync(data);var auto=CheckpointSaveStore.Autosave(saves,exported.ProjectId);
+        var game=RuntimePreviewWindow.OpenGame(data,saves);
+        bool Displays(string t)=>game.GetVisualDescendants().OfType<TextBlock>().Any(label=>label.IsEffectivelyVisible&&label.Text==t);
+        bool State(int e,int p)=>Displays(L("RecoveryEnergyCount")+e)&&Displays(L("RecoveryPowerCount")+p);
+        bool LampVisible()=>game.GetVisualDescendants().OfType<Border>().Any(b=>b.Tag is Guid tag&&tag==lamp.Id&&b.IsEffectivelyVisible&&b.Child is Image{Source:not null});
+        async Task Until(Func<bool> ok,string error){for(int i=0;i<220&&!ok();i++)await Task.Delay(40);if(!ok())throw new Exception(error);}
+        void Move(bool down)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=down?KeyDownEvent:KeyUpEvent,PhysicalKey=PhysicalKey.D});
+        void ClickPower()=>game.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid id&&id==button.Id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        void SmallWindow(){game.Width=640;game.Height=420;game.Show();}
+        try
+        {
+            SmallWindow();await Until(()=>State(0,0)&&Displays(L("RecoveryInitial"))&&Displays(L("RecoveryLegend")),"Recovery standalone initial HUD");
+            if(LampVisible())throw new Exception("Recovery standalone initial lamp");
+            ClickPower();await Task.Delay(100);if(!State(0,0))throw new Exception("Recovery standalone remote switch");
+            Move(true);await Until(()=>Displays(L("RecoveryChargeEnter")),"Recovery standalone charge unreachable");Move(false);
+            await Until(()=>State(5,0)&&Displays(L("RecoveryReady")),"Recovery standalone charge/goal");
+            Move(true);await Until(()=>Displays(toggle.NearPrompt),"Recovery standalone console unreachable");Move(false);
+            ClickPower();await Until(()=>State(5,1)&&Displays(L("RecoveryFullyReady"))&&LampVisible(),"Recovery standalone power/lamp/goal");
+            game.UpdateLayout();await Task.Delay(80);CaptureTestWindow(game,"recovery-station-ready-small");
+            Move(true);await Until(()=>auto.Exists()&&auto.Load().ZoneId==save.Id,"Recovery standalone autosave missing");Move(false);
+            var saved=auto.Load();if(saved.Session.Single(v=>v.Key==energy).Value!=5||saved.Session.Single(v=>v.Key==power).Value!=1)
+                throw new Exception("Recovery standalone autosave incorrect");
+        }
+        finally{game.Close();}
+        game=RuntimePreviewWindow.OpenGame(data,saves);
+        try
+        {
+            SmallWindow();await Until(()=>State(0,0),"Recovery standalone reopen fresh state");
+            game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.Escape});game.UpdateLayout();
+            var slots=game.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="GameSaveSlotChoice");
+            slots.SelectedIndex=CheckpointSaveStore.SlotCount;
+            var load=game.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L("GameLoadCheckpoint"));
+            await Until(()=>load.IsEffectivelyVisible&&load.IsEnabled,"Recovery standalone auto load unavailable");
+            load.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(()=>State(5,1)&&LampVisible()&&Displays(L("RecoveryFullyReady")),"Recovery standalone autosave restore failed");
+            Move(true);await Until(()=>Displays(L("ScriptObjectiveReached"))&&Displays(L("RecoveryVictory"))&&State(5,1),"Recovery standalone restored victory failed");Move(false);
+        }
+        finally{game.Close();}
+        if(originals.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key)))||authored.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key))))
+            throw new Exception("Recovery template or authored source changed while playing/exporting");
+    }
+
     /// <summary>Author a periodic progress zone via real picker, prove fixed-tick/cap semantics, and play F5/exported game.</summary>
     private async Task VerifyProgressZoneRecipeAsync(DirectoryInfo root)
     {

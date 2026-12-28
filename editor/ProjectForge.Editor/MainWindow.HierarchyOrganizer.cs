@@ -126,6 +126,7 @@ public partial class MainWindow
         if (ChangeHierarchyParentButton is null) return;
         var selected = SelectedIds();
         ChangeHierarchyParentButton.IsEnabled = _currentScene is not null && selected.Length > 0 && !selected.Any(_fixedObjects.Contains);
+        RefreshHierarchyGroupingAction();
         RefreshHierarchyTransformAction();
         RefreshHierarchyRelativeSelectionActions();
         if (HierarchySelectBranchButton is not null)

@@ -60,6 +60,7 @@ public partial class MainWindow
         if (EditPinnedInspectorMenu.IsEnabled) yield return Tool("PinnedTransformTitle", "закреплённый объект трансформация pinned object transform", OnEditPinnedInspectorClick);
         if (FindPinnedInspectorMenu.IsEnabled) yield return Tool("FindPinnedInspector", "найти закреплённый объект find pinned object", OnFindPinnedInspectorClick);
         if (ClearPinnedInspectorMenu.IsEnabled) yield return Tool("ClearPinnedInspector", "снять закрепление unpin inspector", OnClearPinnedInspectorClick);
+        if (HierarchyGroupMenu.IsEnabled) yield return Tool("HierarchyGroupTitle", "иерархия группа новый родитель hierarchy group new parent siblings", OnHierarchyGroupClick);
         if (GroupRenameMenu.IsEnabled) yield return Tool("GroupRenameTitle", "массовое переименование имена префикс суффикс нумерация group batch rename prefix suffix number", OnGroupRenameClick);
         if (GroupTransformMenu.IsEnabled) yield return Tool("GroupTransformTitle", "группа множественная правка transform group edit", OnGroupTransformClick);
         if (GroupPivotMenu.IsEnabled) yield return Tool("GroupPivotTitle", "группа центр поворот масштаб group pivot rotate scale", OnGroupPivotClick);

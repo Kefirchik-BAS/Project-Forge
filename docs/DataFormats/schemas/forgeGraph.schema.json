@@ -192,6 +192,23 @@
       "type": "object",
       "additionalProperties": true,
       "properties": {
+        "editor_comment_regions": {
+          "description": "Optional editor-only colored regions following explicit node UUIDs; ignored by runtime.",
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "title", "color", "nodes"],
+            "properties": {
+              "id": { "type": "string", "format": "uuid" },
+              "title": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$" },
+              "color": { "enum": ["blue", "teal", "amber", "purple", "rose", "green"] },
+              "nodes": { "type": "array", "minItems": 1, "maxItems": 32, "uniqueItems": true,
+                "items": { "type": "string", "format": "uuid" } }
+            }
+          }
+        },
         "editor_node_notes": {
           "description": "Optional editor-only node comments. Runtime ignores this map.",
           "type": "object",
