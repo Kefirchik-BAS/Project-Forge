@@ -8,10 +8,181 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Actual workspace code editor: exact byte acquisition, no-op save, preserved BOM and inactive draft conflict.</summary>
+    private async Task VerifyCSharpExactSourceSaveAsync(DirectoryInfo root)
+    {
+        static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static T Find<T>(Window window, string name) where T : Control =>
+            window.GetVisualDescendants().OfType<T>().Single(control => control.Name == name);
+        static async Task Until(Func<bool> done, string error)
+        {
+            for (int i = 0; i < 250; ++i) { if (done()) return; await Task.Delay(20); }
+            throw new Exception(error);
+        }
+        byte[] Bytes(string text, bool bom) =>
+            (bom ? new byte[] { 0xef, 0xbb, 0xbf } : Array.Empty<byte>()).Concat(System.Text.Encoding.UTF8.GetBytes(text)).ToArray();
+        var project = await _projectService.CreateAsync(root.FullName, "Exact CSharp Source Save");
+        string directory = Path.Combine(Path.GetDirectoryName(project.ProjectFilePath)!, "Scripts");
+        string a = Path.Combine(directory, "A.cs"), b = Path.Combine(directory, "B.cs"), invalid = Path.Combine(directory, "Invalid.cs");
+        string original = "class A {}\r\n// исходник", second = "class B {}";
+        byte[] originalBom = Bytes(original, true), invalidBytes = [0x63, 0x6c, 0x61, 0x73, 0x73, 0x20, 0xff];
+        File.WriteAllBytes(a, originalBom); File.WriteAllBytes(b, Bytes(second, false)); File.WriteAllBytes(invalid, invalidBytes);
+        await ShowProjectAsync(project);
+        ProjectCodeWindow? window = null;
+        Button? discard = null;
+        try
+        {
+            async Task<ProjectCodeWindow> OpenWindow()
+            {
+                Click(WorkspaceCodeTool);
+                await Until(() => OwnedWindows.OfType<ProjectCodeWindow>().Any(w => w.IsVisible), "Actual C# editor tool did not open.");
+                return OwnedWindows.OfType<ProjectCodeWindow>().Single(w => w.IsVisible);
+            }
+            window = await OpenWindow();
+            var files = Find<ComboBox>(window, "CodeFiles");
+            var source = Find<TextBox>(window, "CodeSource");
+            var status = Find<TextBlock>(window, "CodeStatus");
+            Button Action(string key) => window!.GetVisualDescendants().OfType<Button>().Single(x => Equals(x.Content, EditorLocalization.Get(key)));
+            var open = Action("CodeOpen"); var save = Action("ButtonSave"); discard = Action("CodeDiscard");
+            void Open(string name) { files.SelectedItem = name; Click(open); }
+            void Expect(string key)
+            {
+                if (status.Text != EditorLocalization.Get(key))
+                    throw new Exception("C# save status mismatch: " + key + " / " + status.Text);
+            }
+            Open("A.cs");
+            if (source.Text != original) throw new Exception("Valid UTF-8 BOM source was not opened as text.");
+            // A clean Ctrl+S/Save must not touch the exact original bytes or timestamp.
+            File.SetLastWriteTimeUtc(a, DateTime.UtcNow.AddDays(-1));
+            var time = File.GetLastWriteTimeUtc(a);
+            Click(save); Expect("CodeUnchanged");
+            if (!File.ReadAllBytes(a).SequenceEqual(originalBom) || File.GetLastWriteTimeUtc(a) != time)
+                throw new Exception("Clean source save rewrote the original bytes or timestamp.");
+
+            // Keep the acquired revision and BOM in an inactive draft while a different file is open.
+            string draft = original + "\n// retained draft";
+            source.Text = draft;
+            Open("B.cs");
+            if (source.Text != second) throw new Exception("Switch did not open the second source.");
+            byte[] external = Bytes(original, false); // same decoded text, different source bytes
+            File.WriteAllBytes(a, external);
+            Open("A.cs");
+            if (source.Text != draft) throw new Exception("Switch lost the inactive source draft.");
+            Click(save);
+            await Task.Delay(150);
+            Expect("CodeChanged");
+            if (source.Text != draft || !File.ReadAllBytes(a).SequenceEqual(external) ||
+                Directory.EnumerateFiles(directory, "*.tmp").Any())
+                throw new Exception("BOM-only external revision was overwritten or the inactive draft was lost.");
+            CaptureTestWindow(window, "csharp-source-conflict-ru");
+            window.Close();
+            if (!window.IsVisible) throw new Exception("Conflicted source draft was silently closed.");
+            Click(discard); Open("A.cs");
+            string edited = original + "\n// saved without BOM";
+            source.Text = edited; Click(save);
+            Expect("CodeSaved");
+            if (!File.ReadAllBytes(a).SequenceEqual(Bytes(edited, false)))
+                throw new Exception("Dirty save did not preserve the acquired no-BOM encoding.");
+
+            // Clean save also refuses a byte-only change; explicit reopen acquires the new revision.
+            File.WriteAllBytes(a, Bytes(edited, true));
+            Click(save); Expect("CodeChanged");
+            if (!File.ReadAllBytes(a).SequenceEqual(Bytes(edited, true)))
+                throw new Exception("Clean stale save rewrote externally changed bytes.");
+            Open("A.cs");
+            string bomEdited = edited + "\n// saved with BOM";
+            source.Text = bomEdited; Click(save); Expect("CodeSaved");
+            if (!File.ReadAllBytes(a).SequenceEqual(Bytes(bomEdited, true)))
+                throw new Exception("Dirty save removed the UTF-8 BOM.");
+            // Repeated Save uses the newly published exact revision, with no unnecessary rewrite.
+            time = File.GetLastWriteTimeUtc(a);
+            Click(save); Expect("CodeUnchanged");
+            if (File.GetLastWriteTimeUtc(a) != time) throw new Exception("Repeated source save was not a no-op.");
+
+            Open("Invalid.cs"); Expect("CodeInvalidUtf8");
+            if (source.Text != bomEdited || !File.ReadAllBytes(invalid).SequenceEqual(invalidBytes) ||
+                window.Title?.Contains("A.cs", StringComparison.Ordinal) != true)
+                throw new Exception("Invalid UTF-8 replaced the active source or was altered.");
+            window.Close();
+            await Until(() => !window!.IsVisible && IsEnabled, "Clean code editor did not close.");
+            window = null; discard = null;
+
+            // Reopen the ordinary tool in English and check a rapid edit/save and external replacement.
+            EditorLocalization.Apply("en");
+            window = await OpenWindow();
+            files = Find<ComboBox>(window, "CodeFiles"); source = Find<TextBox>(window, "CodeSource"); status = Find<TextBlock>(window, "CodeStatus");
+            open = Action("CodeOpen"); save = Action("ButtonSave"); discard = Action("CodeDiscard");
+            Open("A.cs");
+            if (source.Text != bomEdited) throw new Exception("Reopened source did not retain the saved text.");
+            File.WriteAllBytes(a, Bytes(bomEdited, false));
+            source.Text = bomEdited + "\n// conflicted English edit";
+            Click(save); await Task.Delay(150); Expect("CodeChanged");
+            if (!File.ReadAllBytes(a).SequenceEqual(Bytes(bomEdited, false)) ||
+                !source.Text!.Contains("conflicted English edit", StringComparison.Ordinal))
+                throw new Exception("Rapid conflicting Save overwrote bytes or draft.");
+            CaptureTestWindow(window, "csharp-source-conflict-en");
+            Click(discard); Open("A.cs");
+            if (source.Text != bomEdited) throw new Exception("Explicit reacquisition did not restore the newer source.");
+            // A redirected source with identical bytes is still not the acquired writable path.
+            string backup = a + ".original";
+            string outside = Path.Combine(root.FullName, "source-save-external.txt");
+            byte[] outsideBytes = Bytes(bomEdited, false);
+            File.WriteAllBytes(outside, outsideBytes);
+            File.Move(a, backup);
+            bool linked = false;
+            try
+            {
+                try { File.CreateSymbolicLink(a, outside); linked = true; }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or PlatformNotSupportedException) { }
+                if (linked)
+                {
+                    source.Text = bomEdited + "\n// redirected attempt";
+                    Click(save); await Task.Delay(150); Expect("CodeChanged");
+                    if (!File.ReadAllBytes(outside).SequenceEqual(outsideBytes) ||
+                        !source.Text!.Contains("redirected attempt", StringComparison.Ordinal))
+                        throw new Exception("Redirected source save wrote outside the project or lost its draft.");
+                    Click(discard);
+                }
+            }
+            finally
+            {
+                if (linked) File.Delete(a);
+                File.Move(backup, a);
+                File.Delete(outside);
+            }
+            Open("A.cs");
+            window.Close();
+            await Until(() => !window!.IsVisible && IsEnabled, "Reopened code editor did not close.");
+            window = null; discard = null;
+            if (!File.ReadAllBytes(b).SequenceEqual(Bytes(second, false)) || !File.ReadAllBytes(invalid).SequenceEqual(invalidBytes) ||
+                Directory.GetFiles(directory).Length != 3)
+                throw new Exception("Source save changed unrelated files or left a staged artifact.");
+        }
+        finally
+        {
+            if (window is { IsVisible: true })
+            {
+                for (int attempt = 0; attempt < 3 && window.IsVisible; ++attempt)
+                {
+                    if (discard is not null) Click(discard);
+                    window.Close();
+                }
+            }
+            EditorLocalization.Apply("ru");
+            if (_currentProject?.ProjectId == project.ProjectId)
+            {
+                OnCloseProjectClick(this, new RoutedEventArgs());
+                await Until(() => _currentProject is null && WelcomePanel.IsVisible &&
+                    StatusText.Text == EditorLocalization.Translate("Project closed."), "Source-save fixture did not return to launcher.");
+            }
+        }
+    }
+
     /// <summary>Exercise the actual local C# compiler and the editor's active and inactive snapshot buffers.
     /// The compiled fixture contains a module initializer that would create a test marker if executed.</summary>
     private async Task VerifyCSharpSourceCheckAsync(DirectoryInfo root)
     {
+        await VerifyCSharpExactSourceSaveAsync(root);
         static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         static T Find<T>(Window window, string name) where T : Control =>
             window.GetVisualDescendants().OfType<T>().Single(control => control.Name == name);

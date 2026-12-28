@@ -16,6 +16,170 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Actual exported standalone 2D world replacement with each individual scene below the decoded texture budget.</summary>
+    private static async Task BenchmarkStandaloneSceneTextureBudgetAsync()
+    {
+        const int dimension = 4096;
+        const long perTexture = (long)dimension * dimension * 4;
+        var root = Directory.CreateTempSubdirectory("forge-scene-texture-budget-");
+        try
+        {
+            var service = new ProjectService();
+            var project = await service.CreateAsync(root.FullName, "Texture worlds");
+            var first = await service.LoadMainSceneAsync(project);
+            var second = await service.CreateSceneAsync(project, "Other world");
+            string directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+            var colors = new[] { new SkiaSharp.SKColor(230,70,50), new SkiaSharp.SKColor(60,210,90), new SkiaSharp.SKColor(70,100,230),
+                new SkiaSharp.SKColor(240,190,50), new SkiaSharp.SKColor(170,60,220), new SkiaSharp.SKColor(45,205,220) };
+            string PathFor(int i) => $"Assets/Sprites/large-{i}.png";
+            for (int i = 0; i < colors.Length; i++)
+            {
+                using var bitmap = new SkiaSharp.SKBitmap(dimension, dimension);
+                bitmap.Erase(colors[i]);
+                using (var canvas = new SkiaSharp.SKCanvas(bitmap))
+                using (var paint = new SkiaSharp.SKPaint { Color = SkiaSharp.SKColors.White })
+                    canvas.DrawRect(0, 0, dimension / 4, dimension / 4, paint);
+                using var png = bitmap.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+                File.WriteAllBytes(Path.Combine(directory, PathFor(i)), png.ToArray());
+            }
+            Guid Id(int n) => new(n, 0, 0, new byte[8]);
+            ForgeSceneEntity Sprite(int i, double x)
+            {
+                var entity = ForgeSceneSprite2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity
+                {
+                    Id = Id(i + 1), Name = $"Texture {i}", Enabled = true
+                }, new ForgeTransform2D(x, 0, 0, 1, 1)), PathFor(i));
+                // Exercise derived cache disposal too; one tint per scene fits its separate 128 MiB budget.
+                return i % 3 == 0 ? (SceneSpritePresentation.Default with { TintRgb = 0xDDEEFF }).Write(entity) : entity;
+            }
+            HudButton HudCommandButton(int id, string text, double offset) => new() { Id = Id(id), Text = text, Anchor = HudAnchor.TopLeft,
+                OffsetX = offset, OffsetY = 12, Width = 126, Height = 44, FontSize = 18, Color = "#FFFFFF", Background = "#405A78" };
+            HudImage Picture(int i) => new() { Id = Id(i + 100), Text = $"HUD {i}", AssetPath = PathFor(i), Anchor = HudAnchor.TopRight,
+                OffsetX = 12, OffsetY = 12, Width = 80, Height = 80, FontSize = 14, Color = "#FFFFFF", Stretch = true };
+            ForgeSceneManifest Level(ForgeSceneManifest scene, int index) => SceneHud.Write(scene with
+            { Entities = [Sprite(index, -94), Sprite(index+1, 94)] }, new HudDocument
+            {
+                Version = 1, Texts = [], Images = [Picture(index+2)],
+                Buttons = [HudCommandButton(index+20, "Travel", 12), HudCommandButton(index+21, "Finish", 150)]
+            });
+            first = Level(first, 0); second = Level(second, 3);
+            await service.SaveMainSceneAsync(project, first);
+            await service.SaveSceneAsync(project, second);
+            async Task Graph(ForgeSceneManifest level, ForgeSceneManifest target, int index)
+            {
+                var draft = SceneGraphDraft.Create("Travel", [], [target.SceneId], sceneButtons: [Id(index+20), Id(index+21)]);
+                var end = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.End).Id;
+                var entry = draft.AddNode(GraphNodeTypes.UiClick, 0, 140);
+                draft.SetProperties(entry, "", Id(index+20), 0);
+                var travel = draft.AddNode(GraphNodeTypes.ChangeScene, 280, 140);
+                draft.SetProperties(travel, "", target.SceneId, 0);
+                draft.Connect(entry, "out", travel); draft.Connect(travel, "out", end);
+                var finish = draft.AddNode(GraphNodeTypes.UiClick, 0, 280);
+                draft.SetProperties(finish, "", Id(index+21), 0);
+                var win = draft.AddNode(GraphNodeTypes.Win, 280, 280);
+                draft.Connect(finish, "out", win); draft.Connect(win, "out", end);
+                await ProjectService.SaveSceneGraphAsync(project, level, draft.Document, null);
+            }
+            await Graph(first, second, 0); await Graph(second, first, 3);
+            string fixture = Path.Combine(root.FullName, "Runtime"), parent = Path.Combine(root.FullName, "Exports");
+            Directory.CreateDirectory(Path.Combine(fixture, "Engine")); Directory.CreateDirectory(Path.Combine(fixture, "Editor"));
+            Directory.CreateDirectory(parent);
+            File.WriteAllText(Path.Combine(fixture, "Project Forge.exe"), "fixture");
+            File.WriteAllText(Path.Combine(fixture, "Engine/forge_abi.dll"), "fixture");
+            File.WriteAllText(Path.Combine(fixture, "Engine/runtime-files.txt"), "");
+            string Data(string exe) => Path.Combine(Path.GetDirectoryName(exe)!, "Data", "Project.forgeproj");
+            var firstData = Data(await ProjectService.ExportGameAsync(fixture, parent, project, first, first.SceneId));
+            var secondData = Data(await ProjectService.ExportGameAsync(fixture, parent, project, first, second.SceneId));
+            var authored = Directory.EnumerateFiles(Path.GetDirectoryName(firstData)!, "*", SearchOption.AllDirectories)
+                .ToDictionary(path => path, File.ReadAllBytes);
+            var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            ProjectBitmapCache Cache(RuntimePreviewWindow game) => (ProjectBitmapCache)typeof(RuntimePreviewWindow).GetField("_bitmapCache", flags)!.GetValue(game)!;
+            Dictionary<string, Avalonia.Media.Imaging.Bitmap> Bitmaps(ProjectBitmapCache cache) =>
+                (Dictionary<string, Avalonia.Media.Imaging.Bitmap>)typeof(ProjectBitmapCache).GetField("_bitmaps", flags)!.GetValue(cache)!;
+            long Bytes(ProjectBitmapCache cache) => (long)typeof(ProjectBitmapCache).GetField("_decodedBitmapBytes", flags)!.GetValue(cache)!;
+            HashSet<string> Invalid(ProjectBitmapCache cache) =>
+                (HashSet<string>)typeof(ProjectBitmapCache).GetField("_invalidAssets", flags)!.GetValue(cache)!;
+            Canvas World(RuntimePreviewWindow game) => (Canvas)typeof(RuntimePreviewWindow).GetField("_canvas", flags)!.GetValue(game)!;
+            HudPreviewCanvas Hud(RuntimePreviewWindow game) => (HudPreviewCanvas)typeof(RuntimePreviewWindow).GetField("_authoredHud", flags)!.GetValue(game)!;
+            async Task Until(Func<bool> ready, string error)
+            {
+                for (int i = 0; i < 300 && !ready(); i++) await Task.Delay(20);
+                if (!ready()) throw new Exception(error);
+                await Task.Delay(60); gameJobs();
+            }
+            static void gameJobs() => Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            RuntimePreviewWindow Open(string data)
+            {
+                var game = RuntimePreviewWindow.OpenGame(data, Path.Combine(root.FullName, "Saves-" + Guid.NewGuid().ToString("N")));
+                game.Width = 800; game.Height = 500; game.Show(); return game;
+            }
+            Button Control(RuntimePreviewWindow game, Guid id) => game.GetVisualDescendants().OfType<Button>().Single(b => b.Tag is Guid tag && tag == id);
+            void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            bool Ready(RuntimePreviewWindow game, int index) => Hud(game).Children.OfType<Button>().Any(b => Equals(b.Tag, Id(index+20))) &&
+                World(game).Children.OfType<Border>().Count(b => b.Tag is Guid id && (id == Id(index+1) || id == Id(index+2))) == 2;
+            string PixelHash(Control control)
+            {
+                using var target = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)control.Bounds.Width, (int)control.Bounds.Height));
+                target.Render(control);
+                using var stream = new MemoryStream(); target.Save(stream, new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+                using var bitmap = SkiaSharp.SKBitmap.Decode(stream.ToArray()) ?? throw new Exception("No actual scene raster.");
+                if (bitmap.Pixels.Distinct().Take(3).Count() < 3) throw new Exception("Blank actual scene raster.");
+                return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bitmap.Bytes));
+            }
+            string Check(RuntimePreviewWindow game, int index, string phase)
+            {
+                game.UpdateLayout(); gameJobs();
+                var cache = Cache(game);
+                var borders = World(game).Children.OfType<Border>().Where(b => b.Tag is Guid id && (id == Id(index+1) || id == Id(index+2))).ToArray();
+                var image = Hud(game).Children.SingleOrDefault(c => Equals(c.Tag, Id(index+102)));
+                int actors = borders.Count(b => b.Child is Image{ Source: not null });
+                bool hudImage = image is Image{ Source: not null };
+                Console.WriteLine($"{phase}: sprites {actors}/2, HUD {hudImage}, source cache {Bitmaps(cache).Count} assets/{Bytes(cache)}B, invalid {string.Join(",", Invalid(cache).Order())}");
+                if (actors != 2 || !hudImage || !borders.Select(b => (Guid)b.Tag!).SequenceEqual([Id(index+1), Id(index+2)]))
+                    throw new Exception($"Scene {phase} lost decoded sprite/HUD despite fitting per-world budget.");
+                if (Bitmaps(cache).Count != 3 || Bytes(cache) != 3 * perTexture || !Bitmaps(cache).Keys.Order().SequenceEqual(Enumerable.Range(index,3).Select(PathFor).Order()))
+                    throw new Exception($"Scene {phase} retained stale textures.");
+                string hash = PixelHash(World(game)) + "/" + PixelHash(Hud(game));
+                Console.WriteLine($"{phase} raster {hash}"); return hash;
+            }
+            string otherHash;
+            var fresh = Open(secondData);
+            try { await Until(() => Ready(fresh, 3), "Fresh B failed to start."); otherHash = Check(fresh, 3, "fresh B"); }
+            finally { fresh.Close(); }
+            var game = Open(firstData);
+            var ownedCache = Cache(game);
+            try
+            {
+                await Until(() => Ready(game, 0), "Fresh A failed to start.");
+                var firstHash = Check(game, 0, "fresh A");
+                Click(Control(game, Id(20)));
+                await Until(() => Ready(game, 3), "A to B did not switch.");
+                if (Check(game, 3, "A to B") != otherHash) throw new Exception("Transition pixels differ from fresh B.");
+                var beforeRetry = Bitmaps(ownedCache).ToDictionary();
+                Click(Control(game, Id(24)));
+                Button? Retry() => game.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.IsEffectivelyVisible &&
+                    b.Content?.ToString() == EditorLocalization.Get("GameRetry"));
+                await Until(() => Retry() is not null, "Game did not finish in B.");
+                Click(Retry()!);
+                await Until(() => Retry() is null && Ready(game, 3), "Retry did not restore B.");
+                if (Check(game, 3, "retry B") != otherHash || beforeRetry.Any(pair => !ReferenceEquals(pair.Value, Bitmaps(ownedCache)[pair.Key])))
+                    throw new Exception("Same-scene retry changed pixels or redecoded source textures.");
+                Click(Control(game, Id(23)));
+                await Until(() => Ready(game, 0), "B to A did not switch.");
+                if (Check(game, 0, "B to A") != firstHash) throw new Exception("Revisit A differs from fresh A.");
+                Click(Control(game, Id(20)));
+                await Until(() => Ready(game, 3), "A to B revisit failed.");
+                if (Check(game, 3, "revisit B") != otherHash) throw new Exception("Revisit B differs from fresh B.");
+            }
+            finally { game.Close(); }
+            if (Bytes(ownedCache) != 0 || Bitmaps(ownedCache).Count != 0 || Invalid(ownedCache).Count != 0 ||
+                authored.Any(pair => !File.ReadAllBytes(pair.Key).SequenceEqual(pair.Value)))
+                throw new Exception("Window close leaked cache or changed authored exported Data.");
+            Console.WriteLine("Actual standalone texture budget, cross-level world sprites/HUD/tint, retry/revisit and close PASS.");
+        }
+        finally { root.Delete(true); }
+    }
+
     /// <summary>Actual viewport marker redraw with a mixture of authored static, legacy and named animated sprites.</summary>
     private static async Task BenchmarkEditorSpriteFrameAsync()
     {
@@ -2288,6 +2452,10 @@ public partial class MainWindow
                 throw new Exception("Portal did not open second level with its graph and HUD");
             if (!portalGame.GetVisualDescendants().OfType<Image>().Any(image => image.Tag is Guid id && id == hudPicture.Id && image.Source is not null))
                 throw new Exception("HUD-only image omitted from Game.exe");
+            const System.Reflection.BindingFlags cacheFlags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            var bitmapCache = typeof(RuntimePreviewWindow).GetField("_bitmapCache", cacheFlags)!.GetValue(portalGame)!;
+            var decoded = (Dictionary<string, Avalonia.Media.Imaging.Bitmap>)typeof(ProjectBitmapCache).GetField("_bitmaps", cacheFlags)!.GetValue(bitmapCache)!;
+            if (!decoded.ContainsKey(hudPicture.AssetPath)) throw new Exception("Second-level HUD texture was not cached.");
             var taskButton = portalGame.GetVisualDescendants().OfType<Button>().Single(b => b.Tag is Guid id && id == nextButton.Id);
             portalGame.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.Escape });
             taskButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -2309,6 +2477,8 @@ public partial class MainWindow
             if (!portalGame.Title!.EndsWith(main.Name) || !DisplaysLogic("Граф первого уровня") ||
                 !DisplaysLogic("HUD первого уровня") || DisplaysLogic("HUD второго уровня"))
                 throw new Exception("Portal return did not open first level with its graph and HUD");
+            if (decoded.ContainsKey(hudPicture.AssetPath))
+                throw new Exception("Previous-level HUD texture still consumes the new level's decoded budget.");
         }
         finally { portalGame.Close(); }
         var invalid = main with { Entities = [firstActor, Portal(Guid.NewGuid(), 50)] };
@@ -14066,6 +14236,7 @@ public partial class MainWindow
         await TraceSmokeStageAsync(nameof(VerifyLockedPortalRecipeAsync), () => VerifyLockedPortalRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyQuestLabTemplateAsync), () => VerifyQuestLabTemplateAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyVaultEscapeTemplateAsync), () => VerifyVaultEscapeTemplateAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyCrossSceneRetrySessionAsync), () => VerifyCrossSceneRetrySessionAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyPlayableAuthoringRoundTripAsync), () => VerifyPlayableAuthoringRoundTripAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyGraphTimelineAsync), () => VerifyGraphTimelineAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyScriptTimelineAsync), () => VerifyScriptTimelineAsync(root));
