@@ -1,3 +1,4 @@
+using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Platform;
 using Avalonia.Threading;
@@ -10,7 +11,7 @@ public partial class MainWindow
     private DirectoryInfo? _gpuCheckFolder;
 
     /// <summary>Starts the regular runtime or a modal hardware check through the same rendering path.</summary>
-    private void StartPreview(string projectDirectory, ForgeSceneEntity[] entities, bool diagnostic, PreviewCheckpoint? checkpoint = null, ForgeSceneManifest? runtimeScene = null, GraphSessionState? session = null, bool diagnostic3D = false)
+    private void StartPreview(string projectDirectory, ForgeSceneEntity[] entities, bool diagnostic, PreviewCheckpoint? checkpoint = null, ForgeSceneManifest? runtimeScene = null, GraphSessionState? session = null, bool diagnostic3D = false, RuntimePreviewPlacement? placement = null)
     {
         var level = runtimeScene ?? _currentScene;
         var player = ScenePlayer.Read(level);
@@ -29,6 +30,16 @@ public partial class MainWindow
             diagnostic ? null : _currentProject?.Materials);
         _runtimePreview = new RuntimePreviewWindow(projectDirectory, _runtimeService,
             diagnostic ? SceneCamera.Default : SceneCamera.Read(level));
+        // The native ABI still owns one live world at a time; restore only transient window geometry
+        // before showing its replacement. New F5 sessions and diagnostics keep their normal defaults.
+        if (!diagnostic && placement is { } remembered)
+        {
+            _runtimePreview.Width = Math.Clamp(remembered.Width, _runtimePreview.MinWidth, _runtimePreview.MaxWidth);
+            _runtimePreview.Height = Math.Clamp(remembered.Height, _runtimePreview.MinHeight, _runtimePreview.MaxHeight);
+            _runtimePreview.WindowStartupLocation = WindowStartupLocation.Manual;
+            _runtimePreview.Position = remembered.Position;
+            _runtimePreview.WindowState = remembered.State;
+        }
         if (diagnostic3D) _runtimePreview.Enable3DDiagnostic();
         else if (!diagnostic)
         {

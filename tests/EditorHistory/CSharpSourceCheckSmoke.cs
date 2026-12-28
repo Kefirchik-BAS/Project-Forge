@@ -796,7 +796,10 @@ public partial class MainWindow
             string.Join("\n", Enumerable.Range(1, 150).Select(i => $"Saved.cs({i},1): error CS1525: private message"))),
             [new("Saved.cs", lines)]).Issues;
         if (diagnosticFixture.Length != CSharpExportDiagnostics.MaxLocations + 1 ||
-            diagnosticFixture.Skip(1).Any(issue => issue.Code != "CS1525" || !issue.Location.StartsWith("Scripts/Saved.cs(", StringComparison.Ordinal)) ||
+            diagnosticFixture[0].CodeTarget is not null ||
+            diagnosticFixture.Skip(1).Any(issue => issue.Code != "CS1525" || !issue.Location.StartsWith("Scripts/Saved.cs(", StringComparison.Ordinal) ||
+                issue.CodeTarget is not { FileName: "Saved.cs", Column: 1 } target ||
+                target.SourceDigest != ProjectService.CSharpSourceDigest([new("Saved.cs", lines)])) ||
             diagnosticFixture.Any(issue => issue.Location.Contains("private", StringComparison.OrdinalIgnoreCase)))
             throw new Exception("Compiler locations were not bounded or restricted to exact saved files.");
 
@@ -834,6 +837,12 @@ public partial class MainWindow
         Blocked(failure, "EXPORT_CSHARP_COMPILE", true);
         if (!failure.HasProjectIssues || failure.HasInspectionIssues)
             throw new Exception("Compiler-only error suggested an unrelated project inspection.");
+        var location = failure.Issues.FirstOrDefault(issue => issue.Code == "CS1029")?.CodeTarget ??
+            throw new Exception("Real export compiler location did not carry exact navigation identity.");
+        if (location.FileName != "Broken.cs" || location.Line != 4 ||
+            !CSharpDiagnosticNavigation.TryGetOffset(broken, location.Line, location.Column, out int expectedOffset) ||
+            location.Offset != expectedOffset || location.SourceDigest != ProjectService.CSharpSourceDigest([new("Broken.cs", broken)]))
+            throw new Exception("Export location did not bind the exact checked compiler text.");
         if (!failure.Issues.Any(issue => issue.Code == "CS1029" && issue.Location.StartsWith("Scripts/Broken.cs(4,", StringComparison.Ordinal)) ||
             failure.Issues.Any(issue => issue.Location.Contains(privateToken) || issue.Location.Contains("Secret.cs") ||
                 issue.Explanation.Contains(privateToken)))
@@ -855,30 +864,98 @@ public partial class MainWindow
                 Find<Button>(dialog, "ExportReadinessContinue").IsEnabled || Find<CheckBox>(dialog, "ExportCSharpTrust").IsVisible ||
                 Find<Button>(dialog, "ExportReadinessInspect").IsEnabled || Find<Button>(dialog, "ExportReadinessInspect").IsVisible)
                 throw new Exception("Blocked C# export displayed incorrect or unsafe details, or offered consent.");
+            var positions = Find<ComboBox>(dialog, "ExportReadinessLocations");
+            var jump = Find<Button>(dialog, "ExportReadinessGoCode");
+            if (!positions.IsEffectivelyVisible || positions.SelectedIndex != -1 || jump.IsEnabled ||
+                positions.Items.Count != failure.Issues.Count(issue => issue.CodeTarget is not null))
+                throw new Exception("Export location selector inferred a choice or omitted safe positions.");
             Click(Find<Button>(dialog, "ExportReadinessContinue"));
-            if (!dialog.IsVisible) throw new Exception("Blocked export continued.");
+            Click(jump);
+            if (!dialog.IsVisible) throw new Exception("Blocked export continued or jumped without explicit choice.");
+            positions.SelectedItem = positions.Items.Cast<object>().First(item => item.ToString()!.Contains("CS1029", StringComparison.Ordinal));
+            await Until(() => jump.IsEnabled, "Explicit compiler location not enabled.");
+            await Task.Delay(150);
             CaptureTestWindow(dialog, "csharp-export-diagnostics");
             dialog.Width = dialog.MinWidth; dialog.Height = dialog.MinHeight;
             await Task.Delay(80);
             var repair = Find<Button>(dialog, "ExportReadinessCode");
-            if (repair.TranslatePoint(default, dialog) is not { } position || position.Y < 0 ||
-                position.Y + repair.Bounds.Height > dialog.Bounds.Height + .5)
+            bool InView(Control control) => control.IsEffectivelyVisible && control.Bounds.Width > 0 &&
+                control.TranslatePoint(default, dialog) is Point position && position.Y >= 0 &&
+                position.Y + control.Bounds.Height <= dialog.Bounds.Height + .5 &&
+                position.X >= 0 && position.X + control.Bounds.Width <= dialog.Bounds.Width + .5;
+            if (!InView(repair) || !InView(jump) || !InView(positions))
                 throw new Exception("Compact export diagnostic action was clipped.");
             CaptureTestWindow(dialog, "csharp-export-diagnostics-small");
-            Click(Find<Button>(dialog, "ExportReadinessCode"));
+            Click(jump);
             await Until(() => !dialog.IsVisible && OwnedWindows.OfType<ProjectCodeWindow>().Any(window => window.IsVisible),
                 "C# repair shortcut did not open the editor.");
             var codeWindow = OwnedWindows.OfType<ProjectCodeWindow>().Single(window => window.IsVisible);
             try
             {
-                if (Find<ComboBox>(codeWindow, "CodeFiles").SelectedIndex != -1 ||
-                    !string.IsNullOrEmpty(Find<TextBox>(codeWindow, "CodeSource").Text) ||
-                    !codeWindow.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text == EditorLocalization.Get("BoundExportCodeList")))
-                    throw new Exception("Repair shortcut guessed a file or position.");
+                await Until(() => Find<TextBox>(codeWindow, "CodeSource").CaretIndex == location.Offset,
+                    "Exact compiler location did not position the caret.");
+                var source = Find<TextBox>(codeWindow, "CodeSource");
+                if (Find<ComboBox>(codeWindow, "CodeFiles").SelectedItem as string != location.FileName ||
+                    source.Text != broken || source.SelectionStart != location.Offset || source.SelectionEnd != location.Offset ||
+                    !codeWindow.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text ==
+                        EditorLocalization.Format("CodeDiagnosticAt", location.FileName, location.Line, location.Column)))
+                    throw new Exception("Exact export diagnostic navigation opened the wrong source or position.");
+                await Task.Delay(150); CaptureTestWindow(codeWindow, "csharp-export-diagnostic-line");
             }
             finally { codeWindow.Close(); }
         }
         finally { if (dialog.IsVisible) dialog.Close(); }
+        // Re-run the actual export entry; insert a different source after inspection. The old
+        // physical target file is unchanged, but the complete compiler snapshot is now stale.
+        string additional = Path.Combine(scripts, "AddedAfterCheck.cs");
+        const string addedText = "namespace Game; public sealed class AddedAfterCheck {}";
+        OnExportGame(this, new RoutedEventArgs());
+        await Until(() => OwnedWindows.OfType<GameExportReadinessWindow>().Any(window => window.IsVisible),
+            "Actual stale export dialog did not open.");
+        var staleDialog = OwnedWindows.OfType<GameExportReadinessWindow>().Single(window => window.IsVisible);
+        try
+        {
+            var positions = Find<ComboBox>(staleDialog, "ExportReadinessLocations");
+            var jump = Find<Button>(staleDialog, "ExportReadinessGoCode");
+            await Until(() => Find<Button>(staleDialog, "ExportReadinessCode").IsEnabled, "Stale fixture check unavailable.");
+            positions.SelectedItem = positions.Items.Cast<object>().First(item => item.ToString()!.Contains("CS1029", StringComparison.Ordinal));
+            await Until(() => jump.IsEnabled, "Stale fixture compiler position unavailable.");
+            File.WriteAllText(additional, addedText);
+            Click(jump);
+            await Until(() => !staleDialog.IsVisible && OwnedWindows.OfType<ProjectCodeWindow>().Any(window => window.IsVisible),
+                "Stale diagnostic did not leave export for the safe code list.");
+            var staleCode = OwnedWindows.OfType<ProjectCodeWindow>().Single(window => window.IsVisible);
+            try
+            {
+                await Task.Delay(150); // The cleared buffer's deferred TextChanged must not erase the stale notice.
+                if (Find<ComboBox>(staleCode, "CodeFiles").SelectedIndex != -1 ||
+                    !string.IsNullOrEmpty(Find<TextBox>(staleCode, "CodeSource").Text) ||
+                    !staleCode.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text == EditorLocalization.Get("BoundExportLocationStale")) ||
+                    File.ReadAllText(additional) != addedText)
+                    throw new Exception("Changed complete source snapshot navigated or modified files.");
+            }
+            finally { staleCode.Close(); }
+        }
+        finally { if (staleDialog.IsVisible) staleDialog.Close(); if (File.Exists(additional)) File.Delete(additional); }
+
+        // Opening the generic list is still independent of any selected physical compiler position.
+        var generic = new GameExportReadinessWindow(_ => Task.FromResult(failure), false);
+        var genericResult = generic.ShowDialog<GameExportReadinessDecision?>(this);
+        await Until(() => Find<Button>(generic, "ExportReadinessCode").IsEnabled, "Generic repair action unavailable.");
+        Find<ComboBox>(generic, "ExportReadinessLocations").SelectedIndex = 0;
+        Click(Find<Button>(generic, "ExportReadinessCode"));
+        if (await genericResult is not { OpenCSharpEditor: true, CodeLocation: null })
+            throw new Exception("Generic repair unexpectedly chose a physical position.");
+        var listWindow = new ProjectCodeWindow(project, listNotice: "BoundExportCodeList");
+        var listResult = listWindow.ShowDialog(this);
+        try
+        {
+            if (Find<ComboBox>(listWindow, "CodeFiles").SelectedIndex != -1 ||
+                !string.IsNullOrEmpty(Find<TextBox>(listWindow, "CodeSource").Text) ||
+                !listWindow.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text == EditorLocalization.Get("BoundExportCodeList")))
+                throw new Exception("Generic repair guessed a file or position.");
+        }
+        finally { listWindow.Close(); await listResult; }
         if (!File.ReadAllBytes(file).SequenceEqual(sourceBytes) || !File.ReadAllBytes(scene.SceneFilePath).SequenceEqual(sceneBytes) ||
             !File.ReadAllBytes(project.ProjectFilePath).SequenceEqual(projectBytes) || File.Exists(marker))
             throw new Exception("Export diagnostic action changed or ran saved material.");
@@ -890,6 +967,8 @@ public partial class MainWindow
         {
             await Until(() => Find<Button>(english, "ExportReadinessCode").IsEnabled, "English C# repair action missing.");
             if (Find<Button>(english, "ExportReadinessCode").Content as string != EditorLocalization.Get("BoundExportOpenCode") ||
+                Find<Button>(english, "ExportReadinessGoCode").Content as string != "Go to C# line…" ||
+                Find<ComboBox>(english, "ExportReadinessLocations").PlaceholderText != "Choose a C# diagnostic position" ||
                 Find<TextBox>(english, "ExportReadinessReport").Text?.Contains(EditorLocalization.Get("BoundExportCompilerErrors")) != true)
                 throw new Exception("C# export diagnostics were not localized.");
             Click(Find<Button>(english, "ExportReadinessCancel"));
@@ -901,8 +980,21 @@ public partial class MainWindow
         File.WriteAllText(file, valid + "\n#line 300 \"C:/outside/Secret.cs\"\n#error " + privateToken);
         var mapped = await Scan();
         Blocked(mapped, "EXPORT_CSHARP_MAPPED", true);
-        if (mapped.Issues.Any(issue => issue.Code.StartsWith("CS", StringComparison.Ordinal) || issue.Location.Contains("Secret.cs")))
+        if (mapped.Issues.Any(issue => issue.Code.StartsWith("CS", StringComparison.Ordinal) ||
+            issue.Location.Contains("Secret.cs") || issue.CodeTarget is not null))
             throw new Exception("Mapped compiler path exposed or became a location.");
+        var mappedDialog = new GameExportReadinessWindow(_ => Task.FromResult(mapped), false);
+        var mappedChoice = mappedDialog.ShowDialog<GameExportReadinessDecision?>(this);
+        try
+        {
+            await Until(() => Find<Button>(mappedDialog, "ExportReadinessCode").IsEnabled, "Mapped generic action unavailable.");
+            if (Find<ComboBox>(mappedDialog, "ExportReadinessLocations").IsEffectivelyVisible ||
+                Find<Button>(mappedDialog, "ExportReadinessGoCode").IsEnabled)
+                throw new Exception("Mapped code position was offered for navigation.");
+            Click(Find<Button>(mappedDialog, "ExportReadinessGoCode"));
+            if (!mappedDialog.IsVisible) throw new Exception("Mapped diagnostic navigated without an exact position.");
+        }
+        finally { if (mappedDialog.IsVisible) mappedDialog.Close(); await mappedChoice; }
         File.WriteAllText(file, valid.Replace("class Expected", "class Other", StringComparison.Ordinal));
         var missing = await Scan();
         Blocked(missing, "EXPORT_CSHARP_CLASS", true);
@@ -944,7 +1036,7 @@ public partial class MainWindow
         catch (OperationCanceledException) { }
         if (File.Exists(marker) || File.ReadAllText(file) != valid)
             throw new Exception("Failed compiler/export checks ran or altered the source.");
-        Console.WriteLine("C# export diagnostic compiler codes, safe positions, mapped/missing/ineligible/stale sources, RU/EN and actual editor shortcut PASS");
+        Console.WriteLine("C# export diagnostic compiler codes, exact source navigation and stale fallback, mapped/missing/ineligible sources, RU/EN and actual editor shortcut PASS");
     }
 
     /// <summary>Freeze saved C# into a game package, reject stale and changed bytes, and play without project sources.</summary>

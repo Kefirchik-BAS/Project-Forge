@@ -26,9 +26,10 @@ public partial class MainWindow
             }
             if (decision.OpenCSharpEditor)
             {
-                // Leave the failed export. Open the existing code editor without guessing a source or location.
-                // Its ordinary explicit check/save flow owns subsequent edits; the user must export again.
-                await new ProjectCodeWindow(project, listNotice: "BoundExportCodeList").ShowDialog(this);
+                // Leave the failed export. A deliberate physical-location choice is revalidated by
+                // the code editor; the ordinary list action never guesses a source.
+                await new ProjectCodeWindow(project, listNotice: decision.CodeLocation is null ? "BoundExportCodeList" : null,
+                    exportLocation: decision.CodeLocation).ShowDialog(this);
                 return;
             }
             if (decision.Entry is not Guid entry) return;

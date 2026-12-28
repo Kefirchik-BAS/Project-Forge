@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
 using Avalonia;
+using Avalonia.Controls;
 namespace ProjectForge.Editor;
 /// <summary>Stores editor-wide preferences and applies localized UI resources.</summary>
 internal static class EditorPreferences
@@ -476,9 +477,13 @@ internal static class EditorLocalization
             ["BoundExportTrust"] = ("Доверяю проверенному C# и разрешаю включить его в самостоятельную игру.", "I trust the reviewed C# and authorize bundling it into the standalone game."),
             ["BoundExportReview"] = ("В игру включается только проверенная DLL; исходники и SDK не копируются. При запуске Game.exe код работает с правами пользователя, не в песочнице.", "Only the reviewed DLL is bundled; source and SDK are not copied. On Game.exe launch the code runs with user permissions, not in a sandbox."),
             ["ExportReadinessCancelled"] = ("Проверка экспорта отменена. Ничего не упаковано.", "Export check cancelled. Nothing was packaged."),
+            ["BoundExportLocationChoose"] = ("Выберите позицию диагностики C#", "Choose a C# diagnostic position"),
+            ["BoundExportGoCode"] = ("К строке C#…", "Go to C# line…"),
+            ["BoundExportGoCodeHelp"] = ("Открыть только выбранную проверенную позицию; при изменении снимка откроется список файлов без выбора.", "Open only the chosen checked position; a changed snapshot opens the unselected file list."),
+            ["BoundExportLocationStale"] = ("Проверенный снимок исходников изменился или недоступен. Файл и строка не выбраны; проверьте C# заново.", "The checked source snapshot changed or is unavailable. No file or line selected; check C# again."),
             ["BoundExportOpenCode"] = ("Открыть редактор C#…", "Open C# editor…"),
             ["BoundExportCodeList"] = ("Выберите файл Scripts, исправьте и сохраните его. Проверьте C# и повторите экспорт. Файл и строка не выбраны автоматически.", "Choose a Scripts file, fix and save it. Check C# and export again. No file or line was selected automatically."),
-            ["BoundExportRepairHelp"] = ("Откройте редактор C#, выберите исходник и выполните «Проверить C#». После исправления сохраните его и повторите экспорт. Снимок проверки не запускается.", "Open the C# editor, choose a source and click Check C#. Save the fix and export again. The checked snapshot is not executed."),
+            ["BoundExportRepairHelp"] = ("Откройте редактор C# или явно выберите подтверждённую позицию диагностики. После исправления сохраните исходник, проверьте C# и повторите экспорт. Снимок проверки не запускается.", "Open the C# editor or explicitly choose a verified diagnostic position. Save the fix, check C# and export again. The checked snapshot is not executed."),
             ["BoundExportCompilerErrors"] = ("Локальный компилятор не смог собрать сохранённые исходники C#. Показано до 32 проверенных позиций диагностики (включая предупреждения); сообщения компилятора не копируются. Проверьте C# в редакторе для подробностей.", "The local compiler could not build the saved C# sources. Up to 32 verified diagnostic locations (including warnings) are shown; compiler messages are not copied. Check C# in the editor for details."),
             ["BoundExportCompilerLocation"] = ("Код диагностики и позиция в проверенном сохранённом снимке (включая предупреждения).", "Diagnostic code and position in the checked saved snapshot (including warnings)."),
             ["BoundExportMappedDiagnostics"] = ("В исходниках возможна директива #line: имена файлов и строки могут быть подменены. Позиции не показываются.", "The sources may contain a #line directive: filenames and lines may be remapped. Locations are not shown."),
@@ -1363,6 +1368,15 @@ internal static class EditorLocalization
             ["GraphEditor"] = ("Граф логики…", "Logic graph…"),
             ["GraphUnsupported"] = ("Этот формат графа не поддерживается редактором. Исходник не изменён.", "This graph format is unsupported by the editor. Source unchanged."),
             ["GraphSaveSceneFirst"] = ("Сначала сохраните сцену (Ctrl+S), затем откройте граф.", "Save the scene first (Ctrl+S), then open the graph."),
+            ["GraphClose"] = ("Закрыть", "Close"),
+            ["GraphCloseHelp"] = ("Закрыть текущую вкладку. Несохранённые изменения требуют подтверждения.", "Close the current tab. Unsaved changes require confirmation."),
+            ["GraphUnsavedTitle"] = ("Несохранённый граф", "Unsaved graph"),
+            ["GraphUnsavedHelp"] = ("В этой вкладке есть несохранённые изменения. Чтобы сохранить их, вернитесь к редактированию и нажмите «Сохранить». Отказ от изменений закроет только эту вкладку, не меняя сохранённый файл и другие открытые графы.", "This tab has unsaved changes. To save them, return to editing and press Save. Discarding closes only this tab without changing the saved file or other open graphs."),
+            ["GraphKeepEditing"] = ("Продолжить редактирование", "Keep editing"),
+            ["GraphDiscardDraft"] = ("Отказаться от изменений", "Discard changes"),
+            ["GraphSwitchFailed"] = ("Не удалось открыть выбранный граф; предыдущий черновик сохранён в сеансе.", "Could not open the selected graph; the previous draft is retained in this session."),
+            ["GraphRetryHelp"] = ("Не удалось восстановить вкладку. Черновик остаётся в сеансе. Повторите попытку или явно откажитесь от изменений этой вкладки.", "The tab could not be restored. Its draft remains in the session. Retry or explicitly discard this tab's changes."),
+            ["GraphRetryTab"] = ("Повторить открытие", "Retry opening"),
             ["GraphSaved"] = ("Граф сцены сохранён. Проверьте его через F5.", "Scene graph saved. Test it with F5."),
             ["GraphDefaultMessage"] = ("Граф запущен", "Graph started"),
             ["GraphCounter"] = ("Счётчик", "Counter"),
@@ -1659,7 +1673,7 @@ internal static class EditorLocalization
             ["GraphDuplicateNode"] = ("Копировать узел", "Duplicate node"),
             ["GraphDuplicateUnavailable"] = ("Копировать можно обычный узел, без события и связей, в пределах лимита графа.", "Only an ordinary node can be copied without its event or links, within the graph limit."),
             ["GraphFindNodes"] = ("Поиск узлов", "Find nodes"),
-            ["GraphFindHint"] = ("Имя, содержание или UUID", "Name, content or UUID"),
+            ["GraphFindHint"] = ("Слова, функция или UUID", "Words, function or UUID"),
             ["GraphFindGo"] = ("Перейти к узлу", "Go to node"),
             ["GraphFunctionLibraryBuiltIn"] = ("Готовые функции", "Built-in functions"),
             ["GraphRecipeMinMax"] = ("Минимум и максимум", "Minimum and maximum"),
@@ -2080,6 +2094,9 @@ internal static class EditorLocalization
         (text.Ru.Contains(query, StringComparison.OrdinalIgnoreCase) || text.En.Contains(query, StringComparison.OrdinalIgnoreCase));
     /// <summary>Formats a localized dialog string.</summary>
     public static string Format(string key, params object[] args) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get(key), args);
+    // Keep only our current language provider. The application may own other resources and merged providers.
+    private static ResourceDictionary? _publishedLanguage;
+
     /// <summary>Updates DynamicResource values for the active language.</summary>
     public static void Apply(string language)
     {
@@ -2778,6 +2795,40 @@ internal static class EditorLocalization
             ["DialogueLabBeaconEnding"] = ("В обсерватории открылась карта звёздного неба.\nПутешествие окончено. Нажми «Сначала», чтобы выбрать другой путь.", "The observatory reveals a map of the stars.\nJourney complete. Restart to choose another path."),
             ["DialogueLabState"] = ("Состояние диалога", "Dialogue state"),
             ["DialogueLabStatePrefix"] = ("Состояние графа: ", "Graph state: "),
+            ["DialogueInteractionButton"] = ("Клавиша начала диалога…", "Dialogue opening key…"),
+            ["DialogueInteractionTitle"] = ("Явное начало диалога", "Explicit dialogue opening"),
+            ["DialogueInteractionOpeningMode"] = ("Как открыть разговор", "How to open the conversation"),
+            ["DialogueInteractionAutomatic"] = ("Автоматически при входе", "Automatically on entry"),
+            ["DialogueInteractionKeyLabel"] = ("Свободная клавиша взаимодействия", "Unused interaction key"),
+            ["DialogueInteractionNearLabel"] = ("Подсказка рядом с NPC", "Prompt near the NPC"),
+            ["DialogueInteractionDefaultPrompt"] = ("Нажмите {0}, чтобы поговорить.", "Press {0} to talk."),
+            ["DialogueInteractionHelp"] = ("Вход в зону покажет подсказку, но не откроет диалог. Только выбранная свободная клавиша начнёт разговор; вне зоны и во время разговора она ничего не сделает. 1/2, Enter и R работают только в открытом диалоге. Уход закроет его. Можно изменить уже назначенную клавишу и подсказку.", "Entering the zone shows a prompt without opening the dialogue. Only the chosen unused key starts it; outside or during a conversation it does nothing. 1/2, Enter and R work only in the open dialogue. Leaving closes it. You can change the currently assigned key and prompt."),
+            ["DialogueInteractionPreviewLabel"] = ("Предпросмотр поведения", "Behavior preview"),
+            ["DialogueInteractionPreview"] = ("Вне зоны: диалог закрыт.\nРядом: {1}\nНажать {0}: открыть начало; повторное нажатие не сбрасывает разговор.\nУход закрывает; новый вход снова ждёт клавишу. Одна отмена в графе.", "Outside: dialogue closed.\nNearby: {1}\nPress {0}: open; repeated presses do not restart the conversation.\nLeaving closes it; re-entry awaits the key again. One graph undo."),
+            ["DialogueInteractionNoKey"] = ("Нет свободных букв или цифр. Освободите отдельную клавишу, не используемую перемещением или событиями графа.", "No unused letters or digits. Free a key not used by movement or graph events."),
+            ["DialogueInteractionInvalid"] = ("Нужна прежняя совместимая зона, свободная клавиша и непустая подсказка до 180 символов.", "The existing compatible zone, an unused key and a nonempty prompt up to 180 characters are required."),
+            ["DialogueInteractionApplied"] = ("Клавиша {0} настроена в черновике. Одна отмена возвращает прежнее поведение; сохраните граф.", "Opening key {0} configured in the draft. One undo restores the prior behavior; save the graph."),
+            ["DialogueInteractionControls"] = ("WASD — подойти/уйти, {0} — начать, 1/2 — выбор, Enter — продолжить, R — сначала.", "WASD approach/leave, {0} talk, 1/2 choose, Enter continue, R restart."),
+            ["DialogueInteractionMeter"] = ("Диалог (-1 вне, -2 рядом): ", "Dialogue (-1 outside, -2 near): "),
+            ["DialogueInteractionInstructions"] = ("Подойдите к проводнику (WASD) и нажмите {0}. 1/2 — выбор, Enter — продолжить, R — сначала. Уход закрывает разговор; повторный вход снова ждёт {0}. Состояние локально новому игровому миру.", "Walk to the guide (WASD) and press {0}. Choose 1/2, Enter continues, R restarts. Leaving closes the conversation; re-entry awaits {0}. State is local to the new game world."),
+            ["DialogueProximityButton"] = ("Диалог рядом с объектом…", "Proximity dialogue…"),
+            ["DialogueProximityTitle"] = ("Диалог в зоне взаимодействия", "Dialogue in interaction zone"),
+            ["DialogueProximityZoneLabel"] = ("Свободная пассивная зона", "Unused passive trigger zone"),
+            ["DialogueProximityOutsideLabel"] = ("Реплика вне зоны", "Outside-zone caption"),
+            ["DialogueProximityOutside"] = ("Подойдите к проводнику (WASD).", "Walk to the guide (WASD)."),
+            ["DialogueProximityHelp"] = ("Выберите существующий активный пассивный триггер рядом с NPC. Вне зоны выбор, продолжение и сброс недоступны; вход открывает начало, выход завершает разговор. Нужен управляемый объект с твёрдым 2D-коллайдером и взаимные маски. Существующие обработчики зоны не заменяются.", "Choose an enabled unused passive trigger near the NPC. Outside, choices, continue and reset are unavailable; entry opens the dialogue from the beginning and exit closes it. A controlled solid 2D collider and mutual masks are required. Existing zone handlers are never replaced."),
+            ["DialogueProximityNeedsZone"] = ("Нет свободной совместимой зоны. Создайте управляемый объект с твёрдым 2D-коллайдером и пассивный триггер (без действия и собственных событий).", "No compatible unused zone. Author a controlled solid 2D collider and passive trigger (no action or existing events)."),
+            ["DialogueProximityInvalid"] = ("Выберите совместимую свободную зону и непустую реплику до 180 символов. Топология диалога должна оставаться поддерживаемой.", "Choose a compatible unused zone and nonempty caption up to 180 characters. The dialogue topology must remain supported."),
+            ["DialogueProximityPreview"] = ("Зона: {0}\nВне зоны: {1}\nВход: начало и выбор 1/2. Enter — продолжить. R — назад к началу. Выход: закрытие и сброс ветви. Повторный вход — новый разговор. Одна отмена в черновике.", "Zone: {0}\nOutside: {1}\nEntry: opening and choice 1/2. Enter continues. R returns to the opening. Exit closes and resets the branch. Re-entry starts a new conversation. One graph undo."),
+            ["DialogueProximityApplied"] = ("Диалог ограничен зоной; изменение можно отменить одним действием. Сохраните граф.", "Dialogue gated by the zone; one undo restores the prior graph. Save the graph."),
+            ["DialogueProximityCreate"] = ("Открывать диалог только рядом с проводником", "Open dialogue only near the guide"),
+            ["DialogueProximityCreateHelp"] = ("Добавит управляемого героя (WASD) и пассивную зону у NPC. Вход открывает диалог или показывает подсказку, в зависимости от выбранного режима. Уход закрывает разговор. Если флажок снят, действует обычный диалог.", "Adds a controllable character (WASD) and passive zone near the NPC. Entry opens the dialogue or shows a prompt, depending on the selected mode. Leaving closes the conversation. With the box unchecked, the dialogue remains global."),
+            ["DialogueProximityPlayer"] = ("Игрок", "Player"),
+            ["DialogueProximityZoneName"] = ("Зона разговора", "Dialogue zone"),
+            ["DialogueProximityTemplate"] = ("Диалог у развилки · рядом с NPC", "Crossroads dialogue · near NPC"),
+            ["DialogueProximityControls"] = ("WASD — подойти/уйти, 1/2 — выбор, Enter — продолжить, R — сначала.", "WASD — approach/leave, 1/2 choose, Enter continue, R restart."),
+            ["DialogueProximityMeter"] = ("Диалог (-1 вне зоны): ", "Dialogue (-1 outside): "),
+            ["DialogueProximityInstructions"] = ("WASD: подойдите к проводнику. Выберите 1/2 или кнопку, продолжите Enter, R возвращает начало. Уход закрывает разговор; повторный вход начинает его заново. Граф и HUD редактируются; состояние при сохранении игры не переносится между запусками разговора.", "WASD: approach the guide. Choose 1/2 or a button, Enter continues, R returns to the opening. Leaving closes the conversation; re-entry starts it anew. Edit the graph and HUD; conversation state does not carry between runs."),
             ["DialogueLabHint"] = ("1 / 2 — выбор, Enter — продолжить, R — сначала.", "1 / 2 — choose, Enter — continue, R — restart."),
             ["DialogueLabInstructions"] = ("F5: выберите кристалл или маяк мышью либо 1 / 2. Продолжите Enter или кнопкой; R возвращает начало. 0 — выбор, 1 / 2 — ветвь, 3 / 4 — концовка. Откройте HUD и визуальную логику: весь пример редактируется без кода, включая текст, условия, доступность кнопок и локальную переменную. Выбранный и альтернативный пути остаются видимыми, но неактивными; подписи изменяются из графа. Чтобы изменить концовку: откройте «Граф логики…», в «Поиск узлов» введите первые слова нужной реплики, перейдите к найденному узлу, прокрутите правую панель до поля текста, измените реплику, нажмите «Применить», затем «Сохранить». Запустите F5. Это заготовка ветвящегося диалога, не отдельный редактор диалоговых деревьев.", "F5: select the crystal or beacon using the mouse or 1 / 2. Continue with Enter or the button; R resets. 0 — choice, 1 / 2 — branch, 3 / 4 — ending. Open HUD and visual logic: the entire example is editable without code, including text, conditions, button availability and the local variable. Both paths remain visible but disabled after a choice; captions are updated by the graph. To change an ending, open Logic graph…, enter the first words of the line in Find nodes, go to the matching node, scroll the right panel to the text field, edit the line, click Apply, then Save. Play with F5. This is a branching-dialogue starter, not a separate dialogue-tree editor."),
             ["TemplateAnimationLab"] = ("2D · Лаборатория анимации", "2D · Animation lab"),
@@ -2870,6 +2921,7 @@ internal static class EditorLocalization
             ["ContactLabOn"] = ("На площадке", "On the pad"),
             ["ContactLabOff"] = ("В воздухе", "In the air"),
             ["ContactLabInstructions"] = ("Откройте F5 в сборке Box2D, перемещайте робота A/D или ←/→, прыгайте Space. Четыре счётчика HUD читают локальные переменные графа. События контакта робота с площадкой меняют маяк и текст; вход и выход из голубой неблокирующей зоны меняют её яркость. Пройдите вбок из зоны: контакт с полом сохранится. Стены не входят в выбранную пару. F6 выполняет один шаг на паузе. Исходные сцена, граф и PNG редактируются в новом проекте.", "Open F5 in the Box2D build, move with A/D or arrows, jump with Space. Four HUD counters read local graph variables. Solid pad contacts change the beacon and text; entering and leaving the cyan non-blocking zone changes its brightness. Walk sideways out of the zone while staying on the pad. Walls are outside the authored pair. F6 executes one paused step. Scene, graph and PNG are editable in the new project."),
+            ["LauncherProjectInvalidName"] = ("Укажите допустимое имя папки проекта (1–80 символов). Не используйте путь, специальные или управляющие символы, точку в конце и зарезервированные имена Windows (CON, NUL, COM1 и т. п.).", "Enter a valid project folder name (1–80 characters). Do not use a path, special or control characters, a trailing dot, or reserved Windows names (CON, NUL, COM1, etc.)."),
             ["LauncherProjectBadJson"] = ("Файл данных имеет неверный формат или повреждён. Попробуйте исправную копию проекта или шаблона.", "A data file is malformed or damaged. Try a valid copy of the project or template."),
             ["LauncherProjectInvalidData"] = ("Данные не прошли проверку формата или безопасности. Проверьте комплект проекта или шаблона и его совместимость.", "Data failed format or safety validation. Check that the project or template is complete and compatible."),
             ["LauncherProjectMissingFile"] = ("Не найден нужный файл проекта или шаблона. Проверьте выбранную папку и попробуйте снова.", "A required project or template file was not found. Check the selected folder and try again."),
@@ -3650,8 +3702,26 @@ internal static class EditorLocalization
             ["ObjectCount"] = ("Объектов · {0}", "Objects · {0}"),
             ["HeadingProject"] = ("ПРОЕКТ", "PROJECT"), ["HeadingHierarchy"] = ("ИЕРАРХИЯ", "HIERARCHY"), ["HierarchyNewObject"] = ("Объект", "Object"), ["ButtonAdd"] = ("+ Объект", "+ Object"), ["ButtonDelete"] = ("Удалить", "Delete"), ["HeadingFiles"] = ("ФАЙЛЫ", "FILES"), ["HeadingInspector"] = ("ИНСПЕКТОР", "INSPECTOR"), ["HeadingObject"] = ("ОБЪЕКТ", "OBJECT"), ["CheckEnabled"] = ("Активен", "Enabled"), ["LabelName"] = ("Имя", "Name"), ["ButtonApplyName"] = ("Применить имя", "Apply name"), ["HeadingTransform"] = ("ТРАНСФОРМАЦИЯ 2D", "TRANSFORM 2D"), ["LabelX"] = ("Позиция X", "Position X"), ["LabelY"] = ("Позиция Y", "Position Y"), ["LabelRotation"] = ("Поворот °", "Rotation °"), ["LabelScaleX"] = ("Масштаб X", "Scale X"), ["LabelScaleY"] = ("Масштаб Y", "Scale Y"), ["ButtonApplyTransform"] = ("Применить трансформацию", "Apply transform"), ["HeadingSettings"] = ("НАСТРОЙКИ ПРОЕКТА", "PROJECT SETTINGS"), ["HeadingOutput"] = ("ВЫВОД", "OUTPUT")
         };
-        // Some labels are shared by modal dialogs and XAML. Publish both dictionaries on language change.
-        foreach (var pair in Dialogs) app.Resources[pair.Key] = _language == "en" ? pair.Value.En : pair.Value.Ru;
-        foreach (var pair in values) app.Resources[pair.Key] = _language == "en" ? pair.Value.En : pair.Value.Ru;
+        // Build the complete language off-tree: no per-key resource notification to visible windows.
+        // Preserve the original overwrite order for keys shared by dialogs and XAML.
+        var languageResources = new ResourceDictionary();
+        foreach (var pair in Dialogs) languageResources[pair.Key] = _language == "en" ? pair.Value.En : pair.Value.Ru;
+        foreach (var pair in values) languageResources[pair.Key] = _language == "en" ? pair.Value.En : pair.Value.Ru;
+
+        // A pre-existing direct application key has higher lookup priority than any merged provider.
+        // Keep the old overwrite semantics for such collisions, without touching unrelated root keys.
+        foreach (var key in app.Resources.Keys.ToArray())
+            if (languageResources.TryGetValue(key, out var value)) app.Resources[key] = value;
+
+        var merged = app.Resources.MergedDictionaries;
+        if (_publishedLanguage is not null && merged.Count > 0 && ReferenceEquals(merged[^1], _publishedLanguage))
+            merged[^1] = languageResources;
+        else
+        {
+            // Publish at highest merged priority, then remove only our previous provider if still present.
+            merged.Add(languageResources);
+            if (_publishedLanguage is not null) merged.Remove(_publishedLanguage);
+        }
+        _publishedLanguage = languageResources;
     }
 }

@@ -20,11 +20,12 @@ public partial class MainWindow
     private double _startRadius;
 
     /// <summary>Uses the same screen dimensions for rendering, picking and transform handles.</summary>
-    private Size MarkerSize(ForgeSceneEntity entity, ForgeTransform2D transform, SceneSpriteFrame? frame = null)
+    private Size MarkerSize(ForgeSceneEntity entity, ForgeTransform2D transform, SceneSpriteFrame? frame = null, SceneMarkerSprite? sprite = null)
     {
-        var path = SceneSpriteAnimation.EditorSprite(entity);
+        var path = sprite.HasValue ? sprite.Value.Path : SceneSpriteAnimation.EditorSprite(entity);
         var bitmap = path is null ? null : GetSpriteBitmap(path, frame);
-        var size = SpritePreviewGeometry.BaseSize(SceneSpriteRegion.Pixels(bitmap,SceneSpriteRegion.Displayed(entity)));
+        var region = sprite.HasValue ? sprite.Value.Region : SceneSpriteRegion.Displayed(entity);
+        var size = SpritePreviewGeometry.BaseSize(SceneSpriteRegion.Pixels(bitmap, region));
         return new Size(Math.Clamp(size.Width * transform.ScaleX * _cameraZoom, 8, 640),
             Math.Clamp(size.Height * transform.ScaleY * _cameraZoom, 8, 640));
     }

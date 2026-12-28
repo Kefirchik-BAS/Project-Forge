@@ -32,11 +32,25 @@ public sealed partial class ProjectService
         var tower = Button("DialogueLabChooseBeacon", HudAnchor.BottomLeft, 302, 24, 264, "#805B2C");
         var next = Button("DialogueLabNext", HudAnchor.BottomLeft, 580, 24, 336, "#456888");
         var restart = Button("DialogueLabRestart", HudAnchor.TopRight, 24, 16, 180, "#4D617B");
-        scene = new ScenePlayer(null, ScenePlayer.DefaultSpeed).Write(SceneCamera.Default.Write(scene with
-        { Name = EditorLocalization.Get("TemplateDialogueLab"), Entities = [guide, crystal, beacon] }));
+        bool proximity=copy?.Proximity==true;
+        ForgeSceneEntity? player=null,zone=null;
+        if(proximity)
+        {
+            player=SceneBox2D.Write(Sprite("DialogueProximityPlayer","Assets/Sprites/robot-01.png",-330,70,.85,0xA7D7FF),new SceneBox2D(38,42));
+            // Reuse the original geometric sensor artwork generator: the outlined area matches the passive nonblocking collider.
+            const string zoneAsset="Assets/Sprites/DialogueProximity-Zone.png";
+            WriteContactSensor(Path.GetDirectoryName(project.ProjectFilePath)!,zoneAsset);
+            zone=new SceneSpritePresentation(55,100,100,-1).Write(SceneBox2D.Write(ForgeSceneSprite2D.Write(ForgeSceneTransform2D.Write(
+                new ForgeSceneEntity{Id=Guid.NewGuid(),Name=EditorLocalization.Get("DialogueProximityZoneName")},
+                new ForgeTransform2D(0,55,0,230.0/64,150.0/64)),zoneAsset),new SceneBox2D(64,64,IsTrigger:true)));
+            title=title with{Text=EditorLocalization.Get("DialogueProximityTemplate")};
+            caption=caption with{Text=DialogueProximitySettings.DefaultText};
+        }
+        scene = new ScenePlayer(player?.Id, ScenePlayer.DefaultSpeed).Write(SceneCamera.Default.Write(scene with
+        { Name = EditorLocalization.Get("TemplateDialogueLab"), Entities = proximity?[guide,crystal,beacon,player!,zone!]:[guide,crystal,beacon] }));
         var hud = new HudDocument { Version = 1, Texts = [title, speaker, caption], Buttons = [garden, tower, next, restart] };
         scene = SceneHud.Write(scene, hud);
-        var draft = SceneGraphDraft.Create(scene.Name, [], sceneEntities: GraphEntities(scene), sceneButtons: GraphButtons(scene),
+        var draft = SceneGraphDraft.Create(scene.Name, GraphTriggers(scene), sceneEntities: GraphEntities(scene), sceneButtons: GraphButtons(scene),
             hudElements: GraphHudElements(scene), hudTexts: GraphHudTexts(scene));
         var state = draft.AddVariable(EditorLocalization.Get("DialogueLabState"), 0);
         // 0 = choice, 1/2 = selected route, 3/4 = corresponding ending.
@@ -66,7 +80,7 @@ public sealed partial class ProjectService
 
         // Initial state and restart use the same commands, independently of any authored HUD changes.
         var message = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Message).Id;
-        draft.SetProperties(message, EditorLocalization.Get("DialogueLabHint"), null, 0);
+        draft.SetProperties(message,copy?.InteractionKey is string interactionKey?EditorLocalization.Format("DialogueInteractionControls",interactionKey):EditorLocalization.Get(proximity?"DialogueProximityControls":"DialogueLabHint"), null, 0);
         var initialEnd = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.End).Id;
         draft.Move(initialEnd, 3420, 160);
         var reset = State(0, 620, 160);
@@ -112,10 +126,21 @@ public sealed partial class ProjectService
 
         var meter = Text("DialogueLabStatePrefix", HudAnchor.TopLeft, 26, 66, 420, 36, 18, "#AFC5D8") with
             { Binding = new HudBinding { Source = HudValueSource.GraphInt, VariableId = state } };
-        scene = SceneHud.Write(scene, hud with { Texts = [title, meter, speaker, caption] });
+        if(proximity)
+        {
+            var shape=draft.DialogueText()??throw new InvalidDataException(EditorLocalization.Get("DialogueProximityInvalid"));
+            draft.InsertDialogueProximity(scene,shape,new(zone!.Id,DialogueProximitySettings.DefaultText));
+            if(copy?.InteractionKey is string key)
+            {
+                var proximityShape=draft.DialogueText()??throw new InvalidDataException(EditorLocalization.Get("DialogueInteractionInvalid"));
+                draft.InsertDialogueInteraction(scene,proximityShape,new(key,DialogueInteractionSettings.DefaultText(key)));
+            }
+            meter=meter with{Text=EditorLocalization.Get(copy?.InteractionKey is null?"DialogueProximityMeter":"DialogueInteractionMeter")};
+        }
+        scene = SceneHud.Write(scene,hud with { Texts = [title,meter,speaker,caption] });
         await SaveSceneAsync(project, scene);
         await SaveSceneGraphAsync(project, scene, draft.Document, null);
         await File.WriteAllTextAsync(Path.Combine(Path.GetDirectoryName(project.ProjectFilePath)!, "README.md"),
-            "# " + scene.Name + "\n\n" + EditorLocalization.Get(copy is null ? "DialogueLabInstructions" : "DialogueCopyInstructions") + "\n");
+            "# " + scene.Name + "\n\n" + (copy?.InteractionKey is string input?EditorLocalization.Format("DialogueInteractionInstructions",input):EditorLocalization.Get(proximity?"DialogueProximityInstructions":copy is null?"DialogueLabInstructions":"DialogueCopyInstructions")) + "\n");
     }
 }

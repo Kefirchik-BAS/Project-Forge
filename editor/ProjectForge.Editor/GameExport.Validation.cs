@@ -3,7 +3,8 @@ using ProjectForge.VisualLogic;
 namespace ProjectForge.Editor;
 
 /// <summary>One actionable export blocker, with a project-relative or package-relative location only.</summary>
-internal sealed record GameExportIssue(string Code, string Location, string Explanation, bool ProjectIssue);
+internal sealed record GameExportIssue(string Code, string Location, string Explanation, bool ProjectIssue,
+    CSharpExportDiagnosticTarget? CodeTarget = null);
 
 /// <summary>Scene identity for the export chooser; selecting it cannot change the project's authored start scene.</summary>
 internal sealed record GameExportSceneChoice(Guid Id, string Name, string File, bool Default, bool Active);
@@ -37,13 +38,14 @@ public sealed partial class ProjectService
         int? sprites = null, meshes = null, audio = null;
         GameExportSceneChoice[] scenes = [];
         CSharpExportPlan? csharp = null;
-        void Issue(string code, string location, string explanation, bool projectIssue, bool inspectable = true)
+        void Issue(string code, string location, string explanation, bool projectIssue, bool inspectable = true,
+            CSharpExportDiagnosticTarget? codeTarget = null)
         {
             issueCount++;
             projectIssues |= projectIssue;
             inspectionIssues |= projectIssue && inspectable;
             if (issues.Count < GameExportIssueLimit)
-                issues.Add(new(code, location, explanation, projectIssue));
+                issues.Add(new(code, location, explanation, projectIssue, codeTarget));
         }
         bool CheckFile(string trustedRoot, string path, string location, bool inProject)
         {
@@ -125,7 +127,8 @@ public sealed partial class ProjectService
                         {
                             openCSharpEditor |= failure.OpenCode;
                             foreach (var issue in failure.Issues)
-                                Issue(issue.Code, issue.Location, issue.Explanation, issue.ProjectIssue, inspectable: issue.Code == "EXPORT_CSHARP_SAVED_CATALOG");
+                                Issue(issue.Code, issue.Location, issue.Explanation, issue.ProjectIssue,
+                                    inspectable: issue.Code == "EXPORT_CSHARP_SAVED_CATALOG", codeTarget: issue.CodeTarget);
                         }
                         catch (Exception error) when (IsInspectionInputError(error))
                         { Issue("EXPORT_CSHARP_PREPARE", "Scripts/ · Scenes/", "BoundExportCompileFailed", true, inspectable: false); }

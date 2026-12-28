@@ -44,9 +44,27 @@ public partial class MainWindow : Window
         if (_runtimeService?.GameEnded != true || _runtimeScene is not { } level || _runtimeCatalog is not { } catalog) return;
         var checkpoint = _runtimeService.RetryCheckpoint;
         var graphs = _runtimeGraphs;
+        var placement = CaptureRuntimePreviewPlacement();
         StopRuntime();
-        try { StartRuntimeLevel(level, catalog, checkpoint, graphs); }
+        try { StartRuntimeLevel(level, catalog, checkpoint, graphs, placement: placement); }
         catch (Exception error) { StopRuntime(); ReportError("Could not restart runtime preview", error); }
+    }
+
+    /// <summary>Transient preview-only geometry retained when the native world must be recreated.</summary>
+    private readonly record struct RuntimePreviewPlacement(double Width, double Height, PixelPoint Position, WindowState State);
+
+    /// <summary>Preserve the actual user-resized client bounds and window placement, not scene/camera settings.</summary>
+    private RuntimePreviewPlacement? CaptureRuntimePreviewPlacement()
+    {
+        if (_runtimePreview is not { IsVisible: true } view) return null;
+        // A maximized window's Bounds are monitor-sized; retain its normal requested dimensions instead.
+        double width = view.WindowState == WindowState.Normal ? view.Bounds.Width : view.Width;
+        double height = view.WindowState == WindowState.Normal ? view.Bounds.Height : view.Height;
+        if (!double.IsFinite(width) || width <= 0) width = view.Width;
+        if (!double.IsFinite(height) || height <= 0) height = view.Height;
+        if (!double.IsFinite(width) || width <= 0 || !double.IsFinite(height) || height <= 0) return null;
+        var state = view.WindowState == WindowState.Maximized ? WindowState.Maximized : WindowState.Normal;
+        return new RuntimePreviewPlacement(width, height, view.Position, state);
     }
 
     private EngineRuntimeService? _runtimeService;
@@ -108,7 +126,7 @@ public partial class MainWindow : Window
         AnimationClipList.SelectionChanged += OnAnimationClipSelectionChanged;
         PrefabFilesList.SelectionChanged += OnPrefabSelectionChanged;
         DecorMode.SelectionChanged += (_, _) => UpdateDecorFields();
-        ProjectNameInput.TextChanged += (_, _) => { if (WelcomePanel.IsVisible && !string.IsNullOrWhiteSpace(ProjectNameInput.Text)) ClearWelcomeStatus(); };
+        ProjectNameInput.TextChanged += OnLauncherNameChanged;
         RecentProjectsList.ItemsSource = _recentProjectItems;
         RefreshRecentProjects();
         SetProjectOpenState(false);
@@ -146,10 +164,19 @@ public partial class MainWindow : Window
     private async void OnNewProjectClick(object? sender, RoutedEventArgs e)
     {
         ClearWelcomeStatus();
-        var projectName = ProjectNameInput.Text?.Trim() ?? "";
+        string entered = ProjectNameInput.Text ?? "";
+        var projectName = entered.Trim();
         if (string.IsNullOrWhiteSpace(projectName))
         {
+            _welcomeNameErrorInput = entered;
             SetStatus("Enter a project name first.", warning: true);
+            return;
+        }
+        try { ProjectService.ValidateNewProjectName(projectName); }
+        catch (ArgumentException)
+        {
+            _welcomeNameErrorInput = entered;
+            SetStatus(EditorLocalization.Get("LauncherProjectInvalidName"), warning: true);
             return;
         }
 
@@ -475,14 +502,14 @@ public partial class MainWindow : Window
 
     /// <summary>Opens a runtime-only scene without switching or modifying the editor's active scene.</summary>
     private void StartRuntimeLevel(ForgeSceneManifest level, ForgeSceneManifest[] catalog, PreviewCheckpoint? checkpoint,
-        Dictionary<Guid, SceneGraphAsset>? graphs, ProjectForge.VisualLogic.GraphSessionState? session = null)
+        Dictionary<Guid, SceneGraphAsset>? graphs, ProjectForge.VisualLogic.GraphSessionState? session = null, RuntimePreviewPlacement? placement = null)
     {
         if (SceneCSharpBehaviour.HasBindings(catalog)) throw new InvalidOperationException(EditorLocalization.Get("BoundCheckpointUnsupported"));
         var directory = Path.GetDirectoryName(_currentProject!.ProjectFilePath)!;
         _runtimeCatalog = catalog;
         _runtimeGraphs = graphs;
         _runtimeScene = level;
-        StartPreview(directory, level.Entities, false, checkpoint, level, session);
+        StartPreview(directory, level.Entities, false, checkpoint, level, session, placement: placement);
         if (_runtimePreview is not null)
         {
             _runtimePreview.RetryRequested += RestartGame;
@@ -499,8 +526,9 @@ public partial class MainWindow : Window
         bool paused = _runtimePaused;
         var graphs = _runtimeGraphs;
         var session = runtime.SessionState;
+        var placement = CaptureRuntimePreviewPlacement();
         StopRuntime();
-        StartRuntimeLevel(level, catalog, null, graphs, session);
+        StartRuntimeLevel(level, catalog, null, graphs, session, placement);
         if (paused) OnPauseRuntimeClick(null, new RoutedEventArgs());
         return true;
     }
@@ -1426,14 +1454,25 @@ public partial class MainWindow : Window
     private static readonly IBrush MarkerLockedOutline = new ImmutableSolidColorBrush(0xffb7a1ff);
     private static readonly IBrush MarkerLabel = new ImmutableSolidColorBrush(0xffffffff);
 
+    // One authored path/region pair per visible marker, not a persistent scene or bitmap cache.
+    private readonly record struct SceneMarkerSprite(string? Path, TileSourceRect? Region);
+
+    /// <summary>Read the current validated initial animation frame once, or the authored static sprite.</summary>
+    private static SceneMarkerSprite ReadMarkerSprite(ForgeSceneEntity entity)
+    {
+        var clip = SceneSpriteAnimation.Read(entity);
+        return clip is not null ? new(clip.Initial, clip.InitialRegion)
+            : new(ForgeSceneSprite2D.ReadAssetPath(entity), SceneSpriteRegion.Read(entity));
+    }
+
     /// <summary>
     /// Creates either the imported sprite image or a labeled placeholder for a scene object.
     /// </summary>
-    private Control CreateSceneMarkerContent(ForgeSceneEntity entity, SceneSpriteFrame? frame = null)
+    private Control CreateSceneMarkerContent(ForgeSceneEntity entity, SceneSpriteFrame? frame = null, SceneMarkerSprite? sprite = null)
     {
-        var assetPath = SceneSpriteAnimation.EditorSprite(entity);
+        var assetPath = sprite.HasValue ? sprite.Value.Path : SceneSpriteAnimation.EditorSprite(entity);
         var bitmap = assetPath is null ? null : GetSpriteBitmap(assetPath, frame);
-        var region=SceneSpriteRegion.Displayed(entity);
+        var region = sprite.HasValue ? sprite.Value.Region : SceneSpriteRegion.Displayed(entity);
         if (bitmap is not null&&SceneSpriteRegion.Pixels(bitmap,region).HasValue)
         {
             var appearance = SceneSpritePresentation.Read(entity) ?? SceneSpritePresentation.Default;
@@ -1499,7 +1538,8 @@ public partial class MainWindow : Window
         {
             if (_hiddenObjects.Contains(entity.Id)) continue;
             var transform = ForgeSceneTransform2D.Read(entity);
-            var size = MarkerSize(entity, transform, spriteFrame);
+            var sprite = ReadMarkerSprite(entity);
+            var size = MarkerSize(entity, transform, spriteFrame, sprite);
             var markerWidth = size.Width;
             var markerHeight = size.Height;
             var selected = IsSelected(entity.Id);
@@ -1516,7 +1556,7 @@ public partial class MainWindow : Window
                 RenderTransform = new RotateTransform(transform.RotationDegrees),
                 RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative),
                 Tag = entity.Id,
-                Child = CreateSceneMarkerContent(entity, spriteFrame)
+                Child = CreateSceneMarkerContent(entity, spriteFrame, sprite)
             };
 
             if (SceneMaterials.Read(entity).HasValue && marker.Child is not Image)
@@ -1713,9 +1753,25 @@ public partial class MainWindow : Window
         OutputTextBox.Text += $"[{DateTime.Now:HH:mm:ss}] {EditorLocalization.Translate(message)}{Environment.NewLine}";
     }
 
+    private string? _welcomeNameErrorInput;
+
+    /// <summary>Only a genuinely changed input dismisses the name error. Avalonia may deliver the
+    /// TextChanged event after a rapid Create click has already reported an error for that same input.</summary>
+    private void OnLauncherNameChanged(object? sender, TextChangedEventArgs args)
+    {
+        if (!WelcomePanel.IsVisible) return;
+        string current = ProjectNameInput.Text ?? "";
+        if (_welcomeNameErrorInput is { } attempted)
+        {
+            if (!string.Equals(current, attempted, StringComparison.Ordinal)) ClearWelcomeStatus();
+        }
+        else if (!string.IsNullOrWhiteSpace(current)) ClearWelcomeStatus();
+    }
+
     /// <summary>Dismiss a launcher notice when the user changes input, starts a new operation or leaves the launcher.</summary>
     private void ClearWelcomeStatus()
     {
+        _welcomeNameErrorInput = null;
         WelcomeStatusArea.IsVisible = false;
         WelcomeStatusText.Text = "";
     }
