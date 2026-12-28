@@ -1934,6 +1934,7 @@ internal static class EditorLocalization
         ["NewEntity"] = ("Объект {0}", "Object {0}"),
         ["EntityAdded"] = ("Создан объект «{0}»", "Created object “{0}”"),
         ["NothingSelected"] = ("Ничего не выбрано", "Nothing selected"), ["DefaultProjectName"] = ("Моя первая игра", "My First Game"),
+        ["RecentProjectIdentityChanged"] = ("По этому пути сейчас находится другой проект. Недавний проект не открыт. Если хотите открыть новый, выберите «Открыть существующий проект» и укажите его файл.", "A different project now occupies this path. The recent project was not opened. To open the new project intentionally, choose Open existing project and select its file."),
         ["DeleteProjectReopen"] = ("Сначала откройте проект заново, чтобы подтвердить его идентификатор. Удаление пока недоступно.", "Reopen the project first to confirm its identity. Deletion is not available yet."),
         ["DeleteProjectChanged"] = ("Проект или его путь изменился. Удаление отменено; ничего не удалено.", "The project or its path has changed. Deletion was cancelled; nothing was deleted."),
         ["DeleteProjectTreeLimit"] = ("В папке слишком много файлов для безопасной проверки. Удаление отменено; ничего не удалено.", "The folder contains too many entries for a safe check. Deletion was cancelled; nothing was deleted."),

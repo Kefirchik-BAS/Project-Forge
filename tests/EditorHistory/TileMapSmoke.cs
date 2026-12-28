@@ -596,6 +596,22 @@ public partial class MainWindow
             !layered.Visible(view,true).Select(c=>c.Layer).SequenceEqual([2,3]))
             throw new Exception("Layer ordering or shared solid footprint");
         var raw=(JsonElement)layered.Write(scene).Settings![SceneTileMap.Key]!;
+        // A transform-only revision shares the immutable tile payload and should reuse its map.
+        var cached=scene with {Settings=new(){[SceneTileMap.Key]=raw}};
+        var cachedMap=SceneTileMap.Read(cached);
+        var entityOnly=cached with {Entities=[]};
+        if(!ReferenceEquals(cachedMap,SceneTileMap.Read(entityOnly))) throw new Exception("Tile map entity-only revision cache");
+        var independent=cached with {Settings=new(cached.Settings!)};
+        if(ReferenceEquals(cachedMap,SceneTileMap.Read(independent))) throw new Exception("Tile map settings identity");
+        using var replacementDoc=JsonDocument.Parse(raw.GetRawText());
+        cached.Settings![SceneTileMap.Key]=replacementDoc.RootElement.Clone();
+        var refreshed=SceneTileMap.Read(entityOnly);
+        if(ReferenceEquals(refreshed,cachedMap)||!refreshed.Cells.SequenceEqual(cachedMap.Cells))
+            throw new Exception("Tile map raw replacement cache");
+        cached.Settings[SceneTileMap.Key]="invalid"; Reject(()=>SceneTileMap.Read(entityOnly));
+        cached.Settings.Remove(SceneTileMap.Key);
+        if(!ReferenceEquals(SceneTileMap.Read(cached),SceneTileMap.Empty)||!cachedMap.Cells.SequenceEqual(layered.Cells))
+            throw new Exception("Tile map removed setting or immutable prior map");
         if(raw.GetProperty("Version").GetInt32()!=4||
             !SceneTileMap.Read(scene with { Settings=new() { [SceneTileMap.Key]=raw.Clone() } }).Cells.SequenceEqual(layered.Cells))
             throw new Exception("Layered map roundtrip");
