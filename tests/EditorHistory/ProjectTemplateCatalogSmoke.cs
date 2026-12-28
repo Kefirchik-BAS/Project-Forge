@@ -7,6 +7,147 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Only temporary fixtures: cancel, replace a confirmed project before deletion, reject changed bytes and unsafe paths, then explicitly delete the exact fixture.</summary>
+    private async Task VerifyRecentDeletionGuardAsync()
+    {
+        static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        async Task Until(Func<bool> done, string error)
+        {
+            for (int i = 0; i < 250; ++i) { if (done()) return; await Task.Delay(20); }
+            throw new Exception(error);
+        }
+        var temp = Directory.CreateTempSubdirectory("ForgeRecentDelete-");
+        var project = await _projectService.CreateAsync(temp.FullName, "Confirmed");
+        var replacement = await _projectService.CreateAsync(temp.FullName, "Replacement");
+        string folder = Path.GetDirectoryName(project.ProjectFilePath)!;
+        string spare = Path.Combine(temp.FullName, "Original");
+        string sentinel = Path.Combine(folder, "user-work.txt");
+        File.WriteAllText(sentinel, "original work");
+        Window? dialog = null;
+        void Select(RecentProjectEntry item)
+        {
+            _recentProjectItems.Add(item); RecentProjectsList.SelectedItem = item;
+        }
+        RecentProjectEntry Known(ForgeProjectManifest p) =>
+            new(p.Name, p.ProjectFilePath, DateTime.UtcNow, p.ProjectId);
+        async Task OpenClaim(RecentProjectEntry item)
+        {
+            Select(item); Click(DeleteRecentProjectButton);
+            await Until(() => OwnedWindows.Any(w => w.Title == EditorLocalization.Get("DeleteProjectTitle") && w.IsVisible), "Delete confirmation did not open.");
+            dialog = OwnedWindows.Single(w => w.Title == EditorLocalization.Get("DeleteProjectTitle") && w.IsVisible);
+            if (dialog.GetVisualDescendants().OfType<TextBlock>().Single(x => x.Name == "DeleteProjectPath").Text != Path.GetDirectoryName(item.ProjectFilePath))
+                throw new Exception("Delete confirmation did not show the exact directory path.");
+        }
+        async Task FinishDialog(string button)
+        {
+            Click(dialog!.GetVisualDescendants().OfType<Button>().Single(x => x.Name == button));
+            await Until(() => !dialog!.IsVisible && !_deletingRecent && IsEnabled, "Delete confirmation did not finish.");
+            dialog = null;
+        }
+        async Task Reject(RecentProjectEntry item, string key)
+        {
+            Select(item); Click(DeleteRecentProjectButton);
+            await Until(() => !_deletingRecent && WelcomeStatusArea.IsVisible &&
+                WelcomeStatusText.Text!.Contains(EditorLocalization.Get(key), StringComparison.Ordinal), "Unsafe recent deletion had no localized warning.");
+            if (OwnedWindows.Any(w => w.Title == EditorLocalization.Get("DeleteProjectTitle") && w.IsVisible))
+                throw new Exception("Unsafe recent deletion opened destructive confirmation.");
+        }
+        try
+        {
+            // Old entries deliberately require a real successful reopen; reopening records the exact identity.
+            var legacy = new RecentProjectEntry(project.Name, project.ProjectFilePath, DateTime.UtcNow);
+            await Reject(legacy, "DeleteProjectReopen");
+            Select(legacy);
+            await OpenRecentProjectAsync();
+            if (_currentProject?.ProjectId != project.ProjectId ||
+                _recentProjects.Load().Single(x => x.ProjectFilePath == project.ProjectFilePath).ProjectId != project.ProjectId)
+                throw new Exception("Reopening legacy recent project did not persist its UUID.");
+            OnCloseProjectClick(this, new RoutedEventArgs());
+            await Until(() => _currentProject is null && WelcomePanel.IsVisible, "Reopened fixture did not return to the launcher.");
+            await Reject(Known(project) with { ProjectId = replacement.ProjectId }, "DeleteProjectChanged");
+
+            await OpenClaim(Known(project));
+            await Task.Delay(150);
+            CaptureTestWindow(dialog!, "launcher-confirm-delete-path");
+            await FinishDialog("DeleteProjectCancel");
+            if (!File.Exists(sentinel)) throw new Exception("Cancel removed fixture files.");
+
+            // Whole different project at the same path while the user is deciding.
+            await OpenClaim(Known(project));
+            Directory.Move(folder, spare);
+            Directory.Move(Path.GetDirectoryName(replacement.ProjectFilePath)!, folder);
+            string newerWork = Path.Combine(folder, "new-owner-work.txt");
+            File.WriteAllText(newerWork, "replacement work");
+            await FinishDialog("DeleteProjectConfirm");
+            if (!File.Exists(newerWork) || !File.Exists(Path.Combine(spare, "user-work.txt")) ||
+                !WelcomeStatusText.Text!.Contains(EditorLocalization.Get("DeleteProjectChanged"), StringComparison.Ordinal))
+                throw new Exception("Confirmed deletion removed a replacement project or failed to warn.");
+            Directory.Move(folder, Path.GetDirectoryName(replacement.ProjectFilePath)!);
+            Directory.Move(spare, folder);
+
+            // Same UUID, changed manifest digest: an existing confirmation no longer applies.
+            EditorLocalization.Apply("en");
+            await OpenClaim(Known(project));
+            byte[] before = File.ReadAllBytes(project.ProjectFilePath);
+            File.AppendAllText(project.ProjectFilePath, "\n");
+            await FinishDialog("DeleteProjectConfirm");
+            await Until(() => WelcomeStatusArea.Bounds.Height > 0 && WelcomeStatusText.Bounds.Height > 0,
+                "Stale-delete warning did not lay out visibly.");
+            await Task.Delay(150);
+            CaptureTestWindow(this, "launcher-stale-delete-en");
+            if (!File.Exists(sentinel) || File.ReadAllBytes(project.ProjectFilePath).SequenceEqual(before) ||
+                !WelcomeStatusText.Text!.Contains(EditorLocalization.Get("DeleteProjectChanged"), StringComparison.Ordinal))
+                throw new Exception("Changed manifest revision was deleted or English notice was missing.");
+            EditorLocalization.Apply("ru");
+
+            // A redirected ancestor is never a deletable path. Windows may disallow creation of test symlinks.
+            string redirect = Path.Combine(temp.FullName, "Redirect");
+            bool linked = false;
+            try { Directory.CreateSymbolicLink(redirect, folder); linked = true; }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or PlatformNotSupportedException) { }
+            if (linked)
+            {
+                try { await Reject(Known(project) with { ProjectFilePath = Path.Combine(redirect, "Project.forgeproj") }, "DeleteProjectChanged"); }
+                finally { Directory.Delete(redirect); }
+            }
+            if (!File.Exists(sentinel)) throw new Exception("Redirected deletion modified the real project.");
+            if (linked)
+            {
+                // Refuse nested external redirects, including one introduced while confirmation is open.
+                string nested = Path.Combine(folder, "External");
+                string externalSentinel = Path.Combine(Path.GetDirectoryName(replacement.ProjectFilePath)!, "outside-work.txt");
+                File.WriteAllText(externalSentinel, "outside work");
+                Directory.CreateSymbolicLink(nested, Path.GetDirectoryName(replacement.ProjectFilePath)!);
+                try { await Reject(Known(project), "DeleteProjectChanged"); }
+                finally { Directory.Delete(nested); }
+                await OpenClaim(Known(project));
+                Directory.CreateSymbolicLink(nested, Path.GetDirectoryName(replacement.ProjectFilePath)!);
+                try
+                {
+                    await FinishDialog("DeleteProjectConfirm");
+                    if (!File.Exists(externalSentinel) || !File.Exists(sentinel) ||
+                        !WelcomeStatusText.Text!.Contains(EditorLocalization.Get("DeleteProjectChanged"), StringComparison.Ordinal))
+                        throw new Exception("A new nested redirect was not safely rejected after confirmation.");
+                }
+                finally { Directory.Delete(nested); }
+            }
+
+            await OpenClaim(Known(project));
+            await FinishDialog("DeleteProjectConfirm");
+            if (Directory.Exists(folder) || !File.Exists(replacement.ProjectFilePath) ||
+                _recentProjects.Load().Any(x => x.ProjectFilePath == project.ProjectFilePath))
+                throw new Exception("Exact authorized fixture deletion did not remove only its own folder and shortcut.");
+        }
+        finally
+        {
+            dialog?.Close(false);
+            _recentProjects.Remove(project.ProjectFilePath);
+            RefreshRecentProjects();
+            EditorLocalization.Apply("ru");
+            temp.Delete(true);
+        }
+    }
+
     /// <summary>Exercise the actual welcome catalog and launcher outcome, including unavailable and cancelled drafts.</summary>
     private async Task VerifyProjectTemplateCatalogAsync()
     {
@@ -136,6 +277,7 @@ public partial class MainWindow
                 RefreshRecentProjects();
                 EditorLocalization.Apply("ru");
             }
+            await VerifyRecentDeletionGuardAsync();
             EditorLocalization.Apply("en");
             ProjectNameInput.Text = "";
             await Task.Delay(60);
