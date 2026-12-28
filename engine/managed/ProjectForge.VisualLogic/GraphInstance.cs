@@ -566,7 +566,9 @@ public sealed class GraphInstance
         // trace on this dispatch's stack, then publish an independent exact-length copy.
         Span<Guid> trace = stackalloc Guid[budget];
         int traceCount = 0;
-        var commands = new List<GraphGameCommand>();
+        // Pure integer and timer events need no command staging buffer.
+        List<GraphGameCommand>? commands = null;
+        void EmitCommand(GraphGameCommand command) => (commands ??= new()).Add(command);
         string? message = null;
         Span<int> returns = stackalloc int[GraphFunction.MaxFunctions];
         Span<int> traceIndexes = stackalloc int[GraphFunction.MaxFunctions];
@@ -652,77 +654,77 @@ public sealed class GraphInstance
                         message = instruction.Message + values[instruction.Slot].ToString(System.Globalization.CultureInfo.InvariantCulture);
                         break;
                     case Op.ClearMessage: message = ""; break;
-                    case Op.ChangeHealth: commands.Add(new(GraphGameCommandKind.ChangeHealth, instruction.Value)); break;
-                    case Op.PlayerSpeed: commands.Add(new(GraphGameCommandKind.PlayerSpeed, instruction.Value)); break;
+                    case Op.ChangeHealth: EmitCommand(new(GraphGameCommandKind.ChangeHealth, instruction.Value)); break;
+                    case Op.PlayerSpeed: EmitCommand(new(GraphGameCommandKind.PlayerSpeed, instruction.Value)); break;
                     case Op.SetPosition2D:
-                        commands.Add(new(GraphGameCommandKind.SetPosition2D, Math.Clamp(operand,-10000,10000), EntityId:instruction.Target, SecondaryValue:Math.Clamp(secondary,-10000,10000))); break;
+                        EmitCommand(new(GraphGameCommandKind.SetPosition2D, Math.Clamp(operand,-10000,10000), EntityId:instruction.Target, SecondaryValue:Math.Clamp(secondary,-10000,10000))); break;
                     case Op.SetRotation2D:
-                        commands.Add(new(GraphGameCommandKind.SetRotation2D, Math.Clamp(operand,-360,360), EntityId:instruction.Target)); break;
+                        EmitCommand(new(GraphGameCommandKind.SetRotation2D, Math.Clamp(operand,-360,360), EntityId:instruction.Target)); break;
                     case Op.Translate2D:
                         // A variable may deliberately resolve to a zero step. Do not send an invalid motion command.
                         if (operand != 0 || secondary != 0)
-                            commands.Add(new(GraphGameCommandKind.Translate2D, Math.Clamp(operand,-10000,10000), EntityId:instruction.Target, SecondaryValue:Math.Clamp(secondary,-10000,10000)));
+                            EmitCommand(new(GraphGameCommandKind.Translate2D, Math.Clamp(operand,-10000,10000), EntityId:instruction.Target, SecondaryValue:Math.Clamp(secondary,-10000,10000)));
                         break;
                     case Op.Rotate2D:
-                        if (operand != 0) commands.Add(new(GraphGameCommandKind.Rotate2D, Math.Clamp(operand,-3600,3600), EntityId:instruction.Target));
+                        if (operand != 0) EmitCommand(new(GraphGameCommandKind.Rotate2D, Math.Clamp(operand,-3600,3600), EntityId:instruction.Target));
                         break;
                     case Op.SetScale2D:
-                        commands.Add(new(GraphGameCommandKind.SetScale2D, Math.Clamp(operand,1,1000), EntityId:instruction.Target, SecondaryValue:Math.Clamp(secondary,1,1000))); break;
-                    case Op.SetOpacity: commands.Add(new(GraphGameCommandKind.SetOpacity, Math.Clamp(operand, 0, 100), EntityId: instruction.Target)); break;
-                    case Op.SetMirror: commands.Add(new(GraphGameCommandKind.SetMirror, Math.Clamp(operand, 0, 3), EntityId: instruction.Target)); break;
-                    case Op.SetTint: commands.Add(new(GraphGameCommandKind.SetTint, Math.Clamp(operand, 0, GraphNodeTypes.MaxSpriteTint), EntityId: instruction.Target)); break;
-                    case Op.SetColor3D: commands.Add(new(GraphGameCommandKind.SetColor3D, Math.Clamp(operand, 0, GraphNodeTypes.MaxSpriteTint), EntityId: instruction.Target)); break;
-                    case Op.ParticleBurst: commands.Add(new(GraphGameCommandKind.ParticleBurst, Math.Clamp(operand, 0, GraphNodeTypes.MaxParticleBurst), EntityId: instruction.Target)); break;
-                    case Op.SetLightIntensity: commands.Add(new(GraphGameCommandKind.SetLightIntensity, Math.Clamp(operand, 0, 100), EntityId: instruction.Target)); break;
-                    case Op.SetLightCone: commands.Add(new(GraphGameCommandKind.SetLightCone, Math.Clamp(operand, 10, 360), EntityId: instruction.Target)); break;
-                    case Op.SetLightRadius: commands.Add(new(GraphGameCommandKind.SetLightRadius, Math.Clamp(operand, 16, 2000), EntityId: instruction.Target)); break;
-                    case Op.SetLightColor: commands.Add(new(GraphGameCommandKind.SetLightColor, Math.Clamp(operand, 0, GraphNodeTypes.MaxSpriteTint), EntityId: instruction.Target)); break;
-                    case Op.SetLightTint: commands.Add(new(GraphGameCommandKind.SetLightTint, Math.Clamp(operand, 0, 100), EntityId: instruction.Target)); break;
-                    case Op.SetAmbientLight: commands.Add(new(GraphGameCommandKind.SetAmbientLight, Math.Clamp(operand, 0, 100))); break;
+                        EmitCommand(new(GraphGameCommandKind.SetScale2D, Math.Clamp(operand,1,1000), EntityId:instruction.Target, SecondaryValue:Math.Clamp(secondary,1,1000))); break;
+                    case Op.SetOpacity: EmitCommand(new(GraphGameCommandKind.SetOpacity, Math.Clamp(operand, 0, 100), EntityId: instruction.Target)); break;
+                    case Op.SetMirror: EmitCommand(new(GraphGameCommandKind.SetMirror, Math.Clamp(operand, 0, 3), EntityId: instruction.Target)); break;
+                    case Op.SetTint: EmitCommand(new(GraphGameCommandKind.SetTint, Math.Clamp(operand, 0, GraphNodeTypes.MaxSpriteTint), EntityId: instruction.Target)); break;
+                    case Op.SetColor3D: EmitCommand(new(GraphGameCommandKind.SetColor3D, Math.Clamp(operand, 0, GraphNodeTypes.MaxSpriteTint), EntityId: instruction.Target)); break;
+                    case Op.ParticleBurst: EmitCommand(new(GraphGameCommandKind.ParticleBurst, Math.Clamp(operand, 0, GraphNodeTypes.MaxParticleBurst), EntityId: instruction.Target)); break;
+                    case Op.SetLightIntensity: EmitCommand(new(GraphGameCommandKind.SetLightIntensity, Math.Clamp(operand, 0, 100), EntityId: instruction.Target)); break;
+                    case Op.SetLightCone: EmitCommand(new(GraphGameCommandKind.SetLightCone, Math.Clamp(operand, 10, 360), EntityId: instruction.Target)); break;
+                    case Op.SetLightRadius: EmitCommand(new(GraphGameCommandKind.SetLightRadius, Math.Clamp(operand, 16, 2000), EntityId: instruction.Target)); break;
+                    case Op.SetLightColor: EmitCommand(new(GraphGameCommandKind.SetLightColor, Math.Clamp(operand, 0, GraphNodeTypes.MaxSpriteTint), EntityId: instruction.Target)); break;
+                    case Op.SetLightTint: EmitCommand(new(GraphGameCommandKind.SetLightTint, Math.Clamp(operand, 0, 100), EntityId: instruction.Target)); break;
+                    case Op.SetAmbientLight: EmitCommand(new(GraphGameCommandKind.SetAmbientLight, Math.Clamp(operand, 0, 100))); break;
                     case Op.SetPosition3D:
                     case Op.Translate3D:
                         // A variable may intentionally resolve to a zero step. Bounds are applied before publishing the command.
                         if(instruction.Code==Op.SetPosition3D||operand!=0||secondary!=0||tertiary!=0)
-                            commands.Add(new(instruction.Code==Op.Translate3D?GraphGameCommandKind.Translate3D:GraphGameCommandKind.SetPosition3D,
+                            EmitCommand(new(instruction.Code==Op.Translate3D?GraphGameCommandKind.Translate3D:GraphGameCommandKind.SetPosition3D,
                                 Math.Clamp(operand,-1000,1000),EntityId:instruction.Target,SecondaryValue:Math.Clamp(secondary,-1000,1000),TertiaryValue:Math.Clamp(tertiary,-1000,1000)));
                         break;
                     case Op.SetRotation3D:
                     case Op.Rotate3D:
                         if(instruction.Code==Op.SetRotation3D||operand!=0||secondary!=0||tertiary!=0)
-                            commands.Add(new(instruction.Code==Op.Rotate3D?GraphGameCommandKind.Rotate3D:GraphGameCommandKind.SetRotation3D,
+                            EmitCommand(new(instruction.Code==Op.Rotate3D?GraphGameCommandKind.Rotate3D:GraphGameCommandKind.SetRotation3D,
                                 Math.Clamp(operand,-3600,3600),EntityId:instruction.Target,SecondaryValue:Math.Clamp(secondary,-3600,3600),TertiaryValue:Math.Clamp(tertiary,-3600,3600)));
                         break;
                     case Op.SetScale3D:
-                        commands.Add(new(GraphGameCommandKind.SetScale3D,Math.Clamp(operand,5,2000),EntityId:instruction.Target,
+                        EmitCommand(new(GraphGameCommandKind.SetScale3D,Math.Clamp(operand,5,2000),EntityId:instruction.Target,
                             SecondaryValue:Math.Clamp(secondary,5,2000),TertiaryValue:Math.Clamp(tertiary,5,2000)));break;
-                    case Op.SetVelocity3D: commands.Add(new(GraphGameCommandKind.SetVelocity3D, instruction.Value, EntityId: instruction.Target, SecondaryValue: instruction.SecondaryValue, TertiaryValue: instruction.TertiaryValue)); break;
-                    case Op.SetAngularVelocity3D: commands.Add(new(GraphGameCommandKind.SetAngularVelocity3D, instruction.Value, EntityId: instruction.Target, SecondaryValue: instruction.SecondaryValue, TertiaryValue: instruction.TertiaryValue)); break;
-                    case Op.ApplyImpulse3D: commands.Add(new(GraphGameCommandKind.ApplyImpulse3D, instruction.Value, EntityId: instruction.Target, SecondaryValue: instruction.SecondaryValue, TertiaryValue: instruction.TertiaryValue)); break;
-                    case Op.ApplyAngularImpulse3D: commands.Add(new(GraphGameCommandKind.ApplyAngularImpulse3D, instruction.Value, EntityId: instruction.Target, SecondaryValue: instruction.SecondaryValue, TertiaryValue: instruction.TertiaryValue)); break;
-                    case Op.SetVelocity2D: commands.Add(new(GraphGameCommandKind.SetVelocity2D, instruction.Value, EntityId: instruction.Target, SecondaryValue: instruction.SecondaryValue)); break;
-                    case Op.SetAngularVelocity2D: commands.Add(new(GraphGameCommandKind.SetAngularVelocity2D,instruction.Value, EntityId:instruction.Target)); break;
-                    case Op.ApplyAngularImpulse2D: commands.Add(new(GraphGameCommandKind.ApplyAngularImpulse2D,instruction.Value, EntityId:instruction.Target)); break;
-                    case Op.ApplyImpulse2D: commands.Add(new(GraphGameCommandKind.ApplyImpulse2D, instruction.Value, EntityId: instruction.Target, SecondaryValue: instruction.SecondaryValue)); break;
-                    case Op.Win: commands.Add(new(GraphGameCommandKind.Win)); break;
-                    case Op.Lose: commands.Add(new(GraphGameCommandKind.Lose)); break;
-                    case Op.ChangeScene: commands.Add(new(GraphGameCommandKind.ChangeScene, SceneId: instruction.Target)); break;
-                    case Op.FollowCamera: commands.Add(new(GraphGameCommandKind.FollowCamera, EntityId: instruction.Target)); break;
-                    case Op.ZoomCamera: commands.Add(new(GraphGameCommandKind.ZoomCamera, instruction.Value)); break;
-                    case Op.ResetCamera: commands.Add(new(GraphGameCommandKind.ResetCamera)); break;
-                    case Op.SelectAnimation: commands.Add(new(GraphGameCommandKind.SelectAnimation, EntityId: instruction.Target, AnimationClipId: instruction.SecondaryTarget)); break;
-                    case Op.ControlAnimation: commands.Add(new(GraphGameCommandKind.ControlAnimation, instruction.Value, EntityId: instruction.Target)); break;
-                    case Op.SetVisible: commands.Add(new(GraphGameCommandKind.SetVisible, EntityId: instruction.Target, Visible: instruction.Value != 0)); break;
-                    case Op.SetVisible3D: commands.Add(new(GraphGameCommandKind.SetVisible3D, EntityId: instruction.Target, Visible: instruction.Value != 0)); break;
-                    case Op.PlayMaterialAudio: commands.Add(new(GraphGameCommandKind.PlayMaterialAudio, EntityId: instruction.Target)); break;
-                    case Op.PlayAudio: commands.Add(new(GraphGameCommandKind.PlayAudio, instruction.Value, AudioAsset: instruction.Message, LoopAudio: instruction.LoopAudio)); break;
-                    case Op.SetAudioVolume: commands.Add(new(GraphGameCommandKind.SetAudioVolume, instruction.Value, AudioAsset: instruction.Message)); break;
-                    case Op.StopAudio: commands.Add(new(GraphGameCommandKind.StopAudio, AudioAsset: instruction.Message)); break;
-                    case Op.SetHudVisible: commands.Add(new(GraphGameCommandKind.SetHudVisible, Visible: instruction.Value != 0, HudElementId: instruction.Target)); break;
-                    case Op.SetHudText: commands.Add(new(GraphGameCommandKind.SetHudText, HudElementId: instruction.Target, HudText: instruction.Message)); break;
-                    case Op.SetHudButtonText: commands.Add(new(GraphGameCommandKind.SetHudButtonText, HudElementId: instruction.Target, HudText: instruction.Message)); break;
-                    case Op.SetHudButtonEnabled: commands.Add(new(GraphGameCommandKind.SetHudButtonEnabled, Value: instruction.Value, HudElementId: instruction.Target)); break;
+                    case Op.SetVelocity3D: EmitCommand(new(GraphGameCommandKind.SetVelocity3D, instruction.Value, EntityId: instruction.Target, SecondaryValue: instruction.SecondaryValue, TertiaryValue: instruction.TertiaryValue)); break;
+                    case Op.SetAngularVelocity3D: EmitCommand(new(GraphGameCommandKind.SetAngularVelocity3D, instruction.Value, EntityId: instruction.Target, SecondaryValue: instruction.SecondaryValue, TertiaryValue: instruction.TertiaryValue)); break;
+                    case Op.ApplyImpulse3D: EmitCommand(new(GraphGameCommandKind.ApplyImpulse3D, instruction.Value, EntityId: instruction.Target, SecondaryValue: instruction.SecondaryValue, TertiaryValue: instruction.TertiaryValue)); break;
+                    case Op.ApplyAngularImpulse3D: EmitCommand(new(GraphGameCommandKind.ApplyAngularImpulse3D, instruction.Value, EntityId: instruction.Target, SecondaryValue: instruction.SecondaryValue, TertiaryValue: instruction.TertiaryValue)); break;
+                    case Op.SetVelocity2D: EmitCommand(new(GraphGameCommandKind.SetVelocity2D, instruction.Value, EntityId: instruction.Target, SecondaryValue: instruction.SecondaryValue)); break;
+                    case Op.SetAngularVelocity2D: EmitCommand(new(GraphGameCommandKind.SetAngularVelocity2D,instruction.Value, EntityId:instruction.Target)); break;
+                    case Op.ApplyAngularImpulse2D: EmitCommand(new(GraphGameCommandKind.ApplyAngularImpulse2D,instruction.Value, EntityId:instruction.Target)); break;
+                    case Op.ApplyImpulse2D: EmitCommand(new(GraphGameCommandKind.ApplyImpulse2D, instruction.Value, EntityId: instruction.Target, SecondaryValue: instruction.SecondaryValue)); break;
+                    case Op.Win: EmitCommand(new(GraphGameCommandKind.Win)); break;
+                    case Op.Lose: EmitCommand(new(GraphGameCommandKind.Lose)); break;
+                    case Op.ChangeScene: EmitCommand(new(GraphGameCommandKind.ChangeScene, SceneId: instruction.Target)); break;
+                    case Op.FollowCamera: EmitCommand(new(GraphGameCommandKind.FollowCamera, EntityId: instruction.Target)); break;
+                    case Op.ZoomCamera: EmitCommand(new(GraphGameCommandKind.ZoomCamera, instruction.Value)); break;
+                    case Op.ResetCamera: EmitCommand(new(GraphGameCommandKind.ResetCamera)); break;
+                    case Op.SelectAnimation: EmitCommand(new(GraphGameCommandKind.SelectAnimation, EntityId: instruction.Target, AnimationClipId: instruction.SecondaryTarget)); break;
+                    case Op.ControlAnimation: EmitCommand(new(GraphGameCommandKind.ControlAnimation, instruction.Value, EntityId: instruction.Target)); break;
+                    case Op.SetVisible: EmitCommand(new(GraphGameCommandKind.SetVisible, EntityId: instruction.Target, Visible: instruction.Value != 0)); break;
+                    case Op.SetVisible3D: EmitCommand(new(GraphGameCommandKind.SetVisible3D, EntityId: instruction.Target, Visible: instruction.Value != 0)); break;
+                    case Op.PlayMaterialAudio: EmitCommand(new(GraphGameCommandKind.PlayMaterialAudio, EntityId: instruction.Target)); break;
+                    case Op.PlayAudio: EmitCommand(new(GraphGameCommandKind.PlayAudio, instruction.Value, AudioAsset: instruction.Message, LoopAudio: instruction.LoopAudio)); break;
+                    case Op.SetAudioVolume: EmitCommand(new(GraphGameCommandKind.SetAudioVolume, instruction.Value, AudioAsset: instruction.Message)); break;
+                    case Op.StopAudio: EmitCommand(new(GraphGameCommandKind.StopAudio, AudioAsset: instruction.Message)); break;
+                    case Op.SetHudVisible: EmitCommand(new(GraphGameCommandKind.SetHudVisible, Visible: instruction.Value != 0, HudElementId: instruction.Target)); break;
+                    case Op.SetHudText: EmitCommand(new(GraphGameCommandKind.SetHudText, HudElementId: instruction.Target, HudText: instruction.Message)); break;
+                    case Op.SetHudButtonText: EmitCommand(new(GraphGameCommandKind.SetHudButtonText, HudElementId: instruction.Target, HudText: instruction.Message)); break;
+                    case Op.SetHudButtonEnabled: EmitCommand(new(GraphGameCommandKind.SetHudButtonEnabled, Value: instruction.Value, HudElementId: instruction.Target)); break;
                     case Op.SendBehaviourInt:
-                        commands.Add(new(GraphGameCommandKind.SendBehaviourInt,operand,EntityId:instruction.Target,BehaviourSignal:instruction.Message));
+                        EmitCommand(new(GraphGameCommandKind.SendBehaviourInt,operand,EntityId:instruction.Target,BehaviourSignal:instruction.Message));
                         break;
                     case Op.CommandSessionInt:
                     case Op.StoreSessionInt:
@@ -904,7 +906,7 @@ public sealed class GraphInstance
                             !reader.TryReadJoint(creation.Target, out _))
                             throw new GraphDiagnosticException("GRAPH_PHYSICS", _graph.GraphId, instruction.Node, "2D joint creation unavailable.");
                         // The host applies commands in order: a preceding break can free the owner.
-                        commands.Add(new(GraphGameCommandKind.CreateJoint2D, Joint: creation));
+                        EmitCommand(new(GraphGameCommandKind.CreateJoint2D, Joint: creation));
                         break;
                     }
                     case Op.BranchLinearSpeed3D:
@@ -937,7 +939,7 @@ public sealed class GraphInstance
                             continue;
                         }
                         // Commands are published only after the entire graph event succeeds.
-                        if (joint.Exists) commands.Add(new(GraphGameCommandKind.BreakJoint2D, EntityId: instruction.Target));
+                        if (joint.Exists) EmitCommand(new(GraphGameCommandKind.BreakJoint2D, EntityId: instruction.Target));
                         break;
                     }
                     case Op.BranchGe:
@@ -978,7 +980,7 @@ public sealed class GraphInstance
             throw new GraphDiagnosticException("GRAPH_FUNCTION_SCOPE", _graph.GraphId, null, "Function ended without returning.");
         // Allocate the result before publishing either transaction.
         var result = new GraphDispatchResult(message, trace[..traceCount].ToArray())
-        { Commands = commands.ToArray(), FunctionCalls = functionTrace?.ToArray() ?? [], OmittedFunctionCalls = omittedCalls,
+        { Commands = commands?.ToArray() ?? [], FunctionCalls = functionTrace?.ToArray() ?? [], OmittedFunctionCalls = omittedCalls,
             NodeValues = nodeValues?.ToArray() ?? [], OmittedNodeValues = omittedValues };
         if (session is not null) _session.Commit(session);
         _values = values;

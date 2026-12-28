@@ -70,13 +70,14 @@ internal sealed partial class GraphEditorWindow
         var create = MakeButton("GraphRegionCreate", () => Accept("create")); create.Name = "GraphRegionCreate";
         var update = MakeButton("GraphRegionUpdate", () => Accept("update")); update.Name = "GraphRegionUpdate";
         var select = MakeButton("GraphRegionSelect", () => Accept("select")); select.Name = "GraphRegionSelect";
+        var frame = MakeButton("GraphRegionFrame", () => Accept("frame")); frame.Name = "GraphRegionFrame";
         var remove = MakeButton("GraphRegionRemove", () => Accept("remove")); remove.Name = "GraphRegionRemove";
         var cancel = MakeButton("Cancel", () => dialog.Close());
         void RefreshActions()
         {
             create.IsEnabled = selected.Length is >= 1 and <= GraphCommentRegions.MaximumMembers && regions.Length < GraphCommentRegions.Maximum;
             update.IsEnabled = current is not null && current.Region.Nodes.Any(id => _cards.ContainsKey(id));
-            select.IsEnabled = update.IsEnabled; remove.IsEnabled = current is not null;
+            select.IsEnabled = frame.IsEnabled = update.IsEnabled; remove.IsEnabled = current is not null;
         }
         void Accept(string kind)
         {
@@ -95,17 +96,19 @@ internal sealed partial class GraphEditorWindow
         };
         panel.Children.Add(new TextBlock { Text = T("GraphRegionsHelp"), TextWrapping = TextWrapping.Wrap });
         panel.Children.Add(list); panel.Children.Add(hint); panel.Children.Add(title); panel.Children.Add(color); panel.Children.Add(error);
-        var actions = new WrapPanel(); foreach (var button in new[] { create, update, select, remove, cancel }) actions.Children.Add(button);
+        var actions = new WrapPanel(); foreach (var button in new[] { create, update, select, frame, remove, cancel }) actions.Children.Add(button);
         panel.Children.Add(actions); dialog.Content = new ScrollViewer { Content = panel };
         RefreshActions();
         if (await dialog.ShowDialog<RegionAction?>(this) is not { } action) return;
         if (!ReferenceEquals(snapshot, _draft.Document)) { _status.Text = T("GraphRegionInvalid"); return; }
         TryEdit(() =>
         {
-            if (action.Kind == "select")
+            if (action.Kind is "select" or "frame")
             {
                 _groupNodes.Clear(); _groupNodes.UnionWith(action.Members); _selected = action.Members.FirstOrDefault(); _armed = null;
-                RefreshSelection(); RefreshInspector(); return;
+                RefreshSelection(); RefreshInspector();
+                if (action.Kind == "frame") FrameSelectedNodes();
+                return;
             }
             if (action.Kind == "remove" && action.Id is Guid target) _draft.RemoveCommentRegion(target);
             else if (action.Kind is "create" or "update") _draft.SetCommentRegion(action.Id, action.Title, action.Color, action.Members);

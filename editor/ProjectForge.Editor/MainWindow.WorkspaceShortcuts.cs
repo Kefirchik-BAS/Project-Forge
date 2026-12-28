@@ -81,6 +81,12 @@ public partial class MainWindow
     /// <summary>Receive selection-navigation and any reassigned Alt/arrow chords before default menu navigation.</summary>
     private void OnSelectionNavigationKeyDown(object? sender, KeyEventArgs e)
     {
+        if (_hierarchyDrag is not null)
+        {
+            if (e.Key == Key.Escape) CancelHierarchyDrag();
+            e.Handled = true;
+            return;
+        }
         if (_dockPointer is not null)
         {
             if (e.Key == Key.Escape) EndResourceDrag();

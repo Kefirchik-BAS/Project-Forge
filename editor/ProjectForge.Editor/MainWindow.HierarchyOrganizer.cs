@@ -84,9 +84,12 @@ public partial class MainWindow
         {
             if (entity is null) return new TextBlock(); // Recycled containers may temporarily have null content.
             int depth = _hierarchyDepths.GetValueOrDefault(entity.Id);
-            var row = new Grid { ColumnDefinitions = new("24,*"), Margin = new Thickness(Math.Min(depth, 10) * 12, 0, 0, 0) };
+            var row = new Grid { Name = "HierarchyDragRow", Tag = entity.Id, ColumnDefinitions = new("24,16,*"),
+                Margin = new Thickness(Math.Min(depth, 10) * 12, 0, 0, 0) };
             var text = new TextBlock { Text = entity.ToString(), VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
-            Grid.SetColumn(text, 1); row.Children.Add(text);
+            Grid.SetColumn(text, 2); row.Children.Add(text);
+            var handle = BuildHierarchyDragHandle(entity.Id);
+            Grid.SetColumn(handle, 1); row.Children.Add(handle);
             if (_hierarchyParentIds.Contains(entity.Id))
             {
                 bool closed = _renderedCollapsedParents.Contains(entity.Id);
@@ -116,6 +119,7 @@ public partial class MainWindow
     /// <summary>Tree view changes only presentation; keep the exact selection and filter.</summary>
     private void OnHierarchyTreeModeChanged(object? sender, RoutedEventArgs args)
     {
+        CancelHierarchyDrag();
         if (SceneHierarchyList is not null && SceneHierarchySearch is not null)
             RefreshHierarchy(preserveFilter: true, selectionIds: SelectedIds());
     }
