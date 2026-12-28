@@ -21,7 +21,8 @@ internal sealed class SceneTileMap
     internal const int MaxAssetChars = 1_048_576, MaxCollisionRects = 512;
     internal const int MaxCells = 16384, ChunkSize = 16, MinCellSize = 8, MaxCellSize = 256;
     internal static SceneTileMap Empty { get; } = new(32, []);
-    private static readonly ConditionalWeakTable<ForgeSceneManifest, Cached> Cache = new();
+    // Entity-only scene revisions preserve the settings dictionary and its immutable tile JSON.
+    private static readonly ConditionalWeakTable<Dictionary<string, object?>, Cached> Cache = new();
     private sealed record Cached(JsonElement Raw, SceneTileMap Map);
     private static readonly JsonSerializerOptions Options = new()
     {
@@ -110,14 +111,15 @@ internal sealed class SceneTileMap
     /// <summary>Read a valid sparse layer; older scenes without this setting remain empty.</summary>
     internal static SceneTileMap Read(ForgeSceneManifest? scene)
     {
-        if (scene?.Settings is null || !scene.Settings.TryGetValue(Key, out var raw)) return Empty;
+        var settings = scene?.Settings;
+        if (settings is null || !settings.TryGetValue(Key, out var raw)) return Empty;
         if (raw is not JsonElement { ValueKind: JsonValueKind.Object } element) throw new InvalidDataException("Invalid tile map.");
         lock(Cache)
         {
-            if (Cache.TryGetValue(scene,out var cached) && cached.Raw.Equals(element)) return cached.Map;
+            if (Cache.TryGetValue(settings,out var cached) && cached.Raw.Equals(element)) return cached.Map;
             var map=Decode(element);
-            Cache.Remove(scene);
-            Cache.Add(scene,new(element,map));
+            Cache.Remove(settings);
+            Cache.Add(settings,new(element,map));
             return map;
         }
     }
@@ -157,7 +159,7 @@ internal sealed class SceneTileMap
         }
         var result = scene with { Settings = settings };
         if (settings.TryGetValue(Key,out var value) && value is JsonElement raw)
-            lock(Cache) Cache.Add(result,new(raw,this));
+            lock(Cache) Cache.Add(settings,new(raw,this));
         return result;
     }
 

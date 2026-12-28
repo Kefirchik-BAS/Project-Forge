@@ -58,13 +58,69 @@ public partial class MainWindow
             var legacy = new RecentProjectEntry(project.Name, project.ProjectFilePath, DateTime.UtcNow);
             await Reject(legacy, "DeleteProjectReopen");
             Select(legacy);
-            await OpenRecentProjectAsync();
+            Click(OpenRecentProjectButton);
+            await Until(() => !_switching && _currentProject?.ProjectId == project.ProjectId,
+                "Legacy recent did not open through the launcher button.");
             if (_currentProject?.ProjectId != project.ProjectId ||
                 _recentProjects.Load().Single(x => x.ProjectFilePath == project.ProjectFilePath).ProjectId != project.ProjectId)
                 throw new Exception("Reopening legacy recent project did not persist its UUID.");
             OnCloseProjectClick(this, new RoutedEventArgs());
             await Until(() => _currentProject is null && WelcomePanel.IsVisible, "Reopened fixture did not return to the launcher.");
             await Reject(Known(project) with { ProjectId = replacement.ProjectId }, "DeleteProjectChanged");
+
+            // The UUID is a stable identity, not a byte revision: normal saved edits may change the manifest.
+            File.AppendAllText(project.ProjectFilePath, "\n");
+            Select(Known(project));
+            Click(OpenRecentProjectButton);
+            await Until(() => !_switching && _currentProject?.ProjectId == project.ProjectId,
+                "Same project UUID no longer reopened after the manifest changed.");
+            OnCloseProjectClick(this, new RoutedEventArgs());
+            await Until(() => _currentProject is null && WelcomePanel.IsVisible, "Known project did not return to the launcher.");
+
+            // Moving a project away and creating another at its former path must not silently retarget
+            // the existing recent shortcut, even when both manifests and startup scenes are valid.
+            string replacementFolder = Path.GetDirectoryName(replacement.ProjectFilePath)!;
+            var recent = _recentProjects.Load().Single(x => x.ProjectFilePath == project.ProjectFilePath);
+            byte[] originalManifest = File.ReadAllBytes(project.ProjectFilePath);
+            byte[] originalScene = File.ReadAllBytes(Path.Combine(folder, "Scenes", "Main.forgeScene"));
+            byte[] replacementManifest = File.ReadAllBytes(replacement.ProjectFilePath);
+            byte[] replacementScene = File.ReadAllBytes(Path.Combine(replacementFolder, "Scenes", "Main.forgeScene"));
+            Directory.Move(folder, spare);
+            Directory.Move(replacementFolder, folder);
+            foreach (string language in new[] { "ru", "en" })
+            {
+                EditorLocalization.Apply(language);
+                var recentsBefore = _recentProjects.Load().ToArray();
+                Select(recent);
+                Click(OpenRecentProjectButton);
+                await Until(() => !_switching && (_currentProject is not null || WelcomeStatusArea.IsVisible),
+                    "Stale recent open did not finish.");
+                if (_currentProject is not null || !WelcomePanel.IsVisible ||
+                    !WelcomeStatusText.Text!.Contains(EditorLocalization.Get("RecentProjectIdentityChanged"), StringComparison.Ordinal) ||
+                    !_recentProjects.Load().SequenceEqual(recentsBefore) ||
+                    !File.ReadAllBytes(Path.Combine(spare, "Project.forgeproj")).SequenceEqual(originalManifest) ||
+                    !File.ReadAllBytes(Path.Combine(spare, "Scenes", "Main.forgeScene")).SequenceEqual(originalScene) ||
+                    !File.ReadAllBytes(project.ProjectFilePath).SequenceEqual(replacementManifest) ||
+                    !File.ReadAllBytes(Path.Combine(folder, "Scenes", "Main.forgeScene")).SequenceEqual(replacementScene))
+                    throw new Exception("Stale recent open selected the replacement, changed recents/files, or failed to warn.");
+                await Until(() => WelcomeStatusArea.Bounds.Height > 0 && WelcomeStatusText.Bounds.Height > 0,
+                    "Stale recent open warning did not lay out visibly.");
+                await Task.Delay(150);
+                CaptureTestWindow(this, "launcher-stale-recent-open-" + language);
+            }
+            // This is the exact path handler invoked after the explicit platform file picker returns.
+            // Unlike a recent shortcut, an explicit choice deliberately accepts the new project UUID.
+            await OpenProjectPathAsync(project.ProjectFilePath);
+            if (_currentProject?.ProjectId != replacement.ProjectId ||
+                _recentProjects.Load().Single(x => x.ProjectFilePath == project.ProjectFilePath).ProjectId != replacement.ProjectId)
+                throw new Exception("Explicit project selection could not intentionally open the new UUID.");
+            OnCloseProjectClick(this, new RoutedEventArgs());
+            await Until(() => _currentProject is null && WelcomePanel.IsVisible, "Replacement did not close normally.");
+            Directory.Move(folder, replacementFolder);
+            Directory.Move(spare, folder);
+            _recentProjects.Add(project.Name, project.ProjectFilePath, project.ProjectId);
+            RefreshRecentProjects();
+            EditorLocalization.Apply("ru");
 
             await OpenClaim(Known(project));
             await Task.Delay(150);

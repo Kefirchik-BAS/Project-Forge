@@ -313,11 +313,7 @@ public partial class MainWindow : Window
                 return;
             }
 
-            var project = await SwitchAsync(() => _projectService.OpenAsync(selected.Path.LocalPath));
-            if (project is null) return;
-            _recentProjects.Add(project.Name, project.ProjectFilePath, project.ProjectId);
-            RefreshRecentProjects();
-            Log($"Opened project: {project.Name}");
+            await OpenProjectPathAsync(selected.Path.LocalPath);
         }
         catch (Exception exception)
         {
@@ -417,8 +413,40 @@ public partial class MainWindow : Window
         RecentProjectsList.Focus();
         RecentProjectsList.ScrollIntoView(_recentProjectItems[0]);
     }
-    /// <summary>Opens the currently selected recent project.</summary>
-    private async Task OpenRecentProjectAsync() { ClearWelcomeStatus(); if (RecentProjectsList.SelectedItem is not RecentProjectEntry recent) return; try { var project = await SwitchAsync(() => _projectService.OpenAsync(recent.ProjectFilePath)); if (project is null) return; _recentProjects.Add(project.Name, project.ProjectFilePath, project.ProjectId); RefreshRecentProjects(); } catch (Exception exception) { ReportLauncherProjectError(EditorLocalization.Get("CouldNotOpenRecent"), exception); RefreshRecentProjects(); } }
+    /// <summary>Open the chosen manifest; a known recent shortcut additionally identifies its project UUID.
+    /// An explicit file-picker choice may intentionally open a different project at the same path.</summary>
+    private async Task OpenProjectPathAsync(string path, Guid? expectedProjectId = null)
+    {
+        var project = await SwitchAsync(async () =>
+        {
+            var opened = await _projectService.OpenAsync(path);
+            if (expectedProjectId is Guid expected && expected != Guid.Empty && opened.ProjectId != expected)
+                throw new ForgeWriteConflictException("RecentProjectIdentityChanged");
+            // ShowProjectAsync also reopens and compares this UUID before replacing the workspace.
+            return opened;
+        });
+        if (project is null) return;
+        _recentProjects.Add(project.Name, project.ProjectFilePath, project.ProjectId);
+        RefreshRecentProjects();
+        Log($"Opened project: {project.Name}");
+    }
+
+    /// <summary>Opens the currently selected recent project, preserving an outdated shortcut on identity mismatch.</summary>
+    private async Task OpenRecentProjectAsync()
+    {
+        ClearWelcomeStatus();
+        if (RecentProjectsList.SelectedItem is not RecentProjectEntry recent) return;
+        try { await OpenProjectPathAsync(recent.ProjectFilePath, recent.ProjectId); }
+        catch (ForgeWriteConflictException error) when (error.Explanation == "RecentProjectIdentityChanged")
+        {
+            ReportError(EditorLocalization.Get("CouldNotOpenRecent"), error);
+        }
+        catch (Exception exception)
+        {
+            ReportLauncherProjectError(EditorLocalization.Get("CouldNotOpenRecent"), exception);
+            RefreshRecentProjects();
+        }
+    }
     /// <summary>Opens a recent project using the welcome screen button.</summary>
     private async void OnOpenRecentProjectClick(object? sender, RoutedEventArgs e) => await OpenRecentProjectAsync();
     /// <summary>Opens a recent project when its list item is double-clicked.</summary>
