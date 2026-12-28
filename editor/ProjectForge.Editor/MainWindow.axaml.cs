@@ -96,6 +96,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        InstallTransformEditing();
         SpriteTintInputChip.Content = ForgeColorPicker.Swatch(this, SpriteTintInput);
         LightColorInputChip.Content = ForgeColorPicker.Swatch(this, LightColorInput);
         AddHandler(KeyDownEvent, OnSelectionNavigationKeyDown, RoutingStrategies.Tunnel);
@@ -395,7 +396,8 @@ public partial class MainWindow : Window
     {
         _recentProjectItems.Clear();
         foreach (var item in _recentProjects.Load()) _recentProjectItems.Add(item);
-        RecentEmpty.IsVisible = _recentProjectItems.Count == 0;
+        RecentEmpty.IsVisible = StarterOptions.IsVisible = _recentProjectItems.Count == 0;
+        RecentActions.IsVisible = !RecentEmpty.IsVisible;
     }
 
     /// <summary>Focuses and selects the project name from the launcher sidebar.</summary>

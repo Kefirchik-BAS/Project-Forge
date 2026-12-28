@@ -404,8 +404,17 @@
                       <Grid RowDefinitions="Auto,*,Auto" RowSpacing="10">
                         <TextBlock Text="{DynamicResource HeadingRecent}" FontSize="16" FontWeight="SemiBold"/>
                         <ListBox Grid.Row="1" x:Name="RecentProjectsList" MinHeight="92" MaxHeight="212" Background="#2D313D" BorderThickness="0" DoubleTapped="OnRecentProjectDoubleClick"/>
-                        <TextBlock Grid.Row="1" x:Name="RecentEmpty" Foreground="#B6BDCB" Text="{DynamicResource RecentEmptyHint}" TextWrapping="Wrap" Margin="14" VerticalAlignment="Center" IsHitTestVisible="False"/>
-                        <WrapPanel Grid.Row="2">
+                        <ScrollViewer Grid.Row="1" MaxHeight="212" x:Name="StarterOptions" HorizontalScrollBarVisibility="Disabled">
+                          <StackPanel Margin="10,8" Spacing="6">
+                            <TextBlock x:Name="RecentEmpty" Foreground="#B6BDCB" Text="{DynamicResource RecentEmptyHint}" TextWrapping="Wrap" FontSize="12"/>
+                            <TextBlock Text="{DynamicResource ForgeQuickTitle}" FontWeight="SemiBold" Foreground="#FFA665" TextWrapping="Wrap"/>
+                            <Button HorizontalAlignment="Stretch" IsVisible="{Binding #TemplateQuestLabOption.IsEnabled}" Click="OnPickStarter" Tag="TemplateQuestLabOption" ToolTip.Tip="{DynamicResource TemplateCatalogQuest}"><TextBlock Text="{DynamicResource ForgeQuickQuestLab}" TextWrapping="Wrap"/></Button>
+                            <Button HorizontalAlignment="Stretch" IsVisible="{Binding #TemplateVaultEscapeOption.IsEnabled}" Click="OnPickStarter" Tag="TemplateVaultEscapeOption" ToolTip.Tip="{DynamicResource TemplateCatalogVaultEscape}"><TextBlock Text="{DynamicResource ForgeQuickVaultEscape}" TextWrapping="Wrap"/></Button>
+                            <Button HorizontalAlignment="Stretch" IsVisible="{Binding #TemplateDialogueLabOption.IsEnabled}" Click="OnPickStarter" Tag="TemplateDialogueLabOption" ToolTip.Tip="{DynamicResource TemplateCatalogDialogue}"><TextBlock Text="{DynamicResource ForgeQuickDialogueLab}" TextWrapping="Wrap"/></Button>
+                            <TextBlock Text="{DynamicResource ForgeQuickHint}" TextWrapping="Wrap" Foreground="#C3C7D3" FontSize="12"/>
+                          </StackPanel>
+                        </ScrollViewer>
+                        <WrapPanel Grid.Row="2" x:Name="RecentActions">
                           <Button x:Name="OpenRecentProjectButton" Click="OnOpenRecentProjectClick" Margin="0,2,6,2"  ToolTip.Tip="{DynamicResource HintOpen}"><StackPanel Orientation="Horizontal" Spacing="6"><Path Width="14" Height="14" Stretch="Uniform" Stroke="{StaticResource ForgeAccent}" StrokeThickness="1.6" Data="M2,6 H9 L12,9 H21 L18,20 H2 Z"/><TextBlock Text="{DynamicResource ButtonOpen}" VerticalAlignment="Center"/></StackPanel></Button>
                           <Button Click="OnRemoveRecentProjectClick" Margin="0,2,6,2" ToolTip.Tip="{DynamicResource ButtonRemoveRecent}" ><StackPanel Orientation="Horizontal" Spacing="6"><Path Width="14" Height="14" Stretch="Uniform" Stroke="{StaticResource ForgeAccent}" StrokeThickness="1.6" Data="M4,6 H20 M8,6 V3 H16 V6 M6,6 L8,21 H16 L18,6 M10,10 V17 M14,10 V17"/><TextBlock Text="{DynamicResource ButtonRemoveRecent}" VerticalAlignment="Center"/></StackPanel></Button>
                           <Button x:Name="DeleteRecentProjectButton" Foreground="#FFB69E" Click="OnDeleteRecentProjectClick" Margin="0,2" ToolTip.Tip="{DynamicResource ButtonDelete}" ><StackPanel Orientation="Horizontal" Spacing="6"><Path Width="14" Height="14" Stretch="Uniform" Stroke="{StaticResource ForgeAccent}" StrokeThickness="1.6" Data="M4,6 H20 M8,6 V3 H16 V6 M6,6 L8,21 H16 L18,6 M10,10 V17 M14,10 V17"/><TextBlock Text="{DynamicResource ButtonDelete}" VerticalAlignment="Center"/></StackPanel></Button>
@@ -474,30 +483,30 @@
         </StackPanel>
         <ScrollViewer x:Name="InspectorScrollViewer" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><Border Background="{StaticResource ForgePaper}" Padding="0,4,10,12">
         <StackPanel Spacing="10">
-          <Border Classes="card" Padding="6"><Expander IsExpanded="True" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Tag="HeadingTransform" ToolTip.Tip="{DynamicResource HelpHeadingTransform}"><Expander.Header><StackPanel Orientation="Horizontal" Spacing="8"><PathIcon Width="16" Height="16" Data="M12,2 L12,22 M2,12 L22,12 M8,6 L12,2 16,6 M18,8 L22,12 18,16"/><TextBlock Text="{DynamicResource HeadingTransform}" VerticalAlignment="Center"/><Button Content="?" Padding="5,1" Tag="HeadingTransform" Click="OnInspectorHelpClick" ToolTip.Tip="{DynamicResource HelpHeadingTransform}" AutomationProperties.Name="{DynamicResource HelpTitle}"/></StackPanel></Expander.Header><StackPanel Spacing="7">
+          <Border Classes="card" Padding="6"><Expander IsExpanded="True" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Tag="HeadingTransform" ToolTip.Tip="{DynamicResource HelpHeadingTransform}"><Expander.Header><StackPanel Orientation="Horizontal" Spacing="8"><PathIcon Width="16" Height="16" Data="M12,2 L12,22 M2,12 L22,12 M8,6 L12,2 16,6 M18,8 L22,12 18,16"/><TextBlock Text="{DynamicResource HeadingTransform}" VerticalAlignment="Center"/><Button Content="?" Padding="5,1" Tag="HeadingTransform" Click="OnInspectorHelpClick" ToolTip.Tip="{DynamicResource HelpHeadingTransform}" AutomationProperties.Name="{DynamicResource HelpTitle}"/></StackPanel></Expander.Header><StackPanel Spacing="4">
           <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto">
-            <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,0,6,6" Spacing="3">
-              <TextBlock Text="{DynamicResource LabelX}" FontSize="11" Foreground="#D1D5DF" />
-              <TextBox x:Name="TransformXInput" ToolTip.Tip="{DynamicResource InspectorNumericExpressionHelp}" Text="0" IsEnabled="False" />
+            <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,0,4,3" Spacing="1">
+              <TextBlock x:Name="ScrubX" Background="Transparent" Cursor="SizeWestEast" ToolTip.Tip="{DynamicResource ForgeScrubHint}" Text="{DynamicResource LabelX}" FontSize="11" Foreground="#D1D5DF" />
+              <TextBox x:Name="TransformXInput" MinHeight="26" Padding="6,3" ToolTip.Tip="{DynamicResource InspectorNumericExpressionHelp}" Text="0" IsEnabled="False" />
             </StackPanel>
-            <StackPanel Grid.Row="0" Grid.Column="1" Margin="6,0,0,6" Spacing="3">
-              <TextBlock Text="{DynamicResource LabelY}" FontSize="11" Foreground="#D1D5DF" />
-              <TextBox x:Name="TransformYInput" ToolTip.Tip="{DynamicResource InspectorNumericExpressionHelp}" Text="0" IsEnabled="False" />
+            <StackPanel Grid.Row="0" Grid.Column="1" Margin="4,0,0,3" Spacing="1">
+              <TextBlock x:Name="ScrubY" Background="Transparent" Cursor="SizeWestEast" ToolTip.Tip="{DynamicResource ForgeScrubHint}" Text="{DynamicResource LabelY}" FontSize="11" Foreground="#D1D5DF" />
+              <TextBox x:Name="TransformYInput" MinHeight="26" Padding="6,3" ToolTip.Tip="{DynamicResource InspectorNumericExpressionHelp}" Text="0" IsEnabled="False" />
             </StackPanel>
-            <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,0,6,6" Spacing="3">
-              <TextBlock Text="{DynamicResource LabelRotation}" FontSize="11" Foreground="#D1D5DF" />
-              <TextBox x:Name="TransformRotationInput" ToolTip.Tip="{DynamicResource InspectorNumericExpressionHelp}" Text="0" IsEnabled="False" />
+            <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,0,4,3" Spacing="1">
+              <TextBlock x:Name="ScrubRotation" Background="Transparent" Cursor="SizeWestEast" ToolTip.Tip="{DynamicResource ForgeScrubHint}" Text="{DynamicResource LabelRotation}" FontSize="11" Foreground="#D1D5DF" />
+              <TextBox x:Name="TransformRotationInput" MinHeight="26" Padding="6,3" ToolTip.Tip="{DynamicResource InspectorNumericExpressionHelp}" Text="0" IsEnabled="False" />
             </StackPanel>
-            <StackPanel Grid.Row="1" Grid.Column="1" Margin="6,0,0,6" Spacing="3">
-              <TextBlock Text="{DynamicResource LabelScaleX}" FontSize="11" Foreground="#D1D5DF" />
-              <TextBox x:Name="TransformScaleXInput" ToolTip.Tip="{DynamicResource InspectorNumericExpressionHelp}" Text="1" IsEnabled="False" />
+            <StackPanel Grid.Row="1" Grid.Column="1" Margin="4,0,0,3" Spacing="1">
+              <TextBlock x:Name="ScrubScaleX" Background="Transparent" Cursor="SizeWestEast" ToolTip.Tip="{DynamicResource ForgeScrubHint}" Text="{DynamicResource LabelScaleX}" FontSize="11" Foreground="#D1D5DF" />
+              <TextBox x:Name="TransformScaleXInput" MinHeight="26" Padding="6,3" ToolTip.Tip="{DynamicResource InspectorNumericExpressionHelp}" Text="1" IsEnabled="False" />
             </StackPanel>
-            <StackPanel Grid.Row="2" Grid.Column="0" Margin="0,0,6,6" Spacing="3">
-              <TextBlock Text="{DynamicResource LabelScaleY}" FontSize="11" Foreground="#D1D5DF" />
-              <TextBox x:Name="TransformScaleYInput" ToolTip.Tip="{DynamicResource InspectorNumericExpressionHelp}" Text="1" IsEnabled="False" />
+            <StackPanel Grid.Row="2" Grid.Column="0" Margin="0,0,4,3" Spacing="1">
+              <TextBlock x:Name="ScrubScaleY" Background="Transparent" Cursor="SizeWestEast" ToolTip.Tip="{DynamicResource ForgeScrubHint}" Text="{DynamicResource LabelScaleY}" FontSize="11" Foreground="#D1D5DF" />
+              <TextBox x:Name="TransformScaleYInput" MinHeight="26" Padding="6,3" ToolTip.Tip="{DynamicResource InspectorNumericExpressionHelp}" Text="1" IsEnabled="False" />
             </StackPanel>
+            <Button x:Name="ApplyTransformButton" Grid.Row="2" Grid.Column="1" HorizontalAlignment="Stretch" VerticalAlignment="Bottom" Margin="4,0,0,3" Padding="3,4" Content="{DynamicResource ForgeApplyShort}" ToolTip.Tip="{DynamicResource ButtonApplyTransform}" IsEnabled="False" Click="OnApplyTransformClick" />
           </Grid>
-          <Button x:Name="ApplyTransformButton" Content="{DynamicResource ButtonApplyTransform}" IsEnabled="False" Click="OnApplyTransformClick" />
           <WrapPanel Orientation="Horizontal">
             <Button x:Name="TransformCopyButton" Content="{DynamicResource InspectorTransformCopy}" ToolTip.Tip="{DynamicResource InspectorTransformCopyHelp}" IsEnabled="False" Margin="0,0,4,4" Click="OnCopyInspectorTransformClick"/>
             <Button x:Name="TransformPasteButton" Content="{DynamicResource InspectorTransformPaste}" ToolTip.Tip="{DynamicResource InspectorTransformPasteHelp}" IsEnabled="False" Margin="0,0,4,4" Click="OnPasteInspectorTransformClick"/>
