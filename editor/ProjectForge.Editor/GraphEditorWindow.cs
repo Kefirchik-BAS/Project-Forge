@@ -246,6 +246,9 @@ internal sealed partial class GraphEditorWindow : Window
             catch (Exception error) { _status.Text = error.Message; }
         };
         scriptMenu.Items.Add(code);
+        var links = new MenuItem { Header = T("GraphBridgeLinks") };
+        links.Click += async (_, _) => await ShowBridgeLinksAsync(null);
+        scriptMenu.Items.Add(links);
         var sources = new MenuItem { Header = T("GraphSourceFiles") };
         var folder = System.IO.Path.GetDirectoryName(project.ProjectFilePath)!;
         sources.Click += async (_, _) =>
@@ -841,6 +844,13 @@ internal sealed partial class GraphEditorWindow : Window
             if(_draft.LocalFunctions().FirstOrDefault(f=>f.Id==SceneGraphDraft.ReadId(node,"function_id")) is { } definition)
                 Item("GraphFunctionGoDefinition",()=>FocusNode(definition.EntryNodeId));
         }
+        if (node.NodeTypeId is GraphNodeTypes.SendBehaviourInt or GraphNodeTypes.BehaviourIntEvent &&
+            SceneGraphDraft.ReadId(node,"entity_id") is Guid endpoint)
+        {
+            Item("GraphBridgeLinks", async () => await ShowBridgeLinksAsync(endpoint));
+            if (BridgeBinding(endpoint) is not null)
+                Item("GraphBridgeOpen", async () => await OpenBridgeSourceAsync(endpoint));
+        }
         Item("GraphNodeAppearance", () => EditNodeAppearance(node.NodeTypeId));
         Item("GraphDuplicateNode", () => TryEdit(DuplicateSelection), _draft.CanDuplicate(node.Id));
         Item("GraphDeleteNode", () => { _draft.Remove(node.Id); _selected = null; _armed = null; Refresh(); }, _draft.CanRemove(node.Id));
@@ -1412,6 +1422,7 @@ internal sealed partial class GraphEditorWindow : Window
             var targets=_scene.Entities.Where(e=>eligible.TryGetValue(e.Id,out var mode)&&GraphIntEndpointCatalog.ForBehaviour(mode,GraphIntEndpointDirection.Event)
                 .Any(endpoint=>!_draft.BehaviourEventUsed(e.Id,endpoint.Id,node.Id)));
             reference=BehaviourTargetPicker("GraphBehaviourEventSource",targets,node);
+            AddBridgeNavigation(reference);
             var variables=_draft.VariablesForNode(node.Id).Select(v=>new Choice(v.Id,v.Name)).ToArray();
             otherChoice=new ComboBox {Name="GraphBehaviourEventVariable",ItemsSource=variables,SelectedIndex=Array.FindIndex(variables,c=>c.Id==SceneGraphDraft.ReadId(node,"variable_id")),HorizontalAlignment=HorizontalAlignment.Stretch};
             _inspector.Children.Add(Label(T("GraphSignalTarget")));_inspector.Children.Add(reference);
@@ -1425,6 +1436,7 @@ internal sealed partial class GraphEditorWindow : Window
             var eligible=ProjectService.GraphBehaviourKinds(_scene);
             var targets=_scene.Entities.Where(e=>eligible.TryGetValue(e.Id,out var mode)&&GraphIntEndpointCatalog.ForBehaviour(mode,GraphIntEndpointDirection.Command).Length>0);
             reference=BehaviourTargetPicker("GraphSignalTarget",targets,node);
+            AddBridgeNavigation(reference);
             _inspector.Children.Add(Label(T("GraphSignalTarget")));_inspector.Children.Add(reference);
             keyChoice=BehaviourEndpointPicker(reference,node,eligible,GraphIntEndpointDirection.Command);
             _inspector.Children.Add(Label(T("GraphSignalEndpoint")));_inspector.Children.Add(keyChoice);
