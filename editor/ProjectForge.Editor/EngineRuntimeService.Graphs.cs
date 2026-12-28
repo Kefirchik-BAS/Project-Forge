@@ -11,6 +11,8 @@ internal sealed record LogicDebugSnapshot(string EventType, Guid? EntityId, Grap
 {
     public GraphFunctionCallTrace[] FunctionCalls { get; init; } = [];
     public int OmittedFunctionCalls { get; init; }
+    public GraphNodeValueTrace[] NodeValues { get; init; } = [];
+    public int OmittedNodeValues { get; init; }
 }
 
 internal sealed partial class EngineRuntimeService : IGraphTileRouteReader, IGraphRayReader, IGraphRay3DReader, IGraphSphere3DReader, IGraphLastContact3DReader, IGraphPersistentContact3DReader, IGraphSensorContact3DReader, IGraphGround3DReader, IGraphAreaReader, IGraphJointReader, IGraphBodySpeedReader, IGraphBodySpeed3DReader, IGraphTransformReader, IGraphPosition3DReader, IGraphPose3DReader, IGraphAnimationStateReader
@@ -64,7 +66,8 @@ internal sealed partial class EngineRuntimeService : IGraphTileRouteReader, IGra
     internal LogicDebugSnapshot? InspectLogic() => _logicStoppedSnapshot ?? (_logic is { } graph
         ? new LogicDebugSnapshot(_logicEvent, _logicEventEntity, graph.DescribeTrace(_logicLast?.Trace ?? []),
             graph.InspectVariables(), _logicMessage, _logicFault, _logicEventKey, _logicOtherEntity, _logicClipId, _logicMarkerId)
-        { FunctionCalls = _logicLast?.FunctionCalls ?? [], OmittedFunctionCalls = _logicLast?.OmittedFunctionCalls ?? 0 } : null);
+        { FunctionCalls = _logicLast?.FunctionCalls ?? [], OmittedFunctionCalls = _logicLast?.OmittedFunctionCalls ?? 0,
+        NodeValues = _logicLast?.NodeValues ?? [], OmittedNodeValues = _logicLast?.OmittedNodeValues ?? 0 } : null);
 
     /// <summary>Last graph-authored text or the isolated runtime fault, visible in the preview and standalone HUD.</summary>
     internal string? LogicStatus => _logicFault ?? _logicMessage;
@@ -74,6 +77,7 @@ internal sealed partial class EngineRuntimeService : IGraphTileRouteReader, IGra
     {
         _logic = graph?.Instantiate(session: SessionState);
         UpdateLogicFunctionTraceCapture();
+        if (_logic is { } instance) instance.CaptureNodeValues = LogicNodeValueTraceEnabled;
         HasLogicGraph = graph is not null;
         _logicHasHealth = graph?.HasHealthCommands == true;
         _graphContactPairs = graph?.ContactPairs ?? [];

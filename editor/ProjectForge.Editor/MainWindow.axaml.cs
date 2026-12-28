@@ -888,27 +888,8 @@ public partial class MainWindow : Window
     /// <summary>
     /// Toggles the enabled state of the selected scene object.
     /// </summary>
-    private void OnObjectEnabledClick(object? sender, RoutedEventArgs e)
-    {
-        if (_currentScene is null || !_selectedEntityId.HasValue)
-        {
-            return;
-        }
-
-        var selectedId = _selectedEntityId.Value;
-        var enabled = ObjectEnabledInput.IsChecked ?? true;
-        RememberScene();
-        _currentScene = _currentScene with
-        {
-            Entities = _currentScene.Entities
-                .Select(entity => entity.Id == selectedId ? entity with { Enabled = enabled } : entity)
-                .ToArray()
-        };
-
-        RefreshHierarchy(selectedId);
-        Log($"Object {(enabled ? "enabled" : "disabled")}: {selectedId}");
-        SetStatus("Object state changed. Save the project to persist the change.");
-    }
+    private void OnObjectEnabledClick(object? sender, RoutedEventArgs e) =>
+        SetSingleObjectRuntimeEnabled(ObjectEnabledInput.IsChecked == true);
 
     /// <summary>
     /// Parses and applies the inspector's position, rotation and scale values to the selected object.
@@ -941,8 +922,7 @@ public partial class MainWindow : Window
         RefreshCSharpBindingInspector(entity);
         SelectedObjectNameInput.Text = entity.Name;
         SelectedObjectNameInput.IsEnabled = ApplyObjectNameButton.IsEnabled = !_fixedObjects.Contains(entity.Id);
-        ObjectEnabledInput.IsEnabled = true;
-        ObjectEnabledInput.IsChecked = entity.Enabled;
+        RefreshSingleRuntimeControls(entity);
         SelectedObjectIdText.Text = entity.Id.ToString();
         UpdateTransformInspector(ForgeSceneTransform2D.Read(entity));
         RefreshCollider(entity);

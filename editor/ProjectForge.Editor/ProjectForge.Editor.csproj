@@ -50,6 +50,8 @@
     <Compile Include="../../tests/EditorHistory/GroupRenameSmoke.cs" Link="GroupRenameSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/SceneObjectFinderSmoke.cs" Link="SceneObjectFinderSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/HierarchyGroupingSmoke.cs" Link="HierarchyGroupingSmoke.cs" />
+    <Compile Include="../../tests/EditorHistory/GraphNodeValuesSmoke.cs" Link="GraphNodeValuesSmoke.cs" />
+    <Compile Include="../../tests/EditorHistory/InspectorHeaderSmoke.cs" Link="InspectorHeaderSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/AdventureExportSmoke.cs" Link="AdventureExportSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/AdventureCampaignSmoke.cs" Link="AdventureCampaignSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/CollectibleScriptSmoke.cs" Link="CollectibleScriptSmoke.cs" />

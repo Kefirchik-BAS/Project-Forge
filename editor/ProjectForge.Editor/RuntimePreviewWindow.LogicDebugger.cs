@@ -54,10 +54,12 @@ internal sealed partial class RuntimePreviewWindow
         var historyControls = new WrapPanel { Margin = new Thickness(6, 2) };
         historyControls.Children.Add(_logicHistoryRecord);
         historyControls.Children.Add(_logicFunctionTraceRecord);
+        historyControls.Children.Add(_logicNodeValueRecord);
         historyControls.Children.Add(_logicHistoryPicker);
         historyControls.Children.Add(_logicHistoryClear);
         var content = new StackPanel();
         content.Children.Add(historyControls);
+        BuildLogicNodeValues(content);
         _logicBreakpointControls.Children.Add(_logicBreakpointFilter);
         _logicBreakpointControls.Children.Add(_logicBreakpointPicker);
         _logicBreakpointControls.Children.Add(_logicBreakpointToggle);
@@ -147,6 +149,9 @@ internal sealed partial class RuntimePreviewWindow
             _logicFunctionTraceRecord.Content = EditorLocalization.Get("GraphFunctionTraceRecord");
             _logicFunctionTraceRecord.IsChecked = _runtimeService.LogicFunctionTraceEnabled;
             _logicFunctionTraceRecord.IsEnabled = _runtimeService.HasLogicGraph;
+            _logicNodeValueRecord.Content = EditorLocalization.Get("GraphNodeValueRecord");
+            _logicNodeValueRecord.IsChecked = _runtimeService.LogicNodeValueTraceEnabled;
+            _logicNodeValueRecord.IsEnabled = _runtimeService.HasLogicGraph;
             _logicHistoryClear.Content = EditorLocalization.Get("GraphHistoryClear");
             _logicHistoryClear.IsEnabled = entries.Length != 0;
             _logicHistoryPicker.IsEnabled = choices.Count > 1;
@@ -254,6 +259,7 @@ internal sealed partial class RuntimePreviewWindow
         var choice = _logicHistoryPicker.SelectedItem as HistoryChoice;
         var selected = choice?.Entry;
         var snapshot = selected?.Snapshot ?? _runtimeService.InspectLogic();
+        RefreshLogicNodeValues(snapshot, selected is not null);
 
         var text = new StringBuilder();
         if (selected is not null)

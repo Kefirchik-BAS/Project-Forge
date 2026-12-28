@@ -11,6 +11,151 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Author a proximity countdown via the real picker, verify exact timer events and play/reload exported Data.</summary>
+    private async Task VerifyTimedActivationRecipeAsync(DirectoryInfo root)
+    {
+        const string key="Timer.Remaining",occupied="Timer.Other",startText="Время пошло",endText="Срок истёк",caption="Осталось: ";
+        const int seconds=5;
+        string L(string resource)=>EditorLocalization.Get(resource);
+        var project=await _projectService.CreateAsync(root.FullName,"Активация по времени");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        ForgeSceneEntity Object(string name,double x)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name},new ForgeTransform2D(x,0,0,1,1));
+        ForgeSceneEntity Zone(string name,double x,int action=0)=>SceneBox2D.Write(Object(name,x),new SceneBox2D(12,30,IsTrigger:true,TriggerAction:action));
+        var player=SceneBox2D.Write(Object("Игрок",0),new SceneBox2D(4,4));var lever=Zone("Таймер",60);var checkpoint=Zone("Точка рядом",72,6);
+        var button=new HudButton{Id=Guid.NewGuid(),Text="Запустить",Anchor=HudAnchor.TopRight,OffsetX=12,OffsetY=12,Width=160,Height=40,FontSize=16,Color="#FFFFFF",Background="#205040"};
+        var text=new HudText{Id=Guid.NewGuid(),Text=caption,Anchor=HudAnchor.TopLeft,OffsetX=12,OffsetY=8,Width=260,Height=30,FontSize=17,Color="#FFFFFF",Binding=new HudBinding{Source=HudValueSource.SessionInt,SessionKey=key}};
+        scene=SceneCheckpointAutosave.Write(SceneHud.Write(new ScenePlayer(player.Id,60).Write(scene with{Entities=[player,lever,checkpoint]}),
+            new HudDocument{Version=1,Texts=[text],Buttons=[button]}),true);
+        await _projectService.SaveSceneAsync(project,scene);
+        var catalog=await _projectService.LoadSceneCatalogAsync(project,scene);
+        var initial=SceneGraphDraft.Create("Таймер",ProjectService.GraphTriggers(scene),ProjectService.GraphSceneTargets(scene,catalog),
+            ProjectService.GraphEntities(scene),ProjectService.GraphButtons(scene),ProjectService.GraphHudElements(scene),hudTexts:ProjectService.GraphHudTexts(scene));
+        var start=initial.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
+        var continuation=initial.Document.Connections.Single(e=>e.FromNodeId==start&&e.FromPortId=="out").ToNodeId;
+        var writer=initial.AddNode(GraphNodeTypes.CommandSessionInt,600,300);initial.SetProperties(writer,occupied,null,1,sessionOperation:"set");
+        initial.Connect(start,"out",writer);initial.Connect(writer,"out",continuation);
+        var original=initial.Document;var settings=new TimedActivationSettings(key,seconds,startText,endText,"E",button.Id);
+        foreach(var invalid in new[]{settings with{RemainingKey=occupied},settings with{Seconds=0},settings with{Seconds=301},settings with{Key=null,Button=null},settings with{RemainingKey=CollectibleScriptSettings.FlagKey(lever.Id)}})
+        {
+            try{initial.AttachTimedActivation(scene,lever,invalid);throw new Exception("Invalid timed activation accepted");}catch(InvalidOperationException){}
+            if(!ReferenceEquals(initial.Document,original))throw new Exception("Invalid timed activation changed graph");
+        }
+        await ProjectService.SaveSceneGraphAsync(project,scene,initial.Document,null);
+        var preset=MechanicPreset.All.Single(p=>p.Id=="TimedActivation");
+        if(preset.Unavailable(scene,lever,false,false) is not null||preset.Unavailable(scene,player,false,false) is null||preset.Unavailable(scene,checkpoint,false,false) is null)
+            throw new Exception("Timed activation catalog eligibility");
+        await ShowProjectAsync(project);RefreshHierarchy(lever.Id);OnAttachVisualScriptClick(this,new RoutedEventArgs());
+        async Task Until(Func<bool> ok,string error){for(int i=0;i<200&&!ok();i++)await Task.Delay(40);if(!ok())throw new Exception(error);}
+        TriggerScriptPickerWindow? picker=null;
+        await Until(()=>(picker=OwnedWindows.OfType<TriggerScriptPickerWindow>().SingleOrDefault(w=>w.IsVisible)) is not null,"Timed activation picker missing");
+        T Find<T>(string name)where T:Control=>picker!.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        try
+        {
+            Find<ComboBox>("TriggerScriptRecipe").SelectedIndex=12;
+            var apply=Find<Button>("TriggerScriptApply");var resource=Find<TextBox>("TriggerTimedKey");var duration=Find<TextBox>("TriggerTimedSeconds");
+            await Until(()=>resource.IsEffectivelyVisible&&!Find<TextBox>("TriggerProgressGain").IsEffectivelyVisible,"Timed activation exposes unrelated settings");
+            resource.Text=key;duration.Text=seconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            Find<TextBox>("TriggerTimedStart").Text=startText;Find<TextBox>("TriggerTimedEnd").Text=endText;
+            var buttons=Find<ComboBox>("TriggerTimedButton");buttons.SelectedItem=buttons.Items.Cast<object>().Single(o=>o.ToString()!.Contains(button.Id.ToString("D")));
+            await Until(()=>apply.IsEnabled,"Valid timed activation unavailable");
+            resource.Text=occupied;await Until(()=>!apply.IsEnabled,"Timed activation accepted existing writer");
+            resource.Text=key;await Until(()=>apply.IsEnabled,"Timed activation key not restored");
+            duration.Text="301";await Until(()=>!apply.IsEnabled,"Timed activation accepted excessive duration");
+            duration.Text=seconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            await Until(()=>apply.IsEnabled&&Find<TextBlock>("TriggerTimedPreview").Text is {} preview&&preview.Contains(key)&&preview.Contains(seconds.ToString())&&
+                preview.Contains(startText)&&preview.Contains(endText)&&preview.Contains(button.Id.ToString("D")),"Timed activation preview insufficient");
+            apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Until(()=>!picker!.IsVisible,"Timed activation picker not closed");
+        }finally{if(picker?.IsVisible==true)picker.Close();}
+        GraphEditorWindow? graph=null;
+        await Until(()=>(graph=OwnedWindows.OfType<GraphEditorWindow>().SingleOrDefault(w=>w.IsVisible)) is not null,"Timed activation graph editor missing");
+        try
+        {
+            Button Action(string resource)=>graph!.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L(resource));
+            var undo=Action("GraphUndo");var redo=Action("GraphRedo");
+            if(!undo.IsEnabled)throw new Exception("Timed activation missing undo");
+            undo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Until(()=>!undo.IsEnabled&&redo.IsEnabled,"Timed activation not one undo");
+            redo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Until(()=>undo.IsEnabled,"Timed activation redo missing");
+            Action("SaveNow").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Until(()=>!graph!.IsVisible,"Timed activation graph not saved");
+        }finally{if(graph?.IsVisible==true)graph.Close(false);}
+        var authored=await ProjectService.LoadSceneGraphAsync(project,scene)??throw new Exception("Timed activation graph missing");
+        if(authored.Document.Nodes.Count(n=>n.NodeTypeId==GraphNodeTypes.Timer)!=1||
+            authored.Document.Nodes.Any(n=>n.NodeTypeId is GraphNodeTypes.Win or GraphNodeTypes.Lose or GraphNodeTypes.ChangeScene)||
+            !TimedActivationSettings.OccupiedKeys(scene,authored.Document).SetEquals(new[]{key,occupied}))
+            throw new Exception("Timed activation generated unexpected writes/terminal");
+        var session=new GraphSessionState();var instance=authored.Compiled.Instantiate(session:session);instance.Start();
+        int expired=0;
+        void Tick(int ticks){for(int i=0;i<ticks;i++)foreach(var due in instance.AdvanceTimerTick())if(instance.FireTimer(due,GraphCompiler.MaxNodes).Message==endText)expired++;}
+        Tick(120);if(session.Read(key)!=0||session.Count!=1)throw new Exception("Idle timer wrote shared state");
+        instance.ClickUi(button.Id,GraphCompiler.MaxNodes);if(session.Read(key)!=0)throw new Exception("Timed activation outside input started");
+        session.TryWrite(key,int.MinValue);Tick(60);if(session.Read(key)!=int.MinValue)throw new Exception("Timed activation decremented negative state");
+        instance.Enter(lever.Id);instance.KeyChanged("E",true,GraphCompiler.MaxNodes);
+        if(session.Read(key)!=5)throw new Exception("Timed activation did not start");
+        Tick(59);if(session.Read(key)!=5)throw new Exception("Timed activation decremented early");
+        instance.ClickUi(button.Id,GraphCompiler.MaxNodes);Tick(1);
+        if(session.Read(key)!=4)throw new Exception("Timed activation active input reset phase");
+        instance.Exit(lever.Id);Tick(240);if(session.Read(key)!=0||expired!=1)throw new Exception("Timed activation outside countdown or exact expiration failed");
+        Tick(120);if(session.Read(key)!=0||expired!=1)throw new Exception("Timed activation expiration repeated");
+        instance.Enter(lever.Id);instance.KeyChanged("E",false,GraphCompiler.MaxNodes);instance.ClickUi(button.Id,GraphCompiler.MaxNodes);
+        if(session.Read(key)!=5)throw new Exception("Timed activation did not restart after expiry via HUD");
+        try
+        {
+            OnRunClick(this,new RoutedEventArgs());OnPauseRuntimeClick(this,new RoutedEventArgs());
+            var world=_runtimeService??throw new Exception("Timed activation F5 missing");await Task.Delay(100);world.SetPreviewFocus(true);
+            void Step(int ticks){for(int i=0;i<ticks;i++)OnStepRuntimeClick(this,new RoutedEventArgs());}
+            void Walk(int direction,int ticks){world.SetMovementKey(direction,true);Step(ticks);world.SetMovementKey(direction,false);}
+            void Press(){world.SetGraphKey("E",true);Step(1);world.SetGraphKey("E",false);Step(1);}
+            void Expect(int value){if(world.SessionState.Read(key)!=value||world.GameEnded)throw new Exception("Timed activation F5 mismatch "+value+"/"+world.SessionState.Read(key));}
+            Press();Expect(0);Walk(3,60);Press();Expect(5);Step(60);Expect(4);
+            await Task.Delay(200);Expect(4);
+            Press();Expect(4);Walk(3,20);var saved=world.CaptureCheckpoint()??throw new Exception("Timed activation checkpoint missing");
+            if(saved.Zone!=checkpoint.Id||saved.SharedState?.Read(key)!=4)throw new Exception("Timed activation checkpoint value");
+            Step(240);Expect(0);if(world.LogicStatus!=endText)throw new Exception("Timed activation F5 expiration message");
+            Press();Expect(0);Walk(1,20);world.QueueHudClick(button.Id);Step(1);Expect(5);
+            if(saved.SharedState.Read(key)!=4)throw new Exception("Timed activation rewrote checkpoint snapshot");
+        }finally{StopRuntime();}
+        string runtime=Path.Combine(root.FullName,"TimedRuntimeFixture"),parent=Path.Combine(root.FullName,"TimedExport"),saves=Path.Combine(root.FullName,"TimedSaves");
+        Directory.CreateDirectory(Path.Combine(runtime,"Engine"));Directory.CreateDirectory(Path.Combine(runtime,"Editor"));Directory.CreateDirectory(parent);
+        File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");WriteRuntimeFixtureManifest(runtime);
+        string exe=await ProjectService.ExportGameAsync(runtime,parent,project,scene),data=Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj");
+        var exported=await _projectService.OpenAsync(data);var auto=CheckpointSaveStore.Autosave(saves,exported.ProjectId);
+        var game=RuntimePreviewWindow.OpenGame(data,saves);
+        bool Displays(string t)=>game.GetVisualDescendants().OfType<TextBlock>().Any(label=>label.IsEffectivelyVisible&&label.Text==t);
+        bool TimeIs(int value)=>Displays(caption+value);
+        void Move(bool down)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=down?KeyDownEvent:KeyUpEvent,PhysicalKey=PhysicalKey.D});
+        void Click()=>game.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid id&&id==button.Id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        void SmallWindow(){game.Width=640;game.Height=420;game.Show();}
+        int restoredSeconds=0;
+        try
+        {
+            SmallWindow();await Until(()=>TimeIs(0),"Timed activation standalone initial HUD");
+            Click();await Until(()=>Displays(L("ScriptTimedOutside"))&&TimeIs(0),"Timed activation standalone outside input");
+            Move(true);await Until(()=>Displays(settings.NearPrompt),"Timed activation standalone zone unreachable");Move(false);
+            Click();await Until(()=>TimeIs(5)&&Displays(startText),"Timed activation standalone start");
+            await Until(()=>TimeIs(4),"Timed activation standalone first decrement");
+            Click();await Until(()=>TimeIs(4)&&Displays(L("ScriptTimedAlready")),"Timed activation standalone active reset");
+            Move(true);await Until(()=>auto.Exists()&&auto.Load().ZoneId==checkpoint.Id,"Timed activation standalone autosave missing");Move(false);
+            restoredSeconds=auto.Load().Session.Single(v=>v.Key==key).Value;
+            if(restoredSeconds is <2 or >4)throw new Exception("Timed activation standalone autosave remaining value");
+        }finally{game.Close();}
+        game=RuntimePreviewWindow.OpenGame(data,saves);
+        try
+        {
+            SmallWindow();await Until(()=>TimeIs(0),"Timed activation standalone reopen fresh state");
+            game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.Escape});game.UpdateLayout();
+            var slots=game.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="GameSaveSlotChoice");
+            slots.SelectedIndex=CheckpointSaveStore.SlotCount;
+            var load=game.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L("GameLoadCheckpoint"));
+            await Until(()=>load.IsEffectivelyVisible&&load.IsEnabled,"Timed activation standalone auto load unavailable");
+            load.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(()=>TimeIs(restoredSeconds),"Timed activation standalone restored whole seconds");
+            await Until(()=>Displays(settings.NearPrompt),"Timed activation standalone restore did not reconstruct nearby zone");
+            Click();await Until(()=>Displays(L("ScriptTimedAlready")),"Timed activation standalone restored active input");
+            await Until(()=>TimeIs(0)&&Displays(endText),"Timed activation standalone restored expiration");
+            Click();await Until(()=>TimeIs(5)&&Displays(startText),"Timed activation standalone nearby restart after expiry");
+            CaptureTestWindow(game,"timed-activation-restored-small");
+        }finally{game.Close();}
+    }
+
     /// <summary>Play the generated recovery puzzle in the actual editor and exported game, including checkpoint reopen.</summary>
     private async Task VerifyRecoveryStationTemplateAsync(DirectoryInfo root)
     {

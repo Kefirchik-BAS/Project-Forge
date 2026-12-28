@@ -25,10 +25,16 @@ public sealed record GraphDispatchResult(string? Message, Guid[] Trace)
     public GraphGameCommand[] Commands { get; init; } = [];
     public GraphFunctionCallTrace[] FunctionCalls { get; init; } = [];
     public int OmittedFunctionCalls { get; init; }
+    public GraphNodeValueTrace[] NodeValues { get; init; } = [];
+    public int OmittedNodeValues { get; init; }
 }
 
 /// <summary>A copied variable value and stable identity for read-only debugging.</summary>
 public readonly record struct GraphVariableValue(Guid Id, string Name, int Value);
+
+/// <summary>Actual integer state observed at one successfully dispatched node, not an end-of-event reconstruction.</summary>
+public readonly record struct GraphNodeValueTrace(int Step, Guid NodeId, Guid? VariableId, string Subject,
+    bool IsSession, int Before, int? Operand, int After, bool? Condition);
 
 /// <summary>One completed invocation in entry order; arguments are copied before its body runs, results before returning.</summary>
 public sealed record GraphFunctionCallTrace(Guid CallNodeId, Guid FunctionId, string Name, int Depth,
@@ -331,7 +337,8 @@ public sealed class GraphInstance
     private readonly int _maxSteps;
     private int[] _values;
     private readonly int[] _timerRemaining;
-    private readonly HashSet<Guid> _dueTimers = new();
+    // Only due entries are stored; consuming one also yields its compiled instruction.
+    private Dictionary<Guid, int>? _dueTimers;
     public Guid GraphId => _graph.GraphId;
     public bool HasTimers => _graph.HasTimers;
     public bool HasKeyBindings => _graph.HasKeyBindings;
@@ -343,6 +350,9 @@ public sealed class GraphInstance
     public const int MaxFunctionCallTrace = 16;
     /// <summary>Opt-in debugger capture; no per-call snapshot allocation when disabled.</summary>
     public bool CaptureFunctionCalls { get; set; }
+    public const int MaxNodeValueTrace = 64;
+    /// <summary>Opt-in recording of selected integer writes and comparisons; no snapshot allocation by default.</summary>
+    public bool CaptureNodeValues { get; set; }
 
     internal GraphInstance(CompiledGraph graph, int maxSteps, GraphSessionState? session)
     {
@@ -467,27 +477,29 @@ public sealed class GraphInstance
     /// <summary>Advances exactly one executed simulation tick. Returns newly due timer entries in authored event order.</summary>
     public Guid[] AdvanceTimerTick()
     {
-        _dueTimers.Clear();
+        _dueTimers?.Clear();
         if (!_started || !_graph.HasTimers) return [];
-        List<Guid>? due = null;
+        // Compiled graphs admit at most 64 events. The temporary ordered IDs fit in
+        // 1 KiB of stack; only the exact, caller-owned due schedule escapes.
+        Span<Guid> due = stackalloc Guid[_timerRemaining.Length];
+        int count = 0;
         for (int i = 0; i < _timerRemaining.Length; i++)
         {
             if (_timerRemaining[i] == 0 || --_timerRemaining[i] != 0) continue;
             var timer = _graph.Timers[i];
             if (timer.Repeat) _timerRemaining[i] = timer.IntervalTicks;
-            _dueTimers.Add(timer.Node);
-            (due ??= new()).Add(timer.Node);
+            (_dueTimers ??= new()).Add(timer.Node, timer.Instruction);
+            due[count++] = timer.Node;
         }
-        return due?.ToArray() ?? [];
+        return due[..count].ToArray();
     }
 
     /// <summary>Runs a due timer at most once in its current tick, using the same execution budget as other events.</summary>
     public GraphDispatchResult FireTimer(Guid timerNode, int remainingBudget, GraphGameSnapshot? game = null)
     {
         if (remainingBudget is < 0 or > GraphCompiler.MaxNodes) throw new ArgumentOutOfRangeException(nameof(remainingBudget));
-        if (!_dueTimers.Remove(timerNode)) return new(null, []);
-        var timer = _graph.Timers.First(item => item.Node == timerNode);
-        return Dispatch(timer.Instruction, Math.Min(_maxSteps, remainingBudget), game);
+        if (_dueTimers is null || !_dueTimers.Remove(timerNode, out int instruction)) return new(null, []);
+        return Dispatch(instruction, Math.Min(_maxSteps, remainingBudget), game);
     }
 
     /// <summary>Gets a graph-local Int32 value for inspection, not mutation.</summary>
@@ -514,6 +526,35 @@ public sealed class GraphInstance
     public GraphTraceNode[] DescribeTrace(IReadOnlyList<Guid> trace) => trace.Take(GraphCompiler.MaxNodes)
         .Where(id => _graph.NodeTypes.ContainsKey(id)).Select(id => new GraphTraceNode(id, _graph.NodeTypes[id])).ToArray();
 
+    /// <summary>Only operations with a true destination variable, never arbitrary instruction slots.</summary>
+    private static bool IsObservedLocalWrite(Op code) => code is Op.SetInt or Op.AddInt or Op.SubtractInt or
+        Op.MultiplyInt or Op.DivideInt or Op.ModuloInt or Op.LoadSessionInt or Op.ReadGameInt or
+        Op.ReadLinearSpeed3D or Op.ReadAngularSpeed3D or Op.ReadPosition3D or Op.ReadPose3D or
+        Op.ReadTransform2D or Op.ReadAnimationState or Op.ReadTileRouteLength or Op.ReadSphereCount3D;
+
+    /// <summary>Only math operations use the resolved integer operand; a read's result is the actual after value.</summary>
+    private static bool HasObservedMathOperand(Op code) => code is Op.SetInt or Op.AddInt or Op.SubtractInt or
+        Op.MultiplyInt or Op.DivideInt or Op.ModuloInt;
+
+    /// <summary>Copy a record with its exact variable identity, including function-local parameters.</summary>
+    private void RecordLocalValue(ref List<GraphNodeValueTrace>? records, ref int omitted, int step,
+        Instruction instruction, int before, int? operand, int after, bool? condition = null)
+    {
+        // A compiler-internal slot is not an authored variable; do not invent a name or value identity.
+        if (!_graph.DebugSlots.TryGetValue(instruction.Slot, out var slot)) return;
+        if ((records?.Count ?? 0) >= MaxNodeValueTrace) { omitted++; return; }
+        (records ??= new()).Add(new(step, instruction.Node, slot.Id, slot.Name, false, before, operand, after, condition));
+    }
+
+    /// <summary>Session keys are distinct from graph-local variables and use the same bounded record queue.</summary>
+    private static void RecordSessionValue(ref List<GraphNodeValueTrace>? records, ref int omitted, int step,
+        Instruction instruction, int before, int? operand, int after, bool? condition = null)
+    {
+        if ((records?.Count ?? 0) >= MaxNodeValueTrace) { omitted++; return; }
+        (records ??= new()).Add(new(step, instruction.Node, null, instruction.Message!, true,
+            before, operand, after, condition));
+    }
+
     /// <summary>Executes a bounded acyclic chain; state commits only after a successful event.</summary>
     private GraphDispatchResult Dispatch(int index, int budget, GraphGameSnapshot? game,int? eventPayload=null)
     {
@@ -530,6 +571,9 @@ public sealed class GraphInstance
         Span<int> returns = stackalloc int[GraphFunction.MaxFunctions];
         Span<int> traceIndexes = stackalloc int[GraphFunction.MaxFunctions];
         bool captureCalls = CaptureFunctionCalls;
+        bool captureValues = CaptureNodeValues;
+        List<GraphNodeValueTrace>? nodeValues = null;
+        int omittedValues = 0;
         List<GraphFunctionCallTrace>? functionTrace = null;
         int omittedCalls = 0, depth = 0;
         while (index >= 0)
@@ -544,6 +588,8 @@ public sealed class GraphInstance
                 int operand = instruction.OperandSlot >= 0 ? values[instruction.OperandSlot] : instruction.Value;
                 int secondary = instruction.SecondaryOperandSlot >= 0 ? values[instruction.SecondaryOperandSlot] : instruction.SecondaryValue;
                 int tertiary = instruction.TertiaryOperandSlot >= 0 ? values[instruction.TertiaryOperandSlot] : instruction.TertiaryValue;
+                bool observeWrite = captureValues && IsObservedLocalWrite(instruction.Code);
+                int beforeWrite = observeWrite ? values[instruction.Slot] : 0;
                 switch (instruction.Code)
                 {
                     case Op.CallFunction:
@@ -687,6 +733,10 @@ public sealed class GraphInstance
                         var old = sessionValues.GetValueOrDefault(instruction.Message!);
                         sessionValues[instruction.Message!] = instruction.Code == Op.StoreSessionInt ? values[instruction.Slot] :
                             instruction.SecondaryValue switch { 0 => operand, 1 => checked(old+operand), 2 => checked(old-operand), _ => throw new InvalidOperationException() };
+                        if (captureValues)
+                            RecordSessionValue(ref nodeValues, ref omittedValues, traceCount, instruction, old,
+                                instruction.Code == Op.StoreSessionInt ? values[instruction.Slot] : operand,
+                                sessionValues[instruction.Message!]);
                         break;
                     }
                     case Op.BranchSessionInt:
@@ -697,6 +747,8 @@ public sealed class GraphInstance
                             0 => current == operand, 1 => current != operand, 2 => current < operand,
                             3 => current <= operand, 4 => current > operand, 5 => current >= operand, _ => false
                         };
+                        if (captureValues)
+                            RecordSessionValue(ref nodeValues, ref omittedValues, traceCount, instruction, current, operand, current, matches);
                         index = matches ? instruction.Next : instruction.FalseNext;
                         continue;
                     }
@@ -903,9 +955,14 @@ public sealed class GraphInstance
                             Op.BranchEq => left == right, Op.BranchNe => left != right,
                             _ => false
                         };
+                        if (captureValues)
+                            RecordLocalValue(ref nodeValues, ref omittedValues, traceCount, instruction, left, right, left, condition);
                         index = condition ? instruction.Next : instruction.FalseNext;
                         continue;
                 }
+                if (observeWrite)
+                    RecordLocalValue(ref nodeValues, ref omittedValues, traceCount, instruction, beforeWrite,
+                        HasObservedMathOperand(instruction.Code) ? operand : null, values[instruction.Slot]);
             }
             catch (DivideByZeroException)
             {
@@ -921,7 +978,8 @@ public sealed class GraphInstance
             throw new GraphDiagnosticException("GRAPH_FUNCTION_SCOPE", _graph.GraphId, null, "Function ended without returning.");
         // Allocate the result before publishing either transaction.
         var result = new GraphDispatchResult(message, trace[..traceCount].ToArray())
-        { Commands = commands.ToArray(), FunctionCalls = functionTrace?.ToArray() ?? [], OmittedFunctionCalls = omittedCalls };
+        { Commands = commands.ToArray(), FunctionCalls = functionTrace?.ToArray() ?? [], OmittedFunctionCalls = omittedCalls,
+            NodeValues = nodeValues?.ToArray() ?? [], OmittedNodeValues = omittedValues };
         if (session is not null) _session.Commit(session);
         _values = values;
         return result;
