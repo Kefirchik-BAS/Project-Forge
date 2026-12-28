@@ -218,7 +218,7 @@ public partial class MainWindow
         var alternative=Selector();
         var chosen=alternative.ShowDialog<GameExportReadinessDecision?>(this);
         await Until(()=>Find(alternative,"ExportContinue").IsEnabled,"Alternate export readiness report");
-        alternative.GetVisualDescendants().OfType<ComboBox>().Single().SelectedIndex=1;
+        alternative.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="ExportReadinessEntry").SelectedIndex=1;
         Find(alternative,"ExportContinue").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         if(await Task.WhenAny(chosen,Task.Delay(5000))!=chosen || (await chosen)?.Entry!=storage.SceneId)
             throw new Exception("Select explicit alternate start");
@@ -348,7 +348,7 @@ public partial class MainWindow
         var newStart = new GameExportReadinessWindow(_=>Task.FromResult(updatedReadiness),false);
         var newStartOpened = newStart.ShowDialog<GameExportReadinessDecision?>(this);
         await Until(()=>Find(newStart,"ExportContinue").IsEnabled,"Updated startup readiness");
-        if (newStart.GetVisualDescendants().OfType<ComboBox>().Single().SelectedItem?.ToString()?.Contains(storage.Name) != true)
+        if (newStart.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="ExportReadinessEntry").SelectedItem?.ToString()?.Contains(storage.Name) != true)
             throw new Exception("Export ignored persistent startup scene");
         CaptureTestWindow(newStart, "adventure-persistent-start");
         Find(newStart, "ExportContinue").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
