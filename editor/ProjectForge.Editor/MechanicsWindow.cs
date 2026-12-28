@@ -29,6 +29,7 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
         new("ObjectiveGate", "Gameplay", "scripttrigger", 0),
         new("QuestTurnIn", "Gameplay", "scripttrigger", 0),
         new("RepeatableExchange", "Gameplay", "scripttrigger", 0),
+        new("SharedSwitch", "Gameplay", "scripttrigger", 0),
         new("LockedPortal", "Gameplay", "scripttrigger", 0),
         new("Portal", "Gameplay", "portal", 7),
         new("Rotate", "Behaviour", "decor", 90),
@@ -157,7 +158,7 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
         if (Id == "ObjectiveGate" && !ObjectiveGateSettings.SupportsEntity(entity, allowMissingCollider: true))
             return "ScriptObjectiveIneligible";
         if (Id == "LockedPortal" && !portalAvailable) return "PresetPortalNoScenes";
-        if ((Id is "QuestTurnIn" or "RepeatableExchange" or "LockedPortal") && !QuestTurnInSettings.SupportsEntity(entity,allowMissingCollider:true))
+        if ((Id is "QuestTurnIn" or "RepeatableExchange" or "SharedSwitch" or "LockedPortal") && !QuestTurnInSettings.SupportsEntity(entity,allowMissingCollider:true))
             return "ScriptObjectiveIneligible";
         if (Kind is "trigger" or "scripttrigger" or "portal" && (player.Id == entity.Id || box is { Dynamic: true }))
             return "PresetTriggerConflict";

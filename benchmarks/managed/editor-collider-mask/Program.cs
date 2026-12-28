@@ -3,13 +3,14 @@ using System.Runtime.Loader;
 using Avalonia;
 using Avalonia.Headless;
 
-if (args.Length is < 1 or > 2 || (args.Length == 2 && args[1] != "--parser-only"))
+if (args.Length is < 1 or > 2 || (args.Length == 2 && args[1] is not ("--parser-only" or "--visibility-only")))
 {
-    Console.Error.WriteLine("Укажите папку Release-сборки редактора и необязательный --parser-only; для измерения viewport нужен ForgeEditorTest=true.");
+    Console.Error.WriteLine("Укажите папку Release-сборки редактора и необязательный --parser-only или --visibility-only; для измерения viewport нужен ForgeEditorTest=true.");
     return 2;
 }
 string folder = Path.GetFullPath(args[0]);
-bool parserOnly = args.Length == 2;
+bool parserOnly = args.Length == 2 && args[1] == "--parser-only";
+bool visibilityOnly = args.Length == 2 && args[1] == "--visibility-only";
 AssemblyLoadContext.Default.Resolving += (_, name) =>
 {
     string path = Path.Combine(folder, name.Name + ".dll");
@@ -18,7 +19,7 @@ AssemblyLoadContext.Default.Resolving += (_, name) =>
 try
 {
     var editor = AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.Combine(folder, "ProjectForge.Editor.dll"));
-    VerifyMaskAlphabet(editor, measure: !parserOnly);
+    VerifyMaskAlphabet(editor, measure: !parserOnly && !visibilityOnly);
     if (parserOnly) return 0;
     var app = editor.GetType("ProjectForge.Editor.App") ?? throw new InvalidOperationException("Не найдено приложение.");
     var configure = typeof(AppBuilder).GetMethods().Single(m => m.Name == "Configure" && m.IsGenericMethodDefinition && m.GetParameters().Length == 0);
@@ -29,10 +30,13 @@ try
     var main = editor.GetType("ProjectForge.Editor.MainWindow") ?? throw new InvalidOperationException("Не найден редактор.");
     var method = main.GetMethod("BenchmarkEditorColliderMaskAsync", BindingFlags.NonPublic | BindingFlags.Static)
         ?? throw new InvalidOperationException("Соберите редактор с ForgeEditorTest=true.");
+    // Older measured baselines have no mode parameter; keep their full benchmark reproducible.
+    object?[]? arguments = method.GetParameters().Length == 0 ? null : new object[] { visibilityOnly };
+    if (visibilityOnly && arguments is null) throw new InvalidOperationException("Для --visibility-only нужна сборка с новым измерителем.");
     var completion = new System.Threading.Tasks.TaskCompletionSource();
     Avalonia.Threading.Dispatcher.UIThread.Post(async () =>
     {
-        try { await (Task)method.Invoke(null, null)!; completion.SetResult(); }
+        try { await (Task)method.Invoke(null, arguments)!; completion.SetResult(); }
         catch (Exception error) { completion.SetException(error is TargetInvocationException invocation && invocation.InnerException is { } inner ? inner : error); }
     });
     while (!completion.Task.IsCompleted)
@@ -87,6 +91,15 @@ static void VerifyMaskAlphabet(Assembly editor, bool measure)
                     if (read.Invoke(null,new[]{entity}) is null || !valid) throw new Exception("Mask alphabet acceptance mismatch.");
                 }
                 catch (TargetInvocationException e) when (e.InnerException is InvalidDataException && !valid) { }
+                if (!valid && mask.All(ch => ch == '0'))
+                {
+                    var validate = editor.GetType("ProjectForge.Editor.ProjectService")!.GetMethod("ValidateSceneEntities",
+                        BindingFlags.Static | BindingFlags.NonPublic)!;
+                    var entities = Array.CreateInstance(entityType, 1);
+                    entities.SetValue(entity, 0);
+                    try { validate.Invoke(null, new object[] { entities }); throw new Exception("Invalid mask entered scene admission."); }
+                    catch (TargetInvocationException e) when (e.InnerException is InvalidDataException) { }
+                }
             }
             string good=new string('0',length-1)+"1";
             Check(good,true); Check(new string('1',length),true); Check(new string('0',length),false);
@@ -98,7 +111,7 @@ static void VerifyMaskAlphabet(Assembly editor, bool measure)
             }
         }
     }
-    Console.WriteLine("Actual SceneBox2D.Read UTF-16 alphabet, occupancy, authored/JSON acceptance PASS.");
+    Console.WriteLine("Actual SceneBox2D.Read UTF-16 alphabet, occupancy, authored/JSON acceptance and scene admission PASS.");
     if (!measure) return;
     // Isolate actual production Read, including reflection/JSON decoding, from the full viewport.
     // The setup and JIT warm-up are outside each timed interval and identical across variants.

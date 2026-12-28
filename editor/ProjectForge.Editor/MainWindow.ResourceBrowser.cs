@@ -130,6 +130,7 @@ public partial class MainWindow
             ? LoadSpriteBitmap(e.RelativePath) : null, CanOpen, favorites, compact, floating, state);
         view.RenameResource = entry => RenameResourceAsync(view, resolve, entry);
         view.CopyResource = entry => CopyResourceAsync(view, resolve, entry);
+        view.SwapSprite = entry => SwapSceneSpriteAsync(view, resolve, entry);
         view.UpdateScene(_currentScene);
         return view;
     }
@@ -205,6 +206,60 @@ public partial class MainWindow
             RefreshSpriteAssets(copied);
         await view.LocateAsync(entry.Kind, copied);
         SetStatus(EditorLocalization.Format("CopyResourceDone", copied));
+    }
+
+    /// <summary>Review safe replacements in the exact active scene, then record one authoring edit without moving files.</summary>
+    private async Task SwapSceneSpriteAsync(ResourceBrowserView view, Func<ForgeProjectManifest?> resolve, ProjectResourceEntry entry)
+    {
+        if (entry.Kind != ProjectResourceKind.Sprite || view.Selected != entry || resolve() is not { } project ||
+            _currentScene is not { } scene || TopLevel.GetTopLevel(view) is not Window owner ||
+            _confirming || _saving || _switching || _dragEntityId.HasValue || _marquee is not null ||
+            _brushStroke is not null || _runtimeService is not null || _boundPreviewBusy || _bindingBusy ||
+            OwnedWindows.Any(w => w.IsVisible && w.IsDialog && w != owner)) return;
+        string root = Path.GetDirectoryName(project.ProjectFilePath)!;
+        if (!ProjectResourceCatalog.IsAvailable(root, entry)) { SetStatus(EditorLocalization.Get("SpriteSwapUnavailable")); return; }
+        var fixedIds = _fixedObjects.ToHashSet(); var hiddenIds = _hiddenObjects.ToHashSet();
+        bool ScopeValid() => ReferenceEquals(resolve(), project) && ReferenceEquals(_currentProject, project) &&
+            ReferenceEquals(_currentScene, scene) && view.Selected == entry && _fixedObjects.SetEquals(fixedIds) &&
+            _hiddenObjects.SetEquals(hiddenIds) && !_saving && !_switching && _runtimeService is null &&
+            !_boundPreviewBusy && !_bindingBusy;
+        async Task<SpriteSwapReview> Inspect(ProjectResourceEntry target)
+        {
+            if (target.RelativePath == entry.RelativePath || !ScopeValid())
+                throw new InvalidOperationException(EditorLocalization.Get("SpriteSwapChanged"));
+            var data = await SceneSpriteSwap.ReadTargetAsync(root, target);
+            if (!ScopeValid()) throw new InvalidOperationException(EditorLocalization.Get("SpriteSwapChanged"));
+            return new(target, data.Digest, data.Size, data.Bytes,
+                SceneSpriteSwap.Rows(scene, entry.RelativePath, data.Size, fixedIds, hiddenIds));
+        }
+        _confirming = true;
+        bool suspendMain = owner != this && !owner.IsDialog && IsEnabled;
+        if (suspendMain) IsEnabled = false;
+        try
+        {
+            var targets = await Task.Run(() => ProjectResourceCatalog.Scan(root).Entries.Where(e => e.Kind == ProjectResourceKind.Sprite &&
+                e.RelativePath != entry.RelativePath).ToArray());
+            if (!ScopeValid()) return;
+            var review = await new SpriteSwapWindow(entry, view.Preview.Source, targets, Inspect).ShowDialog<SpriteSwapReview?>(owner);
+            if (review is null) return;
+            // Delayed modal completion must not bless another source, target or scene snapshot.
+            if (!ScopeValid() || !ProjectResourceCatalog.IsAvailable(root, entry))
+            { SetStatus(EditorLocalization.Get("SpriteSwapChanged"), warning: true); return; }
+            var current = await Inspect(review.Target);
+            if (!ScopeValid() || current.Digest != review.Digest || current.Size != review.Size ||
+                !current.Rows.SequenceEqual(review.Rows) || !current.CanApply)
+            { SetStatus(EditorLocalization.Get("SpriteSwapChanged"), warning: true); return; }
+            var next = SceneSpriteSwap.Apply(scene, entry.RelativePath, current);
+            if (ReferenceEquals(next, scene)) return;
+            var selected = SelectedIds();
+            RememberScene();
+            _currentScene = next;
+            SceneCanvas.Children.Clear(); ClearSpriteCache();
+            RefreshHierarchy(preserveFilter: true, selectionIds: selected);
+            SetStatus(EditorLocalization.Format("SpriteSwapDone", current.Rows.Count(row => row.Eligible)));
+        }
+        catch (Exception error) { ReportError(EditorLocalization.Get("SpriteSwapTitle"), error); }
+        finally { _confirming = false; if (suspendMain) IsEnabled = true; }
     }
 
     /// <summary>Make the chosen specialized list visible without changing authored scene content.</summary>

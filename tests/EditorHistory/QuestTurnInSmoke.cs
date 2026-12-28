@@ -11,6 +11,101 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Exercise a shared-state toggle through the real recipe picker, native F5 and exported Data.</summary>
+    private async Task VerifySharedSwitchRecipeAsync(DirectoryInfo root)
+    {
+        const string state="Puzzle.Power",on="Энергия включена",off="Энергия выключена";
+        var project=await _projectService.CreateAsync(root.FullName,"Общий переключатель");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        ForgeSceneEntity Object(string name,double x)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name},new ForgeTransform2D(x,0,0,1,1));
+        ForgeSceneEntity Zone(string name,double x,int action=0)=>SceneBox2D.Write(Object(name,x),new SceneBox2D(12,30,IsTrigger:true,TriggerAction:action));
+        var player=SceneBox2D.Write(Object("Игрок",0),new SceneBox2D(4,4));
+        var toggle=Zone("Рычаг",60);var checkpoint=Zone("Точка",100,6);
+        var button=new HudButton{Id=Guid.NewGuid(),Text="Щёлкнуть",Anchor=HudAnchor.TopRight,OffsetX=12,OffsetY=12,Width=160,Height=40,FontSize=16,Color="#FFFFFF",Background="#205040"};
+        var text=new HudText{Id=Guid.NewGuid(),Text="Энергия: ",Anchor=HudAnchor.TopLeft,OffsetX=12,OffsetY=8,Width=260,Height=30,FontSize=17,Color="#FFFFFF",Binding=new HudBinding{Source=HudValueSource.SessionInt,SessionKey=state}};
+        var hud=new HudDocument{Version=1,Texts=[text],Buttons=[button]};
+        scene=SceneHud.Write(new ScenePlayer(player.Id,60).Write(scene with{Entities=[player,toggle,checkpoint]}),hud);
+        await _projectService.SaveSceneAsync(project,scene);
+        var preset=MechanicPreset.All.Single(p=>p.Id=="SharedSwitch");
+        if(preset.Unavailable(scene,toggle,false,false) is not null||preset.Unavailable(scene,player,false,false) is null)
+            throw new Exception("Switch catalog eligibility");
+        await ShowProjectAsync(project);RefreshHierarchy(toggle.Id);
+        OnAttachVisualScriptClick(this,new RoutedEventArgs());
+        async Task Until(Func<bool> ready,string error){for(int i=0;i<120&&!ready();i++)await Task.Delay(50);if(!ready())throw new Exception(error);}
+        TriggerScriptPickerWindow? picker=null;
+        await Until(()=>(picker=OwnedWindows.OfType<TriggerScriptPickerWindow>().SingleOrDefault(w=>w.IsVisible)) is not null,"Switch picker missing");
+        T Find<T>(string name)where T:Control=>picker!.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        try
+        {
+            Find<ComboBox>("TriggerScriptRecipe").SelectedIndex=9;
+            var apply=Find<Button>("TriggerScriptApply");var key=Find<TextBox>("TriggerSwitchState");
+            await Until(()=>key.IsEffectivelyVisible&&!Find<TextBox>("TriggerQuestCompletion").IsEffectivelyVisible,"Switch exposes quest flag");
+            key.Text=state;Find<TextBox>("TriggerSwitchOn").Text=on;Find<TextBox>("TriggerSwitchOff").Text=off;
+            var buttons=Find<ComboBox>("TriggerSwitchButton");buttons.SelectedItem=buttons.Items.Cast<object>().Single(o=>o.ToString()!.Contains(button.Id.ToString("D")));
+            await Until(()=>apply.IsEnabled,"Valid switch unavailable");
+            key.Text=CollectibleScriptSettings.FlagKey(toggle.Id);await Until(()=>!apply.IsEnabled,"Switch accepted reserved pickup key");
+            key.Text=state;await Until(()=>apply.IsEnabled,"Switch key not restored");
+            Find<TextBox>("TriggerSwitchOff").Text=" ";await Until(()=>!apply.IsEnabled,"Switch accepted empty feedback");
+            Find<TextBox>("TriggerSwitchOff").Text=off;
+            await Until(()=>apply.IsEnabled&&Find<TextBlock>("TriggerSwitchPreview").Text is {} preview&&preview.Contains(state)&&preview.Contains(on)&&preview.Contains(off)&&preview.Contains(button.Id.ToString("D")),"Switch preview missing exact terms");
+            apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Until(()=>!picker!.IsVisible,"Switch picker not closed");
+        } finally { if(picker?.IsVisible==true)picker.Close(); }
+        GraphEditorWindow? graph=null;
+        await Until(()=>(graph=OwnedWindows.OfType<GraphEditorWindow>().SingleOrDefault(w=>w.IsVisible)) is not null,"Switch graph editor missing");
+        try
+        {
+            Button Action(string resource)=>graph!.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==EditorLocalization.Get(resource));
+            var undo=Action("GraphUndo");var redo=Action("GraphRedo");
+            if(!undo.IsEnabled)throw new Exception("Switch missing undo");
+            undo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Until(()=>!undo.IsEnabled&&redo.IsEnabled,"Switch not a single undo");
+            redo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Until(()=>undo.IsEnabled,"Switch redo missing");
+            Action("SaveNow").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Until(()=>!graph!.IsVisible,"Switch graph not saved");
+        } finally { if(graph?.IsVisible==true)graph.Close(false); }
+        var authored=await ProjectService.LoadSceneGraphAsync(project,scene)??throw new Exception("Switch graph missing");
+        var operations=authored.Document.Nodes.Where(n=>n.NodeTypeId==GraphNodeTypes.CommandSessionInt).ToArray();
+        if(operations.Length!=2||operations.Any(n=>SceneGraphDraft.ReadValue(n,"key")!=state)||
+           authored.Document.Nodes.Any(n=>n.NodeTypeId is GraphNodeTypes.Win or GraphNodeTypes.Lose or GraphNodeTypes.ChangeScene))
+            throw new Exception("Switch generated unexpected state or terminal action");
+        var existing=new GraphSessionState();existing.TryWrite(state,-9);
+        var instance=authored.Compiled.Instantiate(session:existing);instance.Start();instance.Enter(toggle.Id);
+        instance.KeyChanged("E",true,GraphCompiler.MaxNodes);
+        if(existing.Read(state)!=0)throw new Exception("Switch nonzero normalization failed");
+        try
+        {
+            OnRunClick(this,new RoutedEventArgs());OnPauseRuntimeClick(this,new RoutedEventArgs());
+            var world=_runtimeService??throw new Exception("Switch F5 missing");await Task.Delay(100);world.SetPreviewFocus(true);
+            void Step(int ticks){for(int i=0;i<ticks;i++)OnStepRuntimeClick(this,new RoutedEventArgs());}
+            void Press(){world.SetGraphKey("E",true);Step(1);world.SetGraphKey("E",false);Step(1);}
+            void Expect(int value){if(world.SessionState.Read(state)!=value||world.GameEnded)throw new Exception("Switch F5 mismatch "+value);}
+            Press();Expect(0);world.SetMovementKey(3,true);Step(60);world.SetMovementKey(3,false);Expect(0);
+            world.SetGraphKey("E",true);Step(8);Expect(1);world.SetGraphKey("E",false);Step(1);
+            if(!world.QueueHudClick(button.Id))throw new Exception("Switch HUD input not bound");Step(1);Expect(0);Press();Expect(1);
+            world.SetMovementKey(3,true);Step(40);world.SetMovementKey(3,false);Press();Expect(1);
+            var captured=world.CaptureCheckpoint()??throw new Exception("Switch checkpoint missing");
+            if(captured.SharedState?.Read(state)!=1)throw new Exception("Switch checkpoint state mismatch");
+            world.SetMovementKey(1,true);Step(40);world.SetMovementKey(1,false);Press();Expect(0);
+            if(captured.SharedState.Read(state)!=1)throw new Exception("Switch mutated checkpoint snapshot");
+        }finally{StopRuntime();}
+        string runtimePath=Path.Combine(root.FullName,"SwitchRuntimeFixture"),parent=Path.Combine(root.FullName,"SwitchExport");
+        Directory.CreateDirectory(Path.Combine(runtimePath,"Engine"));Directory.CreateDirectory(Path.Combine(runtimePath,"Editor"));Directory.CreateDirectory(parent);
+        File.WriteAllText(Path.Combine(runtimePath,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtimePath,"Engine/forge_abi.dll"),"fixture");WriteRuntimeFixtureManifest(runtimePath);
+        var exe=await ProjectService.ExportGameAsync(runtimePath,parent,project,scene);
+        var game=RuntimePreviewWindow.OpenGame(Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj"),Path.Combine(root.FullName,"SwitchSaves"));
+        try
+        {
+            game.Show();
+            bool Displays(string t)=>game.GetVisualDescendants().OfType<TextBlock>().Any(label=>label.IsVisible&&label.Text==t);
+            void Move(bool down)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=down?KeyDownEvent:KeyUpEvent,PhysicalKey=PhysicalKey.D});
+            void Click()=>game.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid id&&id==button.Id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(()=>Displays("Энергия: 0"),"Switch exported initial HUD");
+            Click();await Until(()=>Displays(EditorLocalization.Get("ScriptSwitchOutside")),"Switch exported outside message");
+            Move(true);await Until(()=>Displays(EditorLocalization.Format("ScriptSwitchNearBoth","E")),"Switch exported zone unreachable");Move(false);
+            Click();await Until(()=>Displays("Энергия: 1")&&Displays(on),"Switch exported on");
+            Click();await Until(()=>Displays("Энергия: 0")&&Displays(off),"Switch exported off");
+        }finally{game.Close();}
+    }
+
+
     /// <summary>Exercise the separate exchange recipe from its real picker through native F5 and exported Data.</summary>
     private async Task VerifyRepeatableExchangeRecipeAsync(DirectoryInfo root)
     {
