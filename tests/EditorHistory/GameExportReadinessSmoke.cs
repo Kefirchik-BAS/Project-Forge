@@ -36,11 +36,20 @@ public partial class MainWindow
         File.WriteAllText(prefab, "damaged unused authoring prefab");
         if (!(await _projectService.InspectProjectAsync(project, second)).Issues.Any(issue => issue.Code == "PI_PREFAB_INVALID"))
             throw new Exception("Test authoring-only issue missing.");
-        string asset = "Assets/Sprites/readiness.png", otherAsset = "Assets/Sprites/readiness-other.png";
+        string asset = "Assets/Sprites/readiness.png", otherAsset = "Assets/Sprites/readiness-other.jpg";
         string spriteFolder = Directory.CreateDirectory(Path.Combine(directory, "Assets", "Sprites")).FullName;
         byte[] image = File.ReadAllBytes(Path.Combine("samples", "2D-Demo", "Assets", "Sprites", "crystal.png"));
+        byte[] jpeg;
+        using (var pixels = new SkiaSharp.SKBitmap(2, 2))
+        {
+            pixels.Erase(SkiaSharp.SKColors.Red);
+            using var encoded = pixels.Encode(SkiaSharp.SKEncodedImageFormat.Jpeg, 90);
+            jpeg = encoded.ToArray();
+        }
         File.WriteAllBytes(Path.Combine(directory, asset), image);
-        File.WriteAllBytes(Path.Combine(directory, otherAsset), image);
+        File.WriteAllBytes(Path.Combine(directory, otherAsset), jpeg);
+        string unused = "Assets/Sprites/unused-damaged.png";
+        File.WriteAllBytes(Path.Combine(directory, unused), []);
         var actor = ForgeSceneSprite2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Активный спрайт" }, asset);
         var disabled = ForgeSceneSprite2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Выключенный спрайт", Enabled = false }, otherAsset);
         var active = second with { Entities = [actor, disabled] };
@@ -66,6 +75,45 @@ public partial class MainWindow
         if (unsupported.CanExport || !unsupported.Issues.Any(i => i.Code == "EXPORT_WINDOWS_PACKAGE") ||
             unsupported.HasProjectIssues || unsupported.Sprites != 2)
             throw new Exception("Unsupported package wrongly hid project validation.");
+
+        // The original defect: a readable zero-byte ordinary sprite or non-image bytes used
+        // to pass readiness and export, despite being impossible to display in the game.
+        string sourceImage = Path.Combine(directory, asset);
+        string disabledImage = Path.Combine(directory, otherAsset);
+        byte[] invalidImage = "not an image"u8.ToArray();
+        File.WriteAllBytes(sourceImage, []);
+        File.WriteAllBytes(disabledImage, invalidImage);
+        var corrupt = await Scan(active);
+        if (corrupt.CanExport || !corrupt.HasProjectIssues || corrupt.HasInspectionIssues ||
+            corrupt.IssueCount != 2 || corrupt.Issues.Count(i => i.Code == "EXPORT_SPRITE_INVALID") != 2 ||
+            !corrupt.Issues.Any(i => i.Location == asset) || !corrupt.Issues.Any(i => i.Location == otherAsset))
+            throw new Exception("Corrupt referenced PNG/JPEG was not diagnosed, or unused corrupt file blocked export.");
+        var corruptWindow = new GameExportReadinessWindow(token =>
+            ProjectService.InspectGameExportAsync(runtime, project, active, true, token), true);
+        var corruptChoice = corruptWindow.ShowDialog<GameExportReadinessDecision?>(this);
+        try
+        {
+            await Until(() => Find<TextBox>(corruptWindow, "ExportReadinessReport").Text?.Contains("EXPORT_SPRITE_INVALID", StringComparison.Ordinal) == true,
+                "Actual corrupt image export report did not finish.");
+            var next = Find<Button>(corruptWindow, "ExportReadinessContinue");
+            var report = Find<TextBox>(corruptWindow, "ExportReadinessReport").Text ?? "";
+            if (next.IsEnabled || Find<Button>(corruptWindow, "ExportReadinessInspect").IsEnabled ||
+                !report.Contains(asset, StringComparison.Ordinal) || !report.Contains(otherAsset, StringComparison.Ordinal))
+                throw new Exception("Corrupt image report lost the exact affected paths or offered an inaccurate action.");
+            Click(next);
+            if (!corruptWindow.IsVisible) throw new Exception("Corrupt image export continued.");
+            CaptureTestWindow(corruptWindow, "export-readiness-corrupt-sprite");
+            Click(Find<Button>(corruptWindow, "ExportReadinessCancel"));
+            if (await corruptChoice is not null) throw new Exception("Corrupt image cancellation returned an export decision.");
+        }
+        finally { if (corruptWindow.IsVisible) corruptWindow.Close(); await corruptChoice; }
+        if (new FileInfo(sourceImage).Length != 0 || !File.ReadAllBytes(disabledImage).SequenceEqual(invalidImage) ||
+            Directory.EnumerateFileSystemEntries(output).Any())
+            throw new Exception("Corrupt image preflight changed source files or created output.");
+        Unchanged();
+        File.WriteAllBytes(sourceImage, image);
+        File.WriteAllBytes(disabledImage, jpeg);
+        if (!(await Scan(active)).CanExport) throw new Exception("Valid PNG and JPEG did not pass the image checker.");
 
         // Runtime and all copied sprite dependencies are evaluated independently, including disabled entities.
         File.Delete(runtimeFile); File.Delete(Path.Combine(directory, asset)); File.Delete(Path.Combine(directory, otherAsset));
@@ -98,7 +146,7 @@ public partial class MainWindow
 
         File.WriteAllText(runtimeFile, "notice fixture");
         File.WriteAllBytes(Path.Combine(directory, asset), image);
-        File.WriteAllBytes(Path.Combine(directory, otherAsset), image);
+        File.WriteAllBytes(Path.Combine(directory, otherAsset), jpeg);
         // Package path traversal and duplicate targets cannot pass the shared runtime manifest checks.
         File.WriteAllLines(manifest, ["../Project Forge.exe"]);
         var unsafeRuntime = await Scan(active);
@@ -185,13 +233,40 @@ public partial class MainWindow
         catch (IOException) { rejected = true; }
         if (!rejected || Directory.EnumerateFileSystemEntries(output).Any())
             throw new Exception("Changed dependency escaped actual export validation or left partial output.");
-        File.WriteAllBytes(Path.Combine(directory, asset), image);
+        // A readable but corrupt replacement after Ready must also fail the actual packaging path.
+        // Nonempty garbage specifically exercises decoding the actual staged copied bytes.
+        foreach (byte[] corruptBytes in new[] { Array.Empty<byte>(), invalidImage })
+        {
+            File.WriteAllBytes(sourceImage, corruptBytes);
+            bool invalidRejected = false;
+            try { _ = await ProjectService.ExportGameAsync(runtime, output, project, active, selectedEntry); }
+            catch (InvalidDataException error) when (error.Message.Contains(asset, StringComparison.Ordinal)) { invalidRejected = true; }
+            if (!invalidRejected || Directory.EnumerateFileSystemEntries(output).Any() ||
+                !File.ReadAllBytes(sourceImage).SequenceEqual(corruptBytes))
+                throw new Exception("Actual export published a changed corrupt image or touched source.");
+            Unchanged();
+        }
+        // Check the actual per-file bound as well; do not copy this oversized test file into staging.
+        using (var oversized = File.Create(sourceImage))
+            oversized.SetLength(SpriteImageValidation.MaxRuntimeFileBytes + 1);
+        var tooLarge = await Scan(active);
+        if (tooLarge.CanExport || !tooLarge.Issues.Any(i => i.Code == "EXPORT_SPRITE_INVALID" && i.Location == asset))
+            throw new Exception("Oversized sprite passed readiness.");
+        bool largeRejected = false;
+        try { _ = await ProjectService.ExportGameAsync(runtime, output, project, active, selectedEntry); }
+        catch (InvalidDataException error) when (error.Message.Contains(asset, StringComparison.Ordinal)) { largeRejected = true; }
+        if (!largeRejected || Directory.EnumerateFileSystemEntries(output).Any() ||
+            new FileInfo(sourceImage).Length != SpriteImageValidation.MaxRuntimeFileBytes + 1)
+            throw new Exception("Actual export copied an oversized image or modified the source.");
+        File.WriteAllBytes(sourceImage, image);
         string executable = await ProjectService.ExportGameAsync(runtime, output, project, active, selectedEntry);
         string data = Path.Combine(Path.GetDirectoryName(executable)!, "Data");
         var exported = await _projectService.OpenAsync(Path.Combine(data, "Project.forgeproj"));
         var exportedStart = await _projectService.LoadMainSceneAsync(exported);
         if (exported.DefaultScene != second.SceneId || exportedStart.Entities.Length != 2 ||
-            !File.Exists(Path.Combine(data, asset)) || !File.Exists(Path.Combine(data, otherAsset)) ||
+            !File.ReadAllBytes(Path.Combine(data, asset)).SequenceEqual(image) ||
+            !File.ReadAllBytes(Path.Combine(data, otherAsset)).SequenceEqual(jpeg) ||
+            File.Exists(Path.Combine(data, unused)) || new FileInfo(Path.Combine(directory, unused)).Length != 0 ||
             File.Exists(Path.Combine(data, "Prefabs", Path.GetFileName(prefab))) ||
             !File.Exists(Path.Combine(Path.GetDirectoryName(executable)!, "Editor", "nested", "notice.txt")))
             throw new Exception("Ready export omitted live snapshot, disabled asset, runtime file or chosen startup.");

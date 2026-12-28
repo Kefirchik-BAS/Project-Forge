@@ -103,6 +103,7 @@ internal sealed partial class RuntimePreviewWindow
         Func<ForgeSceneManifest, PreviewCheckpoint?, GraphSessionState?, EngineRuntimeService> startWorld, string? saveRoot)
     {
         string projectName = project.Name;
+        var launchScene = current;
         // A standalone game uses a fixed local application-data slot, not its exported Data directory.
         var appData = saveRoot ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         _saveStorageAvailable = Path.IsPathFullyQualified(appData);
@@ -269,7 +270,10 @@ internal sealed partial class RuntimePreviewWindow
         RetryRequested += (_, _) =>
         {
             if (failed || !_runtimeService.GameEnded) return;
-            ReplaceWorld(current, _runtimeService.RetryCheckpoint, _runtimeService.RetryEntrySession());
+            if (_runtimeService.GameWon)
+                ReplaceWorld(launchScene, null, null);
+            else
+                ReplaceWorld(current, _runtimeService.RetryCheckpoint, _runtimeService.RetryEntrySession());
         };
     }
 }

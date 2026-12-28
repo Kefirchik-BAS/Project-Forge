@@ -152,8 +152,18 @@ public sealed partial class ProjectService
                     cancellation.ThrowIfCancellationRequested();
                     if (!ForgeSceneSprite2D.IsValidAssetPath(asset))
                         Issue("EXPORT_SPRITE_PATH", asset, "InspectSpriteMissing", true);
-                    else
-                        CheckFile(directory, asset, asset, true);
+                    else if (CheckFile(directory, asset, asset, true))
+                    {
+                        try
+                        {
+                            // Existence alone does not grant a playable texture. Decode one referenced image
+                            // at a time with the runtime's per-file limits; unused authoring files are excluded.
+                            SpriteImageValidation.Validate(ResolveGameFile(directory, asset),
+                                SpriteImageValidation.MaxRuntimeFileBytes);
+                        }
+                        catch (Exception error) when (IsInspectionInputError(error))
+                        { Issue("EXPORT_SPRITE_INVALID", asset, "ExportReadinessSpriteInvalid", true, inspectable: false); }
+                    }
                 }
                 meshes = GameMeshPaths(catalog).Length;
             }
