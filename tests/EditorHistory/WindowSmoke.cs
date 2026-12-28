@@ -14361,6 +14361,7 @@ public partial class MainWindow
         await TraceSmokeStageAsync(nameof(VerifyQuestLabTemplateAsync), () => VerifyQuestLabTemplateAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyVaultEscapeTemplateAsync), () => VerifyVaultEscapeTemplateAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyCrossSceneRetrySessionAsync), () => VerifyCrossSceneRetrySessionAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyCheckpointBoundaryRestoreAsync), () => VerifyCheckpointBoundaryRestoreAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyPlayableAuthoringRoundTripAsync), () => VerifyPlayableAuthoringRoundTripAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyGraphTimelineAsync), () => VerifyGraphTimelineAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyScriptTimelineAsync), () => VerifyScriptTimelineAsync(root));

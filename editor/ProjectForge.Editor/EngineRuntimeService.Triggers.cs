@@ -9,6 +9,11 @@ internal sealed partial class EngineRuntimeService
 {
     private (Guid Id, CollisionIndex Index)[] _triggerZones = [];
     private readonly HashSet<Guid> _insideTriggers = new();
+    // Only the restored checkpoint needs boundary tolerance: its saved swept contact may
+    // be exactly touching rather than positively overlapping. 0.002 covers native float
+    // quantization across the bounded ±10000 world coordinates without changing ordinary triggers.
+    private const double RestoredCheckpointContactTolerance = .002;
+    private Guid? _restoredCheckpointZone;
     private readonly Queue<PreviewTriggerEvent> _triggerEvents = new();
     private int _discardedTriggerEvents;
     /// <summary>Completed fixed ticks in this World; a catch-up update may cover several ticks.</summary>
@@ -56,6 +61,7 @@ internal sealed partial class EngineRuntimeService
     private void ConfigureTriggers(Guid player, SceneBox2D shape, Vector origin)
     {
         _insideTriggers.Clear();
+        _restoredCheckpointZone = null;
         _collected.Clear();
         _consumedHealing.Clear();
         _checkpoint = null;
@@ -155,6 +161,17 @@ internal sealed partial class EngineRuntimeService
             bool after = _movingBox.Any(piece => zone.Index.HasOverlap(piece, to));
             if (before)
             {
+                if (_restoredCheckpointZone == zone.Id)
+                {
+                    if (!after && _movingBox.Any(piece => zone.Index.HasOverlap(piece with
+                    {
+                        HalfX = piece.HalfX + RestoredCheckpointContactTolerance,
+                        HalfY = piece.HalfY + RestoredCheckpointContactTolerance
+                    }, to)))
+                        continue; // An idle touch is not a departure; inward motion must not replay the entry.
+                    // Positive overlap or genuine separation ends the special restore-only rule.
+                    _restoredCheckpointZone = null;
+                }
                 if (!after)
                 {
                     _insideTriggers.Remove(zone.Id);
