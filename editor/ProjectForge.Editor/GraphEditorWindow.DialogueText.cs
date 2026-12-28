@@ -22,19 +22,23 @@ internal sealed partial class GraphEditorWindow
         _dialogueInteractionButton.Name="GraphDialogueInteractionButton";
         ToolTip.SetTip(_dialogueInteractionButton,T("DialogueInteractionHelp"));toolbar.Children.Add(_dialogueInteractionButton);
         AddStagedConversationTextButton(toolbar);
+        AddBranchConversationEditButton(toolbar);
         AddTimedActivationEditButton(toolbar);
         AddProgressZoneEditButton(toolbar);
         AddCompositeGateEditButton(toolbar);
         AddQuestTurnInEditButton(toolbar);
+        AddMissionHudEditButton(toolbar);
     }
 
     private void RefreshDialogueTextButton()
     {
         RefreshStagedConversationTextButton();
+        RefreshBranchConversationEditButton();
         RefreshTimedActivationEditButton();
         RefreshProgressZoneEditButton();
         RefreshCompositeGateEditButton();
         RefreshQuestTurnInEditButton();
+        RefreshMissionHudEditButton();
         var shape=_draft.DialogueText();
         if(_dialogueTextButton is not null)_dialogueTextButton.IsVisible=shape is not null;
         if(_dialogueProximityButton is not null)_dialogueProximityButton.IsVisible=shape is not null&&!shape.Topology.Zone.HasValue;

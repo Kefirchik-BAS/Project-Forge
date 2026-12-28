@@ -10,6 +10,7 @@
     <Compile Remove="CSharpParametersSmoke.cs" />
     <Compile Remove="AdventureCampaignSmoke.cs" />
     <Compile Remove="WindowSmoke.cs" />
+    <Compile Remove="GroupColliderSmoke.cs" />
     <Compile Remove="AdventureExportSmoke.cs" />
     <Compile Remove="CollectibleScriptSmoke.cs" />
     <Compile Remove="ObjectiveGateSmoke.cs" />

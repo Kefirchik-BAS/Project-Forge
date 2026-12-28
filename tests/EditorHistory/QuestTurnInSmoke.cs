@@ -11,6 +11,179 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Re-edit a persistent decision without modifying graph identities, its original HUD or already saved choice.</summary>
+    private async Task VerifyExistingBranchConversationEditAsync(DirectoryInfo root)
+    {
+        const string key="Dialogue.Choice",caption="Путь: ";
+        string L(string resource)=>EditorLocalization.Get(resource);
+        var project=await _projectService.CreateAsync(root.FullName,"Edit branch conversation");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        ForgeSceneEntity Object(string name,double x)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name},new ForgeTransform2D(x,0,0,1,1));
+        ForgeSceneEntity Zone(string name,double x,int action=0)=>SceneBox2D.Write(Object(name,x),new SceneBox2D(12,30,IsTrigger:true,TriggerAction:action));
+        var player=SceneBox2D.Write(Object("Игрок",0),new SceneBox2D(4,4));var npc=Zone("Собеседник",60);var checkpoint=Zone("Точка",100,6);
+        HudButton Choice(string title,double x)=>new(){Id=Guid.NewGuid(),Text=title,Anchor=HudAnchor.TopRight,OffsetX=x,OffsetY=12,Width=130,Height=40,FontSize=16,Color="#FFFFFF",Background="#205040"};
+        var garden=Choice("Сад",154);var tower=Choice("Башня",12);
+        var text=new HudText{Id=Guid.NewGuid(),Text=caption,Anchor=HudAnchor.TopLeft,OffsetX=12,OffsetY=8,Width=200,Height=30,FontSize=17,Color="#FFFFFF",Binding=new HudBinding{Source=HudValueSource.SessionInt,SessionKey=key}};
+        scene=SceneCheckpointAutosave.Write(SceneHud.Write(new ScenePlayer(player.Id,60).Write(scene with{Entities=[player,npc,checkpoint]}),
+            new HudDocument{Version=1,Texts=[text],Buttons=[garden,tower]}),true);
+        await _projectService.SaveSceneAsync(project,scene);
+        var catalog=await _projectService.LoadSceneCatalogAsync(project,scene);
+        SceneGraphDraft Draft(ForgeSceneManifest level,GraphDocument doc)=>new(doc,ProjectService.GraphTriggers(level),ProjectService.GraphSceneTargets(level,catalog),
+            ProjectService.GraphEntities(level),ProjectService.GraphButtons(level),ProjectService.GraphHudElements(level),hudTexts:ProjectService.GraphHudTexts(level));
+        var initial=SceneGraphDraft.Create("Диалог",ProjectService.GraphTriggers(scene),ProjectService.GraphSceneTargets(scene,catalog),
+            ProjectService.GraphEntities(scene),ProjectService.GraphButtons(scene),ProjectService.GraphHudElements(scene),hudTexts:ProjectService.GraphHudTexts(scene));
+        var occupied=initial.AddNode(GraphNodeTypes.KeyDown,40,300);initial.SetProperties(occupied,"F",null,0);
+        var unrelated=initial.AddNode(GraphNodeTypes.End,320,300);initial.Connect(occupied,"out",unrelated);
+        initial.AttachBranchConversation(scene,npc,new(key,"1 — сад или 2 — башня?","Сад выбран.","Башня выбрана.","1",garden.Id,"2",tower.Id));
+        await ProjectService.SaveSceneGraphAsync(project,scene,initial.Document,null);
+        var source=await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Branch edit initial graph missing");
+        var fixture=Draft(scene,source.Document);var shape=fixture.BranchConversationEdits(scene).Single();
+        var original=shape.Initial;var edited=original with{Prompt="J — сад, K — башня?",First="Новый путь в сад.",Second="Новый путь к башне.",Outside="Сначала подойдите к собеседнику.",Unknown="Незнакомый сохранённый путь.",FirstKey="J",SecondKey="K"};
+        if(shape.Trigger!=npc.Id||shape.StateKey!=key||shape.FirstButton!=garden.Id||shape.SecondButton!=tower.Id||original.FirstKey!="1"||original.SecondKey!="2"||
+            shape.FreeKeys.Contains("F")||shape.FreeKeys.Contains("W")||fixture.ApplyBranchConversationEdit(scene,shape,original)||fixture.CanUndo||shape.Changes(edited).Length!=7)
+            throw new Exception("Branch edit identity or no-op incorrect");
+        foreach(var invalid in new[]{edited with{SecondKey="J"},edited with{FirstKey="W"},edited with{FirstKey="F"},edited with{FirstKey=null},edited with{Second=" "}})
+        {
+            try{fixture.ApplyBranchConversationEdit(scene,shape,invalid);throw new Exception("Branch edit invalid settings accepted");}catch(InvalidOperationException){}
+            if(!ReferenceEquals(fixture.Document,source.Document))throw new Exception("Branch invalid settings changed graph");
+        }
+        var stale=Draft(scene,source.Document);var staleShape=stale.BranchConversationEdits(scene).Single();
+        stale.SetProperties(staleShape.Prompt,"Новая правка",null,0);var retained=stale.Document;
+        try{stale.ApplyBranchConversationEdit(scene,staleShape,edited);throw new Exception("Branch edit stale capture accepted");}catch(InvalidOperationException){}
+        if(!ReferenceEquals(retained,stale.Document))throw new Exception("Branch stale edit changed draft");
+        var competing=Draft(scene,source.Document);var writer=competing.AddNode(GraphNodeTypes.CommandSessionInt,400,3200);
+        competing.SetProperties(writer,key,null,1,sessionOperation:"set");
+        if(competing.BranchConversationEdits(scene).Length!=0)throw new Exception("Branch edit competing writer accepted");
+        var external=Draft(scene,source.Document);var input=external.AddNode(GraphNodeTypes.KeyDown,400,3200);external.SetProperties(input,"G",null,0);
+        external.Connect(input,"out",shape.First);
+        if(external.BranchConversationEdits(scene).Length!=0)throw new Exception("Branch edit unrelated event jumps into response");
+        var altered=Draft(scene,source.Document);var condition=altered.Document.Nodes.First(n=>shape.Nodes.Contains(n.Id)&&n.NodeTypeId==GraphNodeTypes.BranchSessionInt);
+        altered.SetProperties(condition.Id,key,null,5,sessionOperation:"ge");
+        if(altered.BranchConversationEdits(scene).Length!=0)throw new Exception("Branch edit altered condition accepted");
+        var otherNpc=npc with{Id=Guid.NewGuid(),Name="Другой собеседник"};var extended=scene with{Entities=[..scene.Entities,otherNpc]};
+        var two=Draft(extended,source.Document);two.AttachBranchConversation(extended,otherNpc,new("Dialogue.Other","Другой вопрос","Другой ответ 1","Другой ответ 2","E",null,"R",null));
+        var both=two.BranchConversationEdits(extended);
+        if(both.Length!=2||both.Single(s=>s.Trigger==npc.Id).Nodes.Overlaps(both.Single(s=>s.Trigger==otherNpc.Id).Nodes))throw new Exception("Branch edit crossed independent choices");
+        var otherBefore=both.Single(s=>s.Trigger==otherNpc.Id).Initial;
+        if(!two.ApplyBranchConversationEdit(extended,both.Single(s=>s.Trigger==npc.Id),edited)||
+            two.BranchConversationEdits(extended).Single(s=>s.Trigger==otherNpc.Id).Initial!=otherBefore)throw new Exception("Branch edit changed other NPC");
+
+        string runtime=Path.Combine(root.FullName,"BranchEditRuntime"),oldParent=Path.Combine(root.FullName,"BranchEditOld"),newParent=Path.Combine(root.FullName,"BranchEditNew"),saves=Path.Combine(root.FullName,"BranchEditSaves");
+        Directory.CreateDirectory(Path.Combine(runtime,"Engine"));Directory.CreateDirectory(Path.Combine(runtime,"Editor"));Directory.CreateDirectory(oldParent);Directory.CreateDirectory(newParent);
+        File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");WriteRuntimeFixtureManifest(runtime);
+        string Data(string exe)=>Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj");
+        string oldData=Data(await ProjectService.ExportGameAsync(runtime,oldParent,project,scene));
+        var oldExport=await _projectService.OpenAsync(oldData);var auto=CheckpointSaveStore.Autosave(saves,oldExport.ProjectId);
+        var game=RuntimePreviewWindow.OpenGame(oldData,saves);
+        bool Displays(string t)=>game.GetVisualDescendants().OfType<TextBlock>().Any(label=>label.IsEffectivelyVisible&&label.Text==t);
+        bool Count(int n)=>Displays(caption+n);
+        async Task Until(Func<bool> ok,string error){for(int i=0;i<220&&!ok();i++)await Task.Delay(40);if(!ok())throw new Exception(error);}
+        void Move(PhysicalKey input,bool down)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=down?KeyDownEvent:KeyUpEvent,PhysicalKey=input});
+        void ClickChoice(Guid button)=>game.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid id&&id==button).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        void SmallWindow(){game.Width=640;game.Height=420;game.Show();}
+        async Task Approach(PhysicalKey direction,string message)
+        {Move(direction,true);await Until(()=>Displays(message),"Branch edit standalone NPC unreachable");Move(direction,false);}
+        try
+        {
+            SmallWindow();await Until(()=>Count(0),"Branch edit old standalone initial HUD");
+            await Approach(PhysicalKey.D,original.Prompt);ClickChoice(tower.Id);await Until(()=>Count(2)&&Displays(original.Second),"Branch edit old second path");
+            Move(PhysicalKey.D,true);await Until(()=>auto.Exists()&&auto.Load().ZoneId==checkpoint.Id&&auto.Load().Session.Any(v=>v.Key==key&&v.Value==2),"Branch edit old autosave");Move(PhysicalKey.D,false);
+        }finally{game.Close();}
+        byte[] sceneBytes=File.ReadAllBytes(scene.SceneFilePath),graphBefore=source.Bytes.ToArray();
+        await ShowProjectAsync(project);
+        var opening=ShowSceneGraphAsync();GraphEditorWindow? graph=null;
+        static T Find<T>(Window window,string name)where T:Control=>window.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+        static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Button Action(Window window,string resource)=>window.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L(resource));
+        async Task<SceneGraphSource> SavedSource()=>await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Branch edit source disappeared");
+        try
+        {
+            await Until(()=>(graph=OwnedWindows.OfType<GraphEditorWindow>().SingleOrDefault(w=>w.IsVisible)) is not null,"Branch edit graph editor missing");
+            var window=graph??throw new Exception("Branch edit graph null");
+            var launch=Find<Button>(window,"GraphBranchConversationEditButton");if(!launch.IsEffectivelyVisible)throw new Exception("Branch edit toolbar action missing");
+            Click(Action(window,"GraphMoreTools"));
+            async Task<BranchConversationEditWindow> Open()
+            {
+                Click(launch);await Until(()=>window.OwnedWindows.OfType<BranchConversationEditWindow>().Any(w=>w.IsVisible),"Branch edit modal missing");
+                return window.OwnedWindows.OfType<BranchConversationEditWindow>().Single(w=>w.IsVisible);
+            }
+            void Set(BranchConversationEditWindow dialog)
+            {
+                Find<TextBox>(dialog,"BranchEditPrompt").Text=edited.Prompt;Find<TextBox>(dialog,"BranchEditFirst").Text=edited.First;
+                Find<TextBox>(dialog,"BranchEditSecond").Text=edited.Second;Find<TextBox>(dialog,"BranchEditOutside").Text=edited.Outside;Find<TextBox>(dialog,"BranchEditUnknown").Text=edited.Unknown;
+                Find<ComboBox>(dialog,"BranchEditKey1").SelectedItem=edited.FirstKey;Find<ComboBox>(dialog,"BranchEditKey2").SelectedItem=edited.SecondKey;
+            }
+            var modal=await Open();
+            try
+            {
+                var apply=Find<Button>(modal,"BranchEditApply");
+                if(apply.IsEnabled||!Find<TextBlock>(modal,"BranchEditIdentity").Text!.Contains(npc.Id.ToString("D"))||
+                    !Find<TextBlock>(modal,"BranchEditIdentity").Text!.Contains(key)||Find<ComboBox>(modal,"BranchEditKey1").Items.Cast<object>().Any(o=>o.ToString()=="F"))
+                    throw new Exception("Branch edit modal identity/no-op incorrect");
+                Set(modal);await Until(()=>apply.IsEnabled,"Branch edit valid draft rejected");
+                Find<ComboBox>(modal,"BranchEditKey2").SelectedItem=edited.FirstKey;await Until(()=>!apply.IsEnabled,"Branch edit accepted duplicate key");
+                Find<ComboBox>(modal,"BranchEditKey2").SelectedItem=edited.SecondKey;
+                Find<TextBox>(modal,"BranchEditSecond").Text=" ";await Until(()=>!apply.IsEnabled,"Branch edit accepted blank");
+                Click(Find<Button>(modal,"BranchEditReset"));await Until(()=>!apply.IsEnabled&&Find<ComboBox>(modal,"BranchEditKey1").SelectedItem?.ToString()==original.FirstKey&&Find<TextBox>(modal,"BranchEditSecond").Text==original.Second,"Branch edit reset failed");
+                Set(modal);await Until(()=>apply.IsEnabled,"Branch edit valid values not restored");
+                Click(Find<Button>(modal,"BranchEditCancel"));await Until(()=>!modal.IsVisible,"Branch edit cancel not closed");
+            }
+            finally{if(modal.IsVisible)modal.Close();}
+            var afterCancel=await SavedSource();
+            if(Action(window,"GraphUndo").IsEnabled||!graphBefore.SequenceEqual(afterCancel.Bytes))throw new Exception("Branch edit cancel changed graph/disk");
+            modal=await Open();
+            try
+            {
+                Set(modal);var apply=Find<Button>(modal,"BranchEditApply");
+                await Until(()=>apply.IsEnabled&&Find<TextBlock>(modal,"BranchEditPreview").Text is {} preview&&preview.Contains(edited.First)&&preview.Contains(edited.Second)&&preview.Contains(garden.Id.ToString("D"))&&preview.Contains(tower.Id.ToString("D"))&&preview.Contains(edited.Prompt),"Branch edit preview incomplete");
+                CaptureTestWindow(modal,"branch-conversation-edit");Click(apply);await Until(()=>!modal.IsVisible,"Branch edit apply not closed");
+            }
+            finally{if(modal.IsVisible)modal.Close();}
+            await Until(()=>Action(window,"GraphUndo").IsEnabled,"Branch edit Undo missing");
+            var afterApply=await SavedSource();if(!graphBefore.SequenceEqual(afterApply.Bytes))throw new Exception("Branch edit wrote before Save");
+            Click(Action(window,"GraphUndo"));await Until(()=>!Action(window,"GraphUndo").IsEnabled&&Action(window,"GraphRedo").IsEnabled,"Branch edit not one Undo");
+            modal=await Open();
+            try{if(Find<TextBox>(modal,"BranchEditSecond").Text!=original.Second||Find<ComboBox>(modal,"BranchEditKey1").SelectedItem?.ToString()!=original.FirstKey)throw new Exception("Branch Undo incorrect");Click(Find<Button>(modal,"BranchEditCancel"));await Until(()=>!modal.IsVisible,"Branch undo modal not closed");}
+            finally{if(modal.IsVisible)modal.Close();}
+            Click(Action(window,"GraphRedo"));await Until(()=>Action(window,"GraphUndo").IsEnabled&&!Action(window,"GraphRedo").IsEnabled,"Branch redo missing");
+            Click(Action(window,"SaveNow"));await Until(()=>!window.IsVisible,"Branch edit Save not closed");await opening;
+        }
+        finally{if(graph?.IsVisible==true)graph.Close(false);await opening;}
+        var saved=await SavedSource();var after=Draft(scene,saved.Document).BranchConversationEdits(scene).Single().Initial;
+        if(after!=edited||!sceneBytes.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)))throw new Exception("Branch edit saved values/scene incorrect");
+        var patch=shape.Changes(edited).ToDictionary(change=>change.Id);
+        var reversed=saved.Document with{Nodes=saved.Document.Nodes.Select(n=>patch.TryGetValue(n.Id,out var change)?n with
+            {Properties=new Dictionary<string,System.Text.Json.JsonElement>(n.Properties){[change.Property]=System.Text.Json.JsonSerializer.SerializeToElement(change.Before)}}:n).ToArray()};
+        if(!graphBefore.SequenceEqual(GraphJson.Serialize(reversed)))throw new Exception("Branch edit changed unrelated graph data");
+        try
+        {
+            OnRunClick(this,new RoutedEventArgs());OnPauseRuntimeClick(this,new RoutedEventArgs());
+            var world=_runtimeService??throw new Exception("Branch edit F5 missing");await Task.Delay(100);world.SetPreviewFocus(true);
+            void Step(int ticks){for(int i=0;i<ticks;i++)OnStepRuntimeClick(this,new RoutedEventArgs());}
+            void Press(string input){world.SetGraphKey(input,true);Step(1);world.SetGraphKey(input,false);Step(1);}
+            Press("J");if(world.LogicStatus!=edited.Outside||world.SessionState.Read(key)!=0)throw new Exception("Branch edit F5 outside");
+            world.SetMovementKey(3,true);Step(60);world.SetMovementKey(3,false);
+            if(world.LogicStatus!=edited.Prompt)throw new Exception("Branch edit F5 prompt");
+            Press("1");if(world.SessionState.Read(key)!=0||world.LogicStatus!=edited.Prompt)throw new Exception("Branch edit old key remained active");
+            Press("J");if(world.SessionState.Read(key)!=1||world.LogicStatus!=edited.First)throw new Exception("Branch edit new key not active");
+            world.QueueHudClick(tower.Id);Step(1);if(world.SessionState.Read(key)!=1||world.LogicStatus!=edited.First)throw new Exception("Branch edit bound HUD changed decision");
+        }finally{StopRuntime();}
+        string data=Data(await ProjectService.ExportGameAsync(runtime,newParent,project,scene));
+        var exported=await _projectService.OpenAsync(data);if(exported.ProjectId!=oldExport.ProjectId)throw new Exception("Branch edit export changed project ID");
+        game=RuntimePreviewWindow.OpenGame(data,saves);
+        try
+        {
+            SmallWindow();await Until(()=>Count(0),"Branch edit re-export fresh state");
+            game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.Escape});game.UpdateLayout();
+            var slots=game.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="GameSaveSlotChoice");slots.SelectedIndex=CheckpointSaveStore.SlotCount;
+            var load=game.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L("GameLoadCheckpoint"));
+            await Until(()=>load.IsEffectivelyVisible&&load.IsEnabled,"Branch edit prior autosave load unavailable");
+            load.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Until(()=>Count(2),"Branch edit prior decision not restored");
+            await Approach(PhysicalKey.A,edited.Second);ClickChoice(garden.Id);await Until(()=>Count(2)&&Displays(edited.Second),"Branch edit retained decision not shown");
+            CaptureTestWindow(game,"branch-conversation-edited-restored-small");
+        }finally{game.Close();}
+    }
+
     /// <summary>Author one exclusive branch with two distinct inputs, exercise both choices and reopen the saved decision.</summary>
     private async Task VerifyBranchConversationRecipeAsync(DirectoryInfo root)
     {

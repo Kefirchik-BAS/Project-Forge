@@ -9139,6 +9139,7 @@ public partial class MainWindow
             await Task.Delay(100);
             if(Cards().Length!=5||Clear(Cards()))throw new Exception("Overlapping fixture not displayed");
             dialog.VerifyRetainedEdgesForSmoke();
+            dialog.VerifyRetainedHeaderClickForSmoke(message);
             Find<Button>("GraphArrangeButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(90);
             if(Cards().Length!=5||!Clear(Cards()))throw new Exception("Measured GUI cards overlap");
             Find<Button>("GraphArrangeButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(70);
@@ -10702,6 +10703,7 @@ public partial class MainWindow
         if (route.FirstHandle.X < 4 || route.FirstHandle.X >= route.StartPoint.X || route.SecondHandle.X <= route.EndPoint.X)
             throw new Exception("Curve handle exceeded the reachable canvas");
         // The minimap navigates the real ScrollViewer, not the authored graph or the selection.
+        Find<Avalonia.Controls.Primitives.ToggleButton>(a, "GraphSidebarNavigationTab").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         var miniSection = Find<Expander>(a, "GraphMiniMapSection");
         miniSection.IsExpanded = true;
         await Until(() => a.GetVisualDescendants().OfType<Control>().Any(c => c.Name == "GraphMiniMap" && c.Bounds.Width > 10),
@@ -10792,13 +10794,15 @@ public partial class MainWindow
         }
         CtrlSelect(originalEdge.ToNodeId);
         var duplicate = Find<Button>(a, "GraphDuplicateButton");
+        var groupDelete = Find<Button>(a, "GraphDeleteSelectionButton");
         if (!duplicate.IsEnabled || duplicate.Content?.ToString() != EditorLocalization.Get("GraphDuplicateGroup") ||
-            Action(a, "GraphDeleteNode").IsEnabled || !ReferenceEquals(a.GraphCloseStateForSmoke().Document, spliced.Document))
-            throw new Exception("Graph group selection should not edit the draft or permit unlabelled deletion");
-        CtrlSelect(firstStart); // Event selection is allowed for moving, but must block copying.
-        if (duplicate.IsEnabled) throw new Exception("Group containing an event must not be copied");
+            !groupDelete.IsEnabled || groupDelete.Content?.ToString() != EditorLocalization.Get("GraphGroupDeleteTitle") ||
+            !ReferenceEquals(a.GraphCloseStateForSmoke().Document, spliced.Document))
+            throw new Exception("Graph group selection must be read-only and deletion explicitly labelled");
+        CtrlSelect(firstStart); // Event selection is allowed for moving, but must block copying and group deletion.
+        if (duplicate.IsEnabled || groupDelete.IsEnabled) throw new Exception("Group containing an event must not be copied or removed");
         CtrlSelect(firstStart);
-        if (!duplicate.IsEnabled) throw new Exception("Removing event must restore group copy");
+        if (!duplicate.IsEnabled || !groupDelete.IsEnabled) throw new Exception("Removing event must restore ordinary group actions");
         duplicate.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         var grouped = a.GraphCloseStateForSmoke();
         var copies = grouped.Document.Nodes.Skip(spliced.Document.Nodes.Length).ToArray();
@@ -10862,6 +10866,7 @@ public partial class MainWindow
         if (a.GraphCloseStateForSmoke().Selected != firstStart ||
             !ReferenceEquals(a.GraphCloseStateForSmoke().Document, beforeNavigation.Document))
             throw new Exception("Connection navigation did not visit exact incoming endpoint without changes");
+        Find<Avalonia.Controls.Primitives.ToggleButton>(a, "GraphSidebarNavigationTab").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Find<ComboBox>(a, "GraphSearchScope").SelectedIndex = 3;
         Find<TextBox>(a, "FindGraphNodeText").Text = firstNode.ToString("D");
         await Until(() => Find<ComboBox>(a, "FindGraphNodeResults").ItemCount == 1, "Exact node search unavailable");
@@ -10904,7 +10909,8 @@ public partial class MainWindow
             (restoredA.Offset - stateA.Offset).Length > 1 ||
             SceneGraphDraft.ReadValue(restoredA.Draft.Find(firstNode)!, "text") != "first unsaved draft")
             throw new Exception("Graph tab A lost draft, baseline, history, selection or digest");
-        if (Find<TextBox>(a, "FindGraphNodeText").Text != firstNode.ToString("D") ||
+        if (!Find<Avalonia.Controls.Primitives.ToggleButton>(a, "GraphSidebarNavigationTab").IsChecked.GetValueOrDefault() ||
+            Find<TextBox>(a, "FindGraphNodeText").Text != firstNode.ToString("D") ||
             Find<ComboBox>(a, "GraphSearchScope").SelectedIndex != 3 ||
             Find<ComboBox>(a, "FindGraphNodeResults").ItemCount != 1)
             throw new Exception("Graph tab lost its independent search and filter");
@@ -11221,6 +11227,204 @@ public partial class MainWindow
     }
 
     /// <summary>Apply a reviewed mixed-value batch, guard stale and invalid edits, and preserve exact node, variable and edge identities.</summary>
+    private async Task VerifyGraphGroupDeleteAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName,"Delete graph group");
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        var draft = SceneGraphDraft.Create("Delete group",[]);
+        var start=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
+        var last=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Message).Id;
+        var a=draft.AddNode(GraphNodeTypes.Message,250,350);
+        var b=draft.AddNode(GraphNodeTypes.Message,550,350);
+        draft.Connect(start,"out",a);draft.Connect(a,"out",b);draft.Connect(b,"out",last);
+        var local=draft.AddVariable("Keep declaration",4);
+        draft.SetNodeNote(a,"Delete note");draft.SetNodeNote(last,"Keep note");
+        var partial=draft.SetCommentRegion(null,"Shared region","blue",[a,last]);
+        var empty=draft.SetCommentRegion(null,"Empty after removal","teal",[a,b]);
+        var asset=await ProjectService.SaveSceneGraphAsync(project,scene,draft.Document,null);
+        var source=await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Deletion source missing");
+        var orphan = Guid.NewGuid();
+        var withLegacyNote = GraphNodeNotes.Write(source.Document,new Dictionary<Guid,string>(GraphNodeNotes.Read(source.Document)!)
+            { [orphan] = "Unrelated legacy annotation" },pruneStale:false);
+        var legacy = new SceneGraphDraft(withLegacyNote,[]);
+        var legacyPlan = legacy.PrepareGroupDelete(new[]{a,b});
+        legacy.ApplyGroupDelete(legacyPlan,new[]{a,b});
+        if(GraphNodeNotes.Read(legacy.Document)?.GetValueOrDefault(orphan)!="Unrelated legacy annotation")
+            throw new Exception("Group removal reclaimed unrelated legacy annotation");
+        var direct=new SceneGraphDraft(source.Document,[]);
+        Guid[] selected=[a,b];
+        var plan=direct.PrepareGroupDelete(selected);
+        if(plan.Nodes.Length!=2||plan.Incident.Length!=3||plan.BoundaryCount!=2||plan.NotesRemoved!=1||
+           plan.RegionsChanged!=2||plan.RegionsRemoved!=1||direct.CanUndo||!ReferenceEquals(direct.Document,source.Document))
+            throw new Exception("Group removal preview inaccurate or mutated source");
+        if(direct.CanDeleteGroup([a,start]))throw new Exception("Group removal would delete event");
+        try { direct.ApplyGroupDelete(plan,[a,last]);throw new Exception("Stale selection applied"); } catch(InvalidOperationException) {}
+        direct.ApplyGroupDelete(plan,selected);
+        var changed=direct.Document;
+        if(!ReferenceEquals(changed.Events,source.Document.Events)||!ReferenceEquals(changed.Variables,source.Document.Variables)||
+           direct.Find(a)!=null||direct.Find(b)!=null||direct.Find(last)==null||direct.NodeNote(a)!=null||
+           direct.NodeNote(last)!="Keep note"||changed.Connections.Any(e=>plan.Incident.Contains(e))||
+           direct.CommentRegions() is not [var region]||region.Id!=partial||!region.Nodes.SequenceEqual(new[]{last})||
+           changed.Variables.Single(v=>v.Id==local).Id!=local)throw new Exception("Group removal lost neighbouring data or metadata");
+        direct.Undo(false);if(!ReferenceEquals(direct.Document,source.Document)||direct.CanUndo||direct.CommentRegions()!.All(r=>r.Id!=empty))
+            throw new Exception("Group removal Undo did not restore exact source");
+        direct.Undo(true);if(!ReferenceEquals(direct.Document,changed))throw new Exception("Group removal Redo failed");
+        try { direct.ApplyGroupDelete(plan,selected);throw new Exception("Stale draft accepted"); } catch(InvalidOperationException) {}
+        if(!ReferenceEquals(direct.Document,changed)) throw new Exception("Stale removal mutated draft");
+
+        var editor=new GraphEditorWindow(project,scene,source,initialNode:a);
+        var shown=editor.ShowDialog<bool>(this);
+        T Find<T>(Window window,string name) where T:Control=>window.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        async Task<Window> Open()
+        {
+            var remove = Find<Button>(editor,"GraphGroupDeleteInspectorButton");
+            if(!remove.IsEffectivelyVisible || !remove.IsEnabled)throw new Exception("Group removal control hidden");
+            Click(remove);
+            for(int i=0;i<100;i++)
+            {
+                if(editor.OwnedWindows.FirstOrDefault(w=>w.Name=="GraphGroupDeleteWindow"&&w.IsVisible) is {} win)return win;
+                await Task.Delay(20);
+            }
+            throw new Exception("Group removal review missing");
+        }
+        try
+        {
+            await Task.Delay(150);
+            var card=editor.GetVisualDescendants().OfType<Border>().Single(x=>x.Tag is Guid tag&&tag==b);
+            var header=(Border)((Canvas)card.Child!).Children[0];
+            var point=header.TranslatePoint(new Point(5,5),editor)??throw new Exception("Card header missing");
+            header.RaiseEvent(new PointerPressedEventArgs(header,new Pointer(75,PointerType.Mouse,true),editor,point,1,
+                new PointerPointProperties(RawInputModifiers.LeftMouseButton,PointerUpdateKind.LeftButtonPressed),KeyModifiers.Control,1));
+            var modal=await Open();
+            if(Find<ListBox>(modal,"GraphGroupDeleteReview").ItemCount!=5)throw new Exception("Missing exact node/edge review");
+            CaptureTestWindow(modal,"graph-group-delete-review");
+            Click(Find<Button>(modal,"GraphGroupDeleteCancel"));await Task.Delay(100);
+            if(!ReferenceEquals(editor.GraphCloseStateForSmoke().Document,editor.GraphCloseStateForSmoke().Baseline))
+                throw new Exception("Cancellation changed draft");
+            modal=await Open();Click(Find<Button>(modal,"GraphGroupDeleteConfirm"));await Task.Delay(100);
+            var authored=editor.GraphCloseStateForSmoke();
+            if(authored.Draft.Find(a)!=null||authored.Draft.Find(b)!=null||!authored.Draft.CanUndo)
+                throw new Exception("Group review apply failed");
+            Button Action(string key)=>editor.GetVisualDescendants().OfType<Button>().Single(x=>x.Content?.ToString()==EditorLocalization.Get(key));
+            Click(Action("GraphUndo"));
+            if(!ReferenceEquals(editor.GraphCloseStateForSmoke().Document,authored.Baseline)||editor.GraphCloseStateForSmoke().Draft.CanUndo)
+                throw new Exception("Group removal UI Undo not atomic");
+            Click(Action("GraphRedo"));
+            if(!ReferenceEquals(editor.GraphCloseStateForSmoke().Document,authored.Document))throw new Exception("Group removal UI Redo failed");
+            var untouched=await ProjectService.ReadSceneGraphSourceAsync(project,scene);
+            if(untouched is null||!untouched.Bytes.SequenceEqual(asset.Bytes))throw new Exception("Group removal wrote without Save");
+            authored.Draft.Connect(start,"out",last); // repair the explicitly reported boundary chain before ordinary Save
+            Click(Action("SaveNow"));
+            if(await Task.WhenAny(shown,Task.Delay(5000))!=shown||!await shown)throw new Exception("Repaired graph failed normal Save");
+            var saved=await ProjectService.ReadSceneGraphSourceAsync(project,scene);
+            if(saved is null||saved.Document.Nodes.Any(n=>n.Id==a||n.Id==b)||!saved.Document.Nodes.Any(n=>n.Id==last))
+                throw new Exception("Saved deletion identities wrong");
+        }
+        finally { foreach(var child in editor.OwnedWindows.ToArray())child.Close();if(editor.IsVisible)editor.Close(false); }
+    }
+
+    private async Task VerifyGraphGroupLayoutAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Group card layout");
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        var draft = SceneGraphDraft.Create("Card layout", []);
+        var a = draft.AddNode(GraphNodeTypes.Message, 50, 350);
+        var b = draft.AddNode(GraphNodeTypes.Message, 350, 450);
+        var c = draft.AddNode(GraphNodeTypes.Message, 750, 550);
+        var start = draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
+        var message = draft.Document.Nodes.First(n=>n.NodeTypeId==GraphNodeTypes.Message).Id;
+        draft.Connect(start,"out",a); draft.Connect(a,"out",b); draft.Connect(b,"out",c); draft.Connect(c,"out",message);
+        draft.SetNodeNote(a, "Keep note");
+        var saved = await ProjectService.SaveSceneGraphAsync(project, scene, draft.Document, null);
+        var source = await ProjectService.ReadSceneGraphSourceAsync(project, scene) ?? throw new Exception("Layout source missing");
+        var direct = new SceneGraphDraft(source.Document, []);
+        HashSet<Guid> group = [a,b,c];
+        Dictionary<Guid,(double Width,double Height)> sizes = new() { [a]=(100,120), [b]=(150,180), [c]=(200,220) };
+        if (!direct.LayoutGroup(group,sizes,GraphGroupLayout.EqualHorizontalGap) ||
+            direct.Find(a)!.Position.X != 50 || direct.Find(b)!.Position.X != 375 ||
+            direct.Find(c)!.Position.X != 750 || direct.Find(b)!.Position.Y != 450)
+            throw new Exception("Equal gaps must use measured widths and preserve outer cards");
+        var laidOut = direct.Document;
+        if (!ReferenceEquals(laidOut.Connections, source.Document.Connections) ||
+            !ReferenceEquals(laidOut.Variables,source.Document.Variables) || direct.NodeNote(a)!="Keep note" ||
+            !laidOut.Nodes.Where(n=>!group.Contains(n.Id)).SequenceEqual(source.Document.Nodes.Where(n=>!group.Contains(n.Id))))
+            throw new Exception("Group layout changed logic or unrelated cards");
+        direct.Undo(false); if(!ReferenceEquals(direct.Document,source.Document)||direct.CanUndo) throw new Exception("Layout not one Undo");
+        direct.Undo(true); if(!ReferenceEquals(direct.Document,laidOut)) throw new Exception("Layout redo failed");
+        if(direct.LayoutGroup(group,sizes,GraphGroupLayout.EqualHorizontalGap)) throw new Exception("Identical layout should be no-op");
+        try { direct.LayoutGroup(new HashSet<Guid>{a,b}, sizes, GraphGroupLayout.EqualHorizontalGap); throw new Exception("Two cards distributed"); } catch(InvalidOperationException) {}
+        try { direct.LayoutGroup(group, new Dictionary<Guid,(double,double)> { [a]=(900,120),[b]=(900,180),[c]=(900,220) }, GraphGroupLayout.EqualHorizontalGap); throw new Exception("Negative gaps accepted"); } catch(InvalidOperationException) {}
+        if(!ReferenceEquals(direct.Document,laidOut)) throw new Exception("Rejected layout changed draft");
+        if(!direct.LayoutGroup(group,sizes,GraphGroupLayout.Right) || group.Any(id=>direct.Find(id)!.Position.X+sizes[id].Width!=950))
+            throw new Exception("Right edges not aligned");
+
+        var editor = new GraphEditorWindow(project,scene,source,initialNode:a);
+        var shown = editor.ShowDialog<bool>(this);
+        T Find<T>(string name) where T:Control => editor.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        try
+        {
+            await Task.Delay(150);
+            if (!Find<TextBox>("GraphMessageText").IsEffectivelyVisible ||
+                Find<TextBox>("FindGraphNodeText").IsEffectivelyVisible)
+                throw new Exception("Properties not immediately accessible in the graph sidebar");
+            editor.RaiseEvent(new KeyEventArgs { RoutedEvent=KeyDownEvent, Key=Key.F, KeyModifiers=KeyModifiers.Control });
+            await Task.Delay(100);
+            var search = Find<TextBox>("FindGraphNodeText");
+            if (!search.IsEffectivelyVisible || !search.IsFocused)
+                throw new Exception("Ctrl+F did not reveal and focus graph navigation");
+            search.Text = a.ToString("D");
+            await Task.Delay(100);
+            if (Find<ComboBox>("FindGraphNodeResults").ItemCount != 1)
+                throw new Exception("Exact UUID search changed with sidebar navigation");
+            Click(Find<Avalonia.Controls.Primitives.ToggleButton>("GraphSidebarDataTab"));
+            await Task.Delay(80);
+            if (!Find<ScrollViewer>("GraphSidebarDataView").IsEffectivelyVisible ||
+                search.IsEffectivelyVisible)
+                throw new Exception("Graph data section not independently accessible");
+            Click(Find<Avalonia.Controls.Primitives.ToggleButton>("GraphSidebarNavigationTab"));
+            await Task.Delay(100);
+            if (search.Text != a.ToString("D") || Find<ComboBox>("FindGraphNodeResults").ItemCount != 1)
+                throw new Exception("Graph navigation filter lost when switching sidebar sections");
+            CaptureTestWindow(editor,"graph-sidebar-navigation");
+            var card=editor.GetVisualDescendants().OfType<Border>().Single(x=>x.Tag is Guid tag&&tag==b);
+            var header=(Border)((Canvas)card.Child!).Children[0];
+            var point=header.TranslatePoint(new Point(5,5),editor)??throw new Exception("Layout card header invalid");
+            header.RaiseEvent(new PointerPressedEventArgs(header,new Pointer(74,PointerType.Mouse,true),editor,point,1,
+                new PointerPointProperties(RawInputModifiers.LeftMouseButton,PointerUpdateKind.LeftButtonPressed),KeyModifiers.Control,1));
+            await Task.Delay(100);
+            var mode=Find<ComboBox>("GraphGroupLayoutMode");
+            var remove=Find<Button>("GraphGroupDeleteInspectorButton");
+            var apply=Find<Button>("GraphGroupLayoutApply");
+            if (!mode.IsEffectivelyVisible || !remove.IsEffectivelyVisible || !remove.IsEnabled ||
+                search.IsEffectivelyVisible || !new Rect(editor.Bounds.Size).Contains(apply.TranslatePoint(new Point(5,5),editor) ?? new Point(-1,-1)) ||
+                !ReferenceEquals(editor.GraphCloseStateForSmoke().Document,editor.GraphCloseStateForSmoke().Baseline))
+                throw new Exception("Graph group properties/actions are not immediately accessible or changed the draft");
+            mode.SelectedIndex=6;
+            if(Find<Button>("GraphGroupLayoutApply").IsEnabled) throw new Exception("Two selected cards allow distribution");
+            mode.SelectedIndex=3;
+            CaptureTestWindow(editor,"graph-group-layout");
+            Click(Find<Button>("GraphGroupLayoutApply"));
+            await Task.Delay(100);
+            var authored=editor.GraphCloseStateForSmoke();
+            if(authored.Draft.Find(a)!.Position.Y!=authored.Draft.Find(b)!.Position.Y ||
+                authored.Draft.Find(c)!.Position.Y!=550 || !authored.Draft.CanUndo)
+                throw new Exception("UI alignment failed");
+            Button Action(string key)=>editor.GetVisualDescendants().OfType<Button>().Single(x=>x.Content?.ToString()==EditorLocalization.Get(key));
+            Click(Action("GraphUndo"));
+            if(!ReferenceEquals(editor.GraphCloseStateForSmoke().Document,authored.Baseline)||editor.GraphCloseStateForSmoke().Draft.CanUndo)
+                throw new Exception("UI layout undo not atomic");
+            Click(Action("GraphRedo"));
+            if(!ReferenceEquals(editor.GraphCloseStateForSmoke().Document,authored.Document)) throw new Exception("UI layout redo failed");
+            var untouched=await ProjectService.ReadSceneGraphSourceAsync(project,scene);
+            if(untouched is null||!untouched.Bytes.SequenceEqual(saved.Bytes)) throw new Exception("UI layout wrote before Save");
+            Click(Action("SaveNow"));
+            if(await Task.WhenAny(shown,Task.Delay(5000))!=shown||!await shown) throw new Exception("Layout normal Save failed");
+        }
+        finally { if(editor.IsVisible) editor.Close(false); }
+    }
+
     private async Task VerifyGraphGroupValuesAsync(DirectoryInfo root)
     {
         var project = await _projectService.CreateAsync(root.FullName, "Group graph values");
@@ -15617,6 +15821,8 @@ public partial class MainWindow
         await TraceAuthoringSmokeStageAsync(nameof(VerifyGraphCloseGuardAsync), () => VerifyGraphCloseGuardAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyGraphEditorAsync), () => VerifyGraphEditorAsync(root));
         await TraceAuthoringSmokeStageAsync(nameof(VerifyGraphConnectionAuditAsync), () => VerifyGraphConnectionAuditAsync(root));
+        await TraceAuthoringSmokeStageAsync(nameof(VerifyGraphGroupDeleteAsync), () => VerifyGraphGroupDeleteAsync(root));
+        await TraceAuthoringSmokeStageAsync(nameof(VerifyGraphGroupLayoutAsync), () => VerifyGraphGroupLayoutAsync(root));
         await TraceAuthoringSmokeStageAsync(nameof(VerifyGraphGroupValuesAsync), () => VerifyGraphGroupValuesAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyGraphNodeNotesAsync), () => VerifyGraphNodeNotesAsync(root));
         await TraceAuthoringSmokeStageAsync(nameof(VerifyGraphCommentRegionsAsync), () => VerifyGraphCommentRegionsAsync(root));
@@ -15676,6 +15882,7 @@ public partial class MainWindow
         await TraceSmokeStageAsync(nameof(VerifyCompositeGateRecipeAsync), () => VerifyCompositeGateRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyExistingCompositeGateEditAsync), () => VerifyExistingCompositeGateEditAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyConsumableRecipeAsync), () => VerifyConsumableRecipeAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyExistingMissionHudEditAsync), () => VerifyExistingMissionHudEditAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyMissionHudRecipeAsync), () => VerifyMissionHudRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyStateIndicatorRecipeAsync), () => VerifyStateIndicatorRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyQuestTurnInRecipeAsync), () => VerifyQuestTurnInRecipeAsync(root));
@@ -15686,6 +15893,7 @@ public partial class MainWindow
         await TraceSmokeStageAsync(nameof(VerifyExistingProgressZoneEditAsync), () => VerifyExistingProgressZoneEditAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyTimedActivationRecipeAsync), () => VerifyTimedActivationRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyExistingTimedActivationEditAsync), () => VerifyExistingTimedActivationEditAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyExistingBranchConversationEditAsync), () => VerifyExistingBranchConversationEditAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyBranchConversationRecipeAsync), () => VerifyBranchConversationRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyStagedConversationRecipeAsync), () => VerifyStagedConversationRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyExistingStagedConversationTextAsync), () => VerifyExistingStagedConversationTextAsync(root));
@@ -16749,6 +16957,7 @@ public partial class MainWindow
         if (Box(a) != expectedA || Box(b) != expectedB || Box(c) != expectedC || Box(d) != expectedD ||
             Box(e).HasValue || Box(f) != boxF || GroupPhysicsButton.IsVisible || GroupPhysicsMenu.IsEnabled)
             throw new Exception("Group physics save and reopen");
+        await VerifyGroupColliderAsync(root);
     }
 
     /// <summary>Exercise pinned UUID scope, independent edits, live comparison, deletion/undo, locks and scene switching.</summary>
@@ -17803,6 +18012,55 @@ public partial class MainWindow
             changedPlainMarker.RenderTransform is not Avalonia.Media.RotateTransform { Angle: 17 })
             throw new Exception("Plain marker retained stale name, lock, enabled state or rotation");
         _fixedObjects.Remove(plainId);
+        // A whole-image sprite with the default presentation may move in place, but the
+        // old Image.Source must never survive a changed/missing asset or a crop/tint edit.
+        const string panSprite = "Assets/Sprites/pan-static.png", panOther = "Assets/Sprites/pan-other.png",
+            panMissing = "Assets/Sprites/pan-arrives.png";
+        var panDirectory = Path.GetDirectoryName(project.ProjectFilePath)!;
+        File.Copy(Path.GetFullPath("samples/2D-Demo/Assets/Sprites/robot-01.png"), Path.Combine(panDirectory, panSprite));
+        File.Copy(Path.GetFullPath("samples/2D-Demo/Assets/Sprites/crystal.png"), Path.Combine(panDirectory, panOther));
+        var spriteScene = denseScene with { Entities = denseScene.Entities.Select(e => e.Id == plainId ?
+            ForgeSceneSprite2D.Write(e, panSprite) : e).ToArray() };
+        _currentScene = spriteScene;
+        RenderScene();
+        var originalSpriteMarker = Marker();
+        if (originalSpriteMarker.Child is not Image { Source: not null } spriteImage)
+            throw new Exception("Static pan sprite fixture missing");
+        var spriteSource = spriteImage.Source;
+        var spriteControls = SceneCanvas.Children.ToArray();
+        _cameraOffset += new Vector(5, 6);
+        if (!TryPanPlainScene() || !SceneCanvas.Children.SequenceEqual(spriteControls) ||
+            !ReferenceEquals(spriteSource, (Marker().Child as Image)?.Source) ||
+            Math.Abs(Canvas.GetLeft(originalSpriteMarker) - (ScreenCenter(pose).X - originalSpriteMarker.Width / 2)) > 1e-8 ||
+            !ReferenceEquals(spriteScene, _currentScene) || UndoMenu.IsEnabled)
+            throw new Exception("Static sprite pan changed visual ownership, position or scene");
+        var spriteFirstPosition = Canvas.GetLeft(spriteControls[0]);
+        var otherBitmap = GetSpriteBitmap(panOther) ?? throw new Exception("Static pan alternate asset missing");
+        _currentScene = spriteScene with { Entities = spriteScene.Entities.Select(e => e.Id == plainId ?
+            ForgeSceneSprite2D.Write(e, panOther) : e).ToArray() };
+        _cameraOffset += new Vector(3, -4);
+        if (TryPanPlainScene() || Canvas.GetLeft(spriteControls[0]) != spriteFirstPosition)
+            throw new Exception("Changed sprite source bypassed fallback or partly moved scene");
+        RenderScene();
+        if (!ReferenceEquals(otherBitmap, (Marker().Child as Image)?.Source))
+            throw new Exception("Changed sprite fallback retained old image");
+        _currentScene = spriteScene with { Entities = spriteScene.Entities.Select(e => e.Id == plainId ?
+            ForgeSceneSprite2D.Write(e, panMissing) : e).ToArray() };
+        RenderScene();
+        if (TryPanPlainScene() || Marker().Child is not TextBlock)
+            throw new Exception("Missing sprite bypassed ordinary loading");
+        File.Copy(Path.Combine(panDirectory, panSprite), Path.Combine(panDirectory, panMissing));
+        if (TryPanPlainScene()) throw new Exception("Newly arrived sprite bypassed ordinary loading");
+        RenderScene();
+        if (Marker().Child is not Image { Source: not null } || !TryPanPlainScene())
+            throw new Exception("Newly arrived sprite did not enter the ordinary static pan path");
+        _currentScene = spriteScene with { Entities = spriteScene.Entities.Select(e => e.Id == plainId ?
+            SceneSpriteRegion.Write(e, new TileSourceRect(0, 0, 1, 1)) : e).ToArray() };
+        if (TryPanPlainScene()) throw new Exception("Cropped sprite incorrectly entered simple pan path");
+        _currentScene = spriteScene with { Entities = spriteScene.Entities.Select(e => e.Id == plainId ?
+            (SceneSpritePresentation.Default with { TintRgb = 0xffc080 }).Write(e) : e).ToArray() };
+        if (TryPanPlainScene()) throw new Exception("Tinted sprite incorrectly entered simple pan path");
+        _cameraOffset = oldOffset;
         _currentScene = before; _selectedEntityId = priorSelected;
         CheckCachedProjection();
         if (ReferenceEquals(originalProjection, _hierarchyProjectionRows))
@@ -21851,6 +22109,32 @@ internal sealed partial class GraphEditorWindow
         if (args.IsProgrammatic) throw new Exception("Graph close fixture constructed programmatic args");
         OnGraphClosing(this, args);
         return args.Cancel;
+    }
+
+    /// <summary>Actual header press/release without a drag selects the card without recreating the graph canvas.</summary>
+    internal void VerifyRetainedHeaderClickForSmoke(Guid id)
+    {
+        var oldDocument = _draft.Document;
+        var oldSelection = _selected;
+        var oldGroup = _groupNodes.ToArray();
+        var oldArmed = _armed;
+        var before = _canvas.Children.ToArray();
+        var card = _cards[id];
+        var header = (Border)((Canvas)card.Child!).Children[0];
+        var point = header.TranslatePoint(new Point(header.Bounds.Width / 2, header.Bounds.Height / 2), this)
+            ?? throw new Exception("Graph header click fixture not laid out");
+        var pointer = new Pointer(84, PointerType.Mouse, true);
+        header.RaiseEvent(new PointerPressedEventArgs(header, pointer, this, point, 1,
+            new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed), KeyModifiers.None, 1));
+        if (pointer.Captured != header) throw new Exception("Graph header did not capture click");
+        header.RaiseEvent(new PointerReleasedEventArgs(header, pointer, this, point, 2,
+            new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.LeftButtonReleased), KeyModifiers.None, MouseButton.Left));
+        if (pointer.Captured is not null || !ReferenceEquals(_draft.Document, oldDocument) || _draft.CanUndo || _draft.CanRedo ||
+            _selected != id || !_canvas.Children.SequenceEqual(before) || !ReferenceEquals(_cards[id], card) ||
+            !ReferenceEquals(card.BorderBrush, Avalonia.Media.Brushes.Gold))
+            throw new Exception("Graph header click changed history or rebuilt the unchanged canvas");
+        _selected = oldSelection; _groupNodes.Clear(); _groupNodes.UnionWith(oldGroup); _armed = oldArmed;
+        Refresh();
     }
 
     /// <summary>Small ordinary CI guard: moved cards update endpoints without detaching/reordering existing arrows or editing the draft.</summary>
