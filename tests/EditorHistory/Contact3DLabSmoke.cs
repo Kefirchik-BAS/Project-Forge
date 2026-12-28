@@ -643,7 +643,7 @@ public partial class MainWindow
         Directory.CreateDirectory(Path.Combine(package,"Engine"));Directory.CreateDirectory(Path.Combine(package,"Editor"));Directory.CreateDirectory(output);
         File.WriteAllText(Path.Combine(package,"Project Forge.exe"),"fixture");
         File.WriteAllText(Path.Combine(package,"Engine","forge_abi.dll"),"fixture");
-        File.WriteAllText(Path.Combine(package,"Engine","runtime-files.txt"),"");
+        WriteRuntimeFixtureManifest(package);
         File.WriteAllText(Path.Combine(package,"jolt.txt"),"MIT test fixture");
         string exe=await ProjectService.ExportGameAsync(package,output,project,scene);
         var exported=await _projectService.OpenAsync(Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj"));
@@ -743,7 +743,7 @@ public partial class MainWindow
         Directory.CreateDirectory(Path.Combine(package,"Engine"));Directory.CreateDirectory(Path.Combine(package,"Editor"));Directory.CreateDirectory(output);
         File.WriteAllText(Path.Combine(package,"Project Forge.exe"),"fixture");
         File.WriteAllText(Path.Combine(package,"Engine","forge_abi.dll"),"fixture");
-        File.WriteAllText(Path.Combine(package,"Engine","runtime-files.txt"),"");
+        WriteRuntimeFixtureManifest(package);
         File.WriteAllText(Path.Combine(package,"jolt.txt"),"MIT test fixture");
         string exe=await ProjectService.ExportGameAsync(package,output,project,scene);
         var exported=await _projectService.OpenAsync(Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj"));
@@ -890,7 +890,7 @@ public partial class MainWindow
         string package=Path.Combine(root.FullName,"Sensor lab package"),output=Path.Combine(root.FullName,"Sensor lab export");
         Directory.CreateDirectory(Path.Combine(package,"Engine"));Directory.CreateDirectory(Path.Combine(package,"Editor"));Directory.CreateDirectory(output);
         File.WriteAllText(Path.Combine(package,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(package,"Engine","forge_abi.dll"),"fixture");
-        File.WriteAllText(Path.Combine(package,"Engine","runtime-files.txt"),"");File.WriteAllText(Path.Combine(package,"jolt.txt"),"MIT test fixture");
+        WriteRuntimeFixtureManifest(package);File.WriteAllText(Path.Combine(package,"jolt.txt"),"MIT test fixture");
         string exe=await ProjectService.ExportGameAsync(package,output,project,scene);
         var exported=await _projectService.OpenAsync(Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj"));
         var exportedScene=await _projectService.LoadMainSceneAsync(exported);
@@ -999,7 +999,7 @@ public partial class MainWindow
         Directory.CreateDirectory(Path.Combine(package,"Engine"));Directory.CreateDirectory(Path.Combine(package,"Editor"));Directory.CreateDirectory(output);
         File.WriteAllText(Path.Combine(package,"Project Forge.exe"),"fixture");
         File.WriteAllText(Path.Combine(package,"Engine","forge_abi.dll"),"fixture");
-        File.WriteAllText(Path.Combine(package,"Engine","runtime-files.txt"),"");
+        WriteRuntimeFixtureManifest(package);
         File.WriteAllText(Path.Combine(package,"jolt.txt"),"MIT test fixture");
         string exe=await ProjectService.ExportGameAsync(package,output,project,scene);
         var exported=await _projectService.OpenAsync(Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj"));

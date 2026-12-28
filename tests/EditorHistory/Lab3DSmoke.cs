@@ -154,7 +154,7 @@ public partial class MainWindow
             Directory.CreateDirectory(output);
             File.WriteAllText(Path.Combine(fixture, "Project Forge.exe"), "fixture");
             File.WriteAllText(Path.Combine(fixture, "Engine", "forge_abi.dll"), "fixture");
-            File.WriteAllText(Path.Combine(fixture, "Engine", "runtime-files.txt"), "");
+            WriteRuntimeFixtureManifest(fixture);
             string exe = await ProjectService.ExportGameAsync(fixture, output, project, scene);
             string data = Path.Combine(Path.GetDirectoryName(exe)!, "Data");
             if (!sourceMesh.SequenceEqual(File.ReadAllBytes(Path.Combine(data, asset))) ||
@@ -259,7 +259,7 @@ public partial class MainWindow
             Directory.CreateDirectory(Path.Combine(package,"Engine"));Directory.CreateDirectory(Path.Combine(package,"Editor"));Directory.CreateDirectory(output);
             File.WriteAllText(Path.Combine(package,"Project Forge.exe"),"fixture");
             File.WriteAllText(Path.Combine(package,"Engine","forge_abi.dll"),"fixture");
-            File.WriteAllText(Path.Combine(package,"Engine","runtime-files.txt"),"");
+            WriteRuntimeFixtureManifest(package);
             string exe=await ProjectService.ExportGameAsync(package,output,project,scene);
             string data=Path.Combine(Path.GetDirectoryName(exe)!,"Data");
             var exported=await service.OpenAsync(Path.Combine(data,"Project.forgeproj"));

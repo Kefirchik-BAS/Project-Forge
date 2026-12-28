@@ -189,7 +189,7 @@ public partial class MainWindow
         string fixture=Path.Combine(root.FullName,"OBJ runtime fixture"),output=Path.Combine(root.FullName,"OBJ export");
         Directory.CreateDirectory(Path.Combine(fixture,"Engine"));Directory.CreateDirectory(Path.Combine(fixture,"Editor"));Directory.CreateDirectory(output);
         File.WriteAllText(Path.Combine(fixture,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(fixture,"Engine","forge_abi.dll"),"fixture");
-        File.WriteAllText(Path.Combine(fixture,"Engine","runtime-files.txt"),"");
+        WriteRuntimeFixtureManifest(fixture);
         string exe=await ProjectService.ExportGameAsync(fixture,output,project,saved);
         string data=Path.Combine(Path.GetDirectoryName(exe)!,"Data");
         if(File.ReadAllText(Path.Combine(data,first.Path))!=quad||File.Exists(Path.Combine(data,second.Path)))

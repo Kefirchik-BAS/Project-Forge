@@ -320,7 +320,7 @@ public partial class MainWindow
         string runtimePath=Path.Combine(root.FullName,"QuestRuntimeFixture"),parent=Path.Combine(root.FullName,"QuestExport");
         Directory.CreateDirectory(Path.Combine(runtimePath,"Engine"));Directory.CreateDirectory(Path.Combine(runtimePath,"Editor"));Directory.CreateDirectory(parent);
         File.WriteAllText(Path.Combine(runtimePath,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtimePath,"Engine/forge_abi.dll"),"fixture");
-        File.WriteAllText(Path.Combine(runtimePath,"Engine/runtime-files.txt"),"");
+        WriteRuntimeFixtureManifest(runtimePath);
         string exe=await ProjectService.ExportGameAsync(runtimePath,parent,project,scene);
         var game=RuntimePreviewWindow.OpenGame(Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj"),Path.Combine(root.FullName,"QuestGameSaves"));
         try
@@ -422,7 +422,7 @@ public partial class MainWindow
         string runtime=Path.Combine(root.FullName,"QuestLabRuntimeFixture"),parent=Path.Combine(root.FullName,"QuestLabExport");
         Directory.CreateDirectory(Path.Combine(runtime,"Engine"));Directory.CreateDirectory(Path.Combine(runtime,"Editor"));Directory.CreateDirectory(parent);
         File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");
-        File.WriteAllText(Path.Combine(runtime,"Engine/runtime-files.txt"),"");
+        WriteRuntimeFixtureManifest(runtime);
         string exe=await ProjectService.ExportGameAsync(runtime,parent,project,scene);
         string data=Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj"),saves=Path.Combine(root.FullName,"QuestLabSaves");
         var exported=await _projectService.OpenAsync(data);
@@ -595,6 +595,62 @@ public partial class MainWindow
             authoredBytes.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key))))
             throw new Exception("Quest standalone save/load modified exported Data");
         if(originals.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key))))throw new Exception("Quest template source modified");
+
+        // Normal edited re-export retains project/checkpoint UUIDs, but old first slot's pose
+        // can no longer touch the moved checkpoint. A hazard there makes accidental acceptance observable.
+        var oldSave=firstStore.Load();
+        var oldZone=scene.Entities.Single(e=>e.Id==firstZone);
+        var movedZone=ForgeSceneTransform2D.Write(oldZone,ForgeSceneTransform2D.Read(oldZone) with{PositionX=220});
+        var oldSpawnHazard=SceneBox2D.Write(ForgeSceneTransform2D.Write(
+            new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Changed level hazard"},
+            new ForgeTransform2D(oldSave.X,oldSave.Y,0,1,1)),new SceneBox2D(30,30,IsTrigger:true,TriggerAction:2));
+        var updatedScene=scene with{Entities=[..scene.Entities.Select(e=>e.Id==firstZone?movedZone:e),oldSpawnHazard]};
+        var sourceBeforeReexport=Directory.EnumerateFiles(Path.GetDirectoryName(project.ProjectFilePath)!,"*",SearchOption.AllDirectories)
+            .ToDictionary(path=>path,File.ReadAllBytes);
+        string updatedParent=Path.Combine(root.FullName,"QuestUpdatedExport");
+        Directory.CreateDirectory(updatedParent);
+        string updatedExe=await ProjectService.ExportGameAsync(runtime,updatedParent,project,updatedScene);
+        string updatedData=Path.Combine(Path.GetDirectoryName(updatedExe)!,"Data","Project.forgeproj");
+        var updatedProject=await _projectService.OpenAsync(updatedData);
+        if(updatedProject.ProjectId!=project.ProjectId||!firstStore.Exists()||!secondStore.Exists())
+            throw new Exception("Updated quest did not retain project/slot identity");
+        var updatedBytes=Directory.EnumerateFiles(Path.GetDirectoryName(updatedData)!,"*",SearchOption.AllDirectories)
+            .ToDictionary(path=>path,File.ReadAllBytes);
+        game=RuntimePreviewWindow.OpenGame(updatedData,saves);
+        try
+        {
+            game.Width=640;game.Height=420;game.Show();
+            await Until(()=>State(0,0)&&Displays(L("QuestLabInitial")),"Updated quest fresh state missing");
+            Pause();await MenuFits();
+            if(!Control("GameLoadCheckpoint").IsEnabled||Slots().SelectedIndex!=0)
+                throw new Exception("Stale but well-formed first slot not available for explicit load");
+            var actor=Marker(player)??throw new Exception("Updated quest paused actor missing");
+            double x=Center(actor);
+            Click("GameLoadCheckpoint");
+            if(!Slots().IsVisible||!State(0,0)||Marker(player)!=actor||Center(actor)!=x)
+            {
+                for(int i=0;i<80&&!Displays(L("GameLost"));i++)await Task.Delay(50);
+                throw new Exception("Moved checkpoint slot replaced active World; defeat="+Displays(L("GameLost")));
+            }
+            if(!Displays(L("QuestLabInitial"))||!game.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.IsVisible&&t.Text==
+                    EditorLocalization.Format("GameLoadFailed",L("GameCheckpointPositionIncompatible")))||
+                !firstBytes.SequenceEqual(File.ReadAllBytes(SavePath(1))))
+                throw new Exception("Moved checkpoint rejection did not preserve paused World and slot");
+            Slots().SelectedIndex=1;
+            if(!Control("GameLoadCheckpoint").IsEnabled)throw new Exception("Compatible old second slot unavailable");
+            Click("GameLoadCheckpoint");
+            await Until(()=>!Slots().IsVisible&&State(0,1)&&Displays(L("QuestLabDone")),"Compatible old slot did not restore after stale rejection");
+            MoveKey(true);await Until(()=>Displays(L("ScriptObjectiveReached")),"Updated quest compatible checkpoint could not win");MoveKey(false);
+            if(!firstBytes.SequenceEqual(File.ReadAllBytes(SavePath(1)))||!secondBytes.SequenceEqual(File.ReadAllBytes(SavePath(2))))
+                throw new Exception("Updated quest load altered original slots");
+        }
+        finally{game.Close();}
+        if(updatedBytes.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key)))||
+            sourceBeforeReexport.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key)))||
+            authoredBytes.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key)))||
+            originals.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key))))
+            throw new Exception("Updated quest load mutated export or authored project");
+        VerifyCheckpointPoseCompatibility(root);
     }
 }
 
@@ -747,7 +803,7 @@ public partial class MainWindow
         // Exported Data: use actual window controls, return to the original room and use the same key again.
         string runtime=Path.Combine(root.FullName,"LockedPortalRuntime"),parent=Path.Combine(root.FullName,"LockedPortalExport");
         Directory.CreateDirectory(Path.Combine(runtime,"Engine"));Directory.CreateDirectory(Path.Combine(runtime,"Editor"));Directory.CreateDirectory(parent);
-        File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/runtime-files.txt"),"");
+        File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");WriteRuntimeFixtureManifest(runtime);
         string exe=await ProjectService.ExportGameAsync(runtime,parent,project,scene);
         var game=RuntimePreviewWindow.OpenGame(Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj"),Path.Combine(root.FullName,"LockedPortalSaves"));
         try
@@ -853,7 +909,7 @@ public partial class MainWindow
         finally{StopRuntime();}
         string runtime=Path.Combine(root.FullName,"VaultEscapeRuntime"),parent=Path.Combine(root.FullName,"VaultEscapeExport"),saves=Path.Combine(root.FullName,"VaultEscapeSaves");
         Directory.CreateDirectory(Path.Combine(runtime,"Engine"));Directory.CreateDirectory(Path.Combine(runtime,"Editor"));Directory.CreateDirectory(parent);
-        File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/runtime-files.txt"),"");
+        File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");WriteRuntimeFixtureManifest(runtime);
         string exe=await ProjectService.ExportGameAsync(runtime,parent,project,camp),data=Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj");
         var exported=await _projectService.OpenAsync(data);var auto=CheckpointSaveStore.Autosave(saves,exported.ProjectId);
         var game=RuntimePreviewWindow.OpenGame(data,saves);
@@ -996,7 +1052,7 @@ public partial class MainWindow
             if(reopened.HasChanges||!ReferenceEquals(reopened._currentScene,reopened._savedScene))throw new Exception("Acceptance F5 modified authored scene");
             string runtime=Path.Combine(root.FullName,"AcceptanceRuntime"),parent=Path.Combine(root.FullName,"AcceptanceExport");
             Directory.CreateDirectory(Path.Combine(runtime,"Engine"));Directory.CreateDirectory(Path.Combine(runtime,"Editor"));Directory.CreateDirectory(parent);
-            File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/runtime-files.txt"),"");
+            File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");WriteRuntimeFixtureManifest(runtime);
             string exe=await ProjectService.ExportGameAsync(runtime,parent,project,reopened._currentScene!);
             string data=Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj");var exported=await _projectService.OpenAsync(data);
             var exportedScene=await _projectService.LoadMainSceneAsync(exported);var exportedGraph=await ProjectService.ReadSceneGraphSourceAsync(exported,exportedScene)??throw new Exception("Acceptance exported graph missing");
@@ -1111,7 +1167,7 @@ public partial class MainWindow
 
         string runtime=Path.Combine(root.FullName,"RetryRuntime"),parent=Path.Combine(root.FullName,"RetryExport"),saves=Path.Combine(root.FullName,"RetrySaves");
         Directory.CreateDirectory(Path.Combine(runtime,"Engine"));Directory.CreateDirectory(Path.Combine(runtime,"Editor"));Directory.CreateDirectory(parent);
-        File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/runtime-files.txt"),"");
+        File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");WriteRuntimeFixtureManifest(runtime);
         string exe=await ProjectService.ExportGameAsync(runtime,parent,project,camp),data=Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj");
         var exported=Directory.EnumerateFiles(Path.GetDirectoryName(data)!,"*",SearchOption.AllDirectories).ToDictionary(path=>path,File.ReadAllBytes);
         var game=RuntimePreviewWindow.OpenGame(data,saves);
@@ -1232,7 +1288,7 @@ public partial class MainWindow
 
         string runtime=Path.Combine(root.FullName,"BoundaryRuntime"),parent=Path.Combine(root.FullName,"BoundaryExport"),saves=Path.Combine(root.FullName,"BoundarySaves");
         Directory.CreateDirectory(Path.Combine(runtime,"Engine"));Directory.CreateDirectory(Path.Combine(runtime,"Editor"));Directory.CreateDirectory(parent);
-        File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/runtime-files.txt"),"");
+        File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");WriteRuntimeFixtureManifest(runtime);
         string exe=await ProjectService.ExportGameAsync(runtime,parent,project,scene),data=Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj");
         var exported=Directory.EnumerateFiles(Path.GetDirectoryName(data)!,"*",SearchOption.AllDirectories).ToDictionary(path=>path,File.ReadAllBytes);
         var auto=CheckpointSaveStore.Autosave(saves,project.ProjectId);var manual=new CheckpointSaveStore(saves,project.ProjectId);
@@ -1285,5 +1341,78 @@ public partial class MainWindow
         if(authored.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key)))||exported.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key))))
             throw new Exception("Boundary test mutated authored/exported files");
         if(failures.Count>0)throw new Exception(string.Join(" | ",failures));
+    }
+}
+
+public partial class MainWindow
+{
+    /// <summary>Real captures through both kinematic and supported native paths remain compatible with save v1.</summary>
+    private static void VerifyCheckpointPoseCompatibility(DirectoryInfo root)
+    {
+        Guid project=Guid.NewGuid();
+        ForgeSceneEntity Object(string name,ForgeTransform2D pose,SceneBox2D shape)=>
+            SceneBox2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name},pose),shape);
+        void Case(string name,ForgeTransform2D playerPose,SceneBox2D playerShape,ForgeTransform2D zonePose,SceneBox2D zoneShape,
+            double speed,bool initialNative=false,bool rotatedDynamic=false)
+        {
+            var actor=Object("Player",playerPose,playerShape);
+            var zone=Object("Checkpoint",zonePose,zoneShape);
+            var scene=new ScenePlayer(actor.Id,speed).Write(new ForgeSceneManifest
+            {SceneId=Guid.NewGuid(),Name=name,Entities=[actor,zone]});
+            CheckpointSave save;
+            using(var world=EngineRuntimeService.StartScene(root.FullName,scene.Entities,actor,speed,"WASD"))
+            {
+                if(initialNative&&!world.HasCheckpoint)throw new Exception(name+" native startup didn't capture initial overlap");
+                world.SetPaused(true);world.SetPreviewFocus(true);
+                if(!world.HasCheckpoint)
+                {
+                    if(name!="initial kinematic")world.SetMovementKey(3,true);
+                    for(int i=0;i<240&&!world.HasCheckpoint;i++)world.Step();
+                    world.SetMovementKey(3,false);
+                }
+                var captured=world.CaptureCheckpoint()??throw new Exception(name+" failed real checkpoint capture");
+                if(captured.Zone!=zone.Id)throw new Exception(name+" wrong checkpoint identity");
+                if(rotatedDynamic&&Math.Abs(world.CaptureSnapshot().Single(e=>e.Id==actor.Id).Transform.RotationDegrees-playerPose.RotationDegrees)<.1)
+                    throw new Exception(name+" native actor didn't rotate before capture");
+                save=GameCheckpointPersistence.Capture(project,scene.SceneId,captured);
+            }
+            save=CheckpointSaveCodec.Decode(CheckpointSaveCodec.Encode(save,project),project);
+            void Accept(ForgeSceneManifest catalogScene)
+            {
+                var restored=GameCheckpointPersistence.Restore(project,[catalogScene],save);
+                if(restored.Scene.SceneId!=scene.SceneId||restored.Checkpoint.Zone!=zone.Id||
+                    restored.Checkpoint.Position!=new Vector(save.X,save.Y))
+                    throw new Exception(name+" valid v1 checkpoint rejected or changed");
+            }
+            Accept(scene);
+            // A modest authoring change toward saved pose remains inside conservative envelope.
+            var nearby=ForgeSceneTransform2D.Write(zone,zonePose with
+            {PositionX=zonePose.PositionX+(save.X-zonePose.PositionX)*.1,PositionY=zonePose.PositionY+(save.Y-zonePose.PositionY)*.1});
+            Accept(scene with{Entities=[actor,nearby]});
+            var moved=ForgeSceneTransform2D.Write(zone,zonePose with{PositionX=zonePose.PositionX+1000,PositionY=zonePose.PositionY+1000});
+            try
+            {
+                _=GameCheckpointPersistence.Restore(project,[scene with{Entities=[actor,moved]}],save);
+                throw new Exception(name+" impossible moved checkpoint accepted");
+            }
+            catch(InvalidDataException error) when(error.Message==EditorLocalization.Get("GameCheckpointPositionIncompatible")){}
+            Console.WriteLine("Checkpoint pose compatibility: "+name+" PASS");
+        }
+        var normal=new SceneBox2D(12,12);
+        var checkpoint=new SceneBox2D(28,32,IsTrigger:true,TriggerAction:6);
+        Case("initial kinematic",new(75,0,0,1,1),normal,new(80,0,0,1,1),checkpoint,120);
+        Case("swept fast pass",new(0,0,0,1,1),normal,new(80,0,0,1,1),checkpoint,3600);
+        string halfMask=new(Enumerable.Range(0,1024).Select(i=>i%32<16?'1':'0').ToArray());
+        Case("rotated scaled masked offset",new(0,0,33,1.3,.8),new SceneBox2D(20,18,Mask:halfMask,OffsetX:5,OffsetY:-3),
+            new(80,0,-28,1.1,1.2),new SceneBox2D(38,60,OffsetX:-4,OffsetY:3,IsTrigger:true,TriggerAction:6),120);
+        try
+        {
+            Case("native initial overlap",new(80,0,0,1,1),new SceneBox2D(12,12,Dynamic:true,Gravity:0),
+                new(80,0,0,1,1),checkpoint,120,initialNative:true);
+            Case("native rotating actor",new(0,0,0,1.2,.9),new SceneBox2D(14,18,OffsetX:4,OffsetY:-2,Dynamic:true,Gravity:0,InitialAngularVelocity:45),
+                new(100,0,25,1,1),new SceneBox2D(40,70,IsTrigger:true,TriggerAction:6),120,rotatedDynamic:true);
+        }
+        catch(NotSupportedException error) when(error.Message==EditorLocalization.Get("PhysicsBuildRequired"))
+        {Console.WriteLine("Checkpoint pose compatibility: native cases require actual Box2D ON build");}
     }
 }

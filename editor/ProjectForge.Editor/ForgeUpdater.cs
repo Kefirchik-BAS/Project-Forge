@@ -3,7 +3,6 @@ using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Globalization;
-using System.Text;
 
 namespace ProjectForge.Editor;
 
@@ -18,9 +17,8 @@ internal static class ForgeUpdater
     private const string Asset = "Project-Forge-win-x64.zip";
     private static readonly string[] RequiredFiles =
     [
-        "Project Forge.exe", "Editor/ProjectForge.Editor.exe", "Editor/ProjectForge.Editor.dll",
-        "Editor/ProjectForge.Editor.runtimeconfig.json", "Editor/ProjectForge.Editor.deps.json",
-        "Editor/coreclr.dll", "Editor/hostfxr.dll", "Editor/hostpolicy.dll", "Editor/forge_audio.dll", "Engine/forge_abi.dll", "Engine/runtime-files.txt", "forge-build.txt"
+        "Project Forge.exe", .. StandaloneRuntimeManifest.RequiredCoreFiles.Select(file => "Editor/" + file),
+        "Editor/forge_audio.dll", "Engine/forge_abi.dll", "Engine/runtime-files.txt", "forge-build.txt"
     ];
     private static readonly DirectoryInfo Package = new DirectoryInfo(AppContext.BaseDirectory).Parent!;
     internal static bool Available => OperatingSystem.IsWindows() && File.Exists(Path.Combine(Package.FullName, "forge-build.txt"))
@@ -39,9 +37,6 @@ internal static class ForgeUpdater
     /// <summary>Use the same canonical lowercase directory identifier as the native launcher.</summary>
     private static bool IsVersionId(string id) =>
         id.Length == 32 && id.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f');
-
-    private const int RuntimeManifestLimit = 2 * 1024 * 1024;
-    private const int RuntimeEntryLimit = 4096;
 
     /// <summary>Check a regular, nonempty package file without following nested redirects.</summary>
     private static string ResolvePackageFile(string root, string relative)
@@ -75,23 +70,11 @@ internal static class ForgeUpdater
             foreach (string required in RequiredFiles) ResolvePackageFile(packagePath, required);
             string manifest = ResolvePackageFile(packagePath, "Engine/runtime-files.txt");
             using var stream = File.OpenRead(manifest);
-            if (stream.Length is <= 0 or > RuntimeManifestLimit) return false;
-            var bytes = new byte[checked((int)stream.Length)];
-            stream.ReadExactly(bytes);
-            if (stream.ReadByte() != -1) return false;
-            string contents = new UTF8Encoding(false, true).GetString(bytes);
-            if (contents.StartsWith('\uFEFF')) contents = contents[1..];
-            using var reader = new StringReader(contents);
-            var entries = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            while (reader.ReadLine() is { } line)
-            {
-                string entry = line.Replace('\\', '/');
-                if (entries.Count >= RuntimeEntryLimit || !entries.Add(entry)) return false;
-                ResolvePackageFile(packagePath, "Editor/" + entry);
-            }
-            // A corrupted or incomplete list cannot omit the baseline managed files.
+            var entries = StandaloneRuntimeManifest.Read(stream);
+            foreach (string entry in entries) ResolvePackageFile(packagePath, "Editor/" + entry);
+            // Official update packages additionally require the native audio backend.
             return RequiredFiles.Where(path => path.StartsWith("Editor/", StringComparison.Ordinal))
-                .All(path => entries.Contains(path["Editor/".Length..]));
+                .All(path => entries.Contains(path["Editor/".Length..], StringComparer.OrdinalIgnoreCase));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
         {

@@ -34,11 +34,36 @@ internal static class GameCheckpointPersistence
             return entity is not null && SceneBox2D.Read(entity) is { IsTrigger: true } zone &&
                 zone.TriggerAction == action && playerShape.CanCollide(zone);
         }
-        if (!Compatible(save.ZoneId, 6) || save.Collected.Any(id => !Compatible(id, 1)) ||
+        var checkpoint = scene.Entities.FirstOrDefault(e => e.Enabled && e.Id == save.ZoneId);
+        if (checkpoint is null || SceneBox2D.Read(checkpoint) is not { IsTrigger: true, TriggerAction: 6 } checkpointShape ||
+            !playerShape.CanCollide(checkpointShape) || save.Collected.Any(id => !Compatible(id, 1)) ||
             save.UsedHealing.Any(id => !Compatible(id, 5)))
             throw new InvalidDataException("Saved checkpoint or pickup identities changed.");
+        // Save v1 has no live player rotation. Refuse only contact that is impossible
+        // in any orientation, without rejecting legitimate swept boundary captures.
+        if (ImpossibleCheckpointContact(save, player, playerShape, checkpoint, checkpointShape))
+            throw new InvalidDataException(EditorLocalization.Get("GameCheckpointPositionIncompatible"));
         var session = GraphSessionState.FromValues(save.Session.Select(value => new KeyValuePair<string, int>(value.Key, value.Value)));
         return (scene, new(save.PlayerId, save.ZoneId, new Vector(save.X, save.Y),
             save.Collected.ToArray(), save.UsedHealing.ToArray(), session));
+    }
+
+    /// <summary>Conservative full-collider envelopes reject a stale pose only if contact is impossible.</summary>
+    private static bool ImpossibleCheckpointContact(CheckpointSave save, ForgeSceneEntity player, SceneBox2D playerShape,
+        ForgeSceneEntity checkpoint, SceneBox2D checkpointShape)
+    {
+        static double Radius(SceneBox2D shape, ForgeTransform2D pose)
+        {
+            double x=(Math.Abs(shape.OffsetX)+shape.Width/2)*Math.Abs(pose.ScaleX);
+            double y=(Math.Abs(shape.OffsetY)+shape.Height/2)*Math.Abs(pose.ScaleY);
+            return Math.Sqrt(x*x+y*y);
+        }
+        var playerPose=ForgeSceneTransform2D.Read(player);
+        var zonePose=ForgeSceneTransform2D.Read(checkpoint);
+        double reach=Radius(playerShape,playerPose)+Radius(checkpointShape,zonePose);
+        double dx=save.X-zonePose.PositionX,dy=save.Y-zonePose.PositionY;
+        double distance=Math.Sqrt(dx*dx+dy*dy);
+        // Unknown/overflowed envelope is not proof; ordinary scene validation still applies.
+        return double.IsFinite(distance)&&double.IsFinite(reach)&&distance>reach+.01;
     }
 }

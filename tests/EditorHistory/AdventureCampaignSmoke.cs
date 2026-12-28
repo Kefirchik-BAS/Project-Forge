@@ -368,7 +368,7 @@ public partial class MainWindow
         Directory.CreateDirectory(Path.Combine(runtime, "Editor"));
         File.WriteAllText(Path.Combine(runtime, "Project Forge.exe"), "fixture");
         File.WriteAllText(Path.Combine(runtime, "Engine/forge_abi.dll"), "fixture");
-        File.WriteAllText(Path.Combine(runtime, "Engine/runtime-files.txt"), "");
+        WriteRuntimeFixtureManifest(runtime);
         var firstScene = await _projectService.LoadMainSceneAsync(project);
         string parent = Path.Combine(root.FullName, "CampaignExport");
         Directory.CreateDirectory(parent);
