@@ -84,6 +84,13 @@ public partial class MainWindow
             "фокус сцена focus scene", () => OnFocusSceneClick(this, new RoutedEventArgs()));
         yield return Tool("WorkspaceShortcuts", "горячие клавиши shortcuts keyboard", OnWorkspaceShortcutsClick);
         yield return Tool("WorkspaceProfiles", "профили workspace profiles", OnWorkspaceProfilesClick);
+        if (_layoutOpen && ProjectHierarchyPanel.IsVisible)
+        {
+            yield return new PaletteEntry(EditorLocalization.Get("LeftRailAll"), "левая панель все разделы left rail all sections", () => SetLeftRailMode(LeftRailMode.All));
+            yield return new PaletteEntry(EditorLocalization.Get("LeftRailHierarchy"), "левая панель полная иерархия left rail full hierarchy", () => SetLeftRailMode(LeftRailMode.Hierarchy));
+            yield return new PaletteEntry(EditorLocalization.Get("LeftRailProject"), "левая панель проект сцены left rail project scenes", () => SetLeftRailMode(LeftRailMode.Project));
+            yield return new PaletteEntry(EditorLocalization.Get("LeftRailAssets"), "левая панель ресурсы префабы left rail assets prefabs", () => SetLeftRailMode(LeftRailMode.Assets));
+        }
         if (_layoutOpen)
         {
             yield return new PaletteEntry(EditorLocalization.Get("WorkspacePresetScene"), "раскладка сцена layout scene", () => ApplyWorkspacePreset(WorkspacePreset.Scene));

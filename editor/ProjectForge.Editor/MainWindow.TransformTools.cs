@@ -56,12 +56,15 @@ public partial class MainWindow
         AddHandle(scale, false);
     }
 
+    private enum TransformHandleKind { Rotation, Scale }
+
     /// <summary>Creates a fixed-size high-contrast manipulation target.</summary>
     private void AddHandle(Point point, bool rotation)
     {
         var handle = new Border
         {
             Width = 16, Height = 16, IsHitTestVisible = false,
+            Tag = rotation ? TransformHandleKind.Rotation : TransformHandleKind.Scale,
             CornerRadius = new CornerRadius(rotation ? 8 : 2),
             Background = new SolidColorBrush(Color.Parse(rotation ? "#FFAB74" : "#70DBEA")),
             BorderBrush = Brushes.Black, BorderThickness = new Thickness(2)
@@ -163,7 +166,7 @@ public partial class MainWindow
                 ? ForgeSceneTransform2D.Write(entity, transform) : entity).ToArray()
         };
         UpdateTransformInspector(transform);
-        RenderScene();
+        if (_tool != DragTool.Move || !TryMovePlainSceneMarkers(singleDrag: true)) RenderScene();
     }
 
     /// <summary>Commits one undo entry or restores the original scene on cancellation.</summary>

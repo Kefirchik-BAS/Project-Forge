@@ -11,6 +11,118 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Build a complete no-code collection objective, try the closed finish and resume a real exported checkpoint.</summary>
+    private async Task VerifyCollectionObjectiveRecipeAsync(DirectoryInfo root)
+    {
+        const string key="Inventory.Relics",caption="Реликвии: ",initial="Соберите реликвии",progress="Осталась реликвия",ready="Вернитесь на финиш",blocked="Финиш пока закрыт.";
+        string L(string resource)=>EditorLocalization.Get(resource);
+        var project=await _projectService.CreateAsync(root.FullName,"Сбор и финиш");
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        const string sprite="Assets/Sprites/crystal.png";Directory.CreateDirectory(Path.Combine(directory,"Assets/Sprites"));
+        File.Copy(Path.GetFullPath("samples/2D-Demo/Assets/Sprites/crystal.png"),Path.Combine(directory,sprite));
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        ForgeSceneEntity Object(string name,double x)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name},new ForgeTransform2D(x,0,0,1,1));
+        ForgeSceneEntity Zone(ForgeSceneEntity e,int action=0)=>SceneBox2D.Write(e,new SceneBox2D(14,32,IsTrigger:true,TriggerAction:action));
+        var player=SceneBox2D.Write(Object("Игрок",0),new SceneBox2D(4,4));
+        var first=Zone(ForgeSceneSprite2D.Write(Object("Реликвия",60),sprite));var second=Zone(ForgeSceneSprite2D.Write(Object("Реликвия",145),sprite));
+        var finish=Zone(Object("Финиш",-45));var checkpoint=Zone(Object("Сохранение",95),6);
+        var status=new HudText{Id=Guid.NewGuid(),Text="Цель",Anchor=HudAnchor.TopLeft,OffsetX=8,OffsetY=8,Width=340,Height=28,FontSize=17,Color="#FFFFFF"};
+        var count=new HudText{Id=Guid.NewGuid(),Text=caption,Anchor=HudAnchor.TopLeft,OffsetX=8,OffsetY=40,Width=240,Height=28,FontSize=17,Color="#FFFFFF",Binding=new HudBinding{Source=HudValueSource.SessionInt,SessionKey=key}};
+        scene=SceneCheckpointAutosave.Write(SceneHud.Write(new ScenePlayer(player.Id,60).Write(scene with{Entities=[player,first,second,finish,checkpoint]}),new HudDocument{Version=1,Texts=[status,count]}),true);
+        await _projectService.SaveSceneAsync(project,scene);
+        var catalog=await _projectService.LoadSceneCatalogAsync(project,scene);
+        var draft=SceneGraphDraft.Create("Сбор",ProjectService.GraphTriggers(scene),ProjectService.GraphSceneTargets(scene,catalog),
+            ProjectService.GraphEntities(scene),ProjectService.GraphButtons(scene),ProjectService.GraphHudElements(scene),hudTexts:ProjectService.GraphHudTexts(scene));
+        var original=await ProjectService.SaveSceneGraphAsync(project,scene,draft.Document,null);
+        var settings=new CollectionObjectiveSettings(new([first.Id,second.Id],new(key,1,caption)),finish.Id,2,blocked,new(key,2,status.Id,initial,progress,ready));
+        SceneGraphDraft Draft(GraphDocument doc)=>new(doc,ProjectService.GraphTriggers(scene),ProjectService.GraphSceneTargets(scene,catalog),
+            ProjectService.GraphEntities(scene),ProjectService.GraphButtons(scene),ProjectService.GraphHudElements(scene),hudTexts:ProjectService.GraphHudTexts(scene));
+        var fixture=Draft(original.Document);
+        foreach(var invalid in new[]{settings with{Exit=first.Id},settings with{Exit=checkpoint.Id},settings with{Threshold=3},settings with{Mission=settings.Mission! with{TextId=count.Id}},settings with{Mission=settings.Mission! with{CounterKey="Wrong.Key"}}})
+        {
+            try{fixture.InsertCollectionObjective(scene,invalid);throw new Exception("Invalid complete objective accepted");}catch(InvalidOperationException){}
+            if(!ReferenceEquals(fixture.Document,original.Document)||fixture.CanUndo)throw new Exception("Invalid complete objective changed graph");
+        }
+        byte[] sceneBytes=File.ReadAllBytes(scene.SceneFilePath);
+        async Task Until(Func<bool> ok,string error){for(int i=0;i<220&&!ok();i++)await Task.Delay(40);if(!ok())throw new Exception(error);}
+        static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static T Find<T>(Window window,string name)where T:Control=>window.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+        Button Action(Window window,string resource)=>window.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L(resource));
+        await ShowProjectAsync(project);var opening=ShowSceneGraphAsync();GraphEditorWindow? graph=null;
+        try
+        {
+            await Until(()=>(graph=OwnedWindows.OfType<GraphEditorWindow>().SingleOrDefault(w=>w.IsVisible)) is not null,"Collection objective graph missing");
+            var editor=graph??throw new Exception("Collection objective graph null");Click(Action(editor,"GraphMoreTools"));
+            async Task<Window> Open()
+            {
+                Click(Action(editor,"GraphRecipes"));await Until(()=>editor.OwnedWindows.Any(w=>w.IsVisible&&w.Title==L("GraphRecipes")),"Collection objective picker missing");
+                var modal=editor.OwnedWindows.Single(w=>w.IsVisible&&w.Title==L("GraphRecipes"));Find<ComboBox>(modal,"GraphRecipeChoice").SelectedIndex=8;return modal;
+            }
+            void Configure(Window modal)
+            {
+                Click(Find<Button>(modal,"CollectionObjectiveGroupSelectAll"));Find<TextBox>(modal,"CollectionObjectiveGroupKey").Text=key;Find<TextBox>(modal,"CollectionObjectiveGroupPrefix").Text=caption;
+                var exit=Find<ComboBox>(modal,"CollectionObjectiveExit");exit.SelectedItem=exit.Items.Cast<object>().Single(o=>o.ToString()!.Contains(finish.Id.ToString("D")));
+                var hud=Find<ComboBox>(modal,"CollectionObjectiveHud");hud.SelectedItem=hud.Items.Cast<object>().Single(o=>o.ToString()!.Contains(status.Id.ToString("D")));
+                Find<TextBox>(modal,"CollectionObjectiveThreshold").Text="2";Find<TextBox>(modal,"CollectionObjectiveBlocked").Text=blocked;
+                Find<TextBox>(modal,"CollectionObjectiveInitial").Text=initial;Find<TextBox>(modal,"CollectionObjectiveProgress").Text=progress;Find<TextBox>(modal,"CollectionObjectiveReady").Text=ready;
+            }
+            var modal=await Open();
+            try
+            {
+                Configure(modal);var insert=Find<Button>(modal,"GraphRecipeInsert");await Until(()=>insert.IsEnabled,"Complete objective valid picker disabled");
+                Find<TextBox>(modal,"CollectionObjectiveThreshold").Text="3";await Until(()=>!insert.IsEnabled,"Objective accepted unreachable total");
+                Find<TextBox>(modal,"CollectionObjectiveThreshold").Text="2";await Until(()=>insert.IsEnabled&&Find<TextBlock>(modal,"CollectionObjectivePreview").Text!.Contains(finish.Id.ToString("D"))&&Find<TextBlock>(modal,"CollectionObjectivePreview").Text!.Contains(status.Id.ToString("D")),"Objective preview missing exact references");
+                Click(Find<Button>(modal,"GraphRecipeCancel"));await Until(()=>!modal.IsVisible,"Objective cancel not closed");
+            }finally{if(modal.IsVisible)modal.Close();}
+            if(Action(editor,"GraphUndo").IsEnabled)throw new Exception("Objective cancellation altered history");
+            modal=await Open();
+            try{Configure(modal);var insert=Find<Button>(modal,"GraphRecipeInsert");await Until(()=>insert.IsEnabled,"Objective valid setup disabled");Click(insert);await Until(()=>!modal.IsVisible,"Objective apply not closed");}
+            finally{if(modal.IsVisible)modal.Close();}
+            await Until(()=>Action(editor,"GraphUndo").IsEnabled,"Objective Undo unavailable");
+            Click(Action(editor,"GraphUndo"));await Until(()=>!Action(editor,"GraphUndo").IsEnabled&&Action(editor,"GraphRedo").IsEnabled,"Objective not one Undo");
+            Click(Action(editor,"GraphRedo"));await Until(()=>Action(editor,"GraphUndo").IsEnabled,"Objective Redo unavailable");
+            Click(Action(editor,"SaveNow"));await Until(()=>!editor.IsVisible,"Objective save not closed");await opening;
+        }finally{if(graph?.IsVisible==true)graph.Close(false);await opening;}
+        var saved=await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Objective saved graph missing");
+        if(!sceneBytes.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath))||Draft(saved.Document).CollectibleEdits(scene).Length!=2)
+            throw new Exception("Objective changed scene or lost recognized pickups");
+        try
+        {
+            OnRunClick(this,new RoutedEventArgs());OnPauseRuntimeClick(this,new RoutedEventArgs());var world=_runtimeService??throw new Exception("Objective F5 missing");await Task.Delay(80);world.SetPreviewFocus(true);
+            void Walk(int direction,Func<bool> done){world.SetMovementKey(direction,true);for(int i=0;i<320&&!done()&&!world.GameEnded;i++)OnStepRuntimeClick(this,new RoutedEventArgs());world.SetMovementKey(direction,false);if(!done())throw new Exception("Objective F5 route not reached");}
+            Walk(1,()=>world.LogicStatus?.StartsWith(blocked)==true);
+            if(world.GameEnded||world.SessionState.Read(key)!=0)throw new Exception("Objective premature victory");
+            Walk(3,()=>world.SessionState.Read(key)==2);Walk(1,()=>world.GameWon);
+        }finally{StopRuntime();}
+        string runtime=Path.Combine(root.FullName,"ObjectiveRuntime"),parent=Path.Combine(root.FullName,"ObjectiveExport"),saves=Path.Combine(root.FullName,"ObjectiveSaves");
+        Directory.CreateDirectory(Path.Combine(runtime,"Engine"));Directory.CreateDirectory(Path.Combine(runtime,"Editor"));Directory.CreateDirectory(parent);
+        File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");WriteRuntimeFixtureManifest(runtime);
+        string data=Path.Combine(Path.GetDirectoryName(await ProjectService.ExportGameAsync(runtime,parent,project,scene))!,"Data","Project.forgeproj");
+        var exported=await _projectService.OpenAsync(data);var auto=CheckpointSaveStore.Autosave(saves,exported.ProjectId);
+        var game=RuntimePreviewWindow.OpenGame(data,saves);
+        bool Displays(string t)=>game.GetVisualDescendants().OfType<TextBlock>().Any(label=>label.IsEffectivelyVisible&&label.Text==t);
+        void Move(PhysicalKey k,bool down)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=down?KeyDownEvent:KeyUpEvent,PhysicalKey=k});
+        void Show(){game.Width=640;game.Height=420;game.Show();}
+        try
+        {
+            Show();await Until(()=>Displays(initial)&&Displays(caption+"0"),"Objective initial HUD missing");
+            Move(PhysicalKey.A,true);await Until(()=>game.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.IsEffectivelyVisible&&t.Text?.StartsWith(blocked)==true),"Objective standalone blocked hint missing");Move(PhysicalKey.A,false);
+            Move(PhysicalKey.D,true);await Until(()=>Displays(progress)&&Displays(caption+"1")&&auto.Exists()&&auto.Load().ZoneId==checkpoint.Id&&auto.Load().Session.Any(v=>v.Key==key&&v.Value==1),"Objective partial checkpoint missing");Move(PhysicalKey.D,false);
+            CaptureTestWindow(game,"collection-objective-partial");
+        }finally{game.Close();}
+        game=RuntimePreviewWindow.OpenGame(data,saves);
+        try
+        {
+            Show();await Until(()=>Displays(initial),"Objective fresh reopen failed");game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.Escape});game.UpdateLayout();
+            var slots=game.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="GameSaveSlotChoice");slots.SelectedIndex=CheckpointSaveStore.SlotCount;
+            var load=Action(game,"GameLoadCheckpoint");await Until(()=>load.IsEffectivelyVisible&&load.IsEnabled,"Objective saved checkpoint unavailable");Click(load);
+            await Until(()=>Displays(progress)&&Displays(caption+"1"),"Objective restored HUD/count mismatch");
+            Move(PhysicalKey.D,true);await Until(()=>Displays(ready)&&Displays(caption+"2"),"Objective ready HUD missing");Move(PhysicalKey.D,false);
+            CaptureTestWindow(game,"collection-objective-ready");
+            Move(PhysicalKey.A,true);await Until(()=>Displays(L("ScriptObjectiveReached")),"Objective standalone victory missing");Move(PhysicalKey.A,false);
+        }finally{game.Close();}
+    }
+
     /// <summary>Author several persistent pickups in one operation and resume both old and newly collected items after re-export.</summary>
     private async Task VerifyCollectibleGroupRecipeAsync(DirectoryInfo root)
     {
@@ -164,11 +276,70 @@ public partial class MainWindow
             Move(true);await Until(()=>Count(3)&&auto.Exists()&&auto.Load().ZoneId==newSave.Id&&auto.Load().Session.Any(v=>v.Key==CollectibleScriptSettings.FlagKey(a.Id)&&v.Value==1),"Group new partial autosave missing");Move(false);
             CaptureTestWindow(game,"collectible-group-partial-small");
         }finally{game.Close();}
+        // Rebalance the existing group after a real partial checkpoint, not a synthetic session.
+        var editFixture=Draft(saved.Document);var shapes=editFixture.CollectibleEdits(scene);
+        if(!shapes.Select(v=>v.Trigger).ToHashSet().SetEquals(settings.Entities))throw new Exception("Pickup edit exact generated set mismatch");
+        var beforeEdit=editFixture.Document;
+        try{editFixture.ApplyCollectibleEdit(scene,beforeEdit,new([a.Id,a.Id],3,"Новая награда: "));throw new Exception("Pickup edit duplicated identity accepted");}catch(InvalidOperationException){}
+        if(!ReferenceEquals(beforeEdit,editFixture.Document)||editFixture.CanUndo)throw new Exception("Invalid pickup edit mutated graph");
+        var amountShape=shapes.Single(v=>v.Trigger==b.Id);
+        var customized=Draft(beforeEdit with{Nodes=beforeEdit.Nodes.Select(n=>n.Id==amountShape.Award?n with{Properties=new(n.Properties){["operation"]=System.Text.Json.JsonSerializer.SerializeToElement("set")}}:n).ToArray()});
+        if(customized.CollectibleEdits(scene).Any(v=>v.Trigger==b.Id))throw new Exception("Customized pickup incorrectly recognized");
+        var editOpening=ShowSceneGraphAsync();GraphEditorWindow? editGraph=null;
+        try
+        {
+            await Until(()=>(editGraph=OwnedWindows.OfType<GraphEditorWindow>().SingleOrDefault(w=>w.IsVisible)) is not null,"Pickup edit graph missing");
+            var editor=editGraph??throw new Exception("Pickup edit graph null");Click(Action(editor,"GraphMoreTools"));
+            async Task<Window> OpenEdit()
+            {
+                var button=Find<Button>(editor,"GraphCollectibleEditButton");await Until(()=>button.IsEffectivelyVisible,"Pickup edit action missing");
+                Click(button);await Until(()=>editor.OwnedWindows.Any(w=>w.IsVisible&&w.Title==L("ScriptCollectibleEditTitle")),"Pickup edit modal missing");
+                return editor.OwnedWindows.Single(w=>w.IsVisible&&w.Title==L("ScriptCollectibleEditTitle"));
+            }
+            var modal=await OpenEdit();
+            try
+            {
+                Click(Find<Button>(modal,"CollectibleEditAll"));
+                var amount=Find<TextBox>(modal,"CollectibleEditAmount");var apply=Find<Button>(modal,"CollectibleEditApply");
+                if(apply.IsEnabled)throw new Exception("Unchanged pickup edit enabled");
+                amount.Text="0";await Until(()=>!apply.IsEnabled,"Pickup edit zero enabled");amount.Text="3";
+                Find<TextBox>(modal,"CollectibleEditPrefix").Text="Новая награда: ";
+                await Until(()=>apply.IsEnabled&&Find<TextBlock>(modal,"CollectibleEditPreview").Text!.Contains("9")&&settings.Entities.All(id=>Find<TextBlock>(modal,"CollectibleEditPreview").Text!.Contains(id.ToString("D"))),"Pickup edit preview missing totals and identities");
+                modal.UpdateLayout();await Task.Delay(100);CaptureTestWindow(modal,"collectible-group-edit");
+                Click(Find<Button>(modal,"CollectibleEditCancel"));await Until(()=>!modal.IsVisible,"Pickup edit cancel missing");
+            }finally{if(modal.IsVisible)modal.Close();}
+            if(Action(editor,"GraphUndo").IsEnabled)throw new Exception("Pickup edit cancel added history");
+            modal=await OpenEdit();
+            try
+            {
+                Click(Find<Button>(modal,"CollectibleEditAll"));Find<TextBox>(modal,"CollectibleEditAmount").Text="3";Find<TextBox>(modal,"CollectibleEditPrefix").Text="Новая награда: ";
+                var apply=Find<Button>(modal,"CollectibleEditApply");await Until(()=>apply.IsEnabled,"Pickup edit valid changes disabled");Click(apply);await Until(()=>!modal.IsVisible,"Pickup edit apply not closed");
+            }finally{if(modal.IsVisible)modal.Close();}
+            await Until(()=>Action(editor,"GraphUndo").IsEnabled,"Pickup edit history missing");
+            Click(Action(editor,"GraphUndo"));await Until(()=>!Action(editor,"GraphUndo").IsEnabled&&Action(editor,"GraphRedo").IsEnabled,"Pickup edit not one Undo");
+            Click(Action(editor,"GraphRedo"));await Until(()=>Action(editor,"GraphUndo").IsEnabled&&!Action(editor,"GraphRedo").IsEnabled,"Pickup edit redo missing");
+            Click(Action(editor,"SaveNow"));await Until(()=>!editor.IsVisible,"Pickup edit Save missing");await editOpening;
+        }finally{if(editGraph?.IsVisible==true)editGraph.Close(false);await editOpening;}
+        var balanced=await SavedSource();
+        var balanceShapes=Draft(balanced.Document).CollectibleEdits(scene);
+        if(balanceShapes.Length!=3||balanceShapes.Any(v=>v.Initial.Amount!=3||v.Initial.Prefix!="Новая награда: ")||
+            !balanceShapes.Select(v=>v.Entry).ToHashSet().SetEquals(shapes.Select(v=>v.Entry))||
+            !balanced.Document.Connections.SequenceEqual(saved.Document.Connections)||!sceneBytes.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)))
+            throw new Exception("Pickup balancing altered graph identities/links/scene");
+        // New gameplay awards 1+3+3+3; a previous checkpoint retains the exact earlier 1+2.
+        try
+        {
+            OnRunClick(this,new RoutedEventArgs());OnPauseRuntimeClick(this,new RoutedEventArgs());var world=_runtimeService??throw new Exception("Pickup edit F5 missing");await Task.Delay(80);world.SetPreviewFocus(true);
+            world.SetMovementKey(3,true);for(int i=0;i<320&&!world.GameEnded;i++)OnStepRuntimeClick(this,new RoutedEventArgs());world.SetMovementKey(3,false);
+            if(!world.GameWon||world.SessionState.Read(key)!=10)throw new Exception("Pickup edit F5 new yield mismatch");
+        }finally{StopRuntime();}
+        string balancedParent=Path.Combine(root.FullName,"GroupPickupBalanced");Directory.CreateDirectory(balancedParent);
+        data=Data(await ProjectService.ExportGameAsync(runtime,balancedParent,project,scene));
         game=RuntimePreviewWindow.OpenGame(data,saves);
         try
         {
             await Load(newSave.Id,3);await Until(()=>!Visible(prior.Id)&&!Visible(a.Id)&&Visible(b.Id)&&Visible(c.Id),"Group partial save restored wrong pickups");
-            Move(true);await Until(()=>Count(7)&&Displays(L("ScriptObjectiveReached")),"Group remaining pickups/finish missing");Move(false);
+            Move(true);await Until(()=>Count(9)&&Displays(L("ScriptObjectiveReached")),"Balanced remaining pickups/finish missing");Move(false);
             if(settings.Entities.Any(Visible))throw new Exception("Group collected items visible again");
         }finally{game.Close();}
     }

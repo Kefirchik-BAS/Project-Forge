@@ -22,6 +22,7 @@ public partial class MainWindow
         get => _activeScene;
         set
         {
+            if (_prefabPlacement is not null && !ReferenceEquals(_activeScene, value)) CancelPrefabPlacement();
             _activeScene = value;
             UpdateWindowTitle();
         }

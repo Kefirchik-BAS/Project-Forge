@@ -54,6 +54,8 @@
     <Compile Include="../../tests/EditorHistory/GroupRenameSmoke.cs" Link="GroupRenameSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/SceneObjectFinderSmoke.cs" Link="SceneObjectFinderSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/HierarchyGroupingSmoke.cs" Link="HierarchyGroupingSmoke.cs" />
+    <Compile Include="../../tests/EditorHistory/PrefabPlacementSmoke.cs" Link="PrefabPlacementSmoke.cs" />
+    <Compile Include="../../tests/EditorHistory/LeftRailModesSmoke.cs" Link="LeftRailModesSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/GraphNodeValuesSmoke.cs" Link="GraphNodeValuesSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/InspectorHeaderSmoke.cs" Link="InspectorHeaderSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/ObjectResourceSourcesSmoke.cs" Link="ObjectResourceSourcesSmoke.cs" />

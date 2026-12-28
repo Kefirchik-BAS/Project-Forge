@@ -294,6 +294,54 @@ public partial class MainWindow
             if (source.CaretIndex != 6 || source.Text != draft)
                 throw new Exception("UTF-16 column navigation failed");
             CaptureTestWindow(window, "csharp-source-goto");
+            // Explicit reviewed literal replacement is one undoable edit of the current draft, never a save.
+            if (CSharpSourceReplace.Prepare(new string('x', 2048), "x", new string('y', 256), true) is not null ||
+                CSharpSourceReplace.Prepare("value", "", "x", true) is not null ||
+                CSharpSourceReplace.Prepare("aaaa", "aa", "", true) is not { Count: 2, Preview: "" })
+                throw new Exception("Literal replacement did not enforce limits or non-overlap");
+            string replaceDraft = "// Needle needle NEEDLE\r\nclass Search {}\n// needle unsaved";
+            source.Text = replaceDraft; await Task.Delay(60);
+            query.Text = "needle"; matchCase.IsChecked = false;
+            async Task<CSharpSourceReplaceWindow> OpenReplace()
+            {
+                Click("CodeReplaceOpen");
+                for (int attempt = 0; attempt < 100; ++attempt)
+                {
+                    if (window.OwnedWindows.OfType<CSharpSourceReplaceWindow>().FirstOrDefault(w => w.IsVisible) is { } opened)
+                        return opened;
+                    await Task.Delay(20);
+                }
+                throw new Exception("Replacement review did not open");
+            }
+            T In<T>(CSharpSourceReplaceWindow dialog, string name) where T : Control =>
+                dialog.GetVisualDescendants().OfType<T>().Single(x => x.Name == name);
+            void Press(CSharpSourceReplaceWindow dialog, string name) => In<Button>(dialog, name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var review = await OpenReplace();
+            var value = In<TextBox>(review, "CodeReplaceValue");
+            value.Text = "target"; await Task.Delay(50);
+            Press(review, "CodeReplaceReview");
+            string expectedReplacement = replaceDraft.Replace("needle", "target", StringComparison.OrdinalIgnoreCase);
+            if (In<TextBox>(review, "CodeReplacePreview").Text != expectedReplacement || !In<Button>(review, "CodeReplaceApply").IsEnabled)
+                throw new Exception("Replacement preview does not match the actual draft");
+            value.Text = "changed";
+            Press(review, "CodeReplaceApply"); // a deferred text notification cannot approve a different result.
+            if (!review.IsVisible || source.Text != replaceDraft)
+                throw new Exception("Stale replacement preview was applied");
+            Press(review, "CodeReplaceCancel"); await Task.Delay(100);
+            if (source.Text != replaceDraft || File.ReadAllText(path) != original)
+                throw new Exception("Cancel changed source");
+            review = await OpenReplace();
+            In<TextBox>(review, "CodeReplaceValue").Text = "target"; await Task.Delay(50);
+            Press(review, "CodeReplaceReview"); await Task.Delay(50);
+            CaptureTestWindow(review, "csharp-source-replace-review");
+            Press(review, "CodeReplaceApply"); await Task.Delay(100);
+            if (source.Text != expectedReplacement || File.ReadAllText(path) != original)
+                throw new Exception("Replacement did not modify only the visible draft");
+            source.Undo(); await Task.Delay(40);
+            if (source.Text != replaceDraft) throw new Exception("Replacement was not one undo action");
+            source.Redo(); await Task.Delay(40);
+            if (source.Text != expectedReplacement || File.ReadAllText(path) != original)
+                throw new Exception("Replacement redo changed persisted source or lost draft");
             window.GetVisualDescendants().OfType<Button>().Single(x => Equals(x.Content, EditorLocalization.Get("CodeDiscard")))
                 .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         }
@@ -308,10 +356,90 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>Search saved and unsaved sources with real controls, exact position navigation and stale refusal.</summary>
+    private async Task VerifyCSharpProjectSearchAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "CSharp project search");
+        string dir = Path.Combine(Path.GetDirectoryName(project.ProjectFilePath)!, "Scripts");
+        string a = Path.Combine(dir, "A.cs"), b = Path.Combine(dir, "B.cs"), c = Path.Combine(dir, "C.cs");
+        string savedA = "// A saved\r\n", savedB = "// B saved\n", savedC = "// exact Needle\r\n";
+        File.WriteAllText(a, savedA); File.WriteAllText(b, savedB); File.WriteAllText(c, savedC);
+        var window = new ProjectCodeWindow(project, "A.cs"); window.Show();
+        T Find<T>(Window w, string name) where T : Control => w.GetVisualDescendants().OfType<T>().Single(x => x.Name == name);
+        void Click(Window w, string name) => Find<Button>(w, name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Button Action(string key) => window.GetVisualDescendants().OfType<Button>().Single(x => Equals(x.Content, EditorLocalization.Get(key)));
+        var source = Find<TextBox>(window, "CodeSource"); var files = Find<ComboBox>(window, "CodeFiles");
+        void Open(string name) { files.SelectedItem = name; Action("CodeOpen").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); }
+        async Task<CSharpProjectSearchWindow> Search()
+        {
+            Click(window, "CodeProjectSearchOpen");
+            for (int i = 0; i < 100; ++i)
+            {
+                if (window.OwnedWindows.OfType<CSharpProjectSearchWindow>().FirstOrDefault(w => w.IsVisible) is { } dialog)
+                {
+                    Find<TextBox>(dialog, "CodeProjectQuery").Text = "needle"; await Task.Delay(50);
+                    Click(dialog, "CodeProjectSearchRun"); await Task.Delay(50); return dialog;
+                }
+                await Task.Delay(20);
+            }
+            throw new Exception("Project search dialog missing");
+        }
+        CSharpProjectMatch[] Rows(Window dialog) => Find<ListBox>(dialog, "CodeProjectMatches").Items.OfType<CSharpProjectMatch>().ToArray();
+        void Choose(Window dialog, string name)
+        {
+            Find<ListBox>(dialog, "CodeProjectMatches").SelectedItem = Rows(dialog).Single(x => x.Source.Name == name);
+            Click(dialog, "CodeProjectOpen");
+        }
+        try
+        {
+            // Bound result rows and use exact physical CRLF/UTF-16 positions without changing source snapshots.
+            var bounded = CSharpProjectSearchWindow.Find([new("A.cs", new string('x', 513))], "x", true);
+            if (!bounded.Truncated || bounded.Matches.Length != 512 || bounded.Matches[^1].Offset != 511)
+                throw new Exception("Project search results not bounded");
+            await Task.Delay(100);
+            string draftA = "// untouched\r\n// 😀 Needle draft A", draftB = "// needle draft B";
+            source.Text = draftA; Open("B.cs"); source.Text = draftB; await Task.Delay(50);
+            var dialog = await Search(); var rows = Rows(dialog);
+            if (rows.Length != 3 || rows[0].Source.Name != "A.cs" || rows[0].Source.Text != draftA ||
+                rows[0].Line != 2 || rows[0].Column != 7 || rows[1].Source.Text != draftB || rows[2].Source.Text != savedC)
+                throw new Exception("Project search did not use active/inactive drafts and saved sources");
+            CaptureTestWindow(dialog, "csharp-project-search"); Choose(dialog, "A.cs"); await Task.Delay(90);
+            if (source.Text != draftA || source.SelectionStart != draftA.IndexOf("Needle", StringComparison.Ordinal) ||
+                source.SelectionEnd - source.SelectionStart != 6 || File.ReadAllText(a) != savedA || File.ReadAllText(b) != savedB)
+                throw new Exception("Project search navigation changed saved sources or lost inactive draft");
+            dialog = await Search(); File.WriteAllText(c, "// external changed\n"); Choose(dialog, "C.cs"); await Task.Delay(80);
+            if (source.Text != draftA || files.SelectedItem as string != "A.cs" ||
+                Find<TextBlock>(window, "CodeFindResult").Text != EditorLocalization.Get("CodeProjectSearchStale"))
+                throw new Exception("Stale source navigation replaced active draft");
+            dialog = await Search();
+            if (Rows(dialog).Length != 2) throw new Exception("Changed external source remained in results");
+            var input = Find<TextBox>(dialog, "CodeProjectQuery"); Find<ListBox>(dialog, "CodeProjectMatches").SelectedItem = Rows(dialog).Single(x => x.Source.Name == "B.cs");
+            input.Text = "different"; Click(dialog, "CodeProjectOpen");
+            if (!dialog.IsVisible || source.Text != draftA) throw new Exception("Deferred changed query accepted stale match");
+            Click(dialog, "CodeProjectCancel"); await Task.Delay(60);
+            dialog = await Search(); Choose(dialog, "B.cs"); await Task.Delay(60);
+            if (source.Text != draftB || File.ReadAllText(b) != savedB) throw new Exception("The second inactive draft was lost");
+            string d = Path.Combine(dir, "D.cs"); File.WriteAllText(d, "// needle new file");
+            dialog = await Search(); File.WriteAllText(d, "// changed after query"); Choose(dialog, "D.cs"); await Task.Delay(60);
+            if (source.Text != draftB || files.Items.OfType<string>().Contains("D.cs") || files.SelectedItem as string != "B.cs")
+                throw new Exception("A stale new source changed the file selector or active draft");
+        }
+        finally
+        {
+            foreach (var dialog in window.OwnedWindows.OfType<CSharpProjectSearchWindow>().ToArray()) if (dialog.IsVisible) dialog.Close();
+            if (window.IsVisible)
+            {
+                for (int i = 0; i < 4 && window.IsVisible; i++)
+                { Action("CodeDiscard").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); window.Close(); await Task.Delay(30); }
+            }
+        }
+    }
+
     /// <summary>Exercise the actual local compiler and active/inactive buffers without running user code.</summary>
     private async Task VerifyCSharpSourceCheckAsync(DirectoryInfo root)
     {
         await VerifyCSharpSourceFindAsync(root);
+        await VerifyCSharpProjectSearchAsync(root);
         await VerifyCSharpExactSourceSaveAsync(root);
         await VerifyCSharpStarterTemplatesAsync(root);
         static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

@@ -29,6 +29,7 @@ internal sealed partial class GraphEditorWindow
         AddCompositeGateEditButton(toolbar);
         AddQuestTurnInEditButton(toolbar);
         AddMissionHudEditButton(toolbar);
+        AddCollectibleEditButton(toolbar);
     }
 
     private void RefreshDialogueTextButton()
@@ -41,6 +42,7 @@ internal sealed partial class GraphEditorWindow
         RefreshCompositeGateEditButton();
         RefreshQuestTurnInEditButton();
         RefreshMissionHudEditButton();
+        RefreshCollectibleEditButton();
         var shape=_draft.DialogueText();
         if(_dialogueTextButton is not null)_dialogueTextButton.IsVisible=shape is not null;
         if(_dialogueProximityButton is not null)_dialogueProximityButton.IsVisible=shape is not null&&!shape.Topology.Zone.HasValue;

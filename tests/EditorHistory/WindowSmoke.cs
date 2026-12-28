@@ -15990,6 +15990,7 @@ public partial class MainWindow
         await TraceSmokeStageAsync(nameof(VerifyStateIndicatorRecipeAsync), () => VerifyStateIndicatorRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyQuestTurnInRecipeAsync), () => VerifyQuestTurnInRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyLinkedQuestMissionHudEditAsync), () => VerifyLinkedQuestMissionHudEditAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyCollectionObjectiveRecipeAsync), () => VerifyCollectionObjectiveRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyCollectibleGroupRecipeAsync), () => VerifyCollectibleGroupRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyExistingQuestTurnInEditAsync), () => VerifyExistingQuestTurnInEditAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyRepeatableExchangeRecipeAsync), () => VerifyRepeatableExchangeRecipeAsync(root));
@@ -18162,6 +18163,47 @@ public partial class MainWindow
             throw new Exception("Group drag return did not preserve the exact scene and controls");
         FinishTransform(true);
         ReplaceGroupSelection([]);
+        // The single-object case retains its exact marker order and rebuilds only its two
+        // owned handles. Their positions must agree with the ordinary transform geometry.
+        _selectedEntityId = plainId;
+        RenderScene();
+        var singleMarkers = SceneCanvas.Children.Take(SceneCanvas.Children.Count - 2).ToArray();
+        // Keep the same selected object and camera-only transaction, including the default route-guide toggle.
+        var selectedPanOffset = _cameraOffset;
+        bool? routeGuideBeforePan = DecorTileRouteGuide.IsChecked;
+        DecorTileRouteGuide.IsChecked = true;
+        _isPanning = true;
+        _cameraOffset += new Vector(8, -4);
+        var (panTurn, panScale) = Handles(groupSprite);
+        if (!TryPanPlainScene() ||
+            !SceneCanvas.Children.Take(singleMarkers.Length).SequenceEqual(singleMarkers) ||
+            SceneCanvas.Children.Count != singleMarkers.Length + 2 ||
+            Canvas.GetLeft(SceneCanvas.Children[^2]) != panTurn.X - 8 || Canvas.GetTop(SceneCanvas.Children[^2]) != panTurn.Y - 8 ||
+            Canvas.GetLeft(SceneCanvas.Children[^1]) != panScale.X - 8 || Canvas.GetTop(SceneCanvas.Children[^1]) != panScale.Y - 8 ||
+            !ReferenceEquals(spriteScene, _currentScene) || UndoMenu.IsEnabled)
+            throw new Exception("Selected pan changed marker identity, handles or authored scene");
+        _cameraOffset = selectedPanOffset;
+        if (!TryPanPlainScene()) throw new Exception("Selected pan return failed");
+        _isPanning = false;
+        DecorTileRouteGuide.IsChecked = routeGuideBeforePan;
+        BeginTransform(groupSprite, groupCenter, DragTool.Move);
+        var singleEnd = groupCenter + new Vector(7, -4);
+        PreviewTransform(singleEnd, false);
+        var singleMoved = _currentScene!.Entities.Single(e => e.Id == plainId);
+        var (turn, scale) = Handles(singleMoved);
+        var rawDelta = singleEnd - groupCenter;
+        if (!SceneCanvas.Children.Take(singleMarkers.Length).SequenceEqual(singleMarkers) ||
+            ForgeSceneTransform2D.Read(singleMoved) != GroupTranslation(ForgeSceneTransform2D.Read(groupSprite), rawDelta.X / _cameraZoom, rawDelta.Y / _cameraZoom) ||
+            SceneCanvas.Children.Count != singleMarkers.Length + 2 ||
+            SceneCanvas.Children[^2] is not Border { Tag: TransformHandleKind.Rotation } turnHandle ||
+            SceneCanvas.Children[^1] is not Border { Tag: TransformHandleKind.Scale } scaleHandle ||
+            Canvas.GetLeft(turnHandle) != turn.X - 8 || Canvas.GetTop(turnHandle) != turn.Y - 8 ||
+            Canvas.GetLeft(scaleHandle) != scale.X - 8 || Canvas.GetTop(scaleHandle) != scale.Y - 8 ||
+            UndoMenu.IsEnabled)
+            throw new Exception("Single drag changed marker ownership or handle geometry");
+        FinishTransform(true);
+        _selectedEntityId = null;
+        ReplaceGroupSelection([]);
         RenderScene();
         spriteControls = SceneCanvas.Children.ToArray();
         var spriteFirstPosition = Canvas.GetLeft(spriteControls[0]);
@@ -18465,6 +18507,7 @@ public partial class MainWindow
     /// <summary>Verify version-two branch saving/insertion from the real editor, legacy isolation, asset scans and whole-tree identities.</summary>
     private async Task VerifyBranchPrefabAsync(DirectoryInfo root)
     {
+        await VerifyPrefabPlacementAsync(root);
         var project = await _projectService.CreateAsync(root.FullName, "Branch templates");
         string directory = Path.GetDirectoryName(project.ProjectFilePath)!;
         const string asset = "Assets/Sprites/branch.png";

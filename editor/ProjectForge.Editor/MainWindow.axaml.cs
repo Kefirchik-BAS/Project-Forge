@@ -96,6 +96,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        InitializeLeftRail();
         InstallTransformEditing();
         SpriteTintInputChip.Content = ForgeColorPicker.Swatch(this, SpriteTintInput);
         LightColorInputChip.Content = ForgeColorPicker.Swatch(this, LightColorInput);
@@ -406,6 +407,7 @@ public partial class MainWindow : Window
         ForgeInspectorDock.IsVisible = open;
         OutputPanelBorder.IsVisible = open;
         StatusBarBorder.IsVisible = open;
+        ResetLeftRail();
         ConfigurePanels(open);
     }
     /// <summary>Reloads the persisted recent-project list.</summary>
@@ -977,13 +979,14 @@ public partial class MainWindow : Window
     /// <summary>
     /// Clears the current object selection when the user clicks empty viewport space.
     /// </summary>
-    private void OnSceneCanvasPointerPressed(object? sender, PointerPressedEventArgs e)
+    private async void OnSceneCanvasPointerPressed(object? sender, PointerPressedEventArgs e)
     {
         if (_currentScene is null || _dragEntityId.HasValue || _isPanning || _marquee is not null) return;
         var properties = e.GetCurrentPoint(SceneCanvas).Properties;
         if (properties.IsRightButtonPressed)
         {
-            if (_placementAsset is not null || _spritePickerMode) CancelSpritePlacement();
+            if (_prefabPlacement is not null) { CancelPrefabPlacement(); SetStatus(EditorLocalization.Get("PrefabPlacementCancelled")); }
+            else if (_placementAsset is not null || _spritePickerMode) CancelSpritePlacement();
             else ShowLayerMenu(e.GetPosition(SceneCanvas));
             e.Handled = true;
             return;
@@ -991,6 +994,7 @@ public partial class MainWindow : Window
         if (properties.IsMiddleButtonPressed)
         {
             if (_brushStroke is not null) CancelSpritePlacement();
+            PrefabPlacementCanvas.Children.Clear();
             _isPanning = true;
             _panStartPointer = e.GetPosition(SceneCanvas);
             _panStartOffset = _cameraOffset;
@@ -1001,6 +1005,12 @@ public partial class MainWindow : Window
         if (!properties.IsLeftButtonPressed) return;
         SceneCanvas.Focus();
         var point = e.GetPosition(SceneCanvas);
+        if (_prefabPlacement is not null)
+        {
+            e.Handled = true;
+            await CommitPrefabPlacementAsync(point, _snapAlways || e.KeyModifiers.HasFlag(KeyModifiers.Shift));
+            return;
+        }
         if (_spritePickerMode)
         {
             PickSceneSprite(point);
@@ -1091,6 +1101,7 @@ public partial class MainWindow : Window
             e.Handled = true;
             return;
         }
+        if (_prefabPlacement is not null && !_isPanning) UpdatePrefabPlacementGhost(e.GetPosition(SceneCanvas), _snapAlways || e.KeyModifiers.HasFlag(KeyModifiers.Shift));
         if (_placementAsset is not null && !_isPanning)
             UpdatePlacementGhost(e.GetPosition(SceneCanvas), _snapAlways || e.KeyModifiers.HasFlag(KeyModifiers.Shift));
         if (_isPanning)
@@ -1172,6 +1183,7 @@ public partial class MainWindow : Window
             pointer.Y - center.Y - worldY * nextZoom);
         RenderScene();
         UpdatePlacementGhost(pointer, _snapAlways || e.KeyModifiers.HasFlag(KeyModifiers.Shift));
+        UpdatePrefabPlacementGhost(pointer, _snapAlways || e.KeyModifiers.HasFlag(KeyModifiers.Shift));
         SetStatus(EditorLocalization.Format("ViewportZoom", _cameraZoom * 100));
         e.Handled = true;
     }
@@ -1660,19 +1672,36 @@ public partial class MainWindow : Window
         marker.RenderTransform is RotateTransform transform && transform.Angle == rotation;
 
     /// <summary>Move only an already matching large viewport of plain labels or default whole-image sprites during pan or group translation.</summary>
-    private bool TryPanPlainScene()
+    private bool TryPanPlainScene() => TryMovePlainSceneMarkers(singleDrag: false,
+        selectedPan: _isPanning && !_dragEntityId.HasValue && _selectedEntityId.HasValue);
+
+    /// <summary>Also allow a single translation or selected camera pan, with matching markers and exactly two owned handles.</summary>
+    private bool TryMovePlainSceneMarkers(bool singleDrag, bool selectedPan = false)
     {
-        if (_currentScene is not { } scene || _selectedEntityId.HasValue || SceneCanvas.Children.Count < 128 ||
-            SceneCanvas.Bounds.Width <= 0 || SceneCanvas.Bounds.Height <= 0 || SceneDepthSort.Read(scene))
+        bool selectedMotion = singleDrag || selectedPan;
+        if (_currentScene is not { } scene || (!selectedMotion && _selectedEntityId.HasValue) ||
+            SceneCanvas.Children.Count < 128 || SceneCanvas.Bounds.Width <= 0 || SceneCanvas.Bounds.Height <= 0 || SceneDepthSort.Read(scene))
             return false;
+        int handles = selectedMotion ? 2 : 0;
+        if (selectedMotion)
+        {
+            if (_selectedEntityId is not Guid activeId ||
+                (singleDrag && (_dragEntityId != activeId || _tool != DragTool.Move)) ||
+                (selectedPan && (!_isPanning || _dragEntityId.HasValue)) ||
+                !CanPick(activeId) || SceneCanvas.Children.Count - handles < 128 ||
+                SceneCanvas.Children[^2] is not Border { Tag: TransformHandleKind.Rotation } ||
+                SceneCanvas.Children[^1] is not Border { Tag: TransformHandleKind.Scale })
+                return false;
+        }
         var tiles = SceneTileMap.Read(scene);
         if (tiles.HasBackground || tiles.HasForeground) return false;
 
         // Only simple transform/default whole-image sprites are eligible. No crop, animation,
-        // presentation/tint, collider, joint, material, selection handles or custom overlay is skipped.
+        // presentation/tint, collider, joint, material or custom overlay is skipped.
         // Validate every current entity/marker in the existing manual painter order first.
         // A failed check must not move any existing control before the ordinary rebuild.
-        var positions = new Point[SceneCanvas.Children.Count];
+        var positions = new Point[SceneCanvas.Children.Count - handles];
+        ForgeSceneEntity? active = null;
         int index = 0;
         foreach (var entity in scene.Entities)
         {
@@ -1686,6 +1715,7 @@ public partial class MainWindow : Window
             if (_hiddenObjects.Contains(entity.Id)) continue;
             if (index >= positions.Length || SceneCanvas.Children[index] is not Border { Tag: Guid id } marker || id != entity.Id)
                 return false;
+            if (selectedMotion && entity.Id == _selectedEntityId) active = entity;
             var transform = ForgeSceneTransform2D.Read(entity);
             var path = hasSprite ? ForgeSceneSprite2D.ReadAssetPath(entity) : null;
             var selected = IsSelected(entity.Id);
@@ -1717,7 +1747,7 @@ public partial class MainWindow : Window
                 SceneCanvas.Bounds.Height / 2 + _cameraOffset.Y + transform.PositionY * _cameraZoom - size.Height / 2);
         }
         // Extra controls include ghosts, brushes, marquee or other overlays; use the normal path.
-        if (index != positions.Length) return false;
+        if (index != positions.Length || selectedMotion && active is null) return false;
 
         RefreshPinnedInspector();
         _spriteTints.BeginFrame();
@@ -1729,6 +1759,19 @@ public partial class MainWindow : Window
             var marker = SceneCanvas.Children[i];
             Canvas.SetLeft(marker, positions[i].X);
             Canvas.SetTop(marker, positions[i].Y);
+        }
+        if (active is not null)
+        {
+            // Only the two owned trailing handles are replaced, using their original rendering path.
+            SceneCanvas.Children.RemoveAt(positions.Length + 1);
+            SceneCanvas.Children.RemoveAt(positions.Length);
+            // Preserve the ordinary selected guide evaluation even during a camera pan.
+            // Eligible simple entities have no route/light/shadow component; more complex
+            // scenes have already taken the unchanged full-render fallback.
+            DrawTileRouteGuide(active, tiles);
+            DrawLightGuide(active);
+            DrawShadowGuide(active);
+            DrawHandles(active);
         }
         return true;
     }
@@ -1915,6 +1958,13 @@ public partial class MainWindow : Window
         if (_marquee is not null)
         {
             if (e.Key == Key.Escape) FinishBox(null);
+            e.Handled = true;
+            return;
+        }
+        if (e.Key == Key.Escape && _prefabPlacement is not null)
+        {
+            CancelPrefabPlacement();
+            SetStatus(EditorLocalization.Get("PrefabPlacementCancelled"));
             e.Handled = true;
             return;
         }

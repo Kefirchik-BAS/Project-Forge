@@ -27,6 +27,7 @@ public partial class MainWindow
     /// <summary>Enables insertion only if a template was selected.</summary>
     private void OnPrefabSelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
+        CancelPrefabPlacement();
         RefreshPrefabFileActions();
     }
 
@@ -41,6 +42,8 @@ public partial class MainWindow
             { Log(error.Message); }
         InsertPrefabButton.IsEnabled = selected;
         InsertLinkedPrefabButton.IsEnabled = _selectedPrefabVersion == 1;
+        PlacePrefabButton.IsEnabled = _selectedPrefabVersion is 1 or 2;
+        PlaceLinkedPrefabButton.IsEnabled = _selectedPrefabVersion == 1;
         RestorePrefabBackupButton.IsEnabled = _selectedPrefabVersion is 1 or 2;
         PrefabKindText.IsVisible = selected;
         PrefabKindText.Text = EditorLocalization.Get(_selectedPrefabVersion switch
@@ -107,6 +110,7 @@ public partial class MainWindow
         if (_currentProject is not { } project || _currentScene is not { } scene ||
             PrefabFilesList.SelectedItem is not string file ||
             _switching || _confirming || _saving || _dragEntityId.HasValue) return false;
+        CancelPrefabPlacement();
         _switching = true;
         IsEnabled = false;
         try

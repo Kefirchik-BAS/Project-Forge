@@ -51,6 +51,8 @@
     <Compile Remove="GroupRenameSmoke.cs" />
     <Compile Remove="SceneObjectFinderSmoke.cs" />
     <Compile Remove="HierarchyGroupingSmoke.cs" />
+    <Compile Remove="PrefabPlacementSmoke.cs" />
+    <Compile Remove="LeftRailModesSmoke.cs" />
     <Compile Remove="GraphNodeValuesSmoke.cs" />
     <Compile Remove="InspectorHeaderSmoke.cs" />
     <Compile Remove="ObjectResourceSourcesSmoke.cs" />
