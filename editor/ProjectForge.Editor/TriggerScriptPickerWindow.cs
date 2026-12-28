@@ -16,7 +16,7 @@ internal sealed record InteractionScriptSettings(string Key, int Amount, string 
         Amount is >= 1 and <= 100 && Prefix is not null && Prefix.Length <= 160 && !string.IsNullOrWhiteSpace(Prefix);
 }
 
-internal sealed record TriggerScriptSelection(int Recipe, InteractionScriptSettings? Interaction, CollectibleScriptSettings? Collectible = null, ObjectiveGateSettings? Objective = null, QuestTurnInSettings? Quest = null, LockedPortalSettings? LockedPortal = null, SharedSwitchSettings? SharedSwitch = null);
+internal sealed record TriggerScriptSelection(int Recipe, InteractionScriptSettings? Interaction, CollectibleScriptSettings? Collectible = null, ObjectiveGateSettings? Objective = null, QuestTurnInSettings? Quest = null, LockedPortalSettings? LockedPortal = null, SharedSwitchSettings? SharedSwitch = null, CompositeGateSettings? CompositeGate = null);
 
 /// <summary>Configure a new visual script in an isolated draft. Closing never edits or saves a scene graph.</summary>
 internal sealed class TriggerScriptPickerWindow : Window
@@ -36,7 +36,7 @@ internal sealed class TriggerScriptPickerWindow : Window
             Name = "TriggerScriptRecipe", HorizontalAlignment = HorizontalAlignment.Stretch,
             ItemsSource = new[] { EditorLocalization.Get("ScriptCustom"), EditorLocalization.Get("ScriptLoot"),
                 EditorLocalization.Get("ScriptLevel"), EditorLocalization.Get("ScriptInteraction"),
-                EditorLocalization.Get("ScriptCollectible"), EditorLocalization.Get("ScriptObjective"), EditorLocalization.Get("ScriptQuest"), EditorLocalization.Get("ScriptLockedPortal"), EditorLocalization.Get("ScriptExchange"), EditorLocalization.Get("ScriptSharedSwitch") }, SelectedIndex = 0
+                EditorLocalization.Get("ScriptCollectible"), EditorLocalization.Get("ScriptObjective"), EditorLocalization.Get("ScriptQuest"), EditorLocalization.Get("ScriptLockedPortal"), EditorLocalization.Get("ScriptExchange"), EditorLocalization.Get("ScriptSharedSwitch"), EditorLocalization.Get("ScriptCompositeGate") }, SelectedIndex = 0
         };
         body.Children.Add(recipes);
         var options = new StackPanel { Spacing = 6, IsVisible = false };
@@ -88,10 +88,22 @@ internal sealed class TriggerScriptPickerWindow : Window
         objective.Children.Add(new TextBlock { Text = EditorLocalization.Get("ScriptCollectibleCounter") });
         objective.Children.Add(goalKey); objective.Children.Add(goalSuggestions);
         objective.Children.Add(new TextBlock { Text = EditorLocalization.Get("ScriptObjectiveThreshold") }); objective.Children.Add(threshold);
+        var secondKey=new TextBox{Name="TriggerCompositeKey",Text="Switch.Enabled",MaxLength=GraphSessionState.MaxKeyLength};
+        var secondSuggestions=new ComboBox{Name="TriggerCompositeSuggestions",HorizontalAlignment=HorizontalAlignment.Stretch,
+            PlaceholderText=EditorLocalization.Get("ScriptCollectibleSuggestions"),ItemsSource=(counterKeys??[]).Where(CollectibleScriptSettings.IsCounterKey).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray()};
+        secondSuggestions.IsVisible=secondSuggestions.Items.Count!=0;
+        var secondThreshold=new TextBox{Name="TriggerCompositeThreshold",Text="1",MaxLength=7};
+        var conditionMode=new ComboBox{Name="TriggerCompositeMode",ItemsSource=new[]{EditorLocalization.Get("ScriptCompositeAll"),EditorLocalization.Get("ScriptCompositeAny")},SelectedIndex=0,HorizontalAlignment=HorizontalAlignment.Stretch};
+        var secondPanel=new StackPanel{Spacing=6,IsVisible=false,Children={
+            new TextBlock{Text=EditorLocalization.Get("ScriptCompositeSecondKey")},secondKey,secondSuggestions,
+            new TextBlock{Text=EditorLocalization.Get("ScriptObjectiveThreshold")},secondThreshold,
+            new TextBlock{Text=EditorLocalization.Get("ScriptCompositeMode")},conditionMode}};
+        objective.Children.Add(secondPanel);
         objective.Children.Add(new TextBlock { Text = EditorLocalization.Get("ScriptObjectiveBlockedText") }); objective.Children.Add(blockedText);
         objective.Children.Add(new TextBlock { Text = EditorLocalization.Get("ScriptObjectiveOutcome") }); objective.Children.Add(outcome);
         objective.Children.Add(destination); objective.Children.Add(goalPreview);
-        objective.Children.Add(new TextBlock { Text = EditorLocalization.Get("ScriptObjectiveHelp"), TextWrapping = TextWrapping.Wrap, Opacity = .8 });
+        var objectiveHelp=new TextBlock { Text = EditorLocalization.Get("ScriptObjectiveHelp"), TextWrapping = TextWrapping.Wrap, Opacity = .8 };
+        objective.Children.Add(objectiveHelp);
         body.Children.Add(objective);
         var quest = new StackPanel { Spacing = 6, IsVisible = false };
         var questDefaults = QuestTurnInSettings.Default;
@@ -172,7 +184,7 @@ internal sealed class TriggerScriptPickerWindow : Window
         TriggerScriptSelection? Read()
         {
             int recipe = recipes.SelectedIndex;
-            if (recipe is < 0 or > 9) return null;
+            if (recipe is < 0 or > 10) return null;
             if(recipe==9)
             {
                 var toggle=new SharedSwitchSettings(switchState.Text??"",switchOn.Text??"",switchOff.Text??"",
@@ -201,12 +213,18 @@ internal sealed class TriggerScriptPickerWindow : Window
                     (questKey.SelectedItem as QuestKeyChoice)?.Key,(questButton.SelectedItem as QuestButtonChoice)?.Id,action,target,reward,award,exchange);
                 return delivery.IsValid?new(recipe,null,Quest:delivery):null;
             }
-            if (recipe == 5)
+            if (recipe is 5 or 10)
             {
                 if (!canObjective || !int.TryParse(threshold.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int required)
                     || outcome.SelectedIndex is < 0 or > 1) return null;
                 var action = outcome.SelectedIndex == 0 ? ObjectiveGateAction.Win : ObjectiveGateAction.ChangeScene;
                 var target = action == ObjectiveGateAction.ChangeScene ? (destination.SelectedItem as PortalRepairWindow.Destination)?.Id : null;
+                if(recipe==10)
+                {
+                    if(!int.TryParse(secondThreshold.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out int secondRequired)||conditionMode.SelectedIndex is <0 or >1)return null;
+                    var composite=new CompositeGateSettings(goalKey.Text??"",required,secondKey.Text??"",secondRequired,blockedText.Text??"",action,target,conditionMode.SelectedIndex==0);
+                    return composite.IsValid?new(recipe,null,CompositeGate:composite):null;
+                }
                 var gate = new ObjectiveGateSettings(goalKey.Text ?? "", required, blockedText.Text ?? "", action, target);
                 return gate.IsValid ? new(recipe, null, null, gate) : null;
             }
@@ -227,7 +245,10 @@ internal sealed class TriggerScriptPickerWindow : Window
         {
             options.IsVisible = recipes.SelectedIndex == 3;
             collect.IsVisible = recipes.SelectedIndex == 4;
-            objective.IsVisible = recipes.SelectedIndex == 5;
+            objective.IsVisible = recipes.SelectedIndex is 5 or 10;
+            bool composite=recipes.SelectedIndex==10;
+            secondPanel.IsVisible=composite;
+            objectiveHelp.Text=EditorLocalization.Get(composite?(conditionMode.SelectedIndex==1?"ScriptCompositeAnyHelp":"ScriptCompositeHelp"):"ScriptObjectiveHelp");
             switchPanel.IsVisible=recipes.SelectedIndex==9;
             bool portal=recipes.SelectedIndex==7;
             bool exchange=recipes.SelectedIndex==8;
@@ -249,7 +270,11 @@ internal sealed class TriggerScriptPickerWindow : Window
             apply.IsEnabled = result is not null;
             preview.Text = result?.Collectible is { } item
                 ? EditorLocalization.Format("ScriptCollectiblePreview", item.Amount, item.CounterKey) : "";
-            goalPreview.Text = result?.Objective is { } gate
+            goalPreview.Text = result?.CompositeGate is { } both
+                ? EditorLocalization.Format(both.RequireBoth?"ScriptCompositePreview":"ScriptCompositeAnyPreview",both.FirstKey,both.FirstThreshold,both.SecondKey,both.SecondThreshold,
+                    both.Action==ObjectiveGateAction.Win?EditorLocalization.Get("ScriptObjectiveWin"):(destination.SelectedItem as PortalRepairWindow.Destination)?.ToString()??"",
+                    both.BlockMessage)
+                : result?.Objective is { } gate
                 ? EditorLocalization.Format("ScriptObjectivePreview", gate.CounterKey, gate.Threshold,
                     gate.Action == ObjectiveGateAction.Win ? EditorLocalization.Get("ScriptObjectiveWin") :
                     (destination.SelectedItem as PortalRepairWindow.Destination)?.ToString() ?? "",
@@ -275,6 +300,7 @@ internal sealed class TriggerScriptPickerWindow : Window
                     ? "ScriptObjectiveChooseScene" : "ScriptObjectiveInvalid",
                 6 => !canQuest ? "ScriptQuestUnavailable" : questOutcome.SelectedIndex==2&&questDestination.SelectedItem is null
                     ? "ScriptObjectiveChooseScene" : "ScriptQuestInvalid",
+                10 => !canObjective?"ScriptObjectiveIneligible":outcome.SelectedIndex==1&&destination.SelectedItem is null?"ScriptObjectiveChooseScene":"ScriptCompositeInvalid",
                 9 => !canQuest?"ScriptQuestUnavailable":"ScriptSwitchInvalid",
                 8 => !canQuest?"ScriptQuestUnavailable":"ScriptExchangeInvalid",
                 7 => !canQuest?"ScriptQuestUnavailable":questDestination.SelectedItem is null?"ScriptObjectiveChooseScene":"ScriptLockedPortalInvalid",
@@ -286,6 +312,8 @@ internal sealed class TriggerScriptPickerWindow : Window
         counter.TextChanged += (_, _) => Validate(); collectAmount.TextChanged += (_, _) => Validate(); collectPrefix.TextChanged += (_, _) => Validate();
         suggestions.SelectionChanged += (_, _) => { if (suggestions.SelectedItem is string value) counter.Text = value; };
         goalSuggestions.SelectionChanged += (_, _) => { if (goalSuggestions.SelectedItem is string value) goalKey.Text = value; };
+        secondSuggestions.SelectionChanged+=(_,_)=>{if(secondSuggestions.SelectedItem is string value)secondKey.Text=value;};
+        secondKey.TextChanged+=(_,_)=>Validate();secondThreshold.TextChanged+=(_,_)=>Validate();conditionMode.SelectionChanged+=(_,_)=>Validate();
         goalKey.TextChanged += (_, _) => Validate(); threshold.TextChanged += (_, _) => Validate(); blockedText.TextChanged += (_, _) => Validate();
         outcome.SelectionChanged += (_, _) => Validate(); destination.SelectionChanged += (_, _) => Validate();
         questSuggestions.SelectionChanged+=(_,_)=>{if(questSuggestions.SelectedItem is string value)questCounter.Text=value;};
@@ -296,7 +324,7 @@ internal sealed class TriggerScriptPickerWindow : Window
         exchangeSuccess.TextChanged+=(_,_)=>Validate();rewardKey.TextChanged+=(_,_)=>Validate();rewardAmount.TextChanged+=(_,_)=>Validate();
         portalBlock.TextChanged+=(_,_)=>Validate();questKey.SelectionChanged+=(_,_)=>Validate();questButton.SelectionChanged+=(_,_)=>Validate();
         questOutcome.SelectionChanged+=(_,_)=>Validate();questDestination.SelectionChanged+=(_,_)=>Validate();
-        recipes.SelectionChanged+=(_,_)=>{if((recipes.SelectedIndex is 6 or 7 or 8 or 9)&&Height<650)Height=650;};
+        recipes.SelectionChanged+=(_,_)=>{if((recipes.SelectedIndex is 6 or 7 or 8 or 9 or 10)&&Height<650)Height=650;};
         cancel.Click += (_, _) => Close();
         apply.Click += (_, _) => { if (Read() is { } result) Close(result); };
         Content = grid; Validate();

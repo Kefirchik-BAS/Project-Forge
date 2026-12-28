@@ -186,7 +186,7 @@ internal sealed partial class GraphEditorWindow : Window
     }
 
     /// <summary>Builds a scrollable canvas and a separate property panel; no disk writes occur during editing.</summary>
-    internal GraphEditorWindow(ForgeProjectManifest project, ForgeSceneManifest scene, SceneGraphSource? source, ForgeSceneManifest[]? catalog = null, Guid? attachTrigger = null, int scriptRecipe = 0, Guid? initialNode = null, InteractionScriptSettings? interaction = null, bool allowSceneSwitch = true, GraphSession? session = null, CollectibleScriptSettings? collectible = null, ObjectiveGateSettings? objective = null, QuestTurnInSettings? quest = null, LockedPortalSettings? lockedPortal = null, SharedSwitchSettings? sharedSwitch = null)
+    internal GraphEditorWindow(ForgeProjectManifest project, ForgeSceneManifest scene, SceneGraphSource? source, ForgeSceneManifest[]? catalog = null, Guid? attachTrigger = null, int scriptRecipe = 0, Guid? initialNode = null, InteractionScriptSettings? interaction = null, bool allowSceneSwitch = true, GraphSession? session = null, CollectibleScriptSettings? collectible = null, ObjectiveGateSettings? objective = null, QuestTurnInSettings? quest = null, LockedPortalSettings? lockedPortal = null, SharedSwitchSettings? sharedSwitch = null, CompositeGateSettings? compositeGate = null)
     {
         _project = project; _scene = scene; _digest = source?.Digest;
         var triggers = ProjectService.GraphTriggers(scene);
@@ -438,14 +438,16 @@ internal sealed partial class GraphEditorWindow : Window
         });
         advanced.Children.Add(_delete);
         _duplicate = MakeButton("GraphDuplicateNode", () => TryEdit(DuplicateSelection));
+        _duplicate.Name = "GraphDuplicateButton";
+        ToolTip.SetTip(_duplicate, T("GraphGroupCopyHelp"));
         advanced.Children.Add(_duplicate);
         _disconnect = MakeButton("GraphDisconnect", () =>
         {
             if (_armed is { } output) { _draft.Disconnect(output.Id, output.Port); _armed = null; Refresh(); }
         });
         advanced.Children.Add(_disconnect);
-        _undo = MakeButton("GraphUndo", () => { _draft.Undo(false); _armed = null; Refresh(); });
-        _redo = MakeButton("GraphRedo", () => { _draft.Undo(true); _armed = null; Refresh(); });
+        _undo = MakeButton("GraphUndo", () => { _draft.Undo(false); _groupNodes.Clear(); _armed = null; Refresh(); });
+        _redo = MakeButton("GraphRedo", () => { _draft.Undo(true); _groupNodes.Clear(); _armed = null; Refresh(); });
         advanced.Children.Add(_undo); advanced.Children.Add(_redo);
         advanced.Children.Add(MakeButton("GraphCheck", Validate));
         advanced.Children.Add(MakeButton("GraphHome", GoToStart));
@@ -479,6 +481,7 @@ internal sealed partial class GraphEditorWindow : Window
         var body = new Grid { ColumnDefinitions = new ColumnDefinitions("*,255"), ColumnSpacing = 10 };
         body.Children.Add(_scroll);
         var side = new StackPanel { Spacing = 10 };
+        side.Children.Add(CreateMiniMap());
         var outlineSection = new Expander { Header = T("GraphOutline"), IsExpanded = true,
             HorizontalAlignment = HorizontalAlignment.Stretch, Content = _outline };
         side.Children.Add(outlineSection);
@@ -614,10 +617,12 @@ internal sealed partial class GraphEditorWindow : Window
                 e.Handled = true; return;
             }
             if (e.Source is TextBox || !e.KeyModifiers.HasFlag(KeyModifiers.Control)) return;
+            if (e.Key == Key.D && e.KeyModifiers == KeyModifiers.Control && _duplicate.IsEnabled)
+            { TryEdit(DuplicateSelection); e.Handled = true; return; }
             if (e.Key == Key.Z || e.Key == Key.Y)
             {
                 _draft.Undo(e.Key == Key.Y || e.KeyModifiers.HasFlag(KeyModifiers.Shift));
-                _armed = null; Refresh(); e.Handled = true;
+                _groupNodes.Clear(); _armed = null; Refresh(); e.Handled = true;
             }
         };
         Content = root;
@@ -656,6 +661,8 @@ internal sealed partial class GraphEditorWindow : Window
                         objective ?? throw new InvalidOperationException(T("ScriptObjectiveInvalid"))),
                     6 or 8 => _draft.AttachQuestTurnIn(_scene,_scene.Entities.Single(e=>e.Id==trigger),
                         quest??throw new InvalidOperationException(T("ScriptQuestInvalid"))),
+                    10 => _draft.AttachCompositeGate(_scene.Entities.Single(e=>e.Id==trigger),
+                        compositeGate??throw new InvalidOperationException(T("ScriptCompositeInvalid"))),
                     9 => _draft.AttachSharedSwitch(_scene,_scene.Entities.Single(e=>e.Id==trigger),
                         sharedSwitch??throw new InvalidOperationException(T("ScriptSwitchInvalid"))),
                     7 => _draft.AttachLockedPortal(_scene,_scene.Entities.Single(e=>e.Id==trigger),
@@ -757,6 +764,8 @@ internal sealed partial class GraphEditorWindow : Window
         _refreshFunctionPalette?.Invoke();
         RefreshDialogueTextButton();
         if (_selected is Guid selected && _draft.Find(selected) is null) _selected = null;
+        _groupNodes.RemoveWhere(id => _draft.Find(id) is null);
+        if (_selected is not Guid lead || !_groupNodes.Contains(lead)) _groupNodes.Clear();
         _originX = 25 - Math.Min(0, _draft.Document.Nodes.Select(n => n.Position.X).DefaultIfEmpty().Min());
         _originY = 25 - Math.Min(0, _draft.Document.Nodes.Select(n => n.Position.Y).DefaultIfEmpty().Min());
         _canvas.Width = Math.Max(1500, _draft.Document.Nodes.Select(n => n.Position.X + _originX + NodeWidth(n.NodeTypeId, n.Id) + 250).DefaultIfEmpty().Max());
@@ -869,6 +878,7 @@ internal sealed partial class GraphEditorWindow : Window
     /// <summary>Creates a disconnected copy beside the selected node, looking for a non-overlapping cell.</summary>
     private void DuplicateSelection()
     {
+        if (_groupNodes.Count > 1) { DuplicateGroupSelection(); return; }
         if (_selected is not Guid id || _draft.Find(id) is not { } source || !_draft.CanDuplicate(id)) return;
         var style=_workspace.Style(source.NodeTypeId);
         var ports=_workspace.Layout(source.NodeTypeId);
@@ -883,6 +893,37 @@ internal sealed partial class GraphEditorWindow : Window
         _selected = copy; _armed = null;
         Refresh();
         FocusNode(copy);
+    }
+
+    /// <summary>Copy the selected induced subgraph without duplicating event registrations or outside edges.</summary>
+    private void DuplicateGroupSelection()
+    {
+        if (!_draft.CanDuplicateGroup(_groupNodes)) return;
+        var bounds = _draft.Document.Nodes.Where(n => _groupNodes.Contains(n.Id)).Select(n =>
+        {
+            var layout = _nodeLayouts[n.Id];
+            return new Rect(n.Position.X, n.Position.Y, layout.Width, layout.Height);
+        }).ToArray();
+        double x = bounds.Min(b => b.X), y = bounds.Min(b => b.Y);
+        double width = bounds.Max(b => b.Right) - x, height = bounds.Max(b => b.Bottom) - y;
+        var position = FindFreePosition(x + width + 24 <= 100000 ? x + width + 24 : x - width - 24, y, width, height);
+        var copies = _draft.DuplicateGroup(_groupNodes, position.X - x, position.Y - y);
+        _groupNodes.Clear(); _groupNodes.UnionWith(copies); _selected = copies[0]; _armed = null;
+        Refresh();
+        if (_cards.TryGetValue(copies[0], out var card))
+            _scroll.Offset = new Vector(Math.Max(0, Canvas.GetLeft(card) * _zoom - 25), Math.Max(0, Canvas.GetTop(card) * _zoom - 25));
+        _status.Text = EditorLocalization.Format("GraphGroupCopied", copies.Length);
+    }
+
+    /// <summary>Ctrl-click augments the same selection used by the marquee and group movement.</summary>
+    private void ToggleGroupNode(Guid id)
+    {
+        if (_groupNodes.Count == 0 && _selected is Guid lead) _groupNodes.Add(lead);
+        if (!_groupNodes.Remove(id)) _groupNodes.Add(id);
+        _selected = _groupNodes.Contains(id) ? id : _draft.Document.Nodes.FirstOrDefault(n => _groupNodes.Contains(n.Id))?.Id;
+        _armed = null;
+        RefreshSelection(); RefreshInspector();
+        _status.Text = EditorLocalization.Format("GraphGroupSelected", _groupNodes.Count);
     }
 
     /// <summary>Renders each node as a card with fixed-position ports and a draggable header.</summary>
@@ -942,7 +983,7 @@ internal sealed partial class GraphEditorWindow : Window
             ToolTip.SetTip(button, PortLabel(port.Id));
             button.Click += (_, _) =>
             {
-                _selected = node.Id;
+                _groupNodes.Clear(); _selected = node.Id;
                 if (outgoing) { _armed = (node.Id, port.Id); RefreshSelection(); RefreshInspector(); _status.Text = EditorLocalization.Format("GraphArmed", PortLabel(port.Id)); }
                 else if (_armed is { } source) TryEdit(() => { _draft.Connect(source.Id, source.Port, node.Id); _armed = null; Refresh(); });
                 else { RefreshSelection(); RefreshInspector(); _status.Text = T("GraphChooseOutput"); }
@@ -955,7 +996,7 @@ internal sealed partial class GraphEditorWindow : Window
         void Item(string key, Action action, bool enabled = true)
         {
             var item = new MenuItem { Header = T(key), IsEnabled = enabled };
-            item.Click += (_, _) => { _selected = node.Id; action(); };
+            item.Click += (_, _) => { _groupNodes.Clear(); _selected = node.Id; action(); };
             menu.Items.Add(item);
         }
         bool nodeLiteral = SceneGraphDraft.TryReadInlineLiteral(node, out _);
@@ -1055,6 +1096,7 @@ internal sealed partial class GraphEditorWindow : Window
         header.PointerPressed += (_, e) =>
         {
             if (!e.GetCurrentPoint(header).Properties.IsLeftButtonPressed) return;
+            if (e.KeyModifiers.HasFlag(KeyModifiers.Control)) { ToggleGroupNode(node.Id); e.Handled = true; return; }
             _selected = node.Id; RefreshSelection(); RefreshInspector();
             moving = _draft.Document.Nodes.Where(n => n.Id == node.Id || _groupNodes.Contains(n.Id)).ToArray();
             start = e.GetPosition(_canvas); dragging = true; e.Pointer.Capture(header); e.Handled = true;
@@ -1413,6 +1455,7 @@ internal sealed partial class GraphEditorWindow : Window
     /// <summary>Redraws flow arrows behind cards and uses different colors for branch outputs.</summary>
     private void DrawEdges()
     {
+        _miniMap?.InvalidateVisual();
         var document = _draft.Document;
         // A redraw-local lookup only: small graphs avoid a collection; larger graphs avoid
         // repeated scans of the same node array. Nothing survives this DrawEdges call.
@@ -1452,15 +1495,19 @@ internal sealed partial class GraphEditorWindow : Window
     /// <summary>Shows which node and output are selected without recreating the card being dragged.</summary>
     private void RefreshSelection()
     {
-        RefreshWireFocus();
         if (_selected is not Guid lead || !_groupNodes.Contains(lead)) _groupNodes.Clear();
         _groupNodes.RemoveWhere(id => !_cards.ContainsKey(id));
+        RefreshWireFocus();
+        _miniMap?.InvalidateVisual();
         Guid? scope=_selected is Guid chosen?_draft.FunctionScope(chosen)?.Id:null;
         foreach (var (id, card) in _cards)
             card.BorderBrush = _armed?.Id == id ? Brushes.MediumAquamarine : (_selected == id || _groupNodes.Contains(id)) ? Brushes.Gold :
                 scope is Guid owner&&_draft.FunctionScope(id)?.Id==owner?Brushes.MediumPurple:Brushes.SlateGray;
-        _delete.IsEnabled = _selected is Guid removable && _draft.CanRemove(removable);
-        _duplicate.IsEnabled = _selected is Guid selectedId && _draft.CanDuplicate(selectedId);
+        bool group = _groupNodes.Count > 1;
+        _delete.IsEnabled = !group && _selected is Guid removable && _draft.CanRemove(removable);
+        _duplicate.Content = T(group ? "GraphDuplicateGroup" : "GraphDuplicateNode");
+        _duplicate.IsEnabled = group ? _draft.CanDuplicateGroup(_groupNodes) : _selected is Guid selectedId && _draft.CanDuplicate(selectedId);
+        ToolTip.SetTip(_duplicate, T(group && !_duplicate.IsEnabled ? "GraphGroupUnavailable" : "GraphGroupCopyHelp"));
         _disconnect.IsEnabled = _armed.HasValue;
         _refreshInsertConnection?.Invoke();
     }
@@ -1476,6 +1523,13 @@ internal sealed partial class GraphEditorWindow : Window
     private void RefreshInspector()
     {
         _inspector.Children.Clear();
+        if (_groupNodes.Count > 1)
+        {
+            _inspector.Children.Add(Label(EditorLocalization.Format("GraphGroupSelected", _groupNodes.Count), true));
+            _inspector.Children.Add(Label(T("GraphGroupCopyHelp")));
+            if (!_draft.CanDuplicateGroup(_groupNodes)) _inspector.Children.Add(Label(T("GraphGroupUnavailable")));
+            return;
+        }
         if (_selected is not Guid id || _draft.Find(id) is not { } node)
         {
             _inspector.Children.Add(Label(T("GraphSelectHelp"))); return;
@@ -2464,6 +2518,7 @@ internal sealed partial class GraphEditorWindow : Window
         UpdateLayout();
         view=_scroll.Viewport;
         _scroll.Offset=new Vector(Math.Max(0,previousCenter.X*_zoom-view.Width/2),Math.Max(0,previousCenter.Y*_zoom-view.Height/2));
+        _miniMap?.InvalidateVisual();
     }
 
     /// <summary>Fit all occupied card bounds rather than the canvas's large empty margins.</summary>
@@ -2501,7 +2556,7 @@ internal sealed partial class GraphEditorWindow : Window
     /// <summary>Move the viewport without recording a second navigation during history replay.</summary>
     private void RevealNode(Guid id)
     {
-        _selected = id; RefreshSelection(); RefreshInspector();
+        _groupNodes.Clear(); _selected = id; RefreshSelection(); RefreshInspector();
         if (_cards.TryGetValue(id, out var card))
             _scroll.Offset = new Vector(Math.Max(0, Canvas.GetLeft(card)*_zoom - 25), Math.Max(0, Canvas.GetTop(card)*_zoom - 25));
     }

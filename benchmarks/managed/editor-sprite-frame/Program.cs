@@ -3,12 +3,13 @@ using System.Runtime.Loader;
 using Avalonia;
 using Avalonia.Headless;
 
-if (args.Length != 1)
+if (args.Length is < 1 or > 2 || (args.Length == 2 && args[1] != "--cache-only"))
 {
-    Console.Error.WriteLine("Укажите папку Release-сборки редактора с ForgeEditorTest=true.");
+    Console.Error.WriteLine("Укажите папку Release-сборки редактора с ForgeEditorTest=true и необязательный --cache-only.");
     return 2;
 }
 string folder = Path.GetFullPath(args[0]);
+bool cacheOnly = args.Length == 2;
 AssemblyLoadContext.Default.Resolving += (_, name) =>
 {
     string path = Path.Combine(folder, name.Name + ".dll");
@@ -26,10 +27,12 @@ try
     var main = editor.GetType("ProjectForge.Editor.MainWindow") ?? throw new InvalidOperationException("Не найден редактор.");
     var method = main.GetMethod("BenchmarkEditorSpriteFrameAsync", BindingFlags.NonPublic | BindingFlags.Static)
         ?? throw new InvalidOperationException("Соберите редактор с ForgeEditorTest=true.");
+    object?[]? arguments = method.GetParameters().Length == 0 ? null : new object[] { cacheOnly };
+    if (cacheOnly && arguments is null) throw new InvalidOperationException("Для --cache-only нужна сборка с новым измерителем.");
     var completion = new System.Threading.Tasks.TaskCompletionSource();
     Avalonia.Threading.Dispatcher.UIThread.Post(async () =>
     {
-        try { await (Task)method.Invoke(null, null)!; completion.SetResult(); }
+        try { await (Task)method.Invoke(null, arguments)!; completion.SetResult(); }
         catch (Exception error) { completion.SetException(error is TargetInvocationException invocation && invocation.InnerException is { } inner ? inner : error); }
     });
     while (!completion.Task.IsCompleted)

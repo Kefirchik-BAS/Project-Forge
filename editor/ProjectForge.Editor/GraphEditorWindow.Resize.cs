@@ -26,14 +26,14 @@ internal sealed partial class GraphEditorWindow
 
         card.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
         {
-            if (!e.GetCurrentPoint(card).Properties.IsLeftButtonPressed) return;
+            if (!e.GetCurrentPoint(card).Properties.IsLeftButtonPressed || e.KeyModifiers.HasFlag(KeyModifiers.Control)) return;
             var edge = Edges(e.GetPosition(card));
             if (!(edge.W || edge.E || edge.N || edge.S)) return;
             (west, east, north, south) = edge;
             origin = e.GetPosition(_canvas);
             initialWidth = card.Width; initialHeight = card.Height;
             left = Canvas.GetLeft(card); top = Canvas.GetTop(card);
-            resizing = true; _selected = node.Id;
+            resizing = true; _groupNodes.Clear(); _selected = node.Id;
             RefreshSelection(); RefreshInspector();
             e.Pointer.Capture(card); e.Handled = true;
         }, RoutingStrategies.Tunnel);

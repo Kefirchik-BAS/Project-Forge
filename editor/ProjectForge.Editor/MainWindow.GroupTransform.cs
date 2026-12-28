@@ -10,6 +10,8 @@ public partial class MainWindow
     {
         bool group = _currentProject is not null && _groupSelection.Length > 1;
         bool editable = group && !_groupSelection.Any(_fixedObjects.Contains);
+        GroupRenameButton.IsVisible = group;
+        GroupRenameButton.IsEnabled = GroupRenameMenu.IsEnabled = editable;
         GroupTransformButton.IsVisible = GroupPivotButton.IsVisible = GroupAppearanceButton.IsVisible = GroupMaterialsButton.IsVisible = group;
         GroupTransformButton.IsEnabled = GroupTransformMenu.IsEnabled = GroupPivotButton.IsEnabled = GroupPivotMenu.IsEnabled = GroupAppearanceButton.IsEnabled = GroupAppearanceMenu.IsEnabled = GroupMaterialsButton.IsEnabled = GroupMaterialsMenu.IsEnabled =
             editable;

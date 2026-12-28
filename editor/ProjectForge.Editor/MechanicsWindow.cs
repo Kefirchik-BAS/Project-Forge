@@ -27,6 +27,7 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
         new("Checkpoint", "Gameplay", "trigger", 6),
         new("Finish", "Gameplay", "trigger", 3),
         new("ObjectiveGate", "Gameplay", "scripttrigger", 0),
+        new("CompositeGate", "Gameplay", "scripttrigger", 0),
         new("QuestTurnIn", "Gameplay", "scripttrigger", 0),
         new("RepeatableExchange", "Gameplay", "scripttrigger", 0),
         new("SharedSwitch", "Gameplay", "scripttrigger", 0),
@@ -155,7 +156,7 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
         var box = SceneBox2D.Read(entity);
         if (Id == "PersistentPickup" && !CollectibleScriptSettings.SupportsEntity(entity, allowMissingCollider: true))
             return "ScriptCollectibleIneligible";
-        if (Id == "ObjectiveGate" && !ObjectiveGateSettings.SupportsEntity(entity, allowMissingCollider: true))
+        if ((Id is "ObjectiveGate" or "CompositeGate") && !ObjectiveGateSettings.SupportsEntity(entity, allowMissingCollider: true))
             return "ScriptObjectiveIneligible";
         if (Id == "LockedPortal" && !portalAvailable) return "PresetPortalNoScenes";
         if ((Id is "QuestTurnIn" or "RepeatableExchange" or "SharedSwitch" or "LockedPortal") && !QuestTurnInSettings.SupportsEntity(entity,allowMissingCollider:true))

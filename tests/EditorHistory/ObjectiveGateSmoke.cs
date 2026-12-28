@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using ProjectForge.GameUI;
@@ -8,6 +9,155 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Author both required conditions through the real picker, then play the puzzle in F5 and exported Data.</summary>
+    private async Task VerifyCompositeGateRecipeAsync(DirectoryInfo root)
+    {
+        const string keys="Puzzle.Keys",power="Puzzle.Power",blocked="Нужны ключ и питание.";
+        var project=await _projectService.CreateAsync(root.FullName,"Два условия");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        var destination=await _projectService.CreateSceneAsync(project,"Соседняя сцена");
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        const string sprite="Assets/Sprites/crystal.png";Directory.CreateDirectory(Path.Combine(directory,"Assets/Sprites"));
+        File.Copy(Path.GetFullPath("samples/2D-Demo/Assets/Sprites/crystal.png"),Path.Combine(directory,sprite));
+        ForgeSceneEntity Object(string name,double x)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name},new ForgeTransform2D(x,0,0,1,1));
+        ForgeSceneEntity Zone(string name,double x)=>SceneBox2D.Write(Object(name,x),new SceneBox2D(12,30,IsTrigger:true));
+        var player=SceneBox2D.Write(Object("Игрок",0),new SceneBox2D(4,4));
+        var gate=Zone("Выход",60);var item=ForgeSceneSprite2D.Write(Zone("Ключ",120),sprite);var toggle=Zone("Питание",180);
+        HudText Text(string caption,string key,double y)=>new(){Id=Guid.NewGuid(),Text=caption,Anchor=HudAnchor.TopLeft,OffsetX=12,OffsetY=y,Width=260,Height=30,FontSize=17,Color="#FFFFFF",Binding=new HudBinding{Source=HudValueSource.SessionInt,SessionKey=key}};
+        var hud=new HudDocument{Version=1,Texts=[Text("Ключи: ",keys,8),Text("Питание: ",power,42)]};
+        scene=SceneHud.Write(new ScenePlayer(player.Id,60).Write(scene with{Entities=[player,gate,item,toggle]}),hud);
+        await _projectService.SaveSceneAsync(project,scene);
+        var catalog=await _projectService.LoadSceneCatalogAsync(project,scene);
+        SceneGraphDraft New()=>SceneGraphDraft.Create("Два условия",ProjectService.GraphTriggers(scene),ProjectService.GraphSceneTargets(scene,catalog),
+            ProjectService.GraphEntities(scene),ProjectService.GraphButtons(scene),ProjectService.GraphHudElements(scene),hudTexts:ProjectService.GraphHudTexts(scene));
+        var initial=New();initial.AttachPersistentCollectible(item,new(keys,1,"Ключи: "));
+        var switchSettings=new SharedSwitchSettings(power,"Питание включено","Питание выключено","E",null);
+        initial.AttachSharedSwitch(scene,toggle,switchSettings);
+        var source=await ProjectService.SaveSceneGraphAsync(project,scene,initial.Document,null);
+        var preset=MechanicPreset.All.Single(p=>p.Id=="CompositeGate");
+        if(preset.Unavailable(scene,gate,false,false) is not null||preset.Unavailable(scene,player,false,false) is null)
+            throw new Exception("Composite gate catalog eligibility");
+        var settings=new CompositeGateSettings(keys,1,power,1,blocked,ObjectiveGateAction.Win);
+        if((settings with{SecondKey=keys}).IsValid||(settings with{SecondThreshold=0}).IsValid||
+            (settings with{SecondKey=CollectibleScriptSettings.FlagKey(item.Id)}).IsValid)
+            throw new Exception("Composite gate accepts invalid requirements");
+        var transition=New();transition.AttachCompositeGate(gate,settings with{Action=ObjectiveGateAction.ChangeScene,Destination=destination.SceneId});
+        var ready=new GraphSessionState();ready.TryWrite(keys,2);ready.TryWrite(power,1);
+        var direct=transition.Compile().Instantiate(session:ready);direct.Start();
+        var result=direct.Enter(gate.Id);
+        if(!result.Commands.Any(c=>c.Kind==GraphGameCommandKind.ChangeScene&&c.SceneId==destination.SceneId)||ready.Read(keys)!=2||ready.Read(power)!=1)
+            throw new Exception("Composite gate transition or read-only requirements");
+        var alternative=New();var any=settings with{RequireBoth=false};alternative.AttachCompositeGate(gate,any);
+        var anyGraph=alternative.Compile();
+        foreach(var (a,b,won) in new[]{(0,0,false),(2,0,true),(0,1,true),(2,1,true)})
+        {
+            var values=new GraphSessionState();values.TryWrite(keys,a);values.TryWrite(power,b);
+            var run=anyGraph.Instantiate(session:values);run.Start();var outcome=run.Enter(gate.Id);
+            if(outcome.Commands.Any(c=>c.Kind==GraphGameCommandKind.Win)!=won||
+               values.Read(keys)!=a||values.Read(power)!=b||!won&&outcome.Message!=any.FailurePrefix(true)+"0")
+                throw new Exception("Composite OR truth table/read-only state mismatch");
+        }
+        await ShowProjectAsync(project);RefreshHierarchy(gate.Id);OnAttachVisualScriptClick(this,new RoutedEventArgs());
+        async Task Until(Func<bool> ok,string error){for(int i=0;i<120&&!ok();i++)await Task.Delay(50);if(!ok())throw new Exception(error);}
+        TriggerScriptPickerWindow? picker=null;
+        await Until(()=>(picker=OwnedWindows.OfType<TriggerScriptPickerWindow>().SingleOrDefault(w=>w.IsVisible)) is not null,"Composite gate picker missing");
+        T Find<T>(string name)where T:Control=>picker!.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        try
+        {
+            Find<ComboBox>("TriggerScriptRecipe").SelectedIndex=10;
+            var first=Find<TextBox>("TriggerObjectiveCounter");var second=Find<TextBox>("TriggerCompositeKey");
+            var secondThreshold=Find<TextBox>("TriggerCompositeThreshold");var apply=Find<Button>("TriggerScriptApply");
+            await Until(()=>second.IsEffectivelyVisible,"Composite fields missing");
+            first.Text=keys;second.Text=power;Find<TextBox>("TriggerObjectiveBlockedText").Text=blocked;
+            await Until(()=>apply.IsEnabled,"Composite valid requirements unavailable");
+            second.Text=keys;await Until(()=>!apply.IsEnabled,"Composite alias accepted");
+            second.Text=power;await Until(()=>apply.IsEnabled,"Composite valid second key not restored");
+            secondThreshold.Text="0";await Until(()=>!apply.IsEnabled,"Composite accepted zero threshold");
+            secondThreshold.Text="1";await Until(()=>apply.IsEnabled,"Composite threshold not restored");
+            var outcome=Find<ComboBox>("TriggerObjectiveOutcome");var target=Find<ComboBox>("TriggerObjectiveDestination");
+            outcome.SelectedIndex=1;await Until(()=>target.IsEffectivelyVisible&&!apply.IsEnabled,"Composite transition accepted missing destination");
+            target.SelectedItem=target.Items.Cast<object>().Single(o=>o.ToString()!.Contains(destination.SceneId.ToString("D")));
+            await Until(()=>apply.IsEnabled&&Find<TextBlock>("TriggerObjectivePreview").Text?.Contains(destination.SceneId.ToString("D"))==true,"Composite preview missing exact target");
+            outcome.SelectedIndex=0;
+            var mode=Find<ComboBox>("TriggerCompositeMode");
+            mode.SelectedIndex=1;
+            await Until(()=>apply.IsEnabled&&Find<TextBlock>("TriggerObjectivePreview").Text==EditorLocalization.Format("ScriptCompositeAnyPreview",keys,1,power,1,EditorLocalization.Get("ScriptObjectiveWin"),blocked),"Composite OR preview omitted requirements");
+            mode.SelectedIndex=0;
+            await Until(()=>apply.IsEnabled&&Find<TextBlock>("TriggerObjectivePreview").Text==EditorLocalization.Format("ScriptCompositePreview",keys,1,power,1,EditorLocalization.Get("ScriptObjectiveWin"),blocked),"Composite AND preview omitted requirements");
+            apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Until(()=>!picker!.IsVisible,"Composite picker not closed");
+        }finally{if(picker?.IsVisible==true)picker.Close();}
+        GraphEditorWindow? graph=null;
+        await Until(()=>(graph=OwnedWindows.OfType<GraphEditorWindow>().SingleOrDefault(w=>w.IsVisible)) is not null,"Composite graph editor missing");
+        try
+        {
+            Button Action(string resource)=>graph!.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==EditorLocalization.Get(resource));
+            var undo=Action("GraphUndo");var redo=Action("GraphRedo");
+            if(!undo.IsEnabled)throw new Exception("Composite missing undo");
+            undo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Until(()=>!undo.IsEnabled&&redo.IsEnabled,"Composite not one undo");
+            redo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Until(()=>undo.IsEnabled,"Composite redo missing");
+            Action("SaveNow").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Until(()=>!graph!.IsVisible,"Composite graph not saved");
+        }finally{if(graph?.IsVisible==true)graph.Close(false);}
+        var authored=await ProjectService.LoadSceneGraphAsync(project,scene)??throw new Exception("Composite graph missing");
+        var added=authored.Document.Nodes.Where(n=>!source.Document.Nodes.Any(old=>old.Id==n.Id)).ToArray();
+        if(added.Count(n=>n.NodeTypeId==GraphNodeTypes.BranchSessionInt)!=2||added.Any(n=>n.NodeTypeId==GraphNodeTypes.CommandSessionInt)||
+            source.Document.Connections.Any(edge=>!authored.Document.Connections.Contains(edge)))
+            throw new Exception("Composite changed existing graph or shared session");
+        try
+        {
+            OnRunClick(this,new RoutedEventArgs());OnPauseRuntimeClick(this,new RoutedEventArgs());
+            var world=_runtimeService??throw new Exception("Composite F5 missing");await Task.Delay(100);world.SetPreviewFocus(true);
+            void Step(int ticks){for(int i=0;i<ticks&&!world.GameEnded;i++)OnStepRuntimeClick(this,new RoutedEventArgs());}
+            void Walk(int direction,int ticks){world.SetMovementKey(direction,true);Step(ticks);world.SetMovementKey(direction,false);}
+            void Expect(int a,int b,bool won=false)
+            {if(world.SessionState.Read(keys)!=a||world.SessionState.Read(power)!=b||world.GameWon!=won||world.GameLost)throw new Exception("Composite state mismatch");}
+            Walk(3,60);Expect(0,0);if(world.LogicStatus!=settings.FailurePrefix(false)+"0")throw new Exception("Composite first requirement missing");
+            Walk(3,60);Expect(1,0);Walk(1,60);Expect(1,0);if(world.LogicStatus!=settings.FailurePrefix(true)+"0")throw new Exception("Composite second requirement missing");
+            Walk(3,120);world.SetGraphKey("E",true);Step(1);world.SetGraphKey("E",false);Step(1);Expect(1,1);
+            Walk(1,120);Expect(1,1,true);
+        }finally{StopRuntime();}
+        string runtimePath=Path.Combine(root.FullName,"CompositeRuntimeFixture"),parent=Path.Combine(root.FullName,"CompositeExport");
+        Directory.CreateDirectory(Path.Combine(runtimePath,"Engine"));Directory.CreateDirectory(Path.Combine(runtimePath,"Editor"));Directory.CreateDirectory(parent);
+        File.WriteAllText(Path.Combine(runtimePath,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtimePath,"Engine/forge_abi.dll"),"fixture");WriteRuntimeFixtureManifest(runtimePath);
+        var exe=await ProjectService.ExportGameAsync(runtimePath,parent,project,scene);
+        var game=RuntimePreviewWindow.OpenGame(Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj"),Path.Combine(root.FullName,"CompositeSaves"));
+        try
+        {
+            game.Show();
+            bool Displays(string t)=>game.GetVisualDescendants().OfType<TextBlock>().Any(label=>label.IsVisible&&label.Text==t);
+            void Key(PhysicalKey key,bool down)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=down?KeyDownEvent:KeyUpEvent,PhysicalKey=key});
+            await Until(()=>Displays("Ключи: 0")&&Displays("Питание: 0"),"Composite exported initial HUD");
+            Key(PhysicalKey.D,true);await Until(()=>Displays(settings.FailurePrefix(false)+"0"),"Composite exported first requirement");
+            await Until(()=>Displays("Ключи: 1"),"Composite exported key unreachable");Key(PhysicalKey.D,false);
+            Key(PhysicalKey.A,true);await Until(()=>Displays(settings.FailurePrefix(true)+"0"),"Composite exported second requirement");Key(PhysicalKey.A,false);
+            Key(PhysicalKey.D,true);await Until(()=>Displays(switchSettings.NearPrompt),"Composite exported switch unreachable");Key(PhysicalKey.D,false);
+            Key(PhysicalKey.E,true);await Until(()=>Displays("Питание: 1"),"Composite exported switch not set");Key(PhysicalKey.E,false);
+            Key(PhysicalKey.A,true);await Until(()=>Displays(EditorLocalization.Get("ScriptObjectiveReached"))&&Displays("Ключи: 1")&&Displays("Питание: 1")&&
+                game.GetVisualDescendants().OfType<Button>().Any(b=>b.Content?.ToString()==EditorLocalization.Get("GameRetry")&&b.IsEffectivelyVisible),"Composite exported victory missing");
+            Key(PhysicalKey.A,false);
+        }finally{game.Close();}
+
+        // Generate the alternative from the original authoring graph and verify a fresh real F5
+        // run can win with just the key, without activating the second condition.
+        initial.AttachCompositeGate(gate,any);
+        await ProjectService.SaveSceneGraphAsync(project,scene,initial.Document,authored.Digest);
+        try
+        {
+            OnRunClick(this,new RoutedEventArgs());OnPauseRuntimeClick(this,new RoutedEventArgs());
+            var world=_runtimeService??throw new Exception("Composite OR F5 missing");await Task.Delay(100);world.SetPreviewFocus(true);
+            void Walk(int direction,int ticks)
+            {
+                world.SetMovementKey(direction,true);
+                for(int i=0;i<ticks&&!world.GameEnded;i++)OnStepRuntimeClick(this,new RoutedEventArgs());
+                world.SetMovementKey(direction,false);
+            }
+            Walk(3,60);if(world.GameEnded||world.LogicStatus!=any.FailurePrefix(true)+"0")throw new Exception("Composite OR admitted neither condition");
+            Walk(3,60);Walk(1,60);
+            if(!world.GameWon||world.GameLost||world.SessionState.Read(keys)!=1||world.SessionState.Read(power)!=0)
+                throw new Exception("Composite OR failed first-only victory");
+        }finally{StopRuntime();}
+    }
+
+
     /// <summary>Exercise the bounded preview and explicit destination selection, without creating any graph.</summary>
     private async Task VerifyObjectiveGatePickerAsync()
     {

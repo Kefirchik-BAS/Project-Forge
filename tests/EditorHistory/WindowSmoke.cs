@@ -315,9 +315,9 @@ public partial class MainWindow
     }
 
     /// <summary>Actual viewport marker redraw with a mixture of authored static, legacy and named animated sprites.</summary>
-    private static async Task BenchmarkEditorSpriteFrameAsync()
+    private static async Task BenchmarkEditorSpriteFrameAsync(bool cacheOnly)
     {
-        const int repeats = 4, trials = 3;
+        int repeats = cacheOnly ? 2 : 4, trials = cacheOnly ? 1 : 3;
         var root = Directory.CreateTempSubdirectory("forge-editor-sprite-frame-");
         var window = new MainWindow();
         window.Opened -= window.RunSceneSmoke;
@@ -429,7 +429,8 @@ public partial class MainWindow
                     }
                     return (elapsed * 1000.0 / System.Diagnostics.Stopwatch.Frequency / repeats, allocated / repeats);
                 }
-                _ = Measure(); _ = Measure();
+                _ = Measure();
+                if (!cacheOnly) _ = Measure();
                 var measurements = Enumerable.Range(0, trials).Select(_ => Measure()).ToArray();
                 CheckVisuals();
                 if (!ReferenceEquals(window._currentScene, scene) || window.UndoMenu.IsEnabled || window._selectedEntityId != entities[0].Id)
@@ -459,7 +460,7 @@ public partial class MainWindow
                     return ((System.Diagnostics.Stopwatch.GetTimestamp() - start) * 1000.0 / System.Diagnostics.Stopwatch.Frequency / repeats,
                         (GC.GetAllocatedBytesForCurrentThread() - bytes) / repeats);
                 }
-                for (int mode = 0; mode < 2; mode++)
+                for (int mode = 0; !cacheOnly && mode < 2; mode++)
                 {
                     _ = Descriptor(mode); var value = Descriptor(mode);
                     Console.WriteLine(FormattableString.Invariant($"{count}/{animated} descriptor {mode}: {value.Ms:F3} ms / {value.Alloc} B"));
@@ -485,6 +486,45 @@ public partial class MainWindow
                 if (Marker(3).Child is not TextBlock) throw new Exception("Missing fallback not restored.");
                 CheckVisuals();
                 Console.WriteLine(FormattableString.Invariant($"{count}/{animated} markers, checksum {checksum:X16}; redraw {measurements.Select(x => x.Ms).Order().ElementAt(trials/2):F3} ms / {measurements.Select(x => x.Alloc).Order().ElementAt(trials/2)} B"));
+                if (cacheOnly && animated && count == 64)
+                {
+                    // Same component, changed mutable dictionary; keep historical aggregate checksum separate.
+                    var component = entities[0].Components.Single(c => c.TypeId == SceneSpriteAnimation.TypeId);
+                    var originalDefault = component.Data["default_clip_id"];
+                    var originalMoving = component.Data["moving_clip_id"];
+                    var originalClips = component.Data["clips"];
+                    ulong savedHash = checksum;
+                    checksum = 14695981039346656037UL;
+                    CheckVisuals(); ulong before = checksum;
+                    try
+                    {
+                        component.Data["default_clip_id"] = run;
+                        component.Data["moving_clip_id"] = idle;
+                        window.RenderScene(); Crop(0, wide);
+                        checksum = 14695981039346656037UL; CheckVisuals();
+                        if (checksum == before) throw new Exception("In-place default clip change did not change actual pixels.");
+                        component.Data["default_clip_id"] = originalDefault;
+                        component.Data["moving_clip_id"] = originalMoving;
+                        var replacement = library.Replace(idle, clip with { Reverse = false }).Write(entities[0]);
+                        component.Data["clips"] = replacement.Components.Single(c => c.TypeId == SceneSpriteAnimation.TypeId).Data["clips"];
+                        window.RenderScene(); Crop(0, wide);
+                        checksum = 14695981039346656037UL; CheckVisuals();
+                        if (checksum == before) throw new Exception("Replacement JSON clip did not change actual pixels.");
+                    }
+                    finally
+                    {
+                        component.Data["default_clip_id"] = originalDefault;
+                        component.Data["moving_clip_id"] = originalMoving;
+                        component.Data["clips"] = originalClips;
+                        window.RenderScene();
+                    }
+                    Crop(0, tall);
+                    checksum = 14695981039346656037UL; CheckVisuals();
+                    if (checksum != before) throw new Exception("Restored raw animation did not restore exact pixels.");
+                    checksum = savedHash;
+                    window.VerifyMarkerAnimationKeyInvalidation(entities[0], atlas, other, wide, tall);
+                    Console.WriteLine("Actual same-component mutation, exact restored raster, malformed key and mutable legacy guard PASS");
+                }
             }
             Console.WriteLine("Actual marker animation/crop, edit/restore, visibility/lock, missing arrival, state/order and Skia pixels PASS");
         }
@@ -6696,6 +6736,68 @@ public partial class MainWindow
     }
 
     /// <summary>Open the actual clip preview from the inspector, scrub precise positions, and preserve the authored scene.</summary>
+    /// <summary>Проверяет прежний строгий decode при замене данных того же компонента и изменяемые legacy-массивы.</summary>
+    private void VerifyMarkerAnimationKeyInvalidation(ForgeSceneEntity source, string atlas, string other, TileSourceRect wide, TileSourceRect tall)
+    {
+        Guid first = new("00000000-0000-4000-8000-00000000a001"), second = new("00000000-0000-4000-8000-00000000a002");
+        var clip = new SceneSpriteAnimation([atlas, other], 12, true, Reverse: true, Regions: [wide, tall]);
+        var library = new SceneAnimationLibrary(first, [new(first, "First", clip), new(second, "Second", clip with { Reverse = false })], second);
+        void Check(ForgeSceneEntity entity, string path, TileSourceRect? region)
+        {
+            if (ReadMarkerSprite(entity) != new SceneMarkerSprite(path, region))
+                throw new Exception("Stale initial animation descriptor.");
+        }
+        foreach (bool json in new[] { false, true })
+        {
+            var entity = library.Write(source);
+            if (json) entity = JsonSerializer.Deserialize<ForgeSceneEntity>(JsonSerializer.SerializeToUtf8Bytes(entity))!;
+            var component = entity.Components.Single(c => c.TypeId == SceneSpriteAnimation.TypeId);
+            var data = component.Data;
+            var rawDefault = data["default_clip_id"];
+            var rawMoving = data["moving_clip_id"];
+            var rawClips = data["clips"];
+            Check(entity, other, tall); Check(entity, other, tall);
+            try
+            {
+                data["default_clip_id"] = json ? JsonSerializer.SerializeToElement(second) : second;
+                data["moving_clip_id"] = json ? JsonSerializer.SerializeToElement(first) : first;
+                Check(entity, atlas, wide);
+                data["default_clip_id"] = rawDefault; data["moving_clip_id"] = rawMoving;
+                var changed = library.Replace(first, clip with { Reverse = false }).Write(source);
+                data["clips"] = changed.Components.Single(c => c.TypeId == SceneSpriteAnimation.TypeId).Data["clips"];
+                Check(entity, atlas, wide);
+                data["clips"] = rawClips;
+                Check(entity, other, tall);
+                void Reject()
+                {
+                    try { _ = ReadMarkerSprite(entity); throw new Exception("Malformed animation bypassed strict validation."); }
+                    catch (InvalidDataException) { }
+                }
+                data["clips"] = JsonSerializer.SerializeToElement(Array.Empty<object>());
+                Reject(); data["clips"] = rawClips;
+                data["default_clip_id"] = Guid.Empty;
+                Reject(); data["default_clip_id"] = rawDefault;
+                data["moving_clip_id"] = first;
+                Reject(); data["moving_clip_id"] = rawMoving;
+                data["unexpected"] = 1;
+                Reject(); data.Remove("unexpected");
+            }
+            finally
+            {
+                data["default_clip_id"] = rawDefault; data["moving_clip_id"] = rawMoving;
+                data["clips"] = rawClips; data.Remove("unexpected");
+            }
+            Check(entity, other, tall);
+        }
+        // Legacy authoring may retain a mutable CLR frame array, so it must not use the named cache.
+        var legacySource = SceneSpriteAnimation.Remove(source);
+        var legacy = new SceneSpriteAnimation([atlas, other], 12, true, Reverse: true).Write(legacySource);
+        var legacyFrames = (string[])legacy.Components.Single(c => c.TypeId == SceneSpriteAnimation.TypeId).Data["frames"]!;
+        Check(legacy, other, null);
+        legacyFrames[1] = atlas; Check(legacy, atlas, null);
+        legacyFrames[1] = other; Check(legacy, other, null);
+    }
+
     private async Task VerifyAnimationTimelineAsync(DirectoryInfo root)
     {
         var project = await _projectService.CreateFromTemplateAsync(root.FullName, "Animation timeline", Path.GetFullPath("samples/2D-Demo"));
@@ -6749,6 +6851,7 @@ public partial class MainWindow
         finally { _currentScene = baseline; RenderScene(); }
         if (Marker().Child is not Image { Source: Avalonia.Media.Imaging.Bitmap } || UndoMenu.IsEnabled)
             throw new Exception("Restored editor animation snapshot did not restore the initial frame.");
+        VerifyMarkerAnimationKeyInvalidation(entity, atlas, whole, left, right);
         byte[] sourceBefore = File.ReadAllBytes(scene.SceneFilePath);
         PreviewAnimation.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         AnimationPreviewWindow? preview = null;
@@ -10046,6 +10149,27 @@ public partial class MainWindow
         var a = await Current(first.SceneId);
         Guid firstStart = draftA.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Start).Id;
         var beforeSplice = a.GraphCloseStateForSmoke();
+        // The minimap navigates the real ScrollViewer, not the authored graph or the selection.
+        var miniSection = Find<Expander>(a, "GraphMiniMapSection");
+        miniSection.IsExpanded = true;
+        await Until(() => a.GetVisualDescendants().OfType<Control>().Any(c => c.Name == "GraphMiniMap" && c.Bounds.Width > 10),
+            "Graph minimap did not lay out");
+        var mini = Find<Control>(a, "GraphMiniMap");
+        var miniScroll = Find<ScrollViewer>(a, "GraphCanvasScroll");
+        miniScroll.Offset = default;
+        var miniPointer = new Pointer(78, PointerType.Mouse, true);
+        var mapPoint = mini.TranslatePoint(new Point(mini.Bounds.Width - 6, mini.Bounds.Height - 6), a)
+            ?? throw new Exception("Graph minimap position unavailable");
+        mini.RaiseEvent(new PointerPressedEventArgs(mini, miniPointer, a, mapPoint, 1,
+            new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed), KeyModifiers.None, 1));
+        miniPointer.Capture(null);
+        if (miniScroll.Offset.X <= 0 && miniScroll.Offset.Y <= 0)
+            throw new Exception("Graph minimap did not navigate the viewport");
+        if (!ReferenceEquals(a.GraphCloseStateForSmoke().Document, beforeSplice.Document) ||
+            a.GraphCloseStateForSmoke().Selected != beforeSplice.Selected)
+            throw new Exception("Graph minimap changed the authored document or selection");
+        miniScroll.Offset = default;
+        miniSection.IsExpanded = false;
         var originalEdge = beforeSplice.Document.Connections.Single(e => e.FromNodeId == firstStart && e.FromPortId == "out");
         var insert = Find<Button>(a, "GraphPaletteInsertConnection");
         async Task ChoosePalette(string type)
@@ -10078,6 +10202,57 @@ public partial class MainWindow
         runtime.Start();
         if (runtime.ReadInt(spliced.Document.Variables.Single().Id) != 1)
             throw new Exception("Inserted node not executed on original flow");
+        // Ctrl-click real card headers and duplicate only the selected induced subgraph in one undo.
+        void CtrlSelect(Guid id)
+        {
+            var card = a.GetVisualDescendants().OfType<Border>().Single(c => c.Tag is Guid tag && tag == id);
+            var header = (Border)((Canvas)card.Child!).Children[0];
+            var point = header.TranslatePoint(new Point(5, 5), a) ?? throw new Exception("Graph header layout unavailable");
+            header.RaiseEvent(new PointerPressedEventArgs(header, new Pointer(73, PointerType.Mouse, true), a, point, 1,
+                new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed), KeyModifiers.Control, 1));
+        }
+        CtrlSelect(originalEdge.ToNodeId);
+        var duplicate = Find<Button>(a, "GraphDuplicateButton");
+        if (!duplicate.IsEnabled || duplicate.Content?.ToString() != EditorLocalization.Get("GraphDuplicateGroup") ||
+            Action(a, "GraphDeleteNode").IsEnabled || !ReferenceEquals(a.GraphCloseStateForSmoke().Document, spliced.Document))
+            throw new Exception("Graph group selection should not edit the draft or permit unlabelled deletion");
+        CtrlSelect(firstStart); // Event selection is allowed for moving, but must block copying.
+        if (duplicate.IsEnabled) throw new Exception("Group containing an event must not be copied");
+        CtrlSelect(firstStart);
+        if (!duplicate.IsEnabled) throw new Exception("Removing event must restore group copy");
+        duplicate.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var grouped = a.GraphCloseStateForSmoke();
+        var copies = grouped.Document.Nodes.Skip(spliced.Document.Nodes.Length).ToArray();
+        var linksAdded = grouped.Document.Connections.Skip(spliced.Document.Connections.Length).ToArray();
+        var originals = spliced.Document.Nodes.Where(n => n.Id == inserted || n.Id == originalEdge.ToNodeId).ToArray();
+        if (copies.Length != 2 || linksAdded.Length != 1 ||
+            !grouped.Document.Nodes.Take(spliced.Document.Nodes.Length).SequenceEqual(spliced.Document.Nodes) ||
+            !grouped.Document.Connections.Take(spliced.Document.Connections.Length).SequenceEqual(spliced.Document.Connections) ||
+            !grouped.Document.Events.SequenceEqual(spliced.Document.Events) || !grouped.Document.Variables.SequenceEqual(spliced.Document.Variables) ||
+            copies.Any(n => spliced.Document.Nodes.Any(old => old.Id == n.Id)) ||
+            !copies.Select(n => n.NodeTypeId).SequenceEqual(originals.Select(n => n.NodeTypeId)) ||
+            copies.Zip(originals).Any(pair => Math.Abs((pair.First.Position.X - copies[0].Position.X) - (pair.Second.Position.X - originals[0].Position.X)) > 1e-8 ||
+                Math.Abs((pair.First.Position.Y - copies[0].Position.Y) - (pair.Second.Position.Y - originals[0].Position.Y)) > 1e-8) ||
+            linksAdded[0].FromNodeId != copies[Array.FindIndex(originals, n => n.Id == inserted)].Id ||
+            linksAdded[0].ToNodeId != copies[Array.FindIndex(originals, n => n.Id == originalEdge.ToNodeId)].Id ||
+            linksAdded[0].FromPortId != "out" || linksAdded[0].ToPortId != originalEdge.ToPortId ||
+            spliced.Document.Connections.Any(e => e.Id == linksAdded[0].Id))
+            throw new Exception("Graph group copied external flow, declarations or changed internal layout");
+        Action(a, "GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (!ReferenceEquals(a.GraphCloseStateForSmoke().Document, spliced.Document)) throw new Exception("Graph group requires one undo");
+        Action(a, "GraphRedo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (!ReferenceEquals(a.GraphCloseStateForSmoke().Document, grouped.Document)) throw new Exception("Graph group redo changed UUIDs");
+        Action(a, "GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        // Metadata is copied only to new identities; no external branch or variable declaration is created.
+        var noted = new SceneGraphDraft(spliced.Document, new());
+        noted.SetNodeNote(inserted, "Групповая заметка");
+        var beforeNoteCopy = noted.Document;
+        if (noted.CanDuplicateGroup(new[] { inserted, firstStart })) throw new Exception("Group accepted an event entry");
+        var noteCopies = noted.DuplicateGroup(new[] { inserted, originalEdge.ToNodeId }, 1000, 1000);
+        if (noted.NodeNote(noteCopies[Array.FindIndex(originals, n => n.Id == inserted)]) != "Групповая заметка" ||
+            noted.NodeNote(inserted) != "Групповая заметка") throw new Exception("Group did not preserve the source note and its copy");
+        noted.Undo(false);
+        if (!ReferenceEquals(noted.Document, beforeNoteCopy)) throw new Exception("Group note copy was not one undo");
         var insertedCard = a.GetVisualDescendants().OfType<Border>().Single(c => c.Tag is Guid tag && tag == inserted);
         var bypass = insertedCard.ContextMenu!.Items.OfType<MenuItem>().Single(m => m.Header?.ToString() == EditorLocalization.Get("GraphBypassNode"));
         if (!bypass.IsEnabled) throw new Exception("Bypass unavailable for uniquely connected ordinary node");
@@ -14644,6 +14819,7 @@ public partial class MainWindow
         await TraceSmokeStageAsync(nameof(VerifyInteractionScriptAsync), () => VerifyInteractionScriptAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyCollectibleRecipeAsync), () => VerifyCollectibleRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyObjectiveGateRecipeAsync), () => VerifyObjectiveGateRecipeAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyCompositeGateRecipeAsync), () => VerifyCompositeGateRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyConsumableRecipeAsync), () => VerifyConsumableRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyMissionHudRecipeAsync), () => VerifyMissionHudRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyQuestTurnInRecipeAsync), () => VerifyQuestTurnInRecipeAsync(root));
@@ -19655,6 +19831,7 @@ public partial class MainWindow
             await TraceAuthoringSmokeStageAsync(nameof(VerifySceneBackgroundCopyAsync), () => VerifySceneBackgroundCopyAsync(root));
             await TraceAuthoringSmokeStageAsync(nameof(VerifyInspectorTransformToolsAsync), () => VerifyInspectorTransformToolsAsync(root));
             await TraceAuthoringSmokeStageAsync(nameof(VerifyGroupTransformAsync), () => VerifyGroupTransformAsync(root));
+            await TraceAuthoringSmokeStageAsync(nameof(VerifyGroupRenameAsync), () => VerifyGroupRenameAsync(root));
             await TraceAuthoringSmokeStageAsync(nameof(VerifyGroupPivotAsync), () => VerifyGroupPivotAsync(root));
             await TraceAuthoringSmokeStageAsync(nameof(VerifyGroupAppearanceAsync), () => VerifyGroupAppearanceAsync(root));
             await TraceSmokeStageAsync(nameof(VerifyGroupRuntimeStateAsync), () => VerifyGroupRuntimeStateAsync(root));
