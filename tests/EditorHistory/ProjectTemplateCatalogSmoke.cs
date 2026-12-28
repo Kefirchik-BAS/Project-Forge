@@ -328,6 +328,8 @@ public partial class MainWindow
 
         bool contactEnabled = TemplateContactOption.IsEnabled, sessionEnabled = TemplateSessionLabOption.IsEnabled,
             userCSharpEnabled = TemplateUserCSharpLabOption.IsEnabled;
+        bool demoEnabled = TemplateDemoOption.IsEnabled, questEnabled = TemplateQuestLabOption.IsEnabled,
+            dialogueEnabled = TemplateDialogueLabOption.IsEnabled, relayEnabled = TemplateTimedRelayOption.IsEnabled;
         var originalSelection = ProjectTemplateChoice.SelectedItem;
         string? originalName = ProjectNameInput.Text;
         ProjectTemplateBrowserWindow? modal = null;
@@ -589,13 +591,21 @@ public partial class MainWindow
             if (ProjectTemplateChoice.SelectedItem != TemplateEmptyOption || ProjectNameInput.Text != "Каталог-шаблон-тест" || _currentProject is not null)
                 throw new Exception("Cancelled template browse modified the project launcher.");
 
+            // The minimal editor build has no bundled starter assets. Recommendations can already
+            // contain exactly one row (Empty), so a count-only wait may succeed before TextChanged.
+            TemplateDemoOption.IsEnabled = TemplateQuestLabOption.IsEnabled =
+                TemplateDialogueLabOption.IsEnabled = TemplateTimedRelayOption.IsEnabled = false;
             modal = await Open();
             list = Find<ListBox>(modal, "TemplateCatalogList");
+            await Until(() => list.Items.OfType<ProjectTemplateEntry>().Select(row => row.Id).SequenceEqual(["TemplateEmptyOption"]),
+                "Minimal recommendation fixture did not start with the one Empty row.");
             Find<TextBox>(modal, "TemplateCatalogSearch").Text = "session numbers";
-            await Until(() => list.Items.Count == 1, "English search failed in Russian editor.");
-            list.SelectedIndex = 0;
-            if (((ProjectTemplateEntry)list.SelectedItem!).Id != "TemplateSessionLabOption" ||
-                ProjectTemplateChoice.SelectedItem != TemplateEmptyOption || !Find<Button>(modal, "TemplateCatalogChoose").IsEnabled)
+            await Until(() => list.Items.OfType<ProjectTemplateEntry>().Select(row => row.Id).SequenceEqual(["TemplateSessionLabOption"]) &&
+                list.SelectedItem is ProjectTemplateEntry { Id: "TemplateSessionLabOption" } &&
+                Find<Button>(modal, "TemplateCatalogChoose").IsEnabled,
+                "English search did not settle on the exact Session template in the one-row fixture.");
+            if (ProjectTemplateChoice.SelectedItem != TemplateEmptyOption ||
+                ProjectNameInput.Text != "Каталог-шаблон-тест" || _currentProject is not null)
                 throw new Exception("Template draft selection modified launcher before confirmation.");
             CaptureTestWindow(modal, "project-template-catalog");
             Click(Find<Button>(modal, "TemplateCatalogChoose"));
@@ -643,10 +653,10 @@ public partial class MainWindow
             modal = await Open();
             list = Find<ListBox>(modal, "TemplateCatalogList");
             Find<TextBox>(modal, "TemplateCatalogSearch").Text = "local C# SDK";
-            await Until(() => list.Items.Count == 1, "Local C# example is not discoverable from catalog.");
-            list.SelectedIndex = 0;
-            if (((ProjectTemplateEntry)list.SelectedItem!).Id != "TemplateUserCSharpLabOption" ||
-                ProjectTemplateChoice.SelectedItem != TemplateSessionLabOption)
+            await Until(() => list.Items.OfType<ProjectTemplateEntry>().Select(row => row.Id).SequenceEqual(["TemplateUserCSharpLabOption"]) &&
+                list.SelectedItem is ProjectTemplateEntry { Id: "TemplateUserCSharpLabOption" } &&
+                Find<Button>(modal, "TemplateCatalogChoose").IsEnabled, "Local C# example is not discoverable from catalog.");
+            if (ProjectTemplateChoice.SelectedItem != TemplateSessionLabOption)
                 throw new Exception("Local C# catalog results changed the launcher before confirmation.");
             Click(Find<Button>(modal, "TemplateCatalogChoose"));
             await Until(() => ProjectTemplateChoice.SelectedItem == TemplateUserCSharpLabOption,
@@ -661,6 +671,10 @@ public partial class MainWindow
             TemplateContactOption.IsEnabled = contactEnabled;
             TemplateSessionLabOption.IsEnabled = sessionEnabled;
             TemplateUserCSharpLabOption.IsEnabled = userCSharpEnabled;
+            TemplateDemoOption.IsEnabled = demoEnabled;
+            TemplateQuestLabOption.IsEnabled = questEnabled;
+            TemplateDialogueLabOption.IsEnabled = dialogueEnabled;
+            TemplateTimedRelayOption.IsEnabled = relayEnabled;
             ProjectTemplateChoice.SelectedItem = originalSelection;
             ProjectNameInput.Text = originalName;
             EditorLocalization.Apply("ru");
