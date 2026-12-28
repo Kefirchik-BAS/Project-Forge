@@ -189,7 +189,7 @@ internal sealed partial class GraphEditorWindow : Window
     }
 
     /// <summary>Builds a scrollable canvas and a separate property panel; no disk writes occur during editing.</summary>
-    internal GraphEditorWindow(ForgeProjectManifest project, ForgeSceneManifest scene, SceneGraphSource? source, ForgeSceneManifest[]? catalog = null, Guid? attachTrigger = null, int scriptRecipe = 0, Guid? initialNode = null, InteractionScriptSettings? interaction = null, bool allowSceneSwitch = true, GraphSession? session = null, CollectibleScriptSettings? collectible = null, ObjectiveGateSettings? objective = null, QuestTurnInSettings? quest = null, LockedPortalSettings? lockedPortal = null, SharedSwitchSettings? sharedSwitch = null, CompositeGateSettings? compositeGate = null, ProgressZoneSettings? progressZone = null, TimedActivationSettings? timedActivation = null, StagedConversationSettings? stagedConversation = null)
+    internal GraphEditorWindow(ForgeProjectManifest project, ForgeSceneManifest scene, SceneGraphSource? source, ForgeSceneManifest[]? catalog = null, Guid? attachTrigger = null, int scriptRecipe = 0, Guid? initialNode = null, InteractionScriptSettings? interaction = null, bool allowSceneSwitch = true, GraphSession? session = null, CollectibleScriptSettings? collectible = null, ObjectiveGateSettings? objective = null, QuestTurnInSettings? quest = null, LockedPortalSettings? lockedPortal = null, SharedSwitchSettings? sharedSwitch = null, CompositeGateSettings? compositeGate = null, ProgressZoneSettings? progressZone = null, TimedActivationSettings? timedActivation = null, StagedConversationSettings? stagedConversation = null, BranchConversationSettings? branchConversation = null)
     {
         _project = project; _scene = scene; _digest = source?.Digest;
         var triggers = ProjectService.GraphTriggers(scene);
@@ -454,6 +454,10 @@ internal sealed partial class GraphEditorWindow : Window
         _redo = MakeButton("GraphRedo", () => { _draft.Undo(true); _groupNodes.Clear(); _armed = null; Refresh(); });
         advanced.Children.Add(_undo); advanced.Children.Add(_redo);
         advanced.Children.Add(MakeButton("GraphCheck", Validate));
+        var connectionAudit = MakeButton("GraphAuditTitle", async () => await ShowConnectionAuditAsync());
+        connectionAudit.Name = "GraphConnectionAuditButton";
+        ToolTip.SetTip(connectionAudit, T("GraphAuditHint"));
+        advanced.Children.Add(connectionAudit);
         advanced.Children.Add(MakeButton("GraphHome", GoToStart));
         var arrange=MakeButton("GraphArrange",()=>TryEdit(()=>
         {
@@ -678,6 +682,8 @@ internal sealed partial class GraphEditorWindow : Window
                         objective ?? throw new InvalidOperationException(T("ScriptObjectiveInvalid"))),
                     6 or 8 => _draft.AttachQuestTurnIn(_scene,_scene.Entities.Single(e=>e.Id==trigger),
                         quest??throw new InvalidOperationException(T("ScriptQuestInvalid"))),
+                    14 => _draft.AttachBranchConversation(_scene,_scene.Entities.Single(e=>e.Id==trigger),
+                        branchConversation??throw new InvalidOperationException(T("ScriptBranchInvalid"))),
                     13 => _draft.AttachStagedConversation(_scene,_scene.Entities.Single(e=>e.Id==trigger),
                         stagedConversation??throw new InvalidOperationException(T("ScriptStagesInvalid"))),
                     12 => _draft.AttachTimedActivation(_scene,_scene.Entities.Single(e=>e.Id==trigger),
@@ -1575,6 +1581,7 @@ internal sealed partial class GraphEditorWindow : Window
             _inspector.Children.Add(Label(EditorLocalization.Format("GraphGroupSelected", _groupNodes.Count), true));
             _inspector.Children.Add(Label(T("GraphGroupCopyHelp")));
             if (!_draft.CanDuplicateGroup(_groupNodes)) _inspector.Children.Add(Label(T("GraphGroupUnavailable")));
+            BuildGroupValueTools();
             return;
         }
         if (_selected is not Guid id || _draft.Find(id) is not { } node)

@@ -25,6 +25,7 @@ internal sealed partial class GraphEditorWindow
         AddTimedActivationEditButton(toolbar);
         AddProgressZoneEditButton(toolbar);
         AddCompositeGateEditButton(toolbar);
+        AddQuestTurnInEditButton(toolbar);
     }
 
     private void RefreshDialogueTextButton()
@@ -33,6 +34,7 @@ internal sealed partial class GraphEditorWindow
         RefreshTimedActivationEditButton();
         RefreshProgressZoneEditButton();
         RefreshCompositeGateEditButton();
+        RefreshQuestTurnInEditButton();
         var shape=_draft.DialogueText();
         if(_dialogueTextButton is not null)_dialogueTextButton.IsVisible=shape is not null;
         if(_dialogueProximityButton is not null)_dialogueProximityButton.IsVisible=shape is not null&&!shape.Topology.Zone.HasValue;

@@ -6887,6 +6887,7 @@ public partial class MainWindow
 
     private async Task VerifyAnimationTimelineAsync(DirectoryInfo root)
     {
+        VerifySpritePathGrammar();
         var project = await _projectService.CreateFromTemplateAsync(root.FullName, "Animation timeline", Path.GetFullPath("samples/2D-Demo"));
         var scene = await _projectService.LoadMainSceneAsync(project);
         string directory = Path.GetDirectoryName(project.ProjectFilePath)!;
@@ -11148,6 +11149,189 @@ public partial class MainWindow
         finally { StopRuntime(); }
         if ((await ProjectService.ReadSceneGraphSourceAsync(project, scene))?.Digest != graph.Digest)
             throw new Exception("Breakpoint modified authored graph");
+    }
+
+    /// <summary>Review all incomplete flow findings, navigate to the exact draft node, and preserve the source and undo stack.</summary>
+    private async Task VerifyGraphConnectionAuditAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Connection audit");
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        var draft = SceneGraphDraft.Create("Connections", []);
+        if (GraphConnectionAudit.Inspect(draft).Length != 0) throw new Exception("Valid initial graph flagged");
+        var start = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Start).Id;
+        var end = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.End).Id;
+        var message = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Message).Id;
+        var branch = draft.AddNode(GraphNodeTypes.BranchIntGe, 330, 420);
+        draft.Connect(start, "out", branch);
+        draft.Connect(branch, "true", message);
+        var loose = draft.AddNode(GraphNodeTypes.Message, 650, 540);
+        draft.SetProperties(loose, "Exact isolated message", null, 0);
+        draft.Connect(loose, "out", end);
+        var functionEntry = draft.AddFunction("Independent", 100, 800, 700);
+        var original = draft.Document;
+        var findings = GraphConnectionAudit.Inspect(draft);
+        if (findings.Length != 2 ||
+            !findings.Contains(new(GraphConnectionAudit.Kind.MissingOutput, branch, "false")) ||
+            !findings.Contains(new(GraphConnectionAudit.Kind.Unreachable, loose)) ||
+            findings.Any(f => f.Node == functionEntry) || !ReferenceEquals(original, draft.Document))
+            throw new Exception("Connection audit missed branch/output or treated function as detached");
+        // Malformed source can be inspected without claiming ambiguous links are traversable.
+        var conflicting = new GraphConnection { Id = Guid.NewGuid(), FromNodeId = branch, FromPortId = "true",
+            ToNodeId = loose, ToPortId = "in" };
+        var malformed = new GraphConnection { Id = Guid.NewGuid(), FromNodeId = loose, FromPortId = "out",
+            ToNodeId = Guid.NewGuid(), ToPortId = "in" };
+        var damaged = new SceneGraphDraft(original with { Connections = [..original.Connections, conflicting, malformed] }, []);
+        var damage = GraphConnectionAudit.Inspect(damaged);
+        if (!damage.Contains(new(GraphConnectionAudit.Kind.DuplicateOutput, branch, "true")) ||
+            !damage.Contains(new(GraphConnectionAudit.Kind.InvalidLink, loose, "out", malformed.Id)))
+            throw new Exception("Invalid/ambiguous flow not identified");
+        byte[] source = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(original);
+        var window = new GraphEditorWindow(project, scene, new SceneGraphSource(original, source));
+        var shown = window.ShowDialog<bool>(this);
+        try
+        {
+            await Task.Delay(100);
+            window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "GraphConnectionAuditButton")
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Window? audit = null;
+            for (int i = 0; i < 100; i++)
+            {
+                audit = window.OwnedWindows.FirstOrDefault(w => w.Name == "GraphConnectionAuditWindow" && w.IsVisible);
+                if (audit is not null) break;
+                await Task.Delay(20);
+            }
+            if (audit is null) throw new Exception("Connection audit window not opened");
+            var list = audit.GetVisualDescendants().OfType<ListBox>().Single(x => x.Name == "GraphAuditFindings");
+            if (list.ItemCount != 3) throw new Exception("Compiler and both structural findings not listed");
+            var filter = audit.GetVisualDescendants().OfType<ComboBox>().Single(x => x.Name == "GraphAuditFilter");
+            filter.SelectedIndex = 5;
+            await Task.Delay(60);
+            if (list.ItemCount != 1 || !audit.GetVisualDescendants().OfType<TextBlock>()
+                .Any(x => x.Name == "GraphAuditDetail" && x.Text?.Contains(loose.ToString("D")) == true))
+                throw new Exception("Unreachable category lost exact identity");
+            audit.GetVisualDescendants().OfType<Button>().Single(x => x.Name == "GraphAuditGo")
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+            if (!window.GetVisualDescendants().OfType<TextBox>().Any(x => x.Name == "GraphMessageText" && x.Text == "Exact isolated message") ||
+                window.GetVisualDescendants().OfType<Button>().Single(b => b.Content?.ToString() == EditorLocalization.Get("GraphUndo")).IsEnabled ||
+                File.Exists(Path.Combine(Path.GetDirectoryName(project.ProjectFilePath)!, ProjectService.SceneGraphRelative(scene.SceneId))))
+                throw new Exception("Audit navigation edited/published draft or selected wrong duplicate node");
+        }
+        finally { foreach (var owner in window.OwnedWindows.ToArray()) owner.Close(); window.Close(false); await shown; }
+    }
+
+    /// <summary>Apply a reviewed mixed-value batch, guard stale and invalid edits, and preserve exact node, variable and edge identities.</summary>
+    private async Task VerifyGraphGroupValuesAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Group graph values");
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        var draft = SceneGraphDraft.Create("Group values", []);
+        var aVar = draft.AddVariable("First", 0); var bVar = draft.AddVariable("Second", 0);
+        var a = draft.AddNode(GraphNodeTypes.AddInt, 200, 320); draft.SetProperties(a, "", aVar, 2);
+        var b = draft.AddNode(GraphNodeTypes.AddInt, 530, 320); draft.SetProperties(b, "", bVar, 5);
+        var start = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Start).Id;
+        var msg = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Message).Id;
+        draft.Connect(start, "out", a); draft.Connect(a, "out", b); draft.Connect(b, "out", msg);
+        draft.SetNodeNote(a, "Keep note");
+        var asset = await ProjectService.SaveSceneGraphAsync(project, scene, draft.Document, null);
+        var source = await ProjectService.ReadSceneGraphSourceAsync(project, scene) ?? throw new Exception("Batch source missing");
+        var direct = new SceneGraphDraft(source.Document, []);
+        Guid[] selected = [a,b];
+        var plan = direct.PrepareGroupValueEdit(selected, "3", true);
+        if (plan.Changed != 2 || !plan.Rows.Select(row => (row.Before,row.After)).SequenceEqual(new[]{("2","5"),("5","8")}) ||
+            !ReferenceEquals(direct.Document, source.Document) || direct.CanUndo)
+            throw new Exception("Relative group preview modified source or lost document order");
+        try { direct.PrepareGroupValueEdit(selected, int.MaxValue.ToString(), true); throw new Exception("Overflow accepted"); } catch (OverflowException) { }
+        try { direct.ApplyGroupValueEdit(plan, [a,msg]); throw new Exception("Stale group accepted"); } catch (InvalidOperationException) { }
+        if (direct.CanUndo || !ReferenceEquals(direct.Document, source.Document) || direct.GroupValueTargets([start,a]).Length != 0 ||
+            direct.GroupValueTargets([a,msg]).Length != 0)
+            throw new Exception("Invalid/stale group changed source");
+        if (!direct.ApplyGroupValueEdit(plan,selected)) throw new Exception("Valid batch not committed");
+        var changed = direct.Document;
+        var instance = direct.Compile().Instantiate(); instance.Start();
+        if (instance.ReadInt(aVar) != 5 || instance.ReadInt(bVar) != 8 || direct.NodeNote(a) != "Keep note" ||
+            !ReferenceEquals(changed.Connections,source.Document.Connections) || !ReferenceEquals(changed.Variables,source.Document.Variables) ||
+            !changed.Nodes.Where(n => n.Id != a && n.Id != b).SequenceEqual(source.Document.Nodes.Where(n => n.Id != a && n.Id != b)))
+            throw new Exception("Batch changed links, initial values, note or unaffected nodes");
+        direct.Undo(false); if (!ReferenceEquals(direct.Document,source.Document) || direct.CanUndo) throw new Exception("Group edit must be one Undo");
+        direct.Undo(true); if (!ReferenceEquals(direct.Document,changed)) throw new Exception("Group redo lost exact edit");
+        var none = direct.PrepareGroupValueEdit(selected,"0",true);
+        if (direct.ApplyGroupValueEdit(none,selected)) throw new Exception("No-op group accepted");
+        var other = direct.AddNode(GraphNodeTypes.AddInt,800,400); direct.SetProperties(other,"",bVar,0,operandVariable:aVar);
+        if (direct.GroupValueTargets([a,other]).Length != 0) throw new Exception("Group would replace a variable operand");
+        var divideA = direct.AddNode(GraphNodeTypes.DivideInt,100,900); direct.SetProperties(divideA,"",aVar,3);
+        var divideB = direct.AddNode(GraphNodeTypes.DivideInt,430,900); direct.SetProperties(divideB,"",aVar,4);
+        var old = direct.Document;
+        try { direct.PrepareGroupValueEdit([divideA,divideB],"-3",true); throw new Exception("Zero divisor group accepted"); } catch (InvalidOperationException) { }
+        if (!ReferenceEquals(old,direct.Document)) throw new Exception("Invalid group partly applied");
+        var msgB = direct.AddNode(GraphNodeTypes.Message,900,900); direct.SetProperties(msgB,"Second message",null,0);
+        var textPlan = direct.PrepareGroupValueEdit([msg,msgB],"One shared text",false);
+        if (textPlan.Changed != 2 || !direct.ApplyGroupValueEdit(textPlan,[msg,msgB]) ||
+            SceneGraphDraft.ReadValue(direct.Find(msg)!,"text") != "One shared text" || SceneGraphDraft.ReadValue(direct.Find(msgB)!,"text") != "One shared text")
+            throw new Exception("Message group failed");
+
+        var editor = new GraphEditorWindow(project, scene, source, initialNode:a);
+        var shown = editor.ShowDialog<bool>(this);
+        T Find<T>(Window window,string name) where T:Control => window.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        async Task<Window> Open()
+        {
+            Click(Find<Button>(editor,"GraphGroupValueButton"));
+            for(int i=0;i<100;i++)
+            {
+                if(editor.OwnedWindows.FirstOrDefault(w=>w.Name=="GraphGroupValueWindow"&&w.IsVisible) is {} window) return window;
+                await Task.Delay(20);
+            }
+            throw new Exception("Group value window not opened");
+        }
+        try
+        {
+            await Task.Delay(150);
+            var card = editor.GetVisualDescendants().OfType<Border>().Single(c=>c.Tag is Guid tag&&tag==b);
+            var header = (Border)((Canvas)card.Child!).Children[0];
+            var point = header.TranslatePoint(new Point(5,5),editor) ?? throw new Exception("Group header layout missing");
+            header.RaiseEvent(new PointerPressedEventArgs(header,new Pointer(73,PointerType.Mouse,true),editor,point,1,
+                new PointerPointProperties(RawInputModifiers.LeftMouseButton,PointerUpdateKind.LeftButtonPressed),KeyModifiers.Control,1));
+            var modal = await Open();
+            var input = Find<TextBox>(modal,"GraphGroupValueInput");
+            var mode = Find<ComboBox>(modal,"GraphGroupValueMode");
+            var preview = Find<Button>(modal,"GraphGroupValuePreview");
+            var apply = Find<Button>(modal,"GraphGroupValueApply");
+            if (!string.IsNullOrEmpty(input.Text) || apply.IsEnabled) throw new Exception("Mixed values prefilled silently");
+            mode.SelectedIndex=1; input.Text="3"; Click(preview); await Task.Delay(60);
+            if (!apply.IsEnabled || Find<ListBox>(modal,"GraphGroupValuePreviewList").ItemCount!=2 ||
+                Find<TextBlock>(modal,"GraphGroupValueDetail").Text?.Contains(a.ToString("D"))!=true)
+                throw new Exception("Exact batch preview missing");
+            input.Text="4"; Click(apply); await Task.Delay(60);
+            if (!modal.IsVisible || apply.IsEnabled || !ReferenceEquals(editor.GraphCloseStateForSmoke().Document,editor.GraphCloseStateForSmoke().Baseline))
+                throw new Exception("Unreviewed input accepted");
+            modal.Close(); await Task.Delay(60);
+            modal=await Open(); input=Find<TextBox>(modal,"GraphGroupValueInput"); mode=Find<ComboBox>(modal,"GraphGroupValueMode");
+            mode.SelectedIndex=1; input.Text="3"; Click(Find<Button>(modal,"GraphGroupValuePreview")); await Task.Delay(60);
+            CaptureTestWindow(modal,"graph-group-value-preview");
+            Click(Find<Button>(modal,"GraphGroupValueApply")); await Task.Delay(100);
+            var authored=editor.GraphCloseStateForSmoke();
+            if (!authored.Draft.CanUndo || SceneGraphDraft.ReadValue(authored.Draft.Find(a)!,"value")!="5" ||
+                SceneGraphDraft.ReadValue(authored.Draft.Find(b)!,"value")!="8") throw new Exception("Batch UI apply failed");
+            Button Action(string key)=>editor.GetVisualDescendants().OfType<Button>().Single(x=>x.Content?.ToString()==EditorLocalization.Get(key));
+            Click(Action("GraphUndo"));
+            if(!ReferenceEquals(editor.GraphCloseStateForSmoke().Document,authored.Baseline)||editor.GraphCloseStateForSmoke().Draft.CanUndo)
+                throw new Exception("Batch UI undo was not atomic");
+            Click(Action("GraphRedo"));
+            if(!ReferenceEquals(editor.GraphCloseStateForSmoke().Document,authored.Document)) throw new Exception("Batch UI redo changed snapshot");
+            var stillSaved=await ProjectService.ReadSceneGraphSourceAsync(project,scene);
+            if(stillSaved is null||!stillSaved.Bytes.SequenceEqual(asset.Bytes)) throw new Exception("Batch preview wrote source without Save");
+            Click(Action("SaveNow"));
+            if(await Task.WhenAny(shown,Task.Delay(5000))!=shown||!await shown) throw new Exception("Batch normal Save failed");
+            var saved=await ProjectService.LoadSceneGraphAsync(project,scene)??throw new Exception("Batch source not saved");
+            var execution=saved.Compiled.Instantiate();execution.Start();
+            if(execution.ReadInt(aVar)!=5||execution.ReadInt(bVar)!=8) throw new Exception("Batch saved runtime values wrong");
+        }
+        finally
+        {
+            foreach(var owner in editor.OwnedWindows.ToArray()) owner.Close();
+            if(editor.IsVisible) editor.Close(false);
+        }
     }
 
     private async Task VerifyGraphEditorAsync(DirectoryInfo root)
@@ -15432,6 +15616,8 @@ public partial class MainWindow
         await TraceSmokeStageAsync(nameof(VerifyGraphAuthoringRevisionAsync), () => VerifyGraphAuthoringRevisionAsync(root));
         await TraceAuthoringSmokeStageAsync(nameof(VerifyGraphCloseGuardAsync), () => VerifyGraphCloseGuardAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyGraphEditorAsync), () => VerifyGraphEditorAsync(root));
+        await TraceAuthoringSmokeStageAsync(nameof(VerifyGraphConnectionAuditAsync), () => VerifyGraphConnectionAuditAsync(root));
+        await TraceAuthoringSmokeStageAsync(nameof(VerifyGraphGroupValuesAsync), () => VerifyGraphGroupValuesAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyGraphNodeNotesAsync), () => VerifyGraphNodeNotesAsync(root));
         await TraceAuthoringSmokeStageAsync(nameof(VerifyGraphCommentRegionsAsync), () => VerifyGraphCommentRegionsAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyGraphFunctionsAsync), () => VerifyGraphFunctionsAsync(root));
@@ -15493,12 +15679,14 @@ public partial class MainWindow
         await TraceSmokeStageAsync(nameof(VerifyMissionHudRecipeAsync), () => VerifyMissionHudRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyStateIndicatorRecipeAsync), () => VerifyStateIndicatorRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyQuestTurnInRecipeAsync), () => VerifyQuestTurnInRecipeAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyExistingQuestTurnInEditAsync), () => VerifyExistingQuestTurnInEditAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyRepeatableExchangeRecipeAsync), () => VerifyRepeatableExchangeRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifySharedSwitchRecipeAsync), () => VerifySharedSwitchRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyProgressZoneRecipeAsync), () => VerifyProgressZoneRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyExistingProgressZoneEditAsync), () => VerifyExistingProgressZoneEditAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyTimedActivationRecipeAsync), () => VerifyTimedActivationRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyExistingTimedActivationEditAsync), () => VerifyExistingTimedActivationEditAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyBranchConversationRecipeAsync), () => VerifyBranchConversationRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyStagedConversationRecipeAsync), () => VerifyStagedConversationRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyExistingStagedConversationTextAsync), () => VerifyExistingStagedConversationTextAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyLockedPortalRecipeAsync), () => VerifyLockedPortalRecipeAsync(root));
@@ -17707,6 +17895,23 @@ public partial class MainWindow
             deep.Add(Make("Depth " + i, 0) with { ParentId = deep.Count == 0 ? null : deep[^1].Id });
         if (SceneHierarchy2D.TreeRows(deep.ToArray())[^1].Depth != SceneHierarchy2D.MaxDepth)
             throw new Exception("Valid depth boundary rejected");
+        // A deepest-first path fills the scratch; subsequent independent paths must
+        // start empty, even when they follow a previously resolved ancestor.
+        var independentForest = new[] { parentB }.Concat(deep.AsEnumerable().Reverse())
+            .Concat(new[] { locked, parentA, child, grandchild }).ToArray();
+        var forestDepths = SceneHierarchy2D.Validate(independentForest);
+        if (forestDepths.Count != independentForest.Length || forestDepths[parentB.Id] != 0 ||
+            forestDepths[deep[^1].Id] != SceneHierarchy2D.MaxDepth || forestDepths[locked.Id] != 0 ||
+            forestDepths[parentA.Id] != 0 || forestDepths[child.Id] != 1 || forestDepths[grandchild.Id] != 2)
+            throw new Exception("Independent hierarchy walks shared stale scratch");
+        Guid missingParent = Guid.NewGuid();
+        try
+        {
+            SceneHierarchy2D.Validate([parentA, child, locked with { ParentId = missingParent }]);
+            throw new Exception("Missing parent accepted after valid branch");
+        }
+        catch (InvalidDataException error) when (error.Message == "Scene parent is missing: " + missingParent) { }
+
         deep.Add(Make("Too deep", 0) with { ParentId = deep[^1].Id });
         try { SceneHierarchy2D.Validate(deep.ToArray()); throw new Exception("Depth limit ignored"); }
         catch (InvalidDataException) { }

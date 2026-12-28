@@ -11,6 +11,403 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Author one exclusive branch with two distinct inputs, exercise both choices and reopen the saved decision.</summary>
+    private async Task VerifyBranchConversationRecipeAsync(DirectoryInfo root)
+    {
+        const string key="Dialogue.Choice",occupied="Dialogue.Other",prompt="Куда направимся? 1 — сад, 2 — башня.",first="Путь в сад выбран.",second="Путь к башне выбран.",caption="Путь: ";
+        string L(string resource)=>EditorLocalization.Get(resource);
+        var project=await _projectService.CreateAsync(root.FullName,"Разговор с выбором");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        ForgeSceneEntity Object(string name,double x)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name},new ForgeTransform2D(x,0,0,1,1));
+        ForgeSceneEntity Zone(string name,double x,int action=0)=>SceneBox2D.Write(Object(name,x),new SceneBox2D(12,30,IsTrigger:true,TriggerAction:action));
+        var player=SceneBox2D.Write(Object("Игрок",0),new SceneBox2D(4,4));var npc=Zone("Собеседник",60);var checkpoint=Zone("Точка",100,6);
+        HudButton Choice(string title,double x)=>new(){Id=Guid.NewGuid(),Text=title,Anchor=HudAnchor.TopRight,OffsetX=x,OffsetY=12,Width=130,Height=40,FontSize=16,Color="#FFFFFF",Background="#205040"};
+        var garden=Choice("1 · Сад",154);var tower=Choice("2 · Башня",12);
+        var text=new HudText{Id=Guid.NewGuid(),Text=caption,Anchor=HudAnchor.TopLeft,OffsetX=12,OffsetY=8,Width=200,Height=30,FontSize=17,Color="#FFFFFF",Binding=new HudBinding{Source=HudValueSource.SessionInt,SessionKey=key}};
+        scene=SceneCheckpointAutosave.Write(SceneHud.Write(new ScenePlayer(player.Id,60).Write(scene with{Entities=[player,npc,checkpoint]}),
+            new HudDocument{Version=1,Texts=[text],Buttons=[garden,tower]}),true);
+        await _projectService.SaveSceneAsync(project,scene);
+        var catalog=await _projectService.LoadSceneCatalogAsync(project,scene);
+        var initial=SceneGraphDraft.Create("Диалог",ProjectService.GraphTriggers(scene),ProjectService.GraphSceneTargets(scene,catalog),
+            ProjectService.GraphEntities(scene),ProjectService.GraphButtons(scene),ProjectService.GraphHudElements(scene),hudTexts:ProjectService.GraphHudTexts(scene));
+        var start=initial.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
+        var continuation=initial.Document.Connections.Single(e=>e.FromNodeId==start&&e.FromPortId=="out").ToNodeId;
+        var writer=initial.AddNode(GraphNodeTypes.CommandSessionInt,600,300);initial.SetProperties(writer,occupied,null,1,sessionOperation:"set");
+        initial.Connect(start,"out",writer);initial.Connect(writer,"out",continuation);
+        var original=initial.Document;var settings=new BranchConversationSettings(key,prompt,first,second,"1",garden.Id,"2",tower.Id);
+        foreach(var invalid in new[]{settings with{StateKey=occupied},settings with{FirstKey="2"},settings with{FirstButton=tower.Id},settings with{FirstKey=null,FirstButton=null},settings with{SecondText=" "},settings with{FirstKey="W"},settings with{SecondButton=Guid.NewGuid()},settings with{StateKey=CollectibleScriptSettings.FlagKey(npc.Id)}})
+        {
+            try{initial.AttachBranchConversation(scene,npc,invalid);throw new Exception("Invalid branch accepted");}catch(InvalidOperationException){}
+            if(!ReferenceEquals(initial.Document,original))throw new Exception("Invalid branch changed graph");
+        }
+        await ProjectService.SaveSceneGraphAsync(project,scene,initial.Document,null);
+        var preset=MechanicPreset.All.Single(p=>p.Id=="BranchConversation");
+        if(preset.Unavailable(scene,npc,false,false) is not null||preset.Unavailable(scene,player,false,false) is null||preset.Unavailable(scene,checkpoint,false,false) is null)
+            throw new Exception("Branch conversation catalog eligibility");
+        await ShowProjectAsync(project);RefreshHierarchy(npc.Id);OnAttachVisualScriptClick(this,new RoutedEventArgs());
+        async Task Until(Func<bool> ok,string error){for(int i=0;i<200&&!ok();i++)await Task.Delay(40);if(!ok())throw new Exception(error);}
+        TriggerScriptPickerWindow? picker=null;
+        await Until(()=>(picker=OwnedWindows.OfType<TriggerScriptPickerWindow>().SingleOrDefault(w=>w.IsVisible)) is not null,"Branch conversation picker missing");
+        T Find<T>(string name)where T:Control=>picker!.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        try
+        {
+            Find<ComboBox>("TriggerScriptRecipe").SelectedIndex=14;
+            var apply=Find<Button>("TriggerScriptApply");var resource=Find<TextBox>("TriggerBranchState");
+            await Until(()=>resource.IsEffectivelyVisible&&!Find<TextBox>("TriggerStagesKey").IsEffectivelyVisible,"Branch conversation exposed unrelated settings");
+            resource.Text=key;Find<TextBox>("TriggerBranchPrompt").Text=prompt;Find<TextBox>("TriggerBranchFirst").Text=first;Find<TextBox>("TriggerBranchSecond").Text=second;
+            var inputs1=Find<ComboBox>("TriggerBranchKey1");var inputs2=Find<ComboBox>("TriggerBranchKey2");
+            inputs1.SelectedItem=inputs1.Items.Cast<object>().Single(o=>o.ToString()=="1");
+            inputs2.SelectedItem=inputs2.Items.Cast<object>().Single(o=>o.ToString()=="2");
+            var buttons1=Find<ComboBox>("TriggerBranchButton1");var buttons2=Find<ComboBox>("TriggerBranchButton2");
+            buttons1.SelectedItem=buttons1.Items.Cast<object>().Single(o=>o.ToString()!.Contains(garden.Id.ToString("D")));
+            buttons2.SelectedItem=buttons2.Items.Cast<object>().Single(o=>o.ToString()!.Contains(tower.Id.ToString("D")));
+            await Until(()=>apply.IsEnabled,"Valid branch conversation unavailable");
+            resource.Text=occupied;await Until(()=>!apply.IsEnabled,"Branch accepted existing writer");
+            resource.Text=key;await Until(()=>apply.IsEnabled,"Branch key not restored");
+            inputs2.SelectedItem=inputs2.Items.Cast<object>().Single(o=>o.ToString()=="1");await Until(()=>!apply.IsEnabled,"Branch accepted duplicate key");
+            inputs2.SelectedItem=inputs2.Items.Cast<object>().Single(o=>o.ToString()=="2");
+            buttons2.SelectedItem=buttons2.Items.Cast<object>().Single(o=>o.ToString()!.Contains(garden.Id.ToString("D")));await Until(()=>!apply.IsEnabled,"Branch accepted duplicate HUD input");
+            buttons2.SelectedItem=buttons2.Items.Cast<object>().Single(o=>o.ToString()!.Contains(tower.Id.ToString("D")));
+            await Until(()=>apply.IsEnabled&&Find<TextBlock>("TriggerBranchPreview").Text is {} preview&&preview.Contains(key)&&preview.Contains(prompt)&&preview.Contains(first)&&preview.Contains(second)&&preview.Contains(garden.Id.ToString("D"))&&preview.Contains(tower.Id.ToString("D")),"Branch preview missing exact choices");
+            CaptureTestWindow(picker!,"branch-conversation-preview");
+            apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Until(()=>!picker!.IsVisible,"Branch picker not closed");
+        }finally{if(picker?.IsVisible==true)picker.Close();}
+        GraphEditorWindow? graph=null;
+        await Until(()=>(graph=OwnedWindows.OfType<GraphEditorWindow>().SingleOrDefault(w=>w.IsVisible)) is not null,"Branch graph editor missing");
+        try
+        {
+            Button Action(string resource)=>graph!.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L(resource));
+            var undo=Action("GraphUndo");var redo=Action("GraphRedo");
+            if(!undo.IsEnabled)throw new Exception("Branch missing undo");
+            undo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Until(()=>!undo.IsEnabled&&redo.IsEnabled,"Branch not one undo");
+            redo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Until(()=>undo.IsEnabled,"Branch redo missing");
+            Action("SaveNow").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Until(()=>!graph!.IsVisible,"Branch graph not saved");
+        }finally{if(graph?.IsVisible==true)graph.Close(false);}
+        var authored=await ProjectService.LoadSceneGraphAsync(project,scene)??throw new Exception("Branch graph missing");
+        if(authored.Document.Nodes.Any(n=>n.NodeTypeId is GraphNodeTypes.Timer or GraphNodeTypes.Win or GraphNodeTypes.Lose or GraphNodeTypes.ChangeScene)||
+            !SceneSessionKeyCatalog.WrittenKeys(scene,authored.Document).SetEquals(new[]{key,occupied}))
+            throw new Exception("Branch created unexpected timer, terminal or state");
+        foreach(var selected in new[]{1,2})
+        {
+            var session=new GraphSessionState();var instance=authored.Compiled.Instantiate(session:session);instance.Start();
+            Guid chosen=selected==1?garden.Id:tower.Id,other=selected==1?tower.Id:garden.Id;string line=selected==1?first:second;
+            if(instance.ClickUi(chosen,GraphCompiler.MaxNodes).Message!=L("ScriptStagesOutside")||session.Read(key)!=0)throw new Exception("Branch outside input");
+            if(instance.Enter(npc.Id).Message!=prompt||instance.ClickUi(chosen,GraphCompiler.MaxNodes).Message!=line||session.Read(key)!=selected)throw new Exception("Branch first choice");
+            if(instance.ClickUi(other,GraphCompiler.MaxNodes).Message!=line||session.Read(key)!=selected)throw new Exception("Branch changed decision");
+            instance.Exit(npc.Id);if(instance.Enter(npc.Id).Message!=line)throw new Exception("Branch reentry did not show result");
+            session.TryWrite(key,int.MaxValue);
+            if(instance.ClickUi(other,GraphCompiler.MaxNodes).Message!=L("ScriptBranchUnknown")||session.Read(key)!=int.MaxValue)throw new Exception("Branch changed unknown carried state");
+        }
+        try
+        {
+            OnRunClick(this,new RoutedEventArgs());OnPauseRuntimeClick(this,new RoutedEventArgs());
+            var world=_runtimeService??throw new Exception("Branch F5 missing");await Task.Delay(100);world.SetPreviewFocus(true);
+            void Step(int ticks){for(int i=0;i<ticks;i++)OnStepRuntimeClick(this,new RoutedEventArgs());}
+            void Walk(int direction,int ticks){world.SetMovementKey(direction,true);Step(ticks);world.SetMovementKey(direction,false);}
+            void Press(string input){world.SetGraphKey(input,true);Step(1);world.SetGraphKey(input,false);Step(1);}
+            void Expect(int value,string message){if(world.SessionState.Read(key)!=value||world.LogicStatus!=message||world.GameEnded)throw new Exception("Branch F5 mismatch "+value+"/"+world.SessionState.Read(key)+"/"+world.LogicStatus);}
+            Press("1");Expect(0,L("ScriptStagesOutside"));Walk(3,60);Expect(0,prompt);
+            world.SetGraphKey("1",true);Step(10);Expect(1,first);world.SetGraphKey("1",false);Step(1);
+            world.QueueHudClick(tower.Id);Step(1);Expect(1,first);Walk(3,40);
+            var saved=world.CaptureCheckpoint()??throw new Exception("Branch F5 checkpoint missing");
+            if(saved.Zone!=checkpoint.Id||saved.SharedState?.Read(key)!=1)throw new Exception("Branch F5 checkpoint decision");
+            Press("2");Expect(1,L("ScriptStagesOutside"));Walk(1,40);Expect(1,first);
+        }finally{StopRuntime();}
+        string runtime=Path.Combine(root.FullName,"BranchRuntimeFixture"),parent=Path.Combine(root.FullName,"BranchExport"),saves=Path.Combine(root.FullName,"BranchSaves");
+        Directory.CreateDirectory(Path.Combine(runtime,"Engine"));Directory.CreateDirectory(Path.Combine(runtime,"Editor"));Directory.CreateDirectory(parent);
+        File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");WriteRuntimeFixtureManifest(runtime);
+        string exe=await ProjectService.ExportGameAsync(runtime,parent,project,scene),data=Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj");
+        var exported=await _projectService.OpenAsync(data);var auto=CheckpointSaveStore.Autosave(saves,exported.ProjectId);
+        var game=RuntimePreviewWindow.OpenGame(data,saves);
+        bool Displays(string t)=>game.GetVisualDescendants().OfType<TextBlock>().Any(label=>label.IsEffectivelyVisible&&label.Text==t);
+        bool Count(int n)=>Displays(caption+n);
+        void Move(PhysicalKey input,bool down)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=down?KeyDownEvent:KeyUpEvent,PhysicalKey=input});
+        void Click(Guid button)=>game.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid id&&id==button).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        void SmallWindow(){game.Width=640;game.Height=420;game.Show();}
+        async Task Approach(PhysicalKey direction,string message)
+        {Move(direction,true);await Until(()=>Displays(message),"Branch standalone NPC unreachable");Move(direction,false);}
+        try
+        {
+            SmallWindow();await Until(()=>Count(0),"Branch standalone initial HUD");Click(tower.Id);await Until(()=>Count(0)&&Displays(L("ScriptStagesOutside")),"Branch standalone outside input");
+            await Approach(PhysicalKey.D,prompt);Click(tower.Id);await Until(()=>Count(2)&&Displays(second),"Branch standalone second path");
+            Click(garden.Id);await Until(()=>Count(2)&&Displays(second),"Branch standalone decision changed");
+            Move(PhysicalKey.D,true);await Until(()=>auto.Exists()&&auto.Load().ZoneId==checkpoint.Id&&auto.Load().Session.Any(v=>v.Key==key&&v.Value==2),"Branch standalone save");Move(PhysicalKey.D,false);
+        }finally{game.Close();}
+        game=RuntimePreviewWindow.OpenGame(data,saves);
+        try
+        {
+            SmallWindow();await Until(()=>Count(0),"Branch standalone reopen fresh state");
+            game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.Escape});game.UpdateLayout();
+            var slots=game.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="GameSaveSlotChoice");
+            slots.SelectedIndex=CheckpointSaveStore.SlotCount;
+            var load=game.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L("GameLoadCheckpoint"));
+            await Until(()=>load.IsEffectivelyVisible&&load.IsEnabled,"Branch auto load unavailable");
+            load.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Until(()=>Count(2),"Branch decision not restored");
+            Click(garden.Id);await Until(()=>Count(2)&&Displays(L("ScriptStagesOutside")),"Branch restored outside input");
+            await Approach(PhysicalKey.A,second);Click(garden.Id);await Until(()=>Count(2)&&Displays(second),"Branch restored decision overwritten");
+            CaptureTestWindow(game,"branch-conversation-restored-small");
+        }finally{game.Close();}
+    }
+
+    /// <summary>Re-edit existing delivery/exchange costs and rewards, retaining both incomplete and completed old saves.</summary>
+    private async Task VerifyExistingQuestTurnInEditAsync(DirectoryInfo root)
+    {
+        const string stock="EditQuest.Stock",flag="EditQuest.Done",reward="EditQuest.Reward",oldSuccess="Сдано раньше",newSuccess="Новая сдача принята",captionStock="Запас: ",captionFlag="Сдано: ",captionReward="Награда: ";
+        string L(string resource)=>EditorLocalization.Get(resource);
+        var project=await _projectService.CreateAsync(root.FullName,"Edit quest delivery");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        ForgeSceneEntity Object(string name,double x)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name},new ForgeTransform2D(x,0,0,1,1));
+        ForgeSceneEntity Zone(string name,double x,int action=0)=>SceneBox2D.Write(Object(name,x),new SceneBox2D(12,30,IsTrigger:true,TriggerAction:action));
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        const string sprite="Assets/Sprites/crystal.png";Directory.CreateDirectory(Path.Combine(directory,"Assets/Sprites"));
+        File.Copy(Path.GetFullPath("samples/2D-Demo/Assets/Sprites/crystal.png"),Path.Combine(directory,sprite));
+        ForgeSceneEntity Item(string name,double x)=>ForgeSceneSprite2D.Write(Zone(name,x),sprite);
+        var player=SceneBox2D.Write(Object("Игрок",0),new SceneBox2D(4,4));var early=Item("Первые образцы",25);var before=Zone("Точка до сдачи",55,6);
+        var recipient=Zone("Получатель",90);var late=Item("Дополнительные образцы",130);var after=Zone("Точка после сдачи",170,6);
+        var button=new HudButton{Id=Guid.NewGuid(),Text="Сдать",Anchor=HudAnchor.TopRight,OffsetX=12,OffsetY=12,Width=160,Height=40,FontSize=16,Color="#FFFFFF",Background="#205040"};
+        HudText Text(string caption,string key,double y)=>new(){Id=Guid.NewGuid(),Text=caption,Anchor=HudAnchor.TopLeft,OffsetX=12,OffsetY=y,Width=260,Height=30,FontSize=17,
+            Color="#FFFFFF",Binding=new HudBinding{Source=HudValueSource.SessionInt,SessionKey=key}};
+        scene=SceneCheckpointAutosave.Write(SceneHud.Write(new ScenePlayer(player.Id,60).Write(scene with{Entities=[player,early,before,recipient,late,after]}),
+            new HudDocument{Version=1,Texts=[Text(captionStock,stock,8),Text(captionFlag,flag,42),Text(captionReward,reward,76)],Buttons=[button]}),true);
+        await _projectService.SaveSceneAsync(project,scene);
+        var catalog=await _projectService.LoadSceneCatalogAsync(project,scene);
+        SceneGraphDraft New(HashSet<Guid>? targets=null)=>SceneGraphDraft.Create("Сдача задания",ProjectService.GraphTriggers(scene),targets??ProjectService.GraphSceneTargets(scene,catalog),
+            ProjectService.GraphEntities(scene),ProjectService.GraphButtons(scene),ProjectService.GraphHudElements(scene),hudTexts:ProjectService.GraphHudTexts(scene));
+        var settings=new QuestTurnInSettings(stock,2,flag,oldSuccess,"E",button.Id,QuestTurnInAction.Stay,RewardKey:reward,RewardAmount:3);
+        var initialDraft=New();initialDraft.AttachPersistentCollectible(early,new(stock,2,captionStock));initialDraft.AttachPersistentCollectible(late,new(stock,3,captionStock));
+        initialDraft.AttachQuestTurnIn(scene,recipient,settings);
+        await ProjectService.SaveSceneGraphAsync(project,scene,initialDraft.Document,null);
+        var source=await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Quest edit initial graph missing");
+        SceneGraphDraft Draft(GraphDocument doc)=>new(doc,ProjectService.GraphTriggers(scene),ProjectService.GraphSceneTargets(scene,catalog),
+            ProjectService.GraphEntities(scene),ProjectService.GraphButtons(scene),ProjectService.GraphHudElements(scene),hudTexts:ProjectService.GraphHudTexts(scene));
+        var fixture=Draft(source.Document);var shape=fixture.QuestTurnInEdits(scene).Single();
+        var original=shape.Initial;var edited=new QuestTurnInEditValues(4,5,newSuccess);
+        string missing=shape.MissingPrefix(4);
+        if(shape.Trigger!=recipient.Id||shape.StockKey!=stock||shape.CompletionKey!=flag||shape.RewardKey!=reward||shape.Repeatable||
+            shape.Key!="E"||shape.Button!=button.Id||shape.Action!=QuestTurnInAction.Stay||shape.OtherWrites!=2||
+            original!=new QuestTurnInEditValues(2,3,oldSuccess)||fixture.ApplyQuestTurnInEdit(scene,shape,original)||fixture.CanUndo||shape.ChangedCount(edited)!=3)
+            throw new Exception("Quest edit initial identity or no-op incorrect");
+        foreach(var invalid in new[]{edited with{Required=0},edited with{RewardAmount=0},edited with{RewardAmount=1_000_001},edited with{SuccessText=" "}})
+        {
+            try{fixture.ApplyQuestTurnInEdit(scene,shape,invalid);throw new Exception("Quest edit invalid settings accepted");}catch(InvalidOperationException){}
+            if(fixture.CanUndo||!ReferenceEquals(fixture.Document,source.Document))throw new Exception("Quest edit invalid mutated graph");
+        }
+        var stale=Draft(source.Document);var staleShape=stale.QuestTurnInEdits(scene).Single();
+        stale.SetProperties(staleShape.Success,"Свежая правка",null,0);var retained=stale.Document;
+        try{stale.ApplyQuestTurnInEdit(scene,staleShape,edited);throw new Exception("Quest edit stale capture accepted");}catch(InvalidOperationException){}
+        if(!ReferenceEquals(retained,stale.Document))throw new Exception("Quest edit stale apply mutated draft");
+        var altered=Draft(source.Document);altered.SetProperties(shape.Spend,stock,null,3,sessionOperation:"subtract");
+        if(altered.QuestTurnInEdits(scene).Length!=0)throw new Exception("Quest edit mismatched cost accepted");
+        Guid capacity=shape.Capacity??throw new Exception("Quest edit reward capacity missing");
+        var badCapacity=Draft(source.Document);badCapacity.SetProperties(capacity,reward,null,int.MaxValue,sessionOperation:"le");
+        if(badCapacity.QuestTurnInEdits(scene).Length!=0)throw new Exception("Quest edit altered capacity accepted");
+        var competing=Draft(source.Document);var writer=competing.AddNode(GraphNodeTypes.CommandSessionInt,400,3200);
+        competing.SetProperties(writer,flag,null,0,sessionOperation:"set");
+        if(competing.QuestTurnInEdits(scene).Length!=0)throw new Exception("Quest edit second completion writer accepted");
+        var external=Draft(source.Document);var eventNode=external.AddNode(GraphNodeTypes.KeyDown,400,3200);external.SetProperties(eventNode,"F",null,0);
+        external.Connect(eventNode,"out",shape.Spend);
+        if(external.QuestTurnInEdits(scene).Length!=0)throw new Exception("Quest edit unrelated entry into transaction accepted");
+        var custom=Draft(source.Document);var missingNode=source.Document.Nodes.Single(n=>n.Id==shape.Missing);
+        custom.SetProperties(missingNode.Id,"Произвольное сообщение",SceneGraphDraft.ReadId(missingNode,"variable_id"),0);
+        if(custom.QuestTurnInEdits(scene).Length!=0)throw new Exception("Quest edit arbitrary numerical prefix accepted");
+
+        // The same editor supports repeatable exchange, retaining atomic capacity/quota guards and authored English format.
+        var exchange=New();exchange.AttachQuestTurnIn(scene,recipient,settings with{CompletionKey="",Repeatable=true});
+        var trade=exchange.QuestTurnInEdits(scene).Single();
+        var tradeMissing=exchange.Document.Nodes.Single(n=>n.Id==trade.Missing);
+        string english=string.Format(System.Globalization.CultureInfo.InvariantCulture,EditorLocalization.DialogVariants("ScriptQuestMissing")[1],2);
+        exchange.SetProperties(tradeMissing.Id,english,SceneGraphDraft.ReadId(tradeMissing,"variable_id"),0);
+        trade=exchange.QuestTurnInEdits(scene).Single();
+        if(!trade.Repeatable||trade.CompletionKey is not null||!exchange.ApplyQuestTurnInEdit(scene,trade,edited))throw new Exception("Quest edit exchange shape unavailable");
+        trade=exchange.QuestTurnInEdits(scene).Single();
+        if(trade.MissingPrefix(4)!=string.Format(System.Globalization.CultureInfo.InvariantCulture,EditorLocalization.DialogVariants("ScriptQuestMissing")[1],4))
+            throw new Exception("Quest edit exchange language changed");
+        var state=new GraphSessionState();state.TryWrite(stock,7);state.TryWrite(reward,int.MaxValue-4);
+        var instance=exchange.Compile().Instantiate(session:state);instance.Start();instance.Enter(recipient.Id);
+        if(instance.ClickUi(button.Id,GraphCompiler.MaxNodes).Message!=L("ScriptQuestRewardFull")||state.Read(stock)!=7||state.Read(reward)!=int.MaxValue-4)
+            throw new Exception("Quest edit exchange overflow spent stock");
+        state.TryWrite(reward,int.MaxValue-5);instance.ClickUi(button.Id,GraphCompiler.MaxNodes);
+        if(state.Read(stock)!=3||state.Read(reward)!=int.MaxValue)throw new Exception("Quest edit exchange exact capacity failed");
+        state.TryWrite(stock,8);state.TryWrite(reward,0);instance.ClickUi(button.Id,GraphCompiler.MaxNodes);instance.ClickUi(button.Id,GraphCompiler.MaxNodes);
+        if(state.Read(stock)!=0||state.Read(reward)!=10||instance.ClickUi(button.Id,GraphCompiler.MaxNodes).Message!=trade.MissingPrefix(4)+"0")
+            throw new Exception("Quest edit exchange repeated amounts incorrect");
+        var quota=new GraphSessionState();quota.TryWrite(stock,4);for(int i=1;i<GraphSessionState.MaxKeys;i++)quota.TryWrite("Quota."+i,1);
+        instance=exchange.Compile().Instantiate(session:quota);instance.Start();instance.Enter(recipient.Id);
+        try{instance.ClickUi(button.Id,GraphCompiler.MaxNodes);throw new Exception("Quest edit exchange quota fault missing");}catch(GraphDiagnosticException){}
+        if(quota.Read(stock)!=4||quota.Read(reward)!=0)throw new Exception("Quest edit exchange quota partial write");
+        // Preserve actual transition outcome/target in a generated one-time delivery.
+        Guid destination=Guid.NewGuid();var transition=New([destination]);
+        transition.AttachQuestTurnIn(scene,recipient,settings with{Action=QuestTurnInAction.ChangeScene,Destination=destination});
+        var transitionShape=transition.QuestTurnInEdits(scene).Single();
+        if(transitionShape.Destination!=destination||!transition.ApplyQuestTurnInEdit(scene,transitionShape,edited))throw new Exception("Quest edit transition shape unavailable");
+        var carried=new GraphSessionState();carried.TryWrite(stock,4);
+        instance=transition.Compile().Instantiate(session:carried);instance.Start();instance.Enter(recipient.Id);
+        var outcome=instance.ClickUi(button.Id,GraphCompiler.MaxNodes);
+        if(!outcome.Commands.Any(c=>c.Kind==GraphGameCommandKind.ChangeScene&&c.SceneId==destination)||carried.Read(flag)!=1||carried.Read(reward)!=5)
+            throw new Exception("Quest edit transition outcome changed");
+        // A ready QuestLab without a reward remains editable without inventing a reward key or writer.
+        var labProject=await _projectService.CreateFromTemplateAsync(root.FullName,"Edit quest without reward check",Path.GetFullPath("samples/2D-Demo"),questLab:true);
+        var labScene=await _projectService.LoadMainSceneAsync(labProject);
+        var labSource=await ProjectService.ReadSceneGraphSourceAsync(labProject,labScene)??throw new Exception("Quest edit QuestLab graph missing");
+        var labDraft=new SceneGraphDraft(labSource.Document,ProjectService.GraphTriggers(labScene),sceneEntities:ProjectService.GraphEntities(labScene),
+            sceneButtons:ProjectService.GraphButtons(labScene),hudElements:ProjectService.GraphHudElements(labScene),hudTexts:ProjectService.GraphHudTexts(labScene));
+        var labShape=labDraft.QuestTurnInEdits(labScene).Single();
+        if(labShape.RewardKey is not null||labShape.Capacity.HasValue||!labDraft.ApplyQuestTurnInEdit(labScene,labShape,labShape.Initial with{Required=2}))
+            throw new Exception("Quest edit no-reward QuestLab unavailable");
+
+        // Capture separate genuine old standalone checkpoints: unfinished stock and completed old reward.
+        string runtime=Path.Combine(root.FullName,"QuestEditRuntime"),oldParent=Path.Combine(root.FullName,"QuestEditOld"),newParent=Path.Combine(root.FullName,"QuestEditNew");
+        string pendingSaves=Path.Combine(root.FullName,"QuestEditPendingSaves"),completedSaves=Path.Combine(root.FullName,"QuestEditCompletedSaves");
+        Directory.CreateDirectory(Path.Combine(runtime,"Engine"));Directory.CreateDirectory(Path.Combine(runtime,"Editor"));Directory.CreateDirectory(oldParent);Directory.CreateDirectory(newParent);
+        File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");WriteRuntimeFixtureManifest(runtime);
+        string Data(string exe)=>Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj");
+        string oldData=Data(await ProjectService.ExportGameAsync(runtime,oldParent,project,scene));
+        var oldExport=await _projectService.OpenAsync(oldData);
+        var pending=CheckpointSaveStore.Autosave(pendingSaves,oldExport.ProjectId);var completed=CheckpointSaveStore.Autosave(completedSaves,oldExport.ProjectId);
+        var game=RuntimePreviewWindow.OpenGame(oldData,pendingSaves);
+        bool Displays(string t)=>game.GetVisualDescendants().OfType<TextBlock>().Any(label=>label.IsEffectivelyVisible&&label.Text==t);
+        bool Counts(int s,int f,int r)=>Displays(captionStock+s)&&Displays(captionFlag+f)&&Displays(captionReward+r);
+        async Task Until(Func<bool> ok,string error){for(int i=0;i<240&&!ok();i++)await Task.Delay(40);if(!ok())throw new Exception(error);}
+        void Move(PhysicalKey key,bool down)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=down?KeyDownEvent:KeyUpEvent,PhysicalKey=key});
+        void ClickDelivery()=>game.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid id&&id==button.Id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        void SmallWindow(){game.Width=640;game.Height=420;game.Show();}
+        async Task Approach(PhysicalKey direction,string prompt)
+        {Move(direction,true);await Until(()=>Displays(prompt),"Quest edit recipient unreachable");Move(direction,false);}
+        try
+        {
+            SmallWindow();await Until(()=>Counts(0,0,0),"Quest edit old pending initial HUD");
+            Move(PhysicalKey.D,true);await Until(()=>Counts(2,0,0)&&pending.Exists()&&pending.Load().ZoneId==before.Id,"Quest edit old pending autosave missing");Move(PhysicalKey.D,false);
+        }finally{game.Close();}
+        game=RuntimePreviewWindow.OpenGame(oldData,completedSaves);
+        try
+        {
+            SmallWindow();await Until(()=>Counts(0,0,0),"Quest edit old completion initial HUD");
+            await Approach(PhysicalKey.D,settings.NearPrompt);ClickDelivery();await Until(()=>Counts(0,1,3)&&Displays(oldSuccess),"Quest edit old successful delivery");
+            Move(PhysicalKey.D,true);await Until(()=>Counts(3,1,3)&&completed.Exists()&&completed.Load().ZoneId==after.Id,"Quest edit old completed autosave missing");Move(PhysicalKey.D,false);
+        }finally{game.Close();}
+        var pendingSave=pending.Load();var completedSave=completed.Load();
+        int SavedValue(IEnumerable<SavedSessionValue> values,string key)=>values.FirstOrDefault(v=>v.Key==key)?.Value??0;
+        if(SavedValue(pendingSave.Session,stock)!=2||SavedValue(pendingSave.Session,flag)!=0||
+            SavedValue(completedSave.Session,stock)!=3||SavedValue(completedSave.Session,flag)!=1||SavedValue(completedSave.Session,reward)!=3)
+            throw new Exception("Quest edit old saves incorrect");
+
+        byte[] sceneBytes=File.ReadAllBytes(scene.SceneFilePath),graphBefore=source.Bytes.ToArray();
+        await ShowProjectAsync(project);
+        var opening=ShowSceneGraphAsync();GraphEditorWindow? graph=null;
+        static T Find<T>(Window window,string name)where T:Control=>window.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+        static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Button Action(Window window,string resource)=>window.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L(resource));
+        async Task<SceneGraphSource> SavedSource()=>await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Quest edit graph source disappeared");
+        try
+        {
+            await Until(()=>(graph=OwnedWindows.OfType<GraphEditorWindow>().SingleOrDefault(w=>w.IsVisible)) is not null,"Quest edit graph editor missing");
+            var window=graph??throw new Exception("Quest edit graph null");
+            var launch=Find<Button>(window,"GraphQuestTurnInEditButton");if(!launch.IsEffectivelyVisible)throw new Exception("Quest edit toolbar button missing");
+            Click(Action(window,"GraphMoreTools"));
+            async Task<QuestTurnInEditWindow> Open()
+            {
+                Click(launch);await Until(()=>window.OwnedWindows.OfType<QuestTurnInEditWindow>().Any(w=>w.IsVisible),"Quest edit modal missing");
+                return window.OwnedWindows.OfType<QuestTurnInEditWindow>().Single(w=>w.IsVisible);
+            }
+            void Set(QuestTurnInEditWindow dialog)
+            {
+                Find<TextBox>(dialog,"QuestEditRequired").Text="4";Find<TextBox>(dialog,"QuestEditReward").Text="5";
+                Find<TextBox>(dialog,"QuestEditSuccess").Text=newSuccess;
+            }
+            var modal=await Open();
+            try
+            {
+                var apply=Find<Button>(modal,"QuestEditApply");string identity=Find<TextBlock>(modal,"QuestEditIdentity").Text??"";
+                if(apply.IsEnabled||!identity.Contains(recipient.Id.ToString("D"))||!identity.Contains(stock)||!identity.Contains(flag)||!identity.Contains(reward)||
+                    !identity.Contains(button.Id.ToString("D"))||!Find<TextBlock>(modal,"QuestEditOtherWriters").IsEffectivelyVisible)
+                    throw new Exception("Quest edit identity/no-op/other writers incorrect");
+                Set(modal);await Until(()=>apply.IsEnabled,"Quest edit valid draft rejected");
+                Find<TextBox>(modal,"QuestEditReward").Text="0";await Until(()=>!apply.IsEnabled,"Quest edit accepted removal of reward");
+                Click(Find<Button>(modal,"QuestEditReset"));await Until(()=>!apply.IsEnabled&&Find<TextBox>(modal,"QuestEditRequired").Text=="2","Quest edit reset failed");
+                Set(modal);await Until(()=>apply.IsEnabled,"Quest edit valid draft not restored");
+                Click(Find<Button>(modal,"QuestEditCancel"));await Until(()=>!modal.IsVisible,"Quest edit cancel not closed");
+            }
+            finally{if(modal.IsVisible)modal.Close();}
+            var afterCancel=await SavedSource();
+            if(Action(window,"GraphUndo").IsEnabled||!graphBefore.SequenceEqual(afterCancel.Bytes))throw new Exception("Quest edit cancel changed graph/disk");
+            modal=await Open();
+            try
+            {
+                Set(modal);var apply=Find<Button>(modal,"QuestEditApply");
+                await Until(()=>apply.IsEnabled&&Find<TextBlock>(modal,"QuestEditPreview").Text!.Contains(missing)&&
+                    Find<TextBlock>(modal,"QuestEditPreview").Text!.Contains((int.MaxValue-5).ToString())&&Find<TextBlock>(modal,"QuestEditChanges").Text!.Contains("2 → 4")&&
+                    Find<TextBlock>(modal,"QuestEditChanges").Text!.Contains("3 → 5"),"Quest edit preview capacity/old-new missing");
+                CaptureTestWindow(modal,"quest-turn-in-edit-preview");
+                Click(apply);await Until(()=>!modal.IsVisible,"Quest edit apply not closed");
+            }
+            finally{if(modal.IsVisible)modal.Close();}
+            await Until(()=>Action(window,"GraphUndo").IsEnabled,"Quest edit missing Undo");
+            var afterApply=await SavedSource();if(!graphBefore.SequenceEqual(afterApply.Bytes))throw new Exception("Quest edit apply wrote before Save");
+            Click(Action(window,"GraphUndo"));await Until(()=>!Action(window,"GraphUndo").IsEnabled&&Action(window,"GraphRedo").IsEnabled,"Quest edit not one Undo");
+            modal=await Open();
+            try{if(Find<TextBox>(modal,"QuestEditRequired").Text!="2"||Find<TextBox>(modal,"QuestEditReward").Text!="3")throw new Exception("Quest edit Undo incorrect");Click(Find<Button>(modal,"QuestEditCancel"));await Until(()=>!modal.IsVisible,"Quest edit undo modal not closed");}
+            finally{if(modal.IsVisible)modal.Close();}
+            Click(Action(window,"GraphRedo"));await Until(()=>Action(window,"GraphUndo").IsEnabled&&!Action(window,"GraphRedo").IsEnabled,"Quest edit redo missing");
+            Click(Action(window,"SaveNow"));await Until(()=>!window.IsVisible,"Quest edit Save not closed");await opening;
+        }
+        finally{if(graph?.IsVisible==true)graph.Close(false);await opening;}
+        var saved=await SavedSource();var afterShape=Draft(saved.Document).QuestTurnInEdits(scene).Single();
+        if(afterShape.Initial!=edited||afterShape.StockKey!=stock||afterShape.CompletionKey!=flag||afterShape.RewardKey!=reward||afterShape.Repeatable||
+            !sceneBytes.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)))throw new Exception("Quest edit saved values/scene incorrect");
+        var changed=new Dictionary<Guid,string>{{shape.Enough,"value"},{shape.Spend,"value"},{shape.Missing,"text"},{capacity,"value"},{shape.Award!.Value,"value"},{shape.Success,"text"}};
+        var reversed=saved.Document with{Nodes=saved.Document.Nodes.Select(n=>changed.TryGetValue(n.Id,out var property)?n with
+            {Properties=new Dictionary<string,System.Text.Json.JsonElement>(n.Properties){[property]=source.Document.Nodes.Single(old=>old.Id==n.Id).Properties[property]}}:n).ToArray()};
+        if(!graphBefore.SequenceEqual(GraphJson.Serialize(reversed)))throw new Exception("Quest edit changed unrelated graph data");
+
+        try
+        {
+            OnRunClick(this,new RoutedEventArgs());OnPauseRuntimeClick(this,new RoutedEventArgs());
+            var world=_runtimeService??throw new Exception("Quest edit F5 missing");await Task.Delay(100);world.SetPreviewFocus(true);
+            void Step(int ticks){for(int i=0;i<ticks;i++)OnStepRuntimeClick(this,new RoutedEventArgs());}
+            void Walk(int direction,Func<bool> done,string error)
+            {
+                world.SetMovementKey(direction,true);for(int i=0;i<260&&!done()&&!world.GameEnded;i++)Step(1);
+                world.SetMovementKey(direction,false);if(!done())throw new Exception(error);
+            }
+            void Press(){world.SetGraphKey("E",true);Step(1);world.SetGraphKey("E",false);Step(1);}
+            void Expect(int s,int f,int r,string message)
+            {if(world.SessionState.Read(stock)!=s||world.SessionState.Read(flag)!=f||world.SessionState.Read(reward)!=r||world.LogicStatus!=message)throw new Exception("Quest edit F5 mismatch "+s+"/"+f+"/"+r+" "+world.LogicStatus);}
+            Walk(3,()=>world.LogicStatus==settings.NearPrompt,"Quest edit F5 recipient unreachable");Press();Expect(2,0,0,missing+"2");
+            Walk(3,()=>world.SessionState.Read(stock)==5,"Quest edit F5 late sample unreachable");Press();Expect(5,0,0,L("ScriptQuestOutside"));
+            Walk(1,()=>world.LogicStatus==settings.NearPrompt,"Quest edit F5 recipient return");
+            world.SetGraphKey("E",true);Step(10);Expect(1,1,5,newSuccess);world.SetGraphKey("E",false);Step(1);
+            world.QueueHudClick(button.Id);Step(1);Expect(1,1,5,L("ScriptQuestAlready"));
+        }finally{StopRuntime();}
+        string data=Data(await ProjectService.ExportGameAsync(runtime,newParent,project,scene));
+        var exported=await _projectService.OpenAsync(data);if(exported.ProjectId!=oldExport.ProjectId)throw new Exception("Quest edit changed export project identity");
+        async Task Load(CheckpointSaveStore autosave,int s,int f,int r)
+        {
+            SmallWindow();await Until(()=>Counts(0,0,0),"Quest edit re-export fresh state");
+            game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.Escape});game.UpdateLayout();
+            var slots=game.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="GameSaveSlotChoice");
+            slots.SelectedIndex=CheckpointSaveStore.SlotCount;
+            var load=game.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L("GameLoadCheckpoint"));
+            await Until(()=>load.IsEffectivelyVisible&&load.IsEnabled&&autosave.Exists(),"Quest edit previous autosave load unavailable");
+            load.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Until(()=>Counts(s,f,r),"Quest edit previous saved values not restored");
+        }
+        game=RuntimePreviewWindow.OpenGame(data,pendingSaves);
+        try
+        {
+            await Load(pending,2,0,0);await Approach(PhysicalKey.D,settings.NearPrompt);
+            ClickDelivery();await Until(()=>Counts(2,0,0)&&Displays(missing+"2"),"Quest edit restored new requirement denial");
+            Move(PhysicalKey.D,true);await Until(()=>Counts(5,0,0),"Quest edit restored late sample");Move(PhysicalKey.D,false);
+            await Approach(PhysicalKey.A,settings.NearPrompt);ClickDelivery();
+            await Until(()=>Counts(1,1,5)&&Displays(newSuccess),"Quest edit restored new reward/delivery");
+            ClickDelivery();await Until(()=>Counts(1,1,5)&&Displays(L("ScriptQuestAlready")),"Quest edit duplicate restored reward");
+        }finally{game.Close();}
+        game=RuntimePreviewWindow.OpenGame(data,completedSaves);
+        try
+        {
+            await Load(completed,3,1,3);await Approach(PhysicalKey.A,L("ScriptQuestAlready"));
+            ClickDelivery();await Until(()=>Counts(3,1,3)&&Displays(L("ScriptQuestAlready")),"Quest edit previously completed save re-charged or rewarded");
+        }finally{game.Close();}
+    }
+
     /// <summary>Re-edit both composite thresholds and feedback; an older save keeps its counts and faces the new gate checks.</summary>
     private async Task VerifyExistingCompositeGateEditAsync(DirectoryInfo root)
     {
