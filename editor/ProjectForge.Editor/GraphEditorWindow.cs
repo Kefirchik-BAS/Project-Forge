@@ -336,7 +336,8 @@ internal sealed partial class GraphEditorWindow : Window
             if (recipe is not { } settings) return;
             TryEdit(() =>
             {
-                _selected = settings.ContactSound is { } sound ? _draft.InsertContactSoundRecipe(_scene,_project.Materials,sound) :
+                _selected = settings.Indicator is { } indicator ? _draft.InsertStateIndicatorRecipe(_scene,indicator) :
+                    settings.ContactSound is { } sound ? _draft.InsertContactSoundRecipe(_scene,_project.Materials,sound) :
                     settings.Mission is { } mission ? _draft.InsertMissionHudRecipe(_scene, mission) :
                     settings.Consumable is { } consumable ? _draft.InsertConsumableRecipe(_scene, consumable) :
                     _draft.InsertRecipe(settings.Index, settings.Message, settings.Variable, settings.Threshold);
@@ -472,6 +473,7 @@ internal sealed partial class GraphEditorWindow : Window
         zoomFit.Name="GraphZoomFitButton";
         advanced.Children.Add(zoomOut); advanced.Children.Add(_zoomText); advanced.Children.Add(zoomIn);
         advanced.Children.Add(zoomReset); advanced.Children.Add(zoomFit);
+        advanced.Children.Add(CreateSnapToggle());
         var toolArea = new StackPanel { Spacing = 3 };
         if (session is not null)
             toolArea.Children.Add(BuildGraphTabs(session));
@@ -1093,38 +1095,50 @@ internal sealed partial class GraphEditorWindow : Window
         InstallNodeResize(card, content, node);
         Point start = default; bool dragging = false;
         GraphNode[] moving = [];
+        GraphSnapSession? snapSession = null;
         header.PointerPressed += (_, e) =>
         {
             if (!e.GetCurrentPoint(header).Properties.IsLeftButtonPressed) return;
             if (e.KeyModifiers.HasFlag(KeyModifiers.Control)) { ToggleGroupNode(node.Id); e.Handled = true; return; }
             _selected = node.Id; RefreshSelection(); RefreshInspector();
             moving = _draft.Document.Nodes.Where(n => n.Id == node.Id || _groupNodes.Contains(n.Id)).ToArray();
+            snapSession = _magnetAlignment ? CaptureSnapGeometry(moving) : null;
             start = e.GetPosition(_canvas); dragging = true; e.Pointer.Capture(header); e.Handled = true;
         };
         header.PointerMoved += (_, e) =>
         {
             if (!dragging) return;
             var delta = e.GetPosition(_canvas) - start;
-            double dx = Math.Clamp(delta.X, 4 - _originX - moving.Min(n => n.Position.X), 100000 - moving.Max(n => n.Position.X));
-            double dy = Math.Clamp(delta.Y, 4 - _originY - moving.Min(n => n.Position.Y), 100000 - moving.Max(n => n.Position.Y));
+            GraphSnapSession.Result? snap = _magnetAlignment && snapSession is not null &&
+                !e.KeyModifiers.HasFlag(KeyModifiers.Alt) && (Math.Abs(delta.X) + Math.Abs(delta.Y)) * _zoom >= 2
+                ? snapSession.Align(delta, Math.Min(32, 8 / _zoom)) : null;
+            var requested = snap?.Offset ?? delta;
+            double dx = Math.Clamp(requested.X, 4 - _originX - moving.Min(n => n.Position.X), 100000 - moving.Max(n => n.Position.X));
+            double dy = Math.Clamp(requested.Y, 4 - _originY - moving.Min(n => n.Position.Y), 100000 - moving.Max(n => n.Position.Y));
             foreach (var n in moving)
             {
                 Canvas.SetLeft(_cards[n.Id], n.Position.X + _originX + dx);
                 Canvas.SetTop(_cards[n.Id], n.Position.Y + _originY + dy);
             }
             DrawEdges();
+            if (snap is { } aligned && snapSession is not null)
+            {
+                ShowSnapGuide(_snapVerticalGuide, snapSession, aligned.Horizontal, new Vector(dx, dy), true);
+                ShowSnapGuide(_snapHorizontalGuide, snapSession, aligned.Vertical, new Vector(dx, dy), false);
+            }
+            else ClearSnapGuides();
         };
         header.PointerReleased += (_, e) =>
         {
             if (!dragging) return;
-            dragging = false; e.Pointer.Capture(null);
+            dragging = false; e.Pointer.Capture(null); ClearSnapGuides(); snapSession = null;
             var x = Canvas.GetLeft(card) - _originX; var y = Canvas.GetTop(card) - _originY;
             _draft.MoveGroup(moving.Select(n => n.Id).ToHashSet(), x - node.Position.X, y - node.Position.Y); Refresh(); e.Handled = true;
         };
         header.PointerCaptureLost += (_, _) =>
         {
             if (!dragging) return;
-            dragging = false;
+            dragging = false; ClearSnapGuides(); snapSession = null;
             foreach (var n in moving)
             {
                 Canvas.SetLeft(_cards[n.Id], n.Position.X + _originX);

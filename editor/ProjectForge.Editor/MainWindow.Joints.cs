@@ -32,12 +32,17 @@ public sealed partial class MainWindow
     /// <summary>Shows authored joint anchors for selected or visible-collider entities; the overlay is not a collider.</summary>
     private void DrawDistanceJoints(ForgeSceneEntity[] entities)
     {
-        var lookup = entities.ToDictionary(e => e.Id);
+        bool showAll = ShowBoxes.IsChecked == true;
+        // The scene admission validator checks every joint independently of this editor overlay.
+        if (!showAll && _selectedEntityId is null && _groupSelection.Length == 0) return;
+        Dictionary<Guid, ForgeSceneEntity>? lookup = null;
         foreach (var e in entities)
         {
             if (_hiddenObjects.Contains(e.Id) || SceneDistanceJoint2D.Read(e) is not { } joint ||
-                !lookup.TryGetValue(joint.Target,out var target) || _hiddenObjects.Contains(target.Id) ||
-                (!IsSelected(e.Id) && !IsSelected(target.Id) && ShowBoxes.IsChecked != true)) continue;
+                (!showAll && !IsSelected(e.Id) && !IsSelected(joint.Target)) || _hiddenObjects.Contains(joint.Target)) continue;
+            // Do not allocate an index for an ordinary scene with no visible joint guides.
+            lookup ??= entities.ToDictionary(item => item.Id);
+            if (!lookup.TryGetValue(joint.Target, out var target)) continue;
             Point first = DistanceJointWindow.Anchor(ForgeSceneTransform2D.Read(e),joint.AnchorX,joint.AnchorY);
             Point last = DistanceJointWindow.Anchor(ForgeSceneTransform2D.Read(target),joint.TargetAnchorX,joint.TargetAnchorY);
             Point Screen(Point p) => new(SceneCanvas.Bounds.Width/2+_cameraOffset.X+p.X*_cameraZoom,

@@ -9,6 +9,112 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Author a decorative state indicator from real graph recipes, then observe F5 and exported game visuals.</summary>
+    private async Task VerifyStateIndicatorRecipeAsync(DirectoryInfo root)
+    {
+        const string state="Puzzle.Power",startKey="Puzzle.StartCalls";
+        var project=await _projectService.CreateAsync(root.FullName,"Индикатор состояния");
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        const string sprite="Assets/Sprites/crystal.png";Directory.CreateDirectory(Path.Combine(directory,"Assets/Sprites"));
+        File.Copy(Path.GetFullPath("samples/2D-Demo/Assets/Sprites/crystal.png"),Path.Combine(directory,sprite));
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        ForgeSceneEntity Object(string name,double x)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name},new ForgeTransform2D(x,0,0,1,1));
+        ForgeSceneEntity Sprite(string name,double x)=>ForgeSceneSprite2D.Write(Object(name,x),sprite);
+        var player=SceneBox2D.Write(Object("Игрок",0),new SceneBox2D(4,4));
+        var toggle=SceneBox2D.Write(Object("Рычаг",60),new SceneBox2D(12,30,IsTrigger:true));
+        var lamp=Sprite("Лампа",110);var other=Sprite("Лампа",150);var owned=Sprite("Чужая логика",185);
+        var physical=SceneBox2D.Write(Sprite("Коллайдер",220),new SceneBox2D(4,4));
+        var button=new HudButton{Id=Guid.NewGuid(),Text="Щёлкнуть",Anchor=HudAnchor.TopRight,OffsetX=12,OffsetY=12,Width=160,Height=40,FontSize=16,Color="#FFFFFF",Background="#205040"};
+        var text=new HudText{Id=Guid.NewGuid(),Text="Энергия: ",Anchor=HudAnchor.TopLeft,OffsetX=12,OffsetY=8,Width=260,Height=30,FontSize=17,Color="#FFFFFF",Binding=new HudBinding{Source=HudValueSource.SessionInt,SessionKey=state}};
+        scene=SceneHud.Write(new ScenePlayer(player.Id,60).Write(scene with{Entities=[player,toggle,lamp,other,owned,physical]}),new HudDocument{Version=1,Texts=[text],Buttons=[button]});
+        await _projectService.SaveSceneAsync(project,scene);
+        var catalog=await _projectService.LoadSceneCatalogAsync(project,scene);
+        SceneGraphDraft New()=>SceneGraphDraft.Create("Индикатор",ProjectService.GraphTriggers(scene),ProjectService.GraphSceneTargets(scene,catalog),
+            ProjectService.GraphEntities(scene),ProjectService.GraphButtons(scene),ProjectService.GraphHudElements(scene),hudTexts:ProjectService.GraphHudTexts(scene));
+        var draft=New();
+        var switchSettings=new SharedSwitchSettings(state,"Включено","Выключено","E",button.Id);
+        draft.AttachSharedSwitch(scene,toggle,switchSettings);
+        var start=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
+        var continuation=draft.Document.Connections.Single(e=>e.FromNodeId==start&&e.FromPortId=="out").ToNodeId;
+        var count=draft.AddNode(GraphNodeTypes.CommandSessionInt,40,2200);draft.SetProperties(count,startKey,null,1,sessionOperation:"add");
+        var hide=draft.AddNode(GraphNodeTypes.SetVisible,320,2200);draft.SetProperties(hide,"",owned.Id,0,visible:false);
+        draft.Connect(start,"out",count);draft.Connect(count,"out",hide);draft.Connect(hide,"out",continuation);
+        var source=await ProjectService.SaveSceneGraphAsync(project,scene,draft.Document,null);
+        if(!StateIndicatorRecipeSettings.AvailableTargets(scene,source.Document).Select(e=>e.Id).ToHashSet().SetEquals([lamp.Id,other.Id]))
+            throw new Exception("Indicator offered physical or already-owned target");
+        var options=new StateIndicatorRecipeSettings(state,1,lamp.Id,true);
+        if((options with{TargetId=owned.Id}).TargetAvailable(scene,source.Document)||(options with{TargetId=physical.Id}).TargetAvailable(scene,source.Document)||
+           (options with{StateKey=CollectibleScriptSettings.FlagKey(toggle.Id)}).IsValid)
+            throw new Exception("Indicator invalid target or key accepted");
+        await ShowProjectAsync(project);scene=_currentScene!;
+        var editor=new GraphEditorWindow(_currentProject!,scene,new SceneGraphSource(source.Document,source.Bytes),catalog);
+        var opened=editor.ShowDialog<bool>(this);
+        Button MainButton(string resource)=>editor.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==EditorLocalization.Get(resource));
+        async Task Until(Func<bool> ok,string error){for(int i=0;i<120&&!ok();i++)await Task.Delay(50);if(!ok())throw new Exception(error);}
+        try
+        {
+            await Task.Delay(100);MainButton("GraphRecipes").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Window? modal=null;
+            await Until(()=>(modal=editor.OwnedWindows.SingleOrDefault(w=>w.IsVisible&&w.Title==EditorLocalization.Get("GraphRecipes"))) is not null,"Indicator recipe modal missing");
+            T Find<T>(string name)where T:Control=>modal!.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+            Find<ComboBox>("GraphRecipeChoice").SelectedIndex=6;
+            var target=Find<ComboBox>("GraphIndicatorTarget");var key=Find<TextBox>("GraphIndicatorKey");
+            var threshold=Find<TextBox>("GraphIndicatorThreshold");var insert=Find<Button>("GraphRecipeInsert");
+            await Until(()=>target.IsEffectivelyVisible&&target.Items.Count==2&&!insert.IsEnabled,"Indicator picker target choices invalid");
+            target.SelectedItem=target.Items.Cast<object>().Single(o=>o.ToString()!.Contains(lamp.Id.ToString("D")));
+            key.Text=state;await Until(()=>insert.IsEnabled,"Indicator valid target unavailable");
+            threshold.Text="0";await Until(()=>!insert.IsEnabled,"Indicator accepted zero threshold");
+            threshold.Text="1";await Until(()=>insert.IsEnabled,"Indicator threshold not restored");
+            var mode=Find<ComboBox>("GraphIndicatorMode");
+            mode.SelectedIndex=1;await Until(()=>Find<TextBlock>("GraphIndicatorPreview").Text?.Contains(EditorLocalization.Get("GraphIndicatorHide"))==true,"Indicator inverse preview missing");
+            mode.SelectedIndex=0;
+            await Until(()=>insert.IsEnabled&&Find<TextBlock>("GraphIndicatorPreview").Text is {} preview&&preview.Contains(lamp.Id.ToString("D"))&&preview.Contains(state)&&preview.Contains(EditorLocalization.Get("GraphIndicatorShow")),"Indicator exact preview missing");
+            insert.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Until(()=>!modal!.IsVisible,"Indicator modal not closed");
+            var undo=MainButton("GraphUndo");var redo=MainButton("GraphRedo");
+            await Until(()=>undo.IsEnabled,"Indicator missing undo");
+            undo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Until(()=>!undo.IsEnabled&&redo.IsEnabled,"Indicator not one undo");
+            redo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Until(()=>undo.IsEnabled,"Indicator redo missing");
+            MainButton("SaveNow").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Until(()=>!editor.IsVisible,"Indicator graph not saved");
+        }finally{if(editor.IsVisible)editor.Close(false);await opened;}
+        var authored=await ProjectService.LoadSceneGraphAsync(project,scene)??throw new Exception("Indicator graph missing");
+        var added=authored.Document.Nodes.Where(n=>!source.Document.Nodes.Any(old=>old.Id==n.Id)).ToArray();
+        if(added.Count(n=>n.NodeTypeId==GraphNodeTypes.SetVisible)!=2||added.Any(n=>n.NodeTypeId==GraphNodeTypes.CommandSessionInt)||
+            StateIndicatorRecipeSettings.AvailableTargets(scene,authored.Document).Any(e=>e.Id==lamp.Id))
+            throw new Exception("Indicator writes state or failed ownership protection");
+        static bool Visible(EngineRuntimeService world,Guid id)=>world.CaptureSnapshot().Single(e=>e.Id==id).Visible;
+        try
+        {
+            OnRunClick(this,new RoutedEventArgs());OnPauseRuntimeClick(this,new RoutedEventArgs());
+            var world=_runtimeService??throw new Exception("Indicator F5 missing");await Task.Delay(100);world.SetPreviewFocus(true);
+            void Step(int ticks){for(int i=0;i<ticks;i++)OnStepRuntimeClick(this,new RoutedEventArgs());}
+            void Press(){world.SetGraphKey("E",true);Step(1);world.SetGraphKey("E",false);Step(15);}
+            if(Visible(world,lamp.Id)||!Visible(world,other.Id)||Visible(world,owned.Id)||world.SessionState.Read(startKey)!=1)
+                throw new Exception("Indicator initial state or original Start wrong");
+            world.SetMovementKey(3,true);Step(60);world.SetMovementKey(3,false);
+            Press();if(!Visible(world,lamp.Id)||world.SessionState.Read(state)!=1)throw new Exception("Indicator did not show");
+            Press();if(Visible(world,lamp.Id)||world.SessionState.Read(state)!=0||world.SessionState.Read(startKey)!=1)
+                throw new Exception("Indicator did not hide or repeated original Start");
+        }finally{StopRuntime();}
+        string runtimePath=Path.Combine(root.FullName,"IndicatorRuntimeFixture"),parent=Path.Combine(root.FullName,"IndicatorExport");
+        Directory.CreateDirectory(Path.Combine(runtimePath,"Engine"));Directory.CreateDirectory(Path.Combine(runtimePath,"Editor"));Directory.CreateDirectory(parent);
+        File.WriteAllText(Path.Combine(runtimePath,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtimePath,"Engine/forge_abi.dll"),"fixture");WriteRuntimeFixtureManifest(runtimePath);
+        var exe=await ProjectService.ExportGameAsync(runtimePath,parent,project,scene);
+        var game=RuntimePreviewWindow.OpenGame(Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj"),Path.Combine(root.FullName,"IndicatorSaves"));
+        try
+        {
+            game.Show();
+            bool Displays(string t)=>game.GetVisualDescendants().OfType<TextBlock>().Any(label=>label.IsVisible&&label.Text==t);
+            bool Drawn(Guid id)=>game.GetVisualDescendants().OfType<Border>().Any(b=>b.Tag is Guid tag&&tag==id&&b.IsEffectivelyVisible&&b.Child is Image{Source:not null});
+            void Move(bool down)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=down?KeyDownEvent:KeyUpEvent,PhysicalKey=PhysicalKey.D});
+            void Click()=>game.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid id&&id==button.Id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(()=>Displays("Энергия: 0")&&Drawn(other.Id)&&!Drawn(lamp.Id),"Indicator exported initial actual sprite");
+            Move(true);await Until(()=>Displays(switchSettings.NearPrompt),"Indicator exported switch unreachable");Move(false);
+            Click();await Until(()=>Displays("Энергия: 1")&&Drawn(lamp.Id)&&Drawn(other.Id),"Indicator exported sprite did not appear");
+            Click();await Until(()=>Displays("Энергия: 0")&&!Drawn(lamp.Id)&&Drawn(other.Id),"Indicator exported sprite did not disappear");
+        }finally{game.Close();}
+    }
+
+
     /// <summary>Author a reusable mission HUD through the real modal and exercise collection, gate, save and export.</summary>
     private async Task VerifyMissionHudRecipeAsync(DirectoryInfo root)
     {
