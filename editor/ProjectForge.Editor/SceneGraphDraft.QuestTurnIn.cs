@@ -5,7 +5,7 @@ namespace ProjectForge.Editor;
 internal sealed partial class SceneGraphDraft
 {
     /// <summary>Author a proximity-gated, one-time inventory delivery as a single graph edit.
-    /// Both session writes commit together, before the optional terminal game command.</summary>
+    /// All session writes commit together, before the optional terminal game command.</summary>
     internal Guid AttachQuestTurnIn(ForgeSceneManifest scene,ForgeSceneEntity entity,QuestTurnInSettings options)
     {
         Guid trigger=entity.Id;
@@ -18,7 +18,7 @@ internal sealed partial class SceneGraphDraft
             _animationClips,_dynamicBodies,_solidBodies,_angularBodies,_transformTargets,_sceneLights,_sceneEmitters,
             _sceneObjects3D,_dynamicBodies3D,_physicalBodies3D,_positionTargets3D,_animationMarkers,_hudTexts,_behaviourKinds);
         double y=Document.Nodes.Length==0?50:Document.Nodes.Max(node=>node.Position.Y)+360;
-        if(y>98800||Document.Connections.Length+28>GraphCompiler.MaxNodes*2)
+        if(y>98800||Document.Connections.Length+(options.RewardKey is null?28:34)>GraphCompiler.MaxNodes*2)
             throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"));
         var inside=Local("ScriptInteractionNear");
         var amount=Local("ScriptObjectiveSnapshot");
@@ -59,7 +59,20 @@ internal sealed partial class SceneGraphDraft
         var spend=Session(GraphNodeTypes.CommandSessionInt,options.CounterKey,"subtract",options.Required,1160,y);
         var mark=Session(GraphNodeTypes.CommandSessionInt,options.CompletionKey,"set",1,1440,y);
         var success=Message(options.SuccessText,1720,y);
-        next.Connect(enough,"true",spend);next.Connect(spend,"out",mark);next.Connect(mark,"out",success);
+        next.Connect(spend,"out",mark);
+        if(options.RewardKey is { } rewardKey)
+        {
+            // Reject an unrepresentable reward before any stock/flag writes. The three
+            // successful writes still share one graph transaction (including key quota faults).
+            var capacity=Session(GraphNodeTypes.BranchSessionInt,rewardKey,"le",int.MaxValue-options.RewardAmount,1160,y-160);
+            var overflow=Message(EditorLocalization.Get("ScriptQuestRewardFull"),1440,y-160);
+            var award=Session(GraphNodeTypes.CommandSessionInt,rewardKey,"add",options.RewardAmount,1720,y-160);
+            var overflowEnd=next.AddNode(GraphNodeTypes.End,1720,y-320);
+            next.Connect(enough,"true",capacity);next.Connect(capacity,"true",spend);
+            next.Connect(capacity,"false",overflow);next.Connect(overflow,"out",overflowEnd);
+            next.Connect(mark,"out",award);next.Connect(award,"out",success);
+        }
+        else { next.Connect(enough,"true",spend);next.Connect(mark,"out",success); }
         var done=next.AddNode(GraphNodeTypes.End,2280,y);
         var waiting=next.AddNode(GraphNodeTypes.End,1720,y+240);
         next.Connect(outside,"out",waiting);next.Connect(already,"out",waiting);next.Connect(missing,"out",waiting);
@@ -73,7 +86,7 @@ internal sealed partial class SceneGraphDraft
         if(next.NotesEditable)
         {
             next.SetNodeNote(near,EditorLocalization.Get("ScriptQuestNearNote"));
-            next.SetNodeNote(mark,EditorLocalization.Get("ScriptQuestAtomicNote"));
+            next.SetNodeNote(mark,EditorLocalization.Get(options.RewardKey is null?"ScriptQuestAtomicNote":"ScriptQuestRewardAtomicNote"));
         }
         _=next.Compile();
         Change(next.Document);

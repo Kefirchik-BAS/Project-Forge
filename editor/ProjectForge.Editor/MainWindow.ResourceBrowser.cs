@@ -129,6 +129,7 @@ public partial class MainWindow
         var view = new ResourceBrowserView(Load, e => resolve() is not null && ProjectResourceCatalog.IsAvailable(root, e)
             ? LoadSpriteBitmap(e.RelativePath) : null, CanOpen, favorites, compact, floating, state);
         view.RenameResource = entry => RenameResourceAsync(view, resolve, entry);
+        view.CopyResource = entry => CopyResourceAsync(view, resolve, entry);
         view.UpdateScene(_currentScene);
         return view;
     }
@@ -170,6 +171,40 @@ public partial class MainWindow
         }
         await view.LocateAsync(entry.Kind, renamed);
         SetStatus(EditorLocalization.Format(bookmarkSaved ? "RenameComplete" : "RenameCompleteBookmark", renamed));
+    }
+
+    /// <summary>Copy one asset through the same explicit preview dialog. Existing references, dirty
+    /// scene and history need not be discarded because the source file is never moved.</summary>
+    private async Task CopyResourceAsync(ResourceBrowserView view, Func<ForgeProjectManifest?> resolve, ProjectResourceEntry entry)
+    {
+        if (view.Selected != entry || resolve() is not { } project || _currentScene is not { } scene ||
+            TopLevel.GetTopLevel(view) is not Window owner || _confirming || _saving || _switching ||
+            _dragEntityId.HasValue || _marquee is not null || _brushStroke is not null ||
+            _runtimeService is not null || _boundPreviewBusy || _bindingBusy ||
+            OwnedWindows.Any(w => w.IsVisible && w.IsDialog && w != owner)) return;
+        bool ScopeValid() => ReferenceEquals(resolve(), project) && ReferenceEquals(_currentProject, project) &&
+            ReferenceEquals(_currentScene, scene) && !_saving && !_switching &&
+            _runtimeService is null && !_boundPreviewBusy && !_bindingBusy;
+        Task<ResourceRenamePreview> Inspect(string stem) => ScopeValid()
+            ? Task.Run(() => _projectService.InspectResourceCopyAsync(project, entry, stem))
+            : Task.FromResult(new ResourceRenamePreview(entry.RelativePath,
+                ProjectService.RenameDestination(entry, stem) ?? "", [], [EditorLocalization.Get("CopyResourceChanged")], null));
+        Task<bool> Apply(string stem, ResourceRenamePreview preview) => ScopeValid()
+            ? Task.Run(() => _projectService.ApplyResourceCopyAsync(project, entry, stem, preview,
+                async () => await Dispatcher.UIThread.InvokeAsync(ScopeValid)))
+            : Task.FromResult(false);
+        _confirming = true;
+        bool suspendMain = owner != this && !owner.IsDialog && IsEnabled;
+        if (suspendMain) IsEnabled = false;
+        string? copied;
+        try { copied = await new ResourceRenameWindow(entry, Inspect, Apply, copy: true).ShowDialog<string?>(owner); }
+        catch (Exception error) { ReportError(EditorLocalization.Get("CopyResourceTitle"), error); return; }
+        finally { _confirming = false; if (suspendMain) IsEnabled = true; }
+        if (copied is null || !ReferenceEquals(resolve(), project)) return;
+        if (entry.Kind == ProjectResourceKind.Sprite)
+            RefreshSpriteAssets(copied);
+        await view.LocateAsync(entry.Kind, copied);
+        SetStatus(EditorLocalization.Format("CopyResourceDone", copied));
     }
 
     /// <summary>Make the chosen specialized list visible without changing authored scene content.</summary>

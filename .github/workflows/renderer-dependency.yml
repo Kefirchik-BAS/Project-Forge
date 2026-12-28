@@ -109,6 +109,8 @@ jobs:
           Copy-Item out/renderer/renderer-smoke/forge_abi.dll out/build/windows-msvc/bin/forge_abi.dll
           dotnet build editor/ProjectForge.Editor/ProjectForge.Editor.csproj -c Debug -p:ForgeEditorTest=true -p:ForgeGpuDiagnostics=true -o out/test-window
           $env:FORGE_TEST_NATIVE_PREVIEW = '1'
+          # Основной CI проверяет независимый авторский интерфейс; ручной запуск сохраняет полный набор.
+          if ('${{ github.event_name }}' -ne 'workflow_dispatch') { $env:FORGE_TEST_BACKEND_PROFILE = '1' }
           $timer = [Diagnostics.Stopwatch]::StartNew()
           $p = Start-Process out/test-window/ProjectForge.Editor.exe -PassThru -RedirectStandardError "$env:RUNNER_TEMP/gpu.err" -RedirectStandardOutput "$env:RUNNER_TEMP/gpu.out"
           # Переход на GPU проверяется после полной оконной проверки; предел остаётся конечным.

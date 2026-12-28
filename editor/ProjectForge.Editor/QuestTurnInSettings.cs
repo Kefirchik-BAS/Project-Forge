@@ -8,14 +8,14 @@ internal enum QuestTurnInAction { Stay, Win, ChangeScene }
 
 /// <summary>One shared-inventory delivery, recorded by a distinct shared completion flag.</summary>
 internal sealed record QuestTurnInSettings(string CounterKey, int Required, string CompletionKey, string SuccessText,
-    string? Key, Guid? Button, QuestTurnInAction Action, Guid? Destination = null)
+    string? Key, Guid? Button, QuestTurnInAction Action, Guid? Destination = null, string? RewardKey = null, int RewardAmount = 0)
 {
     internal static QuestTurnInSettings Default => new(CollectibleScriptSettings.Default.CounterKey,3,"Quest.Delivered",
         EditorLocalization.Get("ScriptQuestDefaultSuccess"),"E",null,QuestTurnInAction.Stay);
 
     internal bool IsValid => CollectibleScriptSettings.IsCounterKey(CounterKey) &&
         CollectibleScriptSettings.IsCounterKey(CompletionKey) && !string.Equals(CounterKey,CompletionKey,StringComparison.Ordinal) &&
-        Required is >= 1 and <= 1_000_000 && SuccessText is { Length: >0 and <=160 } && !string.IsNullOrWhiteSpace(SuccessText) &&
+        Required is >= 1 and <= 1_000_000 && ValidReward && SuccessText is { Length: >0 and <=160 } && !string.IsNullOrWhiteSpace(SuccessText) &&
         (Key is not null || Button.HasValue) && (Key is null || GraphInputKeys.IsSupported(Key)) &&
         (!Button.HasValue || Button.Value!=Guid.Empty) && (Action switch
         {
@@ -23,6 +23,13 @@ internal sealed record QuestTurnInSettings(string CounterKey, int Required, stri
             QuestTurnInAction.ChangeScene => Destination is Guid id && id!=Guid.Empty,
             _ => false
         });
+
+    /// <summary>An optional reward counter is distinct from both consumed stock and the completion flag.</summary>
+    internal bool ValidReward => RewardKey is null ? RewardAmount == 0 :
+        CollectibleScriptSettings.IsCounterKey(RewardKey) &&
+        !string.Equals(RewardKey,CounterKey,StringComparison.Ordinal) &&
+        !string.Equals(RewardKey,CompletionKey,StringComparison.Ordinal) &&
+        RewardAmount is >= 1 and <= 1_000_000;
 
     internal string MissingPrefix => EditorLocalization.Format("ScriptQuestMissing",Required);
     internal string NearPrompt => Key is { } key

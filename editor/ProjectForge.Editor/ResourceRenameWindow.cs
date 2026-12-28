@@ -19,18 +19,19 @@ internal sealed class ResourceRenameWindow : Window
     private ResourceRenamePreview? _preview;
     private string? _inspected;
     private bool _busy, _closed;
+    private readonly bool _copy;
     private static string T(string key) => EditorLocalization.Get(key);
 
     internal ResourceRenameWindow(ProjectResourceEntry entry, Func<string, Task<ResourceRenamePreview>> inspect,
-        Func<string, ResourceRenamePreview, Task<bool>> apply)
+        Func<string, ResourceRenamePreview, Task<bool>> apply, bool copy = false)
     {
-        _entry = entry; _inspect = inspect; _apply = apply;
-        Title = T("RenameTitle"); Width = 620; Height = 510; MinWidth = 470; MinHeight = 350;
+        _entry = entry; _inspect = inspect; _apply = apply; _copy = copy;
+        Title = T(copy ? "CopyResourceTitle" : "RenameTitle"); Width = 620; Height = 510; MinWidth = 470; MinHeight = 350;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         var body = new Grid { Margin = new Thickness(16), RowDefinitions = new("Auto,Auto,*,Auto"), RowSpacing = 10 };
         var intro = new StackPanel { Spacing = 6 };
         intro.Children.Add(new SelectableTextBlock { Text = entry.RelativePath, TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.SemiBold });
-        intro.Children.Add(new TextBlock { Text = T("RenameHelp"), TextWrapping = TextWrapping.Wrap });
+        intro.Children.Add(new TextBlock { Text = T(copy ? "CopyResourceHelp" : "RenameHelp"), TextWrapping = TextWrapping.Wrap });
         intro.Children.Add(new TextBlock { Text = T("RenameName"), TextWrapping = TextWrapping.Wrap });
         var row = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 5 };
         _name.Text = Path.GetFileNameWithoutExtension(entry.RelativePath);
@@ -39,10 +40,10 @@ internal sealed class ResourceRenameWindow : Window
         var extension = new TextBlock { Text = Path.GetExtension(entry.RelativePath), VerticalAlignment = VerticalAlignment.Center };
         Grid.SetColumn(extension, 1); row.Children.Add(extension); intro.Children.Add(row);
         body.Children.Add(intro);
-        _check.Content = T("RenameInspect"); Grid.SetRow(_check, 1); body.Children.Add(_check);
+        _check.Content = T(copy ? "CopyResourceInspect" : "RenameInspect"); Grid.SetRow(_check, 1); body.Children.Add(_check);
         var scroll = new ScrollViewer { Content = _report };
         Grid.SetRow(scroll, 2); body.Children.Add(scroll);
-        _confirm.Content = T("RenameApply"); _cancel.Content = T("Cancel");
+        _confirm.Content = T(copy ? "CopyResourceApply" : "RenameApply"); _cancel.Content = T("Cancel");
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
             Spacing = 8, Children = { _confirm, _cancel } };
         Grid.SetRow(buttons, 3); body.Children.Add(buttons); Content = body;
@@ -62,7 +63,7 @@ internal sealed class ResourceRenameWindow : Window
         _preview = null; _inspected = null;
         _confirm.IsEnabled = false;
         _check.IsEnabled = !_busy && ProjectService.RenameDestination(_entry, _name.Text ?? "") is not null;
-        _report.Text = T(_check.IsEnabled ? "RenameInspectFirst" : "RenameInvalidName");
+        _report.Text = T(_check.IsEnabled ? (_copy ? "CopyResourceInspectFirst" : "RenameInspectFirst") : "RenameInvalidName");
     }
 
     /// <summary>Disable input while reading; update only the preview corresponding to this exact typed name.</summary>
@@ -79,7 +80,7 @@ internal sealed class ResourceRenameWindow : Window
             if (_closed || _name.Text != stem) return;
             _preview = preview;
             var details = new List<string> { preview.Source + " → " + preview.Destination };
-            if (preview.CanRename) details.Add(T("RenameNoReferences"));
+            if (preview.CanRename) details.Add(T(_copy ? "CopyResourceReady" : "RenameNoReferences"));
             else
             {
                 if (preview.References.Length > 0) details.Add(T("RenameReferences"));
@@ -88,7 +89,7 @@ internal sealed class ResourceRenameWindow : Window
             }
             _report.Text = string.Join("\n", details);
         }
-        catch (Exception) { _report.Text = T("RenameUnknownScope"); }
+        catch (Exception) { _report.Text = T(_copy ? "CopyResourceChanged" : "RenameUnknownScope"); }
         finally
         {
             _busy = false;
@@ -115,6 +116,6 @@ internal sealed class ResourceRenameWindow : Window
         if (applied) { Close(preview.Destination); return; }
         _preview = null; _inspected = stem;
         _name.IsEnabled = _check.IsEnabled = _cancel.IsEnabled = true;
-        _report.Text = T("RenameChanged");
+        _report.Text = T(_copy ? "CopyResourceChanged" : "RenameChanged");
     }
 }

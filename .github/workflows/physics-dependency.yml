@@ -72,6 +72,8 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./scripts/package-physics-demo.ps1
           $env:FORGE_TEST_BOX2D = '1'
+          # Основной CI проверяет независимый авторский интерфейс; ручной запуск сохраняет полный набор.
+          if ('${{ github.event_name }}' -ne 'workflow_dispatch') { $env:FORGE_TEST_BACKEND_PROFILE = '1' }
           $timer = [Diagnostics.Stopwatch]::StartNew()
           $p = Start-Process out/test-window/ProjectForge.Editor.exe -PassThru -RedirectStandardError "$env:RUNNER_TEMP/window.err" -RedirectStandardOutput "$env:RUNNER_TEMP/window.out"
           # Проверка Box2D заняла 589,9 с на Windows; 900 с оставляют запас без удаления обязательных сценариев.
