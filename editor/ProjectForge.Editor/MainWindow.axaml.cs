@@ -1625,12 +1625,34 @@ public partial class MainWindow : Window
         };
     }
 
+    /// <summary>Collect only plain labels from the current canvas; never retain an image or another scene.</summary>
+    private Dictionary<Guid, Border>? PreviousPlainMarkers()
+    {
+        if (SceneCanvas.Children.Count < 128) return null;
+        Dictionary<Guid, Border>? previous = null;
+        foreach (var visual in SceneCanvas.Children)
+            if (visual is Border { Tag: Guid id, Child: TextBlock label } marker &&
+                ReferenceEquals(label.Foreground, MarkerLabel))
+                (previous ??= new()).TryAdd(id, marker);
+        return previous;
+    }
+
+    /// <summary>Reuse a detached plain marker only when all authored and editor presentation fields still match.</summary>
+    private static bool PlainMarkerMatches(Border marker, ForgeSceneEntity entity, double width, double height,
+        double rotation, IBrush fill, IBrush outline, double opacity) =>
+        marker.Child is TextBlock label && label.Text == entity.Name && ReferenceEquals(label.Foreground, MarkerLabel) &&
+        marker.Width == width && marker.Height == height && marker.Opacity == opacity &&
+        ReferenceEquals(marker.Background, fill) && ReferenceEquals(marker.BorderBrush, outline) &&
+        marker.RenderTransform is RotateTransform transform && transform.Angle == rotation;
+
     /// <summary>
     /// Draws scene objects as transformable markers around the viewport origin.
     /// </summary>
     private void RenderScene()
     {
         RefreshPinnedInspector();
+        // These frame-local candidates are detached below, then reattached in the same painter order.
+        var previousPlain = PreviousPlainMarkers();
         SceneCanvas.Children.Clear();
         _spriteTints.BeginFrame();
         RenderSceneGrid();
@@ -1659,33 +1681,46 @@ public partial class MainWindow : Window
             var markerWidth = size.Width;
             var markerHeight = size.Height;
             var selected = IsSelected(entity.Id);
-            var marker = new Border
+            var fill = !entity.Enabled ? MarkerDisabledFill : selected ? MarkerSelectedFill : MarkerNormalFill;
+            var outline = _fixedObjects.Contains(entity.Id) ? MarkerLockedOutline : !entity.Enabled ? MarkerDisabledOutline :
+                selected ? MarkerSelectedOutline : MarkerNormalOutline;
+            double opacity = entity.Enabled ? 1.0 : 0.55;
+            Border marker;
+            // Do not share visual instances with a new sprite, material, missing texture, renamed
+            // object, or changed geometry/style. The ordinary creation and validation path stays intact.
+            if (sprite.Path is null && previousPlain is not null && previousPlain.Remove(entity.Id, out var previous) &&
+                PlainMarkerMatches(previous, entity, markerWidth, markerHeight, transform.RotationDegrees, fill, outline, opacity) &&
+                SceneMaterials.Read(entity) is null)
+                marker = previous;
+            else
             {
-                Width = markerWidth,
-                Height = markerHeight,
-                Background = !entity.Enabled ? MarkerDisabledFill : selected ? MarkerSelectedFill : MarkerNormalFill,
-                BorderBrush = _fixedObjects.Contains(entity.Id) ? MarkerLockedOutline : !entity.Enabled ? MarkerDisabledOutline :
-                    selected ? MarkerSelectedOutline : MarkerNormalOutline,
-                Opacity = entity.Enabled ? 1.0 : 0.55,
-                BorderThickness = new Thickness(2),
-                CornerRadius = new CornerRadius(5),
-                RenderTransform = new RotateTransform(transform.RotationDegrees),
-                RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative),
-                Tag = entity.Id,
-                Child = CreateSceneMarkerContent(entity, spriteFrame, sprite)
-            };
+                marker = new Border
+                {
+                    Width = markerWidth,
+                    Height = markerHeight,
+                    Background = fill,
+                    BorderBrush = outline,
+                    Opacity = opacity,
+                    BorderThickness = new Thickness(2),
+                    CornerRadius = new CornerRadius(5),
+                    RenderTransform = new RotateTransform(transform.RotationDegrees),
+                    RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative),
+                    Tag = entity.Id,
+                    Child = CreateSceneMarkerContent(entity, spriteFrame, sprite)
+                };
 
-            if (SceneMaterials.Read(entity).HasValue && marker.Child is not Image)
-            {
-                var appearance = SceneSpritePresentation.Read(entity) ?? SceneSpritePresentation.Default;
-                marker.Background = new SolidColorBrush(Color.FromRgb((byte)(appearance.TintRgb >> 16),
-                    (byte)(appearance.TintRgb >> 8), (byte)appearance.TintRgb));
-                marker.Opacity = entity.Enabled ? appearance.Opacity : appearance.Opacity * .55;
+                if (SceneMaterials.Read(entity).HasValue && marker.Child is not Image)
+                {
+                    var appearance = SceneSpritePresentation.Read(entity) ?? SceneSpritePresentation.Default;
+                    marker.Background = new SolidColorBrush(Color.FromRgb((byte)(appearance.TintRgb >> 16),
+                        (byte)(appearance.TintRgb >> 8), (byte)appearance.TintRgb));
+                    marker.Opacity = entity.Enabled ? appearance.Opacity : appearance.Opacity * .55;
+                }
+
+                // Additive images must blend with the scene, not an opaque editor selection fill.
+                if (marker.Child is Image && SceneSpritePresentation.Read(entity)?.IsAdditive == true)
+                    marker.Background = Brushes.Transparent;
             }
-
-            // Additive images must blend with the scene, not an opaque editor selection fill.
-            if (marker.Child is Image && SceneSpritePresentation.Read(entity)?.IsAdditive == true)
-                marker.Background = Brushes.Transparent;
             Canvas.SetLeft(marker, SceneCanvas.Bounds.Width / 2 + _cameraOffset.X + transform.PositionX * _cameraZoom - markerWidth / 2);
             Canvas.SetTop(marker, SceneCanvas.Bounds.Height / 2 + _cameraOffset.Y + transform.PositionY * _cameraZoom - markerHeight / 2);
             SceneCanvas.Children.Add(marker);

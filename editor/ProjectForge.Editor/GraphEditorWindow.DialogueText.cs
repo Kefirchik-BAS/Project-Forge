@@ -21,10 +21,12 @@ internal sealed partial class GraphEditorWindow
         _dialogueInteractionButton=MakeButton("DialogueInteractionButton",OpenDialogueInteraction);
         _dialogueInteractionButton.Name="GraphDialogueInteractionButton";
         ToolTip.SetTip(_dialogueInteractionButton,T("DialogueInteractionHelp"));toolbar.Children.Add(_dialogueInteractionButton);
+        AddStagedConversationTextButton(toolbar);
     }
 
     private void RefreshDialogueTextButton()
     {
+        RefreshStagedConversationTextButton();
         var shape=_draft.DialogueText();
         if(_dialogueTextButton is not null)_dialogueTextButton.IsVisible=shape is not null;
         if(_dialogueProximityButton is not null)_dialogueProximityButton.IsVisible=shape is not null&&!shape.Topology.Zone.HasValue;

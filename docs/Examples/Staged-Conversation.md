@@ -20,6 +20,18 @@
 Завершённый разговор не расходует предметов и не завершает игру. Это простая последовательность,
 а не замена существующего двухветвенного шаблона «Диалог у развилки».
 
+## Изменить уже созданный разговор
+
+Откройте граф существующей зоны (кнопка прикрепления скрипта откроет уже созданное событие)
+и нажмите «Реплики последовательности». Если в графе несколько разговоров, выделите узел
+нужной последовательности. Окно показывает имя и точный UUID зоны, общий ключ, число реплик
+и ввод. Измените подсказки входа/выхода, сами реплики и сообщение после завершения;
+сравните старые/новые тексты в предпросмотре. Отмена и сброс не изменяют граф.
+Применение — один Undo, затем сохраните обычным способом. Число реплик, ключ, ввод, связи
+и сохранённые значения остаются прежними: старый контрольный момент продолжит разговор
+на соответствующей новой реплике. Изменённую вручную структуру редактируйте обычными узлами;
+мастер не заменяет её автоматически.
+
 ## English
 
 Attach **Dialogue · sequence** to a passive trigger. Choose 2–4 lines, a shared progress key,
@@ -27,3 +39,5 @@ an after-completion message and a free key/HUD button. Each fresh nearby interac
 one line; holding the key or interacting outside does not. Reentry and checkpoint restore retain
 the completed-line count. After completion, interactions show only the revisit message.
 All logic uses ordinary graph nodes; bind the count to HUD, a goal or an indicator.
+
+To re-edit an existing recognized sequence, open its graph and choose **Sequence lines**. Select a node if several conversations exist. The editor previews literal changes only, preserves stage count, key, inputs, UUIDs and links, and applies one Undo before normal Save. Existing saved progress resumes at the corresponding revised line.

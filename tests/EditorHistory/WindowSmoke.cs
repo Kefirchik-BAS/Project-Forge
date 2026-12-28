@@ -10019,6 +10019,77 @@ public partial class MainWindow
     }
 
     /// <summary>Exercise bounded event recording through the actual F5 controls and native fixed ticks.</summary>
+    /// <summary>Navigate from the exact running event to its saved authoring node, refusing stale source without stopping F5.</summary>
+    private async Task VerifyRuntimeGraphSourceAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Runtime graph source");
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        var draft = SceneGraphDraft.Create("Runtime source", []);
+        var message = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Message).Id;
+        var graph = await ProjectService.SaveSceneGraphAsync(project, scene, draft.Document, null);
+        await ShowProjectAsync(project);
+        RuntimePreviewWindow Start()
+        {
+            StartCurrentPreview(null);
+            var view = _runtimePreview ?? throw new Exception("F5 did not open");
+            OnPauseRuntimeClick(null, new RoutedEventArgs());
+            view.Render(_runtimeService!.CaptureSnapshot());
+            view.GetVisualDescendants().OfType<Button>().Single(b => b.Content?.ToString() == EditorLocalization.Get("GraphDebugShow"))
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            view.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ToggleButton>().Single(b => b.Name == "GraphDebuggerTabEvents")
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            return view;
+        }
+        T Find<T>(RuntimePreviewWindow view, string name) where T : Control =>
+            view.GetVisualDescendants().OfType<T>().Single(x => x.Name == name);
+        Button Choose(RuntimePreviewWindow view)
+        {
+            var picker = Find<ComboBox>(view, "GraphSourceNode");
+            picker.SelectedItem = picker.Items.Cast<object>().Single(item => item.ToString()?.Contains(message.ToString("D")) == true);
+            var button = Find<Button>(view, "GraphSourceOpen");
+            if (!button.IsEnabled || !button.IsEffectivelyVisible) throw new Exception("Trace node source action unavailable");
+            return button;
+        }
+        async Task Until(Func<bool> ready, string fail)
+        {
+            for (int i = 0; i < 150 && !ready(); i++) await Task.Delay(20);
+            if (!ready()) throw new Exception(fail);
+        }
+        try
+        {
+            var first = Start();
+            await Task.Delay(100);
+            var staleAction = Choose(first);
+            draft.SetProperties(message, "External snapshot changed", null, 0);
+            var changed = await ProjectService.SaveSceneGraphAsync(project, scene, draft.Document, graph.Digest);
+            staleAction.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(() => Find<TextBlock>(first, "GraphSourceStatus").IsVisible, "Stale source rejection missing");
+            if (!ReferenceEquals(first, _runtimePreview) || !first.IsVisible || _runtimeService is null ||
+                OwnedWindows.OfType<GraphEditorWindow>().Any(w => w.IsVisible))
+                throw new Exception("Stale source stopped F5 or opened authoring");
+            StopRuntime();
+
+            var second = Start();
+            await Task.Delay(100);
+            Choose(second).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(() => OwnedWindows.OfType<GraphEditorWindow>().Any(w => w.IsVisible), "Exact source window did not appear");
+            var editor = OwnedWindows.OfType<GraphEditorWindow>().Single(w => w.IsVisible);
+            try
+            {
+                if (_runtimeService is not null || second.IsVisible || editor.GraphCloseStateForSmoke().Selected != message ||
+                    editor.GraphCloseStateForSmoke().Scene != scene.SceneId || editor.GraphCloseStateForSmoke().Draft.CanUndo ||
+                    SceneGraphDraft.ReadValue(editor.GraphCloseStateForSmoke().Draft.Find(message)!, "text") != "External snapshot changed")
+                    throw new Exception("Trace navigated to the wrong node, scene or draft");
+                CaptureTestWindow(editor, "graph-runtime-source");
+            }
+            finally { editor.Close(); }
+            await Until(() => !_confirming, "Authoring session did not finish");
+            var after = await ProjectService.ReadSceneGraphSourceAsync(project, scene);
+            if (after?.Digest != changed.Digest || HasChanges) throw new Exception("Navigation changed persisted authoring source");
+        }
+        finally { StopRuntime(); }
+    }
+
     private async Task VerifyGraphEventHistoryAsync(DirectoryInfo root)
     {
         var project = await _projectService.CreateAsync(root.FullName, "Graph event history");
@@ -15144,6 +15215,7 @@ public partial class MainWindow
         await TraceSmokeStageAsync(nameof(VerifyGraphFunctionTraceAsync), () => VerifyGraphFunctionTraceAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyGraphNodeValuesAsync), () => VerifyGraphNodeValuesAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyGraphEventHistoryAsync), () => VerifyGraphEventHistoryAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyRuntimeGraphSourceAsync), () => VerifyRuntimeGraphSourceAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyGraphBreakpointAsync), () => VerifyGraphBreakpointAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyAdventureAsync), () => VerifyAdventureAsync());
         await TraceSmokeStageAsync(nameof(VerifyAdventureCampaignAsync), () => VerifyAdventureCampaignAsync(root));
@@ -15195,6 +15267,7 @@ public partial class MainWindow
         await TraceSmokeStageAsync(nameof(VerifyProgressZoneRecipeAsync), () => VerifyProgressZoneRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyTimedActivationRecipeAsync), () => VerifyTimedActivationRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyStagedConversationRecipeAsync), () => VerifyStagedConversationRecipeAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyExistingStagedConversationTextAsync), () => VerifyExistingStagedConversationTextAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyLockedPortalRecipeAsync), () => VerifyLockedPortalRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyQuestLabTemplateAsync), () => VerifyQuestLabTemplateAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyVaultEscapeTemplateAsync), () => VerifyVaultEscapeTemplateAsync(root));
@@ -17247,6 +17320,25 @@ public partial class MainWindow
         _selectedEntityId = parentB.Id;
         RefreshHierarchyTransformAction(); // old projection still exists, but in-place slot edit must reject it.
         if (!HierarchyTransformButton.IsEnabled) throw new Exception("Stale parent action used old cache");
+        // Exercise the real viewport with the existing temporary dense fixture, without touching its ListBox.
+        Guid plainId = cacheFixture[2].Id;
+        Border Marker() => SceneCanvas.Children.OfType<Border>().Single(b => Equals(b.Tag, plainId));
+        RenderScene();
+        var plain = Marker();
+        RenderScene();
+        if (!ReferenceEquals(plain, Marker())) throw new Exception("Unchanged plain marker rebuilt");
+        var denseScene = _currentScene!;
+        _fixedObjects.Add(plainId);
+        _currentScene = denseScene with { Entities = denseScene.Entities.Select(e => e.Id == plainId
+            ? ForgeSceneTransform2D.Write(e with { Name = "Updated plain marker", Enabled = false },
+                ForgeSceneTransform2D.Read(e) with { RotationDegrees = 17 }) : e).ToArray() };
+        RenderScene();
+        var changedPlainMarker = Marker();
+        if (ReferenceEquals(plain, changedPlainMarker) || changedPlainMarker.Child is not TextBlock { Text: "Updated plain marker" } ||
+            changedPlainMarker.Opacity != .55 || !ReferenceEquals(changedPlainMarker.BorderBrush, MarkerLockedOutline) ||
+            changedPlainMarker.RenderTransform is not Avalonia.Media.RotateTransform { Angle: 17 })
+            throw new Exception("Plain marker retained stale name, lock, enabled state or rotation");
+        _fixedObjects.Remove(plainId);
         _currentScene = before; _selectedEntityId = priorSelected;
         CheckCachedProjection();
         if (ReferenceEquals(originalProjection, _hierarchyProjectionRows))
