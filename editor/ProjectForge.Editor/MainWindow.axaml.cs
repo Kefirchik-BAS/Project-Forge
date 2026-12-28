@@ -158,6 +158,12 @@ public partial class MainWindow : Window
         TemplateAreaOption.IsEnabled = TemplateContactOption.IsEnabled;
         TemplateJointOption.IsEnabled = TemplateContactOption.IsEnabled;
         TemplateMotionOption.IsEnabled = TemplateContactOption.IsEnabled;
+        // ComboBox items can be detached until the first drop-down opening.
+        StarterQuestLab.IsVisible = TemplateQuestLabOption.IsEnabled;
+        StarterVaultEscape.IsVisible = TemplateVaultEscapeOption.IsEnabled;
+        StarterDialogueLab.IsVisible = TemplateDialogueLabOption.IsEnabled;
+        StarterTitle.IsVisible = StarterHint.IsVisible = TemplateDemoOption.IsEnabled;
+        StarterGuide.IsVisible = !TemplateDemoOption.IsEnabled;
         ProjectTemplateChoice.SelectionChanged += (_, _) => RefreshTemplateSummary();
         RefreshTemplateSummary();
         Log("Project Forge editor started.");

@@ -407,11 +407,12 @@
                         <ScrollViewer Grid.Row="1" MaxHeight="212" x:Name="StarterOptions" HorizontalScrollBarVisibility="Disabled">
                           <StackPanel Margin="10,8" Spacing="6">
                             <TextBlock x:Name="RecentEmpty" Foreground="#B6BDCB" Text="{DynamicResource RecentEmptyHint}" TextWrapping="Wrap" FontSize="12"/>
-                            <TextBlock Text="{DynamicResource ForgeQuickTitle}" FontWeight="SemiBold" Foreground="#FFA665" TextWrapping="Wrap"/>
-                            <Button HorizontalAlignment="Stretch" IsVisible="{Binding #TemplateQuestLabOption.IsEnabled}" Click="OnPickStarter" Tag="TemplateQuestLabOption" ToolTip.Tip="{DynamicResource TemplateCatalogQuest}"><TextBlock Text="{DynamicResource ForgeQuickQuestLab}" TextWrapping="Wrap"/></Button>
-                            <Button HorizontalAlignment="Stretch" IsVisible="{Binding #TemplateVaultEscapeOption.IsEnabled}" Click="OnPickStarter" Tag="TemplateVaultEscapeOption" ToolTip.Tip="{DynamicResource TemplateCatalogVaultEscape}"><TextBlock Text="{DynamicResource ForgeQuickVaultEscape}" TextWrapping="Wrap"/></Button>
-                            <Button HorizontalAlignment="Stretch" IsVisible="{Binding #TemplateDialogueLabOption.IsEnabled}" Click="OnPickStarter" Tag="TemplateDialogueLabOption" ToolTip.Tip="{DynamicResource TemplateCatalogDialogue}"><TextBlock Text="{DynamicResource ForgeQuickDialogueLab}" TextWrapping="Wrap"/></Button>
-                            <TextBlock Text="{DynamicResource ForgeQuickHint}" TextWrapping="Wrap" Foreground="#C3C7D3" FontSize="12"/>
+                            <TextBlock x:Name="StarterTitle" Text="{DynamicResource ForgeQuickTitle}" FontWeight="SemiBold" Foreground="#FFA665" TextWrapping="Wrap"/>
+                            <Button HorizontalAlignment="Stretch" x:Name="StarterQuestLab" Click="OnPickStarter" Tag="TemplateQuestLabOption" ToolTip.Tip="{DynamicResource TemplateCatalogQuest}"><TextBlock Text="{DynamicResource ForgeQuickQuestLab}" TextWrapping="Wrap"/></Button>
+                            <Button HorizontalAlignment="Stretch" x:Name="StarterVaultEscape" Click="OnPickStarter" Tag="TemplateVaultEscapeOption" ToolTip.Tip="{DynamicResource TemplateCatalogVaultEscape}"><TextBlock Text="{DynamicResource ForgeQuickVaultEscape}" TextWrapping="Wrap"/></Button>
+                            <Button HorizontalAlignment="Stretch" x:Name="StarterDialogueLab" Click="OnPickStarter" Tag="TemplateDialogueLabOption" ToolTip.Tip="{DynamicResource TemplateCatalogDialogue}"><TextBlock Text="{DynamicResource ForgeQuickDialogueLab}" TextWrapping="Wrap"/></Button>
+                            <Button x:Name="StarterGuide" HorizontalAlignment="Stretch" Content="{DynamicResource HelpFirstProject}" Click="OnFirstProjectHelpClick"/>
+                            <TextBlock x:Name="StarterHint" Text="{DynamicResource ForgeQuickHint}" TextWrapping="Wrap" Foreground="#C3C7D3" FontSize="12"/>
                           </StackPanel>
                         </ScrollViewer>
                         <WrapPanel Grid.Row="2" x:Name="RecentActions">
