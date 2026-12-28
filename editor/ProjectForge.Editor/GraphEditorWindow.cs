@@ -524,6 +524,8 @@ internal sealed partial class GraphEditorWindow : Window
         KeyDown += (_, e) =>
         {
             if (e.Handled) return;
+            if (e.Key == Key.T && e.KeyModifiers == KeyModifiers.Control && e.Source is not TextBox && _selected is Guid traceId)
+            { e.Handled = true; _ = ShowNodeTraceAsync(traceId); return; }
             if (e.Key == Key.F && e.KeyModifiers == KeyModifiers.Control)
             { _findText.BringIntoView(); _findText.Focus(); _findText.SelectAll(); e.Handled = true; return; }
             if (e.Key == Key.F3 && (e.KeyModifiers == KeyModifiers.None || e.KeyModifiers == KeyModifiers.Shift))
@@ -942,6 +944,7 @@ internal sealed partial class GraphEditorWindow : Window
             if (BridgeBinding(endpoint) is not null)
                 Item("GraphBridgeOpen", async () => await OpenBridgeSourceAsync(endpoint));
         }
+        Item("GraphTrace", async () => await ShowNodeTraceAsync(node.Id));
         Item("GraphNodeAppearance", () => EditNodeAppearance(node.NodeTypeId));
         Item("GraphDuplicateNode", () => TryEdit(DuplicateSelection), _draft.CanDuplicate(node.Id));
         Item("GraphDeleteNode", () => { _draft.Remove(node.Id); _selected = null; _armed = null; Refresh(); }, _draft.CanRemove(node.Id));
