@@ -1433,11 +1433,26 @@ internal sealed partial class GraphEditorWindow : Window
                 Tag = edge };
             _canvas.Children.Insert(0, line); _lines.Add(line);
         }
+        RefreshWireFocus();
+    }
+
+    /// <summary>Emphasize adjacent connections without rebuilding geometry or changing branch colours.</summary>
+    private void RefreshWireFocus()
+    {
+        bool Selected(Guid id) => _selected == id || (_selected is Guid lead && _groupNodes.Contains(lead) && _groupNodes.Contains(id));
+        foreach (var line in _lines)
+        {
+            if (line.Tag is not GraphConnection edge) continue;
+            bool adjacent = Selected(edge.FromNodeId) || Selected(edge.ToNodeId);
+            line.Opacity = _selected is null || adjacent ? 1 : 0.42;
+            line.StrokeThickness = adjacent ? 3.5 : 2.5;
+        }
     }
 
     /// <summary>Shows which node and output are selected without recreating the card being dragged.</summary>
     private void RefreshSelection()
     {
+        RefreshWireFocus();
         if (_selected is not Guid lead || !_groupNodes.Contains(lead)) _groupNodes.Clear();
         _groupNodes.RemoveWhere(id => !_cards.ContainsKey(id));
         Guid? scope=_selected is Guid chosen?_draft.FunctionScope(chosen)?.Id:null;
