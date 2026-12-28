@@ -87,7 +87,11 @@ public partial class MainWindow
     /// <summary>Reserves room for the scene even at the minimum supported window size.</summary>
     private void ConfigurePanels(bool open)
     {
-        if (!open) SavePanels();
+        if (!open)
+        {
+            SavePanels();
+            _previousPresetLayout = null;
+        }
         var sizes = LoadPanels();
         if (open)
         {

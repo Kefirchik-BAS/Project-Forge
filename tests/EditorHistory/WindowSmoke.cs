@@ -10170,6 +10170,33 @@ public partial class MainWindow
             throw new Exception("Graph minimap changed the authored document or selection");
         miniScroll.Offset = default;
         miniSection.IsExpanded = false;
+        // The real drag preview snaps to stationary card anchors, clears guides on release and undoes once.
+        var alignment = new GraphSnapSession(new Rect(0, 0, 100, 60), [new Rect(150, 100, 100, 60)]);
+        if (alignment.Align(new Vector(147, 96), 8).Offset != new Vector(150, 100) ||
+            alignment.Align(new Vector(140, 91), 8).Offset != new Vector(140, 91))
+            throw new Exception("Graph magnetic alignment tolerance is wrong");
+        var snapCard = a.GetVisualDescendants().OfType<Border>().Single(c => c.Tag is Guid tag && tag == firstNode);
+        var snapTarget = a.GetVisualDescendants().OfType<Border>().Single(c => c.Tag is Guid tag && tag == firstStart);
+        var snapHeader = (Border)((Canvas)snapCard.Child!).Children[0];
+        var snapFrom = snapHeader.TranslatePoint(new Point(18, 18), a) ?? throw new Exception("Graph magnetic header unavailable");
+        var snapPointer = new Pointer(79, PointerType.Mouse, true);
+        var snapOffset = new Vector(55, Canvas.GetTop(snapTarget) - Canvas.GetTop(snapCard) + 3);
+        snapHeader.RaiseEvent(new PointerPressedEventArgs(snapHeader, snapPointer, a, snapFrom, 1,
+            new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed), KeyModifiers.None, 1));
+        snapHeader.RaiseEvent(new PointerEventArgs(InputElement.PointerMovedEvent, snapHeader, snapPointer, a, snapFrom + snapOffset, 2,
+            new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.Other), KeyModifiers.None));
+        var snapCanvas = (Canvas)snapCard.Parent!;
+        var guide = snapCanvas.Children.OfType<Avalonia.Controls.Shapes.Line>().SingleOrDefault(l => l.Name == "GraphSnapHorizontalGuide");
+        if (guide is null || !ReferenceEquals(a.GraphCloseStateForSmoke().Document, beforeSplice.Document))
+            throw new Exception("Graph magnetic preview missing guide or mutated draft");
+        snapHeader.RaiseEvent(new PointerReleasedEventArgs(snapHeader, snapPointer, a, snapFrom + snapOffset, 3,
+            new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.LeftButtonReleased), KeyModifiers.None, MouseButton.Left));
+        if (ReferenceEquals(a.GraphCloseStateForSmoke().Document, beforeSplice.Document) ||
+            a.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Line>().Any(l => l.Name is "GraphSnapHorizontalGuide" or "GraphSnapVerticalGuide"))
+            throw new Exception("Graph magnetic release did not commit or clear guides");
+        Action(a, "GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (!ReferenceEquals(a.GraphCloseStateForSmoke().Document, beforeSplice.Document))
+            throw new Exception("Graph magnetic drag must undo in one operation");
         var originalEdge = beforeSplice.Document.Connections.Single(e => e.FromNodeId == firstStart && e.FromPortId == "out");
         var insert = Find<Button>(a, "GraphPaletteInsertConnection");
         async Task ChoosePalette(string type)
@@ -14066,6 +14093,90 @@ public partial class MainWindow
         if(SceneBox2D.Read(loaded.Entities.Single(e=>e.Id==portal.Id))!=Current())throw new Exception("Portal save/load mismatch");
     }
 
+    /// <summary>Проверяет реальный слой соединений при смене выделения, видимости и показа контуров.</summary>
+    private void VerifyJointOverlayVisibility(ForgeSceneManifest scene, Guid target, Guid rigid, Guid spring, Guid unrelated)
+    {
+        bool? prior = ShowBoxes.IsChecked;
+        var hidden = _hiddenObjects.ToArray(); var fixedIds = _fixedObjects.ToArray(); var selection = SelectedIds();
+        void Check(int count)
+        {
+            RenderScene();
+            // The previous eager lookup is the exact reference for the visible ordered line descriptors.
+            var lookup = scene.Entities.ToDictionary(e => e.Id);
+            var expected = new List<(Point Start, Point End, uint Color, double Width, double Opacity)>();
+            foreach (var e in scene.Entities)
+            {
+                if (_hiddenObjects.Contains(e.Id) || SceneDistanceJoint2D.Read(e) is not { } joint ||
+                    !lookup.TryGetValue(joint.Target, out var end) || _hiddenObjects.Contains(end.Id) ||
+                    (!IsSelected(e.Id) && !IsSelected(end.Id) && ShowBoxes.IsChecked != true)) continue;
+                Point Screen(Point p) => new(SceneCanvas.Bounds.Width / 2 + _cameraOffset.X + p.X * _cameraZoom,
+                    SceneCanvas.Bounds.Height / 2 + _cameraOffset.Y + p.Y * _cameraZoom);
+                expected.Add((Screen(DistanceJointWindow.Anchor(ForgeSceneTransform2D.Read(e), joint.AnchorX, joint.AnchorY)),
+                    Screen(DistanceJointWindow.Anchor(ForgeSceneTransform2D.Read(end), joint.TargetAnchorX, joint.TargetAnchorY)),
+                    Avalonia.Media.Color.Parse(joint.Spring ? "#85F4DB" : "#B7A1FF").ToUInt32(), 2,
+                    e.Enabled && end.Enabled ? 1 : .4));
+            }
+            var actual = SceneCanvas.Children.OfType<Avalonia.Controls.Shapes.Line>().Where(l => l.Name == "DistanceJointGuide")
+                .Select(l => (l.StartPoint, l.EndPoint, ((Avalonia.Media.ISolidColorBrush)l.Stroke!).Color.ToUInt32(), l.StrokeThickness, l.Opacity)).ToArray();
+            if (actual.Length != count || !actual.SequenceEqual(expected) || !ReferenceEquals(_currentScene, scene) || UndoMenu.IsEnabled)
+                throw new Exception("Joint overlay geometry/order/style or authored state changed.");
+        }
+        try
+        {
+            ShowBoxes.IsChecked = false;
+            RefreshHierarchy(target); Check(2);
+            RefreshHierarchy(rigid); Check(1);
+            RefreshHierarchy(selectionIds: []); Check(0);
+            RefreshHierarchy(selectionIds: [rigid, unrelated]); Check(2);
+            ShowBoxes.IsChecked = true; Check(3);
+            _hiddenObjects.Add(target); Check(1); _hiddenObjects.Remove(target);
+            _hiddenObjects.Add(spring); Check(2); _hiddenObjects.Remove(spring);
+            _fixedObjects.Add(target); Check(3); _fixedObjects.Remove(target);
+            ShowBoxes.IsChecked = false; RefreshHierarchy(target); Check(2);
+
+            // Optional direct measurement: same old/new no-guide path, same entities, no extra render suite.
+            if (Environment.GetEnvironmentVariable("FORGE_MEASURE_JOINT_OVERLAY") == "1")
+            {
+                var dense = Enumerable.Range(1, 1024).Select(i => new ForgeSceneEntity
+                    { Id = new Guid(i, 0, 0, new byte[8]), Name = "Joint-free" }).ToArray();
+                ShowBoxes.IsChecked = true;
+                void Before()
+                {
+                    var all = dense.ToDictionary(e => e.Id);
+                    foreach (var e in dense)
+                    {
+                        if (_hiddenObjects.Contains(e.Id) || SceneDistanceJoint2D.Read(e) is not { } joint ||
+                            !all.TryGetValue(joint.Target, out var end) || _hiddenObjects.Contains(end.Id) ||
+                            (!IsSelected(e.Id) && !IsSelected(end.Id) && ShowBoxes.IsChecked != true)) continue;
+                        throw new Exception("Joint-free fixture unexpectedly contained a joint.");
+                    }
+                }
+                (double Ms, long Bytes) Measure(Action action)
+                {
+                    action();
+                    const int repeat = 8;
+                    long bytes = GC.GetAllocatedBytesForCurrentThread(), start = System.Diagnostics.Stopwatch.GetTimestamp();
+                    for (int i = 0; i < repeat; i++) action();
+                    return (System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds / repeat,
+                        (GC.GetAllocatedBytesForCurrentThread() - bytes) / repeat);
+                }
+                int linesBefore = SceneCanvas.Children.Count;
+                var old = Measure(Before); var next = Measure(() => DrawDistanceJoints(dense));
+                if (SceneCanvas.Children.Count != linesBefore || next.Bytes >= old.Bytes)
+                    throw new Exception("Joint-free overlay did not avoid the eager index.");
+                Console.WriteLine(FormattableString.Invariant($"Actual joint-free DrawDistanceJoints 1024: prior {old.Ms:F3}ms/{old.Bytes}B, current {next.Ms:F3}ms/{next.Bytes}B."));
+            }
+        }
+        finally
+        {
+            ShowBoxes.IsChecked = prior;
+            _hiddenObjects.Clear(); foreach (var id in hidden) _hiddenObjects.Add(id);
+            _fixedObjects.Clear(); foreach (var id in fixedIds) _fixedObjects.Add(id);
+            RefreshHierarchy(selectionIds: selection);
+        }
+        Console.WriteLine("Actual joint overlay selection/visibility/order/geometry/style and unchanged scene PASS.");
+    }
+
     /// <summary>Find all incoming rigid/spring owners and navigate by UUID without applying any scene edit.</summary>
     private async Task VerifyIncomingJointConnectionsAsync(DirectoryInfo root)
     {
@@ -14093,6 +14204,7 @@ public partial class MainWindow
             throw new Exception("Incoming authored dependencies incorrect");
         await ShowProjectAsync(project); RefreshHierarchy(target.Id); ResetHistory(); RefreshHierarchy(target.Id);
         var before=_currentScene;
+        VerifyJointOverlayVisibility(before!, target.Id, rigid.Id, spring.Id, unrelated.Id);
         static T Control<T>(Window w,string name) where T:Control=>w.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
         static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         static async Task Until(Func<bool> done,string error)
@@ -14822,6 +14934,7 @@ public partial class MainWindow
         await TraceSmokeStageAsync(nameof(VerifyCompositeGateRecipeAsync), () => VerifyCompositeGateRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyConsumableRecipeAsync), () => VerifyConsumableRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyMissionHudRecipeAsync), () => VerifyMissionHudRecipeAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyStateIndicatorRecipeAsync), () => VerifyStateIndicatorRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyQuestTurnInRecipeAsync), () => VerifyQuestTurnInRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyRepeatableExchangeRecipeAsync), () => VerifyRepeatableExchangeRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifySharedSwitchRecipeAsync), () => VerifySharedSwitchRecipeAsync(root));
@@ -17902,6 +18015,7 @@ public partial class MainWindow
     private async Task VerifyWorkspaceDockingAsync()
     {
         var saved = CapturePanels();
+        var previousPreset = _previousPresetLayout;
         var scene = _currentScene;
         var selection = _selectedEntityId;
         var hasChanges = HasChanges;
@@ -17973,10 +18087,60 @@ public partial class MainWindow
             OnResetPanels(this, new RoutedEventArgs());
             VerifyPlacement(false, false);
             if (CapturePanels().SwapSides || CapturePanels().OutputAcrossWidth) throw new Exception("Reset docking");
+            // Built-in workspace layouts are actual menu actions, not named profile mutations.
+            var custom = swapped with { Step = 32, Snap = true, Visible = false, ResourceTab = false };
+            ApplyPanelProfile(custom);
+            var customProfiles = _workspaceProfiles.Items.ToArray();
+            MenuItem Preset(string key) => QuickWorkspaceProfilesMenu.Items.OfType<MenuItem>().Single(item => item.Name == key);
+            void UsePreset(string key) => Preset(key).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            OnFocusSceneClick(this, new RoutedEventArgs());
+            UsePreset("WorkspacePresetScene");
+            var authored = CapturePanels();
+            if (_focusScene || authored.Output || authored.ResourceTab || !ProjectHierarchyPanel.IsVisible ||
+                !ForgeInspectorDock.IsVisible || OutputPanelBorder.IsVisible || authored.Step != 32 || !authored.Snap || authored.Visible)
+                throw new Exception("One-click scene layout did not restore usable side panels or preserve grid");
+            VerifyPlacement(false, false);
+            UsePreset("WorkspacePresetScene");
+            if (_previousPresetLayout != custom) throw new Exception("Repeated layout lost previous custom dock");
+            UsePreset("WorkspacePresetPrevious");
+            if (CapturePanels() != custom) throw new Exception("Previous layout did not restore exact dock");
+            UsePreset("WorkspacePresetPrevious");
+            if (CapturePanels() != authored) throw new Exception("Previous layout could not switch back");
+
+            UsePreset("WorkspacePresetResources");
+            await Task.Delay(60);
+            var assets = CapturePanels();
+            VerifyPlacement(false, true);
+            if (!assets.ResourceTab || assets.Output || _resourceDock is null || !ResourceDockHost.IsVisible ||
+                !OutputPanelBorder.IsVisible || OutputPanelBorder.Bounds.Width <= SceneCanvas.Bounds.Width ||
+                assets.Step != 32 || !assets.Snap || assets.Visible)
+                throw new Exception("One-click resource layout did not expose wide resource browser");
+            CaptureTestWindow(this, "workspace-preset-resources");
+
+            FilterPalette(PaletteCommands(), "layout console").Single().Execute();
+            var console = CapturePanels();
+            VerifyPlacement(false, true);
+            if (console.ResourceTab || !console.Output || _resourceDock is not null || !OutputTextBox.IsVisible ||
+                console.Step != 32 || !console.Snap || console.Visible)
+                throw new Exception("One-click console layout did not return to console");
+            UsePreset("WorkspacePresetPrevious");
+            if (CapturePanels() != assets || _resourceDock is null) throw new Exception("Previous layout did not reopen resource browser");
+            // Even a direct programmatic menu click cannot interrupt a scene gesture.
+            _isPanning = true;
+            try { UsePreset("WorkspacePresetScene"); }
+            finally { _isPanning = false; }
+            if (CapturePanels() != assets || !_workspaceProfiles.Items.SequenceEqual(customProfiles))
+                throw new Exception("Workspace preset interrupted drag or changed named profiles");
+
             if (!ReferenceEquals(scene, _currentScene) || selection != _selectedEntityId || HasChanges != hasChanges)
                 throw new Exception("Workspace docking authored scene content");
         }
-        finally { ApplyPanelProfile(saved); }
+        finally
+        {
+            _previousPresetLayout = previousPreset;
+            ApplyPanelProfile(saved);
+            RefreshWorkspaceProfileMenu();
+        }
     }
 
     /// <summary>Exercise a real non-modal resource browser: authoring, repeat opens, live refresh, navigation and project isolation.</summary>

@@ -77,6 +77,14 @@ public partial class MainWindow
             "фокус сцена focus scene", () => OnFocusSceneClick(this, new RoutedEventArgs()));
         yield return Tool("WorkspaceShortcuts", "горячие клавиши shortcuts keyboard", OnWorkspaceShortcutsClick);
         yield return Tool("WorkspaceProfiles", "профили workspace profiles", OnWorkspaceProfilesClick);
+        if (_layoutOpen)
+        {
+            yield return new PaletteEntry(EditorLocalization.Get("WorkspacePresetScene"), "раскладка сцена layout scene", () => ApplyWorkspacePreset(WorkspacePreset.Scene));
+            yield return new PaletteEntry(EditorLocalization.Get("WorkspacePresetResources"), "раскладка ресурсы layout resources", () => ApplyWorkspacePreset(WorkspacePreset.Resources));
+            yield return new PaletteEntry(EditorLocalization.Get("WorkspacePresetConsole"), "раскладка консоль layout console", () => ApplyWorkspacePreset(WorkspacePreset.Console));
+            if (_previousPresetLayout is not null)
+                yield return new PaletteEntry(EditorLocalization.Get("WorkspacePresetPrevious"), "раскладка назад previous layout", RestorePreviousWorkspacePreset);
+        }
         foreach (var profile in _workspaceProfiles.Items)
             yield return new PaletteEntry(EditorLocalization.Get("WorkspaceQuickSwitch") + " › " + profile.Name,
                 "профиль profile", () =>

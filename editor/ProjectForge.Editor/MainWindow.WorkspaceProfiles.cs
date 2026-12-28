@@ -8,6 +8,52 @@ namespace ProjectForge.Editor;
 public partial class MainWindow
 {
     private readonly WorkspaceLayoutProfiles _workspaceProfiles = WorkspaceLayoutProfiles.LoadDefault();
+    private PanelSizes? _previousPresetLayout;
+    private enum WorkspacePreset { Scene, Resources, Console }
+
+    /// <summary>One-click layouts preserve the current grid and never alter custom profile snapshots.</summary>
+    private static PanelSizes WorkspacePresetLayout(WorkspacePreset preset, PanelSizes current)
+    {
+        // Start from familiar side docks, and give the active tool only the space it needs.
+        var layout = new PanelSizes(Step: current.Step, Snap: current.Snap, Visible: current.Visible);
+        return preset switch
+        {
+            WorkspacePreset.Scene => layout with { Output = false },
+            WorkspacePreset.Resources => layout with { Output = false, ResourceTab = true,
+                ResourceHeight = 245, OutputAcrossWidth = true },
+            WorkspacePreset.Console => layout with { Output = true, Bottom = 205, OutputAcrossWidth = true },
+            _ => current
+        };
+    }
+
+    /// <summary>Do not interrupt a scene gesture, active resource drag, modal, save or switch.</summary>
+    private bool CanSwitchWorkspacePreset() => CanUseResources() && !_isPanning && _brushStroke is null &&
+        _eraseOperation is null && _dockPointer is null;
+
+    /// <summary>Capture the layout immediately before an actual preset change; a repeated choice is a no-op.</summary>
+    private void ApplyWorkspacePreset(WorkspacePreset preset)
+    {
+        if (!CanSwitchWorkspacePreset()) return;
+        var current = CapturePanels();
+        var next = WorkspacePresetLayout(preset, current);
+        if (next == current && !_focusScene) return;
+        _previousPresetLayout = current;
+        ApplyPanelProfile(next);
+        RefreshWorkspaceProfileMenu();
+    }
+
+    /// <summary>Recall the previous layout, keeping current grid settings and allowing a direct switch back.</summary>
+    private void RestorePreviousWorkspacePreset()
+    {
+        if (!CanSwitchWorkspacePreset() || _previousPresetLayout is not { } previous) return;
+        var current = CapturePanels();
+        var next = previous with { Step = current.Step, Snap = current.Snap, Visible = current.Visible };
+        if (next == current && !_focusScene) return;
+        _previousPresetLayout = current;
+        ApplyPanelProfile(next);
+        RefreshWorkspaceProfileMenu();
+    }
+
 
     /// <summary>Refresh the top-level workspace menu after layout, language or profile changes.</summary>
     private void RefreshWorkspaceProfileMenu()
@@ -16,6 +62,21 @@ public partial class MainWindow
         menu.IsEnabled = _layoutOpen;
         menu.Items.Clear();
         if (!_layoutOpen) return;
+
+        foreach (var (preset, label) in new[] {
+            (WorkspacePreset.Scene, "WorkspacePresetScene"),
+            (WorkspacePreset.Resources, "WorkspacePresetResources"),
+            (WorkspacePreset.Console, "WorkspacePresetConsole") })
+        {
+            var item = new MenuItem { Header = EditorLocalization.Get(label), Name = label, Tag = preset };
+            item.Click += (_, _) => ApplyWorkspacePreset(preset);
+            menu.Items.Add(item);
+        }
+        var previous = new MenuItem { Header = EditorLocalization.Get("WorkspacePresetPrevious"),
+            Name = "WorkspacePresetPrevious", IsEnabled = _previousPresetLayout is not null };
+        previous.Click += (_, _) => RestorePreviousWorkspacePreset();
+        menu.Items.Add(previous);
+        menu.Items.Add(new Separator());
 
         if (_workspaceProfiles.Items.Count == 0)
             menu.Items.Add(new MenuItem { Header = EditorLocalization.Get("WorkspaceQuickEmpty"), IsEnabled = false });
