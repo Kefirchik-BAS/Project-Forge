@@ -6,6 +6,9 @@ namespace ProjectForge.Editor;
 /// <summary>Lightweight, project-relative browser metadata; a missing name leaves the file available for diagnostics.</summary>
 internal sealed record SceneCatalogRow(string File, Guid? Id, string? Name);
 
+/// <summary>Exact saved scene and graph reviewed for a copy that does not switch the editor.</summary>
+internal sealed record SceneCopyReview(ForgeSceneManifest Scene, SceneGraphAsset? Graph, string Name);
+
 public sealed partial class ProjectService
 {
     private const string SceneExtension = ".forgeScene";
@@ -167,6 +170,45 @@ public sealed partial class ProjectService
     internal async Task<ForgeSceneManifest> DuplicateSceneAsync(ForgeProjectManifest project, string sourceFile, string sceneName)
     {
         var source = await LoadSceneAsync(project, sourceFile);
+        var sourceGraph = await LoadSceneGraphAsync(project, source);
+        return await DuplicateSceneCoreAsync(project, sceneName, source, sourceGraph);
+    }
+
+    /// <summary>Acquire the exact saved scene and graph without reading or changing the active editor draft.</summary>
+    internal async Task<SceneCopyReview> InspectSceneCopyAsync(ForgeProjectManifest project, string sourceFile, Guid expectedId, string name)
+    {
+        ValidateSceneCopyName(name);
+        VerifySceneCopyDestination(project, name + SceneExtension);
+        var source = await LoadSceneAsync(project, sourceFile).ConfigureAwait(false);
+        if (source.SceneId != expectedId) throw new ForgeWriteConflictException("SceneCopyChanged");
+        var graph = await LoadSceneGraphAsync(project, source).ConfigureAwait(false);
+        var review = new SceneCopyReview(source, graph, name);
+        await VerifySceneCopyReviewAsync(project, review).ConfigureAwait(false);
+        return review;
+    }
+
+    /// <summary>Check the reviewed project, saved scene and optional graph again; no revision is silently refreshed.</summary>
+    private static async Task VerifySceneCopyReviewAsync(ForgeProjectManifest project, SceneCopyReview review)
+    {
+        try
+        {
+            RequireRecoveryDirectory(Path.GetDirectoryName(review.Scene.SceneFilePath)!);
+            await VerifyGraphAuthoringSourcesAsync(project, review.Scene).ConfigureAwait(false);
+            await RequireGraphRevisionAsync(project, review.Scene, review.Graph?.Digest).ConfigureAwait(false);
+        }
+        catch (Exception error) when (IsInspectionInputError(error))
+        { throw new ForgeWriteConflictException("SceneCopyChanged"); }
+    }
+
+    /// <summary>Reuse the ordinary local identity remapping and recheck the reviewed source immediately before publication.</summary>
+    internal Task<ForgeSceneManifest> DuplicateReviewedSceneAsync(ForgeProjectManifest project, SceneCopyReview review) =>
+        DuplicateSceneCoreAsync(project, review.Name, review.Scene, review.Graph, () => VerifySceneCopyReviewAsync(project, review));
+
+    /// <summary>One identity-remapping implementation for both ordinary and reviewed scene copies.</summary>
+    private async Task<ForgeSceneManifest> DuplicateSceneCoreAsync(ForgeProjectManifest project, string sceneName,
+        ForgeSceneManifest source, SceneGraphAsset? sourceGraph, Func<Task>? verifySource = null)
+    {
+        if (verifySource is not null) await verifySource().ConfigureAwait(false);
         var ids = source.Entities.ToDictionary(entity => entity.Id, _ => Guid.NewGuid());
         var player = ScenePlayer.Read(source);
         var camera = SceneCamera.Read(source);
@@ -187,7 +229,6 @@ public sealed partial class ProjectService
         // Known scene-local references follow copied objects; scene-to-scene portals remain pointed at their original targets.
         duplicate = new ScenePlayer(player.Id is Guid playerId ? ids[playerId] : null, player.Speed).Write(duplicate);
         duplicate = (camera with { Target = camera.Target is Guid cameraId ? ids[cameraId] : null }).Write(duplicate);
-        var sourceGraph = await LoadSceneGraphAsync(project, source);
         GraphDocument? graphCopy = sourceGraph?.Document;
         if (graphCopy is not null)
         {
@@ -229,15 +270,16 @@ public sealed partial class ProjectService
             };
             duplicate = CollectibleScriptSettings.RemapFlagBindings(duplicate, ids);
         }
-        return await CreateSceneFileAsync(project, sceneName, duplicate, graphCopy);
+        return await CreateSceneFileAsync(project, sceneName, duplicate, graphCopy, verifySource);
     }
 
     /// <summary>Validates a new direct scene filename and commits it without overwriting an existing file.</summary>
     private async Task<ForgeSceneManifest> CreateSceneFileAsync(ForgeProjectManifest project, string sceneName, ForgeSceneManifest contents,
-        GraphDocument? graph = null)
+        GraphDocument? graph = null, Func<Task>? verifySource = null)
     {
         var name = sceneName.Trim();
         ValidateProjectName(name);
+        if (verifySource is not null) ValidateSceneCopyName(name);
         if (name.EndsWith(".", StringComparison.Ordinal) ||
             IsReservedWindowsName(name) ||
             string.Equals(name, "Main", StringComparison.OrdinalIgnoreCase))
@@ -250,6 +292,7 @@ public sealed partial class ProjectService
             ListArchivedSceneFiles(project).Contains(fileName, StringComparer.OrdinalIgnoreCase))
             throw new IOException("A live or archived scene with that file name already exists.");
         var path = ScenePath(project, fileName);
+        if (verifySource is not null) VerifySceneCopyDestination(project, fileName);
         var scene = contents with { SceneId = Guid.NewGuid(), Name = name, SceneFilePath = path };
         ValidateSceneEntities(scene.Entities);
         _ = SceneHud.Read(scene);
@@ -260,31 +303,92 @@ public sealed partial class ProjectService
         _ = SceneLighting3D.Read(scene);
         _ = SceneLighting2D.Ambient(scene);
         var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        bool graphCreated = false;
+        SceneGraphAsset? graphCreated = null;
+        bool temporaryCreated = false;
         try
         {
+            if (verifySource is not null) await verifySource().ConfigureAwait(false);
             await using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                temporaryCreated = true;
                 await JsonSerializer.SerializeAsync(stream, scene, JsonOptions);
+            }
             if (graph is not null)
             {
-                await SaveSceneGraphAsync(project, scene, graph, null);
-                graphCreated = true;
+                graphCreated = await SaveSceneGraphAsync(project, scene, graph, null);
             }
             // Do not replace a scene even if another editor created one concurrently.
             string revision = await ReadFileRevisionAsync(Path.GetDirectoryName(project.ProjectFilePath)!, temporary);
+            if (verifySource is not null)
+            {
+                await verifySource().ConfigureAwait(false);
+                // The destination may have appeared while the review was being rechecked.
+                VerifySceneCopyDestination(project, fileName);
+                if (graphCreated is not null)
+                    await RequireGraphRevisionAsync(project, scene, graphCreated.Digest).ConfigureAwait(false);
+                await RequireRevisionAsync(Path.GetDirectoryName(project.ProjectFilePath)!, temporary, revision,
+                    "SceneCopyChanged").ConfigureAwait(false);
+            }
             File.Move(temporary, path, false);
+            temporaryCreated = false;
             scene = scene with { SourceRevision = revision };
         }
         catch
         {
-            if (graphCreated) File.Delete(GraphFilePath(project, scene.SceneId, false));
+            if (graphCreated is not null)
+            {
+                // Remove only the new graph still containing the bytes that this operation published.
+                try
+                {
+                    if ((await ReadSceneGraphSourceAsync(project, scene).ConfigureAwait(false))?.Digest == graphCreated.Digest)
+                        File.Delete(GraphFilePath(project, scene.SceneId, false));
+                }
+                catch (Exception error) when (IsInspectionInputError(error))
+                { Console.Error.WriteLine("Could not safely remove the new scene graph."); }
+            }
             throw;
         }
         finally
         {
-            if (File.Exists(temporary)) File.Delete(temporary);
+            if (temporaryCreated && File.Exists(temporary))
+            {
+                try
+                {
+                    RequireRecoveryDirectory(Path.GetDirectoryName(temporary)!);
+                    RequireRegularRevisionFile(Path.GetDirectoryName(project.ProjectFilePath)!, temporary);
+                    File.Delete(temporary);
+                }
+                catch (Exception error) when (IsInspectionInputError(error))
+                { Console.Error.WriteLine("Could not safely remove the temporary scene file."); }
+            }
         }
         return scene;
+    }
+
+    /// <summary>Reject unsafe or reserved destination names before showing the review dialog.</summary>
+    private static void ValidateSceneCopyName(string name)
+    {
+        try
+        {
+            ValidateNewProjectName(name);
+            if (string.Equals(name, "Main", StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException();
+        }
+        catch (ArgumentException)
+        { throw new ArgumentException(EditorLocalization.Get("SceneCopyInvalidName"), nameof(name)); }
+    }
+
+    /// <summary>Refuse occupied direct names (including links and case variants) and a full catalog.</summary>
+    private void VerifySceneCopyDestination(ForgeProjectManifest project, string fileName)
+    {
+        string directory = SceneDirectory(project);
+        RequireRecoveryDirectory(directory);
+        var siblings = Directory.EnumerateFileSystemEntries(directory).Take(4097).ToArray();
+        if (siblings.Length > 4096 ||
+            siblings.Any(path => Path.GetFileName(path).Equals(fileName, StringComparison.OrdinalIgnoreCase)) ||
+            ListArchivedSceneFiles(project).Contains(fileName, StringComparer.OrdinalIgnoreCase) ||
+            ListSceneFiles(project).Length >= 256)
+            throw new IOException(EditorLocalization.Get("SceneCopyNameUnavailable"));
     }
 
     /// <summary>Saves the active scene to its validated original file; never redirects an additional scene to Main.</summary>

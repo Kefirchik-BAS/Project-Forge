@@ -32,7 +32,7 @@ internal readonly record struct SceneBox2D(double Width, double Height, string? 
         } : null;
         if (c.SchemaVersion == 3 && mask?.Length is not (256 or 4096 or 16384))
             throw new InvalidDataException("Invalid extended mask dimensions.");
-        if (mask != null && ((c.SchemaVersion < 3 && mask.Length != Side * Side) || (c.SchemaVersion >= 4 && mask.Length is not (256 or 1024 or 4096 or 16384)) || !mask.Contains('1') || mask.Any(ch => ch != '0' && ch != '1')))
+        if (mask != null && ((c.SchemaVersion < 3 && mask.Length != Side * Side) || (c.SchemaVersion >= 4 && mask.Length is not (256 or 1024 or 4096 or 16384)) || !mask.Contains('1') || mask.AsSpan().IndexOfAnyExcept('0', '1') >= 0))
             throw new InvalidDataException("Invalid 2D collision mask.");
         if (c.SchemaVersion == 1) return new SceneBox2D(Dimension(w), Dimension(h), mask);
         if (!c.Data.TryGetValue("offset_x", out var x) || !c.Data.TryGetValue("offset_y", out var y) ||

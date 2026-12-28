@@ -11,6 +11,118 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Exercise the separate exchange recipe from its real picker through native F5 and exported Data.</summary>
+    private async Task VerifyRepeatableExchangeRecipeAsync(DirectoryInfo root)
+    {
+        const string stock="Trade.Stones",reward="Trade.Coins";
+        const string success="Обмен принят";
+        var project=await _projectService.CreateAsync(root.FullName,"Повторяемый обмен");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        ForgeSceneEntity Object(string name,double x)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name},new ForgeTransform2D(x,0,0,1,1));
+        ForgeSceneEntity Zone(string name,double x,int action=0)=>SceneBox2D.Write(Object(name,x),new SceneBox2D(12,30,IsTrigger:true,TriggerAction:action));
+        var player=SceneBox2D.Write(Object("Игрок",0),new SceneBox2D(4,4));
+        const string sprite="Assets/Sprites/crystal.png";
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        Directory.CreateDirectory(Path.Combine(directory,"Assets/Sprites"));
+        File.Copy(Path.GetFullPath("samples/2D-Demo/Assets/Sprites/crystal.png"),Path.Combine(directory,sprite));
+        var pickup=ForgeSceneSprite2D.Write(Zone("Камни",25),sprite);var vendor=Zone("Обмен",80);var checkpoint=Zone("Точка",120,6);
+        var button=new HudButton{Id=Guid.NewGuid(),Text="Обменять",Anchor=HudAnchor.TopRight,OffsetX=12,OffsetY=12,Width=160,Height=40,FontSize=16,Color="#FFFFFF",Background="#205040"};
+        HudText Text(string text,string key,double y)=>new(){Id=Guid.NewGuid(),Text=text,Anchor=HudAnchor.TopLeft,OffsetX=12,OffsetY=y,Width=260,Height=30,FontSize=17,Color="#FFFFFF",Binding=new HudBinding{Source=HudValueSource.SessionInt,SessionKey=key}};
+        var hud=new HudDocument{Version=1,Texts=[Text("Камни: ",stock,8),Text("Монеты: ",reward,42)],Buttons=[button]};
+        scene=SceneHud.Write(new ScenePlayer(player.Id,60).Write(scene with{Entities=[player,pickup,vendor,checkpoint]}),hud);
+        await _projectService.SaveSceneAsync(project,scene);
+        var catalog=await _projectService.LoadSceneCatalogAsync(project,scene);
+        var initial=SceneGraphDraft.Create("Обмен",ProjectService.GraphTriggers(scene),ProjectService.GraphSceneTargets(scene,catalog),
+            ProjectService.GraphEntities(scene),ProjectService.GraphButtons(scene),ProjectService.GraphHudElements(scene),hudTexts:ProjectService.GraphHudTexts(scene));
+        initial.AttachPersistentCollectible(pickup,new(stock,7,"Собрано: "));
+        var source=await ProjectService.SaveSceneGraphAsync(project,scene,initial.Document,null);
+        var preset=MechanicPreset.All.Single(p=>p.Id=="RepeatableExchange");
+        if(preset.Unavailable(scene,vendor,false,false) is not null||preset.Unavailable(scene,player,false,false) is null)
+            throw new Exception("Exchange catalog eligibility");
+        await ShowProjectAsync(project);RefreshHierarchy(vendor.Id);
+        OnAttachVisualScriptClick(this,new RoutedEventArgs());
+        async Task Until(Func<bool> ready,string error){for(int i=0;i<120&&!ready();i++)await Task.Delay(50);if(!ready())throw new Exception(error);}
+        TriggerScriptPickerWindow? picker=null;
+        await Until(()=>(picker=OwnedWindows.OfType<TriggerScriptPickerWindow>().SingleOrDefault(w=>w.IsVisible)) is not null,"Exchange picker missing");
+        T Find<T>(string name)where T:Control=>picker!.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        try
+        {
+            var recipes=Find<ComboBox>("TriggerScriptRecipe");recipes.SelectedIndex=8;
+            var apply=Find<Button>("TriggerScriptApply");var key=Find<TextBox>("TriggerQuestCounter");
+            var rewardKey=Find<TextBox>("TriggerQuestRewardKey");var rewardAmount=Find<TextBox>("TriggerQuestRewardAmount");
+            await Until(()=>rewardKey.IsVisible&&!Find<TextBox>("TriggerQuestCompletion").IsVisible&&!Find<ComboBox>("TriggerQuestOutcome").IsVisible,"Exchange exposes quest flag or terminal");
+            key.Text=stock;Find<TextBox>("TriggerQuestRequired").Text="3";rewardKey.Text=reward;rewardAmount.Text="2";
+            Find<TextBox>("TriggerExchangeSuccess").Text=success;
+            var buttons=Find<ComboBox>("TriggerQuestButton");buttons.SelectedItem=buttons.Items.Cast<object>().Single(o=>o.ToString()!.Contains(button.Id.ToString("D")));
+            await Until(()=>apply.IsEnabled,"Valid exchange unavailable");
+            rewardKey.Text=stock;await Until(()=>!apply.IsEnabled,"Exchange alias accepted");
+            rewardKey.Text=reward;await Until(()=>apply.IsEnabled,"Exchange key not restored");
+            rewardAmount.Text="0";await Until(()=>!apply.IsEnabled,"Exchange zero reward accepted");
+            rewardAmount.Text="2";
+            await Until(()=>apply.IsEnabled&&Find<TextBlock>("TriggerQuestPreview").Text is {} preview&&preview.Contains(stock)&&preview.Contains(reward)&&preview.Contains(button.Id.ToString("D")),"Exchange preview missing exact terms");
+            apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Until(()=>!picker!.IsVisible,"Exchange picker did not close");
+        } finally { if(picker?.IsVisible==true)picker.Close(); }
+        GraphEditorWindow? graph=null;
+        await Until(()=>(graph=OwnedWindows.OfType<GraphEditorWindow>().SingleOrDefault(w=>w.IsVisible)) is not null,"Exchange graph editor missing");
+        try
+        {
+            Button Action(string resource)=>graph!.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==EditorLocalization.Get(resource));
+            var undo=Action("GraphUndo");var redo=Action("GraphRedo");
+            if(!undo.IsEnabled)throw new Exception("Exchange missing undo");
+            undo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Until(()=>!undo.IsEnabled&&redo.IsEnabled,"Exchange not a single undo");
+            redo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Until(()=>undo.IsEnabled,"Exchange redo missing");
+            Action("SaveNow").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Until(()=>!graph!.IsVisible,"Exchange graph not saved");
+        } finally { if(graph?.IsVisible==true)graph.Close(false); }
+        var authored=await ProjectService.LoadSceneGraphAsync(project,scene)??throw new Exception("Exchange graph missing");
+        var own=authored.Document.Nodes.Where(n=>!source.Document.Nodes.Any(old=>old.Id==n.Id)).ToArray();
+        if(own.Any(n=>n.NodeTypeId is GraphNodeTypes.Win or GraphNodeTypes.Lose or GraphNodeTypes.ChangeScene)||
+           own.Count(n=>n.NodeTypeId==GraphNodeTypes.CommandSessionInt)!=2||
+           own.Where(n=>n.NodeTypeId==GraphNodeTypes.CommandSessionInt).Any(n=>SceneGraphDraft.ReadValue(n,"key") is not (stock or reward)))
+            throw new Exception("Exchange generated a flag or terminal action");
+        var state=new GraphSessionState();state.TryWrite(stock,7);state.TryWrite(reward,int.MaxValue-1);
+        var instance=authored.Compiled.Instantiate(session:state);instance.Start();instance.Enter(vendor.Id);
+        instance.KeyChanged("E",true,GraphCompiler.MaxNodes);
+        if(state.Read(stock)!=7||state.Read(reward)!=int.MaxValue-1)throw new Exception("Exchange overflow spent items");
+        var quota=new GraphSessionState();quota.TryWrite(stock,7);
+        for(int i=0;i<GraphSessionState.MaxKeys-1;i++)quota.TryWrite("Trade.Fill"+i,0);
+        instance=authored.Compiled.Instantiate(session:quota);instance.Start();instance.Enter(vendor.Id);
+        try{instance.KeyChanged("E",true,GraphCompiler.MaxNodes);throw new Exception("Exchange quota did not fault");}catch(GraphDiagnosticException){}
+        if(quota.Read(stock)!=7||quota.Read(reward)!=0)throw new Exception("Exchange fault spent items");
+        try
+        {
+            OnRunClick(this,new RoutedEventArgs());OnPauseRuntimeClick(this,new RoutedEventArgs());
+            var world=_runtimeService??throw new Exception("Exchange F5 missing");await Task.Delay(100);world.SetPreviewFocus(true);
+            void Step(int ticks){for(int i=0;i<ticks;i++)OnStepRuntimeClick(this,new RoutedEventArgs());}
+            void Press(){world.SetGraphKey("E",true);Step(1);world.SetGraphKey("E",false);Step(1);}
+            void Expect(int a,int b){if(world.SessionState.Read(stock)!=a||world.SessionState.Read(reward)!=b||world.GameEnded)throw new Exception("Exchange F5 mismatch "+a+"/"+b);}
+            Press();Expect(0,0);world.SetMovementKey(3,true);Step(80);world.SetMovementKey(3,false);Expect(7,0);
+            world.SetGraphKey("E",true);Step(8);Expect(4,2);world.SetGraphKey("E",false);Step(1);
+            if(!world.QueueHudClick(button.Id))throw new Exception("Exchange HUD input not bound");Step(1);Expect(1,4);Press();Expect(1,4);
+            world.SetMovementKey(3,true);Step(40);world.SetMovementKey(3,false);Press();Expect(1,4);
+            var captured=world.CaptureCheckpoint()??throw new Exception("Exchange checkpoint missing");
+            if(captured.SharedState?.Read(stock)!=1||captured.SharedState.Read(reward)!=4)throw new Exception("Exchange checkpoint state mismatch");
+        }finally{StopRuntime();}
+        string runtimePath=Path.Combine(root.FullName,"ExchangeRuntimeFixture"),parent=Path.Combine(root.FullName,"ExchangeExport");
+        Directory.CreateDirectory(Path.Combine(runtimePath,"Engine"));Directory.CreateDirectory(Path.Combine(runtimePath,"Editor"));Directory.CreateDirectory(parent);
+        File.WriteAllText(Path.Combine(runtimePath,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtimePath,"Engine/forge_abi.dll"),"fixture");WriteRuntimeFixtureManifest(runtimePath);
+        var exe=await ProjectService.ExportGameAsync(runtimePath,parent,project,scene);
+        var game=RuntimePreviewWindow.OpenGame(Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj"),Path.Combine(root.FullName,"ExchangeSaves"));
+        try
+        {
+            game.Show();
+            bool Displays(string t)=>game.GetVisualDescendants().OfType<TextBlock>().Any(label=>label.IsVisible&&label.Text==t);
+            void Move(bool down)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=down?KeyDownEvent:KeyUpEvent,PhysicalKey=PhysicalKey.D});
+            void Click()=>game.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid id&&id==button.Id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(()=>Displays("Камни: 0")&&Displays("Монеты: 0"),"Exchange exported initial HUD");
+            Move(true);await Until(()=>Displays(EditorLocalization.Format("ScriptExchangeNearBoth","E"))&&Displays("Камни: 7"),"Exchange exported zone unreachable");Move(false);
+            Click();await Until(()=>Displays("Камни: 4")&&Displays("Монеты: 2"),"Exchange exported first trade");
+            Click();await Until(()=>Displays("Камни: 1")&&Displays("Монеты: 4"),"Exchange exported repeat trade");
+            Click();await Until(()=>Displays(EditorLocalization.Format("ScriptQuestMissing",3)+"1"),"Exchange exported insufficient message");
+            if(!Displays("Камни: 1")||!Displays("Монеты: 4"))throw new Exception("Exchange exported insufficient trade changed state");
+        }finally{game.Close();}
+    }
+
+
     /// <summary>Author a one-time quest delivery through the mechanics UI and prove atomic, explicit, portable gameplay.</summary>
     private async Task VerifyQuestTurnInRecipeAsync(DirectoryInfo root)
     {
@@ -133,16 +245,29 @@ public partial class MainWindow
                 if(!save.IsEnabled||key.SelectedItem?.ToString()!="E"||key.Items.Cast<object>().Any(o=>o.ToString() is "W" or "A" or "S" or "D" or "R" or "J")||
                     buttons.Items.Count!=2||buttons.Items.Cast<object>().Any(o=>o.ToString()!.Contains(occupied.Id.ToString("D")))||
                     suggestionContainsPrivate(suggestions))throw new Exception("Quest picker offered occupied controls or private keys");
+                // Selection/TextChanged notifications run on the UI dispatcher. Wait for the
+                // exact displayed key before testing alias rejection, not a fixed render delay.
+                async Task UntilPicker(Func<bool> ready,string error)
+                {
+                    for(int i=0;i<60&&!ready();i++)await Task.Delay(50);
+                    if(!ready())throw new Exception(error+$" ({resource.Text}/{completion.Text}, apply={save.IsEnabled})");
+                }
                 suggestions.SelectedItem=suggestions.Items.Cast<object>().Single(o=>o.ToString()==inventory);
-                completion.Text=inventory;await Task.Delay(60);if(save.IsEnabled)throw new Exception("Quest accepted aliased state key");
-                completion.Text=completed;amount.Text="0";await Task.Delay(60);if(save.IsEnabled)throw new Exception("Quest accepted zero quantity");
+                await UntilPicker(()=>resource.Text==inventory,"Quest suggestion did not select the exact shared key");
+                completion.Text=inventory;await UntilPicker(()=>!save.IsEnabled,"Quest accepted aliased state key");
+                completion.Text=completed;await UntilPicker(()=>save.IsEnabled,"Quest valid completion not restored");
+                amount.Text="0";await UntilPicker(()=>!save.IsEnabled,"Quest accepted zero quantity");
                 amount.Text="3";Find<TextBox>("TriggerQuestSuccess").Text=success;
+                await UntilPicker(()=>save.IsEnabled,"Quest valid base values not applied");
                 var rewardKey=Find<TextBox>("TriggerQuestRewardKey");var rewardAmount=Find<TextBox>("TriggerQuestRewardAmount");
                 if(rewardAmount.IsEnabled)throw new Exception("Quest optional reward must be off by default");
-                rewardKey.Text=inventory;await Task.Delay(60);if(save.IsEnabled)throw new Exception("Quest accepted stock as reward");
-                rewardKey.Text=completed;await Task.Delay(60);if(save.IsEnabled)throw new Exception("Quest accepted completion as reward");
-                rewardKey.Text=reward;rewardAmount.Text="0";await Task.Delay(60);if(save.IsEnabled)throw new Exception("Quest accepted zero reward");
-                rewardAmount.Text="7";
+                rewardKey.Text=reward;await UntilPicker(()=>save.IsEnabled,"Quest valid reward not applied");
+                rewardKey.Text=inventory;await UntilPicker(()=>!save.IsEnabled,"Quest accepted stock as reward");
+                rewardKey.Text=reward;await UntilPicker(()=>save.IsEnabled,"Quest valid reward not restored");
+                rewardKey.Text=completed;await UntilPicker(()=>!save.IsEnabled,"Quest accepted completion as reward");
+                rewardKey.Text=reward;await UntilPicker(()=>save.IsEnabled,"Quest valid reward not restored");
+                rewardAmount.Text="0";await UntilPicker(()=>!save.IsEnabled,"Quest accepted zero reward");
+                rewardAmount.Text="7";await UntilPicker(()=>save.IsEnabled,"Quest valid reward quantity not restored");
                 buttons.SelectedItem=buttons.Items.Cast<object>().Single(o=>o.ToString()!.Contains(button.Id.ToString("D")));
                 outcome.SelectedIndex=2;await Task.Delay(60);if(save.IsEnabled||!destination.IsVisible)throw new Exception("Quest transition accepted no destination");
                 destination.SelectedIndex=0;await Task.Delay(60);

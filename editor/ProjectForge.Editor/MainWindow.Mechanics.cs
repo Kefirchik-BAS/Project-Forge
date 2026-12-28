@@ -81,7 +81,7 @@ public partial class MainWindow
                         TriggerAmount = action is 4 or 5 ? (int)selection.Value : 25, TargetScene = null };
                     if (existingBox == nextBox)
                     {
-                        if (preset.Kind == "scripttrigger") SetStatus(EditorLocalization.Get(preset.Id == "PersistentPickup" ? "PresetCollectibleNext" : preset.Id == "ObjectiveGate" ? "PresetObjectiveNext" : preset.Id == "QuestTurnIn" ? "PresetQuestNext" : preset.Id == "LockedPortal" ? "PresetLockedPortalNext" : "PresetScriptNext"));
+                        if (preset.Kind == "scripttrigger") SetStatus(EditorLocalization.Get(preset.Id == "PersistentPickup" ? "PresetCollectibleNext" : preset.Id == "ObjectiveGate" ? "PresetObjectiveNext" : preset.Id == "QuestTurnIn" ? "PresetQuestNext" : preset.Id == "RepeatableExchange" ? "PresetExchangeNext" : preset.Id == "LockedPortal" ? "PresetLockedPortalNext" : "PresetScriptNext"));
                         return;
                     }
                     updated = SceneBox2D.Write(entity, nextBox);
@@ -191,7 +191,7 @@ public partial class MainWindow
                     break;
                 default: return;
             }
-            CommitMechanicEdit(nextScene, updated, preset.Id == "PersistentPickup" ? "PresetCollectibleNext" : preset.Id == "ObjectiveGate" ? "PresetObjectiveNext" : preset.Id == "QuestTurnIn" ? "PresetQuestNext" : preset.Id == "LockedPortal" ? "PresetLockedPortalNext" : preset.Kind == "scripttrigger" ? "PresetScriptNext" : "PresetApplied");
+            CommitMechanicEdit(nextScene, updated, preset.Id == "PersistentPickup" ? "PresetCollectibleNext" : preset.Id == "ObjectiveGate" ? "PresetObjectiveNext" : preset.Id == "QuestTurnIn" ? "PresetQuestNext" : preset.Id == "RepeatableExchange" ? "PresetExchangeNext" : preset.Id == "LockedPortal" ? "PresetLockedPortalNext" : preset.Kind == "scripttrigger" ? "PresetScriptNext" : "PresetApplied");
         }
         catch (Exception error) when (error is InvalidOperationException or ArgumentException or InvalidDataException or IOException or UnauthorizedAccessException)
         { SetStatus(error.Message); }

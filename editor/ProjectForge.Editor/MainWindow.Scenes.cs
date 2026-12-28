@@ -1,5 +1,8 @@
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Media;
 
 namespace ProjectForge.Editor;
 
@@ -8,13 +11,13 @@ public partial class MainWindow
     private SceneCatalogRow[] _sceneRows = [];
 
     /// <summary>A display item identifies a scene by its stable direct file, never by its editable label.</summary>
-    private sealed record SceneChoice(string File, string Label)
+    private sealed record SceneChoice(string File, string Label, Guid? Id)
     {
         public override string ToString() => Label;
     }
 
     /// <summary>Refresh metadata away from the UI thread, falling back to filenames for damaged scenes.</summary>
-    private async Task RefreshSceneListAsync()
+    private async Task RefreshSceneListAsync(bool preserveSelection = false)
     {
         if (_currentProject is not { } project)
         {
@@ -29,7 +32,7 @@ public partial class MainWindow
             var rows = await Task.Run(() => _projectService.ReadSceneRowsAsync(project));
             if (!ReferenceEquals(_currentProject, project)) return;
             _sceneRows = rows;
-            ShowSceneChoices(false);
+            ShowSceneChoices(preserveSelection);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
         {
@@ -52,7 +55,7 @@ public partial class MainWindow
         // Keep file labels visible alongside editable names, since different scenes can share a name.
         var choices = rows.Select(row => new SceneChoice(row.File,
             (row.Id is not null && row.Id == startId ? "★ " : "") +
-            (row.Name is { Length: > 0 } ? row.Name + " (" + row.File + ")" : row.File))).ToArray();
+            (row.Name is { Length: > 0 } ? row.Name + " (" + row.File + ")" : row.File), row.Id)).ToArray();
         ProjectScenesList.ItemsSource = choices;
         ProjectScenesList.SelectedItem = choices.FirstOrDefault(row => row.File == selectedFile);
         var start = rows.FirstOrDefault(row => row.Id is not null && row.Id == startId);
@@ -132,6 +135,71 @@ public partial class MainWindow
         if (name.Length == 0) { SetStatus(EditorLocalization.Get("NewSceneName")); return; }
         if (await SwitchSceneAsync(() => _projectService.DuplicateSceneAsync(project, choice.File, name)))
             NewSceneNameInput.Text = "";
+    }
+
+    /// <summary>Review and copy a saved scene while retaining the currently open scene, selection and edit history.</summary>
+    private async void OnSceneCopyWithoutOpenClick(object? sender, RoutedEventArgs args)
+    {
+        if (_currentProject is not { } project || _currentScene is not { } active ||
+            ProjectScenesList.SelectedItem is not SceneChoice choice ||
+            _saving || _switching || _confirming || _dragEntityId.HasValue || _marquee is not null ||
+            _brushStroke is not null || _runtimeService is not null || _boundPreviewBusy || _bindingBusy) return;
+        string name = NewSceneNameInput.Text?.Trim() ?? "";
+        if (name.Length == 0) { SetStatus(EditorLocalization.Get("NewSceneName")); return; }
+        if (choice.Id is not Guid expected || expected == Guid.Empty)
+        { SetStatus(EditorLocalization.Get("SceneCopyChanged"), warning: true); return; }
+        _confirming = true;
+        try
+        {
+            IsEnabled = false;
+            SceneCopyReview review;
+            try { review = await _projectService.InspectSceneCopyAsync(project, choice.File, expected, name); }
+            finally { IsEnabled = true; }
+            if (!ReferenceEquals(project, _currentProject) || !ReferenceEquals(active, _currentScene)) return;
+            var dialog = new Window
+            {
+                Title = EditorLocalization.Get("SceneCopyTitle"), Width = 530, Height = 300,
+                MinWidth = 390, MinHeight = 250, WindowStartupLocation = WindowStartupLocation.CenterOwner
+            };
+            var body = new StackPanel { Spacing = 10 };
+            body.Children.Add(new SelectableTextBlock { Name = "SceneCopySource", Text = review.Scene.Name + " (" + choice.File + ")",
+                TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.SemiBold });
+            body.Children.Add(new SelectableTextBlock { Name = "SceneCopyDestination", Text = EditorLocalization.Format("SceneCopyNewName", review.Name),
+                TextWrapping = TextWrapping.Wrap });
+            body.Children.Add(new TextBlock { Text = EditorLocalization.Format("SceneCopySummary",
+                review.Scene.Entities.Length, EditorLocalization.Get(review.Graph is null ? "SceneCopyNoGraph" : "SceneCopyHasGraph")),
+                TextWrapping = TextWrapping.Wrap });
+            body.Children.Add(new TextBlock { Text = EditorLocalization.Get("SceneCopyHelp"), TextWrapping = TextWrapping.Wrap });
+            if (active.SceneId == expected && HasChanges)
+                body.Children.Add(new TextBlock { Name = "SceneCopyDirtyWarning", Text = EditorLocalization.Get("SceneCopyDirty"),
+                    Foreground = Brushes.Gold, TextWrapping = TextWrapping.Wrap });
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8 };
+            var cancel = new Button { Name = "SceneCopyCancel", Content = EditorLocalization.Get("Cancel"), IsCancel = true };
+            var confirm = new Button { Name = "SceneCopyConfirm", Content = EditorLocalization.Get("SceneCopyApply") };
+            cancel.Click += (_, _) => dialog.Close(false);
+            confirm.Click += (_, _) => dialog.Close(true);
+            buttons.Children.Add(cancel); buttons.Children.Add(confirm);
+            var layout = new DockPanel { Margin = new Thickness(14), LastChildFill = true };
+            DockPanel.SetDock(buttons, Dock.Bottom); buttons.Margin = new Thickness(0, 10, 0, 0);
+            layout.Children.Add(buttons); layout.Children.Add(new ScrollViewer { Content = body }); dialog.Content = layout;
+            dialog.Opened += (_, _) => cancel.Focus();
+            if (await dialog.ShowDialog<bool>(this) != true) return;
+            if (!ReferenceEquals(project, _currentProject) || !ReferenceEquals(active, _currentScene)) return;
+            _switching = true; IsEnabled = false;
+            try
+            {
+                var copy = await _projectService.DuplicateReviewedSceneAsync(project, review);
+                // Refresh only catalog metadata: don't reset the scene, selection, history or camera.
+                await RefreshSceneListAsync(preserveSelection: true);
+                if (_resourceDock is { } dock) await dock.RefreshAsync();
+                if (_floatingResourceBrowser is { } floating) await floating.Browser.RefreshAsync();
+                NewSceneNameInput.Text = "";
+                SetStatus(EditorLocalization.Format("SceneCopyDone", copy.Name));
+            }
+            finally { _switching = false; IsEnabled = true; }
+        }
+        catch (Exception error) { ReportError(EditorLocalization.Get("SceneCopyFailed"), error); }
+        finally { _confirming = false; }
     }
 
     /// <summary>Loads before switching, keeping the previous scene intact on cancellation or failure.</summary>
