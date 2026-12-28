@@ -86,7 +86,8 @@ public partial class MainWindow
 
         // Real graph-recipe modal: preview exact shared key, eligible inputs, both sources, cancel and apply.
         await ShowProjectAsync(project);
-        var graph=new GraphEditorWindow(project,scene,new SceneGraphSource(source.Document,source.Bytes),catalog);
+        scene = _currentScene!; // The fixture now uses the acquired scene after its explicit setup write.
+        var graph=new GraphEditorWindow(_currentProject!,scene,new SceneGraphSource(source.Document,source.Bytes),catalog);
         var graphOpened=graph.ShowDialog<bool>(this);
         Button MainButton(string label)=>graph.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==EditorLocalization.Get(label));
         async Task Configure(bool insert)

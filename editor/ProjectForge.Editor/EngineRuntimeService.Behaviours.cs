@@ -428,6 +428,22 @@ internal sealed partial class EngineRuntimeService
         return _behaviourRuntime.Attach(new EntityId(entity), 1, behaviour, enabled, authoringParameters);
     }
 
+    /// <summary>Construct an already identity-checked, approved user type. A thrown user constructor must not stop other bindings or dispose the world.</summary>
+    internal void ConstructBoundCSharpBehaviour(Guid entity, Type type, SceneCSharpBehaviour authored)
+    {
+        ThrowIfDisposed();
+        GameBehaviour behaviour;
+        try { behaviour = (GameBehaviour)Activator.CreateInstance(type)!; }
+        catch (System.Reflection.TargetInvocationException error) when (error.InnerException is not null)
+        {
+            _behaviourRuntime ??= new(new SceneEntityLifetime(this));
+            _behaviourRuntime.RecordConstructionFailure(new EntityId(entity), type, error.InnerException);
+            return;
+        }
+        // Invalid metadata, loading or host attachment still fails closed, not as a user callback fault.
+        AttachBoundCSharpBehaviour(entity, behaviour, authored);
+    }
+
     /// <summary>Attach exact reviewed user behaviour; graph bridge exists only following explicit authoring and approval.</summary>
     internal Guid AttachBoundCSharpBehaviour(Guid entity, GameBehaviour behaviour, SceneCSharpBehaviour authored)
     {

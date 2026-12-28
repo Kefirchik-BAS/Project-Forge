@@ -1372,6 +1372,92 @@ public partial class MainWindow
         Console.WriteLine("C# compiled export: real consent, stale refusal, exact assembly, no source or code execution during export, corrupt rejection and actual graph/C# rotor forward/reverse/stop PASS");
     }
 
+    /// <summary>Both approved entry points keep the healthy native world and graph alive when a user constructor or callback throws.</summary>
+    private async Task VerifyCSharpConstructionFaultAsync(DirectoryInfo root)
+    {
+        EditorLocalization.Apply("ru");
+        var project = await _projectService.CreateFromTemplateAsync(root.FullName, "Constructor isolation", Path.GetFullPath("samples/2D-Demo"), userCSharpLab: true);
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        ForgeSceneEntity Fault(string name, bool bridge, double x) => SceneCSharpBehaviour.Write(
+            ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = name }, new ForgeTransform2D(x, 1000, 0, 1, 1)),
+            new("Game." + name, GraphBridge: bridge));
+        var constructor = Fault("BrokenConstructor", true, 1000);
+        var callback = Fault("BrokenCallback", false, 1100);
+        // Both faulty instances precede the healthy rotor, so an attachment/dispatch abort cannot pass.
+        scene = scene with { Entities = [constructor, callback, ..scene.Entities] };
+        await _projectService.SaveSceneAsync(project, scene);
+        project = await _projectService.OpenAsync(project.ProjectFilePath);
+        scene = await _projectService.LoadMainSceneAsync(project);
+        string directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+        string source = Path.Combine(directory, "Scripts", "Faults.cs");
+        File.WriteAllText(source, """
+            using System;
+            using ProjectForge.GameSdk;
+            namespace Game;
+            public sealed class BrokenConstructor : GameBehaviour, IGraphIntSignalReceiver
+            {
+                public BrokenConstructor() { throw new InvalidOperationException("constructor fixture"); }
+                public bool ReceiveGraphIntSignal(string name,int value) => throw new Exception("unreachable receiver");
+            }
+            public sealed class BrokenCallback : GameBehaviour
+            {
+                protected override void OnStart() { throw new InvalidOperationException("callback fixture"); }
+            }
+            """);
+        var original = Directory.GetFiles(directory, "*", SearchOption.AllDirectories).ToDictionary(path => path, File.ReadAllBytes);
+        var plan = await CSharpExportPlan.PrepareAsync(project, scene, CancellationToken.None);
+        var request = CSharpBoundGame.CreateRequest(plan.Reviewed, scene.SceneId, plan.SourceDigest, plan.Assembly);
+        using var temp = new TemporaryBoundRequest(request, plan.Assembly);
+        string runtime = Directory.CreateDirectory(Path.Combine(root.FullName, "ConstructorRuntime")).FullName;
+        Directory.CreateDirectory(Path.Combine(runtime, "Engine")); Directory.CreateDirectory(Path.Combine(runtime, "Editor"));
+        File.WriteAllText(Path.Combine(runtime, "Project Forge.exe"), "launcher fixture");
+        File.WriteAllText(Path.Combine(runtime, "Engine", "forge_abi.dll"), "ABI fixture");
+        File.WriteAllText(Path.Combine(runtime, "Editor", "notice.txt"), "notice fixture");
+        File.WriteAllLines(Path.Combine(runtime, "Engine", "runtime-files.txt"), ["notice.txt"]);
+        string output = Directory.CreateDirectory(Path.Combine(root.FullName, "ConstructorExport")).FullName;
+        string exe = await ProjectService.ExportGameAsync(runtime, output, project, scene, scene.SceneId, plan);
+        string packaged = Path.Combine(Path.GetDirectoryName(exe)!, "Data", "Project.forgeproj");
+        string speedPrefix = EditorLocalization.Get("UserCSharpObservedSpeed"), anglePrefix = EditorLocalization.Get("UserCSharpAngle");
+        foreach (bool preview in new[] { true, false })
+        {
+            var stderr = Console.Error;
+            using var log = new StringWriter();
+            Console.SetError(log);
+            RuntimePreviewWindow? game = null;
+            try
+            {
+                game = preview ? CSharpBoundGame.OpenWindow(temp.Path, temp.Digest) : CSharpExportPackage.Open(packaged, Path.Combine(output, "save"));
+                game.Show();
+                TextBlock Warning() => game.GetVisualDescendants().OfType<TextBlock>().Single(control => control.Name == "UserBehaviourStatus");
+                int HudNumber(string prefix)
+                {
+                    string? content = game.GetVisualDescendants().OfType<TextBlock>().Select(control => control.Text)
+                        .FirstOrDefault(text => text?.StartsWith(prefix, StringComparison.Ordinal) == true);
+                    return content is not null && int.TryParse(content[prefix.Length..], out int number) ? number : int.MinValue;
+                }
+                for (int attempt = 0; attempt < 400 && (HudNumber(speedPrefix) != 90 || HudNumber(anglePrefix) <= 0); ++attempt) await Task.Delay(25);
+                if (HudNumber(speedPrefix) != 90 || HudNumber(anglePrefix) <= 0 || !Warning().IsVisible || Warning().Text != EditorLocalization.Get("BoundCallbackFault"))
+                    throw new Exception("A broken constructor/callback stopped the healthy graph or hid the runtime warning.");
+                // Later paints and a language change may not clear the warning, and the next callback is not blocked.
+                await Task.Delay(200);
+                if (!Warning().IsVisible || HudNumber(speedPrefix) != 90) throw new Exception("Healthy rendering or persistent warning was lost.");
+                EditorLocalization.Apply("en"); game.ApplyLanguage();
+                if (Warning().Text != EditorLocalization.Get("BoundCallbackFault") || !Warning().IsVisible)
+                    throw new Exception("Fault warning did not survive language change.");
+                EditorLocalization.Apply("ru"); game.ApplyLanguage();
+                var text = log.ToString();
+                if (!text.Contains($"Game.BrokenConstructor [{constructor.Id:D}] Constructor:", StringComparison.Ordinal) || !text.Contains("constructor fixture", StringComparison.Ordinal) ||
+                    !text.Contains($"Game.BrokenCallback [{callback.Id:D}] OnStart:", StringComparison.Ordinal) || !text.Contains("callback fixture", StringComparison.Ordinal) ||
+                    text.Contains("unreachable receiver", StringComparison.Ordinal))
+                    throw new Exception("Exact isolated fault diagnostics were missing: " + text);
+            }
+            finally { game?.Close(); Console.SetError(stderr); EditorLocalization.Apply("ru"); }
+        }
+        if (original.Any(pair => !pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key))))
+            throw new Exception("Faulty runtime changed authoring files.");
+        Console.WriteLine("C# constructor and OnStart fault isolation, exact identities, persistent RU/EN warning, healthy graph and standalone/preview PASS");
+    }
+
     /// <summary>Make the exact worker request in a private temporary directory for the headless child-window fixture.</summary>
     private sealed class TemporaryBoundRequest : IDisposable
     {

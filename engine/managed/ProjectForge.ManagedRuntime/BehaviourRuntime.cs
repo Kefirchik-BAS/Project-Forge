@@ -220,9 +220,9 @@ public interface IEntityComponentWriter
     bool TryWrite<T>(EntityId entity, uint generation, in T value) where T : struct, IComponent;
 }
 
-/// <summary>Bounded diagnostic for a callback exception, tied to one instance and entity.</summary>
+/// <summary>Bounded diagnostic for a construction or callback exception, tied to the intended entity.</summary>
 /// <param name="CorrelationId">Unique diagnostic identity.</param>
-/// <param name="BindingId">Runtime binding token.</param>
+/// <param name="BindingId">Runtime binding token; empty when construction failed before attachment.</param>
 /// <param name="Entity">Stable entity UUID.</param>
 /// <param name="Assembly">Behaviour assembly name.</param>
 /// <param name="Type">Behaviour type name.</param>
@@ -768,6 +768,14 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
         return entry.Id;
     }
 
+    /// <summary>Report an approved behaviour constructor failure without creating a fictitious binding or invoking callbacks.</summary>
+    public void RecordConstructionFailure(EntityId entity, Type type, Exception error)
+    {
+        VerifyAccess();
+        _revision++;
+        EnqueueDiagnostic(Guid.Empty, entity, type, "Constructor", error);
+    }
+
     /// <summary>Changes enable state; faulted instances stay quarantined until destroyed.</summary>
     public bool SetEnabled(Guid binding, bool enabled)
     {
@@ -978,18 +986,23 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
         {
             entry.Faulted = true;
             _revision++;
-            if (_diagnostics.Count == MaxDiagnostics) _diagnostics.Dequeue();
-            var type = entry.Behaviour.GetType();
-            // Exception implementations can override Message/StackTrace; reporting must not propagate a second fault.
-            string message = error.GetType().FullName ?? "Exception", stack = "";
-            try { message += ": " + error.Message; stack = error.StackTrace ?? ""; }
-            catch (Exception) { }
-            _diagnostics.Enqueue(new(Guid.NewGuid(), entry.Id, entry.Behaviour.Entity.Id,
-                type.Assembly.GetName().Name ?? "", type.FullName ?? type.Name, callback,
-                Bound(message, 2048), Bound(stack, 8192)));
+            EnqueueDiagnostic(entry.Id, entry.Behaviour.Entity.Id, entry.Behaviour.GetType(), callback, error);
             return false;
         }
         finally { _callbackEvents?.Clear();_emittingEntry=null;_dispatching = false; }
+    }
+
+    /// <summary>Share the bounded, non-throwing diagnostic path for construction and ordinary lifecycle faults.</summary>
+    private void EnqueueDiagnostic(Guid binding, EntityId entity, Type type, string callback, Exception error)
+    {
+        if (_diagnostics.Count == MaxDiagnostics) _diagnostics.Dequeue();
+        // Exception implementations can override Message/StackTrace; reporting must not propagate a second fault.
+        string message = error.GetType().FullName ?? "Exception", stack = "";
+        try { message += ": " + error.Message; stack = error.StackTrace ?? ""; }
+        catch (Exception) { }
+        _diagnostics.Enqueue(new(Guid.NewGuid(), binding, entity,
+            type.Assembly.GetName().Name ?? "", type.FullName ?? type.Name, callback,
+            Bound(message, 2048), Bound(stack, 8192)));
     }
 
     /// <summary>Caps diagnostic text without retaining arbitrarily large exception strings.</summary>

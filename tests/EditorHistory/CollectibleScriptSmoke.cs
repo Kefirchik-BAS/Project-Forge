@@ -135,7 +135,7 @@ public partial class MainWindow
         var options = new CollectibleScriptSettings(count,2,"Crystals: ");
         async Task Edit(bool save)
         {
-            var graph = new GraphEditorWindow(project,scene,new SceneGraphSource(source.Document,source.Bytes),attachTrigger:first.Id,
+            var graph = new GraphEditorWindow(project,scene with {SourceRevision=_savedSceneRevision},new SceneGraphSource(source.Document,source.Bytes),attachTrigger:first.Id,
                 scriptRecipe:4,collectible:options);
             var shown=graph.ShowDialog<bool>(this);
             try

@@ -220,10 +220,13 @@ public partial class MainWindow
         { SetStatus(EditorLocalization.Get("ScriptHelp")); return; }
         try
         {
-            var source = await ProjectService.ReadSceneGraphSourceAsync(project, scene);
-            var catalog = await _projectService.LoadSceneCatalogAsync(project, scene);
+            var graphScene = scene with { SourceRevision = _savedSceneRevision };
+            await ProjectService.VerifyGraphAuthoringSourcesAsync(project, graphScene);
+            var source = await ProjectService.ReadSceneGraphSourceAsync(project, graphScene);
+            var catalog = await _projectService.LoadSceneCatalogAsync(project, graphScene);
             bool Current() => ReferenceEquals(scene, _currentScene) && ReferenceEquals(project, _currentProject) &&
-                _selectedEntityId == entity.Id && !HasChanges && !_switching && !_saving && !_confirming && !_dragEntityId.HasValue;
+                _selectedEntityId == entity.Id && graphScene.SourceRevision == _savedSceneRevision &&
+                !HasChanges && !_switching && !_saving && !_confirming && !_dragEntityId.HasValue;
             if (!Current()) return;
             // Already authored entries have nothing to configure: open their exact graph node without a redundant picker.
             TriggerScriptSelection selection = new(0, null);
@@ -243,14 +246,16 @@ public partial class MainWindow
                     chosen.Objective is {Action:ObjectiveGateAction.ChangeScene}?chosen.Objective.Destination:null);
                 if (destinationTarget is Guid target)
                 {
-                    catalog = await _projectService.LoadSceneCatalogAsync(project, scene);
+                    catalog = await _projectService.LoadSceneCatalogAsync(project, graphScene);
                     if (!Current() || catalog.FirstOrDefault(level => level.SceneId == target && level.SceneId != scene.SceneId) is not { } latest ||
                         !destinations.Contains(PortalRepairWindow.Destination.FromScene(latest)))
                     { SetStatus(EditorLocalization.Get("InspectRepairStale")); return; }
                 }
                 selection = chosen;
             }
-            var window = new GraphEditorWindow(project, scene, source, catalog, entity.Id, selection.Recipe,
+            await ProjectService.VerifyGraphAuthoringSourcesAsync(project, graphScene);
+            if (!Current()) return;
+            var window = new GraphEditorWindow(project, graphScene, source, catalog, entity.Id, selection.Recipe,
                 interaction: selection.Interaction, collectible: selection.Collectible, objective: selection.Objective,quest:selection.Quest,lockedPortal:selection.LockedPortal);
             if (await window.ShowDialog<bool>(this)) SetStatus(EditorLocalization.Get("GraphSaved"));
         }

@@ -904,7 +904,7 @@ public partial class MainWindow
             first.MoveHistory(false);if(ScenePlayer.Read(first._currentScene)!=originalPlayer||first.HasChanges)throw new Exception("Acceptance speed undo lost original scene");
             first.MoveHistory(true);if(ScenePlayer.Read(first._currentScene).Speed!=240||!first.HasChanges||!await first.SaveCurrentAsync())throw new Exception("Acceptance speed redo/save failed");
             if(first.HasChanges)throw new Exception("Acceptance scene still dirty after save");
-            var graph=new GraphEditorWindow(first._currentProject!,first._currentScene!,source,catalog,initialNode:condition.Id);
+            var graph=new GraphEditorWindow(first._currentProject!,first._currentScene! with {SourceRevision=first._savedSceneRevision},source,catalog,initialNode:condition.Id);
             var opened=graph.ShowDialog<bool>(first);
             try
             {

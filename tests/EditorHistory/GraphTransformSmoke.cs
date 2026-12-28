@@ -20,6 +20,7 @@ public partial class MainWindow
         var collider=sourceBox with { Id=Guid.NewGuid(), ParentId=null, Name="Стена" };
         scene = new ScenePlayer(player.Id, 180).Write(scene with { Entities=[actor,player,disabled,decorated,collider] });
         await _projectService.SaveSceneAsync(project, scene);
+        scene = await _projectService.LoadSceneAsync(project, Path.GetFileName(scene.SceneFilePath));
         var ids = ProjectService.GraphTransformTargets(scene);
         if (!ids.SetEquals([actor.Id])) throw new Exception("Graph transform target authority");
         var draft=SceneGraphDraft.Create(scene.Name, [], sceneEntities:ProjectService.GraphEntities(scene), transformTargets:ids);
