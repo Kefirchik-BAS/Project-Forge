@@ -47,6 +47,51 @@ internal sealed partial class GraphEditorWindow : Window
     private readonly TextBox _findText = new() { Name = "FindGraphNodeText", MaxLength = 120 };
     private readonly ComboBox _findResults = new() { Name = "FindGraphNodeResults", HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly Button _findNode;
+    private readonly ComboBox _findScope = new() { Name = "GraphSearchScope", HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly TextBlock _matchCount = new() { VerticalAlignment = VerticalAlignment.Center };
+    private readonly List<Guid> _backNodes = new(), _forwardNodes = new();
+
+    /// <summary>Report the current position even after a filter removes every match.</summary>
+    private void UpdateMatchCount()
+    {
+        _findNode.IsEnabled = _findResults.SelectedItem is Choice;
+        _matchCount.Text = $"{_findResults.SelectedIndex + 1} / {_findResults.ItemCount}";
+    }
+
+    /// <summary>Visit the highlighted result first, then wrap in either direction.</summary>
+    private void StepMatch(int direction)
+    {
+        int count = _findResults.ItemCount;
+        if (count == 0) return;
+        if (_findResults.SelectedItem is Choice current && current.Id == _selected)
+            _findResults.SelectedIndex = (_findResults.SelectedIndex + direction + count) % count;
+        else if (direction < 0 && _findResults.SelectedIndex == 0)
+            _findResults.SelectedIndex = count - 1;
+        if (_findResults.SelectedItem is Choice result) { _armed = null; FocusNode(result.Id); }
+    }
+
+    /// <summary>Keep only recent destinations in this editor window.</summary>
+    private void RememberNode(List<Guid> history)
+    {
+        if (_selected is not Guid id || _draft.Find(id) is null || (history.Count > 0 && history[^1] == id)) return;
+        if (history.Count >= 64) history.RemoveAt(0);
+        history.Add(id);
+    }
+
+    /// <summary>Ignore deleted destinations and preserve the draft undo stack.</summary>
+    private void NavigateHistory(List<Guid> from, List<Guid> to)
+    {
+        while (from.Count > 0)
+        {
+            var id = from[^1];
+            from.RemoveAt(from.Count - 1);
+            if (id == _selected || _draft.Find(id) is null) continue;
+            RememberNode(to);
+            _armed = null;
+            RevealNode(id);
+            return;
+        }
+    }
     private readonly Button _undo, _redo, _delete, _duplicate, _disconnect, _save;
     private readonly Dictionary<Guid, Border> _cards = new();
     private readonly List<Line> _lines = new();
@@ -372,14 +417,39 @@ internal sealed partial class GraphEditorWindow : Window
         side.Children.Add(Label(T("GraphFindNodes"), true));
         _findText.PlaceholderText = T("GraphFindHint");
         side.Children.Add(_findText);
+        _findScope.ItemsSource = new[] { "GraphFindAll", "GraphFindEvents", "GraphFindCalls", "GraphFindNotes", "GraphFindLoose" }.Select(T).ToArray();
+        _findScope.SelectedIndex = 0;
+        side.Children.Add(_findScope);
         side.Children.Add(_findResults);
         _findNode = MakeButton("GraphFindGo", () =>
         {
             if (_findResults.SelectedItem is Choice result) { _armed = null; FocusNode(result.Id); }
         });
         side.Children.Add(_findNode);
+        var tools = new WrapPanel();
+        foreach (var (symbol, hint, action) in new (string, string, Action)[] {
+            ("←", "GraphFindBack", () => NavigateHistory(_backNodes, _forwardNodes)),
+            ("→", "GraphFindForward", () => NavigateHistory(_forwardNodes, _backNodes)),
+            ("↑", "GraphFindPrev", () => StepMatch(-1)),
+            ("↓", "GraphFindNext", () => StepMatch(1)),
+            ("×", "GraphFindClear", () => { _findText.Text = ""; _findScope.SelectedIndex = 0; _findText.Focus(); })
+        })
+        {
+            var button = MakeButton(hint, action);
+            button.Content = symbol;
+            ToolTip.SetTip(button, T(hint));
+            Avalonia.Automation.AutomationProperties.SetName(button, T(hint));
+            tools.Children.Add(button);
+        }
+        tools.Children.Add(_matchCount);
+        side.Children.Add(tools);
+        _findScope.SelectionChanged += (_, _) => RefreshNodeFinder();
+        _findText.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter) { StepMatch(0); e.Handled = true; }
+        };
         _findText.TextChanged += (_, _) => RefreshNodeFinder();
-        _findResults.SelectionChanged += (_, _) => _findNode.IsEnabled = _findResults.SelectedItem is Choice;
+        _findResults.SelectionChanged += (_, _) => UpdateMatchCount();
         side.Children.Add(new Border { Height = 1, Background = Brushes.DimGray });
         side.Children.Add(Label(T("GraphProperties"), true));
         side.Children.Add(_inspector);
@@ -453,6 +523,17 @@ internal sealed partial class GraphEditorWindow : Window
         Closing += OnGraphClosing;
         KeyDown += (_, e) =>
         {
+            if (e.Handled) return;
+            if (e.Key == Key.F && e.KeyModifiers == KeyModifiers.Control)
+            { _findText.BringIntoView(); _findText.Focus(); _findText.SelectAll(); e.Handled = true; return; }
+            if (e.Key == Key.F3 && (e.KeyModifiers == KeyModifiers.None || e.KeyModifiers == KeyModifiers.Shift))
+            { StepMatch(e.KeyModifiers == KeyModifiers.Shift ? -1 : 1); e.Handled = true; return; }
+            if (e.Source is not TextBox && e.KeyModifiers == KeyModifiers.Alt && (e.Key == Key.Left || e.Key == Key.Right))
+            {
+                if (e.Key == Key.Left) NavigateHistory(_backNodes, _forwardNodes);
+                else NavigateHistory(_forwardNodes, _backNodes);
+                e.Handled = true; return;
+            }
             if (e.Source is TextBox || !e.KeyModifiers.HasFlag(KeyModifiers.Control)) return;
             if (e.Key == Key.Z || e.Key == Key.Y)
             {
@@ -661,7 +742,17 @@ internal sealed partial class GraphEditorWindow : Window
         // Preserve document order and resolve complete node UUIDs unambiguously.
         var exactNode = Guid.TryParse(query, out Guid exact) ? _draft.Find(exact) : null;
         var candidates = exactNode is not null ? new[] { exactNode } : _draft.Document.Nodes;
-        var choices = candidates.Select(node =>
+        int scopeIndex = exactNode is null ? _findScope.SelectedIndex : 0;
+        var entries = scopeIndex == 1 ? _draft.Document.Events.Select(e => e.EntryNodeId).ToHashSet() : null;
+        var connected = scopeIndex == 4 ? _draft.Document.Connections.SelectMany(e => new[] { e.FromNodeId, e.ToNodeId }).ToHashSet() : null;
+        var choices = candidates.Where(node => scopeIndex switch
+        {
+            1 => entries!.Contains(node.Id),
+            2 => node.NodeTypeId == GraphNodeTypes.CallFunction,
+            3 => !string.IsNullOrWhiteSpace(_draft.NodeNote(node.Id)),
+            4 => !connected!.Contains(node.Id),
+            _ => true
+        }).Select(node =>
         {
             string label = NodeLabel(node.NodeTypeId), summary = Summary(node), note = _draft.NodeNote(node.Id) ?? "";
             string id = node.Id.ToString("D");
@@ -679,7 +770,7 @@ internal sealed partial class GraphEditorWindow : Window
           .Select(node => new Choice(node.Id, node.Label)).ToArray();
         _findResults.ItemsSource = choices;
         _findResults.SelectedIndex = choices.Length == 0 ? -1 : Math.Max(0, Array.FindIndex(choices, item => item.Id == selected));
-        _findNode.IsEnabled = choices.Length != 0;
+        UpdateMatchCount();
     }
 
     /// <summary>Creates a disconnected copy beside the selected node, looking for a non-overlapping cell.</summary>
@@ -2265,6 +2356,17 @@ internal sealed partial class GraphEditorWindow : Window
 
     /// <summary>Highlights the invalid node and scrolls it into view.</summary>
     private void FocusNode(Guid id)
+    {
+        if (_selected != id)
+        {
+            RememberNode(_backNodes);
+            _forwardNodes.Clear();
+        }
+        RevealNode(id);
+    }
+
+    /// <summary>Move the viewport without recording a second navigation during history replay.</summary>
+    private void RevealNode(Guid id)
     {
         _selected = id; RefreshSelection(); RefreshInspector();
         if (_cards.TryGetValue(id, out var card))
