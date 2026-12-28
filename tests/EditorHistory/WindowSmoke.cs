@@ -9212,7 +9212,25 @@ public partial class MainWindow
             if (!ReferenceEquals(dialog.GraphCloseStateForSmoke().Document, updated) || dialog.GetVisualDescendants().OfType<Border>()
                 .Where(c => c.Tag is Guid cardId && (cardId == start || cardId == message)).Any(c => (c.BorderBrush as Avalonia.Media.ISolidColorBrush)?.Color != Avalonia.Media.Colors.Gold))
                 throw new Exception("Region select changed source or did not select both members");
-            CaptureTestWindow(dialog, "graph-comment-regions");
+            // User-facing framing is view-only and preserves the region's two selected cards.
+            var scroll = Find<ScrollViewer>(dialog, "GraphCanvasScroll");
+            for (int step = 0; step < 12; step++)
+                Find<Button>(dialog, "GraphZoomOutButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            string zoomBefore = Find<TextBlock>(dialog, "GraphZoomValue").Text!;
+            Find<Button>(dialog, "GraphFrameSelectionButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(() => zoomBefore != Find<TextBlock>(dialog, "GraphZoomValue").Text &&
+                ReferenceEquals(dialog.GraphCloseStateForSmoke().Document, updated), "Framing selection did not update only viewport");
+            manager = await Manager(); Find<ListBox>(manager, "GraphRegionList").SelectedIndex = 0; await CloseManager(manager, "GraphRegionFrame");
+            await Until(() =>
+            {
+                var cards = dialog.GetVisualDescendants().OfType<Border>().Where(c => c.Tag is Guid cardId && (cardId == start || cardId == message)).ToArray();
+                var viewport = scroll.Viewport;
+                return cards.Length == 2 && ReferenceEquals(dialog.GraphCloseStateForSmoke().Document, updated) && cards.All(c =>
+                    (c.BorderBrush as Avalonia.Media.ISolidColorBrush)?.Color == Avalonia.Media.Colors.Gold &&
+                    c.TranslatePoint(new Point(0,0), scroll) is Point top && c.TranslatePoint(new Point(c.Bounds.Width,c.Bounds.Height), scroll) is Point bottom &&
+                    top.X >= -2 && top.Y >= -2 && bottom.X <= viewport.Width + 2 && bottom.Y <= viewport.Height + 2);
+            }, "Region framing failed to show and preserve exact selected cards");
+            CaptureTestWindow(dialog, "graph-comment-region-framing");
             manager = await Manager(); Find<ListBox>(manager, "GraphRegionList").SelectedIndex = 0; await CloseManager(manager, "GraphRegionRemove");
             if (dialog.GraphCloseStateForSmoke().Draft.CommentRegions()!.Length != 0) throw new Exception("Region removal failed");
             var malformed = original with { Metadata = JsonSerializer.SerializeToElement(new { editor_comment_regions = new { invalid = true }, keep = 42 }) };
@@ -15136,6 +15154,7 @@ public partial class MainWindow
         await TraceSmokeStageAsync(nameof(VerifyQuestLabTemplateAsync), () => VerifyQuestLabTemplateAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyVaultEscapeTemplateAsync), () => VerifyVaultEscapeTemplateAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyRecoveryStationTemplateAsync), () => VerifyRecoveryStationTemplateAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyTimedRelayTemplateAsync), () => VerifyTimedRelayTemplateAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyCrossSceneRetrySessionAsync), () => VerifyCrossSceneRetrySessionAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyCheckpointBoundaryRestoreAsync), () => VerifyCheckpointBoundaryRestoreAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyPlayableAuthoringRoundTripAsync), () => VerifyPlayableAuthoringRoundTripAsync(root));
@@ -20280,6 +20299,7 @@ public partial class MainWindow
             await TraceAuthoringSmokeStageAsync(nameof(VerifySceneObjectFinderAsync), () => VerifySceneObjectFinderAsync(root));
             await TraceAuthoringSmokeStageAsync(nameof(VerifyHierarchyGroupingAsync), () => VerifyHierarchyGroupingAsync(root));
             await TraceAuthoringSmokeStageAsync(nameof(VerifyInspectorHeaderAsync), () => VerifyInspectorHeaderAsync(root));
+            await TraceAuthoringSmokeStageAsync(nameof(VerifyHierarchyDragAsync), () => VerifyHierarchyDragAsync(root));
             await TraceAuthoringSmokeStageAsync(nameof(VerifyGroupPivotAsync), () => VerifyGroupPivotAsync(root));
             await TraceAuthoringSmokeStageAsync(nameof(VerifyGroupAppearanceAsync), () => VerifyGroupAppearanceAsync(root));
             await TraceSmokeStageAsync(nameof(VerifyGroupRuntimeStateAsync), () => VerifyGroupRuntimeStateAsync(root));

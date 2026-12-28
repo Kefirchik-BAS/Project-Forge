@@ -11,6 +11,113 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Complete a generated timed route after expiry and retry, then win after reopening the exported checkpoint.</summary>
+    private async Task VerifyTimedRelayTemplateAsync(DirectoryInfo root)
+    {
+        const string key="Relay.Seconds";
+        string L(string resource)=>EditorLocalization.Get(resource);
+        string template=Path.GetFullPath("samples/2D-Demo");
+        var originals=Directory.EnumerateFiles(template,"*",SearchOption.AllDirectories).ToDictionary(path=>path,File.ReadAllBytes);
+        var project=await _projectService.CreateFromTemplateAsync(root.FullName,"Timed relay",template,timedRelay:true);
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        var hud=SceneHud.Read(scene);var goal=hud.Texts.Single(t=>t.Text==L("RelayInitial")).Id;
+        var button=hud.Buttons.Single();var actor=ScenePlayer.Read(scene).Id??throw new Exception("Relay actor missing");
+        var lamp=scene.Entities.Single(e=>e.Name==L("RelayLamp"));var checkpoint=scene.Entities.Single(e=>e.Name==L("RelayCheckpoint"));
+        var settings=new TimedActivationSettings(key,6,L("RelayStart"),L("RelayExpired"),"E",button.Id);
+        var gate=new ObjectiveGateSettings(key,1,L("RelayBlocked"),ObjectiveGateAction.Win);
+        if(scene.Name!=L("TemplateTimedRelay")||!SceneCheckpointAutosave.Read(scene)||
+            !ProjectTemplateCatalog.Describe("TemplateTimedRelayOption",scene.Name,true).Matches("relay"))
+            throw new Exception("Timed relay missing catalog metadata");
+        var authored=Directory.EnumerateFiles(Path.GetDirectoryName(project.ProjectFilePath)!,"*",SearchOption.AllDirectories).ToDictionary(path=>path,File.ReadAllBytes);
+        await ShowProjectAsync(project);
+        try
+        {
+            OnRunClick(this,new RoutedEventArgs());OnPauseRuntimeClick(this,new RoutedEventArgs());
+            var world=_runtimeService??throw new Exception("Relay F5 missing");await Task.Delay(100);world.SetPreviewFocus(true);
+            void Step(int ticks){for(int i=0;i<ticks;i++)OnStepRuntimeClick(this,new RoutedEventArgs());}
+            double X()=>world.CaptureSnapshot().Single(e=>e.Id==actor).Transform.PositionX;
+            double Y()=>world.CaptureSnapshot().Single(e=>e.Id==actor).Transform.PositionY;
+            string Goal()=>world.Hud.Texts.Single(t=>t.Id==goal).Text;
+            bool Lamp()=>world.CaptureSnapshot().Single(e=>e.Id==lamp.Id).Visible;
+            void Walk(int direction,Func<bool> done,string error)
+            {
+                world.SetMovementKey(direction,true);
+                for(int i=0;i<260&&!done()&&!world.GameEnded;i++)Step(1);
+                world.SetMovementKey(direction,false);if(!done())throw new Exception(error);
+            }
+            void Press(){world.SetGraphKey("E",true);Step(1);world.SetGraphKey("E",false);Step(16);}
+            void RouteToUpper()
+            {
+                Walk(3,()=>X()>=-130,"Relay checkpoint corridor");
+                Walk(0,()=>world.LogicStatus==L("RelayUpperHint"),"Relay upper passage");
+            }
+            if(world.SessionState.Read(key)!=0||Lamp()||Goal()!=L("RelayInitial"))throw new Exception("Relay F5 initial state");
+            Walk(3,()=>world.LogicStatus==settings.NearPrompt,"Relay start console");Press();
+            if(world.SessionState.Read(key)!=6||!Lamp()||Goal()!=L("RelayActive"))throw new Exception("Relay F5 countdown/HUD");
+            Step(360);
+            if(world.SessionState.Read(key)!=0||Lamp()||Goal()!=L("RelayInitial")||world.GameEnded||world.LogicStatus!=L("RelayExpired"))
+                throw new Exception("Relay expiry must be nonterminal");
+            RouteToUpper();
+            Walk(3,()=>world.LogicStatus==gate.FailurePrefix+"0","Relay expired finish did not refuse");
+            if(world.GameEnded)throw new Exception("Relay expired finish ended game");
+            Walk(1,()=>X()<=-130,"Relay return upper corridor");
+            Walk(2,()=>Y()>=0,"Relay return save point");
+            Walk(1,()=>world.LogicStatus==settings.NearPrompt,"Relay return start console");
+            world.QueueHudClick(button.Id);Step(16);
+            if(world.SessionState.Read(key)!=6||!Lamp()||Goal()!=L("RelayActive"))throw new Exception("Relay retry did not reactivate");
+            RouteToUpper();
+            var saved=world.CaptureCheckpoint()??throw new Exception("Relay F5 checkpoint missing");
+            if(saved.Zone!=checkpoint.Id||saved.SharedState is not {} state||state.Read(key)<1)
+                throw new Exception("Relay checkpoint did not carry positive remaining time");
+            Walk(3,()=>world.GameWon,"Relay F5 retry did not win");
+            if(world.GameLost||world.SessionState.Read(key)<1||Goal()!=L("RelayVictory"))throw new Exception("Relay F5 victory state");
+        }
+        finally{StopRuntime();}
+        string runtime=Path.Combine(root.FullName,"RelayRuntime"),parent=Path.Combine(root.FullName,"RelayExport"),saves=Path.Combine(root.FullName,"RelaySaves");
+        Directory.CreateDirectory(Path.Combine(runtime,"Engine"));Directory.CreateDirectory(Path.Combine(runtime,"Editor"));Directory.CreateDirectory(parent);
+        File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");WriteRuntimeFixtureManifest(runtime);
+        string exe=await ProjectService.ExportGameAsync(runtime,parent,project,scene),data=Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj");
+        var exported=await _projectService.OpenAsync(data);var auto=CheckpointSaveStore.Autosave(saves,exported.ProjectId);
+        var game=RuntimePreviewWindow.OpenGame(data,saves);
+        bool Displays(string t)=>game.GetVisualDescendants().OfType<TextBlock>().Any(label=>label.IsEffectivelyVisible&&label.Text==t);
+        bool TimeIs(int seconds)=>Displays(L("RelayCount")+seconds);
+        bool LampVisible()=>game.GetVisualDescendants().OfType<Border>().Any(b=>b.Tag is Guid tag&&tag==lamp.Id&&b.IsEffectivelyVisible&&b.Child is Image{Source:not null});
+        async Task Until(Func<bool> ok,string error){for(int i=0;i<220&&!ok();i++)await Task.Delay(40);if(!ok())throw new Exception(error);}
+        void Move(PhysicalKey key,bool down)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=down?KeyDownEvent:KeyUpEvent,PhysicalKey=key});
+        void Click()=>game.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid id&&id==button.Id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        void SmallWindow(){game.Width=640;game.Height=420;game.Show();}
+        int restoredSeconds=0;
+        try
+        {
+            SmallWindow();await Until(()=>TimeIs(0)&&Displays(L("RelayInitial"))&&Displays(L("RelayLegend")),"Relay standalone initial HUD");
+            Move(PhysicalKey.D,true);await Until(()=>Displays(settings.NearPrompt),"Relay standalone start console");Move(PhysicalKey.D,false);
+            Click();await Until(()=>TimeIs(6)&&Displays(L("RelayActive"))&&LampVisible(),"Relay standalone activation");
+            Move(PhysicalKey.D,true);await Until(()=>auto.Exists()&&auto.Load().ZoneId==checkpoint.Id,"Relay standalone active autosave");Move(PhysicalKey.D,false);
+            restoredSeconds=auto.Load().Session.Single(v=>v.Key==key).Value;
+            if(restoredSeconds is <4 or >6)throw new Exception("Relay checkpoint insufficient time");
+            game.UpdateLayout();await Task.Delay(80);CaptureTestWindow(game,"timed-relay-active-small");
+        }
+        finally{game.Close();}
+        game=RuntimePreviewWindow.OpenGame(data,saves);
+        try
+        {
+            SmallWindow();await Until(()=>TimeIs(0),"Relay standalone fresh reopen");
+            game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.Escape});game.UpdateLayout();
+            var slots=game.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="GameSaveSlotChoice");
+            slots.SelectedIndex=CheckpointSaveStore.SlotCount;
+            var load=game.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L("GameLoadCheckpoint"));
+            await Until(()=>load.IsEffectivelyVisible&&load.IsEnabled,"Relay autosave load unavailable");
+            load.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(()=>TimeIs(restoredSeconds)&&Displays(L("RelayActive"))&&LampVisible(),"Relay restored countdown/HUD missing");
+            Move(PhysicalKey.W,true);await Until(()=>Displays(L("RelayUpperHint")),"Relay restored upper passage");Move(PhysicalKey.W,false);
+            Move(PhysicalKey.D,true);await Until(()=>Displays(L("ScriptObjectiveReached"))&&Displays(L("RelayVictory")),"Relay standalone restored route did not win");Move(PhysicalKey.D,false);
+            if(TimeIs(0))throw new Exception("Relay standalone victory without time");
+        }
+        finally{game.Close();}
+        if(originals.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key)))||authored.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key))))
+            throw new Exception("Relay source/template changed during play/export");
+    }
+
     /// <summary>Author a proximity countdown via the real picker, verify exact timer events and play/reload exported Data.</summary>
     private async Task VerifyTimedActivationRecipeAsync(DirectoryInfo root)
     {

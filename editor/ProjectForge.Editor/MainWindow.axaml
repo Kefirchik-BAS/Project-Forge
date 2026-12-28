@@ -393,6 +393,7 @@
                           <ComboBoxItem x:Name="TemplateUserCSharpLabOption" Content="{DynamicResource TemplateUserCSharpLab}" IsEnabled="False"/>
                           <ComboBoxItem x:Name="TemplateVaultEscapeOption" Content="{DynamicResource TemplateVaultEscape}" IsEnabled="False"/>
                           <ComboBoxItem x:Name="TemplateRecoveryStationOption" Content="{DynamicResource TemplateRecoveryStation}" IsEnabled="False"/>
+                          <ComboBoxItem x:Name="TemplateTimedRelayOption" Content="{DynamicResource TemplateTimedRelay}" IsEnabled="False"/>
                         </ComboBox>
                         <Button x:Name="BrowseProjectTemplates" Content="{DynamicResource TemplateCatalogBrowse}" HorizontalAlignment="Stretch" Click="OnBrowseProjectTemplates"/>
                         <TextBlock x:Name="ProjectTemplateSummary" TextWrapping="Wrap" Foreground="#C3C7D3" FontSize="12"/>

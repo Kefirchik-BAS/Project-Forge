@@ -4,6 +4,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Controls.Shapes;
+using Avalonia.VisualTree;
 using ProjectForge.VisualLogic;
 using ProjectForge.GameSdk;
 using ProjectForge.GameUI;
@@ -34,6 +35,7 @@ internal sealed partial class GraphEditorWindow : Window
     private readonly ScrollViewer _scroll;
     private readonly LayoutTransformControl _canvasLayout;
     private double _zoom=1;
+    private Button? _frameSelection;
     private readonly TextBlock _zoomText=new() { Name="GraphZoomValue",Text="100%",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(6,0,6,3) };
     private readonly TreeView _outline = new() { Height = 180 };
     private bool _refreshingOutline;
@@ -474,6 +476,8 @@ internal sealed partial class GraphEditorWindow : Window
         zoomFit.Name="GraphZoomFitButton";
         advanced.Children.Add(zoomOut); advanced.Children.Add(_zoomText); advanced.Children.Add(zoomIn);
         advanced.Children.Add(zoomReset); advanced.Children.Add(zoomFit);
+        _frameSelection=MakeButton("GraphFrameSelection", FrameSelectedNodes); _frameSelection.Name="GraphFrameSelectionButton";
+        ToolTip.SetTip(_frameSelection,T("GraphFrameSelectionHelp")); advanced.Children.Add(_frameSelection);
         advanced.Children.Add(CreateSnapToggle());
         var curveToggle = new CheckBox { Name = "GraphCurvedWires", Content = T("GraphCurvedWires"), IsChecked = _curvedWires };
         ToolTip.SetTip(curveToggle, T("GraphCurvedWiresHelp"));
@@ -615,6 +619,10 @@ internal sealed partial class GraphEditorWindow : Window
             if (e.Handled) return;
             if (e.Key == Key.T && e.KeyModifiers == KeyModifiers.Control && e.Source is not TextBox && _selected is Guid traceId)
             { e.Handled = true; _ = ShowNodeTraceAsync(traceId); return; }
+            if (e.Key == Key.F && e.KeyModifiers == KeyModifiers.None && _frameSelection?.IsEnabled == true &&
+                e.Source is Visual visual && visual is not (TextBox or ComboBox) &&
+                !visual.GetVisualAncestors().Any(parent => parent is TextBox or ComboBox))
+            { FrameSelectedNodes(); e.Handled = true; return; }
             if (e.Key == Key.F && e.KeyModifiers == KeyModifiers.Control)
             { _findText.BringIntoView(); _findText.Focus(); _findText.SelectAll(); e.Handled = true; return; }
             if (e.Key == Key.F3 && (e.KeyModifiers == KeyModifiers.None || e.KeyModifiers == KeyModifiers.Shift))
@@ -1545,6 +1553,7 @@ internal sealed partial class GraphEditorWindow : Window
         _duplicate.IsEnabled = group ? _draft.CanDuplicateGroup(_groupNodes) : _selected is Guid selectedId && _draft.CanDuplicate(selectedId);
         ToolTip.SetTip(_duplicate, T(group && !_duplicate.IsEnabled ? "GraphGroupUnavailable" : "GraphGroupCopyHelp"));
         _disconnect.IsEnabled = _armed.HasValue;
+        if (_frameSelection is not null) _frameSelection.IsEnabled = _selected is Guid framed && _cards.ContainsKey(framed);
         _refreshInsertConnection?.Invoke();
     }
 
@@ -2567,6 +2576,24 @@ internal sealed partial class GraphEditorWindow : Window
         double height=_cards.Values.Max(c => Canvas.GetTop(c) + c.Height)-top;
         SetGraphZoom(Math.Min(1,Math.Min((view.Width-40)/width,(view.Height-40)/height)));
         _scroll.Offset=new Vector(Math.Max(0,left*_zoom-20),Math.Max(0,top*_zoom-20));
+    }
+
+    /// <summary>Center and fit only selected card bounds (including resized nodes) without altering selection or authored data.</summary>
+    private void FrameSelectedNodes()
+    {
+        var selected = (_groupNodes.Count > 1 ? _groupNodes.ToArray() : _selected is Guid id ? new[] { id } : [])
+            .Where(_cards.ContainsKey).Select(id => _cards[id]).ToArray();
+        var view = _scroll.Viewport;
+        if (selected.Length == 0 || view.Width <= 56 || view.Height <= 56) return;
+        double left = selected.Min(Canvas.GetLeft), top = selected.Min(Canvas.GetTop);
+        double right = selected.Max(card => Canvas.GetLeft(card) + card.Width);
+        double bottom = selected.Max(card => Canvas.GetTop(card) + card.Height);
+        if (right <= left || bottom <= top) return;
+        SetGraphZoom(Math.Min(1, Math.Min((view.Width - 48) / (right - left), (view.Height - 48) / (bottom - top))));
+        view = _scroll.Viewport;
+        _scroll.Offset = new Vector(Math.Max(0, (left + right) * _zoom / 2 - view.Width / 2),
+            Math.Max(0, (top + bottom) * _zoom / 2 - view.Height / 2));
+        _miniMap?.InvalidateVisual();
     }
 
     /// <summary>Return to the first event without changing the selection, edges or undo stack.</summary>

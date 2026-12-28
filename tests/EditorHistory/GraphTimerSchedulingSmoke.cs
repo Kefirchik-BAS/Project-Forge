@@ -6,7 +6,7 @@ using ProjectForge.VisualLogic;
 internal static class GraphTimerSchedulingSmoke
 {
     /// <summary>Create one bounded graph; all timers share an ordinary increment and end chain.</summary>
-    private static (CompiledGraph Program, Guid Variable, Guid[] Timers, Guid Add, Guid End) Fixture(int count, bool mixed = false)
+    private static (CompiledGraph Program, Guid Variable, Guid[] Timers, Guid Add, Guid End) Fixture(int count, bool mixed = false, bool commands = false)
     {
         Guid variable = Guid.NewGuid();
         GraphNode Node(string type, params (string Key, object Value)[] props) => new()
@@ -26,6 +26,8 @@ internal static class GraphTimerSchedulingSmoke
         var start = Node(GraphNodeTypes.Start);
         var end = Node(GraphNodeTypes.End);
         var add = Node(GraphNodeTypes.AddInt, ("variable_id", variable), ("value", 1));
+        var health = Node(GraphNodeTypes.ChangeHealth, ("value", -5));
+        var speed = Node(GraphNodeTypes.PlayerSpeed, ("percent", 125));
         var timers = Enumerable.Range(0, count).Select(i => Node(GraphNodeTypes.Timer,
             ("interval_ticks", mixed && i % 2 != 0 ? 2 : 1), ("repeat", !mixed || i % 3 != 0))).ToArray();
         // Deliberately reverse event order relative to node order; scheduling follows Events, not Nodes or UUID sorting.
@@ -36,8 +38,10 @@ internal static class GraphTimerSchedulingSmoke
             Variables = [new GraphVariable { Id = variable, Name = "Count", DataType = "Int32", DefaultValue = JsonSerializer.SerializeToElement(0) }],
             Functions = [], ExposedParameters = [],
             Events = new[] { Entry(start) }.Concat(authored.Select(Entry)).ToArray(),
-            Nodes = new[] { start, add, end }.Concat(timers).ToArray(),
-            Connections = new[] { Connect(start, end), Connect(add, end) }.Concat(timers.Select(timer => Connect(timer, add))).ToArray()
+            Nodes = (commands ? new[] { start, add, health, speed, end } : new[] { start, add, end }).Concat(timers).ToArray(),
+            Connections = (commands
+                ? new[] { Connect(start, end), Connect(add, health), Connect(health, speed), Connect(speed, end) }
+                : new[] { Connect(start, end), Connect(add, end) }).Concat(timers.Select(timer => Connect(timer, add))).ToArray()
         };
         return (GraphCompiler.Compile(graph), variable, authored.Select(timer => timer.Id).ToArray(), add.Id, end.Id);
     }
@@ -86,16 +90,47 @@ internal static class GraphTimerSchedulingSmoke
         if (!third.SequenceEqual(new[] { fixture.Timers[1], fixture.Timers[3] }) || !second.SequenceEqual(expectedSecond))
             throw new Exception("Timer repeat/one-shot or old due snapshot");
 
+        VerifyDeferredCommands();
         if (Environment.GetEnvironmentVariable("FORGE_MEASURE_GRAPH_TIMERS") == "1") Measure();
         Console.WriteLine("Actual graph timer order, eligibility, immutable schedule, rollback and world isolation PASS.");
+    }
+
+    /// <summary>Events without world commands and those producing ordered commands must retain identical transactions.</summary>
+    private static void VerifyDeferredCommands()
+    {
+        var f = Fixture(1, commands: true);
+        var world = f.Program.Instantiate();
+        if (world.Start().Commands.Length != 0) throw new Exception("Empty command result");
+        var expected = new[] { new GraphGameCommand(GraphGameCommandKind.ChangeHealth, -5),
+            new GraphGameCommand(GraphGameCommandKind.PlayerSpeed, 125) };
+        var first = world.FireTimer(world.AdvanceTimerTick().Single(), 256);
+        if (!first.Commands.SequenceEqual(expected) || first.Trace.Length != 5 || world.ReadInt(f.Variable) != 1)
+            throw new Exception("Deferred command order or state");
+        try
+        {
+            world.FireTimer(world.AdvanceTimerTick().Single(), 4);
+            throw new Exception("Command event budget not enforced");
+        }
+        catch (GraphDiagnosticException error) when (error.Code == "GRAPH_BUDGET") { }
+        if (world.ReadInt(f.Variable) != 1 || !first.Commands.SequenceEqual(expected))
+            throw new Exception("Failed event published mutation");
+        var next = world.FireTimer(world.AdvanceTimerTick().Single(), 256);
+        if (!next.Commands.SequenceEqual(expected) || ReferenceEquals(first.Commands, next.Commands) ||
+            !first.Commands.SequenceEqual(expected) || world.ReadInt(f.Variable) != 2)
+            throw new Exception("Deferred command result retained mutable storage");
+        // Mutating a returned array cannot change the next transaction.
+        first.Commands[0] = new(GraphGameCommandKind.Win);
+        if (!next.Commands.SequenceEqual(expected) ||
+            !world.FireTimer(world.AdvanceTimerTick().Single(), 256).Commands.SequenceEqual(expected))
+            throw new Exception("Caller-owned command array was reused");
     }
 
     /// <summary>Optional exact compiled runtime timing/allocation, including dispatch and shared budget accounting.</summary>
     private static void Measure()
     {
-        foreach (int count in new[] { 1, 4, 63 })
+        foreach (var (count, commands) in new[] { (1, false), (4, false), (63, false), (4, true) })
         {
-            var f = Fixture(count);
+            var f = Fixture(count, commands: commands);
             var clock = f.Program.Instantiate();
             clock.Start();
             long Tick()
@@ -120,8 +155,8 @@ internal static class GraphTimerSchedulingSmoke
                 for (int i = 0; i < ticks; ++i) checksum += Tick();
                 double elapsed = Stopwatch.GetElapsedTime(start).TotalMilliseconds / ticks;
                 bytes = (GC.GetAllocatedBytesForCurrentThread() - bytes) / ticks;
-                if (checksum != 3L * count * ticks) throw new Exception("Timer measured trace count");
-                Console.WriteLine($"Actual graph timers {count} trial={trial}: {elapsed:F6}ms/{bytes}B checksum={checksum}");
+                if (checksum != (commands ? 5L : 3L) * count * ticks) throw new Exception("Timer measured trace count");
+                Console.WriteLine($"Actual graph timers {count} commands={commands} trial={trial}: {elapsed:F6}ms/{bytes}B checksum={checksum}");
             }
             if (clock.ReadInt(f.Variable) != count * (32 + 2 * 1024)) throw new Exception("Timer measured variable");
         }

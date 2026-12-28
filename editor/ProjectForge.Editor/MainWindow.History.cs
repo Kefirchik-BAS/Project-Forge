@@ -27,6 +27,7 @@ public partial class MainWindow
     /// <summary>Prevents edits and drag state from crossing project boundaries.</summary>
     private void ResetHistory()
     {
+        CancelHierarchyDrag();
         CancelSpritePlacement();
         _dragEntityId = null;
         _beforeDrag = null;

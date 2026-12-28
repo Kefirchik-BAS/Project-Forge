@@ -227,3 +227,9 @@ TDD 1.2 утверждён, владелец отдельно разрешил �
 ## Репозиторий
 
 https://github.com/Kefirchik-BAS/Project-Forge
+
+### Новые инструменты 2D
+
+- [Кадрирование выбранных узлов и цветных областей](docs/UX/Graph-Comment-Regions.md).
+- [Перетаскивание ветвей иерархии](docs/UX/Hierarchy-Drag.md).
+- [Демонстрационная эстафета на время](docs/Examples/Timed-Relay.md).
