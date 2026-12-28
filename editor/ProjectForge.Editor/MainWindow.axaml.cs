@@ -385,7 +385,7 @@ public partial class MainWindow : Window
         MenuBarBorder.IsVisible = open;
         ToolbarBorder.IsVisible = open;
         ProjectHierarchyPanel.IsVisible = open;
-        InspectorScrollViewer.IsVisible = open;
+        ForgeInspectorDock.IsVisible = open;
         OutputPanelBorder.IsVisible = open;
         StatusBarBorder.IsVisible = open;
         ConfigurePanels(open);

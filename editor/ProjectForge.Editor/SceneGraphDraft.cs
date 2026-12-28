@@ -1361,6 +1361,14 @@ internal sealed partial class SceneGraphDraft
         Change(Document with { Nodes = Document.Nodes.Select(n => n.Id == id ? n with { Position = position } : n).ToArray() });
     }
 
+    /// <summary>Commit a single rigid translation as one undoable edit.</summary>
+    internal void MoveGroup(HashSet<Guid> ids, double dx, double dy)
+    {
+        if (ids.Count == 0 || (Math.Abs(dx) < 1e-8 && Math.Abs(dy) < 1e-8)) return;
+        Change(Document with { Nodes = Document.Nodes.Select(n => ids.Contains(n.Id)
+            ? n with { Position = Position(n.Position.X + dx, n.Position.Y + dy) } : n).ToArray() });
+    }
+
     /// <summary>Arrange nodes in left-to-right dependency columns, using one undoable layout-only change.</summary>
     internal bool Arrange(IReadOnlyDictionary<Guid,(double Width,double Height)>? sizes=null)
     {

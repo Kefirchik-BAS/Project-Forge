@@ -181,6 +181,11 @@ internal sealed class HudEditorWindow : Window
             if (index < 0) return false;
             _list.SelectedIndex = index; return true;
         };
+        _manipulation.ChangeGroup = changes =>
+        {
+            _draft = WithItems(Items.Select(old => changes.GetValueOrDefault(old.Id, old)));
+            _preview.SetDocument(_draft); LoadSelection();
+        };
         _manipulation.Change = item =>
         {
             _draft = WithItems(Items.Select(old => old.Id == item.Id ? item : old));

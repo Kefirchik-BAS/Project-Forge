@@ -17735,7 +17735,7 @@ public partial class MainWindow
         void VerifyPlacement(bool swap, bool full)
         {
             int hierarchy = swap ? 4 : 0, inspector = swap ? 0 : 4;
-            if (Grid.GetColumn(ProjectHierarchyPanel) != hierarchy || Grid.GetColumn(InspectorScrollViewer) != inspector ||
+            if (Grid.GetColumn(ProjectHierarchyPanel) != hierarchy || Grid.GetColumn(ForgeInspectorDock) != inspector || !InspectorScrollViewer.GetLogicalAncestors().Contains(ForgeInspectorDock) ||
                 Grid.GetRowSpan(ProjectHierarchyPanel) != (full ? 1 : 3) ||
                 Grid.GetRowSpan(swap ? RightGrip : LeftGrip) != (full ? 1 : 3) ||
                 Grid.GetRowSpan(swap ? LeftGrip : RightGrip) != 1 ||
@@ -19742,7 +19742,7 @@ public partial class MainWindow
             if (LeftGrip.IsVisible || RightGrip.IsVisible || OutputGrip.IsVisible || columns[0].Width.Value != 0)
                 throw new Exception("Scene focus did not hide panes");
             OnFocusSceneClick(this, new RoutedEventArgs());
-            if (CapturePanels() != savedPanels || !InspectorScrollViewer.IsVisible || !OutputPanelBorder.IsVisible)
+            if (CapturePanels() != savedPanels || !ForgeInspectorDock.IsVisible || !InspectorScrollViewer.IsVisible || !OutputPanelBorder.IsVisible)
                 throw new Exception("Scene focus did not restore panes");
             await TraceSmokeStageAsync(nameof(VerifyWorkspaceDockingAsync), () => VerifyWorkspaceDockingAsync());
             var panelSceneBefore = _currentScene;
