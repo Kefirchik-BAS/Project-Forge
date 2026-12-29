@@ -41,12 +41,40 @@ public partial class MainWindow
             _currentProject is {} project&&_currentScene is {} scene)CreatePrototypeShape(shape,project,scene);
     }
 
-    /// <summary>Publish one new original PNG, then add a single ordinary Sprite2D at the current snapped viewport center.</summary>
+    /// <summary>Capture the same snapped world position as ordinary sprite placement at the user's blank-canvas click.
+    /// A closed or stale context menu cannot publish a resource or add an object.</summary>
+    private MenuItem? PrototypeHereMenu(ContextMenu menu,Point point,bool snap)
+    {
+        if(!CanCreatePrototypeShape()||_currentProject is not {} project||_currentScene is not {} scene||
+            !new Rect(SceneCanvas.Bounds.Size).Contains(point)||PlacementTransform(point,snap) is not {} pose)return null;
+        var heading=new MenuItem{Name="PrototypeShapeHere",Header=EditorLocalization.Get("PrototypeShapeHere")};
+        ToolTip.SetTip(heading,EditorLocalization.Get("PrototypeShapeHereHelp"));
+        foreach(var shape in Enum.GetValues<PrototypeShape>())
+        {
+            var item=new MenuItem{Name="PrototypeShapeHere"+shape,Header=EditorLocalization.Get(PrototypeShapeAsset.ActionKey(shape))};
+            ToolTip.SetTip(item,EditorLocalization.Get("PrototypeShapeHereHelp"));
+            item.Click+=(_,_) =>
+            {
+                if(!menu.IsOpen)return;
+                menu.Close();CreatePrototypeShape(shape,project,scene,pose);
+            };
+            heading.Items.Add(item);
+        }
+        return heading;
+    }
+
+    /// <summary>The hierarchy and File menu retain the existing center-of-view placement.</summary>
     private void CreatePrototypeShape(PrototypeShape shape,ForgeProjectManifest project,ForgeSceneManifest scene)
     {
+        if(PlacementTransform(new Point(SceneCanvas.Bounds.Width/2,SceneCanvas.Bounds.Height/2),_snapAlways) is {} pose)
+            CreatePrototypeShape(shape,project,scene,pose);
+    }
+
+    /// <summary>Publish one new original PNG only on explicit creation, then add one ordinary Sprite2D at the reviewed pose.</summary>
+    private void CreatePrototypeShape(PrototypeShape shape,ForgeProjectManifest project,ForgeSceneManifest scene,ForgeTransform2D pose)
+    {
         if(!CanCreatePrototypeShape()||!ReferenceEquals(project,_currentProject)||!ReferenceEquals(scene,_currentScene)||
-            !Enum.IsDefined(shape))return;
-        if(PlacementTransform(new Point(SceneCanvas.Bounds.Width/2,SceneCanvas.Bounds.Height/2),_snapAlways) is not {} pose)return;
+            !Enum.IsDefined(shape)||!InspectorTransformRules.IsValid(pose))return;
         string? path=null;
         try
         {

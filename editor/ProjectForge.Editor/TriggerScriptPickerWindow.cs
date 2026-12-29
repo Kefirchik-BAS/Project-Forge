@@ -81,6 +81,10 @@ internal sealed class TriggerScriptPickerWindow : Window
         var counter = new TextBox { Name = "TriggerCollectibleCounter", Text = collectDefaults.CounterKey, MaxLength = GraphSessionState.MaxKeyLength };
         var collectAmount = new TextBox { Name = "TriggerCollectibleAmount", Text = collectDefaults.Amount.ToString(CultureInfo.InvariantCulture), MaxLength = 6 };
         var collectPrefix = new TextBox { Name = "TriggerCollectiblePrefix", Text = collectDefaults.Prefix, MaxLength = 160 };
+        var limitEnabled=new CheckBox{Name="TriggerCollectibleLimitEnabled",Content=EditorLocalization.Get("ScriptCollectibleLimitEnabled")};
+        var capacity=new TextBox{Name="TriggerCollectibleCapacity",Text="10",MaxLength=7};
+        var capacityPanel=new StackPanel{Spacing=5,IsVisible=false,Children={new TextBlock{Text=EditorLocalization.Get("ScriptCollectibleLimit"),TextWrapping=TextWrapping.Wrap},capacity,
+            new TextBlock{Text=EditorLocalization.Get("ScriptCollectibleLimitHelp"),TextWrapping=TextWrapping.Wrap,Opacity=.8}}};
         var suggestions = new ComboBox { Name = "TriggerCollectibleSuggestions", HorizontalAlignment = HorizontalAlignment.Stretch,
             PlaceholderText = EditorLocalization.Get("ScriptCollectibleSuggestions"), ItemsSource = (counterKeys ?? [])
                 .Where(CollectibleScriptSettings.IsCounterKey).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray() };
@@ -90,7 +94,7 @@ internal sealed class TriggerScriptPickerWindow : Window
         collect.Children.Add(counter); collect.Children.Add(suggestions);collect.Children.Add(ProjectKeyButton(counter));
         collect.Children.Add(new TextBlock { Text = EditorLocalization.Get("ScriptInteractionStep") }); collect.Children.Add(collectAmount);
         collect.Children.Add(new TextBlock { Text = EditorLocalization.Get("ScriptInteractionPrefix") }); collect.Children.Add(collectPrefix);
-        collect.Children.Add(preview);
+        collect.Children.Add(limitEnabled);collect.Children.Add(capacityPanel);collect.Children.Add(preview);
         collect.Children.Add(new TextBlock { Text = EditorLocalization.Get("ScriptCollectibleHelp"), TextWrapping = TextWrapping.Wrap, Opacity = .8 });
         body.Children.Add(collect);
         var objective = new StackPanel { Spacing = 6, IsVisible = false };
@@ -407,7 +411,13 @@ internal sealed class TriggerScriptPickerWindow : Window
             {
                 if (!canCollect || !int.TryParse(collectAmount.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int add))
                     return null;
-                var collectible = new CollectibleScriptSettings(counter.Text ?? "", add, collectPrefix.Text ?? "");
+                int? limit=null;
+                if(limitEnabled.IsChecked==true)
+                {
+                    if(!int.TryParse(capacity.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out int parsed))return null;
+                    limit=parsed;
+                }
+                var collectible = new CollectibleScriptSettings(counter.Text ?? "", add, collectPrefix.Text ?? "",limit);
                 return collectible.IsValid ? new(recipe, null, collectible) : null;
             }
             if (recipe != 3) return new(recipe, null);
@@ -419,7 +429,7 @@ internal sealed class TriggerScriptPickerWindow : Window
         void Validate()
         {
             options.IsVisible = recipes.SelectedIndex == 3;
-            collect.IsVisible = recipes.SelectedIndex == 4;
+            collect.IsVisible = recipes.SelectedIndex == 4;capacityPanel.IsVisible=limitEnabled.IsChecked==true;
             objective.IsVisible = recipes.SelectedIndex is 5 or 10;
             bool composite=recipes.SelectedIndex==10;
             secondPanel.IsVisible=composite;
@@ -451,7 +461,7 @@ internal sealed class TriggerScriptPickerWindow : Window
             var result = Read();
             apply.IsEnabled = result is not null;
             preview.Text = result?.Collectible is { } item
-                ? EditorLocalization.Format("ScriptCollectiblePreview", item.Amount, item.CounterKey) : "";
+                ? EditorLocalization.Format("ScriptCollectiblePreview", item.Amount, item.CounterKey)+(item.Capacity is int cap?"\n"+EditorLocalization.Format("ScriptCollectibleLimitPreview",cap,cap-item.Amount):"") : "";
             goalPreview.Text = result?.CompositeGate is { } both
                 ? EditorLocalization.Format(both.RequireBoth?"ScriptCompositePreview":"ScriptCompositeAnyPreview",both.FirstKey,both.FirstThreshold,both.SecondKey,both.SecondThreshold,
                     both.Action==ObjectiveGateAction.Win?EditorLocalization.Get("ScriptObjectiveWin"):(destination.SelectedItem as PortalRepairWindow.Destination)?.ToString()??"",
@@ -494,7 +504,7 @@ internal sealed class TriggerScriptPickerWindow : Window
             status.Text = apply.IsEnabled ? "" : EditorLocalization.Get(recipes.SelectedIndex switch
             {
                 16 => !canQuest?"ScriptQuestUnavailable":"ScriptCraftInvalid",
-                4 => canCollect ? "ScriptCollectibleInvalid" : "ScriptCollectibleIneligible",
+                4 => canCollect ? limitEnabled.IsChecked==true?"ScriptCollectibleLimitInvalid":"ScriptCollectibleInvalid" : "ScriptCollectibleIneligible",
                 5 => !canObjective ? "ScriptObjectiveIneligible" : outcome.SelectedIndex == 1 && destination.SelectedItem is null
                     ? "ScriptObjectiveChooseScene" : "ScriptObjectiveInvalid",
                 6 => !canQuest ? "ScriptQuestUnavailable" : questOutcome.SelectedIndex==2&&questDestination.SelectedItem is null
@@ -513,7 +523,7 @@ internal sealed class TriggerScriptPickerWindow : Window
         }
         recipes.SelectionChanged += (_, _) => Validate(); key.SelectionChanged += (_, _) => Validate();
         amount.TextChanged += (_, _) => Validate(); prefix.TextChanged += (_, _) => Validate();
-        counter.TextChanged += (_, _) => Validate(); collectAmount.TextChanged += (_, _) => Validate(); collectPrefix.TextChanged += (_, _) => Validate();
+        counter.TextChanged += (_, _) => Validate(); collectAmount.TextChanged += (_, _) => Validate(); collectPrefix.TextChanged += (_, _) => Validate();limitEnabled.IsCheckedChanged+=(_,_)=>Validate();capacity.TextChanged+=(_,_)=>Validate();
         suggestions.SelectionChanged += (_, _) => { if (suggestions.SelectedItem is string value) counter.Text = value; };
         goalSuggestions.SelectionChanged += (_, _) => { if (goalSuggestions.SelectedItem is string value) goalKey.Text = value; };
         secondSuggestions.SelectionChanged+=(_,_)=>{if(secondSuggestions.SelectedItem is string value)secondKey.Text=value;};

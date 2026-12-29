@@ -15,6 +15,7 @@ public partial class MainWindow
 
     private SpriteAssetEntry[] _allSpriteAssets = [];
     private Bitmap? _assetPreviewBitmap;
+    private (ForgeProjectManifest Project, string Path, byte[] Digest)? _assetPreviewRevision;
     private string? _placementAsset;
     private TileSourceRect? _assetRegion, _placementRegion;
     private bool _refreshingAssets;
@@ -86,7 +87,7 @@ public partial class MainWindow
         SpriteAssetSearch.Text?.Trim() ?? "", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Updates the filtered list without re-enumerating the project on each keystroke.</summary>
-    private void ApplySpriteFilter(string? selectedPath)
+    private void ApplySpriteFilter(string? selectedPath, bool searchOnly = false)
     {
         var retainedRegion = (SpriteAssetsList.SelectedItem as SpriteAssetEntry)?.AssetPath == selectedPath ? _assetRegion : null;
         CancelSpritePlacement();
@@ -101,14 +102,14 @@ public partial class MainWindow
                 SpriteAssetCount.Text = EditorLocalization.Format("SpriteAssetCount", visible.Length);
         }
         finally { _refreshingAssets = false; }
-        UpdateSpriteAssetPreview(retainedRegion);
+        UpdateSpriteAssetPreview(retainedRegion, searchOnly);
     }
 
     /// <summary>Filters the resource list as the user types, retaining only a visible selection.</summary>
     private void OnSpriteAssetSearchChanged(object? sender, TextChangedEventArgs e)
     {
         if (!_refreshingAssets)
-            ApplySpriteFilter((SpriteAssetsList.SelectedItem as SpriteAssetEntry)?.AssetPath);
+            ApplySpriteFilter((SpriteAssetsList.SelectedItem as SpriteAssetEntry)?.AssetPath, searchOnly: true);
     }
 
     /// <summary>Clears the sprite filename filter.</summary>
@@ -127,19 +128,48 @@ public partial class MainWindow
         PreviousLibraryRegionButton.IsEnabled = NextLibraryRegionButton.IsEnabled = false;
         _assetPreviewBitmap?.Dispose();
         _assetPreviewBitmap = null;
+        _assetPreviewRevision = null;
         SpriteAssetPreviewPanel.IsVisible = false;
     }
 
     /// <summary>Decodes only the selected resource and shows its original dimensions, or a load error.</summary>
-    private void UpdateSpriteAssetPreview(TileSourceRect? retainedRegion = null)
+    private void UpdateSpriteAssetPreview(TileSourceRect? retainedRegion = null, bool searchOnly = false)
     {
-        ClearSpriteAssetPreview();
         var entry = SpriteAssetsList.SelectedItem as SpriteAssetEntry;
-        if (entry is not null && IsUsableSpriteAsset(entry.AssetPath))
+        bool reuse = searchOnly && _assetPreviewBitmap is not null &&
+            _assetPreviewRevision is { } reviewed && ReferenceEquals(reviewed.Project, _currentProject) &&
+            reviewed.Path == entry?.AssetPath && !_saving && !_switching && !_confirming &&
+            !OwnedWindows.Any(window => window.IsVisible && window.IsDialog);
+#if FORGE_EDITOR_TEST
+        bool previous = Environment.GetEnvironmentVariable("FORGE_DISABLE_SPRITE_SEARCH_PREVIEW_REUSE") == "1";
+        reuse &= !previous;
+#endif
+        if (!reuse) ClearSpriteAssetPreview();
+        try
         {
-            try { _assetPreviewBitmap = LoadSpriteBitmap(entry.AssetPath); }
-            catch (Exception error) { Log(error.Message); }
+            if (entry is not null && _currentProject is { } project && IsUsableSpriteAsset(entry.AssetPath))
+            {
+                var encoded = ReadSpriteEncoded(entry.AssetPath);
+                if (encoded is null) { if (reuse) ClearSpriteAssetPreview(); }
+                else
+                {
+#if FORGE_EDITOR_TEST
+                    byte[]? digest = previous ? null : System.Security.Cryptography.SHA256.HashData(encoded);
+#else
+                    byte[]? digest = System.Security.Cryptography.SHA256.HashData(encoded);
+#endif
+                    if (!reuse || digest is null || _assetPreviewRevision is not { } revision ||
+                        !digest.AsSpan().SequenceEqual(revision.Digest))
+                    {
+                        if (reuse) ClearSpriteAssetPreview();
+                        _assetPreviewBitmap = SpriteImageValidation.DecodeBoundedBitmap(encoded);
+                        if (digest is not null) _assetPreviewRevision = (project, entry.AssetPath, digest);
+                    }
+                }
+            }
+            else if (reuse) ClearSpriteAssetPreview();
         }
+        catch (Exception error) { if (reuse || _assetPreviewBitmap is not null) ClearSpriteAssetPreview(); Log(error.Message); }
         SpriteAssetPreviewPanel.IsVisible = entry is not null;
         SetLibraryRegion(entry is null ? null : retainedRegion);
         if (entry is not null && retainedRegion.HasValue && !_assetRegion.HasValue)

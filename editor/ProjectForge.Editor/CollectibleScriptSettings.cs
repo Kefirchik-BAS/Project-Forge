@@ -5,14 +5,16 @@ using ProjectForge.VisualLogic;
 namespace ProjectForge.Editor;
 
 /// <summary>A bounded visual-script recipe; keys remain literal, exact and local to the game session.</summary>
-internal sealed record CollectibleScriptSettings(string CounterKey, int Amount, string Prefix)
+internal sealed record CollectibleScriptSettings(string CounterKey, int Amount, string Prefix,int? Capacity=null)
 {
     internal const string FlagPrefix = "ForgePickup.";
     internal static CollectibleScriptSettings Default => new("Items.Collected", 1, EditorLocalization.Get("ScriptCollectibleMessage"));
     internal static bool IsCounterKey(string? key) => GraphSessionState.IsValidKey(key) &&
         !key!.StartsWith(FlagPrefix, StringComparison.OrdinalIgnoreCase);
     internal bool IsValid => IsCounterKey(CounterKey) && Amount is >= 1 and <= 100 &&
-        Prefix is not null && Prefix.Length <= 160 && !string.IsNullOrWhiteSpace(Prefix);
+        Prefix is not null && Prefix.Length <= 160 && !string.IsNullOrWhiteSpace(Prefix)&&
+        (Capacity is null||Capacity is int cap&&cap is >=1 and <=1_000_000&&cap>=Amount);
+    internal string FullMessage=>EditorLocalization.Format("ScriptCollectibleFull",Capacity??0,Amount);
 
     /// <summary>Generated private flag uses the full entity UUID, not its name, list position or counter name.</summary>
     internal static string FlagKey(Guid entity) => FlagPrefix + entity.ToString("N");

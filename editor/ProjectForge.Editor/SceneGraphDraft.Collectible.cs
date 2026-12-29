@@ -26,7 +26,7 @@ internal sealed partial class SceneGraphDraft
             _animationClips, _dynamicBodies, _solidBodies, _angularBodies, _transformTargets, _sceneLights, _sceneEmitters,
             _sceneObjects3D, _dynamicBodies3D, _physicalBodies3D, _positionTargets3D, _animationMarkers, _hudTexts, _behaviourKinds);
         double y = Document.Nodes.Length == 0 ? 50 : Document.Nodes.Max(n => n.Position.Y) + 360;
-        if (y > 99400 || Document.Connections.Length + 12 > GraphCompiler.MaxNodes * 2)
+        if (y > (options.Capacity.HasValue?99000:99400) || Document.Connections.Length + (options.Capacity.HasValue?16:12) > GraphCompiler.MaxNodes * 2)
             throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"));
         var startNode = next.Document.Nodes.SingleOrDefault(n => n.NodeTypeId == GraphNodeTypes.Start);
         Guid start = startNode?.Id ?? next.AddNode(GraphNodeTypes.Start, 40, y);
@@ -43,20 +43,32 @@ internal sealed partial class SceneGraphDraft
         var entry = next.AddNode(GraphNodeTypes.TriggerEnter, 40, y);
         next.SetProperties(entry, "", trigger, 0);
         var guard = SessionNode(GraphNodeTypes.BranchSessionInt, flag, "eq", 0, 320, y);
-        var mark = SessionNode(GraphNodeTypes.CommandSessionInt, flag, "set", 1, 600, y);
-        var add = SessionNode(GraphNodeTypes.CommandSessionInt, options.CounterKey, "add", options.Amount, 880, y);
-        var hide = Hide(1160, y);
+        double shift=options.Capacity.HasValue?280:0;
+        var mark = SessionNode(GraphNodeTypes.CommandSessionInt, flag, "set", 1, 600+shift, y);
+        var add = SessionNode(GraphNodeTypes.CommandSessionInt, options.CounterKey, "add", options.Amount, 880+shift, y);
+        var hide = Hide(1160+shift, y);
         string name = EditorLocalization.Get("ScriptCollectibleSnapshot"), local = name;
         for (int suffix = 2; next.Document.Variables.Any(v => string.Equals(v.Name, local, StringComparison.OrdinalIgnoreCase)); suffix++)
             local = name + " " + suffix;
         var counterSnapshot = next.AddVariable(local, 0);
-        var read = next.AddNode(GraphNodeTypes.LoadSessionInt, 1440, y);
+        var read = next.AddNode(GraphNodeTypes.LoadSessionInt, 1440+shift, y);
         next.SetProperties(read, options.CounterKey, counterSnapshot, 0);
-        var message = next.AddNode(GraphNodeTypes.MessageInt, 1720, y);
+        var message = next.AddNode(GraphNodeTypes.MessageInt, 1720+shift, y);
         next.SetProperties(message, options.Prefix, counterSnapshot, 0);
-        var done = next.AddNode(GraphNodeTypes.End, 2000, y);
+        var done = next.AddNode(GraphNodeTypes.End, 2000+shift, y);
         var already = next.AddNode(GraphNodeTypes.End, 600, y + 180);
-        next.Connect(entry, "out", guard); next.Connect(guard, "true", mark); next.Connect(guard, "false", already);
+        next.Connect(entry, "out", guard);
+        if(options.Capacity is int limit)
+        {
+            // Before setting the UUID flag or writing stock, require space for the entire pickup.
+            var admission=SessionNode(GraphNodeTypes.BranchSessionInt,options.CounterKey,"le",limit-options.Amount,600,y);
+            var full=next.AddNode(GraphNodeTypes.Message,880,y+320);next.SetProperties(full,options.FullMessage,null,0);
+            var wait=next.AddNode(GraphNodeTypes.End,1160,y+320);
+            next.Connect(guard,"true",admission);next.Connect(admission,"true",mark);
+            next.Connect(admission,"false",full);next.Connect(full,"out",wait);
+        }
+        else next.Connect(guard,"true",mark);
+        next.Connect(guard,"false",already);
         next.Connect(mark, "out", add); next.Connect(add, "out", hide); next.Connect(hide, "out", read);
         next.Connect(read, "out", message); next.Connect(message, "out", done);
         if (next.NotesEditable)

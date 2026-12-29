@@ -12,6 +12,165 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Exercise real tile map palette search/navigation, exact pixels and source revision changes.</summary>
+    private async Task VerifyTilePaletteThumbnailReuseAsync(DirectoryInfo root)
+    {
+        const string toggle="FORGE_DISABLE_TILE_PALETTE_THUMBNAIL_REUSE";
+        string? savedToggle=Environment.GetEnvironmentVariable(toggle);
+        bool measure=Environment.GetEnvironmentVariable("FORGE_MEASURE_TILE_PALETTE_THUMBNAILS")=="1";
+        string directory=Path.Combine(root.FullName,"tile-palette-reuse");
+        Directory.CreateDirectory(Path.Combine(directory,"Assets","Sprites"));
+        byte[] Atlas(int size,SKColor color)
+        {
+            using var bitmap=new SKBitmap(size,size);
+            using(var canvas=new SKCanvas(bitmap))
+            {
+                canvas.Clear(color);
+                using var paint=new SKPaint{Color=SKColors.Coral};
+                for(int y=0;y<size;y+=16)canvas.DrawRect(0,y,size,4,paint);
+                paint.Color=SKColors.Blue;
+                for(int x=0;x<size;x+=24)canvas.DrawRect(x,0,3,size,paint);
+            }
+            using var png=bitmap.Encode(SKEncodedImageFormat.Png,100);return png.ToArray();
+        }
+        try
+        {
+            foreach(var (count,size) in new[]{(16,64),(48,1024)})
+            {
+                string[] paths=Enumerable.Range(0,count).Select(i=>$"Assets/Sprites/tile-{i:D3}.png").ToArray();
+                string first=Path.Combine(directory,paths[0]);
+                byte[] original=Atlas(size,SKColors.Turquoise),changed=Atlas(size,SKColors.Gold);
+                int length=Math.Max(original.Length,changed.Length);
+                Array.Resize(ref original,length);Array.Resize(ref changed,length);
+                foreach(string path in paths)File.WriteAllBytes(Path.Combine(directory,path),original);
+                DateTime stamp=File.GetLastWriteTimeUtc(first);
+                string[]? expected=null;
+                for(int pass=0;pass<5;pass++)
+                {
+                    bool old=pass is 0 or 3,revisionPass=pass==4;
+                    Environment.SetEnvironmentVariable(toggle,old?"1":null);
+                    var map=new TileMapEditorWindow(SceneTileMap.Empty,directory,paths,paths[0]);
+                    var mapTask=map.ShowDialog<SceneTileMap?>(this);
+                    TileAssetPaletteWindow? palette=null;
+                    try
+                    {
+                        await Task.Delay(80);
+                        map.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="TileMapPalette")
+                            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        await Task.Delay(80);
+                        palette=map.OwnedWindows.OfType<TileAssetPaletteWindow>().Single();
+                        var search=palette.GetVisualDescendants().OfType<TextBox>().Single(c=>c.Name=="TilePaletteSearch");
+                        var tiles=palette.GetVisualDescendants().OfType<WrapPanel>().Single(c=>c.Name=="TilePaletteTiles");
+                        Button[] Rows()=>tiles.Children.OfType<Button>().ToArray();
+                        Avalonia.Media.Imaging.Bitmap? Thumbnail(Button row)=>row.GetVisualDescendants().OfType<Image>()
+                            .Select(image=>image.Source).OfType<Avalonia.Media.Imaging.Bitmap>().SingleOrDefault();
+                        string PixelHash(Avalonia.Media.Imaging.Bitmap bitmap)
+                        {
+                            using var stream=new MemoryStream();bitmap.Save(stream,new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+                            using var decoded=SKBitmap.Decode(stream.ToArray())??throw new Exception("Tile palette raster missing");
+                            return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(decoded.Bytes));
+                        }
+                        string State()
+                        {
+                            var rows=Rows();
+                            if(rows.Length!=Math.Min(count,TileAssetPaletteWindow.PageSize)||tiles.Bounds.Width<=0||tiles.Bounds.Height<=0)
+                                throw new Exception("Tile palette page layout");
+                            using var raster=new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(
+                                (int)Math.Ceiling(tiles.Bounds.Width),(int)Math.Ceiling(tiles.Bounds.Height)));
+                            raster.Render(tiles);
+                            return PixelHash(raster)+":"+string.Join("|",rows.Select(row=>
+                                row.Tag+":"+row.IsEnabled+":"+(Thumbnail(row) is { } thumb?PixelHash(thumb):"missing")));
+                        }
+                        async Task Query(string text)
+                        {
+                            int before=palette.SearchRefreshesForTests;
+                            search.Text=text;
+                            await Task.Delay(40);Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                            if(palette.SearchRefreshesForTests!=before+1)
+                                throw new Exception("Expected exactly one actual tile palette search callback");
+                        }
+                        int visible=Math.Min(count,TileAssetPaletteWindow.PageSize);
+                        if(palette.PageOwnersForTests!=visible||!Rows().Select(r=>r.Tag as string).SequenceEqual(paths.Take(visible)))
+                            throw new Exception("Initial tile palette ownership or order");
+                        var owners=Rows().Select(Thumbnail).ToArray();
+                        if(owners.Any(owner=>owner is null))throw new Exception("Initial palette decode missing");
+                        if(revisionPass)
+                        {
+                            var oldPixels=PixelHash(owners[0]!);
+                            File.WriteAllBytes(first,changed);File.SetLastWriteTimeUtc(first,stamp);
+                            if(new FileInfo(first).Length!=length||File.GetLastWriteTimeUtc(first)!=stamp)
+                                throw new Exception("Tile palette exact same length/time fixture");
+                            int before=palette.ThumbnailDecodeAttemptsForTests;
+                            await Query("t");
+                            var revised=Thumbnail(Rows()[0]);
+                            if(revised is null||ReferenceEquals(revised,owners[0])||PixelHash(revised)==oldPixels||
+                                palette.ThumbnailDecodeAttemptsForTests!=before+1)
+                                throw new Exception("Tile palette did not detect changed bytes");
+                            File.Delete(first);await Query("ti");
+                            if(Rows()[0].IsEnabled||Thumbnail(Rows()[0]) is not null||palette.PageOwnersForTests!=visible-1)
+                                throw new Exception("Removed tile thumbnail retained");
+                            File.WriteAllBytes(first,[1,2,3]);await Query("til");
+                            if(Rows()[0].IsEnabled||palette.PageOwnersForTests!=visible-1)
+                                throw new Exception("Corrupt tile thumbnail retained");
+                            File.WriteAllBytes(first,original);await Query("tile");
+                            if(Thumbnail(Rows()[0]) is not { } arrived||PixelHash(arrived)!=oldPixels||
+                                !Rows()[0].IsEnabled||palette.PageOwnersForTests!=visible)
+                                throw new Exception("Arrived tile thumbnail not decoded");
+                            if(count>visible)
+                            {
+                                palette.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="TilePaletteNext")
+                                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                                await Task.Delay(40);
+                                if(!Rows().Select(r=>r.Tag as string).SequenceEqual(paths.Skip(visible))||palette.PageOwnersForTests!=count-visible)
+                                    throw new Exception("Tile palette next page ownership");
+                                palette.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="TilePalettePrevious")
+                                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                                await Task.Delay(40);
+                                if(!Rows().Select(r=>r.Tag as string).SequenceEqual(paths.Take(visible))||
+                                    ReferenceEquals(arrived,Thumbnail(Rows()[0]))||palette.PageOwnersForTests!=visible)
+                                    throw new Exception("Tile palette cross-page retention");
+                            }
+                        }
+                        else
+                        {
+                            int decodeStart=palette.ThumbnailDecodeAttemptsForTests;
+                            long bytes=palette.SearchBytesForTests,ticks=palette.SearchTicksForTests;
+                            var states=new List<string>();
+                            foreach(string query in new[]{"t","ti","til","tile"})
+                            {
+                                await Query(query);
+                                var current=Rows().Select(Thumbnail).ToArray();
+                                if(current.Length!=visible||current.Any(t=>t is null)||palette.PageOwnersForTests!=visible||
+                                    !Rows().Select(r=>r.Tag as string).SequenceEqual(paths.Take(visible)))
+                                    throw new Exception("Tile palette altered order/ownership");
+                                for(int j=0;j<current.Length;j++)
+                                    if(old?ReferenceEquals(owners[j],current[j]):!ReferenceEquals(owners[j],current[j]))
+                                        throw new Exception("Tile palette thumbnail ownership mismatch");
+                                owners=current;states.Add(State());
+                            }
+                            int decodes=palette.ThumbnailDecodeAttemptsForTests-decodeStart;
+                            if(decodes!=(old?visible*4:0))throw new Exception($"Tile palette actual decoder attempts: {decodes}");
+                            if(expected is null)expected=states.ToArray();
+                            else if(!states.SequenceEqual(expected))throw new Exception("Tile palette pixels/order differ");
+                            if(measure)Console.WriteLine($"TILE_PALETTE_THUMBNAILS {count}/{size} {(old?"A":"B")} decodes={decodes} bytes={(palette.SearchBytesForTests-bytes)/4} ms={(palette.SearchTicksForTests-ticks)*1000.0/System.Diagnostics.Stopwatch.Frequency/4:F3}");
+                        }
+                        Rows()[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        await Task.Delay(40);
+                        if(palette.PageOwnersForTests!=0||map.GetVisualDescendants().OfType<ComboBox>()
+                            .Single(c=>c.Name=="TileMapAsset").SelectedItem?.ToString()!=Path.GetFileName(paths[0]))
+                            throw new Exception("Tile palette selection or close leaked page owners");
+                    }
+                    finally
+                    {
+                        if(palette?.IsVisible==true)palette.Close();
+                        map.Close();await mapTask;
+                    }
+                }
+            }
+        }
+        finally{Environment.SetEnvironmentVariable(toggle,savedToggle);}
+    }
+
     /// <summary>Предыдущий точный обход прямоугольника чанков; эталон порядка и границ для независимых проверок.</summary>
     private static Dictionary<(int X, int Y), TileCell[]> TileVisibilityReference(SceneTileMap map) =>
         map.Cells.GroupBy(cell => (SceneTileMap.ChunkOf(cell.X), SceneTileMap.ChunkOf(cell.Y)))

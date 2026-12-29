@@ -12,6 +12,7 @@ public partial class MainWindow
         bool selected = entity is not null && _currentProject is not null && _currentScene is not null;
         CSharpBindingPanel.IsVisible = selected;
         AttachCSharpScript.IsEnabled = OpenBoundCSharpSource.IsEnabled = OpenBoundCSharpSource.IsVisible = false;
+        FindBoundCSharpUsages.IsVisible = FindBoundCSharpUsages.IsEnabled = false;
         CSharpBindingClass.Text = CSharpBindingState.Text = CSharpBindingParameters.Text = "";
         EditCSharpParameters.IsVisible = EditCSharpParameters.IsEnabled = false;
         ToggleCSharpGraphBridge.IsVisible = ToggleCSharpGraphBridge.IsEnabled = false;
@@ -31,6 +32,7 @@ public partial class MainWindow
         AttachCSharpScript.Content = EditorLocalization.Get(binding.HasValue ? "BoundInspectorChange" : "BoundAssign");
         AttachCSharpScript.IsEnabled = !locked && (binding.HasValue || eligible);
         OpenBoundCSharpSource.IsVisible = OpenBoundCSharpSource.IsEnabled = binding.HasValue;
+        FindBoundCSharpUsages.IsVisible = FindBoundCSharpUsages.IsEnabled = binding.HasValue && SelectedIds().Length == 1;
         CSharpBindingParameters.Text = binding?.ParameterSummary ?? "";
         EditCSharpParameters.IsVisible = binding.HasValue;
         EditCSharpParameters.IsEnabled = binding.HasValue && eligible && !locked && SelectedIds().Length == 1;

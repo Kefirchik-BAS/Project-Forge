@@ -15,7 +15,7 @@ internal sealed class CollectibleEditWindow:Window
     {
         string L(string key)=>EditorLocalization.Get(key);
         Title=L("ScriptCollectibleEditTitle");Width=850;Height=690;MinWidth=500;MinHeight=420;WindowStartupLocation=WindowStartupLocation.CenterOwner;
-        var choices=shapes.Select(s=>new Choice(s,PortalRepairWindow.Destination.Safe(scene.Entities.Single(e=>e.Id==s.Trigger).Name)+" · "+s.Trigger.ToString("D")+" · "+s.Initial.Amount)).ToArray();
+        var choices=shapes.Select(s=>new Choice(s,PortalRepairWindow.Destination.Safe(scene.Entities.Single(e=>e.Id==s.Trigger).Name)+" · "+s.Trigger.ToString("D")+" · "+s.Initial.Amount+(s.Initial.Capacity is int cap?" · "+EditorLocalization.Format("ScriptCollectibleEditLimit",cap):""))).ToArray();
         var key=new ComboBox{Name="CollectibleEditKey",ItemsSource=shapes.Select(s=>s.Initial.CounterKey).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray(),HorizontalAlignment=HorizontalAlignment.Stretch};
         var items=new ListBox{Name="CollectibleEditItems",SelectionMode=SelectionMode.Multiple,Height=190};
         var amount=new TextBox{Name="CollectibleEditAmount",MaxLength=3};
@@ -32,7 +32,7 @@ internal sealed class CollectibleEditWindow:Window
             var picked=selected();
             if(picked.Length is <1 or >CollectibleGroupSettings.MaximumItems||key.SelectedItem is not string shared||
                 !int.TryParse(amount.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out int units)||
-                !new CollectibleScriptSettings(shared,units,prefix.Text??"").IsValid||
+                picked.Any(c=>!new CollectibleScriptSettings(shared,units,prefix.Text??"",c.Shape.Initial.Capacity).IsValid)||
                 picked.All(c=>c.Shape.Initial.Amount==units&&c.Shape.Initial.Prefix==prefix.Text))return null;
             return new(picked.Select(c=>c.Shape.Trigger).ToArray(),units,prefix.Text??"");
         }
@@ -41,8 +41,10 @@ internal sealed class CollectibleEditWindow:Window
             var picked=selected();var values=Read();apply.IsEnabled=values is not null;
             preview.Text=picked.Length>CollectibleGroupSettings.MaximumItems?L("ScriptCollectibleEditInvalid"):values is null?L("ScriptCollectibleEditNoChanges"):
                 EditorLocalization.Format("ScriptCollectibleEditPreview",picked.Length,picked.Sum(c=>c.Shape.Initial.Amount),picked.Length*values.Amount,values.Prefix)+"\n"+
-                string.Join("\n",picked.Select(c=>c.Label+" → "+values.Amount));
-            status.Text=picked.Length>CollectibleGroupSettings.MaximumItems?L("ScriptCollectibleEditInvalid"):"";
+                string.Join("\n",picked.Select(c=>c.Label+" → "+values.Amount+(c.Shape.Initial.Capacity is int cap?" · "+EditorLocalization.Format("ScriptCollectibleLimitPreview",cap,cap-values.Amount):"")));
+            bool tooLarge=int.TryParse(amount.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out int units)&&
+                picked.Any(c=>c.Shape.Initial.Capacity is int cap&&units>cap);
+            status.Text=tooLarge?L("ScriptCollectibleEditLimitInvalid"):picked.Length>CollectibleGroupSettings.MaximumItems?L("ScriptCollectibleEditInvalid"):"";
         }
         void SwitchKey()
         {
