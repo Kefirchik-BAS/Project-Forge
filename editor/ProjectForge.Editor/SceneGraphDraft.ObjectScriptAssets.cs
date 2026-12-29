@@ -69,10 +69,10 @@ internal sealed partial class SceneGraphDraft
         =>_ = PrepareObjectScriptAttachment(package,target,key);
 
     /// <summary>Publish one complete, independent copy with fresh local state and exact Self target.</summary>
-    internal Guid AttachObjectScript(GraphDocument package,Guid target,string? key=null,bool track=false)
+    internal Guid AttachObjectScript(GraphDocument package,Guid target,string? key=null,bool track=false,GraphDocument? sourceFile=null)
     {
         var (next,entry)=PrepareObjectScriptAttachment(package,target,key);
-        if (track) next = TrackAttachment(next,package,target);
+        if (track) next = TrackAttachment(next,sourceFile ?? package,target);
         Change(next);return entry;
     }
 
@@ -264,10 +264,11 @@ internal sealed partial class SceneGraphDraft
     }
 
     private const string LinkMetadata = "forge_object_script_links_v1";
+    private sealed record LinkedVariable(Guid Local, JsonElement Baseline);
     private sealed record Link(Guid Owner, Dictionary<Guid,Guid> Nodes,
-        Dictionary<Guid,Dictionary<string,JsonElement>> Values);
+        Dictionary<Guid,Dictionary<string,JsonElement>> Values, Dictionary<Guid,LinkedVariable>? Defaults=null);
     internal sealed record FileEdit(Guid Owner, Guid Node, string Type, string Field,
-        JsonElement Baseline, JsonElement Local, JsonElement Incoming)
+        JsonElement Baseline, JsonElement Local, JsonElement Incoming, bool IsVariable=false)
     {
         internal bool Conflict => !JsonElement.DeepEquals(Baseline,Local) && !JsonElement.DeepEquals(Local,Incoming);
     }
@@ -283,7 +284,9 @@ internal sealed partial class SceneGraphDraft
             !meta.TryGetProperty(LinkMetadata,out var data)) return [];
         var links = data.Deserialize<List<Link>>() ?? throw GraphObjectScriptPackageFile.Invalid();
         var seen = new HashSet<Guid>();
+        var trackedVariables = new HashSet<Guid>();
         if (links.Any(link => link is null || link.Nodes is null || link.Values is null ||
+            link.Defaults?.Values.Any(v=>v is null || !trackedVariables.Add(v.Local)) == true ||
             link.Nodes.Count is < 2 or > 64 || link.Nodes.Values.Any(id => !seen.Add(id)) ||
             link.Values.Any(p => !link.Nodes.ContainsKey(p.Key) || p.Value is null)))
             throw GraphObjectScriptPackageFile.Invalid();
@@ -311,7 +314,12 @@ internal sealed partial class SceneGraphDraft
             .ToDictionary(p => p.Id,p => p.Copy);
         var values = package.Nodes.ToDictionary(n=>n.Id,n=>n.Properties.Where(p=>SyncLiteral(p.Key))
             .ToDictionary(p=>p.Key,p=>p.Value));
-        links.Add(new Link(owner,ids,values));
+        // Keep the file baseline even if the user overrides a default during attachment.
+        var defaults = package.Variables.Select((v,i)=>(v.Id,
+            Binding:new LinkedVariable(next.Variables[Document.Variables.Length+i].Id,
+                v.DefaultValue ?? JsonSerializer.SerializeToElement(0))))
+            .ToDictionary(p=>p.Id,p=>p.Binding);
+        links.Add(new Link(owner,ids,values,defaults));
         return WriteLinks(next,links);
     }
 
@@ -323,6 +331,8 @@ internal sealed partial class SceneGraphDraft
         var source = package.Nodes.ToDictionary(n=>n.Id);
         var roots = Document.Events.Select(e=>e.EntryNodeId).ToHashSet();
         var edits = new List<FileEdit>();
+        var locals = Document.Variables.ToDictionary(v=>v.Id);
+        var incomingVars = package.Variables.ToDictionary(v=>v.Id);
         int matched = 0, skipped = 0;
         foreach (var link in ReadLinks(Document))
         {
@@ -331,6 +341,8 @@ internal sealed partial class SceneGraphDraft
             var members = ids.Values.ToHashSet();
             bool Compatible()
             {
+                if (link.Defaults is {} map && (map.Count != incomingVars.Count ||
+                    map.Any(p=>!incomingVars.ContainsKey(p.Key) || !locals.ContainsKey(p.Value.Local)))) return false;
                 if (!_sceneEntities.Contains(link.Owner) || ids.Count != source.Count ||
                     package.Events.Any(e=>!ids.TryGetValue(e.EntryNodeId,out var id)||!roots.Contains(id))) return false;
                 foreach (var (original,local) in ids)
@@ -346,6 +358,15 @@ internal sealed partial class SceneGraphDraft
             }
             if (!Compatible()) { skipped++; continue; }
             matched++;
+            if (link.Defaults is {} defaults)
+            foreach (var (id,binding) in defaults)
+            {
+                var variable = locals[binding.Local];
+                var value = incomingVars[id].DefaultValue ?? JsonSerializer.SerializeToElement(0);
+                if (JsonElement.DeepEquals(binding.Baseline,value)) continue;
+                edits.Add(new(link.Owner,variable.Id,variable.Name,"default",binding.Baseline,
+                    variable.DefaultValue ?? JsonSerializer.SerializeToElement(0),value,true));
+            }
             foreach (var (original,values) in link.Values)
             foreach (var (field,baseline) in values)
             {
@@ -366,8 +387,17 @@ internal sealed partial class SceneGraphDraft
         var links = ReadLinks(Document);
         var lookup = links.SelectMany(l=>l.Nodes.Select(pair=>(Id:pair.Value,Values:l.Values.GetValueOrDefault(pair.Key))))
             .ToDictionary(p=>p.Id,p=>p.Values);
-        var edits = selected.ToLookup(e=>e.Node);
-        var next = Document with { Nodes = Document.Nodes.Select(node =>
+        var edits = selected.Where(e=>!e.IsVariable).ToLookup(e=>e.Node);
+        var defaults = selected.Where(e=>e.IsVariable).ToDictionary(e=>e.Node);
+        foreach (var link in links)
+        {
+            if (link.Defaults is not {} map) continue;
+            foreach (var (id,binding) in map.ToArray())
+                if (defaults.TryGetValue(binding.Local,out var edit))
+                    map[id] = binding with { Baseline=edit.Incoming };
+        }
+        var next = Document with { Variables = Document.Variables.Select(v=>defaults.TryGetValue(v.Id,out var update)
+            ? v with { DefaultValue=update.Incoming } : v).ToArray(), Nodes = Document.Nodes.Select(node =>
         {
             if (!edits.Contains(node.Id)) return node;
             var properties = new Dictionary<string,JsonElement>(node.Properties);

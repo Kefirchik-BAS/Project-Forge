@@ -253,7 +253,7 @@ internal sealed partial class GraphEditorWindow
         confirm.Click+=(_,_)=>
         {
             if(!confirm.IsEnabled||!Validate())return;
-            try{dialog.Close(_draft.AttachObjectScript(reviewed,entity.Id,track:track.IsChecked==true));}
+            try{dialog.Close(_draft.AttachObjectScript(reviewed,entity.Id,track:track.IsChecked==true,sourceFile:package));}
             catch(Exception error){status.Text=error is GraphDiagnosticException diagnostic?DiagnosticText(diagnostic):error.Message;}
         };
         confirm.IsEnabled=Validate();
@@ -303,7 +303,7 @@ internal sealed partial class GraphEditorWindow
             body.Children.Add(Label(entity.Name+" · "+group.Key.ToString("N")[..8],true));
             foreach(var change in group)
             {
-                var caption=NodeLabel(change.Type)+" · "+change.Field+" ["+change.Node.ToString("N")[..8]+"]";
+                var caption=change.IsVariable ? T("ObjVariableDefault")+" · "+change.Type : NodeLabel(change.Type)+" · "+change.Field+" ["+change.Node.ToString("N")[..8]+"]";
                 var label=Label((change.Conflict ? "⚠ "+T("ObjLocalEdit")+" · " : "")+caption+"\n"+
                     EditorLocalization.Format("ObjFileValues",Value(change.Field,change.Baseline),
                         Value(change.Field,change.Local),Value(change.Field,change.Incoming)));

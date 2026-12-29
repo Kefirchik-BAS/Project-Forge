@@ -2939,6 +2939,7 @@ internal static class EditorLocalization
             ["ObjSyncConflict"] = ("Несколько источников для одного поля. В списке всех правок оставьте одну из строк с ⚠.", "Multiple sources for one field. Review all changes and keep only one marked row per field."),
             ["ObjTrack"] = ("Запомнить связь для обновления параметров из файла", "Track this copy for parameter updates"),
             ["ObjUpdateFile"] = ("Обновить копии из файла…", "Update copies from file…"),
+            ["ObjVariableDefault"] = ("Начальное значение переменной","Variable default"),
             ["ObjUpdateStats"] = ("Совместимо {0} · Пропущено {1} · Изменений {2} · Конфликтов {3}", "Compatible {0} · Skipped {1} · Changes {2} · Conflicts {3}"),
             ["ObjNoLinks"] = ("Нет совместимых копий. Нужен повторный экспорт тех же узлов без изменения структуры.", "No compatible copies. Export the same nodes again without structural changes."),
             ["ObjCurrent"] = ("В файле нет новых значений для этих копий.", "No new file values for these copies."),

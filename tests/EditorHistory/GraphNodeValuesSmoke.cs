@@ -512,5 +512,28 @@ public partial class MainWindow
         graph.Undo(false);
         if(!ReferenceEquals(before,graph.Document)||graph.CompareScriptFile(newer).Edits.Count!=2)
             throw new Exception("Update undo lost tracking state.");
+
+        var seed=SceneGraphDraft.Create("Defaults",[],sceneEntities:[a]);
+        var counter=seed.AddVariable("Counter",3);
+        var root=seed.CreateObjectBranch(a,"Show",GraphNodeTypes.KeyDown,"K",
+            GraphNodeTypes.SetVisible,0,false,counter,GraphNodeTypes.BranchIntGe,2,null);
+        var file=seed.ExportObjectScript(root,a,"Show");
+        GraphDocument WithDefault(int number)=>file with { Variables=file.Variables.Select(v=>
+            v with { DefaultValue=System.Text.Json.JsonSerializer.SerializeToElement(number) }).ToArray() };
+        var copies=SceneGraphDraft.Create("Defaults",[],sceneEntities:[b,c]);
+        copies.AttachObjectScript(WithDefault(7),b,"A",track:true,sourceFile:file);
+        copies.AttachObjectScript(file,c,"B",track:true);
+        copies=new SceneGraphDraft(GraphJson.Parse(GraphJson.Serialize(copies.Document)),[],sceneEntities:[b,c]);
+        var changed=WithDefault(9);
+        var diff=copies.CompareScriptFile(changed);
+        if(diff.Edits.Count!=2 || diff.Edits.Any(e=>!e.IsVariable) || diff.Edits.Single(e=>e.Conflict).Owner!=b)
+            throw new Exception("Attachment overrides must retain the original file baseline.");
+        copies.ApplyScriptFile(diff,diff.Edits.Where(e=>!e.Conflict).ToArray());
+        if(copies.CompareScriptFile(changed).Edits.Single().Owner!=b ||
+            copies.Document.Variables.Single(v=>v.Id==diff.Edits.Single(e=>e.Owner==c).Node).DefaultValue?.ToString()!="9")
+            throw new Exception("Variable update crossed object boundaries.");
+        copies.Undo(false);
+        if(copies.CompareScriptFile(changed).Edits.Count!=2)
+            throw new Exception("Variable undo lost source defaults.");
     }
 }
