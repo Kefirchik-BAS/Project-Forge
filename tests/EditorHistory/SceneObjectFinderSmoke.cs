@@ -13,6 +13,8 @@ public partial class MainWindow
         await VerifyViewportBookmarksAsync(root);
         await VerifySceneSelectionSetsAsync(root);
         await VerifySceneLevelMapAsync(root);
+        await VerifySceneHistoryReviewAsync(root);
+        await VerifySceneControlMapAsync(root);
         VerifyBoundedFinderPaths();
         static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         static T Find<T>(Control owner, string name) where T : Control =>

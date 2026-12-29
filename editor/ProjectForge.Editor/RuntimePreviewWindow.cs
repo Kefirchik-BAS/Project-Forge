@@ -395,6 +395,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         RefreshSessionDebugger(force:true);
         UpdateFrameProfiler(false, 0);
         RefreshGameAudioLabels();
+        RefreshGameControlsLabel();
         _newSession.Content = EditorLocalization.Get("GameNewSession");
         _saveCheckpoint.Content = EditorLocalization.Get("GameSaveCheckpoint");
         _loadCheckpoint.Content = EditorLocalization.Get("GameLoadCheckpoint");

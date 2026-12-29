@@ -30,6 +30,7 @@ public partial class MainWindow
         if (InspectorObjectSources.IsEnabled) yield return Tool("ObjectSourcesTitle", "источники объекта кадры звук материал object sources asset references", OnObjectResourceSourcesClick);
         yield return Bound("MechanicsTitle", keys.Mechanics, "механики mechanics", OnMechanicsClick);
         yield return Bound("GraphEditor", keys.Logic, "логика граф graph logic", OnSceneGraphClick);
+        if (_layoutOpen) yield return Tool("ControlMapTitle", "управление игрок клавиши HUD controls input map keyboard", OnSceneControlMapClick);
         yield return Bound("CodeTitle", keys.Script, "код скрипты code scripts c#", OnCodeEditorClick);
         yield return Bound("HudEditor", keys.Hud, "интерфейс игры hud ui", OnSceneHudClick);
         yield return Tool("ResourceBrowser", "ресурсы файлы assets resources browser", OnResourceBrowserClick);
@@ -40,6 +41,7 @@ public partial class MainWindow
         if (_layoutOpen) yield return Tool("PrefabCatalog", "каталог шаблоны префаб поиск предпросмотр prefab visual catalog preview", OnPrefabCatalogClick);
         if (SaveBranchPrefabButton.IsEnabled) yield return Tool("SaveBranchPrefab", "сохранить ветвь шаблон префаб branch prefab save", OnSaveBranchPrefabClick);
         if (_layoutOpen) yield return Tool("SceneObjectFindMenu", "найти объект сцены поиск переход find scene object navigate", OnSceneObjectFinderClick);
+        if (_layoutOpen) yield return Tool("SceneHistoryTitle", "история сцены отмена возврат snapshots scene history undo redo", OnSceneHistoryReviewClick);
         if (_layoutOpen) yield return Tool("SceneSelectionSetsManage", "наборы выделения сохранить группу uuid saved selection sets", OnSceneSelectionSetsManageClick);
         if (HierarchyCollapseAllButton.IsEnabled && HierarchyCollapseActions.IsVisible) yield return Tool("HierarchyCollapseAll", "дерево свернуть ветви collapse hierarchy", OnHierarchyCollapseAllClick);
         if (HierarchyExpandAllButton.IsEnabled && HierarchyCollapseActions.IsVisible) yield return Tool("HierarchyExpandAll", "дерево раскрыть ветви expand hierarchy", OnHierarchyExpandAllClick);
@@ -75,6 +77,7 @@ public partial class MainWindow
         if (NewAnimationClipButton.IsEnabled) yield return Tool("NewAnimationClipTitle", "новый клип анимация кадры атлас new animation clip frames atlas", OnNewAnimationClipClick);
         if (GroupAnimationMenu.IsEnabled) yield return Tool("GroupAnimationTitle", "группа копировать анимация клип кадры group copy animation clip frames", OnGroupAnimationClick);
         if (GroupColliderMenu.IsEnabled) yield return Tool("GroupColliderTitle", "группа создать добавить статический коллайдер препятствие group create add static box collider", OnGroupColliderClick);
+        if (GroupColliderCopyMenu.IsEnabled) yield return Tool("GroupColliderCopyTitle", "группа копировать форма коллайдер маска смещение group copy collider geometry mask offset", OnGroupColliderCopyClick);
         if (GroupPhysicsMenu.IsEnabled) yield return Tool("GroupPhysicsTitle", "группа коллизия фильтр физика плотность трение group physics collider collision filter density friction", OnGroupPhysicsClick);
         if (GroupEnableMenu.IsEnabled) yield return Tool("GroupEnableTitle", "группа активировать включить runtime group enable active", OnGroupEnableClick);
         if (GroupDisableMenu.IsEnabled) yield return Tool("GroupDisableTitle", "группа деактивировать выключить runtime group disable inactive", OnGroupDisableClick);

@@ -116,6 +116,18 @@ public sealed class CheckpointSaveStore
         return new(_appData,_project,_slot,bytes,save);
     }
 
+    /// <summary>Read the current slot and require exact reviewed bytes, without publishing or claiming cross-process CAS.</summary>
+    public CheckpointSlotReview RequireCurrentReview(CheckpointSlotReview review)
+    {
+        ArgumentNullException.ThrowIfNull(review);
+        if(review.AppData!=_appData||review.Project!=_project||review.Slot!=_slot)
+            throw new ArgumentException("Checkpoint review belongs to another slot.",nameof(review));
+        var current=Review();
+        if(current.Bytes is null?review.Bytes is not null:review.Bytes is null||!current.Bytes.AsSpan().SequenceEqual(review.Bytes))
+            throw new CheckpointSlotChangedException();
+        return current;
+    }
+
     /// <summary>Atomically replaces the explicit slot only after successful validation and durable staging.</summary>
     public void Save(CheckpointSave save)=>SaveCore(save,null);
 

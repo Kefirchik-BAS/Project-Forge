@@ -14,7 +14,7 @@ internal sealed partial class GraphEditorWindow
 
     internal sealed record GraphTab(ForgeSceneManifest Scene, SceneGraphSource? Source,
         SceneGraphDraft? Draft = null, GraphDocument? Baseline = null, Guid? Selected = null,
-        double Zoom = 1, Vector Offset = default, GraphNavigationState? Navigation = null, GraphSidebarState? Sidebar = null);
+        double Zoom = 1, Vector Offset = default, GraphNavigationState? Navigation = null, GraphSidebarState? Sidebar = null, Guid[]? Group = null);
 
     /// <summary>A target is constructed successfully before its predecessor is allowed to close.</summary>
     internal sealed record TabTransition(GraphTab Target, GraphTab Previous, GraphEditorWindow Editor, bool NewTab);
@@ -195,7 +195,8 @@ internal sealed partial class GraphEditorWindow
         Draft = _draft, Baseline = _baseline, Selected = _selected, Zoom = _zoom, Offset = _scroll.Offset,
         Navigation = new(_findText.Text ?? "", _findScope.SelectedIndex,
             (_findResults.SelectedItem as Choice)?.Id, _backNodes.ToArray(), _forwardNodes.ToArray()),
-        Sidebar = CaptureGraphSidebar()
+        Sidebar = CaptureGraphSidebar(),
+        Group = _draft.Document.Nodes.Where(node => _groupNodes.Contains(node.Id)).Select(node => node.Id).ToArray()
     };
 
     /// <summary>Validate the target editor while the previous modal is still visible. A failed target never closes it.</summary>

@@ -27,7 +27,11 @@ public partial class App : Application
         {
             desktop.MainWindow = desktop.Args switch
             {
-                ["--play", var path] => RuntimePreviewWindow.OpenGame(path, allowPackagedCSharp: true),
+                ["--play", var path] => RuntimePreviewWindow.OpenStandaloneLaunch(path, game =>
+                {
+                    desktop.MainWindow = game;
+                    game.Show();
+                },allowPackagedCSharp:true),
                 ["--script-game-worker", var request, var digest] => CSharpBoundGame.OpenWindow(request, digest),
                 _ => new MainWindow()
             };

@@ -59,7 +59,8 @@ internal sealed partial class RuntimePreviewWindow
     }
 
     /// <summary>Load the project before opening a window. Only data loading runs off the UI thread.</summary>
-    internal static RuntimePreviewWindow OpenGame(string path, string? saveRoot = null, bool allowPackagedCSharp = false)
+    internal static RuntimePreviewWindow OpenGame(string path, string? saveRoot = null, bool allowPackagedCSharp = false,
+        CheckpointSave? initialSave=null,Guid? expectedProjectId=null,bool persistPlayerOptions=false)
     {
         var (project, catalog, graphs) = Task.Run(async () =>
         {
@@ -70,23 +71,28 @@ internal sealed partial class RuntimePreviewWindow
             var logic = await ProjectService.LoadSceneGraphsAsync(manifest, levels);
             return (manifest, levels, logic);
         }).GetAwaiter().GetResult();
+        if(expectedProjectId is {} expected&&project.ProjectId!=expected)
+            throw new InvalidDataException(EditorLocalization.Get("GameLaunchProjectChanged"));
         if (allowPackagedCSharp && CSharpExportPackage.IsOwnGameBundle(path) &&
             (SceneCSharpBehaviour.HasBindings(catalog) || Directory.Exists(Path.Combine(Path.GetDirectoryName(path)!, CSharpExportPackage.Folder))))
-            return CSharpExportPackage.Open(path, saveRoot);
+            return CSharpExportPackage.Open(path, saveRoot,initialSave,expectedProjectId,persistPlayerOptions);
         if (SceneCSharpBehaviour.HasBindings(catalog))
         {
             throw new InvalidDataException(EditorLocalization.Get("BoundExportUnsupported"));
         }
-        return OpenPreparedGame(project, catalog, graphs, project.DefaultScene ?? throw new InvalidDataException("Missing startup scene."), saveRoot);
+        return OpenPreparedGame(project, catalog, graphs, project.DefaultScene ?? throw new InvalidDataException("Missing startup scene."), saveRoot,initialSave:initialSave,persistPlayerOptions:persistPlayerOptions);
     }
 
     /// <summary>Construct the same playable runtime for a saved catalog; only the explicitly approved child supplies C# attachments.</summary>
     internal static RuntimePreviewWindow OpenPreparedGame(ForgeProjectManifest project, ForgeSceneManifest[] catalog,
         Dictionary<Guid, SceneGraphAsset> graphs, Guid startScene, string? saveRoot,
-        Action<ForgeSceneManifest, EngineRuntimeService>? attach = null, bool preview = false)
+        Action<ForgeSceneManifest, EngineRuntimeService>? attach = null, bool preview = false,CheckpointSave? initialSave=null,bool persistPlayerOptions=false)
     {
         var directory = Path.GetDirectoryName(project.ProjectFilePath)!;
-        var scene = catalog.Single(level => level.SceneId == startScene);
+        var launchScene = catalog.Single(level => level.SceneId == startScene);
+        var (scene, initialCheckpoint) = initialSave is null
+            ? (launchScene,(PreviewCheckpoint?)null)
+            : GameCheckpointPersistence.Restore(project.ProjectId,catalog,initialSave);
 
         // Create a fresh world for each run. Never write simulation changes back to the project.
         EngineRuntimeService StartWorld(ForgeSceneManifest level, PreviewCheckpoint? checkpoint, GraphSessionState? session,int masterVolume)
@@ -99,7 +105,11 @@ internal sealed partial class RuntimePreviewWindow
             catch { world.Dispose(); throw; }
         }
 
-        var runtime = StartWorld(scene, null, null,100);
+        GamePlayerPreferencesStore? preferencesStore=persistPlayerOptions&&!preview
+            ? new(saveRoot??Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),project.ProjectId):null;
+        bool preferencesUnavailable=false;
+        var preferences=preferencesStore?.Load(out preferencesUnavailable)??new GamePlayerPreferences();
+        var runtime = StartWorld(scene, initialCheckpoint, null,preferences.EffectiveVolume);
         try
         {
             var game = new RuntimePreviewWindow(directory, runtime, SceneCamera.Read(scene),
@@ -107,9 +117,10 @@ internal sealed partial class RuntimePreviewWindow
             {
                 _gameDisplayName = ReadGameDisplayName(project.Name)
             };
+            game.ConfigureGamePlayerPreferences(preferencesStore,preferences,preferencesUnavailable);
             game.RefreshGameDisplayLabels();
             game.ShowPreparedScene3D(scene);
-            game.EnableGameMode(project, scene, catalog, StartWorld, saveRoot);
+            game.EnableGameMode(project, scene, launchScene, catalog, StartWorld, saveRoot);
 #if FORGE_EDITOR_TEST
             game.GameSceneIdForTest=scene.SceneId;
 #endif
@@ -119,10 +130,9 @@ internal sealed partial class RuntimePreviewWindow
     }
 
     /// <summary>Use the shared runtime without editor tools, grid or debug controls.</summary>
-    private void EnableGameMode(ForgeProjectManifest project, ForgeSceneManifest current, ForgeSceneManifest[] catalog,
+    private void EnableGameMode(ForgeProjectManifest project, ForgeSceneManifest current, ForgeSceneManifest launchScene, ForgeSceneManifest[] catalog,
         Func<ForgeSceneManifest, PreviewCheckpoint?, GraphSessionState?,int, EngineRuntimeService> startWorld, string? saveRoot)
     {
-        var launchScene = current;
         // A standalone game uses a fixed local application-data slot, not its exported Data directory.
         var appData = saveRoot ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         _saveStorageAvailable = Path.IsPathFullyQualified(appData);
@@ -259,7 +269,7 @@ internal sealed partial class RuntimePreviewWindow
         };
         PauseRequested += (_, _) =>
         {
-            if (failed || _newSessionConfirming || _overwriteConfirming || _runtimeService.GameEnded) return;
+            if (failed || _gameControlsOpen || _newSessionConfirming || _overwriteConfirming || _runtimeService.GameEnded) return;
             if (!_paused) { _saveStatus.Text = ""; CheckSaveSlot(); }
             _runtimeService.SetPaused(!_paused);
             SetPlaybackState(!_paused);

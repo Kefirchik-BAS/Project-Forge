@@ -257,7 +257,7 @@ internal sealed partial class GraphEditorWindow : Window
         _canvasLayout=new LayoutTransformControl { Child=_canvas,HorizontalAlignment=HorizontalAlignment.Left,VerticalAlignment=VerticalAlignment.Top };
         _scroll = new ScrollViewer
         {
-            Name="GraphCanvasScroll",
+            Name="GraphCanvasScroll", Focusable = true,
             Content = _canvasLayout,
             HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
             VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto
@@ -270,27 +270,12 @@ internal sealed partial class GraphEditorWindow : Window
         var paletteSearch = new TextBox { Name="GraphPaletteSearch", PlaceholderText=T("GraphPaletteSearch"),
             Width=176, MaxLength=100, Margin=new Thickness(0,0,8,3) };
         var choice = new ComboBox { Name="GraphPaletteType", MinWidth=195, MaxWidth=300, Margin=new Thickness(0,0,8,3) };
+        ToolTip.SetTip(paletteSearch, T("GraphQuickAddHelp"));
         var add = MakeButton("GraphAddNode", () =>
         {
-            if (choice.SelectedItem is not PaletteChoice selected) return;
-            TryEdit(() =>
-            {
-                // A function entry cannot be authored alone; the palette opens the same atomic skeleton as New function.
-                if(selected.Type==GraphNodeTypes.FunctionEntry){AddLocalFunction();return;}
-                var x = _scroll.Offset.X / _zoom - _originX + 30;
-                var y = _scroll.Offset.Y / _zoom - _originY + 30;
-                double width=NodeWidth(selected.Type),height=Math.Max(260,NodeHeight(selected.Type));
-                if(selected.Function is { } function)
-                {
-                    var preview=new GraphNode {Id=Guid.Empty,NodeTypeId=GraphNodeTypes.CallFunction,NodeVersion=1,
-                        Position=new GraphPosition {X=0,Y=0},Properties=new(){["function_id"]=System.Text.Json.JsonSerializer.SerializeToElement(function.Id)},
-                        Ports=GraphNodeTypes.Ports(GraphNodeTypes.CallFunction)};
-                    height=MeasureCard(preview,width,height).Height;
-                }
-                var position=FindFreePosition(x,y,width,height);
-                _selected = _draft.AddNode(selected.Type,position.X,position.Y,selected.Function?.Id);
-                _armed = null; Refresh();
-            });
+            if (choice.SelectedItem is PaletteChoice selected)
+                TryEdit(() => AddPaletteChoice(selected, _scroll.Offset.X / _zoom - _originX + 30,
+                    _scroll.Offset.Y / _zoom - _originY + 30));
         });
         add.Name="GraphPaletteAdd";
         var passport = MakeButton("GraphPalettePassport", async () =>
@@ -333,19 +318,7 @@ internal sealed partial class GraphEditorWindow : Window
             var previous=choice.SelectedItem as PaletteChoice;
             var selected=preferred ?? previous?.Type;
             Guid? selectedFunction=preferred is null?previous?.Function?.Id:null;
-            var query=(paletteSearch.Text ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            bool Visible(string type)=>!_workspace.HiddenCategories.Contains(PaletteCategory(type))&&
-                (category.SelectedIndex<=0 || (category.SelectedIndex == PaletteCategories.Length - 1
-                    ? _workspace.Favorites.Contains(type) : PaletteCategory(type)==category.SelectedIndex));
-            var standard=SceneGraphDraft.Types.Where(Visible).Select(type=>new PaletteChoice(type,NodeLabel(type)));
-            // Named local functions are ordinary call nodes with a definitive UUID; no code or linked assets are loaded.
-            var custom=Visible(GraphNodeTypes.CallFunction)?_draft.LocalFunctions().OrderBy(f=>f.Name,StringComparer.OrdinalIgnoreCase)
-                .Select(f=>new PaletteChoice(GraphNodeTypes.CallFunction,EditorLocalization.Format("GraphNamedCall",f.Name),f)):
-                Enumerable.Empty<PaletteChoice>();
-            var results=standard.Concat(custom)
-                .Where(item=>query.All(term=>ContainsPaletteTerm(item.Label,term) || ContainsPaletteTerm(item.Type,term) ||
-                    item.Function is { } function && FunctionMatchesTerm(function,term)))
-                .ToArray();
+            var results = PaletteChoices(category.SelectedIndex, paletteSearch.Text);
             choice.ItemsSource=results;
             var index=Array.FindIndex(results,item=>item.Type==selected&&item.Function?.Id==selectedFunction);
             choice.SelectedIndex=index>=0 ? index : results.Length>0 ? 0 : -1;
@@ -390,7 +363,7 @@ internal sealed partial class GraphEditorWindow : Window
             });
         }));
         AddDialogueTextButton(toolbar);
-        var addFunction=MakeButton("GraphAddFunction",()=>TryEdit(AddLocalFunction));
+        var addFunction=MakeButton("GraphAddFunction",()=>TryEdit(()=>AddLocalFunction()));
         addFunction.Name="GraphAddFunction"; toolbar.Children.Add(addFunction);
         var library=MakeButton("GraphFunctionLibrary",async ()=>await ImportProjectFunctionAsync());
         library.Name="GraphFunctionLibrary";toolbar.Children.Add(library);
@@ -667,6 +640,24 @@ internal sealed partial class GraphEditorWindow : Window
         KeyDown += (_, e) =>
         {
             if (e.Handled) return;
+            // Only the focused graph canvas receives these shortcuts, never search or editable fields.
+            if (!_saving && !_groupDeletePending && !_canvasPointerBusy && _scroll.IsFocused && ReferenceEquals(e.Source, _scroll))
+            {
+                if (e.Key == Key.A && e.KeyModifiers == KeyModifiers.Control)
+                { SelectAllCanvasNodes(); e.Handled = true; return; }
+                if (e.Key == Key.C && e.KeyModifiers == KeyModifiers.Control)
+                { CopyCanvasNodes(); e.Handled = true; return; }
+                if (e.Key == Key.V && e.KeyModifiers == KeyModifiers.Control)
+                { TryEdit(PasteCanvasNodes); e.Handled = true; return; }
+                if (e.Key == Key.Space && e.KeyModifiers == KeyModifiers.Control)
+                {
+                    var x = (_scroll.Offset.X + _scroll.Viewport.Width / 2) / _zoom - _originX;
+                    var y = (_scroll.Offset.Y + _scroll.Viewport.Height / 2) / _zoom - _originY;
+                    e.Handled = true; _ = ShowQuickAddAsync(x, y); return;
+                }
+                if (e.Key == Key.Delete && e.KeyModifiers == KeyModifiers.None)
+                { if (_delete.IsEnabled) DeleteSelectedNodes(); e.Handled = true; return; }
+            }
             if (e.Key == Key.T && e.KeyModifiers == KeyModifiers.Control && e.Source is not TextBox && _selected is Guid traceId)
             { e.Handled = true; _ = ShowNodeTraceAsync(traceId); return; }
             if (e.Key == Key.F && e.KeyModifiers == KeyModifiers.None && _frameSelection?.IsEnabled == true &&
@@ -697,6 +688,10 @@ internal sealed partial class GraphEditorWindow : Window
         if (restored?.Draft is not null)
         {
             _selected = restored.Selected;
+            // Restore the exact previous set, not a silently reduced subset from another graph revision.
+            if (restored.Group is { Length: > 1 } group && _selected is Guid lead &&
+                group.Contains(lead) && group.Distinct().Count() == group.Length && group.All(id => _draft.Find(id) is not null))
+                _groupNodes.UnionWith(group);
             Refresh();
             if (restored.Navigation is { } navigation)
             {
@@ -1042,7 +1037,7 @@ internal sealed partial class GraphEditorWindow : Window
     }
 
     /// <summary>Publish a validated presentation-only selection and its existing group inspector.</summary>
-    private void SelectCardGroup(Guid[] ids, Guid lead)
+    private void SelectCardGroup(Guid[] ids, Guid lead, bool frame = true)
     {
         if (ids.Length < 2 || !ids.Contains(lead) || ids.Any(id => _draft.Find(id) is null || !_cards.ContainsKey(id))) return;
         if (_selected != lead)
@@ -1057,7 +1052,20 @@ internal sealed partial class GraphEditorWindow : Window
         RefreshSelection();
         RefreshInspector();
         ShowGraphSidebar(GraphSidebarSection.Properties);
-        FrameSelectedNodes();
+        if (frame) FrameSelectedNodes();
+        _status.Text = EditorLocalization.Format("GraphGroupSelected", ids.Length);
+    }
+
+    /// <summary>Select all authored cards in the current graph without changing the viewport or graph history.</summary>
+    private void SelectAllCanvasNodes()
+    {
+        Guid[] ids = _draft.Document.Nodes.Where(node => _cards.ContainsKey(node.Id)).Select(node => node.Id).ToArray();
+        if (ids.Length == 0) return;
+        Guid lead = _selected is Guid selected && ids.Contains(selected) ? selected : ids[0];
+        if (ids.Length > 1) { SelectCardGroup(ids, lead, frame: false); return; }
+        _groupNodes.Clear(); _selected = lead; _armed = null;
+        ShowGraphSidebar(GraphSidebarSection.Properties);
+        RefreshSelection(); RefreshInspector();
         _status.Text = EditorLocalization.Format("GraphGroupSelected", ids.Length);
     }
 
@@ -1284,7 +1292,8 @@ internal sealed partial class GraphEditorWindow : Window
         GraphSnapSession? snapSession = null;
         header.PointerPressed += (_, e) =>
         {
-            if (!e.GetCurrentPoint(header).Properties.IsLeftButtonPressed) return;
+            if (_canvasPointerBusy || !e.GetCurrentPoint(header).Properties.IsLeftButtonPressed) return;
+            _scroll.Focus();
             if (e.KeyModifiers.HasFlag(KeyModifiers.Control)) { ToggleGroupNode(node.Id); e.Handled = true; return; }
             ShowGraphSidebar(GraphSidebarSection.Properties);
             _selected = node.Id; RefreshSelection(); RefreshInspector();
@@ -1292,7 +1301,7 @@ internal sealed partial class GraphEditorWindow : Window
             previewMoved = false;
             moving = pressDocument.Nodes.Where(n => n.Id == node.Id || _groupNodes.Contains(n.Id)).ToArray();
             snapSession = _magnetAlignment ? CaptureSnapGeometry(moving) : null;
-            start = e.GetPosition(_canvas); dragging = true; e.Pointer.Capture(header); e.Handled = true;
+            start = e.GetPosition(_canvas); dragging = true; _canvasPointerBusy = true; e.Pointer.Capture(header); e.Handled = true;
         };
         header.PointerMoved += (_, e) =>
         {
@@ -1321,7 +1330,7 @@ internal sealed partial class GraphEditorWindow : Window
         header.PointerReleased += (_, e) =>
         {
             if (!dragging) return;
-            dragging = false; e.Pointer.Capture(null); ClearSnapGuides(); snapSession = null;
+            dragging = false; _canvasPointerBusy = false; e.Pointer.Capture(null); ClearSnapGuides(); snapSession = null;
             var x = Canvas.GetLeft(card) - _originX; var y = Canvas.GetTop(card) - _originY;
             _draft.MoveGroup(moving.Select(n => n.Id).ToHashSet(), x - node.Position.X, y - node.Position.Y);
             // A plain click does not change authoring or geometry. Refresh all selection and
@@ -1333,7 +1342,7 @@ internal sealed partial class GraphEditorWindow : Window
         header.PointerCaptureLost += (_, _) =>
         {
             if (!dragging) return;
-            dragging = false; ClearSnapGuides(); snapSession = null; pressDocument = null;
+            dragging = false; _canvasPointerBusy = false; ClearSnapGuides(); snapSession = null; pressDocument = null;
             foreach (var n in moving)
             {
                 Canvas.SetLeft(_cards[n.Id], n.Position.X + _originX);

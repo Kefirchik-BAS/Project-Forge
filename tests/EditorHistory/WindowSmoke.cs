@@ -10677,6 +10677,254 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>Actual quick palette search, exact local function selection, click placement and a single undo.</summary>
+    private async Task VerifyGraphQuickAddAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Quick add");
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        var draft = SceneGraphDraft.Create(scene.Name, []);
+        draft.AddFunction("Уникальная функция быстрого поиска", 40, 450, 700);
+        Guid functionId = draft.LocalFunctions().Single().Id;
+        var source = await ProjectService.SaveSceneGraphAsync(project, scene, draft.Document, null);
+        var editor = new GraphEditorWindow(project, scene, await ProjectService.ReadSceneGraphSourceAsync(project, scene));
+        var shown = editor.ShowDialog<bool>(this);
+        T Find<T>(Window w,string name) where T:Control => w.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        async Task<Window> Opened()
+        {
+            for(int i=0;i<100;i++)
+            { if(editor.OwnedWindows.FirstOrDefault(w=>w.IsVisible&&w.Name=="GraphQuickAddWindow") is {} w)return w; await Task.Delay(20); }
+            throw new Exception("Quick palette not opened");
+        }
+        try
+        {
+            await Task.Delay(100);
+            var baseline=editor.GraphCloseStateForSmoke().Document;
+            var scroll=Find<ScrollViewer>(editor,"GraphCanvasScroll");
+            if(!scroll.Focus() || !scroll.IsFocused)throw new Exception("Quick add canvas not focused");
+            scroll.RaiseEvent(new KeyEventArgs {RoutedEvent=KeyDownEvent,Key=Key.Space,KeyModifiers=KeyModifiers.Control});
+            var dialog=await Opened();
+            var search=Find<TextBox>(dialog,"GraphQuickAddSearch");
+            var list=Find<ListBox>(dialog,"GraphQuickAddResults");
+            var confirm=Find<Button>(dialog,"GraphQuickAddConfirm");
+            search.Text="unmatched_xyz_123";await Task.Delay(60);
+            if(list.ItemCount!=0||confirm.IsEnabled)throw new Exception("No-result quick palette can insert");
+            search.Text="УНИКАЛЬНАЯ функция";await Task.Delay(70);
+            if(list.ItemCount!=1||!confirm.IsEnabled||Find<TextBlock>(dialog,"GraphQuickAddDetails").Text?.Contains(functionId.ToString("D"))!=true)
+                throw new Exception("Quick palette did not use exact named function identity");
+            CaptureTestWindow(dialog,"graph-quick-add");
+            Click(Find<Button>(dialog,"GraphQuickAddCancel"));await Task.Delay(100);
+            if(!ReferenceEquals(baseline,editor.GraphCloseStateForSmoke().Document)||editor.GraphCloseStateForSmoke().Draft.CanUndo)
+                throw new Exception("Quick palette cancel edited graph");
+            scroll.Focus();scroll.RaiseEvent(new KeyEventArgs {RoutedEvent=KeyDownEvent,Key=Key.Space,KeyModifiers=KeyModifiers.Control});
+            dialog=await Opened();search=Find<TextBox>(dialog,"GraphQuickAddSearch");search.Text="УНИКАЛЬНАЯ функция";
+            await Task.Delay(70);search.Focus();
+            search.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.Enter});
+            await Task.Delay(100);
+            var authored=editor.GraphCloseStateForSmoke();
+            if(dialog.IsVisible || authored.Document.Nodes.Length!=baseline.Nodes.Length+1 || !authored.Draft.CanUndo)
+                throw new Exception("Quick add Enter did not create exactly one node");
+            var node=authored.Document.Nodes.Single(n=>!baseline.Nodes.Any(before=>before.Id==n.Id));
+            if(node.NodeTypeId!=GraphNodeTypes.CallFunction||SceneGraphDraft.ReadId(node,"function_id")!=functionId||
+                !authored.Document.Connections.SequenceEqual(baseline.Connections))
+                throw new Exception("Quick add inserted wrong named function or altered connections");
+            var undo=editor.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==EditorLocalization.Get("GraphUndo"));
+            Click(undo);
+            if(!ReferenceEquals(baseline,editor.GraphCloseStateForSmoke().Document)||editor.GraphCloseStateForSmoke().Draft.CanUndo)
+                throw new Exception("One undo did not restore exact graph");
+            var canvas=(Canvas)((Avalonia.Controls.LayoutTransformControl)scroll.Content!).Child!;
+            // Click a blank area below the authored nodes. Its document position is independent from the viewport zoom.
+            var point=new Point(1200,850);
+            var rootPoint=canvas.TranslatePoint(point,editor)??throw new Exception("Quick add position unavailable");
+            canvas.RaiseEvent(new PointerPressedEventArgs(canvas,new Pointer(98,PointerType.Mouse,true),editor,rootPoint,1,
+                new PointerPointProperties(RawInputModifiers.RightMouseButton,PointerUpdateKind.RightButtonPressed),KeyModifiers.None,1));
+            dialog=await Opened();search=Find<TextBox>(dialog,"GraphQuickAddSearch");
+            search.Text=GraphNodeTypes.Message;await Task.Delay(70);
+            list=Find<ListBox>(dialog,"GraphQuickAddResults");
+            list.SelectedItem=list.Items.Cast<object>().Single(row=>row.ToString()?.EndsWith(" · "+GraphEditorWindow.NodeLabel(GraphNodeTypes.Message),StringComparison.Ordinal)==true);
+            Click(Find<Button>(dialog,"GraphQuickAddConfirm"));await Task.Delay(100);
+            var clicked=editor.GraphCloseStateForSmoke();
+            var added=clicked.Document.Nodes.Single(n=>!baseline.Nodes.Any(before=>before.Id==n.Id));
+            if(added.NodeTypeId!=GraphNodeTypes.Message||added.Position.X<1100||added.Position.Y<700||!clicked.Document.Connections.SequenceEqual(baseline.Connections))
+                throw new Exception("Context quick add ignored exact clicked placement");
+            Click(undo);
+            if(!ReferenceEquals(baseline,editor.GraphCloseStateForSmoke().Document)||
+                !(await ProjectService.ReadSceneGraphSourceAsync(project,scene))!.Bytes.SequenceEqual(source.Bytes))
+                throw new Exception("Quick add wrote source or undo failed");
+        }
+        finally { if(editor.IsVisible)editor.Close(false);await shown; }
+    }
+
+    /// <summary>Real canvas Ctrl+C/V captures ordinary nodes, links and notes without system clipboard or file writes.</summary>
+    private async Task VerifyGraphClipboardAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Graph local clipboard");
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        var draft = SceneGraphDraft.Create(scene.Name, []);
+        Guid first = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Message).Id;
+        Guid second = draft.AddNode(GraphNodeTypes.Message, 680, 360);
+        Guid start = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Start).Id;
+        draft.Connect(first, "out", second);
+        draft.Connect(second, "out", draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.End).Id);
+        draft.SetNodeNote(first, "точная заметка");
+        var source = await ProjectService.SaveSceneGraphAsync(project, scene, draft.Document, null);
+        var editor = new GraphEditorWindow(project, scene, await ProjectService.ReadSceneGraphSourceAsync(project, scene));
+        var shown = editor.ShowDialog<bool>(this);
+        T Find<T>(string name) where T:Control => editor.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        void KeyPress(Control c, Key key) => c.RaiseEvent(new KeyEventArgs { RoutedEvent=KeyDownEvent,
+            Key=key, KeyModifiers=KeyModifiers.Control });
+        try
+        {
+            await Task.Delay(100);
+            var baseline = editor.GraphCloseStateForSmoke();
+            var scroll = Find<ScrollViewer>("GraphCanvasScroll");
+            editor.FocusGraphNodeForSmoke(first);
+            var card = editor.GetVisualDescendants().OfType<Border>().Single(x=>x.Tag is Guid id&&id==second);
+            var header = (Border)((Canvas)card.Child!).Children[0];
+            header.RaiseEvent(new PointerPressedEventArgs(header,new Pointer(101,PointerType.Mouse,true),editor,
+                header.TranslatePoint(new Point(18,18),editor)??throw new Exception("Clipboard card unavailable"),1,
+                new PointerPointProperties(RawInputModifiers.LeftMouseButton,PointerUpdateKind.LeftButtonPressed),KeyModifiers.Control,1));
+            if(!scroll.IsFocused) throw new Exception("Clipboard canvas did not gain focus");
+            KeyPress(scroll, Key.C);
+            if(!ReferenceEquals(baseline.Document,editor.GraphCloseStateForSmoke().Document)||baseline.Draft.CanUndo)
+                throw new Exception("Copy edited the graph");
+            editor.FocusGraphNodeForSmoke(start); scroll.Focus();
+            // Editable text receives its own keyboard input: no graph paste.
+            var search = Find<TextBox>("FindGraphNodeText"); search.Focus(); KeyPress(search,Key.V);
+            if(!ReferenceEquals(baseline.Document,editor.GraphCloseStateForSmoke().Document))
+                throw new Exception("Text paste inserted graph nodes");
+            scroll.Focus(); KeyPress(scroll,Key.V);
+            var pasted = editor.GraphCloseStateForSmoke();
+            var newNodes = pasted.Document.Nodes.Where(n=>!baseline.Document.Nodes.Any(old=>old.Id==n.Id)).ToArray();
+            var newIds = newNodes.Select(n=>n.Id).ToHashSet();
+            var newLinks = pasted.Document.Connections.Where(edge=>!baseline.Document.Connections.Any(old=>old.Id==edge.Id)).ToArray();
+            if(newNodes.Length!=2||newLinks.Length!=1||!newIds.Contains(newLinks[0].FromNodeId)||!newIds.Contains(newLinks[0].ToNodeId)||
+                !baseline.Document.Nodes.All(n=>ReferenceEquals(n,pasted.Document.Nodes.Single(copy=>copy.Id==n.Id)))||
+                !baseline.Document.Connections.All(e=>pasted.Document.Connections.Contains(e))||
+                pasted.Draft.NodeNote(newLinks[0].FromNodeId)!="точная заметка"||
+                newNodes[1].Position.X-newNodes[0].Position.X!=baseline.Document.Nodes.Single(n=>n.Id==second).Position.X-
+                    baseline.Document.Nodes.Single(n=>n.Id==first).Position.X)
+                throw new Exception("Clipboard did not preserve the exact induced graph, notes and positions");
+            var undo = editor.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==EditorLocalization.Get("GraphUndo"));
+            undo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(!ReferenceEquals(baseline.Document,editor.GraphCloseStateForSmoke().Document)||baseline.Draft.CanUndo)
+                throw new Exception("Clipboard paste was not one undo");
+            // Captured values survive selection changes, and declarations invalidate a stale snapshot.
+            baseline.Draft.AddVariable("ClipboardRevision",1);
+            var changed=baseline.Draft.Document;
+            scroll.Focus(); KeyPress(scroll,Key.V);
+            if(!ReferenceEquals(changed,baseline.Draft.Document))
+                throw new Exception("Stale clipboard accepted changed declarations");
+            baseline.Draft.Undo(false);
+            if(!ReferenceEquals(baseline.Document,baseline.Draft.Document))throw new Exception("Clipboard revision undo failed");
+            editor.FocusGraphNodeForSmoke(start);scroll.Focus();KeyPress(scroll,Key.C);KeyPress(scroll,Key.V);
+            if(!ReferenceEquals(baseline.Document,baseline.Draft.Document)||baseline.Draft.CanUndo)
+                throw new Exception("Clipboard copied event registration or retained stale selection");
+            if(!(await ProjectService.ReadSceneGraphSourceAsync(project,scene))!.Bytes.SequenceEqual(source.Bytes))
+                throw new Exception("Clipboard wrote graph source before save");
+        }
+        finally { if(editor.IsVisible)editor.Close(false);await shown; }
+    }
+
+    /// <summary>Canvas hotkeys use the exact focus/selection, and independent tab switches preserve the entire group.</summary>
+    private async Task VerifyGraphCanvasSelectionAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Graph canvas selection");
+        var first = await _projectService.LoadMainSceneAsync(project);
+        var second = await _projectService.CreateSceneAsync(project, "Other graph");
+        var draft = SceneGraphDraft.Create(first.Name, []);
+        Guid firstMessage = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Message).Id;
+        Guid secondMessage = draft.AddNode(GraphNodeTypes.Message, 450, 350);
+        Guid start = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Start).Id;
+        draft.Connect(start, "out", secondMessage); draft.Connect(secondMessage, "out", firstMessage);
+        var assetA = await ProjectService.SaveSceneGraphAsync(project, first, draft.Document, null);
+        var assetB = await ProjectService.SaveSceneGraphAsync(project, second, SceneGraphDraft.Create(second.Name, []).Document, null);
+        var source = await ProjectService.ReadSceneGraphSourceAsync(project, first);
+        var task = GraphEditorWindow.RunSessionAsync(this, project, first, source, [first, second], firstMessage);
+        async Task<GraphEditorWindow> Current(Guid id)
+        {
+            for (int i=0;i<200;i++)
+            {
+                if (OwnedWindows.OfType<GraphEditorWindow>().FirstOrDefault(w => w.IsVisible &&
+                    w.GraphCloseStateForSmoke().Scene == id) is {} current) return current;
+                await Task.Delay(20);
+            }
+            throw new Exception("Graph selection tab unavailable");
+        }
+        T Find<T>(Window w,string name) where T:Control => w.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        HashSet<Guid> Selection(GraphEditorWindow w) => w.GetVisualDescendants().OfType<Border>()
+            .Where(x=>x.Tag is Guid && x.BorderBrush is Avalonia.Media.ISolidColorBrush brush && brush.Color==Avalonia.Media.Colors.Gold)
+            .Select(x=>(Guid)x.Tag!).ToHashSet();
+        void KeyPress(Control c, Key key, KeyModifiers modifiers = KeyModifiers.None) =>
+            c.RaiseEvent(new KeyEventArgs { RoutedEvent=KeyDownEvent, Key=key, KeyModifiers=modifiers });
+        GraphEditorWindow? editor = null;
+        try
+        {
+            editor=await Current(first.SceneId); await Task.Delay(100);
+            var baseline=editor.GraphCloseStateForSmoke().Document;
+            var scroll=Find<ScrollViewer>(editor,"GraphCanvasScroll");
+            var before=scroll.Offset;
+            var search=Find<TextBox>(editor,"FindGraphNodeText");
+            search.Text="something";
+            editor.RaiseEvent(new KeyEventArgs { RoutedEvent=KeyDownEvent,Key=Key.F,KeyModifiers=KeyModifiers.Control });
+            await Task.Delay(70);
+            KeyPress(search,Key.A,KeyModifiers.Control);
+            KeyPress(search,Key.Delete);
+            if(!Selection(editor).SetEquals([firstMessage])||!ReferenceEquals(baseline,editor.GraphCloseStateForSmoke().Document))
+                throw new Exception("Text controls changed graph selection/source");
+            if(!scroll.Focus() || !scroll.IsFocused) throw new Exception("Graph canvas did not accept keyboard focus");
+            KeyPress(scroll,Key.A,KeyModifiers.Control);
+            if(!Selection(editor).SetEquals(baseline.Nodes.Select(n=>n.Id)) || editor.GraphCloseStateForSmoke().Draft.CanUndo ||
+                (scroll.Offset-before).Length>1 || Find<Button>(editor,"GraphGroupDeleteInspectorButton").IsEnabled)
+                throw new Exception("Select all missed nodes, changed history/viewport, or allowed event removal");
+            KeyPress(scroll,Key.Delete);
+            if(!ReferenceEquals(baseline,editor.GraphCloseStateForSmoke().Document)) throw new Exception("Protected event removed");
+            editor.FocusGraphNodeForSmoke(firstMessage);
+            var card=editor.GetVisualDescendants().OfType<Border>().Single(x=>x.Tag is Guid id&&id==secondMessage);
+            var header=(Border)((Canvas)card.Child!).Children[0];
+            header.RaiseEvent(new PointerPressedEventArgs(header,new Pointer(97,PointerType.Mouse,true),editor,
+                header.TranslatePoint(new Point(18,18),editor)??throw new Exception("Header unavailable"),1,
+                new PointerPointProperties(RawInputModifiers.LeftMouseButton,PointerUpdateKind.LeftButtonPressed),KeyModifiers.Control,1));
+            if(!Selection(editor).SetEquals([firstMessage,secondMessage])||!scroll.IsFocused)
+                throw new Exception("Group selection/focus missing");
+            var script=Find<Button>(editor,"GraphScriptsButton").ContextMenu!;
+            script.Items.OfType<MenuItem>().Single(m=>m.Header is TextBlock label &&
+                label.Text==second.Name+" · "+Path.GetFileName(second.SceneFilePath)).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            editor=await Current(second.SceneId); await Task.Delay(80);
+            if(Selection(editor).Any(id=>id==firstMessage||id==secondMessage)) throw new Exception("Other tab inherited selection");
+            editor.GetLogicalDescendants().OfType<Button>().Single(b=>b.Name=="GraphSceneTab"&&b.Tag is Guid id&&id==first.SceneId)
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            editor=await Current(first.SceneId); await Task.Delay(100);
+            if(!Selection(editor).SetEquals([firstMessage,secondMessage]) || editor.GraphCloseStateForSmoke().Selected!=secondMessage ||
+                !ReferenceEquals(baseline,editor.GraphCloseStateForSmoke().Document) || editor.GraphCloseStateForSmoke().Draft.CanUndo)
+                throw new Exception("Restored tab lost selection, lead, document or history");
+            scroll=Find<ScrollViewer>(editor,"GraphCanvasScroll"); scroll.Focus();
+            KeyPress(scroll,Key.Delete);
+            Window? review=null;
+            for(int i=0;i<100 && review is null;i++)
+            { review=editor.OwnedWindows.FirstOrDefault(w=>w.IsVisible&&w.Name=="GraphGroupDeleteWindow");if(review is null)await Task.Delay(20); }
+            if(review is null || Find<ListBox>(review,"GraphGroupDeleteReview").ItemCount<2)throw new Exception("Delete key skipped exact review");
+            Find<Button>(review,"GraphGroupDeleteCancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+            if(!Selection(editor).SetEquals([firstMessage,secondMessage])||!ReferenceEquals(baseline,editor.GraphCloseStateForSmoke().Document))
+                throw new Exception("Cancel changed selection/document");
+            if(!(await ProjectService.ReadSceneGraphSourceAsync(project,first))!.Bytes.SequenceEqual(assetA.Bytes) ||
+                !(await ProjectService.ReadSceneGraphSourceAsync(project,second))!.Bytes.SequenceEqual(assetB.Bytes))
+                throw new Exception("Canvas navigation modified authored source");
+            CaptureTestWindow(editor,"graph-canvas-selection");
+        }
+        finally
+        {
+            for(int i=0;i<100&&!task.IsCompleted;i++)
+            {
+                foreach(var window in OwnedWindows.OfType<GraphEditorWindow>().Where(w=>w.IsVisible).ToArray())
+                    window.Close(false);
+                await Task.Delay(20);
+            }
+        }
+        await task;
+    }
+
     /// <summary>Actual native graph close, confirmation, fail-safe scene tab switching and exact source revisions.</summary>
     private async Task VerifyGraphCloseGuardAsync(DirectoryInfo root)
     {
@@ -16052,6 +16300,9 @@ public partial class MainWindow
         await TraceSmokeStageAsync(nameof(VerifyRuntimePoseDragAsync), () => VerifyRuntimePoseDragAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyGraphAuthoringRevisionAsync), () => VerifyGraphAuthoringRevisionAsync(root));
         await TraceAuthoringSmokeStageAsync(nameof(VerifyGraphCloseGuardAsync), () => VerifyGraphCloseGuardAsync(root));
+        await TraceAuthoringSmokeStageAsync(nameof(VerifyGraphCanvasSelectionAsync), () => VerifyGraphCanvasSelectionAsync(root));
+        await TraceAuthoringSmokeStageAsync(nameof(VerifyGraphQuickAddAsync), () => VerifyGraphQuickAddAsync(root));
+        await TraceAuthoringSmokeStageAsync(nameof(VerifyGraphClipboardAsync), () => VerifyGraphClipboardAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyGraphEditorAsync), () => VerifyGraphEditorAsync(root));
         await TraceAuthoringSmokeStageAsync(nameof(VerifyGraphConnectionAuditAsync), () => VerifyGraphConnectionAuditAsync(root));
         await TraceAuthoringSmokeStageAsync(nameof(VerifyGraphGroupDeleteAsync), () => VerifyGraphGroupDeleteAsync(root));
@@ -16138,6 +16389,7 @@ public partial class MainWindow
         await TraceSmokeStageAsync(nameof(VerifyStagedConversationRecipeAsync), () => VerifyStagedConversationRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyExistingStagedConversationTextAsync), () => VerifyExistingStagedConversationTextAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyGameMasterVolumeAsync), () => VerifyGameMasterVolumeAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyGameLaunchContinueAsync), () => VerifyGameLaunchContinueAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyGameSaveSlotReviewAsync), () => VerifyGameSaveSlotReviewAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyGameNewSessionAsync), () => VerifyGameNewSessionAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyProjectSharedKeyPickerAsync), () => VerifyProjectSharedKeyPickerAsync(root));
@@ -20031,6 +20283,119 @@ public partial class MainWindow
         if (!ReferenceEquals(scene, _currentScene)) throw new Exception("Dirty rename/copy lost scene history");
     }
 
+    /// <summary>Exercise the real resource refresh with dense scene metadata, exact labels and unchanged first-match rules.</summary>
+    private async Task VerifyResourceSceneProjectionAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Resource scene projection");
+        await ShowProjectAsync(project);
+        project = _currentProject!;
+        var scene = _currentScene!;
+        string directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+        var previousRows = _sceneRows;
+        var measure = Environment.GetEnvironmentVariable("FORGE_MEASURE_RESOURCE_SCENE_LABELS") == "1";
+
+        // Exact previous production projection, including the first matching damaged/duplicate row.
+        static ProjectResourceSnapshot Previous(ProjectResourceSnapshot scan, SceneCatalogRow[] rows, ProjectResourceEntry[] materials)
+        {
+            var files = scan.Entries.Select(e =>
+            {
+                if (e.Kind == ProjectResourceKind.Scene &&
+                    rows.FirstOrDefault(row => "Scenes/" + row.File == e.RelativePath) is { } scene)
+                    return e with { Name = scene.Name ?? e.Name, Identity = scene.Id };
+                if (e.Kind == ProjectResourceKind.Graph &&
+                    rows.FirstOrDefault(row => row.Id == e.Identity) is { Name: { Length: > 0 } name })
+                    return e with { Name = name };
+                return e;
+            });
+            return new ProjectResourceSnapshot(files.Concat(materials).OrderBy(e => e.Kind)
+                .ThenBy(e => e.Name, StringComparer.OrdinalIgnoreCase).ThenBy(e => e.RelativePath, StringComparer.Ordinal)
+                .ToArray(), scan.Incomplete);
+        }
+
+        string graphFolder = Path.Combine(directory, "Scripts", "Logic");
+        Directory.CreateDirectory(graphFolder);
+        var created = new List<string>();
+        var metadata = new List<SceneCatalogRow>();
+        var activeFile = Path.GetFileName(scene.SceneFilePath);
+        var materialEntries = project.Materials.Select(m => new ProjectResourceEntry(ProjectResourceKind.Material, m.Name,
+            ProjectResourceCatalog.MaterialKey(m.Id), Identity: m.Id)).ToArray();
+        void FileEntry(string folder, string file)
+        {
+            string path = Path.Combine(directory, folder, file);
+            using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                stream.WriteByte(1); // The catalog reads metadata only; do not pretend these are loaded scene documents.
+            created.Add(path);
+        }
+        try
+        {
+            // The first active row must be replaced with current dirty metadata; duplicate UUID keeps its first row.
+            metadata.Add(new(activeFile, scene.SceneId, "old active label"));
+            _currentScene = scene with { Name = "Несохранённая сцена" };
+            for (int i = 1; i < 256; i++)
+            {
+                string file = $"catalog-{i:D4}.forgeScene";
+                Guid id = Guid.NewGuid();
+                string? name = i == 1 ? null : i == 2 ? "" : $"Scene {i:D4}";
+                FileEntry("Scenes", file);
+                FileEntry("Scripts/Logic", id.ToString("N") + ".forgeGraph");
+                metadata.Add(new(file, i == 3 ? metadata[1].Id : id, name));
+            }
+            // Unindexed scene and graph entries remain visible by filename.
+            FileEntry("Scenes", "catalog-unindexed.forgeScene");
+            FileEntry("Scripts/Logic", Guid.NewGuid().ToString("N") + ".forgeGraph");
+            var scan = ProjectResourceCatalog.Scan(directory);
+            foreach (int count in new[] { 64, 256 })
+            {
+                _sceneRows = metadata.Take(count).ToArray();
+                var rows = _sceneRows.Select(row => row.File == activeFile
+                    ? row with { Name = _currentScene.Name, Id = _currentScene.SceneId } : row).ToArray();
+                var expected = Previous(scan, rows, materialEntries);
+                var actual = WithSceneMetadata(scan, rows, materialEntries);
+                if (actual.Incomplete != expected.Incomplete || !actual.Entries.SequenceEqual(expected.Entries))
+                    throw new Exception("Resource metadata indexed projection changed exact rows/order");
+                var view = BuildResourceView(project, () => ReferenceEquals(project, _currentProject) ? project : null,
+                    false, false, null);
+                try
+                {
+                    await view.RefreshAsync();
+                    var list = view.GetLogicalDescendants().OfType<ListBox>().Single(c => c.Name == "ResourceResults");
+                    if (!list.Items.OfType<ProjectResourceEntry>().SequenceEqual(expected.Entries) ||
+                        !list.Items.OfType<ProjectResourceEntry>().Any(e => e.Kind == ProjectResourceKind.Scene &&
+                            e.Identity == scene.SceneId && e.Name == "Несохранённая сцена"))
+                        throw new Exception("Actual resource refresh changed rows/order or dirty scene label");
+                }
+                finally { view.Release(); }
+
+                // Optional, bounded exact same-snapshot allocation/time diagnostics; never CI timing thresholds.
+                if (measure)
+                {
+                    ProjectResourceSnapshot Run(bool old) => old
+                        ? Previous(scan, rows, materialEntries)
+                        : WithSceneMetadata(scan, rows, materialEntries);
+                    _ = Run(true); _ = Run(false);
+                    foreach (bool old in new[] { true, false, false, true })
+                    {
+                        long before = GC.GetAllocatedBytesForCurrentThread();
+                        var timer = System.Diagnostics.Stopwatch.StartNew();
+                        ProjectResourceSnapshot measured = null!;
+                        for (int i = 0; i < 16; i++) measured = Run(old);
+                        timer.Stop();
+                        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+                        if (!measured.Entries.SequenceEqual(expected.Entries))
+                            throw new Exception("Measured resource metadata changed rows");
+                        Console.WriteLine($"RESOURCE_SCENE_LABELS {count} {(old ? "A" : "B")} bytes={bytes / 16} ms={timer.Elapsed.TotalMilliseconds / 16:F3} entries={measured.Entries.Length}");
+                    }
+                }
+            }
+        }
+        finally
+        {
+            _currentScene = scene;
+            _sceneRows = previousRows;
+            foreach (var file in created) File.Delete(file);
+        }
+    }
+
     /// <summary>Exercise the real unified catalog, search, preview and navigation without authoring edits.</summary>
     private async Task VerifyResourceBrowserAsync(ForgeProjectManifest previouslyLoaded, string asset)
     {
@@ -20520,12 +20885,91 @@ public partial class MainWindow
         await VerifySpriteLibraryImportAsync(asset, target);
     }
 
+    /// <summary>Exercise the actual editor asset loader and runtime cache before full image allocation.</summary>
+    private async Task VerifySpriteDecodePreflightAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Bounded sprite decoding");
+        await ShowProjectAsync(project);
+        VerifySpriteDecodePreflight(Path.GetDirectoryName(project.ProjectFilePath)!);
+    }
+
+    /// <summary>Check moderate real over-limit PNGs, retained exact output, and existing capacity policy.</summary>
+    private void VerifySpriteDecodePreflight(string directory)
+    {
+        string suffix = Guid.NewGuid().ToString("N");
+        string png = $"Assets/Sprites/decode-{suffix}.png", jpeg = $"Assets/Sprites/decode-{suffix}.jpg";
+        string oversized = $"Assets/Sprites/decode-large-{suffix}.png", sheet = $"Assets/Sprites/decode-sheet-{suffix}.png";
+        string Full(string path) => Path.Combine(directory, path);
+        void Write(string path, int width, int height, SkiaSharp.SKEncodedImageFormat format)
+        {
+            using var pixels = new SkiaSharp.SKBitmap(width, height);
+            pixels.Erase(SkiaSharp.SKColors.Red);
+            pixels.SetPixel(width - 1, height - 1, new SkiaSharp.SKColor(30, 180, 95, 220));
+            using var encoded = pixels.Encode(format, 90);
+            File.WriteAllBytes(Full(path), encoded.ToArray());
+        }
+        string[] paths = [png, jpeg, oversized, sheet];
+        byte[] Raster(Avalonia.Media.Imaging.Bitmap bitmap)
+        {
+            using var output = new MemoryStream();
+            bitmap.Save(output, new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+            return output.ToArray();
+        }
+        void Reject(Action action)
+        {
+            try { action(); }
+            catch (InvalidDataException) { return; }
+            throw new Exception("Oversized sprite accepted.");
+        }
+        try
+        {
+            Write(png, 16, 16, SkiaSharp.SKEncodedImageFormat.Png);
+            Write(jpeg, 16, 16, SkiaSharp.SKEncodedImageFormat.Jpeg);
+            Write(oversized, 8200, 1, SkiaSharp.SKEncodedImageFormat.Png);
+            Write(sheet, 4098, 2, SkiaSharp.SKEncodedImageFormat.Png);
+            var originalBytes = paths.ToDictionary(path => path, path => File.ReadAllBytes(Full(path)));
+            // The old call really decodes this valid, moderate PNG before its width
+            // guard. No enormous adversarial image is allocated in the test.
+            using (var old = new Avalonia.Media.Imaging.Bitmap(Full(oversized)))
+                if (old.PixelSize.Width != 8200) throw new Exception("Large image fixture did not decode.");
+            int before = SpriteImageValidation.BitmapDecodeAttemptsForTests;
+            Reject(() => { using var image = LoadSpriteBitmap(oversized); });
+            using (var cache = new ProjectBitmapCache(directory, 8192))
+                if (cache.Get(oversized) is not null) throw new Exception("Runtime oversized sprite accepted.");
+            Reject(() => SpriteSheetImporter.Extract(directory, sheet, 2, 1, 2));
+            using (var smallCache = new ProjectBitmapCache(directory, 1023))
+                if (smallCache.Get(png) is not null) throw new Exception("Decoded capacity was ignored.");
+            if (SpriteImageValidation.BitmapDecodeAttemptsForTests != before ||
+                Directory.EnumerateDirectories(Path.Combine(directory, "Assets/Sprites"), ".forge-grid-*").Any())
+                throw new Exception("Dimension or budget refusal happened after full decoding/staging.");
+            using var validCache = new ProjectBitmapCache(directory, 2048);
+            foreach (string path in new[] { png, jpeg })
+            {
+                using var original = new Avalonia.Media.Imaging.Bitmap(Full(path));
+                using var editor = LoadSpriteBitmap(path) ?? throw new Exception("Valid editor bitmap was rejected.");
+                var runtime = validCache.Get(path) ?? throw new Exception("Valid runtime bitmap was rejected.");
+                foreach (var actual in new[] { editor, runtime })
+                    if (actual.PixelSize != original.PixelSize || actual.Dpi != original.Dpi ||
+                        actual.Format != original.Format || actual.AlphaFormat != original.AlphaFormat ||
+                        !Raster(actual).SequenceEqual(Raster(original)))
+                        throw new Exception("Preflight changed decoded PNG/JPEG output.");
+            }
+            if (SpriteImageValidation.BitmapDecodeAttemptsForTests != before + 4)
+                throw new Exception("Expected two valid editor and two valid runtime decoder calls.");
+            if (paths.Any(path => !File.ReadAllBytes(Full(path)).SequenceEqual(originalBytes[path])))
+                throw new Exception("Preview decoding modified source images.");
+            Console.WriteLine("Sprite decode preflight: exact PNG/JPEG, editor/runtime/sheet dimensions and remaining capacity PASS");
+        }
+        finally { foreach (string path in paths) File.Delete(Full(path)); }
+    }
+
     /// <summary>Verifies selected library imports do not edit the scene, overwrite files, or accept invalid images.</summary>
     private async Task VerifySpriteLibraryImportAsync(string asset, string target)
     {
         if (!ImportLibraryButton.IsEnabled) throw new Exception("Library import unavailable");
         var root = Directory.CreateTempSubdirectory("ForgeLibrarySmoke");
         var directory = Path.GetDirectoryName(_currentProject!.ProjectFilePath)!;
+        VerifySpriteDecodePreflight(directory);
         var spriteDirectory = Path.GetDirectoryName(target)!;
         var baseline = _currentScene!;
         var selection = _selectedEntityId;
@@ -21653,6 +22097,7 @@ public partial class MainWindow
             await TraceSmokeStageAsync(nameof(VerifyCSharpParametersAsync), () => VerifyCSharpParametersAsync(root));
             await TraceSmokeStageAsync(nameof(VerifyUserCSharpBridgeAuthoringAsync), () => VerifyUserCSharpBridgeAuthoringAsync(root));
             await TraceSmokeStageAsync(nameof(VerifyExportReadinessAsync), () => VerifyExportReadinessAsync(root));
+            await TraceSmokeStageAsync(nameof(VerifyGameExportCompletionAsync), () => VerifyGameExportCompletionAsync(root));
             await TraceAuthoringSmokeStageAsync(nameof(VerifySaveRevisionsAsync), () => VerifySaveRevisionsAsync(root));
             await TraceAuthoringSmokeStageAsync(nameof(VerifySceneBackgroundCopyAsync), () => VerifySceneBackgroundCopyAsync(root));
             await TraceAuthoringSmokeStageAsync(nameof(VerifyInspectorTransformToolsAsync), () => VerifyInspectorTransformToolsAsync(root));

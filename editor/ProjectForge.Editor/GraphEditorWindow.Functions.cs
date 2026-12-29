@@ -7,11 +7,11 @@ namespace ProjectForge.Editor;
 internal sealed partial class GraphEditorWindow
 {
     /// <summary>Allocate space for a complete function skeleton and select its entry for naming.</summary>
-    private void AddLocalFunction()
+    private void AddLocalFunction(double? preferredX = null, double? preferredY = null)
     {
         string name=NextFunctionName();
         double width=NodeWidth(GraphNodeTypes.FunctionEntry)+60;
-        var position=FindFreePosition(_scroll.Offset.X/_zoom-_originX+30,_scroll.Offset.Y/_zoom-_originY+30,
+        var position=FindFreePosition(preferredX ?? (_scroll.Offset.X/_zoom-_originX+30), preferredY ?? (_scroll.Offset.Y/_zoom-_originY+30),
             width+NodeWidth(GraphNodeTypes.ReturnFunction),Math.Max(260,Math.Max(NodeHeight(GraphNodeTypes.FunctionEntry),NodeHeight(GraphNodeTypes.ReturnFunction))));
         _selected=_draft.AddFunction(name,position.X,position.Y,position.X+width);
         _armed=null; Refresh(); FocusNode(_selected.Value);

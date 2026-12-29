@@ -147,6 +147,12 @@ public sealed partial class ProjectService
             {
                 var spritePaths = GameSpritePaths(catalog);
                 sprites = spritePaths.Length;
+                foreach (var (first, other) in GameSpriteCaseCollisions(spritePaths))
+                {
+                    cancellation.ThrowIfCancellationRequested();
+                    Issue("EXPORT_SPRITE_AMBIGUOUS", first + " · " + other,
+                        "ExportReadinessSpriteAmbiguous", true, inspectable: false);
+                }
                 foreach (var asset in spritePaths)
                 {
                     cancellation.ThrowIfCancellationRequested();
@@ -262,7 +268,7 @@ public sealed partial class ProjectService
     /// <summary>All copied sprite sources, including animation, disabled entities, HUD and TileMap.</summary>
     private static string[] GameSpritePaths(ForgeSceneManifest[] catalog)
     {
-        var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var paths = new HashSet<string>(StringComparer.Ordinal);
         foreach (var entity in catalog.SelectMany(level => level.Entities))
         {
             if (ForgeSceneSprite2D.ReadAssetPath(entity) is { } sprite) paths.Add(sprite.Replace('\\', '/'));
@@ -274,6 +280,16 @@ public sealed partial class ProjectService
             paths.UnionWith(SceneTileMap.Read(level).Assets);
         }
         return paths.Order(StringComparer.Ordinal).ToArray();
+    }
+
+    /// <summary>Report distinct exact spellings that would address the same Windows output file.
+    /// Input is the sorted, ordinal-deduplicated sprite closure.</summary>
+    private static IEnumerable<(string First, string Other)> GameSpriteCaseCollisions(IEnumerable<string> paths)
+    {
+        var seen = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var path in paths)
+            if (!seen.TryAdd(path, path))
+                yield return (seen[path], path);
     }
 
     /// <summary>Exact referenced OBJ paths; case-ambiguous output names are never copied together.</summary>

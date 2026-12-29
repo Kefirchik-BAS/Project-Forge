@@ -48,7 +48,9 @@
     <Compile Include="../../tests/EditorHistory/SceneBackgroundCopySmoke.cs" Link="SceneBackgroundCopySmoke.cs" />
     <Compile Include="../../tests/EditorHistory/SpriteSwapSmoke.cs" Link="SpriteSwapSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/GroupColliderSmoke.cs" Link="GroupColliderSmoke.cs" />
+    <Compile Include="../../tests/EditorHistory/GroupColliderCopySmoke.cs" Link="GroupColliderCopySmoke.cs" />
     <Compile Include="../../tests/EditorHistory/GroupAnimationCopySmoke.cs" Link="GroupAnimationCopySmoke.cs" />
+    <Compile Include="../../tests/EditorHistory/GroupAnimationSetCopySmoke.cs" Link="GroupAnimationSetCopySmoke.cs" />
     <Compile Include="../../tests/EditorHistory/NewAnimationClipSmoke.cs" Link="NewAnimationClipSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/AnimationReuseSmoke.cs" Link="AnimationReuseSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/HudGroupLayoutSmoke.cs" Link="HudGroupLayoutSmoke.cs" />
@@ -57,6 +59,8 @@
     <Compile Include="../../tests/EditorHistory/ViewportBookmarksSmoke.cs" Link="ViewportBookmarksSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/SceneSelectionSetsSmoke.cs" Link="SceneSelectionSetsSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/SceneLevelMapSmoke.cs" Link="SceneLevelMapSmoke.cs" />
+    <Compile Include="../../tests/EditorHistory/SceneHistoryReviewSmoke.cs" Link="SceneHistoryReviewSmoke.cs" />
+    <Compile Include="../../tests/EditorHistory/SceneControlMapSmoke.cs" Link="SceneControlMapSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/SceneObjectFinderSmoke.cs" Link="SceneObjectFinderSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/HierarchyGroupingSmoke.cs" Link="HierarchyGroupingSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/PrefabCatalogSmoke.cs" Link="PrefabCatalogSmoke.cs" />

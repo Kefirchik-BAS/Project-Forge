@@ -110,19 +110,7 @@ public partial class MainWindow
             return Task.Run(() =>
             {
                 var scan = ProjectResourceCatalog.Scan(root);
-                var files = scan.Entries.Select(e =>
-                {
-                    if (e.Kind == ProjectResourceKind.Scene &&
-                        sceneRows.FirstOrDefault(row => "Scenes/" + row.File == e.RelativePath) is { } scene)
-                        return e with { Name = scene.Name ?? e.Name, Identity = scene.Id };
-                    if (e.Kind == ProjectResourceKind.Graph &&
-                        sceneRows.FirstOrDefault(row => row.Id == e.Identity) is { Name: { Length: > 0 } name })
-                        return e with { Name = name };
-                    return e;
-                });
-                return new ProjectResourceSnapshot(files.Concat(materials).OrderBy(e => e.Kind)
-                    .ThenBy(e => e.Name, StringComparer.OrdinalIgnoreCase).ThenBy(e => e.RelativePath, StringComparer.Ordinal)
-                    .ToArray(), scan.Incomplete);
+                return WithSceneMetadata(scan, sceneRows, materials);
             });
         }
         var favorites = _resourceFavorites ??= ResourceFavorites.ForProject(project.ProjectId);
@@ -136,6 +124,35 @@ public partial class MainWindow
         view.HasObjectSelection = () => resolve() is not null && (_selectedEntityId.HasValue || _groupSelection.Length > 1);
         view.UpdateScene(_currentScene);
         return view;
+    }
+
+    /// <summary>Index the frozen scene labels once per catalog load, keeping the first matching row even if damaged.</summary>
+    private static ProjectResourceSnapshot WithSceneMetadata(ProjectResourceSnapshot scan,
+        SceneCatalogRow[] rows, ProjectResourceEntry[] materials)
+    {
+        var byPath = new Dictionary<string, SceneCatalogRow>(rows.Length, StringComparer.Ordinal);
+        var byId = new Dictionary<Guid, SceneCatalogRow>(rows.Length);
+        SceneCatalogRow? withoutId = null;
+        foreach (var row in rows)
+        {
+            byPath.TryAdd("Scenes/" + row.File, row);
+            if (row.Id is Guid id) byId.TryAdd(id, row);
+            else withoutId ??= row;
+        }
+        var files = scan.Entries.Select(e =>
+        {
+            if (e.Kind == ProjectResourceKind.Scene && byPath.TryGetValue(e.RelativePath, out var scene))
+                return e with { Name = scene.Name ?? e.Name, Identity = scene.Id };
+            if (e.Kind == ProjectResourceKind.Graph)
+            {
+                var graph = e.Identity is Guid id ? byId.GetValueOrDefault(id) : withoutId;
+                if (graph?.Name is { Length: > 0 } name) return e with { Name = name };
+            }
+            return e;
+        });
+        return new ProjectResourceSnapshot(files.Concat(materials).OrderBy(e => e.Kind)
+            .ThenBy(e => e.Name, StringComparer.OrdinalIgnoreCase).ThenBy(e => e.RelativePath, StringComparer.Ordinal)
+            .ToArray(), scan.Incomplete);
     }
 
     /// <summary>The same explicit rename dialog works in the dock, modal catalog and floating catalog.

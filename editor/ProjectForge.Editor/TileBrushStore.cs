@@ -69,7 +69,8 @@ internal static class TileBrushStore
             {stream.Write(bytes);stream.Flush(true);}
             if(Read(directory).Digest!=expected.Digest) throw Changed();
             _=SafePath(directory,false);
-            File.Move(temporary,path,expected.Digest is not null);
+            if(expected.Digest is null) ProjectForge.Gameplay.AtomicFilePublication.MoveNoReplace(temporary,path);
+            else File.Move(temporary,path,overwrite:true);
             return new(Array.AsReadOnly(copy),Digest(bytes));
         }
         finally {if(File.Exists(temporary)) File.Delete(temporary);}

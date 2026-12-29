@@ -42,23 +42,8 @@ internal sealed class ProjectBitmapCache : IDisposable
                 return null;
             }
 
-            var info = new FileInfo(fullPath);
-            if (info.Length <= 0 || info.Length > 64L * 1024 * 1024)
-            {
-                _invalidAssets.Add(assetPath);
-                return null;
-            }
-
-            using var stream = File.OpenRead(fullPath);
-            var bitmap = new Bitmap(stream);
-            if (bitmap.PixelSize.Width <= 0 || bitmap.PixelSize.Height <= 0 ||
-                bitmap.PixelSize.Width > 8192 || bitmap.PixelSize.Height > 8192 ||
-                (long)bitmap.PixelSize.Width * bitmap.PixelSize.Height > 64_000_000)
-            {
-                bitmap.Dispose();
-                _invalidAssets.Add(assetPath);
-                return null;
-            }
+            var bitmap = SpriteImageValidation.LoadBoundedBitmap(fullPath,
+                SpriteImageValidation.MaxRuntimeFileBytes, maxDecodedBytes: _budget - _decodedBitmapBytes);
 
             var decodedBytes = (long)bitmap.PixelSize.Width * bitmap.PixelSize.Height * 4;
             if (_decodedBitmapBytes + decodedBytes > _budget)
