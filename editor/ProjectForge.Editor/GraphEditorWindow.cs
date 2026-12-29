@@ -816,7 +816,7 @@ internal sealed partial class GraphEditorWindow : Window
         return button;
     }
 
-    private sealed record PaletteChoice(string Type,string Label,GraphFunction? Function=null) { public override string ToString()=>Label; }
+    private sealed record PaletteChoice(string Type,string Label,GraphFunction? Function=null,GraphFunctionPackage? Ready=null) { public override string ToString()=>Label; }
     private static readonly string[] PaletteCategories=["GraphPaletteAll","GraphPaletteEvents","GraphPaletteLogic","GraphPalettePhysics",
         "GraphPaletteObjects","GraphPaletteGame","GraphPaletteCamera","GraphPaletteUi","GraphPaletteAudio","GraphFavorites"];
 

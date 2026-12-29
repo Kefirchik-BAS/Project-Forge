@@ -1,0 +1,63 @@
+using System.Text.Json;
+using ProjectForge.VisualLogic;
+
+namespace ProjectForge.Editor;
+
+/// <summary>Bindings reviewed against the original portable function's parameter identities.</summary>
+internal sealed record ReadyFunctionBindings(IReadOnlyDictionary<Guid,JsonElement> Inputs,
+    IReadOnlyDictionary<Guid,Guid> Outputs,IReadOnlyDictionary<Guid,string> NewOutputs);
+
+internal sealed partial class SceneGraphDraft
+{
+    /// <summary>Check exact route and construction budgets before showing a ready function as insertable.</summary>
+    internal bool CanInsertReadyFunction(GraphFunctionPackage package, Guid source, string port)
+    {
+        bool linked=Document.Connections.Any(e=>e.FromNodeId==source&&e.FromPortId==port);
+        return Document.Functions.Length+package.Functions.Length<=GraphFunction.MaxFunctions&&
+            Document.Nodes.Length+package.Nodes.Length+1<=GraphCompiler.MaxNodes&&
+            Document.Connections.Length+package.Connections.Length+1<=GraphCompiler.MaxNodes*2&&
+            (linked?CanInsertOnConnection(source,port,GraphNodeTypes.CallFunction):CanAppendOnOutput(source,port,GraphNodeTypes.CallFunction));
+    }
+
+    /// <summary>Import an independent portable function, wire the call and configure parameters/results as one edit.
+    /// All changes stay in an isolated candidate until valid; undo restores the exact original graph.</summary>
+    internal Guid InsertReadyFunction(GraphFunctionPackage package,Guid source,string port,GraphPosition bodyPosition,
+        GraphPosition callPosition,ReadyFunctionBindings bindings)
+    {
+        if(!CanInsertReadyFunction(package,source,port))
+            throw new InvalidOperationException(EditorLocalization.Get("GraphQuickConnectStale"));
+        var root=package.Root;
+        if(bindings.Inputs.Keys.Any(id=>!root.Inputs.Any(p=>p.Id==id))||
+            bindings.Outputs.Keys.Concat(bindings.NewOutputs.Keys).Any(id=>!root.Outputs.Any(p=>p.Id==id))||
+            bindings.Outputs.Keys.Intersect(bindings.NewOutputs.Keys).Any())
+            throw new InvalidOperationException(EditorLocalization.Get("GraphFunctionBindingInvalid"));
+        var linked=Document.Connections.Any(e=>e.FromNodeId==source&&e.FromPortId==port);
+        bool validSource=true;
+        try{Compile();}catch(GraphDiagnosticException){validSource=false;}
+        var next=CreateIsolatedDraft();
+        Guid entry=next.ImportFunctionPackage(package,bodyPosition.X,bodyPosition.Y);
+        var function=next.LocalFunctions().Single(f=>f.EntryNodeId==entry);
+        Guid call=linked?next.InsertOnConnection(source,port,GraphNodeTypes.CallFunction,callPosition.X,callPosition.Y,function.Id):
+            next.AppendOnOutput(source,port,GraphNodeTypes.CallFunction,callPosition.X,callPosition.Y,function.Id);
+        var inputs=new Dictionary<Guid,JsonElement>();var outputs=new Dictionary<Guid,Guid>();
+        // Import remaps UUIDs, not the declared parameter order. Verify both interfaces before translating bindings.
+        if(root.Inputs.Length!=function.Inputs.Length||root.Outputs.Length!=function.Outputs.Length||
+            !root.Inputs.Select(p=>(p.Name,p.DefaultValue)).SequenceEqual(function.Inputs.Select(p=>(p.Name,p.DefaultValue)))||
+            !root.Outputs.Select(p=>(p.Name,p.DefaultValue)).SequenceEqual(function.Outputs.Select(p=>(p.Name,p.DefaultValue))))
+            throw new InvalidOperationException(EditorLocalization.Get("GraphFunctionBindingInvalid"));
+        for(int i=0;i<root.Inputs.Length;i++)
+            if(bindings.Inputs.TryGetValue(root.Inputs[i].Id,out var value))inputs.Add(function.Inputs[i].Id,value);
+        for(int i=0;i<root.Outputs.Length;i++)
+        {
+            var parameter=root.Outputs[i];
+            if(bindings.Outputs.TryGetValue(parameter.Id,out var output))outputs.Add(function.Outputs[i].Id,output);
+            else if(bindings.NewOutputs.TryGetValue(parameter.Id,out var name))
+                outputs.Add(function.Outputs[i].Id,next.AddVariable(name,parameter.DefaultValue));
+        }
+        next.SetFunctionCall(call,function.Id,inputs,outputs);
+        // A valid linked graph must remain valid. A free output or unrelated unfinished draft may require further authoring.
+        if(validSource&&linked)CompileDocument(next.Document);
+        Change(next.Document);
+        return call;
+    }
+}
