@@ -64,6 +64,10 @@ internal sealed partial class GraphEditorWindow
                 info.Text=EditorLocalization.Format("GraphFunctionLibraryInfo",selected.Functions.Length,selected.Nodes.Length,
                     selected.Root.Inputs.Length,selected.Root.Outputs.Length);
                 if(!string.IsNullOrWhiteSpace(selected.Root.Description))info.Text+="\n"+selected.Root.Description;
+                string Parameters(GraphFunctionParameter[] parameters)=>parameters.Length==0?"—":
+                    string.Join(", ",parameters.Select(p=>p.Name+" = "+p.DefaultValue.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+                info.Text+="\n"+T("GraphFunctionLibraryInputs")+": "+Parameters(selected.Root.Inputs)+
+                    "\n"+T("GraphFunctionLibraryResults")+": "+Parameters(selected.Root.Outputs);
                 import.IsEnabled=true;test.IsEnabled=true;saveFile.IsEnabled=!loading&&dialog.StorageProvider.CanSave;
                 importCall.IsEnabled=_draft.Document.Functions.Length+selected.Functions.Length<=GraphFunction.MaxFunctions&&
                     _draft.Document.Nodes.Length+selected.Nodes.Length+1<=GraphCompiler.MaxNodes&&
@@ -98,6 +102,16 @@ internal sealed partial class GraphEditorWindow
         {
             snapshot=null;fileRoot=null;fileStatus.Text="";selected=null;functions.ItemsSource=Array.Empty<Choice>();import.IsEnabled=false;importCall.IsEnabled=false;test.IsEnabled=false;saveFile.IsEnabled=false;
             info.Text="";load.IsEnabled=!loading;
+            // In-memory sources need no separate loading step. Saved scenes still require explicit reading.
+            if(!loading&&sourcePicker.SelectedItem is Choice choice)
+            {
+                try
+                {
+                    if(choice.Id==Guid.Empty)Show(GraphFunctionRecipeCatalog.Create());
+                    else if(choice.Id==_scene.SceneId)Show(_draft.Document);
+                }
+                catch(Exception error){info.Text=error.Message;}
+            }
         };
         load.Click+=async(_,_)=>
         {
