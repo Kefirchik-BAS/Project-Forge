@@ -142,7 +142,7 @@ internal sealed partial class SceneGraphDraft
         return(next,ids[evt.EntryNodeId]);
     }
 
-    internal sealed record BranchEdit(Guid Entry, Guid Owner, Guid Node, string Type, string Field,
+    internal sealed record BranchEdit(Guid SourceEntry, Guid Entry, Guid Owner, Guid Node, string Type, string Field,
         JsonElement Before, JsonElement After);
     internal sealed record BranchReview(GraphDocument Source, Guid Entry, List<BranchEdit> Edits);
 
@@ -160,7 +160,11 @@ internal sealed partial class SceneGraphDraft
         // A node fed by another event must never be edited through this operation.
         HashSet<Guid>? ClosedBranch(Guid start)
         {
-            var ids = GraphObjectScriptPackageFile.Reachable(Document,start);
+            var ids = new HashSet<Guid>();
+            var queue = new Queue<Guid>();
+            queue.Enqueue(start);
+            while (queue.TryDequeue(out var id))
+                if (ids.Add(id)) foreach (var edge in outgoing[id]) queue.Enqueue(edge.ToNodeId);
             if (ids.Any(id => !nodes.ContainsKey(id) || id != start && starts.Contains(id) ||
                 incoming[id].Any(edge => !ids.Contains(edge.FromNodeId)))) return null;
             return ids;
@@ -212,7 +216,7 @@ internal sealed partial class SceneGraphDraft
                         if (field is "key" or "function_id" or "inputs" or "outputs" || old.GetRawText() == value.GetRawText()) continue;
                         if (field is not ("value" or "text" or "visible" or "percent" or "rgb" or "x_percent" or "y_percent"
                             or "x_tenths" or "y_tenths" or "degrees" or "x" or "y")) return false;
-                        changes.Add(new(other.EntryNodeId,owners[0],b.Id,b.NodeTypeId,field,old,value));
+                        changes.Add(new(entry,other.EntryNodeId,owners[0],b.Id,b.NodeTypeId,field,old,value));
                     }
                     var outputs = outgoing[b.Id].ToArray();
                     if (outputs.Length != outgoing[a.Id].Count()) return false;
@@ -231,10 +235,20 @@ internal sealed partial class SceneGraphDraft
         return result;
     }
 
+    /// <summary>Combine only reviewed changes from one revision. One target field has exactly one source.</summary>
+    internal void ApplyObjectBatch(IReadOnlyCollection<BranchReview> reviews, IReadOnlyCollection<BranchEdit> selected)
+    {
+        if (reviews.Count == 0 || reviews.Any(r => !ReferenceEquals(r.Source,Document)))
+            throw GraphObjectScriptPackageFile.Invalid();
+        var combined = new BranchReview(Document, reviews.First().Entry, reviews.SelectMany(r => r.Edits).ToList());
+        ApplyBranchReview(combined,selected);
+    }
+
     /// <summary>Reject stale previews and compile the entire proposed change before committing one undo step.</summary>
     internal void ApplyBranchReview(BranchReview review, IReadOnlyCollection<BranchEdit> selected)
     {
         if (!ReferenceEquals(review.Source,Document) || selected.Count == 0 ||
+            selected.GroupBy(e => (e.Node,e.Field)).Any(g => g.Count() > 1) ||
             selected.Except(review.Edits).Any()) throw GraphObjectScriptPackageFile.Invalid();
         var byNode = selected.ToLookup(e => e.Node);
         var next = Document with { Nodes = Document.Nodes.Select(n =>

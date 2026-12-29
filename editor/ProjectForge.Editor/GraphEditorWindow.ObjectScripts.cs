@@ -351,72 +351,126 @@ internal sealed partial class GraphEditorWindow
     /// <summary>Present explicit opt-in edits grouped by target event. No file or scene changes on cancel.</summary>
     private async Task<bool> ReviewObjectChangesAsync(Window owner, Guid entry, Guid sourceId)
     {
-        var review = _draft.CompareObjectBranches(entry,sourceId);
+        var source = _draft.Document;
         var dialog = ObjectScriptReviewWindow("ObjectScriptCompareReview", T("ObjSync"), out var body, out var actions);
-        dialog.Width = 650;
+        dialog.Width = 680;
         var entities = _scene.Entities.ToDictionary(e => e.Id);
-        body.Children.Add(Label(T("ObjSyncSource") + " · " + entities[sourceId].Name + " · " +
-            (_draft.NodeNote(entry) ?? entry.ToString("N")[..8]),true));
-        body.Children.Add(Label(T(review.Edits.Count == 0 ? "ObjSyncEmpty" : "ObjSyncHint")));
-        var flags = new Dictionary<CheckBox,SceneGraphDraft.BranchEdit>();
+        var nodes = source.Nodes.ToDictionary(n => n.Id);
+        // Trace upstream once to list events affecting this object, independent of display names.
+        var parents = source.Connections.ToLookup(e => e.ToNodeId, e => e.FromNodeId);
+        var pending = new Queue<Guid>(source.Nodes.Where(n => SceneGraphDraft.ReadId(n,"entity_id") == sourceId).Select(n => n.Id));
+        var related = new HashSet<Guid> { };
+        while (pending.TryDequeue(out var current))
+            if (related.Add(current)) foreach (var parent in parents[current]) pending.Enqueue(parent);
+        related.Add(entry);
+        string Caption(Guid id)
+        {
+            var n = nodes[id];
+            return NodeLabel(n.NodeTypeId) + " " + SceneGraphDraft.ReadValue(n,"key") + " · " +
+                GraphNodeNotes.Preview(_draft.NodeNote(id) ?? "", 48) + " [" + id.ToString("N")[..8] + "]";
+        }
+        var entries = source.Events.Where(e => related.Contains(e.EntryNodeId) && nodes.ContainsKey(e.EntryNodeId) &&
+            GraphObjectScriptPackageFile.EventType(e.EventTypeId)).Select(e => e.EntryNodeId).ToArray();
+        if (!entries.Contains(entry)) return false;
+        body.Children.Add(Label(T("ObjSyncSource") + " · " + entities[sourceId].Name + " [" + sourceId.ToString("N")[..8] + "]",true));
+        var picker = new ComboBox { Name="ObjectSyncEvent", ItemsSource=entries.Select(Caption).ToArray(),
+            SelectedIndex=Array.IndexOf(entries,entry), HorizontalAlignment=HorizontalAlignment.Stretch };
+        var search = new TextBox { Name="ObjectSyncSearch", PlaceholderText=T("ObjSyncSearch"), MaxLength=100 };
+        var summary = new CheckBox { Content=T("ObjSyncSummary"), Name="ObjectSyncSummary" };
+        var count = Label("");
         var status = Label("");
+        var list = new StackPanel { Spacing = 6 };
+        body.Children.Add(picker);
+        body.Children.Add(search);
+        body.Children.Add(summary);
+        body.Children.Add(count);
+        body.Children.Add(Label(T("ObjSyncHint")));
+        body.Children.Add(status);
+        body.Children.Add(list);
+        var reviews = new Dictionary<Guid,SceneGraphDraft.BranchReview>();
+        var chosen = new HashSet<SceneGraphDraft.BranchEdit>();
         var apply = MakeButton("ObjSyncApply", () =>
         {
             try
             {
-                var selected = flags.Where(p => p.Key.IsChecked == true).Select(p => p.Value).ToArray();
-                _draft.ApplyBranchReview(review,selected);
+                _draft.ApplyObjectBatch(reviews.Values,chosen);
                 dialog.Close(true);
             }
             catch(GraphDiagnosticException error) { status.Text = DiagnosticText(error); }
             catch(Exception error) { status.Text = error.Message; }
         });
-        apply.IsEnabled = false;
-        void Count()
+        var clear = MakeButton("ObjSyncClear", () => { chosen.Clear(); RenderRows(); });
+        actions.Children.Add(clear);
+        actions.Children.Add(apply);
+        actions.Children.Add(MakeButton("Cancel",()=>dialog.Close(false)));
+
+        // Keep counts across event switches and filters, including currently hidden edits.
+        void UpdateCount()
         {
-            int count = flags.Keys.Count(c => c.IsChecked == true);
-            apply.IsEnabled = count > 0;
-            apply.Content = T("ObjSyncApply") + " (" + count + ")";
+            bool conflict = chosen.GroupBy(e => (e.Node,e.Field)).Any(g => g.Count() > 1);
+            apply.IsEnabled = chosen.Count > 0 && !conflict;
+            clear.IsEnabled = chosen.Count > 0;
+            apply.Content = T("ObjSyncApply") + " (" + chosen.Count + ")";
+            count.Text = EditorLocalization.Format("ObjSyncCount",chosen.Select(e=>e.Owner).Distinct().Count(),
+                chosen.Select(e=>e.SourceEntry).Distinct().Count(), chosen.Count);
+            status.Text = conflict ? T("ObjSyncConflict") : "";
         }
-        // Display actual colours and complete string values rather than JSON escape sequences.
         string Display(string field, System.Text.Json.JsonElement value) =>
             field == "rgb" && value.TryGetInt32(out int rgb) ? $"#{rgb:X6}" :
             field == "visible" ? T(value.GetBoolean() ? "ObjShow" : "ObjHide") : value.ToString();
-        foreach (var group in review.Edits.GroupBy(e => e.Entry))
+
+        // Lazy comparison limits the work to events actually visited by the developer.
+        void RenderRows()
         {
-            var entity = entities[group.First().Owner];
-            var node = _draft.Find(group.Key)!;
-            var caption = entity.Name + " [" + entity.Id.ToString("N")[..8] + "] · " +
-                NodeLabel(node.NodeTypeId) + " " + SceneGraphDraft.ReadValue(node,"key") + " · " +
-                (_draft.NodeNote(node.Id) ?? node.Id.ToString("N")[..8]);
-            body.Children.Add(Label(caption,true));
-            var checks = new List<CheckBox>();
-            var toggle = MakeButton("ObjSyncToggle", () =>
+            list.Children.Clear();
+            if (picker.SelectedIndex < 0 || !ReferenceEquals(_draft.Document,source)) { apply.IsEnabled=false; return; }
+            var key = entries[picker.SelectedIndex];
+            bool all = summary.IsChecked == true;
+            picker.IsEnabled = search.IsEnabled = !all;
+            if (!reviews.ContainsKey(key)) reviews[key] = _draft.CompareObjectBranches(key,sourceId);
+            var query = (search.Text ?? "").Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries);
+            IEnumerable<SceneGraphDraft.BranchEdit> edits = all ? chosen.ToArray() : reviews[key].Edits;
+            var conflicts = chosen.GroupBy(e => (e.Node,e.Field)).Where(g => g.Count()>1).Select(g=>g.Key).ToHashSet();
+            foreach (var group in edits.GroupBy(e => (e.Owner,e.SourceEntry,e.Entry)).OrderBy(g=>entities[g.Key.Owner].Name))
             {
-                bool on = checks.Any(box => box.IsChecked != true);
-                foreach (var box in checks) box.IsChecked = on;
-            });
-            body.Children.Add(toggle);
-            foreach (var edit in group)
-            {
-                var field = edit.Field switch
+                var entity = entities[group.Key.Owner];
+                var caption = entity.Name + " [" + entity.Id.ToString("N")[..8] + "] · " + Caption(group.Key.Entry);
+                var rows = new StackPanel { Spacing = 3 };
+                var matches = new List<SceneGraphDraft.BranchEdit>();
+                foreach (var edit in group)
                 {
-                    "x" or "x_percent" or "x_tenths" => " X",
-                    "y" or "y_percent" or "y_tenths" => " Y",
-                    _ => ""
-                };
-                var row = new CheckBox { Content = Label(NodeLabel(edit.Type) + field + " [" +
-                    edit.Node.ToString("N")[..8] + "]  " + Display(edit.Field,edit.Before) + " → " +
-                    Display(edit.Field,edit.After)) };
-                checks.Add(row);
-                flags.Add(row,edit);
-                row.IsCheckedChanged += (_,_) => Count();
-                body.Children.Add(row);
+                    var axis = edit.Field switch { "x" or "x_percent" or "x_tenths" => " X",
+                        "y" or "y_percent" or "y_tenths" => " Y", _ => "" };
+                    var text = NodeLabel(edit.Type) + axis + " [" + edit.Node.ToString("N")[..8] + "]  " +
+                        Display(edit.Field,edit.Before) + " → " + Display(edit.Field,edit.After);
+                    if (!all && !query.All(word => (caption+" "+text+" "+entity.Id).Contains(word,StringComparison.OrdinalIgnoreCase))) continue;
+                    matches.Add(edit);
+                    var box = new CheckBox { Content=Label((conflicts.Contains((edit.Node,edit.Field)) ? "⚠ " : "") + text),
+                        IsChecked=chosen.Contains(edit) };
+                    box.IsCheckedChanged += (_,_) =>
+                    {
+                        if (box.IsChecked == true) chosen.Add(edit); else chosen.Remove(edit);
+                        if (all) RenderRows(); else UpdateCount();
+                    };
+                    rows.Children.Add(box);
+                }
+                if (matches.Count == 0) continue;
+                list.Children.Add(Label(caption,true));
+                if (all) list.Children.Add(Label(T("ObjSyncSource")+" · "+Caption(group.Key.SourceEntry)));
+                list.Children.Add(MakeButton("ObjSyncToggleVisible", () =>
+                {
+                    if (matches.All(chosen.Contains)) chosen.ExceptWith(matches); else chosen.UnionWith(matches);
+                    RenderRows();
+                }));
+                list.Children.Add(rows);
             }
+            if (list.Children.Count == 0) list.Children.Add(Label(T(all ? "ObjSyncNone" : "ObjSyncEmpty")));
+            UpdateCount();
         }
-        body.Children.Add(status);
-        actions.Children.Add(apply);
-        actions.Children.Add(MakeButton("Cancel",()=>dialog.Close(false)));
+        picker.SelectionChanged += (_,_) => RenderRows();
+        search.TextChanged += (_,_) => RenderRows();
+        summary.IsCheckedChanged += (_,_) => RenderRows();
+        RenderRows();
         return await dialog.ShowDialog<bool>(owner);
     }
 }

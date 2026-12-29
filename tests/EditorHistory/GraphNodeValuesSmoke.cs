@@ -453,5 +453,29 @@ public partial class MainWindow
         catch (System.IO.InvalidDataException) { }
         graph.Undo(false);
         if (!ReferenceEquals(before,graph.Document)) throw new Exception("Update was not a single undo.");
+
+        // One review may span both press and release events, even with separate local variables.
+        var release = graph.CreateObjectBranch(a,"Up",GraphNodeTypes.KeyUp,"A",GraphNodeTypes.SetVisible,
+            0,true,null,"",0,null);
+        graph.CreateObjectBranch(b,"Up B",GraphNodeTypes.KeyUp,"B",GraphNodeTypes.SetVisible,0,false,null,"",0,null);
+        var alternate = Add(a,"D",8);
+        var snapshot = graph.Document;
+        var down = graph.CompareObjectBranches(entry,a);
+        var up = graph.CompareObjectBranches(release,a);
+        var competing = graph.CompareObjectBranches(alternate,a);
+        var duplicate = down.Edits.First(e=>e.Field=="value");
+        try
+        {
+            graph.ApplyObjectBatch([down,competing],[duplicate,competing.Edits.Single(e=>e.Node==duplicate.Node && e.Field==duplicate.Field)]);
+            throw new Exception("Conflicting edits accepted.");
+        }
+        catch (System.IO.InvalidDataException) { }
+        if (!ReferenceEquals(snapshot,graph.Document) || up.Edits.Count!=1) throw new Exception("Unexpected conflict side effect.");
+        graph.ApplyObjectBatch([down,up],down.Edits.Concat(up.Edits).ToArray());
+        graph.Compile();
+        if (graph.CompareObjectBranches(entry,a).Edits.Count!=0 || graph.CompareObjectBranches(release,a).Edits.Count!=0)
+            throw new Exception("Incomplete event batch.");
+        graph.Undo(false);
+        if (!ReferenceEquals(snapshot,graph.Document)) throw new Exception("Multiple events required multiple undo steps.");
     }
 }
