@@ -617,8 +617,9 @@ public partial class MainWindow
             await Task.Delay(80); CaptureTestWindow(relay.Guide, "first-project-relay-guide-en");
 
             var empty = await Open("TemplateEmptyOption", "Empty", () => _projectService.CreateAsync(root.FullName, "Empty"));
+            var emptyEdit = Description(empty.Guide, "GettingStartedEdit");
             if (_firstProjectScope?.TargetId is not null || Find<Border>(empty.Guide, "EditorHelpContext").IsVisible ||
-                !Description(empty.Guide, "GettingStartedEdit").Contains("no ready gameplay") ||
+                !emptyEdit.Contains("square, circle or diamond") || !emptyEdit.Contains("Add gameplay separately.") ||
                 !Description(empty.Guide, "GettingStartedPlay").Contains("no complete game"))
                 throw new Exception("Empty route suggested a fabricated exercise or complete game.");
             // Reopening an identical known project is not creation and must not guess a new route.

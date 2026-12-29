@@ -37,6 +37,27 @@ internal sealed partial class SceneGraphDraft
         return _functionScopes.GetValueOrDefault(nodeId);
     }
 
+    /// <summary>Return the entire explicit flow of one function only when all reachable live cards have that exact owner.
+    /// A shared or missing destination refuses the whole selection instead of silently choosing a partial body.</summary>
+    internal Guid[] SelectableFunctionBody(Guid functionId)
+    {
+        var function = LocalFunctions().FirstOrDefault(candidate => candidate.Id == functionId);
+        if (function is null || FunctionScope(function.EntryNodeId)?.Id != functionId) return [];
+        var nodes = Document.Nodes.Select(node => node.Id).ToHashSet();
+        var outbound = Document.Connections.ToLookup(edge => edge.FromNodeId, edge => edge.ToNodeId);
+        HashSet<Guid> members = [];
+        Queue<Guid> pending = new();
+        pending.Enqueue(function.EntryNodeId);
+        while (pending.TryDequeue(out Guid id))
+        {
+            if (!members.Add(id)) continue;
+            if (!nodes.Contains(id) || FunctionScope(id)?.Id != functionId) return [];
+            foreach (Guid next in outbound[id]) pending.Enqueue(next);
+        }
+        // Preserve the graph's authored card order. Calls are cards, not an instruction to traverse another body.
+        return Document.Nodes.Where(node => members.Contains(node.Id)).Select(node => node.Id).ToArray();
+    }
+
     /// <summary>Expose only global declarations and the selected node's private function parameters.</summary>
     internal GraphVariable[] VariablesForNode(Guid id)
     {

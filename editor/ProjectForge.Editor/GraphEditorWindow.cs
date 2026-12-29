@@ -1464,6 +1464,54 @@ internal sealed partial class GraphEditorWindow : Window
         return null;
     }
 
+    private enum HudLabelKind { Text, Button, Any }
+    private sealed record HudLabelProjection(System.Text.Json.JsonElement Revision,
+        Dictionary<Guid, string> Texts, Dictionary<Guid, string> Buttons, Dictionary<Guid, string> All);
+    private HudLabelProjection? _hudLabelProjection;
+#if FORGE_EDITOR_TEST
+    private bool _previousHudLabelProjection;
+#endif
+
+    /// <summary>Resolve only immutable authored HUD captions; never share mutable HUD records with editing or runtime.</summary>
+    private string? HudSummaryLabel(GraphNode node, string key, HudLabelKind kind)
+    {
+#if FORGE_EDITOR_TEST
+        if (_previousHudLabelProjection)
+        {
+            IEnumerable<HudText> previous = kind switch
+            {
+                HudLabelKind.Button => SceneHud.Read(_scene).Buttons,
+                HudLabelKind.Text => SceneHud.Read(_scene).Texts,
+                _ => SceneHud.Elements(_scene)
+            };
+            return previous.FirstOrDefault(item => item.Id == SceneGraphDraft.ReadId(node, key))?.Text;
+        }
+#endif
+        if (!SceneHud.TryGetLabelRevision(_scene, out var revision))
+        {
+            _hudLabelProjection = null;
+            // Keep the authoritative reader's missing/invalid distinction and strict diagnostic.
+            _ = SceneHud.Read(_scene);
+            return null;
+        }
+        if (_hudLabelProjection is not { } projection || !projection.Revision.Equals(revision))
+        {
+            _hudLabelProjection = null;
+            var hud = SceneHud.Read(_scene);
+            projection = new(revision, hud.Texts.ToDictionary(t => t.Id, t => t.Text),
+                hud.Buttons.ToDictionary(t => t.Id, t => t.Text),
+                hud.Texts.Concat(hud.Images).Concat(hud.Meters).Concat(hud.Buttons).ToDictionary(t => t.Id, t => t.Text));
+            _hudLabelProjection = projection;
+        }
+        if (SceneGraphDraft.ReadId(node, key) is not Guid id) return null;
+        return (kind switch
+        {
+            HudLabelKind.Button => projection.Buttons,
+            HudLabelKind.Text => projection.Texts,
+            _ => projection.All
+        }).GetValueOrDefault(id);
+    }
+
     private string Summary(GraphNode node)
     {
         if(node.NodeTypeId==GraphNodeTypes.FunctionEntry) return _draft.LocalFunctions().FirstOrDefault(f=>f.EntryNodeId==node.Id)?.Name??T("GraphMissing");
@@ -1583,22 +1631,20 @@ internal sealed partial class GraphEditorWindow : Window
                 + " ↔ " + (SummaryEntity(node, "other_entity_id")?.Name ?? T("GraphMissing"));
         if (SceneGraphDraft.IsTrigger(node.NodeTypeId) || node.NodeTypeId == GraphNodeTypes.FollowCamera)
             return SummaryEntity(node, "entity_id")?.Name ?? T("GraphMissing");
-        if (node.NodeTypeId == GraphNodeTypes.UiClick) return SceneHud.Read(_scene).Buttons.FirstOrDefault(b => b.Id == SceneGraphDraft.ReadId(node, "button_id"))?.Text ?? T("GraphMissing");
+        if (node.NodeTypeId == GraphNodeTypes.UiClick) return HudSummaryLabel(node, "button_id", HudLabelKind.Button) ?? T("GraphMissing");
         if (SceneGraphDraft.IsKeyEvent(node.NodeTypeId)) return KeyLabel(SceneGraphDraft.ReadValue(node, "key"));
         if (node.NodeTypeId == GraphNodeTypes.SetHudButtonEnabled)
-            return (SceneHud.Read(_scene).Buttons.FirstOrDefault(b => b.Id == SceneGraphDraft.ReadId(node, "button_id"))?.Text ?? T("GraphMissing"))
+            return (HudSummaryLabel(node, "button_id", HudLabelKind.Button) ?? T("GraphMissing"))
                 + " · " + T(node.Properties.TryGetValue("enabled", out var enabledFlag) && enabledFlag.ValueKind == System.Text.Json.JsonValueKind.True
                     ? "GraphHudButtonEnabled" : "GraphHudButtonDisabled");
         if (node.NodeTypeId is GraphNodeTypes.SetHudText or GraphNodeTypes.SetHudButtonText)
         {
             bool button = node.NodeTypeId == GraphNodeTypes.SetHudButtonText;
-            var hud = SceneHud.Read(_scene);
-            IEnumerable<HudText> targets = button ? hud.Buttons : hud.Texts;
-            return (targets.FirstOrDefault(item => item.Id == SceneGraphDraft.ReadId(node, button ? "button_id" : "element_id"))?.Text ?? T("GraphMissing"))
+            return (HudSummaryLabel(node, button ? "button_id" : "element_id", button ? HudLabelKind.Button : HudLabelKind.Text) ?? T("GraphMissing"))
                 + " · " + SceneGraphDraft.ReadValue(node, "text");
         }
         if (node.NodeTypeId == GraphNodeTypes.SetHudVisible)
-            return (SceneHud.Elements(_scene).FirstOrDefault(item => item.Id == SceneGraphDraft.ReadId(node, "element_id"))?.Text ?? T("GraphMissing"))
+            return (HudSummaryLabel(node, "element_id", HudLabelKind.Any) ?? T("GraphMissing"))
                 + " · " + T(node.Properties.TryGetValue("visible", out var hudFlag) && hudFlag.ValueKind == System.Text.Json.JsonValueKind.True
                     ? "GraphVisible" : "GraphInvisible");
         if (node.NodeTypeId is GraphNodeTypes.SelectAnimation or GraphNodeTypes.AnimationCompleted or GraphNodeTypes.BranchAnimationClip)
@@ -1804,13 +1850,18 @@ internal sealed partial class GraphEditorWindow : Window
             _inspector.Children.Add(Label(T("GraphSelectHelp"))); return;
         }
         _inspector.Children.Add(Label(NodeLabel(node.NodeTypeId), true));
-        if(_draft.FunctionScope(id) is { } owner&&owner.EntryNodeId!=id)
+        var owner = _draft.FunctionScope(id);
+        if(owner is not null && owner.EntryNodeId!=id)
         {
             var scope=Label(EditorLocalization.Format("GraphFunctionOwner",owner.Name));scope.Name="GraphFunctionOwner";
             _inspector.Children.Add(scope);
             var go=MakeButton("GraphFunctionGoOwner",()=>FocusNode(owner.EntryNodeId));go.Name="GraphFunctionGoOwner";
             _inspector.Children.Add(go);
         }
+        // An ambiguous function entry still gets a disabled action explaining why no partial body is selected.
+        var declared = owner ?? (node.NodeTypeId == GraphNodeTypes.FunctionEntry
+            ? _draft.LocalFunctions().FirstOrDefault(function => function.EntryNodeId == id) : null);
+        if (declared is not null) BuildFunctionBodyAction(node, declared, target: false);
         BuildConnectedNodeNavigation(node);
         BuildNodeNoteEditor(node);
         BuildExtractFunctionTools(node);

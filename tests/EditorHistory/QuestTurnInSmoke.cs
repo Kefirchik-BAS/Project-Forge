@@ -1485,6 +1485,8 @@ public partial class MainWindow
             Show();await Until(()=>Displays(initial)&&Displays(countCaption+"0"),"Delivery wizard standalone initial missing");
             Move(PhysicalKey.D,true);await Until(()=>auto.Exists()&&auto.Load().ZoneId==partial.Id&&auto.Load().Session.Any(v=>v.Key==key&&v.Value==1),"Delivery wizard partial save missing");Move(PhysicalKey.D,false);
         }finally{game.Close();}
+        string AutoFile(string rootPath)=>Path.Combine(rootPath,"ProjectForge","Saves",exported.ProjectId.ToString("N"),"checkpoint-auto.json");
+        string autoFile=AutoFile(saves);byte[] oldPartialBytes=File.ReadAllBytes(autoFile);
         game=RuntimePreviewWindow.OpenGame(data,saves);
         try
         {
@@ -1504,6 +1506,114 @@ public partial class MainWindow
             Move(PhysicalKey.D,true);await Until(()=>Marker(player.Id) is {} actor&&Marker(receiver.Id) is {} npc&&Center(actor)>=Center(npc),"Delivery wizard restored receiver interior not reached");Move(PhysicalKey.D,false);
             Deliver();await Until(()=>Displays(L("ScriptQuestAlready"))&&Displays(rewardCaption+"4")&&Displays(countCaption+"0"),"Delivery wizard restored completion was repeatable");
         }finally{game.Close();}
+        // The original pending and completed saves are genuine exported runtime snapshots.
+        byte[] oldCompletedBytes=File.ReadAllBytes(autoFile);
+        var composition=Draft(saved.Document).CollectionDeliveryEdits(scene).Single();
+        if(composition.Pickups.Length!=2||composition.Hud?.Target!=status.Id||composition.MaximumRequired(2)!=2)
+            throw new Exception("Collection delivery linked edit identity/balance wrong");
+        var modified=saved.Document with{Nodes=saved.Document.Nodes.Select(n=>n.Id==composition.Pickups[0].Award?n with
+        {Properties=new Dictionary<string,System.Text.Json.JsonElement>(n.Properties){["operation"]=System.Text.Json.JsonSerializer.SerializeToElement("set")}}:n).ToArray()};
+        if(Draft(modified).CollectionDeliveryEdits(scene).Length!=0)throw new Exception("Collection delivery accepted a custom stock writer");
+        var testDraft=Draft(saved.Document);var testShape=testDraft.CollectionDeliveryEdits(scene).Single();
+        var bad=new QuestTurnInEditValues(3,5,"Новая награда",new(composition.Hud!.Entry,initial,progress,ready),new(composition.Entities,2,countCaption));
+        try{testDraft.ApplyCollectionDeliveryEdit(scene,testShape,bad);throw new Exception("Collection delivery stranded old progress");}
+        catch(InvalidOperationException){}
+        if(!ReferenceEquals(testDraft.Document,saved.Document)||testDraft.CanUndo)throw new Exception("Collection delivery invalid edit changed graph");
+        const string newInitial="Найдите реликвию",newProgress="Реликвия готова к сдаче",newReady="Новая миссия завершена",newSuccess="Новая сдача принята",newPrefix="Запас реликвий: ";
+        await ShowProjectAsync(project);var editOpening=ShowSceneGraphAsync();GraphEditorWindow? editGraph=null;
+        try
+        {
+            await Until(()=>(editGraph=OwnedWindows.OfType<GraphEditorWindow>().SingleOrDefault(w=>w.IsVisible)) is not null,"Collection delivery edit graph missing");
+            var editor=editGraph!;Click(Action(editor,"GraphMoreTools"));
+            var launchEdit=Find<Button>(editor,"GraphCollectionDeliveryEditButton");
+            async Task<QuestTurnInEditWindow> OpenEdit()
+            {
+                Click(launchEdit);await Until(()=>editor.OwnedWindows.OfType<QuestTurnInEditWindow>().Any(w=>w.IsVisible),"Collection delivery edit dialog missing");
+                return editor.OwnedWindows.OfType<QuestTurnInEditWindow>().Single(w=>w.IsVisible);
+            }
+            void ConfigureEdit(QuestTurnInEditWindow dialog)
+            {
+                Find<TextBox>(dialog,"CollectionEditPickupAmount").Text="2";Find<TextBox>(dialog,"CollectionEditPickupPrefix").Text=newPrefix;
+                Find<TextBox>(dialog,"QuestEditRequired").Text="1";Find<TextBox>(dialog,"QuestEditReward").Text="5";
+                Find<TextBox>(dialog,"QuestEditSuccess").Text=newSuccess;
+                Find<TextBox>(dialog,"QuestEditHudInitial").Text=newInitial;Find<TextBox>(dialog,"QuestEditHudProgress").Text=newProgress;Find<TextBox>(dialog,"QuestEditHudReady").Text=newReady;
+            }
+            var dialog=await OpenEdit();
+            try
+            {
+                var apply=Find<Button>(dialog,"QuestEditApply");if(apply.IsEnabled)throw new Exception("Collection delivery no-op enabled");
+                ConfigureEdit(dialog);await Until(()=>apply.IsEnabled,"Collection delivery valid edit unavailable");
+                Find<TextBox>(dialog,"QuestEditRequired").Text="3";await Until(()=>!apply.IsEnabled,"Collection delivery old save cap not enforced");
+                Click(Find<Button>(dialog,"QuestEditCancel"));await Until(()=>!dialog.IsVisible,"Collection delivery cancel not closed");
+            }finally{if(dialog.IsVisible)dialog.Close();}
+            if(Action(editor,"GraphUndo").IsEnabled)throw new Exception("Collection delivery cancel changed graph");
+            dialog=await OpenEdit();
+            try
+            {
+                ConfigureEdit(dialog);var apply=Find<Button>(dialog,"QuestEditApply");
+                await Until(()=>apply.IsEnabled&&new[]{first.Id,second.Id,status.Id}.All(id=>Find<TextBlock>(dialog,"QuestEditPreview").Text!.Contains(id.ToString("D")))&&
+                    Find<TextBlock>(dialog,"QuestEditPreview").Text!.Contains(newProgress)&&Find<TextBlock>(dialog,"QuestEditChanges").Text!.Contains("2 → 1"),"Collection delivery exact preview missing");
+                CaptureTestWindow(dialog,"collection-delivery-edit");
+                Click(apply);await Until(()=>!dialog.IsVisible,"Collection delivery edit not closed");
+            }finally{if(dialog.IsVisible)dialog.Close();}
+            await Until(()=>Action(editor,"GraphUndo").IsEnabled,"Collection delivery edit missing Undo");
+            Click(Action(editor,"GraphUndo"));await Until(()=>!Action(editor,"GraphUndo").IsEnabled&&Action(editor,"GraphRedo").IsEnabled,"Collection delivery edit not one Undo");
+            Click(Action(editor,"GraphRedo"));await Until(()=>Action(editor,"GraphUndo").IsEnabled,"Collection delivery edit Redo missing");
+            Click(Action(editor,"SaveNow"));await Until(()=>!editor.IsVisible,"Collection delivery edit save missing");await editOpening;
+        }finally{if(editGraph?.IsVisible==true)editGraph.Close(false);await editOpening;}
+        var revised=await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Collection delivery revised source missing");
+        var revisedShape=Draft(revised.Document).CollectionDeliveryEdits(scene).Single();
+        if(revisedShape.Amount!=2||revisedShape.Prefix!=newPrefix||revisedShape.Quest.Required!=1||revisedShape.Quest.RewardAmount!=5||
+            revisedShape.Hud is not {} revisedHud||revisedHud.Initial.ProgressThreshold!=1||revisedHud.Initial.ProgressText!=newProgress||
+            !sceneBytes.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)))throw new Exception("Collection delivery revised values missing");
+        var properties=new Dictionary<Guid,string>{{composition.Quest.Enough,"value"},{composition.Quest.Spend,"value"},{composition.Quest.Missing,"text"},
+            {composition.Quest.Capacity!.Value,"value"},{composition.Quest.Award!.Value,"value"},{composition.Quest.Success,"text"}};
+        foreach(var pickup in composition.Pickups){properties.Add(pickup.Award,"value");properties.Add(pickup.Message,"text");}
+        foreach(var change in composition.Hud!.Changes(composition.Hud.Initial with{ProgressThreshold=1,InitialText=newInitial,ProgressText=newProgress,ReadyText=newReady}))
+            properties.Add(change.Id,change.Property);
+        var reversed=revised.Document with{Nodes=revised.Document.Nodes.Select(n=>properties.TryGetValue(n.Id,out var property)?n with
+            {Properties=new Dictionary<string,System.Text.Json.JsonElement>(n.Properties){[property]=saved.Document.Nodes.Single(old=>old.Id==n.Id).Properties[property]}}:n).ToArray()};
+        if(!saved.Bytes.SequenceEqual(GraphJson.Serialize(reversed)))throw new Exception("Collection delivery edit changed unrelated graph data");
+        try
+        {
+            OnRunClick(this,new RoutedEventArgs());OnPauseRuntimeClick(this,new RoutedEventArgs());var revisedWorld=_runtimeService??throw new Exception("Collection delivery edit F5 missing");await Task.Delay(80);revisedWorld.SetPreviewFocus(true);
+            void Tick(int count){for(int i=0;i<count;i++)OnStepRuntimeClick(this,new RoutedEventArgs());}
+            void WalkEdited(int direction,Func<bool> done){revisedWorld.SetMovementKey(direction,true);for(int i=0;i<350&&!done();i++)Tick(1);revisedWorld.SetMovementKey(direction,false);if(!done())throw new Exception("Collection delivery edited F5 route not reached");}
+            WalkEdited(3,()=>revisedWorld.SessionState.Read(key)==4);WalkEdited(1,()=>revisedWorld.CaptureSnapshot().Single(e=>e.Id==player.Id).Transform.PositionX<=-55);
+            revisedWorld.SetGraphKey("E",true);Tick(1);revisedWorld.SetGraphKey("E",false);Tick(1);
+            if(revisedWorld.SessionState.Read(key)!=3||revisedWorld.SessionState.Read(complete)!=1||revisedWorld.SessionState.Read(reward)!=5)
+                throw new Exception("Collection delivery edited F5 transaction wrong");
+        }finally{StopRuntime();}
+        string revisedData=Path.Combine(Path.GetDirectoryName(await ProjectService.ExportGameAsync(runtime,parent,project,scene))!,"Data","Project.forgeproj");
+        string pendingRoot=Path.Combine(root.FullName,"DeliveryWizardPending");string pendingFile=AutoFile(pendingRoot);
+        Directory.CreateDirectory(Path.GetDirectoryName(pendingFile)!);File.WriteAllBytes(pendingFile,oldPartialBytes);
+        RuntimePreviewWindow? opened=null;
+        Window Launch(string rootPath)=>RuntimePreviewWindow.OpenStandaloneLaunch(revisedData,g=>{opened=g;g.Width=640;g.Height=420;g.Show();},rootPath);
+        var launcher=Launch(pendingRoot);
+        try
+        {
+            launcher.Show();Click(Find<Button>(launcher,"GameLaunchContinue"));game=opened??throw new Exception("Collection delivery revised pending launch missing");
+            try
+            {
+                await Until(()=>Displays(newProgress)&&Displays(countCaption+"1"),"Collection delivery old pending stock/HUD changed");
+                if(!oldPartialBytes.SequenceEqual(File.ReadAllBytes(pendingFile))||Marker(first.Id) is not null)throw new Exception("Collection delivery altered old pending save/pickup");
+                Move(PhysicalKey.D,true);await Until(()=>Displays(countCaption+"3"),"Collection delivery remaining pickup not rebalanced");Move(PhysicalKey.D,false);
+                Move(PhysicalKey.A,true);await Until(Near,"Collection delivery revised receiver missing");Move(PhysicalKey.A,false);Deliver();
+                await Until(()=>Displays(newReady)&&Displays(countCaption+"2")&&Displays(rewardCaption+"5"),"Collection delivery revised spend/reward wrong");
+            }finally{game.Close();}
+        }finally{if(launcher.IsVisible)launcher.Close();}
+        opened=null;launcher=Launch(saves);
+        try
+        {
+            launcher.Show();Click(Find<Button>(launcher,"GameLaunchContinue"));game=opened??throw new Exception("Collection delivery revised completed launch missing");
+            try
+            {
+                await Until(()=>Displays(newReady)&&Displays(countCaption+"0")&&Displays(rewardCaption+"4"),"Collection delivery old completed reward altered");
+                Move(PhysicalKey.D,true);await Until(()=>Marker(player.Id) is {} actor&&Marker(receiver.Id) is {} npc&&Center(actor)>=Center(npc),"Collection delivery revised completed receiver missing");Move(PhysicalKey.D,false);
+                Deliver();await Until(()=>Displays(L("ScriptQuestAlready"))&&Displays(rewardCaption+"4")&&Displays(countCaption+"0"),"Collection delivery old completion re-awarded");
+                if(!oldCompletedBytes.SequenceEqual(File.ReadAllBytes(autoFile)))throw new Exception("Collection delivery old completed autoslot changed");
+            }finally{game.Close();}
+        }finally{if(launcher.IsVisible)launcher.Close();}
     }
 
     /// <summary>Build a complete no-code collection objective, try the closed finish and resume a real exported checkpoint.</summary>
@@ -4361,7 +4471,7 @@ public partial class MainWindow
     /// <summary>Play the generated recovery puzzle in the actual editor and exported game, including checkpoint reopen.</summary>
     private async Task VerifyRecoveryStationTemplateAsync(DirectoryInfo root)
     {
-        const string energy="Station.Energy",power="Station.Power";
+        const string energy="Station.Energy",parts="Station.Parts",module="Station.Module",power="Station.Power";
         string L(string key)=>EditorLocalization.Get(key);
         string template=Path.GetFullPath("samples/2D-Demo");
         var originals=Directory.EnumerateFiles(template,"*",SearchOption.AllDirectories).ToDictionary(path=>path,File.ReadAllBytes);
@@ -4369,14 +4479,22 @@ public partial class MainWindow
         var scene=await _projectService.LoadMainSceneAsync(project);
         var hud=SceneHud.Read(scene);
         var goal=hud.Texts.Single(t=>t.Text==L("RecoveryInitial")).Id;
-        var button=hud.Buttons.Single();
+        var button=hud.Buttons.Single(b=>b.Text==L("RecoveryToggle"));
+        var craftButton=hud.Buttons.Single(b=>b.Text==L("RecoveryCraft"));
         var lamp=scene.Entities.Single(e=>e.Name==L("RecoveryLamp"));
+        var charge=scene.Entities.Single(e=>e.Name==L("RecoveryCharge"));
+        var repair=scene.Entities.Single(e=>e.Name==L("RecoveryRepair"));
+        var console=scene.Entities.Single(e=>e.Name==L("RecoverySwitch"));
+        var spare=scene.Entities.Single(e=>e.Name==L("RecoveryParts"));
         var save=scene.Entities.Single(e=>e.Name==L("RecoveryCheckpoint"));
-        var gate=new CompositeGateSettings(energy,5,power,1,L("RecoveryBlocked"),ObjectiveGateAction.Win);
+        var actor=ScenePlayer.Read(scene).Id;
+        var gate=new CompositeGateSettings(module,1,power,1,L("RecoveryBlocked"),ObjectiveGateAction.Win);
         var toggle=new SharedSwitchSettings(power,L("RecoveryPowerOn"),L("RecoveryPowerOff"),"E",button.Id);
+        var craft=new CraftingSettings(energy,5,parts,2,module,1,L("RecoveryCraftComplete"),"Q",craftButton.Id);
         if(scene.Name!=L("TemplateRecoveryStation")||!SceneCheckpointAutosave.Read(scene)||
-            !ProjectTemplateCatalog.Describe("TemplateRecoveryStationOption",scene.Name,true).Matches("recovery"))
-            throw new Exception("Recovery station missing catalog metadata or autosave");
+            !ProjectTemplateCatalog.Describe("TemplateRecoveryStationOption",scene.Name,true).Matches("recovery")||
+            !SceneGameBriefing.Read(scene).HasContent)
+            throw new Exception("Recovery station missing catalog metadata, briefing or autosave");
         var authored=Directory.EnumerateFiles(Path.GetDirectoryName(project.ProjectFilePath)!,"*",SearchOption.AllDirectories).ToDictionary(path=>path,File.ReadAllBytes);
         await ShowProjectAsync(project);
         try
@@ -4385,6 +4503,7 @@ public partial class MainWindow
             var world=_runtimeService??throw new Exception("Recovery F5 missing");
             await Task.Delay(100);world.SetPreviewFocus(true);
             void Step(int ticks){for(int i=0;i<ticks;i++)OnStepRuntimeClick(this,new RoutedEventArgs());}
+            double X()=>world.CaptureSnapshot().Single(e=>e.Id==actor).Transform.PositionX;
             void Walk(Func<bool> done,string error,int direction=3)
             {
                 world.SetMovementKey(direction,true);
@@ -4393,23 +4512,34 @@ public partial class MainWindow
             }
             string Goal()=>world.Hud.Texts.Single(t=>t.Id==goal).Text;
             bool Lamp()=>world.CaptureSnapshot().Single(e=>e.Id==lamp.Id).Visible;
-            void Toggle(){world.SetGraphKey("E",true);Step(1);world.SetGraphKey("E",false);Step(16);}
-            Step(60);if(world.SessionState.Read(energy)!=0||Lamp()||Goal()!=L("RecoveryInitial"))throw new Exception("Recovery F5 initial state");
-            Toggle();if(world.SessionState.Read(power)!=0)throw new Exception("Recovery F5 remote switch");
-            Walk(()=>world.LogicStatus==L("RecoveryChargeEnter"),"Recovery F5 charge zone unreachable");
-            Step(180);if(world.SessionState.Read(energy)!=5||Goal()!=L("RecoveryReady"))throw new Exception("Recovery F5 charge/goal");
-            Walk(()=>world.LogicStatus==toggle.NearPrompt,"Recovery F5 console unreachable");
-            Toggle();if(world.SessionState.Read(power)!=1||!Lamp()||Goal()!=L("RecoveryFullyReady"))throw new Exception("Recovery F5 power/lamp/goal");
-            Toggle();if(world.SessionState.Read(power)!=0||Lamp()||Goal()!=L("RecoveryReady"))throw new Exception("Recovery F5 off feedback");
+            bool WorldState(int e,int s,int m,int p)=>world.SessionState.Read(energy)==e&&world.SessionState.Read(parts)==s&&world.SessionState.Read(module)==m&&world.SessionState.Read(power)==p;
+            void Press(string key){world.SetGraphKey(key,true);Step(1);world.SetGraphKey(key,false);Step(16);}
+            Step(60);if(!WorldState(0,0,0,0)||Lamp()||Goal()!=L("RecoveryInitial"))throw new Exception("Recovery F5 initial state");
+            Press("E");Press("Q");if(!WorldState(0,0,0,0))throw new Exception("Recovery F5 remote switch/craft");
+            // Skip the charging stop on the first pass, proving parts alone cannot be spent.
+            Walk(()=>X()>=-25&&world.LogicStatus==craft.NearPrompt,"Recovery F5 workshop unreachable");
+            int partial=world.SessionState.Read(energy);
+            if(partial>=5||!WorldState(partial,2,0,0))throw new Exception("Recovery F5 partial charge/parts incorrect");
+            Press("Q");if(!WorldState(partial,2,0,0)||world.LogicStatus!=craft.Missing(energy,5)+partial)
+                throw new Exception("Recovery F5 incomplete craft spent parts");
+            Walk(()=>X()<=-195&&world.LogicStatus==L("RecoveryChargeEnter"),"Recovery F5 charge zone unreachable",1);
+            Step(180);if(!WorldState(5,2,0,0)||Goal()!=L("RecoveryMakeModule"))throw new Exception("Recovery F5 charge/goal");
+            Walk(()=>X()>=-25&&world.LogicStatus==craft.NearPrompt,"Recovery F5 return to workshop");
+            world.SetGraphKey("Q",true);Step(16);world.SetGraphKey("Q",false);Step(16);
+            if(!WorldState(0,0,1,0)||Goal()!=L("RecoveryReady"))throw new Exception("Recovery F5 crafting/module/goal");
+            Press("Q");if(!WorldState(0,0,1,0))throw new Exception("Recovery F5 repeated crafting changed stock");
+            Walk(()=>X()>=65&&world.LogicStatus==toggle.NearPrompt,"Recovery F5 console unreachable");
+            Press("E");if(!WorldState(0,0,1,1)||!Lamp()||Goal()!=L("RecoveryFullyReady"))throw new Exception("Recovery F5 power/lamp/goal");
+            Press("E");if(!WorldState(0,0,1,0)||Lamp()||Goal()!=L("RecoveryReady"))throw new Exception("Recovery F5 off feedback");
             Walk(()=>world.LogicStatus==gate.FailurePrefix(true)+"0","Recovery F5 missing-power exit did not reject");
             if(world.GameEnded)throw new Exception("Recovery F5 incorrect victory");
-            Walk(()=>world.LogicStatus==toggle.NearPrompt,"Recovery F5 return to console",1);
+            Walk(()=>X()<=65&&world.LogicStatus==toggle.NearPrompt,"Recovery F5 return to console",1);
             world.QueueHudClick(button.Id);Step(16);
-            if(world.SessionState.Read(power)!=1||!Lamp()||Goal()!=L("RecoveryFullyReady"))throw new Exception("Recovery F5 HUD switch");
+            if(!WorldState(0,0,1,1)||!Lamp()||Goal()!=L("RecoveryFullyReady"))throw new Exception("Recovery F5 HUD switch");
             Walk(()=>world.GameWon,"Recovery F5 final condition unreachable");
             var snapshot=world.CaptureCheckpoint()??throw new Exception("Recovery F5 missing checkpoint");
             if(world.GameLost||Goal()!=L("RecoveryVictory")||snapshot.Zone!=save.Id||
-                snapshot.SharedState?.Read(energy)!=5||snapshot.SharedState.Read(power)!=1)
+                snapshot.SharedState?.Read(energy)!=0||snapshot.SharedState.Read(parts)!=0||snapshot.SharedState.Read(module)!=1||snapshot.SharedState.Read(power)!=1)
                 throw new Exception("Recovery F5 victory/captured state");
         }
         finally{StopRuntime();}
@@ -4418,43 +4548,66 @@ public partial class MainWindow
         File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");WriteRuntimeFixtureManifest(runtime);
         string exe=await ProjectService.ExportGameAsync(runtime,parent,project,scene),data=Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj");
         var exported=await _projectService.OpenAsync(data);var auto=CheckpointSaveStore.Autosave(saves,exported.ProjectId);
-        var game=RuntimePreviewWindow.OpenGame(data,saves);
-        bool Displays(string t)=>game.GetVisualDescendants().OfType<TextBlock>().Any(label=>label.IsEffectivelyVisible&&label.Text==t);
-        bool State(int e,int p)=>Displays(L("RecoveryEnergyCount")+e)&&Displays(L("RecoveryPowerCount")+p);
-        bool LampVisible()=>game.GetVisualDescendants().OfType<Border>().Any(b=>b.Tag is Guid tag&&tag==lamp.Id&&b.IsEffectivelyVisible&&b.Child is Image{Source:not null});
-        async Task Until(Func<bool> ok,string error){for(int i=0;i<220&&!ok();i++)await Task.Delay(40);if(!ok())throw new Exception(error);}
-        void Move(bool down)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=down?KeyDownEvent:KeyUpEvent,PhysicalKey=PhysicalKey.D});
-        void ClickPower()=>game.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid id&&id==button.Id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        void SmallWindow(){game.Width=640;game.Height=420;game.Show();}
+        RuntimePreviewWindow? opened=null;
+        Window launch=RuntimePreviewWindow.OpenStandaloneLaunch(data,g=>{opened=g;g.Width=640;g.Height=420;g.Show();},saves);
+        if(launch is RuntimePreviewWindow)throw new Exception("Recovery standalone briefing missing");
         try
         {
-            SmallWindow();await Until(()=>State(0,0)&&Displays(L("RecoveryInitial"))&&Displays(L("RecoveryLegend")),"Recovery standalone initial HUD");
+            launch.Show();if(auto.Exists())throw new Exception("Recovery standalone published checkpoint before start");
+            CaptureTestWindow(launch,"recovery-station-briefing");
+            launch.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="GameLaunchNew").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        }finally{if(launch.IsVisible)launch.Close();}
+        var game=opened??throw new Exception("Recovery standalone did not start");
+        bool Displays(string t)=>game.GetVisualDescendants().OfType<TextBlock>().Any(label=>label.IsEffectivelyVisible&&label.Text==t);
+        bool State(int e,int s,int m,int p)=>Displays(L("RecoveryEnergyCount")+e)&&Displays(L("RecoveryPartsCount")+s)&&Displays(L("RecoveryModuleCount")+m)&&Displays(L("RecoveryPowerCount")+p);
+        Border? Marker(Guid? id)=>game.GetVisualDescendants().OfType<Border>().FirstOrDefault(b=>b.Tag is Guid tag&&tag==id&&b.IsEffectivelyVisible);
+        static double Center(Border visual)=>Canvas.GetLeft(visual)+visual.Width*.5;
+        bool At(Guid id)=>Marker(actor) is {} player&&Marker(id) is {} zone&&Center(player)>=Center(zone);
+        bool LampVisible()=>Marker(lamp.Id)?.Child is Image{Source:not null};
+        // Check real visible sprite ordering at an overlapping interaction, not merely authored layer metadata.
+        bool RobotOver(Guid id)=>Marker(actor) is {Child:Image{Source:not null}} player&&Marker(id) is {Child:Image{Source:not null}} zone&&
+            player.GetVisualParent() is Canvas canvas&&ReferenceEquals(zone.GetVisualParent(),canvas)&&
+            Math.Abs(Center(player)-Center(zone))<(player.Width+zone.Width)*.5&&
+            Math.Abs(Canvas.GetTop(player)+player.Height*.5-Canvas.GetTop(zone)-zone.Height*.5)<(player.Height+zone.Height)*.5&&
+            player.ZIndex==zone.ZIndex&&canvas.Children.IndexOf(player)>canvas.Children.IndexOf(zone);
+        async Task Until(Func<bool> ok,string error){for(int i=0;i<220&&!ok();i++)await Task.Delay(40);if(!ok())throw new Exception(error);}
+        void Move(bool down)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=down?KeyDownEvent:KeyUpEvent,PhysicalKey=PhysicalKey.D});
+        void Click(Guid buttonId)=>game.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid id&&id==buttonId).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        async Task WalkRight(Func<bool> ready,string error){Move(true);try{await Until(ready,error);}finally{Move(false);}}
+        try
+        {
+            await Until(()=>State(0,0,0,0)&&Displays(L("RecoveryInitial"))&&Displays(L("RecoveryLegend")),"Recovery standalone initial HUD");
             if(LampVisible())throw new Exception("Recovery standalone initial lamp");
-            ClickPower();await Task.Delay(100);if(!State(0,0))throw new Exception("Recovery standalone remote switch");
-            Move(true);await Until(()=>Displays(L("RecoveryChargeEnter")),"Recovery standalone charge unreachable");Move(false);
-            await Until(()=>State(5,0)&&Displays(L("RecoveryReady")),"Recovery standalone charge/goal");
-            Move(true);await Until(()=>Displays(toggle.NearPrompt),"Recovery standalone console unreachable");Move(false);
-            ClickPower();await Until(()=>State(5,1)&&Displays(L("RecoveryFullyReady"))&&LampVisible(),"Recovery standalone power/lamp/goal");
+            Click(button.Id);Click(craftButton.Id);await Task.Delay(100);if(!State(0,0,0,0))throw new Exception("Recovery standalone remote switch/craft");
+            await WalkRight(()=>At(charge.Id)&&Displays(L("RecoveryChargeEnter")),"Recovery standalone charge unreachable");
+            await Until(()=>State(5,0,0,0)&&Displays(L("RecoveryFindParts")),"Recovery standalone charge/goal");
+            await WalkRight(()=>At(repair.Id)&&State(5,2,0,0)&&Displays(craft.NearPrompt),"Recovery standalone workshop unreachable");
+            await Until(()=>Displays(L("RecoveryMakeModule"))&&RobotOver(repair.Id),"Recovery standalone crafting objective or player foreground");
+            if(Marker(spare.Id) is not null)throw new Exception("Recovery standalone spare pickup not hidden");
+            game.UpdateLayout();await Task.Delay(80);CaptureTestWindow(game,"recovery-station-crafting-small");
+            Click(craftButton.Id);await Until(()=>State(0,0,1,0)&&Displays(L("RecoveryReady")),"Recovery standalone crafting/module/goal");
+            Click(craftButton.Id);await Until(()=>State(0,0,1,0)&&Displays(craft.Missing(energy,5)+"0"),"Recovery standalone repeat denial");
+            await WalkRight(()=>At(console.Id)&&Displays(toggle.NearPrompt),"Recovery standalone console unreachable");
+            Click(button.Id);await Until(()=>State(0,0,1,1)&&Displays(L("RecoveryFullyReady"))&&LampVisible()&&RobotOver(console.Id),"Recovery standalone power/lamp/goal/player foreground");
             game.UpdateLayout();await Task.Delay(80);CaptureTestWindow(game,"recovery-station-ready-small");
-            Move(true);await Until(()=>auto.Exists()&&auto.Load().ZoneId==save.Id,"Recovery standalone autosave missing");Move(false);
-            var saved=auto.Load();if(saved.Session.Single(v=>v.Key==energy).Value!=5||saved.Session.Single(v=>v.Key==power).Value!=1)
+            await WalkRight(()=>auto.Exists()&&auto.Load().ZoneId==save.Id,"Recovery standalone autosave missing");
+            var saved=auto.Load();if(saved.Session.Single(v=>v.Key==energy).Value!=0||saved.Session.Single(v=>v.Key==parts).Value!=0||
+                saved.Session.Single(v=>v.Key==module).Value!=1||saved.Session.Single(v=>v.Key==power).Value!=1)
                 throw new Exception("Recovery standalone autosave incorrect");
         }
         finally{game.Close();}
-        game=RuntimePreviewWindow.OpenGame(data,saves);
+        opened=null;launch=RuntimePreviewWindow.OpenStandaloneLaunch(data,g=>{opened=g;g.Width=640;g.Height=420;g.Show();},saves);
         try
         {
-            SmallWindow();await Until(()=>State(0,0),"Recovery standalone reopen fresh state");
-            game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.Escape});game.UpdateLayout();
-            var slots=game.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="GameSaveSlotChoice");
-            slots.SelectedIndex=CheckpointSaveStore.SlotCount;
-            var load=game.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L("GameLoadCheckpoint"));
-            await Until(()=>load.IsEffectivelyVisible&&load.IsEnabled,"Recovery standalone auto load unavailable");
-            load.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await Until(()=>State(5,1)&&LampVisible()&&Displays(L("RecoveryFullyReady")),"Recovery standalone autosave restore failed");
-            Move(true);await Until(()=>Displays(L("ScriptObjectiveReached"))&&Displays(L("RecoveryVictory"))&&State(5,1),"Recovery standalone restored victory failed");Move(false);
-        }
-        finally{game.Close();}
+            launch.Show();launch.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="GameLaunchContinue").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            game=opened??throw new Exception("Recovery standalone Continue missing");
+            try
+            {
+                await Until(()=>State(0,0,1,1)&&LampVisible()&&Displays(L("RecoveryFullyReady")),"Recovery standalone autosave restore failed");
+                if(Marker(spare.Id) is not null)throw new Exception("Recovery standalone restored pickup visibility incorrect");
+                await WalkRight(()=>Displays(L("ScriptObjectiveReached"))&&Displays(L("RecoveryVictory"))&&State(0,0,1,1),"Recovery standalone restored victory failed");
+            }finally{game.Close();}
+        }finally{if(launch.IsVisible)launch.Close();}
         if(originals.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key)))||authored.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key))))
             throw new Exception("Recovery template or authored source changed while playing/exporting");
     }

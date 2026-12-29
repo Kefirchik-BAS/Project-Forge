@@ -14,6 +14,19 @@ internal static class SceneHud
         MaxDepth = 8
     };
 
+    /// <summary>Only an exact immutable JSON setting can identify a current read-only label projection.</summary>
+    internal static bool TryGetLabelRevision(ForgeSceneManifest scene, out JsonElement revision)
+    {
+        if (scene.Settings is { } settings && settings.TryGetValue(Key, out var raw) &&
+            raw is JsonElement { ValueKind: JsonValueKind.Object } element)
+        {
+            revision = element;
+            return true;
+        }
+        revision = default;
+        return false;
+    }
+
     /// <summary>Reads independent data from authored or reloaded settings; rejects unknown versions rather than rewriting them.</summary>
     internal static HudDocument Read(ForgeSceneManifest? scene)
     {

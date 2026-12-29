@@ -9588,6 +9588,27 @@ public partial class MainWindow
         Guid call=draft.ExtractFunction(first,last,"Общие действия",P(40,750),P(1100,750),positions);
         var extracted=draft.Document;
         var declaration=draft.LocalFunctions().Single();
+        var returnNode = extracted.Nodes.Single(node => node.NodeTypeId == GraphNodeTypes.ReturnFunction).Id;
+        var exactBody = new[] { declaration.EntryNodeId, first, last, returnNode }.ToHashSet();
+        if (!draft.SelectableFunctionBody(declaration.Id).ToHashSet().SetEquals(exactBody) ||
+            draft.SelectableFunctionBody(Guid.NewGuid()).Length != 0 || !ReferenceEquals(draft.Document, extracted))
+            throw new Exception("Function selection crossed its exact structural scope or wrote the draft");
+        var scoped = new SceneGraphDraft(extracted, []);
+        var nestedEntry = scoped.AddFunction("Another body", 40, 1300, 680);
+        var nested = scoped.LocalFunctions().Single(f => f.EntryNodeId == nestedEntry);
+        var nestedCall = scoped.AddNode(GraphNodeTypes.CallFunction, 680, 1100);
+        scoped.SetFunctionCall(nestedCall, nested.Id, new Dictionary<Guid, JsonElement>(), new Dictionary<Guid, Guid>());
+        scoped.Connect(first, "out", nestedCall); scoped.Connect(nestedCall, "out", last);
+        var detached = scoped.AddNode(GraphNodeTypes.Message, 40, 1600);
+        var nestedSnapshot = scoped.Document;
+        if (!scoped.SelectableFunctionBody(declaration.Id).ToHashSet().SetEquals(exactBody.Append(nestedCall)) ||
+            scoped.SelectableFunctionBody(declaration.Id).Contains(nestedEntry) || scoped.SelectableFunctionBody(declaration.Id).Contains(detached) ||
+            !ReferenceEquals(scoped.Document, nestedSnapshot)) throw new Exception("Call expansion or unrelated card entered body selection");
+        // A shared reachability conflict must refuse the entire group, not select only its unshared prefix.
+        scoped.Connect(key, "out", last);
+        var ambiguous = scoped.Document;
+        if (scoped.SelectableFunctionBody(declaration.Id).Length != 0 || !ReferenceEquals(scoped.Document, ambiguous))
+            throw new Exception("Ambiguous function body allowed a partial selection");
         var resultInstance=draft.Compile().Instantiate();
         var result=resultInstance.Start();
         if(resultInstance.ReadInt(count)!=10||originalInstance.ReadInt(count)!=10||result.Message!=originalResult.Message||
@@ -9617,9 +9638,41 @@ public partial class MainWindow
             Find<Button>("GraphExtractApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
             if(Find<ComboBox>("GraphFunctionTarget").SelectedItem?.ToString()!="Общие действия")
                 throw new Exception("Extracted call inspector");
+            var authoredBefore = dialog.GraphCloseStateForSmoke();
+            var activeFunction = authoredBefore.Draft.LocalFunctions().Single();
+            var callerId = authoredBefore.Selected!.Value;
+            var expected = new[] { activeFunction.EntryNodeId, first, last,
+                authoredBefore.Document.Nodes.Single(node => node.NodeTypeId == GraphNodeTypes.ReturnFunction).Id }.ToHashSet();
+            bool hadUndo = authoredBefore.Draft.CanUndo, hadRedo = authoredBefore.Draft.CanRedo;
+            void CheckBodySelection()
+            {
+                var selectedCards = dialog.GetVisualDescendants().OfType<Border>()
+                    .Where(card => card.Tag is Guid && card.BorderBrush is Avalonia.Media.ISolidColorBrush brush && brush.Color == Avalonia.Media.Colors.Gold)
+                    .Select(card => (Guid)card.Tag!).ToHashSet();
+                if (!selectedCards.SetEquals(expected) || selectedCards.Contains(callerId) ||
+                    !ReferenceEquals(dialog.GraphCloseStateForSmoke().Document, authoredBefore.Document) ||
+                    authoredBefore.Draft.CanUndo != hadUndo || authoredBefore.Draft.CanRedo != hadRedo ||
+                    Find<Button>("GraphGroupDeleteInspectorButton").IsEnabled || !Find<Button>("GraphGroupLayoutApply").IsEffectivelyVisible)
+                    throw new Exception("Function body group selected other cards, changed history or lost group tools");
+            }
+            var targetBody = Find<Button>("GraphSelectTargetFunctionBody");
+            if (!targetBody.IsEnabled) throw new Exception("Called function body action missing");
+            targetBody.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(100);
+            CheckBodySelection();
+            CaptureTestWindow(dialog,"graph-function-body-selection");
+            dialog.FocusGraphNodeForSmoke(callerId); await Task.Delay(70);
             Find<Button>("GraphFunctionGoDefinition").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
             if(Find<TextBox>("GraphFunctionName").Text!="Общие действия"||Find<ComboBox>("GraphFunctionCallSites").Items.Count!=1)
                 throw new Exception("Definition and usages navigation");
+            Find<Button>("GraphSelectFunctionBody").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(70);
+            CheckBodySelection();
+            dialog.FocusGraphNodeForSmoke(first); await Task.Delay(70);
+            // Old call action cannot change a different selected card.
+            targetBody.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (dialog.GraphCloseStateForSmoke().Selected != first) throw new Exception("Stale body action changed current selection");
+            Find<Button>("GraphSelectFunctionBody").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(70);
+            CheckBodySelection();
+            dialog.FocusGraphNodeForSmoke(activeFunction.EntryNodeId); await Task.Delay(70);
             Find<Button>("GraphFunctionGoCall").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
             if(Find<ComboBox>("GraphFunctionTarget").SelectedItem?.ToString()!="Общие действия")
                 throw new Exception("Navigate to caller");
@@ -20401,6 +20454,168 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>Compare actual HUD-heavy graph summaries and viewport against the previous strict reader.</summary>
+    private async Task VerifyGraphHudLabelProjectionAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "HUD graph labels");
+        var initial = await _projectService.LoadMainSceneAsync(project);
+        bool measure = Environment.GetEnvironmentVariable("FORGE_MEASURE_GRAPH_HUD_LABELS") == "1";
+        foreach (var (count, nodes) in new[] { (1, 16), (16, 240) })
+        {
+            var hud = new HudDocument { Version = 1,
+                Texts = Enumerable.Range(0,count*2).Select(i=>new HudText { Id=Guid.NewGuid(), Text=$"Текст {i}", Anchor=HudAnchor.TopLeft,
+                    OffsetX=5, OffsetY=5, Width=100, Height=20, FontSize=12, Color="#FFFFFF" }).ToArray(),
+                Buttons = Enumerable.Range(0,count).Select(i=>new HudButton { Id=Guid.NewGuid(), Text=$"Кнопка {i}", Anchor=HudAnchor.TopLeft,
+                    OffsetX=5, OffsetY=5, Width=100, Height=20, FontSize=12, Color="#FFFFFF", Background="#112233" }).ToArray(),
+                Images = Enumerable.Range(0,count).Select(i=>new HudImage { Id=Guid.NewGuid(), Text=$"Изображение {i}", Anchor=HudAnchor.TopLeft,
+                    OffsetX=5, OffsetY=5, Width=100, Height=20, FontSize=12, Color="#FFFFFF", AssetPath="Assets/Sprites/icon.png" }).ToArray(),
+                Meters = Enumerable.Range(0,count).Select(i=>new HudMeter { Id=Guid.NewGuid(), Text=$"Шкала {i}", Anchor=HudAnchor.TopLeft,
+                    OffsetX=5, OffsetY=5, Width=100, Height=20, FontSize=12, Color="#FFFFFF", Minimum=0, Maximum=100,
+                    Fill="#00FF00", Background="#112233", Binding=new HudBinding { Source=HudValueSource.Health } }).ToArray() };
+            var scene = SceneHud.Write(initial,hud);
+            var draft = SceneGraphDraft.Create("HUD graph labels", [], sceneButtons:ProjectService.GraphButtons(scene),
+                hudElements:ProjectService.GraphHudElements(scene),hudTexts:ProjectService.GraphHudTexts(scene));
+            Guid start=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
+            Guid message=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Message).Id;
+            Guid end=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.End).Id;
+            Guid click=draft.AddNode(GraphNodeTypes.UiClick,0,350);
+            draft.SetProperties(click,"",hud.Buttons[0].Id,0);draft.Connect(click,"out",end);
+            Guid last=start,lead=Guid.Empty;
+            for(int i=draft.Document.Nodes.Length;i<nodes;i++)
+            {
+                string type=(i%5) switch { 0=>GraphNodeTypes.SetHudText,1=>GraphNodeTypes.SetHudButtonText,
+                    2=>GraphNodeTypes.SetHudButtonEnabled,_=>GraphNodeTypes.SetHudVisible };
+                Guid target=(i%5) switch { 0=>hud.Texts[i%hud.Texts.Length].Id,
+                    1 or 2=>hud.Buttons[i%count].Id,3=>hud.Images[i%count].Id,_=>hud.Meters[i%count].Id };
+                Guid node=draft.AddNode(type,(i%10)*340,(i/10)*280);
+                draft.SetProperties(node,type is GraphNodeTypes.SetHudText or GraphNodeTypes.SetHudButtonText?"Новая подпись":"",target,0,visible:true);
+                draft.Connect(last,"out",node);last=node;if(lead==Guid.Empty)lead=node;
+            }
+            draft.Connect(last,"out",message);draft.Compile();
+            var graph=draft.Document;
+            var dialog=new GraphEditorWindow(project,scene,new SceneGraphSource(graph,GraphJson.Serialize(graph)),initialNode:lead);
+            dialog.Show();
+            try { await Task.Delay(60);await dialog.VerifyHudLabelProjectionForSmokeAsync(count*5,measure); }
+            finally { dialog.Close(); }
+        }
+    }
+
+    /// <summary>Exercise actual reviewed bulk sprite path replacement with exact source/output bytes and typed animation identity validation.</summary>
+    private async Task VerifyBulkAnimationSpriteRewriteAsync(DirectoryInfo root)
+    {
+        const string source="Assets/Sprites/rewrite-source.png", target="Assets/Sprites/Новый-кадр.png", keep="Assets/Sprites/keep.png";
+        const string toggle="FORGE_DISABLE_SPRITE_SWAP_STREAM_REWRITE";
+        string? priorToggle=Environment.GetEnvironmentVariable(toggle);
+        bool measure=Environment.GetEnvironmentVariable("FORGE_MEASURE_BULK_ANIMATION_SPRITE_REWRITE")=="1";
+        var project=await _projectService.CreateAsync(root.FullName,"Bulk animation sprite rewrite");
+        var initial=await _projectService.LoadMainSceneAsync(project);
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        void MakeImage(string path,SkiaSharp.SKColor color)
+        {
+            using var bitmap=new SkiaSharp.SKBitmap(16,16);bitmap.Erase(color);
+            using var png=bitmap.Encode(SkiaSharp.SKEncodedImageFormat.Png,100);
+            File.WriteAllBytes(Path.Combine(directory,path),png.ToArray());
+        }
+        MakeImage(source,SkiaSharp.SKColors.Coral);MakeImage(target,SkiaSharp.SKColors.Gold);MakeImage(keep,SkiaSharp.SKColors.Turquoise);
+        var originalFiles=new[]{source,target,keep}.ToDictionary(path=>path,path=>File.ReadAllBytes(Path.Combine(directory,path)));
+        byte[] sourceScene=File.ReadAllBytes(initial.SceneFilePath);
+        var entry=new ProjectResourceEntry(ProjectResourceKind.Sprite,Path.GetFileName(target),target);
+        var data=await SceneSpriteSwap.ReadTargetAsync(directory,entry);
+        static byte[] Bytes(ForgeSceneManifest scene)=>JsonSerializer.SerializeToUtf8Bytes(scene);
+        try
+        {
+            foreach(var (count,frames) in new[]{(16,32),(64,256)})
+            {
+                var entities=Enumerable.Range(0,count).Select(i =>
+                {
+                    var entity=ForgeSceneSprite2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity
+                    {Id=Guid.NewGuid(),Name=$"Animation {i:D4}",Enabled=i%11!=0},new ForgeTransform2D(i,0,0,1,1)),source);
+                    if(i==0)return new SceneSpriteAnimation([source,keep],12,true).Write(entity); // legacy v1
+                    Guid first=Guid.NewGuid(),second=Guid.NewGuid();
+                    NamedSpriteClip Clip(Guid id,string name,Guid? next)
+                    {
+                        var paths=Enumerable.Range(0,frames).Select(n=>n%4==0?keep:source).ToArray();
+                        var regions=Enumerable.Range(0,frames).Select(n=>(TileSourceRect?)new TileSourceRect(n%2*4,n%3*4,4,4)).ToArray();
+                        var holds=Enumerable.Range(0,frames).Select(n=>n%3+1).ToArray();
+                        var markers=Enumerable.Range(0,frames).Select(n=>n%16==0?new AnimationFrameMarker(Guid.NewGuid(),$"Метка {n}"):null).ToArray();
+                        return new(id,name,new SceneSpriteAnimation(paths,12,next is null,Regions:regions,Holds:holds,Markers:markers),next);
+                    }
+                    return new SceneAnimationLibrary(first,[Clip(first,"Первый",second),Clip(second,"Второй",null)],second).Write(entity);
+                }).ToArray();
+                var scene=initial with{Entities=entities};
+                byte[] original=Bytes(scene);
+                // Review actual asset bytes/crop and every eligible base/frame reference. Protected rows remain unchanged.
+                var locked=new HashSet<Guid>{entities[1].Id};var hidden=new HashSet<Guid>{entities[2].Id};
+                var rows=SceneSpriteSwap.Rows(scene,source,data.Size,locked,hidden,includeAnimation:true);
+                var review=new SpriteSwapReview(entry,data.Digest,data.Size,data.Bytes,rows,IncludeAnimation:true);
+                if(!review.CanApply||rows.Length>SceneSpriteSwap.MaximumReferences||rows.Count(r=>r.Eligible&&r.ClipId.HasValue)<frames)
+                    throw new Exception("Dense animation rewrite review did not exercise real frame references");
+                ForgeSceneManifest Run(bool old)
+                {
+                    Environment.SetEnvironmentVariable(toggle,old?"1":null);
+                    return SceneSpriteSwap.Apply(scene,source,review);
+                }
+                void Verify(ForgeSceneManifest result)
+                {
+                    if(!result.Entities.Select(e=>e.Id).SequenceEqual(entities.Select(e=>e.Id))||
+                        !ReferenceEquals(result.Entities[1],entities[1])||!ReferenceEquals(result.Entities[2],entities[2]))
+                        throw new Exception("Bulk animation swap changed order/protected references");
+                    for(int i=0;i<entities.Length;i++)
+                    {
+                        if(i==1||i==2)continue;
+                        var before=SceneAnimationLibrary.Read(entities[i])!;
+                        var after=SceneAnimationLibrary.Read(result.Entities[i])!;
+                        if(ForgeSceneSprite2D.ReadAssetPath(result.Entities[i])!=target||
+                            result.Entities[i].Enabled!=entities[i].Enabled||
+                            ForgeSceneTransform2D.Read(result.Entities[i])!=ForgeSceneTransform2D.Read(entities[i])||
+                            before.DefaultId!=after.DefaultId||before.MovingId!=after.MovingId||
+                            !before.Clips.Select(c=>c.Id).SequenceEqual(after.Clips.Select(c=>c.Id))||
+                            result.Entities[i].Components.Single(c=>c.TypeId==SceneSpriteAnimation.TypeId).SchemaVersion!=
+                                entities[i].Components.Single(c=>c.TypeId==SceneSpriteAnimation.TypeId).SchemaVersion)
+                            throw new Exception("Bulk animation swap changed authored identities/schema/pose");
+                        foreach(var pair in before.Clips.Zip(after.Clips))
+                        {
+                            var expected=pair.First.Clip with{Frames=pair.First.Clip.Frames.Select(p=>p==source?target:p).ToArray()};
+                            if(pair.First.Name!=pair.Second.Name||pair.First.NextId!=pair.Second.NextId||!expected.SameAuthoredClip(pair.Second.Clip))
+                                throw new Exception("Bulk animation swap changed non-frame payload");
+                        }
+                    }
+                }
+                var baseline=Run(true);Verify(baseline);
+                var candidate=Run(false);Verify(candidate);
+                byte[] expectedBytes=Bytes(baseline);
+                if(!Bytes(candidate).SequenceEqual(expectedBytes)||!Bytes(scene).SequenceEqual(original))
+                    throw new Exception("Bulk animation stream rewrite changed exact serialized output or source");
+                var staleRows=rows.ToArray();
+                int staleIndex=Array.FindIndex(staleRows,r=>r.Eligible&&r.ClipId.HasValue);
+                staleRows[staleIndex]=staleRows[staleIndex] with{FrameIndex=int.MaxValue};
+                foreach(bool old in new[]{true,false})
+                {
+                    Environment.SetEnvironmentVariable(toggle,old?"1":null);
+                    try{SceneSpriteSwap.Apply(scene,source,review with{Rows=staleRows});throw new Exception("Stale reviewed animation reference accepted");}
+                    catch(InvalidDataException){}
+                }
+                if(measure)
+                {
+                    foreach(bool old in new[]{true,false,false,true})
+                    {
+                        long bytes=GC.GetAllocatedBytesForCurrentThread(),tick=System.Diagnostics.Stopwatch.GetTimestamp();
+                        ForgeSceneManifest measured=null!;
+                        for(int i=0;i<3;i++)measured=Run(old);
+                        double ms=(System.Diagnostics.Stopwatch.GetTimestamp()-tick)*1000.0/System.Diagnostics.Stopwatch.Frequency/3;
+                        long alloc=(GC.GetAllocatedBytesForCurrentThread()-bytes)/3;
+                        if(!Bytes(measured).SequenceEqual(expectedBytes))throw new Exception("Measured bulk rewrite changed serialized bytes");
+                        Console.WriteLine($"BULK_ANIMATION_REWRITE {count}/{frames} refs={rows.Length} {(old?"A":"B")} bytes={alloc} ms={ms:F3} hash={Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(expectedBytes))}");
+                    }
+                }
+                if(!Bytes(scene).SequenceEqual(original)||!File.ReadAllBytes(initial.SceneFilePath).SequenceEqual(sourceScene)||
+                    originalFiles.Any(pair=>!File.ReadAllBytes(Path.Combine(directory,pair.Key)).SequenceEqual(pair.Value)))
+                    throw new Exception("Bulk animation replacement wrote source data");
+            }
+        }
+        finally{Environment.SetEnvironmentVariable(toggle,priorToggle);}
+    }
+
     /// <summary>Actual hierarchy selection events: compare dense original/reused sprite viewport and exact list/history state.</summary>
     private async Task VerifyHierarchySelectionMarkerReuseAsync(DirectoryInfo root)
     {
@@ -23508,6 +23723,79 @@ public partial class MainWindow
 
 internal sealed partial class GraphEditorWindow
 {
+    /// <summary>Exact label, card raster, scope and replacement checks in the actual graph editor.</summary>
+    internal async Task VerifyHudLabelProjectionForSmokeAsync(int widgets,bool measure)
+    {
+        var document=_draft.Document;var selected=_selected;var bytes=GraphJson.Serialize(document);
+        string[] Labels()=>document.Nodes.Select(Summary).ToArray();
+        string[] Cards()=>document.Nodes.Select(n=>((Canvas)_cards[n.Id].Child!).Children.OfType<TextBlock>().First().Text??"").ToArray();
+        string Pixels()
+        {
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            using var raster=new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)_scroll.Bounds.Width,(int)_scroll.Bounds.Height));
+            raster.Render(_scroll);using var stream=new MemoryStream();raster.Save(stream,new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+            using var bitmap=SkiaSharp.SKBitmap.Decode(stream.ToArray())??throw new Exception("HUD graph raster missing");
+            if(bitmap.Pixels.Distinct().Take(3).Count()<3)throw new Exception("HUD graph raster blank");
+            return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bitmap.Bytes));
+        }
+        string[]? expected=null,cards=null;string? pixel=null;
+        foreach(bool old in new[]{true,false})
+        {
+            _previousHudLabelProjection=old;Refresh();await Task.Delay(50);
+            var labels=Labels();var actualCards=Cards();var actualPixel=Pixels();
+            if(expected is null){expected=labels;cards=actualCards;pixel=actualPixel;}
+            else if(!labels.SequenceEqual(expected)||!actualCards.SequenceEqual(cards!)||actualPixel!=pixel)
+                throw new Exception("HUD graph labels/card pixels changed");
+            if(!ReferenceEquals(document,_draft.Document)||!GraphJson.Serialize(document).SequenceEqual(bytes)||
+                _selected!=selected||_draft.CanUndo||_draft.CanRedo||!_cards.Keys.SequenceEqual(document.Nodes.Select(n=>n.Id)))
+                throw new Exception("HUD graph label refresh changed source/order/selection/history");
+        }
+        const string key="forge.ui.hud";
+        object? original=_scene.Settings[key];
+        try
+        {
+            var hud=SceneHud.Read(_scene);
+            var replacement=SceneHud.Write(_scene,hud with { Buttons=hud.Buttons.Select(b=>b with{Text="Изменено "+b.Text}).ToArray() });
+            _scene.Settings[key]=replacement.Settings[key];
+            _previousHudLabelProjection=true;var changed=Labels();
+            _previousHudLabelProjection=false;
+            if(!Labels().SequenceEqual(changed)||changed.SequenceEqual(expected!))throw new Exception("HUD label projection retained stale revision");
+            _scene.Settings[key]=JsonSerializer.SerializeToElement(new{version=999});
+            string Error(bool old)
+            {
+                _previousHudLabelProjection=old;
+                try{_ = Labels();}catch(InvalidDataException e){return e.Message;}
+                throw new Exception("Malformed HUD revision accepted");
+            }
+            if(Error(true)!=Error(false))throw new Exception("HUD malformed diagnostic changed");
+            _scene.Settings.Remove(key);
+            _previousHudLabelProjection=true;var absent=Labels();
+            _previousHudLabelProjection=false;
+            if(!Labels().SequenceEqual(absent))throw new Exception("Missing HUD labels changed");
+        }
+        finally{_scene.Settings[key]=original;}
+        _previousHudLabelProjection=false;
+        if(!Labels().SequenceEqual(expected!))throw new Exception("Restored HUD revision did not refresh labels");
+        if(measure)
+        {
+            _previousHudLabelProjection=true;_=Labels();
+            _previousHudLabelProjection=false;_=Labels();
+            foreach(bool old in new[]{true,false,false,true})
+            {
+                _previousHudLabelProjection=old;
+                long alloc=GC.GetAllocatedBytesForCurrentThread(),tick=System.Diagnostics.Stopwatch.GetTimestamp();
+                string[] measured=[];
+                for(int i=0;i<8;i++)measured=Labels();
+                double ms=(System.Diagnostics.Stopwatch.GetTimestamp()-tick)*1000.0/System.Diagnostics.Stopwatch.Frequency/8;
+                long used=(GC.GetAllocatedBytesForCurrentThread()-alloc)/8;
+                if(!measured.SequenceEqual(expected!))throw new Exception("Measured HUD graph labels differ");
+                Console.WriteLine($"GRAPH_HUD_LABELS {document.Nodes.Length}/{widgets} {(old?"A":"B")} bytes={used} ms={ms:F3} pixels={pixel}");
+            }
+        }
+        _previousHudLabelProjection=false;
+    }
+
+
     /// <summary>Compare old/current name lookup through actual function cards, current draft and viewport raster.</summary>
     internal async Task VerifyVariableNameProjectionForSmokeAsync(int parameters, bool measure)
     {

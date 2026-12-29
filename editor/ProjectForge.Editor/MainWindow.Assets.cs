@@ -20,8 +20,12 @@ public partial class MainWindow
     private bool _refreshingAssets;
 
     /// <summary>Lists only direct, supported image files within a project's real Assets/Sprites folder.</summary>
-    private void RefreshSpriteAssets(string? selectedPath = null)
+    private void RefreshSpriteAssets(string? selectedPath = null, bool revealSelection = true)
     {
+        // A shape already placed on the scene can select its new reusable resource without scrolling
+        // the entire nested rail away from the hierarchy. Normal explicit library operations restore
+        // ordinary automatic reveal; keep the policy through delayed filename-filter refreshes.
+        SpriteAssetsList.AutoScrollToSelectedItem = revealSelection;
         var entries = new List<SpriteAssetEntry>();
         if (_currentProject is { } project)
         {
