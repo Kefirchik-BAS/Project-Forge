@@ -44,7 +44,7 @@ public sealed partial class ProjectService
         var withdraw=StorageButton("ExpeditionWithdraw",16,"#52638C");
         HudDocument Hud(string title,HudText goal,string controls,string legend,HudButton[] buttons)=>new(){Version=1,
             Texts=[Text(title,16,8,550,28,20,"#A6E5FF"),goal,Text(controls,16,80,925,22,17,"#D6E4F0"),
-                Text(legend,16,104,925,22,16,"#BACADA"),Count("ExpeditionDialogueCount",briefing,16,"#D4B5FF"),Count("ExpeditionSamplesCount",samples,270,"#A6E5FF"),Count("ExpeditionStoredCount",stored,524,"#A6E5B9")],Buttons=buttons};
+                Text(legend,16,104,925,22,16,"#BACADA"),Count("ExpeditionDialogueCount",briefing,16,"#D4B5FF"),Count("ExpeditionCarryCount",samples,270,"#A6E5FF"),Count("ExpeditionStoredCount",stored,524,"#A6E5B9")],Buttons=buttons};
         ForgeSceneManifest Room(ForgeSceneManifest scene,string name,ForgeSceneEntity actor,ForgeSceneEntity[] objects,HudDocument hud)=>
             SceneCheckpointAutosave.Write(SceneHud.Write(new ScenePlayer(actor.Id,180).Write(new SceneCamera(actor.Id,.75,
                 new CameraProfile(0,-25,0,0,0,true,-336,-205,336,155)).Write(scene with{Name=L(name),Entities=[..Walls(),actor,..objects]})),hud),true);
@@ -61,7 +61,7 @@ public sealed partial class ProjectService
         var labGraph=Draft(lab,[]);
         // Insert the HUD function first, leaving the pickup restoration chain as the exact Start prefix.
         var function=labGraph.InsertMissionHudRecipe(lab,new(stored,2,labGoal.Id,L("ExpeditionLabInitial"),L("ExpeditionLabProgress"),L("ExpeditionLabReady"),samples,1));
-        foreach(var sample in crystals)labGraph.AttachPersistentCollectible(sample,new(samples,1,L("ExpeditionSamplesCount"),1));
+        foreach(var sample in crystals)labGraph.AttachPersistentCollectible(sample,new(samples,1,L("ExpeditionCarryCount"),1));
         labGraph.AttachStorageTransfer(lab,storage,new(samples,stored,1,1,2,"E",deposit.Id,"Q",withdraw.Id));
         var gate=labGraph.AttachObjectiveGate(finish,new(stored,2,L("ExpeditionFinishBlocked"),ObjectiveGateAction.Win));
         // If carrying nothing, distinguish the first and remaining sample. Stored count alone decides victory.

@@ -44,7 +44,7 @@ internal sealed partial class SceneGraphDraft
         return _missionEditShapes;
     }
 
-    private MissionHudEditShape? RecognizeMissionHudEdit(ForgeSceneManifest scene,GraphFunction function)
+    private MissionHudEditShape? RecognizeMissionHudEdit(ForgeSceneManifest scene,GraphFunction function,bool allowTerminalCaption=false)
     {
         var doc=Document;
         try
@@ -74,7 +74,10 @@ internal sealed partial class SceneGraphDraft
             var recognized=edges.SelectMany(e=>new[]{e.FromNodeId,e.ToNodeId}).ToHashSet();
             Require(recognized.Count==7&&!doc.Connections.Any(e=>(recognized.Contains(e.FromNodeId)||recognized.Contains(e.ToNodeId))&&!edges.Contains(e)));
             // Other read-only calls are supported; other writers/visibility handlers are not silently edited.
-            Require(!doc.Nodes.Any(n=>!recognized.Contains(n.Id)&&n.NodeTypeId is GraphNodeTypes.SetHudText or GraphNodeTypes.SetHudVisible&&ReadId(n,"element_id")==target));
+            Require(!doc.Nodes.Any(n=>!recognized.Contains(n.Id)&&n.NodeTypeId is GraphNodeTypes.SetHudText or GraphNodeTypes.SetHudVisible&&ReadId(n,"element_id")==target&&
+                !(allowTerminalCaption&&n.NodeTypeId==GraphNodeTypes.SetHudText&&doc.Connections.Count(e=>e.ToNodeId==n.Id)==1&&
+                    doc.Connections.Where(e=>e.FromNodeId==n.Id).Take(2).ToArray() is [var terminal]&&terminal.FromPortId=="out"&&terminal.ToPortId=="in"&&
+                    nodes.TryGetValue(terminal.ToNodeId,out var win)&&win.NodeTypeId==GraphNodeTypes.Win)));
             var calls=doc.Nodes.Where(n=>n.NodeTypeId==GraphNodeTypes.CallFunction&&ReadId(n,"function_id")==function.Id).Select(n=>n.Id).ToHashSet();
             Require(calls.Count>=2&&doc.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.Timer&&ReadValue(n,"interval_ticks")==MissionHudRecipeSettings.RefreshTicks.ToString(CultureInfo.InvariantCulture)&&
                 n.Properties.TryGetValue("repeat",out var repeat)&&repeat.ValueKind==JsonValueKind.True&&doc.Connections.Any(e=>e.FromNodeId==n.Id&&e.FromPortId=="out"&&calls.Contains(e.ToNodeId))));

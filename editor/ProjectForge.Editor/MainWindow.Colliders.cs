@@ -33,16 +33,14 @@ public partial class MainWindow
     /// <summary>Restores local size and reflects the saved mask, without creating components on selection.</summary>
     private void RefreshCollider(ForgeSceneEntity? entity)
     {
-        ColliderPanel.IsEnabled = entity is not null;
+        ColliderPanel.IsEnabled = entity is not null && !_fixedObjects.Contains(entity.Id);
         var shape = entity is null ? null : SceneBox2D.Read(entity);
         var path = entity is null ? null : SceneSpriteAnimation.EditorSprite(entity);
         var image = path is null ? null : GetSpriteBitmap(path);
         var pixels=SceneSpriteRegion.Pixels(image,entity is null?null:SceneSpriteRegion.Displayed(entity));
-        var ratio = pixels is not {} dimension ? 64.0 / 36 : (double)dimension.Width / dimension.Height;
-        var w = pixels is null ? 64 : Math.Min(128, 64 * Math.Max(1, ratio));
-        var h = pixels is null ? 36 : Math.Min(128, 64 * Math.Max(1, 1 / ratio));
-        ColliderW.Text = (shape?.Width ?? Math.Min(w, h * ratio)).ToString("G", CultureInfo.CurrentCulture);
-        ColliderH.Text = (shape?.Height ?? Math.Min(h, w / ratio)).ToString("G", CultureInfo.CurrentCulture);
+        var basis = SpritePreviewGeometry.BaseSize(pixels);
+        ColliderW.Text = (shape?.Width ?? basis.Width).ToString("G", CultureInfo.CurrentCulture);
+        ColliderH.Text = (shape?.Height ?? basis.Height).ToString("G", CultureInfo.CurrentCulture);
         ColliderOffsetX.Text = (shape?.OffsetX ?? 0).ToString("G", CultureInfo.CurrentCulture);
         ColliderOffsetY.Text = (shape?.OffsetY ?? 0).ToString("G", CultureInfo.CurrentCulture);
         BodyPlatformInput.IsChecked = shape?.Platformer ?? false;
@@ -77,6 +75,7 @@ public partial class MainWindow
         ColliderState.Text = EditorLocalization.Get(shape is null ? "NoCollider" : shape.Value.Mask is null ? "BoxShape" : "MaskShape");
         ColliderRemove.IsEnabled = shape.HasValue;
         ColliderAuto.IsEnabled = pixels.HasValue;
+        RefreshColliderFitSprite(entity, shape, pixels.HasValue);
     }
 
     /// <summary>Shows only the settings used by the selected gameplay action.</summary>
@@ -107,7 +106,8 @@ public partial class MainWindow
     /// <summary>Commits a shape only after the user applies the edit.</summary>
     private async void OnColliderClick(object? sender, RoutedEventArgs args)
     {
-        if (_currentScene is not { } scene || _dragEntityId.HasValue || _selectedEntityId is not Guid id) return;
+        if (_currentScene is not { } scene || _dragEntityId.HasValue || _selectedEntityId is not Guid id ||
+            ProtectedSelection()) return;
         var entity = scene.Entities.FirstOrDefault(e => e.Id == id);
         if (entity is null) return;
         SceneBox2D? next = null;
@@ -224,7 +224,7 @@ public partial class MainWindow
             next = new SceneBox2D(width, height, mask, offsetX, offsetY, layer, filter, trigger, dynamicBody, density, friction, bounce, gravity, dynamicBody && BodyLockInput.IsChecked == true,
                 dynamicBody && BodyPlatformInput.IsChecked == true, jumpSpeed, dx, dy, seconds, oneWay, action, amount, target, linearDamping, angularDamping, velocityX, velocityY, angularVelocity);
         }
-        if (SceneBox2D.Read(entity) == next) return;
+        if (ProtectedSelection() || SceneBox2D.Read(entity) == next) return;
         RememberScene();
         var updated = SceneDistanceJoint2D.Prune(scene.Entities.Select(e => e.Id == id ? SceneBox2D.Write(e, next) : e).ToArray());
         var retired = scene.Entities.Count(e => SceneDistanceJoint2D.Read(e).HasValue) -

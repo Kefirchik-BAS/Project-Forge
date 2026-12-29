@@ -201,7 +201,7 @@ internal sealed partial class GraphEditorWindow
     };
 
     /// <summary>Validate the target editor while the previous modal is still visible. A failed target never closes it.</summary>
-    private void SwitchTab(GraphSession session, ForgeSceneManifest target, SceneGraphSource? source)
+    private void SwitchTab(GraphSession session, ForgeSceneManifest target, SceneGraphSource? source, Guid? initialNode = null)
     {
         if (_saving || _closePromptPending || !IsVisible || target.SceneId == _scene.SceneId || session.Next is not null) return;
         var previous = CaptureTab(session.Tabs[_scene.SceneId]);
@@ -211,7 +211,8 @@ internal sealed partial class GraphEditorWindow
         session.Tabs[target.SceneId] = next;
         try
         {
-            var prepared = new GraphEditorWindow(_project, next.Scene, next.Source, _targets.Append(_scene).ToArray(), session: session);
+            var prepared = new GraphEditorWindow(_project, next.Scene, next.Source, _targets.Append(_scene).ToArray(), initialNode: initialNode, session: session);
+            if(initialNode.HasValue)prepared.ShowGraphSidebar(GraphSidebarSection.Properties);
             session.Next = new TabTransition(next, previous, prepared, existing is null);
             Close(false);
         }

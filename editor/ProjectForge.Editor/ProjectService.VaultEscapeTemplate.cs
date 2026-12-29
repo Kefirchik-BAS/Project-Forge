@@ -48,7 +48,6 @@ public sealed partial class ProjectService
         SceneGraphDraft Draft(ForgeSceneManifest scene,Guid target)=>SceneGraphDraft.Create(scene.Name,GraphTriggers(scene),
             sceneTargets:new HashSet<Guid>{target},sceneEntities:GraphEntities(scene),sceneButtons:GraphButtons(scene),hudElements:GraphHudElements(scene),hudTexts:GraphHudTexts(scene));
         var campGraph=Draft(camp,vault.SceneId);
-        foreach(var item in crystals)campGraph.AttachPersistentCollectible(item,new(keys,1,L("VaultEscapeKeys")));
         campGraph.AttachLockedPortal(camp,gate,new(keys,2,L("VaultEscapeBlocked"),"E",button.Id,vault.SceneId));
         var exitEntry=campGraph.AttachObjectiveGate(exit,new(core,1,L("VaultEscapeExitBlocked"),ObjectiveGateAction.Win));
         // The acquired core takes precedence over key readiness when returning to the station.
@@ -56,6 +55,7 @@ public sealed partial class ProjectService
         var coreCheck=campGraph.Document.Connections.Single(e=>e.FromNodeId==function&&e.FromPortId=="out").ToNodeId;
         var keysCheck=campGraph.Document.Connections.Single(e=>e.FromNodeId==coreCheck&&e.FromPortId=="false").ToNodeId;
         campGraph.SetProperties(keysCheck,keys,null,2,sessionOperation:"ge");
+        foreach(var item in crystals)campGraph.AttachPersistentCollectible(item,new(keys,1,L("VaultEscapeKeys")));
         // Finish updates the visible objective before the terminal command stops the periodic timer.
         var exitCheck=campGraph.Document.Connections.Single(e=>e.FromNodeId==exitEntry&&e.FromPortId=="out").ToNodeId;
         var exitSuccess=campGraph.Document.Connections.Single(e=>e.FromNodeId==exitCheck&&e.FromPortId=="true").ToNodeId;
@@ -65,8 +65,8 @@ public sealed partial class ProjectService
         campGraph.SetProperties(victory,L("VaultEscapeVictory"),campGoal.Id,0);
         campGraph.Connect(exitSuccess,"out",victory);campGraph.Connect(victory,"out",win);
         var vaultGraph=Draft(vault,camp.SceneId);
-        vaultGraph.AttachPersistentCollectible(artifact,new(core,1,L("VaultEscapeCoreCount")));
         vaultGraph.InsertMissionHudRecipe(vault,new(core,1,vaultGoal.Id,L("VaultEscapeFind"),L("VaultEscapeFind"),L("VaultEscapeBack")));
+        vaultGraph.AttachPersistentCollectible(artifact,new(core,1,L("VaultEscapeCoreCount")));
         void StartMessage(SceneGraphDraft draft,string label)
         {
             var node=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Message&&SceneGraphDraft.ReadValue(n,"text")==L("GraphDefaultMessage"));

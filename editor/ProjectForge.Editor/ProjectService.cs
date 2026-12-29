@@ -284,19 +284,41 @@ public sealed partial class ProjectService
         }
     }
 
+#if FORGE_EDITOR_TEST
+    internal static bool PreviousJointSceneValidationForSmoke { get; set; }
+    internal static bool MeasureJointSceneValidationForSmoke { get; set; }
+    internal static (long Bytes,double Milliseconds) LastJointSceneValidationForSmoke { get; private set; }
+#endif
+
     /// <summary>
     /// Validates entity identity, names, component collections and parent references before persistence.
     /// </summary>
     private static void ValidateSceneEntities(ForgeSceneEntity[] entities)
     {
+#if FORGE_EDITOR_TEST
+        long validationBytes=0,validationTick=0;
+        if(MeasureJointSceneValidationForSmoke)
+        {
+            validationBytes=GC.GetAllocatedBytesForCurrentThread();
+            validationTick=System.Diagnostics.Stopwatch.GetTimestamp();
+        }
+#endif
         if (entities is null)
         {
             throw new InvalidDataException("The scene entity collection is missing.");
         }
 
         var ids = new HashSet<Guid>();
-        foreach (var entity in entities)
+        bool projectJointFacts=entities.Length>=128;
+#if FORGE_EDITOR_TEST
+        projectJointFacts &= !PreviousJointSceneValidationForSmoke;
+#endif
+        // Store only compact facts from this exact strict validation, never decoded mask strings.
+        byte[]? bodyFlags=projectJointFacts?new byte[entities.Length]:null;
+        List<(int Source,SceneDistanceJoint2D Joint)>? joints=null;
+        for(int entityIndex=0;entityIndex<entities.Length;entityIndex++)
         {
+            var entity=entities[entityIndex];
             if (entity is null ||
                 entity.Id == Guid.Empty ||
                 string.IsNullOrWhiteSpace(entity.Name) ||
@@ -320,8 +342,13 @@ public sealed partial class ProjectService
             }
 
             PrefabInstanceRules.Validate(entity.PrefabInstance);
-            _ = SceneBox2D.Read(entity);
-            _ = SceneDistanceJoint2D.Read(entity);
+            var body=SceneBox2D.Read(entity);
+            var joint=SceneDistanceJoint2D.Read(entity);
+            if(bodyFlags is not null)
+            {
+                bodyFlags[entityIndex]=SceneDistanceJoint2D.ValidatedBodyFlags(body);
+                if(joint is { } reviewed)(joints??=[]).Add((entityIndex,reviewed));
+            }
             var spriteComponents = entity.Components
                 .Where(component => component.TypeId == "forge.sprite2d")
                 .ToArray();
@@ -355,11 +382,17 @@ public sealed partial class ProjectService
             }
         }
 
-        SceneDistanceJoint2D.ValidateScene(entities);
+        if(bodyFlags is null)SceneDistanceJoint2D.ValidateScene(entities);
+        else SceneDistanceJoint2D.ValidateReviewedScene(entities,bodyFlags,joints);
         SceneParticleEmitter.ValidateScene(entities);
         SceneLighting2D.Validate(entities);
         SceneShadow2D.Validate(entities);
         _ = SceneHierarchy2D.Validate(entities);
+#if FORGE_EDITOR_TEST
+        if(MeasureJointSceneValidationForSmoke)
+            LastJointSceneValidationForSmoke=(GC.GetAllocatedBytesForCurrentThread()-validationBytes,
+                System.Diagnostics.Stopwatch.GetElapsedTime(validationTick).TotalMilliseconds);
+#endif
     }
 
     /// <summary>

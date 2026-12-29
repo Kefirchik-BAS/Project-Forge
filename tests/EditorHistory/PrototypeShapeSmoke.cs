@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.VisualTree;
@@ -205,5 +206,220 @@ public partial class MainWindow
             !File.ReadAllBytes(Path.Combine(directory,squarePath)).SequenceEqual(squareBytes)||
             !File.ReadAllBytes(Path.Combine(directory,diamondPath)).SequenceEqual(diamondBytes))
             throw new Exception("Prototype scene and image roundtrip incorrect.");
+
+        // A novice can directly size a neutral shape in world units, without deriving scale factors.
+        var savedPrototype=_currentScene!;
+        RefreshHierarchy(entity.Id);
+        InspectorScrollViewer.GetLogicalDescendants().OfType<Expander>()
+            .Single(section=>Equals(section.Tag,"HeadingTransform")).IsExpanded=true;
+        SpriteWorldSizeExpander.IsExpanded=true;
+        await Until(()=>SpriteWorldSizeExpander.IsEffectivelyVisible&&ApplySpriteWorldSize.IsEnabled&&
+            SpriteWorldWidthInput.Text=="64"&&SpriteWorldHeightInput.Text=="64","Direct static sprite dimensions unavailable.");
+        ApplySpriteWorldSize.BringIntoView();
+        await Until(()=>ApplySpriteWorldSize.TranslatePoint(new Point(ApplySpriteWorldSize.Bounds.Width/2,
+            ApplySpriteWorldSize.Bounds.Height/2),this) is Point point&&this.InputHitTest(point) is Visual hit&&
+            hit.GetSelfAndVisualAncestors().Contains(ApplySpriteWorldSize),"Sprite size Apply was not actually hittable.");
+        SpriteWorldWidthInput.Text="128";SpriteWorldHeightInput.Text="32";Click(ApplySpriteWorldSize);
+        var sizedCircle=_currentScene!;var circlePose=ForgeSceneTransform2D.Read(savedPrototype.Entities.Single(item=>item.Id==entity.Id));
+        var resizedCircle=sizedCircle.Entities.Single(item=>item.Id==entity.Id);
+        await Until(()=>SceneCanvas.Children.OfType<Border>().SingleOrDefault(marker=>Equals(marker.Tag,entity.Id)) is {} marker&&
+            Math.Abs(marker.Width-Math.Clamp(128*_cameraZoom,8,640))<1e-6&&
+            Math.Abs(marker.Height-Math.Clamp(32*_cameraZoom,8,640))<1e-6,"World size did not update actual viewport geometry.");
+        if(ForgeSceneTransform2D.Read(resizedCircle)!=(circlePose with{ScaleX=2,ScaleY=.5})||
+            ForgeSceneSprite2D.ReadAssetPath(resizedCircle)!=path||SceneSpriteRegion.Read(resizedCircle) is not null||
+            !ReferenceEquals(savedPrototype.Entities.Single(item=>item.Id==square.Id),sizedCircle.Entities.Single(item=>item.Id==square.Id))||
+            !File.ReadAllBytes(Path.Combine(directory,path)).SequenceEqual(circleBytes))
+            throw new Exception("Direct world dimensions changed source, unrelated object or pose fields.");
+        MoveHistory(false);
+        if(!ReferenceEquals(savedPrototype,_currentScene)||UndoMenu.IsEnabled)throw new Exception("World size was not one Undo.");
+        MoveHistory(true);
+        if(!ReferenceEquals(sizedCircle,_currentScene))throw new Exception("World size redo changed snapshot.");
+
+        // Use the ordinary atlas cell picker on the second static sprite; its 32×64 cell has the 64×128 world basis.
+        RefreshHierarchy(square.Id);
+        Click(SelectSpriteRegionButton);
+        await Until(()=>OwnedWindows.OfType<TileAtlasWindow>().Any(window=>window.IsVisible),"Static atlas picker unavailable.");
+        var atlas=OwnedWindows.OfType<TileAtlasWindow>().Single(window=>window.IsVisible);
+        try
+        {
+            var rows=atlas.GetVisualDescendants().OfType<TextBox>().Single(box=>box.Name=="TileAtlasRows");
+            rows.Text="1";
+            var view=atlas.GetVisualDescendants().OfType<Control>().Single(control=>control.Name=="TileAtlasPreview");
+            await Until(()=>view.Bounds.Width>20&&view.Bounds.Height>20,"Atlas preview did not lay out.");
+            await Task.Delay(80);
+            double side=Math.Min(view.Bounds.Width,view.Bounds.Height);
+            var atlasPoint=view.TranslatePoint(new Point((view.Bounds.Width-side)/2+side*.75,
+                (view.Bounds.Height-side)/2+side*.5),atlas)??throw new Exception("Atlas sprite selection point unavailable.");
+            var pointer=new Pointer(257,PointerType.Mouse,true);
+            view.RaiseEvent(new PointerPressedEventArgs(view,pointer,atlas,atlasPoint,1,
+                new PointerPointProperties(RawInputModifiers.LeftMouseButton,PointerUpdateKind.LeftButtonPressed),KeyModifiers.None,1));
+            var select=atlas.GetVisualDescendants().OfType<Button>().Single(button=>button.Name=="TileAtlasSelectRegion");
+            await Until(()=>select.IsEnabled,"Expected atlas cell was not selectable.");
+            Click(select);
+            await Until(()=>!atlas.IsVisible&&SceneSpriteRegion.Read(_currentScene!.Entities.Single(item=>item.Id==square.Id))==new TileSourceRect(32,0,32,64),
+                "Ordinary atlas cell selection did not choose the exact right half.");
+        }
+        finally{if(atlas.IsVisible)atlas.Close(null);}
+        var croppedScene=_currentScene!;var cropped=croppedScene.Entities.Single(item=>item.Id==square.Id);
+        var cropPose=ForgeSceneTransform2D.Read(cropped);
+        await Until(()=>SpriteWorldWidthInput.Text=="64"&&SpriteWorldHeightInput.Text=="128"&&ApplySpriteWorldSize.IsEnabled,
+            "Direct size did not use the exact cropped sprite aspect.");
+
+        Click(LockButton);
+        if(ApplySpriteWorldSize.IsEnabled)throw new Exception("Locked sprite size was editable.");
+        Click(ApplySpriteWorldSize);
+        if(!ReferenceEquals(croppedScene,_currentScene))throw new Exception("Locked sprite changed size.");
+        Click(LockButton);
+        SpriteWorldWidthInput.Text="10000";SpriteWorldHeightInput.Text="64";Click(ApplySpriteWorldSize);
+        if(!ReferenceEquals(croppedScene,_currentScene))throw new Exception("Out-of-range world scale was accepted.");
+        // Replacing the source dimensions after review must not use a stale cached bitmap or old crop.
+        string squareFile=Path.Combine(directory,squarePath);
+        using(var smaller=new SKBitmap(32,32))
+        {
+            smaller.Erase(SKColors.White);using var encodedImage=SKImage.FromBitmap(smaller);
+            using var png=encodedImage.Encode(SKEncodedImageFormat.Png,100);File.WriteAllBytes(squareFile,png.ToArray());
+        }
+        try
+        {
+            SpriteWorldWidthInput.Text="96";SpriteWorldHeightInput.Text="64";Click(ApplySpriteWorldSize);
+            if(!ReferenceEquals(croppedScene,_currentScene)||ApplySpriteWorldSize.IsEnabled)
+                throw new Exception("Stale atlas dimensions accepted a world-size edit.");
+        }
+        finally{File.WriteAllBytes(squareFile,squareBytes);}
+        RefreshHierarchy(square.Id);
+        await Until(()=>ApplySpriteWorldSize.IsEnabled&&SpriteWorldWidthInput.Text=="64"&&SpriteWorldHeightInput.Text=="128",
+            "Restored exact atlas was not re-reviewed.");
+        SpriteWorldWidthInput.Text="96";SpriteWorldHeightInput.Text="64";Click(ApplySpriteWorldSize);
+        var sizedAtlas=_currentScene!;var actual=sizedAtlas.Entities.Single(item=>item.Id==square.Id);
+        if(ForgeSceneTransform2D.Read(actual)!=(cropPose with{ScaleX=1.5,ScaleY=.5})||
+            SceneSpriteRegion.Read(actual)!=new TileSourceRect(32,0,32,64)||
+            ForgeSceneSprite2D.ReadAssetPath(actual)!=squarePath||
+            !ReferenceEquals(sizedCircle.Entities.Single(item=>item.Id==entity.Id),sizedAtlas.Entities.Single(item=>item.Id==entity.Id))||
+            !File.ReadAllBytes(squareFile).SequenceEqual(squareBytes))
+            throw new Exception("Atlas size altered crop/source/other object or used whole-image basis.");
+        await Task.Delay(120);CaptureEditorView("prototype-world-size-atlas");
+        MoveHistory(false);
+        if(!ReferenceEquals(croppedScene,_currentScene))throw new Exception("Atlas world size was not one Undo.");
+        MoveHistory(true);
+        if(!ReferenceEquals(sizedAtlas,_currentScene)||!await SaveCurrentAsync())throw new Exception("Atlas world size redo/save failed.");
+        await ShowProjectAsync(_currentProject!);
+        if(ForgeSceneTransform2D.Read(_currentScene!.Entities.Single(item=>item.Id==square.Id))!=ForgeSceneTransform2D.Read(actual)||
+            SceneSpriteRegion.Read(_currentScene.Entities.Single(item=>item.Id==square.Id))!=new TileSourceRect(32,0,32,64)||
+            ForgeSceneTransform2D.Read(_currentScene.Entities.Single(item=>item.Id==entity.Id))!=ForgeSceneTransform2D.Read(resizedCircle)||
+            !File.ReadAllBytes(squareFile).SequenceEqual(squareBytes)||!File.ReadAllBytes(Path.Combine(directory,path)).SequenceEqual(circleBytes))
+            throw new Exception("World-size save/reopen did not retain authored scale, crop or source bytes.");
+
+        // One explicit rectangle for the sized atlas now needs no manual collider fields.
+        var collisionBaseline=_currentScene!;
+        RefreshHierarchy(square.Id);
+        var colliderSection=InspectorScrollViewer.GetLogicalDescendants().OfType<Expander>()
+            .Single(section=>Equals(section.Tag,"ColliderHeader"));
+        if(colliderSection.GetLogicalParent() is not Border{IsVisible:true})
+            throw new Exception("Ordinary static sprite did not offer existing collider section.");
+        colliderSection.IsExpanded=true;
+        await Until(()=>ColliderFitSpriteButton.IsEffectivelyVisible&&ColliderFitSpriteButton.IsEnabled&&
+            ColliderFitSpriteButton.Bounds.Height>10&&ColliderFitSpriteButton.Bounds.Width>20,
+            "Direct fitted collider command unavailable.");
+        // Visibility alone precedes the expander's layout and its scroll extent update.
+        // Reveal the actual button after layout, then scroll its centre into the inspector viewport
+        // just as a reader would scroll down the long Collider card; never bypass the real hit test.
+        UpdateLayout();
+        ColliderFitSpriteButton.BringIntoView();
+        bool FitHittable()
+        {
+            var bounds=ColliderFitSpriteButton.Bounds;
+            var center=new Point(bounds.Width/2,bounds.Height/2);
+            return ColliderFitSpriteButton.TranslatePoint(center,this) is Point pt&&
+                this.InputHitTest(pt) is Visual hit&&hit.GetSelfAndVisualAncestors().Contains(ColliderFitSpriteButton);
+        }
+        await Until(()=>
+        {
+            UpdateLayout();
+            if(FitHittable())return true;
+            if(ColliderFitSpriteButton.TranslatePoint(new Point(ColliderFitSpriteButton.Bounds.Width/2,
+                ColliderFitSpriteButton.Bounds.Height/2),InspectorScrollViewer) is Point inside&&
+                InspectorScrollViewer.Viewport.Height>0)
+            {
+                var scroll=InspectorScrollViewer;
+                scroll.Offset=new Vector(scroll.Offset.X, Math.Clamp(scroll.Offset.Y+inside.Y-scroll.Viewport.Height/2,
+                    0,Math.Max(0,scroll.Extent.Height-scroll.Viewport.Height)));
+            }
+            return false;
+        },"Fitted collider button was not hittable in the scrolled inspector.");
+        Click(ColliderFitSpriteButton);
+        var addedCollider=_currentScene!;
+        ForgeSceneEntity Square()=>_currentScene!.Entities.Single(item=>item.Id==square.Id);
+        ForgeSceneEntity Circle()=>_currentScene!.Entities.Single(item=>item.Id==entity.Id);
+        var fitted=SceneBox2D.Read(Square())??throw new Exception("No direct fitted box.");
+        var world=fitted.Parts(ForgeSceneTransform2D.Read(Square())).Single();
+        if(fitted!=new SceneBox2D(64,128)||Math.Abs(world.HalfX*2-96)>1e-6||Math.Abs(world.HalfY*2-64)>1e-6||
+            !ReferenceEquals(collisionBaseline.Entities.Single(item=>item.Id==entity.Id),Circle()))
+            throw new Exception("Collider did not match the transformed atlas world size.");
+        MoveHistory(false);
+        if(!ReferenceEquals(collisionBaseline,_currentScene)||UndoMenu.IsEnabled)throw new Exception("Fitted collider was not one Undo.");
+        MoveHistory(true);if(!ReferenceEquals(addedCollider,_currentScene))throw new Exception("Fitted collider redo mismatch.");
+
+        // Change stored body geometry and physical settings through the ordinary inspector, then fit only geometry.
+        ColliderW.Text="40";ColliderH.Text="20";ColliderOffsetX.Text="5";ColliderOffsetY.Text="-3";
+        ColliderDynamic.IsChecked=true;ColliderLayerChoice.SelectedIndex=2;BodyDensityInput.Text="2.5";
+        BodyFrictionInput.Text="0.6";BodyBounceInput.Text="0.2";BodyGravityInput.Text="0.5";BodyLinearDampingInput.Text="1.5";
+        Click(ColliderApply);
+        var authoredBody=SceneBox2D.Read(Square())??throw new Exception("Dynamic fixture body absent.");
+        if(!authoredBody.Dynamic||authoredBody.Width!=40||authoredBody.OffsetX!=5||authoredBody.Density!=2.5||authoredBody.Layer!=3)
+            throw new Exception("Ordinary body fixture settings not applied.");
+        RefreshHierarchy(entity.Id);Click(ColliderFitSpriteButton);
+        if(SceneBox2D.Read(Circle())!=new SceneBox2D(64,64))throw new Exception("Full sprite fitted box incorrect.");
+        var joint=new SceneDistanceJoint2D(entity.Id,Length:78);
+        RememberScene();_currentScene=_currentScene! with{Entities=_currentScene.Entities.Select(item=>item.Id==square.Id?
+            SceneDistanceJoint2D.Write(item,joint):item).ToArray()};
+        RefreshHierarchy(square.Id);
+        var withJoint=_currentScene!;var jointComponent=Square().Components.Single(c=>c.TypeId==SceneDistanceJoint2D.TypeId);
+        Click(ColliderFitSpriteButton);
+        var fittedBodyScene=_currentScene!;
+        if(SceneBox2D.Read(Square())!=(authoredBody with{Width=64,Height=128,OffsetX=0,OffsetY=0})||
+            SceneDistanceJoint2D.Read(Square())!=joint||!ReferenceEquals(jointComponent,Square().Components.Single(c=>c.TypeId==SceneDistanceJoint2D.TypeId))||
+            !ReferenceEquals(withJoint.Entities.Single(item=>item.Id==entity.Id),Circle()))
+            throw new Exception("Geometry-only collider fit changed body settings or retained joint.");
+        MoveHistory(false);if(!ReferenceEquals(withJoint,_currentScene))throw new Exception("Body refit not one Undo.");
+        MoveHistory(true);if(!ReferenceEquals(fittedBodyScene,_currentScene))throw new Exception("Body refit redo mismatch.");
+        Click(LockButton);
+        if(ColliderPanel.IsEnabled||ColliderFitSpriteButton.IsEnabled)throw new Exception("Protected collider still editable.");
+        Click(ColliderFitSpriteButton);Click(ColliderRemove);
+        if(!ReferenceEquals(fittedBodyScene,_currentScene))throw new Exception("Protected collider changed through actual commit path.");
+        Click(LockButton);
+
+        // A geometry refit also preserves a real trigger's local gameplay settings.
+        RefreshHierarchy(entity.Id);
+        ColliderW.Text="30";ColliderH.Text="18";ColliderOffsetX.Text="2";ColliderOffsetY.Text="6";
+        ColliderTrigger.IsChecked=true;TriggerActionChoice.SelectedIndex=4;TriggerAmountInput.Text="17";
+        ColliderLayerChoice.SelectedIndex=1;Click(ColliderApply);
+        var authoredTrigger=SceneBox2D.Read(Circle())??throw new Exception("Trigger fixture absent.");
+        if(!authoredTrigger.IsTrigger||authoredTrigger.TriggerAction!=4||authoredTrigger.TriggerAmount!=17)
+            throw new Exception("Trigger fixture settings not applied.");
+        var beforeTriggerFit=_currentScene!;Click(ColliderFitSpriteButton);var triggerFit=_currentScene!;
+        if(SceneBox2D.Read(Circle())!=(authoredTrigger with{Width=64,Height=64,OffsetX=0,OffsetY=0}))
+            throw new Exception("Trigger refit changed gameplay attributes.");
+        MoveHistory(false);if(!ReferenceEquals(beforeTriggerFit,_currentScene))throw new Exception("Trigger fit not one Undo.");
+        MoveHistory(true);if(!ReferenceEquals(triggerFit,_currentScene))throw new Exception("Trigger fit redo mismatch.");
+
+        // An existing authored mask requires the ordinary mask tool; quick fit must never silently erase it.
+        RefreshHierarchy(square.Id);var rectangular=SceneBox2D.Read(Square())!.Value;
+        RememberScene();_currentScene=_currentScene! with{Entities=_currentScene.Entities.Select(item=>item.Id==square.Id?
+            SceneBox2D.Write(item,rectangular with{Mask=new string('1',1024)}):item).ToArray()};
+        var masked=_currentScene!;RefreshHierarchy(square.Id);
+        if(ColliderFitSpriteButton.IsEnabled)throw new Exception("Quick rectangle fit exposed for authored mask.");
+        Click(ColliderFitSpriteButton);
+        if(!ReferenceEquals(masked,_currentScene))throw new Exception("Quick fit replaced an authored mask.");
+        MoveHistory(false);if(!ReferenceEquals(triggerFit,_currentScene))throw new Exception("Mask fixture undo.");
+        await Task.Delay(120);CaptureEditorView("prototype-collider-fit");
+        var expectedSquareBox=SceneBox2D.Read(Square());var expectedCircleBox=SceneBox2D.Read(Circle());
+        if(!File.ReadAllBytes(squareFile).SequenceEqual(squareBytes)||!File.ReadAllBytes(Path.Combine(directory,path)).SequenceEqual(circleBytes)||
+            !await SaveCurrentAsync())throw new Exception("Collider fit altered image resources or save failed.");
+        await ShowProjectAsync(_currentProject!);
+        if(SceneBox2D.Read(Square())!=expectedSquareBox||SceneBox2D.Read(Circle())!=expectedCircleBox||
+            SceneSpriteRegion.Read(Square())!=new TileSourceRect(32,0,32,64)||
+            ForgeSceneTransform2D.Read(Square())!=ForgeSceneTransform2D.Read(actual)||
+            !File.ReadAllBytes(squareFile).SequenceEqual(squareBytes)||!File.ReadAllBytes(Path.Combine(directory,path)).SequenceEqual(circleBytes))
+            throw new Exception("Collider fit did not survive exact scene reopen.");
     }
 }
