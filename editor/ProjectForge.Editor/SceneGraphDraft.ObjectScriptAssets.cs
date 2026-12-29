@@ -281,7 +281,7 @@ internal sealed partial class SceneGraphDraft
         Dictionary<Guid,Dictionary<string,JsonElement>> Values, Dictionary<Guid,LinkedVariable>? Defaults=null,JsonElement? Wiring=null);
     internal sealed record FileEdit(Guid Owner, Guid Node, string Type, string Field,
         JsonElement Baseline, JsonElement Local, JsonElement Incoming, bool IsVariable=false,bool IsWiring=false,
-        Dictionary<Guid,Guid>? Added=null,Guid[]? Removed=null,bool LocalRemoval=false)
+        Dictionary<Guid,Guid>? Added=null,Guid[]? Removed=null,bool LocalRemoval=false,Dictionary<Guid,Guid>? Bindings=null)
     {
         internal bool Conflict => LocalRemoval || !JsonElement.DeepEquals(Baseline,Local) && !JsonElement.DeepEquals(Local,Incoming);
     }
@@ -290,6 +290,15 @@ internal sealed partial class SceneGraphDraft
     /// <summary>Track only known editable literals. References, bindings and keyboard assignments remain local.</summary>
     private static bool SyncLiteral(string field) => field is "value" or "text" or "visible" or "percent" or "rgb"
         or "x_percent" or "y_percent" or "x_tenths" or "y_tenths" or "degrees" or "x" or "y" or "mode";
+
+    /// <summary>Allow integer actions and comparisons whose operands can be mapped to this instance.</summary>
+    private static bool ScriptIntegerNode(string type)=>type is
+        GraphNodeTypes.SetInt or GraphNodeTypes.AddInt or GraphNodeTypes.SubtractInt or
+        GraphNodeTypes.MultiplyInt or GraphNodeTypes.DivideInt or GraphNodeTypes.ModuloInt or
+        GraphNodeTypes.BranchIntGe or GraphNodeTypes.BranchIntGt or GraphNodeTypes.BranchIntLe or
+        GraphNodeTypes.BranchIntLt or GraphNodeTypes.BranchIntEq or GraphNodeTypes.BranchIntNe;
+
+    private static bool TrackedField(string key)=>SyncLiteral(key)||GraphObjectScriptPackageFile.VariableProperty(key);
 
     private static List<Link> ReadLinks(GraphDocument graph)
     {
@@ -332,6 +341,9 @@ internal sealed partial class SceneGraphDraft
             Binding:new LinkedVariable(next.Variables[Document.Variables.Length+i].Id,
                 v.DefaultValue ?? JsonSerializer.SerializeToElement(0))))
             .ToDictionary(p=>p.Id,p=>p.Binding);
+        foreach (var copy in next.Nodes.Skip(Document.Nodes.Length).Select((node,i)=>(node,i)))
+            foreach (var property in copy.node.Properties.Where(p=>GraphObjectScriptPackageFile.VariableProperty(p.Key)))
+                values[package.Nodes[copy.i].Id][property.Key]=property.Value;
         links.Add(new Link(owner,ids,values,defaults,WireSnapshot(package,ids)));
         return WriteLinks(next,links);
     }
@@ -361,7 +373,7 @@ internal sealed partial class SceneGraphDraft
                 var added=source.Keys.Except(ids.Keys).ToDictionary(id=>id,_=>Guid.NewGuid());
                 var removed=ids.Keys.Except(source.Keys).ToArray();
                 bool localRemoval=false;
-                // Only self-targeting actions with literal settings can move across graphs without binding remaps.
+                // References must belong to this copy. Never resolve a variable by its display name.
                 if (added.Count+removed.Length>0)
                 {
                     if (link.Wiring is null || package.Functions.Length!=0 ||
@@ -370,17 +382,23 @@ internal sealed partial class SceneGraphDraft
                     foreach (var id in added.Keys)
                     {
                         var action=source[id];
-                        if (!action.Properties.ContainsKey("entity_id") || incomingNotes.ContainsKey(id) ||
-                            action.Properties.Keys.Any(k=>k!="entity_id" && !SyncLiteral(k))) return false;
+                        if (incomingNotes.ContainsKey(id) ||
+                            (!action.Properties.ContainsKey("entity_id") && !ScriptIntegerNode(action.NodeTypeId)) ||
+                            action.Properties.Keys.Any(k=>k!="entity_id" && !TrackedField(k))) return false;
+                        foreach (var key in action.Properties.Keys.Where(GraphObjectScriptPackageFile.VariableProperty))
+                            if (ReadId(action,key) is not Guid variable || link.Defaults?.ContainsKey(variable)!=true)
+                                return false;
                     }
                     foreach (var id in removed)
                     {
                         if (!nodes.TryGetValue(ids[id],out var action) || roots.Contains(action.Id) ||
-                            notes.ContainsKey(action.Id) || ReadId(action,"entity_id")!=link.Owner ||
+                            notes.ContainsKey(action.Id) ||
+                            (action.Properties.ContainsKey("entity_id") ? ReadId(action,"entity_id")!=link.Owner :
+                                !ScriptIntegerNode(action.NodeTypeId)) ||
                             !link.Values.TryGetValue(id,out var saved) ||
-                            action.Properties.Keys.Any(k=>k!="entity_id" && !SyncLiteral(k))) return false;
+                            action.Properties.Keys.Any(k=>k!="entity_id" && !TrackedField(k))) return false;
                         localRemoval |= saved.Any(p=>!action.Properties.TryGetValue(p.Key,out var value) ||
-                            !JsonElement.DeepEquals(p.Value,value)) || action.Properties.Count!=saved.Count+1;
+                            !JsonElement.DeepEquals(p.Value,value)) || action.Properties.Keys.Count(TrackedField)!=saved.Count;
                     }
                 }
                 foreach (var (original,local) in ids)
@@ -399,7 +417,8 @@ internal sealed partial class SceneGraphDraft
                 if (link.Wiring is not {} baseline) return JsonElement.DeepEquals(current,proposed);
                 if (!JsonElement.DeepEquals(baseline,proposed))
                     edits.Add(new(link.Owner,ids[package.Events[0].EntryNodeId],"","wiring",baseline,current,proposed,IsWiring:true,
-                        Added:added,Removed:removed.Select(id=>ids[id]).ToArray(),LocalRemoval:localRemoval));
+                        Added:added,Removed:removed.Select(id=>ids[id]).ToArray(),LocalRemoval:localRemoval,
+                        Bindings:link.Defaults?.ToDictionary(p=>p.Key,p=>p.Value.Local)));
                 return true;
             }
             if (!Compatible()) { skipped++; continue; }
@@ -473,9 +492,11 @@ internal sealed partial class SceneGraphDraft
                 var actions=review.Package.Nodes.Where(n=>added.ContainsKey(n.Id)).Select(n=>
                 {
                     link.Nodes.Add(n.Id,added[n.Id]);
-                    link.Values.Add(n.Id,n.Properties.Where(p=>SyncLiteral(p.Key)).ToDictionary(p=>p.Key,p=>p.Value));
-                    var properties=new Dictionary<string,JsonElement>(n.Properties)
-                        { ["entity_id"]=JsonSerializer.SerializeToElement(link.Owner) };
+                    var properties=new Dictionary<string,JsonElement>(n.Properties);
+                    if (properties.ContainsKey("entity_id")) properties["entity_id"]=JsonSerializer.SerializeToElement(link.Owner);
+                    foreach (var key in n.Properties.Keys.Where(GraphObjectScriptPackageFile.VariableProperty))
+                        properties[key]=JsonSerializer.SerializeToElement(link.Defaults![ReadId(n,key)!.Value].Local);
+                    link.Values.Add(n.Id,properties.Where(p=>TrackedField(p.Key)).ToDictionary(p=>p.Key,p=>p.Value));
                     return n with { Id=added[n.Id],Properties=properties,Position=n.Position with {
                         X=anchor.X+(n.Position.X-origin.X),Y=anchor.Y+(n.Position.Y-origin.Y) } };
                 }).ToArray();

@@ -305,11 +305,26 @@ internal sealed partial class GraphEditorWindow
             var removed=edit.Removed ?? Array.Empty<Guid>();
             string Name(Guid id)=>NodeLabel(review.Source.Nodes.SingleOrDefault(n=>n.Id==id)?.NodeTypeId ??
                 review.Package.Nodes.Single(n=>additions.GetValueOrDefault(n.Id)==id).NodeTypeId)+" ["+id.ToString("N")[..8]+"]";
+            string Describe(Guid id)
+            {
+                bool added=additions.ContainsValue(id);
+                var node=added ? review.Package.Nodes.Single(n=>additions.GetValueOrDefault(n.Id)==id)
+                    : review.Source.Nodes.Single(n=>n.Id==id);
+                var names=new List<string>();
+                foreach (var key in node.Properties.Keys.Where(GraphObjectScriptPackageFile.VariableProperty))
+                {
+                    if (SceneGraphDraft.ReadId(node,key) is not Guid variable) continue;
+                    if (added && edit.Bindings?.TryGetValue(variable,out var local)==true) variable=local;
+                    names.Add(review.Source.Variables.FirstOrDefault(v=>v.Id==variable)?.Name ?? variable.ToString("N")[..8]);
+                }
+                if (SceneGraphDraft.ReadValue(node,"value") is {} literal) names.Add(literal);
+                return Name(id)+(names.Count==0 ? "" : " · "+string.Join(" · ",names));
+            }
             string Line(SceneGraphDraft.ScriptWire wire)=>Name(wire.From)+"."+wire.Output+" → "+Name(wire.To)+"."+wire.Input;
             var old=edit.Local.Deserialize<SceneGraphDraft.ScriptWire[]>()!;
             var updated=edit.Incoming.Deserialize<SceneGraphDraft.ScriptWire[]>()!;
-            var lines=removed.Select(id=>"− "+T("ObjActionNode")+" "+Name(id))
-                .Concat(additions.Values.Select(id=>"+ "+T("ObjActionNode")+" "+Name(id)))
+            var lines=removed.Select(id=>"− "+T("ObjActionNode")+" "+Describe(id))
+                .Concat(additions.Values.Select(id=>"+ "+T("ObjActionNode")+" "+Describe(id)))
                 .Concat(old.Except(updated).Select(w=>"− "+Line(w)).Concat(updated.Except(old).Select(w=>"+ "+Line(w))));
             return string.Join("\n",lines.DefaultIfEmpty(T("ObjCurrent")));
         }
