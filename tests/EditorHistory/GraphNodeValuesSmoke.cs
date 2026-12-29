@@ -505,6 +505,13 @@ public partial class MainWindow
         var bounds=SceneGraphDraft.ParameterOwners(GraphJson.Parse(GraphJson.Serialize(paramsDraft.Document)));
         if(bounds[firstParam].Minimum!=-5 || bounds[firstParam].Maximum!=10 || !bounds[secondParam].Toggle)
             throw new Exception("Input modes lost after graph reload.");
+        var hudRows=HudEditorWindow.ParameterRows(paramsDraft.Document,
+            [new ForgeSceneEntity {Id=a,Name="Door"},new ForgeSceneEntity {Id=b,Name="Door"}]);
+        var battery=hudRows.Single(r=>r.Source.VariableId==firstParam);
+        if(hudRows.Length!=2 || battery.Low!=-5 || battery.High!=10 || battery.Sample!=4 ||
+            hudRows.Single(r=>r.Id==secondParam).High!=1 ||
+            HudEditorWindow.ParameterRows(paramsDraft.Document,[new ForgeSceneEntity {Id=b}]).Single().Id!=secondParam)
+            throw new Exception("HUD parameter source or meter limits lost.");
         var stable=paramsDraft.Document;
         try { paramsDraft.SaveObjectParameter(b,"Door","Active",2,secondParam,toggle:true);
             throw new Exception("Invalid flag accepted."); }
