@@ -10,16 +10,19 @@ namespace ProjectForge.Editor;
 
 internal sealed partial class GraphEditorWindow
 {
-    /// <summary>Capture the built-in catalog once per palette; show only packages fitting the selected route.</summary>
-    private PaletteChoice[] ReadyFunctionChoices(Guid source,string port)
+    /// <summary>Capture one library snapshot for each authoring palette; reuse the same package identity across rule cards.</summary>
+    private PaletteChoice[] BuiltInFunctionChoices()
     {
         if(_workspace.HiddenCategories.Contains(PaletteCategory(GraphNodeTypes.CallFunction)))return [];
         IEnumerable<PaletteChoice> Group(GraphDocument catalog,string? label=null)=>
             new SceneGraphDraft(catalog,[]).LocalFunctions().Select(f=>GraphFunctionPackage.Capture(catalog,f.Id))
-                .Where(package=>_draft.CanInsertReadyFunction(package,source,port))
                 .Select(package=>new PaletteChoice(GraphNodeTypes.CallFunction,label is null?package.Root.Name:label+" · "+package.Root.Name,package.Root,package));
         return Group(GraphFunctionRecipeCatalog.Create()).Concat(Group(GraphFunctionRecipeCatalog.CreateGameplay(),T("GraphFunctionLibraryGameplay"))).ToArray();
     }
+
+    /// <summary>Show only packages that fit the selected route.</summary>
+    private PaletteChoice[] ReadyFunctionChoices(Guid source,string port)=>BuiltInFunctionChoices().Where(choice=>
+        choice.Ready is { } package&&_draft.CanInsertReadyFunction(package,source,port)).ToArray();
 
     /// <summary>Reserve a common empty rectangle for the connected call and its independent function body.</summary>
     private (GraphPosition Body,GraphPosition Call) ReadyFunctionPositions(GraphFunctionPackage package,double x,double y)
@@ -34,11 +37,13 @@ internal sealed partial class GraphEditorWindow
 
     /// <summary>Review literal or exact-variable inputs and result destinations for an imported or existing function.</summary>
     private async Task<ReadyFunctionBindings?> ConfigureFunctionAsync(GraphFunction root,Guid source,GraphDocument original,
-        Func<bool> canInsert,bool importing,GraphNode? existingCall=null)
+        Func<bool> canInsert,bool importing,GraphNode? existingCall=null,Window? dialogOwner=null,Guid? ownerFilter=null,
+        ReadyFunctionBindings? pending=null,IReadOnlyCollection<string>? reservedNames=null)
     {
         if(!ReferenceEquals(original,_draft.Document)||!canInsert())return null;
         var owners=SceneGraphDraft.ParameterOwners(original);
-        var choices=_draft.VariablesForNode(source).Select(v=>new Choice(v.Id,
+        var choices=(source==Guid.Empty?original.Variables:_draft.VariablesForNode(source))
+            .Where(v=>ownerFilter is null||!owners.TryGetValue(v.Id,out var binding)||binding.Entity==ownerFilter).Select(v=>new Choice(v.Id,
             (owners.TryGetValue(v.Id,out var own)?((_scene.Entities.FirstOrDefault(e=>e.Id==own.Entity)?.Name??T("GraphMissing"))+" · "+own.Label):v.Name)+
             " ["+v.Id.ToString("N")[..8]+"]")).ToArray();
         var dialog=new Window {Name="GraphReadyFunctionWindow",Title=T("GraphReadyConfigure"),Width=640,Height=580,
@@ -46,7 +51,7 @@ internal sealed partial class GraphEditorWindow
         var fields=new StackPanel{Spacing=8};
         var header=Label(root.Name,true);header.Foreground=Brush.Parse("#FFC070");fields.Children.Add(header);
         fields.Children.Add(Label(root.Description??""));
-        fields.Children.Add(Label(T(existingCall is not null?"GraphEditCallHelp":importing?"GraphReadyHelp":"GraphExistingFunctionHelp")));
+        fields.Children.Add(Label(T(dialogOwner is not null?"GraphRuleFunctionReviewHelp":existingCall is not null?"GraphEditCallHelp":importing?"GraphReadyHelp":"GraphExistingFunctionHelp")));
         var inputFields=new List<(GraphFunctionParameter Parameter,ComboBox Mode,TextBox Literal,Guid DefaultId)>();
         var outputFields=new List<(GraphFunctionParameter Parameter,ComboBox Mode,TextBox Name)>();
         var literal=new Choice(Guid.Empty,T("GraphFunctionLiteral"));
@@ -54,7 +59,7 @@ internal sealed partial class GraphEditorWindow
         var create=new Choice(Guid.NewGuid(),T("GraphReadyNewVariable"));
         var inputModes=new[]{literal}.Concat(choices).ToArray();
         var outputModes=new[]{discard,create}.Concat(choices).ToArray();
-        var reserved=original.Variables.Select(v=>v.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var reserved=original.Variables.Select(v=>v.Name).Concat(reservedNames??Array.Empty<string>()).ToHashSet(StringComparer.OrdinalIgnoreCase);
         string Suggest(string parameter)
         {
             var baseName=root.Name+" · "+parameter;
@@ -69,12 +74,12 @@ internal sealed partial class GraphEditorWindow
             int i=inputFields.Count;
             var defaultId=Guid.NewGuid();
             var options=existingCall is null?inputModes:new[]{new Choice(defaultId,EditorLocalization.Format("GraphFunctionUseDefault",p.DefaultValue))}.Concat(inputModes).ToArray();
-            var binding=existingCall is null?default:SceneGraphDraft.ReadCallBinding(existingCall,"inputs",p.Id);
+            var binding=existingCall is null?(pending?.Inputs.TryGetValue(p.Id,out var reviewed)==true?reviewed:default):SceneGraphDraft.ReadCallBinding(existingCall,"inputs",p.Id);
             int selected=0;
             string number=p.DefaultValue.ToString(CultureInfo.InvariantCulture);
-            if(existingCall is not null)
+            if(existingCall is not null||pending is not null)
             {
-                if(binding.ValueKind==JsonValueKind.Number){selected=1;number=binding.GetRawText();}
+                if(binding.ValueKind==JsonValueKind.Number){selected=existingCall is null?0:1;number=binding.GetRawText();}
                 else if(binding.ValueKind==JsonValueKind.String&&binding.TryGetGuid(out var id))selected=Array.FindIndex(options,c=>c.Id==id);
                 else if(binding.ValueKind!=JsonValueKind.Undefined)selected=-1;
             }
@@ -87,7 +92,7 @@ internal sealed partial class GraphEditorWindow
         foreach(var p in root.Outputs)
         {
             int i=outputFields.Count;
-            bool makeNew=existingCall is null&&choices.Length==0&&original.Variables.Length+i<32;
+            bool makeNew=existingCall is null&&pending is null&&choices.Length==0&&original.Variables.Length+i+(reservedNames?.Count??0)<32;
             int selected=makeNew?1:0;
             if(existingCall is not null)
             {
@@ -95,12 +100,19 @@ internal sealed partial class GraphEditorWindow
                 if(binding.ValueKind==JsonValueKind.String&&binding.TryGetGuid(out var id))selected=Array.FindIndex(outputModes,c=>c.Id==id);
                 else if(binding.ValueKind!=JsonValueKind.Undefined)selected=-1;
             }
+            string suggested=Suggest(p.Name);
+            if(pending is not null)
+            {
+                selected=0;
+                if(pending.NewOutputs.TryGetValue(p.Id,out var existingName)){selected=1;suggested=existingName;}
+                else if(pending.Outputs.TryGetValue(p.Id,out var existingId))selected=Array.FindIndex(outputModes,c=>c.Id==existingId);
+            }
             var mode=new ComboBox{Name="GraphReadyOutputMode"+i,ItemsSource=outputModes,SelectedIndex=selected,HorizontalAlignment=HorizontalAlignment.Stretch};
-            var name=new TextBox{Name="GraphReadyOutputName"+i,Text=Suggest(p.Name),MaxLength=80,IsVisible=makeNew};
+            var name=new TextBox{Name="GraphReadyOutputName"+i,Text=suggested,MaxLength=80,IsVisible=selected==1};
             fields.Children.Add(Label(p.Name));fields.Children.Add(mode);fields.Children.Add(name);outputFields.Add((p,mode,name));
         }
         var status=Label("");status.Name="GraphReadyStatus";status.Foreground=Brush.Parse("#FFC070");
-        var apply=new Button{Name="GraphReadyApply",Content=T(existingCall is not null?"GraphApply":"GraphReadyInsert"),Background=Brush.Parse("#FFC070"),Foreground=Brushes.Black};
+        var apply=new Button{Name="GraphReadyApply",Content=T(existingCall is not null||dialogOwner is not null?"GraphApply":"GraphReadyInsert"),Background=Brush.Parse("#FFC070"),Foreground=Brushes.Black};
         var cancel=new Button{Name="GraphReadyCancel",Content=T("Cancel"),IsCancel=true};
         ReadyFunctionBindings? Read()
         {
@@ -117,7 +129,7 @@ internal sealed partial class GraphEditorWindow
                 }
                 else inputs.Add(field.Parameter.Id,JsonSerializer.SerializeToElement(mode.Id));
             }
-            var names=original.Variables.Select(v=>v.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var names=original.Variables.Select(v=>v.Name).Concat(reservedNames??Array.Empty<string>()).ToHashSet(StringComparer.OrdinalIgnoreCase);
             foreach(var field in outputFields)
             {
                 if(field.Mode.SelectedItem is not Choice mode)return null;
@@ -129,7 +141,7 @@ internal sealed partial class GraphEditorWindow
                 }
                 else if(mode.Id!=Guid.Empty)outputs.Add(field.Parameter.Id,mode.Id);
             }
-            if(original.Variables.Length+added.Count>32||outputs.Values.Distinct().Count()!=outputs.Count)return null;
+            if(original.Variables.Length+added.Count+(reservedNames?.Count??0)>32||outputs.Values.Distinct().Count()!=outputs.Count)return null;
             return new(inputs,outputs,added);
         }
         void Update()
@@ -138,7 +150,7 @@ internal sealed partial class GraphEditorWindow
             foreach(var field in outputFields)field.Name.IsVisible=(field.Mode.SelectedItem as Choice)?.Id==create.Id;
             var bindings=Read();apply.IsEnabled=bindings is not null;
             status.Text=bindings is null?T("GraphReadyInvalid"):
-                root.Outputs.Length!=0&&bindings.Outputs.Count+bindings.NewOutputs.Count==0?T("GraphReadyDiscardWarning"):T(existingCall is not null?"GraphEditCallOneUndo":importing?"GraphReadyOneUndo":"GraphExistingFunctionOneUndo");
+                root.Outputs.Length!=0&&bindings.Outputs.Count+bindings.NewOutputs.Count==0?T("GraphReadyDiscardWarning"):T(dialogOwner is not null?"GraphRuleFunctionReviewHelp":existingCall is not null?"GraphEditCallOneUndo":importing?"GraphReadyOneUndo":"GraphExistingFunctionOneUndo");
         }
         foreach(var field in inputFields){field.Mode.SelectionChanged+=(_,_)=>Update();field.Literal.TextChanged+=(_,_)=>Update();}
         foreach(var field in outputFields){field.Mode.SelectionChanged+=(_,_)=>Update();field.Name.TextChanged+=(_,_)=>Update();}
@@ -147,7 +159,7 @@ internal sealed partial class GraphEditorWindow
         var layout=new Grid{Margin=new Thickness(14),RowDefinitions=new("*,Auto,Auto"),RowSpacing=10};
         layout.Children.Add(new ScrollViewer{Content=fields});Grid.SetRow(status,1);layout.Children.Add(status);
         var buttons=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right,Children={cancel,apply}};Grid.SetRow(buttons,2);layout.Children.Add(buttons);
-        dialog.Content=layout;Update();return await dialog.ShowDialog<ReadyFunctionBindings?>(this);
+        dialog.Content=layout;Update();return await dialog.ShowDialog<ReadyFunctionBindings?>(dialogOwner??this);
     }
 
     /// <summary>Open an existing call's exact settings from either workspace, preserving the original graph until apply.</summary>

@@ -115,6 +115,10 @@ internal sealed partial class SceneGraphDraft
             else if(bindings.NewOutputs.TryGetValue(parameter.Id,out var name))
                 outputs.Add(function.Outputs[i].Id,next.AddVariable(name,parameter.DefaultValue));
         }
+        // A direct result binding must not write the watched parameter of an event whose path reaches this call.
+        if(outputs.Count>0&&next.Document.Events.Any(evt=>next.Find(evt.EntryNodeId) is {NodeTypeId:GraphNodeTypes.Timer} entry&&
+            ReadId(entry,"variable_id") is Guid watched&&outputs.Values.Contains(watched)&&GraphRuleProjection.Read(next.Document,entry.Id).Any(step=>step.Node==call)))
+            throw new InvalidOperationException(EditorLocalization.Get("RuleSelfWrite"));
         next.SetFunctionCall(call,function.Id,inputs,outputs);
     }
 }
