@@ -58,7 +58,7 @@ internal sealed partial class GraphEditorWindow
 
     /// <summary>Search without writing, then insert exactly the chosen type or named function near the clicked point.
     /// A delayed input event cannot insert an unreviewed result, and cancel leaves the graph untouched.</summary>
-    private async Task ShowQuickAddAsync(double x, double y, (Guid Id, string Port)? dragOutput = null, GraphConnection? wireEdge = null)
+    private async Task ShowQuickAddAsync(double x, double y, (Guid Id, string Port)? dragOutput = null, GraphConnection? wireEdge = null, bool fromRule = false)
     {
         if (_quickAddPending || _saving || _groupDeletePending || _canvasPointerBusy || !IsVisible ||
             !double.IsFinite(x) || !double.IsFinite(y)) return;
@@ -74,7 +74,7 @@ internal sealed partial class GraphEditorWindow
                 _draft.CanInsertOnConnection(source.Id,source.Port,item.Type):_draft.CanAppendOnOutput(source.Id,source.Port,item.Type));
             bool offer=output is { } available&&(linked?
                 _draft.CanInsertOnConnection(available.Id,available.Port,GraphNodeTypes.Message):_draft.CanAppendOnOutput(available.Id,available.Port,GraphNodeTypes.Message));
-            if (dragOutput is not null && !offer) { _status.Text = T("GraphConnectionInvalid"); return; }
+            if ((dragOutput is not null || fromRule) && !offer) { _status.Text = T("GraphConnectionInvalid"); return; }
             var dialog = new Window { Name = "GraphQuickAddWindow", Title = T("GraphQuickAddTitle"), Width = 660, Height = 530,
                 MinWidth = 390, MinHeight = 340, WindowStartupLocation = WindowStartupLocation.CenterOwner };
             var search = new TextBox { Name = "GraphQuickAddSearch", PlaceholderText = T("GraphPaletteSearch"), MaxLength = 100 };
@@ -82,6 +82,7 @@ internal sealed partial class GraphEditorWindow
                 SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
             var connect=new CheckBox{Name="GraphQuickAddConnect",IsVisible=offer,IsChecked=offer,Content=offer&&output is { } from?
                 T(linked?"GraphQuickInsertLinked":"GraphQuickConnectFree")+" · "+NodeLabel(_draft.Find(from.Id)!.NodeTypeId)+" / "+PortLabel(from.Port):""};
+            connect.IsEnabled = !fromRule;
             if (wireEdge is not null && _draft.Find(wireEdge.ToNodeId) is { } destination)
             {
                 connect.Content += " → " + NodeLabel(destination.NodeTypeId) + " / " + PortLabel(wireEdge.ToPortId);
@@ -92,7 +93,7 @@ internal sealed partial class GraphEditorWindow
             var add = new Button { Name = "GraphQuickAddConfirm", Content = T("GraphAddNode"), IsEnabled = false };
             var cancel = new Button { Name = "GraphQuickAddCancel", Content = T("GraphClose"), IsCancel = true };
             // Direct wire editing has an explicit, reversible removal action even if the graph is at node capacity.
-            var disconnect = new Button { Name = "GraphQuickWireDisconnect", Content = T("GraphDisconnect"), IsVisible = wireEdge is not null,
+            var disconnect = new Button { Name = "GraphQuickWireDisconnect", Content = T("GraphDisconnect"), IsVisible = wireEdge is not null && !fromRule,
                 IsEnabled = wireEdge is not null && original.Connections.Count(e => e.FromNodeId == wireEdge.FromNodeId && e.FromPortId == wireEdge.FromPortId) == 1 };
             bool disconnectRequested = false;
             disconnect.Click += (_, _) => { if (disconnect.IsVisible && disconnect.IsEnabled) { disconnectRequested = true; dialog.Close(null); } };
@@ -169,7 +170,7 @@ internal sealed partial class GraphEditorWindow
             if (!ReferenceEquals(original, _draft.Document) || !PaletteChoices(shownCategory, shownQuery).Any(item =>
                 item.Type == chosen.Type && item.Function?.Id == chosen.Function?.Id))
             { _status.Text = T("GraphQuickAddStale"); return; }
-            if(shownConnect)
+            if(shownConnect || fromRule)
             {
                 if(output is not { } target||(dragOutput is null&&wireEdge is null&&_armed!=output)||!Connectable(chosen))
                 {_status.Text=T("GraphQuickConnectStale");return;}
@@ -178,11 +179,13 @@ internal sealed partial class GraphEditorWindow
                     var position=PalettePosition(chosen,x,y);
                     var id=linked?_draft.InsertOnConnection(target.Id,target.Port,chosen.Type,position.X,position.Y,chosen.Function?.Id):
                         _draft.AppendOnOutput(target.Id,target.Port,chosen.Type,position.X,position.Y,chosen.Function?.Id);
-                    _armed=null;Refresh();FocusNode(id);_status.Text=T(linked?"GraphInsertConnectionDone":"GraphQuickConnectDone");
+                    _armed=null;
+                    if (fromRule) { _selected = id; _ruleFilter.Text = ""; }
+                    Refresh();FocusNode(id);_status.Text=T(linked?"GraphInsertConnectionDone":"GraphQuickConnectDone");
                 });
             }
             else TryEdit(() => AddPaletteChoice(chosen, x, y, focus: true));
-            _scroll.Focus();
+            if (fromRule) _ruleRows.Focus(); else _scroll.Focus();
         }
         catch (Exception error) { if (IsVisible) _status.Text = error.Message; }
         finally { _quickAddPending = false; }

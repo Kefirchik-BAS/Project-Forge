@@ -239,6 +239,39 @@ public partial class MainWindow
             await Until(()=>editor.StructureSelectedNodeForSmoke==condition.Id,"Rule selection did not reach shared inspector.");
             ruleFilter.Text="";
             await Until(()=>ruleRows.Items.Count==5,"Rule search clear failed.");
+            // The same palette is locked to the exact false output, including insertion before its existing End.
+            ruleRows.SelectedItem=ruleRows.Items.OfType<ListBoxItem>().Single(r=>r.Tag is GraphRuleProjection.Step step&&step.Node==condition.Id);
+            await Until(()=>editor.GetVisualDescendants().OfType<Button>().Any(b=>b.Name=="GraphRuleInsertFalse"&&b.IsEffectivelyVisible),"Rule branch insertion unavailable.");
+            Click(Find<Button>("GraphRuleInsertFalse"));
+            Window? palette=null;
+            await Until(()=>{palette=editor.OwnedWindows.SingleOrDefault(w=>w.Name=="GraphQuickAddWindow");return palette is not null;},"Rule palette did not open.");
+            T P<T>(string name) where T:Control=>palette!.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+            await Until(()=>palette!.GetVisualDescendants().OfType<CheckBox>().Any(c=>c.Name=="GraphQuickAddConnect"),"Rule palette layout missing.");
+            var connect=P<CheckBox>("GraphQuickAddConnect");
+            if(connect.IsEnabled||connect.IsChecked!=true)throw new Exception("Rule palette allowed detached insertion.");
+            P<TextBox>("GraphQuickAddSearch").Text=GraphNodeTypes.Message;
+            await Until(()=>P<ListBox>("GraphQuickAddResults").Items.Count is >0 and <=3&&P<Button>("GraphQuickAddConfirm").IsEnabled,"Rule action search unavailable.");
+            // Select exact Message (not MessageInt or ClearMessage) by the catalogue's detail/type.
+            var results=P<ListBox>("GraphQuickAddResults");
+            foreach(var item in results.Items){results.SelectedItem=item;if(P<TextBlock>("GraphQuickAddDetails").Text?.EndsWith(" · "+GraphNodeTypes.Message,StringComparison.Ordinal)==true)break;}
+            if(P<TextBlock>("GraphQuickAddDetails").Text?.EndsWith(" · "+GraphNodeTypes.Message,StringComparison.Ordinal)!=true)throw new Exception("Exact rule action unavailable.");
+            Click(P<Button>("GraphQuickAddConfirm"));
+            await Until(()=>editor.ObjectScriptDocumentForSmoke.Nodes.Length==baseline.Nodes.Length+1,"Rule action was not inserted.");
+            var inserted=editor.ObjectScriptDocumentForSmoke.Nodes.Single(n=>!baseline.Nodes.Any(b=>b.Id==n.Id));
+            var oldFalse=baseline.Connections.Single(e=>e.FromNodeId==condition.Id&&e.FromPortId=="false");
+            var edited=editor.ObjectScriptDocumentForSmoke;
+            if(!edited.Connections.Any(e=>e.Id==oldFalse.Id&&e.ToNodeId==inserted.Id)||
+                !edited.Connections.Any(e=>e.FromNodeId==inserted.Id&&e.ToNodeId==oldFalse.ToNodeId)||
+                !baseline.Connections.Where(e=>e.Id!=oldFalse.Id).All(e=>edited.Connections.Contains(e)))
+                throw new Exception("Rule insertion changed another route.");
+            await Until(()=>editor.StructureSelectedNodeForSmoke==inserted.Id&&editor.GetVisualDescendants().OfType<Button>().Any(b=>b.Name=="GraphRuleRemove"&&b.IsEffectivelyVisible),"Inserted step not selected or removable.");
+            Click(Find<Button>("GraphRuleRemove"));
+            await Until(()=>editor.ObjectScriptDocumentForSmoke.Nodes.Length==baseline.Nodes.Length,"Rule removal did not bypass the node.");
+            if(!editor.ObjectScriptDocumentForSmoke.Connections.SequenceEqual(baseline.Connections))throw new Exception("Rule removal changed original links.");
+            Click(editor.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
+            if(!ReferenceEquals(edited,editor.ObjectScriptDocumentForSmoke))throw new Exception("Rule removal was not one undo.");
+            Click(editor.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
+            await Until(()=>ruleRows.Items.Count==5,"Rule insertion undo did not restore projection.");
             ruleRows.SelectedItem=ruleRows.Items.OfType<ListBoxItem>().Single(r=>r.Tag is GraphRuleProjection.Step step&&step.Node==first);
             rules.IsChecked=false;Click(rules);
             if(!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke)||editor.StructureSelectedNodeForSmoke!=first)
@@ -490,6 +523,22 @@ public partial class MainWindow
             { Id = Guid.NewGuid(), FromNodeId = steps[3].Node, FromPortId = "out", ToNodeId = root, ToPortId = "in" }).ToArray() };
         if (GraphRuleProjection.Read(cycle, root).Count(s => s.Kind == GraphRuleProjection.StepKind.Reference) != 2)
             throw new Exception("Cycle was not bounded in rule projection.");
+        // Insert an adjacent ordinary action, move in both directions, and preserve the other branch and IDs.
+        var action=steps[2].Node;
+        var added=graph.InsertOnConnection(action,"out",GraphNodeTypes.Message,100,100);
+        var before=graph.Document;
+        if(!graph.CanMoveRuleStep(action,true)||!graph.CanMoveRuleStep(added,false)||graph.CanMoveRuleStep(action,false))
+            throw new Exception("Rule movement eligibility crossed an event or condition.");
+        graph.MoveRuleStep(action,true);
+        var moved=graph.Document;
+        var order=GraphRuleProjection.Read(moved,root);
+        if(order[2].Node!=added||order[3].Node!=action||
+            !moved.Nodes.SequenceEqual(before.Nodes)||!moved.Connections.Select(e=>e.Id).SequenceEqual(before.Connections.Select(e=>e.Id))||
+            !moved.Connections.Contains(linked))throw new Exception("Rule move corrupted another branch, UUID or action.");
+        graph.Compile();
+        graph.Undo(false);if(!ReferenceEquals(graph.Document,before))throw new Exception("Rule move was not one undo.");
+        graph.Undo(true);graph.MoveRuleStep(action,false);
+        if(!graph.Document.Connections.SequenceEqual(before.Connections))throw new Exception("Opposite movement did not restore route.");
     }
 
     /// <summary>Transfer selected literals across independent branches and retain per-object state.</summary>

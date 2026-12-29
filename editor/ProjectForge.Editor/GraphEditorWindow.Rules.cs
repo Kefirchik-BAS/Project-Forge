@@ -13,6 +13,7 @@ internal sealed partial class GraphEditorWindow
     private readonly ComboBox _ruleRoot = new() { Name = "GraphRuleRoot", HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly TextBox _ruleFilter = new() { Name = "GraphRuleFilter", MaxLength = 120 };
     private readonly ListBox _ruleRows = new() { Name = "GraphRuleRows" };
+    private readonly WrapPanel _ruleActions = new() { Name = "GraphRuleActions" };
     private Grid? _rulesPanel;
     private GraphDocument? _ruleDocument;
     private Guid _ruleEntry;
@@ -39,6 +40,7 @@ internal sealed partial class GraphEditorWindow
             catch (Exception error) { _status.Text = error.Message; }
         }));
         header.Children.Add(actions);
+        header.Children.Add(_ruleActions);
         _rulesPanel = new Grid { Name = "GraphRulesPanel", IsVisible = false,
             RowDefinitions = new RowDefinitions("Auto,*"), RowSpacing = 8, Margin = new Thickness(6) };
         _rulesPanel.Children.Add(header);
@@ -48,11 +50,14 @@ internal sealed partial class GraphEditorWindow
         _ruleFilter.TextChanged += (_, _) => RefreshRules();
         _ruleRows.SelectionChanged += (_, _) =>
         {
-            if (_refreshingRules || !ReferenceEquals(_ruleDocument, _draft.Document) ||
+            if (_refreshingRules) return;
+            RefreshRuleActions();
+            if (!ReferenceEquals(_ruleDocument, _draft.Document) ||
                 _ruleRows.SelectedItem is not ListBoxItem { Tag: GraphRuleProjection.Step step } ||
                 _draft.Find(step.Node) is null) return;
             _armed = null; FocusNode(step.Node);
             ShowGraphSidebar(GraphSidebarSection.Properties);
+            RefreshRuleActions();
         };
         return host;
     }
@@ -93,7 +98,7 @@ internal sealed partial class GraphEditorWindow
             _ruleRows.SelectedItem = _ruleRows.Items.OfType<ListBoxItem>().FirstOrDefault(r =>
                 r.Tag is GraphRuleProjection.Step step && step.Node == id);
         }
-        finally { _refreshingRules = false; }
+        finally { _refreshingRules = false; RefreshRuleActions(); }
     }
 
     /// <summary>Show the authored rule name and real node type/values, not an inferred title.</summary>
@@ -169,6 +174,6 @@ internal sealed partial class GraphEditorWindow
             _ruleRows.ItemsSource = rows;
             _ruleRows.SelectedItem = rows.FirstOrDefault(r => r.Tag is GraphRuleProjection.Step s && s.Node == _selected);
         }
-        finally { _refreshingRules = false; }
+        finally { _refreshingRules = false; RefreshRuleActions(); }
     }
 }
