@@ -319,6 +319,9 @@ internal sealed partial class GraphEditorWindow
                         edit.AddedVariables?.Values.FirstOrDefault(v=>v.Id==variable)?.Name ?? variable.ToString("N")[..8]);
                 }
                 if (SceneGraphDraft.ReadValue(node,"value") is {} literal) names.Add(literal);
+                if (added && edit.EventKeys?.TryGetValue(node.Id,out var eventKey)==true) names.Add(KeyLabel(eventKey));
+                if (added && edit.AddedEvents?.ContainsKey(node.Id)==true &&
+                    GraphNodeNotes.Read(review.Package)?.GetValueOrDefault(node.Id) is {} note) names.Add(note);
                 return Name(id)+(names.Count==0 ? "" : " · "+string.Join(" · ",names));
             }
             string Line(SceneGraphDraft.ScriptWire wire)=>Name(wire.From)+"."+wire.Output+" → "+Name(wire.To)+"."+wire.Input;
@@ -327,7 +330,8 @@ internal sealed partial class GraphEditorWindow
             var lines=(edit.AddedVariables?.Values.Select(v=>"+ "+T("ObjNewVariable")+" "+v.Name+
                 " = "+(v.DefaultValue?.ToString()??"0")) ?? Enumerable.Empty<string>())
                 .Concat(removed.Select(id=>"− "+T("ObjActionNode")+" "+Describe(id)))
-                .Concat(additions.Values.Select(id=>"+ "+T("ObjActionNode")+" "+Describe(id)))
+                .Concat(additions.Select(pair=>"+ "+T(edit.AddedEvents?.ContainsKey(pair.Key)==true
+                    ? "ObjNewEvent" : "ObjActionNode")+" "+Describe(pair.Value)))
                 .Concat(old.Except(updated).Select(w=>"− "+Line(w)).Concat(updated.Except(old).Select(w=>"+ "+Line(w))));
             return string.Join("\n",lines.DefaultIfEmpty(T("ObjCurrent")));
         }
@@ -353,7 +357,8 @@ internal sealed partial class GraphEditorWindow
         {
             actions.Children.Add(MakeButton("ObjSafeOnly",()=>
             {
-                foreach(var pair in flags) pair.Key.IsChecked=!pair.Value.Conflict && pair.Value.Removed is not {Length:>0};
+                foreach(var pair in flags) pair.Key.IsChecked=!pair.Value.Conflict && pair.Value.Removed is not {Length:>0} &&
+                    pair.Value.AddedEvents is not {Count:>0};
             }));
             actions.Children.Add(MakeButton("ObjSyncClear",()=>{ foreach(var box in flags.Keys) box.IsChecked=false; }));
             actions.Children.Add(apply);
