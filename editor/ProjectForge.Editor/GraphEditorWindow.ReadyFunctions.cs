@@ -17,7 +17,7 @@ internal sealed partial class GraphEditorWindow
         IEnumerable<PaletteChoice> Group(GraphDocument catalog,string? label=null)=>
             new SceneGraphDraft(catalog,[]).LocalFunctions().Select(f=>GraphFunctionPackage.Capture(catalog,f.Id))
                 .Select(package=>new PaletteChoice(GraphNodeTypes.CallFunction,label is null?package.Root.Name:label+" · "+package.Root.Name,package.Root,package));
-        return Group(GraphFunctionRecipeCatalog.Create()).Concat(Group(GraphFunctionRecipeCatalog.CreateGameplay(),T("GraphFunctionLibraryGameplay"))).ToArray();
+        return Group(GraphFunctionRecipeCatalog.Create()).Concat(Group(GraphFunctionRecipeCatalog.CreateGameplay(),T("GraphFunctionLibraryGameplay"))).Concat(Group(GraphFunctionRecipeCatalog.CreateStates(),T("GraphFunctionLibraryStates"))).ToArray();
     }
 
     /// <summary>Show only packages that fit the selected route.</summary>
