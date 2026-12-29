@@ -484,6 +484,19 @@ public partial class MainWindow
     private static void VerifyTrackedScriptUpdates()
     {
         Guid a=Guid.NewGuid(), b=Guid.NewGuid(), c=Guid.NewGuid();
+        var local=SceneGraphDraft.Create("Inline",[],sceneEntities:[a]);
+        var snapshot=local.Document;
+        foreach(var op in new[]{GraphNodeTypes.BranchIntGt,GraphNodeTypes.BranchIntLe,GraphNodeTypes.BranchIntNe})
+        {
+            local.CreateObjectBranch(a,"Available",GraphNodeTypes.KeyDown,"K",
+                GraphNodeTypes.SetVisible,0,true,null,op,4,null,"Door · Charge",7);
+            var createdParameter=local.Document.Variables.Single(v=>v.Name=="Door · Charge");
+            if(createdParameter.DefaultValue?.ToString()!="7" ||
+                SceneGraphDraft.ReadId(local.Document.Nodes.Single(n=>n.NodeTypeId==op),"variable_id")!=createdParameter.Id)
+                throw new Exception("Inline parameter is not bound to the condition.");
+            local.Undo(false);
+            if(!ReferenceEquals(snapshot,local.Document)) throw new Exception("Inline condition requires two undos.");
+        }
         var original=SceneGraphDraft.Create("Source",[],sceneEntities:[a]);
         var entry=original.CreateObjectBranch(a,"Fade",GraphNodeTypes.KeyDown,"K",
             GraphNodeTypes.SetOpacity,40,true,null,"",0,null);
