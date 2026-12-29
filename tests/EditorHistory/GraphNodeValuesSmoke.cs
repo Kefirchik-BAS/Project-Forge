@@ -512,6 +512,14 @@ public partial class MainWindow
             hudRows.Single(r=>r.Id==secondParam).High!=1 ||
             HudEditorWindow.ParameterRows(paramsDraft.Document,[new ForgeSceneEntity {Id=b}]).Single().Id!=secondParam)
             throw new Exception("HUD parameter source or meter limits lost.");
+        var watcher=paramsDraft.CreateObjectBranch(a,"Battery low",GraphNodeTypes.Timer,"",
+            GraphNodeTypes.SetVisible,0,true,firstParam,GraphNodeTypes.BranchIntLt,5,null,
+            watchVariable:firstParam,watchDirection:-1);
+        var watchedNode=paramsDraft.Find(watcher)!;
+        if(SceneGraphDraft.ReadId(watchedNode,"variable_id")!=firstParam ||
+            SceneGraphDraft.ReadValue(watchedNode,"change_direction")!="-1")
+            throw new Exception("Parameter watcher lost source or direction.");
+        paramsDraft.Undo(false);
         var stable=paramsDraft.Document;
         try { paramsDraft.SaveObjectParameter(b,"Door","Active",2,secondParam,toggle:true);
             throw new Exception("Invalid flag accepted."); }
