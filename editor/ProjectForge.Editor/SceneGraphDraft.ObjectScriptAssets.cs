@@ -281,7 +281,8 @@ internal sealed partial class SceneGraphDraft
         Dictionary<Guid,Dictionary<string,JsonElement>> Values, Dictionary<Guid,LinkedVariable>? Defaults=null,JsonElement? Wiring=null);
     internal sealed record FileEdit(Guid Owner, Guid Node, string Type, string Field,
         JsonElement Baseline, JsonElement Local, JsonElement Incoming, bool IsVariable=false,bool IsWiring=false,
-        Dictionary<Guid,Guid>? Added=null,Guid[]? Removed=null,bool LocalRemoval=false,Dictionary<Guid,Guid>? Bindings=null)
+        Dictionary<Guid,Guid>? Added=null,Guid[]? Removed=null,bool LocalRemoval=false,Dictionary<Guid,Guid>? Bindings=null,
+        Dictionary<Guid,GraphVariable>? AddedVariables=null)
     {
         internal bool Conflict => LocalRemoval || !JsonElement.DeepEquals(Baseline,Local) && !JsonElement.DeepEquals(Local,Incoming);
     }
@@ -348,7 +349,7 @@ internal sealed partial class SceneGraphDraft
         return WriteLinks(next,links);
     }
 
-    /// <summary>Three-way comparison against an explicitly chosen file, requiring the original topology.</summary>
+    /// <summary>Compare the selected file against each tracked instance, including compatible structural additions.</summary>
     internal FileReview CompareScriptFile(GraphDocument package)
     {
         GraphObjectScriptPackageFile.Validate(package);
@@ -358,6 +359,7 @@ internal sealed partial class SceneGraphDraft
         var edits = new List<FileEdit>();
         var locals = Document.Variables.ToDictionary(v=>v.Id);
         var incomingVars = package.Variables.ToDictionary(v=>v.Id);
+        var reservedNames = Document.Variables.Select(v=>v.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         int matched = 0, skipped = 0;
         foreach (var link in ReadLinks(Document))
         {
@@ -366,13 +368,22 @@ internal sealed partial class SceneGraphDraft
             var members = ids.Values.ToHashSet();
             bool Compatible()
             {
-                if (link.Defaults is {} map && (map.Count != incomingVars.Count ||
-                    map.Any(p=>!incomingVars.ContainsKey(p.Key) || !locals.ContainsKey(p.Value.Local)))) return false;
+                if (link.Defaults is {} map &&
+                    map.Any(p=>!incomingVars.ContainsKey(p.Key) || !locals.ContainsKey(p.Value.Local))) return false;
+                var newVariables = link.Defaults is null ? Array.Empty<Guid>() :
+                    incomingVars.Keys.Where(id=>!link.Defaults.ContainsKey(id)).ToArray();
+                if (newVariables.Length>0 && (package.Functions.Length!=0 ||
+                    Document.Variables.Length+newVariables.Length>32)) return false;
                 if (!_sceneEntities.Contains(link.Owner) || package.Nodes.Length>64 ||
                     package.Events.Any(e=>!ids.TryGetValue(e.EntryNodeId,out var id)||!roots.Contains(id))) return false;
                 var added=source.Keys.Except(ids.Keys).ToDictionary(id=>id,_=>Guid.NewGuid());
                 var removed=ids.Keys.Except(source.Keys).ToArray();
                 bool localRemoval=false;
+                var newIds = newVariables.ToHashSet();
+                // New declarations can enter only together with the new nodes that use them.
+                if (newIds.Count>0 && source.Values.Where(n=>!added.ContainsKey(n.Id)).Any(n=>
+                    n.Properties.Keys.Where(GraphObjectScriptPackageFile.VariableProperty)
+                        .Any(k=>ReadId(n,k) is Guid id && newIds.Contains(id)))) return false;
                 // References must belong to this copy. Never resolve a variable by its display name.
                 if (added.Count+removed.Length>0)
                 {
@@ -386,7 +397,7 @@ internal sealed partial class SceneGraphDraft
                             (!action.Properties.ContainsKey("entity_id") && !ScriptIntegerNode(action.NodeTypeId)) ||
                             action.Properties.Keys.Any(k=>k!="entity_id" && !TrackedField(k))) return false;
                         foreach (var key in action.Properties.Keys.Where(GraphObjectScriptPackageFile.VariableProperty))
-                            if (ReadId(action,key) is not Guid variable || link.Defaults?.ContainsKey(variable)!=true)
+                            if (ReadId(action,key) is not Guid variable || (link.Defaults?.ContainsKey(variable)!=true && !newIds.Contains(variable)))
                                 return false;
                     }
                     foreach (var id in removed)
@@ -414,11 +425,26 @@ internal sealed partial class SceneGraphDraft
                 var current = WireSnapshot(Document with { Connections=wires });
                 foreach (var pair in added) ids.Add(pair.Key,pair.Value);
                 var proposed = WireSnapshot(package,ids);
-                if (link.Wiring is not {} baseline) return JsonElement.DeepEquals(current,proposed);
+                if (link.Wiring is not {} baseline) return newIds.Count==0 && JsonElement.DeepEquals(current,proposed);
                 if (!JsonElement.DeepEquals(baseline,proposed))
+                {
+                    var bindings=link.Defaults?.ToDictionary(p=>p.Key,p=>p.Value.Local) ?? new();
+                    var declarations=new Dictionary<Guid,GraphVariable>();
+                    foreach (var id in newVariables)
+                    {
+                        var incoming=incomingVars[id];
+                        string root=incoming.Name.Length>65 ? incoming.Name[..65] : incoming.Name;
+                        string name=root;
+                        for (int i=2;!reservedNames.Add(name);i++) name=root+" "+i;
+                        var variable=incoming with { Id=Guid.NewGuid(),Name=name };
+                        bindings.Add(id,variable.Id);
+                        declarations.Add(id,variable);
+                    }
                     edits.Add(new(link.Owner,ids[package.Events[0].EntryNodeId],"","wiring",baseline,current,proposed,IsWiring:true,
                         Added:added,Removed:removed.Select(id=>ids[id]).ToArray(),LocalRemoval:localRemoval,
-                        Bindings:link.Defaults?.ToDictionary(p=>p.Key,p=>p.Value.Local)));
+                        Bindings:bindings,AddedVariables:declarations));
+                }
+                else if (newIds.Count>0) return false;
                 return true;
             }
             if (!Compatible()) { skipped++; continue; }
@@ -482,6 +508,14 @@ internal sealed partial class SceneGraphDraft
             var members=link.Nodes.Values.ToHashSet();
             if (edit.Added is {} added && edit.Removed is {} removed && added.Count+removed.Length>0)
             {
+                // New variables and their consuming nodes share the same selected structural update.
+                if (edit.AddedVariables is {Count:>0} declarations)
+                {
+                    foreach (var (original,variable) in declarations)
+                        link.Defaults!.Add(original,new LinkedVariable(variable.Id,
+                            variable.DefaultValue ?? JsonSerializer.SerializeToElement(0)));
+                    next=next with { Variables=next.Variables.Concat(declarations.Values).ToArray() };
+                }
                 var anchor=next.Nodes.Single(n=>n.Id==edit.Node).Position;
                 var origin=review.Package.Nodes.Single(n=>n.Id==review.Package.Events[0].EntryNodeId).Position;
                 foreach (var id in link.Nodes.Where(p=>removed.Contains(p.Value)).Select(p=>p.Key).ToArray())

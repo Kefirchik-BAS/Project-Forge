@@ -315,7 +315,8 @@ internal sealed partial class GraphEditorWindow
                 {
                     if (SceneGraphDraft.ReadId(node,key) is not Guid variable) continue;
                     if (added && edit.Bindings?.TryGetValue(variable,out var local)==true) variable=local;
-                    names.Add(review.Source.Variables.FirstOrDefault(v=>v.Id==variable)?.Name ?? variable.ToString("N")[..8]);
+                    names.Add(review.Source.Variables.FirstOrDefault(v=>v.Id==variable)?.Name ??
+                        edit.AddedVariables?.Values.FirstOrDefault(v=>v.Id==variable)?.Name ?? variable.ToString("N")[..8]);
                 }
                 if (SceneGraphDraft.ReadValue(node,"value") is {} literal) names.Add(literal);
                 return Name(id)+(names.Count==0 ? "" : " · "+string.Join(" · ",names));
@@ -323,7 +324,9 @@ internal sealed partial class GraphEditorWindow
             string Line(SceneGraphDraft.ScriptWire wire)=>Name(wire.From)+"."+wire.Output+" → "+Name(wire.To)+"."+wire.Input;
             var old=edit.Local.Deserialize<SceneGraphDraft.ScriptWire[]>()!;
             var updated=edit.Incoming.Deserialize<SceneGraphDraft.ScriptWire[]>()!;
-            var lines=removed.Select(id=>"− "+T("ObjActionNode")+" "+Describe(id))
+            var lines=(edit.AddedVariables?.Values.Select(v=>"+ "+T("ObjNewVariable")+" "+v.Name+
+                " = "+(v.DefaultValue?.ToString()??"0")) ?? Enumerable.Empty<string>())
+                .Concat(removed.Select(id=>"− "+T("ObjActionNode")+" "+Describe(id)))
                 .Concat(additions.Values.Select(id=>"+ "+T("ObjActionNode")+" "+Describe(id)))
                 .Concat(old.Except(updated).Select(w=>"− "+Line(w)).Concat(updated.Except(old).Select(w=>"+ "+Line(w))));
             return string.Join("\n",lines.DefaultIfEmpty(T("ObjCurrent")));
