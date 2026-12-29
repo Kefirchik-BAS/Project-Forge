@@ -10,6 +10,7 @@ public partial class MainWindow
     private async Task VerifyObjectResourceSourcesAsync(DirectoryInfo root)
     {
         await VerifySpriteUsageNavigationAsync(root);
+        await VerifyLiveResourceUsageAsync(root);
         static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         static T Find<T>(Control owner, string name) where T : Control =>
             owner.GetLogicalDescendants().OfType<T>().Single(item => item.Name == name);

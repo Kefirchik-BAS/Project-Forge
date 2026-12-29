@@ -43,7 +43,8 @@ internal sealed class ResourceBrowserView : UserControl
     private readonly ResourceFavorites _favorites;
     private readonly CheckBox _sceneOnly = new() { Name = "ResourceSceneOnly" };
     private ForgeSceneManifest? _sourceScene;
-    private readonly Dictionary<string, int> _usage = new(StringComparer.Ordinal);
+    private IReadOnlyDictionary<string,SceneResourceUse> _usage=SceneResourceUsageIndex.Empty;
+    private bool _usageError,_indexedSceneOnly;
     private readonly CheckBox _starred = new() { Name = "ResourceStarred" };
     private readonly Button _star = new() { Name = "ResourceStar" };
     private readonly Button _place = new() { Name = "ResourcePlace", IsVisible = false };
@@ -108,13 +109,14 @@ internal sealed class ResourceBrowserView : UserControl
         {
             if (entry is null) return new TextBlock();
             var label = (_favorites.Contains(entry) ? "★  " : "") + Label(entry.Kind) + "  ·  " + entry.Name;
-            if (_sceneOnly.IsChecked == true && _usage.TryGetValue(entry.RelativePath, out int used))
-                label = "×" + used + "   " + label;
+            SceneResourceUse used=default;
+            bool counted=_sceneOnly.IsChecked==true&&_usage.TryGetValue(entry.RelativePath,out used);
+            if(counted)label="×"+used.Total+"   "+label;
             var row = new StackPanel { Spacing = 2 };
             row.Children.Add(new TextBlock { Text = label, TextTrimming = TextTrimming.CharacterEllipsis });
             if (!compact) row.Children.Add(new TextBlock { Text = entry.RelativePath, FontSize = 11,
                 Opacity = 0.72, TextTrimming = TextTrimming.CharacterEllipsis });
-            ToolTip.SetTip(row, entry.RelativePath);
+            ToolTip.SetTip(row,entry.RelativePath+(counted?"\n"+SceneResourceUsageIndex.Describe(entry.Kind,used):""));
             return row;
         });
         body.Children.Add(_list);
@@ -235,20 +237,22 @@ internal sealed class ResourceBrowserView : UserControl
         if (_sceneOnly.IsChecked == true) IndexScene();
     }
 
-    /// <summary>Count direct base sprites and material identities once per revision, never per search keystroke.</summary>
+    /// <summary>Index exact supported authored references only for this optional filter, not per search keystroke.</summary>
     private void IndexScene()
     {
-        _usage.Clear();
-        if (_sceneOnly.IsChecked == true && _sourceScene is { } scene)
+        bool sceneOnly=_sceneOnly.IsChecked==true, previousMode=_indexedSceneOnly, previousError=_usageError;
+        var previous=_usage;
+        _indexedSceneOnly=sceneOnly;_usage=SceneResourceUsageIndex.Empty;_usageError=false;
+        if(sceneOnly&&_sourceScene is {} scene)
         {
-            void Count(string key) => _usage[key] = _usage.GetValueOrDefault(key) + 1;
-            foreach (var entity in scene.Entities)
-            {
-                if (ForgeSceneSprite2D.ReadAssetPath(entity) is { } sprite) Count(sprite);
-                if (SceneMaterials.Read(entity) is Guid material) Count(ProjectResourceCatalog.MaterialKey(material));
-            }
+            try{_usage=SceneResourceUsageIndex.For(scene);}
+            catch(InvalidDataException){_usageError=true;}
         }
-        if (_snapshot.Entries.Length > 0) ApplyFilter();
+        bool changed=previousMode!=sceneOnly||previousError!=_usageError||
+            (!ReferenceEquals(previous,_usage)&&(previous.Count!=_usage.Count||
+                previous.Any(pair=>!_usage.TryGetValue(pair.Key,out var value)||value!=pair.Value)));
+        // A pose-only revision with the same counts need not rebuild the visible resource list.
+        if(_snapshot.Entries.Length>0&&changed)ApplyFilter(refreshUsageRows:true);
     }
 
     /// <summary>Save a bookmark without affecting either the project or the selected entry's identity.</summary>
@@ -292,7 +296,7 @@ internal sealed class ResourceBrowserView : UserControl
     }
 
     /// <summary>Filter in memory and restore only the precise path requested by the user.</summary>
-    private void ApplyFilter()
+    private void ApplyFilter(bool refreshUsageRows=false)
     {
         if (_closed) return;
         var selected = _list.SelectedItem as ProjectResourceEntry;
@@ -303,6 +307,8 @@ internal sealed class ResourceBrowserView : UserControl
         _filtering = true;
         try
         {
+            // Existing row templates contain count text, not a binding. Force fresh visuals only if usage counts changed.
+            if(refreshUsageRows)_list.ItemsSource=Array.Empty<ProjectResourceEntry>();
             _list.ItemsSource = matches;
             _list.SelectedItem = matches.FirstOrDefault(e => target is not null ? e.RelativePath == target :
                 selected is not null && e.Kind == selected.Kind && e.RelativePath == selected.RelativePath && e.Identity == selected.Identity);
@@ -315,6 +321,7 @@ internal sealed class ResourceBrowserView : UserControl
             if (target is not null && _list.SelectedIndex < 0) count = EditorLocalization.Get("ResourceUnavailable");
             else if (matches.Length == 0) count = EditorLocalization.Get("ResourceEmpty");
             if (_snapshot.Incomplete) count = "⚠ " + count + " · " + EditorLocalization.Get("ResourceIncomplete");
+            if(_sceneOnly.IsChecked==true&&_usageError)count="⚠ "+EditorLocalization.Get("DockUsageUnavailable");
             _count.Text = count;
             ToolTip.SetTip(_count, count);
             if (_list.SelectedIndex >= 0) _list.ScrollIntoView(_list.SelectedIndex);
@@ -353,7 +360,7 @@ internal sealed class ResourceBrowserView : UserControl
         bool favorite = entry is not null && _favorites.Contains(entry);
         _star.Content = favorite ? "★" : "☆";
         Describe(_star, EditorLocalization.Get(favorite ? "DockUnstar" : "DockStar"));
-        _uses.IsVisible = _compact && entry?.Kind is ProjectResourceKind.Sprite or ProjectResourceKind.Material;
+        _uses.IsVisible = SelectUses is not null && entry?.Kind is ProjectResourceKind.Sprite or ProjectResourceKind.Material;
         _uses.IsEnabled = _uses.IsVisible;
         _place.IsVisible = _compact && entry?.Kind == ProjectResourceKind.Sprite;
         _place.IsEnabled = false;
@@ -384,6 +391,8 @@ internal sealed class ResourceBrowserView : UserControl
             }
             else _details.Text += "\n" + EditorLocalization.Get("ResourcePreviewUnavailable");
         }
+        if(_sceneOnly.IsChecked==true&&_usage.TryGetValue(entry.RelativePath,out var use))
+            _details.Text+="\n"+SceneResourceUsageIndex.Describe(entry.Kind,use);
         if (!_open.IsEnabled) _details.Text += "\n" + EditorLocalization.Get("ResourceNoNavigation");
     }
 

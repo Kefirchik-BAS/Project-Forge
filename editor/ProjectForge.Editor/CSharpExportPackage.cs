@@ -91,11 +91,12 @@ internal static class CSharpExportPackage
 
     /// <summary>Read the fixed compiled package; fail closed on missing/corrupt/redirected data before loading code.</summary>
     internal static RuntimePreviewWindow Open(string projectPath, string? saveRoot = null,
-        CheckpointSave? initialSave=null,Guid? expectedProjectId=null,bool persistPlayerOptions=false)
+        CheckpointSave? initialSave=null,Guid? expectedProjectId=null,bool persistPlayerOptions=false,GameBriefingReview? briefingReview=null)
     {
         var reviewed = Task.Run(() => CSharpBoundProject.LoadAsync(projectPath)).GetAwaiter().GetResult();
         if(expectedProjectId is {} expected&&reviewed.Project.ProjectId!=expected)
             throw new InvalidDataException(EditorLocalization.Get("GameLaunchProjectChanged"));
+        briefingReview?.RequireCurrent(reviewed.Project,reviewed.Scenes);
         if(initialSave is not null)_=GameCheckpointPersistence.Restore(reviewed.Project.ProjectId,reviewed.Scenes,initialSave);
         var folder = Path.Combine(Path.GetDirectoryName(projectPath)!, Folder);
         var bytes = CSharpBehaviourTrial.ReadRegular(folder, Manifest, CSharpBoundGame.RequestMax);

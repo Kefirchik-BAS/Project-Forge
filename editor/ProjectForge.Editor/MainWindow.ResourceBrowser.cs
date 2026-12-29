@@ -122,6 +122,10 @@ public partial class MainWindow
         view.AssignResource = entry => AssignResourceToSelectionAsync(view, resolve, entry);
         view.CreateSpriteBatch = entry => CreateSpriteBatchAsync(view, resolve, entry);
         view.HasObjectSelection = () => resolve() is not null && (_selectedEntityId.HasValue || _groupSelection.Length > 1);
+        if(compact||floating)view.SelectUses=entry=>
+        {
+            if(resolve() is not null&&view.Selected==entry)SelectResourceUsers(entry);
+        };
         view.UpdateScene(_currentScene);
         return view;
     }
@@ -243,14 +247,14 @@ public partial class MainWindow
             ReferenceEquals(_currentScene, scene) && view.Selected == entry && _fixedObjects.SetEquals(fixedIds) &&
             _hiddenObjects.SetEquals(hiddenIds) && !_saving && !_switching && _runtimeService is null &&
             !_boundPreviewBusy && !_bindingBusy;
-        async Task<SpriteSwapReview> Inspect(ProjectResourceEntry target)
+        async Task<SpriteSwapReview> Inspect(ProjectResourceEntry target,bool includeAnimation)
         {
             if (target.RelativePath == entry.RelativePath || !ScopeValid())
                 throw new InvalidOperationException(EditorLocalization.Get("SpriteSwapChanged"));
             var data = await SceneSpriteSwap.ReadTargetAsync(root, target);
             if (!ScopeValid()) throw new InvalidOperationException(EditorLocalization.Get("SpriteSwapChanged"));
             return new(target, data.Digest, data.Size, data.Bytes,
-                SceneSpriteSwap.Rows(scene, entry.RelativePath, data.Size, fixedIds, hiddenIds));
+                SceneSpriteSwap.Rows(scene, entry.RelativePath, data.Size, fixedIds, hiddenIds,includeAnimation),includeAnimation);
         }
         _confirming = true;
         bool suspendMain = owner != this && !owner.IsDialog && IsEnabled;
@@ -265,7 +269,7 @@ public partial class MainWindow
             // Delayed modal completion must not bless another source, target or scene snapshot.
             if (!ScopeValid() || !ProjectResourceCatalog.IsAvailable(root, entry))
             { SetStatus(EditorLocalization.Get("SpriteSwapChanged"), warning: true); return; }
-            var current = await Inspect(review.Target);
+            var current = await Inspect(review.Target,review.IncludeAnimation);
             if (!ScopeValid() || current.Digest != review.Digest || current.Size != review.Size ||
                 !current.Rows.SequenceEqual(review.Rows) || !current.CanApply)
             { SetStatus(EditorLocalization.Get("SpriteSwapChanged"), warning: true); return; }
@@ -276,7 +280,9 @@ public partial class MainWindow
             _currentScene = next;
             SceneCanvas.Children.Clear(); ClearSpriteCache();
             RefreshHierarchy(preserveFilter: true, selectionIds: selected);
-            SetStatus(EditorLocalization.Format("SpriteSwapDone", current.Rows.Count(row => row.Eligible)));
+            SetStatus(current.IncludeAnimation?EditorLocalization.Format("SpriteSwapAnimationDone",
+                current.Rows.Count(row=>row.Eligible&&row.ClipId is null),current.Rows.Count(row=>row.Eligible&&row.ClipId.HasValue)):
+                EditorLocalization.Format("SpriteSwapDone",current.Rows.Count(row=>row.Eligible)));
         }
         catch (Exception error) { ReportError(EditorLocalization.Get("SpriteSwapTitle"), error); }
         finally { _confirming = false; if (suspendMain) IsEnabled = true; }

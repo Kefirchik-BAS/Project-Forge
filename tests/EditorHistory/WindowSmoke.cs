@@ -16310,14 +16310,14 @@ public partial class MainWindow
         await TraceAuthoringSmokeStageAsync(nameof(VerifyGraphGroupDisconnectAsync), () => VerifyGraphGroupDisconnectAsync(root));
         await TraceAuthoringSmokeStageAsync(nameof(VerifyGraphGroupLayoutAsync), () => VerifyGraphGroupLayoutAsync(root));
         await TraceAuthoringSmokeStageAsync(nameof(VerifyGraphGroupValuesAsync), () => VerifyGraphGroupValuesAsync(root));
-        await TraceSmokeStageAsync(nameof(VerifyGraphNodeNotesAsync), () => VerifyGraphNodeNotesAsync(root));
+        await TraceAuthoringSmokeStageAsync(nameof(VerifyGraphNodeNotesAsync), () => VerifyGraphNodeNotesAsync(root));
         await TraceAuthoringSmokeStageAsync(nameof(VerifyGraphCommentRegionsAsync), () => VerifyGraphCommentRegionsAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyGraphFunctionsAsync), () => VerifyGraphFunctionsAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyGraphFunctionWorkflowAsync), () => VerifyGraphFunctionWorkflowAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyGraphFunctionParametersAsync), () => VerifyGraphFunctionParametersAsync(root));
-        await TraceSmokeStageAsync(nameof(VerifyGraphFunctionLibraryAsync), () => VerifyGraphFunctionLibraryAsync(root));
-        await TraceSmokeStageAsync(nameof(VerifyGraphFunctionRecipesAsync), () => VerifyGraphFunctionRecipesAsync(root));
-        await TraceSmokeStageAsync(nameof(VerifyGraphMeasuredLayoutAsync), () => VerifyGraphMeasuredLayoutAsync(root));
+        await TraceAuthoringSmokeStageAsync(nameof(VerifyGraphFunctionLibraryAsync), () => VerifyGraphFunctionLibraryAsync(root));
+        await TraceAuthoringSmokeStageAsync(nameof(VerifyGraphFunctionRecipesAsync), () => VerifyGraphFunctionRecipesAsync(root));
+        await TraceAuthoringSmokeStageAsync(nameof(VerifyGraphMeasuredLayoutAsync), () => VerifyGraphMeasuredLayoutAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyGraphFunctionTraceAsync), () => VerifyGraphFunctionTraceAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyGraphNodeValuesAsync), () => VerifyGraphNodeValuesAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyGraphEventHistoryAsync), () => VerifyGraphEventHistoryAsync(root));
@@ -16351,7 +16351,7 @@ public partial class MainWindow
         await TraceSmokeStageAsync(nameof(VerifySceneDependencySearchAsync), () => VerifySceneDependencySearchAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyGraphDependencySearchAsync), () => VerifyGraphDependencySearchAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyMaterialPrefabAsync), () => VerifyMaterialPrefabAsync(root));
-        await TraceSmokeStageAsync(nameof(VerifyMaterialLibrarySearchCopyAsync), () => VerifyMaterialLibrarySearchCopyAsync());
+        await TraceAuthoringSmokeStageAsync(nameof(VerifyMaterialLibrarySearchCopyAsync), () => VerifyMaterialLibrarySearchCopyAsync());
         await TraceSmokeStageAsync(nameof(VerifyMaterialPhysicsAsync), () => VerifyMaterialPhysicsAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyGroupMaterialPhysicsAsync), () => VerifyGroupMaterialPhysicsAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyMaterialSurfaceAudioAsync), () => VerifyMaterialSurfaceAudioAsync(root));
@@ -16379,6 +16379,7 @@ public partial class MainWindow
         await TraceSmokeStageAsync(nameof(VerifyCollectibleGroupRecipeAsync), () => VerifyCollectibleGroupRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyExistingQuestTurnInEditAsync), () => VerifyExistingQuestTurnInEditAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyRepeatableExchangeRecipeAsync), () => VerifyRepeatableExchangeRecipeAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyTwoResourceCraftingAsync), () => VerifyTwoResourceCraftingAsync(root));
         await TraceSmokeStageAsync(nameof(VerifySharedSwitchRecipeAsync), () => VerifySharedSwitchRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyProgressZoneRecipeAsync), () => VerifyProgressZoneRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyExistingProgressZoneEditAsync), () => VerifyExistingProgressZoneEditAsync(root));
@@ -16392,6 +16393,8 @@ public partial class MainWindow
         await TraceSmokeStageAsync(nameof(VerifyExistingStagedConversationTextAsync), () => VerifyExistingStagedConversationTextAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyGameMasterVolumeAsync), () => VerifyGameMasterVolumeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyGameLaunchContinueAsync), () => VerifyGameLaunchContinueAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyGameEndingAsync), () => VerifyGameEndingAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyGameBriefingAsync), () => VerifyGameBriefingAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyGameSaveSlotReviewAsync), () => VerifyGameSaveSlotReviewAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyGameNewSessionAsync), () => VerifyGameNewSessionAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyProjectSharedKeyPickerAsync), () => VerifyProjectSharedKeyPickerAsync(root));
@@ -20395,6 +20398,477 @@ public partial class MainWindow
             _currentScene = scene;
             _sceneRows = previousRows;
             foreach (var file in created) File.Delete(file);
+        }
+    }
+
+    /// <summary>Actual hierarchy selection events: compare dense original/reused sprite viewport and exact list/history state.</summary>
+    private async Task VerifyHierarchySelectionMarkerReuseAsync(DirectoryInfo root)
+    {
+        const string asset = "Assets/Sprites/selection-sprite.png", missing = "Assets/Sprites/selection-arrival.png";
+        const string toggle = "FORGE_DISABLE_HIERARCHY_SELECTION_MARKER_REUSE";
+        string? previousToggle = Environment.GetEnvironmentVariable(toggle);
+        bool measure = Environment.GetEnvironmentVariable("FORGE_MEASURE_HIERARCHY_SELECTION_MARKERS") == "1";
+        var project = await _projectService.CreateAsync(root.FullName, "Hierarchy selection markers");
+        string directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+        using (var pixels = new SkiaSharp.SKBitmap(16, 16))
+        {
+            pixels.Erase(SkiaSharp.SKColors.Coral);
+            pixels.SetPixel(0,0,SkiaSharp.SKColors.Turquoise);
+            using var png = pixels.Encode(SkiaSharp.SKEncodedImageFormat.Png,100);
+            File.WriteAllBytes(Path.Combine(directory,asset),png.ToArray());
+        }
+        await ShowProjectAsync(project); project = _currentProject!;
+        var baseline = _currentScene!;
+        string scenePath = baseline.SceneFilePath;
+        byte[] source = File.ReadAllBytes(scenePath);
+        try
+        {
+            foreach (int count in new[] { 64, 1024 })
+            {
+                var entities = Enumerable.Range(0,count).Select(i =>
+                {
+                    var entity = ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id=Guid.NewGuid(), Name=$"Selection {i:D4}",
+                        Enabled=i%17!=0 }, new ForgeTransform2D((i%32-16)*28,(i/32-16)*28,i%4*3,.6,.6));
+                    return i%4==0 ? entity : ForgeSceneSprite2D.Write(entity,asset);
+                }).ToArray();
+                var scene = baseline with { Entities=entities };
+                _currentScene=scene; ResetHistory();
+                _cameraZoom=.8; _cameraOffset=default;
+                _fixedObjects.Clear(); _hiddenObjects.Clear();
+                _fixedObjects.Add(entities[2].Id); _hiddenObjects.Add(entities[3].Id);
+                HierarchyTreeToggle.IsChecked=false;
+                SceneHierarchySearch.Text="";
+                string? expected=null;
+                foreach(bool old in new[]{true,false,false,true})
+                {
+                    Environment.SetEnvironmentVariable(toggle,old?"1":null);
+                    RefreshHierarchy(selectionIds:[]);
+                    ClearSelectionNavigation();
+                    Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                    var list=SceneHierarchyList;
+                    var scroll=list.GetVisualDescendants().OfType<ScrollViewer>().First();
+                    scroll.Offset=default;
+                    Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                    int reused=_hierarchySelectionMarkerReuseCount;
+                    var selectedStates=new List<string>();
+                    long bytes=0,ticks=0;
+                    string Pixels(Control control)
+                    {
+                        using var image=new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)control.Bounds.Width,(int)control.Bounds.Height));
+                        image.Render(control);using var stream=new MemoryStream();image.Save(stream,new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+                        using var raster=SkiaSharp.SKBitmap.Decode(stream.ToArray())??throw new Exception("Missing selection raster");
+                        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(raster.Bytes));
+                    }
+                    void Change(Action action,Guid[] wanted)
+                    {
+                        long before=GC.GetAllocatedBytesForCurrentThread(),tick=System.Diagnostics.Stopwatch.GetTimestamp();
+                        action();
+                        ticks+=System.Diagnostics.Stopwatch.GetTimestamp()-tick;
+                        bytes+=GC.GetAllocatedBytesForCurrentThread()-before;
+                        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                        var actualIds=list.SelectedItems!.OfType<ForgeSceneEntity>().Select(e=>e.Id).ToArray();
+                        if(!actualIds.ToHashSet().SetEquals(wanted)||actualIds.Length!=wanted.Length||!SelectedIds().SequenceEqual(actualIds)||
+                            !ReferenceEquals(scene,_currentScene)||UndoMenu.IsEnabled||RedoMenu.IsEnabled)
+                            throw new Exception("Hierarchy selection changed exact UUID order or authored history");
+                        var markers=SceneCanvas.Children.OfType<Border>().Where(b=>b.Tag is Guid).ToArray();
+                        if(!markers.Select(b=>(Guid)b.Tag!).SequenceEqual(entities.Where(e=>!_hiddenObjects.Contains(e.Id)).Select(e=>e.Id)))
+                            throw new Exception("Hierarchy selection marker painter order changed");
+                        var states=string.Join("|",markers.Select(b=>$"{b.Tag}:{Canvas.GetLeft(b):R}:{Canvas.GetTop(b):R}:{b.Width:R}:{b.Height:R}:{(b.Background as Avalonia.Media.ISolidColorBrush)?.Color}:{(b.BorderBrush as Avalonia.Media.ISolidColorBrush)?.Color}"));
+                        selectedStates.Add(string.Join(",",actualIds)+":"+scroll.Offset+":"+scroll.Extent+":"+list.IsKeyboardFocusWithin+":"+
+                            SceneCanvas.Children.Count+":"+Pixels(SceneCanvas)+":"+Pixels(list)+":"+states+":"+
+                            string.Join(";",_selectionNavigation.Select(ids=>string.Join(",",ids)))+":"+_selectionNavigationIndex);
+                    }
+                    // Use genuine ListBox item selection notifications without touching product selection implementation.
+                    Change(()=>list.SelectedItems!.Add(entities[1]),[entities[1].Id]);
+                    Change(()=>list.SelectedItems!.Add(entities[2]),[entities[1].Id,entities[2].Id]);
+                    Change(()=>list.SelectedItems!.Add(entities[3]),[entities[1].Id,entities[2].Id,entities[3].Id]);
+                    Change(()=>list.SelectedItems!.Remove(entities[1]),[entities[2].Id,entities[3].Id]);
+                    Change(()=>list.SelectedItems!.Remove(entities[3]),[entities[2].Id]);
+                    Change(()=>list.SelectedItems!.Clear(),[]);
+                    Change(()=>list.SelectedItems!.Add(entities[0]),[entities[0].Id]);
+                    Change(()=>list.SelectedItems!.Clear(),[]);
+                    string state=string.Join("\n",selectedStates);
+                    string hash=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(state)));
+                    if(expected is null)expected=hash;
+                    else if(hash!=expected)throw new Exception("Hierarchy selection viewport/list pixels or navigation/scroll state differ");
+                    int hits=_hierarchySelectionMarkerReuseCount-reused;
+                    if((old||count<128)?hits!=0:hits!=8)
+                        throw new Exception($"Hierarchy selection reuse guard hits {hits}");
+                    if(measure)Console.WriteLine($"HIERARCHY_SELECTION_MARKERS {count} {(old?"A":"B")} bytes={bytes/8} ms={ticks*1000.0/System.Diagnostics.Stopwatch.Frequency/8:F3} hits={hits} hash={hash}");
+                }
+
+                if(count>=128)
+                {
+                    // A missing image must use ordinary rendering and retry after the file arrives.
+                    Environment.SetEnvironmentVariable(toggle,null);
+                    var changed=scene with { Entities=entities.Select((e,i)=>i==1?ForgeSceneSprite2D.Write(e,missing):e).ToArray() };
+                    _currentScene=changed;RefreshHierarchy(selectionIds:[]);
+                    var row=changed.Entities[1];int hits=_hierarchySelectionMarkerReuseCount;
+                    SceneHierarchyList.SelectedItems!.Add(row);
+                    if(_hierarchySelectionMarkerReuseCount!=hits||SceneCanvas.Children.OfType<Border>().Single(b=>Equals(b.Tag,row.Id)).Child is Image)
+                        throw new Exception("Missing sprite selection reused stale marker");
+                    File.Copy(Path.Combine(directory,asset),Path.Combine(directory,missing));
+                    SceneHierarchyList.SelectedItems!.Clear();
+                    if(_hierarchySelectionMarkerReuseCount!=hits||SceneCanvas.Children.OfType<Border>().Single(b=>Equals(b.Tag,row.Id)).Child is not Image)
+                        throw new Exception("Newly arrived sprite was not retried on next selection");
+                }
+            }
+            if(!File.ReadAllBytes(scenePath).SequenceEqual(source))throw new Exception("Hierarchy selection altered saved scene");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(toggle,previousToggle);
+            _currentScene=baseline;_fixedObjects.Clear();_hiddenObjects.Clear();ResetHistory();RefreshHierarchy(selectionIds:[]);
+        }
+    }
+
+    /// <summary>Compare old/current live composite stamp hover through real modal pointer gestures and exact Skia raster.</summary>
+    private async Task VerifyTileStampHoverProjectionAsync(DirectoryInfo root)
+    {
+        const string asset = "Assets/Sprites/hover-atlas.png";
+        var project = await _projectService.CreateAsync(root.FullName, "Tile stamp hover");
+        string directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+        string assetPath = Path.Combine(directory, asset);
+        using (var bitmap = new SkiaSharp.SKBitmap(8, 8))
+        {
+            using var canvas = new SkiaSharp.SKCanvas(bitmap);
+            using var paint = new SkiaSharp.SKPaint { IsAntialias = false };
+            var colors = new[] { SkiaSharp.SKColors.Coral, SkiaSharp.SKColors.Turquoise, SkiaSharp.SKColors.MediumPurple, SkiaSharp.SKColors.Gold };
+            for (int i = 0; i < 4; i++) { paint.Color = colors[i]; canvas.DrawRect(i % 2 * 4, i / 2 * 4, 4, 4, paint); }
+            canvas.Flush();
+            using var png = bitmap.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+            File.WriteAllBytes(assetPath, png.ToArray());
+        }
+        byte[] source = File.ReadAllBytes(assetPath);
+        bool measure = Environment.GetEnvironmentVariable("FORGE_MEASURE_TILE_STAMP_HOVER") == "1";
+        const string toggle = "FORGE_DISABLE_TILE_STAMP_PREVIEW_INDEX";
+        string? originalToggle = Environment.GetEnvironmentVariable(toggle);
+        // Fallback guards: only bounded unique coordinates with the original layer order may enter indexed draw.
+        int[] slots = new int[TileMapEditorWindow.Columns * TileMapEditorWindow.Rows * SceneTileMap.LayerCount];
+        var unit = new TileCell(0, 0, asset);
+        if (!TileMapEditorWindow.TryIndexStampPreview(new(1,1,[unit]), slots) ||
+            TileMapEditorWindow.TryIndexStampPreview(new(1,1,[unit,unit],true), slots) ||
+            TileMapEditorWindow.TryIndexStampPreview(new(1,1,[unit with { Layer = 3 }]), slots) ||
+            TileMapEditorWindow.TryIndexStampPreview(new(1,1,[unit with { X = 1 }],true), slots) ||
+            TileMapEditorWindow.TryIndexStampPreview(new(99,1,[unit]), slots))
+            throw new Exception("Tile stamp indexed preview admitted malformed geometry");
+
+        try
+        {
+            foreach (var (width, height) in new[] { (4,3), (TileMapEditorWindow.Columns,TileMapEditorWindow.Rows) })
+            {
+                var cells = (from y in Enumerable.Range(0,height)
+                             from x in Enumerable.Range(0,width)
+                             from layer in Enumerable.Range(0,4)
+                             where (x+y+layer)%7!=0
+                             select new TileCell(x-12,y-9,asset,layer==1,layer,new TileSourceRect(layer%2*4,layer/2*4,4,4),
+                                 new TileOrientation((x+y+layer)%4,(x+layer)%2==0,false))).ToArray();
+                var map = new SceneTileMap(32,cells);
+                var dialog = new TileMapEditorWindow(map,directory,[asset]);
+                dialog.Show();
+                try
+                {
+                    await Task.Delay(60);
+                    T Find<T>(string name) where T:Control => dialog.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+                    var surface=Find<Control>("TileMapSurface");
+                    var mode=Find<ComboBox>("TileMapPaintMode");
+                    var holes=Find<CheckBox>("TileStampHoles");
+                    var undo=Find<Button>("TileMapUndo");
+                    var redo=Find<Button>("TileMapRedo");
+                    Point At(int x,int y)=>surface.TranslatePoint(new Point((x+12+.5)*TileMapEditorWindow.PixelCell,
+                        (y+9+.5)*TileMapEditorWindow.PixelCell),dialog) ?? throw new Exception("Tile hover pointer layout");
+                    var pointer=new Pointer(911,PointerType.Mouse,true);
+                    mode.SelectedIndex=(int)TileMapPaintMode.CopyAll;
+                    surface.RaiseEvent(new PointerPressedEventArgs(surface,pointer,dialog,At(-12,-9),1,
+                        new PointerPointProperties(RawInputModifiers.LeftMouseButton,PointerUpdateKind.LeftButtonPressed),KeyModifiers.None,1));
+                    surface.RaiseEvent(new PointerReleasedEventArgs(surface,pointer,dialog,At(-12+width-1,-9+height-1),2,
+                        new PointerPointProperties(RawInputModifiers.None,PointerUpdateKind.LeftButtonReleased),KeyModifiers.None,MouseButton.Left));
+                    if(mode.SelectedIndex!=(int)TileMapPaintMode.Stamp||undo.IsEnabled||redo.IsEnabled)
+                        throw new Exception("Tile stamp copy did not prepare a clean hover");
+                    void Hover(int x,int y)
+                    {
+                        surface.RaiseEvent(new PointerEventArgs(InputElement.PointerMovedEvent,surface,pointer,dialog,At(x,y),3,
+                            new PointerPointProperties(RawInputModifiers.None,PointerUpdateKind.Other),KeyModifiers.None));
+                    }
+                    string Pixels()
+                    {
+                        using var raster=new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)surface.Bounds.Width,(int)surface.Bounds.Height));
+                        raster.Render(surface);
+                        using var stream=new MemoryStream();raster.Save(stream,new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+                        using var pixels=SkiaSharp.SKBitmap.Decode(stream.ToArray())??throw new Exception("Tile hover raster absent");
+                        if(pixels.Pixels.Distinct().Take(3).Count()<3)throw new Exception("Tile stamp hover raster blank");
+                        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(pixels.Bytes));
+                    }
+                    foreach (bool erase in new[]{false,true})
+                    {
+                        holes.IsChecked=erase;
+                        // Actual hover at fitting page origin and at a clipped out-of-page anchor.
+                        string[]? expected=null;
+                        foreach(bool old in new[]{true,false,false,true})
+                        {
+                            Environment.SetEnvironmentVariable(toggle,old?"1":null);
+                            Hover(-12,-9);Avalonia.Threading.Dispatcher.UIThread.RunJobs();string first=Pixels();
+                            Hover(10,7);Avalonia.Threading.Dispatcher.UIThread.RunJobs();string clipped=Pixels();
+                            if(first==clipped)throw new Exception("Tile stamp hover did not visibly follow the pointer");
+                            if(expected is null)expected=[first,clipped];
+                            else if(first!=expected[0]||clipped!=expected[1])throw new Exception("Tile stamp hover pixels differ");
+                            if(undo.IsEnabled||redo.IsEnabled||!File.ReadAllBytes(assetPath).SequenceEqual(source))
+                                throw new Exception("Tile hover changed history or source asset");
+                            if(!measure)continue;
+                            // Time and managed allocations of actual raster render calls, not PNG encoding.
+                            Hover(-12,-9);
+                            using var raster=new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)surface.Bounds.Width,(int)surface.Bounds.Height));
+                            raster.Render(surface); // warm the actual backend
+                            long bytes=GC.GetAllocatedBytesForCurrentThread(),tick=System.Diagnostics.Stopwatch.GetTimestamp();
+                            for(int i=0;i<8;i++){Hover(-12,-9);Avalonia.Threading.Dispatcher.UIThread.RunJobs();raster.Render(surface);}
+                            double ms=(System.Diagnostics.Stopwatch.GetTimestamp()-tick)*1000.0/System.Diagnostics.Stopwatch.Frequency/8;
+                            long alloc=(GC.GetAllocatedBytesForCurrentThread()-bytes)/8;
+                            Console.WriteLine($"TILE_STAMP_HOVER {width}x{height} holes={erase} {(old?"A":"B")} bytes={alloc} ms={ms:F3} pixels={first}/{clipped}");
+                        }
+                    }
+                    // Commit via actual pointer then undo; compare unchanged source and history state.
+                    Hover(-12,-9);
+                    surface.RaiseEvent(new PointerPressedEventArgs(surface,pointer,dialog,At(-12,-9),4,
+                        new PointerPointProperties(RawInputModifiers.LeftMouseButton,PointerUpdateKind.LeftButtonPressed),KeyModifiers.None,1));
+                    surface.RaiseEvent(new PointerReleasedEventArgs(surface,pointer,dialog,At(-12,-9),5,
+                        new PointerPointProperties(RawInputModifiers.None,PointerUpdateKind.LeftButtonReleased),KeyModifiers.None,MouseButton.Left));
+                    // Same stamp at its source is a no-op, even with holes enabled; actual model must stay unchanged.
+                    if(undo.IsEnabled||redo.IsEnabled||!File.ReadAllBytes(assetPath).SequenceEqual(source))
+                        throw new Exception("Identical stamp placement changed history/source");
+                }
+                finally{dialog.Close(null);}
+            }
+        }
+        finally{Environment.SetEnvironmentVariable(toggle,originalToggle);}
+    }
+
+    /// <summary>Validate actual loaded collider masks and graph reference families, including disabled triggers and malformed diagnostics.</summary>
+    private async Task VerifyGraphColliderTargetProjectionAsync(DirectoryInfo root)
+    {
+        bool measure = Environment.GetEnvironmentVariable("FORGE_MEASURE_GRAPH_COLLIDER_TARGETS") == "1";
+        static ProjectService.GraphColliderTargetSets Previous(ForgeSceneManifest scene) => new(
+            ProjectService.GraphTriggers(scene), ProjectService.GraphDynamicBodies(scene),
+            ProjectService.GraphSolidBodies(scene), ProjectService.GraphAngularBodies(scene));
+        static bool Same(ProjectService.GraphColliderTargetSets a, ProjectService.GraphColliderTargetSets b) =>
+            a.Triggers.SequenceEqual(b.Triggers) && a.Dynamic.SequenceEqual(b.Dynamic) &&
+            a.Solid.SequenceEqual(b.Solid) && a.Angular.SequenceEqual(b.Angular);
+        static string Diagnostic(Action action)
+        {
+            try { action(); }
+            catch (Exception error) when (error is InvalidDataException or ArgumentException)
+            { return error.GetType().FullName + ":" + error.Message; }
+            throw new Exception("Invalid collider graph projection accepted");
+        }
+        foreach (int count in new[] { 64, 1024 })
+        {
+            var project = await _projectService.CreateAsync(root.FullName, $"Graph collider targets {count}");
+            var scene = await _projectService.LoadMainSceneAsync(project);
+            string mask = new string('1', 64 * 64);
+            var entities = Enumerable.Range(0, count).Select(i =>
+            {
+                var entity = ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = $"Collider {i:D4}",
+                    Enabled = i % 11 != 0 }, new ForgeTransform2D(i % 64 * 25, i / 64 * 25, 0, 1, 1));
+                SceneBox2D? shape = (i % 6) switch
+                {
+                    0 => new SceneBox2D(16, 16, mask, IsTrigger: true),
+                    1 => new SceneBox2D(16, 16, mask, Dynamic: true),
+                    2 => new SceneBox2D(16, 16, mask, Dynamic: true, FixedRotation: true),
+                    3 => new SceneBox2D(16, 16, mask, TravelX: 10),
+                    4 => new SceneBox2D(16, 16, mask),
+                    _ => (SceneBox2D?)null
+                };
+                return SceneBox2D.Write(entity, shape);
+            }).ToArray();
+            scene = scene with { Entities = entities };
+            await _projectService.SaveSceneAsync(project, scene);
+            scene = await _projectService.LoadMainSceneAsync(project);
+            var expected = Previous(scene);
+            var actual = ProjectService.GraphColliderTargets(scene);
+            if (!Same(expected, actual) || !actual.Triggers.Contains(entities[0].Id) ||
+                actual.Dynamic.Contains(entities[0].Id) || !actual.Dynamic.Contains(entities[1].Id) ||
+                !actual.Angular.Contains(entities[1].Id) || !actual.Dynamic.Contains(entities[2].Id) ||
+                actual.Angular.Contains(entities[2].Id) || !actual.Solid.Contains(entities[3].Id) ||
+                actual.Dynamic.Contains(entities[3].Id) || actual.Solid.Contains(entities[5].Id))
+                throw new Exception("Graph collider projection changed membership or order");
+            if (scene.Entities[1].Components.Single(c => c.TypeId == SceneBox2D.TypeId).Data["mask"] is not JsonElement)
+                throw new Exception("Graph collider fixture was not actually reloaded from JSON");
+            var duplicate = scene with { Entities = [scene.Entities[0], scene.Entities[1], scene.Entities[1]] };
+            if (!Same(Previous(duplicate), ProjectService.GraphColliderTargets(duplicate)))
+                throw new Exception("Graph collider duplicate membership changed");
+            var bad = scene.Entities[0] with { Components = [new ForgeSceneComponent {
+                TypeId = SceneBox2D.TypeId, SchemaVersion = 999, Data = new() }] };
+            var invalid = scene with { Entities = [scene.Entities[1], bad, scene.Entities[2]] };
+            if (Diagnostic(() => Previous(invalid)) != Diagnostic(() => ProjectService.GraphColliderTargets(invalid)))
+                throw new Exception("Graph collider disabled invalid diagnostic changed");
+
+            // Real compiler/load and graph dialog paths. Legacy independent sets build the reference result.
+            var draft = SceneGraphDraft.Create("Collider graph targets", expected.Triggers,
+                sceneEntities: ProjectService.GraphEntities(scene), dynamicBodies: expected.Dynamic,
+                solidBodies: expected.Solid, angularBodies: expected.Angular);
+            Guid start = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Start).Id;
+            Guid message = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Message).Id;
+            Guid impulse = draft.AddNode(GraphNodeTypes.ApplyImpulse2D, 240, 40);
+            draft.SetProperties(impulse, "", entities[1].Id, 10, secondaryValue: 20);
+            Guid spin = draft.AddNode(GraphNodeTypes.SetAngularVelocity2D, 500, 40);
+            draft.SetProperties(spin, "", entities[1].Id, 20);
+            draft.Connect(start, "out", impulse); draft.Connect(impulse, "out", spin); draft.Connect(spin, "out", message);
+            var commands = draft.Compile().Instantiate().Start();
+            var saved = await ProjectService.SaveSceneGraphAsync(project, scene, draft.Document, null);
+            var loaded = await ProjectService.LoadSceneGraphAsync(project, scene) ?? throw new Exception("Graph collider asset missing");
+            var result = loaded.Compiled.Instantiate().Start();
+            if (loaded.Digest != saved.Digest || !result.Trace.SequenceEqual(commands.Trace) ||
+                !result.Commands.SequenceEqual(commands.Commands) || result.Message != commands.Message)
+                throw new Exception("Graph collider target projection changed compiled dispatch");
+            var dialog = new GraphEditorWindow(project, scene, new SceneGraphSource(loaded.Document, loaded.Bytes), initialNode: impulse);
+            dialog.Show();
+            try
+            {
+                await Task.Delay(60);
+                var picker = dialog.GetVisualDescendants().OfType<ComboBox>().Single(c => c.Name == "ImpulseTargetInput");
+                var names = scene.Entities.Where(e => expected.Dynamic.Contains(e.Id)).Select(e => e.Name);
+                if (!picker.Items.Cast<object>().Select(e => e.ToString()).SequenceEqual(names) ||
+                    picker.SelectedItem?.ToString() != entities[1].Name)
+                    throw new Exception("Graph collider picker changed order or selected target");
+            }
+            finally { dialog.Close(); }
+
+            if (measure)
+            {
+                ProjectService.GraphColliderTargetSets Run(bool old) => old ? Previous(scene) : ProjectService.GraphColliderTargets(scene);
+                _ = Run(true); _ = Run(false);
+                foreach (bool old in new[] { true, false, false, true })
+                {
+                    long bytes = GC.GetAllocatedBytesForCurrentThread(), tick = System.Diagnostics.Stopwatch.GetTimestamp();
+                    ProjectService.GraphColliderTargetSets measured = null!;
+                    for (int i = 0; i < 8; i++) measured = Run(old);
+                    double ms = (System.Diagnostics.Stopwatch.GetTimestamp() - tick) * 1000.0 /
+                        System.Diagnostics.Stopwatch.Frequency / 8;
+                    long alloc = (GC.GetAllocatedBytesForCurrentThread() - bytes) / 8;
+                    if (!Same(expected, measured)) throw new Exception("Measured graph collider targets differ");
+                    var entries = measured.Triggers.Concat(measured.Dynamic).Concat(measured.Solid).Concat(measured.Angular).ToArray();
+                    string hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(entries)));
+                    Console.WriteLine($"GRAPH_COLLIDER_TARGETS {count} {(old ? "A" : "B")} bytes={alloc} ms={ms:F3} hash={hash}");
+                }
+            }
+        }
+    }
+
+    /// <summary>Resolve actual prefab catalog, placement and independent copy with dense material references and exact source revisions.</summary>
+    private async Task VerifyPrefabMaterialBatchResolutionAsync(DirectoryInfo root)
+    {
+        var created = await _projectService.CreateAsync(root.FullName, "Prefab material batch");
+        bool measure = Environment.GetEnvironmentVariable("FORGE_MEASURE_PREFAB_MATERIALS") == "1";
+
+        static ForgeSceneEntity[] Previous(ForgeSceneEntity[] entities, ForgeMaterial[] materials, bool preview) =>
+            entities.Select(entity => preview && SceneMaterials.Read(entity) is Guid id && !materials.Any(m => m.Id == id)
+                ? entity : SceneMaterials.ResolvePrefabEntity(entity, materials)).ToArray();
+        static byte[] Bytes(ForgeSceneEntity[] entities) => JsonSerializer.SerializeToUtf8Bytes(entities);
+        static void Equivalent(ForgeSceneEntity[] expected, ForgeSceneEntity[] actual)
+        {
+            if (!Bytes(expected).SequenceEqual(Bytes(actual))) throw new Exception("Prefab material projection changed records or order");
+        }
+        // Normalize fresh per-placement UUIDs into the same source-local identities. No joints in this fixture;
+        // remapped internal parent links still must match exactly.
+        static ForgeSceneEntity[] Canonical(ForgeSceneEntity[] copies, ForgeSceneEntity[] original)
+        {
+            if (copies.Length != original.Length || copies.Select(e => e.Id).Distinct().Count() != copies.Length ||
+                copies.Any(e => original.Any(o => o.Id == e.Id) || e.PrefabInstance is not null))
+                throw new Exception("Prefab placement identity was not freshly remapped");
+            var ids = copies.Select((e, i) => (e.Id, Original: original[i].Id)).ToDictionary(p => p.Id, p => p.Original);
+            return copies.Select((e, i) => e with { Id = original[i].Id,
+                ParentId = e.ParentId is Guid p ? ids[p] : null }).ToArray();
+        }
+        foreach (var (count, librarySize) in new[] { (16, 8), (256, 128) })
+        {
+            var originalMaterials = Enumerable.Range(0, librarySize).Select(i => new ForgeMaterial
+                { Id = Guid.NewGuid(), Name = $"Material {i}", Tint = "#112233", Opacity = 100 }).ToArray();
+            Guid parent = Guid.NewGuid();
+            var entities = Enumerable.Range(0, count).Select(i =>
+            {
+                var member = ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id = i == 0 ? parent : Guid.NewGuid(),
+                    Name = $"Member {i:D4}", ParentId = i == 0 ? null : parent },
+                    new ForgeTransform2D(i, -i, 0, 1, 1));
+                return i % 7 == 0 && i != 0 ? member : SceneMaterials.Assign(member, originalMaterials[i % librarySize]);
+            }).ToArray();
+            var materials = originalMaterials.Select((m, i) => i % 2 == 0
+                ? m with { Tint = "#AABBCC", Opacity = 63 } : m).ToArray();
+            var project = created with { Materials = materials };
+            string file = await _projectService.CreateBranchPrefabAsync(project, $"Material branch {count}", entities, parent);
+            string path = Path.Combine(Path.GetDirectoryName(project.ProjectFilePath)!, "Prefabs", file);
+            byte[] originalBytes = File.ReadAllBytes(path);
+            var original = await _projectService.ReadPrefabEntitiesAsync(project, file);
+            var expected = Previous(original, materials, false);
+            var actual = SceneMaterials.ResolvePrefabEntities(original, materials);
+            Equivalent(expected, actual);
+            for (int i = 0; i < original.Length; i++)
+                if (ReferenceEquals(original[i], expected[i]) != ReferenceEquals(original[i], actual[i]))
+                    throw new Exception("Unchanged prefab entity reference not retained");
+
+            var listing = await _projectService.ReadPrefabCatalogAsync(project);
+            var row = listing.Rows.Single(r => r.File == file);
+            var preview = await _projectService.ReadPrefabCatalogPreviewAsync(project, row);
+            if (!preview.Available || preview.CanLink || !preview.Bytes.SequenceEqual(originalBytes))
+                throw new Exception("Material prefab catalog review changed");
+            Equivalent(expected, preview.Entities);
+            var plan = await _projectService.PreparePrefabPlacementAsync(project, file, linked: false);
+            Equivalent(expected, Canonical(plan.Copies, original));
+            await _projectService.ConfirmPrefabPlacementAsync(project, plan);
+            var copies = await _projectService.InstantiatePrefabEntitiesAsync(project, file);
+            Equivalent(expected, Canonical(copies, original));
+            if (!File.ReadAllBytes(path).SequenceEqual(originalBytes))
+                throw new Exception("Material resolution altered prefab source");
+
+            var missing = materials.Skip(1).ToArray();
+            var missingProject = project with { Materials = missing };
+            var unavailable = await _projectService.ReadPrefabCatalogPreviewAsync(missingProject, row);
+            if (unavailable.Available || unavailable.Dependencies.All(d => d.Available))
+                throw new Exception("Missing material prefab incorrectly available");
+            Equivalent(Previous(original, missing, true), unavailable.Entities);
+            try
+            {
+                await _projectService.PreparePrefabPlacementAsync(missingProject, file, linked: false);
+                throw new Exception("Missing material prefab placement accepted");
+            }
+            catch (InvalidDataException) { }
+            try
+            {
+                await _projectService.InstantiatePrefabEntitiesAsync(missingProject, file);
+                throw new Exception("Missing material prefab copy accepted");
+            }
+            catch (InvalidDataException) { }
+
+            // Preserve lazy preview and empty-batch validation rules, including report-only unknown references.
+            var invalid = new[] { new ForgeMaterial { Id = Guid.NewGuid(), Name = "" } };
+            var unknownOnly = new[] { original.First(e => SceneMaterials.Read(e).HasValue) };
+            Equivalent(Previous(unknownOnly, invalid, true), SceneMaterials.ResolvePrefabEntities(unknownOnly, invalid, preview: true));
+            Equivalent(Previous([], invalid, false), SceneMaterials.ResolvePrefabEntities([], invalid));
+            try
+            {
+                SceneMaterials.ResolvePrefabEntities(original, invalid);
+                throw new Exception("Invalid material library accepted");
+            }
+            catch (InvalidDataException) { }
+
+            if (measure)
+            {
+                foreach (bool report in new[] { false, true })
+                {
+                    ForgeSceneEntity[] Run(bool old) => old ? Previous(original, materials, report)
+                        : SceneMaterials.ResolvePrefabEntities(original, materials, preview: report);
+                    _ = Run(true); _ = Run(false);
+                    foreach (bool old in new[] { true, false, false, true })
+                    {
+                        long bytes = GC.GetAllocatedBytesForCurrentThread(), tick = System.Diagnostics.Stopwatch.GetTimestamp();
+                        ForgeSceneEntity[] measured = [];
+                        for (int i = 0; i < 16; i++) measured = Run(old);
+                        double ms = (System.Diagnostics.Stopwatch.GetTimestamp() - tick) * 1000.0 /
+                            System.Diagnostics.Stopwatch.Frequency / 16;
+                        long alloc = (GC.GetAllocatedBytesForCurrentThread() - bytes) / 16;
+                        Equivalent(expected, measured);
+                        Console.WriteLine($"PREFAB_MATERIALS {count}/{librarySize} {(report ? "preview" : "strict")} {(old ? "A" : "B")} bytes={alloc} ms={ms:F3} hash={Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Bytes(measured)))}");
+                    }
+                }
+            }
         }
     }
 

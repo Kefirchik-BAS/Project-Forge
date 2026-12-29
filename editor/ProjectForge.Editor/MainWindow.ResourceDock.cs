@@ -69,10 +69,7 @@ public partial class MainWindow
         {
             if (Resolve() is not null && ArmResourceSprite(entry)) SceneCanvas.Focus();
         };
-        view.SelectUses = entry =>
-        {
-            if (Resolve() is not null) SelectResourceUsers(entry);
-        };
+
         view.Preview.PointerPressed += OnResourceDragStart;
         view.Preview.PointerMoved += OnResourceDragMove;
         view.Preview.PointerReleased += OnResourceDragEnd;
@@ -124,23 +121,26 @@ public partial class MainWindow
         else SetStatus(EditorLocalization.Get("DockNoSource"));
     }
 
-    /// <summary>Find direct users in the live scene including locked objects, without modifying the undo stack.</summary>
+    /// <summary>Select exact object users; HUD and tiles are reported but have no hierarchy entity selection.</summary>
     private void SelectResourceUsers(ProjectResourceEntry entry)
     {
-        if (!CanUseResources() || _currentScene is not { } scene) return;
-        var ids = scene.Entities.Where(entity => entry.Kind switch
+        if(!CanUseResources()||_currentScene is not {} scene||_isPanning||_brushStroke is not null||
+            _eraseOperation is not null||_dockPointer is not null||_hierarchyDrag is not null||_runtimeService is not null)return;
+        try
         {
-            ProjectResourceKind.Sprite => ForgeSceneSprite2D.ReadAssetPath(entity) == entry.RelativePath,
-            ProjectResourceKind.Material => entry.Identity is Guid material && SceneMaterials.Read(entity) == material,
-            _ => false
-        }).Select(entity => entity.Id).ToArray();
-        if (ids.Length > 0)
-        {
-            CancelSpritePlacement();
-            RefreshHierarchy(selectionIds: ids);
-            SceneCanvas.Focus();
+            var ids=SceneResourceUsageIndex.ObjectUsers(scene,entry);
+            var use=SceneResourceUsageIndex.For(scene).GetValueOrDefault(entry.RelativePath);
+            if(ids.Length>0)
+            {
+                CancelSpritePlacement();
+                RefreshHierarchy(selectionIds:ids);
+                SceneCanvas.Focus();
+            }
+            SetStatus(entry.Kind==ProjectResourceKind.Sprite?
+                SceneResourceUsageIndex.Describe(entry.Kind,use)+" · "+EditorLocalization.Get("DockUseObjectOnly"):
+                EditorLocalization.Format("DockUseCount",ids.Length));
         }
-        SetStatus(EditorLocalization.Format("DockUseCount", ids.Length));
+        catch(InvalidDataException){SetStatus(EditorLocalization.Get("DockUsageUnavailable"),warning:true);}
     }
 
     /// <summary>Stage a whole sprite using the regular placement tool. A prior atlas selection must not leak in.</summary>

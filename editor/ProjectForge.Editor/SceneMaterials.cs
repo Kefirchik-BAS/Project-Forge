@@ -126,6 +126,33 @@ internal static class SceneMaterials
         return ResolveEntity(entity, materials.ToDictionary(m => m.Id), requireKnown: true);
     }
 
+    /// <summary>Resolve one ordered prefab batch using a single validated project material index;
+    /// report-only previews retain unknown references exactly as before.</summary>
+    internal static ForgeSceneEntity[] ResolvePrefabEntities(ForgeSceneEntity[] entities, ForgeMaterial[] materials, bool preview = false)
+    {
+        Dictionary<Guid, ForgeMaterial>? lookup = null;
+        var result = new ForgeSceneEntity[entities.Length];
+        for (int i = 0; i < entities.Length; i++)
+        {
+            var entity = entities[i];
+            // Before the first eligible entity the old preview only checked the raw identity list.
+            // In particular, an entirely unknown preview did not validate the library.
+            if (preview && Read(entity) is Guid id &&
+                (lookup is null ? !materials.Any(m => m.Id == id) : !lookup.ContainsKey(id)))
+            {
+                result[i] = entity;
+                continue;
+            }
+            if (lookup is null)
+            {
+                Validate(materials);
+                lookup = materials.ToDictionary(m => m.Id);
+            }
+            result[i] = ResolveEntity(entity, lookup, requireKnown: true);
+        }
+        return result;
+    }
+
     /// <summary>Resolve only explicitly referenced enabled entities to local surface clips at scene startup; absence is silence.</summary>
     internal static Dictionary<Guid, SceneMaterialVoice> AudioVoices(ForgeSceneEntity[] entities, ForgeMaterial[] materials, CompiledGraph? graph)
     {

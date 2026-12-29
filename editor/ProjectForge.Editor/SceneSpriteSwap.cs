@@ -1,17 +1,21 @@
 using Avalonia;
 using SkiaSharp;
 using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace ProjectForge.Editor;
 
 /// <summary>One reviewed base-sprite reference; a region mismatch blocks the entire proposed edit.</summary>
-internal sealed record SpriteSwapRow(Guid Id, string Name, TileSourceRect? Region, string? Exclusion)
+internal sealed record SpriteSwapRow(Guid Id, string Name, TileSourceRect? Region, string? Exclusion,
+    Guid? ClipId = null, string? ClipName = null, int? FrameIndex = null)
 {
     internal bool Eligible => Exclusion is null;
 }
 
 /// <summary>Exact destination image bytes and the complete current-scene object review.</summary>
-internal sealed record SpriteSwapReview(ProjectResourceEntry Target, string Digest, PixelSize Size, byte[] Bytes, SpriteSwapRow[] Rows)
+internal sealed record SpriteSwapReview(ProjectResourceEntry Target, string Digest, PixelSize Size, byte[] Bytes, SpriteSwapRow[] Rows,
+    bool IncludeAnimation = false)
 {
     internal bool CanApply => Rows.Any(row => row.Eligible) && !Rows.Any(row => row.Exclusion == "SpriteSwapRegionBlocked");
 }
@@ -47,30 +51,111 @@ internal static class SceneSpriteSwap
         return (bytes, Convert.ToHexString(SHA256.HashData(bytes)), new PixelSize(info.Width, info.Height));
     }
 
-    /// <summary>Classify exact source references; preserve protected or coupled visual states without guessing intent.</summary>
-    internal static SpriteSwapRow[] Rows(ForgeSceneManifest scene, string source, PixelSize size, IReadOnlySet<Guid> fixedIds, IReadOnlySet<Guid> hiddenIds)
+    internal const int MaximumReferences = 32768;
+
+    /// <summary>Review exact base and optional authored clip-frame references. Entire eligible crop mismatch blocks the review.</summary>
+    internal static SpriteSwapRow[] Rows(ForgeSceneManifest scene, string source, PixelSize size, IReadOnlySet<Guid> fixedIds,
+        IReadOnlySet<Guid> hiddenIds, bool includeAnimation = false)
     {
-        return scene.Entities.Where(entity => ForgeSceneSprite2D.ReadAssetPath(entity) == source).Select(entity =>
+        var rows = new List<SpriteSwapRow>();
+        void Add(SpriteSwapRow row)
         {
-            var region = SceneSpriteRegion.Read(entity);
-            string? reason = fixedIds.Contains(entity.Id) || hiddenIds.Contains(entity.Id) ? "SpriteSwapProtected" :
+            if (rows.Count >= MaximumReferences) throw new InvalidDataException(EditorLocalization.Get("SpriteSwapReferenceLimit"));
+            rows.Add(row);
+        }
+        foreach (var entity in scene.Entities)
+        {
+            bool baseMatch = ForgeSceneSprite2D.ReadAssetPath(entity) == source;
+            if (!baseMatch && !includeAnimation) continue;
+            var library = SceneAnimationLibrary.Read(entity);
+            string? protection = fixedIds.Contains(entity.Id) || hiddenIds.Contains(entity.Id) ? "SpriteSwapProtected" :
                 entity.PrefabInstance is not null ? "SpriteSwapLinked" :
-                SceneAnimationLibrary.Read(entity) is not null ? "SpriteSwapAnimated" :
-                region is { } crop && !crop.Fits(size) ? "SpriteSwapRegionBlocked" : null;
-            return new SpriteSwapRow(entity.Id, entity.Name, region, reason);
-        }).ToArray();
+                !includeAnimation && library is not null ? "SpriteSwapAnimated" : null;
+            string? Reason(TileSourceRect? crop) => protection ?? (crop is { } region && !region.Fits(size) ? "SpriteSwapRegionBlocked" : null);
+            if (baseMatch)
+            {
+                var region = SceneSpriteRegion.Read(entity);
+                Add(new(entity.Id, entity.Name, region, Reason(region)));
+            }
+            if (!includeAnimation || library is null) continue;
+            foreach (var clip in library.Clips)
+                for (int i = 0; i < clip.Clip.Frames.Length; i++)
+                    if (clip.Clip.Frames[i] == source)
+                    {
+                        var region = clip.Clip.FrameAt(i).Region;
+                        Add(new(entity.Id, entity.Name, region, Reason(region),clip.Id,clip.Name,i));
+                    }
+        }
+        return rows.ToArray();
     }
 
-    /// <summary>Replace only the path field, retaining original entity and component identities, order, atlas, and all other data.</summary>
+    /// <summary>Change only exact path tokens, preserving the existing legacy or named component schema and all non-frame payload fields.</summary>
+    private static ForgeSceneEntity ReplaceAnimationPaths(ForgeSceneEntity entity, SpriteSwapRow[] rows, string source, string target)
+    {
+        var original=SceneAnimationLibrary.Read(entity)??throw Stale();
+        if(rows.Any(row=>row.ClipId is not Guid clipId||row.FrameIndex is not int index||
+            original.Find(clipId) is not {} clip||index<0||index>=clip.Clip.Frames.Length||
+            clip.Clip.Frames[index]!=source||clip.Clip.FrameAt(index).Region!=row.Region||clip.Name!=row.ClipName)||
+            rows.Select(row=>(row.ClipId,row.FrameIndex)).Distinct().Count()!=rows.Length)throw Stale();
+        var changes=rows.GroupBy(row=>row.ClipId!.Value).ToDictionary(group=>group.Key,
+            group=>group.Select(row=>row.FrameIndex!.Value).ToHashSet());
+        var expected=original with{Clips=original.Clips.Select(clip=>!changes.TryGetValue(clip.Id,out var indices)?clip:
+            clip with{Clip=clip.Clip with{Frames=clip.Clip.Frames.Select((path,index)=>indices.Contains(index)?target:path).ToArray()}}).ToArray()};
+        var component=entity.Components.Single(c=>c.TypeId==SceneSpriteAnimation.TypeId);
+        var data=new Dictionary<string,object?>(component.Data);
+        if(component.SchemaVersion is 1 or 2 or 3)
+            data["frames"]=expected.Default.Clip.Frames;
+        else
+        {
+            // The strict existing reader has validated every clip's exact JSON shape; retain all fields except reviewed path strings.
+            if(component.Data.GetValueOrDefault("clips") is not JsonElement encoded||
+                JsonNode.Parse(encoded.GetRawText()) is not JsonArray clips)throw Stale();
+            foreach(var node in clips)
+            {
+                if(node is not JsonObject clip||!Guid.TryParse(clip["id"]?.GetValue<string>(),out Guid id)||
+                    clip["frames"] is not JsonArray frames)throw Stale();
+                if(!changes.TryGetValue(id,out var indices))continue;
+                foreach(int index in indices)
+                {
+                    if(index<0||index>=frames.Count||frames[index]?.GetValue<string>()!=source)throw Stale();
+                    frames[index]=JsonValue.Create(target);
+                }
+            }
+            data["clips"]=JsonSerializer.SerializeToElement(clips);
+        }
+        var result=entity with{Components=entity.Components.Select(c=>c.TypeId==SceneSpriteAnimation.TypeId?
+            c with{Data=data}:c).ToArray()};
+        var actual=SceneAnimationLibrary.Read(result)??throw Stale();
+        if(actual.DefaultId!=expected.DefaultId||actual.MovingId!=expected.MovingId||
+            actual.Clips.Length!=expected.Clips.Length||
+            actual.Clips.Zip(expected.Clips).Any(pair=>pair.First.Id!=pair.Second.Id||pair.First.Name!=pair.Second.Name||
+                pair.First.NextId!=pair.Second.NextId||!pair.First.Clip.SameAuthoredClip(pair.Second.Clip)))throw Stale();
+        return result;
+    }
+
+    private static InvalidDataException Stale()=>new(EditorLocalization.Get("SpriteSwapChanged"));
+
+    /// <summary>Replace only the reviewed references, never assigning an independent animation, changing IDs or editing source files.</summary>
     internal static ForgeSceneManifest Apply(ForgeSceneManifest scene, string source, SpriteSwapReview review)
     {
         if (!review.CanApply || source == review.Target.RelativePath || !ForgeSceneSprite2D.IsValidAssetPath(review.Target.RelativePath))
             return scene;
-        var ids = review.Rows.Where(row => row.Eligible).Select(row => row.Id).ToHashSet();
-        if (scene.Entities.Count(entity => ids.Contains(entity.Id) && ForgeSceneSprite2D.ReadAssetPath(entity) == source) != ids.Count)
-            throw new InvalidDataException(EditorLocalization.Get("SpriteSwapChanged"));
-        return scene with { Entities = scene.Entities.Select(entity => !ids.Contains(entity.Id) ? entity :
-            entity with { Components = entity.Components.Select(component => component.TypeId != "forge.sprite2d" ? component :
-                component with { Data = new(component.Data) { ["asset_path"] = review.Target.RelativePath } }).ToArray() }).ToArray() };
+        var groups=review.Rows.Where(row=>row.Eligible).GroupBy(row=>row.Id).ToDictionary(group=>group.Key,group=>group.ToArray());
+        if(groups.Keys.Any(id=>!scene.Entities.Any(e=>e.Id==id)))throw Stale();
+        var entities=scene.Entities.Select(entity=>
+        {
+            if(!groups.TryGetValue(entity.Id,out var rows))return entity;
+            if(entity.PrefabInstance is not null)throw Stale();
+            var bases=rows.Where(row=>row.ClipId is null).ToArray();
+            if(bases.Length>1||bases.Length==1&&(ForgeSceneSprite2D.ReadAssetPath(entity)!=source||
+                SceneSpriteRegion.Read(entity)!=bases[0].Region))throw Stale();
+            var next=bases.Length==0?entity:entity with{Components=entity.Components.Select(component=>component.TypeId!="forge.sprite2d"?component:
+                component with{Data=new(component.Data){["asset_path"]=review.Target.RelativePath}}).ToArray()};
+            var frames=rows.Where(row=>row.ClipId.HasValue).ToArray();
+            if(frames.Length==0)return next;
+            if(!review.IncludeAnimation)throw Stale();
+            return ReplaceAnimationPaths(next,frames,source,review.Target.RelativePath);
+        }).ToArray();
+        return scene with{Entities=entities};
     }
 }

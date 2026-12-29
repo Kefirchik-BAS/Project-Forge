@@ -604,6 +604,7 @@ public partial class MainWindow : Window
         {
             _runtimePreview.RetryRequested += RestartGame;
             _runtimePreview.Title = EditorLocalization.Get("RuntimePreviewWindowTitle") + " · " + level.Name;
+            _runtimePreview.SetAuthoredGameEnding(level);
         }
     }
 
@@ -924,8 +925,15 @@ public partial class MainWindow : Window
     private void OnHierarchySelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
         if (_refreshingHierarchy) return;
+        var scene = _currentScene;
+        var project = _currentProject;
+        long spriteRevision = _spriteCacheRevision;
+        Guid? previousSingle = _selectedEntityId;
+        var previousGroup = _groupSelection;
         ApplySelectedEntities(SceneHierarchyList.SelectedItems!.OfType<ForgeSceneEntity>().ToArray());
-        RenderScene();
+        if (!ReferenceEquals(scene, _currentScene) || !ReferenceEquals(project, _currentProject) ||
+            spriteRevision != _spriteCacheRevision || !TryRefreshHierarchySelectionMarkers(previousSingle, previousGroup))
+            RenderScene();
     }
 
     /// <summary>Synchronizes every inspector control with one selected scene entity.</summary>
@@ -1813,6 +1821,116 @@ public partial class MainWindow : Window
             DrawShadowGuide(active);
             DrawHandles(active);
         }
+        return true;
+    }
+
+#if FORGE_EDITOR_TEST
+    private int _hierarchySelectionMarkerReuseCount;
+#endif
+
+    /// <summary>For selection-only hierarchy events, retain strictly verified dense plain/default-sprite markers;
+    /// all other viewport states use the complete ordinary render.</summary>
+    private bool TryRefreshHierarchySelectionMarkers(Guid? previousSingle, Guid[] previousGroup)
+    {
+#if FORGE_EDITOR_TEST
+        if (Environment.GetEnvironmentVariable("FORGE_DISABLE_HIERARCHY_SELECTION_MARKER_REUSE") == "1") return false;
+#endif
+        if (_currentScene is not { } scene || _currentProject is null ||
+            SceneCanvas.Bounds.Width <= 0 || SceneCanvas.Bounds.Height <= 0 ||
+            SceneCanvas.Children.Count < 128 || SceneDepthSort.Read(scene) ||
+            _runtimeService is not null || _dragEntityId.HasValue || _isPanning || _marquee is not null ||
+            _placementAsset is not null || _prefabPlacement is not null || _brushStroke is not null || _eraseOperation is not null)
+            return false;
+        var tiles = SceneTileMap.Read(scene);
+        if (tiles.HasBackground || tiles.HasForeground) return false;
+
+        bool oldActive = previousSingle is Guid oldId && CanPick(oldId) && scene.Entities.Any(e => e.Id == oldId);
+        int count = SceneCanvas.Children.Count - (oldActive ? 2 : 0);
+        if (count < 128 || oldActive &&
+            (SceneCanvas.Children[^2] is not Border { Tag: TransformHandleKind.Rotation } ||
+             SceneCanvas.Children[^1] is not Border { Tag: TransformHandleKind.Scale })) return false;
+
+        var oldMembership = previousGroup.Length >= GroupMembershipThreshold ? previousGroup.ToHashSet() : null;
+        bool WasSelected(Guid id) => previousSingle == id || (oldMembership?.Contains(id) ?? previousGroup.Contains(id));
+        int index = 0;
+        ForgeSceneEntity? active = null;
+        foreach (var entity in scene.Entities)
+        {
+            bool hasTransform = false, hasSprite = false;
+            foreach (var component in entity.Components)
+            {
+                if (component.TypeId == "forge.transform2d" && !hasTransform) hasTransform = true;
+                else if (component.TypeId == "forge.sprite2d" && !hasSprite) hasSprite = true;
+                else return false;
+            }
+            if (entity.Id == _selectedEntityId) active = entity;
+            if (_hiddenObjects.Contains(entity.Id)) continue;
+            if (index >= count || SceneCanvas.Children[index] is not Border { Tag: Guid id } marker ||
+                id != entity.Id || !ReferenceEquals(marker.Parent, SceneCanvas) ||
+                marker.BorderThickness != new Thickness(2) || marker.CornerRadius != new CornerRadius(5) ||
+                marker.RenderTransformOrigin != new RelativePoint(0.5, 0.5, RelativeUnit.Relative)) return false;
+            var transform = ForgeSceneTransform2D.Read(entity);
+            var (fill, outline, opacity) = MarkerColors(entity, WasSelected(id));
+            Size size;
+            if (hasSprite)
+            {
+                var path = ForgeSceneSprite2D.ReadAssetPath(entity);
+                if (path is null || !ForgeSceneSprite2D.IsValidAssetPath(path) ||
+                    !_spriteBitmaps.TryGetValue(path, out var bitmap) || marker.Child is not Image image ||
+                    !ReferenceEquals(image.Source, bitmap) || image.Opacity != 1 || image.RenderTransform is not null ||
+                    image.Stretch != Stretch.Fill || image.Margin != new Thickness(2) || image.IsHitTestVisible ||
+                    RenderOptions.GetBitmapBlendingMode(image) == BitmapBlendingMode.Plus)
+                    return false;
+                size = MarkerSize(entity, transform, sprite: new SceneMarkerSprite(path, null));
+                if (!MarkerShellMatches(marker, size.Width, size.Height, transform.RotationDegrees, fill, outline, opacity))
+                    return false;
+            }
+            else
+            {
+                size = MarkerSize(entity, transform, sprite: new SceneMarkerSprite(null, null));
+                if (!PlainMarkerMatches(marker, entity, size.Width, size.Height, transform.RotationDegrees, fill, outline, opacity))
+                    return false;
+            }
+            if (Canvas.GetLeft(marker) != SceneCanvas.Bounds.Width / 2 + _cameraOffset.X + transform.PositionX * _cameraZoom - size.Width / 2 ||
+                Canvas.GetTop(marker) != SceneCanvas.Bounds.Height / 2 + _cameraOffset.Y + transform.PositionY * _cameraZoom - size.Height / 2)
+                return false;
+            index++;
+        }
+        // Every marker and trailing overlay was checked before touching any existing visual.
+        if (index != count) return false;
+        RefreshPinnedInspector();
+        _spriteTints.BeginFrame();
+        RenderSceneGrid();
+        DrawCameraGuide();
+        SceneEmptyText.IsVisible = false;
+        index = 0;
+        foreach (var entity in scene.Entities)
+        {
+            if (_hiddenObjects.Contains(entity.Id)) continue;
+            var marker = (Border)SceneCanvas.Children[index++];
+            var (fill, outline, opacity) = MarkerColors(entity, IsSelected(entity.Id));
+            if (!ReferenceEquals(marker.Background, fill)) marker.Background = fill;
+            if (!ReferenceEquals(marker.BorderBrush, outline)) marker.BorderBrush = outline;
+            if (marker.Opacity != opacity) marker.Opacity = opacity;
+        }
+        if (oldActive)
+        {
+            SceneCanvas.Children.RemoveAt(count + 1);
+            SceneCanvas.Children.RemoveAt(count);
+        }
+        if (active is not null)
+        {
+            DrawTileRouteGuide(active, tiles);
+            if (CanPick(active.Id))
+            {
+                DrawLightGuide(active);
+                DrawShadowGuide(active);
+                DrawHandles(active);
+            }
+        }
+#if FORGE_EDITOR_TEST
+        _hierarchySelectionMarkerReuseCount++;
+#endif
         return true;
     }
 

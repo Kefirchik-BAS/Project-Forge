@@ -495,6 +495,239 @@ public partial class MainWindow
         if(!manifestBytes.SequenceEqual(File.ReadAllBytes(data)))throw new Exception("Manual startup changed exported project");
     }
 
+    /// <summary>Author terminal messages, prove real outcomes and the standalone resume/exit lifecycle without save changes.</summary>
+    private async Task VerifyGameEndingAsync(DirectoryInfo root)
+    {
+        string L(string key)=>EditorLocalization.Get(key);
+        var project=await _projectService.CreateAsync(root.FullName,"Завершение игры");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        var player=SceneBox2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Player"},new SceneBox2D(14,14));
+        var checkpoint=SceneBox2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Checkpoint"},new SceneBox2D(48,48,IsTrigger:true,TriggerAction:6));
+        scene=SceneCheckpointAutosave.Write(new ScenePlayer(player.Id,60).Write(scene with{Entities=[player,checkpoint]}),true);
+        await _projectService.SaveSceneAsync(project,scene);
+        var draft=SceneGraphDraft.Create("Ending",ProjectService.GraphTriggers(scene),sceneEntities:ProjectService.GraphEntities(scene));
+        var end=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.End).Id;
+        void Outcome(string key,string type)
+        {
+            var entry=draft.AddNode(GraphNodeTypes.KeyDown,10,160);draft.SetProperties(entry,key,null,0);
+            var outcome=draft.AddNode(type,260,160);draft.Connect(entry,"out",outcome);draft.Connect(outcome,"out",end);
+        }
+        Outcome("E",GraphNodeTypes.Win);Outcome("R",GraphNodeTypes.Lose);
+        var graph=await ProjectService.SaveSceneGraphAsync(project,scene,draft.Document,null);
+        await ShowProjectAsync(project);project=_currentProject!;var original=_currentScene!;
+        string graphFile=Path.Combine(Path.GetDirectoryName(project.ProjectFilePath)!,ProjectService.SceneGraphRelative(scene.SceneId));
+        byte[] source=File.ReadAllBytes(original.SceneFilePath),graphBytes=File.ReadAllBytes(graphFile);
+        var expected=new SceneGameEnding("Экспедиция завершена","Попробуйте снова");
+        static T Find<T>(Window window,string name)where T:Control=>window.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+        static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        async Task Until(Func<bool> done,string error){for(int i=0;i<200&&!done();i++)await Task.Delay(20);if(!done())throw new Exception(error);}
+        async Task<GameEndingWindow> Edit()
+        {
+            Click(SceneGameEndingButton);await Until(()=>OwnedWindows.OfType<GameEndingWindow>().Any(w=>w.IsVisible),"Ending editor absent");
+            var editor=OwnedWindows.OfType<GameEndingWindow>().Single(w=>w.IsVisible);
+            Find<TextBox>(editor,"GameEndingWin").Text=expected.Win;Find<TextBox>(editor,"GameEndingLose").Text=expected.Lose;
+            await Until(()=>Find<Button>(editor,"GameEndingApply").IsEnabled&&Find<TextBlock>(editor,"GameEndingPreview").Text!.Contains(expected.Win)&&
+                Find<TextBlock>(editor,"GameEndingPreview").Text!.Contains(expected.Lose),"Ending preview missing");
+            return editor;
+        }
+        var editor=await Edit();CaptureTestWindow(editor,"game-ending-author");
+        Click(Find<Button>(editor,"GameEndingCancel"));await Until(()=>!editor.IsVisible,"Ending cancel did not close");
+        if(!ReferenceEquals(_currentScene,original)||HasChanges||UndoMenu.IsEnabled)throw new Exception("Ending cancel changed scene");
+        editor=await Edit();Click(Find<Button>(editor,"GameEndingApply"));
+        await Until(()=>!editor.IsVisible&&_currentScene is {} current&&SceneGameEnding.Read(current)==expected,"Ending apply missing");
+        var edited=_currentScene!;if(!HasChanges||!source.SequenceEqual(File.ReadAllBytes(original.SceneFilePath))||
+            !graphBytes.SequenceEqual(File.ReadAllBytes(graphFile)))throw new Exception("Ending apply wrote source/graph");
+        MoveHistory(false);if(!ReferenceEquals(_currentScene,original)||UndoMenu.IsEnabled)throw new Exception("Ending did not use one Undo");
+        MoveHistory(true);if(!ReferenceEquals(_currentScene,edited)||!await SaveCurrentAsync())throw new Exception("Ending redo/save failed");
+        var saved=await _projectService.LoadMainSceneAsync(project);
+        if(SceneGameEnding.Read(saved)!=expected)throw new Exception("Ending captions lost on save");
+        try
+        {
+            OnRunClick(this,new RoutedEventArgs());OnPauseRuntimeClick(this,new RoutedEventArgs());await Task.Delay(60);
+            var world=_runtimeService??throw new Exception("Ending F5 missing");var preview=_runtimePreview??throw new Exception("Ending preview absent");
+            if(Find<TextBlock>(preview,"GameEndingNotice").IsEffectivelyVisible||Find<Button>(preview,"GameExitAction").IsEffectivelyVisible)
+                throw new Exception("Ending appeared before actual outcome or standalone exit leaked to F5");
+            world.SetPreviewFocus(true);world.SetGraphKey("E",true);OnStepRuntimeClick(this,new RoutedEventArgs());
+            if(!world.GameWon||Find<TextBlock>(preview,"GameEndingNotice").Text!=expected.Win||!Find<TextBlock>(preview,"GameEndingNotice").IsEffectivelyVisible)
+                throw new Exception("F5 true victory did not show authored message");
+        }finally{StopRuntime();}
+        string runtime=Path.Combine(root.FullName,"EndingRuntime"),parent=Path.Combine(root.FullName,"EndingExport"),saves=Path.Combine(root.FullName,"EndingSaves");
+        Directory.CreateDirectory(Path.Combine(runtime,"Engine"));Directory.CreateDirectory(Path.Combine(runtime,"Editor"));Directory.CreateDirectory(parent);
+        File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");WriteRuntimeFixtureManifest(runtime);
+        string data=Path.Combine(Path.GetDirectoryName(await ProjectService.ExportGameAsync(runtime,parent,project,saved))!,"Data","Project.forgeproj");
+        var auto=CheckpointSaveStore.Autosave(saves,project.ProjectId);var manual=new CheckpointSaveStore(saves,project.ProjectId,1);
+        string folder=Path.Combine(saves,"ProjectForge","Saves",project.ProjectId.ToString("N"));
+        var game=RuntimePreviewWindow.OpenGame(data,saves);
+        try
+        {
+            game.Width=640;game.Height=420;game.Show();await Until(()=>auto.Exists(),"Ending actual checkpoint missing");
+            manual.Save(auto.Load());byte[] autoBytes=File.ReadAllBytes(Path.Combine(folder,"checkpoint-auto.json")),manualBytes=File.ReadAllBytes(Path.Combine(folder,"checkpoint.json"));
+            bool Unchanged()=>autoBytes.SequenceEqual(File.ReadAllBytes(Path.Combine(folder,"checkpoint-auto.json")))&&manualBytes.SequenceEqual(File.ReadAllBytes(Path.Combine(folder,"checkpoint.json")));
+            var notice=Find<TextBlock>(game,"GameEndingNotice");var resume=Find<Button>(game,"GameResumeAction");var exit=Find<Button>(game,"GameExitAction");
+            bool Displays(string t)=>game.GetVisualDescendants().OfType<TextBlock>().Any(label=>label.IsEffectivelyVisible&&label.Text==t);
+            void Pause()=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.Escape});
+            void KeyDown(PhysicalKey key)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,PhysicalKey=key});
+            bool Hit(Control control)
+            {
+                if(!control.IsEffectivelyVisible||!control.IsEnabled||control.TranslatePoint(new Point(control.Bounds.Width/2,control.Bounds.Height/2),game) is not {} p||
+                    p.X<0||p.Y<0||p.X>game.Bounds.Width||p.Y>game.Bounds.Height)return false;
+                var hit=game.InputHitTest(p) as Visual;return hit is not null&&(ReferenceEquals(hit,control)||hit.GetVisualAncestors().Contains(control));
+            }
+            if(notice.IsEffectivelyVisible||resume.IsEffectivelyVisible||exit.IsEffectivelyVisible)throw new Exception("Navigation or ending leaked into gameplay");
+            Pause();game.UpdateLayout();await Until(()=>Hit(resume)&&Hit(exit),"Compact player navigation obstructed");
+            Click(exit);await Until(()=>game.OwnedWindows.Any(w=>w.IsVisible&&w.Title==L("GameExitTitle")),"Exit confirmation missing");
+            var confirmation=game.OwnedWindows.Single(w=>w.IsVisible&&w.Title==L("GameExitTitle"));Click(Find<Button>(confirmation,"GameExitCancel"));
+            await Until(()=>!confirmation.IsVisible&&resume.IsEnabled&&exit.IsEnabled,"Exit cancel did not restore paused menu");
+            if(!game.IsVisible||!resume.IsVisible||notice.IsVisible||!Unchanged())throw new Exception("Exit cancel changed paused game/save");
+            Click(resume);await Until(()=>!resume.IsVisible&&!exit.IsVisible,"Mouse resume did not return to game");
+            KeyDown(PhysicalKey.R);await Until(()=>Displays(L("GameLost"))&&notice.IsEffectivelyVisible&&notice.Text==expected.Lose,"Defeat caption missing");
+            if(resume.IsVisible||!exit.IsVisible||!Unchanged())throw new Exception("Defeat offered resume or changed checkpoint");
+            CaptureTestWindow(game,"game-ending-defeat");
+            Click(Find<Button>(game,"GameRetryAction"));await Until(()=>!notice.IsVisible&&!exit.IsVisible,"Checkpoint retry kept terminal presentation");
+            KeyDown(PhysicalKey.E);await Until(()=>Displays(L("GameWon"))&&notice.IsEffectivelyVisible&&notice.Text==expected.Win,"Victory caption missing");
+            await Until(()=>Hit(exit),"Victory exit action obscured");CaptureTestWindow(game,"game-ending-victory");
+            Click(exit);await Until(()=>game.OwnedWindows.Any(w=>w.IsVisible&&w.Title==L("GameExitTitle")),"Victory exit confirmation missing");
+            confirmation=game.OwnedWindows.Single(w=>w.IsVisible&&w.Title==L("GameExitTitle"));Click(Find<Button>(confirmation,"GameExitConfirm"));
+            await Until(()=>!game.IsVisible,"Confirmed exit did not close game");
+            if(!Unchanged()||!graphBytes.SequenceEqual(File.ReadAllBytes(graphFile)))throw new Exception("Exit or presentation changed checkpoint/graph");
+        }finally{if(game.IsVisible)game.Close();}
+    }
+
+    /// <summary>Author a real prelaunch briefing, restore the selected level's briefing and recall it during gameplay.</summary>
+    private async Task VerifyGameBriefingAsync(DirectoryInfo root)
+    {
+        string L(string key)=>EditorLocalization.Get(key);
+        var project=await _projectService.CreateFromTemplateAsync(root.FullName,"Инструкции экспедиции",Path.GetFullPath("samples/2D-Demo"),vaultEscape:true);
+        var camp=await _projectService.LoadMainSceneAsync(project);var catalog=await _projectService.LoadSceneCatalogAsync(project);
+        var vault=catalog.Single(s=>s.SceneId!=camp.SceneId);
+        var player=camp.Entities.Single(e=>e.Id==ScenePlayer.Read(camp).Id);
+        var checkpoint=camp.Entities.Single(e=>SceneBox2D.Read(e)?.TriggerAction==6);var vaultSave=vault.Entities.Single(e=>SceneBox2D.Read(e)?.TriggerAction==6);
+        var gate=camp.Entities.Single(e=>e.Name==L("VaultEscapeGate"));var button=SceneHud.Read(camp).Buttons.Single();
+        camp=camp with{Entities=camp.Entities.Select(e=>e.Id==checkpoint.Id?ForgeSceneTransform2D.Write(e,ForgeSceneTransform2D.Read(player)):e).ToArray()};
+        var firstBriefing=new SceneGameBriefing("Отыщите два ключа","Войдите в золотой портал.\nЗапомните путь назад.");
+        var secondBriefing=new SceneGameBriefing("Найдите ядро","Пройдите контрольную точку и вернитесь.");
+        vault=secondBriefing.Write(vault);await _projectService.SaveSceneAsync(project,camp);await _projectService.SaveSceneAsync(project,vault);
+        await ShowProjectAsync(project);project=_currentProject!;var baseline=_currentScene!;
+        string graphFile=Path.Combine(Path.GetDirectoryName(project.ProjectFilePath)!,ProjectService.SceneGraphRelative(camp.SceneId));
+        byte[] source=File.ReadAllBytes(baseline.SceneFilePath),graphBytes=File.ReadAllBytes(graphFile);
+        static T Find<T>(Window window,string name)where T:Control=>window.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+        static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        async Task Until(Func<bool> done,string error){for(int i=0;i<240&&!done();i++)await Task.Delay(40);if(!done())throw new Exception(error);}
+        async Task<GameBriefingWindow> Edit()
+        {
+            Click(SceneGameBriefingButton);await Until(()=>OwnedWindows.OfType<GameBriefingWindow>().Any(w=>w.IsVisible),"Briefing author window missing");
+            var editor=OwnedWindows.OfType<GameBriefingWindow>().Single(w=>w.IsVisible);
+            Find<TextBox>(editor,"GameBriefingObjective").Text=firstBriefing.Objective;
+            Find<TextBox>(editor,"GameBriefingInstructions").Text=firstBriefing.Instructions;
+            await Until(()=>Find<Button>(editor,"GameBriefingApply").IsEnabled&&Find<TextBlock>(editor,"GameBriefingPreview").Text==firstBriefing.Describe(),"Briefing preview wrong");
+            return editor;
+        }
+        var editor=await Edit();CaptureTestWindow(editor,"game-briefing-author");Click(Find<Button>(editor,"GameBriefingCancel"));
+        await Until(()=>!editor.IsVisible,"Briefing cancel did not close");
+        if(!ReferenceEquals(_currentScene,baseline)||HasChanges||UndoMenu.IsEnabled)throw new Exception("Briefing cancel changed scene");
+        editor=await Edit();Click(Find<Button>(editor,"GameBriefingApply"));
+        await Until(()=>!editor.IsVisible&&_currentScene is {} current&&SceneGameBriefing.Read(current)==firstBriefing,"Briefing apply missing");
+        var edited=_currentScene!;
+        if(!HasChanges||!source.SequenceEqual(File.ReadAllBytes(baseline.SceneFilePath))||!graphBytes.SequenceEqual(File.ReadAllBytes(graphFile)))throw new Exception("Briefing wrote source before save");
+        MoveHistory(false);if(!ReferenceEquals(_currentScene,baseline)||UndoMenu.IsEnabled)throw new Exception("Briefing edit did not use one Undo");
+        MoveHistory(true);if(!ReferenceEquals(_currentScene,edited)||!await SaveCurrentAsync())throw new Exception("Briefing redo/save failed");
+        camp=await _projectService.LoadMainSceneAsync(project);
+        if(SceneGameBriefing.Read(camp)!=firstBriefing)throw new Exception("Saved briefing changed");
+        string runtime=Path.Combine(root.FullName,"BriefingRuntime"),parent=Path.Combine(root.FullName,"BriefingExport"),saves=Path.Combine(root.FullName,"BriefingSaves");
+        Directory.CreateDirectory(Path.Combine(runtime,"Engine"));Directory.CreateDirectory(Path.Combine(runtime,"Editor"));Directory.CreateDirectory(parent);
+        File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");WriteRuntimeFixtureManifest(runtime);
+        string data=Path.Combine(Path.GetDirectoryName(await ProjectService.ExportGameAsync(runtime,parent,project,camp))!,"Data","Project.forgeproj");
+        var exported=await _projectService.OpenAsync(data);var auto=CheckpointSaveStore.Autosave(saves,exported.ProjectId);
+        var manual=new CheckpointSaveStore(saves,exported.ProjectId,1);
+        string folder=Path.Combine(saves,"ProjectForge","Saves",exported.ProjectId.ToString("N"));
+        string autoPath=Path.Combine(folder,"checkpoint-auto.json"),manualPath=Path.Combine(folder,"checkpoint.json");
+        RuntimePreviewWindow? openedGame=null;
+        Window Entry()
+        {
+            openedGame=null;var window=RuntimePreviewWindow.OpenStandaloneLaunch(data,g=>{openedGame=g;g.Show();},saves);
+            if(window is RuntimePreviewWindow)throw new Exception("Authored briefing or existing save launched before player choice");
+            window.Show();return window;
+        }
+        bool Displays(RuntimePreviewWindow game,string text)=>game.GetVisualDescendants().OfType<TextBlock>().Any(label=>label.IsEffectivelyVisible&&label.Text==text);
+        bool State(RuntimePreviewWindow game,string place,int keys,int core)=>Displays(game,place)&&Displays(game,L("VaultEscapeKeys")+keys)&&Displays(game,L("VaultEscapeCoreCount")+core);
+        void Move(RuntimePreviewWindow game,bool down)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=down?KeyDownEvent:KeyUpEvent,PhysicalKey=PhysicalKey.D});
+        Border? Marker(RuntimePreviewWindow game,Guid id)=>game.GetVisualDescendants().OfType<Border>().FirstOrDefault(b=>b.Tag is Guid tag&&tag==id&&b.IsEffectivelyVisible);
+        static double Center(Border visual)=>Canvas.GetLeft(visual)+visual.Width*.5;
+        async Task CheckHelp(RuntimePreviewWindow game,SceneGameBriefing text)
+        {
+            game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.Escape});
+            Click(Find<Button>(game,"GameControlsHelp"));
+            await Until(()=>game.OwnedWindows.OfType<GameControlsWindow>().Any(w=>w.IsVisible),"Current briefing help missing");
+            var help=game.OwnedWindows.OfType<GameControlsWindow>().Single(w=>w.IsVisible);
+            if(Find<TextBlock>(help,"GameControlsBriefing0").Text!=text.Describe())throw new Exception("Current scene briefing wrong");
+            CaptureTestWindow(help,"game-briefing-current");
+            Click(Find<Button>(help,"GameControlsClose"));
+            var resume=Find<Button>(game,"GameResumeAction");
+            await Until(()=>!help.IsVisible&&Find<Button>(game,"GameControlsHelp").IsEnabled&&resume.IsEnabled&&resume.IsVisible,
+                "Briefing help did not close and restore paused navigation");
+            Click(resume);
+            await Until(()=>!Find<Button>(game,"GameControlsHelp").IsEffectivelyVisible,"Briefing help did not preserve paused/resume flow");
+        }
+        var launch=Entry();
+        try
+        {
+            if(Find<TextBlock>(launch,"GameLaunchHeading").Text!=L("GameBriefingStartTitle")||
+                !Find<TextBlock>(launch,"GameLaunchStartBriefing").Text!.Contains(firstBriefing.Describe())||
+                Find<ComboBox>(launch,"GameLaunchSlotChoice").IsVisible||Find<Button>(launch,"GameLaunchContinue").IsVisible)
+                throw new Exception("First startup briefing layout wrong");
+            await Task.Delay(150);if(openedGame is not null||auto.Exists())throw new Exception("First briefing started runtime/autosave before player choice");
+            CaptureTestWindow(launch,"game-briefing-start");Click(Find<Button>(launch,"GameLaunchCancel"));
+            if(openedGame is not null||auto.Exists())throw new Exception("Briefing cancel started a game");
+        }finally{if(launch.IsVisible)launch.Close();}
+        launch=Entry();
+        try
+        {
+            Click(Find<Button>(launch,"GameLaunchNew"));var game=openedGame??throw new Exception("Explicit briefing Start did not open game");
+            try
+            {
+                await Until(()=>State(game,L("VaultEscapeCamp"),0,0)&&auto.Exists()&&auto.Load().ZoneId==checkpoint.Id,"Briefing start world missing");
+                manual.Save(auto.Load());await CheckHelp(game,firstBriefing);
+                Move(game,true);await Until(()=>State(game,L("VaultEscapeCamp"),2,0)&&Marker(game,player.Id) is {} p&&Marker(game,gate.Id) is {} z&&
+                    Center(p)>=Center(z)&&Displays(game,EditorLocalization.Format("ScriptLockedPortalNearBoth","E")),"Briefing fixture gate missing");
+                Move(game,false);Click(game.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid tag&&tag==button.Id));
+                await Until(()=>State(game,L("VaultEscapeVault"),2,0),"Briefing second scene missing");
+                if(game.OwnedWindows.Any(w=>w.IsVisible))throw new Exception("Transition forced a modal briefing");
+                await CheckHelp(game,secondBriefing);
+                Move(game,true);await Until(()=>State(game,L("VaultEscapeVault"),2,1)&&auto.Load().ZoneId==vaultSave.Id,"Briefing vault checkpoint missing");Move(game,false);
+            }finally{game.Close();}
+        }finally{if(launch.IsVisible)launch.Close();}
+        byte[] oldAuto=File.ReadAllBytes(autoPath),oldManual=File.ReadAllBytes(manualPath);
+        bool Unchanged()=>oldAuto.SequenceEqual(File.ReadAllBytes(autoPath))&&oldManual.SequenceEqual(File.ReadAllBytes(manualPath));
+        launch=Entry();
+        try
+        {
+            var choose=Find<ComboBox>(launch,"GameLaunchSlotChoice");
+            var savedText=Find<TextBlock>(launch,"GameLaunchContinueBriefing");
+            if(choose.SelectedIndex!=CheckpointSaveStore.SlotCount||!savedText.IsVisible||!savedText.Text!.Contains(secondBriefing.Describe()))
+                throw new Exception("Resume briefing did not match selected saved level");
+            choose.SelectedIndex=0;if(savedText.IsVisible)throw new Exception("Manual starting scene duplicated or leaked vault briefing");
+            choose.SelectedIndex=CheckpointSaveStore.SlotCount;if(!savedText.IsVisible)throw new Exception("Selecting auto did not restore vault briefing");
+            CaptureTestWindow(launch,"game-briefing-continue");
+            // A changed exported scene presentation must not silently launch under the stale displayed instructions.
+            var exportedVault=(await _projectService.LoadSceneCatalogAsync(exported)).Single(s=>s.SceneId==vault.SceneId);
+            var revised=secondBriefing with{Instructions="Возвращайтесь через зелёный маяк."};
+            await _projectService.SaveSceneAsync(exported,revised.Write(exportedVault));
+            Click(Find<Button>(launch,"GameLaunchContinue"));
+            if(openedGame is not null||!Find<TextBlock>(launch,"GameLaunchStatus").Text!.Contains(L("GameBriefingChanged"))||!Unchanged())
+                throw new Exception("Stale reviewed briefing launched or changed saves");
+        }finally{if(launch.IsVisible)launch.Close();}
+        launch=Entry();
+        try
+        {
+            var revised=secondBriefing with{Instructions="Возвращайтесь через зелёный маяк."};
+            if(!Find<TextBlock>(launch,"GameLaunchContinueBriefing").Text!.Contains(revised.Describe()))throw new Exception("Reopened briefing not refreshed");
+            Click(Find<Button>(launch,"GameLaunchContinue"));var game=openedGame??throw new Exception("Current briefing Continue not opened");
+            try{await Until(()=>State(game,L("VaultEscapeVault"),2,1),"Briefing continuation state lost");await CheckHelp(game,revised);}
+            finally{game.Close();}
+        }finally{if(launch.IsVisible)launch.Close();}
+        if(!Unchanged()||!graphBytes.SequenceEqual(File.ReadAllBytes(graphFile)))throw new Exception("Briefing changed progress or source graph");
+    }
+
     /// <summary>Actual selected checkpoint preview and explicit occupied-slot replacement in a compact standalone game.</summary>
     private async Task VerifyGameSaveSlotReviewAsync(DirectoryInfo root)
     {
@@ -4448,6 +4681,236 @@ public partial class MainWindow
 
 
     /// <summary>Exercise the separate exchange recipe from its real picker through native F5 and exported Data.</summary>
+    /// <summary>Actual no-code two-resource crafting: exact inputs, all-or-none transaction, repeat, save and standalone continuation.</summary>
+    private async Task VerifyTwoResourceCraftingAsync(DirectoryInfo root)
+    {
+        const string first="Craft.Wood",second="Craft.Fiber",output="Craft.Kits",success="Набор изготовлен";
+        string L(string key)=>EditorLocalization.Get(key);
+        var project=await _projectService.CreateAsync(root.FullName,"Изготовление из двух ресурсов");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        ForgeSceneEntity Object(string name,double x)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name},new ForgeTransform2D(x,0,0,1,1));
+        ForgeSceneEntity Zone(string name,double x,int action=0)=>SceneBox2D.Write(Object(name,x),new SceneBox2D(24,30,IsTrigger:true,TriggerAction:action));
+        var player=SceneBox2D.Write(Object("Игрок",0),new SceneBox2D(4,4));
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;const string sprite="Assets/Sprites/crystal.png";
+        Directory.CreateDirectory(Path.Combine(directory,"Assets/Sprites"));File.Copy(Path.GetFullPath("samples/2D-Demo/Assets/Sprites/crystal.png"),Path.Combine(directory,sprite));
+        var wood=ForgeSceneSprite2D.Write(Zone("Древесина",25),sprite);var bench=Zone("Мастерская",80);
+        var fiber=ForgeSceneSprite2D.Write(Zone("Волокно",130),sprite);var checkpoint=Zone("Точка",180,6);
+        var button=new HudButton{Id=Guid.NewGuid(),Text="Изготовить",Anchor=HudAnchor.TopRight,OffsetX=12,OffsetY=12,Width=170,Height=40,FontSize=18,Color="#FFFFFF",Background="#205040"};
+        HudText Text(string text,string key,double y)=>new(){Id=Guid.NewGuid(),Text=text,Anchor=HudAnchor.TopLeft,OffsetX=12,OffsetY=y,Width=260,Height=30,FontSize=17,Color="#FFFFFF",Binding=new HudBinding{Source=HudValueSource.SessionInt,SessionKey=key}};
+        var hud=new HudDocument{Version=1,Texts=[Text("Древесина: ",first,8),Text("Волокно: ",second,42),Text("Наборы: ",output,76)],Buttons=[button]};
+        scene=SceneCheckpointAutosave.Write(SceneHud.Write(new ScenePlayer(player.Id,60).Write(scene with{Entities=[player,wood,bench,fiber,checkpoint]}),hud),true);
+        await _projectService.SaveSceneAsync(project,scene);
+        var draft=SceneGraphDraft.Create("Craft",ProjectService.GraphTriggers(scene),sceneEntities:ProjectService.GraphEntities(scene),
+            sceneButtons:ProjectService.GraphButtons(scene),hudElements:ProjectService.GraphHudElements(scene),hudTexts:ProjectService.GraphHudTexts(scene));
+        draft.AttachPersistentCollectible(wood,new(first,7,"Собрано: "));draft.AttachPersistentCollectible(fiber,new(second,5,"Собрано: "));
+        var source=await ProjectService.SaveSceneGraphAsync(project,scene,draft.Document,null);
+        var preset=MechanicPreset.All.Single(p=>p.Id=="TwoResourceCrafting");
+        if(preset.Unavailable(scene,bench,false,false) is not null||preset.Unavailable(scene,player,false,false) is null)
+            throw new Exception("Craft catalog eligibility wrong");
+        await ShowProjectAsync(project);project=_currentProject!;RefreshHierarchy(bench.Id);
+        OnAttachVisualScriptClick(this,new RoutedEventArgs());
+        async Task Until(Func<bool> ready,string error){for(int i=0;i<200&&!ready();i++)await Task.Delay(40);if(!ready())throw new Exception(error);}
+        TriggerScriptPickerWindow? picker=null;
+        await Until(()=>(picker=OwnedWindows.OfType<TriggerScriptPickerWindow>().SingleOrDefault(w=>w.IsVisible)) is not null,"Craft picker missing");
+        T Find<T>(string name)where T:Control=>picker!.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        try
+        {
+            Find<ComboBox>("TriggerScriptRecipe").SelectedIndex=16;
+            var apply=Find<Button>("TriggerScriptApply");var key1=Find<TextBox>("TriggerCraftFirstKey");var key2=Find<TextBox>("TriggerCraftSecondKey");
+            var rewardKey=Find<TextBox>("TriggerCraftOutputKey");
+            key1.Text=first;key2.Text=second;rewardKey.Text=output;
+            Find<TextBox>("TriggerCraftFirstAmount").Text="3";Find<TextBox>("TriggerCraftSecondAmount").Text="2";Find<TextBox>("TriggerCraftOutputAmount").Text="2";
+            Find<TextBox>("TriggerCraftSuccess").Text=success;
+            var buttons=Find<ComboBox>("TriggerCraftButton");buttons.SelectedItem=buttons.Items.Cast<object>().Single(o=>o.ToString()!.Contains(button.Id.ToString("D")));
+            await Until(()=>apply.IsEnabled,"Valid craft unavailable");
+            key2.Text=first;await Until(()=>!apply.IsEnabled,"Craft accepted duplicate inputs");
+            key2.Text=second;rewardKey.Text=second;await Until(()=>!apply.IsEnabled,"Craft accepted output alias");
+            rewardKey.Text=output;Find<TextBox>("TriggerCraftOutputAmount").Text="0";await Until(()=>!apply.IsEnabled,"Craft accepted zero output");
+            Find<TextBox>("TriggerCraftOutputAmount").Text="2";
+            await Until(()=>apply.IsEnabled&&Find<TextBlock>("TriggerCraftPreview").Text is {} preview&&preview.Contains(first)&&preview.Contains(second)&&preview.Contains(output)&&preview.Contains(button.Id.ToString("D")),"Craft exact preview missing");
+            CaptureTestWindow(picker!,"two-resource-crafting-preview");
+            apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Until(()=>!picker!.IsVisible,"Craft picker did not close");
+        }finally{if(picker?.IsVisible==true)picker.Close();}
+        GraphEditorWindow? graph=null;
+        await Until(()=>(graph=OwnedWindows.OfType<GraphEditorWindow>().SingleOrDefault(w=>w.IsVisible)) is not null,"Craft graph missing");
+        try
+        {
+            Button Action(string resource)=>graph!.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L(resource));
+            var undo=Action("GraphUndo");var redo=Action("GraphRedo");if(!undo.IsEnabled)throw new Exception("Craft missing undo");
+            undo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Until(()=>!undo.IsEnabled&&redo.IsEnabled,"Craft was not one Undo");
+            redo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Until(()=>undo.IsEnabled,"Craft redo missing");
+            Action("SaveNow").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Until(()=>!graph!.IsVisible,"Craft graph not saved");
+        }finally{if(graph?.IsVisible==true)graph.Close(false);}
+        var authored=await ProjectService.LoadSceneGraphAsync(project,scene)??throw new Exception("Craft graph absent");
+        var own=authored.Document.Nodes.Where(n=>!source.Document.Nodes.Any(old=>old.Id==n.Id)).ToArray();
+        if(own.Any(n=>n.NodeTypeId is GraphNodeTypes.Win or GraphNodeTypes.Lose or GraphNodeTypes.ChangeScene)||
+            own.Count(n=>n.NodeTypeId==GraphNodeTypes.CommandSessionInt)!=3||
+            !own.Where(n=>n.NodeTypeId==GraphNodeTypes.CommandSessionInt).Select(n=>SceneGraphDraft.ReadValue(n,"key")).ToHashSet().SetEquals([first,second,output]))
+            throw new Exception("Craft generated unexpected writes/terminal action");
+        void AtomicDenial(int reward,bool quota)
+        {
+            var state=new GraphSessionState();state.TryWrite(first,7);state.TryWrite(second,5);
+            if(quota)for(int i=0;i<GraphSessionState.MaxKeys-2;i++)state.TryWrite("Craft.Fill"+i,0);
+            else state.TryWrite(output,reward);
+            var instance=authored.Compiled.Instantiate(session:state);instance.Start();instance.Enter(bench.Id);
+            if(quota)
+            {
+                try{instance.KeyChanged("E",true,GraphCompiler.MaxNodes);throw new Exception("Craft quota did not fault");}
+                catch(GraphDiagnosticException){}
+            }
+            else instance.KeyChanged("E",true,GraphCompiler.MaxNodes);
+            if(state.Read(first)!=7||state.Read(second)!=5||state.Read(output)!=(quota?0:reward))throw new Exception("Craft denial partially spent resources");
+        }
+        AtomicDenial(int.MaxValue-1,false);AtomicDenial(0,true);
+        try
+        {
+            OnRunClick(this,new RoutedEventArgs());OnPauseRuntimeClick(this,new RoutedEventArgs());await Task.Delay(100);
+            var world=_runtimeService??throw new Exception("Craft F5 missing");world.SetPreviewFocus(true);
+            void Step(int ticks){for(int i=0;i<ticks;i++)OnStepRuntimeClick(this,new RoutedEventArgs());}
+            void WalkF5(int key,int ticks){world.SetMovementKey(key,true);Step(ticks);world.SetMovementKey(key,false);}
+            void Press(){world.SetGraphKey("E",true);Step(1);world.SetGraphKey("E",false);Step(1);}
+            void Expect(int a,int b,int c){if(world.SessionState.Read(first)!=a||world.SessionState.Read(second)!=b||world.SessionState.Read(output)!=c||world.GameEnded)throw new Exception("Craft F5 state wrong "+a+"/"+b+"/"+c);}
+            Press();Expect(0,0,0);WalkF5(3,80);Expect(7,0,0);Press();Expect(7,0,0);
+            if(world.LogicStatus!=EditorLocalization.Format("ScriptCraftMissing",second,2)+"0")throw new Exception("Craft missing second resource message wrong");
+            WalkF5(3,50);Expect(7,5,0);WalkF5(1,50);
+            world.SetGraphKey("E",true);Step(8);Expect(4,3,2);world.SetGraphKey("E",false);Step(1);
+            if(!world.QueueHudClick(button.Id))throw new Exception("Craft HUD input missing");Step(1);Expect(1,1,4);Press();Expect(1,1,4);
+            WalkF5(3,100);Press();Expect(1,1,4);
+            var captured=world.CaptureCheckpoint()??throw new Exception("Craft F5 checkpoint missing");
+            if(captured.SharedState?.Read(first)!=1||captured.SharedState.Read(second)!=1||captured.SharedState.Read(output)!=4)
+                throw new Exception("Craft checkpoint wrong");
+        }finally{StopRuntime();}
+        string runtime=Path.Combine(root.FullName,"CraftRuntime"),parent=Path.Combine(root.FullName,"CraftExport"),saves=Path.Combine(root.FullName,"CraftSaves");
+        Directory.CreateDirectory(Path.Combine(runtime,"Engine"));Directory.CreateDirectory(Path.Combine(runtime,"Editor"));Directory.CreateDirectory(parent);
+        File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");WriteRuntimeFixtureManifest(runtime);
+        string data=Path.Combine(Path.GetDirectoryName(await ProjectService.ExportGameAsync(runtime,parent,project,scene))!,"Data","Project.forgeproj");
+        var auto=CheckpointSaveStore.Autosave(saves,project.ProjectId);
+        var game=RuntimePreviewWindow.OpenGame(data,saves);
+        bool Displays(string t)=>game.GetVisualDescendants().OfType<TextBlock>().Any(label=>label.IsEffectivelyVisible&&label.Text==t);
+        bool State(int a,int b,int c)=>Displays("Древесина: "+a)&&Displays("Волокно: "+b)&&Displays("Наборы: "+c);
+        void Move(PhysicalKey key,bool down)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=down?KeyDownEvent:KeyUpEvent,PhysicalKey=key});
+        void Click()=>game.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid tag&&tag==button.Id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Border? Marker(Guid id)=>game.GetVisualDescendants().OfType<Border>().FirstOrDefault(b=>b.Tag is Guid tag&&tag==id&&b.IsEffectivelyVisible);
+        static double Center(Border visual)=>Canvas.GetLeft(visual)+visual.Width*.5;
+        bool AtBench(bool right)=>Marker(player.Id) is {} p&&Marker(bench.Id) is {} z&&(right?Center(p)>=Center(z):Center(p)<=Center(z))&&Displays(EditorLocalization.Format("ScriptCraftNearBoth","E"));
+        async Task Walk(PhysicalKey key,Func<bool> ready,string error){Move(key,true);try{await Until(ready,error);}finally{Move(key,false);}}
+        try
+        {
+            game.Show();await Until(()=>State(0,0,0),"Craft exported initial state missing");
+            Click();await Until(()=>Displays(L("ScriptCraftOutside"))&&State(0,0,0),"Craft exported outside guard");
+            await Walk(PhysicalKey.D,()=>State(7,0,0)&&AtBench(true),"Craft first approach missing");
+            Click();await Until(()=>Displays(EditorLocalization.Format("ScriptCraftMissing",second,2)+"0")&&State(7,0,0),"Craft exported second-resource denial");
+            await Walk(PhysicalKey.D,()=>State(7,5,0),"Craft second pickup missing");
+            await Walk(PhysicalKey.A,()=>AtBench(false)&&State(7,5,0),"Craft return to station missing");
+            Click();await Until(()=>State(4,3,2),"Craft first actual result missing");
+            Click();await Until(()=>State(1,1,4),"Craft second actual result missing");
+            Click();await Until(()=>State(1,1,4)&&Displays(EditorLocalization.Format("ScriptCraftMissing",first,3)+"1"),"Craft insufficient first resource denial");
+            await Walk(PhysicalKey.D,()=>auto.Exists()&&auto.Load().ZoneId==checkpoint.Id,"Craft exported checkpoint missing");
+        }finally{game.Close();}
+        string slot=Path.Combine(saves,"ProjectForge","Saves",project.ProjectId.ToString("N"),"checkpoint-auto.json");
+        var oldBytes=File.ReadAllBytes(slot);RuntimePreviewWindow? opened=null;
+        var launch=RuntimePreviewWindow.OpenStandaloneLaunch(data,g=>{opened=g;g.Show();},saves);
+        if(launch is RuntimePreviewWindow)throw new Exception("Craft Continue chooser missing");
+        try
+        {
+            launch.Show();launch.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="GameLaunchContinue").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            game=opened??throw new Exception("Craft Continue did not start");
+            try
+            {
+                await Until(()=>State(1,1,4),"Craft saved counters not restored");
+                Click();await Until(()=>Displays(L("ScriptCraftOutside"))&&State(1,1,4),"Craft restored outside state wrong");
+                if(!oldBytes.SequenceEqual(File.ReadAllBytes(slot)))throw new Exception("Craft restore changed autoslot");
+            }finally{game.Close();}
+        }finally{if(launch.IsVisible)launch.Close();}
+        // Rebalance the existing generated transaction after capturing an actual old standalone inventory.
+        var beforeEdit=await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Craft source absent");
+        SceneGraphDraft Draft(GraphDocument document)=>new(document,ProjectService.GraphTriggers(scene),sceneEntities:ProjectService.GraphEntities(scene),
+            sceneButtons:ProjectService.GraphButtons(scene),hudElements:ProjectService.GraphHudElements(scene),hudTexts:ProjectService.GraphHudTexts(scene));
+        var oldShape=Draft(beforeEdit.Document).CraftingEdits(scene).Single();
+        var newSettings=oldShape.Initial with{FirstAmount=1,SecondAmount=1,OutputAmount=3,SuccessText="Новый набор изготовлен"};
+        var custom=beforeEdit.Document with{Nodes=beforeEdit.Document.Nodes.Select(n=>n.Id==oldShape.FirstSpend?n with
+        {Properties=new Dictionary<string,System.Text.Json.JsonElement>(n.Properties){["value"]=System.Text.Json.JsonSerializer.SerializeToElement(4)}}:n).ToArray()};
+        if(Draft(custom).CraftingEdits(scene).Length!=0)throw new Exception("Craft edit accepted custom spend path");
+        var opening=ShowSceneGraphAsync();GraphEditorWindow? editGraph=null;
+        static T ControlNamed<T>(Window window,string name)where T:Control=>window.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+        static void ClickEdit(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        try
+        {
+            await Until(()=>(editGraph=OwnedWindows.OfType<GraphEditorWindow>().SingleOrDefault(w=>w.IsVisible)) is not null,"Craft edit graph missing");
+            var editor=editGraph!;
+            Button EditorAction(string key)=>editor.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L(key));
+            ClickEdit(EditorAction("GraphMoreTools"));
+            var launchEdit=ControlNamed<Button>(editor,"GraphCraftingEditButton");
+            async Task<CraftingEditWindow> OpenEdit()
+            {
+                ClickEdit(launchEdit);await Until(()=>editor.OwnedWindows.OfType<CraftingEditWindow>().Any(w=>w.IsVisible),"Craft edit modal missing");
+                return editor.OwnedWindows.OfType<CraftingEditWindow>().Single(w=>w.IsVisible);
+            }
+            void SetEdit(CraftingEditWindow modal)
+            {
+                ControlNamed<TextBox>(modal,"CraftEditFirst").Text="1";ControlNamed<TextBox>(modal,"CraftEditSecond").Text="1";
+                ControlNamed<TextBox>(modal,"CraftEditOutput").Text="3";ControlNamed<TextBox>(modal,"CraftEditSuccess").Text=newSettings.SuccessText;
+            }
+            var dialog=await OpenEdit();
+            try
+            {
+                var apply=ControlNamed<Button>(dialog,"CraftEditApply");if(apply.IsEnabled)throw new Exception("Craft edit no-op enabled");
+                SetEdit(dialog);await Until(()=>apply.IsEnabled,"Craft edit valid unavailable");
+                ControlNamed<TextBox>(dialog,"CraftEditSecond").Text="0";await Until(()=>!apply.IsEnabled,"Craft edit accepted zero");
+                ClickEdit(ControlNamed<Button>(dialog,"CraftEditCancel"));await Until(()=>!dialog.IsVisible,"Craft edit cancel missing");
+            }finally{if(dialog.IsVisible)dialog.Close();}
+            if(EditorAction("GraphUndo").IsEnabled)throw new Exception("Craft edit cancel changed graph");
+            dialog=await OpenEdit();
+            try
+            {
+                SetEdit(dialog);var apply=ControlNamed<Button>(dialog,"CraftEditApply");
+                await Until(()=>apply.IsEnabled&&ControlNamed<TextBlock>(dialog,"CraftEditPreview").Text!.Contains(button.Id.ToString("D"))&&
+                    ControlNamed<TextBlock>(dialog,"CraftEditPreview").Text!.Contains((int.MaxValue-3).ToString())&&
+                    ControlNamed<TextBlock>(dialog,"CraftEditChanges").Text!.Contains("3 → 1"),"Craft edit exact preview missing");
+                CaptureTestWindow(dialog,"two-resource-crafting-edit-preview");
+                ClickEdit(apply);await Until(()=>!dialog.IsVisible,"Craft edit apply missing");
+            }finally{if(dialog.IsVisible)dialog.Close();}
+            await Until(()=>EditorAction("GraphUndo").IsEnabled,"Craft edit missing Undo");
+            ClickEdit(EditorAction("GraphUndo"));await Until(()=>!EditorAction("GraphUndo").IsEnabled&&EditorAction("GraphRedo").IsEnabled,"Craft edit not one Undo");
+            ClickEdit(EditorAction("GraphRedo"));await Until(()=>EditorAction("GraphUndo").IsEnabled,"Craft edit Redo missing");
+            ClickEdit(EditorAction("SaveNow"));await Until(()=>!editor.IsVisible,"Craft edit save missing");await opening;
+        }finally{if(editGraph?.IsVisible==true)editGraph.Close(false);await opening;}
+        var revised=await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Craft edited source absent");
+        var newShape=Draft(revised.Document).CraftingEdits(scene).Single();
+        if(newShape.Initial!=newSettings)throw new Exception("Craft edit amounts not saved");
+        var properties=new Dictionary<Guid,string>{{oldShape.FirstCondition,"value"},{oldShape.FirstSpend,"value"},{oldShape.FirstMissing,"text"},
+            {oldShape.SecondCondition,"value"},{oldShape.SecondSpend,"value"},{oldShape.SecondMissing,"text"},{oldShape.Capacity,"value"},{oldShape.Award,"value"},{oldShape.Success,"text"}};
+        var reversed=revised.Document with{Nodes=revised.Document.Nodes.Select(n=>properties.TryGetValue(n.Id,out var property)?n with
+            {Properties=new Dictionary<string,System.Text.Json.JsonElement>(n.Properties){[property]=beforeEdit.Document.Nodes.Single(old=>old.Id==n.Id).Properties[property]}}:n).ToArray()};
+        if(!beforeEdit.Bytes.SequenceEqual(GraphJson.Serialize(reversed)))throw new Exception("Craft edit changed identities or unrelated graph data");
+        try
+        {
+            OnRunClick(this,new RoutedEventArgs());OnPauseRuntimeClick(this,new RoutedEventArgs());await Task.Delay(100);
+            var revisedWorld=_runtimeService??throw new Exception("Craft edited F5 missing");revisedWorld.SetPreviewFocus(true);
+            void Tick(int count){for(int i=0;i<count;i++)OnStepRuntimeClick(this,new RoutedEventArgs());}
+            revisedWorld.SetMovementKey(3,true);Tick(130);revisedWorld.SetMovementKey(3,false);
+            revisedWorld.SetMovementKey(1,true);Tick(50);revisedWorld.SetMovementKey(1,false);
+            revisedWorld.SetGraphKey("E",true);Tick(1);revisedWorld.SetGraphKey("E",false);Tick(1);
+            if(revisedWorld.SessionState.Read(first)!=6||revisedWorld.SessionState.Read(second)!=4||revisedWorld.SessionState.Read(output)!=3)
+                throw new Exception("Craft edited F5 transaction wrong");
+        }finally{StopRuntime();}
+        string revisedData=Path.Combine(Path.GetDirectoryName(await ProjectService.ExportGameAsync(runtime,parent,project,scene))!,"Data","Project.forgeproj");
+        opened=null;var revisedLaunch=RuntimePreviewWindow.OpenStandaloneLaunch(revisedData,g=>{opened=g;g.Show();},saves);
+        try
+        {
+            revisedLaunch.Show();revisedLaunch.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="GameLaunchContinue").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            game=opened??throw new Exception("Craft revised Continue missing");
+            try
+            {
+                await Until(()=>State(1,1,4),"Craft revised old inventory missing");
+                await Walk(PhysicalKey.A,()=>AtBench(false)&&State(1,1,4),"Craft revised return missing");
+                Click();await Until(()=>State(0,0,7)&&Displays(newSettings.SuccessText),"Craft revised transaction wrong");
+                Click();await Until(()=>State(0,0,7)&&Displays(EditorLocalization.Format("ScriptCraftMissing",first,1)+"0"),"Craft revised shortage incorrect");
+                if(!oldBytes.SequenceEqual(File.ReadAllBytes(slot)))throw new Exception("Craft edit rewrote previous checkpoint");
+            }finally{game.Close();}
+        }finally{if(revisedLaunch.IsVisible)revisedLaunch.Close();}
+    }
+
     private async Task VerifyRepeatableExchangeRecipeAsync(DirectoryInfo root)
     {
         const string stock="Trade.Stones",reward="Trade.Coins";

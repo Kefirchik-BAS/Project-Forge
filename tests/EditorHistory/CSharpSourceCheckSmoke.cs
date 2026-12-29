@@ -558,12 +558,12 @@ public partial class MainWindow
     /// <summary>Exercise the actual local compiler and active/inactive buffers without running user code.</summary>
     private async Task VerifyCSharpSourceCheckAsync(DirectoryInfo root)
     {
-        await VerifyCSharpSourceFindAsync(root);
-        await VerifyCSharpProjectSearchAsync(root);
-        await VerifyCSharpLineEditAsync(root);
-        await VerifyCSharpDraftReviewAsync(root);
-        await VerifyCSharpExactSourceSaveAsync(root);
-        await VerifyCSharpStarterTemplatesAsync(root);
+        await TraceAuthoringSmokeStageAsync(nameof(VerifyCSharpSourceFindAsync), () => VerifyCSharpSourceFindAsync(root));
+        await TraceAuthoringSmokeStageAsync(nameof(VerifyCSharpProjectSearchAsync), () => VerifyCSharpProjectSearchAsync(root));
+        await TraceAuthoringSmokeStageAsync(nameof(VerifyCSharpLineEditAsync), () => VerifyCSharpLineEditAsync(root));
+        await TraceAuthoringSmokeStageAsync(nameof(VerifyCSharpDraftReviewAsync), () => VerifyCSharpDraftReviewAsync(root));
+        await TraceAuthoringSmokeStageAsync(nameof(VerifyCSharpExactSourceSaveAsync), () => VerifyCSharpExactSourceSaveAsync(root));
+        await TraceAuthoringSmokeStageAsync(nameof(VerifyCSharpStarterTemplatesAsync), () => VerifyCSharpStarterTemplatesAsync(root));
         static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         static T Find<T>(Window window, string name) where T : Control =>
             window.GetVisualDescendants().OfType<T>().Single(control => control.Name == name);

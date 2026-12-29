@@ -28,6 +28,7 @@ internal sealed partial class GraphEditorWindow
         AddProgressZoneEditButton(toolbar);
         AddCompositeGateEditButton(toolbar);
         AddQuestTurnInEditButton(toolbar);
+        AddCraftingEditButton(toolbar);
         AddMissionHudEditButton(toolbar);
         AddCollectibleEditButton(toolbar);
         AddObjectiveGateEditButton(toolbar);
@@ -43,6 +44,7 @@ internal sealed partial class GraphEditorWindow
         RefreshProgressZoneEditButton();
         RefreshCompositeGateEditButton();
         RefreshQuestTurnInEditButton();
+        RefreshCraftingEditButton();
         RefreshMissionHudEditButton();
         RefreshCollectibleEditButton();
         RefreshObjectiveGateEditButton();
