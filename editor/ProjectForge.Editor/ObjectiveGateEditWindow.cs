@@ -9,9 +9,10 @@ namespace ProjectForge.Editor;
 /// <summary>Review the exact original gate and optionally synchronize one matching status caption.</summary>
 internal sealed class ObjectiveGateEditWindow:Window
 {
+    private sealed record PickupChoice(Guid Id,string Label){public override string ToString()=>Label;}
     private sealed record HudChoice(MissionHudEditShape? Shape,string Label){public override string ToString()=>Label;}
 
-    internal ObjectiveGateEditWindow(ObjectiveGateEditShape shape,ForgeSceneManifest scene,MissionHudEditShape[] huds,ForgeSceneManifest[] targets)
+    internal ObjectiveGateEditWindow(ObjectiveGateEditShape shape,ForgeSceneManifest scene,MissionHudEditShape[] huds,ForgeSceneManifest[] targets,CollectionObjectiveEditShape? collection=null)
     {
         string L(string key)=>EditorLocalization.Get(key);
         Title=L("ScriptObjectiveEditTitle");Width=900;Height=690;MinWidth=550;MinHeight=420;WindowStartupLocation=WindowStartupLocation.CenterOwner;
@@ -24,6 +25,17 @@ internal sealed class ObjectiveGateEditWindow:Window
         var threshold=Input("ObjectiveEditThreshold",L("ScriptObjectiveEditThreshold"),original.Threshold.ToString(CultureInfo.InvariantCulture),7);
         var hint=Input("ObjectiveEditHint",L("ScriptObjectiveBlockedText"),original.Hint,160);
         var success=Input("ObjectiveEditSuccess",L("ScriptObjectiveEditSuccess"),original.Success,280);
+        TextBox? amount=null,prefix=null;ListBox? extras=null;
+        if(collection is not null)
+        {
+            fields.Children.Add(new TextBlock{Text=L("GraphCollectionObjectiveExpandHelp"),TextWrapping=TextWrapping.Wrap});
+            amount=Input("ObjectiveEditPickupAmount",L("ScriptCollectionPortalAmount"),collection.Amount.ToString(CultureInfo.InvariantCulture),3);
+            prefix=Input("ObjectiveEditPickupPrefix",L("ScriptCollectionPortalPrefix"),collection.Prefix,160);
+            fields.Children.Add(new TextBlock{Text=L("GraphCollectionObjectiveExpandItems"),TextWrapping=TextWrapping.Wrap});
+            extras=new ListBox{Name="ObjectiveEditPickupExtras",SelectionMode=SelectionMode.Multiple,MaxHeight=130,ItemsSource=collection.Available.Select(id=>new PickupChoice(id,
+                PortalRepairWindow.Destination.Safe(scene.Entities.Single(e=>e.Id==id).Name)+" · "+id.ToString("D"))).ToArray()};
+            fields.Children.Add(extras);
+        }
         var choices=new[]{new HudChoice(null,L("ScriptQuestEditHudNone"))}.Concat(huds.Select(h=>new HudChoice(h,
             PortalRepairWindow.Destination.Safe(SceneHud.Read(scene).Texts.Single(t=>t.Id==h.Target).Text)+" · "+h.Target.ToString("D")))).ToArray();
         var hud=new ComboBox{Name="ObjectiveEditHud",ItemsSource=choices,SelectedIndex=0,HorizontalAlignment=HorizontalAlignment.Stretch};
@@ -48,8 +60,10 @@ internal sealed class ObjectiveGateEditWindow:Window
         Grid.SetRow(body,1);grid.Children.Add(body);var footer=new StackPanel{Spacing=5,Children={status,buttons}};Grid.SetRow(footer,2);grid.Children.Add(footer);Content=grid;
         MissionHudEditShape? Selected()=>(hud.SelectedItem as HudChoice)?.Shape;
         ObjectiveGateEditValues Draft()=>new(int.TryParse(threshold.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out int n)?n:0,hint.Text??"",success.Text??"",
-            Selected() is {} selected?new(selected.Entry,initial.Text??"",progress.Text??"",ready.Text??""):null);
-        bool Valid(ObjectiveGateEditValues value)=>value.IsValid&&(value.Hud is null||Selected() is {} selected&&selected.Accepts(value.Hud.Apply(selected,value.Threshold)));
+            Selected() is {} selected?new(selected.Entry,initial.Text??"",progress.Text??"",ready.Text??""):null,
+            collection is null?null:new CollectionObjectiveEditValues(collection.Entities,extras?.SelectedItems?.OfType<PickupChoice>().Select(p=>p.Id).Order().ToArray()??[],
+                int.TryParse(amount?.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out int award)?award:0,prefix?.Text??""));
+        bool Valid(ObjectiveGateEditValues value)=>value.IsValid&&(collection is null||collection.Accepts(value))&&(value.Hud is null||Selected() is {} selected&&selected.Accepts(value.Hud.Apply(selected,value.Threshold)));
         void Update()
         {
             var value=Draft();bool valid=Valid(value);int count=shape.ChangedCount(value);
@@ -64,12 +78,21 @@ internal sealed class ObjectiveGateEditWindow:Window
                 text+="\n\n"+EditorLocalization.Format("ScriptObjectiveEditHudPreview",(hud.SelectedItem as HudChoice)?.Label??"",value.Threshold,desired.InitialText,desired.ProgressText,desired.ReadyText);
                 diff.AddRange(patch.Select(p=>"− "+p.Before.ToString()+"\n+ "+p.After.ToString()));
             }
-            preview.Text=valid?text:L("ScriptObjectiveEditInvalid");changes.Text=count==0?L("ScriptTimedEditNoChanges"):string.Join("\n\n",diff);
-            apply.IsEnabled=valid&&count>0;status.Text=!valid?L("ScriptObjectiveEditInvalid"):count==0?L("ScriptTimedEditNoChanges"):EditorLocalization.Format("ScriptTimedEditCount",count);
+            if(collection is not null&&value.Collection is {} group)
+            {
+                if(group.Amount!=collection.Amount||group.Prefix!=collection.Prefix||group.Added.Length>0){count++;diff.Add(L("GraphCollectionObjectiveExpandItems"));}
+                text+="\n\n"+EditorLocalization.Format("GraphCollectionObjectiveExpandPreview",collection.Entities.Length,group.Added.Length,collection.Amount,group.Amount,collection.MaximumRequired(group.Amount,group.Added.Length))+
+                    "\n"+string.Join("\n",collection.Entities.Concat(group.Added).Select(id=>PortalRepairWindow.Destination.Safe(scene.Entities.Single(e=>e.Id==id).Name)+" · "+id.ToString("D")));
+            }
+            preview.Text=valid?text:collection is not null?L("GraphCollectionObjectiveExpandInvalid")+"\n\n"+text:L("ScriptObjectiveEditInvalid");changes.Text=count==0?L("ScriptTimedEditNoChanges"):string.Join("\n\n",diff);
+            apply.IsEnabled=valid&&count>0;status.Text=!valid?L(collection is not null?"GraphCollectionObjectiveExpandInvalid":"ScriptObjectiveEditInvalid"):count==0?L("ScriptTimedEditNoChanges"):EditorLocalization.Format("ScriptTimedEditCount",count);
         }
         foreach(var box in new[]{threshold,hint,success,initial,progress,ready})box.TextChanged+=(_,_)=>Update();
         hud.SelectionChanged+=(_,_)=>{var selected=Selected();captions.IsVisible=selected is not null;if(selected is not null){var before=selected.Initial;initial.Text=before.InitialText;progress.Text=before.ProgressText;ready.Text=before.ReadyText;}Update();};
-        reset.Click+=(_,_)=>{hud.SelectedIndex=0;threshold.Text=original.Threshold.ToString(CultureInfo.InvariantCulture);hint.Text=original.Hint;success.Text=original.Success;Update();};
+        if(amount is not null)amount.TextChanged+=(_,_)=>Update();if(prefix is not null)prefix.TextChanged+=(_,_)=>Update();if(extras is not null)extras.SelectionChanged+=(_,_)=>Update();
+        var fixedHud=collection?.Hud;
+        if(fixedHud is not null){hud.SelectedItem=choices.Single(c=>c.Shape?.Entry==fixedHud.Entry);hud.IsEnabled=false;}
+        reset.Click+=(_,_)=>{hud.SelectedIndex=fixedHud is null?0:1;if(amount is not null)amount.Text=collection!.Amount.ToString(CultureInfo.InvariantCulture);if(prefix is not null)prefix.Text=collection!.Prefix;extras?.SelectedItems?.Clear();if(fixedHud is not null){initial.Text=fixedHud.Initial.InitialText;progress.Text=fixedHud.Initial.ProgressText;ready.Text=fixedHud.Initial.ReadyText;}threshold.Text=original.Threshold.ToString(CultureInfo.InvariantCulture);hint.Text=original.Hint;success.Text=original.Success;Update();};
         cancel.Click+=(_,_)=>Close();apply.Click+=(_,_)=>{if(Valid(Draft())&&apply.IsEnabled)Close(Draft());else Update();};Opened+=(_,_)=>threshold.Focus();Update();
     }
 }

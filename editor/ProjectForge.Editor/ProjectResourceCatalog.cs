@@ -72,6 +72,10 @@ internal static class ProjectResourceCatalog
         return current;
     }
 
+#if FORGE_EDITOR_TEST
+    internal static bool PreviousMetadataScanForSmoke { get; set; }
+#endif
+
     /// <summary>Scan a fixed number of direct entries per family; skipped paths produce an incomplete indicator.</summary>
     internal static ProjectResourceSnapshot Scan(string root)
     {
@@ -90,14 +94,26 @@ internal static class ProjectResourceCatalog
                     if (++count > MaxEntriesPerFolder) { incomplete = true; break; }
                     try
                     {
-                        var attributes = File.GetAttributes(path);
+                        string? name=null;
+                        bool supported=false;
+                        FileInfo? info=null;
+#if FORGE_EDITOR_TEST
+                        if(!PreviousMetadataScanForSmoke)
+#endif
+                        {
+                            name=Path.GetFileName(path);supported=IsSupported(kind,name);
+                            // Fresh per-entry metadata, not stale enumeration metadata. Attributes and Length use
+                            // the same FileInfo's initialized stat; selected-file actions still revalidate separately.
+                            if(supported)info=new FileInfo(path);
+                        }
+                        var attributes=info is null?File.GetAttributes(path):info.Attributes;
                         if ((attributes & FileAttributes.ReparsePoint) != 0) { incomplete = true; continue; }
                         if ((attributes & FileAttributes.Directory) != 0) continue;
-                        var name = Path.GetFileName(path);
-                        if (!IsSupported(kind, name)) continue;
+                        if(name is null){name=Path.GetFileName(path);supported=IsSupported(kind,name);}
+                        if (!supported) continue;
                         Guid? id = kind == ProjectResourceKind.Graph
                             ? Guid.ParseExact(Path.GetFileNameWithoutExtension(name), "N") : null;
-                        entries.Add(new(kind, name, folder + "/" + name, new FileInfo(path).Length, id));
+                        entries.Add(new(kind, name, folder + "/" + name,(info??new FileInfo(path)).Length,id));
                     }
                     catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
                     { incomplete = true; }

@@ -99,6 +99,10 @@ public partial class MainWindow
         if (hit is null && PrototypeHereMenu(menu, point, _snapAlways || temporarySnap) is { } createHere)
         {
             menu.Items.Add(createHere);
+            if (PrototypeObstacleHereMenu(menu, point, _snapAlways || temporarySnap) is { } obstacleHere)
+                menu.Items.Add(obstacleHere);
+            if (PrototypeGoalHereMenu(menu, point, _snapAlways || temporarySnap) is { } goalHere)
+                menu.Items.Add(goalHere);
             menu.Items.Add(new Separator());
         }
         var selected = SelectedIds().Length > 0;

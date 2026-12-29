@@ -3727,6 +3727,183 @@ public partial class MainWindow
         dialog.Close();
     }
 
+    /// <summary>Measure the actual sprite audit read used by the navigation dialog, retaining every exact ordered frame reference.</summary>
+    private async Task VerifySpriteAuditLabelReuseAsync(DirectoryInfo root)
+    {
+        bool original=ProjectService.PreviousSpriteAuditLabelsForSmoke;
+        bool measure=Environment.GetEnvironmentVariable("FORGE_MEASURE_SPRITE_AUDIT_LABELS")=="1";
+        try
+        {
+            foreach(var (count,frames) in new[]{(64,8),(256,64)})
+            {
+                var project=await _projectService.CreateAsync(root.FullName,$"Sprite audit labels {count}");
+                var scene=await _projectService.LoadMainSceneAsync(project);
+                string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+                const string present="Assets/Sprites/audit-present.png",missing="Assets/Sprites/audit-missing.png",unused="Assets/Sprites/audit-unused.png";
+                using(var bitmap=new SkiaSharp.SKBitmap(16,16))
+                {
+                    bitmap.Erase(SkiaSharp.SKColors.Gold);
+                    using var png=bitmap.Encode(SkiaSharp.SKEncodedImageFormat.Png,100);
+                    File.WriteAllBytes(Path.Combine(directory,present),png.ToArray());
+                    File.WriteAllBytes(Path.Combine(directory,unused),png.ToArray());
+                }
+                var entities=Enumerable.Range(0,count).Select(i=>
+                {
+                    var clips=Enumerable.Range(0,4).Select(c=>new NamedSpriteClip(Guid.NewGuid(),$"Цикл {c}",
+                        new SceneSpriteAnimation(Enumerable.Range(0,frames).Select(f=>f%4==0?missing:present).ToArray(),12,true,
+                            Regions:Enumerable.Range(0,frames).Select(f=>f%4==0?(TileSourceRect?)null:new TileSourceRect(f%2*8,0,8,8)).ToArray()))).ToArray();
+                    var item=ForgeSceneSprite2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=$"Объект длинной анимации {i:D4}",Enabled=i%9!=0},present);
+                    return new SceneAnimationLibrary(clips[0].Id,clips,clips[1].Id).Write(item);
+                }).ToArray();
+                await _projectService.SaveSceneAsync(project,scene with{Entities=entities});
+                var savedScene=await _projectService.LoadMainSceneAsync(project);
+                var active=savedScene with{Entities=savedScene.Entities.Select((e,i)=>i==0?e with{Name=e.Name+" · черновик"}:e).ToArray()};
+                byte[] source=File.ReadAllBytes(savedScene.SceneFilePath),manifest=File.ReadAllBytes(project.ProjectFilePath),
+                    activeBytes=JsonSerializer.SerializeToUtf8Bytes(active);
+                string? expected=null;
+                foreach(bool old in new[]{true,false,false,true})
+                {
+                    ProjectService.PreviousSpriteAuditLabelsForSmoke=old;
+                    long bytes=GC.GetTotalAllocatedBytes(true),tick=System.Diagnostics.Stopwatch.GetTimestamp();
+                    var rows=await Task.Run(()=>_projectService.InspectSpriteAssetsAsync(project,active,includeNavigation:true));
+                    long used=GC.GetTotalAllocatedBytes(true)-bytes;
+                    double ms=System.Diagnostics.Stopwatch.GetElapsedTime(tick).TotalMilliseconds;
+                    var good=rows.Single(row=>row.AssetPath==present);
+                    var bad=rows.Single(row=>row.AssetPath==missing);
+                    if(good.Status!=AssetAuditStatus.Used||bad.Status!=AssetAuditStatus.MissingOrUnsafe||
+                       rows.Single(row=>row.AssetPath==unused).Status!=AssetAuditStatus.NoKnownReferences||
+                       good.References.Length!=count*2||bad.References.Length!=count||
+                       good.SpriteUsages?.Length!=count*(1+4*frames*3/4)||bad.SpriteUsages?.Length!=count*frames||
+                       bad.SpriteUsages.First().EntityId!=entities[0].Id||bad.SpriteUsages.First().EntityName!=active.Entities[0].Name||
+                       bad.SpriteUsages.First().FrameIndex!=0||bad.SpriteUsages.Last().EntityId!=entities[^1].Id||
+                       !bad.SpriteUsages.First().Matches(active)||!good.SpriteUsages.Last().Matches(active)||
+                       !source.SequenceEqual(File.ReadAllBytes(savedScene.SceneFilePath))||!manifest.SequenceEqual(File.ReadAllBytes(project.ProjectFilePath))||
+                       !activeBytes.SequenceEqual(JsonSerializer.SerializeToUtf8Bytes(active)))
+                        throw new Exception("Sprite audit reference count, exact navigation, or read-only scope changed");
+                    string hash=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(rows)));
+                    expected??=hash;if(expected!=hash)throw new Exception("Sprite audit exact ordered entries and typed references changed");
+                    if(measure)Console.WriteLine($"SPRITE_AUDIT_LABELS {count}/{frames} {(old?"A":"B")} typed={good.SpriteUsages.Length+bad.SpriteUsages.Length} bytes={used} ms={ms:F3} hash={hash}");
+                }
+                // The exact export repair path remains scoped, and the report-only path still counts each
+                // authored frame. Keep these independent from the measured full navigation scan.
+                string? exportHash=null,reportHash=null;
+                foreach(bool old in new[]{true,false})
+                {
+                    ProjectService.PreviousSpriteAuditLabelsForSmoke=old;
+                    var export=await _projectService.InspectSpriteAssetsAsync(project,active,true,missing);
+                    var report=await _projectService.InspectSpriteAssetsAsync(project,active);
+                    if(export.Length!=1||export[0].AssetPath!=missing||export[0].Status!=AssetAuditStatus.MissingOrUnsafe||
+                       export[0].SpriteUsages?.Length!=count*frames||report.Any(row=>row.SpriteUsages is not null)||
+                       report.Single(row=>row.AssetPath==present).References.Length!=count*2)
+                        throw new Exception("Sprite audit report-only or export scope changed");
+                    string Hash(AssetAuditEntry[] entries)=>Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(entries)));
+                    string a=Hash(export),b=Hash(report);exportHash??=a;reportHash??=b;
+                    if(a!=exportHash||b!=reportHash)throw new Exception("Sprite audit exact scoped report changed");
+                }
+            }
+        }
+        finally{ProjectService.PreviousSpriteAuditLabelsForSmoke=original;}
+    }
+
+    /// <summary>Exercise actual typed sprite-use search text events with exact bounded rows, total, selection, and raster.</summary>
+    private async Task VerifySpriteUsageSearchProjectionAsync(DirectoryInfo root)
+    {
+        bool measure=Environment.GetEnvironmentVariable("FORGE_MEASURE_SPRITE_USAGE_SEARCH")=="1";
+        static T Find<T>(Control parent,string name) where T:Control=>parent.GetLogicalDescendants().OfType<T>().Single(x=>x.Name==name);
+        static string Hash(byte[] bytes)=>Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
+        async Task Until(Func<bool> done,string reason)
+        {
+            for(int i=0;i<200;i++){Avalonia.Threading.Dispatcher.UIThread.RunJobs();if(done())return;await Task.Delay(20);}
+            throw new Exception(reason);
+        }
+        foreach(var (count,clips,frames) in new[]{(16,1,4),(256,4,64)})
+        {
+            var project=await _projectService.CreateAsync(root.FullName,$"Sprite usage search {count}");
+            var main=await _projectService.LoadMainSceneAsync(project);
+            var secondary=await _projectService.CreateSceneAsync(project,"Second level");
+            string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+            const string atlas="Assets/Sprites/usage-search.png";
+            using(var bitmap=new SkiaSharp.SKBitmap(16,16))
+            {
+                bitmap.Erase(SkiaSharp.SKColors.Gold);
+                using var png=bitmap.Encode(SkiaSharp.SKEncodedImageFormat.Png,100);
+                File.WriteAllBytes(Path.Combine(directory,atlas),png.ToArray());
+            }
+            var entities=Enumerable.Range(0,count).Select(i=>
+            {
+                var library=Enumerable.Range(0,clips).Select(c=>new NamedSpriteClip(Guid.NewGuid(),$"Цикл {c}",
+                    new SceneSpriteAnimation(Enumerable.Repeat(atlas,frames).ToArray(),12,true,
+                        Regions:Enumerable.Range(0,frames).Select(f=>(TileSourceRect?)new TileSourceRect(f%2*8,0,8,8)).ToArray()))).ToArray();
+                return new SceneAnimationLibrary(library[0].Id,library).Write(ForgeSceneSprite2D.Write(
+                    new ForgeSceneEntity{Id=Guid.NewGuid(),Name=$"Объект {i:D4}",Enabled=i%11!=0},atlas));
+            }).ToArray();
+            await _projectService.SaveSceneAsync(project,main with{Entities=entities.Take(count/2).ToArray()});
+            await _projectService.SaveSceneAsync(project,secondary with{Entities=entities.Skip(count/2).ToArray()});
+            await ShowProjectAsync(project);project=_currentProject!;
+            var scene=_currentScene??throw new Exception("Sprite usage search project not opened");
+            var selection=SelectedIds();
+            byte[] mainBytes=File.ReadAllBytes(scene.SceneFilePath),secondBytes=File.ReadAllBytes(secondary.SceneFilePath),
+                projectBytes=File.ReadAllBytes(project.ProjectFilePath);
+            var entries=await _projectService.InspectSpriteAssetsAsync(project,scene,includeNavigation:true);
+            var source=entries.Single(row=>row.AssetPath==atlas).SpriteUsages??throw new Exception("Actual usage scan missing typed frames");
+            if(source.Length!=count*(1+clips*frames))throw new Exception("Dense source fixture incomplete");
+            var target=source.Last(u=>u.ClipId.HasValue);
+            string[] queries=["имя-которого-нет!",target.EntityId.ToString("D").ToUpperInvariant(),
+                target.ClipId!.Value.ToString("D").ToUpperInvariant()[5..24],"оБъеКт","Second level",""];
+            bool Matches(SpriteAssetUsage u,string q)=>new[]{u.SceneName,u.SceneFile,u.EntityName,u.ClipName??"",u.Path,
+                u.SceneId.ToString("D"),u.EntityId.ToString("D"),u.ClipId?.ToString("D")??""}.Any(field=>field.Contains(q,StringComparison.OrdinalIgnoreCase));
+            string[]? expected=null;
+            foreach(bool old in new[]{true,false,false,true})
+            {
+                var dialog=new AssetAuditWindow(entries,AssetAuditKind.Sprite,navigateSprite:true,exportScope:true,activeOnlyScene:scene.SceneId)
+                {PreviousUsageSearchForSmoke=old,MeasureUsageSearchForSmoke=true};
+                var opened=dialog.ShowDialog<SpriteAssetUsage?>(this);
+                try
+                {
+                    var search=Find<TextBox>(dialog,"SpriteUsageSearch");var list=Find<ListBox>(dialog,"SpriteUsageList");
+                    var label=Find<TextBlock>(dialog,"SpriteUsageCount");var button=Find<Button>(dialog,"SpriteUsageOpen");
+                    await Until(()=>dialog.IsVisible&&list.Bounds.Width>0&&list.Bounds.Height>0&&list.Items.Count>0,"Actual typed usage dialog not arranged");
+                    var results=new List<string>();long bytes=0;double milliseconds=0;
+                    foreach(string query in queries)
+                    {
+                        if(list.Items.Count>1)list.SelectedItem=list.Items[1];
+                        var selected=list.SelectedItem as SpriteAssetUsage;
+                        var expectedMatches=source.Where(u=>Matches(u,query)).ToArray();
+                        var expectedRows=expectedMatches.Take(512).ToArray();
+                        var expectedSelection=expectedRows.FirstOrDefault(u=>u==selected)??expectedRows.FirstOrDefault();
+                        string expectedLabel=EditorLocalization.Format("SpriteUsageCount",expectedRows.Length,expectedMatches.Length)+
+                            (expectedMatches.Length>expectedRows.Length?" · "+EditorLocalization.Get("DependencyRefine"):"");
+                        int prior=dialog.LastUsageSearchForSmoke.Runs;
+                        search.Text=query;
+                        await Until(()=>dialog.LastUsageSearchForSmoke.Runs>prior,"Actual TextChanged did not project sprite uses");
+                        var stats=dialog.LastUsageSearchForSmoke;
+                        if(stats.Runs!=prior+1||!list.Items.OfType<SpriteAssetUsage>().SequenceEqual(expectedRows)||label.Text!=expectedLabel||
+                           !ReferenceEquals(list.SelectedItem,expectedSelection)||button.IsEnabled!=(expectedSelection?.SceneId==scene.SceneId))
+                            throw new Exception("Exact typed use search projection/order/count/selection/permission mismatch: "+query);
+                        var itemSource=list.ItemsSource;var picked=list.SelectedItem;
+                        search.RaiseEvent(new Avalonia.Controls.TextChangedEventArgs(TextBox.TextChangedEvent));
+                        Avalonia.Threading.Dispatcher.UIThread.RunJobs();dialog.UpdateLayout();
+                        if(dialog.LastUsageSearchForSmoke.Runs!=stats.Runs||!ReferenceEquals(list.ItemsSource,itemSource)||!ReferenceEquals(list.SelectedItem,picked))
+                            throw new Exception("Duplicate TextChanged replaced exact typed usage or selection");
+                        bytes+=stats.Bytes;milliseconds+=stats.Milliseconds;
+                        string state=Hash(JsonSerializer.SerializeToUtf8Bytes(new{Rows=list.Items.OfType<SpriteAssetUsage>().ToArray(),
+                            Picked=picked as SpriteAssetUsage,Count=label.Text,Enabled=button.IsEnabled,Action=button.Content?.ToString()}));
+                        using var raster=new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)Math.Ceiling(list.Bounds.Width),(int)Math.Ceiling(list.Bounds.Height)));
+                        raster.Render(list);using var stream=new MemoryStream();raster.Save(stream,new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+                        using var image=SkiaSharp.SKBitmap.Decode(stream.ToArray())??throw new Exception("Usage list raster missing");
+                        results.Add(state+":"+Hash(image.Bytes));
+                    }
+                    if(expected is null)expected=results.ToArray();else if(!expected.SequenceEqual(results))throw new Exception("Typed usage UI state or raster differs across A/B");
+                    if(measure)Console.WriteLine($"SPRITE_USAGE_SEARCH {source.Length} {(old?"A":"B")} edits={queries.Length} bytes={bytes} ms={milliseconds:F3} checksum={Hash(System.Text.Encoding.UTF8.GetBytes(string.Join(";",results)))}");
+                }
+                finally{dialog.Close();await opened;}
+                if(!ReferenceEquals(scene,_currentScene)||!SelectedIds().SequenceEqual(selection)||HasChanges||UndoMenu.IsEnabled||
+                   !mainBytes.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath))||!secondBytes.SequenceEqual(File.ReadAllBytes(secondary.SceneFilePath))||
+                   !projectBytes.SequenceEqual(File.ReadAllBytes(project.ProjectFilePath)))throw new Exception("Usage search changed scene or history");
+            }
+        }
+    }
+
     /// <summary>Cross-family dependencies search both resource identity and authored references without saving or deleting.</summary>
     private async Task VerifyDependencySearchAsync(DirectoryInfo root)
     {
@@ -11555,6 +11732,39 @@ public partial class MainWindow
             if(!ReferenceEquals(baseline,editor.GraphCloseStateForSmoke().Document)||editor.GraphCloseStateForSmoke().Draft.CanUndo)
                 throw new Exception("Graph port drag was not one Undo.");
             await ReadyPorts();
+            // The same link can be drawn backward from its input without changing the execution direction.
+            targetPort=Port(last,false);outPort=Port(start,true);dragPointer=PressPort(targetPort);
+            MovePort(dragPointer,Center(outPort));
+            if(!PreviewPresent()||!ReferenceEquals(baseline,editor.GraphCloseStateForSmoke().Document))
+                throw new Exception("Reverse graph drag preview not passive.");
+            ReleasePort(dragPointer,Center(outPort));
+            var reversed=editor.GraphCloseStateForSmoke().Document;
+            if(PreviewPresent()||dragPointer.Captured is not null||reversed.Connections.Length!=baseline.Connections.Length||
+                !reversed.Connections.Any(e=>e.FromNodeId==start&&e.FromPortId=="out"&&e.ToNodeId==last&&e.ToPortId=="in")||
+                baseline.Connections.Where(e=>e.Id!=edge.Id).Any(e=>!reversed.Connections.Contains(e))||
+                !ReferenceEquals(reversed.Nodes,baseline.Nodes))
+                throw new Exception("Reverse graph drag altered direction or unrelated links.");
+            Click(undo);
+            if(!ReferenceEquals(baseline,editor.GraphCloseStateForSmoke().Document)||editor.GraphCloseStateForSmoke().Draft.CanUndo)
+                throw new Exception("Reverse graph drag was not one Undo.");
+            await ReadyPorts();
+            targetPort=Port(edge.ToNodeId,false);dragPointer=PressPort(targetPort);MovePort(dragPointer,Center(Port(start,true)));
+            ReleasePort(dragPointer,Center(Port(start,true)));
+            if(!ReferenceEquals(baseline,editor.GraphCloseStateForSmoke().Document)||PreviewPresent())
+                throw new Exception("Reverse identical endpoint changed its UUID.");
+            targetPort=Port(last,false);dragPointer=PressPort(targetPort);var reverseBlank=BlankPoint();
+            MovePort(dragPointer,reverseBlank);ReleasePort(dragPointer,reverseBlank);
+            if(PreviewPresent()||dragPointer.Captured is not null||editor.OwnedWindows.Any(w=>w.IsVisible&&w.Name=="GraphQuickAddWindow")||
+                !ReferenceEquals(baseline,editor.GraphCloseStateForSmoke().Document))
+                throw new Exception("Reverse drop on empty space changed state or opened a palette.");
+            // An armed output followed by a normal input click is still the original connection operation.
+            Arm(start);targetPort=Port(last,false);dragPointer=PressPort(targetPort);ReleasePort(dragPointer,Center(targetPort));
+            if(!editor.GraphCloseStateForSmoke().Document.Connections.Any(e=>e.FromNodeId==start&&e.ToNodeId==last))
+                throw new Exception("Ordinary armed output/input click was lost.");
+            Click(undo);
+            if(!ReferenceEquals(baseline,editor.GraphCloseStateForSmoke().Document))
+                throw new Exception("Ordinary graph click no longer undoes exactly.");
+            await ReadyPorts();
             // The identical existing endpoint is a no-op (retains edge UUID), and Escape cancels a preview.
             outPort=Port(start,true);dragPointer=PressPort(outPort);MovePort(dragPointer,Center(Port(edge.ToNodeId,false)));
             ReleasePort(dragPointer,Center(Port(edge.ToNodeId,false)));
@@ -11603,6 +11813,58 @@ public partial class MainWindow
             if(!ReferenceEquals(baseline,editor.GraphCloseStateForSmoke().Document)||
                 !(await ProjectService.ReadSceneGraphSourceAsync(project,scene))!.Bytes.SequenceEqual(source.Bytes))
                 throw new Exception("Quick add wrote source or undo failed");
+            // Right-click the exposed geometry of the exact existing link, not its bounding rectangle or selected node.
+            await ReadyPorts();
+            Point LocateRoute()
+            {
+                var wire=canvas.Children.OfType<GraphWire>().Single(w=>ReferenceEquals(w.Tag,edge));
+                for(int i=1;i<32;i++)
+                {
+                    double t=i/32.0,u=1-t;
+                    Point p=wire.Curved ? new Point(u*u*u*wire.StartPoint.X+3*u*u*t*wire.FirstHandle.X+3*u*t*t*wire.SecondHandle.X+t*t*t*wire.EndPoint.X,
+                        u*u*u*wire.StartPoint.Y+3*u*u*t*wire.FirstHandle.Y+3*u*t*t*wire.SecondHandle.Y+t*t*t*wire.EndPoint.Y) :
+                        wire.StartPoint+(wire.EndPoint-wire.StartPoint)*t;
+                    if(wire.HitRoute(p,1)&&canvas.TranslatePoint(p,editor) is Point pt&&ReferenceEquals(editor.InputHitTest(pt),canvas))return pt;
+                }
+                throw new Exception("No exposed point on exact graph route.");
+            }
+            void RightRoute(Point pt)=>canvas.RaiseEvent(new PointerPressedEventArgs(canvas,new Pointer(102,PointerType.Mouse,true),
+                editor,pt,1,new PointerPointProperties(RawInputModifiers.RightMouseButton,PointerUpdateKind.RightButtonPressed),KeyModifiers.None,1));
+            RightRoute(LocateRoute());dialog=await Opened();connect=Find<CheckBox>(dialog,"GraphQuickAddConnect");
+            if(connect.IsChecked!=true||!Equals(ToolTip.GetTip(connect),edge.FromNodeId.ToString("D")+" → "+edge.ToNodeId.ToString("D"))||
+                !ReferenceEquals(baseline,editor.GraphCloseStateForSmoke().Document))
+                throw new Exception("Right-click wire did not expose the exact linked output and destination.");
+            CaptureTestWindow(dialog,"graph-quick-wire-insert");
+            Click(Find<Button>(dialog,"GraphQuickAddCancel"));await Task.Delay(100);
+            if(!ReferenceEquals(baseline,editor.GraphCloseStateForSmoke().Document))throw new Exception("Wire palette cancel edited graph.");
+            RightRoute(LocateRoute());dialog=await Opened();
+            var disconnectWire=Find<Button>(dialog,"GraphQuickWireDisconnect");
+            if(!disconnectWire.IsEnabled||!disconnectWire.IsEffectivelyVisible)throw new Exception("Exact wire removal unavailable.");
+            Click(disconnectWire);await Task.Delay(100);
+            var removed=editor.GraphCloseStateForSmoke().Document;
+            if(dialog.IsVisible||!ReferenceEquals(removed.Nodes,baseline.Nodes)||
+                !removed.Connections.SequenceEqual(baseline.Connections.Where(e=>e.Id!=edge.Id)))
+                throw new Exception("Direct wire removal changed cards or other links.");
+            Click(undo);
+            if(!ReferenceEquals(baseline,editor.GraphCloseStateForSmoke().Document)||editor.GraphCloseStateForSmoke().Draft.CanUndo)
+                throw new Exception("Direct wire removal was not one Undo.");
+            await ReadyPorts();
+            var wireStyle=Find<CheckBox>(editor,"GraphCurvedWires");wireStyle.IsChecked=false;
+            if(canvas.Children.OfType<GraphWire>().Any(w=>w.Curved)||!ReferenceEquals(baseline,editor.GraphCloseStateForSmoke().Document))
+                throw new Exception("Straight wire presentation changed the draft.");
+            RightRoute(LocateRoute());dialog=await Opened();search=Find<TextBox>(dialog,"GraphQuickAddSearch");
+            search.Text=GraphNodeTypes.Message;await Task.Delay(70);list=Find<ListBox>(dialog,"GraphQuickAddResults");
+            list.SelectedItem=list.Items.Cast<object>().Single(row=>row.ToString()!.EndsWith(" · "+GraphEditorWindow.NodeLabel(GraphNodeTypes.Message)));
+            Click(Find<Button>(dialog,"GraphQuickAddConfirm"));await Task.Delay(100);
+            inserted=editor.GraphCloseStateForSmoke().Document;middle=inserted.Nodes.Single(n=>!baseline.Nodes.Any(before=>before.Id==n.Id)).Id;
+            if(inserted.Connections.Single(e=>e.Id==edge.Id)!=(edge with{ToNodeId=middle})||
+                !inserted.Connections.Any(e=>e.FromNodeId==middle&&e.FromPortId=="out"&&e.ToNodeId==edge.ToNodeId)||
+                baseline.Connections.Where(e=>e.Id!=edge.Id).Any(e=>!inserted.Connections.Contains(e)))
+                throw new Exception("Wire insertion changed unrelated links or lost exact route UUID.");
+            Click(undo);
+            if(!ReferenceEquals(baseline,editor.GraphCloseStateForSmoke().Document)||editor.GraphCloseStateForSmoke().Draft.CanUndo||
+                !(await ProjectService.ReadSceneGraphSourceAsync(project,scene))!.Bytes.SequenceEqual(source.Bytes))
+                throw new Exception("Wire insertion was not a single reversible draft operation.");
         }
         finally { if(editor.IsVisible)editor.Close(false);await shown; }
     }
@@ -21449,6 +21711,249 @@ public partial class MainWindow
             _currentScene = scene;
             _sceneRows = previousRows;
             foreach (var file in created) File.Delete(file);
+        }
+    }
+
+    /// <summary>Actual resource-browser refresh and exact fresh direct-entry metadata in large supported folders.</summary>
+    private async Task VerifyResourceMetadataScanAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateAsync(root.FullName,"Resource metadata scan");
+        await ShowProjectAsync(project);project=_currentProject!;
+        var scene=_currentScene!;
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        string folder=Path.Combine(directory,"Assets","Sprites");
+        const string selected="Assets/Sprites/spr-0000.png";
+        bool previousMode=ProjectResourceCatalog.PreviousMetadataScanForSmoke;
+        bool measure=Environment.GetEnvironmentVariable("FORGE_MEASURE_RESOURCE_METADATA_SCAN")=="1";
+        var files=new List<string>();
+        string sub=Path.Combine(folder,"directory.png"),unsupported=Path.Combine(folder,"unsupported.txt");
+        string link=Path.Combine(folder,"redirected.png"),unsupportedLink=Path.Combine(folder,"redirected.txt");
+        bool linked=false;
+        try
+        {
+            Directory.CreateDirectory(sub);File.WriteAllText(unsupported,"not a resource");
+            // Metadata-only entries deliberately are not image fixtures; one real selected PNG is used by the preview.
+            for(int i=0;i<4092;i++)
+            {
+                string path=Path.Combine(folder,$"spr-{i:D4}.png");
+                if(i==0)
+                {
+                    using var bitmap=new SkiaSharp.SKBitmap(16,16);bitmap.Erase(SkiaSharp.SKColors.Turquoise);
+                    using var png=bitmap.Encode(SkiaSharp.SKEncodedImageFormat.Png,100);File.WriteAllBytes(path,png.ToArray());
+                }
+                else File.WriteAllBytes(path,new byte[1+i%64]);
+                files.Add(path);
+                if(i!=59&&i!=4091)continue;
+                int count=i+5;
+                if(i==59)
+                {
+                    try
+                    {
+                        File.CreateSymbolicLink(link,files[0]);File.CreateSymbolicLink(unsupportedLink,unsupported);
+                        linked=true;
+                    }
+                    catch(Exception error)when(error is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+                    {
+                        if(File.Exists(link)||Path.Exists(link))File.Delete(link);
+                        if(File.Exists(unsupportedLink)||Path.Exists(unsupportedLink))File.Delete(unsupportedLink);
+                    }
+                }
+                var baseline=ProjectResourceCatalog.Scan(directory);
+                if(linked&&!baseline.Incomplete||baseline.Entries.Any(e=>e.Name is "redirected.png" or "redirected.txt" or "directory.png" or "unsupported.txt")||
+                    baseline.Entries.Count(e=>e.Kind==ProjectResourceKind.Sprite)!=i+1)
+                    throw new Exception("Resource metadata scan incomplete/filter fixture");
+                string[]? expectedView=null;string? expectedPixels=null;
+                foreach(bool old in new[]{true,false,false,true})
+                {
+                    ProjectResourceCatalog.PreviousMetadataScanForSmoke=old;
+                    long bytes=GC.GetAllocatedBytesForCurrentThread(),tick=System.Diagnostics.Stopwatch.GetTimestamp();
+                    ProjectResourceSnapshot actual=null!;
+                    for(int repeat=0;repeat<4;repeat++)actual=ProjectResourceCatalog.Scan(directory);
+                    long used=(GC.GetAllocatedBytesForCurrentThread()-bytes)/4;
+                    double ms=System.Diagnostics.Stopwatch.GetElapsedTime(tick).TotalMilliseconds/4;
+                    if(actual.Incomplete!=baseline.Incomplete||!actual.Entries.SequenceEqual(baseline.Entries))
+                        throw new Exception("Direct resource entry bytes/order/incomplete changed");
+                    var view=BuildResourceView(project,()=>ReferenceEquals(project,_currentProject)?project:null,
+                        false,false,new ResourceViewState(ProjectResourceKind.Sprite,"",false,false,selected));
+                    var dialog=new Window{Width=820,Height=510,Content=view};
+                    dialog.Show();
+                    try
+                    {
+                        tick=System.Diagnostics.Stopwatch.GetTimestamp();
+                        await view.RefreshAsync();
+                        double refresh=System.Diagnostics.Stopwatch.GetElapsedTime(tick).TotalMilliseconds;
+                        await Task.Delay(40);Avalonia.Threading.Dispatcher.UIThread.RunJobs();dialog.UpdateLayout();
+                        var list=view.GetLogicalDescendants().OfType<ListBox>().Single(c=>c.Name=="ResourceResults");
+                        var countText=view.GetLogicalDescendants().OfType<TextBlock>().Single(c=>c.Name=="ResourceCount");
+                        string[] rows=list.Items.OfType<ProjectResourceEntry>().Select(e=>e.ToString()).ToArray();
+                        var direct=baseline.Entries.Where(e=>e.Kind==ProjectResourceKind.Sprite).ToArray();
+                        if(!list.Items.OfType<ProjectResourceEntry>().SequenceEqual(direct)||view.Selected?.RelativePath!=selected||
+                            view.Preview.Source is null||(linked&&!countText.Text!.Contains("⚠")))
+                            throw new Exception("Actual resource browser metadata, selection, preview or incomplete warning changed");
+                        string[] state=[countText.Text??"",view.Selected.ToString(),..rows];
+                        string Pixels(Control control)
+                        {
+                            if(control.Bounds.Width<=0||control.Bounds.Height<=0)throw new Exception("Resource catalog layout absent");
+                            using var raster=new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(
+                                (int)Math.Ceiling(control.Bounds.Width),(int)Math.Ceiling(control.Bounds.Height)));
+                            raster.Render(control);using var stream=new MemoryStream();raster.Save(stream,new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+                            using var bitmap=SkiaSharp.SKBitmap.Decode(stream.ToArray())??throw new Exception("Resource catalog raster absent");
+                            return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bitmap.Bytes));
+                        }
+                        // The list and preview contain the meaningful result; exclude blinking search caret.
+                        string pixels=Pixels(list)+":"+Pixels(view.Preview);
+                        if(expectedView is null){expectedView=state;expectedPixels=pixels;}
+                        else if(!state.SequenceEqual(expectedView)||pixels!=expectedPixels)
+                            throw new Exception("Actual resource browser list/preview pixels changed");
+                        if(measure)Console.WriteLine($"RESOURCE_METADATA_SCAN {count} entries={actual.Entries.Length} {(old?"A":"B")} bytes={used} ms={ms:F3} refreshMs={refresh:F3} pixels={pixels}");
+                    }
+                    finally{view.Release();dialog.Close();}
+                }
+                // Independent later refresh sees changed length and new spelling, and rejects unavailable old path.
+                var oldEntry=baseline.Entries.Single(e=>e.RelativePath=="Assets/Sprites/spr-0001.png");
+                var oldPath=files[1];string renamed=Path.Combine(folder,"spr-renamed.png");
+                File.WriteAllBytes(oldPath,new byte[137]);File.Move(oldPath,renamed);
+                try
+                {
+                    ProjectResourceCatalog.PreviousMetadataScanForSmoke=true;var a=ProjectResourceCatalog.Scan(directory);
+                    ProjectResourceCatalog.PreviousMetadataScanForSmoke=false;var b=ProjectResourceCatalog.Scan(directory);
+                    if(a.Incomplete!=b.Incomplete||!a.Entries.SequenceEqual(b.Entries)||
+                        ProjectResourceCatalog.IsAvailable(directory,oldEntry)||
+                        b.Entries.Single(e=>e.RelativePath=="Assets/Sprites/spr-renamed.png").Bytes!=137)
+                        throw new Exception("Fresh metadata/rename/selected availability changed");
+                }
+                finally{File.Move(renamed,oldPath);File.WriteAllBytes(oldPath,new byte[2]);}
+                if(i==4091)
+                {
+                    string overflow=Path.Combine(folder,"overflow.png");
+                    File.WriteAllBytes(overflow,[1]);
+                    try
+                    {
+                        ProjectResourceCatalog.PreviousMetadataScanForSmoke=true;var a=ProjectResourceCatalog.Scan(directory);
+                        ProjectResourceCatalog.PreviousMetadataScanForSmoke=false;var b=ProjectResourceCatalog.Scan(directory);
+                        // If symlinks are unavailable, add enough extra direct entries to exercise the exact folder cap.
+                        if(!linked){File.WriteAllBytes(Path.Combine(folder,"overflow2.png"),[1]);File.WriteAllBytes(Path.Combine(folder,"overflow3.png"),[1]);
+                            ProjectResourceCatalog.PreviousMetadataScanForSmoke=true;a=ProjectResourceCatalog.Scan(directory);
+                            ProjectResourceCatalog.PreviousMetadataScanForSmoke=false;b=ProjectResourceCatalog.Scan(directory);}
+                        if(!a.Incomplete||!b.Incomplete||!a.Entries.SequenceEqual(b.Entries))
+                            throw new Exception("Resource folder cap changed exact incomplete result");
+                    }
+                    finally{File.Delete(overflow);File.Delete(Path.Combine(folder,"overflow2.png"));File.Delete(Path.Combine(folder,"overflow3.png"));}
+                }
+            }
+            if(!ReferenceEquals(scene,_currentScene)||SelectedIds().Length!=0||UndoMenu.IsEnabled)
+                throw new Exception("Resource metadata refresh altered scene/history");
+        }
+        finally
+        {
+            ProjectResourceCatalog.PreviousMetadataScanForSmoke=previousMode;
+            if(linked){File.Delete(link);File.Delete(unsupportedLink);}
+            File.Delete(unsupported);Directory.Delete(sub);
+            foreach(string path in files)File.Delete(path);
+        }
+    }
+
+    /// <summary>Actual opening of projects with an independent non-Main startup scene and multiple dense saved levels.</summary>
+    private async Task VerifyMultiSceneStartupCatalogReuseAsync(DirectoryInfo root)
+    {
+        bool previousMode=ProjectService.PreviousStartupCatalogRowsForSmoke;
+        bool previousMeasure=ProjectService.MeasureStartupCatalogRowsForSmoke;
+        bool measure=Environment.GetEnvironmentVariable("FORGE_MEASURE_MULTI_SCENE_STARTUP")=="1";
+        try
+        {
+            ProjectService.MeasureStartupCatalogRowsForSmoke=true;
+            foreach(int count in new[]{64,256})
+            {
+                var project=await _projectService.CreateAsync(root.FullName,$"Startup catalog {count}");
+                var main=await _projectService.LoadMainSceneAsync(project);
+                var level1=await _projectService.CreateSceneAsync(project,"Level One");
+                var level2=await _projectService.CreateSceneAsync(project,"Level Two");
+                var startup=await _projectService.CreateSceneAsync(project,"Startup");
+                var damaged=await _projectService.CreateSceneAsync(project,"Damaged");
+                string[] masks=new[]{16,32,64,128}.Select(n=>new string('1',n*n)).ToArray();
+                ForgeSceneEntity[] Bodies(int number)=>Enumerable.Range(0,number).Select(i=>
+                    SceneBox2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=$"Body {i:D4}",Enabled=i%11!=0},
+                        new ForgeTransform2D((i%16-8)*18,(i/16-8)*18,i%4*3,1,1)),
+                        new SceneBox2D(40,40,masks[number>=128?3:i%4],OffsetX:i%3,IsTrigger:i%5==1))).ToArray();
+                await _projectService.SaveSceneAsync(project,main with{Name="Level A",Entities=Bodies(count)});
+                await _projectService.SaveSceneAsync(project,level1 with{Entities=Bodies(count)});
+                await _projectService.SaveSceneAsync(project,level2 with{Entities=Bodies(count)});
+                await _projectService.SaveSceneAsync(project,startup with{Entities=Bodies(12)});
+                project=await _projectService.SetDefaultSceneAsync(project,startup.SceneId);
+                byte[] healthyDamaged=File.ReadAllBytes(damaged.SceneFilePath);
+                File.WriteAllText(damaged.SceneFilePath,"{broken");
+                var sourceFiles=new[]{project.ProjectFilePath,main.SceneFilePath,level1.SceneFilePath,level2.SceneFilePath,startup.SceneFilePath,damaged.SceneFilePath}
+                    .ToDictionary(path=>path,File.ReadAllBytes);
+                if(sourceFiles.Where(pair=>pair.Key!=project.ProjectFilePath).Sum(pair=>pair.Value.Length)>16*1024*1024)
+                    throw new Exception("Startup catalog fixture exceeds actual row byte budget");
+                SceneCatalogRow[]? expected=null;string[]? expectedChoices=null;string? expectedPixels=null;
+                foreach(bool old in new[]{true,false,false,true})
+                {
+                    ProjectService.PreviousStartupCatalogRowsForSmoke=old;
+                    long bytes=GC.GetTotalAllocatedBytes(true),tick=System.Diagnostics.Stopwatch.GetTimestamp();
+                    await ShowProjectAsync(project);
+                    long openBytes=GC.GetTotalAllocatedBytes(true)-bytes;
+                    double openMs=System.Diagnostics.Stopwatch.GetElapsedTime(tick).TotalMilliseconds;
+                    var stats=ProjectService.LastStartupCatalogRowsForSmoke;
+                    await Task.Delay(60);Avalonia.Threading.Dispatcher.UIThread.RunJobs();UpdateLayout();
+                    if(_currentScene?.SceneId!=startup.SceneId||_currentProject?.DefaultScene!=startup.SceneId||
+                        _currentScene.Entities.Length!=12||_sceneRows.Length!=5||
+                        _sceneRows.Single(row=>row.File==Path.GetFileName(damaged.SceneFilePath)).Id is not null||
+                        _sceneRows.Count(row=>row.Id.HasValue)!=4||
+                        ProjectScenesList.SelectedItem is not SceneChoice choice||choice.Id!=startup.SceneId||
+                        stats.FullLoads!=(old?4:1)||stats.Reused!=(old?1:4)||
+                        SelectedIds().Length!=0||UndoMenu.IsEnabled||HasChanges)
+                        throw new Exception($"Startup catalog identity/rows/strict load counts: {stats.FullLoads}/{stats.Reused}");
+                    string[] choices=ProjectScenesList.Items.OfType<SceneChoice>().Select(row=>row.File+":"+row.Label+":"+row.Id).ToArray();
+                    using var raster=new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)SceneCanvas.Bounds.Width,(int)SceneCanvas.Bounds.Height));
+                    raster.Render(SceneCanvas);using var stream=new MemoryStream();raster.Save(stream,new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+                    using var bitmap=SkiaSharp.SKBitmap.Decode(stream.ToArray())??throw new Exception("Startup catalog raster absent");
+                    string pixels=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bitmap.Bytes));
+                    if(expected is null){expected=_sceneRows.ToArray();expectedChoices=choices;expectedPixels=pixels;}
+                    else if(!_sceneRows.SequenceEqual(expected)||!choices.SequenceEqual(expectedChoices!)||pixels!=expectedPixels)
+                        throw new Exception("Startup catalog changed exact rows/order/startup viewport");
+                    if(sourceFiles.Any(pair=>!File.ReadAllBytes(pair.Key).SequenceEqual(pair.Value)))
+                        throw new Exception("Opening project altered source files");
+                    if(measure)Console.WriteLine($"MULTI_SCENE_STARTUP {count} {(old?"A":"B")} full={stats.FullLoads} reused={stats.Reused} rowBytes={stats.Bytes} rowMs={stats.Milliseconds:F3} openBytes={openBytes} openMs={openMs:F3} pixels={pixels}");
+                }
+                // A fresh start scan is not permission to reuse metadata for changed, repaired or different paths/project snapshots.
+                var reopened=await _projectService.OpenAsync(project.ProjectFilePath);
+                var reads=new StartupSceneCatalogReads(reopened);
+                var current=await _projectService.LoadMainSceneAsync(reopened,reads);
+                byte[] before=sourceFiles[main.SceneFilePath];
+                string oldText=System.Text.Encoding.UTF8.GetString(before);
+                string newText=oldText.Replace("\"Level A\"","\"Level B\"",StringComparison.Ordinal);
+                if(newText==oldText||System.Text.Encoding.UTF8.GetByteCount(newText)!=before.Length)
+                    throw new Exception("Same-length startup row revision fixture missing");
+                DateTime stamp=File.GetLastWriteTimeUtc(main.SceneFilePath);
+                File.WriteAllText(main.SceneFilePath,newText);File.SetLastWriteTimeUtc(main.SceneFilePath,stamp);
+                File.WriteAllBytes(damaged.SceneFilePath,healthyDamaged);
+                try
+                {
+                    var refreshed=await _projectService.ReadSceneRowsAsync(reopened,current,reads);
+                    var stats=ProjectService.LastStartupCatalogRowsForSmoke;
+                    if(refreshed.Single(row=>row.File==Path.GetFileName(main.SceneFilePath)).Name!="Level B"||
+                        refreshed.Single(row=>row.File==Path.GetFileName(damaged.SceneFilePath)).Id!=damaged.SceneId||
+                        stats.FullLoads!=2||stats.Reused!=3)
+                        throw new Exception("Changed/repaired startup row did not follow actual full validation");
+                    var different=await _projectService.ReadSceneRowsAsync(reopened with{},current,reads);
+                    if(!different.SequenceEqual(refreshed)||ProjectService.LastStartupCatalogRowsForSmoke.FullLoads!=4)
+                        throw new Exception("Startup metadata reused across another project acquisition");
+                    var ordinary=await _projectService.ReadSceneRowsAsync(reopened);
+                    if(!ordinary.SequenceEqual(refreshed)||ProjectService.LastStartupCatalogRowsForSmoke.FullLoads!=5)
+                        throw new Exception("Ordinary row refresh kept stale startup metadata");
+                }
+                finally
+                {
+                    File.WriteAllBytes(main.SceneFilePath,before);File.SetLastWriteTimeUtc(main.SceneFilePath,stamp);
+                    File.WriteAllBytes(damaged.SceneFilePath,sourceFiles[damaged.SceneFilePath]);
+                }
+            }
+        }
+        finally
+        {
+            ProjectService.PreviousStartupCatalogRowsForSmoke=previousMode;
+            ProjectService.MeasureStartupCatalogRowsForSmoke=previousMeasure;
         }
     }
 

@@ -352,14 +352,14 @@ internal sealed partial class GraphEditorWindow : Window
             var recipe = await SelectRecipeAsync();
             if (recipe is not { } settings) return;
             // Composite authoring also validates source and the actual destination after the modal.
-            if(settings.SwitchPuzzle is {} reviewed)
+            if(settings.SwitchPuzzle is not null||settings.TimedPuzzle is not null)
             {
                 try
                 {
                     await ProjectService.VerifyGraphAuthoringSourcesAsync(_project,_scene);
                     var current=await ProjectService.ReadSceneGraphSourceAsync(_project,_scene);
                     if(!IsVisible||_saving||current?.Digest!=_digest||!ReferenceEquals(recipeSource,_draft.Document)){_status.Text=T("GraphSwitchPuzzleInvalid");return;}
-                    if(reviewed.Destination is Guid target)
+                    if((settings.SwitchPuzzle?.Destination??settings.TimedPuzzle?.Destination) is Guid target)
                     {
                         var catalog=await new ProjectService().LoadSceneCatalogAsync(_project,_scene);
                         if(!IsVisible||_saving||!ReferenceEquals(recipeSource,_draft.Document)||catalog.FirstOrDefault(l=>l.SceneId==target) is not {} latest||
@@ -371,7 +371,8 @@ internal sealed partial class GraphEditorWindow : Window
             }
             TryEdit(() =>
             {
-                _selected = settings.SwitchPuzzle is {} puzzle ? _draft.InsertSwitchPuzzle(_scene,puzzle) :
+                _selected = settings.TimedPuzzle is {} timedPuzzle ? _draft.InsertTimedPuzzle(_scene,timedPuzzle) :
+                    settings.SwitchPuzzle is {} puzzle ? _draft.InsertSwitchPuzzle(_scene,puzzle) :
                     settings.DecorativeMotion is {} motion ? _draft.InsertDecorativeMotionRecipe(_scene,motion) :
                     settings.CollectionDelivery is {} delivery ? _draft.InsertCollectionDelivery(_scene,delivery) :
                     settings.CollectionObjective is {} objective ? _draft.InsertCollectionObjective(_scene,objective) :
@@ -1229,7 +1230,7 @@ internal sealed partial class GraphEditorWindow : Window
                     new SolidColorBrush(Color.Parse("#3D655E"))
             };
             PlaceControl(button, layout.Ports[port.Id]);
-            ToolTip.SetTip(button, outgoing ? PortLabel(port.Id) + " · " + T("GraphPortDragHelp") : PortLabel(port.Id));
+            ToolTip.SetTip(button, PortLabel(port.Id) + " · " + T(outgoing ? "GraphPortDragHelp" : "GraphPortReverseDragHelp"));
             button.Click += (_, _) =>
             {
                 _groupNodes.Clear(); _selected = node.Id;

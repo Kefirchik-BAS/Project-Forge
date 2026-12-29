@@ -63,6 +63,21 @@ internal sealed class GraphWire(IBrush stroke) : Control
         InvalidateVisual();
     }
 
+    /// <summary>Pick the rendered route, never its entire bounding rectangle. Radius is in canvas units.</summary>
+    internal bool HitRoute(Point point, double radius)
+    {
+        if (!_ready || !double.IsFinite(radius) || radius <= 0 || !double.IsFinite(point.X) || !double.IsFinite(point.Y)) return false;
+        double left = Canvas.GetLeft(this), top = Canvas.GetTop(this);
+        if (point.X < left-radius || point.Y < top-radius || point.X > left+Width+radius || point.Y > top+Height+radius) return false;
+        Point local = point - new Vector(left, top);
+        if (_geometry is not null) return _geometry.StrokeContains(new Pen(Stroke, radius * 2), local);
+        Vector delta = _localEnd - _localStart, offset = local - _localStart;
+        double length = delta.X * delta.X + delta.Y * delta.Y;
+        double t = length > 0 ? Math.Clamp((offset.X*delta.X + offset.Y*delta.Y)/length, 0, 1) : 0;
+        Vector distance = offset - delta*t;
+        return distance.X*distance.X + distance.Y*distance.Y <= radius*radius;
+    }
+
     /// <summary>Draw a smooth flow link or compact straight link with unchanged selection and branch styling.</summary>
     public override void Render(DrawingContext context)
     {

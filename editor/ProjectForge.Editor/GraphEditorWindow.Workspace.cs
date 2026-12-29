@@ -119,7 +119,7 @@ internal sealed partial class GraphEditorWindow
         public override string ToString() => Label;
     }
 
-    private sealed record GraphRecipeSelection(int Index, string Message, string Variable, int Threshold, ConsumableRecipeSettings? Consumable = null, MissionHudRecipeSettings? Mission = null, ContactSoundRecipeSettings? ContactSound = null, StateIndicatorRecipeSettings? Indicator = null, CollectibleGroupSettings? CollectibleGroup = null,CollectionObjectiveSettings? CollectionObjective=null,CollectionDeliverySettings? CollectionDelivery=null,DecorativeMotionRecipeSettings? DecorativeMotion=null,SwitchPuzzleSettings? SwitchPuzzle=null);
+    private sealed record GraphRecipeSelection(int Index, string Message, string Variable, int Threshold, ConsumableRecipeSettings? Consumable = null, MissionHudRecipeSettings? Mission = null, ContactSoundRecipeSettings? ContactSound = null, StateIndicatorRecipeSettings? Indicator = null, CollectibleGroupSettings? CollectibleGroup = null,CollectionObjectiveSettings? CollectionObjective=null,CollectionDeliverySettings? CollectionDelivery=null,DecorativeMotionRecipeSettings? DecorativeMotion=null,SwitchPuzzleSettings? SwitchPuzzle=null,TimedPuzzleSettings? TimedPuzzle=null);
 
     /// <summary>Collect parameters for an editable recipe before inserting any nodes.</summary>
     private async Task<GraphRecipeSelection?> SelectRecipeAsync()
@@ -240,7 +240,8 @@ internal sealed partial class GraphEditorWindow
         {
             int index=picker.SelectedIndex;
             if(index is <0 or >11)return null;
-            if(index==11)return switchPuzzle.Read() is {} puzzle?new(index,"","",1,SwitchPuzzle:puzzle):null;
+            if(index==11)return switchPuzzle.Read() is {} puzzle?new(index,"","",1,SwitchPuzzle:puzzle):
+                switchPuzzle.ReadTimed() is {} timedPuzzle?new(index,"","",1,TimedPuzzle:timedPuzzle):null;
             if(index==10)return decorMotion.Read() is {} motion?new(index,"","",1,DecorativeMotion:motion):null;
             if(index==9)return collectionDelivery.Read() is {} delivery?new(index,"","",1,CollectionDelivery:delivery):null;
             if(index==8)return collectionObjective.Read() is {} objective?new(index,"","",1,CollectionObjective:objective):null;
@@ -294,7 +295,7 @@ internal sealed partial class GraphEditorWindow
                 goal.Threshold==1?T("GraphMissionNoProgress"):EditorLocalization.Format("GraphMissionProgressPreview",goal.Threshold-1,goal.ProgressText),goal.ReadyText):"";
             indicatorPreview.Text=result?.Indicator is { } visual?EditorLocalization.Format("GraphIndicatorPreview",(indicatorTarget.SelectedItem as Choice)?.Label??"",
                 visual.StateKey,visual.Threshold,T(visual.ShowWhenMet?"GraphIndicatorShow":"GraphIndicatorHide")):"";
-            error.Text=insert.IsEnabled?"":T(picker.SelectedIndex==11?"GraphSwitchPuzzleInvalid":picker.SelectedIndex==10?decorMotion.Error():picker.SelectedIndex==9?"GraphCollectionDeliveryInvalid":picker.SelectedIndex==8?"GraphCollectionObjectiveInvalid":picker.SelectedIndex==7?collectibleGroup.Error():picker.SelectedIndex==6?indicatorTargets.Length==0?"GraphIndicatorNeedsTarget":"GraphIndicatorInvalid":picker.SelectedIndex==5?contactSound.Error():picker.SelectedIndex==4
+            error.Text=insert.IsEnabled?"":T(picker.SelectedIndex==11?(switchPuzzle.TimedMode?"GraphTimedPuzzleInvalid":"GraphSwitchPuzzleInvalid"):picker.SelectedIndex==10?decorMotion.Error():picker.SelectedIndex==9?"GraphCollectionDeliveryInvalid":picker.SelectedIndex==8?"GraphCollectionObjectiveInvalid":picker.SelectedIndex==7?collectibleGroup.Error():picker.SelectedIndex==6?indicatorTargets.Length==0?"GraphIndicatorNeedsTarget":"GraphIndicatorInvalid":picker.SelectedIndex==5?contactSound.Error():picker.SelectedIndex==4
                 ? textTargets.Length==0?"GraphMissionNeedsText":"GraphMissionInvalid" : picker.SelectedIndex==3
                 ? !ConsumableRecipeSettings.HasPlayer(_scene)?"GraphConsumableNeedsPlayer":"GraphConsumableInvalid" : "GraphRecipeInvalid");
         }

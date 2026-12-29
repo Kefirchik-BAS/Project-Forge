@@ -11,6 +11,11 @@ internal readonly record struct SceneCamera(Guid? Target, double Zoom, CameraPro
     private const string TargetKey = "forge.camera.target";
     private const string ZoomKey = "forge.camera.zoom";
 
+    /// <summary>Do not replace orphaned authored camera settings when bootstrapping a first player.</summary>
+    internal static bool HasAuthoredSettings(ForgeSceneManifest scene) =>
+        scene.Settings?.ContainsKey(TargetKey) == true || scene.Settings?.ContainsKey(ZoomKey) == true ||
+        scene.Settings?.ContainsKey(CameraProfile.Key) == true;
+
     /// <summary>Reads a valid scene reference and bounded zoom, including JSON-loaded settings.</summary>
     internal static SceneCamera Read(ForgeSceneManifest? scene)
     {

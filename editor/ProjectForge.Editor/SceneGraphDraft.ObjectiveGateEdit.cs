@@ -10,7 +10,7 @@ internal sealed record ObjectiveHudEdit(Guid Entry,string Initial,string Progres
     internal MissionHudRecipeSettings Apply(MissionHudEditShape shape,int threshold)=>shape.Initial with
     {Threshold=threshold,InitialText=Initial,ProgressText=Progress,ReadyText=Ready};
 }
-internal sealed record ObjectiveGateEditValues(int Threshold,string Hint,string Success,ObjectiveHudEdit? Hud=null)
+internal sealed record ObjectiveGateEditValues(int Threshold,string Hint,string Success,ObjectiveHudEdit? Hud=null,CollectionObjectiveEditValues? Collection=null)
 {
     internal bool IsValid=>Threshold is >=1 and <=1_000_000&&Hint is {Length:>0 and <=160}&&!string.IsNullOrWhiteSpace(Hint)&&
         Success is {Length:>0 and <=280}&&!string.IsNullOrWhiteSpace(Success);
@@ -99,6 +99,7 @@ internal sealed partial class SceneGraphDraft
     /// <summary>Patch only explicit literals in a checked private source; one graph history entry.</summary>
     internal bool ApplyObjectiveGateEdit(ForgeSceneManifest scene,ObjectiveGateEditShape shape,ObjectiveGateEditValues values)
     {
+        if(values.Collection is not null)return ApplyCollectionObjectiveEdit(scene,shape,values);
         if(!ReferenceEquals(shape.Source,Document)||ObjectiveGateEdits(scene).SingleOrDefault(s=>s.Entry==shape.Entry) is not {} current||current.Trigger!=shape.Trigger||!values.IsValid)
             throw new InvalidOperationException(EditorLocalization.Get("ScriptObjectiveEditUnsupported"));
         var patch=new Dictionary<Guid,(string Property,JsonElement Value)>();

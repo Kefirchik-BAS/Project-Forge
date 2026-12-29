@@ -29,14 +29,15 @@ internal sealed partial class GraphEditorWindow
     private static Button? PortButtonFrom(object? hit) => (hit as Visual)?.GetSelfAndVisualAncestors()
         .OfType<Button>().FirstOrDefault(button => button.Tag is GraphPortButton);
 
-    /// <summary>Claim a plain left press on an output only. Moved and ordinary click releases are distinguished in viewport units.</summary>
+    /// <summary>Claim a plain left press on a flow input or output. Distinguish a drag from an ordinary click in viewport units.</summary>
     private bool TryStartGraphPortDrag(PointerPressedEventArgs e)
     {
         if (_graphPortDrag is not null || _saving || _closePromptPending || _quickAddPending ||
             _groupDeletePending || _groupDisconnectPending || _variablePastePending ||
             e.KeyModifiers != KeyModifiers.None ||
             e.GetCurrentPoint(_scroll).Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed ||
-            PortButtonFrom(e.Source) is not { Tag: GraphPortButton { Output: true } port } button ||
+            PortButtonFrom(e.Source) is not { Tag: GraphPortButton port } button ||
+            (!port.Output && port.Port != "in") ||
             !button.IsEnabled || !_cards.ContainsKey(port.Id)) return false;
         _graphPortDrag = new(e.Pointer, _draft.Document, button, port, e.GetPosition(_scroll), _status.Text);
         _canvasPointerBusy = true;
@@ -57,14 +58,18 @@ internal sealed partial class GraphEditorWindow
         {
             drag.Preview = new GraphWire(Brushes.Gold) { Name = "GraphPortDragPreview", IsHitTestVisible = false, StrokeThickness = 2.5 };
             _canvas.Children.Add(drag.Preview);
-            _status.Text = T("GraphPortDragHelp");
+            _status.Text = T(drag.Source.Output ? "GraphPortDragHelp" : "GraphPortReverseDragHelp");
         }
         var anchor = PortAnchor(drag.Source.Id, drag.Source.Port, from);
         var start = new Point(Canvas.GetLeft(from) + anchor.X, Canvas.GetTop(from) + anchor.Y);
         var direction = GraphWire.Outward(anchor, from.Width, from.Height);
         var p = e.GetPosition(_canvas);
         var end = new Point(Math.Clamp(p.X, 0, _canvas.Width), Math.Clamp(p.Y, 0, _canvas.Height));
-        drag.Preview.Update(start, end, direction, -direction, new Size(_canvas.Width, _canvas.Height), _curvedWires);
+        // Keep the preview oriented from output toward input even when the user starts at the input.
+        if (drag.Source.Output)
+            drag.Preview.Update(start, end, direction, -direction, new Size(_canvas.Width, _canvas.Height), _curvedWires);
+        else
+            drag.Preview.Update(end, start, -direction, direction, new Size(_canvas.Width, _canvas.Height), _curvedWires);
         return true;
     }
 
@@ -99,9 +104,12 @@ internal sealed partial class GraphEditorWindow
             if (ReferenceEquals(target, drag.Button)) drag.Button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             return true;
         }
-        if (target?.Tag is GraphPortButton { Output: false, Port: "in" } input && input.Id != drag.Source.Id)
+        if (target is { IsEnabled: true, Tag: GraphPortButton other } &&
+            other.Id != drag.Source.Id && other.Output != drag.Source.Output)
         {
-            var output = drag.Source;
+            var output = drag.Source.Output ? drag.Source : other;
+            var input = drag.Source.Output ? other : drag.Source;
+            if (input.Port != "in") return true;
             if (drag.Document.Connections.Any(edge => edge.FromNodeId == output.Id && edge.FromPortId == output.Port &&
                 edge.ToNodeId == input.Id && edge.ToPortId == input.Port)) return true;
             TryEdit(() =>
@@ -111,7 +119,7 @@ internal sealed partial class GraphEditorWindow
                 Refresh(); _status.Text = T("GraphPortDragDone");
             });
         }
-        else if ((ReferenceEquals(hit, _canvas) || ReferenceEquals(hit, _canvasLayout)) &&
+        else if (drag.Source.Output && (ReferenceEquals(hit, _canvas) || ReferenceEquals(hit, _canvasLayout)) &&
             point.X >= 0 && point.Y >= 0 && point.X <= _canvas.Width && point.Y <= _canvas.Height)
             _ = ShowQuickAddAsync(point.X - _originX, point.Y - _originY, (drag.Source.Id, drag.Source.Port));
         return true;

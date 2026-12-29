@@ -16,7 +16,32 @@ public partial class MainWindow
     {
         bool available=_currentScene is {} scene&&scene.Entities.Length==0&&ScenePrimitives3D.Read(scene).Length==0;
         if(PrototypeShapeButton is not null)PrototypeShapeButton.IsVisible=available;
+        if(FirstLevelChecklistButton is not null)FirstLevelChecklistButton.IsVisible=
+            _currentScene is {} level&&ScenePrimitives3D.Read(level).Length==0;
         if(SceneEmptyText is not null)SceneEmptyText.Text=EditorLocalization.Get(available?"EmptyScenePrototypeHint":"EmptySceneHint");
+        if(EmptySceneFirstPlayerOffer is not null)EmptySceneFirstPlayerOffer.IsVisible=
+            available&&_currentScene is {} empty&&FirstPlayerCandidate(empty);
+    }
+
+    /// <summary>Only a truly unassigned empty 2D scene is eligible for the explicit first-player bootstrap.</summary>
+    private static bool FirstPlayerCandidate(ForgeSceneManifest scene) =>
+        scene.Entities.Length==0&&ScenePrimitives3D.Read(scene).Length==0&&
+        !ScenePlayer.HasAuthoredSettings(scene)&&!SceneCamera.HasAuthoredSettings(scene);
+
+    /// <summary>Create one ordinary top-down player with follow camera at the same snapped centre as a prototype shape.</summary>
+    private void OnCreateFirstPlayerClick(object? sender,RoutedEventArgs args)
+    {
+        if(!EmptySceneFirstPlayerButton.IsEffectivelyVisible||_currentProject is not {} project||_currentScene is not {} scene)return;
+        CreateFirstPlayerAtCenter(project,scene);
+    }
+
+    /// <summary>Both explicit first-player shortcuts use exactly the same bootstrap and stale-scene guard.</summary>
+    private void CreateFirstPlayerAtCenter(ForgeProjectManifest project,ForgeSceneManifest scene)
+    {
+        if(!CanCreatePrototypeShape()||!ReferenceEquals(project,_currentProject)||!ReferenceEquals(scene,_currentScene)||!FirstPlayerCandidate(scene)||
+            SceneTileMap.Read(scene).Cells.Count!=0||
+            PlacementTransform(new Point(SceneCanvas.Bounds.Width/2,SceneCanvas.Bounds.Height/2),_snapAlways) is not {} pose)return;
+        CreatePrototypeShape(PrototypeShape.Circle,project,scene,pose,firstPlayer:true);
     }
 
     /// <summary>Choose an original shape from the existing hierarchy; a dismissed menu performs no file or scene action.</summary>
@@ -71,29 +96,70 @@ public partial class MainWindow
     }
 
     /// <summary>Publish one new original PNG only on explicit creation, then add one ordinary Sprite2D at the reviewed pose.</summary>
-    private void CreatePrototypeShape(PrototypeShape shape,ForgeProjectManifest project,ForgeSceneManifest scene,ForgeTransform2D pose)
+    private void CreatePrototypeShape(PrototypeShape shape,ForgeProjectManifest project,ForgeSceneManifest scene,ForgeTransform2D pose,
+        bool firstPlayer=false, PrototypeObstaclePreset? obstacle=null, PrototypeGoalPreset? goal=null)
     {
         if(!CanCreatePrototypeShape()||!ReferenceEquals(project,_currentProject)||!ReferenceEquals(scene,_currentScene)||
-            !Enum.IsDefined(shape)||!InspectorTransformRules.IsValid(pose))return;
+            !Enum.IsDefined(shape)||!InspectorTransformRules.IsValid(pose)||
+            (firstPlayer&&(!FirstPlayerCandidate(scene)||SceneTileMap.Read(scene).Cells.Count!=0||shape!=PrototypeShape.Circle||obstacle.HasValue||goal.HasValue))||
+            (obstacle is {} obstacleKind&&(!Enum.IsDefined(obstacleKind)||shape!=PrototypeShape.Square||goal.HasValue))||
+            (goal is {} goalKind&&(!Enum.IsDefined(goalKind)||shape!=PrototypeGoalShape(goalKind)||!CanCreatePrototypeGoal(scene))))return;
         string? path=null;
         try
         {
             path=PrototypeShapeAsset.Create(Path.GetDirectoryName(project.ProjectFilePath)!,shape);
             // The local resource is deliberately independent of scene history; don't delete it if later placement fails.
             if(!ReferenceEquals(project,_currentProject)||!ReferenceEquals(scene,_currentScene)||
-                !IsUsableSpriteAsset(path)||!SceneSpriteRegion.Pixels(GetSpriteBitmap(path),null).HasValue)
+                !IsUsableSpriteAsset(path)||SceneSpriteRegion.Pixels(GetSpriteBitmap(path),null) is not {} pixels)
             {
                 SetStatus(EditorLocalization.Format("PrototypeAssetOnly",path),warning:true);return;
             }
-            var name=EditorLocalization.Format("PrototypeObjectName",EditorLocalization.Get(PrototypeShapeAsset.NameKey(shape)),scene.Entities.Length+1);
+            var name=firstPlayer?EditorLocalization.Get("FirstPlayerObjectName"):
+                obstacle is {} preset?EditorLocalization.Format("PrototypeObjectName",
+                    EditorLocalization.Get("PrototypeObstacleName"+preset),scene.Entities.Length+1):
+                goal is {} goalPreset?EditorLocalization.Format("PrototypeObjectName",
+                    EditorLocalization.Get("PrototypeGoalName"+goalPreset),scene.Entities.Length+1):
+                EditorLocalization.Format("PrototypeObjectName",EditorLocalization.Get(PrototypeShapeAsset.NameKey(shape)),scene.Entities.Length+1);
             var entity=ForgeSceneTransform2D.Write(WithLibrarySprite(CreateSceneEntity(name),path,null),pose);
-            RememberScene();_currentScene=scene with{Entities=scene.Entities.Append(entity).ToArray()};
+            if(firstPlayer||obstacle.HasValue||goal.HasValue)
+            {
+                // All explicit playable presets share the same exact rectangle geometry. Preset world
+                // dimensions are represented by ordinary object scale, never multiplied into the local box.
+                if(pixels!=new PixelSize(PrototypeShapeAsset.Size,PrototypeShapeAsset.Size))
+                {SetStatus(EditorLocalization.Format("PrototypeAssetOnly",path),warning:true);return;}
+                var size=SpritePreviewGeometry.BaseSize(pixels);
+                Size? world=obstacle is {} exactPreset?PrototypeObstacleDimensions(exactPreset):
+                    goal is {} exactGoal?PrototypeGoalDimensions(exactGoal):null;
+                if(world is {} dimensions)
+                {
+                    var scaled=pose with{ScaleX=dimensions.Width/size.Width,ScaleY=dimensions.Height/size.Height};
+                    if(!InspectorTransformRules.IsValid(scaled))
+                    {SetStatus(EditorLocalization.Format("PrototypeAssetOnly",path),warning:true);return;}
+                    entity=ForgeSceneTransform2D.Write(entity,scaled);
+                }
+                var box=goal is {} triggerPreset?
+                    new SceneBox2D(size.Width,size.Height,IsTrigger:true,TriggerAction:PrototypeGoalAction(triggerPreset)):
+                    new SceneBox2D(size.Width,size.Height);
+                entity=SceneBox2D.Write(entity,box);
+                if(SceneBox2D.Read(entity)!=box)throw new InvalidDataException(EditorLocalization.Get("ColliderFitUnavailable"));
+                if(goal is {} colorPreset)
+                    entity=(SceneSpritePresentation.Default with{TintRgb=PrototypeGoalTint(colorPreset)}).Write(entity);
+            }
+            var next=scene with{Entities=scene.Entities.Append(entity).ToArray()};
+            if(firstPlayer)
+            {
+                next=new ScenePlayer(entity.Id,ScenePlayer.DefaultSpeed).Write(next);
+                next=new SceneCamera(entity.Id,1).Write(next);
+            }
+            if(firstPlayer||obstacle.HasValue||goal.HasValue)ProjectService.ValidateLinkedPrefabScene(next.Entities);
+            RememberScene();_currentScene=next;
             // Select the reusable resource, but keep the new object and hierarchy controls in view.
             // RefreshSpriteAssets already clears a filename filter when necessary.
             RefreshSpriteAssets(path, revealSelection:false);RefreshHierarchy(entity.Id);
             if(_resourceDock is {} dock)_=dock.RefreshAsync();
             if(_floatingResourceBrowser?.Browser is {} browser)_=browser.RefreshAsync();
-            SetStatus(EditorLocalization.Format("PrototypeShapeCreated",path));
+            SetStatus(EditorLocalization.Format(firstPlayer?"FirstPlayerCreated":
+                obstacle.HasValue?"PrototypeObstacleCreated":goal.HasValue?"PrototypeGoalCreated":"PrototypeShapeCreated",path));
         }
         catch(Exception error)
         {

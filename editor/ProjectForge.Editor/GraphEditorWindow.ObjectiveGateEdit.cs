@@ -28,7 +28,7 @@ internal sealed partial class GraphEditorWindow
         if(shape is null){_status.Text=T("ScriptObjectiveEditChoose");return;}
         try
         {
-            var result=await new ObjectiveGateEditWindow(shape,_scene,_draft.LinkedObjectiveHuds(_scene,shape),_targets).ShowDialog<ObjectiveGateEditValues?>(this);
+            var result=await new ObjectiveGateEditWindow(shape,_scene,_draft.LinkedObjectiveHuds(_scene,shape),_targets,_draft.LinkedCollectionObjective(_scene,shape)).ShowDialog<ObjectiveGateEditValues?>(this);
             if(result is null||!IsVisible||_saving)return;
             await ProjectService.VerifyGraphAuthoringSourcesAsync(_project,_scene);
             var fresh=await ProjectService.ReadSceneGraphSourceAsync(_project,_scene);

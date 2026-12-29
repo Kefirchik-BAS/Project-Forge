@@ -31,10 +31,19 @@ internal sealed partial class GraphEditorWindow
         if(entity is null)return;
         try
         {
-            var result=await new TimedActivationEditWindow(shape,entity).ShowDialog<TimedActivationEditValues?>(this);
+            var result=await new TimedActivationEditWindow(shape,entity,_scene,_draft.LinkedTimedPuzzle(_scene,shape)).ShowDialog<TimedActivationEditValues?>(this);
             if(result is null||!IsVisible||_saving)return;
+            await ProjectService.VerifyGraphAuthoringSourcesAsync(_project,_scene);
+            var fresh=await ProjectService.ReadSceneGraphSourceAsync(_project,_scene);
+            if(!IsVisible||_saving||fresh?.Digest!=_digest||!ReferenceEquals(shape.Source,_draft.Document)){_status.Text=T("ScriptTimedEditUnsupported");return;}
+            if(result.Puzzle is not null&&_draft.LinkedTimedPuzzle(_scene,shape)?.Gate.Destination is Guid target)
+            {
+                var catalog=await new ProjectService().LoadSceneCatalogAsync(_project,_scene);
+                if(!IsVisible||_saving||!ReferenceEquals(shape.Source,_draft.Document)||catalog.FirstOrDefault(s=>s.SceneId==target) is not {} latest||
+                    _targets.FirstOrDefault(s=>s.SceneId==target) is not {} original||latest.SourceRevision!=original.SourceRevision){_status.Text=T("ScriptTimedEditUnsupported");return;}
+            }
             TryEdit(()=>{if(!_draft.ApplyTimedActivationEdit(_scene,shape,result))return;_armed=null;Refresh();_status.Text=T("ScriptTimedEditApplied");});
         }
-        catch(InvalidOperationException error){_status.Text=error.Message;}
+        catch(Exception error){_status.Text=error.Message;}
     }
 }

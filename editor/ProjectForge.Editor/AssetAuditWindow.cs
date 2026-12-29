@@ -149,6 +149,38 @@ internal sealed class AssetAuditWindow : Window
             (usage.ClipId?.ToString("D").Contains(query,StringComparison.OrdinalIgnoreCase) ?? false);
     }
 
+    /// <summary>Format the exact same UUID spelling into reusable local scratch, without a string per candidate.</summary>
+    private static bool GuidContains(Guid id, string query, Span<char> scratch) =>
+        id.TryFormat(scratch,out int length,"D") && ((ReadOnlySpan<char>)scratch[..length]).Contains(query.AsSpan(),StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Match every original field in the same order, including case-insensitive partial UUIDs.</summary>
+    private static bool UsageMatches(SpriteAssetUsage usage,string query,Span<char> scratch) =>
+        usage.SceneName.Contains(query,StringComparison.OrdinalIgnoreCase) || usage.SceneFile.Contains(query,StringComparison.OrdinalIgnoreCase) ||
+        usage.EntityName.Contains(query,StringComparison.OrdinalIgnoreCase) || (usage.ClipName?.Contains(query,StringComparison.OrdinalIgnoreCase) ?? false) ||
+        usage.Path.Contains(query,StringComparison.OrdinalIgnoreCase) || GuidContains(usage.SceneId,query,scratch) ||
+        GuidContains(usage.EntityId,query,scratch) || (usage.ClipId is Guid clip && GuidContains(clip,query,scratch));
+
+    /// <summary>Count every matching use while retaining only the first visible rows in the original order.</summary>
+    private static (SpriteAssetUsage[] Rows,int Count) ProjectUsageRows(SpriteAssetUsage[] source,string query)
+    {
+        var rows=new List<SpriteAssetUsage>();
+        int count=0;
+        Span<char> scratch=stackalloc char[36];
+        foreach(var usage in source)
+        {
+            if(!UsageMatches(usage,query,scratch))continue;
+            if(count<UsageDisplayLimit)rows.Add(usage);
+            count++;
+        }
+        return (rows.ToArray(),count);
+    }
+
+#if FORGE_EDITOR_TEST
+    internal bool PreviousUsageSearchForSmoke { get; set; }
+    internal bool MeasureUsageSearchForSmoke { get; set; }
+    internal (int Runs,long Bytes,double Milliseconds) LastUsageSearchForSmoke { get; private set; }
+#endif
+
     private SpriteAssetUsage? SelectedUsage() =>
         _usageProjectionReady && _list.SelectedItem is Row row && ReferenceEquals(row.Entry,_shownUsageEntry) &&
         _shownUsageQuery==CurrentUsageQuery() && _usages.SelectedItem is SpriteAssetUsage usage &&
@@ -180,13 +212,31 @@ internal sealed class AssetAuditWindow : Window
         }
         var selected = _usages.SelectedItem as SpriteAssetUsage;
         var source = entry?.SpriteUsages ?? [];
-        var matched = source.Where(usage=>UsageMatches(usage,query)).ToArray();
-        var rows = matched.Take(UsageDisplayLimit).ToArray();
+#if FORGE_EDITOR_TEST
+        long bytes=0,tick=0;
+        if(MeasureUsageSearchForSmoke){bytes=GC.GetAllocatedBytesForCurrentThread();tick=System.Diagnostics.Stopwatch.GetTimestamp();}
+#endif
+        bool previous=source.Length<UsageDisplayLimit;
+#if FORGE_EDITOR_TEST
+        previous|=PreviousUsageSearchForSmoke;
+#endif
+        SpriteAssetUsage[] rows;
+        int matchCount;
+        if(previous)
+        {
+            var matched=source.Where(usage=>UsageMatches(usage,query)).ToArray();
+            rows=matched.Take(UsageDisplayLimit).ToArray();matchCount=matched.Length;
+        }
+        else (rows,matchCount)=ProjectUsageRows(source,query);
         _shownUsageEntry=entry; _shownUsageQuery=query; _shownUsageRows=rows; _usageProjectionReady=true;
         _usages.ItemsSource = rows;
         _usages.SelectedItem = rows.FirstOrDefault(row=>row==selected) ?? rows.FirstOrDefault();
-        _usageCount.Text = EditorLocalization.Format("SpriteUsageCount",rows.Length,matched.Length) +
-            (matched.Length>rows.Length ? " · "+EditorLocalization.Get("DependencyRefine") : "");
+        _usageCount.Text = EditorLocalization.Format("SpriteUsageCount",rows.Length,matchCount) +
+            (matchCount>rows.Length ? " · "+EditorLocalization.Get("DependencyRefine") : "");
         UpdateUsageAction();
+#if FORGE_EDITOR_TEST
+        if(MeasureUsageSearchForSmoke)LastUsageSearchForSmoke=(LastUsageSearchForSmoke.Runs+1,
+            GC.GetAllocatedBytesForCurrentThread()-bytes,System.Diagnostics.Stopwatch.GetElapsedTime(tick).TotalMilliseconds);
+#endif
     }
 }

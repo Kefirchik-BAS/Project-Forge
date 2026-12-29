@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using ProjectForge.VisualLogic;
 
 namespace ProjectForge.Editor;
 
@@ -47,7 +48,18 @@ internal sealed partial class GraphEditorWindow
                 var point = e.GetPosition(_canvas);
                 _scroll.Focus();
                 e.Handled = true;
-                _ = ShowQuickAddAsync(point.X - _originX, point.Y - _originY);
+                // Only an exposed wire can be picked; cards keep their ordinary input and overlapping routes are not guessed.
+                GraphConnection? wire = null;
+                if (e.KeyModifiers == KeyModifiers.None)
+                {
+                    foreach (var line in _lines)
+                    {
+                        if (line.Tag is not GraphConnection edge || !line.HitRoute(point, 6 / _zoom)) continue;
+                        if (wire is not null) { _status.Text = T("GraphWirePickAmbiguous"); return; }
+                        wire = edge;
+                    }
+                }
+                _ = ShowQuickAddAsync(point.X - _originX, point.Y - _originY, wireEdge: wire);
                 return;
             }
             if (buttons.IsMiddleButtonPressed)

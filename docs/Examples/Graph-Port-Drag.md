@@ -5,3 +5,7 @@
 Отпустите на свободном фоне, чтобы открыть существующую палитру связанных узлов у указанной позиции. Свободный выход позволяет добавление с соединением; занятый выход предлагает вставку в связь с сохранением исходных идентификаторов. В палитре можно отменить выбор. Escape во время перетаскивания, потеря захвата или отпускание на неподходящем месте удаляют только временную линию. История изменяется лишь после выполнения явной операции (одна отмена), файлы — при обычном сохранении. Нажатие на выход и затем на вход по-прежнему работает.
 
 Drag an output to another node's flow input or drop on empty space to open the existing connected quick-add palette. A temporary gold wire follows the pointer without editing the graph. Escape, capture loss, invalid drop or palette cancellation leaves the authored draft unchanged. Existing click-click linking and one-step Undo remain available.
+
+Теперь начать связь можно и со входа: перетащите его на выход другого узла. Это та же операция, включая замену только исходящей связи выбранного выхода и проверку циклов. Уже соединённая пара — без изменений; отпускание входа на фоне отменяет жест, не открывая палитру. Обычное нажатие на вход по-прежнему завершает ранее выбранный выход.
+
+Connections can also be dragged from a flow input to an output. The same validation and one-step Undo apply; dropping an input on empty space cancels.

@@ -1254,7 +1254,11 @@ public partial class MainWindow : Window
         var opened = await _projectService.OpenAsync(project.ProjectFilePath);
         if (opened.ProjectId != project.ProjectId) throw new ForgeWriteConflictException("SaveConflictProject");
         project = opened;
-        var scene = await _projectService.LoadMainSceneAsync(project);
+        StartupSceneCatalogReads? startupReads=new(project);
+#if FORGE_EDITOR_TEST
+        if(ProjectService.PreviousStartupCatalogRowsForSmoke)startupReads=null;
+#endif
+        var scene = await _projectService.LoadMainSceneAsync(project,startupReads);
         ClearStarterGuide();
         ResetResourceViews();
         StopRuntime();
@@ -1284,7 +1288,7 @@ public partial class MainWindow : Window
         RefreshPrefabs();
         NewSceneNameInput.Text = "";
         ProjectStartSceneText.Text = scene.Name + " (" + Path.GetFileName(scene.SceneFilePath) + ")";
-        await RefreshSceneListAsync(freshlyLoadedStartup: scene);
+        await RefreshSceneListAsync(freshlyLoadedStartup:scene,startupReads:startupReads);
         if (_resourceDock is { } dock) await dock.RefreshAsync();
         ProjectNameInput.Text = project.Name;
         RunPreviewButton.IsEnabled = true;

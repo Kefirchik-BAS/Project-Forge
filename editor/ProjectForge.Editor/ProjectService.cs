@@ -175,7 +175,10 @@ public sealed partial class ProjectService
     }
 
     /// <summary>Loads the manifest's startup UUID without making the editor depend on the names of secondary scene files.</summary>
-    public async Task<ForgeSceneManifest> LoadMainSceneAsync(ForgeProjectManifest project)
+    public Task<ForgeSceneManifest> LoadMainSceneAsync(ForgeProjectManifest project)=>LoadMainSceneAsync(project,null);
+
+    /// <summary>Optionally remember metadata from other strictly loaded scenes during a non-Main startup search.</summary>
+    internal async Task<ForgeSceneManifest> LoadMainSceneAsync(ForgeProjectManifest project,StartupSceneCatalogReads? startupReads)
     {
         if (project.DefaultScene is not Guid entry || entry == Guid.Empty)
             throw new InvalidDataException("The project startup scene is missing.");
@@ -190,6 +193,7 @@ public sealed partial class ProjectService
         {
             var main = await LoadSceneAsync(project, mainFile);
             if (main.SceneId == entry) return main;
+            startupReads?.Remember(project,main);
         }
         catch (Exception error) when (IsInspectionInputError(error)) { }
         ForgeSceneManifest? result = null;
@@ -199,7 +203,7 @@ public sealed partial class ProjectService
             try { scene = await LoadSceneAsync(project, file); }
             // An unrelated damaged scene must not prevent opening a healthy startup scene for inspection.
             catch (Exception error) when (IsInspectionInputError(error)) { continue; }
-            if (scene.SceneId != entry) continue;
+            if (scene.SceneId != entry){startupReads?.Remember(project,scene);continue;}
             if (result is not null) throw new InvalidDataException("Duplicate startup scene identity.");
             result = scene;
         }

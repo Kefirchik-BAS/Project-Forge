@@ -32,6 +32,10 @@ internal sealed record SpriteAssetUsage(Guid SceneId, string SceneName, string S
 
 public sealed partial class ProjectService
 {
+#if FORGE_EDITOR_TEST
+    internal static bool PreviousSpriteAuditLabelsForSmoke { get; set; }
+#endif
+
     /// <summary>Inspects project-local references without decoding images, saving scenes or deleting resources.</summary>
     internal async Task<AssetAuditEntry[]> InspectSpriteAssetsAsync(ForgeProjectManifest project, ForgeSceneManifest? active = null,
         bool includeNavigation = false, string? exactExportPath = null)
@@ -50,6 +54,10 @@ public sealed partial class ProjectService
         var references = new Dictionary<string, HashSet<string>>(comparer);
         var typed = new Dictionary<string,List<SpriteAssetUsage>>(comparer);
         int referenceCount = 0;
+        bool previousLabels = false;
+#if FORGE_EDITOR_TEST
+        previousLabels = PreviousSpriteAuditLabelsForSmoke;
+#endif
         void Record(string? path, string source)
         {
             path = Key(path);
@@ -60,11 +68,15 @@ public sealed partial class ProjectService
         }
         void RecordEntity(ForgeSceneEntity entity, string source, ForgeSceneManifest? scene = null)
         {
+            // The authored entity and its scene filename are immutable for this audit. Reuse the
+            // identical report label; each actual frame still counts toward the reference limit.
+            string? animationSource = null, sceneFile = null;
             void AddTyped(string path,Guid? clip=null,string? clipName=null,int? index=null,TileSourceRect? region=null)
             {
                 if (!includeNavigation || scene is null || Key(path) is not { } key) return;
                 if (!typed.TryGetValue(key,out var uses)) typed.Add(key,uses=[]);
-                uses.Add(new(scene.SceneId,scene.Name,Path.GetFileName(scene.SceneFilePath),entity.Id,entity.Name,path,clip,clipName,index,region));
+                uses.Add(new(scene.SceneId,scene.Name,previousLabels?Path.GetFileName(scene.SceneFilePath):
+                    (sceneFile??=Path.GetFileName(scene.SceneFilePath)),entity.Id,entity.Name,path,clip,clipName,index,region));
             }
             var sprite = ForgeSceneSprite2D.ReadAssetPath(entity);
             Record(sprite, source + " · Sprite2D");
@@ -74,7 +86,7 @@ public sealed partial class ProjectService
                 for (int i=0;i<clip.Clip.Frames.Length;i++)
                 {
                     string path=clip.Clip.Frames[i];
-                    Record(path,source+" · Animation");
+                    Record(path,previousLabels?source+" · Animation":(animationSource??=source+" · Animation"));
                     if (includeNavigation && scene is not null) AddTyped(path,clip.Id,clip.Name,i,clip.Clip.FrameAt(i).Region);
                 }
         }
