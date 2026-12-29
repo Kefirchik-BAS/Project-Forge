@@ -295,6 +295,7 @@ public partial class MainWindow
         var draft=SceneGraphDraft.Create(scene.Name,[],sceneEntities:[a.Id,b.Id]);
         var localScore=draft.AddVariable("LocalScore",7);
         var entry=draft.CreateObjectBranch(a.Id,"Toggle",GraphNodeTypes.KeyDown,"K",GraphNodeTypes.SetVisible,0,false,localScore,GraphNodeTypes.BranchIntGe,1,null);
+        var release=draft.CreateObjectBranch(a.Id,"Release",GraphNodeTypes.KeyUp,"K",GraphNodeTypes.SetVisible,0,true,localScore,GraphNodeTypes.BranchIntGe,1,null);
         // A graph variable and a scene entity are separate UUID domains. An ordinary start-flow
         // variable assignment using B's UUID must not appear as any object link for B.
         var variable=draft.AddVariable("Unrelated counter",0);
@@ -338,7 +339,7 @@ public partial class MainWindow
             await Task.Delay(60);Avalonia.Threading.Dispatcher.UIThread.RunJobs();
             if(refs.Items.Count!=0)throw new Exception("Graph-only variable UUID was incorrectly shown as a 2D object reference.");
             Select(objects,a.Id);
-            await Until(()=>refs.Items.Count==2,"Ordinary typed object action and its event were not both listed.");
+            await Until(()=>refs.Items.Count==4,"Expected both actions and their events.");
             refs.SelectedItem=refs.Items.Cast<object>().Single(o=>o.ToString()!.Contains(entry.ToString("N")[..8],StringComparison.Ordinal));
             var save=Find<Button>(objects,"ObjectScriptSaveFile");
             await Until(()=>save.IsEnabled,"Selected exact event cannot be saved.");
@@ -347,13 +348,15 @@ public partial class MainWindow
             var review=objects.OwnedWindows.Single(w=>w.IsVisible&&w.Name=="ObjectScriptExportReview");
             Find<TextBox>(review,"ObjectScriptExportName").Text="Independent toggle";
             var confirm=Find<Button>(review,"ObjectScriptExportConfirm");
+            if(confirm.IsEnabled)throw new Exception("Partial export of shared state allowed.");
+            Find<CheckBox>(review,"ExportEvent"+release.ToString("N")).IsChecked=true;
             await Until(()=>confirm.IsEnabled&&Find<TextBlock>(review,"ObjectScriptExportSummary").Text!.Contains("Independent toggle"),"Export preview stale.");
             Click(confirm);
             await Until(()=>!review.IsVisible&&File.Exists(file),"Reviewed package not saved.");
             if(!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke))throw new Exception("Export modified graph.");
             var bytes=File.ReadAllBytes(file);
             var package=await GraphObjectScriptPackageFile.ReadAsync(file);
-            if(package.Name!="Independent toggle")throw new Exception("Exported name differs.");
+            if(package.Events.Length!=2||package.Variables.Length!=1||package.Name!="Independent toggle")throw new Exception("Exported name differs.");
             Select(objects,b.Id);
             var attach=Find<Button>(objects,"ObjectScriptAttachFile");
             await Until(()=>attach.IsEnabled,"Attach unavailable.");Click(attach);
@@ -364,6 +367,8 @@ public partial class MainWindow
             var key=Find<ComboBox>(attachReview,"ObjectScriptAttachKey");
             var attachConfirm=Find<Button>(attachReview,"ObjectScriptAttachConfirm");
             await Until(()=>key.SelectedIndex>=0&&attachConfirm.IsEnabled,"Free key/attachment unavailable.");
+            var secondKey=Find<ComboBox>(attachReview,"ObjectScriptAttachKey1");
+            if(secondKey.SelectedItem?.ToString()!=key.SelectedItem?.ToString())throw new Exception("Key pair split.");
             var field=Find<TextBox>(attachReview,"ObjectScriptValue0");
             field.Text="2147483648";
             await Until(()=>!attachConfirm.IsEnabled,"Overflow accepted.");
@@ -376,7 +381,10 @@ public partial class MainWindow
             if(after.Variables.Single(v=>!baseline.Variables.Any(old=>old.Id==v.Id)).DefaultValue?.GetInt32()!=23 ||
                 after.Variables.Single(v=>v.Id==localScore).DefaultValue?.GetInt32()!=7)
                 throw new Exception("Variable override leaked or was lost.");
-            if(after.Events.Length!=baseline.Events.Length+1||!after.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.SetVisible&&
+            var localCopy=after.Variables.Single(v=>!baseline.Variables.Any(old=>old.Id==v.Id));
+            if(after.Nodes.Count(n=>SceneGraphDraft.ReadId(n,"variable_id")==localCopy.Id)!=2)
+                throw new Exception("Attached events lost their common variable.");
+            if(after.Events.Length!=baseline.Events.Length+2||!after.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.SetVisible&&
                 SceneGraphDraft.ReadId(n,"entity_id")==b.Id)||!File.ReadAllBytes(file).SequenceEqual(bytes))
                 throw new Exception("Attachment wrong object or changed independent file.");
             Click(editor.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
