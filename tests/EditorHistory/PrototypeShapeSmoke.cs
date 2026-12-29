@@ -44,6 +44,268 @@ public partial class MainWindow
         if(before.Entities.Length!=0)throw new Exception("Prototype fixture must be empty.");
         byte[] saved=File.ReadAllBytes(before.SceneFilePath),manifest=File.ReadAllBytes(project.ProjectFilePath);
         string[] Images()=>Directory.GetFiles(folder,"*.png").Order(StringComparer.Ordinal).ToArray();
+
+        // The small permanent entry point reports the current draft and does not modify it merely by opening.
+        async Task<ContextMenu> OpenLevelChecklist()
+        {
+            await Until(() => FirstLevelChecklistButton.IsEffectivelyVisible &&
+                FirstLevelChecklistButton.TranslatePoint(new Point(FirstLevelChecklistButton.Bounds.Width/2,
+                    FirstLevelChecklistButton.Bounds.Height/2),this) is Point levelPoint &&
+                this.InputHitTest(levelPoint) is Visual levelHit &&
+                levelHit.GetSelfAndVisualAncestors().Contains(FirstLevelChecklistButton),"First level checklist not hittable.");
+            Click(FirstLevelChecklistButton);
+            await Until(()=>FirstLevelChecklistButton.ContextMenu is {IsOpen:true},"First level checklist did not open.");
+            return FirstLevelChecklistButton.ContextMenu!;
+        }
+        MenuItem LevelRow(ContextMenu menu,string name)=>menu.Items.OfType<MenuItem>().Single(item=>item.Name=="FirstLevel"+name);
+        var emptyChecklist=await OpenLevelChecklist();
+        if(!Equals(LevelRow(emptyChecklist,"Summary").Header,EditorLocalization.Format("FirstLevelSummary",0))||
+            !Equals(LevelRow(emptyChecklist,"Player").Header,EditorLocalization.Get("FirstPlayerCreate"))||
+            !Equals(LevelRow(emptyChecklist,"Pickup").Header,EditorLocalization.Get("FirstLevelPickupNeedsPlayer")))
+            throw new Exception("Empty first-level checklist does not reflect missing elements.");
+        emptyChecklist.Close();
+        if(!ReferenceEquals(before,_currentScene)||!File.ReadAllBytes(before.SceneFilePath).SequenceEqual(saved))
+            throw new Exception("Closing first-level checklist changed authored data.");
+
+        // Start a real playable authoring setup from the empty viewport, even with both side docks hidden.
+        var bootstrapBefore=Images();
+        bool FirstPlayerHittable()
+        {
+            var bounds=EmptySceneFirstPlayerButton.Bounds;
+            return EmptySceneFirstPlayerButton.IsEffectivelyVisible&&EmptySceneFirstPlayerButton.IsEnabled&&
+                bounds.Width>30&&bounds.Height>15&&
+                EmptySceneFirstPlayerButton.TranslatePoint(new Point(bounds.Width/2,bounds.Height/2),this) is Point point&&
+                this.InputHitTest(point) is Visual hit&&hit.GetSelfAndVisualAncestors().Contains(EmptySceneFirstPlayerButton);
+        }
+        await Until(()=>FirstPlayerHittable(),"Empty viewport first-player action not actually hittable.");
+        var noPlayerMenu=ShowLayerMenu(new Point(SceneCanvas.Bounds.Width*.8,SceneCanvas.Bounds.Height*.2))
+            ??throw new Exception("Empty scene context unavailable.");
+        if(noPlayerMenu.Items.OfType<MenuItem>().Single(item=>item.Name=="PrototypeGoalHere").IsEnabled)
+            throw new Exception("A native goal could be added without a compatible assigned player.");
+        noPlayerMenu.Close();
+        // Active placement owns the canvas, not the initial guide overlay.
+        ArmSpritePlacement("Assets/Sprites/existing.png",null);
+        await Until(()=>!EmptySceneFirstPlayerButton.IsEffectivelyVisible,"First-player action obstructed active sprite placement.");
+        Click(EmptySceneFirstPlayerButton);
+        if(!ReferenceEquals(before,_currentScene)||!Images().SequenceEqual(bootstrapBefore))
+            throw new Exception("First-player action interrupted placement.");
+        CancelSpritePlacement();
+        OnFocusSceneClick(this,new RoutedEventArgs());
+        await Until(()=>!ProjectHierarchyPanel.IsVisible&&!ForgeInspectorDock.IsVisible&&FirstPlayerHittable(),
+            "First-player action unavailable when side panels are hidden.");
+        UpdateLayout();_cameraOffset=new Point(48,-32);_cameraZoom=1.25;RenderScene();
+        await Until(()=>FirstPlayerHittable(),"First-player action not hittable after focus layout.");
+        var firstPose=PlacementTransform(new Point(SceneCanvas.Bounds.Width/2,SceneCanvas.Bounds.Height/2),_snapAlways)
+            ??throw new Exception("First-player centre unavailable.");
+        var hintPoint=SceneEmptyText.TranslatePoint(new Point(SceneEmptyText.Bounds.Width/2,SceneEmptyText.Bounds.Height/2),this)
+            ??throw new Exception("Empty scene hint not laid out.");
+        if(!ReferenceEquals(this.InputHitTest(hintPoint),SceneCanvas))
+            throw new Exception("Noninteractive empty-scene hint intercepted an ordinary canvas hit.");
+        await Task.Delay(120);CaptureEditorView("prototype-first-player-empty");
+        Click(EmptySceneFirstPlayerButton);
+        await Until(()=>_currentScene!.Entities.Length==1&&!EmptySceneFirstPlayerButton.IsEffectivelyVisible&&UndoMenu.IsEnabled,
+            "First-player action did not create an ordinary authored object.");
+        var playable=_currentScene!;var playerEntity=playable.Entities.Single();
+        string playerAsset=ForgeSceneSprite2D.ReadAssetPath(playerEntity)??throw new Exception("First player missing sprite.");
+        if(ScenePlayer.Read(playable)!=new ScenePlayer(playerEntity.Id,ScenePlayer.DefaultSpeed)||
+            SceneCamera.Read(playable)!=new SceneCamera(playerEntity.Id,1)||SceneBox2D.Read(playerEntity)!=new SceneBox2D(64,64)||
+            ForgeSceneTransform2D.Read(playerEntity)!=firstPose||SceneSpriteRegion.Read(playerEntity) is not null||
+            !RunPreviewButton.IsEnabled||_runtimeService is not null||_selectedEntityId!=playerEntity.Id||
+            Images().Length!=bootstrapBefore.Length+1||!File.ReadAllBytes(existing).SequenceEqual(existingBytes)||
+            !File.ReadAllBytes(before.SceneFilePath).SequenceEqual(saved)||!File.ReadAllBytes(project.ProjectFilePath).SequenceEqual(manifest))
+            throw new Exception("First-player action did not produce the exact unsaved F5-ready scene.");
+        string playerFile=Path.Combine(directory,playerAsset);byte[] playerPng=File.ReadAllBytes(playerFile);
+        using(var playerBitmap=SKBitmap.Decode(playerPng))
+            if(playerBitmap is null||playerBitmap.Width!=64||playerBitmap.Height!=64||playerBitmap.GetPixel(32,32)!=SKColors.White)
+                throw new Exception("First player did not use an original neutral PNG.");
+        Click(EmptySceneFirstPlayerButton);
+        if(!ReferenceEquals(playable,_currentScene)||Images().Length!=bootstrapBefore.Length+1)
+            throw new Exception("Stale first-player command replaced existing authoring.");
+        await Task.Delay(120);CaptureEditorView("prototype-first-player-created");
+
+        // Add an explicitly sized, solid obstacle beside the first player through the existing canvas context.
+        var playerContext=ShowLayerMenu(ScreenCenter(firstPose))??throw new Exception("Player context missing.");
+        if(playerContext.Items.OfType<MenuItem>().Any(item=>item.Name=="PrototypeObstacleHere"))
+            throw new Exception("Obstacle creation offered on an existing visible object.");
+        playerContext.Close();
+        var wallPoint=new Point(SceneCanvas.Bounds.Width*.78,SceneCanvas.Bounds.Height*.24);
+        var wallCenter=PlacementTransform(wallPoint,true)??throw new Exception("Obstacle position unavailable.");
+        if(IsPointInsideEntityMarker(playerEntity,wallPoint)||wallCenter==firstPose)
+            throw new Exception("Obstacle fixture not on distinct blank space.");
+        MenuItem WallChoice(ContextMenu context)
+        {
+            var heading=context.Items.OfType<MenuItem>().Single(item=>item.Name=="PrototypeObstacleHere");
+            var choices=heading.Items.OfType<MenuItem>().ToArray();
+            if(choices.Length!=3||!choices.Any(item=>item.Name=="PrototypeObstacleBlock")||
+                !choices.Any(item=>item.Name=="PrototypeObstacleVertical"))
+                throw new Exception("Obstacle choices missing.");
+            return choices.Single(item=>item.Name=="PrototypeObstacleHorizontal");
+        }
+        ContextMenu OpenWall()=>ShowLayerMenu(wallPoint,temporarySnap:true)??throw new Exception("Obstacle context unavailable.");
+        var wallImages=Images();
+        var wallMenu=OpenWall();var deniedWall=WallChoice(wallMenu);wallMenu.Close();
+        deniedWall.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        if(!ReferenceEquals(playable,_currentScene)||!Images().SequenceEqual(wallImages))
+            throw new Exception("Dismissed obstacle menu wrote data.");
+        wallMenu=OpenWall();var staleWall=WallChoice(wallMenu);
+        MoveHistory(false);staleWall.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        if(!ReferenceEquals(before,_currentScene)||!Images().SequenceEqual(wallImages))
+            throw new Exception("Stale obstacle menu wrote data.");
+        wallMenu.Close();MoveHistory(true);
+        wallMenu=OpenWall();var interruptedWall=WallChoice(wallMenu);
+        ArmSpritePlacement(playerAsset,null);
+        interruptedWall.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        if(_placementAsset!=playerAsset||!ReferenceEquals(playable,_currentScene)||!Images().SequenceEqual(wallImages))
+            throw new Exception("Obstacle creation interrupted an active placement.");
+        wallMenu.Close();CancelSpritePlacement();
+
+        wallMenu=OpenWall();WallChoice(wallMenu).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        await Until(()=>_currentScene!.Entities.Length==2,"Blank-canvas solid wall creation failed.");
+        var withWall=_currentScene!;var wall=withWall.Entities.Single(item=>item.Id!=playerEntity.Id);
+        var wallPose=ForgeSceneTransform2D.Read(wall);
+        var wallBox=SceneBox2D.Read(wall)??throw new Exception("Wall missing the solid rectangle.");
+        var wallPart=wallBox.Parts(wallPose).Single();
+        string wallAsset=ForgeSceneSprite2D.ReadAssetPath(wall)??throw new Exception("Wall missing sprite.");
+        if(wallPose!=(wallCenter with{ScaleX=3,ScaleY=.5})||wallBox!=new SceneBox2D(64,64)||
+            wallPart.HalfX*2!=192||wallPart.HalfY*2!=32||
+            wallPart.Center.X!=wallCenter.PositionX||wallPart.Center.Y!=wallCenter.PositionY||
+            !ReferenceEquals(playable.Entities.Single(),withWall.Entities.Single(item=>item.Id==playerEntity.Id))||
+            !ReferenceEquals(playable.Settings,withWall.Settings)||_selectedEntityId!=wall.Id||
+            !wallAsset.StartsWith("Assets/Sprites/Prototype-Square-",StringComparison.Ordinal)||
+            Images().Length!=wallImages.Length+1||!File.ReadAllBytes(playerFile).SequenceEqual(playerPng)||
+            !File.ReadAllBytes(before.SceneFilePath).SequenceEqual(saved)||!File.ReadAllBytes(project.ProjectFilePath).SequenceEqual(manifest))
+            throw new Exception("Obstacle changed its player/camera, wrong world size/centre, assets or authored files.");
+        string wallFile=Path.Combine(directory,wallAsset);byte[] wallPng=File.ReadAllBytes(wallFile);
+        await Until(()=>SceneCanvas.Children.OfType<Border>().Any(marker=>Equals(marker.Tag,wall.Id)&&
+            Math.Abs(marker.Width-Math.Clamp(192*_cameraZoom,8,640))<1e-6&&
+            Math.Abs(marker.Height-Math.Clamp(32*_cameraZoom,8,640))<1e-6),"Solid wall visual geometry differs from its collider.");
+        await Task.Delay(120);CaptureEditorView("prototype-first-level-wall");
+
+        // A complete first level: native collectible and finish from the same existing blank-canvas menu.
+        var pickupPoint=ScreenCenter(firstPose with{PositionX=firstPose.PositionX-160});
+        var finishPoint=ScreenCenter(firstPose with{PositionX=firstPose.PositionX+160});
+        var pickupPose=PlacementTransform(pickupPoint,true)??throw new Exception("Pickup location invalid.");
+        var finishPose=PlacementTransform(finishPoint,true)??throw new Exception("Finish location invalid.");
+        if(IsPointInsideEntityMarker(playerEntity,pickupPoint)||IsPointInsideEntityMarker(wall,finishPoint))
+            throw new Exception("Goal fixture points overlap existing markers.");
+        ContextMenu OpenGoal(Point point)=>ShowLayerMenu(point,temporarySnap:true)??throw new Exception("Goal context unavailable.");
+        MenuItem GoalChoice(ContextMenu context,PrototypeGoalPreset preset)
+        {
+            var heading=context.Items.OfType<MenuItem>().Single(item=>item.Name=="PrototypeGoalHere");
+            if(!heading.IsEnabled||heading.Items.OfType<MenuItem>().Count()!=2)
+                throw new Exception("Native goal choices unavailable for compatible first player.");
+            return heading.Items.OfType<MenuItem>().Single(item=>item.Name=="PrototypeGoal"+preset);
+        }
+        // Explicit incompatible filter must not be silently changed to make the new trigger reachable.
+        var goalImages=Images();
+        var playerBox=SceneBox2D.Read(playerEntity)!.Value;
+        RememberScene();_currentScene=withWall with{Entities=withWall.Entities.Select(item=>item.Id==playerEntity.Id?
+            SceneBox2D.Write(item,playerBox with{CollidesWith=0}):item).ToArray()};
+        var incompatibleGoalScene=_currentScene;RefreshHierarchy(playerEntity.Id);
+        var incompatibleGoal=OpenGoal(pickupPoint);
+        if(incompatibleGoal.Items.OfType<MenuItem>().Single(item=>item.Name=="PrototypeGoalHere").IsEnabled)
+            throw new Exception("Layer-incompatible player exposed native goals.");
+        incompatibleGoal.Close();
+        if(!ReferenceEquals(incompatibleGoalScene,_currentScene)||!Images().SequenceEqual(goalImages))
+            throw new Exception("Incompatible goal menu changed authored data.");
+        MoveHistory(false);if(!ReferenceEquals(withWall,_currentScene))throw new Exception("Goal compatibility fixture undo.");
+        var pickupMenu=OpenGoal(pickupPoint);GoalChoice(pickupMenu,PrototypeGoalPreset.Pickup).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        await Until(()=>_currentScene!.Entities.Length==3,"Native pickup creation failed.");
+        var withPickup=_currentScene!;var pickup=withPickup.Entities.Single(item=>!withWall.Entities.Any(old=>old.Id==item.Id));
+        string pickupAsset=ForgeSceneSprite2D.ReadAssetPath(pickup)??throw new Exception("Pickup missing sprite.");
+        var pickupBox=SceneBox2D.Read(pickup);
+        if(pickupBox!=new SceneBox2D(64,64,IsTrigger:true,TriggerAction:1)||
+            ForgeSceneTransform2D.Read(pickup)!=(pickupPose with{ScaleX=.5,ScaleY=.5})||
+            SceneSpritePresentation.Read(pickup)!=(SceneSpritePresentation.Default with{TintRgb=PrototypeGoalTint(PrototypeGoalPreset.Pickup)})||
+            !ReferenceEquals(withPickup.Settings,withWall.Settings)||Images().Length!=goalImages.Length+1)
+            throw new Exception("Pickup preset was not a regular compatible trigger with exact pose and tint.");
+        var finishMenu=OpenGoal(finishPoint);GoalChoice(finishMenu,PrototypeGoalPreset.Finish).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        await Until(()=>_currentScene!.Entities.Length==4,"Native finish creation failed.");
+        var withGame=_currentScene!;var finish=withGame.Entities.Single(item=>!withPickup.Entities.Any(old=>old.Id==item.Id));
+        string finishAsset=ForgeSceneSprite2D.ReadAssetPath(finish)??throw new Exception("Finish missing sprite.");
+        if(SceneBox2D.Read(finish)!=new SceneBox2D(64,64,IsTrigger:true,TriggerAction:3)||
+            ForgeSceneTransform2D.Read(finish)!=finishPose||
+            SceneSpritePresentation.Read(finish)!=(SceneSpritePresentation.Default with{TintRgb=PrototypeGoalTint(PrototypeGoalPreset.Finish)})||
+            !ReferenceEquals(withGame.Settings,withWall.Settings)||
+            withPickup.Entities.Any(old=>!ReferenceEquals(old,withGame.Entities.Single(item=>item.Id==old.Id)))||
+            Images().Length!=goalImages.Length+2)
+            throw new Exception("Finish preset changed existing authored objects or settings.");
+        string pickupFile=Path.Combine(directory,pickupAsset),finishFile=Path.Combine(directory,finishAsset);
+        byte[] pickupPng=File.ReadAllBytes(pickupFile),finishPng=File.ReadAllBytes(finishFile);
+        await Task.Delay(120);CaptureEditorView("prototype-first-level-goals");
+        var levelChecklist=await OpenLevelChecklist();
+        if(!Equals(LevelRow(levelChecklist,"Summary").Header,EditorLocalization.Format("FirstLevelSummary",4))||
+            !LevelRow(levelChecklist,"Run").IsEnabled||!LevelRow(levelChecklist,"Save").IsEnabled||
+            LevelRow(levelChecklist,"Export").IsEnabled)
+            throw new Exception("Complete unsaved level checklist reported wrong elements or export state.");
+        await Task.Delay(120);CaptureEditorView("prototype-first-level-checklist");
+        var checklistOffset=_cameraOffset;var checklistZoom=_cameraZoom;
+        LevelRow(levelChecklist,"Pickup").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        await Until(()=>!levelChecklist.IsOpen&&_selectedEntityId==pickup.Id,"Checklist did not locate the exact collectible.");
+        if(!ReferenceEquals(withGame,_currentScene)||!File.ReadAllBytes(before.SceneFilePath).SequenceEqual(saved)||
+            !File.ReadAllBytes(project.ProjectFilePath).SequenceEqual(manifest))
+            throw new Exception("Checklist navigation mutated authored data.");
+        _cameraOffset=checklistOffset;_cameraZoom=checklistZoom;RenderScene();
+        try
+        {
+            // Explicit normal F5, not a hidden launch by a creation action. The existing native rules
+            // deny the finish, consume one pickup, and win when the player returns to the finish.
+            var readyChecklist=await OpenLevelChecklist();
+            LevelRow(readyChecklist,"Run").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            await Until(()=>_runtimeService is not null&&_runtimePreview is not null,"First level checklist F5 failed to start.");
+            Click(PauseRuntimeButton);await Task.Delay(60);
+            var goalWorld=_runtimeService??throw new Exception("First level runtime missing.");
+            if(!_runtimePaused||goalWorld.GoalCount!=1||goalWorld.CollectedCount!=0||goalWorld.GameEnded)
+                throw new Exception("First level initial native goal count incorrect.");
+            goalWorld.SetPreviewFocus(true);
+            void WalkGoal(int direction,Func<bool> reached,string error)
+            {
+                goalWorld.SetMovementKey(direction,true);
+                for(int i=0;i<320&&!reached()&&!goalWorld.GameEnded;i++)goalWorld.Step();
+                goalWorld.SetMovementKey(direction,false);
+                if(!reached())throw new Exception(error+" · "+goalWorld.GameStatus());
+            }
+            WalkGoal(3,()=>goalWorld.GameStatus().Contains(EditorLocalization.Get("GameLocked"),StringComparison.Ordinal),
+                "Finish did not reject player before pickup.");
+            if(goalWorld.GameEnded||goalWorld.CollectedCount!=0)throw new Exception("Premature victory in first level.");
+            WalkGoal(1,()=>goalWorld.CollectedCount==1,"Native pickup not collected.");
+            if(goalWorld.GameEnded||goalWorld.CaptureSnapshot().Any(item=>item.Id==pickup.Id))
+                throw new Exception("Pickup did not disappear only from the runtime.");
+            WalkGoal(3,()=>goalWorld.GameWon,"Finish did not grant victory after collection.");
+            if(goalWorld.GameLost||goalWorld.CollectedCount!=1)throw new Exception("Incorrect first level final state.");
+            _runtimePreview!.Render(goalWorld.CaptureSnapshot(),1.0/60);
+            await Task.Delay(100);CaptureTestWindow(_runtimePreview,"prototype-first-level-win");
+        }
+        finally{StopRuntime();}
+        if(!ReferenceEquals(withGame,_currentScene)||!File.ReadAllBytes(pickupFile).SequenceEqual(pickupPng)||
+            !File.ReadAllBytes(finishFile).SequenceEqual(finishPng)||
+            !File.ReadAllBytes(before.SceneFilePath).SequenceEqual(saved)||!File.ReadAllBytes(project.ProjectFilePath).SequenceEqual(manifest))
+            throw new Exception("First level F5 wrote authoring data or removed source resources.");
+        MoveHistory(false);if(!ReferenceEquals(withPickup,_currentScene))throw new Exception("Finish was not one Undo.");
+        MoveHistory(true);if(!ReferenceEquals(withGame,_currentScene))throw new Exception("Finish redo changed UUID.");
+        MoveHistory(false);MoveHistory(false);
+        if(!ReferenceEquals(withWall,_currentScene)||!File.ReadAllBytes(pickupFile).SequenceEqual(pickupPng)||
+            !File.ReadAllBytes(finishFile).SequenceEqual(finishPng))
+            throw new Exception("Pickup was not one Undo preserving resources.");
+        MoveHistory(false);
+        if(!ReferenceEquals(playable,_currentScene)||!File.ReadAllBytes(wallFile).SequenceEqual(wallPng))
+            throw new Exception("Obstacle creation was not one Undo retaining its PNG.");
+        MoveHistory(true);
+        if(!ReferenceEquals(withWall,_currentScene))throw new Exception("Obstacle redo did not preserve exact UUID.");
+        MoveHistory(false);
+        if(!ReferenceEquals(playable,_currentScene))throw new Exception("Obstacle undo did not preserve first player.");
+        MoveHistory(false);
+        if(!ReferenceEquals(before,_currentScene)||UndoMenu.IsEnabled||ScenePlayer.Read(_currentScene).Id.HasValue||
+            SceneCamera.Read(_currentScene).Target.HasValue||!File.ReadAllBytes(playerFile).SequenceEqual(playerPng))
+            throw new Exception("First-player bootstrap did not undo all authored data in one step and retain PNG.");
+        MoveHistory(true);
+        if(!ReferenceEquals(playable,_currentScene))throw new Exception("First-player redo changed exact identities.");
+        MoveHistory(false);
+        OnFocusSceneClick(this,new RoutedEventArgs());
+        await Until(()=>ShapeButtonHittable()&&FirstPlayerHittable(),"Ordinary blank-scene actions not restored after undo.");
+        if(!ReferenceEquals(before,_currentScene)||!File.ReadAllBytes(playerFile).SequenceEqual(playerPng))
+            throw new Exception("First-player undo did not preserve reusable source image.");
+
         var original=Images();
         _cameraOffset=new Point(24,-36);_cameraZoom=1.5;RenderScene();
         var expected=PlacementTransform(new Point(SceneCanvas.Bounds.Width/2,SceneCanvas.Bounds.Height/2),_snapAlways)??throw new Exception("Invalid prototype viewport.");

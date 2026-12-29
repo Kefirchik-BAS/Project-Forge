@@ -8,6 +8,25 @@ namespace ProjectForge.Editor;
 /// <summary>Lightweight, project-relative browser metadata; a missing name leaves the file available for diagnostics.</summary>
 internal sealed record SceneCatalogRow(string File, Guid? Id, string? Name);
 
+/// <summary>Only metadata from successful non-startup reads in one exact project-open operation; no scene or asset owners.</summary>
+internal sealed class StartupSceneCatalogReads(ForgeProjectManifest project)
+{
+    internal sealed record Entry(Guid Id,string Name,string Revision);
+    private Dictionary<string,Entry>? _rows;
+
+    /// <summary>Capture metadata only after the actual strict scene load and material resolution succeeded.</summary>
+    internal void Remember(ForgeProjectManifest current,ForgeSceneManifest scene)
+    {
+        if(!ReferenceEquals(project,current)||scene.SourceRevision is not { } revision)return;
+        _rows??=new(OperatingSystem.IsWindows()?StringComparer.OrdinalIgnoreCase:StringComparer.Ordinal);
+        _rows[scene.SceneFilePath]=new(scene.SceneId,scene.Name,revision);
+    }
+
+    /// <summary>Only exact same project acquisition and path can be considered for a fresh revision check.</summary>
+    internal Entry? Find(ForgeProjectManifest current,string fullPath)=>
+        ReferenceEquals(project,current)?_rows?.GetValueOrDefault(fullPath):null;
+}
+
 /// <summary>Exact saved scene and graph reviewed for a copy that does not switch the editor.</summary>
 internal sealed record SceneCopyReview(ForgeSceneManifest Scene, SceneGraphAsset? Graph, string Name);
 
@@ -26,9 +45,21 @@ public sealed partial class ProjectService
             .OrderBy(file => file, StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
+#if FORGE_EDITOR_TEST
+    internal static bool PreviousStartupCatalogRowsForSmoke { get; set; }
+    internal static bool MeasureStartupCatalogRowsForSmoke { get; set; }
+    internal static (int FullLoads,int Reused,long Bytes,double Milliseconds) LastStartupCatalogRowsForSmoke { get; private set; }
+#endif
+
     /// <summary>Reads bounded scene labels for the editor browser; a damaged secondary scene does not hide healthy files.</summary>
-    internal async Task<SceneCatalogRow[]> ReadSceneRowsAsync(ForgeProjectManifest project, ForgeSceneManifest? freshlyLoadedStartup = null)
+    internal async Task<SceneCatalogRow[]> ReadSceneRowsAsync(ForgeProjectManifest project, ForgeSceneManifest? freshlyLoadedStartup = null,
+        StartupSceneCatalogReads? startupReads=null)
     {
+#if FORGE_EDITOR_TEST
+        long before=0,tick=0;
+        int fullLoads=0,reused=0;
+        if(MeasureStartupCatalogRowsForSmoke){before=GC.GetTotalAllocatedBytes(true);tick=System.Diagnostics.Stopwatch.GetTimestamp();}
+#endif
         const long byteLimit = 16L * 1024 * 1024;
         long remaining = byteLimit;
         var rows = new List<SceneCatalogRow>();
@@ -45,14 +76,39 @@ public sealed partial class ProjectService
                     remaining -= info.Length;
                     // Only ShowProject's freshly validated startup snapshot is eligible. The row still
                     // reads the actual source bytes; timestamps or cached editor state are not revisions.
-                    var scene = await MatchesStartupRevisionAsync(project, freshlyLoadedStartup, info.FullName).ConfigureAwait(false)
-                        ? freshlyLoadedStartup! : await LoadSceneAsync(project, file).ConfigureAwait(false);
-                    (id, name) = (scene.SceneId, scene.Name);
+                    if(await MatchesStartupRevisionAsync(project,freshlyLoadedStartup,info.FullName).ConfigureAwait(false))
+                    {
+                        (id,name)=(freshlyLoadedStartup!.SceneId,freshlyLoadedStartup.Name);
+#if FORGE_EDITOR_TEST
+                        reused++;
+#endif
+                    }
+                    else if(startupReads?.Find(project,info.FullName) is { } reviewed&&
+                        await MatchesSceneRevisionAsync(info.FullName,reviewed.Revision).ConfigureAwait(false))
+                    {
+                        (id,name)=(reviewed.Id,reviewed.Name);
+#if FORGE_EDITOR_TEST
+                        reused++;
+#endif
+                    }
+                    else
+                    {
+#if FORGE_EDITOR_TEST
+                        fullLoads++;
+#endif
+                        var scene=await LoadSceneAsync(project,file).ConfigureAwait(false);
+                        (id,name)=(scene.SceneId,scene.Name);
+                    }
                 }
             }
             catch (Exception error) when (IsInspectionInputError(error)) { }
             rows.Add(new(file, id, name));
         }
+#if FORGE_EDITOR_TEST
+        if(MeasureStartupCatalogRowsForSmoke)
+            LastStartupCatalogRowsForSmoke=(fullLoads,reused,GC.GetTotalAllocatedBytes(true)-before,
+                System.Diagnostics.Stopwatch.GetElapsedTime(tick).TotalMilliseconds);
+#endif
         return rows.ToArray();
     }
 
@@ -65,6 +121,12 @@ public sealed partial class ProjectService
             !fullPath.Equals(startup.SceneFilePath, OperatingSystem.IsWindows()
                 ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
             return false;
+        return await MatchesSceneRevisionAsync(fullPath,revision).ConfigureAwait(false);
+    }
+
+    /// <summary>Reuse only after checking the exact current bytes through original regular-path revision validation.</summary>
+    private static async Task<bool> MatchesSceneRevisionAsync(string fullPath,string revision)
+    {
         try
         {
             string digest = await ReadFileRevisionAsync(Path.GetDirectoryName(fullPath)!, fullPath).ConfigureAwait(false);

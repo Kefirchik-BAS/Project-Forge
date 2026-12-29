@@ -40,9 +40,9 @@ public sealed partial class ProjectService
                 Wall(0,45,.3,5),player,console,save,passage,finish,lamp]})),hud),true);
         var graph=SceneGraphDraft.Create(scene.Name,GraphTriggers(scene),sceneEntities:GraphEntities(scene),sceneButtons:GraphButtons(scene),
             hudElements:GraphHudElements(scene),hudTexts:GraphHudTexts(scene));
-        graph.AttachTimedActivation(scene,console,new(remaining,6,L("RelayStart"),L("RelayExpired"),"E",button.Id));
-        graph.InsertStateIndicatorRecipe(scene,new(remaining,1,lamp.Id,true));
-        var gate=graph.AttachObjectiveGate(finish,new(remaining,1,L("RelayBlocked"),ObjectiveGateAction.Win));
+        // The editable timed mode of the same puzzle wizard builds this unchanged core path.
+        var gate=graph.InsertTimedPuzzle(scene,new(console.Id,lamp.Id,finish.Id,new(remaining,6,L("RelayStart"),L("RelayExpired"),"E",button.Id),
+            L("RelayBlocked"),ObjectiveGateAction.Win,null));
         graph.InsertMissionHudRecipe(scene,new(remaining,1,goal.Id,L("RelayInitial"),L("RelayInitial"),L("RelayActive")));
         // The small nonterminal waypoint gives the novice the next direction without special runtime logic.
         double y=graph.Document.Nodes.Max(n=>n.Position.Y)+360;

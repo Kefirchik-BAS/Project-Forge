@@ -67,16 +67,21 @@ jobs:
       - name: Проверка правки и сохранения сцены в окне редактора
         shell: pwsh
         run: |
-          dotnet build editor/ProjectForge.Editor/ProjectForge.Editor.csproj -c Debug -p:ForgeEditorTest=true -o out/test-window
+          # Release JIT для полной оконной проверки; отдельные промежуточные файлы
+          # не смешивают тестовый редактор с последующей упаковкой обычной сборки.
+          dotnet build editor/ProjectForge.Editor/ProjectForge.Editor.csproj -c Release -p:ForgeEditorTest=true -p:IntermediateOutputPath=obj/Release/forge-smoke/ -o out/test-window
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $env:FORGE_CAPTURE_WINDOWS = '1'
+          # В автоматическом каноническом прогоне тот же сквозной C# экспорт выполнится ниже с настоящим пакетом.
+          if ($env:GITHUB_EVENT_NAME -in @('pull_request', 'push')) { $env:FORGE_TEST_PACKAGED_EXPORT_FOLLOWS = '1' }
           $timer = [Diagnostics.Stopwatch]::StartNew()
           $p = Start-Process out/test-window/ProjectForge.Editor.exe -PassThru -RedirectStandardError "$env:RUNNER_TEMP/window.err" -RedirectStandardOutput "$env:RUNNER_TEMP/window.out"
-          # Полная оконная проверка включает C#, экспорт и нативные сценарии; на медленных Windows-агентах 360 с недостаточно.
-          if (!$p.WaitForExit(600000)) {
+          # Полная проверка дважды дошла до разных поздних стадий при 600 с. Конечный предел
+          # 900 с совпадает с физическими CI; успешный процесс завершается сразу.
+          if (!$p.WaitForExit(900000)) {
             $p.Kill()
             $p.WaitForExit()
-            Write-Host "Проверка окна: $($timer.Elapsed.TotalSeconds) с (лимит 600 с)"
+            Write-Host "Проверка окна: $($timer.Elapsed.TotalSeconds) с (лимит 900 с)"
             Get-Content "$env:RUNNER_TEMP/window.out" -Tail 80 -ErrorAction SilentlyContinue
             Get-Content "$env:RUNNER_TEMP/window.err" -ErrorAction SilentlyContinue
             throw 'Превышено время проверки окна'
@@ -86,13 +91,17 @@ jobs:
           Get-Content "$env:RUNNER_TEMP/window.err"
           if ($p.ExitCode -ne 0) { throw "Ошибка проверки сцены $($p.ExitCode)" }
 
-      - name: Снимки стартового экрана и редактора Windows
+      - name: Полный журнал времени оконной проверки Windows
+        if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
-          name: project-forge-interface-${{ github.run_number }}
-          path: out/editor-views/*.png
-          if-no-files-found: error
-          retention-days: 14
+          name: project-forge-window-log-${{ github.run_number }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/window.out
+            ${{ runner.temp }}/window.err
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Контракт упаковки уведомлений сторонних зависимостей
         run: dotnet run --project tools/DistributionNotices/DistributionNotices.csproj -c Release -- --self-test
@@ -139,6 +148,14 @@ jobs:
             if ($window -and !$window.HasExited) { $window.Kill() }
             if (!$launcher.HasExited) { $launcher.Kill() }
           }
+
+      - name: Снимки стартового экрана и редактора Windows
+        uses: actions/upload-artifact@v4
+        with:
+          name: project-forge-interface-${{ github.run_number }}
+          path: out/editor-views/*.png
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Правка экспедиции, экспорт и запуск Game.exe
         shell: pwsh

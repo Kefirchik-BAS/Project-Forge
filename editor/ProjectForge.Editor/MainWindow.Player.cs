@@ -11,6 +11,10 @@ internal readonly record struct ScenePlayer(Guid? Id, double Speed)
     private const string IdKey = "forge.player.entity";
     private const string SpeedKey = "forge.player.speed";
 
+    /// <summary>Detect even an orphaned authored assignment before an empty-scene bootstrap can replace it.</summary>
+    internal static bool HasAuthoredSettings(ForgeSceneManifest scene) =>
+        scene.Settings?.ContainsKey(IdKey) == true || scene.Settings?.ContainsKey(SpeedKey) == true;
+
     /// <summary>Accepts both newly assigned values and JSON read back from disk.</summary>
     internal static ScenePlayer Read(ForgeSceneManifest? scene)
     {

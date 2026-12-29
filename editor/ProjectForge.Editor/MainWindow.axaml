@@ -505,7 +505,8 @@
                 </Grid>
               </Button>
               <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-                <TextBlock Text="{DynamicResource ViewportTitle}" FontSize="11" Foreground="#B3BAC9" VerticalAlignment="Center" />
+                <Button x:Name="FirstLevelChecklistButton" Content="{DynamicResource FirstLevelChecklist}" Padding="6,3"
+                        ToolTip.Tip="{DynamicResource FirstLevelChecklistHelp}" Click="OnFirstLevelChecklistClick" />
                 <Button x:Name="ViewportBookmarksButton" Content="{DynamicResource ViewportBookmarks}" ToolTip.Tip="{DynamicResource ViewportBookmarkTooltip}" Padding="8,3" Click="OnViewportBookmarksClick" />
                 <Button x:Name="FitSceneButton" Content="{DynamicResource ButtonFitView}" Padding="8,3" Click="OnFitViewClick" />
               </StackPanel>
@@ -522,7 +523,22 @@
                 <Border x:Name="SpritePlacementHint" IsVisible="False" IsHitTestVisible="False" HorizontalAlignment="Center" VerticalAlignment="Top" Background="#E01B2130" BorderBrush="#FFAB74" BorderThickness="1" Padding="8,4" CornerRadius="4" Margin="8">
                   <TextBlock x:Name="SpritePlacementMessage" Text="{DynamicResource SpritePlacementHint}" FontSize="11" Foreground="#FFAB74" TextWrapping="Wrap"/>
                 </Border>
-                <TextBlock x:Name="SceneEmptyText" IsHitTestVisible="False" Text="{DynamicResource EmptySceneHint}" FontSize="15" Foreground="#B3BAC9" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                <!-- Only the explicit button is interactive; ordinary empty viewport hits and placement remain available. -->
+                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8" Margin="12"
+                            IsVisible="{Binding !IsVisible, ElementName=SpritePlacementHint}">
+                  <TextBlock x:Name="SceneEmptyText" IsHitTestVisible="False" Text="{DynamicResource EmptySceneHint}" FontSize="15"
+                      Foreground="#B3BAC9" HorizontalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center"/>
+                  <StackPanel IsVisible="{Binding IsVisible, ElementName=SceneEmptyText}" Spacing="5" HorizontalAlignment="Center">
+                    <StackPanel IsVisible="{Binding IsEnabled, ElementName=RunPreviewButton}" Spacing="5" HorizontalAlignment="Center">
+                      <StackPanel x:Name="EmptySceneFirstPlayerOffer" IsVisible="False" Spacing="4" HorizontalAlignment="Center">
+                        <Button x:Name="EmptySceneFirstPlayerButton" Classes="primary" Padding="12,7" HorizontalAlignment="Center"
+                            Content="{DynamicResource FirstPlayerCreate}" ToolTip.Tip="{DynamicResource FirstPlayerHelp}" Click="OnCreateFirstPlayerClick"/>
+                        <TextBlock IsHitTestVisible="False" MaxWidth="300" Text="{DynamicResource FirstPlayerHelpShort}" FontSize="11"
+                            Foreground="#B3BAC9" TextAlignment="Center" TextWrapping="Wrap"/>
+                      </StackPanel>
+                    </StackPanel>
+                  </StackPanel>
+                </StackPanel>
               </Grid>
             </Border>
           </Grid>

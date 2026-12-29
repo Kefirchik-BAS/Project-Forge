@@ -58,7 +58,7 @@ internal sealed partial class GraphEditorWindow
 
     /// <summary>Search without writing, then insert exactly the chosen type or named function near the clicked point.
     /// A delayed input event cannot insert an unreviewed result, and cancel leaves the graph untouched.</summary>
-    private async Task ShowQuickAddAsync(double x, double y, (Guid Id, string Port)? dragOutput = null)
+    private async Task ShowQuickAddAsync(double x, double y, (Guid Id, string Port)? dragOutput = null, GraphConnection? wireEdge = null)
     {
         if (_quickAddPending || _saving || _groupDeletePending || _canvasPointerBusy || !IsVisible ||
             !double.IsFinite(x) || !double.IsFinite(y)) return;
@@ -66,7 +66,9 @@ internal sealed partial class GraphEditorWindow
         try
         {
             var original = _draft.Document;
-            var output=dragOutput??_armed;
+            if (wireEdge is not null && !original.Connections.Any(edge => ReferenceEquals(edge, wireEdge)))
+            { _status.Text = T("GraphQuickConnectStale"); return; }
+            (Guid Id, string Port)? output=wireEdge is not null ? (wireEdge.FromNodeId, wireEdge.FromPortId) : dragOutput??_armed;
             bool linked=output is { } armed&&original.Connections.Any(e=>e.FromNodeId==armed.Id&&e.FromPortId==armed.Port);
             bool Connectable(PaletteChoice item)=>output is { } source&&(linked?
                 _draft.CanInsertOnConnection(source.Id,source.Port,item.Type):_draft.CanAppendOnOutput(source.Id,source.Port,item.Type));
@@ -80,10 +82,21 @@ internal sealed partial class GraphEditorWindow
                 SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
             var connect=new CheckBox{Name="GraphQuickAddConnect",IsVisible=offer,IsChecked=offer,Content=offer&&output is { } from?
                 T(linked?"GraphQuickInsertLinked":"GraphQuickConnectFree")+" · "+NodeLabel(_draft.Find(from.Id)!.NodeTypeId)+" / "+PortLabel(from.Port):""};
+            if (wireEdge is not null && _draft.Find(wireEdge.ToNodeId) is { } destination)
+            {
+                connect.Content += " → " + NodeLabel(destination.NodeTypeId) + " / " + PortLabel(wireEdge.ToPortId);
+                ToolTip.SetTip(connect, wireEdge.FromNodeId.ToString("D") + " → " + wireEdge.ToNodeId.ToString("D"));
+            }
             var list = new ListBox { Name = "GraphQuickAddResults" };
             var details = new TextBlock { Name = "GraphQuickAddDetails", TextWrapping = TextWrapping.Wrap };
             var add = new Button { Name = "GraphQuickAddConfirm", Content = T("GraphAddNode"), IsEnabled = false };
             var cancel = new Button { Name = "GraphQuickAddCancel", Content = T("GraphClose"), IsCancel = true };
+            // Direct wire editing has an explicit, reversible removal action even if the graph is at node capacity.
+            var disconnect = new Button { Name = "GraphQuickWireDisconnect", Content = T("GraphDisconnect"), IsVisible = wireEdge is not null,
+                IsEnabled = wireEdge is not null && original.Connections.Count(e => e.FromNodeId == wireEdge.FromNodeId && e.FromPortId == wireEdge.FromPortId) == 1 };
+            bool disconnectRequested = false;
+            disconnect.Click += (_, _) => { if (disconnect.IsVisible && disconnect.IsEnabled) { disconnectRequested = true; dialog.Close(null); } };
+            ToolTip.SetTip(disconnect,T("GraphQuickWireDisconnectHint"));
             string shownQuery = ""; int shownCategory = 0;bool shownConnect=false;
             bool CurrentResults() => shownQuery == (search.Text ?? "") && shownCategory == category.SelectedIndex&&shownConnect==(connect.IsChecked==true);
             void UpdateDetails()
@@ -130,20 +143,35 @@ internal sealed partial class GraphEditorWindow
                 }
             };
             var body = new Grid { Margin = new Thickness(14), RowDefinitions = new("Auto,Auto,Auto,*,Auto,Auto"), RowSpacing = 8 };
-            var actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Children = { cancel, add } };
+            var actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Children = { disconnect, cancel, add } };
             Control[] controls = [search, category, connect, list, details, actions];
             for (int i = 0; i < controls.Length; i++) { Grid.SetRow(controls[i], i); body.Children.Add(controls[i]); }
             dialog.Content = body;
             dialog.Opened += (_, _) => search.Focus();
             Rebuild();
             var chosen = await dialog.ShowDialog<PaletteChoice?>(this);
-            if (chosen is null || !IsVisible || _saving) return;
+            if (!IsVisible || _saving) return;
+            if (disconnectRequested)
+            {
+                if (wireEdge is null || !ReferenceEquals(original,_draft.Document) ||
+                    !original.Connections.Any(edge=>ReferenceEquals(edge,wireEdge)) ||
+                    original.Connections.Count(edge=>edge.FromNodeId==wireEdge.FromNodeId&&edge.FromPortId==wireEdge.FromPortId)!=1)
+                { _status.Text=T("GraphQuickConnectStale"); return; }
+                TryEdit(()=>
+                {
+                    _draft.Disconnect(wireEdge.FromNodeId,wireEdge.FromPortId);
+                    _armed=null;_groupNodes.Clear();_selected=wireEdge.FromNodeId;Refresh();
+                    _status.Text=T("GraphQuickWireDisconnected");
+                });
+                _scroll.Focus();return;
+            }
+            if (chosen is null) return;
             if (!ReferenceEquals(original, _draft.Document) || !PaletteChoices(shownCategory, shownQuery).Any(item =>
                 item.Type == chosen.Type && item.Function?.Id == chosen.Function?.Id))
             { _status.Text = T("GraphQuickAddStale"); return; }
             if(shownConnect)
             {
-                if(output is not { } target||(dragOutput is null&&_armed!=output)||!Connectable(chosen))
+                if(output is not { } target||(dragOutput is null&&wireEdge is null&&_armed!=output)||!Connectable(chosen))
                 {_status.Text=T("GraphQuickConnectStale");return;}
                 TryEdit(()=>
                 {

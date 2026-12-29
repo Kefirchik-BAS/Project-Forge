@@ -5,7 +5,7 @@ using ProjectForge.VisualLogic;
 namespace ProjectForge.Editor;
 
 /// <summary>Only the next fresh start duration and two authored feedback messages may change.</summary>
-internal sealed record TimedActivationEditValues(int Seconds,string StartText,string EndText)
+internal sealed record TimedActivationEditValues(int Seconds,string StartText,string EndText,TimedPuzzleFeedback? Puzzle=null)
 {
     internal bool IsValid=>Seconds is >=1 and <=300&&Valid(StartText)&&Valid(EndText);
     private static bool Valid(string? text)=>text is {Length:>0 and <=160}&&!string.IsNullOrWhiteSpace(text);
@@ -122,11 +122,16 @@ internal sealed partial class SceneGraphDraft
         if(!ReferenceEquals(shape.Source,Document)||TimedActivationEdits(scene).SingleOrDefault(s=>s.Entry==shape.Entry) is not {} current||
             current.Trigger!=shape.Trigger||current.StartValue!=shape.StartValue||current.Timer!=shape.Timer||!values.IsValid)
             throw new InvalidOperationException(EditorLocalization.Get("ScriptTimedEditUnsupported"));
-        if(current.ChangedCount(values)==0)return false;
         var patch=new Dictionary<Guid,(string Property,JsonElement Value)>();
         if(values.Seconds!=current.Seconds)patch.Add(current.StartValue,("value",JsonSerializer.SerializeToElement(values.Seconds)));
         if(values.StartText!=current.Initial.StartText)patch.Add(current.StartMessage,("text",JsonSerializer.SerializeToElement(values.StartText)));
         if(values.EndText!=current.Initial.EndText)patch.Add(current.EndMessage,("text",JsonSerializer.SerializeToElement(values.EndText)));
+        if(values.Puzzle is {} feedback)
+        {
+            if(LinkedTimedPuzzle(scene,current) is not {} link||!link.Accepts(feedback))throw new InvalidOperationException(EditorLocalization.Get("ScriptTimedEditUnsupported"));
+            link.AddChanges(feedback,patch);
+        }
+        if(patch.Count==0)return false;
         var candidate=Document with{Nodes=Document.Nodes.Select(node=>patch.TryGetValue(node.Id,out var change)?node with
         {Properties=new Dictionary<string,JsonElement>(node.Properties){[change.Property]=change.Value}}:node).ToArray()};
         var checkedDraft=new SceneGraphDraft(candidate,_triggers,_sceneTargets,_sceneEntities,_sceneButtons,_hudElements,_sceneAnimations,

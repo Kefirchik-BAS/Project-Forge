@@ -745,7 +745,14 @@ public partial class MainWindow
         await VerifyCSharpBindingInspectorAsync(root);
         await VerifyCSharpBoundPreviewAsync(root);
         await VerifyCSharpExportDiagnosticsAsync(root);
-        await VerifyCSharpExportAsync(root);
+        // Canonical automatic Windows CI runs this identical consent/compile/play fixture again with the
+        // real published runtime and mandatory Game.exe marker. Keep it here for manual and specialist runs.
+        if (Environment.GetEnvironmentVariable("FORGE_TEST_PACKAGED_EXPORT_FOLLOWS") == "1")
+        {
+            Console.WriteLine("[Проверка окна] Сквозной C# экспорт: выполнит обязательная проверка настоящего пакета");
+            Console.Out.Flush();
+        }
+        else await VerifyCSharpExportAsync(root);
     }
 
 

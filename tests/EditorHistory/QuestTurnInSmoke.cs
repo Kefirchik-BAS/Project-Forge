@@ -1910,11 +1910,11 @@ public partial class MainWindow
         ForgeSceneEntity Object(string name,double x)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name},new ForgeTransform2D(x,0,0,1,1));
         ForgeSceneEntity Zone(ForgeSceneEntity e,int action=0)=>SceneBox2D.Write(e,new SceneBox2D(14,32,IsTrigger:true,TriggerAction:action));
         var player=SceneBox2D.Write(Object("Игрок",0),new SceneBox2D(4,4));
-        var first=Zone(ForgeSceneSprite2D.Write(Object("Реликвия",60),sprite));var second=Zone(ForgeSceneSprite2D.Write(Object("Реликвия",145),sprite));
+        var first=Zone(ForgeSceneSprite2D.Write(Object("Реликвия",60),sprite));var second=Zone(ForgeSceneSprite2D.Write(Object("Реликвия",145),sprite));var third=Zone(ForgeSceneSprite2D.Write(Object("Запасная реликвия",210),sprite));
         var finish=Zone(Object("Финиш",-45));var checkpoint=Zone(Object("Сохранение",95),6);
         var status=new HudText{Id=Guid.NewGuid(),Text="Цель",Anchor=HudAnchor.TopLeft,OffsetX=8,OffsetY=8,Width=340,Height=28,FontSize=17,Color="#FFFFFF"};
         var count=new HudText{Id=Guid.NewGuid(),Text=caption,Anchor=HudAnchor.TopLeft,OffsetX=8,OffsetY=40,Width=240,Height=28,FontSize=17,Color="#FFFFFF",Binding=new HudBinding{Source=HudValueSource.SessionInt,SessionKey=key}};
-        scene=SceneCheckpointAutosave.Write(SceneHud.Write(new ScenePlayer(player.Id,60).Write(scene with{Entities=[player,first,second,finish,checkpoint]}),new HudDocument{Version=1,Texts=[status,count]}),true);
+        scene=SceneCheckpointAutosave.Write(SceneHud.Write(new ScenePlayer(player.Id,60).Write(scene with{Entities=[player,first,second,third,finish,checkpoint]}),new HudDocument{Version=1,Texts=[status,count]}),true);
         await _projectService.SaveSceneAsync(project,scene);
         var catalog=await _projectService.LoadSceneCatalogAsync(project,scene);
         var draft=SceneGraphDraft.Create("Сбор",ProjectService.GraphTriggers(scene),ProjectService.GraphSceneTargets(scene,catalog),
@@ -1946,7 +1946,9 @@ public partial class MainWindow
             }
             void Configure(Window modal)
             {
-                Click(Find<Button>(modal,"CollectionObjectiveGroupSelectAll"));Find<TextBox>(modal,"CollectionObjectiveGroupKey").Text=key;Find<TextBox>(modal,"CollectionObjectiveGroupPrefix").Text=caption;
+                var items=Find<ListBox>(modal,"CollectionObjectiveGroupItems");
+                foreach(var id in new[]{first.Id,second.Id})items.SelectedItems!.Add(items.Items.Cast<object>().Single(o=>o.ToString()!.Contains(id.ToString("D"))));
+                Find<TextBox>(modal,"CollectionObjectiveGroupKey").Text=key;Find<TextBox>(modal,"CollectionObjectiveGroupPrefix").Text=caption;
                 var exit=Find<ComboBox>(modal,"CollectionObjectiveExit");exit.SelectedItem=exit.Items.Cast<object>().Single(o=>o.ToString()!.Contains(finish.Id.ToString("D")));
                 var hud=Find<ComboBox>(modal,"CollectionObjectiveHud");hud.SelectedItem=hud.Items.Cast<object>().Single(o=>o.ToString()!.Contains(status.Id.ToString("D")));
                 Find<TextBox>(modal,"CollectionObjectiveThreshold").Text="2";Find<TextBox>(modal,"CollectionObjectiveBlocked").Text=blocked;
@@ -2016,7 +2018,14 @@ public partial class MainWindow
         if(!ReferenceEquals(beforeEdit,editDraft.Document)||editDraft.CanUndo)throw new Exception("Invalid objective edit changed graph");
         var customized=Draft(beforeEdit with{Nodes=beforeEdit.Nodes.Select(n=>n.Id==shape.Failure?n with{Properties=new(n.Properties){["text"]=System.Text.Json.JsonSerializer.SerializeToElement("Чужая подпись")}}:n).ToArray()});
         if(customized.ObjectiveGateEdits(scene).Length!=0)throw new Exception("Customized objective incorrectly recognized");
-        const string editedReady="Одна реликвия достаточна",editedSuccess="Новая победа",editedBlocked="Нужна реликвия.";
+        const string editedReady="Реликвий достаточно",editedSuccess="Новая победа",editedBlocked="Соберите ещё реликвии.";
+        var composition=editDraft.LinkedCollectionObjective(scene,shape)??throw new Exception("Collection objective expansion not recognized");
+        var expansion=new ObjectiveGateEditValues(4,editedBlocked,editedSuccess,new(linked.Entry,initial,progress,editedReady),new(composition.Entities,[third.Id],2,caption));
+        if(!composition.Accepts(expansion)||composition.Accepts(expansion with{Threshold=5})||composition.Accepts(expansion with{Collection=expansion.Collection! with{Added=[third.Id,third.Id]}}))
+            throw new Exception("Collection expansion safe maximum or duplicate guard");
+        var altered=scene with{Entities=scene.Entities.Where(e=>e.Id!=third.Id).ToArray()};
+        try{editDraft.ApplyObjectiveGateEdit(altered,shape,expansion);throw new Exception("Removed expansion item accepted");}catch(InvalidOperationException){}
+        if(!ReferenceEquals(beforeEdit,editDraft.Document)||editDraft.CanUndo)throw new Exception("Invalid expansion changed draft");
         var editOpening=ShowSceneGraphAsync();GraphEditorWindow? editWindow=null;
         try
         {
@@ -2030,8 +2039,10 @@ public partial class MainWindow
             }
             void ConfigureEdit(Window modal)
             {
-                Find<TextBox>(modal,"ObjectiveEditThreshold").Text="1";Find<TextBox>(modal,"ObjectiveEditHint").Text=editedBlocked;Find<TextBox>(modal,"ObjectiveEditSuccess").Text=editedSuccess;
-                var hud=Find<ComboBox>(modal,"ObjectiveEditHud");hud.SelectedItem=hud.Items.Cast<object>().Single(o=>o.ToString()!.Contains(status.Id.ToString("D")));
+                Find<TextBox>(modal,"ObjectiveEditPickupAmount").Text="2";
+                var extras=Find<ListBox>(modal,"ObjectiveEditPickupExtras");extras.SelectedItems!.Add(extras.Items.Cast<object>().Single(o=>o.ToString()!.Contains(third.Id.ToString("D"))));
+                Find<TextBox>(modal,"ObjectiveEditThreshold").Text="4";Find<TextBox>(modal,"ObjectiveEditHint").Text=editedBlocked;Find<TextBox>(modal,"ObjectiveEditSuccess").Text=editedSuccess;
+                var hud=Find<ComboBox>(modal,"ObjectiveEditHud");if(hud.IsEnabled||hud.SelectedItem?.ToString()?.Contains(status.Id.ToString("D"))!=true)throw new Exception("Objective linked HUD not fixed");
                 Find<TextBox>(modal,"ObjectiveEditHudReady").Text=editedReady;
             }
             var modal=await OpenEdit();
@@ -2039,8 +2050,8 @@ public partial class MainWindow
             {
                 var apply=Find<Button>(modal,"ObjectiveEditApply");await Until(()=>!apply.IsEnabled,"Unchanged objective edit enabled");
                 ConfigureEdit(modal);await Until(()=>apply.IsEnabled&&Find<TextBlock>(modal,"ObjectiveEditPreview").Text!.Contains(status.Id.ToString("D"))&&Find<TextBlock>(modal,"ObjectiveEditPreview").Text!.Contains(editedReady),"Objective edit preview missing linked HUD");
-                Find<TextBox>(modal,"ObjectiveEditThreshold").Text="0";await Until(()=>!apply.IsEnabled,"Objective edit zero threshold enabled");
-                Find<TextBox>(modal,"ObjectiveEditThreshold").Text="1";await Until(()=>apply.IsEnabled,"Objective edit valid threshold disabled");
+                Find<TextBox>(modal,"ObjectiveEditThreshold").Text="5";await Until(()=>!apply.IsEnabled,"Objective edit unreachable old supply enabled");
+                Find<TextBox>(modal,"ObjectiveEditThreshold").Text="4";await Until(()=>apply.IsEnabled&&Find<TextBlock>(modal,"ObjectiveEditPreview").Text!.Contains(third.Id.ToString("D")),"Objective edit valid expansion disabled");
                 modal.UpdateLayout();await Task.Delay(100);CaptureTestWindow(modal,"collection-objective-edit");
                 Click(Find<Button>(modal,"ObjectiveEditCancel"));await Until(()=>!modal.IsVisible,"Objective edit cancel not closed");
             }finally{if(modal.IsVisible)modal.Close();}
@@ -2055,18 +2066,23 @@ public partial class MainWindow
         }finally{if(editWindow?.IsVisible==true)editWindow.Close(false);await editOpening;}
         var balanced=await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Edited objective source missing");
         var afterDraft=Draft(balanced.Document);var edited=afterDraft.ObjectiveGateEdits(scene).Single();var editedHud=afterDraft.LinkedObjectiveHuds(scene,edited).Single();
-        if(edited.Entry!=shape.Entry||edited.Threshold!=1||edited.Hint!=editedBlocked||edited.Initial.Success!=editedSuccess||editedHud.Entry!=linked.Entry||
-            editedHud.Initial.Threshold!=1||editedHud.Initial.ReadyText!=editedReady||!balanced.Document.Connections.SequenceEqual(saved.Document.Connections)||!sceneBytes.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)))
+        var restoredStart=saved.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;var expandedItems=afterDraft.CollectibleEdits(scene);
+        if(edited.Entry!=shape.Entry||edited.Threshold!=4||edited.Hint!=editedBlocked||edited.Initial.Success!=editedSuccess||editedHud.Entry!=linked.Entry||
+            editedHud.Initial.Threshold!=4||editedHud.Initial.ReadyText!=editedReady||saved.Document.Connections.Where(e=>e.FromNodeId!=restoredStart).Any(e=>!balanced.Document.Connections.Contains(e))||
+            expandedItems.Length!=3||expandedItems.Any(p=>p.Initial.Amount!=2)||composition.Pickups.Any(p=>!expandedItems.Any(q=>q.Entry==p.Entry&&q.Award==p.Award))||
+            balanced.Document.Nodes.Count(n=>n.NodeTypeId==GraphNodeTypes.CommandSessionInt&&SceneGraphDraft.ReadValue(n,"key")==CollectibleScriptSettings.FlagKey(third.Id))!=1||
+            !sceneBytes.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)))
             throw new Exception("Objective edit changed topology or failed linked HUD sync");
         try
         {
             OnRunClick(this,new RoutedEventArgs());OnPauseRuntimeClick(this,new RoutedEventArgs());var world=_runtimeService??throw new Exception("Edited objective F5 missing");await Task.Delay(80);world.SetPreviewFocus(true);
             void Walk(int direction,Func<bool> done){world.SetMovementKey(direction,true);for(int i=0;i<320&&!done()&&!world.GameEnded;i++)OnStepRuntimeClick(this,new RoutedEventArgs());world.SetMovementKey(direction,false);if(!done())throw new Exception("Edited objective F5 route not reached");}
-            Walk(1,()=>world.LogicStatus?.StartsWith(editedBlocked)==true);Walk(3,()=>world.SessionState.Read(key)==1);Walk(1,()=>world.GameWon);
-            if(world.SessionState.Read(key)!=1||!world.CaptureSnapshot().Single(e=>e.Id==second.Id).Visible)throw new Exception("Edited objective incorrectly collected second item");
+            Walk(1,()=>world.LogicStatus?.StartsWith(editedBlocked)==true);Walk(3,()=>world.SessionState.Read(key)==4);Walk(1,()=>world.GameWon);
+            if(world.SessionState.Read(key)!=4||!world.CaptureSnapshot().Single(e=>e.Id==third.Id).Visible)throw new Exception("Edited objective incorrectly collected additional item");
         }finally{StopRuntime();}
         string editedParent=Path.Combine(root.FullName,"ObjectiveEdited"),oldProfile=Path.Combine(root.FullName,"ObjectivePriorPartial");Directory.CreateDirectory(editedParent);
         var kept=CheckpointSaveStore.Autosave(oldProfile,exported.ProjectId);kept.Save(oldPartial);
+        string keptPath=Path.Combine(oldProfile,"ProjectForge","Saves",exported.ProjectId.ToString("N"),"checkpoint-auto.json");byte[] keptBytes=File.ReadAllBytes(keptPath);
         data=Path.Combine(Path.GetDirectoryName(await ProjectService.ExportGameAsync(runtime,editedParent,project,scene))!,"Data","Project.forgeproj");
         game=RuntimePreviewWindow.OpenGame(data,oldProfile);
         try
@@ -2074,10 +2090,13 @@ public partial class MainWindow
             Show();await Until(()=>Displays(initial),"Edited objective fresh reopen failed");game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.Escape});game.UpdateLayout();
             var slots=game.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="GameSaveSlotChoice");slots.SelectedIndex=CheckpointSaveStore.SlotCount;
             var load=Action(game,"GameLoadCheckpoint");await Until(()=>load.IsEffectivelyVisible&&load.IsEnabled,"Edited objective old save unavailable");Click(load);
-            await Until(()=>Displays(editedReady)&&Displays(caption+"1"),"Edited objective did not re-evaluate old count");
+            await Until(()=>Displays(progress)&&Displays(caption+"1"),"Edited objective did not preserve old count");
+            if(!keptBytes.SequenceEqual(File.ReadAllBytes(keptPath)))throw new Exception("Edited objective old save rewritten");
             CaptureTestWindow(game,"collection-objective-edited-restore");
+            Move(PhysicalKey.D,true);await Until(()=>Displays(caption+"3"),"Edited objective second old item yield missing");
+            await Until(()=>Displays(editedReady)&&Displays(caption+"5"),"Edited objective new pickup/threshold missing");Move(PhysicalKey.D,false);
             Move(PhysicalKey.A,true);await Until(()=>Displays(editedSuccess),"Edited objective old save victory missing");Move(PhysicalKey.A,false);
-            if(!Displays(caption+"1"))throw new Exception("Edited objective old stock changed");
+            if(!Displays(caption+"5"))throw new Exception("Edited objective old stock changed");
         }finally{game.Close();}
     }
 
@@ -4907,7 +4926,158 @@ public partial class MainWindow
         }finally{opened?.Close();if(startup.IsVisible)startup.Close();}
         if(originals.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key)))||authored.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key))))
             throw new Exception("Relay source/template changed during play/export");
+        await VerifyTimedPuzzleWizardAsync(root);
     }
+
+    /// <summary>Create the same timed core through the actual existing wizard and prove its independent one-Undo F5 route.</summary>
+    private async Task VerifyTimedPuzzleWizardAsync(DirectoryInfo root)
+    {
+        const string key="Relay.Seconds";
+        string L(string resource)=>EditorLocalization.Get(resource);
+        var project=await _projectService.CreateFromTemplateAsync(root.FullName,"Timed puzzle authoring",Path.GetFullPath("samples/2D-Demo"),timedRelay:true);
+        var scene=await _projectService.LoadMainSceneAsync(project);var catalog=await _projectService.LoadSceneCatalogAsync(project,scene);
+        var targets=ProjectService.GraphSceneTargets(scene,catalog);var station=scene.Entities.Single(e=>e.Name==L("RelayConsole"));
+        var exit=scene.Entities.Single(e=>e.Name==L("RelayFinish"));var lamp=scene.Entities.Single(e=>e.Name==L("RelayLamp"));
+        var actor=ScenePlayer.Read(scene).Id??throw new Exception("Timed wizard actor missing");var hud=SceneHud.Read(scene);var button=hud.Buttons.Single();
+        var options=new TimedPuzzleSettings(station.Id,lamp.Id,exit.Id,new(key,6,L("RelayStart"),L("RelayExpired"),"E",button.Id),L("RelayBlocked"),ObjectiveGateAction.Win,null);
+        var existing=await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Timed wizard template source missing");
+        var blank=SceneGraphDraft.Create("Timed authoring",ProjectService.GraphTriggers(scene),targets,ProjectService.GraphEntities(scene),
+            ProjectService.GraphButtons(scene),ProjectService.GraphHudElements(scene),hudTexts:ProjectService.GraphHudTexts(scene));
+        var original=blank.Document;
+        foreach(var invalid in new[]{options with{Exit=station.Id},options with{Indicator=actor},options with{Timer=options.Timer with{Seconds=0}},options with{Timer=options.Timer with{Seconds=301}},
+            options with{Timer=options.Timer with{Key="W"}},options with{Timer=options.Timer with{Key=null,Button=null}},options with{Action=ObjectiveGateAction.ChangeScene,Destination=Guid.NewGuid()}})
+        {
+            try{blank.InsertTimedPuzzle(scene,invalid);throw new Exception("Invalid timed puzzle accepted");}catch(InvalidOperationException){}
+            if(!ReferenceEquals(blank.Document,original)||blank.CanUndo)throw new Exception("Invalid timed puzzle partially changed graph");
+        }
+        var competing=new SceneGraphDraft(original,ProjectService.GraphTriggers(scene),targets,ProjectService.GraphEntities(scene),
+            ProjectService.GraphButtons(scene),ProjectService.GraphHudElements(scene),hudTexts:ProjectService.GraphHudTexts(scene));
+        var writer=competing.AddNode(GraphNodeTypes.CommandSessionInt,40,3000);competing.SetProperties(writer,key,null,1,sessionOperation:"set");
+        if(options.SourcesAvailable(scene,competing.Document,targets))throw new Exception("Timed puzzle accepted occupied countdown key");
+        var source=await ProjectService.SaveSceneGraphAsync(project,scene,original,existing.Digest);
+        var sceneBytes=File.ReadAllBytes(scene.SceneFilePath);
+        await ShowProjectAsync(project);var opening=ShowSceneGraphAsync();GraphEditorWindow? graph=null;
+        async Task Until(Func<bool> ready,string error){for(int i=0;i<240&&!ready();i++)await Task.Delay(40);if(!ready())throw new Exception(error);}
+        static T Find<T>(Window w,string name)where T:Control=>w.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Button Action(Window w,string resource)=>w.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L(resource));
+        try
+        {
+            await Until(()=>(graph=OwnedWindows.OfType<GraphEditorWindow>().SingleOrDefault(w=>w.IsVisible)) is not null,"Timed wizard graph missing");
+            var editor=graph!;Click(Action(editor,"GraphRecipes"));
+            await Until(()=>editor.OwnedWindows.Any(w=>w.IsVisible&&w.Title==L("GraphRecipes")),"Timed wizard modal missing");
+            var modal=editor.OwnedWindows.Single(w=>w.IsVisible&&w.Title==L("GraphRecipes"));
+            try
+            {
+                Find<ComboBox>(modal,"GraphRecipeChoice").SelectedIndex=11;
+                var mode=Find<ComboBox>(modal,"SwitchPuzzleMode");var insert=Find<Button>(modal,"GraphRecipeInsert");
+                if(mode.SelectedIndex!=0||insert.IsEnabled)throw new Exception("Existing binary wizard default changed");
+                mode.SelectedIndex=1;await Until(()=>Find<TextBox>(modal,"SwitchPuzzleSeconds").IsEffectivelyVisible&&!Find<TextBox>(modal,"SwitchPuzzleOn").IsEffectivelyVisible,"Timed wizard mode not explicit");
+                void Choose(string name,Guid id){var list=Find<ComboBox>(modal,name);list.SelectedItem=list.Items.Cast<object>().Single(o=>o.ToString()!.Contains(id.ToString("D")));}
+                Choose("SwitchPuzzleStation",station.Id);Choose("SwitchPuzzleLamp",lamp.Id);Choose("SwitchPuzzleExit",exit.Id);Choose("SwitchPuzzleButton",button.Id);
+                Find<ComboBox>(modal,"SwitchPuzzleKey").SelectedItem="E";Find<TextBox>(modal,"SwitchPuzzleState").Text=key;var seconds=Find<TextBox>(modal,"SwitchPuzzleSeconds");
+                seconds.Text="0";await Until(()=>!insert.IsEnabled,"Timed wizard accepted zero seconds");seconds.Text="301";await Until(()=>!insert.IsEnabled,"Timed wizard accepted oversized countdown");
+                seconds.Text="6";Find<TextBox>(modal,"SwitchPuzzleStart").Text=options.Timer.StartText;Find<TextBox>(modal,"SwitchPuzzleExpired").Text=options.Timer.EndText;
+                Find<TextBox>(modal,"SwitchPuzzleBlocked").Text=options.Blocked;
+                mode.SelectedIndex=0;await Until(()=>Find<TextBox>(modal,"SwitchPuzzleOn").IsEffectivelyVisible&&!seconds.IsEffectivelyVisible,"Binary mode changed after timed selection");
+                mode.SelectedIndex=1;await Until(()=>seconds.IsEffectivelyVisible&&seconds.Text=="6"&&Find<TextBox>(modal,"SwitchPuzzleState").Text==key,"Timed mode lost authored settings");
+                await Until(()=>insert.IsEnabled&&new[]{station.Id,lamp.Id,exit.Id,button.Id}.All(id=>Find<TextBlock>(modal,"SwitchPuzzlePreview").Text!.Contains(id.ToString("D")))&&
+                    Find<TextBlock>(modal,"SwitchPuzzlePreview").Text!.Contains(key),"Timed wizard exact preview missing");
+                modal.UpdateLayout();await Task.Delay(80);CaptureTestWindow(modal,"timed-puzzle-wizard");Click(insert);await Until(()=>!modal.IsVisible,"Timed wizard did not insert");
+            }finally{if(modal.IsVisible)modal.Close();}
+            await Until(()=>editor.IsEnabled&&Action(editor,"GraphUndo").IsEnabled,"Timed puzzle Undo missing");
+            var before=await ProjectService.ReadSceneGraphSourceAsync(project,scene);if(before?.Digest!=source.Digest)throw new Exception("Timed puzzle wrote before Save");
+            Click(Action(editor,"GraphUndo"));await Until(()=>!Action(editor,"GraphUndo").IsEnabled&&Action(editor,"GraphRedo").IsEnabled,"Timed puzzle not one Undo");
+            Click(Action(editor,"GraphRedo"));await Until(()=>Action(editor,"GraphUndo").IsEnabled,"Timed puzzle Redo missing");
+            Click(Action(editor,"SaveNow"));await Until(()=>!editor.IsVisible,"Timed puzzle save failed");await opening;
+        }finally{if(graph?.IsVisible==true)graph.Close(false);await opening;}
+        var saved=await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Timed puzzle saved graph missing");
+        var draft=new SceneGraphDraft(saved.Document,ProjectService.GraphTriggers(scene),targets,ProjectService.GraphEntities(scene),
+            ProjectService.GraphButtons(scene),ProjectService.GraphHudElements(scene),hudTexts:ProjectService.GraphHudTexts(scene));
+        var timer=draft.TimedActivationEdits(scene).Single();var gate=draft.ObjectiveGateEdits(scene).Single();
+        if(timer.Trigger!=station.Id||timer.RemainingKey!=key||timer.Seconds!=6||timer.Button!=button.Id||timer.Key!="E"||gate.Trigger!=exit.Id||gate.Threshold!=1||gate.Key!=key||
+            gate.Action!=ObjectiveGateAction.Win||saved.Document.Nodes.Count(n=>n.NodeTypeId==GraphNodeTypes.SetVisible&&SceneGraphDraft.ReadId(n,"entity_id")==lamp.Id)!=2||
+            draft.SwitchPuzzleEdits(scene).Length!=0||!sceneBytes.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)))throw new Exception("Timed wizard lost timer editability, exact mode, scene or gate identity");
+        var link=draft.LinkedTimedPuzzle(scene,timer)??throw new Exception("Timed linked puzzle edit not recognized");
+        var revisedFeedback=link.Initial with{Key="J",Hint="Вернитесь к пульту.",Success="Маршрут завершён!"};
+        var revisedValues=new TimedActivationEditValues(8,"Восемь секунд!","Время вышло.",revisedFeedback);
+        if(draft.ApplyTimedActivationEdit(scene,timer,timer.Initial with{Puzzle=link.Initial})||draft.CanUndo)throw new Exception("Timed linked no-op mutated graph");
+        try{draft.ApplyTimedActivationEdit(scene,timer,revisedValues with{Puzzle=revisedFeedback with{Key="W"}});throw new Exception("Timed linked movement key accepted");}catch(InvalidOperationException){}
+        string runtime=Path.Combine(root.FullName,"TimedPuzzleEditRuntime"),parent=Path.Combine(root.FullName,"TimedPuzzleEditOld"),saves=Path.Combine(root.FullName,"TimedPuzzleEditSaves");
+        Directory.CreateDirectory(Path.Combine(runtime,"Engine"));Directory.CreateDirectory(Path.Combine(runtime,"Editor"));Directory.CreateDirectory(parent);
+        File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");WriteRuntimeFixtureManifest(runtime);
+        string Data(string exe)=>Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj");
+        string data=Data(await ProjectService.ExportGameAsync(runtime,parent,project,scene));var exported=await _projectService.OpenAsync(data);var auto=CheckpointSaveStore.Autosave(saves,exported.ProjectId);
+        var game=RuntimePreviewWindow.OpenGame(data,saves);
+        bool Displays(string t)=>game.GetVisualDescendants().OfType<TextBlock>().Any(label=>label.IsEffectivelyVisible&&label.Text==t);
+        void Move(PhysicalKey k,bool down)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=down?KeyDownEvent:KeyUpEvent,PhysicalKey=k});
+        Border? Marker(Guid id)=>game.GetVisualDescendants().OfType<Border>().FirstOrDefault(b=>b.Tag is Guid tag&&tag==id&&b.IsEffectivelyVisible);
+        static double Center(Border visual)=>Canvas.GetLeft(visual)+visual.Width*.5;
+        int oldSeconds;byte[] oldSlot;
+        string slotPath=Path.Combine(saves,"ProjectForge","Saves",exported.ProjectId.ToString("N"),"checkpoint-auto.json");
+        try
+        {
+            game.Width=640;game.Height=420;game.Show();await Until(()=>Displays(L("RelayCount")+"0"),"Timed puzzle old game missing");
+            Move(PhysicalKey.D,true);await Until(()=>Marker(actor) is {} p&&Marker(station.Id) is {} st&&Center(p)>=Center(st)&&Displays(options.Timer.NearPrompt),"Timed puzzle old station missing");Move(PhysicalKey.D,false);
+            Click(game.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid id&&id==button.Id));
+            await Until(()=>Displays(L("RelayCount")+"6"),"Timed puzzle old activation");
+            Move(PhysicalKey.D,true);await Until(()=>auto.Exists()&&auto.Load().Session.Any(v=>v.Key==key&&v.Value>=4),"Timed puzzle old checkpoint missing");Move(PhysicalKey.D,false);
+            oldSeconds=auto.Load().Session.Single(v=>v.Key==key).Value;oldSlot=File.ReadAllBytes(slotPath);
+        }finally{game.Close();}
+        await ShowProjectAsync(project);var editing=ShowSceneGraphAsync();GraphEditorWindow? editWindow=null;
+        try
+        {
+            await Until(()=>(editWindow=OwnedWindows.OfType<GraphEditorWindow>().SingleOrDefault(w=>w.IsVisible)) is not null,"Timed linked graph missing");
+            var editor=editWindow!;Click(Action(editor,"GraphMoreTools"));var launch=Find<Button>(editor,"GraphTimedActivationEditButton");
+            await Until(()=>launch.IsEffectivelyVisible&&launch.IsEnabled,"Timed linked editor unavailable");Click(launch);
+            await Until(()=>editor.OwnedWindows.OfType<TimedActivationEditWindow>().Any(w=>w.IsVisible),"Timed linked modal missing");
+            var modal=editor.OwnedWindows.OfType<TimedActivationEditWindow>().Single(w=>w.IsVisible);
+            try
+            {
+                var apply=Find<Button>(modal,"TimedEditApply");if(apply.IsEnabled)throw new Exception("Timed linked implicit apply");
+                Find<TextBox>(modal,"TimedEditSeconds").Text="8";Find<TextBox>(modal,"TimedEditStart").Text=revisedValues.StartText;Find<TextBox>(modal,"TimedEditEnd").Text=revisedValues.EndText;
+                Find<ComboBox>(modal,"TimedPuzzleEditKey").SelectedItem="J";Find<TextBox>(modal,"TimedPuzzleEditHint").Text=revisedFeedback.Hint;Find<TextBox>(modal,"TimedPuzzleEditSuccess").Text=revisedFeedback.Success;
+                await Until(()=>apply.IsEnabled&&Find<TextBlock>(modal,"TimedEditPreview").Text!.Contains(exit.Id.ToString("D"))&&Find<TextBlock>(modal,"TimedEditPreview").Text!.Contains(revisedFeedback.Success),"Timed linked preview missing");
+                modal.UpdateLayout();await Task.Delay(80);CaptureTestWindow(modal,"timed-puzzle-linked-edit");Click(apply);await Until(()=>!modal.IsVisible,"Timed linked apply did not close");
+            }finally{if(modal.IsVisible)modal.Close();}
+            await Until(()=>editor.IsEnabled&&Action(editor,"GraphUndo").IsEnabled,"Timed linked Undo missing");Click(Action(editor,"GraphUndo"));
+            await Until(()=>!Action(editor,"GraphUndo").IsEnabled&&Action(editor,"GraphRedo").IsEnabled,"Timed linked not one Undo");
+            Click(Action(editor,"GraphRedo"));await Until(()=>Action(editor,"GraphUndo").IsEnabled,"Timed linked Redo missing");
+            Click(Action(editor,"SaveNow"));await Until(()=>!editor.IsVisible,"Timed linked Save failed");await editing;
+        }finally{if(editWindow?.IsVisible==true)editWindow.Close(false);await editing;}
+        var revised=await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Timed linked revised graph missing");
+        var next=new SceneGraphDraft(revised.Document,ProjectService.GraphTriggers(scene),targets,ProjectService.GraphEntities(scene),ProjectService.GraphButtons(scene),ProjectService.GraphHudElements(scene),hudTexts:ProjectService.GraphHudTexts(scene));
+        var after=next.TimedActivationEdits(scene).Single();var afterLink=next.LinkedTimedPuzzle(scene,after)??throw new Exception("Timed linked re-edit not recognized");
+        var touched=new[]{timer.StartValue,timer.StartMessage,timer.EndMessage,link.KeyNode!.Value,link.Prompt,link.Gate.Failure,link.Gate.Success}.ToHashSet();
+        var reversed=revised.Document with{Nodes=revised.Document.Nodes.Select(n=>touched.Contains(n.Id)?saved.Document.Nodes.Single(old=>old.Id==n.Id):n).ToArray()};
+        if(after.Seconds!=8||after.Key!="J"||afterLink.Initial!=revisedFeedback||afterLink.Lamp!=lamp.Id||afterLink.Gate.Entry!=gate.Entry||!saved.Bytes.SequenceEqual(GraphJson.Serialize(reversed)))throw new Exception("Timed linked edit changed unrelated graph");
+        try
+        {
+            OnRunClick(this,new RoutedEventArgs());OnPauseRuntimeClick(this,new RoutedEventArgs());var world=_runtimeService??throw new Exception("Timed wizard F5 missing");await Task.Delay(80);world.SetPreviewFocus(true);
+            void Step(int ticks){for(int n=0;n<ticks;n++)OnStepRuntimeClick(this,new RoutedEventArgs());}
+            double X()=>world.CaptureSnapshot().Single(e=>e.Id==actor).Transform.PositionX;
+            double Y()=>world.CaptureSnapshot().Single(e=>e.Id==actor).Transform.PositionY;
+            void Walk(int direction,Func<bool> done){world.SetMovementKey(direction,true);for(int n=0;n<260&&!done()&&!world.GameEnded;n++)Step(1);world.SetMovementKey(direction,false);if(!done())throw new Exception("Timed wizard F5 route not reached");}
+            if(world.SessionState.Read(key)!=0||world.CaptureSnapshot().Single(e=>e.Id==lamp.Id).Visible)throw new Exception("Timed wizard initial state");
+            Walk(3,()=>X()>=-210);world.SetGraphKey("E",true);Step(1);world.SetGraphKey("E",false);if(world.SessionState.Read(key)!=0)throw new Exception("Timed linked old key still active");
+            world.SetGraphKey("J",true);Step(16);world.SetGraphKey("J",false);
+            if(world.SessionState.Read(key)!=8||!world.CaptureSnapshot().Single(e=>e.Id==lamp.Id).Visible)throw new Exception("Timed wizard activation failed");
+            Walk(3,()=>X()>=-130);Walk(0,()=>Y()<=-85);Walk(3,()=>world.GameWon);
+            if(world.SessionState.Read(key)<1||world.GameLost)throw new Exception("Timed wizard F5 gated exit failed");
+        }finally{StopRuntime();}
+        string revisedParent=Path.Combine(root.FullName,"TimedPuzzleEditNew");Directory.CreateDirectory(revisedParent);
+        data=Data(await ProjectService.ExportGameAsync(runtime,revisedParent,project,scene));RuntimePreviewWindow? opened=null;
+        var startup=RuntimePreviewWindow.OpenStandaloneLaunch(data,g=>{opened=g;g.Width=640;g.Height=420;g.Show();},saves);
+        try
+        {
+            startup.Show();Click(Find<Button>(startup,"GameLaunchContinue"));game=opened??throw new Exception("Timed linked old Continue missing");
+            await Until(()=>Displays(L("RelayCount")+oldSeconds),"Timed linked old countdown reset to new duration");
+            if(!oldSlot.SequenceEqual(File.ReadAllBytes(slotPath)))throw new Exception("Timed linked old save rewritten");
+            Move(PhysicalKey.W,true);await Until(()=>Marker(actor) is {} p&&Marker(exit.Id) is {} e&&Canvas.GetTop(p)+p.Height*.5<=Canvas.GetTop(e)+e.Height*.5,"Timed linked upper route missing");Move(PhysicalKey.W,false);
+            Move(PhysicalKey.D,true);await Until(()=>Displays(revisedFeedback.Success),"Timed linked old session failed edited exit");Move(PhysicalKey.D,false);
+        }finally{opened?.Close();if(startup.IsVisible)startup.Close();}
+    }
+
 
     /// <summary>Author a proximity countdown via the real picker, verify exact timer events and play/reload exported Data.</summary>
     private async Task VerifyTimedActivationRecipeAsync(DirectoryInfo root)
@@ -5595,7 +5765,8 @@ public partial class MainWindow
     /// <summary>Author three linked puzzle objects through one real modal and play both saved states without custom code.</summary>
     private async Task VerifySwitchPuzzleRecipeAsync(DirectoryInfo root)
     {
-        const string key="Puzzle.Power",on="Пульт включён",off="Пульт выключен",blocked="Нужна энергия.",count="Энергия: ";
+        const string key="Puzzle.Power",on="Пульт включён",off="Пульт выключен",blocked="Нужна энергия.",count="Энергия: ",
+            newOn="Свет включён",newOff="Свет выключен",newHint="Включите освещение.",newSuccess="Путь открыт!";
         string L(string resource)=>EditorLocalization.Get(resource);
         var project=await _projectService.CreateAsync(root.FullName,"Пульт и выход");
         string folder=Path.GetDirectoryName(project.ProjectFilePath)!,asset="Assets/Sprites/crystal.png";
@@ -5606,9 +5777,10 @@ public partial class MainWindow
         var player=SceneBox2D.Write(Object("Игрок",0),new SceneBox2D(4,4));var station=Zone("Пульт",60);var exit=Zone("Выход",170);var checkpoint=Zone("Точка",110,6);
         var lamp=ForgeSceneSprite2D.Write(Object("Лампа",60,-40),asset);
         var button=new HudButton{Id=Guid.NewGuid(),Text="Пульт",Anchor=HudAnchor.TopRight,OffsetX=12,OffsetY=12,Width=160,Height=40,FontSize=16,Color="#FFFFFF",Background="#205040"};
+        var replacementButton=button with{Id=Guid.NewGuid(),Text="Новый пульт",OffsetY=60};
         var text=new HudText{Id=Guid.NewGuid(),Text=count,Anchor=HudAnchor.TopLeft,OffsetX=12,OffsetY=8,Width=260,Height=30,FontSize=17,Color="#FFFFFF",Binding=new HudBinding{Source=HudValueSource.SessionInt,SessionKey=key}};
         scene=SceneCheckpointAutosave.Write(SceneHud.Write(new ScenePlayer(player.Id,80).Write(scene with{Entities=[player,station,exit,checkpoint,lamp]}),
-            new HudDocument{Version=1,Texts=[text],Buttons=[button]}),true);
+            new HudDocument{Version=1,Texts=[text],Buttons=[button,replacementButton]}),true);
         await _projectService.SaveSceneAsync(project,scene);
         var target=await _projectService.CreateSceneAsync(project,"Соседняя комната");
         var catalog=await _projectService.LoadSceneCatalogAsync(project,scene);var destinations=ProjectService.GraphSceneTargets(scene,catalog);
@@ -5665,6 +5837,21 @@ public partial class MainWindow
             Click(Action(editor,"SaveNow"));await Until(()=>!editor.IsVisible,"Puzzle Save missing");await opening;
         }finally{if(graph?.IsVisible==true)graph.Close(false);await opening;}
         var saved=await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Puzzle saved graph missing");
+        SceneGraphDraft EditDraft(GraphDocument document)=>new(document,ProjectService.GraphTriggers(scene),destinations,ProjectService.GraphEntities(scene),ProjectService.GraphButtons(scene),ProjectService.GraphHudElements(scene),hudTexts:ProjectService.GraphHudTexts(scene));
+        var exact=EditDraft(saved.Document);var shape=exact.SwitchPuzzleEdits(scene).Single();var edit=new SwitchPuzzleEditValues("J",replacementButton.Id,newOn,newOff,newHint,newSuccess);
+        if(shape.Station!=station.Id||shape.Lamp!=lamp.Id||shape.Gate.Trigger!=exit.Id||shape.Key!="E"||shape.Button!=button.Id||
+            exact.ApplySwitchPuzzleEdit(scene,shape,shape.Initial)||exact.CanUndo)throw new Exception("Puzzle re-edit exact initial/no-op");
+        foreach(var invalid in new[]{edit with{Key="W"},edit with{Key=null},edit with{Button=null},edit with{On=""}})
+        {
+            try{exact.ApplySwitchPuzzleEdit(scene,shape,invalid);throw new Exception("Puzzle invalid re-edit accepted");}catch(InvalidOperationException){}
+            if(!ReferenceEquals(exact.Document,saved.Document)||exact.CanUndo)throw new Exception("Invalid puzzle re-edit changed graph");
+        }
+        var occupiedDraft=EditDraft(saved.Document);var otherKey=occupiedDraft.AddNode(GraphNodeTypes.KeyDown,40,12000);occupiedDraft.SetProperties(otherKey,"J",null,0);
+        occupiedDraft.Connect(otherKey,"out",occupiedDraft.AddNode(GraphNodeTypes.End,320,12000));
+        var otherClick=occupiedDraft.AddNode(GraphNodeTypes.UiClick,40,12300);occupiedDraft.SetProperties(otherClick,"",replacementButton.Id,0);
+        occupiedDraft.Connect(otherClick,"out",occupiedDraft.AddNode(GraphNodeTypes.End,320,12300));
+        var occupied=occupiedDraft.SwitchPuzzleEdits(scene).Single();
+        if(occupied.FreeKeys.Contains("J")||occupied.FreeButtons.Contains(replacementButton.Id)||occupied.Accepts(edit))throw new Exception("Puzzle re-edit offered occupied input");
         if(!sceneBytes.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath))||saved.Document.Nodes.Count(n=>n.NodeTypeId==GraphNodeTypes.CommandSessionInt&&SceneGraphDraft.ReadValue(n,"key")==key)!=2||
             saved.Document.Nodes.Count(n=>n.NodeTypeId==GraphNodeTypes.Win)!=1||saved.Document.Nodes.Count(n=>n.NodeTypeId==GraphNodeTypes.SetVisible&&SceneGraphDraft.ReadId(n,"entity_id")==lamp.Id)!=2||
             original.Nodes.Any(n=>!saved.Document.Nodes.Any(m=>m.Id==n.Id)))throw new Exception("Puzzle changed existing scene/graph or duplicated actions");
@@ -5695,11 +5882,13 @@ public partial class MainWindow
         static double Center(Border visual)=>Canvas.GetLeft(visual)+visual.Width*.5;
         bool At(Guid zone,bool right)=>Marker(player.Id) is {} p&&Marker(zone) is {} z&&(right?Center(p)>=Center(z):Center(p)<=Center(z));
         void Move(PhysicalKey k,bool down)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=down?KeyDownEvent:KeyUpEvent,PhysicalKey=k});
-        void Use()=>Click(game.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid id&&id==button.Id));
+        void Use(Guid? id=null)=>Click(game.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid tag&&tag==(id??button.Id)));
+        string inactiveSaves=Path.Combine(root.FullName,"SwitchPuzzleInactiveOld");var inactive=CheckpointSaveStore.Autosave(inactiveSaves,exported.ProjectId);
+        string Slot(string profile)=>Path.Combine(profile,"ProjectForge","Saves",exported.ProjectId.ToString("N"),"checkpoint-auto.json");
         try
         {
             game.Width=640;game.Height=420;game.Show();await Until(()=>Displays(count+0)&&!Lit(),"Puzzle standalone initial");
-            Move(PhysicalKey.D,true);await Until(()=>At(exit.Id,true)&&Displays(options.Gate.FailurePrefix+"0")&&auto.Exists()&&!auto.Load().Session.Any(v=>v.Key==key&&v.Value!=0),"Puzzle standalone unpowered route");Move(PhysicalKey.D,false);
+            Move(PhysicalKey.D,true);await Until(()=>At(exit.Id,true)&&Displays(options.Gate.FailurePrefix+"0")&&auto.Exists()&&!auto.Load().Session.Any(v=>v.Key==key&&v.Value!=0),"Puzzle standalone unpowered route");Move(PhysicalKey.D,false);inactive.Save(auto.Load());
         }finally{game.Close();}
         RuntimePreviewWindow? opened=null;
         Window Launch()=>RuntimePreviewWindow.OpenStandaloneLaunch(data,g=>{opened=g;g.Width=640;g.Height=420;g.Show();},saves);
@@ -5712,16 +5901,71 @@ public partial class MainWindow
             Use();await Until(()=>Displays(count+1)&&Lit(),"Puzzle standalone on");
             Move(PhysicalKey.D,true);await Until(()=>auto.Exists()&&auto.Load().ZoneId==checkpoint.Id&&auto.Load().Session.Any(v=>v.Key==key&&v.Value==1),"Puzzle active checkpoint");Move(PhysicalKey.D,false);
         }finally{opened?.Close();if(launch.IsVisible)launch.Close();}
+        byte[] oldActive=File.ReadAllBytes(Slot(saves)),oldInactive=File.ReadAllBytes(Slot(inactiveSaves));
+        // Reconfigure the actual puzzle after both old on/off checkpoints already exist.
+        await ShowProjectAsync(project);var editing=ShowSceneGraphAsync();GraphEditorWindow? editWindow=null;
+        try
+        {
+            await Until(()=>(editWindow=OwnedWindows.OfType<GraphEditorWindow>().SingleOrDefault(w=>w.IsVisible)) is not null,"Puzzle re-edit graph missing");
+            var editor=editWindow!;Click(Action(editor,"GraphMoreTools"));
+            var launchEdit=Find<Button>(editor,"GraphSwitchPuzzleEditButton");await Until(()=>launchEdit.IsEffectivelyVisible&&launchEdit.IsEnabled,"Puzzle re-edit unavailable");Click(launchEdit);
+            await Until(()=>editor.OwnedWindows.OfType<SwitchPuzzleEditWindow>().Any(w=>w.IsVisible),"Puzzle re-edit modal missing");
+            var modal=editor.OwnedWindows.OfType<SwitchPuzzleEditWindow>().Single(w=>w.IsVisible);
+            try
+            {
+                var apply=Find<Button>(modal,"SwitchPuzzleEditApply");if(apply.IsEnabled)throw new Exception("Puzzle re-edit implicit changes");
+                var newKey=Find<ComboBox>(modal,"SwitchPuzzleEditKey");var newButton=Find<ComboBox>(modal,"SwitchPuzzleEditButton");
+                if(newKey.Items.Cast<object>().Any(x=>x.ToString()=="W"))throw new Exception("Puzzle offered movement key");
+                newKey.SelectedItem="J";newButton.SelectedItem=newButton.Items.Cast<object>().Single(x=>x.ToString()!.Contains(replacementButton.Id.ToString("D")));
+                Find<TextBox>(modal,"SwitchPuzzleEditOn").Text=newOn;Find<TextBox>(modal,"SwitchPuzzleEditOff").Text=newOff;
+                Find<TextBox>(modal,"SwitchPuzzleEditHint").Text=newHint;Find<TextBox>(modal,"SwitchPuzzleEditSuccess").Text=newSuccess;
+                await Until(()=>apply.IsEnabled&&new[]{station.Id,lamp.Id,exit.Id,button.Id,replacementButton.Id}.All(id=>Find<TextBlock>(modal,"SwitchPuzzleEditPreview").Text!.Contains(id.ToString("D"))),"Puzzle re-edit preview missing identities");
+                modal.UpdateLayout();await Task.Delay(80);CaptureTestWindow(modal,"switch-puzzle-edit-preview");Click(apply);await Until(()=>!modal.IsVisible,"Puzzle re-edit close missing");
+            }finally{if(modal.IsVisible)modal.Close();}
+            await Until(()=>editor.IsEnabled&&Action(editor,"GraphUndo").IsEnabled,"Puzzle re-edit Undo missing");Click(Action(editor,"GraphUndo"));
+            await Until(()=>!Action(editor,"GraphUndo").IsEnabled&&Action(editor,"GraphRedo").IsEnabled,"Puzzle re-edit not one Undo");
+            Click(Action(editor,"GraphRedo"));await Until(()=>Action(editor,"GraphUndo").IsEnabled,"Puzzle re-edit Redo missing");
+            Click(Action(editor,"SaveNow"));await Until(()=>!editor.IsVisible,"Puzzle re-edit Save missing");await editing;
+        }finally{if(editWindow?.IsVisible==true)editWindow.Close(false);await editing;}
+        var revised=await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Puzzle revised graph missing");
+        var revisedShape=EditDraft(revised.Document).SwitchPuzzleEdits(scene).Single();
+        var touched=new[]{shape.KeyNode!.Value,shape.ButtonNode!.Value,shape.Prompt,shape.OnNode,shape.OffNode,shape.Gate.Failure,shape.Gate.Success}.ToHashSet();
+        var reversed=revised.Document with{Nodes=revised.Document.Nodes.Select(n=>touched.Contains(n.Id)?saved.Document.Nodes.Single(old=>old.Id==n.Id):n).ToArray()};
+        if(revisedShape.Initial!=edit||revisedShape.Entry!=shape.Entry||revisedShape.Lamp!=shape.Lamp||revisedShape.Gate.Entry!=shape.Gate.Entry||
+            revisedShape.StateKey!=key||revisedShape.Gate.Threshold!=1||!saved.Bytes.SequenceEqual(GraphJson.Serialize(reversed)))throw new Exception("Puzzle re-edit changed state/shape or unrelated graph");
+        try
+        {
+            OnRunClick(this,new RoutedEventArgs());OnPauseRuntimeClick(this,new RoutedEventArgs());var world=_runtimeService??throw new Exception("Puzzle revised F5 absent");await Task.Delay(80);world.SetPreviewFocus(true);
+            void StepEdit(int ticks){for(int i=0;i<ticks;i++)OnStepRuntimeClick(this,new RoutedEventArgs());}
+            world.SetMovementKey(3,true);for(int i=0;i<180&&world.CaptureSnapshot().Single(e=>e.Id==player.Id).Transform.PositionX<60;i++)StepEdit(1);world.SetMovementKey(3,false);
+            world.SetGraphKey("E",true);StepEdit(1);world.SetGraphKey("E",false);world.QueueHudClick(button.Id);StepEdit(16);
+            if(world.SessionState.Read(key)!=0)throw new Exception("Puzzle old F5 bindings still active");
+            world.SetGraphKey("J",true);StepEdit(16);world.SetGraphKey("J",false);if(world.SessionState.Read(key)!=1||!world.CaptureSnapshot().Single(e=>e.Id==lamp.Id).Visible)throw new Exception("Puzzle revised F5 activation");
+            world.QueueHudClick(replacementButton.Id);StepEdit(16);if(world.SessionState.Read(key)!=0)throw new Exception("Puzzle revised F5 HUD not bound");
+        }finally{StopRuntime();}
+        string revisedParent=Path.Combine(root.FullName,"SwitchPuzzleRevised");Directory.CreateDirectory(revisedParent);
+        data=Path.Combine(Path.GetDirectoryName(await ProjectService.ExportGameAsync(runtime,revisedParent,project,scene))!,"Data","Project.forgeproj");
+        opened=null;launch=RuntimePreviewWindow.OpenStandaloneLaunch(data,g=>{opened=g;g.Width=640;g.Height=420;g.Show();},inactiveSaves);
+        try
+        {
+            launch.Show();Click(Find<Button>(launch,"GameLaunchContinue"));game=opened??throw new Exception("Puzzle old inactive Continue missing");
+            await Until(()=>Displays(count+0)&&!Lit(),"Puzzle old inactive state changed");
+            if(!oldInactive.SequenceEqual(File.ReadAllBytes(Slot(inactiveSaves))))throw new Exception("Puzzle old inactive save rewritten");
+            Move(PhysicalKey.A,true);await Until(()=>At(station.Id,false)&&Displays(revisedShape.Near(edit)),"Puzzle revised station prompt absent");Move(PhysicalKey.A,false);
+            Use(button.Id);await Task.Delay(80);if(!Displays(count+0))throw new Exception("Puzzle old standalone HUD still active");
+            Use(replacementButton.Id);await Until(()=>Displays(count+1)&&Displays(newOn)&&Lit(),"Puzzle new standalone HUD not active");
+        }finally{opened?.Close();if(launch.IsVisible)launch.Close();}
         opened=null;launch=Launch();
         try
         {
             launch.Show();Click(Find<Button>(launch,"GameLaunchContinue"));game=opened??throw new Exception("Puzzle active Continue missing");
             await Until(()=>Displays(count+1)&&Lit(),"Puzzle active state and lamp missing");
+            if(!oldActive.SequenceEqual(File.ReadAllBytes(Slot(saves))))throw new Exception("Puzzle old active save rewritten");
             game.UpdateLayout();await Task.Delay(80);CaptureTestWindow(game,"switch-puzzle-restored-small");
-            Move(PhysicalKey.D,true);await Until(()=>Displays(L("ScriptObjectiveReached")),"Puzzle standalone restored gate did not win");Move(PhysicalKey.D,false);
+            Move(PhysicalKey.D,true);await Until(()=>Displays(newSuccess),"Puzzle standalone restored gate did not win");Move(PhysicalKey.D,false);
         }finally{opened?.Close();if(launch.IsVisible)launch.Close();}
         var afterPlay=await ProjectService.ReadSceneGraphSourceAsync(project,scene);
-        if(!sceneBytes.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath))||afterPlay is null||!saved.Bytes.SequenceEqual(afterPlay.Bytes))
+        if(!sceneBytes.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath))||afterPlay is null||!revised.Bytes.SequenceEqual(afterPlay.Bytes))
             throw new Exception("Puzzle play/export modified authored sources");
     }
 
