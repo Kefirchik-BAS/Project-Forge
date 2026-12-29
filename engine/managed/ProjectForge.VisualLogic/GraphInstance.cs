@@ -337,6 +337,7 @@ public sealed class GraphInstance
     private readonly int _maxSteps;
     private int[] _values;
     private readonly int[] _timerRemaining;
+    private readonly int[] _watchedValues;
     // Only due entries are stored; consuming one also yields its compiled instruction.
     private Dictionary<Guid, int>? _dueTimers;
     public Guid GraphId => _graph.GraphId;
@@ -362,6 +363,8 @@ public sealed class GraphInstance
         _maxSteps = maxSteps;
         _values = (int[])graph.InitialValues.Clone();
         _timerRemaining = graph.Timers.Select(timer => timer.IntervalTicks).ToArray();
+        _watchedValues=graph.Timers.Any(t=>t.WatchSlot>=0)
+            ? graph.Timers.Select(t=>t.WatchSlot<0?0:_values[t.WatchSlot]).ToArray() : [];
     }
 
     /// <summary>Dispatches the world start event at most once.</summary>
@@ -488,6 +491,14 @@ public sealed class GraphInstance
             if (_timerRemaining[i] == 0 || --_timerRemaining[i] != 0) continue;
             var timer = _graph.Timers[i];
             if (timer.Repeat) _timerRemaining[i] = timer.IntervalTicks;
+            // Sample every watcher before dispatch. Changes inside handlers become eligible next tick.
+            if(timer.WatchSlot>=0)
+            {
+                int current=_values[timer.WatchSlot];
+                int direction=current.CompareTo(_watchedValues[i]);
+                _watchedValues[i]=current;
+                if(direction==0 || timer.Direction!=0 && direction!=timer.Direction) continue;
+            }
             (_dueTimers ??= new()).Add(timer.Node, timer.Instruction);
             due[count++] = timer.Node;
         }

@@ -777,7 +777,7 @@ internal sealed partial class SceneGraphDraft
     }
 
     /// <summary>Checks and replaces the editable properties of one supported node.</summary>
-    internal void SetProperties(Guid id, string text, Guid? reference, int value, bool repeat = true, Guid? operandVariable = null, bool visible = true, bool loopAudio = false, Guid? animationClipId = null, int secondaryValue = 0, Guid? otherEntity = null, int areaHalfWidth = 0, int areaHalfHeight = 0, int jointHertzTenths = 40, int jointDampingPercent = 70, bool jointCollideConnected = false, Guid? secondaryOperandVariable = null, int tertiaryValue = 0, Guid? tertiaryOperandVariable = null, Guid? animationMarkerId = null, string? sessionOperation = null)
+    internal void SetProperties(Guid id, string text, Guid? reference, int value, bool repeat = true, Guid? operandVariable = null, bool visible = true, bool loopAudio = false, Guid? animationClipId = null, int secondaryValue = 0, Guid? otherEntity = null, int areaHalfWidth = 0, int areaHalfHeight = 0, int jointHertzTenths = 40, int jointDampingPercent = 70, bool jointCollideConnected = false, Guid? secondaryOperandVariable = null, int tertiaryValue = 0, Guid? tertiaryOperandVariable = null, Guid? animationMarkerId = null, string? sessionOperation = null,Guid? watchVariable=null,int watchDirection=0)
     {
         var node = Find(id) ?? throw new InvalidOperationException();
         var properties = new Dictionary<string, JsonElement>();
@@ -1207,6 +1207,14 @@ internal sealed partial class SceneGraphDraft
         else if (node.NodeTypeId == GraphNodeTypes.Timer)
         {
             if (value is < 1 or > GraphCompiler.MaxTimerTicks) throw new InvalidOperationException(EditorLocalization.Get("GraphTimerInvalid"));
+            if(watchVariable.HasValue || node.Properties.ContainsKey("change_direction"))
+            {
+                var watched=watchVariable??ReadId(node,"variable_id");
+                if(!Document.Variables.Any(v=>v.Id==watched)) throw new InvalidOperationException(EditorLocalization.Get("GraphVariableInvalid"));
+                properties["variable_id"]=JsonSerializer.SerializeToElement(watched);
+                properties["change_direction"]=watchVariable.HasValue?JsonSerializer.SerializeToElement(watchDirection):node.Properties["change_direction"];
+                value=1;repeat=true;
+            }
             properties["interval_ticks"] = JsonSerializer.SerializeToElement(value);
             properties["repeat"] = JsonSerializer.SerializeToElement(repeat);
         }

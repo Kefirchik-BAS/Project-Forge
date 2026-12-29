@@ -14,9 +14,14 @@ internal sealed partial class SceneGraphDraft
     /// <summary>Construct an editable event branch in isolation. Record only the fully compiled result.</summary>
     internal Guid CreateObjectBranch(Guid owner, string title, string trigger, string key,
         string action, int amount, bool visible, Guid? variable, string comparison, int threshold, Guid? function,
-        string? parameterName=null, int initialValue=0,string? parameterOwnerName=null)
+        string? parameterName=null, int initialValue=0,string? parameterOwnerName=null,Guid? watchVariable=null,int watchDirection=0)
     {
-        if (!ObjectEventAvailable(owner, trigger) || string.IsNullOrWhiteSpace(title) ||
+        bool allowed=watchVariable is Guid watched
+            ? trigger==GraphNodeTypes.Timer && _sceneEntities.Contains(owner) &&
+              ParameterOwners(Document).TryGetValue(watched,out var binding) && binding.Entity==owner &&
+              watchDirection is >= -1 and <= 1
+            : ObjectEventAvailable(owner,trigger);
+        if (!allowed || string.IsNullOrWhiteSpace(title) ||
             action is not (GraphNodeTypes.SetVisible or GraphNodeTypes.SetOpacity or GraphNodeTypes.SetTint or GraphNodeTypes.FollowCamera))
             throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"));
         var next = CreateIsolatedDraft();
@@ -36,7 +41,8 @@ internal sealed partial class SceneGraphDraft
             variable=next.SaveObjectParameter(owner,parameterOwnerName??"",parameterName,initialValue);
         }
         var entry = Append(trigger);
-        next.SetProperties(entry, key, IsTrigger(trigger) ? owner : null, 0);
+        next.SetProperties(entry, key, IsTrigger(trigger) ? owner : null, watchVariable.HasValue?1:0,
+            watchVariable:watchVariable,watchDirection:watchDirection);
         next.SetNodeNote(entry, title.Trim());
         var previous = entry;
         var port = "out";

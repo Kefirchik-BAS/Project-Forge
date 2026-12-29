@@ -256,6 +256,7 @@ internal sealed partial class GraphEditorWindow
         var status = Label(T("ObjHint"));
         right.Children.Add(status);
         string[] available = [];
+        var watches=new Dictionary<int,(Guid Variable,int Direction)>();
         string[] freeKeys = [];
         string[] comparisons = [GraphNodeTypes.BranchIntGe, GraphNodeTypes.BranchIntEq, GraphNodeTypes.BranchIntLt,
             GraphNodeTypes.BranchIntGt,GraphNodeTypes.BranchIntLe,GraphNodeTypes.BranchIntNe];
@@ -266,6 +267,7 @@ internal sealed partial class GraphEditorWindow
             try
             {
                 var type = available[events.SelectedIndex];
+                Guid? watchedId=watches.TryGetValue(events.SelectedIndex,out var watch)?watch.Variable:null;
                 int starting=0;
                 string? qualified=null;
                 if (CreatingParameter())
@@ -286,7 +288,7 @@ internal sealed partial class GraphEditorWindow
                 var entry = _draft.CreateObjectBranch(owner.Id, title.Text!.Trim(), type,
                     SceneGraphDraft.IsKeyEvent(type) ? freeKeys[keys.SelectedIndex] : "", actions[action.SelectedIndex],
                     amount, action.SelectedIndex == 0, variable.SelectedIndex > 0 && !CreatingParameter() ? variables[variable.SelectedIndex-1].Id : null,
-                    comparisons[compare.SelectedIndex], limit, function.SelectedIndex > 0 ? functions[function.SelectedIndex-1].Id : null,qualified,starting,_scene.Entities.First(e=>e.Id==owner.Id).Name);
+                    comparisons[compare.SelectedIndex], limit, function.SelectedIndex > 0 ? functions[function.SelectedIndex-1].Id : null,qualified,starting,_scene.Entities.First(e=>e.Id==owner.Id).Name,watchedId,watch.Direction);
                 dialog.Close(entry);
             }
             catch (GraphDiagnosticException error) { status.Text = DiagnosticText(error); }
@@ -299,6 +301,7 @@ internal sealed partial class GraphEditorWindow
         void ShowKeys()
         {
             var type = events.SelectedIndex >= 0 && events.SelectedIndex < available.Length ? available[events.SelectedIndex] : "";
+            ToolTip.SetTip(events,type==GraphNodeTypes.Timer?T("ParamTick"):T("ObjEvent"));
             keys.IsVisible = SceneGraphDraft.IsKeyEvent(type);
             right.Children[right.Children.IndexOf(keys) - 1].IsVisible = keys.IsVisible;
             var used = nodes.Values.Where(n => n.NodeTypeId == type).Select(n => SceneGraphDraft.ReadValue(n,"key")).ToHashSet();
@@ -381,7 +384,16 @@ internal sealed partial class GraphEditorWindow
             jump.IsEnabled = choices.Length > 0;
             available = new[] { GraphNodeTypes.TriggerEnter, GraphNodeTypes.TriggerExit, GraphNodeTypes.KeyDown, GraphNodeTypes.KeyUp }
                 .Where(type => _draft.ObjectEventAvailable(owner.Id, type)).ToArray();
-            events.ItemsSource = available.Select(type => NodeLabel(type)).ToArray();
+            watches.Clear();
+            var eventNames=available.Select(type=>NodeLabel(type)).ToList();
+            foreach(var parameter in variables.Where(v=>ownership.ContainsKey(v.Id)))
+            foreach(var direction in new[]{0,1,-1})
+            {
+                watches[eventNames.Count]=(parameter.Id,direction);
+                eventNames.Add(ownership[parameter.Id].Label+" · "+T(direction==0?"ParamChanged":direction>0?"ParamIncreased":"ParamDecreased"));
+            }
+            available=available.Concat(Enumerable.Repeat(GraphNodeTypes.Timer,watches.Count)).ToArray();
+            events.ItemsSource=eventNames.ToArray();
             events.SelectedIndex = available.Length == 0 ? -1 : 0;
             status.Text = T(available.Length == 0 ? "ObjUnavailable" : "ObjHint");
             ShowKeys();

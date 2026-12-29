@@ -1772,6 +1772,12 @@ internal sealed partial class GraphEditorWindow : Window
                     ? "GraphVisible" : "GraphInvisible");
         if (node.NodeTypeId == GraphNodeTypes.ChangeScene)
             return _targets.FirstOrDefault(level => level.SceneId == SceneGraphDraft.ReadId(node, "scene_id"))?.Name ?? T("GraphMissing");
+        if(node.NodeTypeId==GraphNodeTypes.Timer && SceneGraphDraft.ReadId(node,"variable_id") is Guid watchedVariable)
+        {
+            var label=_draft.Document.Variables.FirstOrDefault(v=>v.Id==watchedVariable)?.Name;
+            return label+" · "+T(SceneGraphDraft.ReadValue(node,"change_direction") switch {
+                "1"=>"ParamIncreased","-1"=>"ParamDecreased",_=>"ParamChanged"});
+        }
         if (node.NodeTypeId == GraphNodeTypes.Timer)
             return EditorLocalization.Format("GraphTimerSummary", SceneGraphDraft.ReadValue(node, "interval_ticks"),
                 T(node.Properties.TryGetValue("repeat", out var repeat) && repeat.ValueKind == System.Text.Json.JsonValueKind.True ? "GraphTimerRepeat" : "GraphTimerOnce"));
@@ -2669,6 +2675,12 @@ internal sealed partial class GraphEditorWindow : Window
             repeatTimer = new CheckBox { Content = T("GraphTimerRepeat"),
                 IsChecked = node.Properties.TryGetValue("repeat", out var repeat) && repeat.ValueKind == System.Text.Json.JsonValueKind.True };
             _inspector.Children.Add(repeatTimer);
+            if(node.Properties.ContainsKey("change_direction"))
+            {
+                number.IsEnabled=repeatTimer.IsEnabled=false;
+                _inspector.Children.Add(Label(Summary(node),true));
+                _inspector.Children.Add(Label(T("ParamTick")));
+            }
         }
         else if (node.NodeTypeId == GraphNodeTypes.ZoomCamera)
         {
