@@ -135,7 +135,7 @@ public partial class MainWindow
                 "DecorHeading" => SceneDecorBehaviour.Read(entity) is not null,
                 "PlayerHeading" => ScenePlayer.Read(_currentScene).Id == entity.Id,
                 "CameraHeading" => SceneCamera.Read(_currentScene).Target == entity.Id,
-                "ColliderHeader" => SceneBox2D.Read(entity) is not null,
+                "ColliderHeader" => SceneBox2D.Read(entity) is not null || StaticSizeCandidate(entity, out _),
                 "LightHeading" => SceneLighting2D.Read(entity) is not null,
                 "ParticleHeading" => SceneParticleEmitter.Read(entity) is not null,
                 // First-clip creation and set import are authoring actions on an ordinary sprite,

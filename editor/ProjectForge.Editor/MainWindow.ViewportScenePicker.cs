@@ -17,7 +17,7 @@ public partial class MainWindow
         var rows = _sceneRows;
         var duplicate = rows.Where(row => row.Id.HasValue).GroupBy(row => row.Id).Where(group => group.Count() > 1)
             .Select(group => group.Key).ToHashSet();
-        var menu = new ContextMenu { MaxHeight = 460 };
+        var menu = new ContextMenu { MaxHeight = 460, Placement = PlacementMode.BottomEdgeAlignedLeft };
         int index = 0;
         foreach (var row in rows)
         {

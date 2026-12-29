@@ -85,6 +85,29 @@ internal readonly record struct SceneDistanceJoint2D(Guid Target, double AnchorX
         }
     }
 
+    private const byte SolidBody=1,DynamicBody=2;
+
+    /// <summary>Project only facts needed by the original endpoint compatibility rule after strict body validation.</summary>
+    internal static byte ValidatedBodyFlags(SceneBox2D? body)=>body is {IsTrigger:false} value?
+        (byte)(SolidBody|(value.Dynamic&&!value.Moving?DynamicBody:0)): (byte)0;
+
+    /// <summary>Validate exact links in authored order using the already strictly checked same-call body and joint facts.</summary>
+    internal static void ValidateReviewedScene(ForgeSceneEntity[] entities,byte[] bodies,
+        List<(int Source,SceneDistanceJoint2D Joint)>? joints)
+    {
+        if(joints is null)return;
+        var byId=new Dictionary<Guid,int>(entities.Length);
+        for(int i=0;i<entities.Length;i++)byId.Add(entities[i].Id,i);
+        int count=0;
+        foreach(var (source,joint) in joints)
+        {
+            byte a=bodies[source];
+            if(++count>Limit||!byId.TryGetValue(joint.Target,out int target)||source==target||
+                (a&SolidBody)==0||(bodies[target]&SolidBody)==0||((a|bodies[target])&DynamicBody)==0)
+                throw new InvalidDataException(EditorLocalization.Format("JointInvalidObject",entities[source].Name));
+        }
+    }
+
     /// <summary>Retires links to deleted or incompatible bodies during the same undoable editor action.</summary>
     internal static ForgeSceneEntity[] Prune(ForgeSceneEntity[] entities)
     {

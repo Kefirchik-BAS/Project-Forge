@@ -5,10 +5,13 @@ using Avalonia.Media;
 
 namespace ProjectForge.Editor;
 
+/// <summary>An exact node from the bounded authored-reference snapshot.</summary>
+internal sealed record ProjectSharedKeyNavigation(Guid SceneId,Guid NodeId,string Key,string? SavedGraphDigest);
+
 /// <summary>Read-only project-wide key references. Apply copies exactly one literal into the parent recipe.</summary>
 internal sealed class ProjectSharedKeysWindow:Window
 {
-    private sealed record SiteChoice(Guid Id,string Caption) { public override string ToString()=>Caption; }
+    private sealed record SiteChoice(ProjectSharedKeyNavigation Target,string Caption) { public override string ToString()=>Caption; }
 
     /// <summary>Show the same localized graph command names as the palette without changing exact node identities.</summary>
     private static string SiteLabel(SceneSessionKeySite site)
@@ -19,7 +22,7 @@ internal sealed class ProjectSharedKeysWindow:Window
         return fields.Length==1?label:label+" · "+(fields[1] switch {"set"=>"=","add"=>"+=","subtract"=>"-=",_=>fields[1]});
     }
 
-    internal ProjectSharedKeysWindow(ProjectSharedKeyReport report,string initial,Guid? graphScene=null)
+    internal ProjectSharedKeysWindow(ProjectSharedKeyReport report,string initial,Guid? graphScene=null,bool acrossScenes=false)
     {
         string L(string key)=>EditorLocalization.Get(key);
         Title=L("ProjectSharedKeysTitle");Width=850;Height=620;MinWidth=550;MinHeight=420;WindowStartupLocation=WindowStartupLocation.CenterOwner;
@@ -28,18 +31,18 @@ internal sealed class ProjectSharedKeysWindow:Window
         var details=new SelectableTextBlock{Name="ProjectSharedKeysDetails",TextWrapping=TextWrapping.Wrap};
         var preview=new ScrollViewer{Content=details};var body=new Grid{ColumnDefinitions=new("*,*"),ColumnSpacing=12};body.Children.Add(list);Grid.SetColumn(preview,1);body.Children.Add(preview);
         var apply=new Button{Name="ProjectSharedKeysApply",Content=L("ProjectSharedKeysChoose"),IsEnabled=false,IsVisible=graphScene is null};
-        var sites=new ComboBox{Name="ProjectSharedKeysLocalSites",HorizontalAlignment=HorizontalAlignment.Stretch,PlaceholderText=L("ProjectSharedKeysLocalSites")};
+        var sites=new ComboBox{Name="ProjectSharedKeysLocalSites",HorizontalAlignment=HorizontalAlignment.Stretch,PlaceholderText=L(acrossScenes?"ProjectSharedKeysAllSites":"ProjectSharedKeysLocalSites")};
         var jump=new Button{Name="ProjectSharedKeysJump",Content=L("ProjectSharedKeysJump"),IsEnabled=false};
         var cancel=new Button{Name="ProjectSharedKeysCancel",Content=L("Cancel")};
         var status=new TextBlock{Name="ProjectSharedKeysStatus",TextWrapping=TextWrapping.Wrap,Foreground=report.Incomplete?Brushes.Gold:Brushes.LightGray,
             Text=EditorLocalization.Format(report.Incomplete?"ProjectSharedKeysPartial":"ProjectSharedKeysComplete",report.ScannedScenes,report.TotalScenes,report.UnreadableGraphs)};
-        var header=new StackPanel{Spacing=5,Children={new TextBlock{Text=L(graphScene is null?"ProjectSharedKeysHelp":"ProjectSharedKeysBrowseHelp"),TextWrapping=TextWrapping.Wrap},status,search}};
+        var header=new StackPanel{Spacing=5,Children={new TextBlock{Text=L(graphScene is null?"ProjectSharedKeysHelp":acrossScenes?"ProjectSharedKeysBrowseAllHelp":"ProjectSharedKeysBrowseHelp"),TextWrapping=TextWrapping.Wrap},status,search}};
         var grid=new Grid{Margin=new Thickness(16),RowDefinitions=new("Auto,*,Auto"),RowSpacing=10};grid.Children.Add(header);Grid.SetRow(body,1);grid.Children.Add(body);
         var buttons=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right,Children={cancel,apply}};
         var footer=new StackPanel{Spacing=5};
         if(graphScene is not null)
         {
-            footer.Children.Add(new TextBlock{Text=L("ProjectSharedKeysLocalSites"),TextWrapping=TextWrapping.Wrap});
+            footer.Children.Add(new TextBlock{Text=L(acrossScenes?"ProjectSharedKeysAllSites":"ProjectSharedKeysLocalSites"),TextWrapping=TextWrapping.Wrap});
             var row=new Grid{ColumnDefinitions=new("*,Auto"),ColumnSpacing=7};row.Children.Add(sites);Grid.SetColumn(jump,1);row.Children.Add(jump);footer.Children.Add(row);
         }
         footer.Children.Add(buttons);Grid.SetRow(footer,2);grid.Children.Add(footer);Content=grid;
@@ -48,9 +51,11 @@ internal sealed class ProjectSharedKeysWindow:Window
             var selected=list.SelectedItem as ProjectSharedKeyRow;apply.IsEnabled=graphScene is null&&selected is not null;
             if(graphScene is Guid current)
             {
-                var currentSites=selected?.References.Where(r=>r.SceneId==current).SelectMany(r=>r.Sites??[])
-                    .Where(site=>site.Kind=="SharedKeySiteGraph").Select(site=>new SiteChoice(site.Id,
-                        SiteLabel(site)+" · "+L(site.Reads&&site.Writes?"SharedKeySiteReadWrite":site.Reads?"SharedKeySiteRead":"SharedKeySiteWrite")+" · "+site.Id.ToString("D"))).ToArray()??[];
+                var currentSites=selected?.References.Where(r=>r.SceneId==current||(acrossScenes&&r.SavedGraphDigest is not null))
+                    .SelectMany(r=>(r.Sites??[]).Where(site=>site.Kind=="SharedKeySiteGraph").Select(site=>
+                        new SiteChoice(new(r.SceneId,site.Id,site.Key,r.SavedGraphDigest),
+                        (acrossScenes?PortalRepairWindow.Destination.Safe(r.SceneName)+" ("+r.SceneFile+") · ":"")+
+                        SiteLabel(site)+" · "+L(site.Reads&&site.Writes?"SharedKeySiteReadWrite":site.Reads?"SharedKeySiteRead":"SharedKeySiteWrite")+" · "+site.Id.ToString("D")))).ToArray()??[];
                 sites.ItemsSource=currentSites;sites.SelectedIndex=currentSites.Length==1?0:-1;jump.IsEnabled=sites.SelectedItem is SiteChoice;
             }
             details.Text=selected is null?L("ProjectSharedKeysSelect"):
@@ -66,7 +71,7 @@ internal sealed class ProjectSharedKeysWindow:Window
         list.SelectionChanged+=(_,_)=>Selection();
         cancel.Click+=(_,_)=>Close();apply.Click+=(_,_)=>{if(graphScene is null&&list.SelectedItem is ProjectSharedKeyRow row)Close(row.Key);};
         sites.SelectionChanged+=(_,_)=>jump.IsEnabled=sites.SelectedItem is SiteChoice;
-        jump.Click+=(_,_)=>{if(graphScene is not null&&sites.SelectedItem is SiteChoice target)Close(target.Id);};
+        jump.Click+=(_,_)=>{if(graphScene is not null&&sites.SelectedItem is SiteChoice target)Close(target.Target);};
         // Selection is explicit; a previously authored literal is offered without mutating the parent.
         list.SelectedItem=report.Rows.SingleOrDefault(r=>r.Key==initial);Selection();
     }

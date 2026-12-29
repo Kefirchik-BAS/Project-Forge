@@ -948,6 +948,7 @@ public partial class MainWindow : Window
         UpdateTransformInspector(ForgeSceneTransform2D.Read(entity));
         RefreshCollider(entity);
         UpdateSpriteInspector(entity);
+        RefreshSpriteWorldSize(entity);
         RefreshAnimationInspector(entity);
         RefreshDecorBehaviour(entity);
         RefreshSpritePresentation(entity);
@@ -973,6 +974,7 @@ public partial class MainWindow : Window
         SetTransformInspectorEnabled(false);
         RefreshCollider(null);
         UpdateSpriteInspector(null);
+        RefreshSpriteWorldSize(null);
         RefreshAnimationInspector(null);
         RefreshDecorBehaviour(null);
         RefreshSpritePresentation(null);
@@ -1079,7 +1081,7 @@ public partial class MainWindow : Window
     private bool IsPointInsideEntityMarker(ForgeSceneEntity entity, Point point, SceneSpriteFrame? frame = null)
     {
         var transform = ForgeSceneTransform2D.Read(entity);
-        var size = MarkerSize(entity, transform, frame);
+        var size = MarkerSize(entity, transform, frame, HitMarkerSprite(entity,frame));
         var width = size.Width;
         var height = size.Height;
         var centerX = ScreenCenter(transform).X;
@@ -1545,6 +1547,7 @@ public partial class MainWindow : Window
         TransformScaleXInput.IsEnabled = enabled;
         TransformScaleYInput.IsEnabled = enabled;
         ApplyTransformButton.IsEnabled = enabled;
+        SetSpriteWorldSizeEditable(enabled);
         RefreshInspectorTransformActions(enabled);
     }
 
@@ -1594,6 +1597,22 @@ public partial class MainWindow : Window
             };
             return id == Guid.Empty ? null : id;
         }
+    }
+
+#if FORGE_EDITOR_TEST
+    private bool _previousAnimatedMarkerHitRead;
+#endif
+
+    /// <summary>Dense hit traversal may consume the same exact validated named-animation projection as scene drawing.
+    /// Static, mutable legacy, malformed-key and small-scene paths retain their original reads.</summary>
+    private SceneMarkerSprite? HitMarkerSprite(ForgeSceneEntity entity,SceneSpriteFrame? frame)
+    {
+#if FORGE_EDITOR_TEST
+        if(_previousAnimatedMarkerHitRead)return null;
+#endif
+        if(frame is null||!frame.IsCurrent(_currentProject,_spriteCacheRevision))return null;
+        var component=entity.Components.FirstOrDefault(item=>item.TypeId==SceneSpriteAnimation.TypeId);
+        return component is not null&&TryMarkerAnimationKey(component,out _)?ReadMarkerSprite(entity):null;
     }
 
     /// <summary>Reuse only the initial frame of an unchanged, fully validated named animation payload.</summary>

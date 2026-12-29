@@ -3,7 +3,7 @@ using ProjectForge.VisualLogic;
 namespace ProjectForge.Editor;
 
 /// <summary>One authored exact-key reference in a known scene; never a live value.</summary>
-internal sealed record ProjectSharedKeyReference(Guid SceneId,string SceneName,string SceneFile,SceneSessionKeyUsage Usage,SceneSessionKeySite[]? Sites=null,bool SitesTruncated=false);
+internal sealed record ProjectSharedKeyReference(Guid SceneId,string SceneName,string SceneFile,SceneSessionKeyUsage Usage,SceneSessionKeySite[]? Sites=null,bool SitesTruncated=false,string? SavedGraphDigest=null);
 internal sealed record ProjectSharedKeyRow(string Key,ProjectSharedKeyReference[] References)
 {
     public override string ToString()=>Key+" · "+References.Length;
@@ -26,7 +26,7 @@ public sealed partial class ProjectService
         foreach(var scene in catalog.OrderByDescending(s=>s.SceneId==current.SceneId).ThenBy(s=>s.Name,StringComparer.OrdinalIgnoreCase).ThenBy(s=>s.SceneId))
         {
             if(scanned>=maxScenes||references.Count>=maxReferences){truncated=true;break;}
-            scanned++;GraphDocument? graph=null;
+            scanned++;GraphDocument? graph=null;string? graphDigest=null;
             try
             {
                 if(scene.SceneId==current.SceneId)graph=currentGraph;
@@ -48,6 +48,7 @@ public sealed partial class ProjectService
                             await stream.ReadExactlyAsync(bytes).ConfigureAwait(false);
                             if(stream.Length!=length)throw new InvalidDataException("Graph changed during loading.");
                             graph=GraphJson.Parse(bytes);
+                            graphDigest=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
                         }
                     }
                 }
@@ -57,7 +58,7 @@ public sealed partial class ProjectService
                     graph.Nodes.Select(n=>n.Id).Distinct().Count()!=graph.Nodes.Length))
                     throw new InvalidDataException("Invalid graph node catalogue.");
             }
-            catch(Exception error) when(IsInspectionInputError(error)){unreadable++;graph=null;}
+            catch(Exception error) when(IsInspectionInputError(error)){unreadable++;graph=null;graphDigest=null;}
             // Even when a graph cannot be read, its valid scene HUD and known behaviours are still informative.
             var sites=new Dictionary<string,List<SceneSessionKeySite>>(StringComparer.Ordinal);
             var clipped=new HashSet<string>(StringComparer.Ordinal);
@@ -73,7 +74,7 @@ public sealed partial class ProjectService
                 .Where(u=>CollectibleScriptSettings.IsCounterKey(u.Key)).ToArray();
             int capacity=maxReferences-references.Count;
             if(usages.Length>capacity)truncated=true;
-            references.AddRange(usages.Take(capacity).Select(u=>new ProjectSharedKeyReference(scene.SceneId,scene.Name,Path.GetFileName(scene.SceneFilePath),u,sites.GetValueOrDefault(u.Key)?.ToArray()??[],clipped.Contains(u.Key))));
+            references.AddRange(usages.Take(capacity).Select(u=>new ProjectSharedKeyReference(scene.SceneId,scene.Name,Path.GetFileName(scene.SceneFilePath),u,sites.GetValueOrDefault(u.Key)?.ToArray()??[],clipped.Contains(u.Key),graphDigest)));
         }
         var rows=references.GroupBy(r=>r.Usage.Key,StringComparer.Ordinal).OrderBy(g=>g.Key,StringComparer.Ordinal)
             .Select(g=>new ProjectSharedKeyRow(g.Key,g.ToArray())).ToArray();

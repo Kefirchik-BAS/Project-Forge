@@ -715,6 +715,31 @@ internal sealed partial class SceneGraphDraft
         return (Document with { Nodes = Document.Nodes.Append(node).ToArray(), Variables = variables, Events = events }, node.Id);
     }
 
+    /// <summary>Only an unconnected Flow output can append a new compatible node without replacing any edge.</summary>
+    internal bool CanAppendOnOutput(Guid source,string port,string type)
+    {
+        if(!Types.Contains(type)||Document.Nodes.Length>=GraphCompiler.MaxNodes||
+            Document.Connections.Length>=GraphCompiler.MaxNodes*2||Find(source) is not { } origin||
+            Document.Connections.Any(edge=>edge.FromNodeId==source&&edge.FromPortId==port)||
+            !GraphNodeTypes.Ports(origin.NodeTypeId).Any(p=>p.Id==port&&p.Direction=="output"&&p.DataType=="Flow")||
+            !GraphNodeTypes.Ports(type).Any(p=>p is {Id:"in",Direction:"input",DataType:"Flow"}))return false;
+        // A known function uses Return; an authored event uses End. Ambiguous/unowned draft regions
+        // still allow ordinary nodes and retain the standard compiler diagnostics.
+        var function=FunctionScope(source);
+        return type!=GraphNodeTypes.ReturnFunction?type!=GraphNodeTypes.End||function is null:function is not null;
+    }
+
+    /// <summary>Create the new node and its sole incoming edge in one authored history transaction.</summary>
+    internal Guid AppendOnOutput(Guid source,string port,string type,double x,double y,Guid? functionId=null)
+    {
+        if(!CanAppendOnOutput(source,port,type))
+            throw new InvalidOperationException(EditorLocalization.Get("GraphQuickConnectStale"));
+        var (next,id)=BuildAddedNode(type,x,y,functionId);
+        var edge=new GraphConnection{Id=Guid.NewGuid(),FromNodeId=source,FromPortId=port,ToNodeId=id,ToPortId="in"};
+        Change(next with{Connections=Document.Connections.Append(edge).ToArray()});
+        return id;
+    }
+
     /// <summary>Only a single Flow input and single Flow output can preserve an existing route.</summary>
     internal bool CanInsertOnConnection(Guid source, string port, string type)
     {

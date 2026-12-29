@@ -1094,6 +1094,68 @@ public partial class MainWindow
         if(!saved.Document.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.BranchSessionInt&&SceneGraphDraft.ReadValue(n,"key")==key&&SceneGraphDraft.ReadValue(n,"value")=="2")||
             !firstSource.Bytes.SequenceEqual(File.ReadAllBytes(graphFile))||!sceneBytes.SequenceEqual(File.ReadAllBytes(second.SceneFilePath)))
             throw new Exception("Project key gate changed source or selected wrong key");
+        // The normal tabbed editor jumps to the exact saved remote node, never a changed source.
+        var sessionTask=GraphEditorWindow.RunSessionAsync(this,project,second,saved,catalog,null);
+        GraphEditorWindow? sessionEditor=null;
+        try
+        {
+            await Until(()=>(sessionEditor=OwnedWindows.OfType<GraphEditorWindow>().SingleOrDefault(w=>w.IsVisible)) is not null,
+                "Project key session missing");
+            var origin=sessionEditor!;
+            async Task<Window> RemoteBrowser()
+            {
+                var open=Find<Button>(origin,"GraphProjectSharedKeysButton");
+                await Until(()=>origin.IsVisible&&origin.IsEnabled&&open.IsEnabled,"Project key session browser disabled");
+                Click(open);await Until(()=>origin.OwnedWindows.Any(w=>w.IsVisible&&w.Title==L("ProjectSharedKeysTitle")),"Cross-scene key browser missing");
+                var browser=origin.OwnedWindows.Single(w=>w.IsVisible&&w.Title==L("ProjectSharedKeysTitle"));
+                var rows=Find<ListBox>(browser,"ProjectSharedKeysList");rows.SelectedItem=rows.Items.OfType<ProjectSharedKeyRow>().Single(r=>r.Key==key);
+                var choices=Find<ComboBox>(browser,"ProjectSharedKeysLocalSites");
+                await Until(()=>choices.Items.Cast<object>().Any(o=>o.ToString()!.Contains(graphId.ToString("D"))),"Saved remote graph node not offered");
+                choices.SelectedItem=choices.Items.Cast<object>().Single(o=>o.ToString()!.Contains(graphId.ToString("D")));
+                await Until(()=>Find<Button>(browser,"ProjectSharedKeysJump").IsEnabled,"Cross-scene key jump not enabled");
+                return browser;
+            }
+            var browser=await RemoteBrowser();
+            try
+            {
+                File.WriteAllBytes(graphFile,sourceBytes.Concat(new byte[]{32}).ToArray());
+                Click(Find<Button>(browser,"ProjectSharedKeysJump"));
+                await Until(()=>origin.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text==L("ProjectSharedKeysStaleTarget")),"Changed graph did not refuse cross-scene key jump");
+                if(!origin.IsVisible||OwnedWindows.OfType<GraphEditorWindow>().Count(w=>w.IsVisible)!=1)
+                    throw new Exception("Changed graph unexpectedly replaced the current tab");
+            }
+            finally{if(browser.IsVisible)browser.Close();File.WriteAllBytes(graphFile,sourceBytes);File.SetLastWriteTimeUtc(graphFile,sourceTime);}
+            browser=await RemoteBrowser();
+            browser.UpdateLayout();await Task.Delay(100);CaptureTestWindow(browser,"project-shared-key-remote-navigation");
+            Click(Find<Button>(browser,"ProjectSharedKeysJump"));
+            await Until(()=>(sessionEditor=OwnedWindows.OfType<GraphEditorWindow>().SingleOrDefault(w=>w.IsVisible)) is not null&&sessionEditor!=origin,
+                "Remote graph tab did not open");
+            var destination=sessionEditor!;
+            await Until(()=>destination.GetVisualDescendants().OfType<Border>().Any(b=>b.Tag is Guid id&&id==graphId&&
+                (b.BorderBrush as Avalonia.Media.ISolidColorBrush)?.Color==Avalonia.Media.Colors.Gold),"Remote graph did not focus exact saved UUID");
+            var originTab=destination.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="GraphSceneTab"&&b.Tag is Guid id&&id==second.SceneId);
+            Click(originTab);
+            await Until(()=>(sessionEditor=OwnedWindows.OfType<GraphEditorWindow>().SingleOrDefault(w=>w.IsVisible)) is not null&&sessionEditor!=destination,
+                "Original key graph tab was lost");
+            var reopenedSource=await ProjectService.ReadSceneGraphSourceAsync(project,second);
+            if(!sourceBytes.SequenceEqual(File.ReadAllBytes(graphFile))||reopenedSource is null||!saved.Bytes.SequenceEqual(reopenedSource.Bytes))
+                throw new Exception("Cross-scene key navigation changed saved graph bytes");
+        }
+        finally
+        {
+            // Closing the active tab restores other tabs; clear them individually.
+            for(int i=0;i<4&&!sessionTask.IsCompleted;i++)
+            {
+                var active=OwnedWindows.OfType<GraphEditorWindow>().FirstOrDefault(w=>w.IsVisible);
+                if(active is not null)
+                {
+                    foreach(var child in active.OwnedWindows.Where(w=>w.IsVisible).ToArray())child.Close();
+                    active.Close(false);
+                }
+                await Task.Delay(120);
+            }
+            await sessionTask.WaitAsync(TimeSpan.FromSeconds(5));
+        }
         await SwitchSceneAsync(()=>_projectService.LoadSceneAsync(project,Path.GetFileName(first.SceneFilePath)));
         try
         {
@@ -1128,6 +1190,104 @@ public partial class MainWindow
             await Until(()=>Displays(titleB)&&Displays("Другой регистр: 0"),"Project key restored wrong scene or case");
             Move(true);await Until(()=>Displays(L("ScriptObjectiveReached")),"Project key restored objective gate failed");Move(false);
             game.UpdateLayout();await Task.Delay(100);CaptureTestWindow(game,"project-shared-key-victory");
+        }finally{game.Close();}
+    }
+
+    /// <summary>Balance a real Vault key source and portal together, including the old save and linked mission caption.</summary>
+    private async Task VerifyCollectionPortalEditAsync(DirectoryInfo root)
+    {
+        const string key="Vault.Keys",caption="Соберите хотя бы один ключ.";
+        string L(string resource)=>EditorLocalization.Get(resource);
+        var project=await _projectService.CreateFromTemplateAsync(root.FullName,"Сбор и портал",Path.GetFullPath("samples/2D-Demo"),vaultEscape:true);
+        var scene=await _projectService.LoadMainSceneAsync(project);var catalog=await _projectService.LoadSceneCatalogAsync(project,scene);
+        var vault=catalog.Single(l=>l.SceneId!=scene.SceneId);
+        var source=await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Collection portal source missing");
+        SceneGraphDraft Draft(GraphDocument document)=>new(document,ProjectService.GraphTriggers(scene),ProjectService.GraphSceneTargets(scene,catalog),
+            ProjectService.GraphEntities(scene),ProjectService.GraphButtons(scene),ProjectService.GraphHudElements(scene),hudTexts:ProjectService.GraphHudTexts(scene));
+        var fixture=Draft(source.Document);var shape=fixture.CollectionPortalEdits(scene).Single();
+        var mission=shape.Mission??throw new Exception("Collection portal linked HUD missing");
+        var values=shape.Initial with{Amount=2,Required=1,InitialCaption=caption};
+        if(shape.Pickups.Length!=2||shape.Mission is null||shape.Portal.Destination!=vault.SceneId||fixture.ApplyCollectionPortalEdit(scene,shape,shape.Initial)||fixture.CanUndo)
+            throw new Exception("Collection portal initial recognized shape/no-op");
+        try{fixture.ApplyCollectionPortalEdit(scene,shape,values with{Required=3});throw new Exception("Unreachable old supply accepted");}catch(InvalidOperationException){}
+        if(!ReferenceEquals(fixture.Document,source.Document)||fixture.CanUndo)throw new Exception("Invalid collection portal changed document");
+        var custom=Draft(source.Document);var writer=custom.AddNode(GraphNodeTypes.CommandSessionInt,40,12000);custom.SetProperties(writer,key,null,1,sessionOperation:"add");
+        if(custom.CollectionPortalEdits(scene).Length!=0)throw new Exception("Collection portal accepted unknown stock writer");
+        var saveZone=scene.Entities.Single(e=>SceneBox2D.Read(e)?.TriggerAction==6);var actor=ScenePlayer.Read(scene).Id;
+        string runtime=Path.Combine(root.FullName,"CollectionPortalRuntime"),oldParent=Path.Combine(root.FullName,"CollectionPortalOld"),newParent=Path.Combine(root.FullName,"CollectionPortalNew"),saves=Path.Combine(root.FullName,"CollectionPortalSaves");
+        Directory.CreateDirectory(Path.Combine(runtime,"Engine"));Directory.CreateDirectory(Path.Combine(runtime,"Editor"));Directory.CreateDirectory(oldParent);Directory.CreateDirectory(newParent);
+        File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");WriteRuntimeFixtureManifest(runtime);
+        string Data(string exe)=>Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj");
+        var data=Data(await ProjectService.ExportGameAsync(runtime,oldParent,project,scene));var exported=await _projectService.OpenAsync(data);var auto=CheckpointSaveStore.Autosave(saves,exported.ProjectId);
+        var game=RuntimePreviewWindow.OpenGame(data,saves);
+        async Task Until(Func<bool> ok,string error){for(int i=0;i<240&&!ok();i++)await Task.Delay(40);if(!ok())throw new Exception(error);}
+        bool Displays(string t)=>game.GetVisualDescendants().OfType<TextBlock>().Any(label=>label.IsEffectivelyVisible&&label.Text==t);
+        void Move(PhysicalKey k,bool down)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=down?KeyDownEvent:KeyUpEvent,PhysicalKey=k});
+        void Show(){game.Width=640;game.Height=420;game.Show();}
+        byte[] oldSlot;
+        var slotPath=Path.Combine(saves,"ProjectForge","Saves",exported.ProjectId.ToString("N"),"checkpoint-auto.json");
+        try
+        {
+            Show();await Until(()=>Displays(L("VaultEscapeKeys")+"0"),"Collection portal old initial count");
+            Move(PhysicalKey.D,true);await Until(()=>auto.Exists()&&auto.Load().ZoneId==saveZone.Id&&Displays(L("VaultEscapeKeys")+"2"),"Collection portal old checkpoint");Move(PhysicalKey.D,false);
+            oldSlot=File.ReadAllBytes(slotPath);
+        }finally{game.Close();}
+        await ShowProjectAsync(project);var opening=ShowSceneGraphAsync();GraphEditorWindow? graph=null;
+        static T Find<T>(Window window,string name)where T:Control=>window.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+        Button Action(Window window,string resource)=>window.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L(resource));
+        static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        try
+        {
+            await Until(()=>(graph=OwnedWindows.OfType<GraphEditorWindow>().SingleOrDefault(w=>w.IsVisible)) is not null,"Collection portal graph missing");
+            var editor=graph!;Click(Action(editor,"GraphMoreTools"));
+            var launch=Find<Button>(editor,"GraphCollectionPortalEditButton");await Until(()=>launch.IsEffectivelyVisible&&launch.IsEnabled,"Collection portal action missing");Click(launch);
+            await Until(()=>editor.OwnedWindows.OfType<CollectionPortalEditWindow>().Any(w=>w.IsVisible),"Collection portal modal missing");
+            var modal=editor.OwnedWindows.OfType<CollectionPortalEditWindow>().Single(w=>w.IsVisible);
+            try
+            {
+                var apply=Find<Button>(modal,"CollectionPortalApply");if(apply.IsEnabled)throw new Exception("Collection portal implicit apply");
+                Find<TextBox>(modal,"CollectionPortalAmount").Text="2";Find<TextBox>(modal,"CollectionPortalRequired").Text="3";
+                await Until(()=>!apply.IsEnabled,"Collection portal impossible threshold");
+                Find<TextBox>(modal,"CollectionPortalRequired").Text="1";Find<TextBox>(modal,"CollectionPortalCaption").Text=caption;
+                await Until(()=>apply.IsEnabled&&Find<TextBlock>(modal,"CollectionPortalPreview").Text!.Contains(vault.SceneId.ToString("D")),"Collection portal valid preview missing");
+                modal.UpdateLayout();await Task.Delay(80);CaptureTestWindow(modal,"collection-portal-edit-preview");Click(apply);await Until(()=>!modal.IsVisible,"Collection portal modal did not close");
+            }finally{if(modal.IsVisible)modal.Close();}
+            await Until(()=>editor.IsEnabled&&Action(editor,"GraphUndo").IsEnabled,"Collection portal Undo missing");
+            Click(Action(editor,"GraphUndo"));await Until(()=>!Action(editor,"GraphUndo").IsEnabled&&Action(editor,"GraphRedo").IsEnabled,"Collection portal not one Undo");
+            Click(Action(editor,"GraphRedo"));await Until(()=>Action(editor,"GraphUndo").IsEnabled,"Collection portal Redo missing");
+            Click(Action(editor,"SaveNow"));await Until(()=>!editor.IsVisible,"Collection portal save missing");await opening;
+        }finally{if(graph?.IsVisible==true)graph.Close(false);await opening;}
+        var revised=await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Collection portal revised graph missing");
+        var edited=Draft(revised.Document).CollectionPortalEdits(scene).Single();
+        if(edited.Initial!=values||edited.Portal.Entry!=shape.Portal.Entry||!edited.Entities.SequenceEqual(shape.Entities)||edited.Mission?.Entry!=mission.Entry)
+            throw new Exception("Collection portal linked identity/settings changed");
+        var touched=shape.Pickups.Select(p=>p.Award).Append(shape.Portal.Condition).Append(shape.Portal.Failure).Append(mission.ProgressCondition).Append(mission.InitialCaption).ToHashSet();
+        var reversed=revised.Document with{Nodes=revised.Document.Nodes.Select(n=>touched.Contains(n.Id)?source.Document.Nodes.Single(old=>old.Id==n.Id):n).ToArray()};
+        if(!source.Bytes.ToArray().SequenceEqual(GraphJson.Serialize(reversed)))throw new Exception("Collection portal changed unrelated graph");
+        try
+        {
+            OnRunClick(this,new RoutedEventArgs());OnPauseRuntimeClick(this,new RoutedEventArgs());var world=_runtimeService??throw new Exception("Collection portal F5 missing");await Task.Delay(80);world.SetPreviewFocus(true);
+            if(!world.Hud.Texts.Any(t=>t.Text==caption))throw new Exception("Collection portal initial HUD not revised");
+            void Step()=>OnStepRuntimeClick(this,new RoutedEventArgs());
+            world.SetMovementKey(3,true);for(int i=0;i<200&&world.CaptureSnapshot().Single(e=>e.Id==actor).Transform.PositionX<70;i++)Step();world.SetMovementKey(3,false);
+            if(world.SessionState.Read(key)!=4||world.LogicStatus!=edited.Portal.NearPrompt(edited.Portal.Initial))throw new Exception("Collection portal revised F5 amount");
+            world.SetGraphKey("E",true);Step();if(_runtimeScene?.SceneId!=vault.SceneId||_runtimeService?.SessionState.Read(key)!=4)throw new Exception("Collection portal F5 transition/spent stock");
+        }finally{StopRuntime();}
+        data=Data(await ProjectService.ExportGameAsync(runtime,newParent,project,scene));
+        game=RuntimePreviewWindow.OpenGame(data,saves);
+        try
+        {
+            Show();await Until(()=>Displays(L("VaultEscapeKeys")+"0"),"Collection portal revised initial state");game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.Escape});game.UpdateLayout();
+            Find<ComboBox>(game,"GameSaveSlotChoice").SelectedIndex=CheckpointSaveStore.SlotCount;
+            var load=Action(game,"GameLoadCheckpoint");await Until(()=>load.IsEffectivelyVisible&&load.IsEnabled,"Collection portal old checkpoint load missing");Click(load);
+            await Until(()=>Displays(L("VaultEscapeKeys")+"2")&&Displays(L("VaultEscapeReady")),"Collection portal old stock or linked HUD lost");
+            if(!oldSlot.SequenceEqual(File.ReadAllBytes(slotPath)))throw new Exception("Collection portal load rewrote old save");
+            var gate=scene.Entities.Single(e=>e.Id==shape.Portal.Trigger);
+            Border? Marker(Guid? id)=>game.GetVisualDescendants().OfType<Border>().FirstOrDefault(b=>b.Tag is Guid tag&&tag==id&&b.IsEffectivelyVisible);
+            static double Center(Border visual)=>Canvas.GetLeft(visual)+visual.Width*.5;
+            Move(PhysicalKey.D,true);await Until(()=>Marker(actor) is {} p&&Marker(gate.Id) is {} g&&Center(p)>=Center(g)&&Displays(edited.Portal.NearPrompt(edited.Portal.Initial)),"Collection portal old save restored gate missing");Move(PhysicalKey.D,false);
+            Click(game.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid id&&id==shape.Portal.Button));
+            await Until(()=>Displays(L("VaultEscapeVault"))&&Displays(L("VaultEscapeKeys")+"2"),"Collection portal old save could not pass without spending");
         }finally{game.Close();}
     }
 
@@ -2226,7 +2386,7 @@ public partial class MainWindow
             Texts=[Text(alternateLabel,8),Text(L("BranchExpeditionChoiceCount"),40,new HudBinding{Source=HudValueSource.SessionInt,SessionKey=key})]});
         await _projectService.SaveSceneAsync(project,alternate);var catalog=await _projectService.LoadSceneCatalogAsync(project,camp);
         var campHud=SceneHud.Read(camp);var towerHud=SceneHud.Read(tower);
-        var gardenButton=campHud.Buttons.Single(b=>b.Text==L("BranchExpeditionGardenButton"));var towerButton=campHud.Buttons.Single(b=>b.Text==L("BranchExpeditionTowerButton"));var powerButton=towerHud.Buttons.Single();
+        var gardenButton=campHud.Buttons.Single(b=>b.Text==L("BranchExpeditionGardenButton"));var towerButton=campHud.Buttons.Single(b=>b.Text==L("BranchExpeditionTowerButton"));var powerButton=towerHud.Buttons.Single(b=>b.Text==L("BranchExpeditionPowerButton"));
         var guide=camp.Entities.Single(e=>e.Name==L("ExpeditionGuide"));var portal=camp.Entities.Single(e=>e.Name==L("BranchExpeditionPortal"));
         var console=tower.Entities.Single(e=>e.Name==L("BranchExpeditionConsole"));var campSave=camp.Entities.Single(e=>e.Name==L("ExpeditionCheckpoint"));var towerSave=tower.Entities.Single(e=>e.Name==L("ExpeditionCheckpoint"));
         var campPlayer=ScenePlayer.Read(camp).Id??throw new Exception("Choice portal edit camp actor missing");var towerPlayer=ScenePlayer.Read(tower).Id??throw new Exception("Choice portal edit tower actor missing");
@@ -2289,7 +2449,7 @@ public partial class MainWindow
             save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Until(()=>store.Exists(),"Choice portal edit old manual slot missing");
             if(store.Load().Session.Single(v=>v.Key==key).Value!=2)throw new Exception("Choice portal edit old slot branch incorrect");
             Pause();Move(PhysicalKey.D,true);await Until(()=>Choice(2)&&Displays(L("BranchExpeditionTower")),"Choice portal old tower transition missing");Move(PhysicalKey.D,false);
-            await Approach(towerPlayer,console.Id,toggle.NearPrompt);ClickHud(powerButton.Id);await Until(()=>Displays(L("BranchExpeditionTowerReady")),"Choice portal old power not enabled");
+            await Approach(towerPlayer,console.Id,toggle.NearPrompt);ClickHud(powerButton.Id);await Until(()=>Displays(L("BranchExpeditionTowerPartial")),"Choice portal old power not enabled");
             Move(PhysicalKey.D,true);await Until(()=>auto.Exists()&&auto.Load().SceneId==tower.SceneId&&auto.Load().ZoneId==towerSave.Id&&auto.Load().Session.Any(v=>v.Key==power&&v.Value==1),"Choice portal old tower checkpoint missing");Move(PhysicalKey.D,false);
             Pause();game.UpdateLayout();var slots=game.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="GameSaveSlotChoice");slots.SelectedIndex=1;
             var towerSaveButton=GameAction("GameSaveCheckpoint");await Until(()=>towerSaveButton.IsEffectivelyVisible&&towerSaveButton.IsEnabled,"Choice portal old tower manual save unavailable");
@@ -2393,7 +2553,7 @@ public partial class MainWindow
         game=RuntimePreviewWindow.OpenGame(data,saves);
         try
         {
-            await Load(1,L("BranchExpeditionTowerReady"));
+            await Load(1,L("BranchExpeditionTowerPartial"));
             if(!Displays(L("BranchExpeditionTower"))||!Displays(L("BranchExpeditionPowerCount")+"1")||Displays(alternateLabel))
                 throw new Exception("Choice portal edit relocated a player saved in the old destination");
         }finally{game.Close();}
@@ -2402,7 +2562,7 @@ public partial class MainWindow
     /// <summary>Play the branching expedition with both endings and restore a chosen tower path through two real autosaves.</summary>
     private async Task VerifyBranchExpeditionTemplateAsync(DirectoryInfo root)
     {
-        const string choice="Route.Choice",samples="Route.Crystals",power="Route.Power";
+        const string choice="Route.Choice",samples="Route.Crystals",power="Route.Power",relay="Route.Relay";
         string L(string resource)=>EditorLocalization.Get(resource);
         string template=Path.GetFullPath("samples/2D-Demo");
         var originals=Directory.EnumerateFiles(template,"*",SearchOption.AllDirectories).ToDictionary(path=>path,File.ReadAllBytes);
@@ -2414,13 +2574,18 @@ public partial class MainWindow
         var gardenGoal=gardenHud.Texts.Single(t=>t.Text==L("BranchExpeditionGardenInitial")).Id;
         var towerGoal=towerHud.Texts.Single(t=>t.Text==L("BranchExpeditionTowerInitial")).Id;
         var gardenButton=campHud.Buttons.Single(b=>b.Text==L("BranchExpeditionGardenButton"));var towerButton=campHud.Buttons.Single(b=>b.Text==L("BranchExpeditionTowerButton"));
-        var powerButton=towerHud.Buttons.Single();var guide=camp.Entities.Single(e=>e.Name==L("ExpeditionGuide"));
+        var powerButton=towerHud.Buttons.Single(b=>b.Text==L("BranchExpeditionPowerButton"));
+        var relayButton=towerHud.Buttons.Single(b=>b.Text==L("BranchExpeditionRelayButton"));var guide=camp.Entities.Single(e=>e.Name==L("ExpeditionGuide"));
         var console=tower.Entities.Single(e=>e.Name==L("BranchExpeditionConsole"));var lamp=tower.Entities.Single(e=>e.Name==L("BranchExpeditionLamp"));
+        var relayConsole=tower.Entities.Single(e=>e.Name==L("BranchExpeditionRelayConsole"));var relayLamp=tower.Entities.Single(e=>e.Name==L("BranchExpeditionRelayLamp"));
         var campSave=camp.Entities.Single(e=>e.Name==L("ExpeditionCheckpoint"));var gardenSave=garden.Entities.Single(e=>e.Name==L("ExpeditionCheckpoint"));var towerSave=tower.Entities.Single(e=>e.Name==L("ExpeditionCheckpoint"));
         var gardenItems=garden.Entities.Where(e=>e.Name==L("ExpeditionSample")).ToArray();
         var campPlayer=ScenePlayer.Read(camp).Id??throw new Exception("Branch camp actor missing");var towerPlayer=ScenePlayer.Read(tower).Id??throw new Exception("Branch tower actor missing");
         var toggle=new SharedSwitchSettings(power,L("BranchExpeditionPowerOn"),L("BranchExpeditionPowerOff"),"E",powerButton.Id);
-        if(catalog.Length!=3||gardenItems.Length!=2||catalog.Any(s=>!SceneCheckpointAutosave.Read(s))||ForgeSceneSprite2D.ReadAssetPath(guide) is null||
+        var relayToggle=new SharedSwitchSettings(relay,L("BranchExpeditionRelayOn"),L("BranchExpeditionRelayOff"),"Q",relayButton.Id);
+        if(catalog.Length!=3||gardenItems.Length!=2||catalog.Any(s=>!SceneCheckpointAutosave.Read(s)||!SceneGameBriefing.Read(s).HasContent)||ForgeSceneSprite2D.ReadAssetPath(guide) is null||
+            SceneGameEnding.Read(garden).Win!=L("BranchExpeditionGardenVictory")||SceneGameEnding.Read(tower).Win!=L("BranchExpeditionTowerVictory")||
+            !gardenHud.Texts.Any(text=>text.Binding?.SessionKey==samples&&text.Text==L("ExpeditionSamplesCount"))||L("ExpeditionSamplesCount")==L("ExpeditionCarryCount")||
             !ProjectTemplateCatalog.Describe("TemplateBranchExpeditionOption",L("TemplateBranchExpedition"),true).Matches("expedition"))
             throw new Exception("Branch expedition missing three scenes, actor, saves or catalog metadata");
         var authored=Directory.EnumerateFiles(Path.GetDirectoryName(project.ProjectFilePath)!,"*",SearchOption.AllDirectories).ToDictionary(path=>path,File.ReadAllBytes);
@@ -2469,17 +2634,24 @@ public partial class MainWindow
                 }
                 else
                 {
-                    if(Goal(towerGoal)!=L("BranchExpeditionTowerInitial")||World().CaptureSnapshot().Single(e=>e.Id==lamp.Id).Visible)throw new Exception("Branch tower initial goal/indicator");
+                    if(Goal(towerGoal)!=L("BranchExpeditionTowerInitial")||World().CaptureSnapshot().Any(e=>(e.Id==lamp.Id||e.Id==relayLamp.Id)&&e.Visible))throw new Exception("Branch tower initial goal/indicator");
                     Walk(()=>World().LogicStatus?.StartsWith(L("BranchExpeditionBlocked"),StringComparison.Ordinal)==true,"Branch tower unpowered finish not blocked");
                     if(World().GameEnded)throw new Exception("Branch unpowered tower won");
                     Walk(()=>World().LogicStatus==toggle.NearPrompt&&ActorX(towerPlayer)<=-165,"Branch tower console return",1);
                     World().SetGraphKey("E",true);Step(1);World().SetGraphKey("E",false);Step(15);
-                    if(World().SessionState.Read(power)!=1||Goal(towerGoal)!=L("BranchExpeditionTowerReady")||!World().CaptureSnapshot().Single(e=>e.Id==lamp.Id).Visible)
-                        throw new Exception("Branch tower power/HUD/indicator missing");
+                    if(World().SessionState.Read(power)!=1||World().SessionState.Read(relay)!=0||Goal(towerGoal)!=L("BranchExpeditionTowerPartial")||!World().CaptureSnapshot().Single(e=>e.Id==lamp.Id).Visible)
+                        throw new Exception("Branch tower first power/HUD/indicator missing");
+                    var twoLineGate=new CompositeGateSettings(power,1,relay,1,L("BranchExpeditionBlocked"),ObjectiveGateAction.Win);
+                    Walk(()=>World().LogicStatus==twoLineGate.FailurePrefix(true)+"0","Branch tower single-line finish not blocked");
+                    if(World().GameEnded)throw new Exception("Branch tower single line incorrectly won");
+                    Walk(()=>World().LogicStatus==relayToggle.NearPrompt&&ActorX(towerPlayer)<=-25,"Branch tower relay console return",1);
+                    World().QueueHudClick(relayButton.Id);Step(16);
+                    if(World().SessionState.Read(relay)!=1||Goal(towerGoal)!=L("BranchExpeditionTowerReady")||!World().CaptureSnapshot().Single(e=>e.Id==relayLamp.Id).Visible)
+                        throw new Exception("Branch tower second line missing");
                     Walk(()=>World().GameWon,"Branch tower victory missing");
                     var checkpoint=World().CaptureCheckpoint()??throw new Exception("Branch tower checkpoint missing");
                     if(World().GameLost||Goal(towerGoal)!=L("BranchExpeditionTowerVictory")||checkpoint.Zone!=towerSave.Id||
-                        checkpoint.SharedState?.Read(choice)!=2||checkpoint.SharedState.Read(power)!=1)throw new Exception("Branch tower victory/checkpoint mismatch");
+                        checkpoint.SharedState?.Read(choice)!=2||checkpoint.SharedState.Read(power)!=1||checkpoint.SharedState.Read(relay)!=1)throw new Exception("Branch tower victory/checkpoint mismatch");
                 }
             }finally{StopRuntime();}
         }
@@ -2488,15 +2660,19 @@ public partial class MainWindow
         File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");WriteRuntimeFixtureManifest(runtime);
         string exe=await ProjectService.ExportGameAsync(runtime,parent,project,camp),data=Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj");
         var exported=await _projectService.OpenAsync(data);var auto=CheckpointSaveStore.Autosave(saves,exported.ProjectId);
-        var game=RuntimePreviewWindow.OpenGame(data,saves);
+        RuntimePreviewWindow? opened=null;
+        Window Launch()=>RuntimePreviewWindow.OpenStandaloneLaunch(data,g=>{opened=g;g.Width=640;g.Height=420;g.Show();},saves);
+        var launcher=Launch();if(launcher is RuntimePreviewWindow)throw new Exception("Branch expedition authored briefing missing");
+        launcher.Show();if(auto.Exists())throw new Exception("Branch expedition saved before Start");
+        launcher.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="GameLaunchNew").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var game=opened??throw new Exception("Branch expedition New did not start");if(launcher.IsVisible)launcher.Close();
         bool Displays(string t)=>game.GetVisualDescendants().OfType<TextBlock>().Any(label=>label.IsEffectivelyVisible&&label.Text==t);
         bool Choice(int value)=>Displays(L("BranchExpeditionChoiceCount")+value);
-        bool Power(int value)=>Displays(L("BranchExpeditionPowerCount")+value);
-        bool Indicator()=>game.GetVisualDescendants().OfType<Border>().Any(b=>b.Tag is Guid id&&id==lamp.Id&&b.IsEffectivelyVisible&&b.Child is Image{Source:not null});
+        bool Power(int value,int second=0)=>Displays(L("BranchExpeditionPowerCount")+value)&&Displays(L("BranchExpeditionRelayCount")+second);
+        bool Indicator(Guid target)=>game.GetVisualDescendants().OfType<Border>().Any(b=>b.Tag is Guid id&&id==target&&b.IsEffectivelyVisible&&b.Child is Image{Source:not null});
         async Task Until(Func<bool> ok,string error){for(int i=0;i<220&&!ok();i++)await Task.Delay(40);if(!ok())throw new Exception(error);}
         void Move(PhysicalKey input,bool down)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=down?KeyDownEvent:KeyUpEvent,PhysicalKey=input});
         void Click(Guid button)=>game.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid id&&id==button).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        void SmallWindow(){game.Width=640;game.Height=420;game.Show();}
         Border? Marker(Guid id)=>game.GetVisualDescendants().OfType<Border>().FirstOrDefault(b=>b.Tag is Guid tag&&tag==id&&b.IsEffectivelyVisible);
         static double Center(Border visual)=>Canvas.GetLeft(visual)+visual.Width*.5;
         async Task Approach(Guid actor,Guid interaction,string message)
@@ -2507,39 +2683,44 @@ public partial class MainWindow
         }
         async Task Load(Guid sceneId,string goal)
         {
-            SmallWindow();await Until(()=>Choice(0)&&Displays(L("BranchExpeditionCamp")),"Branch expedition standalone fresh reopen");
-            game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.Escape});game.UpdateLayout();
-            var slots=game.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="GameSaveSlotChoice");slots.SelectedIndex=CheckpointSaveStore.SlotCount;
-            var load=game.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L("GameLoadCheckpoint"));
-            await Until(()=>load.IsEffectivelyVisible&&load.IsEnabled,"Branch expedition autosave load unavailable");
-            if(auto.Load().SceneId!=sceneId)throw new Exception("Branch expedition wrong autosave scene");
-            load.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Until(()=>Choice(2)&&Displays(goal),"Branch expedition restored choice/goal");
+            opened=null;var menu=Launch();
+            try
+            {
+                menu.Show();if(auto.Load().SceneId!=sceneId)throw new Exception("Branch expedition wrong autosave scene");
+                menu.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="GameLaunchContinue").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                game=opened??throw new Exception("Branch expedition Continue missing");await Until(()=>Choice(2)&&Displays(goal),"Branch expedition restored choice/goal");
+            }finally{if(menu.IsVisible)menu.Close();}
         }
         try
         {
-            SmallWindow();await Until(()=>Choice(0)&&Displays(L("BranchExpeditionInitial")),"Branch expedition standalone initial camp");
+            await Until(()=>Choice(0)&&Displays(L("BranchExpeditionInitial")),"Branch expedition standalone initial camp");
             await Approach(campPlayer,guide.Id,L("BranchExpeditionPrompt"));Click(towerButton.Id);
             await Until(()=>Choice(2)&&Displays(L("BranchExpeditionTowerChoice"))&&Displays(L("BranchExpeditionReady")),"Branch expedition standalone tower choice");
             game.UpdateLayout();await Task.Delay(80);CaptureTestWindow(game,"branch-expedition-camp-small");
             Move(PhysicalKey.D,true);await Until(()=>auto.Exists()&&auto.Load().SceneId==camp.SceneId&&auto.Load().ZoneId==campSave.Id&&auto.Load().Session.Any(v=>v.Key==choice&&v.Value==2),"Branch expedition standalone camp autosave");Move(PhysicalKey.D,false);
         }finally{game.Close();}
-        game=RuntimePreviewWindow.OpenGame(data,saves);
         try
         {
             await Load(camp.SceneId,L("BranchExpeditionReady"));
             Move(PhysicalKey.D,true);await Until(()=>Displays(L("BranchExpeditionTower"))&&Displays(L("BranchExpeditionTowerInitial"))&&Choice(2)&&Power(0),"Branch expedition restored tower transition");Move(PhysicalKey.D,false);
-            if(Indicator())throw new Exception("Branch expedition initial tower indicator visible");
+            if(Indicator(lamp.Id)||Indicator(relayLamp.Id))throw new Exception("Branch expedition initial tower indicator visible");
             await Approach(towerPlayer,console.Id,toggle.NearPrompt);Click(powerButton.Id);
-            await Until(()=>Choice(2)&&Power(1)&&Displays(L("BranchExpeditionTowerReady"))&&Indicator(),"Branch expedition standalone switch/indicator");
-            Move(PhysicalKey.D,true);await Until(()=>auto.Exists()&&auto.Load().SceneId==tower.SceneId&&auto.Load().ZoneId==towerSave.Id&&auto.Load().Session.Any(v=>v.Key==power&&v.Value==1),"Branch expedition standalone tower autosave");Move(PhysicalKey.D,false);
+            await Until(()=>Choice(2)&&Power(1)&&Displays(L("BranchExpeditionTowerPartial"))&&Indicator(lamp.Id)&&!Indicator(relayLamp.Id),"Branch expedition standalone first switch/indicator");
+            await Approach(towerPlayer,relayConsole.Id,relayToggle.NearPrompt);Click(relayButton.Id);
+            await Until(()=>Power(1,1)&&Displays(L("BranchExpeditionTowerReady"))&&Indicator(lamp.Id)&&Indicator(relayLamp.Id),"Branch expedition standalone second switch/indicator");
+            Move(PhysicalKey.D,true);await Until(()=>auto.Exists()&&auto.Load().SceneId==tower.SceneId&&auto.Load().ZoneId==towerSave.Id&&auto.Load().Session.Any(v=>v.Key==power&&v.Value==1)&&auto.Load().Session.Any(v=>v.Key==relay&&v.Value==1),"Branch expedition standalone tower autosave");Move(PhysicalKey.D,false);
             game.UpdateLayout();await Task.Delay(80);CaptureTestWindow(game,"branch-expedition-powered-small");
         }finally{game.Close();}
-        game=RuntimePreviewWindow.OpenGame(data,saves);
         try
         {
             await Load(tower.SceneId,L("BranchExpeditionTowerReady"));
-            await Until(()=>Power(1)&&Indicator(),"Branch expedition restored tower power/indicator");
-            Move(PhysicalKey.D,true);await Until(()=>Displays(L("ScriptObjectiveReached"))&&Displays(L("BranchExpeditionTowerVictory"))&&Choice(2)&&Power(1),"Branch expedition restored tower victory");Move(PhysicalKey.D,false);
+            await Until(()=>Power(1,1)&&Indicator(lamp.Id)&&Indicator(relayLamp.Id),"Branch expedition restored tower power/indicator");
+            Move(PhysicalKey.D,true);await Until(()=>Displays(L("ScriptObjectiveReached"))&&Displays(L("BranchExpeditionTowerVictory"))&&Choice(2)&&Power(1,1),"Branch expedition restored tower victory");Move(PhysicalKey.D,false);
+            var outcome=game.GetVisualDescendants().OfType<TextBlock>().Single(t=>t.Name=="GameEndingNotice");
+            await Until(()=>outcome.IsEffectivelyVisible&&outcome.Text==L("BranchExpeditionTowerVictory"),"Branch expedition authored ending missing");
+            var replay=game.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="GameRetryAction");
+            await Until(()=>replay.IsEffectivelyVisible&&replay.IsEnabled,"Branch expedition replay unavailable");
+            replay.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Until(()=>Choice(0)&&Displays(L("BranchExpeditionCamp")),"Branch expedition replay did not return to fresh choice");
         }finally{game.Close();}
         if(originals.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key)))||authored.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key))))
             throw new Exception("Branch expedition authored source/template changed during play/export");
@@ -4016,7 +4197,7 @@ public partial class MainWindow
         var oldExport=await _projectService.OpenAsync(oldData);var auto=CheckpointSaveStore.Autosave(saves,oldExport.ProjectId);
         var game=RuntimePreviewWindow.OpenGame(oldData,saves);
         bool Displays(string t)=>game.GetVisualDescendants().OfType<TextBlock>().Any(label=>label.IsEffectivelyVisible&&label.Text==t);
-        bool State(int read,int count)=>Displays(L("ExpeditionDialogueCount")+read)&&Displays(L("ExpeditionSamplesCount")+count);
+        bool State(int read,int count)=>Displays(L("ExpeditionDialogueCount")+read)&&Displays(L("ExpeditionCarryCount")+count);
         async Task Until(Func<bool> ok,string error){for(int i=0;i<220&&!ok();i++)await Task.Delay(40);if(!ok())throw new Exception(error);}
         void Move(PhysicalKey key,bool down)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=down?KeyDownEvent:KeyUpEvent,PhysicalKey=key});
         void ClickTalk()=>game.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid id&&id==button.Id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -4151,7 +4332,7 @@ public partial class MainWindow
         var withdraw=labHud.Buttons.Single(b=>b.Text==L("ExpeditionWithdraw"));
         var station=lab.Entities.Single(e=>e.Name==L("ExpeditionStorage"));
         var transfer=new StorageTransferSettings(samples,stored,1,1,2,"E",deposit.Id,"Q",withdraw.Id);
-        var pickup=new CollectibleScriptSettings(samples,1,L("ExpeditionSamplesCount"),1);
+        var pickup=new CollectibleScriptSettings(samples,1,L("ExpeditionCarryCount"),1);
         var guide=camp.Entities.Single(e=>e.Name==L("ExpeditionGuide"));
         var campSave=camp.Entities.Single(e=>e.Name==L("ExpeditionCheckpoint"));
         var labSave=lab.Entities.Single(e=>e.Name==L("ExpeditionCheckpoint"));
@@ -4241,7 +4422,7 @@ public partial class MainWindow
         var game=opened??throw new Exception("Expedition standalone new game not started");
         if(launcher.IsVisible)launcher.Close();
         bool Displays(string t)=>game.GetVisualDescendants().OfType<TextBlock>().Any(label=>label.IsEffectivelyVisible&&label.Text==t);
-        bool State(int read,int count,int stock=0)=>Displays(L("ExpeditionDialogueCount")+read)&&Displays(L("ExpeditionSamplesCount")+count)&&Displays(L("ExpeditionStoredCount")+stock);
+        bool State(int read,int count,int stock=0)=>Displays(L("ExpeditionDialogueCount")+read)&&Displays(L("ExpeditionCarryCount")+count)&&Displays(L("ExpeditionStoredCount")+stock);
         async Task Until(Func<bool> ok,string error){for(int i=0;i<220&&!ok();i++)await Task.Delay(40);if(!ok())throw new Exception(error);}
         void Move(PhysicalKey key,bool down)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=down?KeyDownEvent:KeyUpEvent,PhysicalKey=key});
         void Click(Guid id)=>game.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid tag&&tag==id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

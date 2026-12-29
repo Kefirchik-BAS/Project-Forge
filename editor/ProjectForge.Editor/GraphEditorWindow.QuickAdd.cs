@@ -30,6 +30,15 @@ internal sealed partial class GraphEditorWindow
     private void AddPaletteChoice(PaletteChoice selected, double x, double y, bool focus = false)
     {
         if (selected.Type == GraphNodeTypes.FunctionEntry) { AddLocalFunction(x, y); return; }
+        var position=PalettePosition(selected,x,y);
+        _selected = _draft.AddNode(selected.Type, position.X, position.Y, selected.Function?.Id);
+        _armed = null; Refresh();
+        if (focus && _selected is Guid id) FocusNode(id);
+    }
+
+    /// <summary>Measure the same exact card footprint for independent and connected insertion.</summary>
+    private GraphPosition PalettePosition(PaletteChoice selected,double x,double y)
+    {
         double width = NodeWidth(selected.Type), height = Math.Max(260, NodeHeight(selected.Type));
         if (selected.Function is { } function)
         {
@@ -39,10 +48,7 @@ internal sealed partial class GraphEditorWindow
                 Ports = GraphNodeTypes.Ports(GraphNodeTypes.CallFunction) };
             height = MeasureCard(preview, width, height).Height;
         }
-        var position = FindFreePosition(x, y, width, height);
-        _selected = _draft.AddNode(selected.Type, position.X, position.Y, selected.Function?.Id);
-        _armed = null; Refresh();
-        if (focus && _selected is Guid id) FocusNode(id);
+        return FindFreePosition(x,y,width,height);
     }
 
     private sealed record QuickPaletteRow(PaletteChoice Choice, string Caption)
@@ -60,17 +66,25 @@ internal sealed partial class GraphEditorWindow
         try
         {
             var original = _draft.Document;
+            var output=_armed;
+            bool linked=output is { } armed&&original.Connections.Any(e=>e.FromNodeId==armed.Id&&e.FromPortId==armed.Port);
+            bool Connectable(PaletteChoice item)=>output is { } source&&(linked?
+                _draft.CanInsertOnConnection(source.Id,source.Port,item.Type):_draft.CanAppendOnOutput(source.Id,source.Port,item.Type));
+            bool offer=output is { } available&&(linked?
+                _draft.CanInsertOnConnection(available.Id,available.Port,GraphNodeTypes.Message):_draft.CanAppendOnOutput(available.Id,available.Port,GraphNodeTypes.Message));
             var dialog = new Window { Name = "GraphQuickAddWindow", Title = T("GraphQuickAddTitle"), Width = 660, Height = 530,
                 MinWidth = 390, MinHeight = 340, WindowStartupLocation = WindowStartupLocation.CenterOwner };
             var search = new TextBox { Name = "GraphQuickAddSearch", PlaceholderText = T("GraphPaletteSearch"), MaxLength = 100 };
             var category = new ComboBox { Name = "GraphQuickAddCategory", ItemsSource = PaletteCategories.Select(T).ToArray(),
                 SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
+            var connect=new CheckBox{Name="GraphQuickAddConnect",IsVisible=offer,IsChecked=offer,Content=offer&&output is { } from?
+                T(linked?"GraphQuickInsertLinked":"GraphQuickConnectFree")+" · "+NodeLabel(_draft.Find(from.Id)!.NodeTypeId)+" / "+PortLabel(from.Port):""};
             var list = new ListBox { Name = "GraphQuickAddResults" };
             var details = new TextBlock { Name = "GraphQuickAddDetails", TextWrapping = TextWrapping.Wrap };
             var add = new Button { Name = "GraphQuickAddConfirm", Content = T("GraphAddNode"), IsEnabled = false };
             var cancel = new Button { Name = "GraphQuickAddCancel", Content = T("GraphClose"), IsCancel = true };
-            string shownQuery = ""; int shownCategory = 0;
-            bool CurrentResults() => shownQuery == (search.Text ?? "") && shownCategory == category.SelectedIndex;
+            string shownQuery = ""; int shownCategory = 0;bool shownConnect=false;
+            bool CurrentResults() => shownQuery == (search.Text ?? "") && shownCategory == category.SelectedIndex&&shownConnect==(connect.IsChecked==true);
             void UpdateDetails()
             {
                 var selected = (list.SelectedItem as QuickPaletteRow)?.Choice;
@@ -82,8 +96,8 @@ internal sealed partial class GraphEditorWindow
             void Rebuild()
             {
                 var prior = (list.SelectedItem as QuickPaletteRow)?.Choice;
-                shownQuery = search.Text ?? ""; shownCategory = category.SelectedIndex;
-                var rows = PaletteChoices(shownCategory, shownQuery).Select(item => new QuickPaletteRow(item,
+                shownQuery = search.Text ?? ""; shownCategory = category.SelectedIndex;shownConnect=connect.IsChecked==true;
+                var rows = PaletteChoices(shownCategory, shownQuery).Where(item=>!shownConnect||Connectable(item)).Select(item => new QuickPaletteRow(item,
                     T(PaletteCategories[PaletteCategory(item.Type)]) + " · " + item.Label)).ToArray();
                 list.ItemsSource = rows;
                 list.SelectedIndex = rows.Length == 0 ? -1 : Math.Max(0, Array.FindIndex(rows,
@@ -97,6 +111,7 @@ internal sealed partial class GraphEditorWindow
             }
             search.TextChanged += (_, _) => Rebuild();
             category.SelectionChanged += (_, _) => Rebuild();
+            connect.IsCheckedChanged += (_,_)=>Rebuild();
             list.SelectionChanged += (_, _) => UpdateDetails();
             add.Click += (_, _) => Confirm();
             cancel.Click += (_, _) => dialog.Close(null);
@@ -113,9 +128,9 @@ internal sealed partial class GraphEditorWindow
                     if (list.SelectedItem is object selected) list.ScrollIntoView(selected);
                 }
             };
-            var body = new Grid { Margin = new Thickness(14), RowDefinitions = new("Auto,Auto,*,Auto,Auto"), RowSpacing = 8 };
+            var body = new Grid { Margin = new Thickness(14), RowDefinitions = new("Auto,Auto,Auto,*,Auto,Auto"), RowSpacing = 8 };
             var actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Children = { cancel, add } };
-            Control[] controls = [search, category, list, details, actions];
+            Control[] controls = [search, category, connect, list, details, actions];
             for (int i = 0; i < controls.Length; i++) { Grid.SetRow(controls[i], i); body.Children.Add(controls[i]); }
             dialog.Content = body;
             dialog.Opened += (_, _) => search.Focus();
@@ -125,7 +140,19 @@ internal sealed partial class GraphEditorWindow
             if (!ReferenceEquals(original, _draft.Document) || !PaletteChoices(shownCategory, shownQuery).Any(item =>
                 item.Type == chosen.Type && item.Function?.Id == chosen.Function?.Id))
             { _status.Text = T("GraphQuickAddStale"); return; }
-            TryEdit(() => AddPaletteChoice(chosen, x, y, focus: true));
+            if(shownConnect)
+            {
+                if(output is not { } target||_armed!=output||!Connectable(chosen))
+                {_status.Text=T("GraphQuickConnectStale");return;}
+                TryEdit(()=>
+                {
+                    var position=PalettePosition(chosen,x,y);
+                    var id=linked?_draft.InsertOnConnection(target.Id,target.Port,chosen.Type,position.X,position.Y,chosen.Function?.Id):
+                        _draft.AppendOnOutput(target.Id,target.Port,chosen.Type,position.X,position.Y,chosen.Function?.Id);
+                    _armed=null;Refresh();FocusNode(id);_status.Text=T(linked?"GraphInsertConnectionDone":"GraphQuickConnectDone");
+                });
+            }
+            else TryEdit(() => AddPaletteChoice(chosen, x, y, focus: true));
             _scroll.Focus();
         }
         catch (Exception error) { if (IsVisible) _status.Text = error.Message; }

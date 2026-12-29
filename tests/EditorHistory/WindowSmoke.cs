@@ -343,6 +343,141 @@ public partial class MainWindow
         finally { root.Delete(true); }
     }
 
+    /// <summary>Actual named-animation hit traversals through the viewport pointer, context menu and eyedropper.</summary>
+    private async Task VerifyAnimatedMarkerHitProjectionAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateAsync(root.FullName,"Animated hit projection");
+        await ShowProjectAsync(project);
+        var baseline=_currentScene!;
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        const string atlas="Assets/Sprites/hit-atlas.png",other="Assets/Sprites/hit-other.png",missing="Assets/Sprites/hit-missing.png";
+        foreach(var (path,color) in new[]{(atlas,SkiaSharp.SKColors.Turquoise),(other,SkiaSharp.SKColors.Gold)})
+        {
+            using var bitmap=new SkiaSharp.SKBitmap(64,64);bitmap.Erase(color);
+            using var png=bitmap.Encode(SkiaSharp.SKEncodedImageFormat.Png,100);File.WriteAllBytes(Path.Combine(directory,path),png.ToArray());
+        }
+        var wide=new TileSourceRect(0,0,32,8);var tall=new TileSourceRect(32,0,8,32);
+        var frames=Enumerable.Range(0,16).Select(i=>i%2==0?atlas:other).ToArray();
+        var regions=Enumerable.Range(0,16).Select(i=>(TileSourceRect?)(i%2==0?wide:tall)).ToArray();
+        Guid idle=Guid.NewGuid(),run=Guid.NewGuid();
+        var clip=new SceneSpriteAnimation(frames,12,true,Reverse:true,Regions:regions);
+        var library=new SceneAnimationLibrary(idle,[new(idle,"Idle",clip),new(run,"Run",clip with{Reverse=false})],run);
+        bool measure=Environment.GetEnvironmentVariable("FORGE_MEASURE_ANIMATED_MARKER_HIT")=="1";
+        try
+        {
+            foreach(int count in new[]{64,1024})
+            {
+                var entities=Enumerable.Range(0,count).Select(i=>
+                {
+                    var item=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=$"Hit {i:D4}",Enabled=i%19!=4},
+                        new ForgeTransform2D(i>=count-2?0:(i%16-8)*6+40,i>=count-2?0:(i/16%16-8)*6+40,0,.7,.7));
+                    item=ForgeSceneSprite2D.Write(item,atlas);
+                    if(i==3)return new SceneAnimationLibrary(idle,[new(idle,"Missing",new SceneSpriteAnimation([missing],12,true))]).Write(item);
+                    if(i<count-2&&i%8==4)return new SceneSpriteAnimation([atlas,other],12,true,Reverse:true).Write(item);
+                    if(i<count-2&&i%8==5)return SceneSpriteRegion.Write(item,wide);
+                    return library.Write(item);
+                }).ToArray();
+                var scene=baseline with{Entities=entities};_currentScene=scene;ResetHistory();
+                _cameraZoom=1;_cameraOffset=default;
+                _fixedObjects.Clear();_fixedObjects.Add(entities[5].Id);
+                _hiddenObjects.Clear();_hiddenObjects.Add(entities[6].Id);
+                SceneHierarchySearch.Text="";RefreshSpriteAssets(atlas);RefreshHierarchy();
+                await Task.Delay(60);Avalonia.Threading.Dispatcher.UIThread.RunJobs();UpdateLayout();
+                var blank=new Point(4,4);
+                if(SceneCanvas.Bounds.Width<220||SceneCanvas.Bounds.Height<220||
+                    entities.Any(e=>!_hiddenObjects.Contains(e.Id)&&IsPointInsideEntityMarker(e,blank,CreateHitTestFrame(count))))
+                    throw new Exception("Animated hit blank fixture is not empty");
+                var center=ScreenCenter(ForgeSceneTransform2D.Read(entities[^1]));
+                string Raster()
+                {
+                    Avalonia.Threading.Dispatcher.UIThread.RunJobs();UpdateLayout();
+                    using var raster=new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)SceneCanvas.Bounds.Width,(int)SceneCanvas.Bounds.Height));
+                    raster.Render(SceneCanvas);using var stream=new MemoryStream();raster.Save(stream,new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+                    using var pixels=SkiaSharp.SKBitmap.Decode(stream.ToArray())??throw new Exception("Animated hit raster absent");
+                    return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(pixels.Bytes));
+                }
+                string? expectedPixels=null;string[]? expectedMenu=null;
+                foreach(bool old in new[]{true,false,false,true})
+                {
+                    _previousAnimatedMarkerHitRead=old;
+                    long total=0,ticks=0;
+                    for(int i=0;i<3;i++)
+                    {
+                        var pointer=new Pointer(648+i,PointerType.Mouse,true);
+                        var point=SceneCanvas.TranslatePoint(blank,this)??throw new Exception("Hit pointer not arranged");
+                        var press=new PointerPressedEventArgs(SceneCanvas,pointer,this,point,1,
+                            new PointerPointProperties(RawInputModifiers.LeftMouseButton,PointerUpdateKind.LeftButtonPressed),KeyModifiers.None,1);
+                        long before=GC.GetAllocatedBytesForCurrentThread(),tick=System.Diagnostics.Stopwatch.GetTimestamp();
+                        SceneCanvas.RaiseEvent(press);
+                        ticks+=System.Diagnostics.Stopwatch.GetTimestamp()-tick;total+=GC.GetAllocatedBytesForCurrentThread()-before;
+                        if(!press.Handled||_marquee is null||pointer.Captured!=SceneCanvas||_dragEntityId.HasValue)
+                            throw new Exception("Actual animated blank click did not start selection rectangle");
+                        FinishBox(null);
+                    }
+                    if(measure)Console.WriteLine($"ANIMATED_MARKER_HIT {count} {(old?"A":"B")} click bytes={total/3} ms={ticks*1000.0/System.Diagnostics.Stopwatch.Frequency/3:F3}");
+                    long alloc=GC.GetAllocatedBytesForCurrentThread(),start=System.Diagnostics.Stopwatch.GetTimestamp();
+                    var menu=ShowLayerMenu(blank)??throw new Exception("Blank context menu absent");
+                    long used=GC.GetAllocatedBytesForCurrentThread()-alloc;
+                    double ms=(System.Diagnostics.Stopwatch.GetTimestamp()-start)*1000.0/System.Diagnostics.Stopwatch.Frequency;
+                    string[] entries=menu.Items.OfType<MenuItem>().Select(row=>row.Header+":"+row.IsEnabled).ToArray();
+                    expectedMenu??=entries;if(!entries.SequenceEqual(expectedMenu))throw new Exception("Animated hit context menu state changed");
+                    menu.Close();if(measure)Console.WriteLine($"ANIMATED_MARKER_HIT {count} {(old?"A":"B")} menu bytes={used} ms={ms:F3}");
+                    OnPickSpriteClick(this,new RoutedEventArgs());
+                    alloc=GC.GetAllocatedBytesForCurrentThread();start=System.Diagnostics.Stopwatch.GetTimestamp();
+                    PickSceneSprite(blank);
+                    used=GC.GetAllocatedBytesForCurrentThread()-alloc;ms=(System.Diagnostics.Stopwatch.GetTimestamp()-start)*1000.0/System.Diagnostics.Stopwatch.Frequency;
+                    if(!_spritePickerMode||_placementAsset is not null)throw new Exception("Blank eyedropper selected a sprite");
+                    if(measure)Console.WriteLine($"ANIMATED_MARKER_HIT {count} {(old?"A":"B")} eyedropper bytes={used} ms={ms:F3}");
+                    PickSceneSprite(center);
+                    if(_spritePickerMode||_placementAsset!=other||_placementRegion!=tall)
+                        throw new Exception("Animated eyedropper did not select front reversed crop");
+                    CancelSpritePlacement();RefreshSpriteAssets(atlas);
+                    string pixels=Raster();expectedPixels??=pixels;
+                    if(pixels!=expectedPixels||!ReferenceEquals(scene,_currentScene)||SelectedIds().Length!=0||UndoMenu.IsEnabled)
+                        throw new Exception("Animated hit changed scene selection/history/raster");
+                }
+                _previousAnimatedMarkerHitRead=false;
+                // Same live named payload with a new default must immediately use the other geometry before redraw.
+                var entity=entities[^1];var component=entity.Components.Single(c=>c.TypeId==SceneSpriteAnimation.TypeId);
+                var rawDefault=component.Data["default_clip_id"];var rawMoving=component.Data["moving_clip_id"];
+                var rawClips=component.Data["clips"];
+                var probe=center+new Vector(18,0);
+                var frame=CreateHitTestFrame(count);
+                bool ReadHit(bool old){_previousAnimatedMarkerHitRead=old;return IsPointInsideEntityMarker(entity,probe,frame);}
+                try
+                {
+                    bool previous=ReadHit(false);
+                    component.Data["default_clip_id"]=run;component.Data["moving_clip_id"]=idle;
+                    bool changed=ReadHit(true);
+                    if(changed==previous||ReadHit(false)!=changed)throw new Exception("Animated hit stale default/crop");
+                    component.Data["clips"]=JsonSerializer.SerializeToElement(Array.Empty<object>());
+                    string Reject(bool old)
+                    {
+                        try{_=ReadHit(old);}catch(InvalidDataException error){return error.Message;}
+                        throw new Exception("Malformed animated hit was accepted");
+                    }
+                    if(Reject(true)!=Reject(false))throw new Exception("Animated hit malformed diagnostic differed");
+                }
+                finally{component.Data["default_clip_id"]=rawDefault;component.Data["moving_clip_id"]=rawMoving;component.Data["clips"]=rawClips;}
+                if(ReadHit(true)!=ReadHit(false))throw new Exception("Restored hit geometry differs");
+                // The descriptor never retains a missing bitmap: exact next independent lookup sees arrival.
+                var absent=entities[3];var position=ScreenCenter(ForgeSceneTransform2D.Read(absent));
+                var absentFrame=CreateHitTestFrame(count);
+                _=IsPointInsideEntityMarker(absent,position,absentFrame);
+                File.Copy(Path.Combine(directory,atlas),Path.Combine(directory,missing),true);
+                var arrived=CreateHitTestFrame(count);
+                _=IsPointInsideEntityMarker(absent,position,arrived);
+                if(GetSpriteBitmap(missing,arrived) is null)throw new Exception("Animated hit newly arrived sprite not retried");
+                SceneCanvas.Children.Clear();ClearSpriteCache();File.Delete(Path.Combine(directory,missing));RenderScene();
+            }
+        }
+        finally
+        {
+            _previousAnimatedMarkerHitRead=false;CancelSpritePlacement();_hiddenObjects.Clear();_fixedObjects.Clear();
+            _currentScene=baseline;ResetHistory();RefreshHierarchy();
+        }
+    }
+
     /// <summary>Actual viewport marker redraw with a mixture of authored static, legacy and named animated sprites.</summary>
     private static async Task BenchmarkEditorSpriteFrameAsync(bool cacheOnly)
     {
@@ -6062,6 +6197,109 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>Actual scene load/save validation of dense masked bodies and exact joint diagnostics.</summary>
+    private async Task VerifyJointSceneValidationProjectionAsync(DirectoryInfo root)
+    {
+        bool measure=Environment.GetEnvironmentVariable("FORGE_MEASURE_JOINT_SCENE_VALIDATION")=="1";
+        var project=await _projectService.CreateAsync(root.FullName,"Joint validation projection");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        bool originalMode=ProjectService.PreviousJointSceneValidationForSmoke;
+        bool originalMeasure=ProjectService.MeasureJointSceneValidationForSmoke;
+        try
+        {
+            ProjectService.MeasureJointSceneValidationForSmoke=measure;
+            foreach(int count in new[]{64,256})
+            {
+                var ids=Enumerable.Range(0,count).Select(_=>Guid.NewGuid()).ToArray();
+                string[] masks=new[]{16,32,64,128}.Select(n=>
+                {
+                    char[] data=new string('0',n*n).ToCharArray();
+                    for(int y=n/4;y<n/2;y++)for(int x=n/4;x<n/2;x++)data[y*n+x]='1';
+                    return new string(data);
+                }).ToArray();
+                ForgeSceneEntity[] entities=Enumerable.Range(0,count).Select(i=>
+                {
+                    var item=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=ids[i],Name=$"Joint body {i:D4}",Enabled=i%11!=3},
+                        new ForgeTransform2D(i%16*24,i/16*24,0,1,1));
+                    if(i==count-1)return item;
+                    var mask=masks[count>=128?3:i%4];
+                    bool trigger=i==count-2,moving=i>0&&i%7==0&&!trigger;
+                    item=SceneBox2D.Write(item,new SceneBox2D(20,20,mask,IsTrigger:trigger,
+                        Dynamic:i==0||(!trigger&&!moving&&i%3!=0),TravelX:moving?32:0));
+                    if(i>0&&i<count-2)
+                        item=SceneDistanceJoint2D.Write(item,new SceneDistanceJoint2D(ids[0],Length:20+i,Spring:i%3==1));
+                    return item;
+                }).ToArray();
+                var candidate=scene with{Entities=entities};
+                byte[] expectedEntities=JsonSerializer.SerializeToUtf8Bytes(entities);
+                byte[]? exactFile=null;string? exactRevision=null;
+                foreach(bool old in new[]{true,false,false,true})
+                {
+                    ProjectService.PreviousJointSceneValidationForSmoke=old;
+                    // The last strict validation in SaveSceneAsync is the actual typed authored write, after loading existing bytes.
+                    var start=System.Diagnostics.Stopwatch.GetTimestamp();
+                    await _projectService.SaveSceneAsync(project,candidate);
+                    double saveMs=System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+                    var save=ProjectService.LastJointSceneValidationForSmoke;
+                    byte[] file=File.ReadAllBytes(scene.SceneFilePath);
+                    exactFile??=file;
+                    if(!file.SequenceEqual(exactFile))throw new Exception("Joint validation changed exact saved bytes");
+                    start=System.Diagnostics.Stopwatch.GetTimestamp();
+                    var loaded=await _projectService.LoadSceneAsync(project,Path.GetFileName(scene.SceneFilePath));
+                    var load=ProjectService.LastJointSceneValidationForSmoke;
+                    double loadMs=System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+                    exactRevision??=loaded.SourceRevision;
+                    if(loaded.SourceRevision!=exactRevision||loaded.SceneId!=scene.SceneId||
+                        !JsonSerializer.SerializeToUtf8Bytes(loaded.Entities).SequenceEqual(expectedEntities)||
+                        !loaded.Entities.Select(SceneDistanceJoint2D.Read).SequenceEqual(entities.Select(SceneDistanceJoint2D.Read))||
+                        !loaded.Entities.Select(SceneBox2D.Read).SequenceEqual(entities.Select(SceneBox2D.Read))||
+                        !File.ReadAllBytes(scene.SceneFilePath).SequenceEqual(exactFile))
+                        throw new Exception("Joint validation changed source revision/scene payload/strict endpoint data");
+                    if(measure)
+                    {
+                        Console.WriteLine($"JOINT_SCENE_VALIDATION {count} typed {(old?"A":"B")} bytes={save.Bytes} ms={save.Milliseconds:F3} wholeSaveMs={saveMs:F3}");
+                        Console.WriteLine($"JOINT_SCENE_VALIDATION {count} loaded {(old?"A":"B")} bytes={load.Bytes} ms={load.Milliseconds:F3} wholeLoadMs={loadMs:F3}");
+                    }
+                }
+                if(count>=128)
+                {
+                    // The public save route must reject each malformed snapshot with the identical first error without publication.
+                    ForgeSceneEntity[] Replace(int index,ForgeSceneEntity value)=>entities.Select((e,i)=>i==index?value:e).ToArray();
+                    var malformedMask=entities[5].Components.Single(c=>c.TypeId==SceneBox2D.TypeId);
+                    var corrupt=entities[5] with{Components=entities[5].Components.Select(c=>ReferenceEquals(c,malformedMask)?
+                        c with{Data=new(c.Data){["mask"]=new string('x',16384)}}:c).ToArray()};
+                    var staticTarget=SceneBox2D.Write(entities[0],SceneBox2D.Read(entities[0])!.Value with{Dynamic=false});
+                    foreach(var malformed in new[]{
+                        Replace(1,SceneDistanceJoint2D.Write(entities[1],new SceneDistanceJoint2D(Guid.NewGuid()))),
+                        Replace(1,SceneDistanceJoint2D.Write(entities[1],new SceneDistanceJoint2D(ids[count-2]))),
+                        Replace(1,SceneDistanceJoint2D.Write(entities[1],new SceneDistanceJoint2D(ids[count-1]))),
+                        Replace(0,staticTarget),
+                        Replace(5,corrupt)})
+                    {
+                        async Task<string> Reject(bool old)
+                        {
+                            ProjectService.PreviousJointSceneValidationForSmoke=old;
+                            try{await _projectService.SaveSceneAsync(project,candidate with{Entities=malformed});}
+                            catch(InvalidDataException error){return error.Message;}
+                            throw new Exception("Invalid joint endpoint/strict shape accepted");
+                        }
+                        if(await Reject(true)!=await Reject(false)||!File.ReadAllBytes(scene.SceneFilePath).SequenceEqual(exactFile!))
+                            throw new Exception("Joint validation changed first diagnostic or published invalid scene");
+                    }
+                    // Ordinary no-link dense scene also uses strict validation; no stale facts may escape the invocation.
+                    var noLinks=entities.Select(e=>SceneDistanceJoint2D.Write(e,null)).ToArray();
+                    ProjectService.PreviousJointSceneValidationForSmoke=false;
+                    ProjectService.ValidateLinkedPrefabScene(noLinks);
+                }
+            }
+        }
+        finally
+        {
+            ProjectService.PreviousJointSceneValidationForSmoke=originalMode;
+            ProjectService.MeasureJointSceneValidationForSmoke=originalMeasure;
+        }
+    }
+
     /// <summary>Exercises the real joint dialog, persistent references, copy/delete policy and native F5 world.</summary>
     private async Task VerifyDistanceJointSceneAsync(DirectoryInfo root)
     {
@@ -10829,6 +11067,63 @@ public partial class MainWindow
             var added=clicked.Document.Nodes.Single(n=>!baseline.Nodes.Any(before=>before.Id==n.Id));
             if(added.NodeTypeId!=GraphNodeTypes.Message||added.Position.X<1100||added.Position.Y<700||!clicked.Document.Connections.SequenceEqual(baseline.Connections))
                 throw new Exception("Context quick add ignored exact clicked placement");
+            void Arm(Guid id)
+            {
+                var card=editor.GetVisualDescendants().OfType<Border>().Single(c=>c.Tag is Guid tag&&tag==id);
+                Click(card.GetVisualDescendants().OfType<Button>().Single(b=>b.Content is TextBlock t&&t.Text==EditorLocalization.Get("GraphOutput")));
+            }
+            async Task<Window> Quick()
+            {
+                scroll.Focus();scroll.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.Space,KeyModifiers=KeyModifiers.Control});
+                return await Opened();
+            }
+            Arm(added.Id);
+            dialog=await Quick();
+            var connect=Find<CheckBox>(dialog,"GraphQuickAddConnect");
+            if(!connect.IsVisible||connect.IsChecked!=true)throw new Exception("Quick add did not offer to connect free output");
+            search=Find<TextBox>(dialog,"GraphQuickAddSearch");search.Text=GraphNodeTypes.Start;await Task.Delay(70);
+            if(Find<ListBox>(dialog,"GraphQuickAddResults").Items.Cast<object>().Any(row=>row.ToString()!.EndsWith(" · "+GraphEditorWindow.NodeLabel(GraphNodeTypes.Start))))
+                throw new Exception("Connected palette allowed an event with no Flow input");
+            search.Text=GraphNodeTypes.End;await Task.Delay(70);
+            list=Find<ListBox>(dialog,"GraphQuickAddResults");
+            list.SelectedItem=list.Items.Cast<object>().Single(row=>row.ToString()!.EndsWith(" · "+GraphEditorWindow.NodeLabel(GraphNodeTypes.End)));
+            CaptureTestWindow(dialog,"graph-quick-connect");
+            Click(Find<Button>(dialog,"GraphQuickAddConfirm"));await Task.Delay(100);
+            var appended=editor.GraphCloseStateForSmoke().Document;
+            Guid finish=appended.Nodes.Single(n=>!clicked.Document.Nodes.Any(before=>before.Id==n.Id)).Id;
+            if(appended.Connections.Length!=clicked.Document.Connections.Length+1||
+                !appended.Connections.Any(e=>e.FromNodeId==added.Id&&e.FromPortId=="out"&&e.ToNodeId==finish&&e.ToPortId=="in")||
+                clicked.Document.Connections.Any(edge=>!appended.Connections.Contains(edge)))
+                throw new Exception("Quick append did not create exactly one new edge");
+            Click(undo);
+            if(!ReferenceEquals(clicked.Document,editor.GraphCloseStateForSmoke().Document))
+                throw new Exception("Quick append did not undo atomically");
+            Click(undo);
+            if(!ReferenceEquals(baseline,editor.GraphCloseStateForSmoke().Document))
+                throw new Exception("Quick add did not undo its independent node");
+            // An occupied output uses the existing checked splice transaction, preserving original edge UUID.
+            var start=baseline.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
+            var edge=baseline.Connections.Single(e=>e.FromNodeId==start&&e.FromPortId=="out");
+            Arm(start);dialog=await Quick();connect=Find<CheckBox>(dialog,"GraphQuickAddConnect");
+            if(!connect.IsVisible||connect.IsChecked!=true)throw new Exception("Quick add did not offer existing-link splice");
+            search=Find<TextBox>(dialog,"GraphQuickAddSearch");search.Text=GraphNodeTypes.BranchIntGe;await Task.Delay(70);
+            if(Find<Button>(dialog,"GraphQuickAddConfirm").IsEnabled)throw new Exception("Occupied output accepted multi-branch splice");
+            // Switching off the explicit checkbox restores the unrestricted separate-node palette.
+            connect.IsChecked=false;await Task.Delay(70);
+            if(!Find<Button>(dialog,"GraphQuickAddConfirm").IsEnabled)throw new Exception("Separate node mode not restored");
+            Click(Find<Button>(dialog,"GraphQuickAddCancel"));await Task.Delay(100);
+            if(!ReferenceEquals(baseline,editor.GraphCloseStateForSmoke().Document))
+                throw new Exception("Cancel changed connected graph");
+            Arm(start);dialog=await Quick();search=Find<TextBox>(dialog,"GraphQuickAddSearch");search.Text=GraphNodeTypes.Message;await Task.Delay(70);
+            list=Find<ListBox>(dialog,"GraphQuickAddResults");
+            list.SelectedItem=list.Items.Cast<object>().Single(row=>row.ToString()!.EndsWith(" · "+GraphEditorWindow.NodeLabel(GraphNodeTypes.Message)));
+            Click(Find<Button>(dialog,"GraphQuickAddConfirm"));await Task.Delay(100);
+            var inserted=editor.GraphCloseStateForSmoke().Document;
+            Guid middle=inserted.Nodes.Single(n=>!baseline.Nodes.Any(before=>before.Id==n.Id)).Id;
+            if(inserted.Connections.Single(e=>e.Id==edge.Id)!=(edge with{ToNodeId=middle})||
+                !inserted.Connections.Any(e=>e.FromNodeId==middle&&e.FromPortId=="out"&&e.ToNodeId==edge.ToNodeId)||
+                baseline.Connections.Where(e=>e.Id!=edge.Id).Any(e=>!inserted.Connections.Contains(e)))
+                throw new Exception("Quick splice did not preserve existing route or UUID");
             Click(undo);
             if(!ReferenceEquals(baseline,editor.GraphCloseStateForSmoke().Document)||
                 !(await ProjectService.ReadSceneGraphSourceAsync(project,scene))!.Bytes.SequenceEqual(source.Bytes))
@@ -16484,6 +16779,7 @@ public partial class MainWindow
         await TraceSmokeStageAsync(nameof(VerifyGameNewSessionAsync), () => VerifyGameNewSessionAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyProjectSharedKeyPickerAsync), () => VerifyProjectSharedKeyPickerAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyExistingLockedPortalEditAsync), () => VerifyExistingLockedPortalEditAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyCollectionPortalEditAsync), () => VerifyCollectionPortalEditAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyLockedPortalRecipeAsync), () => VerifyLockedPortalRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyQuestLabTemplateAsync), () => VerifyQuestLabTemplateAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyVaultEscapeTemplateAsync), () => VerifyVaultEscapeTemplateAsync(root));
