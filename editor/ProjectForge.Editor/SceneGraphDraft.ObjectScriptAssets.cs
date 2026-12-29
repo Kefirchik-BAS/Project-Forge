@@ -280,9 +280,10 @@ internal sealed partial class SceneGraphDraft
     private sealed record Link(Guid Owner, Dictionary<Guid,Guid> Nodes,
         Dictionary<Guid,Dictionary<string,JsonElement>> Values, Dictionary<Guid,LinkedVariable>? Defaults=null,JsonElement? Wiring=null);
     internal sealed record FileEdit(Guid Owner, Guid Node, string Type, string Field,
-        JsonElement Baseline, JsonElement Local, JsonElement Incoming, bool IsVariable=false,bool IsWiring=false)
+        JsonElement Baseline, JsonElement Local, JsonElement Incoming, bool IsVariable=false,bool IsWiring=false,
+        Dictionary<Guid,Guid>? Added=null,Guid[]? Removed=null,bool LocalRemoval=false)
     {
-        internal bool Conflict => !JsonElement.DeepEquals(Baseline,Local) && !JsonElement.DeepEquals(Local,Incoming);
+        internal bool Conflict => LocalRemoval || !JsonElement.DeepEquals(Baseline,Local) && !JsonElement.DeepEquals(Local,Incoming);
     }
     internal sealed record FileReview(GraphDocument Source, GraphDocument Package, List<FileEdit> Edits, int Matched, int Skipped);
 
@@ -349,16 +350,42 @@ internal sealed partial class SceneGraphDraft
         foreach (var link in ReadLinks(Document))
         {
             if (!package.Events.Any(e=>link.Nodes.ContainsKey(e.EntryNodeId))) continue;
-            var ids = link.Nodes;
+            var ids = new Dictionary<Guid,Guid>(link.Nodes);
             var members = ids.Values.ToHashSet();
             bool Compatible()
             {
                 if (link.Defaults is {} map && (map.Count != incomingVars.Count ||
                     map.Any(p=>!incomingVars.ContainsKey(p.Key) || !locals.ContainsKey(p.Value.Local)))) return false;
-                if (!_sceneEntities.Contains(link.Owner) || ids.Count != source.Count ||
+                if (!_sceneEntities.Contains(link.Owner) || package.Nodes.Length>64 ||
                     package.Events.Any(e=>!ids.TryGetValue(e.EntryNodeId,out var id)||!roots.Contains(id))) return false;
+                var added=source.Keys.Except(ids.Keys).ToDictionary(id=>id,_=>Guid.NewGuid());
+                var removed=ids.Keys.Except(source.Keys).ToArray();
+                bool localRemoval=false;
+                // Only self-targeting actions with literal settings can move across graphs without binding remaps.
+                if (added.Count+removed.Length>0)
+                {
+                    if (link.Wiring is null || package.Functions.Length!=0 ||
+                        GraphNodeNotes.Read(Document) is not {} notes || GraphNodeNotes.Read(package) is not {} incomingNotes)
+                        return false;
+                    foreach (var id in added.Keys)
+                    {
+                        var action=source[id];
+                        if (!action.Properties.ContainsKey("entity_id") || incomingNotes.ContainsKey(id) ||
+                            action.Properties.Keys.Any(k=>k!="entity_id" && !SyncLiteral(k))) return false;
+                    }
+                    foreach (var id in removed)
+                    {
+                        if (!nodes.TryGetValue(ids[id],out var action) || roots.Contains(action.Id) ||
+                            notes.ContainsKey(action.Id) || ReadId(action,"entity_id")!=link.Owner ||
+                            !link.Values.TryGetValue(id,out var saved) ||
+                            action.Properties.Keys.Any(k=>k!="entity_id" && !SyncLiteral(k))) return false;
+                        localRemoval |= saved.Any(p=>!action.Properties.TryGetValue(p.Key,out var value) ||
+                            !JsonElement.DeepEquals(p.Value,value)) || action.Properties.Count!=saved.Count+1;
+                    }
+                }
                 foreach (var (original,local) in ids)
                 {
+                    if (removed.Contains(original)) continue;
                     if (!nodes.TryGetValue(local,out var n) || !source.TryGetValue(original,out var incoming) ||
                         n.NodeTypeId != incoming.NodeTypeId || n.NodeVersion != incoming.NodeVersion ||
                         !n.Properties.Keys.ToHashSet().SetEquals(incoming.Properties.Keys) ||
@@ -367,10 +394,12 @@ internal sealed partial class SceneGraphDraft
                 var wires = Document.Connections.Where(c=>members.Contains(c.FromNodeId)||members.Contains(c.ToNodeId)).ToArray();
                 if (wires.Any(c=>!members.Contains(c.FromNodeId)||!members.Contains(c.ToNodeId))) return false;
                 var current = WireSnapshot(Document with { Connections=wires });
+                foreach (var pair in added) ids.Add(pair.Key,pair.Value);
                 var proposed = WireSnapshot(package,ids);
                 if (link.Wiring is not {} baseline) return JsonElement.DeepEquals(current,proposed);
                 if (!JsonElement.DeepEquals(baseline,proposed))
-                    edits.Add(new(link.Owner,ids[package.Events[0].EntryNodeId],"","wiring",baseline,current,proposed,IsWiring:true));
+                    edits.Add(new(link.Owner,ids[package.Events[0].EntryNodeId],"","wiring",baseline,current,proposed,IsWiring:true,
+                        Added:added,Removed:removed.Select(id=>ids[id]).ToArray(),LocalRemoval:localRemoval));
                 return true;
             }
             if (!Compatible()) { skipped++; continue; }
@@ -387,6 +416,7 @@ internal sealed partial class SceneGraphDraft
             foreach (var (original,values) in link.Values)
             foreach (var (field,baseline) in values)
             {
+                if (!source.ContainsKey(original)) continue;
                 var node = nodes[ids[original]];
                 if (!SyncLiteral(field) || !source[original].Properties.TryGetValue(field,out var incoming) ||
                     JsonElement.DeepEquals(incoming,baseline)) continue;
@@ -431,6 +461,27 @@ internal sealed partial class SceneGraphDraft
             int index=links.FindIndex(l=>l.Nodes.ContainsValue(edit.Node));
             var link=links[index];
             var members=link.Nodes.Values.ToHashSet();
+            if (edit.Added is {} added && edit.Removed is {} removed && added.Count+removed.Length>0)
+            {
+                var anchor=next.Nodes.Single(n=>n.Id==edit.Node).Position;
+                var origin=review.Package.Nodes.Single(n=>n.Id==review.Package.Events[0].EntryNodeId).Position;
+                foreach (var id in link.Nodes.Where(p=>removed.Contains(p.Value)).Select(p=>p.Key).ToArray())
+                {
+                    link.Nodes.Remove(id);
+                    link.Values.Remove(id);
+                }
+                var actions=review.Package.Nodes.Where(n=>added.ContainsKey(n.Id)).Select(n=>
+                {
+                    link.Nodes.Add(n.Id,added[n.Id]);
+                    link.Values.Add(n.Id,n.Properties.Where(p=>SyncLiteral(p.Key)).ToDictionary(p=>p.Key,p=>p.Value));
+                    var properties=new Dictionary<string,JsonElement>(n.Properties)
+                        { ["entity_id"]=JsonSerializer.SerializeToElement(link.Owner) };
+                    return n with { Id=added[n.Id],Properties=properties,Position=n.Position with {
+                        X=anchor.X+(n.Position.X-origin.X),Y=anchor.Y+(n.Position.Y-origin.Y) } };
+                }).ToArray();
+                next=next with { Nodes=next.Nodes.Where(n=>!removed.Contains(n.Id)).Concat(actions).ToArray() };
+                if (next.Nodes.Length>GraphCompiler.MaxNodes) throw GraphObjectScriptPackageFile.Invalid();
+            }
             var retained=next.Connections.Where(c=>!members.Contains(c.FromNodeId)).ToArray();
             var mapped=review.Package.Connections.Select(c=>c with {
                 FromNodeId=link.Nodes[c.FromNodeId],ToNodeId=link.Nodes[c.ToNodeId] });

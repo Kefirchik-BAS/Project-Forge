@@ -301,11 +301,16 @@ internal sealed partial class GraphEditorWindow
         // Show only removed and added connections, using the scene's node names.
         string WiringDiff(SceneGraphDraft.FileEdit edit)
         {
-            string Name(Guid id)=>NodeLabel(review.Source.Nodes.Single(n=>n.Id==id).NodeTypeId)+" ["+id.ToString("N")[..8]+"]";
+            var additions=edit.Added ?? new Dictionary<Guid,Guid>();
+            var removed=edit.Removed ?? Array.Empty<Guid>();
+            string Name(Guid id)=>NodeLabel(review.Source.Nodes.SingleOrDefault(n=>n.Id==id)?.NodeTypeId ??
+                review.Package.Nodes.Single(n=>additions.GetValueOrDefault(n.Id)==id).NodeTypeId)+" ["+id.ToString("N")[..8]+"]";
             string Line(SceneGraphDraft.ScriptWire wire)=>Name(wire.From)+"."+wire.Output+" → "+Name(wire.To)+"."+wire.Input;
             var old=edit.Local.Deserialize<SceneGraphDraft.ScriptWire[]>()!;
             var updated=edit.Incoming.Deserialize<SceneGraphDraft.ScriptWire[]>()!;
-            var lines=old.Except(updated).Select(w=>"− "+Line(w)).Concat(updated.Except(old).Select(w=>"+ "+Line(w)));
+            var lines=removed.Select(id=>"− "+T("ObjActionNode")+" "+Name(id))
+                .Concat(additions.Values.Select(id=>"+ "+T("ObjActionNode")+" "+Name(id)))
+                .Concat(old.Except(updated).Select(w=>"− "+Line(w)).Concat(updated.Except(old).Select(w=>"+ "+Line(w))));
             return string.Join("\n",lines.DefaultIfEmpty(T("ObjCurrent")));
         }
         foreach(var group in review.Edits.GroupBy(e=>e.Owner))
@@ -330,7 +335,7 @@ internal sealed partial class GraphEditorWindow
         {
             actions.Children.Add(MakeButton("ObjSafeOnly",()=>
             {
-                foreach(var pair in flags) pair.Key.IsChecked=!pair.Value.Conflict;
+                foreach(var pair in flags) pair.Key.IsChecked=!pair.Value.Conflict && pair.Value.Removed is not {Length:>0};
             }));
             actions.Children.Add(MakeButton("ObjSyncClear",()=>{ foreach(var box in flags.Keys) box.IsChecked=false; }));
             actions.Children.Add(apply);

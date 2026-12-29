@@ -2941,6 +2941,7 @@ internal static class EditorLocalization
             ["ObjUpdateFile"] = ("Обновить копии из файла…", "Update copies from file…"),
             ["ObjVariableDefault"] = ("Начальное значение переменной","Variable default"),
             ["ObjUpdateStats"] = ("Совместимо {0} · Пропущено {1} · Изменений {2} · Конфликтов {3}", "Compatible {0} · Skipped {1} · Changes {2} · Conflicts {3}"),
+            ["ObjActionNode"] = ("Узел действия","Action node"),
             ["ObjWiring"] = ("Связи событий и узлов","Event and node connections"),
             ["ObjNoLinks"] = ("Нет совместимых копий. Нужен повторный экспорт тех же узлов с сохранением их идентификаторов.", "No compatible copies. Export the same nodes again with their original IDs."),
             ["ObjCurrent"] = ("В файле нет новых значений для этих копий.", "No new file values for these copies."),
