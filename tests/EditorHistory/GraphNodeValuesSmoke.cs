@@ -594,6 +594,38 @@ public partial class MainWindow
                 throw new Exception("Rule editor lost the reordered steps or else branch.");
             Click(editor.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
             await Until(()=>ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Rule UI creation was not one Undo.");
+            // Configure two calls to the same built-in function in the initial object-rule form, without modifying the draft.
+            objects=await OpenObjects();Select(objects,a.Id);Find<TextBox>(objects,"RuleTitle").Text="Configured function rule";
+            Click(Find<Button>(objects,"RuleAddThen"));
+            var cards=objects.GetVisualDescendants().OfType<ComboBox>().Where(c=>c.Name=="RuleAction").ToArray();
+            var functions=objects.GetVisualDescendants().OfType<ComboBox>().Where(c=>c.Name=="RuleFunction").ToArray();
+            for(int i=0;i<2;i++)
+            {
+                cards[i].SelectedItem=cards[i].Items.Cast<object>().Single(o=>o.ToString()==EditorLocalization.Get("ObjCall"));
+                functions[i].SelectedItem=functions[i].Items.Cast<object>().Single(o=>o.ToString()!.Contains(EditorLocalization.Get("GraphRecipeSpend"),StringComparison.Ordinal));
+                var configure=objects.GetVisualDescendants().OfType<Button>().Where(b=>b.Name=="RuleConfigureFunction").ElementAt(i);
+                await Until(()=>configure.IsEffectivelyVisible&&configure.IsEnabled,"Rule function configure unavailable.");Click(configure);
+                Window? settings=null;
+                await Until(()=>{settings=objects.OwnedWindows.SingleOrDefault(w=>w.IsVisible&&w.Name=="GraphReadyFunctionWindow");return settings is not null;},"Rule function setup missing.");
+                Find<TextBox>(settings!,"GraphReadyInputValue0").Text="9";Find<TextBox>(settings!,"GraphReadyInputValue1").Text=(i+1).ToString();
+                Find<ComboBox>(settings!,"GraphReadyOutputMode0").SelectedIndex=1;
+                Find<TextBox>(settings!,"GraphReadyOutputName0").Text="Rule result "+i;
+                await Until(()=>Find<Button>(settings!,"GraphReadyApply").IsEnabled,"Configured rule function unavailable.");Click(Find<Button>(settings!,"GraphReadyApply"));
+                await Until(()=>!settings!.IsVisible,"Rule function setup did not close.");await Task.Delay(50);
+                if(!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke))throw new Exception("Rule setup modified graph before confirmation.");
+            }
+            Click(Find<Button>(objects,"RuleCreate"));
+            await Until(()=>!objects.IsVisible&&!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Configured function rule was not created.");
+            var callRule=editor.ObjectScriptDocumentForSmoke;
+            var definition=new SceneGraphDraft(callRule,[]).LocalFunctions().Single(f=>f.Name==EditorLocalization.Get("GraphRecipeSpend"));
+            var calls=callRule.Nodes.Where(n=>n.NodeTypeId==GraphNodeTypes.CallFunction&&SceneGraphDraft.ReadId(n,"function_id")==definition.Id).ToArray();
+            if(callRule.Functions.Length!=baseline.Functions.Length+1||calls.Length!=2||
+                !calls.Select(n=>SceneGraphDraft.ReadCallBinding(n,"inputs",definition.Inputs[1].Id).GetInt32()).SequenceEqual(new[]{1,2})||
+                !calls.Select(n=>SceneGraphDraft.ReadCallBinding(n,"outputs",definition.Outputs[0].Id).GetGuid()).SequenceEqual(
+                    callRule.Variables.Where(v=>v.Name.StartsWith("Rule result ",StringComparison.Ordinal)).Select(v=>v.Id)))
+                throw new Exception("Rule function definition reuse or exact bindings failed.");
+            Click(editor.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
+            await Until(()=>ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Configured rule import, calls and results were not one undo.");
 
         }
         finally{editor.Close(false);await opened;}
@@ -887,6 +919,38 @@ public partial class MainWindow
         if(ruleInstance.ReadInt(enabledA)!=0)throw new Exception("Toggle failed to switch off.");
         // A toggle's two internal branches must rejoin before the next action. Both rule paths
         // act in order, and all nodes are removed by one undo.
+        {
+            // A ready function can be configured at creation and copied to another object's corresponding parameters.
+            var calls=SceneGraphDraft.Create("Function rules",[],sceneEntities:[a,b]);
+            var stockA=calls.SaveObjectParameter(a,"A","Stock",9);var stockB=calls.SaveObjectParameter(b,"B","Stock",6);
+            var costA=calls.SaveObjectParameter(a,"A","Cost",2);var costB=calls.SaveObjectParameter(b,"B","Cost",3);
+            var catalog=GraphFunctionRecipeCatalog.Create();
+            var fn=new SceneGraphDraft(catalog,[]).LocalFunctions().Single(f=>f.Name==EditorLocalization.Get("GraphRecipeSpend"));
+            var rulePackage=GraphFunctionPackage.Capture(catalog,fn.Id);
+            var callReview=new ReadyFunctionBindings(new Dictionary<Guid,System.Text.Json.JsonElement>{[fn.Inputs[0].Id]=System.Text.Json.JsonSerializer.SerializeToElement(stockA),[fn.Inputs[1].Id]=System.Text.Json.JsonSerializer.SerializeToElement(costA)},
+                new Dictionary<Guid,Guid>{[fn.Outputs[0].Id]=stockA},new Dictionary<Guid,string>());
+            var beforeCallRule=calls.Document;
+            try{calls.CreateObjectRule(a,"Wrong owner",GraphNodeTypes.KeyDown,"P",[new(GraphNodeTypes.CallFunction,Ready:rulePackage,Bindings:callReview with{Outputs=new Dictionary<Guid,Guid>{[fn.Outputs[0].Id]=stockB}})],[],null,"",0);throw new Exception("Foreign owned output accepted.");}
+            catch(InvalidOperationException){}
+            try{calls.CreateObjectRule(a,"Feedback",GraphNodeTypes.Timer,"",[new(GraphNodeTypes.CallFunction,Ready:rulePackage,Bindings:callReview)],[],null,"",0,watchVariable:stockA);throw new Exception("Watched output accepted.");}
+            catch(InvalidOperationException){}
+            if(!ReferenceEquals(beforeCallRule,calls.Document))throw new Exception("Rejected function rule changed graph.");
+            var callEntry=calls.CreateObjectRule(a,"Spend twice",GraphNodeTypes.KeyDown,"P",[new(GraphNodeTypes.CallFunction,Ready:rulePackage,Bindings:callReview),new(GraphNodeTypes.CallFunction,Ready:rulePackage,Bindings:callReview)],[],null,"",0);
+            var authored=calls.Document;
+            if(calls.LocalFunctions().Length!=1||authored.Nodes.Count(n=>n.NodeTypeId==GraphNodeTypes.CallFunction)!=2)throw new Exception("Ready definition duplicated across cards.");
+            var copyEntry=calls.CopyObjectBranch(callEntry,a,b,"J","Spend B twice");
+            var function=calls.LocalFunctions().Single();
+            var copiedCalls=GraphRuleProjection.Read(calls.Document,copyEntry).Select(step=>calls.Find(step.Node)!).Where(n=>n.NodeTypeId==GraphNodeTypes.CallFunction).ToArray();
+            if(copiedCalls.Length!=2||copiedCalls.Any(n=>SceneGraphDraft.ReadId(n,"function_id")!=function.Id||
+                SceneGraphDraft.ReadCallBinding(n,"inputs",function.Inputs[0].Id).GetGuid()!=stockB||
+                SceneGraphDraft.ReadCallBinding(n,"inputs",function.Inputs[1].Id).GetGuid()!=costB||
+                SceneGraphDraft.ReadCallBinding(n,"outputs",function.Outputs[0].Id).GetGuid()!=stockB))throw new Exception("Nested call variable bindings were not retargeted.");
+            var callInstance=calls.Compile().Instantiate();callInstance.Start();callInstance.KeyChanged("J",true,GraphCompiler.MaxNodes);
+            if(callInstance.ReadInt(stockB)!=0||callInstance.ReadInt(stockA)!=9)throw new Exception("Copied call wrote source owner.");
+            callInstance.KeyChanged("P",true,GraphCompiler.MaxNodes);if(callInstance.ReadInt(stockA)!=5||callInstance.ReadInt(stockB)!=0)throw new Exception("Original function rule lost its owner.");
+            calls.Undo(false);if(!ReferenceEquals(authored,calls.Document))throw new Exception("Copied function rule not one undo.");
+            calls.Undo(false);if(!ReferenceEquals(beforeCallRule,calls.Document))throw new Exception("Function rule import not one undo.");
+        }
         var beforeSequence=writes.Document;
         writes.CreateObjectRule(a,"Sequence",GraphNodeTypes.KeyDown,"Q",
             [new(GraphNodeTypes.AddInt,2,Destination:pointsA),

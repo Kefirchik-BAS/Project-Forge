@@ -237,6 +237,8 @@ internal sealed partial class GraphEditorWindow
         var thenRows=new List<RuleActionCard>();
         var elseRows=new List<RuleActionCard>();
         Choice[] writable=[];
+        // Catalog packages are generated once per object-script dialog and reused across cards of the same draft.
+        var catalog=BuiltInFunctionChoices();
         var sentence=Label("");
         sentence.Foreground=Brush.Parse("#FFC070");
         var addThen=MakeButton("RuleAddStep",()=>{});
@@ -285,7 +287,10 @@ internal sealed partial class GraphEditorWindow
         void AddStep(List<RuleActionCard> rows)
         {
             if(rows.Count>=SceneGraphDraft.MaxRuleActions)return;
-            var card=MakeRuleActionCard(writable,ownership,DescribeRule);
+            if(objects.SelectedItem is not Choice owner)return;
+            RuleActionCard? card=null;
+            card=MakeRuleActionCard(writable,ownership,DescribeRule,dialog,owner.Id,_draft.Document,catalog,
+                ()=>thenRows.Concat(elseRows).Where(r=>!ReferenceEquals(r,card)).SelectMany(r=>r.ResultNames()).ToArray());
             rows.Add(card);
             card.Up.Click+=(_,_)=>Move(-1);
             card.Down.Click+=(_,_)=>Move(1);

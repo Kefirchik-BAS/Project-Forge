@@ -13,7 +13,7 @@ internal sealed partial class SceneGraphDraft
 
     /// <summary>A single ordered effect; values and references belong to the exact selected object.</summary>
     internal sealed record RuleAction(string Type,int Amount=0,bool Visible=true,Guid? Destination=null,
-        Guid? Operand=null,bool Toggle=false,Guid? Function=null);
+        Guid? Operand=null,bool Toggle=false,Guid? Function=null,GraphFunctionPackage? Ready=null,ReadyFunctionBindings? Bindings=null);
     internal const int MaxRuleActions=8;
 
     /// <summary>Compatibility entry point for a single effect followed by an optional call.</summary>
@@ -59,8 +59,24 @@ internal sealed partial class SceneGraphDraft
             else if(step.Toggle || step.Destination.HasValue || step.Operand.HasValue ||
                 step.Type is not (GraphNodeTypes.SetVisible or GraphNodeTypes.SetOpacity or GraphNodeTypes.SetTint or GraphNodeTypes.FollowCamera or GraphNodeTypes.CallFunction))
                 throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"));
-            if((step.Type==GraphNodeTypes.CallFunction)!=step.Function.HasValue)
+            bool call=step.Type==GraphNodeTypes.CallFunction;
+            if(call?(step.Function.HasValue==(step.Ready is not null)):(step.Function.HasValue||step.Ready is not null||step.Bindings is not null))
                 throw new InvalidOperationException(EditorLocalization.Get("GraphFunctionMissing"));
+            if(call)
+            {
+                var function=step.Ready?.Root??LocalFunctions().FirstOrDefault(f=>f.Id==step.Function);
+                if(function is null||step.Ready is not null&&step.Bindings is null)throw new InvalidOperationException(EditorLocalization.Get("GraphFunctionMissing"));
+                if(step.Bindings is { } reviewed)
+                {
+                    ValidateConfiguredBindings(function,reviewed);
+                    // Object rules may reference unowned graph variables or the exact owner's parameters.
+                    var refs=reviewed.Inputs.Values.Where(v=>v.ValueKind==System.Text.Json.JsonValueKind.String&&v.TryGetGuid(out _)).Select(v=>v.GetGuid()).Concat(reviewed.Outputs.Values);
+                    if(refs.Any(id=>owners.TryGetValue(id,out var target)&&target.Entity!=owner))
+                        throw new InvalidOperationException(EditorLocalization.Get("GraphVariableInvalid"));
+                    if(watchVariable is Guid watchedParameter&&reviewed.Outputs.Values.Contains(watchedParameter))
+                        throw new InvalidOperationException(EditorLocalization.Get("RuleSelfWrite"));
+                }
+            }
         }
         if(watchVariable is Guid sourceId)
         {
@@ -79,6 +95,23 @@ internal sealed partial class SceneGraphDraft
         double y = Document.Nodes.Length == 0 ? 50 : Document.Nodes.Max(n => n.Position.Y) + 360;
         if (y > 98900) throw new InvalidOperationException(EditorLocalization.Get("GraphArrangeTooLarge"));
         double x = 40;
+        // Import a chosen portable definition once per rule, below both action paths, even if several cards call it.
+        double bodyY=y+1600;
+        var imported=new Dictionary<Guid,(GraphFunctionPackage Package,GraphFunction Function)>();
+        GraphFunction FunctionFor(RuleAction step)
+        {
+            if(step.Ready is not { } package)return next.LocalFunctions().Single(f=>f.Id==step.Function);
+            if(imported.TryGetValue(package.RootId,out var previous))
+            {
+                if(!ReferenceEquals(previous.Package,package))throw new InvalidOperationException(EditorLocalization.Get("GraphFunctionBindingInvalid"));
+                return previous.Function;
+            }
+            Guid functionEntry=next.ImportFunctionPackage(package,40,bodyY);
+            var function=next.LocalFunctions().Single(f=>f.EntryNodeId==functionEntry);
+            bodyY+=package.Nodes.Max(n=>n.Position.Y)-package.Nodes.Min(n=>n.Position.Y)+500;
+            imported.Add(package.RootId,(package,function));
+            return function;
+        }
         Guid Append(string type, Guid? functionId = null)
         {
             var id = next.AddNode(type, x, y, functionId);
@@ -101,11 +134,14 @@ internal sealed partial class SceneGraphDraft
             var tails=new List<(Guid Id,string Port)> { (root,port) };
             foreach(var step in steps)
             {
-                var node=Append(step.Toggle?GraphNodeTypes.BranchIntEq:step.Type,step.Function);
+                var function=step.Type==GraphNodeTypes.CallFunction?FunctionFor(step):null;
+                var node=Append(step.Toggle?GraphNodeTypes.BranchIntEq:step.Type,function?.Id);
                 if(step.Type!=GraphNodeTypes.CallFunction)
                     next.SetProperties(node,"",step.Destination??owner,step.Toggle?0:step.Amount,
                         operandVariable:step.Operand,visible:step.Visible);
                 foreach(var tail in tails)next.Connect(tail.Id,tail.Port,node);
+                if(function is not null&&step.Bindings is { } reviewed)
+                    BindConfiguredCall(next,node,step.Ready?.Root??function,function,reviewed);
                 tails.Clear();
                 if(step.Toggle)
                 {
@@ -183,6 +219,17 @@ internal sealed partial class SceneGraphDraft
             foreach(var field in node.Properties.Keys.Where(GraphObjectScriptPackageFile.VariableProperty))
                 if(ReadId(node,field) is Guid original && remap.TryGetValue(original,out var replacement))
                     properties[field]=System.Text.Json.JsonSerializer.SerializeToElement(replacement);
+            // Call parameter keys belong to the unchanged function interface. Only the exact variable UUID values are retargeted.
+            foreach(var field in new[]{"inputs","outputs"})
+            {
+                if(!properties.TryGetValue(field,out var map)||map.ValueKind!=System.Text.Json.JsonValueKind.Object)continue;
+                var values=map.EnumerateObject().ToDictionary(p=>p.Name,p=>p.Value);
+                bool changed=false;
+                foreach(var (parameter,binding) in values.ToArray())
+                    if(binding.ValueKind==System.Text.Json.JsonValueKind.String&&binding.TryGetGuid(out var original)&&remap.TryGetValue(original,out var replacement))
+                    {values[parameter]=System.Text.Json.JsonSerializer.SerializeToElement(replacement);changed=true;}
+                if(changed)properties[field]=System.Text.Json.JsonSerializer.SerializeToElement(values);
+            }
             if (ReadId(node,"entity_id") == source)
                 properties["entity_id"] = System.Text.Json.JsonSerializer.SerializeToElement(target);
             if (node.Id == entry && IsKeyEvent(evt.EventTypeId))
