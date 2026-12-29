@@ -118,6 +118,8 @@ internal sealed partial class GraphEditorWindow
         attachFile.Name="ObjectScriptAttachFile";
         var sync = MakeButton("ObjSync",()=>{});
         sync.Name = "ObjectScriptCompare";
+        var updateFile = MakeButton("ObjUpdateFile",()=>{});
+        updateFile.Name = "ObjectScriptUpdateFile";
         sync.Click += async (_,_) =>
         {
             if (fileBusy || objects.SelectedItem is not Choice owner || refs.SelectedItem is not Choice branch) return;
@@ -133,8 +135,6 @@ internal sealed partial class GraphEditorWindow
             catch(Exception error) { fileStatus.Text=error.Message; }
             finally { fileBusy=false; UpdateFileActions(); }
         };
-        var updateFile = MakeButton("ObjUpdateFile",()=>{});
-        updateFile.Name = "ObjectScriptUpdateFile";
         updateFile.Click += async (_,_) =>
         {
             if (fileBusy) return;
