@@ -66,6 +66,7 @@ internal sealed partial class HudEditorWindow : Window
             _imageCache = new ProjectBitmapCache(projectDirectory, 64L * 1024 * 1024, exactPathIdentity: true);
             _preview.ReadImage = _imageCache.Get;
         }
+        var owned=ParameterRows(_sessionGraph,_sessionEntities);
         var choices = new List<BindingChoice>
         {
             new(null, T("HudStatic"), null),
@@ -93,7 +94,7 @@ internal sealed partial class HudEditorWindow : Window
             if (variable is null || variable.DataType != "Int32") continue;
             var id = new HudBinding { Source = HudValueSource.GraphInt, VariableId = variable.Id };
             int sampleValue = variable.DefaultValue is { ValueKind: System.Text.Json.JsonValueKind.Number } def && def.TryGetInt32(out int number) ? number : 0;
-            choices.Add(new(id, T("HudVariableBinding") + " · " + variable.Name + " (" + variable.Id.ToString("N")[..8] + ")", sampleValue));
+            choices.Add(new(id, owned.FirstOrDefault(r=>r.Id==variable.Id)?.Caption ?? T("HudVariableBinding") + " · " + variable.Name + " (" + variable.Id.ToString("N")[..8] + ")", sampleValue));
         }
         foreach (var binding in document.Texts.Concat(document.Meters).Select(t => t.Binding).Where(binding => binding is not null).Distinct())
             if (binding?.Source != HudValueSource.SessionInt && !choices.Any(choice => choice.Binding == binding)) choices.Add(new(binding, T("HudBindingMissing"), null));
@@ -112,6 +113,16 @@ internal sealed partial class HudEditorWindow : Window
         var listButtons = new WrapPanel();
         listButtons.Children.Add(Button("GenreTemplates", PickGenre));
         AddHudReuseTools(listButtons);
+        if(owned.Length>0)
+        {
+            var pick=Button("HudOwnPick",async ()=>{
+                try { await PickObjectParameterAsync(owned); }
+                catch(Exception e){_status.Text=e.Message;}
+            });
+            pick.Name="PickHudObjectParameter";
+            ToolTip.SetTip(pick,T("HudOwnHint"));
+            listButtons.Children.Add(pick);
+        }
         listButtons.Children.Add(Button("HudAdd", Add));
         listButtons.Children.Add(Button("HudAddButton", AddButton));
         listButtons.Children.Add(Button("HudAddMeter", AddMeter));
@@ -408,11 +419,12 @@ internal sealed partial class HudEditorWindow : Window
     }
 
     /// <summary>Adds one independent text item within the document limit.</summary>
-    private void Add()
+    private void Add()=>AddBoundText(null);
+    private void AddBoundText(ParameterRow? parameter)
     {
         if (_draft.Texts.Length >= HudLayout.MaxTexts) { _status.Text = T("HudLimit"); return; }
         if (!Apply()) return;
-        var item = new HudText { Id = Guid.NewGuid(), Text = T("HudDefaultText"), Anchor = HudAnchor.TopLeft,
+        var item = new HudText { Id = Guid.NewGuid(), Text = parameter is null?T("HudDefaultText"):parameter.Label+" · ", Binding=parameter?.Source, Anchor = HudAnchor.TopLeft,
             OffsetX = 12, OffsetY = 12 + 30 * _draft.Texts.Length, Width = 260, Height = 64, FontSize = 22, Color = "#FFFFFF" };
         // Offset remains valid even when adding all 32 items; the layout also clamps to screen bounds.
         item = item with { OffsetY = Math.Min(480, item.OffsetY) };
@@ -433,14 +445,15 @@ internal sealed partial class HudEditorWindow : Window
     }
 
     /// <summary>Adds a passive meter with an initial health binding and an authored range.</summary>
-    private void AddMeter()
+    private void AddMeter()=>AddBoundMeter(null);
+    private void AddBoundMeter(ParameterRow? parameter)
     {
         if (_draft.Meters.Length >= HudLayout.MaxMeters) { _status.Text = T("HudMeterLimit"); return; }
         if (!Apply()) return;
-        var item = new HudMeter { Id = Guid.NewGuid(), Text = T("HudDefaultMeter"), Anchor = HudAnchor.BottomLeft,
+        var item = new HudMeter { Id = Guid.NewGuid(), Text = parameter is null?T("HudDefaultMeter"):parameter.Label+" · ", Anchor = HudAnchor.BottomLeft,
             OffsetX = 12, OffsetY = Math.Min(460, 12 + _draft.Meters.Length * 36), Width = 220, Height = 32, FontSize = 16,
-            Color = "#FFFFFF", Fill = "#397E6D", Background = "#263142", Minimum = 0, Maximum = 100,
-            Binding = new HudBinding { Source = HudValueSource.Health } };
+            Color = "#FFFFFF", Fill = "#397E6D", Background = "#263142", Minimum = parameter?.Low??0, Maximum = parameter?.High??100,
+            Binding = parameter?.Source??new HudBinding { Source = HudValueSource.Health } };
         _draft = _draft with { Meters = _draft.Meters.Append(item).ToArray() };
         Refresh(_draft.Texts.Length + _draft.Images.Length + _draft.Meters.Length - 1);
     }
