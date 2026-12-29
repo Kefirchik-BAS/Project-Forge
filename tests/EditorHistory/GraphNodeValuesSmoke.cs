@@ -541,7 +541,10 @@ public partial class MainWindow
         var pair=original.ExportObjectScript(entry,a,"Pair",[up]);
         var linked=SceneGraphDraft.Create("Wires",[],sceneEntities:[b,c]);
         linked.AttachObjectScript(pair,b,track:true);
-        linked.AttachObjectScript(pair,c,track:true);
+        var remapped=pair with { Nodes=pair.Nodes.Select(n=>n.Properties.ContainsKey("key")
+            ? n with { Properties=new Dictionary<string,System.Text.Json.JsonElement>(n.Properties)
+                { ["key"]=System.Text.Json.JsonSerializer.SerializeToElement("J") } } : n).ToArray() };
+        linked.AttachObjectScript(remapped,c,track:true,sourceFile:pair);
         linked=new SceneGraphDraft(GraphJson.Parse(GraphJson.Serialize(linked.Document)),[],sceneEntities:[b,c]);
         var swapped=pair with { Connections=pair.Connections.Select(w=>w with {
             FromNodeId=w.FromNodeId==entry ? up : entry }).ToArray() };
