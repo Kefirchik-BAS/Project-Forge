@@ -6,13 +6,17 @@ namespace ProjectForge.Editor;
 /// <summary>Editable, parameter-only starter functions. They are ordinary graph declarations, not special engine operations.</summary>
 internal static class GraphFunctionRecipeCatalog
 {
+    private enum Group { Basic, Resources, States }
     /// <summary>Build a verified catalog graph; each function is imported through the same portable closure path as a saved scene.</summary>
-    internal static GraphDocument Create()=>CreateCore(false);
+    internal static GraphDocument Create()=>CreateCore(Group.Basic);
 
     /// <summary>A separate library group avoids imposing a graph's function count on the entire catalog.</summary>
-    internal static GraphDocument CreateGameplay()=>CreateCore(true);
+    internal static GraphDocument CreateGameplay()=>CreateCore(Group.Resources);
 
-    private static GraphDocument CreateCore(bool gameplay)
+    /// <summary>State transitions, timers and edge detection, independently importable.</summary>
+    internal static GraphDocument CreateStates()=>CreateCore(Group.States);
+
+    private static GraphDocument CreateCore(Group group)
     {
         string T(string key)=>EditorLocalization.Get(key);
         var functions=new List<GraphFunction>();
@@ -50,7 +54,7 @@ internal static class GraphFunctionRecipeCatalog
         {
             for(int i=1;i<path.Length;i++)Link(path[i-1],path[i]);
         }
-        if(!gameplay)
+        if(group==Group.Basic)
         {
         // Min/max is ordered without subtraction and therefore safe over the complete Int32 range.
         {
@@ -209,7 +213,7 @@ internal static class GraphFunctionRecipeCatalog
         }
 
         }
-        else
+        else if(group==Group.Resources)
         {
             // Valid stock and amount only. Compute free capacity before adding, so Int32 addition is safe.
             {
@@ -303,9 +307,88 @@ internal static class GraphFunctionRecipeCatalog
             }
         }
 
+        else
+        {
+            // Compare-and-transition: an event may change its current state only from the expected origin.
+            {
+                double y=400;
+                GraphFunctionParameter current=Param("GraphRecipeState"),expected=Param("GraphRecipeExpectedState"),next=Param("GraphRecipeNextState",1),result=Param("GraphRecipeResult"),changed=Param("GraphRecipeChanged");
+                var entry=Node(GraphNodeTypes.FunctionEntry,40,y);Declare("GraphRecipeTransition","GraphRecipeTransitionHelp",entry,[current,expected,next],[result,changed]);
+                var copy=Set(result.Id,current.Id,1,y);var matches=Compare(GraphNodeTypes.BranchIntEq,current.Id,expected.Id,2,y);
+                var differs=Compare(GraphNodeTypes.BranchIntNe,current.Id,next.Id,3,y);
+                var advance=Set(result.Id,next.Id,4,y);var flag=Value(changed.Id,1,5,y);var exit=Node(GraphNodeTypes.ReturnFunction,2020,y+250);
+                Chain(entry,copy,matches);Link(matches,differs,"true");Link(matches,exit,"false");
+                Link(differs,advance,"true");Link(differs,exit,"false");Chain(advance,flag,exit);
+            }
+            // Advance one state in a zero-based sequence, normalizing an invalid current state to zero.
+            {
+                double y=1200;
+                GraphFunctionParameter current=Param("GraphRecipeState"),count=Param("GraphRecipeCount",3),result=Param("GraphRecipeResult");
+                var entry=Node(GraphNodeTypes.FunctionEntry,40,y);Declare("GraphRecipeCycleState","GraphRecipeCycleStateHelp",entry,[current,count],[result]);
+                var countValid=CompareValue(GraphNodeTypes.BranchIntGt,count.Id,0,1,y);
+                var floor=CompareValue(GraphNodeTypes.BranchIntGe,current.Id,0,2,y);
+                var last=ArithmeticValue(GraphNodeTypes.SubtractInt,count.Id,1,3,y);
+                var before=Compare(GraphNodeTypes.BranchIntLt,current.Id,count.Id,4,y);
+                var copy=Set(result.Id,current.Id,5,y);var increment=ArithmeticValue(GraphNodeTypes.AddInt,result.Id,1,6,y);
+                var exit=Node(GraphNodeTypes.ReturnFunction,2350,y+250);
+                Link(entry,countValid);Link(countValid,floor,"true");Link(countValid,exit,"false");
+                Link(floor,last,"true");Link(floor,exit,"false");Link(last,before);Link(before,copy,"true");Link(before,exit,"false");Chain(copy,increment,exit);
+            }
+            // A tick-based cooldown never becomes negative; negative elapsed time is ignored.
+            {
+                double y=2000;
+                GraphFunctionParameter remaining=Param("GraphRecipeRemaining"),elapsed=Param("GraphRecipeElapsed",1),result=Param("GraphRecipeResult"),ready=Param("GraphRecipeReady");
+                var entry=Node(GraphNodeTypes.FunctionEntry,40,y);Declare("GraphRecipeCooldown","GraphRecipeCooldownHelp",entry,[remaining,elapsed],[result,ready]);
+                var positive=CompareValue(GraphNodeTypes.BranchIntGt,remaining.Id,0,1,y);
+                var elapsedPositive=CompareValue(GraphNodeTypes.BranchIntGt,elapsed.Id,0,2,y);
+                var done=Compare(GraphNodeTypes.BranchIntGe,elapsed.Id,remaining.Id,3,y);
+                var copy=Set(result.Id,remaining.Id,4,y+250);var subtract=Arithmetic(GraphNodeTypes.SubtractInt,result.Id,elapsed.Id,5,y+250);
+                var keep=Set(result.Id,remaining.Id,3,y+500);var flag=Value(ready.Id,1,5,y);var exit=Node(GraphNodeTypes.ReturnFunction,2350,y+250);
+                Link(entry,positive);Link(positive,elapsedPositive,"true");Link(positive,flag,"false");
+                Link(elapsedPositive,done,"true");Link(elapsedPositive,keep,"false");Link(keep,exit);
+                Link(done,flag,"true");Link(done,copy,"false");Chain(copy,subtract,exit);Link(flag,exit);
+            }
+            // Stable threshold switch: normalize reversed bounds, keep the old state inside the band.
+            {
+                double y=3000;
+                GraphFunctionParameter previous=Param("GraphRecipePrevious"),value=Param("GraphRecipeValue"),low=Param("GraphRecipeMinimum"),high=Param("GraphRecipeMaximum",100),result=Param("GraphRecipeResult");
+                var entry=Node(GraphNodeTypes.FunctionEntry,40,y);Declare("GraphRecipeHysteresis","GraphRecipeHysteresisHelp",entry,[previous,value,low,high],[result]);
+                var order=Compare(GraphNodeTypes.BranchIntGt,low.Id,high.Id,1,y);
+                var tmp=Set(result.Id,low.Id,2,y+250);var swapLow=Set(low.Id,high.Id,3,y+250);var swapHigh=Set(high.Id,result.Id,4,y+250);
+                var upper=Compare(GraphNodeTypes.BranchIntGe,value.Id,high.Id,5,y);
+                var lower=Compare(GraphNodeTypes.BranchIntLe,value.Id,low.Id,6,y+250);
+                var wasOn=CompareValue(GraphNodeTypes.BranchIntNe,previous.Id,0,7,y+500);
+                var on=Value(result.Id,1,8,y);var off=Value(result.Id,0,8,y+500);var exit=Node(GraphNodeTypes.ReturnFunction,3010,y+250);
+                Link(entry,order);Link(order,tmp,"true");Chain(tmp,swapLow,swapHigh,upper);Link(order,upper,"false");
+                Link(upper,on,"true");Link(upper,lower,"false");Link(lower,off,"true");Link(lower,wasOn,"false");
+                Link(wasOn,on,"true");Link(wasOn,off,"false");Link(on,exit);Link(off,exit);
+            }
+            // Boolean edge detection normalizes nonzero values, so changes between two nonzero values are not edges.
+            {
+                double y=3900;
+                GraphFunctionParameter previous=Param("GraphRecipePrevious"),current=Param("GraphRecipeState"),rise=Param("GraphRecipeRising"),fall=Param("GraphRecipeFalling"),changed=Param("GraphRecipeChanged");
+                var entry=Node(GraphNodeTypes.FunctionEntry,40,y);Declare("GraphRecipeEdges","GraphRecipeEdgesHelp",entry,[previous,current],[rise,fall,changed]);
+                var wasOn=CompareValue(GraphNodeTypes.BranchIntNe,previous.Id,0,1,y);
+                var nowOff=CompareValue(GraphNodeTypes.BranchIntEq,current.Id,0,2,y);var nowOn=CompareValue(GraphNodeTypes.BranchIntNe,current.Id,0,2,y+250);
+                var down=Value(fall.Id,1,3,y);var up=Value(rise.Id,1,3,y+250);var flag=Value(changed.Id,1,4,y+250);var exit=Node(GraphNodeTypes.ReturnFunction,1690,y+250);
+                Link(entry,wasOn);Link(wasOn,nowOff,"true");Link(wasOn,nowOn,"false");
+                Link(nowOff,down,"true");Link(nowOn,up,"true");Link(nowOff,exit,"false");Link(nowOn,exit,"false");
+                Link(down,flag);Link(up,flag);Link(flag,exit);
+            }
+            // Downward crossing complements the resource group's upward crossing.
+            {
+                double y=4700;
+                GraphFunctionParameter previous=Param("GraphRecipePrevious"),current=Param("GraphRecipeProgress"),threshold=Param("GraphRecipeThreshold",1),crossed=Param("GraphRecipeCrossed");
+                var entry=Node(GraphNodeTypes.FunctionEntry,40,y);Declare("GraphRecipeCrossDown","GraphRecipeCrossDownHelp",entry,[previous,current,threshold],[crossed]);
+                var above=Compare(GraphNodeTypes.BranchIntGt,previous.Id,threshold.Id,1,y);
+                var now=Compare(GraphNodeTypes.BranchIntLe,current.Id,threshold.Id,2,y);var yes=Value(crossed.Id,1,3,y);var exit=Node(GraphNodeTypes.ReturnFunction,1360,y);
+                Link(entry,above);Link(above,now,"true");Link(above,exit,"false");Link(now,yes,"true");Link(now,exit,"false");Link(yes,exit);
+            }
+        }
+
         // Catalog functions are not called until the user imports and wires one into a scene.
         var start=Node(GraphNodeTypes.Start,40,40);var end=Node(GraphNodeTypes.End,370,40);Link(start,end);
-        var graph=new GraphDocument{Format="forge-graph",SchemaVersion=1,GraphId=Guid.NewGuid(),Name=T(gameplay?"GraphFunctionLibraryGameplay":"GraphFunctionLibraryBuiltIn"),
+        var graph=new GraphDocument{Format="forge-graph",SchemaVersion=1,GraphId=Guid.NewGuid(),Name=T(group switch{Group.Resources=>"GraphFunctionLibraryGameplay",Group.States=>"GraphFunctionLibraryStates",_=>"GraphFunctionLibraryBuiltIn"}),
             Variables=[],Functions=functions.Select(f=>f.Write()).ToArray(),Events=[new GraphEvent{Id=Guid.NewGuid(),
                 EntryNodeId=start.Id,EventTypeId=GraphNodeTypes.Start,Name="Start",PayloadParameters=[]}],
             Nodes=nodes.ToArray(),Connections=edges.ToArray(),ExposedParameters=[]};
