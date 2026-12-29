@@ -307,6 +307,42 @@ public partial class MainWindow
                 SceneGraphDraft.ReadCallBinding(readyCall,"outputs",readyDefinition.Outputs[0].Id).GetGuid()!=value||
                 SceneGraphDraft.ReadCallBinding(readyCall,"outputs",readyDefinition.Outputs[1].Id).GetGuid()!=outputVariable.Id)
                 throw new Exception("Ready rule insert lost exact route or bindings.");
+            // Reuse the imported definition with different bindings. Cancel first, then confirm one call.
+            ruleRows.SelectedItem=ruleRows.Items.OfType<ListBoxItem>().Single(r=>r.Tag is GraphRuleProjection.Step step&&step.Node==condition.Id);
+            async Task OpenExisting()
+            {
+                Click(Find<Button>("GraphRuleInsertFalse"));
+                await Until(()=>{palette=editor.OwnedWindows.SingleOrDefault(w=>w.Name=="GraphQuickAddWindow"&&w.IsVisible);return palette is not null;},"Existing function palette missing.");
+                string named=EditorLocalization.Format("GraphNamedCall",readyDefinition.Name);
+                P<TextBox>("GraphQuickAddSearch").Text=named;
+                await Until(()=>P<ListBox>("GraphQuickAddResults").Items.Cast<object>().Any(row=>row.ToString()!.Contains(named,StringComparison.Ordinal)),"Existing named function missing.");
+                P<ListBox>("GraphQuickAddResults").SelectedItem=P<ListBox>("GraphQuickAddResults").Items.Cast<object>().Single(row=>row.ToString()!.Contains(named,StringComparison.Ordinal));
+                await Until(()=>P<Button>("GraphQuickAddConfirm").IsEnabled&&Equals(P<Button>("GraphQuickAddConfirm").Content,EditorLocalization.Get("GraphReadyConfigure")),"Existing function confirmation unavailable.");
+                Click(P<Button>("GraphQuickAddConfirm"));
+                try { await Until(()=>{settings=editor.OwnedWindows.SingleOrDefault(w=>w.Name=="GraphReadyFunctionWindow"&&w.IsVisible);return settings is not null;},"Existing function settings missing."); }
+                catch(Exception error){throw new Exception(error.Message+" / "+string.Join(" | ",editor.GetVisualDescendants().OfType<TextBlock>().Select(t=>t.Text).Where(t=>!string.IsNullOrEmpty(t)).TakeLast(12))+" / palette visible="+palette!.IsVisible,error);}
+            }
+            await OpenExisting();
+            Click(R<Button>("GraphReadyCancel"));
+            await Until(()=>!settings!.IsVisible,"Existing function cancel did not close settings.");
+            if(!ReferenceEquals(readyGraph,editor.ObjectScriptDocumentForSmoke))throw new Exception("Existing function cancel changed draft.");
+            await Task.Delay(50);
+            await OpenExisting();
+            R<ComboBox>("GraphReadyInputMode0").SelectedIndex=1;
+            R<TextBox>("GraphReadyInputValue1").Text="3";
+            R<ComboBox>("GraphReadyOutputMode0").SelectedIndex=2;
+            await Until(()=>R<Button>("GraphReadyApply").IsEnabled,"Existing function bindings unavailable.");
+            Click(R<Button>("GraphReadyApply"));
+            await Until(()=>editor.ObjectScriptDocumentForSmoke.Nodes.Length==readyGraph.Nodes.Length+1,"Existing function not called.");
+            var reused=editor.ObjectScriptDocumentForSmoke;
+            var secondCall=reused.Nodes.Single(n=>!readyGraph.Nodes.Any(old=>old.Id==n.Id));
+            if(!reused.Functions.SequenceEqual(readyGraph.Functions)||SceneGraphDraft.ReadId(secondCall,"function_id")!=readyDefinition.Id||
+                SceneGraphDraft.ReadCallBinding(secondCall,"inputs",readyDefinition.Inputs[1].Id).GetInt32()!=3||
+                !reused.Connections.Any(e=>e.Id==oldFalse.Id&&e.ToNodeId==secondCall.Id)||
+                !reused.Connections.Any(e=>e.FromNodeId==secondCall.Id&&e.ToNodeId==readyCall.Id))
+                throw new Exception("Existing function duplicated or lost exact route.");
+            Click(editor.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
+            await Until(()=>ReferenceEquals(readyGraph,editor.ObjectScriptDocumentForSmoke),"Existing function call was not one undo.");
             Click(editor.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
             await Until(()=>ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke)&&ruleRows.Items.Count==5,"Ready import+call+bindings was not one undo.");
             ruleRows.SelectedItem=ruleRows.Items.OfType<ListBoxItem>().Single(r=>r.Tag is GraphRuleProjection.Step step&&step.Node==first);
@@ -596,6 +632,23 @@ public partial class MainWindow
         var instance=ready.Compile().Instantiate();instance.Start();
         if(instance.ReadInt(stock)!=5||instance.ReadInt(paid)!=1||ready.LocalFunctions().Single().Id==fn.Id||ready.Find(call)?.NodeTypeId!=GraphNodeTypes.CallFunction)
             throw new Exception("Ready function execution or independent import failed.");
+        var imported=ready.Document;
+        var existing=ready.LocalFunctions().Single();
+        var nextInputs=new Dictionary<Guid,System.Text.Json.JsonElement>{[existing.Inputs[0].Id]=System.Text.Json.JsonSerializer.SerializeToElement(stock),
+            [existing.Inputs[1].Id]=System.Text.Json.JsonSerializer.SerializeToElement(3)};
+        var reuse=new ReadyFunctionBindings(nextInputs,new Dictionary<Guid,Guid>{[existing.Outputs[0].Id]=stock},
+            new Dictionary<Guid,string>{[existing.Outputs[1].Id]="Paid again"});
+        var invalidReuse=reuse with{Outputs=new Dictionary<Guid,Guid>{[existing.Outputs[0].Id]=stock,[existing.Outputs[1].Id]=stock},NewOutputs=new Dictionary<Guid,string>()};
+        try{ready.InsertLocalFunction(existing.Id,call,"out",callPosition,invalidReuse);throw new Exception("Duplicate local output accepted.");}
+        catch(InvalidOperationException){}
+        if(!ReferenceEquals(ready.Document,imported))throw new Exception("Rejected reuse changed graph.");
+        Guid second=ready.InsertLocalFunction(existing.Id,call,"out",callPosition,reuse);
+        var paidAgain=ready.Document.Variables.Single(v=>v.Name=="Paid again").Id;
+        instance=ready.Compile().Instantiate();instance.Start();
+        if(instance.ReadInt(stock)!=2||instance.ReadInt(paid)!=1||instance.ReadInt(paidAgain)!=1||
+            !ready.Document.Functions.SequenceEqual(imported.Functions)||SceneGraphDraft.ReadId(ready.Find(second)!,"function_id")!=existing.Id)
+            throw new Exception("Existing function execution or reuse failed.");
+        ready.Undo(false);if(!ReferenceEquals(ready.Document,imported))throw new Exception("Local function call was not one undo.");
         ready.Undo(false);if(!ReferenceEquals(ready.Document,originalReady))throw new Exception("Ready function package was not one undo.");
     }
 

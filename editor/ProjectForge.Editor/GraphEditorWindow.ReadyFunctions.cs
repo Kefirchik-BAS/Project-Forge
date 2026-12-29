@@ -31,11 +31,11 @@ internal sealed partial class GraphEditorWindow
         return (new GraphPosition{X=call.X,Y=call.Y+callHeight+60},call);
     }
 
-    /// <summary>Review literal or exact-variable inputs and explicit result destinations before importing anything.</summary>
-    private async Task<ReadyFunctionBindings?> ConfigureReadyFunctionAsync(GraphFunctionPackage package,Guid source,string port,GraphDocument original)
+    /// <summary>Review literal or exact-variable inputs and result destinations for an imported or existing function.</summary>
+    private async Task<ReadyFunctionBindings?> ConfigureFunctionAsync(GraphFunction root,Guid source,GraphDocument original,
+        Func<bool> canInsert,bool importing)
     {
-        var root=package.Root;
-        if(!ReferenceEquals(original,_draft.Document)||!_draft.CanInsertReadyFunction(package,source,port))return null;
+        if(!ReferenceEquals(original,_draft.Document)||!canInsert())return null;
         var owners=SceneGraphDraft.ParameterOwners(original);
         var choices=_draft.VariablesForNode(source).Select(v=>new Choice(v.Id,
             (owners.TryGetValue(v.Id,out var own)?((_scene.Entities.FirstOrDefault(e=>e.Id==own.Entity)?.Name??T("GraphMissing"))+" · "+own.Label):v.Name)+
@@ -45,7 +45,7 @@ internal sealed partial class GraphEditorWindow
         var fields=new StackPanel{Spacing=8};
         var header=Label(root.Name,true);header.Foreground=Brush.Parse("#FFC070");fields.Children.Add(header);
         fields.Children.Add(Label(root.Description??""));
-        fields.Children.Add(Label(T("GraphReadyHelp")));
+        fields.Children.Add(Label(T(importing?"GraphReadyHelp":"GraphExistingFunctionHelp")));
         var inputFields=new List<(GraphFunctionParameter Parameter,ComboBox Mode,TextBox Literal)>();
         var outputFields=new List<(GraphFunctionParameter Parameter,ComboBox Mode,TextBox Name)>();
         var literal=new Choice(Guid.Empty,T("GraphFunctionLiteral"));
@@ -85,7 +85,7 @@ internal sealed partial class GraphEditorWindow
         var cancel=new Button{Name="GraphReadyCancel",Content=T("Cancel"),IsCancel=true};
         ReadyFunctionBindings? Read()
         {
-            if(!ReferenceEquals(original,_draft.Document)||!_draft.CanInsertReadyFunction(package,source,port))return null;
+            if(!ReferenceEquals(original,_draft.Document)||!canInsert())return null;
             var inputs=new Dictionary<Guid,JsonElement>();var outputs=new Dictionary<Guid,Guid>();var added=new Dictionary<Guid,string>();
             foreach(var field in inputFields)
             {
@@ -118,7 +118,7 @@ internal sealed partial class GraphEditorWindow
             foreach(var field in outputFields)field.Name.IsVisible=(field.Mode.SelectedItem as Choice)?.Id==create.Id;
             var bindings=Read();apply.IsEnabled=bindings is not null;
             status.Text=bindings is null?T("GraphReadyInvalid"):
-                root.Outputs.Length!=0&&bindings.Outputs.Count+bindings.NewOutputs.Count==0?T("GraphReadyDiscardWarning"):T("GraphReadyOneUndo");
+                root.Outputs.Length!=0&&bindings.Outputs.Count+bindings.NewOutputs.Count==0?T("GraphReadyDiscardWarning"):T(importing?"GraphReadyOneUndo":"GraphExistingFunctionOneUndo");
         }
         foreach(var field in inputFields){field.Mode.SelectionChanged+=(_,_)=>Update();field.Literal.TextChanged+=(_,_)=>Update();}
         foreach(var field in outputFields){field.Mode.SelectionChanged+=(_,_)=>Update();field.Name.TextChanged+=(_,_)=>Update();}

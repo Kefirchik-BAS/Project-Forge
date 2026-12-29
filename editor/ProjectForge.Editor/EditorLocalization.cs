@@ -3132,6 +3132,8 @@ internal static class EditorLocalization
             ["GraphRecipeRemaining"] = ("Осталось", "Remaining"),
             ["GraphRecipePaid"] = ("Успех", "Success"),
             ["GraphReadyConfigure"] = ("Настроить функцию", "Configure function"),
+            ["GraphExistingFunctionHelp"] = ("Настройте входы и результаты. Будет добавлен вызов существующей функции, без копирования её тела.", "Configure inputs and results. Adds a call to the existing function without duplicating its body."),
+            ["GraphExistingFunctionOneUndo"] = ("Вызов, привязки и новые переменные добавляются одним действием; функция не меняется.", "Call, bindings and new variables are added in one edit; the function is unchanged."),
             ["GraphReadyHelp"] = ("Выберите число или параметр для каждого входа. Укажите, куда сохранить результаты. Исходная функция из библиотеки останется неизменной.", "Choose a number or parameter for each input and where to store the results. The library function remains unchanged."),
             ["GraphReadyNewVariable"] = ("Создать переменную графа", "Create graph variable"),
             ["GraphReadyInsert"] = ("Добавить в правило", "Add to rule"),

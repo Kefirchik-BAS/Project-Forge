@@ -115,7 +115,8 @@ internal sealed partial class GraphEditorWindow
             {
                 var selected = (list.SelectedItem as QuickPaletteRow)?.Choice;
                 add.IsEnabled = selected is not null && CurrentResults();
-                add.Content = selected?.Ready is not null ? T("GraphReadyConfigure") : T("GraphAddNode");
+                add.Content = selected?.Ready is not null || fromRule&&selected?.Function is not null
+                    ? T("GraphReadyConfigure") : T("GraphAddNode");
                 details.Text = selected is null ? T("GraphQuickAddEmpty") : selected.Function is { } function
                     ? selected.Label + (selected.Ready is null?" · " + function.Id.ToString("D"):" · "+T("GraphFunctionLibraryBuiltIn")) + "\n" + (function.Description ?? "")
                     : selected.Label + " · " + selected.Type;
@@ -186,17 +187,26 @@ internal sealed partial class GraphEditorWindow
             {
                 if(output is not { } target||(dragOutput is null&&wireEdge is null&&_armed!=output)||!Connectable(chosen))
                 {_status.Text=T("GraphQuickConnectStale");return;}
-                if(chosen.Ready is { } package)
+                if(chosen.Function is { } function&&(chosen.Ready is not null||fromRule))
                 {
-                    var bindings=await ConfigureReadyFunctionAsync(package,target.Id,target.Port,original);
+                    var package=chosen.Ready;
+                    bool CanInsert()=>package is not null?_draft.CanInsertReadyFunction(package,target.Id,target.Port):
+                        _draft.CanInsertLocalFunction(function.Id,target.Id,target.Port);
+                    var bindings=await ConfigureFunctionAsync(function,target.Id,original,CanInsert,package is not null);
                     if(bindings is null)return;
-                    if(!IsVisible||_saving||!ReferenceEquals(original,_draft.Document)||!_draft.CanInsertReadyFunction(package,target.Id,target.Port))
+                    if(!IsVisible||_saving||!ReferenceEquals(original,_draft.Document)||!CanInsert())
                     {_status.Text=T("GraphQuickConnectStale");return;}
                     TryEdit(()=>
                     {
-                        var position=ReadyFunctionPositions(package,x,y);
-                        var call=_draft.InsertReadyFunction(package,target.Id,target.Port,position.Body,position.Call,bindings);
-                        _armed=null;_selected=call;_ruleFilter.Text="";Refresh();FocusNode(call);_status.Text=T("GraphReadyOneUndo");
+                        Guid call;
+                        if(package is not null)
+                        {
+                            var position=ReadyFunctionPositions(package,x,y);
+                            call=_draft.InsertReadyFunction(package,target.Id,target.Port,position.Body,position.Call,bindings);
+                        }
+                        else call=_draft.InsertLocalFunction(function.Id,target.Id,target.Port,PalettePosition(chosen,x,y),bindings);
+                        _armed=null;_selected=call;_ruleFilter.Text="";Refresh();FocusNode(call);
+                        _status.Text=T(package is not null?"GraphReadyOneUndo":"GraphExistingFunctionOneUndo");
                     });
                     _ruleRows.Focus();return;
                 }
