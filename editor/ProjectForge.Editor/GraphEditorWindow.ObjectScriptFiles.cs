@@ -1,0 +1,168 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Platform.Storage;
+using ProjectForge.VisualLogic;
+
+namespace ProjectForge.Editor;
+
+internal sealed partial class GraphEditorWindow
+{
+#if FORGE_EDITOR_TEST
+    // Actual dialogs and package IO run in smoke; only the native file chooser is substituted.
+    internal string? ObjectScriptPackagePathForSmoke { get; set; }
+    internal GraphDocument ObjectScriptDocumentForSmoke => _draft.Document;
+#endif
+    private static FilePickerFileType ObjectScriptFileType()=>new(T("ObjScriptFileType"))
+        {Patterns=["*"+GraphObjectScriptPackageFile.Extension]};
+
+    private async Task<string?> ChooseObjectScriptPathAsync(Window owner,bool save)
+    {
+#if FORGE_EDITOR_TEST
+        if(ObjectScriptPackagePathForSmoke is {} smoke)return smoke;
+#endif
+        if(save)
+        {
+            if(!owner.StorageProvider.CanSave)return null;
+            var file=await owner.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title=T("ObjScriptSave"), SuggestedFileName="object-script"+GraphObjectScriptPackageFile.Extension,
+                DefaultExtension=GraphObjectScriptPackageFile.Extension.TrimStart('.'),FileTypeChoices=[ObjectScriptFileType()]
+            });
+            return file is null?null:file.TryGetLocalPath()??throw new InvalidDataException(T("ObjScriptLocalOnly"));
+        }
+        if(!owner.StorageProvider.CanOpen)return null;
+        var files=await owner.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {Title=T("ObjScriptAttach"),AllowMultiple=false,FileTypeFilter=[ObjectScriptFileType()]});
+        return files.FirstOrDefault() is {} selected
+            ?selected.TryGetLocalPath()??throw new InvalidDataException(T("ObjScriptLocalOnly")):null;
+    }
+
+    /// <summary>Show actual detached data, never execute a package during review.</summary>
+    private static string ObjectScriptSummary(GraphDocument package)
+    {
+        var evt=package.Events.Single();
+        return string.Join("\n",new[]{package.Name,NodeLabel(evt.EventTypeId),
+            EditorLocalization.Format("ObjScriptCounts",package.Nodes.Length,package.Connections.Length,package.Variables.Length,package.Functions.Length)}
+            .Concat(package.Functions.Select(raw=>GraphFunction.TryRead(raw,out var function)?function!.Name:""))
+            .Concat(package.Variables.Select(v=>v.Name+" = "+(v.DefaultValue?.ToString()??"0")))
+            .Concat(package.Nodes.Select(n=>NodeLabel(n.NodeTypeId)+" · "+n.Id.ToString("D"))));
+    }
+
+    private static Window ObjectScriptReviewWindow(string name,string title,out StackPanel body)
+    {
+        body=new StackPanel{Margin=new Thickness(14),Spacing=8};
+        return new Window{Name=name,Title=title,Width=520,Height=550,MinWidth=360,MinHeight=310,
+            WindowStartupLocation=WindowStartupLocation.CenterOwner,
+            Content=new ScrollViewer{Content=body,HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled}};
+    }
+
+    /// <summary>Review the exact selected event and object before publishing a new independent local file.</summary>
+    private async Task<string?> ExportObjectScriptFileAsync(Window owner,Guid entry,ForgeSceneEntity entity)
+    {
+        var source=_draft.Document;
+        var dialog=ObjectScriptReviewWindow("ObjectScriptExportReview",T("ObjScriptSave"),out var body);
+        body.Children.Add(Label(entity.Name+" · "+entity.Id.ToString("D"),true));
+        body.Children.Add(ObjectCard(entity));
+        body.Children.Add(Label(T("ObjScriptIndependent")));
+        var name=new TextBox{Name="ObjectScriptExportName",MaxLength=72,
+            Text=GraphNodeNotes.Preview(_draft.NodeNote(entry)??NodeLabel(_draft.Find(entry)!.NodeTypeId),60)};
+        body.Children.Add(name);
+        var details=Label("");details.Name="ObjectScriptExportSummary";body.Children.Add(details);
+        var status=Label("");body.Children.Add(status);
+        GraphDocument? reviewed=null;
+        string? reviewedName=null;
+        var confirm=MakeButton("ObjScriptSave",()=>{});
+        confirm.Name="ObjectScriptExportConfirm";body.Children.Add(confirm);
+        var cancel=MakeButton("Cancel",()=>dialog.Close());body.Children.Add(cancel);
+        bool busy=false;
+        string? published=null;
+        void Review()
+        {
+            reviewed=null;reviewedName=null;confirm.IsEnabled=false;details.Text="";
+            if(busy||!ReferenceEquals(source,_draft.Document))return;
+            try
+            {
+                var value=(name.Text??"").Trim();
+                reviewed=_draft.ExportObjectScript(entry,entity.Id,value);
+                reviewedName=value;details.Text=ObjectScriptSummary(reviewed);
+                status.Text=T("ObjScriptExportReview");confirm.IsEnabled=true;
+            }
+            catch(Exception error){status.Text=error is GraphDiagnosticException diagnostic?DiagnosticText(diagnostic):error.Message;}
+        }
+        name.TextChanged+=(_,_)=>Review();
+        confirm.Click+=async(_,_)=>
+        {
+            if(busy||reviewed is not {} package||reviewedName!=(name.Text??"").Trim()||
+                !ReferenceEquals(source,_draft.Document))return;
+            busy=true;confirm.IsEnabled=false;name.IsEnabled=false;cancel.IsEnabled=false;
+            try
+            {
+                var path=await ChooseObjectScriptPathAsync(dialog,true);
+                if(path is null||!dialog.IsVisible||!owner.IsVisible||!ReferenceEquals(source,_draft.Document))return;
+                await GraphObjectScriptPackageFile.SaveNewAsync(path,package);
+                if(dialog.IsVisible){published=Path.GetFileName(path);busy=false;dialog.Close();}
+            }
+            catch(Exception error){if(dialog.IsVisible)status.Text=error.Message;}
+            finally{busy=false;name.IsEnabled=true;cancel.IsEnabled=true;
+                if(dialog.IsVisible)confirm.IsEnabled=reviewed is not null;}
+        };
+        dialog.Closing+=(_,args)=>{if(busy)args.Cancel=true;};
+        // Permit the successful close while retaining cancellation safety during the picker/IO.
+        Review();
+        await dialog.ShowDialog(owner);
+        return published;
+    }
+
+    /// <summary>Read one chosen local package, present exact target and event/key, and attach one validated copy.</summary>
+    private async Task<Guid?> AttachObjectScriptFileAsync(Window owner,ForgeSceneEntity entity)
+    {
+        var source=_draft.Document;
+        var path=await ChooseObjectScriptPathAsync(owner,false);
+        if(path is null||!owner.IsVisible||!ReferenceEquals(source,_draft.Document))return null;
+        var package=await GraphObjectScriptPackageFile.ReadAsync(path);
+        if(!owner.IsVisible||!ReferenceEquals(source,_draft.Document))return null;
+        var evt=package.Events.Single();
+        var dialog=ObjectScriptReviewWindow("ObjectScriptAttachReview",T("ObjScriptAttach"),out var body);
+        body.Children.Add(Label(entity.Name+" · "+entity.Id.ToString("D"),true));
+        body.Children.Add(ObjectCard(entity));
+        body.Children.Add(Label(Path.GetFileName(path)));
+        body.Children.Add(Label(T("ObjScriptIndependent")));
+        var summary=Label(ObjectScriptSummary(package));summary.Name="ObjectScriptAttachSummary";body.Children.Add(summary);
+        var usesKey=SceneGraphDraft.IsKeyEvent(evt.EventTypeId);
+        var used=source.Nodes.Where(n=>n.NodeTypeId==evt.EventTypeId)
+            .Select(n=>SceneGraphDraft.ReadValue(n,"key")).ToHashSet();
+        var free=GraphInputKeys.All.Where(k=>!used.Contains(k)).ToArray();
+        var keys=new ComboBox{Name="ObjectScriptAttachKey",ItemsSource=free.Select(KeyLabel).ToArray(),
+            SelectedIndex=free.Length==0?-1:Math.Max(0,Array.IndexOf(free,
+                SceneGraphDraft.ReadValue(package.Nodes.Single(n=>n.Id==evt.EntryNodeId),"key"))),
+            IsVisible=usesKey};
+        if(usesKey)body.Children.Add(Label(T("ObjKey")));
+        body.Children.Add(keys);
+        string? ChosenKey()=>usesKey&&keys.SelectedIndex>=0&&keys.SelectedIndex<free.Length?free[keys.SelectedIndex]:null;
+        var status=Label("");body.Children.Add(status);
+        var confirm=MakeButton("ObjScriptAttach",()=>{});confirm.Name="ObjectScriptAttachConfirm";body.Children.Add(confirm);
+        body.Children.Add(MakeButton("Cancel",()=>dialog.Close(null)));
+        bool Validate()
+        {
+            try
+            {
+                if(!ReferenceEquals(source,_draft.Document)||!owner.IsVisible||usesKey&&ChosenKey() is null)
+                    throw new InvalidOperationException(T("ObjUnavailable"));
+                _draft.ValidateObjectScriptAttachment(package,entity.Id,ChosenKey());
+                status.Text=T("ObjScriptAttachReview");return true;
+            }
+            catch(Exception error){status.Text=error is GraphDiagnosticException diagnostic?DiagnosticText(diagnostic):error.Message;return false;}
+        }
+        keys.SelectionChanged+=(_,_)=>confirm.IsEnabled=Validate();
+        confirm.Click+=(_,_)=>
+        {
+            if(!confirm.IsEnabled||!Validate())return;
+            try{dialog.Close(_draft.AttachObjectScript(package,entity.Id,ChosenKey()));}
+            catch(Exception error){status.Text=error is GraphDiagnosticException diagnostic?DiagnosticText(diagnostic):error.Message;}
+        };
+        confirm.IsEnabled=Validate();
+        return await dialog.ShowDialog<Guid?>(owner);
+    }
+}

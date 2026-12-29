@@ -79,6 +79,7 @@ internal sealed partial class GraphEditorWindow
         }
         for (int i = 0; i < _sidebarTabs.Length; i++)
             _sidebarTabs[i].IsChecked = i == next;
+        if(section==GraphSidebarSection.Navigation)RefreshStructureNavigator();
         if (previous == next && !focusSearch) return;
         int version = ++_sidebarVersion;
         Dispatcher.UIThread.Post(() =>

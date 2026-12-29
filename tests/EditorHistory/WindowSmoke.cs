@@ -17435,6 +17435,8 @@ public partial class MainWindow
         await TraceAuthoringSmokeStageAsync(nameof(VerifyGraphMeasuredLayoutAsync), () => VerifyGraphMeasuredLayoutAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyGraphFunctionTraceAsync), () => VerifyGraphFunctionTraceAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyGraphNodeValuesAsync), () => VerifyGraphNodeValuesAsync(root));
+        await TraceAuthoringSmokeStageAsync(nameof(VerifyObjectScriptAssetAsync), () => VerifyObjectScriptAssetAsync(root));
+        await TraceAuthoringSmokeStageAsync(nameof(VerifyGraphStructureNavigatorAsync), () => VerifyGraphStructureNavigatorAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyGraphEventHistoryAsync), () => VerifyGraphEventHistoryAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyRuntimeGraphSourceAsync), () => VerifyRuntimeGraphSourceAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyRuntimeCrossSceneGraphSourceAsync), () => VerifyRuntimeCrossSceneGraphSourceAsync(root));
@@ -22110,6 +22112,52 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>Use the actual graph finder with repeated named animations and marker targets in a large graph.</summary>
+    private async Task VerifyGraphFinderAnimationProjectionAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateAsync(root.FullName,"Graph finder animation projection");
+        var initial=await _projectService.LoadMainSceneAsync(project);
+        bool measure=Environment.GetEnvironmentVariable("FORGE_MEASURE_GRAPH_FINDER_ANIMATION")=="1";
+        foreach(var (nodes,frames) in new[]{(16,16),(240,128)})
+        {
+            var clips=new SceneAnimationLibrary[8];
+            var markers=new Guid[8];
+            var entities=Enumerable.Range(0,8).Select(i=>
+            {
+                markers[i]=Guid.NewGuid();
+                var items=Enumerable.Range(0,4).Select(c=>new NamedSpriteClip(Guid.NewGuid(),$"Цикл {c}",
+                    new SceneSpriteAnimation(Enumerable.Repeat("Assets/Sprites/graph-animation.png",frames).ToArray(),12,true,
+                        Markers:c==0?Enumerable.Range(0,frames).Select(f=>f==0?new AnimationFrameMarker(markers[i],"Кадр-метка"):null).ToArray():null))).ToArray();
+                clips[i]=new(items[0].Id,items);
+                return clips[i].Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=$"Актёр {i:D2}"});
+            }).ToArray();
+            var scene=initial with{Entities=entities};
+            var draft=SceneGraphDraft.Create("Finder animation",[],sceneEntities:ProjectService.GraphEntities(scene),
+                sceneAnimations:ProjectService.GraphAnimations(scene),animationClips:ProjectService.GraphAnimationClips(scene),
+                animationMarkers:ProjectService.GraphAnimationMarkers(scene));
+            Guid start=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
+            Guid message=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Message).Id;
+            Guid end=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.End).Id;
+            Guid marker=draft.AddNode(GraphNodeTypes.AnimationMarker,40,400);
+            draft.SetProperties(marker,"",entities[0].Id,0,animationMarkerId:markers[0]);draft.Connect(marker,"out",end);
+            Guid last=start,lead=Guid.Empty;
+            for(int i=draft.Document.Nodes.Length;i<nodes;i++)
+            {
+                Guid node=draft.AddNode(GraphNodeTypes.SelectAnimation,(i%10)*340,(i/10)*260+100);
+                int target=i%8;
+                draft.SetProperties(node,"",entities[target].Id,0,animationClipId:clips[target].Clips[i%4].Id);
+                draft.Connect(last,"out",node);last=node;if(lead==Guid.Empty)lead=node;
+                if(i%11==0)draft.SetNodeNote(node,"Пометка поиска");
+            }
+            draft.Connect(last,"out",message);draft.Compile();
+            var graph=draft.Document;
+            var dialog=new GraphEditorWindow(project,scene,new SceneGraphSource(graph,GraphJson.Serialize(graph)),initialNode:lead);
+            dialog.Show();
+            try{await Task.Delay(60);await dialog.VerifyFinderAnimationProjectionForSmokeAsync(measure);}
+            finally{dialog.Close();}
+        }
+    }
+
     /// <summary>Compare actual HUD-heavy graph summaries and viewport against the previous strict reader.</summary>
     private async Task VerifyGraphHudLabelProjectionAsync(DirectoryInfo root)
     {
@@ -25600,6 +25648,65 @@ internal sealed partial class GraphEditorWindow
         _draft.PreviousVariableNameLookupForSmoke = false;
     }
 
+
+    /// <summary>Compare actual TextChanged finder choices, selected result, graph and raster for both reader paths.</summary>
+    internal async Task VerifyFinderAnimationProjectionForSmokeAsync(bool measure)
+    {
+        var document=_draft.Document;var source=GraphJson.Serialize(document);var selected=_selected;
+        string? expected=null;
+        ShowGraphSidebar(GraphSidebarSection.Navigation);
+        await Task.Delay(50);
+        string Rows()=>string.Join("|",_findResults.Items.OfType<Choice>().Select(c=>c.Id.ToString("D")+":"+c.Label));
+        string State()=>Rows()+"/"+(_findResults.SelectedItem as Choice)?.Id+"/"+_finderQuery+"/"+_finderScope;
+        string Pixels()
+        {
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();UpdateLayout();
+            using var raster=new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)Math.Ceiling(_scroll.Bounds.Width),(int)Math.Ceiling(_scroll.Bounds.Height)));
+            raster.Render(_scroll);using var stream=new MemoryStream();raster.Save(stream,new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+            using var bitmap=SkiaSharp.SKBitmap.Decode(stream.ToArray())??throw new Exception("Finder graph raster missing");
+            return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bitmap.Bytes));
+        }
+        string[] queries=["ЦиКл","Актёр 00","Кадр-метка","Пометка поиска","неизвестный-узел",document.Nodes.Last().Id.ToString("D"),""];
+        try
+        {
+            _measureFinderAnimationForSmoke=true;
+            foreach(bool old in new[]{true,false,false,true})
+            {
+                _previousFinderAnimationForSmoke=old;_findScope.SelectedIndex=0;_findText.Text="";
+                await Task.Delay(30);RefreshNodeFinder();
+                var results=new List<string>();long bytes=0;double milliseconds=0;
+                foreach(string query in queries)
+                {
+                    if(_findResults.Items.Count>1)_findResults.SelectedIndex=1;
+                    int before=_lastFinderAnimationForSmoke.Runs;_findText.Text=query;
+                    for(int i=0;i<200&&(_finderQuery!=query||_lastFinderAnimationForSmoke.Runs==before);i++)await Task.Delay(20);
+                    if(_finderQuery!=query||_lastFinderAnimationForSmoke.Runs==before)throw new Exception("Actual graph finder TextChanged did not complete");
+                    var stats=_lastFinderAnimationForSmoke;bytes+=stats.Bytes;milliseconds+=stats.Milliseconds;
+                    results.Add(State());
+                }
+                _findScope.SelectedIndex=1;RefreshNodeFinder();results.Add(State());
+                _findScope.SelectedIndex=3;RefreshNodeFinder();results.Add(State());
+                _findScope.SelectedIndex=0;RefreshNodeFinder();results.Add(State());
+                results.Add(Pixels());
+                string hash=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(string.Join("\n",results))));
+                expected??=hash;if(expected!=hash)throw new Exception("Finder choices, scope, selected result or graph raster changed");
+                if(!ReferenceEquals(document,_draft.Document)||!GraphJson.Serialize(document).SequenceEqual(source)||_selected!=selected||_draft.CanUndo||_draft.CanRedo)
+                    throw new Exception("Finder search changed authored graph or selection/history");
+                if(measure)Console.WriteLine($"GRAPH_FINDER_ANIMATION {document.Nodes.Length} {(old?"A":"B")} edits={queries.Length} bytes={bytes} ms={milliseconds:F3} checksum={hash}");
+            }
+            // Same-array replacement of an exact entity must be seen on the very next search.
+            var first=_scene.Entities[0];var library=SceneAnimationLibrary.Read(first)!;
+            try
+            {
+                _scene.Entities[0]=(library with{Clips=library.Clips.Select(c=>c with{Name=c.Name+" · Новое имя"}).ToArray()}).Write(first);
+                _findText.Text="Новое имя";_previousFinderAnimationForSmoke=true;RefreshNodeFinder();string oldRows=Rows();
+                _previousFinderAnimationForSmoke=false;RefreshNodeFinder();
+                if(oldRows.Length==0||Rows()!=oldRows)throw new Exception("Replaced animation payload stale in node finder");
+            }
+            finally{_scene.Entities[0]=first;_findText.Text="";RefreshNodeFinder();}
+        }
+        finally{_measureFinderAnimationForSmoke=false;_previousFinderAnimationForSmoke=false;}
+    }
 
     /// <summary>Compare old and current production summaries and the actual rendered graph viewport on the same draft.</summary>
     internal async Task VerifySummaryEntityLookupForSmokeAsync(int entities, bool measure)

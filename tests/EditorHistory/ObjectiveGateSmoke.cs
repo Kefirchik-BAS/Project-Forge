@@ -463,4 +463,168 @@ public partial class MainWindow
         if(finishDisk is null||portalDisk is null||!finishGraph.Bytes.SequenceEqual(finishDisk.Bytes)||!portalGraph.Bytes.SequenceEqual(portalDisk.Bytes))
             throw new Exception("Objective runtime/export changed authored graphs");
     }
+    /// <summary>Portable source attachment: two independently executing variables and exact Self targets in F5 and exported Data.</summary>
+    private async Task VerifyObjectScriptAssetAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateAsync(root.FullName,"Portable object script");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        ForgeSceneEntity Object(string name,double x,bool trigger=false)=>SceneBox2D.Write(ForgeSceneTransform2D.Write(
+            new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name,Enabled=true},new ForgeTransform2D(x,0,0,1,1)),
+            new SceneBox2D(trigger?20:4,trigger?30:4,IsTrigger:trigger));
+        var player=Object("Player",0);var a=Object("First",60,true);var b=Object("Second",120,true);
+        var actorShape=SceneBox2D.Read(player)!.Value.Parts(ForgeTransform2D.Default)[0];
+        var firstZone=new CollisionIndex(SceneBox2D.Read(a)!.Value.Parts(ForgeSceneTransform2D.Read(a)));
+        var origin=new Avalonia.Vector(46.6666666666667,0);var delta=new Avalonia.Vector(80.0/60,0);
+        double physicalTime=1,triggerTime=1;Avalonia.Vector normal=default;
+        firstZone.FindHit(actorShape,origin,delta,ref physicalTime,ref normal);
+        firstZone.FindHit(actorShape,origin,delta,ref triggerTime,ref normal,positiveOverlap:true);
+        if(physicalTime>=1||triggerTime!=1||firstZone.HasOverlap(actorShape,origin+delta))
+            throw new Exception("Trigger-only positive-area boundary disagrees with physical contact");
+        triggerTime=1; firstZone.FindHit(actorShape,new Avalonia.Vector(0,0),new Avalonia.Vector(100,0),ref triggerTime,ref normal,positiveOverlap:true);
+        if(triggerTime>=1||triggerTime<=0)throw new Exception("Real swept crossing disappeared");
+
+        scene=new ScenePlayer(player.Id,80).Write(scene with{Entities=[player,a,b]});await _projectService.SaveSceneAsync(project,scene);
+        var catalog=await _projectService.LoadSceneCatalogAsync(project,scene);
+        var draft=SceneGraphDraft.Create("Script source",ProjectService.GraphTriggers(scene),ProjectService.GraphSceneTargets(scene,catalog),ProjectService.GraphEntities(scene));
+        var initial=draft.Document;
+        Guid variable=draft.AddVariable("Visits",0);
+        Guid entry=draft.AddNode(GraphNodeTypes.TriggerEnter,40,400);draft.SetProperties(entry,"",a.Id,0);
+        Guid add=draft.AddNode(GraphNodeTypes.AddInt,320,400);draft.SetProperties(add,"",variable,1);
+        Guid tint=draft.AddNode(GraphNodeTypes.SetTint,600,400);draft.SetProperties(tint,"",a.Id,0x55cc88);
+        Guid msg=draft.AddNode(GraphNodeTypes.MessageInt,880,400);draft.SetProperties(msg,"Visits: ",variable,0);
+        Guid end=draft.AddNode(GraphNodeTypes.End,1160,400);
+        draft.Connect(entry,"out",add);draft.Connect(add,"out",tint);draft.Connect(tint,"out",msg);draft.Connect(msg,"out",end);
+        string file=Path.Combine(root.FullName,"Independent"+GraphObjectScriptPackageFile.Extension);
+        var sourceWithSharedVariable=new SceneGraphDraft(draft.Document,ProjectService.GraphTriggers(scene),ProjectService.GraphSceneTargets(scene,catalog),ProjectService.GraphEntities(scene));
+        Guid sharedEntry=sourceWithSharedVariable.AddNode(GraphNodeTypes.TriggerEnter,40,800);sourceWithSharedVariable.SetProperties(sharedEntry,"",b.Id,0);
+        Guid sharedRead=sourceWithSharedVariable.AddNode(GraphNodeTypes.MessageInt,320,800);sourceWithSharedVariable.SetProperties(sharedRead,"Shared: ",variable,0);
+        Guid sharedEnd=sourceWithSharedVariable.AddNode(GraphNodeTypes.End,600,800);
+        sourceWithSharedVariable.Connect(sharedEntry,"out",sharedRead);sourceWithSharedVariable.Connect(sharedRead,"out",sharedEnd);
+        try{sourceWithSharedVariable.ExportObjectScript(entry,a.Id,"Invalid shared visits");throw new Exception("Cross-event variable was silently detached");}catch(InvalidDataException){}
+        var package=draft.ExportObjectScript(entry,a.Id,"Independent visits");
+        if(package.Variables.Length!=1||package.Nodes.Any(n=>SceneGraphDraft.ReadId(n,"entity_id")==a.Id)||
+            package.Nodes.Count(n=>SceneGraphDraft.ReadId(n,"entity_id")==GraphObjectScriptPackageFile.Self)!=2)
+            throw new Exception("Object package retained source object or missed Self");
+        // A no-function version 1 file remains readable exactly; the version changes only for the closed function graph.
+        await GraphObjectScriptPackageFile.SaveNewAsync(file,package);
+        var legacy=await GraphObjectScriptPackageFile.ReadAsync(file);
+        if(legacy.Functions.Length!=0||legacy.Metadata?.GetProperty(GraphObjectScriptPackageFile.VersionKey).GetInt32()!=1)
+            throw new Exception("Object script v1 compatibility lost");
+        Guid innerEntry=draft.AddFunction("Increment",40,900,740);
+        var inner=draft.LocalFunctions().Single(f=>f.EntryNodeId==innerEntry);
+        Guid innerReturn=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.ReturnFunction).Id;
+        Guid innerIn=draft.AddFunctionParameter(inner.Id,false,"Current",0),innerOut=draft.AddFunctionParameter(inner.Id,true,"Next",1);
+        Guid increment=draft.AddNode(GraphNodeTypes.AddInt,350,900);
+        draft.Connect(innerEntry,"out",increment);draft.Connect(increment,"out",innerReturn);
+        draft.SetProperties(increment,"",innerOut,0,operandVariable:innerIn);
+        draft.SetNodeNote(increment,"Local function note");
+        Guid outerEntry=draft.AddFunction("Next visit",40,1300,740);
+        var outer=draft.LocalFunctions().Single(f=>f.EntryNodeId==outerEntry);
+        Guid outerReturn=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.ReturnFunction&&n.Id!=innerReturn).Id;
+        Guid outerIn=draft.AddFunctionParameter(outer.Id,false,"Current",0),outerOut=draft.AddFunctionParameter(outer.Id,true,"Next",0);
+        Guid nested=draft.AddNode(GraphNodeTypes.CallFunction,350,1300);
+        draft.Connect(outerEntry,"out",nested);draft.Connect(nested,"out",outerReturn);
+        draft.SetFunctionCall(nested,inner.Id,new Dictionary<Guid,System.Text.Json.JsonElement>{{innerIn,System.Text.Json.JsonSerializer.SerializeToElement(outerIn)}},
+            new Dictionary<Guid,Guid>{{innerOut,outerOut}});
+        // Move the increment into the two-function call chain. Each object owns both its local variable and functions.
+        draft.SetProperties(add,"",variable,0);
+        Guid invoke=draft.AddNode(GraphNodeTypes.CallFunction,440,650);
+        draft.Connect(add,"out",invoke);draft.Connect(invoke,"out",tint);
+        draft.SetFunctionCall(invoke,outer.Id,new Dictionary<Guid,System.Text.Json.JsonElement>{{outerIn,System.Text.Json.JsonSerializer.SerializeToElement(variable)}},
+            new Dictionary<Guid,Guid>{{outerOut,variable}});
+        package=draft.ExportObjectScript(entry,a.Id,"Nested independent visits");
+        if(package.Functions.Length!=2||package.Metadata?.GetProperty(GraphObjectScriptPackageFile.VersionKey).GetInt32()!=2||
+            GraphNodeNotes.Read(package)?.Values.Contains("Local function note")!=true)
+            throw new Exception("Portable closure missing functions, notes or v2 marker");
+        var wrongVersion=package with{Metadata=System.Text.Json.JsonSerializer.SerializeToElement(new Dictionary<string,int>{{GraphObjectScriptPackageFile.VersionKey,1}})};
+        try{GraphObjectScriptPackageFile.Validate(wrongVersion);throw new Exception("Functions admitted in v1");}catch(InvalidDataException){}
+        file=Path.Combine(root.FullName,"IndependentFunctions"+GraphObjectScriptPackageFile.Extension);
+        await GraphObjectScriptPackageFile.SaveNewAsync(file,package);
+        var bytes=File.ReadAllBytes(file);
+        try{await GraphObjectScriptPackageFile.SaveNewAsync(file,package);throw new Exception("Object asset overwritten");}catch(IOException){}
+        if(!bytes.SequenceEqual(File.ReadAllBytes(file)))throw new Exception("Existing object asset bytes changed");
+        package=await GraphObjectScriptPackageFile.ReadAsync(file);
+        var original=draft.Document;
+        draft.ValidateObjectScriptAttachment(package,b.Id);
+        if(!ReferenceEquals(draft.Document,original))throw new Exception("Object attachment preview changed source");
+        foreach(var target in new[]{a.Id,player.Id,Guid.NewGuid()})
+        {
+            try{draft.AttachObjectScript(package,target);throw new Exception("Invalid object attachment succeeded");}catch(InvalidDataException){}
+            if(!ReferenceEquals(draft.Document,original))throw new Exception("Rejected object attachment changed source");
+        }
+        var invalid=package with{Nodes=package.Nodes.Select(n=>n.NodeTypeId==GraphNodeTypes.SetTint?n with
+        {Properties=new Dictionary<string,System.Text.Json.JsonElement>(n.Properties){{"other_entity_id",System.Text.Json.JsonSerializer.SerializeToElement(a.Id)}}}:n).ToArray()};
+        try{draft.AttachObjectScript(invalid,b.Id);throw new Exception("External reference admitted");}catch(GraphDiagnosticException){}
+        Guid second=draft.AttachObjectScript(package,b.Id);
+        var combined=draft.Document;
+        var declarations=draft.LocalFunctions();
+        if(declarations.Length!=4||declarations.Select(f=>f.Id).Distinct().Count()!=4||
+            declarations.SelectMany(f=>f.Inputs.Concat(f.Outputs)).Select(p=>p.Id).Distinct().Count()!=8||
+            declarations.Select(f=>f.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=4||
+            combined.Variables.Length!=original.Variables.Length+1||combined.Variables.Any(v=>v.Id!=variable&&v.Name=="Visits")||
+            combined.Events.Single(e=>e.EntryNodeId==second).Name!=package.Name||
+            combined.Nodes.Count(n=>SceneGraphDraft.ReadId(n,"entity_id")==b.Id)!=2||
+            combined.Nodes.Any(n=>SceneGraphDraft.ReadId(n,"entity_id")==GraphObjectScriptPackageFile.Self)||
+            initial.Nodes.Any(n=>!combined.Nodes.Any(c=>c.Id==n.Id)))
+            throw new Exception("Object copy did not isolate identities or changed earlier source");
+        draft.Undo(false);if(!ReferenceEquals(draft.Document,original))throw new Exception("Object copy not one Undo");
+        draft.Undo(true);if(!ReferenceEquals(draft.Document,combined))throw new Exception("Object copy redo changed identity");
+        var graph=await ProjectService.SaveSceneGraphAsync(project,scene,combined,null);
+        var instance=draft.Compile().Instantiate();instance.Start();
+        var firstDispatch=instance.Enter(a.Id);var secondDispatch=instance.Enter(b.Id);var again=instance.Enter(a.Id);
+        if(firstDispatch.Message!="Visits: 1"||secondDispatch.Message!="Visits: 1"||again.Message!="Visits: 2"||
+            firstDispatch.Commands is not [{Kind:GraphGameCommandKind.SetTint,EntityId:Guid firstSelf,Value:0x55cc88}]||firstSelf!=a.Id||
+            secondDispatch.Commands is not [{Kind:GraphGameCommandKind.SetTint,EntityId:Guid secondSelf,Value:0x55cc88}]||secondSelf!=b.Id)
+            throw new Exception("Object instances share local variables or lose their Self target");
+        await ShowProjectAsync(project);
+        try
+        {
+            OnRunClick(this,new RoutedEventArgs());OnPauseRuntimeClick(this,new RoutedEventArgs());await Task.Delay(80);
+            var world=_runtimeService??throw new Exception("Object script F5 runtime missing");world.SetPreviewFocus(true);
+            void Walk(int direction,double x)
+            {
+                world.SetMovementKey(direction,true);
+                for(int i=0;i<240;i++)
+                {
+                    if(Math.Abs(world.CaptureSnapshot().Single(e=>e.Id==player.Id).Transform.PositionX-x)<2)break;
+                    OnStepRuntimeClick(this,new RoutedEventArgs());
+                }
+                world.SetMovementKey(direction,false);
+            }
+            Walk(3,60);if(world.LogicStatus!="Visits: 1")throw new Exception("First object F5 counter");
+            Walk(3,120);if(world.LogicStatus!="Visits: 1")throw new Exception("Second object F5 shared counter");
+            Walk(1,60);if(world.LogicStatus!="Visits: 2")throw new Exception("First object F5 reentry");
+        }finally{StopRuntime();}
+        string runtime=Path.Combine(root.FullName,"ObjectScriptRuntime"),parent=Path.Combine(root.FullName,"ObjectScriptExport");
+        Directory.CreateDirectory(Path.Combine(runtime,"Engine"));Directory.CreateDirectory(Path.Combine(runtime,"Editor"));Directory.CreateDirectory(parent);
+        File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");WriteRuntimeFixtureManifest(runtime);
+        string exe=await ProjectService.ExportGameAsync(runtime,parent,project,scene),data=Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj");
+        var exported=await _projectService.OpenAsync(data);var level=await _projectService.LoadMainSceneAsync(exported);
+        var compiled=await ProjectService.LoadSceneGraphAsync(exported,level)??throw new Exception("Exported object scripts missing");
+        using(var world=EngineRuntimeService.StartScene(Path.GetDirectoryName(data)!,level.Entities,level.Entities.Single(e=>e.Id==player.Id),80,SceneMovementKeys.Read(level),graph:compiled.Compiled))
+        {
+            world.SetPaused(true);world.SetPreviewFocus(true);
+            void Walk(int direction,double x)
+            {
+                world.SetMovementKey(direction,true);
+                for(int i=0;i<240&&Math.Abs(world.CaptureSnapshot().Single(e=>e.Id==player.Id).Transform.PositionX-x)>=2;i++)world.Step();
+                world.SetMovementKey(direction,false);
+            }
+            // At speed 80, 36 steps place the 4-unit actor exactly at x48,
+            // touching the first 20-unit zone centered at x60. A touch alone
+            // must not produce an enter/exit pair before the positive-area crossing.
+            Walk(3,60);
+            if(world.LogicStatus!="Visits: 1"||!world.DrainTriggerEvents().Events.SequenceEqual(new PreviewTriggerEvent[]{new(a.Id,true)}))
+                throw new Exception("Exported first object counter or phantom boundary event");
+            Walk(3,120);
+            if(world.LogicStatus!="Visits: 1"||!world.DrainTriggerEvents().Events.SequenceEqual(new PreviewTriggerEvent[]{new(a.Id,false),new(b.Id,true)}))
+                throw new Exception("Exported second object shared counter or phantom boundary event");
+            Walk(1,60);
+            if(world.LogicStatus!="Visits: 2"||!world.DrainTriggerEvents().Events.SequenceEqual(new PreviewTriggerEvent[]{new(b.Id,false),new(a.Id,true)}))
+                throw new Exception("Exported first object reentry or phantom boundary event");
+        }
+        var disk=await ProjectService.ReadSceneGraphSourceAsync(project,scene);
+        if(disk is null||!graph.Bytes.SequenceEqual(disk.Bytes)||!bytes.SequenceEqual(File.ReadAllBytes(file)))throw new Exception("Runtime changed authored source");
+    }
+
 }

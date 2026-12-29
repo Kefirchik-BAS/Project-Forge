@@ -558,6 +558,8 @@
           </Grid>
           <Button x:Name="InspectorObjectSources" Content="{DynamicResource ObjectSourcesTitle}" FontSize="11" Padding="4,3"
                   HorizontalAlignment="Stretch" IsVisible="False" IsEnabled="False" ToolTip.Tip="{DynamicResource ObjectSourcesHelp}" Click="OnObjectResourceSourcesClick"/>
+          <Button x:Name="InspectorObjectScripts" Content="{DynamicResource InspectorObjectScriptsLabel}" FontSize="11" Padding="4,3"
+                  HorizontalAlignment="Stretch" IsVisible="False" IsEnabled="False" ToolTip.Tip="{DynamicResource InspectorObjectScriptsHelp}" Click="OnInspectorObjectScriptsClick"/>
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4">
             <TextBox x:Name="InspectorSearch" PlaceholderText="{DynamicResource InspectorSearchLabel}" AutomationProperties.Name="{DynamicResource InspectorSearchLabel}" ToolTip.Tip="{DynamicResource InspectorSearchHint}" MaxLength="120" IsEnabled="False"/>
             <Button x:Name="ClearInspectorSearch" Grid.Column="1" Padding="8,4" IsEnabled="False" Click="OnClearInspectorSearch" ToolTip.Tip="{DynamicResource InspectorSearchClear}" AutomationProperties.Name="{DynamicResource InspectorSearchClear}"><PathIcon Width="12" Height="12" Data="M3,3 L13,13 M13,3 L3,13"/></Button>

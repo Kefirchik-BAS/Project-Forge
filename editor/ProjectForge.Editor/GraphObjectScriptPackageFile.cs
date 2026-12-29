@@ -1,0 +1,128 @@
+using System.Text.Json;
+using ProjectForge.Gameplay;
+using ProjectForge.VisualLogic;
+
+namespace ProjectForge.Editor;
+
+/// <summary>Portable single-event source and optional pure local functions, copied explicitly into a scene graph.</summary>
+internal static class GraphObjectScriptPackageFile
+{
+    internal const string Extension=".forgeObjectScript";
+    internal const string VersionKey="forge_object_script_version";
+    internal static readonly Guid Self=new("ffffffff-ffff-4fff-8fff-ffffffffffff");
+    internal static bool EventType(string type)=>type is GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit or GraphNodeTypes.KeyDown or GraphNodeTypes.KeyUp;
+    internal static bool VariableProperty(string name)=>name is "variable_id" or "operand_variable_id" or "secondary_operand_variable_id" or "tertiary_operand_variable_id";
+    internal static bool Allowed(string type)=>EventType(type)||type is GraphNodeTypes.End or GraphNodeTypes.Message or GraphNodeTypes.MessageInt or GraphNodeTypes.ClearMessage
+        or GraphNodeTypes.SetInt or GraphNodeTypes.AddInt or GraphNodeTypes.SubtractInt or GraphNodeTypes.MultiplyInt or GraphNodeTypes.DivideInt or GraphNodeTypes.ModuloInt
+        or GraphNodeTypes.BranchIntGe or GraphNodeTypes.BranchIntGt or GraphNodeTypes.BranchIntLe or GraphNodeTypes.BranchIntLt or GraphNodeTypes.BranchIntEq or GraphNodeTypes.BranchIntNe
+        or GraphNodeTypes.SetVisible or GraphNodeTypes.SetOpacity or GraphNodeTypes.SetTint or GraphNodeTypes.SetMirror
+        or GraphNodeTypes.SetPosition2D or GraphNodeTypes.Translate2D or GraphNodeTypes.SetRotation2D or GraphNodeTypes.Rotate2D or GraphNodeTypes.SetScale2D or GraphNodeTypes.ReadTransform2D;
+
+    internal static InvalidDataException Invalid()=>new(EditorLocalization.Get("ObjectScriptFileInvalid"));
+
+    /// <summary>Only a detached, complete closure is permitted: every object reference is Self; every variable is local.</summary>
+    internal static void Validate(GraphDocument graph)
+    {
+        if(graph.Metadata is not {ValueKind:JsonValueKind.Object} meta||!meta.TryGetProperty(VersionKey,out var version)||
+            version.ValueKind!=JsonValueKind.Number||!version.TryGetInt32(out int v)||v is not (1 or 2)||
+            meta.EnumerateObject().Any(p=>p.Name is not (VersionKey or GraphNodeNotes.Key))||
+            graph.Events is not [{ } evt]||!EventType(evt.EventTypeId)||graph.Functions is null||
+            (v==1?graph.Functions.Length!=0:graph.Functions.Length is <1 or >GraphFunction.MaxFunctions)||
+            graph.ExposedParameters is not {Length:0}||graph.Nodes is not {Length:>=2 and <=64}||
+            graph.Variables is not {Length:<=16}||graph.Connections is null||
+            graph.Nodes.Any(n=>n is null||n.Properties is null||n.Id==Self)||
+            graph.Variables.Any(x=>x is null||x.Id==Self)||evt.Id==Self||graph.GraphId==Self||
+            graph.Connections.Any(e=>e is null||e.Id==Self)||
+            graph.Name is not {Length:>0 and <=72}||!GraphNodeNotes.Valid(graph.Name))
+            throw Invalid();
+        // The entire candidate is compiled before following calls; no unknown properties or malformed argument maps survive.
+        var onlySelf=new HashSet<Guid>{Self};
+        _=GraphCompiler.Compile(graph,sceneTriggers:onlySelf,sceneEntities:onlySelf,transformTargets:onlySelf);
+        var reached=Reachable(graph,evt.EntryNodeId);
+        var eventNodes=graph.Nodes.Where(n=>reached.Contains(n.Id)).ToArray();
+        if(eventNodes.Any(n=>!Allowed(n.NodeTypeId)&&!(v==2&&n.NodeTypeId==GraphNodeTypes.CallFunction)))throw Invalid();
+        var (functions,bodyIds)=FunctionClosure(graph,eventNodes);
+        if(functions.Length!=graph.Functions.Length||bodyIds.Overlaps(reached)||
+            functions.Any(f=>f.Id==Self||f.Inputs.Concat(f.Outputs).Any(p=>p.Id==Self))||
+            reached.Count+bodyIds.Count!=graph.Nodes.Length)throw Invalid();
+        var variables=graph.Variables.Select(x=>x.Id).ToHashSet();
+        var used=new HashSet<Guid>();
+        bool self=false;
+        foreach(var n in eventNodes)
+            foreach(var p in n.Properties)
+            {
+                if(p.Key=="entity_id")
+                {
+                    if(p.Value.ValueKind!=JsonValueKind.String||!p.Value.TryGetGuid(out var id)||id!=Self)throw Invalid();
+                    self=true;
+                }
+                else if(VariableProperty(p.Key))
+                {
+                    if(p.Value.ValueKind!=JsonValueKind.String||!p.Value.TryGetGuid(out var id)||!variables.Contains(id))throw Invalid();
+                    used.Add(id);
+                }
+                else if(n.NodeTypeId==GraphNodeTypes.CallFunction&&(p.Key is "inputs" or "outputs"))
+                    foreach(var binding in p.Value.EnumerateObject())
+                        if(binding.Value.ValueKind==JsonValueKind.String&&binding.Value.TryGetGuid(out var id))
+                        {if(!variables.Contains(id))throw Invalid();used.Add(id);}
+            }
+        if(!self||!variables.SetEquals(used)||GraphNodeNotes.Read(graph) is not {} notes||
+            notes.Keys.Any(id=>!graph.Nodes.Any(n=>n.Id==id)))throw Invalid();
+    }
+
+    /// <summary>Reuse the pure function package validator for every root call and union exact dependency closure.</summary>
+    internal static (GraphFunction[] Functions,HashSet<Guid> BodyIds) FunctionClosure(GraphDocument graph,IEnumerable<GraphNode> eventNodes)
+    {
+        var declarations=new Dictionary<Guid,GraphFunction>();var bodyIds=new HashSet<Guid>();
+        foreach(var root in eventNodes.Where(n=>n.NodeTypeId==GraphNodeTypes.CallFunction)
+            .Select(n=>SceneGraphDraft.ReadId(n,"function_id")??throw Invalid()).Distinct())
+        {
+            if(declarations.ContainsKey(root))continue;
+            var closure=GraphFunctionPackage.Capture(graph,root);
+            foreach(var function in closure.Functions)declarations.TryAdd(function.Id,function);
+            bodyIds.UnionWith(closure.Nodes.Select(n=>n.Id));
+        }
+        return(declarations.Values.ToArray(),bodyIds);
+    }
+
+    /// <summary>Traverse only explicit directed flow edges.</summary>
+    internal static HashSet<Guid> Reachable(GraphDocument graph,Guid entry)
+    {
+        var links=graph.Connections.ToLookup(e=>e.FromNodeId,e=>e.ToNodeId);
+        var seen=new HashSet<Guid>();var pending=new Queue<Guid>();pending.Enqueue(entry);
+        while(pending.TryDequeue(out var id))if(seen.Add(id))
+            foreach(var target in links[id])pending.Enqueue(target);
+        return seen;
+    }
+
+    internal static byte[] Serialize(GraphDocument graph){Validate(graph);return GraphJson.Serialize(graph);}
+    internal static GraphDocument Parse(ReadOnlySpan<byte> bytes){var graph=GraphJson.Parse(bytes);Validate(graph);return graph;}
+
+    /// <summary>Read only the explicitly selected bounded regular source file.</summary>
+    internal static async Task<GraphDocument> ReadAsync(string path)
+    {
+        Check(path);
+        if((File.GetAttributes(path)&(FileAttributes.Directory|FileAttributes.ReparsePoint))!=0)throw Invalid();
+        await using var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read,4096,useAsync:true);
+        if(stream.Length is <1 or >GraphJson.MaxBytes)throw Invalid();
+        var bytes=new byte[(int)stream.Length];await stream.ReadExactlyAsync(bytes);
+        if(stream.ReadByte()!=-1)throw Invalid();return Parse(bytes);
+    }
+
+    /// <summary>Never overwrite any existing asset. Publish in the same directory with atomic no-replace semantics.</summary>
+    internal static async Task SaveNewAsync(string path,GraphDocument graph)
+    {
+        path=Path.GetFullPath(path);Check(path);var bytes=Serialize(graph);
+        string temporary=Path.Combine(Path.GetDirectoryName(path)!,Guid.NewGuid().ToString("N")+".forgeObjectScript.tmp");
+        bool created=false;
+        try
+        {
+            await using(var stream=new FileStream(temporary,FileMode.CreateNew,FileAccess.Write,FileShare.None,4096,useAsync:true))
+            {created=true;await stream.WriteAsync(bytes);await stream.FlushAsync();}
+            AtomicFilePublication.MoveNoReplace(temporary,path);created=false;
+        }
+        finally{if(created)File.Delete(temporary);}
+    }
+
+    private static void Check(string path){if(!string.Equals(Path.GetExtension(path),Extension,StringComparison.OrdinalIgnoreCase))throw Invalid();}
+}

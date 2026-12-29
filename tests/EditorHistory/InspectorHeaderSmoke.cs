@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.LogicalTree;
 
 namespace ProjectForge.Editor;
 
@@ -42,6 +43,34 @@ public partial class MainWindow
                 InspectorHeaderVisibility.Bounds.Right > InspectorHeaderActions.Bounds.Width + 1 ||
                 InspectorHeaderLock.Bounds.Right > InspectorHeaderActions.Bounds.Width + 1)
                 throw new Exception("Inspector header selection controls or responsive dock layout.");
+            // The object action uses the ordinary graph session and selects B, not the first row A.
+            RefreshHierarchy(b.Id);
+            if (!InspectorObjectScripts.IsVisible || !InspectorObjectScripts.IsEnabled)
+                throw new Exception("Object visual script action missing.");
+            try
+            {
+                Click(InspectorObjectScripts);
+                for (int i = 0; i < 160 && !OwnedWindows.OfType<GraphEditorWindow>().Any(w => w.IsVisible &&
+                    w.OwnedWindows.Any(d => d.IsVisible && d.Name == "ObjectScriptsWindow")); i++)
+                    await Task.Delay(25);
+                var graph = OwnedWindows.OfType<GraphEditorWindow>().Single(w => w.IsVisible);
+                var scripts = graph.OwnedWindows.Single(w => w.IsVisible && w.Name == "ObjectScriptsWindow");
+                var objects = scripts.GetLogicalDescendants().OfType<ListBox>().Single(x => x.Name == "ObjectScriptsObjects");
+                if (!(objects.SelectedItem?.ToString() ?? "").Contains(b.Id.ToString("N")[..8], StringComparison.Ordinal))
+                    throw new Exception("Object navigator selected a different UUID.");
+                scripts.Close(null); graph.Close(false);
+                for (int i = 0; i < 160 && _confirming; i++) await Task.Delay(25);
+                if (_confirming) throw new Exception("Object graph session did not finish.");
+            }
+            finally
+            {
+                foreach (var graph in OwnedWindows.OfType<GraphEditorWindow>().Where(w => w.IsVisible).ToArray())
+                {
+                    foreach (var dialog in graph.OwnedWindows.Where(w => w.IsVisible).ToArray()) dialog.Close(null);
+                    graph.Close(false);
+                }
+            }
+            Unchanged(); RefreshHierarchy(a.Id);
             // The sticky label identifies the current object, not a partially typed unpublished rename.
             SelectedObjectNameInput.Text = "Unapplied name";
             if (InspectorHeaderName.Text != a.Name) throw new Exception("Header showed unpublished name.");
@@ -87,13 +116,13 @@ public partial class MainWindow
                 throw new Exception("Original activity control failed to synchronize.");
 
             RefreshHierarchy(selectionIds: [a.Id, b.Id]);
-            if (InspectorHeaderActions.IsVisible || InspectorHeaderName.Text != EditorLocalization.Format("InspectorHeaderGroupCount", 2))
+            if (InspectorHeaderActions.IsVisible || InspectorObjectScripts.IsVisible || InspectorHeaderName.Text != EditorLocalization.Format("InspectorHeaderGroupCount", 2))
                 throw new Exception("Group selection header incorrect.");
             var groupBefore = _currentScene;
             InspectorHeaderEnabled.IsChecked = false; Click(InspectorHeaderEnabled);
             if (!ReferenceEquals(groupBefore, _currentScene)) throw new Exception("Hidden single-object header edited group.");
             RefreshHierarchy();
-            if (InspectorHeaderActions.IsVisible || !string.IsNullOrEmpty(InspectorHeaderName.Text))
+            if (InspectorHeaderActions.IsVisible || InspectorObjectScripts.IsVisible || !string.IsNullOrEmpty(InspectorHeaderName.Text))
                 throw new Exception("Empty selection exposed stale header state.");
             if (!File.ReadAllBytes(baseline.SceneFilePath).SequenceEqual(saved) || !File.ReadAllBytes(project.ProjectFilePath).SequenceEqual(manifest))
                 throw new Exception("Inspector activity wrote files before explicit save.");
