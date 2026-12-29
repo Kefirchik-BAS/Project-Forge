@@ -69,9 +69,10 @@ internal sealed partial class SceneGraphDraft
         =>_ = PrepareObjectScriptAttachment(package,target,key);
 
     /// <summary>Publish one complete, independent copy with fresh local state and exact Self target.</summary>
-    internal Guid AttachObjectScript(GraphDocument package,Guid target,string? key=null)
+    internal Guid AttachObjectScript(GraphDocument package,Guid target,string? key=null,bool track=false)
     {
         var (next,entry)=PrepareObjectScriptAttachment(package,target,key);
+        if (track) next = TrackAttachment(next,package,target);
         Change(next);return entry;
     }
 
@@ -258,6 +259,126 @@ internal sealed partial class SceneGraphDraft
             foreach (var change in byNode[n.Id]) properties[change.Field] = change.After;
             return n with { Properties = properties };
         }).ToArray() };
+        CompileDocument(next);
+        Change(next);
+    }
+
+    private const string LinkMetadata = "forge_object_script_links_v1";
+    private sealed record Link(Guid Owner, Dictionary<Guid,Guid> Nodes,
+        Dictionary<Guid,Dictionary<string,JsonElement>> Values);
+    internal sealed record FileEdit(Guid Owner, Guid Node, string Type, string Field,
+        JsonElement Baseline, JsonElement Local, JsonElement Incoming)
+    {
+        internal bool Conflict => !JsonElement.DeepEquals(Baseline,Local) && !JsonElement.DeepEquals(Local,Incoming);
+    }
+    internal sealed record FileReview(GraphDocument Source, List<FileEdit> Edits, int Matched, int Skipped);
+
+    /// <summary>Track only known editable literals. References, bindings and keyboard assignments remain local.</summary>
+    private static bool SyncLiteral(string field) => field is "value" or "text" or "visible" or "percent" or "rgb"
+        or "x_percent" or "y_percent" or "x_tenths" or "y_tenths" or "degrees" or "x" or "y" or "mode";
+
+    private static List<Link> ReadLinks(GraphDocument graph)
+    {
+        if (graph.Metadata is not {ValueKind:JsonValueKind.Object} meta ||
+            !meta.TryGetProperty(LinkMetadata,out var data)) return [];
+        var links = data.Deserialize<List<Link>>() ?? throw GraphObjectScriptPackageFile.Invalid();
+        var seen = new HashSet<Guid>();
+        if (links.Any(link => link is null || link.Nodes is null || link.Values is null ||
+            link.Nodes.Count is < 2 or > 64 || link.Nodes.Values.Any(id => !seen.Add(id)) ||
+            link.Values.Any(p => !link.Nodes.ContainsKey(p.Key) || p.Value is null)))
+            throw GraphObjectScriptPackageFile.Invalid();
+        return links;
+    }
+
+    /// <summary>Preserve other editor metadata. No file paths or external dependencies enter the graph.</summary>
+    private static GraphDocument WriteLinks(GraphDocument graph,List<Link> links)
+    {
+        var meta = graph.Metadata is {ValueKind:JsonValueKind.Object} raw
+            ? raw.EnumerateObject().ToDictionary(p => p.Name,p => p.Value) : new Dictionary<string,JsonElement>();
+        meta[LinkMetadata] = JsonSerializer.SerializeToElement(links);
+        var next = graph with { Metadata = JsonSerializer.SerializeToElement(meta) };
+        _ = GraphJson.Serialize(next);
+        return next;
+    }
+
+    /// <summary>Attachment appends copies in package order. Persist source IDs even when the file is renamed.</summary>
+    private GraphDocument TrackAttachment(GraphDocument next,GraphDocument package,Guid owner)
+    {
+        var links = ReadLinks(Document);
+        var live = Document.Nodes.Select(n => n.Id).ToHashSet();
+        links.RemoveAll(link => !link.Nodes.Values.Any(live.Contains));
+        var ids = package.Nodes.Select((n,i) => (n.Id, Copy:next.Nodes[Document.Nodes.Length+i].Id))
+            .ToDictionary(p => p.Id,p => p.Copy);
+        var values = package.Nodes.ToDictionary(n=>n.Id,n=>n.Properties.Where(p=>SyncLiteral(p.Key))
+            .ToDictionary(p=>p.Key,p=>p.Value));
+        links.Add(new Link(owner,ids,values));
+        return WriteLinks(next,links);
+    }
+
+    /// <summary>Three-way comparison against an explicitly chosen file, requiring the original topology.</summary>
+    internal FileReview CompareScriptFile(GraphDocument package)
+    {
+        GraphObjectScriptPackageFile.Validate(package);
+        var nodes = Document.Nodes.ToDictionary(n=>n.Id);
+        var source = package.Nodes.ToDictionary(n=>n.Id);
+        var roots = Document.Events.Select(e=>e.EntryNodeId).ToHashSet();
+        var edits = new List<FileEdit>();
+        int matched = 0, skipped = 0;
+        foreach (var link in ReadLinks(Document))
+        {
+            if (!package.Events.Any(e=>link.Nodes.ContainsKey(e.EntryNodeId))) continue;
+            var ids = link.Nodes;
+            var members = ids.Values.ToHashSet();
+            bool Compatible()
+            {
+                if (!_sceneEntities.Contains(link.Owner) || ids.Count != source.Count ||
+                    package.Events.Any(e=>!ids.TryGetValue(e.EntryNodeId,out var id)||!roots.Contains(id))) return false;
+                foreach (var (original,local) in ids)
+                {
+                    if (!nodes.TryGetValue(local,out var n) || !source.TryGetValue(original,out var incoming) ||
+                        n.NodeTypeId != incoming.NodeTypeId || n.NodeVersion != incoming.NodeVersion ||
+                        !n.Properties.Keys.ToHashSet().SetEquals(incoming.Properties.Keys) ||
+                        incoming.Properties.ContainsKey("entity_id") && ReadId(n,"entity_id") != link.Owner) return false;
+                }
+                var wires = Document.Connections.Where(c=>members.Contains(c.FromNodeId)||members.Contains(c.ToNodeId))
+                    .Select(c=>(c.FromNodeId,c.FromPortId,c.ToNodeId,c.ToPortId)).ToHashSet();
+                return wires.SetEquals(package.Connections.Select(c=>(ids[c.FromNodeId],c.FromPortId,ids[c.ToNodeId],c.ToPortId)));
+            }
+            if (!Compatible()) { skipped++; continue; }
+            matched++;
+            foreach (var (original,values) in link.Values)
+            foreach (var (field,baseline) in values)
+            {
+                var node = nodes[ids[original]];
+                if (!SyncLiteral(field) || !source[original].Properties.TryGetValue(field,out var incoming) ||
+                    JsonElement.DeepEquals(incoming,baseline)) continue;
+                edits.Add(new(link.Owner,node.Id,node.NodeTypeId,field,baseline,node.Properties[field],incoming));
+            }
+        }
+        return new FileReview(Document,edits,matched,skipped);
+    }
+
+    /// <summary>Update only approved properties and their baselines in one undoable revision.</summary>
+    internal void ApplyScriptFile(FileReview review,IReadOnlyCollection<FileEdit> selected)
+    {
+        if (!ReferenceEquals(review.Source,Document) || selected.Count==0 || selected.Except(review.Edits).Any())
+            throw GraphObjectScriptPackageFile.Invalid();
+        var links = ReadLinks(Document);
+        var lookup = links.SelectMany(l=>l.Nodes.Select(pair=>(Id:pair.Value,Values:l.Values.GetValueOrDefault(pair.Key))))
+            .ToDictionary(p=>p.Id,p=>p.Values);
+        var edits = selected.ToLookup(e=>e.Node);
+        var next = Document with { Nodes = Document.Nodes.Select(node =>
+        {
+            if (!edits.Contains(node.Id)) return node;
+            var properties = new Dictionary<string,JsonElement>(node.Properties);
+            foreach (var edit in edits[node.Id])
+            {
+                properties[edit.Field] = edit.Incoming;
+                lookup[node.Id]![edit.Field] = edit.Incoming;
+            }
+            return node with { Properties=properties };
+        }).ToArray() };
+        next = WriteLinks(next,links);
         CompileDocument(next);
         Change(next);
     }

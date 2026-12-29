@@ -158,6 +158,8 @@ internal sealed partial class GraphEditorWindow
         body.Children.Add(Label(Path.GetFileName(path)));
         body.Children.Add(Label(T("ObjScriptIndependent")));
         var summary=Label(ObjectScriptSummary(package));summary.Name="ObjectScriptAttachSummary";
+        var track = new CheckBox { Name="ObjectScriptTrack", Content=Label(T("ObjTrack")), IsChecked=true };
+        body.Children.Add(track);
         var fields = new List<TextBox>();
         if (package.Variables.Length > 0)
         {
@@ -251,10 +253,79 @@ internal sealed partial class GraphEditorWindow
         confirm.Click+=(_,_)=>
         {
             if(!confirm.IsEnabled||!Validate())return;
-            try{dialog.Close(_draft.AttachObjectScript(reviewed,entity.Id));}
+            try{dialog.Close(_draft.AttachObjectScript(reviewed,entity.Id,track:track.IsChecked==true));}
             catch(Exception error){status.Text=error is GraphDiagnosticException diagnostic?DiagnosticText(diagnostic):error.Message;}
         };
         confirm.IsEnabled=Validate();
         return await dialog.ShowDialog<Guid?>(owner);
+    }
+
+    /// <summary>Preview the chosen revision across tracked instances in this scene. Never resolve paths from metadata.</summary>
+    private async Task<bool> ReviewScriptFileAsync(Window owner)
+    {
+        var source = _draft.Document;
+        var path = await ChooseObjectScriptPathAsync(owner,false);
+        if (path is null || !owner.IsVisible) return false;
+        var package = await GraphObjectScriptPackageFile.ReadAsync(path);
+        if (!owner.IsVisible || !ReferenceEquals(source,_draft.Document)) return false;
+        var review = _draft.CompareScriptFile(package);
+        var dialog = ObjectScriptReviewWindow("ObjectScriptUpdateReview",T("ObjUpdateFile"),out var body,out var actions);
+        dialog.Width=680;
+        body.Children.Add(Label(package.Name+" · "+Path.GetFileName(path),true));
+        body.Children.Add(Label(EditorLocalization.Format("ObjUpdateStats",review.Matched,review.Skipped,
+            review.Edits.Count,review.Edits.Count(e=>e.Conflict))));
+        body.Children.Add(Label(T(review.Matched==0 ? "ObjNoLinks" : review.Edits.Count==0 ? "ObjCurrent" : "ObjUpdateHelp")));
+        var flags = new Dictionary<CheckBox,SceneGraphDraft.FileEdit>();
+        var status = Label("");
+        var apply = MakeButton("ObjSyncApply",()=>
+        {
+            try
+            {
+                var selected=flags.Where(p=>p.Key.IsChecked==true).Select(p=>p.Value).ToArray();
+                _draft.ApplyScriptFile(review,selected);
+                dialog.Close(true);
+            }
+            catch(GraphDiagnosticException error) { status.Text=DiagnosticText(error); }
+            catch(Exception error) { status.Text=error.Message; }
+        });
+        void Count()
+        {
+            int n=flags.Keys.Count(c=>c.IsChecked==true);
+            apply.Content=T("ObjSyncApply")+" ("+n+")";
+            apply.IsEnabled=n>0;
+        }
+        string Value(string field,System.Text.Json.JsonElement v) =>
+            field=="rgb" && v.ValueKind==System.Text.Json.JsonValueKind.Number && v.TryGetInt32(out int rgb)
+                ? $"#{rgb:X6}" : v.ToString();
+        foreach(var group in review.Edits.GroupBy(e=>e.Owner))
+        {
+            var entity=_scene.Entities.Single(e=>e.Id==group.Key);
+            body.Children.Add(Label(entity.Name+" · "+group.Key.ToString("N")[..8],true));
+            foreach(var change in group)
+            {
+                var caption=NodeLabel(change.Type)+" · "+change.Field+" ["+change.Node.ToString("N")[..8]+"]";
+                var label=Label((change.Conflict ? "⚠ "+T("ObjLocalEdit")+" · " : "")+caption+"\n"+
+                    EditorLocalization.Format("ObjFileValues",Value(change.Field,change.Baseline),
+                        Value(change.Field,change.Local),Value(change.Field,change.Incoming)));
+                if(change.Conflict) label.Foreground=Brushes.Orange;
+                var box=new CheckBox { Content=label, IsChecked=false, HorizontalContentAlignment=HorizontalAlignment.Stretch };
+                flags.Add(box,change);
+                box.IsCheckedChanged+=(_,_)=>Count();
+                body.Children.Add(box);
+            }
+        }
+        body.Children.Add(status);
+        if(flags.Count>0)
+        {
+            actions.Children.Add(MakeButton("ObjSafeOnly",()=>
+            {
+                foreach(var pair in flags) pair.Key.IsChecked=!pair.Value.Conflict;
+            }));
+            actions.Children.Add(MakeButton("ObjSyncClear",()=>{ foreach(var box in flags.Keys) box.IsChecked=false; }));
+            actions.Children.Add(apply);
+        }
+        actions.Children.Add(MakeButton("Cancel",()=>dialog.Close(false)));
+        Count();
+        return await dialog.ShowDialog<bool>(owner);
     }
 }

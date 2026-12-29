@@ -15,6 +15,7 @@ public partial class MainWindow
     {
         VerifyObjectEventBranches();
         VerifyObjectBranchUpdates();
+        VerifyTrackedScriptUpdates();
         await VerifyObjectScriptPackageUiAsync(root);
         var dense = SceneGraphDraft.Create("Bounded node values", []);
         var variable = dense.AddVariable("Accumulated", 0);
@@ -477,5 +478,39 @@ public partial class MainWindow
             throw new Exception("Incomplete event batch.");
         graph.Undo(false);
         if (!ReferenceEquals(snapshot,graph.Document)) throw new Exception("Multiple events required multiple undo steps.");
+    }
+
+    /// <summary>Round-trip the link metadata and protect divergent local values across updates.</summary>
+    private static void VerifyTrackedScriptUpdates()
+    {
+        Guid a=Guid.NewGuid(), b=Guid.NewGuid(), c=Guid.NewGuid();
+        var original=SceneGraphDraft.Create("Source",[],sceneEntities:[a]);
+        var entry=original.CreateObjectBranch(a,"Fade",GraphNodeTypes.KeyDown,"K",
+            GraphNodeTypes.SetOpacity,40,true,null,"",0,null);
+        var package=original.ExportObjectScript(entry,a,"Fade");
+        var graph=SceneGraphDraft.Create("Copies",[],sceneEntities:[b,c]);
+        graph.AttachObjectScript(package,b,"A",track:true);
+        graph.AttachObjectScript(package,c,"B",track:true);
+        var restored=GraphJson.Parse(GraphJson.Serialize(graph.Document));
+        graph=new SceneGraphDraft(restored,[],sceneEntities:[b,c]);
+        Guid Node(SceneGraphDraft d,Guid owner)=>d.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.SetOpacity &&
+            SceneGraphDraft.ReadId(n,"entity_id")==owner).Id;
+        graph.SetProperties(Node(graph,b),"",b,60);
+        original.SetProperties(Node(original,a),"",a,80);
+        var newer=original.ExportObjectScript(entry,a,"Updated");
+        var before=graph.Document;
+        var review=graph.CompareScriptFile(newer);
+        if(review.Matched!=2 || review.Edits.Count!=2 || review.Edits.Single(x=>x.Conflict).Owner!=b)
+            throw new Exception("Incorrect three-way script comparison.");
+        graph.ApplyScriptFile(review,review.Edits.Where(e=>!e.Conflict).ToArray());
+        if(SceneGraphDraft.ReadValue(graph.Find(Node(graph,b))!,"percent")!="60" ||
+            SceneGraphDraft.ReadValue(graph.Find(Node(graph,c))!,"percent")!="80" ||
+            graph.CompareScriptFile(newer).Edits.Single().Owner!=b)
+            throw new Exception("Local override or update baseline lost.");
+        try { graph.ApplyScriptFile(review,review.Edits); throw new Exception("Stale revision accepted."); }
+        catch(System.IO.InvalidDataException) { }
+        graph.Undo(false);
+        if(!ReferenceEquals(before,graph.Document)||graph.CompareScriptFile(newer).Edits.Count!=2)
+            throw new Exception("Update undo lost tracking state.");
     }
 }
