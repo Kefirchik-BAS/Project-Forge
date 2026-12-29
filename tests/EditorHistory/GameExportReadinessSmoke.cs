@@ -1,4 +1,6 @@
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.VisualTree;
@@ -575,17 +577,49 @@ public partial class MainWindow
             if(Find<TextBox>(audit,"AssetAuditDetail").Text?.StartsWith(asset,StringComparison.Ordinal)!=true||
                 usageList.Items.OfType<SpriteAssetUsage>().Any(use=>use.Path!=asset))
                 throw new Exception("Export audit inferred a different resource.");
-            usageList.SelectedItem=usageList.Items.OfType<SpriteAssetUsage>().Single(use=>use.EntityId==savedActor.Id);
-            await Until(()=>!openUsage.IsEnabled,"Dirty cross-scene export usage was offered.");
+            var deniedUse=usageList.Items.OfType<SpriteAssetUsage>().Single(use=>use.EntityId==savedActor.Id);
+            usageList.SelectedItem=deniedUse;
+            await Until(()=>ReferenceEquals(usageList.SelectedItem,deniedUse)&&!openUsage.IsEnabled,
+                "Dirty cross-scene export usage was offered.");
+            var exactRows=usageList.ItemsSource;
             Click(openUsage);
-            if(!audit.IsVisible||!ReferenceEquals(liveDraft,host._currentScene)||!host.HasChanges)
-                throw new Exception("Blocked cross-scene export usage changed active draft.");
-            usageList.SelectedItem=usageList.Items.OfType<SpriteAssetUsage>().Single(use=>use.EntityId==actor.Id);
-            await Until(()=>openUsage.IsEnabled,"Exact active corrupt sprite usage unavailable.");
+            if(!audit.IsVisible||!ReferenceEquals(liveDraft,host._currentScene)||!host.HasChanges||
+                !ReferenceEquals(exactRows,usageList.ItemsSource)||!ReferenceEquals(deniedUse,usageList.SelectedItem))
+                throw new Exception("Blocked cross-scene export usage changed the draft or rebuilt the list.");
+            var activeUse=usageList.Items.OfType<SpriteAssetUsage>().Single(use=>use.EntityId==actor.Id);
+            usageList.SelectedItem=activeUse;
+            usageList.ScrollIntoView(activeUse);
+            bool Hit(Control control)
+            {
+                var bounds=control.Bounds;
+                return bounds.Width>10&&bounds.Height>10&&control.IsEffectivelyVisible&&
+                    control.TranslatePoint(new Point(bounds.Width/2,bounds.Height/2),audit) is Point point&&
+                    audit.InputHitTest(point) is Visual hit&&hit.GetSelfAndVisualAncestors().Contains(control);
+            }
+            bool ExactActiveUseReady()
+            {
+                audit.UpdateLayout();
+                return ReferenceEquals(exactRows,usageList.ItemsSource)&&ReferenceEquals(activeUse,usageList.SelectedItem)&&
+                    activeUse.SceneId==liveDraft!.SceneId&&activeUse.EntityId==actor.Id&&activeUse.Path==asset&&
+                    usageList.ContainerFromItem(activeUse) is ListBoxItem { IsSelected:true } selectedRow&&Hit(selectedRow)&&
+                    openUsage.IsEnabled&&Hit(openUsage);
+            }
+            await Until(ExactActiveUseReady,"Exact active corrupt sprite use not realized, selected and hittable.");
             await Task.Delay(100);CaptureTestWindow(audit,"export-sprite-uses");
+            if(!ExactActiveUseReady())throw new Exception("Exact active corrupt sprite selection did not remain stable after layout.");
             Click(openUsage);
-            await Until(()=>!host._spriteAuditBusy&&!audit.IsVisible&&host._selectedEntityId==actor.Id,
-                "Export usage did not navigate to exact current object.");
+            try
+            {
+                await Until(()=>!audit.IsVisible,"Confirmed exact active usage did not close the audit.");
+                await Until(()=>!host._spriteAuditBusy&&host._selectedEntityId==actor.Id,
+                    "Export usage did not navigate to exact current object.");
+            }
+            catch(Exception error)
+            {
+                throw new Exception($"{error.Message} Audit visible={audit.IsVisible}, busy={host._spriteAuditBusy}, owner enabled={host.IsEnabled}, "+
+                    $"selected usage={(usageList.SelectedItem as SpriteAssetUsage)?.EntityId}, active scene={host._currentScene?.SceneId}, "+
+                    $"selected object={host._selectedEntityId}, expected={actor.Id}, status={host.StatusText.Text}",error);
+            }
             if(!ReferenceEquals(liveDraft,host._currentScene)||!host.HasChanges||!host.UndoMenu.IsEnabled||
                 !File.ReadAllBytes(first.SceneFilePath).SequenceEqual(firstSaved)||
                 !File.ReadAllBytes(sourceImage).SequenceEqual(invalidImage))

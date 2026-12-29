@@ -69,6 +69,10 @@ internal sealed class AssetAuditWindow : Window
             _usages.SelectionChanged += (_,_) => UpdateUsageAction();
             _openUsage.Click += (_,_) =>
             {
+                // A denied action is a no-op, including a routed/synthetic click on the disabled button.
+                // Replacing ItemsSource here can enqueue realization/selection updates after the author
+                // has deliberately selected a different, permitted use.
+                if (!_openUsage.IsEnabled) return;
                 if (SelectedUsage() is { } usage) Close(usage);
                 else RefreshUsages();
             };
