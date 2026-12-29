@@ -6,7 +6,7 @@ using ProjectForge.VisualLogic;
 internal static class GraphTimerSchedulingSmoke
 {
     /// <summary>Create one bounded graph; all timers share an ordinary increment and end chain.</summary>
-    private static (CompiledGraph Program, Guid Variable, Guid[] Timers, Guid Add, Guid End) Fixture(int count, bool mixed = false, bool commands = false, bool watch = false)
+    private static (CompiledGraph Program, Guid Variable, Guid[] Timers, Guid Add, Guid End) Fixture(int count, bool mixed = false, bool commands = false, bool watch = false,int crossing=0,int delta=1)
     {
         Guid variable = Guid.NewGuid();
         GraphNode Node(string type, params (string Key, object Value)[] props) => new()
@@ -25,7 +25,7 @@ internal static class GraphTimerSchedulingSmoke
         };
         var start = Node(GraphNodeTypes.Start);
         var end = Node(GraphNodeTypes.End);
-        var add = Node(GraphNodeTypes.AddInt, ("variable_id", variable), ("value", 1));
+        var add = Node(GraphNodeTypes.AddInt, ("variable_id", variable), ("value", delta));
         var health = Node(GraphNodeTypes.ChangeHealth, ("value", -5));
         var speed = Node(GraphNodeTypes.PlayerSpeed, ("percent", 125));
         var timers = Enumerable.Range(0, count).Select(i => Node(GraphNodeTypes.Timer,
@@ -37,6 +37,12 @@ internal static class GraphTimerSchedulingSmoke
                 timers[i].Properties["variable_id"]=JsonSerializer.SerializeToElement(variable);
                 timers[i].Properties["change_direction"]=JsonSerializer.SerializeToElement(i-1);
             }
+        }
+        if(crossing!=0)
+        {
+            timers[0].Properties["variable_id"]=JsonSerializer.SerializeToElement(variable);
+            timers[0].Properties["change_direction"]=JsonSerializer.SerializeToElement(crossing);
+            timers[0].Properties["watch_threshold"]=JsonSerializer.SerializeToElement(Math.Sign(crossing)*5);
         }
         // Deliberately reverse event order relative to node order; scheduling follows Events, not Nodes or UUID sorting.
         var authored = timers.Reverse().ToArray();
@@ -57,6 +63,17 @@ internal static class GraphTimerSchedulingSmoke
     /// <summary>Guard tick-local eligibility, fresh due snapshots, exact traces, budget rollback and world isolation.</summary>
     internal static void Run()
     {
+        foreach(int sign in new[]{-3,-2,2,3})
+        {
+            var edge=Fixture(2,crossing:sign,delta:Math.Sign(sign)*(Math.Abs(sign)==3?7:5));
+            var runtime=edge.Program.Instantiate();
+            runtime.Start();
+            if(runtime.AdvanceTimerTick().Single()!=edge.Timers[0])throw new Exception("Premature crossing.");
+            runtime.FireTimer(edge.Timers[0],256);
+            if(!runtime.AdvanceTimerTick().SequenceEqual(edge.Timers))throw new Exception("Missed crossing.");
+            runtime.FireTimer(edge.Timers[0],256);
+            if(runtime.AdvanceTimerTick().Single()!=edge.Timers[0])throw new Exception("Repeated crossing.");
+        }
         var changes=Fixture(4,watch:true);
         var observed=changes.Program.Instantiate();
         observed.Start();

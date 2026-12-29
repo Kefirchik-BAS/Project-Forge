@@ -520,6 +520,17 @@ public partial class MainWindow
             SceneGraphDraft.ReadValue(watchedNode,"change_direction")!="-1")
             throw new Exception("Parameter watcher lost source or direction.");
         paramsDraft.Undo(false);
+        var maximumEvent=paramsDraft.CreateObjectBranch(a,"Max",GraphNodeTypes.Timer,"",
+            GraphNodeTypes.SetVisible,0,true,null,"",0,null,watchVariable:firstParam,watchDirection:2);
+        var fixedEvent=paramsDraft.CreateObjectBranch(a,"Threshold",GraphNodeTypes.Timer,"",
+            GraphNodeTypes.SetVisible,0,true,null,"",0,null,watchVariable:firstParam,watchDirection:3,watchThreshold:7);
+        paramsDraft.SaveObjectParameter(a,"Door","Battery",4,firstParam,-10,20);
+        if(SceneGraphDraft.ReadValue(paramsDraft.Find(maximumEvent)!,"watch_threshold")!="20" ||
+            SceneGraphDraft.ReadValue(paramsDraft.Find(fixedEvent)!,"watch_threshold")!="7")
+            throw new Exception("Range change rewrote the wrong event.");
+        paramsDraft.Undo(false);
+        if(SceneGraphDraft.ReadValue(paramsDraft.Find(maximumEvent)!,"watch_threshold")!="10")
+            throw new Exception("Undo lost maximum event.");
         var stable=paramsDraft.Document;
         try { paramsDraft.SaveObjectParameter(b,"Door","Active",2,secondParam,toggle:true);
             throw new Exception("Invalid flag accepted."); }
