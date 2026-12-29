@@ -5,15 +5,22 @@ namespace ProjectForge.Editor;
 
 internal sealed partial class SceneGraphDraft
 {
-    /// <summary>Capture one isolated event from the current authored graph; reject cross-object or cross-event state.</summary>
-    internal GraphDocument ExportObjectScript(Guid entry,Guid owner,string name)
+    /// <summary>Capture a closed set of events from the current authored graph; reject cross-object or cross-event state.</summary>
+    internal GraphDocument ExportObjectScript(Guid entry,Guid owner,string name,IReadOnlyCollection<Guid>? additional=null)
     {
         _=CompileDocument(Document);
-        var evt=Document.Events.SingleOrDefault(e=>e.EntryNodeId==entry);
-        if(evt is null||!GraphObjectScriptPackageFile.EventType(evt.EventTypeId)||!_sceneEntities.Contains(owner))
+        var requested = new[] { entry }.Concat(additional ?? Array.Empty<Guid>()).ToArray();
+        if (requested.Length > 32 || requested.Distinct().Count() != requested.Length || !_sceneEntities.Contains(owner))
             throw GraphObjectScriptPackageFile.Invalid();
-        var ids=GraphObjectScriptPackageFile.Reachable(Document,entry);
-        if(Document.Events.Any(e=>e.EntryNodeId!=entry&&ids.Contains(e.EntryNodeId))||
+        var events = requested.Select(id => Document.Events.SingleOrDefault(e => e.EntryNodeId == id)
+            ?? throw GraphObjectScriptPackageFile.Invalid()).ToArray();
+        var ids = new HashSet<Guid>();
+        foreach (var evt in events)
+        {
+            if (!GraphObjectScriptPackageFile.EventType(evt.EventTypeId)) throw GraphObjectScriptPackageFile.Invalid();
+            ids.UnionWith(GraphObjectScriptPackageFile.Reachable(Document, evt.EntryNodeId));
+        }
+        if(Document.Events.Any(e=>!requested.Contains(e.EntryNodeId)&&ids.Contains(e.EntryNodeId))||
             Document.Connections.Any(e=>ids.Contains(e.ToNodeId)&&!ids.Contains(e.FromNodeId)))
             throw GraphObjectScriptPackageFile.Invalid();
         var used=new HashSet<Guid>();
@@ -48,9 +55,9 @@ internal sealed partial class SceneGraphDraft
         var graph=GraphNodeNotes.Write(new GraphDocument
         {
             Format="forge-graph",SchemaVersion=1,GraphId=Guid.NewGuid(),Name=name.Trim(),
-            Nodes=nodes.Concat(Document.Nodes.Where(n=>bodyIds.Contains(n.Id))).ToArray(),Events=[evt],Variables=Document.Variables.Where(v=>used.Contains(v.Id)).ToArray(),
+            Nodes=nodes.Concat(Document.Nodes.Where(n=>bodyIds.Contains(n.Id))).ToArray(),Events=events,Variables=Document.Variables.Where(v=>used.Contains(v.Id)).ToArray(),
             Connections=Document.Connections.Where(e=>ids.Contains(e.FromNodeId)).ToArray(),Functions=functions.Select(f=>f.Write()).ToArray(),ExposedParameters=[],
-            Metadata=JsonSerializer.SerializeToElement(new Dictionary<string,int>{{GraphObjectScriptPackageFile.VersionKey,functions.Length==0?1:2}})
+            Metadata=JsonSerializer.SerializeToElement(new Dictionary<string,int>{{GraphObjectScriptPackageFile.VersionKey,events.Length>1?3:functions.Length==0?1:2}})
         },notes.Where(p=>ids.Contains(p.Key)).ToDictionary());
         GraphObjectScriptPackageFile.Validate(graph);
         // Detach caller-editable dictionaries/arrays from the scene graph.
@@ -72,7 +79,7 @@ internal sealed partial class SceneGraphDraft
     {
         GraphObjectScriptPackageFile.Validate(package);
         var evt=package.Events[0];
-        if(!ObjectEventAvailable(target,evt.EventTypeId)||target==GraphObjectScriptPackageFile.Self||
+        if(package.Events.Any(e=>!ObjectEventAvailable(target,e.EventTypeId))||Document.Events.Length+package.Events.Length>64||target==GraphObjectScriptPackageFile.Self||
             Document.Nodes.Length+package.Nodes.Length>GraphCompiler.MaxNodes||GraphNodeNotes.Read(Document) is not {} notes)
             throw GraphObjectScriptPackageFile.Invalid();
         if(IsKeyEvent(evt.EventTypeId))
@@ -127,7 +134,7 @@ internal sealed partial class SceneGraphDraft
         {
             Nodes=Document.Nodes.Concat(copies).ToArray(),
             Functions=Document.Functions.Concat(copiedFunctions).ToArray(),
-            Events=Document.Events.Append(evt with{Id=Guid.NewGuid(),EntryNodeId=ids[evt.EntryNodeId],Name=package.Name}).ToArray(),
+            Events=Document.Events.Concat(package.Events.Select(e=>e with{Id=Guid.NewGuid(),EntryNodeId=ids[e.EntryNodeId],Name=package.Name})).ToArray(),
             Variables=Document.Variables.Concat(package.Variables.Select(v=>v with{Id=variables[v.Id],Name=NewName(v.Name)})).ToArray(),
             Connections=Document.Connections.Concat(package.Connections.Select(e=>e with{Id=Guid.NewGuid(),FromNodeId=ids[e.FromNodeId],ToNodeId=ids[e.ToNodeId]})).ToArray()
         },notes);

@@ -14,6 +14,11 @@ internal sealed partial class GraphEditorWindow
     internal string? ObjectScriptPackagePathForSmoke { get; set; }
     internal GraphDocument ObjectScriptDocumentForSmoke => _draft.Document;
 #endif
+    private sealed record ChoiceKey(string Code,string Caption)
+    {
+        public override string ToString() => Caption;
+    }
+
     private static FilePickerFileType ObjectScriptFileType()=>new(T("ObjScriptFileType"))
         {Patterns=["*"+GraphObjectScriptPackageFile.Extension]};
 
@@ -42,40 +47,62 @@ internal sealed partial class GraphEditorWindow
     /// <summary>Show actual detached data, never execute a package during review.</summary>
     private static string ObjectScriptSummary(GraphDocument package)
     {
-        var evt=package.Events.Single();
-        return string.Join("\n",new[]{package.Name,NodeLabel(evt.EventTypeId),
+        return string.Join("\n",new[]{package.Name,string.Join(" · ", package.Events.Select(e=>NodeLabel(e.EventTypeId))),
             EditorLocalization.Format("ObjScriptCounts",package.Nodes.Length,package.Connections.Length,package.Variables.Length,package.Functions.Length)}
             .Concat(package.Functions.Select(raw=>GraphFunction.TryRead(raw,out var function)?function!.Name:""))
             .Concat(package.Variables.Select(v=>v.Name+" = "+(v.DefaultValue?.ToString()??"0")))
             .Concat(package.Nodes.Select(n=>NodeLabel(n.NodeTypeId)+" · "+n.Id.ToString("D"))));
     }
 
-    private static Window ObjectScriptReviewWindow(string name,string title,out StackPanel body)
+    private static Window ObjectScriptReviewWindow(string name,string title,out StackPanel body,out WrapPanel actions)
     {
         body=new StackPanel{Margin=new Thickness(14),Spacing=8};
+        var grid=new Grid { RowDefinitions=new RowDefinitions("*,Auto") };
+        grid.Children.Add(new ScrollViewer{Content=body,HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled});
+        actions=new WrapPanel { Margin=new Thickness(14,6,14,10), HorizontalAlignment=HorizontalAlignment.Right };
+        Grid.SetRow(actions,1);
+        grid.Children.Add(actions);
         return new Window{Name=name,Title=title,Width=520,Height=550,MinWidth=360,MinHeight=310,
             WindowStartupLocation=WindowStartupLocation.CenterOwner,
-            Content=new ScrollViewer{Content=body,HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled}};
+            Content=grid};
     }
 
     /// <summary>Review the exact selected event and object before publishing a new independent local file.</summary>
     private async Task<string?> ExportObjectScriptFileAsync(Window owner,Guid entry,ForgeSceneEntity entity)
     {
         var source=_draft.Document;
-        var dialog=ObjectScriptReviewWindow("ObjectScriptExportReview",T("ObjScriptSave"),out var body);
+        var dialog=ObjectScriptReviewWindow("ObjectScriptExportReview",T("ObjScriptSave"),out var body,out var actions);
         body.Children.Add(Label(entity.Name+" · "+entity.Id.ToString("D"),true));
         body.Children.Add(ObjectCard(entity));
         body.Children.Add(Label(T("ObjScriptIndependent")));
         var name=new TextBox{Name="ObjectScriptExportName",MaxLength=72,
             Text=GraphNodeNotes.Preview(_draft.NodeNote(entry)??NodeLabel(_draft.Find(entry)!.NodeTypeId),60)};
         body.Children.Add(name);
+        // Keep the initiating event fixed and make every extra branch an explicit choice.
+        var extras = new Dictionary<Guid, CheckBox>();
+        var eventList = new StackPanel { Spacing = 3 };
+        foreach (var ev in source.Events.Where(e => GraphObjectScriptPackageFile.EventType(e.EventTypeId)))
+        {
+            var reachable = GraphObjectScriptPackageFile.Reachable(source, ev.EntryNodeId);
+            if (ev.EntryNodeId != entry && !source.Nodes.Any(n => reachable.Contains(n.Id) &&
+                SceneGraphDraft.ReadId(n,"entity_id") == entity.Id)) continue;
+            var node = source.Nodes.Single(n => n.Id == ev.EntryNodeId);
+            var caption = NodeLabel(ev.EventTypeId) + " " + SceneGraphDraft.ReadValue(node,"key") +
+                " · " + (_draft.NodeNote(node.Id) ?? node.Id.ToString("N")[..8]);
+            var box = new CheckBox { Content = caption, IsChecked = node.Id == entry,
+                IsEnabled = node.Id != entry, Name = "ExportEvent" + node.Id.ToString("N") };
+            eventList.Children.Add(box);
+            if (node.Id != entry) extras.Add(node.Id, box);
+        }
+        body.Children.Add(Label(T("ObjScriptEvents"), true));
+        body.Children.Add(eventList);
         var details=Label("");details.Name="ObjectScriptExportSummary";body.Children.Add(details);
         var status=Label("");body.Children.Add(status);
         GraphDocument? reviewed=null;
         string? reviewedName=null;
         var confirm=MakeButton("ObjScriptSave",()=>{});
-        confirm.Name="ObjectScriptExportConfirm";body.Children.Add(confirm);
-        var cancel=MakeButton("Cancel",()=>dialog.Close());body.Children.Add(cancel);
+        confirm.Name="ObjectScriptExportConfirm";actions.Children.Add(confirm);
+        var cancel=MakeButton("Cancel",()=>dialog.Close());actions.Children.Add(cancel);
         bool busy=false;
         string? published=null;
         void Review()
@@ -85,18 +112,19 @@ internal sealed partial class GraphEditorWindow
             try
             {
                 var value=(name.Text??"").Trim();
-                reviewed=_draft.ExportObjectScript(entry,entity.Id,value);
+                reviewed=_draft.ExportObjectScript(entry,entity.Id,value, extras.Where(p=>p.Value.IsChecked==true).Select(p=>p.Key).ToArray());
                 reviewedName=value;details.Text=ObjectScriptSummary(reviewed);
                 status.Text=T("ObjScriptExportReview");confirm.IsEnabled=true;
             }
             catch(Exception error){status.Text=error is GraphDiagnosticException diagnostic?DiagnosticText(diagnostic):error.Message;}
         }
         name.TextChanged+=(_,_)=>Review();
+        foreach (var box in extras.Values) box.IsCheckedChanged += (_,_) => Review();
         confirm.Click+=async(_,_)=>
         {
             if(busy||reviewed is not {} package||reviewedName!=(name.Text??"").Trim()||
                 !ReferenceEquals(source,_draft.Document))return;
-            busy=true;confirm.IsEnabled=false;name.IsEnabled=false;cancel.IsEnabled=false;
+            busy=true;eventList.IsEnabled=false;confirm.IsEnabled=false;name.IsEnabled=false;cancel.IsEnabled=false;
             try
             {
                 var path=await ChooseObjectScriptPathAsync(dialog,true);
@@ -105,7 +133,7 @@ internal sealed partial class GraphEditorWindow
                 if(dialog.IsVisible){published=Path.GetFileName(path);busy=false;dialog.Close();}
             }
             catch(Exception error){if(dialog.IsVisible)status.Text=error.Message;}
-            finally{busy=false;name.IsEnabled=true;cancel.IsEnabled=true;
+            finally{busy=false;eventList.IsEnabled=true;name.IsEnabled=true;cancel.IsEnabled=true;
                 if(dialog.IsVisible)confirm.IsEnabled=reviewed is not null;}
         };
         dialog.Closing+=(_,args)=>{if(busy)args.Cancel=true;};
@@ -123,8 +151,8 @@ internal sealed partial class GraphEditorWindow
         if(path is null||!owner.IsVisible||!ReferenceEquals(source,_draft.Document))return null;
         var package=await GraphObjectScriptPackageFile.ReadAsync(path);
         if(!owner.IsVisible||!ReferenceEquals(source,_draft.Document))return null;
-        var evt=package.Events.Single();
-        var dialog=ObjectScriptReviewWindow("ObjectScriptAttachReview",T("ObjScriptAttach"),out var body);
+
+        var dialog=ObjectScriptReviewWindow("ObjectScriptAttachReview",T("ObjScriptAttach"),out var body,out var actions);
         body.Children.Add(Label(entity.Name+" · "+entity.Id.ToString("D"),true));
         body.Children.Add(ObjectCard(entity));
         body.Children.Add(Label(Path.GetFileName(path)));
@@ -154,20 +182,39 @@ internal sealed partial class GraphEditorWindow
         }
         body.Children.Add(new Expander { Header = T("ObjScriptContents"), Content = summary,
             HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch });
-        var usesKey=SceneGraphDraft.IsKeyEvent(evt.EventTypeId);
-        var used=source.Nodes.Where(n=>n.NodeTypeId==evt.EventTypeId)
-            .Select(n=>SceneGraphDraft.ReadValue(n,"key")).ToHashSet();
-        var free=GraphInputKeys.All.Where(k=>!used.Contains(k)).ToArray();
-        var keys=new ComboBox{Name="ObjectScriptAttachKey",ItemsSource=free.Select(KeyLabel).ToArray(),
-            SelectedIndex=free.Length==0?-1:Math.Max(0,Array.IndexOf(free,
-                SceneGraphDraft.ReadValue(package.Nodes.Single(n=>n.Id==evt.EntryNodeId),"key"))),
-            IsVisible=usesKey};
-        if(usesKey)body.Children.Add(Label(T("ObjKey")));
-        body.Children.Add(keys);
-        string? ChosenKey()=>usesKey&&keys.SelectedIndex>=0&&keys.SelectedIndex<free.Length?free[keys.SelectedIndex]:null;
+        // Allocate available keys per event type, keeping press/release pairs together when possible.
+        var bindings = new Dictionary<Guid, ComboBox>();
+        var claimed = new HashSet<(string Type,string Key)>();
+        var preferred = new Dictionary<string,string>();
+        foreach (var ev in package.Events)
+        {
+            var node = package.Nodes.Single(n => n.Id == ev.EntryNodeId);
+            body.Children.Add(Label(NodeLabel(ev.EventTypeId) + " · " +
+                (GraphNodeNotes.Read(package)?.GetValueOrDefault(node.Id) ?? node.Id.ToString("N")[..8]), true));
+            if (!SceneGraphDraft.IsKeyEvent(ev.EventTypeId)) continue;
+            var original = SceneGraphDraft.ReadValue(node,"key") ?? "";
+            var used = source.Nodes.Where(n => n.NodeTypeId == ev.EventTypeId)
+                .Select(n => SceneGraphDraft.ReadValue(n,"key")).ToHashSet();
+            var free = GraphInputKeys.All.Where(k => !used.Contains(k)).ToArray();
+            string wanted = preferred.GetValueOrDefault(original, original);
+            bool Available(string k) => !claimed.Contains((ev.EventTypeId,k));
+            var selected = free.FirstOrDefault(k => k == wanted && Available(k)) ??
+                free.FirstOrDefault(k => Available(k) && !preferred.ContainsValue(k)) ?? free.FirstOrDefault(Available);
+            if (selected is not null)
+            {
+                claimed.Add((ev.EventTypeId,selected));
+                preferred.TryAdd(original,selected);
+            }
+            var keys = new ComboBox { Name = bindings.Count == 0 ? "ObjectScriptAttachKey" : "ObjectScriptAttachKey" + bindings.Count,
+                ItemsSource = free.Select(k => new ChoiceKey(k,KeyLabel(k))).ToArray(),
+                SelectedIndex = selected is null ? -1 : Array.IndexOf(free,selected) };
+            body.Children.Add(Label(EditorLocalization.Format("ObjOriginalKey",KeyLabel(original))));
+            body.Children.Add(keys);
+            bindings.Add(node.Id,keys);
+        }
         var status=Label("");body.Children.Add(status);
-        var confirm=MakeButton("ObjScriptAttach",()=>{});confirm.Name="ObjectScriptAttachConfirm";body.Children.Add(confirm);
-        body.Children.Add(MakeButton("Cancel",()=>dialog.Close(null)));
+        var confirm=MakeButton("ObjScriptAttach",()=>{});confirm.Name="ObjectScriptAttachConfirm";actions.Children.Add(confirm);
+        actions.Children.Add(MakeButton("Cancel",()=>dialog.Close(null)));
         GraphDocument reviewed = package;
         // Parse the entire form again on confirmation, even before queued TextChanged events fire.
         bool Validate()
@@ -182,20 +229,29 @@ internal sealed partial class GraphEditorWindow
                         throw new InvalidOperationException(EditorLocalization.Format("ObjScriptInvalidValue", values[i].Name));
                     values[i] = values[i] with { DefaultValue = System.Text.Json.JsonSerializer.SerializeToElement(number) };
                 }
-                reviewed = package with { Variables = values };
-                if(!ReferenceEquals(source,_draft.Document)||!owner.IsVisible||usesKey&&ChosenKey() is null)
+                var assigned = new HashSet<(string Type,string Key)>();
+                var nodes = package.Nodes.Select(node =>
+                {
+                    if (!bindings.TryGetValue(node.Id,out var selector)) return node;
+                    if (selector.SelectedItem is not ChoiceKey binding || !assigned.Add((node.NodeTypeId,binding.Code)))
+                        throw new InvalidOperationException(T("GraphKeyInvalid"));
+                    return node with { Properties = new(node.Properties)
+                        { ["key"] = System.Text.Json.JsonSerializer.SerializeToElement(binding.Code) } };
+                }).ToArray();
+                reviewed = package with { Variables = values, Nodes = nodes };
+                if(!ReferenceEquals(source,_draft.Document)||!owner.IsVisible)
                     throw new InvalidOperationException(T("ObjUnavailable"));
-                _draft.ValidateObjectScriptAttachment(reviewed,entity.Id,ChosenKey());
+                _draft.ValidateObjectScriptAttachment(reviewed,entity.Id);
                 status.Text=T("ObjScriptAttachReview");return true;
             }
             catch(Exception error){status.Text=error is GraphDiagnosticException diagnostic?DiagnosticText(diagnostic):error.Message;return false;}
         }
         foreach (var field in fields) field.TextChanged += (_,_) => confirm.IsEnabled = Validate();
-        keys.SelectionChanged+=(_,_)=>confirm.IsEnabled=Validate();
+        foreach (var keys in bindings.Values) keys.SelectionChanged+=(_,_)=>confirm.IsEnabled=Validate();
         confirm.Click+=(_,_)=>
         {
             if(!confirm.IsEnabled||!Validate())return;
-            try{dialog.Close(_draft.AttachObjectScript(reviewed,entity.Id,ChosenKey()));}
+            try{dialog.Close(_draft.AttachObjectScript(reviewed,entity.Id));}
             catch(Exception error){status.Text=error is GraphDiagnosticException diagnostic?DiagnosticText(diagnostic):error.Message;}
         };
         confirm.IsEnabled=Validate();
