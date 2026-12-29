@@ -562,6 +562,25 @@ public partial class MainWindow
         if(copies.CompareScriptFile(file).Edits.Count!=0)
             throw new Exception("Arithmetic removal left changes pending.");
 
+        // Insert a second guard. Its false output shares the original exit.
+        var guard=file.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.BranchIntGe);
+        var secondGuard=guard with { Id=Guid.NewGuid(),Position=guard.Position with { Y=guard.Position.Y+200 } };
+        var negative=file.Connections.Single(w=>w.FromNodeId==guard.Id && w.FromPortId=="false");
+        var guarded=file with {
+            Nodes=file.Nodes.Append(secondGuard).ToArray(),
+            Connections=file.Connections.Select(w=>w.Id==edge.Id ? w with {ToNodeId=secondGuard.Id} : w)
+                .Append(edge with {Id=Guid.NewGuid(),FromNodeId=secondGuard.Id,FromPortId="true"})
+                .Append(negative with {Id=Guid.NewGuid(),FromNodeId=secondGuard.Id}).ToArray() };
+        var conditions=copies.CompareScriptFile(guarded);
+        var forB=conditions.Edits.Single(e=>e.Owner==b);
+        copies.ApplyScriptFile(conditions,[forB]);
+        if(SceneGraphDraft.ReadId(copies.Find(forB.Added![secondGuard.Id])!,"variable_id")!=diff.Edits.Single(e=>e.Owner==b).Node ||
+            copies.CompareScriptFile(guarded).Edits.Single().Owner!=c)
+            throw new Exception("Condition lost its local binding or changed an unselected copy.");
+        copies.Undo(false);
+        if(copies.CompareScriptFile(file).Edits.Count!=0)
+            throw new Exception("Condition undo left connections behind.");
+
         var up=original.CreateObjectBranch(a,"Release",GraphNodeTypes.KeyUp,"K",
             GraphNodeTypes.SetVisible,0,true,null,"",0,null);
         var pair=original.ExportObjectScript(entry,a,"Pair",[up]);
