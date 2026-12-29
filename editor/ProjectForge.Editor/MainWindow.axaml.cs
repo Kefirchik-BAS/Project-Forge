@@ -995,7 +995,7 @@ public partial class MainWindow : Window
         {
             if (_prefabPlacement is not null) { CancelPrefabPlacement(); SetStatus(EditorLocalization.Get("PrefabPlacementCancelled")); }
             else if (_placementAsset is not null || _spritePickerMode) CancelSpritePlacement();
-            else ShowLayerMenu(e.GetPosition(SceneCanvas));
+            else ShowLayerMenu(e.GetPosition(SceneCanvas), e.KeyModifiers.HasFlag(KeyModifiers.Shift));
             e.Handled = true;
             return;
         }
@@ -1455,6 +1455,13 @@ public partial class MainWindow : Window
     /// <summary>Returns a newly owned, validated bitmap without retaining it in the scene cache.</summary>
     private Bitmap? LoadSpriteBitmap(string assetPath)
     {
+        var encoded = ReadSpriteEncoded(assetPath);
+        return encoded is null ? null : SpriteImageValidation.DecodeBoundedBitmap(encoded);
+    }
+
+    /// <summary>Resolve the current project's direct sprite path and read its bounded exact encoded bytes.</summary>
+    private byte[]? ReadSpriteEncoded(string assetPath)
+    {
         if (_currentProject is null || !ForgeSceneSprite2D.IsValidAssetPath(assetPath)) return null;
         var projectDirectory = Path.GetDirectoryName(_currentProject.ProjectFilePath);
         if (string.IsNullOrWhiteSpace(projectDirectory)) return null;
@@ -1463,7 +1470,7 @@ public partial class MainWindow : Window
 #endif
         var fullPath = ProjectSpritePath.Resolve(projectDirectory, assetPath);
         if (fullPath is null) return null;
-        return SpriteImageValidation.LoadBoundedBitmap(fullPath, 32L * 1024 * 1024);
+        return SpriteImageValidation.ReadBoundedEncoded(fullPath, 32L * 1024 * 1024);
     }
 
     /// <summary>

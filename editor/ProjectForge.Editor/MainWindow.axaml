@@ -574,6 +574,42 @@
             <Button x:Name="TransformResetButton" Content="{DynamicResource InspectorTransformReset}" ToolTip.Tip="{DynamicResource InspectorTransformResetHelp}" IsEnabled="False" Margin="0,0,4,4" Click="OnResetInspectorTransformClick"/>
           </WrapPanel>
           </StackPanel></Expander></Border>
+          <Border Classes="card" Padding="6"><Expander IsExpanded="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Tag="SpritePresentationHeading" ToolTip.Tip="{DynamicResource HelpSpritePresentationHeading}"><Expander.Header><StackPanel Orientation="Horizontal" Spacing="8"><PathIcon Width="16" Height="16" Data="M3,4 L21,4 21,20 3,20 Z M5,17 L10,10 14,15 18,11 21,17"/><TextBlock Text="{DynamicResource SpritePresentationHeading}" VerticalAlignment="Center"/><Button Content="?" Padding="5,1" Tag="SpritePresentationHeading" Click="OnInspectorHelpClick" ToolTip.Tip="{DynamicResource HelpSpritePresentationHeading}" AutomationProperties.Name="{DynamicResource HelpTitle}"/></StackPanel></Expander.Header>
+            <StackPanel Spacing="6">
+              <TextBlock Text="{DynamicResource SpritePresentationHelp}" FontSize="11" TextWrapping="Wrap"/>
+              <CheckBox x:Name="DepthSortInput" IsEnabled="False" Click="OnDepthSortClick">
+                <TextBlock Text="{DynamicResource DepthSortLabel}" TextWrapping="Wrap"/>
+              </CheckBox>
+              <Grid ColumnDefinitions="*,92" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="6" RowSpacing="6">
+                <TextBlock Text="{DynamicResource SpriteOpacityLabel}" VerticalAlignment="Center" FontSize="11" TextWrapping="Wrap"/>
+                <TextBox x:Name="SpriteOpacityInput" Grid.Column="1" Text="100" MaxLength="3" IsEnabled="False"/>
+                <TextBlock Text="{DynamicResource SpriteParallaxXLabel}" Grid.Row="1" VerticalAlignment="Center" FontSize="11" TextWrapping="Wrap"/>
+                <TextBox x:Name="SpriteParallaxXInput" Grid.Row="1" Grid.Column="1" Text="100" MaxLength="3" IsEnabled="False"/>
+                <TextBlock Text="{DynamicResource SpriteParallaxYLabel}" Grid.Row="2" VerticalAlignment="Center" FontSize="11" TextWrapping="Wrap"/>
+                <TextBox x:Name="SpriteParallaxYInput" Grid.Row="2" Grid.Column="1" Text="100" MaxLength="3" IsEnabled="False"/>
+                <TextBlock Text="{DynamicResource SpriteRenderLayerLabel}" Grid.Row="3" VerticalAlignment="Center" FontSize="11" TextWrapping="Wrap"/>
+                <TextBox x:Name="SpriteRenderLayerInput" Grid.Row="3" Grid.Column="1" Text="0" MaxLength="5" IsEnabled="False"/>
+                <TextBlock Text="{DynamicResource SpriteSortOffsetLabel}" Grid.Row="4" VerticalAlignment="Center" FontSize="11" TextWrapping="Wrap"/>
+                <TextBox x:Name="SpriteSortOffsetInput" Grid.Row="4" Grid.Column="1" Text="0" MaxLength="6" IsEnabled="False"/>
+                <TextBlock Text="{DynamicResource SpriteTintLabel}" Grid.Row="5" VerticalAlignment="Center" FontSize="11" TextWrapping="Wrap"/>
+                <Grid Grid.Row="5" Grid.Column="1" ColumnDefinitions="*,Auto" ColumnSpacing="4">
+                  <TextBox x:Name="SpriteTintInput" Text="FFFFFF" MaxLength="7" IsEnabled="False"/>
+                  <ContentControl x:Name="SpriteTintInputChip" Grid.Column="1"/>
+                </Grid>
+              </Grid>
+              <TextBlock Text="{DynamicResource SpriteBlendLabel}" FontSize="11"/>
+              <ComboBox x:Name="SpriteBlendInput" SelectedIndex="0" IsEnabled="False">
+                <ComboBoxItem Content="{DynamicResource SpriteBlendNormal}"/>
+                <ComboBoxItem Content="{DynamicResource SpriteBlendAdditive}"/>
+              </ComboBox>
+              <CheckBox x:Name="SpriteMirrorXInput" IsEnabled="False"><TextBlock Text="{DynamicResource SpriteMirrorX}" TextWrapping="Wrap"/></CheckBox>
+              <CheckBox x:Name="SpriteMirrorYInput" IsEnabled="False"><TextBlock Text="{DynamicResource SpriteMirrorY}" TextWrapping="Wrap"/></CheckBox>
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                <Button x:Name="ApplySpritePresentation" Content="{DynamicResource SpritePresentationApply}" IsEnabled="False" Click="OnSpritePresentationClick"/>
+                <Button x:Name="ResetSpritePresentation" Grid.Column="1" Content="{DynamicResource SpritePresentationReset}" IsEnabled="False" Click="OnSpritePresentationClick"/>
+              </Grid>
+            </StackPanel>
+          </Expander></Border>
           <Button x:Name="PinCurrentInspectorButton" Content="{DynamicResource PinCurrentInspector}" HorizontalAlignment="Stretch" IsEnabled="False" Click="OnPinCurrentInspectorClick" ToolTip.Tip="{DynamicResource PinnedInspectorHelp}"/>
           <Border x:Name="PinnedInspectorPanel" Classes="card" Padding="8" IsVisible="False">
             <StackPanel Spacing="6">
@@ -624,6 +660,8 @@
                       HorizontalAlignment="Stretch" IsVisible="False" IsEnabled="False"/>
               <Button x:Name="OpenBoundCSharpSource" Content="{DynamicResource BoundOpenSource}" Click="OnOpenBoundCSharpSourceClick"
                       ToolTip.Tip="{DynamicResource BoundSourceNavigationHelp}" HorizontalAlignment="Stretch" IsVisible="False" IsEnabled="False"/>
+              <Button x:Name="FindBoundCSharpUsages" Content="{DynamicResource BoundUsageButton}" Click="OnCSharpBindingUsagesClick"
+                      ToolTip.Tip="{DynamicResource BoundUsageHelp}" HorizontalAlignment="Stretch" IsVisible="False" IsEnabled="False"/>
             </StackPanel>
           </Border>
           <Button x:Name="AddParameter" Content="{DynamicResource AddParameterLabel}" HorizontalAlignment="Stretch" Click="OnAddParameterClick" IsEnabled="False"/>
@@ -651,42 +689,6 @@
               <Button x:Name="MaterialOpenInspector" Content="{DynamicResource MaterialsTitle}" Click="OnMaterialsClick" ToolTip.Tip="{DynamicResource MaterialHelp}"/>
             </StackPanel>
           </Border>
-          <Border Classes="card" Padding="6"><Expander IsExpanded="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Tag="SpritePresentationHeading" ToolTip.Tip="{DynamicResource HelpSpritePresentationHeading}"><Expander.Header><StackPanel Orientation="Horizontal" Spacing="8"><PathIcon Width="16" Height="16" Data="M3,4 L21,4 21,20 3,20 Z M5,17 L10,10 14,15 18,11 21,17"/><TextBlock Text="{DynamicResource SpritePresentationHeading}" VerticalAlignment="Center"/><Button Content="?" Padding="5,1" Tag="SpritePresentationHeading" Click="OnInspectorHelpClick" ToolTip.Tip="{DynamicResource HelpSpritePresentationHeading}" AutomationProperties.Name="{DynamicResource HelpTitle}"/></StackPanel></Expander.Header>
-            <StackPanel Spacing="6">
-              <TextBlock Text="{DynamicResource SpritePresentationHelp}" FontSize="11" TextWrapping="Wrap"/>
-              <CheckBox x:Name="DepthSortInput" IsEnabled="False" Click="OnDepthSortClick">
-                <TextBlock Text="{DynamicResource DepthSortLabel}" TextWrapping="Wrap"/>
-              </CheckBox>
-              <Grid ColumnDefinitions="*,92" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="6" RowSpacing="6">
-                <TextBlock Text="{DynamicResource SpriteOpacityLabel}" VerticalAlignment="Center" FontSize="11" TextWrapping="Wrap"/>
-                <TextBox x:Name="SpriteOpacityInput" Grid.Column="1" Text="100" MaxLength="3" IsEnabled="False"/>
-                <TextBlock Text="{DynamicResource SpriteParallaxXLabel}" Grid.Row="1" VerticalAlignment="Center" FontSize="11" TextWrapping="Wrap"/>
-                <TextBox x:Name="SpriteParallaxXInput" Grid.Row="1" Grid.Column="1" Text="100" MaxLength="3" IsEnabled="False"/>
-                <TextBlock Text="{DynamicResource SpriteParallaxYLabel}" Grid.Row="2" VerticalAlignment="Center" FontSize="11" TextWrapping="Wrap"/>
-                <TextBox x:Name="SpriteParallaxYInput" Grid.Row="2" Grid.Column="1" Text="100" MaxLength="3" IsEnabled="False"/>
-                <TextBlock Text="{DynamicResource SpriteRenderLayerLabel}" Grid.Row="3" VerticalAlignment="Center" FontSize="11" TextWrapping="Wrap"/>
-                <TextBox x:Name="SpriteRenderLayerInput" Grid.Row="3" Grid.Column="1" Text="0" MaxLength="5" IsEnabled="False"/>
-                <TextBlock Text="{DynamicResource SpriteSortOffsetLabel}" Grid.Row="4" VerticalAlignment="Center" FontSize="11" TextWrapping="Wrap"/>
-                <TextBox x:Name="SpriteSortOffsetInput" Grid.Row="4" Grid.Column="1" Text="0" MaxLength="6" IsEnabled="False"/>
-                <TextBlock Text="{DynamicResource SpriteTintLabel}" Grid.Row="5" VerticalAlignment="Center" FontSize="11" TextWrapping="Wrap"/>
-                <Grid Grid.Row="5" Grid.Column="1" ColumnDefinitions="*,Auto" ColumnSpacing="4">
-                  <TextBox x:Name="SpriteTintInput" Text="FFFFFF" MaxLength="7" IsEnabled="False"/>
-                  <ContentControl x:Name="SpriteTintInputChip" Grid.Column="1"/>
-                </Grid>
-              </Grid>
-              <TextBlock Text="{DynamicResource SpriteBlendLabel}" FontSize="11"/>
-              <ComboBox x:Name="SpriteBlendInput" SelectedIndex="0" IsEnabled="False">
-                <ComboBoxItem Content="{DynamicResource SpriteBlendNormal}"/>
-                <ComboBoxItem Content="{DynamicResource SpriteBlendAdditive}"/>
-              </ComboBox>
-              <CheckBox x:Name="SpriteMirrorXInput" IsEnabled="False"><TextBlock Text="{DynamicResource SpriteMirrorX}" TextWrapping="Wrap"/></CheckBox>
-              <CheckBox x:Name="SpriteMirrorYInput" IsEnabled="False"><TextBlock Text="{DynamicResource SpriteMirrorY}" TextWrapping="Wrap"/></CheckBox>
-              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
-                <Button x:Name="ApplySpritePresentation" Content="{DynamicResource SpritePresentationApply}" IsEnabled="False" Click="OnSpritePresentationClick"/>
-                <Button x:Name="ResetSpritePresentation" Grid.Column="1" Content="{DynamicResource SpritePresentationReset}" IsEnabled="False" Click="OnSpritePresentationClick"/>
-              </Grid>
-            </StackPanel>
-          </Expander></Border>
           <Border Classes="card" Padding="6"><Expander IsExpanded="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Tag="DecorHeading" ToolTip.Tip="{DynamicResource HelpDecorHeading}"><Expander.Header><StackPanel Orientation="Horizontal" Spacing="8"><PathIcon Width="16" Height="16" Data="M12,3 A9,9 0 1 1 12,21 A9,9 0 1 1 12,3 M12,6 L12,12 17,15"/><TextBlock Text="{DynamicResource DecorHeading}" VerticalAlignment="Center"/><Button Content="?" Padding="5,1" Tag="DecorHeading" Click="OnInspectorHelpClick" ToolTip.Tip="{DynamicResource HelpDecorHeading}" AutomationProperties.Name="{DynamicResource HelpTitle}"/></StackPanel></Expander.Header>
             <StackPanel Spacing="6">
             <TextBlock x:Name="DecorStatus" FontSize="11" TextWrapping="Wrap"/>

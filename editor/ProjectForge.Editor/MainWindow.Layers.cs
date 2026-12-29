@@ -87,7 +87,7 @@ public partial class MainWindow
     }
 
     /// <summary>Builds a fresh localized context menu, targeting the front visible marker or the current group.</summary>
-    private ContextMenu? ShowLayerMenu(Point point)
+    private ContextMenu? ShowLayerMenu(Point point, bool temporarySnap = false)
     {
         if (_currentScene is null) return null;
         var hitFrame = CreateHitTestFrame(_currentScene.Entities.Length);
@@ -95,6 +95,12 @@ public partial class MainWindow
             !_hiddenObjects.Contains(item.Id) && IsPointInsideEntityMarker(item, point, hitFrame));
         if (hit is not null && !IsSelected(hit.Id)) RefreshHierarchy(hit.Id);
         var menu = new ContextMenu();
+        // Keep the existing object context menu untouched. Only an empty viewport location offers creation.
+        if (hit is null && PrototypeHereMenu(menu, point, _snapAlways || temporarySnap) is { } createHere)
+        {
+            menu.Items.Add(createHere);
+            menu.Items.Add(new Separator());
+        }
         var selected = SelectedIds().Length > 0;
         // Bind to the same commands as the keyboard and main menu.
         void Add(string key, Action action, bool enabled = true)

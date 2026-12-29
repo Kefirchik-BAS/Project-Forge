@@ -39,6 +39,11 @@ public partial class MainWindow
         var missing=Make("Unbound",null);
         var hidden=Make("Hidden",Binding(className,"Speed=0"));
         await _projectService.SaveSceneAsync(project,scene with{Entities=[source,first,second,wrong,disabled,capacity,missing,hidden]});
+        var otherScene=await _projectService.CreateSceneAsync(project,"Saved binding reference");
+        var remote=Make("Twin",Binding(className,"Speed=88",true));
+        var remoteWrong=Make("Twin",Binding("Game.actor","Speed=404"));
+        await _projectService.SaveSceneAsync(project,otherScene with{Entities=[remote,remoteWrong]});
+        byte[] otherSceneBytes=File.ReadAllBytes(otherScene.SceneFilePath);
         await ShowProjectAsync(project);
         project=_currentProject!;var before=_currentScene!;
         byte[] sceneBytes=File.ReadAllBytes(before.SceneFilePath),projectBytes=File.ReadAllBytes(project.ProjectFilePath);
@@ -67,6 +72,27 @@ public partial class MainWindow
         async Task Finish(GroupParameterCopyWindow w,string button)
         {
             Click(Find<Button>(w,button));await Until(()=>!w.IsVisible&&!_confirming&&!_bindingBusy&&IsEnabled,"Group parameter dialog did not close.");
+        }
+
+        async Task<CSharpBindingUsageWindow> OpenUsages(Guid origin)
+        {
+            Select(origin);
+            await Until(()=>FindBoundCSharpUsages.IsEffectivelyVisible&&FindBoundCSharpUsages.IsEnabled,"C# usage action unavailable.");
+            Click(FindBoundCSharpUsages);
+            await Until(()=>OwnedWindows.OfType<CSharpBindingUsageWindow>().Any(w=>w.IsVisible),"C# usage dialog missing.");
+            return OwnedWindows.OfType<CSharpBindingUsageWindow>().Single(w=>w.IsVisible);
+        }
+        CSharpBindingUsage[] Uses(CSharpBindingUsageWindow w)=>Find<ListBox>(w,"BoundUsageRows").Items.OfType<CSharpBindingUsage>().ToArray();
+        async Task<CSharpBindingUsage> FindUsage(CSharpBindingUsageWindow w,Guid id)
+        {
+            Find<TextBox>(w,"BoundUsageSearch").Text=id.ToString("D");
+            await Until(()=>Uses(w) is [var row]&&row.EntityId==id,"C# usage exact UUID search missing.");
+            var item=Uses(w).Single();Find<ListBox>(w,"BoundUsageRows").SelectedItem=item;return item;
+        }
+        async Task FinishUsage(CSharpBindingUsageWindow w,string button)
+        {
+            Click(Find<Button>(w,button));
+            await Until(()=>!w.IsVisible&&!_bindingUsagesBusy&&IsEnabled,"C# usage dialog did not close.");
         }
 
         // Every incompatible selected recipient blocks the full copy, even with another compatible target.
@@ -142,12 +168,54 @@ public partial class MainWindow
                 !old.Components.Where(c=>c.TypeId!=SceneCSharpBehaviour.TypeId).SequenceEqual(updated.Components.Where(c=>c.TypeId!=SceneCSharpBehaviour.TypeId)))
                 throw new Exception("Parameter copy altered component slots, pose or identity.");
         }
+        // Find references combines the live unsaved draft with exact saved references from other scenes.
+        var usage=await OpenUsages(source.Id);
+        var expectedUsages=new[]{source.Id,first.Id,second.Id,disabled.Id,capacity.Id,hidden.Id,remote.Id};
+        if(!Uses(usage).Select(row=>row.EntityId).ToHashSet().SetEquals(expectedUsages)||Uses(usage).Length!=expectedUsages.Length||
+            Uses(usage).Any(row=>row.Binding.ClassName!=className)||Uses(usage).Single(row=>row.EntityId==remote.Id).Current)
+            throw new Exception("C# usage class casing or exact identities incorrect.");
+        var draftUsage=await FindUsage(usage,first.Id);
+        if(!draftUsage.Current||!SceneCSharpBehaviour.Equivalent(draftUsage.Binding,expectedA)||!Find<Button>(usage,"BoundUsageGo").IsEnabled||
+            !(Find<SelectableTextBlock>(usage,"BoundUsageDetail").Text??"").Contains(first.Id.ToString("D")))
+            throw new Exception("C# usage read saved rather than current draft or omitted exact UUID.");
+        var disabledUsage=await FindUsage(usage,disabled.Id);
+        if(disabledUsage.Enabled||!disabledUsage.Current||!(Find<SelectableTextBlock>(usage,"BoundUsageDetail").Text??"").Contains(EditorLocalization.Get("BoundUsageDisabled")))
+            throw new Exception("C# usage omitted disabled authored reference.");
+        await FinishUsage(usage,"BoundUsageGo");
+        if(_selectedEntityId!=disabled.Id||!ReferenceEquals(after,_currentScene)||!HasChanges)
+            throw new Exception("C# usage live navigation modified draft or selected wrong entity.");
+        usage=await OpenUsages(source.Id);
+        var savedUsage=await FindUsage(usage,remote.Id);
+        if(savedUsage.Current||savedUsage.SceneId!=otherScene.SceneId||!SceneCSharpBehaviour.Equivalent(savedUsage.Binding,SceneCSharpBehaviour.Read(remote))||
+            Find<Button>(usage,"BoundUsageGo").IsEnabled||!(Find<SelectableTextBlock>(usage,"BoundUsageDetail").Text??"").Contains(EditorLocalization.Get("BoundUsageSaveBeforeGo")))
+            throw new Exception("C# usage cross-scene navigation did not require a clean draft.");
+        CaptureTestWindow(usage,"csharp-binding-usage-dirty");
+        Click(Find<Button>(usage,"BoundUsageGo"));await Task.Delay(50);
+        if(!usage.IsVisible||!ReferenceEquals(after,_currentScene)||!HasChanges)throw new Exception("C# usage dirty navigation was accepted.");
+        await FinishUsage(usage,"BoundUsageClose");
+        if(!ReferenceEquals(after,_currentScene)||!File.ReadAllBytes(before.SceneFilePath).SequenceEqual(sceneBytes)||
+            !File.ReadAllBytes(otherScene.SceneFilePath).SequenceEqual(otherSceneBytes)||!File.ReadAllBytes(codePath).SequenceEqual(sourceBytes))
+            throw new Exception("C# usage review changed authored files.");
+        Select(ids);
+
         dialog=await Open();Key(dialog,"Speed").IsChecked=true;Key(dialog,"Mode").IsChecked=true;
         await Until(()=>Rows(dialog).Length==2&&Rows(dialog).All(r=>!r.Changed)&&!Apply(dialog).IsEnabled,"No-op group parameter copy enabled.");
         await Finish(dialog,"GroupParameterCancel");
         MoveHistory(false);Unchanged();MoveHistory(true);
         if(!ReferenceEquals(after,_currentScene)||!await SaveCurrentAsync())throw new Exception("Group parameter redo/save failed.");
         await ShowProjectAsync(_currentProject!);Verify(_currentScene!);
+        var cleanBefore=_currentScene!;byte[] cleanSceneBytes=File.ReadAllBytes(cleanBefore.SceneFilePath);
+        usage=await OpenUsages(first.Id);
+        savedUsage=await FindUsage(usage,remote.Id);
+        if(!Find<Button>(usage,"BoundUsageGo").IsEnabled||savedUsage.Current||HasChanges)
+            throw new Exception("C# usage saved navigation remained disabled after Save.");
+        CaptureTestWindow(usage,"csharp-binding-usage-clean");
+        await FinishUsage(usage,"BoundUsageGo");
+        if(_currentScene?.SceneId!=otherScene.SceneId||_selectedEntityId!=remote.Id||HasChanges||
+            !File.ReadAllBytes(cleanBefore.SceneFilePath).SequenceEqual(cleanSceneBytes)||
+            !File.ReadAllBytes(otherScene.SceneFilePath).SequenceEqual(otherSceneBytes)||
+            !SceneCSharpBehaviour.Equivalent(SceneCSharpBehaviour.Read(_currentScene!.Entities.Single(e=>e.Id==remote.Id)),SceneCSharpBehaviour.Read(remote)))
+            throw new Exception("C# usage clean navigation changed files or selected wrong persisted reference.");
         if(!File.ReadAllBytes(codePath).SequenceEqual(sourceBytes)||_runtimeService is not null)
             throw new Exception("Parameter copy modified or loaded source.");
     }

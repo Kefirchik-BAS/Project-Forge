@@ -41,7 +41,7 @@ internal sealed partial class SceneGraphDraft
                 return null;
             var group=pickups.Where(p=>p.Initial.CounterKey==quest.StockKey).OrderBy(p=>p.Trigger).ToArray();
             if(group.Length is <2 or >CollectibleGroupSettings.MaximumItems||
-                group.Any(p=>p.Initial.Amount!=group[0].Initial.Amount||p.Initial.Prefix!=group[0].Initial.Prefix||
+                group.Any(p=>p.Initial.Capacity.HasValue||p.Initial.Amount!=group[0].Initial.Amount||p.Initial.Prefix!=group[0].Initial.Prefix||
                     scene.Entities.SingleOrDefault(e=>e.Id==p.Trigger) is not {} item||SceneBox2D.Read(item) is not {} zone||!body.CanCollide(zone))||
                 usage.Any(k=>k.Key==quest.StockKey&&k.BehaviourWrites>0)||
                 !Document.Nodes.Where(n=>n.NodeTypeId is GraphNodeTypes.CommandSessionInt or GraphNodeTypes.StoreSessionInt&&ReadValue(n,"key")==quest.StockKey)

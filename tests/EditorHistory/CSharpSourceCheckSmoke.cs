@@ -816,7 +816,23 @@ public partial class MainWindow
             !AttachCSharpScript.IsEnabled || OpenBoundCSharpSource.IsVisible)
             throw new Exception("Unbound inspector state incorrect.");
         var picker = await Open<CSharpBindingWindow>(AttachCSharpScript);
-        Find<ComboBox>(picker, "BoundClassPicker").SelectedItem = "Game.BoundMover";
+        var classSearch=Find<TextBox>(picker,"BoundClassSearch");
+        var classPicker=Find<ComboBox>(picker,"BoundClassPicker");
+        var assign=Find<Button>(picker,"BoundApply");
+        classSearch.Text="not-a-checked-class";
+        await Task.Delay(40);
+        if(classPicker.Items.Count!=0 || classPicker.SelectedItem is not null || assign.IsEnabled)
+            throw new Exception("Class filter retained a nonmatching choice.");
+        classSearch.Text="game mover";
+        await Task.Delay(40);
+        if(!classPicker.Items.OfType<string>().SequenceEqual(new[]{"Game.BoundMover"}) || classPicker.SelectedItem is not null || assign.IsEnabled)
+            throw new Exception("Class filter silently selected or mismatched a checked name.");
+        classPicker.SelectedItem="Game.BoundMover";
+        classSearch.Text="Game";
+        await Task.Delay(40);
+        if(classPicker.SelectedItem as string!="Game.BoundMover" || !assign.IsEnabled ||
+           Find<SelectableTextBlock>(picker,"BoundClassDetail").Text?.Contains("Game.BoundMover")!=true || File.Exists(marker))
+            throw new Exception("Class filter lost exact selection or executed source.");
         await Task.Delay(40);
         Click(Find<Button>(picker, "BoundApply"));
         for (int i = 0; i < 250 && _bindingBusy; i++) await Task.Delay(20);

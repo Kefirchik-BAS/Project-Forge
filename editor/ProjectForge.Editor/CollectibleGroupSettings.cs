@@ -6,7 +6,7 @@ namespace ProjectForge.Editor;
 internal sealed record CollectibleGroupSettings(Guid[] Entities,CollectibleScriptSettings Item)
 {
     internal const int MaximumItems=16;
-    internal bool IsValid=>Entities is {Length:>=2 and <=MaximumItems}&&Entities.All(id=>id!=Guid.Empty)&&Entities.Distinct().Count()==Entities.Length&&Item is {IsValid:true};
+    internal bool IsValid=>Entities is {Length:>=2 and <=MaximumItems}&&Entities.All(id=>id!=Guid.Empty)&&Entities.Distinct().Count()==Entities.Length&&Item is {IsValid:true,Capacity:null};
 
     /// <summary>Eligible sprite triggers without authored entry/visibility or reserved pickup flag conflicts.</summary>
     internal static ForgeSceneEntity[] AvailableEntities(ForgeSceneManifest scene,GraphDocument document)

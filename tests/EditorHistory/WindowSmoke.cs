@@ -16430,6 +16430,7 @@ public partial class MainWindow
         await TraceSmokeStageAsync(nameof(VerifyCollectionDeliveryRecipeAsync), () => VerifyCollectionDeliveryRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyCollectionObjectiveRecipeAsync), () => VerifyCollectionObjectiveRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyCollectibleGroupRecipeAsync), () => VerifyCollectibleGroupRecipeAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyBoundedCollectibleAsync), () => VerifyBoundedCollectibleAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyExistingQuestTurnInEditAsync), () => VerifyExistingQuestTurnInEditAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyRepeatableExchangeRecipeAsync), () => VerifyRepeatableExchangeRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyTwoResourceCraftingAsync), () => VerifyTwoResourceCraftingAsync(root));
@@ -16456,6 +16457,7 @@ public partial class MainWindow
         await TraceSmokeStageAsync(nameof(VerifyQuestLabTemplateAsync), () => VerifyQuestLabTemplateAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyVaultEscapeTemplateAsync), () => VerifyVaultEscapeTemplateAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyRecoveryStationTemplateAsync), () => VerifyRecoveryStationTemplateAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyDecorativeMotionRecipeAsync), () => VerifyDecorativeMotionRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyTimedRelayTemplateAsync), () => VerifyTimedRelayTemplateAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyBranchExpeditionTemplateAsync), () => VerifyBranchExpeditionTemplateAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyExpeditionPassTemplateAsync), () => VerifyExpeditionPassTemplateAsync(root));
@@ -20452,6 +20454,121 @@ public partial class MainWindow
             _sceneRows = previousRows;
             foreach (var file in created) File.Delete(file);
         }
+    }
+
+    /// <summary>Actual selected sprite search: exact retained crop/pixels and immediate same-size file replacement detection.</summary>
+    private async Task VerifySpriteSearchPreviewReuseAsync(DirectoryInfo root)
+    {
+        const string asset="Assets/Sprites/selection-atlas.png";
+        const string toggle="FORGE_DISABLE_SPRITE_SEARCH_PREVIEW_REUSE";
+        string? priorToggle=Environment.GetEnvironmentVariable(toggle);
+        bool measure=Environment.GetEnvironmentVariable("FORGE_MEASURE_SPRITE_SEARCH_PREVIEW")=="1";
+        var project=await _projectService.CreateAsync(root.FullName,"Sprite search atlas");
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        string path=Path.Combine(directory,asset);
+        byte[] Image(int size,SkiaSharp.SKColor color)
+        {
+            using var bitmap=new SkiaSharp.SKBitmap(size,size);
+            bitmap.Erase(color);bitmap.SetPixel(0,0,SkiaSharp.SKColors.Coral);
+            using var png=bitmap.Encode(SkiaSharp.SKEncodedImageFormat.Png,100);return png.ToArray();
+        }
+        byte[] small=Image(8,SkiaSharp.SKColors.Blue);
+        await ShowProjectAsync(project);
+        SetLeftRailMode(LeftRailMode.Assets); LeftSpritesSection.IsExpanded=true;
+        await Task.Delay(100);
+        var scene=_currentScene!; byte[] sceneBytes=File.ReadAllBytes(scene.SceneFilePath);
+        var selection=SelectedIds();
+        string BitmapHash()
+        {
+            using var stream=new MemoryStream();_assetPreviewBitmap!.Save(stream,new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+            return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream.ToArray()));
+        }
+        string PreviewHash()
+        {
+            using var raster=new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)SpriteAssetPreview.Bounds.Width,(int)SpriteAssetPreview.Bounds.Height));
+            raster.Render(SpriteAssetPreview);using var stream=new MemoryStream();raster.Save(stream,new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+            using var pixels=SkiaSharp.SKBitmap.Decode(stream.ToArray())??throw new Exception("Sprite search preview raster absent");
+            return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(pixels.Bytes));
+        }
+        async Task Query(string text)
+        {
+            SpriteAssetSearch.Text=text;await Task.Delay(20);Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        }
+        try
+        {
+            foreach(var (count,size) in new[]{(16,64),(1024,2048)})
+            {
+                for(int i=0;i<count-1;i++)
+                {
+                    string file=Path.Combine(directory,"Assets","Sprites",$"select-item-{i:D4}.png");
+                    if(!File.Exists(file))File.WriteAllBytes(file,small);
+                }
+                byte[] original=Image(size,SkiaSharp.SKColors.Turquoise), changed=Image(size,SkiaSharp.SKColors.Gold);
+                // Equal file lengths and restored timestamp cannot be mistaken for an exact byte revision.
+                int length=Math.Max(original.Length,changed.Length);
+                Array.Resize(ref original,length);Array.Resize(ref changed,length);
+                File.WriteAllBytes(path,original);DateTime stamp=File.GetLastWriteTimeUtc(path);
+                var region=new TileSourceRect(0,0,size/2,size/2);
+                string[]? expected=null;
+                foreach(bool old in new[]{true,false,false,true})
+                {
+                    Environment.SetEnvironmentVariable(toggle,old?"1":null);
+                    await Query("");RefreshSpriteAssets(asset);SetLibraryRegion(region);
+                    await Task.Delay(50);Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                    var retained=_assetPreviewBitmap??throw new Exception("Selected atlas preview missing");
+                    string[] states=new string[4];int beforeDecodes=SpriteImageValidation.BitmapDecodeAttemptsForTests;
+                    long totalAlloc=0,ticks=0;
+                    string[] queries=["s","se","sel","sele"];
+                    for(int i=0;i<queries.Length;i++)
+                    {
+                        // Explicitly invoke the same actual text-change callback once for measured synchronous work;
+                        // suppress the framework's delayed duplicate event only while setting the fixture text.
+                        _refreshingAssets=true;
+                        try{await Query(queries[i]);}finally{_refreshingAssets=false;}
+                        long before=GC.GetAllocatedBytesForCurrentThread(),tick=System.Diagnostics.Stopwatch.GetTimestamp();
+                        OnSpriteAssetSearchChanged(SpriteAssetSearch,new TextChangedEventArgs(TextBox.TextChangedEvent));
+                        ticks+=System.Diagnostics.Stopwatch.GetTimestamp()-tick;
+                        totalAlloc+=GC.GetAllocatedBytesForCurrentThread()-before;
+                        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                        if((SpriteAssetsList.SelectedItem as SpriteAssetEntry)?.AssetPath!=asset||_assetRegion!=region||
+                            _assetPreviewBitmap is null||_assetPreviewBitmap.PixelSize!=new PixelSize(size,size)||
+                            !ReferenceEquals(scene,_currentScene)||!SelectedIds().SequenceEqual(selection)||UndoMenu.IsEnabled)
+                            throw new Exception("Sprite search altered selection/crop/scene");
+                        if(old?ReferenceEquals(retained,_assetPreviewBitmap):!ReferenceEquals(retained,_assetPreviewBitmap))
+                            throw new Exception("Sprite search decode ownership changed");
+                        states[i]=BitmapHash()+":"+PreviewHash()+":"+SpriteAssetDetails.Text+":"+
+                            string.Join("|",SpriteAssetsList.Items.OfType<SpriteAssetEntry>().Select(e=>e.AssetPath));
+                        retained=_assetPreviewBitmap;
+                    }
+                    int decodes=SpriteImageValidation.BitmapDecodeAttemptsForTests-beforeDecodes;
+                    if(decodes!=(old?4:0))throw new Exception($"Sprite search preview decoder attempts: {decodes}");
+                    if(expected is null)expected=states;
+                    else if(!states.SequenceEqual(expected))throw new Exception("Sprite search preview pixels/region/list differ");
+                    if(measure)Console.WriteLine($"SPRITE_SEARCH_PREVIEW {_allSpriteAssets.Length}/{size} {(old?"A":"B")} decodes={decodes} bytes={totalAlloc/4} ms={ticks*1000.0/System.Diagnostics.Stopwatch.Frequency/4:F3}");
+                }
+                Environment.SetEnvironmentVariable(toggle,null);
+                await Query("");RefreshSpriteAssets(asset);SetLibraryRegion(region);
+                var oldBitmap=_assetPreviewBitmap;string oldPixels=BitmapHash();
+                File.WriteAllBytes(path,changed);File.SetLastWriteTimeUtc(path,stamp);
+                if(new FileInfo(path).Length!=length||File.GetLastWriteTimeUtc(path)!=stamp)
+                    throw new Exception("Same-size/time sprite revision fixture failed");
+                await Query("s");
+                if(_assetPreviewBitmap is null||ReferenceEquals(oldBitmap,_assetPreviewBitmap)||BitmapHash()==oldPixels||_assetRegion!=region)
+                    throw new Exception("Same-size/time replacement was not decoded from new exact bytes");
+                var newBitmap=_assetPreviewBitmap;
+                RefreshSpriteAssets(asset);
+                if(_assetPreviewBitmap is null||ReferenceEquals(newBitmap,_assetPreviewBitmap))
+                    throw new Exception("Explicit sprite refresh did not reload");
+                File.Delete(path);await Query("se");
+                if(_assetPreviewBitmap is not null||_assetRegion.HasValue)throw new Exception("Removed preview was retained");
+                File.WriteAllBytes(path,original);await Query("sel");
+                if(_assetPreviewBitmap is null||BitmapHash()!=oldPixels)
+                    throw new Exception("Arrived preview did not decode");
+            }
+            if(!ReferenceEquals(scene,_currentScene)||!File.ReadAllBytes(scene.SceneFilePath).SequenceEqual(sceneBytes))
+                throw new Exception("Sprite search changed authored scene/files");
+        }
+        finally{Environment.SetEnvironmentVariable(toggle,priorToggle);}
     }
 
     /// <summary>Compare actual HUD-heavy graph summaries and viewport against the previous strict reader.</summary>

@@ -128,7 +128,10 @@ public partial class MainWindow
             {
                 "HeadingObject" or "HeadingTransform" => true,
                 "HeadingSpriteAssets" => ForgeSceneSprite2D.ReadAssetPath(entity) is not null,
-                "SpritePresentationHeading" => SceneSpritePresentation.Read(entity) is not null,
+                // A plain sprite already has editable default appearance; don't make the author first
+                // reveal a fictitious missing component merely to choose its color.
+                "SpritePresentationHeading" => SceneSpritePresentation.Read(entity) is not null ||
+                    (entity.PrefabInstance is null && ForgeSceneSprite2D.IsValidAssetPath(ForgeSceneSprite2D.ReadAssetPath(entity))),
                 "DecorHeading" => SceneDecorBehaviour.Read(entity) is not null,
                 "PlayerHeading" => ScenePlayer.Read(_currentScene).Id == entity.Id,
                 "CameraHeading" => SceneCamera.Read(_currentScene).Target == entity.Id,

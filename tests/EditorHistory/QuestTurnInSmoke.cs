@@ -1801,6 +1801,156 @@ public partial class MainWindow
     }
 
     /// <summary>Author several persistent pickups in one operation and resume both old and newly collected items after re-export.</summary>
+    /// <summary>Actual optional stock capacity, atomic refusal and retry, exact saved visibility and safe legacy balance edit.</summary>
+    private async Task VerifyBoundedCollectibleAsync(DirectoryInfo root)
+    {
+        const string stock="Bag.Parts",reward="Bag.Tickets",prefix="Детали: ";
+        string L(string key)=>EditorLocalization.Get(key);
+        var project=await _projectService.CreateAsync(root.FullName,"Подбор с вместимостью");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;const string sprite="Assets/Sprites/crystal.png";
+        Directory.CreateDirectory(Path.Combine(directory,"Assets/Sprites"));File.Copy(Path.GetFullPath("samples/2D-Demo/Assets/Sprites/crystal.png"),Path.Combine(directory,sprite));
+        ForgeSceneEntity Object(string name,double x)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name},new ForgeTransform2D(x,0,0,1,1));
+        ForgeSceneEntity Zone(ForgeSceneEntity e,int action=0,int width=20)=>SceneBox2D.Write(e,new SceneBox2D(width,32,IsTrigger:true,TriggerAction:action));
+        var player=SceneBox2D.Write(Object("Игрок",0),new SceneBox2D(4,4));
+        var first=Zone(ForgeSceneSprite2D.Write(Object("Первый запас",25),sprite));
+        var limited=Zone(ForgeSceneSprite2D.Write(Object("Предмет с пределом",85),sprite),width:28);
+        var vendor=Zone(Object("Обмен", -55),width:28);var checkpoint=Zone(Object("Сохранение",120),6);
+        var button=new HudButton{Id=Guid.NewGuid(),Text="Обменять",Anchor=HudAnchor.TopRight,OffsetX=12,OffsetY=12,Width=150,Height=36,FontSize=17,Color="#FFFFFF",Background="#205040"};
+        HudText Text(string text,string key,double y)=>new(){Id=Guid.NewGuid(),Text=text,Anchor=HudAnchor.TopLeft,OffsetX=8,OffsetY=y,Width=260,Height=28,FontSize=17,Color="#FFFFFF",Binding=new HudBinding{Source=HudValueSource.SessionInt,SessionKey=key}};
+        scene=SceneCheckpointAutosave.Write(SceneHud.Write(new ScenePlayer(player.Id,60).Write(scene with{Entities=[player,first,limited,vendor,checkpoint]}),
+            new HudDocument{Version=1,Texts=[Text(prefix,stock,8),Text("Билеты: ",reward,40)],Buttons=[button]}),true);
+        await _projectService.SaveSceneAsync(project,scene);
+        SceneGraphDraft New()=>SceneGraphDraft.Create("Вместимость",ProjectService.GraphTriggers(scene),sceneEntities:ProjectService.GraphEntities(scene),
+            sceneButtons:ProjectService.GraphButtons(scene),hudElements:ProjectService.GraphHudElements(scene),hudTexts:ProjectService.GraphHudTexts(scene));
+        var draft=New();draft.AttachPersistentCollectible(first,new(stock,2,prefix));
+        var trade=new QuestTurnInSettings(stock,1,"","Обмен принят","E",button.Id,QuestTurnInAction.Stay,RewardKey:reward,RewardAmount:1,Repeatable:true);
+        draft.AttachQuestTurnIn(scene,vendor,trade);
+        var original=await ProjectService.SaveSceneGraphAsync(project,scene,draft.Document,null);
+        var options=new CollectibleScriptSettings(stock,2,prefix,3);
+        if(new CollectibleScriptSettings(stock,2,prefix,1).IsValid||new CollectibleGroupSettings([first.Id,limited.Id],options).IsValid)
+            throw new Exception("Bounded collectible invalid group/settings accepted");
+        byte[] sceneBytes=File.ReadAllBytes(scene.SceneFilePath);
+        async Task Until(Func<bool> done,string error){for(int i=0;i<220&&!done();i++)await Task.Delay(40);if(!done())throw new Exception(error);}
+        static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static T Find<T>(Window window,string name)where T:Control=>window.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        Button Action(Window editor,string key)=>editor.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L(key));
+        await ShowProjectAsync(project);project=_currentProject!;RefreshHierarchy(limited.Id);OnAttachVisualScriptClick(this,new RoutedEventArgs());
+        TriggerScriptPickerWindow? picker=null;
+        await Until(()=>(picker=OwnedWindows.OfType<TriggerScriptPickerWindow>().SingleOrDefault(w=>w.IsVisible)) is not null,"Bounded collectible picker missing");
+        try
+        {
+            var dialog=picker!;Find<ComboBox>(dialog,"TriggerScriptRecipe").SelectedIndex=4;
+            var enabled=Find<CheckBox>(dialog,"TriggerCollectibleLimitEnabled");var cap=Find<TextBox>(dialog,"TriggerCollectibleCapacity");
+            if(enabled.IsChecked==true)throw new Exception("Bounded collectible changed default unlimited behavior");
+            Find<TextBox>(dialog,"TriggerCollectibleCounter").Text=stock;Find<TextBox>(dialog,"TriggerCollectibleAmount").Text="2";
+            Find<TextBox>(dialog,"TriggerCollectiblePrefix").Text=prefix;enabled.IsChecked=true;cap.Text="1";
+            var apply=Find<Button>(dialog,"TriggerScriptApply");await Until(()=>!apply.IsEnabled,"Bounded collectible accepted amount above cap");
+            cap.Text="3";await Until(()=>apply.IsEnabled&&Find<TextBlock>(dialog,"TriggerCollectiblePreview").Text!.Contains(EditorLocalization.Format("ScriptCollectibleLimitPreview",3,1)),"Bounded collectible preview missing");
+            CaptureTestWindow(dialog,"bounded-collectible-picker");Click(apply);await Until(()=>!dialog.IsVisible,"Bounded collectible picker not closed");
+        }finally{if(picker?.IsVisible==true)picker.Close();}
+        GraphEditorWindow? graph=null;
+        await Until(()=>(graph=OwnedWindows.OfType<GraphEditorWindow>().SingleOrDefault(w=>w.IsVisible)) is not null,"Bounded collectible graph missing");
+        try
+        {
+            var editor=graph!;Click(Action(editor,"GraphUndo"));await Until(()=>!Action(editor,"GraphUndo").IsEnabled&&Action(editor,"GraphRedo").IsEnabled,"Bounded collectible not one Undo");
+            Click(Action(editor,"GraphRedo"));await Until(()=>Action(editor,"GraphUndo").IsEnabled,"Bounded collectible redo missing");
+            Click(Action(editor,"GraphMoreTools"));Click(Find<Button>(editor,"GraphCollectibleEditButton"));
+            await Until(()=>editor.OwnedWindows.OfType<CollectibleEditWindow>().Any(w=>w.IsVisible),"Bounded collectible balance dialog missing");
+            var modal=editor.OwnedWindows.OfType<CollectibleEditWindow>().Single(w=>w.IsVisible);
+            try
+            {
+                Click(Find<Button>(modal,"CollectibleEditAll"));Find<TextBox>(modal,"CollectibleEditAmount").Text="4";
+                var apply=Find<Button>(modal,"CollectibleEditApply");await Until(()=>!apply.IsEnabled&&Find<TextBlock>(modal,"CollectibleEditStatus").Text==L("ScriptCollectibleEditLimitInvalid"),"Bounded collectible unsafe bulk balance enabled");
+                Find<TextBox>(modal,"CollectibleEditAmount").Text="3";await Until(()=>apply.IsEnabled&&Find<TextBlock>(modal,"CollectibleEditPreview").Text!.Contains(EditorLocalization.Format("ScriptCollectibleLimitPreview",3,0)),"Bounded collectible balance preview missing cap");
+                Click(Find<Button>(modal,"CollectibleEditCancel"));await Until(()=>!modal.IsVisible,"Bounded collectible balance cancel missing");
+            }finally{if(modal.IsVisible)modal.Close();}
+            Click(Action(editor,"SaveNow"));await Until(()=>!editor.IsVisible,"Bounded collectible save missing");
+        }finally{if(graph?.IsVisible==true)graph.Close(false);}
+        var authored=await ProjectService.LoadSceneGraphAsync(project,scene)??throw new Exception("Bounded collectible saved graph missing");
+        var fixture=new SceneGraphDraft(authored.Document,ProjectService.GraphTriggers(scene),sceneEntities:ProjectService.GraphEntities(scene),
+            sceneButtons:ProjectService.GraphButtons(scene),hudElements:ProjectService.GraphHudElements(scene),hudTexts:ProjectService.GraphHudTexts(scene));
+        var shape=fixture.CollectibleEdits(scene).Single(s=>s.Trigger==limited.Id);
+        if(shape.Initial!=options||shape.LimitCheck is null||shape.LimitMessage is null||fixture.CollectibleEdits(scene).Single(s=>s.Trigger==first.Id).Initial.Capacity is not null||
+            !original.Document.Nodes.All(n=>authored.Document.Nodes.Any(m=>m.Id==n.Id)))
+            throw new Exception("Bounded collectible exact generated shape/old pickup wrong");
+        try{fixture.ApplyCollectibleEdit(scene,fixture.Document,new([first.Id,limited.Id],4,prefix));throw new Exception("Bounded collectible invalid mixed balance accepted");}
+        catch(InvalidOperationException){}
+        if(fixture.CanUndo||!ReferenceEquals(fixture.Document,authored.Document))throw new Exception("Bounded collectible invalid bulk edit changed graph");
+        fixture.ApplyCollectibleEdit(scene,fixture.Document,new([first.Id,limited.Id],3,prefix));
+        var adjusted=fixture.CollectibleEdits(scene).Single(s=>s.Trigger==limited.Id);
+        if(adjusted.Initial.Capacity!=3||adjusted.Initial.Amount!=3||adjusted.LimitCheck!=shape.LimitCheck||adjusted.LimitMessage!=shape.LimitMessage||
+            SceneGraphDraft.ReadValue(fixture.Document.Nodes.Single(n=>n.Id==adjusted.LimitCheck),"value")!="0"||
+            SceneGraphDraft.ReadValue(fixture.Document.Nodes.Single(n=>n.Id==adjusted.LimitMessage),"text")!=new CollectibleScriptSettings(stock,3,prefix,3).FullMessage)
+            throw new Exception("Bounded collectible valid bulk edit failed to preserve cap/guard");
+        fixture.Undo(false);if(fixture.CanUndo||!ReferenceEquals(fixture.Document,authored.Document))throw new Exception("Bounded collectible balance not one Undo");
+        string flag=CollectibleScriptSettings.FlagKey(limited.Id);
+        foreach(int initial in new[]{2,int.MaxValue})
+        {
+            var state=new GraphSessionState();state.TryWrite(stock,initial);var instance=authored.Compiled.Instantiate(session:state);instance.Start();
+            var denial=instance.Enter(limited.Id);
+            if(state.Read(stock)!=initial||state.Read(flag)!=0||denial.Commands.Length!=0)throw new Exception("Bounded collectible denied item consumed");
+        }
+        try
+        {
+            OnRunClick(this,new RoutedEventArgs());OnPauseRuntimeClick(this,new RoutedEventArgs());await Task.Delay(80);
+            var world=_runtimeService??throw new Exception("Bounded collectible F5 missing");world.SetPreviewFocus(true);
+            void Step(int ticks){for(int i=0;i<ticks;i++)OnStepRuntimeClick(this,new RoutedEventArgs());}
+            double X()=>world.CaptureSnapshot().Single(e=>e.Id==player.Id).Transform.PositionX;
+            void Walk(int direction,Func<bool> done){world.SetMovementKey(direction,true);for(int i=0;i<350&&!done();i++)Step(1);world.SetMovementKey(direction,false);if(!done())throw new Exception("Bounded collectible F5 route unreachable");}
+            bool Visible()=>world.CaptureSnapshot().Single(e=>e.Id==limited.Id).Visible;
+            Walk(3,()=>X()>=85);Step(25);
+            if(world.SessionState.Read(stock)!=2||world.SessionState.Read(flag)!=0||!Visible()||world.LogicStatus!=options.FullMessage)throw new Exception("Bounded collectible full refusal incorrect");
+            Walk(1,()=>X()<=-55);world.SetGraphKey("E",true);Step(1);world.SetGraphKey("E",false);Step(1);
+            if(world.SessionState.Read(stock)!=1||world.SessionState.Read(reward)!=1)throw new Exception("Bounded collectible exchange failed");
+            Walk(3,()=>X()>=120);Step(1);
+            var captured=world.CaptureCheckpoint()??throw new Exception("Bounded collectible F5 checkpoint missing");
+            if(world.SessionState.Read(stock)!=3||world.SessionState.Read(flag)!=1||Visible()||captured.Zone!=checkpoint.Id||captured.SharedState?.Read(stock)!=3)
+                throw new Exception("Bounded collectible exact capacity admission incorrect");
+        }finally{StopRuntime();}
+        string runtime=Path.Combine(root.FullName,"BoundedPickupRuntime"),parentPath=Path.Combine(root.FullName,"BoundedPickupExport"),saves=Path.Combine(root.FullName,"BoundedPickupSaves");
+        Directory.CreateDirectory(Path.Combine(runtime,"Engine"));Directory.CreateDirectory(Path.Combine(runtime,"Editor"));Directory.CreateDirectory(parentPath);
+        File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");WriteRuntimeFixtureManifest(runtime);
+        string data=Path.Combine(Path.GetDirectoryName(await ProjectService.ExportGameAsync(runtime,parentPath,project,scene))!,"Data","Project.forgeproj");
+        var auto=CheckpointSaveStore.Autosave(saves,project.ProjectId);var game=RuntimePreviewWindow.OpenGame(data,saves);
+        bool Displays(string t)=>game.GetVisualDescendants().OfType<TextBlock>().Any(label=>label.IsEffectivelyVisible&&label.Text==t);
+        Border? Marker(Guid id)=>game.GetVisualDescendants().OfType<Border>().FirstOrDefault(b=>b.Tag is Guid tag&&tag==id&&b.IsEffectivelyVisible);
+        static double Center(Border visual)=>Canvas.GetLeft(visual)+visual.Width*.5;
+        bool NearVendor()=>Marker(player.Id) is {} p&&Marker(vendor.Id) is {} v&&Center(p)<=Center(v);
+        void Move(PhysicalKey key,bool down)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=down?KeyDownEvent:KeyUpEvent,PhysicalKey=key});
+        async Task WalkGame(PhysicalKey key,Func<bool> ready,string error){Move(key,true);try{await Until(ready,error);}finally{Move(key,false);}}
+        void ClickVendor()=>Click(game.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid tag&&tag==button.Id));
+        try
+        {
+            game.Show();await Until(()=>Displays(prefix+"0"),"Bounded collectible standalone initial missing");
+            await WalkGame(PhysicalKey.D,()=>Displays(options.FullMessage)&&Displays(prefix+"2")&&auto.Exists()&&auto.Load().ZoneId==checkpoint.Id,"Bounded collectible denied autosave missing");
+            if(Marker(limited.Id) is null||auto.Load().Session.Any(v=>v.Key==flag&&v.Value!=0))throw new Exception("Bounded collectible denied item hidden/saved");
+        }finally{game.Close();}
+        RuntimePreviewWindow? opened=null;
+        Window Launch()=>RuntimePreviewWindow.OpenStandaloneLaunch(data,g=>{opened=g;g.Width=640;g.Height=420;g.Show();},saves);
+        var launch=Launch();
+        try
+        {
+            launch.Show();Click(Find<Button>(launch,"GameLaunchContinue"));game=opened??throw new Exception("Bounded collectible pending Continue missing");
+            try
+            {
+                await Until(()=>Displays(prefix+"2")&&Marker(limited.Id) is not null,"Bounded collectible denied item not restored");
+                await WalkGame(PhysicalKey.A,NearVendor,"Bounded collectible export exchange unreachable");ClickVendor();
+                await Until(()=>Displays(prefix+"1")&&Displays("Билеты: 1"),"Bounded collectible export spend missing");
+                await WalkGame(PhysicalKey.D,()=>Displays(prefix+"3")&&Marker(limited.Id) is null&&auto.Load().Session.Any(v=>v.Key==flag&&v.Value==1),"Bounded collectible export accepted checkpoint missing");
+                CaptureTestWindow(game,"bounded-collectible-restored");
+            }finally{game.Close();}
+        }finally{if(launch.IsVisible)launch.Close();}
+        opened=null;launch=Launch();
+        try
+        {
+            launch.Show();Click(Find<Button>(launch,"GameLaunchContinue"));game=opened??throw new Exception("Bounded collectible completed Continue missing");
+            try{await Until(()=>Displays(prefix+"3")&&Displays("Билеты: 1")&&Marker(limited.Id) is null,"Bounded collectible restored accepted state wrong");}
+            finally{game.Close();}
+        }finally{if(launch.IsVisible)launch.Close();}
+        if(!sceneBytes.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)))throw new Exception("Bounded collectible mutated authored scene");
+    }
+
     private async Task VerifyCollectibleGroupRecipeAsync(DirectoryInfo root)
     {
         const string key="Inventory.Crystals",caption="Кристаллы: ",prefix="Собрано: ";
@@ -4469,6 +4619,178 @@ public partial class MainWindow
     }
 
     /// <summary>Play the generated recovery puzzle in the actual editor and exported game, including checkpoint reopen.</summary>
+    /// <summary>Actual graph recipe picker, atomic insertion, deterministic fractional pose cycles and exported animation.</summary>
+    private async Task VerifyDecorativeMotionRecipeAsync(DirectoryInfo root)
+    {
+        string L(string key)=>EditorLocalization.Get(key);
+        const string sprite="Assets/Sprites/crystal.png";
+        var project=await _projectService.CreateAsync(root.FullName,"Движущийся декор");
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        Directory.CreateDirectory(Path.Combine(directory,"Assets/Sprites"));File.Copy(Path.GetFullPath("samples/2D-Demo/Assets/Sprites/crystal.png"),Path.Combine(directory,sprite));
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        ForgeSceneEntity Sprite(string name,double x,double y,double angle=0)=>ForgeSceneSprite2D.Write(ForgeSceneTransform2D.Write(
+            new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name},new ForgeTransform2D(x,y,angle,1,1)),sprite);
+        var horizontal=Sprite("Горизонталь",-130.375,-30.125,17.25);
+        var vertical=Sprite("Вертикаль",0.125,-30.375,4.125);
+        var rotation=Sprite("Поворот",130.375,-30.125,33.25);
+        var player=Sprite("Игрок",0,120);var physical=SceneBox2D.Write(Sprite("Коллайдер",120,120),new SceneBox2D(8,8));
+        var parent=Sprite("Родитель",-130,120);var child=Sprite("Дочерний",-90,120) with{ParentId=parent.Id};
+        var preDecor=new SceneDecorBehaviour("rotate",20,0).Write(Sprite("Готовое поведение",80,120));
+        scene=new ScenePlayer(player.Id,80).Write(SceneCamera.Default.Write(scene with{Entities=[horizontal,vertical,rotation,player,physical,parent,child,preDecor]}));
+        await _projectService.SaveSceneAsync(project,scene);
+        SceneGraphDraft New()=>SceneGraphDraft.Create("Движение",ProjectService.GraphTriggers(scene),sceneEntities:ProjectService.GraphEntities(scene),
+            transformTargets:ProjectService.GraphTransformTargets(scene));
+        var original=New();var source=await ProjectService.SaveSceneGraphAsync(project,scene,original.Document,null);
+        var csharp=SceneCSharpBehaviour.Write(Sprite("C#",200,0),new("Game.Decor"));
+        var edge=Sprite("Граница",9999.5,0);
+        var guardScene=scene with{Entities=[..scene.Entities,csharp,edge]};
+        if(!DecorativeMotionRecipeSettings.AvailableTargets(guardScene,original.Document).Select(e=>e.Id).ToHashSet().SetEquals([horizontal.Id,vertical.Id,rotation.Id,edge.Id])||
+            new DecorativeMotionRecipeSettings(edge.Id,DecorativeMotionAxis.Horizontal,10,60,true).TargetAvailable(guardScene,original.Document))
+            throw new Exception("Decor motion eligibility/boundary failed");
+        try{original.InsertDecorativeMotionRecipe(scene,new(physical.Id,DecorativeMotionAxis.Horizontal,20,60,true));throw new Exception("Decor motion accepted physical target");}
+        catch(InvalidOperationException){}
+        if(original.CanUndo||!ReferenceEquals(original.Document,source.Document)&&!GraphJson.Serialize(original.Document).SequenceEqual(source.Bytes))
+            throw new Exception("Decor motion invalid request changed source");
+        var tiny=New();tiny.InsertDecorativeMotionRecipe(scene,new(horizontal.Id,DecorativeMotionAxis.Horizontal,1,600,true));
+        if(DecorativeMotionRecipeSettings.AvailableTargets(scene,tiny.Document).Any(e=>e.Id==horizontal.Id))
+            throw new Exception("Decor motion model did not exclude an inserted writer");
+        int addedNodes=tiny.Document.Nodes.Length-original.Document.Nodes.Length;
+        var tinyInstance=tiny.Compile().Instantiate();tinyInstance.Start();int tinySum=0,nonzero=0;
+        for(int tick=1;tick<=600;tick++)
+        {
+            foreach(var timer in tinyInstance.AdvanceTimerTick())foreach(var command in tinyInstance.FireTimer(timer,GraphCompiler.MaxNodes).Commands)
+            {if(command.Value==0||command.SecondaryValue!=0)throw new Exception("Decor motion zero or wrong-axis dispatch");tinySum+=command.Value;nonzero++;}
+            int expected=tick<=300?10*tick/300:10-10*(tick-300)/300;
+            if(tinySum!=expected)throw new Exception("Decor motion sparse sub-tenth step distribution wrong");
+        }
+        if(nonzero!=20)throw new Exception("Decor motion sparse step count wrong");
+        var sceneBytes=File.ReadAllBytes(scene.SceneFilePath);
+        async Task Until(Func<bool> ready,string error){for(int i=0;i<220&&!ready();i++)await Task.Delay(40);if(!ready())throw new Exception(error);}
+        static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static T Find<T>(Window window,string name)where T:Control=>window.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        Button Action(Window editor,string key)=>editor.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L(key));
+        await ShowProjectAsync(project);var opening=ShowSceneGraphAsync();GraphEditorWindow? graph=null;
+        try
+        {
+            await Until(()=>(graph=OwnedWindows.OfType<GraphEditorWindow>().SingleOrDefault(w=>w.IsVisible)) is not null,"Decor motion editor missing");
+            var editor=graph!;Click(Action(editor,"GraphMoreTools"));
+            int Cards()=>Find<ScrollViewer>(editor,"GraphCanvasScroll").GetVisualDescendants().OfType<Border>().Count(b=>b.Tag is Guid&&b.Parent is Canvas);
+            await Until(()=>Cards()==original.Document.Nodes.Length,"Decor motion initial graph cards missing");
+            var remaining=new HashSet<Guid>{horizontal.Id,vertical.Id,rotation.Id};
+            async Task<Window> Open()
+            {
+                await Until(()=>editor.IsEnabled,"Decor motion owner not re-enabled");
+                Click(Action(editor,"GraphRecipes"));await Until(()=>editor.OwnedWindows.Any(w=>w.IsVisible&&w.Title==L("GraphRecipes")),"Decor motion recipe missing");
+                var dialog=editor.OwnedWindows.Single(w=>w.IsVisible&&w.Title==L("GraphRecipes"));Find<ComboBox>(dialog,"GraphRecipeChoice").SelectedIndex=10;return dialog;
+            }
+            void Configure(Window dialog,Guid target,int axis,int amp,int period,bool positive)
+            {
+                var choice=Find<ComboBox>(dialog,"DecorMotionTarget");choice.SelectedItem=choice.Items.Cast<object>().Single(o=>o.ToString()!.Contains(target.ToString("D")));
+                Find<ComboBox>(dialog,"DecorMotionAxis").SelectedIndex=axis;Find<ComboBox>(dialog,"DecorMotionDirection").SelectedIndex=positive?0:1;
+                Find<TextBox>(dialog,"DecorMotionAmplitude").Text=amp.ToString();Find<TextBox>(dialog,"DecorMotionPeriod").Text=period.ToString();
+            }
+            var modal=await Open();
+            try
+            {
+                var choices=Find<ComboBox>(modal,"DecorMotionTarget");if(choices.Items.Count!=3)throw new Exception("Decor motion target catalog incorrect");
+                Configure(modal,horizontal.Id,0,17,60,true);var apply=Find<Button>(modal,"GraphRecipeInsert");await Until(()=>apply.IsEnabled,"Decor motion valid setup disabled");
+                Find<TextBox>(modal,"DecorMotionPeriod").Text="31";await Until(()=>!apply.IsEnabled,"Decor motion accepted odd period");
+                Find<TextBox>(modal,"DecorMotionPeriod").Text="60";await Until(()=>apply.IsEnabled&&Find<TextBlock>(modal,"DecorMotionPreview").Text!.Contains(horizontal.Id.ToString("D")),"Decor motion preview missing");
+                Click(Find<Button>(modal,"GraphRecipeCancel"));await Until(()=>!modal.IsVisible,"Decor motion cancel missing");
+            }finally{if(modal.IsVisible)modal.Close();}
+            if(Action(editor,"GraphUndo").IsEnabled)throw new Exception("Decor motion cancel changed history");
+            async Task Insert(Guid target,int axis,int amp,int period,bool positive,int expectedTargets)
+            {
+                int before=Cards();
+                var dialog=await Open();
+                try
+                {
+                    var choices=Find<ComboBox>(dialog,"DecorMotionTarget").Items.Cast<object>().Select(o=>o.ToString()??"").ToArray();
+                    if(choices.Length!=expectedTargets||remaining.Count!=expectedTargets||remaining.Any(id=>!choices.Any(label=>label.Contains(id.ToString("D")))))
+                        throw new Exception("Decor motion duplicate writer not filtered: expected "+string.Join(", ",remaining)+"; actual "+string.Join(", ",choices));
+                    Configure(dialog,target,axis,amp,period,positive);var insert=Find<Button>(dialog,"GraphRecipeInsert");await Until(()=>insert.IsEnabled,"Decor motion insert unavailable");
+                    if(expectedTargets==3)CaptureTestWindow(dialog,"decor-motion-recipe");
+                    Click(insert);
+                    // ShowDialog closure precedes the awaiting recipe handler's private graph commit and Refresh.
+                    // Wait for the owner's actual new cards before opening the next recipe against that draft.
+                    await Until(()=>!dialog.IsVisible&&editor.IsEnabled&&Cards()==before+addedNodes,"Decor motion recipe graph commit missing (expected "+(before+addedNodes)+" cards)");
+                    remaining.Remove(target);
+                }finally{if(dialog.IsVisible)dialog.Close();}
+            }
+            await Insert(horizontal.Id,0,17,60,true,3);
+            await Until(()=>Action(editor,"GraphUndo").IsEnabled,"Decor motion missing undo");Click(Action(editor,"GraphUndo"));
+            await Until(()=>!Action(editor,"GraphUndo").IsEnabled&&Action(editor,"GraphRedo").IsEnabled&&Cards()==original.Document.Nodes.Length,"Decor motion not one undo");
+            Click(Action(editor,"GraphRedo"));await Until(()=>Action(editor,"GraphUndo").IsEnabled&&Cards()==original.Document.Nodes.Length+addedNodes,"Decor motion redo missing");
+            await Insert(vertical.Id,1,19,60,false,2);await Insert(rotation.Id,2,23,60,false,1);
+            Click(Action(editor,"SaveNow"));await Until(()=>!editor.IsVisible,"Decor motion save missing");await opening;
+        }finally{if(graph?.IsVisible==true)graph.Close(false);await opening;}
+        var saved=await ProjectService.LoadSceneGraphAsync(project,scene)??throw new Exception("Decor motion saved graph absent");
+        if(saved.Document.Nodes.Count(n=>GraphNodeTypes.IsTransformCommand(n.NodeTypeId))!=3||
+            DecorativeMotionRecipeSettings.AvailableTargets(scene,saved.Document).Length!=0||
+            !sceneBytes.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)))throw new Exception("Decor motion changed source pose or failed writer guard");
+        var motions=new[]{(horizontal,DecorativeMotionAxis.Horizontal,17,true),(vertical,DecorativeMotionAxis.Vertical,19,false),(rotation,DecorativeMotionAxis.Rotation,23,false)};
+        static int Offset(int amplitude,int phase)=>phase<=30?amplitude*10*phase/30:amplitude*10-amplitude*10*(phase-30)/30;
+        var instance=saved.Compiled.Instantiate();instance.Start();var sums=motions.ToDictionary(m=>m.Item1.Id,_=>0);
+        for(int tick=1;tick<=120;tick++)
+        {
+            foreach(var timer in instance.AdvanceTimerTick())foreach(var command in instance.FireTimer(timer,GraphCompiler.MaxNodes).Commands)
+            {
+                if(command.EntityId is not Guid id||!sums.ContainsKey(id))throw new Exception("Decor motion command target wrong");
+                var setting=motions.Single(m=>m.Item1.Id==id);
+                if(command.Kind!=(setting.Item2==DecorativeMotionAxis.Rotation?GraphGameCommandKind.Rotate2D:GraphGameCommandKind.Translate2D)||
+                    setting.Item2==DecorativeMotionAxis.Vertical&&command.Value!=0||setting.Item2==DecorativeMotionAxis.Horizontal&&command.SecondaryValue!=0)
+                    throw new Exception("Decor motion command axis wrong");
+                sums[id]+=setting.Item2==DecorativeMotionAxis.Vertical?command.SecondaryValue:command.Value;
+            }
+            foreach(var m in motions)
+                if(sums[m.Item1.Id]!=(m.Item4?1:-1)*Offset(m.Item3,tick%60))throw new Exception("Decor motion integer cycle drift");
+        }
+        try
+        {
+            OnRunClick(this,new RoutedEventArgs());OnPauseRuntimeClick(this,new RoutedEventArgs());await Task.Delay(80);
+            var world=_runtimeService??throw new Exception("Decor motion F5 missing");world.SetPreviewFocus(true);
+            void Step(int count){for(int i=0;i<count;i++)OnStepRuntimeClick(this,new RoutedEventArgs());}
+            int Phase(Guid id)=>world.InspectLogic()!.Variables.Single(v=>v.Name==L("GraphDecorMotionPhase")+" "+id.ToString("N")).Value;
+            void Near(double a,double b){if(Math.Abs(a-b)>0.0001)throw new Exception("Decor motion native fractional pose drift "+a+" != "+b);}
+            void Check()
+            {
+                var frame=world.CaptureSnapshot();
+                foreach(var m in motions)
+                {
+                    var before=ForgeSceneTransform2D.Read(m.Item1);var actual=frame.Single(e=>e.Id==m.Item1.Id).Transform;
+                    double delta=(m.Item4?1:-1)*Offset(m.Item3,Phase(m.Item1.Id))/10.0;
+                    Near(actual.PositionX,before.PositionX+(m.Item2==DecorativeMotionAxis.Horizontal?delta:0));
+                    Near(actual.PositionY,before.PositionY+(m.Item2==DecorativeMotionAxis.Vertical?delta:0));
+                    Near(actual.RotationDegrees,before.RotationDegrees+(m.Item2==DecorativeMotionAxis.Rotation?delta:0));
+                    Near(actual.ScaleX,before.ScaleX);Near(actual.ScaleY,before.ScaleY);
+                }
+                if(world.InspectLogic()?.Error is not null)throw new Exception("Decor motion F5 graph fault");
+            }
+            for(int i=0;i<120;i++){Check();Step(1);}Check();
+        }finally{StopRuntime();}
+        string runtime=Path.Combine(root.FullName,"DecorMotionRuntime"),export=Path.Combine(root.FullName,"DecorMotionExport"),saves=Path.Combine(root.FullName,"DecorMotionSaves");
+        Directory.CreateDirectory(Path.Combine(runtime,"Engine"));Directory.CreateDirectory(Path.Combine(runtime,"Editor"));Directory.CreateDirectory(export);
+        File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");WriteRuntimeFixtureManifest(runtime);
+        string data=Path.Combine(Path.GetDirectoryName(await ProjectService.ExportGameAsync(runtime,export,project,scene))!,"Data","Project.forgeproj");
+        var game=RuntimePreviewWindow.OpenGame(data,saves);
+        try
+        {
+            game.Width=640;game.Height=420;game.Show();
+            Border? Marker(Guid id)=>game.GetVisualDescendants().OfType<Border>().FirstOrDefault(b=>b.Tag is Guid tag&&tag==id&&b.IsEffectivelyVisible&&b.Child is Image{Source:not null});
+            await Until(()=>motions.All(m=>Marker(m.Item1.Id) is not null),"Decor motion standalone markers missing");
+            double X(Border b)=>Canvas.GetLeft(b)+b.Width*.5;double Y(Border b)=>Canvas.GetTop(b)+b.Height*.5;
+            double Angle(Border b)=>(b.RenderTransform as Avalonia.Media.RotateTransform)?.Angle??0;
+            var xs=new List<double>();var ys=new List<double>();var angles=new List<double>();
+            for(int i=0;i<100;i++)
+            {
+                xs.Add(X(Marker(horizontal.Id)!));ys.Add(Y(Marker(vertical.Id)!));angles.Add(Angle(Marker(rotation.Id)!));await Task.Delay(20);
+            }
+            if(xs.Max()-xs.Min()<5||ys.Max()-ys.Min()<5||angles.Max()-angles.Min()<15)throw new Exception("Decor motion standalone cycle not rendered");
+            CaptureTestWindow(game,"decor-motion-play");
+        }finally{game.Close();}
+        if(!sceneBytes.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)))throw new Exception("Decor motion preview/export wrote authored pose");
+    }
+
     private async Task VerifyRecoveryStationTemplateAsync(DirectoryInfo root)
     {
         const string energy="Station.Energy",parts="Station.Parts",module="Station.Module",power="Station.Power";

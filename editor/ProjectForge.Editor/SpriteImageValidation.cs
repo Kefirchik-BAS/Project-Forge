@@ -14,6 +14,12 @@ internal static class SpriteImageValidation
     internal static Avalonia.Media.Imaging.Bitmap LoadBoundedBitmap(string path, long maxFileBytes,
         int maxSide = 8192, long maxDecodedBytes = long.MaxValue)
     {
+        return DecodeBoundedBitmap(ReadBoundedEncoded(path, maxFileBytes), maxSide, maxDecodedBytes);
+    }
+
+    /// <summary>Read the exact bounded encoded snapshot once, without decoding pixels.</summary>
+    internal static byte[] ReadBoundedEncoded(string path, long maxFileBytes)
+    {
         byte[] encoded;
         using (var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
         {
@@ -25,6 +31,13 @@ internal static class SpriteImageValidation
             if (input.ReadByte() != -1 || input.Length != length)
                 throw new IOException("Image changed while being read.");
         }
+        return encoded;
+    }
+
+    /// <summary>Decode exactly the caller's validated bounded snapshot, preserving all pixel limits.</summary>
+    internal static Avalonia.Media.Imaging.Bitmap DecodeBoundedBitmap(byte[] encoded,
+        int maxSide = 8192, long maxDecodedBytes = long.MaxValue)
+    {
         // Both readers see the same bounded immutable snapshot, not a reopened path.
         // SKCodec only reads the header here; no output bitmap is allocated.
         using (var header = new MemoryStream(encoded, writable: false))

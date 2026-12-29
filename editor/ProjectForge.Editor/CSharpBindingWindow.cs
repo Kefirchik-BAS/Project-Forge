@@ -13,19 +13,47 @@ internal sealed class CSharpBindingWindow : Window
     private readonly Button _apply = new() { Name = "BoundApply", IsEnabled = false };
     internal CSharpBindingWindow(ForgeSceneManifest scene, ForgeSceneEntity entity, CSharpCheckResult prepared)
     {
-        Title = EditorLocalization.Get("BoundAssign"); Width = 590; Height = 410; MinWidth = 460; MinHeight = 340;
+        Title = EditorLocalization.Get("BoundAssign"); Width = 650; Height = 475; MinWidth = 460; MinHeight = 340;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         var current = SceneCSharpBehaviour.Read(entity);
         var candidates = prepared.Status == CSharpCheckStatus.Success && prepared.Behaviours is { Complete: true } catalogue
-            ? catalogue.Names.Where(SceneCSharpBehaviour.IsValidName).ToArray() : [];
+            ? catalogue.Names.Where(SceneCSharpBehaviour.IsValidName).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray() : [];
         var grid = new Grid { Margin = new Thickness(14), RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 10 };
         var detail = new StackPanel { Spacing = 8 };
         detail.Children.Add(new TextBlock { Text = EditorLocalization.Format("BoundAssignObject", scene.Name, entity.Name, entity.Id), TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.SemiBold });
         detail.Children.Add(new TextBlock { Text = EditorLocalization.Get("BoundAssignHelp"), TextWrapping = TextWrapping.Wrap });
         detail.Children.Add(new TextBlock { Text = EditorLocalization.Format("BoundCurrent", current?.ClassName ?? "—"), TextWrapping = TextWrapping.Wrap });
+        var search = new TextBox { Name = "BoundClassSearch", PlaceholderText = EditorLocalization.Get("BoundClassSearch"), MaxLength = 256,
+            IsEnabled = candidates.Length > 0 };
+        var count = new TextBlock { Name = "BoundClassCount", TextWrapping = TextWrapping.Wrap };
+        var selected = new SelectableTextBlock { Name = "BoundClassDetail", TextWrapping = TextWrapping.Wrap };
+        var localUses = scene.Entities.Select(SceneCSharpBehaviour.Read).OfType<SceneCSharpBehaviour>()
+            .GroupBy(binding => binding.ClassName, StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.Count(), StringComparer.Ordinal);
+        detail.Children.Add(search);
+        detail.Children.Add(count);
         _classes.ItemsSource = candidates;
         _classes.SelectedItem = candidates.FirstOrDefault(name => name == current?.ClassName);
         detail.Children.Add(_classes);
+        detail.Children.Add(selected);
+
+        // Browsing does not assign a class. A selection that is no longer visible is cleared, never silently replaced.
+        void ShowSelection()
+        {
+            _apply.IsEnabled = SceneCSharpBehaviour.Eligible(scene, entity) && _classes.SelectedItem is string name && name != current?.ClassName;
+            selected.Text = _classes.SelectedItem is string choice
+                ? choice + "\n" + EditorLocalization.Format("BoundClassLocalUses", localUses.GetValueOrDefault(choice))
+                : EditorLocalization.Get("BoundClassChooseExplicitly");
+        }
+        void Filter()
+        {
+            var previous = _classes.SelectedItem as string;
+            var terms = (search.Text ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            var visible = candidates.Where(name => terms.All(term => name.Contains(term, StringComparison.OrdinalIgnoreCase))).ToArray();
+            _classes.ItemsSource = visible;
+            _classes.SelectedItem = previous is not null && visible.Contains(previous, StringComparer.Ordinal) ? previous : null;
+            count.Text = EditorLocalization.Format("BoundClassCount", visible.Length, candidates.Length);
+            ShowSelection();
+        }
         if (current?.Parameters is { Count: > 0 })
             detail.Children.Add(new TextBlock { Text = EditorLocalization.Get("BoundParametersReset"), TextWrapping = TextWrapping.Wrap });
         if (candidates.Length == 0)
@@ -34,8 +62,9 @@ internal sealed class CSharpBindingWindow : Window
             detail.Children.Add(new TextBlock { Text = EditorLocalization.Get("BoundEligible"), TextWrapping = TextWrapping.Wrap, Foreground = new SolidColorBrush(Color.Parse("#FFE3B6")) });
         grid.Children.Add(new ScrollViewer { Content = detail });
         _apply.Content = EditorLocalization.Get("BoundAssignApply");
-        _classes.SelectionChanged += (_, _) => _apply.IsEnabled = SceneCSharpBehaviour.Eligible(scene, entity) &&
-            _classes.SelectedItem is string name && name != current?.ClassName;
+        _classes.SelectionChanged += (_, _) => ShowSelection();
+        search.TextChanged += (_, _) => Filter();
+        Filter();
         _apply.Click += (_, _) => { if (_apply.IsEnabled && _classes.SelectedItem is string name) Close(new Selection(name)); };
         var remove = new Button { Name = "BoundRemove", Content = EditorLocalization.Get("BoundRemove"), IsEnabled = current.HasValue };
         remove.Click += (_, _) => Close(new Selection(null));

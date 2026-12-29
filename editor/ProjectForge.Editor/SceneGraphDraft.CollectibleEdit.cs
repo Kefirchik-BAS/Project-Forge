@@ -5,7 +5,7 @@ using ProjectForge.VisualLogic;
 namespace ProjectForge.Editor;
 
 /// <summary>Exact generated item identity and editable reward; its reserved flag is never edited.</summary>
-internal sealed record CollectibleEditShape(GraphDocument Source,Guid Trigger,Guid Entry,Guid Award,Guid Message,CollectibleScriptSettings Initial);
+internal sealed record CollectibleEditShape(GraphDocument Source,Guid Trigger,Guid Entry,Guid Award,Guid Message,CollectibleScriptSettings Initial,Guid? LimitCheck=null,Guid? LimitMessage=null,string? LimitFormat=null);
 internal sealed record CollectibleEditValues(Guid[] Entities,int Amount,string Prefix);
 
 internal sealed partial class SceneGraphDraft
@@ -51,11 +51,15 @@ internal sealed partial class SceneGraphDraft
             {
                 void Require(bool ok){if(!ok)throw new InvalidDataException();}
                 var edges=new HashSet<GraphConnection>();
-                GraphNode Next(GraphNode from,string type,string port="out")
+                GraphNode Track(GraphNode from,string port="out")
                 {
                     var found=doc.Connections.Where(e=>e.FromNodeId==from.Id&&e.FromPortId==port).Take(2).ToArray();
-                    if(found is not [var edge]||edge.ToPortId!="in"||!nodes.TryGetValue(edge.ToNodeId,out var target)||target.NodeTypeId!=type)throw new InvalidDataException();
+                    if(found is not [var edge]||edge.ToPortId!="in"||!nodes.TryGetValue(edge.ToNodeId,out var target))throw new InvalidDataException();
                     edges.Add(edge);return target;
+                }
+                GraphNode Next(GraphNode from,string type,string port="out")
+                {
+                    var target=Track(from,port);Require(target.NodeTypeId==type);return target;
                 }
                 Guid id=ReadId(entry,"entity_id")??throw new InvalidDataException();
                 string flag=CollectibleScriptSettings.FlagKey(id);
@@ -63,7 +67,14 @@ internal sealed partial class SceneGraphDraft
                     doc.Nodes.Count(n=>n.NodeTypeId==GraphNodeTypes.TriggerEnter&&ReadId(n,"entity_id")==id)==1);
                 if(!restores.TryGetValue(flag,out var restore))return null;
                 var guard=Next(entry,GraphNodeTypes.BranchSessionInt);Require(Shared(guard,GraphNodeTypes.BranchSessionInt,flag,"eq",0));
-                var mark=Next(guard,GraphNodeTypes.CommandSessionInt,"true");Require(Shared(mark,GraphNodeTypes.CommandSessionInt,flag,"set",1));
+                var success=Track(guard,"true");GraphNode? capacity=null,full=null;GraphNode mark;
+                if(success.NodeTypeId==GraphNodeTypes.BranchSessionInt)
+                {
+                    capacity=success;mark=Next(success,GraphNodeTypes.CommandSessionInt,"true");
+                    full=Next(success,GraphNodeTypes.Message,"false");_=Next(full,GraphNodeTypes.End);
+                }
+                else mark=success;
+                Require(Shared(mark,GraphNodeTypes.CommandSessionInt,flag,"set",1));
                 _=Next(guard,GraphNodeTypes.End,"false");var add=Next(mark,GraphNodeTypes.CommandSessionInt);
                 string key=ReadValue(add,"key");Require(ReadValue(add,"operation")=="add");
                 if(!int.TryParse(ReadValue(add,"value"),NumberStyles.Integer,CultureInfo.InvariantCulture,out int amount))return null;
@@ -73,7 +84,7 @@ internal sealed partial class SceneGraphDraft
                 var message=Next(read,GraphNodeTypes.MessageInt);Require(ReadId(message,"variable_id")==local);
                 _=Next(message,GraphNodeTypes.End);
                 var recognized=edges.SelectMany(e=>new[]{e.FromNodeId,e.ToNodeId}).ToHashSet();
-                Require(recognized.Count==9&&!doc.Connections.Any(e=>(recognized.Contains(e.FromNodeId)||recognized.Contains(e.ToNodeId))&&!edges.Contains(e)));
+                Require(recognized.Count==(capacity is null?9:12)&&!doc.Connections.Any(e=>(recognized.Contains(e.FromNodeId)||recognized.Contains(e.ToNodeId))&&!edges.Contains(e)));
                 Require(doc.Nodes.Where(n=>n.NodeTypeId==GraphNodeTypes.SetVisible&&ReadId(n,"entity_id")==id).Select(n=>n.Id).ToHashSet().SetEquals([hide.Id,restore.Hide.Id]));
                 Require(doc.Nodes.Where(n=>(GraphNodeTypes.IsSession(n.NodeTypeId)||GraphNodeTypes.IsSessionDirect(n.NodeTypeId))&&ReadValue(n,"key")==flag).Select(n=>n.Id).ToHashSet().SetEquals([guard.Id,mark.Id,restore.Check.Id]));
                 Require(usages.Any(u=>u.Key==flag&&u.GraphWrites==1&&u.BehaviourWrites==0));
@@ -81,8 +92,17 @@ internal sealed partial class SceneGraphDraft
                     doc.Nodes.Where(n=>ReadId(n,"variable_id")==local).Select(n=>n.Id).ToHashSet().SetEquals([read.Id,message.Id])&&
                     !doc.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.CallFunction&&n.Properties.TryGetValue("outputs",out var outputs)&&outputs.ValueKind==JsonValueKind.Object&&
                        outputs.EnumerateObject().Any(p=>p.Value.ValueKind==JsonValueKind.String&&Guid.TryParse(p.Value.GetString(),out var target)&&target==local)));
-                var settings=new CollectibleScriptSettings(key,amount,ReadValue(message,"text"));
-                return settings.IsValid?new(doc,id,entry.Id,add.Id,message.Id,settings):null;
+                int? limit=null;string? format=null;
+                if(capacity is not null&&full is not null)
+                {
+                    Require(int.TryParse(ReadValue(capacity,"value"),NumberStyles.Integer,CultureInfo.InvariantCulture,out int threshold)&&
+                        threshold is >=0 and <=1_000_000&&Shared(capacity,GraphNodeTypes.BranchSessionInt,key,"le",threshold));
+                    long total=(long)threshold+amount;Require(total is >=1 and <=1_000_000);int exactLimit=(int)total;limit=exactLimit;
+                    format=EditorLocalization.DialogVariants("ScriptCollectibleFull").SingleOrDefault(f=>
+                        string.Format(CultureInfo.InvariantCulture,f,exactLimit,amount)==ReadValue(full,"text"))??throw new InvalidDataException();
+                }
+                var settings=new CollectibleScriptSettings(key,amount,ReadValue(message,"text"),limit);
+                return settings.IsValid?new(doc,id,entry.Id,add.Id,message.Id,settings,capacity?.Id,full?.Id,format):null;
             }
             catch(InvalidDataException){return null;}catch(ArgumentException){return null;}catch(InvalidOperationException){return null;}
         }
@@ -97,12 +117,22 @@ internal sealed partial class SceneGraphDraft
             throw new InvalidOperationException(EditorLocalization.Get("ScriptCollectibleEditUnsupported"));
         var selected=CollectibleEdits(scene).Where(s=>values.Entities.Contains(s.Trigger)).ToArray();
         if(selected.Length!=values.Entities.Length||selected.Select(s=>s.Initial.CounterKey).Distinct(StringComparer.Ordinal).Count()!=1||
-            !new CollectibleScriptSettings(selected[0].Initial.CounterKey,values.Amount,values.Prefix).IsValid)
+            selected.Any(shape=>!new CollectibleScriptSettings(shape.Initial.CounterKey,values.Amount,values.Prefix,shape.Initial.Capacity).IsValid))
             throw new InvalidOperationException(EditorLocalization.Get("ScriptCollectibleEditUnsupported"));
         var patch=new Dictionary<Guid,(string Property,JsonElement Value)>();
         foreach(var shape in selected)
         {
-            if(shape.Initial.Amount!=values.Amount)patch.Add(shape.Award,("value",JsonSerializer.SerializeToElement(values.Amount)));
+            if(shape.Initial.Amount!=values.Amount)
+            {
+                patch.Add(shape.Award,("value",JsonSerializer.SerializeToElement(values.Amount)));
+                if(shape.Initial.Capacity is int cap)
+                {
+                    if(shape.LimitCheck is not Guid check||shape.LimitMessage is not Guid message||shape.LimitFormat is not {} format)
+                        throw new InvalidOperationException(EditorLocalization.Get("ScriptCollectibleEditUnsupported"));
+                    patch.Add(check,("value",JsonSerializer.SerializeToElement(cap-values.Amount)));
+                    patch.Add(message,("text",JsonSerializer.SerializeToElement(string.Format(CultureInfo.InvariantCulture,format,cap,values.Amount))));
+                }
+            }
             if(shape.Initial.Prefix!=values.Prefix)patch.Add(shape.Message,("text",JsonSerializer.SerializeToElement(values.Prefix)));
         }
         if(patch.Count==0)return false;

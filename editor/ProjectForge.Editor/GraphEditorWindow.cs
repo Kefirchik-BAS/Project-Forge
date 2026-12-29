@@ -352,7 +352,8 @@ internal sealed partial class GraphEditorWindow : Window
             if (recipe is not { } settings) return;
             TryEdit(() =>
             {
-                _selected = settings.CollectionDelivery is {} delivery ? _draft.InsertCollectionDelivery(_scene,delivery) :
+                _selected = settings.DecorativeMotion is {} motion ? _draft.InsertDecorativeMotionRecipe(_scene,motion) :
+                    settings.CollectionDelivery is {} delivery ? _draft.InsertCollectionDelivery(_scene,delivery) :
                     settings.CollectionObjective is {} objective ? _draft.InsertCollectionObjective(_scene,objective) :
                     settings.CollectibleGroup is {} group ? _draft.InsertCollectibleGroup(_scene,group) :
                     settings.Indicator is { } indicator ? _draft.InsertStateIndicatorRecipe(_scene,indicator) :
