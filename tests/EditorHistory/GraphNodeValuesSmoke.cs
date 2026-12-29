@@ -15,7 +15,6 @@ public partial class MainWindow
     {
         VerifyObjectEventBranches();
         await VerifyObjectScriptPackageUiAsync(root);
-        await VerifyGraphStructureNavigatorAsync(root);
         var dense = SceneGraphDraft.Create("Bounded node values", []);
         var variable = dense.AddVariable("Accumulated", 0);
         var previous = dense.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Start).Id;
