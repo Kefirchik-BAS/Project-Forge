@@ -48,6 +48,29 @@ internal sealed partial class SceneGraphDraft
             .Concat(function.Outputs.Select(p=>Variable(p,EditorLocalization.Get("GraphFunctionOutput")))).ToArray();
     }
 
+#if FORGE_EDITOR_TEST
+    internal bool PreviousVariableNameLookupForSmoke { get; set; }
+#endif
+
+    /// <summary>Read only the display name for a card label, without creating private declarations or serializing their defaults.</summary>
+    internal string? VariableNameForNode(Guid nodeId, Guid? variableId)
+    {
+#if FORGE_EDITOR_TEST
+        if (PreviousVariableNameLookupForSmoke)
+            return VariablesForNode(nodeId).FirstOrDefault(v => v.Id == variableId)?.Name;
+#endif
+        var function = FunctionScope(nodeId);
+        if (variableId is not Guid id) return null;
+        foreach (var variable in Document.Variables)
+            if (variable.Id == id) return variable.Name;
+        if (function is null) return null;
+        foreach (var input in function.Inputs)
+            if (input.Id == id) return EditorLocalization.Get("GraphFunctionInput") + " · " + input.Name;
+        foreach (var output in function.Outputs)
+            if (output.Id == id) return EditorLocalization.Get("GraphFunctionOutput") + " · " + output.Name;
+        return null;
+    }
+
     /// <summary>Check direct variable fields and anonymous call maps for a stable variable/parameter reference.</summary>
     private static bool UsesVariable(GraphNode node, Guid id) =>
         VariableReferences(node).Any(reference => reference.Id == id);

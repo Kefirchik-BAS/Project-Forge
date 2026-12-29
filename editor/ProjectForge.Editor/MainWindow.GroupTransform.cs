@@ -22,6 +22,7 @@ public partial class MainWindow
         GroupPhysicsButton.IsEnabled = GroupPhysicsMenu.IsEnabled = editable && hasCollider;
         RefreshGroupColliderActions(group, editable);
         RefreshGroupColliderCopyActions(group, editable, hasCollider);
+        RefreshGroupEffectActions(group,editable,groupIds);
         RefreshGroupAnimationActions(group, editable);
         RefreshGroupRuntimeActions(group, editable);
     }

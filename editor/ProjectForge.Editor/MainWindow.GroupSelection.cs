@@ -52,6 +52,7 @@ public partial class MainWindow
         }
         UpdateLayerButtons();
         RefreshInspectorHeader(entities);
+        RefreshSimilarSceneSelectionMenu(entities);
         RefreshGroupEditActions();
         RefreshPrefabBatchActions();
         RefreshHierarchyParentAction();

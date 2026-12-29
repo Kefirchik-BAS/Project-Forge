@@ -11,6 +11,7 @@ public partial class MainWindow
     private async Task VerifyGroupColliderAsync(DirectoryInfo root)
     {
         await VerifyGroupColliderCopyAsync(root);
+        await VerifyGroupEffectCopyAsync(root);
         static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         static T Find<T>(Control parent, string name) where T : Control =>
             parent.GetLogicalDescendants().OfType<T>().Single(x => x.Name == name);

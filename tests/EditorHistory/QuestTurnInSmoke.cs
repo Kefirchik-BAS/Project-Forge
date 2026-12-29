@@ -397,6 +397,102 @@ public partial class MainWindow
             }finally{game.Close();}
         }finally{if(launch.IsVisible)launch.Close();}
         if(!Unchanged(currentAuto)||!manifestBytes.SequenceEqual(File.ReadAllBytes(data)))throw new Exception("Preferences changed game files");
+
+        // A separate profile has real manual snapshots but no autoslot. A direct fresh world at the
+        // authored spawn checkpoint would immediately publish a new auto before the manual slot was chosen.
+        string manualProfile=Path.Combine(root.FullName,"ManualOnlyLaunch");
+        var manualAuto=CheckpointSaveStore.Autosave(manualProfile,exported.ProjectId);
+        var manualOne=new CheckpointSaveStore(manualProfile,exported.ProjectId,1);
+        var manualTwo=new CheckpointSaveStore(manualProfile,exported.ProjectId,2);
+        var campSnapshot=auto.Load();
+        manualOne.Save(oldSave);manualTwo.Save(campSnapshot);
+        string manualFolder=Path.Combine(manualProfile,"ProjectForge","Saves",exported.ProjectId.ToString("N"));
+        string onePath=Path.Combine(manualFolder,"checkpoint.json"),twoPath=Path.Combine(manualFolder,"checkpoint-2.json"),
+            threePath=Path.Combine(manualFolder,"checkpoint-3.json"),manualAutoPath=Path.Combine(manualFolder,"checkpoint-auto.json");
+        byte[] oneBytes=File.ReadAllBytes(onePath),twoBytes=File.ReadAllBytes(twoPath),manualCorrupt=[4,5,6];
+        File.WriteAllBytes(threePath,manualCorrupt);
+        bool ManualUnchanged()=>oneBytes.SequenceEqual(File.ReadAllBytes(onePath))&&twoBytes.SequenceEqual(File.ReadAllBytes(twoPath))&&
+            manualCorrupt.SequenceEqual(File.ReadAllBytes(threePath));
+        Window ManualMenu()
+        {
+            openedGame=null;
+            var menu=RuntimePreviewWindow.OpenStandaloneLaunch(data,g=>{openedGame=g;g.Show();},manualProfile);
+            if(menu is RuntimePreviewWindow)throw new Exception("Manual-only launch started a fresh world before a choice");
+            menu.Width=560;menu.Height=390;menu.Show();return menu;
+        }
+        launch=ManualMenu();
+        try
+        {
+            var choose=Find<ComboBox>(launch,"GameLaunchSlotChoice");var proceed=Find<Button>(launch,"GameLaunchContinue");
+            var summary=Find<TextBlock>(launch,"GameLaunchSaveSummary");
+            if(choose.SelectedIndex!=0||!proceed.IsEnabled||!summary.Text!.Contains(vault.Name)||!summary.Text!.Contains(vaultSave.Name))
+                throw new Exception("Manual-only default slot did not show an actual compatible checkpoint");
+            // Empty and corrupt entries remain visible but not playable.
+            choose.SelectedIndex=CheckpointSaveStore.SlotCount;
+            if(proceed.IsEnabled||summary.Text!=L("GameSaveSlotEmpty"))throw new Exception("Empty autoslot was offered as Continue");
+            choose.SelectedIndex=2;
+            if(proceed.IsEnabled||summary.Text!=L("GameSlotUnreadable"))throw new Exception("Corrupt manual slot was offered as Continue");
+            choose.SelectedIndex=1;
+            if(!proceed.IsEnabled||!summary.Text!.Contains(camp.Name)||!summary.Text!.Contains(campSave.Name))
+                throw new Exception("Manual second slot preview missing");
+            choose.SelectedIndex=0;
+            var help=await OpenHelp(launch,"GameLaunchControlsHelp");
+            CheckHelp(help,1,VaultMovement(),L("GameControlsNone"),"R",null);await DismissHelp(help);
+            await Task.Delay(150);
+            if(openedGame is not null||manualAuto.Exists()||!ManualUnchanged())throw new Exception("Manual launch preview started world or changed saves");
+            CaptureTestWindow(launch,"game-launch-manual-slots");
+            Click(Find<Button>(launch,"GameLaunchCancel"));
+            if(launch.IsVisible||openedGame is not null||manualAuto.Exists()||!ManualUnchanged())
+                throw new Exception("Manual-only cancel started game or changed saves");
+        }finally{if(launch.IsVisible)launch.Close();}
+        launch=ManualMenu();
+        try
+        {
+            var proceed=Find<Button>(launch,"GameLaunchContinue");
+            oneBytes=[..oneBytes,(byte)' '];File.WriteAllBytes(onePath,oneBytes);
+            Click(proceed);
+            if(openedGame is not null||Find<TextBlock>(launch,"GameLaunchStatus").Text!=L("GameSlotChanged")||!ManualUnchanged()||manualAuto.Exists())
+                throw new Exception("Stale selected manual bytes accepted");
+            // An autoslot appearing after the manual-slot review may be replaced by future gameplay.
+            // It must be reviewed before a launch, even though it is not the selected save.
+            manualAuto.Save(campSnapshot);byte[] appeared=File.ReadAllBytes(manualAutoPath);
+            Click(proceed);
+            if(openedGame is not null||Find<TextBlock>(launch,"GameLaunchStatus").Text!=L("GameSlotChanged")||
+                !ManualUnchanged()||!appeared.SequenceEqual(File.ReadAllBytes(manualAutoPath))||
+                !Find<TextBlock>(launch,"GameLaunchAutoSummary").IsEffectivelyVisible)
+                throw new Exception("Unreviewed autoslot accepted during manual Continue");
+            Click(proceed);var game=openedGame??throw new Exception("Manual Continue did not start game");
+            try
+            {
+                await Until(()=>State(game,L("VaultEscapeVault"),2,1),"Manual Continue did not restore actual vault checkpoint");
+                await Task.Delay(150);
+                if(!ManualUnchanged()||!appeared.SequenceEqual(File.ReadAllBytes(manualAutoPath)))throw new Exception("Manual Continue rewrote saves before new checkpoint");
+            }finally{game.Close();}
+        }finally{if(launch.IsVisible)launch.Close();}
+        // Clear only the disposable profile's test-created autoslot. Manual-only direct restore must not create one by itself.
+        File.Delete(manualAutoPath);launch=ManualMenu();
+        try
+        {
+            Find<ComboBox>(launch,"GameLaunchSlotChoice").SelectedIndex=1;
+            Click(Find<Button>(launch,"GameLaunchContinue"));var game=openedGame??throw new Exception("Manual slot 2 did not open");
+            try
+            {
+                await Until(()=>State(game,L("VaultEscapeCamp"),0,0),"Manual slot 2 did not restore its distinct scene");
+                await Task.Delay(150);if(manualAuto.Exists()||!ManualUnchanged())throw new Exception("Manual restored checkpoint unexpectedly autosaved");
+            }finally{game.Close();}
+        }finally{if(launch.IsVisible)launch.Close();}
+        launch=ManualMenu();
+        try
+        {
+            Click(Find<Button>(launch,"GameLaunchNew"));var game=openedGame??throw new Exception("Manual-only explicit New did not start");
+            try
+            {
+                await Until(()=>State(game,L("VaultEscapeCamp"),0,0)&&manualAuto.Exists()&&manualAuto.Load().ZoneId==campSave.Id,
+                    "Explicit New did not start original scene and publish new checkpoint");
+                if(!ManualUnchanged())throw new Exception("Explicit New altered a manual slot");
+            }finally{game.Close();}
+        }finally{if(launch.IsVisible)launch.Close();}
+        if(!manifestBytes.SequenceEqual(File.ReadAllBytes(data)))throw new Exception("Manual startup changed exported project");
     }
 
     /// <summary>Actual selected checkpoint preview and explicit occupied-slot replacement in a compact standalone game.</summary>

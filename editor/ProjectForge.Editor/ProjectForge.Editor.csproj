@@ -40,6 +40,8 @@
   </PropertyGroup>
   <ItemGroup Condition="'$(ForgeEditorTest)' == 'true'">
     <Compile Include="../../tests/EditorHistory/WindowSmoke.cs" Link="WindowSmoke.cs" />
+    <Compile Include="../../tests/EditorHistory/GraphGroupDisconnectSmoke.cs" Link="GraphGroupDisconnectSmoke.cs" />
+    <Compile Include="../../tests/EditorHistory/GraphSceneClipboardSmoke.cs" Link="GraphSceneClipboardSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/ProjectTemplateCatalogSmoke.cs" Link="ProjectTemplateCatalogSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/CSharpSourceCheckSmoke.cs" Link="CSharpSourceCheckSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/CSharpParametersSmoke.cs" Link="CSharpParametersSmoke.cs" />
@@ -49,6 +51,7 @@
     <Compile Include="../../tests/EditorHistory/SpriteSwapSmoke.cs" Link="SpriteSwapSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/GroupColliderSmoke.cs" Link="GroupColliderSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/GroupColliderCopySmoke.cs" Link="GroupColliderCopySmoke.cs" />
+    <Compile Include="../../tests/EditorHistory/GroupEffectCopySmoke.cs" Link="GroupEffectCopySmoke.cs" />
     <Compile Include="../../tests/EditorHistory/GroupAnimationCopySmoke.cs" Link="GroupAnimationCopySmoke.cs" />
     <Compile Include="../../tests/EditorHistory/GroupAnimationSetCopySmoke.cs" Link="GroupAnimationSetCopySmoke.cs" />
     <Compile Include="../../tests/EditorHistory/NewAnimationClipSmoke.cs" Link="NewAnimationClipSmoke.cs" />
@@ -62,6 +65,7 @@
     <Compile Include="../../tests/EditorHistory/SceneHistoryReviewSmoke.cs" Link="SceneHistoryReviewSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/SceneControlMapSmoke.cs" Link="SceneControlMapSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/SceneObjectFinderSmoke.cs" Link="SceneObjectFinderSmoke.cs" />
+    <Compile Include="../../tests/EditorHistory/SceneSimilarSelectionSmoke.cs" Link="SceneSimilarSelectionSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/HierarchyGroupingSmoke.cs" Link="HierarchyGroupingSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/PrefabCatalogSmoke.cs" Link="PrefabCatalogSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/PrefabPlacementSmoke.cs" Link="PrefabPlacementSmoke.cs" />
