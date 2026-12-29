@@ -303,6 +303,7 @@ internal sealed partial class RuntimePreviewWindow : Window
             controls.Children.Add(button);
             if (button == _retry) controls.Children.Add(_saveSlots);
         }
+        BuildGameNavigation(controls);
         _poseComparison.Click+=(_,_)=>OpenPoseComparison();
         controls.Children.Add(_poseComparison);
         _profilerButton.Click += (_, _) => OpenFrameProfiler();
@@ -323,6 +324,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         BuildAnimationInspector(controls, footer);
         footer.Children.Add(_logicText);
         footer.Children.Add(_gameStatus);
+        footer.Children.Add(_gameEndingNotice);
         footer.Children.Add(_userBehaviourStatus);
         footer.Children.Add(_saveSlotStatus);
         footer.Children.Add(_saveStatus);
@@ -396,6 +398,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         UpdateFrameProfiler(false, 0);
         RefreshGameAudioLabels();
         RefreshGameControlsLabel();
+        RefreshGameNavigationLabels();
         _newSession.Content = EditorLocalization.Get("GameNewSession");
         _saveCheckpoint.Content = EditorLocalization.Get("GameSaveCheckpoint");
         _loadCheckpoint.Content = EditorLocalization.Get("GameLoadCheckpoint");
@@ -508,6 +511,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         _logicText.IsVisible = !string.IsNullOrEmpty(_logicText.Text);
         _gameStatus.Text = _gameMode && _paused ? EditorLocalization.Get("ButtonPause") + " · Esc" : _runtimeService.GameStatus();
         _gameStatus.IsVisible = !string.IsNullOrEmpty(_gameStatus.Text);
+        RefreshGameEndingNotice();
         RefreshGameMeters();
         _retry.IsVisible = _runtimeService.GameEnded;
         // Victory always restarts the launch scene, even after reaching checkpoints.

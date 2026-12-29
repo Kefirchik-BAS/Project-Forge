@@ -222,10 +222,11 @@ internal sealed partial class GraphEditorWindow : Window
     }
 
     /// <summary>Builds a scrollable canvas and a separate property panel; no disk writes occur during editing.</summary>
-    internal GraphEditorWindow(ForgeProjectManifest project, ForgeSceneManifest scene, SceneGraphSource? source, ForgeSceneManifest[]? catalog = null, Guid? attachTrigger = null, int scriptRecipe = 0, Guid? initialNode = null, InteractionScriptSettings? interaction = null, bool allowSceneSwitch = true, GraphSession? session = null, CollectibleScriptSettings? collectible = null, ObjectiveGateSettings? objective = null, QuestTurnInSettings? quest = null, LockedPortalSettings? lockedPortal = null, SharedSwitchSettings? sharedSwitch = null, CompositeGateSettings? compositeGate = null, ProgressZoneSettings? progressZone = null, TimedActivationSettings? timedActivation = null, StagedConversationSettings? stagedConversation = null, BranchConversationSettings? branchConversation = null, ChoicePortalSettings? choicePortal = null)
+    internal GraphEditorWindow(ForgeProjectManifest project, ForgeSceneManifest scene, SceneGraphSource? source, ForgeSceneManifest[]? catalog = null, Guid? attachTrigger = null, int scriptRecipe = 0, Guid? initialNode = null, InteractionScriptSettings? interaction = null, bool allowSceneSwitch = true, GraphSession? session = null, CollectibleScriptSettings? collectible = null, ObjectiveGateSettings? objective = null, QuestTurnInSettings? quest = null, LockedPortalSettings? lockedPortal = null, SharedSwitchSettings? sharedSwitch = null, CompositeGateSettings? compositeGate = null, ProgressZoneSettings? progressZone = null, TimedActivationSettings? timedActivation = null, StagedConversationSettings? stagedConversation = null, BranchConversationSettings? branchConversation = null, ChoicePortalSettings? choicePortal = null,CraftingSettings? crafting=null)
     {
         _project = project; _scene = scene; _digest = source?.Digest; _clipboardSession = session;
-        var triggers = ProjectService.GraphTriggers(scene);
+        var colliders = ProjectService.GraphColliderTargets(scene);
+        var triggers = colliders.Triggers;
         _targets = (catalog ?? []).Where(level => level.SceneId != scene.SceneId).ToArray();
         var targetIds = ProjectService.GraphSceneTargets(scene, _targets);
         var entities = ProjectService.GraphEntities(scene);
@@ -237,9 +238,9 @@ internal sealed partial class GraphEditorWindow : Window
         var animations = animationTargets.Animations;
         var animationClips = animationTargets.Clips;
         var animationMarkers = animationTargets.Markers;
-        var dynamicBodies = ProjectService.GraphDynamicBodies(scene);
-        var solidBodies = ProjectService.GraphSolidBodies(scene);
-        var angularBodies = ProjectService.GraphAngularBodies(scene);
+        var dynamicBodies = colliders.Dynamic;
+        var solidBodies = colliders.Solid;
+        var angularBodies = colliders.Angular;
         var transformTargets = ProjectService.GraphTransformTargets(scene);
         var sceneLights = ProjectService.GraphLights(scene);
         var sceneEmitters = ProjectService.GraphEmitters(scene);
@@ -458,6 +459,7 @@ internal sealed partial class GraphEditorWindow : Window
         _duplicate.Name = "GraphDuplicateButton";
         ToolTip.SetTip(_duplicate, T("GraphGroupCopyHelp"));
         advanced.Children.Add(_duplicate);
+        BuildVariablePasteTool(advanced);
         _disconnect = MakeButton("GraphDisconnect", () =>
         {
             if (_armed is { } output) { _draft.Disconnect(output.Id, output.Port); _armed = null; Refresh(); }
@@ -641,7 +643,7 @@ internal sealed partial class GraphEditorWindow : Window
         {
             if (e.Handled) return;
             // Only the focused graph canvas receives these shortcuts, never search or editable fields.
-            if (!_saving && !_groupDeletePending && !_groupDisconnectPending && !_canvasPointerBusy && _scroll.IsFocused && ReferenceEquals(e.Source, _scroll))
+            if (!_saving && !_groupDeletePending && !_groupDisconnectPending && !_variablePastePending && !_canvasPointerBusy && _scroll.IsFocused && ReferenceEquals(e.Source, _scroll))
             {
                 if (e.Key == Key.A && e.KeyModifiers == KeyModifiers.Control)
                 { SelectAllCanvasNodes(); e.Handled = true; return; }
@@ -649,6 +651,8 @@ internal sealed partial class GraphEditorWindow : Window
                 { CopyCanvasNodes(); e.Handled = true; return; }
                 if (e.Key == Key.V && e.KeyModifiers == KeyModifiers.Control)
                 { TryEdit(PasteCanvasNodes); e.Handled = true; return; }
+                if (e.Key == Key.V && e.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Shift))
+                { e.Handled = true; _ = ReviewVariablePasteAsync(); return; }
                 if (e.Key == Key.Space && e.KeyModifiers == KeyModifiers.Control)
                 {
                     var x = (_scroll.Offset.X + _scroll.Viewport.Width / 2) / _zoom - _originX;
@@ -724,6 +728,8 @@ internal sealed partial class GraphEditorWindow : Window
                         objective ?? throw new InvalidOperationException(T("ScriptObjectiveInvalid"))),
                     6 or 8 => _draft.AttachQuestTurnIn(_scene,_scene.Entities.Single(e=>e.Id==trigger),
                         quest??throw new InvalidOperationException(T("ScriptQuestInvalid"))),
+                    16 => _draft.AttachCrafting(_scene,_scene.Entities.Single(e=>e.Id==trigger),
+                        crafting??throw new InvalidOperationException(T("ScriptCraftInvalid"))),
                     15 => _draft.AttachChoicePortal(_scene.Entities.Single(e=>e.Id==trigger),
                         choicePortal??throw new InvalidOperationException(T("ScriptChoicePortalInvalid"))),
                     14 => _draft.AttachBranchConversation(_scene,_scene.Entities.Single(e=>e.Id==trigger),
@@ -1789,6 +1795,7 @@ internal sealed partial class GraphEditorWindow : Window
             BuildGroupLayoutTools();
             BuildGroupValueTools();
             _inspector.Children.Add(Label(T("GraphGroupCopyHelp")));
+            BuildPortableSelectionTool();
             if (!_draft.CanDuplicateGroup(_groupNodes)) _inspector.Children.Add(Label(T("GraphGroupUnavailable")));
             return;
         }

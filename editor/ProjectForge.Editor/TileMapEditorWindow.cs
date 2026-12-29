@@ -15,6 +15,7 @@ internal sealed class TileMapDraft
     private readonly Dictionary<(int Layer,int X,int Y),TileCell> _cells;
     private readonly List<CellChange[]> _undo = [], _redo = [];
     internal int Count => _cells.Count;
+    internal long Revision { get; private set; }
     internal bool CanUndo => _undo.Count>0;
     internal bool CanRedo => _redo.Count>0;
     internal TileMapDraft(SceneTileMap source) => _cells=source.Cells.ToDictionary(c=>(c.Layer,c.X,c.Y));
@@ -76,6 +77,59 @@ internal sealed class TileMapDraft
         return Commit(changes.ToArray(),cellSize);
     }
 
+    /// <summary>Construct a move from the immutable copied rectangle, clearing only occupied original cells.</summary>
+    private CellChange[] MoveChanges(TileMapMoveSource source,(int X,int Y) target,out TileCell[] conflicts)
+    {
+        if(source.Revision!=Revision||source.Layer is <0 or >=SceneTileMap.LayerCount||
+            !source.Stamp.Fits(source.Origin,source.CellSize)||!source.Stamp.Fits(target,source.CellSize))
+            throw new InvalidDataException(EditorLocalization.Get("TileMoveStale"));
+        var actual=Copy(source.Origin,(source.Origin.X+source.Stamp.Width-1,source.Origin.Y+source.Stamp.Height-1),
+            source.CellSize,source.Layer,source.Stamp.AllLayers);
+        if(!actual.Tiles.SequenceEqual(source.Stamp.Tiles))throw new InvalidDataException(EditorLocalization.Get("TileMoveStale"));
+        var original=source.Stamp.Tiles.Select(t=>(Layer:source.Stamp.AllLayers?t.Layer:source.Layer,
+            X:source.Origin.X+t.X,Y:source.Origin.Y+t.Y)).ToHashSet();
+        var overlay=original.ToDictionary(key=>key,_=>(TileCell?)null);
+        var overwritten=new List<TileCell>();
+        foreach(var tile in source.Stamp.Tiles)
+        {
+            var key=(Layer:source.Stamp.AllLayers?tile.Layer:source.Layer,X:target.X+tile.X,Y:target.Y+tile.Y);
+            if(!original.Contains(key)&&_cells.TryGetValue(key,out var outside))overwritten.Add(outside);
+            overlay[key]=tile with{X=key.X,Y=key.Y,Layer=key.Layer};
+        }
+        conflicts=overwritten.ToArray();
+        return overlay.Select(p=>new CellChange(p.Key,_cells.GetValueOrDefault(p.Key),p.Value))
+            .Where(change=>change.Before!=change.After).ToArray();
+    }
+
+    /// <summary>Review the complete move, including exact outside occupied cells and collision rectangle budget.</summary>
+    internal TileMapMoveReview ReviewMove(TileMapMoveSource source,(int X,int Y) target,bool overwrite)
+    {
+        if(source.Revision!=Revision)return new(target,overwrite,[],0,"TileMoveStale");
+        if(!source.Stamp.Fits(target,source.CellSize))return new(target,overwrite,[],0,"TileMoveOutside");
+        var changes=MoveChanges(source,target,out var conflicts);
+        if(changes.Length==0)return new(target,overwrite,conflicts,0,"TileMoveNoChange");
+        if(conflicts.Length>0&&!overwrite)return new(target,overwrite,conflicts,changes.Length,"TileMoveOccupied");
+        // Translation cannot grow the number/asset bytes of cells; disjoint/overlapping collisions can still split rectangles.
+        if(changes.Any(c=>c.Before?.Solid==true||c.After?.Solid==true))
+        {
+            var next=new Dictionary<(int Layer,int X,int Y),TileCell>(_cells);
+            foreach(var change in changes)
+                if(change.After is null)next.Remove(change.Cell);else next[change.Cell]=change.After;
+            _=SceneTileMap.BuildCollisionRects(source.CellSize,next.Values);
+        }
+        return new(target,overwrite,conflicts,changes.Length,null);
+    }
+
+    /// <summary>Revalidate the exact reviewed request and commit the original/destination union in one history entry.</summary>
+    internal bool Move(TileMapMoveSource source,TileMapMoveReview review)
+    {
+        var current=ReviewMove(source,review.Target,review.Overwrite);
+        if(!review.CanApply||!current.CanApply||current.Changed!=review.Changed||
+            !current.Conflicts.SequenceEqual(review.Conflicts))
+            throw new InvalidDataException(EditorLocalization.Get("TileMoveStale"));
+        return Commit(MoveChanges(source,review.Target,out _),source.CellSize);
+    }
+
     /// <summary>Preflight shared limits and collision geometry for any heterogeneous or uniform operation.</summary>
     private bool Commit(CellChange[] changes,int cellSize)
     {
@@ -103,6 +157,7 @@ internal sealed class TileMapDraft
         _undo.Add(changes);
         if (_undo.Count>64) _undo.RemoveAt(0);
         _redo.Clear();
+        Revision++;
         return true;
     }
 
@@ -115,6 +170,7 @@ internal sealed class TileMapDraft
         var changes=from[^1];from.RemoveAt(from.Count-1);
         foreach(var change in changes) Set(change.Cell,redo?change.After:change.Before);
         to.Add(changes);
+        Revision++;
     }
 
     /// <summary>Replace or remove one sparse cell, retaining all unrelated cells.</summary>
@@ -128,6 +184,25 @@ internal sealed class TileMapDraft
 internal sealed class TileMapEditorWindow : Window
 {
     internal const int Columns=24,Rows=18,PixelCell=26;
+    /// <summary>Index a bounded unique stamp into caller-local layer slots; malformed previews retain the old lookup path.</summary>
+    internal static bool TryIndexStampPreview(TileMapStamp stamp, Span<int> slots)
+    {
+        if (stamp.Width is < 1 or > Columns || stamp.Height is < 1 or > Rows ||
+            stamp.Tiles.Count < 1 || stamp.Tiles.Count > stamp.Width * stamp.Height * SceneTileMap.LayerCount ||
+            slots.Length < stamp.Width * stamp.Height * SceneTileMap.LayerCount) return false;
+        slots[..(stamp.Width * stamp.Height * SceneTileMap.LayerCount)].Fill(-1);
+        for (int i = 0; i < stamp.Tiles.Count; i++)
+        {
+            var tile = stamp.Tiles[i];
+            if (tile is null || tile.X < 0 || tile.X >= stamp.Width || tile.Y < 0 || tile.Y >= stamp.Height ||
+                (stamp.AllLayers ? tile.Layer is < 0 or >= SceneTileMap.LayerCount : tile.Layer != 0)) return false;
+            int slot = (tile.Y * stamp.Width + tile.X) * SceneTileMap.LayerCount + tile.Layer;
+            if (slots[slot] >= 0) return false;
+            slots[slot] = i;
+        }
+        return true;
+    }
+
     private readonly TileMapDraft _draft;
     private readonly string _directory;
     internal string? LastImportedAsset { get; private set; }
@@ -138,6 +213,9 @@ internal sealed class TileMapEditorWindow : Window
     private TileMapStamp? _stamp;
     private int _stampCellSize;
     private ReviewedTileStamp? _loadedStamp;
+    private TileMapMoveSource? _moveSource;
+    private readonly Button _moveRegion;
+    private bool _movingRegion;
     private readonly CheckBox _solid;
     private readonly ComboBox _collisionLayer;
     private readonly CheckBox[] _collisionMask;
@@ -206,6 +284,7 @@ internal sealed class TileMapEditorWindow : Window
                 RefreshStatus(int.TryParse(_size.Text,out int size)&&size==reviewed.Preset.CellSize?null:
                     EditorLocalization.Format("TileStampSizeMismatch",reviewed.Preset.CellSize,_size.Text??""));
             }
+            else if(_moveSource is not null){_surface.Cancel();RefreshStatus(null);}
         };
         _stampHoles.IsCheckedChanged+=(_,_)=>{_surface.Cancel();RefreshStatus(null);};
         var toolbar=new WrapPanel { Orientation=Orientation.Horizontal };
@@ -275,6 +354,10 @@ internal sealed class TileMapEditorWindow : Window
         var stampLibrary = new Button { Name = "TileStampLibrary", Content = T("TileStampLibrary") };
         stampLibrary.Click += async (_, _) => await OpenStampLibraryAsync();
         Preset(stampLibrary);
+        _moveRegion=new Button{Name="TileMoveRegion",Content=T("TileMoveRegion"),IsEnabled=false};
+        ToolTip.SetTip(_moveRegion,T("TileMoveHelp"));
+        _moveRegion.Click+=async(_,_)=>await OpenMoveRegionAsync();
+        Preset(_moveRegion);
         RefreshPresets(null);
         var controls=new StackPanel{Spacing=3,Children={toolbar,nav,layers,filters,presets}};
         var grid=new Grid{Margin=new Thickness(10),RowDefinitions=new RowDefinitions("Auto,*,Auto,Auto")};
@@ -478,6 +561,7 @@ internal sealed class TileMapEditorWindow : Window
     /// <summary>Keep the copied rectangle in this dialog only; switch directly to reusable placement mode.</summary>
     private void CopyStamp((int X,int Y) first,(int X,int Y) last,int size,int layer,bool allLayers)
     {
+        _moveSource=null;
         var stamp=_draft.Copy(first,last,size,layer,allLayers);
         ReviewedTileStamp? reviewed=null;
         // A composite operation can affect four layers. Review exact source asset bytes even for a
@@ -502,6 +586,7 @@ internal sealed class TileMapEditorWindow : Window
         _stamp=stamp;
         if(resetHoles)_stampHoles.IsChecked=false; // Never inherit an all-layer erase policy across copied scopes.
         _stampCellSize=size; _loadedStamp=reviewed;
+        _moveSource=new((Math.Min(first.X,last.X),Math.Min(first.Y,last.Y)),size,layer,_draft.Revision,stamp);
         _mode.SelectedIndex=(int)TileMapPaintMode.Stamp;
         RefreshStatus(null);
     }
@@ -525,6 +610,7 @@ internal sealed class TileMapEditorWindow : Window
                 if(_cache.Get(asset.Path) is not {} image||image.PixelSize!=asset.Size)
                     throw new InvalidDataException(T("TileStampSourceInvalid")+": "+asset.Path);
             TileStampStore.ConfirmAssets(_directory,reviewed.Assets);
+            _moveSource=null;
             _stamp=reviewed.Preset.ToStamp();_stampCellSize=reviewed.Preset.CellSize;_loadedStamp=reviewed;
             if(!reviewed.Preset.AllLayers)_layer.SelectedIndex=reviewed.Preset.Layer;
             // All-layer deletion must be re-armed explicitly on each load, even if a preset remembers it.
@@ -534,6 +620,43 @@ internal sealed class TileMapEditorWindow : Window
         }
         catch(Exception error) when(error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {RefreshStatus(error.Message);}
+    }
+
+    /// <summary>Only a local copy of the exact current draft and cell size can be moved; library stamps cannot be removed.</summary>
+    private bool CanMoveRegion()=>!_movingRegion&&_moveSource is {} source&&ReferenceEquals(_stamp,source.Stamp)&&
+        source.Revision==_draft.Revision&&int.TryParse(_size.Text,out int size)&&size==source.CellSize;
+
+    /// <summary>Read-only review first, then one complete overlap-safe move into the local map draft.</summary>
+    private async Task OpenMoveRegionAsync()
+    {
+        if(!CanMoveRegion()||_moveSource is not {} source)return;
+        _surface.Cancel();_movingRegion=true;
+        try
+        {
+            ConfirmLoadedStamp(source.Stamp,source.CellSize);
+            var review=await new TileMapMoveWindow(source,_draft).ShowDialog<TileMapMoveReview?>(this);
+            if(review is null)return;
+            if(!ReferenceEquals(source,_moveSource)||!ReferenceEquals(source.Stamp,_stamp)||
+                source.Revision!=_draft.Revision||ReadSize()!=source.CellSize)
+                throw new InvalidDataException(T("TileMoveStale"));
+            ConfirmLoadedStamp(source.Stamp,source.CellSize);
+            if(_draft.Move(source,review))
+            {
+                _moveSource=null;
+                if(!source.Stamp.FitsPage(review.Target,(_x,_y)))
+                    Navigate(review.Target.X-(Columns-source.Stamp.Width)/2,review.Target.Y-(Rows-source.Stamp.Height)/2);
+                RefreshStatus(EditorLocalization.Format("TileMoveDone",source.Stamp.Tiles.Count,review.Target.X,review.Target.Y));
+                return;
+            }
+        }
+        catch(Exception error) when(error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {RefreshStatus(error.Message);return;}
+        finally
+        {
+            _movingRegion=false;
+            _moveRegion.IsEnabled=CanMoveRegion();
+        }
+        RefreshStatus(null);
     }
 
     /// <summary>A reviewed library or composite stamp keeps its exact cell size and asset revisions through each placement.</summary>
@@ -574,6 +697,11 @@ internal sealed class TileMapEditorWindow : Window
                 ?_stamp is {} stamp?" · "+EditorLocalization.Format("TileStampSize",stamp.Width,stamp.Height,stamp.Tiles.Count)+
                     (stamp.AllLayers?" · "+CompositeLayerCounts(stamp.Tiles):""):""
                 :mode!=TileMapPaintMode.AutoTerrain&&_region is {} r?" · "+EditorLocalization.Format("TileRegionInfo",r.X,r.Y,r.Width,r.Height):"")+" · "+hint;
+        if(_moveRegion is not null)
+        {
+            _moveRegion.IsEnabled=CanMoveRegion();
+            if(error is null&&_moveRegion.IsEnabled)_status.Text+=" · "+T("TileMoveReady");
+        }
         _undo.IsEnabled=_draft.CanUndo;_redo.IsEnabled=_draft.CanRedo;_surface.InvalidateVisual();
     }
 
@@ -719,19 +847,39 @@ internal sealed class TileMapEditorWindow : Window
             {
                 bool fits=stamp.FitsPage(anchor,(ox,oy));
                 try{fits&=stamp.Fits(anchor,selection().Size);}catch(InvalidDataException){fits=false;}
-                var tiles=stamp.Tiles.OrderBy(t=>t.Layer).ToLookup(t=>(t.X,t.Y));
+                Span<int> slots = stackalloc int[Columns * Rows * SceneTileMap.LayerCount];
+                bool indexed = true;
+#if FORGE_EDITOR_TEST
+                indexed = Environment.GetEnvironmentVariable("FORGE_DISABLE_TILE_STAMP_PREVIEW_INDEX") != "1";
+#endif
+                indexed = indexed && TryIndexStampPreview(stamp, slots);
+                var tiles = indexed ? null : stamp.Tiles.OrderBy(t=>t.Layer).ToLookup(t=>(t.X,t.Y));
                 for(int dy=0;dy<stamp.Height;dy++)
                 for(int dx=0;dx<stamp.Width;dx++)
                 {
                     int x=anchor.X-ox+dx,y=anchor.Y-oy+dy;
                     if(x<0||x>=Columns||y<0||y>=Rows) continue;
                     var rect=new Rect(x*PixelCell,y*PixelCell,PixelCell,PixelCell);
-                    var members=tiles[(dx,dy)];
                     bool occupied=false,solid=false;int count=0;
-                    foreach(var tile in members)
+                    if(indexed)
                     {
-                        using(context.PushOpacity(.65)) TileMapCanvas.DrawTile(context,bitmap(tile.AssetPath),rect,tile.Region,tile.Orientation);
-                        occupied=true;solid|=tile.Solid;count++;
+                        int first=(dy*stamp.Width+dx)*SceneTileMap.LayerCount;
+                        for(int layerIndex=0;layerIndex<SceneTileMap.LayerCount;layerIndex++)
+                        {
+                            int member=slots[first+layerIndex];
+                            if(member<0)continue;
+                            var tile=stamp.Tiles[member];
+                            using(context.PushOpacity(.65)) TileMapCanvas.DrawTile(context,bitmap(tile.AssetPath),rect,tile.Region,tile.Orientation);
+                            occupied=true;solid|=tile.Solid;count++;
+                        }
+                    }
+                    else
+                    {
+                        foreach(var tile in tiles![(dx,dy)])
+                        {
+                            using(context.PushOpacity(.65)) TileMapCanvas.DrawTile(context,bitmap(tile.AssetPath),rect,tile.Region,tile.Orientation);
+                            occupied=true;solid|=tile.Solid;count++;
+                        }
                     }
                     if(solid)context.DrawRectangle(null,solidPen,rect.Deflate(2));
                     bool erasesHoles=stampChoice.Holes&&count<(stamp.AllLayers?SceneTileMap.LayerCount:1);

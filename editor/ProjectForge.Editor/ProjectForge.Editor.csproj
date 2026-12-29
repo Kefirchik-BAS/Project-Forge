@@ -45,10 +45,12 @@
     <Compile Include="../../tests/EditorHistory/ProjectTemplateCatalogSmoke.cs" Link="ProjectTemplateCatalogSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/CSharpSourceCheckSmoke.cs" Link="CSharpSourceCheckSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/CSharpParametersSmoke.cs" Link="CSharpParametersSmoke.cs" />
+    <Compile Include="../../tests/EditorHistory/GroupCSharpParametersSmoke.cs" Link="GroupCSharpParametersSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/GameExportReadinessSmoke.cs" Link="GameExportReadinessSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/SaveRevisionSmoke.cs" Link="SaveRevisionSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/SceneBackgroundCopySmoke.cs" Link="SceneBackgroundCopySmoke.cs" />
     <Compile Include="../../tests/EditorHistory/SpriteSwapSmoke.cs" Link="SpriteSwapSmoke.cs" />
+    <Compile Include="../../tests/EditorHistory/AnimationSpriteSwapSmoke.cs" Link="AnimationSpriteSwapSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/GroupColliderSmoke.cs" Link="GroupColliderSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/GroupColliderCopySmoke.cs" Link="GroupColliderCopySmoke.cs" />
     <Compile Include="../../tests/EditorHistory/GroupEffectCopySmoke.cs" Link="GroupEffectCopySmoke.cs" />
@@ -73,6 +75,7 @@
     <Compile Include="../../tests/EditorHistory/GraphNodeValuesSmoke.cs" Link="GraphNodeValuesSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/InspectorHeaderSmoke.cs" Link="InspectorHeaderSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/ObjectResourceSourcesSmoke.cs" Link="ObjectResourceSourcesSmoke.cs" />
+    <Compile Include="../../tests/EditorHistory/LiveResourceUsageSmoke.cs" Link="LiveResourceUsageSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/SpriteUsageNavigationSmoke.cs" Link="SpriteUsageNavigationSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/HierarchyDragSmoke.cs" Link="HierarchyDragSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/AdventureExportSmoke.cs" Link="AdventureExportSmoke.cs" />
@@ -90,6 +93,7 @@
     <Compile Include="../../tests/EditorHistory/GraphTransformSmoke.cs" Link="GraphTransformSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/CompositeTileStampSmoke.cs" Link="CompositeTileStampSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/TileStampLibrarySmoke.cs" Link="TileStampLibrarySmoke.cs" />
+    <Compile Include="../../tests/EditorHistory/TileRegionMoveSmoke.cs" Link="TileRegionMoveSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/TileMapSmoke.cs" Link="TileMapSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/SpriteRegionSmoke.cs" Link="SpriteRegionSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/ParticleEditorSmoke.cs" Link="ParticleEditorSmoke.cs" />

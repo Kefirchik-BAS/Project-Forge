@@ -11,7 +11,7 @@ namespace ProjectForge.Editor;
 internal sealed class GameControlsWindow : Window
 {
     internal sealed record Section(string Heading,bool Live,string MovementKeys,bool HasMovement,bool Platform,bool Jump,
-        string[] Press,string[] Release,(string Caption,bool Enabled)[] Buttons,IReadOnlyDictionary<(string Key,bool Pressed),string>? Labels=null);
+        string[] Press,string[] Release,(string Caption,bool Enabled)[] Buttons,IReadOnlyDictionary<(string Key,bool Pressed),string>? Labels=null,SceneGameBriefing? Briefing=null);
 
     internal GameControlsWindow(params Section[] sections)
     {
@@ -26,6 +26,7 @@ internal sealed class GameControlsWindow : Window
             string suffix=index.ToString(System.Globalization.CultureInfo.InvariantCulture);
             Row("GameControlsHeading"+suffix,section.Heading,true);
             if(!section.Live)Row("GameControlsAuthored"+suffix,L("GameControlsAuthored"));
+            if(section.Briefing is {HasContent:true} briefing)Row("GameControlsBriefing"+suffix,briefing.Describe());
             string keys=section.MovementKeys;
             string movement=!section.HasMovement?L("GameControlsNoMovement"):section.Platform
                 ? EditorLocalization.Format("GameControlsPlatform",keys[1],keys[3],keys[2])
@@ -76,6 +77,6 @@ internal sealed class GameControlsWindow : Window
             graph.Document.Nodes.Any(node=>node.Id==e.EntryNodeId&&SceneGraphDraft.ReadValue(node,"key")==key))).ToArray();
         bool jump=shape is {Dynamic:true,Gravity:not 0}||moving3d.Any(e=>e.Character is {JumpSpeed:>0});
         return new(heading,false,SceneMovementKeys.Read(scene),player is not null||moving3d.Length>0,shape is {Dynamic:true,Platformer:true,Gravity:not 0},
-            jump,Bound(GraphNodeTypes.KeyDown),Bound(GraphNodeTypes.KeyUp),[],GameInputLabels.ForHelp(scene,graph?.Document));
+            jump,Bound(GraphNodeTypes.KeyDown),Bound(GraphNodeTypes.KeyUp),[],GameInputLabels.ForHelp(scene,graph?.Document),SceneGameBriefing.Read(scene));
     }
 }

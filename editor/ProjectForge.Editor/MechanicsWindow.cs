@@ -30,6 +30,7 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
         new("CompositeGate", "Gameplay", "scripttrigger", 0),
         new("QuestTurnIn", "Gameplay", "scripttrigger", 0),
         new("RepeatableExchange", "Gameplay", "scripttrigger", 0),
+        new("TwoResourceCrafting", "Gameplay", "scripttrigger", 0),
         new("SharedSwitch", "Gameplay", "scripttrigger", 0),
         new("ProgressZone", "Gameplay", "scripttrigger", 0),
         new("TimedActivation", "Gameplay", "scripttrigger", 0),
@@ -164,7 +165,7 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
         if ((Id is "ObjectiveGate" or "CompositeGate" or "ChoicePortal") && !ObjectiveGateSettings.SupportsEntity(entity, allowMissingCollider: true))
             return "ScriptObjectiveIneligible";
         if ((Id is "LockedPortal" or "ChoicePortal") && !portalAvailable) return "PresetPortalNoScenes";
-        if ((Id is "QuestTurnIn" or "RepeatableExchange" or "SharedSwitch" or "ProgressZone" or "TimedActivation" or "StagedConversation" or "BranchConversation" or "LockedPortal") && !QuestTurnInSettings.SupportsEntity(entity,allowMissingCollider:true))
+        if ((Id is "QuestTurnIn" or "RepeatableExchange" or "TwoResourceCrafting" or "SharedSwitch" or "ProgressZone" or "TimedActivation" or "StagedConversation" or "BranchConversation" or "LockedPortal") && !QuestTurnInSettings.SupportsEntity(entity,allowMissingCollider:true))
             return "ScriptObjectiveIneligible";
         if (Kind is "trigger" or "scripttrigger" or "portal" && (player.Id == entity.Id || box is { Dynamic: true }))
             return "PresetTriggerConflict";

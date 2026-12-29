@@ -159,8 +159,8 @@ public sealed partial class ProjectService
     /// <summary>Instantiate a complete independent copy, preserving internal links and world-space poses.</summary>
     internal async Task<ForgeSceneEntity[]> InstantiatePrefabEntitiesAsync(ForgeProjectManifest project, string fileName)
     {
-        var result = RemapPrefabEntities(await ReadPrefabEntitiesAsync(project, fileName).ConfigureAwait(false))
-            .Select(entity => SceneMaterials.ResolvePrefabEntity(entity, project.Materials)).ToArray();
+        var result = SceneMaterials.ResolvePrefabEntities(
+            RemapPrefabEntities(await ReadPrefabEntitiesAsync(project, fileName).ConfigureAwait(false)), project.Materials);
         ValidateSceneEntities(result);
         return result;
     }

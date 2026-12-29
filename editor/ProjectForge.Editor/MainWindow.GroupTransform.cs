@@ -23,6 +23,7 @@ public partial class MainWindow
         RefreshGroupColliderActions(group, editable);
         RefreshGroupColliderCopyActions(group, editable, hasCollider);
         RefreshGroupEffectActions(group,editable,groupIds);
+        RefreshGroupParameterActions(group,editable,groupIds);
         RefreshGroupAnimationActions(group, editable);
         RefreshGroupRuntimeActions(group, editable);
     }

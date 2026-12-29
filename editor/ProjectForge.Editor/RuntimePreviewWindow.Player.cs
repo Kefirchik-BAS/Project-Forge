@@ -28,10 +28,11 @@ internal sealed partial class RuntimePreviewWindow
         // A victorious run already exposes the existing fresh-run action; avoid a duplicate button.
         _newSession.IsVisible=show&&!_runtimeService.GameWon;
         _gameAudioOptions.IsVisible=show;
-        _newSession.IsEnabled=_newSession.IsVisible&&!_newSessionConfirming&&!_overwriteConfirming;
-        _saveSlots.IsEnabled=!_newSessionConfirming&&!_overwriteConfirming;
-        _saveCheckpoint.IsEnabled = show && _saveStorageAvailable && _slotReviewAvailable && !AutoSlotSelected && _runtimeService.HasCheckpoint && !_newSessionConfirming && !_overwriteConfirming;
-        _loadCheckpoint.IsEnabled = show && _hasSaveSlot && !_newSessionConfirming && !_overwriteConfirming;
+        RefreshGameNavigation();
+        _newSession.IsEnabled=_newSession.IsVisible&&!_newSessionConfirming&&!_overwriteConfirming&&!_gameExitConfirming;
+        _saveSlots.IsEnabled=!_newSessionConfirming&&!_overwriteConfirming&&!_gameExitConfirming;
+        _saveCheckpoint.IsEnabled = show && _saveStorageAvailable && _slotReviewAvailable && !AutoSlotSelected && _runtimeService.HasCheckpoint && !_newSessionConfirming && !_overwriteConfirming && !_gameExitConfirming;
+        _loadCheckpoint.IsEnabled = show && _hasSaveSlot && !_newSessionConfirming && !_overwriteConfirming && !_gameExitConfirming;
         if (show)
         {
             string summary=_selectedSlotSummary??EditorLocalization.Get("GameSaveSlotEmpty");
@@ -60,7 +61,7 @@ internal sealed partial class RuntimePreviewWindow
 
     /// <summary>Load the project before opening a window. Only data loading runs off the UI thread.</summary>
     internal static RuntimePreviewWindow OpenGame(string path, string? saveRoot = null, bool allowPackagedCSharp = false,
-        CheckpointSave? initialSave=null,Guid? expectedProjectId=null,bool persistPlayerOptions=false)
+        CheckpointSave? initialSave=null,Guid? expectedProjectId=null,bool persistPlayerOptions=false,GameBriefingReview? briefingReview=null)
     {
         var (project, catalog, graphs) = Task.Run(async () =>
         {
@@ -73,9 +74,10 @@ internal sealed partial class RuntimePreviewWindow
         }).GetAwaiter().GetResult();
         if(expectedProjectId is {} expected&&project.ProjectId!=expected)
             throw new InvalidDataException(EditorLocalization.Get("GameLaunchProjectChanged"));
+        briefingReview?.RequireCurrent(project,catalog);
         if (allowPackagedCSharp && CSharpExportPackage.IsOwnGameBundle(path) &&
             (SceneCSharpBehaviour.HasBindings(catalog) || Directory.Exists(Path.Combine(Path.GetDirectoryName(path)!, CSharpExportPackage.Folder))))
-            return CSharpExportPackage.Open(path, saveRoot,initialSave,expectedProjectId,persistPlayerOptions);
+            return CSharpExportPackage.Open(path, saveRoot,initialSave,expectedProjectId,persistPlayerOptions,briefingReview);
         if (SceneCSharpBehaviour.HasBindings(catalog))
         {
             throw new InvalidDataException(EditorLocalization.Get("BoundExportUnsupported"));
@@ -119,6 +121,7 @@ internal sealed partial class RuntimePreviewWindow
             };
             game.ConfigureGamePlayerPreferences(preferencesStore,preferences,preferencesUnavailable);
             game.RefreshGameDisplayLabels();
+            game.SetAuthoredGameEnding(scene);
             game.ShowPreparedScene3D(scene);
             game.EnableGameMode(project, scene, launchScene, catalog, StartWorld, saveRoot);
 #if FORGE_EDITOR_TEST
@@ -192,6 +195,7 @@ internal sealed partial class RuntimePreviewWindow
                 _runtimeService.Dispose();
                 _runtimeService = startWorld(level, checkpoint, session,RequestedGameMasterVolume);
                 current = level;
+                SetAuthoredGameEnding(level);
                 menuEnded=false;
                 ObserveUserBehaviourDiagnostics();
                 SetPlaybackState(false);
@@ -212,6 +216,7 @@ internal sealed partial class RuntimePreviewWindow
                 RefreshGameSaveControls();
                 timer.Stop();
                 _gameStatus.IsVisible = true;
+                _gameEndingNotice.IsVisible=false;
                 _gameStatus.Text = EditorLocalization.Format("GameSceneFailed", error.Message);
                 _retry.IsVisible = false;
                 _meters.IsVisible = false;
@@ -269,7 +274,7 @@ internal sealed partial class RuntimePreviewWindow
         };
         PauseRequested += (_, _) =>
         {
-            if (failed || _gameControlsOpen || _newSessionConfirming || _overwriteConfirming || _runtimeService.GameEnded) return;
+            if (failed || _gameExitConfirming || _gameControlsOpen || _newSessionConfirming || _overwriteConfirming || _runtimeService.GameEnded) return;
             if (!_paused) { _saveStatus.Text = ""; CheckSaveSlot(); }
             _runtimeService.SetPaused(!_paused);
             SetPlaybackState(!_paused);
@@ -279,7 +284,7 @@ internal sealed partial class RuntimePreviewWindow
         };
         _saveCheckpoint.Click += async (_, _) =>
         {
-            if (failed || _newSessionConfirming || _overwriteConfirming || AutoSlotSelected || !(_paused || _runtimeService.GameEnded) || SelectedStore() is not { } saves ||
+            if (failed || _gameExitConfirming || _newSessionConfirming || _overwriteConfirming || AutoSlotSelected || !(_paused || _runtimeService.GameEnded) || SelectedStore() is not { } saves ||
                 _runtimeService.CaptureCheckpoint() is not { } checkpoint) return;
             var original=_runtimeService;int selection=_saveSlots.SelectedIndex;
             var replacement=GameCheckpointPersistence.Capture(project.ProjectId,current.SceneId,checkpoint);
@@ -302,7 +307,7 @@ internal sealed partial class RuntimePreviewWindow
         };
         _loadCheckpoint.Click += (_, _) =>
         {
-            if (failed || _newSessionConfirming || _overwriteConfirming || !(_paused || _runtimeService.GameEnded) || SelectedStore() is not { } saves) return;
+            if (failed || _gameExitConfirming || _newSessionConfirming || _overwriteConfirming || !(_paused || _runtimeService.GameEnded) || SelectedStore() is not { } saves) return;
             try
             {
                 // All file, project and scene validation happens before disposing the current World.
@@ -326,7 +331,7 @@ internal sealed partial class RuntimePreviewWindow
         }
         _newSession.Click+=async(_,_)=>
         {
-            if(failed||_newSessionConfirming||_overwriteConfirming||!(_paused||_runtimeService.GameEnded)||_runtimeService.GameWon)return;
+            if(failed||_gameExitConfirming||_newSessionConfirming||_overwriteConfirming||!(_paused||_runtimeService.GameEnded)||_runtimeService.GameWon)return;
             var original=_runtimeService;
             _newSessionConfirming=true;RefreshGameSaveControls();
             try
@@ -338,7 +343,7 @@ internal sealed partial class RuntimePreviewWindow
         };
         RetryRequested += (_, _) =>
         {
-            if (failed || _newSessionConfirming || _overwriteConfirming || !_runtimeService.GameEnded) return;
+            if (failed || _gameExitConfirming || _newSessionConfirming || _overwriteConfirming || !_runtimeService.GameEnded) return;
             if (_runtimeService.GameWon)
                 StartNewSession();
             else

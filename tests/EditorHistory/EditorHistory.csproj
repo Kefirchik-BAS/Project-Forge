@@ -8,6 +8,7 @@
     <Compile Remove="ProjectTemplateCatalogSmoke.cs" />
     <Compile Remove="CSharpSourceCheckSmoke.cs" />
     <Compile Remove="CSharpParametersSmoke.cs" />
+    <Compile Remove="GroupCSharpParametersSmoke.cs" />
     <Compile Remove="AdventureCampaignSmoke.cs" />
     <Compile Remove="WindowSmoke.cs" />
     <Compile Remove="GraphGroupDisconnectSmoke.cs" />
@@ -34,6 +35,7 @@
     <Compile Remove="GraphTransformSmoke.cs" />
     <Compile Remove="CompositeTileStampSmoke.cs" />
     <Compile Remove="TileStampLibrarySmoke.cs" />
+    <Compile Remove="TileRegionMoveSmoke.cs" />
     <Compile Remove="TileMapSmoke.cs" />
     <Compile Remove="SpriteRegionSmoke.cs" />
     <Compile Remove="ParticleEditorSmoke.cs" />
@@ -56,6 +58,7 @@
     <Compile Remove="SaveRevisionSmoke.cs" />
     <Compile Remove="SceneBackgroundCopySmoke.cs" />
     <Compile Remove="SpriteSwapSmoke.cs" />
+    <Compile Remove="AnimationSpriteSwapSmoke.cs" />
     <Compile Remove="GroupRenameSmoke.cs" />
     <Compile Remove="ObjectArraySmoke.cs" />
     <Compile Remove="ViewportBookmarksSmoke.cs" />
@@ -72,6 +75,7 @@
     <Compile Remove="GraphNodeValuesSmoke.cs" />
     <Compile Remove="InspectorHeaderSmoke.cs" />
     <Compile Remove="ObjectResourceSourcesSmoke.cs" />
+    <Compile Remove="LiveResourceUsageSmoke.cs" />
     <Compile Remove="SpriteUsageNavigationSmoke.cs" />
     <Compile Remove="HierarchyDragSmoke.cs" />
     <ProjectReference Include="../../engine/managed/ProjectForge.VisualLogic/ProjectForge.VisualLogic.csproj" />

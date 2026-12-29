@@ -11,7 +11,8 @@ namespace ProjectForge.Editor;
 internal sealed class SpriteSwapWindow : Window
 {
     private readonly ProjectResourceEntry[] _targets;
-    private readonly Func<ProjectResourceEntry, Task<SpriteSwapReview>> _inspect;
+    private readonly Func<ProjectResourceEntry, bool, Task<SpriteSwapReview>> _inspect;
+    private readonly CheckBox _includeAnimation = new() { Name = "SpriteSwapIncludeAnimation" };
     private readonly ListBox _list = new() { Name = "SpriteSwapTargets" };
     private readonly TextBox _search = new() { Name = "SpriteSwapSearch", MaxLength = 200 };
     private readonly Button _check = new() { Name = "SpriteSwapInspect", IsEnabled = false };
@@ -25,7 +26,7 @@ internal sealed class SpriteSwapWindow : Window
     private static string T(string key) => EditorLocalization.Get(key);
 
     internal SpriteSwapWindow(ProjectResourceEntry source, IImage? sourcePreview, ProjectResourceEntry[] targets,
-        Func<ProjectResourceEntry, Task<SpriteSwapReview>> inspect)
+        Func<ProjectResourceEntry, bool, Task<SpriteSwapReview>> inspect)
     {
         _targets = targets; _inspect = inspect;
         Title = T("SpriteSwapTitle"); Width = 780; Height = 615; MinWidth = 570; MinHeight = 430;
@@ -35,6 +36,9 @@ internal sealed class SpriteSwapWindow : Window
         intro.Children.Add(new SelectableTextBlock { Text = T("SpriteSwapSource") + " " + source.RelativePath,
             TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.SemiBold });
         intro.Children.Add(new TextBlock { Text = T("SpriteSwapHelp"), TextWrapping = TextWrapping.Wrap });
+        _includeAnimation.Content=T("SpriteSwapIncludeAnimation");
+        ToolTip.SetTip(_includeAnimation,T("SpriteSwapAnimationHelp"));
+        intro.Children.Add(_includeAnimation);
         root.Children.Add(intro);
         var body = new Grid { ColumnDefinitions = new("*,*"), ColumnSpacing = 12 };
         var left = new Grid { RowDefinitions = new("Auto,*,Auto"), RowSpacing = 6 };
@@ -58,10 +62,15 @@ internal sealed class SpriteSwapWindow : Window
         Grid.SetRow(footer, 2); root.Children.Add(footer); Content = root;
         _search.TextChanged += (_, _) => Filter();
         _list.SelectionChanged += (_, _) => { if (_review?.Target != _list.SelectedItem as ProjectResourceEntry) Invalidate(); };
+        _includeAnimation.IsCheckedChanged += (_, _) =>
+        {
+            if(_review?.IncludeAnimation!=(_includeAnimation.IsChecked==true))Invalidate();
+        };
         _check.Click += async (_, _) => await InspectAsync();
         _apply.Click += (_, _) =>
         {
-            if (!_busy && _review is { CanApply: true } review && Equals(review.Target, _list.SelectedItem)) Close(review);
+            if (!_busy && _review is { CanApply: true } review && Equals(review.Target, _list.SelectedItem) &&
+                review.IncludeAnimation==(_includeAnimation.IsChecked==true)) Close(review);
         };
         _cancel.Click += (_, _) => Close();
         Closing += (_, args) => { if (_busy) args.Cancel = true; };
@@ -92,31 +101,38 @@ internal sealed class SpriteSwapWindow : Window
     {
         if (_busy || _list.SelectedItem is not ProjectResourceEntry selected) return;
         Invalidate();
-        _busy = true; _search.IsEnabled = _list.IsEnabled = _check.IsEnabled = _cancel.IsEnabled = false;
+        bool includeAnimation=_includeAnimation.IsChecked==true;
+        _busy = true; _search.IsEnabled = _list.IsEnabled = _check.IsEnabled = _cancel.IsEnabled = _includeAnimation.IsEnabled = false;
         _summary.Text = T("ResourceLoading");
         try
         {
-            var review = await _inspect(selected);
-            if (_closed || !Equals(selected, _list.SelectedItem)) return;
+            var review = await _inspect(selected,includeAnimation);
+            if (_closed || !Equals(selected, _list.SelectedItem)||includeAnimation!=(_includeAnimation.IsChecked==true)) return;
             using var stream = new MemoryStream(review.Bytes, writable: false);
             _bitmap = new Bitmap(stream); _preview.Source = _bitmap; _review = review;
             string[] rows = review.Rows.Take(120).Select(row =>
                 (row.Eligible ? "✓ " : "• ") + row.Name + " · " + row.Id.ToString("D") +
+                (review.IncludeAnimation?(row.ClipId is Guid clipId && row.FrameIndex is int index?
+                    " · "+EditorLocalization.Format("SpriteSwapFrame",row.ClipName??"",clipId,index+1):
+                    " · "+T("SpriteSwapBase")):"") +
                 (row.Region is { } region ? $" [{region.X},{region.Y} {region.Width}×{region.Height}]" : "") +
                 (row.Exclusion is { } reason ? " · " + T(reason) : "")).ToArray();
             _summary.Text = selected.RelativePath + $" · {review.Size.Width}×{review.Size.Height}\n" +
-                EditorLocalization.Format("SpriteSwapCounts", review.Rows.Count(row => row.Eligible),
-                    review.Rows.Count(row => !row.Eligible)) + "\n" +
+                (review.IncludeAnimation?EditorLocalization.Format("SpriteSwapReferenceCounts",review.Rows.Count(row=>row.Eligible&&row.ClipId is null),
+                    review.Rows.Count(row=>row.Eligible&&row.ClipId.HasValue),review.Rows.Where(row=>row.Eligible).Select(row=>row.Id).Distinct().Count(),
+                    review.Rows.Count(row=>!row.Eligible)):
+                    EditorLocalization.Format("SpriteSwapCounts",review.Rows.Count(row=>row.Eligible),review.Rows.Count(row=>!row.Eligible))) + "\n" +
                 (review.Rows.Any(row => row.Exclusion == "SpriteSwapRegionBlocked") ? T("SpriteSwapRegionBlocked") + "\n" : "") +
-                string.Join("\n", rows) + (review.Rows.Length > rows.Length ? "\n" + EditorLocalization.Format("SpriteSwapMore", review.Rows.Length - rows.Length) : "");
+                string.Join("\n", rows) + (review.Rows.Length > rows.Length ? "\n" + EditorLocalization.Format(review.IncludeAnimation?"SpriteSwapMoreReferences":"SpriteSwapMore", review.Rows.Length - rows.Length) : "");
         }
+        catch (InvalidDataException error) { _summary.Text=error.Message; }
         catch (Exception) { _summary.Text = T("SpriteSwapUnavailable"); }
         finally
         {
             _busy = false;
             if (!_closed)
             {
-                _search.IsEnabled = _list.IsEnabled = _cancel.IsEnabled = true;
+                _search.IsEnabled = _list.IsEnabled = _cancel.IsEnabled = _includeAnimation.IsEnabled = true;
                 _check.IsEnabled = _list.SelectedItem is ProjectResourceEntry;
                 _apply.IsEnabled = _review?.CanApply == true;
             }

@@ -125,6 +125,7 @@ public partial class MainWindow
         await Until(()=>Find<Button>(library,"TileStampLibraryLoad").IsEnabled,"Matching stamp not loadable");
         Click(library,"TileStampLibraryLoad");
         await Until(()=>!library.IsVisible&&Find<ComboBox>(targetMap,"TileMapPaintMode").SelectedIndex==(int)TileMapPaintMode.Stamp,"Stamp load did not arm");
+        if(Find<Button>(targetMap,"TileMoveRegion").IsEnabled)throw new Exception("Library stamp incorrectly authorized a source move.");
         if(Find<ComboBox>(targetMap,"TileMapVisualLayer").SelectedIndex!=2||Find<CheckBox>(targetMap,"TileStampHoles").IsChecked!=true||
             Find<Button>(targetMap,"TileMapUndo").IsEnabled)
             throw new Exception("Loaded stamp default layer/hole policy or history incorrect");

@@ -76,8 +76,7 @@ public sealed partial class ProjectService
         }
         if(paths.Length>32)dependencies.Add(new(EditorLocalization.Get("PrefabCatalogAssetLimit"),null,null,false));
         bool rectangles=paths.Length<=32&&!SceneSpriteRegion.InvalidAssets(directory,entities).Any();
-        var resolved=entities.Select(entity=>SceneMaterials.Read(entity) is Guid id&&!project.Materials.Any(m=>m.Id==id)?entity:
-            SceneMaterials.ResolvePrefabEntity(entity,project.Materials)).ToArray();
+        var resolved=SceneMaterials.ResolvePrefabEntities(entities,project.Materials,preview:true);
         bool canLink=false;
         if(source.Manifest.SchemaVersion==1)
         {

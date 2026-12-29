@@ -14,11 +14,11 @@ internal sealed partial class RuntimePreviewWindow
         _gameControls.IsVisible=_gameMode&&!_boundGamePreview;
         _gameControls.Click+=async(_,_)=>
         {
-            if(!_gameMode||_boundGamePreview||_gameSaveFailed||_gameControlsOpen||_newSessionConfirming||_overwriteConfirming||
+            if(!_gameMode||_boundGamePreview||_gameSaveFailed||_gameExitConfirming||_gameControlsOpen||_newSessionConfirming||_overwriteConfirming||
                 !(_paused||_runtimeService.GameEnded))return;
-            _gameControlsOpen=true;_gameControls.IsEnabled=false;
+            _gameControlsOpen=true;_gameControls.IsEnabled=false;RefreshGameNavigation();
             try{await new GameControlsWindow(_runtimeService.DescribeGameControls()).ShowDialog(this);}
-            finally{_gameControlsOpen=false;_gameControls.IsEnabled=true;}
+            finally{_gameControlsOpen=false;_gameControls.IsEnabled=true;if(IsVisible)RefreshGameNavigation();}
         };
         RefreshGameControlsLabel();return _gameControls;
     }

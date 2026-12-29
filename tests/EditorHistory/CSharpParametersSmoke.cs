@@ -19,6 +19,7 @@ public partial class MainWindow
     /// <summary>Exercise the actual authored parameter dialog, saved v2 round trip, and independent real SDK bindings.</summary>
     private async Task VerifyCSharpParametersAsync(DirectoryInfo root)
     {
+        await VerifyGroupCSharpParametersAsync(root);
         static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         static T Find<T>(Window window, string name) where T : Control =>
             window.GetVisualDescendants().OfType<T>().Single(x => x.Name == name);

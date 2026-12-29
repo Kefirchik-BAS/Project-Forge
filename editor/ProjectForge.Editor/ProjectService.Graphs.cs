@@ -49,6 +49,30 @@ public sealed partial class ProjectService
         scene.Entities.Where(entity => SceneBox2D.Read(entity) is { IsTrigger: true })
             .Select(entity => entity.Id).ToHashSet();
 
+    /// <summary>Four independently validated 2D reference families from one scene-local collider traversal.</summary>
+    internal sealed record GraphColliderTargetSets(HashSet<Guid> Triggers, HashSet<Guid> Dynamic,
+        HashSet<Guid> Solid, HashSet<Guid> Angular);
+
+    /// <summary>Decode each collider once for combined graph authoring/compilation, retaining legacy disabled trigger membership.</summary>
+    internal static GraphColliderTargetSets GraphColliderTargets(ForgeSceneManifest scene)
+    {
+        var triggers = new HashSet<Guid>();
+        var dynamicBodies = new HashSet<Guid>();
+        var solid = new HashSet<Guid>();
+        var angular = new HashSet<Guid>();
+        foreach (var entity in scene.Entities)
+        {
+            if (SceneBox2D.Read(entity) is not { } box) continue;
+            if (box.IsTrigger) triggers.Add(entity.Id);
+            if (!entity.Enabled || box.IsTrigger) continue;
+            solid.Add(entity.Id);
+            if (!box.Dynamic || box.Moving) continue;
+            dynamicBodies.Add(entity.Id);
+            if (!box.FixedRotation) angular.Add(entity.Id);
+        }
+        return new(triggers, dynamicBodies, solid, angular);
+    }
+
     /// <summary>Visual graph commands target entities that actually exist in the runtime world.</summary>
     internal static HashSet<Guid> GraphEntities(ForgeSceneManifest scene) =>
         scene.Entities.Where(entity => entity.Enabled).Select(entity => entity.Id).ToHashSet();
@@ -200,16 +224,16 @@ public sealed partial class ProjectService
         return new(animations, clips, markers);
     }
 
-    /// <summary>Compile with the same scene-scoped reference validation, sharing only this call's animation projection.</summary>
+    /// <summary>Compile with the same scene-scoped reference validation, sharing only this call's animation and collider projections.</summary>
     private static CompiledGraph CompileSceneGraph(GraphDocument document, ForgeSceneManifest scene, IReadOnlySet<Guid>? targets)
     {
-        var triggers = GraphTriggers(scene);
+        var colliders = GraphColliderTargets(scene);
         var entities = GraphEntities(scene);
         var buttons = GraphButtons(scene);
         var hud = GraphHudElements(scene);
         var animation = GraphAnimationTargets(scene);
-        return GraphCompiler.Compile(document, triggers, targets, entities, buttons, hud, animation.Animations,
-            animation.Clips, GraphDynamicBodies(scene), GraphSolidBodies(scene), GraphAngularBodies(scene),
+        return GraphCompiler.Compile(document, colliders.Triggers, targets, entities, buttons, hud, animation.Animations,
+            animation.Clips, colliders.Dynamic, colliders.Solid, colliders.Angular,
             GraphTransformTargets(scene), GraphLights(scene), GraphEmitters(scene), GraphObjects3D(scene),
             GraphDynamicBodies3D(scene), GraphPhysicalBodies3D(scene), GraphPositionTargets3D(scene),
             animation.Markers, GraphHudTexts(scene), behaviourKinds:GraphBehaviourKinds(scene));

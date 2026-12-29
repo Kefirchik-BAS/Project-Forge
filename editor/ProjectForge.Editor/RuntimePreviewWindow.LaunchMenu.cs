@@ -41,10 +41,14 @@ internal sealed partial class RuntimePreviewWindow
             catch(Exception error)when(IsSaveError(error)){return false;}
         }
 
+        var start=catalog.SingleOrDefault(scene=>scene.SceneId==project.DefaultScene)??throw new InvalidDataException("Missing startup scene.");
+        var startBriefing=SceneGameBriefing.Read(start);
         var reviews=ReviewAll();
-        // Preserve the usual immediate first launch. A known unreadable slot is not treated as empty.
-        if(reviews.All(review=>review is {Occupied:false}))
-            return OpenGame(path,saveRoot,allowPackagedCSharp,expectedProjectId:project.ProjectId,persistPlayerOptions:true);
+        bool HasPrior()=>reviews.Any(review=>review is not {Occupied:false});
+        // Only an authored startup briefing or existing save invokes the prelaunch chooser.
+        if(!HasPrior()&&!startBriefing.HasContent)
+            return OpenGame(path,saveRoot,allowPackagedCSharp,expectedProjectId:project.ProjectId,persistPlayerOptions:true,
+                briefingReview:GameBriefingReview.Capture(start,null));
         // Keep any nonempty/unreadable autoslot visible by default; otherwise offer a useful manual save.
         int initialSelection=autoIndex;
         if(reviews[autoIndex] is {Occupied:false})
@@ -63,6 +67,11 @@ internal sealed partial class RuntimePreviewWindow
         var selector=new ComboBox{Name="GameLaunchSlotChoice",HorizontalAlignment=HorizontalAlignment.Stretch,
             ItemsSource=Enumerable.Range(1,autoIndex).Select(slot=>EditorLocalization.Format("GameSaveSlot",slot))
                 .Append(L("GameAutosaveSlot")).ToArray(),SelectedIndex=initialSelection};
+        var heading=new TextBlock{Name="GameLaunchHeading",FontSize=21,FontWeight=FontWeight.Bold};
+        var selectLabel=new TextBlock{Text=L("GameLaunchSelectSlot")};
+        var startText=new TextBlock{Name="GameLaunchStartBriefing",TextWrapping=TextWrapping.Wrap};
+        var continueText=new TextBlock{Name="GameLaunchContinueBriefing",TextWrapping=TextWrapping.Wrap};
+        var explanation=new TextBlock{Text=L("GameLaunchHelp"),TextWrapping=TextWrapping.Wrap};
         var summary=new TextBlock{Name="GameLaunchSaveSummary",TextWrapping=TextWrapping.Wrap};
         var autoSummary=new TextBlock{Name="GameLaunchAutoSummary",TextWrapping=TextWrapping.Wrap};
         var status=new TextBlock{Name="GameLaunchStatus",TextWrapping=TextWrapping.Wrap};
@@ -72,20 +81,27 @@ internal sealed partial class RuntimePreviewWindow
         var help=new Button{Name="GameLaunchControlsHelp",Content=L("GameControlsTitle")};
         var buttons=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right};
         foreach(var button in new[]{help,cancel,fresh,proceed}){button.Margin=new Thickness(0,0,8,4);buttons.Children.Add(button);}
-        var content=new StackPanel{Spacing=10,Children={
-            new TextBlock{Text=L("GameLaunchTitle"),FontSize=21,FontWeight=FontWeight.Bold},
-            new TextBlock{Text=L("GameLaunchSelectSlot")},selector,summary,autoSummary,
-            new TextBlock{Text=L("GameLaunchHelp"),TextWrapping=TextWrapping.Wrap},status}};
+        var content=new StackPanel{Spacing=10,Children={heading,startText,selectLabel,selector,summary,autoSummary,continueText,explanation,status}};
         var layout=new DockPanel{Margin=new Thickness(16),LastChildFill=true};
         DockPanel.SetDock(buttons,Dock.Bottom);layout.Children.Add(buttons);layout.Children.Add(new ScrollViewer{Content=content});window.Content=layout;
         bool launching=false,helpOpen=false;
         int Selected()=>selector.SelectedIndex is >=0 and <= autoIndex?selector.SelectedIndex:autoIndex;
         bool AutoAvailable()=>stores[autoIndex] is null||reviews[autoIndex] is not null;
+        ForgeSceneManifest? SelectedScene(int index)=>Compatible(reviews[index])&&reviews[index]?.Save is {} saved
+            ? catalog.SingleOrDefault(scene=>scene.SceneId==saved.SceneId):null;
         void Refresh()
         {
-            int index=Selected();var review=reviews[index];
+            int index=Selected();var review=reviews[index];bool prior=HasPrior();
+            heading.Text=L(prior?"GameLaunchTitle":"GameBriefingStartTitle");
+            fresh.Content=L(prior?"GameNewSession":"GameBriefingStartAction");
+            selector.IsVisible=selectLabel.IsVisible=summary.IsVisible=explanation.IsVisible=proceed.IsVisible=prior;
+            startText.IsVisible=startBriefing.HasContent;
+            startText.Text=EditorLocalization.Format("GameBriefingStartSection",GameControlsWindow.Caption(start.Name))+"\n"+startBriefing.Describe();
+            var resumed=SelectedScene(index);var savedBriefing=resumed is null?new SceneGameBriefing():SceneGameBriefing.Read(resumed);
+            continueText.IsVisible=prior&&resumed is not null&&resumed.SceneId!=start.SceneId&&savedBriefing.HasContent;
+            continueText.Text=resumed is null?"":EditorLocalization.Format("GameBriefingContinueSection",GameControlsWindow.Caption(resumed.Name))+"\n"+savedBriefing.Describe();
             summary.Text=review is not null?DescribeSlot(review,project.ProjectId,catalog,index==autoIndex):L("GameSlotUnavailable");
-            autoSummary.IsVisible=index!=autoIndex&&reviews[autoIndex] is not {Occupied:false};
+            autoSummary.IsVisible=prior&&index!=autoIndex&&reviews[autoIndex] is not {Occupied:false};
             autoSummary.Text=reviews[autoIndex] is {} automatic
                 ? EditorLocalization.Format("GameLaunchAutoReview",DescribeSlot(automatic,project.ProjectId,catalog,true))
                 : EditorLocalization.Format("GameLaunchAutoReview",L("GameSlotUnavailable"));
@@ -99,9 +115,14 @@ internal sealed partial class RuntimePreviewWindow
         void Launch(bool resume)
         {
             if(launching||helpOpen||(resume?!proceed.IsEnabled:!fresh.IsEnabled))return;
-            int index=Selected();launching=true;Refresh();status.Text="";
+            int index=Selected();bool prior=HasPrior();var resumeScene=resume?SelectedScene(index):null;
+            launching=true;Refresh();status.Text="";
             try
             {
+                // First-start briefing also proves that no new manual slot appeared while the player was reading.
+                if(!prior)
+                    for(int i=0;i<autoIndex;i++)
+                        if(stores[i] is {} emptyStore&&reviews[i] is {} emptyReview)_=emptyStore.RequireCurrentReview(emptyReview);
                 // Starting any world may eventually publish an autosave; recheck it even when a manual slot is selected.
                 CheckpointSlotReview? autoCurrent=null;
                 if(stores[autoIndex] is {} autoStore)
@@ -110,7 +131,8 @@ internal sealed partial class RuntimePreviewWindow
                 if(index!=autoIndex&&stores[index] is {} manualStore&&reviews[index] is {} before)
                     selected=manualStore.RequireCurrentReview(before);
                 CheckpointSave? initial=resume?selected?.Save??throw new InvalidDataException(L("GameSlotUnreadable")):null;
-                var game=OpenGame(path,saveRoot,allowPackagedCSharp,initial,project.ProjectId,persistPlayerOptions:true);
+                var game=OpenGame(path,saveRoot,allowPackagedCSharp,initial,project.ProjectId,persistPlayerOptions:true,
+                    briefingReview:GameBriefingReview.Capture(start,resumeScene));
                 try{showGame(game);window.Close();}
                 catch{game.Close();throw;}
             }
@@ -129,7 +151,6 @@ internal sealed partial class RuntimePreviewWindow
                 // Compile only the authored saved graph catalog for its registered input metadata; no graph is run.
                 var graphs=await ProjectService.LoadSceneGraphsAsync(project,catalog);
                 if(!window.IsVisible)return;
-                var start=catalog.SingleOrDefault(scene=>scene.SceneId==project.DefaultScene)??throw new InvalidDataException("Missing startup scene.");
                 var sections=new List<GameControlsWindow.Section>{GameControlsWindow.FromScene(
                     L("GameNewSession")+" · "+GameControlsWindow.Caption(start.Name),start,graphs.GetValueOrDefault(start.SceneId))};
                 var selected=reviews[Selected()];

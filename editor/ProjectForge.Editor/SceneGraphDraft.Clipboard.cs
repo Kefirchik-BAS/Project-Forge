@@ -12,8 +12,51 @@ internal sealed record GraphNodeClipboard(Guid GraphId, GraphVariable[] Variable
     internal bool IsScenePortable() => Nodes.Length is >= 1 and <= SceneGraphDraft.MaxGroupNodes &&
         Nodes.All(PortableNode);
 
+    /// <summary>Recognize only independent local Int32 operations and exact shared-key operations;
+    /// all scene, function, resource and event identities remain excluded. Declarations are never inferred from names.</summary>
+    internal bool TryPortableVariables(out GraphVariable[] variables)
+    {
+        variables = [];
+        if (Nodes.Length is < 1 or > SceneGraphDraft.MaxGroupNodes || Parameters.Length != 0 ||
+            Variables.Length > 32 || Variables.Any(v => v.Id == Guid.Empty) || Variables.Select(v => v.Id).Distinct().Count() != Variables.Length)
+            return false;
+        var referenced = new HashSet<Guid>();
+        foreach (var node in Nodes)
+        {
+            if (PortableNode(node)) continue;
+            if (node.NodeVersion != 1) return false;
+            bool Exact(params string[] keys) => node.Properties.Count == keys.Length && keys.All(node.Properties.ContainsKey);
+            bool Variable(string key) => node.Properties.TryGetValue(key, out var item) &&
+                item.ValueKind == JsonValueKind.String && item.TryGetGuid(out var id) && id != Guid.Empty && Add(id);
+            bool Add(Guid id) { referenced.Add(id); return true; }
+            string? Text(string key) => node.Properties.TryGetValue(key, out var item) && item.ValueKind == JsonValueKind.String ? item.GetString() : null;
+            bool Value() => node.Properties.TryGetValue("value", out var item) && item.ValueKind == JsonValueKind.Number &&
+                item.TryGetInt32(out int value) && (!GraphNodeTypes.RequiresNonZero(node.NodeTypeId) || value != 0);
+            bool valid;
+            if (GraphNodeTypes.IsInteger(node.NodeTypeId))
+                valid = (Exact("variable_id", "value") && Variable("variable_id") && Value()) ||
+                    (Exact("variable_id", "operand_variable_id") && Variable("variable_id") && Variable("operand_variable_id"));
+            else if (node.NodeTypeId == GraphNodeTypes.MessageInt)
+                valid = Exact("text", "variable_id") && Text("text") is { Length: <= 280 } && Variable("variable_id");
+            else if (GraphNodeTypes.IsSession(node.NodeTypeId))
+                valid = Exact("key", "variable_id") && GraphSessionState.IsValidKey(Text("key")) && Variable("variable_id");
+            else if (GraphNodeTypes.IsSessionDirect(node.NodeTypeId))
+                valid = Exact("key", "operation", "operand_variable_id") && GraphSessionState.IsValidKey(Text("key")) &&
+                    GraphNodeTypes.IsSessionOperation(node.NodeTypeId, Text("operation")) && Variable("operand_variable_id");
+            else valid = false;
+            if (!valid) return false;
+        }
+        if (referenced.Count == 0) return false;
+        var selected = Variables.Where(v => referenced.Contains(v.Id)).ToArray();
+        if (selected.Length != referenced.Count || selected.Any(v => v.DataType != "Int32" || v.Exposed == true ||
+            string.IsNullOrWhiteSpace(v.Name) || v.Name.Length > 80 || v.Name != v.Name.Trim() ||
+            (v.DefaultValue is JsonElement def && (def.ValueKind != JsonValueKind.Number || !def.TryGetInt32(out _))))) return false;
+        variables = selected;
+        return true;
+    }
+
     /// <summary>Match exact compiler property names, types and bounds; unknown nodes and operand UUIDs stay local.</summary>
-    private static bool PortableNode(GraphNode node)
+    internal static bool PortableNode(GraphNode node)
     {
         bool Exact(params string[] keys) => node.Properties.Count == keys.Length && keys.All(node.Properties.ContainsKey);
         bool LiteralInt(string key, int min, int max) => node.Properties.TryGetValue(key, out var item) &&
@@ -36,6 +79,10 @@ internal sealed record GraphNodeClipboard(Guid GraphId, GraphVariable[] Variable
         });
     }
 }
+
+/// <summary>Reviewed source and exact target draft, with fresh independent declarations only.</summary>
+internal sealed record GraphVariableClipboardPlan(GraphDocument Target, GraphNodeClipboard Clip,
+    (GraphVariable Source, GraphVariable Copy)[] Variables);
 
 internal sealed partial class SceneGraphDraft
 {
@@ -73,6 +120,60 @@ internal sealed partial class SceneGraphDraft
         else if (clip.GraphId != Document.GraphId || !ReferenceEquals(clip.Variables, Document.Variables) ||
             !ReferenceEquals(clip.Functions, Document.Functions) || !ReferenceEquals(clip.Parameters, Document.ExposedParameters))
             throw new InvalidOperationException(EditorLocalization.Get("GraphClipboardStale"));
+        return PasteClipboardCore(clip, dx, dy, []);
+    }
+
+    /// <summary>Prepare fresh local variables for a portable block. Conflicting names get a deterministic numeric suffix.</summary>
+    internal GraphVariableClipboardPlan PrepareVariableClipboard(GraphNodeClipboard clip)
+    {
+        if (clip.GraphId == Document.GraphId || !clip.TryPortableVariables(out var source) ||
+            Document.Variables.Length + source.Length > 32 || Document.Nodes.Length + clip.Nodes.Length > GraphCompiler.MaxNodes ||
+            Document.Connections.Length + clip.Links.Length > GraphCompiler.MaxNodes * 2 || Notes() is null)
+            throw new InvalidOperationException(EditorLocalization.Get("GraphClipboardVariableDenied"));
+        var names = Document.Variables.Select(v => v.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var copies = new List<(GraphVariable Source, GraphVariable Copy)>();
+        foreach (var variable in source)
+        {
+            string name = variable.Name;
+            for (int n = 2; !names.Add(name); n++)
+            {
+                string suffix = " (" + n.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")";
+                name = variable.Name[..Math.Min(variable.Name.Length, 80 - suffix.Length)].TrimEnd() + suffix;
+            }
+            copies.Add((variable, variable with { Id = Guid.NewGuid(), Name = name }));
+        }
+        return new(Document, clip, copies.ToArray());
+    }
+
+    /// <summary>Apply a reviewed copy only against its exact target snapshot; remap direct variable fields and no other identities.</summary>
+    internal Guid[] PasteVariableClipboard(GraphVariableClipboardPlan plan, double dx, double dy)
+    {
+        if (!ReferenceEquals(plan.Target, Document) || plan.Clip.GraphId == Document.GraphId ||
+            !plan.Clip.TryPortableVariables(out var source) || !source.SequenceEqual(plan.Variables.Select(row => row.Source)) ||
+            Document.Variables.Length + source.Length > 32)
+            throw new InvalidOperationException(EditorLocalization.Get("GraphClipboardStale"));
+        var ids = Document.Variables.Select(v => v.Id).Concat(Document.Nodes.Select(n => n.Id)).Concat(Document.Events.Select(e => e.Id)).ToHashSet();
+        var names = Document.Variables.Select(v => v.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var (original, copy) in plan.Variables)
+            if (copy.Id == Guid.Empty || copy.Id == original.Id || !ids.Add(copy.Id) || !names.Add(copy.Name) ||
+                copy.Name.Length is < 1 or > 80 || copy.Name != copy.Name.Trim() ||
+                (original with { Id = copy.Id, Name = copy.Name }) != copy)
+                throw new InvalidOperationException(EditorLocalization.Get("GraphClipboardStale"));
+        var map = plan.Variables.ToDictionary(row => row.Source.Id, row => row.Copy.Id);
+        var nodes = plan.Clip.Nodes.Select(node =>
+        {
+            var properties = new Dictionary<string, JsonElement>(node.Properties);
+            foreach (string key in new[] { "variable_id", "operand_variable_id" })
+                if (properties.TryGetValue(key, out var item) && item.TryGetGuid(out var old))
+                    properties[key] = JsonSerializer.SerializeToElement(map[old]);
+            return node with { Properties = properties };
+        }).ToArray();
+        return PasteClipboardCore(plan.Clip with { Nodes = nodes }, dx, dy, plan.Variables.Select(row => row.Copy).ToArray());
+    }
+
+    /// <summary>One atomic graph history entry for the copied cards, links, notes and optional reviewed declarations.</summary>
+    private Guid[] PasteClipboardCore(GraphNodeClipboard clip, double dx, double dy, GraphVariable[] variables)
+    {
         if (clip.Nodes.Length is < 1 or > MaxGroupNodes || Document.Nodes.Length + clip.Nodes.Length > GraphCompiler.MaxNodes ||
             Document.Connections.Length + clip.Links.Length > GraphCompiler.MaxNodes * 2 || Notes() is not { } original)
             throw new InvalidOperationException(EditorLocalization.Get("GraphClipboardStale"));
@@ -85,7 +186,8 @@ internal sealed partial class SceneGraphDraft
             Properties = new(n.Properties), Ports = GraphNodeTypes.Ports(n.NodeTypeId) }).ToArray();
         var edges = clip.Links.Select(e => e with { Id = Guid.NewGuid(), FromNodeId = ids[e.FromNodeId], ToNodeId = ids[e.ToNodeId] }).ToArray();
         var next = Document with { Nodes = Document.Nodes.Concat(copies).ToArray(),
-            Connections = Document.Connections.Concat(edges).ToArray() };
+            Connections = Document.Connections.Concat(edges).ToArray(),
+            Variables = variables.Length == 0 ? Document.Variables : Document.Variables.Concat(variables).ToArray() };
         if (clip.Notes.Count != 0)
         {
             var notes = new Dictionary<Guid, string>(original);

@@ -146,6 +146,7 @@ public partial class MainWindow
         finally { CloseFloatingResourceBrowser(); EditorLocalization.Apply("ru"); }
         await VerifyResourceAssignmentAsync(root);
         await VerifySpriteBatchLayoutAsync(root);
+        await VerifyAnimationSpriteSwapAsync(root);
     }
 
     /// <summary>Assign a catalog-selected sprite or material directly to the exact selected objects, with one Undo.</summary>
