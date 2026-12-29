@@ -141,4 +141,110 @@ internal sealed partial class SceneGraphDraft
         _=CompileDocument(next);
         return(next,ids[evt.EntryNodeId]);
     }
+
+    internal sealed record BranchEdit(Guid Entry, Guid Owner, Guid Node, string Type, string Field,
+        JsonElement Before, JsonElement After);
+    internal sealed record BranchReview(GraphDocument Source, Guid Entry, List<BranchEdit> Edits);
+
+    /// <summary>Match closed branches by named ports and variable usage, never by display name or array order.</summary>
+    internal BranchReview CompareObjectBranches(Guid entry, Guid owner)
+    {
+        var result = new BranchReview(Document, entry, new());
+        var nodes = Document.Nodes.ToDictionary(n => n.Id);
+        if (!nodes.TryGetValue(entry,out var root) || !GraphObjectScriptPackageFile.EventType(root.NodeTypeId) ||
+            !Document.Events.Any(e => e.EntryNodeId == entry)) return result;
+        var outgoing = Document.Connections.ToLookup(e => e.FromNodeId);
+        var incoming = Document.Connections.ToLookup(e => e.ToNodeId);
+        var starts = Document.Events.Select(e => e.EntryNodeId).ToHashSet();
+
+        // A node fed by another event must never be edited through this operation.
+        HashSet<Guid>? ClosedBranch(Guid start)
+        {
+            var ids = GraphObjectScriptPackageFile.Reachable(Document,start);
+            if (ids.Any(id => !nodes.ContainsKey(id) || id != start && starts.Contains(id) ||
+                incoming[id].Any(edge => !ids.Contains(edge.FromNodeId)))) return null;
+            return ids;
+        }
+        var original = ClosedBranch(entry);
+        if (original is null || !original.Any(id => ReadId(nodes[id],"entity_id") == owner)) return result;
+        foreach (var other in Document.Events.Where(e => e.EntryNodeId != entry && e.EventTypeId == root.NodeTypeId))
+        {
+            var target = ClosedBranch(other.EntryNodeId);
+            if (target is null || target.Count != original.Count || target.Overlaps(original)) continue;
+            var owners = target.Select(id => ReadId(nodes[id],"entity_id")).OfType<Guid>().Distinct().ToArray();
+            if (owners.Length != 1 || owners[0] == owner || !_sceneEntities.Contains(owners[0])) continue;
+            var mapping = new Dictionary<Guid,Guid>();
+            var variables = new Dictionary<Guid,Guid>();
+            var changes = new List<BranchEdit>();
+            var work = new Queue<(Guid From,Guid To)>();
+            work.Enqueue((entry,other.EntryNodeId));
+
+            bool Match()
+            {
+                while (work.TryDequeue(out var pair))
+                {
+                    if (mapping.TryGetValue(pair.From,out var known))
+                    {
+                        if (known != pair.To) return false;
+                        continue;
+                    }
+                    mapping.Add(pair.From,pair.To);
+                    var a = nodes[pair.From];
+                    var b = nodes[pair.To];
+                    if (a.NodeTypeId != b.NodeTypeId || a.NodeVersion != b.NodeVersion ||
+                        a.Properties.Count != b.Properties.Count ||
+                        !GraphObjectScriptPackageFile.Allowed(a.NodeTypeId) && a.NodeTypeId != GraphNodeTypes.CallFunction) return false;
+                    foreach (var (field,value) in a.Properties)
+                    {
+                        if (!b.Properties.TryGetValue(field,out var old)) return false;
+                        if (field == "entity_id")
+                        {
+                            if (ReadId(a,field) != owner || ReadId(b,field) != owners[0]) return false;
+                            continue;
+                        }
+                        if (GraphObjectScriptPackageFile.VariableProperty(field))
+                        {
+                            if (ReadId(a,field) is not Guid left || ReadId(b,field) is not Guid right) return false;
+                            if (!variables.TryAdd(left,right) && variables[left] != right) return false;
+                            continue;
+                        }
+                        // Preserve the target's event binding, local functions and argument maps.
+                        if (field is "key" or "function_id" or "inputs" or "outputs" || old.GetRawText() == value.GetRawText()) continue;
+                        if (field is not ("value" or "text" or "visible" or "percent" or "rgb" or "x_percent" or "y_percent"
+                            or "x_tenths" or "y_tenths" or "degrees" or "x" or "y")) return false;
+                        changes.Add(new(other.EntryNodeId,owners[0],b.Id,b.NodeTypeId,field,old,value));
+                    }
+                    var outputs = outgoing[b.Id].ToArray();
+                    if (outputs.Length != outgoing[a.Id].Count()) return false;
+                    foreach (var edge in outgoing[a.Id])
+                    {
+                        var matches = outputs.Where(e => e.FromPortId == edge.FromPortId && e.ToPortId == edge.ToPortId).ToArray();
+                        if (matches.Length != 1) return false;
+                        work.Enqueue((edge.ToNodeId,matches[0].ToNodeId));
+                    }
+                }
+                return mapping.Count == original.Count && mapping.Values.Distinct().Count() == target.Count &&
+                    variables.Values.Distinct().Count() == variables.Count;
+            }
+            if (Match()) result.Edits.AddRange(changes);
+        }
+        return result;
+    }
+
+    /// <summary>Reject stale previews and compile the entire proposed change before committing one undo step.</summary>
+    internal void ApplyBranchReview(BranchReview review, IReadOnlyCollection<BranchEdit> selected)
+    {
+        if (!ReferenceEquals(review.Source,Document) || selected.Count == 0 ||
+            selected.Except(review.Edits).Any()) throw GraphObjectScriptPackageFile.Invalid();
+        var byNode = selected.ToLookup(e => e.Node);
+        var next = Document with { Nodes = Document.Nodes.Select(n =>
+        {
+            if (!byNode.Contains(n.Id)) return n;
+            var properties = new Dictionary<string,JsonElement>(n.Properties);
+            foreach (var change in byNode[n.Id]) properties[change.Field] = change.After;
+            return n with { Properties = properties };
+        }).ToArray() };
+        CompileDocument(next);
+        Change(next);
+    }
 }

@@ -14,6 +14,7 @@ public partial class MainWindow
     private async Task VerifyGraphNodeValuesAsync(DirectoryInfo root)
     {
         VerifyObjectEventBranches();
+        VerifyObjectBranchUpdates();
         await VerifyObjectScriptPackageUiAsync(root);
         var dense = SceneGraphDraft.Create("Bounded node values", []);
         var variable = dense.AddVariable("Accumulated", 0);
@@ -418,5 +419,39 @@ public partial class MainWindow
             throw new Exception("Object graph copy was not one undo step");
         graph.Undo(true);
         graph.Compile();
+    }
+
+    /// <summary>Transfer selected literals across independent branches and retain per-object state.</summary>
+    private static void VerifyObjectBranchUpdates()
+    {
+        Guid a = Guid.NewGuid(), b = Guid.NewGuid(), c = Guid.NewGuid();
+        var graph = SceneGraphDraft.Create("Updates", [], sceneEntities:[a,b,c]);
+        Guid Add(Guid owner, string key, int value)
+        {
+            var counter = graph.AddVariable("Counter" + key, value);
+            return graph.CreateObjectBranch(owner,key,GraphNodeTypes.KeyDown,key,GraphNodeTypes.SetVisible,
+                0,owner == a,counter,GraphNodeTypes.BranchIntGe,value,null);
+        }
+        var entry = Add(a,"A",1);
+        var second = Add(b,"B",2);
+        var third = Add(c,"C",3);
+        var before = graph.Document;
+        var review = graph.CompareObjectBranches(entry,a);
+        if (review.Edits.Count != 4) throw new Exception("Expected two differences per target.");
+        graph.ApplyBranchReview(review,review.Edits.Where(e=>e.Field=="visible" || e.Entry==second).ToArray());
+        var remaining = graph.CompareObjectBranches(entry,a).Edits.Single();
+        if (remaining.Entry != third || remaining.Field != "value" ||
+            !ReferenceEquals(before.Variables,graph.Document.Variables) ||
+            SceneGraphDraft.ReadValue(graph.Find(second)!,"key") != "B" ||
+            SceneGraphDraft.ReadValue(graph.Find(third)!,"key") != "C")
+            throw new Exception("Selective transfer overwrote instance bindings.");
+        try
+        {
+            graph.ApplyBranchReview(review,review.Edits);
+            throw new Exception("Stale changes were accepted.");
+        }
+        catch (System.IO.InvalidDataException) { }
+        graph.Undo(false);
+        if (!ReferenceEquals(before,graph.Document)) throw new Exception("Update was not a single undo.");
     }
 }
