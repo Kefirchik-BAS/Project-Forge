@@ -54,19 +54,24 @@ internal sealed partial class GraphEditorWindow
             .Concat(package.Nodes.Select(n=>NodeLabel(n.NodeTypeId)+" · "+n.Id.ToString("D"))));
     }
 
-    private static Window ObjectScriptReviewWindow(string name,string title,out StackPanel body)
+    private static Window ObjectScriptReviewWindow(string name,string title,out StackPanel body,out WrapPanel actions)
     {
         body=new StackPanel{Margin=new Thickness(14),Spacing=8};
+        var grid=new Grid { RowDefinitions=new RowDefinitions("*,Auto") };
+        grid.Children.Add(new ScrollViewer{Content=body,HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled});
+        actions=new WrapPanel { Margin=new Thickness(14,6,14,10), HorizontalAlignment=HorizontalAlignment.Right };
+        Grid.SetRow(actions,1);
+        grid.Children.Add(actions);
         return new Window{Name=name,Title=title,Width=520,Height=550,MinWidth=360,MinHeight=310,
             WindowStartupLocation=WindowStartupLocation.CenterOwner,
-            Content=new ScrollViewer{Content=body,HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled}};
+            Content=grid};
     }
 
     /// <summary>Review the exact selected event and object before publishing a new independent local file.</summary>
     private async Task<string?> ExportObjectScriptFileAsync(Window owner,Guid entry,ForgeSceneEntity entity)
     {
         var source=_draft.Document;
-        var dialog=ObjectScriptReviewWindow("ObjectScriptExportReview",T("ObjScriptSave"),out var body);
+        var dialog=ObjectScriptReviewWindow("ObjectScriptExportReview",T("ObjScriptSave"),out var body,out var actions);
         body.Children.Add(Label(entity.Name+" · "+entity.Id.ToString("D"),true));
         body.Children.Add(ObjectCard(entity));
         body.Children.Add(Label(T("ObjScriptIndependent")));
@@ -96,8 +101,8 @@ internal sealed partial class GraphEditorWindow
         GraphDocument? reviewed=null;
         string? reviewedName=null;
         var confirm=MakeButton("ObjScriptSave",()=>{});
-        confirm.Name="ObjectScriptExportConfirm";body.Children.Add(confirm);
-        var cancel=MakeButton("Cancel",()=>dialog.Close());body.Children.Add(cancel);
+        confirm.Name="ObjectScriptExportConfirm";actions.Children.Add(confirm);
+        var cancel=MakeButton("Cancel",()=>dialog.Close());actions.Children.Add(cancel);
         bool busy=false;
         string? published=null;
         void Review()
@@ -147,7 +152,7 @@ internal sealed partial class GraphEditorWindow
         var package=await GraphObjectScriptPackageFile.ReadAsync(path);
         if(!owner.IsVisible||!ReferenceEquals(source,_draft.Document))return null;
 
-        var dialog=ObjectScriptReviewWindow("ObjectScriptAttachReview",T("ObjScriptAttach"),out var body);
+        var dialog=ObjectScriptReviewWindow("ObjectScriptAttachReview",T("ObjScriptAttach"),out var body,out var actions);
         body.Children.Add(Label(entity.Name+" · "+entity.Id.ToString("D"),true));
         body.Children.Add(ObjectCard(entity));
         body.Children.Add(Label(Path.GetFileName(path)));
@@ -203,13 +208,13 @@ internal sealed partial class GraphEditorWindow
             var keys = new ComboBox { Name = bindings.Count == 0 ? "ObjectScriptAttachKey" : "ObjectScriptAttachKey" + bindings.Count,
                 ItemsSource = free.Select(k => new ChoiceKey(k,KeyLabel(k))).ToArray(),
                 SelectedIndex = selected is null ? -1 : Array.IndexOf(free,selected) };
-            body.Children.Add(Label(T("ObjKey") + " · " + KeyLabel(original)));
+            body.Children.Add(Label(EditorLocalization.Format("ObjOriginalKey",KeyLabel(original))));
             body.Children.Add(keys);
             bindings.Add(node.Id,keys);
         }
         var status=Label("");body.Children.Add(status);
-        var confirm=MakeButton("ObjScriptAttach",()=>{});confirm.Name="ObjectScriptAttachConfirm";body.Children.Add(confirm);
-        body.Children.Add(MakeButton("Cancel",()=>dialog.Close(null)));
+        var confirm=MakeButton("ObjScriptAttach",()=>{});confirm.Name="ObjectScriptAttachConfirm";actions.Children.Add(confirm);
+        actions.Children.Add(MakeButton("Cancel",()=>dialog.Close(null)));
         GraphDocument reviewed = package;
         // Parse the entire form again on confirmation, even before queued TextChanged events fire.
         bool Validate()
