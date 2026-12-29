@@ -536,6 +536,27 @@ public partial class MainWindow
             throw new Exception("Invalid flag accepted."); }
         catch(InvalidOperationException) { }
         if(!ReferenceEquals(stable,paramsDraft.Document))throw new Exception("Invalid input modified graph.");
+        var writes=SceneGraphDraft.Create("Rules",[],sceneEntities:[a,b]);
+        var pointsA=writes.SaveObjectParameter(a,"A","Points",5);
+        var pointsB=writes.SaveObjectParameter(b,"B","Points",10);
+        var bonusA=writes.SaveObjectParameter(a,"A","Bonus",2);
+        writes.SaveObjectParameter(b,"B","Bonus",3);
+        var enabledA=writes.SaveObjectParameter(a,"A","Active",0,toggle:true);
+        var addEntry=writes.CreateObjectBranch(a,"Collect",GraphNodeTypes.KeyDown,"K",
+            GraphNodeTypes.AddInt,0,true,null,"",0,null,destination:pointsA,operand:bonusA);
+        writes.CopyObjectBranch(addEntry,a,b,"J","Collect B");
+        writes.CreateObjectBranch(a,"Toggle",GraphNodeTypes.KeyDown,"T",
+            GraphNodeTypes.SetInt,0,true,null,"",0,null,destination:enabledA,toggle:true);
+        var ruleInstance=writes.Compile().Instantiate();
+        ruleInstance.Start();
+        ruleInstance.KeyChanged("K",true,GraphCompiler.MaxNodes);
+        ruleInstance.KeyChanged("J",true,GraphCompiler.MaxNodes);
+        ruleInstance.KeyChanged("T",true,GraphCompiler.MaxNodes);
+        if(ruleInstance.ReadInt(pointsA)!=7 || ruleInstance.ReadInt(pointsB)!=13 || ruleInstance.ReadInt(enabledA)!=1)
+            throw new Exception("Object rule wrote the wrong target or operand.");
+        ruleInstance.KeyChanged("T",false,GraphCompiler.MaxNodes);
+        ruleInstance.KeyChanged("T",true,GraphCompiler.MaxNodes);
+        if(ruleInstance.ReadInt(enabledA)!=0)throw new Exception("Toggle failed to switch off.");
         var local=SceneGraphDraft.Create("Inline",[],sceneEntities:[a]);
         var snapshot=local.Document;
         foreach(var op in new[]{GraphNodeTypes.BranchIntGt,GraphNodeTypes.BranchIntLe,GraphNodeTypes.BranchIntNe})
