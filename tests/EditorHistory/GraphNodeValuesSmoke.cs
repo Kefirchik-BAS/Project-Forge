@@ -581,6 +581,49 @@ public partial class MainWindow
         if(copies.CompareScriptFile(file).Edits.Count!=0)
             throw new Exception("Condition undo left connections behind.");
 
+        // New variables are introduced with their consuming nodes, separately for each tracked copy.
+        Guid extraVariable=seed.AddVariable("CounterExtra",12);
+        var extraAction=seed.Find(increment)! with { Properties=new Dictionary<string,System.Text.Json.JsonElement>(
+            seed.Find(increment)!.Properties) { ["variable_id"]=System.Text.Json.JsonSerializer.SerializeToElement(extraVariable) } };
+        var expanded=arithmetic with { Nodes=arithmetic.Nodes.Select(n=>n.Id==increment ? extraAction : n).ToArray(),
+            Variables=file.Variables.Append(seed.Document.Variables.Single(v=>v.Id==extraVariable)).ToArray() };
+        var beforeExpansion=copies.Document;
+        var expansion=copies.CompareScriptFile(expanded);
+        if(expansion.Edits.Count!=2 || expansion.Edits.Any(e=>e.Conflict || e.AddedVariables?.Count!=1))
+            throw new Exception("New declaration was not previewed in both copies.");
+        var preview=expansion.Edits.Single(e=>e.Owner==b);
+        var newVar=preview.AddedVariables![extraVariable];
+        copies.ApplyScriptFile(expansion,[preview]);
+        if(copies.Document.Variables.Length!=beforeExpansion.Variables.Length+1 ||
+            copies.Document.Variables.Single(v=>v.Id==newVar.Id).DefaultValue?.ToString()!="12" ||
+            SceneGraphDraft.ReadId(copies.Find(preview.Added![increment])!,"variable_id")!=newVar.Id ||
+            copies.CompareScriptFile(expanded).Edits.Single().Owner!=c)
+            throw new Exception("New variable changed an unselected copy.");
+        copies.Undo(false);
+        if(!ReferenceEquals(beforeExpansion,copies.Document)) throw new Exception("New variable undo was not atomic.");
+        expansion=copies.CompareScriptFile(expanded);
+        copies.ApplyScriptFile(expansion,expansion.Edits);
+        if(expansion.Edits.Select(e=>e.AddedVariables![extraVariable].Id).Distinct().Count()!=2 ||
+            expansion.Edits.Select(e=>e.AddedVariables![extraVariable].Name).Distinct().Count()!=2)
+            throw new Exception("New variables were shared between copies.");
+        var reopened=new SceneGraphDraft(GraphJson.Parse(GraphJson.Serialize(copies.Document)),[],sceneEntities:[b,c]);
+        if(reopened.CompareScriptFile(expanded).Edits.Count!=0 ||
+            reopened.CompareScriptFile(file).Matched!=0)
+            throw new Exception("New mapping was lost or deletion of declarations accepted.");
+        var updatedDefault=expanded with { Variables=expanded.Variables.Select(v=>v.Id==extraVariable ?
+            v with { DefaultValue=System.Text.Json.JsonSerializer.SerializeToElement(15) } : v).ToArray() };
+        var localB=expansion.Edits.Single(e=>e.Owner==b).AddedVariables![extraVariable];
+        reopened.UpdateVariable(localB.Id,localB.Name,99);
+        var later=reopened.CompareScriptFile(updatedDefault);
+        if(later.Edits.Count!=2 || later.Edits.Any(e=>!e.IsVariable) ||
+            later.Edits.Single(e=>e.Conflict).Owner!=b)
+            throw new Exception("New declaration did not retain the independent default baseline.");
+        reopened.ApplyScriptFile(later,later.Edits.Where(e=>!e.Conflict).ToArray());
+        if(reopened.Document.Variables.Single(v=>v.Id==localB.Id).DefaultValue?.ToString()!="99" ||
+            reopened.CompareScriptFile(updatedDefault).Edits.Single().Owner!=b)
+            throw new Exception("New declaration default overwrote a local value.");
+        copies.Undo(false);
+
         var up=original.CreateObjectBranch(a,"Release",GraphNodeTypes.KeyUp,"K",
             GraphNodeTypes.SetVisible,0,true,null,"",0,null);
         var pair=original.ExportObjectScript(entry,a,"Pair",[up]);
