@@ -37,7 +37,9 @@ internal sealed partial class GraphEditorWindow
             MinWidth=460,MinHeight=375,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var body=new StackPanel{Margin=new Thickness(14),Spacing=8};
         dialog.Content=new ScrollViewer{Content=body};
-        var sources=new[]{new Choice(_scene.SceneId,T("GraphFunctionLibraryCurrent")),new Choice(Guid.Empty,T("GraphFunctionLibraryBuiltIn"))}.Concat(_targets.Select(s=>new Choice(s.SceneId,s.Name))).ToArray();
+        Guid gameplayId=Guid.NewGuid();
+        var sources=new[]{new Choice(_scene.SceneId,T("GraphFunctionLibraryCurrent")),new Choice(Guid.Empty,T("GraphFunctionLibraryBuiltIn"))}
+            .Concat(_targets.Select(s=>new Choice(s.SceneId,s.Name))).Append(new Choice(gameplayId,T("GraphFunctionLibraryGameplay"))).ToArray();
         var sourcePicker=new ComboBox{Name="GraphFunctionLibrarySource",ItemsSource=sources,SelectedIndex=_draft.Document.Functions.Length==0?1:0,HorizontalAlignment=HorizontalAlignment.Stretch};
         var load=new Button{Name="GraphFunctionLibraryLoad",Content=T("GraphFunctionLibraryLoad")};
         var openFile=new Button{Name="GraphFunctionFileOpen",Content=T("GraphFunctionFileOpen"),IsEnabled=dialog.StorageProvider.CanOpen};
@@ -108,6 +110,7 @@ internal sealed partial class GraphEditorWindow
                 try
                 {
                     if(choice.Id==Guid.Empty)Show(GraphFunctionRecipeCatalog.Create());
+                    else if(choice.Id==gameplayId)Show(GraphFunctionRecipeCatalog.CreateGameplay());
                     else if(choice.Id==_scene.SceneId)Show(_draft.Document);
                 }
                 catch(Exception error){info.Text=error.Message;}
@@ -120,7 +123,7 @@ internal sealed partial class GraphEditorWindow
             selected=null;import.IsEnabled=false;importCall.IsEnabled=false;test.IsEnabled=false;saveFile.IsEnabled=false;info.Text=T("GraphFunctionLibraryLoading");
             try
             {
-                GraphDocument? document=source.Id==_scene.SceneId?_draft.Document:source.Id==Guid.Empty?GraphFunctionRecipeCatalog.Create():
+                GraphDocument? document=source.Id==_scene.SceneId?_draft.Document:source.Id==Guid.Empty?GraphFunctionRecipeCatalog.Create():source.Id==gameplayId?GraphFunctionRecipeCatalog.CreateGameplay():
                     (await ProjectService.ReadSceneGraphSourceAsync(_project,_targets.Single(s=>s.SceneId==source.Id)))?.Document;
                 if(dialog.IsVisible)Show(document);
             }
