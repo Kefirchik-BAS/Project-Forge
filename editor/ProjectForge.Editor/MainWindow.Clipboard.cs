@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Interactivity;
 
 namespace ProjectForge.Editor;
@@ -54,8 +55,38 @@ public partial class MainWindow
         SetStatus(EditorLocalization.Format(cut ? "ObjectsCut" : "ObjectsCopied", items.Length));
     }
 
-    /// <summary>Inserts fresh identities, preserving internal links and only valid same-scene external parents.</summary>
-    private void PasteSelection(bool original)
+    /// <summary>Capture the same world anchor as sprite placement, plus the exact local clipboard and destination.
+    /// This is deliberately separate from ordinary center/original-position paste.</summary>
+    private MenuItem? PasteHereMenu(ContextMenu menu, Point point, bool snap)
+    {
+        if (!CanUseSceneSelectionSets() || _bindingBusy || _importingSprites ||
+            _currentProject is not { } project || _currentScene is not { } scene ||
+            ScenePrimitives3D.Read(scene).Length != 0 || _objectClipboard.Length == 0 ||
+            !new Rect(SceneCanvas.Bounds.Size).Contains(point) || PlacementTransform(point, snap) is not { } anchor)
+            return null;
+        var clipboard = _objectClipboard;
+        var clipboardScene = _clipboardScene;
+        var item = new MenuItem { Name = "PasteObjectsHere", Header = EditorLocalization.Format("PasteObjectsHere", clipboard.Length) };
+        ToolTip.SetTip(item, EditorLocalization.Get("PasteObjectsHereHelp"));
+        item.Click += (_, _) =>
+        {
+            if (!menu.IsOpen) return;
+            menu.Close();
+            if (!CanUseSceneSelectionSets() || _bindingBusy || _importingSprites ||
+                !ReferenceEquals(project, _currentProject) || !ReferenceEquals(scene, _currentScene) ||
+                !ReferenceEquals(clipboard, _objectClipboard) || clipboardScene != _clipboardScene)
+            {
+                SetStatus(EditorLocalization.Get("PasteObjectsHereStale"), warning: true);
+                return;
+            }
+            PasteSelection(original: false, anchor: anchor);
+        };
+        return item;
+    }
+
+    /// <summary>Inserts fresh identities, preserving internal links and only valid same-scene external parents.
+    /// A context anchor places the whole group's origin bounds at the reviewed point, never truncating its offset.</summary>
+    private void PasteSelection(bool original, ForgeTransform2D? anchor = null)
     {
         if (_currentScene is null || _dragEntityId.HasValue || _marquee is not null || _switching || _confirming || _saving) return;
         if (_objectClipboard.Length == 0) { SetStatus(EditorLocalization.Get("ObjectClipboardEmpty")); return; }
@@ -69,16 +100,45 @@ public partial class MainWindow
             var positions = sources.Select(e => ForgeSceneTransform2D.Read(e)).ToArray();
             var x = -_cameraOffset.X / _cameraZoom - (positions.Min(t => t.PositionX) + positions.Max(t => t.PositionX)) / 2;
             var y = -_cameraOffset.Y / _cameraZoom - (positions.Min(t => t.PositionY) + positions.Max(t => t.PositionY)) / 2;
-            if (_snapAlways)
+            if (anchor is { } target)
+            {
+                if (!InspectorTransformRules.IsValid(target) || positions.Any(p => !InspectorTransformRules.IsValid(p)))
+                { SetStatus(EditorLocalization.Get("PasteObjectsHereBounds"), warning: true); return; }
+                x = target.PositionX - (positions.Min(t => t.PositionX) + positions.Max(t => t.PositionX)) / 2;
+                y = target.PositionY - (positions.Min(t => t.PositionY) + positions.Max(t => t.PositionY)) / 2;
+            }
+            else if (_snapAlways)
             {
                 x = SnapWorld(positions[0].PositionX + x) - positions[0].PositionX;
                 y = SnapWorld(positions[0].PositionY + y) - positions[0].PositionY;
             }
             delta = LimitGroupDelta(positions, x, y);
+            if (anchor.HasValue && delta != (x, y))
+            { SetStatus(EditorLocalization.Get("PasteObjectsHereBounds"), warning: true); return; }
         }
         var copies = CopyObjects(sources, delta);
+        var entities = _currentScene.Entities.Concat(copies).ToArray();
+        if (anchor.HasValue)
+        {
+            // Validate the entire destination before adding anything. Reuse normal clipboard parent and joint
+            // remapping, including removal of external joint endpoints instead of attaching to original objects.
+            try
+            {
+                SceneDistanceJoint2D.ValidateScene(entities);
+                SceneLighting2D.Validate(entities);
+                SceneShadow2D.Validate(entities);
+                SceneParticleEmitter.ValidateScene(entities);
+                _ = SceneHierarchy2D.Validate(entities);
+            }
+            catch (InvalidDataException error)
+            {
+                Log(error.Message);
+                SetStatus(EditorLocalization.Get("PasteObjectsHereInvalid"), warning: true);
+                return;
+            }
+        }
         RememberScene();
-        _currentScene = _currentScene with { Entities = _currentScene.Entities.Concat(copies).ToArray() };
+        _currentScene = _currentScene with { Entities = entities };
         RefreshHierarchy(selectionIds: copies.Select(e => e.Id).ToArray());
         SceneCanvas.Focus();
         SetStatus(EditorLocalization.Format("ObjectsPasted", copies.Length));

@@ -8,6 +8,151 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Compare actual hierarchy drag press eligibility and original parent picker projection on a deep forest.</summary>
+    private async Task VerifyHierarchyParentChoicesLinearAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateAsync(root.FullName,"Hierarchy parent choices");
+        await ShowProjectAsync(project);
+        var baseline=_currentScene!;
+        var initialLayout=CapturePanels();var initialMode=_leftRailMode;
+        var initialTree=HierarchyTreeToggle.IsChecked;double initialHeight=SceneHierarchyList.Height;
+        byte[] saved=File.ReadAllBytes(baseline.SceneFilePath);
+        bool measure=Environment.GetEnvironmentVariable("FORGE_MEASURE_HIERARCHY_PARENT_CHOICES")=="1";
+        try
+        {
+            ApplyPanelProfile(initialLayout with{Hierarchy=true,Inspector=true,Output=false,ResourceTab=false,
+                SwapSides=false,OutputAcrossWidth=false,Left=285});
+            if(_leftRailMode!=LeftRailMode.All&&!SetLeftRailMode(LeftRailMode.All))
+                throw new Exception("Parent choices fixture rail unavailable");
+            await Task.Delay(60);
+            SceneHierarchyList.Height=Math.Clamp(Math.Floor(ForgeLeftScroll.Viewport.Height-8),DefaultHierarchyHeight,320);
+            HierarchyTreeToggle.IsChecked=true;
+            foreach(var (count,chain) in new[]{(64,16),(1024,128)})
+            {
+                var ids=Enumerable.Range(0,count).Select(_=>Guid.NewGuid()).ToArray();
+                var entities=Enumerable.Range(0,count).Select(i=>ForgeSceneTransform2D.Write(new ForgeSceneEntity
+                {
+                    Id=ids[i],Name=$"Branch {i/chain:D2} / {i%chain:D3}",ParentId=i%chain==0?null:ids[i-1],
+                    Enabled=i%5!=0
+                },new ForgeTransform2D(i%32*16,i/32*12,0,1,1))).ToArray();
+                var scene=baseline with{Entities=entities};
+                _currentScene=scene;ResetHistory();_collapsedHierarchyParents.Clear();
+                Guid source=ids[count-chain],nested=ids[count-chain+1];
+                _fixedObjects.Clear();_fixedObjects.Add(ids[0]);_hiddenObjects.Clear();_hiddenObjects.Add(ids[1]);
+                RefreshHierarchy(selectionIds:[source,nested]);
+                await Task.Delay(80);
+                SceneHierarchyList.BringIntoView();
+                if(SceneHierarchyList.TranslatePoint(new Point(0,0),LeftRailContent) is Point top&&ForgeLeftScroll.Viewport.Height>0)
+                    ForgeLeftScroll.Offset=new Vector(0,Math.Clamp(top.Y-4,0,Math.Max(0,ForgeLeftScroll.Extent.Height-ForgeLeftScroll.Viewport.Height)));
+                if(HierarchyListScroll() is { } inner)inner.Offset=default;
+                TextBlock? handle=null;
+                for(int attempt=0;attempt<80&&handle is null;attempt++)
+                {
+                    await Task.Delay(20);
+                    handle=SceneHierarchyList.GetVisualDescendants().OfType<TextBlock>().FirstOrDefault(c=>
+                        c.Name=="HierarchyDragHandle"&&Equals(c.Tag,source)&&c.IsEffectivelyVisible&&c.Bounds.Width>0&&c.Bounds.Height>0&&
+                        c.TranslatePoint(new Point(c.Bounds.Width/2,c.Bounds.Height/2),this) is Point p&&
+                        this.InputHitTest(p) is Visual hit&&hit.GetSelfAndVisualAncestors().Any(v=>ReferenceEquals(v,c)));
+                }
+                if(handle is null)throw new Exception("Actual source hierarchy handle not visible/hittable");
+                var selection=SelectedIds();var visible=SceneHierarchyList.Items.OfType<ForgeSceneEntity>().ToArray();
+                var offset=HierarchyListScroll()?.Offset;var outer=ForgeLeftScroll.Offset;
+                string Pixels()
+                {
+                    Avalonia.Threading.Dispatcher.UIThread.RunJobs();UpdateLayout();
+                    using var raster=new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(
+                        (int)Math.Ceiling(SceneHierarchyList.Bounds.Width),(int)Math.Ceiling(SceneHierarchyList.Bounds.Height)));
+                    raster.Render(SceneHierarchyList);using var stream=new MemoryStream();raster.Save(stream,new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+                    using var bitmap=SkiaSharp.SKBitmap.Decode(stream.ToArray())??throw new Exception("Hierarchy raster missing");
+                    if(bitmap.Pixels.Distinct().Take(2).Count()<2)throw new Exception("Hierarchy raster blank");
+                    return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bitmap.Bytes));
+                }
+                string? expectedPixels=null;Guid[]? expectedEligible=null;
+                SceneHierarchyRow[]? expectedNested=null;
+                var moved=SceneHierarchy2D.MoveRoots(entities,selection.ToHashSet()).ToHashSet();
+                var nestedRoots=new HashSet<Guid>{source,ids[count-chain+chain/2]};
+                foreach(bool old in new[]{true,false,false,true})
+                {
+                    SceneHierarchy2D.PreviousParentChoicesForSmoke=old;
+                    var nestedRows=SceneHierarchy2D.ParentChoices(entities,nestedRoots,_fixedObjects);
+                    if(expectedNested is null)expectedNested=nestedRows;
+                    else if(!nestedRows.SequenceEqual(expectedNested))throw new Exception("Nested-root nearest-depth eligibility changed");
+                    var expected=SceneHierarchy2D.ParentChoices(entities,moved,_fixedObjects).Select(row=>row.Entity.Id).ToArray();
+                    expectedEligible??=expected;
+                    if(!expected.SequenceEqual(expectedEligible)||expected.Contains(source)||expected.Contains(nested)||expected.Contains(ids[0]))
+                        throw new Exception("Parent picker UUID/order/lock changed");
+                    long bytes=0,ticks=0;
+                    for(int i=0;i<6;i++)
+                    {
+                        var pointer=new Pointer(452+i,PointerType.Mouse,true);
+                        var point=handle.TranslatePoint(new Point(handle.Bounds.Width/2,handle.Bounds.Height/2),this)
+                            ??throw new Exception("Hierarchy drag point absent");
+                        var press=new PointerPressedEventArgs(handle,pointer,this,point,1,
+                            new PointerPointProperties(RawInputModifiers.LeftMouseButton,PointerUpdateKind.LeftButtonPressed),KeyModifiers.None,1);
+                        long before=GC.GetAllocatedBytesForCurrentThread(),tick=System.Diagnostics.Stopwatch.GetTimestamp();
+                        handle.RaiseEvent(press);
+                        ticks+=System.Diagnostics.Stopwatch.GetTimestamp()-tick;bytes+=GC.GetAllocatedBytesForCurrentThread()-before;
+                        if(_hierarchyDrag is not { } drag||pointer.Captured!=handle||!drag.Eligible.SetEquals(expected)||
+                            !drag.Selection.SequenceEqual(selection)||!drag.Moving.SequenceEqual(selection))
+                            throw new Exception("Actual drag eligibility/selection changed");
+                        CancelHierarchyDrag();
+                        if(pointer.Captured is not null||_hierarchyDrag is not null)
+                            throw new Exception("Hierarchy press cancellation leaked capture");
+                    }
+                    string pixels=Pixels();expectedPixels??=pixels;
+                    if(pixels!=expectedPixels||!ReferenceEquals(scene,_currentScene)||!SelectedIds().SequenceEqual(selection)||
+                        !SceneHierarchyList.Items.OfType<ForgeSceneEntity>().SequenceEqual(visible)||UndoMenu.IsEnabled||
+                        HierarchyListScroll()?.Offset!=offset||ForgeLeftScroll.Offset!=outer||!File.ReadAllBytes(baseline.SceneFilePath).SequenceEqual(saved))
+                        throw new Exception("Hierarchy press changed raster/scroll/selection/history/source");
+                    if(measure)Console.WriteLine($"HIERARCHY_PARENT_PRESS {count}/{chain} {(old?"A":"B")} bytes={bytes/6} ms={ticks*1000.0/System.Diagnostics.Stopwatch.Frequency/6:F3} eligible={expected.Length} pixels={pixels}");
+                    if(measure)
+                    {
+                        long before=GC.GetAllocatedBytesForCurrentThread(),tick=System.Diagnostics.Stopwatch.GetTimestamp();
+                        SceneHierarchyRow[] rows=[];
+                        for(int i=0;i<8;i++)rows=SceneHierarchy2D.ParentChoices(entities,moved,_fixedObjects);
+                        long used=(GC.GetAllocatedBytesForCurrentThread()-before)/8;
+                        double ms=(System.Diagnostics.Stopwatch.GetTimestamp()-tick)*1000.0/System.Diagnostics.Stopwatch.Frequency/8;
+                        if(!rows.Select(row=>row.Entity.Id).SequenceEqual(expected))throw new Exception("Measured parent rows differ");
+                        Console.WriteLine($"HIERARCHY_PARENT_CHOICES {count}/{chain} {(old?"A":"B")} bytes={used} ms={ms:F3}");
+                    }
+                }
+                if(count>=128)
+                {
+                    foreach(var malformed in new[]{
+                        entities.Select((e,i)=>i==0?e with{ParentId=Guid.NewGuid()}:e).ToArray(),
+                        entities.Select((e,i)=>i==0?e with{ParentId=ids[1]}:e).ToArray(),
+                        entities.Select((e,i)=>i==1?e with{Id=ids[0]}:e).ToArray(),
+                        entities.Select((e,i)=>i==chain?e with{ParentId=ids[chain-1]}:e).ToArray()})
+                    {
+                        string Error(bool old)
+                        {
+                            SceneHierarchy2D.PreviousParentChoicesForSmoke=old;
+                            try{_=SceneHierarchy2D.ParentChoices(malformed,moved,_fixedObjects);}
+                            catch(Exception error)when(error is InvalidDataException or ArgumentException)
+                            {return error.GetType().Name+":"+error.Message;}
+                            throw new Exception("Malformed parent choices accepted");
+                        }
+                        if(Error(true)!=Error(false))throw new Exception("Malformed parent diagnostic changed");
+                    }
+                    // Exact parent update and depth rejection use normal source operation, without UI mutation.
+                    Guid destination=expectedEligible!.First();
+                    SceneHierarchy2D.PreviousParentChoicesForSmoke=true;
+                    var previous=SceneHierarchy2D.Reparent(entities,selection.ToHashSet(),destination,_fixedObjects);
+                    SceneHierarchy2D.PreviousParentChoicesForSmoke=false;
+                    var current=SceneHierarchy2D.Reparent(entities,selection.ToHashSet(),destination,_fixedObjects);
+                    if(!current.SequenceEqual(previous)||!ReferenceEquals(scene,_currentScene))
+                        throw new Exception("Parent choice changed confirmed reparent result");
+                }
+            }
+        }
+        finally
+        {
+            SceneHierarchy2D.PreviousParentChoicesForSmoke=false;CancelHierarchyDrag();_fixedObjects.Clear();_hiddenObjects.Clear();
+            _currentScene=baseline;ResetHistory();HierarchyTreeToggle.IsChecked=initialTree;SceneHierarchyList.Height=initialHeight;
+            ApplyPanelProfile(initialLayout);if(_leftRailMode!=initialMode)SetLeftRailMode(initialMode);RefreshHierarchy();
+        }
+    }
+
     /// <summary>Drive real tree handles with captured pointer events; only an explicit valid drop authors parent changes.</summary>
     private async Task VerifyHierarchyDragAsync(DirectoryInfo root)
     {

@@ -16,7 +16,7 @@ internal sealed record InteractionScriptSettings(string Key, int Amount, string 
         Amount is >= 1 and <= 100 && Prefix is not null && Prefix.Length <= 160 && !string.IsNullOrWhiteSpace(Prefix);
 }
 
-internal sealed record TriggerScriptSelection(int Recipe, InteractionScriptSettings? Interaction, CollectibleScriptSettings? Collectible = null, ObjectiveGateSettings? Objective = null, QuestTurnInSettings? Quest = null, LockedPortalSettings? LockedPortal = null, SharedSwitchSettings? SharedSwitch = null, CompositeGateSettings? CompositeGate = null, ProgressZoneSettings? ProgressZone = null, TimedActivationSettings? TimedActivation = null, StagedConversationSettings? StagedConversation = null, BranchConversationSettings? BranchConversation = null, ChoicePortalSettings? ChoicePortal = null,CraftingSettings? Crafting=null);
+internal sealed record TriggerScriptSelection(int Recipe, InteractionScriptSettings? Interaction, CollectibleScriptSettings? Collectible = null, ObjectiveGateSettings? Objective = null, QuestTurnInSettings? Quest = null, LockedPortalSettings? LockedPortal = null, SharedSwitchSettings? SharedSwitch = null, CompositeGateSettings? CompositeGate = null, ProgressZoneSettings? ProgressZone = null, TimedActivationSettings? TimedActivation = null, StagedConversationSettings? StagedConversation = null, BranchConversationSettings? BranchConversation = null, ChoicePortalSettings? ChoicePortal = null,CraftingSettings? Crafting=null,StorageTransferSettings? StorageTransfer=null);
 
 /// <summary>Configure a new visual script in an isolated draft. Closing never edits or saves a scene graph.</summary>
 internal sealed class TriggerScriptPickerWindow : Window
@@ -58,7 +58,7 @@ internal sealed class TriggerScriptPickerWindow : Window
             Name = "TriggerScriptRecipe", HorizontalAlignment = HorizontalAlignment.Stretch,
             ItemsSource = new[] { EditorLocalization.Get("ScriptCustom"), EditorLocalization.Get("ScriptLoot"),
                 EditorLocalization.Get("ScriptLevel"), EditorLocalization.Get("ScriptInteraction"),
-                EditorLocalization.Get("ScriptCollectible"), EditorLocalization.Get("ScriptObjective"), EditorLocalization.Get("ScriptQuest"), EditorLocalization.Get("ScriptLockedPortal"), EditorLocalization.Get("ScriptExchange"), EditorLocalization.Get("ScriptSharedSwitch"), EditorLocalization.Get("ScriptCompositeGate"), EditorLocalization.Get("ScriptProgressZone"), EditorLocalization.Get("ScriptTimedActivation"), EditorLocalization.Get("ScriptStagedConversation"), EditorLocalization.Get("ScriptBranchConversation"), EditorLocalization.Get("ScriptChoicePortal"),EditorLocalization.Get("ScriptCraft") }, SelectedIndex = 0
+                EditorLocalization.Get("ScriptCollectible"), EditorLocalization.Get("ScriptObjective"), EditorLocalization.Get("ScriptQuest"), EditorLocalization.Get("ScriptLockedPortal"), EditorLocalization.Get("ScriptExchange"), EditorLocalization.Get("ScriptSharedSwitch"), EditorLocalization.Get("ScriptCompositeGate"), EditorLocalization.Get("ScriptProgressZone"), EditorLocalization.Get("ScriptTimedActivation"), EditorLocalization.Get("ScriptStagedConversation"), EditorLocalization.Get("ScriptBranchConversation"), EditorLocalization.Get("ScriptChoicePortal"),EditorLocalization.Get("ScriptCraft"),EditorLocalization.Get("ScriptStorage") }, SelectedIndex = 0
         };
         body.Children.Add(recipes);
         var options = new StackPanel { Spacing = 6, IsVisible = false };
@@ -305,6 +305,32 @@ internal sealed class TriggerScriptPickerWindow : Window
         foreach(var control in new Control[]{Label("ScriptCraftSuccessText"),craftSuccess,Label("GraphConsumableKey"),craftKey,
             Label("GraphConsumableButton"),craftButton,craftPreview,Label("ScriptCraftHelp")})craftPanel.Children.Add(control);
         body.Children.Add(craftPanel);
+        var storageDefaults=StorageTransferSettings.Default;
+        var carryKey=CraftField("TriggerStorageCarry",storageDefaults.CarryKey,GraphSessionState.MaxKeyLength);
+        var storedKey=CraftField("TriggerStorageStored",storageDefaults.StoredKey,GraphSessionState.MaxKeyLength);
+        var carryCap=CraftField("TriggerStorageCarryCap","",7);carryCap.PlaceholderText=EditorLocalization.Get("ScriptStorageUnlimited");
+        var storedCap=CraftField("TriggerStorageStoredCap","",7);storedCap.PlaceholderText=EditorLocalization.Get("ScriptStorageUnlimited");
+        var storageAmount=CraftField("TriggerStorageAmount","1",7);
+        var depositKey=BranchKey("TriggerStorageDepositKey","E");var withdrawKey=BranchKey("TriggerStorageWithdrawKey","Q");
+        var depositButton=new ComboBox{Name="TriggerStorageDepositButton",ItemsSource=freeButtons,SelectedIndex=0,HorizontalAlignment=HorizontalAlignment.Stretch};
+        var withdrawButton=new ComboBox{Name="TriggerStorageWithdrawButton",ItemsSource=freeButtons,SelectedIndex=0,HorizontalAlignment=HorizontalAlignment.Stretch};
+        var storagePreview=new TextBlock{Name="TriggerStoragePreview",TextWrapping=TextWrapping.Wrap,Opacity=.9};
+        var storagePanel=new StackPanel{Spacing=6,IsVisible=false};
+        void Stock(string label,TextBox field,TextBox cap)
+        {
+            storagePanel.Children.Add(Label(label));var row=new Grid{ColumnDefinitions=new("*,110,Auto"),ColumnSpacing=6};
+            row.Children.Add(field);Grid.SetColumn(cap,1);row.Children.Add(cap);
+            var projectButton=ProjectKeyButton(field);Grid.SetColumn(projectButton,2);row.Children.Add(projectButton);storagePanel.Children.Add(row);
+        }
+        void InputRow(string resource,ComboBox keyChoice,ComboBox buttonChoice)
+        {
+            storagePanel.Children.Add(Label(resource));
+            var row=new Grid{ColumnDefinitions=new("120,*"),ColumnSpacing=6};row.Children.Add(keyChoice);Grid.SetColumn(buttonChoice,1);row.Children.Add(buttonChoice);storagePanel.Children.Add(row);
+        }
+        Stock("ScriptStorageCarry",carryKey,carryCap);Stock("ScriptStorageStored",storedKey,storedCap);
+        storagePanel.Children.Add(Label("ScriptStorageAmount"));storagePanel.Children.Add(storageAmount);
+        InputRow("ScriptStorageDepositInput",depositKey,depositButton);InputRow("ScriptStorageWithdrawInput",withdrawKey,withdrawButton);
+        storagePanel.Children.Add(storagePreview);storagePanel.Children.Add(Label("ScriptStorageHelp"));body.Children.Add(storagePanel);
         static TextBlock Label(string resource)=>new(){Text=EditorLocalization.Get(resource),TextWrapping=TextWrapping.Wrap};
 
         var status = new TextBlock { Name = "TriggerScriptStatus", Foreground = Brushes.Gold, TextWrapping = TextWrapping.Wrap };
@@ -317,7 +343,22 @@ internal sealed class TriggerScriptPickerWindow : Window
         TriggerScriptSelection? Read()
         {
             int recipe = recipes.SelectedIndex;
-            if (recipe is < 0 or > 16) return null;
+            if (recipe is < 0 or > 17) return null;
+            if(recipe==17)
+            {
+                if(!canQuest||!int.TryParse(storageAmount.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out int units))return null;
+                bool Limit(TextBox box,out int? limit)
+                {
+                    limit=null;if(string.IsNullOrWhiteSpace(box.Text))return true;
+                    if(!int.TryParse(box.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out int parsed))return false;
+                    limit=parsed;return true;
+                }
+                if(!Limit(carryCap,out int? carried)||!Limit(storedCap,out int? stored))return null;
+                var storage=new StorageTransferSettings(carryKey.Text??"",storedKey.Text??"",units,carried,stored,
+                    (depositKey.SelectedItem as QuestKeyChoice)?.Key,(depositButton.SelectedItem as QuestButtonChoice)?.Id,
+                    (withdrawKey.SelectedItem as QuestKeyChoice)?.Key,(withdrawButton.SelectedItem as QuestButtonChoice)?.Id);
+                return storage.IsValid?new(recipe,null,StorageTransfer:storage):null;
+            }
             if(recipe==16)
             {
                 if(!canQuest||!int.TryParse(craftFirstAmount.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out int first)||
@@ -440,7 +481,7 @@ internal sealed class TriggerScriptPickerWindow : Window
             stagesPanel.IsVisible=recipes.SelectedIndex==13;
             branchPanel.IsVisible=recipes.SelectedIndex==14;
             routePanel.IsVisible=recipes.SelectedIndex==15;
-            craftPanel.IsVisible=recipes.SelectedIndex==16;
+            craftPanel.IsVisible=recipes.SelectedIndex==16;storagePanel.IsVisible=recipes.SelectedIndex==17;
             for(int i=0;i<stagesLinePanels.Length;i++)stagesLinePanels[i].IsVisible=stagesCount.SelectedItem is int lineCount&&i<lineCount;
             bool portal=recipes.SelectedIndex==7;
             bool exchange=recipes.SelectedIndex==8;
@@ -501,8 +542,11 @@ internal sealed class TriggerScriptPickerWindow : Window
             craftPreview.Text=result?.Crafting is {} craft?EditorLocalization.Format("ScriptCraftPreview",
                 BranchInput(craft.Key,craftButton),craft.FirstKey,craft.FirstAmount,craft.SecondKey,craft.SecondAmount,
                 craft.OutputKey,craft.OutputAmount,craft.SuccessText):"";
+            storagePreview.Text=result?.StorageTransfer is {} storage?EditorLocalization.Format("ScriptStoragePreview",storage.Amount,storage.CarryKey,storage.StoredKey,
+                storage.Input(true,true),storage.Input(false,true),storage.Limit(true)-storage.Amount,storage.Limit(false)-storage.Amount):"";
             status.Text = apply.IsEnabled ? "" : EditorLocalization.Get(recipes.SelectedIndex switch
             {
+                17 => !canQuest?"ScriptQuestUnavailable":"ScriptStorageInvalid",
                 16 => !canQuest?"ScriptQuestUnavailable":"ScriptCraftInvalid",
                 4 => canCollect ? limitEnabled.IsChecked==true?"ScriptCollectibleLimitInvalid":"ScriptCollectibleInvalid" : "ScriptCollectibleIneligible",
                 5 => !canObjective ? "ScriptObjectiveIneligible" : outcome.SelectedIndex == 1 && destination.SelectedItem is null
@@ -523,7 +567,7 @@ internal sealed class TriggerScriptPickerWindow : Window
         }
         recipes.SelectionChanged += (_, _) => Validate(); key.SelectionChanged += (_, _) => Validate();
         amount.TextChanged += (_, _) => Validate(); prefix.TextChanged += (_, _) => Validate();
-        counter.TextChanged += (_, _) => Validate(); collectAmount.TextChanged += (_, _) => Validate(); collectPrefix.TextChanged += (_, _) => Validate();limitEnabled.IsCheckedChanged+=(_,_)=>Validate();capacity.TextChanged+=(_,_)=>Validate();
+        counter.TextChanged += (_, _) => Validate(); collectAmount.TextChanged += (_, _) => Validate(); collectPrefix.TextChanged += (_, _) => Validate();limitEnabled.IsCheckedChanged+=(_,_)=>{if(limitEnabled.IsChecked==true&&Height<600)Height=600;Validate();};capacity.TextChanged+=(_,_)=>Validate();
         suggestions.SelectionChanged += (_, _) => { if (suggestions.SelectedItem is string value) counter.Text = value; };
         goalSuggestions.SelectionChanged += (_, _) => { if (goalSuggestions.SelectedItem is string value) goalKey.Text = value; };
         secondSuggestions.SelectionChanged+=(_,_)=>{if(secondSuggestions.SelectedItem is string value)secondKey.Text=value;};
@@ -553,10 +597,12 @@ internal sealed class TriggerScriptPickerWindow : Window
         foreach(var field in new[]{craftFirst,craftSecond,craftOutput,craftFirstAmount,craftSecondAmount,craftOutputAmount,craftSuccess})
             field.TextChanged+=(_,_)=>Validate();
         craftKey.SelectionChanged+=(_,_)=>Validate();craftButton.SelectionChanged+=(_,_)=>Validate();
+        foreach(var field in new[]{carryKey,storedKey,carryCap,storedCap,storageAmount})field.TextChanged+=(_,_)=>Validate();
+        foreach(var control in new[]{depositKey,depositButton,withdrawKey,withdrawButton})control.SelectionChanged+=(_,_)=>Validate();
         exchangeSuccess.TextChanged+=(_,_)=>Validate();rewardKey.TextChanged+=(_,_)=>Validate();rewardAmount.TextChanged+=(_,_)=>Validate();
         portalBlock.TextChanged+=(_,_)=>Validate();questKey.SelectionChanged+=(_,_)=>Validate();questButton.SelectionChanged+=(_,_)=>Validate();
         questOutcome.SelectionChanged+=(_,_)=>Validate();questDestination.SelectionChanged+=(_,_)=>Validate();
-        recipes.SelectionChanged+=(_,_)=>{if((recipes.SelectedIndex is 6 or 7 or 8 or 9 or 10 or 11 or 12 or 13 or 16)&&Height<650)Height=650;};
+        recipes.SelectionChanged+=(_,_)=>{if((recipes.SelectedIndex is 6 or 7 or 8 or 9 or 10 or 11 or 12 or 13 or 16 or 17)&&Height<650)Height=650;};
         cancel.Click += (_, _) => Close();
         apply.Click += (_, _) => { if (Read() is { } result) Close(result); };
         Content = grid; Validate();

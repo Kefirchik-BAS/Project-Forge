@@ -3,7 +3,7 @@ using ProjectForge.VisualLogic;
 namespace ProjectForge.Editor;
 
 /// <summary>One authored exact-key reference in a known scene; never a live value.</summary>
-internal sealed record ProjectSharedKeyReference(Guid SceneId,string SceneName,string SceneFile,SceneSessionKeyUsage Usage);
+internal sealed record ProjectSharedKeyReference(Guid SceneId,string SceneName,string SceneFile,SceneSessionKeyUsage Usage,SceneSessionKeySite[]? Sites=null,bool SitesTruncated=false);
 internal sealed record ProjectSharedKeyRow(string Key,ProjectSharedKeyReference[] References)
 {
     public override string ToString()=>Key+" · "+References.Length;
@@ -19,9 +19,9 @@ public sealed partial class ProjectService
     internal static async Task<ProjectSharedKeyReport> ReadProjectSharedKeysAsync(ForgeProjectManifest project,ForgeSceneManifest current,
         GraphDocument? currentGraph,ForgeSceneManifest[] catalog)
     {
-        const int maxScenes=64,maxReferences=4096;
+        const int maxScenes=64,maxReferences=4096,maxSites=8192,maxSitesPerSceneKey=96;
         const long graphBudget=16L*1024*1024;
-        long remaining=graphBudget;int scanned=0,unreadable=0;bool truncated=false;
+        long remaining=graphBudget;int scanned=0,unreadable=0,siteCount=0;bool truncated=false;
         var references=new List<ProjectSharedKeyReference>();
         foreach(var scene in catalog.OrderByDescending(s=>s.SceneId==current.SceneId).ThenBy(s=>s.Name,StringComparer.OrdinalIgnoreCase).ThenBy(s=>s.SceneId))
         {
@@ -53,16 +53,27 @@ public sealed partial class ProjectService
                 }
                 // A parsed but structurally malformed source is still incomplete, not evidence that a key is absent.
                 if(graph is not null&&(graph.Format!="forge-graph"||graph.SchemaVersion!=1||graph.Nodes is null||graph.Nodes.Length>GraphCompiler.MaxNodes||
-                    graph.Nodes.Any(n=>n is null||string.IsNullOrWhiteSpace(n.NodeTypeId)||n.Properties is null)))
+                    graph.Nodes.Any(n=>n is null||n.Id==Guid.Empty||string.IsNullOrWhiteSpace(n.NodeTypeId)||n.Properties is null)||
+                    graph.Nodes.Select(n=>n.Id).Distinct().Count()!=graph.Nodes.Length))
                     throw new InvalidDataException("Invalid graph node catalogue.");
             }
             catch(Exception error) when(IsInspectionInputError(error)){unreadable++;graph=null;}
             // Even when a graph cannot be read, its valid scene HUD and known behaviours are still informative.
-            var usages=SceneSessionKeyCatalog.Collect(graph,SceneHud.Read(scene),scene.Entities)
+            var sites=new Dictionary<string,List<SceneSessionKeySite>>(StringComparer.Ordinal);
+            var clipped=new HashSet<string>(StringComparer.Ordinal);
+            void Retain(SceneSessionKeySite site)
+            {
+                if(!CollectibleScriptSettings.IsCounterKey(site.Key))return;
+                if(siteCount>=maxSites){clipped.Add(site.Key);return;}
+                if(!sites.TryGetValue(site.Key,out var list))sites.Add(site.Key,list=[]);
+                if(list.Count>=maxSitesPerSceneKey){clipped.Add(site.Key);return;}
+                list.Add(site);siteCount++;
+            }
+            var usages=SceneSessionKeyCatalog.Collect(graph,SceneHud.Read(scene),scene.Entities,Retain)
                 .Where(u=>CollectibleScriptSettings.IsCounterKey(u.Key)).ToArray();
             int capacity=maxReferences-references.Count;
             if(usages.Length>capacity)truncated=true;
-            references.AddRange(usages.Take(capacity).Select(u=>new ProjectSharedKeyReference(scene.SceneId,scene.Name,Path.GetFileName(scene.SceneFilePath),u)));
+            references.AddRange(usages.Take(capacity).Select(u=>new ProjectSharedKeyReference(scene.SceneId,scene.Name,Path.GetFileName(scene.SceneFilePath),u,sites.GetValueOrDefault(u.Key)?.ToArray()??[],clipped.Contains(u.Key))));
         }
         var rows=references.GroupBy(r=>r.Usage.Key,StringComparer.Ordinal).OrderBy(g=>g.Key,StringComparer.Ordinal)
             .Select(g=>new ProjectSharedKeyRow(g.Key,g.ToArray())).ToArray();

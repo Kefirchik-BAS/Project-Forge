@@ -115,8 +115,51 @@ internal static class SceneHierarchy2D
         return false;
     }
 
+#if FORGE_EDITOR_TEST
+    internal static bool PreviousParentChoicesForSmoke { get; set; }
+#endif
+
     /// <summary>Exclude all moved subtrees from possible parents, irrespective of filtering or draw order.</summary>
     internal static SceneHierarchyRow[] ParentChoices(ForgeSceneEntity[] entities, IReadOnlySet<Guid> roots,
+        IReadOnlySet<Guid> locked)
+    {
+        bool linear=entities.Length>=128;
+#if FORGE_EDITOR_TEST
+        linear &= !PreviousParentChoicesForSmoke;
+#endif
+        return linear?ParentChoicesLinear(entities,roots,locked):ParentChoicesPrevious(entities,roots,locked);
+    }
+
+    /// <summary>Use validated depth-first order to track the nearest moved root, including nested selected roots.
+    /// No ancestor lookup is needed after a row exits a root's subtree; the maximum height still uses the nearest root.</summary>
+    private static SceneHierarchyRow[] ParentChoicesLinear(ForgeSceneEntity[] entities,IReadOnlySet<Guid> roots,
+        IReadOnlySet<Guid> locked)
+    {
+        var rows=TreeRows(entities);
+        var excluded=new bool[rows.Length];
+        Span<int> rootDepths=stackalloc int[MaxDepth+1];
+        int active=0,height=0;
+        for(int i=0;i<rows.Length;i++)
+        {
+            var row=rows[i];
+            while(active>0&&row.Depth<=rootDepths[active-1])active--;
+            if(roots.Contains(row.Entity.Id))rootDepths[active++]=row.Depth;
+            if(active==0)continue;
+            excluded[i]=true;
+            height=Math.Max(height,row.Depth-rootDepths[active-1]);
+        }
+        var result=new List<SceneHierarchyRow>();
+        for(int i=0;i<rows.Length;i++)
+        {
+            var row=rows[i];
+            if(!excluded[i]&&row.Depth+1+height<=MaxDepth&&!locked.Contains(row.Entity.Id))
+                result.Add(row);
+        }
+        return result.ToArray();
+    }
+
+    /// <summary>Keep the original ancestor walk for small scenes and controlled comparisons.</summary>
+    private static SceneHierarchyRow[] ParentChoicesPrevious(ForgeSceneEntity[] entities,IReadOnlySet<Guid> roots,
         IReadOnlySet<Guid> locked)
     {
         var byId = entities.ToDictionary(entity => entity.Id);

@@ -234,6 +234,10 @@ public partial class MainWindow
         SetStatus(retired > 0 ? EditorLocalization.Format("JointColliderRetired",retired) : EditorLocalization.Get("ShapeSaved"));
     }
 
+#if FORGE_EDITOR_TEST
+    private bool _previousColliderOverlayCopy;
+#endif
+
     /// <summary>Draws the same oriented pieces used by the movement solver.</summary>
     private void DrawCollider(ForgeSceneEntity entity, ForgeTransform2D transform, bool selected)
     {
@@ -242,12 +246,16 @@ public partial class MainWindow
         if (!selected && ShowBoxes.IsChecked != true) return;
         if (SceneBox2D.Read(entity) is not { } shape) return;
         var center = (shape with { Mask = null }).Parts(transform)[0];
-        var outline = new MaskSurface((shape.Mask ?? "1").ToCharArray(), false, shape.IsTrigger)
-        {
-            Width = 2 * center.HalfX * _cameraZoom, Height = 2 * center.HalfY * _cameraZoom,
-            RenderTransform = new RotateTransform(transform.RotationDegrees),
-            RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative)
-        };
+        string mask=shape.Mask??"1";
+#if FORGE_EDITOR_TEST
+        var outline=_previousColliderOverlayCopy?new MaskSurface(mask.ToCharArray(),false,shape.IsTrigger):new MaskSurface(mask,shape.IsTrigger);
+#else
+        var outline=new MaskSurface(mask,shape.IsTrigger);
+#endif
+        outline.Width=2*center.HalfX*_cameraZoom;
+        outline.Height=2*center.HalfY*_cameraZoom;
+        outline.RenderTransform=new RotateTransform(transform.RotationDegrees);
+        outline.RenderTransformOrigin=new RelativePoint(0.5,0.5,RelativeUnit.Relative);
         Canvas.SetLeft(outline, SceneCanvas.Bounds.Width / 2 + _cameraOffset.X + center.Center.X * _cameraZoom - outline.Width / 2);
         Canvas.SetTop(outline, SceneCanvas.Bounds.Height / 2 + _cameraOffset.Y + center.Center.Y * _cameraZoom - outline.Height / 2);
         SceneCanvas.Children.Add(outline);

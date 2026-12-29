@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using ProjectForge.VisualLogic;
@@ -121,7 +122,79 @@ public partial class MainWindow
         if (HasChanges || !RedoMenu.IsEnabled) throw new Exception("Copy broke undo history.");
         MoveHistory(true);
         if (!ReferenceEquals(dirty, _currentScene)) throw new Exception("Copy broke redo history.");
-        MoveHistory(false);
         EditorLocalization.Apply("ru");
+
+        // The viewport title opens a scene even when the management list is hidden. Two saved scenes
+        // deliberately share the same displayed name; only file + UUID determine the destination.
+        await _projectService.SaveSceneAsync(project, ProjectService.RenameScene(copied,source.Name));
+        byte[] reviewedCopy=File.ReadAllBytes(output);
+        await RefreshSceneListAsync(preserveSelection:true);
+        Select("Source.forgeScene");
+        var oldMode=_leftRailMode;
+        if(!SetLeftRailMode(LeftRailMode.Hierarchy))throw new Exception("Could not hide scene management for viewport picker.");
+        await Until(()=>!ProjectScenesList.IsEffectivelyVisible&&SceneTitleButton.TranslatePoint(
+            new Point(SceneTitleButton.Bounds.Width/2,SceneTitleButton.Bounds.Height/2),this) is Point point&&
+            this.InputHitTest(point) is Visual hit&&hit.GetSelfAndVisualAncestors().Contains(SceneTitleButton),
+            "Scene title shortcut was not actually hittable with scene management hidden.");
+        async Task<ContextMenu> OpenTitle()
+        {
+            Click(SceneTitleButton);
+            await Until(()=>SceneTitleButton.ContextMenu is {IsOpen:true},"Viewport scene picker did not open.");
+            return SceneTitleButton.ContextMenu!;
+        }
+        MenuItem Choice(ContextMenu menu,string file)=>menu.Items.OfType<MenuItem>()
+            .Single(item=>item.Tag is SceneChoice row&&row.File==file);
+        async Task<Window> OpenPending(string file)
+        {
+            var popup=await OpenTitle();
+            var choice=Choice(popup,file);
+            if(!choice.IsEnabled)throw new Exception("Exact quick scene choice unavailable: "+file);
+            choice.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            await Until(()=>OwnedWindows.Any(w=>w.IsVisible&&w.Title==EditorLocalization.Get("PendingTitle")),
+                "Quick scene switch bypassed ordinary unsaved scene prompt.");
+            return OwnedWindows.Single(w=>w.IsVisible&&w.Title==EditorLocalization.Get("PendingTitle"));
+        }
+        void Pending(Window pending,string key)=>Click(pending.GetVisualDescendants().OfType<Button>()
+            .Single(button=>Equals(button.Content,EditorLocalization.Get(key))));
+        var choicesPopup=await OpenTitle();
+        var copyChoice=Choice(choicesPopup,"Copy.forgeScene");
+        var sourceChoice=Choice(choicesPopup,"Source.forgeScene");
+        if(copyChoice.Tag is not SceneChoice reviewed||reviewed.Id!=copied.SceneId||
+            sourceChoice.Tag is not SceneChoice reviewedSource||reviewedSource.Id!=source.SceneId||
+            !reviewed.Label.Contains(source.Name)||!reviewedSource.Label.Contains(source.Name)||
+            Choice(choicesPopup,"Main.forgeScene").IsEnabled)
+            throw new Exception("Quick scene picker lost exact duplicate names/UUIDs or offered reopening the active scene.");
+        await Task.Delay(100);CaptureEditorView("viewport-scene-picker");
+        choicesPopup.Close();
+        copyChoice.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Unchanged();
+        var pending=await OpenPending("Copy.forgeScene");
+        var previousChoices=ProjectScenesList.ItemsSource;
+        Pending(pending,"Cancel");
+        await Until(()=>!_confirming&&!_switching&&!ReferenceEquals(previousChoices,ProjectScenesList.ItemsSource),
+            "Quick scene cancellation did not release normal scene decision.");
+        if(ProjectScenesList.SelectedItem is not SceneChoice retained||retained.File!="Source.forgeScene")
+            throw new Exception("Cancelling quick scene switch changed the management selection.");
+        Unchanged();
+
+        pending=await OpenPending("Copy.forgeScene");
+        File.WriteAllBytes(output,File.ReadAllBytes(Path.Combine(directory,"Scenes","Saved main copy.forgeScene")));
+        Pending(pending,"SkipSave");
+        await Until(()=>!_confirming&&!_switching&&StatusText.Text?.Contains(EditorLocalization.Get("SceneQuickChanged"))==true,
+            "Quick switch accepted a scene that replaced the reviewed UUID.");
+        File.WriteAllBytes(output,reviewedCopy);
+        await RefreshSceneListAsync(preserveSelection:true);
+        Unchanged();
+        pending=await OpenPending("Copy.forgeScene");Pending(pending,"SkipSave");
+        await Until(()=>!_confirming&&!_switching&&_currentScene?.SceneId==copied.SceneId,
+            "Quick switch did not open the exact selected saved scene.");
+        if(Path.GetFileName(_currentScene!.SceneFilePath)!="Copy.forgeScene"||HasChanges||UndoMenu.IsEnabled||
+            !File.ReadAllBytes(scenePath).SequenceEqual(mainBytes)||!File.ReadAllBytes(output).SequenceEqual(reviewedCopy)||
+            !File.ReadAllBytes(source.SceneFilePath).SequenceEqual(sourceBytes)||!File.ReadAllBytes(graphPath).SequenceEqual(graphBytes))
+            throw new Exception("Quick scene switch wrote a source/draft or opened wrong identity.");
+        choicesPopup=await OpenTitle();Choice(choicesPopup,"Main.forgeScene").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        await Until(()=>!_switching&&Path.GetFileName(_currentScene?.SceneFilePath)=="Main.forgeScene",
+            "Clean quick switch did not return to exact Main scene.");
+        SetLeftRailMode(oldMode);
     }
 }

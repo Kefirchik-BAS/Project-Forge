@@ -59,6 +59,7 @@
     <Compile Include="../../tests/EditorHistory/NewAnimationClipSmoke.cs" Link="NewAnimationClipSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/AnimationReuseSmoke.cs" Link="AnimationReuseSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/HudGroupLayoutSmoke.cs" Link="HudGroupLayoutSmoke.cs" />
+    <Compile Include="../../tests/EditorHistory/HudReuseSmoke.cs" Link="HudReuseSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/GroupRenameSmoke.cs" Link="GroupRenameSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/ObjectArraySmoke.cs" Link="ObjectArraySmoke.cs" />
     <Compile Include="../../tests/EditorHistory/ViewportBookmarksSmoke.cs" Link="ViewportBookmarksSmoke.cs" />

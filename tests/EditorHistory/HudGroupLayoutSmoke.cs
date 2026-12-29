@@ -120,6 +120,35 @@ public partial class MainWindow
             var undo = Find<Button>(editor, "HudGroupLayoutUndo");
             if (apply.IsEnabled || undo.IsEnabled) throw new Exception("HUD group command active without a group");
 
+            // The format selector changes actual preview and handle geometry, never HUD data or selection.
+            var aspect=Find<ComboBox>(editor,"HudPreviewAspect");
+            var outline=Find<Border>(editor,"HudPreviewAspectOutline");
+            var autoBounds=layer.Bounds.Size;
+            var leadBefore=layer.Selected?.Invoke();
+            bool ExactGeometry()
+            {
+                var layout=HudLayout.Arrange(original,layer.Bounds.Width,layer.Bounds.Height);
+                return preview.Bounds.Size==layer.Bounds.Size&&layout.All(place=>
+                    preview.Children.OfType<Control>().SingleOrDefault(control=>Equals(control.Tag,place.Element.Id)) is {} control&&
+                    Math.Abs(Canvas.GetLeft(control)-place.X)<1e-6&&Math.Abs(Canvas.GetTop(control)-place.Y)<1e-6&&
+                    Math.Abs(control.Width-place.Width)<1e-6&&Math.Abs(control.Height-place.Height)<1e-6);
+            }
+            async Task CheckAspect(int index,double ratio,string screenshot)
+            {
+                aspect.SelectedIndex=index;
+                await Until(()=>outline.IsEffectivelyVisible&&!outline.IsHitTestVisible&&layer.Bounds.Height>1&&Math.Abs(layer.Bounds.Width-layer.Bounds.Height*ratio)<3&&ExactGeometry(),
+                    "HUD actual preview did not match selected format and authored anchors.");
+                if(layer.Selected?.Invoke()!=leadBefore||layer.LayoutSelection().Count!=0||
+                    !ReferenceEquals(baseline,_currentScene)||UndoMenu.IsEnabled||HasChanges||!File.ReadAllBytes(baseline.SceneFilePath).SequenceEqual(source))
+                    throw new Exception("HUD aspect changed authored scene, history, file or selection.");
+                await Task.Delay(100);CaptureTestWindow(editor,screenshot);
+            }
+            await CheckAspect(4,9d/16,"hud-preview-portrait");
+            await CheckAspect(3,21d/9,"hud-preview-wide");
+            aspect.SelectedIndex=0;
+            await Until(()=>!outline.IsVisible&&Math.Abs(layer.Bounds.Width-autoBounds.Width)<2&&Math.Abs(layer.Bounds.Height-autoBounds.Height)<2&&ExactGeometry(),
+                "HUD Auto did not restore the original actual preview bounds.");
+
             var current = HudLayout.Arrange(original, layer.Bounds.Width, layer.Bounds.Height);
             var targets = current.Where(p => group.Contains(p.Element.Id)).ToArray();
             Point Center(HudPlacement p) => new(p.X + p.Width/2, p.Y + p.Height/2);
@@ -130,11 +159,14 @@ public partial class MainWindow
             Point At(Point point) => layer.TranslatePoint(point, editor) ?? throw new Exception("HUD marquee position");
             layer.RaiseEvent(new PointerPressedEventArgs(layer, pointer, editor, At(start), 1,
                 new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed), KeyModifiers.Alt, 1));
+            if(aspect.IsEnabled)throw new Exception("HUD aspect selector remained available during an active gesture.");
+            aspect.SelectedIndex=1;
+            if(aspect.SelectedIndex!=0)throw new Exception("HUD aspect selection changed captured gesture geometry.");
             layer.RaiseEvent(new PointerEventArgs(InputElement.PointerMovedEvent, layer, pointer, editor, At(end), 2,
                 new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.Other), KeyModifiers.Alt));
             layer.RaiseEvent(new PointerReleasedEventArgs(layer, pointer, editor, At(end), 3,
                 new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.LeftButtonReleased), KeyModifiers.Alt, MouseButton.Left));
-            await Until(() => layer.LayoutSelection().SetEquals(group) && apply.IsEnabled, "HUD real marquee did not select exact group");
+            await Until(() => layer.LayoutSelection().SetEquals(group) && apply.IsEnabled && aspect.IsEnabled, "HUD real marquee did not select exact group");
             modes.SelectedIndex = 0;
             Click(apply);
             Control FindElement(Guid id) => preview.Children.OfType<Control>().Single(x => x.Tag is Guid tag && tag == id);
