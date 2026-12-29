@@ -160,10 +160,17 @@
         </Border.Resources>
         <Grid RowDefinitions="Auto,*">
           <StackPanel Spacing="4" Margin="0,0,4,5">
-          <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="3">
+          <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="3">
             <Button Content="{DynamicResource ForgeJumpSection}" HorizontalAlignment="Stretch" Click="OnSectionJump" Tag="Left" ToolTip.Tip="{DynamicResource ForgeJumpTip}"/>
             <Button Grid.Column="1" Content="＋" Tag="Left" Click="OnExpandSections" ToolTip.Tip="{DynamicResource ForgeExpandSections}" AutomationProperties.Name="{DynamicResource ForgeExpandSections}"/>
             <Button Grid.Column="2" Content="−" Tag="Left" Click="OnFoldSections" ToolTip.Tip="{DynamicResource ForgeFoldSections}" AutomationProperties.Name="{DynamicResource ForgeFoldSections}"/>
+            <Border x:Name="HierarchyDockGrip" Grid.Column="3" Background="#363D50" CornerRadius="3" MinWidth="22"
+                    Cursor="SizeWestEast" ToolTip.Tip="{DynamicResource WorkspaceSideGripHelp}"
+                    AutomationProperties.Name="{DynamicResource WorkspaceSideGripTitle}"
+                    PointerPressed="OnWorkspaceSideGripPressed" PointerMoved="OnWorkspaceSideGripMoved"
+                    PointerReleased="OnWorkspaceSideGripReleased" PointerCaptureLost="OnWorkspaceSideGripCaptureLost">
+              <TextBlock Text="⋮⋮" FontSize="13" Foreground="#C5D1DE" VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False"/>
+            </Border>
           </Grid>
           <ComboBox x:Name="LeftRailModeCombo" SelectedIndex="0" HorizontalAlignment="Stretch" ToolTip.Tip="{DynamicResource LeftRailModeHelp}" AutomationProperties.Name="{DynamicResource LeftRailModeLabel}">
             <ComboBoxItem Content="{DynamicResource LeftRailAll}"/>
@@ -543,10 +550,17 @@
             <ToggleButton x:Name="InspectorFavoritesOnly" HorizontalAlignment="Stretch" Content="{DynamicResource InspectorFavoritesOnlyLabel}" ToolTip.Tip="{DynamicResource InspectorFavoritesHint}" AutomationProperties.Name="{DynamicResource InspectorFavoritesOnlyLabel}" IsEnabled="False" Click="OnInspectorFavoritesOnlyClick"/>
             <Button x:Name="InspectorFavoritesConfigure" Grid.Column="1" Content="⋯" Padding="8,4" ToolTip.Tip="{DynamicResource InspectorFavoritesConfigure}" AutomationProperties.Name="{DynamicResource InspectorFavoritesConfigure}" IsEnabled="False" Click="OnInspectorFavoritesConfigureClick"/>
           </Grid>
-          <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="3" Margin="0,0,4,5">
+          <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="3" Margin="0,0,4,5">
             <Button Content="{DynamicResource ForgeJumpSection}" HorizontalAlignment="Stretch" Click="OnSectionJump" Tag="Right" ToolTip.Tip="{DynamicResource ForgeJumpTip}"/>
             <Button Grid.Column="1" Content="＋" Tag="Right" Click="OnExpandSections" ToolTip.Tip="{DynamicResource ForgeExpandSections}" AutomationProperties.Name="{DynamicResource ForgeExpandSections}"/>
             <Button Grid.Column="2" Content="−" Tag="Right" Click="OnFoldSections" ToolTip.Tip="{DynamicResource ForgeFoldSections}" AutomationProperties.Name="{DynamicResource ForgeFoldSections}"/>
+            <Border x:Name="InspectorDockGrip" Grid.Column="3" Background="#363D50" CornerRadius="3" MinWidth="22"
+                    Cursor="SizeWestEast" ToolTip.Tip="{DynamicResource WorkspaceSideGripHelp}"
+                    AutomationProperties.Name="{DynamicResource WorkspaceSideGripTitle}"
+                    PointerPressed="OnWorkspaceSideGripPressed" PointerMoved="OnWorkspaceSideGripMoved"
+                    PointerReleased="OnWorkspaceSideGripReleased" PointerCaptureLost="OnWorkspaceSideGripCaptureLost">
+              <TextBlock Text="⋮⋮" FontSize="13" Foreground="#C5D1DE" VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False"/>
+            </Border>
           </Grid>
         </StackPanel>
         <ScrollViewer x:Name="InspectorScrollViewer" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><Border Background="{StaticResource ForgePaper}" Padding="0,4,10,12">
@@ -780,6 +794,9 @@
                 <Button x:Name="AssignPlayer" IsEnabled="False" HorizontalAlignment="Stretch" Click="OnPlayerClick"/>
                 <Button x:Name="ClearPlayer" Grid.Column="1" IsEnabled="False" Content="{DynamicResource PlayerReset}" Click="OnPlayerClick"/>
               </Grid>
+              <Button x:Name="PlayerCameraSetupButton" Content="{DynamicResource PlayerCameraSetup}" IsVisible="False"
+                      IsEnabled="False" ContentTemplate="{StaticResource SidebarCaption}" HorizontalAlignment="Stretch"
+                      Click="OnPlayerCameraSetupClick" ToolTip.Tip="{DynamicResource PlayerCameraSetupHelp}"/>
               <TextBlock Text="{DynamicResource MovementKeysLabel}" FontSize="11" TextWrapping="Wrap"/>
               <TextBox x:Name="MovementKeysInput" Text="WASD" MaxLength="16" IsEnabled="False"/>
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">

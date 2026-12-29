@@ -348,11 +348,31 @@ internal sealed partial class GraphEditorWindow : Window
         }));
         toolbar.Children.Add(MakeButton("GraphRecipes", async () =>
         {
+            var recipeSource=_draft.Document;
             var recipe = await SelectRecipeAsync();
             if (recipe is not { } settings) return;
+            // Composite authoring also validates source and the actual destination after the modal.
+            if(settings.SwitchPuzzle is {} reviewed)
+            {
+                try
+                {
+                    await ProjectService.VerifyGraphAuthoringSourcesAsync(_project,_scene);
+                    var current=await ProjectService.ReadSceneGraphSourceAsync(_project,_scene);
+                    if(!IsVisible||_saving||current?.Digest!=_digest||!ReferenceEquals(recipeSource,_draft.Document)){_status.Text=T("GraphSwitchPuzzleInvalid");return;}
+                    if(reviewed.Destination is Guid target)
+                    {
+                        var catalog=await new ProjectService().LoadSceneCatalogAsync(_project,_scene);
+                        if(!IsVisible||_saving||!ReferenceEquals(recipeSource,_draft.Document)||catalog.FirstOrDefault(l=>l.SceneId==target) is not {} latest||
+                            _targets.FirstOrDefault(l=>l.SceneId==target) is not {} original||latest.SourceRevision!=original.SourceRevision)
+                        {_status.Text=T("GraphSwitchPuzzleInvalid");return;}
+                    }
+                }
+                catch(Exception error){_status.Text=error.Message;return;}
+            }
             TryEdit(() =>
             {
-                _selected = settings.DecorativeMotion is {} motion ? _draft.InsertDecorativeMotionRecipe(_scene,motion) :
+                _selected = settings.SwitchPuzzle is {} puzzle ? _draft.InsertSwitchPuzzle(_scene,puzzle) :
+                    settings.DecorativeMotion is {} motion ? _draft.InsertDecorativeMotionRecipe(_scene,motion) :
                     settings.CollectionDelivery is {} delivery ? _draft.InsertCollectionDelivery(_scene,delivery) :
                     settings.CollectionObjective is {} objective ? _draft.InsertCollectionObjective(_scene,objective) :
                     settings.CollectibleGroup is {} group ? _draft.InsertCollectibleGroup(_scene,group) :
@@ -873,6 +893,7 @@ internal sealed partial class GraphEditorWindow : Window
     /// <summary>Synchronize all side panels, history, scroll and selection; optionally retain an unchanged card canvas.</summary>
     private void RefreshCore(GraphDocument? unchangedClickDocument)
     {
+        CancelGraphPortDrag();
         double oldOriginX = _originX, oldOriginY = _originY, oldWidth = _canvas.Width, oldHeight = _canvas.Height;
         _refreshFunctionPalette?.Invoke();
         RefreshDialogueTextButton();
@@ -1199,6 +1220,7 @@ internal sealed partial class GraphEditorWindow : Window
             bool outgoing = port.Direction == "output";
             var button = new Button
             {
+                Tag = new GraphPortButton(node.Id, port.Id, outgoing),
                 Content = new TextBlock { Text = PortLabel(port.Id), FontSize = 11, TextWrapping = TextWrapping.Wrap,
                     TextAlignment = TextAlignment.Center },
                 Padding = new Thickness(3), MinWidth = 0, MinHeight = 0,
@@ -1207,7 +1229,7 @@ internal sealed partial class GraphEditorWindow : Window
                     new SolidColorBrush(Color.Parse("#3D655E"))
             };
             PlaceControl(button, layout.Ports[port.Id]);
-            ToolTip.SetTip(button, PortLabel(port.Id));
+            ToolTip.SetTip(button, outgoing ? PortLabel(port.Id) + " · " + T("GraphPortDragHelp") : PortLabel(port.Id));
             button.Click += (_, _) =>
             {
                 _groupNodes.Clear(); _selected = node.Id;

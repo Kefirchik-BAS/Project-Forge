@@ -133,7 +133,8 @@ public partial class MainWindow
                 "SpritePresentationHeading" => SceneSpritePresentation.Read(entity) is not null ||
                     (entity.PrefabInstance is null && ForgeSceneSprite2D.IsValidAssetPath(ForgeSceneSprite2D.ReadAssetPath(entity))),
                 "DecorHeading" => SceneDecorBehaviour.Read(entity) is not null,
-                "PlayerHeading" => ScenePlayer.Read(_currentScene).Id == entity.Id,
+                // First player setup is an authoring action on a normal sprite, even before assignment.
+                "PlayerHeading" => ScenePlayer.Read(_currentScene).Id == entity.Id || StaticSizeCandidate(entity, out _),
                 "CameraHeading" => SceneCamera.Read(_currentScene).Target == entity.Id,
                 "ColliderHeader" => SceneBox2D.Read(entity) is not null || StaticSizeCandidate(entity, out _),
                 "LightHeading" => SceneLighting2D.Read(entity) is not null,

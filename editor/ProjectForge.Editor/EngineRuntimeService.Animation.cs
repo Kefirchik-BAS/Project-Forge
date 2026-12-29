@@ -15,19 +15,22 @@ internal sealed partial class EngineRuntimeService
     private bool HasAutomaticMotionClip => _animationLibraries.TryGetValue(_controlledEntity, out var state) &&
         state.Library.MovingId.HasValue;
 
-    /// <summary>Registers a playback cursor and submits frame zero through the native Sprite2D ABI.</summary>
-    private void InitializeSprite(ForgeSceneEntity sceneEntity, ulong handle)
+    /// <summary>Registers a playback cursor and submits frame zero through the native Sprite2D ABI.
+    /// Return whether the validated animation owns the live source rectangle.</summary>
+    private bool InitializeSprite(ForgeSceneEntity sceneEntity, ulong handle,SceneAnimationLibrary? validatedLibrary)
     {
-        if (SceneAnimationLibrary.Read(sceneEntity) is { } library)
+        if (validatedLibrary is { } library)
         {
             var cursor = new SpriteAnimationCursor(library.Default.Clip);
             _animationLibraries.Add(handle, (library, library.DefaultId));
             _hasCompletionTransitions |= library.Clips.Any(clip => clip.NextId.HasValue && !clip.Clip.Loop);
             _spriteAnimations.Add(handle, cursor);
             SetSpriteFrame(handle, cursor.Current);
+            return true;
         }
-        else if (ForgeSceneSprite2D.ReadAssetPath(sceneEntity) is { Length: > 0 } sprite)
+        if (ForgeSceneSprite2D.ReadAssetPath(sceneEntity) is { Length: > 0 } sprite)
             SetSpriteFrame(handle, sprite);
+        return false;
     }
 
     /// <summary>Updates the live ECS component only when its visible frame actually changes.</summary>

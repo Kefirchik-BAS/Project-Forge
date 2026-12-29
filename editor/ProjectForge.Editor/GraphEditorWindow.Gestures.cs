@@ -28,6 +28,7 @@ internal sealed partial class GraphEditorWindow
         }
         _scroll.AddHandler(InputElement.PointerWheelChangedEvent, (_, e) =>
         {
+            if (_graphPortDrag is not null) { e.Handled = true; return; }
             if (e.Delta.Y == 0 || pan || box is not null || ! _canvas.IsPointerOver) return;
             var point = e.GetPosition(_scroll);
             var cursor = new Vector(point.X, point.Y);
@@ -39,6 +40,7 @@ internal sealed partial class GraphEditorWindow
         _scroll.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
         {
             if (_canvasPointerBusy || pan || box is not null) return;
+            if (TryStartGraphPortDrag(e)) { e.Handled = true; return; }
             var buttons = e.GetCurrentPoint(_scroll).Properties;
             if (buttons.IsRightButtonPressed && (e.Source == _canvas || e.Source == _canvasLayout))
             {
@@ -71,6 +73,7 @@ internal sealed partial class GraphEditorWindow
         }, RoutingStrategies.Tunnel);
         _scroll.PointerMoved += (_, e) =>
         {
+            if (TryMoveGraphPortDrag(e)) { e.Handled = true; return; }
             if (pan) _scroll.Offset = offset + (anchor - e.GetPosition(_scroll));
             else if (box is not null)
             {
@@ -85,6 +88,7 @@ internal sealed partial class GraphEditorWindow
         };
         _scroll.PointerReleased += (_, e) =>
         {
+            if (TryFinishGraphPortDrag(e)) { e.Handled = true; return; }
             if (!pan && box is null) return;
             if (box is not null)
             {
@@ -107,6 +111,16 @@ internal sealed partial class GraphEditorWindow
             e.Pointer.Capture(null);
             e.Handled = true;
         };
-        _scroll.PointerCaptureLost += (_, e) => { if (e.Source == _scroll) Finish(); };
+        _scroll.PointerCaptureLost += (_, e) =>
+        {
+            if (e.Source != _scroll) return;
+            CancelGraphPortDrag(release: false);
+            Finish();
+        };
+        AddHandler(InputElement.KeyDownEvent, (_, e) =>
+        {
+            if (e.Key == Key.Escape && _graphPortDrag is not null)
+            { CancelGraphPortDrag(); e.Handled = true; }
+        }, RoutingStrategies.Tunnel);
     }
 }

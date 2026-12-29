@@ -34,16 +34,25 @@ public sealed partial class ProjectService
 {
     /// <summary>Inspects project-local references without decoding images, saving scenes or deleting resources.</summary>
     internal async Task<AssetAuditEntry[]> InspectSpriteAssetsAsync(ForgeProjectManifest project, ForgeSceneManifest? active = null,
-        bool includeNavigation = false)
+        bool includeNavigation = false, string? exactExportPath = null)
     {
+        // Export repair is deliberately limited to one typed path in playable scenes, not unrelated
+        // authoring-only prefab/stamp files that do not participate in this export.
+        if (exactExportPath is not null && (!ForgeSceneSprite2D.IsValidAssetPath(exactExportPath) ||
+            exactExportPath != exactExportPath.Replace('\\','/')))
+            throw new InvalidDataException(EditorLocalization.Get("SpriteUsageChanged"));
+        if (exactExportPath is not null) await VerifyProjectRevisionAsync(project).ConfigureAwait(false);
         var scenes = await LoadSceneCatalogAsync(project, active).ConfigureAwait(false);
         var directory = Path.GetDirectoryName(project.ProjectFilePath)!;
-        var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        var comparer = exactExportPath is not null || !OperatingSystem.IsWindows() ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
+        string? Key(string? path) => exactExportPath is null ? path :
+            path?.Replace('\\','/') == exactExportPath ? exactExportPath : null;
         var references = new Dictionary<string, HashSet<string>>(comparer);
         var typed = new Dictionary<string,List<SpriteAssetUsage>>(comparer);
         int referenceCount = 0;
         void Record(string? path, string source)
         {
+            path = Key(path);
             if (path is null) return;
             if (++referenceCount > 100_000) throw new InvalidDataException("Sprite audit reference limit (100000).");
             if (!references.TryGetValue(path, out var uses)) references.Add(path, uses = new(StringComparer.Ordinal));
@@ -53,8 +62,8 @@ public sealed partial class ProjectService
         {
             void AddTyped(string path,Guid? clip=null,string? clipName=null,int? index=null,TileSourceRect? region=null)
             {
-                if (!includeNavigation || scene is null) return;
-                if (!typed.TryGetValue(path,out var uses)) typed.Add(path,uses=[]);
+                if (!includeNavigation || scene is null || Key(path) is not { } key) return;
+                if (!typed.TryGetValue(key,out var uses)) typed.Add(key,uses=[]);
                 uses.Add(new(scene.SceneId,scene.Name,Path.GetFileName(scene.SceneFilePath),entity.Id,entity.Name,path,clip,clipName,index,region));
             }
             var sprite = ForgeSceneSprite2D.ReadAssetPath(entity);
@@ -78,6 +87,15 @@ public sealed partial class ProjectService
                 Record(asset, file + " · TileMap2D");
             foreach (var image in SceneHud.Read(scene).Images)
                 Record(image.AssetPath, file + " · HUD · " + image.Id.ToString("D"));
+        }
+        if (exactExportPath is not null)
+        {
+            await VerifyProjectRevisionAsync(project).ConfigureAwait(false);
+            if (!references.TryGetValue(exactExportPath, out var exactUses)) return [];
+            return [new(exactExportPath,
+                ProjectSpritePath.Resolve(directory, exactExportPath) is null ? AssetAuditStatus.MissingOrUnsafe : AssetAuditStatus.Used,
+                exactUses.Order(StringComparer.Ordinal).ToArray(),
+                SpriteUsages: typed.GetValueOrDefault(exactExportPath)?.ToArray())];
         }
         // A saved authoring brush is also a known project use; it does not enter the game export.
         foreach(var brush in TileBrushStore.Read(directory).Brushes)

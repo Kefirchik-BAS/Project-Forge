@@ -25,6 +25,28 @@ public partial class MainWindow
         var keys = _workspaceShortcuts.Bindings;
         PaletteEntry Bound(string key, string chord, string aliases, Action<object?, RoutedEventArgs> handler) =>
             new(ShortcutLabel(key, chord), aliases, () => handler(this, new RoutedEventArgs()));
+        // The first rows cover the ordinary create → edit → test → inspect → export workflow.
+        // Every command uses its existing UI handler, including dirty-source and export-readiness checks.
+        if (_layoutOpen && _currentProject is not null && _currentScene is not null)
+        {
+            if (!_saving && !_switching && !_confirming)
+                yield return Bound("MenuSave", "Ctrl+S", "сохранить сцена проект save scene project", OnSaveProjectClick);
+            if (RunPreviewButton.IsEnabled) yield return Bound("PaletteRunScene", "F5", "проверить запустить игра предпросмотр run play preview test", OnRunClick);
+            if (PauseRuntimeButton.IsEnabled)
+                yield return Bound(_runtimePaused ? "ButtonResume" : "ButtonPause", "F7", "пауза продолжить игра pause resume runtime", OnPauseRuntimeClick);
+            if (StepRuntimeButton.IsEnabled) yield return Bound("ButtonStep", "F6", "шаг кадр симуляция step runtime", OnStepRuntimeClick);
+            if (StopRuntimeButton.IsEnabled) yield return Bound("ButtonStop", "Shift+F5", "остановить игра stop preview", OnStopClick);
+            if (_runtimeService is null && !_boundPreviewBusy)
+            {
+                yield return Tool("ProjectInspect", "проверить проект диагностика готовность inspect project diagnostics readiness", OnProjectInspectClick);
+                yield return Tool("ExportGame", "экспорт сборка игры windows exe publish build export game", OnExportGame);
+                yield return Tool("ButtonImport", "импорт изображение спрайт import sprite image", OnImportSpriteClick);
+                if (SceneTitleButton.IsEffectivelyVisible)
+                    yield return Tool("SceneQuickTitle", "переключить уровень открыть сцену switch level scene", OnViewportScenePickerClick);
+                yield return Tool("HelpFirstProject", "справка инструкция первый проект tutorial help first project", OnFirstProjectHelpClick);
+            }
+            yield return Bound("ButtonFitView", keys.FitScene, "вписать всё сцена вид fit all viewport scene", OnFitViewClick);
+        }
         yield return Bound("DockToggle", keys.ResourceDock, "ресурсы панель assets browser drawer", OnToggleResourceDock);
         yield return Bound("DockLocate", keys.LocateResource, "спрайт материал источник выделение locate asset sprite", OnLocateResource);
         if (InspectorObjectSources.IsEnabled) yield return Tool("ObjectSourcesTitle", "источники объекта кадры звук материал object sources asset references", OnObjectResourceSourcesClick);
@@ -123,23 +145,40 @@ public partial class MainWindow
                 });
     }
 
-    /// <summary>Match every token in any order, including bilingual tool aliases.</summary>
+    /// <summary>Match all bilingual query tokens, preferring exact label, label prefix and all-label matches over aliases.
+    /// Stable ranking keeps the beginner workflow first when no query is entered and retains every old match.</summary>
     private static PaletteEntry[] FilterPalette(IEnumerable<PaletteEntry> commands, string? query)
     {
         var words = (query ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length == 0) return commands.ToArray();
+        string phrase = string.Join(" ", words);
+        string Label(PaletteEntry entry) => string.Join(" ", entry.Label.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        int Rank(PaletteEntry entry)
+        {
+            string label = Label(entry);
+            if (label.Equals(phrase, StringComparison.OrdinalIgnoreCase)) return 0;
+            if (label.StartsWith(phrase, StringComparison.OrdinalIgnoreCase)) return 1;
+            return words.All(word => label.Contains(word, StringComparison.OrdinalIgnoreCase)) ? 2 : 3;
+        }
         return commands.Where(c => words.All(word =>
             c.Label.Contains(word, StringComparison.OrdinalIgnoreCase) ||
-            c.Keywords.Contains(word, StringComparison.OrdinalIgnoreCase))).ToArray();
+            c.Keywords.Contains(word, StringComparison.OrdinalIgnoreCase))).OrderBy(Rank).ToArray();
     }
 
     /// <summary>Close the search window before opening any selected modal tool.</summary>
     private async void OnPaletteClick(object? sender, RoutedEventArgs args)
     {
-        if (!_layoutOpen || _dragEntityId.HasValue || _marquee is not null) return;
+        if (!CanUseResources() || _workspaceSideDrag is not null || _hierarchyDrag is not null ||
+            _dockPointer is not null || _isPanning || _brushStroke is not null || _eraseOperation is not null ||
+            _currentProject is not { } project || _currentScene is not { } scene) return;
+        var selectedIds = SelectedIds().ToHashSet();
+        var selectedLead = _selectedEntityId;
+        var runtime = _runtimeService;
+        var paused = _runtimePaused;
         var commands = PaletteCommands().ToArray();
-        var search = new TextBox { PlaceholderText = EditorLocalization.Get("PaletteHint") };
-        var results = new ListBox();
-        var empty = new TextBlock { Text = EditorLocalization.Get("PaletteEmpty"), Margin = new Thickness(10) };
+        var search = new TextBox { Name = "CommandPaletteSearch", PlaceholderText = EditorLocalization.Get("PaletteHint"), MaxLength = 200 };
+        var results = new ListBox { Name = "CommandPaletteResults" };
+        var empty = new TextBlock { Name = "CommandPaletteEmpty", Text = EditorLocalization.Get("PaletteEmpty"), Margin = new Thickness(10), TextWrapping = Avalonia.Media.TextWrapping.Wrap };
         var body = new Grid { Margin = new Thickness(12), RowDefinitions = new RowDefinitions("Auto,*,Auto") };
         body.Children.Add(search);
         Grid.SetRow(results, 1);
@@ -151,14 +190,17 @@ public partial class MainWindow
         body.Children.Add(hint);
         var window = new Window
         {
-            Title = EditorLocalization.Get("PaletteTitle"), Content = body,
+            Name = "CommandPaletteWindow", Title = EditorLocalization.Get("PaletteTitle"), Content = body,
             Width = 520, Height = 410, MinWidth = 350, MinHeight = 210,
             WindowStartupLocation = WindowStartupLocation.CenterOwner
         };
 
+        string shownQuery = "";
+        bool CurrentResults() => shownQuery == (search.Text ?? "");
         void Refresh()
         {
-            var matches = FilterPalette(commands, search.Text);
+            shownQuery = search.Text ?? "";
+            var matches = FilterPalette(commands, shownQuery);
             results.ItemsSource = matches;
             results.SelectedIndex = matches.Length > 0 ? 0 : -1;
             empty.IsVisible = matches.Length == 0;
@@ -167,20 +209,26 @@ public partial class MainWindow
 
         void Accept()
         {
-            if (results.SelectedItem is PaletteEntry selected) window.Close(selected);
+            // A typed query may change before Avalonia delivers its TextChanged event.
+            // Never execute the highlighted row of the previous result set.
+            if (!CurrentResults()) { Refresh(); return; }
+            if (results.SelectedItem is PaletteEntry selected && results.Items.Contains(selected)) window.Close(selected);
         }
 
         search.TextChanged += (_, _) => Refresh();
         search.KeyDown += (_, e) =>
         {
-            if (e.Key is not (Key.Up or Key.Down) || results.ItemCount == 0) return;
+            if (e.Key is not (Key.Up or Key.Down)) return;
+            if (!CurrentResults()) { Refresh(); e.Handled = true; return; }
+            if (results.ItemCount == 0) return;
             results.SelectedIndex = Math.Clamp(results.SelectedIndex + (e.Key == Key.Up ? -1 : 1), 0, results.ItemCount - 1);
             results.ScrollIntoView(results.SelectedIndex);
             e.Handled = true;
         };
         results.DoubleTapped += (_, e) =>
         {
-            if (e.Source is Control control && control.GetSelfAndVisualAncestors().OfType<ListBoxItem>().Any()) Accept();
+            if (e.Source is Control control && control.GetSelfAndVisualAncestors().OfType<ListBoxItem>().FirstOrDefault() is { } row &&
+                ReferenceEquals(row.Content, results.SelectedItem)) Accept();
         };
         window.KeyDown += (_, e) =>
         {
@@ -192,6 +240,12 @@ public partial class MainWindow
         window.Opened += (_, _) => search.Focus();
         Refresh();
         var chosen = await window.ShowDialog<PaletteEntry?>(this);
-        if (_layoutOpen) chosen?.Execute();
+        if (chosen is null) return;
+        if (!CanUseResources() || !ReferenceEquals(project, _currentProject) || !ReferenceEquals(scene, _currentScene) ||
+            selectedLead != _selectedEntityId || !selectedIds.SetEquals(SelectedIds()) ||
+            !ReferenceEquals(runtime, _runtimeService) || paused != _runtimePaused ||
+            !PaletteCommands().Any(command => command.Label == chosen.Label && command.Keywords == chosen.Keywords))
+        { SetStatus(EditorLocalization.Get("PaletteContextChanged"), warning: true); return; }
+        chosen.Execute();
     }
 }

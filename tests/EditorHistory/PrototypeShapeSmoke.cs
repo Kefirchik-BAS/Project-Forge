@@ -421,5 +421,91 @@ public partial class MainWindow
             ForgeSceneTransform2D.Read(Square())!=ForgeSceneTransform2D.Read(actual)||
             !File.ReadAllBytes(squareFile).SequenceEqual(squareBytes)||!File.ReadAllBytes(Path.Combine(directory,path)).SequenceEqual(circleBytes))
             throw new Exception("Collider fit did not survive exact scene reopen.");
+
+        // One explicit beginner action assigns control, follow camera and a missing fitted solid box.
+        var playerSection=InspectorScrollViewer.GetLogicalDescendants().OfType<Expander>()
+            .Single(section=>Equals(section.Tag,"PlayerHeading"));
+        RefreshHierarchy(square.Id);playerSection.IsExpanded=true;
+        var conflictingBody=_currentScene!;
+        await Until(()=>PlayerCameraSetupButton.IsEffectivelyVisible&&PlayerCameraSetupButton.Bounds.Height>10,
+            "Player setup action not exposed in existing player card.");
+        if(PlayerCameraSetupButton.IsEnabled)throw new Exception("Player setup exposed for dynamic body.");
+        Click(PlayerCameraSetupButton);
+        if(!ReferenceEquals(conflictingBody,_currentScene))throw new Exception("Player setup converted a dynamic body.");
+        Click(ColliderRemove);
+        if(SceneBox2D.Read(Square()) is not null)throw new Exception("Player fixture collider removal failed.");
+        if(!await SaveCurrentAsync())throw new Exception("Player fixture save failed.");
+        await ShowProjectAsync(_currentProject!);
+        RefreshHierarchy(square.Id);playerSection.IsExpanded=true;
+        var playerBaseline=_currentScene!;byte[] playerSavedBytes=File.ReadAllBytes(playerBaseline.SceneFilePath);
+        Click(LockButton);Click(PlayerCameraSetupButton);
+        if(!ReferenceEquals(playerBaseline,_currentScene)||PlayerCameraSetupButton.IsEnabled)
+            throw new Exception("Locked sprite allowed player setup.");
+        Click(LockButton);
+        // Explicit ownership conflicts must remain unchanged, not silently reassigned.
+        RefreshHierarchy(entity.Id);Click(AssignCamera);
+        var otherCameraScene=_currentScene!;RefreshHierarchy(square.Id);
+        if(PlayerCameraSetupButton.IsEnabled)throw new Exception("Player setup offered to replace another camera target.");
+        Click(PlayerCameraSetupButton);
+        if(!ReferenceEquals(otherCameraScene,_currentScene))throw new Exception("Player setup replaced another camera target.");
+        MoveHistory(false);RefreshHierarchy(entity.Id);Click(AssignPlayer);
+        var otherPlayerScene=_currentScene!;RefreshHierarchy(square.Id);
+        if(PlayerCameraSetupButton.IsEnabled)throw new Exception("Player setup offered to replace another player.");
+        Click(PlayerCameraSetupButton);
+        if(!ReferenceEquals(otherPlayerScene,_currentScene))throw new Exception("Player setup replaced another player.");
+        MoveHistory(false);RefreshHierarchy(square.Id);
+        await Until(()=>PlayerCameraSetupButton.IsEnabled&&PlayerCameraSetupButton.IsEffectivelyVisible&&
+            PlayerCameraSetupButton.Bounds.Height>10,"Player setup unavailable for ordinary cropped sprite.");
+        UpdateLayout();PlayerCameraSetupButton.BringIntoView();
+        await Until(()=>
+        {
+            UpdateLayout();
+            var center=new Point(PlayerCameraSetupButton.Bounds.Width/2,PlayerCameraSetupButton.Bounds.Height/2);
+            if(PlayerCameraSetupButton.TranslatePoint(center,this) is Point pt&&this.InputHitTest(pt) is Visual hit&&
+                hit.GetSelfAndVisualAncestors().Contains(PlayerCameraSetupButton))return true;
+            if(PlayerCameraSetupButton.TranslatePoint(center,InspectorScrollViewer) is Point inside&&
+                InspectorScrollViewer.Viewport.Height>0)
+            {
+                var scroll=InspectorScrollViewer;
+                scroll.Offset=new Vector(scroll.Offset.X, Math.Clamp(scroll.Offset.Y+inside.Y-scroll.Viewport.Height/2,
+                    0,Math.Max(0,scroll.Extent.Height-scroll.Viewport.Height)));
+            }
+            return false;
+        },"Player setup button not hittable in the inspector.");
+        PlayerSpeed.Text="245";Click(PlayerCameraSetupButton);
+        var configured=_currentScene!;
+        var configuredBox=SceneBox2D.Read(Square());
+        if(ScenePlayer.Read(configured)!=new ScenePlayer(square.Id,245)||
+            SceneCamera.Read(configured)!=new SceneCamera(square.Id,1)||
+            configuredBox!=new SceneBox2D(64,128)||
+            !ReferenceEquals(playerBaseline.Entities.Single(item=>item.Id==entity.Id),Circle())||
+            !File.ReadAllBytes(configured.SceneFilePath).SequenceEqual(playerSavedBytes))
+            throw new Exception("Combined player setup did not author correct exact sprite collider, control and camera.");
+        Click(PlayerCameraSetupButton);
+        if(!ReferenceEquals(configured,_currentScene))throw new Exception("Repeated equivalent player setup made an undo step.");
+        MoveHistory(false);
+        if(!ReferenceEquals(playerBaseline,_currentScene)||UndoMenu.IsEnabled)
+            throw new Exception("Combined player setup was not one Undo.");
+        MoveHistory(true);if(!ReferenceEquals(configured,_currentScene))throw new Exception("Combined player setup redo mismatch.");
+
+        // Re-running with explicit speed works without rebuilding a compatible collider or resetting a camera profile.
+        var profile=new CameraProfile(10,-20,40,20,.5);
+        var customCamera=new SceneCamera(square.Id,1.25,profile);
+        RememberScene();_currentScene=customCamera.Write(_currentScene!);var custom=_currentScene!;
+        var keptEntity=Square();RefreshHierarchy(square.Id);PlayerSpeed.Text="300";Click(PlayerCameraSetupButton);
+        var tuned=_currentScene!;
+        if(!ReferenceEquals(keptEntity,Square())||SceneCamera.Read(tuned)!=customCamera||
+            ScenePlayer.Read(tuned)!=new ScenePlayer(square.Id,300))
+            throw new Exception("Player setup modified compatible collider or existing camera settings.");
+        MoveHistory(false);if(!ReferenceEquals(custom,_currentScene))throw new Exception("Player speed tuning was not one Undo.");
+        MoveHistory(true);if(!ReferenceEquals(tuned,_currentScene))throw new Exception("Player speed tuning redo mismatch.");
+        await Task.Delay(120);CaptureEditorView("prototype-player-camera");
+        if(!await SaveCurrentAsync())throw new Exception("Player setup save failed.");
+        await ShowProjectAsync(_currentProject!);
+        if(ScenePlayer.Read(_currentScene)!=new ScenePlayer(square.Id,300)||SceneCamera.Read(_currentScene)!=customCamera||
+            SceneBox2D.Read(Square())!=configuredBox||SceneBox2D.Read(Circle())!=expectedCircleBox||
+            SceneSpriteRegion.Read(Square())!=new TileSourceRect(32,0,32,64)||
+            !File.ReadAllBytes(squareFile).SequenceEqual(squareBytes)||!File.ReadAllBytes(Path.Combine(directory,path)).SequenceEqual(circleBytes))
+            throw new Exception("Combined player setup did not survive save and reopen.");
     }
 }

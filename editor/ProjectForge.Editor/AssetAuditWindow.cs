@@ -18,6 +18,11 @@ internal sealed class AssetAuditWindow : Window
     private readonly TextBox _detail = new() { Name = "AssetAuditDetail", IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _count = new() { VerticalAlignment = VerticalAlignment.Center };
     private readonly bool _navigateSprite;
+    private readonly Guid? _activeOnlyScene;
+    private bool _refreshingAssets, _usageProjectionReady;
+    private AssetAuditEntry? _shownUsageEntry;
+    private string _shownUsageQuery = "";
+    private SpriteAssetUsage[] _shownUsageRows = [];
     private readonly TextBox _usageSearch = new() { Name = "SpriteUsageSearch", MaxLength = 256,
         PlaceholderText = EditorLocalization.Get("SpriteUsageSearch") };
     private readonly ListBox _usages = new() { Name = "SpriteUsageList" };
@@ -29,9 +34,11 @@ internal sealed class AssetAuditWindow : Window
         : this(entries,audio?AssetAuditKind.Audio:AssetAuditKind.Sprite) { }
 
     /// <summary>Use the shared report UI for sprite, audio, mesh and material inventory snapshots.</summary>
-    public AssetAuditWindow(AssetAuditEntry[] entries, AssetAuditKind kind, string? initialSearch = null, bool navigateSprite = false)
+    public AssetAuditWindow(AssetAuditEntry[] entries, AssetAuditKind kind, string? initialSearch = null, bool navigateSprite = false,
+        bool exportScope = false, Guid? activeOnlyScene = null)
     {
         _entries = entries; _navigateSprite = navigateSprite && kind == AssetAuditKind.Sprite;
+        _activeOnlyScene = activeOnlyScene;
         Title = EditorLocalization.Get(kind switch { AssetAuditKind.Audio=>"AudioAudit",AssetAuditKind.Mesh=>"MeshAudit",AssetAuditKind.Material=>"MaterialAudit",_=>"SpriteAudit" });
         Width = 900; Height = 560; MinWidth = 600; MinHeight = 350;
         if (OperatingSystem.IsWindows()) FontFamily = new FontFamily("Segoe UI");
@@ -66,6 +73,10 @@ internal sealed class AssetAuditWindow : Window
             _usages.SelectionChanged += (_,_) => UpdateUsageAction();
             _openUsage.Click += (_,_) =>
             {
+                // A denied action is a no-op, including a routed/synthetic click on the disabled button.
+                // Replacing ItemsSource here can enqueue realization/selection updates after the author
+                // has deliberately selected a different, permitted use.
+                if (!_openUsage.IsEnabled) return;
                 if (SelectedUsage() is { } usage) Close(usage);
                 else RefreshUsages();
             };
@@ -74,13 +85,13 @@ internal sealed class AssetAuditWindow : Window
         Grid.SetColumn(right, 1);
         body.Children.Add(right);
         var root = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*"), RowSpacing = 8, Margin = new Thickness(14) };
-        root.Children.Add(new TextBlock { Text = EditorLocalization.Get(kind switch { AssetAuditKind.Audio=>"AudioAuditScope",AssetAuditKind.Mesh=>"MeshAuditScope",AssetAuditKind.Material=>"MaterialAuditScope",_=>"SpriteAuditScope" }), TextWrapping = TextWrapping.Wrap });
+        root.Children.Add(new TextBlock { Text = EditorLocalization.Get(kind switch { AssetAuditKind.Audio=>"AudioAuditScope",AssetAuditKind.Mesh=>"MeshAuditScope",AssetAuditKind.Material=>"MaterialAuditScope",_=>exportScope?"SpriteAuditExportScope":"SpriteAuditScope" }), TextWrapping = TextWrapping.Wrap });
         Grid.SetRow(header, 1); root.Children.Add(header);
         Grid.SetRow(body, 2); root.Children.Add(body);
         Content = root;
         _filter.SelectionChanged += (_, _) => Refresh();
         _search.TextChanged += (_, _) => Refresh();
-        _list.SelectionChanged += (_, _) => ShowSelection();
+        _list.SelectionChanged += (_, _) => { if (!_refreshingAssets) ShowSelection(); };
         Refresh();
     }
 
@@ -105,8 +116,13 @@ internal sealed class AssetAuditWindow : Window
         var selected = (_list.SelectedItem as Row)?.Entry;
         var rows = _entries.Where(entry => (!status.HasValue || entry.Status == status) &&
             entry.AssetPath.Contains(_search.Text?.Trim() ?? "", StringComparison.OrdinalIgnoreCase)).Select(entry => new Row(entry)).ToArray();
-        _list.ItemsSource = rows;
-        _list.SelectedItem = rows.FirstOrDefault(row => row.Entry == selected) ?? rows.FirstOrDefault();
+        _refreshingAssets = true;
+        try
+        {
+            _list.ItemsSource = rows;
+            _list.SelectedItem = rows.FirstOrDefault(row => row.Entry == selected) ?? rows.FirstOrDefault();
+        }
+        finally { _refreshingAssets = false; }
         _count.Text = EditorLocalization.Format("SpriteAuditCount", rows.Length, _entries.Length);
         ShowSelection();
     }
@@ -121,9 +137,10 @@ internal sealed class AssetAuditWindow : Window
     }
 
     /// <summary>Filter typed exact scene uses only; report-only references above remain unchanged.</summary>
-    private bool UsageMatches(SpriteAssetUsage usage)
+    private string CurrentUsageQuery() => _usageSearch.Text?.Trim() ?? "";
+
+    private static bool UsageMatches(SpriteAssetUsage usage, string query)
     {
-        string query = _usageSearch.Text?.Trim() ?? "";
         return usage.SceneName.Contains(query,StringComparison.OrdinalIgnoreCase) || usage.SceneFile.Contains(query,StringComparison.OrdinalIgnoreCase) ||
             usage.EntityName.Contains(query,StringComparison.OrdinalIgnoreCase) || (usage.ClipName?.Contains(query,StringComparison.OrdinalIgnoreCase) ?? false) ||
             usage.Path.Contains(query,StringComparison.OrdinalIgnoreCase) ||
@@ -133,18 +150,39 @@ internal sealed class AssetAuditWindow : Window
     }
 
     private SpriteAssetUsage? SelectedUsage() =>
-        _list.SelectedItem is Row row && _usages.SelectedItem is SpriteAssetUsage usage &&
-        row.Entry.SpriteUsages?.Contains(usage)==true && UsageMatches(usage) ? usage : null;
+        _usageProjectionReady && _list.SelectedItem is Row row && ReferenceEquals(row.Entry,_shownUsageEntry) &&
+        _shownUsageQuery==CurrentUsageQuery() && _usages.SelectedItem is SpriteAssetUsage usage &&
+        _shownUsageRows.Any(shown=>ReferenceEquals(shown,usage)) &&
+        row.Entry.SpriteUsages?.Contains(usage)==true &&
+        (!_activeOnlyScene.HasValue || usage.SceneId == _activeOnlyScene.Value) ? usage : null;
 
-    private void UpdateUsageAction() => _openUsage.IsEnabled = SelectedUsage() is not null;
+    private void UpdateUsageAction()
+    {
+        _openUsage.IsEnabled = SelectedUsage() is not null;
+        bool dirtyCrossScene = _activeOnlyScene.HasValue && _usages.SelectedItem is SpriteAssetUsage selected &&
+            selected.SceneId != _activeOnlyScene.Value;
+        _openUsage.Content = EditorLocalization.Get(dirtyCrossScene ? "InspectCrossSceneSaveFirst" : "SpriteUsageOpen");
+        ToolTip.SetTip(_openUsage, dirtyCrossScene ? EditorLocalization.Get("InspectCrossSceneDirty") : null);
+    }
 
     /// <summary>Render a bounded use list, retaining the selected exact frame only while it is still visible.</summary>
     private void RefreshUsages()
     {
+        var entry = (_list.SelectedItem as Row)?.Entry;
+        string query = CurrentUsageQuery();
+        // Avalonia can deliver duplicate SelectionChanged/TextChanged notifications after native layout.
+        // Replacing an unchanged ItemsSource would discard realized containers and queue another
+        // selection, potentially undoing the author's explicit row choice. Keep the exact projection.
+        if (_usageProjectionReady && ReferenceEquals(entry,_shownUsageEntry) && query==_shownUsageQuery)
+        {
+            UpdateUsageAction();
+            return;
+        }
         var selected = _usages.SelectedItem as SpriteAssetUsage;
-        var source = (_list.SelectedItem as Row)?.Entry.SpriteUsages ?? [];
-        var matched = source.Where(UsageMatches).ToArray();
+        var source = entry?.SpriteUsages ?? [];
+        var matched = source.Where(usage=>UsageMatches(usage,query)).ToArray();
         var rows = matched.Take(UsageDisplayLimit).ToArray();
+        _shownUsageEntry=entry; _shownUsageQuery=query; _shownUsageRows=rows; _usageProjectionReady=true;
         _usages.ItemsSource = rows;
         _usages.SelectedItem = rows.FirstOrDefault(row=>row==selected) ?? rows.FirstOrDefault();
         _usageCount.Text = EditorLocalization.Format("SpriteUsageCount",rows.Length,matched.Length) +

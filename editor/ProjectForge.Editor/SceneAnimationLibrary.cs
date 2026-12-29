@@ -202,6 +202,9 @@ internal sealed record SceneAnimationLibrary(Guid DefaultId, NamedSpriteClip[] C
         Read(entity)?.Clips.SelectMany(item => item.Clip.Frames).ToArray() ?? [];
 
     /// <summary>Exact frame references for crop validation, masks and UI; path-only callers remain compatible.</summary>
-    internal static SpriteFrameReference[] AllVisualFrames(ForgeSceneEntity entity)=>
-        Read(entity)?.Clips.SelectMany(item=>item.Clip.VisualFrames).ToArray()??[];
+    internal static SpriteFrameReference[] AllVisualFrames(ForgeSceneEntity entity)=>AllVisualFrames(Read(entity));
+
+    /// <summary>Project the same exact frames from a library already strictly read by the caller.</summary>
+    internal static SpriteFrameReference[] AllVisualFrames(SceneAnimationLibrary? library)=>
+        library?.Clips.SelectMany(item=>item.Clip.VisualFrames).ToArray()??[];
 }

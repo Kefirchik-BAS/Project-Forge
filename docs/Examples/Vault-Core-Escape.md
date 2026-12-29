@@ -135,3 +135,8 @@ In the station graph, **Collection and portal** balances the generated local pic
 locked portal, with the linked HUD threshold and editable initial instruction, in one Undo.
 Exact identities, inputs, destination and existing save values remain unchanged. The smaller
 old/new total bounds the threshold; older revisions and custom graphs need separate review.
+
+При добавлении готового HUD миссии или индикатора после уже созданных предметов
+их точная форма остаётся доступной для повторного редактирования: проверенные
+независимые функции представления в Start не прерывают цепочку восстановления.
+Пользовательские функции и произвольная логика по-прежнему не пропускаются.

@@ -22,13 +22,51 @@ internal sealed partial class SceneGraphDraft
     private GraphDocument? _collectionPortalSource;
     private ForgeSceneManifest? _collectionPortalScene;
     private CollectionPortalEditShape[] _collectionPortalEdits=[];
+#if FORGE_EDITOR_TEST
+    // A cold independent draft can still run the prior full scan for exact A/B coverage.
+    internal bool PreviousCollectionPortalScanForSmoke {get;set;}
+#endif
 
     /// <summary>Only complete eligible local groups, one portal and all known writers/condition readers may be linked.</summary>
     internal CollectionPortalEditShape[] CollectionPortalEdits(ForgeSceneManifest scene)
     {
         if(ReferenceEquals(_collectionPortalSource,Document)&&ReferenceEquals(_collectionPortalScene,scene))return _collectionPortalEdits;
         _collectionPortalSource=Document;_collectionPortalScene=scene;
-        var portals=LockedPortalEdits(scene);var pickups=CollectibleEdits(scene);
+#if FORGE_EDITOR_TEST
+        bool fast=!PreviousCollectionPortalScanForSmoke;
+#else
+        const bool fast=true;
+#endif
+        // Every recognized locked portal has both these exact node types. Unrelated graphs need no shape/key scans.
+        if(fast)
+        {
+            bool transition=false,trigger=false;
+            foreach(var node in Document.Nodes)
+            {
+                transition|=node.NodeTypeId==GraphNodeTypes.ChangeScene;
+                trigger|=node.NodeTypeId==GraphNodeTypes.TriggerEnter;
+                if(transition&&trigger)break;
+            }
+            if(!transition||!trigger)return _collectionPortalEdits=[];
+        }
+        var portals=LockedPortalEdits(scene);
+        if(fast&&portals.Length==0)return _collectionPortalEdits=[];
+        var pickups=CollectibleEdits(scene);
+        // The existing recipe requires at least two recognized pickups with the portal's exact key.
+        // Leave every subsequent topology, writer, layer, capacity, threshold and HUD guard intact.
+        if(fast)
+        {
+            if(pickups.Length<2)return _collectionPortalEdits=[];
+            bool matchingGroup=false;
+            foreach(var portal in portals)
+            {
+                int matches=0;
+                foreach(var pickup in pickups)
+                    if(pickup.Initial.CounterKey==portal.CounterKey&&++matches>=2){matchingGroup=true;break;}
+                if(matchingGroup)break;
+            }
+            if(!matchingGroup)return _collectionPortalEdits=[];
+        }
         var usage=SceneSessionKeyCatalog.Collect(Document,SceneHud.Read(scene),scene.Entities);
         var missions=!SupportedFunctions(Document.Functions)?Array.Empty<MissionHudEditShape>():LocalFunctions().Select(f=>RecognizeMissionHudEdit(scene,f,true)).OfType<MissionHudEditShape>().ToArray();
         if(scene.Entities.SingleOrDefault(e=>e.Id==ScenePlayer.Read(scene).Id) is not {} actor||SceneBox2D.Read(actor) is not {} body)

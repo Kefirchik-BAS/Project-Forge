@@ -4,7 +4,7 @@ namespace ProjectForge.Editor;
 
 /// <summary>One actionable export blocker, with a project-relative or package-relative location only.</summary>
 internal sealed record GameExportIssue(string Code, string Location, string Explanation, bool ProjectIssue,
-    CSharpExportDiagnosticTarget? CodeTarget = null);
+    CSharpExportDiagnosticTarget? CodeTarget = null, string? SpritePath = null);
 
 /// <summary>Scene identity for the export chooser; selecting it cannot change the project's authored start scene.</summary>
 internal sealed record GameExportSceneChoice(Guid Id, string Name, string File, bool Default, bool Active);
@@ -37,15 +37,15 @@ public sealed partial class ProjectService
         GameExportSceneChoice[] scenes = [];
         CSharpExportPlan? csharp = null;
         void Issue(string code, string location, string explanation, bool projectIssue, bool inspectable = true,
-            CSharpExportDiagnosticTarget? codeTarget = null)
+            CSharpExportDiagnosticTarget? codeTarget = null, string? spritePath = null)
         {
             issueCount++;
             projectIssues |= projectIssue;
             inspectionIssues |= projectIssue && inspectable;
             if (issues.Count < GameExportIssueLimit)
-                issues.Add(new(code, location, explanation, projectIssue, codeTarget));
+                issues.Add(new(code, location, explanation, projectIssue, codeTarget, spritePath));
         }
-        bool CheckFile(string trustedRoot, string path, string location, bool inProject, bool requireNonempty = false)
+        bool CheckFile(string trustedRoot, string path, string location, bool inProject, bool requireNonempty = false, string? spritePath = null)
         {
             cancellation.ThrowIfCancellationRequested();
             try
@@ -60,7 +60,7 @@ public sealed partial class ProjectService
             catch (Exception error) when (IsInspectionInputError(error))
             {
                 Issue(inProject ? "EXPORT_ASSET_MISSING" : "EXPORT_RUNTIME_FILE", location,
-                    inProject ? "InspectSpriteMissing" : "ExportReadinessRuntimeFile", inProject);
+                    inProject ? "InspectSpriteMissing" : "ExportReadinessRuntimeFile", inProject, spritePath: spritePath);
                 return false;
             }
         }
@@ -158,7 +158,7 @@ public sealed partial class ProjectService
                     cancellation.ThrowIfCancellationRequested();
                     if (!ForgeSceneSprite2D.IsValidAssetPath(asset))
                         Issue("EXPORT_SPRITE_PATH", asset, "InspectSpriteMissing", true);
-                    else if (CheckFile(directory, asset, asset, true))
+                    else if (CheckFile(directory, asset, asset, true, spritePath: asset))
                     {
                         try
                         {
@@ -168,7 +168,7 @@ public sealed partial class ProjectService
                                 SpriteImageValidation.MaxRuntimeFileBytes);
                         }
                         catch (Exception error) when (IsInspectionInputError(error))
-                        { Issue("EXPORT_SPRITE_INVALID", asset, "ExportReadinessSpriteInvalid", true, inspectable: false); }
+                        { Issue("EXPORT_SPRITE_INVALID", asset, "ExportReadinessSpriteInvalid", true, inspectable: false, spritePath: asset); }
                     }
                 }
                 meshes = GameMeshPaths(catalog).Length;

@@ -8,7 +8,7 @@ namespace ProjectForge.Editor;
 
 /// <summary>One explicit user decision; no report, startup choice or inspection writes project data.</summary>
 internal sealed record GameExportReadinessDecision(Guid? Entry, bool InspectProject = false, CSharpExportPlan? CSharpPlan = null,
-    bool OpenCSharpEditor = false, CSharpExportDiagnosticTarget? CodeLocation = null);
+    bool OpenCSharpEditor = false, CSharpExportDiagnosticTarget? CodeLocation = null, string? SpritePath = null);
 
 /// <summary>Read-only, cancellable export preflight and independent startup scene choice before selecting an output folder.</summary>
 internal sealed class GameExportReadinessWindow : Window
@@ -25,6 +25,10 @@ internal sealed class GameExportReadinessWindow : Window
         HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly Button _codeJump = new() { Name = "ExportReadinessGoCode", IsEnabled = false };
     private readonly Grid _codeLocationPanel = new() { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 6, IsVisible = false };
+    private readonly ComboBox _spriteTargets = new() { Name = "ExportReadinessSpriteTargets", MaxDropDownHeight = 250,
+        HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly Button _spriteUses = new() { Name = "ExportReadinessSpriteUses", IsEnabled = false };
+    private readonly Grid _spritePanel = new() { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 6, IsVisible = false };
     private readonly Button _refresh = new() { Name = "ExportReadinessRefresh", IsEnabled = false };
     private readonly Button _inspect = new() { Name = "ExportReadinessInspect", IsEnabled = false };
     private readonly CancellationTokenSource _cancellation = new();
@@ -33,6 +37,7 @@ internal sealed class GameExportReadinessWindow : Window
     private static string T(string key) => EditorLocalization.Get(key);
     private sealed record Choice(Guid Id, string Label) { public override string ToString() => Label; }
     private sealed record LocationChoice(CSharpExportDiagnosticTarget Target, string Label) { public override string ToString() => Label; }
+    private sealed record SpriteChoice(string Path, string Label) { public override string ToString() => Label; }
 
     internal GameExportReadinessWindow(Func<CancellationToken, Task<GameExportReadiness>> scan, bool unsavedActive)
     {
@@ -51,6 +56,12 @@ internal sealed class GameExportReadinessWindow : Window
         ToolTip.SetTip(_codeJump, T("BoundExportGoCodeHelp"));
         _codeLocationPanel.Children.Add(_codeLocations);
         Grid.SetColumn(_codeJump, 1); _codeLocationPanel.Children.Add(_codeJump);
+        _spriteTargets.PlaceholderText = T("ExportReadinessSpriteChoose");
+        Avalonia.Automation.AutomationProperties.SetName(_spriteTargets, T("ExportReadinessSpriteChoose"));
+        _spriteUses.Content = T("ExportReadinessSpriteUses");
+        ToolTip.SetTip(_spriteUses, T("ExportReadinessSpriteUsesHelp"));
+        _spritePanel.Children.Add(_spriteTargets);
+        Grid.SetColumn(_spriteUses, 1); _spritePanel.Children.Add(_spriteUses);
         var cancel = new Button { Name = "ExportReadinessCancel", Content = T("Cancel"), IsCancel = true, MinWidth = 88 };
         var intro = new TextBlock { Text = T("ExportReadinessHelp"), TextWrapping = TextWrapping.Wrap, Opacity = .9 };
         var snapshotNote = new TextBlock
@@ -62,7 +73,7 @@ internal sealed class GameExportReadinessWindow : Window
         var buttons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Children = { _refresh, _code, _inspect, cancel, _continue } };
         foreach (var button in buttons.Children.OfType<Button>()) button.Margin = new Thickness(4, 0, 0, 4);
         _csharpTrust.Content = new TextBlock { Text = T("BoundExportTrust"), TextWrapping = TextWrapping.Wrap };
-        var footer = new StackPanel { Spacing = 8, Children = { _csharpTrust, _startLabel, _start, _codeLocationPanel, buttons } };
+        var footer = new StackPanel { Spacing = 8, Children = { _csharpTrust, _startLabel, _start, _codeLocationPanel, _spritePanel, buttons } };
         var body = new Grid { RowDefinitions = new("Auto,*,Auto"), RowSpacing = 12, Margin = new Thickness(14) };
         body.Children.Add(header); Grid.SetRow(_report, 1); body.Children.Add(_report);
         Grid.SetRow(footer, 2); body.Children.Add(footer); Content = body;
@@ -78,6 +89,12 @@ internal sealed class GameExportReadinessWindow : Window
         _inspect.Click += (_, _) =>
         {
             if (_snapshot is { HasInspectionIssues: true }) Close(new GameExportReadinessDecision(null, true));
+        };
+        _spriteTargets.SelectionChanged += (_, _) => _spriteUses.IsEnabled = SelectedSpritePath() is not null;
+        _spriteUses.Click += (_, _) =>
+        {
+            if (SelectedSpritePath() is { } path)
+                Close(new GameExportReadinessDecision(null, SpritePath: path));
         };
         _codeLocations.SelectionChanged += (_, _) => UpdateCodeJump();
         _codeJump.Click += (_, _) =>
@@ -109,12 +126,13 @@ internal sealed class GameExportReadinessWindow : Window
         if (_closed || _scanning) return;
         _scanning = true;
         _snapshot = null;
-        _refresh.IsEnabled = _continue.IsEnabled = _inspect.IsEnabled = _code.IsEnabled = _codeJump.IsEnabled = false;
-        _code.IsVisible = _codeLocationPanel.IsVisible = _startLabel.IsVisible = _start.IsVisible = _csharpTrust.IsVisible = false;
+        _refresh.IsEnabled = _continue.IsEnabled = _inspect.IsEnabled = _code.IsEnabled = _codeJump.IsEnabled = _spriteUses.IsEnabled = false;
+        _code.IsVisible = _codeLocationPanel.IsVisible = _spritePanel.IsVisible = _startLabel.IsVisible = _start.IsVisible = _csharpTrust.IsVisible = false;
         _csharpTrust.IsChecked = false;
         _start.ItemsSource = null;
         _start.IsEnabled = false;
         _codeLocations.ItemsSource = null;
+        _spriteTargets.ItemsSource = null;
         _summary.Text = "";
         _status.Text = T("InspectScanning");
         _status.ClearValue(TextBlock.ForegroundProperty);
@@ -192,6 +210,8 @@ internal sealed class GameExportReadinessWindow : Window
                 text.AppendLine(EditorLocalization.Format("InspectMoreIssues", result.IssueCount - result.Issues.Length));
             if (result.CanOpenCSharpEditor) text.AppendLine(T("BoundExportRepairHelp"));
             if (result.HasInspectionIssues) text.AppendLine(T("ExportReadinessRepairHelp"));
+            if (result.Issues.Any(issue => issue.SpritePath is not null))
+                text.AppendLine(T("ExportReadinessSpriteUsesHelp"));
         }
         _report.Text = text.ToString();
         _inspect.IsEnabled = result.HasInspectionIssues;
@@ -203,6 +223,13 @@ internal sealed class GameExportReadinessWindow : Window
         _codeLocations.SelectedIndex = -1; // The author explicitly selects a physical position.
         _codeLocationPanel.IsVisible = _code.IsVisible && locations.Length > 0;
         UpdateCodeJump();
+        var sprites = result.Issues.Where(issue => ForgeSceneSprite2D.IsValidAssetPath(issue.SpritePath))
+            .GroupBy(issue => issue.SpritePath!, StringComparer.Ordinal).Select(group =>
+                new SpriteChoice(group.Key, Safe(group.First().Code) + " · " + Safe(group.Key))).ToArray();
+        _spriteTargets.ItemsSource = sprites;
+        _spriteTargets.SelectedIndex = -1;
+        _spritePanel.IsVisible = !result.CanExport && sprites.Length > 0;
+        _spriteUses.IsEnabled = SelectedSpritePath() is not null;
         if (result.CanExport)
         {
             var choices = result.Scenes.OrderByDescending(scene => scene.Default)
@@ -217,6 +244,12 @@ internal sealed class GameExportReadinessWindow : Window
         }
         UpdateContinue();
     }
+
+    /// <summary>Only an explicit typed sprite from the currently blocked report grants a read-only usage review.</summary>
+    private string? SelectedSpritePath() =>
+        _snapshot is { CanExport: false } report && _spriteTargets.SelectedItem is SpriteChoice choice &&
+        ForgeSceneSprite2D.IsValidAssetPath(choice.Path) &&
+        report.Issues.Any(issue => string.Equals(issue.SpritePath, choice.Path, StringComparison.Ordinal)) ? choice.Path : null;
 
     /// <summary>Only a selected typed location from the current blocked report can authorize navigation.</summary>
     private CSharpExportDiagnosticTarget? SelectedCodeLocation() =>

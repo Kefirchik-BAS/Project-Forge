@@ -112,6 +112,7 @@ public partial class MainWindow
     /// <summary>Collapse the pane and its splitter together; keep the logical widths while moving controls to a new dock.</summary>
     private void ArrangePanels()
     {
+        CancelWorkspaceSideDrag();
         var cols = EditorLayoutGrid.ColumnDefinitions;
         var rows = EditorLayoutGrid.RowDefinitions;
         bool show = _layoutOpen && !_focusScene;
@@ -136,6 +137,7 @@ public partial class MainWindow
 
         ProjectHierarchyPanel.IsVisible = hierarchyGrip.IsVisible = hierarchy;
         ForgeInspectorDock.IsVisible = inspectorGrip.IsVisible = inspector;
+        HierarchyDockGrip.IsEnabled = InspectorDockGrip.IsEnabled = hierarchy && inspector;
         OutputPanelBorder.IsVisible = OutputGrip.IsVisible = bottom;
         cols[hierarchyColumn].MinWidth = hierarchy ? 220 : 0;
         cols[inspectorColumn].MinWidth = inspector ? 255 : 0;
@@ -158,8 +160,22 @@ public partial class MainWindow
     private void OnSwapPanelsClick(object? sender, RoutedEventArgs args)
     {
         if (!_layoutOpen || _dragEntityId.HasValue || _marquee is not null) return;
-        var current = CapturePanels();
-        ApplyPanelProfile(current with { SwapSides = !current.SwapSides });
+        SwapWorkspaceSides(CapturePanels());
+    }
+
+    /// <summary>Change only logical side docking; retain transient bottom collapse, active tab and all authored state.</summary>
+    private void SwapWorkspaceSides(PanelSizes current)
+    {
+        if (_focusScene)
+        {
+            // An explicit menu layout command from F11 retains its established restore behavior.
+            ApplyPanelProfile(current with { SwapSides = !current.SwapSides });
+            return;
+        }
+        _layout = current with { SwapSides = !current.SwapSides };
+        ArrangePanels();
+        RefreshWorkspaceProfileMenu();
+        SavePanels();
     }
 
     /// <summary>Toggle whether the bottom console spans the full width or leaves room for the hierarchy.</summary>

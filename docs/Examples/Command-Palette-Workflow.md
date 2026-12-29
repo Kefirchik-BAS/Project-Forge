@@ -1,0 +1,7 @@
+# Поиск команд для создания игры / Command palette workflow
+
+В открытом проекте нажмите **Ctrl+Shift+P** (или свою назначенную комбинацию в настройках горячих клавиш). В знакомом поиске первыми доступны основные действия: сохранение, запуск текущей сцены F5, пауза/продолжение F7, шаг F6 в паузе, остановка Shift+F5, диагностика, экспорт для Windows, импорт спрайта, переход к сцене, справка и вписывание сцены. Показываются применимые обычные команды; экспорт открывает существующую проверку готовности, а не обходит защиту сохранения, разрешения C# или выбор места. Прежние инструменты и локальные профили остаются в списке.
+
+Ищите по русским или английским словам в любом порядке: точное название и начало названия выше общего совпадения с ключевыми словами. Стрелки выбирают строку, Enter или двойной щелчок выполняет её, Esc закрывает поиск. Если текст запроса или контекст проекта/сцены/выделения изменился, устаревшая строка не выполняется.
+
+In an open project, use the existing command palette (Ctrl+Shift+P by default) for Save, Run, available runtime controls, diagnostics, Windows export, sprite import, scene switch, help, Fit all and the existing tools/profiles. Exact label/prefix matches rank ahead of general aliases. Search in either language, select with arrows, Enter or double-click; Esc cancels. A stale query or editing context is never executed. All actions use the existing handlers and checks.

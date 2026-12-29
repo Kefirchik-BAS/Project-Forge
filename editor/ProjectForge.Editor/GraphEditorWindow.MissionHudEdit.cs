@@ -30,10 +30,14 @@ internal sealed partial class GraphEditorWindow
         if(target is null)return;
         try
         {
-            var result=await new MissionHudEditWindow(shape,target).ShowDialog<MissionHudRecipeSettings?>(this);
+            var result=await new MissionHudEditWindow(shape,target).ShowDialog<MissionHudEditValues?>(this);
             if(result is null||!IsVisible||_saving)return;
-            TryEdit(()=>{if(!_draft.ApplyMissionHudEdit(_scene,shape,result))return;_armed=null;Refresh();_status.Text=T("GraphMissionEditApplied");});
+            await ProjectService.VerifyGraphAuthoringSourcesAsync(_project,_scene);
+            var fresh=await ProjectService.ReadSceneGraphSourceAsync(_project,_scene);
+            if(!IsVisible||_saving||fresh?.Digest!=_digest||!ReferenceEquals(shape.Source,_draft.Document))
+            {_status.Text=T("GraphMissionEditUnsupported");return;}
+            TryEdit(()=>{if(!_draft.ApplyMissionHudEdit(_scene,shape,result.Settings,result.TerminalText))return;_armed=null;Refresh();_status.Text=T("GraphMissionEditApplied");});
         }
-        catch(InvalidOperationException error){_status.Text=error.Message;}
+        catch(Exception error){_status.Text=error.Message;}
     }
 }

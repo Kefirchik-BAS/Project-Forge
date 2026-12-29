@@ -10,24 +10,43 @@ public partial class MainWindow
     private bool _spriteAuditBusy;
 
     /// <summary>Audit live and saved scenes once; explicit typed navigation never edits or writes the resource.</summary>
-    private async void OnSpriteAuditClick(object? sender, RoutedEventArgs args)
+    private async void OnSpriteAuditClick(object? sender, RoutedEventArgs args) => await ShowSpriteAuditAsync();
+
+    /// <summary>Reuse the ordinary typed audit. Export issues supply only one validated path and never prompt to save/discard.</summary>
+    private async Task ShowSpriteAuditAsync(string? exactExportPath = null)
     {
         if (_spriteAuditBusy || _currentProject is not { } project || _currentScene is not { } active ||
             _switching || _saving || _confirming || _dragEntityId.HasValue || _runtimeService is not null) return;
         _spriteAuditBusy = true;
         try
         {
-            var entries = await Task.Run(() => _projectService.InspectSpriteAssetsAsync(project, active, includeNavigation:true));
+            var entries = await Task.Run(() => _projectService.InspectSpriteAssetsAsync(project, active,
+                includeNavigation:true, exactExportPath:exactExportPath));
             if (!ReferenceEquals(project, _currentProject) || !ReferenceEquals(active, _currentScene)) return;
-            var usage = await new AssetAuditWindow(entries,AssetAuditKind.Sprite,navigateSprite:true).ShowDialog<SpriteAssetUsage?>(this);
+            bool exportScope = exactExportPath is not null;
+            if (exportScope && entries.Length != 1)
+            { SetStatus(EditorLocalization.Get("SpriteUsageChanged"),warning:true); return; }
+            var usage = await new AssetAuditWindow(entries,AssetAuditKind.Sprite,navigateSprite:true,
+                exportScope:exportScope,activeOnlyScene:exportScope&&HasChanges?active.SceneId:null).ShowDialog<SpriteAssetUsage?>(this);
             if (usage is null || !ReferenceEquals(project,_currentProject) || !ReferenceEquals(active,_currentScene)) return;
+            if (exportScope)
+            {
+                if (usage.Path.Replace('\\','/') != exactExportPath) return;
+                await ProjectService.VerifyProjectRevisionAsync(project);
+                if (!ReferenceEquals(project,_currentProject) || !ReferenceEquals(active,_currentScene)) return;
+                if (usage.SceneId != active.SceneId && HasChanges)
+                { SetStatus(EditorLocalization.Get("InspectCrossSceneDirty")); return; }
+            }
             if (usage.SceneId != active.SceneId &&
                 !await SwitchSceneAsync(async () =>
                 {
+                    if (exportScope) await ProjectService.VerifyProjectRevisionAsync(project);
                     var current = await _projectService.LoadSceneAsync(project,usage.SceneFile);
-                    if (!usage.Matches(current)) throw new InvalidDataException(EditorLocalization.Get("SpriteUsageChanged"));
+                    if (!usage.Matches(current) || (exportScope &&
+                        (!ReferenceEquals(project,_currentProject) || !ReferenceEquals(active,_currentScene) || HasChanges)))
+                        throw new InvalidDataException(EditorLocalization.Get("SpriteUsageChanged"));
                     return current;
-                })) return;
+                },requireClean:exportScope,preserveManagementSelectionOnFailure:exportScope)) return;
             if (_currentScene is not { } destination || !usage.Matches(destination))
             { SetStatus(EditorLocalization.Get("SpriteUsageChanged"),warning:true); return; }
             var entity = destination.Entities.Single(e=>e.Id==usage.EntityId);
