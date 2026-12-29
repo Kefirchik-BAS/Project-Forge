@@ -145,7 +145,13 @@ internal sealed partial class GraphEditorWindow
                 outputEditors.Add((p.Id,choice));
             }
         }
-        target.SelectionChanged+=(_,_)=>Rebuild();Rebuild();_inspector.Children.Add(panel);
+        target.SelectionChanged+=(_,_)=>Rebuild();Rebuild();
+        if(functions.Any(f=>f.Id==original))
+        {
+            var configure=MakeButton("GraphEditCall",async()=>await ConfigureExistingCallAsync(node.Id));
+            configure.Name="GraphCallConfigure";_inspector.Children.Add(configure);
+        }
+        _inspector.Children.Add(panel);
         var apply=MakeButton("GraphApply",()=>TryEdit(()=>
         {
             if(target.SelectedItem is not Choice selected)throw new InvalidOperationException(T("GraphFunctionMissing"));

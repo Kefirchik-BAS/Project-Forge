@@ -341,6 +341,36 @@ public partial class MainWindow
                 !reused.Connections.Any(e=>e.Id==oldFalse.Id&&e.ToNodeId==secondCall.Id)||
                 !reused.Connections.Any(e=>e.FromNodeId==secondCall.Id&&e.ToNodeId==readyCall.Id))
                 throw new Exception("Existing function duplicated or lost exact route.");
+            // Edit the exact newly inserted call without creating another function or changing the route.
+            ruleRows.SelectedItem=ruleRows.Items.OfType<ListBoxItem>().Single(r=>r.Tag is GraphRuleProjection.Step step&&step.Node==secondCall.Id);
+            async Task OpenCallSettings()
+            {
+                await Until(()=>editor.GetVisualDescendants().OfType<Button>().Any(b=>b.Name=="GraphRuleConfigureFunction"&&b.IsEffectivelyVisible),"Existing call configuration unavailable.");
+                Click(Find<Button>("GraphRuleConfigureFunction"));
+                await Until(()=>{settings=editor.OwnedWindows.SingleOrDefault(w=>w.Name=="GraphReadyFunctionWindow"&&w.IsVisible);return settings is not null;},"Call configuration missing.");
+            }
+            await OpenCallSettings();
+            if(R<ComboBox>("GraphReadyInputMode0").SelectedIndex!=2||R<ComboBox>("GraphReadyInputMode1").SelectedIndex!=1||
+                R<TextBox>("GraphReadyInputValue1").Text!="3"||R<ComboBox>("GraphReadyOutputMode0").SelectedIndex!=2||R<ComboBox>("GraphReadyOutputMode1").SelectedIndex!=0)
+                throw new Exception("Existing literal, variable or discarded output was not prefilled.");
+            Click(R<Button>("GraphReadyApply"));await Until(()=>!settings!.IsVisible,"Unchanged configuration did not close.");
+            await Task.Delay(50);
+            if(!ReferenceEquals(reused,editor.ObjectScriptDocumentForSmoke))throw new Exception("Unchanged call created an undo step.");
+            await OpenCallSettings();
+            R<TextBox>("GraphReadyInputValue1").Text="4";
+            R<ComboBox>("GraphReadyOutputMode1").SelectedIndex=1;
+            R<TextBox>("GraphReadyOutputName1").Text="Second paid";
+            await Until(()=>R<Button>("GraphReadyApply").IsEnabled,"Updated call cannot apply.");Click(R<Button>("GraphReadyApply"));
+            await Until(()=>editor.ObjectScriptDocumentForSmoke.Variables.Any(v=>v.Name=="Second paid"),"Updated call result missing.");
+            var configured=editor.ObjectScriptDocumentForSmoke;
+            var configuredNode=configured.Nodes.Single(n=>n.Id==secondCall.Id);
+            if(!configured.Functions.SequenceEqual(reused.Functions)||!configured.Connections.SequenceEqual(reused.Connections)||
+                !configured.Nodes.Where(n=>n.Id!=secondCall.Id).SequenceEqual(reused.Nodes.Where(n=>n.Id!=secondCall.Id))||configuredNode.Position!=secondCall.Position||
+                SceneGraphDraft.ReadCallBinding(configuredNode,"inputs",readyDefinition.Inputs[1].Id).GetInt32()!=4||
+                SceneGraphDraft.ReadCallBinding(configuredNode,"outputs",readyDefinition.Outputs[1].Id).GetGuid()!=configured.Variables.Single(v=>v.Name=="Second paid").Id)
+                throw new Exception("Call configuration changed unrelated structure or lost bindings.");
+            Click(editor.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
+            await Until(()=>ReferenceEquals(reused,editor.ObjectScriptDocumentForSmoke),"Call configuration was not one undo.");
             Click(editor.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
             await Until(()=>ReferenceEquals(readyGraph,editor.ObjectScriptDocumentForSmoke),"Existing function call was not one undo.");
             Click(editor.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
@@ -671,6 +701,15 @@ public partial class MainWindow
         if(instance.ReadInt(stock)!=2||instance.ReadInt(paid)!=1||instance.ReadInt(paidAgain)!=1||
             !ready.Document.Functions.SequenceEqual(imported.Functions)||SceneGraphDraft.ReadId(ready.Find(second)!,"function_id")!=existing.Id)
             throw new Exception("Existing function execution or reuse failed.");
+        var beforeConfigure=ready.Document;
+        var current=new ReadyFunctionBindings(nextInputs,new Dictionary<Guid,Guid>{[existing.Outputs[0].Id]=stock,[existing.Outputs[1].Id]=paidAgain},new Dictionary<Guid,string>());
+        if(ready.ConfigureLocalCall(second,existing.Id,current)||!ReferenceEquals(beforeConfigure,ready.Document))throw new Exception("Unchanged call recorded an edit.");
+        var changedInputs=new Dictionary<Guid,System.Text.Json.JsonElement>(nextInputs){[existing.Inputs[1].Id]=System.Text.Json.JsonSerializer.SerializeToElement(1)};
+        var configure=current with{Inputs=changedInputs};
+        if(!ready.ConfigureLocalCall(second,existing.Id,configure)||!ready.Document.Connections.SequenceEqual(beforeConfigure.Connections)||!ready.Document.Functions.SequenceEqual(beforeConfigure.Functions)||
+            !ready.Document.Nodes.Where(n=>n.Id!=second).SequenceEqual(beforeConfigure.Nodes.Where(n=>n.Id!=second)))throw new Exception("Call configuration changed its structure.");
+        instance=ready.Compile().Instantiate();instance.Start();if(instance.ReadInt(stock)!=4||instance.ReadInt(paidAgain)!=1)throw new Exception("Configured call runtime value mismatch.");
+        ready.Undo(false);if(!ReferenceEquals(ready.Document,beforeConfigure))throw new Exception("Call configuration was not one undo.");
         ready.Undo(false);if(!ReferenceEquals(ready.Document,imported))throw new Exception("Local function call was not one undo.");
         ready.Undo(false);if(!ReferenceEquals(ready.Document,originalReady))throw new Exception("Ready function package was not one undo.");
         VerifyGameplayFunctionRecipes();
