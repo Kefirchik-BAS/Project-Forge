@@ -75,10 +75,21 @@ internal sealed partial class GraphEditorWindow
             bool offer=output is { } available&&(linked?
                 _draft.CanInsertOnConnection(available.Id,available.Port,GraphNodeTypes.Message):_draft.CanAppendOnOutput(available.Id,available.Port,GraphNodeTypes.Message));
             if ((dragOutput is not null || fromRule) && !offer) { _status.Text = T("GraphConnectionInvalid"); return; }
+            var ready=fromRule&&output is { } route?ReadyFunctionChoices(route.Id,route.Port):[];
+            int readyCategory=PaletteCategories.Length;
+            string[] categories=PaletteCategories.Select(T).Concat(ready.Length>0?[T("GraphFunctionLibraryBuiltIn")]:Array.Empty<string>()).ToArray();
+            PaletteChoice[] Choices(int index,string? query)
+            {
+                var standard=index==readyCategory?[]:PaletteChoices(index,query);
+                if(index!=0&&index!=PaletteCategory(GraphNodeTypes.CallFunction)&&index!=readyCategory)return standard;
+                var terms=(query??"").Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries);
+                return standard.Concat(ready.Where(item=>terms.All(term=>ContainsPaletteTerm(item.Label,term)||
+                    FunctionMatchesTerm(item.Function!,term)||ContainsPaletteTerm(T("GraphFunctionLibraryBuiltIn"),term)))).ToArray();
+            }
             var dialog = new Window { Name = "GraphQuickAddWindow", Title = T("GraphQuickAddTitle"), Width = 660, Height = 530,
                 MinWidth = 390, MinHeight = 340, WindowStartupLocation = WindowStartupLocation.CenterOwner };
             var search = new TextBox { Name = "GraphQuickAddSearch", PlaceholderText = T("GraphPaletteSearch"), MaxLength = 100 };
-            var category = new ComboBox { Name = "GraphQuickAddCategory", ItemsSource = PaletteCategories.Select(T).ToArray(),
+            var category = new ComboBox { Name = "GraphQuickAddCategory", ItemsSource = categories,
                 SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
             var connect=new CheckBox{Name="GraphQuickAddConnect",IsVisible=offer,IsChecked=offer,Content=offer&&output is { } from?
                 T(linked?"GraphQuickInsertLinked":"GraphQuickConnectFree")+" · "+NodeLabel(_draft.Find(from.Id)!.NodeTypeId)+" / "+PortLabel(from.Port):""};
@@ -104,16 +115,17 @@ internal sealed partial class GraphEditorWindow
             {
                 var selected = (list.SelectedItem as QuickPaletteRow)?.Choice;
                 add.IsEnabled = selected is not null && CurrentResults();
+                add.Content = selected?.Ready is not null ? T("GraphReadyConfigure") : T("GraphAddNode");
                 details.Text = selected is null ? T("GraphQuickAddEmpty") : selected.Function is { } function
-                    ? selected.Label + " · " + function.Id.ToString("D") + "\n" + (function.Description ?? "")
+                    ? selected.Label + (selected.Ready is null?" · " + function.Id.ToString("D"):" · "+T("GraphFunctionLibraryBuiltIn")) + "\n" + (function.Description ?? "")
                     : selected.Label + " · " + selected.Type;
             }
             void Rebuild()
             {
                 var prior = (list.SelectedItem as QuickPaletteRow)?.Choice;
                 shownQuery = search.Text ?? ""; shownCategory = category.SelectedIndex;shownConnect=connect.IsChecked==true;
-                var rows = PaletteChoices(shownCategory, shownQuery).Where(item=>!shownConnect||Connectable(item)).Select(item => new QuickPaletteRow(item,
-                    T(PaletteCategories[PaletteCategory(item.Type)]) + " · " + item.Label)).ToArray();
+                var rows = Choices(shownCategory, shownQuery).Where(item=>!shownConnect||Connectable(item)).Select(item => new QuickPaletteRow(item,
+                    (item.Ready is not null?T("GraphFunctionLibraryBuiltIn"):T(PaletteCategories[PaletteCategory(item.Type)])) + " · " + item.Label)).ToArray();
                 list.ItemsSource = rows;
                 list.SelectedIndex = rows.Length == 0 ? -1 : Math.Max(0, Array.FindIndex(rows,
                     row => prior is not null && row.Choice.Type == prior.Type && row.Choice.Function?.Id == prior.Function?.Id));
@@ -167,13 +179,27 @@ internal sealed partial class GraphEditorWindow
                 _scroll.Focus();return;
             }
             if (chosen is null) return;
-            if (!ReferenceEquals(original, _draft.Document) || !PaletteChoices(shownCategory, shownQuery).Any(item =>
+            if (!ReferenceEquals(original, _draft.Document) || !Choices(shownCategory, shownQuery).Any(item =>
                 item.Type == chosen.Type && item.Function?.Id == chosen.Function?.Id))
             { _status.Text = T("GraphQuickAddStale"); return; }
             if(shownConnect || fromRule)
             {
                 if(output is not { } target||(dragOutput is null&&wireEdge is null&&_armed!=output)||!Connectable(chosen))
                 {_status.Text=T("GraphQuickConnectStale");return;}
+                if(chosen.Ready is { } package)
+                {
+                    var bindings=await ConfigureReadyFunctionAsync(package,target.Id,target.Port,original);
+                    if(bindings is null)return;
+                    if(!IsVisible||_saving||!ReferenceEquals(original,_draft.Document)||!_draft.CanInsertReadyFunction(package,target.Id,target.Port))
+                    {_status.Text=T("GraphQuickConnectStale");return;}
+                    TryEdit(()=>
+                    {
+                        var position=ReadyFunctionPositions(package,x,y);
+                        var call=_draft.InsertReadyFunction(package,target.Id,target.Port,position.Body,position.Call,bindings);
+                        _armed=null;_selected=call;_ruleFilter.Text="";Refresh();FocusNode(call);_status.Text=T("GraphReadyOneUndo");
+                    });
+                    _ruleRows.Focus();return;
+                }
                 TryEdit(()=>
                 {
                     var position=PalettePosition(chosen,x,y);

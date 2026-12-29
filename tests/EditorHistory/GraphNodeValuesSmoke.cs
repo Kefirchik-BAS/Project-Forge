@@ -272,6 +272,43 @@ public partial class MainWindow
             if(!ReferenceEquals(edited,editor.ObjectScriptDocumentForSmoke))throw new Exception("Rule removal was not one undo.");
             Click(editor.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
             await Until(()=>ruleRows.Items.Count==5,"Rule insertion undo did not restore projection.");
+            // Ready function from the same exact rule output, with variable input and new result binding.
+            ruleRows.SelectedItem=ruleRows.Items.OfType<ListBoxItem>().Single(r=>r.Tag is GraphRuleProjection.Step step&&step.Node==condition.Id);
+            await Until(()=>editor.GetVisualDescendants().OfType<Button>().Any(b=>b.Name=="GraphRuleInsertFalse"&&b.IsEffectivelyVisible),"Ready-function insertion unavailable.");
+            Click(Find<Button>("GraphRuleInsertFalse"));
+            await Until(()=>{palette=editor.OwnedWindows.SingleOrDefault(w=>w.Name=="GraphQuickAddWindow"&&w.IsVisible);return palette is not null;},"Ready palette did not open.");
+            var category=P<ComboBox>("GraphQuickAddCategory");
+            category.SelectedIndex=category.Items.Count-1;
+            P<TextBox>("GraphQuickAddSearch").Text=EditorLocalization.Get("GraphRecipeSpend");
+            await Until(()=>P<ListBox>("GraphQuickAddResults").Items.Count==1&&P<Button>("GraphQuickAddConfirm").IsEnabled,"Ready spend function missing.");
+            Click(P<Button>("GraphQuickAddConfirm"));
+            Window? settings=null;
+            await Until(()=>{settings=editor.OwnedWindows.SingleOrDefault(w=>w.Name=="GraphReadyFunctionWindow"&&w.IsVisible);return settings is not null;},"Ready function settings missing.");
+            T R<T>(string name) where T:Control=>settings!.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+            if(!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke))throw new Exception("Ready function preview mutated draft.");
+            R<ComboBox>("GraphReadyInputMode0").SelectedIndex=1;
+            R<TextBox>("GraphReadyInputValue1").Text="bad";
+            await Until(()=>!R<Button>("GraphReadyApply").IsEnabled,"Invalid ready literal enabled insertion.");
+            R<TextBox>("GraphReadyInputValue1").Text="2";
+            R<ComboBox>("GraphReadyOutputMode0").SelectedIndex=2;
+            R<ComboBox>("GraphReadyOutputMode1").SelectedIndex=1;
+            R<TextBox>("GraphReadyOutputName1").Text="Paid flag";
+            await Until(()=>R<Button>("GraphReadyApply").IsEnabled,"Valid ready bindings unavailable.");
+            Click(R<Button>("GraphReadyApply"));
+            await Until(()=>editor.ObjectScriptDocumentForSmoke.Functions.Length==baseline.Functions.Length+1,"Ready function not imported.");
+            var readyGraph=editor.ObjectScriptDocumentForSmoke;
+            var readyDefinition=new SceneGraphDraft(readyGraph,[]).LocalFunctions().Single(f=>f.Name==EditorLocalization.Get("GraphRecipeSpend"));
+            var readyCall=readyGraph.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.CallFunction&&SceneGraphDraft.ReadId(n,"function_id")==readyDefinition.Id);
+            var outputVariable=readyGraph.Variables.Single(v=>v.Name=="Paid flag");
+            if(!readyGraph.Connections.Any(e=>e.Id==oldFalse.Id&&e.ToNodeId==readyCall.Id)||!readyGraph.Connections.Any(e=>e.FromNodeId==readyCall.Id&&e.ToNodeId==oldFalse.ToNodeId)||
+                !baseline.Connections.Where(e=>e.Id!=oldFalse.Id).All(e=>readyGraph.Connections.Contains(e))||
+                !SceneGraphDraft.ReadCallBinding(readyCall,"inputs",readyDefinition.Inputs[0].Id).TryGetGuid(out var inputId)||inputId!=value||
+                SceneGraphDraft.ReadCallBinding(readyCall,"inputs",readyDefinition.Inputs[1].Id).GetInt32()!=2||
+                SceneGraphDraft.ReadCallBinding(readyCall,"outputs",readyDefinition.Outputs[0].Id).GetGuid()!=value||
+                SceneGraphDraft.ReadCallBinding(readyCall,"outputs",readyDefinition.Outputs[1].Id).GetGuid()!=outputVariable.Id)
+                throw new Exception("Ready rule insert lost exact route or bindings.");
+            Click(editor.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
+            await Until(()=>ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke)&&ruleRows.Items.Count==5,"Ready import+call+bindings was not one undo.");
             ruleRows.SelectedItem=ruleRows.Items.OfType<ListBoxItem>().Single(r=>r.Tag is GraphRuleProjection.Step step&&step.Node==first);
             rules.IsChecked=false;Click(rules);
             if(!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke)||editor.StructureSelectedNodeForSmoke!=first)
@@ -539,6 +576,27 @@ public partial class MainWindow
         graph.Undo(false);if(!ReferenceEquals(graph.Document,before))throw new Exception("Rule move was not one undo.");
         graph.Undo(true);graph.MoveRuleStep(action,false);
         if(!graph.Document.Connections.SequenceEqual(before.Connections))throw new Exception("Opposite movement did not restore route.");
+        var catalog=GraphFunctionRecipeCatalog.Create();
+        var fn=new SceneGraphDraft(catalog,[]).LocalFunctions().Single(f=>f.Name==EditorLocalization.Get("GraphRecipeSpend"));
+        var package=GraphFunctionPackage.Capture(catalog,fn.Id);
+        var ready=SceneGraphDraft.Create("Ready function",[]);
+        Guid stock=ready.AddVariable("Stock",9);
+        var entry=ready.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
+        var originalReady=ready.Document;
+        var inputs=new Dictionary<Guid,System.Text.Json.JsonElement>{[fn.Inputs[0].Id]=System.Text.Json.JsonSerializer.SerializeToElement(stock),
+            [fn.Inputs[1].Id]=System.Text.Json.JsonSerializer.SerializeToElement(4)};
+        var valid=new ReadyFunctionBindings(inputs,new Dictionary<Guid,Guid>{[fn.Outputs[0].Id]=stock},new Dictionary<Guid,string>{[fn.Outputs[1].Id]="Paid"});
+        var illegal=valid with{Outputs=new Dictionary<Guid,Guid>{[fn.Outputs[0].Id]=stock,[fn.Outputs[1].Id]=stock},NewOutputs=new Dictionary<Guid,string>()};
+        var body=new GraphPosition{X=500,Y=800};var callPosition=new GraphPosition{X=500,Y=100};
+        try{ready.InsertReadyFunction(package,entry,"out",body,callPosition,illegal);throw new Exception("Duplicate output accepted.");}
+        catch(InvalidOperationException){}
+        if(!ReferenceEquals(ready.Document,originalReady))throw new Exception("Rejected ready insertion changed the graph.");
+        Guid call=ready.InsertReadyFunction(package,entry,"out",body,callPosition,valid);
+        var paid=ready.Document.Variables.Single(v=>v.Name=="Paid").Id;
+        var instance=ready.Compile().Instantiate();instance.Start();
+        if(instance.ReadInt(stock)!=5||instance.ReadInt(paid)!=1||ready.LocalFunctions().Single().Id==fn.Id||ready.Find(call)?.NodeTypeId!=GraphNodeTypes.CallFunction)
+            throw new Exception("Ready function execution or independent import failed.");
+        ready.Undo(false);if(!ReferenceEquals(ready.Document,originalReady))throw new Exception("Ready function package was not one undo.");
     }
 
     /// <summary>Transfer selected literals across independent branches and retain per-object state.</summary>
