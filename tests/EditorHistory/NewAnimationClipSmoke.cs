@@ -46,7 +46,12 @@ public partial class MainWindow
         {
             var section = this.GetLogicalDescendants().OfType<Expander>().Single(e => e.Tag as string == "HeadingAnimation");
             section.IsExpanded = true;
-            await Until(() => NewAnimationClipButton.IsEnabled && NewAnimationClipButton.IsEffectivelyVisible, "New clip inspector action unavailable.");
+            // Force the ordinary inspector component-visibility pass after the card is realized.
+            // Expanding an Expander alone must never expose an accidentally hidden parent card.
+            RefreshParameterMenu(_currentScene!.Entities.Single(e=>e.Id==entity.Id));
+            await Until(() => section.GetLogicalParent() is Border { IsVisible:true } &&
+                NewAnimationClipButton.IsEnabled && NewAnimationClipButton.IsEffectivelyVisible,
+                "New clip inspector action unavailable (parent card, enabled state, or actual visibility).");
             Click(NewAnimationClipButton);
             await Until(() => OwnedWindows.OfType<NewAnimationClipWindow>().Any(w => w.IsVisible), "New clip dialog did not open.");
             return OwnedWindows.OfType<NewAnimationClipWindow>().Single(w => w.IsVisible);

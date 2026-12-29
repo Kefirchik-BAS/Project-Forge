@@ -135,7 +135,10 @@ public partial class MainWindow
                 "ColliderHeader" => SceneBox2D.Read(entity) is not null,
                 "LightHeading" => SceneLighting2D.Read(entity) is not null,
                 "ParticleHeading" => SceneParticleEmitter.Read(entity) is not null,
-                "HeadingAnimation" => SceneAnimationLibrary.Read(entity) is not null,
+                // First-clip creation and set import are authoring actions on an ordinary sprite,
+                // even before an animation component exists. Keep their containing card discoverable.
+                "HeadingAnimation" => SceneAnimationLibrary.Read(entity) is not null ||
+                    (entity.PrefabInstance is null && ForgeSceneSprite2D.IsValidAssetPath(ForgeSceneSprite2D.ReadAssetPath(entity))),
                 _ => true
             };
             used |= identity is { } objectKey && _openedParameters.IsRevealed(objectKey, key);

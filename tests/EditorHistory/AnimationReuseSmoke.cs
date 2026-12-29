@@ -65,8 +65,12 @@ public partial class MainWindow
         }
         async Task<AnimationReuseWindow> Open()
         {
-            this.GetLogicalDescendants().OfType<Expander>().Single(e => e.Tag as string == "HeadingAnimation").IsExpanded = true;
-            await Until(() => AnimationReuseButton.IsEnabled && AnimationReuseButton.IsEffectivelyVisible, "Animation import action unavailable.");
+            var section=this.GetLogicalDescendants().OfType<Expander>().Single(e => e.Tag as string == "HeadingAnimation");
+            section.IsExpanded = true;
+            RefreshParameterMenu(_currentScene!.Entities.Single(e=>e.Id==target.Id));
+            await Until(() => section.GetLogicalParent() is Border { IsVisible:true } &&
+                AnimationReuseButton.IsEnabled && AnimationReuseButton.IsEffectivelyVisible,
+                "Animation import action unavailable (parent card, enabled state, or actual visibility).");
             Click(AnimationReuseButton);
             await Until(() => OwnedWindows.OfType<AnimationReuseWindow>().Any(w => w.IsVisible), "Animation import dialog unavailable.");
             var dialog = OwnedWindows.OfType<AnimationReuseWindow>().Single(w => w.IsVisible);
