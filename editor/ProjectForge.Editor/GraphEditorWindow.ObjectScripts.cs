@@ -106,6 +106,8 @@ internal sealed partial class GraphEditorWindow
             copy.IsEnabled = refs.SelectedItem is Choice row && nodes.TryGetValue(row.Id, out var selectedNode) &&
                 (SceneGraphDraft.IsKeyEvent(selectedNode.NodeTypeId) || SceneGraphDraft.IsTrigger(selectedNode.NodeTypeId));
         };
+        var ownedPanel=new StackPanel {Spacing=4};
+        right.Children.Add(ownedPanel);
         right.Children.Add(Label(T("ObjLinks"), true));
         right.Children.Add(refs);
         right.Children.Add(jump);
@@ -201,6 +203,7 @@ internal sealed partial class GraphEditorWindow
         var events = Pick(T("ObjEvent"), []);
         var keys = Pick(T("ObjKey"), []);
         var variables = _draft.Document.Variables;
+        var ownership=SceneGraphDraft.ParameterOwners(_draft.Document);
         var variable = Pick(T("ObjIf"), new[] { T("ObjAlways") }.Concat(variables.Select(v => v.Name)).Append(T("ObjInlineNew")).ToArray());
         var draftFields=new StackPanel {Spacing=5,IsVisible=false};
         var parameterName=new TextBox { Name="ObjectParameterName",PlaceholderText=T("ObjInlineName"),MaxLength=80 };
@@ -267,13 +270,10 @@ internal sealed partial class GraphEditorWindow
                 string? qualified=null;
                 if (CreatingParameter())
                 {
-                    var subject=_scene.Entities.First(e=>e.Id==owner.Id);
                     var field=(parameterName.Text??"").Trim();
                     if (field.Length==0 || !int.TryParse(parameterInitial.Text,out starting))
                     { status.Text=T("ObjInlineError");return; }
-                    qualified=subject.Name+" · "+field;
-                    if (qualified.Length>80 || variables.Any(v=>string.Equals(v.Name,qualified,StringComparison.OrdinalIgnoreCase)))
-                    { status.Text=T("ObjInlineDuplicate");return; }
+                    qualified=field;
                 }
                 int limit = 0, amount = 0;
                 var hex = (value.Text ?? "").Trim().TrimStart('#');
@@ -286,7 +286,7 @@ internal sealed partial class GraphEditorWindow
                 var entry = _draft.CreateObjectBranch(owner.Id, title.Text!.Trim(), type,
                     SceneGraphDraft.IsKeyEvent(type) ? freeKeys[keys.SelectedIndex] : "", actions[action.SelectedIndex],
                     amount, action.SelectedIndex == 0, variable.SelectedIndex > 0 && !CreatingParameter() ? variables[variable.SelectedIndex-1].Id : null,
-                    comparisons[compare.SelectedIndex], limit, function.SelectedIndex > 0 ? functions[function.SelectedIndex-1].Id : null,qualified,starting);
+                    comparisons[compare.SelectedIndex], limit, function.SelectedIndex > 0 ? functions[function.SelectedIndex-1].Id : null,qualified,starting,_scene.Entities.First(e=>e.Id==owner.Id).Name);
                 dialog.Close(entry);
             }
             catch (GraphDiagnosticException error) { status.Text = DiagnosticText(error); }
@@ -307,10 +307,27 @@ internal sealed partial class GraphEditorWindow
             keys.SelectedIndex = freeKeys.Length == 0 ? -1 : 0;
             create.IsEnabled = type.Length > 0 && (!keys.IsVisible || freeKeys.Length > 0);
         }
+        // Keep the variable picker and owner view in sync after a single draft edit.
+        async Task EditOwned(ForgeSceneEntity entity,Guid? id)
+        {
+            if(fileBusy) return;
+            try
+            {
+                var changed=await EditOwnedIntegerAsync(dialog,entity,id);
+                if(changed is null || !dialog.IsVisible) return;
+                Refresh();
+                variables=_draft.Document.Variables;
+                ownership=SceneGraphDraft.ParameterOwners(_draft.Document);
+                ShowObject();
+                variable.SelectedIndex=Array.FindIndex(variables,v=>v.Id==changed)+1;
+            }
+            catch(Exception e){status.Text=e.Message;}
+        }
         void ShowObject()
         {
             preview.Children.Clear();
             related.Children.Clear();
+            ownedPanel.Children.Clear();
             sentence.Text="";
             if (objects.SelectedItem is not Choice owner)
             {
@@ -321,6 +338,22 @@ internal sealed partial class GraphEditorWindow
             }
             var entity = _scene.Entities.First(e => e.Id == owner.Id);
             preview.Children.Add(ObjectCard(entity));
+            variables=_draft.Document.Variables.Where(v=>!ownership.TryGetValue(v.Id,out var binding)||binding.Entity==owner.Id).ToArray();
+            variable.ItemsSource=new[]{T("ObjAlways")}.Concat(variables.Select(v=>v.Name)).Append(T("ObjInlineNew")).ToArray();
+            variable.SelectedIndex=0;
+            ownedPanel.Children.Add(Label(T("OwnParameters")+" · "+entity.Name,true));
+            foreach(var item in variables.Where(v=>ownership.ContainsKey(v.Id)))
+            {
+                var row=new DockPanel();
+                var edit=MakeButton("OwnEdit",async ()=>await EditOwned(entity,item.Id));
+                DockPanel.SetDock(edit,Dock.Right);row.Children.Add(edit);
+                var use=new Button { Content=ownership[item.Id].Label+" = "+(item.DefaultValue?.ToString()??"0"),
+                    HorizontalAlignment=HorizontalAlignment.Stretch };
+                ToolTip.SetTip(use,T("ObjRuleUse"));
+                use.Click+=(_,_)=>variable.SelectedIndex=Array.FindIndex(variables,v=>v.Id==item.Id)+1;
+                row.Children.Add(use);ownedPanel.Children.Add(row);
+            }
+            ownedPanel.Children.Add(MakeButton("OwnNew",async ()=>await EditOwned(entity,null)));
             var matches = links[owner.Id].ToArray();
             var entries = matches.SelectMany(n => roots.GetValueOrDefault(n.Id) ?? new List<Guid>()).Distinct();
             // Derive shortcuts from actual event reachability, including shared variables.
@@ -330,7 +363,7 @@ internal sealed partial class GraphEditorWindow
             for(int i=0;i<variables.Length;i++)
             {
                 var item=variables[i];
-                if(!referenced.Contains(item.Id)) continue;
+                if(ownership.ContainsKey(item.Id)||!referenced.Contains(item.Id)) continue;
                 int index=i+1;
                 var shortcut=new Button { Content=item.Name+" = "+(item.DefaultValue?.ToString()??"0"),Margin=new Thickness(2) };
                 ToolTip.SetTip(shortcut,T("ObjRuleUse"));

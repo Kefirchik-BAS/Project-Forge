@@ -14,7 +14,7 @@ internal sealed partial class SceneGraphDraft
     /// <summary>Construct an editable event branch in isolation. Record only the fully compiled result.</summary>
     internal Guid CreateObjectBranch(Guid owner, string title, string trigger, string key,
         string action, int amount, bool visible, Guid? variable, string comparison, int threshold, Guid? function,
-        string? parameterName=null, int initialValue=0)
+        string? parameterName=null, int initialValue=0,string? parameterOwnerName=null)
     {
         if (!ObjectEventAvailable(owner, trigger) || string.IsNullOrWhiteSpace(title) ||
             action is not (GraphNodeTypes.SetVisible or GraphNodeTypes.SetOpacity or GraphNodeTypes.SetTint or GraphNodeTypes.FollowCamera))
@@ -33,7 +33,7 @@ internal sealed partial class SceneGraphDraft
         {
             if (variable.HasValue || string.IsNullOrWhiteSpace(parameterName))
                 throw new InvalidOperationException(EditorLocalization.Get("GraphVariableInvalid"));
-            variable=next.AddVariable(parameterName,initialValue);
+            variable=next.SaveObjectParameter(owner,parameterOwnerName??"",parameterName,initialValue);
         }
         var entry = Append(trigger);
         next.SetProperties(entry, key, IsTrigger(trigger) ? owner : null, 0);
