@@ -7,7 +7,12 @@ namespace ProjectForge.Editor;
 internal static class GraphFunctionRecipeCatalog
 {
     /// <summary>Build a verified catalog graph; each function is imported through the same portable closure path as a saved scene.</summary>
-    internal static GraphDocument Create()
+    internal static GraphDocument Create()=>CreateCore(false);
+
+    /// <summary>A separate library group avoids imposing a graph's function count on the entire catalog.</summary>
+    internal static GraphDocument CreateGameplay()=>CreateCore(true);
+
+    private static GraphDocument CreateCore(bool gameplay)
     {
         string T(string key)=>EditorLocalization.Get(key);
         var functions=new List<GraphFunction>();
@@ -37,6 +42,16 @@ internal static class GraphFunctionRecipeCatalog
         GraphNode CompareValue(string type,Guid first,int second,int column,double row)=>Node(type,40+column*330,row,
             ("variable_id",first),("value",second));
 
+        GraphNode Arithmetic(string type,Guid destination,Guid operand,int column,double row)=>Node(type,40+column*330,row,
+            ("variable_id",destination),("operand_variable_id",operand));
+        GraphNode ArithmeticValue(string type,Guid destination,int operand,int column,double row)=>Node(type,40+column*330,row,
+            ("variable_id",destination),("value",operand));
+        void Chain(params GraphNode[] path)
+        {
+            for(int i=1;i<path.Length;i++)Link(path[i-1],path[i]);
+        }
+        if(!gameplay)
+        {
         // Min/max is ordered without subtraction and therefore safe over the complete Int32 range.
         {
             double y=400;
@@ -87,16 +102,6 @@ internal static class GraphFunctionRecipeCatalog
             var one=Value(result.Id,1,2,y);
             var exit=Node(GraphNodeTypes.ReturnFunction,1030,y);
             Link(entry,zero);Link(zero,one,"true");Link(one,exit);Link(zero,exit,"false");
-        }
-
-        // Common arithmetic/logic nodes remain ordinary editable cards, not hard-coded runtime helpers.
-        GraphNode Arithmetic(string type,Guid destination,Guid operand,int column,double row)=>Node(type,40+column*330,row,
-            ("variable_id",destination),("operand_variable_id",operand));
-        GraphNode ArithmeticValue(string type,Guid destination,int operand,int column,double row)=>Node(type,40+column*330,row,
-            ("variable_id",destination),("value",operand));
-        void Chain(params GraphNode[] path)
-        {
-            for(int i=1;i<path.Length;i++)Link(path[i-1],path[i]);
         }
 
         // Direction/sign without subtracting numbers, valid even at the signed Int32 boundaries.
@@ -203,9 +208,104 @@ internal static class GraphFunctionRecipeCatalog
             Link(above,copy,"false");Link(below,copy,"false");Chain(copy,add,exit);
         }
 
+        }
+        else
+        {
+            // Valid stock and amount only. Compute free capacity before adding, so Int32 addition is safe.
+            {
+                double y=400;
+                GraphFunctionParameter stock=Param("GraphRecipeStock"),amount=Param("GraphRecipeAmount",1),capacity=Param("GraphRecipeCapacity",100);
+                GraphFunctionParameter total=Param("GraphRecipeTotal"),added=Param("GraphRecipeAdded"),unused=Param("GraphRecipeUnused");
+                GraphNode entry=Node(GraphNodeTypes.FunctionEntry,40,y);Declare("GraphRecipeCollect","GraphRecipeCollectHelp",entry,[stock,amount,capacity],[total,added,unused]);
+                GraphNode copy=Set(total.Id,stock.Id,1,y);GraphNode offered=Set(unused.Id,amount.Id,2,y);
+                GraphNode positive=CompareValue(GraphNodeTypes.BranchIntGe,amount.Id,0,3,y),stockValid=CompareValue(GraphNodeTypes.BranchIntGe,stock.Id,0,4,y);
+                GraphNode fits=Compare(GraphNodeTypes.BranchIntLe,stock.Id,capacity.Id,5,y);
+                GraphNode free=Set(added.Id,capacity.Id,6,y),subtract=Arithmetic(GraphNodeTypes.SubtractInt,added.Id,stock.Id,7,y);
+                GraphNode smaller=Compare(GraphNodeTypes.BranchIntLt,amount.Id,added.Id,8,y),choose=Set(added.Id,amount.Id,9,y+250);
+                GraphNode increase=Arithmetic(GraphNodeTypes.AddInt,total.Id,added.Id,10,y),rest=Arithmetic(GraphNodeTypes.SubtractInt,unused.Id,added.Id,11,y);
+                GraphNode exit=Node(GraphNodeTypes.ReturnFunction,40+12*330,y+250);
+                Chain(entry,copy,offered,positive);Link(positive,stockValid,"true");Link(positive,exit,"false");
+                Link(stockValid,fits,"true");Link(stockValid,exit,"false");Link(fits,free,"true");Link(fits,exit,"false");
+                Chain(free,subtract,smaller);Link(smaller,choose,"true");Link(smaller,increase,"false");Chain(choose,increase,rest,exit);
+            }
+            // Partial loss (health, energy, durability): never go below zero and expose exact applied amount.
+            {
+                double y=1300;
+                GraphFunctionParameter stock=Param("GraphRecipeStock"),amount=Param("GraphRecipeAmount",1),remaining=Param("GraphRecipeRemaining"),applied=Param("GraphRecipeApplied"),empty=Param("GraphRecipeEmpty");
+                GraphNode entry=Node(GraphNodeTypes.FunctionEntry,40,y);Declare("GraphRecipeLoss","GraphRecipeLossHelp",entry,[stock,amount],[remaining,applied,empty]);
+                GraphNode copy=Set(remaining.Id,stock.Id,1,y);GraphNode valid=CompareValue(GraphNodeTypes.BranchIntGe,stock.Id,0,2,y);
+                GraphNode nonnegative=CompareValue(GraphNodeTypes.BranchIntGe,amount.Id,0,3,y);
+                GraphNode enough=Compare(GraphNodeTypes.BranchIntGe,stock.Id,amount.Id,4,y);
+                GraphNode requested=Set(applied.Id,amount.Id,5,y),available=Set(applied.Id,stock.Id,5,y+250);
+                GraphNode subtract=Arithmetic(GraphNodeTypes.SubtractInt,remaining.Id,applied.Id,6,y);
+                GraphNode zero=CompareValue(GraphNodeTypes.BranchIntEq,remaining.Id,0,7,y),flag=Value(empty.Id,1,8,y);
+                GraphNode exit=Node(GraphNodeTypes.ReturnFunction,3010,y+250);
+                Chain(entry,copy,valid);Link(valid,nonnegative,"true");Link(valid,exit,"false");Link(nonnegative,enough,"true");Link(nonnegative,zero,"false");
+                Link(enough,requested,"true");Link(enough,available,"false");Link(requested,subtract);Link(available,subtract);Link(subtract,zero);
+                Link(zero,flag,"true");Link(zero,exit,"false");Link(flag,exit);
+            }
+            // Consume a cost from a primary reserve first, then a secondary one; reveal any unmet remainder.
+            {
+                double y=2100;
+                GraphFunctionParameter primary=Param("GraphRecipePrimary"),secondary=Param("GraphRecipeSecondary"),cost=Param("GraphRecipeCost",1);
+                GraphFunctionParameter leftA=Param("GraphRecipePrimaryLeft"),leftB=Param("GraphRecipeSecondaryLeft"),unmet=Param("GraphRecipeUnmet");
+                GraphNode entry=Node(GraphNodeTypes.FunctionEntry,40,y);Declare("GraphRecipeSplitCost","GraphRecipeSplitCostHelp",entry,[primary,secondary,cost],[leftA,leftB,unmet]);
+                GraphNode copyA=Set(leftA.Id,primary.Id,1,y),copyB=Set(leftB.Id,secondary.Id,2,y),copyCost=Set(unmet.Id,cost.Id,3,y);
+                GraphNode va=CompareValue(GraphNodeTypes.BranchIntGe,primary.Id,0,4,y),vb=CompareValue(GraphNodeTypes.BranchIntGe,secondary.Id,0,5,y),vc=CompareValue(GraphNodeTypes.BranchIntGe,cost.Id,0,6,y);
+                GraphNode enoughA=Compare(GraphNodeTypes.BranchIntGe,primary.Id,cost.Id,7,y);
+                GraphNode payA=Arithmetic(GraphNodeTypes.SubtractInt,leftA.Id,cost.Id,8,y),zero=Value(unmet.Id,0,9,y);
+                GraphNode useA=Arithmetic(GraphNodeTypes.SubtractInt,unmet.Id,primary.Id,8,y+250),emptyA=Value(leftA.Id,0,9,y+250);
+                GraphNode enoughB=Compare(GraphNodeTypes.BranchIntGe,secondary.Id,unmet.Id,10,y+250);
+                GraphNode payB=Arithmetic(GraphNodeTypes.SubtractInt,leftB.Id,unmet.Id,11,y+250);
+                GraphNode useB=Arithmetic(GraphNodeTypes.SubtractInt,unmet.Id,secondary.Id,11,y+500),emptyB=Value(leftB.Id,0,12,y+500);
+                GraphNode exit=Node(GraphNodeTypes.ReturnFunction,40+13*330,y+250);
+                Chain(entry,copyA,copyB,copyCost,va);Link(va,vb,"true");Link(vb,vc,"true");Link(vc,enoughA,"true");
+                Link(va,exit,"false");Link(vb,exit,"false");Link(vc,exit,"false");Link(enoughA,payA,"true");Chain(payA,zero,exit);
+                Link(enoughA,useA,"false");Chain(useA,emptyA,enoughB);Link(enoughB,payB,"true");Link(payB,zero);
+                Link(enoughB,useB,"false");Chain(useB,emptyB,exit);
+            }
+            // Completion check supports quests, construction, capture points and cooldowns without division.
+            {
+                double y=3000;
+                GraphFunctionParameter current=Param("GraphRecipeProgress"),goal=Param("GraphRecipeGoal",100),remaining=Param("GraphRecipeRemaining"),complete=Param("GraphRecipeComplete");
+                GraphNode entry=Node(GraphNodeTypes.FunctionEntry,40,y);Declare("GraphRecipeGoalStatus","GraphRecipeGoalStatusHelp",entry,[current,goal],[remaining,complete]);
+                GraphNode normal=CompareValue(GraphNodeTypes.BranchIntGe,current.Id,0,1,y),normalize=Value(current.Id,0,2,y+250);
+                GraphNode done=Compare(GraphNodeTypes.BranchIntGe,current.Id,goal.Id,3,y),yes=Value(complete.Id,1,4,y);
+                GraphNode copy=Set(remaining.Id,goal.Id,4,y+250),subtract=Arithmetic(GraphNodeTypes.SubtractInt,remaining.Id,current.Id,5,y+250);
+                GraphNode exit=Node(GraphNodeTypes.ReturnFunction,2020,y);
+                Link(entry,normal);Link(normal,done,"true");Link(normal,normalize,"false");Link(normalize,done);
+                Link(done,yes,"true");Link(done,copy,"false");Chain(yes,exit);Chain(copy,subtract,exit);
+            }
+            // Atomic conversion: spend a price and grant a reward only if both resource bounds permit it.
+            {
+                double y=3800;
+                GraphFunctionParameter stock=Param("GraphRecipeStock"),cost=Param("GraphRecipeCost",1),inventory=Param("GraphRecipeInventory"),reward=Param("GraphRecipeReward",1),capacity=Param("GraphRecipeCapacity",100);
+                GraphFunctionParameter balance=Param("GraphRecipeRemaining"),total=Param("GraphRecipeTotal"),paid=Param("GraphRecipePaid");
+                GraphNode entry=Node(GraphNodeTypes.FunctionEntry,40,y);Declare("GraphRecipeExchange","GraphRecipeExchangeHelp",entry,[stock,cost,inventory,reward,capacity],[balance,total,paid]);
+                GraphNode copyA=Set(balance.Id,stock.Id,1,y),copyB=Set(total.Id,inventory.Id,2,y);
+                GraphNode price=CompareValue(GraphNodeTypes.BranchIntGe,cost.Id,0,3,y),enough=Compare(GraphNodeTypes.BranchIntGe,stock.Id,cost.Id,4,y);
+                GraphNode validReward=CompareValue(GraphNodeTypes.BranchIntGe,reward.Id,0,5,y),validInventory=CompareValue(GraphNodeTypes.BranchIntGe,inventory.Id,0,6,y),fits=Compare(GraphNodeTypes.BranchIntGe,capacity.Id,inventory.Id,7,y);
+                GraphNode free=Arithmetic(GraphNodeTypes.SubtractInt,capacity.Id,inventory.Id,8,y),hasRoom=Compare(GraphNodeTypes.BranchIntGe,capacity.Id,reward.Id,9,y);
+                GraphNode spend=Arithmetic(GraphNodeTypes.SubtractInt,balance.Id,cost.Id,10,y),grant=Arithmetic(GraphNodeTypes.AddInt,total.Id,reward.Id,11,y),ok=Value(paid.Id,1,12,y);
+                GraphNode exit=Node(GraphNodeTypes.ReturnFunction,40+13*330,y+250);
+                Chain(entry,copyA,copyB,price);Link(price,enough,"true");Link(enough,validReward,"true");Link(validReward,validInventory,"true");
+                Link(validInventory,fits,"true");Link(fits,free,"true");Chain(free,hasRoom);Link(hasRoom,spend,"true");Chain(spend,grant,ok,exit);
+                foreach(var branch in new[]{price,enough,validReward,validInventory,fits,hasRoom}) Link(branch,exit,"false");
+            }
+            // Crossing an upward threshold once; optionally reuse the flag as a condition in a rule.
+            {
+                double y=4600;
+                GraphFunctionParameter previous=Param("GraphRecipePrevious"),current=Param("GraphRecipeProgress"),threshold=Param("GraphRecipeThreshold",1),crossed=Param("GraphRecipeCrossed");
+                GraphNode entry=Node(GraphNodeTypes.FunctionEntry,40,y);Declare("GraphRecipeCrossUp","GraphRecipeCrossUpHelp",entry,[previous,current,threshold],[crossed]);
+                GraphNode below=Compare(GraphNodeTypes.BranchIntLt,previous.Id,threshold.Id,1,y),now=Compare(GraphNodeTypes.BranchIntGe,current.Id,threshold.Id,2,y);
+                GraphNode yes=Value(crossed.Id,1,3,y),exit=Node(GraphNodeTypes.ReturnFunction,1360,y);
+                Link(entry,below);Link(below,now,"true");Link(below,exit,"false");Link(now,yes,"true");Link(now,exit,"false");Link(yes,exit);
+            }
+        }
+
         // Catalog functions are not called until the user imports and wires one into a scene.
         var start=Node(GraphNodeTypes.Start,40,40);var end=Node(GraphNodeTypes.End,370,40);Link(start,end);
-        var graph=new GraphDocument{Format="forge-graph",SchemaVersion=1,GraphId=Guid.NewGuid(),Name=T("GraphFunctionLibraryBuiltIn"),
+        var graph=new GraphDocument{Format="forge-graph",SchemaVersion=1,GraphId=Guid.NewGuid(),Name=T(gameplay?"GraphFunctionLibraryGameplay":"GraphFunctionLibraryBuiltIn"),
             Variables=[],Functions=functions.Select(f=>f.Write()).ToArray(),Events=[new GraphEvent{Id=Guid.NewGuid(),
                 EntryNodeId=start.Id,EventTypeId=GraphNodeTypes.Start,Name="Start",PayloadParameters=[]}],
             Nodes=nodes.ToArray(),Connections=edges.ToArray(),ExposedParameters=[]};

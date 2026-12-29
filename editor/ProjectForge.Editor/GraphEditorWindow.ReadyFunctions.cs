@@ -14,10 +14,11 @@ internal sealed partial class GraphEditorWindow
     private PaletteChoice[] ReadyFunctionChoices(Guid source,string port)
     {
         if(_workspace.HiddenCategories.Contains(PaletteCategory(GraphNodeTypes.CallFunction)))return [];
-        var catalog=GraphFunctionRecipeCatalog.Create();
-        return new SceneGraphDraft(catalog,[]).LocalFunctions().Select(f=>GraphFunctionPackage.Capture(catalog,f.Id))
-            .Where(package=>_draft.CanInsertReadyFunction(package,source,port))
-            .Select(package=>new PaletteChoice(GraphNodeTypes.CallFunction,package.Root.Name,package.Root,package)).ToArray();
+        IEnumerable<PaletteChoice> Group(GraphDocument catalog,string? label=null)=>
+            new SceneGraphDraft(catalog,[]).LocalFunctions().Select(f=>GraphFunctionPackage.Capture(catalog,f.Id))
+                .Where(package=>_draft.CanInsertReadyFunction(package,source,port))
+                .Select(package=>new PaletteChoice(GraphNodeTypes.CallFunction,label is null?package.Root.Name:label+" · "+package.Root.Name,package.Root,package));
+        return Group(GraphFunctionRecipeCatalog.Create()).Concat(Group(GraphFunctionRecipeCatalog.CreateGameplay(),T("GraphFunctionLibraryGameplay"))).ToArray();
     }
 
     /// <summary>Reserve a common empty rectangle for the connected call and its independent function body.</summary>
