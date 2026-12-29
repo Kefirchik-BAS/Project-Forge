@@ -210,6 +210,7 @@ public partial class MainWindow
         AddParameter.Content = EditorLocalization.Get(canAdd || menu.Items.Count == 0 ? "AddParameterLabel" : "InspectorSectionsLabel");
         AddParameter.IsEnabled = menu.Items.Count > 0;
         InspectorScrollViewer.ContextMenu = AddParameter.IsEnabled ? menu : null;
+        RefreshOwnedParameters();
     }
 
     /// <summary>Reuse the inspector's right-click menu for keyboard and button activation.</summary>

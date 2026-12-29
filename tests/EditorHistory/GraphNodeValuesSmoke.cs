@@ -500,6 +500,16 @@ public partial class MainWindow
         paramsDraft.Undo(false);
         if(!SceneGraphDraft.ParameterOwners(paramsDraft.Document).ContainsKey(secondParam))
             throw new Exception("Parameter undo lost ownership.");
+        paramsDraft.SaveObjectParameter(a,"Door","Battery",4,firstParam,-5,10);
+        paramsDraft.SaveObjectParameter(b,"Door","Active",1,secondParam,toggle:true);
+        var bounds=SceneGraphDraft.ParameterOwners(GraphJson.Parse(GraphJson.Serialize(paramsDraft.Document)));
+        if(bounds[firstParam].Minimum!=-5 || bounds[firstParam].Maximum!=10 || !bounds[secondParam].Toggle)
+            throw new Exception("Input modes lost after graph reload.");
+        var stable=paramsDraft.Document;
+        try { paramsDraft.SaveObjectParameter(b,"Door","Active",2,secondParam,toggle:true);
+            throw new Exception("Invalid flag accepted."); }
+        catch(InvalidOperationException) { }
+        if(!ReferenceEquals(stable,paramsDraft.Document))throw new Exception("Invalid input modified graph.");
         var local=SceneGraphDraft.Create("Inline",[],sceneEntities:[a]);
         var snapshot=local.Document;
         foreach(var op in new[]{GraphNodeTypes.BranchIntGt,GraphNodeTypes.BranchIntLe,GraphNodeTypes.BranchIntNe})

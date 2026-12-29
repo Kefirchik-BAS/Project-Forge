@@ -6,7 +6,7 @@ namespace ProjectForge.Editor;
 internal sealed partial class SceneGraphDraft
 {
     private const string ParameterOwnersKey="forge_parameter_owners_v1";
-    internal sealed record ParameterOwner(Guid Entity,string Label);
+    internal sealed record ParameterOwner(Guid Entity,string Label,int? Minimum=null,int? Maximum=null,bool Toggle=false);
 
     /// <summary>Ownership is authored by ID. Old, unbound graph variables remain shared.</summary>
     internal static Dictionary<Guid,ParameterOwner> ParameterOwners(GraphDocument graph)
@@ -45,9 +45,13 @@ internal sealed partial class SceneGraphDraft
     }
 
     /// <summary>One undo step covers both the editable integer and its owner, including a rename.</summary>
-    internal Guid SaveObjectParameter(Guid owner,string entityName,string name,int value,Guid? existing=null)
+    internal Guid SaveObjectParameter(Guid owner,string entityName,string name,int value,Guid? existing=null,
+        int? minimum=null,int? maximum=null,bool toggle=false)
     {
         var owners=ParameterOwners(Document);
+        if(toggle){minimum=0;maximum=1;}
+        if(minimum.HasValue!=maximum.HasValue || minimum>=maximum || value<minimum || value>maximum)
+            throw new InvalidOperationException(EditorLocalization.Get("OwnRangeInvalid"));
         name=name.Trim();
         if(!_sceneEntities.Contains(owner) || name.Length is <1 or >80 ||
             existing is Guid id && (!owners.TryGetValue(id,out var binding) || binding.Entity!=owner) ||
@@ -70,7 +74,7 @@ internal sealed partial class SceneGraphDraft
         var draft=CreateIsolatedDraft();
         var key=existing??draft.AddVariable(UniqueName(),value);
         if(existing.HasValue) draft.UpdateVariable(key,UniqueName(),value);
-        owners[key]=new(owner,name);
+        owners[key]=new(owner,name,minimum,maximum,toggle);
         Change(WriteOwners(draft.Document,owners));
         return key;
     }
