@@ -41,9 +41,12 @@ public partial class MainWindow
             var parent = target.Path.LocalPath;
             if (!ReferenceEquals(_currentProject, project) || !ReferenceEquals(_currentScene, scene) || (decision.CSharpPlan is not null && HasChanges)) return;
             SetStatus(EditorLocalization.Get("ExportBusy"));
-            string output = await Task.Run(() => ProjectService.ExportGameAsync(root, parent, project, scene, entry, decision.CSharpPlan));
+            GameExportCompletionReceipt? receipt=null;
+            string output = await Task.Run(() => ProjectService.ExportGameAsync(root, parent, project, scene, entry, decision.CSharpPlan,
+                completion:completed=>receipt=completed));
             Log(output);
             SetStatus(EditorLocalization.Format("ExportDone", output));
+            if(receipt is not null)await new GameExportSuccessWindow(receipt,OperatingSystem.IsWindows()).ShowDialog(this);
         }
         catch (Exception ex) { ReportError(EditorLocalization.Get("ExportGame"), ex); }
         finally { RefreshFirstProjectGuideContext(); }
@@ -94,7 +97,7 @@ public sealed partial class ProjectService
     }
 
     /// <summary>Stage only published runtime files and referenced sprites. Publish by a same-volume directory rename.</summary>
-    internal static async Task<string> ExportGameAsync(string root, string parent, ForgeProjectManifest project, ForgeSceneManifest scene, Guid? startupSceneId = null, CSharpExportPlan? csharpPlan = null)
+    internal static async Task<string> ExportGameAsync(string root, string parent, ForgeProjectManifest project, ForgeSceneManifest scene, Guid? startupSceneId = null, CSharpExportPlan? csharpPlan = null,Action<GameExportCompletionReceipt>? completion=null)
     {
         var catalog = await new ProjectService().LoadSceneCatalogAsync(project, scene).ConfigureAwait(false);
         var startId = startupSceneId ?? scene.SceneId;
@@ -116,6 +119,8 @@ public sealed partial class ProjectService
         // Re-read the actual runtime manifest and source catalogs even after a successful UI preflight.
         var runtimePaths = ReadGameRuntimeFiles(root);
         var spritePaths = GameSpritePaths(catalog);
+        foreach (var (first, other) in GameSpriteCaseCollisions(spritePaths))
+            throw new InvalidDataException(EditorLocalization.Get("ExportReadinessSpriteAmbiguous") + " · " + first + " · " + other);
         var meshPaths = GameMeshPaths(catalog);
         var audioPaths = GameAudioPaths(project, catalog, graphs);
         string projectFolder = Path.GetDirectoryName(project.ProjectFilePath)!;
@@ -190,8 +195,11 @@ public sealed partial class ProjectService
                 await File.WriteAllBytesAsync(graphPath, graph.Bytes).ConfigureAwait(false);
             }
             if (csharpPlan is not null) await CSharpExportPackage.WriteAsync(data, csharpPlan, startId).ConfigureAwait(false);
+            string executable=Path.Combine(output,"Game.exe");
+            var receipt=completion is null?null:GameExportCompletionReceipt.Capture(staging,executable,csharpPlan is not null);
             Directory.Move(staging, output);
-            return Path.Combine(output, "Game.exe");
+            if(receipt is not null)completion!(receipt);
+            return executable;
         }
         finally
         {

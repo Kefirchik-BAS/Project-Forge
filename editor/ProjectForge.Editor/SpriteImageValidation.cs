@@ -8,6 +8,62 @@ internal static class SpriteImageValidation
     // Match the existing per-file runtime texture limit, not the aggregate runtime cache budget.
     internal const long MaxRuntimeFileBytes = 64L * 1024 * 1024;
 
+    /// <summary>Read a bounded encoded snapshot from one already resolved regular file.
+    /// Check the exact same bytes' dimensions and available decoded budget before
+    /// the original Avalonia decoder can allocate pixels.</summary>
+    internal static Avalonia.Media.Imaging.Bitmap LoadBoundedBitmap(string path, long maxFileBytes,
+        int maxSide = 8192, long maxDecodedBytes = long.MaxValue)
+    {
+        byte[] encoded;
+        using (var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            long length = input.Length;
+            if (length <= 0 || length > maxFileBytes || length > int.MaxValue)
+                throw new InvalidDataException("Image file is empty or exceeds its allowed size.");
+            encoded = new byte[checked((int)length)];
+            input.ReadExactly(encoded);
+            if (input.ReadByte() != -1 || input.Length != length)
+                throw new IOException("Image changed while being read.");
+        }
+        // Both readers see the same bounded immutable snapshot, not a reopened path.
+        // SKCodec only reads the header here; no output bitmap is allocated.
+        using (var header = new MemoryStream(encoded, writable: false))
+        using (var codec = SKCodec.Create(header) ?? throw new InvalidDataException("The image could not be decoded."))
+            RequireBitmapDimensions(codec.Info.Width, codec.Info.Height, maxSide, maxDecodedBytes);
+
+        using var source = new MemoryStream(encoded, writable: false);
+#if FORGE_EDITOR_TEST
+        _bitmapDecodeAttempts++;
+#endif
+        var bitmap = new Avalonia.Media.Imaging.Bitmap(source);
+        try
+        {
+            RequireBitmapDimensions(bitmap.PixelSize.Width, bitmap.PixelSize.Height, maxSide, maxDecodedBytes);
+            return bitmap;
+        }
+        catch
+        {
+            bitmap.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>Preserve the existing editor/runtime pixel and decoded-byte limits before and after decoding.</summary>
+    private static void RequireBitmapDimensions(int width, int height, int maxSide, long maxDecodedBytes)
+    {
+        if (width <= 0 || height <= 0 || width > maxSide || height > maxSide ||
+            (long)width * height > 64_000_000)
+            throw new InvalidDataException("Image dimensions exceed the decoding limits.");
+        if ((long)width * height * 4 > maxDecodedBytes)
+            throw new InvalidDataException("Image exceeds the remaining decoded texture budget.");
+    }
+
+#if FORGE_EDITOR_TEST
+    // Actual full decoder attempts on the calling thread, not header inspection or background UI work.
+    [ThreadStatic] private static int _bitmapDecodeAttempts;
+    internal static int BitmapDecodeAttemptsForTests => _bitmapDecodeAttempts;
+#endif
+
     /// <summary>Open one regular, already resolved file; validate length and dimensions before decoding.
     /// Import requires a matching encoded extension; export retains the runtime's decoder-supported formats.</summary>
     internal static void Validate(string path, long maxFileBytes, string? requiredExtension = null)

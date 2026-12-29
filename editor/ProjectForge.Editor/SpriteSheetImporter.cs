@@ -23,9 +23,7 @@ internal static class SpriteSheetImporter
             throw new InvalidDataException("Unsafe source sprite path.");
         var sourcePath = ProjectSpritePath.Resolve(root, sourceAsset)
             ?? throw new InvalidDataException("The source sprite is missing or redirected.");
-        if (new FileInfo(sourcePath).Length is <= 0 or > 32L * 1024 * 1024)
-            throw new InvalidDataException("Sprite sheet file exceeds the 32 MiB limit.");
-        using var source = new Bitmap(sourcePath);
+        using var source = SpriteImageValidation.LoadBoundedBitmap(sourcePath, 32L * 1024 * 1024, MaxSide);
         if (!IsValidGrid(source.PixelSize, columns, rows, availableFrames))
             throw new ArgumentException("Invalid grid dimensions or frame count.");
         var format = source.Format;

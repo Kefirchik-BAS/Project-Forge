@@ -9,6 +9,7 @@ namespace ProjectForge.Editor;
 internal sealed partial class GraphEditorWindow
 {
     private readonly HashSet<Guid> _groupNodes = new();
+    private bool _canvasPointerBusy;
 
     /// <summary>Use viewport coordinates for panning and document coordinates for picking.</summary>
     private void InstallGraphGestures()
@@ -23,6 +24,7 @@ internal sealed partial class GraphEditorWindow
             if (box is not null) _canvas.Children.Remove(box);
             box = null;
             pan = false;
+            _canvasPointerBusy = false;
         }
         _scroll.AddHandler(InputElement.PointerWheelChangedEvent, (_, e) =>
         {
@@ -36,8 +38,16 @@ internal sealed partial class GraphEditorWindow
         }, RoutingStrategies.Tunnel);
         _scroll.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
         {
-            if (pan || box is not null) return;
+            if (_canvasPointerBusy || pan || box is not null) return;
             var buttons = e.GetCurrentPoint(_scroll).Properties;
+            if (buttons.IsRightButtonPressed && (e.Source == _canvas || e.Source == _canvasLayout))
+            {
+                var point = e.GetPosition(_canvas);
+                _scroll.Focus();
+                e.Handled = true;
+                _ = ShowQuickAddAsync(point.X - _originX, point.Y - _originY);
+                return;
+            }
             if (buttons.IsMiddleButtonPressed)
             {
                 pan = true;
@@ -46,6 +56,7 @@ internal sealed partial class GraphEditorWindow
             }
             else if (buttons.IsLeftButtonPressed && (e.Source == _canvas || e.Source == _canvasLayout))
             {
+                _scroll.Focus();
                 anchor = e.GetPosition(_canvas);
                 prior = e.KeyModifiers.HasFlag(KeyModifiers.Shift)
                     ? _groupNodes.Concat(_selected is Guid id ? new[] { id } : Array.Empty<Guid>()).Distinct().ToArray() : [];
@@ -54,6 +65,7 @@ internal sealed partial class GraphEditorWindow
                 _canvas.Children.Add(box);
             }
             else return;
+            _canvasPointerBusy = true;
             e.Pointer.Capture(_scroll);
             e.Handled = true;
         }, RoutingStrategies.Tunnel);

@@ -10,6 +10,7 @@ public partial class MainWindow
     /// <summary>Actual group inspector review, fitted/manual boxes, protected and existing components, exact history.</summary>
     private async Task VerifyGroupColliderAsync(DirectoryInfo root)
     {
+        await VerifyGroupColliderCopyAsync(root);
         static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         static T Find<T>(Control parent, string name) where T : Control =>
             parent.GetLogicalDescendants().OfType<T>().Single(x => x.Name == name);

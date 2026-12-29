@@ -9,9 +9,48 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Two editors reviewing the same empty bookmark catalog must publish only one exact first revision.</summary>
+    private async Task VerifyPreferenceCatalogNoReplaceAsync(DirectoryInfo root)
+    {
+        for (int attempt = 0; attempt < 8; attempt++)
+        {
+            string directory = Directory.CreateDirectory(Path.Combine(root.FullName, "bookmark-race-" + Guid.NewGuid().ToString("N"))).FullName;
+            Guid projectId = Guid.NewGuid(), sceneId = Guid.NewGuid();
+            var firstStore = new ViewportBookmarkStore(directory, projectId);
+            var secondStore = new ViewportBookmarkStore(directory, projectId);
+            var firstReview = firstStore.Read();
+            var secondReview = secondStore.Read();
+            if (firstReview.Digest is not null || secondReview.Digest is not null)
+                throw new Exception("New bookmark catalog was not empty.");
+            var firstItem = new ViewportBookmark(Guid.NewGuid(), sceneId, "First view", 10, 20, 1);
+            var secondItem = new ViewportBookmark(Guid.NewGuid(), sceneId, "Second view", -30, 40, 2);
+            using var publicationBarrier = new Barrier(2);
+            ViewportBookmarkSnapshot? Publish(ViewportBookmarkStore store, ViewportBookmarkSnapshot review, ViewportBookmark item)
+            {
+                if (!publicationBarrier.SignalAndWait(TimeSpan.FromSeconds(10)))
+                    throw new Exception("Bookmark publication failed to synchronize.");
+                try { return store.Add(review, item); }
+                catch (Exception error) when (error is IOException or InvalidDataException) { return null; }
+            }
+            var firstWriter = Task.Factory.StartNew(() => Publish(firstStore, firstReview, firstItem), TaskCreationOptions.LongRunning);
+            var secondWriter = Task.Factory.StartNew(() => Publish(secondStore, secondReview, secondItem), TaskCreationOptions.LongRunning);
+            var winners = (await Task.WhenAll(firstWriter, secondWriter)).OfType<ViewportBookmarkSnapshot>().ToArray();
+            if (winners.Length != 1)
+                throw new Exception("First bookmark catalog publication must admit exactly one writer.");
+            var stored = new ViewportBookmarkStore(directory, projectId).Read();
+            string catalogPath = Path.Combine(directory, projectId.ToString("N") + ".json");
+            if (stored.Items.Count != 1 || stored.Items.Single() != winners[0].Items.Single() ||
+                stored.Digest != winners[0].Digest ||
+                stored.Digest != Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(catalogPath))) ||
+                Directory.EnumerateFiles(directory).Count() != 1)
+                throw new Exception("First bookmark catalog lost winner data or leaked staging.");
+        }
+    }
+
     /// <summary>Drive the actual viewport menu, middle-button pan and scene browsing while verifying local persistence.</summary>
     private async Task VerifyViewportBookmarksAsync(DirectoryInfo root)
     {
+        await VerifyPreferenceCatalogNoReplaceAsync(root);
         var oldTestRoot=_viewportBookmarksTestRoot;
         var priorLayout=CapturePanels();
         _viewportBookmarksTestRoot=Path.Combine(root.FullName,"isolated-view-preferences");

@@ -10,6 +10,7 @@ public partial class MainWindow
     /// <summary>Exercise the ordinary group inspector, source/clip review, protected targets, stale assets and exact history.</summary>
     private async Task VerifyGroupAnimationCopyAsync(DirectoryInfo root)
     {
+        await VerifyGroupAnimationSetCopyAsync(root);
         static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         static T Find<T>(Control parent, string name) where T : Control =>
             parent.GetLogicalDescendants().OfType<T>().Single(x => x.Name == name);

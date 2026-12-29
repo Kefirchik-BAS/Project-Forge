@@ -42,6 +42,7 @@ internal sealed partial class RuntimePreviewWindow
             WindowState=WindowState.FullScreen;
         }
         RefreshGameDisplayLabels();
+        SchedulePlayerOptionsSave(WindowState==WindowState.FullScreen);
     }
 
     /// <summary>Language changes and world replacement never substitute the editor title in an exported game.</summary>

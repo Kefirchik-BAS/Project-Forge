@@ -11,7 +11,9 @@
     <Compile Remove="AdventureCampaignSmoke.cs" />
     <Compile Remove="WindowSmoke.cs" />
     <Compile Remove="GroupColliderSmoke.cs" />
+    <Compile Remove="GroupColliderCopySmoke.cs" />
     <Compile Remove="GroupAnimationCopySmoke.cs" />
+    <Compile Remove="GroupAnimationSetCopySmoke.cs" />
     <Compile Remove="NewAnimationClipSmoke.cs" />
     <Compile Remove="AnimationReuseSmoke.cs" />
     <Compile Remove="HudGroupLayoutSmoke.cs" />
@@ -56,6 +58,8 @@
     <Compile Remove="ViewportBookmarksSmoke.cs" />
     <Compile Remove="SceneSelectionSetsSmoke.cs" />
     <Compile Remove="SceneLevelMapSmoke.cs" />
+    <Compile Remove="SceneHistoryReviewSmoke.cs" />
+    <Compile Remove="SceneControlMapSmoke.cs" />
     <Compile Remove="SceneObjectFinderSmoke.cs" />
     <Compile Remove="HierarchyGroupingSmoke.cs" />
     <Compile Remove="PrefabCatalogSmoke.cs" />

@@ -1,3 +1,4 @@
+using ProjectForge.Gameplay;
 using System.Runtime.Loader;
 using System.Text.Json;
 using ProjectForge.GameSdk;
@@ -89,9 +90,13 @@ internal static class CSharpExportPackage
     }
 
     /// <summary>Read the fixed compiled package; fail closed on missing/corrupt/redirected data before loading code.</summary>
-    internal static RuntimePreviewWindow Open(string projectPath, string? saveRoot = null)
+    internal static RuntimePreviewWindow Open(string projectPath, string? saveRoot = null,
+        CheckpointSave? initialSave=null,Guid? expectedProjectId=null,bool persistPlayerOptions=false)
     {
         var reviewed = Task.Run(() => CSharpBoundProject.LoadAsync(projectPath)).GetAwaiter().GetResult();
+        if(expectedProjectId is {} expected&&reviewed.Project.ProjectId!=expected)
+            throw new InvalidDataException(EditorLocalization.Get("GameLaunchProjectChanged"));
+        if(initialSave is not null)_=GameCheckpointPersistence.Restore(reviewed.Project.ProjectId,reviewed.Scenes,initialSave);
         var folder = Path.Combine(Path.GetDirectoryName(projectPath)!, Folder);
         var bytes = CSharpBehaviourTrial.ReadRegular(folder, Manifest, CSharpBoundGame.RequestMax);
         var manifest = JsonSerializer.Deserialize<PackageManifest>(bytes) ?? throw new InvalidDataException("Missing compiled C# manifest.");
@@ -117,7 +122,7 @@ internal static class CSharpExportPackage
             foreach (var binding in reviewed.Bindings.Where(binding => binding.SceneId == scene.SceneId))
                 runtime.ConstructBoundCSharpBehaviour(binding.EntityId, types[binding.ClassName], binding.Authored);
         }
-        return RuntimePreviewWindow.OpenPreparedGame(reviewed.Project, reviewed.Scenes, reviewed.Graphs, manifest.StartupScene, saveRoot, Attach);
+        return RuntimePreviewWindow.OpenPreparedGame(reviewed.Project, reviewed.Scenes, reviewed.Graphs, manifest.StartupScene, saveRoot, Attach,initialSave:initialSave,persistPlayerOptions:persistPlayerOptions);
     }
 
     /// <summary>The regular editor app may never run an arbitrary project's DLL through --play.</summary>

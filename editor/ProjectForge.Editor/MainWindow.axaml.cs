@@ -1453,18 +1453,7 @@ public partial class MainWindow : Window
 #endif
         var fullPath = ProjectSpritePath.Resolve(projectDirectory, assetPath);
         if (fullPath is null) return null;
-        var fileInfo = new FileInfo(fullPath);
-        if (fileInfo.Length <= 0 || fileInfo.Length > 32L * 1024 * 1024)
-            throw new InvalidDataException("The sprite file is empty or exceeds 32 MB.");
-        var bitmap = new Bitmap(fullPath);
-        if (bitmap.PixelSize.Width <= 0 || bitmap.PixelSize.Height <= 0 ||
-            bitmap.PixelSize.Width > 8192 || bitmap.PixelSize.Height > 8192 ||
-            (long)bitmap.PixelSize.Width * bitmap.PixelSize.Height > 64_000_000)
-        {
-            bitmap.Dispose();
-            throw new InvalidDataException("The sprite dimensions exceed the editor's decoding limits.");
-        }
-        return bitmap;
+        return SpriteImageValidation.LoadBoundedBitmap(fullPath, 32L * 1024 * 1024);
     }
 
     /// <summary>

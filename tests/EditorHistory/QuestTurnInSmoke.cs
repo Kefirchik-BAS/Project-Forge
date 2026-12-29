@@ -32,7 +32,7 @@ public partial class MainWindow
             OnRunClick(this,new RoutedEventArgs());OnPauseRuntimeClick(this,new RoutedEventArgs());await Task.Delay(60);
             var preview=_runtimePreview??throw new Exception("Audio F5 missing");
             if(_runtimeService?.MasterAudioVolume!=100||Find<Slider>(preview,"GameMasterVolume").IsEffectivelyVisible||
-                Find<Button>(preview,"GameDisplayMode").IsEffectivelyVisible||preview.Title!=L("RuntimePreviewWindowTitle")+" · "+camp.Name)
+                Find<Button>(preview,"GameDisplayMode").IsEffectivelyVisible||Find<Button>(preview,"GameControlsHelp").IsEffectivelyVisible||preview.Title!=L("RuntimePreviewWindowTitle")+" · "+camp.Name)
                 throw new Exception("Standalone player preferences or title leaked into editor F5");
             string previewTitle=preview.Title;preview.WindowState=WindowState.Maximized;
             if(preview.Title!=previewTitle)throw new Exception("Display state changed diagnostic F5 title");
@@ -106,7 +106,8 @@ public partial class MainWindow
             if(game.CurrentGameMasterVolume!=40||!DisplayState(WindowState.FullScreen,"GameWindowedMode"))throw new Exception("Save load reset player preferences");
             Move(PhysicalKey.D,true);await Until(()=>Displays(L("VaultEscapeCamp"))&&State(2,1),"Audio return missing");Move(PhysicalKey.D,false);
             Move(PhysicalKey.D,true);await Until(()=>Displays(L("VaultEscapeVictory"))&&State(2,1),"Audio victory missing");Move(PhysicalKey.D,false);
-            if(!DisplayState(WindowState.FullScreen,"GameWindowedMode"))throw new Exception("Victory changed game window options");
+            if(!DisplayState(WindowState.FullScreen,"GameWindowedMode")||!Find<Button>(game,"GameControlsHelp").IsEffectivelyVisible)
+                throw new Exception("Victory changed game window options or hid controls help");
             await Until(()=>Hit(display),"Victory display mode action obscured");
             Click(display);await Until(()=>DisplayState(WindowState.Normal,"GameFullScreenMode"),"Victory display action did not leave full screen");
             Click(retry);await Until(()=>State(0,0)&&Displays(L("VaultEscapeCamp")),"Audio victory new run missing");
@@ -131,6 +132,271 @@ public partial class MainWindow
             if(game.Title!=L("RuntimePreviewWindowTitle")||!legacyBytes.SequenceEqual(File.ReadAllBytes(data)))
                 throw new Exception("Legacy name fallback changed project data or leaked control characters");
         }finally{game.Close();}
+    }
+
+    /// <summary>The real standalone launch entry does not start a world over an existing autoslot before the player chooses.</summary>
+    private async Task VerifyGameLaunchContinueAsync(DirectoryInfo root)
+    {
+        string L(string key)=>EditorLocalization.Get(key);
+        var project=await _projectService.CreateFromTemplateAsync(root.FullName,"Продолжение игры",Path.GetFullPath("samples/2D-Demo"),vaultEscape:true);
+        var camp=await _projectService.LoadMainSceneAsync(project);var catalog=await _projectService.LoadSceneCatalogAsync(project);
+        var vault=catalog.Single(s=>s.SceneId!=camp.SceneId);
+        var campSave=camp.Entities.Single(e=>SceneBox2D.Read(e)?.TriggerAction==6);var vaultSave=vault.Entities.Single(e=>SceneBox2D.Read(e)?.TriggerAction==6);
+        var player=camp.Entities.Single(e=>e.Id==ScenePlayer.Read(camp).Id);
+        var gate=camp.Entities.Single(e=>e.Name==L("VaultEscapeGate"));var button=SceneHud.Read(camp).Buttons.Single();
+        // Spawn directly on an authored autosaving checkpoint: a premature fresh world would replace an old vault save.
+        var location=ForgeSceneTransform2D.Read(player);
+        camp=camp with{Entities=camp.Entities.Select(e=>e.Id==campSave.Id?ForgeSceneTransform2D.Write(e,location):e).ToArray()};
+        camp=SceneMovementKeys.Write(camp,"IJKD");vault=SceneMovementKeys.Write(vault,"TFGD");
+        // Distinct live inputs: registered release R, one disabled registered button, one hidden registered button and one unbound button.
+        HudButton HelpButton(string text,int offset)=>new(){Id=Guid.NewGuid(),Text=text,Anchor=HudAnchor.TopRight,OffsetX=16,OffsetY=offset,
+            Width=170,Height=38,FontSize=18,Color="#FFFFFF",Background="#405A78"};
+        var disabled=HelpButton("Проверка недоступна",12);var hidden=HelpButton("Скрытый сюжет",62);var unbound=HelpButton("Без события",112);
+        vault=SceneHud.Write(vault,SceneHud.Read(vault) with{Buttons=[disabled,hidden,unbound]});
+        await _projectService.SaveSceneAsync(project,camp);await _projectService.SaveSceneAsync(project,vault);
+        var source=await ProjectService.ReadSceneGraphSourceAsync(project,vault)??throw new Exception("Help graph missing");
+        var draft=new SceneGraphDraft(source.Document,ProjectService.GraphTriggers(vault),new HashSet<Guid>{camp.SceneId},
+            ProjectService.GraphEntities(vault),ProjectService.GraphButtons(vault),ProjectService.GraphHudElements(vault),hudTexts:ProjectService.GraphHudTexts(vault));
+        var end=draft.Document.Nodes.First(n=>n.NodeTypeId==GraphNodeTypes.End).Id;
+        var key=draft.AddNode(GraphNodeTypes.KeyUp,0,1800);draft.SetProperties(key,"R",null,0);draft.Connect(key,"out",end);
+        foreach(var item in new[]{disabled,hidden})
+        {
+            var click=draft.AddNode(GraphNodeTypes.UiClick,0,1900);draft.SetProperties(click,"",item.Id,0);draft.Connect(click,"out",end);
+        }
+        var start=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
+        var target=draft.Document.Connections.Single(e=>e.FromNodeId==start&&e.FromPortId=="out").ToNodeId;
+        var hide=draft.AddNode(GraphNodeTypes.SetHudVisible,0,2000);draft.SetProperties(hide,"",hidden.Id,0,visible:false);
+        var disable=draft.AddNode(GraphNodeTypes.SetHudButtonEnabled,0,2100);draft.SetProperties(disable,"",disabled.Id,0,visible:false);
+        draft.Connect(start,"out",hide);draft.Connect(hide,"out",disable);draft.Connect(disable,"out",target);
+        await ProjectService.SaveSceneGraphAsync(project,vault,draft.Document,source.Digest);
+        string runtime=Path.Combine(root.FullName,"LaunchRuntime"),parent=Path.Combine(root.FullName,"LaunchExport"),saves=Path.Combine(root.FullName,"LaunchSaves");
+        Directory.CreateDirectory(Path.Combine(runtime,"Engine"));Directory.CreateDirectory(Path.Combine(runtime,"Editor"));Directory.CreateDirectory(parent);
+        File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");WriteRuntimeFixtureManifest(runtime);
+        string data=Path.Combine(Path.GetDirectoryName(await ProjectService.ExportGameAsync(runtime,parent,project,camp))!,"Data","Project.forgeproj");
+        var exported=await _projectService.OpenAsync(data);var auto=CheckpointSaveStore.Autosave(saves,exported.ProjectId);
+        string folder=Path.Combine(saves,"ProjectForge","Saves",exported.ProjectId.ToString("N"));
+        string autoPath=Path.Combine(folder,"checkpoint-auto.json"),manualPath=Path.Combine(folder,"checkpoint.json");
+        string settingsPath=Path.Combine(saves,"ProjectForge","PlayerPreferences",exported.ProjectId.ToString("N"),"settings.json");
+        var settingsStore=new GamePlayerPreferencesStore(saves,exported.ProjectId);
+        byte[] manifestBytes=File.ReadAllBytes(data);
+        RuntimePreviewWindow? openedGame=null;
+        Window Entry()=>RuntimePreviewWindow.OpenStandaloneLaunch(data,g=>{openedGame=g;g.Show();},saves);
+        static T Find<T>(Window window,string name)where T:Control=>window.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+        static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        async Task Until(Func<bool> ok,string error){for(int i=0;i<240&&!ok();i++)await Task.Delay(40);if(!ok())throw new Exception(error);}
+        async Task<GameControlsWindow> OpenHelp(Window owner,string buttonName)
+        {
+            Click(Find<Button>(owner,buttonName));
+            await Until(()=>owner.OwnedWindows.OfType<GameControlsWindow>().Any(w=>w.IsVisible),"Player controls help did not open");
+            return owner.OwnedWindows.OfType<GameControlsWindow>().Single(w=>w.IsVisible);
+        }
+        async Task DismissHelp(GameControlsWindow help)
+        {
+            var owner=help.Owner as Window??throw new Exception("Player controls help lost its owner");
+            var action=Find<Button>(owner,owner is RuntimePreviewWindow?"GameControlsHelp":"GameLaunchControlsHelp");
+            Click(Find<Button>(help,"GameControlsClose"));
+            // IsVisible may clear before ShowDialog's continuation has released the owner's input guard.
+            await Until(()=>!help.IsVisible&&action.IsEnabled,"Player controls help did not close and restore owner input");
+        }
+        void CheckHelp(GameControlsWindow help,int section,string movement,string press,string release,string? hud)
+        {
+            string suffix=section.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            if(Find<TextBlock>(help,"GameControlsMovement"+suffix).Text!=movement||
+                Find<TextBlock>(help,"GameControlsPress"+suffix).Text!=EditorLocalization.Format("GameControlsPress",press)||
+                Find<TextBlock>(help,"GameControlsRelease"+suffix).Text!=EditorLocalization.Format("GameControlsRelease",release)||
+                (hud is not null&&Find<TextBlock>(help,"GameControlsHud"+suffix).Text!=EditorLocalization.Format("GameControlsHud",hud)))
+                throw new Exception("Wrong current player controls");
+        }
+        string CampMovement()=>EditorLocalization.Format("GameControlsMovement",'I','J','K','D');
+        string VaultMovement()=>EditorLocalization.Format("GameControlsMovement",'T','F','G','D');
+        bool Displays(RuntimePreviewWindow game,string text)=>game.GetVisualDescendants().OfType<TextBlock>().Any(label=>label.IsEffectivelyVisible&&label.Text==text);
+        bool State(RuntimePreviewWindow game,string place,int keys,int core)=>Displays(game,place)&&Displays(game,L("VaultEscapeKeys")+keys)&&Displays(game,L("VaultEscapeCoreCount")+core);
+        void Move(RuntimePreviewWindow game,bool down)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=down?KeyDownEvent:KeyUpEvent,PhysicalKey=PhysicalKey.D});
+        void Pause(RuntimePreviewWindow game)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.Escape});
+        void FullScreen(RuntimePreviewWindow game)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.F11});
+        bool Options(RuntimePreviewWindow game,int volume,bool muted,bool full)=>Find<Slider>(game,"GameMasterVolume").Value==volume&&
+            Find<CheckBox>(game,"GameMasterMute").IsChecked==muted&&game.CurrentGameMasterVolume==(muted?0:volume)&&
+            game.WindowState==(full?WindowState.FullScreen:WindowState.Normal);
+
+        Border? Marker(RuntimePreviewWindow game,Guid id)=>game.GetVisualDescendants().OfType<Border>().FirstOrDefault(b=>b.Tag is Guid tag&&tag==id&&b.IsEffectivelyVisible);
+        static double Center(Border visual)=>Canvas.GetLeft(visual)+visual.Width*.5;
+        var first=Entry() as RuntimePreviewWindow??throw new Exception("Fresh install should start directly");
+        try
+        {
+            first.Width=640;first.Height=420;first.Show();await Until(()=>auto.Exists()&&auto.Load().ZoneId==campSave.Id,"Spawn checkpoint did not auto publish");
+            if(Find<Button>(first,"GameControlsHelp").IsEffectivelyVisible)throw new Exception("Help visible outside game menu");
+            Pause(first);first.UpdateLayout();var helpButton=Find<Button>(first,"GameControlsHelp");
+            bool HitHelp()
+            {
+                if(!helpButton.IsEffectivelyVisible||!helpButton.IsEnabled||helpButton.TranslatePoint(new Point(helpButton.Bounds.Width/2,helpButton.Bounds.Height/2),first) is not {} p||
+                    p.X<0||p.Y<0||p.X>first.Bounds.Width||p.Y>first.Bounds.Height)return false;
+                var hit=first.InputHitTest(p) as Visual;return hit is not null&&(ReferenceEquals(hit,helpButton)||hit.GetVisualAncestors().Contains(helpButton));
+            }
+            await Until(HitHelp,"Compact controls help action obscured");
+            var help=await OpenHelp(first,"GameControlsHelp");
+            CheckHelp(help,0,CampMovement(),"E",L("GameControlsNone"),button.Text);
+            CaptureTestWindow(help,"game-controls-help-camp");await DismissHelp(help);
+            if(!State(first,L("VaultEscapeCamp"),0,0)||!helpButton.IsEffectivelyVisible)throw new Exception("Help changed paused game");
+            Pause(first);await Until(()=>!helpButton.IsEffectivelyVisible,"Help dismissal did not permit gameplay resume");
+            if(File.Exists(settingsPath)||!Options(first,100,false,false))throw new Exception("Fresh launch wrote preferences or default is wrong");
+            Move(first,true);await Until(()=>State(first,L("VaultEscapeCamp"),2,0)&&
+                Marker(first,player.Id) is {} p&&Marker(first,gate.Id) is {} z&&Center(p)>=Center(z)&&Displays(first,EditorLocalization.Format("ScriptLockedPortalNearBoth","E")),"Launch fixture gate missing");
+            Move(first,false);Click(first.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid tag&&tag==button.Id));
+            await Until(()=>State(first,L("VaultEscapeVault"),2,0),"Launch fixture vault missing");
+            Move(first,true);await Until(()=>State(first,L("VaultEscapeVault"),2,1)&&auto.Load().ZoneId==vaultSave.Id,"Launch fixture vault save missing");Move(first,false);
+            var priorAuto=File.ReadAllBytes(autoPath);
+            Pause(first);
+            var vaultHelp=await OpenHelp(first,"GameControlsHelp");
+            CheckHelp(vaultHelp,0,VaultMovement(),L("GameControlsNone"),"R",disabled.Text+L("GameControlsUnavailableButton"));
+            CaptureTestWindow(vaultHelp,"game-controls-help-vault");await DismissHelp(vaultHelp);
+            try
+            {
+                EditorLocalization.Apply("en");first.ApplyLanguage();
+                var english=await OpenHelp(first,"GameControlsHelp");
+                if(english.Title!="Controls")throw new Exception("English controls help not localized");
+                CheckHelp(english,0,VaultMovement(),L("GameControlsNone"),"R",disabled.Text+L("GameControlsUnavailableButton"));
+                await DismissHelp(english);
+            }
+            finally{EditorLocalization.Apply("ru");first.ApplyLanguage();}
+            if(!State(first,L("VaultEscapeVault"),2,1)||!priorAuto.SequenceEqual(File.ReadAllBytes(autoPath)))
+                throw new Exception("Vault help changed game progress");
+            Find<Slider>(first,"GameMasterVolume").Value=37;Find<CheckBox>(first,"GameMasterMute").IsChecked=true;FullScreen(first);
+            if(!Options(first,37,true,true)||!priorAuto.SequenceEqual(File.ReadAllBytes(autoPath)))
+                throw new Exception("Player options changed checkpoint or failed in current run");
+            // Close immediately, requiring the normal close flush rather than waiting for the debounce timer.
+        }finally{first.Close();}
+        if(settingsStore.Load(out bool missing)!=new GamePlayerPreferences(37,true,true)||missing||
+            !manifestBytes.SequenceEqual(File.ReadAllBytes(data)))throw new Exception("Explicit player preferences not persisted separately");
+        byte[] settingsBytes=File.ReadAllBytes(settingsPath);
+        var otherStore=new GamePlayerPreferencesStore(saves,Guid.NewGuid());
+        if(otherStore.Load(out bool otherMissing)!=new GamePlayerPreferences()||otherMissing)throw new Exception("Preferences leaked to another project UUID");
+        var oldSave=auto.Load();new CheckpointSaveStore(saves,exported.ProjectId,1).Save(oldSave);
+        byte[] oldBytes=File.ReadAllBytes(autoPath),manualBytes=File.ReadAllBytes(manualPath);
+        bool Unchanged(byte[] expected)=>expected.SequenceEqual(File.ReadAllBytes(autoPath))&&manualBytes.SequenceEqual(File.ReadAllBytes(manualPath));
+        // Baseline direct start in a disposable profile proves the real spawn-overwrite hazard without touching the old slot.
+        string baseline=Path.Combine(root.FullName,"LaunchBaseline");var baselineAuto=CheckpointSaveStore.Autosave(baseline,exported.ProjectId);baselineAuto.Save(oldSave);
+        var unguarded=RuntimePreviewWindow.OpenGame(data,baseline);
+        try{unguarded.Show();await Until(()=>baselineAuto.Load().ZoneId==campSave.Id,"Direct fresh launch did not reproduce spawn autosave overwrite");}
+        finally{unguarded.Close();}
+        if(!Unchanged(oldBytes))throw new Exception("Baseline modified protected slot");
+        Window Menu()
+        {
+            openedGame=null;var menu=Entry();
+            if(menu is RuntimePreviewWindow)throw new Exception("Occupied autoslot launched native world before choice");
+            menu.Width=560;menu.Height=330;menu.Show();return menu;
+        }
+        var launch=Menu();
+        try
+        {
+            await Task.Delay(150);var proceed=Find<Button>(launch,"GameLaunchContinue");
+            if(!proceed.IsEnabled||!Find<TextBlock>(launch,"GameLaunchSaveSummary").Text!.Contains(vault.Name)||
+                !Find<TextBlock>(launch,"GameLaunchSaveSummary").Text!.Contains(vaultSave.Name)||openedGame is not null||!Unchanged(oldBytes))
+                throw new Exception("Launch preview failed or game began before choice");
+            CaptureTestWindow(launch,"game-launch-continue");
+            var launchHelp=await OpenHelp(launch,"GameLaunchControlsHelp");
+            CheckHelp(launchHelp,0,CampMovement(),"E",L("GameControlsNone"),null);
+            CheckHelp(launchHelp,1,VaultMovement(),L("GameControlsNone"),"R",null);
+            if(Find<TextBlock>(launchHelp,"GameControlsHud1").Text!=L("GameControlsAuthoredHud")||
+                Find<TextBlock>(launchHelp,"GameControlsAuthored0").Text!=L("GameControlsAuthored"))
+                throw new Exception("Launch help implied live hidden controls");
+            CaptureTestWindow(launchHelp,"game-controls-help-launch");await DismissHelp(launchHelp);
+            if(openedGame is not null||!Unchanged(oldBytes))throw new Exception("Launch help started game or changed save");
+            Click(Find<Button>(launch,"GameLaunchCancel"));
+            if(launch.IsVisible||openedGame is not null||!Unchanged(oldBytes)||!settingsBytes.SequenceEqual(File.ReadAllBytes(settingsPath)))
+                throw new Exception("Launch cancel changed save/preferences or started game");
+        }finally{if(launch.IsVisible)launch.Close();}
+        launch=Menu();
+        try
+        {
+            byte[] altered=[..oldBytes,(byte)' '];File.WriteAllBytes(autoPath,altered);
+            Click(Find<Button>(launch,"GameLaunchContinue"));
+            if(openedGame is not null||!launch.IsVisible||Find<TextBlock>(launch,"GameLaunchStatus").Text!=L("GameSlotChanged")||!Unchanged(altered))
+                throw new Exception("Changed slot was not rejected before runtime");
+            Click(Find<Button>(launch,"GameLaunchContinue"));
+            var game=openedGame??throw new Exception("Explicit continue did not start game");
+            try
+            {
+                await Until(()=>State(game,L("VaultEscapeVault"),2,1)&&Options(game,37,true,true),"Continue did not restore old vault and preferences directly");
+                await Task.Delay(150);if(!Unchanged(altered)||!settingsBytes.SequenceEqual(File.ReadAllBytes(settingsPath)))
+                    throw new Exception("Continue rewrote checkpoint/preferences before explicit change");
+                game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.Escape});
+                var resumedHelp=await OpenHelp(game,"GameControlsHelp");
+                CheckHelp(resumedHelp,0,VaultMovement(),L("GameControlsNone"),"R",disabled.Text+L("GameControlsUnavailableButton"));
+                await DismissHelp(resumedHelp);
+                Click(Find<Button>(game,"GameNewSession"));
+                await Until(()=>game.OwnedWindows.Any(w=>w.IsVisible&&w.Title==L("GameNewSessionTitle")),"Continued game new session missing");
+                Click(Find<Button>(game.OwnedWindows.Single(w=>w.IsVisible&&w.Title==L("GameNewSessionTitle")),"GameNewSessionConfirm"));
+                await Until(()=>State(game,L("VaultEscapeCamp"),0,0)&&auto.Load().ZoneId==campSave.Id&&Options(game,37,true,true),
+                    "Continued game forgot original launch scene or preferences");
+                Pause(game);var freshHelp=await OpenHelp(game,"GameControlsHelp");
+                CheckHelp(freshHelp,0,CampMovement(),"E",L("GameControlsNone"),button.Text);await DismissHelp(freshHelp);
+                if(!State(game,L("VaultEscapeCamp"),0,0))throw new Exception("New session controls help changed game");
+            }finally{game.Close();}
+        }finally{if(launch.IsVisible)launch.Close();}
+        byte[] corrupt=[1,2,3];File.WriteAllBytes(autoPath,corrupt);launch=Menu();
+        try
+        {
+            if(Find<Button>(launch,"GameLaunchContinue").IsEnabled||!Find<Button>(launch,"GameLaunchNew").IsEnabled||
+                Find<TextBlock>(launch,"GameLaunchSaveSummary").Text!=L("GameSlotUnreadable"))throw new Exception("Corrupt autoslot launch review wrong");
+            Click(Find<Button>(launch,"GameLaunchCancel"));if(!Unchanged(corrupt))throw new Exception("Corrupt slot cancel changed bytes");
+        }finally{if(launch.IsVisible)launch.Close();}
+        byte[] oversized=new byte[CheckpointSaveCodec.MaxBytes+1];File.WriteAllBytes(autoPath,oversized);launch=Menu();
+        try
+        {
+            if(Find<Button>(launch,"GameLaunchContinue").IsEnabled||Find<Button>(launch,"GameLaunchNew").IsEnabled||
+                Find<TextBlock>(launch,"GameLaunchStatus").Text!=L("GameLaunchUnreadable")||!Unchanged(oversized))
+                throw new Exception("Unreadable autoslot was not fail-closed");
+        }finally{launch.Close();}
+        File.WriteAllBytes(autoPath,oldBytes);launch=Menu();
+        try
+        {
+            Click(Find<Button>(launch,"GameLaunchNew"));var game=openedGame??throw new Exception("Explicit new launch did not start game");
+            try
+            {
+                await Until(()=>State(game,L("VaultEscapeCamp"),0,0)&&auto.Load().ZoneId==campSave.Id&&Options(game,37,true,true),"Explicit new did not preserve preferences and permit next autosave");
+                if(!manualBytes.SequenceEqual(File.ReadAllBytes(manualPath)))throw new Exception("New launch changed manual slot");
+                byte[] saved=File.ReadAllBytes(autoPath);
+                Pause(game);Find<Slider>(game,"GameMasterVolume").Value=61;Find<CheckBox>(game,"GameMasterMute").IsChecked=false;
+                Click(Find<Button>(game,"GameDisplayMode"));
+                await Until(()=>Options(game,61,false,false)&&settingsStore.Load(out _)==new GamePlayerPreferences(61,false,false),"Debounced settings change was not stored");
+                if(!Unchanged(saved))throw new Exception("Player options changed checkpoint bytes");
+            }finally{game.Close();}
+        }finally{if(launch.IsVisible)launch.Close();}
+        byte[] goodSettings=File.ReadAllBytes(settingsPath),currentAuto=File.ReadAllBytes(autoPath);
+        launch=Menu();
+        try
+        {
+            Click(Find<Button>(launch,"GameLaunchContinue"));var game=openedGame??throw new Exception("Windowed preferences continue failed");
+            try{await Until(()=>Options(game,61,false,false),"Windowed/unmuted preferences not restored");}
+            finally{game.Close();}
+        }finally{if(launch.IsVisible)launch.Close();}
+        if(!Unchanged(currentAuto)||!goodSettings.SequenceEqual(File.ReadAllBytes(settingsPath)))throw new Exception("Reopen wrote data without user edit");
+        // Malformed but readable local preferences fall back in the actual game; only an explicit edit may replace them.
+        byte[] badSettings=[123,125];File.WriteAllBytes(settingsPath,badSettings);launch=Menu();
+        try
+        {
+            Click(Find<Button>(launch,"GameLaunchContinue"));var game=openedGame??throw new Exception("Malformed preferences prevented opening game");
+            try
+            {
+                await Until(()=>Options(game,100,false,false),"Malformed preferences did not use defaults");
+                if(!badSettings.SequenceEqual(File.ReadAllBytes(settingsPath)))throw new Exception("Opening repaired preferences without explicit edit");
+                Pause(game);Find<Slider>(game,"GameMasterVolume").Value=24;
+                await Until(()=>settingsStore.Load(out _)==new GamePlayerPreferences(24,false,false),"Explicit change did not replace readable malformed preferences");
+            }finally{game.Close();}
+        }finally{if(launch.IsVisible)launch.Close();}
+        byte[] oversizedSettings=new byte[GamePlayerPreferencesStore.MaxBytes+1];File.WriteAllBytes(settingsPath,oversizedSettings);launch=Menu();
+        try
+        {
+            Click(Find<Button>(launch,"GameLaunchContinue"));var game=openedGame??throw new Exception("Oversized preferences prevented playing");
+            try
+            {
+                await Until(()=>Options(game,100,false,false),"Oversized preferences did not use defaults");
+                Pause(game);Find<Slider>(game,"GameMasterVolume").Value=19;await Task.Delay(450);
+                if(!Options(game,19,false,false)||!Find<TextBlock>(game,"GamePlayerOptionsStatus").IsEffectivelyVisible||
+                    !oversizedSettings.SequenceEqual(File.ReadAllBytes(settingsPath)))throw new Exception("Unsafe preferences file overwritten or live option failed");
+            }finally{game.Close();}
+        }finally{if(launch.IsVisible)launch.Close();}
+        if(!Unchanged(currentAuto)||!manifestBytes.SequenceEqual(File.ReadAllBytes(data)))throw new Exception("Preferences changed game files");
     }
 
     /// <summary>Actual selected checkpoint preview and explicit occupied-slot replacement in a compact standalone game.</summary>

@@ -16,6 +16,20 @@ history.Record(7);
 history.Move(8, false);
 history.Clear();
 if (history.CanUndo || history.CanRedo) throw new Exception("Project isolation");
+for(int i=0;i<105;i++)history.Record(i);
+var review=history.Capture(105);
+if(review.CurrentIndex!=100||!review.States.SequenceEqual(Enumerable.Range(5,101))||
+    !history.TryMoveTo(105,review.Revision,0,out int earliest)||earliest!=5||history.CanUndo||!history.CanRedo)
+    throw new Exception("History review retained order or multi-step undo");
+if(history.TryMoveTo(earliest,review.Revision,100,out _))throw new Exception("Stale history review moved");
+review=history.Capture(earliest);
+if(review.CurrentIndex!=0||!review.States.SequenceEqual(Enumerable.Range(5,101))||
+    !history.TryMoveTo(earliest,review.Revision,50,out int middle)||middle!=55)
+    throw new Exception("History review forward order");
+history.Record(middle);
+if(history.CanRedo)throw new Exception("History review branch");
+history.Clear();
+
 
 InspectorWorkspaceSmoke.Run();
 InspectorNumberExpressionSmoke.Run();

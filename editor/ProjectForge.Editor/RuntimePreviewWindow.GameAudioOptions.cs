@@ -18,6 +18,8 @@ internal sealed partial class RuntimePreviewWindow
     {
         _gameAudioOptions.Children.Add(_gameVolumeLabel);_gameAudioOptions.Children.Add(_gameVolume);_gameAudioOptions.Children.Add(_gameMute);
         _gameAudioOptions.Children.Add(BuildGameDisplayControl());
+        _gameAudioOptions.Children.Add(BuildGameControlsButton());
+        _gameAudioOptions.Children.Add(_playerOptionsStatus);
         _gameVolume.Margin=new Thickness(0,0,10,0);
         ToolTip.SetTip(_gameVolume,EditorLocalization.Get("GameMasterVolumeHelp"));
         ToolTip.SetTip(_gameMute,EditorLocalization.Get("GameMasterVolumeHelp"));
@@ -28,7 +30,11 @@ internal sealed partial class RuntimePreviewWindow
     private void ApplyGameMasterVolume()
     {
         RefreshGameAudioLabels();
-        if(_gameMode&&!_gameSaveFailed)_runtimeService.SetMasterAudioVolume(RequestedGameMasterVolume);
+        if(_gameMode&&!_gameSaveFailed&&!_settingPlayerOptions)
+        {
+            _runtimeService.SetMasterAudioVolume(RequestedGameMasterVolume);
+            SchedulePlayerOptionsSave();
+        }
     }
     private void RefreshGameAudioLabels()
     {

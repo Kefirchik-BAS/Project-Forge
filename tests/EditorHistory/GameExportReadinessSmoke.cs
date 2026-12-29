@@ -6,9 +6,169 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Reject case-ambiguous Windows sprite output without dropping exact references or publishing files.</summary>
+    private async Task VerifyExportSpriteCaseCollisionAsync(DirectoryInfo root)
+    {
+        string runtime = Directory.CreateDirectory(Path.Combine(root.FullName, "CaseCollisionRuntime")).FullName;
+        Directory.CreateDirectory(Path.Combine(runtime, "Engine"));
+        File.WriteAllText(Path.Combine(runtime, "Project Forge.exe"), "launcher fixture");
+        File.WriteAllText(Path.Combine(runtime, "Engine", "forge_abi.dll"), "ABI fixture");
+        WriteRuntimeFixtureManifest(runtime);
+        string output = Directory.CreateDirectory(Path.Combine(root.FullName, "CaseCollisionOutput")).FullName;
+        var project = await _projectService.CreateAsync(root.FullName, "Case collision sprites");
+        var saved = await _projectService.LoadMainSceneAsync(project);
+        string directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+        const string upper = "Assets/Sprites/CaseProbe.png", lower = "Assets/Sprites/caseprobe.png";
+        byte[] Png(SkiaSharp.SKColor color)
+        {
+            using var pixels = new SkiaSharp.SKBitmap(2, 2);
+            pixels.Erase(color);
+            using var encoded = pixels.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+            return encoded.ToArray();
+        }
+        byte[] firstBytes = Png(SkiaSharp.SKColors.Red), secondBytes = Png(SkiaSharp.SKColors.Blue);
+        string firstPath = Path.Combine(directory, upper), secondPath = Path.Combine(directory, lower);
+        File.WriteAllBytes(firstPath, firstBytes);
+        // Both actual distinct files on case-sensitive storage; on ordinary Windows
+        // this is an alias spelling, which must also be rejected like mesh/audio.
+        bool separateFiles = !File.Exists(secondPath);
+        if (separateFiles) File.WriteAllBytes(secondPath, secondBytes);
+        else secondBytes = firstBytes;
+        byte[] beforeScene = File.ReadAllBytes(saved.SceneFilePath), beforeProject = File.ReadAllBytes(project.ProjectFilePath);
+        var actor = ForgeSceneSprite2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "First sprite" }, upper);
+        var other = new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Second sprite", Enabled = false };
+        var baseline = saved with { Entities = [actor] };
+        ForgeSceneManifest Hud(ForgeSceneManifest scene, string path) => SceneHud.Write(scene,
+            new ProjectForge.GameUI.HudDocument { Version = 1, Texts = [], Images = [
+                new ProjectForge.GameUI.HudImage { Id = Guid.NewGuid(), Text = "Icon",
+                    AssetPath = path, Anchor = ProjectForge.GameUI.HudAnchor.TopLeft,
+                    OffsetX = 0, OffsetY = 0, Width = 32, Height = 32, FontSize = 14, Color = "#FFFFFF" }] });
+        ForgeSceneManifest Tile(ForgeSceneManifest scene, string path) =>
+            new SceneTileMap(32, [new TileCell(0, 0, path)]).Write(scene);
+        Task<GameExportReadiness> Scan(ForgeSceneManifest scene) =>
+            ProjectService.InspectGameExportAsync(runtime, project, scene, true);
+        var ordinary = baseline with { Entities = [actor, ForgeSceneSprite2D.Write(other, lower)] };
+        var animated = baseline with { Entities = [actor, new SceneSpriteAnimation([lower], 6, true).Write(other)] };
+        foreach (var ambiguous in new[] { ordinary, animated, Hud(baseline, lower), Tile(baseline, lower) })
+        {
+            var report = await Scan(ambiguous);
+            var issue = report.Issues.SingleOrDefault(i => i.Code == "EXPORT_SPRITE_AMBIGUOUS");
+            if (report.CanExport || !report.HasProjectIssues || report.HasInspectionIssues || report.Sprites != 2 ||
+                report.IssueCount != 1 || issue is null ||
+                issue.Explanation != "ExportReadinessSpriteAmbiguous" ||
+                !issue.Location.Contains(upper, StringComparison.Ordinal) ||
+                !issue.Location.Contains(lower, StringComparison.Ordinal))
+                throw new Exception("Case-ambiguous ordinary/animation/HUD/tile sprite reference was not clearly blocked.");
+        }
+        bool refused = false;
+        try { _ = await ProjectService.ExportGameAsync(runtime, output, project, ordinary); }
+        catch (InvalidDataException error) when (error.Message.Contains(upper, StringComparison.Ordinal) &&
+            error.Message.Contains(lower, StringComparison.Ordinal)) { refused = true; }
+        if (!refused || Directory.EnumerateFileSystemEntries(output).Any())
+            throw new Exception("Authoritative ambiguous sprite export published or staged output.");
+        var normal = Tile(Hud(baseline with { Entities = [actor, new SceneSpriteAnimation([upper], 6, true).Write(other)] }, upper), upper);
+        var clean = await Scan(normal);
+        if (!clean.CanExport || clean.Sprites != 1 || clean.IssueCount != 0)
+            throw new Exception("Exact duplicate sprite references did not remain deduplicated.");
+        if (!File.ReadAllBytes(firstPath).SequenceEqual(firstBytes) ||
+            !File.ReadAllBytes(secondPath).SequenceEqual(secondBytes) ||
+            !File.ReadAllBytes(saved.SceneFilePath).SequenceEqual(beforeScene) ||
+            !File.ReadAllBytes(project.ProjectFilePath).SequenceEqual(beforeProject) ||
+            Directory.EnumerateFileSystemEntries(output).Any())
+            throw new Exception("Sprite case collision checks changed the source project.");
+        Console.WriteLine("Case-ambiguous sprite export: ordinary, animation, HUD and TileMap exact diagnostics, deduplication and no publication PASS");
+    }
+
+    /// <summary>Actual publication and success dialog, with injected desktop actions instead of executing a fixture.</summary>
+    private async Task VerifyGameExportCompletionAsync(DirectoryInfo root)
+    {
+        string L(string key)=>EditorLocalization.Get(key);
+        string runtime=Directory.CreateDirectory(Path.Combine(root.FullName,"CompletionRuntime")).FullName;
+        Directory.CreateDirectory(Path.Combine(runtime,"Engine"));Directory.CreateDirectory(Path.Combine(runtime,"Editor"));
+        File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"launcher fixture");
+        File.WriteAllText(Path.Combine(runtime,"Engine","forge_abi.dll"),"ABI fixture");
+        WriteRuntimeFixtureManifest(runtime);
+        string parent=Directory.CreateDirectory(Path.Combine(root.FullName,"CompletionOutput")).FullName;
+        // Exact publication can choose a numbered folder; never infer the path from the project name.
+        Directory.CreateDirectory(Path.Combine(parent,"Game"));
+        var project=await _projectService.CreateAsync(root.FullName,"Completion game");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        byte[] source=File.ReadAllBytes(project.ProjectFilePath);
+        GameExportCompletionReceipt? received=null;
+        string executable=await ProjectService.ExportGameAsync(runtime,parent,project,scene,completion:receipt=>received=receipt);
+        var receipt=received??throw new Exception("Export success did not capture publication receipt");
+        string folder=Path.GetDirectoryName(executable)!;
+        if(receipt.Executable!=Path.GetFullPath(executable)||receipt.Folder!=folder||!receipt.CanQuickLaunch||
+            Path.GetFileName(folder)!="Game-2"||!File.Exists(executable))throw new Exception("Export completion selected wrong publication");
+        int folderCalls=0,copyCalls=0,launchCalls=0;
+        string? copied=null,opened=null,launched=null;
+        GameExportSuccessWindow MakeDialog(GameExportCompletionReceipt value,bool platform=true)=>new(value,platform,
+            p=>{folderCalls++;opened=p;return Task.FromResult(true);},p=>{copyCalls++;copied=p;return Task.FromResult(true);},
+            p=>{launchCalls++;launched=p;});
+        static T Find<T>(Window window,string name)where T:Control=>window.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+        static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        async Task Until(Func<bool> done,string error){for(int i=0;i<200&&!done();i++)await Task.Delay(20);if(!done())throw new Exception(error);}
+        var dialog=MakeDialog(receipt);
+        var closed=dialog.ShowDialog(this);
+        try
+        {
+            await Until(()=>dialog.IsVisible,"Export completion window did not open");
+            var path=Find<TextBox>(dialog,"GameExportPublishedPath");var status=Find<TextBlock>(dialog,"GameExportSuccessStatus");
+            var launch=Find<Button>(dialog,"GameExportLaunch");
+            if(path.Text!=executable||!path.IsReadOnly||!launch.IsEnabled||folderCalls+copyCalls+launchCalls!=0)
+                throw new Exception("Completion dialog opened wrong path or performed an automatic action");
+            CaptureTestWindow(dialog,"game-export-completion");
+            Click(Find<Button>(dialog,"GameExportCopyPath"));await Until(()=>copyCalls==1&&copied==executable,"Copy did not use exact published path");
+            Click(Find<Button>(dialog,"GameExportOpenFolder"));await Until(()=>folderCalls==1&&opened==folder,"Open folder did not use exact published folder");
+            Click(launch);await Until(()=>launchCalls==1&&launched==executable&&status.Text==L("GameExportLaunchRequested"),"Quick launch did not request exact executable");
+            async Task Refuse(string reason)
+            {
+                Click(launch);await Until(()=>launch.IsEnabled&&status.Text==L("GameExportLaunchFailed"),reason);
+                if(launchCalls!=1||!dialog.IsVisible)throw new Exception("Unsafe quick launch was invoked or export window discarded");
+            }
+            byte[] pristine=File.ReadAllBytes(executable),altered=pristine.ToArray();altered[0]^=1;File.WriteAllBytes(executable,altered);
+            await Refuse("Changed executable was not rejected");File.WriteAllBytes(executable,pristine);
+            string engine=Path.Combine(folder,"Engine","forge_abi.dll");var engineBytes=File.ReadAllBytes(engine);
+            File.WriteAllText(engine,"changed");await Refuse("Changed executable dependency was not rejected");File.WriteAllBytes(engine,engineBytes);
+            string extra=Path.Combine(folder,"extra.dll");File.WriteAllText(extra,"extra");await Refuse("Additional package file was not rejected");File.Delete(extra);
+            string projectPath=Path.Combine(folder,"Data","Project.forgeproj");var projectBytes=File.ReadAllBytes(projectPath);
+            File.Delete(projectPath);await Refuse("Missing package data was not rejected");File.WriteAllBytes(projectPath,projectBytes);
+            // A nonregular replacement must fail without reading or executing it.
+            File.Delete(executable);Directory.CreateDirectory(executable);await Refuse("Directory replacing launcher was not rejected");
+            Directory.Delete(executable);
+            bool linked=false;
+            try{File.CreateSymbolicLink(executable,Path.Combine(runtime,"Project Forge.exe"));linked=true;}
+            catch(Exception error)when(error is IOException or UnauthorizedAccessException or PlatformNotSupportedException){}
+            if(linked)
+            {
+                try{await Refuse("Redirected launcher was not rejected");}
+                finally{File.Delete(executable);}
+            }
+            File.WriteAllBytes(executable,pristine);
+            Click(launch);await Until(()=>launchCalls==2&&status.Text==L("GameExportLaunchRequested"),"Restored exact package was not launchable");
+            if(!source.SequenceEqual(File.ReadAllBytes(project.ProjectFilePath)))throw new Exception("Completion actions changed authored data");
+        }
+        finally{if(dialog.IsVisible)dialog.Close();await closed;}
+        // C# packaging retains explicit export trust but does not permit the convenience launch.
+        foreach(var value in new[]{GameExportCompletionReceipt.Capture(folder,executable,true),receipt})
+        {
+            int before=launchCalls;dialog=MakeDialog(value,platform:value.HasPackagedCSharp);
+            closed=dialog.ShowDialog(this);
+            try
+            {
+                var launch=Find<Button>(dialog,"GameExportLaunch");
+                if(launch.IsEnabled||!Find<Button>(dialog,"GameExportOpenFolder").IsEnabled||!Find<Button>(dialog,"GameExportCopyPath").IsEnabled)
+                    throw new Exception("Unsupported platform/C# quick launch was offered or folder/copy hidden");
+                Click(launch);if(launchCalls!=before)throw new Exception("Unsupported quick launch callback executed");
+            }
+            finally{dialog.Close();await closed;}
+        }
+    }
+
     /// <summary>Exercise read-only export readiness, unrelated authoring files, stale inputs, true export and modal choices.</summary>
     private async Task VerifyExportReadinessAsync(DirectoryInfo root)
     {
+        await VerifyExportSpriteCaseCollisionAsync(root);
         static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         static T Find<T>(Window window, string name) where T : Control =>
             window.GetVisualDescendants().OfType<T>().Single(control => control.Name == name);

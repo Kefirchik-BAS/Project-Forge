@@ -21,6 +21,7 @@ public partial class MainWindow
             scene.Entities.Any(entity => groupIds.Contains(entity.Id) && entity.Components.Any(c => c.TypeId == SceneBox2D.TypeId));
         GroupPhysicsButton.IsEnabled = GroupPhysicsMenu.IsEnabled = editable && hasCollider;
         RefreshGroupColliderActions(group, editable);
+        RefreshGroupColliderCopyActions(group, editable, hasCollider);
         RefreshGroupAnimationActions(group, editable);
         RefreshGroupRuntimeActions(group, editable);
     }

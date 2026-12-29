@@ -118,7 +118,8 @@ internal sealed class SceneSelectionSetStore
             {output.Write(bytes);output.Flush(true);}
             if(Read().Digest!=expected.Digest)throw Changed();
             _=SafePath(false);
-            File.Move(temp,file,expected.Digest is not null);
+            if(expected.Digest is null) ProjectForge.Gameplay.AtomicFilePublication.MoveNoReplace(temp,file);
+            else File.Move(temp,file,overwrite:true);
             return new(Array.AsReadOnly(items),Digest(bytes));
         }
         finally{if(File.Exists(temp))File.Delete(temp);}

@@ -13,12 +13,13 @@ public partial class MainWindow
         GroupAnimationButton.IsEnabled = GroupAnimationMenu.IsEnabled = editable && source;
     }
 
-    /// <summary>Append one reviewed local clip to every other selected sprite as a single authored edit.</summary>
+    /// <summary>Copy a reviewed clip or entire set to the exact group as a single authored edit.</summary>
     private async void OnGroupAnimationClick(object? sender, RoutedEventArgs args)
     {
         if (!TryGroupEditTargets(out var project, out var scene, out var selected) ||
             _runtimeService is not null || _boundPreviewBusy || _bindingBusy || _hierarchyDrag is not null ||
-            _isPanning || _placementAsset is not null || _spritePickerMode || _dockPointer is not null || _importingSprites) return;
+            _isPanning || _placementAsset is not null || _prefabPlacement is not null || _spritePickerMode || _dockPointer is not null ||
+            _brushStroke is not null || _eraseOperation is not null || _importingSprites) return;
         if (selected.Length > GroupAnimationCopyPlan.Limit)
         { SetStatus(EditorLocalization.Get("GroupAnimationLimit"), warning: true); return; }
         var ids = selected.Select(e => e.Id).ToHashSet();
@@ -27,7 +28,8 @@ public partial class MainWindow
         bool ScopeValid() => ReferenceEquals(project, _currentProject) && ReferenceEquals(scene, _currentScene) &&
             ids.SetEquals(SelectedIds()) && locked.SetEquals(_fixedObjects) && hidden.SetEquals(_hiddenObjects) &&
             !_saving && !_switching && !_dragEntityId.HasValue && _marquee is null && _hierarchyDrag is null &&
-            !_isPanning && _placementAsset is null && !_spritePickerMode && _dockPointer is null && !_importingSprites &&
+            !_isPanning && _placementAsset is null && _prefabPlacement is null && !_spritePickerMode && _dockPointer is null &&
+            _brushStroke is null && _eraseOperation is null && !_importingSprites &&
             _runtimeService is null && !_boundPreviewBusy && !_bindingBusy;
         async Task<GroupAnimationCopyReview> Inspect(GroupAnimationCopyRequest request, CancellationToken token)
         {

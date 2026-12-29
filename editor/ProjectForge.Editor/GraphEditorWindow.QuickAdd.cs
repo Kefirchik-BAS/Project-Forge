@@ -1,0 +1,134 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using ProjectForge.VisualLogic;
+
+namespace ProjectForge.Editor;
+
+internal sealed partial class GraphEditorWindow
+{
+    private bool _quickAddPending;
+
+    /// <summary>Both palettes share the same exact node/function catalogue, category visibility and search rules.</summary>
+    private PaletteChoice[] PaletteChoices(int categoryIndex, string? search)
+    {
+        var query = (search ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        bool Visible(string type) => !_workspace.HiddenCategories.Contains(PaletteCategory(type)) &&
+            (categoryIndex <= 0 || (categoryIndex == PaletteCategories.Length - 1
+                ? _workspace.Favorites.Contains(type) : PaletteCategory(type) == categoryIndex));
+        var standard = SceneGraphDraft.Types.Where(Visible).Select(type => new PaletteChoice(type, NodeLabel(type)));
+        var custom = Visible(GraphNodeTypes.CallFunction) ? _draft.LocalFunctions().OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(f => new PaletteChoice(GraphNodeTypes.CallFunction, EditorLocalization.Format("GraphNamedCall", f.Name), f))
+            : Enumerable.Empty<PaletteChoice>();
+        return standard.Concat(custom).Where(item => query.All(term => ContainsPaletteTerm(item.Label, term) ||
+            ContainsPaletteTerm(item.Type, term) || item.Function is { } function && FunctionMatchesTerm(function, term))).ToArray();
+    }
+
+    /// <summary>Use the shared insertion and function-skeleton transaction at a reviewed document position.</summary>
+    private void AddPaletteChoice(PaletteChoice selected, double x, double y, bool focus = false)
+    {
+        if (selected.Type == GraphNodeTypes.FunctionEntry) { AddLocalFunction(x, y); return; }
+        double width = NodeWidth(selected.Type), height = Math.Max(260, NodeHeight(selected.Type));
+        if (selected.Function is { } function)
+        {
+            var preview = new GraphNode { Id = Guid.Empty, NodeTypeId = GraphNodeTypes.CallFunction, NodeVersion = 1,
+                Position = new GraphPosition { X = 0, Y = 0 },
+                Properties = new() { ["function_id"] = System.Text.Json.JsonSerializer.SerializeToElement(function.Id) },
+                Ports = GraphNodeTypes.Ports(GraphNodeTypes.CallFunction) };
+            height = MeasureCard(preview, width, height).Height;
+        }
+        var position = FindFreePosition(x, y, width, height);
+        _selected = _draft.AddNode(selected.Type, position.X, position.Y, selected.Function?.Id);
+        _armed = null; Refresh();
+        if (focus && _selected is Guid id) FocusNode(id);
+    }
+
+    private sealed record QuickPaletteRow(PaletteChoice Choice, string Caption)
+    {
+        public override string ToString() => Caption;
+    }
+
+    /// <summary>Search without writing, then insert exactly the chosen type or named function near the clicked point.
+    /// A delayed input event cannot insert an unreviewed result, and cancel leaves the graph untouched.</summary>
+    private async Task ShowQuickAddAsync(double x, double y)
+    {
+        if (_quickAddPending || _saving || _groupDeletePending || _canvasPointerBusy || !IsVisible ||
+            !double.IsFinite(x) || !double.IsFinite(y)) return;
+        _quickAddPending = true;
+        try
+        {
+            var original = _draft.Document;
+            var dialog = new Window { Name = "GraphQuickAddWindow", Title = T("GraphQuickAddTitle"), Width = 660, Height = 530,
+                MinWidth = 390, MinHeight = 340, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+            var search = new TextBox { Name = "GraphQuickAddSearch", PlaceholderText = T("GraphPaletteSearch"), MaxLength = 100 };
+            var category = new ComboBox { Name = "GraphQuickAddCategory", ItemsSource = PaletteCategories.Select(T).ToArray(),
+                SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
+            var list = new ListBox { Name = "GraphQuickAddResults" };
+            var details = new TextBlock { Name = "GraphQuickAddDetails", TextWrapping = TextWrapping.Wrap };
+            var add = new Button { Name = "GraphQuickAddConfirm", Content = T("GraphAddNode"), IsEnabled = false };
+            var cancel = new Button { Name = "GraphQuickAddCancel", Content = T("GraphClose"), IsCancel = true };
+            string shownQuery = ""; int shownCategory = 0;
+            bool CurrentResults() => shownQuery == (search.Text ?? "") && shownCategory == category.SelectedIndex;
+            void UpdateDetails()
+            {
+                var selected = (list.SelectedItem as QuickPaletteRow)?.Choice;
+                add.IsEnabled = selected is not null && CurrentResults();
+                details.Text = selected is null ? T("GraphQuickAddEmpty") : selected.Function is { } function
+                    ? selected.Label + " · " + function.Id.ToString("D") + "\n" + (function.Description ?? "")
+                    : selected.Label + " · " + selected.Type;
+            }
+            void Rebuild()
+            {
+                var prior = (list.SelectedItem as QuickPaletteRow)?.Choice;
+                shownQuery = search.Text ?? ""; shownCategory = category.SelectedIndex;
+                var rows = PaletteChoices(shownCategory, shownQuery).Select(item => new QuickPaletteRow(item,
+                    T(PaletteCategories[PaletteCategory(item.Type)]) + " · " + item.Label)).ToArray();
+                list.ItemsSource = rows;
+                list.SelectedIndex = rows.Length == 0 ? -1 : Math.Max(0, Array.FindIndex(rows,
+                    row => prior is not null && row.Choice.Type == prior.Type && row.Choice.Function?.Id == prior.Function?.Id));
+                UpdateDetails();
+            }
+            void Confirm()
+            {
+                if (!CurrentResults()) { Rebuild(); return; }
+                if (add.IsEnabled && list.SelectedItem is QuickPaletteRow row) dialog.Close(row.Choice);
+            }
+            search.TextChanged += (_, _) => Rebuild();
+            category.SelectionChanged += (_, _) => Rebuild();
+            list.SelectionChanged += (_, _) => UpdateDetails();
+            add.Click += (_, _) => Confirm();
+            cancel.Click += (_, _) => dialog.Close(null);
+            dialog.KeyDown += (_, e) =>
+            {
+                if (e.KeyModifiers != KeyModifiers.None) return;
+                if (e.Key == Key.Escape) { e.Handled = true; dialog.Close(null); }
+                else if (e.Key == Key.Enter && (search.IsFocused || list.IsKeyboardFocusWithin))
+                { e.Handled = true; Confirm(); }
+                else if (search.IsFocused && (e.Key == Key.Up || e.Key == Key.Down) && list.ItemCount > 0)
+                {
+                    e.Handled = true;
+                    list.SelectedIndex = Math.Clamp(list.SelectedIndex + (e.Key == Key.Down ? 1 : -1), 0, list.ItemCount - 1);
+                    if (list.SelectedItem is object selected) list.ScrollIntoView(selected);
+                }
+            };
+            var body = new Grid { Margin = new Thickness(14), RowDefinitions = new("Auto,Auto,*,Auto,Auto"), RowSpacing = 8 };
+            var actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Children = { cancel, add } };
+            Control[] controls = [search, category, list, details, actions];
+            for (int i = 0; i < controls.Length; i++) { Grid.SetRow(controls[i], i); body.Children.Add(controls[i]); }
+            dialog.Content = body;
+            dialog.Opened += (_, _) => search.Focus();
+            Rebuild();
+            var chosen = await dialog.ShowDialog<PaletteChoice?>(this);
+            if (chosen is null || !IsVisible || _saving) return;
+            if (!ReferenceEquals(original, _draft.Document) || !PaletteChoices(shownCategory, shownQuery).Any(item =>
+                item.Type == chosen.Type && item.Function?.Id == chosen.Function?.Id))
+            { _status.Text = T("GraphQuickAddStale"); return; }
+            TryEdit(() => AddPaletteChoice(chosen, x, y, focus: true));
+            _scroll.Focus();
+        }
+        catch (Exception error) { if (IsVisible) _status.Text = error.Message; }
+        finally { _quickAddPending = false; }
+    }
+}
