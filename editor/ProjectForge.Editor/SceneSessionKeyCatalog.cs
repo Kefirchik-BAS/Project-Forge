@@ -8,15 +8,20 @@ namespace ProjectForge.Editor;
 internal sealed record SceneSessionKeyUsage(string Key, int GraphReads=0, int GraphWrites=0, int HudReads=0,
     int BehaviourReads=0, int BehaviourWrites=0);
 
+/// <summary>One literal authored occurrence; an Int command that reads and writes is one site with both flags.</summary>
+internal sealed record SceneSessionKeySite(string Key,Guid Id,string Kind,string Label,bool Reads,bool Writes);
+
 internal static class SceneSessionKeyCatalog
 {
+    private static string SafeLabel(string value)=>new(value.Take(160).Select(ch=>char.IsControl(ch)||
+        char.GetUnicodeCategory(ch)==System.Globalization.UnicodeCategory.Format?' ':ch).ToArray());
     /// <summary>Find keys already controlled by known graph or built-in behaviour writers in this scene.</summary>
     internal static HashSet<string> WrittenKeys(ForgeSceneManifest scene,GraphDocument? graph)=>
         Collect(graph,SceneHud.Read(scene),scene.Entities).Where(x=>x.GraphWrites>0||x.BehaviourWrites>0)
             .Select(x=>x.Key).ToHashSet(StringComparer.Ordinal);
 
     /// <summary>Collect exact case-sensitive names from graph nodes (including local functions), HUD and known behaviours.</summary>
-    internal static SceneSessionKeyUsage[] Collect(GraphDocument? graph, HudDocument hud, IEnumerable<ForgeSceneEntity> entities)
+    internal static SceneSessionKeyUsage[] Collect(GraphDocument? graph, HudDocument hud, IEnumerable<ForgeSceneEntity> entities, Action<SceneSessionKeySite>? onSite=null)
     {
         var keys = new Dictionary<string, SceneSessionKeyUsage>(StringComparer.Ordinal);
         void Add(string? key, Func<SceneSessionKeyUsage, SceneSessionKeyUsage> update)
@@ -28,24 +33,46 @@ internal static class SceneSessionKeyCatalog
         {
             if (node is null || !(GraphNodeTypes.IsSession(node.NodeTypeId) || GraphNodeTypes.IsSessionDirect(node.NodeTypeId)) ||
                 !node.Properties.TryGetValue("key", out var key) || key.ValueKind != JsonValueKind.String) continue;
+            string? name=key.GetString();
+            if(!GraphSessionState.IsValidKey(name))continue;
             if (node.NodeTypeId is GraphNodeTypes.LoadSessionInt or GraphNodeTypes.BranchSessionInt)
-                Add(key.GetString(), u => u with { GraphReads=u.GraphReads+1 });
+            {
+                Add(name, u => u with { GraphReads=u.GraphReads+1 });
+                onSite?.Invoke(new(name!,node.Id,"SharedKeySiteGraph",node.NodeTypeId,true,false));
+            }
             else if (node.NodeTypeId == GraphNodeTypes.CommandSessionInt)
             {
                 if (!node.Properties.TryGetValue("operation",out var operation) || operation.ValueKind != JsonValueKind.String ||
                     !GraphNodeTypes.IsSessionOperation(node.NodeTypeId,operation.GetString())) continue;
-                Add(key.GetString(), u => u with { GraphWrites=u.GraphWrites+1, GraphReads=u.GraphReads+(operation.GetString()=="set"?0:1) });
+                bool reads=operation.GetString()!="set";
+                Add(name, u => u with { GraphWrites=u.GraphWrites+1, GraphReads=u.GraphReads+(reads?1:0) });
+                onSite?.Invoke(new(name!,node.Id,"SharedKeySiteGraph",node.NodeTypeId+" · "+operation.GetString(),reads,true));
             }
-            else Add(key.GetString(), u => u with { GraphWrites=u.GraphWrites+1 });
+            else
+            {
+                Add(name, u => u with { GraphWrites=u.GraphWrites+1 });
+                onSite?.Invoke(new(name!,node.Id,"SharedKeySiteGraph",node.NodeTypeId,false,true));
+            }
         }
         foreach (var element in hud.Texts.Concat(hud.Meters))
-            if (element.Binding is { Source:HudValueSource.SessionInt } binding)
+            if (element.Binding is { Source:HudValueSource.SessionInt } binding && GraphSessionState.IsValidKey(binding.SessionKey))
+            {
                 Add(binding.SessionKey, u => u with { HudReads=u.HudReads+1 });
+                onSite?.Invoke(new(binding.SessionKey!,element.Id,element is HudMeter?"SharedKeySiteMeter":"SharedKeySiteText",
+                    SafeLabel(element.Text),true,false));
+            }
         foreach (var entity in entities)
             if (SceneDecorBehaviour.Read(entity) is { Mode:"session_rotate" } behaviour)
             {
                 Add(behaviour.SpeedKey, u => u with { BehaviourReads=u.BehaviourReads+1,BehaviourWrites=u.BehaviourWrites+1 });
                 Add(behaviour.AngleKey, u => u with { BehaviourWrites=u.BehaviourWrites+1 });
+                if(onSite is not null)
+                {
+                    if(GraphSessionState.IsValidKey(behaviour.SpeedKey))
+                        onSite(new(behaviour.SpeedKey!,entity.Id,"SharedKeySiteBehaviour",SafeLabel(entity.Name)+" · speed_key",true,true));
+                    if(GraphSessionState.IsValidKey(behaviour.AngleKey))
+                        onSite(new(behaviour.AngleKey!,entity.Id,"SharedKeySiteBehaviour",SafeLabel(entity.Name)+" · angle_key",false,true));
+                }
             }
         return keys.Values.OrderBy(u=>u.Key,StringComparer.Ordinal).ToArray();
     }

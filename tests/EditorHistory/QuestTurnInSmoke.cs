@@ -986,13 +986,28 @@ public partial class MainWindow
         if(report.Incomplete||remote.References.Length!=1||remote.References[0].SceneId!=first.SceneId||remote.References[0].Usage.GraphWrites!=1||
             !report.Rows.Any(r=>r.Key==other&&r.References.Single().SceneId==second.SceneId)||report.Rows.Any(r=>r.Key.StartsWith(CollectibleScriptSettings.FlagPrefix,StringComparison.Ordinal)))
             throw new Exception("Project key catalog exact sources or reserved flags incorrect");
+        var sites=remote.References.Single().Sites??[];
+        var graphId=pickup.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.CommandSessionInt&&SceneGraphDraft.ReadValue(n,"key")==key).Id;
+        var readNode=pickup.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.LoadSessionInt&&SceneGraphDraft.ReadValue(n,"key")==key);
+        var hudId=SceneHud.Read(first).Texts.Single(t=>t.Binding?.SessionKey==key).Id;
+        if(sites.Length!=3||sites.SingleOrDefault(site=>site.Id==graphId) is not {Reads:true,Writes:true,Kind:"SharedKeySiteGraph"}||
+            sites.SingleOrDefault(site=>site.Id==readNode.Id) is not {Reads:true,Writes:false,Kind:"SharedKeySiteGraph"}||
+            sites.SingleOrDefault(site=>site.Id==hudId) is not {Reads:true,Writes:false,Kind:"SharedKeySiteText"}||
+            remote.References.Single().SitesTruncated||!report.Rows.Single(r=>r.Key==other).References.Single().Sites!.All(site=>site.Key==other))
+            throw new Exception("Project key catalog exact node/HUD sites, access or case mismatch.");
+        var dense=pickup.Document with{Nodes=Enumerable.Range(0,100).Select(_=>readNode with{Id=Guid.NewGuid()}).ToArray(),Connections=[]};
+        var denseReport=await ProjectService.ReadProjectSharedKeysAsync(project,second,dense,catalog);
+        var denseSites=denseReport.Rows.Single(r=>r.Key==key).References.Single(r=>r.SceneId==second.SceneId);
+        if(denseReport.Incomplete||denseSites.Usage.GraphReads!=100||denseSites.Sites?.Length!=96||!denseSites.SitesTruncated)
+            throw new Exception("Exact detail bounds changed aggregate counts or omitted truncation.");
         // A broken remote graph is reported incomplete; remaining valid HUD references still appear.
         string graphFile=Path.Combine(directory,ProjectService.SceneGraphRelative(first.SceneId));
         byte[] sourceBytes=File.ReadAllBytes(graphFile);var sourceTime=File.GetLastWriteTimeUtc(graphFile);
         try
         {
             File.WriteAllText(graphFile,"{broken");var partial=await ProjectService.ReadProjectSharedKeysAsync(project,second,null,catalog);
-            if(!partial.Incomplete||partial.UnreadableGraphs!=1||partial.Rows.Single(r=>r.Key==key).References.Single().Usage.GraphWrites!=0)
+            if(!partial.Incomplete||partial.UnreadableGraphs!=1||partial.Rows.Single(r=>r.Key==key).References.Single().Usage.GraphWrites!=0||
+                partial.Rows.Single(r=>r.Key==key).References.Single().Sites is not [{Kind:"SharedKeySiteText"}])
                 throw new Exception("Project key catalog hid incomplete remote graph");
             var parsed=System.Text.Json.Nodes.JsonNode.Parse(sourceBytes)??throw new Exception("Project key fixture JSON missing");
             parsed["nodes"]![0]!["properties"]=null;File.WriteAllText(graphFile,parsed.ToJsonString());
@@ -1024,7 +1039,9 @@ public partial class MainWindow
             {
                 var search=Find<TextBox>(modal,"ProjectSharedKeysSearch");search.Text=titleA;
                 var list=Find<ListBox>(modal,"ProjectSharedKeysList");await Until(()=>list.Items.Count==1,"Project key scene search did not isolate remote key");
-                list.SelectedItem=list.Items.Cast<object>().Single();await Until(()=>Find<Button>(modal,"ProjectSharedKeysApply").IsEnabled&&Find<TextBlock>(modal,"ProjectSharedKeysDetails").Text!.Contains(first.SceneId.ToString("D")),"Project key exact source details missing");
+                list.SelectedItem=list.Items.Cast<object>().Single();await Until(()=>Find<Button>(modal,"ProjectSharedKeysApply").IsEnabled&&Find<SelectableTextBlock>(modal,"ProjectSharedKeysDetails").Text!.Contains(first.SceneId.ToString("D"))&&
+                    Find<SelectableTextBlock>(modal,"ProjectSharedKeysDetails").Text!.Contains(graphId.ToString("D"))&&
+                    Find<SelectableTextBlock>(modal,"ProjectSharedKeysDetails").Text!.Contains(hudId.ToString("D")),"Project key exact source details missing");
                 Click(Find<Button>(modal,"ProjectSharedKeysCancel"));await Until(()=>!modal.IsVisible,"Project key cancel not closed");
             }finally{if(modal.IsVisible)modal.Close();}
             if(input.Text!=before||await ProjectService.ReadSceneGraphSourceAsync(project,second) is not null)throw new Exception("Project key cancel changed parent field or graph");
@@ -1032,7 +1049,7 @@ public partial class MainWindow
             try
             {
                 var list=Find<ListBox>(modal,"ProjectSharedKeysList");list.SelectedItem=list.Items.OfType<ProjectSharedKeyRow>().Single(r=>r.Key==key);
-                var apply=Find<Button>(modal,"ProjectSharedKeysApply");await Until(()=>apply.IsEnabled&&Find<TextBlock>(modal,"ProjectSharedKeysDetails").Text!.Contains(key),"Project key exact chosen row missing");
+                var apply=Find<Button>(modal,"ProjectSharedKeysApply");await Until(()=>apply.IsEnabled&&Find<SelectableTextBlock>(modal,"ProjectSharedKeysDetails").Text!.Contains(key),"Project key exact chosen row missing");
                 modal.UpdateLayout();await Task.Delay(100);CaptureTestWindow(modal,"project-shared-key-picker");Click(apply);await Until(()=>!modal.IsVisible,"Project key selection not closed");
             }finally{if(modal.IsVisible)modal.Close();}
             await Until(()=>input.Text==key,"Project key selection did not copy exact case");
@@ -1048,6 +1065,29 @@ public partial class MainWindow
             var editor=graph??throw new Exception("Project key graph null");Click(Action(editor,"GraphMoreTools"));
             await Until(()=>Action(editor,"GraphUndo").IsEnabled,"Project key gate Undo missing");Click(Action(editor,"GraphUndo"));
             await Until(()=>!Action(editor,"GraphUndo").IsEnabled&&Action(editor,"GraphRedo").IsEnabled,"Project key gate not one Undo");Click(Action(editor,"GraphRedo"));
+            await Until(()=>Action(editor,"GraphUndo").IsEnabled&&!Action(editor,"GraphRedo").IsEnabled,"Project key gate redo not restored");
+            Click(Find<Button>(editor,"GraphProjectSharedKeysButton"));
+            await Until(()=>editor.OwnedWindows.Any(w=>w.IsVisible&&w.Title==L("ProjectSharedKeysTitle")),"Project key graph usage browser missing");
+            var browser=editor.OwnedWindows.Single(w=>w.IsVisible&&w.Title==L("ProjectSharedKeysTitle"));
+            try
+            {
+                var rows=Find<ListBox>(browser,"ProjectSharedKeysList");var sitesPicker=Find<ComboBox>(browser,"ProjectSharedKeysLocalSites");
+                var jump=Find<Button>(browser,"ProjectSharedKeysJump");
+                rows.SelectedItem=rows.Items.OfType<ProjectSharedKeyRow>().Single(r=>r.Key==other);
+                await Until(()=>sitesPicker.ItemCount==0&&!jump.IsEnabled,"HUD-only key unexpectedly offers graph navigation");
+                rows.SelectedItem=rows.Items.OfType<ProjectSharedKeyRow>().Single(r=>r.Key==key);
+                await Until(()=>sitesPicker.Items.Count>0&&Find<SelectableTextBlock>(browser,"ProjectSharedKeysDetails").Text!.Contains(first.SceneId.ToString("D")),"Current draft and saved scene reference not shown");
+                var exactRow=(ProjectSharedKeyRow)rows.SelectedItem!;
+                var currentSite=exactRow.References.Single(r=>r.SceneId==second.SceneId).Sites!.Single(s=>s.Kind=="SharedKeySiteGraph"&&s.Label==GraphNodeTypes.BranchSessionInt);
+                sitesPicker.SelectedItem=sitesPicker.Items.Cast<object>().Single(o=>o.ToString()!.Contains(currentSite.Id.ToString("D")));
+                await Until(()=>jump.IsEnabled&&!Find<Button>(browser,"ProjectSharedKeysApply").IsVisible,"Read-only browser did not enable exact current node");
+                browser.UpdateLayout();await Task.Delay(100);CaptureTestWindow(browser,"project-shared-key-graph-usages");
+                Click(jump);await Until(()=>!browser.IsVisible,"Project key navigation did not close browser");
+                await Until(()=>editor.GetVisualDescendants().OfType<Border>().Any(b=>b.Tag is Guid id&&id==currentSite.Id&&
+                    (b.BorderBrush as Avalonia.Media.ISolidColorBrush)?.Color==Avalonia.Media.Colors.Gold),"Project key browser failed to reveal exact current draft node");
+                if(!Action(editor,"GraphUndo").IsEnabled||Action(editor,"GraphRedo").IsEnabled||
+                    await ProjectService.ReadSceneGraphSourceAsync(project,second) is not null)throw new Exception("Project key navigation changed history or wrote graph");
+            }finally{if(browser.IsVisible)browser.Close();}
             Click(Action(editor,"SaveNow"));await Until(()=>!editor.IsVisible,"Project key graph Save not closed");
         }finally{if(graph?.IsVisible==true)graph.Close(false);}
         var saved=await ProjectService.ReadSceneGraphSourceAsync(project,second)??throw new Exception("Project key gate source missing");
@@ -4095,7 +4135,7 @@ public partial class MainWindow
     /// <summary>Play the generated expedition, including partial briefing and completed lab checkpoint reopen in exported Data.</summary>
     private async Task VerifyExpeditionPassTemplateAsync(DirectoryInfo root)
     {
-        const string briefing="Expedition.Briefing",samples="Expedition.Samples";
+        const string briefing="Expedition.Briefing",samples="Expedition.Samples",stored="Expedition.Stored";
         string L(string resource)=>EditorLocalization.Get(resource);
         string[] lines=[L("ExpeditionLine1"),L("ExpeditionLine2"),L("ExpeditionLine3")];
         string template=Path.GetFullPath("samples/2D-Demo");
@@ -4107,6 +4147,11 @@ public partial class MainWindow
         var campGoal=campHud.Texts.Single(t=>t.Text==L("ExpeditionInitial")).Id;
         var labGoal=labHud.Texts.Single(t=>t.Text==L("ExpeditionLabInitial")).Id;
         var button=campHud.Buttons.Single();
+        var deposit=labHud.Buttons.Single(b=>b.Text==L("ExpeditionDeposit"));
+        var withdraw=labHud.Buttons.Single(b=>b.Text==L("ExpeditionWithdraw"));
+        var station=lab.Entities.Single(e=>e.Name==L("ExpeditionStorage"));
+        var transfer=new StorageTransferSettings(samples,stored,1,1,2,"E",deposit.Id,"Q",withdraw.Id);
+        var pickup=new CollectibleScriptSettings(samples,1,L("ExpeditionSamplesCount"),1);
         var guide=camp.Entities.Single(e=>e.Name==L("ExpeditionGuide"));
         var campSave=camp.Entities.Single(e=>e.Name==L("ExpeditionCheckpoint"));
         var labSave=lab.Entities.Single(e=>e.Name==L("ExpeditionCheckpoint"));
@@ -4114,9 +4159,14 @@ public partial class MainWindow
         var conversation=new StagedConversationSettings(briefing,lines,L("ExpeditionRevisit"),"E",button.Id);
         var portal=new ObjectiveGateSettings(briefing,3,L("ExpeditionBlocked"),ObjectiveGateAction.ChangeScene,lab.SceneId);
         if(catalog.Length!=2||guide.Id==ScenePlayer.Read(camp).Id||ForgeSceneSprite2D.ReadAssetPath(guide) is null||items.Length!=2||
-            !SceneCheckpointAutosave.Read(camp)||!SceneCheckpointAutosave.Read(lab)||
+            !SceneCheckpointAutosave.Read(camp)||!SceneCheckpointAutosave.Read(lab)||!SceneGameBriefing.Read(camp).HasContent||!SceneGameBriefing.Read(lab).HasContent||
             !ProjectTemplateCatalog.Describe("TemplateExpeditionPassOption",L("TemplateExpeditionPass"),true).Matches("expedition"))
             throw new Exception("Expedition missing guide, samples, saves or catalog metadata");
+        var labSource=await ProjectService.LoadSceneGraphAsync(project,lab)??throw new Exception("Expedition lab graph missing");
+        var labDraft=new SceneGraphDraft(labSource.Document,ProjectService.GraphTriggers(lab),sceneEntities:ProjectService.GraphEntities(lab),
+            sceneButtons:ProjectService.GraphButtons(lab),hudElements:ProjectService.GraphHudElements(lab),hudTexts:ProjectService.GraphHudTexts(lab));
+        if(labDraft.CollectibleEdits(lab).Count(p=>p.Initial.Capacity==1&&p.Initial.CounterKey==samples)!=2)
+            throw new Exception("Expedition bounded pickups not editable through existing balance tool");
         var authored=Directory.EnumerateFiles(Path.GetDirectoryName(project.ProjectFilePath)!,"*",SearchOption.AllDirectories).ToDictionary(path=>path,File.ReadAllBytes);
         await ShowProjectAsync(project);
         try
@@ -4132,31 +4182,47 @@ public partial class MainWindow
                 if(ReferenceEquals(old,_runtimeService))old.SetMovementKey(direction,false);
                 if(!done())throw new Exception(error);
             }
-            void Press(){World().SetGraphKey("E",true);Step(1);World().SetGraphKey("E",false);Step(16);}
+            void Press(string key="E"){World().SetGraphKey(key,true);Step(1);World().SetGraphKey(key,false);Step(16);}
+            double X(Guid? actor)=>World().CaptureSnapshot().Single(e=>e.Id==actor).Transform.PositionX;
             string Goal(Guid id)=>World().Hud.Texts.Single(t=>t.Id==id).Text;
-            void Expect(int read,int count){if(World().SessionState.Read(briefing)!=read||World().SessionState.Read(samples)!=count)throw new Exception("Expedition F5 state mismatch");}
+            void Expect(int read,int count,int stock=0){if(World().SessionState.Read(briefing)!=read||World().SessionState.Read(samples)!=count||World().SessionState.Read(stored)!=stock)throw new Exception("Expedition F5 state mismatch");}
             await Focus();Expect(0,0);if(Goal(campGoal)!=L("ExpeditionInitial"))throw new Exception("Expedition F5 initial objective");
-            Walk(()=>World().LogicStatus==conversation.NearPrompt,"Expedition F5 guide unreachable");Press();Expect(1,0);
+            Walk(()=>World().LogicStatus==conversation.NearPrompt&&X(ScenePlayer.Read(camp).Id)>=-175,"Expedition F5 guide unreachable");Press();Expect(1,0);
             if(World().LogicStatus!=lines[0]||Goal(campGoal)!=L("ExpeditionProgress"))throw new Exception("Expedition F5 first line/goal");
             Walk(()=>World().LogicStatus==portal.FailurePrefix+"1","Expedition F5 incomplete portal did not refuse");
             if(_runtimeScene?.SceneId!=camp.SceneId||World().GameEnded)throw new Exception("Expedition F5 incomplete portal transitioned");
             var midway=World().CaptureCheckpoint()??throw new Exception("Expedition F5 partial checkpoint");
             if(midway.Zone!=campSave.Id||midway.SharedState?.Read(briefing)!=1)throw new Exception("Expedition F5 partial briefing save");
-            Walk(()=>World().LogicStatus==conversation.NearPrompt,"Expedition F5 guide return",1);
+            Walk(()=>World().LogicStatus==conversation.NearPrompt&&X(ScenePlayer.Read(camp).Id)<=-175,"Expedition F5 guide return",1);
             Press();Expect(2,0);if(World().LogicStatus!=lines[1])throw new Exception("Expedition F5 second line");
             World().QueueHudClick(button.Id);Step(16);Expect(3,0);
             if(World().LogicStatus!=lines[2]||Goal(campGoal)!=L("ExpeditionReady"))throw new Exception("Expedition F5 pass readiness");
             Press();Expect(3,0);if(World().LogicStatus!=conversation.RevisitText||midway.SharedState.Read(briefing)!=1)throw new Exception("Expedition F5 revisit changed progress");
             Walk(()=>_runtimeScene?.SceneId==lab.SceneId,"Expedition F5 completed portal unreachable");await Focus();Expect(3,0);
             if(Goal(labGoal)!=L("ExpeditionLabInitial"))throw new Exception("Expedition F5 lab initial goal");
+            var labActor=ScenePlayer.Read(lab).Id;
             Walk(()=>World().SessionState.Read(samples)==1,"Expedition F5 first sample unreachable");Step(15);Expect(3,1);
-            if(Goal(labGoal)!=L("ExpeditionLabProgress"))throw new Exception("Expedition F5 intermediate sample goal");
-            Walk(()=>World().SessionState.Read(samples)==2,"Expedition F5 second sample unreachable");Step(15);Expect(3,2);
-            if(Goal(labGoal)!=L("ExpeditionLabReady"))throw new Exception("Expedition F5 final samples goal");
+            if(Goal(labGoal)!=L("ExpeditionLabProgress"))throw new Exception("Expedition F5 first deposit objective");
+            // Carrying one specimen, the next whole pickup is refused and remains visible.
+            Walk(()=>X(labActor)>=30&&World().LogicStatus==pickup.FullMessage,"Expedition F5 second pickup did not refuse");
+            Expect(3,1);var last=items.OrderBy(e=>ForgeSceneTransform2D.Read(e).PositionX).Last();
+            if(!World().CaptureSnapshot().Single(e=>e.Id==last.Id).Visible)throw new Exception("Expedition F5 denied sample vanished");
+            Walk(()=>X(labActor)<=-70&&World().LogicStatus==transfer.NearPrompt,"Expedition F5 storage return",1);
+            Press();Expect(3,0,1);if(Goal(labGoal)!=L("ExpeditionLabNext"))throw new Exception("Expedition F5 next sample goal");
+            Walk(()=>X(labActor)>=30&&World().SessionState.Read(samples)==1,"Expedition F5 second sample unreachable");
+            Walk(()=>X(labActor)<=-70&&World().LogicStatus==transfer.NearPrompt,"Expedition F5 second deposit return",1);
+            World().QueueHudClick(deposit.Id);Step(16);Expect(3,0,2);
+            if(Goal(labGoal)!=L("ExpeditionLabReady"))throw new Exception("Expedition F5 final stored samples goal");
+            Press("Q");Expect(3,1,1);
+            var exitGate=new ObjectiveGateSettings(stored,2,L("ExpeditionFinishBlocked"),ObjectiveGateAction.Win);
+            Walk(()=>World().LogicStatus==exitGate.FailurePrefix+"1","Expedition F5 withdrawn specimen did not block exit");
+            if(World().GameEnded)throw new Exception("Expedition F5 exit opened with incomplete storage");
+            Walk(()=>X(labActor)<=-70&&World().LogicStatus==transfer.NearPrompt,"Expedition F5 return withdrawn sample",1);
+            Press();Expect(3,0,2);
             Walk(()=>World().GameWon,"Expedition F5 finish unreachable");
             var saved=World().CaptureCheckpoint()??throw new Exception("Expedition F5 lab checkpoint");
             if(World().GameLost||Goal(labGoal)!=L("ExpeditionVictory")||saved.Zone!=labSave.Id||
-                saved.SharedState?.Read(briefing)!=3||saved.SharedState.Read(samples)!=2)
+                saved.SharedState?.Read(briefing)!=3||saved.SharedState.Read(samples)!=0||saved.SharedState.Read(stored)!=2)
                 throw new Exception("Expedition F5 victory/captured state");
         }
         finally{StopRuntime();}
@@ -4165,31 +4231,42 @@ public partial class MainWindow
         File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");WriteRuntimeFixtureManifest(runtime);
         string exe=await ProjectService.ExportGameAsync(runtime,parent,project,camp),data=Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj");
         var exported=await _projectService.OpenAsync(data);var auto=CheckpointSaveStore.Autosave(saves,exported.ProjectId);
-        var game=RuntimePreviewWindow.OpenGame(data,saves);
+        RuntimePreviewWindow? opened=null;
+        Window Launch()=>RuntimePreviewWindow.OpenStandaloneLaunch(data,g=>{opened=g;g.Width=640;g.Height=420;g.Show();},saves);
+        var launcher=Launch();
+        if(launcher is RuntimePreviewWindow)throw new Exception("Expedition authored briefing missing");
+        launcher.Show();
+        if(auto.Exists())throw new Exception("Expedition wrote checkpoint before start");
+        launcher.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="GameLaunchNew").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var game=opened??throw new Exception("Expedition standalone new game not started");
+        if(launcher.IsVisible)launcher.Close();
         bool Displays(string t)=>game.GetVisualDescendants().OfType<TextBlock>().Any(label=>label.IsEffectivelyVisible&&label.Text==t);
-        bool State(int read,int count)=>Displays(L("ExpeditionDialogueCount")+read)&&Displays(L("ExpeditionSamplesCount")+count);
+        bool State(int read,int count,int stock=0)=>Displays(L("ExpeditionDialogueCount")+read)&&Displays(L("ExpeditionSamplesCount")+count)&&Displays(L("ExpeditionStoredCount")+stock);
         async Task Until(Func<bool> ok,string error){for(int i=0;i<220&&!ok();i++)await Task.Delay(40);if(!ok())throw new Exception(error);}
         void Move(PhysicalKey key,bool down)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=down?KeyDownEvent:KeyUpEvent,PhysicalKey=key});
-        void Click()=>game.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid id&&id==button.Id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        void SmallWindow(){game.Width=640;game.Height=420;game.Show();}
+        void Click(Guid id)=>game.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid tag&&tag==id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Border? Marker(Guid? id)=>game.GetVisualDescendants().OfType<Border>().FirstOrDefault(b=>b.Tag is Guid tag&&tag==id&&b.IsEffectivelyVisible);
+        static double Center(Border visual)=>Canvas.GetLeft(visual)+visual.Width*.5;
+        bool Near(Guid? actor,Guid entity,bool right)=>Marker(actor) is {} p&&Marker(entity) is {} e&&(right?Center(p)>=Center(e):Center(p)<=Center(e));
+        async Task WalkGame(PhysicalKey key,Func<bool> ready,string error){Move(key,true);try{await Until(ready,error);}finally{Move(key,false);}}
         async Task Talk(int read,string message)
-        {Click();await Until(()=>State(read,0)&&Displays(message),"Expedition standalone line "+read);}
+        {Click(button.Id);await Until(()=>State(read,0)&&Displays(message),"Expedition standalone line "+read);}
         async Task Approach(PhysicalKey direction)
-        {Move(direction,true);await Until(()=>Displays(conversation.NearPrompt),"Expedition standalone guide unreachable");Move(direction,false);}
-        async Task Load(Guid sceneId,int read,int count,string goal)
+        {await WalkGame(direction,()=>Displays(conversation.NearPrompt)&&Near(ScenePlayer.Read(camp).Id,guide.Id,direction==PhysicalKey.D),"Expedition standalone guide unreachable");}
+        async Task Continue(Guid sceneId,int read,int count,int stock,string goal)
         {
-            SmallWindow();await Until(()=>State(0,0)&&Displays(L("ExpeditionCamp")),"Expedition standalone fresh reopen");
-            game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.Escape});game.UpdateLayout();
-            var slots=game.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="GameSaveSlotChoice");
-            slots.SelectedIndex=CheckpointSaveStore.SlotCount;
-            var load=game.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L("GameLoadCheckpoint"));
-            await Until(()=>load.IsEffectivelyVisible&&load.IsEnabled,"Expedition autosave load unavailable");
-            if(auto.Load().SceneId!=sceneId)throw new Exception("Expedition wrong autosave scene");
-            load.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Until(()=>State(read,count)&&Displays(goal),"Expedition restored progress/goal");
+            opened=null;var menu=Launch();
+            try
+            {
+                menu.Show();if(auto.Load().SceneId!=sceneId)throw new Exception("Expedition wrong autosave scene");
+                menu.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="GameLaunchContinue").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                game=opened??throw new Exception("Expedition Continue missing");
+                await Until(()=>State(read,count,stock)&&Displays(goal),"Expedition restored progress/goal");
+            }finally{if(menu.IsVisible)menu.Close();}
         }
         try
         {
-            SmallWindow();await Until(()=>State(0,0)&&Displays(L("ExpeditionInitial"))&&Displays(L("ExpeditionCampLegend")),"Expedition standalone initial HUD");
+            await Until(()=>State(0,0)&&Displays(L("ExpeditionInitial"))&&Displays(L("ExpeditionCampLegend")),"Expedition standalone initial HUD");
             await Approach(PhysicalKey.D);await Talk(1,lines[0]);
             await Until(()=>Displays(L("ExpeditionProgress")),"Expedition standalone partial objective");
             game.UpdateLayout();await Task.Delay(80);CaptureTestWindow(game,"expedition-guide-small");
@@ -4197,25 +4274,29 @@ public partial class MainWindow
             if(auto.Load().Session.Single(v=>v.Key==briefing).Value!=1)throw new Exception("Expedition standalone saved wrong partial conversation");
         }
         finally{game.Close();}
-        game=RuntimePreviewWindow.OpenGame(data,saves);
         try
         {
-            await Load(camp.SceneId,1,0,L("ExpeditionProgress"));await Approach(PhysicalKey.A);await Talk(2,lines[1]);await Talk(3,lines[2]);
+            await Continue(camp.SceneId,1,0,0,L("ExpeditionProgress"));await Approach(PhysicalKey.A);await Talk(2,lines[1]);await Talk(3,lines[2]);
             await Until(()=>Displays(L("ExpeditionReady")),"Expedition standalone pass objective");await Talk(3,conversation.RevisitText);
             Move(PhysicalKey.D,true);await Until(()=>Displays(L("ExpeditionLab"))&&Displays(L("ExpeditionLabInitial"))&&Displays(L("ExpeditionLabControls"))&&State(3,0),"Expedition standalone portal transition");Move(PhysicalKey.D,false);
-            Move(PhysicalKey.D,true);await Until(()=>State(3,2)&&Displays(L("ExpeditionLabReady"))&&auto.Exists()&&auto.Load().SceneId==lab.SceneId,"Expedition standalone samples/checkpoint");Move(PhysicalKey.D,false);
-            var saved=auto.Load();if(saved.ZoneId!=labSave.Id||saved.Session.Single(v=>v.Key==briefing).Value!=3||saved.Session.Single(v=>v.Key==samples).Value!=2)
+            Guid? labActor=ScenePlayer.Read(lab).Id;
+            await WalkGame(PhysicalKey.D,()=>State(3,1)&&Near(labActor,station.Id,true)&&Displays(transfer.NearPrompt),"Expedition standalone first storage unreachable");
+            Click(deposit.Id);await Until(()=>State(3,0,1)&&Displays(L("ExpeditionLabNext")),"Expedition standalone first deposit missing");
+            await WalkGame(PhysicalKey.D,()=>State(3,1,1),"Expedition standalone second sample missing");
+            await WalkGame(PhysicalKey.A,()=>Near(labActor,station.Id,false)&&Displays(transfer.NearPrompt),"Expedition standalone second storage return");
+            Click(deposit.Id);await Until(()=>State(3,0,2)&&Displays(L("ExpeditionLabReady")),"Expedition standalone second deposit missing");
+            await WalkGame(PhysicalKey.D,()=>auto.Exists()&&auto.Load().SceneId==lab.SceneId&&auto.Load().ZoneId==labSave.Id,"Expedition standalone stored checkpoint missing");
+            var saved=auto.Load();if(saved.ZoneId!=labSave.Id||saved.Session.Single(v=>v.Key==briefing).Value!=3||saved.Session.Single(v=>v.Key==samples).Value!=0||saved.Session.Single(v=>v.Key==stored).Value!=2)
                 throw new Exception("Expedition standalone lab autosave state");
             game.UpdateLayout();await Task.Delay(80);CaptureTestWindow(game,"expedition-lab-small");
         }
         finally{game.Close();}
-        game=RuntimePreviewWindow.OpenGame(data,saves);
         try
         {
-            await Load(lab.SceneId,3,2,L("ExpeditionLabReady"));
+            await Continue(lab.SceneId,3,0,2,L("ExpeditionLabReady"));
             if(!Displays(L("ExpeditionLab"))||game.GetVisualDescendants().OfType<Border>().Any(b=>b.Tag is Guid id&&items.Any(e=>e.Id==id)&&b.IsEffectivelyVisible&&b.Child is Image{Source:not null}))
                 throw new Exception("Expedition standalone restored collected samples or wrong scene");
-            Move(PhysicalKey.D,true);await Until(()=>Displays(L("ScriptObjectiveReached"))&&Displays(L("ExpeditionVictory"))&&State(3,2),"Expedition standalone restored victory");Move(PhysicalKey.D,false);
+            Move(PhysicalKey.D,true);await Until(()=>Displays(L("ScriptObjectiveReached"))&&Displays(L("ExpeditionVictory"))&&State(3,0,2),"Expedition standalone restored victory");Move(PhysicalKey.D,false);
         }
         finally{game.Close();}
         if(originals.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key)))||authored.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key))))
@@ -5157,6 +5238,228 @@ public partial class MainWindow
 
     /// <summary>Exercise the separate exchange recipe from its real picker through native F5 and exported Data.</summary>
     /// <summary>Actual no-code two-resource crafting: exact inputs, all-or-none transaction, repeat, save and standalone continuation.</summary>
+    /// <summary>Actual two-way storage picker, atomic capacity/stock guards, fixed-step and saved standalone round trip.</summary>
+    private async Task VerifyStorageTransferAsync(DirectoryInfo root)
+    {
+        const string carry="Inventory.Parts",stored="Storage.Parts";
+        string L(string key)=>EditorLocalization.Get(key);
+        var project=await _projectService.CreateAsync(root.FullName,"Хранилище");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;const string sprite="Assets/Sprites/crystal.png";
+        Directory.CreateDirectory(Path.Combine(directory,"Assets/Sprites"));File.Copy(Path.GetFullPath("samples/2D-Demo/Assets/Sprites/crystal.png"),Path.Combine(directory,sprite));
+        ForgeSceneEntity Object(string name,double x)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name},new ForgeTransform2D(x,0,0,1,1));
+        ForgeSceneEntity Zone(ForgeSceneEntity e,int action=0,int width=20)=>SceneBox2D.Write(e,new SceneBox2D(width,32,IsTrigger:true,TriggerAction:action));
+        var player=SceneBox2D.Write(Object("Игрок",0),new SceneBox2D(4,4));
+        var item=Zone(ForgeSceneSprite2D.Write(Object("Детали",25),sprite));var extra=Zone(ForgeSceneSprite2D.Write(Object("Запас", -35),sprite));
+        var station=Zone(Object("Хранилище",75),width:28);var checkpoint=Zone(Object("Точка",120),6);
+        HudText Text(string text,string key,double y)=>new(){Id=Guid.NewGuid(),Text=text,Anchor=HudAnchor.TopLeft,OffsetX=8,OffsetY=y,Width=260,Height=28,FontSize=17,Color="#FFFFFF",Binding=new HudBinding{Source=HudValueSource.SessionInt,SessionKey=key}};
+        HudButton MakeHudButton(string text,int x)=>new(){Id=Guid.NewGuid(),Text=text,Anchor=HudAnchor.TopRight,OffsetX=x,OffsetY=12,Width=125,Height=36,FontSize=17,Color="#FFFFFF",Background="#205040"};
+        var deposit=MakeHudButton("Положить",150);var withdraw=MakeHudButton("Забрать",12);
+        scene=SceneCheckpointAutosave.Write(SceneHud.Write(new ScenePlayer(player.Id,60).Write(scene with{Entities=[player,item,extra,station,checkpoint]}),
+            new HudDocument{Version=1,Texts=[Text("С собой: ",carry,8),Text("В сундуке: ",stored,40)],Buttons=[deposit,withdraw]}),true);
+        await _projectService.SaveSceneAsync(project,scene);
+        var draft=SceneGraphDraft.Create("Сундук",ProjectService.GraphTriggers(scene),sceneEntities:ProjectService.GraphEntities(scene),
+            sceneButtons:ProjectService.GraphButtons(scene),hudElements:ProjectService.GraphHudElements(scene),hudTexts:ProjectService.GraphHudTexts(scene));
+        draft.AttachPersistentCollectible(item,new(carry,4,"Собрано: "));draft.AttachPersistentCollectible(extra,new(carry,2,"Собрано: "));
+        await ProjectService.SaveSceneGraphAsync(project,scene,draft.Document,null);
+        var settings=new StorageTransferSettings(carry,stored,2,4,3,"E",deposit.Id,"Q",withdraw.Id);
+        if(!settings.SourcesAvailable(scene,station,draft.Document)||
+            (settings with{WithdrawKey="E"}).IsValid||(settings with{WithdrawButton=deposit.Id}).IsValid||
+            (settings with{StoredKey=carry}).IsValid||(settings with{StoredCapacity=1}).IsValid)
+            throw new Exception("Storage transfer input/capacity guard wrong");
+        var preset=MechanicPreset.All.Single(p=>p.Id=="StorageTransfer");
+        if(preset.Unavailable(scene,station,false,false) is not null||preset.Unavailable(scene,player,false,false) is null)
+            throw new Exception("Storage transfer catalog eligibility wrong");
+        byte[] sourceScene=File.ReadAllBytes(scene.SceneFilePath);
+        async Task Until(Func<bool> done,string error){for(int i=0;i<220&&!done();i++)await Task.Delay(40);if(!done())throw new Exception(error);}
+        static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static T Find<T>(Window w,string name)where T:Control=>w.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        await ShowProjectAsync(project);project=_currentProject!;RefreshHierarchy(station.Id);OnAttachVisualScriptClick(this,new RoutedEventArgs());
+        TriggerScriptPickerWindow? picker=null;await Until(()=>(picker=OwnedWindows.OfType<TriggerScriptPickerWindow>().SingleOrDefault(w=>w.IsVisible)) is not null,"Storage picker missing");
+        try
+        {
+            var dialog=picker!;Find<ComboBox>(dialog,"TriggerScriptRecipe").SelectedIndex=17;
+            Find<TextBox>(dialog,"TriggerStorageCarry").Text=carry;Find<TextBox>(dialog,"TriggerStorageStored").Text=stored;
+            Find<TextBox>(dialog,"TriggerStorageCarryCap").Text="4";Find<TextBox>(dialog,"TriggerStorageStoredCap").Text="3";Find<TextBox>(dialog,"TriggerStorageAmount").Text="2";
+            var b1=Find<ComboBox>(dialog,"TriggerStorageDepositButton");var b2=Find<ComboBox>(dialog,"TriggerStorageWithdrawButton");
+            b1.SelectedItem=b1.Items.Cast<object>().Single(o=>o.ToString()!.Contains(deposit.Id.ToString("D")));
+            b2.SelectedItem=b2.Items.Cast<object>().Single(o=>o.ToString()!.Contains(withdraw.Id.ToString("D")));
+            var apply=Find<Button>(dialog,"TriggerScriptApply");await Until(()=>apply.IsEnabled,"Storage valid picker unavailable");
+            b2.SelectedItem=b2.Items.Cast<object>().Single(o=>o.ToString()!.Contains(deposit.Id.ToString("D")));await Until(()=>!apply.IsEnabled,"Storage duplicate button accepted");
+            b2.SelectedItem=b2.Items.Cast<object>().Single(o=>o.ToString()!.Contains(withdraw.Id.ToString("D")));
+            Find<TextBox>(dialog,"TriggerStorageCarryCap").Text="1";await Until(()=>!apply.IsEnabled,"Storage accepted too-small capacity");
+            Find<TextBox>(dialog,"TriggerStorageCarryCap").Text="4";await Until(()=>apply.IsEnabled&&new[]{carry,stored,deposit.Id.ToString("D"),withdraw.Id.ToString("D")}.All(s=>Find<TextBlock>(dialog,"TriggerStoragePreview").Text!.Contains(s)),"Storage exact preview missing");
+            CaptureTestWindow(dialog,"storage-transfer-picker");Click(apply);await Until(()=>!dialog.IsVisible,"Storage picker not closed");
+        }finally{if(picker?.IsVisible==true)picker.Close();}
+        GraphEditorWindow? graph=null;await Until(()=>(graph=OwnedWindows.OfType<GraphEditorWindow>().SingleOrDefault(w=>w.IsVisible)) is not null,"Storage graph missing");
+        try
+        {
+            var editor=graph!;Button Action(string key)=>editor.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L(key));
+            Click(Action("GraphUndo"));await Until(()=>!Action("GraphUndo").IsEnabled&&Action("GraphRedo").IsEnabled,"Storage not one Undo");
+            Click(Action("GraphRedo"));await Until(()=>Action("GraphUndo").IsEnabled,"Storage redo missing");
+            Click(Action("SaveNow"));await Until(()=>!editor.IsVisible,"Storage graph save missing");
+        }finally{if(graph?.IsVisible==true)graph.Close(false);}
+        var authored=await ProjectService.LoadSceneGraphAsync(project,scene)??throw new Exception("Storage graph absent");
+        if(authored.Document.Nodes.Count(n=>n.NodeTypeId==GraphNodeTypes.CommandSessionInt&&(SceneGraphDraft.ReadValue(n,"key")==carry||SceneGraphDraft.ReadValue(n,"key")==stored))!=6||
+            authored.Document.Nodes.Any(n=>n.NodeTypeId is GraphNodeTypes.Win or GraphNodeTypes.Lose or GraphNodeTypes.ChangeScene))
+            throw new Exception("Storage generated unexpected shared writes or terminal");
+        var quota=new GraphSessionState();quota.TryWrite(carry,4);
+        for(int i=0;i<GraphSessionState.MaxKeys-1;i++)quota.TryWrite("Storage.Fill"+i,0);
+        var instance=authored.Compiled.Instantiate(session:quota);instance.Start();instance.Enter(station.Id);
+        try{instance.KeyChanged("E",true,GraphCompiler.MaxNodes);throw new Exception("Storage quota failed to deny transfer");}
+        catch(GraphDiagnosticException){}
+        if(quota.Read(carry)!=4||quota.Read(stored)!=0)throw new Exception("Storage quota spent partial stock");
+        try
+        {
+            OnRunClick(this,new RoutedEventArgs());OnPauseRuntimeClick(this,new RoutedEventArgs());await Task.Delay(80);
+            var world=_runtimeService??throw new Exception("Storage F5 missing");world.SetPreviewFocus(true);
+            void Step(int ticks){for(int i=0;i<ticks;i++)OnStepRuntimeClick(this,new RoutedEventArgs());}
+            double X()=>world.CaptureSnapshot().Single(e=>e.Id==player.Id).Transform.PositionX;
+            void Walk(int direction,Func<bool> done){world.SetMovementKey(direction,true);for(int i=0;i<350&&!done();i++)Step(1);world.SetMovementKey(direction,false);if(!done())throw new Exception("Storage F5 route unreachable");}
+            void State(int a,int b){if(world.SessionState.Read(carry)!=a||world.SessionState.Read(stored)!=b)throw new Exception("Storage F5 stock incorrect "+a+"/"+b);}
+            void Press(string key){world.SetGraphKey(key,true);Step(1);world.SetGraphKey(key,false);Step(1);}
+            Press("E");Press("Q");State(0,0);Walk(3,()=>X()>=75);State(4,0);
+            Press("Q");State(4,0);if(world.LogicStatus!=settings.Missing(false))throw new Exception("Storage empty withdrawal missing denial");
+            world.SetGraphKey("E",true);Step(8);State(2,2);world.SetGraphKey("E",false);Step(1);
+            Press("E");State(2,2);if(world.LogicStatus!=settings.Full(true))throw new Exception("Storage deposit capacity denial wrong");
+            Press("Q");State(4,0);world.QueueHudClick(deposit.Id);Step(1);State(2,2);
+            Walk(1,()=>X()<=-35);State(4,2);Walk(3,()=>X()>=75);Press("Q");State(4,2);
+            if(world.LogicStatus!=settings.Full(false))throw new Exception("Storage carry capacity denial wrong");
+            Walk(3,()=>X()>=120);var capture=world.CaptureCheckpoint()??throw new Exception("Storage F5 checkpoint missing");
+            if(capture.SharedState?.Read(carry)!=4||capture.SharedState.Read(stored)!=2)throw new Exception("Storage F5 snapshot wrong");
+        }finally{StopRuntime();}
+        string runtime=Path.Combine(root.FullName,"StorageRuntime"),parentPath=Path.Combine(root.FullName,"StorageExport"),saves=Path.Combine(root.FullName,"StorageSaves");
+        Directory.CreateDirectory(Path.Combine(runtime,"Engine"));Directory.CreateDirectory(Path.Combine(runtime,"Editor"));Directory.CreateDirectory(parentPath);
+        File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");WriteRuntimeFixtureManifest(runtime);
+        string data=Path.Combine(Path.GetDirectoryName(await ProjectService.ExportGameAsync(runtime,parentPath,project,scene))!,"Data","Project.forgeproj");
+        var auto=CheckpointSaveStore.Autosave(saves,project.ProjectId);var game=RuntimePreviewWindow.OpenGame(data,saves);
+        bool Displays(string t)=>game.GetVisualDescendants().OfType<TextBlock>().Any(label=>label.IsEffectivelyVisible&&label.Text==t);
+        bool Stocks(int a,int b)=>Displays("С собой: "+a)&&Displays("В сундуке: "+b);
+        Border? Marker(Guid id)=>game.GetVisualDescendants().OfType<Border>().FirstOrDefault(b=>b.Tag is Guid tag&&tag==id&&b.IsEffectivelyVisible);
+        static double Center(Border visual)=>Canvas.GetLeft(visual)+visual.Width*.5;
+        bool Near(bool right)=>Marker(player.Id) is {} p&&Marker(station.Id) is {} s&&(right?Center(p)>=Center(s):Center(p)<=Center(s));
+        void Move(PhysicalKey key,bool down)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=down?KeyDownEvent:KeyUpEvent,PhysicalKey=key});
+        async Task WalkGame(PhysicalKey key,Func<bool> ready,string error){Move(key,true);try{await Until(ready,error);}finally{Move(key,false);}}
+        void ClickHud(Guid id)=>Click(game.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid tag&&tag==id));
+        try
+        {
+            game.Show();await Until(()=>Stocks(0,0),"Storage standalone initial missing");
+            ClickHud(deposit.Id);await Until(()=>Displays(L("ScriptStorageOutside"))&&Stocks(0,0),"Storage standalone outside guard");
+            await WalkGame(PhysicalKey.D,()=>Stocks(4,0)&&Near(true)&&Displays(settings.NearPrompt),"Storage standalone station not reached");
+            ClickHud(deposit.Id);await Until(()=>Stocks(2,2)&&Displays(settings.Success(true)),"Storage standalone deposit wrong");
+            ClickHud(deposit.Id);await Until(()=>Stocks(2,2)&&Displays(settings.Full(true)),"Storage standalone capacity denial");
+            await WalkGame(PhysicalKey.D,()=>auto.Exists()&&auto.Load().ZoneId==checkpoint.Id,"Storage standalone checkpoint missing");
+        }finally{game.Close();}
+        RuntimePreviewWindow? opened=null;
+        var launch=RuntimePreviewWindow.OpenStandaloneLaunch(data,g=>{opened=g;g.Width=640;g.Height=420;g.Show();},saves);
+        try
+        {
+            launch.Show();Click(Find<Button>(launch,"GameLaunchContinue"));game=opened??throw new Exception("Storage Continue missing");
+            try
+            {
+                await Until(()=>Stocks(2,2),"Storage restored stocks wrong");
+                await WalkGame(PhysicalKey.A,()=>Near(false)&&Displays(settings.NearPrompt),"Storage restored station missing");
+                ClickHud(withdraw.Id);await Until(()=>Stocks(4,0)&&Displays(settings.Success(false)),"Storage restored withdrawal wrong");
+                ClickHud(withdraw.Id);await Until(()=>Stocks(4,0)&&Displays(settings.Missing(false)),"Storage restored empty guard missing");
+                ClickHud(deposit.Id);await Until(()=>Stocks(2,2),"Storage restored redeposit wrong");
+                await WalkGame(PhysicalKey.A,()=>Stocks(4,2),"Storage extra pickup missing");
+                await WalkGame(PhysicalKey.D,()=>Near(true)&&Displays(settings.NearPrompt),"Storage restored return missing");
+                ClickHud(withdraw.Id);await Until(()=>Stocks(4,2)&&Displays(settings.Full(false)),"Storage carry limit denied incorrectly");
+                CaptureTestWindow(game,"storage-transfer-full-carry");
+            }finally{game.Close();}
+        }finally{if(launch.IsVisible)launch.Close();}
+        // Rebalance the exact existing station after a genuine original-session checkpoint.
+        string autoFile=Path.Combine(saves,"ProjectForge","Saves",project.ProjectId.ToString("N"),"checkpoint-auto.json");
+        var oldBytes=File.ReadAllBytes(autoFile);
+        var originalSave=auto.Load();
+        if(originalSave.Session.Single(v=>v.Key==carry).Value!=2||originalSave.Session.Single(v=>v.Key==stored).Value!=2)
+            throw new Exception("Storage edit old checkpoint stock mismatch");
+        var beforeEdit=await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Storage edit source absent");
+        SceneGraphDraft Draft(GraphDocument document)=>new(document,ProjectService.GraphTriggers(scene),sceneEntities:ProjectService.GraphEntities(scene),
+            sceneButtons:ProjectService.GraphButtons(scene),hudElements:ProjectService.GraphHudElements(scene),hudTexts:ProjectService.GraphHudTexts(scene));
+        var oldShape=Draft(beforeEdit.Document).StorageTransferEdits(scene).Single();
+        if(oldShape.Initial!=settings)throw new Exception("Storage edit recognized settings wrong");
+        var custom=beforeEdit.Document with{Nodes=beforeEdit.Document.Nodes.Select(n=>n.Id==oldShape.Deposit.Limit?n with
+        {Properties=new Dictionary<string,System.Text.Json.JsonElement>(n.Properties){["value"]=System.Text.Json.JsonSerializer.SerializeToElement(2)}}:n).ToArray()};
+        if(Draft(custom).StorageTransferEdits(scene).Length!=0)throw new Exception("Storage edit accepted customized capacity");
+        var privateDraft=Draft(beforeEdit.Document);var privateShape=privateDraft.StorageTransferEdits(scene).Single();
+        var unlimited=settings with{CarryCapacity=null,StoredCapacity=null};
+        if(!privateDraft.ApplyStorageTransferEdit(scene,privateShape,unlimited)||privateDraft.StorageTransferEdits(scene).Single().Initial!=unlimited)
+            throw new Exception("Storage edit unlimited round trip wrong");
+        privateDraft.Undo(false);if(privateDraft.CanUndo||!ReferenceEquals(privateDraft.Document,beforeEdit.Document))throw new Exception("Storage edit unlimited not one Undo");
+        var updated=settings with{Amount=1,CarryCapacity=3,StoredCapacity=1};
+        var opening=ShowSceneGraphAsync();GraphEditorWindow? editGraph=null;
+        try
+        {
+            await Until(()=>(editGraph=OwnedWindows.OfType<GraphEditorWindow>().SingleOrDefault(w=>w.IsVisible)) is not null,"Storage edit graph missing");
+            var editor=editGraph!;Button Action(string key)=>editor.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L(key));
+            Click(Action("GraphMoreTools"));var editButton=Find<Button>(editor,"GraphStorageTransferEditButton");
+            async Task<StorageTransferEditWindow> OpenEdit()
+            {
+                Click(editButton);await Until(()=>editor.OwnedWindows.OfType<StorageTransferEditWindow>().Any(w=>w.IsVisible),"Storage edit modal missing");
+                return editor.OwnedWindows.OfType<StorageTransferEditWindow>().Single(w=>w.IsVisible);
+            }
+            void Configure(StorageTransferEditWindow dialog)
+            {
+                Find<TextBox>(dialog,"StorageEditAmount").Text="1";Find<TextBox>(dialog,"StorageEditCarryCap").Text="3";Find<TextBox>(dialog,"StorageEditStoredCap").Text="1";
+            }
+            var modal=await OpenEdit();
+            try
+            {
+                var apply=Find<Button>(modal,"StorageEditApply");if(apply.IsEnabled)throw new Exception("Storage edit no-op enabled");
+                Configure(modal);await Until(()=>apply.IsEnabled,"Storage edit valid unavailable");
+                Find<TextBox>(modal,"StorageEditAmount").Text="2";await Until(()=>!apply.IsEnabled,"Storage edit accepted insufficient capacity");
+                Click(Find<Button>(modal,"StorageEditReset"));await Until(()=>!apply.IsEnabled&&Find<TextBox>(modal,"StorageEditAmount").Text=="2","Storage edit reset missing");
+                Click(Find<Button>(modal,"StorageEditCancel"));await Until(()=>!modal.IsVisible&&editor.IsEnabled,"Storage edit cancel missing");
+            }finally{if(modal.IsVisible)modal.Close();}
+            if(Action("GraphUndo").IsEnabled)throw new Exception("Storage edit cancel changed history");
+            modal=await OpenEdit();
+            try
+            {
+                Configure(modal);var apply=Find<Button>(modal,"StorageEditApply");
+                await Until(()=>apply.IsEnabled&&new[]{carry,stored,deposit.Id.ToString("D"),withdraw.Id.ToString("D")}.All(key=>Find<TextBlock>(modal,"StorageEditPreview").Text!.Contains(key))&&
+                    Find<TextBlock>(modal,"StorageEditChanges").Text!.Contains("2 → 1"),"Storage edit exact preview missing");
+                modal.UpdateLayout();await Task.Delay(80);CaptureTestWindow(modal,"storage-transfer-edit");
+                Click(apply);await Until(()=>!modal.IsVisible&&editor.IsEnabled&&Action("GraphUndo").IsEnabled,"Storage edit commit missing");
+            }finally{if(modal.IsVisible)modal.Close();}
+            var unchanged=await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Storage edit source disappeared");
+            if(!beforeEdit.Bytes.SequenceEqual(unchanged.Bytes))throw new Exception("Storage edit wrote before Save");
+            Click(Action("GraphUndo"));await Until(()=>!Action("GraphUndo").IsEnabled&&Action("GraphRedo").IsEnabled,"Storage edit not one Undo");
+            Click(Action("GraphRedo"));await Until(()=>Action("GraphUndo").IsEnabled,"Storage edit redo missing");
+            Click(Action("SaveNow"));await Until(()=>!editor.IsVisible,"Storage edit save missing");await opening;
+        }finally{if(editGraph?.IsVisible==true)editGraph.Close(false);await opening;}
+        var revised=await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Storage revised source absent");
+        var revisedShape=Draft(revised.Document).StorageTransferEdits(scene).Single();
+        if(revisedShape.Initial!=updated)throw new Exception("Storage edit saved amounts incorrect");
+        var properties=new Dictionary<Guid,string>();
+        foreach(var route in new[]{oldShape.Deposit,oldShape.Withdraw})
+        {
+            foreach(var id in new[]{route.Enough,route.Limit,route.Spend,route.Award})properties.Add(id,"value");
+            foreach(var id in new[]{route.Missing,route.Full,route.Success})properties.Add(id,"text");
+        }
+        var reversed=revised.Document with{Nodes=revised.Document.Nodes.Select(n=>properties.TryGetValue(n.Id,out var property)?n with
+            {Properties=new Dictionary<string,System.Text.Json.JsonElement>(n.Properties){[property]=beforeEdit.Document.Nodes.Single(old=>old.Id==n.Id).Properties[property]}}:n).ToArray()};
+        if(!beforeEdit.Bytes.SequenceEqual(GraphJson.Serialize(reversed)))throw new Exception("Storage edit changed identities, links or unrelated graph data");
+        string revisedData=Path.Combine(Path.GetDirectoryName(await ProjectService.ExportGameAsync(runtime,parentPath,project,scene))!,"Data","Project.forgeproj");
+        opened=null;var revisedLaunch=RuntimePreviewWindow.OpenStandaloneLaunch(revisedData,g=>{opened=g;g.Width=640;g.Height=420;g.Show();},saves);
+        try
+        {
+            revisedLaunch.Show();Click(Find<Button>(revisedLaunch,"GameLaunchContinue"));game=opened??throw new Exception("Storage revised Continue missing");
+            try
+            {
+                await Until(()=>Stocks(2,2),"Storage lower capacity truncated old stock");
+                if(!oldBytes.SequenceEqual(File.ReadAllBytes(autoFile)))throw new Exception("Storage edit changed old autoslot on Continue");
+                await WalkGame(PhysicalKey.A,()=>Near(false)&&Displays(updated.NearPrompt),"Storage revised station unreachable");
+                ClickHud(deposit.Id);await Until(()=>Stocks(2,2)&&Displays(updated.Full(true)),"Storage revised reduced cap accepted excess");
+                ClickHud(withdraw.Id);await Until(()=>Stocks(3,1)&&Displays(updated.Success(false)),"Storage revised withdrawal amount wrong");
+                ClickHud(withdraw.Id);await Until(()=>Stocks(3,1)&&Displays(updated.Full(false)),"Storage revised carry cap did not deny");
+                ClickHud(deposit.Id);await Until(()=>Stocks(3,1)&&Displays(updated.Full(true)),"Storage revised storage cap did not deny");
+                if(!oldBytes.SequenceEqual(File.ReadAllBytes(autoFile)))throw new Exception("Storage edit rewrote previous checkpoint");
+            }finally{game.Close();}
+        }finally{if(revisedLaunch.IsVisible)revisedLaunch.Close();}
+        if(!sourceScene.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)))throw new Exception("Storage changed authored scene");
+    }
+
     private async Task VerifyTwoResourceCraftingAsync(DirectoryInfo root)
     {
         const string first="Craft.Wood",second="Craft.Fiber",output="Craft.Kits",success="Набор изготовлен";

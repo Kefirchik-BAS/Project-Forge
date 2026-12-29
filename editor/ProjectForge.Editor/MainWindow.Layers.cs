@@ -126,6 +126,7 @@ public partial class MainWindow
                 Add("GroupMaterialsTitle", () => OnGroupMaterialsClick(this, new RoutedEventArgs()), GroupMaterialsMenu.IsEnabled);
                 Add("GroupAnimationTitle", () => OnGroupAnimationClick(this, new RoutedEventArgs()), GroupAnimationMenu.IsEnabled);
                 Add("GroupColliderTitle", () => OnGroupColliderClick(this, new RoutedEventArgs()), GroupColliderMenu.IsEnabled);
+                Add("GroupBindingTitle", () => OnGroupBindingClick(this, new RoutedEventArgs()), GroupBindingMenu.IsEnabled);
                 Add("GroupParameterTitle", () => OnGroupParameterClick(this, new RoutedEventArgs()), GroupParameterMenu.IsEnabled);
                 Add("GroupEffectTitle", () => OnGroupEffectClick(this, new RoutedEventArgs()), GroupEffectMenu.IsEnabled);
                 Add("GroupColliderCopyTitle", () => OnGroupColliderCopyClick(this, new RoutedEventArgs()), GroupColliderCopyMenu.IsEnabled);
@@ -144,6 +145,8 @@ public partial class MainWindow
             Add("CopyObjectsMenu", () => CopySelection(false));
             Add("CutObjectsMenu", () => CopySelection(true), !SelectedIds().Any(_fixedObjects.Contains));
         }
+        if (hit is null && PasteHereMenu(menu, point, _snapAlways || temporarySnap) is { } pasteHere)
+            menu.Items.Add(pasteHere);
         Add("PasteObjectsMenu", () => PasteSelection(false), _objectClipboard.Length > 0);
         if (selected)
         {

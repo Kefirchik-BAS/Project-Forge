@@ -24,6 +24,7 @@ public partial class MainWindow
         RefreshGroupColliderCopyActions(group, editable, hasCollider);
         RefreshGroupEffectActions(group,editable,groupIds);
         RefreshGroupParameterActions(group,editable,groupIds);
+        RefreshGroupBindingActions(group,editable,groupIds);
         RefreshGroupAnimationActions(group, editable);
         RefreshGroupRuntimeActions(group, editable);
     }

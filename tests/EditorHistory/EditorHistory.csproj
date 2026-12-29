@@ -21,6 +21,7 @@
     <Compile Remove="NewAnimationClipSmoke.cs" />
     <Compile Remove="AnimationReuseSmoke.cs" />
     <Compile Remove="HudGroupLayoutSmoke.cs" />
+    <Compile Remove="HudReuseSmoke.cs" />
     <Compile Remove="AdventureExportSmoke.cs" />
     <Compile Remove="CollectibleScriptSmoke.cs" />
     <Compile Remove="ObjectiveGateSmoke.cs" />

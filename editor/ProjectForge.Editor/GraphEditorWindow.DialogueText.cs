@@ -30,6 +30,7 @@ internal sealed partial class GraphEditorWindow
         AddQuestTurnInEditButton(toolbar);
         AddCollectionDeliveryEditButton(toolbar);
         AddCraftingEditButton(toolbar);
+        AddStorageTransferEditButton(toolbar);
         AddMissionHudEditButton(toolbar);
         AddCollectibleEditButton(toolbar);
         AddObjectiveGateEditButton(toolbar);
@@ -47,6 +48,7 @@ internal sealed partial class GraphEditorWindow
         RefreshQuestTurnInEditButton();
         RefreshCollectionDeliveryEditButton();
         RefreshCraftingEditButton();
+        RefreshStorageTransferEditButton();
         RefreshMissionHudEditButton();
         RefreshCollectibleEditButton();
         RefreshObjectiveGateEditButton();

@@ -898,7 +898,60 @@ public partial class MainWindow
             throw new Exception("Cleared selection retained a stale binding inspector.");
         if (File.Exists(marker) || File.ReadAllText(file) != code || HasChanges)
             throw new Exception("Binding inspector changed source or ran code.");
-        Console.WriteLine("C# binding inspector: actual assignment, undo/redo, draft/saved/locked/ineligible, exact/fallback source, RU/EN and no execution PASS.");
+        // The same reviewed class picker can now add a metadata-only binding to the entire free group.
+        OnAddObjectClick(this,new RoutedEventArgs()); Guid firstFree=_selectedEntityId!.Value;
+        OnAddObjectClick(this,new RoutedEventArgs()); Guid secondFree=_selectedEntityId!.Value;
+        if(!await SaveCurrentAsync())throw new Exception("Group binding fixture save failed.");
+        var groupBefore=_currentScene!;
+        byte[] groupSceneBytes=File.ReadAllBytes(groupBefore.SceneFilePath);
+        var groupIds=new[]{firstFree,secondFree};
+        RefreshHierarchy(selectionIds:[id,firstFree]);
+        if(GroupBindingButton.IsEnabled||GroupBindingMenu.IsEnabled)throw new Exception("Group binding could replace a saved class.");
+        RefreshHierarchy(selectionIds:groupIds);
+        _fixedObjects.Add(firstFree);RefreshHierarchy(selectionIds:groupIds);
+        if(GroupBindingButton.IsEnabled||GroupBindingMenu.IsEnabled)throw new Exception("Group binding enabled for locked selection.");
+        _fixedObjects.Remove(firstFree);RefreshHierarchy(selectionIds:groupIds);
+        _hiddenObjects.Add(firstFree);RefreshHierarchy(selectionIds:groupIds);
+        if(GroupBindingButton.IsEnabled||GroupBindingMenu.IsEnabled)throw new Exception("Group binding enabled for hidden selection.");
+        _hiddenObjects.Remove(firstFree);RefreshHierarchy(selectionIds:groupIds);
+        if(!GroupBindingButton.IsEnabled||!GroupBindingMenu.IsEnabled)throw new Exception("Group class assignment unavailable.");
+        picker=await Open<CSharpBindingWindow>(GroupBindingButton);
+        var targets=Find<TextBox>(picker,"GroupBindingTargets");
+        if(groupIds.Any(target=>!targets.Text!.Contains(target.ToString("D")))||
+           targets.Text!.Contains(id.ToString("D"))||Find<Button>(picker,"BoundApply").IsEnabled)
+            throw new Exception("Group assignment omitted identity or chose a class without review.");
+        Find<ComboBox>(picker,"BoundClassPicker").SelectedItem="Game.BoundMover";
+        File.WriteAllText(other,"namespace Game; public sealed class Changed {}");
+        Click(Find<Button>(picker,"BoundApply"));
+        for(int i=0;i<250&&_bindingBusy;i++)await Task.Delay(20);
+        if(_bindingBusy||!ReferenceEquals(groupBefore,_currentScene)||HasChanges||File.Exists(marker))
+            throw new Exception("Group class assignment accepted changed sources.");
+        File.WriteAllText(other,"namespace Game; public sealed class Other {}");
+        picker=await Open<CSharpBindingWindow>(GroupBindingButton);
+        Find<TextBox>(picker,"BoundClassSearch").Text="BoundMover";
+        await Task.Delay(40);
+        Find<ComboBox>(picker,"BoundClassPicker").SelectedItem="Game.BoundMover";
+        await Task.Delay(40);
+        CaptureTestWindow(picker,"csharp-group-binding-picker");
+        Click(Find<Button>(picker,"BoundApply"));
+        for(int i=0;i<250&&_bindingBusy;i++)await Task.Delay(20);
+        var groupAfter=_currentScene!;
+        if(_bindingBusy||!HasChanges||!SelectedIds().ToHashSet().SetEquals(groupIds)||
+           !groupIds.All(target=>SceneCSharpBehaviour.Read(groupAfter.Entities.Single(e=>e.Id==target)) is
+                {ClassName:"Game.BoundMover",Parameters:null,GraphBridge:false})||
+           !ReferenceEquals(groupBefore.Entities.Single(e=>e.Id==id),groupAfter.Entities.Single(e=>e.Id==id))||
+           !File.ReadAllBytes(groupBefore.SceneFilePath).SequenceEqual(groupSceneBytes)||File.Exists(marker))
+            throw new Exception("Group class assignment was not one complete metadata-only edit.");
+        MoveHistory(false);
+        if(!ReferenceEquals(groupBefore,_currentScene)||HasChanges)throw new Exception("Group assignment undo did not restore all targets.");
+        MoveHistory(true);
+        if(!ReferenceEquals(groupAfter,_currentScene)||!await SaveCurrentAsync())throw new Exception("Group assignment redo/save failed.");
+        await ShowProjectAsync(_currentProject!);
+        if(!groupIds.All(target=>SceneCSharpBehaviour.Read(_currentScene!.Entities.Single(e=>e.Id==target)) is
+                {ClassName:"Game.BoundMover",Parameters:null,GraphBridge:false})||File.Exists(marker)||
+            File.ReadAllText(file)!=code||HasChanges)
+            throw new Exception("Group binding failed persistence or executed source.");
+        Console.WriteLine("C# binding inspector: actual assignment, group add-only, undo/redo, draft/saved/locked/ineligible, exact/fallback source, RU/EN and no execution PASS.");
     }
 
     /// <summary>Prove the trial requires explicit approval, executes only in a real subprocess,

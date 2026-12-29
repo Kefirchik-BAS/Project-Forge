@@ -49,20 +49,21 @@ internal sealed partial class HudEditorWindow : Window
 
     /// <summary>Creates a localized list/property editor with an independent resolution-scaled preview.</summary>
     internal HudEditorWindow(HudDocument document, GraphVariable[]? variables = null, string? projectDirectory = null, Guid? initialSelection = null,
-        GraphDocument? sessionGraph = null, ForgeSceneEntity[]? sessionEntities = null)
+        GraphDocument? sessionGraph = null, ForgeSceneEntity[]? sessionEntities = null, HudReuseContext? reuseContext = null)
     {
         HudLayout.Validate(document);
+        _reuseContext = reuseContext;
         _sessionGraph=sessionGraph;_sessionEntities=sessionEntities??[];
         _sessionSuggestions=new SessionKeyPicker("HudSessionKeySuggestions",_sessionKey);
         _projectDirectory=projectDirectory;
         _draft = document with { Texts = document.Texts.ToArray(), Buttons = document.Buttons.ToArray(), Meters = document.Meters.ToArray(), Images = document.Images.ToArray() };
         _assetPaths = (projectDirectory is null ? Array.Empty<string>() : ListImages(projectDirectory))
-            .Concat(document.Images.Select(image => image.AssetPath)).Distinct(StringComparer.OrdinalIgnoreCase)
-            .OrderBy(path => path, StringComparer.OrdinalIgnoreCase).ToArray();
+            .Concat(document.Images.Select(image => image.AssetPath)).Distinct(StringComparer.Ordinal)
+            .OrderBy(path => path, StringComparer.OrdinalIgnoreCase).ThenBy(path => path, StringComparer.Ordinal).ToArray();
         _asset.ItemsSource = _assetPaths.Select(path => path["Assets/Sprites/".Length..]).ToArray();
         if (projectDirectory is not null)
         {
-            _imageCache = new ProjectBitmapCache(projectDirectory, 64L * 1024 * 1024);
+            _imageCache = new ProjectBitmapCache(projectDirectory, 64L * 1024 * 1024, exactPathIdentity: true);
             _preview.ReadImage = _imageCache.Get;
         }
         var choices = new List<BindingChoice>
@@ -110,6 +111,7 @@ internal sealed partial class HudEditorWindow : Window
         listPanel.Children.Add(_list);
         var listButtons = new WrapPanel();
         listButtons.Children.Add(Button("GenreTemplates", PickGenre));
+        AddHudReuseTools(listButtons);
         listButtons.Children.Add(Button("HudAdd", Add));
         listButtons.Children.Add(Button("HudAddButton", AddButton));
         listButtons.Children.Add(Button("HudAddMeter", AddMeter));
@@ -166,13 +168,15 @@ internal sealed partial class HudEditorWindow : Window
         var snap = new CheckBox { Content = T("HudSnap"), IsChecked = false };
         ToolTip.SetTip(snap, T("HudSnapHelp"));
         snap.IsCheckedChanged += (_, _) => _manipulation.Snap = snap.IsChecked == true;
-        previewStack.Children.Add(snap);
+        previewStack.Children.Add(BuildHudAspectToolbar(snap));
         var groupTools = BuildGroupLayoutTools();
         Grid.SetRow(groupTools, 1); previewStack.Children.Add(groupTools);
         var viewport = new Grid { ClipToBounds = true };
         viewport.Children.Add(_preview); viewport.Children.Add(_manipulation);
         ToolTip.SetTip(_manipulation, T("HudMouseHelp"));
-        Grid.SetRow(viewport, 2); previewStack.Children.Add(viewport);
+        var previewHost = new Grid { ClipToBounds = true, Children = { viewport } };
+        ConfigureHudAspect(previewHost, viewport);
+        Grid.SetRow(previewHost, 2); previewStack.Children.Add(previewHost);
         var sample = new Border { Background = new SolidColorBrush(Color.Parse("#202635")), ClipToBounds = true, Child = previewStack };
         Grid.SetColumn(sample, 1); Grid.SetRow(sample, 1); grid.Children.Add(sample);
         _manipulation.Document = () => _draft;
@@ -195,7 +199,7 @@ internal sealed partial class HudEditorWindow : Window
             _draft = WithItems(Items.Select(old => old.Id == item.Id ? item : old));
             _preview.SetAuthoringTranslation(_draft); LoadSelection();
         };
-        _manipulation.SelectionChanged = RefreshGroupLayoutTools;
+        _manipulation.SelectionChanged = () => { RefreshGroupLayoutTools(); RefreshHudAspectAvailability(); };
         _manipulation.SizeChanged += (_, _) => { _manipulation.InvalidateVisual(); RefreshGroupLayoutTools(); };
         var footer = new StackPanel { Spacing = 5 };
         footer.Children.Add(_status);
@@ -312,7 +316,7 @@ internal sealed partial class HudEditorWindow : Window
             ? choice.Binding?.Source == HudValueSource.SessionInt : choice.Binding == item.Binding);
         _sessionKey.Text = item.Binding?.SessionKey ?? "Счёт";
         UpdateSessionKeyField();
-        _asset.SelectedIndex = item is HudImage picture ? Array.FindIndex(_assetPaths, path => StringComparer.OrdinalIgnoreCase.Equals(path, picture.AssetPath)) : -1;
+        _asset.SelectedIndex = item is HudImage picture ? Array.FindIndex(_assetPaths, path => StringComparer.Ordinal.Equals(path, picture.AssetPath)) : -1;
         _stretch.IsChecked = item is HudImage current && current.Stretch;
         var margins=(item as HudImage)?.NineSlice;
         _slice.IsChecked=margins is not null;
@@ -476,7 +480,7 @@ internal sealed partial class HudEditorWindow : Window
         try
         {
             string path=HudFrameExample.Create(directory);
-            _assetPaths=_assetPaths.Append(path).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToArray();
+            _assetPaths=_assetPaths.Append(path).Distinct(StringComparer.Ordinal).Order(StringComparer.OrdinalIgnoreCase).ThenBy(path=>path,StringComparer.Ordinal).ToArray();
             _asset.ItemsSource=_assetPaths.Select(p=>p["Assets/Sprites/".Length..]).ToArray();
             var item=new HudImage{Id=Guid.NewGuid(),Text=T("HudDefaultFrame"),AssetPath=path,Anchor=HudAnchor.Center,
                 OffsetX=0,OffsetY=0,Width=300,Height=180,FontSize=18,Color="#FFFFFF",NineSlice=HudFrameExample.Margins};
@@ -530,7 +534,11 @@ public partial class MainWindow
             var originalGraph = project is not null ? await ProjectService.ReadSceneGraphSourceAsync(project, scene) : null;
             if (!ReferenceEquals(_currentScene, scene) || !ReferenceEquals(_currentProject, project)) return;
             var directory = project is not null ? Path.GetDirectoryName(project.ProjectFilePath) : null;
-            var dialog = new HudEditorWindow(previous, originalGraph?.Document.Variables, directory, initialSelection, originalGraph?.Document, scene.Entities);
+            var reuse = project is not null ? new HudReuseContext(_projectService, project, scene,
+                () => ReferenceEquals(_currentScene, scene) && ReferenceEquals(_currentProject, project) &&
+                    !_saving && !_switching && !_confirming) : null;
+            var dialog = new HudEditorWindow(previous, originalGraph?.Document.Variables, directory, initialSelection,
+                originalGraph?.Document, scene.Entities, reuse);
             var result = await dialog.ShowDialog<HudDocument?>(this);
             if (result is null || !ReferenceEquals(_currentScene, scene) || !ReferenceEquals(_currentProject, project) || (previous.Texts.SequenceEqual(result.Texts) && previous.Buttons.SequenceEqual(result.Buttons) && previous.Meters.SequenceEqual(result.Meters) && previous.Images.SequenceEqual(result.Images))) return;
             var next = SceneHud.Write(scene, result);

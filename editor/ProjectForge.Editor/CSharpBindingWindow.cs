@@ -11,18 +11,31 @@ internal sealed class CSharpBindingWindow : Window
     internal sealed record Selection(string? ClassName);
     private readonly ComboBox _classes = new() { Name = "BoundClassPicker", HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly Button _apply = new() { Name = "BoundApply", IsEnabled = false };
-    internal CSharpBindingWindow(ForgeSceneManifest scene, ForgeSceneEntity entity, CSharpCheckResult prepared)
+    internal CSharpBindingWindow(ForgeSceneManifest scene, ForgeSceneEntity entity, CSharpCheckResult prepared, ForgeSceneEntity[]? group = null)
     {
-        Title = EditorLocalization.Get("BoundAssign"); Width = 650; Height = 475; MinWidth = 460; MinHeight = 340;
+        Title = EditorLocalization.Get(group is null ? "BoundAssign" : "GroupBindingTitle"); Width = 650; Height = group is null ? 475 : 590; MinWidth = 460; MinHeight = 340;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        var current = SceneCSharpBehaviour.Read(entity);
+        var current = group is null ? SceneCSharpBehaviour.Read(entity) : null;
+        bool eligible = group is null ? SceneCSharpBehaviour.Eligible(scene,entity) :
+            group.Length is >= 2 and <= SceneCSharpBehaviour.MaximumBindings && group.All(e =>
+                e.PrefabInstance is null && SceneCSharpBehaviour.Read(e) is null && SceneCSharpBehaviour.Eligible(scene,e));
         var candidates = prepared.Status == CSharpCheckStatus.Success && prepared.Behaviours is { Complete: true } catalogue
             ? catalogue.Names.Where(SceneCSharpBehaviour.IsValidName).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray() : [];
         var grid = new Grid { Margin = new Thickness(14), RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 10 };
         var detail = new StackPanel { Spacing = 8 };
-        detail.Children.Add(new TextBlock { Text = EditorLocalization.Format("BoundAssignObject", scene.Name, entity.Name, entity.Id), TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.SemiBold });
-        detail.Children.Add(new TextBlock { Text = EditorLocalization.Get("BoundAssignHelp"), TextWrapping = TextWrapping.Wrap });
-        detail.Children.Add(new TextBlock { Text = EditorLocalization.Format("BoundCurrent", current?.ClassName ?? "—"), TextWrapping = TextWrapping.Wrap });
+        if (group is null)
+        {
+            detail.Children.Add(new TextBlock { Text = EditorLocalization.Format("BoundAssignObject", scene.Name, entity.Name, entity.Id), TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.SemiBold });
+            detail.Children.Add(new TextBlock { Text = EditorLocalization.Get("BoundAssignHelp"), TextWrapping = TextWrapping.Wrap });
+            detail.Children.Add(new TextBlock { Text = EditorLocalization.Format("BoundCurrent", current?.ClassName ?? "—"), TextWrapping = TextWrapping.Wrap });
+        }
+        else
+        {
+            detail.Children.Add(new TextBlock { Text = EditorLocalization.Format("GroupBindingTargets",group.Length), FontWeight = FontWeight.SemiBold });
+            detail.Children.Add(new TextBox { Name="GroupBindingTargets", Text=string.Join("\n",group.Select(e=>e.Name+" · "+e.Id.ToString("D"))),
+                AcceptsReturn=true, IsReadOnly=true, MinHeight=70, MaxHeight=155, TextWrapping=TextWrapping.Wrap });
+            detail.Children.Add(new TextBlock { Text = EditorLocalization.Get("GroupBindingHelp"), TextWrapping = TextWrapping.Wrap });
+        }
         var search = new TextBox { Name = "BoundClassSearch", PlaceholderText = EditorLocalization.Get("BoundClassSearch"), MaxLength = 256,
             IsEnabled = candidates.Length > 0 };
         var count = new TextBlock { Name = "BoundClassCount", TextWrapping = TextWrapping.Wrap };
@@ -39,7 +52,7 @@ internal sealed class CSharpBindingWindow : Window
         // Browsing does not assign a class. A selection that is no longer visible is cleared, never silently replaced.
         void ShowSelection()
         {
-            _apply.IsEnabled = SceneCSharpBehaviour.Eligible(scene, entity) && _classes.SelectedItem is string name && name != current?.ClassName;
+            _apply.IsEnabled = eligible && _classes.SelectedItem is string name && name != current?.ClassName;
             selected.Text = _classes.SelectedItem is string choice
                 ? choice + "\n" + EditorLocalization.Format("BoundClassLocalUses", localUses.GetValueOrDefault(choice))
                 : EditorLocalization.Get("BoundClassChooseExplicitly");
@@ -58,7 +71,7 @@ internal sealed class CSharpBindingWindow : Window
             detail.Children.Add(new TextBlock { Text = EditorLocalization.Get("BoundParametersReset"), TextWrapping = TextWrapping.Wrap });
         if (candidates.Length == 0)
             detail.Children.Add(new TextBlock { Text = EditorLocalization.Get("BoundNoClasses"), TextWrapping = TextWrapping.Wrap, Foreground = new SolidColorBrush(Color.Parse("#FFE3B6")) });
-        if (!SceneCSharpBehaviour.Eligible(scene, entity))
+        if (!eligible)
             detail.Children.Add(new TextBlock { Text = EditorLocalization.Get("BoundEligible"), TextWrapping = TextWrapping.Wrap, Foreground = new SolidColorBrush(Color.Parse("#FFE3B6")) });
         grid.Children.Add(new ScrollViewer { Content = detail });
         _apply.Content = EditorLocalization.Get("BoundAssignApply");
@@ -66,7 +79,7 @@ internal sealed class CSharpBindingWindow : Window
         search.TextChanged += (_, _) => Filter();
         Filter();
         _apply.Click += (_, _) => { if (_apply.IsEnabled && _classes.SelectedItem is string name) Close(new Selection(name)); };
-        var remove = new Button { Name = "BoundRemove", Content = EditorLocalization.Get("BoundRemove"), IsEnabled = current.HasValue };
+        var remove = new Button { Name = "BoundRemove", Content = EditorLocalization.Get("BoundRemove"), IsEnabled = current.HasValue, IsVisible = group is null };
         remove.Click += (_, _) => Close(new Selection(null));
         var cancel = new Button { Name = "BoundCancel", Content = EditorLocalization.Get("Cancel") };
         cancel.Click += (_, _) => Close(null);

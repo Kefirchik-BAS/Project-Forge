@@ -17,7 +17,13 @@ namespace ProjectForge.Editor;
 public partial class MainWindow
 {
     /// <summary>Реальный viewport при панорамировании сцены с авторскими и JSON-масками разных размеров.</summary>
-    private static async Task BenchmarkEditorColliderMaskAsync(bool visibilityOnly)
+    private static Task BenchmarkEditorColliderMaskAsync(bool visibilityOnly)=>
+        BenchmarkEditorColliderMaskCoreAsync(visibilityOnly,false);
+
+    /// <summary>Measure actual pan with all visible overlays, including authored and restored immutable mask values.</summary>
+    private Task VerifyColliderOverlayMaskReuseAsync() => BenchmarkEditorColliderMaskCoreAsync(false,true);
+
+    private static async Task BenchmarkEditorColliderMaskCoreAsync(bool visibilityOnly,bool overlayReuse)
     {
         var root = Directory.CreateTempSubdirectory("forge-collider-mask-bench-");
         var window = new MainWindow();
@@ -46,7 +52,7 @@ public partial class MainWindow
                 return Hash(string.Join("|", canvas.Children.Select(c => c switch
                 {
                     Border b when b.Tag is Guid id => FormattableString.Invariant($"{id}:{Canvas.GetLeft(b):R}:{Canvas.GetTop(b):R}:{b.Width:R}:{b.Height:R}:{b.Opacity:R}"),
-                    MaskSurface m => "mask:" + Hash(new string(m.Cells)) + FormattableString.Invariant($":{Canvas.GetLeft(m):R}:{Canvas.GetTop(m):R}:{m.Width:R}:{m.Height:R}"),
+                    MaskSurface m => "mask:" + Hash(new string(m.ReadCells)) + FormattableString.Invariant($":{Canvas.GetLeft(m):R}:{Canvas.GetTop(m):R}:{m.Width:R}:{m.Height:R}"),
                     _ => c.GetType().Name
                 })));
             }
@@ -57,7 +63,7 @@ public partial class MainWindow
                 cells[n*n-1] = '1';
                 return new string(cells);
             }).ToArray();
-            foreach (var (count, dense) in new[]{(64,false),(1024,true)})
+            foreach (var (count, dense) in overlayReuse?new[]{(64,false),(256,true)}:new[]{(64,false),(1024,true)})
             foreach (bool loaded in visibilityOnly ? new[]{true} : new[]{false,true})
             {
                 var entities = Enumerable.Range(0,count).Select(i =>
@@ -78,14 +84,16 @@ public partial class MainWindow
                 window._cameraOffset=new Point(0,0);
                 window._hiddenObjects.Add(entities[2].Id);
                 window._fixedObjects.Add(entities[3].Id);
-                window.ShowBoxes.IsChecked=false;
+                window.ShowBoxes.IsChecked=overlayReuse;
                 window.RefreshHierarchy(entities[0].Id);
                 Avalonia.Threading.Dispatcher.UIThread.RunJobs();
                 const int samples=6;
                 string? previous=null;
                 for(int trial=0;trial<(visibilityOnly?2:4);trial++)
                 {
+                    window._previousColliderOverlayCopy=overlayReuse&&trial is 0 or 3;
                     window._cameraOffset = new Point(0,0);
+                    if(overlayReuse)window.RenderScene();
                     var pointer = new Pointer(42, PointerType.Mouse, true);
                     var origin = window.SceneCanvas.TranslatePoint(new Point(100,100),window) ?? throw new Exception("Viewport pointer layout");
                     window.SceneCanvas.RaiseEvent(new PointerPressedEventArgs(window.SceneCanvas,pointer,window,origin,1,
@@ -107,13 +115,34 @@ public partial class MainWindow
                     if (window._isPanning) throw new Exception("Actual pan release did not end.");
                     if(!ReferenceEquals(window._currentScene,scene)||!window.SelectedIds().SequenceEqual([entities[0].Id])||window.UndoMenu.IsEnabled||
                        window.SceneCanvas.Children.OfType<Border>().Count(b=>b.Tag is Guid)!=count-1 ||
-                       window.SceneCanvas.Children.OfType<MaskSurface>().Count()!=1) throw new Exception("Authored state or collider visibility changed.");
+                       window.SceneCanvas.Children.OfType<MaskSurface>().Count()!=(overlayReuse?count-1:1)) throw new Exception("Authored state or collider visibility changed.");
+                    if(overlayReuse&&window.SceneCanvas.Children.OfType<MaskSurface>().Any(m=>
+                        window._previousColliderOverlayCopy?m.Cells.Length!=m.ReadCells.Length:m.Cells.Length!=0))
+                        throw new Exception("Collider overlays did not use requested old/new backing storage.");
                     var result=State()+"/"+Raster();
                     previous??=result;if(result!=previous)throw new Exception("Nondeterministic viewport");
-                    Console.WriteLine(FormattableString.Invariant($"{count} loaded={loaded} trial={trial} render {total/samples:F3}ms/{bytes/samples}B checksum={result}"));
+                    if(overlayReuse)
+                        Console.WriteLine(FormattableString.Invariant($"COLLIDER_OVERLAY_MASK {count} loaded={loaded} {(window._previousColliderOverlayCopy?"A":"B")} ms={total/samples:F3} bytes={bytes/samples} checksum={result}"));
+                    else Console.WriteLine(FormattableString.Invariant($"{count} loaded={loaded} trial={trial} render {total/samples:F3}ms/{bytes/samples}B checksum={result}"));
+                }
+                if(overlayReuse)
+                {
+                    window._previousColliderOverlayCopy=false;window.RenderScene();
+                    var original=window.SceneCanvas.Children.OfType<MaskSurface>().First();
+                    string originalMask=new(original.ReadCells);
+                    var shape=SceneBox2D.Read(entities[0])!.Value;
+                    string replacement=new string('1',shape.Mask!.Length);
+                    var changedEntity=SceneBox2D.Write(entities[0],shape with{Mask=replacement});
+                    window._currentScene=scene with{Entities=entities.Select(e=>e.Id==changedEntity.Id?changedEntity:e).ToArray()};
+                    window.RenderScene();
+                    if(!window.SceneCanvas.Children.OfType<MaskSurface>().First().ReadCells.SequenceEqual(replacement.AsSpan())||
+                        !original.ReadCells.SequenceEqual(originalMask.AsSpan()))
+                        throw new Exception("Changed collider overlay retained stale or mutated old cells.");
+                    window._currentScene=scene;window.RenderScene();
+                    if(State()+"/"+Raster()!=previous)throw new Exception("Restored collider overlay differs.");
                 }
                 // Visible outlines for all four mask sizes and hidden/locked/disabled entities.
-                if(!dense)
+                if(!overlayReuse&&!dense)
                 {
                     window.ShowBoxes.IsChecked=true;window.RenderScene();
                     if(window.SceneCanvas.Children.OfType<MaskSurface>().Count()!=count-1)throw new Exception("Visible masks missing");
@@ -124,7 +153,7 @@ public partial class MainWindow
                         throw new Exception("Toggling outlines off changed the original viewport.");
                     window.RefreshHierarchy(entities[1].Id);
                     if (window.SceneCanvas.Children.OfType<MaskSurface>().SingleOrDefault() is not { } selectedOutline ||
-                        !selectedOutline.Cells.SequenceEqual(SceneBox2D.Read(entities[1])!.Value.Mask!))
+                        !selectedOutline.ReadCells.SequenceEqual(SceneBox2D.Read(entities[1])!.Value.Mask!.AsSpan()))
                         throw new Exception("Selected collider outline did not update.");
                     window.RefreshHierarchy(entities[0].Id);
                     if (window.SceneCanvas.Children.OfType<MaskSurface>().Count()!=1 || State()+"/"+Raster()!=previous)
@@ -13774,6 +13803,7 @@ public partial class MainWindow
     {
         VerifyHudAuthoringTranslationVisuals();
         await VerifyHudGroupLayoutAsync(root);
+        await VerifyHudReuseAsync(root);
         var project = await _projectService.CreateAsync(root.FullName, "HUD editor smoke");
         var scene = await _projectService.LoadMainSceneAsync(project);
         var previous = SceneHud.Read(scene);
@@ -16434,6 +16464,7 @@ public partial class MainWindow
         await TraceSmokeStageAsync(nameof(VerifyExistingQuestTurnInEditAsync), () => VerifyExistingQuestTurnInEditAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyRepeatableExchangeRecipeAsync), () => VerifyRepeatableExchangeRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyTwoResourceCraftingAsync), () => VerifyTwoResourceCraftingAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyStorageTransferAsync), () => VerifyStorageTransferAsync(root));
         await TraceSmokeStageAsync(nameof(VerifySharedSwitchRecipeAsync), () => VerifySharedSwitchRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyProgressZoneRecipeAsync), () => VerifyProgressZoneRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyExistingProgressZoneEditAsync), () => VerifyExistingProgressZoneEditAsync(root));
@@ -18978,6 +19009,13 @@ public partial class MainWindow
         var parent = Make("Parent", 10, outer.Id);
         var child = Make("Child", 20, parent.Id);
         var grandchild = Make("Grandchild", 30, child.Id);
+        // The clipboard remaps copied joint endpoints and never attaches to a non-copied original body.
+        outer = SceneBox2D.Write(outer, new SceneBox2D(20, 20));
+        parent = SceneBox2D.Write(parent, new SceneBox2D(20, 20, Dynamic:true));
+        child = SceneBox2D.Write(child, new SceneBox2D(20, 20));
+        parent = SceneDistanceJoint2D.Write(parent, new SceneDistanceJoint2D(child.Id, Length:12));
+        grandchild = SceneDistanceJoint2D.Write(SceneBox2D.Write(grandchild, new SceneBox2D(20, 20, Dynamic:true)),
+            new SceneDistanceJoint2D(outer.Id, Length:30));
         var original = new[] { grandchild, outer, parent, child };
         _currentScene = _currentScene! with { Entities = original };
         RefreshHierarchy(parent.Id);
@@ -19002,6 +19040,59 @@ public partial class MainWindow
         MoveHistory(false);
         if (!ReferenceEquals(before, _currentScene) || !ids.SetEquals(SelectedIds()) || UndoMenu.IsEnabled)
             throw new Exception("Branch paste undo");
+        // Use the ordinary canvas context action with a non-center snapped point; a closed/stale menu
+        // must never paste a different clipboard. The same-scene external parent remains legal.
+        byte[] savedBytes=File.ReadAllBytes(before!.SceneFilePath);
+        var priorOffset=_cameraOffset;double priorZoom=_cameraZoom;
+        _cameraZoom=1.5;_cameraOffset=new Point(24,-36);RenderScene();
+        Point point=new(SceneCanvas.Bounds.Width*.8,SceneCanvas.Bounds.Height*.25);
+        var anchor=PlacementTransform(point,true)??throw new Exception("Invalid clipboard test viewport.");
+        if(original.Any(item=>!_hiddenObjects.Contains(item.Id)&&IsPointInsideEntityMarker(item,point)))
+            throw new Exception("Clipboard test did not choose empty viewport space.");
+        MenuItem Command(ContextMenu menu)=>menu.Items.OfType<MenuItem>().Single(item=>item.Name=="PasteObjectsHere");
+        ContextMenu OpenHere(Point target)=>ShowLayerMenu(target,temporarySnap:true)??throw new Exception("Paste here menu unavailable.");
+        var objectMenu=ShowLayerMenu(ScreenCenter(ForgeSceneTransform2D.Read(parent)))??throw new Exception("Object menu unavailable.");
+        if(objectMenu.Items.OfType<MenuItem>().Any(item=>item.Name=="PasteObjectsHere"))
+            throw new Exception("Object context was replaced by blank viewport paste.");
+        objectMenu.Close();RefreshHierarchy(selectionIds:ids.ToArray());
+        var here=OpenHere(point);var closed=Command(here);
+        here.Close();closed.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        if(!ReferenceEquals(before,_currentScene)||UndoMenu.IsEnabled)throw new Exception("Dismissed clipboard menu pasted.");
+        here=OpenHere(point);var stale=Command(here);
+        RefreshHierarchy(outer.Id);CopySelection(false);
+        stale.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));here.Close();
+        if(!ReferenceEquals(before,_currentScene)||UndoMenu.IsEnabled)throw new Exception("Stale clipboard menu pasted the replacement selection.");
+        RefreshHierarchy(selectionIds:ids.ToArray());CopySelection(false);
+
+        here=OpenHere(point);Command(here).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        var pointed=_currentScene!; var placed=pointed.Entities[^3..];
+        var targetDelta=(anchor.PositionX-20,anchor.PositionY);
+        if(placed.Length!=3||placed.Any(item=>original.Any(source=>source.Id==item.Id))||
+            !original.SequenceEqual(pointed.Entities.Take(original.Length))||
+            placed[2].ParentId!=placed[1].Id||placed[0].ParentId!=placed[2].Id||placed[1].ParentId!=outer.Id||
+            SceneDistanceJoint2D.Read(placed[1]) is not { } link||link.Target!=placed[2].Id||link.Length!=12||
+            SceneDistanceJoint2D.Read(placed[0]) is not null||
+            !placed.Select(ForgeSceneTransform2D.Read).SequenceEqual(original.Where(item=>ids.Contains(item.Id))
+                .Select(item=>GroupTranslation(ForgeSceneTransform2D.Read(item),targetDelta.Item1,targetDelta.Item2)))||
+            !SelectedIds().ToHashSet().SetEquals(placed.Select(item=>item.Id))||
+            !File.ReadAllBytes(before.SceneFilePath).SequenceEqual(savedBytes))
+            throw new Exception("Paste here failed exact anchor, parent/joint remap, selection, or untouched saved scene.");
+        await Task.Delay(150);CaptureEditorView("clipboard-paste-here");
+        MoveHistory(false);
+        if(!ReferenceEquals(before,_currentScene)||UndoMenu.IsEnabled||!ids.SetEquals(SelectedIds()))
+            throw new Exception("Paste here was not one reversible operation.");
+        MoveHistory(true);
+        if(!ReferenceEquals(pointed,_currentScene)||!SelectedIds().ToHashSet().SetEquals(placed.Select(item=>item.Id)))
+            throw new Exception("Paste here redo did not retain exact snapshot and identities.");
+        MoveHistory(false);
+
+        // At the authored coordinate edge, do not move the group away from the reviewed anchor to make it fit.
+        _cameraZoom=1;_cameraOffset=new Point(-20000,0);RenderScene();
+        here=OpenHere(new Point(SceneCanvas.Bounds.Width/2,SceneCanvas.Bounds.Height/2));
+        Command(here).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        if(!ReferenceEquals(before,_currentScene)||UndoMenu.IsEnabled)
+            throw new Exception("Out-of-bounds paste here silently clipped the group.");
+        _cameraZoom=priorZoom;_cameraOffset=priorOffset;RenderScene();
         DuplicateSelection();
         var copies = _currentScene!.Entities[^3..];
         if (copies.Any(e => ids.Contains(e.Id)) || copies[2].ParentId != copies[1].Id || copies[0].ParentId != copies[2].Id ||
@@ -20569,6 +20660,44 @@ public partial class MainWindow
                 throw new Exception("Sprite search changed authored scene/files");
         }
         finally{Environment.SetEnvironmentVariable(toggle,priorToggle);}
+    }
+
+    /// <summary>Exercise actual graph outline rebuild and unchanged-selection validation on authored multi-root graphs.</summary>
+    private async Task VerifyGraphOutlineTraversalAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateAsync(root.FullName,"Graph outline traversal");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        bool measure=Environment.GetEnvironmentVariable("FORGE_MEASURE_GRAPH_OUTLINE_TRAVERSAL")=="1";
+        foreach(int nodes in new[]{16,240})
+        {
+            var draft=SceneGraphDraft.Create("Graph outline traversal",[]);
+            Guid variable=draft.AddVariable("Counter",0);
+            Guid start=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
+            Guid message=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Message).Id;
+            Guid function=draft.AddFunction("Local function",20,350,900);
+            Guid exit=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.ReturnFunction).Id;
+            Guid call=draft.AddNode(GraphNodeTypes.CallFunction,350,50);
+            draft.SetFunctionCall(call,draft.LocalFunctions().Single().Id,new Dictionary<Guid,JsonElement>(),new Dictionary<Guid,Guid>());
+            draft.Connect(start,"out",call);
+            Guid lastMain=call,lastFunction=function,lead=Guid.Empty;
+            for(int i=draft.Document.Nodes.Length;i<nodes;i++)
+            {
+                Guid node=draft.AddNode(GraphNodeTypes.AddInt,(i%10)*340,(i/10)*260+100);
+                draft.SetProperties(node,"",variable,1);
+                if(i%2==0){draft.Connect(lastMain,"out",node);lastMain=node;}
+                else{draft.Connect(lastFunction,"out",node);lastFunction=node;}
+                if(lead==Guid.Empty)lead=node;
+                if(i%17==0)draft.SetNodeNote(node,"Outline note");
+            }
+            draft.Connect(lastMain,"out",message);
+            draft.Connect(lastFunction,"out",exit);
+            draft.Compile();
+            var source=draft.Document;
+            var dialog=new GraphEditorWindow(project,scene,new SceneGraphSource(source,GraphJson.Serialize(source)),initialNode:lead);
+            dialog.Show();
+            try{await Task.Delay(60);await dialog.VerifyOutlineTraversalForSmokeAsync(measure);}
+            finally{dialog.Close();}
+        }
     }
 
     /// <summary>Compare actual HUD-heavy graph summaries and viewport against the previous strict reader.</summary>
@@ -23840,6 +23969,87 @@ public partial class MainWindow
 
 internal sealed partial class GraphEditorWindow
 {
+    /// <summary>Compare actual outline rows, retained-default validation, real expanded raster and malformed topology.</summary>
+    internal async Task VerifyOutlineTraversalForSmokeAsync(bool measure)
+    {
+        var document=_draft.Document;var selected=_selected;var bytes=GraphJson.Serialize(document);
+        ShowGraphSidebar(GraphSidebarSection.Navigation);
+        await Task.Delay(50);
+        string[] Rows()=>_outline.Items.OfType<TreeViewItem>().SelectMany(root=>
+            new[]{root.Tag+":"+root.Header}.Concat(root.Items.OfType<TreeViewItem>()
+                .Select(child=>child.Tag+":"+child.Header))).ToArray();
+        string Pixels()
+        {
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            if(_outline.Bounds.Width<=0||_outline.Bounds.Height<=0)throw new Exception("Graph outline unarranged");
+            using var raster=new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(
+                (int)Math.Ceiling(_outline.Bounds.Width),(int)Math.Ceiling(_outline.Bounds.Height)));
+            raster.Render(_outline);using var stream=new MemoryStream();raster.Save(stream,new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+            using var bitmap=SkiaSharp.SKBitmap.Decode(stream.ToArray())??throw new Exception("Graph outline raster missing");
+            if(bitmap.Pixels.Distinct().Take(2).Count()<2)throw new Exception("Graph outline raster blank");
+            return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bitmap.Bytes));
+        }
+        string[]? expected=null;string? pixels=null;
+        foreach(bool old in new[]{true,false,false,true})
+        {
+            _previousOutlineTraversal=old;
+            RefreshOutline();await Task.Delay(40);
+            if(!CanRetainDefaultOutline())throw new Exception("Default outline retention changed");
+            var roots=_outline.Items.OfType<TreeViewItem>().ToArray();
+            if(roots.Length<2||roots.Any(root=>root.Items.Count==0))throw new Exception("Outline multi-root fixture missing");
+            var rows=Rows();
+            string collapsed=Pixels();
+            roots[0].IsExpanded=true;await Task.Delay(40);
+            if(CanRetainDefaultOutline())throw new Exception("Expanded outline retained incorrectly");
+            string expanded=Pixels();
+            roots[0].IsExpanded=false;await Task.Delay(40);
+            if(!CanRetainDefaultOutline())throw new Exception("Collapsed outline retention changed");
+            if(expected is null){expected=rows;pixels=collapsed+":"+expanded;}
+            else if(!rows.SequenceEqual(expected)||pixels!=collapsed+":"+expanded)
+                throw new Exception("Outline rows or actual raster changed");
+            if(!ReferenceEquals(document,_draft.Document)||!GraphJson.Serialize(document).SequenceEqual(bytes)||
+                _selected!=selected||_draft.CanUndo||_draft.CanRedo)
+                throw new Exception("Outline refresh changed graph selection/history/source");
+            if(measure)
+            {
+                long alloc=GC.GetAllocatedBytesForCurrentThread(),tick=System.Diagnostics.Stopwatch.GetTimestamp();
+                for(int i=0;i<8;i++)if(!CanRetainDefaultOutline())throw new Exception("Outline retain measured false");
+                double ms=(System.Diagnostics.Stopwatch.GetTimestamp()-tick)*1000.0/System.Diagnostics.Stopwatch.Frequency/8;
+                long used=(GC.GetAllocatedBytesForCurrentThread()-alloc)/8;
+                Console.WriteLine($"GRAPH_OUTLINE_RETAIN {document.Nodes.Length}/{document.Connections.Length} {(old?"A":"B")} bytes={used} ms={ms:F3}");
+                alloc=GC.GetAllocatedBytesForCurrentThread();tick=System.Diagnostics.Stopwatch.GetTimestamp();
+                for(int i=0;i<4;i++)RefreshOutline();
+                ms=(System.Diagnostics.Stopwatch.GetTimestamp()-tick)*1000.0/System.Diagnostics.Stopwatch.Frequency/4;
+                used=(GC.GetAllocatedBytesForCurrentThread()-alloc)/4;
+                if(!Rows().SequenceEqual(expected))throw new Exception("Measured outline rows changed");
+                Console.WriteLine($"GRAPH_OUTLINE_REBUILD {document.Nodes.Length}/{document.Connections.Length} {(old?"A":"B")} bytes={used} ms={ms:F3} pixels={pixels}");
+            }
+        }
+        // Force malformed editing snapshots without compiling them; compare old first-match and seen semantics.
+        var connections=document.Connections;var nodes=document.Nodes;
+        var originalEdges=connections.ToArray();var originalNodes=nodes.ToArray();
+        if(connections.Length>=32)
+        {
+            try
+            {
+                connections[0]=connections[0] with{ToNodeId=Guid.NewGuid()};
+                connections[1]=connections[1] with{ToNodeId=connections[1].FromNodeId};
+                connections[2]=connections[2] with{ToNodeId=connections[3].ToNodeId};
+                nodes[^1]=nodes[^1] with{Id=nodes[0].Id};
+                _previousOutlineTraversal=true;RefreshOutline();var malformed=Rows();
+                _previousOutlineTraversal=false;RefreshOutline();
+                if(!Rows().SequenceEqual(malformed)||!CanRetainDefaultOutline())
+                    throw new Exception("Outline malformed/missing/cycle/first-match parity");
+            }
+            finally{Array.Copy(originalEdges,connections,connections.Length);Array.Copy(originalNodes,nodes,nodes.Length);}
+        }
+        _previousOutlineTraversal=false;RefreshOutline();
+        if(!Rows().SequenceEqual(expected!)||!CanRetainDefaultOutline()||
+            !GraphJson.Serialize(document).SequenceEqual(bytes))
+            throw new Exception("Restored graph outline did not refresh exact rows");
+    }
+
+
     /// <summary>Exact label, card raster, scope and replacement checks in the actual graph editor.</summary>
     internal async Task VerifyHudLabelProjectionForSmokeAsync(int widgets,bool measure)
     {

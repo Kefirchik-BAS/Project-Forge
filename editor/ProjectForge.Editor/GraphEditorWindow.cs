@@ -222,7 +222,7 @@ internal sealed partial class GraphEditorWindow : Window
     }
 
     /// <summary>Builds a scrollable canvas and a separate property panel; no disk writes occur during editing.</summary>
-    internal GraphEditorWindow(ForgeProjectManifest project, ForgeSceneManifest scene, SceneGraphSource? source, ForgeSceneManifest[]? catalog = null, Guid? attachTrigger = null, int scriptRecipe = 0, Guid? initialNode = null, InteractionScriptSettings? interaction = null, bool allowSceneSwitch = true, GraphSession? session = null, CollectibleScriptSettings? collectible = null, ObjectiveGateSettings? objective = null, QuestTurnInSettings? quest = null, LockedPortalSettings? lockedPortal = null, SharedSwitchSettings? sharedSwitch = null, CompositeGateSettings? compositeGate = null, ProgressZoneSettings? progressZone = null, TimedActivationSettings? timedActivation = null, StagedConversationSettings? stagedConversation = null, BranchConversationSettings? branchConversation = null, ChoicePortalSettings? choicePortal = null,CraftingSettings? crafting=null)
+    internal GraphEditorWindow(ForgeProjectManifest project, ForgeSceneManifest scene, SceneGraphSource? source, ForgeSceneManifest[]? catalog = null, Guid? attachTrigger = null, int scriptRecipe = 0, Guid? initialNode = null, InteractionScriptSettings? interaction = null, bool allowSceneSwitch = true, GraphSession? session = null, CollectibleScriptSettings? collectible = null, ObjectiveGateSettings? objective = null, QuestTurnInSettings? quest = null, LockedPortalSettings? lockedPortal = null, SharedSwitchSettings? sharedSwitch = null, CompositeGateSettings? compositeGate = null, ProgressZoneSettings? progressZone = null, TimedActivationSettings? timedActivation = null, StagedConversationSettings? stagedConversation = null, BranchConversationSettings? branchConversation = null, ChoicePortalSettings? choicePortal = null,CraftingSettings? crafting=null,StorageTransferSettings? storageTransfer=null)
     {
         _project = project; _scene = scene; _digest = source?.Digest; _clipboardSession = session;
         var colliders = ProjectService.GraphColliderTargets(scene);
@@ -591,6 +591,8 @@ internal sealed partial class GraphEditorWindow : Window
         side.Children.Add(_variablePicker);
         side.Children.Add(MakeButton("GraphUses", async () =>
             await ShowVariableUsesAsync((_variablePicker.SelectedItem as Choice)?.Id)));
+        var sharedKeys=MakeButton("ProjectSharedKeysTitle",async()=>await ShowSharedKeyUsagesAsync());
+        sharedKeys.Name="GraphProjectSharedKeysButton";side.Children.Add(sharedKeys);
         _variableName.PlaceholderText = T("GraphVariableName");
         _variableInitial.PlaceholderText = T("GraphInitial");
         _variablePicker.SelectionChanged += (_, _) =>
@@ -729,6 +731,8 @@ internal sealed partial class GraphEditorWindow : Window
                         objective ?? throw new InvalidOperationException(T("ScriptObjectiveInvalid"))),
                     6 or 8 => _draft.AttachQuestTurnIn(_scene,_scene.Entities.Single(e=>e.Id==trigger),
                         quest??throw new InvalidOperationException(T("ScriptQuestInvalid"))),
+                    17 => _draft.AttachStorageTransfer(_scene,_scene.Entities.Single(e=>e.Id==trigger),
+                        storageTransfer??throw new InvalidOperationException(T("ScriptStorageInvalid"))),
                     16 => _draft.AttachCrafting(_scene,_scene.Entities.Single(e=>e.Id==trigger),
                         crafting??throw new InvalidOperationException(T("ScriptCraftInvalid"))),
                     15 => _draft.AttachChoicePortal(_scene.Entities.Single(e=>e.Id==trigger),
@@ -919,16 +923,34 @@ internal sealed partial class GraphEditorWindow : Window
         _draft.Document.Events.Select(e => (e.EntryNodeId, Label: NodeLabel(e.EventTypeId)))
             .Concat(_draft.LocalFunctions().Select(f => (f.EntryNodeId, Label: T("GraphFunctionEntry") + " · " + f.Name)));
 
+    private sealed record OutlineLookup(ILookup<Guid,GraphConnection> Outgoing,Dictionary<Guid,GraphNode> Nodes);
+#if FORGE_EDITOR_TEST
+    private bool _previousOutlineTraversal;
+#endif
+
+    /// <summary>Index one synchronous outline pass only; preserve authored connection order and first matching node.</summary>
+    private OutlineLookup? BuildOutlineLookup()
+    {
+        var document=_draft.Document;
+        if(document.Connections.Length<32)return null;
+#if FORGE_EDITOR_TEST
+        if(_previousOutlineTraversal)return null;
+#endif
+        var nodes=new Dictionary<Guid,GraphNode>(document.Nodes.Length);
+        foreach(var node in document.Nodes)nodes.TryAdd(node.Id,node);
+        return new(document.Connections.ToLookup(edge=>edge.FromNodeId),nodes);
+    }
+
     /// <summary>Traverse each root's reachable nodes in the exact existing breadth-first connection order.</summary>
-    private IEnumerable<(Guid Id, string Label)> OutlineChildren(Guid entry)
+    private IEnumerable<(Guid Id, string Label)> OutlineChildren(Guid entry,OutlineLookup? lookup)
     {
         var seen = new HashSet<Guid> { entry };
         var pending = new Queue<Guid>();
         pending.Enqueue(entry);
         while (pending.TryDequeue(out var id))
-            foreach (var edge in _draft.Document.Connections.Where(e => e.FromNodeId == id))
+            foreach (var edge in lookup is null?_draft.Document.Connections.Where(e => e.FromNodeId == id):lookup.Outgoing[id])
             {
-                if (!seen.Add(edge.ToNodeId) || _draft.Find(edge.ToNodeId) is not { } node) continue;
+                if (!seen.Add(edge.ToNodeId) || (lookup is null?_draft.Find(edge.ToNodeId):lookup.Nodes.GetValueOrDefault(edge.ToNodeId)) is not { } node) continue;
                 yield return (node.Id, NoteLabel(node.Id, PortLabel(edge.FromPortId) + " · " + NodeLabel(node.NodeTypeId)));
                 pending.Enqueue(node.Id);
             }
@@ -946,12 +968,14 @@ internal sealed partial class GraphEditorWindow : Window
         static bool Matches(TreeViewItem row, Guid id, string label) =>
             Equals(row.Tag, id) && Equals(row.Header, label) && !row.IsExpanded && !row.IsSelected;
         int rootIndex = 0;
+        OutlineLookup? lookup=null;
         foreach (var entry in OutlineEntries())
         {
             if (rootIndex >= _outline.Items.Count || _outline.Items[rootIndex++] is not TreeViewItem root ||
                 !Matches(root, entry.EntryNodeId, NoteLabel(entry.EntryNodeId, entry.Label))) return false;
+            if(rootIndex==1)lookup=BuildOutlineLookup();
             int childIndex = 0;
-            foreach (var child in OutlineChildren(entry.EntryNodeId))
+            foreach (var child in OutlineChildren(entry.EntryNodeId,lookup))
             {
                 if (childIndex >= root.Items.Count || root.Items[childIndex++] is not TreeViewItem row ||
                     row.Items.Count != 0 || !Matches(row, child.Id, child.Label)) return false;
@@ -968,10 +992,11 @@ internal sealed partial class GraphEditorWindow : Window
         try
         {
             var roots = new List<TreeViewItem>();
+            var lookup=BuildOutlineLookup();
             foreach (var entry in OutlineEntries())
             {
                 var root = new TreeViewItem { Header = NoteLabel(entry.EntryNodeId, entry.Label), Tag = entry.EntryNodeId };
-                foreach (var child in OutlineChildren(entry.EntryNodeId))
+                foreach (var child in OutlineChildren(entry.EntryNodeId,lookup))
                     root.Items.Add(new TreeViewItem { Header = child.Label, Tag = child.Id });
                 roots.Add(root);
             }

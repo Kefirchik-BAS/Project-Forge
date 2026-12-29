@@ -7,15 +7,20 @@ internal sealed class ProjectBitmapCache : IDisposable
 {
     private readonly string _directory;
     private readonly long _budget;
-    private readonly Dictionary<string, Bitmap> _bitmaps = new(StringComparer.OrdinalIgnoreCase);
-    private readonly HashSet<string> _invalidAssets = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, Bitmap> _bitmaps;
+    private readonly HashSet<string> _invalidAssets;
     private long _decodedBitmapBytes;
 
     /// <summary>Creates a cache scoped to a verified project directory; no file is decoded until requested.</summary>
-    internal ProjectBitmapCache(string directory, long budget)
+    internal ProjectBitmapCache(string directory, long budget, bool exactPathIdentity = false)
     {
         _directory = Path.GetFullPath(directory);
         _budget = budget;
+        // The HUD authoring draft can contain separately authored case-distinct paths.
+        // Other existing cache surfaces retain their prior case-insensitive policy.
+        var comparer = exactPathIdentity ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
+        _bitmaps = new(comparer);
+        _invalidAssets = new(comparer);
     }
 
     /// <summary>Inspect only an already decoded image; authoring preflight must not decode or remember a miss.</summary>
