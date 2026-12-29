@@ -400,6 +400,14 @@ internal sealed partial class GraphEditorWindow : Window
         var scripts = MakeButton("GraphScripts", () => { });
         scripts.Name = "GraphScriptsButton";
         var scriptMenu = new ContextMenu();
+        Closed += (_, _) => _objectImages?.Dispose();
+        var objectScripts = new MenuItem { Header = T("ObjScripts") };
+        objectScripts.Click += async (_, _) =>
+        {
+            try { await ObjectScriptsAsync(null); }
+            catch (Exception error) { _status.Text = error.Message; }
+        };
+        scriptMenu.Items.Add(objectScripts);
         var code = new MenuItem { Header = T("CodeTitle") };
         code.Click += async (_, _) =>
         {
@@ -1899,6 +1907,17 @@ internal sealed partial class GraphEditorWindow : Window
             _inspector.Children.Add(Label(T("GraphSelectHelp"))); return;
         }
         _inspector.Children.Add(Label(NodeLabel(node.NodeTypeId), true));
+        foreach (var linkedId in LinkedEntities(node).Distinct())
+        {
+            var linkedEntity = _scene.Entities.FirstOrDefault(e => e.Id == linkedId);
+            if (linkedEntity is null) continue;
+            _inspector.Children.Add(ObjectCard(linkedEntity));
+            _inspector.Children.Add(MakeButton("ObjScripts", async () =>
+            {
+                try { await ObjectScriptsAsync(linkedId); }
+                catch (Exception error) { _status.Text = error.Message; }
+            }));
+        }
         var owner = _draft.FunctionScope(id);
         if(owner is not null && owner.EntryNodeId!=id)
         {

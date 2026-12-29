@@ -13,6 +13,7 @@ public partial class MainWindow
     /// <summary>Capture actual integer writes/comparisons, verify the bound and read live and retained events through F5 controls.</summary>
     private async Task VerifyGraphNodeValuesAsync(DirectoryInfo root)
     {
+        VerifyObjectEventBranches();
         var dense = SceneGraphDraft.Create("Bounded node values", []);
         var variable = dense.AddVariable("Accumulated", 0);
         var previous = dense.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Start).Id;
@@ -191,5 +192,30 @@ public partial class MainWindow
         finally { preview.Close(); }
         if ((await ProjectService.ReadSceneGraphSourceAsync(project, scene))?.Digest != graph.Digest)
             throw new Exception("Node debugger changed graph source");
+    }
+
+    /// <summary>Exercise the actual graph compiler, target remapping and undo boundaries.</summary>
+    private static void VerifyObjectEventBranches()
+    {
+        Guid a = Guid.NewGuid(), b = Guid.NewGuid();
+        var graph = SceneGraphDraft.Create("Objects", [a,b], sceneEntities: [a,b]);
+        var value = graph.AddVariable("Count", 3);
+        var branch = graph.CreateObjectBranch(a, "Вход", GraphNodeTypes.TriggerEnter, "",
+            GraphNodeTypes.SetVisible, 0, false, value, GraphNodeTypes.BranchIntGe, 2, null);
+        var before = graph.Document;
+        var copy = graph.CopyObjectBranch(branch, a, b, "", "Копия");
+        graph.Compile();
+        if (copy == branch || graph.NodeNote(copy) != "Копия" ||
+            graph.Document.Nodes.Count(n => n.NodeTypeId == GraphNodeTypes.SetVisible &&
+                SceneGraphDraft.ReadId(n,"entity_id") == b) != 1 ||
+            graph.Document.Nodes.Count(n => n.NodeTypeId == GraphNodeTypes.BranchIntGe &&
+                SceneGraphDraft.ReadId(n,"variable_id") == value) != 2)
+            throw new Exception("Object graph binding mismatch");
+        graph.Undo(false);
+        if (graph.Find(copy) is not null || graph.Document.Nodes.Length != before.Nodes.Length ||
+            !graph.ObjectEventAvailable(b,GraphNodeTypes.TriggerEnter))
+            throw new Exception("Object graph copy was not one undo step");
+        graph.Undo(true);
+        graph.Compile();
     }
 }
