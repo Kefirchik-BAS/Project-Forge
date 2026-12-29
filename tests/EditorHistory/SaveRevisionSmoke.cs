@@ -12,9 +12,40 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Race actual new-scene authoring in one project; exactly one authored UUID and file may win.</summary>
+    private async Task VerifySceneNoReplaceAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Concurrent scene publication");
+        for (int attempt = 0; attempt < 8; attempt++)
+        {
+            string name = $"Concurrent scene {attempt}";
+            using var publicationBarrier = new Barrier(2);
+            async Task<ForgeSceneManifest?> Publish()
+            {
+                if (!publicationBarrier.SignalAndWait(TimeSpan.FromSeconds(10)))
+                    throw new Exception("Scene publication did not synchronize.");
+                try { return await _projectService.CreateSceneAsync(project, name).ConfigureAwait(false); }
+                catch (IOException) { return null; }
+            }
+            var firstWriter = Task.Factory.StartNew(Publish, TaskCreationOptions.LongRunning).Unwrap();
+            var secondWriter = Task.Factory.StartNew(Publish, TaskCreationOptions.LongRunning).Unwrap();
+            var published = (await Task.WhenAll(firstWriter, secondWriter)).OfType<ForgeSceneManifest>().ToArray();
+            if (published.Length != 1)
+                throw new Exception("Concurrent scene creation must publish exactly one scene.");
+            var winner = published[0];
+            var saved = await _projectService.LoadSceneAsync(project, Path.GetFileName(winner.SceneFilePath));
+            if (saved.SceneId != winner.SceneId || saved.Name != name ||
+                saved.SourceRevision != winner.SourceRevision ||
+                saved.SourceRevision != Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(saved.SceneFilePath))) ||
+                Directory.EnumerateFiles(Path.GetDirectoryName(saved.SceneFilePath)!, "*.tmp").Any())
+                throw new Exception("Concurrent scene publication lost the winner bytes or leaked staging.");
+        }
+    }
+
     /// <summary>Exercise exact saved source revisions, stale editor writes, clean saves and explicit unsaved-edit decisions.</summary>
     private async Task VerifySaveRevisionsAsync(DirectoryInfo root)
     {
+        await VerifySceneNoReplaceAsync(root);
         static string Hash(string path) => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
         static byte[] Bytes(string path) => File.ReadAllBytes(path);
         static void AssertBytes(string path, byte[] expected, string message)
@@ -38,6 +69,49 @@ public partial class MainWindow
         if (project.SourceRevision != Hash(manifest) || first.SourceRevision != Hash(scenePath))
             throw new Exception("New project/scene revision was not captured from written bytes.");
 
+        // A startup row may reuse its validated metadata only for the same current file bytes.
+        // Compare both the ordinary path and the explicit fresh-snapshot path, including stale and invalid files.
+        byte[] startupBytes = Bytes(scenePath);
+        async Task<SceneCatalogRow[]> StartupRows()
+        {
+            var ordinary = await _projectService.ReadSceneRowsAsync(project);
+            var fresh = await _projectService.ReadSceneRowsAsync(project, first);
+            if (!ordinary.SequenceEqual(fresh) || first.SourceRevision != Convert.ToHexString(SHA256.HashData(startupBytes)))
+                throw new Exception("Startup row revision optimization changed metadata or the acquired revision.");
+            return fresh;
+        }
+        try
+        {
+            var unchanged = (await StartupRows()).Single();
+            if (unchanged.Id != first.SceneId || unchanged.Name != first.Name)
+                throw new Exception("Fresh startup row metadata was lost.");
+            await _projectService.SaveSceneAsync(project, first with { Name = "Externally renamed startup" });
+            if ((await StartupRows()).Single().Name != "Externally renamed startup")
+                throw new Exception("Startup row blessed stale metadata after external rename.");
+            File.WriteAllText(scenePath, "{invalid");
+            var invalid = (await StartupRows()).Single();
+            if (invalid.Id is not null || invalid.Name is not null)
+                throw new Exception("Startup row reported a corrupt source as validated.");
+            File.Delete(scenePath);
+            if ((await StartupRows()).Length != 0)
+                throw new Exception("Startup row retained a removed scene.");
+            string startupRedirectTarget = Path.Combine(root.FullName, "startup-row-redirected.forgeScene");
+            File.WriteAllBytes(startupRedirectTarget, startupBytes);
+            bool startupLinked = false;
+            try { File.CreateSymbolicLink(scenePath, startupRedirectTarget); startupLinked = true; }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or PlatformNotSupportedException) { }
+            if (startupLinked && (await StartupRows()).Length != 0)
+                throw new Exception("Startup row retained a redirected scene.");
+            File.Delete(scenePath);
+            File.Delete(startupRedirectTarget);
+        }
+        finally
+        {
+            if (File.Exists(scenePath)) File.Delete(scenePath);
+            File.WriteAllBytes(scenePath, startupBytes);
+        }
+        if ((await StartupRows()).Single().Name != first.Name)
+            throw new Exception("Startup row did not recover after restoration.");
         // Whitespace is legitimate source content and spans several streaming buffers.
         // Opening and clean Ctrl+S must neither normalize it nor rewrite the unchanged project manifest.
         File.AppendAllText(manifest, "\n   ");
@@ -642,6 +716,39 @@ public partial class MainWindow
         var winners = await Task.WhenAll(Race(), Race());
         if (winners.Count(w => w) != 1) throw new Exception("Concurrent extraction overwrote a file.");
         SameFile(concurrent, exactScene);
+
+        // Exercise the underlying publication with different payloads and a synchronized race.
+        // The losing staging file must remain intact for its caller's ordinary cleanup.
+        for (int attempt = 0; attempt < 16; attempt++)
+        {
+            string firstStage = Path.Combine(copies, $"первый-{attempt}.tmp");
+            string secondStage = Path.Combine(copies, $"второй-{attempt}.tmp");
+            string published = Path.Combine(copies, $"результат-{attempt}.forgeScene");
+            byte[] firstPayload = [1, 2, 3], secondPayload = [4, 5, 6];
+            File.WriteAllBytes(firstStage, firstPayload);
+            File.WriteAllBytes(secondStage, secondPayload);
+            using var publicationStartBarrier = new Barrier(2);
+            bool Publish(string stage)
+            {
+                if (!publicationStartBarrier.SignalAndWait(TimeSpan.FromSeconds(10)))
+                    throw new Exception("Publication race did not synchronize.");
+                try { ProjectForge.Gameplay.AtomicFilePublication.MoveNoReplace(stage, published); return true; }
+                catch (IOException) { return false; }
+            }
+            var firstWriter = Task.Factory.StartNew(() => Publish(firstStage), TaskCreationOptions.LongRunning);
+            var secondWriter = Task.Factory.StartNew(() => Publish(secondStage), TaskCreationOptions.LongRunning);
+            var publishedWinners = await Task.WhenAll(firstWriter, secondWriter);
+            if (publishedWinners.Count(w => w) != 1)
+                throw new Exception("Atomic publication admitted zero or two writers.");
+            string winningStage = publishedWinners[0] ? firstStage : secondStage;
+            string losingStage = publishedWinners[0] ? secondStage : firstStage;
+            if (File.Exists(winningStage))
+                throw new Exception("Published staging name remained.");
+            SameFile(published, publishedWinners[0] ? firstPayload : secondPayload);
+            SameFile(losingStage, publishedWinners[0] ? secondPayload : firstPayload);
+            File.Delete(losingStage);
+            File.Delete(published);
+        }
 
         // A missing scene remains recoverable as a standalone file; no automatic destination is recreated.
         File.Delete(scenePath);

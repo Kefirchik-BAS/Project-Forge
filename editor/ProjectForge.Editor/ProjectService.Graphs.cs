@@ -2,6 +2,8 @@ using System.Security.Cryptography;
 using ProjectForge.VisualLogic;
 using ProjectForge.GameSdk;
 
+using ProjectForge.Gameplay;
+
 namespace ProjectForge.Editor;
 
 /// <summary>Original parsed graph source, before compilation, used for safe graph editing.</summary>
@@ -361,7 +363,8 @@ public sealed partial class ProjectService
                 await VerifyGraphAuthoringSourcesAsync(project, scene).ConfigureAwait(false);
             await RequireGraphRevisionAsync(project, scene, expectedDigest).ConfigureAwait(false);
             RequireRegularRevisionFile(root, temporary);
-            File.Move(temporary, path, expectedDigest is not null);
+            if (expectedDigest is null) AtomicFilePublication.MoveNoReplace(temporary, path);
+            else File.Move(temporary, path, overwrite: true);
             created = false;
         }
         finally

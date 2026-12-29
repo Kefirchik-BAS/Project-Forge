@@ -9,6 +9,7 @@ public partial class MainWindow
     /// <summary>Exercise the actual inspector source chooser, precise catalog navigation and stale/missing guards.</summary>
     private async Task VerifyObjectResourceSourcesAsync(DirectoryInfo root)
     {
+        await VerifySpriteUsageNavigationAsync(root);
         static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         static T Find<T>(Control owner, string name) where T : Control =>
             owner.GetLogicalDescendants().OfType<T>().Single(item => item.Name == name);

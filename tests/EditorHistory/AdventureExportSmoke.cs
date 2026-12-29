@@ -418,7 +418,7 @@ public partial class MainWindow
                 !map.Links.Any(link => link.ReferenceId == invalidId && link.Graph && link.Invalid))
                 throw new Exception("Scene connection snapshot and broken graph reference");
             var connectionDialog = new SceneConnectionsWindow(map, reloaded.SceneId);
-            var connectionOpen = connectionDialog.ShowDialog<SceneConnection?>(this);
+            var connectionOpen = connectionDialog.ShowDialog<SceneMapNavigation?>(this);
             await Task.Delay(100);
             var filterBox = connectionDialog.GetVisualDescendants().OfType<ComboBox>().Single(box => box.Name == "ConnectionFilter");
             var listBox = connectionDialog.GetVisualDescendants().OfType<ListBox>().Single(box => box.Name == "ConnectionList");
@@ -429,7 +429,7 @@ public partial class MainWindow
             connectionDialog.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "ConnectionOpenSource")
                 .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if (await Task.WhenAny(connectionOpen, Task.Delay(5000)) != connectionOpen ||
-                (await connectionOpen)?.SourceId != storage.SceneId)
+                (await connectionOpen)?.Node.Id != storage.SceneId)
                 throw new Exception("Connection source navigation selection");
         }
         finally { File.WriteAllBytes(graphFile, sourceBytes); }

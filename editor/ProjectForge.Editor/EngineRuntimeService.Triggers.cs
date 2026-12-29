@@ -28,6 +28,7 @@ internal sealed partial class EngineRuntimeService
     internal bool HasCheckpoint => _checkpoint is not null;
     /// <summary>Changes only upon a newly reached checkpoint within this World, not on restore.</summary>
     internal ulong CheckpointRevision { get; private set; }
+    internal Guid? CurrentCheckpointZone=>_checkpoint?.Zone;
 
     /// <summary>Copies the checkpoint for persistence; the caller cannot mutate the live retry snapshot.</summary>
     internal PreviewCheckpoint? CaptureCheckpoint() => _checkpoint is { } saved

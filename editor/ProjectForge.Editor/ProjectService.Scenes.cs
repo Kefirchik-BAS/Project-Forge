@@ -1,6 +1,8 @@
 using System.Text.Json;
 using ProjectForge.VisualLogic;
 
+using ProjectForge.Gameplay;
+
 namespace ProjectForge.Editor;
 
 /// <summary>Lightweight, project-relative browser metadata; a missing name leaves the file available for diagnostics.</summary>
@@ -25,7 +27,7 @@ public sealed partial class ProjectService
     }
 
     /// <summary>Reads bounded scene labels for the editor browser; a damaged secondary scene does not hide healthy files.</summary>
-    internal async Task<SceneCatalogRow[]> ReadSceneRowsAsync(ForgeProjectManifest project)
+    internal async Task<SceneCatalogRow[]> ReadSceneRowsAsync(ForgeProjectManifest project, ForgeSceneManifest? freshlyLoadedStartup = null)
     {
         const long byteLimit = 16L * 1024 * 1024;
         long remaining = byteLimit;
@@ -41,7 +43,10 @@ public sealed partial class ProjectService
                     (info.Attributes & FileAttributes.ReparsePoint) == 0)
                 {
                     remaining -= info.Length;
-                    var scene = await LoadSceneAsync(project, file).ConfigureAwait(false);
+                    // Only ShowProject's freshly validated startup snapshot is eligible. The row still
+                    // reads the actual source bytes; timestamps or cached editor state are not revisions.
+                    var scene = await MatchesStartupRevisionAsync(project, freshlyLoadedStartup, info.FullName).ConfigureAwait(false)
+                        ? freshlyLoadedStartup! : await LoadSceneAsync(project, file).ConfigureAwait(false);
                     (id, name) = (scene.SceneId, scene.Name);
                 }
             }
@@ -49,6 +54,23 @@ public sealed partial class ProjectService
             rows.Add(new(file, id, name));
         }
         return rows.ToArray();
+    }
+
+    /// <summary>Prove that a freshly loaded, fully validated startup scene still has the same source bytes.
+    /// No revision is advanced; a changed or inaccessible source follows the old full-validation path.</summary>
+    private static async Task<bool> MatchesStartupRevisionAsync(ForgeProjectManifest project,
+        ForgeSceneManifest? startup, string fullPath)
+    {
+        if (startup is null || startup.SceneId != project.DefaultScene || startup.SourceRevision is not { } revision ||
+            !fullPath.Equals(startup.SceneFilePath, OperatingSystem.IsWindows()
+                ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+            return false;
+        try
+        {
+            string digest = await ReadFileRevisionAsync(Path.GetDirectoryName(fullPath)!, fullPath).ConfigureAwait(false);
+            return string.Equals(digest, revision, StringComparison.Ordinal);
+        }
+        catch (Exception error) when (IsInspectionInputError(error)) { return false; }
     }
 
     /// <summary>Renames the displayed scene only; UUID, source filename, links and graph are unchanged.</summary>
@@ -329,7 +351,7 @@ public sealed partial class ProjectService
                 await RequireRevisionAsync(Path.GetDirectoryName(project.ProjectFilePath)!, temporary, revision,
                     "SceneCopyChanged").ConfigureAwait(false);
             }
-            File.Move(temporary, path, false);
+            AtomicFilePublication.MoveNoReplace(temporary, path);
             temporaryCreated = false;
             scene = scene with { SourceRevision = revision };
         }

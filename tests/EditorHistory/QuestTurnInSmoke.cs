@@ -11,6 +11,248 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Standalone player's master level follows every replacement world, while F5 and new process default to 100.</summary>
+    private async Task VerifyGameMasterVolumeAsync(DirectoryInfo root)
+    {
+        string L(string resource)=>EditorLocalization.Get(resource);
+        var project=await _projectService.CreateFromTemplateAsync(root.FullName,"Громкость игры",Path.GetFullPath("samples/2D-Demo"),vaultEscape:true);
+        var camp=await _projectService.LoadMainSceneAsync(project);var catalog=await _projectService.LoadSceneCatalogAsync(project);
+        var vault=catalog.Single(s=>s.SceneId!=camp.SceneId);var gate=camp.Entities.Single(e=>e.Name==L("VaultEscapeGate"));
+        var button=SceneHud.Read(camp).Buttons.Single();var player=ScenePlayer.Read(camp).Id;var vaultPlayer=ScenePlayer.Read(vault).Id;
+        var checkpoint=vault.Entities.Single(e=>SceneBox2D.Read(e)?.TriggerAction==6);
+        // Optional isolated hazard above the vault checkpoint exercises actual defeat/retry without changing the route.
+        var hazard=SceneBox2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Проверка повтора"},new ForgeTransform2D(80,-90,0,1,1)),
+            new SceneBox2D(54,34,IsTrigger:true,TriggerAction:2));
+        vault=vault with{Entities=[..vault.Entities,hazard]};await _projectService.SaveSceneAsync(project,vault);
+        static T Find<T>(Window window,string name)where T:Control=>window.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+        static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await ShowProjectAsync(project);
+        try
+        {
+            OnRunClick(this,new RoutedEventArgs());OnPauseRuntimeClick(this,new RoutedEventArgs());await Task.Delay(60);
+            var preview=_runtimePreview??throw new Exception("Audio F5 missing");
+            if(_runtimeService?.MasterAudioVolume!=100||Find<Slider>(preview,"GameMasterVolume").IsEffectivelyVisible||
+                Find<Button>(preview,"GameDisplayMode").IsEffectivelyVisible||preview.Title!=L("RuntimePreviewWindowTitle")+" · "+camp.Name)
+                throw new Exception("Standalone player preferences or title leaked into editor F5");
+            string previewTitle=preview.Title;preview.WindowState=WindowState.Maximized;
+            if(preview.Title!=previewTitle)throw new Exception("Display state changed diagnostic F5 title");
+            preview.WindowState=WindowState.Normal;
+        }finally{StopRuntime();}
+        string runtime=Path.Combine(root.FullName,"GameVolumeRuntime"),parent=Path.Combine(root.FullName,"GameVolumeExport"),saves=Path.Combine(root.FullName,"GameVolumeSaves");
+        Directory.CreateDirectory(Path.Combine(runtime,"Engine"));Directory.CreateDirectory(Path.Combine(runtime,"Editor"));Directory.CreateDirectory(parent);
+        File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");WriteRuntimeFixtureManifest(runtime);
+        string data=Path.Combine(Path.GetDirectoryName(await ProjectService.ExportGameAsync(runtime,parent,project,camp))!,"Data","Project.forgeproj");
+        var exported=await _projectService.OpenAsync(data);var slot=new CheckpointSaveStore(saves,exported.ProjectId,1);
+        var game=RuntimePreviewWindow.OpenGame(data,saves);
+        string prompt=EditorLocalization.Format("ScriptLockedPortalNearBoth","E");
+        bool Displays(string t)=>game.GetVisualDescendants().OfType<TextBlock>().Any(label=>label.IsEffectivelyVisible&&label.Text==t);
+        bool State(int stock,int found)=>Displays(L("VaultEscapeKeys")+stock)&&Displays(L("VaultEscapeCoreCount")+found);
+        async Task Until(Func<bool> ok,string error){for(int i=0;i<240&&!ok();i++)await Task.Delay(40);if(!ok())throw new Exception(error);}
+        void Move(PhysicalKey key,bool down)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=down?KeyDownEvent:KeyUpEvent,PhysicalKey=key});
+        void Pause()=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.Escape});
+        Border? Marker(Guid? id)=>game.GetVisualDescendants().OfType<Border>().FirstOrDefault(b=>b.Tag is Guid tag&&tag==id&&b.IsEffectivelyVisible);
+        static double Center(Border visual)=>Canvas.GetLeft(visual)+visual.Width*.5;
+        bool At(Guid? actor,Guid zone)=>Marker(actor) is {} p&&Marker(zone) is {} target&&Center(p)>=Center(target);
+        Button Action(string resource)=>game.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L(resource));
+        bool Hit(Control control)
+        {
+            if(!control.IsEffectivelyVisible||!control.IsEnabled||control.Bounds.Width<=0||control.Bounds.Height<=0||
+                control.TranslatePoint(new Point(control.Bounds.Width/2,control.Bounds.Height/2),game) is not {} p||
+                p.X<0||p.Y<0||p.X>game.Bounds.Width||p.Y>game.Bounds.Height)return false;
+            var hit=game.InputHitTest(p) as Visual;return hit is not null&&(ReferenceEquals(hit,control)||hit.GetVisualAncestors().Contains(control));
+        }
+        try
+        {
+            game.Width=640;game.Height=420;game.Show();await Until(()=>State(0,0)&&Displays(L("VaultEscapeCamp")),"Audio game start missing");
+            var volume=Find<Slider>(game,"GameMasterVolume");var mute=Find<CheckBox>(game,"GameMasterMute");
+            var display=Find<Button>(game,"GameDisplayMode");
+            void Shortcut()=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.F11});
+            bool DisplayState(WindowState state,string label)=>game.WindowState==state&&display.Content?.ToString()==L(label)+"  F11"&&game.Title==exported.Name;
+            game.ApplyLanguage();
+            if(volume.IsEffectivelyVisible||mute.IsEffectivelyVisible||display.IsEffectivelyVisible||game.CurrentGameMasterVolume!=100||
+                !DisplayState(WindowState.Normal,"GameFullScreenMode"))throw new Exception("Standalone controls visible while playing or wrong initial preferences/title");
+            Pause();game.UpdateLayout();await Until(()=>Hit(volume)&&Hit(mute)&&Hit(display),"Compact audio/display pause controls obscured");
+            CaptureTestWindow(game,"game-display-options-small");
+            Click(display);await Until(()=>DisplayState(WindowState.FullScreen,"GameWindowedMode"),"Display action did not enter full screen");
+            Shortcut();await Until(()=>DisplayState(WindowState.Normal,"GameFullScreenMode"),"F11 did not restore windowed mode");
+            if(slot.Exists()||!State(0,0))throw new Exception("Display action altered saved or current progress");
+            game.WindowState=WindowState.Maximized;Shortcut();await Until(()=>DisplayState(WindowState.FullScreen,"GameWindowedMode"),"Maximized F11 did not enter full screen");
+            Click(display);await Until(()=>DisplayState(WindowState.Maximized,"GameFullScreenMode"),"Display action lost previous maximized mode");
+            game.WindowState=WindowState.Normal;Shortcut();await Until(()=>DisplayState(WindowState.FullScreen,"GameWindowedMode"),"F11 state not synchronized");
+
+            volume.Value=40;await Until(()=>game.CurrentGameMasterVolume==40&&Find<TextBlock>(game,"GameMasterVolumeLabel").Text==EditorLocalization.Format("GameMasterVolume",40),"Audio slider not applied");
+            mute.IsChecked=true;await Until(()=>game.CurrentGameMasterVolume==0&&volume.Value==40,"Audio mute lost slider preference");
+            CaptureTestWindow(game,"game-master-volume-small");Pause();
+            Move(PhysicalKey.D,true);await Until(()=>At(player,gate.Id)&&Displays(prompt)&&State(2,0),"Audio game gate missing");Move(PhysicalKey.D,false);
+            Click(game.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid tag&&tag==button.Id));
+            await Until(()=>Displays(L("VaultEscapeVault"))&&State(2,0),"Audio transition missing");
+            if(game.CurrentGameMasterVolume!=0||mute.IsChecked!=true||volume.Value!=40||
+                !DisplayState(WindowState.FullScreen,"GameWindowedMode"))throw new Exception("Player preferences/title not carried into destination before Start");
+            Pause();mute.IsChecked=false;await Until(()=>game.CurrentGameMasterVolume==40,"Audio unmute did not restore stored level");Pause();
+            Move(PhysicalKey.D,true);await Until(()=>At(vaultPlayer,checkpoint.Id)&&State(2,1),"Audio game checkpoint unreachable");Move(PhysicalKey.D,false);
+            Move(PhysicalKey.W,true);await Until(()=>Displays(L("GameLost")),"Audio game defeat missing");Move(PhysicalKey.W,false);
+            var retry=Find<Button>(game,"GameRetryAction");
+            if(retry.Content?.ToString()!=L("GameCheckpointRetry")||game.CurrentGameMasterVolume!=40)throw new Exception("Audio defeat retry fixture missing");
+            Click(retry);await Until(()=>State(2,1)&&Displays(L("VaultEscapeVault"))&&!retry.IsVisible,"Audio retry state missing");
+            if(game.CurrentGameMasterVolume!=40||!DisplayState(WindowState.FullScreen,"GameWindowedMode"))throw new Exception("Retry reset player options");
+            Pause();game.UpdateLayout();var save=Action("GameSaveCheckpoint");await Until(()=>Hit(save)&&Hit(volume)&&Hit(mute),"Compact audio/save controls obscured");
+            Click(save);await Until(()=>slot.Exists(),"Audio game checkpoint not saved");
+            var newGame=Find<Button>(game,"GameNewSession");Click(newGame);await Until(()=>game.OwnedWindows.Any(w=>w.IsVisible&&w.Title==L("GameNewSessionTitle")),"Audio new game confirmation missing");
+            var confirm=game.OwnedWindows.Single(w=>w.IsVisible&&w.Title==L("GameNewSessionTitle"));Click(Find<Button>(confirm,"GameNewSessionConfirm"));
+            await Until(()=>State(0,0)&&Displays(L("VaultEscapeCamp")),"Audio new game reset missing");
+            if(game.CurrentGameMasterVolume!=40||volume.Value!=40||!DisplayState(WindowState.FullScreen,"GameWindowedMode"))throw new Exception("New session reset player preferences");
+            Pause();game.UpdateLayout();var load=Action("GameLoadCheckpoint");await Until(()=>Hit(load),"Audio old slot load unavailable");Click(load);
+            await Until(()=>State(2,1)&&Displays(L("VaultEscapeVault")),"Audio old slot did not restore");
+            if(game.CurrentGameMasterVolume!=40||!DisplayState(WindowState.FullScreen,"GameWindowedMode"))throw new Exception("Save load reset player preferences");
+            Move(PhysicalKey.D,true);await Until(()=>Displays(L("VaultEscapeCamp"))&&State(2,1),"Audio return missing");Move(PhysicalKey.D,false);
+            Move(PhysicalKey.D,true);await Until(()=>Displays(L("VaultEscapeVictory"))&&State(2,1),"Audio victory missing");Move(PhysicalKey.D,false);
+            if(!DisplayState(WindowState.FullScreen,"GameWindowedMode"))throw new Exception("Victory changed game window options");
+            await Until(()=>Hit(display),"Victory display mode action obscured");
+            Click(display);await Until(()=>DisplayState(WindowState.Normal,"GameFullScreenMode"),"Victory display action did not leave full screen");
+            Click(retry);await Until(()=>State(0,0)&&Displays(L("VaultEscapeCamp")),"Audio victory new run missing");
+            if(game.CurrentGameMasterVolume!=40||!DisplayState(WindowState.Normal,"GameFullScreenMode"))throw new Exception("Victory replay reset player preferences");
+        }finally{game.Close();}
+        game=RuntimePreviewWindow.OpenGame(data,saves);
+        try
+        {
+            game.Show();await Until(()=>State(0,0),"Audio new launch missing");
+            if(game.CurrentGameMasterVolume!=100||game.WindowState!=WindowState.Normal||game.Title!=exported.Name)
+                throw new Exception("Player preference persisted outside launch");
+        }
+        finally{game.Close();}
+        // Existing v1 manifests accepted nonblank display names that were not portable window titles.
+        // Opening an older package must still work without writing/sanitizing its data.
+        await _projectService.SaveAsync(exported with{Name="Старое\nимя"});
+        var legacyBytes=File.ReadAllBytes(data);
+        game=RuntimePreviewWindow.OpenGame(data,saves);
+        try
+        {
+            game.Show();game.ApplyLanguage();await Until(()=>State(0,0),"Legacy display name prevented starting game");
+            if(game.Title!=L("RuntimePreviewWindowTitle")||!legacyBytes.SequenceEqual(File.ReadAllBytes(data)))
+                throw new Exception("Legacy name fallback changed project data or leaked control characters");
+        }finally{game.Close();}
+    }
+
+    /// <summary>Actual selected checkpoint preview and explicit occupied-slot replacement in a compact standalone game.</summary>
+    private async Task VerifyGameSaveSlotReviewAsync(DirectoryInfo root)
+    {
+        const string keys="Vault.Keys",core="Vault.Core";
+        string L(string resource)=>EditorLocalization.Get(resource);
+        var project=await _projectService.CreateFromTemplateAsync(root.FullName,"Проверка слотов",Path.GetFullPath("samples/2D-Demo"),vaultEscape:true);
+        var camp=await _projectService.LoadMainSceneAsync(project);var catalog=await _projectService.LoadSceneCatalogAsync(project);
+        var vault=catalog.Single(s=>s.SceneId!=camp.SceneId);var gate=camp.Entities.Single(e=>e.Name==L("VaultEscapeGate"));
+        var campSave=camp.Entities.Single(e=>SceneBox2D.Read(e)?.TriggerAction==6);var vaultSave=vault.Entities.Single(e=>SceneBox2D.Read(e)?.TriggerAction==6);
+        var button=SceneHud.Read(camp).Buttons.Single();var player=ScenePlayer.Read(camp).Id;var vaultPlayer=ScenePlayer.Read(vault).Id;
+        string gatePrompt=EditorLocalization.Format("ScriptLockedPortalNearBoth","E");
+        string runtime=Path.Combine(root.FullName,"SlotReviewRuntime"),parent=Path.Combine(root.FullName,"SlotReviewExport"),saves=Path.Combine(root.FullName,"SlotReviewSaves");
+        Directory.CreateDirectory(Path.Combine(runtime,"Engine"));Directory.CreateDirectory(Path.Combine(runtime,"Editor"));Directory.CreateDirectory(parent);
+        File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");WriteRuntimeFixtureManifest(runtime);
+        string data=Path.Combine(Path.GetDirectoryName(await ProjectService.ExportGameAsync(runtime,parent,project,camp))!,"Data","Project.forgeproj");
+        var exported=await _projectService.OpenAsync(data);var auto=CheckpointSaveStore.Autosave(saves,exported.ProjectId);
+        var slot1=new CheckpointSaveStore(saves,exported.ProjectId,1);var slot2=new CheckpointSaveStore(saves,exported.ProjectId,2);var slot3=new CheckpointSaveStore(saves,exported.ProjectId,3);
+        string folder=Path.Combine(saves,"ProjectForge","Saves",exported.ProjectId.ToString("N"));
+        string path1=Path.Combine(folder,"checkpoint.json"),path2=Path.Combine(folder,"checkpoint-2.json"),path3=Path.Combine(folder,"checkpoint-3.json"),autoPath=Path.Combine(folder,"checkpoint-auto.json");
+        var game=RuntimePreviewWindow.OpenGame(data,saves);
+        static T Find<T>(Window window,string name)where T:Control=>window.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+        static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Button Action(string resource)=>game.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L(resource));
+        bool Displays(string t)=>game.GetVisualDescendants().OfType<TextBlock>().Any(label=>label.IsEffectivelyVisible&&label.Text==t);
+        bool State(int stock,int found)=>Displays(L("VaultEscapeKeys")+stock)&&Displays(L("VaultEscapeCoreCount")+found);
+        async Task Until(Func<bool> ok,string error){for(int i=0;i<240&&!ok();i++)await Task.Delay(40);if(!ok())throw new Exception(error);}
+        void Move(bool down)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=down?KeyDownEvent:KeyUpEvent,PhysicalKey=PhysicalKey.D});
+        void Pause()=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.Escape});
+        Border? Marker(Guid? id)=>game.GetVisualDescendants().OfType<Border>().FirstOrDefault(b=>b.Tag is Guid tag&&tag==id&&b.IsEffectivelyVisible);
+        static double Center(Border visual)=>Canvas.GetLeft(visual)+visual.Width*.5;
+        bool AtGate()=>Marker(player) is {} p&&Marker(gate.Id) is {} zone&&Center(p)>=Center(zone);
+        bool Hit(Control control)
+        {
+            if(!control.IsEffectivelyVisible||!control.IsEnabled||control.Bounds.Width<=0||control.Bounds.Height<=0||
+                control.TranslatePoint(new Point(control.Bounds.Width/2,control.Bounds.Height/2),game) is not {} p||
+                p.X<0||p.Y<0||p.X>game.Bounds.Width||p.Y>game.Bounds.Height)return false;
+            var hit=game.InputHitTest(p) as Visual;return hit is not null&&(ReferenceEquals(hit,control)||hit.GetVisualAncestors().Contains(control));
+        }
+        try
+        {
+            game.Width=640;game.Height=420;game.Show();await Until(()=>State(0,0)&&Displays(L("VaultEscapeCamp")),"Slot review initial state missing");
+            var selector=Find<ComboBox>(game,"GameSaveSlotChoice");var summary=Find<TextBlock>(game,"GameSaveSlotStatus");var save=Action("GameSaveCheckpoint");var load=Action("GameLoadCheckpoint");
+            Move(true);await Until(()=>AtGate()&&State(2,0)&&Displays(gatePrompt)&&auto.Exists()&&auto.Load().ZoneId==campSave.Id,"Slot review camp checkpoint missing");Move(false);
+            Pause();game.UpdateLayout();await Until(()=>Hit(save)&&summary.Text!.Contains(L("VaultEscapeCamp"))&&summary.Text!.Contains(campSave.Name),"Slot review current checkpoint preview missing");
+            if(load.IsEnabled||!summary.Text!.Contains(L("GameSaveSlotEmpty")))throw new Exception("Slot review empty manual status wrong");
+            Click(save);await Until(()=>slot1.Exists()&&Displays(L("GameSaveDone")),"Slot review empty slot did not save directly");
+            if(game.OwnedWindows.Any(w=>w.IsVisible)||slot1.Load().ZoneId!=campSave.Id||slot1.Load().Session.Single(v=>v.Key==keys).Value!=2||
+                slot1.Load().Session.Any(v=>v.Key==core&&v.Value!=0))throw new Exception("Slot review empty save showed an overwrite dialog or wrong stock");
+            byte[] firstBytes=File.ReadAllBytes(path1);Pause();
+            Click(game.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid tag&&tag==button.Id));
+            await Until(()=>Displays(L("VaultEscapeVault"))&&State(2,0),"Slot review vault transition missing");
+            Move(true);await Until(()=>auto.Exists()&&auto.Load().ZoneId==vaultSave.Id&&State(2,1),"Slot review vault checkpoint missing");Move(false);
+            Pause();game.UpdateLayout();selector.SelectedIndex=1;await Until(()=>Hit(save),"Slot review second manual not available");Click(save);
+            await Until(()=>slot2.Exists()&&Displays(L("GameSaveDone")),"Slot review second manual not saved");
+            byte[] secondBytes=File.ReadAllBytes(path2),autoBytes=File.ReadAllBytes(autoPath);
+            // Both independent stores reviewed the same empty slot before publication. Only one can win,
+            // including the final window between the byte recheck and atomic platform no-replace.
+            string raceProfile=Path.Combine(root.FullName,"SlotReviewRace");
+            var raceA=new CheckpointSaveStore(raceProfile,exported.ProjectId,1);var raceB=new CheckpointSaveStore(raceProfile,exported.ProjectId,1);
+            var reviewA=raceA.Review();var reviewB=raceB.Review();var saveA=slot1.Load();var saveB=slot2.Load();
+            using(var barrier=new Barrier(2))
+            {
+                async Task<bool> Race(CheckpointSaveStore store,CheckpointSlotReview review,CheckpointSave snapshot)=>
+                    await Task.Run(()=>{barrier.SignalAndWait();try{store.SaveReviewed(snapshot,review);return true;}catch(IOException){return false;}});
+                var winner=await Task.WhenAll(Race(raceA,reviewA,saveA),Race(raceB,reviewB,saveB));
+                if(winner.Count(value=>value)!=1||raceA.Load().ZoneId!=(winner[0]?saveA.ZoneId:saveB.ZoneId))
+                    throw new Exception("Two reviewed empty slot writers both succeeded or lost winner");
+                string raceDirectory=Path.Combine(raceProfile,"ProjectForge","Saves",exported.ProjectId.ToString("N"));
+                if(!File.ReadAllBytes(Path.Combine(raceDirectory,"checkpoint.json")).SequenceEqual(CheckpointSaveCodec.Encode(winner[0]?saveA:saveB,exported.ProjectId))||
+                    Directory.EnumerateFiles(raceDirectory,"*.tmp").Any())throw new Exception("Empty reviewed slot publication changed winner bytes or leaked staging");
+            }
+            selector.SelectedIndex=0;
+            await Until(()=>Hit(save)&&Hit(load)&&summary.Text!.Contains(EditorLocalization.Format("GameSlotLocation",camp.Name+" · "+campSave.Name))&&
+                summary.Text!.Contains(EditorLocalization.Format("GameSlotCurrent",vault.Name+" · "+vaultSave.Name)),"Slot review old/new locations missing");
+            CaptureTestWindow(game,"save-slot-preview-small");
+            var pausedActor=Marker(vaultPlayer)??throw new Exception("Slot review paused actor absent");double x=Center(pausedActor);
+            async Task<Window> OpenOverwrite()
+            {
+                Click(save);await Until(()=>game.OwnedWindows.Any(w=>w.IsVisible&&w.Title==L("GameSlotOverwriteTitle")),"Slot overwrite confirmation missing");
+                return game.OwnedWindows.Single(w=>w.IsVisible&&w.Title==L("GameSlotOverwriteTitle"));
+            }
+            var modal=await OpenOverwrite();
+            try
+            {
+                if(!Find<TextBlock>(modal,"GameSlotOverwriteBefore").Text!.Contains(camp.Name)||!Find<TextBlock>(modal,"GameSlotOverwriteAfter").Text!.Contains(vault.Name))throw new Exception("Slot overwrite missing before/after");
+                modal.UpdateLayout();await Task.Delay(100);CaptureTestWindow(modal,"save-slot-overwrite-confirm");
+                Click(Find<Button>(modal,"GameSlotOverwriteCancel"));await Until(()=>!modal.IsVisible&&save.IsEnabled,"Slot overwrite cancel did not return");
+            }finally{if(modal.IsVisible)modal.Close(false);}
+            if(!firstBytes.SequenceEqual(File.ReadAllBytes(path1))||!secondBytes.SequenceEqual(File.ReadAllBytes(path2))||!autoBytes.SequenceEqual(File.ReadAllBytes(autoPath))||
+                !State(2,1)||!ReferenceEquals(pausedActor,Marker(vaultPlayer))||Center(pausedActor)!=x)throw new Exception("Slot overwrite cancel changed file or world");
+            modal=await OpenOverwrite();
+            try
+            {
+                File.WriteAllBytes(path1,secondBytes);Click(Find<Button>(modal,"GameSlotOverwriteConfirm"));
+                await Until(()=>!modal.IsVisible&&Displays(L("GameSlotChanged")),"Slot overwrite stale bytes were not rejected");
+            }finally{if(modal.IsVisible)modal.Close(false);}
+            if(!secondBytes.SequenceEqual(File.ReadAllBytes(path1)))throw new Exception("Stale reviewed slot replaced external bytes");
+            File.WriteAllBytes(path1,firstBytes);
+            modal=await OpenOverwrite();
+            try{Click(Find<Button>(modal,"GameSlotOverwriteConfirm"));await Until(()=>!modal.IsVisible&&Displays(L("GameSaveDone")),"Slot overwrite approved write missing");}
+            finally{if(modal.IsVisible)modal.Close(false);}
+            if(slot1.Load().SceneId!=vault.SceneId||slot1.Load().ZoneId!=vaultSave.Id||slot1.Load().Session.Single(v=>v.Key==keys).Value!=2||
+                slot1.Load().Session.Single(v=>v.Key==core).Value!=1||!secondBytes.SequenceEqual(File.ReadAllBytes(path2))||!autoBytes.SequenceEqual(File.ReadAllBytes(autoPath)))
+                throw new Exception("Slot overwrite changed other slots or wrong checkpoint");
+            // Corrupt, foreign and incompatible data are not presented as playable; load remains explicitly validated.
+            File.WriteAllText(path3,"{bad");selector.SelectedIndex=2;await Until(()=>summary.Text!.Contains(L("GameSlotUnreadable"))&&load.IsEnabled,"Slot corrupt preview missing");
+            Click(load);await Until(()=>game.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.IsEffectivelyVisible&&t.Text?.StartsWith(L("GameLoadFailed").Split('{')[0])==true),"Slot corrupt load refusal missing");
+            if(!ReferenceEquals(pausedActor,Marker(vaultPlayer))||!State(2,1)||File.ReadAllText(path3)!="{bad")throw new Exception("Slot corrupt load changed world/file");
+            Guid foreign=Guid.NewGuid();var saved=slot2.Load();File.WriteAllBytes(path3,CheckpointSaveCodec.Encode(saved with{ProjectId=foreign},foreign));selector.SelectedIndex=1;selector.SelectedIndex=2;
+            await Until(()=>summary.Text!.Contains(L("GameSlotUnreadable")),"Slot foreign preview missing");
+            slot3.Save(saved with{ZoneId=Guid.NewGuid()});selector.SelectedIndex=1;selector.SelectedIndex=2;
+            await Until(()=>summary.Text!.Contains(EditorLocalization.Format("GameSlotIncompatible",vault.Name+" · "+slot3.Load().ZoneId.ToString("D"))),"Slot incompatible scene/zone preview missing");
+            selector.SelectedIndex=CheckpointSaveStore.SlotCount;await Until(()=>!save.IsEnabled&&load.IsEnabled&&summary.Text!.Contains(vault.Name),"Slot automatic preview/load-only missing");
+            // Return to the explicitly selected manual checkpoint and continue.
+            selector.SelectedIndex=0;Click(load);await Until(()=>State(2,1)&&Displays(L("VaultEscapeVault"))&&!selector.IsVisible,"Slot reviewed load failed");
+            Move(true);await Until(()=>Displays(L("VaultEscapeCamp"))&&State(2,1),"Slot reviewed load return failed");Move(false);
+            Move(true);await Until(()=>Displays(L("VaultEscapeVictory"))&&State(2,1),"Slot reviewed load victory failed");Move(false);
+        }finally{game.Close();}
+    }
+
     /// <summary>Start a new session from a live cross-scene game without damaging saved slots or mislabeling victory.</summary>
     private async Task VerifyGameNewSessionAsync(DirectoryInfo root)
     {

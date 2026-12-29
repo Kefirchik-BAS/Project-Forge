@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Media;
 
@@ -16,14 +17,21 @@ internal sealed class AssetAuditWindow : Window
     private readonly ListBox _list = new() { Name = "AssetAuditList" };
     private readonly TextBox _detail = new() { Name = "AssetAuditDetail", IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _count = new() { VerticalAlignment = VerticalAlignment.Center };
+    private readonly bool _navigateSprite;
+    private readonly TextBox _usageSearch = new() { Name = "SpriteUsageSearch", MaxLength = 256,
+        PlaceholderText = EditorLocalization.Get("SpriteUsageSearch") };
+    private readonly ListBox _usages = new() { Name = "SpriteUsageList" };
+    private readonly TextBlock _usageCount = new() { Name = "SpriteUsageCount", TextWrapping = TextWrapping.Wrap, FontSize = 11 };
+    private readonly Button _openUsage = new() { Name = "SpriteUsageOpen", Content = EditorLocalization.Get("SpriteUsageOpen"), IsEnabled = false };
+    private const int UsageDisplayLimit = 512;
 
     public AssetAuditWindow(AssetAuditEntry[] entries, bool audio = false)
         : this(entries,audio?AssetAuditKind.Audio:AssetAuditKind.Sprite) { }
 
     /// <summary>Use the shared report UI for sprite, audio, mesh and material inventory snapshots.</summary>
-    public AssetAuditWindow(AssetAuditEntry[] entries, AssetAuditKind kind, string? initialSearch = null)
+    public AssetAuditWindow(AssetAuditEntry[] entries, AssetAuditKind kind, string? initialSearch = null, bool navigateSprite = false)
     {
-        _entries = entries;
+        _entries = entries; _navigateSprite = navigateSprite && kind == AssetAuditKind.Sprite;
         Title = EditorLocalization.Get(kind switch { AssetAuditKind.Audio=>"AudioAudit",AssetAuditKind.Mesh=>"MeshAudit",AssetAuditKind.Material=>"MaterialAudit",_=>"SpriteAudit" });
         Width = 900; Height = 560; MinWidth = 600; MinHeight = 350;
         if (OperatingSystem.IsWindows()) FontFamily = new FontFamily("Segoe UI");
@@ -35,8 +43,36 @@ internal sealed class AssetAuditWindow : Window
         var header = new WrapPanel { Children = { _filter, _search, _count } };
         var body = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 10 };
         body.Children.Add(_list);
-        Grid.SetColumn(_detail, 1);
-        body.Children.Add(_detail);
+        Control right = _detail;
+        if (_navigateSprite)
+        {
+            var pane = new Grid { RowDefinitions = new("*,Auto,Auto,2*,Auto"), RowSpacing = 6 };
+            pane.Children.Add(_detail);
+            var heading = new TextBlock { Text = EditorLocalization.Get("SpriteUsageHeading"), FontWeight = FontWeight.SemiBold,
+                TextWrapping = TextWrapping.Wrap };
+            Grid.SetRow(heading,1); pane.Children.Add(heading);
+            Grid.SetRow(_usageSearch,2); pane.Children.Add(_usageSearch);
+            _usages.ItemTemplate = new FuncDataTemplate<SpriteAssetUsage>((usage, _) =>
+            {
+                var text = new TextBlock { Text = usage?.ToString(), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(3) };
+                if (usage is not null) ToolTip.SetTip(text,usage.SceneId.ToString("D")+" · "+usage.EntityId.ToString("D")+" · "+usage.ClipId?.ToString("D"));
+                return text;
+            });
+            Grid.SetRow(_usages,3); pane.Children.Add(_usages);
+            var footer = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 8 };
+            footer.Children.Add(_usageCount); Grid.SetColumn(_openUsage,1); footer.Children.Add(_openUsage);
+            Grid.SetRow(footer,4); pane.Children.Add(footer);
+            _usageSearch.TextChanged += (_,_) => RefreshUsages();
+            _usages.SelectionChanged += (_,_) => UpdateUsageAction();
+            _openUsage.Click += (_,_) =>
+            {
+                if (SelectedUsage() is { } usage) Close(usage);
+                else RefreshUsages();
+            };
+            right = pane;
+        }
+        Grid.SetColumn(right, 1);
+        body.Children.Add(right);
         var root = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*"), RowSpacing = 8, Margin = new Thickness(14) };
         root.Children.Add(new TextBlock { Text = EditorLocalization.Get(kind switch { AssetAuditKind.Audio=>"AudioAuditScope",AssetAuditKind.Mesh=>"MeshAuditScope",AssetAuditKind.Material=>"MaterialAuditScope",_=>"SpriteAuditScope" }), TextWrapping = TextWrapping.Wrap });
         Grid.SetRow(header, 1); root.Children.Add(header);
@@ -81,5 +117,38 @@ internal sealed class AssetAuditWindow : Window
         _detail.Text = _list.SelectedItem is Row row
             ? row.Entry.AssetPath + "\n" + Label(row.Entry.Status) + (row.Entry.Diagnostic is null ? "" : "\n" + row.Entry.Diagnostic) + "\n\n" + string.Join("\n", row.Entry.References)
             : "";
+        if (_navigateSprite) RefreshUsages();
+    }
+
+    /// <summary>Filter typed exact scene uses only; report-only references above remain unchanged.</summary>
+    private bool UsageMatches(SpriteAssetUsage usage)
+    {
+        string query = _usageSearch.Text?.Trim() ?? "";
+        return usage.SceneName.Contains(query,StringComparison.OrdinalIgnoreCase) || usage.SceneFile.Contains(query,StringComparison.OrdinalIgnoreCase) ||
+            usage.EntityName.Contains(query,StringComparison.OrdinalIgnoreCase) || (usage.ClipName?.Contains(query,StringComparison.OrdinalIgnoreCase) ?? false) ||
+            usage.Path.Contains(query,StringComparison.OrdinalIgnoreCase) ||
+            usage.SceneId.ToString("D").Contains(query,StringComparison.OrdinalIgnoreCase) ||
+            usage.EntityId.ToString("D").Contains(query,StringComparison.OrdinalIgnoreCase) ||
+            (usage.ClipId?.ToString("D").Contains(query,StringComparison.OrdinalIgnoreCase) ?? false);
+    }
+
+    private SpriteAssetUsage? SelectedUsage() =>
+        _list.SelectedItem is Row row && _usages.SelectedItem is SpriteAssetUsage usage &&
+        row.Entry.SpriteUsages?.Contains(usage)==true && UsageMatches(usage) ? usage : null;
+
+    private void UpdateUsageAction() => _openUsage.IsEnabled = SelectedUsage() is not null;
+
+    /// <summary>Render a bounded use list, retaining the selected exact frame only while it is still visible.</summary>
+    private void RefreshUsages()
+    {
+        var selected = _usages.SelectedItem as SpriteAssetUsage;
+        var source = (_list.SelectedItem as Row)?.Entry.SpriteUsages ?? [];
+        var matched = source.Where(UsageMatches).ToArray();
+        var rows = matched.Take(UsageDisplayLimit).ToArray();
+        _usages.ItemsSource = rows;
+        _usages.SelectedItem = rows.FirstOrDefault(row=>row==selected) ?? rows.FirstOrDefault();
+        _usageCount.Text = EditorLocalization.Format("SpriteUsageCount",rows.Length,matched.Length) +
+            (matched.Length>rows.Length ? " · "+EditorLocalization.Get("DependencyRefine") : "");
+        UpdateUsageAction();
     }
 }

@@ -11,6 +11,7 @@ public partial class MainWindow
     /// <summary>Create the first ordered clip and an independent atlas clip using the actual inspector workflow.</summary>
     private async Task VerifyNewAnimationClipAsync(DirectoryInfo root)
     {
+        await VerifyAnimationReuseAsync(root);
         static void Click(Button b) => b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         static T Find<T>(Control parent, string name) where T : Control =>
             parent.GetLogicalDescendants().OfType<T>().Single(x => x.Name == name);

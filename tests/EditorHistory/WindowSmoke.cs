@@ -3005,7 +3005,16 @@ public partial class MainWindow
                     throw new Exception("Standalone persisted checkpoint restore");
                 game.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.Escape });
                 if (!saveButton.IsVisible || !saveButton.IsEnabled) throw new Exception("Reached checkpoint save menu");
-                saveButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                async Task ConfirmOverwrite()
+                {
+                    saveButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Window? confirmation=null;
+                    for(int i=0;i<100&&confirmation is null;i++){confirmation=game.OwnedWindows.SingleOrDefault(w=>w.IsVisible&&w.Title==EditorLocalization.Get("GameSlotOverwriteTitle"));if(confirmation is null)await Task.Delay(20);}
+                    if(confirmation is null)throw new Exception("Adventure occupied slot confirmation missing");
+                    confirmation.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="GameSlotOverwriteConfirm").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    for(int i=0;i<100&&(confirmation.IsVisible||!saveButton.IsEnabled);i++)await Task.Delay(20);
+                    if(confirmation.IsVisible||!saveButton.IsEnabled)throw new Exception("Adventure occupied slot confirmation not completed");
+                }
+                await ConfirmOverwrite();
                 if (store.Load().ZoneId != data.ZoneId || !game.GetVisualDescendants().OfType<TextBlock>().Any(text =>
                     text.IsVisible && text.Text == EditorLocalization.Get("GameSaveDone")))
                     throw new Exception("Standalone explicit checkpoint save");
@@ -3013,7 +3022,7 @@ public partial class MainWindow
                 File.WriteAllText(Path.Combine(saveRoot, "ProjectForge", "Saves", project.ProjectId.ToString("N"), "checkpoint.json"), "{bad");
                 load.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 if (!saveButton.IsEnabled || !load.IsVisible) throw new Exception("Failed load discarded active world");
-                saveButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await ConfirmOverwrite();
                 if (store.Load().ZoneId != data.ZoneId) throw new Exception("Game could not recover corrupt slot");
                 var selector = game.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="GameSaveSlotChoice");
                 if(game.GetVisualDescendants().OfType<ComboBox>().Any(c=>c.Name=="Physics3DSegmentFilter"))
@@ -16126,6 +16135,8 @@ public partial class MainWindow
         await TraceSmokeStageAsync(nameof(VerifyBranchConversationRecipeAsync), () => VerifyBranchConversationRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyStagedConversationRecipeAsync), () => VerifyStagedConversationRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyExistingStagedConversationTextAsync), () => VerifyExistingStagedConversationTextAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyGameMasterVolumeAsync), () => VerifyGameMasterVolumeAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyGameSaveSlotReviewAsync), () => VerifyGameSaveSlotReviewAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyGameNewSessionAsync), () => VerifyGameNewSessionAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyProjectSharedKeyPickerAsync), () => VerifyProjectSharedKeyPickerAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyExistingLockedPortalEditAsync), () => VerifyExistingLockedPortalEditAsync(root));

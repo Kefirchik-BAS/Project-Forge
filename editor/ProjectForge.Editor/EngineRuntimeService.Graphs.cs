@@ -29,6 +29,15 @@ internal sealed partial class EngineRuntimeService : IGraphTileRouteReader, IGra
     }
 
     private SceneAudioPlayback? _sceneAudio;
+    internal int MasterAudioVolume { get; private set; }=100;
+
+    /// <summary>Set player master gain independently of gameplay state and authored audio commands.</summary>
+    internal void SetMasterAudioVolume(int volume)
+    {
+        ThrowIfDisposed();
+        if(volume is <0 or >100)throw new ArgumentOutOfRangeException(nameof(volume));
+        MasterAudioVolume=volume;_sceneAudio?.SetMasterVolume(volume);
+    }
     private readonly HashSet<Guid> _hiddenVisuals = new();
     /// <summary>Change only preview visibility for a known entity, leaving authored data untouched.</summary>
     internal void SetPreviewVisibility(Guid id, bool visible)

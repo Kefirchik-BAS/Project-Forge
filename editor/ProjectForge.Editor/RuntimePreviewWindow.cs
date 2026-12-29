@@ -52,7 +52,7 @@ internal sealed partial class RuntimePreviewWindow : Window
     private readonly Button _retry = new() { Name = "GameRetryAction", IsVisible = false };
     private readonly Button _newSession = new() { Name = "GameNewSession", IsVisible = false };
     private readonly ComboBox _saveSlots = new() { Name = "GameSaveSlotChoice", IsVisible = false, Margin = new Thickness(3), MinWidth = 112 };
-    private readonly TextBlock _saveSlotStatus = new() { IsVisible = false, Margin = new Thickness(10, 4), TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _saveSlotStatus = new() { Name = "GameSaveSlotStatus", IsVisible = false, Margin = new Thickness(10, 4), TextWrapping = TextWrapping.Wrap };
     private readonly Button _saveCheckpoint = new() { IsVisible = false };
     private readonly Button _loadCheckpoint = new() { IsVisible = false };
     private readonly TextBlock _autoSaveStatus = new() { Margin = new Thickness(10, 4), TextWrapping = TextWrapping.Wrap, IsVisible = false };
@@ -330,6 +330,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         _meters.Children.Add(_healthMeter);
         _meters.Children.Add(_goalMeter);
         footer.Children.Add(_meters);
+        footer.Children.Add(BuildGameAudioOptions());
         footer.Children.Add(controls);
         footer.Children.Add(_movementHint);
         footer.Children.Add(_physicsStats);
@@ -375,7 +376,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         }
         if (_gpuMeshDemo is not null && IsNativeRendererVisible) _movementHint.Text = EditorLocalization.Get("CheckGpu3DHint");
         if (_runtimeService.CanJump) _movementHint.Text += "   ·   " + EditorLocalization.Get("JumpHint");
-        Title = EditorLocalization.Get("RuntimePreviewWindowTitle");
+        RefreshGameDisplayLabels();
         _headerText.Text = IsNativeRendererVisible
             ? EditorLocalization.Format(_gpuMeshDemo is not null ? "RuntimePreviewNative3DRenderer" : _sceneMesh is not null ? "RuntimePreviewNativeHybrid" : "RuntimePreviewNativeRenderer", _runtimeService.RendererBackendName ?? "bgfx")
             : EditorLocalization.Get(_sceneMesh is null ? "RuntimePreviewHeader" : "RuntimePreviewHybrid");
@@ -393,6 +394,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         _paused = paused;
         RefreshSessionDebugger(force:true);
         UpdateFrameProfiler(false, 0);
+        RefreshGameAudioLabels();
         _newSession.Content = EditorLocalization.Get("GameNewSession");
         _saveCheckpoint.Content = EditorLocalization.Get("GameSaveCheckpoint");
         _loadCheckpoint.Content = EditorLocalization.Get("GameLoadCheckpoint");
@@ -456,7 +458,7 @@ internal sealed partial class RuntimePreviewWindow : Window
             _trialDragToggle.IsChecked=false;CancelTrialDrag();
         }
         else if (_gameMode && e.Key == Key.Escape) PauseRequested?.Invoke(this, e);
-        else if (_gameMode && e.Key == Key.F11) WindowState = WindowState == WindowState.FullScreen ? WindowState.Normal : WindowState.FullScreen;
+        else if (_gameMode && e.Key == Key.F11) ToggleGameDisplayMode();
         else if (_gameMode) return;
         else if (e.Key == Key.F10 && e.KeyModifiers == KeyModifiers.None && _scriptDebugButton.IsVisible) ToggleScriptDebugger();
         else if (e.Key == Key.F9 && e.KeyModifiers == KeyModifiers.None) ToggleCameraInspection();

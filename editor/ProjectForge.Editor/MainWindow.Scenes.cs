@@ -17,7 +17,7 @@ public partial class MainWindow
     }
 
     /// <summary>Refresh metadata away from the UI thread, falling back to filenames for damaged scenes.</summary>
-    private async Task RefreshSceneListAsync(bool preserveSelection = false)
+    private async Task RefreshSceneListAsync(bool preserveSelection = false, ForgeSceneManifest? freshlyLoadedStartup = null)
     {
         if (_currentProject is not { } project)
         {
@@ -29,7 +29,7 @@ public partial class MainWindow
         }
         try
         {
-            var rows = await Task.Run(() => _projectService.ReadSceneRowsAsync(project));
+            var rows = await Task.Run(() => _projectService.ReadSceneRowsAsync(project, freshlyLoadedStartup));
             if (!ReferenceEquals(_currentProject, project)) return;
             _sceneRows = rows;
             ShowSceneChoices(preserveSelection);

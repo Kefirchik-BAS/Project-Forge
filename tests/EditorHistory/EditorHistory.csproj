@@ -13,6 +13,7 @@
     <Compile Remove="GroupColliderSmoke.cs" />
     <Compile Remove="GroupAnimationCopySmoke.cs" />
     <Compile Remove="NewAnimationClipSmoke.cs" />
+    <Compile Remove="AnimationReuseSmoke.cs" />
     <Compile Remove="HudGroupLayoutSmoke.cs" />
     <Compile Remove="AdventureExportSmoke.cs" />
     <Compile Remove="CollectibleScriptSmoke.cs" />
@@ -54,6 +55,7 @@
     <Compile Remove="ObjectArraySmoke.cs" />
     <Compile Remove="ViewportBookmarksSmoke.cs" />
     <Compile Remove="SceneSelectionSetsSmoke.cs" />
+    <Compile Remove="SceneLevelMapSmoke.cs" />
     <Compile Remove="SceneObjectFinderSmoke.cs" />
     <Compile Remove="HierarchyGroupingSmoke.cs" />
     <Compile Remove="PrefabCatalogSmoke.cs" />
@@ -62,6 +64,7 @@
     <Compile Remove="GraphNodeValuesSmoke.cs" />
     <Compile Remove="InspectorHeaderSmoke.cs" />
     <Compile Remove="ObjectResourceSourcesSmoke.cs" />
+    <Compile Remove="SpriteUsageNavigationSmoke.cs" />
     <Compile Remove="HierarchyDragSmoke.cs" />
     <ProjectReference Include="../../engine/managed/ProjectForge.VisualLogic/ProjectForge.VisualLogic.csproj" />
     <ProjectReference Include="../../engine/managed/ProjectForge.GameUI/ProjectForge.GameUI.csproj" />

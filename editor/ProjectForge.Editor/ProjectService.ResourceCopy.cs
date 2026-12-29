@@ -1,3 +1,5 @@
+using ProjectForge.Gameplay;
+
 namespace ProjectForge.Editor;
 
 /// <summary>Separate resource duplication; no existing authored reference or file is rewritten.</summary>
@@ -79,7 +81,7 @@ public sealed partial class ProjectService
                 return false;
             if (!CopyNameAvailable(root, current.Destination, temporary)) return false;
             RequireRegularRevisionFile(root, temporary);
-            File.Move(temporary, destination, overwrite: false);
+            AtomicFilePublication.MoveNoReplace(temporary, destination);
             return true;
         }
         catch (Exception error) when (IsInspectionInputError(error) || error is InvalidOperationException)

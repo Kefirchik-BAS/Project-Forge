@@ -1,6 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
+using ProjectForge.Gameplay;
+
 namespace ProjectForge.Editor;
 
 /// <summary>Version one is a single object; version two adds independent branch snapshots with explicit layer order.</summary>
@@ -128,7 +130,7 @@ public sealed partial class ProjectService
                 await stream.FlushAsync().ConfigureAwait(false);
                 stream.Flush(flushToDisk: true);
             }
-            File.Move(temporary, path, false);
+            AtomicFilePublication.MoveNoReplace(temporary, path);
         }
         finally
         {
