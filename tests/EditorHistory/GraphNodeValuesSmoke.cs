@@ -627,6 +627,87 @@ public partial class MainWindow
         var up=original.CreateObjectBranch(a,"Release",GraphNodeTypes.KeyUp,"K",
             GraphNodeTypes.SetVisible,0,true,null,"",0,null);
         var pair=original.ExportObjectScript(entry,a,"Pair",[up]);
+        // Append a whole release branch, pairing it with each instance's existing press key.
+        var eventPair=pair with { Nodes=pair.Nodes.Select(n=>package.Nodes.FirstOrDefault(old=>old.Id==n.Id) ?? n).ToArray() };
+        var handlers=SceneGraphDraft.Create("Handlers",[],sceneEntities:[b,c]);
+        var bPress=handlers.AttachObjectScript(package,b,"A",track:true);
+        var cPress=handlers.AttachObjectScript(package,c,"B",track:true);
+        var handlerBefore=handlers.Document;
+        // New event first in the package must not replace the existing placement anchor.
+        var pairReordered=eventPair with { Events=eventPair.Events.Reverse().ToArray() };
+        var handlerReview=handlers.CompareScriptFile(pairReordered);
+        if(handlerReview.Edits.Count!=2 || handlerReview.Edits.Any(e=>e.Conflict || e.AddedEvents?.Count!=1) ||
+            handlerReview.Edits.Single(e=>e.Owner==b).EventKeys![up]!="A" ||
+            handlerReview.Edits.Single(e=>e.Owner==c).EventKeys![up]!="B")
+            throw new Exception("New release did not retain the instance's press key.");
+        var bHandler=handlerReview.Edits.Single(e=>e.Owner==b);
+        handlers.ApplyScriptFile(handlerReview,[bHandler]);
+        var bRelease=bHandler.Added![up];
+        if(handlers.Document.Events.Length!=handlerBefore.Events.Length+1 ||
+            SceneGraphDraft.ReadValue(handlers.Find(bRelease)!,"key")!="A" ||
+            handlers.NodeNote(bRelease)!="Release" ||
+            SceneGraphDraft.ReadValue(handlers.Find(bPress)!,"key")!="A" ||
+            SceneGraphDraft.ReadValue(handlers.Find(cPress)!,"key")!="B" ||
+            handlers.CompareScriptFile(eventPair).Edits.Single().Owner!=c)
+            throw new Exception("Event append changed an existing or unselected handler.");
+        handlers.Undo(false);
+        if(!ReferenceEquals(handlerBefore,handlers.Document)) throw new Exception("Event append was not one undo.");
+        handlerReview=handlers.CompareScriptFile(eventPair);
+        handlers.ApplyScriptFile(handlerReview,handlerReview.Edits);
+        handlers=new SceneGraphDraft(GraphJson.Parse(GraphJson.Serialize(handlers.Document)),[],sceneEntities:[b,c]);
+        if(handlers.CompareScriptFile(eventPair).Edits.Count!=0 || handlers.CompareScriptFile(package).Matched!=0)
+            throw new Exception("Added event metadata was not saved or event removal was accepted.");
+
+        var runtime=handlers.Compile().Instantiate();
+        var pressA=runtime.KeyChanged("A",true,GraphCompiler.MaxNodes).Commands.Single();
+        var releaseA=runtime.KeyChanged("A",false,GraphCompiler.MaxNodes).Commands.Single();
+        var releaseB=runtime.KeyChanged("B",false,GraphCompiler.MaxNodes).Commands.Single();
+        if(pressA.Kind!=GraphGameCommandKind.SetOpacity || pressA.EntityId!=b ||
+            releaseA.Kind!=GraphGameCommandKind.SetVisible || releaseA.EntityId!=b ||
+            releaseB.Kind!=GraphGameCommandKind.SetVisible || releaseB.EntityId!=c)
+            throw new Exception("Runtime key events did not dispatch to the precise copies.");
+
+        // A pre-existing release binding may not be displaced by a new event.
+        var constrained=SceneGraphDraft.Create("Occupied",[],sceneEntities:[b,c]);
+        constrained.AttachObjectScript(package,b,"A",track:true);
+        var occupied=constrained.CreateObjectBranch(c,"Local release",GraphNodeTypes.KeyUp,"A",
+            GraphNodeTypes.SetVisible,0,true,null,"",0,null);
+        var freeReview=constrained.CompareScriptFile(eventPair);
+        var freeChange=freeReview.Edits.Single();
+        if(freeChange.EventKeys![up]=="A") throw new Exception("Occupied key offered by event synchronization.");
+        constrained.ApplyScriptFile(freeReview,[freeChange]);
+        if(SceneGraphDraft.ReadValue(constrained.Find(occupied)!,"key")!="A" ||
+            SceneGraphDraft.ReadValue(constrained.Find(freeChange.Added![up])!,"key")!=freeChange.EventKeys[up])
+            throw new Exception("Existing independent release was overwritten.");
+
+        // Trigger events can be added only to valid trigger objects and never replace an existing handler.
+        var triggerSource=SceneGraphDraft.Create("Trigger", [a],sceneEntities:[a]);
+        var enter=triggerSource.CreateObjectBranch(a,"Enter",GraphNodeTypes.TriggerEnter,"",
+            GraphNodeTypes.SetVisible,0,true,null,"",0,null);
+        var triggerFile=triggerSource.ExportObjectScript(enter,a,"Trigger");
+        var exit=triggerSource.CreateObjectBranch(a,"Exit",GraphNodeTypes.TriggerExit,"",
+            GraphNodeTypes.SetVisible,0,false,null,"",0,null);
+        var triggerPair=triggerSource.ExportObjectScript(enter,a,"Trigger",[exit]);
+        var triggerCopies=SceneGraphDraft.Create("Trigger copies",[b,c],sceneEntities:[b,c]);
+        triggerCopies.AttachObjectScript(triggerFile,b,track:true);
+        triggerCopies.AttachObjectScript(triggerFile,c,track:true);
+        var localExit=triggerCopies.CreateObjectBranch(c,"Local exit",GraphNodeTypes.TriggerExit,"",
+            GraphNodeTypes.SetVisible,0,true,null,"",0,null);
+        var triggerReview=triggerCopies.CompareScriptFile(triggerPair);
+        if(triggerReview.Matched!=1 || triggerReview.Skipped!=1 || triggerReview.Edits.Single().Owner!=b)
+            throw new Exception("Occupied trigger handler was not protected.");
+        triggerCopies.ApplyScriptFile(triggerReview,triggerReview.Edits);
+        if(SceneGraphDraft.ReadId(triggerCopies.Find(triggerReview.Edits.Single().Added![exit])!,"entity_id")!=b ||
+            SceneGraphDraft.ReadId(triggerCopies.Find(localExit)!,"entity_id")!=c)
+            throw new Exception("Trigger event was not bound to the exact owner.");
+
+        var triggerRuntime=triggerCopies.Compile().Instantiate();
+        var exitB=triggerRuntime.Exit(b).Commands.Single();
+        var exitC=triggerRuntime.Exit(c).Commands.Single();
+        if(exitB.Kind!=GraphGameCommandKind.SetVisible || exitB.EntityId!=b || exitB.Visible ||
+            exitC.Kind!=GraphGameCommandKind.SetVisible || exitC.EntityId!=c || !exitC.Visible)
+            throw new Exception("Runtime trigger events did not preserve independent effects.");
+
         var linked=SceneGraphDraft.Create("Wires",[],sceneEntities:[b,c]);
         linked.AttachObjectScript(pair,b,track:true);
         var remapped=pair with { Nodes=pair.Nodes.Select(n=>n.Properties.ContainsKey("key")

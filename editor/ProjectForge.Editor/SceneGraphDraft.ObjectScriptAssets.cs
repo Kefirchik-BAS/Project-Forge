@@ -282,7 +282,8 @@ internal sealed partial class SceneGraphDraft
     internal sealed record FileEdit(Guid Owner, Guid Node, string Type, string Field,
         JsonElement Baseline, JsonElement Local, JsonElement Incoming, bool IsVariable=false,bool IsWiring=false,
         Dictionary<Guid,Guid>? Added=null,Guid[]? Removed=null,bool LocalRemoval=false,Dictionary<Guid,Guid>? Bindings=null,
-        Dictionary<Guid,GraphVariable>? AddedVariables=null)
+        Dictionary<Guid,GraphVariable>? AddedVariables=null,Dictionary<Guid,GraphEvent>? AddedEvents=null,
+        Dictionary<Guid,string>? EventKeys=null)
     {
         internal bool Conflict => LocalRemoval || !JsonElement.DeepEquals(Baseline,Local) && !JsonElement.DeepEquals(Local,Incoming);
     }
@@ -360,6 +361,10 @@ internal sealed partial class SceneGraphDraft
         var locals = Document.Variables.ToDictionary(v=>v.Id);
         var incomingVars = package.Variables.ToDictionary(v=>v.Id);
         var reservedNames = Document.Variables.Select(v=>v.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var reservedKeys = Document.Nodes.Where(n=>IsKeyEvent(n.NodeTypeId))
+            .Select(n=>(n.NodeTypeId,ReadValue(n,"key") ?? "")).ToHashSet();
+        var reservedTriggers = Document.Nodes.Where(n=>IsTrigger(n.NodeTypeId))
+            .Select(n=>(n.NodeTypeId,ReadId(n,"entity_id") ?? Guid.Empty)).ToHashSet();
         int matched = 0, skipped = 0;
         foreach (var link in ReadLinks(Document))
         {
@@ -374,11 +379,45 @@ internal sealed partial class SceneGraphDraft
                     incomingVars.Keys.Where(id=>!link.Defaults.ContainsKey(id)).ToArray();
                 if (newVariables.Length>0 && (package.Functions.Length!=0 ||
                     Document.Variables.Length+newVariables.Length>32)) return false;
-                if (!_sceneEntities.Contains(link.Owner) || package.Nodes.Length>64 ||
-                    package.Events.Any(e=>!ids.TryGetValue(e.EntryNodeId,out var id)||!roots.Contains(id))) return false;
+                if (!_sceneEntities.Contains(link.Owner) || package.Nodes.Length>64) return false;
+                var existingEvents=package.Events.Where(e=>ids.ContainsKey(e.EntryNodeId)).ToArray();
+                var newEvents=package.Events.Where(e=>!ids.ContainsKey(e.EntryNodeId)).ToArray();
+                if (existingEvents.Length==0 || existingEvents.Any(e=>!roots.Contains(ids[e.EntryNodeId])) ||
+                    link.Nodes.Where(p=>roots.Contains(p.Value)).Any(p=>existingEvents.All(e=>e.EntryNodeId!=p.Key)) ||
+                    Document.Events.Length+newEvents.Length>64) return false;
+                var anchor=existingEvents[0].EntryNodeId;
                 var added=source.Keys.Except(ids.Keys).ToDictionary(id=>id,_=>Guid.NewGuid());
                 var removed=ids.Keys.Except(source.Keys).ToArray();
                 bool localRemoval=false;
+                var eventNodes=newEvents.SelectMany(e=>GraphObjectScriptPackageFile.Reachable(package,e.EntryNodeId)).ToHashSet();
+                // Only complete independent new handlers can be appended; no shared old branch is reassigned.
+                if (eventNodes.Any(id=>!added.ContainsKey(id)) ||
+                    existingEvents.Any(e=>GraphObjectScriptPackageFile.Reachable(package,e.EntryNodeId).Overlaps(eventNodes))) return false;
+                var candidateKeys=new HashSet<(string,string)>(reservedKeys);
+                var candidateTriggers=new HashSet<(string,Guid)>(reservedTriggers);
+                var chosenKeys=new Dictionary<Guid,string>();
+                var preferred=new Dictionary<string,string>();
+                foreach (var ev in existingEvents.Where(e=>IsKeyEvent(e.EventTypeId)))
+                    if (ReadValue(source[ev.EntryNodeId],"key") is {} original &&
+                        nodes.TryGetValue(ids[ev.EntryNodeId],out var localNode) &&
+                        ReadValue(localNode,"key") is {} localKey) preferred.TryAdd(original,localKey);
+                foreach (var ev in newEvents)
+                {
+                    if (!ObjectEventAvailable(link.Owner,ev.EventTypeId)) return false;
+                    if (IsKeyEvent(ev.EventTypeId))
+                    {
+                        string original=ReadValue(source[ev.EntryNodeId],"key") ?? "";
+                        string want=preferred.GetValueOrDefault(original,original);
+                        bool Free(string key)=>!candidateKeys.Contains((ev.EventTypeId,key));
+                        var key=GraphInputKeys.All.FirstOrDefault(k=>k==want && Free(k)) ??
+                            GraphInputKeys.All.FirstOrDefault(Free);
+                        if (key is null) return false;
+                        candidateKeys.Add((ev.EventTypeId,key));
+                        chosenKeys.Add(ev.EntryNodeId,key);
+                        preferred.TryAdd(original,key);
+                    }
+                    else if (!candidateTriggers.Add((ev.EventTypeId,link.Owner))) return false;
+                }
                 var newIds = newVariables.ToHashSet();
                 // New declarations can enter only together with the new nodes that use them.
                 if (newIds.Count>0 && source.Values.Where(n=>!added.ContainsKey(n.Id)).Any(n=>
@@ -393,9 +432,11 @@ internal sealed partial class SceneGraphDraft
                     foreach (var id in added.Keys)
                     {
                         var action=source[id];
-                        if (incomingNotes.ContainsKey(id) ||
-                            (!action.Properties.ContainsKey("entity_id") && !ScriptIntegerNode(action.NodeTypeId)) ||
-                            action.Properties.Keys.Any(k=>k!="entity_id" && !TrackedField(k))) return false;
+                        bool newHandler=eventNodes.Contains(id);
+                        if ((!newHandler && incomingNotes.ContainsKey(id)) ||
+                            (!newHandler && !action.Properties.ContainsKey("entity_id") && !ScriptIntegerNode(action.NodeTypeId)) ||
+                            action.Properties.Keys.Any(k=>k!="entity_id" && !TrackedField(k) &&
+                                !(newHandler && IsKeyEvent(action.NodeTypeId) && k=="key"))) return false;
                         foreach (var key in action.Properties.Keys.Where(GraphObjectScriptPackageFile.VariableProperty))
                             if (ReadId(action,key) is not Guid variable || (link.Defaults?.ContainsKey(variable)!=true && !newIds.Contains(variable)))
                                 return false;
@@ -440,9 +481,13 @@ internal sealed partial class SceneGraphDraft
                         bindings.Add(id,variable.Id);
                         declarations.Add(id,variable);
                     }
-                    edits.Add(new(link.Owner,ids[package.Events[0].EntryNodeId],"","wiring",baseline,current,proposed,IsWiring:true,
+                    reservedKeys=candidateKeys;
+                    reservedTriggers=candidateTriggers;
+                    var events=newEvents.ToDictionary(e=>e.EntryNodeId,e=>e with
+                    { Id=Guid.NewGuid(),EntryNodeId=ids[e.EntryNodeId],Name=package.Name });
+                    edits.Add(new(link.Owner,ids[anchor],"","wiring",baseline,current,proposed,IsWiring:true,
                         Added:added,Removed:removed.Select(id=>ids[id]).ToArray(),LocalRemoval:localRemoval,
-                        Bindings:bindings,AddedVariables:declarations));
+                        Bindings:bindings,AddedVariables:declarations,AddedEvents:events,EventKeys:chosenKeys));
                 }
                 else if (newIds.Count>0) return false;
                 return true;
@@ -517,24 +562,33 @@ internal sealed partial class SceneGraphDraft
                     next=next with { Variables=next.Variables.Concat(declarations.Values).ToArray() };
                 }
                 var anchor=next.Nodes.Single(n=>n.Id==edit.Node).Position;
-                var origin=review.Package.Nodes.Single(n=>n.Id==review.Package.Events[0].EntryNodeId).Position;
+                var originId=link.Nodes.Single(p=>p.Value==edit.Node).Key;
+                var origin=review.Package.Nodes.Single(n=>n.Id==originId).Position;
                 foreach (var id in link.Nodes.Where(p=>removed.Contains(p.Value)).Select(p=>p.Key).ToArray())
                 {
                     link.Nodes.Remove(id);
                     link.Values.Remove(id);
                 }
+                var notes=GraphNodeNotes.Read(next) ?? throw GraphObjectScriptPackageFile.Invalid();
+                var incomingNotes=GraphNodeNotes.Read(review.Package) ?? throw GraphObjectScriptPackageFile.Invalid();
                 var actions=review.Package.Nodes.Where(n=>added.ContainsKey(n.Id)).Select(n=>
                 {
                     link.Nodes.Add(n.Id,added[n.Id]);
                     var properties=new Dictionary<string,JsonElement>(n.Properties);
                     if (properties.ContainsKey("entity_id")) properties["entity_id"]=JsonSerializer.SerializeToElement(link.Owner);
+                    if (edit.EventKeys?.TryGetValue(n.Id,out var eventKey)==true)
+                        properties["key"]=JsonSerializer.SerializeToElement(eventKey);
+                    if (incomingNotes.TryGetValue(n.Id,out var note)) notes[added[n.Id]]=note;
                     foreach (var key in n.Properties.Keys.Where(GraphObjectScriptPackageFile.VariableProperty))
                         properties[key]=JsonSerializer.SerializeToElement(link.Defaults![ReadId(n,key)!.Value].Local);
                     link.Values.Add(n.Id,properties.Where(p=>TrackedField(p.Key)).ToDictionary(p=>p.Key,p=>p.Value));
                     return n with { Id=added[n.Id],Properties=properties,Position=n.Position with {
                         X=anchor.X+(n.Position.X-origin.X),Y=anchor.Y+(n.Position.Y-origin.Y) } };
                 }).ToArray();
-                next=next with { Nodes=next.Nodes.Where(n=>!removed.Contains(n.Id)).Concat(actions).ToArray() };
+                next=GraphNodeNotes.Write(next with {
+                    Nodes=next.Nodes.Where(n=>!removed.Contains(n.Id)).Concat(actions).ToArray(),
+                    Events=next.Events.Concat(edit.AddedEvents?.Values.AsEnumerable() ?? Enumerable.Empty<GraphEvent>()).ToArray()
+                },notes);
                 if (next.Nodes.Length>GraphCompiler.MaxNodes) throw GraphObjectScriptPackageFile.Invalid();
             }
             var retained=next.Connections.Where(c=>!members.Contains(c.FromNodeId)).ToArray();
