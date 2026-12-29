@@ -484,6 +484,22 @@ public partial class MainWindow
     private static void VerifyTrackedScriptUpdates()
     {
         Guid a=Guid.NewGuid(), b=Guid.NewGuid(), c=Guid.NewGuid();
+        var paramsDraft=SceneGraphDraft.Create("Owned",[],sceneEntities:[a,b]);
+        var firstParam=paramsDraft.SaveObjectParameter(a,"Door","Charge",7);
+        var secondParam=paramsDraft.SaveObjectParameter(b,"Door","Charge",14);
+        var savedParams=GraphJson.Parse(GraphJson.Serialize(paramsDraft.Document));
+        paramsDraft=new SceneGraphDraft(savedParams,[],sceneEntities:[a,b]);
+        var ownerMap=SceneGraphDraft.ParameterOwners(savedParams);
+        if(ownerMap[firstParam].Entity!=a || ownerMap[secondParam].Entity!=b ||
+            savedParams.Variables.Single(v=>v.Id==secondParam).DefaultValue?.ToString()!="14")
+            throw new Exception("Object parameters collided after reload.");
+        paramsDraft.SaveObjectParameter(a,"Renamed","Battery",3,firstParam);
+        if(SceneGraphDraft.ParameterOwners(paramsDraft.Document)[firstParam].Label!="Battery")
+            throw new Exception("Parameter identity lost on rename.");
+        paramsDraft.DeleteObjectParameter(b,secondParam);
+        paramsDraft.Undo(false);
+        if(!SceneGraphDraft.ParameterOwners(paramsDraft.Document).ContainsKey(secondParam))
+            throw new Exception("Parameter undo lost ownership.");
         var local=SceneGraphDraft.Create("Inline",[],sceneEntities:[a]);
         var snapshot=local.Document;
         foreach(var op in new[]{GraphNodeTypes.BranchIntGt,GraphNodeTypes.BranchIntLe,GraphNodeTypes.BranchIntNe})

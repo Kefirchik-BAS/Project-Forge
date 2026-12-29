@@ -72,6 +72,7 @@ internal sealed partial class SceneGraphDraft
     internal Guid AttachObjectScript(GraphDocument package,Guid target,string? key=null,bool track=false,GraphDocument? sourceFile=null)
     {
         var (next,entry)=PrepareObjectScriptAttachment(package,target,key);
+        next=BindImportedParameters(next,target,next.Variables.Skip(Document.Variables.Length));
         if (track) next = TrackAttachment(next,sourceFile ?? package,target);
         Change(next);return entry;
     }
@@ -560,6 +561,7 @@ internal sealed partial class SceneGraphDraft
                         link.Defaults!.Add(original,new LinkedVariable(variable.Id,
                             variable.DefaultValue ?? JsonSerializer.SerializeToElement(0)));
                     next=next with { Variables=next.Variables.Concat(declarations.Values).ToArray() };
+                    next=BindImportedParameters(next,edit.Owner,declarations.Values);
                 }
                 var anchor=next.Nodes.Single(n=>n.Id==edit.Node).Position;
                 var originId=link.Nodes.Single(p=>p.Value==edit.Node).Key;

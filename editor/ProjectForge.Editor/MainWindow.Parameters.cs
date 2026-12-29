@@ -173,6 +173,19 @@ public partial class MainWindow
             };
             menu.Items.Add(option);
         }
+        // Route parameter editing through the graph session so revision checks and undo remain shared.
+        if(identity is {} targetKey && !favoritesOnly && _groupSelection.Length<=1 &&
+            !_fixedObjects.Contains(targetKey.Entity) &&
+            (!searching || terms.All(term=>EditorLocalization.Get("OwnParameters").Contains(term,StringComparison.OrdinalIgnoreCase))))
+        {
+            var parameters=new MenuItem { Header=EditorLocalization.Get("OwnParameters"),Name="InspectorOwnedParameters" };
+            ToolTip.SetTip(parameters,EditorLocalization.Get("OwnHint"));
+            parameters.Click+=async (_,_)=>{
+                if(InspectorIdentity(_selectedEntityId)!=targetKey || _fixedObjects.Contains(targetKey.Entity))return;
+                await ShowSceneGraphAsync(initialObject:targetKey.Entity);
+            };
+            menu.Items.Add(parameters);
+        }
         var canAdd = menu.Items.Count > 0;
         InspectorSearchStatus.IsVisible = (searching || favoritesOnly) && visibleMatches == 0;
         InspectorSearchStatus.Text = EditorLocalization.Get(favoritesOnly && !InspectorWorkspacePreferences.FavoriteSections.Any(_openedParameters.IsFavorite)
