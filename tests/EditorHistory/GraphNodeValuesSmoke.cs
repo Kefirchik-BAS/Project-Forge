@@ -383,6 +383,10 @@ public partial class MainWindow
             await Until(()=>P<ListBox>("GraphQuickAddResults").Items.Count==6,"Gameplay group did not expose six functions.");
             P<TextBox>("GraphQuickAddSearch").Text=EditorLocalization.Get("GraphRecipeExchange");
             await Until(()=>P<ListBox>("GraphQuickAddResults").Items.Count==1&&P<Button>("GraphQuickAddConfirm").IsEnabled,"Gameplay exchange not found.");
+            P<TextBox>("GraphQuickAddSearch").Text=EditorLocalization.Get("GraphFunctionLibraryStates");
+            await Until(()=>P<ListBox>("GraphQuickAddResults").Items.Count==6,"State group did not expose six functions.");
+            P<TextBox>("GraphQuickAddSearch").Text=EditorLocalization.Get("GraphRecipeHysteresis");
+            await Until(()=>P<ListBox>("GraphQuickAddResults").Items.Count==1&&P<Button>("GraphQuickAddConfirm").IsEnabled,"Threshold switch not found.");
             Click(P<Button>("GraphQuickAddCancel"));await Until(()=>!palette!.IsVisible,"Gameplay palette cancel failed.");
             if(!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke))throw new Exception("Gameplay browsing changed draft.");
             await Task.Delay(50);
@@ -395,11 +399,17 @@ public partial class MainWindow
             Window? library=null;
             await Until(()=>{library=editor.OwnedWindows.SingleOrDefault(w=>w.Name=="GraphFunctionLibraryDialog"&&w.IsVisible);return library is not null;},"Function library missing.");
             T L<T>(string name) where T:Control=>library!.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
-            L<ComboBox>("GraphFunctionLibrarySource").SelectedIndex=L<ComboBox>("GraphFunctionLibrarySource").Items.Count-1;
+            L<ComboBox>("GraphFunctionLibrarySource").SelectedIndex=L<ComboBox>("GraphFunctionLibrarySource").Items.Count-2;
             await Until(()=>L<ComboBox>("GraphFunctionLibraryPicker").Items.Count==6,"Gameplay library selection missing.");
             L<TextBox>("GraphFunctionLibrarySearch").Text=EditorLocalization.Get("GraphRecipeExchange");
             await Until(()=>L<ComboBox>("GraphFunctionLibraryPicker").Items.Count==1&&
                 L<TextBlock>("GraphFunctionLibraryInfo").Text!.Contains(EditorLocalization.Get("GraphRecipeCapacity")),"Gameplay library preview missing.");
+            L<TextBox>("GraphFunctionLibrarySearch").Text="";
+            L<ComboBox>("GraphFunctionLibrarySource").SelectedIndex=L<ComboBox>("GraphFunctionLibrarySource").Items.Count-1;
+            await Until(()=>L<ComboBox>("GraphFunctionLibraryPicker").Items.Count==6,"State library selection missing.");
+            L<TextBox>("GraphFunctionLibrarySearch").Text=EditorLocalization.Get("GraphRecipeCooldown");
+            await Until(()=>L<ComboBox>("GraphFunctionLibraryPicker").Items.Count==1&&
+                L<TextBlock>("GraphFunctionLibraryInfo").Text!.Contains(EditorLocalization.Get("GraphRecipeElapsed")),"State library preview missing.");
             library!.Close();await Until(()=>!library.IsVisible,"Library did not close.");
             if(!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke))throw new Exception("Gameplay library browsing changed graph.");
             Click(Find<ToggleButton>("GraphSidebarNavigationTab"));
@@ -745,6 +755,7 @@ public partial class MainWindow
         ready.Undo(false);if(!ReferenceEquals(ready.Document,imported))throw new Exception("Local function call was not one undo.");
         ready.Undo(false);if(!ReferenceEquals(ready.Document,originalReady))throw new Exception("Ready function package was not one undo.");
         VerifyGameplayFunctionRecipes();
+        VerifyStateFunctionRecipes();
     }
 
     /// <summary>Exercise each independent gameplay package through the actual import, call and runtime boundary values.</summary>
@@ -780,6 +791,37 @@ public partial class MainWindow
         Check("GraphRecipeExchange",[8,-1,0,1,10],[8,0,0]);Check("GraphRecipeExchange",[8,1,0,-1,10],[8,0,0]);
         Check("GraphRecipeCrossUp",[4,5,5],[1]);Check("GraphRecipeCrossUp",[5,8,5],[0]);Check("GraphRecipeCrossUp",[int.MinValue,int.MaxValue,0],[1]);
         Check("GraphRecipeCrossUp",[int.MaxValue,int.MinValue,0],[0]);
+    }
+
+    /// <summary>Run each state package through independent import and runtime, including boundary values.</summary>
+    private static void VerifyStateFunctionRecipes()
+    {
+        var catalog=GraphFunctionRecipeCatalog.CreateStates();
+        var functions=new SceneGraphDraft(catalog,[]).LocalFunctions();
+        if(functions.Length!=6||catalog.Variables.Length!=0)throw new Exception("Game states catalog scope.");
+        void Check(string key,int[] args,int[] expected)
+        {
+            var function=functions.Single(f=>f.Name==EditorLocalization.Get(key));var package=GraphFunctionPackage.Capture(catalog,function.Id);
+            var draft=SceneGraphDraft.Create("State function",[]);var start=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
+            var inputs=function.Inputs.Select((p,i)=>(p.Id,Value:System.Text.Json.JsonSerializer.SerializeToElement(args[i]))).ToDictionary(p=>p.Id,p=>p.Value);
+            var outputs=function.Outputs.Select((p,i)=>(p.Id,Name:"Result "+i)).ToDictionary(p=>p.Id,p=>p.Name);
+            draft.InsertReadyFunction(package,start,"out",new(){X=500,Y=800},new(){X=500,Y=100},new(inputs,new Dictionary<Guid,Guid>(),outputs));
+            var instance=draft.Compile().Instantiate();instance.Start();
+            var actual=expected.Select((_,i)=>instance.ReadInt(draft.Document.Variables.Single(v=>v.Name=="Result "+i).Id)).ToArray();
+            if(!actual.SequenceEqual(expected))throw new Exception(key+" ["+string.Join(",",args)+"] -> "+string.Join(",",actual));
+        }
+        Check("GraphRecipeTransition",[0,0,1],[1,1]);Check("GraphRecipeTransition",[2,0,1],[2,0]);Check("GraphRecipeTransition",[7,7,7],[7,0]);
+        Check("GraphRecipeTransition",[int.MinValue,int.MinValue,int.MaxValue],[int.MaxValue,1]);
+        Check("GraphRecipeCycleState",[0,3],[1]);Check("GraphRecipeCycleState",[2,3],[0]);Check("GraphRecipeCycleState",[-1,3],[0]);
+        Check("GraphRecipeCycleState",[3,3],[0]);Check("GraphRecipeCycleState",[0,0],[0]);Check("GraphRecipeCycleState",[int.MaxValue-2,int.MaxValue],[int.MaxValue-1]);
+        Check("GraphRecipeCooldown",[12,5],[7,0]);Check("GraphRecipeCooldown",[12,12],[0,1]);Check("GraphRecipeCooldown",[12,int.MaxValue],[0,1]);
+        Check("GraphRecipeCooldown",[12,-1],[12,0]);Check("GraphRecipeCooldown",[int.MinValue,0],[0,1]);Check("GraphRecipeCooldown",[int.MaxValue,1],[int.MaxValue-1,0]);
+        Check("GraphRecipeHysteresis",[0,5,0,10],[0]);Check("GraphRecipeHysteresis",[-1,5,0,10],[1]);Check("GraphRecipeHysteresis",[1,0,0,10],[0]);
+        Check("GraphRecipeHysteresis",[0,10,0,10],[1]);Check("GraphRecipeHysteresis",[1,5,10,0],[1]);Check("GraphRecipeHysteresis",[0,5,5,5],[1]);
+        Check("GraphRecipeHysteresis",[1,int.MinValue,int.MaxValue,int.MinValue],[0]);
+        Check("GraphRecipeEdges",[0,-1],[1,0,1]);Check("GraphRecipeEdges",[1,0],[0,1,1]);Check("GraphRecipeEdges",[1,-1],[0,0,0]);Check("GraphRecipeEdges",[0,0],[0,0,0]);
+        Check("GraphRecipeCrossDown",[9,5,5],[1]);Check("GraphRecipeCrossDown",[5,4,5],[0]);Check("GraphRecipeCrossDown",[int.MaxValue,int.MinValue,0],[1]);
+        Check("GraphRecipeCrossDown",[int.MinValue,int.MaxValue,0],[0]);
     }
 
     /// <summary>Transfer selected literals across independent branches and retain per-object state.</summary>
