@@ -10839,7 +10839,7 @@ public partial class MainWindow
     {
         var catalog=GraphFunctionRecipeCatalog.Create();
         var declarations=new SceneGraphDraft(catalog,[]).LocalFunctions();
-        if(declarations.Length!=4||catalog.Variables.Length!=0)throw new Exception("Starter function catalog scope");
+        if(declarations.Length!=12||catalog.Variables.Length!=0)throw new Exception("Starter function catalog scope");
         int[] Evaluate(string key,params int[] arguments)
         {
             var definition=declarations.Single(f=>f.Name==EditorLocalization.Get(key));
@@ -10869,6 +10869,24 @@ public partial class MainWindow
            Evaluate("GraphRecipeWrap",12,-4).Single()!=0||
            Evaluate("GraphRecipeToggle",0).Single()!=1||Evaluate("GraphRecipeToggle",int.MinValue).Single()!=0)
             throw new Exception("Built-in function boundary behaviour");
+        if(Evaluate("GraphRecipeSign",int.MinValue).Single()!=-1||Evaluate("GraphRecipeSign",0).Single()!=0||Evaluate("GraphRecipeSign",int.MaxValue).Single()!=1||
+           Evaluate("GraphRecipeAbs",int.MinValue).Single()!=int.MaxValue||Evaluate("GraphRecipeAbs",-17).Single()!=17||Evaluate("GraphRecipeAbs",0).Single()!=0||
+           Evaluate("GraphRecipeSelect",int.MinValue,11,22).Single()!=11||Evaluate("GraphRecipeSelect",0,11,22).Single()!=22||
+           Evaluate("GraphRecipeInRange",int.MinValue,int.MaxValue,int.MinValue).Single()!=1||Evaluate("GraphRecipeInRange",100,100,0).Single()!=1||
+           Evaluate("GraphRecipeInRange",101,100,0).Single()!=0||Evaluate("GraphRecipeInRange",-1,0,100).Single()!=0||
+           !Evaluate("GraphRecipeLogic",0,0).SequenceEqual(new[]{0,0})||!Evaluate("GraphRecipeLogic",0,-8).SequenceEqual(new[]{0,1})||
+           !Evaluate("GraphRecipeLogic",8,0).SequenceEqual(new[]{0,1})||!Evaluate("GraphRecipeLogic",-8,8).SequenceEqual(new[]{1,1})||
+           !Evaluate("GraphRecipeSafeDivide",-17,5).SequenceEqual(new[]{-3,-2,1})||!Evaluate("GraphRecipeSafeDivide",17,-5).SequenceEqual(new[]{-3,2,1})||
+           !Evaluate("GraphRecipeSafeDivide",int.MinValue,-1).SequenceEqual(new[]{0,0,0})||!Evaluate("GraphRecipeSafeDivide",5,0).SequenceEqual(new[]{0,0,0})||
+           !Evaluate("GraphRecipeSafeDivide",int.MinValue,1).SequenceEqual(new[]{int.MinValue,0,1})||
+           !Evaluate("GraphRecipeSpend",4,5).SequenceEqual(new[]{4,0})||!Evaluate("GraphRecipeSpend",4,-1).SequenceEqual(new[]{4,0})||
+           !Evaluate("GraphRecipeSpend",5,5).SequenceEqual(new[]{0,1})||!Evaluate("GraphRecipeSpend",int.MinValue,0).SequenceEqual(new[]{int.MinValue,0})||
+           !Evaluate("GraphRecipeSpend",int.MaxValue,int.MaxValue).SequenceEqual(new[]{0,1}))
+            throw new Exception("Extended recipe boundary behaviour");
+        foreach(var (a,b) in new (int,int)[]{(int.MaxValue,1),(int.MinValue,-1),(int.MinValue,int.MinValue),(int.MaxValue,int.MaxValue),
+            (int.MaxValue,int.MinValue),(0,int.MinValue),(0,int.MaxValue),(-6,8),(33,-12),(0,0)})
+            if(Evaluate("GraphRecipeSaturatingAdd",a,b).Single()!=(int)Math.Clamp((long)a+b,int.MinValue,int.MaxValue))
+                throw new Exception("Saturating recipe boundary behaviour");
         var project=await _projectService.CreateAsync(root.FullName,"Graph starter recipes");
         var scene=await _projectService.LoadMainSceneAsync(project);
         var dialog=new GraphEditorWindow(project,scene,null);
@@ -10880,8 +10898,23 @@ public partial class MainWindow
             Find<Button>(dialog,"GraphFunctionLibrary").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(150);
             var library=dialog.OwnedWindows.Single(w=>w.Name=="GraphFunctionLibraryDialog"&&w.IsVisible);
             var options=Find<ComboBox>(library,"GraphFunctionLibraryPicker");
-            if(Find<ComboBox>(library,"GraphFunctionLibrarySource").SelectedIndex!=1||options.Items.Count!=4)
+            if(Find<ComboBox>(library,"GraphFunctionLibrarySource").SelectedIndex!=1||options.Items.Count!=12)
                 throw new Exception("Empty graph should open ready functions by default");
+            var sourcePicker=Find<ComboBox>(library,"GraphFunctionLibrarySource");
+            sourcePicker.SelectedIndex=0;
+            for(int i=0;i<100&&options.Items.Count!=0;i++)await Task.Delay(20);
+            sourcePicker.SelectedIndex=1;
+            for(int i=0;i<100&&options.Items.Count!=12;i++)await Task.Delay(20);
+            if(options.Items.Count!=12)throw new Exception("Built-in source required redundant loading.");
+            var search=Find<TextBox>(library,"GraphFunctionLibrarySearch");
+            search.Text=EditorLocalization.Get("GraphRecipeSafeDivide");
+            for(int i=0;i<100&&options.Items.Count!=1;i++)await Task.Delay(20);
+            var info=Find<TextBlock>(library,"GraphFunctionLibraryInfo");
+            if(options.Items.Count!=1||!(info.Text??"").Contains(EditorLocalization.Get("GraphRecipeDivisor")+" = 1")||
+                !(info.Text??"").Contains(EditorLocalization.Get("GraphRecipeQuotient")+" = 0"))
+                throw new Exception("Ready function search or parameter preview failed.");
+            search.Text="";
+            for(int i=0;i<100&&options.Items.Count!=12;i++)await Task.Delay(20);
             options.SelectedIndex=2;await Task.Delay(60);
             Find<Button>(library,"GraphFunctionLibraryImportCall").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(150);
             if(Find<ComboBox>(dialog,"GraphFunctionTarget").SelectedItem?.ToString()!=EditorLocalization.Get("GraphRecipeWrap"))
@@ -10891,7 +10924,7 @@ public partial class MainWindow
             Find<Button>(dialog,"GraphFunctionLibrary").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(130);
             library=dialog.OwnedWindows.Single(w=>w.Name=="GraphFunctionLibraryDialog"&&w.IsVisible);
             options=Find<ComboBox>(library,"GraphFunctionLibraryPicker");
-            if(options.Items.Count!=4||Find<ComboBox>(library,"GraphFunctionLibrarySource").SelectedIndex!=1)
+            if(options.Items.Count!=12||Find<ComboBox>(library,"GraphFunctionLibrarySource").SelectedIndex!=1)
                 throw new Exception("Combined copy undo left local declarations");
             options.SelectedIndex=2;await Task.Delay(60);
             Find<Button>(library,"GraphFunctionLibraryImport").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(150);
