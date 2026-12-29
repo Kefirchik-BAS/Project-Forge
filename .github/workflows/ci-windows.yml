@@ -19,6 +19,59 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  windows-recipes:
+    if: github.event_name != 'pull_request'
+    name: Редактор · механики Windows
+    runs-on: windows-2022
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: Настройка нативной библиотеки
+        run: cmake --preset windows-msvc
+      - name: Сборка только ABI для оконной проверки
+        run: cmake --build out/build/windows-msvc --config Release --target forge_abi_shared --parallel 4
+      - name: Механики, диалоги и переходы между сценами
+        shell: pwsh
+        run: |
+          # Release JIT для полной оконной проверки; отдельные промежуточные файлы
+          # не смешивают тестовый редактор с последующей упаковкой обычной сборки.
+          dotnet build editor/ProjectForge.Editor/ProjectForge.Editor.csproj -c Release -p:ForgeEditorTest=true -p:IntermediateOutputPath=obj/Release/forge-smoke/ -o out/test-window
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:FORGE_CAPTURE_WINDOWS = '1'
+          # В автоматическом каноническом прогоне тот же сквозной C# экспорт выполнится ниже с настоящим пакетом.
+          if ($env:GITHUB_EVENT_NAME -in @('pull_request', 'push')) { $env:FORGE_TEST_PACKAGED_EXPORT_FOLLOWS = '1' }
+          $env:FORGE_WINDOW_PART = 'recipes'
+          $timer = [Diagnostics.Stopwatch]::StartNew()
+          $p = Start-Process out/test-window/ProjectForge.Editor.exe -PassThru -RedirectStandardError "$env:RUNNER_TEMP/window.err" -RedirectStandardOutput "$env:RUNNER_TEMP/window.out"
+          if (!$p.WaitForExit(900000)) {
+            $p.Kill()
+            $p.WaitForExit()
+            Write-Host "Проверка окна: $($timer.Elapsed.TotalSeconds) с (лимит 900 с)"
+            Get-Content "$env:RUNNER_TEMP/window.out" -Tail 80 -ErrorAction SilentlyContinue
+            Get-Content "$env:RUNNER_TEMP/window.err" -ErrorAction SilentlyContinue
+            throw 'Превышено время проверки окна'
+          }
+          Write-Host "Проверка окна: $($timer.Elapsed.TotalSeconds) с"
+          Get-Content "$env:RUNNER_TEMP/window.out" -Tail 80 -ErrorAction SilentlyContinue
+          Get-Content "$env:RUNNER_TEMP/window.err"
+          if ($p.ExitCode -ne 0) { throw "Ошибка проверки сцены $($p.ExitCode)" }
+
+      - name: Полный журнал времени оконной проверки Windows
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: editor-recipes-log-${{ github.run_number }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/window.out
+            ${{ runner.temp }}/window.err
+          if-no-files-found: ignore
+          retention-days: 7
+
+
   windows-build:
     name: Windows 2022 / x64
     runs-on: windows-2022
@@ -74,6 +127,7 @@ jobs:
           $env:FORGE_CAPTURE_WINDOWS = '1'
           # В автоматическом каноническом прогоне тот же сквозной C# экспорт выполнится ниже с настоящим пакетом.
           if ($env:GITHUB_EVENT_NAME -in @('pull_request', 'push')) { $env:FORGE_TEST_PACKAGED_EXPORT_FOLLOWS = '1' }
+          $env:FORGE_WINDOW_PART = 'core'
           $timer = [Diagnostics.Stopwatch]::StartNew()
           $p = Start-Process out/test-window/ProjectForge.Editor.exe -PassThru -RedirectStandardError "$env:RUNNER_TEMP/window.err" -RedirectStandardOutput "$env:RUNNER_TEMP/window.out"
           # Полная проверка дважды дошла до разных поздних стадий при 600 с. Конечный предел

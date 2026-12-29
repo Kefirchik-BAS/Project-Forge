@@ -17364,6 +17364,52 @@ public partial class MainWindow
         return Task.CompletedTask;
     }
 
+    /// <summary>Run the same independent recipe checks in a fresh CI window or inline during local tests.</summary>
+    private async Task VerifyRecipeBatchAsync(DirectoryInfo root)
+    {
+        await TraceSmokeStageAsync(nameof(VerifyInteractionScriptAsync), () => VerifyInteractionScriptAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyCollectibleRecipeAsync), () => VerifyCollectibleRecipeAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyObjectiveGateRecipeAsync), () => VerifyObjectiveGateRecipeAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyCompositeGateRecipeAsync), () => VerifyCompositeGateRecipeAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyExistingCompositeGateEditAsync), () => VerifyExistingCompositeGateEditAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyConsumableRecipeAsync), () => VerifyConsumableRecipeAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyExistingMissionHudEditAsync), () => VerifyExistingMissionHudEditAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyMissionHudRecipeAsync), () => VerifyMissionHudRecipeAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyStateIndicatorRecipeAsync), () => VerifyStateIndicatorRecipeAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyQuestTurnInRecipeAsync), () => VerifyQuestTurnInRecipeAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyLinkedQuestMissionHudEditAsync), () => VerifyLinkedQuestMissionHudEditAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyInventoryHudCountersAsync), () => VerifyInventoryHudCountersAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyCollectionDeliveryRecipeAsync), () => VerifyCollectionDeliveryRecipeAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyCollectionObjectiveRecipeAsync), () => VerifyCollectionObjectiveRecipeAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyCollectibleGroupRecipeAsync), () => VerifyCollectibleGroupRecipeAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyBoundedCollectibleAsync), () => VerifyBoundedCollectibleAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyExistingQuestTurnInEditAsync), () => VerifyExistingQuestTurnInEditAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyRepeatableExchangeRecipeAsync), () => VerifyRepeatableExchangeRecipeAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyTwoResourceCraftingAsync), () => VerifyTwoResourceCraftingAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyStorageTransferAsync), () => VerifyStorageTransferAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifySharedSwitchRecipeAsync), () => VerifySharedSwitchRecipeAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyProgressZoneRecipeAsync), () => VerifyProgressZoneRecipeAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyExistingProgressZoneEditAsync), () => VerifyExistingProgressZoneEditAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyTimedActivationRecipeAsync), () => VerifyTimedActivationRecipeAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyExistingTimedActivationEditAsync), () => VerifyExistingTimedActivationEditAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyExistingBranchConversationEditAsync), () => VerifyExistingBranchConversationEditAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyExistingChoicePortalEditAsync), () => VerifyExistingChoicePortalEditAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyChoicePortalRecipeAsync), () => VerifyChoicePortalRecipeAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyBranchConversationRecipeAsync), () => VerifyBranchConversationRecipeAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyStagedConversationRecipeAsync), () => VerifyStagedConversationRecipeAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyExistingStagedConversationTextAsync), () => VerifyExistingStagedConversationTextAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyGameMasterVolumeAsync), () => VerifyGameMasterVolumeAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyGameLaunchContinueAsync), () => VerifyGameLaunchContinueAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyGameEndingAsync), () => VerifyGameEndingAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyGameBriefingAsync), () => VerifyGameBriefingAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyGameSaveSlotReviewAsync), () => VerifyGameSaveSlotReviewAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyGameNewSessionAsync), () => VerifyGameNewSessionAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyProjectSharedKeyPickerAsync), () => VerifyProjectSharedKeyPickerAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyExistingLockedPortalEditAsync), () => VerifyExistingLockedPortalEditAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyCollectionPortalEditAsync), () => VerifyCollectionPortalEditAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyLockedPortalRecipeAsync), () => VerifyLockedPortalRecipeAsync(root));
+    }
+
     private async Task VerifyExampleAsync(DirectoryInfo root)
     {
         VerifyUpdateArchive(root.FullName);
@@ -17479,47 +17525,8 @@ public partial class MainWindow
         await TraceSmokeStageAsync(nameof(VerifyInspectionGraphNavigationAsync), () => VerifyInspectionGraphNavigationAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyInspectionPortalRepairAsync), () => VerifyInspectionPortalRepairAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyTriggerTimelineAsync), () => VerifyTriggerTimelineAsync(root));
-        await TraceSmokeStageAsync(nameof(VerifyInteractionScriptAsync), () => VerifyInteractionScriptAsync(root));
-        await TraceSmokeStageAsync(nameof(VerifyCollectibleRecipeAsync), () => VerifyCollectibleRecipeAsync(root));
-        await TraceSmokeStageAsync(nameof(VerifyObjectiveGateRecipeAsync), () => VerifyObjectiveGateRecipeAsync(root));
-        await TraceSmokeStageAsync(nameof(VerifyCompositeGateRecipeAsync), () => VerifyCompositeGateRecipeAsync(root));
-        await TraceSmokeStageAsync(nameof(VerifyExistingCompositeGateEditAsync), () => VerifyExistingCompositeGateEditAsync(root));
-        await TraceSmokeStageAsync(nameof(VerifyConsumableRecipeAsync), () => VerifyConsumableRecipeAsync(root));
-        await TraceSmokeStageAsync(nameof(VerifyExistingMissionHudEditAsync), () => VerifyExistingMissionHudEditAsync(root));
-        await TraceSmokeStageAsync(nameof(VerifyMissionHudRecipeAsync), () => VerifyMissionHudRecipeAsync(root));
-        await TraceSmokeStageAsync(nameof(VerifyStateIndicatorRecipeAsync), () => VerifyStateIndicatorRecipeAsync(root));
-        await TraceSmokeStageAsync(nameof(VerifyQuestTurnInRecipeAsync), () => VerifyQuestTurnInRecipeAsync(root));
-        await TraceSmokeStageAsync(nameof(VerifyLinkedQuestMissionHudEditAsync), () => VerifyLinkedQuestMissionHudEditAsync(root));
-        await TraceSmokeStageAsync(nameof(VerifyInventoryHudCountersAsync), () => VerifyInventoryHudCountersAsync(root));
-        await TraceSmokeStageAsync(nameof(VerifyCollectionDeliveryRecipeAsync), () => VerifyCollectionDeliveryRecipeAsync(root));
-        await TraceSmokeStageAsync(nameof(VerifyCollectionObjectiveRecipeAsync), () => VerifyCollectionObjectiveRecipeAsync(root));
-        await TraceSmokeStageAsync(nameof(VerifyCollectibleGroupRecipeAsync), () => VerifyCollectibleGroupRecipeAsync(root));
-        await TraceSmokeStageAsync(nameof(VerifyBoundedCollectibleAsync), () => VerifyBoundedCollectibleAsync(root));
-        await TraceSmokeStageAsync(nameof(VerifyExistingQuestTurnInEditAsync), () => VerifyExistingQuestTurnInEditAsync(root));
-        await TraceSmokeStageAsync(nameof(VerifyRepeatableExchangeRecipeAsync), () => VerifyRepeatableExchangeRecipeAsync(root));
-        await TraceSmokeStageAsync(nameof(VerifyTwoResourceCraftingAsync), () => VerifyTwoResourceCraftingAsync(root));
-        await TraceSmokeStageAsync(nameof(VerifyStorageTransferAsync), () => VerifyStorageTransferAsync(root));
-        await TraceSmokeStageAsync(nameof(VerifySharedSwitchRecipeAsync), () => VerifySharedSwitchRecipeAsync(root));
-        await TraceSmokeStageAsync(nameof(VerifyProgressZoneRecipeAsync), () => VerifyProgressZoneRecipeAsync(root));
-        await TraceSmokeStageAsync(nameof(VerifyExistingProgressZoneEditAsync), () => VerifyExistingProgressZoneEditAsync(root));
-        await TraceSmokeStageAsync(nameof(VerifyTimedActivationRecipeAsync), () => VerifyTimedActivationRecipeAsync(root));
-        await TraceSmokeStageAsync(nameof(VerifyExistingTimedActivationEditAsync), () => VerifyExistingTimedActivationEditAsync(root));
-        await TraceSmokeStageAsync(nameof(VerifyExistingBranchConversationEditAsync), () => VerifyExistingBranchConversationEditAsync(root));
-        await TraceSmokeStageAsync(nameof(VerifyExistingChoicePortalEditAsync), () => VerifyExistingChoicePortalEditAsync(root));
-        await TraceSmokeStageAsync(nameof(VerifyChoicePortalRecipeAsync), () => VerifyChoicePortalRecipeAsync(root));
-        await TraceSmokeStageAsync(nameof(VerifyBranchConversationRecipeAsync), () => VerifyBranchConversationRecipeAsync(root));
-        await TraceSmokeStageAsync(nameof(VerifyStagedConversationRecipeAsync), () => VerifyStagedConversationRecipeAsync(root));
-        await TraceSmokeStageAsync(nameof(VerifyExistingStagedConversationTextAsync), () => VerifyExistingStagedConversationTextAsync(root));
-        await TraceSmokeStageAsync(nameof(VerifyGameMasterVolumeAsync), () => VerifyGameMasterVolumeAsync(root));
-        await TraceSmokeStageAsync(nameof(VerifyGameLaunchContinueAsync), () => VerifyGameLaunchContinueAsync(root));
-        await TraceSmokeStageAsync(nameof(VerifyGameEndingAsync), () => VerifyGameEndingAsync(root));
-        await TraceSmokeStageAsync(nameof(VerifyGameBriefingAsync), () => VerifyGameBriefingAsync(root));
-        await TraceSmokeStageAsync(nameof(VerifyGameSaveSlotReviewAsync), () => VerifyGameSaveSlotReviewAsync(root));
-        await TraceSmokeStageAsync(nameof(VerifyGameNewSessionAsync), () => VerifyGameNewSessionAsync(root));
-        await TraceSmokeStageAsync(nameof(VerifyProjectSharedKeyPickerAsync), () => VerifyProjectSharedKeyPickerAsync(root));
-        await TraceSmokeStageAsync(nameof(VerifyExistingLockedPortalEditAsync), () => VerifyExistingLockedPortalEditAsync(root));
-        await TraceSmokeStageAsync(nameof(VerifyCollectionPortalEditAsync), () => VerifyCollectionPortalEditAsync(root));
-        await TraceSmokeStageAsync(nameof(VerifyLockedPortalRecipeAsync), () => VerifyLockedPortalRecipeAsync(root));
+        if (Environment.GetEnvironmentVariable("FORGE_WINDOW_PART") != "core")
+            await VerifyRecipeBatchAsync(root);
         await TraceSmokeStageAsync(nameof(VerifyQuestLabTemplateAsync), () => VerifyQuestLabTemplateAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyVaultEscapeTemplateAsync), () => VerifyVaultEscapeTemplateAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyRecoveryStationTemplateAsync), () => VerifyRecoveryStationTemplateAsync(root));
@@ -24577,6 +24584,12 @@ public partial class MainWindow
         {
             await Task.Delay(150);
             EditorLocalization.Apply("ru");
+            if (Environment.GetEnvironmentVariable("FORGE_WINDOW_PART") == "recipes")
+            {
+                await TraceSmokeStageAsync(nameof(VerifyRecipeBatchAsync), () => VerifyRecipeBatchAsync(root));
+                result = 0;
+                return;
+            }
             if (Environment.GetEnvironmentVariable("FORGE_TEST_DIALOGUE_EXPORT_ONLY") == "1")
             {
                 string package = Environment.GetEnvironmentVariable("FORGE_TEST_PACKAGED_ROOT")
@@ -25413,7 +25426,12 @@ public partial class MainWindow
                 await TraceSmokeStageAsync(nameof(VerifyGpuTileRegionsAsync), () => VerifyGpuTileRegionsAsync(Path.Combine(root.FullName,"GpuTileRegions")));
                 await TraceSmokeStageAsync(nameof(VerifyGpuStaticRegionsAsync), () => VerifyGpuStaticRegionsAsync(Path.Combine(root.FullName,"GpuStaticRegions")));
             }
-            await TraceSmokeStageAsync(nameof(VerifyExampleAsync), () => VerifyExampleAsync(root));
+            // PRs cover startup, scene editing, F6 and active native backend checks above.
+            // Full integration scenarios remain mandatory on main, manual runs and local launches.
+            if (Environment.GetEnvironmentVariable("GITHUB_EVENT_NAME") == "pull_request")
+                SmokeStageMarker("Быстрая проверка PR завершена. Полный набор сценариев запускается после слияния.");
+            else
+                await TraceSmokeStageAsync(nameof(VerifyExampleAsync), () => VerifyExampleAsync(root));
             result = 0;
         }
         catch (Exception error) { Console.Error.WriteLine(error); }
