@@ -52,6 +52,8 @@ internal sealed partial class GraphEditorWindow
             Insert(name, label, node.Id, port.Id);
         }
         if (step.Kind != GraphRuleProjection.StepKind.Action) return;
+        if(node.NodeTypeId==GraphNodeTypes.CallFunction&&_draft.LocalFunctions().Any(f=>f.Id==SceneGraphDraft.ReadId(node,"function_id")))
+            Add("GraphRuleConfigureFunction","GraphEditCall",async()=>await ConfigureExistingCallAsync(node.Id));
         void Complete(Guid selected)
         {
             _armed = null; _selected = selected; _ruleFilter.Text = "";

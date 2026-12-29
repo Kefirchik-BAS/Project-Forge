@@ -108,6 +108,24 @@ internal sealed partial class GraphEditorWindow
         var label = node.NodeTypeId == GraphNodeTypes.Timer && SceneGraphDraft.ReadId(node,"variable_id") is not null
             ? T("OwnParameters") : NodeLabel(node.NodeTypeId);
         var summary = Summary(node, animationReads);
+        if(node.NodeTypeId==GraphNodeTypes.CallFunction&&_draft.LocalFunctions().FirstOrDefault(f=>f.Id==SceneGraphDraft.ReadId(node,"function_id")) is { } function)
+        {
+            // Show a compact actual binding preview rather than forcing readers to open the inspector for every call.
+            string Value(GraphFunctionParameter parameter,bool output)
+            {
+                var binding=SceneGraphDraft.ReadCallBinding(node,output?"outputs":"inputs",parameter.Id);
+                if(binding.ValueKind==System.Text.Json.JsonValueKind.Undefined)
+                    return output?T("GraphFunctionDiscard"):parameter.DefaultValue.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                if(!output&&binding.ValueKind==System.Text.Json.JsonValueKind.Number)return binding.GetRawText();
+                if(binding.ValueKind==System.Text.Json.JsonValueKind.String&&binding.TryGetGuid(out var variable))
+                    return _draft.VariableNameForNode(node.Id,variable)??T("GraphMissing");
+                return T("GraphMissing");
+            }
+            string Bindings(GraphFunctionParameter[] parameters,bool output)=>string.Join(", ",parameters.Take(2).Select(p=>
+                GraphNodeNotes.Preview(p.Name,24)+(output?" → ":" = ")+GraphNodeNotes.Preview(Value(p,output),32)))+(parameters.Length>2?", …":"");
+            if(function.Inputs.Length>0)summary+=" · "+Bindings(function.Inputs,false);
+            if(function.Outputs.Length>0)summary+=" · "+Bindings(function.Outputs,true);
+        }
         return (string.IsNullOrWhiteSpace(note) ? "" : GraphNodeNotes.Preview(note, 80) + " · ") +
             label + (summary.Length == 0 ? "" : " · " + summary);
     }

@@ -45,14 +45,39 @@ internal sealed partial class SceneGraphDraft
         return InsertConfiguredFunction(package.Root,package,source,port,bodyPosition,callPosition,bindings);
     }
 
-    /// <summary>All changes stay in an isolated candidate until valid; undo restores the exact original graph.</summary>
-    private Guid InsertConfiguredFunction(GraphFunction root,GraphFunctionPackage? package,Guid source,string port,
-        GraphPosition bodyPosition,GraphPosition callPosition,ReadyFunctionBindings bindings)
+    /// <summary>Change only an existing call's bindings and optional new result variables. Preserve its identity,
+    /// declaration, position, routes and every other node; unchanged settings produce no history entry.</summary>
+    internal bool ConfigureLocalCall(Guid call,Guid functionId,ReadyFunctionBindings bindings)
+    {
+        if(Find(call) is not { NodeTypeId:GraphNodeTypes.CallFunction } original||ReadId(original,"function_id")!=functionId||
+            LocalFunctions().FirstOrDefault(f=>f.Id==functionId) is not { } function)
+            throw new InvalidOperationException(EditorLocalization.Get("GraphQuickConnectStale"));
+        ValidateConfiguredBindings(function,bindings);
+        bool validSource=true;
+        try{Compile();}catch(GraphDiagnosticException){validSource=false;}
+        var next=CreateIsolatedDraft();
+        BindConfiguredCall(next,call,function,function,bindings);
+        if(bindings.NewOutputs.Count==0&&next.Find(call) is { } updated&&original.Properties.Count==updated.Properties.Count&&
+            original.Properties.All(p=>updated.Properties.TryGetValue(p.Key,out var value)&&JsonElement.DeepEquals(p.Value,value)))return false;
+        if(validSource)CompileDocument(next.Document);
+        Change(next.Document);
+        return true;
+    }
+
+    /// <summary>Reject unknown or intersecting parameter identities before creating any candidate variables.</summary>
+    private static void ValidateConfiguredBindings(GraphFunction root,ReadyFunctionBindings bindings)
     {
         if(bindings.Inputs.Keys.Any(id=>!root.Inputs.Any(p=>p.Id==id))||
             bindings.Outputs.Keys.Concat(bindings.NewOutputs.Keys).Any(id=>!root.Outputs.Any(p=>p.Id==id))||
             bindings.Outputs.Keys.Intersect(bindings.NewOutputs.Keys).Any())
             throw new InvalidOperationException(EditorLocalization.Get("GraphFunctionBindingInvalid"));
+    }
+
+    /// <summary>All changes stay in an isolated candidate until valid; undo restores the exact original graph.</summary>
+    private Guid InsertConfiguredFunction(GraphFunction root,GraphFunctionPackage? package,Guid source,string port,
+        GraphPosition bodyPosition,GraphPosition callPosition,ReadyFunctionBindings bindings)
+    {
+        ValidateConfiguredBindings(root,bindings);
         var linked=Document.Connections.Any(e=>e.FromNodeId==source&&e.FromPortId==port);
         bool validSource=true;
         try{Compile();}catch(GraphDiagnosticException){validSource=false;}
@@ -65,6 +90,16 @@ internal sealed partial class SceneGraphDraft
         }
         Guid call=linked?next.InsertOnConnection(source,port,GraphNodeTypes.CallFunction,callPosition.X,callPosition.Y,function.Id):
             next.AppendOnOutput(source,port,GraphNodeTypes.CallFunction,callPosition.X,callPosition.Y,function.Id);
+        BindConfiguredCall(next,call,root,function,bindings);
+        // A valid linked graph must remain valid. A free output or unrelated unfinished draft may require further authoring.
+        if(validSource&&linked)CompileDocument(next.Document);
+        Change(next.Document);
+        return call;
+    }
+
+    /// <summary>Translate the reviewed interface to the target declaration, then validate all binding scopes on the candidate.</summary>
+    private static void BindConfiguredCall(SceneGraphDraft next,Guid call,GraphFunction root,GraphFunction function,ReadyFunctionBindings bindings)
+    {
         var inputs=new Dictionary<Guid,JsonElement>();var outputs=new Dictionary<Guid,Guid>();
         // Import remaps UUIDs, not the declared parameter order. Verify both interfaces before translating bindings.
         if(root.Inputs.Length!=function.Inputs.Length||root.Outputs.Length!=function.Outputs.Length||
@@ -81,9 +116,5 @@ internal sealed partial class SceneGraphDraft
                 outputs.Add(function.Outputs[i].Id,next.AddVariable(name,parameter.DefaultValue));
         }
         next.SetFunctionCall(call,function.Id,inputs,outputs);
-        // A valid linked graph must remain valid. A free output or unrelated unfinished draft may require further authoring.
-        if(validSource&&linked)CompileDocument(next.Document);
-        Change(next.Document);
-        return call;
     }
 }
