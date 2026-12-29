@@ -399,7 +399,8 @@ internal sealed partial class GraphEditorWindow
             catch(GraphDiagnosticException error) { status.Text = DiagnosticText(error); }
             catch(Exception error) { status.Text = error.Message; }
         });
-        var clear = MakeButton("ObjSyncClear", () => { chosen.Clear(); RenderRows(); });
+        var clear = MakeButton("ObjSyncClear", () => { });
+        clear.Click += (_,_) => { chosen.Clear(); RenderRows(); };
         actions.Children.Add(clear);
         actions.Children.Add(apply);
         actions.Children.Add(MakeButton("Cancel",()=>dialog.Close(false)));
