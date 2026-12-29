@@ -1193,6 +1193,82 @@ public partial class MainWindow
         }finally{game.Close();}
     }
 
+    /// <summary>Compare complete candidate identities/settings and the unchanged draft, including the immutable cache hit.</summary>
+    private static string CompareCollectionPortalRecognition(ForgeSceneManifest scene,Func<SceneGraphDraft> create,int expected)
+    {
+        var previous=create();previous.PreviousCollectionPortalScanForSmoke=true;var optimized=create();
+        var baseline=previous.CollectionPortalEdits(scene);var current=optimized.CollectionPortalEdits(scene);
+        string Signature(CollectionPortalEditShape[] shapes)=>System.Text.Json.JsonSerializer.Serialize(shapes);
+        string signature=Signature(baseline);
+        if(baseline.Length!=expected||current.Length!=expected||Signature(current)!=signature||previous.CanUndo||optimized.CanUndo||
+            !ReferenceEquals(previous.Document,optimized.Document)||baseline.Any(s=>!ReferenceEquals(s.Source,previous.Document))||
+            current.Any(s=>!ReferenceEquals(s.Source,optimized.Document))||
+            !ReferenceEquals(baseline,previous.CollectionPortalEdits(scene))||!ReferenceEquals(current,optimized.CollectionPortalEdits(scene)))
+            throw new Exception("Collection portal fast rejection changed exact recognition/cache/history");
+        return signature;
+    }
+
+    /// <summary>Cold A/B/B/A scan measurement only; called by the isolated diagnostic probe, not an additional CI stage.</summary>
+    private async Task VerifyCollectionPortalRecognitionPerfAsync(DirectoryInfo root)
+    {
+        string template=Path.GetFullPath("samples/2D-Demo");
+        var projects=new (string Label,Func<Task<ForgeProjectManifest>> Create,int Expected)[]
+        {
+            ("QuestLab",()=>_projectService.CreateFromTemplateAsync(root.FullName,"Perf quest",template,questLab:true),0),
+            ("Recovery",()=>_projectService.CreateFromTemplateAsync(root.FullName,"Perf recovery",template,recoveryStation:true),0),
+            ("BranchCamp",()=>_projectService.CreateFromTemplateAsync(root.FullName,"Perf branch",template,branchExpedition:true),0),
+            ("VaultCamp",()=>_projectService.CreateFromTemplateAsync(root.FullName,"Perf vault",template,vaultEscape:true),1)
+        };
+        foreach(var item in projects)
+        {
+            var project=await item.Create();var scene=await _projectService.LoadMainSceneAsync(project);
+            var catalog=await _projectService.LoadSceneCatalogAsync(project,scene);
+            var source=await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Collection portal benchmark source missing");
+            var triggers=ProjectService.GraphTriggers(scene);var targets=ProjectService.GraphSceneTargets(scene,catalog);var entities=ProjectService.GraphEntities(scene);
+            var buttons=ProjectService.GraphButtons(scene);var hudElements=ProjectService.GraphHudElements(scene);var texts=ProjectService.GraphHudTexts(scene);
+            SceneGraphDraft Draft(GraphDocument document)=>new(document,triggers,targets,entities,buttons,hudElements,hudTexts:texts);
+            void Measure(string name,GraphDocument doc,int expected)
+            {
+                string signature=CompareCollectionPortalRecognition(scene,()=>Draft(doc),expected);
+                const int repetitions=32;
+                foreach(bool warm in new[]{false,true})
+                foreach(bool old in new[]{true,false,false,true})
+                {
+                    long bytes=0,ticks=0;CollectionPortalEditShape[]? result=null;
+                    for(int i=0;i<repetitions;i++)
+                    {
+                        var draft=Draft(doc);draft.PreviousCollectionPortalScanForSmoke=old;
+                        // Real RefreshDialogueTextButton has already visited these sibling recognizers.
+                        if(warm){_=draft.MissionHudEdits(scene);_=draft.CollectibleEdits(scene);_=draft.LockedPortalEdits(scene);}
+                        long start=System.Diagnostics.Stopwatch.GetTimestamp(),allocated=GC.GetAllocatedBytesForCurrentThread();
+                        result=draft.CollectionPortalEdits(scene);
+                        bytes+=GC.GetAllocatedBytesForCurrentThread()-allocated;ticks+=System.Diagnostics.Stopwatch.GetTimestamp()-start;
+                        if(result.Length!=expected||draft.CanUndo||!ReferenceEquals(draft.Document,doc))throw new Exception("Collection portal measurement mutated draft");
+                    }
+                    if(System.Text.Json.JsonSerializer.Serialize(result)!=signature)throw new Exception("Collection portal measured result mismatch");
+                    Console.WriteLine(FormattableString.Invariant($"COLLECTION_PORTAL_SCAN {name} nodes={doc.Nodes.Length} {(warm?"toolbar":"cold")} {(old?"A":"B")} bytes/call={bytes/(double)repetitions:F1} us/call={ticks*1_000_000.0/System.Diagnostics.Stopwatch.Frequency/repetitions:F3} result={expected}"));
+                }
+            }
+            Measure(item.Label,source.Document,item.Expected);
+            if(item.Expected!=1)continue;
+            var recognised=Draft(source.Document).CollectionPortalEdits(scene).Single();
+            var portalOnly=SceneGraphDraft.Create("Portal only",triggers,targets,entities,buttons,hudElements,hudTexts:texts);
+            portalOnly.AttachLockedPortal(scene,scene.Entities.Single(e=>e.Id==recognised.Portal.Trigger),recognised.Portal.Initial);
+            var one=scene.Entities.Single(e=>e.Id==recognised.Entities[0]);
+            portalOnly.AttachPersistentCollectible(one,new("Other.Stock",1,recognised.Prefix));
+            Measure("VaultOnePickup",portalOnly.Document,0);
+            var two=scene.Entities.Single(e=>e.Id==recognised.Entities[1]);portalOnly.AttachPersistentCollectible(two,new("Other.Stock",1,recognised.Prefix));
+            Measure("VaultWrongPickupKey",portalOnly.Document,0);
+            // A valid scene change at Start, without any TriggerEnter, must also be rejected early.
+            var noTrigger=SceneGraphDraft.Create("Start scene change",triggers,targets,entities,buttons,hudElements,hudTexts:texts);
+            var begin=noTrigger.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
+            var continuation=noTrigger.Document.Connections.Single(e=>e.FromNodeId==begin&&e.FromPortId=="out").ToNodeId;
+            var transition=noTrigger.AddNode(GraphNodeTypes.ChangeScene,400,2000);noTrigger.SetProperties(transition,"",recognised.Portal.Destination,0);
+            noTrigger.Connect(begin,"out",transition);noTrigger.Connect(transition,"out",continuation);_=noTrigger.Compile();
+            Measure("VaultNoTrigger",noTrigger.Document,0);
+        }
+    }
+
     /// <summary>Balance a real Vault key source and portal together, including the old save and linked mission caption.</summary>
     private async Task VerifyCollectionPortalEditAsync(DirectoryInfo root)
     {
@@ -1204,6 +1280,7 @@ public partial class MainWindow
         var source=await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Collection portal source missing");
         SceneGraphDraft Draft(GraphDocument document)=>new(document,ProjectService.GraphTriggers(scene),ProjectService.GraphSceneTargets(scene,catalog),
             ProjectService.GraphEntities(scene),ProjectService.GraphButtons(scene),ProjectService.GraphHudElements(scene),hudTexts:ProjectService.GraphHudTexts(scene));
+        _=CompareCollectionPortalRecognition(scene,()=>Draft(source.Document),1);
         var fixture=Draft(source.Document);var shape=fixture.CollectionPortalEdits(scene).Single();
         var mission=shape.Mission??throw new Exception("Collection portal linked HUD missing");
         var values=shape.Initial with{Amount=2,Required=1,InitialCaption=caption};
@@ -1213,6 +1290,10 @@ public partial class MainWindow
         if(!ReferenceEquals(fixture.Document,source.Document)||fixture.CanUndo)throw new Exception("Invalid collection portal changed document");
         var custom=Draft(source.Document);var writer=custom.AddNode(GraphNodeTypes.CommandSessionInt,40,12000);custom.SetProperties(writer,key,null,1,sessionOperation:"add");
         if(custom.CollectionPortalEdits(scene).Length!=0)throw new Exception("Collection portal accepted unknown stock writer");
+        _=CompareCollectionPortalRecognition(scene,()=>Draft(custom.Document),0);
+        var noPortal=source.Document with{Nodes=source.Document.Nodes.Select(n=>n.NodeTypeId==GraphNodeTypes.ChangeScene?n with
+            {NodeTypeId=GraphNodeTypes.Message,Properties=new Dictionary<string,System.Text.Json.JsonElement>{["text"]=System.Text.Json.JsonSerializer.SerializeToElement("No portal")}}:n).ToArray()};
+        _=CompareCollectionPortalRecognition(scene,()=>Draft(noPortal),0);
         var saveZone=scene.Entities.Single(e=>SceneBox2D.Read(e)?.TriggerAction==6);var actor=ScenePlayer.Read(scene).Id;
         string runtime=Path.Combine(root.FullName,"CollectionPortalRuntime"),oldParent=Path.Combine(root.FullName,"CollectionPortalOld"),newParent=Path.Combine(root.FullName,"CollectionPortalNew"),saves=Path.Combine(root.FullName,"CollectionPortalSaves");
         Directory.CreateDirectory(Path.Combine(runtime,"Engine"));Directory.CreateDirectory(Path.Combine(runtime,"Editor"));Directory.CreateDirectory(oldParent);Directory.CreateDirectory(newParent);
@@ -2166,9 +2247,11 @@ public partial class MainWindow
         var player=SceneBox2D.Write(Object("Игрок",0),new SceneBox2D(4,4));var prior=Item("Кристалл",25);
         var oldSave=Zone(Object("Первая точка",60),6);var a=Item("Кристалл",90);var newSave=Zone(Object("Вторая точка",115),6);var b=Item("Кристалл",145);var c=Item("Кристалл",190);
         var finish=Zone(Object("Выход",240));var occupied=Item("С чужим входом",300);var visible=Item("С чужой видимостью",340);var builtin=Item("Встроенный финиш",380,3);
+        var lamp=ForgeSceneSprite2D.Write(Object("Индикатор",50),sprite);
         var text=new HudText{Id=Guid.NewGuid(),Text=caption,Anchor=HudAnchor.TopLeft,OffsetX=12,OffsetY=8,Width=260,Height=30,FontSize=17,Color="#FFFFFF",Binding=new HudBinding{Source=HudValueSource.SessionInt,SessionKey=key}};
-        scene=SceneCheckpointAutosave.Write(SceneHud.Write(new ScenePlayer(player.Id,60).Write(scene with{Entities=[player,prior,oldSave,a,newSave,b,c,finish,occupied,visible,builtin]}),
-            new HudDocument{Version=1,Texts=[text]}),true);
+        var goal=text with{Id=Guid.NewGuid(),Text="Цель",Binding=null,OffsetY=42};
+        scene=SceneCheckpointAutosave.Write(SceneHud.Write(new ScenePlayer(player.Id,60).Write(scene with{Entities=[player,prior,oldSave,a,newSave,b,c,finish,occupied,visible,builtin,lamp]}),
+            new HudDocument{Version=1,Texts=[text,goal]}),true);
         await _projectService.SaveSceneAsync(project,scene);
         var catalog=await _projectService.LoadSceneCatalogAsync(project,scene);
         var draft=SceneGraphDraft.Create("Сбор",ProjectService.GraphTriggers(scene),ProjectService.GraphSceneTargets(scene,catalog),
@@ -2266,6 +2349,30 @@ public partial class MainWindow
             await Until(()=>Action(window,"GraphUndo").IsEnabled,"Group Undo missing");var afterApply=await SavedSource();if(!graphBefore.SequenceEqual(afterApply.Bytes))throw new Exception("Group wrote before Save");
             Click(Action(window,"GraphUndo"));await Until(()=>!Action(window,"GraphUndo").IsEnabled&&Action(window,"GraphRedo").IsEnabled,"Group not one Undo");
             Click(Action(window,"GraphRedo"));await Until(()=>Action(window,"GraphUndo").IsEnabled&&!Action(window,"GraphRedo").IsEnabled,"Group redo missing");
+            // The real author adds presentation AFTER the group. These read-only Start calls must not erase pickup editability.
+            int Cards()=>window.GetVisualDescendants().OfType<Border>().Count(b=>b.Tag is Guid&&b.Parent is Canvas);
+            foreach(int recipe in new[]{6,4})
+            {
+                int before=Cards();modal=await Open();
+                try
+                {
+                    Find<ComboBox>(modal,"GraphRecipeChoice").SelectedIndex=recipe;
+                    if(recipe==6)
+                    {
+                        var target=Find<ComboBox>(modal,"GraphIndicatorTarget");target.SelectedItem=target.Items.Cast<object>().Single(o=>o.ToString()!.Contains(lamp.Id.ToString("D")));
+                        Find<TextBox>(modal,"GraphIndicatorKey").Text=key;Find<TextBox>(modal,"GraphIndicatorThreshold").Text="3";
+                    }
+                    else
+                    {
+                        Find<ComboBox>(modal,"GraphMissionText").SelectedIndex=0;
+                        Find<TextBox>(modal,"GraphMissionCounter").Text=key;Find<TextBox>(modal,"GraphMissionThreshold").Text="7";
+                        Find<TextBox>(modal,"GraphMissionInitial").Text="Соберите кристаллы";Find<TextBox>(modal,"GraphMissionProgress").Text="Продолжайте сбор";Find<TextBox>(modal,"GraphMissionReady").Text="Готово";
+                    }
+                    var insert=Find<Button>(modal,"GraphRecipeInsert");await Until(()=>insert.IsEnabled,"Group presentation recipe invalid");Click(insert);await Until(()=>!modal.IsVisible,"Group presentation modal not closed");
+                }finally{if(modal.IsVisible)modal.Close();}
+                await Until(()=>window.IsEnabled&&Cards()>before,"Group presentation graph not committed");
+                if(!Find<Button>(window,"GraphCollectibleEditButton").IsEffectivelyVisible)throw new Exception("Presentation removed pickup editability");
+            }
             Click(Action(window,"SaveNow"));await Until(()=>!window.IsVisible,"Group Save not closed");await opening;
         }
         finally{if(graph?.IsVisible==true)graph.Close(false);await opening;}
@@ -2279,7 +2386,7 @@ public partial class MainWindow
             OnRunClick(this,new RoutedEventArgs());OnPauseRuntimeClick(this,new RoutedEventArgs());var world=_runtimeService??throw new Exception("Group F5 missing");await Task.Delay(80);world.SetPreviewFocus(true);
             void Step(int ticks){for(int i=0;i<ticks;i++)OnStepRuntimeClick(this,new RoutedEventArgs());}
             void Walk(int direction,Func<bool> done){world.SetMovementKey(direction,true);for(int i=0;i<300&&!done()&&!world.GameEnded;i++)Step(1);world.SetMovementKey(direction,false);if(!done())throw new Exception("Group F5 route not reached");}
-            Walk(3,()=>world.SessionState.Read(key)==3);if(world.CaptureSnapshot().Single(e=>e.Id==prior.Id).Visible||world.CaptureSnapshot().Single(e=>e.Id==a.Id).Visible)throw new Exception("Group F5 first flags/visibility");
+            Walk(3,()=>world.SessionState.Read(key)==3);Step(16);if(!world.CaptureSnapshot().Single(e=>e.Id==lamp.Id).Visible||!world.Hud.Texts.Any(t=>t.Text=="Продолжайте сбор")||world.CaptureSnapshot().Single(e=>e.Id==prior.Id).Visible||world.CaptureSnapshot().Single(e=>e.Id==a.Id).Visible)throw new Exception("Group F5 first flags/visibility");
             Walk(1,()=>world.CaptureSnapshot().Single(e=>e.Id==player.Id).Transform.PositionX<70);
             Walk(3,()=>world.SessionState.Read(key)==7);
             if(settings.Entities.Any(id=>world.SessionState.Read(CollectibleScriptSettings.FlagKey(id))!=1||world.CaptureSnapshot().Single(e=>e.Id==id).Visible))throw new Exception("Group F5 individual item flags missing");
@@ -2299,8 +2406,9 @@ public partial class MainWindow
         game=RuntimePreviewWindow.OpenGame(data,saves);
         try
         {
-            await Load(oldSave.Id,1);await Until(()=>!Visible(prior.Id)&&Visible(a.Id)&&Visible(b.Id)&&Visible(c.Id),"Group old save flags/remaining items incorrect");
+            await Load(oldSave.Id,1);await Until(()=>!Visible(prior.Id)&&!Visible(lamp.Id)&&Displays("Продолжайте сбор")&&Visible(a.Id)&&Visible(b.Id)&&Visible(c.Id),"Group old save flags/remaining items incorrect");
             Move(true);await Until(()=>Count(3)&&auto.Exists()&&auto.Load().ZoneId==newSave.Id&&auto.Load().Session.Any(v=>v.Key==CollectibleScriptSettings.FlagKey(a.Id)&&v.Value==1),"Group new partial autosave missing");Move(false);
+            await Until(()=>Visible(lamp.Id),"Group presentation indicator did not follow restored progress");
             CaptureTestWindow(game,"collectible-group-partial-small");
         }finally{game.Close();}
         // Rebalance the existing group after a real partial checkpoint, not a synthetic session.
@@ -4631,7 +4739,7 @@ public partial class MainWindow
     /// <summary>Complete a generated timed route after expiry and retry, then win after reopening the exported checkpoint.</summary>
     private async Task VerifyTimedRelayTemplateAsync(DirectoryInfo root)
     {
-        const string key="Relay.Seconds";
+        const string key="Relay.Seconds",newInitial="Запустите отсчёт у пульта.",newActive="Маршрут открыт — двигайтесь к зелёному финишу.",newVictory="Эстафета завершена!";
         string L(string resource)=>EditorLocalization.Get(resource);
         string template=Path.GetFullPath("samples/2D-Demo");
         var originals=Directory.EnumerateFiles(template,"*",SearchOption.AllDirectories).ToDictionary(path=>path,File.ReadAllBytes);
@@ -4646,6 +4754,22 @@ public partial class MainWindow
             !ProjectTemplateCatalog.Describe("TemplateTimedRelayOption",scene.Name,true).Matches("relay"))
             throw new Exception("Timed relay missing catalog metadata");
         var authored=Directory.EnumerateFiles(Path.GetDirectoryName(project.ProjectFilePath)!,"*",SearchOption.AllDirectories).ToDictionary(path=>path,File.ReadAllBytes);
+        var source=await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Relay source missing");
+        var catalog=await _projectService.LoadSceneCatalogAsync(project,scene);
+        SceneGraphDraft Draft(GraphDocument document)=>new(document,ProjectService.GraphTriggers(scene),ProjectService.GraphSceneTargets(scene,catalog),
+            ProjectService.GraphEntities(scene),ProjectService.GraphButtons(scene),ProjectService.GraphHudElements(scene),hudTexts:ProjectService.GraphHudTexts(scene));
+        var fixture=Draft(source.Document);var mission=fixture.MissionHudEdits(scene).Single();
+        var terminal=mission.TerminalCaption??throw new Exception("Relay exact victory caption not recognized");
+        if(mission.Target!=goal||mission.TerminalText!=L("RelayVictory")||fixture.ApplyMissionHudEdit(scene,mission,mission.Initial,mission.TerminalText)||fixture.CanUndo)
+            throw new Exception("Relay terminal mission initial/no-op invalid");
+        try{fixture.ApplyMissionHudEdit(scene,mission,mission.Initial,"");throw new Exception("Empty relay victory caption accepted");}catch(InvalidOperationException){}
+        if(!ReferenceEquals(fixture.Document,source.Document)||fixture.CanUndo)throw new Exception("Invalid relay caption changed graph");
+        var competing=Draft(source.Document);var otherCaption=competing.AddNode(GraphNodeTypes.SetHudText,40,12000);competing.SetProperties(otherCaption,"Чужая надпись",goal,0);
+        if(competing.MissionHudEdits(scene).Length!=0)throw new Exception("Relay competing caption accepted");
+        var extraEnd=source.Document.Nodes.First(n=>n.NodeTypeId==GraphNodeTypes.End);
+        var broken=Draft(source.Document with{Connections=[..source.Document.Connections,new GraphConnection
+            {Id=Guid.NewGuid(),FromNodeId=terminal,FromPortId="out",ToNodeId=extraEnd.Id,ToPortId="in"}]});
+        if(broken.MissionHudEdits(scene).Length!=0)throw new Exception("Relay nonterminal extra edge accepted");
         await ShowProjectAsync(project);
         try
         {
@@ -4703,7 +4827,8 @@ public partial class MainWindow
         void Move(PhysicalKey key,bool down)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=down?KeyDownEvent:KeyUpEvent,PhysicalKey=key});
         void Click()=>game.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid id&&id==button.Id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         void SmallWindow(){game.Width=640;game.Height=420;game.Show();}
-        int restoredSeconds=0;
+        int restoredSeconds=0;string oldSlotPath=Path.Combine(saves,"ProjectForge","Saves",exported.ProjectId.ToString("N"),"checkpoint-auto.json");
+        byte[] oldSlot;
         try
         {
             SmallWindow();await Until(()=>TimeIs(0)&&Displays(L("RelayInitial"))&&Displays(L("RelayLegend")),"Relay standalone initial HUD");
@@ -4712,25 +4837,74 @@ public partial class MainWindow
             Move(PhysicalKey.D,true);await Until(()=>auto.Exists()&&auto.Load().ZoneId==checkpoint.Id,"Relay standalone active autosave");Move(PhysicalKey.D,false);
             restoredSeconds=auto.Load().Session.Single(v=>v.Key==key).Value;
             if(restoredSeconds is <4 or >6)throw new Exception("Relay checkpoint insufficient time");
+            oldSlot=File.ReadAllBytes(oldSlotPath);
             game.UpdateLayout();await Task.Delay(80);CaptureTestWindow(game,"timed-relay-active-small");
         }
         finally{game.Close();}
-        game=RuntimePreviewWindow.OpenGame(data,saves);
+        // A novice can change the ready-made mission including its final HUD caption, after a real old checkpoint.
+        var opening=ShowSceneGraphAsync();GraphEditorWindow? graph=null;
+        static T Find<T>(Window window,string name)where T:Control=>window.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+        static void PressButton(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Button Action(Window window,string resource)=>window.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L(resource));
         try
         {
-            SmallWindow();await Until(()=>TimeIs(0),"Relay standalone fresh reopen");
-            game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.Escape});game.UpdateLayout();
-            var slots=game.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="GameSaveSlotChoice");
-            slots.SelectedIndex=CheckpointSaveStore.SlotCount;
-            var load=game.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L("GameLoadCheckpoint"));
-            await Until(()=>load.IsEffectivelyVisible&&load.IsEnabled,"Relay autosave load unavailable");
-            load.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await Until(()=>TimeIs(restoredSeconds)&&Displays(L("RelayActive"))&&LampVisible(),"Relay restored countdown/HUD missing");
+            await Until(()=>(graph=OwnedWindows.OfType<GraphEditorWindow>().SingleOrDefault(w=>w.IsVisible)) is not null,"Relay mission graph missing");
+            var editor=graph!;PressButton(Action(editor,"GraphMoreTools"));
+            var launch=Find<Button>(editor,"GraphMissionEditButton");await Until(()=>launch.IsEffectivelyVisible&&launch.IsEnabled,"Relay mission edit not available");PressButton(launch);
+            await Until(()=>editor.OwnedWindows.OfType<MissionHudEditWindow>().Any(w=>w.IsVisible),"Relay mission modal missing");
+            var modal=editor.OwnedWindows.OfType<MissionHudEditWindow>().Single(w=>w.IsVisible);
+            try
+            {
+                var apply=Find<Button>(modal,"MissionEditApply");var victory=Find<TextBox>(modal,"MissionEditTerminal");
+                if(apply.IsEnabled||victory.Text!=L("RelayVictory"))throw new Exception("Relay terminal modal initial state incorrect");
+                victory.Text="";await Until(()=>!apply.IsEnabled,"Relay terminal invalid caption not rejected");
+                PressButton(Find<Button>(modal,"MissionEditReset"));await Until(()=>victory.Text==L("RelayVictory")&&!apply.IsEnabled,"Relay terminal reset failed");
+                Find<TextBox>(modal,"MissionEditInitial").Text=newInitial;Find<TextBox>(modal,"MissionEditReady").Text=newActive;victory.Text=newVictory;
+                await Until(()=>apply.IsEnabled&&Find<TextBlock>(modal,"MissionEditPreview").Text!.Contains(newVictory)&&Find<TextBlock>(modal,"MissionEditPreview").Text!.Contains(newActive),"Relay final caption preview missing");
+                modal.UpdateLayout();await Task.Delay(80);CaptureTestWindow(modal,"timed-relay-mission-edit");PressButton(apply);await Until(()=>!modal.IsVisible,"Relay mission apply did not close");
+            }finally{if(modal.IsVisible)modal.Close();}
+            await Until(()=>editor.IsEnabled&&Action(editor,"GraphUndo").IsEnabled,"Relay mission edit did not commit");
+            var before=await ProjectService.ReadSceneGraphSourceAsync(project,scene);
+            if(before?.Digest!=source.Digest)throw new Exception("Relay wrote graph before Save");
+            PressButton(Action(editor,"GraphUndo"));await Until(()=>!Action(editor,"GraphUndo").IsEnabled&&Action(editor,"GraphRedo").IsEnabled,"Relay mission not one Undo");
+            PressButton(Action(editor,"GraphRedo"));await Until(()=>Action(editor,"GraphUndo").IsEnabled,"Relay mission redo failed");
+            PressButton(Action(editor,"SaveNow"));await Until(()=>!editor.IsVisible,"Relay mission graph not saved");await opening;
+        }finally{if(graph?.IsVisible==true)graph.Close(false);await opening;}
+        var revised=await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Relay revised graph missing");
+        var after=Draft(revised.Document).MissionHudEdits(scene).Single();
+        var touched=new[]{mission.InitialCaption,mission.ReadyCaption,terminal}.ToHashSet();
+        var reversed=revised.Document with{Nodes=revised.Document.Nodes.Select(n=>touched.Contains(n.Id)?source.Document.Nodes.Single(old=>old.Id==n.Id):n).ToArray()};
+        if(after.TerminalCaption!=terminal||after.TerminalText!=newVictory||after.Initial.InitialText!=newInitial||after.Initial.ReadyText!=newActive||
+            after.Target!=goal||after.Function!=mission.Function||!source.Bytes.SequenceEqual(GraphJson.Serialize(reversed))||
+            Draft(revised.Document).TimedActivationEdits(scene).Single().Seconds!=6)
+            throw new Exception("Relay mission changed unrelated graph/timer/UUID");
+        var graphPath=Path.Combine(Path.GetDirectoryName(project.ProjectFilePath)!,ProjectService.SceneGraphRelative(scene.SceneId).Replace('/',Path.DirectorySeparatorChar));
+        authored[graphPath]=revised.Bytes.ToArray();
+        // Fresh edited F5 uses the new caption and the untouched original actual duration.
+        try
+        {
+            OnRunClick(this,new RoutedEventArgs());OnPauseRuntimeClick(this,new RoutedEventArgs());var world=_runtimeService??throw new Exception("Relay revised F5 absent");await Task.Delay(80);world.SetPreviewFocus(true);
+            if(!world.Hud.Texts.Any(t=>t.Text==newInitial))throw new Exception("Relay revised F5 initial caption missing");
+            world.SetMovementKey(3,true);for(int i=0;i<160&&world.CaptureSnapshot().Single(e=>e.Id==actor).Transform.PositionX < -210;i++)OnStepRuntimeClick(this,new RoutedEventArgs());world.SetMovementKey(3,false);
+            world.SetGraphKey("E",true);for(int i=0;i<16;i++)OnStepRuntimeClick(this,new RoutedEventArgs());world.SetGraphKey("E",false);
+            if(world.SessionState.Read(key)!=6||!world.Hud.Texts.Any(t=>t.Text==newActive))throw new Exception("Relay edited F5 changed timer or active caption");
+        }finally{StopRuntime();}
+        string revisedParent=Path.Combine(root.FullName,"RelayRevisedExport");Directory.CreateDirectory(revisedParent);
+        exe=await ProjectService.ExportGameAsync(runtime,revisedParent,project,scene);data=Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj");
+        game=RuntimePreviewWindow.OpenGame(data,saves);
+        try{SmallWindow();await Until(()=>TimeIs(0)&&Displays(newInitial),"Relay revised standalone fresh caption missing");}finally{game.Close();}
+        RuntimePreviewWindow? opened=null;
+        var startup=RuntimePreviewWindow.OpenStandaloneLaunch(data,g=>{opened=g;g.Width=640;g.Height=420;g.Show();},saves);
+        try
+        {
+            startup.Show();PressButton(Find<Button>(startup,"GameLaunchContinue"));game=opened??throw new Exception("Relay actual old countdown Continue missing");
+            await Until(()=>TimeIs(restoredSeconds)&&Displays(newActive)&&LampVisible(),"Relay restored countdown/new HUD missing");
+            if(!oldSlot.SequenceEqual(File.ReadAllBytes(oldSlotPath)))throw new Exception("Relay existing checkpoint rewritten by authoring/Continue");
             Move(PhysicalKey.W,true);await Until(()=>Displays(L("RelayUpperHint")),"Relay restored upper passage");Move(PhysicalKey.W,false);
-            Move(PhysicalKey.D,true);await Until(()=>Displays(L("ScriptObjectiveReached"))&&Displays(L("RelayVictory")),"Relay standalone restored route did not win");Move(PhysicalKey.D,false);
+            Move(PhysicalKey.D,true);await Until(()=>Displays(L("ScriptObjectiveReached"))&&Displays(newVictory),"Relay standalone restored route did not show edited win caption");Move(PhysicalKey.D,false);
             if(TimeIs(0))throw new Exception("Relay standalone victory without time");
-        }
-        finally{game.Close();}
+            game.UpdateLayout();await Task.Delay(80);CaptureTestWindow(game,"timed-relay-edited-victory");
+        }finally{opened?.Close();if(startup.IsVisible)startup.Close();}
         if(originals.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key)))||authored.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key))))
             throw new Exception("Relay source/template changed during play/export");
     }
@@ -5414,6 +5588,141 @@ public partial class MainWindow
             Click();await Until(()=>Displays("Энергия: 1")&&Displays(on),"Switch exported on");
             Click();await Until(()=>Displays("Энергия: 0")&&Displays(off),"Switch exported off");
         }finally{game.Close();}
+        await VerifySwitchPuzzleRecipeAsync(root);
+    }
+
+
+    /// <summary>Author three linked puzzle objects through one real modal and play both saved states without custom code.</summary>
+    private async Task VerifySwitchPuzzleRecipeAsync(DirectoryInfo root)
+    {
+        const string key="Puzzle.Power",on="Пульт включён",off="Пульт выключен",blocked="Нужна энергия.",count="Энергия: ";
+        string L(string resource)=>EditorLocalization.Get(resource);
+        var project=await _projectService.CreateAsync(root.FullName,"Пульт и выход");
+        string folder=Path.GetDirectoryName(project.ProjectFilePath)!,asset="Assets/Sprites/crystal.png";
+        Directory.CreateDirectory(Path.Combine(folder,"Assets/Sprites"));File.Copy(Path.GetFullPath("samples/2D-Demo/Assets/Sprites/crystal.png"),Path.Combine(folder,asset));
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        ForgeSceneEntity Object(string name,double x,double y=0)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name},new ForgeTransform2D(x,y,0,1,1));
+        ForgeSceneEntity Zone(string name,double x,int action=0)=>SceneBox2D.Write(Object(name,x),new SceneBox2D(28,32,IsTrigger:true,TriggerAction:action));
+        var player=SceneBox2D.Write(Object("Игрок",0),new SceneBox2D(4,4));var station=Zone("Пульт",60);var exit=Zone("Выход",170);var checkpoint=Zone("Точка",110,6);
+        var lamp=ForgeSceneSprite2D.Write(Object("Лампа",60,-40),asset);
+        var button=new HudButton{Id=Guid.NewGuid(),Text="Пульт",Anchor=HudAnchor.TopRight,OffsetX=12,OffsetY=12,Width=160,Height=40,FontSize=16,Color="#FFFFFF",Background="#205040"};
+        var text=new HudText{Id=Guid.NewGuid(),Text=count,Anchor=HudAnchor.TopLeft,OffsetX=12,OffsetY=8,Width=260,Height=30,FontSize=17,Color="#FFFFFF",Binding=new HudBinding{Source=HudValueSource.SessionInt,SessionKey=key}};
+        scene=SceneCheckpointAutosave.Write(SceneHud.Write(new ScenePlayer(player.Id,80).Write(scene with{Entities=[player,station,exit,checkpoint,lamp]}),
+            new HudDocument{Version=1,Texts=[text],Buttons=[button]}),true);
+        await _projectService.SaveSceneAsync(project,scene);
+        var target=await _projectService.CreateSceneAsync(project,"Соседняя комната");
+        var catalog=await _projectService.LoadSceneCatalogAsync(project,scene);var destinations=ProjectService.GraphSceneTargets(scene,catalog);
+        var draft=SceneGraphDraft.Create("Головоломка",ProjectService.GraphTriggers(scene),destinations,ProjectService.GraphEntities(scene),ProjectService.GraphButtons(scene),ProjectService.GraphHudElements(scene),hudTexts:ProjectService.GraphHudTexts(scene));
+        var original=draft.Document;var options=new SwitchPuzzleSettings(station.Id,lamp.Id,exit.Id,new(key,on,off,"E",button.Id),blocked,ObjectiveGateAction.Win,null);
+        foreach(var invalid in new[]{options with{Exit=station.Id},options with{Indicator=player.Id},options with{Exit=checkpoint.Id},options with{Switch=options.Switch with{Key="W"}},options with{Switch=options.Switch with{StateKey=CollectibleScriptSettings.FlagKey(station.Id)}},options with{Action=ObjectiveGateAction.ChangeScene,Destination=Guid.NewGuid()}})
+        {
+            try{draft.InsertSwitchPuzzle(scene,invalid);throw new Exception("Invalid switch puzzle accepted");}catch(InvalidOperationException){}
+            if(!ReferenceEquals(draft.Document,original)||draft.CanUndo)throw new Exception("Invalid puzzle partially committed");
+        }
+        var competing=new SceneGraphDraft(original,ProjectService.GraphTriggers(scene),destinations,ProjectService.GraphEntities(scene),ProjectService.GraphButtons(scene),ProjectService.GraphHudElements(scene),hudTexts:ProjectService.GraphHudTexts(scene));
+        var writer=competing.AddNode(GraphNodeTypes.CommandSessionInt,40,3000);competing.SetProperties(writer,key,null,1,sessionOperation:"set");
+        if(options.SourcesAvailable(scene,competing.Document,destinations))throw new Exception("Puzzle accepted already controlled key");
+        if(!options.SourcesAvailable(scene,original,destinations))throw new Exception("Valid puzzle unavailable");
+        // Verify the alternate exact scene outcome using the same ordinary graph compiler, without duplicating GUI routes.
+        var alternative=new SceneGraphDraft(original,ProjectService.GraphTriggers(scene),destinations,ProjectService.GraphEntities(scene),ProjectService.GraphButtons(scene),ProjectService.GraphHudElements(scene),hudTexts:ProjectService.GraphHudTexts(scene));
+        alternative.InsertSwitchPuzzle(scene,options with{Action=ObjectiveGateAction.ChangeScene,Destination=target.SceneId});
+        var instance=alternative.Compile().Instantiate();instance.Start();instance.Enter(station.Id);instance.KeyChanged("E",true,GraphCompiler.MaxNodes);
+        if(!instance.Enter(exit.Id).Commands.Any(c=>c.Kind==GraphGameCommandKind.ChangeScene&&c.SceneId==target.SceneId))
+            throw new Exception("Puzzle alternate target not preserved");
+        var source=await ProjectService.SaveSceneGraphAsync(project,scene,original,null);
+        var sceneBytes=File.ReadAllBytes(scene.SceneFilePath);
+        await ShowProjectAsync(project);var opening=ShowSceneGraphAsync();GraphEditorWindow? graph=null;
+        async Task Until(Func<bool> ready,string error){for(int i=0;i<240&&!ready();i++)await Task.Delay(40);if(!ready())throw new Exception(error);}
+        static T Find<T>(Window w,string name)where T:Control=>w.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Button Action(Window w,string resource)=>w.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L(resource));
+        try
+        {
+            await Until(()=>(graph=OwnedWindows.OfType<GraphEditorWindow>().SingleOrDefault(w=>w.IsVisible)) is not null,"Puzzle graph unavailable");
+            var editor=graph!;Click(Action(editor,"GraphRecipes"));
+            await Until(()=>editor.OwnedWindows.Any(w=>w.IsVisible&&w.Title==L("GraphRecipes")),"Puzzle modal unavailable");
+            var modal=editor.OwnedWindows.Single(w=>w.IsVisible&&w.Title==L("GraphRecipes"));
+            try
+            {
+                Find<ComboBox>(modal,"GraphRecipeChoice").SelectedIndex=11;
+                var insert=Find<Button>(modal,"GraphRecipeInsert");if(insert.IsEnabled)throw new Exception("Puzzle implicit choice accepted");
+                void Choose(string name,Guid id){var list=Find<ComboBox>(modal,name);list.SelectedItem=list.Items.Cast<object>().Single(o=>o.ToString()!.Contains(id.ToString("D")));}
+                Choose("SwitchPuzzleStation",station.Id);Choose("SwitchPuzzleLamp",lamp.Id);Choose("SwitchPuzzleExit",station.Id);
+                Find<TextBox>(modal,"SwitchPuzzleState").Text=key;Find<TextBox>(modal,"SwitchPuzzleOn").Text=on;Find<TextBox>(modal,"SwitchPuzzleOff").Text=off;Find<TextBox>(modal,"SwitchPuzzleBlocked").Text=blocked;
+                Choose("SwitchPuzzleButton",button.Id);await Until(()=>!insert.IsEnabled,"Puzzle same station/exit accepted");
+                Choose("SwitchPuzzleExit",exit.Id);Find<ComboBox>(modal,"SwitchPuzzleKey").SelectedItem="E";
+                Choose("SwitchPuzzleDestination",target.SceneId);
+                await Until(()=>insert.IsEnabled&&Find<TextBlock>(modal,"SwitchPuzzlePreview").Text!.Contains(target.SceneId.ToString("D")),"Puzzle explicit scene unavailable");
+                Find<ComboBox>(modal,"SwitchPuzzleDestination").SelectedIndex=0;
+                await Until(()=>insert.IsEnabled&&new[]{station.Id,lamp.Id,exit.Id,button.Id}.All(id=>Find<TextBlock>(modal,"SwitchPuzzlePreview").Text!.Contains(id.ToString("D"))),"Puzzle exact preview missing");
+                modal.UpdateLayout();await Task.Delay(100);CaptureTestWindow(modal,"switch-puzzle-preview");Click(insert);await Until(()=>!modal.IsVisible,"Puzzle insert failed");
+            }finally{if(modal.IsVisible)modal.Close();}
+            await Until(()=>editor.IsEnabled&&Action(editor,"GraphUndo").IsEnabled,"Puzzle history missing");
+            var before=await ProjectService.ReadSceneGraphSourceAsync(project,scene);
+            if(before?.Digest!=source.Digest)throw new Exception("Puzzle graph written before Save");
+            Click(Action(editor,"GraphUndo"));await Until(()=>!Action(editor,"GraphUndo").IsEnabled&&Action(editor,"GraphRedo").IsEnabled,"Puzzle not one Undo");
+            Click(Action(editor,"GraphRedo"));await Until(()=>Action(editor,"GraphUndo").IsEnabled,"Puzzle Redo missing");
+            Click(Action(editor,"SaveNow"));await Until(()=>!editor.IsVisible,"Puzzle Save missing");await opening;
+        }finally{if(graph?.IsVisible==true)graph.Close(false);await opening;}
+        var saved=await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Puzzle saved graph missing");
+        if(!sceneBytes.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath))||saved.Document.Nodes.Count(n=>n.NodeTypeId==GraphNodeTypes.CommandSessionInt&&SceneGraphDraft.ReadValue(n,"key")==key)!=2||
+            saved.Document.Nodes.Count(n=>n.NodeTypeId==GraphNodeTypes.Win)!=1||saved.Document.Nodes.Count(n=>n.NodeTypeId==GraphNodeTypes.SetVisible&&SceneGraphDraft.ReadId(n,"entity_id")==lamp.Id)!=2||
+            original.Nodes.Any(n=>!saved.Document.Nodes.Any(m=>m.Id==n.Id)))throw new Exception("Puzzle changed existing scene/graph or duplicated actions");
+        try
+        {
+            OnRunClick(this,new RoutedEventArgs());OnPauseRuntimeClick(this,new RoutedEventArgs());var world=_runtimeService??throw new Exception("Puzzle F5 missing");await Task.Delay(80);world.SetPreviewFocus(true);
+            void Step(int ticks){for(int i=0;i<ticks;i++)OnStepRuntimeClick(this,new RoutedEventArgs());}
+            double X()=>world.CaptureSnapshot().Single(e=>e.Id==player.Id).Transform.PositionX;
+            bool Lamp()=>world.CaptureSnapshot().Single(e=>e.Id==lamp.Id).Visible;
+            void Walk(int direction,Func<bool> done){world.SetMovementKey(direction,true);for(int i=0;i<300&&!done()&&!world.GameEnded;i++)Step(1);world.SetMovementKey(direction,false);if(!done())throw new Exception("Puzzle F5 route not reached");}
+            if(Lamp()||world.SessionState.Read(key)!=0)throw new Exception("Puzzle F5 initial state");
+            Walk(3,()=>X()>=170);if(world.GameEnded||world.LogicStatus!=options.Gate.FailurePrefix+"0")throw new Exception("Puzzle unpowered gate did not refuse");
+            Walk(1,()=>X()<=60);world.SetGraphKey("E",true);Step(16);world.SetGraphKey("E",false);Step(1);
+            if(!Lamp()||world.SessionState.Read(key)!=1)throw new Exception("Puzzle F5 toggle on");
+            world.QueueHudClick(button.Id);Step(16);if(Lamp()||world.SessionState.Read(key)!=0)throw new Exception("Puzzle F5 toggle off");
+            world.QueueHudClick(button.Id);Step(16);if(!Lamp())throw new Exception("Puzzle F5 second activation");
+            Walk(3,()=>world.GameWon);if(world.SessionState.Read(key)!=1||world.CaptureCheckpoint()?.SharedState?.Read(key)!=1)throw new Exception("Puzzle F5 win and checkpoint");
+        }finally{StopRuntime();}
+        string runtime=Path.Combine(root.FullName,"SwitchPuzzleRuntime"),parent=Path.Combine(root.FullName,"SwitchPuzzleExport"),saves=Path.Combine(root.FullName,"SwitchPuzzleSaves");
+        Directory.CreateDirectory(Path.Combine(runtime,"Engine"));Directory.CreateDirectory(Path.Combine(runtime,"Editor"));Directory.CreateDirectory(parent);
+        File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");WriteRuntimeFixtureManifest(runtime);
+        string data=Path.Combine(Path.GetDirectoryName(await ProjectService.ExportGameAsync(runtime,parent,project,scene))!,"Data","Project.forgeproj");
+        var exported=await _projectService.OpenAsync(data);var auto=CheckpointSaveStore.Autosave(saves,exported.ProjectId);
+        var game=RuntimePreviewWindow.OpenGame(data,saves);
+        bool Displays(string t)=>game.GetVisualDescendants().OfType<TextBlock>().Any(label=>label.IsEffectivelyVisible&&label.Text==t);
+        Border? Marker(Guid id)=>game.GetVisualDescendants().OfType<Border>().FirstOrDefault(b=>b.Tag is Guid tag&&tag==id&&b.IsEffectivelyVisible);
+        bool Lit()=>Marker(lamp.Id)?.Child is Image{Source:not null};
+        static double Center(Border visual)=>Canvas.GetLeft(visual)+visual.Width*.5;
+        bool At(Guid zone,bool right)=>Marker(player.Id) is {} p&&Marker(zone) is {} z&&(right?Center(p)>=Center(z):Center(p)<=Center(z));
+        void Move(PhysicalKey k,bool down)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=down?KeyDownEvent:KeyUpEvent,PhysicalKey=k});
+        void Use()=>Click(game.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid id&&id==button.Id));
+        try
+        {
+            game.Width=640;game.Height=420;game.Show();await Until(()=>Displays(count+0)&&!Lit(),"Puzzle standalone initial");
+            Move(PhysicalKey.D,true);await Until(()=>At(exit.Id,true)&&Displays(options.Gate.FailurePrefix+"0")&&auto.Exists()&&!auto.Load().Session.Any(v=>v.Key==key&&v.Value!=0),"Puzzle standalone unpowered route");Move(PhysicalKey.D,false);
+        }finally{game.Close();}
+        RuntimePreviewWindow? opened=null;
+        Window Launch()=>RuntimePreviewWindow.OpenStandaloneLaunch(data,g=>{opened=g;g.Width=640;g.Height=420;g.Show();},saves);
+        var launch=Launch();
+        try
+        {
+            launch.Show();Click(Find<Button>(launch,"GameLaunchContinue"));game=opened??throw new Exception("Puzzle inactive Continue missing");
+            await Until(()=>Displays(count+0)&&!Lit(),"Puzzle inactive state not restored");
+            Move(PhysicalKey.A,true);await Until(()=>At(station.Id,false)&&Displays(options.Switch.NearPrompt),"Puzzle standalone return to station");Move(PhysicalKey.A,false);
+            Use();await Until(()=>Displays(count+1)&&Lit(),"Puzzle standalone on");
+            Move(PhysicalKey.D,true);await Until(()=>auto.Exists()&&auto.Load().ZoneId==checkpoint.Id&&auto.Load().Session.Any(v=>v.Key==key&&v.Value==1),"Puzzle active checkpoint");Move(PhysicalKey.D,false);
+        }finally{opened?.Close();if(launch.IsVisible)launch.Close();}
+        opened=null;launch=Launch();
+        try
+        {
+            launch.Show();Click(Find<Button>(launch,"GameLaunchContinue"));game=opened??throw new Exception("Puzzle active Continue missing");
+            await Until(()=>Displays(count+1)&&Lit(),"Puzzle active state and lamp missing");
+            game.UpdateLayout();await Task.Delay(80);CaptureTestWindow(game,"switch-puzzle-restored-small");
+            Move(PhysicalKey.D,true);await Until(()=>Displays(L("ScriptObjectiveReached")),"Puzzle standalone restored gate did not win");Move(PhysicalKey.D,false);
+        }finally{opened?.Close();if(launch.IsVisible)launch.Close();}
+        var afterPlay=await ProjectService.ReadSceneGraphSourceAsync(project,scene);
+        if(!sceneBytes.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath))||afterPlay is null||!saved.Bytes.SequenceEqual(afterPlay.Bytes))
+            throw new Exception("Puzzle play/export modified authored sources");
     }
 
 

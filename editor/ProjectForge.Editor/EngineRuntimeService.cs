@@ -31,6 +31,11 @@ internal sealed partial class EngineRuntimeService : IDisposable
     // UUID lookup is independent of the authored painter-order list and scoped to this world.
     private readonly RuntimeEntityIndex _entityIndex = new();
     // Bounded by this World's fixed entity catalog; immutable entries never escape as writable state.
+#if FORGE_EDITOR_TEST
+    internal static bool PreviousAnimationStartupRegionReadForSmoke { get; set; }
+    internal static bool PreviousStartupColliderReadForSmoke { get; set; }
+    internal static bool PreviousStartupAnimationPreflightForSmoke { get; set; }
+#endif
     private readonly Dictionary<ulong, RuntimeEntitySnapshot> _snapshotCache = new();
     private RuntimeSnapshotFrame? _snapshotFrame;
     private readonly Dictionary<ulong, (byte[] Bytes, string? Path)> _spritePathCache = new();
@@ -116,13 +121,36 @@ internal sealed partial class EngineRuntimeService : IDisposable
             var allEntities = sceneEntities.ToArray();
             SceneDistanceJoint2D.ValidateScene(allEntities);
             SceneParticleEmitter.ValidateScene(allEntities);
-            SceneSpriteRegion.ValidateAssets(root,allEntities);
+            var startupAnimations=UseStartupAnimationProjection(allEntities)?
+                new Dictionary<ForgeSceneEntity,SceneAnimationLibrary>(ReferenceEqualityComparer.Instance):null;
+            SceneSpriteRegion.ValidateAssets(root,allEntities,startupAnimations);
             var enabledEntities = allEntities.Where(e => e.Enabled).ToArray();
-            _graphTransformTargets.UnionWith(enabledEntities.Where(ProjectService.IsGraphTransformTarget).Select(entity => entity.Id));
-            if (enabledEntities.Any(e => SceneBox2D.Read(e) is { Dynamic: true } or { Moving: true } or { OneWay: true })) EnablePhysics();
-            foreach (var sceneEntity in enabledEntities)
+            SceneBox2D?[]? startupBodies=null;
+            bool requiresPhysics;
+            if(UseStartupColliderProjection(enabledEntities))
             {
-                if (SceneBox2D.Read(sceneEntity) is { } box)
+                startupBodies=new SceneBox2D?[enabledEntities.Length];
+                requiresPhysics=false;
+                // Keep the original strict graph-target read and decor diagnostic order; defer physics and Parts to the old stages.
+                for(int i=0;i<enabledEntities.Length;i++)
+                {
+                    var entity=enabledEntities[i];
+                    var body=SceneBox2D.Read(entity);
+                    startupBodies[i]=body;
+                    if(ProjectService.IsGraphTransformTarget(entity,body))_graphTransformTargets.Add(entity.Id);
+                    requiresPhysics|=body is {Dynamic:true} or {Moving:true} or {OneWay:true};
+                }
+            }
+            else
+            {
+                _graphTransformTargets.UnionWith(enabledEntities.Where(ProjectService.IsGraphTransformTarget).Select(entity => entity.Id));
+                requiresPhysics=enabledEntities.Any(e=>SceneBox2D.Read(e) is {Dynamic:true} or {Moving:true} or {OneWay:true});
+            }
+            if(requiresPhysics)EnablePhysics();
+            for(int i=0;i<enabledEntities.Length;i++)
+            {
+                var sceneEntity=enabledEntities[i];
+                if((startupBodies is null?SceneBox2D.Read(sceneEntity):startupBodies[i]) is { } box)
                     _boxes[sceneEntity.Id] = (box, box.Parts(ForgeSceneTransform2D.Read(sceneEntity)));
                 var uuidBytes = Convert.FromHexString(sceneEntity.Id.ToString("N"));
                 var uuidPointer = Marshal.AllocHGlobal(16);
@@ -158,10 +186,14 @@ internal sealed partial class EngineRuntimeService : IDisposable
 
                 if (_physicsEnabled && _boxes.TryGetValue(sceneEntity.Id, out var collider))
                     AttachPhysics(sceneEntity, entityHandle, collider.Shape, sceneTransform);
-                InitializeSprite(sceneEntity, entityHandle);
+                var library=startupAnimations is null?SceneAnimationLibrary.Read(sceneEntity):startupAnimations.GetValueOrDefault(sceneEntity);
+                bool animated=InitializeSprite(sceneEntity,entityHandle,library);
                 InitializeParticles(sceneEntity, entityHandle);
                 InitializeLight(sceneEntity);
-                if(SceneSpriteAnimation.Read(sceneEntity) is null&&SceneSpriteRegion.Read(sceneEntity) is {} region) _spriteRegions.Add(sceneEntity.Id,region);
+#if FORGE_EDITOR_TEST
+                if(PreviousAnimationStartupRegionReadForSmoke)animated=SceneSpriteAnimation.Read(sceneEntity) is not null;
+#endif
+                if(!animated&&SceneSpriteRegion.Read(sceneEntity) is {} region) _spriteRegions.Add(sceneEntity.Id,region);
                 if (SceneSpritePresentation.Read(sceneEntity) is { } presentation) _presentations.Add(sceneEntity.Id, presentation);
                 if (SceneMaterials.Read(sceneEntity).HasValue) _materialEntities.Add(sceneEntity.Id);
             }
@@ -172,6 +204,44 @@ internal sealed partial class EngineRuntimeService : IDisposable
             Dispose();
             throw;
         }
+    }
+
+    /// <summary>Only retain preflight libraries for a dense animated scene; small and sparse startup retains the old path.</summary>
+    private static bool UseStartupAnimationProjection(ForgeSceneEntity[] entities)
+    {
+#if FORGE_EDITOR_TEST
+        if(PreviousStartupAnimationPreflightForSmoke)return false;
+#endif
+        if(entities.Length<128)return false;
+        int animated=0;
+        foreach(var entity in entities)
+            if(entity.Enabled&&entity.Components is not null&&entity.Components.Any(c=>c?.TypeId==SceneSpriteAnimation.TypeId)&&++animated>=64)
+                return true;
+        return false;
+    }
+
+    /// <summary>Only project a dense set of expensive JSON mask reads; small and typed scenes retain the original startup path.
+    /// This is a conservative eligibility check only; malformed components still go through their original strict reader.</summary>
+    private static bool UseStartupColliderProjection(ForgeSceneEntity[] entities)
+    {
+#if FORGE_EDITOR_TEST
+        if(PreviousStartupColliderReadForSmoke)return false;
+#endif
+        if(entities.Length<128)return false;
+        int encodedMasks=0;
+        foreach(var entity in entities)
+        {
+            if(entity.Components is null)continue;
+            foreach(var component in entity.Components)
+            {
+                if(component?.TypeId!=SceneBox2D.TypeId)continue;
+                if(component.Data is not null&&component.Data.TryGetValue("mask",out var mask)&&
+                    mask is System.Text.Json.JsonElement {ValueKind:System.Text.Json.JsonValueKind.String}&&++encodedMasks>=64)
+                    return true;
+                break;
+            }
+        }
+        return false;
     }
 
     /// <summary>

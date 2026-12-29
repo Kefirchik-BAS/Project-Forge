@@ -179,6 +179,142 @@ public partial class MainWindow
             StandaloneRuntimeManifest.RequiredCoreFiles.Concat(additionalEntries));
     }
 
+    /// <summary>Measure actual export staging JSON writes with exact UTF-8 output and complete package/reopen parity.</summary>
+    private async Task VerifyExportJsonStreamingAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateAsync(root.FullName,"Export JSON staging");
+        var main=await _projectService.LoadMainSceneAsync(project);
+        var secondary=await _projectService.CreateSceneAsync(project,"Вторая сцена");
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        const string asset="Assets/Sprites/export-check.png",atlas="Assets/Sprites/export-atlas.png";
+        foreach(var (path,color) in new[]{(asset,SkiaSharp.SKColors.Turquoise),(atlas,SkiaSharp.SKColors.Gold)})
+        {
+            using var bitmap=new SkiaSharp.SKBitmap(16,16);bitmap.Erase(color);
+            using var png=bitmap.Encode(SkiaSharp.SKEncodedImageFormat.Png,100);File.WriteAllBytes(Path.Combine(directory,path),png.ToArray());
+        }
+        byte[] sourceSprite=File.ReadAllBytes(Path.Combine(directory,asset));
+        var secondEntity=ForgeSceneSprite2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Второй \"кадр\""},asset);
+        secondary=secondary with{Entities=[secondEntity]};
+        await _projectService.SaveSceneAsync(project,secondary);
+        var secondaryLoaded=await _projectService.LoadSceneAsync(project,Path.GetFileName(secondary.SceneFilePath));
+        string fixture=Path.Combine(root.FullName,"ExportRuntime"),parent=Path.Combine(root.FullName,"ExportOutputs");
+        Directory.CreateDirectory(Path.Combine(fixture,"Engine"));Directory.CreateDirectory(Path.Combine(fixture,"Editor"));Directory.CreateDirectory(parent);
+        File.WriteAllText(Path.Combine(fixture,"Project Forge.exe"),"inert existing runtime fixture");
+        File.WriteAllText(Path.Combine(fixture,"Engine","forge_abi.dll"),"inert native fixture");
+        WriteRuntimeFixtureManifest(fixture);
+        bool originalMode=ProjectService.PreviousExportJsonTextForSmoke;
+        bool originalMeasure=ProjectService.MeasureExportJsonForSmoke;
+        bool measure=Environment.GetEnvironmentVariable("FORGE_MEASURE_EXPORT_JSON_STREAMING")=="1";
+        try
+        {
+            ProjectService.MeasureExportJsonForSmoke=measure;
+            foreach(int count in new[]{64,256})
+            {
+                string[] masks=new[]{16,32,64,128}.Select(n=>
+                {
+                    var cells=new string('0',n*n).ToCharArray();
+                    for(int i=0;i<n;i++)cells[i*n+i]='1';
+                    return new string(cells);
+                }).ToArray();
+                var entities=Enumerable.Range(0,count).Select(i=>
+                {
+                    var item=ForgeSceneTransform2D.Write(new ForgeSceneEntity
+                    {Id=Guid.NewGuid(),Name=$"Маска {i:D4} \"кадр\" \\ ☺",Enabled=i%11!=0},
+                        new ForgeTransform2D(i%16*24-17.5,i/16*24+0.125,i%4*3,1,.75));
+                    item=SceneBox2D.Write(item,new SceneBox2D(40,40,masks[count>=128?3:i%4],OffsetX:i%3,IsTrigger:i%5==1));
+                    if(i%8==4)
+                    {
+                        var clip=new SceneSpriteAnimation([atlas,atlas],12,true,Regions:[new TileSourceRect(0,0,8,8),new TileSourceRect(8,8,8,8)]);
+                        item=clip.Write(ForgeSceneSprite2D.Write(item,atlas));
+                    }
+                    return i==0?ForgeSceneSprite2D.Write(item,asset):item;
+                }).ToArray();
+                var settings=new Dictionary<string,object?>(main.Settings)
+                {["export_stream_fixture"]=JsonSerializer.SerializeToElement(new{Text="Строка\n \"quote\" \\ ☺ 😀 <>&",Number=0.125,Empty=(string?)null})};
+                await _projectService.SaveSceneAsync(project,main with{Entities=entities,Settings=settings});
+                var saved=await _projectService.LoadSceneAsync(project,Path.GetFileName(main.SceneFilePath));
+                var draft=saved with{Entities=saved.Entities.Select((e,i)=>i==0?e with{Name=e.Name+" · черновик"}:e).ToArray()};
+                byte[] originalDraft=JsonSerializer.SerializeToUtf8Bytes(draft);
+                var sourceFiles=new[]{project.ProjectFilePath,main.SceneFilePath,secondary.SceneFilePath,
+                    Path.Combine(directory,asset),Path.Combine(directory,atlas)}.ToDictionary(path=>path,File.ReadAllBytes);
+                Dictionary<string,string>? expected=null;
+                foreach(bool old in new[]{true,false,false,true})
+                {
+                    ProjectService.PreviousExportJsonTextForSmoke=old;ProjectService.ExportJsonWriteTotalsForSmoke=default;
+                    long tick=System.Diagnostics.Stopwatch.GetTimestamp();
+                    string exe=await ProjectService.ExportGameAsync(fixture,parent,project,draft,secondaryLoaded.SceneId);
+                    double elapsed=System.Diagnostics.Stopwatch.GetElapsedTime(tick).TotalMilliseconds;
+                    var stats=ProjectService.ExportJsonWriteTotalsForSmoke;
+                    string output=Path.GetDirectoryName(exe)!;
+                    try
+                    {
+                        var files=Directory.EnumerateFiles(output,"*",SearchOption.AllDirectories)
+                            .ToDictionary(path=>Path.GetRelativePath(output,path).Replace('\\','/'),
+                                path=>Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path))),StringComparer.Ordinal);
+                        if(expected is null)expected=files;
+                        else if(files.Count!=expected.Count||files.Any(pair=>!expected.TryGetValue(pair.Key,out var value)||value!=pair.Value))
+                            throw new Exception("Export streaming changed exact package files/bytes");
+                        string exportedProject=Path.Combine(output,"Data","Project.forgeproj");
+                        string exportedMain=Path.Combine(output,"Data","Scenes","Main.forgeScene");
+                        string exportedDraft=Path.Combine(output,"Data","Scenes",$"{draft.SceneId:N}.forgeScene");
+                        foreach(string path in new[]{exportedProject,exportedMain,exportedDraft})
+                        {
+                            byte[] json=File.ReadAllBytes(path);
+                            if(json.AsSpan().StartsWith(new byte[]{0xEF,0xBB,0xBF})||json[0]!=(byte)'{'||json[^1]!=(byte)'}')
+                                throw new Exception("Export UTF-8 staging BOM or newline changed");
+                            using var parsed=JsonDocument.Parse(json);
+                        }
+                        var reopened=await _projectService.OpenAsync(exportedProject);
+                        var reopenedMain=await _projectService.LoadMainSceneAsync(reopened);
+                        var reopenedDraft=await _projectService.LoadSceneAsync(reopened,$"{draft.SceneId:N}.forgeScene");
+                        if(reopened.DefaultScene!=secondaryLoaded.SceneId||reopenedMain.SceneId!=secondaryLoaded.SceneId||
+                            !JsonSerializer.SerializeToUtf8Bytes(reopenedMain.Entities).SequenceEqual(JsonSerializer.SerializeToUtf8Bytes(secondaryLoaded.Entities))||
+                            !JsonSerializer.SerializeToUtf8Bytes(reopenedDraft).SequenceEqual(originalDraft)||
+                            !JsonSerializer.SerializeToUtf8Bytes(draft).SequenceEqual(originalDraft)||
+                            sourceFiles.Any(pair=>!File.ReadAllBytes(pair.Key).SequenceEqual(pair.Value)))
+                            throw new Exception("Export streaming changed reopened or original scene/selection of startup");
+                        if(measure)
+                        {
+                            if(stats.Files!=3)throw new Exception("Expected three actual staging JSON writes");
+                            long size=new FileInfo(exportedProject).Length+new FileInfo(exportedMain).Length+new FileInfo(exportedDraft).Length;
+                            Console.WriteLine($"EXPORT_JSON_STREAM {count} {(old?"A":"B")} files={stats.Files} encoded={size} bytes={stats.Bytes} ms={stats.Milliseconds:F3} wholeMs={elapsed:F3} hash={files[$"Data/Scenes/{draft.SceneId:N}.forgeScene"]}");
+                        }
+                    }
+                    finally{Directory.Delete(output,true);}
+                }
+                if(count>=128)
+                {
+                    // A corrupted uncropped referenced sprite reaches actual staging validation; neither path may publish or leak staging.
+                    File.WriteAllBytes(Path.Combine(directory,asset),[1,2,3]);
+                    try
+                    {
+                        async Task<string> Reject(bool old)
+                        {
+                            ProjectService.PreviousExportJsonTextForSmoke=old;
+                            var before=Directory.EnumerateFileSystemEntries(parent).Order(StringComparer.Ordinal).ToArray();
+                            try{_=await ProjectService.ExportGameAsync(fixture,parent,project,draft,secondaryLoaded.SceneId);}
+                            catch(InvalidDataException error)
+                            {
+                                if(!before.SequenceEqual(Directory.EnumerateFileSystemEntries(parent).Order(StringComparer.Ordinal)))
+                                    throw new Exception("Rejected export leaked staging/published directory");
+                                return error.Message;
+                            }
+                            throw new Exception("Corrupt referenced sprite exported");
+                        }
+                        if(await Reject(true)!=await Reject(false))throw new Exception("Export validation diagnostic changed");
+                    }
+                    finally{File.WriteAllBytes(Path.Combine(directory,asset),sourceSprite);}
+                }
+            }
+        }
+        finally
+        {
+            ProjectService.PreviousExportJsonTextForSmoke=originalMode;
+            ProjectService.MeasureExportJsonForSmoke=originalMeasure;
+            ProjectService.ExportJsonWriteTotalsForSmoke=default;
+        }
+    }
+
     /// <summary>Actual exported standalone 2D world replacement with each individual scene below the decoded texture budget.</summary>
     private static async Task BenchmarkStandaloneSceneTextureBudgetAsync()
     {
@@ -475,6 +611,264 @@ public partial class MainWindow
         {
             _previousAnimatedMarkerHitRead=false;CancelSpritePlacement();_hiddenObjects.Clear();_fixedObjects.Clear();
             _currentScene=baseline;ResetHistory();RefreshHierarchy();
+        }
+    }
+
+    /// <summary>Actual native startup with many JSON mask bodies; exact collider/graph projections and F8 software pixels.</summary>
+    private async Task VerifyStartupColliderProjectionAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateAsync(root.FullName,"Runtime collider startup");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        bool measure=Environment.GetEnvironmentVariable("FORGE_MEASURE_STARTUP_COLLIDERS")=="1";
+        bool box2d=Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D")=="1";
+        bool previousMode=EngineRuntimeService.PreviousStartupColliderReadForSmoke;
+        try
+        {
+            foreach(int count in new[]{64,256})
+            {
+                string[] masks=new[]{16,32,64,128}.Select(n=>
+                {
+                    char[] data=new string('0',n*n).ToCharArray();
+                    for(int y=n/4;y<n/2;y++)for(int x=n/4;x<n/2;x++)data[y*n+x]='1';
+                    data[n*n-1]='1';return new string(data);
+                }).ToArray();
+                var entities=Enumerable.Range(0,count).Select(i=>
+                {
+                    var item=ForgeSceneTransform2D.Write(new ForgeSceneEntity
+                    {Id=Guid.NewGuid(),Name=$"Body {i:D4}",Enabled=i%19!=4},
+                        new ForgeTransform2D((i%16-8)*30,(i/16-(count/16-1)/2.0)*24,i%4*3,1,1));
+                    if(i%11==8)return item;
+                    if(i%11==9)return new SceneDecorBehaviour("rotate",30,0).Write(item);
+                    var mask=masks[count>=128?3:i%4];
+                    return SceneBox2D.Write(item,new SceneBox2D(40,40,mask,OffsetX:i%3,IsTrigger:i%5==1,Dynamic:box2d&&i==0));
+                }).ToArray();
+                await _projectService.SaveSceneAsync(project,scene with{Entities=entities});
+                var saved=await _projectService.LoadSceneAsync(project,Path.GetFileName(scene.SceneFilePath));
+                var source=File.ReadAllBytes(saved.SceneFilePath);
+                string[]? expectedAcrossSource=null;
+                foreach(bool loaded in new[]{false,true})
+                {
+                    var authored=loaded?saved.Entities:entities;
+                    var expectedTargets=authored.Where(ProjectService.IsGraphTransformTarget).Select(e=>e.Id).ToHashSet();
+                    byte[] input=JsonSerializer.SerializeToUtf8Bytes(authored);
+                    string[]? expected=null;
+                    foreach(bool old in new[]{true,false,false,true})
+                    {
+                        EngineRuntimeService.PreviousStartupColliderReadForSmoke=old;
+                        long bytes=GC.GetAllocatedBytesForCurrentThread(),tick=System.Diagnostics.Stopwatch.GetTimestamp();
+                        using var world=EngineRuntimeService.StartScene(directory,authored,null,1,SceneMovementKeys.Default);
+                        double ms=System.Diagnostics.Stopwatch.GetElapsedTime(tick).TotalMilliseconds;
+                        long used=GC.GetAllocatedBytesForCurrentThread()-bytes;
+                        world.SetPaused(true);
+                        var flags=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
+                        var targets=(HashSet<Guid>)typeof(EngineRuntimeService).GetField("_graphTransformTargets",flags)!.GetValue(world)!;
+                        if(!targets.SetEquals(expectedTargets))throw new Exception("Startup collider graph-target membership changed");
+                        var snapshot=world.CaptureSnapshot().ToArray();
+                        var active=authored.Where(e=>e.Enabled).ToArray();
+                        if(!snapshot.Select(e=>e.Id).SequenceEqual(active.Select(e=>e.Id)))throw new Exception("Startup collider native painter order");
+                        var geometry=snapshot.Select(item=>world.PreviewGeometry(item)).ToArray();
+                        for(int i=0;i<active.Length;i++)
+                        {
+                            var body=SceneBox2D.Read(active[i]);
+                            if(body is null?geometry[i].HasValue:geometry[i] is not { } entry||entry.Shape!=body.Value||
+                                !entry.Parts.SequenceEqual(body.Value.Parts(snapshot[i].Transform)))
+                                throw new Exception("Startup collider body/parts projection changed");
+                        }
+                        var preview=new RuntimePreviewWindow(directory,world,SceneCamera.Default);
+                        preview.Show();
+                        try
+                        {
+                            await Task.Delay(60);preview.SetPlaybackState(true);preview.Render(snapshot);
+                            preview.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.F8});
+                            preview.Render(snapshot);Avalonia.Threading.Dispatcher.UIThread.RunJobs();preview.UpdateLayout();
+                            if(!preview.PhysicsVisible||preview.VisibleParts!=geometry.Sum(item=>item?.Parts.Length??0))
+                                throw new Exception("Actual F8 collider diagnostics missing");
+                            var canvas=(Canvas)typeof(RuntimePreviewWindow).GetField("_canvas",flags)!.GetValue(preview)!;
+                            using var raster=new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)canvas.Bounds.Width,(int)canvas.Bounds.Height));
+                            raster.Render(canvas);using var stream=new MemoryStream();raster.Save(stream,new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+                            using var bitmap=SkiaSharp.SKBitmap.Decode(stream.ToArray())??throw new Exception("Runtime collider raster absent");
+                            if(bitmap.Pixels.Distinct().Take(2).Count()<2)throw new Exception("Runtime collider raster blank");
+                            string[] state=[
+                                Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bitmap.Bytes)),
+                                Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(snapshot))),
+                                Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
+                                    geometry.Select(item=>item is { } entry?new{entry.Shape,entry.Parts}:null))))];
+                            if(expected is null)expected=state;
+                            else if(!state.SequenceEqual(expected))throw new Exception("Runtime collider startup exact pixels/snapshot/parts changed");
+                            expectedAcrossSource??=state;
+                            if(!state.SequenceEqual(expectedAcrossSource)||!input.SequenceEqual(JsonSerializer.SerializeToUtf8Bytes(authored))||
+                                !source.SequenceEqual(File.ReadAllBytes(saved.SceneFilePath)))
+                                throw new Exception("Typed/loaded startup mismatch or authored scene mutation");
+                            if(measure)Console.WriteLine($"STARTUP_COLLIDER_PROJECTION {count} loaded={loaded} box2d={box2d} {(old?"A":"B")} bytes={used} ms={ms:F3} hash={string.Join("/",state)}");
+                        }
+                        finally{preview.Close();}
+                    }
+                }
+                if(count>=128)
+                {
+                    var invalid=saved.Entities[0];var component=invalid.Components.Single(c=>c.TypeId==SceneBox2D.TypeId);
+                    var corrupt=invalid with{Components=invalid.Components.Select(c=>ReferenceEquals(c,component)?
+                        c with{Data=new(c.Data){["mask"]=JsonSerializer.SerializeToElement("bad")}}:c).ToArray()};
+                    var malformed=saved.Entities.Select((e,i)=>i==0?corrupt:e).ToArray();
+                    string Reject(bool old)
+                    {
+                        EngineRuntimeService.PreviousStartupColliderReadForSmoke=old;
+                        try{using var world=EngineRuntimeService.StartScene(directory,malformed,null,1,SceneMovementKeys.Default);}
+                        catch(InvalidDataException error){return error.Message;}
+                        throw new Exception("Malformed collider startup accepted");
+                    }
+                    if(Reject(true)!=Reject(false))throw new Exception("Startup strict collider diagnostic changed");
+                }
+            }
+        }
+        finally{EngineRuntimeService.PreviousStartupColliderReadForSmoke=previousMode;}
+    }
+
+    /// <summary>Actual native runtime startup and software preview for densely authored animation libraries.</summary>
+    private Task VerifyAnimationStartupProjectionAsync(DirectoryInfo root)=>VerifyAnimationStartupCoreAsync(root,false);
+
+    /// <summary>Compare only the new preflight reuse against the already optimized registration path.</summary>
+    private Task VerifyAnimationStartupPreflightAsync(DirectoryInfo root)=>VerifyAnimationStartupCoreAsync(root,true);
+
+    private async Task VerifyAnimationStartupCoreAsync(DirectoryInfo root,bool preflight)
+    {
+        var project=await _projectService.CreateAsync(root.FullName,"Animation runtime startup");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        const string atlas="Assets/Sprites/startup-atlas.png",other="Assets/Sprites/startup-other.png";
+        foreach(var (path,color) in new[]{(atlas,SkiaSharp.SKColors.Turquoise),(other,SkiaSharp.SKColors.Gold)})
+        {
+            using var bitmap=new SkiaSharp.SKBitmap(64,64);bitmap.Erase(color);
+            for(int i=0;i<64;i++)bitmap.SetPixel(i,i,SkiaSharp.SKColors.White);
+            using var png=bitmap.Encode(SkiaSharp.SKEncodedImageFormat.Png,100);File.WriteAllBytes(Path.Combine(directory,path),png.ToArray());
+        }
+        var wide=new TileSourceRect(0,0,32,8);var tall=new TileSourceRect(32,0,8,32);
+        var frames=Enumerable.Range(0,16).Select(i=>i%2==0?atlas:other).ToArray();
+        var regions=Enumerable.Range(0,16).Select(i=>(TileSourceRect?)(i%2==0?wide:tall)).ToArray();
+        Guid first=Guid.NewGuid(),second=Guid.NewGuid();
+        var markers=new AnimationFrameMarker?[16];markers[4]=new(Guid.NewGuid(),"Step");
+        var initial=new SceneSpriteAnimation(frames,60,false,Reverse:true,Regions:regions,Markers:markers);
+        var library=new SceneAnimationLibrary(first,[new(first,"Reverse",initial,NextId:second),
+            new(second,"Loop",initial with{Loop=true,Reverse=false,Markers=null})]);
+        bool measure=Environment.GetEnvironmentVariable(preflight?"FORGE_MEASURE_ANIMATION_PREFLIGHT":"FORGE_MEASURE_ANIMATION_STARTUP")=="1";
+        bool previousMode=EngineRuntimeService.PreviousAnimationStartupRegionReadForSmoke;
+        bool previousPreflight=EngineRuntimeService.PreviousStartupAnimationPreflightForSmoke;
+        void SetMode(bool old)
+        {
+            // Wave573 owns the registration duplicate-read switch; Wave575 always retains the optimized Wave573 path.
+            EngineRuntimeService.PreviousAnimationStartupRegionReadForSmoke=!preflight&&old;
+            EngineRuntimeService.PreviousStartupAnimationPreflightForSmoke=!preflight||old;
+        }
+        try
+        {
+            foreach(int count in new[]{64,1024})
+            {
+                var entities=Enumerable.Range(0,count).Select(i=>
+                {
+                    var item=ForgeSceneTransform2D.Write(new ForgeSceneEntity
+                    {Id=Guid.NewGuid(),Name=$"Animated {i:D4}",Enabled=i%19!=4},
+                        new ForgeTransform2D((i%32-16)*16,(i/32-(count/32-1)/2.0)*14,i%4*3,.35,.35));
+                    if(i%8==7)return item;
+                    var sprite=SceneSpriteRegion.Write(ForgeSceneSprite2D.Write(item,atlas),wide);
+                    if(i%8==5)return sprite;
+                    if(i%8==6)return new SceneSpriteAnimation([atlas,other],60,true,Reverse:true).Write(sprite);
+                    return library.Write(sprite);
+                }).ToArray();
+                await _projectService.SaveSceneAsync(project,scene with{Entities=entities});
+                var saved=await _projectService.LoadSceneAsync(project,Path.GetFileName(scene.SceneFilePath));
+                var source=File.ReadAllBytes(saved.SceneFilePath);
+                byte[] sourceEntities=JsonSerializer.SerializeToUtf8Bytes(saved.Entities);
+                string[]? expected=null;
+                foreach(bool old in new[]{true,false,false,true})
+                {
+                    SetMode(old);
+                    long bytes=GC.GetAllocatedBytesForCurrentThread(),tick=System.Diagnostics.Stopwatch.GetTimestamp();
+                    using var world=EngineRuntimeService.StartScene(directory,saved.Entities,null,1,SceneMovementKeys.Default);
+                    double ms=System.Diagnostics.Stopwatch.GetElapsedTime(tick).TotalMilliseconds;
+                    long used=GC.GetAllocatedBytesForCurrentThread()-bytes;
+                    world.SetPaused(true);
+                    var preview=new RuntimePreviewWindow(directory,world,SceneCamera.Default);
+                    preview.Show();
+                    try
+                    {
+                        await Task.Delay(60);
+                        preview.SetPlaybackState(true);
+                        var canvas=(Canvas)typeof(RuntimePreviewWindow).GetField("_canvas",
+                            System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!.GetValue(preview)!;
+                        string State()
+                        {
+                            var snapshot=world.CaptureSnapshot().ToArray();
+                            preview.Render(snapshot);Avalonia.Threading.Dispatcher.UIThread.RunJobs();preview.UpdateLayout();
+                            if(canvas.Bounds.Width<=0||canvas.Bounds.Height<=0)throw new Exception("Runtime startup canvas absent");
+                            using var raster=new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)canvas.Bounds.Width,(int)canvas.Bounds.Height));
+                            raster.Render(canvas);using var stream=new MemoryStream();raster.Save(stream,new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+                            using var bitmap=SkiaSharp.SKBitmap.Decode(stream.ToArray())??throw new Exception("Runtime startup raster absent");
+                            if(bitmap.Pixels.Distinct().Take(2).Count()<2)throw new Exception("Runtime startup raster blank");
+                            return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bitmap.Bytes))+":"+
+                                Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(snapshot)))+":"+
+                                Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(world.InspectAnimationStates(32))));
+                        }
+                        var start=world.CaptureSnapshot().ToArray();
+                        if(!start.Select(e=>e.Id).SequenceEqual(saved.Entities.Where(e=>e.Enabled).Select(e=>e.Id))||
+                            start.Single(e=>e.Id==entities[0].Id).Region!=tall||
+                            start.Single(e=>e.Id==entities[5].Id).Region!=wide||
+                            start.Single(e=>e.Id==entities[6].Id).Region is not null||
+                            start.Single(e=>e.Id==entities[0].Id).SpriteAssetPath!=other)
+                            throw new Exception("Runtime startup named/legacy/static frame geometry or order");
+                        var states=new List<string>{State()};
+                        for(int i=0;i<20;i++){world.Step();if(i is 0 or 7 or 15 or 19)states.Add(State());}
+                        if(world.InspectAnimationStates(32).Single(row=>row.EntityId==entities[0].Id).Sample.ClipId!=second)
+                            throw new Exception("Runtime startup altered named clip completion transition");
+                        if(expected is null)expected=states.ToArray();
+                        else if(!states.SequenceEqual(expected))throw new Exception("Runtime startup exact snapshot/cursor/pixels differ");
+                        if(!source.SequenceEqual(File.ReadAllBytes(saved.SceneFilePath))||
+                            !sourceEntities.SequenceEqual(JsonSerializer.SerializeToUtf8Bytes(saved.Entities)))
+                            throw new Exception("Runtime startup mutated saved scene");
+                        if(measure)Console.WriteLine($"{(preflight?"ANIMATION_PREFLIGHT_STARTUP":"ANIMATION_STARTUP")} {count} {(old?"A":"B")} bytes={used} ms={ms:F3} hash={states[0]}");
+                    }
+                    finally{preview.Close();}
+                }
+                if(count>=128)
+                {
+                    var original=saved.Entities[0];var component=original.Components.Single(c=>c.TypeId==SceneSpriteAnimation.TypeId);
+                    var invalid=original with{Components=original.Components.Select(c=>ReferenceEquals(c,component)?
+                        c with{Data=new(c.Data){["clips"]=JsonSerializer.SerializeToElement(Array.Empty<object>())}}:c).ToArray()};
+                    var malformed=saved.Entities.Select((e,i)=>i==0?invalid:e).ToArray();
+                    string Reject(bool old,ForgeSceneEntity[] invalidScene)
+                    {
+                        SetMode(old);
+                        try{using var world=EngineRuntimeService.StartScene(directory,invalidScene,null,1,SceneMovementKeys.Default);}
+                        catch(InvalidDataException error){return error.Message;}
+                        throw new Exception("Malformed animation startup accepted");
+                    }
+                    if(Reject(true,malformed)!=Reject(false,malformed))throw new Exception("Animation startup strict diagnostic changed");
+                    if(preflight)
+                    {
+                        var badRegions=regions.ToArray();badRegions[^1]=new TileSourceRect(63,63,8,8);
+                        var badCrop=library.Replace(first,initial with{Regions=badRegions}).Write(original);
+                        var invalidCrop=saved.Entities.Select((e,i)=>i==0?badCrop:e).ToArray();
+                        if(Reject(true,invalidCrop)!=Reject(false,invalidCrop))
+                            throw new Exception("Animation preflight invalid crop diagnostic changed");
+                        var disabled=saved.Entities[4];
+                        if(disabled.Enabled)throw new Exception("Disabled animation fixture lost");
+                        var disabledInvalid=disabled with{Components=disabled.Components.Select(c=>c.TypeId==SceneSpriteAnimation.TypeId?
+                            c with{Data=new(c.Data){["clips"]=JsonSerializer.SerializeToElement(Array.Empty<object>())}}:c).ToArray()};
+                        var invalidDisabled=saved.Entities.Select((e,i)=>i==4?disabledInvalid:e).ToArray();
+                        string disabledError=Reject(true,invalidDisabled);
+                        if(disabledError!=Reject(false,invalidDisabled))
+                            throw new Exception("Animation preflight skipped invalid disabled object");
+                        var combined=invalidCrop.Select((e,i)=>i==4?disabledInvalid:e).ToArray();
+                        if(Reject(true,combined)!=disabledError||Reject(false,combined)!=disabledError)
+                            throw new Exception("Animation preflight changed strict parse-before-crop diagnostic order");
+                    }
+                }
+            }
+        }
+        finally
+        {
+            EngineRuntimeService.PreviousAnimationStartupRegionReadForSmoke=previousMode;
+            EngineRuntimeService.PreviousStartupAnimationPreflightForSmoke=previousPreflight;
         }
     }
 
@@ -11101,10 +11495,79 @@ public partial class MainWindow
             Click(undo);
             if(!ReferenceEquals(baseline,editor.GraphCloseStateForSmoke().Document))
                 throw new Exception("Quick add did not undo its independent node");
-            // An occupied output uses the existing checked splice transaction, preserving original edge UUID.
+            // Use the ordinary canvas at its fitted zoom, and require actual port and blank-background hit tests.
             var start=baseline.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
             var edge=baseline.Connections.Single(e=>e.FromNodeId==start&&e.FromPortId=="out");
-            Arm(start);dialog=await Quick();connect=Find<CheckBox>(dialog,"GraphQuickAddConnect");
+            Guid last=baseline.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.End).Id;
+            Button Port(Guid id,bool output)=>editor.GetVisualDescendants().OfType<Border>()
+                .Single(c=>c.Tag is Guid tag&&tag==id).GetVisualDescendants().OfType<Button>()
+                .Single(b=>b.Content is TextBlock t&&t.Text==EditorLocalization.Get(output?"GraphOutput":"GraphInput"));
+            Point Center(Button port)=>port.TranslatePoint(new Point(port.Bounds.Width/2,port.Bounds.Height/2),editor)
+                ??throw new Exception("Graph port unavailable.");
+            bool PortHit(Button port)=>port.Bounds.Width>0&&port.Bounds.Height>0&&
+                editor.InputHitTest(Center(port)) is Visual hit&&hit.GetSelfAndVisualAncestors().Contains(port);
+            async Task ReadyPorts()
+            {
+                Click(Find<Button>(editor,"GraphZoomFitButton"));
+                for(int i=0;i<100;i++)
+                {
+                    editor.UpdateLayout();
+                    if(PortHit(Port(start,true))&&PortHit(Port(last,false))&&PortHit(Port(edge.ToNodeId,false)))return;
+                    await Task.Delay(20);
+                }
+                throw new Exception("Fitted graph output/input ports not hittable.");
+            }
+            Point BlankPoint()
+            {
+                for(int y=30;y<scroll.Bounds.Height-25;y+=20)
+                    for(int x=30;x<scroll.Bounds.Width-25;x+=20)
+                        if(scroll.TranslatePoint(new Point(x,y),editor) is Point pt&&
+                            ReferenceEquals(editor.InputHitTest(pt),canvas))return pt;
+                throw new Exception("No hittable graph background in fitted viewport.");
+            }
+            Pointer PressPort(Button output)
+            {
+                var pointer=new Pointer(99,PointerType.Mouse,true);
+                output.RaiseEvent(new PointerPressedEventArgs(output,pointer,editor,Center(output),1,
+                    new PointerPointProperties(RawInputModifiers.LeftMouseButton,PointerUpdateKind.LeftButtonPressed),KeyModifiers.None,1));
+                if(pointer.Captured!=scroll)throw new Exception("Graph drag did not capture scroll viewport.");
+                return pointer;
+            }
+            void MovePort(Pointer pointer,Point point)=>scroll.RaiseEvent(new PointerEventArgs(InputElement.PointerMovedEvent,scroll,pointer,editor,
+                point,2,new PointerPointProperties(RawInputModifiers.LeftMouseButton,PointerUpdateKind.Other),KeyModifiers.None));
+            void ReleasePort(Pointer pointer,Point point)=>scroll.RaiseEvent(new PointerReleasedEventArgs(scroll,pointer,editor,point,3,
+                new PointerPointProperties(RawInputModifiers.None,PointerUpdateKind.LeftButtonReleased),KeyModifiers.None,MouseButton.Left));
+            bool PreviewPresent()=>canvas.Children.OfType<GraphWire>().Any(w=>w.Name=="GraphPortDragPreview"&&!w.IsHitTestVisible);
+            await ReadyPorts();
+            var outPort=Port(start,true);var targetPort=Port(last,false);var dragPointer=PressPort(outPort);
+            MovePort(dragPointer,Center(targetPort));
+            if(!PreviewPresent()||!ReferenceEquals(baseline,editor.GraphCloseStateForSmoke().Document))
+                throw new Exception("Graph drag preview not passive.");
+            await Task.Delay(100);CaptureTestWindow(editor,"graph-port-drag");
+            ReleasePort(dragPointer,Center(targetPort));
+            var rewired=editor.GraphCloseStateForSmoke().Document;
+            if(PreviewPresent()||dragPointer.Captured is not null||rewired.Connections.Length!=baseline.Connections.Length||
+                !rewired.Connections.Any(e=>e.FromNodeId==start&&e.FromPortId=="out"&&e.ToNodeId==last&&e.ToPortId=="in")||
+                baseline.Connections.Where(e=>e.Id!=edge.Id).Any(e=>!rewired.Connections.Contains(e))||
+                !ReferenceEquals(rewired.Nodes,baseline.Nodes))
+                throw new Exception("Output drag did not rewire only the exact existing output.");
+            Click(undo);
+            if(!ReferenceEquals(baseline,editor.GraphCloseStateForSmoke().Document)||editor.GraphCloseStateForSmoke().Draft.CanUndo)
+                throw new Exception("Graph port drag was not one Undo.");
+            await ReadyPorts();
+            // The identical existing endpoint is a no-op (retains edge UUID), and Escape cancels a preview.
+            outPort=Port(start,true);dragPointer=PressPort(outPort);MovePort(dragPointer,Center(Port(edge.ToNodeId,false)));
+            ReleasePort(dragPointer,Center(Port(edge.ToNodeId,false)));
+            if(!ReferenceEquals(baseline,editor.GraphCloseStateForSmoke().Document)||PreviewPresent())
+                throw new Exception("Dragging onto the existing connection changed its UUID.");
+            outPort=Port(start,true);var blank=BlankPoint();dragPointer=PressPort(outPort);MovePort(dragPointer,blank);
+            if(!PreviewPresent())throw new Exception("Blank drag preview missing.");
+            scroll.RaiseEvent(new KeyEventArgs {RoutedEvent=KeyDownEvent,Key=Key.Escape});
+            if(PreviewPresent()||dragPointer.Captured is not null||!ReferenceEquals(baseline,editor.GraphCloseStateForSmoke().Document))
+                throw new Exception("Escape did not cancel graph port drag.");
+            // A plain pointer click still arms the output for ordinary click-click connection/keyboard palette.
+            outPort=Port(start,true);dragPointer=PressPort(outPort);ReleasePort(dragPointer,Center(outPort));
+            dialog=await Quick();connect=Find<CheckBox>(dialog,"GraphQuickAddConnect");
             if(!connect.IsVisible||connect.IsChecked!=true)throw new Exception("Quick add did not offer existing-link splice");
             search=Find<TextBox>(dialog,"GraphQuickAddSearch");search.Text=GraphNodeTypes.BranchIntGe;await Task.Delay(70);
             if(Find<Button>(dialog,"GraphQuickAddConfirm").IsEnabled)throw new Exception("Occupied output accepted multi-branch splice");
@@ -11114,7 +11577,19 @@ public partial class MainWindow
             Click(Find<Button>(dialog,"GraphQuickAddCancel"));await Task.Delay(100);
             if(!ReferenceEquals(baseline,editor.GraphCloseStateForSmoke().Document))
                 throw new Exception("Cancel changed connected graph");
-            Arm(start);dialog=await Quick();search=Find<TextBox>(dialog,"GraphQuickAddSearch");search.Text=GraphNodeTypes.Message;await Task.Delay(70);
+            // Drop on a real empty canvas point: the same existing connected palette opens at that location.
+            await ReadyPorts();outPort=Port(start,true);blank=BlankPoint();dragPointer=PressPort(outPort);
+            MovePort(dragPointer,blank);ReleasePort(dragPointer,blank);
+            dialog=await Opened();
+            if(PreviewPresent()||dragPointer.Captured is not null||Find<CheckBox>(dialog,"GraphQuickAddConnect").IsChecked!=true||
+                !ReferenceEquals(baseline,editor.GraphCloseStateForSmoke().Document))
+                throw new Exception("Blank output drag did not open passive connected quick palette.");
+            Click(Find<Button>(dialog,"GraphQuickAddCancel"));await Task.Delay(100);
+            if(!ReferenceEquals(baseline,editor.GraphCloseStateForSmoke().Document))
+                throw new Exception("Cancel after output drag changed the graph.");
+            await ReadyPorts();outPort=Port(start,true);blank=BlankPoint();dragPointer=PressPort(outPort);
+            MovePort(dragPointer,blank);ReleasePort(dragPointer,blank);
+            dialog=await Opened();search=Find<TextBox>(dialog,"GraphQuickAddSearch");search.Text=GraphNodeTypes.Message;await Task.Delay(70);
             list=Find<ListBox>(dialog,"GraphQuickAddResults");
             list.SelectedItem=list.Items.Cast<object>().Single(row=>row.ToString()!.EndsWith(" · "+GraphEditorWindow.NodeLabel(GraphNodeTypes.Message)));
             Click(Find<Button>(dialog,"GraphQuickAddConfirm"));await Task.Delay(100);
@@ -20354,6 +20829,81 @@ public partial class MainWindow
             if (!_bottomPanelCollapsed || OutputPanelBorder.IsVisible || CapturePanels() != assets)
                 throw new Exception("Focus roundtrip reopened collapsed bottom panel");
             CaptureTestWindow(this, "workspace-bottom-collapsed");
+
+            // Move the existing side docks with their pinned grips, not through an approximate screen-half test.
+            Point GripPoint(Border grip)=>grip.TranslatePoint(new Point(grip.Bounds.Width/2,grip.Bounds.Height/2),this)
+                ??throw new Exception("Side dock grip point unavailable.");
+            bool GripHittable(Border grip)=>grip.IsEnabled&&grip.IsEffectivelyVisible&&grip.Bounds.Width>10&&grip.Bounds.Height>10&&
+                this.InputHitTest(GripPoint(grip)) is Visual hit&&hit.GetSelfAndVisualAncestors().Contains(grip);
+            bool DocksVisuallyPlaced(bool swapped)
+            {
+                UpdateLayout();
+                if(!GripHittable(HierarchyDockGrip)||!GripHittable(InspectorDockGrip)||
+                    ProjectHierarchyPanel.TranslatePoint(new Point(ProjectHierarchyPanel.Bounds.Width/2,
+                        ProjectHierarchyPanel.Bounds.Height/2),this) is not Point hierarchyCenter||
+                    ForgeInspectorDock.TranslatePoint(new Point(ForgeInspectorDock.Bounds.Width/2,
+                        ForgeInspectorDock.Bounds.Height/2),this) is not Point inspectorCenter)
+                    return false;
+                return swapped
+                    ? hierarchyCenter.X>inspectorCenter.X&&GripPoint(HierarchyDockGrip).X>GripPoint(InspectorDockGrip).X
+                    : hierarchyCenter.X<inspectorCenter.X&&GripPoint(HierarchyDockGrip).X<GripPoint(InspectorDockGrip).X;
+            }
+            async Task ReadyGrips(bool swapped=false)
+            {
+                await UntilDock(()=>DocksVisuallyPlaced(swapped),"Pinned docks did not settle into the expected actual left/right positions.");
+                // Grid column assignments precede rendered pixels. Capture and the next gesture only after
+                // the visual positions/hits have settled through an actual layout and draw turn.
+                await Task.Delay(120);
+                if(!DocksVisuallyPlaced(swapped))throw new Exception("Side dock visual placement did not remain stable.");
+            }
+            Pointer PressGrip(Border grip)
+            {
+                var pointer=new Pointer(155,PointerType.Mouse,true);
+                grip.RaiseEvent(new PointerPressedEventArgs(grip,pointer,this,GripPoint(grip),1,
+                    new PointerPointProperties(RawInputModifiers.LeftMouseButton,PointerUpdateKind.LeftButtonPressed),KeyModifiers.None,1));
+                if(pointer.Captured!=grip)throw new Exception("Side dock grip did not capture pointer.");
+                return pointer;
+            }
+            void MoveGrip(Border grip,Pointer pointer,Point point)=>grip.RaiseEvent(new PointerEventArgs(
+                InputElement.PointerMovedEvent,grip,pointer,this,point,2,
+                new PointerPointProperties(RawInputModifiers.LeftMouseButton,PointerUpdateKind.Other),KeyModifiers.None));
+            void ReleaseGrip(Border grip,Pointer pointer,Point point)=>grip.RaiseEvent(new PointerReleasedEventArgs(grip,pointer,this,point,3,
+                new PointerPointProperties(RawInputModifiers.None,PointerUpdateKind.LeftButtonReleased),KeyModifiers.None,MouseButton.Left));
+            bool DropCue()=>EditorLayoutGrid.Children.OfType<Border>().Any(b=>b.Name=="WorkspaceSideDropCue"&&!b.IsHitTestVisible);
+            void ExactCollapsed(PanelSizes expected)
+            {
+                if(CapturePanels()!=expected||!_bottomPanelCollapsed||OutputPanelBorder.IsVisible||
+                    _resourceDock is not null||_resourceState!=viewState||DropCue()||
+                    !_workspaceProfiles.Items.SequenceEqual(customProfiles)||!ReferenceEquals(scene,_currentScene)||
+                    selection!=_selectedEntityId||HasChanges!=hasChanges)
+                    throw new Exception("Side dock gesture altered collapse, profile, resource state or authored content.");
+            }
+            await ReadyGrips();
+            var ordinaryPointer=PressGrip(HierarchyDockGrip);
+            ReleaseGrip(HierarchyDockGrip,ordinaryPointer,GripPoint(HierarchyDockGrip));
+            ExactCollapsed(assets);
+            var gripPointer=PressGrip(HierarchyDockGrip);
+            MoveGrip(HierarchyDockGrip,gripPointer,GripPoint(InspectorDockGrip));
+            if(!DropCue()||CapturePanels()!=assets)throw new Exception("Side dock preview must not rearrange panels.");
+            HierarchyDockGrip.RaiseEvent(new KeyEventArgs {RoutedEvent=KeyDownEvent,Key=Key.Escape});
+            if(gripPointer.Captured is not null)throw new Exception("Side dock Escape left pointer captured.");
+            ExactCollapsed(assets);
+            gripPointer=PressGrip(HierarchyDockGrip);
+            MoveGrip(HierarchyDockGrip,gripPointer,GripPoint(InspectorDockGrip));
+            gripPointer.Capture(null);
+            ExactCollapsed(assets);
+            gripPointer=PressGrip(HierarchyDockGrip);
+            MoveGrip(HierarchyDockGrip,gripPointer,GripPoint(InspectorDockGrip));
+            await Task.Delay(100);CaptureTestWindow(this,"workspace-side-drag-preview");
+            ReleaseGrip(HierarchyDockGrip,gripPointer,GripPoint(InspectorDockGrip));
+            if(gripPointer.Captured is not null)throw new Exception("Side dock swap left pointer captured.");
+            VerifyPlacement(true,true);ExactCollapsed(assets with{SwapSides=true});
+            await ReadyGrips(swapped:true);CaptureTestWindow(this,"workspace-side-drag-swapped");
+            gripPointer=PressGrip(InspectorDockGrip);
+            MoveGrip(InspectorDockGrip,gripPointer,GripPoint(HierarchyDockGrip));
+            ReleaseGrip(InspectorDockGrip,gripPointer,GripPoint(HierarchyDockGrip));
+            VerifyPlacement(false,true);ExactCollapsed(assets);
+            await ReadyGrips();CaptureTestWindow(this,"workspace-side-drag-restored");
             BottomPanelToggleButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if (_bottomPanelCollapsed || !OutputPanelBorder.IsVisible || !OutputGrip.IsVisible ||
                 BottomPanelToggleButton.IsChecked != true || CapturePanels() != assets || _resourceDock is null ||
@@ -20395,6 +20945,65 @@ public partial class MainWindow
             finally { _isPanning = false; }
             if (CapturePanels() != assets || !_workspaceProfiles.Items.SequenceEqual(customProfiles))
                 throw new Exception("Workspace preset interrupted drag or changed named profiles");
+
+            // The one existing command palette contains the ordinary create/test/export authoring route.
+            var commands = PaletteCommands().ToArray();
+            if(!commands.Any(c=>c.Label.StartsWith(EditorLocalization.Get("MenuSave"),StringComparison.Ordinal))||
+                RunPreviewButton.IsEnabled&&!commands.Any(c=>c.Label.StartsWith(EditorLocalization.Get("PaletteRunScene"),StringComparison.Ordinal))||
+                !commands.Any(c=>c.Label==EditorLocalization.Get("ProjectInspect"))||
+                !commands.Any(c=>c.Label==EditorLocalization.Get("ExportGame"))||
+                !commands.Any(c=>c.Label==EditorLocalization.Get("ButtonImport"))||
+                !commands.Any(c=>c.Label.StartsWith(EditorLocalization.Get("ButtonFitView"),StringComparison.Ordinal)))
+                throw new Exception("Command palette omitted ordinary authoring workflow commands.");
+            var exactRank=new PaletteEntry("Export","",()=>{});
+            var prefixRank=new PaletteEntry("Export project","",()=>{});
+            var aliasRank=new PaletteEntry("Another tool","export",()=>{});
+            if(!FilterPalette(new[]{aliasRank,prefixRank,exactRank}," EXPORT ").SequenceEqual(new[]{exactRank,prefixRank,aliasRank}))
+                throw new Exception("Command palette exact/prefix/alias ranking.");
+            async Task<Window> OpenPalette()
+            {
+                PaletteMenu.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                await UntilDock(()=>OwnedWindows.Any(w=>w.IsVisible&&w.Name=="CommandPaletteWindow"),"Real command palette did not open.");
+                return OwnedWindows.Single(w=>w.IsVisible&&w.Name=="CommandPaletteWindow");
+            }
+            var palette=await OpenPalette();
+            var paletteSearch=Find<TextBox>(palette,"CommandPaletteSearch");
+            var paletteResults=Find<ListBox>(palette,"CommandPaletteResults");
+            if(paletteResults.Items.OfType<PaletteEntry>().FirstOrDefault()?.Label.StartsWith(EditorLocalization.Get("MenuSave"),StringComparison.Ordinal)!=true)
+                throw new Exception("Empty command palette did not prioritize the primary workflow.");
+            paletteSearch.Text="layout console";
+            await UntilDock(()=>paletteResults.SelectedItem is PaletteEntry row&&row.Label==EditorLocalization.Get("WorkspacePresetConsole"),
+                "Palette existing command missing.");
+            // The key arrives immediately after the new text; no old layout command may execute.
+            paletteSearch.Text="no-match-primary-authoring-941";
+            paletteSearch.RaiseEvent(new KeyEventArgs {RoutedEvent=KeyDownEvent,Key=Key.Enter});
+            await UntilDock(()=>paletteResults.ItemCount==0,"Palette no-result query did not settle.");
+            if(!palette.IsVisible||CapturePanels()!=assets)throw new Exception("Rapid changed query executed a stale palette row.");
+            paletteSearch.Text="экспорт windows exe";
+            await UntilDock(()=>paletteResults.SelectedItem is PaletteEntry row&&row.Label==EditorLocalization.Get("ExportGame"),
+                "Bilingual palette export search did not select the actual workflow.");
+            CaptureTestWindow(palette,"workspace-command-workflow");
+            paletteSearch.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.Escape});
+            await UntilDock(()=>!palette.IsVisible&&IsEnabled,"Palette Escape did not return to editor.");
+            if(CapturePanels()!=assets||!ReferenceEquals(scene,_currentScene))throw new Exception("Palette cancel changed workspace.");
+
+            // Fit via the real command uses the same viewport action, with no change to scene/selection/layout.
+            var originalZoom=_cameraZoom;var originalOffset=_cameraOffset;
+            try
+            {
+                _cameraZoom=.5;_cameraOffset=new Point(123,-91);RenderScene();
+                OnFitViewClick(this,new RoutedEventArgs());var expectedZoom=_cameraZoom;var expectedOffset=_cameraOffset;
+                _cameraZoom=.5;_cameraOffset=new Point(123,-91);RenderScene();
+                palette=await OpenPalette();paletteSearch=Find<TextBox>(palette,"CommandPaletteSearch");
+                paletteResults=Find<ListBox>(palette,"CommandPaletteResults");paletteSearch.Text="fit all viewport";
+                await UntilDock(()=>paletteResults.SelectedItem is PaletteEntry row&&row.Label.StartsWith(EditorLocalization.Get("ButtonFitView"),StringComparison.Ordinal),
+                    "Palette fit command unavailable.");
+                paletteSearch.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.Enter});
+                await UntilDock(()=>!palette.IsVisible&&_cameraZoom==expectedZoom&&_cameraOffset==expectedOffset,
+                    "Palette Enter did not perform the exact ordinary viewport fit.");
+                if(CapturePanels()!=assets)throw new Exception("Palette fit changed workspace profile.");
+            }
+            finally{_cameraZoom=originalZoom;_cameraOffset=originalOffset;RenderScene();}
 
             if (!ReferenceEquals(scene, _currentScene) || selection != _selectedEntityId || HasChanges != hasChanges)
                 throw new Exception("Workspace docking authored scene content");

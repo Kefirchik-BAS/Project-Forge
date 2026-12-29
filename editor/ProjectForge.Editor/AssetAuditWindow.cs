@@ -18,6 +18,7 @@ internal sealed class AssetAuditWindow : Window
     private readonly TextBox _detail = new() { Name = "AssetAuditDetail", IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _count = new() { VerticalAlignment = VerticalAlignment.Center };
     private readonly bool _navigateSprite;
+    private readonly Guid? _activeOnlyScene;
     private readonly TextBox _usageSearch = new() { Name = "SpriteUsageSearch", MaxLength = 256,
         PlaceholderText = EditorLocalization.Get("SpriteUsageSearch") };
     private readonly ListBox _usages = new() { Name = "SpriteUsageList" };
@@ -29,9 +30,11 @@ internal sealed class AssetAuditWindow : Window
         : this(entries,audio?AssetAuditKind.Audio:AssetAuditKind.Sprite) { }
 
     /// <summary>Use the shared report UI for sprite, audio, mesh and material inventory snapshots.</summary>
-    public AssetAuditWindow(AssetAuditEntry[] entries, AssetAuditKind kind, string? initialSearch = null, bool navigateSprite = false)
+    public AssetAuditWindow(AssetAuditEntry[] entries, AssetAuditKind kind, string? initialSearch = null, bool navigateSprite = false,
+        bool exportScope = false, Guid? activeOnlyScene = null)
     {
         _entries = entries; _navigateSprite = navigateSprite && kind == AssetAuditKind.Sprite;
+        _activeOnlyScene = activeOnlyScene;
         Title = EditorLocalization.Get(kind switch { AssetAuditKind.Audio=>"AudioAudit",AssetAuditKind.Mesh=>"MeshAudit",AssetAuditKind.Material=>"MaterialAudit",_=>"SpriteAudit" });
         Width = 900; Height = 560; MinWidth = 600; MinHeight = 350;
         if (OperatingSystem.IsWindows()) FontFamily = new FontFamily("Segoe UI");
@@ -74,7 +77,7 @@ internal sealed class AssetAuditWindow : Window
         Grid.SetColumn(right, 1);
         body.Children.Add(right);
         var root = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*"), RowSpacing = 8, Margin = new Thickness(14) };
-        root.Children.Add(new TextBlock { Text = EditorLocalization.Get(kind switch { AssetAuditKind.Audio=>"AudioAuditScope",AssetAuditKind.Mesh=>"MeshAuditScope",AssetAuditKind.Material=>"MaterialAuditScope",_=>"SpriteAuditScope" }), TextWrapping = TextWrapping.Wrap });
+        root.Children.Add(new TextBlock { Text = EditorLocalization.Get(kind switch { AssetAuditKind.Audio=>"AudioAuditScope",AssetAuditKind.Mesh=>"MeshAuditScope",AssetAuditKind.Material=>"MaterialAuditScope",_=>exportScope?"SpriteAuditExportScope":"SpriteAuditScope" }), TextWrapping = TextWrapping.Wrap });
         Grid.SetRow(header, 1); root.Children.Add(header);
         Grid.SetRow(body, 2); root.Children.Add(body);
         Content = root;
@@ -134,9 +137,17 @@ internal sealed class AssetAuditWindow : Window
 
     private SpriteAssetUsage? SelectedUsage() =>
         _list.SelectedItem is Row row && _usages.SelectedItem is SpriteAssetUsage usage &&
-        row.Entry.SpriteUsages?.Contains(usage)==true && UsageMatches(usage) ? usage : null;
+        row.Entry.SpriteUsages?.Contains(usage)==true && UsageMatches(usage) &&
+        (!_activeOnlyScene.HasValue || usage.SceneId == _activeOnlyScene.Value) ? usage : null;
 
-    private void UpdateUsageAction() => _openUsage.IsEnabled = SelectedUsage() is not null;
+    private void UpdateUsageAction()
+    {
+        _openUsage.IsEnabled = SelectedUsage() is not null;
+        bool dirtyCrossScene = _activeOnlyScene.HasValue && _usages.SelectedItem is SpriteAssetUsage selected &&
+            selected.SceneId != _activeOnlyScene.Value;
+        _openUsage.Content = EditorLocalization.Get(dirtyCrossScene ? "InspectCrossSceneSaveFirst" : "SpriteUsageOpen");
+        ToolTip.SetTip(_openUsage, dirtyCrossScene ? EditorLocalization.Get("InspectCrossSceneDirty") : null);
+    }
 
     /// <summary>Render a bounded use list, retaining the selected exact frame only while it is still visible.</summary>
     private void RefreshUsages()

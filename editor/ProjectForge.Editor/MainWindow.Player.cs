@@ -62,6 +62,7 @@ public partial class MainWindow
         ClearPlayer.IsEnabled = player.Id.HasValue;
         AssignPlayer.Content = EditorLocalization.Get(player.Id.HasValue && player.Id == _selectedEntityId
             ? "ApplySpeed" : "ChoosePlayer");
+        RefreshPlayerCameraSetup();
     }
 
     /// <summary>Enable standalone checkpoint autosave for this scene as one undoable edit.</summary>

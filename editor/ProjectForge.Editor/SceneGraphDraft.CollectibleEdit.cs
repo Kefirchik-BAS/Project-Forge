@@ -24,13 +24,20 @@ internal sealed partial class SceneGraphDraft
         GraphNode? Out(GraphNode from,string port="out")=>doc.Connections.Where(e=>e.FromNodeId==from.Id&&e.FromPortId==port).Take(2).ToArray() is [var edge]&&edge.ToPortId=="in"?nodes.GetValueOrDefault(edge.ToNodeId):null;
         bool Shared(GraphNode n,string type,string key,string op,int amount)=>n.NodeTypeId==type&&ReadValue(n,"key")==key&&ReadValue(n,"operation")==op&&ReadValue(n,"value")==amount.ToString(CultureInfo.InvariantCulture);
         bool Hides(GraphNode n,Guid id)=>n.NodeTypeId==GraphNodeTypes.SetVisible&&ReadId(n,"entity_id")==id&&n.Properties.TryGetValue("visible",out var visible)&&visible.ValueKind==JsonValueKind.False;
-        // Start can run multiple independent restores. Only its uninterrupted generated prefix is recognized.
+        // Start may contain exact generated read-only presentation calls between independent restores.
+        // Never skip an arbitrary node/call: all pickup state and control flow still have to match.
         var start=doc.Nodes.Where(n=>n.NodeTypeId==GraphNodeTypes.Start).Take(2).ToArray() is [var singleStart]?singleStart:null;
         GraphNode? check=start is null?null:Out(start);
         var visited=new HashSet<Guid>();
         HashSet<Guid> previous=start is null?[]:[start.Id];
-        while(check is {} current&&visited.Add(current.Id)&&current.NodeTypeId==GraphNodeTypes.BranchSessionInt)
+        while(check is {} current&&visited.Add(current.Id))
         {
+            if(current.NodeTypeId==GraphNodeTypes.CallFunction&&CanSkipPickupPresentationCall(scene,current,nodes)&&
+                doc.Connections.Where(e=>e.ToNodeId==current.Id).Select(e=>e.FromNodeId).ToHashSet().SetEquals(previous)&&
+                doc.Connections.Count(e=>e.ToNodeId==current.Id)==previous.Count&&doc.Connections.Count(e=>e.FromNodeId==current.Id)==1&&
+                Out(current) is {} afterCall)
+            {previous=[current.Id];check=afterCall;continue;}
+            if(current.NodeTypeId!=GraphNodeTypes.BranchSessionInt)break;
             string flag=ReadValue(current,"key");
             if(!flag.StartsWith(CollectibleScriptSettings.FlagPrefix,StringComparison.Ordinal)||
                 !Guid.TryParseExact(flag[CollectibleScriptSettings.FlagPrefix.Length..],"N",out var id)||flag!=CollectibleScriptSettings.FlagKey(id)||

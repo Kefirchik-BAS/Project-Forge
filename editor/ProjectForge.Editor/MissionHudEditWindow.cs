@@ -7,6 +7,9 @@ using ProjectForge.GameUI;
 
 namespace ProjectForge.Editor;
 
+/// <summary>Separate final text is optional and only present for the exact recognized terminal caption.</summary>
+internal sealed record MissionHudEditValues(MissionHudRecipeSettings Settings,string? TerminalText);
+
 /// <summary>Isolated editable thresholds and captions for a known mission HUD function.</summary>
 internal sealed class MissionHudEditWindow:Window
 {
@@ -26,6 +29,7 @@ internal sealed class MissionHudEditWindow:Window
         var initial=Input("MissionEditInitial",L(shape.TwoKeys?"GraphMissionTwoInitial":"GraphMissionInitial"),original.InitialText,300);
         var middle=Input("MissionEditProgress",L(shape.TwoKeys?"GraphMissionTwoProgress":"GraphMissionProgress"),original.ProgressText,300);
         var complete=Input("MissionEditReady",L("GraphMissionReady"),original.ReadyText,300);
+        var terminal=shape.TerminalText is {} final?Input("MissionEditTerminal",L("GraphMissionEditTerminal"),final,300):null;
         var preview=new TextBlock{Name="MissionEditPreview",TextWrapping=TextWrapping.Wrap,FontSize=15};
         var changes=new TextBlock{Name="MissionEditChanges",TextWrapping=TextWrapping.Wrap};
         var body=new Grid{ColumnDefinitions=new("*,*"),ColumnSpacing=12};body.Children.Add(new ScrollViewer{Content=fields});
@@ -45,22 +49,26 @@ internal sealed class MissionHudEditWindow:Window
         Grid.SetRow(body,1);grid.Children.Add(body);var footer=new StackPanel{Spacing=6,Children={status,buttons}};Grid.SetRow(footer,2);grid.Children.Add(footer);Content=grid;
         int Read(TextBox? box,int fallback)=>box is null?fallback:int.TryParse(box.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out int number)?number:0;
         MissionHudRecipeSettings Draft()=>original with{Threshold=Read(ready,0),ProgressThreshold=Read(progress,1),InitialText=initial.Text??"",ProgressText=middle.Text??"",ReadyText=complete.Text??""};
+        string? FinalText()=>terminal is null?null:terminal.Text??"";
         void Update()
         {
-            var draft=Draft();bool valid=shape.Accepts(draft);var edits=shape.Changes(draft);
+            var draft=Draft();var finalText=FinalText();bool valid=shape.Accepts(draft,finalText);var edits=shape.Changes(draft,finalText);
             preview.Text=shape.TwoKeys?EditorLocalization.Format("GraphMissionTwoPreview",label,draft.CounterKey,draft.Threshold,draft.ReadyText,
                 draft.ProgressCounterKey??"",draft.ProgressThreshold,draft.ProgressText,draft.InitialText):
                 EditorLocalization.Format("GraphMissionPreview",label,draft.CounterKey,draft.Threshold,draft.InitialText,
                     draft.Threshold==1?L("GraphMissionNoProgress"):EditorLocalization.Format("GraphMissionProgressPreview",draft.Threshold-1,draft.ProgressText),draft.ReadyText);
+            if(terminal is not null)preview.Text+="\n\n"+L("GraphMissionEditTerminal")+": "+terminal.Text;
             changes.Text=edits.Length==0?L("DialogueExistingNoChanges"):string.Join("\n\n",edits.Select(edit=>"− "+edit.Before.ToString()+"\n+ "+edit.After.ToString()));
             apply.IsEnabled=valid&&edits.Length>0;
             status.Text=!valid?L("GraphMissionEditInvalid"):edits.Length==0?L("DialogueExistingNoChanges"):EditorLocalization.Format("ScriptBranchEditCount",edits.Length);
         }
         foreach(var box in new[]{ready,initial,middle,complete})box.TextChanged+=(_,_)=>Update();
         if(progress is not null)progress.TextChanged+=(_,_)=>Update();
+        if(terminal is not null)terminal.TextChanged+=(_,_)=>Update();
         reset.Click+=(_,_)=>{ready.Text=original.Threshold.ToString(CultureInfo.InvariantCulture);if(progress is not null)progress.Text=original.ProgressThreshold.ToString(CultureInfo.InvariantCulture);
-            initial.Text=original.InitialText;middle.Text=original.ProgressText;complete.Text=original.ReadyText;Update();};
-        cancel.Click+=(_,_)=>Close();apply.Click+=(_,_)=>{var draft=Draft();if(shape.Accepts(draft)&&shape.Changes(draft).Length>0)Close(draft);else Update();};
+            initial.Text=original.InitialText;middle.Text=original.ProgressText;complete.Text=original.ReadyText;if(terminal is not null)terminal.Text=shape.TerminalText;Update();};
+        cancel.Click+=(_,_)=>Close();apply.Click+=(_,_)=>{var draft=Draft();string? finalText=FinalText();
+            if(shape.Accepts(draft,finalText)&&shape.Changes(draft,finalText).Length>0)Close(new MissionHudEditValues(draft,finalText));else Update();};
         Opened+=(_,_)=>ready.Focus();Update();
     }
 }

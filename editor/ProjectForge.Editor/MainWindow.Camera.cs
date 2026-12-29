@@ -64,6 +64,8 @@ public partial class MainWindow
         ClearCamera.IsEnabled = camera.Target.HasValue;
         AssignCamera.Content = EditorLocalization.Get(camera.Target.HasValue && camera.Target == _selectedEntityId
             ? "CameraApplyZoom" : "CameraAssign");
+        // Clearing or assigning a camera can change the combined setup's availability without a selection change.
+        RefreshPlayerCameraSetup();
     }
 
     /// <summary>Sets the selected target or clears the follow assignment in one undoable edit.</summary>

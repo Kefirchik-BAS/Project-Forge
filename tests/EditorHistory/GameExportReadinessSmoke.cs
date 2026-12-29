@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.LogicalTree;
 using Avalonia.VisualTree;
 
 namespace ProjectForge.Editor;
@@ -247,7 +248,8 @@ public partial class MainWindow
         var corrupt = await Scan(active);
         if (corrupt.CanExport || !corrupt.HasProjectIssues || corrupt.HasInspectionIssues ||
             corrupt.IssueCount != 2 || corrupt.Issues.Count(i => i.Code == "EXPORT_SPRITE_INVALID") != 2 ||
-            !corrupt.Issues.Any(i => i.Location == asset) || !corrupt.Issues.Any(i => i.Location == otherAsset))
+            !corrupt.Issues.Any(i => i.Location == asset && i.SpritePath == asset) ||
+            !corrupt.Issues.Any(i => i.Location == otherAsset && i.SpritePath == otherAsset))
             throw new Exception("Corrupt referenced PNG/JPEG was not diagnosed, or unused corrupt file blocked export.");
         var corruptWindow = new GameExportReadinessWindow(token =>
             ProjectService.InspectGameExportAsync(runtime, project, active, true, token), true);
@@ -263,6 +265,14 @@ public partial class MainWindow
                 throw new Exception("Corrupt image report lost the exact affected paths or offered an inaccurate action.");
             Click(next);
             if (!corruptWindow.IsVisible) throw new Exception("Corrupt image export continued.");
+            var spriteTargets = Find<ComboBox>(corruptWindow,"ExportReadinessSpriteTargets");
+            var usesButton=Find<Button>(corruptWindow,"ExportReadinessSpriteUses");
+            if(spriteTargets.Items.Count!=2||spriteTargets.SelectedIndex!=-1||usesButton.IsEnabled)
+                throw new Exception("Blocked sprite repair did not require explicit typed choice.");
+            Click(usesButton);
+            if(!corruptWindow.IsVisible)throw new Exception("Unselected sprite repair closed the readiness window.");
+            spriteTargets.SelectedItem=spriteTargets.Items.Cast<object>().Single(row=>row.ToString()!.EndsWith(" · "+asset,StringComparison.Ordinal));
+            await Until(()=>usesButton.IsEnabled,"Exact corrupt sprite usage action unavailable.");
             CaptureTestWindow(corruptWindow, "export-readiness-corrupt-sprite");
             Click(Find<Button>(corruptWindow, "ExportReadinessCancel"));
             if (await corruptChoice is not null) throw new Exception("Corrupt image cancellation returned an export decision.");
@@ -526,5 +536,70 @@ public partial class MainWindow
                     File.ReadAllBytes(Path.Combine(Path.GetDirectoryName(executable)!, "Editor", file)))))
             throw new Exception("Ready export omitted live snapshot, disabled asset, required runtime file or chosen startup.");
         Unchanged();
+
+        // The real File → Export entry offers targeted navigation even if unrelated authoring-only
+        // prefab data is unreadable. Keep this isolated editor's active draft (and both files) intact.
+        var savedActor=ForgeSceneSprite2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=actor.Name},asset);
+        await _projectService.SaveSceneAsync(project,first with{Entities=[savedActor]});
+        byte[] firstSaved=File.ReadAllBytes(first.SceneFilePath);
+        File.WriteAllBytes(sourceImage,invalidImage);
+        var host=new MainWindow();host.Opened-=host.RunSceneSmoke;host.Show();
+        try
+        {
+            await host.ShowProjectAsync(await _projectService.OpenAsync(project.ProjectFilePath));
+            if(!await host.SwitchSceneAsync(()=>_projectService.LoadSceneAsync(host._currentProject!,Path.GetFileName(second.SceneFilePath))))
+                throw new Exception("Export sprite repair host failed to open exact second scene.");
+            host.RememberScene();host._currentScene=host._currentScene! with{Entities=[actor,disabled]};
+            var liveDraft=host._currentScene;host.RefreshHierarchy(disabled.Id);
+            var menu=host.GetLogicalDescendants().OfType<MenuItem>().Single(item=>
+                Equals(item.Header,EditorLocalization.Get("ExportGame")));
+            menu.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            await Until(()=>host.OwnedWindows.OfType<GameExportReadinessWindow>().Any(w=>w.IsVisible),
+                "Actual File Export did not open readiness.");
+            var readiness=host.OwnedWindows.OfType<GameExportReadinessWindow>().Single(w=>w.IsVisible);
+            var paths=Find<ComboBox>(readiness,"ExportReadinessSpriteTargets");
+            var uses=Find<Button>(readiness,"ExportReadinessSpriteUses");
+            await Until(()=>paths.Items.Cast<object>().Any(row=>row.ToString()!.EndsWith(" · "+asset,StringComparison.Ordinal)),
+                "Actual corrupt export did not expose typed asset.");
+            paths.SelectedItem=paths.Items.Cast<object>().Single(row=>row.ToString()!.EndsWith(" · "+asset,StringComparison.Ordinal));
+            await Until(()=>uses.IsEnabled,"Actual corrupt sprite action unavailable.");
+            Click(uses);
+            await Until(()=>host.OwnedWindows.OfType<AssetAuditWindow>().Any(w=>w.IsVisible),
+                "Export sprite usage did not open the existing audit.");
+            var audit=host.OwnedWindows.OfType<AssetAuditWindow>().Single(w=>w.IsVisible);
+            var resources=Find<ListBox>(audit,"AssetAuditList");
+            var usageList=Find<ListBox>(audit,"SpriteUsageList");
+            var openUsage=Find<Button>(audit,"SpriteUsageOpen");
+            await Until(()=>resources.Items.Count==1&&usageList.Items.OfType<SpriteAssetUsage>().Count()==2,
+                "Exact scoped export sprite audit lost live or saved use, or inspected unrelated authoring assets.");
+            if(Find<TextBox>(audit,"AssetAuditDetail").Text?.StartsWith(asset,StringComparison.Ordinal)!=true||
+                usageList.Items.OfType<SpriteAssetUsage>().Any(use=>use.Path!=asset))
+                throw new Exception("Export audit inferred a different resource.");
+            usageList.SelectedItem=usageList.Items.OfType<SpriteAssetUsage>().Single(use=>use.EntityId==savedActor.Id);
+            await Until(()=>!openUsage.IsEnabled,"Dirty cross-scene export usage was offered.");
+            Click(openUsage);
+            if(!audit.IsVisible||!ReferenceEquals(liveDraft,host._currentScene)||!host.HasChanges)
+                throw new Exception("Blocked cross-scene export usage changed active draft.");
+            usageList.SelectedItem=usageList.Items.OfType<SpriteAssetUsage>().Single(use=>use.EntityId==actor.Id);
+            await Until(()=>openUsage.IsEnabled,"Exact active corrupt sprite usage unavailable.");
+            await Task.Delay(100);CaptureTestWindow(audit,"export-sprite-uses");
+            Click(openUsage);
+            await Until(()=>!host._spriteAuditBusy&&!audit.IsVisible&&host._selectedEntityId==actor.Id,
+                "Export usage did not navigate to exact current object.");
+            if(!ReferenceEquals(liveDraft,host._currentScene)||!host.HasChanges||!host.UndoMenu.IsEnabled||
+                !File.ReadAllBytes(first.SceneFilePath).SequenceEqual(firstSaved)||
+                !File.ReadAllBytes(sourceImage).SequenceEqual(invalidImage))
+                throw new Exception("Export usage navigation wrote files, saved/discarded the draft or lost undo.");
+            Unchanged();
+            host.MoveHistory(false);
+        }
+        finally
+        {
+            foreach(var dialog in host.OwnedWindows.Where(window=>window.IsVisible).ToArray())dialog.Close();
+            // The test owns this temporary host and draft; never save fixtures during cleanup.
+            host._currentScene=host._savedScene;
+            host.Close();
+            File.WriteAllBytes(sourceImage,image);
+        }
     }
 }

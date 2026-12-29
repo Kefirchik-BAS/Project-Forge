@@ -18,6 +18,12 @@ public partial class MainWindow
                 project, scene, OperatingSystem.IsWindows(), token, prepareCSharp: !unsaved), unsaved).ShowDialog<GameExportReadinessDecision?>(this);
             if (decision is null || !ReferenceEquals(_currentProject, project) ||
                 !ReferenceEquals(_currentScene, scene)) return;
+            if (decision.SpritePath is { } spritePath)
+            {
+                // A typed blocked-resource choice is a read-only navigation request, not approval to export.
+                await ShowSpriteAuditAsync(spritePath);
+                return;
+            }
             if (decision.InspectProject)
             {
                 // Leave the export flow. The existing inspection owns safe, explicit navigation and repair previews.
@@ -94,6 +100,40 @@ public sealed partial class ProjectService
         try { SpriteImageValidation.Validate(destination, SpriteImageValidation.MaxRuntimeFileBytes); }
         catch (Exception error) when (IsInspectionInputError(error))
         { throw new InvalidDataException(errorMessage, error); }
+    }
+
+#if FORGE_EDITOR_TEST
+    internal static bool PreviousExportJsonTextForSmoke { get; set; }
+    internal static bool MeasureExportJsonForSmoke { get; set; }
+    internal static (long Bytes,double Milliseconds,int Files) ExportJsonWriteTotalsForSmoke { get; set; }
+#endif
+
+    /// <summary>Write the same UTF-8 JSON directly to an export staging file, without creating a complete UTF-16 string.</summary>
+    private static void WriteGameJson<T>(string destination,T value)
+    {
+#if FORGE_EDITOR_TEST
+        long before=0,tick=0;
+        if(MeasureExportJsonForSmoke)
+        {
+            before=GC.GetAllocatedBytesForCurrentThread();
+            tick=System.Diagnostics.Stopwatch.GetTimestamp();
+        }
+        if(PreviousExportJsonTextForSmoke)
+            File.WriteAllText(destination,JsonSerializer.Serialize(value,JsonOptions));
+        else
+#endif
+        {
+            using var stream=new FileStream(destination,FileMode.Create,FileAccess.Write,FileShare.None);
+            JsonSerializer.Serialize(stream,value,JsonOptions);
+        }
+#if FORGE_EDITOR_TEST
+        if(MeasureExportJsonForSmoke)
+        {
+            var previous=ExportJsonWriteTotalsForSmoke;
+            ExportJsonWriteTotalsForSmoke=(previous.Bytes+GC.GetAllocatedBytesForCurrentThread()-before,
+                previous.Milliseconds+System.Diagnostics.Stopwatch.GetElapsedTime(tick).TotalMilliseconds,previous.Files+1);
+        }
+#endif
     }
 
     /// <summary>Stage only published runtime files and referenced sprites. Publish by a same-volume directory rename.</summary>
@@ -180,13 +220,13 @@ public sealed partial class ProjectService
             var exportedAudio = audioPaths.ToHashSet(StringComparer.Ordinal);
             var exportedMaterials = project.Materials.Select(material => material.Sound is { } sound && !exportedAudio.Contains(sound.AssetPath)
                 ? material with { Sound = null } : material).ToArray();
-            File.WriteAllText(Path.Combine(data, "Project.forgeproj"),
-                JsonSerializer.Serialize(project with { DefaultScene = startId, AssetRoots = ["Assets"], Materials = exportedMaterials }, JsonOptions));
+            WriteGameJson(Path.Combine(data, "Project.forgeproj"),
+                project with { DefaultScene = startId, AssetRoots = ["Assets"], Materials = exportedMaterials });
             // UUID filenames avoid collisions when the selected startup scene becomes Main in the exported project.
             foreach (var level in catalog)
             {
                 string file = level.SceneId == startId ? "Main.forgeScene" : $"{level.SceneId:N}.forgeScene";
-                File.WriteAllText(Path.Combine(data, "Scenes", file), JsonSerializer.Serialize(level, JsonOptions));
+                WriteGameJson(Path.Combine(data, "Scenes", file),level);
             }
             foreach (var (sceneId, graph) in graphs)
             {

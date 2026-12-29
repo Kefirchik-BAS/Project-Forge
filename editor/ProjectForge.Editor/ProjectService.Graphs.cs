@@ -157,7 +157,11 @@ public sealed partial class ProjectService
 
     /// <summary>Only manually positioned, enabled decorations can accept absolute graph transforms.</summary>
     internal static bool IsGraphTransformTarget(ForgeSceneEntity entity) =>
-        entity.Enabled && SceneBox2D.Read(entity) is null && SceneDecorBehaviour.Read(entity) is null;
+        entity.Enabled && IsGraphTransformTarget(entity,SceneBox2D.Read(entity));
+
+    /// <summary>Same graph-target rule for a synchronous caller that already strictly read this entity's collider.</summary>
+    internal static bool IsGraphTransformTarget(ForgeSceneEntity entity,SceneBox2D? validatedBody) =>
+        entity.Enabled && validatedBody is null && SceneDecorBehaviour.Read(entity) is null;
 
     /// <summary>Player pose belongs to input even when the authored player has no collider.</summary>
     internal static HashSet<Guid> GraphTransformTargets(ForgeSceneManifest scene)

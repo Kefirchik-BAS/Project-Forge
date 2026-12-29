@@ -58,7 +58,7 @@ internal sealed partial class GraphEditorWindow
 
     /// <summary>Search without writing, then insert exactly the chosen type or named function near the clicked point.
     /// A delayed input event cannot insert an unreviewed result, and cancel leaves the graph untouched.</summary>
-    private async Task ShowQuickAddAsync(double x, double y)
+    private async Task ShowQuickAddAsync(double x, double y, (Guid Id, string Port)? dragOutput = null)
     {
         if (_quickAddPending || _saving || _groupDeletePending || _canvasPointerBusy || !IsVisible ||
             !double.IsFinite(x) || !double.IsFinite(y)) return;
@@ -66,12 +66,13 @@ internal sealed partial class GraphEditorWindow
         try
         {
             var original = _draft.Document;
-            var output=_armed;
+            var output=dragOutput??_armed;
             bool linked=output is { } armed&&original.Connections.Any(e=>e.FromNodeId==armed.Id&&e.FromPortId==armed.Port);
             bool Connectable(PaletteChoice item)=>output is { } source&&(linked?
                 _draft.CanInsertOnConnection(source.Id,source.Port,item.Type):_draft.CanAppendOnOutput(source.Id,source.Port,item.Type));
             bool offer=output is { } available&&(linked?
                 _draft.CanInsertOnConnection(available.Id,available.Port,GraphNodeTypes.Message):_draft.CanAppendOnOutput(available.Id,available.Port,GraphNodeTypes.Message));
+            if (dragOutput is not null && !offer) { _status.Text = T("GraphConnectionInvalid"); return; }
             var dialog = new Window { Name = "GraphQuickAddWindow", Title = T("GraphQuickAddTitle"), Width = 660, Height = 530,
                 MinWidth = 390, MinHeight = 340, WindowStartupLocation = WindowStartupLocation.CenterOwner };
             var search = new TextBox { Name = "GraphQuickAddSearch", PlaceholderText = T("GraphPaletteSearch"), MaxLength = 100 };
@@ -142,7 +143,7 @@ internal sealed partial class GraphEditorWindow
             { _status.Text = T("GraphQuickAddStale"); return; }
             if(shownConnect)
             {
-                if(output is not { } target||_armed!=output||!Connectable(chosen))
+                if(output is not { } target||(dragOutput is null&&_armed!=output)||!Connectable(chosen))
                 {_status.Text=T("GraphQuickConnectStale");return;}
                 TryEdit(()=>
                 {

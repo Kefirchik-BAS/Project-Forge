@@ -52,9 +52,21 @@ internal static class SceneSpriteRegion
         ?new CroppedBitmap{Source=bitmap,SourceRect=new PixelRect(crop.X,crop.Y,crop.Width,crop.Height)}:bitmap;
 
     /// <summary>Validate all source rectangles against current project files, once per atlas.</summary>
-    internal static IEnumerable<Guid> InvalidAssets(string directory,IEnumerable<ForgeSceneEntity> entities)
+    internal static IEnumerable<Guid> InvalidAssets(string directory,IEnumerable<ForgeSceneEntity> entities)=>
+        InvalidAssetsCore(directory,entities,null);
+
+    /// <summary>Keep the original complete strict read and group order; optionally transfer enabled parsed libraries to startup.</summary>
+    private static IEnumerable<Guid> InvalidAssetsCore(string directory,IEnumerable<ForgeSceneEntity> entities,
+        Dictionary<ForgeSceneEntity,SceneAnimationLibrary>? startupAnimations)
     {
-        var regions=entities.SelectMany(e=>SceneAnimationLibrary.AllVisualFrames(e)
+        SpriteFrameReference[] Frames(ForgeSceneEntity entity)
+        {
+            if(startupAnimations is null)return SceneAnimationLibrary.AllVisualFrames(entity);
+            var library=SceneAnimationLibrary.Read(entity);
+            if(entity.Enabled&&library is not null)startupAnimations.TryAdd(entity,library);
+            return SceneAnimationLibrary.AllVisualFrames(library);
+        }
+        var regions=entities.SelectMany(e=>Frames(e)
             .Select(f=>(e.Id,Asset:(string?)f.Path,f.Region))
             .Append((e.Id,Asset:ForgeSceneSprite2D.ReadAssetPath(e),Region:Read(e))))
             .Where(item=>item.Region.HasValue).Distinct().GroupBy(item=>item.Asset!,StringComparer.Ordinal);
@@ -80,9 +92,10 @@ internal static class SceneSpriteRegion
     }
 
     /// <summary>Fail launch/export before allocating the renderer for a missing or resized static source.</summary>
-    internal static void ValidateAssets(string directory,IEnumerable<ForgeSceneEntity> entities)
+    internal static void ValidateAssets(string directory,IEnumerable<ForgeSceneEntity> entities,
+        Dictionary<ForgeSceneEntity,SceneAnimationLibrary>? startupAnimations=null)
     {
-        foreach(var id in InvalidAssets(directory,entities))
+        foreach(var id in InvalidAssetsCore(directory,entities,startupAnimations))
             throw new InvalidDataException(EditorLocalization.Get("SpriteRegionInvalid")+": "+id);
     }
 

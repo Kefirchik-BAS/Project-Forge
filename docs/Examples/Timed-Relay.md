@@ -19,3 +19,17 @@ Choose **2D · Timed relay**, approach the gold console and start a six-second c
 point, turn up through the upper passage, then right to the green finish before expiry. Failure is
 nonterminal: return and restart. The HUD and indicator show readiness. Standalone checkpoint saves
 retain whole seconds and restore the route; pausing stops time. All logic uses editable graph recipes.
+
+## Настройка готовой миссии / Editing the existing mission
+
+В графе готовой эстафеты откройте «Изменить HUD миссии». Мастер распознаёт
+три обычные подписи и единственную точную финальную надпись непосредственно
+перед победой. Можно изменить начальную, активную и финальную надписи одной
+отменой, не меняя общий ключ, UUID, порог реального финиша или сохранённые секунды.
+Длительность следующего запуска настраивается отдельно через редактор таймера.
+Фактические оставшиеся секунды видны в HUD; старые сохранения не пересчитываются.
+
+In the ready-made relay graph, **Edit mission HUD** supports the exact final
+caption immediately before victory, alongside the usual three captions. Edit
+them together in one Undo without changing identities, the actual finish condition
+or saved countdown. The timer editor separately controls the next activation duration.
