@@ -14,16 +14,29 @@ internal sealed partial class SceneGraphDraft
     /// <summary>Construct an editable event branch in isolation. Record only the fully compiled result.</summary>
     internal Guid CreateObjectBranch(Guid owner, string title, string trigger, string key,
         string action, int amount, bool visible, Guid? variable, string comparison, int threshold, Guid? function,
-        string? parameterName=null, int initialValue=0,string? parameterOwnerName=null,Guid? watchVariable=null,int watchDirection=0)
+        string? parameterName=null, int initialValue=0,string? parameterOwnerName=null,Guid? watchVariable=null,int watchDirection=0,int? watchThreshold=null)
     {
         bool allowed=watchVariable is Guid watched
             ? trigger==GraphNodeTypes.Timer && _sceneEntities.Contains(owner) &&
               ParameterOwners(Document).TryGetValue(watched,out var binding) && binding.Entity==owner &&
-              watchDirection is >= -1 and <= 1
+              watchDirection is >= -3 and <= 3
             : ObjectEventAvailable(owner,trigger);
         if (!allowed || string.IsNullOrWhiteSpace(title) ||
             action is not (GraphNodeTypes.SetVisible or GraphNodeTypes.SetOpacity or GraphNodeTypes.SetTint or GraphNodeTypes.FollowCamera))
             throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"));
+        if(watchVariable is Guid sourceId)
+        {
+            var ownerInfo=ParameterOwners(Document)[sourceId];
+            watchThreshold=watchDirection switch
+            {
+                2=>ownerInfo.Maximum,
+                -2=>ownerInfo.Minimum,
+                3 or -3=>watchThreshold,
+                _=>null
+            };
+            if(Math.Abs(watchDirection)>=2 && watchThreshold is null)
+                throw new InvalidOperationException(EditorLocalization.Get("OwnRangeInvalid"));
+        }
         var next = CreateIsolatedDraft();
         double y = Document.Nodes.Length == 0 ? 50 : Document.Nodes.Max(n => n.Position.Y) + 360;
         if (y > 99600) throw new InvalidOperationException(EditorLocalization.Get("GraphArrangeTooLarge"));
@@ -42,7 +55,7 @@ internal sealed partial class SceneGraphDraft
         }
         var entry = Append(trigger);
         next.SetProperties(entry, key, IsTrigger(trigger) ? owner : null, watchVariable.HasValue?1:0,
-            watchVariable:watchVariable,watchDirection:watchDirection);
+            watchVariable:watchVariable,watchDirection:watchDirection,watchThreshold:watchThreshold);
         next.SetNodeNote(entry, title.Trim());
         var previous = entry;
         var port = "out";

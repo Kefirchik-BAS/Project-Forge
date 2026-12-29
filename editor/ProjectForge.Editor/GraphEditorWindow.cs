@@ -1776,7 +1776,9 @@ internal sealed partial class GraphEditorWindow : Window
         {
             var label=_draft.Document.Variables.FirstOrDefault(v=>v.Id==watchedVariable)?.Name;
             return label+" · "+T(SceneGraphDraft.ReadValue(node,"change_direction") switch {
-                "1"=>"ParamIncreased","-1"=>"ParamDecreased",_=>"ParamChanged"});
+                "1"=>"ParamIncreased","-1"=>"ParamDecreased","2"=>"ParamMax","-2"=>"ParamMin",
+                "3"=>"ParamAbove","-3"=>"ParamBelow",_=>"ParamChanged"})+
+                (node.Properties.ContainsKey("watch_threshold")?" "+SceneGraphDraft.ReadValue(node,"watch_threshold"):"");
         }
         if (node.NodeTypeId == GraphNodeTypes.Timer)
             return EditorLocalization.Format("GraphTimerSummary", SceneGraphDraft.ReadValue(node, "interval_ticks"),

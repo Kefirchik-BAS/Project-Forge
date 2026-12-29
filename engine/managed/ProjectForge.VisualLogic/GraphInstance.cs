@@ -495,9 +495,18 @@ public sealed class GraphInstance
             if(timer.WatchSlot>=0)
             {
                 int current=_values[timer.WatchSlot];
-                int direction=current.CompareTo(_watchedValues[i]);
+                int previous=_watchedValues[i];
                 _watchedValues[i]=current;
-                if(direction==0 || timer.Direction!=0 && direction!=timer.Direction) continue;
+                // Inclusive entry, strict rearming. Never subtract two Int32 values.
+                bool fire=timer.Direction switch
+                {
+                    2 or 3=>previous<timer.Threshold && current>=timer.Threshold,
+                    -2 or -3=>previous>timer.Threshold && current<=timer.Threshold,
+                    1=>current>previous,
+                    -1=>current<previous,
+                    _=>current!=previous
+                };
+                if(!fire)continue;
             }
             (_dueTimers ??= new()).Add(timer.Node, timer.Instruction);
             due[count++] = timer.Node;

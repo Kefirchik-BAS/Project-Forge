@@ -364,7 +364,7 @@ public static class GraphNodeTypes
 
 internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible, StoreSessionInt, LoadSessionInt, CommandSessionInt, BranchSessionInt, SendBehaviourInt, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ReadGameInt, ControlAnimation, SelectAnimation, BranchAnimationClip, ReadAnimationState, PlayerSpeed, ApplyImpulse2D, SetOpacity, SetLightIntensity, SetAmbientLight, BranchRay, BranchTileRoute, ReadTileRouteLength, BranchRay3D, BranchArea, BranchJointLength, BreakJoint, CreateJoint, SetVelocity2D, BranchBodySpeed, SetAngularVelocity2D, ApplyAngularImpulse2D, SetPosition2D, SetRotation2D, Translate2D, Rotate2D, SetScale2D, ReadTransform2D, SetMirror, ParticleBurst, SetTint, SetColor3D, SetVisible3D, SetVelocity3D, SetAngularVelocity3D, ApplyImpulse3D, ApplyAngularImpulse3D, BranchLinearSpeed3D, BranchAngularSpeed3D, ReadLinearSpeed3D, ReadAngularSpeed3D, BranchSphere3D, ReadSphereCount3D, BranchLastContact3D, BranchPersistentContact3D, BranchSensorContact3D, BranchGround3D, ReadPosition3D, ReadPose3D, SetPosition3D, Translate3D, SetScale3D, SetRotation3D, Rotate3D, SetLightCone, SetLightRadius, SetLightColor, SetLightTint, PlayMaterialAudio, CallFunction, ReturnFunction, SetHudText, SetHudButtonText, SetHudButtonEnabled }
 internal readonly record struct Instruction(Guid Node, Op Code, int Next, int FalseNext, int Slot, int Value, string? Message, Guid Target = default, int OperandSlot = -1, bool LoopAudio = false, Guid SecondaryTarget = default, int SecondaryValue = 0, bool IncludeRaySensors = false, int AreaHalfWidth = 0, int AreaHalfHeight = 0, GraphJointCreation? JointCreation = null, int SecondaryOperandSlot = -1, int TertiaryValue = 0, int TertiaryOperandSlot = -1, FunctionCallBindings? FunctionBindings = null);
-internal readonly record struct TimerEntry(Guid Node, int Instruction, int IntervalTicks, bool Repeat, int WatchSlot, int Direction);
+internal readonly record struct TimerEntry(Guid Node, int Instruction, int IntervalTicks, bool Repeat, int WatchSlot, int Direction, int Threshold);
 
 /// <summary>Pair identity: unordered solid or 3D sensor, directed 2D sensor/visitor.</summary>
 public readonly record struct GraphContactPair(Guid First, Guid Second)
@@ -1337,10 +1337,16 @@ public static class GraphCompiler
             {
                 if(node.Properties.ContainsKey("variable_id"))
                 {
-                    Exact(node,"interval_ticks","repeat","variable_id","change_direction");
+                    int direction=IntValue(node,"change_direction");
+                    if(direction is -2 or 2 or -3 or 3)
+                    {
+                        Exact(node,"interval_ticks","repeat","variable_id","change_direction","watch_threshold");
+                        _=IntValue(node,"watch_threshold");
+                    }
+                    else Exact(node,"interval_ticks","repeat","variable_id","change_direction");
                     if(!slots.TryGetValue(Identity(node,"variable_id"),out slot))
                         throw Error("GRAPH_REFERENCE",node.Id,"Watched variable does not exist.");
-                    if(IntValue(node,"change_direction") is < -1 or > 1 || IntValue(node,"interval_ticks")!=1 ||
+                    if(direction is < -3 or > 3 || IntValue(node,"interval_ticks")!=1 ||
                         node.Properties["repeat"].ValueKind!=JsonValueKind.True)
                         throw Error("GRAPH_TYPE",node.Id,"Change events require a direction and a repeating single tick.");
                 }
@@ -1431,7 +1437,8 @@ public static class GraphCompiler
             else if (entry.EventTypeId == GraphNodeTypes.Timer)
                 timers.Add(new(graph.Nodes[index].Id, index, instructions[index].Value,
                     graph.Nodes[index].Properties["repeat"].GetBoolean(),instructions[index].Slot,
-                    instructions[index].Slot<0?0:IntValue(graph.Nodes[index],"change_direction")));
+                    instructions[index].Slot<0?0:IntValue(graph.Nodes[index],"change_direction"),
+                    graph.Nodes[index].Properties.ContainsKey("watch_threshold")?IntValue(graph.Nodes[index],"watch_threshold"):0));
             else if (entry.EventTypeId == GraphNodeTypes.KeyDown && keyDowns.TryAdd(instructions[index].Message!, index)) { }
             else if (entry.EventTypeId == GraphNodeTypes.KeyUp && keyUps.TryAdd(instructions[index].Message!, index)) { }
             else if (entry.EventTypeId == GraphNodeTypes.UiClick && uiClicks.TryAdd(instructions[index].Target, index)) { }

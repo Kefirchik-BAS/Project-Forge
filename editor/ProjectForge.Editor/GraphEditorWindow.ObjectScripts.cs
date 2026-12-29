@@ -202,6 +202,10 @@ internal sealed partial class GraphEditorWindow
         }
         var events = Pick(T("ObjEvent"), []);
         var keys = Pick(T("ObjKey"), []);
+        var boundaryInput=new TextBox { Name="ObjectEventThreshold",Text="0",MaxLength=11,IsVisible=false,
+            PlaceholderText=T("ParamThreshold") };
+        ToolTip.SetTip(boundaryInput,T("ParamThreshold"));
+        right.Children.Add(boundaryInput);
         var variables = _draft.Document.Variables;
         var ownership=SceneGraphDraft.ParameterOwners(_draft.Document);
         var variable = Pick(T("ObjIf"), new[] { T("ObjAlways") }.Concat(variables.Select(v => v.Name)).Append(T("ObjInlineNew")).ToArray());
@@ -245,13 +249,14 @@ internal sealed partial class GraphEditorWindow
             var subject=_scene.Entities.First(e=>e.Id==target.Id).Name;
             string test=variable.SelectedIndex>0 ? " · "+T("ObjRuleIf")+" "+
                 (CreatingParameter()?parameterName.Text:variable.SelectedItem?.ToString())+" "+compare.SelectedItem+" "+threshold.Text : "";
-            sentence.Text=subject+" · "+events.SelectedItem+(keys.IsVisible?" "+keys.SelectedItem:"")+test+
+            sentence.Text=subject+" · "+events.SelectedItem+(keys.IsVisible?" "+keys.SelectedItem:"")+
+                (boundaryInput.IsVisible?" "+boundaryInput.Text:"")+test+
                 " → "+action.SelectedItem+(value.IsVisible?" "+value.Text:"")+
                 (function.SelectedIndex>0?" → "+function.SelectedItem:"");
         }
         foreach(var picker in new[]{events,keys,variable,compare,action,function})
             picker.SelectionChanged+=(_,_)=>DescribeRule();
-        foreach(var fieldBox in new[]{threshold,parameterName,value})
+        foreach(var fieldBox in new[]{threshold,parameterName,value,boundaryInput})
             fieldBox.TextChanged+=(_,_)=>DescribeRule();
         var status = Label(T("ObjHint"));
         right.Children.Add(status);
@@ -268,6 +273,9 @@ internal sealed partial class GraphEditorWindow
             {
                 var type = available[events.SelectedIndex];
                 Guid? watchedId=watches.TryGetValue(events.SelectedIndex,out var watch)?watch.Variable:null;
+                int boundary=0;
+                if(watch.Direction is 3 or -3 && !int.TryParse(boundaryInput.Text,out boundary))
+                {status.Text=T("ParamThreshold");return;}
                 int starting=0;
                 string? qualified=null;
                 if (CreatingParameter())
@@ -288,7 +296,7 @@ internal sealed partial class GraphEditorWindow
                 var entry = _draft.CreateObjectBranch(owner.Id, title.Text!.Trim(), type,
                     SceneGraphDraft.IsKeyEvent(type) ? freeKeys[keys.SelectedIndex] : "", actions[action.SelectedIndex],
                     amount, action.SelectedIndex == 0, variable.SelectedIndex > 0 && !CreatingParameter() ? variables[variable.SelectedIndex-1].Id : null,
-                    comparisons[compare.SelectedIndex], limit, function.SelectedIndex > 0 ? functions[function.SelectedIndex-1].Id : null,qualified,starting,_scene.Entities.First(e=>e.Id==owner.Id).Name,watchedId,watch.Direction);
+                    comparisons[compare.SelectedIndex], limit, function.SelectedIndex > 0 ? functions[function.SelectedIndex-1].Id : null,qualified,starting,_scene.Entities.First(e=>e.Id==owner.Id).Name,watchedId,watch.Direction,boundary);
                 dialog.Close(entry);
             }
             catch (GraphDiagnosticException error) { status.Text = DiagnosticText(error); }
@@ -302,6 +310,7 @@ internal sealed partial class GraphEditorWindow
         {
             var type = events.SelectedIndex >= 0 && events.SelectedIndex < available.Length ? available[events.SelectedIndex] : "";
             ToolTip.SetTip(events,type==GraphNodeTypes.Timer?T("ParamTick"):T("ObjEvent"));
+            boundaryInput.IsVisible=watches.TryGetValue(events.SelectedIndex,out var choice) && choice.Direction is 3 or -3;
             keys.IsVisible = SceneGraphDraft.IsKeyEvent(type);
             right.Children[right.Children.IndexOf(keys) - 1].IsVisible = keys.IsVisible;
             var used = nodes.Values.Where(n => n.NodeTypeId == type).Select(n => SceneGraphDraft.ReadValue(n,"key")).ToHashSet();
@@ -309,6 +318,7 @@ internal sealed partial class GraphEditorWindow
             keys.ItemsSource = freeKeys.Select(k => KeyLabel(k)).ToArray();
             keys.SelectedIndex = freeKeys.Length == 0 ? -1 : 0;
             create.IsEnabled = type.Length > 0 && (!keys.IsVisible || freeKeys.Length > 0);
+            DescribeRule();
         }
         // Keep the variable picker and owner view in sync after a single draft edit.
         async Task EditOwned(ForgeSceneEntity entity,Guid? id)
@@ -387,10 +397,19 @@ internal sealed partial class GraphEditorWindow
             watches.Clear();
             var eventNames=available.Select(type=>NodeLabel(type)).ToList();
             foreach(var parameter in variables.Where(v=>ownership.ContainsKey(v.Id)))
-            foreach(var direction in new[]{0,1,-1})
             {
-                watches[eventNames.Count]=(parameter.Id,direction);
-                eventNames.Add(ownership[parameter.Id].Label+" · "+T(direction==0?"ParamChanged":direction>0?"ParamIncreased":"ParamDecreased"));
+                var info=ownership[parameter.Id];
+                void AddEvent(int direction,string key,string extra="")
+                {
+                    watches[eventNames.Count]=(parameter.Id,direction);
+                    eventNames.Add(info.Label+" · "+T(key)+extra);
+                }
+                AddEvent(0,"ParamChanged");
+                AddEvent(1,"ParamIncreased");
+                AddEvent(-1,"ParamDecreased");
+                if(info.Maximum is int upper)AddEvent(2,info.Toggle?"ParamOn":"ParamMax"," ("+upper+")");
+                if(info.Minimum is int lower)AddEvent(-2,info.Toggle?"ParamOff":"ParamMin"," ("+lower+")");
+                if(!info.Toggle){AddEvent(3,"ParamAbove");AddEvent(-3,"ParamBelow");}
             }
             available=available.Concat(Enumerable.Repeat(GraphNodeTypes.Timer,watches.Count)).ToArray();
             events.ItemsSource=eventNames.ToArray();

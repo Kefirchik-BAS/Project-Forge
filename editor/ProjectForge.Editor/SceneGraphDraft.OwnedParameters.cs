@@ -75,7 +75,22 @@ internal sealed partial class SceneGraphDraft
         var key=existing??draft.AddVariable(UniqueName(),value);
         if(existing.HasValue) draft.UpdateVariable(key,UniqueName(),value);
         owners[key]=new(owner,name,minimum,maximum,toggle);
-        Change(WriteOwners(draft.Document,owners));
+        // Follow edited limits only for bound extrema. Explicit thresholds stay independent.
+        var next=draft.Document;
+        if(existing.HasValue)
+        {
+            var nodes=next.Nodes.Select(node=>
+            {
+                if(node.NodeTypeId!=GraphNodeTypes.Timer || ReadId(node,"variable_id")!=key ||
+                    ReadValue(node,"change_direction") is not ("2" or "-2"))return node;
+                var limit=ReadValue(node,"change_direction")=="2"?maximum:minimum;
+                if(limit is null)throw new InvalidOperationException(EditorLocalization.Get("ParamKeepRange"));
+                return node with { Properties=new(node.Properties)
+                    {["watch_threshold"]=JsonSerializer.SerializeToElement(limit.Value)} };
+            }).ToArray();
+            next=next with {Nodes=nodes};
+        }
+        Change(WriteOwners(next,owners));
         return key;
     }
 
