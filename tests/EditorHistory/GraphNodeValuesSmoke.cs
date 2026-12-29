@@ -535,5 +535,31 @@ public partial class MainWindow
         copies.Undo(false);
         if(copies.CompareScriptFile(changed).Edits.Count!=2)
             throw new Exception("Variable undo lost source defaults.");
+
+        var up=original.CreateObjectBranch(a,"Release",GraphNodeTypes.KeyUp,"K",
+            GraphNodeTypes.SetVisible,0,true,null,"",0,null);
+        var pair=original.ExportObjectScript(entry,a,"Pair",[up]);
+        var linked=SceneGraphDraft.Create("Wires",[],sceneEntities:[b,c]);
+        linked.AttachObjectScript(pair,b,track:true);
+        var remapped=pair with { Nodes=pair.Nodes.Select(n=>n.Properties.ContainsKey("key")
+            ? n with { Properties=new Dictionary<string,System.Text.Json.JsonElement>(n.Properties)
+                { ["key"]=System.Text.Json.JsonSerializer.SerializeToElement("J") } } : n).ToArray() };
+        linked.AttachObjectScript(remapped,c,track:true,sourceFile:pair);
+        linked=new SceneGraphDraft(GraphJson.Parse(GraphJson.Serialize(linked.Document)),[],sceneEntities:[b,c]);
+        var downEdge=pair.Connections.Single(w=>w.FromNodeId==entry);
+        var upEdge=pair.Connections.Single(w=>w.FromNodeId==up);
+        var swapped=pair with { Connections=pair.Connections.Select(w=>
+            w.Id==downEdge.Id ? w with { ToNodeId=upEdge.ToNodeId,ToPortId=upEdge.ToPortId } :
+            w.Id==upEdge.Id ? w with { ToNodeId=downEdge.ToNodeId,ToPortId=downEdge.ToPortId } : w).ToArray() };
+        var wires=linked.CompareScriptFile(swapped);
+        if(wires.Edits.Count!=2 || wires.Edits.Any(e=>!e.IsWiring || e.Conflict))
+            throw new Exception("Event rewiring was not detected.");
+        linked.ApplyScriptFile(wires,wires.Edits.Where(e=>e.Owner==b).ToArray());
+        if(linked.CompareScriptFile(swapped).Edits.Single().Owner!=c ||
+            linked.CompareScriptFile(pair).Edits.Single().Owner!=b)
+            throw new Exception("Connection baseline leaked into another instance.");
+        linked.Undo(false);
+        if(linked.CompareScriptFile(swapped).Edits.Count!=2)
+            throw new Exception("Connection undo lost the original wiring.");
     }
 }

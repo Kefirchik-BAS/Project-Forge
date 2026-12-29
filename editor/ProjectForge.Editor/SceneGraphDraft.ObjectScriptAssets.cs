@@ -265,14 +265,26 @@ internal sealed partial class SceneGraphDraft
 
     private const string LinkMetadata = "forge_object_script_links_v1";
     private sealed record LinkedVariable(Guid Local, JsonElement Baseline);
+    internal sealed record ScriptWire(Guid From,string Output,Guid To,string Input);
+
+    /// <summary>Compare endpoints independently of connection IDs and file ordering.</summary>
+    private static JsonElement WireSnapshot(GraphDocument graph,Dictionary<Guid,Guid>? mapping=null)
+    {
+        Guid Local(Guid id)=>mapping is null ? id : mapping[id];
+        return JsonSerializer.SerializeToElement(graph.Connections.Select(c=>
+            new ScriptWire(Local(c.FromNodeId),c.FromPortId,Local(c.ToNodeId),c.ToPortId))
+            .OrderBy(w=>w.From).ThenBy(w=>w.Output,StringComparer.Ordinal)
+            .ThenBy(w=>w.To).ThenBy(w=>w.Input,StringComparer.Ordinal).ToArray());
+    }
+
     private sealed record Link(Guid Owner, Dictionary<Guid,Guid> Nodes,
-        Dictionary<Guid,Dictionary<string,JsonElement>> Values, Dictionary<Guid,LinkedVariable>? Defaults=null);
+        Dictionary<Guid,Dictionary<string,JsonElement>> Values, Dictionary<Guid,LinkedVariable>? Defaults=null,JsonElement? Wiring=null);
     internal sealed record FileEdit(Guid Owner, Guid Node, string Type, string Field,
-        JsonElement Baseline, JsonElement Local, JsonElement Incoming, bool IsVariable=false)
+        JsonElement Baseline, JsonElement Local, JsonElement Incoming, bool IsVariable=false,bool IsWiring=false)
     {
         internal bool Conflict => !JsonElement.DeepEquals(Baseline,Local) && !JsonElement.DeepEquals(Local,Incoming);
     }
-    internal sealed record FileReview(GraphDocument Source, List<FileEdit> Edits, int Matched, int Skipped);
+    internal sealed record FileReview(GraphDocument Source, GraphDocument Package, List<FileEdit> Edits, int Matched, int Skipped);
 
     /// <summary>Track only known editable literals. References, bindings and keyboard assignments remain local.</summary>
     private static bool SyncLiteral(string field) => field is "value" or "text" or "visible" or "percent" or "rgb"
@@ -319,7 +331,7 @@ internal sealed partial class SceneGraphDraft
             Binding:new LinkedVariable(next.Variables[Document.Variables.Length+i].Id,
                 v.DefaultValue ?? JsonSerializer.SerializeToElement(0))))
             .ToDictionary(p=>p.Id,p=>p.Binding);
-        links.Add(new Link(owner,ids,values,defaults));
+        links.Add(new Link(owner,ids,values,defaults,WireSnapshot(package,ids)));
         return WriteLinks(next,links);
     }
 
@@ -352,9 +364,14 @@ internal sealed partial class SceneGraphDraft
                         !n.Properties.Keys.ToHashSet().SetEquals(incoming.Properties.Keys) ||
                         incoming.Properties.ContainsKey("entity_id") && ReadId(n,"entity_id") != link.Owner) return false;
                 }
-                var wires = Document.Connections.Where(c=>members.Contains(c.FromNodeId)||members.Contains(c.ToNodeId))
-                    .Select(c=>(c.FromNodeId,c.FromPortId,c.ToNodeId,c.ToPortId)).ToHashSet();
-                return wires.SetEquals(package.Connections.Select(c=>(ids[c.FromNodeId],c.FromPortId,ids[c.ToNodeId],c.ToPortId)));
+                var wires = Document.Connections.Where(c=>members.Contains(c.FromNodeId)||members.Contains(c.ToNodeId)).ToArray();
+                if (wires.Any(c=>!members.Contains(c.FromNodeId)||!members.Contains(c.ToNodeId))) return false;
+                var current = WireSnapshot(Document with { Connections=wires });
+                var proposed = WireSnapshot(package,ids);
+                if (link.Wiring is not {} baseline) return JsonElement.DeepEquals(current,proposed);
+                if (!JsonElement.DeepEquals(baseline,proposed))
+                    edits.Add(new(link.Owner,ids[package.Events[0].EntryNodeId],"","wiring",baseline,current,proposed,IsWiring:true));
+                return true;
             }
             if (!Compatible()) { skipped++; continue; }
             matched++;
@@ -376,7 +393,7 @@ internal sealed partial class SceneGraphDraft
                 edits.Add(new(link.Owner,node.Id,node.NodeTypeId,field,baseline,node.Properties[field],incoming));
             }
         }
-        return new FileReview(Document,edits,matched,skipped);
+        return new FileReview(Document,package,edits,matched,skipped);
     }
 
     /// <summary>Update only approved properties and their baselines in one undoable revision.</summary>
@@ -387,7 +404,7 @@ internal sealed partial class SceneGraphDraft
         var links = ReadLinks(Document);
         var lookup = links.SelectMany(l=>l.Nodes.Select(pair=>(Id:pair.Value,Values:l.Values.GetValueOrDefault(pair.Key))))
             .ToDictionary(p=>p.Id,p=>p.Values);
-        var edits = selected.Where(e=>!e.IsVariable).ToLookup(e=>e.Node);
+        var edits = selected.Where(e=>!e.IsVariable && !e.IsWiring).ToLookup(e=>e.Node);
         var defaults = selected.Where(e=>e.IsVariable).ToDictionary(e=>e.Node);
         foreach (var link in links)
         {
@@ -408,6 +425,21 @@ internal sealed partial class SceneGraphDraft
             }
             return node with { Properties=properties };
         }).ToArray() };
+        // Replace a complete set together to avoid partial port rewrites.
+        foreach (var edit in selected.Where(e=>e.IsWiring))
+        {
+            int index=links.FindIndex(l=>l.Nodes.ContainsValue(edit.Node));
+            var link=links[index];
+            var members=link.Nodes.Values.ToHashSet();
+            var retained=next.Connections.Where(c=>!members.Contains(c.FromNodeId)).ToArray();
+            var mapped=review.Package.Connections.Select(c=>c with {
+                FromNodeId=link.Nodes[c.FromNodeId],ToNodeId=link.Nodes[c.ToNodeId] });
+            var existing=next.Connections.ToDictionary(c=>(c.FromNodeId,c.FromPortId,c.ToNodeId,c.ToPortId));
+            next=next with { Connections=retained.Concat(mapped.Select(c=>
+                existing.TryGetValue((c.FromNodeId,c.FromPortId,c.ToNodeId,c.ToPortId),out var old)
+                    ? old : c with { Id=Guid.NewGuid() })).ToArray() };
+            links[index]=link with { Wiring=edit.Incoming };
+        }
         next = WriteLinks(next,links);
         CompileDocument(next);
         Change(next);

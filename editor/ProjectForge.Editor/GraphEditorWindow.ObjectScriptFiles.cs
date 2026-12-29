@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
@@ -297,16 +298,26 @@ internal sealed partial class GraphEditorWindow
         string Value(string field,System.Text.Json.JsonElement v) =>
             field=="rgb" && v.ValueKind==System.Text.Json.JsonValueKind.Number && v.TryGetInt32(out int rgb)
                 ? $"#{rgb:X6}" : v.ToString();
+        // Show only removed and added connections, using the scene's node names.
+        string WiringDiff(SceneGraphDraft.FileEdit edit)
+        {
+            string Name(Guid id)=>NodeLabel(review.Source.Nodes.Single(n=>n.Id==id).NodeTypeId)+" ["+id.ToString("N")[..8]+"]";
+            string Line(SceneGraphDraft.ScriptWire wire)=>Name(wire.From)+"."+wire.Output+" → "+Name(wire.To)+"."+wire.Input;
+            var old=edit.Local.Deserialize<SceneGraphDraft.ScriptWire[]>()!;
+            var updated=edit.Incoming.Deserialize<SceneGraphDraft.ScriptWire[]>()!;
+            var lines=old.Except(updated).Select(w=>"− "+Line(w)).Concat(updated.Except(old).Select(w=>"+ "+Line(w)));
+            return string.Join("\n",lines.DefaultIfEmpty(T("ObjCurrent")));
+        }
         foreach(var group in review.Edits.GroupBy(e=>e.Owner))
         {
             var entity=_scene.Entities.Single(e=>e.Id==group.Key);
             body.Children.Add(Label(entity.Name+" · "+group.Key.ToString("N")[..8],true));
             foreach(var change in group)
             {
-                var caption=change.IsVariable ? T("ObjVariableDefault")+" · "+change.Type : NodeLabel(change.Type)+" · "+change.Field+" ["+change.Node.ToString("N")[..8]+"]";
+                var caption=change.IsWiring ? T("ObjWiring") : change.IsVariable ? T("ObjVariableDefault")+" · "+change.Type : NodeLabel(change.Type)+" · "+change.Field+" ["+change.Node.ToString("N")[..8]+"]";
                 var label=Label((change.Conflict ? "⚠ "+T("ObjLocalEdit")+" · " : "")+caption+"\n"+
-                    EditorLocalization.Format("ObjFileValues",Value(change.Field,change.Baseline),
-                        Value(change.Field,change.Local),Value(change.Field,change.Incoming)));
+                    (change.IsWiring ? WiringDiff(change) : EditorLocalization.Format("ObjFileValues",Value(change.Field,change.Baseline),
+                        Value(change.Field,change.Local),Value(change.Field,change.Incoming))));
                 if(change.Conflict) label.Foreground=Brushes.Orange;
                 var box=new CheckBox { Content=label, IsChecked=false, HorizontalContentAlignment=HorizontalAlignment.Stretch };
                 flags.Add(box,change);
