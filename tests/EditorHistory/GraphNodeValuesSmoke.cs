@@ -535,5 +535,25 @@ public partial class MainWindow
         copies.Undo(false);
         if(copies.CompareScriptFile(changed).Edits.Count!=2)
             throw new Exception("Variable undo lost source defaults.");
+
+        var up=original.CreateObjectBranch(a,"Release",GraphNodeTypes.KeyUp,"K",
+            GraphNodeTypes.SetVisible,0,true,null,"",0,null);
+        var pair=original.ExportObjectScript(entry,a,"Pair",[up]);
+        var linked=SceneGraphDraft.Create("Wires",[],sceneEntities:[b,c]);
+        linked.AttachObjectScript(pair,b,track:true);
+        linked.AttachObjectScript(pair,c,track:true);
+        linked=new SceneGraphDraft(GraphJson.Parse(GraphJson.Serialize(linked.Document)),[],sceneEntities:[b,c]);
+        var swapped=pair with { Connections=pair.Connections.Select(w=>w with {
+            FromNodeId=w.FromNodeId==entry ? up : entry }).ToArray() };
+        var wires=linked.CompareScriptFile(swapped);
+        if(wires.Edits.Count!=2 || wires.Edits.Any(e=>!e.IsWiring || e.Conflict))
+            throw new Exception("Event rewiring was not detected.");
+        linked.ApplyScriptFile(wires,wires.Edits.Where(e=>e.Owner==b).ToArray());
+        if(linked.CompareScriptFile(swapped).Edits.Single().Owner!=c ||
+            linked.CompareScriptFile(pair).Edits.Single().Owner!=b)
+            throw new Exception("Connection baseline leaked into another instance.");
+        linked.Undo(false);
+        if(linked.CompareScriptFile(swapped).Edits.Count!=2)
+            throw new Exception("Connection undo lost the original wiring.");
     }
 }
