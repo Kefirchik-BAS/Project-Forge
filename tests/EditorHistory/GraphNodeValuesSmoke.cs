@@ -546,8 +546,11 @@ public partial class MainWindow
                 { ["key"]=System.Text.Json.JsonSerializer.SerializeToElement("J") } } : n).ToArray() };
         linked.AttachObjectScript(remapped,c,track:true,sourceFile:pair);
         linked=new SceneGraphDraft(GraphJson.Parse(GraphJson.Serialize(linked.Document)),[],sceneEntities:[b,c]);
-        var swapped=pair with { Connections=pair.Connections.Select(w=>w with {
-            FromNodeId=w.FromNodeId==entry ? up : entry }).ToArray() };
+        var downEdge=pair.Connections.Single(w=>w.FromNodeId==entry);
+        var upEdge=pair.Connections.Single(w=>w.FromNodeId==up);
+        var swapped=pair with { Connections=pair.Connections.Select(w=>
+            w.Id==downEdge.Id ? w with { ToNodeId=upEdge.ToNodeId,ToPortId=upEdge.ToPortId } :
+            w.Id==upEdge.Id ? w with { ToNodeId=downEdge.ToNodeId,ToPortId=downEdge.ToPortId } : w).ToArray() };
         var wires=linked.CompareScriptFile(swapped);
         if(wires.Edits.Count!=2 || wires.Edits.Any(e=>!e.IsWiring || e.Conflict))
             throw new Exception("Event rewiring was not detected.");
