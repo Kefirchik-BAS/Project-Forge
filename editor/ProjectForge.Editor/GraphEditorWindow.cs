@@ -3049,7 +3049,7 @@ public partial class MainWindow
     private async void OnSceneGraphClick(object? sender, Avalonia.Interactivity.RoutedEventArgs args) => await ShowSceneGraphAsync();
 
     /// <summary>Open a normal graph draft, optionally focusing a diagnosed node only if the inspected source bytes still match.</summary>
-    private async Task ShowSceneGraphAsync(Guid? initialNode = null, string? expectedDigest = null, Guid? initialObject = null)
+    private async Task ShowSceneGraphAsync(Guid? initialNode = null, string? expectedDigest = null, Guid? initialObject = null, Guid? initialParameter = null)
     {
         if (_currentProject is not { } project || _currentScene is not { } scene || _dragEntityId.HasValue ||
             _switching || _confirming || _saving) return;
@@ -3071,8 +3071,9 @@ public partial class MainWindow
             { SetStatus(EditorLocalization.Get("InspectGraphSourceChanged")); return; }
             if (initialObject is Guid owner && (_selectedEntityId != owner || _groupSelection.Length > 1 ||
                 graphScene.Entities.Count(e => e.Id == owner) != 1)) return;
-            if (await GraphEditorWindow.RunSessionAsync(this, project, graphScene, source, catalog, initialNode, initialObject))
+            if (await GraphEditorWindow.RunSessionAsync(this, project, graphScene, source, catalog, initialNode, initialObject,initialParameter))
                 SetStatus(EditorLocalization.Get("GraphSaved"));
+            RefreshOwnedParameters();
         }
         catch (Exception error) { ReportError(EditorLocalization.Get("GraphEditor"), error); }
         finally { _confirming = false; }
