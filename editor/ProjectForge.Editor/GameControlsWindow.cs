@@ -11,7 +11,7 @@ namespace ProjectForge.Editor;
 internal sealed class GameControlsWindow : Window
 {
     internal sealed record Section(string Heading,bool Live,string MovementKeys,bool HasMovement,bool Platform,bool Jump,
-        string[] Press,string[] Release,(string Caption,bool Enabled)[] Buttons);
+        string[] Press,string[] Release,(string Caption,bool Enabled)[] Buttons,IReadOnlyDictionary<(string Key,bool Pressed),string>? Labels=null);
 
     internal GameControlsWindow(params Section[] sections)
     {
@@ -32,10 +32,10 @@ internal sealed class GameControlsWindow : Window
                 : EditorLocalization.Format("GameControlsMovement",keys[0],keys[1],keys[2],keys[3]);
             if(section.Jump)movement+="\n"+L("JumpHint");
             Row("GameControlsMovement"+suffix,movement);
-            string Key(string value)=>value switch{"Space"=>L("GameControlsSpace"),"Enter"=>"Enter","Up"=>"↑","Left"=>"←","Down"=>"↓","Right"=>"→",_=>value};
-            string Keys(string[] values)=>values.Length==0?L("GameControlsNone"):string.Join(", ",values.Select(Key));
-            Row("GameControlsPress"+suffix,EditorLocalization.Format("GameControlsPress",Keys(section.Press)));
-            Row("GameControlsRelease"+suffix,EditorLocalization.Format("GameControlsRelease",Keys(section.Release)));
+            string Keys(string[] values,bool pressed)=>values.Length==0?L("GameControlsNone"):string.Join(", ",values.Select(value=>
+                section.Labels is {} labels&&labels.TryGetValue((value,pressed),out var caption)?PlayerKeyLabel(value)+" — "+caption:PlayerKeyLabel(value)));
+            Row("GameControlsPress"+suffix,EditorLocalization.Format("GameControlsPress",Keys(section.Press,true)));
+            Row("GameControlsRelease"+suffix,EditorLocalization.Format("GameControlsRelease",Keys(section.Release,false)));
             Row("GameControlsKeyNote"+suffix,L("GameControlsKeyNote"));
             if(section.Live)
             {
@@ -53,6 +53,10 @@ internal sealed class GameControlsWindow : Window
         Content=layout;
         KeyDown+=(_,e)=>{if(e.Key==Key.Escape){Close();e.Handled=true;}};
     }
+
+    /// <summary>Shared label for the exact physical key in the author preview and player help.</summary>
+    internal static string PlayerKeyLabel(string value)=>value switch
+    {"Space"=>EditorLocalization.Get("GameControlsSpace"),"Enter"=>"Enter","Up"=>"↑","Left"=>"←","Down"=>"↓","Right"=>"→",_=>value};
 
     /// <summary>Safe caption for a player-visible row, with no identity, asset path or code added.</summary>
     internal static string Caption(string value)
@@ -72,6 +76,6 @@ internal sealed class GameControlsWindow : Window
             graph.Document.Nodes.Any(node=>node.Id==e.EntryNodeId&&SceneGraphDraft.ReadValue(node,"key")==key))).ToArray();
         bool jump=shape is {Dynamic:true,Gravity:not 0}||moving3d.Any(e=>e.Character is {JumpSpeed:>0});
         return new(heading,false,SceneMovementKeys.Read(scene),player is not null||moving3d.Length>0,shape is {Dynamic:true,Platformer:true,Gravity:not 0},
-            jump,Bound(GraphNodeTypes.KeyDown),Bound(GraphNodeTypes.KeyUp),[]);
+            jump,Bound(GraphNodeTypes.KeyDown),Bound(GraphNodeTypes.KeyUp),[],GameInputLabels.ForHelp(scene,graph?.Document));
     }
 }

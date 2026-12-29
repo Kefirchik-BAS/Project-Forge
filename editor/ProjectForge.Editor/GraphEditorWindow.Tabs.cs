@@ -24,6 +24,7 @@ internal sealed partial class GraphEditorWindow
     {
         internal readonly Dictionary<Guid, GraphTab> Tabs = new();
         internal TabTransition? Next;
+        internal GraphClipboardState? Clipboard;
         internal GraphTab? Find(Guid id) => Tabs.GetValueOrDefault(id);
     }
 

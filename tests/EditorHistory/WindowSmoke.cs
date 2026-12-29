@@ -16303,9 +16303,11 @@ public partial class MainWindow
         await TraceAuthoringSmokeStageAsync(nameof(VerifyGraphCanvasSelectionAsync), () => VerifyGraphCanvasSelectionAsync(root));
         await TraceAuthoringSmokeStageAsync(nameof(VerifyGraphQuickAddAsync), () => VerifyGraphQuickAddAsync(root));
         await TraceAuthoringSmokeStageAsync(nameof(VerifyGraphClipboardAsync), () => VerifyGraphClipboardAsync(root));
+        await TraceAuthoringSmokeStageAsync(nameof(VerifyGraphSceneClipboardAsync), () => VerifyGraphSceneClipboardAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyGraphEditorAsync), () => VerifyGraphEditorAsync(root));
         await TraceAuthoringSmokeStageAsync(nameof(VerifyGraphConnectionAuditAsync), () => VerifyGraphConnectionAuditAsync(root));
         await TraceAuthoringSmokeStageAsync(nameof(VerifyGraphGroupDeleteAsync), () => VerifyGraphGroupDeleteAsync(root));
+        await TraceAuthoringSmokeStageAsync(nameof(VerifyGraphGroupDisconnectAsync), () => VerifyGraphGroupDisconnectAsync(root));
         await TraceAuthoringSmokeStageAsync(nameof(VerifyGraphGroupLayoutAsync), () => VerifyGraphGroupLayoutAsync(root));
         await TraceAuthoringSmokeStageAsync(nameof(VerifyGraphGroupValuesAsync), () => VerifyGraphGroupValuesAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyGraphNodeNotesAsync), () => VerifyGraphNodeNotesAsync(root));
@@ -20396,6 +20398,122 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>Verify scoped name-only labels, private parameter revisions and actual rendered function-heavy graphs.</summary>
+    private async Task VerifyGraphVariableNameProjectionAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Graph variable labels");
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        bool measure = Environment.GetEnvironmentVariable("FORGE_MEASURE_GRAPH_VARIABLE_NAMES") == "1";
+        foreach (var (nodes, parameters) in new[] { (16, 1), (240, 4) })
+        {
+            var draft = SceneGraphDraft.Create("Function labels", []);
+            Guid global = draft.AddVariable("Global", 3);
+            Guid entry = draft.AddFunction("Function", 40, 350, 900);
+            Guid function = draft.LocalFunctions().Single().Id;
+            var inputs = Enumerable.Range(0, parameters).Select(i => draft.AddFunctionParameter(function, false, $"Input {i}", i+1)).ToArray();
+            var outputs = Enumerable.Range(0, parameters).Select(i => draft.AddFunctionParameter(function, true, $"Output {i}", 1)).ToArray();
+            Guid exit = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.ReturnFunction).Id;
+            Guid start = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Start).Id;
+            Guid message = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Message).Id;
+            Guid call = draft.AddNode(GraphNodeTypes.CallFunction, 350, 50);
+            draft.Connect(start, "out", call); draft.Connect(call, "out", message);
+            draft.SetFunctionCall(call, function, new Dictionary<Guid, JsonElement>(), new Dictionary<Guid, Guid> { [outputs[0]] = global });
+            Guid last = entry, lead = Guid.Empty;
+            for (int i = draft.Document.Nodes.Length; i < nodes; i++)
+            {
+                Guid add = draft.AddNode(GraphNodeTypes.AddInt, (i % 10) * 340, 350 + (i / 10) * 280);
+                draft.Connect(last, "out", add);
+                draft.SetProperties(add, "", outputs[i % parameters], 0, operandVariable: i % 4 == 0 ? global : inputs[i % parameters]);
+                if (lead == Guid.Empty) lead = add;
+                last = add;
+            }
+            draft.Connect(last, "out", exit);
+            draft.Compile();
+            var source = draft.Document;
+
+            // Same old picker projection supplies the expected names. Test complete scope matrix, including absent IDs.
+            bool English() => EditorLocalization.Get("GraphFunctionInput") == "Input";
+            string language = English() ? "en" : "ru";
+            void Names()
+            {
+                foreach (Guid node in new[] { lead, start, call, Guid.NewGuid() })
+                    foreach (Guid? id in new Guid?[] { null, Guid.Empty, Guid.NewGuid(), global }
+                        .Concat(inputs.Select(id => (Guid?)id)).Concat(outputs.Select(id => (Guid?)id)))
+                    {
+                        string? expected = draft.VariablesForNode(node).FirstOrDefault(v => v.Id == id)?.Name;
+                        if (draft.VariableNameForNode(node, id) != expected)
+                            throw new Exception("Variable label changed global/private scope or missing identity");
+                    }
+                if (draft.VariableNameForNode(call, inputs[0]) is not null ||
+                    draft.VariableNameForNode(lead, inputs[0]) != EditorLocalization.Get("GraphFunctionInput") + " · Input 0")
+                    throw new Exception("Variable label leaked a private parameter or dropped localization");
+            }
+            try
+            {
+                Names();
+                if (parameters == 1)
+                {
+                    EditorLocalization.Apply(language == "en" ? "ru" : "en"); Names();
+                    EditorLocalization.Apply(language);
+                    draft.UpdateFunctionParameter(function, inputs[0], "Renamed input", 17);
+                    if (draft.VariableNameForNode(lead, inputs[0]) != EditorLocalization.Get("GraphFunctionInput") + " · Renamed input")
+                        throw new Exception("Variable label cached stale parameter name");
+                    draft.Undo(false);
+                    if (!ReferenceEquals(draft.Document, source)) throw new Exception("Variable label rename undo");
+                    Names();
+                }
+            }
+            finally { if ((English() ? "en" : "ru") != language) EditorLocalization.Apply(language); }
+            var dialog = new GraphEditorWindow(project, scene, new SceneGraphSource(source, GraphJson.Serialize(source)), initialNode: lead);
+            dialog.Show();
+            try
+            {
+                await Task.Delay(50);
+                await dialog.VerifyVariableNameProjectionForSmokeAsync(parameters, measure);
+            }
+            finally { dialog.Close(); }
+        }
+    }
+
+    /// <summary>Measure exact graph label resolution and exercise the real card refresh without editing source.</summary>
+    private async Task VerifyGraphSummaryEntityLookupAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Graph summary labels");
+        var initial = await _projectService.LoadMainSceneAsync(project);
+        bool measure = Environment.GetEnvironmentVariable("FORGE_MEASURE_GRAPH_SUMMARY_ENTITIES") == "1";
+        foreach (var (entities, nodes) in new[] { (64, 16), (1024, 240) })
+        {
+            var scene = initial with { Entities = Enumerable.Range(0, entities).Select(i =>
+                ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = $"Object {i:D4}" },
+                    new ForgeTransform2D(i, 0, 0, 1, 1))).ToArray() };
+            var draft = SceneGraphDraft.Create("Summary labels", [], sceneEntities: ProjectService.GraphEntities(scene),
+                transformTargets: ProjectService.GraphTransformTargets(scene));
+            Guid start = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Start).Id;
+            Guid message = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Message).Id;
+            Guid last = start, lead = Guid.Empty;
+            for (int i = draft.Document.Nodes.Length; i < nodes; i++)
+            {
+                Guid move = draft.AddNode(GraphNodeTypes.SetPosition2D, (i % 10) * 340, (i / 10) * 280);
+                int target = i % 4 == 0 ? 0 : i % 4 == 1 ? entities / 2 : entities - 1;
+                draft.SetProperties(move, "", scene.Entities[target].Id, i, secondaryValue: -i);
+                draft.Connect(last, "out", move);
+                if (lead == Guid.Empty) lead = move;
+                last = move;
+            }
+            draft.Connect(last, "out", message);
+            draft.Compile();
+            var graph = draft.Document;
+            var dialog = new GraphEditorWindow(project, scene, new SceneGraphSource(graph, GraphJson.Serialize(graph)), initialNode: lead);
+            dialog.Show();
+            try
+            {
+                await Task.Delay(50);
+                await dialog.VerifySummaryEntityLookupForSmokeAsync(entities, measure);
+            }
+            finally { dialog.Close(); }
+        }
+    }
+
     /// <summary>Exercise the real unified catalog, search, preview and navigation without authoring edits.</summary>
     private async Task VerifyResourceBrowserAsync(ForgeProjectManifest previouslyLoaded, string asset)
     {
@@ -22916,6 +23034,163 @@ public partial class MainWindow
 
 internal sealed partial class GraphEditorWindow
 {
+    /// <summary>Compare old/current name lookup through actual function cards, current draft and viewport raster.</summary>
+    internal async Task VerifyVariableNameProjectionForSmokeAsync(int parameters, bool measure)
+    {
+        var document = _draft.Document;
+        Guid? selected = _selected;
+        var source = GraphJson.Serialize(document);
+        var target = document.Nodes.First(n => n.NodeTypeId == GraphNodeTypes.AddInt);
+        var checks = new[]
+        {
+            target,
+            target with { Properties = new(target.Properties) { ["variable_id"] = JsonSerializer.SerializeToElement("bad") } },
+            target with { Properties = new(target.Properties) { ["operand_variable_id"] = JsonSerializer.SerializeToElement(Guid.NewGuid()) } },
+            target with { Properties = target.Properties.Where(p => p.Key != "variable_id").ToDictionary(p => p.Key, p => p.Value) }
+        };
+        _draft.PreviousVariableNameLookupForSmoke = true;
+        var oldChecks = checks.Select(Summary).ToArray();
+        _draft.PreviousVariableNameLookupForSmoke = false;
+        if (!checks.Select(Summary).SequenceEqual(oldChecks))
+            throw new Exception("Malformed or missing variable labels changed");
+        string[] Labels() => document.Nodes.Select(Summary).ToArray();
+        string[] CardLabels() => document.Nodes.Select(n =>
+            ((Canvas)_cards[n.Id].Child!).Children.OfType<TextBlock>().First().Text ?? "").ToArray();
+        byte[] Pixels()
+        {
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            using var raster = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)_scroll.Bounds.Width, (int)_scroll.Bounds.Height));
+            raster.Render(_scroll);
+            using var stream = new MemoryStream(); raster.Save(stream, new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+            using var bitmap = SkiaSharp.SKBitmap.Decode(stream.ToArray()) ?? throw new Exception("Missing graph viewport raster");
+            if (bitmap.Pixels.Distinct().Take(3).Count() < 3) throw new Exception("Empty graph viewport raster");
+            return System.Security.Cryptography.SHA256.HashData(bitmap.Bytes);
+        }
+        string[]? expected = null, expectedCards = null;
+        byte[]? expectedPixels = null;
+        foreach (bool old in new[] { true, false })
+        {
+            _draft.PreviousVariableNameLookupForSmoke = old;
+            Refresh(); await Task.Delay(50);
+            var labels = Labels(); var cards = CardLabels(); var pixels = Pixels();
+            if (expected is null) { expected = labels; expectedCards = cards; expectedPixels = pixels; }
+            else if (!labels.SequenceEqual(expected) || !cards.SequenceEqual(expectedCards!) || !pixels.SequenceEqual(expectedPixels!))
+                throw new Exception("Variable summaries/card text or viewport pixels differ");
+            if (!ReferenceEquals(document, _draft.Document) || !GraphJson.Serialize(document).SequenceEqual(source) ||
+                _selected != selected || _draft.CanUndo || _draft.CanRedo ||
+                !_cards.Keys.SequenceEqual(document.Nodes.Select(n => n.Id)))
+                throw new Exception("Variable label refresh changed source/order/selection/history");
+        }
+        if (measure)
+        {
+            _draft.PreviousVariableNameLookupForSmoke = true; _ = Labels();
+            _draft.PreviousVariableNameLookupForSmoke = false; _ = Labels();
+            foreach (bool old in new[] { true, false, false, true })
+            {
+                _draft.PreviousVariableNameLookupForSmoke = old;
+                long bytes = GC.GetAllocatedBytesForCurrentThread(), tick = System.Diagnostics.Stopwatch.GetTimestamp();
+                string[] measured = [];
+                for (int i = 0; i < 16; i++) measured = Labels();
+                double ms = (System.Diagnostics.Stopwatch.GetTimestamp() - tick) * 1000.0 /
+                    System.Diagnostics.Stopwatch.Frequency / 16;
+                long alloc = (GC.GetAllocatedBytesForCurrentThread() - bytes) / 16;
+                if (!measured.SequenceEqual(expected!)) throw new Exception("Measured variable summaries differ");
+                Console.WriteLine($"GRAPH_VARIABLE_NAMES {document.Nodes.Length}/{parameters*2} {(old ? "A" : "B")} bytes={alloc} ms={ms:F3} pixels={Convert.ToHexString(expectedPixels!)}");
+            }
+        }
+        _draft.PreviousVariableNameLookupForSmoke = false;
+    }
+
+
+    /// <summary>Compare old and current production summaries and the actual rendered graph viewport on the same draft.</summary>
+    internal async Task VerifySummaryEntityLookupForSmokeAsync(int entities, bool measure)
+    {
+        var document = _draft.Document;
+        Guid? selected = _selected;
+        var source = GraphJson.Serialize(document);
+        var target = document.Nodes.First(n => n.NodeTypeId == GraphNodeTypes.SetPosition2D);
+        var checks = new[]
+        {
+            target,
+            target with { Properties = new(target.Properties) { ["entity_id"] = System.Text.Json.JsonSerializer.SerializeToElement("invalid UUID") } },
+            target with { Properties = new(target.Properties) { ["entity_id"] = System.Text.Json.JsonSerializer.SerializeToElement(Guid.NewGuid()) } },
+            target with { Properties = new(target.Properties) { ["entity_id"] = System.Text.Json.JsonSerializer.SerializeToElement(123) } },
+            target with { Properties = target.Properties.Where(p => p.Key != "entity_id").ToDictionary(p => p.Key, p => p.Value) }
+        };
+        _previousSummaryEntityLookup = true;
+        var oldChecks = checks.Select(Summary).ToArray();
+        _previousSummaryEntityLookup = false;
+        if (!checks.Select(Summary).SequenceEqual(oldChecks))
+            throw new Exception("Graph summary changed unresolved or malformed UUID labels");
+        // Even a disabled record or changed same-array first match must retain the previous exact display;
+        // no persistent index means replacing a record cannot leave a stale label.
+        var last = _scene.Entities[^1];
+        var first = _scene.Entities[0];
+        try
+        {
+            var probe = target with { Properties = new(target.Properties) {
+                ["entity_id"] = System.Text.Json.JsonSerializer.SerializeToElement(last.Id) } };
+            _scene.Entities[0] = last with { Name = "First duplicate", Enabled = false };
+            _previousSummaryEntityLookup = true; string expected = Summary(probe);
+            _previousSummaryEntityLookup = false;
+            if (Summary(probe) != expected || !expected.Contains("First duplicate", StringComparison.Ordinal))
+                throw new Exception("Graph summary did not retain first matching disabled record");
+        }
+        finally { _scene.Entities[0] = first; }
+
+        string[] Labels() => document.Nodes.Select(Summary).ToArray();
+        string[] CardLabels() => document.Nodes.Select(n =>
+            ((Canvas)_cards[n.Id].Child!).Children.OfType<TextBlock>().First().Text ?? "").ToArray();
+        byte[] Pixels()
+        {
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            using var raster = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)_scroll.Bounds.Width, (int)_scroll.Bounds.Height));
+            raster.Render(_scroll);
+            using var stream = new MemoryStream(); raster.Save(stream, new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+            using var bitmap = SkiaSharp.SKBitmap.Decode(stream.ToArray()) ?? throw new Exception("Missing graph viewport raster");
+            if (bitmap.Pixels.Distinct().Take(3).Count() < 3) throw new Exception("Empty graph viewport raster");
+            return System.Security.Cryptography.SHA256.HashData(bitmap.Bytes);
+        }
+        string[]? expectedLabels = null, expectedCards = null;
+        byte[]? expectedPixels = null;
+        foreach (bool old in new[] { true, false })
+        {
+            _previousSummaryEntityLookup = old;
+            Refresh();
+            await Task.Delay(50);
+            var labels = Labels(); var cards = CardLabels(); var pixels = Pixels();
+            if (expectedLabels is null)
+            { expectedLabels = labels; expectedCards = cards; expectedPixels = pixels; }
+            else if (!labels.SequenceEqual(expectedLabels) || !cards.SequenceEqual(expectedCards!) || !pixels.SequenceEqual(expectedPixels!))
+                throw new Exception("Graph summary/card text or viewport pixels differ");
+            if (!ReferenceEquals(document, _draft.Document) || !GraphJson.Serialize(document).SequenceEqual(source) ||
+                _selected != selected || _draft.CanUndo || _draft.CanRedo ||
+                !_cards.Keys.SequenceEqual(document.Nodes.Select(n => n.Id)))
+                throw new Exception("Graph summary refresh changed source/order/selection/history");
+        }
+        if (measure)
+        {
+            // Actual production Summary path, not a synthetic isolated Guid parser. Warm both code paths.
+            _previousSummaryEntityLookup = true; _ = Labels();
+            _previousSummaryEntityLookup = false; _ = Labels();
+            foreach (bool old in new[] { true, false, false, true })
+            {
+                _previousSummaryEntityLookup = old;
+                long bytes = GC.GetAllocatedBytesForCurrentThread();
+                long tick = System.Diagnostics.Stopwatch.GetTimestamp();
+                string[] measured = [];
+                for (int i = 0; i < 16; i++) measured = Labels();
+                double ms = (System.Diagnostics.Stopwatch.GetTimestamp() - tick) * 1000.0 /
+                    System.Diagnostics.Stopwatch.Frequency / 16;
+                long alloc = (GC.GetAllocatedBytesForCurrentThread() - bytes) / 16;
+                if (!measured.SequenceEqual(expectedLabels!)) throw new Exception("Measured graph summaries differ");
+                Console.WriteLine($"GRAPH_SUMMARY_ENTITIES {entities}/{document.Nodes.Length} {(old ? "A" : "B")} bytes={alloc} ms={ms:F3} pixels={Convert.ToHexString(expectedPixels!)}");
+            }
+        }
+        _previousSummaryEntityLookup = false;
+    }
+
+
     /// <summary>Exact graph editor state used by the close/transition regression.</summary>
     internal (Guid Scene, SceneGraphDraft Draft, GraphDocument Document, GraphDocument Baseline, Guid? Selected, double Zoom, Vector Offset, string? Digest)
         GraphCloseStateForSmoke() => (_scene.SceneId, _draft, _draft.Document, _baseline, _selected, _zoom, _scroll.Offset, _digest);

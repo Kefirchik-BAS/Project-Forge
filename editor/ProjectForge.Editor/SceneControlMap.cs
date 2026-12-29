@@ -15,6 +15,7 @@ internal sealed record SceneControlRow(Guid? NodeId, string Kind, string Input, 
         (NodeId is Guid node ? "\n"+node.ToString("D") : "");
     public override string ToString() => Label + (Warnings.Length==0 ? "" : "\n"+string.Join(" · ",Warnings.Select(EditorLocalization.Get)));
 }
+internal sealed record SceneControlMapChoice(Guid? NodeId=null,bool EditLabels=false);
 internal sealed record SceneControlReport(string Movement, bool PlayerPresent, SceneControlRow[] Rows, string? GraphDigest, bool Partial, bool NoGraph)
 {
     internal bool CanNavigate => GraphDigest is not null;
@@ -100,6 +101,7 @@ internal sealed class SceneControlMapWindow:Window
     private readonly ComboBox _filter=new(){Name="ControlMapFilter",MinWidth=150};
     private readonly ListBox _rows=new(){Name="ControlMapRows"};
     private readonly Button _open=new(){Name="ControlMapOpen",Content=T("ControlMapOpen"),IsEnabled=false};
+    private readonly Button _labels=new(){Name="ControlMapEditLabels",Content=T("GameInputLabelsTitle")};
     private static string T(string key)=>EditorLocalization.Get(key);
     internal SceneControlMapWindow(ForgeSceneManifest scene,SceneControlReport report,bool allowNavigate)
     {
@@ -135,11 +137,14 @@ internal sealed class SceneControlMapWindow:Window
         Grid.SetRow(_rows,1);root.Children.Add(_rows);
         var close=new Button{Name="ControlMapClose",Content=T("Cancel"),IsCancel=true};close.Click+=(_,_)=>Close();
         var buttons=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,
-            Spacing=8,Children={close,_open}};
+            Spacing=8,Children={close,_labels,_open}};
         Grid.SetRow(buttons,2);root.Children.Add(buttons);Content=root;
         _filter.SelectionChanged+=(_,_)=>Refresh();_search.TextChanged+=(_,_)=>Refresh();
         _rows.SelectionChanged+=(_,_)=>_open.IsEnabled=CanOpen();
-        _open.Click+=(_,_)=>{if(CanOpen()&&_rows.SelectedItem is SceneControlRow {NodeId:Guid id})Close(id);};
+        _open.Click+=(_,_)=>{if(CanOpen()&&_rows.SelectedItem is SceneControlRow {NodeId:Guid id})Close(new SceneControlMapChoice(id));};
+        _labels.IsEnabled=report.CanNavigate&&!report.Partial&&report.Rows.Any(row=>row.CanOpen&&
+            (row.Kind==T("GraphKeyDown")||row.Kind==T("GraphKeyUp"))&&!row.Warnings.Any(w=>w is "ControlMapDuplicate" or "ControlMapUnsupported" or "ControlMapUnregistered"));
+        _labels.Click+=(_,_)=>{if(_labels.IsEnabled)Close(new SceneControlMapChoice(EditLabels:true));};
         Refresh();
     }
 
@@ -178,9 +183,11 @@ public partial class MainWindow
             {unreadable=true;Log(error.Message);}
             if(!ReferenceEquals(project,_currentProject)||!ReferenceEquals(scene,_currentScene))return;
             var report=SceneControlMap.Build(scene,source,unreadable);
-            var choice=await new SceneControlMapWindow(scene,report,!HasChanges).ShowDialog<Guid?>(this);
-            if(choice is not Guid node||report.GraphDigest is not { } digest||
-                !ReferenceEquals(project,_currentProject)||!ReferenceEquals(scene,_currentScene)||HasChanges)return;
+            var choice=await new SceneControlMapWindow(scene,report,!HasChanges).ShowDialog<SceneControlMapChoice?>(this);
+            if(choice is null||report.GraphDigest is not { } digest||
+                !ReferenceEquals(project,_currentProject)||!ReferenceEquals(scene,_currentScene))return;
+            if(choice.EditLabels){await EditGameInputLabelsAsync(project,scene,digest);return;}
+            if(choice.NodeId is not Guid node||HasChanges)return;
             await ShowSceneGraphAsync(node,digest);
         }
         catch(Exception error){ReportError(EditorLocalization.Get("ControlMapTitle"),error);}

@@ -101,7 +101,7 @@ internal sealed partial class RuntimePreviewWindow
             var world = EngineRuntimeService.StartScene(directory, level.Entities,
                 level.Entities.FirstOrDefault(e => e.Id == player.Id), player.Speed,
                 SceneMovementKeys.Read(level), checkpoint, graphs.GetValueOrDefault(level.SceneId)?.Compiled, SceneHud.Read(level), session, SceneTileMap.Read(level), SceneDepthSort.Read(level), SceneLighting2D.Ambient(level), ScenePrimitives3D.Read(level), SceneCamera3D.Read(level), project.Materials, deferBehaviourSignals: attach is not null && level.Entities.Any(e => SceneCSharpBehaviour.Read(e) is { GraphBridge: true }),masterAudioVolume:masterVolume);
-            try { attach?.Invoke(level, world); world.CompleteBehaviourAttachment(); return world; }
+            try { world.ConfigureGameInputLabels(level,graphs.GetValueOrDefault(level.SceneId)?.Document);attach?.Invoke(level, world); world.CompleteBehaviourAttachment(); return world; }
             catch { world.Dispose(); throw; }
         }
 

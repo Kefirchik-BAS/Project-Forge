@@ -108,6 +108,7 @@ public partial class MainWindow
             Add("EditObjectLayers", OnEditObjectLayers, SelectedIds().Length == 1 && !SelectedIds().Any(_fixedObjects.Contains));
             Add("MaterialsTitle", () => OnMaterialsClick(this, new RoutedEventArgs()),
                 SelectedIds().Length == 1 && !SelectedIds().Any(_fixedObjects.Contains));
+            Add("SimilarSceneTitle", () => OnSceneSimilarSelectionClick(this, new RoutedEventArgs()), CanSelectSimilarSceneObjects());
             Add("MaterialSelectMatching", () => OnSelectMatchingMaterialClick(this, new RoutedEventArgs()), MatchingMaterialIds().Length > 0);
             if (SelectedIds().Length > 1)
             {
@@ -119,6 +120,7 @@ public partial class MainWindow
                 Add("GroupMaterialsTitle", () => OnGroupMaterialsClick(this, new RoutedEventArgs()), GroupMaterialsMenu.IsEnabled);
                 Add("GroupAnimationTitle", () => OnGroupAnimationClick(this, new RoutedEventArgs()), GroupAnimationMenu.IsEnabled);
                 Add("GroupColliderTitle", () => OnGroupColliderClick(this, new RoutedEventArgs()), GroupColliderMenu.IsEnabled);
+                Add("GroupEffectTitle", () => OnGroupEffectClick(this, new RoutedEventArgs()), GroupEffectMenu.IsEnabled);
                 Add("GroupColliderCopyTitle", () => OnGroupColliderCopyClick(this, new RoutedEventArgs()), GroupColliderCopyMenu.IsEnabled);
                 Add("GroupPhysicsTitle", () => OnGroupPhysicsClick(this, new RoutedEventArgs()), GroupPhysicsMenu.IsEnabled);
                 Add("GroupEnableTitle", () => OnGroupEnableClick(this, new RoutedEventArgs()), GroupEnableMenu.IsEnabled);
