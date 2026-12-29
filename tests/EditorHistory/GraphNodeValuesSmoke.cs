@@ -14,6 +14,7 @@ public partial class MainWindow
     private async Task VerifyGraphNodeValuesAsync(DirectoryInfo root)
     {
         VerifyObjectEventBranches();
+        VerifyRuleProjection();
         VerifyObjectBranchUpdates();
         VerifyTrackedScriptUpdates();
         await VerifyObjectScriptPackageUiAsync(root);
@@ -224,6 +225,24 @@ public partial class MainWindow
         {
             await Task.Delay(120);
             var baseline=editor.ObjectScriptDocumentForSmoke;
+            // The alternate workspace must navigate the exact same draft, not create a second graph.
+            var rules=Find<ToggleButton>("GraphRulesToggle");
+            rules.IsChecked=true;Click(rules);
+            await Until(()=>{editor.UpdateLayout();return editor.GetVisualDescendants().OfType<ListBox>()
+                .Any(c=>c.Name=="GraphRuleRows"&&c.IsEffectivelyVisible&&c.Items.Count==5);},"Rule workspace did not show the selected event.");
+            var ruleRows=Find<ListBox>("GraphRuleRows");
+            var ruleFilter=Find<TextBox>("GraphRuleFilter");
+            var condition=baseline.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.BranchIntGe);
+            ruleFilter.Text=condition.Id.ToString("D");
+            await Until(()=>ruleRows.Items.Count==1 && ruleRows.Items[0] is ListBoxItem {Tag:GraphRuleProjection.Step},"Rule search did not find exact condition.");
+            ruleRows.SelectedIndex=0;
+            await Until(()=>editor.StructureSelectedNodeForSmoke==condition.Id,"Rule selection did not reach shared inspector.");
+            ruleFilter.Text="";
+            await Until(()=>ruleRows.Items.Count==5,"Rule search clear failed.");
+            ruleRows.SelectedItem=ruleRows.Items.OfType<ListBoxItem>().Single(r=>r.Tag is GraphRuleProjection.Step step&&step.Node==first);
+            rules.IsChecked=false;Click(rules);
+            if(!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke)||editor.StructureSelectedNodeForSmoke!=first)
+                throw new Exception("Rule workspace altered draft or graph selection.");
             Click(Find<ToggleButton>("GraphSidebarNavigationTab"));
             var section=Find<Expander>("GraphStructureSection");
             section.BringIntoView();
@@ -420,6 +439,31 @@ public partial class MainWindow
             throw new Exception("Object graph copy was not one undo step");
         graph.Undo(true);
         graph.Compile();
+    }
+
+    /// <summary>Rule rows retain exact branch order and identity, even with a shared step or invalid draft cycle.</summary>
+    private static void VerifyRuleProjection()
+    {
+        Guid a = Guid.NewGuid();
+        var graph = SceneGraphDraft.Create("Rules", [a], sceneEntities:[a]);
+        var count = graph.AddVariable("Count", 3);
+        var root = graph.CreateObjectBranch(a, "Entry", GraphNodeTypes.TriggerEnter, "",
+            GraphNodeTypes.SetVisible, 0, true, count, GraphNodeTypes.BranchIntGe, 2, null);
+        var original = graph.Document;
+        var steps = GraphRuleProjection.Read(original, root);
+        if (steps.Length != 5 || steps[0].Node != root || steps[1].Kind != GraphRuleProjection.StepKind.Condition ||
+            steps[2].Port != "true" || steps[4].Port != "false" || steps[2].Depth != 1 || steps[4].Depth != 1 ||
+            !ReferenceEquals(graph.Document, original))
+            throw new Exception("Rule projection changed authored order or identity.");
+        var linked = original.Connections.Single(e => e.FromNodeId == steps[1].Node && e.FromPortId == "false");
+        var shared = original with { Connections = original.Connections.Select(e => e.Id == linked.Id ? e with { ToNodeId = steps[3].Node } : e).ToArray() };
+        var sharedSteps = GraphRuleProjection.Read(shared, root);
+        if (sharedSteps[^1].Kind != GraphRuleProjection.StepKind.Reference || sharedSteps[^1].Node != steps[3].Node ||
+            sharedSteps[^1].Port != "false") throw new Exception("Shared step was duplicated or hidden.");
+        var cycle = shared with { Connections = shared.Connections.Append(new GraphConnection
+            { Id = Guid.NewGuid(), FromNodeId = steps[3].Node, FromPortId = "out", ToNodeId = root, ToPortId = "in" }).ToArray() };
+        if (GraphRuleProjection.Read(cycle, root).Count(s => s.Kind == GraphRuleProjection.StepKind.Reference) != 2)
+            throw new Exception("Cycle was not bounded in rule projection.");
     }
 
     /// <summary>Transfer selected literals across independent branches and retain per-object state.</summary>

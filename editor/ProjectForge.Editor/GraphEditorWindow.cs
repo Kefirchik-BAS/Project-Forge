@@ -534,6 +534,7 @@ internal sealed partial class GraphEditorWindow : Window
         advanced.Children.Add(curveToggle);
         var regionsButton = MakeButton("GraphRegions", async () => await ShowCommentRegionsAsync()); regionsButton.Name = "GraphRegionsButton";
         toolbar.Children.Add(regionsButton);
+        toolbar.Children.Add(_rulesToggle);
         var toolArea = new StackPanel { Spacing = 3 };
         if (session is not null)
             toolArea.Children.Add(BuildGraphTabs(session));
@@ -541,7 +542,7 @@ internal sealed partial class GraphEditorWindow : Window
         root.Children.Add(toolArea);
 
         var body = new Grid { ColumnDefinitions = new ColumnDefinitions("*,255"), ColumnSpacing = 10 };
-        body.Children.Add(_scroll);
+        body.Children.Add(BuildRuleWorkspace());
         var side = new StackPanel { Spacing = 6 };
         var navigationPanel = side;
         var miniMap = CreateMiniMap();
@@ -936,6 +937,7 @@ internal sealed partial class GraphEditorWindow : Window
         _variablePicker.ItemsSource = variables;
         _variablePicker.SelectedIndex = Array.FindIndex(variables, v => v.Id == selectedVariable);
         RefreshStructureNavigator();
+        RefreshRules();
         // After undoing a template the scroll position can point into an empty row.
         var offset = _scroll.Offset;
         var view = _scroll.Viewport;
@@ -3010,6 +3012,7 @@ internal sealed partial class GraphEditorWindow : Window
     private void RevealNode(Guid id)
     {
         _groupNodes.Clear(); _selected = id; RefreshSelection(); RefreshInspector();
+        FocusRuleNode(id);
         if (_cards.TryGetValue(id, out var card))
             _scroll.Offset = new Vector(Math.Max(0, Canvas.GetLeft(card)*_zoom - 25), Math.Max(0, Canvas.GetTop(card)*_zoom - 25));
     }
