@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -86,6 +87,35 @@ public partial class MainWindow
     /// <summary>Get the real list scroll surface after its template has been realized.</summary>
     private ScrollViewer? HierarchyListScroll() =>
         SceneHierarchyList.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
+
+    /// <summary>After an authored refresh, reveal a selected row only if outside the list's own viewport.
+    /// Automatic ListBox selection scroll also bubbles through the enclosing rail while it is being
+    /// rearranged (e.g. hiding the empty-scene shortcut), needlessly moving the hierarchy header.
+    /// Explicit finder/layer reveal commands and native keyboard/focus scrolling remain unchanged.</summary>
+    private void QueueHierarchySelectionReveal()
+    {
+        if (SceneHierarchyList.SelectedItem is not ForgeSceneEntity selected) return;
+        var source = SceneHierarchyList.ItemsSource;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!_layoutOpen || !ReferenceEquals(source, SceneHierarchyList.ItemsSource) ||
+                SceneHierarchyList.SelectedItem is not ForgeSceneEntity current || current.Id != selected.Id ||
+                !SceneHierarchyList.IsEffectivelyVisible || HierarchyListScroll() is not { } scroll ||
+                scroll.Viewport.Height <= 0) return;
+            var presenter = scroll.GetVisualDescendants().OfType<ScrollContentPresenter>().FirstOrDefault();
+            if (presenter is null || presenter.Bounds.Height <= 0) return;
+            if (SceneHierarchyList.ContainerFromItem(current) is { } row && row.Bounds.Height > 0 &&
+                row.TranslatePoint(default, presenter) is Point top &&
+                IsHierarchyRowWithinViewport(top.Y, row.Bounds.Height, presenter.Bounds.Height))
+                return;
+            // A virtualized or clipped row still needs the ordinary ListBox scroll mechanism.
+            SceneHierarchyList.ScrollIntoView(current);
+        }, DispatcherPriority.Background);
+    }
+
+    private static bool IsHierarchyRowWithinViewport(double top, double height, double viewport) =>
+        height <= viewport ? top >= -1 && top + height <= viewport + 1 :
+        top <= 0 && top + height >= viewport;
 
     private void ApplyLeftRailVisibility()
     {

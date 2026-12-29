@@ -119,6 +119,8 @@ internal sealed partial class GraphEditorWindow
             {
                 var go=MakeButton("GraphFunctionGoDefinition",()=>FocusNode(current.EntryNodeId));
                 go.Name="GraphFunctionGoDefinition";_inspector.Children.Add(go);
+                if (_draft.FunctionScope(node.Id)?.Id != current.Id)
+                    BuildFunctionBodyAction(node, current, target: true);
             }
         }
     }

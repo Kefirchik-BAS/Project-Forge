@@ -158,6 +158,26 @@ public partial class MainWindow
             }
             finally { _saving=false; }
             Unchanged();
+
+            // A row outside the inner viewport must still be realized and revealed after an ordinary selection refresh.
+            // Use exact identities rather than assuming fixed native row heights or list virtualization.
+            LeftRailModeCombo.SelectedIndex=1;
+            await Until(()=>_leftRailMode==LeftRailMode.Hierarchy&&HierarchyListScroll() is {Viewport.Height:>0},
+                "Hierarchy was not visible for offscreen selection.");
+            var scroll=HierarchyListScroll()!;
+            scroll.Offset=default;
+            await Task.Delay(100);
+            var far=SceneHierarchyList.Items.OfType<ForgeSceneEntity>().Last();
+            RefreshHierarchy(far.Id, preserveFilter:true);
+            await Until(()=>SceneHierarchyList.SelectedItem is ForgeSceneEntity exact&&exact.Id==far.Id&&
+                SceneHierarchyList.ContainerFromItem(exact) is {Bounds.Height:>0} row&&
+                scroll.GetVisualDescendants().OfType<Avalonia.Controls.Presenters.ScrollContentPresenter>().FirstOrDefault() is {} presenter&&
+                row.TranslatePoint(default,presenter) is Point top&&
+                IsHierarchyRowWithinViewport(top.Y,row.Bounds.Height,presenter.Bounds.Height),
+                "Offscreen selected UUID did not scroll into the actual hierarchy viewport.");
+            if(!ReferenceEquals(baseline,_currentScene)||HasChanges||UndoMenu.IsEnabled)
+                throw new Exception("Hierarchy reveal changed authored data.");
+            RefreshHierarchy(preserveFilter:true,selectionIds:selection);
         }
         finally
         {

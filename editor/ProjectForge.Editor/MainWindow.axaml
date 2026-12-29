@@ -26,6 +26,11 @@
           <MenuItem x:Name="ResourceLocateMenu" Header="{DynamicResource DockLocate}" Click="OnLocateResource"/>
           <MenuItem Header="{DynamicResource ResourceBrowser}" Click="OnResourceBrowserClick"/>
           <MenuItem Header="{DynamicResource ResourceBrowserFloating}" Click="OnFloatingResourceBrowserClick"/>
+          <MenuItem Header="{DynamicResource PrototypeShapeTitle}">
+            <MenuItem x:Name="PrototypeSquareMenu" Header="{DynamicResource PrototypeAddSquare}" Tag="Square" Click="OnPrototypeShapeClick"/>
+            <MenuItem x:Name="PrototypeCircleMenu" Header="{DynamicResource PrototypeAddCircle}" Tag="Circle" Click="OnPrototypeShapeClick"/>
+            <MenuItem x:Name="PrototypeDiamondMenu" Header="{DynamicResource PrototypeAddDiamond}" Tag="Diamond" Click="OnPrototypeShapeClick"/>
+          </MenuItem>
           <MenuItem Header="{DynamicResource AudioAssets}" Click="OnAudioAssetsClick"/>
           <MenuItem x:Name="SpriteAuditMenu" Header="{DynamicResource SpriteAudit}" Click="OnSpriteAuditClick"/>
           <MenuItem Header="{DynamicResource AudioAudit}" Click="OnAudioAuditClick"/>
@@ -176,6 +181,8 @@
             <Button Padding="3,5" FontSize="12" HorizontalAlignment="Stretch" AutomationProperties.Name="{DynamicResource ButtonAdd}" Click="OnAddObjectClick"  ToolTip.Tip="{DynamicResource ButtonAdd}" ><StackPanel Orientation="Horizontal" Spacing="4"><Path Width="12" Height="12" Stretch="Uniform" Stroke="{StaticResource ForgeAccent}" StrokeThickness="1.6" Data="M12,3 V21 M3,12 H21"/><TextBlock Text="{DynamicResource HierarchyNewObject}" VerticalAlignment="Center"/></StackPanel></Button>
             <Button Grid.Column="1" Padding="3,5" FontSize="12" HorizontalAlignment="Stretch" AutomationProperties.Name="{DynamicResource ButtonDelete}" Click="OnDeleteObjectClick"  ToolTip.Tip="{DynamicResource ButtonDelete}" ><StackPanel Orientation="Horizontal" Spacing="4"><Path Width="12" Height="12" Stretch="Uniform" Stroke="{StaticResource ForgeAccent}" StrokeThickness="1.6" Data="M4,6 H20 M8,6 V3 H16 V6 M6,6 L8,21 H16 L18,6 M10,10 V17 M14,10 V17"/><TextBlock Text="{DynamicResource ButtonDelete}" VerticalAlignment="Center"/></StackPanel></Button>
           </Grid>
+          <Button x:Name="PrototypeShapeButton" IsVisible="False" Content="{DynamicResource PrototypeShapeShort}"
+            ContentTemplate="{StaticResource SidebarCaption}" HorizontalAlignment="Stretch" Click="OnPrototypeShapeMenuClick" ToolTip.Tip="{DynamicResource PrototypeShapeHelp}"/>
           <StackPanel x:Name="HierarchyOptionalTop" Spacing="6">
           <Grid ColumnDefinitions="*,*" ColumnSpacing="5">
             <Button x:Name="RaiseLayer" Content="{DynamicResource LayerUp}" ContentTemplate="{StaticResource SidebarCaption}" IsEnabled="False" HorizontalAlignment="Stretch" Padding="5,4" Click="OnLayerClick"/>
@@ -223,7 +230,7 @@
             <Button x:Name="HierarchyCollapseAllButton" Content="{DynamicResource HierarchyCollapseAll}" ContentTemplate="{StaticResource SidebarCaption}" IsEnabled="False" Padding="4" HorizontalAlignment="Stretch" Click="OnHierarchyCollapseAllClick"/>
             <Button x:Name="HierarchyExpandAllButton" Grid.Column="1" Content="{DynamicResource HierarchyExpandAll}" ContentTemplate="{StaticResource SidebarCaption}" IsEnabled="False" Padding="4" HorizontalAlignment="Stretch" Click="OnHierarchyExpandAllClick"/>
           </Grid>
-          <ListBox x:Name="SceneHierarchyList" SelectionMode="Multiple" Height="176" Background="Transparent" BorderThickness="0" Foreground="#C5D1DE" SelectionChanged="OnHierarchySelectionChanged" />
+          <ListBox x:Name="SceneHierarchyList" AutoScrollToSelectedItem="False" SelectionMode="Multiple" Height="176" Background="Transparent" BorderThickness="0" Foreground="#C5D1DE" SelectionChanged="OnHierarchySelectionChanged" />
           </StackPanel></Expander>
           <Border x:Name="LeftRailDivider1" Height="1" Background="#363D50" Margin="0,5" />
           <Expander x:Name="LeftProjectSection" Header="{DynamicResource HeadingProject}" IsExpanded="True" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"><StackPanel Spacing="6">

@@ -2,7 +2,10 @@ using Avalonia;
 using SkiaSharp;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Buffers;
+#if FORGE_EDITOR_TEST
 using System.Text.Json.Nodes;
+#endif
 
 namespace ProjectForge.Editor;
 
@@ -107,9 +110,27 @@ internal static class SceneSpriteSwap
             data["frames"]=expected.Default.Clip.Frames;
         else
         {
-            // The strict existing reader has validated every clip's exact JSON shape; retain all fields except reviewed path strings.
-            if(component.Data.GetValueOrDefault("clips") is not JsonElement encoded||
-                JsonNode.Parse(encoded.GetRawText()) is not JsonArray clips)throw Stale();
+            // Initial and final strict library validation remain unchanged; only the bounded middle rewrite changes.
+            if(component.Data.GetValueOrDefault("clips") is not JsonElement encoded)throw Stale();
+            data["clips"]=RewriteNamedPaths(encoded,changes,source,target);
+        }
+        var result=entity with{Components=entity.Components.Select(c=>c.TypeId==SceneSpriteAnimation.TypeId?
+            c with{Data=data}:c).ToArray()};
+        var actual=SceneAnimationLibrary.Read(result)??throw Stale();
+        if(actual.DefaultId!=expected.DefaultId||actual.MovingId!=expected.MovingId||
+            actual.Clips.Length!=expected.Clips.Length||
+            actual.Clips.Zip(expected.Clips).Any(pair=>pair.First.Id!=pair.Second.Id||pair.First.Name!=pair.Second.Name||
+                pair.First.NextId!=pair.Second.NextId||!pair.First.Clip.SameAuthoredClip(pair.Second.Clip)))throw Stale();
+        return result;
+    }
+
+    /// <summary>Copy validated JSON in original property/array order, replacing only reviewed exact frame strings.</summary>
+    private static JsonElement RewriteNamedPaths(JsonElement encoded, Dictionary<Guid,HashSet<int>> changes, string source, string target)
+    {
+#if FORGE_EDITOR_TEST
+        if(Environment.GetEnvironmentVariable("FORGE_DISABLE_SPRITE_SWAP_STREAM_REWRITE")=="1")
+        {
+            if(JsonNode.Parse(encoded.GetRawText()) is not JsonArray clips)throw Stale();
             foreach(var node in clips)
             {
                 if(node is not JsonObject clip||!Guid.TryParse(clip["id"]?.GetValue<string>(),out Guid id)||
@@ -121,16 +142,45 @@ internal static class SceneSpriteSwap
                     frames[index]=JsonValue.Create(target);
                 }
             }
-            data["clips"]=JsonSerializer.SerializeToElement(clips);
+            return JsonSerializer.SerializeToElement(clips);
         }
-        var result=entity with{Components=entity.Components.Select(c=>c.TypeId==SceneSpriteAnimation.TypeId?
-            c with{Data=data}:c).ToArray()};
-        var actual=SceneAnimationLibrary.Read(result)??throw Stale();
-        if(actual.DefaultId!=expected.DefaultId||actual.MovingId!=expected.MovingId||
-            actual.Clips.Length!=expected.Clips.Length||
-            actual.Clips.Zip(expected.Clips).Any(pair=>pair.First.Id!=pair.Second.Id||pair.First.Name!=pair.Second.Name||
-                pair.First.NextId!=pair.Second.NextId||!pair.First.Clip.SameAuthoredClip(pair.Second.Clip)))throw Stale();
-        return result;
+#endif
+        if(encoded.ValueKind!=JsonValueKind.Array)throw Stale();
+        var buffer=new ArrayBufferWriter<byte>();
+        using(var writer=new Utf8JsonWriter(buffer))
+        {
+            writer.WriteStartArray();
+            foreach(var clip in encoded.EnumerateArray())
+            {
+                if(clip.ValueKind!=JsonValueKind.Object||!clip.TryGetProperty("id",out var rawId)||
+                    rawId.ValueKind!=JsonValueKind.String||!rawId.TryGetGuid(out var id)||
+                    !clip.TryGetProperty("frames",out var frames)||frames.ValueKind!=JsonValueKind.Array)throw Stale();
+                if(!changes.TryGetValue(id,out var indices)){clip.WriteTo(writer);continue;}
+                if(indices.Any(index=>index<0||index>=frames.GetArrayLength()))throw Stale();
+                writer.WriteStartObject();
+                foreach(var property in clip.EnumerateObject())
+                {
+                    if(!property.NameEquals("frames")){property.WriteTo(writer);continue;}
+                    writer.WritePropertyName("frames");writer.WriteStartArray();
+                    int index=0;
+                    foreach(var frame in frames.EnumerateArray())
+                    {
+                        if(indices.Contains(index))
+                        {
+                            if(frame.ValueKind!=JsonValueKind.String||frame.GetString()!=source)throw Stale();
+                            writer.WriteStringValue(target);
+                        }
+                        else frame.WriteTo(writer);
+                        index++;
+                    }
+                    writer.WriteEndArray();
+                }
+                writer.WriteEndObject();
+            }
+            writer.WriteEndArray();
+        }
+        using var document=JsonDocument.Parse(buffer.WrittenMemory);
+        return document.RootElement.Clone();
     }
 
     private static InvalidDataException Stale()=>new(EditorLocalization.Get("SpriteSwapChanged"));

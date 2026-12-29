@@ -12,10 +12,10 @@ internal sealed class QuestTurnInEditWindow:Window
     private sealed record HudChoice(MissionHudEditShape? Shape,string Label){public override string ToString()=>Label;}
 
     internal QuestTurnInEditWindow(QuestTurnInEditShape shape,ForgeSceneEntity entity,ForgeSceneManifest[] targets,
-        MissionHudEditShape[]? linkedHuds=null,ForgeSceneManifest? scene=null)
+        MissionHudEditShape[]? linkedHuds=null,ForgeSceneManifest? scene=null,CollectionDeliveryEditShape? composition=null)
     {
         string L(string key)=>EditorLocalization.Get(key);
-        Title=L(shape.Repeatable?"ScriptExchangeEditTitle":"ScriptQuestEditTitle");Width=900;Height=690;MinWidth=550;MinHeight=420;
+        Title=L(composition is not null?"ScriptCollectionDeliveryEditButton":shape.Repeatable?"ScriptExchangeEditTitle":"ScriptQuestEditTitle");Width=900;Height=690;MinWidth=550;MinHeight=420;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
         var original=shape.Initial;var fields=new StackPanel{Spacing=8};
         TextBox Input(string name,string label,string value,int limit,bool wrap)
@@ -26,12 +26,14 @@ internal sealed class QuestTurnInEditWindow:Window
         string Number(int n)=>n.ToString(CultureInfo.InvariantCulture);
         string StockLabel()=>EditorLocalization.Format("ScriptQuestEditStock",shape.StockKey);
         string RewardLabel()=>EditorLocalization.Format("ScriptQuestEditReward",shape.RewardKey??"");
+        var pickupAmount=composition is not null?Input("CollectionEditPickupAmount",L("ScriptCollectionDeliveryEditAmount"),Number(composition.Amount),3,false):null;
+        var pickupPrefix=composition is not null?Input("CollectionEditPickupPrefix",L("ScriptCollectionDeliveryEditPrefix"),composition.Prefix,160,true):null;
         var required=Input("QuestEditRequired",StockLabel(),Number(original.Required),7,false);
         var reward=shape.RewardKey is not null?Input("QuestEditReward",RewardLabel(),Number(original.RewardAmount),7,false):null;
         var success=Input("QuestEditSuccess",L(shape.Repeatable?"ScriptExchangeSuccessText":"ScriptQuestSuccessText"),original.SuccessText,160,true);
         var hudChoices=new[]{new HudChoice(null,L("ScriptQuestEditHudNone"))}.Concat((linkedHuds??[]).Select(h=>
             new HudChoice(h,(scene is null?"":PortalRepairWindow.Destination.Safe(SceneHud.Read(scene).Texts.Single(t=>t.Id==h.Target).Text)+" · ")+h.Target.ToString("D")))).ToArray();
-        var hudChoice=new ComboBox{Name="QuestEditHudChoice",ItemsSource=hudChoices,SelectedIndex=0,HorizontalAlignment=HorizontalAlignment.Stretch};
+        var hudChoice=new ComboBox{Name="QuestEditHudChoice",ItemsSource=hudChoices,SelectedIndex=composition?.Hud is null?0:1,HorizontalAlignment=HorizontalAlignment.Stretch};
         TextBox HudInput(string name)=>new(){Name=name,MaxLength=300,TextWrapping=TextWrapping.Wrap,AcceptsReturn=true,MinHeight=44};
         var hudInitial=HudInput("QuestEditHudInitial");var hudProgress=HudInput("QuestEditHudProgress");var hudReady=HudInput("QuestEditHudReady");
         var hudFields=new StackPanel{Spacing=5,IsVisible=false,Children={
@@ -41,8 +43,17 @@ internal sealed class QuestTurnInEditWindow:Window
         if(!shape.Repeatable)
         {
             fields.Children.Add(new TextBlock{Text=L("ScriptQuestEditHudLabel"),FontWeight=FontWeight.Bold,TextWrapping=TextWrapping.Wrap});
-            fields.Children.Add(new TextBlock{Text=L(hudChoices.Length>1?"ScriptQuestEditHudHelp":"ScriptQuestEditHudUnavailable"),TextWrapping=TextWrapping.Wrap,Opacity=.8});
-            if(hudChoices.Length>1){fields.Children.Add(hudChoice);fields.Children.Add(hudFields);}
+            fields.Children.Add(new TextBlock{Text=L(composition?.Hud is not null?"ScriptCollectionDeliveryEditHud":hudChoices.Length>1?"ScriptQuestEditHudHelp":"ScriptQuestEditHudUnavailable"),TextWrapping=TextWrapping.Wrap,Opacity=.8});
+            if(hudChoices.Length>1)
+            {
+                if(composition is null)fields.Children.Add(hudChoice);
+                else fields.Children.Add(new TextBlock{Text=hudChoices[1].Label,TextWrapping=TextWrapping.Wrap});
+                fields.Children.Add(hudFields);
+            }
+            if(composition?.Hud is {} linked)
+            {
+                var before=linked.Initial;hudInitial.Text=before.InitialText;hudProgress.Text=before.ProgressText;hudReady.Text=before.ReadyText;hudFields.IsVisible=true;
+            }
         }
         var preview=new TextBlock{Name="QuestEditPreview",TextWrapping=TextWrapping.Wrap,FontSize=15};
         var changes=new TextBlock{Name="QuestEditChanges",TextWrapping=TextWrapping.Wrap};
@@ -61,8 +72,8 @@ internal sealed class QuestTurnInEditWindow:Window
         var header=new TextBlock{Name="QuestEditIdentity",Text=EditorLocalization.Format("ScriptQuestEditIdentity",PortalRepairWindow.Destination.Safe(entity.Name),
             entity.Id.ToString("D"),L(shape.Repeatable?"ScriptExchange":"ScriptQuest"),shape.StockKey,shape.CompletionKey??L("ScriptQuestEditNone"),shape.RewardKey??L("ScriptQuestEditNone"),
             string.Join(" / ",new[]{shape.Key,shape.Button?.ToString("D")}.OfType<string>()),outcome),TextWrapping=TextWrapping.Wrap};
-        var help=new TextBlock{Text=L(shape.Repeatable?"ScriptExchangeEditHelp":"ScriptQuestEditHelp"),TextWrapping=TextWrapping.Wrap,Opacity=.9};
-        var other=new TextBlock{Name="QuestEditOtherWriters",IsVisible=shape.OtherWrites>0,Text=EditorLocalization.Format("ScriptQuestEditOtherWriters",shape.OtherWrites),
+        var help=new TextBlock{Text=L(composition is not null?"ScriptCollectionDeliveryEditHelp":shape.Repeatable?"ScriptExchangeEditHelp":"ScriptQuestEditHelp"),TextWrapping=TextWrapping.Wrap,Opacity=.9};
+        var other=new TextBlock{Name="QuestEditOtherWriters",IsVisible=shape.OtherWrites>(composition?.Pickups.Length??0),Text=EditorLocalization.Format("ScriptQuestEditOtherWriters",Math.Max(0,shape.OtherWrites-(composition?.Pickups.Length??0))),
             TextWrapping=TextWrapping.Wrap,Foreground=Brushes.Gold};
         var status=new TextBlock{Name="QuestEditStatus",TextWrapping=TextWrapping.Wrap,Foreground=Brushes.Gold};
         var reset=new Button{Name="QuestEditReset",Content=L("ScriptTimedEditResetLabel")};
@@ -75,10 +86,12 @@ internal sealed class QuestTurnInEditWindow:Window
         int Read(TextBox box)=>int.TryParse(box.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out int amount)?amount:0;
         MissionHudEditShape? SelectedHud()=>(hudChoice.SelectedItem as HudChoice)?.Shape;
         QuestTurnInEditValues Draft()=>new(Read(required),reward is null?0:Read(reward),success.Text??"",
-            SelectedHud() is {} hud?new(hud.Entry,hudInitial.Text??"",hudProgress.Text??"",hudReady.Text??""):null);
-        bool Valid(QuestTurnInEditValues draft)=>draft.IsValid&&(reward is null||draft.RewardAmount>=1)&&
+            SelectedHud() is {} hud?new(hud.Entry,hudInitial.Text??"",hudProgress.Text??"",hudReady.Text??""):null,
+            composition is not null&&pickupAmount is not null&&pickupPrefix is not null?new(composition.Entities,Read(pickupAmount),pickupPrefix.Text??""):null);
+        bool Valid(QuestTurnInEditValues draft)=>(composition is null||composition.Accepts(draft))&&draft.IsValid&&(reward is null||draft.RewardAmount>=1)&&
             (draft.Hud is null||SelectedHud() is {} hud&&hud.Accepts(draft.Hud.Apply(hud,draft.Required)));
         int Count(QuestTurnInEditValues draft)=>shape.ChangedCount(draft)+
+            (composition is not null&&draft.Pickups is {} p?(p.Amount!=composition.Amount?1:0)+(p.Prefix!=composition.Prefix?1:0):0)+
             (draft.Hud is {} edit&&SelectedHud() is {} hud?hud.Changes(edit.Apply(hud,draft.Required)).Length:0);
         void Update()
         {
@@ -93,9 +106,22 @@ internal sealed class QuestTurnInEditWindow:Window
                 text+="\n\n"+EditorLocalization.Format("GraphMissionTwoPreview",(hudChoice.SelectedItem as HudChoice)?.Label??"",values.CounterKey,
                     values.Threshold,values.ReadyText,values.ProgressCounterKey??"",values.ProgressThreshold,values.ProgressText,values.InitialText);
             }
-            preview.Text=valid?text:L("ScriptQuestEditInvalid");
+            string? balance=null;
+            if(composition is not null&&draft.Pickups is {} pickup)
+            {
+                balance=EditorLocalization.Format("ScriptCollectionDeliveryEditBalance",composition.Pickups.Length,composition.Amount,pickup.Amount,
+                    composition.Total,composition.Pickups.Length*Math.Clamp(pickup.Amount,0,100),composition.MaximumRequired(pickup.Amount));
+                text=balance+"\n"+EditorLocalization.Format("ScriptCollectionDeliveryEditItems",string.Join("\n",composition.Entities.Select(id=>
+                    (scene is null?"":PortalRepairWindow.Destination.Safe(scene.Entities.Single(e=>e.Id==id).Name)+" · ")+id.ToString("D"))))+"\n\n"+text;
+            }
+            preview.Text=valid?text:balance is null?L("ScriptQuestEditInvalid"):balance+"\n"+L("ScriptCollectionDeliveryEditInvalid");
             var diff=new List<string>();
             void Change(string label,int before,int after){if(before!=after)diff.Add(label+": "+before+" → "+after);}
+            if(composition is not null&&draft.Pickups is {} pickupValues)
+            {
+                Change(L("ScriptCollectionDeliveryEditAmount"),composition.Amount,pickupValues.Amount);
+                if(composition.Prefix!=pickupValues.Prefix)diff.Add("− "+composition.Prefix+"\n+ "+pickupValues.Prefix);
+            }
             Change(StockLabel(),original.Required,draft.Required);
             if(reward is not null)Change(RewardLabel(),original.RewardAmount,draft.RewardAmount);
             if(original.SuccessText!=draft.SuccessText)diff.Add("− "+original.SuccessText+"\n+ "+draft.SuccessText);
@@ -107,13 +133,19 @@ internal sealed class QuestTurnInEditWindow:Window
             }
             changes.Text=count==0?L("ScriptTimedEditNoChanges"):string.Join("\n\n",diff);
             apply.IsEnabled=valid&&count>0;
-            status.Text=!valid?L("ScriptQuestEditInvalid"):count==0?L("ScriptTimedEditNoChanges"):EditorLocalization.Format("ScriptTimedEditCount",count);
+            status.Text=!valid?L(composition is not null?"ScriptCollectionDeliveryEditInvalid":"ScriptQuestEditInvalid"):count==0?L("ScriptTimedEditNoChanges"):EditorLocalization.Format("ScriptTimedEditCount",count);
         }
+        if(pickupAmount is not null)pickupAmount.TextChanged+=(_,_)=>Update();if(pickupPrefix is not null)pickupPrefix.TextChanged+=(_,_)=>Update();
         required.TextChanged+=(_,_)=>Update();success.TextChanged+=(_,_)=>Update();if(reward is not null)reward.TextChanged+=(_,_)=>Update();
         hudChoice.SelectionChanged+=(_,_)=>{var selected=SelectedHud();hudFields.IsVisible=selected is not null;if(selected is not null)
             {var before=selected.Initial;hudInitial.Text=before.InitialText;hudProgress.Text=before.ProgressText;hudReady.Text=before.ReadyText;}Update();};
         foreach(var box in new[]{hudInitial,hudProgress,hudReady})box.TextChanged+=(_,_)=>Update();
-        reset.Click+=(_,_)=>{hudChoice.SelectedIndex=0;required.Text=Number(original.Required);if(reward is not null)reward.Text=Number(original.RewardAmount);success.Text=original.SuccessText;Update();};
+        reset.Click+=(_,_)=>{
+            hudChoice.SelectedIndex=composition?.Hud is null?0:1;required.Text=Number(original.Required);if(reward is not null)reward.Text=Number(original.RewardAmount);success.Text=original.SuccessText;
+            if(composition is not null&&pickupAmount is not null&&pickupPrefix is not null)
+            {pickupAmount.Text=Number(composition.Amount);pickupPrefix.Text=composition.Prefix;}
+            if(composition?.Hud is {} linked){var before=linked.Initial;hudInitial.Text=before.InitialText;hudProgress.Text=before.ProgressText;hudReady.Text=before.ReadyText;}
+            Update();};
         cancel.Click+=(_,_)=>Close();apply.Click+=(_,_)=>{var draft=Draft();if(Valid(draft)&&Count(draft)>0)Close(draft);else Update();};
         Opened+=(_,_)=>required.Focus();Update();
     }

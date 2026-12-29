@@ -1331,6 +1331,8 @@ public partial class MainWindow : Window
         finally { _refreshingHierarchy = false; }
 
         ApplySelectedEntities(selected);
+        RefreshPrototypeShapeAvailability();
+        QueueHierarchySelectionReveal();
         RefreshFirstProjectGuideContext();
         _resourceDock?.UpdateScene(_currentScene);
         _floatingResourceBrowser?.Browser.UpdateScene(_currentScene);
