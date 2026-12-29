@@ -192,12 +192,12 @@ internal sealed partial class GraphEditorWindow
         right.Children.Add(saveFile);right.Children.Add(attachFile);right.Children.Add(updateFile);right.Children.Add(sync);right.Children.Add(fileStatus);
         right.Children.Add(Label(T("ObjScriptIndependent")));
         right.Children.Add(Label(T("ObjNew"),true));
-        var title = new TextBox { PlaceholderText = T("ObjName"), MaxLength = 72 };
+        var title = new TextBox { Name="RuleTitle",PlaceholderText = T("ObjName"), MaxLength = 72 };
         right.Children.Add(title);
-        ComboBox Pick(string label, string[] values)
+        ComboBox Pick(string label, string[] values,string? name=null)
         {
             right.Children.Add(Label(label));
-            var box = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = values,
+            var box = new ComboBox { Name=name,HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = values,
                 SelectedIndex = values.Length > 0 ? 0 : -1 };
             right.Children.Add(box);
             return box;
@@ -210,7 +210,7 @@ internal sealed partial class GraphEditorWindow
         right.Children.Add(boundaryInput);
         var variables = _draft.Document.Variables;
 
-        var variable = Pick(T("ObjIf"), new[] { T("ObjAlways") }.Concat(variables.Select(v => v.Name)).Append(T("ObjInlineNew")).ToArray());
+        var variable = Pick(T("ObjIf"), new[] { T("ObjAlways") }.Concat(variables.Select(v => v.Name)).Append(T("ObjInlineNew")).ToArray(),"RuleCondition");
         var draftFields=new StackPanel {Spacing=5,IsVisible=false};
         var parameterName=new TextBox { Name="ObjectParameterName",PlaceholderText=T("ObjInlineName"),MaxLength=80 };
         var parameterInitial=new TextBox { Name="ObjectParameterInitial",Text="0",MaxLength=11 };
@@ -230,58 +230,83 @@ internal sealed partial class GraphEditorWindow
             condition.IsVisible = variable.SelectedIndex > 0;
             draftFields.IsVisible=CreatingParameter();
         };
-        string[] baseActions=[T("ObjShow"),T("ObjHide"),NodeLabel(GraphNodeTypes.SetOpacity),
-            NodeLabel(GraphNodeTypes.SetTint),NodeLabel(GraphNodeTypes.FollowCamera)];
-        var action=Pick(T("ObjAction"),baseActions);
-        var writePanel=new StackPanel {Spacing=4,IsVisible=false};
-        var destination=new ComboBox {Name="RuleDestination",HorizontalAlignment=HorizontalAlignment.Stretch};
-        var operation=new ComboBox {Name="RuleOperation",HorizontalAlignment=HorizontalAlignment.Stretch};
-        var operand=new ComboBox {Name="RuleOperand",HorizontalAlignment=HorizontalAlignment.Stretch};
-        writePanel.Children.Add(destination);writePanel.Children.Add(operation);writePanel.Children.Add(operand);
-        right.Children.Add(writePanel);
-        bool IsFlag()=>destination.SelectedItem is Choice choice && ownership.TryGetValue(choice.Id,out var info) && info.Toggle;
-        var value = new TextBox { IsVisible = false, MaxLength = 11 };
-        right.Children.Add(value);
-        void ShowOperand()
-        {
-            operand.IsVisible=!IsFlag();
-            value.IsVisible=action.SelectedIndex is 2 or 3 ||
-                action.SelectedIndex==5 && !IsFlag() && operand.SelectedIndex==0;
-        }
-        destination.SelectionChanged+=(_,_)=>{
-            operation.ItemsSource=IsFlag()?new[]{T("RuleEnable"),T("RuleDisable"),T("RuleToggle")}:
-                new[]{T("RuleAssign"),T("RuleAdd"),T("RuleSubtract"),T("RuleMultiply")};
-            operation.SelectedIndex=0;
-            ShowOperand();
-        };
-        operand.SelectionChanged+=(_,_)=>ShowOperand();
-        action.SelectionChanged += (_,_) =>
-        {
-            writePanel.IsVisible=action.SelectedIndex==5;
-            ShowOperand();
-            value.Text=action.SelectedIndex switch {2=>"100",3=>"#FFFFFF",_=>"1"};
-            value.PlaceholderText=action.SelectedIndex switch {2=>"0–100",3=>"#RRGGBB",_=>T("RuleLiteral")};
-        };
-        var functions = _draft.LocalFunctions().ToArray();
-        var function = Pick(T("ObjCall"), new[] { "—" }.Concat(functions.Select(f => f.Name)).ToArray());
+        // A branch is an ordered list of independent, editable cards; both lists share the
+        // existing typed effect picker and compile into the same graph.
+        var thenActions=new StackPanel {Spacing=6};
+        var elseActions=new StackPanel {Spacing=6};
+        var thenRows=new List<RuleActionCard>();
+        var elseRows=new List<RuleActionCard>();
+        Choice[] writable=[];
         var sentence=Label("");
         sentence.Foreground=Brush.Parse("#FFC070");
-        right.Children.Add(sentence);
+        var addThen=MakeButton("RuleAddStep",()=>{});
+        var addElse=MakeButton("RuleAddStep",()=>{});
+        addThen.Name="RuleAddThen"; addElse.Name="RuleAddElse";
+        var elseSection=new StackPanel {Spacing=6,IsVisible=false};
+        right.Children.Add(Label(T("RuleThen"),true));
+        right.Children.Add(thenActions);right.Children.Add(addThen);
+        elseSection.Children.Add(Label(T("RuleElse"),true));
+        elseSection.Children.Add(elseActions);elseSection.Children.Add(addElse);
+        right.Children.Add(elseSection);right.Children.Add(sentence);
+
         void DescribeRule()
         {
             if(objects.SelectedItem is not Choice target || events.SelectedIndex<0) {sentence.Text="";return;}
             var subject=_scene.Entities.First(e=>e.Id==target.Id).Name;
             string test=variable.SelectedIndex>0 ? " · "+T("ObjRuleIf")+" "+
                 (CreatingParameter()?parameterName.Text:variable.SelectedItem?.ToString())+" "+compare.SelectedItem+" "+threshold.Text : "";
+            string Chain(IEnumerable<RuleActionCard> rows)=>string.Join(" → ",rows.Select(row=>row.Describe()));
             sentence.Text=subject+" · "+events.SelectedItem+(keys.IsVisible?" "+keys.SelectedItem:"")+
                 (boundaryInput.IsVisible?" "+boundaryInput.Text:"")+test+
-                " → "+(writePanel.IsVisible?destination.SelectedItem+" "+operation.SelectedItem+
-                    (operand.IsVisible && operand.SelectedIndex>0?" "+operand.SelectedItem:""):action.SelectedItem?.ToString())+(value.IsVisible?" "+value.Text:"")+
-                (function.SelectedIndex>0?" → "+function.SelectedItem:"");
+                "\n"+T("RuleThen")+": "+Chain(thenRows)+
+                (elseRows.Count>0?"\n"+T("RuleElse")+": "+Chain(elseRows):"");
+            elseSection.IsVisible=variable.SelectedIndex>0 || elseRows.Count>0;
+            addElse.IsEnabled=variable.SelectedIndex>0 && elseRows.Count<SceneGraphDraft.MaxRuleActions;
         }
-        foreach(var picker in new[]{events,keys,variable,compare,action,function,destination,operation,operand})
+
+        void RenderSteps(List<RuleActionCard> rows)
+        {
+            bool main=ReferenceEquals(rows,thenRows);
+            var panel=main?thenActions:elseActions;
+            panel.Children.Clear();
+            for(int i=0;i<rows.Count;i++)
+            {
+                var card=rows[i];
+                card.Number.Text=(i+1).ToString();
+                card.Up.IsEnabled=i>0;
+                card.Down.IsEnabled=i+1<rows.Count;
+                card.Remove.IsEnabled=!main||rows.Count>1;
+                panel.Children.Add(card.View);
+            }
+            addThen.IsEnabled=thenRows.Count<SceneGraphDraft.MaxRuleActions;
+            DescribeRule();
+        }
+
+        void AddStep(List<RuleActionCard> rows)
+        {
+            if(rows.Count>=SceneGraphDraft.MaxRuleActions)return;
+            var card=MakeRuleActionCard(writable,ownership,DescribeRule);
+            rows.Add(card);
+            card.Up.Click+=(_,_)=>Move(-1);
+            card.Down.Click+=(_,_)=>Move(1);
+            card.Remove.Click+=(_,_)=>{
+                if(ReferenceEquals(rows,thenRows)&&rows.Count==1)return;
+                rows.Remove(card);RenderSteps(rows);
+            };
+            void Move(int direction)
+            {
+                int i=rows.IndexOf(card), j=i+direction;
+                if(i<0||j<0||j>=rows.Count)return;
+                (rows[i],rows[j])=(rows[j],rows[i]);RenderSteps(rows);
+            }
+            RenderSteps(rows);
+        }
+
+        addThen.Click+=(_,_)=>AddStep(thenRows);
+        addElse.Click+=(_,_)=>AddStep(elseRows);
+        foreach(var picker in new[]{events,keys,variable,compare})
             picker.SelectionChanged+=(_,_)=>DescribeRule();
-        foreach(var fieldBox in new[]{threshold,parameterName,value,boundaryInput})
+        foreach(var fieldBox in new[]{threshold,parameterName,boundaryInput})
             fieldBox.TextChanged+=(_,_)=>DescribeRule();
         var status = Label(T("ObjHint"));
         right.Children.Add(status);
@@ -290,10 +315,10 @@ internal sealed partial class GraphEditorWindow
         string[] freeKeys = [];
         string[] comparisons = [GraphNodeTypes.BranchIntGe, GraphNodeTypes.BranchIntEq, GraphNodeTypes.BranchIntLt,
             GraphNodeTypes.BranchIntGt,GraphNodeTypes.BranchIntLe,GraphNodeTypes.BranchIntNe];
-        string[] actions = [GraphNodeTypes.SetVisible, GraphNodeTypes.SetVisible, GraphNodeTypes.SetOpacity, GraphNodeTypes.SetTint, GraphNodeTypes.FollowCamera];
         var create = MakeButton("ObjCreate", () =>
         {
-            if (objects.SelectedItem is not Choice owner || events.SelectedIndex < 0 || action.SelectedIndex < 0) return;
+            if (objects.SelectedItem is not Choice owner || events.SelectedIndex < 0 ||
+                events.SelectedIndex>=available.Length || thenRows.Count==0) return;
             try
             {
                 var type = available[events.SelectedIndex];
@@ -310,45 +335,23 @@ internal sealed partial class GraphEditorWindow
                     { status.Text=T("ObjInlineError");return; }
                     qualified=field;
                 }
-                int limit = 0, amount = 0;
-                var hex = (value.Text ?? "").Trim().TrimStart('#');
-                if (string.IsNullOrWhiteSpace(title.Text) ||
-                    (variable.SelectedIndex > 0 && !int.TryParse(threshold.Text,out limit)) ||
-                    (action.SelectedIndex == 2 && (!int.TryParse(value.Text,out amount) || amount is < 0 or > 100)) ||
-                    (action.SelectedIndex == 3 && (hex.Length != 6 || !int.TryParse(hex,System.Globalization.NumberStyles.HexNumber,
-                        System.Globalization.CultureInfo.InvariantCulture,out amount))))
-                { status.Text = T("ObjInvalid"); return; }
-                Guid? output=null,input=null;
-                bool toggle=false;
-                string effect;
-                if(action.SelectedIndex==5)
-                {
-                    if(destination.SelectedItem is not Choice target || operation.SelectedIndex<0)return;
-                    output=target.Id;
-                    if(IsFlag())
-                    {
-                        effect=GraphNodeTypes.SetInt;
-                        toggle=operation.SelectedIndex==2;
-                        amount=operation.SelectedIndex==0?1:0;
-                    }
-                    else
-                    {
-                        effect=operation.SelectedIndex switch {1=>GraphNodeTypes.AddInt,2=>GraphNodeTypes.SubtractInt,
-                            3=>GraphNodeTypes.MultiplyInt,_=>GraphNodeTypes.SetInt};
-                        if(operand.SelectedIndex>0 && operand.SelectedItem is Choice rhs)input=rhs.Id;
-                        else if(!int.TryParse(value.Text,out amount)){status.Text=T("ObjInlineError");return;}
-                    }
-                }
-                else effect=actions[action.SelectedIndex];
-                var entry = _draft.CreateObjectBranch(owner.Id, title.Text!.Trim(), type,
-                    SceneGraphDraft.IsKeyEvent(type) ? freeKeys[keys.SelectedIndex] : "", effect,
-                    amount, action.SelectedIndex == 0, variable.SelectedIndex > 0 && !CreatingParameter() ? variables[variable.SelectedIndex-1].Id : null,
-                    comparisons[compare.SelectedIndex], limit, function.SelectedIndex > 0 ? functions[function.SelectedIndex-1].Id : null,qualified,starting,_scene.Entities.First(e=>e.Id==owner.Id).Name,watchedId,watch.Direction,boundary,output,input,toggle);
+                int limit=0;
+                if(string.IsNullOrWhiteSpace(title.Text) ||
+                    variable.SelectedIndex>0 && !int.TryParse(threshold.Text,out limit) ||
+                    variable.SelectedIndex<=0 && elseRows.Count>0)
+                {status.Text=T(variable.SelectedIndex<=0 && elseRows.Count>0?"RuleElseNeedsCondition":"ObjInvalid");return;}
+                var entry=_draft.CreateObjectRule(owner.Id,title.Text!.Trim(),type,
+                    SceneGraphDraft.IsKeyEvent(type)?freeKeys[keys.SelectedIndex]:"",
+                    thenRows.Select(row=>row.Read()).ToArray(),elseRows.Select(row=>row.Read()).ToArray(),
+                    variable.SelectedIndex>0&&!CreatingParameter()?variables[variable.SelectedIndex-1].Id:null,
+                    comparisons[compare.SelectedIndex],limit,qualified,starting,
+                    _scene.Entities.First(e=>e.Id==owner.Id).Name,watchedId,watch.Direction,boundary);
                 dialog.Close(entry);
             }
             catch (GraphDiagnosticException error) { status.Text = DiagnosticText(error); }
             catch (Exception error) { status.Text = error.Message; }
         });
+        create.Name="RuleCreate";
         right.Children.Add(create);
         right.Children.Add(MakeButton("GraphTraceClose", () => dialog.Close()));
 
@@ -383,8 +386,13 @@ internal sealed partial class GraphEditorWindow
             }
             catch(Exception e){status.Text=e.Message;}
         }
+        Guid? shownOwner=null;
+        GraphDocument? shownDocument=null;
         void ShowObject()
         {
+            var selected=(objects.SelectedItem as Choice)?.Id;
+            if(selected.HasValue && selected==shownOwner && ReferenceEquals(shownDocument,_draft.Document))return;
+            shownOwner=selected;shownDocument=_draft.Document;
             preview.Children.Clear();
             related.Children.Clear();
             ownedPanel.Children.Clear();
@@ -393,19 +401,15 @@ internal sealed partial class GraphEditorWindow
             {
                 refs.ItemsSource = null;
                 events.ItemsSource = null;
-                jump.IsEnabled = create.IsEnabled = false;
+                jump.IsEnabled = create.IsEnabled = addThen.IsEnabled = addElse.IsEnabled = false;
                 return;
             }
             var entity = _scene.Entities.First(e => e.Id == owner.Id);
             preview.Children.Add(ObjectCard(entity));
             variables=_draft.Document.Variables.Where(v=>!ownership.TryGetValue(v.Id,out var binding)||binding.Entity==owner.Id).ToArray();
-            var writable=variables.Where(v=>ownership.ContainsKey(v.Id)).Select(v=>new Choice(v.Id,ownership[v.Id].Label)).ToArray();
-            action.ItemsSource=writable.Length==0?baseActions:baseActions.Append(T("RuleWrite")).ToArray();
-            action.SelectedIndex=0;
-            destination.ItemsSource=writable;
-            destination.SelectedIndex=writable.Length==0?-1:0;
-            operand.ItemsSource=new[]{new Choice(Guid.Empty,T("RuleLiteral"))}.Concat(writable).ToArray();
-            operand.SelectedIndex=0;
+            writable=variables.Where(v=>ownership.ContainsKey(v.Id)).Select(v=>new Choice(v.Id,ownership[v.Id].Label)).ToArray();
+            thenRows.Clear();elseRows.Clear();thenActions.Children.Clear();elseActions.Children.Clear();
+            AddStep(thenRows);RenderSteps(elseRows);
             variable.ItemsSource=new[]{T("ObjAlways")}.Concat(variables.Select(v=>v.Name)).Append(T("ObjInlineNew")).ToArray();
             variable.SelectedIndex=0;
             ownedPanel.Children.Add(Label(T("OwnParameters")+" · "+entity.Name,true));
