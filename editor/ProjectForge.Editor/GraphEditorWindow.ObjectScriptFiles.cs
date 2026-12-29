@@ -129,7 +129,31 @@ internal sealed partial class GraphEditorWindow
         body.Children.Add(ObjectCard(entity));
         body.Children.Add(Label(Path.GetFileName(path)));
         body.Children.Add(Label(T("ObjScriptIndependent")));
-        var summary=Label(ObjectScriptSummary(package));summary.Name="ObjectScriptAttachSummary";body.Children.Add(summary);
+        var summary=Label(ObjectScriptSummary(package));summary.Name="ObjectScriptAttachSummary";
+        var fields = new List<TextBox>();
+        if (package.Variables.Length > 0)
+        {
+            body.Children.Add(Label(T("ObjScriptValues"), true));
+            foreach (var variable in package.Variables)
+            {
+                var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,145"), ColumnSpacing = 8 };
+                row.Children.Add(Label(variable.Name));
+                var field = new TextBox { Name = "ObjectScriptValue" + fields.Count,
+                    Text = variable.DefaultValue?.ToString() ?? "0", MaxLength = 32 };
+                Avalonia.Automation.AutomationProperties.SetName(field, variable.Name);
+                Grid.SetColumn(field,1);
+                row.Children.Add(field);
+                fields.Add(field);
+                body.Children.Add(row);
+            }
+            body.Children.Add(MakeButton("ObjScriptDefaults", () =>
+            {
+                for (int i = 0; i < fields.Count; i++)
+                    fields[i].Text = package.Variables[i].DefaultValue?.ToString() ?? "0";
+            }));
+        }
+        body.Children.Add(new Expander { Header = T("ObjScriptContents"), Content = summary,
+            HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch });
         var usesKey=SceneGraphDraft.IsKeyEvent(evt.EventTypeId);
         var used=source.Nodes.Where(n=>n.NodeTypeId==evt.EventTypeId)
             .Select(n=>SceneGraphDraft.ReadValue(n,"key")).ToHashSet();
@@ -144,22 +168,34 @@ internal sealed partial class GraphEditorWindow
         var status=Label("");body.Children.Add(status);
         var confirm=MakeButton("ObjScriptAttach",()=>{});confirm.Name="ObjectScriptAttachConfirm";body.Children.Add(confirm);
         body.Children.Add(MakeButton("Cancel",()=>dialog.Close(null)));
+        GraphDocument reviewed = package;
+        // Parse the entire form again on confirmation, even before queued TextChanged events fire.
         bool Validate()
         {
             try
             {
+                var values = package.Variables.ToArray();
+                for (int i = 0; i < fields.Count; i++)
+                {
+                    if (!int.TryParse(fields[i].Text, System.Globalization.NumberStyles.Integer,
+                            System.Globalization.CultureInfo.InvariantCulture, out int number))
+                        throw new InvalidOperationException(EditorLocalization.Format("ObjScriptInvalidValue", values[i].Name));
+                    values[i] = values[i] with { DefaultValue = System.Text.Json.JsonSerializer.SerializeToElement(number) };
+                }
+                reviewed = package with { Variables = values };
                 if(!ReferenceEquals(source,_draft.Document)||!owner.IsVisible||usesKey&&ChosenKey() is null)
                     throw new InvalidOperationException(T("ObjUnavailable"));
-                _draft.ValidateObjectScriptAttachment(package,entity.Id,ChosenKey());
+                _draft.ValidateObjectScriptAttachment(reviewed,entity.Id,ChosenKey());
                 status.Text=T("ObjScriptAttachReview");return true;
             }
             catch(Exception error){status.Text=error is GraphDiagnosticException diagnostic?DiagnosticText(diagnostic):error.Message;return false;}
         }
+        foreach (var field in fields) field.TextChanged += (_,_) => confirm.IsEnabled = Validate();
         keys.SelectionChanged+=(_,_)=>confirm.IsEnabled=Validate();
         confirm.Click+=(_,_)=>
         {
             if(!confirm.IsEnabled||!Validate())return;
-            try{dialog.Close(_draft.AttachObjectScript(package,entity.Id,ChosenKey()));}
+            try{dialog.Close(_draft.AttachObjectScript(reviewed,entity.Id,ChosenKey()));}
             catch(Exception error){status.Text=error is GraphDiagnosticException diagnostic?DiagnosticText(diagnostic):error.Message;}
         };
         confirm.IsEnabled=Validate();

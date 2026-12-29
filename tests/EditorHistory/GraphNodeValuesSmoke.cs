@@ -294,7 +294,8 @@ public partial class MainWindow
         scene=scene with{Entities=[a,b]};await _projectService.SaveSceneAsync(project,scene);
         scene=await _projectService.LoadMainSceneAsync(project);
         var draft=SceneGraphDraft.Create(scene.Name,[],sceneEntities:[a.Id,b.Id]);
-        var entry=draft.CreateObjectBranch(a.Id,"Toggle",GraphNodeTypes.KeyDown,"K",GraphNodeTypes.SetVisible,0,false,null,"",0,null);
+        var localScore=draft.AddVariable("LocalScore",7);
+        var entry=draft.CreateObjectBranch(a.Id,"Toggle",GraphNodeTypes.KeyDown,"K",GraphNodeTypes.SetVisible,0,false,localScore,GraphNodeTypes.BranchIntGe,1,null);
         // A graph variable and a scene entity are separate UUID domains. An ordinary start-flow
         // variable assignment using B's UUID must not appear as any object link for B.
         var variable=draft.AddVariable("Unrelated counter",0);
@@ -364,10 +365,18 @@ public partial class MainWindow
             var key=Find<ComboBox>(attachReview,"ObjectScriptAttachKey");
             var attachConfirm=Find<Button>(attachReview,"ObjectScriptAttachConfirm");
             await Until(()=>key.SelectedIndex>=0&&attachConfirm.IsEnabled,"Free key/attachment unavailable.");
+            var field=Find<TextBox>(attachReview,"ObjectScriptValue0");
+            field.Text="2147483648";
+            await Until(()=>!attachConfirm.IsEnabled,"Overflow accepted.");
+            field.Text="23";
+            await Until(()=>attachConfirm.IsEnabled,"Valid per-instance override blocked.");
             await Task.Delay(100);CaptureTestWindow(attachReview,"graph-object-script-attach");
             Click(attachConfirm);
             await Until(()=>!objects.IsVisible&&!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Reviewed attachment did not install.");
             var after=editor.ObjectScriptDocumentForSmoke;
+            if(after.Variables.Single(v=>!baseline.Variables.Any(old=>old.Id==v.Id)).DefaultValue?.GetInt32()!=23 ||
+                after.Variables.Single(v=>v.Id==localScore).DefaultValue?.GetInt32()!=7)
+                throw new Exception("Variable override leaked or was lost.");
             if(after.Events.Length!=baseline.Events.Length+1||!after.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.SetVisible&&
                 SceneGraphDraft.ReadId(n,"entity_id")==b.Id)||!File.ReadAllBytes(file).SequenceEqual(bytes))
                 throw new Exception("Attachment wrong object or changed independent file.");
