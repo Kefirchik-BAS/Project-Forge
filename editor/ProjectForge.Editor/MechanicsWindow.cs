@@ -413,16 +413,23 @@ internal sealed class MechanicsWindow : Window
     internal sealed record EditExistingParticles(ParticleEmitterSettings Settings) : Selection;
     internal sealed record SelectJointOwner(Guid Owner) : Selection;
 
-    internal MechanicsWindow(ForgeSceneManifest? scene, ForgeSceneEntity? entity, bool locked, bool multiple, MechanicFavorites favorites, bool portalAvailable = false)
+    internal MechanicsWindow(ForgeSceneManifest? scene, ForgeSceneEntity? entity, bool locked, bool multiple, MechanicFavorites favorites, bool portalAvailable = false, string? projectPath = null)
     {
-        Title = T("MechanicsTitle"); Width = 760; Height = 510; MinWidth = 560; MinHeight = 390;
+        Title = T("MechanicsTitle"); Width = 830; Height = 610; MinWidth = 640; MinHeight = 480;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         var grid = new Grid { Margin = new Thickness(16), ColumnDefinitions = new ColumnDefinitions("245,*"), ColumnSpacing = 16,
             RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 12 };
-        var left = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,Auto,*"), RowSpacing = 8 };
+        var left = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,Auto,Auto,*"), RowSpacing = 8 };
+        var profilePath=MechanicProfile.Location(projectPath);
+        var profile=MechanicProfile.Load(profilePath);
+        var suggested=profile.Resolve();
+        var configure=new Button { Name="ConfigureMechanicProfile",Content=T("PackTitle"),HorizontalAlignment=HorizontalAlignment.Stretch };
+        ToolTip.SetTip(configure,T("PackIntro"));
+        Grid.SetRow(configure,5); left.Children.Add(configure);
         string[] categoryKeys = ["All", "Gameplay", "Behaviour", "Physics", "Particles", "View", "Favorites"];
+        if(suggested.Count>0) categoryKeys=[..categoryKeys,"Suggested"];
         var categories = new ComboBox { Name = "MechanicCategories", ItemsSource = categoryKeys.Select(x => T("Preset" + x)).ToArray(),
-            SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
+            SelectedIndex = suggested.Count>0 ? categoryKeys.Length-1 : 0, HorizontalAlignment = HorizontalAlignment.Stretch };
         var search = new TextBox { Name = "MechanicSearch", PlaceholderText = T("PresetSearch"), MaxLength = 100 };
         ToolTip.SetTip(search, T("PresetSearchHelp"));
         // The modal captures immutable authored state; evaluate compatibility lazily once, independently of numeric drafts.
@@ -449,7 +456,7 @@ internal sealed class MechanicsWindow : Window
             new TextBlock { Text = preset is null ? "" : (favorites.Contains(preset.Id) ? "★ " : "") + preset.Title, TextWrapping = TextWrapping.Wrap });
         left.Children.Add(categories); Grid.SetRow(search, 1); left.Children.Add(search);
         Grid.SetRow(compatibility, 2); left.Children.Add(compatibility); Grid.SetRow(count, 3); left.Children.Add(count);
-        Grid.SetRow(overview, 4); left.Children.Add(overview); Grid.SetRow(list, 5); left.Children.Add(list); grid.Children.Add(left);
+        Grid.SetRow(overview, 4); left.Children.Add(overview); Grid.SetRow(list, 6); left.Children.Add(list); grid.Children.Add(left);
         var right = new StackPanel { Spacing = 10 };
         var title = new TextBlock { Name = "MechanicTitle", FontSize = 22, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap };
         var description = new TextBlock { Name = "MechanicDescription", TextWrapping = TextWrapping.Wrap };
@@ -557,7 +564,7 @@ internal sealed class MechanicsWindow : Window
             warning.Text = replacement ?? "";
             warning.IsVisible = confirm.IsVisible = replacement is not null;
             confirm.IsChecked = false;
-            title.Text = p?.Title ?? T(categories.SelectedIndex == categoryKeys.Length - 1 && favorites.Count == 0 ? "PresetFavoritesEmpty" : "PresetNoResults"); description.Text = p is null ? "" : T(p.DescriptionKey);
+            title.Text = p?.Title ?? T(categories.SelectedIndex == 6 && favorites.Count == 0 ? "PresetFavoritesEmpty" : "PresetNoResults"); description.Text = p is null ? "" : T(p.DescriptionKey);
             valueLabel.IsVisible = value.IsVisible = p?.Primary is not null;
             extraLabel.IsVisible = extra.IsVisible = p?.Secondary is not null;
             origin.IsVisible = false;
@@ -580,8 +587,8 @@ internal sealed class MechanicsWindow : Window
             int category = Math.Max(0, categories.SelectedIndex);
             string key = categoryKeys[category];
             var results = MechanicPreset.All.Where(p => (category == 0 || p.Category == key ||
-                key == "Favorites" && favorites.Contains(p.Id)) && p.Matches(query) &&
-                (compatibleOnly.IsChecked != true || CompatibleIds().Contains(p.Id))).ToArray();
+                key == "Favorites" && favorites.Contains(p.Id) || key=="Suggested" && suggested.Contains(p.Id)) && p.Matches(query) &&
+                (compatibleOnly.IsChecked != true || CompatibleIds().Contains(p.Id))).OrderByDescending(p=>key=="Suggested" && canFilter && CompatibleIds().Contains(p.Id)).ToArray();
             var retain = results.FirstOrDefault(p => p == preferred) ?? results.FirstOrDefault(p => p == current) ?? results.FirstOrDefault();
             updating = true; list.ItemsSource = results; list.SelectedItem = retain; updating = false;
             count.Text = EditorLocalization.Format("PresetCount", results.Length, MechanicPreset.All.Length);
@@ -644,6 +651,20 @@ internal sealed class MechanicsWindow : Window
             updating = false;
             Filter(preset);
         }
+        configure.Click+=async (_,_)=>{
+            var result=await new MechanicProfileWindow(profile,profilePath).ShowDialog<MechanicProfile?>(this);
+            if(result is null) return;
+            profile=result;
+            suggested=profile.Resolve();
+            updating=true;
+            categoryKeys=categoryKeys.Where(k=>k!="Suggested").ToArray();
+            if(suggested.Count>0) categoryKeys=[..categoryKeys,"Suggested"];
+            categories.ItemsSource=categoryKeys.Select(x=>T("Preset"+x)).ToArray();
+            categories.SelectedIndex=suggested.Count>0 ? categoryKeys.Length-1 : 0;
+            search.Text="";
+            updating=false;
+            Filter();
+        };
         overview.Click += async (_, _) => await OpenOverviewAsync();
         value.TextChanged += (_, _) => Validate(); extra.TextChanged += (_, _) => Validate();
         confirm.IsCheckedChanged += (_, _) => Validate();

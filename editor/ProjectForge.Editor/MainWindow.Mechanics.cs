@@ -26,7 +26,7 @@ public partial class MainWindow
         try
         {
             bool portalAvailable = scene is not null && _sceneRows.Any(row => row.Id is Guid id && id != scene.SceneId);
-            var choice = await new MechanicsWindow(scene, entity, Locked(), Multiple(), _mechanicFavorites, portalAvailable).ShowDialog<MechanicsWindow.Selection?>(this);
+            var choice = await new MechanicsWindow(scene, entity, Locked(), Multiple(), _mechanicFavorites, portalAvailable, _currentProject?.ProjectFilePath).ShowDialog<MechanicsWindow.Selection?>(this);
             if (choice is null || !SameSelection() || scene is null || entity is null) return;
             if (choice is MechanicsWindow.SelectJointOwner navigation)
             {
