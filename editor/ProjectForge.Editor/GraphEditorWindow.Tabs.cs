@@ -103,13 +103,31 @@ internal sealed partial class GraphEditorWindow
 
     /// <summary>Keep exactly one modal owner alive across tab changes; do not throw away a failed target's draft.</summary>
     internal static async Task<bool> RunSessionAsync(Window owner, ForgeProjectManifest project,
-        ForgeSceneManifest scene, SceneGraphSource? source, ForgeSceneManifest[] catalog, Guid? initial)
+        ForgeSceneManifest scene, SceneGraphSource? source, ForgeSceneManifest[] catalog, Guid? initial, Guid? initialObject = null)
     {
         var session = new GraphSession();
         var all = catalog.Where(c => c.SceneId != scene.SceneId).Prepend(scene).ToArray();
         var current = new GraphTab(scene, source);
         session.Tabs[current.Scene.SceneId] = current;
         var editor = new GraphEditorWindow(project, current.Scene, current.Source, all, initialNode: initial, session: session);
+        // Open the existing object dialog once on the initial tab, after normal modal activation.
+        // Later tab transitions restore the ordinary draft/viewport rather than opening another dialog.
+        if (initialObject is Guid target && scene.Entities.Count(e => e.Id == target) == 1)
+        {
+            var first = editor;
+            EventHandler? opened = null;
+            opened = (_, _) =>
+            {
+                first.Opened -= opened;
+                Dispatcher.UIThread.Post(async () =>
+                {
+                    if (!first.IsVisible || first._saving || first._closePromptPending) return;
+                    try { await first.ObjectScriptsAsync(target); }
+                    catch (Exception error) { first._status.Text = error.Message; }
+                }, DispatcherPriority.Loaded);
+            };
+            first.Opened += opened;
+        }
         TabTransition? transition = null;
         bool anySaved = false;
         while (true)

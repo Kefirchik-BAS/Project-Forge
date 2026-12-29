@@ -1,0 +1,168 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using ProjectForge.VisualLogic;
+
+namespace ProjectForge.Editor;
+
+internal sealed partial class GraphEditorWindow
+{
+#if FORGE_EDITOR_TEST
+    internal Guid? StructureSelectedNodeForSmoke=>_selected;
+#endif
+    private enum StructureKind { Node, Variable, Object, ReportOnly }
+    private sealed record StructureEntry(StructureKind Kind,Guid Id,Guid Parent,string Caption,string Search,
+        StructureEntry[] Children)
+    {
+        internal (StructureKind,Guid,Guid) Key=>(Kind,Id,Parent);
+    }
+    private readonly TextBox _structureFilter=new(){Name="GraphStructureFilter",MaxLength=120};
+    private readonly TreeView _structureTree=new(){Name="GraphStructureTree",Height=235};
+    private Expander? _structureSection;
+    private Button? _structureGo;
+    private GraphDocument? _structureDocument;
+    private string? _structureQuery;
+
+    /// <summary>Declarations and direct references, separate from the existing execution-chain outline and node finder.</summary>
+    private Control BuildStructureNavigator()
+    {
+        _structureFilter.PlaceholderText=T("GraphStructureFilter");
+        _structureGo=MakeButton("GraphStructureGo",async()=>await NavigateStructureAsync());
+        _structureGo.Name="GraphStructureGo";_structureGo.IsEnabled=false;
+        var panel=new StackPanel{Spacing=4,Children={_structureFilter,_structureTree,_structureGo}};
+        _structureSection=new Expander{Name="GraphStructureSection",Header=T("GraphStructureTitle"),IsExpanded=false,
+            HorizontalAlignment=HorizontalAlignment.Stretch,Content=panel};
+        ToolTip.SetTip(_structureSection,T("GraphStructureHelp"));
+        _structureFilter.TextChanged+=(_,_)=>RefreshStructureNavigator();
+        _structureTree.SelectionChanged+=(_,_)=>UpdateStructureAction();
+        _structureSection.PropertyChanged+=(_,args)=>
+        {
+            if(args.Property==Expander.IsExpandedProperty&&_structureSection.IsExpanded)RefreshStructureNavigator();
+        };
+        return _structureSection;
+    }
+
+    private IEnumerable<TreeViewItem> StructureRows(IEnumerable<object?> items)
+    {
+        foreach(var item in items.OfType<TreeViewItem>())
+        {
+            yield return item;
+            foreach(var child in StructureRows(item.Items))yield return child;
+        }
+    }
+
+    /// <summary>Only the open navigation section builds an index; unchanged drafts/queries retain their actual controls.</summary>
+    private void RefreshStructureNavigator()
+    {
+        if(_structureSection?.IsExpanded!=true||_sidebarSection!=GraphSidebarSection.Navigation)return;
+        var document=_draft.Document;
+        string query=_structureFilter.Text?.Trim()??"";
+        if(ReferenceEquals(document,_structureDocument)&&query==_structureQuery)return;
+        var previous=(_structureTree.SelectedItem as TreeViewItem)?.Tag as StructureEntry;
+        var expanded=StructureRows(_structureTree.Items).Where(i=>i.IsExpanded&&i.Tag is StructureEntry)
+            .Select(i=>((StructureEntry)i.Tag!).Key).ToHashSet();
+        var expandedGroups=_structureTree.Items.OfType<TreeViewItem>().Where(i=>i.IsExpanded)
+            .Select(i=>i.Name).ToHashSet(StringComparer.Ordinal);
+        string[] words=query.Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries);
+        bool Matches(string s)=>words.All(w=>s.Contains(w,StringComparison.OrdinalIgnoreCase));
+        string Full(Guid id)=>id.ToString("D")+" "+id.ToString("N");
+        string Short(Guid id)=>" ["+id.ToString("N")[..8]+"]";
+        StructureEntry Node(GraphNode node,Guid parent)=>new(StructureKind.Node,node.Id,parent,
+            NoteLabel(node.Id,NodeLabel(node.NodeTypeId))+Short(node.Id),
+            string.Join(" ",NodeLabel(node.NodeTypeId),node.NodeTypeId,_draft.NodeNote(node.Id),Summary(node),Full(node.Id)),[]);
+        var nodes=document.Nodes.ToDictionary(n=>n.Id);
+        var functionCalls=document.Nodes.Where(n=>n.NodeTypeId==GraphNodeTypes.CallFunction)
+            .Select(n=>(Node:n,Id:SceneGraphDraft.ReadId(n,"function_id")))
+            .Where(x=>x.Id.HasValue).ToLookup(x=>x.Id!.Value,x=>x.Node);
+        var variableUses=document.Nodes.SelectMany(n=>SceneGraphDraft.VariableReferences(n).Select(v=>(v.Id,Node:n)))
+            .ToLookup(x=>x.Id,x=>x.Node);
+        // Only known object-reference fields; a variable, function, marker or HUD UUID is not an object link.
+        var objectUses=document.Nodes.SelectMany(n=>new[]{"entity_id","other_entity_id"}
+            .Select(key=>SceneGraphDraft.ReadId(n,key)).OfType<Guid>().Distinct().Select(id=>(Id:id,Node:n)))
+            .ToLookup(x=>x.Id,x=>x.Node);
+        var entities=_scene.Entities.ToDictionary(e=>e.Id);
+        var objects3D=ScenePrimitives3D.Read(_scene).ToDictionary(e=>e.Id);
+        StructureEntry[] NodeChildren(IEnumerable<GraphNode> refs,Guid parent)=>refs.DistinctBy(n=>n.Id).Select(n=>Node(n,parent)).ToArray();
+        var events=document.Events.Where(e=>nodes.ContainsKey(e.EntryNodeId)).Select(e=>
+        {
+            var n=Node(nodes[e.EntryNodeId],e.Id);
+            return n with{Caption=NoteLabel(e.EntryNodeId,NodeLabel(e.EventTypeId))+Short(e.EntryNodeId),
+                Search=n.Search+" "+e.Name+" "+Full(e.Id)};
+        });
+        var functions=_draft.LocalFunctions().Where(f=>nodes.ContainsKey(f.EntryNodeId)).Select(f=>
+            new StructureEntry(StructureKind.Node,f.EntryNodeId,f.Id,f.Name+Short(f.Id),
+                f.Name+" "+f.Description+" "+Full(f.Id)+" "+Full(f.EntryNodeId),
+                NodeChildren(functionCalls[f.Id],f.Id)));
+        var variables=document.Variables.Select(v=>new StructureEntry(StructureKind.Variable,v.Id,Guid.Empty,
+            v.Name+" = "+(v.DefaultValue?.ToString()??"0")+Short(v.Id),
+            v.Name+" "+Full(v.Id),NodeChildren(variableUses[v.Id],v.Id)));
+        var objects=objectUses.Select(group=>
+        {
+            Guid id=group.Key;
+            bool authored=entities.TryGetValue(id,out var entity);
+            string label=authored?entity!.Name:objects3D.TryGetValue(id,out var primitive)?primitive.Name:T("GraphMissing");
+            return new StructureEntry(authored?StructureKind.Object:StructureKind.ReportOnly,id,Guid.Empty,
+                label+Short(id),label+" "+Full(id),NodeChildren(group,id));
+        });
+        var groups=new[]{("GraphStructureEvents",events),("GraphStructureFunctions",functions),
+            ("GraphStructureVariables",variables),("GraphStructureObjects",objects)};
+        var roots=new List<TreeViewItem>();
+        TreeViewItem Render(StructureEntry row,bool direct)
+        {
+            var item=new TreeViewItem{Header=new TextBlock{Text=row.Caption,TextWrapping=Avalonia.Media.TextWrapping.Wrap},
+                Tag=row,IsExpanded=expanded.Contains(row.Key)||query.Length>0};
+            ToolTip.SetTip(item,row.Caption+"\n"+row.Id.ToString("D"));
+            foreach(var child in row.Children.Where(c=>direct||Matches(c.Search)))item.Items.Add(Render(child,true));
+            return item;
+        }
+        foreach(var (key,entries) in groups)
+        {
+            var visible=entries.Where(row=>Matches(row.Search)||row.Children.Any(c=>Matches(c.Search))).ToArray();
+            if(query.Length!=0&&visible.Length==0)continue;
+            var root=new TreeViewItem{Name=key,Header=EditorLocalization.Format("GraphStructureGroup",T(key),visible.Length),
+                IsExpanded=query.Length>0||expandedGroups.Contains(key)};
+            foreach(var row in visible)root.Items.Add(Render(row,Matches(row.Search)));
+            roots.Add(root);
+        }
+        _structureDocument=document;_structureQuery=query;
+        _structureTree.ItemsSource=roots;
+        if(previous is not null)
+            _structureTree.SelectedItem=StructureRows(_structureTree.Items).FirstOrDefault(i=>i.Tag is StructureEntry row&&row.Key==previous.Key);
+        UpdateStructureAction();
+    }
+
+    private StructureEntry? CurrentStructureEntry() =>
+        ReferenceEquals(_structureDocument,_draft.Document)&&_structureQuery==(_structureFilter.Text?.Trim()??"")&&
+        _structureTree.SelectedItem is TreeViewItem {Tag:StructureEntry row}&&row.Kind!=StructureKind.ReportOnly?row:null;
+
+    private void UpdateStructureAction()
+    {
+        if(_structureGo is null)return;
+        var row=CurrentStructureEntry();
+        _structureGo.IsEnabled=row is not null;
+        _structureGo.Content=T(row?.Kind switch
+        {StructureKind.Variable=>"GraphStructureVariableGo",StructureKind.Object=>"ObjScripts",_=>"GraphStructureGo"});
+    }
+
+    /// <summary>Only explicit navigation changes the selection; no graph alteration, history edit or implicit save.</summary>
+    private async Task NavigateStructureAsync()
+    {
+        if(CurrentStructureEntry() is not {} row){RefreshStructureNavigator();return;}
+        switch(row.Kind)
+        {
+            case StructureKind.Node when _draft.Find(row.Id) is not null:
+                _armed=null;FocusNode(row.Id);break;
+            case StructureKind.Variable:
+                if(_variablePicker.Items.OfType<Choice>().FirstOrDefault(c=>c.Id==row.Id) is {} variable)
+                {
+                    _variablePicker.SelectedItem=variable;
+                    ShowGraphSidebar(GraphSidebarSection.Data);
+                    _variablePicker.BringIntoView();
+                }
+                break;
+            case StructureKind.Object when _scene.Entities.Any(e=>e.Id==row.Id):
+                try{await ObjectScriptsAsync(row.Id);}catch(Exception error){_status.Text=error.Message;}
+                break;
+        }
+    }
+}

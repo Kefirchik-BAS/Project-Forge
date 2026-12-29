@@ -55,7 +55,7 @@ internal sealed class CollisionIndex
     }
 
     /// <summary>Rejects whole subtrees outside the swept bounds before testing oriented rectangles.</summary>
-    internal void FindHit(WorldBox piece, Vector origin, Vector velocity, ref double time, ref Vector normal)
+    internal void FindHit(WorldBox piece, Vector origin, Vector velocity, ref double time, ref Vector normal, bool positiveOverlap=false)
     {
         var center = piece.Center + origin;
         var end = center + velocity * time;
@@ -64,12 +64,12 @@ internal sealed class CollisionIndex
             Math.Max(center.Y, end.Y) + r < _top || Math.Min(center.Y, end.Y) - r > _bottom) return;
         if (_a != null && _b != null)
         {
-            _a.FindHit(piece, origin, velocity, ref time, ref normal);
-            _b.FindHit(piece, origin, velocity, ref time, ref normal);
+            _a.FindHit(piece, origin, velocity, ref time, ref normal, positiveOverlap);
+            _b.FindHit(piece, origin, velocity, ref time, ref normal, positiveOverlap);
             return;
         }
         for (int i = _first; i < _end; i++)
-            if (piece.Sweep(_items[i], origin, velocity, out var hit, out var axis) && hit < time)
+            if (piece.Sweep(_items[i], origin, velocity, out var hit, out var axis, positiveOverlap) && hit < time)
             {
                 time = Math.Max(0, hit);
                 normal = axis;

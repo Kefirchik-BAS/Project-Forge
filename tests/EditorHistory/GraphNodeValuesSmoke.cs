@@ -14,6 +14,7 @@ public partial class MainWindow
     private async Task VerifyGraphNodeValuesAsync(DirectoryInfo root)
     {
         VerifyObjectEventBranches();
+        await VerifyObjectScriptPackageUiAsync(root);
         var dense = SceneGraphDraft.Create("Bounded node values", []);
         var variable = dense.AddVariable("Accumulated", 0);
         var previous = dense.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Start).Id;
@@ -192,6 +193,198 @@ public partial class MainWindow
         finally { preview.Close(); }
         if ((await ProjectService.ReadSceneGraphSourceAsync(project, scene))?.Digest != graph.Digest)
             throw new Exception("Node debugger changed graph source");
+    }
+
+    /// <summary>Use the actual structural sidebar; searching/selecting declarations must never edit the graph.</summary>
+    private async Task VerifyGraphStructureNavigatorAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateAsync(root.FullName,"Graph structure UI");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        var a=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Same object"},new ForgeTransform2D(0,0,0,1,1));
+        var b=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Same object"},new ForgeTransform2D(100,0,0,1,1));
+        scene=scene with{Entities=[a,b]};await _projectService.SaveSceneAsync(project,scene);
+        scene=await _projectService.LoadMainSceneAsync(project);
+        var draft=SceneGraphDraft.Create(scene.Name,[],sceneEntities:[a.Id,b.Id]);
+        var value=draft.AddVariable("Counter",3);
+        var first=draft.CreateObjectBranch(a.Id,"First event",GraphNodeTypes.KeyDown,"K",GraphNodeTypes.SetVisible,0,false,value,GraphNodeTypes.BranchIntGe,2,null);
+        var second=draft.CreateObjectBranch(b.Id,"Second event",GraphNodeTypes.KeyDown,"J",GraphNodeTypes.SetVisible,0,true,null,"",0,null);
+        var functionEntry=draft.AddFunction("Independent function",180,1700,2400);
+        var functionId=draft.LocalFunctions().Single().Id;
+        var sourceAsset=await ProjectService.SaveSceneGraphAsync(project,scene,draft.Document,null);
+        var source=await ProjectService.ReadSceneGraphSourceAsync(project,scene);
+        var editor=new GraphEditorWindow(project,scene,source,initialNode:first);
+        var opened=editor.ShowDialog<bool>(this);
+        static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        T Find<T>(string name) where T:Control=>editor.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+        async Task Until(Func<bool> done,string error)
+        {for(int i=0;i<250;i++){if(done())return;await Task.Delay(20);}throw new Exception(error);}
+        try
+        {
+            await Task.Delay(120);
+            var baseline=editor.ObjectScriptDocumentForSmoke;
+            Click(Find<ToggleButton>("GraphSidebarNavigationTab"));
+            var section=Find<Expander>("GraphStructureSection");
+            section.BringIntoView();
+            section.IsExpanded=true;
+            // Expander's deferred content presenter attaches on the next measured UI turn.
+            // Wait for real visible controls, not merely IsExpanded or logical content.
+            await Until(()=>
+            {
+                editor.UpdateLayout();
+                return section.IsEffectivelyVisible && section.IsExpanded &&
+                    editor.GetVisualDescendants().OfType<TreeView>().Any(c=>c.Name=="GraphStructureTree"&&c.IsEffectivelyVisible&&c.Bounds.Height>0) &&
+                    editor.GetVisualDescendants().OfType<TextBox>().Any(c=>c.Name=="GraphStructureFilter"&&c.IsEffectivelyVisible) &&
+                    editor.GetVisualDescendants().OfType<Button>().Any(c=>c.Name=="GraphStructureGo"&&c.IsEffectivelyVisible);
+            },"Expanded graph structure controls did not realize.");
+            var tree=Find<TreeView>("GraphStructureTree");
+            var filter=Find<TextBox>("GraphStructureFilter");
+            var go=Find<Button>("GraphStructureGo");
+            await Until(()=>section.IsEffectivelyVisible&&tree.Items.Count==4,"Structure category roots unavailable.");
+            TreeViewItem Group(string key)=>tree.Items.OfType<TreeViewItem>().Single(i=>i.Name==key);
+            TreeViewItem Row(TreeViewItem parent,Guid id)=>parent.Items.OfType<TreeViewItem>()
+                .Single(i=>ToolTip.GetTip(i)?.ToString()?.Contains(id.ToString("D"),StringComparison.Ordinal)==true);
+            if(Group("GraphStructureObjects").Items.Count!=2||Group("GraphStructureVariables").Items.Count!=1||
+                Group("GraphStructureFunctions").Items.Count!=1)
+                throw new Exception("Structure omitted declarations or object bindings.");
+            filter.Text=b.Id.ToString("D");
+            await Until(()=>tree.Items.OfType<TreeViewItem>().Any(i=>i.Name=="GraphStructureObjects"&&i.Items.Count==1),
+                "Exact object UUID filter did not distinguish duplicate names.");
+            var bRow=Row(Group("GraphStructureObjects"),b.Id);
+            var bNode=baseline.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.SetVisible&&SceneGraphDraft.ReadId(n,"entity_id")==b.Id);
+            var bRef=Row(bRow,bNode.Id);
+            tree.SelectedItem=bRef;
+            if(editor.StructureSelectedNodeForSmoke!=first||!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke))
+                throw new Exception("Structure highlighting selected or mutated graph before navigation.");
+            await Until(()=>go.IsEnabled,"Exact node navigation unavailable.");Click(go);
+            await Until(()=>editor.StructureSelectedNodeForSmoke==bNode.Id,"Object reference did not navigate to exact node.");
+            filter.Text=functionId.ToString("D");
+            await Until(()=>tree.Items.OfType<TreeViewItem>().Any(i=>i.Name=="GraphStructureFunctions"&&i.Items.Count==1),
+                "Exact function UUID filter unavailable.");
+            tree.SelectedItem=Row(Group("GraphStructureFunctions"),functionEntry);
+            await Until(()=>go.IsEnabled,"Function navigation unavailable.");Click(go);
+            await Until(()=>editor.StructureSelectedNodeForSmoke==functionEntry,"Function declaration did not navigate to exact entry.");
+            filter.Text=value.ToString("D");
+            await Until(()=>tree.Items.OfType<TreeViewItem>().Any(i=>i.Name=="GraphStructureVariables"&&i.Items.Count==1),
+                "Exact variable UUID filter unavailable.");
+            tree.SelectedItem=Row(Group("GraphStructureVariables"),value);
+            await Until(()=>go.IsEnabled,"Variable navigation unavailable.");Click(go);
+            await Until(()=>Find<ToggleButton>("GraphSidebarDataTab").IsChecked==true,"Variable declaration did not open Data.");
+            if(!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke)||editor.StructureSelectedNodeForSmoke!=functionEntry)
+                throw new Exception("Structure variable navigation changed node selection or authored graph.");
+            Click(Find<ToggleButton>("GraphSidebarNavigationTab"));
+            await Until(()=>filter.IsEffectivelyVisible&&filter.Text==value.ToString("D"),"Structure query lost through sidebar switch.");
+            filter.Text="";await Until(()=>tree.Items.Count==4,"Structure filter clear failed.");
+            foreach(var group in tree.Items.OfType<TreeViewItem>())group.IsExpanded=true;
+            section.BringIntoView();await Task.Delay(150);CaptureTestWindow(editor,"graph-structure-navigator");
+            if(!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke))throw new Exception("Structure navigation edited graph.");
+        }
+        finally{editor.Close(false);await opened;}
+        if((await ProjectService.ReadSceneGraphSourceAsync(project,scene))?.Digest!=sourceAsset.Digest)
+            throw new Exception("Structure navigator wrote stored graph.");
+    }
+
+    /// <summary>Actual object-scripts UI, explicit file review and one independent attachment; native picking only is substituted.</summary>
+    private async Task VerifyObjectScriptPackageUiAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateAsync(root.FullName,"Object script package UI");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        var a=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Same object"},new ForgeTransform2D(0,0,0,1,1));
+        var b=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Same object"},new ForgeTransform2D(100,0,0,1,1));
+        scene=scene with{Entities=[a,b]};await _projectService.SaveSceneAsync(project,scene);
+        scene=await _projectService.LoadMainSceneAsync(project);
+        var draft=SceneGraphDraft.Create(scene.Name,[],sceneEntities:[a.Id,b.Id]);
+        var localScore=draft.AddVariable("LocalScore",7);
+        var entry=draft.CreateObjectBranch(a.Id,"Toggle",GraphNodeTypes.KeyDown,"K",GraphNodeTypes.SetVisible,0,false,localScore,GraphNodeTypes.BranchIntGe,1,null);
+        // A graph variable and a scene entity are separate UUID domains. An ordinary start-flow
+        // variable assignment using B's UUID must not appear as any object link for B.
+        var variable=draft.AddVariable("Unrelated counter",0);
+        var assignment=draft.AddNode(GraphNodeTypes.AddInt,100,300);
+        draft.SetProperties(assignment,"",variable,1);
+        var start=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
+        var message=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Message).Id;
+        draft.Connect(start,"out",assignment);draft.Connect(assignment,"out",message);
+        var collision=draft.Document with{Variables=draft.Document.Variables.Select(v=>v.Id==variable?v with{Id=b.Id}:v).ToArray(),
+            Nodes=draft.Document.Nodes.Select(n=>n.Id==assignment?n with{Properties=new(n.Properties)
+            {["variable_id"]=System.Text.Json.JsonSerializer.SerializeToElement(b.Id)}}:n).ToArray()};
+        var asset=await ProjectService.SaveSceneGraphAsync(project,scene,collision,null);
+        var source=await ProjectService.ReadSceneGraphSourceAsync(project,scene);
+        var file=Path.Combine(root.FullName,Guid.NewGuid()+"-object"+GraphObjectScriptPackageFile.Extension);
+        var editor=new GraphEditorWindow(project,scene,source){ObjectScriptPackagePathForSmoke=file};
+        var opened=editor.ShowDialog<bool>(this);
+        static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static T Find<T>(Window w,string name) where T:Control=>w.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+        async Task Until(Func<bool> done,string error)
+        {for(int i=0;i<250;i++){if(done())return;await Task.Delay(20);}throw new Exception(error);}
+        async Task<Window> OpenObjects()
+        {
+            var button=Find<Button>(editor,"GraphScriptsButton");Click(button);
+            await Until(()=>button.ContextMenu is {IsOpen:true},"Scripts menu unavailable.");
+            button.ContextMenu!.Items.OfType<MenuItem>().Single(i=>i.Name=="GraphObjectScriptsMenu")
+                .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            await Until(()=>editor.OwnedWindows.Any(w=>w.IsVisible&&w.Name=="ObjectScriptsWindow"),"Object scripts window unavailable.");
+            return editor.OwnedWindows.Single(w=>w.IsVisible&&w.Name=="ObjectScriptsWindow");
+        }
+        void Select(Window w,Guid target)
+        {
+            var objects=Find<ListBox>(w,"ObjectScriptsObjects");
+            objects.SelectedItem=objects.Items.Cast<object>().Single(o=>o.ToString()!.Contains(target.ToString("N")[..8],StringComparison.Ordinal));
+        }
+        try
+        {
+            await Task.Delay(120);
+            var baseline=editor.ObjectScriptDocumentForSmoke;
+            var objects=await OpenObjects();Select(objects,b.Id);
+            var refs=Find<ListBox>(objects,"ObjectScriptsReferences");
+            await Task.Delay(60);Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            if(refs.Items.Count!=0)throw new Exception("Graph-only variable UUID was incorrectly shown as a 2D object reference.");
+            Select(objects,a.Id);
+            await Until(()=>refs.Items.Count==2,"Ordinary typed object action and its event were not both listed.");
+            refs.SelectedItem=refs.Items.Cast<object>().Single(o=>o.ToString()!.Contains(entry.ToString("N")[..8],StringComparison.Ordinal));
+            var save=Find<Button>(objects,"ObjectScriptSaveFile");
+            await Until(()=>save.IsEnabled,"Selected exact event cannot be saved.");
+            Click(save);
+            await Until(()=>objects.OwnedWindows.Any(w=>w.IsVisible&&w.Name=="ObjectScriptExportReview"),"Export review unavailable.");
+            var review=objects.OwnedWindows.Single(w=>w.IsVisible&&w.Name=="ObjectScriptExportReview");
+            Find<TextBox>(review,"ObjectScriptExportName").Text="Independent toggle";
+            var confirm=Find<Button>(review,"ObjectScriptExportConfirm");
+            await Until(()=>confirm.IsEnabled&&Find<TextBlock>(review,"ObjectScriptExportSummary").Text!.Contains("Independent toggle"),"Export preview stale.");
+            Click(confirm);
+            await Until(()=>!review.IsVisible&&File.Exists(file),"Reviewed package not saved.");
+            if(!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke))throw new Exception("Export modified graph.");
+            var bytes=File.ReadAllBytes(file);
+            var package=await GraphObjectScriptPackageFile.ReadAsync(file);
+            if(package.Name!="Independent toggle")throw new Exception("Exported name differs.");
+            Select(objects,b.Id);
+            var attach=Find<Button>(objects,"ObjectScriptAttachFile");
+            await Until(()=>attach.IsEnabled,"Attach unavailable.");Click(attach);
+            await Until(()=>objects.OwnedWindows.Any(w=>w.IsVisible&&w.Name=="ObjectScriptAttachReview"),"Attach review unavailable.");
+            var attachReview=objects.OwnedWindows.Single(w=>w.IsVisible&&w.Name=="ObjectScriptAttachReview");
+            if(!attachReview.GetVisualDescendants().OfType<TextBlock>().Any(x=>x.Text?.Contains(b.Id.ToString("D"))==true))
+                throw new Exception("Exact target UUID not displayed.");
+            var key=Find<ComboBox>(attachReview,"ObjectScriptAttachKey");
+            var attachConfirm=Find<Button>(attachReview,"ObjectScriptAttachConfirm");
+            await Until(()=>key.SelectedIndex>=0&&attachConfirm.IsEnabled,"Free key/attachment unavailable.");
+            var field=Find<TextBox>(attachReview,"ObjectScriptValue0");
+            field.Text="2147483648";
+            await Until(()=>!attachConfirm.IsEnabled,"Overflow accepted.");
+            field.Text="23";
+            await Until(()=>attachConfirm.IsEnabled,"Valid per-instance override blocked.");
+            await Task.Delay(100);CaptureTestWindow(attachReview,"graph-object-script-attach");
+            Click(attachConfirm);
+            await Until(()=>!objects.IsVisible&&!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Reviewed attachment did not install.");
+            var after=editor.ObjectScriptDocumentForSmoke;
+            if(after.Variables.Single(v=>!baseline.Variables.Any(old=>old.Id==v.Id)).DefaultValue?.GetInt32()!=23 ||
+                after.Variables.Single(v=>v.Id==localScore).DefaultValue?.GetInt32()!=7)
+                throw new Exception("Variable override leaked or was lost.");
+            if(after.Events.Length!=baseline.Events.Length+1||!after.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.SetVisible&&
+                SceneGraphDraft.ReadId(n,"entity_id")==b.Id)||!File.ReadAllBytes(file).SequenceEqual(bytes))
+                throw new Exception("Attachment wrong object or changed independent file.");
+            Click(editor.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
+            await Until(()=>ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Attachment was not one Undo.");
+        }
+        finally{editor.Close(false);await opened;}
+        if((await ProjectService.ReadSceneGraphSourceAsync(project,scene))?.Digest!=asset.Digest)
+            throw new Exception("Object package review wrote saved scene graph.");
     }
 
     /// <summary>Exercise the actual graph compiler, target remapping and undo boundaries.</summary>

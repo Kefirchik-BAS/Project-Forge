@@ -41,7 +41,9 @@ internal sealed partial class GraphEditorWindow
     private static IEnumerable<Guid> LinkedEntities(GraphNode node)
     {
         foreach (var pair in node.Properties)
-            if (pair.Key.EndsWith("_id", StringComparison.Ordinal) &&
+            // Only the two typed 2D entity fields are links. Other UUID domains may legitimately
+            // use the same value (variables, functions, HUD, clips and scene identities).
+            if (pair.Key is ("entity_id" or "other_entity_id") &&
                 pair.Value.ValueKind == System.Text.Json.JsonValueKind.String &&
                 pair.Value.TryGetGuid(out var id)) yield return id;
     }
@@ -50,12 +52,12 @@ internal sealed partial class GraphEditorWindow
     private async Task ObjectScriptsAsync(Guid? initial)
     {
         if (_saving) return;
-        var dialog = new Window { Title = T("ObjScripts"), Width = 900, Height = 650,
+        var dialog = new Window { Name="ObjectScriptsWindow", Title = T("ObjScripts"), Width = 900, Height = 650,
             MinHeight = 440, MinWidth = 630, WindowStartupLocation = WindowStartupLocation.CenterOwner };
         var body = new Grid { Margin = new Thickness(12), ColumnDefinitions = new ColumnDefinitions("2*,3*"), ColumnSpacing = 12 };
         var left = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 6 };
         var search = new TextBox { PlaceholderText = T("ObjFilter") };
-        var objects = new ListBox();
+        var objects = new ListBox { Name="ObjectScriptsObjects" };
         var preview = new StackPanel();
         left.Children.Add(search);
         Grid.SetRow(objects,1); left.Children.Add(objects);
@@ -82,7 +84,7 @@ internal sealed partial class GraphEditorWindow
                 foreach (var child in children[current]) pending.Enqueue(child);
             }
         }
-        var refs = new ListBox { Height = 130 };
+        var refs = new ListBox { Name="ObjectScriptsReferences", Height = 130 };
         var jump = MakeButton("GraphFindGo", () =>
         {
             if (refs.SelectedItem is Choice choice) dialog.Close(choice.Id);
@@ -108,6 +110,46 @@ internal sealed partial class GraphEditorWindow
         right.Children.Add(refs);
         right.Children.Add(jump);
         right.Children.Add(copy);
+        var fileStatus=Label("");
+        bool fileBusy=false;
+        var saveFile=MakeButton("ObjScriptSave",()=>{});
+        saveFile.Name="ObjectScriptSaveFile";
+        var attachFile=MakeButton("ObjScriptAttach",()=>{});
+        attachFile.Name="ObjectScriptAttachFile";
+        void UpdateFileActions()
+        {
+            saveFile.IsEnabled=!fileBusy&&objects.SelectedItem is Choice&&refs.SelectedItem is Choice row&&
+                nodes.TryGetValue(row.Id,out var node)&&(SceneGraphDraft.IsKeyEvent(node.NodeTypeId)||SceneGraphDraft.IsTrigger(node.NodeTypeId));
+            attachFile.IsEnabled=!fileBusy&&objects.SelectedItem is Choice;
+        }
+        refs.SelectionChanged+=(_,_)=>UpdateFileActions();
+        objects.SelectionChanged+=(_,_)=>UpdateFileActions();
+        saveFile.Click+=async(_,_)=>
+        {
+            if(fileBusy||!saveFile.IsEnabled||objects.SelectedItem is not Choice target||refs.SelectedItem is not Choice entry)return;
+            fileBusy=true;UpdateFileActions();
+            try
+            {
+                if(await ExportObjectScriptFileAsync(dialog,entry.Id,_scene.Entities.Single(e=>e.Id==target.Id)) is {} file)
+                    fileStatus.Text=EditorLocalization.Format("ObjScriptSaved",file);
+            }
+            catch(Exception error){fileStatus.Text=error.Message;}
+            finally{fileBusy=false;UpdateFileActions();}
+        };
+        attachFile.Click+=async(_,_)=>
+        {
+            if(fileBusy||!attachFile.IsEnabled||objects.SelectedItem is not Choice target)return;
+            fileBusy=true;UpdateFileActions();
+            try
+            {
+                if(await AttachObjectScriptFileAsync(dialog,_scene.Entities.Single(e=>e.Id==target.Id)) is Guid entry)
+                    dialog.Close(entry);
+            }
+            catch(Exception error){fileStatus.Text=error.Message;}
+            finally{fileBusy=false;UpdateFileActions();}
+        };
+        right.Children.Add(saveFile);right.Children.Add(attachFile);right.Children.Add(fileStatus);
+        right.Children.Add(Label(T("ObjScriptIndependent")));
         right.Children.Add(Label(T("ObjNew"),true));
         var title = new TextBox { PlaceholderText = T("ObjName"), MaxLength = 72 };
         right.Children.Add(title);
@@ -228,7 +270,7 @@ internal sealed partial class GraphEditorWindow
         events.SelectionChanged += (_,_) => ShowKeys();
         objects.SelectionChanged += (_,_) => ShowObject();
         search.TextChanged += (_,_) => Filter();
-        Filter();
+        Filter();UpdateFileActions();
         if (await dialog.ShowDialog<Guid?>(this) is Guid selected)
         {
             _armed = null;

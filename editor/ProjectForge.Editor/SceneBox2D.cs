@@ -378,7 +378,7 @@ internal readonly record struct WorldBox(Vector Center, Vector U, Vector V, doub
     }
 
     /// <summary>Finds the first entry time and contact normal on all four face axes.</summary>
-    internal bool Sweep(WorldBox wall, Vector offset, Vector velocity, out double enter, out Vector normal)
+    internal bool Sweep(WorldBox wall, Vector offset, Vector velocity, out double enter, out Vector normal, bool positiveOverlap=false)
     {
         var relative = Center + offset - wall.Center;
         var reach = HalfX + HalfY + wall.HalfX + wall.HalfY;
@@ -391,11 +391,13 @@ internal readonly record struct WorldBox(Vector Center, Vector U, Vector V, doub
         {
             var axis = i switch { 0 => U, 1 => V, 2 => wall.U, _ => wall.V };
             var distance = Dot(relative, axis);
-            var radius = Radius(axis) + wall.Radius(axis);
+            // Trigger sweep must use the same positive-area separating axes as Overlaps.
+            // Physical contacts still stop at the full contact radius, including exact inward touches.
+            var radius = Radius(axis) + wall.Radius(axis) - (positiveOverlap ? 1e-8 : 0);
             var speed = Dot(velocity, axis);
             if (Math.Abs(speed) < 1e-10)
             {
-                if (Math.Abs(distance) >= radius - 1e-8) return false;
+                if (Math.Abs(distance) >= radius - (positiveOverlap ? 0 : 1e-8)) return false;
                 continue;
             }
             var a = (-radius - distance) / speed;

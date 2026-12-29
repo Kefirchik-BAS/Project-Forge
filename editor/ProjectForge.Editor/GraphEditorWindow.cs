@@ -401,7 +401,7 @@ internal sealed partial class GraphEditorWindow : Window
         scripts.Name = "GraphScriptsButton";
         var scriptMenu = new ContextMenu();
         Closed += (_, _) => _objectImages?.Dispose();
-        var objectScripts = new MenuItem { Header = T("ObjScripts") };
+        var objectScripts = new MenuItem { Name="GraphObjectScriptsMenu", Header = T("ObjScripts") };
         objectScripts.Click += async (_, _) =>
         {
             try { await ObjectScriptsAsync(null); }
@@ -596,6 +596,7 @@ internal sealed partial class GraphEditorWindow : Window
         };
         _findText.TextChanged += (_, _) => RefreshNodeFinder();
         _findResults.SelectionChanged += (_, _) => UpdateMatchCount();
+        navigationPanel.Children.Add(BuildStructureNavigator());
         navigationPanel.Children.Add(miniMap);
         navigationPanel.Children.Add(outlineSection);
         side = new StackPanel { Spacing = 6 };
@@ -934,6 +935,7 @@ internal sealed partial class GraphEditorWindow : Window
         var variables = _draft.Document.Variables.Select(v => new Choice(v.Id, v.Name + " = " + (v.DefaultValue?.ToString() ?? "0"))).ToArray();
         _variablePicker.ItemsSource = variables;
         _variablePicker.SelectedIndex = Array.FindIndex(variables, v => v.Id == selectedVariable);
+        RefreshStructureNavigator();
         // After undoing a template the scroll position can point into an empty row.
         var offset = _scroll.Offset;
         var view = _scroll.Viewport;
@@ -1039,6 +1041,10 @@ internal sealed partial class GraphEditorWindow : Window
     /// A complete node UUID always targets that node, not a coincidental mention in a comment.</summary>
     private void RefreshNodeFinder()
     {
+#if FORGE_EDITOR_TEST
+        long bytes=0,tick=0;
+        if(_measureFinderAnimationForSmoke){bytes=GC.GetAllocatedBytesForCurrentThread();tick=System.Diagnostics.Stopwatch.GetTimestamp();}
+#endif
         string query = _findText.Text?.Trim() ?? "";
         _finderQuery = query;
         _finderScope = _findScope.SelectedIndex;
@@ -1054,6 +1060,13 @@ internal sealed partial class GraphEditorWindow : Window
         int scopeIndex = exactNode is null ? _findScope.SelectedIndex : 0;
         var entries = scopeIndex == 1 ? _draft.Document.Events.Select(e => e.EntryNodeId).ToHashSet() : null;
         var connected = scopeIndex == 4 ? _draft.Document.Connections.SelectMany(e => new[] { e.FromNodeId, e.ToNodeId }).ToHashSet() : null;
+        // Keep only this synchronous finder's exact target records. Never retain parsed clips between edits.
+        Dictionary<ForgeSceneEntity,SceneAnimationLibrary?>? animationReads=null;
+        bool reuseAnimations=candidates.Length>=32;
+#if FORGE_EDITOR_TEST
+        reuseAnimations &= !_previousFinderAnimationForSmoke;
+#endif
+        if(reuseAnimations)animationReads=new(ReferenceEqualityComparer.Instance);
         var choices = candidates.Where(node => scopeIndex switch
         {
             1 => entries!.Contains(node.Id),
@@ -1063,7 +1076,7 @@ internal sealed partial class GraphEditorWindow : Window
             _ => true
         }).Select(node =>
         {
-            string label = NodeLabel(node.NodeTypeId), summary = Summary(node), note = _draft.NodeNote(node.Id) ?? "";
+            string label = NodeLabel(node.NodeTypeId), summary = Summary(node,animationReads), note = _draft.NodeNote(node.Id) ?? "";
             string id = node.Id.ToString("D");
             var owner = _draft.FunctionScope(node.Id);
             var target = node.NodeTypeId == GraphNodeTypes.CallFunction &&
@@ -1080,6 +1093,10 @@ internal sealed partial class GraphEditorWindow : Window
         _findResults.ItemsSource = choices;
         _findResults.SelectedIndex = choices.Length == 0 ? -1 : Math.Max(0, Array.FindIndex(choices, item => item.Id == selected));
         UpdateMatchCount();
+#if FORGE_EDITOR_TEST
+        if(_measureFinderAnimationForSmoke)_lastFinderAnimationForSmoke=(_lastFinderAnimationForSmoke.Runs+1,
+            GC.GetAllocatedBytesForCurrentThread()-bytes,System.Diagnostics.Stopwatch.GetElapsedTime(tick).TotalMilliseconds);
+#endif
     }
 
     /// <summary>Select the exact visible search-result group for the existing batch actions without modifying the draft.</summary>
@@ -1569,7 +1586,23 @@ internal sealed partial class GraphEditorWindow : Window
         }).GetValueOrDefault(id);
     }
 
-    private string Summary(GraphNode node)
+    private string Summary(GraphNode node) => Summary(node,null);
+
+#if FORGE_EDITOR_TEST
+    private bool _previousFinderAnimationForSmoke,_measureFinderAnimationForSmoke;
+    private (int Runs,long Bytes,double Milliseconds) _lastFinderAnimationForSmoke;
+#endif
+
+    /// <summary>Strictly parse an animation target once per synchronous finder pass, or use the ordinary reader.</summary>
+    private static SceneAnimationLibrary? FinderAnimationLibrary(ForgeSceneEntity entity,Dictionary<ForgeSceneEntity,SceneAnimationLibrary?>? reads)
+    {
+        if(reads is null)return SceneAnimationLibrary.Read(entity);
+        if(!reads.TryGetValue(entity,out var library))reads.Add(entity,library=SceneAnimationLibrary.Read(entity));
+        return library;
+    }
+
+    /// <summary>Resolve the exact authored node label; optional animation facts are scoped to one finder pass.</summary>
+    private string Summary(GraphNode node,Dictionary<ForgeSceneEntity,SceneAnimationLibrary?>? animationReads)
     {
         if(node.NodeTypeId==GraphNodeTypes.FunctionEntry) return _draft.LocalFunctions().FirstOrDefault(f=>f.EntryNodeId==node.Id)?.Name??T("GraphMissing");
         if(node.NodeTypeId==GraphNodeTypes.CallFunction) return _draft.LocalFunctions().FirstOrDefault(f=>f.Id==SceneGraphDraft.ReadId(node,"function_id"))?.Name??T("GraphMissing");
@@ -1707,13 +1740,13 @@ internal sealed partial class GraphEditorWindow : Window
         if (node.NodeTypeId is GraphNodeTypes.SelectAnimation or GraphNodeTypes.AnimationCompleted or GraphNodeTypes.BranchAnimationClip)
         {
             var target = SummaryEntity(node, "entity_id");
-            var clip = target is null ? null : SceneAnimationLibrary.Read(target)?.Find(SceneGraphDraft.ReadId(node, "clip_id"));
+            var clip = target is null ? null : FinderAnimationLibrary(target,animationReads)?.Find(SceneGraphDraft.ReadId(node, "clip_id"));
             return (target?.Name ?? T("GraphMissing")) + " · " + (clip?.Name ?? T("GraphMissing"));
         }
         if (node.NodeTypeId == GraphNodeTypes.AnimationMarker)
         {
             var target=SummaryEntity(node, "entity_id");
-            var marker=target is null?null:SceneAnimationLibrary.Read(target)?.Clips.SelectMany(c=>c.Clip.Markers??[])
+            var marker=target is null?null:FinderAnimationLibrary(target,animationReads)?.Clips.SelectMany(c=>c.Clip.Markers??[])
                 .OfType<AnimationFrameMarker>().FirstOrDefault(m=>m.Id==SceneGraphDraft.ReadId(node,"marker_id"));
             return (target?.Name??T("GraphMissing"))+" · ◆ "+(marker?.Name??T("GraphMissing"));
         }
@@ -3016,7 +3049,7 @@ public partial class MainWindow
     private async void OnSceneGraphClick(object? sender, Avalonia.Interactivity.RoutedEventArgs args) => await ShowSceneGraphAsync();
 
     /// <summary>Open a normal graph draft, optionally focusing a diagnosed node only if the inspected source bytes still match.</summary>
-    private async Task ShowSceneGraphAsync(Guid? initialNode = null, string? expectedDigest = null)
+    private async Task ShowSceneGraphAsync(Guid? initialNode = null, string? expectedDigest = null, Guid? initialObject = null)
     {
         if (_currentProject is not { } project || _currentScene is not { } scene || _dragEntityId.HasValue ||
             _switching || _confirming || _saving) return;
@@ -3036,7 +3069,9 @@ public partial class MainWindow
             if (initialNode is Guid node && (source is null || expectedDigest is null || source.Digest != expectedDigest ||
                 source.Document.Nodes?.Count(candidate => candidate?.Id == node) != 1))
             { SetStatus(EditorLocalization.Get("InspectGraphSourceChanged")); return; }
-            if (await GraphEditorWindow.RunSessionAsync(this, project, graphScene, source, catalog, initialNode))
+            if (initialObject is Guid owner && (_selectedEntityId != owner || _groupSelection.Length > 1 ||
+                graphScene.Entities.Count(e => e.Id == owner) != 1)) return;
+            if (await GraphEditorWindow.RunSessionAsync(this, project, graphScene, source, catalog, initialNode, initialObject))
                 SetStatus(EditorLocalization.Get("GraphSaved"));
         }
         catch (Exception error) { ReportError(EditorLocalization.Get("GraphEditor"), error); }

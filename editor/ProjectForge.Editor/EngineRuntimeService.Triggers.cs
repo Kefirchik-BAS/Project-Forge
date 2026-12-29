@@ -199,7 +199,7 @@ internal sealed partial class EngineRuntimeService
             {
                 Vector normal = default;
                 foreach (var piece in _movingBox)
-                    zone.Index.FindHit(piece, from, to - from, ref time, ref normal);
+                    zone.Index.FindHit(piece, from, to - from, ref time, ref normal, positiveOverlap:true);
             }
             if (after)
             {
