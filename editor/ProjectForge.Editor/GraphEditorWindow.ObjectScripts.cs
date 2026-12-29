@@ -87,10 +87,27 @@ internal sealed partial class GraphEditorWindow
         {
             if (refs.SelectedItem is Choice choice) dialog.Close(choice.Id);
         });
-        refs.SelectionChanged += (_,_) => jump.IsEnabled = refs.SelectedItem is Choice;
+        var copy = MakeButton("ObjCopy", async () =>
+        {
+            if (refs.SelectedItem is not Choice row || objects.SelectedItem is not Choice owner) return;
+            try
+            {
+                if (await CopyScriptDialogAsync(dialog, nodes[row.Id], owner.Id) is Guid result)
+                    dialog.Close(result);
+            }
+            catch (Exception error) { _status.Text = error.Message; }
+        });
+        copy.IsEnabled = false;
+        refs.SelectionChanged += (_,_) =>
+        {
+            jump.IsEnabled = refs.SelectedItem is Choice;
+            copy.IsEnabled = refs.SelectedItem is Choice row && nodes.TryGetValue(row.Id, out var selectedNode) &&
+                (SceneGraphDraft.IsKeyEvent(selectedNode.NodeTypeId) || SceneGraphDraft.IsTrigger(selectedNode.NodeTypeId));
+        };
         right.Children.Add(Label(T("ObjLinks"), true));
         right.Children.Add(refs);
         right.Children.Add(jump);
+        right.Children.Add(copy);
         right.Children.Add(Label(T("ObjNew"),true));
         var title = new TextBox { PlaceholderText = T("ObjName"), MaxLength = 72 };
         right.Children.Add(title);
@@ -219,5 +236,55 @@ internal sealed partial class GraphEditorWindow
             FocusNode(selected);
             if (!nodes.ContainsKey(selected)) SelectConnectedGroup(selected, true);
         }
+    }
+
+    /// <summary>Assign a new target and, for keyboard events, an unused scene key.</summary>
+    private async Task<Guid?> CopyScriptDialogAsync(Window owner, GraphNode entry, Guid source)
+    {
+        var dialog = new Window { Title = T("ObjCopy"), Width = 480, Height = 470,
+            MinHeight = 340, MinWidth = 360, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+        var body = new StackPanel { Margin = new Thickness(14), Spacing = 8 };
+        dialog.Content = new ScrollViewer { Content = body };
+        var targets = _scene.Entities.Where(e => e.Id != source && _draft.ObjectEventAvailable(e.Id, entry.NodeTypeId)).ToArray();
+        var pick = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch,
+            ItemsSource = targets.Select(e => e.Name + " · " + e.Id.ToString("N")[..8]).ToArray(),
+            SelectedIndex = targets.Length > 0 ? 0 : -1 };
+        body.Children.Add(Label(T("ObjTarget"), true));
+        body.Children.Add(pick);
+        var preview = new StackPanel();
+        body.Children.Add(preview);
+        void ChangeTarget()
+        {
+            preview.Children.Clear();
+            if (pick.SelectedIndex >= 0) preview.Children.Add(ObjectCard(targets[pick.SelectedIndex]));
+        }
+        pick.SelectionChanged += (_,_) => ChangeTarget();
+        ChangeTarget();
+        var name = new TextBox { MaxLength = 72, PlaceholderText = T("ObjName"),
+            Text = GraphNodeNotes.Preview(_draft.NodeNote(entry.Id) ?? NodeLabel(entry.NodeTypeId), 60) };
+        body.Children.Add(name);
+        var used = _draft.Document.Nodes.Where(n => n.NodeTypeId == entry.NodeTypeId)
+            .Select(n => SceneGraphDraft.ReadValue(n,"key")).ToHashSet();
+        var free = GraphInputKeys.All.Where(k => !used.Contains(k)).ToArray();
+        var keys = new ComboBox { ItemsSource = free.Select(k => KeyLabel(k)).ToArray(),
+            SelectedIndex = free.Length > 0 ? 0 : -1, IsVisible = SceneGraphDraft.IsKeyEvent(entry.NodeTypeId) };
+        if (keys.IsVisible) body.Children.Add(Label(T("ObjKey")));
+        body.Children.Add(keys);
+        var status = Label(T(targets.Length == 0 ? "ObjUnavailable" : "ObjCopyHint"));
+        body.Children.Add(status);
+        var confirm = MakeButton("ObjCopy", () =>
+        {
+            if (pick.SelectedIndex < 0 || (keys.IsVisible && keys.SelectedIndex < 0)) return;
+            try
+            {
+                dialog.Close(_draft.CopyObjectBranch(entry.Id, source, targets[pick.SelectedIndex].Id,
+                    keys.IsVisible ? free[keys.SelectedIndex] : "", name.Text ?? ""));
+            }
+            catch (GraphDiagnosticException error) { status.Text = DiagnosticText(error); }
+            catch (Exception error) { status.Text = error.Message; }
+        });
+        confirm.IsEnabled = targets.Length > 0;
+        body.Children.Add(confirm);
+        return await dialog.ShowDialog<Guid?>(owner);
     }
 }
