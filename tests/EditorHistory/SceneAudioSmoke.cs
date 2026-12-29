@@ -138,12 +138,20 @@ internal static class SceneAudioSmoke
             catch (InvalidDataException) { }
             if (Environment.GetEnvironmentVariable("FORGE_TEST_AUDIO") != "1") return;
             using (var materialAudio = SceneAudioPlayback.Open(directory, surfaceCompiled, silent: true,
-                materialVoices: new Dictionary<Guid, SceneMaterialVoice> { [surfaceId] = new(asset, 35), [Guid.NewGuid()] = new("Assets/Audio/unused.wav", 10) })
+                materialVoices: new Dictionary<Guid, SceneMaterialVoice> { [surfaceId] = new(asset, 35), [Guid.NewGuid()] = new("Assets/Audio/unused.wav", 10) },masterVolume:50)
                 ?? throw new Exception("Material silent backend unavailable"))
             {
                 materialAudio.Apply(surfaceCommand with { EntityId = Guid.NewGuid() });
                 if (materialAudio.Inspect(asset) is not { Playing: false }) throw new Exception("Unknown material target played");
                 materialAudio.Apply(surfaceCommand);
+                void Gain(SceneAudioPlayback playback,int authored,float effective)
+                {
+                    if(playback.InspectGain(asset) is not {} gain||gain.Authored!=authored||Math.Abs(gain.Effective-effective)>0.00001f)
+                        throw new Exception("Master/material gain did not reach silent adapter");
+                }
+                Gain(materialAudio,35,.175f);
+                materialAudio.SetMasterVolume(0);Gain(materialAudio,35,0);
+                materialAudio.SetMasterVolume(100);Gain(materialAudio,35,.35f);
                 materialAudio.AdvanceSilent(1024);
                 if (materialAudio.Inspect(asset) is not { Playing: true, Frame: > 0 }) throw new Exception("Material clip did not play");
                 materialAudio.SetPaused(true);
@@ -152,13 +160,27 @@ internal static class SceneAudioSmoke
                 materialAudio.SetPaused(false); materialAudio.AdvanceSilent(10240);
                 if (materialAudio.Inspect(asset) is not { Playing: false, Ended: true }) throw new Exception("Material clip did not stop as one shot");
             }
-            using var audio = SceneAudioPlayback.Open(directory, compiled, silent: true)
+            using var audio = SceneAudioPlayback.Open(directory, compiled, silent: true,masterVolume:0)
                 ?? throw new Exception("Scene silent backend unavailable");
-            audio.Apply(command);
+            void ExpectGain(int authored,float effective)
+            {
+                if(audio.InspectGain(asset) is not {} gain||gain.Authored!=authored||Math.Abs(gain.Effective-effective)>0.00001f)
+                    throw new Exception("Authored/master gain did not reach silent adapter");
+            }
+            ExpectGain(100,0); // A newly created muted world applies gain before Start can play.
+            audio.Apply(command);ExpectGain(65,0);
+            audio.AdvanceSilent(512);var muted=audio.Inspect(asset)??throw new Exception("Muted voice missing");
+            audio.SetMasterVolume(50);ExpectGain(65,.325f);
+            if(audio.Inspect(asset) is not {} unmuted||unmuted.Frame!=muted.Frame||!unmuted.Playing)
+                throw new Exception("Master gain restarted or paused voice");
+            audio.SetMasterVolume(0);audio.Apply(loopCommands[1]);ExpectGain(20,0);
+            audio.SetMasterVolume(80);ExpectGain(20,.16f);
+            audio.Apply(command);ExpectGain(65,.52f);
             audio.AdvanceSilent(1024);
             var active = audio.Inspect(asset) ?? throw new Exception("Scene voice missing");
             if (!active.Playing || active.Frame == 0) throw new Exception("Scene voice did not advance");
             audio.SetPaused(true);
+            audio.SetMasterVolume(25);ExpectGain(65,.1625f);
             audio.AdvanceSilent(1024);
             if (audio.Inspect(asset) is not { Playing: false } paused || paused.Frame != active.Frame)
                 throw new Exception("Paused scene audio advanced");
@@ -176,7 +198,7 @@ internal static class SceneAudioSmoke
             audio.AdvanceSilent(10240);
             if (audio.Inspect(asset) is not { Playing: true, Ended: false } loopState)
                 throw new Exception("Loop did not survive clip length");
-            audio.Apply(loopCommands[1]);
+            audio.Apply(loopCommands[1]);ExpectGain(20,.05f);
             if (audio.Inspect(asset) is not { Playing: true } gainState || gainState.Frame != loopState.Frame)
                 throw new Exception("Volume change restarted voice");
             audio.Apply(command); // Legacy one-shot must explicitly reset the previous loop flag.

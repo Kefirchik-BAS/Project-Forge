@@ -1,6 +1,8 @@
 using ProjectForge.Audio;
 using ProjectForge.VisualLogic;
 
+using ProjectForge.Gameplay;
+
 namespace ProjectForge.Editor;
 
 /// <summary>Project-local audio metadata or a diagnostic for malformed assets.</summary>
@@ -106,7 +108,7 @@ internal static class ProjectAudioAssets
                 var name = stem + (suffix == 1 ? "" : "-" + suffix.ToString(System.Globalization.CultureInfo.InvariantCulture)) + ".wav";
                 var destination = Path.Combine(directory, name);
                 if (File.Exists(destination) || Directory.Exists(destination)) continue;
-                try { File.Move(stage, destination, false); }
+                try { AtomicFilePublication.MoveNoReplace(stage, destination); }
                 catch (IOException) when (File.Exists(destination) || Directory.Exists(destination)) { continue; }
                 return new("Assets/Audio/" + name, clip, null);
             }

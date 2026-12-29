@@ -2,6 +2,8 @@ using System.Globalization;
 using System.Numerics;
 using System.Text;
 
+using ProjectForge.Gameplay;
+
 namespace ProjectForge.Editor;
 
 /// <summary>One opaque triangle from a local OBJ's position data; no external material or texture resolution.</summary>
@@ -84,7 +86,7 @@ internal static class ProjectMeshAssets
             using(var output=new FileStream(temporary,FileMode.CreateNew,FileAccess.Write,FileShare.None))
             {owned=true;output.Write(bytes);}
             DirectoryPath(root,false);
-            File.Move(temporary,Path.Combine(directory,destination),false);owned=false;
+            AtomicFilePublication.MoveNoReplace(temporary,Path.Combine(directory,destination));owned=false;
         }
         finally
         {

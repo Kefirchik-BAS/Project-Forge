@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Text.Json;
 
+using ProjectForge.Gameplay;
+
 namespace ProjectForge.Editor;
 
 /// <summary>A portable preservation record, deliberately not a project or a directly loadable scene.</summary>
@@ -77,7 +79,7 @@ public sealed partial class ProjectService
             }
             RequireRecoveryDirectory(directory);
             RequireRegularRevisionFile(directory, temporary);
-            File.Move(temporary, path, overwrite: false);
+            AtomicFilePublication.MoveNoReplace(temporary, path);
             created = false;
             return path;
         }

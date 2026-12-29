@@ -1274,7 +1274,7 @@ public partial class MainWindow : Window
         RefreshPrefabs();
         NewSceneNameInput.Text = "";
         ProjectStartSceneText.Text = scene.Name + " (" + Path.GetFileName(scene.SceneFilePath) + ")";
-        await RefreshSceneListAsync();
+        await RefreshSceneListAsync(freshlyLoadedStartup: scene);
         if (_resourceDock is { } dock) await dock.RefreshAsync();
         ProjectNameInput.Text = project.Name;
         RunPreviewButton.IsEnabled = true;

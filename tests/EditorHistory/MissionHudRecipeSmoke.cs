@@ -590,7 +590,7 @@ public partial class MainWindow
             await Until(()=>Displays(initialText),"Exported mission initial caption missing");
             game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,PhysicalKey=PhysicalKey.D});
             await Until(()=>Displays(partialText)&&Displays("Образцы: 1"),"Exported mission intermediate caption missing");
-            await Until(()=>game.Title?.EndsWith(second.Name,StringComparison.Ordinal)==true&&Displays(readyText)&&Displays("Образцы: 4"),
+            await Until(()=>game.GameSceneIdForTest==second.SceneId&&game.Title==project.Name&&Displays(readyText)&&Displays("Образцы: 4"),
                 "Exported mission gate or destination caption missing");
             game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyUpEvent,PhysicalKey=PhysicalKey.D});
         }

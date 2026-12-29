@@ -2716,9 +2716,9 @@ public partial class MainWindow
             bool DisplaysLogic(string text) => portalGame.GetVisualDescendants().OfType<TextBlock>().Any(block => block.IsVisible && block.Text == text);
             if (!DisplaysLogic("Граф первого уровня") || !DisplaysLogic("HUD первого уровня")) throw new Exception("Standalone graph/HUD start");
             portalGame.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, PhysicalKey = PhysicalKey.D });
-            for (int i = 0; i < 50 && !portalGame.Title!.EndsWith(other.Name); i++) await Task.Delay(80);
+            for (int i = 0; i < 50 && portalGame.GameSceneIdForTest!=other.SceneId; i++) await Task.Delay(80);
             await Task.Delay(100);
-            if (!portalGame.Title!.EndsWith(other.Name) || !DisplaysLogic("Граф второго уровня") ||
+            if (portalGame.GameSceneIdForTest!=other.SceneId || portalGame.Title!=multi.Name || !DisplaysLogic("Граф второго уровня") ||
                 !DisplaysLogic("HUD второго уровня") || !DisplaysLogic("Общий счёт: 17") || DisplaysLogic("HUD первого уровня"))
                 throw new Exception("Portal did not open second level with its graph and HUD");
             if (!portalGame.GetVisualDescendants().OfType<Image>().Any(image => image.Tag is Guid id && id == hudPicture.Id && image.Source is not null))
@@ -2738,14 +2738,14 @@ public partial class MainWindow
             if (!DisplaysLogic("Задание получено: 17")) throw new Exception("Exported game HUD button failed");
             // Player spawns inside the return portal; it must not immediately transition again.
             await Task.Delay(250);
-            if (!portalGame.Title!.EndsWith(other.Name)) throw new Exception("Portal spawn bounced");
+            if (portalGame.GameSceneIdForTest!=other.SceneId) throw new Exception("Portal spawn bounced");
             portalGame.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, PhysicalKey = PhysicalKey.D });
             await Task.Delay(220);
             portalGame.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyUpEvent, PhysicalKey = PhysicalKey.D });
             portalGame.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, PhysicalKey = PhysicalKey.A });
-            for (int i = 0; i < 50 && !portalGame.Title!.EndsWith(main.Name); i++) await Task.Delay(80);
+            for (int i = 0; i < 50 && portalGame.GameSceneIdForTest!=main.SceneId; i++) await Task.Delay(80);
             await Task.Delay(100);
-            if (!portalGame.Title!.EndsWith(main.Name) || !DisplaysLogic("Граф первого уровня") ||
+            if (portalGame.GameSceneIdForTest!=main.SceneId || portalGame.Title!=multi.Name || !DisplaysLogic("Граф первого уровня") ||
                 !DisplaysLogic("HUD первого уровня") || DisplaysLogic("HUD второго уровня"))
                 throw new Exception("Portal return did not open first level with its graph and HUD");
             if (decoded.ContainsKey(hudPicture.AssetPath))
@@ -2999,13 +2999,24 @@ public partial class MainWindow
                 if (!load.IsVisible || !load.IsEnabled || saveButton.IsEnabled) throw new Exception("Initial checkpoint pause menu");
                 load.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 await Task.Delay(120);
-                if (load.IsVisible || !game.Title!.EndsWith(start.Name) ||
+                if (load.IsVisible || game.Title!=project.Name || game.GameSceneIdForTest!=start.SceneId ||
+                    game.GameCheckpointForTest is not {} actualCheckpoint || actualCheckpoint.Zone!=data.ZoneId || actualCheckpoint.Player!=data.PlayerId ||
+                    actualCheckpoint.SharedState?.Read("Экспедиция.Этап")!=1 ||
                     !game.GetVisualDescendants().OfType<TextBlock>().Any(text =>
                         text.IsVisible && text.Text?.Contains(EditorLocalization.Get("GameCheckpoint")) == true))
                     throw new Exception("Standalone persisted checkpoint restore");
                 game.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.Escape });
                 if (!saveButton.IsVisible || !saveButton.IsEnabled) throw new Exception("Reached checkpoint save menu");
-                saveButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                async Task ConfirmOverwrite()
+                {
+                    saveButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Window? confirmation=null;
+                    for(int i=0;i<100&&confirmation is null;i++){confirmation=game.OwnedWindows.SingleOrDefault(w=>w.IsVisible&&w.Title==EditorLocalization.Get("GameSlotOverwriteTitle"));if(confirmation is null)await Task.Delay(20);}
+                    if(confirmation is null)throw new Exception("Adventure occupied slot confirmation missing");
+                    confirmation.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="GameSlotOverwriteConfirm").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    for(int i=0;i<100&&(confirmation.IsVisible||!saveButton.IsEnabled);i++)await Task.Delay(20);
+                    if(confirmation.IsVisible||!saveButton.IsEnabled)throw new Exception("Adventure occupied slot confirmation not completed");
+                }
+                await ConfirmOverwrite();
                 if (store.Load().ZoneId != data.ZoneId || !game.GetVisualDescendants().OfType<TextBlock>().Any(text =>
                     text.IsVisible && text.Text == EditorLocalization.Get("GameSaveDone")))
                     throw new Exception("Standalone explicit checkpoint save");
@@ -3013,7 +3024,7 @@ public partial class MainWindow
                 File.WriteAllText(Path.Combine(saveRoot, "ProjectForge", "Saves", project.ProjectId.ToString("N"), "checkpoint.json"), "{bad");
                 load.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 if (!saveButton.IsEnabled || !load.IsVisible) throw new Exception("Failed load discarded active world");
-                saveButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await ConfirmOverwrite();
                 if (store.Load().ZoneId != data.ZoneId) throw new Exception("Game could not recover corrupt slot");
                 var selector = game.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="GameSaveSlotChoice");
                 if(game.GetVisualDescendants().OfType<ComboBox>().Any(c=>c.Name=="Physics3DSegmentFilter"))
@@ -16126,6 +16137,8 @@ public partial class MainWindow
         await TraceSmokeStageAsync(nameof(VerifyBranchConversationRecipeAsync), () => VerifyBranchConversationRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyStagedConversationRecipeAsync), () => VerifyStagedConversationRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyExistingStagedConversationTextAsync), () => VerifyExistingStagedConversationTextAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyGameMasterVolumeAsync), () => VerifyGameMasterVolumeAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyGameSaveSlotReviewAsync), () => VerifyGameSaveSlotReviewAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyGameNewSessionAsync), () => VerifyGameNewSessionAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyProjectSharedKeyPickerAsync), () => VerifyProjectSharedKeyPickerAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyExistingLockedPortalEditAsync), () => VerifyExistingLockedPortalEditAsync(root));

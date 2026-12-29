@@ -50,11 +50,13 @@
     <Compile Include="../../tests/EditorHistory/GroupColliderSmoke.cs" Link="GroupColliderSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/GroupAnimationCopySmoke.cs" Link="GroupAnimationCopySmoke.cs" />
     <Compile Include="../../tests/EditorHistory/NewAnimationClipSmoke.cs" Link="NewAnimationClipSmoke.cs" />
+    <Compile Include="../../tests/EditorHistory/AnimationReuseSmoke.cs" Link="AnimationReuseSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/HudGroupLayoutSmoke.cs" Link="HudGroupLayoutSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/GroupRenameSmoke.cs" Link="GroupRenameSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/ObjectArraySmoke.cs" Link="ObjectArraySmoke.cs" />
     <Compile Include="../../tests/EditorHistory/ViewportBookmarksSmoke.cs" Link="ViewportBookmarksSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/SceneSelectionSetsSmoke.cs" Link="SceneSelectionSetsSmoke.cs" />
+    <Compile Include="../../tests/EditorHistory/SceneLevelMapSmoke.cs" Link="SceneLevelMapSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/SceneObjectFinderSmoke.cs" Link="SceneObjectFinderSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/HierarchyGroupingSmoke.cs" Link="HierarchyGroupingSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/PrefabCatalogSmoke.cs" Link="PrefabCatalogSmoke.cs" />
@@ -63,6 +65,7 @@
     <Compile Include="../../tests/EditorHistory/GraphNodeValuesSmoke.cs" Link="GraphNodeValuesSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/InspectorHeaderSmoke.cs" Link="InspectorHeaderSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/ObjectResourceSourcesSmoke.cs" Link="ObjectResourceSourcesSmoke.cs" />
+    <Compile Include="../../tests/EditorHistory/SpriteUsageNavigationSmoke.cs" Link="SpriteUsageNavigationSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/HierarchyDragSmoke.cs" Link="HierarchyDragSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/AdventureExportSmoke.cs" Link="AdventureExportSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/AdventureCampaignSmoke.cs" Link="AdventureCampaignSmoke.cs" />

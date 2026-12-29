@@ -71,6 +71,7 @@ public partial class MainWindow
         if (GroupAppearanceMenu.IsEnabled) yield return Tool("GroupAppearanceTitle", "группа внешний вид цвет прозрачность спрайт материал group appearance tint opacity material", OnGroupAppearanceClick);
         if (MatchingMaterialIds().Length > 0) yield return Tool("MaterialSelectMatching", "выделить по материалам одинаковый материал выбрать все same material select matching", OnSelectMatchingMaterialClick);
         if (GroupMaterialsMenu.IsEnabled) yield return Tool("GroupMaterialsTitle", "группа назначение отвязка материалы group assign detach material", OnGroupMaterialsClick);
+        if (AnimationReuseButton.IsEnabled) yield return Tool("AnimationReuseTitle", "перенос импорт анимаций из сцены reuse animation import library scene", OnAnimationReuseClick);
         if (NewAnimationClipButton.IsEnabled) yield return Tool("NewAnimationClipTitle", "новый клип анимация кадры атлас new animation clip frames atlas", OnNewAnimationClipClick);
         if (GroupAnimationMenu.IsEnabled) yield return Tool("GroupAnimationTitle", "группа копировать анимация клип кадры group copy animation clip frames", OnGroupAnimationClick);
         if (GroupColliderMenu.IsEnabled) yield return Tool("GroupColliderTitle", "группа создать добавить статический коллайдер препятствие group create add static box collider", OnGroupColliderClick);

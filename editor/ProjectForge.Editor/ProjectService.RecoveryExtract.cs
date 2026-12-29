@@ -3,6 +3,8 @@ using System.Text;
 using System.Text.Json;
 using ProjectForge.VisualLogic;
 
+using ProjectForge.Gameplay;
+
 namespace ProjectForge.Editor;
 
 /// <summary>A bounded, read-only preview. RawScene is exactly the nested scene JSON, not a rewritten project document.</summary>
@@ -279,7 +281,7 @@ public sealed partial class ProjectService
                 throw new IOException(EditorLocalization.Get("RecoveryExtractChanged"));
             RequireRecoveryDirectory(directory);
             RequireRegularRevisionFile(directory, temporary);
-            File.Move(temporary, path, overwrite: false); owned = false;
+            AtomicFilePublication.MoveNoReplace(temporary, path); owned = false;
             return path;
         }
         finally

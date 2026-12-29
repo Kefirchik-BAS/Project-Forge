@@ -1,5 +1,7 @@
 using System.Text;
 
+using ProjectForge.Gameplay;
+
 namespace ProjectForge.Editor;
 
 /// <summary>One selected file's import result; failures leave the original and existing library entries untouched.</summary>
@@ -65,7 +67,7 @@ internal static class SpriteLibraryImporter
                 SpriteImageValidation.Validate(stage, MaxFileBytes, Path.GetExtension(name));
                 PrepareDirectory(root);
                 var destination = UniqueName(directory, name, used);
-                File.Move(stage, Path.Combine(directory, destination), overwrite: false);
+                AtomicFilePublication.MoveNoReplace(stage, Path.Combine(directory, destination));
                 stage = null;
                 used.Add(destination);
                 result.Add(new(name, "Assets/Sprites/" + destination, false, null));

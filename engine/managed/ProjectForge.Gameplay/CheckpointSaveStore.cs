@@ -1,5 +1,21 @@
 namespace ProjectForge.Gameplay;
 
+/// <summary>Opaque exact slot review; a bounded corrupt file remains occupied but has no decoded save.</summary>
+public sealed class CheckpointSlotReview
+{
+    internal CheckpointSlotReview(string appData,Guid project,int slot,byte[]? bytes,CheckpointSave? save)
+    { AppData=appData;Project=project;Slot=slot;Bytes=bytes;Save=save; }
+    internal string AppData { get; }
+    internal Guid Project { get; }
+    internal int Slot { get; }
+    internal byte[]? Bytes { get; }
+    public bool Occupied=>Bytes is not null;
+    public CheckpointSave? Save { get; }
+}
+
+/// <summary>The selected local slot no longer has the exact bytes reviewed by the player.</summary>
+public sealed class CheckpointSlotChangedException():IOException("Checkpoint slot changed after review.") { }
+
 /// <summary>Independent local slots per immutable project ID; writing requires an explicit Save call.</summary>
 public sealed class CheckpointSaveStore
 {
@@ -72,21 +88,47 @@ public sealed class CheckpointSaveStore
         return path is not null && File.Exists(path);
     }
 
-    /// <summary>Reads the exact file length and rejects growth or truncation during the read.</summary>
-    public CheckpointSave Load()
+    /// <summary>Read a bounded exact slot snapshot, including an empty or corrupt file for safe overwrite review.</summary>
+    private byte[]? ReadExistingBytes()
     {
-        string path = SlotPath(false) ?? throw new FileNotFoundException("No checkpoint save.");
-        using var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-        if (stream.Length is < 1 or > CheckpointSaveCodec.MaxBytes)
-            throw new InvalidDataException("Checkpoint size limit.");
-        var bytes = new byte[checked((int)stream.Length)];
+        string? path=SlotPath(false);
+        if(path is null||!File.Exists(path))return null;
+        using var stream=File.Open(path,FileMode.Open,FileAccess.Read,FileShare.Read);
+        long length=stream.Length;
+        if(length>CheckpointSaveCodec.MaxBytes)throw new InvalidDataException("Checkpoint size limit.");
+        var bytes=new byte[checked((int)length)];
         stream.ReadExactly(bytes);
-        if (stream.ReadByte() != -1) throw new InvalidDataException("Checkpoint changed during read.");
-        return CheckpointSaveCodec.Decode(bytes, _project);
+        if(stream.ReadByte()!=-1)throw new InvalidDataException("Checkpoint changed during read.");
+        return bytes;
+    }
+
+    /// <summary>Reads and validates the selected save without modifying its file.</summary>
+    public CheckpointSave Load()=>CheckpointSaveCodec.Decode(ReadExistingBytes()??throw new FileNotFoundException("No checkpoint save."),_project);
+
+    /// <summary>Review the exact bounded file bytes; corrupt or foreign data is not decoded as a playable save.</summary>
+    public CheckpointSlotReview Review()
+    {
+        var bytes=ReadExistingBytes();CheckpointSave? save=null;
+        if(bytes is not null)
+        {
+            try{save=CheckpointSaveCodec.Decode(bytes,_project);}catch(InvalidDataException){}
+        }
+        return new(_appData,_project,_slot,bytes,save);
     }
 
     /// <summary>Atomically replaces the explicit slot only after successful validation and durable staging.</summary>
-    public void Save(CheckpointSave save)
+    public void Save(CheckpointSave save)=>SaveCore(save,null);
+
+    /// <summary>Replace only the exact reviewed manual slot; this is a recheck, not a cross-process file CAS.</summary>
+    public void SaveReviewed(CheckpointSave save,CheckpointSlotReview review)
+    {
+        ArgumentNullException.ThrowIfNull(review);
+        if(_slot==0||review.AppData!=_appData||review.Project!=_project||review.Slot!=_slot)
+            throw new ArgumentException("Checkpoint review belongs to another slot.",nameof(review));
+        SaveCore(save,review);
+    }
+
+    private void SaveCore(CheckpointSave save,CheckpointSlotReview? review)
     {
         byte[] bytes = CheckpointSaveCodec.Encode(save, _project);
         string path = SlotPath(true)!;
@@ -102,7 +144,16 @@ public sealed class CheckpointSaveStore
             }
             // Recheck target before replacing the slot, never follow a redirected filename.
             if (SlotPath(false) != path) throw new IOException("Checkpoint directory changed.");
-            File.Move(temporary, path, overwrite: true);
+            if(review is not null)
+            {
+                var current=ReadExistingBytes();
+                if(current is null?review.Bytes is not null:review.Bytes is null||!current.AsSpan().SequenceEqual(review.Bytes))
+                    throw new CheckpointSlotChangedException();
+            }
+            // A reviewed empty slot must be published by the platform's atomic no-replace operation;
+            // managed File.Move(overwrite:false) can race on Unix. Occupied review remains a byte recheck, not CAS.
+            if(review is {Occupied:false})AtomicFilePublication.MoveNoReplace(temporary,path);
+            else File.Move(temporary,path,overwrite:true);
         }
         finally { if (owned && File.Exists(temporary)) File.Delete(temporary); }
     }

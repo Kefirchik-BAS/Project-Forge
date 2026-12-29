@@ -1,6 +1,8 @@
 using System.Text.Json;
 using ProjectForge.VisualLogic;
 
+using ProjectForge.Gameplay;
+
 namespace ProjectForge.Editor;
 
 /// <summary>A portable custom-node file uses the bounded, strict existing forgeGraph format and an explicit v1 root marker.
@@ -87,7 +89,7 @@ internal static class GraphFunctionPackageFile
                 await stream.WriteAsync(bytes);
                 await stream.FlushAsync();
             }
-            File.Move(temporary,path,overwrite:false);
+            AtomicFilePublication.MoveNoReplace(temporary,path);
             created=false;
         }
         finally{if(created)File.Delete(temporary);}

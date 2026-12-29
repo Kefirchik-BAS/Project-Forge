@@ -11,6 +11,8 @@ internal sealed class SceneAudioPlayback : IDisposable
 {
     private AudioPlayback? _backend;
     private readonly Dictionary<string, ulong> _voices = new(StringComparer.Ordinal);
+    private readonly Dictionary<ulong,(int Authored,float Effective)> _gains=new();
+    private int _masterVolume=100;
     private readonly HashSet<ulong> _resume = new();
     private readonly Dictionary<Guid, SceneMaterialVoice> _materials = new();
     private bool _paused;
@@ -18,8 +20,9 @@ internal sealed class SceneAudioPlayback : IDisposable
     private SceneAudioPlayback(AudioPlayback backend) => _backend = backend;
 
     /// <summary>Missing device or adapter is safe silence. Only explicit graph references are loaded.</summary>
-    internal static SceneAudioPlayback? Open(string directory, CompiledGraph? graph, bool silent = false, IReadOnlyDictionary<Guid, SceneMaterialVoice>? materialVoices = null)
+    internal static SceneAudioPlayback? Open(string directory, CompiledGraph? graph, bool silent = false, IReadOnlyDictionary<Guid, SceneMaterialVoice>? materialVoices = null,int masterVolume=100)
     {
+        if(masterVolume is <0 or >100)throw new ArgumentOutOfRangeException(nameof(masterVolume));
         if (graph is null) return null;
         SceneAudioPlayback? result = null;
         try
@@ -36,7 +39,7 @@ internal sealed class SceneAudioPlayback : IDisposable
             ProjectAudioAssets.ValidateGraphClips(directory, graph, materialPaths);
             if (!AudioPlayback.TryOpen(silent, out var backend) || backend is null)
                 return null;
-            result = new(backend);
+            result = new(backend){_masterVolume=masterVolume};
             if (backend.IsSilent && !silent)
             {
                 result.Dispose();
@@ -49,7 +52,9 @@ internal sealed class SceneAudioPlayback : IDisposable
                 var clip = ProjectAudioAssets.ReadForPlayback(directory, path);
                 if ((total += (long)clip.Samples.Length * sizeof(short)) > WaveClip.MaxFileBytes)
                     throw new InvalidDataException("Scene audio budget exceeded.");
-                result._voices.Add(path, backend.Add(clip));
+                ulong voice=backend.Add(clip);result._voices.Add(path,voice);
+                // Establish master gain before any Start/OnCreate graph event can play this voice.
+                result.ApplyGain(backend,voice,100);
             }
             return result;
         }
@@ -78,12 +83,12 @@ internal sealed class SceneAudioPlayback : IDisposable
                 case GraphGameCommandKind.PlayAudio:
                     backend.Stop(voice);
                     backend.SetLoop(voice, command.LoopAudio);
-                    backend.SetVolume(voice, Math.Clamp(command.Value, 0, 100) / 100f);
+                    ApplyGain(backend,voice,command.Value);
                     if (_paused) _resume.Add(voice);
                     else backend.Play(voice);
                     break;
                 case GraphGameCommandKind.SetAudioVolume:
-                    backend.SetVolume(voice, Math.Clamp(command.Value, 0, 100) / 100f);
+                    ApplyGain(backend,voice,command.Value);
                     break;
                 case GraphGameCommandKind.StopAudio:
                     backend.Stop(voice);
@@ -93,6 +98,33 @@ internal sealed class SceneAudioPlayback : IDisposable
         }
         catch (Exception error) when (IsAudioError(error)) { Disable(error); }
     }
+
+    /// <summary>Keep authored gain separate from the player's current master level, including while muted.</summary>
+    private void ApplyGain(AudioPlayback backend,ulong voice,int authored)
+    {
+        int bounded=Math.Clamp(authored,0,100);
+        float effective=(bounded/100f)*(_masterVolume/100f);
+        backend.SetVolume(voice,effective);
+        _gains[voice]=(bounded,effective); // Only record a gain successfully accepted by the native adapter.
+    }
+
+    /// <summary>Update existing voices without restarting, unpausing or changing authored graph/material gains.</summary>
+    internal void SetMasterVolume(int volume)
+    {
+        if(volume is <0 or >100)throw new ArgumentOutOfRangeException(nameof(volume));
+        if(volume==_masterVolume)return;
+        _masterVolume=volume;
+        if(_backend is not {} backend)return;
+        try
+        {
+            foreach(var pair in _gains.ToArray())ApplyGain(backend,pair.Key,pair.Value.Authored);
+        }
+        catch(Exception error) when(IsAudioError(error)){Disable(error);}
+    }
+
+    /// <summary>Inspect the last gain successfully sent to an actual silent backend; not measured device amplitude.</summary>
+    internal (int Authored,float Effective)? InspectGain(string path)=>
+        _backend is {IsSilent:true}&&_voices.TryGetValue(path,out var voice)&&_gains.TryGetValue(voice,out var gain)?gain:null;
 
     /// <summary>Pauses playing voices and resumes only those that were playing or requested while paused.</summary>
     internal void SetPaused(bool paused)
@@ -147,6 +179,7 @@ internal sealed class SceneAudioPlayback : IDisposable
         _backend?.Dispose();
         _backend = null;
         _voices.Clear();
+        _gains.Clear();
         _materials.Clear();
         _resume.Clear();
     }

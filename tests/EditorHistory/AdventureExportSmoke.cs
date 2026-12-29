@@ -277,7 +277,7 @@ public partial class MainWindow
             if(!slot.Exists() || slot.Load().SceneId!=main.SceneId) throw new Exception("Exported checkpoint not saved");
             game.RaiseEvent(new KeyEventArgs { RoutedEvent=KeyDownEvent,Key=Key.Escape });
             Move(true);
-            await Until(()=>game.Title?.EndsWith(storage.Name)==true && Displays(game,exportedLabel) && Displays(game,"Этап: 7") &&
+            await Until(()=>game.GameSceneIdForTest==storage.SceneId && game.Title==exported.Name && Displays(game,exportedLabel) && Displays(game,"Этап: 7") &&
                 Displays(game,storageObjective) && !Displays(game,labObjective) &&
                 game.GetVisualDescendants().OfType<TileMapCanvas>().Select(c=>c.Foreground).SequenceEqual([false,true]) &&
                 game.GetVisualDescendants().OfType<ParticleCanvas>().Any(c=>c.Count>0) &&
@@ -290,7 +290,7 @@ public partial class MainWindow
             game.RaiseEvent(new KeyEventArgs { RoutedEvent=KeyDownEvent,Key=Key.Escape });
             if(!load.IsEnabled) throw new Exception("Exported checkpoint not visible from new scene");
             load.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await Until(()=>game.Title?.EndsWith(main.Name)==true && Displays(game,"Этап: 1") &&
+            await Until(()=>game.GameSceneIdForTest==main.SceneId && game.Title==exported.Name && Displays(game,"Этап: 1") &&
                 Displays(game,labObjective) && !Displays(game,storageObjective),"Exported game restored checkpoint");
             if(!Displays(game,SceneHud.Read(main).Texts[0].Text) || game.GetVisualDescendants().OfType<TileMapCanvas>().Any() || game.GetVisualDescendants().OfType<ParticleCanvas>().Any() || game.GetVisualDescendants().OfType<Image>().Any(i => Equals(i.Tag, "forge.light-overlay"))) throw new Exception("Restored main HUD or effect isolation missing");
         }
@@ -418,7 +418,7 @@ public partial class MainWindow
                 !map.Links.Any(link => link.ReferenceId == invalidId && link.Graph && link.Invalid))
                 throw new Exception("Scene connection snapshot and broken graph reference");
             var connectionDialog = new SceneConnectionsWindow(map, reloaded.SceneId);
-            var connectionOpen = connectionDialog.ShowDialog<SceneConnection?>(this);
+            var connectionOpen = connectionDialog.ShowDialog<SceneMapNavigation?>(this);
             await Task.Delay(100);
             var filterBox = connectionDialog.GetVisualDescendants().OfType<ComboBox>().Single(box => box.Name == "ConnectionFilter");
             var listBox = connectionDialog.GetVisualDescendants().OfType<ListBox>().Single(box => box.Name == "ConnectionList");
@@ -429,7 +429,7 @@ public partial class MainWindow
             connectionDialog.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "ConnectionOpenSource")
                 .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if (await Task.WhenAny(connectionOpen, Task.Delay(5000)) != connectionOpen ||
-                (await connectionOpen)?.SourceId != storage.SceneId)
+                (await connectionOpen)?.Node.Id != storage.SceneId)
                 throw new Exception("Connection source navigation selection");
         }
         finally { File.WriteAllBytes(graphFile, sourceBytes); }
