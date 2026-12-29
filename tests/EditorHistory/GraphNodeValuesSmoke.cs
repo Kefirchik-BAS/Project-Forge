@@ -343,7 +343,7 @@ public partial class MainWindow
             await Until(()=>button.ContextMenu is {IsOpen:true},"Scripts menu unavailable.");
             button.ContextMenu!.Items.OfType<MenuItem>().Single(i=>i.Name=="GraphObjectScriptsMenu")
                 .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-            await Until(()=>editor.OwnedWindows.Any(w=>w.IsVisible&&w.Name=="ObjectScriptsWindow"),"Object scripts window unavailable.");
+            await Until(()=>editor.OwnedWindows.Any(w=>w.IsVisible&&w.Name=="ObjectScriptsWindow"),"Object scripts window unavailable: "+string.Join(" | ",editor.GetVisualDescendants().OfType<TextBlock>().Select(t=>t.Text).TakeLast(20)));
             return editor.OwnedWindows.Single(w=>w.IsVisible&&w.Name=="ObjectScriptsWindow");
         }
         void Select(Window w,Guid target)
@@ -410,6 +410,32 @@ public partial class MainWindow
                 throw new Exception("Attachment wrong object or changed independent file.");
             Click(editor.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
             await Until(()=>ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Attachment was not one Undo.");
+            objects=await OpenObjects();Select(objects,a.Id);
+            Find<TextBox>(objects,"RuleTitle").Text="Ordered rule";
+            Find<ComboBox>(objects,"RuleCondition").SelectedIndex=1;
+            Click(Find<Button>(objects,"RuleAddThen"));
+            Click(Find<Button>(objects,"RuleAddElse"));
+            await Until(()=>objects.GetVisualDescendants().OfType<ComboBox>().Count(c=>c.Name=="RuleAction")==3,
+                "Rule step cards not visible.");
+            var actionCards=objects.GetVisualDescendants().OfType<ComboBox>().Where(c=>c.Name=="RuleAction").ToArray();
+            actionCards[0].SelectedIndex=1; // hide
+            actionCards[1].SelectedIndex=0; // show
+            actionCards[2].SelectedIndex=2; // opacity
+            Click(objects.GetVisualDescendants().OfType<Button>().Where(c=>c.Name=="RuleStepUp").ElementAt(1));
+            Click(Find<Button>(objects,"RuleCreate"));
+            await Until(()=>!objects.IsVisible&&!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),
+                "Ordered rule was not created from the editor.");
+            var newRule=editor.ObjectScriptDocumentForSmoke;
+            var newEntry=newRule.Events.Single(e=>!baseline.Events.Any(old=>old.Id==e.Id)).EntryNodeId;
+            var projected=GraphRuleProjection.Read(newRule,newEntry);
+            var effects=projected.Select(r=>newRule.Nodes.Single(n=>n.Id==r.Node))
+                .Where(n=>n.NodeTypeId is GraphNodeTypes.SetVisible or GraphNodeTypes.SetOpacity).ToArray();
+            if(effects.Length!=3||!effects[0].Properties["visible"].GetBoolean()||
+                effects[1].Properties["visible"].GetBoolean()||effects[2].NodeTypeId!=GraphNodeTypes.SetOpacity)
+                throw new Exception("Rule editor lost the reordered steps or else branch.");
+            Click(editor.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
+            await Until(()=>ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Rule UI creation was not one Undo.");
+
         }
         finally{editor.Close(false);await opened;}
         if((await ProjectService.ReadSceneGraphSourceAsync(project,scene))?.Digest!=asset.Digest)
@@ -601,6 +627,39 @@ public partial class MainWindow
         ruleInstance.KeyChanged("T",false,GraphCompiler.MaxNodes);
         ruleInstance.KeyChanged("T",true,GraphCompiler.MaxNodes);
         if(ruleInstance.ReadInt(enabledA)!=0)throw new Exception("Toggle failed to switch off.");
+        // A toggle's two internal branches must rejoin before the next action. Both rule paths
+        // act in order, and all nodes are removed by one undo.
+        var beforeSequence=writes.Document;
+        writes.CreateObjectRule(a,"Sequence",GraphNodeTypes.KeyDown,"Q",
+            [new(GraphNodeTypes.AddInt,2,Destination:pointsA),
+             new(GraphNodeTypes.SetInt,Destination:enabledA,Toggle:true),
+             new(GraphNodeTypes.MultiplyInt,3,Destination:pointsA)],
+            [new(GraphNodeTypes.SetInt,10,Destination:pointsA),
+             new(GraphNodeTypes.SetInt,0,Destination:enabledA)],
+            pointsA,GraphNodeTypes.BranchIntGe,10);
+        var sequence=writes.Compile().Instantiate();sequence.Start();
+        sequence.KeyChanged("Q",true,GraphCompiler.MaxNodes);
+        if(sequence.ReadInt(pointsA)!=10||sequence.ReadInt(enabledA)!=0)
+            throw new Exception("False rule path did not execute in order.");
+        sequence.KeyChanged("Q",false,GraphCompiler.MaxNodes);
+        sequence.KeyChanged("Q",true,GraphCompiler.MaxNodes);
+        if(sequence.ReadInt(pointsA)!=36||sequence.ReadInt(enabledA)!=1)
+            throw new Exception("True rule path or toggle convergence failed.");
+        sequence.KeyChanged("Q",false,GraphCompiler.MaxNodes);
+        sequence.KeyChanged("Q",true,GraphCompiler.MaxNodes);
+        if(sequence.ReadInt(pointsA)!=114||sequence.ReadInt(enabledA)!=0)
+            throw new Exception("Second toggle arm did not converge once.");
+        writes.Undo(false);
+        if(!ReferenceEquals(beforeSequence,writes.Document))throw new Exception("Rule sequence requires multiple undos.");
+        try
+        {
+            writes.CreateObjectRule(a,"Invalid",GraphNodeTypes.Timer,"",[new(GraphNodeTypes.SetVisible)],
+                [new(GraphNodeTypes.AddInt,1,Destination:pointsA)],pointsA,GraphNodeTypes.BranchIntGe,1,
+                watchVariable:pointsA);
+            throw new Exception("False path self-write accepted.");
+        }
+        catch(InvalidOperationException) {}
+        if(!ReferenceEquals(beforeSequence,writes.Document))throw new Exception("Invalid rule changed graph.");
         var local=SceneGraphDraft.Create("Inline",[],sceneEntities:[a]);
         var snapshot=local.Document;
         foreach(var op in new[]{GraphNodeTypes.BranchIntGt,GraphNodeTypes.BranchIntLe,GraphNodeTypes.BranchIntNe})

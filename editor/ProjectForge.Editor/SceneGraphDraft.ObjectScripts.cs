@@ -11,32 +11,57 @@ internal sealed partial class SceneGraphDraft
             : IsTrigger(type) && _triggers.Contains(id) &&
               !Document.Nodes.Any(n => n.NodeTypeId == type && ReadId(n, "entity_id") == id));
 
-    /// <summary>Construct an editable event branch in isolation. Record only the fully compiled result.</summary>
+    /// <summary>A single ordered effect; values and references belong to the exact selected object.</summary>
+    internal sealed record RuleAction(string Type,int Amount=0,bool Visible=true,Guid? Destination=null,
+        Guid? Operand=null,bool Toggle=false,Guid? Function=null);
+    internal const int MaxRuleActions=8;
+
+    /// <summary>Compatibility entry point for a single effect followed by an optional call.</summary>
     internal Guid CreateObjectBranch(Guid owner, string title, string trigger, string key,
         string action, int amount, bool visible, Guid? variable, string comparison, int threshold, Guid? function,
         string? parameterName=null, int initialValue=0,string? parameterOwnerName=null,Guid? watchVariable=null,int watchDirection=0,int? watchThreshold=null,
-        Guid? destination=null,Guid? operand=null,bool toggle=false)
+        Guid? destination=null,Guid? operand=null,bool toggle=false) =>
+        CreateObjectRule(owner,title,trigger,key,function is Guid call
+            ? [new(action,amount,visible,destination,operand,toggle),new(GraphNodeTypes.CallFunction,Function:call)]
+            : [new(action,amount,visible,destination,operand,toggle)],[],variable,comparison,threshold,
+            parameterName,initialValue,parameterOwnerName,watchVariable,watchDirection,watchThreshold);
+
+    /// <summary>Construct both ordered paths in isolation; a failed action never publishes a partial rule.</summary>
+    internal Guid CreateObjectRule(Guid owner,string title,string trigger,string key,
+        IReadOnlyList<RuleAction> actions,IReadOnlyList<RuleAction> otherwise,Guid? variable,string comparison,int threshold,
+        string? parameterName=null,int initialValue=0,string? parameterOwnerName=null,Guid? watchVariable=null,
+        int watchDirection=0,int? watchThreshold=null)
     {
+        var owners=ParameterOwners(Document);
         bool allowed=watchVariable is Guid watched
             ? trigger==GraphNodeTypes.Timer && _sceneEntities.Contains(owner) &&
-              ParameterOwners(Document).TryGetValue(watched,out var binding) && binding.Entity==owner &&
+              owners.TryGetValue(watched,out var binding) && binding.Entity==owner &&
               watchDirection is >= -3 and <= 3
             : ObjectEventAvailable(owner,trigger);
-        bool arithmetic=action is GraphNodeTypes.SetInt or GraphNodeTypes.AddInt or GraphNodeTypes.SubtractInt or GraphNodeTypes.MultiplyInt;
-        if(arithmetic)
-        {
-            var owners=ParameterOwners(Document);
-            if(destination is not Guid output || !owners.TryGetValue(output,out var property) || property.Entity!=owner ||
-                operand is Guid rhs && (!owners.TryGetValue(rhs,out var input)||input.Entity!=owner) ||
-                toggle && !property.Toggle ||
-                property.Toggle && (action!=GraphNodeTypes.SetInt || operand.HasValue || amount is not (0 or 1)))
-                throw new InvalidOperationException(EditorLocalization.Get("GraphVariableInvalid"));
-            if(watchVariable==destination)
-                throw new InvalidOperationException(EditorLocalization.Get("RuleSelfWrite"));
-        }
-        if (!allowed || string.IsNullOrWhiteSpace(title) ||
-            !arithmetic && action is not (GraphNodeTypes.SetVisible or GraphNodeTypes.SetOpacity or GraphNodeTypes.SetTint or GraphNodeTypes.FollowCamera))
+        if(!allowed || string.IsNullOrWhiteSpace(title) || actions.Count is < 1 or > MaxRuleActions ||
+            otherwise.Count>MaxRuleActions || otherwise.Count>0 && !variable.HasValue && parameterName is null)
             throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"));
+        if(variable is Guid conditionId && owners.TryGetValue(conditionId,out var conditionOwner) && conditionOwner.Entity!=owner)
+            throw new InvalidOperationException(EditorLocalization.Get("GraphVariableInvalid"));
+        foreach(var step in actions.Concat(otherwise))
+        {
+            bool arithmetic=step.Type is GraphNodeTypes.SetInt or GraphNodeTypes.AddInt or GraphNodeTypes.SubtractInt or GraphNodeTypes.MultiplyInt;
+            if(arithmetic)
+            {
+                if(step.Destination is not Guid output || !owners.TryGetValue(output,out var property) || property.Entity!=owner ||
+                    step.Operand is Guid rhs && (!owners.TryGetValue(rhs,out var input)||input.Entity!=owner) ||
+                    step.Toggle && !property.Toggle ||
+                    property.Toggle && (step.Type!=GraphNodeTypes.SetInt || step.Operand.HasValue || step.Amount is not (0 or 1)))
+                    throw new InvalidOperationException(EditorLocalization.Get("GraphVariableInvalid"));
+                if(watchVariable==step.Destination)
+                    throw new InvalidOperationException(EditorLocalization.Get("RuleSelfWrite"));
+            }
+            else if(step.Toggle || step.Destination.HasValue || step.Operand.HasValue ||
+                step.Type is not (GraphNodeTypes.SetVisible or GraphNodeTypes.SetOpacity or GraphNodeTypes.SetTint or GraphNodeTypes.FollowCamera or GraphNodeTypes.CallFunction))
+                throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"));
+            if((step.Type==GraphNodeTypes.CallFunction)!=step.Function.HasValue)
+                throw new InvalidOperationException(EditorLocalization.Get("GraphFunctionMissing"));
+        }
         if(watchVariable is Guid sourceId)
         {
             var ownerInfo=ParameterOwners(Document)[sourceId];
@@ -52,7 +77,7 @@ internal sealed partial class SceneGraphDraft
         }
         var next = CreateIsolatedDraft();
         double y = Document.Nodes.Length == 0 ? 50 : Document.Nodes.Max(n => n.Position.Y) + 360;
-        if (y > 99600) throw new InvalidOperationException(EditorLocalization.Get("GraphArrangeTooLarge"));
+        if (y > 98900) throw new InvalidOperationException(EditorLocalization.Get("GraphArrangeTooLarge"));
         double x = 40;
         Guid Append(string type, Guid? functionId = null)
         {
@@ -70,8 +95,33 @@ internal sealed partial class SceneGraphDraft
         next.SetProperties(entry, key, IsTrigger(trigger) ? owner : null, watchVariable.HasValue?1:0,
             watchVariable:watchVariable,watchDirection:watchDirection,watchThreshold:watchThreshold);
         next.SetNodeNote(entry, title.Trim());
-        var previous = entry;
-        var port = "out";
+        // Converging toggle arms both join the next step, so actions never execute twice.
+        void Path(Guid root,string port,IReadOnlyList<RuleAction> steps)
+        {
+            var tails=new List<(Guid Id,string Port)> { (root,port) };
+            foreach(var step in steps)
+            {
+                var node=Append(step.Toggle?GraphNodeTypes.BranchIntEq:step.Type,step.Function);
+                if(step.Type!=GraphNodeTypes.CallFunction)
+                    next.SetProperties(node,"",step.Destination??owner,step.Toggle?0:step.Amount,
+                        operandVariable:step.Operand,visible:step.Visible);
+                foreach(var tail in tails)next.Connect(tail.Id,tail.Port,node);
+                tails.Clear();
+                if(step.Toggle)
+                {
+                    var off=next.AddNode(GraphNodeTypes.SetInt,x,y+320);
+                    var on=Append(GraphNodeTypes.SetInt);
+                    next.SetProperties(off,"",step.Destination,0);
+                    next.SetProperties(on,"",step.Destination,1);
+                    next.Connect(node,"true",on);
+                    next.Connect(node,"false",off);
+                    tails.Add((on,"out")); tails.Add((off,"out"));
+                }
+                else tails.Add((node,"out"));
+            }
+            var end=Append(GraphNodeTypes.End);
+            foreach(var tail in tails)next.Connect(tail.Id,tail.Port,end);
+        }
         if (variable is Guid test)
         {
             if (comparison is not (GraphNodeTypes.BranchIntGe or GraphNodeTypes.BranchIntEq or GraphNodeTypes.BranchIntLt or
@@ -79,32 +129,13 @@ internal sealed partial class SceneGraphDraft
                 throw new InvalidOperationException(EditorLocalization.Get("GraphVariableInvalid"));
             var branch = Append(comparison);
             next.SetProperties(branch, "", test, threshold);
-            next.Connect(previous, port, branch);
-            var skip = next.AddNode(GraphNodeTypes.End, x, y + 320);
-            next.Connect(branch, "false", skip);
-            previous = branch;
-            port = "true";
+            next.Connect(entry, "out", branch);
+            double branchX=x;
+            Path(branch,"true",actions);
+            x=branchX; y+=680;
+            Path(branch,"false",otherwise);
         }
-        // Both toggle paths converge before the optional function, which must run only once.
-        var effect=Append(toggle?GraphNodeTypes.BranchIntEq:action);
-        next.SetProperties(effect,"",arithmetic?destination:owner,toggle?0:amount,operandVariable:operand,visible:visible);
-        next.Connect(previous,port,effect);
-        Guid? alternate=null;
-        if(toggle)
-        {
-            var off=next.AddNode(GraphNodeTypes.SetInt,x,y+320);
-            var on=Append(GraphNodeTypes.SetInt);
-            next.SetProperties(off,"",destination,0);
-            next.SetProperties(on,"",destination,1);
-            next.Connect(effect,"true",on);
-            next.Connect(effect,"false",off);
-            effect=on;
-            alternate=off;
-        }
-        var tail=function is Guid call?Append(GraphNodeTypes.CallFunction,call):Append(GraphNodeTypes.End);
-        next.Connect(effect,"out",tail);
-        if(alternate is Guid other)next.Connect(other,"out",tail);
-        if(function.HasValue)next.Connect(tail,"out",Append(GraphNodeTypes.End));
+        else Path(entry,"out",actions);
         CompileDocument(next.Document);
         Change(next.Document);
         return entry;
