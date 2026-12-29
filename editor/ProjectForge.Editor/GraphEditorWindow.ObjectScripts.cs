@@ -116,10 +116,28 @@ internal sealed partial class GraphEditorWindow
         saveFile.Name="ObjectScriptSaveFile";
         var attachFile=MakeButton("ObjScriptAttach",()=>{});
         attachFile.Name="ObjectScriptAttachFile";
+        var sync = MakeButton("ObjSync",()=>{});
+        sync.Name = "ObjectScriptCompare";
+        sync.Click += async (_,_) =>
+        {
+            if (fileBusy || objects.SelectedItem is not Choice owner || refs.SelectedItem is not Choice branch) return;
+            fileBusy=true; UpdateFileActions();
+            try
+            {
+                if (await ReviewObjectChangesAsync(dialog,branch.Id,owner.Id))
+                {
+                    Refresh();
+                    dialog.Close(branch.Id);
+                }
+            }
+            catch(Exception error) { fileStatus.Text=error.Message; }
+            finally { fileBusy=false; UpdateFileActions(); }
+        };
         void UpdateFileActions()
         {
             saveFile.IsEnabled=!fileBusy&&objects.SelectedItem is Choice&&refs.SelectedItem is Choice row&&
                 nodes.TryGetValue(row.Id,out var node)&&(SceneGraphDraft.IsKeyEvent(node.NodeTypeId)||SceneGraphDraft.IsTrigger(node.NodeTypeId));
+            sync.IsEnabled=saveFile.IsEnabled;
             attachFile.IsEnabled=!fileBusy&&objects.SelectedItem is Choice;
         }
         refs.SelectionChanged+=(_,_)=>UpdateFileActions();
@@ -148,7 +166,7 @@ internal sealed partial class GraphEditorWindow
             catch(Exception error){fileStatus.Text=error.Message;}
             finally{fileBusy=false;UpdateFileActions();}
         };
-        right.Children.Add(saveFile);right.Children.Add(attachFile);right.Children.Add(fileStatus);
+        right.Children.Add(saveFile);right.Children.Add(attachFile);right.Children.Add(sync);right.Children.Add(fileStatus);
         right.Children.Add(Label(T("ObjScriptIndependent")));
         right.Children.Add(Label(T("ObjNew"),true));
         var title = new TextBox { PlaceholderText = T("ObjName"), MaxLength = 72 };
@@ -328,5 +346,77 @@ internal sealed partial class GraphEditorWindow
         confirm.IsEnabled = targets.Length > 0;
         body.Children.Add(confirm);
         return await dialog.ShowDialog<Guid?>(owner);
+    }
+
+    /// <summary>Present explicit opt-in edits grouped by target event. No file or scene changes on cancel.</summary>
+    private async Task<bool> ReviewObjectChangesAsync(Window owner, Guid entry, Guid sourceId)
+    {
+        var review = _draft.CompareObjectBranches(entry,sourceId);
+        var dialog = ObjectScriptReviewWindow("ObjectScriptCompareReview", T("ObjSync"), out var body, out var actions);
+        dialog.Width = 650;
+        var entities = _scene.Entities.ToDictionary(e => e.Id);
+        body.Children.Add(Label(T("ObjSyncSource") + " · " + entities[sourceId].Name + " · " +
+            (_draft.NodeNote(entry) ?? entry.ToString("N")[..8]),true));
+        body.Children.Add(Label(T(review.Edits.Count == 0 ? "ObjSyncEmpty" : "ObjSyncHint")));
+        var flags = new Dictionary<CheckBox,SceneGraphDraft.BranchEdit>();
+        var status = Label("");
+        var apply = MakeButton("ObjSyncApply", () =>
+        {
+            try
+            {
+                var selected = flags.Where(p => p.Key.IsChecked == true).Select(p => p.Value).ToArray();
+                _draft.ApplyBranchReview(review,selected);
+                dialog.Close(true);
+            }
+            catch(GraphDiagnosticException error) { status.Text = DiagnosticText(error); }
+            catch(Exception error) { status.Text = error.Message; }
+        });
+        apply.IsEnabled = false;
+        void Count()
+        {
+            int count = flags.Keys.Count(c => c.IsChecked == true);
+            apply.IsEnabled = count > 0;
+            apply.Content = T("ObjSyncApply") + " (" + count + ")";
+        }
+        // Display actual colours and complete string values rather than JSON escape sequences.
+        string Display(string field, System.Text.Json.JsonElement value) =>
+            field == "rgb" && value.TryGetInt32(out int rgb) ? $"#{rgb:X6}" :
+            field == "visible" ? T(value.GetBoolean() ? "ObjShow" : "ObjHide") : value.ToString();
+        foreach (var group in review.Edits.GroupBy(e => e.Entry))
+        {
+            var entity = entities[group.First().Owner];
+            var node = _draft.Find(group.Key)!;
+            var caption = entity.Name + " [" + entity.Id.ToString("N")[..8] + "] · " +
+                NodeLabel(node.NodeTypeId) + " " + SceneGraphDraft.ReadValue(node,"key") + " · " +
+                (_draft.NodeNote(node.Id) ?? node.Id.ToString("N")[..8]);
+            body.Children.Add(Label(caption,true));
+            var checks = new List<CheckBox>();
+            var toggle = MakeButton("ObjSyncToggle", () =>
+            {
+                bool on = checks.Any(box => box.IsChecked != true);
+                foreach (var box in checks) box.IsChecked = on;
+            });
+            body.Children.Add(toggle);
+            foreach (var edit in group)
+            {
+                var field = edit.Field switch
+                {
+                    "x" or "x_percent" or "x_tenths" => " X",
+                    "y" or "y_percent" or "y_tenths" => " Y",
+                    _ => ""
+                };
+                var row = new CheckBox { Content = Label(NodeLabel(edit.Type) + field + " [" +
+                    edit.Node.ToString("N")[..8] + "]  " + Display(edit.Field,edit.Before) + " → " +
+                    Display(edit.Field,edit.After)) };
+                checks.Add(row);
+                flags.Add(row,edit);
+                row.IsCheckedChanged += (_,_) => Count();
+                body.Children.Add(row);
+            }
+        }
+        body.Children.Add(status);
+        actions.Children.Add(apply);
+        actions.Children.Add(MakeButton("Cancel",()=>dialog.Close(false)));
+        return await dialog.ShowDialog<bool>(owner);
     }
 }
