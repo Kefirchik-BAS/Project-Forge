@@ -19,14 +19,36 @@ internal sealed partial class SceneGraphDraft
             (linked?CanInsertOnConnection(source,port,GraphNodeTypes.CallFunction):CanAppendOnOutput(source,port,GraphNodeTypes.CallFunction));
     }
 
-    /// <summary>Import an independent portable function, wire the call and configure parameters/results as one edit.
-    /// All changes stay in an isolated candidate until valid; undo restores the exact original graph.</summary>
+    /// <summary>Check that an existing named function can be called without importing another definition.</summary>
+    internal bool CanInsertLocalFunction(Guid functionId,Guid source,string port)
+    {
+        bool linked=Document.Connections.Any(e=>e.FromNodeId==source&&e.FromPortId==port);
+        return LocalFunctions().Any(f=>f.Id==functionId)&&
+            (linked?CanInsertOnConnection(source,port,GraphNodeTypes.CallFunction):CanAppendOnOutput(source,port,GraphNodeTypes.CallFunction));
+    }
+
+    /// <summary>Insert a configured call without duplicating or editing its existing function definition.</summary>
+    internal Guid InsertLocalFunction(Guid functionId,Guid source,string port,GraphPosition callPosition,ReadyFunctionBindings bindings)
+    {
+        if(!CanInsertLocalFunction(functionId,source,port))
+            throw new InvalidOperationException(EditorLocalization.Get("GraphQuickConnectStale"));
+        var root=LocalFunctions().Single(f=>f.Id==functionId);
+        return InsertConfiguredFunction(root,null,source,port,callPosition,callPosition,bindings);
+    }
+
+    /// <summary>Import an independent portable function, wire the call and configure parameters/results as one edit.</summary>
     internal Guid InsertReadyFunction(GraphFunctionPackage package,Guid source,string port,GraphPosition bodyPosition,
         GraphPosition callPosition,ReadyFunctionBindings bindings)
     {
         if(!CanInsertReadyFunction(package,source,port))
             throw new InvalidOperationException(EditorLocalization.Get("GraphQuickConnectStale"));
-        var root=package.Root;
+        return InsertConfiguredFunction(package.Root,package,source,port,bodyPosition,callPosition,bindings);
+    }
+
+    /// <summary>All changes stay in an isolated candidate until valid; undo restores the exact original graph.</summary>
+    private Guid InsertConfiguredFunction(GraphFunction root,GraphFunctionPackage? package,Guid source,string port,
+        GraphPosition bodyPosition,GraphPosition callPosition,ReadyFunctionBindings bindings)
+    {
         if(bindings.Inputs.Keys.Any(id=>!root.Inputs.Any(p=>p.Id==id))||
             bindings.Outputs.Keys.Concat(bindings.NewOutputs.Keys).Any(id=>!root.Outputs.Any(p=>p.Id==id))||
             bindings.Outputs.Keys.Intersect(bindings.NewOutputs.Keys).Any())
@@ -35,8 +57,12 @@ internal sealed partial class SceneGraphDraft
         bool validSource=true;
         try{Compile();}catch(GraphDiagnosticException){validSource=false;}
         var next=CreateIsolatedDraft();
-        Guid entry=next.ImportFunctionPackage(package,bodyPosition.X,bodyPosition.Y);
-        var function=next.LocalFunctions().Single(f=>f.EntryNodeId==entry);
+        var function=root;
+        if(package is not null)
+        {
+            Guid entry=next.ImportFunctionPackage(package,bodyPosition.X,bodyPosition.Y);
+            function=next.LocalFunctions().Single(f=>f.EntryNodeId==entry);
+        }
         Guid call=linked?next.InsertOnConnection(source,port,GraphNodeTypes.CallFunction,callPosition.X,callPosition.Y,function.Id):
             next.AppendOnOutput(source,port,GraphNodeTypes.CallFunction,callPosition.X,callPosition.Y,function.Id);
         var inputs=new Dictionary<Guid,JsonElement>();var outputs=new Dictionary<Guid,Guid>();
