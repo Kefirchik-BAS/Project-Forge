@@ -561,5 +561,30 @@ public partial class MainWindow
         linked.Undo(false);
         if(linked.CompareScriptFile(swapped).Edits.Count!=2)
             throw new Exception("Connection undo lost the original wiring.");
+
+        // Insert an action between the event and its existing target.
+        var target=pair.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.SetOpacity);
+        var extra=target with { Id=Guid.NewGuid(),Position=target.Position with { Y=target.Position.Y+200 } };
+        var incoming=pair.Connections.Single(w=>w.ToNodeId==target.Id);
+        var extended=pair with { Nodes=pair.Nodes.Append(extra).ToArray(),
+            Connections=pair.Connections.Select(w=>w.Id==incoming.Id ? w with {ToNodeId=extra.Id} : w)
+                .Append(incoming with {Id=Guid.NewGuid(),FromNodeId=extra.Id,FromPortId="out"}).ToArray() };
+        var insert=linked.CompareScriptFile(extended);
+        var chosen=insert.Edits.Single(e=>e.Owner==b && e.Added?.Count==1);
+        linked.ApplyScriptFile(insert,[chosen]);
+        var created=chosen.Added![extra.Id];
+        if(SceneGraphDraft.ReadId(linked.Find(created)!,"entity_id")!=b ||
+            linked.CompareScriptFile(extended).Edits.Single().Owner!=c)
+            throw new Exception("New action was not isolated to its selected owner.");
+        linked.SetProperties(created,"",b,15);
+        var remove=linked.CompareScriptFile(pair);
+        if(remove.Edits.Single().Removed?.Single()!=created || !remove.Edits.Single().Conflict)
+            throw new Exception("Removal hid a local override.");
+        linked.ApplyScriptFile(remove,remove.Edits);
+        if(linked.Find(created)!=null || linked.CompareScriptFile(pair).Edits.Count!=0)
+            throw new Exception("Removed action remains tracked.");
+        linked.Undo(false);
+        if(linked.Find(created)==null || !linked.CompareScriptFile(pair).Edits.Single().Conflict)
+            throw new Exception("Removal undo lost the action or its override.");
     }
 }
