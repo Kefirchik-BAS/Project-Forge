@@ -9,6 +9,7 @@ public partial class MainWindow
     /// <summary>Exercise the actual group naming dialog, atomic validation, exact selection guards and save/undo.</summary>
     private async Task VerifyGroupRenameAsync(DirectoryInfo root)
     {
+        await VerifyObjectArrayAsync(root);
         static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         static T Find<T>(Control parent, string name) where T : Control =>
             parent.GetLogicalDescendants().OfType<T>().Single(x => x.Name == name);

@@ -166,6 +166,53 @@ public sealed partial class ProjectService
             .ToDictionary(item => item.Id, item => (IReadOnlySet<Guid>)item.Library!.Clips
                 .SelectMany(clip => clip.Clip.Markers ?? []).OfType<AnimationFrameMarker>().Select(m => m.Id).ToHashSet());
 
+    /// <summary>Only the UUID projection is retained for a single graph authoring or compilation operation.</summary>
+    internal sealed record GraphAnimationProjection(HashSet<Guid> Animations,
+        IReadOnlyDictionary<Guid, IReadOnlySet<Guid>> Clips, IReadOnlyDictionary<Guid, IReadOnlySet<Guid>> Markers);
+
+    /// <summary>Validate each enabled animation library once; never retain its decoded frame arrays across objects.</summary>
+    internal static GraphAnimationProjection GraphAnimationTargets(ForgeSceneManifest scene)
+    {
+        var animations = new HashSet<Guid>();
+        var clips = new Dictionary<Guid, IReadOnlySet<Guid>>();
+        var markers = new Dictionary<Guid, IReadOnlySet<Guid>>();
+        Guid? duplicate = null;
+        foreach (var entity in scene.Entities)
+        {
+            if (!entity.Enabled || SceneAnimationLibrary.Read(entity) is not { } library) continue;
+            // Keep the default-clip validation made by GraphAnimations, including legacy schemas.
+            _ = library.Default.Clip;
+            animations.Add(entity.Id);
+            if (clips.ContainsKey(entity.Id))
+            {
+                duplicate ??= entity.Id;
+                continue;
+            }
+            clips.Add(entity.Id, library.Clips.Select(clip => clip.Id).ToHashSet());
+            markers.Add(entity.Id, library.Clips.SelectMany(clip => clip.Clip.Markers ?? [])
+                .OfType<AnimationFrameMarker>().Select(marker => marker.Id).ToHashSet());
+        }
+        // The previous GraphAnimations validated all enabled libraries before GraphAnimationClips
+        // failed on a duplicate entity UUID. Preserve that diagnostic order even for invalid input.
+        if (duplicate is Guid id) clips.Add(id, clips[id]);
+        return new(animations, clips, markers);
+    }
+
+    /// <summary>Compile with the same scene-scoped reference validation, sharing only this call's animation projection.</summary>
+    private static CompiledGraph CompileSceneGraph(GraphDocument document, ForgeSceneManifest scene, IReadOnlySet<Guid>? targets)
+    {
+        var triggers = GraphTriggers(scene);
+        var entities = GraphEntities(scene);
+        var buttons = GraphButtons(scene);
+        var hud = GraphHudElements(scene);
+        var animation = GraphAnimationTargets(scene);
+        return GraphCompiler.Compile(document, triggers, targets, entities, buttons, hud, animation.Animations,
+            animation.Clips, GraphDynamicBodies(scene), GraphSolidBodies(scene), GraphAngularBodies(scene),
+            GraphTransformTargets(scene), GraphLights(scene), GraphEmitters(scene), GraphObjects3D(scene),
+            GraphDynamicBodies3D(scene), GraphPhysicalBodies3D(scene), GraphPositionTargets3D(scene),
+            animation.Markers, GraphHudTexts(scene), behaviourKinds:GraphBehaviourKinds(scene));
+    }
+
     /// <summary>Graph UI events reference buttons belonging to the same scene HUD.</summary>
     internal static HashSet<Guid> GraphButtons(ForgeSceneManifest scene) =>
         SceneHud.Read(scene).Buttons.Select(button => button.Id).ToHashSet();
@@ -212,7 +259,7 @@ public sealed partial class ProjectService
         SceneHud.ValidateBindings(scene, source?.Document);
         if (source is null) return null;
         targets ??= await ResolveGraphTargetsAsync(project, scene, source.Document).ConfigureAwait(false);
-        var compiled = GraphCompiler.Compile(source.Document, GraphTriggers(scene), targets, GraphEntities(scene), GraphButtons(scene), GraphHudElements(scene), GraphAnimations(scene), GraphAnimationClips(scene), GraphDynamicBodies(scene), GraphSolidBodies(scene), GraphAngularBodies(scene), GraphTransformTargets(scene), GraphLights(scene), GraphEmitters(scene), GraphObjects3D(scene), GraphDynamicBodies3D(scene), GraphPhysicalBodies3D(scene), GraphPositionTargets3D(scene), GraphAnimationMarkers(scene), GraphHudTexts(scene), behaviourKinds:GraphBehaviourKinds(scene));
+        var compiled = CompileSceneGraph(source.Document, scene, targets);
         ProjectAudioAssets.ValidateGraphClips(Path.GetDirectoryName(Path.GetFullPath(project.ProjectFilePath))!, compiled,
             SceneMaterials.AudioVoices(scene.Entities, project.Materials, compiled).Values.Select(v => v.AssetPath));
         return new(source.Document, source.Bytes, compiled);
@@ -292,7 +339,7 @@ public sealed partial class ProjectService
         SceneHud.ValidateBindings(scene, document);
         var bytes = GraphJson.Serialize(document);
         var targets = await ResolveGraphTargetsAsync(project, scene, document).ConfigureAwait(false);
-        var compiled = GraphCompiler.Compile(document, GraphTriggers(scene), targets, GraphEntities(scene), GraphButtons(scene), GraphHudElements(scene), GraphAnimations(scene), GraphAnimationClips(scene), GraphDynamicBodies(scene), GraphSolidBodies(scene), GraphAngularBodies(scene), GraphTransformTargets(scene), GraphLights(scene), GraphEmitters(scene), GraphObjects3D(scene), GraphDynamicBodies3D(scene), GraphPhysicalBodies3D(scene), GraphPositionTargets3D(scene), GraphAnimationMarkers(scene), GraphHudTexts(scene), behaviourKinds:GraphBehaviourKinds(scene));
+        var compiled = CompileSceneGraph(document, scene, targets);
         string root = Path.GetDirectoryName(Path.GetFullPath(project.ProjectFilePath))!;
         ProjectAudioAssets.ValidateGraphClips(root, compiled,
             SceneMaterials.AudioVoices(scene.Entities, project.Materials, compiled).Values.Select(v => v.AssetPath));

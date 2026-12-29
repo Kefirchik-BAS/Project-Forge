@@ -1,0 +1,41 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+
+namespace ProjectForge.Editor;
+
+/// <summary>Read-only project-wide key references. Apply copies exactly one literal into the parent recipe.</summary>
+internal sealed class ProjectSharedKeysWindow:Window
+{
+    internal ProjectSharedKeysWindow(ProjectSharedKeyReport report,string initial)
+    {
+        string L(string key)=>EditorLocalization.Get(key);
+        Title=L("ProjectSharedKeysTitle");Width=850;Height=620;MinWidth=550;MinHeight=420;WindowStartupLocation=WindowStartupLocation.CenterOwner;
+        var search=new TextBox{Name="ProjectSharedKeysSearch",PlaceholderText=L("ProjectSharedKeysSearch")};
+        var list=new ListBox{Name="ProjectSharedKeysList",ItemsSource=report.Rows};
+        var details=new TextBlock{Name="ProjectSharedKeysDetails",TextWrapping=TextWrapping.Wrap};
+        var preview=new ScrollViewer{Content=details};var body=new Grid{ColumnDefinitions=new("*,*"),ColumnSpacing=12};body.Children.Add(list);Grid.SetColumn(preview,1);body.Children.Add(preview);
+        var apply=new Button{Name="ProjectSharedKeysApply",Content=L("ProjectSharedKeysChoose"),IsEnabled=false};
+        var cancel=new Button{Name="ProjectSharedKeysCancel",Content=L("Cancel")};
+        var status=new TextBlock{Name="ProjectSharedKeysStatus",TextWrapping=TextWrapping.Wrap,Foreground=report.Incomplete?Brushes.Gold:Brushes.LightGray,
+            Text=EditorLocalization.Format(report.Incomplete?"ProjectSharedKeysPartial":"ProjectSharedKeysComplete",report.ScannedScenes,report.TotalScenes,report.UnreadableGraphs)};
+        var header=new StackPanel{Spacing=5,Children={new TextBlock{Text=L("ProjectSharedKeysHelp"),TextWrapping=TextWrapping.Wrap},status,search}};
+        var grid=new Grid{Margin=new Thickness(16),RowDefinitions=new("Auto,*,Auto"),RowSpacing=10};grid.Children.Add(header);Grid.SetRow(body,1);grid.Children.Add(body);
+        var buttons=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right,Children={cancel,apply}};Grid.SetRow(buttons,2);grid.Children.Add(buttons);Content=grid;
+        void Selection()
+        {
+            var selected=list.SelectedItem as ProjectSharedKeyRow;apply.IsEnabled=selected is not null;
+            details.Text=selected is null?L("ProjectSharedKeysSelect"):
+                selected.Key+"\n\n"+string.Join("\n\n",selected.References.Select(r=>
+                    PortalRepairWindow.Destination.Safe(r.SceneName)+" ("+r.SceneFile+")\n"+r.SceneId.ToString("D")+"\n"+
+                    EditorLocalization.Format("SessionKeyCatalogRow",r.Usage.Key,r.Usage.GraphReads,r.Usage.GraphWrites,r.Usage.HudReads,r.Usage.BehaviourReads,r.Usage.BehaviourWrites)));
+        }
+        search.TextChanged+=(_,_)=>{string term=search.Text?.Trim()??"";list.ItemsSource=report.Rows.Where(r=>r.Key.Contains(term,StringComparison.OrdinalIgnoreCase)||
+            r.References.Any(s=>s.SceneName.Contains(term,StringComparison.OrdinalIgnoreCase)||s.SceneId.ToString("D").Contains(term,StringComparison.OrdinalIgnoreCase))).ToArray();list.SelectedIndex=-1;Selection();};
+        list.SelectionChanged+=(_,_)=>Selection();
+        cancel.Click+=(_,_)=>Close();apply.Click+=(_,_)=>{if(list.SelectedItem is ProjectSharedKeyRow row)Close(row.Key);};
+        // Selection is explicit; a previously authored literal is offered without mutating the parent.
+        list.SelectedItem=report.Rows.SingleOrDefault(r=>r.Key==initial);Selection();
+    }
+}

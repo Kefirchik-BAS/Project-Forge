@@ -11,6 +11,393 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Start a new session from a live cross-scene game without damaging saved slots or mislabeling victory.</summary>
+    private async Task VerifyGameNewSessionAsync(DirectoryInfo root)
+    {
+        const string keys="Vault.Keys",core="Vault.Core";
+        string L(string resource)=>EditorLocalization.Get(resource);
+        var project=await _projectService.CreateFromTemplateAsync(root.FullName,"Новая игра",Path.GetFullPath("samples/2D-Demo"),vaultEscape:true);
+        var camp=await _projectService.LoadMainSceneAsync(project);var catalog=await _projectService.LoadSceneCatalogAsync(project);
+        var vault=catalog.Single(s=>s.SceneId!=camp.SceneId);var gate=camp.Entities.Single(e=>e.Name==L("VaultEscapeGate"));
+        var button=SceneHud.Read(camp).Buttons.Single();var player=ScenePlayer.Read(camp).Id;var vaultPlayer=ScenePlayer.Read(vault).Id;
+        var vaultSave=vault.Entities.Single(e=>SceneBox2D.Read(e)?.TriggerAction==6);
+        string gatePrompt=EditorLocalization.Format("ScriptLockedPortalNearBoth","E");
+        static T Find<T>(Window window,string name)where T:Control=>window.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+        static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Button Action(Window window,string resource)=>window.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L(resource));
+        await ShowProjectAsync(project);
+        try
+        {
+            EngineRuntimeService World()=>_runtimeService??throw new Exception("New session F5 missing");
+            async Task Focus(){await Task.Delay(60);World().SetPreviewFocus(true);}
+            void Step(int ticks){for(int i=0;i<ticks;i++)OnStepRuntimeClick(this,new RoutedEventArgs());}
+            void Walk(Func<bool> done,string error)
+            {
+                var old=World();old.SetMovementKey(3,true);for(int i=0;i<280&&!done()&&!World().GameEnded;i++)Step(1);
+                if(ReferenceEquals(old,_runtimeService))old.SetMovementKey(3,false);
+                if(!done())throw new Exception(error);
+            }
+            OnRunClick(this,new RoutedEventArgs());OnPauseRuntimeClick(this,new RoutedEventArgs());await Focus();
+            Walk(()=>World().LogicStatus==gatePrompt&&World().CaptureSnapshot().Single(e=>e.Id==player).Transform.PositionX>=70,"New session F5 gate not reached");
+            World().QueueHudClick(button.Id);Step(1);if(_runtimeScene?.SceneId!=vault.SceneId)throw new Exception("New session F5 transition missing");
+            await Focus();Walk(()=>World().HasCheckpoint,"New session F5 vault checkpoint missing");Walk(()=>_runtimeScene?.SceneId==camp.SceneId,"New session F5 return missing");
+            await Focus();Walk(()=>World().GameWon,"New session F5 victory missing");
+            if(!World().HasCheckpoint||World().SessionState.Read(keys)!=2||World().SessionState.Read(core)!=1)throw new Exception("New session F5 fixture lacks victory checkpoint");
+            var view=_runtimePreview??throw new Exception("New session F5 preview missing");var retry=Find<Button>(view,"GameRetryAction");
+            if(!retry.IsEffectivelyVisible||retry.Content?.ToString()!=L("GameRetry")||Find<Button>(view,"GameNewSession").IsVisible)throw new Exception("F5 victory falsely labeled checkpoint retry");
+            Click(retry);await Focus();
+            if(_runtimeScene?.SceneId!=camp.SceneId||World().SessionState.Read(keys)!=0||World().SessionState.Read(core)!=0||World().HasCheckpoint)
+                throw new Exception("New session F5 victory did not start fresh");
+        }finally{StopRuntime();}
+        string runtime=Path.Combine(root.FullName,"NewSessionRuntime"),parent=Path.Combine(root.FullName,"NewSessionExport"),saves=Path.Combine(root.FullName,"NewSessionSaves");
+        Directory.CreateDirectory(Path.Combine(runtime,"Engine"));Directory.CreateDirectory(Path.Combine(runtime,"Editor"));Directory.CreateDirectory(parent);
+        File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");WriteRuntimeFixtureManifest(runtime);
+        string data=Path.Combine(Path.GetDirectoryName(await ProjectService.ExportGameAsync(runtime,parent,project,camp))!,"Data","Project.forgeproj");
+        var exported=await _projectService.OpenAsync(data);var auto=CheckpointSaveStore.Autosave(saves,exported.ProjectId);var slot=new CheckpointSaveStore(saves,exported.ProjectId,1);
+        string saveDirectory=Path.Combine(saves,"ProjectForge","Saves",exported.ProjectId.ToString("N"));
+        string manualPath=Path.Combine(saveDirectory,"checkpoint.json"),autoPath=Path.Combine(saveDirectory,"checkpoint-auto.json");
+        var game=RuntimePreviewWindow.OpenGame(data,saves);
+        bool Displays(string t)=>game.GetVisualDescendants().OfType<TextBlock>().Any(label=>label.IsEffectivelyVisible&&label.Text==t);
+        bool State(int stock,int found)=>Displays(L("VaultEscapeKeys")+stock)&&Displays(L("VaultEscapeCoreCount")+found);
+        async Task Until(Func<bool> ok,string error){for(int i=0;i<240&&!ok();i++)await Task.Delay(40);if(!ok())throw new Exception(error);}
+        void Move(bool down)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=down?KeyDownEvent:KeyUpEvent,PhysicalKey=PhysicalKey.D});
+        void Pause()=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.Escape});
+        Border? Marker(Guid? id)=>game.GetVisualDescendants().OfType<Border>().FirstOrDefault(b=>b.Tag is Guid tag&&tag==id&&b.IsEffectivelyVisible);
+        static double Center(Border visual)=>Canvas.GetLeft(visual)+visual.Width*.5;
+        bool AtGate()=>Marker(player) is {} p&&Marker(gate.Id) is {} zone&&Center(p)>=Center(zone);
+        bool Hit(Control control)
+        {
+            if(!control.IsEffectivelyVisible||!control.IsEnabled||control.Bounds.Width<=0||control.Bounds.Height<=0||
+                control.TranslatePoint(new Point(control.Bounds.Width/2,control.Bounds.Height/2),game) is not {} p||
+                p.X<0||p.Y<0||p.X>game.Bounds.Width||p.Y>game.Bounds.Height)return false;
+            var hit=game.InputHitTest(p) as Visual;return hit is not null&&(ReferenceEquals(hit,control)||hit.GetVisualAncestors().Contains(control));
+        }
+        try
+        {
+            game.Width=640;game.Height=420;game.Show();await Until(()=>State(0,0)&&Displays(L("VaultEscapeCamp")),"New session standalone initial missing");
+            if(Find<Button>(game,"GameNewSession").IsVisible)throw new Exception("New session button visible while playing");
+            Move(true);await Until(()=>AtGate()&&Displays(gatePrompt)&&State(2,0),"New session standalone gate missing");Move(false);
+            Click(game.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid tag&&tag==button.Id));
+            await Until(()=>Displays(L("VaultEscapeVault"))&&State(2,0),"New session standalone vault missing");
+            Move(true);await Until(()=>auto.Exists()&&auto.Load().ZoneId==vaultSave.Id&&State(2,1),"New session vault checkpoint missing");Move(false);
+            Pause();game.UpdateLayout();var save=Action(game,"GameSaveCheckpoint");var newGame=Find<Button>(game,"GameNewSession");
+            await Until(()=>Hit(save)&&Hit(newGame),"New session compact pause menu controls obscured");Click(save);
+            await Until(()=>slot.Exists()&&Displays(L("GameSaveDone")),"New session manual slot not saved");
+            byte[] manual=File.ReadAllBytes(manualPath),automatic=File.ReadAllBytes(autoPath);
+            var priorActor=Marker(vaultPlayer)??throw new Exception("New session paused actor missing");double x=Center(priorActor);
+            async Task<Window> Confirm()
+            {
+                Click(newGame);await Until(()=>game.OwnedWindows.Any(w=>w.IsVisible&&w.Title==L("GameNewSessionTitle")),"New session confirmation missing");
+                return game.OwnedWindows.Single(w=>w.IsVisible&&w.Title==L("GameNewSessionTitle"));
+            }
+            var modal=await Confirm();
+            try
+            {
+                modal.UpdateLayout();await Task.Delay(100);CaptureTestWindow(modal,"game-new-session-confirm");
+                Click(Find<Button>(modal,"GameNewSessionCancel"));await Until(()=>!modal.IsVisible&&newGame.IsEnabled,"New session cancel not returned");
+            }finally{if(modal.IsVisible)modal.Close(false);}
+            if(!State(2,1)||!Displays(L("VaultEscapeVault"))||!ReferenceEquals(priorActor,Marker(vaultPlayer))||Center(priorActor)!=x||
+                !manual.SequenceEqual(File.ReadAllBytes(manualPath))||!automatic.SequenceEqual(File.ReadAllBytes(autoPath))||!Find<ComboBox>(game,"GameSaveSlotChoice").IsVisible)
+                throw new Exception("New session cancel mutated paused game or slots");
+            modal=await Confirm();
+            try{Click(Find<Button>(modal,"GameNewSessionConfirm"));await Until(()=>!modal.IsVisible,"New session confirm not closed");}
+            finally{if(modal.IsVisible)modal.Close(false);}
+            await Until(()=>State(0,0)&&Displays(L("VaultEscapeCamp"))&&!newGame.IsVisible,"New session did not reset launch scene");
+            if(!manual.SequenceEqual(File.ReadAllBytes(manualPath))||!automatic.SequenceEqual(File.ReadAllBytes(autoPath))||Displays(L("GameAutosaveDone")))
+                throw new Exception("Starting new session rewrote saves or retained stale autosave notification");
+            Pause();game.UpdateLayout();var load=Action(game,"GameLoadCheckpoint");
+            await Until(()=>Hit(load)&&!Action(game,"GameSaveCheckpoint").IsEnabled,"New session old slot load unavailable or new checkpoint fabricated");
+            Click(load);await Until(()=>State(2,1)&&Displays(L("VaultEscapeVault")),"New session old manual slot not restored");
+            Move(true);await Until(()=>Displays(L("VaultEscapeCamp"))&&State(2,1),"New session restored vault return failed");Move(false);
+            Move(true);await Until(()=>Displays(L("VaultEscapeVictory"))&&State(2,1),"New session restored victory missing");Move(false);
+            var retry=Find<Button>(game,"GameRetryAction");await Until(()=>Hit(retry),"New session victory restart obscured");
+            if(retry.Content?.ToString()!=L("GameRetry")||newGame.IsVisible)throw new Exception("Standalone victory retry mislabeled or duplicate");
+            byte[] latestAuto=File.ReadAllBytes(autoPath);Click(retry);await Until(()=>State(0,0)&&Displays(L("VaultEscapeCamp")),"New session victory restart did not reset");
+            if(!manual.SequenceEqual(File.ReadAllBytes(manualPath))||!latestAuto.SequenceEqual(File.ReadAllBytes(autoPath)))throw new Exception("Victory restart rewrote saved slots");
+            game.UpdateLayout();await Task.Delay(100);CaptureTestWindow(game,"game-new-session-fresh");
+        }finally{game.Close();}
+    }
+
+    /// <summary>Choose an exact remote-scene key from the actual trigger picker; cross-scene stock survives standalone reload.</summary>
+    private async Task VerifyProjectSharedKeyPickerAsync(DirectoryInfo root)
+    {
+        const string key="Quest.RemoteKey",other="quest.remotekey",titleA="Станция сбора",titleB="Комната финиша",blocked="Нужен образец из станции.";
+        string L(string resource)=>EditorLocalization.Get(resource);
+        var project=await _projectService.CreateAsync(root.FullName,"Ключ другой сцены");
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        const string sprite="Assets/Sprites/crystal.png";Directory.CreateDirectory(Path.Combine(directory,"Assets/Sprites"));
+        File.Copy(Path.GetFullPath("samples/2D-Demo/Assets/Sprites/crystal.png"),Path.Combine(directory,sprite));
+        var first=await _projectService.LoadMainSceneAsync(project);var second=await _projectService.CreateSceneAsync(project,titleB);
+        ForgeSceneEntity Object(string name,double x)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name},new ForgeTransform2D(x,0,0,1,1));
+        ForgeSceneEntity Actor(string name)=>SceneBox2D.Write(Object(name,0),new SceneBox2D(4,4));
+        ForgeSceneEntity Zone(ForgeSceneEntity e,int action=0,Guid? dest=null)=>SceneBox2D.Write(e,new SceneBox2D(18,30,IsTrigger:true,TriggerAction:action,TargetScene:dest));
+        var actorA=Actor("Игрок A");var actorB=Actor("Игрок B");
+        var item=Zone(ForgeSceneSprite2D.Write(Object("Образец",45),sprite));var portal=Zone(Object("Переход",120),7,second.SceneId);
+        var checkpoint=Zone(Object("Сохранение",35),6);var goal=Zone(Object("Финиш",100));
+        HudText Text(string text,double y,HudBinding? binding=null)=>new(){Id=Guid.NewGuid(),Text=text,Anchor=HudAnchor.TopLeft,OffsetX=8,OffsetY=y,Width=420,Height=28,FontSize=18,Color="#FFFFFF",Binding=binding};
+        first=SceneHud.Write(new ScenePlayer(actorA.Id,80).Write(first with{Name=titleA,Entities=[actorA,item,portal]}),new HudDocument{Version=1,
+            Texts=[Text(titleA,8),Text("Запас: ",40,new HudBinding{Source=HudValueSource.SessionInt,SessionKey=key})]});
+        second=SceneCheckpointAutosave.Write(SceneHud.Write(new ScenePlayer(actorB.Id,80).Write(second with{Entities=[actorB,checkpoint,goal]}),
+            new HudDocument{Version=1,Texts=[Text(titleB,8),Text("Другой регистр: ",40,new HudBinding{Source=HudValueSource.SessionInt,SessionKey=other})]}),true);
+        await _projectService.SaveSceneAsync(project,first);await _projectService.SaveSceneAsync(project,second);
+        var catalog=await _projectService.LoadSceneCatalogAsync(project,second);
+        var pickup=SceneGraphDraft.Create(titleA,ProjectService.GraphTriggers(first),ProjectService.GraphSceneTargets(first,catalog),ProjectService.GraphEntities(first),hudTexts:ProjectService.GraphHudTexts(first));
+        pickup.AttachPersistentCollectible(item,new(key,2,"Запас: "));
+        var firstSource=await ProjectService.SaveSceneGraphAsync(project,first,pickup.Document,null);
+        var report=await ProjectService.ReadProjectSharedKeysAsync(project,second,null,catalog);
+        var remote=report.Rows.Single(r=>r.Key==key);
+        if(report.Incomplete||remote.References.Length!=1||remote.References[0].SceneId!=first.SceneId||remote.References[0].Usage.GraphWrites!=1||
+            !report.Rows.Any(r=>r.Key==other&&r.References.Single().SceneId==second.SceneId)||report.Rows.Any(r=>r.Key.StartsWith(CollectibleScriptSettings.FlagPrefix,StringComparison.Ordinal)))
+            throw new Exception("Project key catalog exact sources or reserved flags incorrect");
+        // A broken remote graph is reported incomplete; remaining valid HUD references still appear.
+        string graphFile=Path.Combine(directory,ProjectService.SceneGraphRelative(first.SceneId));
+        byte[] sourceBytes=File.ReadAllBytes(graphFile);var sourceTime=File.GetLastWriteTimeUtc(graphFile);
+        try
+        {
+            File.WriteAllText(graphFile,"{broken");var partial=await ProjectService.ReadProjectSharedKeysAsync(project,second,null,catalog);
+            if(!partial.Incomplete||partial.UnreadableGraphs!=1||partial.Rows.Single(r=>r.Key==key).References.Single().Usage.GraphWrites!=0)
+                throw new Exception("Project key catalog hid incomplete remote graph");
+            var parsed=System.Text.Json.Nodes.JsonNode.Parse(sourceBytes)??throw new Exception("Project key fixture JSON missing");
+            parsed["nodes"]![0]!["properties"]=null;File.WriteAllText(graphFile,parsed.ToJsonString());
+            var malformed=await ProjectService.ReadProjectSharedKeysAsync(project,second,null,catalog);
+            if(!malformed.Incomplete||malformed.UnreadableGraphs!=1||malformed.Rows.Single(r=>r.Key==key).References.Single().Usage.GraphWrites!=0)
+                throw new Exception("Project key catalog treated structurally malformed graph as complete");
+        }finally{File.WriteAllBytes(graphFile,sourceBytes);File.SetLastWriteTimeUtc(graphFile,sourceTime);}
+        byte[] sceneBytes=File.ReadAllBytes(second.SceneFilePath);
+        async Task Until(Func<bool> ok,string error){for(int i=0;i<240&&!ok();i++)await Task.Delay(40);if(!ok())throw new Exception(error);}
+        static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static T Find<T>(Window window,string name)where T:Control=>window.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+        Button Action(Window window,string resource)=>window.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L(resource));
+        await ShowProjectAsync(project);await SwitchSceneAsync(()=>_projectService.LoadSceneAsync(project,Path.GetFileName(second.SceneFilePath)));
+        RefreshHierarchy(goal.Id);OnAttachVisualScriptClick(this,new RoutedEventArgs());TriggerScriptPickerWindow? picker=null;
+        try
+        {
+            await Until(()=>(picker=OwnedWindows.OfType<TriggerScriptPickerWindow>().SingleOrDefault(w=>w.IsVisible)) is not null,"Project key trigger picker missing");
+            var window=picker??throw new Exception("Project key trigger picker null");Find<ComboBox>(window,"TriggerScriptRecipe").SelectedIndex=5;
+            var input=Find<TextBox>(window,"TriggerObjectiveCounter");var local=Find<ComboBox>(window,"TriggerObjectiveSuggestions");string before=input.Text??"";
+            if(local.Items.Cast<object>().Any(o=>o.ToString()==key)||!local.Items.Cast<object>().Any(o=>o.ToString()==other))throw new Exception("Project key local-only control unexpectedly included remote key");
+            async Task<Window> Open()
+            {
+                Click(Find<Button>(window,"TriggerObjectiveCounterProjectKeys"));
+                await Until(()=>window.OwnedWindows.Any(w=>w.IsVisible&&w.Title==L("ProjectSharedKeysTitle")),"Project key catalog modal missing");
+                return window.OwnedWindows.Single(w=>w.IsVisible&&w.Title==L("ProjectSharedKeysTitle"));
+            }
+            var modal=await Open();
+            try
+            {
+                var search=Find<TextBox>(modal,"ProjectSharedKeysSearch");search.Text=titleA;
+                var list=Find<ListBox>(modal,"ProjectSharedKeysList");await Until(()=>list.Items.Count==1,"Project key scene search did not isolate remote key");
+                list.SelectedItem=list.Items.Cast<object>().Single();await Until(()=>Find<Button>(modal,"ProjectSharedKeysApply").IsEnabled&&Find<TextBlock>(modal,"ProjectSharedKeysDetails").Text!.Contains(first.SceneId.ToString("D")),"Project key exact source details missing");
+                Click(Find<Button>(modal,"ProjectSharedKeysCancel"));await Until(()=>!modal.IsVisible,"Project key cancel not closed");
+            }finally{if(modal.IsVisible)modal.Close();}
+            if(input.Text!=before||await ProjectService.ReadSceneGraphSourceAsync(project,second) is not null)throw new Exception("Project key cancel changed parent field or graph");
+            modal=await Open();
+            try
+            {
+                var list=Find<ListBox>(modal,"ProjectSharedKeysList");list.SelectedItem=list.Items.OfType<ProjectSharedKeyRow>().Single(r=>r.Key==key);
+                var apply=Find<Button>(modal,"ProjectSharedKeysApply");await Until(()=>apply.IsEnabled&&Find<TextBlock>(modal,"ProjectSharedKeysDetails").Text!.Contains(key),"Project key exact chosen row missing");
+                modal.UpdateLayout();await Task.Delay(100);CaptureTestWindow(modal,"project-shared-key-picker");Click(apply);await Until(()=>!modal.IsVisible,"Project key selection not closed");
+            }finally{if(modal.IsVisible)modal.Close();}
+            await Until(()=>input.Text==key,"Project key selection did not copy exact case");
+            if(await ProjectService.ReadSceneGraphSourceAsync(project,second) is not null||!sceneBytes.SequenceEqual(File.ReadAllBytes(second.SceneFilePath)))
+                throw new Exception("Project key selection wrote before recipe apply");
+            Find<TextBox>(window,"TriggerObjectiveThreshold").Text="2";Find<TextBox>(window,"TriggerObjectiveBlockedText").Text=blocked;
+            var insert=Find<Button>(window,"TriggerScriptApply");await Until(()=>insert.IsEnabled,"Project key gate apply disabled");Click(insert);await Until(()=>!window.IsVisible,"Project key recipe not closed");
+        }finally{if(picker?.IsVisible==true)picker.Close();}
+        GraphEditorWindow? graph=null;
+        try
+        {
+            await Until(()=>(graph=OwnedWindows.OfType<GraphEditorWindow>().SingleOrDefault(w=>w.IsVisible)) is not null,"Project key graph authoring missing");
+            var editor=graph??throw new Exception("Project key graph null");Click(Action(editor,"GraphMoreTools"));
+            await Until(()=>Action(editor,"GraphUndo").IsEnabled,"Project key gate Undo missing");Click(Action(editor,"GraphUndo"));
+            await Until(()=>!Action(editor,"GraphUndo").IsEnabled&&Action(editor,"GraphRedo").IsEnabled,"Project key gate not one Undo");Click(Action(editor,"GraphRedo"));
+            Click(Action(editor,"SaveNow"));await Until(()=>!editor.IsVisible,"Project key graph Save not closed");
+        }finally{if(graph?.IsVisible==true)graph.Close(false);}
+        var saved=await ProjectService.ReadSceneGraphSourceAsync(project,second)??throw new Exception("Project key gate source missing");
+        if(!saved.Document.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.BranchSessionInt&&SceneGraphDraft.ReadValue(n,"key")==key&&SceneGraphDraft.ReadValue(n,"value")=="2")||
+            !firstSource.Bytes.SequenceEqual(File.ReadAllBytes(graphFile))||!sceneBytes.SequenceEqual(File.ReadAllBytes(second.SceneFilePath)))
+            throw new Exception("Project key gate changed source or selected wrong key");
+        await SwitchSceneAsync(()=>_projectService.LoadSceneAsync(project,Path.GetFileName(first.SceneFilePath)));
+        try
+        {
+            OnRunClick(this,new RoutedEventArgs());OnPauseRuntimeClick(this,new RoutedEventArgs());
+            var world=_runtimeService??throw new Exception("Project key F5 missing");await Task.Delay(80);world.SetPreviewFocus(true);
+            world.SetMovementKey(3,true);for(int i=0;i<240&&_runtimeScene?.SceneId!=second.SceneId;i++)OnStepRuntimeClick(this,new RoutedEventArgs());
+            if(_runtimeScene?.SceneId!=second.SceneId||_runtimeService?.SessionState.Read(key)!=2)throw new Exception("Project key F5 transition lost carry");
+            world=_runtimeService??throw new Exception("Project key destination world missing");await Task.Delay(80);world.SetPreviewFocus(true);world.SetMovementKey(3,true);
+            for(int i=0;i<240&&!world.GameEnded;i++)OnStepRuntimeClick(this,new RoutedEventArgs());world.SetMovementKey(3,false);
+            if(!world.GameWon||world.SessionState.Read(key)!=2||world.SessionState.Read(other)!=0)throw new Exception("Project key F5 wrong exact gate state");
+        }finally{StopRuntime();}
+        string runtime=Path.Combine(root.FullName,"ProjectKeyRuntime"),parent=Path.Combine(root.FullName,"ProjectKeyExport"),saves=Path.Combine(root.FullName,"ProjectKeySaves");
+        Directory.CreateDirectory(Path.Combine(runtime,"Engine"));Directory.CreateDirectory(Path.Combine(runtime,"Editor"));Directory.CreateDirectory(parent);
+        File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");WriteRuntimeFixtureManifest(runtime);
+        string data=Path.Combine(Path.GetDirectoryName(await ProjectService.ExportGameAsync(runtime,parent,project,first))!,"Data","Project.forgeproj");
+        var exported=await _projectService.OpenAsync(data);var auto=CheckpointSaveStore.Autosave(saves,exported.ProjectId);var game=RuntimePreviewWindow.OpenGame(data,saves);
+        bool Displays(string t)=>game.GetVisualDescendants().OfType<TextBlock>().Any(label=>label.IsEffectivelyVisible&&label.Text==t);
+        void Move(bool down)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=down?KeyDownEvent:KeyUpEvent,PhysicalKey=PhysicalKey.D});
+        void Show(){game.Width=640;game.Height=420;game.Show();}
+        try
+        {
+            Show();await Until(()=>Displays(titleA)&&Displays("Запас: 0"),"Project key exported start missing");
+            Move(true);await Until(()=>Displays(titleB),"Project key exported transition failed");Move(false);
+            Move(true);await Until(()=>auto.Exists()&&auto.Load().ZoneId==checkpoint.Id&&auto.Load().Session.Any(v=>v.Key==key&&v.Value==2),"Project key carried checkpoint missing");Move(false);
+        }finally{game.Close();}
+        game=RuntimePreviewWindow.OpenGame(data,saves);
+        try
+        {
+            Show();await Until(()=>Displays(titleA),"Project key fresh reopen missing");game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.Escape});game.UpdateLayout();
+            var slots=game.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="GameSaveSlotChoice");slots.SelectedIndex=CheckpointSaveStore.SlotCount;
+            var load=Action(game,"GameLoadCheckpoint");await Until(()=>load.IsEffectivelyVisible&&load.IsEnabled,"Project key actual slot unavailable");Click(load);
+            await Until(()=>Displays(titleB)&&Displays("Другой регистр: 0"),"Project key restored wrong scene or case");
+            Move(true);await Until(()=>Displays(L("ScriptObjectiveReached")),"Project key restored objective gate failed");Move(false);
+            game.UpdateLayout();await Task.Delay(100);CaptureTestWindow(game,"project-shared-key-victory");
+        }finally{game.Close();}
+    }
+
+    /// <summary>Reconfigure an actual Vault portal, preserve both old checkpoint scene identities and carried keys.</summary>
+    private async Task VerifyExistingLockedPortalEditAsync(DirectoryInfo root)
+    {
+        const string keys="Vault.Keys",core="Vault.Core",alternateTitle="Новая комната доступа",blocked="Нужен хотя бы один ключ.";
+        string L(string resource)=>EditorLocalization.Get(resource);
+        var project=await _projectService.CreateFromTemplateAsync(root.FullName,"Настройка доступа",Path.GetFullPath("samples/2D-Demo"),vaultEscape:true);
+        var camp=await _projectService.LoadMainSceneAsync(project);var initialCatalog=await _projectService.LoadSceneCatalogAsync(project);
+        var vault=initialCatalog.Single(s=>s.SceneId!=camp.SceneId);var alt=await _projectService.CreateSceneAsync(project,alternateTitle);
+        var actor=SceneBox2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Игрок"},new ForgeTransform2D(0,0,0,1,1)),new SceneBox2D(4,4));
+        HudText Text(string text,double y,HudBinding? binding=null)=>new(){Id=Guid.NewGuid(),Text=text,Anchor=HudAnchor.TopLeft,OffsetX=8,OffsetY=y,Width=420,Height=28,FontSize=18,Color="#FFFFFF",Binding=binding};
+        alt=SceneHud.Write(new ScenePlayer(actor.Id,80).Write(alt with{Entities=[actor]}),new HudDocument{Version=1,
+            Texts=[Text(alternateTitle,8),Text(L("VaultEscapeKeys"),40,new HudBinding{Source=HudValueSource.SessionInt,SessionKey=keys}),
+                Text(L("VaultEscapeCoreCount"),72,new HudBinding{Source=HudValueSource.SessionInt,SessionKey=core})]});
+        await _projectService.SaveSceneAsync(project,alt);var catalog=await _projectService.LoadSceneCatalogAsync(project,camp);
+        var gate=camp.Entities.Single(e=>e.Name==L("VaultEscapeGate"));var button=SceneHud.Read(camp).Buttons.Single();var player=ScenePlayer.Read(camp).Id;
+        var campSave=camp.Entities.Single(e=>SceneBox2D.Read(e)?.TriggerAction==6);var vaultSave=vault.Entities.Single(e=>SceneBox2D.Read(e)?.TriggerAction==6);
+        var source=await ProjectService.ReadSceneGraphSourceAsync(project,camp)??throw new Exception("Locked edit source missing");
+        SceneGraphDraft Draft(GraphDocument doc)=>new(doc,ProjectService.GraphTriggers(camp),ProjectService.GraphSceneTargets(camp,catalog),
+            ProjectService.GraphEntities(camp),ProjectService.GraphButtons(camp),ProjectService.GraphHudElements(camp),hudTexts:ProjectService.GraphHudTexts(camp));
+        var fixture=Draft(source.Document);var shape=fixture.LockedPortalEdits(camp).Single();
+        var values=shape.Initial with{Required=1,BlockMessage=blocked,Key="J",Destination=alt.SceneId};
+        if(shape.Trigger!=gate.Id||shape.Button!=button.Id||shape.Required!=2||shape.Destination!=vault.SceneId||fixture.ApplyLockedPortalEdit(camp,shape,shape.Initial)||fixture.CanUndo)
+            throw new Exception("Locked edit initial shape or no-op incorrect");
+        foreach(var invalid in new[]{values with{Key="W"},values with{Key=null},values with{CounterKey="Wrong.Key"},values with{Button=null},values with{Required=0},values with{Destination=camp.SceneId}})
+        {
+            try{fixture.ApplyLockedPortalEdit(camp,shape,invalid);throw new Exception("Locked edit invalid choice accepted");}catch(InvalidOperationException){}
+            if(!ReferenceEquals(fixture.Document,source.Document)||fixture.CanUndo)throw new Exception("Invalid locked edit changed graph");
+        }
+        var customized=Draft(source.Document with{Nodes=source.Document.Nodes.Select(n=>n.Id==shape.Failure?n with{Properties=new(n.Properties){["text"]=System.Text.Json.JsonSerializer.SerializeToElement("Чужая подпись")}}:n).ToArray()});
+        if(customized.LockedPortalEdits(camp).Length!=0)throw new Exception("Locked edit accepted custom failure");
+        var occupied=Draft(source.Document);var eventNode=occupied.AddNode(GraphNodeTypes.KeyDown,40,8000);occupied.SetProperties(eventNode,"J",null,0);occupied.Connect(eventNode,"out",occupied.AddNode(GraphNodeTypes.End,320,8000));
+        if(occupied.LockedPortalEdits(camp).Single().FreeKeys.Contains("J"))throw new Exception("Locked edit offered occupied key");
+        if(!fixture.ApplyLockedPortalEdit(camp,shape,values))throw new Exception("Locked edit direct apply failed");
+        var state=new GraphSessionState();var instance=fixture.Compile().Instantiate(session:state);instance.Start();instance.Enter(gate.Id);
+        if(instance.KeyChanged("J",true,GraphCompiler.MaxNodes).Message!=shape.FailurePrefix(values)+"0")throw new Exception("Locked edit new threshold refused incorrectly");
+        instance.KeyChanged("J",false,GraphCompiler.MaxNodes);state.TryWrite(keys,1);
+        if(instance.KeyChanged("E",true,GraphCompiler.MaxNodes).Commands.Any(c=>c.Kind==GraphGameCommandKind.ChangeScene)||
+            !instance.KeyChanged("J",true,GraphCompiler.MaxNodes).Commands.Any(c=>c.Kind==GraphGameCommandKind.ChangeScene&&c.SceneId==alt.SceneId)||state.Read(keys)!=1)
+            throw new Exception("Locked edit threshold/key/target incorrectly applied");
+        string runtime=Path.Combine(root.FullName,"LockedEditRuntime"),oldParent=Path.Combine(root.FullName,"LockedEditOld"),newParent=Path.Combine(root.FullName,"LockedEditNew"),saves=Path.Combine(root.FullName,"LockedEditSaves");
+        Directory.CreateDirectory(Path.Combine(runtime,"Engine"));Directory.CreateDirectory(Path.Combine(runtime,"Editor"));Directory.CreateDirectory(oldParent);Directory.CreateDirectory(newParent);
+        File.WriteAllText(Path.Combine(runtime,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(runtime,"Engine/forge_abi.dll"),"fixture");WriteRuntimeFixtureManifest(runtime);
+        string Data(string exe)=>Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj");
+        string data=Data(await ProjectService.ExportGameAsync(runtime,oldParent,project,camp));var exported=await _projectService.OpenAsync(data);var auto=CheckpointSaveStore.Autosave(saves,exported.ProjectId);
+        var game=RuntimePreviewWindow.OpenGame(data,saves);
+        bool Displays(string t)=>game.GetVisualDescendants().OfType<TextBlock>().Any(label=>label.IsEffectivelyVisible&&label.Text==t);
+        bool State(int stock,int found)=>Displays(L("VaultEscapeKeys")+stock)&&Displays(L("VaultEscapeCoreCount")+found);
+        async Task Until(Func<bool> ok,string error){for(int i=0;i<240&&!ok();i++)await Task.Delay(40);if(!ok())throw new Exception(error);}
+        void Move(PhysicalKey k,bool down)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=down?KeyDownEvent:KeyUpEvent,PhysicalKey=k});
+        void Show(){game.Width=640;game.Height=420;game.Show();}
+        static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        void Enter()=>Click(game.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid tag&&tag==button.Id));
+        Border? Marker(Guid? id)=>game.GetVisualDescendants().OfType<Border>().FirstOrDefault(b=>b.Tag is Guid tag&&tag==id&&b.IsEffectivelyVisible);
+        static double Center(Border visual)=>Canvas.GetLeft(visual)+visual.Width*.5;
+        bool AtGate()=>Marker(player) is {} p&&Marker(gate.Id) is {} zone&&Center(p)>=Center(zone);
+        CheckpointSave campSnapshot,vaultSnapshot;
+        try
+        {
+            Show();await Until(()=>State(0,0),"Locked edit old initial state missing");
+            Move(PhysicalKey.D,true);await Until(()=>AtGate()&&Displays(shape.NearPrompt(shape.Initial))&&State(2,0)&&auto.Exists()&&auto.Load().ZoneId==campSave.Id,"Locked edit old camp save missing");Move(PhysicalKey.D,false);
+            campSnapshot=auto.Load();Enter();await Until(()=>Displays(L("VaultEscapeVault"))&&State(2,0),"Locked edit original destination not reached");
+            Move(PhysicalKey.D,true);await Until(()=>auto.Exists()&&auto.Load().ZoneId==vaultSave.Id&&State(2,1),"Locked edit old vault save missing");Move(PhysicalKey.D,false);vaultSnapshot=auto.Load();
+        }finally{game.Close();}
+        byte[] beforeScene=File.ReadAllBytes(camp.SceneFilePath),graphBefore=source.Bytes.ToArray(),destinationBytes=File.ReadAllBytes(alt.SceneFilePath);
+        var destinationTime=File.GetLastWriteTimeUtc(alt.SceneFilePath);
+        await ShowProjectAsync(project);var opening=ShowSceneGraphAsync();GraphEditorWindow? graph=null;
+        static T Find<T>(Window window,string name)where T:Control=>window.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+        Button Action(Window window,string key)=>window.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L(key));
+        try
+        {
+            await Until(()=>(graph=OwnedWindows.OfType<GraphEditorWindow>().SingleOrDefault(w=>w.IsVisible)) is not null,"Locked edit graph missing");
+            var editor=graph??throw new Exception("Locked edit graph null");Click(Action(editor,"GraphMoreTools"));
+            async Task<Window> Open()
+            {
+                var launch=Find<Button>(editor,"GraphLockedPortalEditButton");await Until(()=>launch.IsEffectivelyVisible,"Locked edit action missing");Click(launch);
+                await Until(()=>editor.OwnedWindows.Any(w=>w.IsVisible&&w.Title==L("ScriptLockedPortalEditTitle")),"Locked edit modal missing");
+                return editor.OwnedWindows.Single(w=>w.IsVisible&&w.Title==L("ScriptLockedPortalEditTitle"));
+            }
+            void Configure(Window modal)
+            {
+                Find<TextBox>(modal,"LockedPortalEditRequired").Text="1";Find<TextBox>(modal,"LockedPortalEditHint").Text=blocked;
+                var key=Find<ComboBox>(modal,"LockedPortalEditKey");key.SelectedItem="J";
+                var destination=Find<ComboBox>(modal,"LockedPortalEditDestination");destination.SelectedItem=destination.Items.OfType<PortalRepairWindow.Destination>().Single(d=>d.Id==alt.SceneId);
+            }
+            var modal=await Open();
+            try
+            {
+                var apply=Find<Button>(modal,"LockedPortalEditApply");var key=Find<ComboBox>(modal,"LockedPortalEditKey");
+                if(apply.IsEnabled||key.Items.Cast<object>().Any(o=>o.ToString()=="W"))throw new Exception("Locked edit implicit or movement selection");
+                Configure(modal);await Until(()=>apply.IsEnabled&&Find<TextBlock>(modal,"LockedPortalEditPreview").Text!.Contains(alt.SceneId.ToString("D"))&&Find<TextBlock>(modal,"LockedPortalEditPreview").Text!.Contains(keys),"Locked edit preview missing exact target/key");
+                Find<TextBox>(modal,"LockedPortalEditRequired").Text="0";await Until(()=>!apply.IsEnabled,"Locked edit zero accepted");
+                Click(Find<Button>(modal,"LockedPortalEditReset"));await Until(()=>!apply.IsEnabled&&key.SelectedItem?.ToString()=="E","Locked edit reset failed");
+                Configure(modal);await Until(()=>apply.IsEnabled,"Locked edit valid changes disabled");Click(Find<Button>(modal,"LockedPortalEditCancel"));await Until(()=>!modal.IsVisible,"Locked edit cancel missing");
+            }finally{if(modal.IsVisible)modal.Close();}
+            if(Action(editor,"GraphUndo").IsEnabled)throw new Exception("Locked edit cancel changed draft");
+            modal=await Open();
+            try
+            {
+                Configure(modal);var apply=Find<Button>(modal,"LockedPortalEditApply");await Until(()=>apply.IsEnabled,"Locked edit stale test setup");
+                File.AppendAllText(alt.SceneFilePath,"\n");Click(apply);await Until(()=>!modal.IsVisible,"Locked edit stale modal not closed");
+                await Until(()=>editor.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text==L("ScriptLockedPortalEditUnsupported")),"Locked edit stale destination not rejected");
+                if(Action(editor,"GraphUndo").IsEnabled)throw new Exception("Locked edit stale destination changed graph");
+            }finally{if(modal.IsVisible)modal.Close();File.WriteAllBytes(alt.SceneFilePath,destinationBytes);File.SetLastWriteTimeUtc(alt.SceneFilePath,destinationTime);}
+            modal=await Open();
+            try{Configure(modal);var apply=Find<Button>(modal,"LockedPortalEditApply");await Until(()=>apply.IsEnabled,"Locked edit valid setup disabled");modal.UpdateLayout();await Task.Delay(100);CaptureTestWindow(modal,"locked-portal-edit-preview");Click(apply);await Until(()=>!modal.IsVisible,"Locked edit apply failed");}
+            finally{if(modal.IsVisible)modal.Close();}
+            await Until(()=>Action(editor,"GraphUndo").IsEnabled,"Locked edit Undo missing");Click(Action(editor,"GraphUndo"));await Until(()=>!Action(editor,"GraphUndo").IsEnabled&&Action(editor,"GraphRedo").IsEnabled,"Locked edit not one Undo");
+            Click(Action(editor,"GraphRedo"));await Until(()=>Action(editor,"GraphUndo").IsEnabled,"Locked edit Redo missing");
+            Click(Action(editor,"SaveNow"));await Until(()=>!editor.IsVisible,"Locked edit save not closed");await opening;
+        }finally{if(graph?.IsVisible==true)graph.Close(false);await opening;}
+        var saved=await ProjectService.ReadSceneGraphSourceAsync(project,camp)??throw new Exception("Locked edit saved graph missing");var edited=Draft(saved.Document).LockedPortalEdits(camp).Single();
+        var touched=new[]{shape.Condition,shape.Failure,shape.Transition,shape.Prompt,shape.KeyNode!.Value}.ToHashSet();
+        var reversed=saved.Document with{Nodes=saved.Document.Nodes.Select(n=>touched.Contains(n.Id)?source.Document.Nodes.Single(old=>old.Id==n.Id):n).ToArray()};
+        if(edited.Initial!=values||edited.Entry!=shape.Entry||!graphBefore.SequenceEqual(GraphJson.Serialize(reversed))||!beforeScene.SequenceEqual(File.ReadAllBytes(camp.SceneFilePath)))
+            throw new Exception("Locked edit changed other graph data or scene");
+        try
+        {
+            OnRunClick(this,new RoutedEventArgs());OnPauseRuntimeClick(this,new RoutedEventArgs());var world=_runtimeService??throw new Exception("Locked edit F5 missing");await Task.Delay(80);world.SetPreviewFocus(true);
+            void Step(int ticks){for(int i=0;i<ticks;i++)OnStepRuntimeClick(this,new RoutedEventArgs());}
+            world.SetMovementKey(3,true);for(int i=0;i<200&&world.CaptureSnapshot().Single(e=>e.Id==player).Transform.PositionX<70;i++)Step(1);world.SetMovementKey(3,false);
+            if(world.SessionState.Read(keys)!=2||world.LogicStatus!=edited.NearPrompt(values))throw new Exception("Locked edit F5 new prompt or carried keys missing");
+            world.SetGraphKey("E",true);Step(1);world.SetGraphKey("E",false);Step(1);if(_runtimeScene?.SceneId!=camp.SceneId)throw new Exception("Locked edit old key still active");
+            world.SetGraphKey("J",true);Step(1);if(_runtimeScene?.SceneId!=alt.SceneId||_runtimeService?.SessionState.Read(keys)!=2)throw new Exception("Locked edit F5 wrong transition or spent keys");
+        }finally{StopRuntime();}
+        data=Data(await ProjectService.ExportGameAsync(runtime,newParent,project,camp));
+        async Task Load(CheckpointSave snapshot,string profile)
+        {
+            CheckpointSaveStore.Autosave(profile,exported.ProjectId).Save(snapshot);game=RuntimePreviewWindow.OpenGame(data,profile);Show();
+            await Until(()=>State(0,0),"Locked edit fresh re-export initial state missing");game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.Escape});game.UpdateLayout();
+            var slots=game.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="GameSaveSlotChoice");slots.SelectedIndex=CheckpointSaveStore.SlotCount;
+            var load=Action(game,"GameLoadCheckpoint");await Until(()=>load.IsEffectivelyVisible&&load.IsEnabled,"Locked edit old slot unavailable");Click(load);
+        }
+        await Load(campSnapshot,Path.Combine(root.FullName,"LockedEditCampSave"));
+        try
+        {
+            await Until(()=>Displays(L("VaultEscapeCamp"))&&State(2,0),"Locked edit old camp snapshot lost");
+            Move(PhysicalKey.D,true);await Until(()=>AtGate()&&Displays(edited.NearPrompt(values)),"Locked edit restored new prompt missing");Move(PhysicalKey.D,false);
+            Enter();await Until(()=>Displays(alternateTitle)&&State(2,0),"Locked edit old stock/new HUD route incorrect");game.UpdateLayout();await Task.Delay(100);CaptureTestWindow(game,"locked-portal-edited-destination");
+        }finally{game.Close();}
+        await Load(vaultSnapshot,Path.Combine(root.FullName,"LockedEditVaultSave"));
+        try{await Until(()=>Displays(L("VaultEscapeVault"))&&State(2,1),"Locked edit moved an old vault save or lost inventory");}
+        finally{game.Close();}
+    }
+
     /// <summary>Insert live inventory counters using the actual HUD editor, then play and reopen the same quest.</summary>
     private async Task VerifyInventoryHudCountersAsync(DirectoryInfo root)
     {

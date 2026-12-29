@@ -258,7 +258,7 @@ public partial class MainWindow
 
         WriteRuntimeFixtureManifest(runtime, "nested\\notice.txt");
         ready = await Scan(active);
-        var readyWindow = new GameExportReadinessWindow(_ => Task.FromResult(ready), true);
+        var readyWindow = new GameExportReadinessWindow(token => ProjectService.InspectGameExportAsync(runtime, project, active, true, token), true);
         var choiceTask = readyWindow.ShowDialog<GameExportReadinessDecision?>(this);
         Guid? selectedEntry;
         try
@@ -272,6 +272,21 @@ public partial class MainWindow
             if (!picker.IsEnabled || picker.Items.Count != 2 || picker.SelectedIndex != 0 ||
                 picker.SelectedItem?.ToString()?.Contains(first.Name) != true)
                 throw new Exception("Project default startup selection lost after preflight.");
+            picker.SelectedIndex = 1;
+            // A fresh inspection must revoke the earlier report immediately and reflect actual repaired or missing files.
+            var refresh = Find<Button>(readyWindow, "ExportReadinessRefresh");
+            File.Delete(sourceImage);
+            Click(refresh);
+            if (next.IsEnabled || refresh.IsEnabled) throw new Exception("Stale export report was usable while rechecking");
+            Click(next);
+            if (!readyWindow.IsVisible) throw new Exception("Pending recheck allowed export");
+            await Until(() => refresh.IsEnabled && Find<TextBox>(readyWindow, "ExportReadinessReport").Text?.Contains("EXPORT_ASSET_MISSING", StringComparison.Ordinal) == true,
+                "Recheck did not observe missing asset");
+            if (next.IsEnabled || picker.IsVisible) throw new Exception("Blocked recheck retained old scene approval");
+            File.WriteAllBytes(sourceImage, image);
+            Click(refresh);
+            await Until(() => next.IsEnabled && refresh.IsEnabled, "Repaired asset did not pass recheck");
+            if (picker.SelectedIndex != 0 || !picker.IsEnabled) throw new Exception("Recheck did not reset startup choice");
             picker.SelectedIndex = 1;
             CaptureTestWindow(readyWindow, "export-readiness-ready");
             Click(next);

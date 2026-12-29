@@ -23,13 +23,35 @@ internal sealed class TriggerScriptPickerWindow : Window
 {
     internal TriggerScriptPickerWindow(bool canCollect = false, IReadOnlyList<string>? counterKeys = null,
         bool canObjective = false, IReadOnlyList<PortalRepairWindow.Destination>? destinations = null,
-        bool canQuest = false, IReadOnlyList<string>? questKeys = null, IReadOnlyList<HudButton>? questButtons = null, IReadOnlySet<string>? occupiedKeys = null)
+        bool canQuest = false, IReadOnlyList<string>? questKeys = null, IReadOnlyList<HudButton>? questButtons = null, IReadOnlySet<string>? occupiedKeys = null,Func<Task<ProjectSharedKeyReport>>? projectKeys=null)
     {
         Title = EditorLocalization.Get("AttachScript");
         Width = 550; Height = 530; MinWidth = 400; MinHeight = 340;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         var grid = new Grid { Margin = new Thickness(16), RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 12 };
         var body = new StackPanel { Spacing = 8 };
+        ProjectSharedKeyReport? projectKeyReport=null;
+        var projectKeyError=new TextBlock{Name="TriggerProjectKeysError",TextWrapping=TextWrapping.Wrap,Foreground=Brushes.Gold,IsVisible=false};
+        Button ProjectKeyButton(TextBox field)
+        {
+            var button=new Button{Name=field.Name+"ProjectKeys",Content=EditorLocalization.Get("ProjectSharedKeysOpen"),IsVisible=projectKeys is not null};
+            button.Click+=async(_,_)=>
+            {
+                if(projectKeys is null||!IsVisible)return;
+                button.IsEnabled=false;projectKeyError.IsVisible=false;
+                try
+                {
+                    projectKeyReport??=await projectKeys();
+                    if(!IsVisible)return;
+                    var value=await new ProjectSharedKeysWindow(projectKeyReport,field.Text??"").ShowDialog<string?>(this);
+                    if(value is not null&&IsVisible)field.Text=value;
+                }
+                catch(Exception error){projectKeyError.Text=error.Message;projectKeyError.IsVisible=true;}
+                finally{button.IsEnabled=true;}
+            };
+            return button;
+        }
+
         body.Children.Add(new TextBlock { Text = EditorLocalization.Get("ScriptHelp"), TextWrapping = TextWrapping.Wrap });
         var recipes = new ComboBox
         {
@@ -65,7 +87,7 @@ internal sealed class TriggerScriptPickerWindow : Window
         suggestions.IsVisible = suggestions.Items.Count != 0;
         var preview = new TextBlock { Name = "TriggerCollectiblePreview", TextWrapping = TextWrapping.Wrap, Opacity = .8 };
         collect.Children.Add(new TextBlock { Text = EditorLocalization.Get("ScriptCollectibleCounter") });
-        collect.Children.Add(counter); collect.Children.Add(suggestions);
+        collect.Children.Add(counter); collect.Children.Add(suggestions);collect.Children.Add(ProjectKeyButton(counter));
         collect.Children.Add(new TextBlock { Text = EditorLocalization.Get("ScriptInteractionStep") }); collect.Children.Add(collectAmount);
         collect.Children.Add(new TextBlock { Text = EditorLocalization.Get("ScriptInteractionPrefix") }); collect.Children.Add(collectPrefix);
         collect.Children.Add(preview);
@@ -86,7 +108,7 @@ internal sealed class TriggerScriptPickerWindow : Window
             PlaceholderText = EditorLocalization.Get("ScriptObjectiveChooseScene"), ItemsSource = (destinations ?? []).ToArray(), SelectedIndex = -1 };
         var goalPreview = new TextBlock { Name = "TriggerObjectivePreview", TextWrapping = TextWrapping.Wrap, Opacity = .8 };
         objective.Children.Add(new TextBlock { Text = EditorLocalization.Get("ScriptCollectibleCounter") });
-        objective.Children.Add(goalKey); objective.Children.Add(goalSuggestions);
+        objective.Children.Add(goalKey); objective.Children.Add(goalSuggestions);objective.Children.Add(ProjectKeyButton(goalKey));
         objective.Children.Add(new TextBlock { Text = EditorLocalization.Get("ScriptObjectiveThreshold") }); objective.Children.Add(threshold);
         var secondKey=new TextBox{Name="TriggerCompositeKey",Text="Switch.Enabled",MaxLength=GraphSessionState.MaxKeyLength};
         var secondSuggestions=new ComboBox{Name="TriggerCompositeSuggestions",HorizontalAlignment=HorizontalAlignment.Stretch,
@@ -95,7 +117,7 @@ internal sealed class TriggerScriptPickerWindow : Window
         var secondThreshold=new TextBox{Name="TriggerCompositeThreshold",Text="1",MaxLength=7};
         var conditionMode=new ComboBox{Name="TriggerCompositeMode",ItemsSource=new[]{EditorLocalization.Get("ScriptCompositeAll"),EditorLocalization.Get("ScriptCompositeAny")},SelectedIndex=0,HorizontalAlignment=HorizontalAlignment.Stretch};
         var secondPanel=new StackPanel{Spacing=6,IsVisible=false,Children={
-            new TextBlock{Text=EditorLocalization.Get("ScriptCompositeSecondKey")},secondKey,secondSuggestions,
+            new TextBlock{Text=EditorLocalization.Get("ScriptCompositeSecondKey")},secondKey,secondSuggestions,ProjectKeyButton(secondKey),
             new TextBlock{Text=EditorLocalization.Get("ScriptObjectiveThreshold")},secondThreshold,
             new TextBlock{Text=EditorLocalization.Get("ScriptCompositeMode")},conditionMode}};
         objective.Children.Add(secondPanel);
@@ -131,7 +153,7 @@ internal sealed class TriggerScriptPickerWindow : Window
             PlaceholderText = EditorLocalization.Get("ScriptObjectiveChooseScene"), HorizontalAlignment = HorizontalAlignment.Stretch };
         var questPreview = new TextBlock { Name = "TriggerQuestPreview", TextWrapping = TextWrapping.Wrap, Opacity = .8 };
         var numbers = new Grid { ColumnDefinitions = new("3*,2*"), ColumnSpacing = 8 };
-        var counterPanel = new StackPanel { Spacing = 4, Children = { Label("ScriptCollectibleCounter"),questCounter,questSuggestions } };
+        var counterPanel = new StackPanel { Spacing = 4, Children = { Label("ScriptCollectibleCounter"),questCounter,questSuggestions,ProjectKeyButton(questCounter) } };
         var amountLabel=Label("ScriptQuestRequired");
         var amountPanel = new StackPanel { Spacing = 4, Children = { amountLabel,requiredAmount } };
         Grid.SetColumn(amountPanel,1);numbers.Children.Add(counterPanel);numbers.Children.Add(amountPanel);quest.Children.Add(numbers);
@@ -145,7 +167,7 @@ internal sealed class TriggerScriptPickerWindow : Window
             PlaceholderText=EditorLocalization.Get("ScriptQuestRewardOptional") };
         var rewardAmount=new TextBox { Name="TriggerQuestRewardAmount", Text="1", MaxLength=7 };
         var rewardKeyLabel=Label("ScriptQuestRewardKey");
-        var rewardKeyColumn=new StackPanel { Spacing=4, Children={rewardKeyLabel,rewardKey} };
+        var rewardKeyColumn=new StackPanel { Spacing=4, Children={rewardKeyLabel,rewardKey,ProjectKeyButton(rewardKey)} };
         var rewardAmountColumn=new StackPanel { Spacing=4, Children={Label("ScriptQuestRewardAmount"),rewardAmount} };
         Grid.SetColumn(rewardAmountColumn,1);rewardPanel.Children.Add(rewardKeyColumn);rewardPanel.Children.Add(rewardAmountColumn);
         quest.Children.Add(rewardPanel);
@@ -168,7 +190,7 @@ internal sealed class TriggerScriptPickerWindow : Window
         var switchOn=new TextBox{Name="TriggerSwitchOn",Text=switchDefaults.OnText,MaxLength=160};
         var switchOff=new TextBox{Name="TriggerSwitchOff",Text=switchDefaults.OffText,MaxLength=160};
         var switchPreview=new TextBlock{Name="TriggerSwitchPreview",TextWrapping=TextWrapping.Wrap,Opacity=.8};
-        var switchPanel=new StackPanel{Spacing=6,IsVisible=false,Children={Label("ScriptSwitchState"),switchState,switchSuggestions,
+        var switchPanel=new StackPanel{Spacing=6,IsVisible=false,Children={Label("ScriptSwitchState"),switchState,switchSuggestions,ProjectKeyButton(switchState),
             Label("GraphConsumableKey"),switchKey,Label("GraphConsumableButton"),switchButton,Label("ScriptSwitchOnText"),switchOn,
             Label("ScriptSwitchOffText"),switchOff,switchPreview,Label("ScriptSwitchHelp")}};
         body.Children.Add(switchPanel);
@@ -183,7 +205,7 @@ internal sealed class TriggerScriptPickerWindow : Window
         var progressEnter=new TextBox{Name="TriggerProgressEnter",Text=defaultsProgress.EnterText,MaxLength=160};
         var progressComplete=new TextBox{Name="TriggerProgressComplete",Text=defaultsProgress.CompleteText,MaxLength=160};
         var progressPreview=new TextBlock{Name="TriggerProgressPreview",TextWrapping=TextWrapping.Wrap,Opacity=.8};
-        var progressPanel=new StackPanel{Spacing=6,IsVisible=false,Children={Label("ScriptCollectibleCounter"),progressKey,progressSuggestions,
+        var progressPanel=new StackPanel{Spacing=6,IsVisible=false,Children={Label("ScriptCollectibleCounter"),progressKey,progressSuggestions,ProjectKeyButton(progressKey),
             Label("ScriptProgressTarget"),progressTarget,Label("ScriptProgressGain"),progressGain,Label("ScriptProgressInterval"),progressInterval,
             Label("ScriptProgressEnter"),progressEnter,Label("ScriptProgressComplete"),progressComplete,progressPreview,Label("ScriptProgressHelp")}};
         body.Children.Add(progressPanel);
@@ -245,13 +267,13 @@ internal sealed class TriggerScriptPickerWindow : Window
         var routeSecond=new ComboBox{Name="TriggerChoicePortalSecond",ItemsSource=(destinations??[]).ToArray(),SelectedIndex=-1,HorizontalAlignment=HorizontalAlignment.Stretch};
         var routeBlock=new TextBox{Name="TriggerChoicePortalBlocked",Text=routeDefaults.BlockMessage,MaxLength=160};
         var routePreview=new TextBlock{Name="TriggerChoicePortalPreview",TextWrapping=TextWrapping.Wrap,Opacity=.8};
-        var routePanel=new StackPanel{Spacing=6,IsVisible=false,Children={Label("ScriptBranchState"),routeKey,routeSuggestions,
+        var routePanel=new StackPanel{Spacing=6,IsVisible=false,Children={Label("ScriptBranchState"),routeKey,routeSuggestions,ProjectKeyButton(routeKey),
             Label("ScriptChoicePortalFirst"),routeFirst,Label("ScriptChoicePortalSecond"),routeSecond,Label("ScriptChoicePortalBlockLabel"),routeBlock,routePreview,Label("ScriptChoicePortalHelp")}};
         body.Children.Add(routePanel);
         static TextBlock Label(string resource)=>new(){Text=EditorLocalization.Get(resource),TextWrapping=TextWrapping.Wrap};
 
         var status = new TextBlock { Name = "TriggerScriptStatus", Foreground = Brushes.Gold, TextWrapping = TextWrapping.Wrap };
-        body.Children.Add(status);
+        body.Children.Add(projectKeyError);body.Children.Add(status);
         grid.Children.Add(new ScrollViewer { Content = body });
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8 };
         var cancel = new Button { Name = "TriggerScriptCancel", Content = EditorLocalization.Get("Cancel") };

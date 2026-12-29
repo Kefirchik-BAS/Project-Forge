@@ -25,6 +25,7 @@ public partial class MainWindow
     {
         var items = _currentScene?.Entities ?? [];
         var ids = SelectedIds().ToHashSet();
+        ObjectArrayMenu.IsEnabled = ids.Count > 0 && !ids.Overlaps(_fixedObjects) && !ids.Overlaps(_hiddenObjects);
         bool up = false, down = false;
         if (!ids.Overlaps(_fixedObjects))
             for (int i = 1; i < items.Length; i++)
@@ -129,6 +130,7 @@ public partial class MainWindow
             Add("HierarchyParentTitle", () => OnChangeHierarchyParentClick(this, new RoutedEventArgs()), ChangeHierarchyParentButton.IsEnabled);
             Add("FocusObjectsMenu", FocusSelection);
             Add("MenuDuplicate", DuplicateSelection);
+            Add("ObjectArrayTitle", () => OnObjectArrayClick(this, new RoutedEventArgs()), ObjectArrayMenu.IsEnabled);
             Add("CopyObjectsMenu", () => CopySelection(false));
             Add("CutObjectsMenu", () => CopySelection(true), !SelectedIds().Any(_fixedObjects.Contains));
         }

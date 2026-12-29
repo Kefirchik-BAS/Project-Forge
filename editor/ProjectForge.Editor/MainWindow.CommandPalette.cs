@@ -37,6 +37,7 @@ public partial class MainWindow
         yield return Tool("MaterialAudit", "проверка материалов ссылки material usage audit", OnMaterialAuditClick);
         yield return Tool("DependencyTitle", "зависимости ссылки ресурсы поиск dependencies references usage", OnDependencySearchClick);
         yield return Bound("MaterialsTitle", keys.Materials, "материалы materials", OnMaterialsClick);
+        if (_layoutOpen) yield return Tool("PrefabCatalog", "каталог шаблоны префаб поиск предпросмотр prefab visual catalog preview", OnPrefabCatalogClick);
         if (SaveBranchPrefabButton.IsEnabled) yield return Tool("SaveBranchPrefab", "сохранить ветвь шаблон префаб branch prefab save", OnSaveBranchPrefabClick);
         if (_layoutOpen) yield return Tool("SceneObjectFindMenu", "найти объект сцены поиск переход find scene object navigate", OnSceneObjectFinderClick);
         if (_layoutOpen) yield return Tool("SceneSelectionSetsManage", "наборы выделения сохранить группу uuid saved selection sets", OnSceneSelectionSetsManageClick);
@@ -63,6 +64,7 @@ public partial class MainWindow
         if (FindPinnedInspectorMenu.IsEnabled) yield return Tool("FindPinnedInspector", "найти закреплённый объект find pinned object", OnFindPinnedInspectorClick);
         if (ClearPinnedInspectorMenu.IsEnabled) yield return Tool("ClearPinnedInspector", "снять закрепление unpin inspector", OnClearPinnedInspectorClick);
         if (HierarchyGroupMenu.IsEnabled) yield return Tool("HierarchyGroupTitle", "иерархия группа новый родитель hierarchy group new parent siblings", OnHierarchyGroupClick);
+        if (ObjectArrayMenu.IsEnabled) yield return Tool("ObjectArrayTitle", "массив копий сетка ряд столбец array duplicate grid", OnObjectArrayClick);
         if (GroupRenameMenu.IsEnabled) yield return Tool("GroupRenameTitle", "массовое переименование имена префикс суффикс нумерация group batch rename prefix suffix number", OnGroupRenameClick);
         if (GroupTransformMenu.IsEnabled) yield return Tool("GroupTransformTitle", "группа множественная правка transform group edit", OnGroupTransformClick);
         if (GroupPivotMenu.IsEnabled) yield return Tool("GroupPivotTitle", "группа центр поворот масштаб group pivot rotate scale", OnGroupPivotClick);

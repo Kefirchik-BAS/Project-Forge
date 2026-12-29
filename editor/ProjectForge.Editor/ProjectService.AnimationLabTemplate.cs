@@ -25,8 +25,9 @@ public sealed partial class ProjectService
         var sample=play with {Id=Guid.NewGuid(),Text=EditorLocalization.Get("AnimationLabSample"),OffsetY=128,Background="#4D617B"};
         scene = SceneHud.Write(SceneCamera.Default.Write(scene with { Name=EditorLocalization.Get("TemplateAnimationLab"),
             Entities=[robot] }), new HudDocument { Version=1, Buttons=[play,toggle,sample], Texts=[] });
+        var animationTargets=GraphAnimationTargets(scene);
         var draft=SceneGraphDraft.Create(scene.Name,[],sceneEntities:GraphEntities(scene), sceneButtons:GraphButtons(scene),
-            sceneAnimations:GraphAnimations(scene),animationClips:GraphAnimationClips(scene),animationMarkers:GraphAnimationMarkers(scene));
+            sceneAnimations:animationTargets.Animations,animationClips:animationTargets.Clips,animationMarkers:animationTargets.Markers);
         var phase=draft.AddVariable(EditorLocalization.Get("AnimationLabPhase"),0);
         var marked=draft.AddVariable(EditorLocalization.Get("AnimationLabMarks"),0);
         var completed=draft.AddVariable(EditorLocalization.Get("AnimationLabDone"),0);

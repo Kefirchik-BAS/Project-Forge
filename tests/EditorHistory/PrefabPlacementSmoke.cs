@@ -11,6 +11,7 @@ public partial class MainWindow
     /// <summary>Exercise the actual template buttons and real viewport pointer events, not direct scene mutation.</summary>
     private async Task VerifyPrefabPlacementAsync(DirectoryInfo root)
     {
+        await VerifyPrefabCatalogAsync(root);
         var project = await _projectService.CreateAsync(root.FullName, "Prefab placement");
         var parent = ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Root" },
             new ForgeTransform2D(10, 20, 15, 2, 1));

@@ -164,8 +164,10 @@ internal sealed class HudManipulationLayer : Control
             MoveGroup((x-r.X)/Scale, (y-r.Y)/Scale);
             InvalidateVisual(); return;
         }
-        double width = Math.Clamp(w / Scale, 32, HudLayout.ReferenceWidth);
-        double height = Math.Clamp(h / Scale, 16, HudLayout.ReferenceHeight);
+        // Body movement is an offset-only edit. Keep the exact authored dimensions
+        // rather than round-tripping logical pixels through the fractional preview scale.
+        double width = _handle < 0 ? item.Width : Math.Clamp(w / Scale, 32, HudLayout.ReferenceWidth);
+        double height = _handle < 0 ? item.Height : Math.Clamp(h / Scale, 16, HudLayout.ReferenceHeight);
         x = Math.Clamp(x, 0, Math.Max(0, Bounds.Width - width * Scale));
         y = Math.Clamp(y, 0, Math.Max(0, Bounds.Height - height * Scale));
         double ox = item.Anchor switch
