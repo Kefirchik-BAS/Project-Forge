@@ -118,6 +118,8 @@ internal sealed partial class GraphEditorWindow
         attachFile.Name="ObjectScriptAttachFile";
         var sync = MakeButton("ObjSync",()=>{});
         sync.Name = "ObjectScriptCompare";
+        var updateFile = MakeButton("ObjUpdateFile",()=>{});
+        updateFile.Name = "ObjectScriptUpdateFile";
         sync.Click += async (_,_) =>
         {
             if (fileBusy || objects.SelectedItem is not Choice owner || refs.SelectedItem is not Choice branch) return;
@@ -133,11 +135,28 @@ internal sealed partial class GraphEditorWindow
             catch(Exception error) { fileStatus.Text=error.Message; }
             finally { fileBusy=false; UpdateFileActions(); }
         };
+        updateFile.Click += async (_,_) =>
+        {
+            if (fileBusy) return;
+            fileBusy=true; UpdateFileActions();
+            try
+            {
+                if (await ReviewScriptFileAsync(dialog))
+                {
+                    _armed=null;
+                    Refresh();
+                    dialog.Close(null);
+                }
+            }
+            catch(Exception error) { fileStatus.Text=error.Message; }
+            finally { fileBusy=false;UpdateFileActions(); }
+        };
         void UpdateFileActions()
         {
             saveFile.IsEnabled=!fileBusy&&objects.SelectedItem is Choice&&refs.SelectedItem is Choice row&&
                 nodes.TryGetValue(row.Id,out var node)&&(SceneGraphDraft.IsKeyEvent(node.NodeTypeId)||SceneGraphDraft.IsTrigger(node.NodeTypeId));
             sync.IsEnabled=saveFile.IsEnabled;
+            updateFile.IsEnabled=!fileBusy;
             attachFile.IsEnabled=!fileBusy&&objects.SelectedItem is Choice;
         }
         refs.SelectionChanged+=(_,_)=>UpdateFileActions();
@@ -166,7 +185,7 @@ internal sealed partial class GraphEditorWindow
             catch(Exception error){fileStatus.Text=error.Message;}
             finally{fileBusy=false;UpdateFileActions();}
         };
-        right.Children.Add(saveFile);right.Children.Add(attachFile);right.Children.Add(sync);right.Children.Add(fileStatus);
+        right.Children.Add(saveFile);right.Children.Add(attachFile);right.Children.Add(updateFile);right.Children.Add(sync);right.Children.Add(fileStatus);
         right.Children.Add(Label(T("ObjScriptIndependent")));
         right.Children.Add(Label(T("ObjNew"),true));
         var title = new TextBox { PlaceholderText = T("ObjName"), MaxLength = 72 };
