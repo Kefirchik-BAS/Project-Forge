@@ -9,6 +9,11 @@ namespace ProjectForge.Editor;
 internal sealed partial class RuntimePreviewWindow
 {
     private bool _gameMode;
+#if FORGE_EDITOR_TEST
+    // Exact active-scene identity for window smoke tests; game chrome is intentionally stable.
+    internal Guid? GameSceneIdForTest { get; private set; }
+    internal PreviewCheckpoint? GameCheckpointForTest=>_runtimeService.CaptureCheckpoint();
+#endif
     private bool _boundGamePreview, _hasUserBehaviour;
     private bool _hasSaveSlot, _gameSaveFailed, _saveStorageAvailable, _newSessionConfirming, _overwriteConfirming, _slotReviewAvailable;
     private string? _selectedSlotSummary;
@@ -105,6 +110,9 @@ internal sealed partial class RuntimePreviewWindow
             game.RefreshGameDisplayLabels();
             game.ShowPreparedScene3D(scene);
             game.EnableGameMode(project, scene, catalog, StartWorld, saveRoot);
+#if FORGE_EDITOR_TEST
+            game.GameSceneIdForTest=scene.SceneId;
+#endif
             return game;
         }
         catch { runtime.Dispose(); throw; }
@@ -162,6 +170,9 @@ internal sealed partial class RuntimePreviewWindow
         bool failed = false,menuEnded=false;
         void ReplaceWorld(ForgeSceneManifest level, PreviewCheckpoint? checkpoint, GraphSessionState? session)
         {
+#if FORGE_EDITOR_TEST
+            GameSceneIdForTest=null;
+#endif
             try
             {
                 ClearWorldVisuals();
@@ -180,6 +191,9 @@ internal sealed partial class RuntimePreviewWindow
                 _runtimeService.SetPreviewFocus(true);
                 clock.Restart();
                 Render(_runtimeService.CaptureSnapshot());
+#if FORGE_EDITOR_TEST
+                GameSceneIdForTest=level.SceneId;
+#endif
             }
             catch (Exception error)
             {

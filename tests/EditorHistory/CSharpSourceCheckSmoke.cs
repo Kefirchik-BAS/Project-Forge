@@ -1304,7 +1304,9 @@ public partial class MainWindow
             {
                 game.Show();
                 await Until(() => File.Exists(secondMarker), "Bound playable window did not transition and attach C# in the destination.");
-                if (game.Title?.EndsWith(second.Name, StringComparison.Ordinal) != true) throw new Exception("C# bound game did not reach second scene.");
+                if (game.GameSceneIdForTest!=second.SceneId ||
+                    game.Title!=EditorLocalization.Get("BoundPreviewTitle")+" · "+reviewed.Project.Name)
+                    throw new Exception("C# bound game did not reach second scene or lost diagnostic title.");
                 CaptureTestWindow(game, "csharp-bound-game");
             }
             finally { game.Close(); }

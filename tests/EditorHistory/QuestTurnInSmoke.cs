@@ -4560,7 +4560,7 @@ public partial class MainWindow
                 MoveKey(true);await Until(()=>Displays(settings.NearPrompt)&&Displays("Запас: 5"),"Exported quest recipient not reached");MoveKey(false);
                 game.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid id&&id==button.Id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 await Until(()=>Displays("Сдано: 1")&&Displays("Запас: 2")&&Displays("Награда: 7"),"Exported quest delivery failed");
-                MoveKey(true);await Until(()=>game.Title?.EndsWith(second.Name,StringComparison.Ordinal)==true&&Displays("Первая сдача: 1")&&Displays("Запас: 2")&&Displays("Награда: 7"),
+                MoveKey(true);await Until(()=>game.GameSceneIdForTest==second.SceneId&&game.Title==project.Name&&Displays("Первая сдача: 1")&&Displays("Запас: 2")&&Displays("Награда: 7"),
                     "Exported quest gate/second scene failed");MoveKey(false);
                 MoveKey(true);await Until(()=>Displays(EditorLocalization.Get("ScriptQuestNearButton")),"Second quest recipient not reached");MoveKey(false);
                 game.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid id&&id==finalButton.Id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -4572,7 +4572,7 @@ public partial class MainWindow
             if(!restart.IsEffectivelyVisible||!restart.IsEnabled)
                 throw new Exception("Exported winning quest restart unavailable");
             restart.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await Until(()=>game.Title?.EndsWith(scene.Name,StringComparison.Ordinal)==true&&
+            await Until(()=>game.GameSceneIdForTest==scene.SceneId&&game.Title==project.Name&&
                 Displays("Запас: 0")&&Displays("Сдано: 0")&&Displays("Награда: 0")&&!Displays("Вторая сдача: 0"),
                 "Victory restart did not return to first quest room with a fresh session");
             await CompleteQuest();
@@ -5565,7 +5565,7 @@ public partial class MainWindow
             await Walk(PhysicalKey.D,()=>State(2,1)&&Value(auto.Load(),visits)==2,"Boundary standalone true reentry/autosave missing");
             if(!originalManual.SequenceEqual(File.ReadAllBytes(manualPath))||originalAuto.SequenceEqual(File.ReadAllBytes(autoPath)))
                 throw new Exception("Boundary true reentry did not update only autosave");
-            await Walk(PhysicalKey.D,()=>game!.Title?.EndsWith(next.Name,StringComparison.Ordinal)==true,"Boundary standalone scene transition");
+            await Walk(PhysicalKey.D,()=>game is {} active&&active.GameSceneIdForTest==next.SceneId&&active.Title==project.Name,"Boundary standalone scene transition");
             await Until(()=>State(2,2),"Boundary standalone scene transfer changed state");
             Console.WriteLine("Checkpoint boundary: standalone save/reopen, real inward move, true departure/reentry, autosave and transition PASS");
         }
