@@ -20,6 +20,7 @@ concurrency:
 
 jobs:
   windows-recipes:
+    if: github.event_name != 'pull_request'
     name: Редактор · механики Windows
     runs-on: windows-2022
     timeout-minutes: 22

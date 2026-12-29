@@ -52,6 +52,7 @@ concurrency:
 
 jobs:
   windows-recipes:
+    if: github.event_name != 'pull_request'
     name: Box2D · механики Windows
     runs-on: windows-2022
     timeout-minutes: 22

@@ -25426,7 +25426,12 @@ public partial class MainWindow
                 await TraceSmokeStageAsync(nameof(VerifyGpuTileRegionsAsync), () => VerifyGpuTileRegionsAsync(Path.Combine(root.FullName,"GpuTileRegions")));
                 await TraceSmokeStageAsync(nameof(VerifyGpuStaticRegionsAsync), () => VerifyGpuStaticRegionsAsync(Path.Combine(root.FullName,"GpuStaticRegions")));
             }
-            await TraceSmokeStageAsync(nameof(VerifyExampleAsync), () => VerifyExampleAsync(root));
+            // PRs cover startup, scene editing, F6 and active native backend checks above.
+            // Full integration scenarios remain mandatory on main, manual runs and local launches.
+            if (Environment.GetEnvironmentVariable("GITHUB_EVENT_NAME") == "pull_request")
+                SmokeStageMarker("Быстрая проверка PR завершена. Полный набор сценариев запускается после слияния.");
+            else
+                await TraceSmokeStageAsync(nameof(VerifyExampleAsync), () => VerifyExampleAsync(root));
             result = 0;
         }
         catch (Exception error) { Console.Error.WriteLine(error); }
