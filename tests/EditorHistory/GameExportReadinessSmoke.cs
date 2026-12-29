@@ -577,17 +577,28 @@ public partial class MainWindow
             if(Find<TextBox>(audit,"AssetAuditDetail").Text?.StartsWith(asset,StringComparison.Ordinal)!=true||
                 usageList.Items.OfType<SpriteAssetUsage>().Any(use=>use.Path!=asset))
                 throw new Exception("Export audit inferred a different resource.");
-            var deniedUse=usageList.Items.OfType<SpriteAssetUsage>().Single(use=>use.EntityId==savedActor.Id);
-            usageList.SelectedItem=deniedUse;
-            await Until(()=>ReferenceEquals(usageList.SelectedItem,deniedUse)&&!openUsage.IsEnabled,
-                "Dirty cross-scene export usage was offered.");
-            var exactRows=usageList.ItemsSource;
+            // Exercise the existing UUID search as an ordinary author would: narrow the virtualized
+            // use list to one exact owning object, without assuming Windows realizes all rows at once.
+            var usageSearch=Find<TextBox>(audit,"SpriteUsageSearch");
+            usageSearch.Text=savedActor.Id.ToString("D");
+            await Until(()=>usageList.Items.Count==1&&usageList.SelectedItem is SpriteAssetUsage denied&&
+                denied.EntityId==savedActor.Id&&!openUsage.IsEnabled,"Dirty cross-scene export usage was offered.");
+            var deniedUse=(SpriteAssetUsage)usageList.SelectedItem!;
+            var deniedRows=usageList.ItemsSource;
             Click(openUsage);
             if(!audit.IsVisible||!ReferenceEquals(liveDraft,host._currentScene)||!host.HasChanges||
-                !ReferenceEquals(exactRows,usageList.ItemsSource)||!ReferenceEquals(deniedUse,usageList.SelectedItem))
+                !ReferenceEquals(deniedRows,usageList.ItemsSource)||!ReferenceEquals(deniedUse,usageList.SelectedItem))
                 throw new Exception("Blocked cross-scene export usage changed the draft or rebuilt the list.");
-            var activeUse=usageList.Items.OfType<SpriteAssetUsage>().Single(use=>use.EntityId==actor.Id);
-            usageList.SelectedItem=activeUse;
+            usageSearch.Text=actor.Id.ToString("D");
+            await Until(()=>usageList.Items.Count==1&&usageList.SelectedItem is SpriteAssetUsage current&&
+                current.EntityId==actor.Id&&current.SceneId==liveDraft!.SceneId&&openUsage.IsEnabled,
+                "Exact active UUID search did not settle.");
+            var activeUse=(SpriteAssetUsage)usageList.SelectedItem!;
+            var exactRows=usageList.ItemsSource;
+            // Delayed duplicate search/asset selection notifications must retain the exact projection and selection.
+            usageSearch.RaiseEvent(new TextChangedEventArgs(TextBox.TextChangedEvent));
+            resources.RaiseEvent(new SelectionChangedEventArgs(ListBox.SelectionChangedEvent,
+                Array.Empty<object>(),Array.Empty<object>()));
             usageList.ScrollIntoView(activeUse);
             bool Hit(Control control)
             {
@@ -604,9 +615,18 @@ public partial class MainWindow
                     usageList.ContainerFromItem(activeUse) is ListBoxItem { IsSelected:true } selectedRow&&Hit(selectedRow)&&
                     openUsage.IsEnabled&&Hit(openUsage);
             }
-            await Until(ExactActiveUseReady,"Exact active corrupt sprite use not realized, selected and hittable.");
+            string UsageState()
+            {
+                var selectedRow=usageList.ContainerFromItem(activeUse) as ListBoxItem;
+                return $"query={usageSearch.Text}, rows={usageList.Items.Count}, same collection={ReferenceEquals(exactRows,usageList.ItemsSource)}, "+
+                    $"selected={(usageList.SelectedItem as SpriteAssetUsage)?.EntityId}, target={activeUse.EntityId}, "+
+                    $"container={selectedRow?.Bounds}, row selected={selectedRow?.IsSelected}, row hit={selectedRow is not null&&Hit(selectedRow)}, "+
+                    $"button enabled={openUsage.IsEnabled}, button bounds={openUsage.Bounds}, button hit={Hit(openUsage)}, window={audit.Bounds}";
+            }
+            try { await Until(ExactActiveUseReady,"Exact active corrupt sprite use not realized, selected and hittable."); }
+            catch(Exception error){throw new Exception($"{error.Message} {UsageState()}",error);}
             await Task.Delay(100);CaptureTestWindow(audit,"export-sprite-uses");
-            if(!ExactActiveUseReady())throw new Exception("Exact active corrupt sprite selection did not remain stable after layout.");
+            if(!ExactActiveUseReady())throw new Exception("Exact active corrupt sprite selection did not remain stable after layout. "+UsageState());
             Click(openUsage);
             try
             {
