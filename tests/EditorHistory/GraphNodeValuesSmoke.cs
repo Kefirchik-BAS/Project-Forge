@@ -1156,7 +1156,7 @@ public partial class MainWindow
             await Until(()=>libraryList.Items.Count==3,"Library catalogue incomplete.");
             var sourceFilter=Find<ComboBox>(library,"ObjectScriptLibrarySource");
             sourceFilter.SelectedIndex=1;
-            await Until(()=>libraryList.Items.Count==22,"Ready built-in script source unavailable.");
+            await Until(()=>libraryList.Items.Count==34,"Ready built-in script source unavailable.");
             Find<TextBox>(library,"ObjectScriptLibrarySearch").Text=EditorLocalization.Get("BuiltinScriptVisibilityToggle");
             await Until(()=>libraryList.Items.Count==1&&libraryConfirm.IsEnabled,"Ready built-in script not selectable.");
             var selectedBuiltIn=(ProjectObjectScriptLibrary.Entry)libraryList.SelectedItem!;
@@ -3406,7 +3406,7 @@ public partial class MainWindow
     private static void VerifyBuiltInObjectScriptCatalog()
     {
         var entries=BuiltInObjectScriptCatalog.Create();
-        if(entries.Length!=22||entries.Select(e=>e.File).Distinct(StringComparer.Ordinal).Count()!=22||
+        if(entries.Length!=34||entries.Select(e=>e.File).Distinct(StringComparer.Ordinal).Count()!=34||
             entries.Any(e=>!e.IsBuiltIn||e.Package is null||e.Digest is null))
             throw new Exception("Built-in object script catalogue is incomplete.");
         foreach(var entry in entries)
@@ -3460,8 +3460,15 @@ public partial class MainWindow
         }
         GraphInstance Instance(string file,out SceneGraphDraft draft)
         {
-            draft=SceneGraphDraft.Create("Interaction",[],sceneEntities:[a]);
-            draft.AttachObjectScript(entries.Single(e=>e.File==file).Package!,a);
+            var package=entries.Single(e=>e.File==file).Package!;
+            var required=GraphObjectScriptPackageFile.RequiredComponents(package);
+            HashSet<Guid> If(GraphObjectScriptPackageFile.Components flag)=>required.HasFlag(flag)?[a]:[];
+            draft=SceneGraphDraft.Create("Interaction",package.Events.Any(e=>SceneGraphDraft.IsTrigger(e.EventTypeId))?[a]:[],
+                sceneEntities:[a],sceneTargets:[a],sceneAnimations:If(GraphObjectScriptPackageFile.Components.Animation),
+                dynamicBodies:If(GraphObjectScriptPackageFile.Components.DynamicBody),angularBodies:If(GraphObjectScriptPackageFile.Components.AngularBody),
+                transformTargets:If(GraphObjectScriptPackageFile.Components.FreeTransform),sceneLights:If(GraphObjectScriptPackageFile.Components.Light),
+                sceneEmitters:If(GraphObjectScriptPackageFile.Components.Particles));
+            draft.AttachObjectScript(package,a);
             var instance=draft.Compile().Instantiate();instance.Start();return instance;
         }
         void Press(GraphInstance instance)
@@ -3489,6 +3496,41 @@ public partial class MainWindow
             throw new Exception("Timed visibility expiration.");
         if(timed.KeyChanged("K",true,GraphCompiler.MaxNodes).Commands.Single() is not {Kind:GraphGameCommandKind.SetVisible,Visible:true})
             throw new Exception("Timed visibility did not rearm.");
+        // Ready animation effects operate on the selected object's current clip; they do not carry a fixed scene UUID.
+        var anim=Instance("animation-toggle",out _);
+        if(anim.KeyChanged("K",true,GraphCompiler.MaxNodes).Commands.Single() is not {Kind:GraphGameCommandKind.ControlAnimation,Value:(int)GraphAnimationAction.Pause,EntityId:var owner}||owner!=a)
+            throw new Exception("Ready animation toggle did not pause the current object.");
+        anim.KeyChanged("K",false,GraphCompiler.MaxNodes);
+        if(anim.KeyChanged("K",true,GraphCompiler.MaxNodes).Commands.Single() is not {Kind:GraphGameCommandKind.ControlAnimation,Value:(int)GraphAnimationAction.Resume})
+            throw new Exception("Ready animation did not resume.");
+        var area=Instance("area-animation",out _);
+        if(area.Enter(a).Commands.Single() is not {Kind:GraphGameCommandKind.ControlAnimation,Value:(int)GraphAnimationAction.Restart}||
+            area.Exit(a).Commands.Single() is not {Kind:GraphGameCommandKind.ControlAnimation,Value:(int)GraphAnimationAction.Pause})
+            throw new Exception("Ready area animation controls were not independent.");
+        var burst=Instance("held-particles",out _);
+        List<GraphGameCommand> Ticks(GraphInstance world,int count)
+        {
+            var commands=new List<GraphGameCommand>();
+            for(int i=0;i<count;i++)foreach(var timer in world.AdvanceTimerTick())commands.AddRange(world.FireTimer(timer,GraphCompiler.MaxNodes).Commands);
+            return commands;
+        }
+        if(Ticks(burst,30).Count!=0)throw new Exception("Idle held particle script fired.");
+        burst.KeyChanged("K",true,GraphCompiler.MaxNodes);
+        if(Ticks(burst,30).Count(c=>c.Kind==GraphGameCommandKind.ParticleBurst&&c.Value==8)!=2)
+            throw new Exception("Ready particles did not repeat while held.");
+        burst.KeyChanged("K",false,GraphCompiler.MaxNodes);
+        if(Ticks(burst,30).Count!=0)throw new Exception("Released particle script still fired.");
+        var light=Instance("timed-light",out _);
+        if(light.KeyChanged("K",true,GraphCompiler.MaxNodes).Commands.Single() is not {Kind:GraphGameCommandKind.SetLightIntensity,Value:100})
+            throw new Exception("Ready timed light did not activate.");
+        light.KeyChanged("K",false,GraphCompiler.MaxNodes);
+        var expired=Ticks(light,181);
+        if(expired.Count!=1||expired[0] is not {Kind:GraphGameCommandKind.SetLightIntensity,Value:0})
+            throw new Exception("Ready timed light did not expire.");
+        var counter=Instance("area-count",out var counterGraph);
+        Guid countId=SceneGraphDraft.ParameterOwners(counterGraph.Document).Single(p=>p.Value.Label==EditorLocalization.Get("BuiltinScriptResource")).Key;
+        for(int i=0;i<105;i++){counter.Enter(a);counter.Exit(a);}
+        if(counter.ReadInt(countId)!=100)throw new Exception("Bounded area entry counter exceeded its authored cap.");
     }
 
     /// <summary>Transfer selected literals across independent branches and retain per-object state.</summary>

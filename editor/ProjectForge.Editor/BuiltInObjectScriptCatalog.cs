@@ -206,6 +206,89 @@ internal static class BuiltInObjectScriptCatalog
             return [b.Rule("BuiltinScriptPress",GraphNodeTypes.KeyDown,[spend]),
                 b.Rule("BuiltinScriptTick",GraphNodeTypes.Timer,[restock])];
         });
+
+        // Ready animation controls target the current clip, so the same script works on imported and built-in artwork.
+        Add("animation-toggle","BuiltinScriptAnimationToggle",b=>
+        {
+            var playing=b.Toggle("BuiltinScriptPlaying",true);
+            return [b.Rule("BuiltinScriptToggle",GraphNodeTypes.KeyDown,
+                [new(GraphNodeTypes.SetInt,1,Destination:playing),new(GraphNodeTypes.ControlAnimation,Text:"resume")],
+                [new(GraphNodeTypes.SetInt,0,Destination:playing),new(GraphNodeTypes.ControlAnimation,Text:"pause")],
+                playing,GraphNodeTypes.BranchIntEq,0)];
+        },GraphObjectScriptPackageFile.Components.Animation);
+        Add("area-animation","BuiltinScriptAreaAnimation",b=>
+            [b.Rule("BuiltinScriptEnter",GraphNodeTypes.TriggerEnter,[new(GraphNodeTypes.ControlAnimation,Text:"restart")]),
+             b.Rule("BuiltinScriptExit",GraphNodeTypes.TriggerExit,[new(GraphNodeTypes.ControlAnimation,Text:"pause")])],
+            GraphObjectScriptPackageFile.Components.Animation,trigger:true);
+        Add("movement-animation","BuiltinScriptMovementAnimation",b=>
+            [b.Rule("BuiltinScriptMovementStart",GraphNodeTypes.MovementStart,[new(GraphNodeTypes.ControlAnimation,Text:"resume")]),
+             b.Rule("BuiltinScriptMovementStop",GraphNodeTypes.MovementStop,[new(GraphNodeTypes.ControlAnimation,Text:"pause")])],
+            GraphObjectScriptPackageFile.Components.Animation);
+        Add("animation-sound","BuiltinScriptAnimationSound",b=>
+            [b.Rule("BuiltinScriptPress",GraphNodeTypes.KeyDown,[new(GraphNodeTypes.ControlAnimation,Text:"restart"),new(GraphNodeTypes.PlayMaterialAudio)])],
+            GraphObjectScriptPackageFile.Components.Animation);
+        Add("pulse-scale","BuiltinScriptPulseScale",b=>
+        {
+            var state=b.Toggle("BuiltinScriptPhase",false);
+            var active=b.Number("BuiltinScriptActiveScale",115,1,1000);var resting=b.Number("BuiltinScriptRestScale",100,1,1000);
+            return [b.Rule("BuiltinScriptTick",GraphNodeTypes.Timer,
+                [new(GraphNodeTypes.SetInt,1,Destination:state),new(GraphNodeTypes.SetScale2D,Operand:active,SecondaryOperand:active)],
+                [new(GraphNodeTypes.SetInt,0,Destination:state),new(GraphNodeTypes.SetScale2D,Operand:resting,SecondaryOperand:resting)],
+                state,GraphNodeTypes.BranchIntEq,0)];
+        },GraphObjectScriptPackageFile.Components.FreeTransform);
+        Add("blink-opacity","BuiltinScriptBlinkOpacity",b=>
+        {
+            var state=b.Toggle("BuiltinScriptPhase",false);
+            var active=b.Number("BuiltinScriptActiveOpacity",30,0,100);var resting=b.Number("BuiltinScriptRestOpacity",100,0,100);
+            return [b.Rule("BuiltinScriptTick",GraphNodeTypes.Timer,
+                [new(GraphNodeTypes.SetInt,1,Destination:state),new(GraphNodeTypes.SetOpacity,Operand:active)],
+                [new(GraphNodeTypes.SetInt,0,Destination:state),new(GraphNodeTypes.SetOpacity,Operand:resting)],
+                state,GraphNodeTypes.BranchIntEq,0)];
+        });
+        Add("area-opacity","BuiltinScriptAreaOpacity",b=>
+        {
+            var active=b.Number("BuiltinScriptActiveOpacity",45,0,100);var resting=b.Number("BuiltinScriptRestOpacity",100,0,100);
+            return [b.Rule("BuiltinScriptEnter",GraphNodeTypes.TriggerEnter,[new(GraphNodeTypes.SetOpacity,Operand:active)]),
+                b.Rule("BuiltinScriptExit",GraphNodeTypes.TriggerExit,[new(GraphNodeTypes.SetOpacity,Operand:resting)])];
+        },trigger:true);
+        Add("switch-light-sound","BuiltinScriptSwitchLightSound",b=>
+        {
+            var on=b.Toggle("BuiltinScriptLightState",false);var intensity=b.Number("BuiltinScriptActiveLight",100,0,100);
+            return [b.Rule("BuiltinScriptToggle",GraphNodeTypes.KeyDown,
+                [new(GraphNodeTypes.SetInt,1,Destination:on),new(GraphNodeTypes.SetLightIntensity,Operand:intensity),new(GraphNodeTypes.PlayMaterialAudio)],
+                [new(GraphNodeTypes.SetInt,0,Destination:on),new(GraphNodeTypes.SetLightIntensity,0),new(GraphNodeTypes.PlayMaterialAudio)],
+                on,GraphNodeTypes.BranchIntEq,0)];
+        },GraphObjectScriptPackageFile.Components.Light);
+        Add("area-burst","BuiltinScriptAreaBurst",b=>
+        {
+            var count=b.Number("BuiltinScriptBurstCount",Math.Min(16,GraphNodeTypes.MaxParticleBurst),1,GraphNodeTypes.MaxParticleBurst);
+            return [b.Rule("BuiltinScriptEnter",GraphNodeTypes.TriggerEnter,[new(GraphNodeTypes.ParticleBurst,Operand:count),new(GraphNodeTypes.PlayMaterialAudio)])];
+        },GraphObjectScriptPackageFile.Components.Particles,trigger:true);
+        Add("held-particles","BuiltinScriptHeldParticles",b=>
+        {
+            var held=b.Toggle("BuiltinScriptHeld",false);
+            var count=b.Number("BuiltinScriptBurstCount",Math.Min(8,GraphNodeTypes.MaxParticleBurst),1,GraphNodeTypes.MaxParticleBurst);
+            return [b.Rule("BuiltinScriptPress",GraphNodeTypes.KeyDown,[new(GraphNodeTypes.SetInt,1,Destination:held)]),
+                b.Rule("BuiltinScriptRelease",GraphNodeTypes.KeyUp,[new(GraphNodeTypes.SetInt,0,Destination:held)]),
+                b.Rule("BuiltinScriptTick",GraphNodeTypes.Timer,[new(GraphNodeTypes.ParticleBurst,Operand:count)],
+                    condition:held,compare:GraphNodeTypes.BranchIntEq,threshold:1,ticks:15)];
+        },GraphObjectScriptPackageFile.Components.Particles);
+        Add("timed-light","BuiltinScriptTimedLight",b=>
+        {
+            var remaining=b.Number("BuiltinScriptRemaining",0,0,3600);var duration=b.Number("BuiltinScriptDuration",3,1,3600);
+            var intensity=b.Number("BuiltinScriptActiveLight",100,0,100);
+            return [b.Rule("BuiltinScriptPress",GraphNodeTypes.KeyDown,
+                [new(GraphNodeTypes.SetInt,Destination:remaining,Operand:duration),new(GraphNodeTypes.SetLightIntensity,Operand:intensity)],
+                condition:remaining,compare:GraphNodeTypes.BranchIntEq,threshold:0),
+                b.Rule("BuiltinScriptTick",GraphNodeTypes.Timer,[new(GraphNodeTypes.SubtractInt,1,Destination:remaining)],
+                    condition:remaining,compare:GraphNodeTypes.BranchIntGt,threshold:0),
+                b.Rule("BuiltinScriptExpired",GraphNodeTypes.Timer,[new(GraphNodeTypes.SetLightIntensity,0)],watch:remaining,watchDirection:-2)];
+        },GraphObjectScriptPackageFile.Components.Light);
+        Add("area-count","BuiltinScriptAreaCount",b=>
+        {
+            var count=b.Number("BuiltinScriptResource",0,0,100);var step=b.Number("BuiltinScriptResourceStep",1,1,100);
+            return [b.Rule("BuiltinScriptEnter",GraphNodeTypes.TriggerEnter,[ResourceStep(count,step,true)])];
+        },trigger:true);
         return entries.ToArray();
     }
 }
