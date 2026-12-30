@@ -17,6 +17,7 @@ public partial class MainWindow
         VerifyRuleProjection();
         VerifyObjectBranchUpdates();
         VerifyTrackedScriptUpdates();
+        if(Environment.GetEnvironmentVariable("FORGE_TEST_BACKEND_PROFILE")!="1")VerifyInterfaceFunctionRecipes();
         await VerifyObjectScriptPackageUiAsync(root);
         await VerifyObjectPairRuleUiAsync(root);
         await VerifyParameterRuleRecipeUiAsync(root);
@@ -494,6 +495,10 @@ public partial class MainWindow
             await Until(()=>P<ListBox>("GraphQuickAddResults").Items.Count==6,"Progression group did not expose six functions.");
             P<TextBox>("GraphQuickAddSearch").Text=EditorLocalization.Get("GraphRecipeBatchCraft");
             await Until(()=>P<ListBox>("GraphQuickAddResults").Items.Count==1&&P<Button>("GraphQuickAddConfirm").IsEnabled,"Batch crafting not found.");
+            P<TextBox>("GraphQuickAddSearch").Text=EditorLocalization.Get("GraphFunctionLibraryInterface");
+            await Until(()=>P<ListBox>("GraphQuickAddResults").Items.Count==6,"Interface group did not expose six functions.");
+            P<TextBox>("GraphQuickAddSearch").Text=EditorLocalization.Get("GraphRecipePageRange");
+            await Until(()=>P<ListBox>("GraphQuickAddResults").Items.Count==1&&P<Button>("GraphQuickAddConfirm").IsEnabled,"Page range function not found.");
             Click(P<Button>("GraphQuickAddCancel"));await Until(()=>!palette!.IsVisible,"Gameplay palette cancel failed.");
             if(!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke))throw new Exception("Gameplay browsing changed draft.");
             await Task.Delay(50);
@@ -534,6 +539,12 @@ public partial class MainWindow
             L<TextBox>("GraphFunctionLibrarySearch").Text=EditorLocalization.Get("GraphRecipePriceDiscount");
             await Until(()=>L<ComboBox>("GraphFunctionLibraryPicker").Items.Count==1&&
                 L<TextBlock>("GraphFunctionLibraryInfo").Text!.Contains(EditorLocalization.Get("GraphRecipeFinalPrice")),"Progression library preview missing.");
+            L<TextBox>("GraphFunctionLibrarySearch").Text="";
+            SelectLibrary("GraphFunctionLibraryInterface");
+            await Until(()=>L<ComboBox>("GraphFunctionLibraryPicker").Items.Count==6,"Interface library selection missing.");
+            L<TextBox>("GraphFunctionLibrarySearch").Text=EditorLocalization.Get("GraphRecipePageRange");
+            await Until(()=>L<ComboBox>("GraphFunctionLibraryPicker").Items.Count==1&&
+                L<TextBlock>("GraphFunctionLibraryInfo").Text!.Contains(EditorLocalization.Get("GraphRecipeEndIndex")),"Interface function preview missing.");
             library!.Close();await Until(()=>!library.IsVisible,"Library did not close.");
             if(!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke))throw new Exception("Gameplay library browsing changed graph.");
             Click(Find<ToggleButton>("GraphSidebarNavigationTab"));
@@ -2997,6 +3008,45 @@ public partial class MainWindow
         Check("GraphRecipeStackTransfer",[int.MaxValue,0,int.MaxValue,int.MaxValue],[0,int.MaxValue,int.MaxValue]);
         Check("GraphRecipeStackTransfer",[int.MaxValue,int.MaxValue-1,int.MaxValue,int.MaxValue],[int.MaxValue-1,int.MaxValue,1]);
         Check("GraphRecipeStackTransfer",[8,12,10,5],[8,12,0]);Check("GraphRecipeStackTransfer",[8,0,10,-1],[8,0,0]);
+    }
+
+    /// <summary>Each UI and collection helper is imported as an ordinary editable function and executed at signed Int32 boundaries.</summary>
+    private static void VerifyInterfaceFunctionRecipes()
+    {
+        var catalog=GraphFunctionRecipeCatalog.CreateInterface();
+        var functions=new SceneGraphDraft(catalog,[]).LocalFunctions();
+        if(functions.Length!=6||catalog.Variables.Length!=0)throw new Exception("Interface catalog scope.");
+        void Check(string key,int[] args,int[] expected)
+        {
+            var function=functions.Single(f=>f.Name==EditorLocalization.Get(key));var package=GraphFunctionPackage.Capture(catalog,function.Id);
+            var draft=SceneGraphDraft.Create("Interface helper",[]);var start=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
+            var inputs=function.Inputs.Select((p,i)=>(p.Id,Value:System.Text.Json.JsonSerializer.SerializeToElement(args[i]))).ToDictionary(p=>p.Id,p=>p.Value);
+            var outputs=function.Outputs.Select((p,i)=>(p.Id,Name:"Result "+i)).ToDictionary(p=>p.Id,p=>p.Name);
+            draft.InsertReadyFunction(package,start,"out",new(){X=500,Y=800},new(){X=500,Y=100},new(inputs,new Dictionary<Guid,Guid>(),outputs));
+            var instance=draft.Compile().Instantiate();instance.Start();
+            var actual=expected.Select((_,i)=>instance.ReadInt(draft.Document.Variables.Single(v=>v.Name=="Result "+i).Id)).ToArray();
+            if(!actual.SequenceEqual(expected))throw new Exception(key+" ["+string.Join(",",args)+"] -> "+string.Join(",",actual));
+        }
+        Check("GraphRecipePageCount",[0,5],[0,1]);Check("GraphRecipePageCount",[12,5],[3,1]);
+        Check("GraphRecipePageCount",[int.MaxValue,1],[int.MaxValue,1]);Check("GraphRecipePageCount",[int.MaxValue,int.MaxValue],[1,1]);
+        Check("GraphRecipePageCount",[-1,5],[0,0]);Check("GraphRecipePageCount",[1,0],[0,0]);
+        Check("GraphRecipePageRange",[12,5,0],[0,0,5,1]);Check("GraphRecipePageRange",[12,5,100],[2,10,12,1]);
+        Check("GraphRecipePageRange",[12,5,-1],[0,0,5,1]);Check("GraphRecipePageRange",[int.MaxValue,1,int.MaxValue],[int.MaxValue-1,int.MaxValue-1,int.MaxValue,1]);
+        Check("GraphRecipePageRange",[int.MaxValue,int.MaxValue,5],[0,0,int.MaxValue,1]);Check("GraphRecipePageRange",[0,5,1],[0,0,0,1]);
+        Check("GraphRecipePageRange",[12,0,1],[0,0,0,0]);
+        Check("GraphRecipeSelectItem",[1,1,5],[-1,1]);Check("GraphRecipeSelectItem",[-1,0,1],[0,1]);
+        Check("GraphRecipeSelectItem",[1,4,4],[1,0]);Check("GraphRecipeSelectItem",[3,-1,5],[3,0]);
+        Check("GraphRecipeListMove",[2,5,2],[4]);Check("GraphRecipeListMove",[2,5,int.MaxValue],[4]);Check("GraphRecipeListMove",[2,5,int.MinValue],[0]);
+        Check("GraphRecipeListMove",[int.MaxValue,int.MaxValue,int.MaxValue],[int.MaxValue-1]);Check("GraphRecipeListMove",[int.MinValue,5,0],[0]);Check("GraphRecipeListMove",[0,0,0],[-1]);
+        Check("GraphRecipeGridIndex",[2,1,4,10],[9,1]);Check("GraphRecipeGridIndex",[2,2,4,10],[-1,0]);
+        Check("GraphRecipeGridIndex",[0,0,0,1],[-1,0]);Check("GraphRecipeGridIndex",[int.MaxValue,0,1,int.MaxValue],[-1,0]);
+        Check("GraphRecipeGridIndex",[int.MaxValue-1,0,1,int.MaxValue],[int.MaxValue-1,1]);
+        Check("GraphRecipeGridIndex",[1,0,int.MaxValue-1,int.MaxValue],[int.MaxValue-1,1]);
+        Check("GraphRecipeGridIndex",[1,int.MaxValue-2,int.MaxValue-1,int.MaxValue],[-1,0]);
+        Check("GraphRecipeGridCell",[9,4,10],[2,1,1]);Check("GraphRecipeGridCell",[10,4,10],[-1,-1,0]);
+        Check("GraphRecipeGridCell",[int.MaxValue-1,1,int.MaxValue],[int.MaxValue-1,0,1]);
+        Check("GraphRecipeGridCell",[int.MaxValue-1,int.MaxValue,int.MaxValue],[0,int.MaxValue-1,1]);
+        Check("GraphRecipeGridCell",[-1,4,10],[-1,-1,0]);
     }
 
     /// <summary>Transfer selected literals across independent branches and retain per-object state.</summary>

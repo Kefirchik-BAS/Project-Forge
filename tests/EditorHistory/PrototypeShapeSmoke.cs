@@ -65,7 +65,7 @@ public partial class MainWindow
         group.SelectedItem=group.Items.Cast<object>().Single(o=>o.ToString()==EditorLocalization.Get("PrototypeGalleryCategoryItems"));
         await Until(()=>list.Items.Count==6,"Items category incorrect.");
         search.Text="unmatched-fixture";
-        await Until(()=>list.Items.Count==0&&!Find<Button>(gallery,"PrototypeGalleryPlace").IsEnabled&&!Find<Button>(gallery,"PrototypeGalleryImport").IsEnabled&&
+        await Until(()=>list.Items.Count==0&&!Find<Button>(gallery,"PrototypeGalleryPlace").IsEnabled&&!Find<Button>(gallery,"PrototypeGalleryImport").IsEnabled&&!Find<Button>(gallery,"PrototypeGalleryImportSet").IsEnabled&&
             Find<Image>(gallery,"PrototypeGalleryPreview").Source is null,"No-match gallery can be confirmed.");
         search.Text="heart";
         await Until(()=>list.Items.Count==1&&Find<TextBlock>(gallery,"PrototypeGallerySelected").Text==EditorLocalization.Get("PrototypeNameHeart"),"Stable name search missing.");
@@ -109,6 +109,20 @@ public partial class MainWindow
         MoveHistory(false);
         if(!ReferenceEquals(scene,_currentScene)||Images().Length!=original.Length+2||!File.Exists(saved)||!File.Exists(coin))
             throw new Exception("Gallery Undo removed reusable assets or did not restore the scene.");
+        // Import all eight world assets after actual category selection, never writing a scene snapshot.
+        var beforeSet=Images();gallery=await Open();
+        var category=Find<ComboBox>(gallery,"PrototypeGalleryCategory");
+        category.SelectedItem=category.Items.Cast<object>().Single(o=>o.ToString()==EditorLocalization.Get("PrototypeGalleryCategoryWorld"));
+        await Until(()=>Find<ListBox>(gallery,"PrototypeGalleryList").Items.Count==8&&Find<Button>(gallery,"PrototypeGalleryImportSet").IsEnabled,"World asset set unavailable.");
+        Click(Find<Button>(gallery,"PrototypeGalleryImportSet"));
+        await Until(()=>!gallery.IsVisible&&Images().Length==beforeSet.Length+8,"World asset set import incomplete.");
+        var generated=Images().Except(beforeSet).Select(path=>Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path)))).ToHashSet();
+        var expectedSet=new HashSet<string>();
+        foreach(var shape in Enum.GetValues<PrototypeShape>().Where(shape=>PrototypeShapeAsset.Category(shape)==PrototypeSpriteCategory.World))
+        {using var png=PrototypeShapeAsset.Encode(shape);expectedSet.Add(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(png.ToArray())));}
+        if(!generated.SetEquals(expectedSet)||!ReferenceEquals(scene,_currentScene)||UndoMenu.IsEnabled||
+            !File.ReadAllBytes(scene.SceneFilePath).SequenceEqual(originalScene)||!File.ReadAllBytes(project.ProjectFilePath).SequenceEqual(originalProject))
+            throw new Exception("Asset set did not preserve the scene and exact neutral images.");
     }
 
     /// <summary>Create original prototype PNGs from the actual empty hierarchy and persistent File menu; scene history never deletes images.</summary>
