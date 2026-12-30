@@ -9,7 +9,8 @@ namespace ProjectForge.Editor;
 
 internal sealed partial class GraphEditorWindow
 {
-    private sealed record RuleHit(Guid Root,Guid Node,string Path,string Caption,string Search,int Kind,Guid[] Objects);
+    private sealed record RuleLink(bool Function,Guid Id);
+    private sealed record RuleHit(Guid Root,Guid Node,string Path,string Caption,string Search,int Kind,Guid[] Objects,RuleLink[] Links);
     private string _lastRuleSearch="";
 
     /// <summary>Build a temporary index from the open draft, including unsaved edits and typed object links.</summary>
@@ -18,6 +19,7 @@ internal sealed partial class GraphEditorWindow
         var result=new List<RuleHit>();
         var entities=_scene.Entities.ToDictionary(e=>e.Id);
         var variables=document.Variables.ToDictionary(v=>v.Id);
+        var definitions=_draft.LocalFunctions().ToDictionary(f=>f.EntryNodeId,f=>f.Id);
         var owners=SceneGraphDraft.ParameterOwners(document);
         var ruleOwners=SceneGraphDraft.ObjectRuleOwners(document);
         var reads=new Dictionary<ForgeSceneEntity,SceneAnimationLibrary?>();
@@ -39,8 +41,17 @@ internal sealed partial class GraphEditorWindow
                 if(ruleOwners.TryGetValue(root.Id,out var owner))ids.Add(owner);
                 if(ruleOwners.TryGetValue(node.Id,out var target))ids.Add(target);
                 var fields=new List<string>();
+                // A function link leads to its definition and call sites, not every step in its body.
+                var links=new List<RuleLink>();
+                if(definitions.TryGetValue(node.Id,out var definition))links.Add(new(true,definition));
+                if(node.NodeTypeId==GraphNodeTypes.CallFunction &&
+                    node.Properties.TryGetValue("function_id",out var reference) &&
+                    reference.ValueKind==System.Text.Json.JsonValueKind.String && reference.TryGetGuid(out var called))
+                    links.Add(new(true,called));
+                foreach(var link in links)fields.Add(link.Id.ToString());
                 foreach(var id in SceneGraphDraft.VariableReferences(node).Select(p=>p.Id).Distinct())
                 {
+                    links.Add(new(false,id));
                     if(owners.TryGetValue(id,out var property)){ids.Add(property.Entity);fields.Add(property.Label);}
                     if(variables.TryGetValue(id,out var variable))fields.Add(variable.Name);
                     fields.Add(id.ToString());
@@ -53,7 +64,7 @@ internal sealed partial class GraphEditorWindow
                 int kind=step.Kind switch {GraphRuleProjection.StepKind.Entry=>1,GraphRuleProjection.StepKind.Condition=>2,_=>3};
                 string search=path+" "+caption+" "+root.Id+" "+node.Id+" "+node.Id.ToString("N")+" "+
                     string.Join(" ",ids)+" "+string.Join(" ",fields)+" "+_draft.NodeNote(node.Id);
-                result.Add(new(root.Id,node.Id,path,caption,search,kind,ids.ToArray()));
+                result.Add(new(root.Id,node.Id,path,caption,search,kind,ids.ToArray(),links.ToArray()));
             }
         }
         return result;
@@ -78,12 +89,21 @@ internal sealed partial class GraphEditorWindow
         var scope=new ComboBox {Name="RuleLookupObject",HorizontalAlignment=HorizontalAlignment.Stretch,
             ItemsSource=targets.Select(id=>(names.GetValueOrDefault(id)??T("GraphMissing"))+" ["+id.ToString("N")[..8]+"]")
                 .Prepend(T("RuleLookupObjects")).ToArray(),SelectedIndex=0,IsEnabled=targets.Length>0};
+        // Keep display labels separate from the typed IDs used for filtering.
+        var symbols=document.Variables.ToDictionary(v=>new RuleLink(false,v.Id),v=>v.Name);
+        foreach(var function in _draft.LocalFunctions())symbols[new(true,function.Id)]=function.Name;
+        var links=index.SelectMany(h=>h.Links).Distinct().OrderBy(l=>l.Function)
+            .ThenBy(l=>symbols.GetValueOrDefault(l),StringComparer.CurrentCultureIgnoreCase).ThenBy(l=>l.Id).ToArray();
+        var usages=new ComboBox {Name="RuleLookupLink",HorizontalAlignment=HorizontalAlignment.Stretch,
+            ItemsSource=links.Select(l=>T(l.Function?"RuleLookupFunction":"RuleLookupVariable")+" · "+
+                (symbols.GetValueOrDefault(l)??T("GraphMissing"))+" ["+l.Id.ToString("N")[..8]+"]")
+                .Prepend(T("RuleLookupLinks")).ToArray(),SelectedIndex=0,IsVisible=links.Length>0};
         var current=(_ruleRoot.SelectedItem as Choice)?.Id;
         var local=new CheckBox {Name="RuleLookupLocal",Content=T("RuleLookupCurrent"),IsEnabled=current.HasValue,
             Margin=new Thickness(10,0,0,0)};
         var scopes=new DockPanel();DockPanel.SetDock(local,Dock.Right);
         scopes.Children.Add(local);scopes.Children.Add(scope);
-        grid.Children.Add(new StackPanel {Spacing=6,Children={top,scopes}});
+        grid.Children.Add(new StackPanel {Spacing=6,Children={top,scopes,usages}});
         var results=new ListBox {Name="RuleLookupResults"};
         Grid.SetRow(results,1);grid.Children.Add(results);
         var bottom=new WrapPanel();
@@ -115,7 +135,9 @@ internal sealed partial class GraphEditorWindow
             var words=(filter.Text??"").Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries);
             bool exact=Guid.TryParse(filter.Text?.Trim(),out var nodeId) && index.Any(h=>h.Node==nodeId);
             var targetIndex=scope.SelectedIndex-1;
+            var linkIndex=usages.SelectedIndex-1;
             var hits=index.Where(h=>(local.IsChecked!=true||h.Root==current)&&
+                (linkIndex<0||h.Links.Contains(links[linkIndex]))&&
                 (targetIndex<0||h.Objects.Contains(targets[targetIndex]))&&
                 (kinds.SelectedIndex<=0||h.Kind==kinds.SelectedIndex)&&
                 (exact?h.Node==nodeId:words.All(w=>h.Search.Contains(w,StringComparison.OrdinalIgnoreCase)))).ToArray();
@@ -124,6 +146,7 @@ internal sealed partial class GraphEditorWindow
             open.IsEnabled=canvasButton.IsEnabled=hits.Length>0;
             count.Text=hits.Length==0?T("RuleNone"):T("RuleLookupCount")+" "+hits.Length;
         }
+        usages.SelectionChanged+=(_,_)=>Search();
         scope.SelectionChanged+=(_,_)=>Search();
         local.IsCheckedChanged+=(_,_)=>Search();
         filter.TextChanged+=(_,_)=>Search();
