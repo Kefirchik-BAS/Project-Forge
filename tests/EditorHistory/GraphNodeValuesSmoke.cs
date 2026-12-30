@@ -244,6 +244,17 @@ public partial class MainWindow
                 var choices=lookupWindow.GetVisualDescendants().OfType<ListBox>().Single(t=>t.Name=="RuleLookupResults");
                 input.Text=targetNode.ToString();
                 await Until(()=>choices.ItemCount==1 && choices.SelectedIndex==0,"Exact rule lookup failed");
+                var objectScope=lookupWindow.GetVisualDescendants().OfType<ComboBox>().Single(box=>box.Name=="RuleLookupObject");
+                var otherId=targetNode==second?a.Id:b.Id;
+                objectScope.SelectedItem=objectScope.Items.OfType<string>().Single(label=>label.EndsWith("["+otherId.ToString("N")[..8]+"]"));
+                await Until(()=>choices.ItemCount==0,"Lookup ignored object identity");
+                objectScope.SelectedIndex=0;
+                await Until(()=>choices.ItemCount==1,"Object filter did not reset");
+                var localScope=lookupWindow.GetVisualDescendants().OfType<CheckBox>().Single(b=>b.Name=="RuleLookupLocal");
+                localScope.IsChecked=true;
+                await Until(()=>choices.ItemCount==0 && choices.SelectedIndex==-1,"Current rule leaked a different event");
+                localScope.IsChecked=false;
+                await Until(()=>choices.ItemCount==1 && choices.SelectedIndex==0,"Clearing scope lost the match");
                 Click(lookupWindow.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="OpenFoundRule"));
                 await Until(()=>editor.StructureSelectedNodeForSmoke==targetNode,"Lookup did not navigate");
                 if(!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke))throw new Exception("Lookup mutated the graph");

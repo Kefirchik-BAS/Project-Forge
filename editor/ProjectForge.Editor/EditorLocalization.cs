@@ -3282,6 +3282,8 @@ internal static class EditorLocalization
             ["RuleViewHelp"] = ("Правила и граф — одна логика. Выберите событие или функцию, затем строку для настройки в инспекторе. Добавляйте, перемещайте и удаляйте обычные шаги прямо здесь; сложные связи доступны в графе.", "Rules and graph share one logic. Select an event or function, then a step to edit in the inspector. Add, move and remove ordinary steps here; complex connections remain editable in the graph."),
             ["RuleLookup"] = ("Поиск по всем правилам", "Search all rules"),
             ["RuleLookupHint"] = ("Объект, событие, параметр или ID · Enter — правило, Ctrl+Enter — граф", "Object, event, parameter or ID · Enter for rule, Ctrl+Enter for graph"),
+            ["RuleLookupObjects"] = ("Все объекты", "All objects"),
+            ["RuleLookupCurrent"] = ("Только текущее правило", "Current rule only"),
             ["RuleLookupAll"] = ("Все шаги", "All steps"),
             ["RuleLookupEntries"] = ("События и функции", "Events and functions"),
             ["RuleLookupTests"] = ("Условия", "Conditions"),
