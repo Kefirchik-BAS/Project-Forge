@@ -4602,6 +4602,32 @@ public partial class MainWindow
         if (choice.Items.Count != 3 || Find<NumericUpDown>(window, "MaterialLibrarySoundVolume").IsEnabled ||
             play.IsEnabled || stop.IsEnabled)
             throw new Exception("Sound selector includes broken WAV or wrong no-sound state");
+        async Task<Window> Ready(Window owner,Button button)
+        {
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            for(int i=0;i<150;i++)
+            {
+                if(owner.OwnedWindows.FirstOrDefault(w=>w.IsVisible&&w.Name=="BuiltInSoundWindow") is { } ready)return ready;
+                await Task.Delay(20);
+            }
+            throw new Exception("Ready sound gallery did not open.");
+        }
+        var readyButton=Find<Button>(window,"MaterialLibraryReadySound");
+        var readyGallery=await Ready(window,readyButton);
+        Find<Button>(readyGallery,"ReadySoundCancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        for(int i=0;i<150&&!readyButton.IsEnabled;i++)await Task.Delay(20);
+        if(!readyButton.IsEnabled||ProjectAudioAssets.List(directory).Length!=3||choice.SelectedIndex!=0)
+            throw new Exception("Ready sound cancellation mutated the draft or resources.");
+        readyGallery=await Ready(window,readyButton);
+        Find<TextBox>(readyGallery,"ReadySoundSearch").Text="Wood";
+        Find<Button>(readyGallery,"ReadySoundImport").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        for(int i=0;i<150&&!readyButton.IsEnabled;i++)await Task.Delay(20);
+        const string readyWood="Assets/Audio/clip-forge-wood.wav";
+        if(!readyButton.IsEnabled||choice.SelectedItem?.ToString()!="clip-forge-wood.wav"||
+            _currentProject!.Materials.Single(m=>m.Id==wood.Id).Sound is not null||
+            !File.ReadAllBytes(Path.Combine(directory,readyWood)).SequenceEqual(
+                BuiltInSoundCatalog.Encode(BuiltInSoundCatalog.Entries.Single(e=>e.Id=="Wood"))))
+            throw new Exception("Ready material sound import lost the exact draft or PCM.");
         choice.SelectedItem = choice.Items.Cast<object>().Single(x => x.ToString() == "wood.wav");
         var gain = Find<NumericUpDown>(window, "MaterialLibrarySoundVolume");
         if (!gain.IsEnabled) throw new Exception("Sound volume unavailable");
@@ -4663,6 +4689,39 @@ public partial class MainWindow
         finally { dialog.Close(false); await opened; }
         if ((await ProjectService.ReadSceneGraphSourceAsync(project, scene))?.Digest != source?.Digest)
             throw new Exception("Cancelled material audio inspector wrote graph");
+        // An ordinary audio node can import directly into its current draft, without saving the graph.
+        var directDraft=new SceneGraphDraft(MessageGraph("Ready audio"),[]);
+        var directNode=directDraft.AddNode(GraphNodeTypes.PlayAudio,240,80);
+        directDraft.SetProperties(directNode,clip,null,100);
+        directDraft.Connect(directDraft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id,"out",directNode);
+        directDraft.Connect(directNode,"out",directDraft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Message).Id);
+        var directSource=new SceneGraphSource(directDraft.Document,GraphJson.Serialize(directDraft.Document));
+        var direct=new GraphEditorWindow(project,scene,directSource,initialNode:directNode);
+        var directOpened=direct.ShowDialog<bool>(this);
+        try
+        {
+            for(int i=0;i<150&&!direct.GetVisualDescendants().OfType<Button>().Any(b=>b.Name=="GraphReadySound");i++)
+                await Task.Delay(20);
+            var baselineGraph=direct.ObjectScriptDocumentForSmoke;
+            var directReady=Find<Button>(direct,"GraphReadySound");
+            var gallery=await Ready(direct,directReady);
+            Find<TextBox>(gallery,"ReadySoundSearch").Text="Switch";
+            Find<Button>(gallery,"ReadySoundImport").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            for(int i=0;i<150&&!directReady.IsEnabled;i++)await Task.Delay(20);
+            const string readySwitch="Assets/Audio/clip-forge-switch.wav";
+            if(!directReady.IsEnabled||!ReferenceEquals(baselineGraph,direct.ObjectScriptDocumentForSmoke)||
+                Find<ComboBox>(direct,"GraphAudioClipInput").SelectedItem?.ToString()!="clip-forge-switch.wav"||
+                !File.ReadAllBytes(Path.Combine(directory,readySwitch)).SequenceEqual(
+                    BuiltInSoundCatalog.Encode(BuiltInSoundCatalog.Entries.Single(e=>e.Id=="Switch"))))
+                throw new Exception("Ready graph sound changed a node before Apply.");
+            direct.GetVisualDescendants().OfType<Button>().Single(b=>Equals(b.Content,EditorLocalization.Get("GraphApply")))
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(SceneGraphDraft.ReadValue(direct.ObjectScriptDocumentForSmoke.Nodes.Single(n=>n.Id==directNode),"asset_path")!=readySwitch)
+                throw new Exception("Ready graph sound did not apply.");
+        }
+        finally{direct.Close(false);await directOpened;}
+        if((await ProjectService.ReadSceneGraphSourceAsync(project,scene))?.Digest!=source?.Digest)
+            throw new Exception("Ready sound draft changed the saved graph.");
         var copy = await _projectService.DuplicateSceneAsync(project, Path.GetFileName(scene.SceneFilePath), "Surface copy");
         var copyGraph = await ProjectService.LoadSceneGraphAsync(project, copy);
         var copiedActor = copy.Entities.Single(e => e.Name == actor.Name);

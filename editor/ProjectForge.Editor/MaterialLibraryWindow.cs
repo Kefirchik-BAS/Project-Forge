@@ -36,8 +36,10 @@ internal sealed class MaterialLibraryWindow : Window
     private readonly ComboBox _template = new() { Name = "MaterialLibraryTemplate", HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly ComboBox _sound = new() { Name = "MaterialLibrarySound", HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly NumericUpDown _soundVolume = new() { Name = "MaterialLibrarySoundVolume", Minimum = 0, Maximum = 100, Increment = 5, FormatString = "0" };
-    private readonly SoundRow[] _soundOptions;
+    private SoundRow[] _soundOptions;
+    private bool _readySoundImportBusy;
     private readonly string? _projectDirectory;
+    private readonly Button _readySound = new() { Name = "MaterialLibraryReadySound", IsEnabled = false };
     private readonly Button _soundPlay = new() { Name = "MaterialLibrarySoundPlay", IsEnabled = false };
     private readonly Button _soundStop = new() { Name = "MaterialLibrarySoundStop", IsEnabled = false };
     private readonly TextBlock _soundStatus = new() { Name = "MaterialLibrarySoundStatus", TextWrapping = TextWrapping.Wrap, FontSize = 11 };
@@ -109,7 +111,9 @@ internal sealed class MaterialLibraryWindow : Window
         Field("BodyDensity", _density); Field("BodyFriction", _friction); Field("BodyBounce", _bounce);
         Field("MaterialSound", _sound); Field("GraphAudioVolume", _soundVolume);
         _soundPlay.Content = T("AudioPlay"); _soundStop.Content = T("AudioStop");
-        right.Children.Add(new WrapPanel { Children = { _soundPlay, _soundStop } });
+        _readySound.Content=T("ReadySoundTitle");
+        ToolTip.SetTip(_readySound,T("ReadySoundMaterialHint"));
+        right.Children.Add(new WrapPanel { Children = { _readySound, _soundPlay, _soundStop } });
         right.Children.Add(_soundStatus);
         right.Children.Add(new TextBlock { Text = T("MaterialSoundHelp"), TextWrapping = TextWrapping.Wrap, FontSize = 11 });
         right.Children.Add(_status);
@@ -137,6 +141,7 @@ internal sealed class MaterialLibraryWindow : Window
         _sound.SelectionChanged += (_, _) => { if (!_loading) StopSoundPreview(); RefreshSoundFields(); };
         _soundVolume.ValueChanged += (_, _) => { if (!_loading) StopSoundPreview(); };
         _soundPlay.Click += async (_, _) => await PlaySoundPreviewAsync();
+        _readySound.Click += async (_, _) => await ImportReadySoundAsync();
         _soundStop.Click += (_, _) => StopSoundPreview();
         Closed += (_, _) => { _closed = true; StopSoundPreview(); };
         var initial = selected ?? current;
@@ -252,8 +257,40 @@ internal sealed class MaterialLibraryWindow : Window
     /// <summary>Keep a single load in flight and allow Stop to invalidate it before playback begins.</summary>
     private void RefreshSoundPreviewButtons()
     {
+        _readySound.IsEnabled = !_closed && !_readySoundImportBusy && _projectDirectory is not null && _index >= 0;
         _soundPlay.IsEnabled = !_previewLoading && CanPreviewSound();
         _soundStop.IsEnabled = !_closed && (_soundPlayback is not null || _previewLoading);
+    }
+
+    /// <summary>Copy a confirmed ready WAV into project resources without committing the material draft.</summary>
+    private async Task ImportReadySoundAsync()
+    {
+        if(_readySoundImportBusy||_closed||_index<0||_projectDirectory is not string directory)return;
+        var material=_materials[_index].Id;
+        StopSoundPreview();_readySoundImportBusy=true;RefreshSoundPreviewButtons();
+        try
+        {
+            var selection=await new BuiltInSoundWindow().ShowDialog<BuiltInSoundCatalog.Entry?>(this);
+            if(selection is null||_closed||_index<0||_materials[_index].Id!=material)return;
+            var asset=await Task.Run(()=>ProjectAudioAssets.ImportReadyAsync(directory,selection));
+            if(_closed)return;
+            var row=new SoundRow(asset.RelativePath,Path.GetFileName(asset.RelativePath));
+            _soundOptions=_soundOptions.Where(option=>option.Path!=row.Path).Append(row).ToArray();
+            if(_index<0)return;
+            // Keep unsaved fields and a missing authored path intact, even if another material was selected.
+            var prior=_sound.SelectedItem as SoundRow;
+            var selected=_materials[_index].Id==material?row:prior;
+            var options=selected is not null&&!_soundOptions.Any(option=>option.Path==selected.Path)
+                ?_soundOptions.Append(selected).ToArray():_soundOptions;
+            _sound.ItemsSource=options;
+            _sound.SelectedItem=options.FirstOrDefault(option=>option.Path==selected?.Path);
+            if(_materials[_index].Id==material)_soundStatus.Text=T("ReadySoundMaterialImported");
+        }
+        catch(Exception error)
+        {
+            if(!_closed&&_index>=0&&_materials[_index].Id==material)_soundStatus.Text=error.Message;
+        }
+        finally{_readySoundImportBusy=false;RefreshSoundPreviewButtons();}
     }
 
     /// <summary>Load the selected project-local PCM off the UI thread, then play once at the unsaved draft gain.</summary>

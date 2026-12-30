@@ -174,6 +174,7 @@ internal sealed partial class GraphEditorWindow : Window
     private readonly Dictionary<Guid, Border> _cards = new();
     private readonly List<GraphWire> _lines = new();
     private bool _curvedWires = true;
+    private bool _readySoundImportBusy;
     private Guid? _selected;
     private (Guid Id, string Port)? _armed;
     private double _originX, _originY;
@@ -2026,10 +2027,19 @@ internal sealed partial class GraphEditorWindow : Window
                 }
             }
             var clips = _audioOptions;
-            keyChoice = new ComboBox { ItemsSource = clips, SelectedIndex = Array.FindIndex(clips, a =>
+            keyChoice = new ComboBox { Name="GraphAudioClipInput",ItemsSource = clips, SelectedIndex = Array.FindIndex(clips, a =>
                 a.Key == SceneGraphDraft.ReadValue(node, "asset_path")), HorizontalAlignment = HorizontalAlignment.Stretch };
             _inspector.Children.Add(Label(T("GraphAudioClip")));
             _inspector.Children.Add(keyChoice);
+            // The import is explicit; choosing a ready sound only changes the local picker until Apply.
+            if(node.NodeTypeId==GraphNodeTypes.PlayAudio)
+            {
+                var ready=new Button{Name="GraphReadySound",Content=T("ReadySoundTitle"),IsEnabled=!_readySoundImportBusy};
+                ToolTip.SetTip(ready,T("ReadySoundGraphHint"));
+                var picker=keyChoice;
+                ready.Click+=async(_,_)=>await ImportReadyGraphSoundAsync(id,directory,picker,ready);
+                _inspector.Children.Add(ready);
+            }
             if (node.NodeTypeId is GraphNodeTypes.PlayAudio or GraphNodeTypes.SetAudioVolume)
             {
                 _inspector.Children.Add(Label(T("GraphAudioVolume")));
