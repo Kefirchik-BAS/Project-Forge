@@ -57,8 +57,8 @@ internal static class AudioAssetSmoke
             if (ProjectAudioAssets.List(project).Length != 2) throw new Exception("Invalid import changed catalog");
 
             // Every ready effect is original deterministic PCM with identical preview/export payload.
-            if(BuiltInSoundCatalog.Entries.Count!=32||BuiltInSoundCatalog.Entries.Select(e=>e.Id).Distinct().Count()!=32||
-                BuiltInSoundCatalog.Entries.GroupBy(e=>e.Group).Any(g=>g.Count()!=8))
+            if(BuiltInSoundCatalog.Entries.Count!=48||BuiltInSoundCatalog.Entries.Select(e=>e.Id).Distinct().Count()!=48||
+                BuiltInSoundCatalog.Entries.Select(e=>e.Group).Distinct().Count()!=6||BuiltInSoundCatalog.Entries.GroupBy(e=>e.Group).Any(g=>g.Count()!=8))
                 throw new Exception("Ready sound catalogue");
             var hashes=new HashSet<string>();
             foreach(var entry in BuiltInSoundCatalog.Entries)

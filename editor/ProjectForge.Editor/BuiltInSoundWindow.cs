@@ -32,6 +32,8 @@ internal sealed class BuiltInSoundWindow : Window
     private AudioPlayback? _playback;
     private ulong _voice;
     private PcmClip? _pcm;
+    private BuiltInSoundCatalog.Entry? _shown;
+    private bool _refreshing;
     private static string T(string key)=>EditorLocalization.Get(key);
 
     internal BuiltInSoundWindow()
@@ -60,7 +62,7 @@ internal sealed class BuiltInSoundWindow : Window
         Content=root;
         _category.SelectionChanged+=(_,_)=>Refresh();
         _search.TextChanged+=(_,_)=>Refresh();
-        _list.SelectionChanged+=(_,_)=>ShowSelection();
+        _list.SelectionChanged+=(_,_)=>{if(!_refreshing)ShowSelection();};
         _play.Click+=(_,_)=>Play();
         _stop.Click+=(_,_)=>ReleasePlayback();
         _import.Click+=(_,_)=>Confirm();
@@ -76,13 +78,14 @@ internal sealed class BuiltInSoundWindow : Window
         var category=(_category.SelectedItem as CategoryRow)?.Value;
         var words=(_search.Text??"").Split(' ',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries);
         return (category is null||entry.Group==category)&&words.All(word=>
-            T(BuiltInSoundCatalog.NameKey(entry)).Contains(word,StringComparison.OrdinalIgnoreCase)||entry.Id.Contains(word,StringComparison.OrdinalIgnoreCase));
+            T(BuiltInSoundCatalog.NameKey(entry)).Contains(word,StringComparison.OrdinalIgnoreCase)||entry.Id.Contains(word,StringComparison.OrdinalIgnoreCase)||
+            T(BuiltInSoundCatalog.CategoryKey(entry.Group)).Contains(word,StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>Never import a stale selection during a pending search refresh.</summary>
     private void Confirm()
     {
-        if(_list.SelectedItem is SoundRow row&&_pcm is not null&&Matches(row.Entry))Close(row.Entry);
+        if(_list.SelectedItem is SoundRow row&&_shown==row.Entry&&_pcm is not null&&Matches(row.Entry))Close(row.Entry);
         else Refresh();
     }
 
@@ -91,7 +94,9 @@ internal sealed class BuiltInSoundWindow : Window
     {
         var selected=(_list.SelectedItem as SoundRow)?.Entry;
         var rows=BuiltInSoundCatalog.Entries.Where(Matches).Select(e=>new SoundRow(e)).ToArray();
-        _list.ItemsSource=rows;_list.SelectedItem=rows.FirstOrDefault(e=>e.Entry==selected)??rows.FirstOrDefault();
+        _refreshing=true;
+        try{_list.ItemsSource=rows;_list.SelectedItem=rows.FirstOrDefault(e=>e.Entry==selected)??rows.FirstOrDefault();}
+        finally{_refreshing=false;}
         _count.Text=EditorLocalization.Format("PrototypeGalleryCount",rows.Length,BuiltInSoundCatalog.Entries.Count);
         ShowSelection();
     }
@@ -99,12 +104,14 @@ internal sealed class BuiltInSoundWindow : Window
     /// <summary>Render the exact PCM peak envelope; no device opens merely because a row is selected.</summary>
     private void ShowSelection()
     {
-        ReleasePlayback();_pcm=null;_waveform.Children.Clear();_status.Text="";
+        var selected=(_list.SelectedItem as SoundRow)?.Entry;
+        if(selected is not null&&selected==_shown&&_pcm is not null){_play.IsEnabled=_import.IsEnabled=Matches(selected);return;}
+        ReleasePlayback();_pcm=null;_shown=null;_waveform.Children.Clear();_status.Text="";
         if(_list.SelectedItem is not SoundRow row)
         {
             _title.Text=T("PrototypeGalleryNoResults");_details.Text="";_play.IsEnabled=_import.IsEnabled=false;return;
         }
-        _pcm=BuiltInSoundCatalog.Create(row.Entry);
+        _pcm=BuiltInSoundCatalog.Create(row.Entry);_shown=row.Entry;
         _title.Text=T(BuiltInSoundCatalog.NameKey(row.Entry));
         _details.Text=EditorLocalization.Format("ReadySoundDetails",T(BuiltInSoundCatalog.CategoryKey(row.Entry.Group)),
             row.Entry.Milliseconds,_pcm.SampleRate);
@@ -122,7 +129,7 @@ internal sealed class BuiltInSoundWindow : Window
     /// <summary>Listen on explicit request; an unavailable device never prevents asset import.</summary>
     private void Play()
     {
-        if(_pcm is not {} pcm)return;
+        if(_pcm is not {} pcm||_list.SelectedItem is not SoundRow row||row.Entry!=_shown||!Matches(row.Entry))return;
         ReleasePlayback();_status.Text="";
         try
         {

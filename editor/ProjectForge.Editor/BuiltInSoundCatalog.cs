@@ -6,7 +6,7 @@ namespace ProjectForge.Editor;
 /// <summary>Original, offline, short non-musical game effects; no samples, downloads or native generator.</summary>
 internal static class BuiltInSoundCatalog
 {
-    internal enum Category { Interface, Interaction, Movement, Environment }
+    internal enum Category { Interface, Interaction, Movement, Environment, Status, Mechanisms }
     internal sealed record Entry(string Id,Category Group,int Milliseconds,int Seed,int Style);
     internal const int SampleRate=24000;
     internal static readonly IReadOnlyList<Entry> Entries=Array.AsReadOnly(new Entry[]
@@ -26,7 +26,15 @@ internal static class BuiltInSoundCatalog
         new("GrassFoot",Category.Movement,240,109,24),new("GravelFoot",Category.Movement,260,113,25),
         new("Cloth",Category.Movement,340,127,26),new("Swish",Category.Movement,280,131,27),
         new("StoneImpact",Category.Environment,390,137,28),new("GlassImpact",Category.Environment,470,139,29),
-        new("Rain",Category.Environment,1100,149,30),new("Thunder",Category.Environment,1500,151,31)
+        new("Rain",Category.Environment,1100,149,30),new("Thunder",Category.Environment,1500,151,31),
+        new("Charge",Category.Status,600,157,32),new("PoisonHiss",Category.Status,740,163,33),
+        new("FreezeCrack",Category.Status,390,167,34),new("ShieldHit",Category.Status,430,173,35),
+        new("Heal",Category.Status,520,179,36),new("StunBuzz",Category.Status,480,181,37),
+        new("SpeedRush",Category.Status,470,191,38),new("SleepBreath",Category.Status,1100,193,39),
+        new("ButtonPress",Category.Mechanisms,115,197,40),new("Lever",Category.Mechanisms,320,199,41),
+        new("MotorStart",Category.Mechanisms,850,211,42),new("MotorStop",Category.Mechanisms,850,223,43),
+        new("Servo",Category.Mechanisms,440,227,44),new("Conveyor",Category.Mechanisms,1000,229,45),
+        new("Hydraulic",Category.Mechanisms,670,233,46),new("WarningPulse",Category.Mechanisms,620,239,47)
     });
     internal static string NameKey(Entry entry)=>"ReadySound"+entry.Id;
     internal static string CategoryKey(Category value)=>"ReadySoundCategory"+value;
@@ -51,7 +59,11 @@ internal static class BuiltInSoundCatalog
                 16=>1500-600*p,17=>850-300*p,18=>280+650*p,19=>700-480*p,
                 20=>210-125*p,21=>480-170*p,22=>145+90*p,23=>420-280*p,
                 24=>110-45*p,25=>195-105*p,26=>115+95*p,27=>200+180*Math.Sin(Math.PI*p),
-                28=>130-60*p,29=>1650-220*p,30=>90,31=>55-20*p,_=>190-90*p
+                28=>130-60*p,29=>1650-220*p,30=>90,31=>55-20*p,
+                32=>95+660*p*p,33=>100,34=>920-440*p,35=>280+30*Math.Cos(p*21),
+                36=>210+90*p,37=>170+55*Math.Sin(p*29),38=>65+160*Math.Sin(Math.PI*p),39=>60,
+                40=>350-220*p,41=>145-65*p,42=>45+180*p,43=>225-180*p,
+                44=>120+210*Math.Sin(Math.PI*p),45=>94,46=>65+50*p,47=>450,_=>190-90*p
             };
             phase+=2*Math.PI*frequency/SampleRate;
             double tone=Math.Sin(phase),edge=noise-low;
@@ -90,6 +102,23 @@ internal static class BuiltInSoundCatalog
                 29=>(.27*tone+.21*Math.Sin(phase*1.37)+.15*Math.Sin(phase*2.03)+.26*edge)*Math.Exp(-p*4.8),
                 30=>(.48*edge+.34*low)*(.55+.45*Math.Abs(Math.Sin(p*89)))*Math.Sin(Math.PI*p),
                 31=>(.79*slower+.40*low+.09*tone)*Math.Sin(Math.PI*p)*(.65+.35*Math.Cos(p*16)),
+                // Original non-musical status textures and mechanical sounds. Their envelopes and filtered noise differ.
+                32=>(.26*tone+.19*Math.Sin(phase*1.72)+.23*edge)*Math.Pow(Math.Sin(Math.PI*p),1.25)*(.35+.65*p),
+                33=>(.68*edge+.20*low)*Math.Sin(Math.PI*p)*(.6+.4*Math.Abs(Math.Sin(p*46))),
+                34=>(.42*edge+.32*tone+.12*Math.Sin(phase*2.35))*(Math.Exp(-p*13)+.34*Math.Exp(-Math.Abs(p-.28)*48)+.18*Math.Exp(-Math.Abs(p-.57)*46)),
+                35=>(.35*tone+.28*Math.Sin(phase*1.48)+.26*edge)*Math.Exp(-p*5.2)*(.72+.28*Math.Cos(p*32)),
+                36=>(.31*tone+.46*low+.13*edge)*Math.Pow(Math.Sin(Math.PI*p),2),
+                37=>(.35*tone+.24*Math.Sin(phase*2.08)+.25*edge)*Math.Sin(Math.PI*p)*(.55+.45*Math.Abs(Math.Sin(p*31))),
+                38=>(.68*edge+.28*low+.08*tone)*Math.Pow(Math.Sin(Math.PI*p),2),
+                39=>(.56*slower+.48*low+.12*edge)*Math.Pow(Math.Sin(Math.PI*p),1.5),
+                40=>(.62*edge+.22*low+.22*tone)*(Math.Exp(-p*18)+.30*Math.Exp(-Math.Abs(p-.62)*42)),
+                41=>(.40*low+.33*edge+.19*tone)*(Math.Exp(-p*12)+.55*Math.Exp(-Math.Abs(p-.70)*29)),
+                42=>(.42*slower+.30*tone+.11*Math.Sin(phase*2)+.18*edge)*(.3+.7*p)*Math.Sin(Math.PI*p),
+                43=>(.45*low+.32*tone+.11*Math.Sin(phase*2))*Math.Sin(Math.PI*p)*(1-.65*p),
+                44=>(.33*tone+.22*Math.Sin(phase*1.96)+.25*edge)*Math.Sin(Math.PI*p)*(.5+.5*Math.Abs(Math.Sin(p*53))),
+                45=>(.45*low+.35*edge+.19*tone)*Math.Sin(Math.PI*p)*(.55+.45*Math.Abs(Math.Sin(p*59))),
+                46=>(.62*low+.40*edge+.15*slower)*Math.Sin(Math.PI*p)*(1-.4*p),
+                47=>(.45*tone+.15*Math.Sin(phase*2.03)+.1*edge)*Math.Min(1,Math.Max(0,Math.Sin(p*3*Math.PI))+.16)*Math.Sin(Math.PI*p),
                 _=>(.42*tone+.52*low+.26*edge)*Math.Exp(-p*7)
             };
             // Fade from and to exact zero, avoiding discontinuities and keeping ample headroom.
