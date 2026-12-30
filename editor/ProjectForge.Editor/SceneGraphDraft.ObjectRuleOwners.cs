@@ -5,23 +5,11 @@ namespace ProjectForge.Editor;
 
 internal sealed partial class SceneGraphDraft
 {
-    internal const string ObjectRuleOwnersKey="forge_object_rule_owners_v1";
+    internal const string ObjectRuleOwnersKey=GraphEventOwnership.MetadataKey;
 
-    /// <summary>Read exact event-entry to object UUID associations without mistaking other UUID domains for ownership.</summary>
-    internal static bool TryReadObjectRuleOwners(GraphDocument graph,out Dictionary<Guid,Guid> owners)
-    {
-        owners=[];
-        if(graph.Metadata is not {ValueKind:JsonValueKind.Object} meta||!meta.TryGetProperty(ObjectRuleOwnersKey,out var raw))
-            return true;
-        if(raw.ValueKind!=JsonValueKind.Object)return false;
-        foreach(var pair in raw.EnumerateObject())
-        {
-            if(owners.Count>=64||!Guid.TryParse(pair.Name,out var entry)||entry==Guid.Empty||
-                pair.Value.ValueKind!=JsonValueKind.String||!pair.Value.TryGetGuid(out var owner)||owner==Guid.Empty||
-                !owners.TryAdd(entry,owner))return false;
-        }
-        return true;
-    }
+    /// <summary>Read exact event-entry association through the same parser as the compiler.</summary>
+    internal static bool TryReadObjectRuleOwners(GraphDocument graph,out Dictionary<Guid,Guid> owners)=>
+        GraphEventOwnership.TryRead(graph,out owners);
 
     /// <summary>Live associations only; a deleted event can never become an unrelated object's reference.</summary>
     internal static Dictionary<Guid,Guid> ObjectRuleOwners(GraphDocument graph)
@@ -31,7 +19,7 @@ internal sealed partial class SceneGraphDraft
         return owners.Where(p=>live.Contains(p.Key)).ToDictionary(p=>p.Key,p=>p.Value);
     }
 
-    /// <summary>Write an authored association as editor metadata; it never changes the event's execution or binding.</summary>
+    /// <summary>Write an authored association; distinct explicit ownership permits shared physical input subscriptions.</summary>
     internal static GraphDocument WithObjectRuleOwners(GraphDocument graph,IEnumerable<KeyValuePair<Guid,Guid>> additions)
     {
         var owners=ObjectRuleOwners(graph);
@@ -49,6 +37,19 @@ internal sealed partial class SceneGraphDraft
         }
         else meta[ObjectRuleOwnersKey]=JsonSerializer.SerializeToElement(owners);
         return graph with{Metadata=JsonSerializer.SerializeToElement(meta)};
+    }
+
+    /// <summary>Scene copies retain graph-local IDs but every known scene-local ownership association follows the copied UUID.</summary>
+    internal static GraphDocument RemapSceneObjectMetadata(GraphDocument graph,IReadOnlyDictionary<Guid,Guid> entities)
+    {
+        Guid Map(Guid id)=>entities.TryGetValue(id,out var copied)?copied:id;
+        var owners=ObjectRuleOwners(graph);
+        if(owners.Count>0)graph=WithObjectRuleOwners(graph,owners.Select(pair=>new KeyValuePair<Guid,Guid>(pair.Key,Map(pair.Value))));
+        var parameters=ParameterOwners(graph);
+        if(parameters.Count>0)graph=WriteOwners(graph,parameters.ToDictionary(pair=>pair.Key,pair=>pair.Value with{Entity=Map(pair.Value.Entity)}));
+        var links=ReadLinks(graph);
+        if(links.Count>0)graph=WriteLinks(graph,links.Select(link=>link with{Owner=Map(link.Owner)}).ToList());
+        return graph;
     }
 
     /// <summary>A portable event must have one exact owner across its explicit association, object fields and owned parameters.</summary>

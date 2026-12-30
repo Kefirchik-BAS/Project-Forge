@@ -302,19 +302,22 @@ internal sealed partial class SceneGraphDraft
             ReadId(node, "entity_id") == entity && ReadId(node, "marker_id") == marker);
 
     /// <summary>Creates a node with its exact version-one ports and an event entry when appropriate.</summary>
-    internal Guid AddNode(string type, double x, double y, Guid? functionId = null)
+    internal Guid AddNode(string type, double x, double y, Guid? functionId = null,Guid? eventOwner=null)
     {
-        var (next, id) = BuildAddedNode(type, x, y, functionId);
+        var (next, id) = BuildAddedNode(type, x, y, functionId,eventOwner);
         Change(next);
         return id;
     }
 
     /// <summary>Prepare identical default properties without committing an intermediate history state.</summary>
-    private (GraphDocument Document, Guid Id) BuildAddedNode(string type, double x, double y, Guid? functionId)
+    private (GraphDocument Document, Guid Id) BuildAddedNode(string type, double x, double y, Guid? functionId,Guid? eventOwner=null)
     {
+        if(eventOwner is Guid selectedInputOwner&&(!_sceneEntities.Contains(selectedInputOwner)||!IsKeyEvent(type)&&!IsMovementEvent(type)))
+            throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"));
         if (functionId.HasValue && type != GraphNodeTypes.CallFunction || !Types.Contains(type) || type == GraphNodeTypes.FunctionEntry || Document.Nodes.Length >= GraphCompiler.MaxNodes ||
             (IsEvent(type) && Document.Events.Length >= 64) ||
-            ((type == GraphNodeTypes.Start || IsMovementEvent(type)) && Document.Nodes.Any(n => n.NodeTypeId == type)))
+            (type == GraphNodeTypes.Start && Document.Nodes.Any(n => n.NodeTypeId == type))||
+            (IsMovementEvent(type)&&!InputEventAvailable(eventOwner,type)))
             throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"));
         var properties = new Dictionary<string, JsonElement>();
         var variables = Document.Variables;
@@ -572,8 +575,7 @@ internal sealed partial class SceneGraphDraft
         }
         else if (IsKeyEvent(type))
         {
-            var used = Document.Nodes.Where(n => n.NodeTypeId == type).Select(n => ReadValue(n, "key")).ToHashSet(StringComparer.Ordinal);
-            var key = GraphInputKeys.All.FirstOrDefault(key => !used.Contains(key));
+            var key = FreeInputKeys(eventOwner,type).FirstOrDefault();
             if (key is null) throw new InvalidOperationException(EditorLocalization.Get("GraphKeyInvalid"));
             properties["key"] = JsonSerializer.SerializeToElement(key);
         }
@@ -720,7 +722,9 @@ internal sealed partial class SceneGraphDraft
         var events = Document.Events;
         if (IsEvent(type))
             events = events.Append(new GraphEvent { Id = Guid.NewGuid(), EntryNodeId = node.Id, EventTypeId = type, Name = type, PayloadParameters = [] }).ToArray();
-        return (Document with { Nodes = Document.Nodes.Append(node).ToArray(), Variables = variables, Events = events }, node.Id);
+        var next=Document with { Nodes = Document.Nodes.Append(node).ToArray(), Variables = variables, Events = events };
+        if(eventOwner is Guid exactOwner)next=WithObjectRuleOwners(next,[new(node.Id,exactOwner)]);
+        return (next,node.Id);
     }
 
     /// <summary>Only an unconnected Flow output can append a new compatible node without replacing any edge.</summary>
@@ -1066,7 +1070,9 @@ internal sealed partial class SceneGraphDraft
         }
         else if (IsKeyEvent(node.NodeTypeId))
         {
-            if (!GraphInputKeys.IsSupported(text) || Document.Nodes.Any(n => n.Id != id && n.NodeTypeId == node.NodeTypeId && ReadValue(n, "key") == text))
+            var owners=ObjectRuleOwners(Document);
+            Guid? owner=owners.TryGetValue(id,out var exactOwner)?exactOwner:null;
+            if(!InputEventAvailable(owner,node.NodeTypeId,text,id))
                 throw new InvalidOperationException(EditorLocalization.Get("GraphKeyInvalid"));
             properties["key"] = JsonSerializer.SerializeToElement(text);
         }

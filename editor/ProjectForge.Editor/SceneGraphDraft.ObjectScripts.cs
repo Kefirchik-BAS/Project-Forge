@@ -4,11 +4,31 @@ namespace ProjectForge.Editor;
 
 internal sealed partial class SceneGraphDraft
 {
+    /// <summary>Input subscriptions are shared only between distinct explicit object owners.</summary>
+    internal bool InputEventAvailable(Guid? owner,string type,string? key=null,Guid? except=null)
+    {
+        if(!IsKeyEvent(type)&&!IsMovementEvent(type)||IsKeyEvent(type)&&!GraphInputKeys.IsSupported(key))
+            return false;
+        var owners=ObjectRuleOwners(Document);
+        return !Document.Nodes.Any(n=>n.Id!=except&&n.NodeTypeId==type&&
+            (IsMovementEvent(type)||ReadValue(n,"key")==key)&&GraphEventOwnership.Conflicts(owners,owner,n.Id));
+    }
+
+    /// <summary>Physical keys available to this owner and edge; unowned events are reserved globally.</summary>
+    internal string[] FreeInputKeys(Guid? owner,string type,Guid? except=null)
+    {
+        if(!IsKeyEvent(type))return [];
+        var owners=ObjectRuleOwners(Document);
+        var used=Document.Nodes.Where(n=>n.Id!=except&&n.NodeTypeId==type&&GraphEventOwnership.Conflicts(owners,owner,n.Id))
+            .Select(n=>ReadValue(n,"key")).ToHashSet(StringComparer.Ordinal);
+        return GraphInputKeys.All.Where(key=>!used.Contains(key)).ToArray();
+    }
+
     /// <summary>Expose only events that the chosen target can own in this draft.</summary>
     internal bool ObjectEventAvailable(Guid id, string type) =>
         _sceneEntities.Contains(id) && (IsKeyEvent(type)
-            ? GraphInputKeys.All.Any(key => !Document.Nodes.Any(n => n.NodeTypeId == type && ReadValue(n, "key") == key))
-            : type==GraphNodeTypes.Timer || (type is GraphNodeTypes.AnimationCompleted or GraphNodeTypes.AnimationMarker)&&ObjectAnimationEvents(id,type).Length>0 || IsMovementEvent(type)&&!Document.Nodes.Any(n=>n.NodeTypeId==type) ||
+            ? FreeInputKeys(id,type).Length>0
+            : type==GraphNodeTypes.Timer || (type is GraphNodeTypes.AnimationCompleted or GraphNodeTypes.AnimationMarker)&&ObjectAnimationEvents(id,type).Length>0 || IsMovementEvent(type)&&InputEventAvailable(id,type) ||
               IsContactEvent(type)&&ObjectPairTargets(id,type).Length>0 ||
               IsTrigger(type) && _triggers.Contains(id) &&
               !Document.Nodes.Any(n => n.NodeTypeId == type && ReadId(n, "entity_id") == id));
@@ -276,7 +296,8 @@ internal sealed partial class SceneGraphDraft
                 throw new InvalidOperationException(EditorLocalization.Get("GraphVariableInvalid"));
             variable=next.SaveObjectParameter(owner,parameterOwnerName??"",parameterName,initialValue);
         }
-        var entry = Append(trigger);
+        var entry = IsKeyEvent(trigger)||IsMovementEvent(trigger)?next.AddNode(trigger,x,y,eventOwner:owner):next.AddNode(trigger,x,y);
+        x+=400;
         next.SetProperties(entry, key, pairBinding?.First??(IsTrigger(trigger)||animationEvent ? owner : null), watchVariable.HasValue?1:trigger==GraphNodeTypes.Timer?timerTicks:0,repeat:watchVariable.HasValue||timerRepeat,
             otherEntity:pairBinding?.Second,watchVariable:watchVariable,watchDirection:watchDirection,watchThreshold:watchThreshold,
             animationClipId:trigger==GraphNodeTypes.AnimationCompleted?animationEventId:null,
@@ -360,7 +381,7 @@ internal sealed partial class SceneGraphDraft
         bool hasOwner=ruleOwners.TryGetValue(entry,out var declaredOwner);
         if (hasOwner&&declaredOwner!=source||source == target || !ObjectEventAvailable(target, evt.EventTypeId) ||
             string.IsNullOrWhiteSpace(title) || !GraphNodeNotes.Valid(title) || Notes() is not { } oldNotes ||
-            (IsKeyEvent(evt.EventTypeId) && !GraphInputKeys.IsSupported(key)) ||
+            (IsKeyEvent(evt.EventTypeId) && !InputEventAvailable(target,evt.EventTypeId,key)) ||
             (IsTrigger(evt.EventTypeId) && ReadId(Find(entry)!, "entity_id") != source))
             throw new InvalidOperationException(EditorLocalization.Get("ObjUnavailable"));
         var children = Document.Connections.ToLookup(c => c.FromNodeId, c => c.ToNodeId);

@@ -1436,8 +1436,8 @@ public partial class MainWindow
                 !movementDoc.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.SetVisible&&SceneGraphDraft.ReadId(n,"entity_id")==a.Id&&!baseline.Nodes.Any(old=>old.Id==n.Id)))
                 throw new Exception("Movement UI lost selected target.");
             objects=await OpenObjects();Select(objects,b.Id);
-            if(Find<ComboBox>(objects,"RuleEvent").Items.Cast<object>().Any(o=>o.ToString()==EditorLocalization.Get("GraphMovementStart")))
-                throw new Exception("Duplicate global movement event offered on a second object.");
+            if(!Find<ComboBox>(objects,"RuleEvent").Items.Cast<object>().Any(o=>o.ToString()==EditorLocalization.Get("GraphMovementStart")))
+                throw new Exception("Independent movement event unavailable on a second object.");
             objects.Close();await Until(()=>!objects.IsVisible,"Movement review did not close.");
             Click(editor.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
             await Until(()=>ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Movement rule not one Undo.");
@@ -1477,6 +1477,7 @@ public partial class MainWindow
         VerifyCompoundObjectConditions();
         VerifyObjectSnapshotRules();
         VerifyMovementRuleEvents();
+        VerifySharedInputEvents();
         VerifyObjectAnimationRuleEvents();
         VerifyObjectPairRuleEvents();
         VerifyPortablePairBindings();
@@ -1488,7 +1489,6 @@ public partial class MainWindow
         VerifyPortableParameterWatchers();
     }
 
-    /// <summary>Movement is one global player event per scene; a portable copy uses the destination scene's player.</summary>
     /// <summary>Each catalogue recipe compiles into an ordinary rule and dispatches to the exact selected object.</summary>
     private static void VerifyObjectRuleRecipes()
     {
@@ -1507,7 +1507,7 @@ public partial class MainWindow
             throw new Exception("Mechanic categories or catalogue differ.");
         foreach(var mechanic in GraphMechanicRecipeCatalog.Compatible(graph,a))
         {
-            string key=GraphMechanicRecipeCatalog.FreeKeys(graph,mechanic).FirstOrDefault()??"";
+            string key=GraphMechanicRecipeCatalog.FreeKeys(graph,a,mechanic).FirstOrDefault()??"";
             int velocityY=mechanic.Values==GraphMechanicRecipeCatalog.Settings.Velocity?-7:mechanic.DefaultY;
             var prepared=graph.PrepareMechanic(a,mechanic.Id,key,mechanic.DefaultX,velocityY);
             if(!ReferenceEquals(before,graph.Document)||prepared.Candidate.Events.Length!=before.Events.Length+2)
@@ -1876,9 +1876,10 @@ public partial class MainWindow
             var copyKey=SceneGraphDraft.ReadValue(watchCopy.Nodes.Single(n=>n.Id==copiedEvents.Single(e=>e.EventTypeId==GraphNodeTypes.KeyDown).EntryNodeId),"key");
             world=new SceneGraphDraft(watchCopy,[],sceneEntities:[a.Id,b.Id]).Compile().Instantiate();world.Start();
             world.KeyChanged(copyKey,true,GraphCompiler.MaxNodes);
-            if(world.AdvanceTimerTick().SelectMany(id=>world.FireTimer(id,GraphCompiler.MaxNodes).Commands).Single() is not
-                {Kind:GraphGameCommandKind.SetOpacity,EntityId:var copyTarget,Value:37}||copyTarget!=b.Id)
-                throw new Exception("Attached watcher did not react to its own writer.");
+            var reactions=world.AdvanceTimerTick().SelectMany(id=>world.FireTimer(id,GraphCompiler.MaxNodes).Commands).ToArray();
+            if(copyKey!="J"||reactions.Length!=2||reactions.Any(c=>c.Kind!=GraphGameCommandKind.SetOpacity||c.Value!=37)||
+                !reactions.Select(c=>c.EntityId).SequenceEqual(new Guid?[]{a.Id,b.Id}))
+                throw new Exception("Attached watcher did not share the original key with independent owner state.");
             Click(editor.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
             await Until(()=>ReferenceEquals(watchGraph,editor.ObjectScriptDocumentForSmoke),"Watcher attachment not one Undo.");
             editor.ObjectScriptPackagePathForSmoke=file;
@@ -2543,8 +2544,8 @@ public partial class MainWindow
         var start=graph.CreateObjectRule(a,"When player moves",GraphNodeTypes.MovementStart,"",
             [new(GraphNodeTypes.DivideInt,4,Destination:points),new(GraphNodeTypes.ModuloInt,7,Destination:points),
              new(GraphNodeTypes.SetOpacity,Operand:points)],[],null,"",0);
-        if(graph.ObjectEventAvailable(a,GraphNodeTypes.MovementStart)||graph.ObjectEventAvailable(b,GraphNodeTypes.MovementStart)||
-            !graph.ObjectEventAvailable(b,GraphNodeTypes.MovementStop))throw new Exception("Global movement event availability incorrect.");
+        if(graph.ObjectEventAvailable(a,GraphNodeTypes.MovementStart)||!graph.ObjectEventAvailable(b,GraphNodeTypes.MovementStart)||
+            !graph.ObjectEventAvailable(b,GraphNodeTypes.MovementStop))throw new Exception("Owned movement event availability incorrect.");
         var stop=graph.CreateObjectRule(a,"When player stops",GraphNodeTypes.MovementStop,"",
             [new(GraphNodeTypes.SetVisible,Visible:false)],[],null,"",0);
         var authored=graph.Document;
@@ -2554,9 +2555,20 @@ public partial class MainWindow
                 {Kind:GraphGameCommandKind.SetVisible,EntityId:var stopped,Visible:false}||stopped!=a)
             throw new Exception("Movement event and integer operation sequencing.");
         var package=GraphObjectScriptPackageFile.Parse(GraphObjectScriptPackageFile.Serialize(graph.ExportObjectScript(start,a,"Movement events",[stop])));
-        try{graph.ValidateObjectScriptAttachment(package,b);throw new Exception("Duplicate global event attachment accepted.");}
+        graph.ValidateObjectScriptAttachment(package,b);
+        if(!ReferenceEquals(authored,graph.Document))throw new Exception("Movement preview mutated graph.");
+        graph.AttachObjectScript(package,b);
+        var shared=graph.Compile().Instantiate();shared.Start();
+        var starts=shared.MovementChanged(true,GraphCompiler.MaxNodes).Commands;
+        var stops=shared.MovementChanged(false,GraphCompiler.MaxNodes).Commands;
+        if(!starts.Select(c=>c.EntityId).SequenceEqual(new Guid?[]{a,b})||starts.Any(c=>c.Kind!=GraphGameCommandKind.SetOpacity||c.Value!=2)||
+            !stops.Select(c=>c.EntityId).SequenceEqual(new Guid?[]{a,b})||stops.Any(c=>c.Kind!=GraphGameCommandKind.SetVisible||c.Visible))
+            throw new Exception("Shared movement did not visit independently bound objects in authored order.");
+        var sharedDocument=graph.Document;
+        try{graph.ValidateObjectScriptAttachment(package,b);throw new Exception("Duplicate same-owner movement event accepted.");}
         catch(InvalidDataException){}
-        if(!ReferenceEquals(authored,graph.Document))throw new Exception("Rejected global event mutated graph.");
+        if(!ReferenceEquals(sharedDocument,graph.Document))throw new Exception("Rejected movement event mutated graph.");
+        graph.Undo(false);if(!ReferenceEquals(authored,graph.Document))throw new Exception("Shared movement attachment not one Undo.");
         var target=SceneGraphDraft.Create("Second scene",[],sceneEntities:[b]);
         var targetBefore=target.Document;target.AttachObjectScript(package,b);
         var attached=target.Compile().Instantiate();attached.Start();
@@ -2572,6 +2584,77 @@ public partial class MainWindow
         try{executing.KeyChanged("K",true,GraphCompiler.MaxNodes);throw new Exception("Zero variable divisor succeeded.");}
         catch(GraphDiagnosticException error){if(error.Code!="GRAPH_DIVIDE_ZERO")throw;}
         if(executing.ReadInt(counter)!=10)throw new Exception("Divisor error committed a partial write.");
+    }
+
+    /// <summary>Physical input dispatch is deterministic, independently attachable and atomic across all listeners.</summary>
+    private static void VerifySharedInputEvents()
+    {
+        Guid a=Guid.NewGuid(),b=Guid.NewGuid(),c=Guid.NewGuid();
+        var graph=SceneGraphDraft.Create("Shared keyboard",[],sceneEntities:[a,b,c]);
+        var points=graph.SaveObjectParameter(a,"A","Points",3);
+        var entry=graph.CreateObjectRule(a,"Press",GraphNodeTypes.KeyDown,"K",
+            [new(GraphNodeTypes.AddInt,2,Destination:points),new(GraphNodeTypes.SetOpacity,Operand:points)],[],null,"",0);
+        var release=graph.CreateObjectRule(a,"Release",GraphNodeTypes.KeyUp,"K",
+            [new(GraphNodeTypes.SetVisible,Visible:false)],[],null,"",0);
+        var original=graph.Document;
+        var package=GraphObjectScriptPackageFile.Parse(GraphObjectScriptPackageFile.Serialize(graph.ExportObjectScript(entry,a,"Keyboard",[release])));
+        graph.ValidateObjectScriptAttachment(package,b);
+        if(!ReferenceEquals(original,graph.Document)||!graph.FreeInputKeys(b,GraphNodeTypes.KeyDown).Contains("K")||
+            graph.FreeInputKeys(a,GraphNodeTypes.KeyDown).Contains("K")||graph.FreeInputKeys(null,GraphNodeTypes.KeyDown).Contains("K"))
+            throw new Exception("Owner-specific availability differs.");
+        graph.AttachObjectScript(package,b,track:true);
+        var authored=graph.Document;
+        var copied=SceneGraphDraft.ParameterOwners(authored).Single(p=>p.Value.Entity==b).Key;
+        var reopened=new SceneGraphDraft(GraphJson.Parse(GraphJson.Serialize(authored)),[],sceneEntities:[a,b,c]);
+        var world=reopened.Compile().Instantiate();world.Start();
+        var press=world.KeyChanged("K",true,GraphCompiler.MaxNodes);
+        if(!press.Commands.Select(command=>command.EntityId).SequenceEqual(new Guid?[]{a,b})||
+            press.Commands.Any(command=>command.Kind!=GraphGameCommandKind.SetOpacity||command.Value!=5)||
+            world.ReadInt(points)!=5||world.ReadInt(copied)!=5||press.Trace.Count(id=>id==entry)!=1)
+            throw new Exception("Shared press lost authored order or independent variables.");
+        var up=world.KeyChanged("K",false,GraphCompiler.MaxNodes);
+        if(!up.Commands.Select(command=>command.EntityId).SequenceEqual(new Guid?[]{a,b})||
+            up.Commands.Any(command=>command.Kind!=GraphGameCommandKind.SetVisible||command.Visible))
+            throw new Exception("Shared release missing an owner.");
+        var limited=reopened.Compile().Instantiate();limited.Start();
+        try{limited.KeyChanged("K",true,press.Trace.Length-1);throw new Exception("Shared input exceeded its single budget.");}
+        catch(GraphDiagnosticException error){if(error.Code!="GRAPH_BUDGET")throw;}
+        if(limited.ReadInt(points)!=3||limited.ReadInt(copied)!=3)throw new Exception("Budget failure committed one listener.");
+        var broken=reopened.AddVariable("Zero divisor",0);
+        var counter=reopened.SaveObjectParameter(c,"C","Counter",8);
+        reopened.CreateObjectRule(c,"Fail last",GraphNodeTypes.KeyDown,"K",
+            [new(GraphNodeTypes.DivideInt,Destination:counter,Operand:broken)],[],null,"",0);
+        var failed=reopened.Compile().Instantiate();failed.Start();
+        try{failed.KeyChanged("K",true,GraphCompiler.MaxNodes);throw new Exception("Invalid last listener succeeded.");}
+        catch(GraphDiagnosticException error){if(error.Code!="GRAPH_DIVIDE_ZERO")throw;}
+        if(failed.ReadInt(points)!=3||failed.ReadInt(copied)!=3||failed.ReadInt(counter)!=8)
+            throw new Exception("Later listener failure did not roll back earlier listeners.");
+        // Old unowned duplicates and same-owner duplicates still fail the compiler even in hand-authored data.
+        var owners=SceneGraphDraft.ObjectRuleOwners(authored);
+        var otherPress=authored.Events.Single(e=>e.EventTypeId==GraphNodeTypes.KeyDown&&e.EntryNodeId!=entry).EntryNodeId;
+        void Reject(GraphDocument candidate)
+        {
+            try{new SceneGraphDraft(candidate,[],sceneEntities:[a,b,c]).Compile();throw new Exception("Ambiguous shared binding compiled.");}
+            catch(GraphDiagnosticException error){if(error.Code!="GRAPH_EVENT")throw;}
+        }
+        Reject(SceneGraphDraft.WithObjectRuleOwners(authored,[new(otherPress,a)]));
+        var metadata=authored.Metadata!.Value.EnumerateObject().ToDictionary(p=>p.Name,p=>p.Value);
+        owners.Remove(otherPress);metadata[SceneGraphDraft.ObjectRuleOwnersKey]=System.Text.Json.JsonSerializer.SerializeToElement(owners);
+        Reject(authored with{Metadata=System.Text.Json.JsonSerializer.SerializeToElement(metadata)});
+        var sceneIds=new Dictionary<Guid,Guid>{{a,Guid.NewGuid()},{b,Guid.NewGuid()}};
+        var copiedGraph=authored with{Nodes=authored.Nodes.Select(node=>SceneGraphDraft.ReadId(node,"entity_id") is Guid entity&&sceneIds.TryGetValue(entity,out var mapped)
+            ?node with{Properties=new(node.Properties){["entity_id"]=System.Text.Json.JsonSerializer.SerializeToElement(mapped)}}:node).ToArray()};
+        copiedGraph=SceneGraphDraft.RemapSceneObjectMetadata(copiedGraph,sceneIds);
+        var sceneCopy=new SceneGraphDraft(copiedGraph,[],sceneEntities:sceneIds.Values.ToHashSet());
+        if(SceneGraphDraft.ObjectRuleOwners(copiedGraph).Values.Any(owner=>!sceneIds.Values.Contains(owner))||
+            SceneGraphDraft.ParameterOwners(copiedGraph)[points].Entity!=sceneIds[a]||
+            SceneGraphDraft.ParameterOwners(copiedGraph)[copied].Entity!=sceneIds[b]||sceneCopy.CompareScriptFile(package).Matched!=1)
+            throw new Exception("Scene copy lost exact shared-input ownership or tracking.");
+        var copyWorld=sceneCopy.Compile().Instantiate();copyWorld.Start();
+        if(!copyWorld.KeyChanged("K",true,GraphCompiler.MaxNodes).Commands.Select(command=>command.EntityId)
+            .SequenceEqual(new Guid?[]{sceneIds[a],sceneIds[b]}))
+            throw new Exception("Scene copy dispatched to original objects.");
+        graph.Undo(false);if(!ReferenceEquals(original,graph.Document))throw new Exception("Shared input attachment not one Undo.");
     }
 
     /// <summary>Read samples only for the two exact objects; copies must query their own live state.</summary>
@@ -3574,14 +3657,14 @@ public partial class MainWindow
         var eventPair=pair with { Nodes=pair.Nodes.Select(n=>package.Nodes.FirstOrDefault(old=>old.Id==n.Id) ?? n).ToArray() };
         var handlers=SceneGraphDraft.Create("Handlers",[],sceneEntities:[b,c]);
         var bPress=handlers.AttachObjectScript(package,b,"A",track:true);
-        var cPress=handlers.AttachObjectScript(package,c,"B",track:true);
+        var cPress=handlers.AttachObjectScript(package,c,"A",track:true);
         var handlerBefore=handlers.Document;
         // New event first in the package must not replace the existing placement anchor.
         var pairReordered=eventPair with { Events=eventPair.Events.Reverse().ToArray() };
         var handlerReview=handlers.CompareScriptFile(pairReordered);
         if(handlerReview.Edits.Count!=2 || handlerReview.Edits.Any(e=>e.Conflict || e.AddedEvents?.Count!=1) ||
             handlerReview.Edits.Single(e=>e.Owner==b).EventKeys![up]!="A" ||
-            handlerReview.Edits.Single(e=>e.Owner==c).EventKeys![up]!="B")
+            handlerReview.Edits.Single(e=>e.Owner==c).EventKeys![up]!="A")
             throw new Exception("New release did not retain the instance's press key.");
         var bHandler=handlerReview.Edits.Single(e=>e.Owner==b);
         handlers.ApplyScriptFile(handlerReview,[bHandler]);
@@ -3590,7 +3673,7 @@ public partial class MainWindow
             SceneGraphDraft.ReadValue(handlers.Find(bRelease)!,"key")!="A" ||
             handlers.NodeNote(bRelease)!="Release" ||
             SceneGraphDraft.ReadValue(handlers.Find(bPress)!,"key")!="A" ||
-            SceneGraphDraft.ReadValue(handlers.Find(cPress)!,"key")!="B" ||
+            SceneGraphDraft.ReadValue(handlers.Find(cPress)!,"key")!="A" ||
             handlers.CompareScriptFile(eventPair).Edits.Single().Owner!=c)
             throw new Exception("Event append changed an existing or unselected handler.");
         handlers.Undo(false);
@@ -3602,18 +3685,18 @@ public partial class MainWindow
             throw new Exception("Added event metadata was not saved or event removal was accepted.");
 
         var runtime=handlers.Compile().Instantiate();
-        var pressA=runtime.KeyChanged("A",true,GraphCompiler.MaxNodes).Commands.Single();
-        var releaseA=runtime.KeyChanged("A",false,GraphCompiler.MaxNodes).Commands.Single();
-        var releaseB=runtime.KeyChanged("B",false,GraphCompiler.MaxNodes).Commands.Single();
-        if(pressA.Kind!=GraphGameCommandKind.SetOpacity || pressA.EntityId!=b ||
-            releaseA.Kind!=GraphGameCommandKind.SetVisible || releaseA.EntityId!=b ||
-            releaseB.Kind!=GraphGameCommandKind.SetVisible || releaseB.EntityId!=c)
-            throw new Exception("Runtime key events did not dispatch to the precise copies.");
+        var pressA=runtime.KeyChanged("A",true,GraphCompiler.MaxNodes).Commands;
+        var releaseA=runtime.KeyChanged("A",false,GraphCompiler.MaxNodes).Commands;
+        if(!pressA.Select(command=>command.EntityId).SequenceEqual(new Guid?[]{b,c})||
+            pressA.Any(command=>command.Kind!=GraphGameCommandKind.SetOpacity)||
+            !releaseA.Select(command=>command.EntityId).SequenceEqual(new Guid?[]{b,c})||
+            releaseA.Any(command=>command.Kind!=GraphGameCommandKind.SetVisible))
+            throw new Exception("Shared updated key events did not dispatch to the precise copies.");
 
         // A pre-existing release binding may not be displaced by a new event.
         var constrained=SceneGraphDraft.Create("Occupied",[],sceneEntities:[b,c]);
         constrained.AttachObjectScript(package,b,"A",track:true);
-        var occupied=constrained.CreateObjectBranch(c,"Local release",GraphNodeTypes.KeyUp,"A",
+        var occupied=constrained.CreateObjectBranch(b,"Local release",GraphNodeTypes.KeyUp,"A",
             GraphNodeTypes.SetVisible,0,true,null,"",0,null);
         var freeReview=constrained.CompareScriptFile(eventPair);
         var freeChange=freeReview.Edits.Single();

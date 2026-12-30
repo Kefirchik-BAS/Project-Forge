@@ -20,6 +20,7 @@ internal sealed class GameInputLabelsWindow : Window
     {
         _bindings=GameInputLabels.Bindings(graph);_original=GameInputLabels.Read(scene);
         var existing=GameInputLabels.Resolve(scene,graph).ToDictionary(label=>label.Binding,label=>label.Text);
+        if(!GraphEventOwnership.TryRead(graph,out var owners))owners.Clear();
         string L(string key)=>EditorLocalization.Get(key);
         Title=L("GameInputLabelsTitle");Width=660;Height=570;MinWidth=420;MinHeight=340;WindowStartupLocation=WindowStartupLocation.CenterOwner;
         var rows=new StackPanel{Spacing=8};
@@ -32,7 +33,10 @@ internal sealed class GameInputLabelsWindow : Window
                 Text=existing.GetValueOrDefault(binding)??"",MaxLength=GameInputLabels.MaximumText,PlaceholderText=L("GameInputLabelsEmpty")};
             _fields[i]=field;field.TextChanged+=(_,_)=>Refresh();
             var row=new Grid{ColumnDefinitions=new("145,*"),ColumnSpacing=8};
-            row.Children.Add(new TextBlock{Text=EditorLocalization.Get(binding.Pressed?"GraphKeyDown":"GraphKeyUp")+" · "+GraphEditorWindow.KeyLabel(binding.Key),VerticalAlignment=VerticalAlignment.Center,TextWrapping=TextWrapping.Wrap});
+            string caption=EditorLocalization.Get(binding.Pressed?"GraphKeyDown":"GraphKeyUp")+" · "+GraphEditorWindow.KeyLabel(binding.Key);
+            if(owners.TryGetValue(binding.EntryId,out var owner))
+                caption+="\n"+(scene.Entities.FirstOrDefault(e=>e.Id==owner)?.Name??L("ObjUnavailable"))+" ["+owner.ToString("N")[..8]+"]";
+            row.Children.Add(new TextBlock{Text=caption,VerticalAlignment=VerticalAlignment.Center,TextWrapping=TextWrapping.Wrap});
             Grid.SetColumn(field,1);row.Children.Add(field);rows.Children.Add(row);
         }
         if(_original.Length!=existing.Count)rows.Children.Add(new TextBlock{Text=L("GameInputLabelsStale"),Foreground=Brushes.Gold,TextWrapping=TextWrapping.Wrap});
@@ -67,14 +71,14 @@ internal sealed class GameInputLabelsWindow : Window
         var values=Values();
         _apply.IsEnabled=values is not null&&!_original.SequenceEqual(values);
         if(values is null){_preview.Text=EditorLocalization.Get("GameInputLabelsInvalid");return;}
-        string Label(GameInputBinding binding)
+        string Label(IGrouping<string,GameInputBinding> bindings)
         {
-            var text=values.SingleOrDefault(value=>value.Binding==binding)?.Text;
-            return GameControlsWindow.PlayerKeyLabel(binding.Key)+(text is null?"":" — "+text);
+            var labels=values.Where(value=>bindings.Any(binding=>value.Binding==binding)).Select(value=>value.Text).Distinct(StringComparer.Ordinal).ToArray();
+            return GameControlsWindow.PlayerKeyLabel(bindings.Key)+(labels.Length==0?"":" — "+string.Join(" · ",labels));
         }
         string Group(bool pressed)
         {
-            var entries=_bindings.Where(binding=>binding.Pressed==pressed).Select(Label).ToArray();
+            var entries=_bindings.Where(binding=>binding.Pressed==pressed).GroupBy(binding=>binding.Key).Select(Label).ToArray();
             return entries.Length==0?EditorLocalization.Get("GameControlsNone"):string.Join(", ",entries);
         }
         _preview.Text=EditorLocalization.Format("GameControlsPress",Group(true))+"\n"+EditorLocalization.Format("GameControlsRelease",Group(false));

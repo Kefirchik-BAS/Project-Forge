@@ -423,15 +423,14 @@ public sealed class GraphInstance
     {
         if (remainingBudget is < 0 or > GraphCompiler.MaxNodes) throw new ArgumentOutOfRangeException(nameof(remainingBudget));
         var entries = pressed ? _graph.KeyDownEntries : _graph.KeyUpEntries;
-        return entries.TryGetValue(key, out int index) ? Dispatch(index, Math.Min(_maxSteps, remainingBudget), game) : new(null, []);
+        return entries.TryGetValue(key, out var listeners) ? DispatchInputs(listeners,Math.Min(_maxSteps,remainingBudget),game) : new(null, []);
     }
 
     /// <summary>Dispatches a genuine host-observed movement edge, sharing the current simulation budget.</summary>
     public GraphDispatchResult MovementChanged(bool moving, int remainingBudget, GraphGameSnapshot? game = null)
     {
         if (remainingBudget is < 0 or > GraphCompiler.MaxNodes) throw new ArgumentOutOfRangeException(nameof(remainingBudget));
-        int index = moving ? _graph.MovementStart : _graph.MovementStop;
-        return index >= 0 ? Dispatch(index, Math.Min(_maxSteps, remainingBudget), game) : new(null, []);
+        return DispatchInputs(moving ? _graph.MovementStart : _graph.MovementStop,Math.Min(_maxSteps,remainingBudget),game);
     }
 
     /// <summary>Checks the exact entity/clip pair, rather than a clip name or shared asset.</summary>
@@ -576,7 +575,11 @@ public sealed class GraphInstance
     }
 
     /// <summary>Executes a bounded acyclic chain; state commits only after a successful event.</summary>
-    private GraphDispatchResult Dispatch(int index, int budget, GraphGameSnapshot? game,int? eventPayload=null)
+    /// <summary>All listeners of one physical input run in one bounded transaction and stable authored order.</summary>
+    private GraphDispatchResult DispatchInputs(int[] listeners,int budget,GraphGameSnapshot? game)=>
+        listeners.Length==0?new(null,[]):Dispatch(listeners[0],budget,game,following:listeners.AsSpan(1));
+
+    private GraphDispatchResult Dispatch(int index, int budget, GraphGameSnapshot? game,int? eventPayload=null,ReadOnlySpan<int> following=default)
     {
         if (index < 0) return new(null, []);
         var values = (int[])_values.Clone();
@@ -598,8 +601,14 @@ public sealed class GraphInstance
         int omittedValues = 0;
         List<GraphFunctionCallTrace>? functionTrace = null;
         int omittedCalls = 0, depth = 0;
-        while (index >= 0)
+        int listener=0;
+        while (index >= 0||listener<following.Length)
         {
+            if(index<0)
+            {
+                if(depth!=0)throw new GraphDiagnosticException("GRAPH_FUNCTION_SCOPE",_graph.GraphId,null,"Function ended without returning.");
+                index=following[listener++];
+            }
             var instruction = _graph.Instructions[index];
             if (traceCount >= budget)
                 throw new GraphDiagnosticException("GRAPH_BUDGET", _graph.GraphId, instruction.Node, "Execution budget exceeded.");
