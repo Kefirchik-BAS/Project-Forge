@@ -6,7 +6,8 @@ namespace ProjectForge.Editor;
 internal sealed partial class SceneGraphDraft
 {
     /// <summary>Capture a closed set of events from the current authored graph; reject cross-object or cross-event state.</summary>
-    internal GraphDocument ExportObjectScript(Guid entry,Guid owner,string name,IReadOnlyCollection<Guid>? additional=null)
+    internal GraphDocument ExportObjectScript(Guid entry,Guid owner,string name,IReadOnlyCollection<Guid>? additional=null,
+        IReadOnlyDictionary<GraphObjectScriptAnimationBindings.Key,string>? animationCaptions=null)
     {
         _=CompileDocument(Document);
         var requested = new[] { entry }.Concat(additional ?? Array.Empty<Guid>()).ToArray();
@@ -58,36 +59,42 @@ internal sealed partial class SceneGraphDraft
         ids.UnionWith(bodyIds);
         var notes=GraphNodeNotes.Read(Document)??throw GraphObjectScriptPackageFile.Invalid();
         var parameterTemplates=ParameterOwners(Document).Where(p=>used.Contains(p.Key)).ToDictionary(p=>p.Key,p=>p.Value with{Entity=GraphObjectScriptPackageFile.Self});
-        explicitOwnerFormat|=parameterTemplates.Count>0;
+        var animationSlots=GraphObjectScriptAnimationBindings.Slots(nodes,animationCaptions);
+        explicitOwnerFormat|=parameterTemplates.Count>0||animationSlots.Length>0;
         var graph=GraphNodeNotes.Write(new GraphDocument
         {
             Format="forge-graph",SchemaVersion=1,GraphId=Guid.NewGuid(),Name=name.Trim(),
             Nodes=nodes.Concat(Document.Nodes.Where(n=>bodyIds.Contains(n.Id))).ToArray(),Events=events,Variables=Document.Variables.Where(v=>used.Contains(v.Id)).ToArray(),
             Connections=Document.Connections.Where(e=>ids.Contains(e.FromNodeId)).ToArray(),Functions=functions.Select(f=>f.Write()).ToArray(),ExposedParameters=[],
-            Metadata=JsonSerializer.SerializeToElement(new Dictionary<string,int>{{GraphObjectScriptPackageFile.VersionKey,explicitOwnerFormat?4:events.Length>1?3:functions.Length==0?1:2}})
+            Metadata=JsonSerializer.SerializeToElement(new Dictionary<string,int>{{GraphObjectScriptPackageFile.VersionKey,animationSlots.Length>0?5:explicitOwnerFormat?4:events.Length>1?3:functions.Length==0?1:2}})
         },notes.Where(p=>ids.Contains(p.Key)).ToDictionary());
         if(explicitOwnerFormat)graph=WithObjectRuleOwners(graph,events.Select(e=>new KeyValuePair<Guid,Guid>(e.EntryNodeId,GraphObjectScriptPackageFile.Self)));
         if(parameterTemplates.Count>0)graph=WriteOwners(graph,parameterTemplates);
+        if(animationSlots.Length>0)graph=GraphObjectScriptAnimationBindings.Write(graph,animationSlots);
         GraphObjectScriptPackageFile.Validate(graph);
         // Detach caller-editable dictionaries/arrays from the scene graph.
         return GraphObjectScriptPackageFile.Parse(GraphObjectScriptPackageFile.Serialize(graph));
     }
 
     /// <summary>Compile an isolated candidate without touching scene source or undo history.</summary>
-    internal void ValidateObjectScriptAttachment(GraphDocument package,Guid target,string? key=null)
-        =>_ = PrepareObjectScriptAttachment(package,target,key);
+    internal void ValidateObjectScriptAttachment(GraphDocument package,Guid target,string? key=null,
+        IReadOnlyDictionary<GraphObjectScriptAnimationBindings.Key,Guid>? animationBindings=null)
+        =>_ = PrepareObjectScriptAttachment(package,target,key,animationBindings);
 
     /// <summary>Publish one complete, independent copy with fresh local state and exact Self target.</summary>
-    internal Guid AttachObjectScript(GraphDocument package,Guid target,string? key=null,bool track=false,GraphDocument? sourceFile=null)
+    internal Guid AttachObjectScript(GraphDocument package,Guid target,string? key=null,bool track=false,GraphDocument? sourceFile=null,
+        IReadOnlyDictionary<GraphObjectScriptAnimationBindings.Key,Guid>? animationBindings=null)
     {
-        var (next,entry)=PrepareObjectScriptAttachment(package,target,key);
+        var (next,entry)=PrepareObjectScriptAttachment(package,target,key,animationBindings);
         if (track) next = TrackAttachment(next,sourceFile ?? package,target);
         Change(next);return entry;
     }
 
-    private (GraphDocument Document,Guid Entry) PrepareObjectScriptAttachment(GraphDocument package,Guid target,string? key)
+    private (GraphDocument Document,Guid Entry) PrepareObjectScriptAttachment(GraphDocument package,Guid target,string? key,
+        IReadOnlyDictionary<GraphObjectScriptAnimationBindings.Key,Guid>? animationBindings)
     {
         GraphObjectScriptPackageFile.Validate(package);
+        ValidateAnimationBindings(target,GraphObjectScriptAnimationBindings.Read(package),animationBindings);
         var components=GraphObjectScriptPackageFile.RequiredComponents(package);
         var missing=components&~((_sceneAnimations.Contains(target)?GraphObjectScriptPackageFile.Components.Animation:0)|
             (_sceneEmitters.Contains(target)?GraphObjectScriptPackageFile.Components.Particles:0)|
@@ -145,6 +152,7 @@ internal sealed partial class SceneGraphDraft
                 else if(n.NodeTypeId==GraphNodeTypes.CallFunction&&p.Key=="function_id")props[p.Key]=JsonSerializer.SerializeToElement(ids[ReadId(n,p.Key)!.Value]);
                 else if(n.NodeTypeId==GraphNodeTypes.CallFunction&&(p.Key is "inputs" or "outputs"))
                     props[p.Key]=JsonSerializer.SerializeToElement(p.Value.EnumerateObject().ToDictionary(binding=>variables[Guid.Parse(binding.Name)].ToString("D"),binding=>BindingValue(binding.Value)));
+            if(GraphObjectScriptAnimationBindings.Reference(n) is {} slot)props[slot.Field]=JsonSerializer.SerializeToElement(animationBindings![slot]);
             if(n.Id==evt.EntryNodeId&&key is not null)props["key"]=JsonSerializer.SerializeToElement(key);
             return n with{Id=ids[n.Id],Properties=props,Position=n.Position with{Y=n.Position.Y+offset}};
         }).ToArray();
@@ -236,6 +244,7 @@ internal sealed partial class SceneGraphDraft
                         }
                         // Preserve the target's event binding, local functions and argument maps.
                         if (field is "key" or "function_id" or "inputs" or "outputs" || old.GetRawText() == value.GetRawText()) continue;
+                        if(GraphObjectScriptAnimationBindings.IsReference(field))return false;
                         if (field is not ("value" or "text" or "visible" or "percent" or "rgb" or "x_percent" or "y_percent"
                             or "x_tenths" or "y_tenths" or "degrees" or "x" or "y")) return false;
                         changes.Add(new(entry,other.EntryNodeId,owners[0],b.Id,b.NodeTypeId,field,old,value));
@@ -358,7 +367,7 @@ internal sealed partial class SceneGraphDraft
         links.RemoveAll(link => !link.Nodes.Values.Any(live.Contains));
         var ids = package.Nodes.Select((n,i) => (n.Id, Copy:next.Nodes[Document.Nodes.Length+i].Id))
             .ToDictionary(p => p.Id,p => p.Copy);
-        var values = package.Nodes.ToDictionary(n=>n.Id,n=>n.Properties.Where(p=>SyncLiteral(p.Key))
+        var values = package.Nodes.ToDictionary(n=>n.Id,n=>n.Properties.Where(p=>SyncLiteral(p.Key)||GraphObjectScriptAnimationBindings.IsReference(p.Key))
             .ToDictionary(p=>p.Key,p=>p.Value));
         // Keep the file baseline even if the user overrides a default during attachment.
         var defaults = package.Variables.Select((v,i)=>(v.Id,
@@ -488,6 +497,9 @@ internal sealed partial class SceneGraphDraft
                         n.NodeTypeId != incoming.NodeTypeId || n.NodeVersion != incoming.NodeVersion ||
                         !n.Properties.Keys.ToHashSet().SetEquals(incoming.Properties.Keys) ||
                         incoming.Properties.ContainsKey("entity_id") && ReadId(n,"entity_id") != link.Owner) return false;
+                    if(GraphObjectScriptAnimationBindings.Reference(incoming) is {} slot&&
+                        (!link.Values.TryGetValue(original,out var recorded)||!recorded.TryGetValue(slot.Field,out var baselineSlot)||
+                        !JsonElement.DeepEquals(baselineSlot,incoming.Properties[slot.Field])))return false;
                 }
                 var wires = Document.Connections.Where(c=>members.Contains(c.FromNodeId)||members.Contains(c.ToNodeId)).ToArray();
                 if (wires.Any(c=>!members.Contains(c.FromNodeId)||!members.Contains(c.ToNodeId))) return false;

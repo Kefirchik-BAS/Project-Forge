@@ -8,13 +8,29 @@ internal sealed partial class SceneGraphDraft
     internal bool ObjectEventAvailable(Guid id, string type) =>
         _sceneEntities.Contains(id) && (IsKeyEvent(type)
             ? GraphInputKeys.All.Any(key => !Document.Nodes.Any(n => n.NodeTypeId == type && ReadValue(n, "key") == key))
-            : type==GraphNodeTypes.Timer || IsMovementEvent(type)&&!Document.Nodes.Any(n=>n.NodeTypeId==type) ||
+            : type==GraphNodeTypes.Timer || (type is GraphNodeTypes.AnimationCompleted or GraphNodeTypes.AnimationMarker)&&ObjectAnimationEvents(id,type).Length>0 || IsMovementEvent(type)&&!Document.Nodes.Any(n=>n.NodeTypeId==type) ||
               IsTrigger(type) && _triggers.Contains(id) &&
               !Document.Nodes.Any(n => n.NodeTypeId == type && ReadId(n, "entity_id") == id));
 
+    /// <summary>Exact free animation subscriptions; clip/marker identities are never matched by name.</summary>
+    internal Guid[] ObjectAnimationEvents(Guid owner,string type)
+    {
+        if(!_sceneEntities.Contains(owner)||!_sceneAnimations.Contains(owner))return [];
+        return type switch
+        {
+            GraphNodeTypes.AnimationCompleted=>_animationClips.GetValueOrDefault(owner)?.Where(id=>!AnimationCompletionUsed(owner,id)).Order().ToArray()??[],
+            GraphNodeTypes.AnimationMarker=>_animationMarkers.GetValueOrDefault(owner)?.Where(id=>!AnimationMarkerUsed(owner,id)).Order().ToArray()??[],
+            _=>[]
+        };
+    }
+
+    /// <summary>Exact clips of the selected enabled animation object, including loops for selection actions.</summary>
+    internal Guid[] ObjectAnimationClips(Guid owner)=>_sceneEntities.Contains(owner)&&_sceneAnimations.Contains(owner)
+        ?_animationClips.GetValueOrDefault(owner)?.Order().ToArray()??[]:[];
+
     /// <summary>A single ordered effect; values and references belong to the exact selected object.</summary>
     internal sealed record RuleAction(string Type,int Amount=0,bool Visible=true,Guid? Destination=null,
-        Guid? Operand=null,bool Toggle=false,Guid? Function=null,GraphFunctionPackage? Ready=null,ReadyFunctionBindings? Bindings=null,string? Text=null,int SecondaryAmount=0,Guid? SecondaryOperand=null,string? NewResultName=null);
+        Guid? Operand=null,bool Toggle=false,Guid? Function=null,GraphFunctionPackage? Ready=null,ReadyFunctionBindings? Bindings=null,string? Text=null,int SecondaryAmount=0,Guid? SecondaryOperand=null,string? NewResultName=null,Guid? Clip=null);
     internal const int MaxRuleActions=8;
     /// <summary>A comparison of two pre-event values, or a value and a literal.</summary>
     internal sealed record RuleCondition(Guid Variable,string Comparison,int Value=0,Guid? Operand=null);
@@ -30,6 +46,7 @@ internal sealed partial class SceneGraphDraft
         if(_angularBodies.Contains(owner))actions.AddRange([GraphNodeTypes.SetAngularVelocity2D,GraphNodeTypes.ApplyAngularImpulse2D]);
         if(_transformTargets.Contains(owner))actions.AddRange([GraphNodeTypes.SetPosition2D,GraphNodeTypes.Translate2D,GraphNodeTypes.SetRotation2D,GraphNodeTypes.Rotate2D,GraphNodeTypes.SetScale2D]);
         if(_sceneAnimations.Contains(owner))actions.AddRange([GraphNodeTypes.ControlAnimation,GraphNodeTypes.ReadAnimationState]);
+        if(ObjectAnimationClips(owner).Length>0)actions.Add(GraphNodeTypes.SelectAnimation);
         if(_sceneEmitters.Contains(owner))actions.Add(GraphNodeTypes.ParticleBurst);
         if(_sceneLights.Contains(owner))actions.AddRange([GraphNodeTypes.SetLightIntensity,GraphNodeTypes.SetLightCone,GraphNodeTypes.SetLightRadius,GraphNodeTypes.SetLightColor,GraphNodeTypes.SetLightTint]);
         return actions.ToArray();
@@ -70,16 +87,18 @@ internal sealed partial class SceneGraphDraft
         IReadOnlyList<RuleAction> actions,IReadOnlyList<RuleAction> otherwise,Guid? variable,string comparison,int threshold,
         string? parameterName=null,int initialValue=0,string? parameterOwnerName=null,Guid? watchVariable=null,
         int watchDirection=0,int? watchThreshold=null,int timerTicks=60,bool timerRepeat=true,
-        Guid? conditionOperand=null,IReadOnlyList<RuleCondition>? extraConditions=null,bool anyCondition=false)
+        Guid? conditionOperand=null,IReadOnlyList<RuleCondition>? extraConditions=null,bool anyCondition=false,Guid? animationEventId=null)
     {
         var owners=ParameterOwners(Document);
         extraConditions??=[];
         bool hasCondition=variable.HasValue||parameterName is not null;
-        bool allowed=watchVariable is Guid watched
+        bool animationEvent=trigger is GraphNodeTypes.AnimationCompleted or GraphNodeTypes.AnimationMarker;
+        bool allowed=animationEvent?watchVariable is null&&animationEventId is Guid animationId&&ObjectAnimationEvents(owner,trigger).Contains(animationId):
+            animationEventId is null && (watchVariable is Guid watched
             ? trigger==GraphNodeTypes.Timer && _sceneEntities.Contains(owner) &&
               owners.TryGetValue(watched,out var binding) && binding.Entity==owner &&
               watchDirection is >= -3 and <= 3
-            : ObjectEventAvailable(owner,trigger);
+            : ObjectEventAvailable(owner,trigger));
         if(!allowed || string.IsNullOrWhiteSpace(title) || actions.Count is < 1 or > MaxRuleActions ||
             otherwise.Count>MaxRuleActions || otherwise.Count>0&&!hasCondition ||
             extraConditions.Count>=MaxRuleConditions||!hasCondition&&(extraConditions.Count>0||conditionOperand.HasValue||anyCondition))
@@ -147,6 +166,10 @@ internal sealed partial class SceneGraphDraft
             else if(step.Toggle || step.Destination.HasValue || step.Operand.HasValue&&!RuleVisualNumber(step.Type)&&!transform&&!physics ||
                 !visualActions.Contains(step.Type)&&step.Type!=GraphNodeTypes.CallFunction)
                 throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"));
+            if(step.Type==GraphNodeTypes.SelectAnimation
+                ?step.Clip is not Guid clip||!ObjectAnimationClips(owner).Contains(clip)||step.Amount!=0
+                :step.Clip.HasValue)
+                throw new InvalidOperationException(EditorLocalization.Get("GraphAnimationClipInvalid"));
             if(step.Type==GraphNodeTypes.ControlAnimation&&!GraphNodeTypes.TryAnimationAction(step.Text,out _))
                 throw new InvalidOperationException(EditorLocalization.Get("GraphAnimationInvalid"));
             if(RuleVisualNumber(step.Type)&&!step.Operand.HasValue)
@@ -251,8 +274,10 @@ internal sealed partial class SceneGraphDraft
             variable=next.SaveObjectParameter(owner,parameterOwnerName??"",parameterName,initialValue);
         }
         var entry = Append(trigger);
-        next.SetProperties(entry, key, IsTrigger(trigger) ? owner : null, watchVariable.HasValue?1:trigger==GraphNodeTypes.Timer?timerTicks:0,repeat:watchVariable.HasValue||timerRepeat,
-            watchVariable:watchVariable,watchDirection:watchDirection,watchThreshold:watchThreshold);
+        next.SetProperties(entry, key, IsTrigger(trigger)||animationEvent ? owner : null, watchVariable.HasValue?1:trigger==GraphNodeTypes.Timer?timerTicks:0,repeat:watchVariable.HasValue||timerRepeat,
+            watchVariable:watchVariable,watchDirection:watchDirection,watchThreshold:watchThreshold,
+            animationClipId:trigger==GraphNodeTypes.AnimationCompleted?animationEventId:null,
+            animationMarkerId:trigger==GraphNodeTypes.AnimationMarker?animationEventId:null);
         next.SetNodeNote(entry, title.Trim());
         // Converging toggle arms both join the next step, so actions never execute twice.
         void Path(IReadOnlyList<(Guid Id,string Port)> roots,IReadOnlyList<RuleAction> steps)
@@ -268,7 +293,7 @@ internal sealed partial class SceneGraphDraft
                     next.SetProperties(node,step.Text!,owner,0,otherEntity:step.Destination);
                 else if(step.Type!=GraphNodeTypes.CallFunction)
                     next.SetProperties(node,step.Text??"",step.Destination??owner,step.Toggle?0:step.Amount,
-                        operandVariable:step.Operand,visible:step.Visible,secondaryValue:step.SecondaryAmount,secondaryOperandVariable:step.SecondaryOperand);
+                        operandVariable:step.Operand,visible:step.Visible,secondaryValue:step.SecondaryAmount,secondaryOperandVariable:step.SecondaryOperand,animationClipId:step.Clip);
                 foreach(var tail in tails)next.Connect(tail.Id,tail.Port,node);
                 if(function is not null&&step.Bindings is { } reviewed)
                     BindConfiguredCall(next,node,step.Ready?.Root??function,function,reviewed);
@@ -318,7 +343,8 @@ internal sealed partial class SceneGraphDraft
     }
 
     /// <summary>Copy a complete event branch and retarget direct references to its owner only.</summary>
-    internal Guid CopyObjectBranch(Guid entry, Guid source, Guid target, string key, string title)
+    internal Guid CopyObjectBranch(Guid entry, Guid source, Guid target, string key, string title,
+        IReadOnlyDictionary<GraphObjectScriptAnimationBindings.Key,Guid>? animationBindings=null)
     {
         var evt = Document.Events.Single(e => e.EntryNodeId == entry);
         var ruleOwners=ObjectRuleOwners(Document);
@@ -338,6 +364,10 @@ internal sealed partial class SceneGraphDraft
             foreach (var child in children[current]) pending.Enqueue(child);
         }
         var branch = Document.Nodes.Where(n => ids.ContainsKey(n.Id)).ToArray();
+        var slots=GraphObjectScriptAnimationBindings.Slots(branch);
+        if(branch.Any(n=>GraphObjectScriptAnimationBindings.Reference(n).HasValue&&ReadId(n,"entity_id")!=source))
+            throw GraphObjectScriptPackageFile.Invalid();
+        ValidateAnimationBindings(target,slots,animationBindings);
         // Resolve local declarations by owner and unique label. Never silently write back to the source.
         var owners=ParameterOwners(Document);
         var remap=new Dictionary<Guid,Guid>();
@@ -382,6 +412,8 @@ internal sealed partial class SceneGraphDraft
                 if(!bound.HasValue)throw new InvalidOperationException(EditorLocalization.Get("RuleMissingTarget"));
                 properties["watch_threshold"]=System.Text.Json.JsonSerializer.SerializeToElement(bound.Value);
             }
+            if(GraphObjectScriptAnimationBindings.Reference(node) is {} slot)
+                properties[slot.Field]=System.Text.Json.JsonSerializer.SerializeToElement(animationBindings![slot]);
             if (node.Id == entry && IsKeyEvent(evt.EventTypeId))
                 properties["key"] = System.Text.Json.JsonSerializer.SerializeToElement(key);
             var id = ids[node.Id];

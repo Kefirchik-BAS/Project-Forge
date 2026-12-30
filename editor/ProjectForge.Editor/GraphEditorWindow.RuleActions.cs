@@ -59,6 +59,11 @@ internal sealed partial class GraphEditorWindow
         var primaryLabel=Label("");panel.Children.Add(primaryLabel);
         var operand=Pick("RuleOperand",readable);
         var effectMode=Pick("RuleEffectMode",Array.Empty<string>(),-1);
+        var clipLabel=Label(T("GraphAnimationClip"));panel.Children.Add(clipLabel);
+        var library=SceneAnimationLibrary.Read(_scene.Entities.Single(e=>e.Id==owner));
+        var allowedClips=_draft.ObjectAnimationClips(owner).ToHashSet();
+        var clips=library?.Clips.Where(c=>allowedClips.Contains(c.Id)).Select(c=>new Choice(c.Id,c.Name+" ["+c.Id.ToString("N")[..8]+"]")).ToArray()??[];
+        var clipPicker=Pick("RuleAnimationClip",clips,Array.FindIndex(clips,c=>c.Id==library?.DefaultId));
         var effectHelp=Label("");panel.Children.Add(effectHelp);
         var functionSearch=new TextBox{Name="RuleFunctionSearch",MaxLength=128,PlaceholderText=T("GraphFunctionLibrarySearch")};
         var functionMatches=Label("");functionMatches.Name="RuleFunctionMatches";
@@ -132,6 +137,7 @@ internal sealed partial class GraphEditorWindow
         bool Pair()=>GraphNodeTypes.IsPairTransformCommand(Type())||GraphNodeTypes.IsPairPhysics2DCommand(Type());
         bool Mirror()=>Type()==GraphNodeTypes.SetMirror;
         bool Animation()=>Type()==GraphNodeTypes.ControlAnimation;
+        bool SelectClip()=>Type()==GraphNodeTypes.SelectAnimation;
         bool ReadSnapshot()=>SceneGraphDraft.RuleSnapshotRead(Type());
         bool UsesOperand()=>Write()&&!Flag()||NumericEffect()||Axes();
         bool IsLiteral(ComboBox picker)=>picker.SelectedItem is Choice c&&c.Id==Guid.Empty;
@@ -175,6 +181,7 @@ internal sealed partial class GraphEditorWindow
             GraphNodeTypes.PlayMaterialAudio=>T("GraphMaterialAudioHelp"),
             GraphNodeTypes.ReadTransform2D=>T("GraphPoseReadHelp"),
             GraphNodeTypes.ReadAnimationState=>T("GraphAnimationReadHelp"),
+            GraphNodeTypes.SelectAnimation=>T("GraphAnimationSelectHelp"),
             _=>""
         };
         void SetOperation()
@@ -223,6 +230,7 @@ internal sealed partial class GraphEditorWindow
             readName.IsVisible=ReadSnapshot()&&NewReadResult();
             operand.IsVisible=UsesOperand();
             effectMode.IsVisible=Animation()||Mirror()&&Literal();
+            clipLabel.IsVisible=clipPicker.IsVisible=SelectClip();
             functionSearch.IsVisible=functionMatches.IsVisible=function.IsVisible=functionInfo.IsVisible=configure.IsVisible=configuration.IsVisible=Type()==GraphNodeTypes.CallFunction;
             functionInfo.Text=SelectedFunction()?.Function?.Description??"";
             functionInfo.IsVisible=function.IsVisible&&!string.IsNullOrWhiteSpace(functionInfo.Text);
@@ -265,6 +273,7 @@ internal sealed partial class GraphEditorWindow
         operand.SelectionChanged+=(_,_)=>{if(!refreshingOperand)Visibility();};
         secondaryOperand.SelectionChanged+=(_,_)=>{if(!refreshingOperand)Visibility();};
         effectMode.SelectionChanged+=(_,_)=>changed();
+        clipPicker.SelectionChanged+=(_,_)=>changed();
         operation.SelectionChanged+=(_,_)=>Visibility();
         function.SelectionChanged+=(_,_)=>{if(filteringFunctions)return;reviewed=null;FilterFunctions();Visibility();};
         functionSearch.TextChanged+=(_,_)=>{FilterFunctions();Visibility();};
@@ -293,6 +302,7 @@ internal sealed partial class GraphEditorWindow
             if(ReadSnapshot())return action.SelectedItem+" · "+readField.SelectedItem+" → "+
                 (NewReadResult()?readName.Text:readDestination.SelectedItem?.ToString())+
                 (NewReadResult()&&!ResultNameAvailable(readName.Text??"")?" · "+T("GraphVariableInvalid"):"");
+            if(SelectClip())return action.SelectedItem+" · "+(clipPicker.SelectedItem?.ToString()??T("GraphAnimationClipInvalid"));
             if(function.IsVisible)return T("ObjCall")+": "+function.SelectedItem+(reviewed is null?"":" · "+T(ContextValid()?"GraphRuleFunctionReviewed":"RulePendingUnavailable"));
             if(Axes())return action.SelectedItem+" · "+primaryLabel.Text+": "+(Literal()?value.Text:operand.SelectedItem?.ToString())+
                 (Pair()?" · Y: "+(IsLiteral(secondaryOperand)?secondaryValue.Text:secondaryOperand.SelectedItem?.ToString()):"");
@@ -356,6 +366,11 @@ internal sealed partial class GraphEditorWindow
                 if(!ContextValid())throw new InvalidOperationException(T("RulePendingUnavailable"));
                 return new(type,Function:chosen.Ready is null?chosen.Function?.Id:null,Ready:chosen.Ready,Bindings:reviewed);
             }
+            if(SelectClip())
+            {
+                if(clipPicker.SelectedItem is not Choice selectedClip)throw new InvalidOperationException(T("GraphAnimationClipInvalid"));
+                return new(type,Clip:selectedClip.Id);
+            }
             if(Animation())
             {
                 if(effectMode.SelectedIndex<0||effectMode.SelectedIndex>=animationActions.Length)throw new InvalidOperationException(T("GraphAnimationInvalid"));
@@ -402,6 +417,7 @@ internal sealed partial class GraphEditorWindow
             secondaryOperand.SelectedIndex=0;
             if(Mirror())effectMode.SelectedIndex=step.Amount;
             else if(Animation())effectMode.SelectedIndex=Array.IndexOf(animationActions,step.Text);
+            else if(SelectClip())clipPicker.SelectedItem=clips.SingleOrDefault(c=>c.Id==step.Clip)??throw new InvalidOperationException(T("GraphAnimationClipInvalid"));
             else if(NumericEffect()||Axes()||write&&!Flag())value.Text=HexEffect()?"#"+step.Amount.ToString("X6"):
                 step.Amount.ToString(System.Globalization.CultureInfo.InvariantCulture);
             if(Pair())secondaryValue.Text=step.SecondaryAmount.ToString(System.Globalization.CultureInfo.InvariantCulture);

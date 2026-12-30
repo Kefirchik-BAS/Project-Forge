@@ -46,8 +46,11 @@ internal sealed partial class GraphEditorWindow
     }
 
     /// <summary>Show an actual parameter watcher as a change/threshold event rather than as an elapsed timer.</summary>
-    private static string ScriptEventCaption(GraphDocument document,GraphNode node)
+    private static string ScriptEventCaption(GraphDocument document,GraphNode node,
+        IReadOnlyDictionary<GraphObjectScriptAnimationBindings.Key,string>? animationCaptions=null)
     {
+        if(GraphObjectScriptAnimationBindings.Reference(node) is {} slot)
+            return NodeLabel(node.NodeTypeId)+" · "+(animationCaptions?.GetValueOrDefault(slot)??"")+" ["+slot.Source.ToString("N")[..8]+"]";
         if(!GraphObjectScriptPackageFile.IsParameterWatch(node)||SceneGraphDraft.ReadId(node,"variable_id") is not Guid id)
             return NodeLabel(node.NodeTypeId)+(node.NodeTypeId==GraphNodeTypes.Timer?" · "+
                 EditorLocalization.Format("GraphTimerSummary",SceneGraphDraft.ReadValue(node,"interval_ticks"),
@@ -61,6 +64,7 @@ internal sealed partial class GraphEditorWindow
     /// <summary>Show actual detached data, never execute a package during review.</summary>
     private static string ObjectScriptSummary(GraphDocument package)
     {
+        var animationCaptions=GraphObjectScriptAnimationBindings.Read(package).ToDictionary(s=>s.Key,s=>s.Caption);
         var required=GraphObjectScriptPackageFile.RequiredComponents(package);
         var components=required==GraphObjectScriptPackageFile.Components.None?Array.Empty<string>():
             new[]{EditorLocalization.Format("ObjScriptRequiredComponents",GraphObjectScriptPackageFile.ComponentNames(required))};
@@ -69,7 +73,7 @@ internal sealed partial class GraphEditorWindow
             .Concat(components)
             .Concat(package.Functions.Select(raw=>GraphFunction.TryRead(raw,out var function)?function!.Name:""))
             .Concat(package.Variables.Select(v=>v.Name+" = "+(v.DefaultValue?.ToString()??"0")))
-            .Concat(package.Nodes.Select(n=>ScriptEventCaption(package,n)+" · "+n.Id.ToString("D"))));
+            .Concat(package.Nodes.Select(n=>ScriptEventCaption(package,n,animationCaptions)+" · "+n.Id.ToString("D"))));
     }
 
     private static Window ObjectScriptReviewWindow(string name,string title,out StackPanel body,out WrapPanel actions)
@@ -89,6 +93,7 @@ internal sealed partial class GraphEditorWindow
     private async Task<string?> ExportObjectScriptFileAsync(Window owner,Guid entry,ForgeSceneEntity entity)
     {
         var source=_draft.Document;
+        var animationCaptions=ScriptAnimationCaptions(entity);
         var dialog=ObjectScriptReviewWindow("ObjectScriptExportReview",T("ObjScriptSave"),out var body,out var actions);
         body.Children.Add(Label(entity.Name+" · "+entity.Id.ToString("D"),true));
         body.Children.Add(ObjectCard(entity));
@@ -103,7 +108,7 @@ internal sealed partial class GraphEditorWindow
         {
             if (ev.EntryNodeId != entry && SceneGraphDraft.ObjectRuleBranchOwner(source,ev.EntryNodeId)!=entity.Id) continue;
             var node = source.Nodes.Single(n => n.Id == ev.EntryNodeId);
-            var caption = ScriptEventCaption(source,node) + " " + SceneGraphDraft.ReadValue(node,"key") +
+            var caption = ScriptEventCaption(source,node,animationCaptions) + " " + SceneGraphDraft.ReadValue(node,"key") +
                 " · " + (_draft.NodeNote(node.Id) ?? node.Id.ToString("N")[..8]);
             var box = new CheckBox { Content = caption, IsChecked = node.Id == entry,
                 IsEnabled = node.Id != entry, Name = "ExportEvent" + node.Id.ToString("N") };
@@ -128,7 +133,7 @@ internal sealed partial class GraphEditorWindow
             try
             {
                 var value=(name.Text??"").Trim();
-                reviewed=_draft.ExportObjectScript(entry,entity.Id,value, extras.Where(p=>p.Value.IsChecked==true).Select(p=>p.Key).ToArray());
+                reviewed=_draft.ExportObjectScript(entry,entity.Id,value, extras.Where(p=>p.Value.IsChecked==true).Select(p=>p.Key).ToArray(),animationCaptions);
                 reviewedName=value;details.Text=ObjectScriptSummary(reviewed);
                 status.Text=T("ObjScriptExportReview");confirm.IsEnabled=true;
             }
@@ -203,6 +208,12 @@ internal sealed partial class GraphEditorWindow
                     fields[i].Text = package.Variables[i].DefaultValue?.ToString() ?? "0";
             }));
         }
+        var animationSlots=GraphObjectScriptAnimationBindings.Read(package);
+        var animationCaptions=animationSlots.ToDictionary(s=>s.Key,s=>s.Caption);
+        // The form's complete validation callback is assigned after all controls exist.
+        Action? animationChanged=null;
+        var animationFields=AnimationBindingRows(body,animationSlots,entity,()=>animationChanged?.Invoke());
+        var reviewedAnimation=new Dictionary<GraphObjectScriptAnimationBindings.Key,Guid>();
         body.Children.Add(new Expander { Header = T("ObjScriptContents"), Content = summary,
             HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch });
         // Allocate available keys per event type, keeping press/release pairs together when possible.
@@ -212,7 +223,7 @@ internal sealed partial class GraphEditorWindow
         foreach (var ev in package.Events)
         {
             var node = package.Nodes.Single(n => n.Id == ev.EntryNodeId);
-            body.Children.Add(Label(ScriptEventCaption(package,node) + " · " +
+            body.Children.Add(Label(ScriptEventCaption(package,node,animationCaptions) + " · " +
                 (GraphNodeNotes.Read(package)?.GetValueOrDefault(node.Id) ?? node.Id.ToString("N")[..8]), true));
             if (!SceneGraphDraft.IsKeyEvent(ev.EventTypeId)) continue;
             var original = SceneGraphDraft.ReadValue(node,"key") ?? "";
@@ -266,17 +277,19 @@ internal sealed partial class GraphEditorWindow
                 reviewed = package with { Variables = values, Nodes = nodes };
                 if(!ReferenceEquals(source,_draft.Document)||!owner.IsVisible)
                     throw new InvalidOperationException(T("ObjUnavailable"));
-                _draft.ValidateObjectScriptAttachment(reviewed,entity.Id);
+                reviewedAnimation=ReadAnimationBindingRows(animationFields);
+                _draft.ValidateObjectScriptAttachment(reviewed,entity.Id,animationBindings:reviewedAnimation);
                 status.Text=T("ObjScriptAttachReview");return true;
             }
             catch(Exception error){status.Text=error is GraphDiagnosticException diagnostic?DiagnosticText(diagnostic):error.Message;return false;}
         }
+        animationChanged=()=>confirm.IsEnabled=Validate();
         foreach (var field in fields) field.TextChanged += (_,_) => confirm.IsEnabled = Validate();
         foreach (var keys in bindings.Values) keys.SelectionChanged+=(_,_)=>confirm.IsEnabled=Validate();
         confirm.Click+=(_,_)=>
         {
             if(!confirm.IsEnabled||!Validate())return;
-            try{dialog.Close(_draft.AttachObjectScript(reviewed,entity.Id,track:track.IsChecked==true,sourceFile:package));}
+            try{dialog.Close(_draft.AttachObjectScript(reviewed,entity.Id,track:track.IsChecked==true,sourceFile:package,animationBindings:reviewedAnimation));}
             catch(Exception error){status.Text=error is GraphDiagnosticException diagnostic?DiagnosticText(diagnostic):error.Message;}
         };
         confirm.IsEnabled=Validate();
