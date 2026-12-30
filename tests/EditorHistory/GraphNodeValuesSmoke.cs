@@ -480,6 +480,7 @@ public partial class MainWindow
         var scene=await _projectService.LoadMainSceneAsync(project);
         var a=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Same object"},new ForgeTransform2D(0,0,0,1,1));
         var b=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Same object"},new ForgeTransform2D(100,0,0,1,1));
+        a=SceneLighting2D.Write(a,PointLight2D.Default);
         scene=scene with{Entities=[a,b]};await _projectService.SaveSceneAsync(project,scene);
         scene=await _projectService.LoadMainSceneAsync(project);
         var draft=SceneGraphDraft.Create(scene.Name,[],sceneEntities:[a.Id,b.Id]);
@@ -528,6 +529,8 @@ public partial class MainWindow
             var refs=Find<ListBox>(objects,"ObjectScriptsReferences");
             await Task.Delay(60);Avalonia.Threading.Dispatcher.UIThread.RunJobs();
             if(refs.Items.Count!=0)throw new Exception("Graph-only variable UUID was incorrectly shown as a 2D object reference.");
+            if(Find<ComboBox>(objects,"RuleAction").Items.Cast<object>().Any(o=>o.ToString()==EditorLocalization.Get("GraphSetLightIntensity")))
+                throw new Exception("Light action offered for a plain object.");
             Select(objects,a.Id);
             await Until(()=>refs.Items.Count==4,"Expected both actions and their events.");
             refs.SelectedItem=refs.Items.Cast<object>().Single(o=>o.ToString()!.Contains(entry.ToString("N")[..8],StringComparison.Ordinal));
@@ -629,6 +632,27 @@ public partial class MainWindow
                 await Until(()=>!settings!.IsVisible,"Rule function setup did not close.");await Task.Delay(50);
                 if(!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke))throw new Exception("Rule setup modified graph before confirmation.");
             }
+            // A ready result can also drive a visual parameter directly; no extra hand-written graph is required.
+            Click(Find<Button>(objects,"RuleAddThen"));
+            var effect=objects.GetVisualDescendants().OfType<ComboBox>().Where(c=>c.Name=="RuleAction").ElementAt(2);
+            effect.SelectedItem=effect.Items.Cast<object>().Single(o=>o.ToString()==EditorLocalization.Get("GraphSetLightIntensity"));
+            var effectSource=objects.GetVisualDescendants().OfType<ComboBox>().Where(c=>c.Name=="RuleOperand").ElementAt(2);
+            effectSource.SelectedItem=effectSource.Items.Cast<object>().Single(o=>o.ToString()!.Contains("Rule result 1",StringComparison.Ordinal));
+            Click(Find<Button>(objects,"RuleAddThen"));
+            var mirror=objects.GetVisualDescendants().OfType<ComboBox>().Where(c=>c.Name=="RuleAction").ElementAt(3);
+            mirror.SelectedItem=mirror.Items.Cast<object>().Single(o=>o.ToString()==EditorLocalization.Get("GraphSetMirror"));
+            var modePicker=objects.GetVisualDescendants().OfType<ComboBox>().Where(c=>c.Name=="RuleEffectMode").ElementAt(3);
+            if(modePicker.Items.Count!=4||!modePicker.IsEffectivelyVisible)throw new Exception("Reflection mode picker unavailable.");
+            modePicker.SelectedIndex=3;
+            Click(Find<Button>(objects,"RuleAddThen"));
+            var move=objects.GetVisualDescendants().OfType<ComboBox>().Where(c=>c.Name=="RuleAction").ElementAt(4);
+            move.SelectedItem=move.Items.Cast<object>().Single(o=>o.ToString()==EditorLocalization.Get("GraphTranslate"));
+            var xSource=objects.GetVisualDescendants().OfType<ComboBox>().Where(c=>c.Name=="RuleOperand").ElementAt(4);
+            xSource.SelectedItem=xSource.Items.Cast<object>().Single(o=>o.ToString()!.Contains("Rule result 1",StringComparison.Ordinal));
+            var yValue=objects.GetVisualDescendants().OfType<TextBox>().Where(c=>c.Name=="RuleSecondaryValue").ElementAt(4);
+            if(!yValue.IsEffectivelyVisible)throw new Exception("Second axis unavailable.");
+            yValue.Text="-20";
+
             // Rename the producer's result without changing its identity or the dependent card.
             Click(objects.GetVisualDescendants().OfType<Button>().First(b=>b.Name=="RuleConfigureFunction"));
             Window? rename=null;
@@ -654,6 +678,13 @@ public partial class MainWindow
                     callRule.Variables.Where(v=>v.Name.StartsWith("Rule result ",StringComparison.Ordinal)).Select(v=>v.Id))||
                 SceneGraphDraft.ReadCallBinding(calls[1],"inputs",definition.Inputs[0].Id).GetGuid()!=callRule.Variables.Single(v=>v.Name=="Rule result renamed").Id)
                 throw new Exception("Rule function definition reuse or exact bindings failed.");
+            var lightNode=callRule.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.SetLightIntensity);
+            var mirrorNode=callRule.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.SetMirror);
+            var moveNode=callRule.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Translate2D);
+            if(SceneGraphDraft.ReadId(lightNode,"entity_id")!=a.Id||SceneGraphDraft.ReadId(lightNode,"operand_variable_id")!=callRule.Variables.Single(v=>v.Name=="Rule result 1").Id||
+                SceneGraphDraft.ReadId(mirrorNode,"entity_id")!=a.Id||mirrorNode.Properties["mode"].GetInt32()!=3||
+                SceneGraphDraft.ReadId(moveNode,"entity_id")!=a.Id||SceneGraphDraft.ReadId(moveNode,"operand_variable_id")!=callRule.Variables.Single(v=>v.Name=="Rule result 1").Id||moveNode.Properties["y"].GetInt32()!=-20)
+                throw new Exception("Contextual effects lost exact target, result or mode.");
             Click(editor.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
             await Until(()=>ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Configured rule import, calls and results were not one undo.");
 
@@ -686,6 +717,105 @@ public partial class MainWindow
             throw new Exception("Object graph copy was not one undo step");
         graph.Undo(true);
         graph.Compile();
+        VerifyObjectVisualRuleActions();
+    }
+
+    /// <summary>Contextual visual effects use precise owner identities, existing runtime operations and one history edit.</summary>
+    private static void VerifyObjectVisualRuleActions()
+    {
+        Guid a=Guid.NewGuid(),b=Guid.NewGuid(),plain=Guid.NewGuid();
+        var graph=SceneGraphDraft.Create("Visual effects",[],sceneEntities:[a,b,plain],sceneLights:[a,b],sceneEmitters:[a,b],sceneAnimations:[a,b]);
+        var value=graph.AddVariable("Power",150);
+        var before=graph.Document;
+        if(!graph.ObjectRuleVisualActions(a).Contains(GraphNodeTypes.ControlAnimation)||graph.ObjectRuleVisualActions(plain).Any(t=>
+            t is GraphNodeTypes.ControlAnimation or GraphNodeTypes.ParticleBurst or GraphNodeTypes.SetLightIntensity))
+            throw new Exception("Incompatible visual actions offered.");
+        void Reject(Guid owner,SceneGraphDraft.RuleAction effect)
+        {
+            try{graph.CreateObjectRule(owner,"Invalid effect",GraphNodeTypes.KeyDown,"K",[effect],[],null,"",0);throw new Exception("Incompatible effect accepted.");}
+            catch(InvalidOperationException){}
+            if(!ReferenceEquals(before,graph.Document))throw new Exception("Invalid effect changed graph.");
+        }
+        Reject(plain,new(GraphNodeTypes.SetLightIntensity,50));Reject(plain,new(GraphNodeTypes.ParticleBurst,20));
+        Reject(a,new(GraphNodeTypes.SetMirror,4));Reject(a,new(GraphNodeTypes.SetLightCone,9));Reject(a,new(GraphNodeTypes.ControlAnimation,Text:"unknown"));
+        Reject(a,new(GraphNodeTypes.SetOpacity,Operand:Guid.NewGuid()));
+        var entry=graph.CreateObjectRule(a,"Effects",GraphNodeTypes.KeyDown,"K",
+            [new(GraphNodeTypes.SetMirror,3),new(GraphNodeTypes.ParticleBurst,Operand:value),
+            new(GraphNodeTypes.SetLightIntensity,Operand:value),new(GraphNodeTypes.SetLightCone,90),
+            new(GraphNodeTypes.SetLightRadius,512),new(GraphNodeTypes.SetLightColor,0x112233),
+            new(GraphNodeTypes.SetLightTint,75),new(GraphNodeTypes.ControlAnimation,Text:"pause")],[],null,"",0);
+        var authored=graph.Document;
+        var copy=graph.CopyObjectBranch(entry,a,b,"J","Effects copy");
+        var expected=new[]{(GraphGameCommandKind.SetMirror,3),(GraphGameCommandKind.ParticleBurst,128),(GraphGameCommandKind.SetLightIntensity,100),
+            (GraphGameCommandKind.SetLightCone,90),(GraphGameCommandKind.SetLightRadius,512),(GraphGameCommandKind.SetLightColor,0x112233),
+            (GraphGameCommandKind.SetLightTint,75),(GraphGameCommandKind.ControlAnimation,(int)GraphAnimationAction.Pause)};
+        var instance=graph.Compile().Instantiate();instance.Start();
+        foreach(var (key,owner) in new[]{("K",a),("J",b)})
+        {
+            var commands=instance.KeyChanged(key,true,GraphCompiler.MaxNodes).Commands;
+            if(commands.Any(c=>c.EntityId!=owner)||!commands.Select(c=>(c.Kind,c.Value)).SequenceEqual(expected))
+                throw new Exception("Visual effect sequence target or value mismatch.");
+        }
+        var copyDocument=graph.Document;
+        try{graph.CopyObjectBranch(copy,b,plain,"P","Wrong target");throw new Exception("Incompatible target copy accepted.");}
+        catch(GraphDiagnosticException){}
+        if(!ReferenceEquals(copyDocument,graph.Document))throw new Exception("Incompatible copy changed graph.");
+        graph.Undo(false);if(!ReferenceEquals(graph.Document,authored))throw new Exception("Effect copy not one undo.");
+        var package=GraphObjectScriptPackageFile.Parse(GraphObjectScriptPackageFile.Serialize(graph.ExportObjectScript(entry,a,"Portable effects")));
+        if(GraphObjectScriptPackageFile.RequiredComponents(package)!=(GraphObjectScriptPackageFile.Components.Light|
+            GraphObjectScriptPackageFile.Components.Particles|GraphObjectScriptPackageFile.Components.Animation))
+            throw new Exception("Portable effect requirements missing.");
+        try{graph.ValidateObjectScriptAttachment(package,plain,"J");throw new Exception("Unsupported attachment allowed.");}
+        catch(InvalidOperationException error){if(!error.Message.Contains(EditorLocalization.Get("GraphLightTarget")))throw;}
+        if(!ReferenceEquals(authored,graph.Document))throw new Exception("Rejected attachment changed graph.");
+        graph.AttachObjectScript(package,b,"J");
+        var independent=graph.Compile().Instantiate();independent.Start();
+        var effects=independent.KeyChanged("J",true,GraphCompiler.MaxNodes).Commands;
+        if(effects.Any(e=>e.EntityId!=b)||!effects.Select(e=>(e.Kind,e.Value)).SequenceEqual(expected)||
+            graph.Document.Variables.Length!=2||graph.Document.Variables[1].Id==value)
+            throw new Exception("Portable effect attachment did not preserve independent state and exact owner.");
+        graph.Undo(false);if(!ReferenceEquals(graph.Document,authored))throw new Exception("Effect attachment not one undo.");
+        graph.Undo(false);if(!ReferenceEquals(graph.Document,before))throw new Exception("Effects not one undo.");
+        var motion=SceneGraphDraft.Create("Free transform",[],sceneEntities:[a,b,plain],transformTargets:[a,b]);
+        var axis=motion.AddVariable("Axis",125);
+        var original=motion.Document;
+        if(motion.ObjectRuleVisualActions(plain).Any(GraphNodeTypes.IsTransformCommand)||
+            motion.ObjectRuleVisualActions(a).Count(GraphNodeTypes.IsTransformCommand)!=5)
+            throw new Exception("Free transform compatibility not reflected.");
+        foreach(var (owner,step) in new (Guid,SceneGraphDraft.RuleAction)[]
+        { (plain,new(GraphNodeTypes.SetPosition2D,5,SecondaryAmount:10)),
+          (a,new(GraphNodeTypes.Translate2D,0,SecondaryAmount:0)),
+          (a,new(GraphNodeTypes.SetScale2D,0,SecondaryAmount:100)),
+          (a,new(GraphNodeTypes.SetRotation2D,5,SecondaryOperand:axis)),
+          (a,new(GraphNodeTypes.SetPosition2D,5,SecondaryOperand:Guid.NewGuid())) })
+        {
+            try{motion.CreateObjectRule(owner,"Invalid transform",GraphNodeTypes.KeyDown,"K",[step],[],null,"",0);throw new Exception("Invalid transform accepted.");}
+            catch(InvalidOperationException){}
+            if(!ReferenceEquals(original,motion.Document))throw new Exception("Invalid transform changed graph.");
+        }
+        var moveEntry=motion.CreateObjectRule(a,"Motion",GraphNodeTypes.KeyDown,"K",
+            [new(GraphNodeTypes.SetPosition2D,-50,SecondaryOperand:axis),
+             new(GraphNodeTypes.Translate2D,Operand:axis,SecondaryAmount:-20),
+             new(GraphNodeTypes.SetRotation2D,45),new(GraphNodeTypes.Rotate2D,-15),
+             new(GraphNodeTypes.SetScale2D,100,SecondaryOperand:axis)],[],null,"",0);
+        var motionAuthored=motion.Document;
+        var motionPackage=GraphObjectScriptPackageFile.Parse(GraphObjectScriptPackageFile.Serialize(motion.ExportObjectScript(moveEntry,a,"Motion")));
+        if(GraphObjectScriptPackageFile.RequiredComponents(motionPackage)!=GraphObjectScriptPackageFile.Components.FreeTransform)
+            throw new Exception("Portable transform capability missing.");
+        try{motion.ValidateObjectScriptAttachment(motionPackage,plain,"J");throw new Exception("Blocked transform attachment accepted.");}
+        catch(InvalidOperationException error){if(!error.Message.Contains(EditorLocalization.Get("ObjScriptFreeTransform")))throw;}
+        motion.AttachObjectScript(motionPackage,b,"J");
+        var motionInstance=motion.Compile().Instantiate();motionInstance.Start();
+        var motionExpected=new[]{(GraphGameCommandKind.SetPosition2D,-50,125),(GraphGameCommandKind.Translate2D,125,-20),
+            (GraphGameCommandKind.SetRotation2D,45,0),(GraphGameCommandKind.Rotate2D,-15,0),(GraphGameCommandKind.SetScale2D,100,125)};
+        foreach(var (key,owner) in new[]{("K",a),("J",b)})
+        {
+            var commands=motionInstance.KeyChanged(key,true,GraphCompiler.MaxNodes).Commands;
+            if(commands.Any(c=>c.EntityId!=owner)||!commands.Select(c=>(c.Kind,c.Value,c.SecondaryValue)).SequenceEqual(motionExpected))
+                throw new Exception("Free transform sequence or operand mismatch.");
+        }
+        motion.Undo(false);if(!ReferenceEquals(motion.Document,motionAuthored))throw new Exception("Transform attachment not one undo.");
+        motion.Undo(false);if(!ReferenceEquals(motion.Document,original))throw new Exception("Transform rule not one undo.");
     }
 
     /// <summary>Rule rows retain exact branch order and identity, even with a shared step or invalid draft cycle.</summary>
@@ -1025,10 +1155,14 @@ public partial class MainWindow
                 if(!ReferenceEquals(beforeCallRule,calls.Document))throw new Exception("Rejected sequence changed graph.");
             }
             Reject([secondStep,firstStep],[]);Reject([firstStep],[secondStep]);Reject([firstStep,firstStep],[]);Reject([secondStep],[]);
-            calls.CreateObjectRule(a,"Chained spend",GraphNodeTypes.KeyDown,"P",[firstStep,secondStep],[],null,"",0);
+            var display=new SceneGraphDraft.RuleAction(GraphNodeTypes.SetOpacity,Operand:planned);
+            var add=new SceneGraphDraft.RuleAction(GraphNodeTypes.AddInt,Destination:stockA,Operand:planned);
+            Reject([display,firstStep],[]);Reject([firstStep],[add]);
+            calls.CreateObjectRule(a,"Chained spend",GraphNodeTypes.KeyDown,"P",[firstStep,secondStep,add,display],[],null,"",0);
             if(calls.Document.Variables.Single(v=>v.Name=="Intermediate").Id!=planned)throw new Exception("Planned identity lost.");
-            var chain=calls.Compile().Instantiate();chain.Start();chain.KeyChanged("P",true,GraphCompiler.MaxNodes);
-            if(chain.ReadInt(planned)!=7||chain.ReadInt(stockA)!=5)throw new Exception("Chained result runtime mismatch.");
+            var chain=calls.Compile().Instantiate();chain.Start();var commands=chain.KeyChanged("P",true,GraphCompiler.MaxNodes).Commands;
+            if(chain.ReadInt(planned)!=7||chain.ReadInt(stockA)!=12||commands.Single() is not {Kind:GraphGameCommandKind.SetOpacity,Value:7,EntityId:var entity}||entity!=a)
+                throw new Exception("Chained result runtime mismatch.");
             calls.Undo(false);if(!ReferenceEquals(beforeCallRule,calls.Document))throw new Exception("Chained rule not one Undo.");
         }
         var beforeSequence=writes.Document;

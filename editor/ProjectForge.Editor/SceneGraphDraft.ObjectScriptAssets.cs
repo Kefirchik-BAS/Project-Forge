@@ -80,6 +80,13 @@ internal sealed partial class SceneGraphDraft
     private (GraphDocument Document,Guid Entry) PrepareObjectScriptAttachment(GraphDocument package,Guid target,string? key)
     {
         GraphObjectScriptPackageFile.Validate(package);
+        var components=GraphObjectScriptPackageFile.RequiredComponents(package);
+        var missing=components&~((_sceneAnimations.Contains(target)?GraphObjectScriptPackageFile.Components.Animation:0)|
+            (_sceneEmitters.Contains(target)?GraphObjectScriptPackageFile.Components.Particles:0)|
+            (_sceneLights.Contains(target)?GraphObjectScriptPackageFile.Components.Light:0)|
+            (_transformTargets.Contains(target)?GraphObjectScriptPackageFile.Components.FreeTransform:0));
+        if(missing!=GraphObjectScriptPackageFile.Components.None)
+            throw new InvalidOperationException(EditorLocalization.Format("ObjScriptMissingComponents",GraphObjectScriptPackageFile.ComponentNames(missing)));
         var evt=package.Events[0];
         if(package.Events.Any(e=>!ObjectEventAvailable(target,e.EventTypeId))||Document.Events.Length+package.Events.Length>64||target==GraphObjectScriptPackageFile.Self||
             Document.Nodes.Length+package.Nodes.Length>GraphCompiler.MaxNodes||GraphNodeNotes.Read(Document) is not {} notes)

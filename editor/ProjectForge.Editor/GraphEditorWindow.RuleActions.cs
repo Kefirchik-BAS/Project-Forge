@@ -30,6 +30,8 @@ internal sealed partial class GraphEditorWindow
             (GraphNodeTypes.SetOpacity,NodeLabel(GraphNodeTypes.SetOpacity)),
             (GraphNodeTypes.SetTint,NodeLabel(GraphNodeTypes.SetTint)),
             (GraphNodeTypes.FollowCamera,NodeLabel(GraphNodeTypes.FollowCamera))};
+        foreach(var type in _draft.ObjectRuleVisualActions(owner).Where(type=>!options.Any(o=>o.Type==type)))
+            options.Add((type,NodeLabel(type)));
         if(writable.Length>0)options.Add((GraphNodeTypes.SetInt,T("RuleWrite")));
         if(functions.Length>0)options.Add((GraphNodeTypes.CallFunction,T("ObjCall")));
         var panel=new StackPanel {Spacing=4};
@@ -51,16 +53,69 @@ internal sealed partial class GraphEditorWindow
         var action=Pick("RuleAction",options.Select(o=>o.Caption).ToArray());
         var destination=Pick("RuleDestination",writable,writable.Length==0?-1:0);
         var operation=Pick("RuleOperation",Array.Empty<string>(),-1);
-        var operand=Pick("RuleOperand",new[]{new Choice(Guid.Empty,T("RuleLiteral"))}.Concat(writable).ToArray());
+        var literal=new Choice(Guid.Empty,T("RuleLiteral"));
+        var readable=new[]{literal}.Concat(writable).Concat(original.Variables.Where(v=>!ownership.ContainsKey(v.Id))
+            .Select(v=>new Choice(v.Id,v.Name+" ["+v.Id.ToString("N")[..8]+"]"))).ToArray();
+        var primaryLabel=Label("");panel.Children.Add(primaryLabel);
+        var operand=Pick("RuleOperand",readable);
+        var effectMode=Pick("RuleEffectMode",Array.Empty<string>(),-1);
+        var effectHelp=Label("");panel.Children.Add(effectHelp);
         var function=Pick("RuleFunction",functions.Select(f=>f.Label).ToArray(),functions.Length==0?-1:0);
         var configure=new Button{Name="RuleConfigureFunction",Content=T("GraphReadyConfigure"),HorizontalAlignment=HorizontalAlignment.Stretch};
         var configuration=Label("");configuration.Name="RuleFunctionConfiguration";
         panel.Children.Add(configure);panel.Children.Add(configuration);
         var value=new TextBox {Name="RuleValue",MaxLength=11,Text="1"};
         panel.Children.Add(value);
+        var secondaryLabel=Label("Y");panel.Children.Add(secondaryLabel);
+        var secondaryOperand=Pick("RuleSecondaryOperand",readable);
+        var secondaryValue=new TextBox {Name="RuleSecondaryValue",MaxLength=11,Text="0"};panel.Children.Add(secondaryValue);
         string Type()=>options[Math.Max(0,action.SelectedIndex)].Type;
         bool Write()=>Type()==GraphNodeTypes.SetInt;
         bool Flag()=>destination.SelectedItem is Choice target && ownership[target.Id].Toggle;
+        bool NumericEffect()=>SceneGraphDraft.RuleVisualNumber(Type());
+        bool Transform()=>GraphNodeTypes.IsTransformCommand(Type());
+        bool Pair()=>GraphNodeTypes.IsPairTransformCommand(Type());
+        bool Mirror()=>Type()==GraphNodeTypes.SetMirror;
+        bool Animation()=>Type()==GraphNodeTypes.ControlAnimation;
+        bool UsesOperand()=>Write()&&!Flag()||NumericEffect()||Transform();
+        bool IsLiteral(ComboBox picker)=>picker.SelectedItem is Choice c&&c.Id==Guid.Empty;
+        bool Literal()=>IsLiteral(operand);
+        bool Readable(Guid id)=>readable.Any(c=>c.Id==id)||earlierResults().Any(c=>c.Id==id);
+        bool HexEffect()=>Type() is GraphNodeTypes.SetTint or GraphNodeTypes.SetLightColor;
+        string[] animationActions=["restart","pause","resume"];
+        bool refreshingOperand=false;
+        void RefreshOperand(ComboBox picker)
+        {
+            var selected=(picker.SelectedItem as Choice)?.Id??Guid.Empty;
+            var choices=readable.Concat(earlierResults()).ToList();
+            if(!choices.Any(c=>c.Id==selected))choices.Add(new Choice(selected,T("RulePendingUnavailable")));
+            if(picker.ItemsSource is Choice[] current&&current.SequenceEqual(choices))return;
+            refreshingOperand=true;
+            try{picker.ItemsSource=choices.ToArray();picker.SelectedItem=choices.Single(c=>c.Id==selected);}
+            finally{refreshingOperand=false;}
+        }
+        void SetEffectMode()
+        {
+            effectMode.ItemsSource=Mirror()?new[]{T("RuleMirrorNone"),T("RuleMirrorX"),T("RuleMirrorY"),T("RuleMirrorBoth")}:
+                Animation()?animationActions.Select(AnimationActionLabel).ToArray():Array.Empty<string>();
+            effectMode.SelectedIndex=Mirror()||Animation()?0:-1;
+        }
+        string EffectHelp()=>Type() switch
+        {
+            GraphNodeTypes.SetOpacity=>T("GraphOpacityHelp"),
+            GraphNodeTypes.SetTint=>T("GraphTintHelp"),
+            GraphNodeTypes.SetMirror=>T("GraphMirrorHelp"),
+            GraphNodeTypes.ParticleBurst=>T("GraphParticleBurstHelp"),
+            GraphNodeTypes.SetLightIntensity=>T("GraphLightPercentHelp"),
+            GraphNodeTypes.SetLightCone=>T("GraphLightConeHelp"),
+            GraphNodeTypes.SetLightRadius=>T("GraphLightRadiusHelp"),
+            GraphNodeTypes.SetLightColor=>T("GraphLightColorHelp"),
+            GraphNodeTypes.SetLightTint=>T("GraphLightTintHelp"),
+            GraphNodeTypes.SetPosition2D=>T("GraphPositionHelp"),GraphNodeTypes.Translate2D=>T("GraphTranslateHelp"),
+            GraphNodeTypes.SetRotation2D=>T("GraphRotationHelp"),GraphNodeTypes.Rotate2D=>T("GraphRotateHelp"),
+            GraphNodeTypes.SetScale2D=>T("GraphScaleHelp"),
+            _=>""
+        };
         void SetOperation()
         {
             operation.ItemsSource=Flag()?new[]{T("RuleEnable"),T("RuleDisable"),T("RuleToggle")}:
@@ -73,6 +128,10 @@ internal sealed partial class GraphEditorWindow
             earlierResults().FirstOrDefault(c=>c.Id==id)?.Label??T("RulePendingUnavailable");
         void RefreshContext()
         {
+            RefreshOperand(operand);RefreshOperand(secondaryOperand);
+            effectHelp.Text=UsesOperand()&&operand.SelectedItem is Choice source&&!Readable(source.Id)||
+                Pair()&&secondaryOperand.SelectedItem is Choice second&&!Readable(second.Id)?T("RulePendingUnavailable"):EffectHelp();
+            effectHelp.IsVisible=effectHelp.Text?.Length>0;
             if(reviewed is null)
             {
                 configuration.Text=function.SelectedIndex>=0&&functions[function.SelectedIndex].Ready is not null
@@ -98,21 +157,35 @@ internal sealed partial class GraphEditorWindow
         void Visibility()
         {
             destination.IsVisible=operation.IsVisible=Write();
-            operand.IsVisible=Write()&&!Flag();
+            operand.IsVisible=UsesOperand();
+            effectMode.IsVisible=Animation()||Mirror()&&Literal();
             function.IsVisible=configure.IsVisible=configuration.IsVisible=Type()==GraphNodeTypes.CallFunction;
             configure.IsEnabled=!configuring&&function.SelectedIndex>=0;
             RefreshContext();
-            value.IsVisible=Type() is GraphNodeTypes.SetOpacity or GraphNodeTypes.SetTint ||
-                Write()&&!Flag()&&operand.SelectedIndex==0;
+            value.IsVisible=UsesOperand()&&Literal()&&!Mirror();
+            primaryLabel.Text=Pair()?"X":T("RuleTransformAngle");primaryLabel.IsVisible=Transform();
+            secondaryLabel.IsVisible=secondaryOperand.IsVisible=Pair();
+            secondaryValue.IsVisible=Pair()&&IsLiteral(secondaryOperand);
             changed();
         }
         action.SelectionChanged+=(_,_)=>{
-            value.Text=Type() switch {GraphNodeTypes.SetOpacity=>"100",GraphNodeTypes.SetTint=>"#FFFFFF",_=>"1"};
-            value.PlaceholderText=Type() switch {GraphNodeTypes.SetOpacity=>"0–100",GraphNodeTypes.SetTint=>"#RRGGBB",_=>T("RuleLiteral")};
-            Visibility();
+            value.Text=Type() switch
+            {
+                GraphNodeTypes.SetOpacity or GraphNodeTypes.SetLightIntensity or GraphNodeTypes.SetLightTint=>"100",
+                GraphNodeTypes.SetTint or GraphNodeTypes.SetLightColor=>"#FFFFFF",
+                GraphNodeTypes.SetPosition2D or GraphNodeTypes.SetRotation2D=>"0",
+                GraphNodeTypes.Translate2D or GraphNodeTypes.Rotate2D=>"10",GraphNodeTypes.SetScale2D=>"100",
+                GraphNodeTypes.SetLightRadius=>"128",GraphNodeTypes.SetLightCone=>"360",GraphNodeTypes.ParticleBurst=>"16",_=>"1"
+            };
+            secondaryValue.Text=Type()==GraphNodeTypes.SetScale2D?"100":"0";
+            var range=SceneGraphDraft.RuleVisualRange(Type());
+            value.PlaceholderText=HexEffect()?"#RRGGBB":NumericEffect()?$"{range.Minimum}–{range.Maximum}":T("RuleLiteral");
+            SetEffectMode();Visibility();
         };
         destination.SelectionChanged+=(_,_)=>{SetOperation();Visibility();};
-        operand.SelectionChanged+=(_,_)=>Visibility();
+        operand.SelectionChanged+=(_,_)=>{if(!refreshingOperand)Visibility();};
+        secondaryOperand.SelectionChanged+=(_,_)=>{if(!refreshingOperand)Visibility();};
+        effectMode.SelectionChanged+=(_,_)=>changed();
         operation.SelectionChanged+=(_,_)=>changed();
         function.SelectionChanged+=(_,_)=>{reviewed=null;Visibility();};
         configure.Click+=async(_,_)=>
@@ -132,24 +205,55 @@ internal sealed partial class GraphEditorWindow
             catch(Exception error){problem=error.Message;}
             finally{configuring=false;Visibility();if(problem is not null)configuration.Text=problem;}
         };
-        value.TextChanged+=(_,_)=>changed();
-        SetOperation();Visibility();
+        value.TextChanged+=(_,_)=>changed();secondaryValue.TextChanged+=(_,_)=>changed();
+        SetOperation();SetEffectMode();Visibility();
         string Describe()
         {
             if(Write())return destination.SelectedItem+" · "+operation.SelectedItem+
                 (operand.IsVisible&&operand.SelectedIndex>0?" "+operand.SelectedItem:"")+(value.IsVisible?" "+value.Text:"");
             if(function.IsVisible)return T("ObjCall")+": "+function.SelectedItem+(reviewed is null?"":" · "+T(ContextValid()?"GraphRuleFunctionReviewed":"RulePendingUnavailable"));
-            return action.SelectedItem+(value.IsVisible?" "+value.Text:"");
+            if(Transform())return action.SelectedItem+" · "+primaryLabel.Text+": "+(Literal()?value.Text:operand.SelectedItem?.ToString())+
+                (Pair()?" · Y: "+(IsLiteral(secondaryOperand)?secondaryValue.Text:secondaryOperand.SelectedItem?.ToString()):"");
+            return action.SelectedItem+(effectMode.IsVisible?" · "+effectMode.SelectedItem:
+                operand.IsVisible&&!Literal()?" · "+operand.SelectedItem:value.IsVisible?" · "+value.Text:"");
         }
         SceneGraphDraft.RuleAction Read()
         {
             var type=Type();
             int amount=0;
-            if(type==GraphNodeTypes.SetOpacity && (!int.TryParse(value.Text,out amount)||amount is <0 or >100) ||
-                type==GraphNodeTypes.SetTint && ((value.Text??"").Trim().TrimStart('#') is var hex &&
-                    (hex.Length!=6||!int.TryParse(hex,System.Globalization.NumberStyles.HexNumber,
-                        System.Globalization.CultureInfo.InvariantCulture,out amount))))
-                throw new InvalidOperationException(T("ObjInvalid"));
+            Guid? input=null;
+            if(UsesOperand())
+            {
+                if(operand.SelectedItem is not Choice choice||!Readable(choice.Id))throw new InvalidOperationException(T("RulePendingUnavailable"));
+                if(choice.Id!=Guid.Empty)input=choice.Id;
+            }
+            if(Transform())
+            {
+                int second=0;Guid? secondId=null;
+                if(!input.HasValue&&!int.TryParse(value.Text,out amount))throw new InvalidOperationException(T("ObjInvalid"));
+                if(Pair())
+                {
+                    if(secondaryOperand.SelectedItem is not Choice choice||!Readable(choice.Id))throw new InvalidOperationException(T("RulePendingUnavailable"));
+                    if(choice.Id!=Guid.Empty)secondId=choice.Id;
+                    else if(!int.TryParse(secondaryValue.Text,out second))throw new InvalidOperationException(T("ObjInvalid"));
+                }
+                if(!GraphNodeTypes.ValidTransformConstants(type,input.HasValue?null:amount,!Pair()||secondId.HasValue?null:second))
+                    throw new InvalidOperationException(T("ObjInvalid"));
+                return new(type,amount,Operand:input,SecondaryAmount:second,SecondaryOperand:secondId);
+            }
+            if(NumericEffect()&&input is null)
+            {
+                if(Mirror())amount=effectMode.SelectedIndex;
+                else if(HexEffect())
+                {
+                    var hex=(value.Text??"").Trim().TrimStart('#');
+                    if(hex.Length!=6||!int.TryParse(hex,System.Globalization.NumberStyles.HexNumber,System.Globalization.CultureInfo.InvariantCulture,out amount))
+                        throw new InvalidOperationException(T("GraphTintInvalid"));
+                }
+                else if(!int.TryParse(value.Text,out amount))throw new InvalidOperationException(T("ObjInvalid"));
+                var range=SceneGraphDraft.RuleVisualRange(type);
+                if(amount<range.Minimum||amount>range.Maximum)throw new InvalidOperationException(T("ObjInvalid"));
+            }
             if(type==GraphNodeTypes.CallFunction)
             {
                 if(function.SelectedIndex<0)throw new InvalidOperationException(T("GraphFunctionMissing"));
@@ -158,15 +262,18 @@ internal sealed partial class GraphEditorWindow
                 if(!ContextValid())throw new InvalidOperationException(T("RulePendingUnavailable"));
                 return new(type,Function:chosen.Ready is null?chosen.Function?.Id:null,Ready:chosen.Ready,Bindings:reviewed);
             }
-            if(!Write())return new(type,amount,action.SelectedIndex==0);
+            if(Animation())
+            {
+                if(effectMode.SelectedIndex<0||effectMode.SelectedIndex>=animationActions.Length)throw new InvalidOperationException(T("GraphAnimationInvalid"));
+                return new(type,Text:animationActions[effectMode.SelectedIndex]);
+            }
+            if(!Write())return new(type,amount,action.SelectedIndex==0,Operand:input);
             if(destination.SelectedItem is not Choice target || operation.SelectedIndex<0)
                 throw new InvalidOperationException(T("GraphVariableInvalid"));
             if(Flag())return new(type,operation.SelectedIndex==0?1:0,Destination:target.Id,Toggle:operation.SelectedIndex==2);
             type=operation.SelectedIndex switch {1=>GraphNodeTypes.AddInt,2=>GraphNodeTypes.SubtractInt,
                 3=>GraphNodeTypes.MultiplyInt,_=>GraphNodeTypes.SetInt};
-            Guid? input=null;
-            if(operand.SelectedIndex>0 && operand.SelectedItem is Choice rhs)input=rhs.Id;
-            else if(!int.TryParse(value.Text,out amount))throw new InvalidOperationException(T("ObjInvalid"));
+            if(!input.HasValue&&!int.TryParse(value.Text,out amount))throw new InvalidOperationException(T("ObjInvalid"));
             return new(type,amount,Destination:target.Id,Operand:input);
         }
         var border=new Border {Padding=new Thickness(8),CornerRadius=new CornerRadius(5),

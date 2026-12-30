@@ -48,8 +48,12 @@ internal sealed partial class GraphEditorWindow
     /// <summary>Show actual detached data, never execute a package during review.</summary>
     private static string ObjectScriptSummary(GraphDocument package)
     {
+        var required=GraphObjectScriptPackageFile.RequiredComponents(package);
+        var components=required==GraphObjectScriptPackageFile.Components.None?Array.Empty<string>():
+            new[]{EditorLocalization.Format("ObjScriptRequiredComponents",GraphObjectScriptPackageFile.ComponentNames(required))};
         return string.Join("\n",new[]{package.Name,string.Join(" · ", package.Events.Select(e=>NodeLabel(e.EventTypeId))),
             EditorLocalization.Format("ObjScriptCounts",package.Nodes.Length,package.Connections.Length,package.Variables.Length,package.Functions.Length)}
+            .Concat(components)
             .Concat(package.Functions.Select(raw=>GraphFunction.TryRead(raw,out var function)?function!.Name:""))
             .Concat(package.Variables.Select(v=>v.Name+" = "+(v.DefaultValue?.ToString()??"0")))
             .Concat(package.Nodes.Select(n=>NodeLabel(n.NodeTypeId)+" · "+n.Id.ToString("D"))));
