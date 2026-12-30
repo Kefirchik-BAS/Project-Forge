@@ -176,6 +176,9 @@ internal sealed partial class GraphEditorWindow
                 T(entity is null?"ObjScriptLibraryUpdateTarget":"ObjScriptLibraryReview")+"\n"+(selected.IsBuiltIn
                     ?ReadyObjectScriptGuide.Categories(selected)+"\n"+ReadyObjectScriptGuide.Description(selected)+"\n"+T("ObjScriptBuiltInCopy"):selected.File)
                     +"\n"+EditorLocalization.Format("ObjScriptCounts",selected.Package.Nodes.Length,selected.Package.Connections.Length,selected.Package.Variables.Length,selected.Package.Functions.Length)
+                    +(selected.Package.Variables.Length==0?"":"\n"+EditorLocalization.Format("ObjScriptPreviewVariables",
+                        string.Join(", ",selected.Package.Variables.Take(16).Select(v=>v.Name))+
+                        (selected.Package.Variables.Length>16?" …":"")))
                     +(entity is null?"":"\n"+(unavailable.GetValueOrDefault(selected)??T("ObjScriptLibraryAvailable")));
             if(!ReferenceEquals(previewed,selected))
             {

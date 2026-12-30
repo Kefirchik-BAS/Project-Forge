@@ -3398,6 +3398,7 @@ internal static class EditorLocalization
             ["ObjSyncToggle"] = ("Выбрать или снять всю ветку", "Toggle entire branch"),
             ["ObjScriptEvents"] = ("События объекта · отметьте все ветки с общей переменной", "Object events · include all branches sharing a variable"),
             ["ObjScriptIndependent"] = ("Независимый локальный файл: прикрепление создаёт отдельную копию логики. Обновление параметров вручную. События одного объекта, Self, локальные целые переменные и замкнутые функции с параметрами; без внешних ссылок, ресурсов и общих ключей.", "Independent local file: attaching creates a separate copy of the logic. Manual parameter updates. Events of one object, Self, local integer variables and closed parameter-only functions; no external references, assets or shared keys."),
+            ["ObjScriptPreviewVariables"] = ("Переменные: {0}", "Variables: {0}"),
             ["ObjScriptCounts"] = ("Узлы: {0} · Связи: {1} · Переменные: {2} · Функции: {3}", "Nodes: {0} · Wires: {1} · Variables: {2} · Functions: {3}"),
             ["ObjScriptExportReview"] = ("Проверено. Выберите новый файл; существующие не перезаписываются.", "Reviewed. Choose a new file; existing files are not overwritten."),
             ["ObjScriptLibrary"] = ("Библиотека скриптов проекта", "Project script library"),
