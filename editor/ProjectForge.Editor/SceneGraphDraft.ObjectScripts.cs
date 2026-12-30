@@ -13,7 +13,7 @@ internal sealed partial class SceneGraphDraft
 
     /// <summary>A single ordered effect; values and references belong to the exact selected object.</summary>
     internal sealed record RuleAction(string Type,int Amount=0,bool Visible=true,Guid? Destination=null,
-        Guid? Operand=null,bool Toggle=false,Guid? Function=null,GraphFunctionPackage? Ready=null,ReadyFunctionBindings? Bindings=null,string? Text=null,int SecondaryAmount=0,Guid? SecondaryOperand=null);
+        Guid? Operand=null,bool Toggle=false,Guid? Function=null,GraphFunctionPackage? Ready=null,ReadyFunctionBindings? Bindings=null,string? Text=null,int SecondaryAmount=0,Guid? SecondaryOperand=null,string? NewResultName=null);
     internal const int MaxRuleActions=8;
     /// <summary>A comparison of two pre-event values, or a value and a literal.</summary>
     internal sealed record RuleCondition(Guid Variable,string Comparison,int Value=0,Guid? Operand=null);
@@ -24,15 +24,20 @@ internal sealed partial class SceneGraphDraft
     internal string[] ObjectRuleVisualActions(Guid owner)
     {
         if(!_sceneEntities.Contains(owner))return [];
-        var actions=new List<string>{GraphNodeTypes.SetVisible,GraphNodeTypes.SetOpacity,GraphNodeTypes.SetTint,GraphNodeTypes.FollowCamera,GraphNodeTypes.SetMirror,GraphNodeTypes.PlayMaterialAudio};
+        var actions=new List<string>{GraphNodeTypes.SetVisible,GraphNodeTypes.SetOpacity,GraphNodeTypes.SetTint,GraphNodeTypes.FollowCamera,GraphNodeTypes.SetMirror,GraphNodeTypes.PlayMaterialAudio,GraphNodeTypes.ReadTransform2D};
         if(_dynamicBodies.Contains(owner))actions.AddRange([GraphNodeTypes.SetVelocity2D,GraphNodeTypes.ApplyImpulse2D]);
         if(_angularBodies.Contains(owner))actions.AddRange([GraphNodeTypes.SetAngularVelocity2D,GraphNodeTypes.ApplyAngularImpulse2D]);
         if(_transformTargets.Contains(owner))actions.AddRange([GraphNodeTypes.SetPosition2D,GraphNodeTypes.Translate2D,GraphNodeTypes.SetRotation2D,GraphNodeTypes.Rotate2D,GraphNodeTypes.SetScale2D]);
-        if(_sceneAnimations.Contains(owner))actions.Add(GraphNodeTypes.ControlAnimation);
+        if(_sceneAnimations.Contains(owner))actions.AddRange([GraphNodeTypes.ControlAnimation,GraphNodeTypes.ReadAnimationState]);
         if(_sceneEmitters.Contains(owner))actions.Add(GraphNodeTypes.ParticleBurst);
         if(_sceneLights.Contains(owner))actions.AddRange([GraphNodeTypes.SetLightIntensity,GraphNodeTypes.SetLightCone,GraphNodeTypes.SetLightRadius,GraphNodeTypes.SetLightColor,GraphNodeTypes.SetLightTint]);
         return actions.ToArray();
     }
+
+    /// <summary>Typed snapshot reads produce an integer for subsequent actions on the same path.</summary>
+    internal static bool RuleSnapshotRead(string type)=>type is GraphNodeTypes.ReadTransform2D or GraphNodeTypes.ReadAnimationState;
+    internal static bool ValidRuleReadSource(string type,string? field)=>type==GraphNodeTypes.ReadTransform2D
+        ?GraphNodeTypes.IsTransformReadSource(field):type==GraphNodeTypes.ReadAnimationState&&GraphNodeTypes.IsAnimationReadSource(field);
 
     /// <summary>Actions with a single bounded integer value; their existing graph nodes also accept a variable.</summary>
     internal static bool RuleVisualNumber(string type)=>type is GraphNodeTypes.SetOpacity or GraphNodeTypes.SetTint or GraphNodeTypes.SetMirror or
@@ -109,9 +114,25 @@ internal sealed partial class SceneGraphDraft
                 physics&&!GraphNodeTypes.ValidPhysics2DConstants(step.Type,step.Operand.HasValue?null:step.Amount,
                     !pair||step.SecondaryOperand.HasValue?null:step.SecondaryAmount))
                 throw new InvalidOperationException(EditorLocalization.Get("ObjInvalid"));
-            if(step.Type!=GraphNodeTypes.ControlAnimation&&step.Text is not null)
+            bool read=RuleSnapshotRead(step.Type);
+            if(step.Type!=GraphNodeTypes.ControlAnimation&&!read&&step.Text is not null||!read&&step.NewResultName is not null)
                 throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"));
-            if(arithmetic)
+            if(read)
+            {
+                if(!visualActions.Contains(step.Type)||!ValidRuleReadSource(step.Type,step.Text)||
+                    step.Destination is not Guid readDestination||readDestination==Guid.Empty||step.Toggle||step.Operand.HasValue||step.Amount!=0)
+                    throw new InvalidOperationException(EditorLocalization.Get("GraphVariableInvalid"));
+                if(step.NewResultName is { } resultName)
+                {
+                    if(existingConditionVariables.Contains(readDestination)||resultName.Trim().Length is <1 or >80)
+                        throw new InvalidOperationException(EditorLocalization.Get("GraphVariableInvalid"));
+                }
+                else if(!existingConditionVariables.Contains(readDestination)||
+                    owners.TryGetValue(readDestination,out var readOwner)&&(readOwner.Entity!=owner||readOwner.Toggle))
+                    throw new InvalidOperationException(EditorLocalization.Get("GraphVariableInvalid"));
+                if(watchVariable==readDestination)throw new InvalidOperationException(EditorLocalization.Get("RuleSelfWrite"));
+            }
+            else if(arithmetic)
             {
                 if(step.Destination is not Guid output || !owners.TryGetValue(output,out var property) || property.Entity!=owner ||
                     step.Toggle && !property.Toggle ||
@@ -155,9 +176,13 @@ internal sealed partial class SceneGraphDraft
         var existing=Document.Variables.Select(v=>v.Id).ToHashSet();
         var declarations=new HashSet<Guid>(existing);
         foreach(var step in actions.Concat(otherwise))
+        {
+            if(step.NewResultName is not null&&step.Destination is Guid result&&!declarations.Add(result))
+                throw new InvalidOperationException(EditorLocalization.Get("GraphFunctionBindingInvalid"));
             if(step.Bindings?.NewOutputIds is { } ids)
                 foreach(var id in ids.Values)
                     if(!declarations.Add(id))throw new InvalidOperationException(EditorLocalization.Get("GraphFunctionBindingInvalid"));
+        }
         void CheckPath(IReadOnlyList<RuleAction> path)
         {
             var available=new HashSet<Guid>(existing);
@@ -172,6 +197,7 @@ internal sealed partial class SceneGraphDraft
                         throw new InvalidOperationException(EditorLocalization.Get("RulePendingUnavailable"));
                     if(binding.NewOutputIds is { } ids)available.UnionWith(ids.Values);
                 }
+                if(step.NewResultName is not null&&step.Destination is Guid result)available.Add(result);
             }
         }
         CheckPath(actions);CheckPath(otherwise);
@@ -232,8 +258,12 @@ internal sealed partial class SceneGraphDraft
             foreach(var step in steps)
             {
                 var function=step.Type==GraphNodeTypes.CallFunction?FunctionFor(step):null;
+                if(step.NewResultName is { } resultName&&step.Destination is Guid result)
+                    next.AddVariableWithIdentity(resultName,0,result);
                 var node=Append(step.Toggle?GraphNodeTypes.BranchIntEq:step.Type,function?.Id);
-                if(step.Type!=GraphNodeTypes.CallFunction)
+                if(RuleSnapshotRead(step.Type))
+                    next.SetProperties(node,step.Text!,owner,0,otherEntity:step.Destination);
+                else if(step.Type!=GraphNodeTypes.CallFunction)
                     next.SetProperties(node,step.Text??"",step.Destination??owner,step.Toggle?0:step.Amount,
                         operandVariable:step.Operand,visible:step.Visible,secondaryValue:step.SecondaryAmount,secondaryOperandVariable:step.SecondaryOperand);
                 foreach(var tail in tails)next.Connect(tail.Id,tail.Port,node);

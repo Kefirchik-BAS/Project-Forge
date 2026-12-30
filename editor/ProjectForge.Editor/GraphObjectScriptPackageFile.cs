@@ -19,7 +19,7 @@ internal static class GraphObjectScriptPackageFile
         or GraphNodeTypes.SetInt or GraphNodeTypes.AddInt or GraphNodeTypes.SubtractInt or GraphNodeTypes.MultiplyInt or GraphNodeTypes.DivideInt or GraphNodeTypes.ModuloInt
         or GraphNodeTypes.BranchIntGe or GraphNodeTypes.BranchIntGt or GraphNodeTypes.BranchIntLe or GraphNodeTypes.BranchIntLt or GraphNodeTypes.BranchIntEq or GraphNodeTypes.BranchIntNe
         or GraphNodeTypes.SetVisible or GraphNodeTypes.SetOpacity or GraphNodeTypes.SetTint or GraphNodeTypes.SetMirror or GraphNodeTypes.FollowCamera
-        or GraphNodeTypes.PlayMaterialAudio or GraphNodeTypes.ControlAnimation or GraphNodeTypes.ParticleBurst or GraphNodeTypes.SetLightIntensity or GraphNodeTypes.SetLightCone
+        or GraphNodeTypes.PlayMaterialAudio or GraphNodeTypes.ReadAnimationState or GraphNodeTypes.ControlAnimation or GraphNodeTypes.ParticleBurst or GraphNodeTypes.SetLightIntensity or GraphNodeTypes.SetLightCone
         or GraphNodeTypes.SetLightRadius or GraphNodeTypes.SetLightColor or GraphNodeTypes.SetLightTint
         or GraphNodeTypes.SetVelocity2D or GraphNodeTypes.ApplyImpulse2D or GraphNodeTypes.SetAngularVelocity2D or GraphNodeTypes.ApplyAngularImpulse2D
         or GraphNodeTypes.SetPosition2D or GraphNodeTypes.Translate2D or GraphNodeTypes.SetRotation2D or GraphNodeTypes.Rotate2D or GraphNodeTypes.SetScale2D or GraphNodeTypes.ReadTransform2D;
@@ -32,7 +32,7 @@ internal static class GraphObjectScriptPackageFile
         foreach(var node in graph.Nodes)
             result|=node.NodeTypeId switch
             {
-                GraphNodeTypes.ControlAnimation=>Components.Animation,
+                GraphNodeTypes.ControlAnimation or GraphNodeTypes.ReadAnimationState=>Components.Animation,
                 GraphNodeTypes.ParticleBurst=>Components.Particles,
                 GraphNodeTypes.SetLightIntensity or GraphNodeTypes.SetLightCone or GraphNodeTypes.SetLightRadius or GraphNodeTypes.SetLightColor or GraphNodeTypes.SetLightTint=>Components.Light,
                 _ when GraphNodeTypes.IsTransformCommand(node.NodeTypeId)=>Components.FreeTransform,

@@ -60,10 +60,63 @@ internal sealed partial class GraphEditorWindow
         var operand=Pick("RuleOperand",readable);
         var effectMode=Pick("RuleEffectMode",Array.Empty<string>(),-1);
         var effectHelp=Label("");panel.Children.Add(effectHelp);
-        var function=Pick("RuleFunction",functions.Select(f=>f.Label).ToArray(),functions.Length==0?-1:0);
+        var functionSearch=new TextBox{Name="RuleFunctionSearch",MaxLength=128,PlaceholderText=T("GraphFunctionLibrarySearch")};
+        var functionMatches=Label("");functionMatches.Name="RuleFunctionMatches";
+        panel.Children.Add(functionSearch);panel.Children.Add(functionMatches);
+        var function=Pick("RuleFunction",functions,functions.Length==0?-1:0);
+        var functionInfo=Label("");functionInfo.Name="RuleFunctionInfo";panel.Children.Add(functionInfo);
+        bool filteringFunctions=false;
+        PaletteChoice? SelectedFunction()=>function.SelectedItem as PaletteChoice;
+        // A search is only a view filter. Keep a configured choice and its exact bindings until the user actually chooses another.
+        void FilterFunctions()
+        {
+            var selected=SelectedFunction();
+            string[] words=(functionSearch.Text??"").Split(' ',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries);
+            bool Matches(PaletteChoice choice)
+            {
+                if(choice.Function is not { } definition)return false;
+                string haystack=choice.Label+" "+definition.Description+" "+definition.Id.ToString("D")+" "+
+                    string.Join(" ",definition.Inputs.Concat(definition.Outputs).Select(p=>p.Name));
+                return words.All(word=>haystack.Contains(word,StringComparison.OrdinalIgnoreCase));
+            }
+            var matches=functions.Where(Matches).ToArray();
+            bool pinned=selected is not null&&!matches.Contains(selected);
+            var visible=pinned?new[]{selected!}.Concat(matches).ToArray():matches;
+            functionMatches.Text=EditorLocalization.Format(pinned?"RuleFunctionMatchesPinned":"RuleFunctionMatches",matches.Length);
+            filteringFunctions=true;
+            try
+            {
+                if(function.ItemsSource is not PaletteChoice[] current||!current.SequenceEqual(visible))
+                {
+                    function.ItemsSource=visible;
+                    function.SelectedItem=selected??visible.FirstOrDefault();
+                }
+            }
+            finally{filteringFunctions=false;}
+            if(!ReferenceEquals(selected,SelectedFunction()))reviewed=null;
+        }
         var configure=new Button{Name="RuleConfigureFunction",Content=T("GraphReadyConfigure"),HorizontalAlignment=HorizontalAlignment.Stretch};
         var configuration=Label("");configuration.Name="RuleFunctionConfiguration";
         panel.Children.Add(configure);panel.Children.Add(configuration);
+        var readFieldLabel=Label(T("RuleSnapshotField"));panel.Children.Add(readFieldLabel);
+        var readField=Pick("RuleReadField",Array.Empty<KeyOption>(),-1);
+        var readDestinationLabel=Label(T("RuleSnapshotDestination"));panel.Children.Add(readDestinationLabel);
+        var readDestinations=new[]{new Choice(Guid.Empty,T("RuleSnapshotNewResult"))}
+            .Concat(writable.Where(c=>!ownership[c.Id].Toggle)).Concat(original.Variables.Where(v=>!ownership.ContainsKey(v.Id))
+                .Select(v=>new Choice(v.Id,v.Name+" ["+v.Id.ToString("N")[..8]+"]"))).ToArray();
+        var readDestination=Pick("RuleReadDestination",readDestinations);
+        var readName=new TextBox{Name="RuleReadResultName",MaxLength=80,PlaceholderText=T("RuleSnapshotNewResult")};panel.Children.Add(readName);
+        var readResultId=Guid.NewGuid();
+        bool NewReadResult()=>readDestination.SelectedItem is Choice{Id:var id}&&id==Guid.Empty;
+        bool ResultNameAvailable(string name)=>name.Trim().Length is >=1 and <=80&&
+            !original.Variables.Any(v=>string.Equals(v.Name,name.Trim(),StringComparison.OrdinalIgnoreCase))&&
+            !otherNames().Any(n=>string.Equals(n,name.Trim(),StringComparison.OrdinalIgnoreCase));
+        string SuggestedReadName()
+        {
+            string root=T("GraphRecipeResult");int index=1;
+            while(!ResultNameAvailable(root+" "+index))index++;
+            return root+" "+index;
+        }
         var value=new TextBox {Name="RuleValue",MaxLength=11,Text="1"};
         panel.Children.Add(value);
         var secondaryLabel=Label("Y");panel.Children.Add(secondaryLabel);
@@ -79,6 +132,7 @@ internal sealed partial class GraphEditorWindow
         bool Pair()=>GraphNodeTypes.IsPairTransformCommand(Type())||GraphNodeTypes.IsPairPhysics2DCommand(Type());
         bool Mirror()=>Type()==GraphNodeTypes.SetMirror;
         bool Animation()=>Type()==GraphNodeTypes.ControlAnimation;
+        bool ReadSnapshot()=>SceneGraphDraft.RuleSnapshotRead(Type());
         bool UsesOperand()=>Write()&&!Flag()||NumericEffect()||Axes();
         bool IsLiteral(ComboBox picker)=>picker.SelectedItem is Choice c&&c.Id==Guid.Empty;
         bool Literal()=>IsLiteral(operand);
@@ -119,6 +173,8 @@ internal sealed partial class GraphEditorWindow
             GraphNodeTypes.SetVelocity2D=>T("GraphVelocityHelp"),GraphNodeTypes.ApplyImpulse2D=>T("GraphImpulseHelp"),
             GraphNodeTypes.SetAngularVelocity2D=>T("GraphAngularVelocityHelp"),GraphNodeTypes.ApplyAngularImpulse2D=>T("GraphAngularImpulseHelp"),
             GraphNodeTypes.PlayMaterialAudio=>T("GraphMaterialAudioHelp"),
+            GraphNodeTypes.ReadTransform2D=>T("GraphPoseReadHelp"),
+            GraphNodeTypes.ReadAnimationState=>T("GraphAnimationReadHelp"),
             _=>""
         };
         void SetOperation()
@@ -139,7 +195,7 @@ internal sealed partial class GraphEditorWindow
             effectHelp.IsVisible=effectHelp.Text?.Length>0;
             if(reviewed is null)
             {
-                configuration.Text=function.SelectedIndex>=0&&functions[function.SelectedIndex].Ready is not null
+                configuration.Text=SelectedFunction()?.Ready is not null
                     ?T("GraphRuleFunctionConfigureRequired"):T("GraphRuleFunctionDefaults");
                 return;
             }
@@ -148,7 +204,7 @@ internal sealed partial class GraphEditorWindow
                 configuration.Text=T("RulePendingUnavailable");
                 return;
             }
-            if(function.SelectedIndex<0||functions[function.SelectedIndex].Function is not { } definition)return;
+            if(SelectedFunction()?.Function is not { } definition)return;
             string Input(GraphFunctionParameter p)
             {
                 if(!reviewed.Inputs.TryGetValue(p.Id,out var value))return p.DefaultValue.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -162,10 +218,14 @@ internal sealed partial class GraphEditorWindow
         void Visibility()
         {
             destination.IsVisible=operation.IsVisible=Write();
+            readFieldLabel.IsVisible=readField.IsVisible=readDestinationLabel.IsVisible=readDestination.IsVisible=ReadSnapshot();
+            readName.IsVisible=ReadSnapshot()&&NewReadResult();
             operand.IsVisible=UsesOperand();
             effectMode.IsVisible=Animation()||Mirror()&&Literal();
-            function.IsVisible=configure.IsVisible=configuration.IsVisible=Type()==GraphNodeTypes.CallFunction;
-            configure.IsEnabled=!configuring&&function.SelectedIndex>=0;
+            functionSearch.IsVisible=functionMatches.IsVisible=function.IsVisible=functionInfo.IsVisible=configure.IsVisible=configuration.IsVisible=Type()==GraphNodeTypes.CallFunction;
+            functionInfo.Text=SelectedFunction()?.Function?.Description??"";
+            functionInfo.IsVisible=function.IsVisible&&!string.IsNullOrWhiteSpace(functionInfo.Text);
+            configure.IsEnabled=!configuring&&SelectedFunction() is not null;
             RefreshContext();
             value.IsVisible=UsesOperand()&&Literal()&&!Mirror();
             primaryLabel.Text=Pair()?"X":T(Physics()?"RuleAngularValue":"RuleTransformAngle");primaryLabel.IsVisible=Axes();
@@ -185,24 +245,37 @@ internal sealed partial class GraphEditorWindow
             secondaryValue.Text=Type()==GraphNodeTypes.SetScale2D?"100":"0";
             var range=SceneGraphDraft.RuleVisualRange(Type());
             value.PlaceholderText=HexEffect()?"#RRGGBB":NumericEffect()?$"{range.Minimum}–{range.Maximum}":T("RuleLiteral");
-            SetEffectMode();Visibility();
+            SetEffectMode();
+            if(ReadSnapshot())
+            {
+                bool pose=Type()==GraphNodeTypes.ReadTransform2D;
+                readField.ItemsSource=(pose?new[]{"position_x","position_y","rotation_degrees","scale_x_percent","scale_y_percent"}:
+                    new[]{"frame","sequence","progress_percent","paused","finished","frame_count","sequence_length"})
+                    .Select(field=>new KeyOption(field,pose?PoseFieldLabel(field):AnimationFieldLabel(field))).ToArray();
+                readField.SelectedIndex=0;
+                if(string.IsNullOrWhiteSpace(readName.Text))readName.Text=SuggestedReadName();
+            }
+            Visibility();
         };
+        readField.SelectionChanged+=(_,_)=>changed();
+        readDestination.SelectionChanged+=(_,_)=>Visibility();
+        readName.TextChanged+=(_,_)=>changed();
         destination.SelectionChanged+=(_,_)=>{SetOperation();Visibility();};
         operand.SelectionChanged+=(_,_)=>{if(!refreshingOperand)Visibility();};
         secondaryOperand.SelectionChanged+=(_,_)=>{if(!refreshingOperand)Visibility();};
         effectMode.SelectionChanged+=(_,_)=>changed();
         operation.SelectionChanged+=(_,_)=>changed();
-        function.SelectionChanged+=(_,_)=>{reviewed=null;Visibility();};
+        function.SelectionChanged+=(_,_)=>{if(filteringFunctions)return;reviewed=null;FilterFunctions();Visibility();};
+        functionSearch.TextChanged+=(_,_)=>{FilterFunctions();Visibility();};
         configure.Click+=async(_,_)=>
         {
-            if(configuring||function.SelectedIndex<0||!function.IsVisible)return;
-            int selected=function.SelectedIndex;var choice=functions[selected];
+            if(configuring||SelectedFunction() is not { } choice||!function.IsVisible)return;
             if(choice.Function is not { } definition)return;
             configuring=true;Visibility();
             string? problem=null;
             try
             {
-                bool Current()=>dialogOwner.IsVisible&&ReferenceEquals(original,_draft.Document)&&function.IsVisible&&function.SelectedIndex==selected;
+                bool Current()=>dialogOwner.IsVisible&&ReferenceEquals(original,_draft.Document)&&function.IsVisible&&ReferenceEquals(SelectedFunction(),choice);
                 var bindings=await ConfigureFunctionAsync(definition,Guid.Empty,original,Current,choice.Ready is not null,
                     dialogOwner:dialogOwner,ownerFilter:owner,pending:reviewed,reservedNames:otherNames(),earlierResults:earlierResults());
                 if(bindings is not null&&Current())reviewed=bindings;
@@ -211,11 +284,14 @@ internal sealed partial class GraphEditorWindow
             finally{configuring=false;Visibility();if(problem is not null)configuration.Text=problem;}
         };
         value.TextChanged+=(_,_)=>changed();secondaryValue.TextChanged+=(_,_)=>changed();
-        SetOperation();SetEffectMode();Visibility();
+        SetOperation();SetEffectMode();FilterFunctions();Visibility();
         string Describe()
         {
             if(Write())return destination.SelectedItem+" · "+operation.SelectedItem+
                 (operand.IsVisible&&operand.SelectedIndex>0?" "+operand.SelectedItem:"")+(value.IsVisible?" "+value.Text:"");
+            if(ReadSnapshot())return action.SelectedItem+" · "+readField.SelectedItem+" → "+
+                (NewReadResult()?readName.Text:readDestination.SelectedItem?.ToString())+
+                (NewReadResult()&&!ResultNameAvailable(readName.Text??"")?" · "+T("GraphVariableInvalid"):"");
             if(function.IsVisible)return T("ObjCall")+": "+function.SelectedItem+(reviewed is null?"":" · "+T(ContextValid()?"GraphRuleFunctionReviewed":"RulePendingUnavailable"));
             if(Axes())return action.SelectedItem+" · "+primaryLabel.Text+": "+(Literal()?value.Text:operand.SelectedItem?.ToString())+
                 (Pair()?" · Y: "+(IsLiteral(secondaryOperand)?secondaryValue.Text:secondaryOperand.SelectedItem?.ToString()):"");
@@ -231,6 +307,18 @@ internal sealed partial class GraphEditorWindow
             {
                 if(operand.SelectedItem is not Choice choice||!Readable(choice.Id))throw new InvalidOperationException(T("RulePendingUnavailable"));
                 if(choice.Id!=Guid.Empty)input=choice.Id;
+            }
+            if(ReadSnapshot())
+            {
+                if(readField.SelectedItem is not KeyOption field||!SceneGraphDraft.ValidRuleReadSource(type,field.Key)||
+                    readDestination.SelectedItem is not Choice readTarget)
+                    throw new InvalidOperationException(T("GraphVariableInvalid"));
+                if(readTarget.Id==Guid.Empty)
+                {
+                    if(!ResultNameAvailable(readName.Text??""))throw new InvalidOperationException(T("GraphVariableInvalid"));
+                    return new(type,Destination:readResultId,Text:field.Key,NewResultName:readName.Text!.Trim());
+                }
+                return new(type,Destination:readTarget.Id,Text:field.Key);
             }
             if(Axes())
             {
@@ -262,8 +350,7 @@ internal sealed partial class GraphEditorWindow
             }
             if(type==GraphNodeTypes.CallFunction)
             {
-                if(function.SelectedIndex<0)throw new InvalidOperationException(T("GraphFunctionMissing"));
-                var chosen=functions[function.SelectedIndex];
+                if(SelectedFunction() is not { } chosen)throw new InvalidOperationException(T("GraphFunctionMissing"));
                 if(chosen.Ready is not null&&reviewed is null)throw new InvalidOperationException(T("GraphRuleFunctionConfigureRequired"));
                 if(!ContextValid())throw new InvalidOperationException(T("RulePendingUnavailable"));
                 return new(type,Function:chosen.Ready is null?chosen.Function?.Id:null,Ready:chosen.Ready,Bindings:reviewed);
@@ -284,8 +371,13 @@ internal sealed partial class GraphEditorWindow
         }
         var border=new Border {Padding=new Thickness(8),CornerRadius=new CornerRadius(5),
             BorderBrush=Brush.Parse("#54606F"),BorderThickness=new Thickness(1),Child=panel};
-        IEnumerable<PendingRuleResult> Results()=>function.IsVisible&&reviewed?.NewOutputIds is { } ids
-            ?reviewed.NewOutputs.Select(p=>new PendingRuleResult(ids[p.Key],p.Value)):Array.Empty<PendingRuleResult>();
-        return new(border,number,up,down,remove,Read,Describe,()=>function.IsVisible&&reviewed is not null?reviewed.NewOutputs.Values:Array.Empty<string>(),Results,RefreshContext);
+        IEnumerable<PendingRuleResult> Results()
+        {
+            if(ReadSnapshot()&&NewReadResult()&&!string.IsNullOrWhiteSpace(readName.Text))
+                return new[]{new PendingRuleResult(readResultId,readName.Text.Trim())};
+            return function.IsVisible&&reviewed?.NewOutputIds is { } ids
+                ?reviewed.NewOutputs.Select(p=>new PendingRuleResult(ids[p.Key],p.Value)):Array.Empty<PendingRuleResult>();
+        }
+        return new(border,number,up,down,remove,Read,Describe,()=>Results().Select(r=>r.Name),Results,RefreshContext);
     }
 }

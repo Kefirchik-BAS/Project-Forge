@@ -387,6 +387,10 @@ public partial class MainWindow
             await Until(()=>P<ListBox>("GraphQuickAddResults").Items.Count==6,"State group did not expose six functions.");
             P<TextBox>("GraphQuickAddSearch").Text=EditorLocalization.Get("GraphRecipeHysteresis");
             await Until(()=>P<ListBox>("GraphQuickAddResults").Items.Count==1&&P<Button>("GraphQuickAddConfirm").IsEnabled,"Threshold switch not found.");
+            P<TextBox>("GraphQuickAddSearch").Text=EditorLocalization.Get("GraphFunctionLibraryMotion");
+            await Until(()=>P<ListBox>("GraphQuickAddResults").Items.Count==6,"Motion group did not expose six functions.");
+            P<TextBox>("GraphQuickAddSearch").Text=EditorLocalization.Get("GraphRecipeApproach");
+            await Until(()=>P<ListBox>("GraphQuickAddResults").Items.Count==1&&P<Button>("GraphQuickAddConfirm").IsEnabled,"Approach step not found.");
             Click(P<Button>("GraphQuickAddCancel"));await Until(()=>!palette!.IsVisible,"Gameplay palette cancel failed.");
             if(!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke))throw new Exception("Gameplay browsing changed draft.");
             await Task.Delay(50);
@@ -399,17 +403,23 @@ public partial class MainWindow
             Window? library=null;
             await Until(()=>{library=editor.OwnedWindows.SingleOrDefault(w=>w.Name=="GraphFunctionLibraryDialog"&&w.IsVisible);return library is not null;},"Function library missing.");
             T L<T>(string name) where T:Control=>library!.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
-            L<ComboBox>("GraphFunctionLibrarySource").SelectedIndex=L<ComboBox>("GraphFunctionLibrarySource").Items.Count-2;
+            L<ComboBox>("GraphFunctionLibrarySource").SelectedIndex=L<ComboBox>("GraphFunctionLibrarySource").Items.Count-3;
             await Until(()=>L<ComboBox>("GraphFunctionLibraryPicker").Items.Count==6,"Gameplay library selection missing.");
             L<TextBox>("GraphFunctionLibrarySearch").Text=EditorLocalization.Get("GraphRecipeExchange");
             await Until(()=>L<ComboBox>("GraphFunctionLibraryPicker").Items.Count==1&&
                 L<TextBlock>("GraphFunctionLibraryInfo").Text!.Contains(EditorLocalization.Get("GraphRecipeCapacity")),"Gameplay library preview missing.");
             L<TextBox>("GraphFunctionLibrarySearch").Text="";
-            L<ComboBox>("GraphFunctionLibrarySource").SelectedIndex=L<ComboBox>("GraphFunctionLibrarySource").Items.Count-1;
+            L<ComboBox>("GraphFunctionLibrarySource").SelectedIndex=L<ComboBox>("GraphFunctionLibrarySource").Items.Count-2;
             await Until(()=>L<ComboBox>("GraphFunctionLibraryPicker").Items.Count==6,"State library selection missing.");
             L<TextBox>("GraphFunctionLibrarySearch").Text=EditorLocalization.Get("GraphRecipeCooldown");
             await Until(()=>L<ComboBox>("GraphFunctionLibraryPicker").Items.Count==1&&
                 L<TextBlock>("GraphFunctionLibraryInfo").Text!.Contains(EditorLocalization.Get("GraphRecipeElapsed")),"State library preview missing.");
+            L<TextBox>("GraphFunctionLibrarySearch").Text="";
+            L<ComboBox>("GraphFunctionLibrarySource").SelectedIndex=L<ComboBox>("GraphFunctionLibrarySource").Items.Count-1;
+            await Until(()=>L<ComboBox>("GraphFunctionLibraryPicker").Items.Count==6,"Motion library selection missing.");
+            L<TextBox>("GraphFunctionLibrarySearch").Text=EditorLocalization.Get("GraphRecipePingPong");
+            await Until(()=>L<ComboBox>("GraphFunctionLibraryPicker").Items.Count==1&&
+                L<TextBlock>("GraphFunctionLibraryInfo").Text!.Contains(EditorLocalization.Get("GraphRecipeNextDirection")),"Motion library preview missing.");
             library!.Close();await Until(()=>!library.IsVisible,"Library did not close.");
             if(!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke))throw new Exception("Gameplay library browsing changed graph.");
             Click(Find<ToggleButton>("GraphSidebarNavigationTab"));
@@ -617,7 +627,12 @@ public partial class MainWindow
             for(int i=0;i<2;i++)
             {
                 cards[i].SelectedItem=cards[i].Items.Cast<object>().Single(o=>o.ToString()==EditorLocalization.Get("ObjCall"));
+                var search=objects.GetVisualDescendants().OfType<TextBox>().Where(c=>c.Name=="RuleFunctionSearch").ElementAt(i);
+                search.Text=EditorLocalization.Get("GraphRecipeSpend");
+                await Until(()=>functions[i].Items.Count is >=1 and <=2,"Object function search returned an unfiltered catalog.");
                 functions[i].SelectedItem=functions[i].Items.Cast<object>().Single(o=>o.ToString()!.Contains(EditorLocalization.Get("GraphRecipeSpend"),StringComparison.Ordinal));
+                if(!objects.GetVisualDescendants().OfType<TextBlock>().Where(c=>c.Name=="RuleFunctionInfo").ElementAt(i).IsEffectivelyVisible)
+                    throw new Exception("Object function description unavailable.");
                 var configure=objects.GetVisualDescendants().OfType<Button>().Where(b=>b.Name=="RuleConfigureFunction").ElementAt(i);
                 await Until(()=>configure.IsEffectivelyVisible&&configure.IsEnabled,"Rule function configure unavailable.");Click(configure);
                 Window? settings=null;
@@ -632,6 +647,13 @@ public partial class MainWindow
                 Find<TextBox>(settings!,"GraphReadyOutputName0").Text="Rule result "+i;
                 await Until(()=>Find<Button>(settings!,"GraphReadyApply").IsEnabled,"Configured rule function unavailable.");Click(Find<Button>(settings!,"GraphReadyApply"));
                 await Until(()=>!settings!.IsVisible,"Rule function setup did not close.");await Task.Delay(50);
+                var picked=functions[i].SelectedItem;
+                search.Text="unmatched-4f4b-unique";
+                await Until(()=>functions[i].Items.Count==1,"Search failed to retain only the configured choice.");
+                if(!ReferenceEquals(picked,functions[i].SelectedItem)||!objects.GetVisualDescendants().OfType<TextBlock>()
+                    .Where(c=>c.Name=="RuleFunctionConfiguration").ElementAt(i).Text!.Contains("Rule result "+i,StringComparison.Ordinal))
+                    throw new Exception("Filtering removed the exact configured choice or result.");
+                search.Text="";
                 if(!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke))throw new Exception("Rule setup modified graph before confirmation.");
             }
             // A ready result can also drive a visual parameter directly; no extra hand-written graph is required.
@@ -753,9 +775,32 @@ public partial class MainWindow
                 throw new Exception("Compound UI lost exact operand or ANY short circuit.");
             Click(editor.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
             await Until(()=>ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Compound rule not one Undo.");
-
-
-
+            objects=await OpenObjects();Select(objects,a.Id);Find<TextBox>(objects,"RuleTitle").Text="Read pose";
+            var readAction=Find<ComboBox>(objects,"RuleAction");
+            if(readAction.Items.Cast<object>().Any(o=>o.ToString()==EditorLocalization.Get("GraphAnimationRead")))
+                throw new Exception("Non-animated object offered animation read.");
+            readAction.SelectedItem=readAction.Items.Cast<object>().Single(o=>o.ToString()==EditorLocalization.Get("GraphPoseRead"));
+            var readFields=Find<ComboBox>(objects,"RuleReadField");
+            readFields.SelectedItem=readFields.Items.Cast<object>().Single(o=>o.ToString()==EditorLocalization.Get("GraphPoseX"));
+            var readResult=Find<TextBox>(objects,"RuleReadResultName");readResult.Text="Live position";
+            Click(Find<Button>(objects,"RuleAddThen"));
+            var apply=objects.GetVisualDescendants().OfType<ComboBox>().Where(c=>c.Name=="RuleAction").ElementAt(1);
+            apply.SelectedItem=apply.Items.Cast<object>().SingleOrDefault(o=>o.ToString()==EditorLocalization.Get("GraphSetOpacity"))
+                ??throw new Exception("Opacity action unavailable: "+string.Join(" | ",apply.Items.Cast<object>()));
+            var readSource=objects.GetVisualDescendants().OfType<ComboBox>().Where(c=>c.Name=="RuleOperand").ElementAt(1);
+            readSource.SelectedItem=readSource.Items.Cast<object>().Single(o=>o.ToString()!.Contains("Live position",StringComparison.Ordinal));
+            readResult.Text="Renamed live position";
+            await Until(()=>readSource.SelectedItem!.ToString()!.Contains("Renamed live position",StringComparison.Ordinal),"Read result rename lost binding.");
+            Click(Find<Button>(objects,"RuleCreate"));
+            await Until(()=>!objects.IsVisible&&!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Snapshot rule not created.");
+            var readDocument=editor.ObjectScriptDocumentForSmoke;var readVariable=readDocument.Variables.Single(v=>v.Name=="Renamed live position");
+            var poseRead=readDocument.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.ReadTransform2D);
+            var applyRead=readDocument.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.SetOpacity&&!baseline.Nodes.Any(old=>old.Id==n.Id));
+            if(SceneGraphDraft.ReadId(poseRead,"entity_id")!=a.Id||SceneGraphDraft.ReadId(poseRead,"variable_id")!=readVariable.Id||
+                SceneGraphDraft.ReadValue(poseRead,"source")!="position_x"||SceneGraphDraft.ReadId(applyRead,"operand_variable_id")!=readVariable.Id)
+                throw new Exception("Read UI lost exact source or pending result UUID.");
+            Click(editor.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
+            await Until(()=>ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Snapshot creation not one Undo.");
 
         }
         finally{editor.Close(false);await opened;}
@@ -790,6 +835,75 @@ public partial class MainWindow
         VerifyObjectTimerRules();
         VerifyObjectPhysicsRules();
         VerifyCompoundObjectConditions();
+        VerifyObjectSnapshotRules();
+    }
+
+    /// <summary>Read samples only for the two exact objects; copies must query their own live state.</summary>
+    private sealed class RuleSnapshotReader(Guid a,Guid b):IGraphTransformReader,IGraphAnimationStateReader
+    {
+        private readonly Guid _clip=Guid.NewGuid();
+        public bool TryReadTransform(Guid entity,out GraphTransformSample sample)
+        {
+            sample=new(entity==a?20:70,0,0,1,1);
+            return entity==a||entity==b;
+        }
+        public bool TryReadActiveAnimation(Guid entity,out Guid clip)
+        { clip=_clip;return entity==a||entity==b; }
+        public bool TryReadAnimationState(Guid entity,out GraphAnimationSample sample)
+        {
+            sample=new(_clip,2,4,2,4,entity==a?45:85,false,false);
+            return entity==a||entity==b;
+        }
+    }
+
+    /// <summary>Snapshot results can drive later actions; portable attachment remaps both owner and result UUIDs.</summary>
+    private static void VerifyObjectSnapshotRules()
+    {
+        Guid a=Guid.NewGuid(),b=Guid.NewGuid(),plain=Guid.NewGuid(),pose=Guid.NewGuid(),progress=Guid.NewGuid();
+        var graph=SceneGraphDraft.Create("Snapshot rules",[],sceneEntities:[a,b,plain],sceneAnimations:[a,b]);
+        var foreign=graph.SaveObjectParameter(b,"B","Other",9);
+        var watched=graph.SaveObjectParameter(a,"A","Watched",1);
+        var before=graph.Document;
+        SceneGraphDraft.RuleAction readPose=new(GraphNodeTypes.ReadTransform2D,Destination:pose,Text:"position_x",NewResultName:"Position result");
+        SceneGraphDraft.RuleAction readAnimation=new(GraphNodeTypes.ReadAnimationState,Destination:progress,Text:"progress_percent",NewResultName:"Progress result");
+        SceneGraphDraft.RuleAction applyPose=new(GraphNodeTypes.SetOpacity,Operand:pose);
+        SceneGraphDraft.RuleAction applyProgress=new(GraphNodeTypes.SetOpacity,Operand:progress);
+        void Reject(Guid owner,SceneGraphDraft.RuleAction[] steps,bool watch=false)
+        {
+            try
+            {
+                graph.CreateObjectRule(owner,"Invalid snapshot",watch?GraphNodeTypes.Timer:GraphNodeTypes.KeyDown,"K",steps,[],null,"",0,
+                    watchVariable:watch?watched:null);
+                throw new Exception("Invalid snapshot accepted.");
+            }
+            catch(InvalidOperationException){}
+            if(!ReferenceEquals(before,graph.Document))throw new Exception("Invalid read mutated graph.");
+        }
+        Reject(plain,[readAnimation]);Reject(a,[readPose with{Text="arbitrary"}]);Reject(a,[readPose with{Destination=foreign,NewResultName=null}]);
+        Reject(a,[readPose with{Destination=watched,NewResultName=null}],true);Reject(a,[applyPose,readPose]);
+        Reject(a,[readPose,readAnimation with{NewResultName="Position result"}]);Reject(a,[readPose,readAnimation with{Destination=pose}]);
+        var entry=graph.CreateObjectRule(a,"Pose and animation",GraphNodeTypes.KeyDown,"K",[readPose,readAnimation,applyPose,applyProgress],[],null,"",0);
+        var authored=graph.Document;
+        var package=GraphObjectScriptPackageFile.Parse(GraphObjectScriptPackageFile.Serialize(graph.ExportObjectScript(entry,a,"Portable reads")));
+        if(GraphObjectScriptPackageFile.RequiredComponents(package)!=GraphObjectScriptPackageFile.Components.Animation)
+            throw new Exception("Snapshot script lost animation requirement.");
+        try{graph.ValidateObjectScriptAttachment(package,plain,"J");throw new Exception("Non-animated attachment accepted.");}
+        catch(InvalidOperationException){}
+        graph.AttachObjectScript(package,b,"J");
+        var reader=new RuleSnapshotReader(a,b);
+        var context=new GraphGameSnapshot(100,0,0){TransformReader=reader,AnimationReader=reader};
+        var instance=graph.Compile().Instantiate();instance.Start();
+        foreach(var (key,owner,x,percentage) in new[]{("K",a,20,45),("J",b,70,85)})
+        {
+            var commands=instance.KeyChanged(key,true,GraphCompiler.MaxNodes,context).Commands;
+            if(commands.Length!=2||commands.Any(c=>c.EntityId!=owner||c.Kind!=GraphGameCommandKind.SetOpacity)||
+                !commands.Select(c=>c.Value).SequenceEqual([x,percentage]))throw new Exception("Exact read target or same-event results lost.");
+        }
+        if(instance.ReadInt(pose)!=20||instance.ReadInt(progress)!=45||
+            instance.ReadInt(graph.Document.Variables.Single(v=>!authored.Variables.Any(old=>old.Id==v.Id)&&v.Name.StartsWith("Position result",StringComparison.Ordinal)).Id)!=70)
+            throw new Exception("Portable snapshot results share source state.");
+        graph.Undo(false);if(!ReferenceEquals(authored,graph.Document))throw new Exception("Read attachment not one Undo.");
+        graph.Undo(false);if(!ReferenceEquals(before,graph.Document))throw new Exception("Snapshot rule not one Undo.");
     }
 
     /// <summary>Both short-circuit modes execute exactly one shared path and retain normal portable graph identities.</summary>
@@ -1118,6 +1232,7 @@ public partial class MainWindow
         ready.Undo(false);if(!ReferenceEquals(ready.Document,originalReady))throw new Exception("Ready function package was not one undo.");
         VerifyGameplayFunctionRecipes();
         VerifyStateFunctionRecipes();
+        VerifyMotionFunctionRecipes();
     }
 
     /// <summary>Exercise each independent gameplay package through the actual import, call and runtime boundary values.</summary>
@@ -1184,6 +1299,41 @@ public partial class MainWindow
         Check("GraphRecipeEdges",[0,-1],[1,0,1]);Check("GraphRecipeEdges",[1,0],[0,1,1]);Check("GraphRecipeEdges",[1,-1],[0,0,0]);Check("GraphRecipeEdges",[0,0],[0,0,0]);
         Check("GraphRecipeCrossDown",[9,5,5],[1]);Check("GraphRecipeCrossDown",[5,4,5],[0]);Check("GraphRecipeCrossDown",[int.MaxValue,int.MinValue,0],[1]);
         Check("GraphRecipeCrossDown",[int.MinValue,int.MaxValue,0],[0]);
+    }
+
+    /// <summary>Check all motion recipes through real package capture, independent configured import and graph execution.</summary>
+    private static void VerifyMotionFunctionRecipes()
+    {
+        var catalog=GraphFunctionRecipeCatalog.CreateMotion();
+        var functions=new SceneGraphDraft(catalog,[]).LocalFunctions();
+        if(functions.Length!=6||catalog.Variables.Length!=0)throw new Exception("Motion catalog scope.");
+        void Check(string key,int[] args,int[] expected)
+        {
+            var function=functions.Single(f=>f.Name==EditorLocalization.Get(key));var package=GraphFunctionPackage.Capture(catalog,function.Id);
+            var draft=SceneGraphDraft.Create("Motion function",[]);var start=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
+            var inputs=function.Inputs.Select((p,i)=>(p.Id,Value:System.Text.Json.JsonSerializer.SerializeToElement(args[i]))).ToDictionary(p=>p.Id,p=>p.Value);
+            var outputs=function.Outputs.Select((p,i)=>(p.Id,Name:"Result "+i)).ToDictionary(p=>p.Id,p=>p.Name);
+            draft.InsertReadyFunction(package,start,"out",new(){X=500,Y=800},new(){X=500,Y=100},new(inputs,new Dictionary<Guid,Guid>(),outputs));
+            var instance=draft.Compile().Instantiate();instance.Start();
+            var actual=expected.Select((_,i)=>instance.ReadInt(draft.Document.Variables.Single(v=>v.Name=="Result "+i).Id)).ToArray();
+            if(!actual.SequenceEqual(expected))throw new Exception(key+" ["+string.Join(",",args)+"] -> "+string.Join(",",actual));
+        }
+        Check("GraphRecipeAxis",[0,0,10],[0]);Check("GraphRecipeAxis",[1,0,10],[-10]);Check("GraphRecipeAxis",[0,-1,int.MaxValue],[int.MaxValue]);
+        Check("GraphRecipeAxis",[1,1,int.MaxValue],[0]);Check("GraphRecipeAxis",[int.MinValue,0,int.MaxValue],[-int.MaxValue]);Check("GraphRecipeAxis",[0,1,-1],[0]);
+        Check("GraphRecipeApproach",[0,10,3],[3]);Check("GraphRecipeApproach",[8,10,3],[10]);Check("GraphRecipeApproach",[10,0,3],[7]);
+        Check("GraphRecipeApproach",[2,0,3],[0]);Check("GraphRecipeApproach",[5,5,3],[5]);Check("GraphRecipeApproach",[0,10,0],[0]);
+        Check("GraphRecipeApproach",[int.MaxValue-1,int.MaxValue,int.MaxValue],[int.MaxValue]);Check("GraphRecipeApproach",[int.MinValue+1,int.MinValue,int.MaxValue],[int.MinValue]);
+        Check("GraphRecipeApproach",[int.MinValue,int.MaxValue,int.MaxValue],[-1]);Check("GraphRecipeApproach",[int.MaxValue,int.MinValue,int.MaxValue],[0]);
+        Check("GraphRecipeDeadzone",[2,2],[0]);Check("GraphRecipeDeadzone",[-2,2],[0]);Check("GraphRecipeDeadzone",[-3,2],[-3]);
+        Check("GraphRecipeDeadzone",[3,2],[3]);Check("GraphRecipeDeadzone",[int.MinValue,int.MaxValue],[int.MinValue]);Check("GraphRecipeDeadzone",[3,-1],[3]);
+        Check("GraphRecipePingPong",[0,4,1],[1,1]);Check("GraphRecipePingPong",[3,4,1],[2,-1]);Check("GraphRecipePingPong",[2,4,-1],[1,-1]);Check("GraphRecipePingPong",[0,4,-1],[1,1]);
+        Check("GraphRecipePingPong",[int.MaxValue,int.MaxValue,1],[int.MaxValue-2,-1]);Check("GraphRecipePingPong",[-5,4,0],[1,1]);Check("GraphRecipePingPong",[4,1,-1],[0,1]);
+        Check("GraphRecipeGridSnap",[19,10],[10]);Check("GraphRecipeGridSnap",[-19,10],[-10]);Check("GraphRecipeGridSnap",[int.MinValue,1],[int.MinValue]);
+        Check("GraphRecipeGridSnap",[int.MinValue,int.MaxValue],[-int.MaxValue]);Check("GraphRecipeGridSnap",[5,0],[5]);
+        Check("GraphRecipeNear",[5,5,0],[1]);Check("GraphRecipeNear",[6,5,0],[0]);Check("GraphRecipeNear",[3,5,2],[1]);Check("GraphRecipeNear",[7,5,2],[1]);
+        Check("GraphRecipeNear",[2,5,2],[0]);Check("GraphRecipeNear",[8,5,2],[0]);Check("GraphRecipeNear",[5,5,-1],[0]);
+        Check("GraphRecipeNear",[int.MaxValue,int.MinValue,int.MaxValue],[0]);Check("GraphRecipeNear",[int.MinValue,int.MaxValue,int.MaxValue],[0]);
+        Check("GraphRecipeNear",[int.MaxValue,int.MaxValue-1,2],[1]);Check("GraphRecipeNear",[int.MinValue,int.MinValue+1,2],[1]);
     }
 
     /// <summary>Transfer selected literals across independent branches and retain per-object state.</summary>
