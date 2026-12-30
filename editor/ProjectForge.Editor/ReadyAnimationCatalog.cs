@@ -146,7 +146,7 @@ internal static class ReadyAnimationCatalog
                 {
                     double q=p-i*.08;if(q<0||q>=.86)continue;
                     double a=i*2.399;float x=32+(float)Math.Cos(a)*(5+18*(float)q),y=32+(float)Math.Sin(a)*(5+18*(float)q);
-                    Star(x,y,2+7*(float)Math.Sin(Math.PI*q/.86),i%2==0?0xFFE4A0:0xFFFFFF,Fade(1-q/.86));
+                    Star(x,y,2+7*(float)Math.Sin(Math.PI*q/.86),i%2==0?0xFFE4A0u:0xFFFFFFu,Fade(1-q/.86));
                 }
                 break;
             }
