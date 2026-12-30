@@ -4612,6 +4612,17 @@ public partial class MainWindow
             }
             throw new Exception("Ready sound gallery did not open.");
         }
+        async Task SelectReady(Window gallery,string id)
+        {
+            Find<TextBox>(gallery,"ReadySoundSearch").Text=id;
+            var list=Find<ListBox>(gallery,"ReadySoundList");
+            var import=Find<Button>(gallery,"ReadySoundImport");
+            for(int i=0;i<150&&(list.Items.Count!=1||list.SelectedItem?.ToString()!=EditorLocalization.Get("ReadySound"+id)||!import.IsEnabled);i++)
+                await Task.Delay(20);
+            if(list.Items.Count!=1||list.SelectedItem?.ToString()!=EditorLocalization.Get("ReadySound"+id)||!import.IsEnabled)
+                throw new Exception("Ready sound filter did not select the exact "+id+" entry.");
+            import.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        }
         var readyButton=Find<Button>(window,"MaterialLibraryReadySound");
         var readyGallery=await Ready(window,readyButton);
         Find<Button>(readyGallery,"ReadySoundCancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -4619,15 +4630,14 @@ public partial class MainWindow
         if(!readyButton.IsEnabled||ProjectAudioAssets.List(directory).Length!=3||choice.SelectedIndex!=0)
             throw new Exception("Ready sound cancellation mutated the draft or resources.");
         readyGallery=await Ready(window,readyButton);
-        Find<TextBox>(readyGallery,"ReadySoundSearch").Text="Wood";
-        Find<Button>(readyGallery,"ReadySoundImport").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await SelectReady(readyGallery,"Wood");
         for(int i=0;i<150&&!readyButton.IsEnabled;i++)await Task.Delay(20);
         const string readyWood="Assets/Audio/clip-forge-wood.wav";
         if(!readyButton.IsEnabled||choice.SelectedItem?.ToString()!="clip-forge-wood.wav"||
             _currentProject!.Materials.Single(m=>m.Id==wood.Id).Sound is not null||
             !File.ReadAllBytes(Path.Combine(directory,readyWood)).SequenceEqual(
                 BuiltInSoundCatalog.Encode(BuiltInSoundCatalog.Entries.Single(e=>e.Id=="Wood"))))
-            throw new Exception("Ready material sound import lost the exact draft or PCM.");
+            throw new Exception($"Ready material sound import lost the exact draft or PCM: selected={choice.SelectedItem}, status={previewStatus.Text}, files={string.Join(",",ProjectAudioAssets.List(directory).Select(a=>a.RelativePath))}.");
         choice.SelectedItem = choice.Items.Cast<object>().Single(x => x.ToString() == "wood.wav");
         var gain = Find<NumericUpDown>(window, "MaterialLibrarySoundVolume");
         if (!gain.IsEnabled) throw new Exception("Sound volume unavailable");
@@ -4705,8 +4715,7 @@ public partial class MainWindow
             var baselineGraph=direct.ObjectScriptDocumentForSmoke;
             var directReady=Find<Button>(direct,"GraphReadySound");
             var gallery=await Ready(direct,directReady);
-            Find<TextBox>(gallery,"ReadySoundSearch").Text="Switch";
-            Find<Button>(gallery,"ReadySoundImport").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await SelectReady(gallery,"Switch");
             for(int i=0;i<150&&!directReady.IsEnabled;i++)await Task.Delay(20);
             const string readySwitch="Assets/Audio/clip-forge-switch.wav";
             if(!directReady.IsEnabled||!ReferenceEquals(baselineGraph,direct.ObjectScriptDocumentForSmoke)||

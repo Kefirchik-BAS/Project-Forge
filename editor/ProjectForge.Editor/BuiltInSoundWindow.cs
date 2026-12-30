@@ -63,22 +63,34 @@ internal sealed class BuiltInSoundWindow : Window
         _list.SelectionChanged+=(_,_)=>ShowSelection();
         _play.Click+=(_,_)=>Play();
         _stop.Click+=(_,_)=>ReleasePlayback();
-        _import.Click+=(_,_)=>{if(_list.SelectedItem is SoundRow row&&_pcm is not null)Close(row.Entry);};
+        _import.Click+=(_,_)=>Confirm();
         cancel.Click+=(_,_)=>Close();
         Opened+=(_,_)=>_search.Focus();
         Closed+=(_,_)=>ReleasePlayback();
         Refresh();
     }
 
+    /// <summary>Always evaluate the current query, even when a deferred TextChanged event has not refreshed the list yet.</summary>
+    private bool Matches(BuiltInSoundCatalog.Entry entry)
+    {
+        var category=(_category.SelectedItem as CategoryRow)?.Value;
+        var words=(_search.Text??"").Split(' ',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries);
+        return (category is null||entry.Group==category)&&words.All(word=>
+            T(BuiltInSoundCatalog.NameKey(entry)).Contains(word,StringComparison.OrdinalIgnoreCase)||entry.Id.Contains(word,StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>Never import a stale selection during a pending search refresh.</summary>
+    private void Confirm()
+    {
+        if(_list.SelectedItem is SoundRow row&&_pcm is not null&&Matches(row.Entry))Close(row.Entry);
+        else Refresh();
+    }
+
     /// <summary>Filter localized and stable names, retaining the exact selected effect when possible.</summary>
     private void Refresh()
     {
         var selected=(_list.SelectedItem as SoundRow)?.Entry;
-        var category=(_category.SelectedItem as CategoryRow)?.Value;
-        var words=(_search.Text??"").Split(' ',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries);
-        var rows=BuiltInSoundCatalog.Entries.Where(e=>(category is null||e.Group==category)&&words.All(word=>
-            T(BuiltInSoundCatalog.NameKey(e)).Contains(word,StringComparison.OrdinalIgnoreCase)||e.Id.Contains(word,StringComparison.OrdinalIgnoreCase)))
-            .Select(e=>new SoundRow(e)).ToArray();
+        var rows=BuiltInSoundCatalog.Entries.Where(Matches).Select(e=>new SoundRow(e)).ToArray();
         _list.ItemsSource=rows;_list.SelectedItem=rows.FirstOrDefault(e=>e.Entry==selected)??rows.FirstOrDefault();
         _count.Text=EditorLocalization.Format("PrototypeGalleryCount",rows.Length,BuiltInSoundCatalog.Entries.Count);
         ShowSelection();
