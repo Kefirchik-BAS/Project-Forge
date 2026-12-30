@@ -61,6 +61,7 @@ public partial class MainWindow
             active.ProjectId == project.ProjectId && active.ProjectFilePath == project.ProjectFilePath ? active : null;
         view = BuildResourceView(project, Resolve, true, false, _resourceState);
         _resourceDock = view;
+        view.CategoryChanged = () => { if (ReferenceEquals(_resourceDock, view)) RefreshStudioFooterTabs(); };
         view.ActivateEntry = async entry =>
         {
             if (Resolve() is { } current && CanUseResources()) await NavigateResourceAsync(current, entry);
@@ -94,6 +95,37 @@ public partial class MainWindow
 
     /// <summary>Explicitly return to the console even if the previous layout hid it.</summary>
     private void OnConsoleTab(object? sender, RoutedEventArgs args) => SetResourceTab(false, showConsole: true);
+
+    /// <summary>Open a real resource family directly from the Studio footer; all tabs share the same catalog.</summary>
+    private void OnStudioResourceCategory(object? sender, RoutedEventArgs args)
+    {
+        if (!CanUseResources() || _isPanning || _brushStroke is not null ||
+            sender is not Button { Tag: string key }) return;
+        ProjectResourceKind? kind = key switch
+        {
+            "All" => null,
+            "Sprite" => ProjectResourceKind.Sprite,
+            "Prefab" => ProjectResourceKind.Prefab,
+            "Audio" => ProjectResourceKind.Audio,
+            _ => null
+        };
+        if (key is not ("All" or "Sprite" or "Prefab" or "Audio")) return;
+        SetResourceTab(true);
+        _resourceDock?.SelectCategory(kind);
+        RefreshStudioFooterTabs();
+    }
+
+    /// <summary>Highlight only the currently visible dock family. The generic Resources tab also covers the other catalog families.</summary>
+    private void RefreshStudioFooterTabs()
+    {
+        bool assets = OutputPanelBorder.IsVisible && _layout.ResourceTab && _resourceDock is not null;
+        var kind = _resourceDock?.State.Kind;
+        StudioAssetsTab.Classes.Set("active", assets && kind is not (ProjectResourceKind.Sprite or ProjectResourceKind.Prefab or ProjectResourceKind.Audio));
+        StudioSpritesTab.Classes.Set("active", assets && kind == ProjectResourceKind.Sprite);
+        StudioObjectsTab.Classes.Set("active", assets && kind == ProjectResourceKind.Prefab);
+        StudioAudioTab.Classes.Set("active", assets && kind == ProjectResourceKind.Audio);
+        StudioConsoleTab.Classes.Set("active", OutputPanelBorder.IsVisible && !_layout.ResourceTab);
+    }
 
     /// <summary>Open the resource tab or focus the existing query for immediate replacement.</summary>
     private void OnResourcesTab(object? sender, RoutedEventArgs args) => SetResourceTab(true, focus: true);

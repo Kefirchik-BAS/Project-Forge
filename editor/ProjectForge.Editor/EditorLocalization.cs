@@ -21,6 +21,11 @@ internal static class EditorLocalization
     private static readonly Dictionary<string, (string Ru, string En)> Dialogs = new()
     {
             ["StudioMainMenu"] = ("Меню", "Menu"),
+            ["StudioEditorBreadcrumb"] = ("/ Редактор", "/ Editor"),
+            ["StudioAssetsTab"] = ("Ресурсы", "Assets"),
+            ["StudioObjectsTab"] = ("Объекты", "Objects"),
+            ["StudioAudioTab"] = ("Звуки", "Sounds"),
+            ["StudioConsoleTab"] = ("Консоль", "Console"),
             ["StudioTools"] = ("Инструменты", "Tools"),
             ["StudioToolsHint"] = ("Показать или скрыть дополнительные инструменты", "Show or hide secondary tools"),
             ["ReadySoundTitle"] = ("Готовые звуки", "Ready-made sounds"),

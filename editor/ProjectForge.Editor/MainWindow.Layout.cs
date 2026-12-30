@@ -104,7 +104,9 @@ public partial class MainWindow
         _layout = sizes;
         _layoutOpen = open;
         _focusScene = false;
-        _bottomPanelCollapsed = false;
+        // Start with an unobstructed scene; an explicitly saved resource tab remains open.
+        // Named workspace profiles still restore their own requested expanded panes.
+        _bottomPanelCollapsed = open && sizes.Output && !sizes.ResourceTab;
         ArrangePanels();
         RefreshWorkspaceProfileMenu();
     }

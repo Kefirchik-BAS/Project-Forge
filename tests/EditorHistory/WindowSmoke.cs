@@ -24884,6 +24884,12 @@ public partial class MainWindow
                 throw new Exception("Untranslated scene labels");
             await Task.Delay(150);
             CaptureEditorView("editor");
+            // Studio starts collapsed; the existing splitter/focus test exercises the explicitly opened console.
+            if (!OutputPanelBorder.IsVisible)
+            {
+                OnConsoleTab(this, new RoutedEventArgs());
+                await Task.Delay(100);
+            }
             if (!LeftGrip.IsVisible || !RightGrip.IsVisible || !OutputGrip.IsVisible)
                 throw new Exception("Missing workspace splitters");
             var columns = EditorLayoutGrid.ColumnDefinitions;

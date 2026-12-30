@@ -137,7 +137,7 @@
           </StackPanel>
           <TextBlock Grid.Column="2" Text="{Binding Text,ElementName=ProjectNameText}" TextTrimming="CharacterEllipsis" 
                      VerticalAlignment="Center" FontWeight="SemiBold" ToolTip.Tip="{Binding Text,ElementName=ProjectPathText}"/>
-              <TextBlock Grid.Column="3" Text="{Binding Text,ElementName=SceneTitleText}" TextTrimming="CharacterEllipsis" 
+              <TextBlock Grid.Column="3" Text="{DynamicResource StudioEditorBreadcrumb}" TextTrimming="CharacterEllipsis"
                          Foreground="{StaticResource ForgeAccent}" VerticalAlignment="Center" IsHitTestVisible="False"/>
         </Grid>
       </Border>
@@ -201,11 +201,14 @@
         </Border.Resources>
         <Grid RowDefinitions="Auto,*">
           <StackPanel Spacing="4" Margin="0,0,4,5">
-          <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="3">
-            <Button Content="{DynamicResource ForgeJumpSection}" HorizontalAlignment="Stretch" Click="OnSectionJump" Tag="Left" ToolTip.Tip="{DynamicResource ForgeJumpTip}"/>
-            <Button Grid.Column="1" Content="＋" Tag="Left" Click="OnExpandSections" ToolTip.Tip="{DynamicResource ForgeExpandSections}" AutomationProperties.Name="{DynamicResource ForgeExpandSections}"/>
-            <Button Grid.Column="2" Content="−" Tag="Left" Click="OnFoldSections" ToolTip.Tip="{DynamicResource ForgeFoldSections}" AutomationProperties.Name="{DynamicResource ForgeFoldSections}"/>
-            <Border x:Name="HierarchyDockGrip" Grid.Column="3" Background="#303947" CornerRadius="3" MinWidth="22"
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="3">
+          <ComboBox x:Name="LeftRailModeCombo" SelectedIndex="0" HorizontalAlignment="Stretch" ToolTip.Tip="{DynamicResource LeftRailModeHelp}" AutomationProperties.Name="{DynamicResource LeftRailModeLabel}">
+            <ComboBoxItem Content="{DynamicResource LeftRailAll}"/>
+            <ComboBoxItem Content="{DynamicResource LeftRailHierarchy}"/>
+            <ComboBoxItem Content="{DynamicResource LeftRailProject}"/>
+            <ComboBoxItem Content="{DynamicResource LeftRailAssets}"/>
+          </ComboBox>
+            <Border x:Name="HierarchyDockGrip" Grid.Column="1" Background="#303947" CornerRadius="3" MinWidth="22"
                     Cursor="SizeWestEast" ToolTip.Tip="{DynamicResource WorkspaceSideGripHelp}"
                     AutomationProperties.Name="{DynamicResource WorkspaceSideGripTitle}"
                     PointerPressed="OnWorkspaceSideGripPressed" PointerMoved="OnWorkspaceSideGripMoved"
@@ -213,12 +216,11 @@
               <TextBlock Text="⋮⋮" FontSize="13" Foreground="#C5D1DE" VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False"/>
             </Border>
           </Grid>
-          <ComboBox x:Name="LeftRailModeCombo" SelectedIndex="0" HorizontalAlignment="Stretch" ToolTip.Tip="{DynamicResource LeftRailModeHelp}" AutomationProperties.Name="{DynamicResource LeftRailModeLabel}">
-            <ComboBoxItem Content="{DynamicResource LeftRailAll}"/>
-            <ComboBoxItem Content="{DynamicResource LeftRailHierarchy}"/>
-            <ComboBoxItem Content="{DynamicResource LeftRailProject}"/>
-            <ComboBoxItem Content="{DynamicResource LeftRailAssets}"/>
-          </ComboBox>
+          <Grid x:Name="LeftRailSectionCommands" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="3">
+            <Button Content="{DynamicResource ForgeJumpSection}" HorizontalAlignment="Stretch" Click="OnSectionJump" Tag="Left" ToolTip.Tip="{DynamicResource ForgeJumpTip}"/>
+            <Button Grid.Column="1" Content="＋" Tag="Left" Click="OnExpandSections" ToolTip.Tip="{DynamicResource ForgeExpandSections}" AutomationProperties.Name="{DynamicResource ForgeExpandSections}"/>
+            <Button Grid.Column="2" Content="−" Tag="Left" Click="OnFoldSections" ToolTip.Tip="{DynamicResource ForgeFoldSections}" AutomationProperties.Name="{DynamicResource ForgeFoldSections}"/>
+          </Grid>
           </StackPanel>
           <ScrollViewer x:Name="ForgeLeftScroll" Grid.Row="1" HorizontalScrollBarVisibility="Disabled"><StackPanel x:Name="LeftRailContent" Spacing="8" Margin="0,0,5,0">
           <Expander x:Name="LeftHierarchySection" Header="{DynamicResource HeadingHierarchy}" IsExpanded="True" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
@@ -230,6 +232,13 @@
                 </Grid>
               </DataTemplate>
             </Expander.HeaderTemplate><StackPanel Spacing="6">
+          <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="5">
+            <TextBox x:Name="SceneHierarchySearch" KeyDown="OnStudioFilterKeyDown" PlaceholderText="{DynamicResource HierarchySearch}" AutomationProperties.Name="{DynamicResource HierarchySearch}" ToolTip.Tip="{DynamicResource HierarchySearchHelp}" />
+            <Button Grid.Column="1" Padding="7,4" ToolTip.Tip="{DynamicResource ClearHierarchySearch}" AutomationProperties.Name="{DynamicResource ClearHierarchySearch}" Click="OnClearHierarchySearch"><Path Width="11" Height="11" Stretch="Uniform" Stroke="#CFD9E7" StrokeThickness="1.5" Data="M3,3 L13,13 M13,3 L3,13"/></Button>
+            <Button Grid.Column="2" x:Name="SceneObjectFindButton" Padding="5,4" Click="OnSceneObjectFinderClick" ToolTip.Tip="{DynamicResource SceneObjectFindMenu}" AutomationProperties.Name="{DynamicResource SceneObjectFindTitle}">
+              <Path Width="13" Height="13" Stretch="Uniform" Stroke="{StaticResource ForgeAccent}" StrokeThickness="1.6" Data="M15,9 A6,6 0 1 1 3,9 A6,6 0 1 1 15,9 M13,13 L20,20"/>
+            </Button>
+          </Grid>
             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="5">
               <Button x:Name="SceneSelectionSetsButton" Content="{DynamicResource SceneSelectionSets}" ToolTip.Tip="{DynamicResource SceneSelectionSetsTooltip}" FontSize="11" Padding="5,2" Click="OnSceneSelectionSetsClick"/>
               <TextBlock Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" x:Name="SceneObjectCountText" Text="{DynamicResource ZeroObjects}" FontSize="10" Foreground="#B3BAC9" />
@@ -240,13 +249,6 @@
           </Grid>
           <Button x:Name="PrototypeShapeButton" IsVisible="False" Content="{DynamicResource PrototypeShapeShort}"
             ContentTemplate="{StaticResource SidebarCaption}" HorizontalAlignment="Stretch" Click="OnPrototypeShapeMenuClick" ToolTip.Tip="{DynamicResource PrototypeShapeHelp}"/>
-          <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="5">
-            <TextBox x:Name="SceneHierarchySearch" KeyDown="OnStudioFilterKeyDown" PlaceholderText="{DynamicResource HierarchySearch}" AutomationProperties.Name="{DynamicResource HierarchySearch}" ToolTip.Tip="{DynamicResource HierarchySearchHelp}" />
-            <Button Grid.Column="1" Padding="7,4" ToolTip.Tip="{DynamicResource ClearHierarchySearch}" AutomationProperties.Name="{DynamicResource ClearHierarchySearch}" Click="OnClearHierarchySearch"><Path Width="11" Height="11" Stretch="Uniform" Stroke="#CFD9E7" StrokeThickness="1.5" Data="M3,3 L13,13 M13,3 L3,13"/></Button>
-            <Button Grid.Column="2" x:Name="SceneObjectFindButton" Padding="5,4" Click="OnSceneObjectFinderClick" ToolTip.Tip="{DynamicResource SceneObjectFindMenu}" AutomationProperties.Name="{DynamicResource SceneObjectFindTitle}">
-              <Path Width="13" Height="13" Stretch="Uniform" Stroke="{StaticResource ForgeAccent}" StrokeThickness="1.6" Data="M15,9 A6,6 0 1 1 3,9 A6,6 0 1 1 15,9 M13,13 L20,20"/>
-            </Button>
-          </Grid>
           <ToggleButton x:Name="HierarchyFocusToolsToggle" IsVisible="False" IsChecked="False" Content="{DynamicResource LeftRailHierarchyTools}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="4,3" MinHeight="26" FontSize="12" ToolTip.Tip="{DynamicResource LeftRailHierarchyToolsHelp}"/>
           <StackPanel x:Name="HierarchyOptionalTop" Spacing="6">
           <Grid ColumnDefinitions="*,*" ColumnSpacing="5">
@@ -1356,23 +1358,31 @@
       </Border>
     </Grid>
 
-    <Border x:Name="StatusBarBorder" Grid.Row="3" Background="#191F29" Padding="10,6">
-      <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="8">
-        <TextBlock x:Name="StatusText" TextTrimming="CharacterEllipsis" Text="{DynamicResource StatusReady}" FontSize="11" Foreground="#D1D5DF" VerticalAlignment="Center" />
-        <Button x:Name="RecoveryConflictButton" Grid.Column="1" IsVisible="False" Classes="primary"
+    <Border x:Name="StatusBarBorder" Grid.Row="3" Background="#1D2330" BorderBrush="#303947" BorderThickness="0,1,0,0" Padding="7,3">
+      <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="8">
+        <StackPanel Orientation="Horizontal" Spacing="3">
+          <Button Classes="studio-tab" x:Name="StudioAssetsTab" Tag="All" Click="OnStudioResourceCategory" Content="{DynamicResource StudioAssetsTab}" ToolTip.Tip="{DynamicResource DockTitle}"/>
+          <Button Classes="studio-tab" x:Name="StudioSpritesTab" Tag="Sprite" Click="OnStudioResourceCategory" Content="{DynamicResource ResourceKindSprite}"/>
+          <Button Classes="studio-tab" x:Name="StudioObjectsTab" Tag="Prefab" Click="OnStudioResourceCategory" Content="{DynamicResource StudioObjectsTab}" ToolTip.Tip="{DynamicResource ResourceKindPrefab}"/>
+          <Button Classes="studio-tab" x:Name="StudioAudioTab" Tag="Audio" Click="OnStudioResourceCategory" Content="{DynamicResource StudioAudioTab}" ToolTip.Tip="{DynamicResource ResourceKindAudio}"/>
+          <Border Width="1" Margin="4,4" Background="#303947"/>
+          <Button Classes="studio-tab" x:Name="StudioConsoleTab" Click="OnConsoleTab" Content="{DynamicResource StudioConsoleTab}" ToolTip.Tip="{DynamicResource PanelOutput}"/>
+          <ToggleButton x:Name="BottomPanelToggleButton" Classes="studio-mode" IsVisible="False" IsEnabled="False"
+                        Padding="6,2" MinHeight="24" FontSize="11" Click="OnToggleBottomPanelClick">
+            <ToggleButton.ContentTemplate><DataTemplate>
+              <PathIcon Width="11" Height="11" Data="M2,6 L8,0 14,6 M2,8 L8,14 14,8"/>
+            </DataTemplate></ToggleButton.ContentTemplate>
+          </ToggleButton>
+        </StackPanel>
+        <TextBlock x:Name="StatusText" Grid.Column="1" TextTrimming="CharacterEllipsis" Text="{DynamicResource StatusReady}" FontSize="11" Foreground="#D1D5DF" VerticalAlignment="Center" />
+        <Button x:Name="RecoveryConflictButton" Grid.Column="2" IsVisible="False" Classes="primary"
                 Content="{DynamicResource RecoveryShortAction}" ToolTip.Tip="{DynamicResource RecoveryMenu}"
                 Padding="8,3" MinHeight="24" FontSize="11" Click="OnSaveRecoveryCopyClick"/>
-        <ToggleButton x:Name="BottomPanelToggleButton" Grid.Column="2" IsVisible="False" IsEnabled="False"
-                      Padding="6,2" MinHeight="20" FontSize="11" Click="OnToggleBottomPanelClick"/>
-        <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="4">
-          <Button Classes="studio" Click="OnResourcesTab" Content="{DynamicResource DockTitle}" ToolTip.Tip="{DynamicResource DockTitle}" MinHeight="24" Padding="6,2"/>
-          <Button Classes="studio" Click="OnConsoleTab" Content="{DynamicResource HeadingOutput}" ToolTip.Tip="{DynamicResource PanelOutput}" MinHeight="24" Padding="6,2"/>
-        </StackPanel>
-        <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+        <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
           <Ellipse x:Name="MenuLamp" Width="8" Height="8" Fill="#8994AA"/>
           <TextBlock x:Name="MenuBuild" VerticalAlignment="Center" FontSize="10"/>
         </StackPanel>
-        <TextBlock Text="{DynamicResource EditorFooter}" Grid.Column="5" FontSize="10" Foreground="#A6AFC0" VerticalAlignment="Center" />
+        <TextBlock Text="{DynamicResource EditorFooter}" Grid.Column="4" FontSize="10" Foreground="#A6AFC0" VerticalAlignment="Center" />
       </Grid>
     </Border>
   </Grid>

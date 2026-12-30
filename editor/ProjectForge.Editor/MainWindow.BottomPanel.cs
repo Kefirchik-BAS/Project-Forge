@@ -20,6 +20,7 @@ public partial class MainWindow
         button.Content = (visible ? "▾ " : "▴ ") + tab;
         ToolTip.SetTip(button, action);
         Avalonia.Automation.AutomationProperties.SetName(button, action);
+        RefreshStudioFooterTabs();
     }
 
     /// <summary>Temporarily expand the scene while retaining the current bottom tab, independent splitter heights and catalog state.</summary>

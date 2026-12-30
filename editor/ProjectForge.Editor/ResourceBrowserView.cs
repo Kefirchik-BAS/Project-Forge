@@ -57,6 +57,7 @@ internal sealed class ResourceBrowserView : UserControl
     private readonly bool _compact;
     private string? _requestedPath;
     internal Action<ProjectResourceEntry>? ActivateEntry { get; set; }
+    internal Action? CategoryChanged { get; set; }
     internal Action? CloseView { get; set; }
     internal Action? DockView { get; set; }
     internal Action<ProjectResourceEntry>? PlaceSprite { get; set; }
@@ -196,7 +197,7 @@ internal sealed class ResourceBrowserView : UserControl
         _star.Click += (_, _) => ToggleFavorite();
         _place.Click += (_, _) => Place();
         _uses.Click += (_, _) => { if (Selected is { } entry) SelectUses?.Invoke(entry); };
-        _category.SelectionChanged += (_, _) => ApplyFilter();
+        _category.SelectionChanged += (_, _) => { ApplyFilter(); CategoryChanged?.Invoke(); };
         _search.TextChanged += (_, _) => ApplyFilter();
         _list.SelectionChanged += (_, _) => { if (!_filtering) ShowSelection(); };
         _refresh.Click += async (_, _) => await RefreshAsync();
@@ -229,6 +230,13 @@ internal sealed class ResourceBrowserView : UserControl
     {
         ToolTip.SetTip(control, text);
         Avalonia.Automation.AutomationProperties.SetName(control, text);
+    }
+
+    /// <summary>Switch the existing catalog family without recreating the view or changing its search and bookmark filters.</summary>
+    internal void SelectCategory(ProjectResourceKind? kind)
+    {
+        if (_closed) return;
+        _category.SelectedItem = _category.Items.OfType<Category>().FirstOrDefault(item => item.Kind == kind);
     }
 
     /// <summary>Put the query in reach after the user explicitly opens the browser.</summary>
