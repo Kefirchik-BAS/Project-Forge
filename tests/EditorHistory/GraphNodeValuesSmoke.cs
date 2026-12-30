@@ -3547,24 +3547,24 @@ public partial class MainWindow
         }
         // Threshold feedback follows the actual bounded private counter; unrelated parameter names never bind.
         var counterOwner=Guid.NewGuid();
-        var counterGraph=SceneGraphDraft.Create("Counter feedback",[],sceneEntities:[counterOwner]);
-        counterGraph.AttachObjectScript(entries.Single(e=>e.File=="counter-visibility").Package!,counterOwner);
-        var counterParameters=SceneGraphDraft.ParameterOwners(counterGraph.Document);
+        var thresholdGraph=SceneGraphDraft.Create("Counter feedback",[],sceneEntities:[counterOwner]);
+        thresholdGraph.AttachObjectScript(entries.Single(e=>e.File=="counter-visibility").Package!,counterOwner);
+        var counterParameters=SceneGraphDraft.ParameterOwners(thresholdGraph.Document);
         var counterId=counterParameters.Single(p=>p.Value.Label==EditorLocalization.Get("BuiltinScriptCounterValue")).Key;
         var counterStep=counterParameters.Single(p=>p.Value.Label==EditorLocalization.Get("BuiltinScriptCounterStep")).Key;
         var limit=counterParameters.Single(p=>p.Value.Label==EditorLocalization.Get("BuiltinScriptThreshold")).Key;
-        counterGraph.SaveObjectParameter(counterOwner,"",counterParameters[counterStep].Label,4,existing:counterStep,minimum:1,maximum:100);
-        counterGraph.SaveObjectParameter(counterOwner,"",counterParameters[limit].Label,5,existing:limit,minimum:0,maximum:100);
-        var counterRuntime=counterGraph.Compile().Instantiate();counterRuntime.Start();
+        thresholdGraph.SaveObjectParameter(counterOwner,"",counterParameters[counterStep].Label,4,existing:counterStep,minimum:1,maximum:100);
+        thresholdGraph.SaveObjectParameter(counterOwner,"",counterParameters[limit].Label,5,existing:limit,minimum:0,maximum:100);
+        var thresholdRuntime=thresholdGraph.Compile().Instantiate();thresholdRuntime.Start();
         GraphGameCommand[] PressCounter(string key)
         {
-            var commands=counterRuntime.KeyChanged(key,true,GraphCompiler.MaxNodes).Commands.ToList();
-            commands.AddRange(counterRuntime.KeyChanged(key,false,GraphCompiler.MaxNodes).Commands);
-            foreach(var due in counterRuntime.AdvanceTimerTick())commands.AddRange(counterRuntime.FireTimer(due,GraphCompiler.MaxNodes).Commands);
+            var commands=thresholdRuntime.KeyChanged(key,true,GraphCompiler.MaxNodes).Commands.ToList();
+            commands.AddRange(thresholdRuntime.KeyChanged(key,false,GraphCompiler.MaxNodes).Commands);
+            foreach(var due in thresholdRuntime.AdvanceTimerTick())commands.AddRange(thresholdRuntime.FireTimer(due,GraphCompiler.MaxNodes).Commands);
             return commands.ToArray();
         }
         var under=PressCounter("K");var above=PressCounter("K");var below=PressCounter("J");
-        if(counterRuntime.ReadInt(counterId)!=4||under.Length!=1||above.Length!=1||below.Length!=1||under[0].Visible||!above[0].Visible||below[0].Visible||
+        if(thresholdRuntime.ReadInt(counterId)!=4||under.Length!=1||above.Length!=1||below.Length!=1||under[0].Visible||!above[0].Visible||below[0].Visible||
             under.Concat(above).Concat(below).Any(c=>c.EntityId!=counterOwner||c.Kind!=GraphGameCommandKind.SetVisible))
             throw new Exception("Ready threshold feedback did not follow bounded private counter.");
         // A ready package attaches to several exact objects without sharing private state.
