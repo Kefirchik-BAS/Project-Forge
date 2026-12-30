@@ -25550,6 +25550,8 @@ public partial class MainWindow
             }
             else
                 await TraceSmokeStageAsync(nameof(VerifyExampleAsync), () => VerifyExampleAsync(root));
+            if(Environment.GetEnvironmentVariable("FORGE_TEST_BACKEND_PROFILE")!="1")
+                await TraceSmokeStageAsync(nameof(VerifyReadyTerrainBrushAsync), () => VerifyReadyTerrainBrushAsync(root));
             result = 0;
         }
         catch (Exception error) { Console.Error.WriteLine(error); }

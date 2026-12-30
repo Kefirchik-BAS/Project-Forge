@@ -224,7 +224,7 @@ internal sealed class TileMapEditorWindow : Window
     private readonly Button _undo,_redo;
     private readonly TilePaintSurface _surface;
     private readonly TileSwatch _preview;
-    private readonly Button _clearRegion,_previousRegion,_nextRegion,_rotate,_terrainExample;
+    private readonly Button _clearRegion,_previousRegion,_nextRegion,_rotate,_terrainExample,_readyTerrain;
     private readonly ComboBox _brushPresets;
     private readonly TextBox _brushName;
     private readonly Button _saveBrush,_applyBrush,_removeBrush;
@@ -305,6 +305,9 @@ internal sealed class TileMapEditorWindow : Window
         _flipY.IsCheckedChanged+=(_,_)=>{_surface.Cancel();RefreshBrush();RefreshStatus(null);};
         _terrainExample=Button("TileTerrainExample",CreateTerrainExample);_terrainExample.Name="TileTerrainExample";
         ToolTip.SetTip(_terrainExample,T("TileTerrainExampleHint"));
+        _readyTerrain=new Button{Name="TileReadyTerrain",Content=T("TileReadyTerrainTitle")};
+        ToolTip.SetTip(_readyTerrain,T("TileReadyTerrainHelp"));
+        _readyTerrain.Click+=async(_,_)=>await OpenReadyTerrainAsync();
         _asset.SelectionChanged+=(_,_)=>{_surface.Cancel();_region=null;RefreshBrush();};
         RefreshBrush();
         Add(_preview);Add(_asset);
@@ -339,7 +342,7 @@ internal sealed class TileMapEditorWindow : Window
         palette.Click+=async(_,_)=>await OpenPaletteAsync();
         var atlas=new Button{Name="TileMapAtlas",Content=T("TileAtlasTitle"),Margin=new Thickness(3)};
         atlas.Click+=async(_,_)=>await OpenAtlasAsync();
-        layers.Children.Add(palette);layers.Children.Add(atlas);layers.Children.Add(_previousRegion);layers.Children.Add(_nextRegion);
+        layers.Children.Add(palette);layers.Children.Add(_readyTerrain);layers.Children.Add(atlas);layers.Children.Add(_previousRegion);layers.Children.Add(_nextRegion);
         var presets=new WrapPanel{Orientation=Orientation.Horizontal};
         void Preset(Control c){c.Margin=new Thickness(3);presets.Children.Add(c);}
         Preset(new TextBlock{Text=T("TileBrushPresets"),VerticalAlignment=VerticalAlignment.Center});
@@ -462,6 +465,31 @@ internal sealed class TileMapEditorWindow : Window
         }
     }
 
+    /// <summary>Choose an original terrain brush visually; only confirmation imports or reuses the atlas and selects an exact cell.</summary>
+    private async Task OpenReadyTerrainAsync()
+    {
+        bool auto=_mode.SelectedIndex==(int)TileMapPaintMode.AutoTerrain;
+        var result=await new PrototypeSpriteGalleryWindow(terrainBrushOnly:true,connectedTerrain:auto).ShowDialog<PrototypeSpriteGalleryWindow.Result?>(this);
+        if(!IsVisible||result is null||!PrototypeShapeAsset.IsTerrain(result.Shape)||auto!=(_mode.SelectedIndex==(int)TileMapPaintMode.AutoTerrain))return;
+        try
+        {
+            string[] old=_asset.Items.OfType<AssetChoice>().Select(c=>c.Path).ToArray();
+            string path=auto?PrototypeTerrainAsset.FindOrCreateConnectedAtlas(_directory,old,result.Shape):PrototypeTerrainAsset.FindOrCreateAtlas(_directory,old);
+            // Revalidate the exact on-disk atlas from a fresh cache instead of trusting an old preview.
+            _surface.Cancel();_cache.Dispose();
+            if(_cache.Get(path) is not {} image||image.PixelSize!=new PixelSize(256,auto?256:192))
+                throw new InvalidDataException(T("TileRegionInvalid"));
+            LastImportedAsset=path;
+            var choices=old.Append(path).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Select(p=>new AssetChoice(p)).ToArray();
+            _asset.ItemsSource=choices;_asset.SelectedItem=choices.Single(c=>c.Path==path);
+            if(!auto)_mode.SelectedIndex=(int)TileMapPaintMode.Brush;
+            _region=auto?TileAutoTerrain.First(image.PixelSize):PrototypeTerrainAsset.Region(result.Shape);_lastRegions[path]=_region.Value;
+            RefreshBrush();RefreshStatus(EditorLocalization.Format("TileReadyTerrainSelected",T(PrototypeShapeAsset.NameKey(result.Shape))));
+        }
+        catch(Exception error) when(error is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or NotSupportedException)
+        {RefreshStatus(error.Message);}
+    }
+
     /// <summary>Explicitly create independent PNG resources from the selected sheet, without editing the map.</summary>
     private async Task OpenAtlasAsync()
     {
@@ -535,6 +563,8 @@ internal sealed class TileMapEditorWindow : Window
         _rotate.Content="↻ "+CurrentOrientation.Degrees+"°";
         bool terrain=_mode.SelectedIndex==(int)TileMapPaintMode.AutoTerrain;
         _terrainExample.IsVisible=terrain;
+        _readyTerrain.Content=T(terrain?"TileReadyAutoTerrainTitle":"TileReadyTerrainTitle");
+        ToolTip.SetTip(_readyTerrain,T(terrain?"TileReadyAutoTerrainHelp":"TileReadyTerrainHelp"));
         _clearRegion.IsEnabled=!terrain&&_region.HasValue;
         _previousRegion.IsEnabled=_nextRegion.IsEnabled=!terrain&&TryCurrentAtlas(out _,out _);
         _rotate.IsEnabled=_flipX.IsEnabled=_flipY.IsEnabled=!terrain;
