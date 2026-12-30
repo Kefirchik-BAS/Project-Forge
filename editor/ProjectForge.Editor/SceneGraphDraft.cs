@@ -205,7 +205,7 @@ internal sealed partial class SceneGraphDraft
     }
 
     /// <summary>Share all scene capabilities while isolating speculative changes and undo history.</summary>
-    private SceneGraphDraft CreateIsolatedDraft() => new SceneGraphDraft(Document, _triggers, _sceneTargets, _sceneEntities, _sceneButtons, _hudElements, _sceneAnimations, _animationClips,
+    private SceneGraphDraft CreateIsolatedDraft(GraphDocument? candidate=null) => new SceneGraphDraft(candidate??Document, _triggers, _sceneTargets, _sceneEntities, _sceneButtons, _hudElements, _sceneAnimations, _animationClips,
         _dynamicBodies, _solidBodies, _angularBodies, _transformTargets, _sceneLights, _sceneEmitters,
         _sceneObjects3D, _dynamicBodies3D, _physicalBodies3D, _positionTargets3D, _animationMarkers, _hudTexts, _behaviourKinds);
 

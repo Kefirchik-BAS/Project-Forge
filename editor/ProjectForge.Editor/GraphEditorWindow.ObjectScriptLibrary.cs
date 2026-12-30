@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using ProjectForge.VisualLogic;
 
 namespace ProjectForge.Editor;
 
@@ -18,13 +19,19 @@ internal sealed partial class GraphEditorWindow
         layout.Children.Add(heading);
         var columns=new Grid{ColumnDefinitions=new ColumnDefinitions("2*,3*"),ColumnSpacing=12};
         Grid.SetRow(columns,1);layout.Children.Add(columns);
-        var left=new Grid{RowDefinitions=new RowDefinitions("Auto,*,Auto"),RowSpacing=6};
+        var left=new Grid{RowDefinitions=new RowDefinitions("Auto,Auto,Auto,*,Auto"),RowSpacing=6};
         columns.Children.Add(left);
         var search=new TextBox{Name="ObjectScriptLibrarySearch",PlaceholderText=T("ObjScriptLibrarySearch")};
         left.Children.Add(search);
+        var categories=Enum.GetValues<GraphRuleRecipeCatalog.EventCategory>();
+        var eventFilter=new ComboBox{Name="ObjectScriptLibraryEvent",HorizontalAlignment=HorizontalAlignment.Stretch,
+            ItemsSource=categories.Select(GraphRuleRecipeCatalog.EventCategoryLabel).ToArray(),SelectedIndex=0};
+        Grid.SetRow(eventFilter,1);left.Children.Add(eventFilter);
+        var compatible=new CheckBox{Name="ObjectScriptLibraryCompatible",Content=Label(T("ObjScriptLibraryCompatible")),IsVisible=entity is not null};
+        Grid.SetRow(compatible,2);left.Children.Add(compatible);
         var list=new ListBox{Name="ObjectScriptLibraryList"};
-        Grid.SetRow(list,1);left.Children.Add(list);
-        var status=Label("");Grid.SetRow(status,2);left.Children.Add(status);
+        Grid.SetRow(list,3);left.Children.Add(list);
+        var status=Label("");Grid.SetRow(status,4);left.Children.Add(status);
         var panel=new StackPanel{Spacing=7};
         if(entity is not null)
         {
@@ -45,20 +52,39 @@ internal sealed partial class GraphEditorWindow
         bool busy=false;
         // The searchable projection is produced once per explicit catalog load.
         var summaries=new Dictionary<ProjectObjectScriptLibrary.Entry,string>();
+        var unavailable=new Dictionary<ProjectObjectScriptLibrary.Entry,string>();
+        bool MatchEvent(GraphDocument? package,GraphRuleRecipeCatalog.EventCategory category)
+        {
+            if(category==GraphRuleRecipeCatalog.EventCategory.All)return true;
+            return package is not null&&package.Nodes.Where(n=>package.Events.Any(e=>e.EntryNodeId==n.Id)).Any(n=>category switch
+            {
+                GraphRuleRecipeCatalog.EventCategory.Keyboard=>SceneGraphDraft.IsKeyEvent(n.NodeTypeId),
+                GraphRuleRecipeCatalog.EventCategory.Area=>SceneGraphDraft.IsTrigger(n.NodeTypeId),
+                GraphRuleRecipeCatalog.EventCategory.Timer=>n.NodeTypeId==GraphNodeTypes.Timer&&!GraphObjectScriptPackageFile.IsParameterWatch(n),
+                GraphRuleRecipeCatalog.EventCategory.Movement=>SceneGraphDraft.IsMovementEvent(n.NodeTypeId),
+                GraphRuleRecipeCatalog.EventCategory.Animation=>n.NodeTypeId is GraphNodeTypes.AnimationCompleted or GraphNodeTypes.AnimationMarker,
+                GraphRuleRecipeCatalog.EventCategory.Parameter=>GraphObjectScriptPackageFile.IsParameterWatch(n),
+                GraphRuleRecipeCatalog.EventCategory.Contact=>n.NodeTypeId is GraphNodeTypes.ContactEnter or GraphNodeTypes.ContactExit,
+                GraphRuleRecipeCatalog.EventCategory.Sensor=>GraphNodeTypes.IsSensorEvent(n.NodeTypeId),
+                _=>false
+            });
+        }
         void Selection()
         {
             var selected=list.SelectedItem as ProjectObjectScriptLibrary.Entry;
             bool pairUpdate=entity is null&&selected?.Package is {} package&&GraphObjectScriptPairBindings.Read(package).Length>0;
-            attach.IsEnabled=!busy&&selected?.Package is not null&&!pairUpdate;
+            attach.IsEnabled=!busy&&selected?.Package is not null&&!pairUpdate&&!unavailable.ContainsKey(selected);
             preview.Text=selected is null?T("ObjScriptLibrarySelect"):
                 selected.Package is null?T("ObjScriptLibraryInvalid"):
-                T(entity is null?"ObjScriptLibraryUpdateTarget":"ObjScriptLibraryReview")+"\n"+selected.File+"\n"+summaries.GetValueOrDefault(selected,"")+(pairUpdate?"\n"+T("ObjPairTrackingUnavailable"):"");
+                T(entity is null?"ObjScriptLibraryUpdateTarget":"ObjScriptLibraryReview")+"\n"+selected.File+"\n"+summaries.GetValueOrDefault(selected,"")+(pairUpdate?"\n"+T("ObjPairTrackingUnavailable"):"")+(entity is null?"":"\n"+(unavailable.GetValueOrDefault(selected)??T("ObjScriptLibraryAvailable")));
         }
         void Filter()
         {
             var selected=list.SelectedItem as ProjectObjectScriptLibrary.Entry;
             var words=(search.Text??"").Split(' ',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries);
-            var matches=listing.Entries.Where(entry=>words.All(word=>
+            var category=categories[Math.Max(0,eventFilter.SelectedIndex)];
+            var matches=listing.Entries.Where(entry=>MatchEvent(entry.Package,category)&&
+                (compatible.IsChecked!=true||entry.Package is not null&&!unavailable.ContainsKey(entry))&&words.All(word=>
                 entry.File.Contains(word,StringComparison.OrdinalIgnoreCase)||
                 summaries.GetValueOrDefault(entry,"").Contains(word,StringComparison.OrdinalIgnoreCase))).ToArray();
             list.ItemsSource=matches;
@@ -79,15 +105,19 @@ internal sealed partial class GraphEditorWindow
                 // Enumeration and parsing can be substantial even though the catalog is bounded.
                 var loaded=await Task.Run(()=>ProjectObjectScriptLibrary.ReadCatalogAsync(_project));
                 if(!dialog.IsVisible)return;
-                listing=loaded;summaries.Clear();
+                listing=loaded;summaries.Clear();unavailable.Clear();
                 foreach(var entry in listing.Entries)
-                    if(entry.Package is {} package)summaries.Add(entry,ObjectScriptSummary(package));
+                    if(entry.Package is {} package)
+                    {
+                        summaries.Add(entry,ObjectScriptSummary(package));
+                        if(entity is not null&&_draft.ObjectScriptAvailability(package,entity.Id) is {} reason)unavailable.Add(entry,reason);
+                    }
                 Filter();
             }
             catch(Exception error)
             {
                 if(!dialog.IsVisible)return;
-                listing=new([],false);summaries.Clear();list.ItemsSource=Array.Empty<ProjectObjectScriptLibrary.Entry>();
+                listing=new([],false);summaries.Clear();unavailable.Clear();list.ItemsSource=Array.Empty<ProjectObjectScriptLibrary.Entry>();
                 status.Text=error.Message;Selection();
             }
             finally
@@ -97,6 +127,8 @@ internal sealed partial class GraphEditorWindow
             }
         }
         search.TextChanged+=(_,_)=>{if(!busy)Filter();};
+        eventFilter.SelectionChanged+=(_,_)=>{if(!busy)Filter();};
+        compatible.IsCheckedChanged+=(_,_)=>{if(!busy)Filter();};
         list.SelectionChanged+=(_,_)=>Selection();
         reload.Click+=async(_,_)=>await Load();
         attach.Click+=(_,_)=>{if(attach.IsEnabled&&!busy&&list.SelectedItem is ProjectObjectScriptLibrary.Entry {Package:not null} entry)dialog.Close(entry);};

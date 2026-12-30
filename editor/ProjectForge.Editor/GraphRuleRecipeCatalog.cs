@@ -16,11 +16,11 @@ internal static class GraphRuleRecipeCatalog
     }
     internal sealed record Filled(Recipe Recipe,IReadOnlyList<SceneGraphDraft.RuleAction> Actions,
         IReadOnlyList<SceneGraphDraft.RuleAction> Otherwise,SceneGraphDraft.RuleCondition? Condition=null,
-        Guid? WatchVariable=null,int WatchDirection=0,Guid? AnimationEvent=null,SceneGraphDraft.PreparedParameterRule? Prepared=null);
+        Guid? WatchVariable=null,int WatchDirection=0,Guid? AnimationEvent=null,SceneGraphDraft.PreparedParameterRule? Prepared=null,Guid? PairOther=null);
 
     // A recipe can appear in several useful categories, e.g. a light reaction to a parameter.
     internal enum Category { All, Appearance, Motion, Physics, Animation, Effects, Parameters }
-    internal enum EventCategory { All, Keyboard, Area, Timer, Movement, Animation, Parameter }
+    internal enum EventCategory { All, Keyboard, Area, Timer, Movement, Animation, Parameter, Contact, Sensor }
     internal static string CategoryLabel(Category category)=>EditorLocalization.Get("RuleRecipeCategory"+category);
     internal static string EventCategoryLabel(EventCategory category)=>EditorLocalization.Get("RuleRecipeEventCategory"+category);
     /// <summary>Classify categories from the actual typed actions and selected event, never translated titles.</summary>
@@ -44,6 +44,8 @@ internal static class GraphRuleRecipeCatalog
         EventCategory.Movement=>SceneGraphDraft.IsMovementEvent(recipe.Event),
         EventCategory.Animation=>recipe.Event is GraphNodeTypes.AnimationCompleted or GraphNodeTypes.AnimationMarker,
         EventCategory.Parameter=>IsWatch(recipe),
+        EventCategory.Contact=>recipe.Event is GraphNodeTypes.ContactEnter or GraphNodeTypes.ContactExit,
+        EventCategory.Sensor=>GraphNodeTypes.IsSensorEvent(recipe.Event),
         _=>false
     };
 
@@ -92,7 +94,15 @@ internal static class GraphRuleRecipeCatalog
         new("ExitLight",GraphNodeTypes.TriggerExit,60,false,[new(GraphNodeTypes.SetLightIntensity,0)]),
         new("KeyShift",GraphNodeTypes.KeyDown,60,false,[new(GraphNodeTypes.Translate2D,16,SecondaryAmount:0)]),
         new("ReleaseBrake",GraphNodeTypes.KeyUp,60,false,[new(GraphNodeTypes.SetVelocity2D,0,SecondaryAmount:0)]),
-        new("KeyImpulse",GraphNodeTypes.KeyDown,60,false,[new(GraphNodeTypes.ApplyImpulse2D,0,SecondaryAmount:-20)])
+        new("KeyImpulse",GraphNodeTypes.KeyDown,60,false,[new(GraphNodeTypes.ApplyImpulse2D,0,SecondaryAmount:-20)]),
+        new("ContactMaterial",GraphNodeTypes.ContactEnter,60,false,[new(GraphNodeTypes.PlayMaterialAudio)]),
+        new("ContactBurst",GraphNodeTypes.ContactEnter,60,false,[new(GraphNodeTypes.ParticleBurst,16)]),
+        new("ContactTint",GraphNodeTypes.ContactEnter,60,false,[new(GraphNodeTypes.SetTint,0xffc070)]),
+        new("ContactClearTint",GraphNodeTypes.ContactExit,60,false,[new(GraphNodeTypes.SetTint,0xffffff)]),
+        new("SensorBoost",GraphNodeTypes.SensorEnter,60,false,[new(GraphNodeTypes.ApplyImpulse2D,0,SecondaryAmount:-20)]),
+        new("SensorBrake",GraphNodeTypes.SensorExit,60,false,[new(GraphNodeTypes.SetVelocity2D,0,SecondaryAmount:0)]),
+        new("SensorBurst",GraphNodeTypes.SensorEnter,60,false,[new(GraphNodeTypes.ParticleBurst,16)]),
+        new("SensorRevealSound",GraphNodeTypes.SensorEnter,60,false,[new(GraphNodeTypes.SetVisible,Visible:true),new(GraphNodeTypes.PlayMaterialAudio)])
     ];
 
     /// <summary>Only the exact selected object's existing compatible parameters are eligible.</summary>
@@ -125,9 +135,12 @@ internal static class GraphRuleRecipeCatalog
     }
 
     /// <summary>Resolve the user's explicit parameter choice; preview and form use the very same typed bindings.</summary>
-    internal static Filled Bind(SceneGraphDraft draft,Guid owner,Recipe recipe,Guid? parameter,Guid? animationEvent=null,Guid? animationClip=null)
+    internal static Filled Bind(SceneGraphDraft draft,Guid owner,Recipe recipe,Guid? parameter,Guid? animationEvent=null,Guid? animationClip=null,Guid? pairOther=null)
     {
         var current=Compatible(draft,owner).SingleOrDefault(r=>r.Id==recipe.Id)??throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"));
+        if(SceneGraphDraft.IsContactEvent(current.Event)
+            ?pairOther is not Guid other||!draft.ObjectPairTargets(owner,current.Event).Any(p=>p.Other==other):pairOther.HasValue)
+            throw new InvalidOperationException(EditorLocalization.Get("RulePairChoose"));
         if(current.Animation.HasFlag(AnimationUse.Event)?animationEvent is not Guid evt||!AnimationEvents(draft,owner,current).Contains(evt):animationEvent.HasValue)
             throw new InvalidOperationException(EditorLocalization.Get("GraphAnimationClipInvalid"));
         if(current.Animation.HasFlag(AnimationUse.Clip)?animationClip is not Guid clip||!AnimationClips(draft,owner,current,animationEvent).Contains(clip):animationClip.HasValue)
@@ -141,7 +154,7 @@ internal static class GraphRuleRecipeCatalog
         if(current.Parameter==ParameterUse.None)
         {
             if(parameter.HasValue)throw new InvalidOperationException(EditorLocalization.Get("GraphVariableInvalid"));
-            return new(current,current.Actions,[]);
+            return new(current,current.Actions,[],PairOther:pairOther);
         }
         var binding=Parameters(draft,owner,current).SingleOrDefault(p=>p.Key==parameter);
         if(binding.Key==Guid.Empty||binding.Value is null)throw new InvalidOperationException(EditorLocalization.Get("GraphVariableInvalid"));

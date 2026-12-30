@@ -73,13 +73,27 @@ internal sealed partial class SceneGraphDraft
         var second=next.CreateObjectRule(owner,mechanic.Title+" · "+EditorLocalization.Get("MechanicSecond"),mechanic.Second,key,steps.Second,[],null,"",0,pairOther:pairOther);
         return new(Document,next.Document,owner,first,second);
     }
-    /// <summary>Commit both reviewed event paths in one undo step; stale selections cannot replace a graph.</summary>
-    internal Guid ApplyMechanic(PreparedMechanic prepared)
+    /// <summary>Check that an unchanged source still owns both exact reviewed event paths.</summary>
+    private void ValidatePreparedMechanic(PreparedMechanic prepared)
     {
         if(!ReferenceEquals(prepared.Source,Document)||prepared.Candidate.Events.Length!=Document.Events.Length+2||
             !ObjectRuleOwners(prepared.Candidate).TryGetValue(prepared.First,out var a)||a!=prepared.Owner||
             !ObjectRuleOwners(prepared.Candidate).TryGetValue(prepared.Second,out var b)||b!=prepared.Owner)
             throw new InvalidOperationException(EditorLocalization.Get("ObjUnavailable"));
-        _=CompileDocument(prepared.Candidate);Change(prepared.Candidate);return prepared.First;
+        _=CompileDocument(prepared.Candidate);
+    }
+
+    /// <summary>Commit both reviewed event paths in one undo step; stale selections cannot replace a graph.</summary>
+    internal Guid ApplyMechanic(PreparedMechanic prepared)
+    {
+        ValidatePreparedMechanic(prepared);Change(prepared.Candidate);return prepared.First;
+    }
+
+    /// <summary>Export the exact reviewed pair without publishing either event into the current scene.</summary>
+    internal GraphDocument ExportPreparedMechanic(PreparedMechanic prepared,string name,
+        IReadOnlyDictionary<GraphObjectScriptAnimationBindings.Key,string>? animationCaptions=null,IReadOnlyDictionary<Guid,string>? pairCaptions=null)
+    {
+        ValidatePreparedMechanic(prepared);
+        return CreateIsolatedDraft(prepared.Candidate).ExportObjectScript(prepared.First,prepared.Owner,name,[prepared.Second],animationCaptions,pairCaptions);
     }
 }

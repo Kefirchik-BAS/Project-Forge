@@ -26,15 +26,28 @@ internal sealed partial class SceneGraphDraft
         return filled with{Prepared=new(source,next.Document,owner,id,entry)};
     }
 
-    /// <summary>Publish only the reviewed exact draft in one history step, never a partial parameter or rule.</summary>
-    internal Guid ApplyPreparedParameterRecipe(PreparedParameterRule prepared)
+    /// <summary>Verify the exact parameter and event in the unchanged reviewed source.</summary>
+    private void ValidatePreparedParameterRecipe(PreparedParameterRule prepared)
     {
         if(!ReferenceEquals(prepared.Source,Document)||!_sceneEntities.Contains(prepared.Owner)||
             prepared.Candidate.Variables.Length!=Document.Variables.Length+1||
             !ParameterOwners(prepared.Candidate).TryGetValue(prepared.Parameter,out var parameter)||parameter.Entity!=prepared.Owner||
             !ObjectRuleOwners(prepared.Candidate).TryGetValue(prepared.Entry,out var owner)||owner!=prepared.Owner)
             throw new InvalidOperationException(EditorLocalization.Get("ObjUnavailable"));
-        _=CompileDocument(prepared.Candidate);Change(prepared.Candidate);
+        _=CompileDocument(prepared.Candidate);
+    }
+
+    /// <summary>Publish only the reviewed exact draft in one history step, never a partial parameter or rule.</summary>
+    internal Guid ApplyPreparedParameterRecipe(PreparedParameterRule prepared)
+    {
+        ValidatePreparedParameterRecipe(prepared);Change(prepared.Candidate);
         return prepared.Entry;
+    }
+
+    /// <summary>Save a portable rule and its new parameter before either exists in the authored scene.</summary>
+    internal GraphDocument ExportPreparedParameterRecipe(PreparedParameterRule prepared,string name)
+    {
+        ValidatePreparedParameterRecipe(prepared);
+        return CreateIsolatedDraft(prepared.Candidate).ExportObjectScript(prepared.Entry,prepared.Owner,name);
     }
 }

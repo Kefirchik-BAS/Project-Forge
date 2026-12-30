@@ -99,19 +99,44 @@ internal sealed partial class SceneGraphDraft
         Change(next);return entry;
     }
 
+    /// <summary>Read-only component preflight shared by the library preview and full attachment.</summary>
+    internal GraphObjectScriptPackageFile.Components MissingObjectScriptComponents(GraphDocument package,Guid target)
+    {
+        var components=GraphObjectScriptPackageFile.RequiredComponents(package);
+        return components&~((_sceneAnimations.Contains(target)?GraphObjectScriptPackageFile.Components.Animation:0)|
+            (_sceneEmitters.Contains(target)?GraphObjectScriptPackageFile.Components.Particles:0)|
+            (_sceneLights.Contains(target)?GraphObjectScriptPackageFile.Components.Light:0)|
+            (_transformTargets.Contains(target)?GraphObjectScriptPackageFile.Components.FreeTransform:0)|
+            (_dynamicBodies.Contains(target)?GraphObjectScriptPackageFile.Components.DynamicBody:0)|
+            (_angularBodies.Contains(target)?GraphObjectScriptPackageFile.Components.AngularBody:0));
+    }
+
+    /// <summary>Report immediate incompatibilities only; exact slot/value choices still require full validation.</summary>
+    internal string? ObjectScriptAvailability(GraphDocument package,Guid target)
+    {
+        var missing=MissingObjectScriptComponents(package,target);
+        if(missing!=GraphObjectScriptPackageFile.Components.None)
+            return EditorLocalization.Format("ObjScriptMissingComponents",GraphObjectScriptPackageFile.ComponentNames(missing));
+        if(package.Events.Any(e=>!ObjectEventAvailable(target,e.EventTypeId))||
+            Document.Events.Length+package.Events.Length>64||Document.Nodes.Length+package.Nodes.Length>GraphCompiler.MaxNodes)
+            return EditorLocalization.Get("ObjScriptLibraryEventsUnavailable");
+        if(GraphObjectScriptPairBindings.Read(package).Any(slot=>ObjectPairBindingChoices(target,slot).Length==0))
+            return EditorLocalization.Get("ObjPairBindingInvalid");
+        if(GraphObjectScriptAnimationBindings.Read(package).Any(slot=>ObjectAnimationBindingChoices(target,slot).Length==0))
+            return EditorLocalization.Get("ObjAnimationBindingInvalid");
+        foreach(var group in package.Events.Where(e=>IsKeyEvent(e.EventTypeId)).GroupBy(e=>e.EventTypeId))
+            if(group.Count()>GraphInputKeys.All.Count(key=>!Document.Nodes.Any(n=>n.NodeTypeId==group.Key&&ReadValue(n,"key")==key)))
+                return EditorLocalization.Get("GraphKeyInvalid");
+        return null;
+    }
+
     private (GraphDocument Document,Guid Entry) PrepareObjectScriptAttachment(GraphDocument package,Guid target,string? key,
         IReadOnlyDictionary<GraphObjectScriptAnimationBindings.Key,Guid>? animationBindings,IReadOnlyDictionary<Guid,Guid>? pairBindings)
     {
         GraphObjectScriptPackageFile.Validate(package);
         ValidatePairBindings(target,GraphObjectScriptPairBindings.Read(package),pairBindings);
         ValidateAnimationBindings(target,GraphObjectScriptAnimationBindings.Read(package),animationBindings);
-        var components=GraphObjectScriptPackageFile.RequiredComponents(package);
-        var missing=components&~((_sceneAnimations.Contains(target)?GraphObjectScriptPackageFile.Components.Animation:0)|
-            (_sceneEmitters.Contains(target)?GraphObjectScriptPackageFile.Components.Particles:0)|
-            (_sceneLights.Contains(target)?GraphObjectScriptPackageFile.Components.Light:0)|
-            (_transformTargets.Contains(target)?GraphObjectScriptPackageFile.Components.FreeTransform:0)|
-            (_dynamicBodies.Contains(target)?GraphObjectScriptPackageFile.Components.DynamicBody:0)|
-            (_angularBodies.Contains(target)?GraphObjectScriptPackageFile.Components.AngularBody:0));
+        var missing=MissingObjectScriptComponents(package,target);
         if(missing!=GraphObjectScriptPackageFile.Components.None)
             throw new InvalidOperationException(EditorLocalization.Format("ObjScriptMissingComponents",GraphObjectScriptPackageFile.ComponentNames(missing)));
         var evt=package.Events[0];
