@@ -8,20 +8,40 @@ namespace ProjectForge.Editor;
 internal static class BuiltInObjectScriptCatalog
 {
     private static string T(string key)=>EditorLocalization.Get(key);
+    private enum BindingMode { None,Contact,SensorVisitor,SensorZone,Clip,Marker }
     private sealed class Builder
     {
-        internal readonly Guid Owner=Guid.NewGuid();
+        internal readonly Guid Owner=Guid.NewGuid(),Other=Guid.NewGuid(),Animation=Guid.NewGuid();
         internal readonly SceneGraphDraft Draft;
-        internal Builder(string title,GraphObjectScriptPackageFile.Components components,bool trigger)
+        private readonly BindingMode Binding;
+        internal Builder(string title,GraphObjectScriptPackageFile.Components components,bool trigger,BindingMode binding)
         {
+            Binding=binding;
             HashSet<Guid> If(GraphObjectScriptPackageFile.Components flag)=>components.HasFlag(flag) ? [Owner] : [];
-            Draft=SceneGraphDraft.Create(title,trigger ? [Owner] : [],sceneEntities:[Owner],sceneTargets:[Owner],
+            bool pair=binding is BindingMode.Contact or BindingMode.SensorVisitor or BindingMode.SensorZone;
+            HashSet<Guid> entities=pair?[Owner,Other]:[Owner];
+            HashSet<Guid> triggers=trigger||binding==BindingMode.SensorZone?[Owner]:[];
+            if(binding==BindingMode.SensorVisitor)triggers.Add(Other);
+            var bodies=If(GraphObjectScriptPackageFile.Components.DynamicBody);
+            if(components.HasFlag(GraphObjectScriptPackageFile.Components.AngularBody))bodies.Add(Owner);
+            if(binding is BindingMode.Contact or BindingMode.SensorZone)bodies.Add(Other);
+            if(binding==BindingMode.SensorVisitor)bodies.Add(Owner);
+            var solids=bodies.ToHashSet();if(binding==BindingMode.Contact)solids.Add(Owner);
+            IReadOnlyDictionary<Guid,IReadOnlySet<Guid>>? slots=binding is BindingMode.Clip or BindingMode.Marker
+                ?new Dictionary<Guid,IReadOnlySet<Guid>>{{Owner,new HashSet<Guid>{Animation}}}:null;
+            Draft=SceneGraphDraft.Create(title,triggers,sceneEntities:entities,sceneTargets:[Owner],
                 sceneAnimations:If(GraphObjectScriptPackageFile.Components.Animation),
-                dynamicBodies:components.HasFlag(GraphObjectScriptPackageFile.Components.AngularBody)?[Owner]:If(GraphObjectScriptPackageFile.Components.DynamicBody),
-                angularBodies:If(GraphObjectScriptPackageFile.Components.AngularBody),
+                dynamicBodies:bodies,solidBodies:pair?solids:null,angularBodies:If(GraphObjectScriptPackageFile.Components.AngularBody),
                 transformTargets:If(GraphObjectScriptPackageFile.Components.FreeTransform),sceneLights:If(GraphObjectScriptPackageFile.Components.Light),
-                sceneEmitters:If(GraphObjectScriptPackageFile.Components.Particles));
+                sceneEmitters:If(GraphObjectScriptPackageFile.Components.Particles),
+                animationClips:binding==BindingMode.Clip?slots:null,animationMarkers:binding==BindingMode.Marker?slots:null);
         }
+
+        /// <summary>Portable source labels are hints; the attachment UI still requires exact target identities.</summary>
+        internal Dictionary<Guid,string>? PairCaptions()=>Binding is BindingMode.Contact or BindingMode.SensorVisitor or BindingMode.SensorZone
+            ?new(){{Other,T(Binding==BindingMode.SensorVisitor?"BuiltinScriptSensorSlot":"BuiltinScriptOtherSlot")}}:null;
+        internal Dictionary<GraphObjectScriptAnimationBindings.Key,string>? AnimationCaptions()=>Binding is BindingMode.Clip or BindingMode.Marker
+            ?new(){{new GraphObjectScriptAnimationBindings.Key(Binding==BindingMode.Clip?"clip_id":"marker_id",Animation),T(Binding==BindingMode.Clip?"BuiltinScriptClipSlot":"BuiltinScriptMarkerSlot")}}:null;
         internal Guid Number(string key,int value,int minimum,int maximum)=>
             Draft.SaveObjectParameter(Owner,"",T(key),value,minimum:minimum,maximum:maximum);
         internal Guid Toggle(string key,bool value)=>
@@ -30,7 +50,9 @@ internal static class BuiltInObjectScriptCatalog
             SceneGraphDraft.RuleAction[]? otherwise=null,Guid? condition=null,string compare="",int threshold=0,int ticks=60,
             string inputKey="K",Guid? conditionOperand=null,Guid? watch=null,int watchDirection=0)=>
             Draft.CreateObjectRule(Owner,T(key),type,inputKey,actions,otherwise??[],condition,compare,threshold,
-                watchVariable:watch,watchDirection:watchDirection,timerTicks:ticks,conditionOperand:conditionOperand);
+                watchVariable:watch,watchDirection:watchDirection,timerTicks:ticks,conditionOperand:conditionOperand,
+                pairOther:GraphNodeTypes.IsPairEvent(type)?Other:null,
+                animationEventId:type is GraphNodeTypes.AnimationCompleted or GraphNodeTypes.AnimationMarker?Animation:null);
     }
 
     /// <summary>Reuse the bounded inventory arithmetic; parameter limits alone only validate authoring defaults.</summary>
@@ -58,11 +80,12 @@ internal static class BuiltInObjectScriptCatalog
     {
         var entries=new List<ProjectObjectScriptLibrary.Entry>();
         void Add(string id,string title,Func<Builder,Guid[]> create,
-            GraphObjectScriptPackageFile.Components components=GraphObjectScriptPackageFile.Components.None,bool trigger=false)
+            GraphObjectScriptPackageFile.Components components=GraphObjectScriptPackageFile.Components.None,bool trigger=false,
+            BindingMode binding=BindingMode.None)
         {
-            var builder=new Builder(T(title),components,trigger);
+            var builder=new Builder(T(title),components,trigger,binding);
             var events=create(builder);
-            var package=builder.Draft.ExportObjectScript(events[0],builder.Owner,T(title),events.Skip(1).ToArray());
+            var package=builder.Draft.ExportObjectScript(events[0],builder.Owner,T(title),events.Skip(1).ToArray(),builder.AnimationCaptions(),builder.PairCaptions());
             var detached=GraphObjectScriptPackageFile.Parse(GraphObjectScriptPackageFile.Serialize(package));
             byte[] bytes=GraphObjectScriptPackageFile.Serialize(detached);
             entries.Add(new(id,Convert.ToHexString(SHA256.HashData(bytes)),detached,true));
@@ -363,6 +386,59 @@ internal static class BuiltInObjectScriptCatalog
                 b.Rule("BuiltinScriptTick",GraphNodeTypes.Timer,[new(GraphNodeTypes.SubtractInt,1,Destination:remaining)],
                     condition:remaining,compare:GraphNodeTypes.BranchIntGt,threshold:0)];
         });
+        // Collision and sensor subscriptions retain one symbolic counterpart slot; no scene object is guessed by name.
+        Add("contact-sound","BuiltinScriptContactSound",b=>
+            [b.Rule("BuiltinScriptEnter",GraphNodeTypes.ContactEnter,[new(GraphNodeTypes.PlayMaterialAudio)])],binding:BindingMode.Contact);
+        Add("contact-tint","BuiltinScriptContactTint",b=>
+        {
+            var active=b.Number("BuiltinScriptActiveColor",0xF5C25D,0,GraphNodeTypes.MaxSpriteTint);
+            var rest=b.Number("BuiltinScriptRestColor",0xFFFFFF,0,GraphNodeTypes.MaxSpriteTint);
+            return [b.Rule("BuiltinScriptEnter",GraphNodeTypes.ContactEnter,[new(GraphNodeTypes.SetTint,Operand:active)]),
+                b.Rule("BuiltinScriptExit",GraphNodeTypes.ContactExit,[new(GraphNodeTypes.SetTint,Operand:rest)])];
+        },binding:BindingMode.Contact);
+        Add("contact-opacity","BuiltinScriptContactOpacity",b=>
+        {
+            var active=b.Number("BuiltinScriptActiveOpacity",55,0,100);var rest=b.Number("BuiltinScriptRestOpacity",100,0,100);
+            return [b.Rule("BuiltinScriptEnter",GraphNodeTypes.ContactEnter,[new(GraphNodeTypes.SetOpacity,Operand:active)]),
+                b.Rule("BuiltinScriptExit",GraphNodeTypes.ContactExit,[new(GraphNodeTypes.SetOpacity,Operand:rest)])];
+        },binding:BindingMode.Contact);
+        Add("sensor-visitor-opacity","BuiltinScriptSensorVisitorOpacity",b=>
+        {
+            var active=b.Number("BuiltinScriptActiveOpacity",35,0,100);var rest=b.Number("BuiltinScriptRestOpacity",100,0,100);
+            return [b.Rule("BuiltinScriptEnter",GraphNodeTypes.SensorEnter,[new(GraphNodeTypes.SetOpacity,Operand:active)]),
+                b.Rule("BuiltinScriptExit",GraphNodeTypes.SensorExit,[new(GraphNodeTypes.SetOpacity,Operand:rest)])];
+        },binding:BindingMode.SensorVisitor);
+        Add("sensor-zone-sound-once","BuiltinScriptSensorZoneSoundOnce",b=>
+        {
+            var used=b.Toggle("BuiltinScriptActivated",false);
+            return [b.Rule("BuiltinScriptEnter",GraphNodeTypes.SensorEnter,
+                [new(GraphNodeTypes.SetInt,1,Destination:used),new(GraphNodeTypes.PlayMaterialAudio)],
+                condition:used,compare:GraphNodeTypes.BranchIntEq,threshold:0)];
+        },binding:BindingMode.SensorZone);
+        // Clip completion and animation markers are authored as exact symbolic slots, then rebound in the ordinary attachment review.
+        Add("clip-hide","BuiltinScriptClipHide",b=>
+            [b.Rule("BuiltinScriptClipFinished",GraphNodeTypes.AnimationCompleted,[new(GraphNodeTypes.SetVisible,Visible:false)])],
+            GraphObjectScriptPackageFile.Components.Animation,binding:BindingMode.Clip);
+        Add("clip-particles","BuiltinScriptClipParticles",b=>
+        {
+            var count=b.Number("BuiltinScriptBurstCount",Math.Min(16,GraphNodeTypes.MaxParticleBurst),1,GraphNodeTypes.MaxParticleBurst);
+            return [b.Rule("BuiltinScriptClipFinished",GraphNodeTypes.AnimationCompleted,[new(GraphNodeTypes.ParticleBurst,Operand:count)])];
+        },GraphObjectScriptPackageFile.Components.Animation|GraphObjectScriptPackageFile.Components.Particles,binding:BindingMode.Clip);
+        Add("marker-sound","BuiltinScriptMarkerSound",b=>
+            [b.Rule("BuiltinScriptMarkerReached",GraphNodeTypes.AnimationMarker,[new(GraphNodeTypes.PlayMaterialAudio)])],
+            GraphObjectScriptPackageFile.Components.Animation,binding:BindingMode.Marker);
+        Add("marker-particles","BuiltinScriptMarkerParticles",b=>
+        {
+            var count=b.Number("BuiltinScriptBurstCount",Math.Min(8,GraphNodeTypes.MaxParticleBurst),1,GraphNodeTypes.MaxParticleBurst);
+            return [b.Rule("BuiltinScriptMarkerReached",GraphNodeTypes.AnimationMarker,[new(GraphNodeTypes.ParticleBurst,Operand:count)])];
+        },GraphObjectScriptPackageFile.Components.Animation|GraphObjectScriptPackageFile.Components.Particles,binding:BindingMode.Marker);
+        Add("marker-light","BuiltinScriptMarkerLight",b=>
+        {
+            var on=b.Toggle("BuiltinScriptLightState",false);var intensity=b.Number("BuiltinScriptActiveLight",100,0,100);
+            return [b.Rule("BuiltinScriptMarkerReached",GraphNodeTypes.AnimationMarker,
+                [new(GraphNodeTypes.SetInt,1,Destination:on),new(GraphNodeTypes.SetLightIntensity,Operand:intensity)],
+                [new(GraphNodeTypes.SetInt,0,Destination:on),new(GraphNodeTypes.SetLightIntensity,0)],on,GraphNodeTypes.BranchIntEq,0)];
+        },GraphObjectScriptPackageFile.Components.Animation|GraphObjectScriptPackageFile.Components.Light,binding:BindingMode.Marker);
         return entries.ToArray();
     }
 }

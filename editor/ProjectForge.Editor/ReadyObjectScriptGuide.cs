@@ -52,6 +52,16 @@ internal static class ReadyObjectScriptGuide
         ["key-position"]=new(Purpose.Movement,"ReadyScriptGuide-key-position"),
         ["toggle-particles"]=new(Purpose.Particles,"ReadyScriptGuide-toggle-particles"),
         ["cooldown-sound"]=new(Purpose.Sound|Purpose.State,"ReadyScriptGuide-cooldown-sound"),
+        ["contact-sound"]=new(Purpose.Sound,"ReadyScriptGuide-contact-sound"),
+        ["contact-tint"]=new(Purpose.Appearance,"ReadyScriptGuide-contact-tint"),
+        ["contact-opacity"]=new(Purpose.Appearance,"ReadyScriptGuide-contact-opacity"),
+        ["sensor-visitor-opacity"]=new(Purpose.Appearance,"ReadyScriptGuide-sensor-visitor-opacity"),
+        ["sensor-zone-sound-once"]=new(Purpose.Sound|Purpose.State,"ReadyScriptGuide-sensor-zone-sound-once"),
+        ["clip-hide"]=new(Purpose.Animation|Purpose.Appearance,"ReadyScriptGuide-clip-hide"),
+        ["clip-particles"]=new(Purpose.Animation|Purpose.Particles,"ReadyScriptGuide-clip-particles"),
+        ["marker-sound"]=new(Purpose.Animation|Purpose.Sound,"ReadyScriptGuide-marker-sound"),
+        ["marker-particles"]=new(Purpose.Animation|Purpose.Particles,"ReadyScriptGuide-marker-particles"),
+        ["marker-light"]=new(Purpose.Animation|Purpose.Lighting,"ReadyScriptGuide-marker-light"),
     };
 
     internal static Guide? Find(ProjectObjectScriptLibrary.Entry entry)=>entry.IsBuiltIn?Guides.GetValueOrDefault(entry.File):null;
