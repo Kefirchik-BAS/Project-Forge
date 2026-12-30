@@ -17,7 +17,7 @@ internal sealed class PrototypeSpriteGalleryWindow : Window
         public override string ToString()=>Title;
     }
     private readonly Entry[] _entries;
-    private readonly bool _terrainBrushOnly,_connectedTerrain;
+    private readonly bool _terrainBrushOnly,_connectedTerrain,_assignmentOnly;
     private readonly ComboBox _category=new(){Name="PrototypeGalleryCategory",MinWidth=155};
     private readonly TextBox _search=new(){Name="PrototypeGallerySearch",MaxLength=128};
     private readonly ListBox _list=new(){Name="PrototypeGalleryList"};
@@ -36,10 +36,11 @@ internal sealed class PrototypeSpriteGalleryWindow : Window
     private static string T(string key)=>EditorLocalization.Get(key);
 
     /// <summary>Build a compact categorized thumbnail list and a larger exact-image preview.</summary>
-    internal PrototypeSpriteGalleryWindow(bool terrainBrushOnly=false,bool connectedTerrain=false)
+    internal PrototypeSpriteGalleryWindow(bool terrainBrushOnly=false,bool connectedTerrain=false,bool assignmentOnly=false,int initialTint=0xFFFFFF)
     {
-        _terrainBrushOnly=terrainBrushOnly;_connectedTerrain=terrainBrushOnly&&connectedTerrain;
-        Title=T(_connectedTerrain?"TileReadyAutoTerrainTitle":terrainBrushOnly?"TileReadyTerrainTitle":"PrototypeGalleryTitle");Width=850;Height=690;MinWidth=620;MinHeight=465;
+        _terrainBrushOnly=terrainBrushOnly;_connectedTerrain=terrainBrushOnly&&connectedTerrain;_assignmentOnly=assignmentOnly&&!terrainBrushOnly;
+        if(_assignmentOnly)_tint.Text="#"+initialTint.ToString("X6",System.Globalization.CultureInfo.InvariantCulture);
+        Title=T(_assignmentOnly?"ReadySpriteTitle":_connectedTerrain?"TileReadyAutoTerrainTitle":terrainBrushOnly?"TileReadyTerrainTitle":"PrototypeGalleryTitle");Width=850;Height=690;MinWidth=620;MinHeight=465;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
         var entries=new List<Entry>();
         try
@@ -62,9 +63,9 @@ internal sealed class PrototypeSpriteGalleryWindow : Window
         _category.SelectedIndex=0;
         _category.IsVisible=!terrainBrushOnly;
         _search.PlaceholderText=T("PrototypeGallerySearch");
-        _import.Content=T(terrainBrushOnly?"TileReadyTerrainSelect":"PrototypeGalleryImport");_place.Content=T("PrototypeGalleryPlace");
-        _place.IsVisible=_importSet.IsVisible=!terrainBrushOnly;
-        _place.IsDefault=!terrainBrushOnly;_import.IsDefault=terrainBrushOnly;
+        _import.Content=T(_assignmentOnly?"ReadySpriteApply":terrainBrushOnly?"TileReadyTerrainSelect":"PrototypeGalleryImport");_place.Content=T("PrototypeGalleryPlace");
+        _place.IsVisible=_importSet.IsVisible=!terrainBrushOnly&&!_assignmentOnly;
+        _place.IsDefault=!terrainBrushOnly&&!_assignmentOnly;_import.IsDefault=terrainBrushOnly||_assignmentOnly;
         _terrainAtlas.Content=T("PrototypeGalleryTerrainAtlas");ToolTip.SetTip(_terrainAtlas,T("PrototypeGalleryTerrainAtlasHelp"));
         var cancel=new Button{Name="PrototypeGalleryCancel",Content=T("Cancel"),IsCancel=true,MinWidth=80};
         _list.ItemTemplate=new FuncDataTemplate<Entry>((entry,_)=>entry is null?null:new StackPanel
@@ -86,7 +87,7 @@ internal sealed class PrototypeSpriteGalleryWindow : Window
         var header=new StackPanel{Spacing=8,Children=
         {
             new TextBlock{Text=Title,FontSize=21,FontWeight=FontWeight.SemiBold},
-            new TextBlock{Text=T(_connectedTerrain?"TileReadyAutoTerrainHelp":terrainBrushOnly?"TileReadyTerrainHelp":"PrototypeGalleryHelp"),TextWrapping=TextWrapping.Wrap,Opacity=.85},filters,_count
+            new TextBlock{Text=T(_assignmentOnly?"ReadySpriteHelp":_connectedTerrain?"TileReadyAutoTerrainHelp":terrainBrushOnly?"TileReadyTerrainHelp":"PrototypeGalleryHelp"),TextWrapping=TextWrapping.Wrap,Opacity=.85},filters,_count
         }};
         var colors=new WrapPanel{ItemWidth=38,ItemHeight=34};
         foreach(string hex in new[]{"FFFFFF","F8B84E","F45959","42CB8B","48B5F1","AD90FA","22272F"})
@@ -95,10 +96,10 @@ internal sealed class PrototypeSpriteGalleryWindow : Window
                 CornerRadius=new CornerRadius(3),Background=new SolidColorBrush(Color.Parse("#"+hex))}};
             ToolTip.SetTip(swatch,"#"+hex);swatch.Click+=(_,_)=>_tint.Text="#"+hex;colors.Children.Add(swatch);
         }
-        var config=new Grid{ColumnDefinitions=new("*,*"),ColumnSpacing=8};
+        var config=new Grid{ColumnDefinitions=new(_assignmentOnly?"*":"*,*"),ColumnSpacing=8};
         config.Children.Add(new StackPanel{Spacing=4,Children={new TextBlock{Text=T("PrototypeGalleryTintLabel")},_tint}});
         var scaleFields=new StackPanel{Spacing=4,Children={new TextBlock{Text=T("PrototypeGalleryScaleLabel")},_scale}};
-        Grid.SetColumn(scaleFields,1);config.Children.Add(scaleFields);
+        if(!_assignmentOnly){Grid.SetColumn(scaleFields,1);config.Children.Add(scaleFields);}
         config.IsVisible=colors.IsVisible=_configStatus.IsVisible=!terrainBrushOnly;
         var details=new Border{Background=new SolidColorBrush(Color.Parse("#252C3B")),CornerRadius=new CornerRadius(8),Padding=new Thickness(14),
             Child=new ScrollViewer{Content=new StackPanel{Spacing=10,HorizontalAlignment=HorizontalAlignment.Stretch,Children=
@@ -159,8 +160,8 @@ internal sealed class PrototypeSpriteGalleryWindow : Window
             _preview.Source=_coloredPreview??selected.Image;
         }
         _title.Text=selected?.Title??T("PrototypeGalleryNoResults");
-        _terrainAtlas.IsVisible=!_terrainBrushOnly&&selected is not null&&PrototypeShapeAsset.IsTerrain(selected.Shape);
-        _description.Text=T(_connectedTerrain?"TileReadyAutoTerrainDetails":_terrainBrushOnly?"TileReadyTerrainDetails":_terrainAtlas.IsVisible?"PrototypeGalleryTerrainDetails":"PrototypeGalleryDetails");
+        _terrainAtlas.IsVisible=!_terrainBrushOnly&&!_assignmentOnly&&selected is not null&&PrototypeShapeAsset.IsTerrain(selected.Shape);
+        _description.Text=T(_assignmentOnly?"ReadySpriteDetails":_connectedTerrain?"TileReadyAutoTerrainDetails":_terrainBrushOnly?"TileReadyTerrainDetails":_terrainAtlas.IsVisible?"PrototypeGalleryTerrainDetails":"PrototypeGalleryDetails");
         RefreshConfiguration();
     }
 
@@ -178,8 +179,8 @@ internal sealed class PrototypeSpriteGalleryWindow : Window
     {
         bool available=_list.SelectedItem is Entry;
         bool valid=ReadConfiguration(out _,out _);
-        _place.IsEnabled=available&&valid;_import.IsEnabled=available;
-        _configStatus.Text=T(valid?"PrototypeGalleryConfigHelp":"PrototypeGalleryConfigInvalid");
+        _place.IsEnabled=available&&valid;_import.IsEnabled=available&&(!_assignmentOnly||valid);
+        _configStatus.Text=T(_assignmentOnly?valid?"ReadySpriteTintHint":"ReadySpriteTintInvalid":valid?"PrototypeGalleryConfigHelp":"PrototypeGalleryConfigInvalid");
         _configStatus.Foreground=valid?Brush.Parse("#B8C3D0"):Brush.Parse("#FFA08C");
     }
 
@@ -194,6 +195,7 @@ internal sealed class PrototypeSpriteGalleryWindow : Window
     private void Confirm(bool place)
     {
         if(_list.SelectedItem is not Entry selected||!CurrentRows().Any(e=>e.Shape==selected.Shape))return;
+        if(_assignmentOnly){if(ReadConfiguration(out int selectedTint,out _))Close(new Result(selected.Shape,false,selectedTint));return;}
         if(!place){Close(new Result(selected.Shape,false));return;}
         if(ReadConfiguration(out int tint,out int scale))Close(new Result(selected.Shape,true,tint,scale));
     }
