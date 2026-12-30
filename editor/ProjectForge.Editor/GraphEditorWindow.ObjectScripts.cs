@@ -48,7 +48,7 @@ internal sealed partial class GraphEditorWindow
                 pair.Value.TryGetGuid(out var id)) yield return id;
     }
 
-    private enum ObjectScriptStart { Browse, Recipes, Mechanics }
+    internal enum ObjectScriptStart { Browse, Recipes, Mechanics, Rule, Library }
 
     /// <summary>Browse direct references and owning events, including unsaved edits, or enter a catalogue directly.</summary>
     private async Task ObjectScriptsAsync(Guid? initial,ObjectScriptStart start=ObjectScriptStart.Browse)
@@ -217,7 +217,7 @@ internal sealed partial class GraphEditorWindow
             catch(Exception error){fileStatus.Text=error.Message;}
             finally{fileBusy=false;UpdateFileActions();}
         };
-        attachLibrary.Click+=async(_,_)=>
+        async Task AttachLibraryAsync()
         {
             if(fileBusy||!attachLibrary.IsEnabled||objects.SelectedItem is not Choice target)return;
             var source=_draft.Document;
@@ -233,7 +233,8 @@ internal sealed partial class GraphEditorWindow
             }
             catch(Exception error){fileStatus.Text=error.Message;}
             finally{fileBusy=false;UpdateFileActions();}
-        };
+        }
+        attachLibrary.Click+=async(_,_)=>await AttachLibraryAsync();
         right.Children.Add(saveFile);right.Children.Add(attachLibrary);right.Children.Add(attachFile);right.Children.Add(updateLibrary);right.Children.Add(updateFile);right.Children.Add(sync);right.Children.Add(fileStatus);
         right.Children.Add(Label(T("ObjScriptIndependent")));
         right.Children.Add(Label(T("ObjNew"),true));
@@ -750,8 +751,20 @@ internal sealed partial class GraphEditorWindow
             dialog.Opened+=async(_,_) =>
             {
                 if(objects.SelectedItem is not Choice target||target.Id!=initial)return;
-                if(start==ObjectScriptStart.Recipes)await OpenRecipesAsync();
-                else await OpenMechanicsAsync();
+                switch(start)
+                {
+                    case ObjectScriptStart.Recipes:await OpenRecipesAsync();break;
+                    case ObjectScriptStart.Mechanics:await OpenMechanicsAsync();break;
+                    case ObjectScriptStart.Library:await AttachLibraryAsync();break;
+                    case ObjectScriptStart.Rule:
+                        // Bring the existing editable form into view, not a second rule authoring implementation.
+                        Avalonia.Threading.Dispatcher.UIThread.Post(()=>
+                        {
+                            if(!dialog.IsVisible)return;
+                            title.BringIntoView();title.Focus();
+                        },Avalonia.Threading.DispatcherPriority.Loaded);
+                        break;
+                }
             };
         if (await dialog.ShowDialog<Guid?>(this) is Guid selected)
         {
