@@ -191,7 +191,7 @@
       <GridSplitter x:Name="LeftGrip" IsVisible="False" Grid.Column="1" Grid.RowSpan="3" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
       <GridSplitter x:Name="RightGrip" IsVisible="False" Grid.Column="3" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
       <GridSplitter x:Name="OutputGrip" IsVisible="False" Grid.Row="1" Grid.Column="2" Grid.ColumnSpan="3" ResizeDirection="Rows" ResizeBehavior="PreviousAndNext" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
-      <Border x:Name="ProjectHierarchyPanel" Grid.RowSpan="3" Grid.Column="0" Grid.Row="0" Background="{StaticResource ForgeRail}" Padding="8">
+      <Border x:Name="ProjectHierarchyPanel" ClipToBounds="True" Grid.RowSpan="3" Grid.Column="0" Grid.Row="0" Background="{StaticResource ForgeRail}" Padding="8">
         <Border.Resources>
           <!-- Keep the underlying localized string available to automation, tools and live command updates. -->
           <DataTemplate x:Key="SidebarCaption">
@@ -442,7 +442,7 @@
         </StackPanel></ScrollViewer></Grid>
       </Border>
 
-      <Grid Grid.Column="2" Grid.Row="0">
+      <Grid Grid.Column="2" Grid.Row="0" ClipToBounds="True">
         <Border x:Name="WelcomePanel" Background="{StaticResource ForgeRail}">
           <Grid ColumnDefinitions="216,*">
             <Grid Margin="12,20,12,16" RowDefinitions="Auto,*,Auto">
@@ -594,15 +594,22 @@
 
         <Border x:Name="ProjectWorkspace" IsVisible="False" Background="{StaticResource ForgePaper}" Padding="5,5">
           <Grid RowDefinitions="Auto,*">
-            <Border Margin="0,0,0,3" HorizontalAlignment="Stretch">
-              <Button x:Name="SceneTitleButton" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="5,2"
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="5" Margin="0,0,0,3">
+              <Button x:Name="SceneTitleButton" MinHeight="30" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="5,2"
                   Click="OnViewportScenePickerClick" ToolTip.Tip="{DynamicResource SceneQuickHelp}" AutomationProperties.Name="{DynamicResource SceneQuickTitle}">
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="5">
                   <TextBlock x:Name="SceneTitleText" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Foreground="#FFC070" Text="{DynamicResource DefaultSceneTitle}" FontSize="13" FontWeight="SemiBold" />
                   <PathIcon Grid.Column="1" Width="10" Height="10" VerticalAlignment="Center" Data="M2,4 L8,10 14,4"/>
                 </Grid>
               </Button>
-            </Border>
+                <Border Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" Background="#F21D2633" BorderBrush="#485668" BorderThickness="1" CornerRadius="7" Padding="2" Margin="0">
+                  <StackPanel Orientation="Horizontal" Spacing="3">
+                    <Button x:Name="FitSceneButton" Classes="studio" Content="⤢" AutomationProperties.Name="{DynamicResource ButtonFitView}" ToolTip.Tip="{DynamicResource ButtonFitView}" Click="OnFitViewClick" Padding="5,2"/>
+                    <Button x:Name="ViewportBookmarksButton" Classes="studio" Content="☆" AutomationProperties.Name="{DynamicResource ViewportBookmarks}" ToolTip.Tip="{DynamicResource ViewportBookmarkTooltip}" Click="OnViewportBookmarksClick" Padding="5,2"/>
+                    <Button x:Name="FirstLevelChecklistButton" Classes="studio" Content="☑" AutomationProperties.Name="{DynamicResource FirstLevelChecklist}" ToolTip.Tip="{DynamicResource FirstLevelChecklistHelp}" Click="OnFirstLevelChecklistClick" Padding="5,2"/>
+                  </StackPanel>
+                </Border>
+            </Grid>
             <Border Grid.Row="1" Background="#141B26" BorderBrush="#303947" BorderThickness="1" CornerRadius="3">
               <Grid RowDefinitions="Auto,*">
                 <Canvas Grid.Row="1" x:Name="SceneGridCanvas" IsHitTestVisible="False" />
@@ -626,13 +633,6 @@
                 <Button x:Name="StudioZoom" Content="100%" Click="OnStudioZoom" MinWidth="52" Padding="4,3" FontSize="12" ToolTip.Tip="{DynamicResource StudioZoomResetHint}"/>
                 <Button x:Name="StudioZoomIn" Content="+" Click="OnStudioZoom" Padding="7,3" ToolTip.Tip="{DynamicResource StudioZoomInHint}" AutomationProperties.Name="{DynamicResource StudioZoomInHint}"/>
               </WrapPanel>
-                </Border>
-                <Border HorizontalAlignment="Right" VerticalAlignment="Top" Background="#F21D2633" BorderBrush="#485668" BorderThickness="1" CornerRadius="7" Padding="3" Margin="7,5">
-                  <StackPanel Orientation="Horizontal" Spacing="3">
-                    <Button x:Name="FitSceneButton" Classes="studio" Content="⤢" AutomationProperties.Name="{DynamicResource ButtonFitView}" ToolTip.Tip="{DynamicResource ButtonFitView}" Click="OnFitViewClick" Padding="5,2"/>
-                    <Button x:Name="ViewportBookmarksButton" Classes="studio" Content="☆" AutomationProperties.Name="{DynamicResource ViewportBookmarks}" ToolTip.Tip="{DynamicResource ViewportBookmarkTooltip}" Click="OnViewportBookmarksClick" Padding="5,2"/>
-                    <Button x:Name="FirstLevelChecklistButton" Classes="studio" Content="☑" AutomationProperties.Name="{DynamicResource FirstLevelChecklist}" ToolTip.Tip="{DynamicResource FirstLevelChecklistHelp}" Click="OnFirstLevelChecklistClick" Padding="5,2"/>
-                  </StackPanel>
                 </Border>
                 <Border Grid.Row="1" x:Name="SpritePlacementHint" IsVisible="False" IsHitTestVisible="False" HorizontalAlignment="Center" VerticalAlignment="Top" Background="#E01B2130" BorderBrush="#FFC070" BorderThickness="1" Padding="8,4" CornerRadius="4" Margin="8">
                   <TextBlock x:Name="SpritePlacementMessage" Text="{DynamicResource SpritePlacementHint}" FontSize="11" Foreground="#FFC070" TextWrapping="Wrap"/>
@@ -659,7 +659,7 @@
         </Border>
       </Grid>
 
-      <Grid x:Name="ForgeInspectorDock" Grid.Column="4" Grid.Row="0" RowDefinitions="Auto,*" Background="{StaticResource ForgeRail}">
+      <Grid x:Name="ForgeInspectorDock" ClipToBounds="True" Grid.Column="4" Grid.Row="0" RowDefinitions="Auto,*" Background="{StaticResource ForgeRail}">
         <StackPanel Spacing="4" Margin="0,6,10,0">
           <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6"><TextBlock Text="{DynamicResource HeadingInspector}" FontSize="12" FontWeight="Bold" VerticalAlignment="Center"/>
           <TextBlock x:Name="InspectorHeaderName" Grid.Column="1" TextTrimming="CharacterEllipsis" Foreground="#FFC070" VerticalAlignment="Center"/>

@@ -39,6 +39,9 @@ public partial class MainWindow
         byte[] sourceBytes = File.ReadAllBytes(source.SceneFilePath), graphBytes = File.ReadAllBytes(graphPath);
         byte[] projectBytes = File.ReadAllBytes(project.ProjectFilePath);
         await ShowProjectAsync(project);
+        // Scene management is now an explicit rail view; exercise its real visible controls before hiding it.
+        if (!SetLeftRailMode(LeftRailMode.Project)) throw new Exception("Could not open scene management.");
+        await Until(() => ProjectScenesList.IsEffectivelyVisible, "Scene management did not become visible.");
         project = _currentProject!;
         string scenePath = _currentScene!.SceneFilePath;
         byte[] mainBytes = File.ReadAllBytes(scenePath);
@@ -132,10 +135,20 @@ public partial class MainWindow
         Select("Source.forgeScene");
         var oldMode=_leftRailMode;
         if(!SetLeftRailMode(LeftRailMode.Hierarchy))throw new Exception("Could not hide scene management for viewport picker.");
-        await Until(()=>!ProjectScenesList.IsEffectivelyVisible&&SceneTitleButton.TranslatePoint(
-            new Point(SceneTitleButton.Bounds.Width/2,SceneTitleButton.Bounds.Height/2),this) is Point point&&
-            this.InputHitTest(point) is Visual hit&&hit.GetSelfAndVisualAncestors().Contains(SceneTitleButton),
-            "Scene title shortcut was not actually hittable with scene management hidden.");
+        bool TitleHittable() => !ProjectScenesList.IsEffectivelyVisible && SceneTitleButton.TranslatePoint(
+            new Point(SceneTitleButton.Bounds.Width/2,SceneTitleButton.Bounds.Height/2),this) is Point point &&
+            this.InputHitTest(point) is Visual hit && hit.GetSelfAndVisualAncestors().Contains(SceneTitleButton);
+        try { await Until(TitleHittable, "Scene title shortcut was not actually hittable with scene management hidden."); }
+        catch
+        {
+            var point = SceneTitleButton.TranslatePoint(new Point(SceneTitleButton.Bounds.Width/2,SceneTitleButton.Bounds.Height/2),this);
+            var hit = point is Point p ? this.InputHitTest(p) as Visual : null;
+            var ancestry = hit is null ? "none" : string.Join(" > ", hit.GetSelfAndVisualAncestors()
+                .Select(v => v is Control c ? $"{c.GetType().Name}({c.Name}) {c.Bounds}" : v.GetType().Name));
+            Console.WriteLine($"Scene picker hit: mode={_leftRailMode}, list={ProjectScenesList.IsEffectivelyVisible}, titleVisible={SceneTitleButton.IsEffectivelyVisible}, title={SceneTitleButton.Bounds}, point={point}, window={Bounds}, hit={ancestry}");
+            CaptureTestWindow(this, "studio-scene-picker-hit-failure");
+            throw;
+        }
         async Task<ContextMenu> OpenTitle()
         {
             Click(SceneTitleButton);
