@@ -25463,7 +25463,16 @@ public partial class MainWindow
             // PRs cover startup, scene editing, F6 and active native backend checks above.
             // Full integration scenarios remain mandatory on main, manual runs and local launches.
             if (Environment.GetEnvironmentVariable("GITHUB_EVENT_NAME") == "pull_request")
+            {
+                // The canonical editor PR gate verifies the new graph authoring paths before merging.
+                // The backend-specific profiles do not repeat these independent UI scenarios.
+                if (Environment.GetEnvironmentVariable("FORGE_TEST_BACKEND_PROFILE") != "1")
+                {
+                    await TraceSmokeStageAsync(nameof(VerifyGraphNodeValuesAsync), () => VerifyGraphNodeValuesAsync(root));
+                    await TraceSmokeStageAsync(nameof(VerifyGraphDependenciesAsync), () => VerifyGraphDependenciesAsync(root));
+                }
                 SmokeStageMarker("Быстрая проверка PR завершена. Полный набор сценариев запускается после слияния.");
+            }
             else
                 await TraceSmokeStageAsync(nameof(VerifyExampleAsync), () => VerifyExampleAsync(root));
             result = 0;

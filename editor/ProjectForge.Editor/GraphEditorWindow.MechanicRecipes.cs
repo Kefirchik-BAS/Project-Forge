@@ -80,7 +80,8 @@ internal sealed partial class GraphEditorWindow
                     ySwatch.Background=okY?new SolidColorBrush(Color.FromUInt32(0xff000000u|(uint)second)):null;
                     if(!okX||!okY)throw new InvalidOperationException(T("MechanicTintInvalid"));
                 }
-                else if(x.IsVisible&&!int.TryParse(x.Text,out first)||y.IsVisible&&!int.TryParse(y.Text,out second))
+                else if((mechanic.Values!=GraphMechanicRecipeCatalog.Settings.None&&!int.TryParse(x.Text,out first))||
+                    (mechanic.Values is GraphMechanicRecipeCatalog.Settings.Light or GraphMechanicRecipeCatalog.Settings.Velocity or GraphMechanicRecipeCatalog.Settings.Opacity)&&!int.TryParse(y.Text,out second))
                     throw new InvalidOperationException(T("ObjInvalid"));
                 string key=(keys.SelectedItem as ChoiceKey)?.Code??"";
                 Guid? other=pair.IsVisible?(pair.SelectedItem as Choice)?.Id:null;
@@ -103,6 +104,8 @@ internal sealed partial class GraphEditorWindow
         }
         void Select()
         {
+            // Repeated or deferred selection notifications for the same recipe must not overwrite edits.
+            if(list.SelectedItem is GraphMechanicRecipeCatalog.Mechanic current&&configured==current.Id){Review();return;}
             changing=true;
             try
             {
@@ -141,7 +144,7 @@ internal sealed partial class GraphEditorWindow
             changing=true;
             try{list.ItemsSource=results;list.SelectedItem=results.FirstOrDefault(m=>m.Id==selected?.Id)??results.FirstOrDefault();}
             finally{changing=false;}
-            if(!ReferenceEquals(selected,list.SelectedItem))Select();else Review();
+            Select();
         }
         search.TextChanged+=(_,_)=>Filter();eventFilter.SelectionChanged+=(_,_)=>Filter();list.SelectionChanged+=(_,_)=>{if(!changing)Select();};
         keys.SelectionChanged+=(_,_)=>{if(!changing){libraryStatus.Text="";Review();}};pair.SelectionChanged+=(_,_)=>{if(!changing){libraryStatus.Text="";Review();}};x.TextChanged+=(_,_)=>{if(!changing){libraryStatus.Text="";Review();}};y.TextChanged+=(_,_)=>{if(!changing){libraryStatus.Text="";Review();}};

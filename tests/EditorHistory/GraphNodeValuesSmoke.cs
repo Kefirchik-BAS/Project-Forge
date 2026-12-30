@@ -989,12 +989,13 @@ public partial class MainWindow
                 Find<TextBlock>(mechanicWindow,"MechanicPreview").Text!.Contains("#456789"),"Color pair preview unavailable.");
             if(!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke))throw new Exception("Color preview changed graph.");
             Find<TextBox>(mechanicWindow,"MechanicSearch").Text=EditorLocalization.Get("MechanicHoldGhost");
-            await Until(()=>mechanicList.Items.Count==1,"Hold mechanic search failed.");
+            await Until(()=>mechanicList.Items.Count==1&&mechanicList.SelectedItem is GraphMechanicRecipeCatalog.Mechanic{Id:"HoldGhost"}&&
+                Find<TextBox>(mechanicWindow,"MechanicX").Text=="40"&&Find<TextBox>(mechanicWindow,"MechanicY").Text=="100","Hold mechanic search/defaults failed.");
             Find<TextBox>(mechanicWindow,"MechanicX").Text="55";
             Find<TextBox>(mechanicWindow,"MechanicY").Text="70";
             var createMechanic=Find<Button>(mechanicWindow,"MechanicCreate");
             await Until(()=>createMechanic.IsEnabled&&Find<TextBlock>(mechanicWindow,"MechanicPreview").Text!.Contains("55")&&
-                Find<TextBlock>(mechanicWindow,"MechanicPreview").Text!.Contains("70"),"Mechanic preview unavailable.");
+                Find<TextBlock>(mechanicWindow,"MechanicPreview").Text!.Contains("70"),"Mechanic preview unavailable: "+Find<TextBlock>(mechanicWindow,"MechanicPreview").Text);
             if(!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke))throw new Exception("Mechanic preview edited graph.");
             Click(createMechanic);
             await Until(()=>!objects.IsVisible&&!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Mechanic creation did not finish.");
