@@ -520,6 +520,16 @@ public partial class MainWindow
                 if(group.IsVisible!=original||!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke))
                     throw new Exception("Studio panel toggle changed the graph");
             }
+            // The direction marker must follow both reversed and vertical paths, and disappear on short links.
+            var directionWire=new GraphWire(Avalonia.Media.Brushes.Salmon);
+            directionWire.Update(new(180,100),new(60,100),new(-1,0),new(1,0),new(300,300),false);
+            if(directionWire.Arrow is not {} reverseArrow||reverseArrow.Tip.X>=reverseArrow.Left.X)
+                throw new Exception("Reversed wire points forward");
+            directionWire.Update(new(90,30),new(90,220),new(0,1),new(0,-1),new(300,300),true);
+            if(directionWire.Arrow is not {} downArrow||downArrow.Tip.Y<=downArrow.Left.Y)
+                throw new Exception("Vertical wire direction missing");
+            directionWire.Update(new(90,30),new(95,30),new(1,0),new(-1,0),new(300,300),true);
+            if(directionWire.Arrow!=null)throw new Exception("Short wire kept stale direction");
             var graphMode=Find<ToggleButton>("GraphStudioGraphToggle");
             var rules=Find<ToggleButton>("GraphRulesToggle");
             var graphScroll=Find<ScrollViewer>("GraphCanvasScroll");
