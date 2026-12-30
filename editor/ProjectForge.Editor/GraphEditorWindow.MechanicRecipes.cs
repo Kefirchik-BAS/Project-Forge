@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Media;
 using ProjectForge.VisualLogic;
 
 namespace ProjectForge.Editor;
@@ -16,7 +17,13 @@ internal sealed partial class GraphEditorWindow
             MinWidth=460,MinHeight=350,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var layout=new Grid{Margin=new Thickness(12),RowDefinitions=new RowDefinitions("Auto,*,Auto"),ColumnDefinitions=new ColumnDefinitions("2*,3*"),ColumnSpacing=12,RowSpacing=8};
         var search=new TextBox{Name="MechanicSearch",PlaceholderText=T("RuleRecipeSearch"),MaxLength=128};
-        layout.Children.Add(search);
+        GraphRuleRecipeCatalog.EventCategory[] categories=[GraphRuleRecipeCatalog.EventCategory.All,
+            GraphRuleRecipeCatalog.EventCategory.Keyboard,GraphRuleRecipeCatalog.EventCategory.Area,
+            GraphRuleRecipeCatalog.EventCategory.Movement,GraphRuleRecipeCatalog.EventCategory.Contact,
+            GraphRuleRecipeCatalog.EventCategory.Sensor];
+        var eventFilter=new ComboBox{Name="MechanicEventCategory",HorizontalAlignment=HorizontalAlignment.Stretch,
+            ItemsSource=categories.Select(c=>GraphRuleRecipeCatalog.EventCategoryLabel(c)+" ("+available.Count(m=>GraphMechanicRecipeCatalog.Matches(m,c))+")").ToArray(),SelectedIndex=0};
+        layout.Children.Add(new StackPanel{Spacing=6,Children={search,eventFilter}});
         var list=new ListBox{Name="MechanicList"};Grid.SetRow(list,1);layout.Children.Add(list);
         var right=new StackPanel{Spacing=6};
         right.Children.Add(ObjectCard(entity));
@@ -30,7 +37,13 @@ internal sealed partial class GraphEditorWindow
         right.Children.Add(pairLabel);right.Children.Add(pair);right.Children.Add(pairPreview);
         var xLabel=Label("");var x=new TextBox{Name="MechanicX",MaxLength=11};
         var yLabel=Label("");var y=new TextBox{Name="MechanicY",MaxLength=11};
-        right.Children.Add(xLabel);right.Children.Add(x);right.Children.Add(yLabel);right.Children.Add(y);
+        var xSwatch=new Border{Width=28,Height=28,CornerRadius=new CornerRadius(4),IsVisible=false};
+        var ySwatch=new Border{Width=28,Height=28,CornerRadius=new CornerRadius(4),IsVisible=false};
+        static Grid InputRow(TextBox input,Border swatch)
+        {
+            var row=new Grid{ColumnDefinitions=new("*,Auto"),ColumnSpacing=6};row.Children.Add(input);Grid.SetColumn(swatch,1);row.Children.Add(swatch);return row;
+        }
+        right.Children.Add(xLabel);right.Children.Add(InputRow(x,xSwatch));right.Children.Add(yLabel);right.Children.Add(InputRow(y,ySwatch));
         var preview=Label("");preview.Name="MechanicPreview";right.Children.Add(preview);
         var libraryName=new TextBox{Name="MechanicLibraryName",MaxLength=72,PlaceholderText=T("ObjName")};
         var libraryStatus=Label("");libraryStatus.Name="MechanicLibraryStatus";
@@ -49,6 +62,7 @@ internal sealed partial class GraphEditorWindow
         string Step(SceneGraphDraft.RuleAction step)=>step.Type==GraphNodeTypes.SetVisible?T(step.Visible?"ObjShow":"ObjHide"):
             NodeLabel(step.Type)+(step.Type==GraphNodeTypes.ControlAnimation?" · "+AnimationActionLabel(step.Text!):
                 GraphNodeTypes.IsPairPhysics2DCommand(step.Type)?$" · X: {step.Amount}, Y: {step.SecondaryAmount}":
+                step.Type==GraphNodeTypes.SetTint?$" · #{step.Amount:X6}":
                 SceneGraphDraft.RuleVisualNumber(step.Type)?" · "+step.Amount:"");
         void Review()
         {
@@ -58,7 +72,15 @@ internal sealed partial class GraphEditorWindow
             try
             {
                 int first=0,second=0;
-                if(x.IsVisible&&!int.TryParse(x.Text,out first)||y.IsVisible&&!int.TryParse(y.Text,out second))
+                bool tint=mechanic.Values==GraphMechanicRecipeCatalog.Settings.Tint;
+                if(tint)
+                {
+                    bool okX=SceneSpritePresentation.TryParseTint(x.Text,out first),okY=SceneSpritePresentation.TryParseTint(y.Text,out second);
+                    xSwatch.Background=okX?new SolidColorBrush(Color.FromUInt32(0xff000000u|(uint)first)):null;
+                    ySwatch.Background=okY?new SolidColorBrush(Color.FromUInt32(0xff000000u|(uint)second)):null;
+                    if(!okX||!okY)throw new InvalidOperationException(T("MechanicTintInvalid"));
+                }
+                else if(x.IsVisible&&!int.TryParse(x.Text,out first)||y.IsVisible&&!int.TryParse(y.Text,out second))
                     throw new InvalidOperationException(T("ObjInvalid"));
                 string key=(keys.SelectedItem as ChoiceKey)?.Code??"";
                 Guid? other=pair.IsVisible?(pair.SelectedItem as Choice)?.Id:null;
@@ -96,13 +118,16 @@ internal sealed partial class GraphEditorWindow
                 pairLabel.IsVisible=pair.IsVisible=pairPreview.IsVisible=mechanic is not null&&SceneGraphDraft.IsContactEvent(mechanic.First);
                 var otherIds=mechanic is null?[]:GraphMechanicRecipeCatalog.FreePairs(_draft,entity.Id,mechanic);
                 var others=otherIds.Select(id=>_scene.Entities.Single(e=>e.Id==id)).OrderBy(e=>e.Name,StringComparer.CurrentCultureIgnoreCase).ThenBy(e=>e.Id)
-                    .Select(e=>new Choice(e.Id,e.Name+" ["+e.Id.ToString("N")[..8]+"]")).ToArray();
+                    .Select(e=>new Choice(e.Id,e.Name+" ["+e.Id.ToString("N")+"]")).ToArray();
                 pair.ItemsSource=others;pair.SelectedIndex=others.Length==1?0:-1;
                 xLabel.IsVisible=x.IsVisible=mechanic is not null&&mechanic.Values!=GraphMechanicRecipeCatalog.Settings.None;
-                yLabel.IsVisible=y.IsVisible=mechanic?.Values is GraphMechanicRecipeCatalog.Settings.Light or GraphMechanicRecipeCatalog.Settings.Velocity;
-                xLabel.Text=T(mechanic?.Values switch{GraphMechanicRecipeCatalog.Settings.Light=>"MechanicRadius",GraphMechanicRecipeCatalog.Settings.Velocity=>"MechanicVelocityX",_=>"MechanicOpacity"});
-                yLabel.Text=T(mechanic?.Values==GraphMechanicRecipeCatalog.Settings.Light?"MechanicIntensity":"MechanicVelocityY");
-                x.Text=(mechanic?.DefaultX??0).ToString();y.Text=(mechanic?.DefaultY??0).ToString();
+                yLabel.IsVisible=y.IsVisible=mechanic?.Values is GraphMechanicRecipeCatalog.Settings.Light or GraphMechanicRecipeCatalog.Settings.Velocity or GraphMechanicRecipeCatalog.Settings.Tint;
+                xLabel.Text=T(mechanic?.Values switch{GraphMechanicRecipeCatalog.Settings.Light=>"MechanicRadius",GraphMechanicRecipeCatalog.Settings.Velocity=>"MechanicVelocityX",GraphMechanicRecipeCatalog.Settings.Tint=>"MechanicTintStart",_=>"MechanicOpacity"});
+                yLabel.Text=T(mechanic?.Values switch{GraphMechanicRecipeCatalog.Settings.Light=>"MechanicIntensity",GraphMechanicRecipeCatalog.Settings.Tint=>"MechanicTintEnd",_=>"MechanicVelocityY"});
+                bool tint=mechanic?.Values==GraphMechanicRecipeCatalog.Settings.Tint;
+                xSwatch.IsVisible=ySwatch.IsVisible=tint;
+                x.Text=tint?$"#{mechanic!.DefaultX:X6}":(mechanic?.DefaultX??0).ToString();
+                y.Text=tint?$"#{mechanic!.DefaultY:X6}":(mechanic?.DefaultY??0).ToString();
             }
             finally{changing=false;}
             Review();
@@ -111,13 +136,14 @@ internal sealed partial class GraphEditorWindow
         {
             var selected=list.SelectedItem as GraphMechanicRecipeCatalog.Mechanic;
             string[] words=(search.Text??"").Split(' ',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries);
-            var results=available.Where(m=>words.All(word=>(m.Title+" "+m.Description+" "+NodeLabel(m.First)+" "+NodeLabel(m.Second)).Contains(word,StringComparison.OrdinalIgnoreCase))).ToArray();
+            var category=categories[Math.Max(0,eventFilter.SelectedIndex)];
+            var results=available.Where(m=>GraphMechanicRecipeCatalog.Matches(m,category)&&words.All(word=>(m.Title+" "+m.Description+" "+NodeLabel(m.First)+" "+NodeLabel(m.Second)).Contains(word,StringComparison.OrdinalIgnoreCase))).ToArray();
             changing=true;
             try{list.ItemsSource=results;list.SelectedItem=results.FirstOrDefault(m=>m.Id==selected?.Id)??results.FirstOrDefault();}
             finally{changing=false;}
             if(!ReferenceEquals(selected,list.SelectedItem))Select();else Review();
         }
-        search.TextChanged+=(_,_)=>Filter();list.SelectionChanged+=(_,_)=>{if(!changing)Select();};
+        search.TextChanged+=(_,_)=>Filter();eventFilter.SelectionChanged+=(_,_)=>Filter();list.SelectionChanged+=(_,_)=>{if(!changing)Select();};
         keys.SelectionChanged+=(_,_)=>{if(!changing){libraryStatus.Text="";Review();}};pair.SelectionChanged+=(_,_)=>{if(!changing){libraryStatus.Text="";Review();}};x.TextChanged+=(_,_)=>{if(!changing){libraryStatus.Text="";Review();}};y.TextChanged+=(_,_)=>{if(!changing){libraryStatus.Text="";Review();}};
         libraryName.TextChanged+=(_,_)=>{if(!busy)libraryStatus.Text="";EnableSave();};
         add.Click+=(_,_)=>{if(busy||!ReferenceEquals(source,_draft.Document))return;Review();if(prepared is not null&&add.IsEnabled)dialog.Close(prepared);};
@@ -125,7 +151,7 @@ internal sealed partial class GraphEditorWindow
             if(busy||!ReferenceEquals(source,_draft.Document))return;
             Review();
             if(!save.IsEnabled||prepared is not {} reviewed)return;
-            busy=true;search.IsEnabled=list.IsEnabled=right.IsEnabled=add.IsEnabled=save.IsEnabled=cancel.IsEnabled=false;
+            busy=true;search.IsEnabled=eventFilter.IsEnabled=list.IsEnabled=right.IsEnabled=add.IsEnabled=save.IsEnabled=cancel.IsEnabled=false;
             try
             {
                 var package=_draft.ExportPreparedMechanic(reviewed,(libraryName.Text??"").Trim(),ScriptAnimationCaptions(entity),ScriptPairCaptions());
@@ -133,7 +159,7 @@ internal sealed partial class GraphEditorWindow
                 libraryStatus.Text=EditorLocalization.Format("ObjScriptSaved",file)+" · "+T("RecipeLibraryNoChange");
             }
             catch(Exception error){libraryStatus.Text=error is GraphDiagnosticException diagnostic?DiagnosticText(diagnostic):error.Message;}
-            finally{busy=false;search.IsEnabled=list.IsEnabled=right.IsEnabled=cancel.IsEnabled=true;Review();}
+            finally{busy=false;search.IsEnabled=eventFilter.IsEnabled=list.IsEnabled=right.IsEnabled=cancel.IsEnabled=true;Review();}
         };
         dialog.Closing+=(_,args)=>{if(busy)args.Cancel=true;};
         Filter();return await dialog.ShowDialog<SceneGraphDraft.PreparedMechanic?>(owner);

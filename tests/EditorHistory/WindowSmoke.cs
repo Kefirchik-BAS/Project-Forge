@@ -17516,6 +17516,7 @@ public partial class MainWindow
         await TraceSmokeStageAsync(nameof(VerifyGraphNodeValuesAsync), () => VerifyGraphNodeValuesAsync(root));
         await TraceAuthoringSmokeStageAsync(nameof(VerifyObjectScriptAssetAsync), () => VerifyObjectScriptAssetAsync(root));
         await TraceAuthoringSmokeStageAsync(nameof(VerifyGraphStructureNavigatorAsync), () => VerifyGraphStructureNavigatorAsync(root));
+        await TraceAuthoringSmokeStageAsync(nameof(VerifyGraphDependenciesAsync), () => VerifyGraphDependenciesAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyGraphEventHistoryAsync), () => VerifyGraphEventHistoryAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyRuntimeGraphSourceAsync), () => VerifyRuntimeGraphSourceAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyRuntimeCrossSceneGraphSourceAsync), () => VerifyRuntimeCrossSceneGraphSourceAsync(root));

@@ -408,6 +408,12 @@ internal sealed partial class GraphEditorWindow : Window
             catch (Exception error) { _status.Text = error.Message; }
         };
         scriptMenu.Items.Add(objectScripts);
+        var dependencies=new MenuItem{Name="GraphDependenciesMenu",Header=T("GraphDependencies")};
+        dependencies.Click+=async (_,_)=>{
+            try{await ShowGraphDependenciesAsync();}
+            catch(Exception error){_status.Text=error.Message;}
+        };
+        scriptMenu.Items.Add(dependencies);
         var code = new MenuItem { Header = T("CodeTitle") };
         code.Click += async (_, _) =>
         {

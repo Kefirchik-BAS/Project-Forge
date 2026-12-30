@@ -200,6 +200,68 @@ public partial class MainWindow
             throw new Exception("Node debugger changed graph source");
     }
 
+    /// <summary>Inspect real typed links, dangling targets and exact duplicate-name navigation without changing the source.</summary>
+    private async Task VerifyGraphDependenciesAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateAsync(root.FullName,"Graph dependency map");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        var a=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Same object"},new ForgeTransform2D(0,0,0,1,1));
+        var b=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Same object"},new ForgeTransform2D(100,0,0,1,1));
+        scene=scene with{Entities=[a,b]};await _projectService.SaveSceneAsync(project,scene);
+        scene=await _projectService.LoadMainSceneAsync(project);
+        var draft=SceneGraphDraft.Create(scene.Name,[],sceneEntities:[a.Id,b.Id]);
+        var value=draft.AddVariable("Counter",3);
+        draft.AddFunction("Independent function",180,1700,2400);
+        var function=draft.LocalFunctions().Single();
+        var entry=draft.CreateObjectBranch(a.Id,"Cross object event",GraphNodeTypes.KeyDown,"K",GraphNodeTypes.SetVisible,0,true,value,GraphNodeTypes.BranchIntGe,2,function.Id);
+        var action=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.SetVisible);
+        draft.SetProperties(action.Id,"",b.Id,0,visible:true);
+        var baseline=draft.Document;
+        var rows=GraphDependencyIndex.Read(draft,scene);
+        var link=rows.Single(r=>r.Node==action.Id&&r.Kind==GraphDependencyIndex.TargetKind.Object2D);
+        if(link.Owner!=a.Id||link.Target!=b.Id||link.Root!=entry||link.Status!=GraphDependencyIndex.LinkStatus.Present||
+            !rows.Any(r=>r.Kind==GraphDependencyIndex.TargetKind.Variable&&r.Target==value)||
+            !rows.Any(r=>r.Kind==GraphDependencyIndex.TargetKind.Function&&r.Target==function.Id)||
+            rows.Any(r=>r.Kind==GraphDependencyIndex.TargetKind.Object2D&&r.Target==value))
+            throw new Exception("Typed dependency identity, owner or variable/function reference differs.");
+        var missing=GraphDependencyIndex.Read(draft,scene with{Entities=[a]});
+        var disabled=GraphDependencyIndex.Read(draft,scene with{Entities=[a,b with{Enabled=false}]});
+        if(missing.Single(r=>r.Node==action.Id).Status!=GraphDependencyIndex.LinkStatus.Missing||
+            disabled.Single(r=>r.Node==action.Id).Status!=GraphDependencyIndex.LinkStatus.Disabled||
+            !ReferenceEquals(draft.Document,baseline))throw new Exception("Dependency diagnostics missed missing or disabled object.");
+        var asset=await ProjectService.SaveSceneGraphAsync(project,scene,baseline,null);
+        var source=await ProjectService.ReadSceneGraphSourceAsync(project,scene);
+        var editor=new GraphEditorWindow(project,scene,source,initialNode:entry);
+        var opened=editor.ShowDialog<bool>(this);
+        static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static T Find<T>(Window w,string name)where T:Control=>w.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+        async Task Until(Func<bool> done,string error)
+        {for(int i=0;i<250;i++){if(done())return;await Task.Delay(20);}throw new Exception(error);}
+        try
+        {
+            var original=editor.ObjectScriptDocumentForSmoke;
+            var toggle=Find<ToggleButton>(editor,"GraphRulesToggle");toggle.IsChecked=true;Click(toggle);
+            await Until(()=>Find<Button>(editor,"OpenGraphDependencies").IsEffectivelyVisible,"Dependencies button unavailable.");
+            Click(Find<Button>(editor,"OpenGraphDependencies"));
+            await Until(()=>editor.OwnedWindows.Any(w=>w.IsVisible&&w.Name=="GraphDependenciesWindow"),"Dependency map unavailable.");
+            var dialog=editor.OwnedWindows.Single(w=>w.IsVisible&&w.Name=="GraphDependenciesWindow");
+            var list=Find<ListBox>(dialog,"GraphDependencyRows");var cross=Find<CheckBox>(dialog,"GraphDependencyCross");
+            var search=Find<TextBox>(dialog,"GraphDependencySearch");var warnings=Find<CheckBox>(dialog,"GraphDependencyWarnings");
+            cross.IsChecked=true;search.Text=b.Id.ToString();
+            await Until(()=>list.Items.Count==1&&Find<Button>(dialog,"GraphDependencyOpen").IsEnabled,"Cross-object exact UUID search failed.");
+            warnings.IsChecked=true;
+            await Until(()=>list.Items.Count==0&&!Find<Button>(dialog,"GraphDependencyOpen").IsEnabled,"Warning-only filter did not exclude valid dependency.");
+            warnings.IsChecked=false;
+            await Until(()=>list.Items.Count==1&&Find<Button>(dialog,"GraphDependencyOpen").IsEnabled,"Dependency filter reset failed.");
+            Click(Find<Button>(dialog,"GraphDependencyOpen"));
+            await Until(()=>!dialog.IsVisible&&editor.StructureSelectedNodeForSmoke==action.Id,"Dependency map selected wrong node.");
+            if(!ReferenceEquals(original,editor.ObjectScriptDocumentForSmoke))throw new Exception("Dependency navigation changed graph.");
+        }
+        finally{editor.Close();await opened;}
+        if((await ProjectService.ReadSceneGraphSourceAsync(project,scene))?.Digest!=asset.Digest)
+            throw new Exception("Dependency map changed saved graph.");
+    }
+
     /// <summary>Use the actual structural sidebar; searching/selecting declarations must never edit the graph.</summary>
     private async Task VerifyGraphStructureNavigatorAsync(DirectoryInfo root)
     {
@@ -913,6 +975,19 @@ public partial class MainWindow
             var mechanicList=Find<ListBox>(mechanicWindow,"MechanicList");
             if(mechanicList.Items.Cast<GraphMechanicRecipeCatalog.Mechanic>().Any(m=>m.Id is "HoldDrive" or "AreaLight" or "MovementAnimation"))
                 throw new Exception("Incompatible mechanic offered.");
+            var eventFilter=Find<ComboBox>(mechanicWindow,"MechanicEventCategory");
+            eventFilter.SelectedIndex=1;
+            await Until(()=>mechanicList.Items.Cast<GraphMechanicRecipeCatalog.Mechanic>().All(m=>SceneGraphDraft.IsKeyEvent(m.First)),"Keyboard mechanic filter incorrect.");
+            Find<TextBox>(mechanicWindow,"MechanicSearch").Text=EditorLocalization.Get("MechanicHoldTint");
+            await Until(()=>mechanicList.Items.Count==1,"Color mechanic missing.");
+            var tintX=Find<TextBox>(mechanicWindow,"MechanicX");var tintY=Find<TextBox>(mechanicWindow,"MechanicY");
+            tintX.Text="#BAD";
+            await Until(()=>!Find<Button>(mechanicWindow,"MechanicCreate").IsEnabled,"Invalid tint accepted.");
+            tintX.Text="#12AB34";tintY.Text="#456789";
+            await Until(()=>Find<Button>(mechanicWindow,"MechanicCreate").IsEnabled&&
+                Find<TextBlock>(mechanicWindow,"MechanicPreview").Text!.Contains("#12AB34")&&
+                Find<TextBlock>(mechanicWindow,"MechanicPreview").Text!.Contains("#456789"),"Color pair preview unavailable.");
+            if(!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke))throw new Exception("Color preview changed graph.");
             Find<TextBox>(mechanicWindow,"MechanicSearch").Text=EditorLocalization.Get("MechanicHoldGhost");
             await Until(()=>mechanicList.Items.Count==1,"Hold mechanic search failed.");
             Find<TextBox>(mechanicWindow,"MechanicX").Text="55";
@@ -1353,6 +1428,10 @@ public partial class MainWindow
             GraphRuleRecipeCatalog.Compatible(graph,a).Length!=catalogue.Length||
             GraphRuleRecipeCatalog.Compatible(graph,plain).Any(r=>r.Id is not ("DelayedHide" or "DelayedShow" or "KeyReveal" or "KeyHide" or "KeyGhost" or "ReleaseOpaque" or "KeyMirror" or "KeyFocus")))
             throw new Exception("Recipe compatibility catalogue differs.");
+        var allMechanics=GraphMechanicRecipeCatalog.All();
+        if(allMechanics.Length!=16||allMechanics.Select(m=>m.Id).Distinct().Count()!=16||
+            allMechanics.Any(m=>Enum.GetValues<GraphRuleRecipeCatalog.EventCategory>().Skip(1).Count(c=>GraphMechanicRecipeCatalog.Matches(m,c))!=1))
+            throw new Exception("Mechanic categories or catalogue differ.");
         foreach(var mechanic in GraphMechanicRecipeCatalog.Compatible(graph,a))
         {
             string key=GraphMechanicRecipeCatalog.FreeKeys(graph,mechanic).FirstOrDefault()??"";
@@ -1374,7 +1453,10 @@ public partial class MainWindow
                 _=>pair.MovementChanged(false,GraphCompiler.MaxNodes).Commands
             };
             var steps=GraphMechanicRecipeCatalog.Actions(mechanic,mechanic.DefaultX,mechanic.DefaultY);
-            if(first.Length!=steps.First.Length||second.Length!=steps.Second.Length||first.Concat(second).Any(c=>c.EntityId!=a))
+            if(first.Length!=steps.First.Length||second.Length!=steps.Second.Length||first.Concat(second).Any(c=>c.EntityId!=a)||
+                (mechanic.Values==GraphMechanicRecipeCatalog.Settings.Tint&&
+                (first.Single().Kind!=GraphGameCommandKind.SetTint||second.Single().Kind!=GraphGameCommandKind.SetTint||
+                 first.Single().Value!=mechanic.DefaultX||second.Single().Value!=mechanic.DefaultY)))
                 throw new Exception("Paired mechanic dispatch differs: "+mechanic.Id);
             var portable=graph.ExportObjectScript(prepared.First,a,mechanic.Title,[prepared.Second]);
             if(portable.Events.Length!=2)throw new Exception("Mechanic not reusable as a two-event script.");
@@ -2025,6 +2107,9 @@ public partial class MainWindow
             var effects=GraphMechanicRecipeCatalog.Actions(mechanic,mechanic.DefaultX,mechanic.DefaultY);
             if(firstCommands.Length!=effects.First.Length||secondCommands.Length!=effects.Second.Length||
                 firstCommands.Concat(secondCommands).Any(c=>c.EntityId!=a)||
+                (mechanic.Values==GraphMechanicRecipeCatalog.Settings.Tint&&
+                (firstCommands.Single().Kind!=GraphGameCommandKind.SetTint||secondCommands.Single().Kind!=GraphGameCommandKind.SetTint||
+                 firstCommands.Single().Value!=mechanic.DefaultX||secondCommands.Single().Value!=mechanic.DefaultY))||
                 GraphMechanicRecipeCatalog.FreePairs(mechGraph,a,mechanic).Contains(other))
                 throw new Exception("Paired contact mechanic failed: "+mechanic.Id);
             mechGraph.Undo(false);

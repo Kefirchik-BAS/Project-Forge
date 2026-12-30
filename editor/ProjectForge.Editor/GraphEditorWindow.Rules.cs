@@ -41,6 +41,11 @@ internal sealed partial class GraphEditorWindow
         lookup.Name="OpenRuleLookup";
         ToolTip.SetTip(lookup,T("RuleLookupHint"));
         actions.Children.Add(lookup);
+        var dependencies=MakeButton("GraphDependencies",async ()=>{
+            try{await ShowGraphDependenciesAsync();}
+            catch(Exception error){_status.Text=error.Message;}
+        });
+        dependencies.Name="OpenGraphDependencies";actions.Children.Add(dependencies);
         actions.Children.Add(MakeButton("ObjScripts", async () =>
         {
             try { await ObjectScriptsAsync(null); }
