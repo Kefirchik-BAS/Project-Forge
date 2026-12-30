@@ -48,10 +48,11 @@ internal sealed partial class GraphEditorWindow
         void Selection()
         {
             var selected=list.SelectedItem as ProjectObjectScriptLibrary.Entry;
-            attach.IsEnabled=!busy&&selected?.Package is not null;
+            bool pairUpdate=entity is null&&selected?.Package is {} package&&GraphObjectScriptPairBindings.Read(package).Length>0;
+            attach.IsEnabled=!busy&&selected?.Package is not null&&!pairUpdate;
             preview.Text=selected is null?T("ObjScriptLibrarySelect"):
                 selected.Package is null?T("ObjScriptLibraryInvalid"):
-                T(entity is null?"ObjScriptLibraryUpdateTarget":"ObjScriptLibraryReview")+"\n"+selected.File+"\n"+summaries.GetValueOrDefault(selected,"");
+                T(entity is null?"ObjScriptLibraryUpdateTarget":"ObjScriptLibraryReview")+"\n"+selected.File+"\n"+summaries.GetValueOrDefault(selected,"")+(pairUpdate?"\n"+T("ObjPairTrackingUnavailable"):"");
         }
         void Filter()
         {
@@ -98,7 +99,7 @@ internal sealed partial class GraphEditorWindow
         search.TextChanged+=(_,_)=>{if(!busy)Filter();};
         list.SelectionChanged+=(_,_)=>Selection();
         reload.Click+=async(_,_)=>await Load();
-        attach.Click+=(_,_)=>{if(!busy&&list.SelectedItem is ProjectObjectScriptLibrary.Entry {Package:not null} entry)dialog.Close(entry);};
+        attach.Click+=(_,_)=>{if(attach.IsEnabled&&!busy&&list.SelectedItem is ProjectObjectScriptLibrary.Entry {Package:not null} entry)dialog.Close(entry);};
         dialog.Opened+=async(_,_)=>await Load();
         return await dialog.ShowDialog<ProjectObjectScriptLibrary.Entry?>(owner);
     }

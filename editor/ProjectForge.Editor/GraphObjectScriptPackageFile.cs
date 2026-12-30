@@ -10,7 +10,7 @@ internal static class GraphObjectScriptPackageFile
     internal const string Extension=".forgeObjectScript";
     internal const string VersionKey="forge_object_script_version";
     internal static readonly Guid Self=new("ffffffff-ffff-4fff-8fff-ffffffffffff");
-    internal static bool EventType(string type)=>type is GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit or GraphNodeTypes.KeyDown or GraphNodeTypes.KeyUp or GraphNodeTypes.Timer or GraphNodeTypes.MovementStart or GraphNodeTypes.MovementStop or GraphNodeTypes.AnimationCompleted or GraphNodeTypes.AnimationMarker;
+    internal static bool EventType(string type)=>type is GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit or GraphNodeTypes.KeyDown or GraphNodeTypes.KeyUp or GraphNodeTypes.Timer or GraphNodeTypes.MovementStart or GraphNodeTypes.MovementStop or GraphNodeTypes.AnimationCompleted or GraphNodeTypes.AnimationMarker || GraphNodeTypes.IsPairEvent(type);
     /// <summary>Parameter watchers use v4 with detached parameter declarations; legacy files still forbid them.</summary>
     internal static bool IsParameterWatch(GraphNode node)=>node.NodeTypeId==GraphNodeTypes.Timer&&node.Properties.ContainsKey("variable_id");
     internal static bool PortableEvent(GraphNode node)=>EventType(node.NodeTypeId);
@@ -82,10 +82,11 @@ internal static class GraphObjectScriptPackageFile
     internal static void Validate(GraphDocument graph)
     {
         if(graph.Metadata is not {ValueKind:JsonValueKind.Object} meta||!meta.TryGetProperty(VersionKey,out var version)||
-            version.ValueKind!=JsonValueKind.Number||!version.TryGetInt32(out int v)||v is not (1 or 2 or 3 or 4 or 5)||
+            version.ValueKind!=JsonValueKind.Number||!version.TryGetInt32(out int v)||v is not (1 or 2 or 3 or 4 or 5 or 6)||
             meta.EnumerateObject().Any(p=>p.Name is not (VersionKey or GraphNodeNotes.Key)&&
                 (v<4||p.Name is not (SceneGraphDraft.ObjectRuleOwnersKey or SceneGraphDraft.ParameterOwnersKey))&&
-                (v!=5||p.Name!=GraphObjectScriptAnimationBindings.MetadataKey))||
+                (v<5||p.Name!=GraphObjectScriptAnimationBindings.MetadataKey)&&
+                (v!=6||p.Name!=GraphObjectScriptPairBindings.MetadataKey))||
             graph.Events is not {Length:>=1 and <=32}||graph.Events.Any(e=>e is null||!EventType(e.EventTypeId)||e.Id==Self)||
             (v==3 ? graph.Events.Length<2 : v<4&&graph.Events.Length!=1)||graph.Functions is null||
             (v==1&&graph.Functions.Length!=0)||(v==2&&graph.Functions.Length==0)||graph.Functions.Length>GraphFunction.MaxFunctions||
@@ -104,10 +105,26 @@ internal static class GraphObjectScriptPackageFile
         // The entire candidate is compiled before following calls; no unknown properties or malformed argument maps survive.
         var onlySelf=new HashSet<Guid>{Self};
         var animationSlots=GraphObjectScriptAnimationBindings.Read(graph);
-        if((v==5)!=(animationSlots.Length>0))throw Invalid();
+        if(v<5&&animationSlots.Length!=0||v==5&&animationSlots.Length==0)throw Invalid();
+        var pairSlots=GraphObjectScriptPairBindings.Read(graph);
+        if((v==6)!=(pairSlots.Length>0))throw Invalid();
+        var pairEvents=graph.Nodes.Where(n=>GraphNodeTypes.IsPairEvent(n.NodeTypeId)).ToArray();
+        if(pairEvents.Any(n=>!graph.Events.Any(e=>e.EntryNodeId==n.Id&&e.EventTypeId==n.NodeTypeId)))throw Invalid();
+        var entities=pairSlots.Select(slot=>slot.Source).Append(Self).ToHashSet();
+        var triggers=new HashSet<Guid>(onlySelf);
+        var solids=new HashSet<Guid>();
+        var dynamic=new HashSet<Guid>(onlySelf);
+        foreach(var n in pairEvents)
+        {
+            var first=SceneGraphDraft.ReadId(n,"entity_id")!.Value;
+            var second=SceneGraphDraft.ReadId(n,"other_entity_id")!.Value;
+            if(GraphNodeTypes.IsSensorEvent(n.NodeTypeId)){triggers.Add(first);dynamic.Add(second);solids.Add(second);}
+            else{dynamic.Add(first);solids.Add(first);solids.Add(second);}
+        }
+        if(pairEvents.Any(n=>GraphNodeTypes.IsSensorEvent(n.NodeTypeId)&&solids.Contains(SceneGraphDraft.ReadId(n,"entity_id")!.Value)))throw Invalid();
         var clips=new Dictionary<Guid,IReadOnlySet<Guid>>{{Self,animationSlots.Where(s=>s.Key.Field=="clip_id").Select(s=>s.Key.Source).ToHashSet()}};
         var markers=new Dictionary<Guid,IReadOnlySet<Guid>>{{Self,animationSlots.Where(s=>s.Key.Field=="marker_id").Select(s=>s.Key.Source).ToHashSet()}};
-        _=GraphCompiler.Compile(graph,sceneTriggers:onlySelf,sceneEntities:onlySelf,transformTargets:onlySelf,dynamicBodies:onlySelf,angularBodies:onlySelf,sceneAnimations:onlySelf,sceneLights:onlySelf,sceneEmitters:onlySelf,animationClips:clips,animationMarkers:markers);
+        _=GraphCompiler.Compile(graph,sceneTriggers:triggers,sceneEntities:entities,transformTargets:onlySelf,dynamicBodies:dynamic,solidBodies:v==6?solids:null,angularBodies:onlySelf,sceneAnimations:onlySelf,sceneLights:onlySelf,sceneEmitters:onlySelf,animationClips:clips,animationMarkers:markers);
         var reached=new HashSet<Guid>();
         foreach(var evt in graph.Events)
         {
@@ -138,7 +155,12 @@ internal static class GraphObjectScriptPackageFile
         foreach(var n in eventNodes)
             foreach(var p in n.Properties)
             {
-                if(p.Key=="entity_id")
+                if(GraphNodeTypes.IsPairEvent(n.NodeTypeId)&&p.Key is "entity_id" or "other_entity_id")
+                {
+                    if(v!=6||p.Value.ValueKind!=JsonValueKind.String||!p.Value.TryGetGuid(out var pairId)||!entities.Contains(pairId))throw Invalid();
+                    self|=pairId==Self;
+                }
+                else if(p.Key=="entity_id")
                 {
                     if(p.Value.ValueKind!=JsonValueKind.String||!p.Value.TryGetGuid(out var id)||id!=Self)throw Invalid();
                     self=true;

@@ -61,7 +61,12 @@ internal sealed partial class SceneGraphDraft
         if(owners.TryGetValue(entry,out var explicitOwner))targets.Add(explicitOwner);
         foreach(var node in graph.Nodes.Where(n=>ids.Contains(n.Id)))
         {
-            if(ReadId(node,"entity_id") is Guid entity)targets.Add(entity);
+            if(GraphNodeTypes.IsPairEvent(node.NodeTypeId))
+            {
+                if(node.Id!=entry||!owners.TryGetValue(entry,out var pairOwner)||
+                    ReadId(node,"entity_id")!=pairOwner&&ReadId(node,"other_entity_id")!=pairOwner)return null;
+            }
+            else if(ReadId(node,"entity_id") is Guid entity)targets.Add(entity);
             foreach(var reference in VariableReferences(node))
                 if(parameters.TryGetValue(reference.Id,out var parameter))targets.Add(parameter.Entity);
         }

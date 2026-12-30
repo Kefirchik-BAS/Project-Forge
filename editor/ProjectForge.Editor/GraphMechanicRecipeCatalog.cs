@@ -19,19 +19,30 @@ internal static class GraphMechanicRecipeCatalog
         new("HoldDrive",GraphNodeTypes.KeyDown,GraphNodeTypes.KeyUp,Settings.Velocity,20,0),
         new("AreaVisible",GraphNodeTypes.TriggerEnter,GraphNodeTypes.TriggerExit,Settings.None),
         new("AreaLight",GraphNodeTypes.TriggerEnter,GraphNodeTypes.TriggerExit,Settings.Light,160,100),
-        new("MovementAnimation",GraphNodeTypes.MovementStart,GraphNodeTypes.MovementStop,Settings.None)
+        new("MovementAnimation",GraphNodeTypes.MovementStart,GraphNodeTypes.MovementStop,Settings.None),
+        new("ContactGhost",GraphNodeTypes.ContactEnter,GraphNodeTypes.ContactExit,Settings.Opacity,55),
+        new("ContactLight",GraphNodeTypes.ContactEnter,GraphNodeTypes.ContactExit,Settings.Light,160,100),
+        new("SensorVisible",GraphNodeTypes.SensorEnter,GraphNodeTypes.SensorExit,Settings.None),
+        new("SensorLight",GraphNodeTypes.SensorEnter,GraphNodeTypes.SensorExit,Settings.Light,160,100)
     ];
     internal static (SceneGraphDraft.RuleAction[] First,SceneGraphDraft.RuleAction[] Second) Actions(Mechanic mechanic,int x,int y)=>mechanic.Id switch
     {
-        "HoldVisible" or "AreaVisible"=>([new(GraphNodeTypes.SetVisible,Visible:true)],[new(GraphNodeTypes.SetVisible,Visible:false)]),
-        "HoldGhost"=>([new(GraphNodeTypes.SetOpacity,x)],[new(GraphNodeTypes.SetOpacity,100)]),
+        "HoldVisible" or "AreaVisible" or "SensorVisible"=>([new(GraphNodeTypes.SetVisible,Visible:true)],[new(GraphNodeTypes.SetVisible,Visible:false)]),
+        "HoldGhost" or "ContactGhost"=>([new(GraphNodeTypes.SetOpacity,x)],[new(GraphNodeTypes.SetOpacity,100)]),
         "HoldDrive"=>([new(GraphNodeTypes.SetVelocity2D,x,SecondaryAmount:y)],[new(GraphNodeTypes.SetVelocity2D,0,SecondaryAmount:0)]),
-        "AreaLight"=>([new(GraphNodeTypes.SetLightRadius,x),new(GraphNodeTypes.SetLightIntensity,y)],[new(GraphNodeTypes.SetLightIntensity,0)]),
+        "AreaLight" or "ContactLight" or "SensorLight"=>([new(GraphNodeTypes.SetLightRadius,x),new(GraphNodeTypes.SetLightIntensity,y)],[new(GraphNodeTypes.SetLightIntensity,0)]),
         "MovementAnimation"=>([new(GraphNodeTypes.ControlAnimation,Text:"resume")],[new(GraphNodeTypes.ControlAnimation,Text:"pause")]),
         _=>throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"))
     };
     internal static string[] FreeKeys(SceneGraphDraft draft,Mechanic mechanic)=>SceneGraphDraft.IsKeyEvent(mechanic.First)
         ?GraphInputKeys.All.Where(k=>!draft.Document.Nodes.Any(n=>(n.NodeTypeId==mechanic.First||n.NodeTypeId==mechanic.Second)&&SceneGraphDraft.ReadValue(n,"key")==k)).ToArray():[];
+    /// <summary>The same exact counterpart must be free for both subscriptions.</summary>
+    internal static Guid[] FreePairs(SceneGraphDraft draft,Guid owner,Mechanic mechanic)
+    {
+        if(!SceneGraphDraft.IsContactEvent(mechanic.First))return [];
+        var second=draft.ObjectPairTargets(owner,mechanic.Second).Select(p=>p.Other).ToHashSet();
+        return draft.ObjectPairTargets(owner,mechanic.First).Where(p=>second.Contains(p.Other)).Select(p=>p.Other).ToArray();
+    }
     /// <summary>Both events and all actions must be compatible with the exact selected object.</summary>
     internal static Mechanic[] Compatible(SceneGraphDraft draft,Guid owner)
     {
@@ -39,7 +50,8 @@ internal static class GraphMechanicRecipeCatalog
         return All().Where(m=>{
             var steps=Actions(m,m.DefaultX,m.DefaultY);
             return draft.ObjectEventAvailable(owner,m.First)&&draft.ObjectEventAvailable(owner,m.Second)&&
-                (!SceneGraphDraft.IsKeyEvent(m.First)||FreeKeys(draft,m).Length>0)&&steps.First.Concat(steps.Second).All(a=>actions.Contains(a.Type));
+                (!SceneGraphDraft.IsKeyEvent(m.First)||FreeKeys(draft,m).Length>0)&&
+                (!SceneGraphDraft.IsContactEvent(m.First)||FreePairs(draft,owner,m).Length>0)&&steps.First.Concat(steps.Second).All(a=>actions.Contains(a.Type));
         }).ToArray();
     }
 }
@@ -48,15 +60,17 @@ internal sealed partial class SceneGraphDraft
 {
     internal sealed record PreparedMechanic(GraphDocument Source,GraphDocument Candidate,Guid Owner,Guid First,Guid Second);
     /// <summary>Build the whole mechanic in isolation using the exact same key for paired events.</summary>
-    internal PreparedMechanic PrepareMechanic(Guid owner,string mechanicId,string key,int x,int y)
+    internal PreparedMechanic PrepareMechanic(Guid owner,string mechanicId,string key,int x,int y,Guid? pairOther=null)
     {
         var mechanic=GraphMechanicRecipeCatalog.Compatible(this,owner).SingleOrDefault(m=>m.Id==mechanicId)
             ??throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"));
         if(IsKeyEvent(mechanic.First)&&!GraphMechanicRecipeCatalog.FreeKeys(this,mechanic).Contains(key))
             throw new InvalidOperationException(EditorLocalization.Get("GraphKeyInvalid"));
+        if(IsContactEvent(mechanic.First)?pairOther is not Guid other||!GraphMechanicRecipeCatalog.FreePairs(this,owner,mechanic).Contains(other):pairOther.HasValue)
+            throw new InvalidOperationException(EditorLocalization.Get("RulePairChoose"));
         var next=CreateIsolatedDraft();var steps=GraphMechanicRecipeCatalog.Actions(mechanic,x,y);
-        var first=next.CreateObjectRule(owner,mechanic.Title+" · "+EditorLocalization.Get("MechanicFirst"),mechanic.First,key,steps.First,[],null,"",0);
-        var second=next.CreateObjectRule(owner,mechanic.Title+" · "+EditorLocalization.Get("MechanicSecond"),mechanic.Second,key,steps.Second,[],null,"",0);
+        var first=next.CreateObjectRule(owner,mechanic.Title+" · "+EditorLocalization.Get("MechanicFirst"),mechanic.First,key,steps.First,[],null,"",0,pairOther:pairOther);
+        var second=next.CreateObjectRule(owner,mechanic.Title+" · "+EditorLocalization.Get("MechanicSecond"),mechanic.Second,key,steps.Second,[],null,"",0,pairOther:pairOther);
         return new(Document,next.Document,owner,first,second);
     }
     /// <summary>Commit both reviewed event paths in one undo step; stale selections cannot replace a graph.</summary>
