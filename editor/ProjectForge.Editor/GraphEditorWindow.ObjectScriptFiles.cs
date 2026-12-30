@@ -227,6 +227,38 @@ internal sealed partial class GraphEditorWindow
             }));
         }
         var animationSlots=GraphObjectScriptAnimationBindings.Read(package);
+        // Self-contained packages can be applied to multiple objects without hidden binding choices.
+        // Animation/contact packages keep the existing per-object review.
+        ListBox? group=null;
+        if(pairSlots.Length==0&&animationSlots.Length==0)
+        {
+            var required=GraphObjectScriptPackageFile.RequiredComponents(package);
+            var candidates=_scene.Entities.Where(other=>other.Id!=entity.Id&&_draft.MissingObjectScriptComponents(required,other.Id)==GraphObjectScriptPackageFile.Components.None)
+                .OrderBy(other=>other.Name,StringComparer.CurrentCultureIgnoreCase).ThenBy(other=>other.Id)
+                .Select(other=>new Choice(other.Id,other.Name+" ["+other.Id.ToString("D")+"]")).ToArray();
+            if(candidates.Length>0)
+            {
+                var groupPicker=new ListBox{Name="ObjectScriptAttachGroup",Height=168,ItemsSource=candidates,SelectionMode=SelectionMode.Multiple};
+                group=groupPicker;
+                var groupBody=new StackPanel{Spacing=5};
+                groupBody.Children.Add(Label(T("ObjScriptGroupHelp")));
+                groupBody.Children.Add(groupPicker);
+                var previews=new WrapPanel{ItemWidth=168};
+                groupBody.Children.Add(previews);
+                groupPicker.SelectionChanged+=(_,_)=>
+                {
+                    previews.Children.Clear();
+                    var selected=groupPicker.SelectedItems?.OfType<Choice>().Take(SceneGraphDraft.MaxObjectScriptGroup).ToArray()??[];
+                    if(selected.Length>=SceneGraphDraft.MaxObjectScriptGroup)return;
+                    foreach(var choice in selected)
+                        previews.Children.Add(ObjectCard(_scene.Entities.Single(other=>other.Id==choice.Id)));
+                };
+                body.Children.Add(new Expander{Header=T("ObjScriptGroup"),Content=groupBody,
+                    HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch});
+            }
+        }
+        Guid[] SelectedTargets()=>new[]{entity.Id}.Concat(group?.SelectedItems?.OfType<Choice>()
+            .Select(choice=>choice.Id).OrderBy(id=>id)??Enumerable.Empty<Guid>()).ToArray();
         var animationCaptions=animationSlots.ToDictionary(s=>s.Key,s=>s.Caption);
         // The form's complete validation callback is assigned after all controls exist.
         Action? animationChanged=null;
@@ -268,6 +300,11 @@ internal sealed partial class GraphEditorWindow
         var confirm=MakeButton("ObjScriptAttach",()=>{});confirm.Name="ObjectScriptAttachConfirm";actions.Children.Add(confirm);
         actions.Children.Add(MakeButton("Cancel",()=>dialog.Close(null)));
         GraphDocument reviewed = package;
+        Guid[] reviewedTargets=[entity.Id];
+        string ReviewError(Exception error)=>error is SceneGraphDraft.ObjectScriptGroupTargetException targetError?
+            _scene.Entities.Single(other=>other.Id==targetError.Target).Name+" · "+
+            (targetError.InnerException is GraphDiagnosticException inner?DiagnosticText(inner):targetError.Message):
+            error is GraphDiagnosticException diagnostic?DiagnosticText(diagnostic):error.Message;
         // Parse the entire form again on confirmation, even before queued TextChanged events fire.
         bool Validate()
         {
@@ -297,19 +334,34 @@ internal sealed partial class GraphEditorWindow
                     throw new InvalidOperationException(T("ObjUnavailable"));
                 reviewedAnimation=ReadAnimationBindingRows(animationFields);
                 reviewedPairs=ReadPairBindingRows(pairFields);
-                _draft.ValidateObjectScriptAttachment(reviewed,entity.Id,animationBindings:reviewedAnimation,pairBindings:reviewedPairs);
-                status.Text=T("ObjScriptAttachReview");return true;
+                reviewedTargets=SelectedTargets();
+                if(reviewedTargets.Length>SceneGraphDraft.MaxObjectScriptGroup)
+                    throw new InvalidOperationException(T("ObjScriptGroupLimit"));
+                if(reviewedTargets.Length==1)
+                    _draft.ValidateObjectScriptAttachment(reviewed,entity.Id,animationBindings:reviewedAnimation,pairBindings:reviewedPairs);
+                else
+                    _draft.ValidateObjectScriptGroup(reviewed,reviewedTargets);
+                status.Text=reviewedTargets.Length==1?T("ObjScriptAttachReview"):
+                    EditorLocalization.Format("ObjScriptGroupReview",reviewedTargets.Length);
+                return true;
             }
-            catch(Exception error){status.Text=error is GraphDiagnosticException diagnostic?DiagnosticText(diagnostic):error.Message;return false;}
+            catch(Exception error){status.Text=ReviewError(error);return false;}
         }
         animationChanged=()=>confirm.IsEnabled=Validate();
         foreach (var field in fields) field.TextChanged += (_,_) => confirm.IsEnabled = Validate();
         foreach (var keys in bindings.Values) keys.SelectionChanged+=(_,_)=>confirm.IsEnabled=Validate();
+        if(group is not null)group.SelectionChanged+=(_,_)=>confirm.IsEnabled=Validate();
         confirm.Click+=(_,_)=>
         {
             if(!confirm.IsEnabled||!Validate())return;
-            try{dialog.Close(_draft.AttachObjectScript(reviewed,entity.Id,track:track.IsChecked==true,sourceFile:package,animationBindings:reviewedAnimation,pairBindings:reviewedPairs));}
-            catch(Exception error){status.Text=error is GraphDiagnosticException diagnostic?DiagnosticText(diagnostic):error.Message;}
+            try
+            {
+                Guid entry=reviewedTargets.Length==1?
+                    _draft.AttachObjectScript(reviewed,entity.Id,track:track.IsChecked==true,sourceFile:package,animationBindings:reviewedAnimation,pairBindings:reviewedPairs):
+                    _draft.AttachObjectScriptGroup(reviewed,reviewedTargets,track:track.IsChecked==true,sourceFile:package)[0];
+                dialog.Close(entry);
+            }
+            catch(Exception error){status.Text=ReviewError(error);}
         };
         confirm.IsEnabled=Validate();
         return await dialog.ShowDialog<Guid?>(owner);
