@@ -15,7 +15,7 @@ internal sealed partial class GraphEditorWindow
     }
 
     private sealed record HudActionTarget(Guid Id,string Text) { public override string ToString()=>Text; }
-    private sealed record HudEventSelection(HudEventRow Row,HudButtonAction Action,Guid? Target,string Text);
+    private sealed record HudEventSelection(HudEventRow Row,HudButtonAction Action,Guid[] Targets,string Text);
 
     /// <summary>Pick a saved HUD button visually or by exact identity, then reveal or create its ordinary event.</summary>
     private async Task ShowHudButtonEventsAsync()
@@ -30,8 +30,8 @@ internal sealed partial class GraphEditorWindow
                 var existing=_draft.HudButtonEvent(button.Id);
                 return new HudEventRow(button,existing,T(existing.HasValue?"GraphHudButtonBound":"GraphHudButtonUnbound"));
             }).ToArray();
-            var dialog=new Window{Name="GraphHudButtonsWindow",Title=T("GraphHudButtons"),Width=830,Height=570,
-                MinWidth=560,MinHeight=425,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+            var dialog=new Window{Name="GraphHudButtonsWindow",Title=T("GraphHudButtons"),Width=860,Height=650,
+                MinWidth=560,MinHeight=490,WindowStartupLocation=WindowStartupLocation.CenterOwner};
             var list=new ListBox{Name="GraphHudButtonsList",ItemsSource=rows,SelectedIndex=0,MinWidth=215};
             var preview=new HudPreviewCanvas{Name="GraphHudButtonsPreview",Activated=id=>
             {
@@ -45,14 +45,23 @@ internal sealed partial class GraphEditorWindow
             var actionPicker=new ComboBox{Name="GraphHudButtonAction",ItemsSource=variants.Select(action=>T("GraphHudAction"+action)).ToArray(),SelectedIndex=0,HorizontalAlignment=HorizontalAlignment.Stretch};
             var targetPicker=new ComboBox{Name="GraphHudButtonTarget",HorizontalAlignment=HorizontalAlignment.Stretch,IsVisible=false};
             var message=new TextBox{Name="GraphHudButtonMessage",PlaceholderText=T("GraphHudActionMessage"),MaxLength=300,IsVisible=false};
-            var actionPanel=new StackPanel{Spacing=5,Children={new TextBlock{Text=T("GraphHudActionPrompt")},actionPicker,targetPicker,message}};
+            var targetChecks=new List<(HudActionTarget Target,CheckBox Check)>();
+            var targetList=new StackPanel{Spacing=2};
+            var countLabel=new TextBlock{VerticalAlignment=VerticalAlignment.Center,TextWrapping=TextWrapping.Wrap};
+            var allTargets=MakeButton("GraphHudTargetAll",()=>{foreach(var item in targetChecks)item.Check.IsChecked=true;});
+            var clearTargets=MakeButton("GraphHudTargetClear",()=>{foreach(var item in targetChecks)item.Check.IsChecked=false;});
+            var groupTools=new StackPanel{Orientation=Orientation.Horizontal,Spacing=6,Children={allTargets,clearTargets,countLabel}};
+            var groupPanel=new StackPanel{Spacing=4,IsVisible=false,Children={groupTools,new ScrollViewer{MaxHeight=135,Content=targetList}}};
+            var actionPanel=new StackPanel{Spacing=5,Children={new TextBlock{Text=T("GraphHudActionPrompt")},actionPicker,targetPicker,groupPanel,message}};
             HudButtonAction SelectedAction()=>actionPicker.SelectedIndex>=0?variants[actionPicker.SelectedIndex]:HudButtonAction.Empty;
-            Guid? SelectedTarget()=>(targetPicker.SelectedItem as HudActionTarget)?.Id;
+            Guid[] SelectedTargets()=>SceneGraphDraft.IsHudTargetGroup(SelectedAction())?
+                targetChecks.Where(v=>v.Check.IsChecked==true).Select(v=>v.Target.Id).ToArray():
+                targetPicker.SelectedItem is HudActionTarget target?[target.Id]:[];
             string SelectedText()=>message.Text??"";
             var confirm=MakeButton("GraphHudButtonOpen",()=>
             {
-                if(list.SelectedItem is HudEventRow row&&(row.EventId.HasValue||_draft.CanCreateHudButtonEvent(row.Button.Id,SelectedAction(),SelectedTarget(),SelectedText()))
-                    &&ReferenceEquals(source,_draft.Document))dialog.Close(new HudEventSelection(row,SelectedAction(),SelectedTarget(),SelectedText()));
+                if(list.SelectedItem is HudEventRow row&&(row.EventId.HasValue||_draft.CanCreateHudButtonEventForTargets(row.Button.Id,SelectedAction(),SelectedTargets(),SelectedText()))
+                    &&ReferenceEquals(source,_draft.Document))dialog.Close(new HudEventSelection(row,SelectedAction(),SelectedTargets(),SelectedText()));
             });
             confirm.Name="GraphHudButtonsConfirm";
             var cancel=MakeButton("Cancel",()=>dialog.Close(null));cancel.IsCancel=true;
@@ -61,7 +70,8 @@ internal sealed partial class GraphEditorWindow
                 if(list.SelectedItem is not HudEventRow row){confirm.IsEnabled=false;actionPanel.IsVisible=false;return;}
                 actionPanel.IsVisible=!row.EventId.HasValue;
                 confirm.Content=T(row.EventId.HasValue?"GraphHudButtonOpen":"GraphHudButtonCreate");
-                confirm.IsEnabled=row.EventId.HasValue||_draft.CanCreateHudButtonEvent(row.Button.Id,SelectedAction(),SelectedTarget(),SelectedText());
+                countLabel.Text=EditorLocalization.Format("GraphHudTargetCount",SelectedTargets().Length,SceneGraphDraft.MaxHudActionTargets);
+                confirm.IsEnabled=row.EventId.HasValue||_draft.CanCreateHudButtonEventForTargets(row.Button.Id,SelectedAction(),SelectedTargets(),SelectedText());
                 detail.Text=$"{row.Button.Id} · {row.Status}"+(confirm.IsEnabled?"":$" · {T("GraphHudButtonSettingsRequired")}");
             }
             void UpdateTargets()
@@ -75,8 +85,20 @@ internal sealed partial class GraphEditorWindow
                     HudButtonAction.ChangeScene=>_targets.Select(level=>new HudActionTarget(level.SceneId,$"{level.Name} · {level.SceneId.ToString()[..8]}")).ToArray(),
                     _=>[]
                 };
-                targetPicker.ItemsSource=targets;targetPicker.SelectedIndex=-1;
-                targetPicker.IsVisible=action is HudButtonAction.ShowElement or HudButtonAction.HideElement or HudButtonAction.EnableButton or HudButtonAction.DisableButton or HudButtonAction.ChangeScene;
+                bool group=SceneGraphDraft.IsHudTargetGroup(action);
+                targetPicker.ItemsSource=group?Array.Empty<HudActionTarget>():targets;targetPicker.SelectedIndex=-1;
+                targetPicker.IsVisible=action==HudButtonAction.ChangeScene;
+                groupPanel.IsVisible=group;
+                targetChecks.Clear();targetList.Children.Clear();
+                if(group)
+                    foreach(var target in targets)
+                    {
+                        var check=new CheckBox{Content=target.Text,IsChecked=false,Tag=target.Id};
+                        targetChecks.Add((target,check));targetList.Children.Add(check);
+                        check.IsCheckedChanged+=(_,_)=>Update();
+                    }
+                allTargets.IsEnabled=targets.Length>0&&targets.Length<=SceneGraphDraft.MaxHudActionTargets;
+                clearTargets.IsEnabled=targets.Length>0;
                 message.IsVisible=action==HudButtonAction.Message;
                 Update();
             }
@@ -99,12 +121,14 @@ internal sealed partial class GraphEditorWindow
             {
                 double entryWidth=NodeWidth(GraphNodeTypes.UiClick),operationWidth=0;
                 double height=Math.Max(NodeHeight(GraphNodeTypes.UiClick),NodeHeight(GraphNodeTypes.End));
+                int count=SceneGraphDraft.HudButtonActionCount(selected.Action,selected.Targets.Length);
                 if(SceneGraphDraft.HudButtonActionNode(selected.Action) is string operation)
                 {operationWidth=NodeWidth(operation)+70;height=Math.Max(height,NodeHeight(operation));}
-                var position=FindFreePosition(40,100,entryWidth+70+operationWidth+NodeWidth(GraphNodeTypes.End),height);
+                var position=FindFreePosition(40,100,entryWidth+70+operationWidth*count+NodeWidth(GraphNodeTypes.End),height);
                 double actionX=position.X+entryWidth+70;
-                var entry=_draft.CreateHudButtonEvent(selected.Row.Button.Id,position.X,position.Y,actionX+operationWidth,
-                    selected.Action,selected.Target,selected.Text,actionX);
+                double[] actionPositions=Enumerable.Range(0,count).Select(i=>actionX+operationWidth*i).ToArray();
+                var entry=_draft.CreateHudButtonEventForTargets(selected.Row.Button.Id,position.X,position.Y,actionX+operationWidth*count,
+                    selected.Action,selected.Targets,selected.Text,actionPositions);
                 _armed=null;Refresh();FocusNode(entry);_status.Text=T("GraphHudEventCreated");
             });
         }

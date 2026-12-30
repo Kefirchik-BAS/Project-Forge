@@ -186,6 +186,22 @@ public partial class MainWindow
             layer.RaiseEvent(new PointerReleasedEventArgs(layer, pointer, editor, At(end), 3,
                 new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.LeftButtonReleased), KeyModifiers.Alt, MouseButton.Left));
             await Until(() => layer.LayoutSelection().SetEquals(group) && apply.IsEnabled && aspect.IsEnabled, "HUD real marquee did not select exact group");
+            // The new group launch state is explicit, undoable and visible only in the launch preview.
+            modes.SelectedIndex=11;
+            Click(apply);
+            var initialPreview=Find<CheckBox>(editor,"HudInitialPreview");
+            initialPreview.IsChecked=true;
+            await Until(()=>group.All(id=>preview.Children.OfType<Control>().Any(c=>Equals(c.Tag,id)&&!c.IsVisible))&&
+                preview.Children.OfType<Control>().Any(c=>Equals(c.Tag,independent.Id)&&c.IsVisible),"HUD launch preview ignored group defaults");
+            initialPreview.IsChecked=false;
+            await Until(()=>layer.IsVisible&&layer.Bounds.Width>200&&preview.Children.OfType<Control>().All(c=>c.IsVisible),
+                "HUD launch preview did not restore passive authoring");
+            if(!undo.IsEnabled)throw new Exception("HUD initial group edit was not undoable");
+            Click(undo);
+            initialPreview.IsChecked=true;
+            await Until(()=>preview.Children.OfType<Control>().All(c=>c.IsVisible),"HUD initial group Undo left hidden controls");
+            initialPreview.IsChecked=false;
+            await Until(()=>layer.IsVisible&&layer.Bounds.Width>200&&layer.LayoutSelection().SetEquals(group),"HUD initial preview changed selection");
             modes.SelectedIndex = 0;
             Click(apply);
             Control FindElement(Guid id) => preview.Children.OfType<Control>().Single(x => x.Tag is Guid tag && tag == id);

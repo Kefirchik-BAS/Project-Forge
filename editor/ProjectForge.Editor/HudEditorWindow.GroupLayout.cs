@@ -16,7 +16,7 @@ internal sealed partial class HudEditorWindow
     private Control BuildGroupLayoutTools()
     {
         string[] labels = ["Left", "CenterX", "Right", "Top", "CenterY", "Bottom",
-            "GapX", "GapY", "MatchWidth", "MatchHeight", "MatchSize"];
+            "GapX", "GapY", "MatchWidth", "MatchHeight", "MatchSize", "StartHide", "StartShow", "StartDisable", "StartEnable"];
         _layoutMode.ItemsSource = labels.Select(key => T("HudGroupMode" + key)).ToArray();
         _layoutMode.SelectedIndex = 0;
         ToolTip.SetTip(_layoutMode, T("HudGroupLayoutHint"));
@@ -36,9 +36,9 @@ internal sealed partial class HudEditorWindow
     private void RefreshGroupLayoutTools()
     {
         if (_layoutApply is null || _layoutUndo is null) return;
-        int count = _manipulation.LayoutSelection().Count;
+        var selection=_manipulation.LayoutSelection();int count=selection.Count;
         _layoutSelection.Text = count > 1 ? EditorLocalization.Format("HudGroupLayoutCount", count) : T("HudGroupLayoutSelect");
-        if (count > 1 && _layoutMode.SelectedIndex >= 8 && _list.SelectedIndex >= 0)
+        if (count > 1 && _layoutMode.SelectedIndex is >=8 and <=10 && _list.SelectedIndex >= 0)
         {
             var lead = Items[_list.SelectedIndex];
             _layoutSelection.Text = EditorLocalization.Format("HudGroupSizeLead", count,
@@ -46,26 +46,48 @@ internal sealed partial class HudEditorWindow
                 lead.Height.ToString("0.##", System.Globalization.CultureInfo.CurrentCulture));
         }
         _layoutMode.IsEnabled = count > 1 && !_manipulation.GestureActive;
+        bool onlyButtons=_layoutMode.SelectedIndex is not (13 or 14)||Items.Where(item=>selection.Contains(item.Id)).All(item=>item is HudButton);
         _layoutApply.IsEnabled = _layoutMode.IsEnabled && _layoutMode.SelectedIndex >= 0 &&
-            (_layoutMode.SelectedIndex is not (6 or 7) || count >= 3);
+            (_layoutMode.SelectedIndex is not (6 or 7) || count >= 3)&&onlyButtons;
         _layoutUndo.IsEnabled = !_manipulation.GestureActive && _layoutBefore is not null && ReferenceEquals(_layoutAfter, _draft);
     }
 
-    /// <summary>Apply a single offset-only operation to the exact selected group, retaining a local reversible snapshot.</summary>
+    /// <summary>Apply a single layout or initial-state operation to the exact selected group, retaining a local reversible snapshot.</summary>
     private void ApplyGroupLayout()
     {
         if (_layoutApply?.IsEnabled != true || _manipulation.GestureActive || !Apply()) return;
         var selected = _manipulation.LayoutSelection();
         try
         {
-            var candidate = HudGroupLayout.Arrange(_draft, selected, (HudGroupLayout.Mode)_layoutMode.SelectedIndex,
+            int mode=_layoutMode.SelectedIndex;
+            var candidate=mode>=11?ChangeGroupInitialState(selected,mode):HudGroupLayout.Arrange(_draft, selected, (HudGroupLayout.Mode)mode,
                 _manipulation.Bounds.Width, _manipulation.Bounds.Height, _manipulation.Selected?.Invoke());
             if (ReferenceEquals(candidate, _draft)) { _status.Text = T("HudGroupLayoutNoChange"); return; }
             _layoutBefore = _draft; _layoutAfter = candidate; _draft = candidate;
             Refresh(_list.SelectedIndex);
-            _status.Text = T(_layoutMode.SelectedIndex >= 8 ? "HudGroupSizeDone" : "HudGroupLayoutDone");
+            _status.Text=T(mode>=11?"HudGroupInitialDone":mode>=8?"HudGroupSizeDone":"HudGroupLayoutDone");
         }
         catch (InvalidOperationException error) { _status.Text = error.Message; }
+    }
+
+    /// <summary>Apply launch visibility/availability to the exact selected authored identities.</summary>
+    private HudDocument ChangeGroupInitialState(IReadOnlySet<Guid> selected,int mode)
+    {
+        if(mode is <11 or >14||selected.Count<2)throw new InvalidOperationException(T("HudGroupLayoutSelect"));
+        var items=Items;
+        if(items.Count(v=>selected.Contains(v.Id))!=selected.Count||
+            (mode>=13&&items.Any(v=>selected.Contains(v.Id)&&v is not HudButton)))
+            throw new InvalidOperationException(T("HudGroupInitialButtonsOnly"));
+        var changed=items.Select(item=>!selected.Contains(item.Id)?item:mode switch
+        {
+            11=>item with {HiddenAtStart=true},
+            12=>item with {HiddenAtStart=false},
+            13 when item is HudButton button=>button with {DisabledAtStart=true},
+            14 when item is HudButton button=>button with {DisabledAtStart=false},
+            _=>item
+        }).ToArray();
+        if(items.SequenceEqual(changed))return _draft;
+        var candidate=WithItems(changed);HudLayout.Validate(candidate);return candidate;
     }
 
     /// <summary>Undo only the last exact layout, never discard pending property edits or a subsequent authored change.</summary>

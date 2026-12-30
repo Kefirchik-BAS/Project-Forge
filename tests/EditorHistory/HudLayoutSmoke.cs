@@ -41,6 +41,16 @@ internal static class HudLayoutSmoke
         var roundTrip = System.Text.Json.JsonSerializer.Deserialize<HudDocument>(System.Text.Json.JsonSerializer.Serialize(interactive));
         if (roundTrip is null || !roundTrip.Buttons.SequenceEqual(interactive.Buttons))
             throw new Exception("HUD button serialization");
+        string legacyJson=System.Text.Json.JsonSerializer.Serialize(interactive);
+        if(legacyJson.Contains("hidden_at_start")||legacyJson.Contains("disabled_at_start")||
+            roundTrip.Texts.Any(t=>t.HiddenAtStart)||roundTrip.Buttons.Any(b=>b.DisabledAtStart))
+            throw new Exception("Default HUD initial state changed legacy serialization");
+        var initial=interactive with {Texts=[item with {HiddenAtStart=true}],Buttons=[button with{HiddenAtStart=true,DisabledAtStart=true}]};
+        HudLayout.Validate(initial);
+        var initialRoundTrip=System.Text.Json.JsonSerializer.Deserialize<HudDocument>(System.Text.Json.JsonSerializer.Serialize(initial));
+        if(initialRoundTrip is null||!initialRoundTrip.Texts.Single().HiddenAtStart||!initialRoundTrip.Buttons.Single().HiddenAtStart||
+            !initialRoundTrip.Buttons.Single().DisabledAtStart||HudLayout.Arrange(initial,960,540).Length!=2)
+            throw new Exception("HUD initial state failed round trip or changed authoring geometry");
         var binding = new HudBinding { Source = HudValueSource.GraphInt, VariableId = Guid.NewGuid() };
         var bound = item with { Text = "Очки: ", Binding = binding };
         HudLayout.Validate(document with { Texts = [bound] });

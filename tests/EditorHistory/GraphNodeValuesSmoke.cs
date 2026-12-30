@@ -5,6 +5,7 @@ using Avalonia.Interactivity;
 using Avalonia.Input;
 using Avalonia.VisualTree;
 using ProjectForge.VisualLogic;
+using ProjectForge.GameUI;
 
 namespace ProjectForge.Editor;
 
@@ -51,10 +52,62 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>Multiple explicit UI targets dispatch in the selected order, with no silent truncation or duplicate nodes.</summary>
+    private static void VerifyHudButtonTargetGroups()
+    {
+        Guid first=Guid.NewGuid(),second=Guid.NewGuid(),button=Guid.NewGuid(),other=Guid.NewGuid();
+        var all=Enumerable.Range(0,17).Select(_=>Guid.NewGuid()).ToArray();
+        var draft=SceneGraphDraft.Create("HUD groups",[],sceneButtons:[button,other],hudElements:[first,second,button,other,..all]);
+        var before=draft.Document;
+        if(draft.CanCreateHudButtonEventForTargets(button,HudButtonAction.ShowElement,[],"")||
+            draft.CanCreateHudButtonEventForTargets(button,HudButtonAction.ShowElement,[first,first],"")||
+            draft.CanCreateHudButtonEventForTargets(button,HudButtonAction.ShowElement,all,"")||
+            draft.CanCreateHudButtonEventForTargets(button,HudButtonAction.EnableButton,[first,other],"")||
+            !ReferenceEquals(before,draft.Document))
+            throw new Exception("HUD target group allowed missing, duplicate, incompatible or excessive targets");
+        var entry=draft.CreateHudButtonEventForTargets(button,40,400,1000,HudButtonAction.HideElement,[second,first],"",[350,680]);
+        var runtime=draft.Compile().Instantiate();runtime.Start();
+        var result=runtime.ClickUi(button,GraphCompiler.MaxNodes);
+        if(draft.HudButtonEvent(button)!=entry||draft.Document.Nodes.Length!=before.Nodes.Length+4||
+            !result.Commands.Select(c=>c.HudElementId).SequenceEqual(new Guid?[]{second,first})||
+            result.Commands.Any(c=>c.Kind!=GraphGameCommandKind.SetHudVisible||c.Visible)||
+            runtime.ClickUi(other,GraphCompiler.MaxNodes).Commands.Length!=0)
+            throw new Exception("HUD grouped action dispatched wrong target, order or visibility");
+        draft.Undo(false);
+        if(!ReferenceEquals(draft.Document,before)||draft.CanUndo)throw new Exception("HUD group was not one Undo");
+    }
+
+    /// <summary>Actual F5 world starts with authored gates and later accepts ordinary graph changes.</summary>
+    private static void VerifyHudInitialWorld(string directory)
+    {
+        Guid open=Guid.NewGuid(),hidden=Guid.NewGuid(),disabled=Guid.NewGuid();
+        var primary=new HudButton{Id=open,Text="Open",Anchor=HudAnchor.TopLeft,OffsetX=10,OffsetY=10,Width=100,Height=40,FontSize=18,Color="#FFFFFF",Background="#345678"};
+        var hud=HudDocument.Empty with {Buttons=[primary,primary with {Id=hidden,Text="Hidden",OffsetY=60,HiddenAtStart=true},
+            primary with {Id=disabled,Text="Disabled",OffsetY=110,DisabledAtStart=true}]};
+        var draft=SceneGraphDraft.Create("Initial HUD",[],sceneButtons:[open,hidden,disabled],hudElements:[open,hidden,disabled]);
+        var entry=draft.CreateHudButtonEvent(open,40,400,900,HudButtonAction.ShowElement,hidden,"",300);
+        var branch=draft.Document.Connections.Single(e=>e.FromNodeId==entry).ToNodeId;
+        var end=draft.Document.Connections.Single(e=>e.FromNodeId==branch).ToNodeId;
+        var enable=draft.AddNode(GraphNodeTypes.SetHudButtonEnabled,600,400);
+        draft.SetProperties(enable,"",disabled,0,visible:true);
+        draft.Connect(branch,"out",enable);draft.Connect(enable,"out",end);
+        draft.CreateHudButtonEvent(hidden,40,700,400);draft.CreateHudButtonEvent(disabled,40,900,400);
+        using var world=EngineRuntimeService.StartScene(directory,[],null,1,SceneMovementKeys.Default,graph:draft.Compile(),hud:hud);
+        world.SetPreviewFocus(true);world.SetPaused(true);
+        if(world.IsHudVisible(hidden)||world.IsHudButtonEnabled(disabled)||!world.IsHudVisible(disabled)||
+            !world.IsHudButtonEnabled(hidden)||world.QueueHudClick(hidden)||world.QueueHudClick(disabled)||!world.QueueHudClick(open))
+            throw new Exception("Initial HUD gates did not match authored state");
+        world.Step();
+        if(!world.IsHudVisible(hidden)||!world.IsHudButtonEnabled(disabled)||!world.QueueHudClick(hidden)||!world.QueueHudClick(disabled)||
+            !hud.Buttons[1].HiddenAtStart||!hud.Buttons[2].DisabledAtStart)
+            throw new Exception("Ordinary graph actions failed to open HUD gates without changing authored defaults");
+    }
+
     /// <summary>Capture actual integer writes/comparisons, verify the bound and read live and retained events through F5 controls.</summary>
     private async Task VerifyGraphNodeValuesAsync(DirectoryInfo root)
     {
         VerifyHudButtonEventTools();
+        VerifyHudButtonTargetGroups();
         VerifyObjectEventBranches();
         VerifyRuleProjection();
         VerifyObjectBranchUpdates();
@@ -118,6 +171,7 @@ public partial class MainWindow
         var project = await _projectService.CreateAsync(root.FullName, "Graph node values");
         var scene = await _projectService.LoadMainSceneAsync(project);
         var directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+        VerifyHudInitialWorld(directory);
         var draft = SceneGraphDraft.Create("F5 values", []);
         var count = draft.AddVariable("Counter", 0);
         var timer = draft.AddNode(GraphNodeTypes.Timer, 0, 250); draft.SetProperties(timer, "", null, 1, repeat: true);
