@@ -12,6 +12,8 @@ public partial class MainWindow
     /// <summary>Exercise the combined graph/rule view on actual branch connections, shared nodes and a disconnected node.</summary>
     private async Task VerifyStudioGraphRuleStripAsync(DirectoryInfo root)
     {
+        static T Find<T>(Control parent, string name) where T : Control =>
+            parent.GetVisualDescendants().OfType<T>().Single(x => x.Name == name);
         var project = await _projectService.CreateAsync(root.FullName, "Studio graph rule");
         var scene = await _projectService.LoadMainSceneAsync(project);
         var draft = new SceneGraphDraft(MessageGraph("Открыть дверь"), []);
