@@ -22,6 +22,7 @@ public partial class MainWindow
             VerifyInterfaceFunctionRecipes();
             VerifyCharacterFunctionRecipes();
             VerifyCommerceFunctionRecipes();
+            VerifyBuiltInObjectScriptCatalog();
         }
         await VerifyObjectScriptPackageUiAsync(root);
         await VerifyObjectPairRuleUiAsync(root);
@@ -1149,6 +1150,20 @@ public partial class MainWindow
             var libraryList=Find<ListBox>(library,"ObjectScriptLibraryList");
             var libraryConfirm=Find<Button>(library,"ObjectScriptLibraryConfirm");
             await Until(()=>libraryList.Items.Count==3,"Library catalogue incomplete.");
+            var sourceFilter=Find<ComboBox>(library,"ObjectScriptLibrarySource");
+            sourceFilter.SelectedIndex=1;
+            await Until(()=>libraryList.Items.Count==12,"Ready built-in script source unavailable.");
+            Find<TextBox>(library,"ObjectScriptLibrarySearch").Text=EditorLocalization.Get("BuiltinScriptVisibilityToggle");
+            await Until(()=>libraryList.Items.Count==1&&libraryConfirm.IsEnabled,"Ready built-in script not selectable.");
+            var selectedBuiltIn=(ProjectObjectScriptLibrary.Entry)libraryList.SelectedItem!;
+            var builtInPackage=await ProjectObjectScriptLibrary.ReadSelectedAsync(project,selectedBuiltIn);
+            if(!selectedBuiltIn.IsBuiltIn||builtInPackage.Name!=EditorLocalization.Get("BuiltinScriptVisibilityToggle")||
+                !Find<TextBlock>(library,"ObjectScriptLibraryPreview").Text!.Contains(EditorLocalization.Get("ObjScriptBuiltInCopy"))||
+                !ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke))
+                throw new Exception("Ready built-in preview did not preserve the current graph.");
+            Find<TextBox>(library,"ObjectScriptLibrarySearch").Text="";
+            sourceFilter.SelectedIndex=0;
+            await Until(()=>libraryList.Items.Count==3,"Local files lost after browsing built-ins.");
             var eventFilter=Find<ComboBox>(library,"ObjectScriptLibraryEvent");
             var compatibleOnly=Find<CheckBox>(library,"ObjectScriptLibraryCompatible");
             eventFilter.SelectedIndex=(int)GraphRuleRecipeCatalog.EventCategory.Animation;
@@ -3381,6 +3396,57 @@ public partial class MainWindow
         Check("GraphRecipeRestock",[10,10,3,20],[10,0,0]);Check("GraphRecipeRestock",[0,10,0,20],[0,0,0]);
         Check("GraphRecipeRestock",[5,30,3,20],[5,0,0]);Check("GraphRecipeRestock",[25,10,3,20],[25,0,0]);
         Check("GraphRecipeRestock",[int.MaxValue-1,int.MaxValue,int.MaxValue,int.MaxValue],[int.MaxValue,1,1]);
+    }
+
+    /// <summary>All built-in packages are regular closed scripts; attach and compile each with its exact required components.</summary>
+    private static void VerifyBuiltInObjectScriptCatalog()
+    {
+        var entries=BuiltInObjectScriptCatalog.Create();
+        if(entries.Length!=12||entries.Select(e=>e.File).Distinct(StringComparer.Ordinal).Count()!=12||
+            entries.Any(e=>!e.IsBuiltIn||e.Package is null||e.Digest is null))
+            throw new Exception("Built-in object script catalogue is incomplete.");
+        foreach(var entry in entries)
+        {
+            var package=GraphObjectScriptPackageFile.Parse(GraphObjectScriptPackageFile.Serialize(entry.Package!));
+            var required=GraphObjectScriptPackageFile.RequiredComponents(package);
+            Guid target=Guid.NewGuid();
+            HashSet<Guid> If(GraphObjectScriptPackageFile.Components flag)=>required.HasFlag(flag) ? [target] : [];
+            var graph=SceneGraphDraft.Create("Built-in",package.Events.Any(e=>SceneGraphDraft.IsTrigger(e.EventTypeId)) ? [target] : [],
+                sceneEntities:[target],sceneTargets:[target],sceneAnimations:If(GraphObjectScriptPackageFile.Components.Animation),
+                dynamicBodies:If(GraphObjectScriptPackageFile.Components.DynamicBody),angularBodies:If(GraphObjectScriptPackageFile.Components.AngularBody),
+                transformTargets:If(GraphObjectScriptPackageFile.Components.FreeTransform),sceneLights:If(GraphObjectScriptPackageFile.Components.Light),
+                sceneEmitters:If(GraphObjectScriptPackageFile.Components.Particles));
+            var before=graph.Document;
+            if(graph.ObjectScriptAvailability(package,target) is not null)throw new Exception("Built-in unavailable: "+entry.File);
+            graph.AttachObjectScript(package,target);
+            var authored=graph.Document;
+            if(authored.Events.Length!=before.Events.Length+package.Events.Length||
+                SceneGraphDraft.ObjectRuleOwners(authored).Values.Any(owner=>owner!=target))
+                throw new Exception("Built-in attachment lost exact owner: "+entry.File);
+            graph.Compile();graph.Undo(false);
+            if(!ReferenceEquals(before,graph.Document))throw new Exception("Built-in attachment was not one Undo.");
+        }
+        // A ready package attaches to several exact objects without sharing private state.
+        Guid a=Guid.NewGuid(),b=Guid.NewGuid();
+        var group=SceneGraphDraft.Create("Built-in copies",[],sceneEntities:[a,b]);
+        group.AttachObjectScriptGroup(entries.Single(e=>e.File=="visibility-toggle").Package!,[a,b]);
+        var instance=group.Compile().Instantiate();instance.Start();
+        var hide=instance.KeyChanged("K",true,GraphCompiler.MaxNodes);instance.KeyChanged("K",false,GraphCompiler.MaxNodes);
+        var show=instance.KeyChanged("K",true,GraphCompiler.MaxNodes);
+        if(!hide.Commands.Select(c=>c.EntityId).SequenceEqual(new Guid?[]{a,b})||
+            hide.Commands.Any(c=>c.Kind!=GraphGameCommandKind.SetVisible||c.Visible)||
+            !show.Commands.Select(c=>c.EntityId).SequenceEqual(new Guid?[]{a,b})||
+            show.Commands.Any(c=>c.Kind!=GraphGameCommandKind.SetVisible||!c.Visible)||
+            SceneGraphDraft.ParameterOwners(group.Document).Values.Select(v=>v.Entity).Distinct().Count()!=2)
+            throw new Exception("Ready group visibility script did not preserve independent state.");
+        // The recharge package updates a genuinely owned parameter, with the authored bound.
+        var recharge=SceneGraphDraft.Create("Recharge",[],sceneEntities:[a]);
+        recharge.AttachObjectScript(entries.Single(e=>e.File=="resource-recharge").Package!,a);
+        var resource=SceneGraphDraft.ParameterOwners(recharge.Document).Single(p=>p.Value.Label==EditorLocalization.Get("BuiltinScriptResource")).Key;
+        var world=recharge.Compile().Instantiate();world.Start();
+        if(world.ReadInt(resource)!=0)throw new Exception("Ready recharge fired on attach.");
+        for(int tick=0;tick<21*60;tick++)foreach(var timer in world.AdvanceTimerTick())world.FireTimer(timer,GraphCompiler.MaxNodes);
+        if(world.ReadInt(resource)!=100)throw new Exception("Ready recharge did not respect its bound.");
     }
 
     /// <summary>Transfer selected literals across independent branches and retain per-object state.</summary>

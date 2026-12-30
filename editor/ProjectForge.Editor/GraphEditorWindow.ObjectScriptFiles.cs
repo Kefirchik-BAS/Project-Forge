@@ -183,7 +183,8 @@ internal sealed partial class GraphEditorWindow
     private async Task<Guid?> AttachObjectScriptFileAsync(Window owner,ForgeSceneEntity entity,ProjectObjectScriptLibrary.Entry? libraryEntry=null)
     {
         var source=_draft.Document;
-        var path=libraryEntry is null?await ChooseObjectScriptPathAsync(owner,false):ProjectObjectScriptLibrary.RelativeFolder+"/"+libraryEntry.File;
+        var path=libraryEntry is null?await ChooseObjectScriptPathAsync(owner,false):
+            libraryEntry.IsBuiltIn?T("ObjScriptLibraryBuiltIn"):ProjectObjectScriptLibrary.RelativeFolder+"/"+libraryEntry.File;
         if(path is null||!owner.IsVisible||!ReferenceEquals(source,_draft.Document))return null;
         var package=libraryEntry is null?await GraphObjectScriptPackageFile.ReadAsync(path):
             await ProjectObjectScriptLibrary.ReadSelectedAsync(_project,libraryEntry);
@@ -195,8 +196,10 @@ internal sealed partial class GraphEditorWindow
         body.Children.Add(Label(libraryEntry is null?Path.GetFileName(path):path));
         body.Children.Add(Label(T("ObjScriptIndependent")));
         var summary=Label(ObjectScriptSummary(package));summary.Name="ObjectScriptAttachSummary";
-        var track = new CheckBox { Name="ObjectScriptTrack", Content=Label(T("ObjTrack")), IsChecked=true };
+        bool builtIn=libraryEntry?.IsBuiltIn==true;
+        var track = new CheckBox { Name="ObjectScriptTrack", Content=Label(T("ObjTrack")), IsChecked=!builtIn,IsVisible=!builtIn };
         body.Children.Add(track);
+        if(builtIn)body.Children.Add(Label(T("ObjScriptBuiltInCopy")));
         var pairSlots=GraphObjectScriptPairBindings.Read(package);
         if(pairSlots.Length>0)body.Children.Add(Label(T("ObjPairTrackingHelp")));
         var fields = new List<TextBox>();
@@ -233,7 +236,10 @@ internal sealed partial class GraphEditorWindow
         if(pairSlots.Length==0&&animationSlots.Length==0)
         {
             var required=GraphObjectScriptPackageFile.RequiredComponents(package);
-            var candidates=_scene.Entities.Where(other=>other.Id!=entity.Id&&_draft.MissingObjectScriptComponents(required,other.Id)==GraphObjectScriptPackageFile.Components.None)
+            var triggerEvents=package.Events.Where(e=>SceneGraphDraft.IsTrigger(e.EventTypeId)).Select(e=>e.EventTypeId).Distinct().ToArray();
+            var candidates=_scene.Entities.Where(other=>other.Id!=entity.Id&&
+                    _draft.MissingObjectScriptComponents(required,other.Id)==GraphObjectScriptPackageFile.Components.None&&
+                    triggerEvents.All(type=>_draft.ObjectEventAvailable(other.Id,type)))
                 .OrderBy(other=>other.Name,StringComparer.CurrentCultureIgnoreCase).ThenBy(other=>other.Id)
                 .Select(other=>new Choice(other.Id,other.Name+" ["+other.Id.ToString("D")+"]")).ToArray();
             if(candidates.Length>0)
