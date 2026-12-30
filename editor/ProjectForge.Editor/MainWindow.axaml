@@ -375,7 +375,7 @@
                   <Image Source="avares://ProjectForge.Editor/Assets/project-forge-icon.png" Width="24" Height="24"/>
                   <TextBlock Text="PROJECT FORGE" FontWeight="SemiBold" VerticalAlignment="Center"/>
                 </StackPanel>
-                <Border Background="#2A3144" CornerRadius="5" Padding="0,8">
+                <Border Background="#403327" CornerRadius="5" Padding="0,8">
                   <StackPanel Orientation="Horizontal" Spacing="11">
                     <Border Background="{StaticResource ForgeAccent}" Width="3" Height="19" CornerRadius="2"/>
                     <PathIcon Width="15" Height="15" Foreground="{StaticResource ForgeAccent}" Data="M2,11 L12,2 22,11 20,11 20,22 14,22 14,15 10,15 10,22 4,22 4,11 Z"/>
@@ -403,28 +403,23 @@
               <Grid RowDefinitions="*,Auto">
               <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel Spacing="18">
-                  <Border Height="222" CornerRadius="10,0,0,0">
-                    <Border.Background>
-                      <LinearGradientBrush StartPoint="50%,0%" EndPoint="50%,100%">
-                        <GradientStop Color="#262932" Offset="0"/>
-                        <GradientStop Color="#454443" Offset="0.52"/>
-                        <GradientStop Color="#2B2C32" Offset="1"/>
-                      </LinearGradientBrush>
-                    </Border.Background>
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="18">
-                      <Image Source="avares://ProjectForge.Editor/Assets/project-forge-icon.png" Width="82" Height="82"/>
-                      <StackPanel VerticalAlignment="Center">
-                        <TextBlock Text="PROJECT" FontSize="16" LetterSpacing="5" Foreground="#BED6D5" FontWeight="SemiBold"/>
-                        <TextBlock Text="FORGE" FontSize="58" LetterSpacing="3" Foreground="#B0CBCD" FontWeight="Bold"/>
+                  <Border Background="#141922" Padding="24,22" BorderBrush="{StaticResource ForgeLine}" BorderThickness="0,0,0,1">
+                    <Grid MaxWidth="1080" ColumnDefinitions="Auto,*" ColumnSpacing="16">
+                      <Image Source="avares://ProjectForge.Editor/Assets/project-forge-icon.png" Width="62" Height="62"/>
+                      <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="4">
+                        <TextBlock Text="PROJECT FORGE" FontSize="13" LetterSpacing="3" Foreground="{StaticResource ForgeAccent}" FontWeight="SemiBold"/>
+                        <TextBlock Text="{DynamicResource WelcomeTitle}" FontSize="24" FontWeight="SemiBold"/>
                       </StackPanel>
-                    </StackPanel>
+                    </Grid>
                   </Border>
-                  <TextBlock Text="{DynamicResource WelcomeTitle}" FontSize="23" FontWeight="SemiBold" HorizontalAlignment="Center"/>
                   <Grid Margin="22,0,22,22" MaxWidth="1080" ColumnDefinitions="*,1.12*" ColumnSpacing="12">
                     <Border Classes="card">
                       <StackPanel Spacing="12">
-                        <TextBlock Text="{DynamicResource HeadingCreate}" FontSize="16" FontWeight="SemiBold"/>
-                        <TextBox x:Name="ProjectNameInput" Text="Моя первая игра"/>
+                        <TextBlock Text="{DynamicResource HeadingCreate}" Foreground="{StaticResource ForgeAccent}" FontSize="16" FontWeight="SemiBold"/>
+                        <StackPanel Spacing="4">
+                          <TextBlock Text="{DynamicResource StudioProjectName}" Foreground="#BDCADB" FontSize="12"/>
+                          <TextBox x:Name="ProjectNameInput" AutomationProperties.Name="{DynamicResource StudioProjectName}" Text="Моя первая игра"/>
+                        </StackPanel>
                         <ComboBox x:Name="ProjectTemplateChoice" SelectedIndex="0" HorizontalAlignment="Stretch" AutomationProperties.Name="{DynamicResource ProjectTemplate}">
                           <ComboBoxItem x:Name="TemplateEmptyOption" Content="{DynamicResource TemplateEmpty}"/>
                           <ComboBoxItem x:Name="TemplateDemoOption" Content="{DynamicResource TemplateDemo}" IsEnabled="False"/>
@@ -480,9 +475,16 @@
                     </Border>
                     <Border Classes="card" Grid.Column="1">
                       <Grid RowDefinitions="Auto,*,Auto" RowSpacing="10">
-                        <TextBlock Text="{DynamicResource HeadingRecent}" FontSize="16" FontWeight="SemiBold"/>
-                        <ListBox Grid.Row="1" x:Name="RecentProjectsList" MinHeight="92" MaxHeight="212" Background="#2D313D" BorderThickness="0" DoubleTapped="OnRecentProjectDoubleClick"/>
-                        <ScrollViewer Grid.Row="1" MaxHeight="212" x:Name="StarterOptions" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel Spacing="10">
+                          <TextBlock Text="{DynamicResource HeadingRecent}" Foreground="{StaticResource ForgeAccent}" FontSize="16" FontWeight="SemiBold"/>
+                          <Grid x:Name="RecentFilterBar" ColumnDefinitions="*,Auto" ColumnSpacing="5" IsVisible="False">
+                            <TextBox x:Name="RecentFilter" MaxLength="200" PlaceholderText="{DynamicResource StudioRecentSearch}" AutomationProperties.Name="{DynamicResource StudioRecentSearch}" ToolTip.Tip="{DynamicResource StudioRecentKeys}" />
+                            <Button Grid.Column="1" Click="OnClearRecentFilter" Content="×" ToolTip.Tip="{DynamicResource StudioRecentClear}" AutomationProperties.Name="{DynamicResource StudioRecentClear}"/>
+                          </Grid>
+                        </StackPanel>
+                        <ListBox Grid.Row="1" x:Name="RecentProjectsList" MinHeight="92" MaxHeight="285" Background="#171E28" BorderThickness="0" DoubleTapped="OnRecentProjectDoubleClick"/>
+                        <TextBlock x:Name="RecentNoMatches" Grid.Row="1" IsVisible="False" Text="{DynamicResource StudioRecentNone}" TextWrapping="Wrap" Foreground="#BDCADB" Margin="12"/>
+                        <ScrollViewer Grid.Row="1" MaxHeight="285" x:Name="StarterOptions" HorizontalScrollBarVisibility="Disabled">
                           <StackPanel Margin="10,8" Spacing="6">
                             <TextBlock x:Name="RecentEmpty" Foreground="#B6BDCB" Text="{DynamicResource RecentEmptyHint}" TextWrapping="Wrap" FontSize="12"/>
                             <TextBlock x:Name="StarterTitle" Text="{DynamicResource ForgeQuickTitle}" FontWeight="SemiBold" Foreground="#FFC070" TextWrapping="Wrap"/>

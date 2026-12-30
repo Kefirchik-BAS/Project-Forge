@@ -24744,6 +24744,36 @@ public partial class MainWindow
                 return;
             }
             CaptureEditorView("home");
+            // Exercise the real launcher without writing any synthetic entries to the user profile.
+            var beforeStudioHistory=_studioRecent;
+            try
+            {
+                _studioRecent=[
+                    new RecentProjectEntry("Проект",Path.Combine(root.FullName,"North","Game.forge"),DateTime.UtcNow),
+                    new RecentProjectEntry("Проект",Path.Combine(root.FullName,"South","Game.forge"),DateTime.UtcNow)
+                ];
+                FilterStudioRecent();
+                RecentProjectsList.SelectedIndex=0;
+                RecentFilter.Text="проЕКт south";
+                FilterStudioRecent();
+                if(RecentProjectsList.ItemCount!=1||RecentProjectsList.SelectedItem is not null||
+                    !ReferenceEquals(RecentProjectsList.Items[0],_studioRecent[1]))
+                    throw new Exception("Launcher changed project identity during filtering");
+                RecentFilter.Text="no-match-"+Guid.NewGuid();
+                FilterStudioRecent();
+                if(!RecentNoMatches.IsVisible||StarterOptions.IsVisible||RecentActions.IsVisible)
+                    throw new Exception("Launcher empty search exposed project actions");
+                RecentFilter.Text="";
+                FilterStudioRecent();
+                await Task.Delay(100);
+                CaptureEditorView("studio-recent");
+            }
+            finally
+            {
+                _studioRecent=beforeStudioHistory;
+                RecentFilter.Text="";
+                FilterStudioRecent();
+            }
             await TraceSmokeStageAsync(nameof(VerifyProjectTemplateCatalogAsync), () => VerifyProjectTemplateCatalogAsync());
             await TraceSmokeStageAsync(nameof(VerifyCSharpSourceCheckAsync), () => VerifyCSharpSourceCheckAsync(root));
             await TraceSmokeStageAsync(nameof(VerifyCSharpParametersAsync), () => VerifyCSharpParametersAsync(root));

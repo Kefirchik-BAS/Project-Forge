@@ -134,6 +134,7 @@ public partial class MainWindow : Window
         DecorMode.SelectionChanged += (_, _) => UpdateDecorFields();
         ProjectNameInput.TextChanged += OnLauncherNameChanged;
         RecentProjectsList.ItemsSource = _recentProjectItems;
+        ConfigureStudioLauncher();
         RefreshRecentProjects();
         SetProjectOpenState(false);
         TemplateDemoOption.IsEnabled = BundledTemplate("2D-Demo") != null;
@@ -413,10 +414,9 @@ public partial class MainWindow : Window
     /// <summary>Reloads the persisted recent-project list.</summary>
     private void RefreshRecentProjects()
     {
-        _recentProjectItems.Clear();
-        foreach (var item in _recentProjects.Load()) _recentProjectItems.Add(item);
-        RecentEmpty.IsVisible = StarterOptions.IsVisible = _recentProjectItems.Count == 0;
-        RecentActions.IsVisible = !RecentEmpty.IsVisible;
+        _studioRecent = _recentProjects.Load().ToArray();
+        RecentFilter.Text = "";
+        FilterStudioRecent();
     }
 
     /// <summary>Focuses and selects the project name from the launcher sidebar.</summary>
@@ -429,7 +429,8 @@ public partial class MainWindow : Window
     /// <summary>Moves keyboard focus to the most recently opened project.</summary>
     private void OnFocusRecent(object? sender, RoutedEventArgs args)
     {
-        if (_recentProjectItems.Count == 0) { OnOpenProjectClick(sender, args); return; }
+        if (_studioRecent.Length == 0) { OnOpenProjectClick(sender, args); return; }
+        if (_recentProjectItems.Count == 0) { RecentFilter.Focus(); RecentFilter.SelectAll(); return; }
         RecentProjectsList.SelectedIndex = 0;
         RecentProjectsList.Focus();
         RecentProjectsList.ScrollIntoView(_recentProjectItems[0]);
@@ -495,16 +496,15 @@ public partial class MainWindow : Window
             var directory = Path.GetDirectoryName(snapshot.ProjectFilePath)!;
             var dialog = new Window
             {
-                Title = EditorLocalization.Get("DeleteProjectTitle"), Width = 560, Height = 290,
-                CanResize = false, WindowStartupLocation = WindowStartupLocation.CenterOwner,
-                Background = new SolidColorBrush(Color.Parse("#303440"))
+                Title = EditorLocalization.Get("DeleteProjectTitle"), Width = 600, Height = 330,
+                MinWidth = 490, MinHeight = 260, WindowStartupLocation = WindowStartupLocation.CenterOwner
             };
             var stack = new StackPanel { Spacing = 12 };
             stack.Children.Add(new TextBlock { Text = EditorLocalization.Format("DeleteProjectMessage", snapshot.Name), TextWrapping = Avalonia.Media.TextWrapping.Wrap, Foreground = Brushes.White });
             stack.Children.Add(new TextBlock { Text = EditorLocalization.Get("DeleteProjectDirectory"), Foreground = Brushes.White });
             stack.Children.Add(new TextBlock { Name = "DeleteProjectPath", Text = directory, TextWrapping = Avalonia.Media.TextWrapping.Wrap, Foreground = Brushes.White });
             var row = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right, Spacing = 8 };
-            var cancel = new Button { Name = "DeleteProjectCancel", Content = EditorLocalization.Get("Cancel"), MinWidth = 90 };
+            var cancel = new Button { Name = "DeleteProjectCancel", IsCancel = true, Content = EditorLocalization.Get("Cancel"), MinWidth = 90 };
             var remove = new Button { Name = "DeleteProjectConfirm", Content = EditorLocalization.Get("DeletePermanently"), MinWidth = 130, Background = new SolidColorBrush(Color.Parse("#7B3030")) };
             cancel.Click += (_, _) => dialog.Close(false); remove.Click += (_, _) => dialog.Close(true);
             row.Children.Add(cancel); row.Children.Add(remove);
@@ -512,7 +512,7 @@ public partial class MainWindow : Window
             row.Margin = new Thickness(0, 12, 0, 0);
             DockPanel.SetDock(row, Dock.Bottom);
             layout.Children.Add(row);
-            layout.Children.Add(new ScrollViewer { Content = stack });
+            layout.Children.Add(StudioDialog.Section(EditorLocalization.Get("DeleteProjectTitle"),new ScrollViewer { Content = stack }));
             dialog.Content = layout;
             dialog.Opened += (_, _) => cancel.Focus();
             if (await dialog.ShowDialog<bool>(this) != true) return;
@@ -2139,6 +2139,8 @@ public partial class MainWindow : Window
     /// </summary>
     private void OnWindowKeyDown(object? sender, KeyEventArgs e)
     {
+        if (!e.Handled && WelcomePanel.IsVisible && RecentFilterBar.IsVisible && e.Key==Key.F && e.KeyModifiers==KeyModifiers.Control)
+        { RecentFilter.Focus(); RecentFilter.SelectAll(); e.Handled=true; return; }
         if (_hierarchyDrag is not null)
         {
             if (e.Key == Key.Escape) CancelHierarchyDrag();
