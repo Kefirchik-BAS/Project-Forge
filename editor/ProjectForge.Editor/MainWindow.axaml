@@ -137,13 +137,8 @@
           </StackPanel>
           <TextBlock Grid.Column="2" Text="{Binding Text,ElementName=ProjectNameText}" TextTrimming="CharacterEllipsis" 
                      VerticalAlignment="Center" FontWeight="SemiBold" ToolTip.Tip="{Binding Text,ElementName=ProjectPathText}"/>
-              <Button x:Name="SceneTitleButton" Grid.Column="3" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="5,2"
-                  Click="OnViewportScenePickerClick" ToolTip.Tip="{DynamicResource SceneQuickHelp}" AutomationProperties.Name="{DynamicResource SceneQuickTitle}">
-                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="5">
-                  <TextBlock x:Name="SceneTitleText" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Foreground="#FFC070" Text="{DynamicResource DefaultSceneTitle}" FontSize="12" FontWeight="SemiBold" />
-                  <PathIcon Grid.Column="1" Width="10" Height="10" VerticalAlignment="Center" Data="M2,4 L8,10 14,4"/>
-                </Grid>
-              </Button>
+              <TextBlock Grid.Column="3" Text="{Binding Text,ElementName=SceneTitleText}" TextTrimming="CharacterEllipsis" 
+                         Foreground="{StaticResource ForgeAccent}" VerticalAlignment="Center" IsHitTestVisible="False"/>
         </Grid>
       </Border>
       <Border x:Name="ToolbarBorder" Grid.Column="1" Background="Transparent" BorderBrush="#303947" BorderThickness="0,0,0,1" Padding="4,4,10,4">
@@ -598,9 +593,17 @@
         </Border>
 
         <Border x:Name="ProjectWorkspace" IsVisible="False" Background="{StaticResource ForgePaper}" Padding="5,5">
-          <Grid RowDefinitions="*">
-            
-            <Border Background="#141B26" BorderBrush="#303947" BorderThickness="1" CornerRadius="3">
+          <Grid RowDefinitions="Auto,*">
+            <Border Margin="0,0,0,3" HorizontalAlignment="Stretch">
+              <Button x:Name="SceneTitleButton" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="5,2"
+                  Click="OnViewportScenePickerClick" ToolTip.Tip="{DynamicResource SceneQuickHelp}" AutomationProperties.Name="{DynamicResource SceneQuickTitle}">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="5">
+                  <TextBlock x:Name="SceneTitleText" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Foreground="#FFC070" Text="{DynamicResource DefaultSceneTitle}" FontSize="13" FontWeight="SemiBold" />
+                  <PathIcon Grid.Column="1" Width="10" Height="10" VerticalAlignment="Center" Data="M2,4 L8,10 14,4"/>
+                </Grid>
+              </Button>
+            </Border>
+            <Border Grid.Row="1" Background="#141B26" BorderBrush="#303947" BorderThickness="1" CornerRadius="3">
               <Grid RowDefinitions="Auto,*">
                 <Canvas Grid.Row="1" x:Name="SceneGridCanvas" IsHitTestVisible="False" />
                 <Canvas Grid.Row="1" x:Name="CameraGuideCanvas" IsHitTestVisible="False" ClipToBounds="True"/>
