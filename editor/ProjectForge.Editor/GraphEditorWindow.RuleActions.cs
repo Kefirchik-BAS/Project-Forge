@@ -180,7 +180,7 @@ internal sealed partial class GraphEditorWindow
         void SetOperation()
         {
             operation.ItemsSource=Flag()?new[]{T("RuleEnable"),T("RuleDisable"),T("RuleToggle")}:
-                new[]{T("RuleAssign"),T("RuleAdd"),T("RuleSubtract"),T("RuleMultiply")};
+                new[]{T("RuleAssign"),T("RuleAdd"),T("RuleSubtract"),T("RuleMultiply"),T("RuleDivide"),T("RuleRemainder")};
             operation.SelectedIndex=0;
         }
         bool ContextValid()=>reviewed is null||reviewed.References().All(id=>
@@ -191,7 +191,8 @@ internal sealed partial class GraphEditorWindow
         {
             RefreshOperand(operand);RefreshOperand(secondaryOperand);
             effectHelp.Text=UsesOperand()&&operand.SelectedItem is Choice source&&!Readable(source.Id)||
-                Pair()&&secondaryOperand.SelectedItem is Choice second&&!Readable(second.Id)?T("RulePendingUnavailable"):EffectHelp();
+                Pair()&&secondaryOperand.SelectedItem is Choice second&&!Readable(second.Id)?T("RulePendingUnavailable"):
+                Write()&&!Flag()&&operation.SelectedIndex is 4 or 5?T("RuleDivisorHelp"):EffectHelp();
             effectHelp.IsVisible=effectHelp.Text?.Length>0;
             if(reviewed is null)
             {
@@ -264,7 +265,7 @@ internal sealed partial class GraphEditorWindow
         operand.SelectionChanged+=(_,_)=>{if(!refreshingOperand)Visibility();};
         secondaryOperand.SelectionChanged+=(_,_)=>{if(!refreshingOperand)Visibility();};
         effectMode.SelectionChanged+=(_,_)=>changed();
-        operation.SelectionChanged+=(_,_)=>changed();
+        operation.SelectionChanged+=(_,_)=>Visibility();
         function.SelectionChanged+=(_,_)=>{if(filteringFunctions)return;reviewed=null;FilterFunctions();Visibility();};
         functionSearch.TextChanged+=(_,_)=>{FilterFunctions();Visibility();};
         configure.Click+=async(_,_)=>
@@ -365,8 +366,9 @@ internal sealed partial class GraphEditorWindow
                 throw new InvalidOperationException(T("GraphVariableInvalid"));
             if(Flag())return new(type,operation.SelectedIndex==0?1:0,Destination:target.Id,Toggle:operation.SelectedIndex==2);
             type=operation.SelectedIndex switch {1=>GraphNodeTypes.AddInt,2=>GraphNodeTypes.SubtractInt,
-                3=>GraphNodeTypes.MultiplyInt,_=>GraphNodeTypes.SetInt};
+                3=>GraphNodeTypes.MultiplyInt,4=>GraphNodeTypes.DivideInt,5=>GraphNodeTypes.ModuloInt,_=>GraphNodeTypes.SetInt};
             if(!input.HasValue&&!int.TryParse(value.Text,out amount))throw new InvalidOperationException(T("ObjInvalid"));
+            if(GraphNodeTypes.RequiresNonZero(type)&&!input.HasValue&&amount==0)throw new InvalidOperationException(T("GraphDivisorInvalid"));
             return new(type,amount,Destination:target.Id,Operand:input);
         }
         var border=new Border {Padding=new Thickness(8),CornerRadius=new CornerRadius(5),

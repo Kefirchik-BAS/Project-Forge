@@ -203,6 +203,7 @@ internal sealed partial class GraphEditorWindow
             return box;
         }
         var events = Pick(T("ObjEvent"), [],"RuleEvent");
+        var movementHelp=Label(T("RulePlayerMovementHelp"));movementHelp.IsVisible=false;right.Children.Add(movementHelp);
         var keys = Pick(T("ObjKey"), []);
         var boundaryInput=new TextBox { Name="ObjectEventThreshold",Text="0",MaxLength=11,IsVisible=false,
             PlaceholderText=T("ParamThreshold") };
@@ -413,7 +414,9 @@ internal sealed partial class GraphEditorWindow
             var type = events.SelectedIndex >= 0 && events.SelectedIndex < available.Length ? available[events.SelectedIndex] : "";
             bool watch=watches.ContainsKey(events.SelectedIndex);
             timerFields.IsVisible=type==GraphNodeTypes.Timer&&!watch;
-            ToolTip.SetTip(events,type==GraphNodeTypes.Timer?T(watch?"ParamTick":"GraphTimerTicks"):T("ObjEvent"));
+            movementHelp.IsVisible=SceneGraphDraft.IsMovementEvent(type);
+            ToolTip.SetTip(events,type==GraphNodeTypes.Timer?T(watch?"ParamTick":"GraphTimerTicks"):
+                SceneGraphDraft.IsMovementEvent(type)?T("RulePlayerMovementHelp"):T("ObjEvent"));
             boundaryInput.IsVisible=watches.TryGetValue(events.SelectedIndex,out var choice) && choice.Direction is 3 or -3;
             keys.IsVisible = SceneGraphDraft.IsKeyEvent(type);
             right.Children[right.Children.IndexOf(keys) - 1].IsVisible = keys.IsVisible;
@@ -506,7 +509,7 @@ internal sealed partial class GraphEditorWindow
             refs.ItemsSource = choices;
             refs.SelectedIndex = choices.Length == 0 ? -1 : 0;
             jump.IsEnabled = choices.Length > 0;
-            available = new[] { GraphNodeTypes.TriggerEnter, GraphNodeTypes.TriggerExit, GraphNodeTypes.KeyDown, GraphNodeTypes.KeyUp, GraphNodeTypes.Timer }
+            available = new[] { GraphNodeTypes.TriggerEnter, GraphNodeTypes.TriggerExit, GraphNodeTypes.KeyDown, GraphNodeTypes.KeyUp, GraphNodeTypes.Timer, GraphNodeTypes.MovementStart, GraphNodeTypes.MovementStop }
                 .Where(type => _draft.ObjectEventAvailable(owner.Id, type)).ToArray();
             watches.Clear();
             var eventNames=available.Select(type=>NodeLabel(type)).ToList();

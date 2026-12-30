@@ -801,6 +801,23 @@ public partial class MainWindow
                 throw new Exception("Read UI lost exact source or pending result UUID.");
             Click(editor.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
             await Until(()=>ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Snapshot creation not one Undo.");
+            objects=await OpenObjects();Select(objects,a.Id);Find<TextBox>(objects,"RuleTitle").Text="Player movement start";
+            var movement=Find<ComboBox>(objects,"RuleEvent");
+            movement.SelectedItem=movement.Items.Cast<object>().Single(o=>o.ToString()==EditorLocalization.Get("GraphMovementStart"));
+            if(!objects.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text==EditorLocalization.Get("RulePlayerMovementHelp")&&t.IsEffectivelyVisible))
+                throw new Exception("Global player movement scope was not visible.");
+            Click(Find<Button>(objects,"RuleCreate"));
+            await Until(()=>!objects.IsVisible&&!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Movement rule not created.");
+            var movementDoc=editor.ObjectScriptDocumentForSmoke;
+            if(movementDoc.Events.Count(e=>e.EventTypeId==GraphNodeTypes.MovementStart)!=1||
+                !movementDoc.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.SetVisible&&SceneGraphDraft.ReadId(n,"entity_id")==a.Id&&!baseline.Nodes.Any(old=>old.Id==n.Id)))
+                throw new Exception("Movement UI lost selected target.");
+            objects=await OpenObjects();Select(objects,b.Id);
+            if(Find<ComboBox>(objects,"RuleEvent").Items.Cast<object>().Any(o=>o.ToString()==EditorLocalization.Get("GraphMovementStart")))
+                throw new Exception("Duplicate global movement event offered on a second object.");
+            objects.Close();await Until(()=>!objects.IsVisible,"Movement review did not close.");
+            Click(editor.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
+            await Until(()=>ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Movement rule not one Undo.");
 
         }
         finally{editor.Close(false);await opened;}
@@ -836,6 +853,56 @@ public partial class MainWindow
         VerifyObjectPhysicsRules();
         VerifyCompoundObjectConditions();
         VerifyObjectSnapshotRules();
+        VerifyMovementRuleEvents();
+    }
+
+    /// <summary>Movement is one global player event per scene; a portable copy uses the destination scene's player.</summary>
+    private static void VerifyMovementRuleEvents()
+    {
+        Guid a=Guid.NewGuid(),b=Guid.NewGuid();
+        var graph=SceneGraphDraft.Create("Player movement",[],sceneEntities:[a,b]);
+        var points=graph.SaveObjectParameter(a,"A","Points",95);
+        var original=graph.Document;
+        try
+        {
+            graph.CreateObjectRule(a,"Invalid division",GraphNodeTypes.MovementStart,"",
+                [new(GraphNodeTypes.DivideInt,0,Destination:points)],[],null,"",0);
+            throw new Exception("Zero divisor accepted.");
+        }
+        catch(InvalidOperationException){}
+        if(!ReferenceEquals(original,graph.Document))throw new Exception("Invalid division changed graph.");
+        var start=graph.CreateObjectRule(a,"When player moves",GraphNodeTypes.MovementStart,"",
+            [new(GraphNodeTypes.DivideInt,4,Destination:points),new(GraphNodeTypes.ModuloInt,7,Destination:points),
+             new(GraphNodeTypes.SetOpacity,Operand:points)],[],null,"",0);
+        if(graph.ObjectEventAvailable(a,GraphNodeTypes.MovementStart)||graph.ObjectEventAvailable(b,GraphNodeTypes.MovementStart)||
+            !graph.ObjectEventAvailable(b,GraphNodeTypes.MovementStop))throw new Exception("Global movement event availability incorrect.");
+        var stop=graph.CreateObjectRule(a,"When player stops",GraphNodeTypes.MovementStop,"",
+            [new(GraphNodeTypes.SetVisible,Visible:false)],[],null,"",0);
+        var authored=graph.Document;
+        var instance=graph.Compile().Instantiate();instance.Start();
+        if(instance.MovementChanged(true,GraphCompiler.MaxNodes).Commands.Single() is not {Kind:GraphGameCommandKind.SetOpacity,EntityId:var e,Value:2}||e!=a||
+            instance.ReadInt(points)!=2||instance.MovementChanged(false,GraphCompiler.MaxNodes).Commands.Single() is not
+                {Kind:GraphGameCommandKind.SetVisible,EntityId:var stopped,Visible:false}||stopped!=a)
+            throw new Exception("Movement event and integer operation sequencing.");
+        var package=GraphObjectScriptPackageFile.Parse(GraphObjectScriptPackageFile.Serialize(graph.ExportObjectScript(start,a,"Movement events",[stop])));
+        try{graph.ValidateObjectScriptAttachment(package,b);throw new Exception("Duplicate global event attachment accepted.");}
+        catch(InvalidDataException){}
+        if(!ReferenceEquals(authored,graph.Document))throw new Exception("Rejected global event mutated graph.");
+        var target=SceneGraphDraft.Create("Second scene",[],sceneEntities:[b]);
+        var targetBefore=target.Document;target.AttachObjectScript(package,b);
+        var attached=target.Compile().Instantiate();attached.Start();
+        if(attached.MovementChanged(true,GraphCompiler.MaxNodes).Commands.Single() is not {Kind:GraphGameCommandKind.SetOpacity,EntityId:var e2,Value:2}||e2!=b||
+            attached.MovementChanged(false,GraphCompiler.MaxNodes).Commands.Single() is not {Kind:GraphGameCommandKind.SetVisible,EntityId:var e3,Visible:false}||e3!=b||
+            target.Document.Variables.Single().Id==points)throw new Exception("Movement script independent attachment incorrect.");
+        target.Undo(false);if(!ReferenceEquals(targetBefore,target.Document))throw new Exception("Movement package not one Undo.");
+        var rollback=SceneGraphDraft.Create("Divisor rollback",[],sceneEntities:[a]);
+        var counter=rollback.SaveObjectParameter(a,"A","Counter",10);var zero=rollback.AddVariable("Divisor",0);
+        rollback.CreateObjectRule(a,"Divide by variable",GraphNodeTypes.KeyDown,"K",
+            [new(GraphNodeTypes.AddInt,1,Destination:counter),new(GraphNodeTypes.DivideInt,Destination:counter,Operand:zero)],[],null,"",0);
+        var executing=rollback.Compile().Instantiate();executing.Start();
+        try{executing.KeyChanged("K",true,GraphCompiler.MaxNodes);throw new Exception("Zero variable divisor succeeded.");}
+        catch(GraphDiagnosticException error){if(error.Code!="GRAPH_DIVIDE_ZERO")throw;}
+        if(executing.ReadInt(counter)!=10)throw new Exception("Divisor error committed a partial write.");
     }
 
     /// <summary>Read samples only for the two exact objects; copies must query their own live state.</summary>
