@@ -5,15 +5,30 @@ namespace ProjectForge.Editor;
 /// <summary>Original, offline 2D animation artwork. Every preview frame and ordinary atlas use the same drawing routine.</summary>
 internal static class ReadyAnimationCatalog
 {
+    internal enum Category { Rewards,Environment,Mechanisms,Effects }
     internal sealed record Entry(string Id,int Fps,bool Loop);
     internal const int Size=64,Frames=8,Columns=4,Rows=2;
     internal static readonly IReadOnlyList<Entry> Entries=Array.AsReadOnly(new Entry[]
     {
         new("CoinSpin",12,true),new("GemSpin",12,true),new("Flame",14,true),new("OrbPulse",10,true),
         new("Portal",12,true),new("Beacon",8,true),new("HeartPulse",10,true),new("LeafDrift",9,false),
-        new("Smoke",12,false),new("WaterRipple",12,false),new("Sparkle",14,false),new("StarBurst",16,false)
+        new("Smoke",12,false),new("WaterRipple",12,false),new("Sparkle",14,false),new("StarBurst",16,false),
+        new("KeyShine",12,true),new("ChestBounce",10,true),new("CrystalRise",10,true),
+        new("RainFall",14,true),new("SnowDrift",9,true),new("DustPuff",14,false),
+        new("GearTurn",12,true),new("FanSpin",16,true),new("DoorSlide",12,false),
+        new("ShieldPulse",10,true),new("HealPulse",12,false),new("ImpactRing",16,false)
     });
     internal static string NameKey(Entry entry)=>"ReadyAnimation"+entry.Id;
+    internal static string CategoryKey(Category category)=>"ReadyAnimationCategory"+category;
+    /// <summary>Stable task-oriented categories for quicker discovery in the ready clip picker.</summary>
+    internal static Category CategoryOf(Entry entry)=>entry.Id switch
+    {
+        "CoinSpin" or "GemSpin" or "HeartPulse" or "KeyShine" or "ChestBounce" or "CrystalRise"=>Category.Rewards,
+        "Flame" or "LeafDrift" or "Smoke" or "WaterRipple" or "RainFall" or "SnowDrift" or "DustPuff"=>Category.Environment,
+        "Portal" or "Beacon" or "GearTurn" or "FanSpin" or "DoorSlide"=>Category.Mechanisms,
+        "OrbPulse" or "Sparkle" or "StarBurst" or "ShieldPulse" or "HealPulse" or "ImpactRing"=>Category.Effects,
+        _=>throw new ArgumentOutOfRangeException(nameof(entry))
+    };
 
     /// <summary>Stable palette, transparent background and bounded vector geometry. No external files.</summary>
     private static void Draw(SKCanvas canvas,Entry entry,int index)
@@ -160,6 +175,133 @@ internal static class ReadyAnimationCatalog
                     Line(32+dx*r*.65f,32+dy*r*.65f,32+dx*r,32+dy*r,2.6f,0xFFF0B7,alpha);
                 }
                 Star(32,32,Math.Max(1,12*(1-(float)p)),0xFFF4D1,alpha);break;
+            }
+            case "KeyShine":
+            {
+                float y=32+3*sin;
+                Ring(22,y-6,9,5,0x855627);Ring(22,y-7,8,4,0xEFB34C);
+                Line(28,y-1,49,y+20,7,0x98652C);Line(28,y-2,49,y+19,4.5f,0xF5CB6D);
+                Line(40,y+10,47,y+3,4,0xF5CB6D);Line(45,y+15,51,y+9,4,0xF5CB6D);
+                Star(22+7*cos,y-10,3+2*(1+sin),0xFFF4BC);break;
+            }
+            case "ChestBounce":
+            {
+                float y=4*sin;
+                Oval(32,53,21,4,0x18283E,110);canvas.Save();canvas.Translate(0,y);
+                Polygon(0x754F40,255,(10,29),(15,19),(49,19),(54,29),(54,48),(10,48));
+                Polygon(0xBB8050,255,(12,29),(16,21),(48,21),(52,29),(52,36),(12,36));
+                Polygon(0x9B6848,255,(12,36),(52,36),(52,47),(12,47));
+                Line(16,30,48,30,2,0xE8B56B);Line(18,23,18,47,3,0xC69B64);Line(46,23,46,47,3,0xC69B64);
+                Oval(32,36,5,6,0xF0C46E);Circle(32,36,1.8f,0x755239);canvas.Restore();break;
+            }
+            case "CrystalRise":
+            {
+                float y=32+4*sin;
+                Oval(32,55,17,3.8f,0x232E45,100);
+                Circle(32,y,21,0x61C5D8,28);
+                Polygon(0x286D95,255,(32,y-23),(46,y-7),(41,y+14),(32,y+22),(20,y+9),(18,y-7));
+                Polygon(0xA1E6EC,255,(32,y-23),(32,y+22),(18,y-7));
+                Polygon(0x56B8CD,255,(32,y-23),(46,y-7),(32,y+22));
+                Polygon(0xDAFBF3,200,(32,y-23),(28,y-3),(20,y-7));
+                Star(42,y-12,3+1.5f*cos,0xE8FFFF);break;
+            }
+            case "RainFall":
+            {
+                for(int i=0;i<8;i++)
+                {
+                    float x=8+i*7,y=7+46*(float)((t+i*.337)%1);
+                    byte alpha=Fade(Math.Min(1,Math.Min(y/8,(57-y)/8)));
+                    Line(x,y,x-3,y+8,1.7f,0x81CFE8,alpha);
+                    if(y>44)Oval(x-3,54,4+(y-44)*.35f,1.5f,0xB7F0F6,Fade((57-y)/13));
+                }
+                break;
+            }
+            case "SnowDrift":
+            {
+                for(int i=0;i<5;i++)
+                {
+                    double q=(t+i*.23)%1;
+                    float x=12+i*9+4*(float)Math.Sin(q*2*Math.PI+i),y=8+46*(float)q,r=3+i%2;
+                    byte a=Fade(Math.Min(1,Math.Min(q*8,(1-q)*8)));
+                    for(int arm=0;arm<3;arm++)
+                    {
+                        double theta=angle+arm*Math.PI/3;float dx=r*(float)Math.Cos(theta),dy=r*(float)Math.Sin(theta);
+                        Line(x-dx,y-dy,x+dx,y+dy,1.2f,0xD5F3FF,a);
+                    }
+                }
+                break;
+            }
+            case "DustPuff":
+            {
+                for(int i=0;i<8;i++)
+                {
+                    double a=i*2.399;float x=32+(float)Math.Cos(a)*(5+18*(float)p),y=42+(float)Math.Sin(a)*(3+12*(float)p);
+                    float r=3+6*(float)p;byte alpha=Fade((1-p)*(.45+.04*(i%3)));
+                    Circle(x,y,r,0xB59B80,alpha);Circle(x-1,y-1,r*.7f,0xD7C2A0,alpha);
+                }
+                break;
+            }
+            case "GearTurn":
+            {
+                Circle(32,32,22,0x364554);Circle(32,32,19,0x748A9F);
+                for(int i=0;i<7;i++)
+                {
+                    double a=angle+i*2*Math.PI/7;float x=(float)Math.Cos(a),y=(float)Math.Sin(a);
+                    Line(32+x*18,32+y*18,32+x*25,32+y*25,7,0x70889E);
+                    Circle(32+x*12,32+y*12,3,0xB0BEC8);
+                }
+                Circle(32,32,8,0x394751);Ring(32,32,10,2,0xCAD5DD);break;
+            }
+            case "FanSpin":
+            {
+                Ring(32,32,26,3,0x364B5C);Ring(32,32,23,1.5f,0x6C8599);
+                canvas.Save();canvas.Translate(32,32);canvas.RotateDegrees(index*45);
+                for(int i=0;i<3;i++)
+                {
+                    canvas.RotateDegrees(120);
+                    Polygon(0x72A8B5,255,(0,-5),(-8,-20),(5,-24),(13,-15),(6,-3));
+                    Line(1,-6,5,-18,1.8f,0xB5D9D9);
+                }
+                canvas.Restore();Circle(32,32,7,0x394D59);Circle(30,30,3,0xBDCDD0);break;
+            }
+            case "DoorSlide":
+            {
+                Ring(32,32,26,2,0x526576,60);
+                Polygon(0x364652,255,(8,8),(56,8),(56,56),(8,56));
+                Polygon(0x26343F,255,(13,13),(51,13),(51,51),(13,51));
+                float slide=16*(float)p;
+                Polygon(0x74909D,255,(13,13),(31-slide,13),(31-slide,51),(13,51));
+                Polygon(0x78949F,255,(33+slide,13),(51,13),(51,51),(33+slide,51));
+                Line(8,8,56,8,3,0xA0B1B7);Line(8,56,56,56,3,0x657987);
+                Circle(15,10,2.4f,0x72D9A2);Circle(49,10,2.4f,p>.8?0x72D9A2u:0xF2B561u);break;
+            }
+            case "ShieldPulse":
+            {
+                float radius=21+3*sin;Circle(32,32,radius+4,0x60C7F5,25);
+                Polygon(0x3B86BD,110,(32,8),(52,17),(48,43),(32,56),(16,43),(12,17));
+                Line(32,8,52,17,2,0xB4E9FF);Line(52,17,48,43,2,0x8CD5F9);
+                Line(48,43,32,56,2,0xB4E9FF);Line(32,56,16,43,2,0x8CD5F9);
+                Line(16,43,12,17,2,0xB4E9FF);Line(12,17,32,8,2,0x8CD5F9);
+                Ring(32,32,radius,1.3f,0xA3E8F7,Fade(.52+.3*sin));break;
+            }
+            case "HealPulse":
+            {
+                byte alpha=Fade(1-p);float y=34-8*(float)p;
+                Ring(32,32,8+21*(float)p,2,0x8AE9AA,alpha);
+                Line(32,y-9,32,y+9,6,0xA2EFB5,alpha);Line(23,y,41,y,6,0xA2EFB5,alpha);
+                for(int i=0;i<4;i++){double a=i*Math.PI/2+.5;Star(32+18*(float)Math.Cos(a),32+18*(float)Math.Sin(a),3+2*sin,0xD8F7C8,alpha);}
+                break;
+            }
+            case "ImpactRing":
+            {
+                float r=5+23*(float)p;byte alpha=Fade(1-p);
+                Ring(32,32,r,2.8f,0xDCEBF2,alpha);
+                for(int i=0;i<7;i++)
+                {
+                    double a=i*2*Math.PI/7+.3;float dx=(float)Math.Cos(a),dy=(float)Math.Sin(a);
+                    Line(32+dx*r*.65f,32+dy*r*.65f,32+dx*r,32+dy*r,2,0xF4C78D,alpha);
+                }
+                Circle(32,32,Math.Max(1,8*(1-(float)p)),0xFFF2CD,alpha);break;
             }
             default:throw new ArgumentOutOfRangeException(nameof(entry));
         }

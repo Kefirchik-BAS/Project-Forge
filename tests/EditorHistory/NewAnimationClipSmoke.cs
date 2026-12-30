@@ -181,7 +181,7 @@ public partial class MainWindow
         async Task Until(Func<bool> done,string error)
         {for(int i=0;i<250&&!done();i++)await Task.Delay(20);if(!done())throw new Exception(error);}
 
-        if(ReadyAnimationCatalog.Entries.Count!=12)throw new Exception("Ready animation catalog count");
+        if(ReadyAnimationCatalog.Entries.Count!=24||ReadyAnimationCatalog.Entries.Select(ReadyAnimationCatalog.CategoryOf).Distinct().Count()!=4)throw new Exception("Ready animation catalog count");
         var hashes=new HashSet<string>();
         foreach(var entry in ReadyAnimationCatalog.Entries)
         {
@@ -240,7 +240,16 @@ public partial class MainWindow
             if(ReadyAnimationClipButton.IsEnabled)throw new Exception("Ready animation ignored locked object.");
             _fixedObjects.Remove(entity.Id);RefreshHierarchy(entity.Id);
             var dlg=await Open();
-            await Until(()=>Find<ListBox>(dlg,"ReadyAnimationList").Items.Count==12,"Ready animation catalog not visible.");
+            await Until(()=>Find<ListBox>(dlg,"ReadyAnimationList").Items.Count==24,"Ready animation catalog not visible.");
+            var category=Find<ComboBox>(dlg,"ReadyAnimationCategory");
+            category.SelectedItem=category.Items.Cast<object>().Single(o=>o.ToString()==EditorLocalization.Get("ReadyAnimationCategoryMechanisms"));
+            await Until(()=>Find<ListBox>(dlg,"ReadyAnimationList").Items.Count==5,"Ready animation category did not filter.");
+            Find<TextBox>(dlg,"ReadyAnimationSearch").Text="SnowDrift";
+            await Until(()=>Find<ListBox>(dlg,"ReadyAnimationList").Items.Count==0&&!Find<Button>(dlg,"ReadyAnimationApply").IsEnabled,
+                "Ready animation combined filters allowed a stale choice.");
+            category.SelectedItem=category.Items.Cast<object>().Single(o=>o.ToString()==EditorLocalization.Get("ReadyAnimationCategoryEnvironment"));
+            await Until(()=>Find<ListBox>(dlg,"ReadyAnimationList").Items.Count==1&&Find<Button>(dlg,"ReadyAnimationApply").IsEnabled,
+                "New ready animation unavailable through category and search.");
             await Close(dlg,"ReadyAnimationCancel");
             if(!ReferenceEquals(baseline,_currentScene)||!Directory.GetFiles(folder).Order().SequenceEqual(initial)||UndoMenu.IsEnabled)
                 throw new Exception("Ready animation browsing changed scene or files.");

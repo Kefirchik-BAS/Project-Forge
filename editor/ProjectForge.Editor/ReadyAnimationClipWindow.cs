@@ -14,10 +14,14 @@ internal sealed class ReadyAnimationClipWindow : Window
 {
     internal sealed record Result(ReadyAnimationCatalog.Entry Entry,string Name,int Fps,bool Loop);
     private sealed record Row(ReadyAnimationCatalog.Entry Entry,string Title,Bitmap Thumbnail);
+    private sealed record CategoryRow(ReadyAnimationCatalog.Category? Value,string Title)
+    {public override string ToString()=>Title;}
     private readonly Row[] _rows;
     private readonly HashSet<string> _existing;
     private readonly int _capacity;
+    private readonly ComboBox _category=new(){Name="ReadyAnimationCategory",MinWidth=160};
     private readonly TextBox _search=new(){Name="ReadyAnimationSearch",MaxLength=128};
+    private readonly TextBlock _count=new(){Name="ReadyAnimationCount",Opacity=.8};
     private readonly ListBox _list=new(){Name="ReadyAnimationList"};
     private readonly Image _preview=new(){Name="ReadyAnimationPreview",Width=180,Height=180,Stretch=Stretch.Uniform};
     private readonly TextBlock _title=new(){FontSize=21,FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap};
@@ -61,16 +65,22 @@ internal sealed class ReadyAnimationClipWindow : Window
                 {
                     new TextBlock{Text=row.Title,FontWeight=FontWeight.SemiBold},
                     new TextBlock{Text=EditorLocalization.Format("ReadyAnimationDetails",ReadyAnimationCatalog.Frames,row.Entry.Fps)
-                        +" · "+T(row.Entry.Loop?"ReadyAnimationModeLoop":"ReadyAnimationModeOnce"),FontSize=11,Opacity=.8}
+                        +" · "+T(row.Entry.Loop?"ReadyAnimationModeLoop":"ReadyAnimationModeOnce"),FontSize=11,Opacity=.8},
+                    new TextBlock{Text=T(ReadyAnimationCatalog.CategoryKey(ReadyAnimationCatalog.CategoryOf(row.Entry))),FontSize=11,Opacity=.75}
                 }}
             }
         });
         _search.PlaceholderText=T("ResourceSearch");
+        _category.ItemsSource=new[]{new CategoryRow(null,T("PrototypeGalleryAll"))}.Concat(Enum.GetValues<ReadyAnimationCatalog.Category>()
+            .Select(c=>new CategoryRow(c,T(ReadyAnimationCatalog.CategoryKey(c))))).ToArray();
+        _category.SelectedIndex=0;
+        var filters=new Grid{ColumnDefinitions=new("Auto,*"),ColumnSpacing=8};
+        filters.Children.Add(_category);Grid.SetColumn(_search,1);filters.Children.Add(_search);
         var header=new StackPanel{Spacing=6,Children=
         {
             new TextBlock{Text=Title,FontSize=21,FontWeight=FontWeight.SemiBold},
             new TextBlock{Text=target,FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap},
-            new TextBlock{Text=T("ReadyAnimationHelp"),Opacity=.85,TextWrapping=TextWrapping.Wrap},_search
+            new TextBlock{Text=T("ReadyAnimationHelp"),Opacity=.85,TextWrapping=TextWrapping.Wrap},filters,_count
         }};
         var replay=new Button{Name="ReadyAnimationReplay",Content=T("ReadyAnimationReplay")};
         replay.Click+=(_,_)=>Restart();
@@ -88,7 +98,7 @@ internal sealed class ReadyAnimationClipWindow : Window
         var footer=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Spacing=8,Children={cancel,_apply}};
         var root=new Grid{RowDefinitions=new("Auto,*,Auto"),RowSpacing=10,Margin=new Thickness(14)};
         root.Children.Add(header);Grid.SetRow(body,1);root.Children.Add(body);Grid.SetRow(footer,2);root.Children.Add(footer);Content=root;
-        _search.TextChanged+=(_,_)=>Refresh();
+        _search.TextChanged+=(_,_)=>Refresh();_category.SelectionChanged+=(_,_)=>Refresh();
         _list.SelectionChanged+=(_,_)=>{if(!_refreshing)ShowSelection();};
         _name.TextChanged+=(_,_)=>Validate();
         _fps.TextChanged+=(_,_)=>{Validate();UpdateInterval();};
@@ -105,13 +115,16 @@ internal sealed class ReadyAnimationClipWindow : Window
     private bool Matches(Row row)
     {
         var words=(_search.Text??"").Split(' ',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries);
-        return words.All(word=>row.Title.Contains(word,StringComparison.OrdinalIgnoreCase)||row.Entry.Id.Contains(word,StringComparison.OrdinalIgnoreCase));
+        var category=(_category.SelectedItem as CategoryRow)?.Value;
+        return (category is null||ReadyAnimationCatalog.CategoryOf(row.Entry)==category)&&words.All(word=>
+            row.Title.Contains(word,StringComparison.OrdinalIgnoreCase)||row.Entry.Id.Contains(word,StringComparison.OrdinalIgnoreCase));
     }
     private void Refresh()
     {
         var selected=(_list.SelectedItem as Row)?.Entry;
         var shown=_rows.Where(Matches).ToArray();
         _refreshing=true;_list.ItemsSource=shown;_list.SelectedItem=shown.FirstOrDefault(r=>r.Entry==selected)??shown.FirstOrDefault();_refreshing=false;
+        _count.Text=EditorLocalization.Format("PrototypeGalleryCount",shown.Length,_rows.Length);
         ShowSelection();
     }
     private void ReleaseFrames()
