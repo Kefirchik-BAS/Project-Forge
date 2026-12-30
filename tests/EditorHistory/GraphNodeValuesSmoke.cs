@@ -628,6 +628,33 @@ public partial class MainWindow
             if(energyWorld.ReadInt(energy.Key)!=5)throw new Exception("Created recharge rule exceeded or missed bound.");
             Click(editor.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
             await Until(()=>ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Parameter and rule were not one Undo.");
+            objects=await OpenObjects();Select(objects,b.Id);
+            Click(Find<Button>(objects,"MechanicRecipesButton"));
+            await Until(()=>objects.OwnedWindows.Any(w=>w.IsVisible&&w.Name=="MechanicRecipesWindow"),"Mechanic picker unavailable.");
+            var mechanicWindow=objects.OwnedWindows.Single(w=>w.IsVisible&&w.Name=="MechanicRecipesWindow");
+            var mechanicList=Find<ListBox>(mechanicWindow,"MechanicList");
+            if(mechanicList.Items.Cast<GraphMechanicRecipeCatalog.Mechanic>().Any(m=>m.Id is "HoldDrive" or "AreaLight" or "MovementAnimation"))
+                throw new Exception("Incompatible mechanic offered.");
+            Find<TextBox>(mechanicWindow,"MechanicSearch").Text=EditorLocalization.Get("MechanicHoldGhost");
+            await Until(()=>mechanicList.Items.Count==1,"Hold mechanic search failed.");
+            Find<TextBox>(mechanicWindow,"MechanicX").Text="55";
+            var createMechanic=Find<Button>(mechanicWindow,"MechanicCreate");
+            await Until(()=>createMechanic.IsEnabled&&Find<TextBlock>(mechanicWindow,"MechanicPreview").Text!.Contains("55"),"Mechanic preview unavailable.");
+            if(!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke))throw new Exception("Mechanic preview edited graph.");
+            Click(createMechanic);
+            await Until(()=>!objects.IsVisible&&!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Mechanic creation did not finish.");
+            var mechanicGraph=editor.ObjectScriptDocumentForSmoke;
+            var pairEvents=mechanicGraph.Events.Where(e=>!baseline.Events.Any(old=>old.Id==e.Id)).ToArray();
+            if(pairEvents.Length!=2)throw new Exception("Paired mechanic did not create both events.");
+            string? heldKey=SceneGraphDraft.ReadValue(mechanicGraph.Nodes.Single(n=>n.Id==pairEvents[0].EntryNodeId),"key");
+            if(heldKey is null||SceneGraphDraft.ReadValue(mechanicGraph.Nodes.Single(n=>n.Id==pairEvents[1].EntryNodeId),"key")!=heldKey)
+                throw new Exception("Paired mechanic key not shared.");
+            var mechanicWorld=new SceneGraphDraft(mechanicGraph,[],sceneEntities:[a.Id,b.Id,body.Id]).Compile().Instantiate();mechanicWorld.Start();
+            if(mechanicWorld.KeyChanged(heldKey,true,GraphCompiler.MaxNodes).Commands.Single() is not {Kind:GraphGameCommandKind.SetOpacity,Value:55}||
+                mechanicWorld.KeyChanged(heldKey,false,GraphCompiler.MaxNodes).Commands.Single() is not {Kind:GraphGameCommandKind.SetOpacity,Value:100})
+                throw new Exception("Configured mechanic dispatch differs.");
+            Click(editor.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
+            await Until(()=>ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Paired mechanic was not one Undo.");
             objects=await OpenObjects();Select(objects,a.Id);
             refs=Find<ListBox>(objects,"ObjectScriptsReferences");
             await Until(()=>refs.Items.Count==4,"Expected both actions and their events.");
@@ -1036,6 +1063,33 @@ public partial class MainWindow
             GraphRuleRecipeCatalog.Compatible(graph,a).Length!=catalogue.Length||
             GraphRuleRecipeCatalog.Compatible(graph,plain).Any(r=>r.Id is not ("DelayedHide" or "DelayedShow" or "KeyReveal" or "KeyHide" or "KeyGhost" or "ReleaseOpaque" or "KeyMirror" or "KeyFocus")))
             throw new Exception("Recipe compatibility catalogue differs.");
+        foreach(var mechanic in GraphMechanicRecipeCatalog.Compatible(graph,a))
+        {
+            string key=GraphMechanicRecipeCatalog.FreeKeys(graph,mechanic).FirstOrDefault()??"";
+            var prepared=graph.PrepareMechanic(a,mechanic.Id,key,mechanic.DefaultX,mechanic.DefaultY);
+            if(!ReferenceEquals(before,graph.Document)||prepared.Candidate.Events.Length!=before.Events.Length+2)
+                throw new Exception("Mechanic preview changed graph or missed an event.");
+            graph.ApplyMechanic(prepared);
+            var pair=graph.Compile().Instantiate();pair.Start();
+            var first=mechanic.First switch
+            {
+                GraphNodeTypes.KeyDown=>pair.KeyChanged(key,true,GraphCompiler.MaxNodes).Commands,
+                GraphNodeTypes.TriggerEnter=>pair.Enter(a).Commands,
+                _=>pair.MovementChanged(true,GraphCompiler.MaxNodes).Commands
+            };
+            var second=mechanic.Second switch
+            {
+                GraphNodeTypes.KeyUp=>pair.KeyChanged(key,false,GraphCompiler.MaxNodes).Commands,
+                GraphNodeTypes.TriggerExit=>pair.Exit(a).Commands,
+                _=>pair.MovementChanged(false,GraphCompiler.MaxNodes).Commands
+            };
+            var steps=GraphMechanicRecipeCatalog.Actions(mechanic,mechanic.DefaultX,mechanic.DefaultY);
+            if(first.Length!=steps.First.Length||second.Length!=steps.Second.Length||first.Concat(second).Any(c=>c.EntityId!=a))
+                throw new Exception("Paired mechanic dispatch differs: "+mechanic.Id);
+            var portable=graph.ExportObjectScript(prepared.First,a,mechanic.Title,[prepared.Second]);
+            if(portable.Events.Length!=2)throw new Exception("Mechanic not reusable as a two-event script.");
+            graph.Undo(false);if(!ReferenceEquals(before,graph.Document))throw new Exception("Mechanic was not one Undo.");
+        }
         foreach(var recipe in catalogue)
         {
             if(!Enum.GetValues<GraphRuleRecipeCatalog.Category>().Skip(1).Any(c=>GraphRuleRecipeCatalog.Matches(recipe,c))||

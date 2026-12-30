@@ -1,0 +1,97 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using ProjectForge.VisualLogic;
+
+namespace ProjectForge.Editor;
+
+internal sealed partial class GraphEditorWindow
+{
+    /// <summary>Configure both event paths together, then install the exact reviewed graph in one edit.</summary>
+    private async Task<SceneGraphDraft.PreparedMechanic?> ChooseMechanicAsync(Window owner,ForgeSceneEntity entity)
+    {
+        var source=_draft.Document;
+        var available=GraphMechanicRecipeCatalog.Compatible(_draft,entity.Id);
+        var dialog=new Window{Name="MechanicRecipesWindow",Title=T("MechanicRecipes"),Width=720,Height=510,
+            MinWidth=460,MinHeight=350,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var layout=new Grid{Margin=new Thickness(12),RowDefinitions=new RowDefinitions("Auto,*,Auto"),ColumnDefinitions=new ColumnDefinitions("2*,3*"),ColumnSpacing=12,RowSpacing=8};
+        var search=new TextBox{Name="MechanicSearch",PlaceholderText=T("RuleRecipeSearch"),MaxLength=128};
+        layout.Children.Add(search);
+        var list=new ListBox{Name="MechanicList"};Grid.SetRow(list,1);layout.Children.Add(list);
+        var right=new StackPanel{Spacing=6};
+        right.Children.Add(ObjectCard(entity));
+        var description=Label("");right.Children.Add(description);
+        var keyLabel=Label(T("ObjKey"));
+        var keys=new ComboBox{Name="MechanicKey",HorizontalAlignment=HorizontalAlignment.Stretch};
+        right.Children.Add(keyLabel);right.Children.Add(keys);
+        var xLabel=Label("");var x=new TextBox{Name="MechanicX",MaxLength=11};
+        var yLabel=Label("");var y=new TextBox{Name="MechanicY",MaxLength=11};
+        right.Children.Add(xLabel);right.Children.Add(x);right.Children.Add(yLabel);right.Children.Add(y);
+        var preview=Label("");preview.Name="MechanicPreview";right.Children.Add(preview);
+        right.Children.Add(Label(T("MechanicHelp")));
+        var scroll=new ScrollViewer{Content=right};Grid.SetColumn(scroll,1);Grid.SetRowSpan(scroll,2);layout.Children.Add(scroll);
+        var buttons=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right};
+        var add=MakeButton("MechanicCreate",()=>{});add.Name="MechanicCreate";buttons.Children.Add(add);
+        buttons.Children.Add(MakeButton("Cancel",()=>dialog.Close(null)));Grid.SetColumnSpan(buttons,2);Grid.SetRow(buttons,2);layout.Children.Add(buttons);
+        dialog.Content=layout;
+        SceneGraphDraft.PreparedMechanic? prepared=null;bool changing=false;
+        string Step(SceneGraphDraft.RuleAction step)=>step.Type==GraphNodeTypes.SetVisible?T(step.Visible?"ObjShow":"ObjHide"):
+            NodeLabel(step.Type)+(step.Type==GraphNodeTypes.ControlAnimation?" · "+AnimationActionLabel(step.Text!):
+                GraphNodeTypes.IsPairPhysics2DCommand(step.Type)?$" · X: {step.Amount}, Y: {step.SecondaryAmount}":
+                SceneGraphDraft.RuleVisualNumber(step.Type)?" · "+step.Amount:"");
+        void Review()
+        {
+            prepared=null;add.IsEnabled=false;preview.Text="";
+            if(list.SelectedItem is not GraphMechanicRecipeCatalog.Mechanic mechanic||!ReferenceEquals(source,_draft.Document))return;
+            try
+            {
+                int first=0,second=0;
+                if(x.IsVisible&&!int.TryParse(x.Text,out first)||y.IsVisible&&!int.TryParse(y.Text,out second))
+                    throw new InvalidOperationException(T("ObjInvalid"));
+                string key=(keys.SelectedItem as ChoiceKey)?.Code??"";
+                prepared=_draft.PrepareMechanic(entity.Id,mechanic.Id,key,first,second);
+                var actions=GraphMechanicRecipeCatalog.Actions(mechanic,first,second);
+                preview.Text=NodeLabel(mechanic.First)+(keys.IsVisible?" · "+keys.SelectedItem:"")+"\n"+
+                    string.Join("\n",actions.First.Select((step,i)=>(i+1)+". "+Step(step)))+"\n\n"+
+                    NodeLabel(mechanic.Second)+(keys.IsVisible?" · "+keys.SelectedItem:"")+"\n"+
+                    string.Join("\n",actions.Second.Select((step,i)=>(i+1)+". "+Step(step)));
+                add.IsEnabled=true;
+            }
+            catch(GraphDiagnosticException error){preview.Text=DiagnosticText(error);}
+            catch(InvalidOperationException error){preview.Text=error.Message;}
+        }
+        void Select()
+        {
+            changing=true;
+            try
+            {
+                var mechanic=list.SelectedItem as GraphMechanicRecipeCatalog.Mechanic;
+                description.Text=mechanic?.Description??T("ObjScriptLibrarySelect");
+                keyLabel.IsVisible=keys.IsVisible=mechanic is not null&&SceneGraphDraft.IsKeyEvent(mechanic.First);
+                var free=mechanic is null?[]:GraphMechanicRecipeCatalog.FreeKeys(_draft,mechanic);
+                keys.ItemsSource=free.Select(k=>new ChoiceKey(k,KeyLabel(k))).ToArray();keys.SelectedIndex=free.Length>0?0:-1;
+                xLabel.IsVisible=x.IsVisible=mechanic is not null&&mechanic.Values!=GraphMechanicRecipeCatalog.Settings.None;
+                yLabel.IsVisible=y.IsVisible=mechanic?.Values is GraphMechanicRecipeCatalog.Settings.Light or GraphMechanicRecipeCatalog.Settings.Velocity;
+                xLabel.Text=T(mechanic?.Values switch{GraphMechanicRecipeCatalog.Settings.Light=>"MechanicRadius",GraphMechanicRecipeCatalog.Settings.Velocity=>"MechanicVelocityX",_=>"MechanicOpacity"});
+                yLabel.Text=T(mechanic?.Values==GraphMechanicRecipeCatalog.Settings.Light?"MechanicIntensity":"MechanicVelocityY");
+                x.Text=(mechanic?.DefaultX??0).ToString();y.Text=(mechanic?.DefaultY??0).ToString();
+            }
+            finally{changing=false;}
+            Review();
+        }
+        void Filter()
+        {
+            var selected=list.SelectedItem as GraphMechanicRecipeCatalog.Mechanic;
+            string[] words=(search.Text??"").Split(' ',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries);
+            var results=available.Where(m=>words.All(word=>(m.Title+" "+m.Description+" "+NodeLabel(m.First)+" "+NodeLabel(m.Second)).Contains(word,StringComparison.OrdinalIgnoreCase))).ToArray();
+            changing=true;
+            try{list.ItemsSource=results;list.SelectedItem=results.FirstOrDefault(m=>m.Id==selected?.Id)??results.FirstOrDefault();}
+            finally{changing=false;}
+            if(!ReferenceEquals(selected,list.SelectedItem))Select();else Review();
+        }
+        search.TextChanged+=(_,_)=>Filter();list.SelectionChanged+=(_,_)=>{if(!changing)Select();};
+        keys.SelectionChanged+=(_,_)=>{if(!changing)Review();};x.TextChanged+=(_,_)=>{if(!changing)Review();};y.TextChanged+=(_,_)=>{if(!changing)Review();};
+        add.Click+=(_,_)=>{if(prepared is not null&&ReferenceEquals(source,_draft.Document))dialog.Close(prepared);};
+        Filter();return await dialog.ShowDialog<SceneGraphDraft.PreparedMechanic?>(owner);
+    }
+}

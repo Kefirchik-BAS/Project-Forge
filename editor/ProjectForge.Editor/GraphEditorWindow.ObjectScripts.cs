@@ -233,6 +233,8 @@ internal sealed partial class GraphEditorWindow
         right.Children.Add(Label(T("ObjNew"),true));
         var recipes=new Button{Name="RuleRecipesButton",Content=T("RuleRecipes"),HorizontalAlignment=HorizontalAlignment.Stretch,IsEnabled=false};
         right.Children.Add(recipes);
+        var mechanics=new Button{Name="MechanicRecipesButton",Content=T("MechanicRecipes"),HorizontalAlignment=HorizontalAlignment.Stretch,IsEnabled=false};
+        right.Children.Add(mechanics);
         var title = new TextBox { Name="RuleTitle",PlaceholderText = T("ObjName"), MaxLength = 72 };
         right.Children.Add(title);
         ComboBox Pick(string label, string[] values,string? name=null)
@@ -504,7 +506,7 @@ internal sealed partial class GraphEditorWindow
             {
                 refs.ItemsSource = null;
                 events.ItemsSource = null;
-                jump.IsEnabled = create.IsEnabled = addThen.IsEnabled = addElse.IsEnabled = recipes.IsEnabled = false;
+                jump.IsEnabled = create.IsEnabled = addThen.IsEnabled = addElse.IsEnabled = recipes.IsEnabled = mechanics.IsEnabled = false;
                 return;
             }
             var entity = _scene.Entities.First(e => e.Id == owner.Id);
@@ -599,6 +601,7 @@ internal sealed partial class GraphEditorWindow
             events.SelectedIndex = available.Length == 0 ? -1 : 0;
             status.Text = T(available.Length == 0 ? "ObjUnavailable" : "ObjHint");
             recipes.IsEnabled=GraphRuleRecipeCatalog.Compatible(_draft,owner.Id,allowNewParameter:true).Length>0;
+            mechanics.IsEnabled=GraphMechanicRecipeCatalog.Compatible(_draft,owner.Id).Length>0;
             ShowKeys();
             DescribeRule();
         }
@@ -646,6 +649,23 @@ internal sealed partial class GraphEditorWindow
             }
             catch(Exception error){status.Text=error.Message;}
             finally{recipes.IsEnabled=objects.SelectedItem is Choice selected&&GraphRuleRecipeCatalog.Compatible(_draft,selected.Id,allowNewParameter:true).Length>0;}
+        };
+        mechanics.Click+=async(_,_)=>
+        {
+            if(!mechanics.IsEnabled||objects.SelectedItem is not Choice target)return;
+            var original=_draft.Document;
+            mechanics.IsEnabled=false;
+            try
+            {
+                var entity=_scene.Entities.Single(e=>e.Id==target.Id);
+                var prepared=await ChooseMechanicAsync(dialog,entity);
+                if(prepared is not null&&dialog.IsVisible&&ReferenceEquals(original,_draft.Document)&&
+                    objects.SelectedItem is Choice selected&&selected.Id==target.Id&&prepared.Owner==target.Id)
+                    dialog.Close(_draft.ApplyMechanic(prepared));
+            }
+            catch(GraphDiagnosticException error){status.Text=DiagnosticText(error);}
+            catch(Exception error){status.Text=error.Message;}
+            finally{mechanics.IsEnabled=objects.SelectedItem is Choice selected&&GraphMechanicRecipeCatalog.Compatible(_draft,selected.Id).Length>0;}
         };
         void Filter()
         {
