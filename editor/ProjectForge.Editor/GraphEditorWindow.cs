@@ -172,7 +172,6 @@ internal sealed partial class GraphEditorWindow : Window
     }
     private readonly Button _undo, _redo, _delete, _duplicate, _disconnect, _save;
     private readonly Dictionary<Guid, Border> _cards = new();
-    private static readonly IBrush StudioSelection = Brush.Parse("#FFC070");
     private readonly List<GraphWire> _lines = new();
     private bool _curvedWires = true;
     private bool _readySoundImportBusy;
@@ -1967,7 +1966,7 @@ internal sealed partial class GraphEditorWindow : Window
         _miniMap?.InvalidateVisual();
         Guid? scope=_selected is Guid chosen?_draft.FunctionScope(chosen)?.Id:null;
         foreach (var (id, card) in _cards)
-            card.BorderBrush = _armed?.Id == id ? Brushes.MediumAquamarine : (_selected == id || _groupNodes.Contains(id)) ? StudioSelection :
+            card.BorderBrush = _armed?.Id == id ? Brushes.MediumAquamarine : (_selected == id || _groupNodes.Contains(id)) ? Brushes.Gold :
                 scope is Guid owner&&_draft.FunctionScope(id)?.Id==owner?Brushes.MediumPurple:Brushes.SlateGray;
         bool group = _groupNodes.Count > 1;
         _delete.Content = T(group ? "GraphGroupDeleteTitle" : "GraphDeleteNode");
