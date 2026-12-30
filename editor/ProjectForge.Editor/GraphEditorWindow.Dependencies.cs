@@ -98,8 +98,8 @@ internal sealed partial class GraphEditorWindow
         list.SelectionChanged+=(_,_)=>Selection();
         list.DoubleTapped+=(_,_)=>{if(open.IsEnabled&&list.SelectedItem is DependencyDisplay row)window.Close(row.Link.Node);};
         Refresh();
-        var selected=await window.ShowDialog<Guid?>(this);
-        if(selected is not Guid node||!ReferenceEquals(source,_draft.Document)||_draft.Find(node) is null)return;
+        var chosenNode=await window.ShowDialog<Guid?>(this);
+        if(chosenNode is not Guid node||!ReferenceEquals(source,_draft.Document)||_draft.Find(node) is null)return;
         _armed=null;ShowRules(false);FocusNode(node);ShowGraphSidebar(GraphSidebarSection.Properties);
     }
 }
