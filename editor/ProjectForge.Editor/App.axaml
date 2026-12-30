@@ -83,6 +83,11 @@
       <Setter Property="BorderThickness" Value="1"/>
       <Setter Property="Padding" Value="16"/>
     </Style>
+    <Style Selector="Border.property-section">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Padding" Value="0"/>
+      <Setter Property="BorderThickness" Value="0"/>
+    </Style>
     <!-- Studio command bars share the same focus and hover states as regular actions. -->
     <Style Selector="Button.studio">
       <Setter Property="Background" Value="Transparent"/>

@@ -213,7 +213,7 @@ public partial class MainWindow
         RefreshOwnedParameters();
     }
 
-    /// <summary>Reuse the inspector's right-click menu for keyboard and button activation.</summary>
+    /// <summary>Open the same exact component/parameter menu from the sticky inspector action or right click.</summary>
     private void OnAddParameterClick(object? sender, RoutedEventArgs args) =>
-        InspectorScrollViewer.ContextMenu?.Open(InspectorScrollViewer);
+        InspectorScrollViewer.ContextMenu?.Open(AddParameter);
 }
