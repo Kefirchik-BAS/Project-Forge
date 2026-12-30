@@ -680,6 +680,70 @@ internal static class BuiltInObjectScriptCatalog
             var opacity=b.Number("BuiltinScriptActiveOpacity",55,0,100);
             return [b.Rule("BuiltinScriptMarkerReached",GraphNodeTypes.AnimationMarker,[new(GraphNodeTypes.SetOpacity,Operand:opacity)])];
         },GraphObjectScriptPackageFile.Components.Animation,binding:BindingMode.Marker);
+        // Parameter-driven behaviours are independent reusable adapters. They react only on actual changes,
+        // never run implicitly when attached and never write their watched parameter.
+        Add("parameter-visibility","BuiltinScriptParameterVisibility",b=>
+        {
+            var visible=b.Toggle("BuiltinScriptVisibleState",true);
+            return [b.Rule("BuiltinScriptChanged",GraphNodeTypes.Timer,[new(GraphNodeTypes.SetVisible,Visible:true)],
+                [new(GraphNodeTypes.SetVisible,Visible:false)],condition:visible,compare:GraphNodeTypes.BranchIntEq,threshold:1,watch:visible)];
+        });
+        Add("parameter-opacity","BuiltinScriptParameterOpacity",b=>
+        {
+            var opacity=b.Number("BuiltinScriptActiveOpacity",100,0,100);
+            return [b.Rule("BuiltinScriptChanged",GraphNodeTypes.Timer,[new(GraphNodeTypes.SetOpacity,Operand:opacity)],watch:opacity)];
+        });
+        Add("parameter-color","BuiltinScriptParameterColor",b=>
+        {
+            var color=b.Number("BuiltinScriptActiveColor",0xFFFFFF,0,GraphNodeTypes.MaxSpriteTint);
+            return [b.Rule("BuiltinScriptChanged",GraphNodeTypes.Timer,[new(GraphNodeTypes.SetTint,Operand:color)],watch:color)];
+        });
+        Add("parameter-light","BuiltinScriptParameterLight",b=>
+        {
+            var intensity=b.Number("BuiltinScriptActiveLight",100,0,100);
+            return [b.Rule("BuiltinScriptChanged",GraphNodeTypes.Timer,[new(GraphNodeTypes.SetLightIntensity,Operand:intensity)],watch:intensity)];
+        },GraphObjectScriptPackageFile.Components.Light);
+        Add("counter-color","BuiltinScriptCounterColor",b=>
+        {
+            var count=b.Number("BuiltinScriptCounterValue",0,0,100);var step=b.Number("BuiltinScriptCounterStep",1,1,100);
+            var threshold=b.Number("BuiltinScriptThreshold",5,0,100);
+            var active=b.Number("BuiltinScriptActiveColor",0x6CE3AD,0,GraphNodeTypes.MaxSpriteTint);var rest=b.Number("BuiltinScriptRestColor",0xFFFFFF,0,GraphNodeTypes.MaxSpriteTint);
+            return [b.Rule("BuiltinScriptIncrement",GraphNodeTypes.KeyDown,[ResourceStep(count,step,true)],inputKey:"K"),
+                b.Rule("BuiltinScriptDecrement",GraphNodeTypes.KeyDown,[ResourceStep(count,step,false)],inputKey:"J"),
+                b.Rule("BuiltinScriptChanged",GraphNodeTypes.Timer,[new(GraphNodeTypes.SetTint,Operand:active)],
+                    [new(GraphNodeTypes.SetTint,Operand:rest)],condition:count,compare:GraphNodeTypes.BranchIntGe,conditionOperand:threshold,watch:count)];
+        });
+        Add("resource-empty-sound","BuiltinScriptResourceEmptySound",b=>
+        {
+            var resource=b.Number("BuiltinScriptResource",100,0,100);var drain=b.Number("BuiltinScriptDrainStep",4,1,100);
+            var restore=b.Number("BuiltinScriptRestoreStep",20,1,100);
+            return [b.Rule("BuiltinScriptTick",GraphNodeTypes.Timer,[ResourceStep(resource,drain,false)]),
+                b.Rule("BuiltinScriptPress",GraphNodeTypes.KeyDown,[ResourceStep(resource,restore,true)]),
+                b.Rule("BuiltinScriptExpired",GraphNodeTypes.Timer,[new(GraphNodeTypes.PlayMaterialAudio)],watch:resource,watchDirection:-2)];
+        });
+        Add("contact-counter","BuiltinScriptContactCounter",b=>
+        {
+            var count=b.Number("BuiltinScriptCounterValue",0,0,100);var step=b.Number("BuiltinScriptCounterStep",1,1,100);
+            return [b.Rule("BuiltinScriptEnter",GraphNodeTypes.ContactEnter,[ResourceStep(count,step,true)]),
+                b.Rule("BuiltinScriptResetCounter",GraphNodeTypes.KeyDown,[new(GraphNodeTypes.SetInt,0,Destination:count)],inputKey:"R")];
+        },binding:BindingMode.Contact);
+        Add("area-resource-drain","BuiltinScriptAreaResourceDrain",b=>
+        {
+            var resource=b.Number("BuiltinScriptResource",100,0,100);var step=b.Number("BuiltinScriptResourceStep",5,1,100);
+            return InArea(b,GraphNodeTypes.Timer,[ResourceStep(resource,step,false)]);
+        },trigger:true);
+        Add("movement-opacity","BuiltinScriptMovementOpacity",b=>
+        {
+            var active=b.Number("BuiltinScriptActiveOpacity",65,0,100);var rest=b.Number("BuiltinScriptRestOpacity",100,0,100);
+            return [b.Rule("BuiltinScriptMovementStart",GraphNodeTypes.MovementStart,[new(GraphNodeTypes.SetOpacity,Operand:active)]),
+                b.Rule("BuiltinScriptMovementStop",GraphNodeTypes.MovementStop,[new(GraphNodeTypes.SetOpacity,Operand:rest)])];
+        });
+        Add("sensor-zone-light","BuiltinScriptSensorZoneLight",b=>
+        {
+            var active=b.Number("BuiltinScriptActiveLight",100,0,100);var rest=b.Number("BuiltinScriptRestLight",0,0,100);
+            return [b.Rule("BuiltinScriptEnter",GraphNodeTypes.SensorEnter,[new(GraphNodeTypes.SetLightIntensity,Operand:active)]),
+                b.Rule("BuiltinScriptExit",GraphNodeTypes.SensorExit,[new(GraphNodeTypes.SetLightIntensity,Operand:rest)])];
+        },GraphObjectScriptPackageFile.Components.Light,binding:BindingMode.SensorZone);
         return entries.ToArray();
     }
 }

@@ -65,6 +65,45 @@ internal sealed partial class GraphEditorWindow
         if(shown>=maxRows)host.Children.Add(Label(T("ObjScriptPreviewOverflow")));
     }
 
+    /// <summary>Read exact configuration defaults and symbolic slots without applying or resolving any of them.</summary>
+    private static void BuildObjectScriptSettingsPreview(StackPanel host,GraphDocument package)
+    {
+        host.Children.Add(Label(T("ObjScriptPreviewRequirements"),true));
+        var required=GraphObjectScriptPackageFile.RequiredComponents(package);
+        host.Children.Add(Label(required==GraphObjectScriptPackageFile.Components.None?T("ObjScriptPreviewNoComponents"):
+            GraphObjectScriptPackageFile.ComponentNames(required)));
+        if(package.Events.Any(e=>SceneGraphDraft.IsTrigger(e.EventTypeId)))host.Children.Add(Label(T("ObjScriptPreviewPlayerZone")));
+        foreach(var slot in GraphObjectScriptPairBindings.Read(package))
+            host.Children.Add(Label(T("RulePairOther")+": "+slot.Caption+" · "+string.Join(" / ",slot.Uses.Select(u=>NodeLabel(u.Type)))));
+        foreach(var slot in GraphObjectScriptAnimationBindings.Read(package))
+            host.Children.Add(Label(T(slot.Key.Field=="clip_id"?"GraphAnimationClip":"GraphAnimationMarker")+": "+slot.Caption));
+        var templates=GraphObjectScriptPackageFile.PortableParameters(package);
+        if(package.Variables.Length==0)return;
+        host.Children.Add(Label(T("ObjScriptPreviewSettings"),true));
+        host.Children.Add(Label(T("ObjScriptPreviewSettingsHelp")));
+        foreach(var variable in package.Variables)
+        {
+            templates.TryGetValue(variable.Id,out var template);
+            bool color=SceneGraphDraft.IsColorParameter(package,variable.Id,template);
+            string initial=variable.DefaultValue?.ToString()??"0";
+            string caption=template?.Label??variable.Name;
+            if(template?.Toggle==true)initial=T(initial=="1"?"ObjScriptToggleOn":"ObjScriptPreviewToggleOff");
+            else if(color&&int.TryParse(initial,System.Globalization.NumberStyles.Integer,System.Globalization.CultureInfo.InvariantCulture,out int rgb)&&rgb is >=0 and <=0xFFFFFF)
+                initial="#"+rgb.ToString("X6");
+            string range=!color&&template is {Toggle:false,Minimum:int min}?" · "+min+"–"+template.Maximum:"";
+            var row=new Grid{ColumnDefinitions=new ColumnDefinitions("*,Auto"),ColumnSpacing=6};
+            row.Children.Add(Label(caption+range));
+            var value=new StackPanel{Orientation=Orientation.Horizontal,Spacing=5,VerticalAlignment=VerticalAlignment.Center};
+            if(color&&initial.StartsWith('#'))
+                value.Children.Add(new Border{Width=17,Height=17,CornerRadius=new CornerRadius(3),BorderThickness=new Thickness(1),
+                    BorderBrush=Brush.Parse("#77727F"),Background=Brush.Parse(initial)});
+            value.Children.Add(new TextBlock{Text=initial,FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap});
+            Grid.SetColumn(value,1);row.Children.Add(value);
+            host.Children.Add(new Border{Padding=new Thickness(7),BorderThickness=new Thickness(0,0,0,1),
+                BorderBrush=Brush.Parse("#48454D"),Child=row});
+        }
+    }
+
     /// <summary>Browse reusable local packages without mutating the scene; attachment retains its existing review.</summary>
     private async Task<ProjectObjectScriptLibrary.Entry?> PickObjectScriptLibraryAsync(Window owner,ForgeSceneEntity? entity,bool readyOnly=false)
     {
@@ -114,6 +153,7 @@ internal sealed partial class GraphEditorWindow
         favorite.IsVisible=false;favorite.HorizontalAlignment=HorizontalAlignment.Left;
         ToolTip.SetTip(favorite,T("ObjScriptFavoritesHelp"));panel.Children.Add(favorite);
         var preview=Label("");preview.Name="ObjectScriptLibraryPreview";panel.Children.Add(preview);
+        var settings=new StackPanel{Name="ObjectScriptLibrarySettings",Spacing=5,IsVisible=false};panel.Children.Add(settings);
         var flow=new StackPanel{Name="ObjectScriptLibraryFlow",Spacing=6,IsVisible=false};panel.Children.Add(flow);
         var technicalText=Label("");
         var technical=new Expander{Name="ObjectScriptLibraryTechnical",Header=T("ObjScriptPreviewTechnical"),Content=technicalText,IsVisible=false};
@@ -133,6 +173,7 @@ internal sealed partial class GraphEditorWindow
         string? localError=null,builtInError=null;
         // The searchable projection is produced once per explicit catalog load.
         var summaries=new Dictionary<ProjectObjectScriptLibrary.Entry,string>();
+        var searchHints=new Dictionary<ProjectObjectScriptLibrary.Entry,string>();
         var unavailable=new Dictionary<ProjectObjectScriptLibrary.Entry,string>();
         // Each built-in row gives its task and whether the selected object already has the required components.
         list.ItemTemplate=new FuncDataTemplate<ProjectObjectScriptLibrary.Entry>((entry,_)=>entry is null?null:new StackPanel
@@ -184,10 +225,10 @@ internal sealed partial class GraphEditorWindow
             {
                 previewed=selected;
                 technical.IsExpanded=false;
-                technical.IsVisible=flow.IsVisible=selected?.Package is not null;
+                technical.IsVisible=flow.IsVisible=settings.IsVisible=selected?.Package is not null;
                 technicalText.Text=selected is null?"":summaries.GetValueOrDefault(selected,"");
-                flow.Children.Clear();
-                if(selected?.Package is {} package)BuildObjectScriptFlowPreview(flow,package);
+                flow.Children.Clear();settings.Children.Clear();
+                if(selected?.Package is {} package){BuildObjectScriptSettingsPreview(settings,package);BuildObjectScriptFlowPreview(flow,package);}
             }
         }
         ProjectObjectScriptLibrary.Entry[] CurrentMatches()
@@ -200,6 +241,7 @@ internal sealed partial class GraphEditorWindow
                 (compatible.IsChecked!=true||entry.Package is not null&&!unavailable.ContainsKey(entry))&&words.All(word=>
                 entry.File.Contains(word,StringComparison.OrdinalIgnoreCase)||
                 summaries.GetValueOrDefault(entry,"").Contains(word,StringComparison.OrdinalIgnoreCase)||
+                searchHints.GetValueOrDefault(entry,"").Contains(word,StringComparison.OrdinalIgnoreCase)||
                 ReadyObjectScriptGuide.Description(entry).Contains(word,StringComparison.OrdinalIgnoreCase)||
                 ReadyObjectScriptGuide.Categories(entry).Contains(word,StringComparison.OrdinalIgnoreCase)))
                 .OrderByDescending(entry=>favorites.Contains(entry)).ToArray();
@@ -246,13 +288,15 @@ internal sealed partial class GraphEditorWindow
                     catch(Exception error){builtInListing=new([],false);builtInError=error.Message;}
                 }
                 if(!dialog.IsVisible)return;
-                summaries.Clear();unavailable.Clear();
+                summaries.Clear();searchHints.Clear();unavailable.Clear();
                 if(firstLoad&&!readyOnly&&entity is not null&&localListing.Entries.Length==0)sourceFilter.SelectedIndex=1;
                 firstLoad=false;
                 foreach(var entry in localListing.Entries.Concat(builtInListing.Entries))
                     if(entry.Package is {} package)
                     {
                         summaries.Add(entry,ObjectScriptSummary(package));
+                        searchHints.Add(entry,string.Join(" · ",package.Nodes.Select(n=>n.NodeTypeId).Distinct().Select(GraphNodePurposeCatalog.Describe)));
+
                         if(entity is not null&&_draft.ObjectScriptAvailability(package,entity.Id) is {} reason)unavailable.Add(entry,reason);
                     }
                 Filter();
@@ -260,7 +304,7 @@ internal sealed partial class GraphEditorWindow
             catch(Exception error)
             {
                 if(!dialog.IsVisible)return;
-                localListing=new([],false);builtInListing=new([],false);summaries.Clear();unavailable.Clear();list.ItemsSource=Array.Empty<ProjectObjectScriptLibrary.Entry>();
+                localListing=new([],false);builtInListing=new([],false);summaries.Clear();searchHints.Clear();unavailable.Clear();list.ItemsSource=Array.Empty<ProjectObjectScriptLibrary.Entry>();
                 status.Text=error.Message;Selection();
             }
             finally
