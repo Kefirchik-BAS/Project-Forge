@@ -1,6 +1,8 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Controls.Templates;
+using Avalonia.Media;
 using ProjectForge.VisualLogic;
 
 namespace ProjectForge.Editor;
@@ -20,7 +22,7 @@ internal sealed partial class GraphEditorWindow
         layout.Children.Add(heading);
         var columns=new Grid{ColumnDefinitions=new ColumnDefinitions("2*,3*"),ColumnSpacing=12};
         Grid.SetRow(columns,1);layout.Children.Add(columns);
-        var left=new Grid{RowDefinitions=new RowDefinitions("Auto,Auto,Auto,Auto,*,Auto"),RowSpacing=6};
+        var left=new Grid{RowDefinitions=new RowDefinitions("Auto,Auto,Auto,Auto,Auto,*,Auto"),RowSpacing=6};
         columns.Children.Add(left);
         var search=new TextBox{Name="ObjectScriptLibrarySearch",PlaceholderText=T("ObjScriptLibrarySearch")};
         left.Children.Add(search);
@@ -31,11 +33,15 @@ internal sealed partial class GraphEditorWindow
         var eventFilter=new ComboBox{Name="ObjectScriptLibraryEvent",HorizontalAlignment=HorizontalAlignment.Stretch,
             ItemsSource=categories.Select(GraphRuleRecipeCatalog.EventCategoryLabel).ToArray(),SelectedIndex=0};
         Grid.SetRow(eventFilter,2);left.Children.Add(eventFilter);
+        var purposes=Enum.GetValues<ReadyObjectScriptGuide.Purpose>();
+        var purposeFilter=new ComboBox{Name="ObjectScriptLibraryPurpose",HorizontalAlignment=HorizontalAlignment.Stretch,IsVisible=false,
+            ItemsSource=purposes.Select(ReadyObjectScriptGuide.Label).ToArray(),SelectedIndex=0};
+        Grid.SetRow(purposeFilter,3);left.Children.Add(purposeFilter);
         var compatible=new CheckBox{Name="ObjectScriptLibraryCompatible",Content=Label(T("ObjScriptLibraryCompatible")),IsVisible=entity is not null};
-        Grid.SetRow(compatible,3);left.Children.Add(compatible);
+        Grid.SetRow(compatible,4);left.Children.Add(compatible);
         var list=new ListBox{Name="ObjectScriptLibraryList"};
-        Grid.SetRow(list,4);left.Children.Add(list);
-        var status=Label("");Grid.SetRow(status,5);left.Children.Add(status);
+        Grid.SetRow(list,5);left.Children.Add(list);
+        var status=Label("");Grid.SetRow(status,6);left.Children.Add(status);
         var panel=new StackPanel{Spacing=7};
         if(entity is not null)
         {
@@ -59,6 +65,20 @@ internal sealed partial class GraphEditorWindow
         // The searchable projection is produced once per explicit catalog load.
         var summaries=new Dictionary<ProjectObjectScriptLibrary.Entry,string>();
         var unavailable=new Dictionary<ProjectObjectScriptLibrary.Entry,string>();
+        // Each built-in row gives its task and whether the selected object already has the required components.
+        list.ItemTemplate=new FuncDataTemplate<ProjectObjectScriptLibrary.Entry>((entry,_)=>entry is null?null:new StackPanel
+        {
+            Spacing=3,Margin=new Thickness(3),
+            Children=
+            {
+                new TextBlock{Text=entry.ToString(),FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap},
+                new TextBlock{Text=entry.IsBuiltIn?ReadyObjectScriptGuide.Categories(entry):"",
+                    FontSize=11,Opacity=.8,IsVisible=entry.IsBuiltIn,TextWrapping=TextWrapping.Wrap},
+                new TextBlock{Text=entry.Package is null?T("ReadyScriptInvalid"):unavailable.ContainsKey(entry)?T("ReadyScriptUnavailable"):T("ReadyScriptCompatible"),
+                    FontSize=11,Opacity=.85,IsVisible=entity is not null,
+                    Foreground=unavailable.ContainsKey(entry)||entry.Package is null?Brush.Parse("#FFA78F"):Brush.Parse("#A4D7B3")}
+            }
+        });
         bool MatchEvent(GraphDocument? package,GraphRuleRecipeCatalog.EventCategory category)
         {
             if(category==GraphRuleRecipeCatalog.EventCategory.All)return true;
@@ -81,19 +101,29 @@ internal sealed partial class GraphEditorWindow
             attach.IsEnabled=!busy&&selected?.Package is not null&&!unavailable.ContainsKey(selected);
             preview.Text=selected is null?T("ObjScriptLibrarySelect"):
                 selected.Package is null?T("ObjScriptLibraryInvalid"):
-                T(entity is null?"ObjScriptLibraryUpdateTarget":"ObjScriptLibraryReview")+"\n"+(selected.IsBuiltIn?T("ObjScriptBuiltInCopy"):selected.File)+"\n"+summaries.GetValueOrDefault(selected,"")+(entity is null?"":"\n"+(unavailable.GetValueOrDefault(selected)??T("ObjScriptLibraryAvailable")));
+                T(entity is null?"ObjScriptLibraryUpdateTarget":"ObjScriptLibraryReview")+"\n"+(selected.IsBuiltIn
+                    ?ReadyObjectScriptGuide.Categories(selected)+"\n"+ReadyObjectScriptGuide.Description(selected)+"\n"+T("ObjScriptBuiltInCopy"):selected.File)
+                    +"\n"+summaries.GetValueOrDefault(selected,"")+(entity is null?"":"\n"+(unavailable.GetValueOrDefault(selected)??T("ObjScriptLibraryAvailable")));
+        }
+        ProjectObjectScriptLibrary.Entry[] CurrentMatches()
+        {
+            var words=(search.Text??"").Split(' ',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries);
+            var category=categories[Math.Max(0,eventFilter.SelectedIndex)];
+            var purpose=sourceFilter.SelectedIndex==1?purposes[Math.Max(0,purposeFilter.SelectedIndex)]:ReadyObjectScriptGuide.Purpose.All;
+            return CurrentListing().Entries.Where(entry=>MatchEvent(entry.Package,category)&&ReadyObjectScriptGuide.Matches(entry,purpose)&&
+                (compatible.IsChecked!=true||entry.Package is not null&&!unavailable.ContainsKey(entry))&&words.All(word=>
+                entry.File.Contains(word,StringComparison.OrdinalIgnoreCase)||
+                summaries.GetValueOrDefault(entry,"").Contains(word,StringComparison.OrdinalIgnoreCase)||
+                ReadyObjectScriptGuide.Description(entry).Contains(word,StringComparison.OrdinalIgnoreCase)||
+                ReadyObjectScriptGuide.Categories(entry).Contains(word,StringComparison.OrdinalIgnoreCase))).ToArray();
         }
         void Filter()
         {
             var selected=list.SelectedItem as ProjectObjectScriptLibrary.Entry;
-            var words=(search.Text??"").Split(' ',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries);
-            var category=categories[Math.Max(0,eventFilter.SelectedIndex)];
             var listing=CurrentListing();
             sourceLabel.Text=sourceFilter.SelectedIndex==1?T("ObjScriptBuiltInCopy"):ProjectObjectScriptLibrary.RelativeFolder;
-            var matches=listing.Entries.Where(entry=>MatchEvent(entry.Package,category)&&
-                (compatible.IsChecked!=true||entry.Package is not null&&!unavailable.ContainsKey(entry))&&words.All(word=>
-                entry.File.Contains(word,StringComparison.OrdinalIgnoreCase)||
-                summaries.GetValueOrDefault(entry,"").Contains(word,StringComparison.OrdinalIgnoreCase))).ToArray();
+            purposeFilter.IsVisible=sourceFilter.SelectedIndex==1;
+            var matches=CurrentMatches();
             list.ItemsSource=matches;
             if(selected is not null&&matches.Contains(selected))list.SelectedItem=selected;
             else if(matches.Length>0)list.SelectedIndex=0;
@@ -148,9 +178,10 @@ internal sealed partial class GraphEditorWindow
         sourceFilter.SelectionChanged+=(_,_)=>{if(!busy)Filter();};
         eventFilter.SelectionChanged+=(_,_)=>{if(!busy)Filter();};
         compatible.IsCheckedChanged+=(_,_)=>{if(!busy)Filter();};
+        purposeFilter.SelectionChanged+=(_,_)=>{if(!busy)Filter();};
         list.SelectionChanged+=(_,_)=>Selection();
         reload.Click+=async(_,_)=>await Load();
-        attach.Click+=(_,_)=>{if(attach.IsEnabled&&!busy&&list.SelectedItem is ProjectObjectScriptLibrary.Entry {Package:not null} entry)dialog.Close(entry);};
+        attach.Click+=(_,_)=>{if(attach.IsEnabled&&!busy&&list.SelectedItem is ProjectObjectScriptLibrary.Entry {Package:not null} entry&&CurrentMatches().Contains(entry))dialog.Close(entry);};
         dialog.Opened+=async(_,_)=>await Load();
         return await dialog.ShowDialog<ProjectObjectScriptLibrary.Entry?>(owner);
     }

@@ -1157,6 +1157,16 @@ public partial class MainWindow
             var sourceFilter=Find<ComboBox>(library,"ObjectScriptLibrarySource");
             sourceFilter.SelectedIndex=1;
             await Until(()=>libraryList.Items.Count==34,"Ready built-in script source unavailable.");
+            var purpose=Find<ComboBox>(library,"ObjectScriptLibraryPurpose");
+            purpose.SelectedIndex=Array.IndexOf(Enum.GetValues<ReadyObjectScriptGuide.Purpose>(),ReadyObjectScriptGuide.Purpose.Animation);
+            await Until(()=>libraryList.Items.Count==5,"Animation purpose did not include combined scripts.");
+            if(libraryList.Items.Cast<ProjectObjectScriptLibrary.Entry>().Any(e=>!ReadyObjectScriptGuide.Matches(e,ReadyObjectScriptGuide.Purpose.Animation)))
+                throw new Exception("Wrong ready script purpose.");
+            var guide=(ProjectObjectScriptLibrary.Entry)libraryList.SelectedItem!;
+            if(!Find<TextBlock>(library,"ObjectScriptLibraryPreview").Text!.Contains(ReadyObjectScriptGuide.Description(guide)))
+                throw new Exception("Ready script guide missing from preview.");
+            purpose.SelectedIndex=0;
+            await Until(()=>libraryList.Items.Count==34,"Purpose reset lost ready scripts.");
             Find<TextBox>(library,"ObjectScriptLibrarySearch").Text=EditorLocalization.Get("BuiltinScriptVisibilityToggle");
             await Until(()=>libraryList.Items.Count==1&&libraryConfirm.IsEnabled,"Ready built-in script not selectable.");
             var selectedBuiltIn=(ProjectObjectScriptLibrary.Entry)libraryList.SelectedItem!;
