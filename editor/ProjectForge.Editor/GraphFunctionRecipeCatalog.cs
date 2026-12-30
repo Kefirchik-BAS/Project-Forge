@@ -6,7 +6,7 @@ namespace ProjectForge.Editor;
 /// <summary>Editable, parameter-only starter functions. They are ordinary graph declarations, not special engine operations.</summary>
 internal static class GraphFunctionRecipeCatalog
 {
-    private enum Group { Basic, Resources, States }
+    private enum Group { Basic, Resources, States, Motion }
     /// <summary>Build a verified catalog graph; each function is imported through the same portable closure path as a saved scene.</summary>
     internal static GraphDocument Create()=>CreateCore(Group.Basic);
 
@@ -15,6 +15,9 @@ internal static class GraphFunctionRecipeCatalog
 
     /// <summary>State transitions, timers and edge detection, independently importable.</summary>
     internal static GraphDocument CreateStates()=>CreateCore(Group.States);
+
+    /// <summary>Movement and input helpers, independently importable with ordinary integer graph nodes.</summary>
+    internal static GraphDocument CreateMotion()=>CreateCore(Group.Motion);
 
     private static GraphDocument CreateCore(Group group)
     {
@@ -307,7 +310,7 @@ internal static class GraphFunctionRecipeCatalog
             }
         }
 
-        else
+        else if(group==Group.States)
         {
             // Compare-and-transition: an event may change its current state only from the expected origin.
             {
@@ -386,9 +389,100 @@ internal static class GraphFunctionRecipeCatalog
             }
         }
 
+        else
+        {
+            // Opposing nonzero input flags cancel; a non-positive speed is always zero.
+            {
+                double y=400;
+                GraphFunctionParameter negative=Param("GraphRecipeNegativeInput"),positive=Param("GraphRecipePositiveInput"),speed=Param("GraphRecipeSpeed",10),result=Param("GraphRecipeResult");
+                GraphNode entry=Node(GraphNodeTypes.FunctionEntry,40,y);Declare("GraphRecipeAxis","GraphRecipeAxisHelp",entry,[negative,positive,speed],[result]);
+                GraphNode valid=CompareValue(GraphNodeTypes.BranchIntGt,speed.Id,0,1,y),neg=CompareValue(GraphNodeTypes.BranchIntNe,negative.Id,0,2,y);
+                GraphNode posWith=CompareValue(GraphNodeTypes.BranchIntNe,positive.Id,0,3,y),posWithout=CompareValue(GraphNodeTypes.BranchIntNe,positive.Id,0,3,y+250);
+                GraphNode reverse=Arithmetic(GraphNodeTypes.SubtractInt,result.Id,speed.Id,4,y),forward=Set(result.Id,speed.Id,4,y+250);
+                GraphNode exit=Node(GraphNodeTypes.ReturnFunction,1690,y+250);
+                Link(entry,valid);Link(valid,exit,"false");Link(valid,neg,"true");Link(neg,posWith,"true");Link(neg,posWithout,"false");
+                Link(posWith,exit,"true");Link(posWith,reverse,"false");Link(posWithout,forward,"true");Link(posWithout,exit,"false");Link(reverse,exit);Link(forward,exit);
+            }
+            // Move a bounded positive step toward the target; test the arithmetic bound before adding/subtracting.
+            {
+                double y=1100;
+                GraphFunctionParameter current=Param("GraphRecipeValue"),target=Param("GraphRecipeTarget"),step=Param("GraphRecipeStep",1),result=Param("GraphRecipeResult");
+                GraphNode entry=Node(GraphNodeTypes.FunctionEntry,40,y);Declare("GraphRecipeApproach","GraphRecipeApproachHelp",entry,[current,target,step],[result]);
+                GraphNode init=Set(result.Id,current.Id,1,y),valid=CompareValue(GraphNodeTypes.BranchIntGt,step.Id,0,2,y);
+                GraphNode below=Compare(GraphNodeTypes.BranchIntLt,current.Id,target.Id,3,y),above=Compare(GraphNodeTypes.BranchIntGt,current.Id,target.Id,4,y+500);
+                GraphNode max=Value(result.Id,int.MaxValue,4,y),maxStep=Arithmetic(GraphNodeTypes.SubtractInt,result.Id,step.Id,5,y);
+                GraphNode over=Compare(GraphNodeTypes.BranchIntGt,current.Id,result.Id,6,y),copyUp=Set(result.Id,current.Id,7,y+250),add=Arithmetic(GraphNodeTypes.AddInt,result.Id,step.Id,8,y+250);
+                GraphNode crossedUp=Compare(GraphNodeTypes.BranchIntGe,result.Id,target.Id,9,y+250);
+                GraphNode min=Value(result.Id,int.MinValue,5,y+500),minStep=Arithmetic(GraphNodeTypes.AddInt,result.Id,step.Id,6,y+500);
+                GraphNode under=Compare(GraphNodeTypes.BranchIntLt,current.Id,result.Id,7,y+500),copyDown=Set(result.Id,current.Id,8,y+500),sub=Arithmetic(GraphNodeTypes.SubtractInt,result.Id,step.Id,9,y+500);
+                GraphNode crossedDown=Compare(GraphNodeTypes.BranchIntLe,result.Id,target.Id,10,y+500);
+                GraphNode snap=Set(result.Id,target.Id,11,y),exit=Node(GraphNodeTypes.ReturnFunction,4000,y+250);
+                Chain(entry,init,valid);Link(valid,exit,"false");Link(valid,below,"true");Link(below,max,"true");Chain(max,maxStep,over);
+                Link(over,snap,"true");Link(over,copyUp,"false");Chain(copyUp,add,crossedUp);Link(crossedUp,snap,"true");Link(crossedUp,exit,"false");
+                Link(below,above,"false");Link(above,exit,"false");Link(above,min,"true");Chain(min,minStep,under);
+                Link(under,snap,"true");Link(under,copyDown,"false");Chain(copyDown,sub,crossedDown);Link(crossedDown,snap,"true");Link(crossedDown,exit,"false");Link(snap,exit);
+            }
+            // Inclusive symmetric deadzone, with no absolute-value overflow for Int32.MinValue.
+            {
+                double y=2200;
+                GraphFunctionParameter value=Param("GraphRecipeValue"),threshold=Param("GraphRecipeThreshold",2),result=Param("GraphRecipeResult");
+                GraphNode entry=Node(GraphNodeTypes.FunctionEntry,40,y);Declare("GraphRecipeDeadzone","GraphRecipeDeadzoneHelp",entry,[value,threshold],[result]);
+                GraphNode valid=CompareValue(GraphNodeTypes.BranchIntGt,threshold.Id,0,1,y),above=Compare(GraphNodeTypes.BranchIntGt,value.Id,threshold.Id,2,y);
+                GraphNode negate=ArithmeticValue(GraphNodeTypes.MultiplyInt,threshold.Id,-1,3,y+250),below=Compare(GraphNodeTypes.BranchIntLt,value.Id,threshold.Id,4,y+250);
+                GraphNode keep=Set(result.Id,value.Id,5,y),exit=Node(GraphNodeTypes.ReturnFunction,2020,y+250);
+                Link(entry,valid);Link(valid,above,"true");Link(valid,keep,"false");Link(above,keep,"true");Link(above,negate,"false");Chain(negate,below);
+                Link(below,keep,"true");Link(below,exit,"false");Link(keep,exit);
+            }
+            // Advance in [0,count-1] and reverse at either endpoint, without repeating the endpoint.
+            {
+                double y=3000;
+                GraphFunctionParameter current=Param("GraphRecipeIndex"),count=Param("GraphRecipeCount",4),direction=Param("GraphRecipeDirection",1);
+                GraphFunctionParameter result=Param("GraphRecipeResult"),nextDirection=Param("GraphRecipeNextDirection");
+                GraphNode entry=Node(GraphNodeTypes.FunctionEntry,40,y);Declare("GraphRecipePingPong","GraphRecipePingPongHelp",entry,[current,count,direction],[result,nextDirection]);
+                GraphNode initDirection=Value(nextDirection.Id,1,1,y),valid=CompareValue(GraphNodeTypes.BranchIntGt,count.Id,1,2,y);
+                GraphNode last=ArithmeticValue(GraphNodeTypes.SubtractInt,count.Id,1,3,y),nonnegative=CompareValue(GraphNodeTypes.BranchIntGe,current.Id,0,4,y);
+                GraphNode floor=Value(current.Id,0,5,y+250),inside=Compare(GraphNodeTypes.BranchIntLe,current.Id,count.Id,6,y),ceiling=Set(current.Id,count.Id,7,y+250);
+                GraphNode init=Set(result.Id,current.Id,8,y),forward=CompareValue(GraphNodeTypes.BranchIntGe,direction.Id,0,9,y);
+                GraphNode notLast=Compare(GraphNodeTypes.BranchIntLt,current.Id,count.Id,10,y),notFirst=CompareValue(GraphNodeTypes.BranchIntGt,current.Id,0,10,y+500);
+                GraphNode up=ArithmeticValue(GraphNodeTypes.AddInt,result.Id,1,11,y),down=ArithmeticValue(GraphNodeTypes.SubtractInt,result.Id,1,11,y+500);
+                GraphNode rev=Value(nextDirection.Id,-1,12,y+500),exit=Node(GraphNodeTypes.ReturnFunction,4330,y+250);
+                Chain(entry,initDirection,valid);Link(valid,exit,"false");Link(valid,last,"true");Chain(last,nonnegative);
+                Link(nonnegative,inside,"true");Link(nonnegative,floor,"false");Link(floor,inside);Link(inside,init,"true");Link(inside,ceiling,"false");Link(ceiling,init);
+                Chain(init,forward);Link(forward,notLast,"true");Link(forward,notFirst,"false");
+                Link(notLast,up,"true");Link(notLast,down,"false");Link(notFirst,down,"true");Link(notFirst,up,"false");Link(up,exit);Chain(down,rev,exit);
+            }
+            // Grid snapping toward zero uses only a safe positive divisor and bounded quotient product.
+            {
+                double y=4100;
+                GraphFunctionParameter value=Param("GraphRecipeValue"),grid=Param("GraphRecipeGrid",10),result=Param("GraphRecipeResult");
+                GraphNode entry=Node(GraphNodeTypes.FunctionEntry,40,y);Declare("GraphRecipeGridSnap","GraphRecipeGridSnapHelp",entry,[value,grid],[result]);
+                GraphNode copy=Set(result.Id,value.Id,1,y),valid=CompareValue(GraphNodeTypes.BranchIntGt,grid.Id,0,2,y);
+                GraphNode divide=Arithmetic(GraphNodeTypes.DivideInt,result.Id,grid.Id,3,y),multiply=Arithmetic(GraphNodeTypes.MultiplyInt,result.Id,grid.Id,4,y);
+                GraphNode exit=Node(GraphNodeTypes.ReturnFunction,1690,y);
+                Chain(entry,copy,valid);Link(valid,divide,"true");Link(valid,exit,"false");Chain(divide,multiply,exit);
+            }
+            // Inclusive distance tolerance using checked bounds instead of overflowing subtraction.
+            {
+                double y=4800;
+                GraphFunctionParameter value=Param("GraphRecipeValue"),target=Param("GraphRecipeTarget"),tolerance=Param("GraphRecipeTolerance",1),result=Param("GraphRecipeResult");
+                GraphNode entry=Node(GraphNodeTypes.FunctionEntry,40,y);Declare("GraphRecipeNear","GraphRecipeNearHelp",entry,[value,target,tolerance],[result]);
+                GraphNode valid=CompareValue(GraphNodeTypes.BranchIntGe,tolerance.Id,0,1,y),above=Compare(GraphNodeTypes.BranchIntGe,value.Id,target.Id,2,y);
+                GraphNode max=Value(result.Id,int.MaxValue,3,y),maxTol=Arithmetic(GraphNodeTypes.SubtractInt,result.Id,tolerance.Id,4,y);
+                GraphNode hi=Compare(GraphNodeTypes.BranchIntGt,target.Id,result.Id,5,y),copyHi=Set(result.Id,target.Id,6,y),upper=Arithmetic(GraphNodeTypes.AddInt,result.Id,tolerance.Id,7,y);
+                GraphNode inUpper=Compare(GraphNodeTypes.BranchIntLe,value.Id,result.Id,8,y);
+                GraphNode min=Value(result.Id,int.MinValue,3,y+500),minTol=Arithmetic(GraphNodeTypes.AddInt,result.Id,tolerance.Id,4,y+500);
+                GraphNode lo=Compare(GraphNodeTypes.BranchIntLt,target.Id,result.Id,5,y+500),copyLo=Set(result.Id,target.Id,6,y+500),lower=Arithmetic(GraphNodeTypes.SubtractInt,result.Id,tolerance.Id,7,y+500);
+                GraphNode inLower=Compare(GraphNodeTypes.BranchIntGe,value.Id,result.Id,8,y+500);
+                GraphNode yes=Value(result.Id,1,9,y),no=Value(result.Id,0,9,y+500),exit=Node(GraphNodeTypes.ReturnFunction,3340,y+250);
+                Link(entry,valid);Link(valid,no,"false");Link(valid,above,"true");Link(above,max,"true");Link(above,min,"false");
+                Chain(max,maxTol,hi);Link(hi,yes,"true");Link(hi,copyHi,"false");Chain(copyHi,upper,inUpper);Link(inUpper,yes,"true");Link(inUpper,no,"false");
+                Chain(min,minTol,lo);Link(lo,yes,"true");Link(lo,copyLo,"false");Chain(copyLo,lower,inLower);Link(inLower,yes,"true");Link(inLower,no,"false");Link(yes,exit);Link(no,exit);
+            }
+        }
+
         // Catalog functions are not called until the user imports and wires one into a scene.
         var start=Node(GraphNodeTypes.Start,40,40);var end=Node(GraphNodeTypes.End,370,40);Link(start,end);
-        var graph=new GraphDocument{Format="forge-graph",SchemaVersion=1,GraphId=Guid.NewGuid(),Name=T(group switch{Group.Resources=>"GraphFunctionLibraryGameplay",Group.States=>"GraphFunctionLibraryStates",_=>"GraphFunctionLibraryBuiltIn"}),
+        var graph=new GraphDocument{Format="forge-graph",SchemaVersion=1,GraphId=Guid.NewGuid(),Name=T(group switch{Group.Resources=>"GraphFunctionLibraryGameplay",Group.States=>"GraphFunctionLibraryStates",Group.Motion=>"GraphFunctionLibraryMotion",_=>"GraphFunctionLibraryBuiltIn"}),
             Variables=[],Functions=functions.Select(f=>f.Write()).ToArray(),Events=[new GraphEvent{Id=Guid.NewGuid(),
                 EntryNodeId=start.Id,EventTypeId=GraphNodeTypes.Start,Name="Start",PayloadParameters=[]}],
             Nodes=nodes.ToArray(),Connections=edges.ToArray(),ExposedParameters=[]};
