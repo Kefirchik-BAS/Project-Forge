@@ -24,6 +24,10 @@ internal sealed partial class GraphEditorWindow
         var keyLabel=Label(T("ObjKey"));
         var keys=new ComboBox{Name="MechanicKey",HorizontalAlignment=HorizontalAlignment.Stretch};
         right.Children.Add(keyLabel);right.Children.Add(keys);
+        var pairLabel=Label(T("RulePairOther"));
+        var pair=new ComboBox{Name="MechanicPair",HorizontalAlignment=HorizontalAlignment.Stretch,PlaceholderText=T("RulePairChoose")};
+        var pairPreview=new StackPanel{Spacing=3};
+        right.Children.Add(pairLabel);right.Children.Add(pair);right.Children.Add(pairPreview);
         var xLabel=Label("");var x=new TextBox{Name="MechanicX",MaxLength=11};
         var yLabel=Label("");var y=new TextBox{Name="MechanicY",MaxLength=11};
         right.Children.Add(xLabel);right.Children.Add(x);right.Children.Add(yLabel);right.Children.Add(y);
@@ -41,7 +45,7 @@ internal sealed partial class GraphEditorWindow
                 SceneGraphDraft.RuleVisualNumber(step.Type)?" · "+step.Amount:"");
         void Review()
         {
-            prepared=null;add.IsEnabled=false;preview.Text="";
+            prepared=null;add.IsEnabled=false;preview.Text="";pairPreview.Children.Clear();
             if(list.SelectedItem is not GraphMechanicRecipeCatalog.Mechanic mechanic||!ReferenceEquals(source,_draft.Document))return;
             try
             {
@@ -49,11 +53,18 @@ internal sealed partial class GraphEditorWindow
                 if(x.IsVisible&&!int.TryParse(x.Text,out first)||y.IsVisible&&!int.TryParse(y.Text,out second))
                     throw new InvalidOperationException(T("ObjInvalid"));
                 string key=(keys.SelectedItem as ChoiceKey)?.Code??"";
-                prepared=_draft.PrepareMechanic(entity.Id,mechanic.Id,key,first,second);
+                Guid? other=pair.IsVisible?(pair.SelectedItem as Choice)?.Id:null;
+                if(pair.IsVisible)
+                {
+                    if(other is not Guid id){preview.Text=T("RulePairChoose");return;}
+                    pairPreview.Children.Add(ObjectCard(_scene.Entities.Single(e=>e.Id==id)));
+                    pairPreview.Children.Add(Label(T(GraphNodeTypes.IsSensorEvent(mechanic.First)?"RulePairSensorHelp":"RulePairContactHelp")));
+                }
+                prepared=_draft.PrepareMechanic(entity.Id,mechanic.Id,key,first,second,other);
                 var actions=GraphMechanicRecipeCatalog.Actions(mechanic,first,second);
-                preview.Text=NodeLabel(mechanic.First)+(keys.IsVisible?" · "+keys.SelectedItem:"")+"\n"+
+                preview.Text=NodeLabel(mechanic.First)+(keys.IsVisible?" · "+keys.SelectedItem:"")+(pair.IsVisible?" · "+pair.SelectedItem:"")+"\n"+
                     string.Join("\n",actions.First.Select((step,i)=>(i+1)+". "+Step(step)))+"\n\n"+
-                    NodeLabel(mechanic.Second)+(keys.IsVisible?" · "+keys.SelectedItem:"")+"\n"+
+                    NodeLabel(mechanic.Second)+(keys.IsVisible?" · "+keys.SelectedItem:"")+(pair.IsVisible?" · "+pair.SelectedItem:"")+"\n"+
                     string.Join("\n",actions.Second.Select((step,i)=>(i+1)+". "+Step(step)));
                 add.IsEnabled=true;
             }
@@ -70,6 +81,11 @@ internal sealed partial class GraphEditorWindow
                 keyLabel.IsVisible=keys.IsVisible=mechanic is not null&&SceneGraphDraft.IsKeyEvent(mechanic.First);
                 var free=mechanic is null?[]:GraphMechanicRecipeCatalog.FreeKeys(_draft,mechanic);
                 keys.ItemsSource=free.Select(k=>new ChoiceKey(k,KeyLabel(k))).ToArray();keys.SelectedIndex=free.Length>0?0:-1;
+                pairLabel.IsVisible=pair.IsVisible=pairPreview.IsVisible=mechanic is not null&&SceneGraphDraft.IsContactEvent(mechanic.First);
+                var otherIds=mechanic is null?[]:GraphMechanicRecipeCatalog.FreePairs(_draft,entity.Id,mechanic);
+                var others=otherIds.Select(id=>_scene.Entities.Single(e=>e.Id==id)).OrderBy(e=>e.Name,StringComparer.CurrentCultureIgnoreCase).ThenBy(e=>e.Id)
+                    .Select(e=>new Choice(e.Id,e.Name+" ["+e.Id.ToString("N")[..8]+"]")).ToArray();
+                pair.ItemsSource=others;pair.SelectedIndex=others.Length==1?0:-1;
                 xLabel.IsVisible=x.IsVisible=mechanic is not null&&mechanic.Values!=GraphMechanicRecipeCatalog.Settings.None;
                 yLabel.IsVisible=y.IsVisible=mechanic?.Values is GraphMechanicRecipeCatalog.Settings.Light or GraphMechanicRecipeCatalog.Settings.Velocity;
                 xLabel.Text=T(mechanic?.Values switch{GraphMechanicRecipeCatalog.Settings.Light=>"MechanicRadius",GraphMechanicRecipeCatalog.Settings.Velocity=>"MechanicVelocityX",_=>"MechanicOpacity"});
@@ -90,7 +106,7 @@ internal sealed partial class GraphEditorWindow
             if(!ReferenceEquals(selected,list.SelectedItem))Select();else Review();
         }
         search.TextChanged+=(_,_)=>Filter();list.SelectionChanged+=(_,_)=>{if(!changing)Select();};
-        keys.SelectionChanged+=(_,_)=>{if(!changing)Review();};x.TextChanged+=(_,_)=>{if(!changing)Review();};y.TextChanged+=(_,_)=>{if(!changing)Review();};
+        keys.SelectionChanged+=(_,_)=>{if(!changing)Review();};pair.SelectionChanged+=(_,_)=>{if(!changing)Review();};x.TextChanged+=(_,_)=>{if(!changing)Review();};y.TextChanged+=(_,_)=>{if(!changing)Review();};
         add.Click+=(_,_)=>{if(prepared is not null&&ReferenceEquals(source,_draft.Document))dialog.Close(prepared);};
         Filter();return await dialog.ShowDialog<SceneGraphDraft.PreparedMechanic?>(owner);
     }

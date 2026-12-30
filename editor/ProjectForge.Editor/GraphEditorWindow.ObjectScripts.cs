@@ -248,6 +248,14 @@ internal sealed partial class GraphEditorWindow
         var events = Pick(T("ObjEvent"), [],"RuleEvent");
         var movementHelp=Label(T("RulePlayerMovementHelp"));movementHelp.IsVisible=false;right.Children.Add(movementHelp);
         var keys = Pick(T("ObjKey"), []);
+        var pairFields=new StackPanel{Spacing=5,IsVisible=false};
+        var pairHelp=Label("");
+        var pairSearch=new TextBox{Name="RulePairSearch",PlaceholderText=T("RulePairSearch"),MaxLength=100};
+        var pairPick=new ComboBox{Name="RulePairOther",HorizontalAlignment=HorizontalAlignment.Stretch,PlaceholderText=T("RulePairChoose")};
+        var pairPreview=new StackPanel{Spacing=3};
+        pairFields.Children.Add(Label(T("RulePairOther"),true));pairFields.Children.Add(pairHelp);
+        pairFields.Children.Add(pairSearch);pairFields.Children.Add(pairPick);pairFields.Children.Add(pairPreview);
+        right.Children.Add(pairFields);
         var boundaryInput=new TextBox { Name="ObjectEventThreshold",Text="0",MaxLength=11,IsVisible=false,
             PlaceholderText=T("ParamThreshold") };
         ToolTip.SetTip(boundaryInput,T("ParamThreshold"));
@@ -325,7 +333,7 @@ internal sealed partial class GraphEditorWindow
                 test+=" "+T(join.SelectedIndex==1?"RuleConditionOr":"RuleConditionAnd")+" "+
                     string.Join(" "+T(join.SelectedIndex==1?"RuleConditionOr":"RuleConditionAnd")+" ",conditionRows.Select(r=>r.Describe()));
             string Chain(IEnumerable<RuleActionCard> rows)=>string.Join(" → ",rows.Select(row=>{row.RefreshContext();return row.Describe();}));
-            sentence.Text=subject+" · "+events.SelectedItem+(keys.IsVisible?" "+keys.SelectedItem:"")+
+            sentence.Text=subject+" · "+events.SelectedItem+(keys.IsVisible?" "+keys.SelectedItem:"")+(pairFields.IsVisible?" · "+(pairPick.SelectedItem?.ToString()??T("RulePairChoose")):"")+
                 (boundaryInput.IsVisible?" "+boundaryInput.Text:"")+(timerFields.IsVisible?" · "+EditorLocalization.Format("GraphTimerSummary",timerTicks.Text??"",T(timerRepeat.IsChecked==true?"GraphTimerRepeat":"GraphTimerOnce")):"")+test+
                 "\n"+T("RuleThen")+": "+Chain(thenRows)+
                 (elseRows.Count>0?"\n"+T("RuleElse")+": "+Chain(elseRows):"");
@@ -444,7 +452,8 @@ internal sealed partial class GraphEditorWindow
                     comparisons[compare.SelectedIndex],limit,qualified,starting,
                     _scene.Entities.First(e=>e.Id==owner.Id).Name,watchedId,watch.Direction,boundary,ticks,timerRepeat.IsChecked==true,rightId,
                     conditionRows.Select(row=>row.Read()).ToArray(),conditionRows.Count>0&&join.SelectedIndex==1,
-                    animationEvents.TryGetValue(events.SelectedIndex,out var animationId)?animationId:null);
+                    animationEvents.TryGetValue(events.SelectedIndex,out var animationId)?animationId:null,
+                    pairFields.IsVisible?(pairPick.SelectedItem as Choice)?.Id:null);
                 dialog.Close(entry);
             }
             catch (GraphDiagnosticException error) { status.Text = DiagnosticText(error); }
@@ -453,6 +462,44 @@ internal sealed partial class GraphEditorWindow
         create.Name="RuleCreate";
         right.Children.Add(create);
         right.Children.Add(MakeButton("GraphTraceClose", () => dialog.Close()));
+
+        // Preserve the exact participant when filtering; a changed event starts a new review.
+        string CurrentEvent()=>events.SelectedIndex>=0&&events.SelectedIndex<available.Length?available[events.SelectedIndex]:"";
+        void RefreshPairChoices(bool keepSelection)
+        {
+            var previous=keepSelection?(pairPick.SelectedItem as Choice)?.Id:null;
+            var query=(pairSearch.Text??"").Trim();
+            var candidates=pairFields.IsVisible&&objects.SelectedItem is Choice owner
+                ?_draft.ObjectPairTargets(owner.Id,CurrentEvent())
+                :Array.Empty<SceneGraphDraft.ObjectPairBinding>();
+            var matching=candidates.Select(p=>_scene.Entities.Single(e=>e.Id==p.Other))
+                .Where(e=>e.Name.Contains(query,StringComparison.OrdinalIgnoreCase)||e.Id.ToString().Contains(query,StringComparison.OrdinalIgnoreCase))
+                .OrderBy(e=>e.Name,StringComparer.CurrentCultureIgnoreCase).ThenBy(e=>e.Id)
+                .Select(e=>new Choice(e.Id,e.Name+" ["+e.Id.ToString("N")[..8]+"]")).ToArray();
+            pairPick.ItemsSource=matching;
+            pairPick.SelectedIndex=previous.HasValue?Array.FindIndex(matching,p=>p.Id==previous):!keepSelection&&matching.Length==1?0:-1;
+        }
+        void ReviewPairChoice()
+        {
+            var type=CurrentEvent();
+            pairPreview.Children.Clear();
+            if(pairFields.IsVisible)
+            {
+                pairHelp.Text=T(GraphNodeTypes.IsSensorEvent(type)?"RulePairSensorHelp":"RulePairContactHelp");
+                if(pairPick.SelectedItem is Choice other&&objects.SelectedItem is Choice owner&&
+                    _draft.ObjectPairTargets(owner.Id,type).SingleOrDefault(p=>p.Other==other.Id) is {} binding)
+                {
+                    pairPreview.Children.Add(Label(T(GraphNodeTypes.IsSensorEvent(type)
+                        ?binding.First==owner.Id?"RulePairOwnerSensor":"RulePairOwnerVisitor"
+                        :"RulePairOwnerBody")));
+                    pairPreview.Children.Add(ObjectCard(_scene.Entities.Single(e=>e.Id==other.Id)));
+                }
+            }
+            create.IsEnabled=type.Length>0&&(!keys.IsVisible||freeKeys.Length>0)&&(!pairFields.IsVisible||pairPick.SelectedItem is Choice);
+            DescribeRule();
+        }
+        pairSearch.TextChanged+=(_,_)=>{RefreshPairChoices(true);ReviewPairChoice();};
+        pairPick.SelectionChanged+=(_,_)=>ReviewPairChoice();
 
         // Offer unoccupied keyboard bindings only. Trigger events do not need a key.
         void ShowKeys()
@@ -472,7 +519,10 @@ internal sealed partial class GraphEditorWindow
             freeKeys = GraphInputKeys.All.Where(k => !used.Contains(k)).ToArray();
             keys.ItemsSource = freeKeys.Select(k => KeyLabel(k)).ToArray();
             keys.SelectedIndex = freeKeys.Length == 0 ? -1 : 0;
-            create.IsEnabled = type.Length > 0 && (!keys.IsVisible || freeKeys.Length > 0);
+            pairFields.IsVisible=SceneGraphDraft.IsContactEvent(type);
+            pairSearch.Text="";
+            RefreshPairChoices(false);
+            ReviewPairChoice();
             DescribeRule();
         }
         // Keep the variable picker and owner view in sync after a single draft edit.
@@ -557,7 +607,7 @@ internal sealed partial class GraphEditorWindow
             refs.ItemsSource = choices;
             refs.SelectedIndex = choices.Length == 0 ? -1 : 0;
             jump.IsEnabled = choices.Length > 0;
-            available = new[] { GraphNodeTypes.TriggerEnter, GraphNodeTypes.TriggerExit, GraphNodeTypes.KeyDown, GraphNodeTypes.KeyUp, GraphNodeTypes.Timer, GraphNodeTypes.MovementStart, GraphNodeTypes.MovementStop }
+            available = new[] { GraphNodeTypes.TriggerEnter, GraphNodeTypes.TriggerExit, GraphNodeTypes.ContactEnter, GraphNodeTypes.ContactExit, GraphNodeTypes.SensorEnter, GraphNodeTypes.SensorExit, GraphNodeTypes.KeyDown, GraphNodeTypes.KeyUp, GraphNodeTypes.Timer, GraphNodeTypes.MovementStart, GraphNodeTypes.MovementStop }
                 .Where(type => _draft.ObjectEventAvailable(owner.Id, type)).ToArray();
             watches.Clear();
             var eventNames=available.Select(type=>NodeLabel(type)).ToList();
