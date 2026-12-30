@@ -5110,6 +5110,8 @@ public partial class MainWindow
             if(hud is null)throw new Exception("HUD diagnostic did not open HUD editor");
             var list=hud.GetVisualDescendants().OfType<ListBox>().Single(x=>x.Name=="HudElementList");
             if(list.SelectedIndex!=1)throw new Exception("HUD editor did not select diagnosed second image");
+            if(list.Items.OfType<string>().Distinct().Count()!=list.ItemCount)
+                throw new Exception("HUD duplicate captions are indistinguishable");
             CaptureTestWindow(hud,"inspection-hud-selected");
             hud.Close();await task;
             if(!ReferenceEquals(active,_currentScene)||_selectedEntityId.HasValue||_history.CanUndo||
@@ -9418,6 +9420,11 @@ public partial class MainWindow
         {
             await Task.Delay(100);
             T Find<T>(string name) where T:Control=>hudDialog.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+            var studioFind=Find<TextBox>("HudStudioFind");
+            studioFind.Text=displayed.Id.ToString("N");
+            studioFind.RaiseEvent(new KeyEventArgs {RoutedEvent=KeyDownEvent,Key=Key.Enter});
+            if(Find<ListBox>("HudElementList").SelectedIndex<0||!Find<GridSplitter>("HudInspectorDivider").IsEffectivelyVisible)
+                throw new Exception("HUD search lost selection or inspector divider");
             var picker=Find<ComboBox>("HudSessionKeySuggestions");
             if(!picker.IsEnabled||picker.Items.Count!=2||Find<TextBox>("HudSessionKeyInput").Text!="Demo.Speed")throw new Exception("HUD session suggestions");
             picker.SelectedIndex=0;
@@ -21348,6 +21355,16 @@ public partial class MainWindow
                 await UntilDock(()=>OwnedWindows.Any(w=>w.IsVisible&&w.Name=="CommandPaletteWindow"),"Real command palette did not open.");
                 return OwnedWindows.Single(w=>w.IsVisible&&w.Name=="CommandPaletteWindow");
             }
+            StudioProjectMenu.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            await UntilDock(()=>OwnedWindows.Any(w=>w.IsVisible&&w.Name=="StudioProjectWindow"),"Project settings did not open");
+            var studioHub=OwnedWindows.Single(w=>w.IsVisible&&w.Name=="StudioProjectWindow");
+            var studioResults=Find<ListBox>(studioHub,"StudioProjectResults");
+            Find<TextBox>(studioHub,"StudioProjectSearch").Text="windows сборка";
+            await UntilDock(()=>studioResults.ItemCount==1&&Find<Button>(studioHub,"StudioProjectOpen").IsEnabled,"Project settings bilingual search failed");
+            Find<TextBox>(studioHub,"StudioProjectSearch").Text="";
+            await UntilDock(()=>studioResults.ItemCount==11,"Project settings reset failed");
+            studioHub.UpdateLayout();CaptureTestWindow(studioHub,"studio-project-settings");
+            studioHub.Close();
             var palette=await OpenPalette();
             var paletteSearch=Find<TextBox>(palette,"CommandPaletteSearch");
             var paletteResults=Find<ListBox>(palette,"CommandPaletteResults");
