@@ -1,0 +1,54 @@
+namespace ProjectForge.Editor;
+
+/// <summary>Human-readable purpose and behavior of each built-in object script, independent of graph internals.</summary>
+internal static class ReadyObjectScriptGuide
+{
+    [Flags]
+    internal enum Purpose { All=0,Appearance=1,Animation=2,Movement=4,Lighting=8,Sound=16,Particles=32,State=64 }
+    internal sealed record Guide(Purpose Purpose,string DescriptionKey);
+    private static readonly IReadOnlyDictionary<string,Guide> Guides=new Dictionary<string,Guide>(StringComparer.Ordinal)
+    {
+        ["visibility-toggle"]=new(Purpose.Appearance,"ReadyScriptGuide-visibility-toggle"),
+        ["hold-opacity"]=new(Purpose.Appearance,"ReadyScriptGuide-hold-opacity"),
+        ["hold-mirror"]=new(Purpose.Appearance,"ReadyScriptGuide-hold-mirror"),
+        ["movement-light"]=new(Purpose.Lighting,"ReadyScriptGuide-movement-light"),
+        ["hold-animation"]=new(Purpose.Animation,"ReadyScriptGuide-hold-animation"),
+        ["particle-burst"]=new(Purpose.Particles,"ReadyScriptGuide-particle-burst"),
+        ["area-visibility"]=new(Purpose.Appearance,"ReadyScriptGuide-area-visibility"),
+        ["held-movement"]=new(Purpose.Movement,"ReadyScriptGuide-held-movement"),
+        ["held-velocity"]=new(Purpose.Movement,"ReadyScriptGuide-held-velocity"),
+        ["resource-recharge"]=new(Purpose.State,"ReadyScriptGuide-resource-recharge"),
+        ["resource-drain"]=new(Purpose.State,"ReadyScriptGuide-resource-drain"),
+        ["light-pulse"]=new(Purpose.Lighting,"ReadyScriptGuide-light-pulse"),
+        ["area-light"]=new(Purpose.Lighting,"ReadyScriptGuide-area-light"),
+        ["interaction-sound"]=new(Purpose.Sound,"ReadyScriptGuide-interaction-sound"),
+        ["area-sound"]=new(Purpose.Sound,"ReadyScriptGuide-area-sound"),
+        ["held-scale"]=new(Purpose.Appearance,"ReadyScriptGuide-held-scale"),
+        ["timer-rotate"]=new(Purpose.Movement,"ReadyScriptGuide-timer-rotate"),
+        ["movement-color"]=new(Purpose.Appearance,"ReadyScriptGuide-movement-color"),
+        ["one-shot-area"]=new(Purpose.State|Purpose.Appearance|Purpose.Sound,"ReadyScriptGuide-one-shot-area"),
+        ["cycle-state"]=new(Purpose.State,"ReadyScriptGuide-cycle-state"),
+        ["timed-visibility"]=new(Purpose.Appearance|Purpose.State,"ReadyScriptGuide-timed-visibility"),
+        ["stock-restock"]=new(Purpose.State,"ReadyScriptGuide-stock-restock"),
+        ["animation-toggle"]=new(Purpose.Animation,"ReadyScriptGuide-animation-toggle"),
+        ["area-animation"]=new(Purpose.Animation,"ReadyScriptGuide-area-animation"),
+        ["movement-animation"]=new(Purpose.Animation,"ReadyScriptGuide-movement-animation"),
+        ["animation-sound"]=new(Purpose.Animation|Purpose.Sound,"ReadyScriptGuide-animation-sound"),
+        ["pulse-scale"]=new(Purpose.Appearance,"ReadyScriptGuide-pulse-scale"),
+        ["blink-opacity"]=new(Purpose.Appearance,"ReadyScriptGuide-blink-opacity"),
+        ["area-opacity"]=new(Purpose.Appearance,"ReadyScriptGuide-area-opacity"),
+        ["switch-light-sound"]=new(Purpose.Lighting|Purpose.Sound,"ReadyScriptGuide-switch-light-sound"),
+        ["area-burst"]=new(Purpose.Particles|Purpose.Sound,"ReadyScriptGuide-area-burst"),
+        ["held-particles"]=new(Purpose.Particles,"ReadyScriptGuide-held-particles"),
+        ["timed-light"]=new(Purpose.Lighting|Purpose.State,"ReadyScriptGuide-timed-light"),
+        ["area-count"]=new(Purpose.State,"ReadyScriptGuide-area-count"),
+    };
+
+    internal static Guide? Find(ProjectObjectScriptLibrary.Entry entry)=>entry.IsBuiltIn?Guides.GetValueOrDefault(entry.File):null;
+    internal static bool Matches(ProjectObjectScriptLibrary.Entry entry,Purpose purpose)=>purpose==Purpose.All||
+        Find(entry) is {} guide&&(guide.Purpose&purpose)!=0;
+    internal static string Label(Purpose purpose)=>EditorLocalization.Get("ReadyScriptPurpose"+purpose);
+    internal static string Description(ProjectObjectScriptLibrary.Entry entry)=>Find(entry) is {} guide?EditorLocalization.Get(guide.DescriptionKey):"";
+    internal static string Categories(ProjectObjectScriptLibrary.Entry entry)=>Find(entry) is {} guide
+        ?string.Join(" · ",Enum.GetValues<Purpose>().Where(p=>p!=Purpose.All&&(guide.Purpose&p)!=0).Select(Label)):"";
+}
