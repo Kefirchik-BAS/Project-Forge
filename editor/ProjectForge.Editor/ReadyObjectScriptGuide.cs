@@ -76,6 +76,9 @@ internal static class ReadyObjectScriptGuide
         ["marker-tint"]=new(Purpose.Animation|Purpose.Appearance,"ReadyScriptGuide-marker-tint"),
     };
 
+    /// <summary>Stable built-in identity, independent of translated names.</summary>
+    internal static bool IsKnownId(string? id)=>id is not null&&Guides.ContainsKey(id);
+
     internal static Guide? Find(ProjectObjectScriptLibrary.Entry entry)=>entry.IsBuiltIn?Guides.GetValueOrDefault(entry.File):null;
     internal static bool Matches(ProjectObjectScriptLibrary.Entry entry,Purpose purpose)=>purpose==Purpose.All||
         Find(entry) is {} guide&&(guide.Purpose&purpose)!=0;
