@@ -1152,7 +1152,7 @@ public partial class MainWindow
             await Until(()=>libraryList.Items.Count==3,"Library catalogue incomplete.");
             var sourceFilter=Find<ComboBox>(library,"ObjectScriptLibrarySource");
             sourceFilter.SelectedIndex=1;
-            await Until(()=>libraryList.Items.Count==12,"Ready built-in script source unavailable.");
+            await Until(()=>libraryList.Items.Count==22,"Ready built-in script source unavailable.");
             Find<TextBox>(library,"ObjectScriptLibrarySearch").Text=EditorLocalization.Get("BuiltinScriptVisibilityToggle");
             await Until(()=>libraryList.Items.Count==1&&libraryConfirm.IsEnabled,"Ready built-in script not selectable.");
             var selectedBuiltIn=(ProjectObjectScriptLibrary.Entry)libraryList.SelectedItem!;
@@ -3402,7 +3402,7 @@ public partial class MainWindow
     private static void VerifyBuiltInObjectScriptCatalog()
     {
         var entries=BuiltInObjectScriptCatalog.Create();
-        if(entries.Length!=12||entries.Select(e=>e.File).Distinct(StringComparer.Ordinal).Count()!=12||
+        if(entries.Length!=22||entries.Select(e=>e.File).Distinct(StringComparer.Ordinal).Count()!=22||
             entries.Any(e=>!e.IsBuiltIn||e.Package is null||e.Digest is null))
             throw new Exception("Built-in object script catalogue is incomplete.");
         foreach(var entry in entries)
@@ -3454,6 +3454,37 @@ public partial class MainWindow
                 foreach(var timer in world.AdvanceTimerTick())world.FireTimer(timer,GraphCompiler.MaxNodes);
             if(world.ReadInt(resource)!=(restore?100:0))throw new Exception("Ready resource did not respect its bound.");
         }
+        GraphInstance Instance(string file,out SceneGraphDraft draft)
+        {
+            draft=SceneGraphDraft.Create("Interaction",[],sceneEntities:[a]);
+            draft.AttachObjectScript(entries.Single(e=>e.File==file).Package!,a);
+            var instance=draft.Compile().Instantiate();instance.Start();return instance;
+        }
+        void Press(GraphInstance instance)
+        {
+            instance.KeyChanged("K",true,GraphCompiler.MaxNodes);instance.KeyChanged("K",false,GraphCompiler.MaxNodes);
+        }
+        var state=Instance("cycle-state",out var stateGraph);
+        Guid index=SceneGraphDraft.ParameterOwners(stateGraph.Document).Single(p=>p.Value.Label==EditorLocalization.Get("BuiltinScriptStateIndex")).Key;
+        for(int i=1;i<=4;i++){Press(state);if(state.ReadInt(index)!=i%3)throw new Exception("Ready state cycle.");}
+        var stock=Instance("stock-restock",out var stockGraph);
+        Guid stockId=SceneGraphDraft.ParameterOwners(stockGraph.Document).Single(p=>p.Value.Label==EditorLocalization.Get("BuiltinScriptStock")).Key;
+        for(int i=0;i<6;i++)Press(stock);
+        if(stock.ReadInt(stockId)!=4)throw new Exception("Ready stock withdrawal.");
+        for(int i=0;i<120;i++)foreach(var timer in stock.AdvanceTimerTick())stock.FireTimer(timer,GraphCompiler.MaxNodes);
+        if(stock.ReadInt(stockId)!=7)throw new Exception("Ready stock threshold/restock.");
+        var timed=Instance("timed-visibility",out _);
+        if(timed.AdvanceTimerTick().Length!=0)throw new Exception("Idle timed activation fired.");
+        if(timed.KeyChanged("K",true,GraphCompiler.MaxNodes).Commands.Single() is not {Kind:GraphGameCommandKind.SetVisible,Visible:true})
+            throw new Exception("Timed visibility activation.");
+        timed.KeyChanged("K",false,GraphCompiler.MaxNodes);
+        var visibleChanges=new List<GraphGameCommand>();
+        for(int i=0;i<181;i++)foreach(var timer in timed.AdvanceTimerTick())
+            visibleChanges.AddRange(timed.FireTimer(timer,GraphCompiler.MaxNodes).Commands);
+        if(visibleChanges.Count!=1||visibleChanges[0] is not {Kind:GraphGameCommandKind.SetVisible,Visible:false})
+            throw new Exception("Timed visibility expiration.");
+        if(timed.KeyChanged("K",true,GraphCompiler.MaxNodes).Commands.Single() is not {Kind:GraphGameCommandKind.SetVisible,Visible:true})
+            throw new Exception("Timed visibility did not rearm.");
     }
 
     /// <summary>Transfer selected literals across independent branches and retain per-object state.</summary>

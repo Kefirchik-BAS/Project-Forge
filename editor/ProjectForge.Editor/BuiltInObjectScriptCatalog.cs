@@ -26,24 +26,30 @@ internal static class BuiltInObjectScriptCatalog
         internal Guid Toggle(string key,bool value)=>
             Draft.SaveObjectParameter(Owner,"",T(key),value?1:0,toggle:true);
         internal Guid Rule(string key,string type,SceneGraphDraft.RuleAction[] actions,
-            SceneGraphDraft.RuleAction[]? otherwise=null,Guid? condition=null,string compare="",int threshold=0,int ticks=60)=>
-            Draft.CreateObjectRule(Owner,T(key),type,"K",actions,otherwise??[],condition,compare,threshold,timerTicks:ticks);
+            SceneGraphDraft.RuleAction[]? otherwise=null,Guid? condition=null,string compare="",int threshold=0,int ticks=60,
+            string inputKey="K",Guid? conditionOperand=null,Guid? watch=null,int watchDirection=0)=>
+            Draft.CreateObjectRule(Owner,T(key),type,inputKey,actions,otherwise??[],condition,compare,threshold,
+                watchVariable:watch,watchDirection:watchDirection,timerTicks:ticks,conditionOperand:conditionOperand);
     }
 
     /// <summary>Reuse the bounded inventory arithmetic; parameter limits alone only validate authoring defaults.</summary>
     private static SceneGraphDraft.RuleAction ResourceStep(Guid resource,Guid step,bool restore)
     {
-        var catalog=GraphFunctionRecipeCatalog.CreateGameplay();
-        var function=new SceneGraphDraft(catalog,[]).LocalFunctions().Single(f=>
-            f.Name==T(restore?"GraphRecipeCollect":"GraphRecipeLoss"));
+        return Ready(GraphFunctionRecipeCatalog.CreateGameplay(),restore?"GraphRecipeCollect":"GraphRecipeLoss",
+            restore ? new object[]{resource,step,100} : new object[]{resource,step},new Dictionary<int,Guid>{[0]=resource});
+    }
+
+    /// <summary>Bind the readable ordinary function interface once, by exact parameter IDs rather than graph names.</summary>
+    private static SceneGraphDraft.RuleAction Ready(GraphDocument catalog,string name,object[] values,
+        IReadOnlyDictionary<int,Guid> outputVariables)
+    {
+        var function=new SceneGraphDraft(catalog,[]).LocalFunctions().Single(f=>f.Name==T(name));
         var package=GraphFunctionPackage.Capture(catalog,function.Id);
-        var inputs=new Dictionary<Guid,JsonElement>{
-            [function.Inputs[0].Id]=JsonSerializer.SerializeToElement(resource),
-            [function.Inputs[1].Id]=JsonSerializer.SerializeToElement(step)};
-        if(restore)inputs[function.Inputs[2].Id]=JsonSerializer.SerializeToElement(100);
-        var bindings=new ReadyFunctionBindings(inputs,new Dictionary<Guid,Guid>{[function.Outputs[0].Id]=resource},
-            new Dictionary<Guid,string>());
-        return new(GraphNodeTypes.CallFunction,Ready:package,Bindings:bindings);
+        if(values.Length!=function.Inputs.Length)throw new InvalidOperationException(T("GraphFunctionBindingInvalid"));
+        var inputs=new Dictionary<Guid,JsonElement>();
+        for(int i=0;i<values.Length;i++)inputs.Add(function.Inputs[i].Id,JsonSerializer.SerializeToElement(values[i]));
+        var outputs=outputVariables.ToDictionary(k=>function.Outputs[k.Key].Id,k=>k.Value);
+        return new(GraphNodeTypes.CallFunction,Ready:package,Bindings:new ReadyFunctionBindings(inputs,outputs,new Dictionary<Guid,string>()));
     }
 
     /// <summary>All packages pass the same export, detached closure validation and serialized digest path as local scripts.</summary>
@@ -132,6 +138,74 @@ internal static class BuiltInObjectScriptCatalog
                 [new(GraphNodeTypes.SetInt,0,Destination:on),new(GraphNodeTypes.SetLightIntensity,0)],
                 on,GraphNodeTypes.BranchIntEq,0)];
         },GraphObjectScriptPackageFile.Components.Light);
+        Add("area-light","BuiltinScriptAreaLight",b=>
+        {
+            var active=b.Number("BuiltinScriptActiveLight",100,0,100);var resting=b.Number("BuiltinScriptRestLight",0,0,100);
+            return [b.Rule("BuiltinScriptEnter",GraphNodeTypes.TriggerEnter,[new(GraphNodeTypes.SetLightIntensity,Operand:active)]),
+                b.Rule("BuiltinScriptExit",GraphNodeTypes.TriggerExit,[new(GraphNodeTypes.SetLightIntensity,Operand:resting)])];
+        },GraphObjectScriptPackageFile.Components.Light,trigger:true);
+        Add("interaction-sound","BuiltinScriptInteractionSound",b=>
+            [b.Rule("BuiltinScriptPress",GraphNodeTypes.KeyDown,[new(GraphNodeTypes.PlayMaterialAudio)])]);
+        Add("area-sound","BuiltinScriptAreaSound",b=>
+            [b.Rule("BuiltinScriptEnter",GraphNodeTypes.TriggerEnter,[new(GraphNodeTypes.PlayMaterialAudio)])],trigger:true);
+        Add("held-scale","BuiltinScriptHeldScale",b=>
+        {
+            var active=b.Number("BuiltinScriptActiveScale",125,1,1000);var resting=b.Number("BuiltinScriptRestScale",100,1,1000);
+            return [b.Rule("BuiltinScriptPress",GraphNodeTypes.KeyDown,[new(GraphNodeTypes.SetScale2D,Operand:active,SecondaryOperand:active)]),
+                b.Rule("BuiltinScriptRelease",GraphNodeTypes.KeyUp,[new(GraphNodeTypes.SetScale2D,Operand:resting,SecondaryOperand:resting)])];
+        },GraphObjectScriptPackageFile.Components.FreeTransform);
+        Add("timer-rotate","BuiltinScriptRotate",b=>
+        {
+            var delta=b.Number("BuiltinScriptRotationStep",2,-360,360);
+            return [b.Rule("BuiltinScriptTick",GraphNodeTypes.Timer,[new(GraphNodeTypes.Rotate2D,Operand:delta)],ticks:1)];
+        },GraphObjectScriptPackageFile.Components.FreeTransform);
+        Add("movement-color","BuiltinScriptMovementColor",b=>
+        {
+            var active=b.Number("BuiltinScriptActiveColor",0x6CE3AD,0,GraphNodeTypes.MaxSpriteTint);
+            var resting=b.Number("BuiltinScriptRestColor",0xFFFFFF,0,GraphNodeTypes.MaxSpriteTint);
+            return [b.Rule("BuiltinScriptMovementStart",GraphNodeTypes.MovementStart,[new(GraphNodeTypes.SetTint,Operand:active)]),
+                b.Rule("BuiltinScriptMovementStop",GraphNodeTypes.MovementStop,[new(GraphNodeTypes.SetTint,Operand:resting)])];
+        });
+        // A toggle prevents repeated entry from activating a one-shot interaction.
+        Add("one-shot-area","BuiltinScriptOneShotArea",b=>
+        {
+            var used=b.Toggle("BuiltinScriptActivated",false);
+            return [b.Rule("BuiltinScriptEnter",GraphNodeTypes.TriggerEnter,
+                [new(GraphNodeTypes.SetInt,1,Destination:used),new(GraphNodeTypes.SetVisible,Visible:false),new(GraphNodeTypes.PlayMaterialAudio)],
+                condition:used,compare:GraphNodeTypes.BranchIntEq,threshold:0)];
+        },trigger:true);
+        // Use the ordinary state-cycle function and a private index; no engine-specific state machine is hidden.
+        Add("cycle-state","BuiltinScriptCycleState",b=>
+        {
+            var state=b.Number("BuiltinScriptStateIndex",0,0,31);var count=b.Number("BuiltinScriptStateCount",3,1,32);
+            var action=Ready(GraphFunctionRecipeCatalog.CreateStates(),"GraphRecipeCycleState",[state,count],new Dictionary<int,Guid>{[0]=state});
+            return [b.Rule("BuiltinScriptPress",GraphNodeTypes.KeyDown,[action])];
+        });
+        // An input starts a temporary activation once; a private tick counter controls reactivation and automatic hide.
+        Add("timed-visibility","BuiltinScriptTimedVisibility",b=>
+        {
+            var remaining=b.Number("BuiltinScriptRemaining",0,0,3600);var duration=b.Number("BuiltinScriptDuration",3,1,3600);
+            return [b.Rule("BuiltinScriptPress",GraphNodeTypes.KeyDown,
+                [new(GraphNodeTypes.SetInt,Destination:remaining,Operand:duration),new(GraphNodeTypes.SetVisible,Visible:true)],
+                condition:remaining,compare:GraphNodeTypes.BranchIntEq,threshold:0),
+                b.Rule("BuiltinScriptTick",GraphNodeTypes.Timer,
+                    [new(GraphNodeTypes.SubtractInt,1,Destination:remaining)],
+                    condition:remaining,compare:GraphNodeTypes.BranchIntGt,threshold:0),
+                b.Rule("BuiltinScriptExpired",GraphNodeTypes.Timer,[new(GraphNodeTypes.SetVisible,Visible:false)],
+                    watch:remaining,watchDirection:-2)];
+        });
+        // Spend on key K; a separate repeating timer safely replenishes stock only below its authored threshold.
+        Add("stock-restock","BuiltinScriptStockRestock",b=>
+        {
+            var stock=b.Number("BuiltinScriptStock",10,0,10000);var cost=b.Number("BuiltinScriptCost",1,1,10000);
+            var threshold=b.Number("BuiltinScriptRestockThreshold",5,0,10000);
+            var batch=b.Number("BuiltinScriptRestockBatch",3,1,10000);var capacity=b.Number("BuiltinScriptCapacity",10,1,10000);
+            var spend=Ready(GraphFunctionRecipeCatalog.Create(),"GraphRecipeSpend",[stock,cost],new Dictionary<int,Guid>{[0]=stock});
+            var restock=Ready(GraphFunctionRecipeCatalog.CreateCommerce(),"GraphRecipeRestock",[stock,threshold,batch,capacity],
+                new Dictionary<int,Guid>{[0]=stock});
+            return [b.Rule("BuiltinScriptPress",GraphNodeTypes.KeyDown,[spend]),
+                b.Rule("BuiltinScriptTick",GraphNodeTypes.Timer,[restock])];
+        });
         return entries.ToArray();
     }
 }
