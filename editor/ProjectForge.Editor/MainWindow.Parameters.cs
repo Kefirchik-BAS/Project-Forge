@@ -215,5 +215,5 @@ public partial class MainWindow
 
     /// <summary>Open the same exact component/parameter menu from the sticky inspector action or right click.</summary>
     private void OnAddParameterClick(object? sender, RoutedEventArgs args) =>
-        InspectorScrollViewer.ContextMenu?.Open(AddParameter);
+        InspectorScrollViewer.ContextMenu?.Open(InspectorScrollViewer);
 }
