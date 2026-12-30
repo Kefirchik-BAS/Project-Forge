@@ -561,7 +561,20 @@ public partial class MainWindow
             await NavigateRule(condition.Id);
             ruleFilter.Text=condition.Id.ToString("D");
             await Until(()=>ruleRows.Items.Count==1 && ruleRows.Items[0] is ListBoxItem {Tag:GraphRuleProjection.Step},"Rule search did not find exact condition.");
-            ruleRows.SelectedIndex=0;
+            var nextRule=Find<Button>("NextRuleMatch");
+            var previousRule=Find<Button>("PreviousRuleMatch");
+            var matchPosition=Find<TextBlock>("RuleMatchPosition");
+            Click(nextRule);
+            await Until(()=>matchPosition.Text=="1 / 1","Single rule navigation failed");
+            ruleFilter.Text=Guid.NewGuid().ToString();
+            await Until(()=>!nextRule.IsEnabled&&!previousRule.IsEnabled&&matchPosition.Text=="0 / 0",
+                "Empty search enabled rule navigation");
+            ruleFilter.RaiseEvent(new KeyEventArgs { RoutedEvent=KeyDownEvent, Key=Key.Escape });
+            await Until(()=>ruleRows.Items.Count==5&&ruleRows.SelectedIndex>=0,"Escape did not restore the selection");
+            int originalIndex=ruleRows.SelectedIndex;
+            Click(previousRule);
+            await Until(()=>ruleRows.SelectedIndex==(originalIndex+4)%5,"Previous rule mismatch");
+            Click(nextRule);
             await Until(()=>editor.StructureSelectedNodeForSmoke==condition.Id,"Rule selection did not reach shared inspector.");
             ruleFilter.Text="";
             await Until(()=>ruleRows.Items.Count==5,"Rule search clear failed.");

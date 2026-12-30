@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
+using Avalonia.Input;
 using Avalonia.Media;
 using ProjectForge.VisualLogic;
 
@@ -25,6 +26,9 @@ internal sealed partial class GraphEditorWindow
     private Guid? _ruleCatalogOwner;
     private readonly ComboBox _ruleRoot = new() { Name = "GraphRuleRoot", HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly TextBox _ruleFilter = new() { Name = "GraphRuleFilter", MaxLength = 120 };
+    private readonly TextBlock _rulePosition = new() { Name="RuleMatchPosition", VerticalAlignment=VerticalAlignment.Center };
+    private readonly Button _previousRuleMatch = new() { Name="PreviousRuleMatch", Content="↑" };
+    private readonly Button _nextRuleMatch = new() { Name="NextRuleMatch", Content="↓" };
     private readonly ListBox _ruleRows = new() { Name = "GraphRuleRows" };
     private readonly WrapPanel _ruleActions = new() { Name = "GraphRuleActions" };
     private Grid? _rulesPanel;
@@ -47,7 +51,23 @@ internal sealed partial class GraphEditorWindow
         var ownerField = new StackPanel { Spacing = 3, Children = { Label(T("GraphDependencyKindOwner"), true), _ruleOwnerFilter } };
         var eventField = new StackPanel { Spacing = 3, Children = { Label(T("GraphStudioEntry"), true), _ruleRoot } };
         selectors.Children.Add(ownerField); Grid.SetColumn(eventField, 1); selectors.Children.Add(eventField);
-        var header = new StackPanel { Spacing = 5, Children = { selectors, ownerContext, _ruleFilter } };
+        var searchBar = new Grid { ColumnDefinitions=new("*,Auto,Auto,Auto"), ColumnSpacing=4 };
+        searchBar.Children.Add(_ruleFilter);
+        Grid.SetColumn(_rulePosition,1); searchBar.Children.Add(_rulePosition);
+        Grid.SetColumn(_previousRuleMatch,2); searchBar.Children.Add(_previousRuleMatch);
+        Grid.SetColumn(_nextRuleMatch,3); searchBar.Children.Add(_nextRuleMatch);
+        ToolTip.SetTip(_ruleFilter,T("RuleFilterKeys"));
+        ToolTip.SetTip(_previousRuleMatch,T("PreviousRuleMatch"));
+        ToolTip.SetTip(_nextRuleMatch,T("NextRuleMatch"));
+        _previousRuleMatch.Click+=(_,_)=>MoveRuleMatch(-1);
+        _nextRuleMatch.Click+=(_,_)=>MoveRuleMatch(1);
+        _ruleFilter.KeyDown+=(_,e)=>{
+            if(e.Key==Key.Escape && !string.IsNullOrEmpty(_ruleFilter.Text))
+            { _ruleFilter.Text=""; e.Handled=true; }
+            else if(e.Key==Key.Enter && e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift)
+            { MoveRuleMatch(e.KeyModifiers==KeyModifiers.Shift?-1:1); e.Handled=true; }
+        };
+        var header = new StackPanel { Spacing = 5, Children = { selectors, ownerContext, searchBar } };
         ToolTip.SetTip(selectors, T("RuleViewHelp"));
         ToolTip.SetTip(_ruleOwnerFilter,T("RuleOwnerFilterHelp"));
         var actions = new WrapPanel();
@@ -91,6 +111,7 @@ internal sealed partial class GraphEditorWindow
         _ruleFilter.TextChanged += (_, _) => RefreshRules();
         _ruleRows.SelectionChanged += (_, _) =>
         {
+            UpdateRulePosition();
             if (_refreshingRules) return;
             RefreshRuleActions();
             if (!ReferenceEquals(_ruleDocument, _draft.Document) ||
@@ -101,6 +122,34 @@ internal sealed partial class GraphEditorWindow
             RefreshRuleActions();
         };
         return host;
+    }
+
+    /// <summary>Ignore the empty-state placeholder and count only navigable steps.</summary>
+    private void UpdateRulePosition()
+    {
+        int count=0, position=0;
+        foreach(var item in _ruleRows.Items.OfType<ListBoxItem>())
+        {
+            if(!item.IsEnabled || item.Tag is not GraphRuleProjection.Step)continue;
+            count++;
+            if(item==_ruleRows.SelectedItem)position=count;
+        }
+        _rulePosition.Text=position+" / "+count;
+        _previousRuleMatch.IsEnabled=_nextRuleMatch.IsEnabled=count>0;
+    }
+
+    /// <summary>Wrap in display order and let the existing selection handler update the shared inspector.</summary>
+    private void MoveRuleMatch(int direction)
+    {
+        if(_refreshingRules || !ReferenceEquals(_ruleDocument,_draft.Document))return;
+        var rows=_ruleRows.Items.OfType<ListBoxItem>()
+            .Where(item=>item.IsEnabled && item.Tag is GraphRuleProjection.Step).ToArray();
+        if(rows.Length==0)return;
+        int i=Array.FindIndex(rows,item=>item==_ruleRows.SelectedItem);
+        int next=i<0?(direction>0?0:rows.Length-1):(i+direction+rows.Length)%rows.Length;
+        _ruleRows.SelectedItem=rows[next];
+        if(_ruleRows.SelectedIndex>=0)_ruleRows.ScrollIntoView(_ruleRows.SelectedIndex);
+        UpdateRulePosition();
     }
 
     /// <summary>Both modes use the same draft and typed inspector; selecting a row edits the original node.</summary>
@@ -334,6 +383,7 @@ internal sealed partial class GraphEditorWindow
             _ruleDocument = document; _ruleEntry = selectedRoot; _ruleQuery = query;
             _ruleOwnerId=selectedOwner;_ruleUnowned=unowned;
             _ruleRows.ItemsSource = rows;
+            UpdateRulePosition();
             _ruleRows.SelectedItem = rows.FirstOrDefault(r => r.Tag is GraphRuleProjection.Step s && s.Node == _selected);
         }
         finally { _refreshingRules = false; RefreshRuleActions(); }

@@ -730,9 +730,18 @@ internal sealed partial class GraphEditorWindow : Window
                 !visual.GetVisualAncestors().Any(parent => parent is TextBox or ComboBox))
             { FrameSelectedNodes(); e.Handled = true; return; }
             if (e.Key == Key.F && e.KeyModifiers == KeyModifiers.Control)
-            { ShowGraphSidebar(GraphSidebarSection.Navigation, focusSearch: true); e.Handled = true; return; }
+            {
+                if (_rulesPanel?.IsVisible == true) { _ruleFilter.Focus(); _ruleFilter.SelectAll(); }
+                else ShowGraphSidebar(GraphSidebarSection.Navigation, focusSearch: true);
+                e.Handled = true; return;
+            }
             if (e.Key == Key.F3 && (e.KeyModifiers == KeyModifiers.None || e.KeyModifiers == KeyModifiers.Shift))
-            { StepMatch(e.KeyModifiers == KeyModifiers.Shift ? -1 : 1); e.Handled = true; return; }
+            {
+                int direction = e.KeyModifiers == KeyModifiers.Shift ? -1 : 1;
+                if (_rulesPanel?.IsVisible == true) MoveRuleMatch(direction);
+                else StepMatch(direction);
+                e.Handled = true; return;
+            }
             if (e.Source is not TextBox && e.KeyModifiers == KeyModifiers.Alt && (e.Key == Key.Left || e.Key == Key.Right))
             {
                 if (e.Key == Key.Left) NavigateHistory(_backNodes, _forwardNodes);
