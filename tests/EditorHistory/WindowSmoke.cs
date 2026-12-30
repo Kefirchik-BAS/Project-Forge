@@ -17993,10 +17993,20 @@ public partial class MainWindow
         var oldGridGeometry = stableGrid.Cast<Avalonia.Controls.Shapes.Line>()
             .Select(line => (line.StartPoint, line.EndPoint, line.StrokeThickness)).ToArray();
         _cameraOffset += new Vector(11.25, -7.5); RenderSceneGrid();
-        if (SceneGridCanvas.Children.SequenceEqual(stableGrid) ||
-            SceneGridCanvas.Children.Cast<Avalonia.Controls.Shapes.Line>()
-                .Select(line => (line.StartPoint, line.EndPoint, line.StrokeThickness)).SequenceEqual(oldGridGeometry))
-            throw new Exception("Grid pan did not invalidate its projection");
+        // A pan reuses the shared prefix, even when no line enters or leaves the viewport.
+        int commonLines=Math.Min(stableGrid.Length,SceneGridCanvas.Children.Count);
+        if(commonLines==0||!SceneGridCanvas.Children.Take(commonLines).SequenceEqual(stableGrid.Take(commonLines)))
+            throw new Exception("Grid pan rebuilt retained lines");
+        double gridSpacing=_gridStep*_cameraZoom;
+        while(gridSpacing<12)gridSpacing*=2;
+        var gridOrigin=new Point(SceneGridCanvas.Bounds.Width/2+_cameraOffset.X,SceneGridCanvas.Bounds.Height/2+_cameraOffset.Y);
+        var movedLines=SceneGridCanvas.Children.Cast<Avalonia.Controls.Shapes.Line>().ToArray();
+        if(!movedLines.Any(line=>line.StartPoint.X==line.EndPoint.X)||
+            !movedLines.Any(line=>line.StartPoint.Y==line.EndPoint.Y)||
+            movedLines.Any(line=>Math.Abs(Math.IEEERemainder(line.StartPoint.X==line.EndPoint.X?
+                line.StartPoint.X-gridOrigin.X:line.StartPoint.Y-gridOrigin.Y,gridSpacing))>1e-6)||
+            movedLines.Select(line=>(line.StartPoint,line.EndPoint,line.StrokeThickness)).SequenceEqual(oldGridGeometry))
+            throw new Exception("Grid pan did not follow the projected world origin");
         var pannedGrid = SceneGridCanvas.Children.ToArray();
         _cameraZoom *= .75; RenderSceneGrid();
         if (SceneGridCanvas.Children.SequenceEqual(pannedGrid)) throw new Exception("Grid zoom did not invalidate its projection");
