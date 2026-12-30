@@ -135,6 +135,51 @@ public partial class MainWindow
                 ForgeSceneTransform2D.Read(entity)!=(basePose with{ScaleX=basePose.ScaleX*1.5,ScaleY=basePose.ScaleY*1.5})||
                 !File.ReadAllBytes(scene.SceneFilePath).SequenceEqual(originalScene)||!File.ReadAllBytes(project.ProjectFilePath).SequenceEqual(originalProject))
                 throw new Exception("Gallery placement changed saved records or unexpectedly created mechanics.");
+        // Contextual assignment reuses the already imported Coin PNG and retains the exact selected object.
+        var placed=_currentScene!;
+        var spriteSection=this.GetLogicalDescendants().OfType<Expander>().Single(e=>e.Tag as string=="HeadingSpriteAssets");
+        spriteSection.IsExpanded=true;
+        _fixedObjects.Add(entity.Id);RefreshHierarchy(entity.Id);
+        if(ReadySpriteButton.IsEnabled)throw new Exception("Ready sprite accepted locked selection.");
+        _fixedObjects.Remove(entity.Id);RefreshHierarchy(entity.Id);
+        async Task<Window> OpenAssignment()
+        {
+            await Until(()=>ReadySpriteButton.IsEnabled,"Ready sprite inspector button unavailable.");
+            Click(ReadySpriteButton);
+            await Until(()=>OwnedWindows.OfType<PrototypeSpriteGalleryWindow>().Any(w=>w.IsVisible),"Ready sprite assignment picker missing.");
+            return OwnedWindows.OfType<PrototypeSpriteGalleryWindow>().Single(w=>w.IsVisible);
+        }
+        var assign=await OpenAssignment();
+        Find<TextBox>(assign,"PrototypeGallerySearch").Text="coin";
+        await Until(()=>Find<ListBox>(assign,"PrototypeGalleryList").Items.Count==1,"Ready sprite filter missing.");
+        if(Find<TextBox>(assign,"PrototypeGalleryTint").Text!="#21CD85"||
+            Find<Button>(assign,"PrototypeGalleryPlace").IsVisible||Find<Button>(assign,"PrototypeGalleryImportSet").IsVisible)
+            throw new Exception("Ready sprite assignment lost existing tint or offered unrelated placement.");
+        Click(Find<Button>(assign,"PrototypeGalleryCancel"));
+        await Until(()=>!assign.IsVisible,"Ready sprite cancellation failed.");
+        if(!ReferenceEquals(placed,_currentScene)||Images().Length!=original.Length+2)throw new Exception("Ready sprite cancel modified scene or resources.");
+        assign=await OpenAssignment();Find<TextBox>(assign,"PrototypeGallerySearch").Text="coin";
+        Find<TextBox>(assign,"PrototypeGalleryTint").Text="#BAD";
+        await Until(()=>!Find<Button>(assign,"PrototypeGalleryImport").IsEnabled,"Ready sprite invalid tint allowed.");
+        Find<TextBox>(assign,"PrototypeGalleryTint").Text="#F45959";
+        await Until(()=>Find<Button>(assign,"PrototypeGalleryImport").IsEnabled,"Ready sprite valid tint rejected.");
+        Click(Find<Button>(assign,"PrototypeGalleryImport"));
+        await Until(()=>!assign.IsVisible&&!ReferenceEquals(placed,_currentScene),"Ready sprite assignment failed.");
+        var assigned=_currentScene!;var changed=assigned.Entities.Single();
+        string coinAsset=Path.GetRelativePath(directory,coin).Replace('\\','/');
+        if(changed.Id!=entity.Id||ForgeSceneSprite2D.ReadAssetPath(changed)!=coinAsset||
+            SceneSpritePresentation.Read(changed)!=(SceneSpritePresentation.Default with{TintRgb=0xF45959})||
+            ForgeSceneTransform2D.Read(changed)!=ForgeSceneTransform2D.Read(entity)||SceneBox2D.Read(changed)!=SceneBox2D.Read(entity)||
+            Images().Length!=original.Length+2||!File.ReadAllBytes(scene.SceneFilePath).SequenceEqual(originalScene))
+            throw new Exception("Ready sprite assignment changed unrelated state or duplicated asset.");
+        assign=await OpenAssignment();Find<TextBox>(assign,"PrototypeGallerySearch").Text="coin";
+        await Until(()=>Find<ListBox>(assign,"PrototypeGalleryList").Items.Count==1&&
+            Find<Button>(assign,"PrototypeGalleryImport").IsEnabled,"Ready sprite reuse unavailable.");
+        Click(Find<Button>(assign,"PrototypeGalleryImport"));
+        await Until(()=>!assign.IsVisible,"Ready sprite identical assignment did not close.");
+        if(!ReferenceEquals(assigned,_currentScene)||Images().Length!=original.Length+2)throw new Exception("Identical assignment took new history or duplicated image.");
+        MoveHistory(false);
+        if(!ReferenceEquals(placed,_currentScene))throw new Exception("Ready sprite Undo did not restore exact prior object.");
         MoveHistory(false);
         if(!ReferenceEquals(scene,_currentScene)||Images().Length!=original.Length+2||!File.Exists(saved)||!File.Exists(coin))
             throw new Exception("Gallery Undo removed reusable assets or did not restore the scene.");

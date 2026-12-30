@@ -429,6 +429,40 @@ public partial class MainWindow
             EditorLocalization.Format("SpriteGroupAssigned", changed));
     }
 
+    /// <summary>Assign one original gallery image directly to the exact selected static 2D object.</summary>
+    private async void OnReadySpriteClick(object? sender,RoutedEventArgs e)
+    {
+        if(_currentScene is not {} scene||_currentProject is not {} project||_selectedEntityId is not Guid id||
+            _switching||_saving||_confirming||_dragEntityId.HasValue||ProtectedSelection()||SelectedIds().Length!=1||
+            ScenePrimitives3D.Read(scene).Length!=0)return;
+        var entity=scene.Entities.SingleOrDefault(item=>item.Id==id);
+        if(entity is null||SceneSpriteAnimation.Read(entity) is not null)return;
+        bool Current()=>ReferenceEquals(scene,_currentScene)&&ReferenceEquals(project,_currentProject)&&
+            _selectedEntityId==id&&SelectedIds().SequenceEqual(new[]{id})&&!ProtectedSelection()&&
+            !_switching&&!_saving&&!_confirming&&!_dragEntityId.HasValue;
+        var presentation=SceneSpritePresentation.Read(entity)??SceneSpritePresentation.Default;
+        try
+        {
+            var choice=await new PrototypeSpriteGalleryWindow(assignmentOnly:true,initialTint:presentation.TintRgb)
+                .ShowDialog<PrototypeSpriteGalleryWindow.Result?>(this);
+            if(choice is null||choice.Place||choice.Batch is not null||choice.TerrainAtlas||!Current())return;
+            string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+            using var png=PrototypeShapeAsset.Encode(choice.Shape);
+            string path=GeneratedSpriteFile.FindOrCreate(directory,_allSpriteAssets.Select(asset=>asset.AssetPath),"Prototype-"+choice.Shape,png);
+            if(!Current()||!IsUsableSpriteAsset(path)||GetSpriteBitmap(path) is null)return;
+            if(ForgeSceneSprite2D.ReadAssetPath(entity)==path&&SceneSpriteRegion.Read(entity) is null&&presentation.TintRgb==choice.TintRgb)
+            {SetStatus(EditorLocalization.Get("ReadySpriteUnchanged"));return;}
+            var updated=WithLibrarySprite(entity,path,null);
+            updated=(presentation with{TintRgb=choice.TintRgb}).Write(updated);
+            RememberScene();_currentScene=scene with{Entities=scene.Entities.Select(item=>item.Id==id?updated:item).ToArray()};
+            RefreshSpriteAssets(path,revealSelection:false);RefreshHierarchy(id);
+            if(_resourceDock is {} dock)_=dock.RefreshAsync();
+            if(_floatingResourceBrowser?.Browser is {} browser)_=browser.RefreshAsync();
+            SetStatus(EditorLocalization.Format("ReadySpriteAssigned",path));
+        }
+        catch(Exception error){ReportError(EditorLocalization.Get("ReadySpriteTitle"),error);}
+    }
+
     /// <summary>Removes a reference from the selected object in one undoable edit, without deleting the resource.</summary>
     private void OnRemoveSpriteClick(object? sender, RoutedEventArgs e)
     {
@@ -453,6 +487,8 @@ public partial class MainWindow
         SelectedSpriteAssetText.Text=(path??EditorLocalization.Get("NoSpriteAssigned"))+
             (region is {} r?" · "+EditorLocalization.Format("TileRegionInfo",r.X,r.Y,r.Width,r.Height):"")+
             (animated&&region.HasValue?" · "+EditorLocalization.Get("SpriteRegionAnimation"):"");
+        ReadySpriteButton.IsEnabled=entity is not null&&!animated&&_currentProject is not null&&SelectedIds().Length==1&&
+            !ProtectedSelection()&&_currentScene is {} scene&&ScenePrimitives3D.Read(scene).Length==0;
         RemoveSpriteButton.IsEnabled = path is not null;
         SelectSpriteRegionButton.IsEnabled=path is not null&&!animated;
         ClearSpriteRegionButton.IsEnabled=region.HasValue;
