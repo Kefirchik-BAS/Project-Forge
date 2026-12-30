@@ -17923,6 +17923,27 @@ public partial class MainWindow
     private async Task VerifyViewportToolsAsync(ForgeSceneEntity a, ForgeSceneEntity b, ForgeTransform2D ta, ForgeTransform2D tb)
     {
         var before = _currentScene!;
+        // Studio controls must not mutate authored coordinates, history or project identity.
+        var viewZoom=_cameraZoom;
+        var viewOffset=_cameraOffset;
+        var initialSnap=_snapAlways;
+        StudioSnap.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(_snapAlways==initialSnap)throw new Exception("Studio snap did not toggle");
+        StudioSnap.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        StudioZoom.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        StudioZoomIn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(Math.Abs(_cameraZoom-1.25)>1e-6||Math.Abs(_cameraOffset.X/_cameraZoom-viewOffset.X/viewZoom)>1e-6||
+            Math.Abs(_cameraOffset.Y/_cameraZoom-viewOffset.Y/viewZoom)>1e-6)
+            throw new Exception("Studio zoom moved the centre");
+        StudioZoomOut.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(Math.Abs(_cameraZoom-1)>1e-6||_snapAlways!=initialSnap)throw new Exception("Studio view reset failed");
+        _cameraZoom=viewZoom;_cameraOffset=viewOffset;RenderScene();
+        var overlapPicker=BuildOverlapMenu([a,b]);
+        var pickBehind=overlapPicker.Items.OfType<MenuItem>().Last();
+        if(!Equals(pickBehind.Tag,b.Id))throw new Exception("Overlap order changed");
+        RefreshHierarchy(a.Id);
+        pickBehind.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        if(_selectedEntityId!=b.Id||!ReferenceEquals(before,_currentScene))throw new Exception("Overlap selection changed the scene");
         var pa = ScreenCenter(ta);
         var pb = ScreenCenter(tb);
         var pad = new Vector(8, 8);
@@ -17972,10 +17993,20 @@ public partial class MainWindow
         var oldGridGeometry = stableGrid.Cast<Avalonia.Controls.Shapes.Line>()
             .Select(line => (line.StartPoint, line.EndPoint, line.StrokeThickness)).ToArray();
         _cameraOffset += new Vector(11.25, -7.5); RenderSceneGrid();
-        if (SceneGridCanvas.Children.SequenceEqual(stableGrid) ||
-            SceneGridCanvas.Children.Cast<Avalonia.Controls.Shapes.Line>()
-                .Select(line => (line.StartPoint, line.EndPoint, line.StrokeThickness)).SequenceEqual(oldGridGeometry))
-            throw new Exception("Grid pan did not invalidate its projection");
+        // A pan reuses the shared prefix, even when no line enters or leaves the viewport.
+        int commonLines=Math.Min(stableGrid.Length,SceneGridCanvas.Children.Count);
+        if(commonLines==0||!SceneGridCanvas.Children.Take(commonLines).SequenceEqual(stableGrid.Take(commonLines)))
+            throw new Exception("Grid pan rebuilt retained lines");
+        double gridSpacing=_gridStep*_cameraZoom;
+        while(gridSpacing<12)gridSpacing*=2;
+        var gridOrigin=new Point(SceneGridCanvas.Bounds.Width/2+_cameraOffset.X,SceneGridCanvas.Bounds.Height/2+_cameraOffset.Y);
+        var movedLines=SceneGridCanvas.Children.Cast<Avalonia.Controls.Shapes.Line>().ToArray();
+        if(!movedLines.Any(line=>line.StartPoint.X==line.EndPoint.X)||
+            !movedLines.Any(line=>line.StartPoint.Y==line.EndPoint.Y)||
+            movedLines.Any(line=>Math.Abs(Math.IEEERemainder(line.StartPoint.X==line.EndPoint.X?
+                line.StartPoint.X-gridOrigin.X:line.StartPoint.Y-gridOrigin.Y,gridSpacing))>1e-6)||
+            movedLines.Select(line=>(line.StartPoint,line.EndPoint,line.StrokeThickness)).SequenceEqual(oldGridGeometry))
+            throw new Exception("Grid pan did not follow the projected world origin");
         var pannedGrid = SceneGridCanvas.Children.ToArray();
         _cameraZoom *= .75; RenderSceneGrid();
         if (SceneGridCanvas.Children.SequenceEqual(pannedGrid)) throw new Exception("Grid zoom did not invalidate its projection");

@@ -2082,6 +2082,8 @@ public partial class MainWindow : Window
         var height = SceneGridCanvas.Bounds.Height;
         var presentation = new SceneGridPresentation(width, height, _showGrid, _gridStep, _cameraZoom, _cameraOffset);
         if (_renderedSceneGrid == presentation) return;
+        if (_renderedSceneGrid?.Zoom != _cameraZoom)
+            StudioZoom.Content=(_cameraZoom*100).ToString("0.#",CultureInfo.CurrentCulture)+"%";
         // A pan changes only endpoints and occasionally axis style/count. Keep the existing,
         // exclusively grid-owned lines attached; size, zoom, spacing and visibility changes
         // still rebuild through the normal path.
