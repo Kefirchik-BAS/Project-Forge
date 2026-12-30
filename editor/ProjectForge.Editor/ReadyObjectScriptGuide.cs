@@ -74,6 +74,18 @@ internal static class ReadyObjectScriptGuide
         ["contact-particles"]=new(Purpose.Particles,"ReadyScriptGuide-contact-particles"),
         ["clip-sound"]=new(Purpose.Animation|Purpose.Sound,"ReadyScriptGuide-clip-sound"),
         ["marker-tint"]=new(Purpose.Animation|Purpose.Appearance,"ReadyScriptGuide-marker-tint"),
+        ["area-key-sound"]=new(Purpose.Sound,"ReadyScriptGuide-area-key-sound"),
+        ["area-key-animation"]=new(Purpose.Animation|Purpose.Sound,"ReadyScriptGuide-area-key-animation"),
+        ["area-key-burst"]=new(Purpose.Particles,"ReadyScriptGuide-area-key-burst"),
+        ["area-key-light"]=new(Purpose.Lighting,"ReadyScriptGuide-area-key-light"),
+        ["area-recharge"]=new(Purpose.State,"ReadyScriptGuide-area-recharge"),
+        ["area-key-count"]=new(Purpose.State,"ReadyScriptGuide-area-key-count"),
+        ["held-light"]=new(Purpose.Lighting,"ReadyScriptGuide-held-light"),
+        ["held-color"]=new(Purpose.Appearance,"ReadyScriptGuide-held-color"),
+        ["movement-sound"]=new(Purpose.Movement|Purpose.Sound,"ReadyScriptGuide-movement-sound"),
+        ["movement-burst"]=new(Purpose.Movement|Purpose.Particles,"ReadyScriptGuide-movement-burst"),
+        ["contact-light"]=new(Purpose.Lighting,"ReadyScriptGuide-contact-light"),
+        ["clip-light-off"]=new(Purpose.Animation|Purpose.Lighting,"ReadyScriptGuide-clip-light-off"),
     };
 
     /// <summary>Stable built-in identity, independent of translated names.</summary>
