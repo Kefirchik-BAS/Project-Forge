@@ -21,7 +21,12 @@ public partial class MainWindow
             var title=new TextBlock {Text=item.Name,FontWeight=FontWeight.SemiBold,TextTrimming=TextTrimming.CharacterEllipsis};
             var date=new TextBlock {Text=item.LastOpenedUtc.ToLocalTime().ToString("dd.MM.yyyy"),FontSize=11,
                 VerticalAlignment=VerticalAlignment.Center,Foreground=Brush.Parse("#BDCADB")};
-            var folder=new TextBlock {Text=System.IO.Path.GetDirectoryName(item.ProjectFilePath),FontSize=12,
+            // Keep the most specific folder visible even when the shared path prefix is long.
+            var directory=System.IO.Path.GetDirectoryName(item.ProjectFilePath)??"";
+            var leaf=System.IO.Path.GetFileName(directory);
+            var parent=System.IO.Path.GetDirectoryName(directory);
+            var folder=new TextBlock {Text=string.IsNullOrEmpty(leaf)||string.IsNullOrEmpty(parent)
+                ?directory:leaf+"  ·  "+parent,FontSize=12,
                 TextTrimming=TextTrimming.CharacterEllipsis,Foreground=Brush.Parse("#BDCADB")};
             card.Children.Add(title);Grid.SetColumn(date,1);card.Children.Add(date);
             Grid.SetRow(folder,1);Grid.SetColumnSpan(folder,2);card.Children.Add(folder);
