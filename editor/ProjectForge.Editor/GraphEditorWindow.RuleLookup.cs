@@ -99,8 +99,9 @@ internal sealed partial class GraphEditorWindow
         void Search()
         {
             var words=(filter.Text??"").Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries);
+            bool exact=Guid.TryParse(filter.Text?.Trim(),out var nodeId) && index.Any(h=>h.Node==nodeId);
             var hits=index.Where(h=>(kinds.SelectedIndex<=0||h.Kind==kinds.SelectedIndex)&&
-                words.All(w=>h.Search.Contains(w,StringComparison.OrdinalIgnoreCase))).ToArray();
+                (exact?h.Node==nodeId:words.All(w=>h.Search.Contains(w,StringComparison.OrdinalIgnoreCase)))).ToArray();
             results.ItemsSource=hits;
             results.SelectedIndex=hits.Length==0?-1:0;
             open.IsEnabled=canvasButton.IsEnabled=hits.Length>0;
