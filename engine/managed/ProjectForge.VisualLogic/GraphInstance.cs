@@ -721,10 +721,12 @@ public sealed class GraphInstance
                     case Op.SetAngularVelocity3D: EmitCommand(new(GraphGameCommandKind.SetAngularVelocity3D, instruction.Value, EntityId: instruction.Target, SecondaryValue: instruction.SecondaryValue, TertiaryValue: instruction.TertiaryValue)); break;
                     case Op.ApplyImpulse3D: EmitCommand(new(GraphGameCommandKind.ApplyImpulse3D, instruction.Value, EntityId: instruction.Target, SecondaryValue: instruction.SecondaryValue, TertiaryValue: instruction.TertiaryValue)); break;
                     case Op.ApplyAngularImpulse3D: EmitCommand(new(GraphGameCommandKind.ApplyAngularImpulse3D, instruction.Value, EntityId: instruction.Target, SecondaryValue: instruction.SecondaryValue, TertiaryValue: instruction.TertiaryValue)); break;
-                    case Op.SetVelocity2D: EmitCommand(new(GraphGameCommandKind.SetVelocity2D, instruction.Value, EntityId: instruction.Target, SecondaryValue: instruction.SecondaryValue)); break;
-                    case Op.SetAngularVelocity2D: EmitCommand(new(GraphGameCommandKind.SetAngularVelocity2D,instruction.Value, EntityId:instruction.Target)); break;
-                    case Op.ApplyAngularImpulse2D: EmitCommand(new(GraphGameCommandKind.ApplyAngularImpulse2D,instruction.Value, EntityId:instruction.Target)); break;
-                    case Op.ApplyImpulse2D: EmitCommand(new(GraphGameCommandKind.ApplyImpulse2D, instruction.Value, EntityId: instruction.Target, SecondaryValue: instruction.SecondaryValue)); break;
+                    case Op.SetVelocity2D: EmitCommand(new(GraphGameCommandKind.SetVelocity2D,Math.Clamp(operand,-GraphNodeTypes.MaxVelocityTenths,GraphNodeTypes.MaxVelocityTenths),EntityId:instruction.Target,SecondaryValue:Math.Clamp(secondary,-GraphNodeTypes.MaxVelocityTenths,GraphNodeTypes.MaxVelocityTenths)));break;
+                    case Op.SetAngularVelocity2D: EmitCommand(new(GraphGameCommandKind.SetAngularVelocity2D,Math.Clamp(operand,-1000,1000),EntityId:instruction.Target));break;
+                    case Op.ApplyAngularImpulse2D:
+                        if(operand!=0)EmitCommand(new(GraphGameCommandKind.ApplyAngularImpulse2D,Math.Clamp(operand,-1000,1000),EntityId:instruction.Target));break;
+                    case Op.ApplyImpulse2D:
+                        if(operand!=0||secondary!=0)EmitCommand(new(GraphGameCommandKind.ApplyImpulse2D,Math.Clamp(operand,-GraphNodeTypes.MaxImpulseTenths,GraphNodeTypes.MaxImpulseTenths),EntityId:instruction.Target,SecondaryValue:Math.Clamp(secondary,-GraphNodeTypes.MaxImpulseTenths,GraphNodeTypes.MaxImpulseTenths)));break;
                     case Op.Win: EmitCommand(new(GraphGameCommandKind.Win)); break;
                     case Op.Lose: EmitCommand(new(GraphGameCommandKind.Lose)); break;
                     case Op.ChangeScene: EmitCommand(new(GraphGameCommandKind.ChangeScene, SceneId: instruction.Target)); break;

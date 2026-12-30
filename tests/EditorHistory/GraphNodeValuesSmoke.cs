@@ -481,7 +481,9 @@ public partial class MainWindow
         var a=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Same object"},new ForgeTransform2D(0,0,0,1,1));
         var b=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Same object"},new ForgeTransform2D(100,0,0,1,1));
         a=SceneLighting2D.Write(a,PointLight2D.Default);
-        scene=scene with{Entities=[a,b]};await _projectService.SaveSceneAsync(project,scene);
+        var body=SceneBox2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Dynamic body"},
+            new ForgeTransform2D(200,0,0,1,1)),new SceneBox2D(16,16,Dynamic:true));
+        scene=scene with{Entities=[a,b,body]};await _projectService.SaveSceneAsync(project,scene);
         scene=await _projectService.LoadMainSceneAsync(project);
         var draft=SceneGraphDraft.Create(scene.Name,[],sceneEntities:[a.Id,b.Id]);
         var localScore=draft.AddVariable("LocalScore",7);
@@ -702,6 +704,57 @@ public partial class MainWindow
                 throw new Exception("Timer form lost interval or mode.");
             Click(editor.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
             await Until(()=>ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Timer rule not one Undo.");
+            objects=await OpenObjects();Select(objects,body.Id);Find<TextBox>(objects,"RuleTitle").Text="Physical rule";
+            var physical=Find<ComboBox>(objects,"RuleAction");
+            if(physical.Items.Cast<object>().Any(o=>o.ToString()==EditorLocalization.Get("GraphTranslate")))
+                throw new Exception("Free transform is offered on a physical body.");
+            physical.SelectedItem=physical.Items.Cast<object>().Single(o=>o.ToString()==EditorLocalization.Get("GraphVelocity"));
+            var xOperand=Find<ComboBox>(objects,"RuleOperand");
+            xOperand.SelectedItem=xOperand.Items.Cast<object>().Single(o=>o.ToString()!.Contains("LocalScore",StringComparison.Ordinal));
+            Find<TextBox>(objects,"RuleSecondaryValue").Text="-12";
+            Click(Find<Button>(objects,"RuleCreate"));
+            await Until(()=>!objects.IsVisible&&!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Physical rule not created.");
+            var physicalDoc=editor.ObjectScriptDocumentForSmoke;
+            var physicalNode=physicalDoc.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.SetVelocity2D);
+            if(SceneGraphDraft.ReadId(physicalNode,"entity_id")!=body.Id||SceneGraphDraft.ReadId(physicalNode,"operand_variable_id")!=localScore||
+                physicalNode.Properties["y_tenths"].GetInt32()!=-12)throw new Exception("Physical card lost exact body or axis.");
+            objects=await OpenObjects();Select(objects,body.Id);
+            var physicalRefs=Find<ListBox>(objects,"ObjectScriptsReferences");
+            physicalRefs.SelectedItem=physicalRefs.Items.Cast<object>().Single(o=>o.ToString()!.Contains(physicalNode.Id.ToString("N")[..8],StringComparison.Ordinal));
+            Click(objects.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphFindGo"))));
+            await Until(()=>!objects.IsVisible&&editor.GetVisualDescendants().OfType<ComboBox>().Any(c=>c.Name=="PhysicsOperandInput"&&c.IsEffectivelyVisible),"Physical action navigation unavailable.");
+            var fieldSource=Find<ComboBox>(editor,"PhysicsOperandInput");
+            if(!fieldSource.SelectedItem!.ToString()!.Contains("LocalScore",StringComparison.Ordinal))
+                throw new Exception("Physics graph inspector lost variable binding.");
+            Click(editor.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
+            await Until(()=>ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Physical rule not one Undo.");
+            objects=await OpenObjects();Select(objects,a.Id);Find<TextBox>(objects,"RuleTitle").Text="Any condition";
+            var condition=Find<ComboBox>(objects,"RuleCondition");
+            condition.SelectedItem=condition.Items.Cast<object>().Single(o=>o.ToString()=="LocalScore");
+            var rhs=Find<ComboBox>(objects,"RuleConditionOperand");
+            rhs.SelectedItem=rhs.Items.Cast<object>().Single(o=>o.ToString()!.Contains("Unrelated counter",StringComparison.Ordinal));
+            Click(Find<Button>(objects,"RuleAddCondition"));
+            var more=Find<ComboBox>(objects,"RuleExtraConditionLeft");
+            more.SelectedItem=more.Items.Cast<object>().Single(o=>o.ToString()!.Contains("Unrelated counter",StringComparison.Ordinal));
+            Find<TextBox>(objects,"RuleExtraConditionValue").Text="4";
+            Find<ComboBox>(objects,"RuleConditionJoin").SelectedIndex=1;
+            Click(Find<Button>(objects,"RuleAddElse"));
+            var elseAction=objects.GetVisualDescendants().OfType<ComboBox>().Where(c=>c.Name=="RuleAction").ElementAt(1);
+            elseAction.SelectedIndex=1;
+            Click(Find<Button>(objects,"RuleCreate"));
+            await Until(()=>!objects.IsVisible&&!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Compound rule not created.");
+            var compound=editor.ObjectScriptDocumentForSmoke;
+            var branches=compound.Nodes.Where(n=>GraphNodeTypes.IsBranch(n.NodeTypeId)&&!baseline.Nodes.Any(old=>old.Id==n.Id)).ToArray();
+            if(branches.Length!=2||SceneGraphDraft.ReadId(branches[0],"variable_id")!=localScore||
+                SceneGraphDraft.ReadId(branches[0],"operand_variable_id")!=b.Id||
+                compound.Connections.Single(e=>e.FromNodeId==branches[0].Id&&e.FromPortId=="false").ToNodeId!=branches[1].Id||
+                compound.Connections.Single(e=>e.FromNodeId==branches[0].Id&&e.FromPortId=="true").ToNodeId!=
+                compound.Connections.Single(e=>e.FromNodeId==branches[1].Id&&e.FromPortId=="true").ToNodeId)
+                throw new Exception("Compound UI lost exact operand or ANY short circuit.");
+            Click(editor.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
+            await Until(()=>ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Compound rule not one Undo.");
+
+
 
 
         }
@@ -735,6 +788,118 @@ public partial class MainWindow
         graph.Compile();
         VerifyObjectVisualRuleActions();
         VerifyObjectTimerRules();
+        VerifyObjectPhysicsRules();
+        VerifyCompoundObjectConditions();
+    }
+
+    /// <summary>Both short-circuit modes execute exactly one shared path and retain normal portable graph identities.</summary>
+    private static void VerifyCompoundObjectConditions()
+    {
+        Guid a=Guid.NewGuid(),b=Guid.NewGuid();
+        foreach(bool any in new[]{false,true})
+        foreach(int left in new[]{0,2})
+        foreach(int right in new[]{0,2})
+        {
+            var graph=SceneGraphDraft.Create("Compound conditions",[],sceneEntities:[a,b]);
+            var first=graph.AddVariable("First",left);var second=graph.AddVariable("Second",right);var limit=graph.AddVariable("Limit",1);
+            var baseline=graph.Document;
+            var entry=graph.CreateObjectRule(a,"Compound",GraphNodeTypes.KeyDown,"K",
+                [new(GraphNodeTypes.SetVisible,Visible:true)],[new(GraphNodeTypes.SetVisible,Visible:false)],
+                first,GraphNodeTypes.BranchIntGe,0,conditionOperand:limit,
+                extraConditions:[new(second,GraphNodeTypes.BranchIntGe,1)],anyCondition:any);
+            var authored=graph.Document;
+            if(authored.Nodes.Count(n=>GraphNodeTypes.IsBranch(n.NodeTypeId))!=2||
+                authored.Nodes.Count(n=>n.NodeTypeId==GraphNodeTypes.SetVisible)!=2)
+                throw new Exception("Compound rule duplicated conditions or action paths.");
+            var compiled=graph.Compile().Instantiate();compiled.Start();
+            var result=compiled.KeyChanged("K",true,GraphCompiler.MaxNodes).Commands;
+            bool expected=any?left>=1||right>=1:left>=1&&right>=1;
+            if(result.Single() is not {Kind:GraphGameCommandKind.SetVisible,EntityId:Guid owner} command||owner!=a||command.Visible!=expected)
+                throw new Exception("Compound condition selected the wrong or multiple outcomes.");
+            var package=GraphObjectScriptPackageFile.Parse(GraphObjectScriptPackageFile.Serialize(graph.ExportObjectScript(entry,a,"Portable conditions")));
+            graph.AttachObjectScript(package,b,"J");
+            var copy=graph.Compile().Instantiate();copy.Start();
+            if(copy.KeyChanged("J",true,GraphCompiler.MaxNodes).Commands.Single() is not {EntityId:Guid target} value||
+                target!=b||value.Visible!=expected)throw new Exception("Portable compound condition changed outcome or target.");
+            graph.Undo(false);if(!ReferenceEquals(graph.Document,authored))throw new Exception("Compound attachment not one undo.");
+            graph.Undo(false);if(!ReferenceEquals(graph.Document,baseline))throw new Exception("Compound rule not one undo.");
+            Guid foreign=graph.SaveObjectParameter(b,"B","Private",4);
+            var stable=graph.Document;
+            foreach(var (operand,extra) in new (Guid?,SceneGraphDraft.RuleCondition[])[]
+            { (foreign,[]),(null,[new(foreign,GraphNodeTypes.BranchIntGe,1)]),
+              (null,[new(first,GraphNodeTypes.SetInt,1)]),
+              (null,Enumerable.Repeat(new SceneGraphDraft.RuleCondition(first,GraphNodeTypes.BranchIntGe,1),SceneGraphDraft.MaxRuleConditions).ToArray()) })
+            {
+                try{graph.CreateObjectRule(a,"Invalid compound",GraphNodeTypes.KeyDown,"K",[new(GraphNodeTypes.SetVisible)],[],
+                    first,GraphNodeTypes.BranchIntGe,1,conditionOperand:operand,extraConditions:extra);
+                    throw new Exception("Invalid compound condition accepted.");}
+                catch(InvalidOperationException){}
+                if(!ReferenceEquals(graph.Document,stable))throw new Exception("Invalid compound rule changed graph.");
+            }
+        }
+    }
+
+    /// <summary>Physical rules preserve exact body restrictions, variable slots, portable state and typed solver commands.</summary>
+    private static void VerifyObjectPhysicsRules()
+    {
+        Guid a=Guid.NewGuid(),b=Guid.NewGuid(),locked=Guid.NewGuid(),plain=Guid.NewGuid();
+        var graph=SceneGraphDraft.Create("Physical actions",[],sceneEntities:[a,b,locked,plain],dynamicBodies:[a,b,locked],angularBodies:[a,b],transformTargets:[plain]);
+        var x=graph.AddVariable("X",int.MaxValue);var y=graph.AddVariable("Y",int.MinValue);var zero=graph.AddVariable("Zero",0);
+        var original=graph.Document;
+        if(graph.ObjectRuleVisualActions(a).Count(GraphNodeTypes.IsPhysics2DCommand)!=4||
+            graph.ObjectRuleVisualActions(locked).Count(GraphNodeTypes.IsPhysics2DCommand)!=2||
+            graph.ObjectRuleVisualActions(plain).Any(GraphNodeTypes.IsPhysics2DCommand))
+            throw new Exception("Physics rule catalog ignores body requirements.");
+        foreach(var (owner,step) in new (Guid,SceneGraphDraft.RuleAction)[]
+        { (plain,new(GraphNodeTypes.SetVelocity2D,10)),(locked,new(GraphNodeTypes.SetAngularVelocity2D,10)),
+          (a,new(GraphNodeTypes.ApplyImpulse2D)),(a,new(GraphNodeTypes.SetVelocity2D,1001)),
+          (a,new(GraphNodeTypes.ApplyAngularImpulse2D)),(a,new(GraphNodeTypes.SetAngularVelocity2D,5,SecondaryOperand:x)),
+          (a,new(GraphNodeTypes.ApplyImpulse2D,Operand:Guid.NewGuid(),SecondaryAmount:10)) })
+        {
+            try{graph.CreateObjectRule(owner,"Invalid",GraphNodeTypes.KeyDown,"K",[step],[],null,"",0);throw new Exception("Invalid physics rule accepted.");}
+            catch(InvalidOperationException){}
+            if(!ReferenceEquals(original,graph.Document))throw new Exception("Invalid physics rule changed graph.");
+        }
+        var entry=graph.CreateObjectRule(a,"Physical actions",GraphNodeTypes.KeyDown,"K",
+            [new(GraphNodeTypes.SetVelocity2D,Operand:x,SecondaryOperand:y),
+             new(GraphNodeTypes.ApplyImpulse2D,Operand:zero,SecondaryOperand:zero),
+             new(GraphNodeTypes.ApplyImpulse2D,Operand:y,SecondaryAmount:15),
+             new(GraphNodeTypes.SetAngularVelocity2D,Operand:zero),
+             new(GraphNodeTypes.ApplyAngularImpulse2D,Operand:zero),
+             new(GraphNodeTypes.ApplyAngularImpulse2D,Operand:x),
+             new(GraphNodeTypes.PlayMaterialAudio)],[],null,"",0);
+        var authored=graph.Document;
+        var source=graph.ExportObjectScript(entry,a,"Portable physical actions");
+        var package=GraphObjectScriptPackageFile.Parse(GraphObjectScriptPackageFile.Serialize(source));
+        if(GraphObjectScriptPackageFile.RequiredComponents(package)!=(GraphObjectScriptPackageFile.Components.DynamicBody|GraphObjectScriptPackageFile.Components.AngularBody))
+            throw new Exception("Portable physics requirements absent.");
+        foreach(var target in new[]{locked,plain})
+        {
+            try{graph.ValidateObjectScriptAttachment(package,target,"J");throw new Exception("Wrong physics target accepted.");}
+            catch(InvalidOperationException error){if(!error.Message.Contains(EditorLocalization.Get("ObjScriptAngularBody")))throw;}
+            if(!ReferenceEquals(authored,graph.Document))throw new Exception("Rejected physics attachment changed graph.");
+        }
+        graph.AttachObjectScript(package,b,"J");
+        var instance=graph.Compile().Instantiate();instance.Start();
+        var expected=new[]{(GraphGameCommandKind.SetVelocity2D,1000,-1000),(GraphGameCommandKind.ApplyImpulse2D,-1000,15),
+            (GraphGameCommandKind.SetAngularVelocity2D,0,0),(GraphGameCommandKind.ApplyAngularImpulse2D,1000,0),(GraphGameCommandKind.PlayMaterialAudio,0,0)};
+        foreach(var (key,owner) in new[]{("K",a),("J",b)})
+        {
+            var commands=instance.KeyChanged(key,true,GraphCompiler.MaxNodes).Commands;
+            if(commands.Any(c=>c.EntityId!=owner)||!commands.Select(c=>(c.Kind,c.Value,c.SecondaryValue)).SequenceEqual(expected))
+                throw new Exception("Physics variable clamps, zero impulse or target changed.");
+        }
+        graph.Undo(false);if(!ReferenceEquals(graph.Document,authored))throw new Exception("Physical attachment not one undo.");
+        var node=authored.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.SetVelocity2D);
+        var mixed=node with{Properties=new(node.Properties){["x_tenths"]=System.Text.Json.JsonSerializer.SerializeToElement(10)}};
+        try{GraphCompiler.Compile(authored with{Nodes=authored.Nodes.Select(n=>n.Id==node.Id?mixed:n).ToArray()},dynamicBodies:new HashSet<Guid>{a},angularBodies:new HashSet<Guid>{a});throw new Exception("Mixed constant and variable accepted.");}
+        catch(GraphDiagnosticException error){if(error.Code!="GRAPH_PROPERTY")throw;}
+        graph.SetProperties(node.Id,"",a,30,secondaryOperandVariable:y);
+        if(SceneGraphDraft.ReadId(graph.Find(node.Id)!,"operand_variable_id") is not null||
+            graph.Find(node.Id)!.Properties["x_tenths"].GetInt32()!=30||SceneGraphDraft.ReadId(graph.Find(node.Id)!,"secondary_operand_variable_id")!=y)
+            throw new Exception("Physics inspector draft lost independent axes.");
+        graph.Undo(false);if(!ReferenceEquals(graph.Document,authored))throw new Exception("Physics axes not one undo.");
+        graph.Undo(false);if(!ReferenceEquals(graph.Document,original))throw new Exception("Physics rule not one undo.");
     }
 
     /// <summary>Independent repeating and one-shot timers preserve their interval and exact portable object target.</summary>

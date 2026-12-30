@@ -1230,26 +1230,28 @@ internal sealed partial class SceneGraphDraft
             if (value is < 15 or > 400) throw new InvalidOperationException(EditorLocalization.Get("GraphZoomInvalid"));
             properties["percent"] = JsonSerializer.SerializeToElement(value);
         }
-        else if (node.NodeTypeId is GraphNodeTypes.ApplyImpulse2D or GraphNodeTypes.SetVelocity2D)
+        else if(GraphNodeTypes.IsPhysics2DCommand(node.NodeTypeId))
         {
-            if (reference is not Guid entity || !_dynamicBodies.Contains(entity))
-                throw new InvalidOperationException(EditorLocalization.Get("GraphImpulseTargetInvalid"));
-            if (node.NodeTypeId == GraphNodeTypes.ApplyImpulse2D && !GraphNodeTypes.ValidImpulse(value, secondaryValue))
-                throw new InvalidOperationException(EditorLocalization.Get("GraphImpulseInvalid"));
-            if (node.NodeTypeId == GraphNodeTypes.SetVelocity2D && !GraphNodeTypes.ValidVelocity(value, secondaryValue))
-                throw new InvalidOperationException(EditorLocalization.Get("GraphVelocityInvalid"));
-            properties["entity_id"] = JsonSerializer.SerializeToElement(entity);
-            properties["x_tenths"] = JsonSerializer.SerializeToElement(value);
-            properties["y_tenths"] = JsonSerializer.SerializeToElement(secondaryValue);
-        }
-        else if (node.NodeTypeId is GraphNodeTypes.SetAngularVelocity2D or GraphNodeTypes.ApplyAngularImpulse2D)
-        {
-            if(reference is not Guid entity || !_angularBodies.Contains(entity))
-                throw new InvalidOperationException(EditorLocalization.Get("GraphAngularTargetInvalid"));
-            if(!GraphNodeTypes.ValidAngularValue(node.NodeTypeId,value))
-                throw new InvalidOperationException(EditorLocalization.Get("GraphAngularInvalid"));
+            bool pair=GraphNodeTypes.IsPairPhysics2DCommand(node.NodeTypeId);
+            if(reference is not Guid entity||!_dynamicBodies.Contains(entity)||!pair&&!_angularBodies.Contains(entity))
+                throw new InvalidOperationException(EditorLocalization.Get(pair?"GraphImpulseTargetInvalid":"GraphAngularTargetInvalid"));
+            if((operandVariable is Guid first&&!VariablesForNode(id).Any(v=>v.Id==first))||
+                (secondaryOperandVariable is Guid second&&(!pair||!VariablesForNode(id).Any(v=>v.Id==second))))
+                throw new InvalidOperationException(EditorLocalization.Get("GraphVariableInvalid"));
+            if(!GraphNodeTypes.ValidPhysics2DConstants(node.NodeTypeId,operandVariable.HasValue?null:value,!pair||secondaryOperandVariable.HasValue?null:secondaryValue))
+                throw new InvalidOperationException(EditorLocalization.Get(node.NodeTypeId switch
+                {
+                    GraphNodeTypes.ApplyImpulse2D=>"GraphImpulseInvalid",GraphNodeTypes.SetVelocity2D=>"GraphVelocityInvalid",
+                    _=>"GraphAngularInvalid"
+                }));
             properties["entity_id"]=JsonSerializer.SerializeToElement(entity);
-            properties["angular_units"]=JsonSerializer.SerializeToElement(value);
+            if(operandVariable is Guid primary)properties["operand_variable_id"]=JsonSerializer.SerializeToElement(primary);
+            else properties[pair?"x_tenths":"angular_units"]=JsonSerializer.SerializeToElement(value);
+            if(pair)
+            {
+                if(secondaryOperandVariable is Guid secondary)properties["secondary_operand_variable_id"]=JsonSerializer.SerializeToElement(secondary);
+                else properties["y_tenths"]=JsonSerializer.SerializeToElement(secondaryValue);
+            }
         }
         else if (GraphNodeTypes.IsTransformCommand(node.NodeTypeId))
         {

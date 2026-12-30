@@ -74,10 +74,12 @@ internal sealed partial class GraphEditorWindow
         bool Flag()=>destination.SelectedItem is Choice target && ownership[target.Id].Toggle;
         bool NumericEffect()=>SceneGraphDraft.RuleVisualNumber(Type());
         bool Transform()=>GraphNodeTypes.IsTransformCommand(Type());
-        bool Pair()=>GraphNodeTypes.IsPairTransformCommand(Type());
+        bool Physics()=>GraphNodeTypes.IsPhysics2DCommand(Type());
+        bool Axes()=>Transform()||Physics();
+        bool Pair()=>GraphNodeTypes.IsPairTransformCommand(Type())||GraphNodeTypes.IsPairPhysics2DCommand(Type());
         bool Mirror()=>Type()==GraphNodeTypes.SetMirror;
         bool Animation()=>Type()==GraphNodeTypes.ControlAnimation;
-        bool UsesOperand()=>Write()&&!Flag()||NumericEffect()||Transform();
+        bool UsesOperand()=>Write()&&!Flag()||NumericEffect()||Axes();
         bool IsLiteral(ComboBox picker)=>picker.SelectedItem is Choice c&&c.Id==Guid.Empty;
         bool Literal()=>IsLiteral(operand);
         bool Readable(Guid id)=>readable.Any(c=>c.Id==id)||earlierResults().Any(c=>c.Id==id);
@@ -114,6 +116,9 @@ internal sealed partial class GraphEditorWindow
             GraphNodeTypes.SetPosition2D=>T("GraphPositionHelp"),GraphNodeTypes.Translate2D=>T("GraphTranslateHelp"),
             GraphNodeTypes.SetRotation2D=>T("GraphRotationHelp"),GraphNodeTypes.Rotate2D=>T("GraphRotateHelp"),
             GraphNodeTypes.SetScale2D=>T("GraphScaleHelp"),
+            GraphNodeTypes.SetVelocity2D=>T("GraphVelocityHelp"),GraphNodeTypes.ApplyImpulse2D=>T("GraphImpulseHelp"),
+            GraphNodeTypes.SetAngularVelocity2D=>T("GraphAngularVelocityHelp"),GraphNodeTypes.ApplyAngularImpulse2D=>T("GraphAngularImpulseHelp"),
+            GraphNodeTypes.PlayMaterialAudio=>T("GraphMaterialAudioHelp"),
             _=>""
         };
         void SetOperation()
@@ -163,7 +168,7 @@ internal sealed partial class GraphEditorWindow
             configure.IsEnabled=!configuring&&function.SelectedIndex>=0;
             RefreshContext();
             value.IsVisible=UsesOperand()&&Literal()&&!Mirror();
-            primaryLabel.Text=Pair()?"X":T("RuleTransformAngle");primaryLabel.IsVisible=Transform();
+            primaryLabel.Text=Pair()?"X":T(Physics()?"RuleAngularValue":"RuleTransformAngle");primaryLabel.IsVisible=Axes();
             secondaryLabel.IsVisible=secondaryOperand.IsVisible=Pair();
             secondaryValue.IsVisible=Pair()&&IsLiteral(secondaryOperand);
             changed();
@@ -173,8 +178,8 @@ internal sealed partial class GraphEditorWindow
             {
                 GraphNodeTypes.SetOpacity or GraphNodeTypes.SetLightIntensity or GraphNodeTypes.SetLightTint=>"100",
                 GraphNodeTypes.SetTint or GraphNodeTypes.SetLightColor=>"#FFFFFF",
-                GraphNodeTypes.SetPosition2D or GraphNodeTypes.SetRotation2D=>"0",
-                GraphNodeTypes.Translate2D or GraphNodeTypes.Rotate2D=>"10",GraphNodeTypes.SetScale2D=>"100",
+                GraphNodeTypes.SetPosition2D or GraphNodeTypes.SetRotation2D or GraphNodeTypes.SetVelocity2D or GraphNodeTypes.SetAngularVelocity2D=>"0",
+                GraphNodeTypes.Translate2D or GraphNodeTypes.Rotate2D or GraphNodeTypes.ApplyImpulse2D or GraphNodeTypes.ApplyAngularImpulse2D=>"10",GraphNodeTypes.SetScale2D=>"100",
                 GraphNodeTypes.SetLightRadius=>"128",GraphNodeTypes.SetLightCone=>"360",GraphNodeTypes.ParticleBurst=>"16",_=>"1"
             };
             secondaryValue.Text=Type()==GraphNodeTypes.SetScale2D?"100":"0";
@@ -212,7 +217,7 @@ internal sealed partial class GraphEditorWindow
             if(Write())return destination.SelectedItem+" · "+operation.SelectedItem+
                 (operand.IsVisible&&operand.SelectedIndex>0?" "+operand.SelectedItem:"")+(value.IsVisible?" "+value.Text:"");
             if(function.IsVisible)return T("ObjCall")+": "+function.SelectedItem+(reviewed is null?"":" · "+T(ContextValid()?"GraphRuleFunctionReviewed":"RulePendingUnavailable"));
-            if(Transform())return action.SelectedItem+" · "+primaryLabel.Text+": "+(Literal()?value.Text:operand.SelectedItem?.ToString())+
+            if(Axes())return action.SelectedItem+" · "+primaryLabel.Text+": "+(Literal()?value.Text:operand.SelectedItem?.ToString())+
                 (Pair()?" · Y: "+(IsLiteral(secondaryOperand)?secondaryValue.Text:secondaryOperand.SelectedItem?.ToString()):"");
             return action.SelectedItem+(effectMode.IsVisible?" · "+effectMode.SelectedItem:
                 operand.IsVisible&&!Literal()?" · "+operand.SelectedItem:value.IsVisible?" · "+value.Text:"");
@@ -227,7 +232,7 @@ internal sealed partial class GraphEditorWindow
                 if(operand.SelectedItem is not Choice choice||!Readable(choice.Id))throw new InvalidOperationException(T("RulePendingUnavailable"));
                 if(choice.Id!=Guid.Empty)input=choice.Id;
             }
-            if(Transform())
+            if(Axes())
             {
                 int second=0;Guid? secondId=null;
                 if(!input.HasValue&&!int.TryParse(value.Text,out amount))throw new InvalidOperationException(T("ObjInvalid"));
@@ -237,7 +242,8 @@ internal sealed partial class GraphEditorWindow
                     if(choice.Id!=Guid.Empty)secondId=choice.Id;
                     else if(!int.TryParse(secondaryValue.Text,out second))throw new InvalidOperationException(T("ObjInvalid"));
                 }
-                if(!GraphNodeTypes.ValidTransformConstants(type,input.HasValue?null:amount,!Pair()||secondId.HasValue?null:second))
+                if(!(Physics()?GraphNodeTypes.ValidPhysics2DConstants(type,input.HasValue?null:amount,!Pair()||secondId.HasValue?null:second):
+                    GraphNodeTypes.ValidTransformConstants(type,input.HasValue?null:amount,!Pair()||secondId.HasValue?null:second)))
                     throw new InvalidOperationException(T("ObjInvalid"));
                 return new(type,amount,Operand:input,SecondaryAmount:second,SecondaryOperand:secondId);
             }
