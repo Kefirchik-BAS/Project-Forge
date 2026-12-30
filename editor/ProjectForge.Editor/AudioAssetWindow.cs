@@ -6,13 +6,14 @@ using ProjectForge.Audio;
 
 namespace ProjectForge.Editor;
 
-/// <summary>Project-local metadata catalog. Import always requires the user's file selection.</summary>
+/// <summary>Project-local metadata catalog. External and built-in import require explicit selection.</summary>
 internal sealed class AudioAssetWindow : Window
 {
     private readonly string _root;
     private readonly ListBox _list = new();
     private readonly TextBlock _details = new() { TextWrapping = Avalonia.Media.TextWrapping.Wrap };
     private readonly Button _import = new() { Content = EditorLocalization.Get("AudioImport") };
+    private readonly Button _ready = new() { Name="AudioReadySounds", Content = EditorLocalization.Get("ReadySoundTitle") };
     private readonly Button _refresh = new() { Content = EditorLocalization.Get("RefreshSpriteAssets") };
     private ProjectAudioAsset[] _entries = [];
     private bool _busy;
@@ -33,6 +34,7 @@ internal sealed class AudioAssetWindow : Window
         close.Click += (_, _) => { if (!_busy) Close(); };
         _refresh.Click += async (_, _) => await RefreshAsync();
         _import.Click += async (_, _) => await ImportAsync();
+        _ready.Click += async (_, _) => await ImportReadyAsync();
         _list.SelectionChanged += (_, _) =>
         {
             ReleasePlayback();
@@ -42,7 +44,7 @@ internal sealed class AudioAssetWindow : Window
         _play.Click += async (_, _) => await PlayAsync();
         _pause.Click += (_, _) => ChangePlayback(true);
         _stop.Click += (_, _) => ChangePlayback(false);
-        var buttons = new WrapPanel { Orientation = Orientation.Horizontal, Children = { _import, _refresh, _play, _pause, _stop, close } };
+        var buttons = new WrapPanel { Orientation = Orientation.Horizontal, Children = { _ready, _import, _refresh, _play, _pause, _stop, close } };
         var layout = new Grid { Margin = new Thickness(12), RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 10 };
         layout.Children.Add(buttons);
         Grid.SetRow(_list, 1); layout.Children.Add(_list);
@@ -94,11 +96,27 @@ internal sealed class AudioAssetWindow : Window
         finally { SetBusy(false); }
     }
 
+    /// <summary>Browse built-in original effects; only confirmation writes an ordinary project WAV.</summary>
+    private async Task ImportReadyAsync()
+    {
+        if (_busy) return;
+        ReleasePlayback();SetBusy(true);
+        try
+        {
+            var selected=await new BuiltInSoundWindow().ShowDialog<BuiltInSoundCatalog.Entry?>(this);
+            if(selected is null)return;
+            var asset=await Task.Run(()=>ProjectAudioAssets.ImportReadyAsync(_root,selected));
+            await LoadAsync(asset.RelativePath);
+        }
+        catch(Exception error){_details.Text=error.Message;}
+        finally{SetBusy(false);}
+    }
+
     /// <summary>Disables concurrent catalog operations while copying or scanning.</summary>
     private void SetBusy(bool busy)
     {
         _busy = busy;
-        _import.IsEnabled = _refresh.IsEnabled = !busy;
+        _import.IsEnabled = _ready.IsEnabled = _refresh.IsEnabled = !busy;
         _list.IsEnabled = !busy;
         UpdatePlaybackButtons();
     }
