@@ -100,6 +100,21 @@ internal sealed partial class GraphEditorWindow
         void EnableSave()=>save.IsEnabled=!busy&&filled?.Prepared is not null&&ReferenceEquals(snapshot,_draft.Document)&&
             !string.IsNullOrWhiteSpace(libraryName.Text)&&GraphNodeNotes.Valid(libraryName.Text.Trim());
         string? configuredRecipe=null;
+        string[]? publishedInputs=null;
+        // Deferred Avalonia change notifications may arrive after an asynchronous publication.
+        // Preserve the actual result if the live fields still match the just-published recipe.
+        string[] LibraryInputs()=>[
+            configuredRecipe??"",newName.Text??"",initial.Text??"",minimum.Text??"",maximum.Text??"",ticks.Text??"",
+            repeat.IsChecked==true?"1":"0",(newKey.SelectedItem as ChoiceKey)?.Code??"",libraryName.Text??"",
+            (binding.SelectedItem as Choice)?.Id.ToString("D")??"",(eventBinding.SelectedItem as Choice)?.Id.ToString("D")??"",
+            (clipBinding.SelectedItem as Choice)?.Id.ToString("D")??"",(pairBinding.SelectedItem as Choice)?.Id.ToString("D")??""
+        ];
+        void ClearLibraryStatusIfChanged()
+        {
+            if(busy)return;
+            if(publishedInputs is null||!publishedInputs.SequenceEqual(LibraryInputs(),StringComparer.Ordinal))
+            {publishedInputs=null;libraryStatus.Text="";}
+        }
         string VariableName(Guid id)=>(filled?.Prepared?.Candidate??snapshot).Variables.Single(v=>v.Id==id).Name+" ["+id.ToString("N")[..8]+"]";
         string StepCaption(SceneGraphDraft.RuleAction step)
         {
@@ -222,7 +237,7 @@ internal sealed partial class GraphEditorWindow
                 if(recipe?.Id!=configuredRecipe)
                 {
                     configuredRecipe=recipe?.Id;pairSearch.Text="";
-                    libraryName.Text=GraphNodeNotes.Preview(recipe?.Title??"",72);libraryStatus.Text="";
+                    libraryName.Text=GraphNodeNotes.Preview(recipe?.Title??"",72);publishedInputs=null;libraryStatus.Text="";
                     newName.Text=recipe is null?T("RuleRecipeNewResourceName"):GraphRuleRecipeCatalog.ParameterName(recipe);
                     var defaults=recipe is null?(Minimum:0,Maximum:100,Initial:0):GraphRuleRecipeCatalog.ParameterDefaults(recipe);
                     minimum.Text=defaults.Minimum.ToString();maximum.Text=defaults.Maximum.ToString();
@@ -270,11 +285,11 @@ internal sealed partial class GraphEditorWindow
         categoryFilter.SelectionChanged+=(_,_)=>Filter();
         eventFilter.SelectionChanged+=(_,_)=>Filter();
         list.SelectionChanged+=(_,_)=>{if(!changing)Selection(Selected(binding));};
-        binding.SelectionChanged+=(_,_)=>{if(!changing)ShowDetails();};
-        foreach(var field in new[]{newName,initial,minimum,maximum,ticks})field.TextChanged+=(_,_)=>{if(!changing&&newFields.IsVisible){libraryStatus.Text="";ShowDetails();}};
-        newKey.SelectionChanged+=(_,_)=>{if(!changing&&newFields.IsVisible){libraryStatus.Text="";ShowDetails();}};
-        repeat.IsCheckedChanged+=(_,_)=>{if(!changing&&newFields.IsVisible){libraryStatus.Text="";ShowDetails();}};
-        pairBinding.SelectionChanged+=(_,_)=>{if(!changing)ShowDetails();};
+        binding.SelectionChanged+=(_,_)=>{if(!changing){ClearLibraryStatusIfChanged();ShowDetails();}};
+        foreach(var field in new[]{newName,initial,minimum,maximum,ticks})field.TextChanged+=(_,_)=>{if(!changing&&newFields.IsVisible){ClearLibraryStatusIfChanged();ShowDetails();}};
+        newKey.SelectionChanged+=(_,_)=>{if(!changing&&newFields.IsVisible){ClearLibraryStatusIfChanged();ShowDetails();}};
+        repeat.IsCheckedChanged+=(_,_)=>{if(!changing&&newFields.IsVisible){ClearLibraryStatusIfChanged();ShowDetails();}};
+        pairBinding.SelectionChanged+=(_,_)=>{if(!changing){ClearLibraryStatusIfChanged();ShowDetails();}};
         pairSearch.TextChanged+=(_,_)=>{
             if(changing)return;
             var keep=Selected(pairBinding);changing=true;
@@ -286,7 +301,7 @@ internal sealed partial class GraphEditorWindow
             finally{changing=false;}
             ShowDetails();
         };
-        clipBinding.SelectionChanged+=(_,_)=>{if(!changing)ShowDetails();};
+        clipBinding.SelectionChanged+=(_,_)=>{if(!changing){ClearLibraryStatusIfChanged();ShowDetails();}};
         eventBinding.SelectionChanged+=(_,_)=>{
             if(changing)return;
             changing=true;
@@ -298,19 +313,20 @@ internal sealed partial class GraphEditorWindow
             finally{changing=false;}
             ShowDetails();
         };
-        libraryName.TextChanged+=(_,_)=>{if(!busy)libraryStatus.Text="";EnableSave();};
+        libraryName.TextChanged+=(_,_)=>{ClearLibraryStatusIfChanged();EnableSave();};
         save.Click+=async(_,_)=>{
             if(busy||!ReferenceEquals(snapshot,_draft.Document))return;
             ShowDetails();
             if(!save.IsEnabled||filled?.Prepared is not {} reviewed)return;
+            var published=LibraryInputs();
             busy=true;filters.IsEnabled=list.IsEnabled=right.IsEnabled=fill.IsEnabled=save.IsEnabled=cancel.IsEnabled=false;
             try
             {
                 var package=_draft.ExportPreparedParameterRecipe(reviewed,(libraryName.Text??"").Trim());
                 string file=await ProjectObjectScriptLibrary.SaveNewAsync(_project,package);
-                libraryStatus.Text=EditorLocalization.Format("ObjScriptSaved",file)+" · "+T("RecipeLibraryNoChange");
+                publishedInputs=published;libraryStatus.Text=EditorLocalization.Format("ObjScriptSaved",file)+" · "+T("RecipeLibraryNoChange");
             }
-            catch(Exception error){libraryStatus.Text=error is GraphDiagnosticException diagnostic?DiagnosticText(diagnostic):error.Message;}
+            catch(Exception error){publishedInputs=published;libraryStatus.Text=error is GraphDiagnosticException diagnostic?DiagnosticText(diagnostic):error.Message;}
             finally{busy=false;filters.IsEnabled=list.IsEnabled=right.IsEnabled=cancel.IsEnabled=true;ShowDetails();}
         };
         dialog.Closing+=(_,args)=>{if(busy)args.Cancel=true;};

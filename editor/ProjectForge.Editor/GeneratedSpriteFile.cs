@@ -29,6 +29,29 @@ internal static class GeneratedSpriteFile
         }
     }
 
+    /// <summary>Reuse only exact original atlas bytes from the known project asset list; otherwise publish a new file without overwriting.</summary>
+    internal static string FindOrCreate(string directory,IEnumerable<string> paths,string stem,SKData png)
+    {
+        if(stem.Length is <1 or >48||stem.Any(c=>!char.IsAsciiLetterOrDigit(c)&&c!='-')||png.Size<=0||png.Size>64L*1024*1024)
+            throw new InvalidDataException("Invalid generated sprite data.");
+        byte[] expected=png.ToArray();
+        string prefix="Assets/Sprites/"+stem+"-";
+        foreach(string path in paths.Where(p=>p.StartsWith(prefix,StringComparison.Ordinal)&&p.EndsWith(".png",StringComparison.Ordinal)).Take(64))
+        {
+            string? full=ProjectSpritePath.Resolve(directory,path);
+            if(full is null)continue;
+            try
+            {
+                using var input=new FileStream(full,FileMode.Open,FileAccess.Read,FileShare.Read);
+                if(input.Length!=expected.Length)continue;
+                var actual=new byte[expected.Length];input.ReadExactly(actual);
+                if(actual.AsSpan().SequenceEqual(expected))return path;
+            }
+            catch(Exception error) when(error is IOException or UnauthorizedAccessException){ }
+        }
+        return Create(directory,stem,png);
+    }
+
     /// <summary>Reject all redirected or missing project directory segments before any write.</summary>
     private static string SafeFolder(string root)
     {

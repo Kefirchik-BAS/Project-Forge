@@ -866,6 +866,10 @@ public partial class MainWindow
             if(!saveParameter.IsEnabled||savedStatus.Text?.Contains(EditorLocalization.Get("RecipeLibraryNoChange"))!=true)
                 throw new Exception("Prepared parameter library save failed: "+savedStatus.Text);
             var catalog=await ProjectObjectScriptLibrary.ReadCatalogAsync(project);
+            if(savedStatus.Text?.Contains(EditorLocalization.Get("RecipeLibraryNoChange"))!=true)
+                throw new Exception("Deferred field refresh erased a completed publication status.");
+            Find<TextBox>(recipes,"RuleRecipeLibraryName").Text="Different library name";
+            await Until(()=>string.IsNullOrEmpty(savedStatus.Text),"Changed recipe name retained a stale publication result.");
             var parameterPackage=catalog.Entries.Single(e=>e.Package?.Name=="Prepared parameter without scene edits").Package!;
             var declaration=GraphObjectScriptPackageFile.PortableParameters(parameterPackage).Single();
             if(declaration.Value.Label!="Saved energy"||declaration.Value.Minimum!=2||declaration.Value.Maximum!=5||

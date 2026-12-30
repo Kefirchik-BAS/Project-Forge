@@ -5,9 +5,14 @@ namespace ProjectForge.Editor;
 public partial class MainWindow
 {
     /// <summary>Expose creation even when the object has no existing animation library.</summary>
-    private void RefreshNewAnimationClipAction(ForgeSceneEntity? entity, SceneAnimationLibrary? library) =>
-        NewAnimationClipButton.IsEnabled = entity is not null && !_fixedObjects.Contains(entity.Id) &&
-            !_hiddenObjects.Contains(entity.Id) && entity.PrefabInstance is null && NewAnimationClipPlan.Capacity(library) > 0;
+    private void RefreshNewAnimationClipAction(ForgeSceneEntity? entity, SceneAnimationLibrary? library)
+    {
+        bool available=entity is not null && _groupSelection.Length<=1 && !_fixedObjects.Contains(entity.Id) &&
+            !_hiddenObjects.Contains(entity.Id) && entity.PrefabInstance is null;
+        int capacity=available?NewAnimationClipPlan.Capacity(library):0;
+        NewAnimationClipButton.IsEnabled=capacity>0;
+        ReadyAnimationClipButton.IsEnabled=capacity>=ReadyAnimationCatalog.Frames;
+    }
 
     /// <summary>Create one independently named clip from existing images or direct atlas regions without replacing other clips.</summary>
     private async void OnNewAnimationClipClick(object? sender, RoutedEventArgs args)
@@ -21,6 +26,8 @@ public partial class MainWindow
         var library = SceneAnimationLibrary.Read(entity);
         int capacity = NewAnimationClipPlan.Capacity(library);
         if (capacity <= 0) return;
+        bool ready=ReferenceEquals(sender,ReadyAnimationClipButton);
+        if(ready&&capacity<ReadyAnimationCatalog.Frames)return;
         var names = (library?.Clips.Select(c => c.Name) ?? []).ToHashSet(StringComparer.OrdinalIgnoreCase);
         string root = Path.GetDirectoryName(project.ProjectFilePath)!;
         bool ScopeValid() => ReferenceEquals(project, _currentProject) && ReferenceEquals(scene, _currentScene) &&
@@ -33,6 +40,31 @@ public partial class MainWindow
         {
             var entries = await Task.Run(() => ProjectResourceCatalog.Scan(root).Entries.Where(e => e.Kind == ProjectResourceKind.Sprite).ToArray());
             if (!ScopeValid()) return;
+            if(ready)
+            {
+                var choice=await new ReadyAnimationClipWindow(capacity,names,entity.Name+" ["+id.ToString("D")+"]")
+                    .ShowDialog<ReadyAnimationClipWindow.Result?>(this);
+                if(choice is null||!ScopeValid()||!ReadyAnimationCatalog.Entries.Contains(choice.Entry)||
+                    !SceneAnimationLibrary.ValidName(choice.Name)||names.Contains(choice.Name)||choice.Fps is <1 or >60)return;
+                using var atlas=ReadyAnimationCatalog.EncodeAtlas(choice.Entry);
+                string expected=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(atlas.ToArray()));
+                string path=GeneratedSpriteFile.FindOrCreate(root,entries.Select(e=>e.RelativePath),"Prototype-Animation-"+choice.Entry.Id,atlas);
+                var entry=new ProjectResourceEntry(ProjectResourceKind.Sprite,Path.GetFileName(path),path);
+                var request=new NewAnimationClipRequest(choice.Name,choice.Fps,choice.Loop,true,
+                    ReadyAnimationCatalog.Columns,ReadyAnimationCatalog.Rows,[entry]);
+                var checkedClip=await NewAnimationClipPlan.InspectAsync(root,request,capacity,names,CancellationToken.None);
+                if(!ScopeValid()||checkedClip.Assets.Single().Digest!=expected)
+                {SetStatus(EditorLocalization.Get("NewAnimationClipChanged"),warning:true);return;}
+                var (readyLibrary,readyClip)=NewAnimationClipPlan.Append(library,checkedClip);
+                RefreshSpriteAssets(path,revealSelection:false);
+                if(!ScopeValid())return;
+                _animationOwner=id;_animationClipId=readyClip;
+                CommitAnimationEntity(scene,readyLibrary.Write(entity),0);
+                if(_resourceDock is {} dock)_=dock.RefreshAsync();
+                if(_floatingResourceBrowser?.Browser is {} browser)_=browser.RefreshAsync();
+                SetStatus(EditorLocalization.Format("NewAnimationClipDone",choice.Name));
+                return;
+            }
             var paths = entries.Select(e => e.RelativePath).ToHashSet(StringComparer.Ordinal);
             async Task<NewAnimationClipReview> Inspect(NewAnimationClipRequest request, CancellationToken token)
             {
