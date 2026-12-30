@@ -10,6 +10,83 @@ using SkiaSharp;
 namespace ProjectForge.Editor;
 public partial class MainWindow
 {
+    /// <summary>Verify the actual visual gallery, resource-only import and normal scene placement without a demo game.</summary>
+    private async Task VerifyPrototypeGalleryAsync(DirectoryInfo root)
+    {
+        static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static async Task Until(Func<bool> done,string error)
+        {
+            for(int i=0;i<250&&!done();i++)await Task.Delay(20);
+            if(!done())throw new Exception(error);
+        }
+        var hashes=new HashSet<string>();
+        foreach(var shape in Enum.GetValues<PrototypeShape>())
+        {
+            using var png=PrototypeShapeAsset.Encode(shape);using var image=SKBitmap.Decode(png);
+            if(image is null||image.Width!=64||image.Height!=64||image.GetPixel(0,0).Alpha!=0||
+                !image.Pixels.Any(p=>p==SKColors.White)||image.Pixels.Any(p=>p.Alpha==255&&p!=SKColors.White)||
+                !hashes.Add(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(png.ToArray()))))
+                throw new Exception("Gallery image is not distinct, transparent and neutral: "+shape);
+        }
+        using(var png=PrototypeShapeAsset.Encode(PrototypeShape.Ring))
+        using(var image=SKBitmap.Decode(png))if(image.GetPixel(32,32).Alpha!=0||image.GetPixel(32,10)!=SKColors.White)
+            throw new Exception("Ring has no genuine transparent hole.");
+        var project=await _projectService.CreateAsync(root.FullName,"Built-in sprite gallery");
+        await ShowProjectAsync(project);var scene=_currentScene??throw new Exception("Gallery scene missing.");
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        string folder=Path.Combine(directory,"Assets","Sprites");
+        string[] Images()=>Directory.GetFiles(folder,"*.png").Order(StringComparer.Ordinal).ToArray();
+        var original=Images();var originalScene=File.ReadAllBytes(scene.SceneFilePath);
+        var originalProject=File.ReadAllBytes(project.ProjectFilePath);
+        await Until(()=>CanCreatePrototypeShape(),"Gallery creation unavailable.");
+        async Task<Window> Open()
+        {
+            PrototypeGalleryMenu.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Window? window=null;
+            await Until(()=>{window=OwnedWindows.OfType<PrototypeSpriteGalleryWindow>().SingleOrDefault(w=>w.IsVisible);return window is not null;},"Gallery did not open.");
+            return window!;
+        }
+        static T Find<T>(Window w,string name)where T:Control=>w.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+        var gallery=await Open();
+        var list=Find<ListBox>(gallery,"PrototypeGalleryList");
+        var search=Find<TextBox>(gallery,"PrototypeGallerySearch");
+        var group=Find<ComboBox>(gallery,"PrototypeGalleryCategory");
+        await Until(()=>list.Items.Count==hashes.Count&&Find<Image>(gallery,"PrototypeGalleryPreview").Source is not null,"Gallery initial previews missing.");
+        group.SelectedItem=group.Items.Cast<object>().Single(o=>o.ToString()==EditorLocalization.Get("PrototypeGalleryCategoryItems"));
+        await Until(()=>list.Items.Count==6,"Items category incorrect.");
+        search.Text="unmatched-fixture";
+        await Until(()=>list.Items.Count==0&&!Find<Button>(gallery,"PrototypeGalleryPlace").IsEnabled&&!Find<Button>(gallery,"PrototypeGalleryImport").IsEnabled&&
+            Find<Image>(gallery,"PrototypeGalleryPreview").Source is null,"No-match gallery can be confirmed.");
+        search.Text="heart";
+        await Until(()=>list.Items.Count==1&&Find<TextBlock>(gallery,"PrototypeGallerySelected").Text==EditorLocalization.Get("PrototypeNameHeart"),"Stable name search missing.");
+        Click(Find<Button>(gallery,"PrototypeGalleryCancel"));
+        await Until(()=>!gallery.IsVisible,"Gallery cancel failed.");
+        if(!Images().SequenceEqual(original)||!ReferenceEquals(scene,_currentScene)||UndoMenu.IsEnabled)
+            throw new Exception("Gallery browsing wrote resources or scene history.");
+        gallery=await Open();Find<TextBox>(gallery,"PrototypeGallerySearch").Text="coin";
+        await Until(()=>Find<ListBox>(gallery,"PrototypeGalleryList").Items.Count==1&&Find<Button>(gallery,"PrototypeGalleryImport").IsEnabled,"Coin preview missing.");
+        Click(Find<Button>(gallery,"PrototypeGalleryImport"));
+        await Until(()=>!gallery.IsVisible&&Images().Length==original.Length+1,"Asset-only gallery import failed.");
+        var coin=Images().Except(original).Single();
+        using(var png=PrototypeShapeAsset.Encode(PrototypeShape.Coin))
+            if(!File.ReadAllBytes(coin).SequenceEqual(png.ToArray())||!ReferenceEquals(scene,_currentScene)||UndoMenu.IsEnabled)
+                throw new Exception("Asset-only import changed scene or emitted a different image.");
+        gallery=await Open();Find<TextBox>(gallery,"PrototypeGallerySearch").Text="shield";
+        await Until(()=>Find<ListBox>(gallery,"PrototypeGalleryList").Items.Count==1&&Find<Image>(gallery,"PrototypeGalleryPreview").Source is not null,"Shield preview missing.");
+        Click(Find<Button>(gallery,"PrototypeGalleryPlace"));
+        await Until(()=>!gallery.IsVisible&&_currentScene!.Entities.Length==1&&UndoMenu.IsEnabled,"Gallery placement failed.");
+        var entity=_currentScene!.Entities.Single();
+        string asset=ForgeSceneSprite2D.ReadAssetPath(entity)??throw new Exception("Gallery entity missing PNG.");
+        string saved=Path.Combine(directory,asset);
+        using(var png=PrototypeShapeAsset.Encode(PrototypeShape.Shield))
+            if(!File.ReadAllBytes(saved).SequenceEqual(png.ToArray())||SceneBox2D.Read(entity) is not null||_selectedEntityId!=entity.Id||
+                !File.ReadAllBytes(scene.SceneFilePath).SequenceEqual(originalScene)||!File.ReadAllBytes(project.ProjectFilePath).SequenceEqual(originalProject))
+                throw new Exception("Gallery placement changed saved records or unexpectedly created mechanics.");
+        MoveHistory(false);
+        if(!ReferenceEquals(scene,_currentScene)||Images().Length!=original.Length+2||!File.Exists(saved)||!File.Exists(coin))
+            throw new Exception("Gallery Undo removed reusable assets or did not restore the scene.");
+    }
+
     /// <summary>Create original prototype PNGs from the actual empty hierarchy and persistent File menu; scene history never deletes images.</summary>
     private async Task VerifyPrototypeShapeCreationAsync(DirectoryInfo root)
     {
@@ -24,7 +101,7 @@ public partial class MainWindow
         string folder=Path.Combine(directory,"Assets","Sprites"),existing=Path.Combine(folder,"existing.png");
         using(var image=PrototypeShapeAsset.Encode(PrototypeShape.Diamond))File.WriteAllBytes(existing,image.ToArray());
         byte[] existingBytes=File.ReadAllBytes(existing);
-        foreach(var shape in Enum.GetValues<PrototypeShape>())
+        foreach(var shape in PrototypeShapeAsset.QuickShapes())
         {
             using var png=PrototypeShapeAsset.Encode(shape);using var bitmap=SKBitmap.Decode(png);
             if(bitmap is null||bitmap.Width!=64||bitmap.Height!=64||bitmap.GetPixel(0,0).Alpha!=0||
@@ -32,6 +109,11 @@ public partial class MainWindow
                 throw new Exception("Prototype silhouette pixels are not neutral/transparent/bounded.");
         }
         await ShowProjectAsync(project);project=_currentProject!;var before=_currentScene!;
+        // Gallery browsing/placement can retain the user's previous dock and scroll state.
+        // Deliberately open the hierarchy, as a user would, before testing its actual pointer hit.
+        ApplyPanelProfile(CapturePanels() with{Hierarchy=true,ResourceTab=false});
+        LeftRailModeCombo.SelectedIndex=1;LeftHierarchySection.IsExpanded=true;
+        ForgeLeftScroll.Offset=default;UpdateLayout();PrototypeShapeButton.BringIntoView();
         bool ShapeButtonHittable()
         {
             var bounds=PrototypeShapeButton.Bounds;
@@ -325,7 +407,7 @@ public partial class MainWindow
 
         Click(PrototypeShapeButton);
         var menu=PrototypeShapeButton.ContextMenu??throw new Exception("Prototype context menu unavailable.");
-        await Until(()=>menu.IsOpen&&menu.Items.OfType<MenuItem>().Count()==3,"Three prototype choices unavailable.");
+        await Until(()=>menu.IsOpen&&menu.Items.OfType<MenuItem>().Count()==4&&menu.Items.OfType<MenuItem>().Any(item=>item.Name=="PrototypeGalleryQuick"),"Prototype choices/gallery unavailable.");
         menu.Close();
         if(!Images().SequenceEqual(original)||!ReferenceEquals(before,_currentScene)||UndoMenu.IsEnabled)
             throw new Exception("Dismissed prototype menu wrote data.");
@@ -414,7 +496,10 @@ public partial class MainWindow
         MenuItem Choice(ContextMenu menu,PrototypeShape shape)
         {
             var group=menu.Items.OfType<MenuItem>().Single(item=>item.Name=="PrototypeShapeHere");
-            if(group.Items.OfType<MenuItem>().Count()!=3)throw new Exception("Blank-canvas shape choices incomplete.");
+            var choices=group.Items.OfType<MenuItem>().Select(item=>item.Name).ToArray();
+            var expectedChoices=PrototypeShapeAsset.QuickShapes().Select(quick=>"PrototypeShapeHere"+quick).Append("PrototypeGalleryHere");
+            if(choices.Length!=4||!choices.ToHashSet().SetEquals(expectedChoices))
+                throw new Exception("Blank-canvas shape choices or asset gallery incomplete.");
             return group.Items.OfType<MenuItem>().Single(item=>item.Name=="PrototypeShapeHere"+shape);
         }
         ContextMenu OpenHere()=>ShowLayerMenu(point,temporarySnap:true)??throw new Exception("Blank-canvas context menu unavailable.");

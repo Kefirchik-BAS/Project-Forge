@@ -5,7 +5,7 @@ namespace ProjectForge.Editor;
 /// <summary>Paired event mechanics built exclusively from normal object rule actions.</summary>
 internal static class GraphMechanicRecipeCatalog
 {
-    internal enum Settings { None, Opacity, Light, Velocity }
+    internal enum Settings { None, Opacity, Light, Velocity, Tint }
     internal sealed record Mechanic(string Id,string First,string Second,Settings Values,int DefaultX=0,int DefaultY=0)
     {
         internal string Title=>EditorLocalization.Get("Mechanic"+Id);
@@ -16,13 +16,19 @@ internal static class GraphMechanicRecipeCatalog
     [
         new("HoldVisible",GraphNodeTypes.KeyDown,GraphNodeTypes.KeyUp,Settings.None),
         new("HoldGhost",GraphNodeTypes.KeyDown,GraphNodeTypes.KeyUp,Settings.Opacity,40),
+        new("HoldLight",GraphNodeTypes.KeyDown,GraphNodeTypes.KeyUp,Settings.Light,160,100),
+        new("HoldTint",GraphNodeTypes.KeyDown,GraphNodeTypes.KeyUp,Settings.Tint,0xffc070,0xffffff),
         new("HoldDrive",GraphNodeTypes.KeyDown,GraphNodeTypes.KeyUp,Settings.Velocity,20,0),
         new("AreaVisible",GraphNodeTypes.TriggerEnter,GraphNodeTypes.TriggerExit,Settings.None),
         new("AreaLight",GraphNodeTypes.TriggerEnter,GraphNodeTypes.TriggerExit,Settings.Light,160,100),
+        new("AreaTint",GraphNodeTypes.TriggerEnter,GraphNodeTypes.TriggerExit,Settings.Tint,0x80e0ff,0xffffff),
+        new("MovementTint",GraphNodeTypes.MovementStart,GraphNodeTypes.MovementStop,Settings.Tint,0x80ff80,0xffffff),
         new("MovementAnimation",GraphNodeTypes.MovementStart,GraphNodeTypes.MovementStop,Settings.None),
         new("ContactGhost",GraphNodeTypes.ContactEnter,GraphNodeTypes.ContactExit,Settings.Opacity,55),
+        new("ContactTint",GraphNodeTypes.ContactEnter,GraphNodeTypes.ContactExit,Settings.Tint,0xffc070,0xffffff),
         new("ContactLight",GraphNodeTypes.ContactEnter,GraphNodeTypes.ContactExit,Settings.Light,160,100),
         new("SensorVisible",GraphNodeTypes.SensorEnter,GraphNodeTypes.SensorExit,Settings.None),
+        new("SensorTint",GraphNodeTypes.SensorEnter,GraphNodeTypes.SensorExit,Settings.Tint,0x80e0ff,0xffffff),
         new("SensorLight",GraphNodeTypes.SensorEnter,GraphNodeTypes.SensorExit,Settings.Light,160,100)
     ];
     internal static (SceneGraphDraft.RuleAction[] First,SceneGraphDraft.RuleAction[] Second) Actions(Mechanic mechanic,int x,int y)=>mechanic.Id switch
@@ -30,10 +36,23 @@ internal static class GraphMechanicRecipeCatalog
         "HoldVisible" or "AreaVisible" or "SensorVisible"=>([new(GraphNodeTypes.SetVisible,Visible:true)],[new(GraphNodeTypes.SetVisible,Visible:false)]),
         "HoldGhost" or "ContactGhost"=>([new(GraphNodeTypes.SetOpacity,x)],[new(GraphNodeTypes.SetOpacity,100)]),
         "HoldDrive"=>([new(GraphNodeTypes.SetVelocity2D,x,SecondaryAmount:y)],[new(GraphNodeTypes.SetVelocity2D,0,SecondaryAmount:0)]),
-        "AreaLight" or "ContactLight" or "SensorLight"=>([new(GraphNodeTypes.SetLightRadius,x),new(GraphNodeTypes.SetLightIntensity,y)],[new(GraphNodeTypes.SetLightIntensity,0)]),
+        "HoldLight" or "AreaLight" or "ContactLight" or "SensorLight"=>([new(GraphNodeTypes.SetLightRadius,x),new(GraphNodeTypes.SetLightIntensity,y)],[new(GraphNodeTypes.SetLightIntensity,0)]),
+        "HoldTint" or "AreaTint" or "MovementTint" or "ContactTint" or "SensorTint"=>([new(GraphNodeTypes.SetTint,x)],[new(GraphNodeTypes.SetTint,y)]),
         "MovementAnimation"=>([new(GraphNodeTypes.ControlAnimation,Text:"resume")],[new(GraphNodeTypes.ControlAnimation,Text:"pause")]),
         _=>throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"))
     };
+    /// <summary>Filter by the actual paired event type, not its localized caption.</summary>
+    internal static bool Matches(Mechanic mechanic,GraphRuleRecipeCatalog.EventCategory category)=>
+        category switch
+        {
+            GraphRuleRecipeCatalog.EventCategory.All=>true,
+            GraphRuleRecipeCatalog.EventCategory.Keyboard=>SceneGraphDraft.IsKeyEvent(mechanic.First),
+            GraphRuleRecipeCatalog.EventCategory.Area=>SceneGraphDraft.IsTrigger(mechanic.First),
+            GraphRuleRecipeCatalog.EventCategory.Movement=>SceneGraphDraft.IsMovementEvent(mechanic.First),
+            GraphRuleRecipeCatalog.EventCategory.Contact=>mechanic.First==GraphNodeTypes.ContactEnter,
+            GraphRuleRecipeCatalog.EventCategory.Sensor=>GraphNodeTypes.IsSensorEvent(mechanic.First),
+            _=>false
+        };
     internal static string[] FreeKeys(SceneGraphDraft draft,Mechanic mechanic)=>SceneGraphDraft.IsKeyEvent(mechanic.First)
         ?GraphInputKeys.All.Where(k=>!draft.Document.Nodes.Any(n=>(n.NodeTypeId==mechanic.First||n.NodeTypeId==mechanic.Second)&&SceneGraphDraft.ReadValue(n,"key")==k)).ToArray():[];
     /// <summary>The same exact counterpart must be free for both subscriptions.</summary>

@@ -49,13 +49,16 @@ public partial class MainWindow
     {
         if(!CanCreatePrototypeShape()||_currentProject is not {} project||_currentScene is not {} scene)return;
         var menu=new ContextMenu();
-        foreach(var shape in Enum.GetValues<PrototypeShape>())
+        foreach(var shape in PrototypeShapeAsset.QuickShapes())
         {
             var item=new MenuItem{Name="PrototypeShape"+shape,Header=EditorLocalization.Get(PrototypeShapeAsset.ActionKey(shape))};
             ToolTip.SetTip(item,EditorLocalization.Get("PrototypeShapeHelp"));
             item.Click+=(_,_)=>{menu.Close();CreatePrototypeShape(shape,project,scene);};
             menu.Items.Add(item);
         }
+        var gallery=new MenuItem{Name="PrototypeGalleryQuick",Header=EditorLocalization.Get("PrototypeGalleryTitle")};
+        gallery.Click+=async (_,_)=>{menu.Close();await BrowsePrototypeSpritesAsync(project,scene);};
+        menu.Items.Add(gallery);
         PrototypeShapeButton.ContextMenu=menu;menu.Open(PrototypeShapeButton);
     }
 
@@ -74,7 +77,7 @@ public partial class MainWindow
             !new Rect(SceneCanvas.Bounds.Size).Contains(point)||PlacementTransform(point,snap) is not {} pose)return null;
         var heading=new MenuItem{Name="PrototypeShapeHere",Header=EditorLocalization.Get("PrototypeShapeHere")};
         ToolTip.SetTip(heading,EditorLocalization.Get("PrototypeShapeHereHelp"));
-        foreach(var shape in Enum.GetValues<PrototypeShape>())
+        foreach(var shape in PrototypeShapeAsset.QuickShapes())
         {
             var item=new MenuItem{Name="PrototypeShapeHere"+shape,Header=EditorLocalization.Get(PrototypeShapeAsset.ActionKey(shape))};
             ToolTip.SetTip(item,EditorLocalization.Get("PrototypeShapeHereHelp"));
@@ -85,7 +88,40 @@ public partial class MainWindow
             };
             heading.Items.Add(item);
         }
+        var gallery=new MenuItem{Name="PrototypeGalleryHere",Header=EditorLocalization.Get("PrototypeGalleryTitle")};
+        gallery.Click+=async (_,_)=>{if(!menu.IsOpen)return;menu.Close();await BrowsePrototypeSpritesAsync(project,scene,pose);};
+        heading.Items.Add(gallery);
         return heading;
+    }
+
+    /// <summary>Open the same ready-made asset gallery from the File menu and command palette.</summary>
+    private async void OnPrototypeGalleryClick(object? sender,RoutedEventArgs args)
+    {
+        if(_currentProject is {} project&&_currentScene is {} scene)await BrowsePrototypeSpritesAsync(project,scene);
+    }
+
+    /// <summary>Only an explicit gallery confirmation can generate a project PNG; a stale scene cannot be modified.</summary>
+    private async Task BrowsePrototypeSpritesAsync(ForgeProjectManifest project,ForgeSceneManifest scene,ForgeTransform2D? fixedPose=null)
+    {
+        if(!CanCreatePrototypeShape()||!ReferenceEquals(project,_currentProject)||!ReferenceEquals(scene,_currentScene))return;
+        try
+        {
+            var choice=await new PrototypeSpriteGalleryWindow().ShowDialog<PrototypeSpriteGalleryWindow.Result?>(this);
+            if(choice is null||!CanCreatePrototypeShape()||!ReferenceEquals(project,_currentProject)||!ReferenceEquals(scene,_currentScene))return;
+            if(choice.Place)
+            {
+                if(fixedPose is {} pose)CreatePrototypeShape(choice.Shape,project,scene,pose);
+                else CreatePrototypeShape(choice.Shape,project,scene);
+                return;
+            }
+            // Importing alone does not create an object, change a scene or take an Undo snapshot.
+            string path=PrototypeShapeAsset.Create(Path.GetDirectoryName(project.ProjectFilePath)!,choice.Shape);
+            RefreshSpriteAssets(path,revealSelection:false);
+            if(_resourceDock is {} dock)_=dock.RefreshAsync();
+            if(_floatingResourceBrowser?.Browser is {} browser)_=browser.RefreshAsync();
+            SetStatus(EditorLocalization.Format("PrototypeGalleryImported",path));
+        }
+        catch(Exception error){ReportError(EditorLocalization.Get("PrototypeGalleryTitle"),error);}
     }
 
     /// <summary>The hierarchy and File menu retain the existing center-of-view placement.</summary>

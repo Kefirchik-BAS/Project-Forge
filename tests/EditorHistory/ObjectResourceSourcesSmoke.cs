@@ -11,6 +11,7 @@ public partial class MainWindow
     {
         await VerifySpriteUsageNavigationAsync(root);
         await VerifyLiveResourceUsageAsync(root);
+        await VerifyPrototypeGalleryAsync(root);
         await VerifyPrototypeShapeCreationAsync(root);
         static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         static T Find<T>(Control owner, string name) where T : Control =>
