@@ -2,8 +2,9 @@ using SkiaSharp;
 
 namespace ProjectForge.Editor;
 
-internal enum PrototypeShape { Square, Circle, Diamond, Triangle, Hexagon, Ring, Arrow, Flag, Marker, Heart, Star, Shield, Key, Coin, Gem, Plus, Lock, Check, Cross }
-internal enum PrototypeSpriteCategory { Shapes, Navigation, Items, Interface }
+internal enum PrototypeShape { Square, Circle, Diamond, Triangle, Hexagon, Ring, Arrow, Flag, Marker, Heart, Star, Shield, Key, Coin, Gem, Plus, Lock, Check, Cross,
+    Tree, Bush, Rock, Crate, Barrel, Door, Fence, Bridge, Person, Robot, Creature, Cat, Car, Spaceship }
+internal enum PrototypeSpriteCategory { Shapes, Navigation, Items, Interface, World, Characters }
 
 /// <summary>Original neutral prototype silhouettes, immediately usable as ordinary tintable Sprite2D images.</summary>
 internal static class PrototypeShapeAsset
@@ -17,19 +18,23 @@ internal static class PrototypeShapeAsset
         PrototypeShape.Arrow or PrototypeShape.Flag or PrototypeShape.Marker=>PrototypeSpriteCategory.Navigation,
         PrototypeShape.Heart or PrototypeShape.Star or PrototypeShape.Shield or PrototypeShape.Key or PrototypeShape.Coin or PrototypeShape.Gem=>PrototypeSpriteCategory.Items,
         PrototypeShape.Plus or PrototypeShape.Lock or PrototypeShape.Check or PrototypeShape.Cross=>PrototypeSpriteCategory.Interface,
+        PrototypeShape.Tree or PrototypeShape.Bush or PrototypeShape.Rock or PrototypeShape.Crate or PrototypeShape.Barrel or PrototypeShape.Door or PrototypeShape.Fence or PrototypeShape.Bridge=>PrototypeSpriteCategory.World,
+        PrototypeShape.Person or PrototypeShape.Robot or PrototypeShape.Creature or PrototypeShape.Cat or PrototypeShape.Car or PrototypeShape.Spaceship=>PrototypeSpriteCategory.Characters,
         _=>throw new ArgumentOutOfRangeException(nameof(shape))
     };
     internal static string CategoryKey(PrototypeSpriteCategory category)=>"PrototypeGalleryCategory"+category;
     internal static string NameKey(PrototypeShape shape)=>"PrototypeName"+shape;
     internal static string ActionKey(PrototypeShape shape)=>"PrototypeAdd"+shape;
 
-    /// <summary>Render a transparent PNG with a white, opaque interior and a small transparent gutter.</summary>
-    internal static SKData Encode(PrototypeShape shape)
+    /// <summary>Render a transparent PNG with a small transparent gutter. A tint is used only for in-memory previews; stored assets remain white.</summary>
+    internal static SKData Encode(PrototypeShape shape,int tint=0xFFFFFF)
     {
         if(!Enum.IsDefined(shape))throw new ArgumentOutOfRangeException(nameof(shape));
+        if(tint is <0 or >0xFFFFFF)throw new ArgumentOutOfRangeException(nameof(tint));
+        var color=new SKColor((byte)(tint>>16),(byte)((tint>>8)&255),(byte)(tint&255));
         using var bitmap=new SKBitmap(Size,Size,SKColorType.Rgba8888,SKAlphaType.Premul);
         using var canvas=new SKCanvas(bitmap);
-        using var paint=new SKPaint{Color=SKColors.White,IsAntialias=true};
+        using var paint=new SKPaint{Color=color,IsAntialias=true};
         canvas.Clear(SKColors.Transparent);
         const float center=Size/2f,edge=4,far=Size-edge;
         switch(shape)
@@ -94,6 +99,46 @@ internal static class PrototypeShapeAsset
                 Stroke(13,32,26,45,52,17);break;
             case PrototypeShape.Cross:
                 Stroke(15,15,49,49);Stroke(49,15,15,49);break;
+            case PrototypeShape.Tree:
+                canvas.DrawRect(new SKRect(28,38,36,60),paint);
+                canvas.DrawCircle(32,23,19,paint);canvas.DrawCircle(19,31,14,paint);canvas.DrawCircle(45,31,14,paint);break;
+            case PrototypeShape.Bush:
+                canvas.DrawCircle(17,37,12,paint);canvas.DrawCircle(30,26,17,paint);canvas.DrawCircle(47,37,12,paint);
+                canvas.DrawRoundRect(new SKRect(6,36,58,51),10,10,paint);break;
+            case PrototypeShape.Rock:
+                Polygon(7,36,14,19,29,8,47,13,57,30,59,48,42,55,18,53);HolePolygon(13,37,27,17,32,17,18,38);break;
+            case PrototypeShape.Crate:
+                canvas.DrawRoundRect(new SKRect(6,6,58,58),3,3,paint);HoleRect(12,12,52,52);
+                Stroke(16,16,48,48);Stroke(48,16,16,48);break;
+            case PrototypeShape.Barrel:
+                canvas.DrawRoundRect(new SKRect(12,5,52,59),12,12,paint);
+                HoleRect(12,18,52,22);HoleRect(12,42,52,46);break;
+            case PrototypeShape.Door:
+                canvas.DrawRoundRect(new SKRect(10,4,54,60),3,3,paint);HoleRect(16,10,48,58);
+                canvas.DrawRect(new SKRect(19,13,45,58),paint);HoleCircle(39,35,3);break;
+            case PrototypeShape.Fence:
+                canvas.DrawRect(new SKRect(5,25,59,31),paint);canvas.DrawRect(new SKRect(5,42,59,48),paint);
+                for(int x=9;x<=47;x+=19)Polygon(x,58,x,15,x+5,7,x+10,15,x+10,58);break;
+            case PrototypeShape.Bridge:
+                canvas.DrawRect(new SKRect(5,12,59,18),paint);canvas.DrawRect(new SKRect(5,46,59,52),paint);
+                for(int x=6;x<56;x+=10)canvas.DrawRect(new SKRect(x,20,x+8,44),paint);break;
+            case PrototypeShape.Person:
+                canvas.DrawCircle(32,13,9,paint);Stroke(12,34,32,24,52,34);Stroke(32,27,32,43);Stroke(32,42,19,57);Stroke(32,42,45,57);break;
+            case PrototypeShape.Robot:
+                canvas.DrawRoundRect(new SKRect(12,13,52,55),6,6,paint);canvas.DrawRect(new SKRect(29,5,35,14),paint);
+                canvas.DrawCircle(32,6,4,paint);HoleRect(18,23,26,31);HoleRect(38,23,46,31);HoleRect(22,39,42,44);break;
+            case PrototypeShape.Creature:
+                canvas.DrawOval(new SKRect(6,15,58,54),paint);Polygon(10,20,10,6,24,17);Polygon(40,17,54,6,54,20);
+                Stroke(18,46,12,57);Stroke(46,46,52,57);HoleCircle(23,31,5);HoleCircle(41,31,5);break;
+            case PrototypeShape.Cat:
+                canvas.DrawOval(new SKRect(10,18,54,58),paint);Polygon(11,28,12,6,28,21);Polygon(36,21,52,6,53,28);
+                HoleCircle(23,34,4);HoleCircle(41,34,4);HolePolygon(28,43,36,43,32,48);break;
+            case PrototypeShape.Car:
+                canvas.DrawRoundRect(new SKRect(15,5,49,59),10,10,paint);
+                for(int wheelY=15;wheelY<=41;wheelY+=26){canvas.DrawRoundRect(new SKRect(9,wheelY,16,wheelY+12),2,2,paint);canvas.DrawRoundRect(new SKRect(48,wheelY,55,wheelY+12),2,2,paint);}
+                HoleRect(20,19,44,28);HoleRect(20,42,44,49);break;
+            case PrototypeShape.Spaceship:
+                Polygon(32,4,43,29,58,51,43,48,37,57,27,57,21,48,6,51,21,29);HoleCircle(32,27,6);break;
         }
         // Shared path and knockout helpers leave genuinely transparent pixels, including holes.
         void Polygon(params float[] points)=>DrawPolygon(paint,points);
@@ -117,7 +162,7 @@ internal static class PrototypeShapeAsset
         }
         void Stroke(params float[] points)
         {
-            using var stroke=new SKPaint{Color=SKColors.White,IsAntialias=true,Style=SKPaintStyle.Stroke,StrokeWidth=10,StrokeCap=SKStrokeCap.Round,StrokeJoin=SKStrokeJoin.Round};
+            using var stroke=new SKPaint{Color=color,IsAntialias=true,Style=SKPaintStyle.Stroke,StrokeWidth=10,StrokeCap=SKStrokeCap.Round,StrokeJoin=SKStrokeJoin.Round};
             using var path=new SKPath();path.MoveTo(points[0],points[1]);
             for(int i=2;i<points.Length;i+=2)path.LineTo(points[i],points[i+1]);
             canvas.DrawPath(path,stroke);

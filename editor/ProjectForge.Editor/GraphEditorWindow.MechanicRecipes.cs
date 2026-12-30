@@ -80,7 +80,8 @@ internal sealed partial class GraphEditorWindow
                     ySwatch.Background=okY?new SolidColorBrush(Color.FromUInt32(0xff000000u|(uint)second)):null;
                     if(!okX||!okY)throw new InvalidOperationException(T("MechanicTintInvalid"));
                 }
-                else if(x.IsVisible&&!int.TryParse(x.Text,out first)||y.IsVisible&&!int.TryParse(y.Text,out second))
+                else if((mechanic.Values!=GraphMechanicRecipeCatalog.Settings.None&&!int.TryParse(x.Text,out first))||
+                    (mechanic.Values is GraphMechanicRecipeCatalog.Settings.Light or GraphMechanicRecipeCatalog.Settings.Velocity or GraphMechanicRecipeCatalog.Settings.Opacity)&&!int.TryParse(y.Text,out second))
                     throw new InvalidOperationException(T("ObjInvalid"));
                 string key=(keys.SelectedItem as ChoiceKey)?.Code??"";
                 Guid? other=pair.IsVisible?(pair.SelectedItem as Choice)?.Id:null;
@@ -103,6 +104,8 @@ internal sealed partial class GraphEditorWindow
         }
         void Select()
         {
+            // Repeated or deferred selection notifications for the same recipe must not overwrite edits.
+            if(list.SelectedItem is GraphMechanicRecipeCatalog.Mechanic current&&configured==current.Id){Review();return;}
             changing=true;
             try
             {
@@ -121,9 +124,9 @@ internal sealed partial class GraphEditorWindow
                     .Select(e=>new Choice(e.Id,e.Name+" ["+e.Id.ToString("N")+"]")).ToArray();
                 pair.ItemsSource=others;pair.SelectedIndex=others.Length==1?0:-1;
                 xLabel.IsVisible=x.IsVisible=mechanic is not null&&mechanic.Values!=GraphMechanicRecipeCatalog.Settings.None;
-                yLabel.IsVisible=y.IsVisible=mechanic?.Values is GraphMechanicRecipeCatalog.Settings.Light or GraphMechanicRecipeCatalog.Settings.Velocity or GraphMechanicRecipeCatalog.Settings.Tint;
-                xLabel.Text=T(mechanic?.Values switch{GraphMechanicRecipeCatalog.Settings.Light=>"MechanicRadius",GraphMechanicRecipeCatalog.Settings.Velocity=>"MechanicVelocityX",GraphMechanicRecipeCatalog.Settings.Tint=>"MechanicTintStart",_=>"MechanicOpacity"});
-                yLabel.Text=T(mechanic?.Values switch{GraphMechanicRecipeCatalog.Settings.Light=>"MechanicIntensity",GraphMechanicRecipeCatalog.Settings.Tint=>"MechanicTintEnd",_=>"MechanicVelocityY"});
+                yLabel.IsVisible=y.IsVisible=mechanic?.Values is GraphMechanicRecipeCatalog.Settings.Light or GraphMechanicRecipeCatalog.Settings.Velocity or GraphMechanicRecipeCatalog.Settings.Tint or GraphMechanicRecipeCatalog.Settings.Opacity;
+                xLabel.Text=T(mechanic?.Values switch{GraphMechanicRecipeCatalog.Settings.Light=>"MechanicRadius",GraphMechanicRecipeCatalog.Settings.Velocity=>"MechanicVelocityX",GraphMechanicRecipeCatalog.Settings.Tint=>"MechanicTintStart",GraphMechanicRecipeCatalog.Settings.Opacity=>"MechanicOpacityStart",_=>"MechanicOpacity"});
+                yLabel.Text=T(mechanic?.Values switch{GraphMechanicRecipeCatalog.Settings.Light=>"MechanicIntensity",GraphMechanicRecipeCatalog.Settings.Tint=>"MechanicTintEnd",GraphMechanicRecipeCatalog.Settings.Opacity=>"MechanicOpacityEnd",_=>"MechanicVelocityY"});
                 bool tint=mechanic?.Values==GraphMechanicRecipeCatalog.Settings.Tint;
                 xSwatch.IsVisible=ySwatch.IsVisible=tint;
                 x.Text=tint?$"#{mechanic!.DefaultX:X6}":(mechanic?.DefaultX??0).ToString();
@@ -141,7 +144,7 @@ internal sealed partial class GraphEditorWindow
             changing=true;
             try{list.ItemsSource=results;list.SelectedItem=results.FirstOrDefault(m=>m.Id==selected?.Id)??results.FirstOrDefault();}
             finally{changing=false;}
-            if(!ReferenceEquals(selected,list.SelectedItem))Select();else Review();
+            Select();
         }
         search.TextChanged+=(_,_)=>Filter();eventFilter.SelectionChanged+=(_,_)=>Filter();list.SelectionChanged+=(_,_)=>{if(!changing)Select();};
         keys.SelectionChanged+=(_,_)=>{if(!changing){libraryStatus.Text="";Review();}};pair.SelectionChanged+=(_,_)=>{if(!changing){libraryStatus.Text="";Review();}};x.TextChanged+=(_,_)=>{if(!changing){libraryStatus.Text="";Review();}};y.TextChanged+=(_,_)=>{if(!changing){libraryStatus.Text="";Review();}};

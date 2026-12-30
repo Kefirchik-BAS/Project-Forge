@@ -10,7 +10,7 @@ namespace ProjectForge.Editor;
 /// <summary>Choose an original built-in sprite visually; until confirmation all images exist only in memory.</summary>
 internal sealed class PrototypeSpriteGalleryWindow : Window
 {
-    internal sealed record Result(PrototypeShape Shape,bool Place);
+    internal sealed record Result(PrototypeShape Shape,bool Place,int TintRgb=0xFFFFFF,int ScalePercent=100);
     private sealed record Entry(PrototypeShape Shape,PrototypeSpriteCategory Category,string Title,Bitmap Image);
     private sealed record CategoryOption(PrototypeSpriteCategory? Category,string Title)
     {
@@ -23,6 +23,10 @@ internal sealed class PrototypeSpriteGalleryWindow : Window
     private readonly Image _preview=new(){Name="PrototypeGalleryPreview",Width=180,Height=180,Stretch=Stretch.Uniform};
     private readonly TextBlock _title=new(){Name="PrototypeGallerySelected",FontSize=21,FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap};
     private readonly TextBlock _count=new(){Name="PrototypeGalleryCount",Opacity=.8};
+    private readonly TextBox _tint=new(){Name="PrototypeGalleryTint",Text="#FFFFFF",MaxLength=7,MinWidth=120};
+    private readonly TextBox _scale=new(){Name="PrototypeGalleryScale",Text="100",MaxLength=4,MinWidth=100};
+    private readonly TextBlock _configStatus=new(){Name="PrototypeGalleryConfigStatus",TextWrapping=TextWrapping.Wrap,FontSize=12};
+    private Bitmap? _coloredPreview;
     private readonly Button _import=new(){Name="PrototypeGalleryImport",MinWidth=125,IsEnabled=false};
     private readonly Button _place=new(){Name="PrototypeGalleryPlace",MinWidth=140,IsEnabled=false,IsDefault=true};
     private static string T(string key)=>EditorLocalization.Get(key);
@@ -30,7 +34,7 @@ internal sealed class PrototypeSpriteGalleryWindow : Window
     /// <summary>Build a compact categorized thumbnail list and a larger exact-image preview.</summary>
     internal PrototypeSpriteGalleryWindow()
     {
-        Title=T("PrototypeGalleryTitle");Width=800;Height=550;MinWidth=590;MinHeight=400;
+        Title=T("PrototypeGalleryTitle");Width=850;Height=690;MinWidth=620;MinHeight=465;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
         var entries=new List<Entry>();
         try
@@ -75,11 +79,22 @@ internal sealed class PrototypeSpriteGalleryWindow : Window
             new TextBlock{Text=Title,FontSize=21,FontWeight=FontWeight.SemiBold},
             new TextBlock{Text=T("PrototypeGalleryHelp"),TextWrapping=TextWrapping.Wrap,Opacity=.85},filters,_count
         }};
+        var colors=new WrapPanel{ItemWidth=38,ItemHeight=34};
+        foreach(string hex in new[]{"FFFFFF","F8B84E","F45959","42CB8B","48B5F1","AD90FA","22272F"})
+        {
+            var swatch=new Button{Width=32,Height=28,Padding=new Thickness(2),Content=new Border{Width=22,Height=18,
+                CornerRadius=new CornerRadius(3),Background=new SolidColorBrush(Color.Parse("#"+hex))}};
+            ToolTip.SetTip(swatch,"#"+hex);swatch.Click+=(_,_)=>_tint.Text="#"+hex;colors.Children.Add(swatch);
+        }
+        var config=new Grid{ColumnDefinitions=new("*,*"),ColumnSpacing=8};
+        config.Children.Add(new StackPanel{Spacing=4,Children={new TextBlock{Text=T("PrototypeGalleryTintLabel")},_tint}});
+        var scaleFields=new StackPanel{Spacing=4,Children={new TextBlock{Text=T("PrototypeGalleryScaleLabel")},_scale}};
+        Grid.SetColumn(scaleFields,1);config.Children.Add(scaleFields);
         var details=new Border{Background=new SolidColorBrush(Color.Parse("#252C3B")),CornerRadius=new CornerRadius(8),Padding=new Thickness(14),
-            Child=new StackPanel{Spacing=14,HorizontalAlignment=HorizontalAlignment.Stretch,Children=
+            Child=new ScrollViewer{Content=new StackPanel{Spacing=10,HorizontalAlignment=HorizontalAlignment.Stretch,Children=
             {
-                _title,_preview,new TextBlock{Text=T("PrototypeGalleryDetails"),TextWrapping=TextWrapping.Wrap,Opacity=.85}
-            }}};
+                _title,_preview,config,colors,_configStatus,new TextBlock{Text=T("PrototypeGalleryDetails"),TextWrapping=TextWrapping.Wrap,Opacity=.85}
+            }}}};
         var body=new Grid{ColumnDefinitions=new("1*,1*"),ColumnSpacing=12};body.Children.Add(_list);
         Grid.SetColumn(details,1);body.Children.Add(details);
         var footer=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Spacing=8,Children={cancel,_import,_place}};
@@ -88,11 +103,12 @@ internal sealed class PrototypeSpriteGalleryWindow : Window
         _category.SelectionChanged+=(_,_)=>Refresh();
         _search.TextChanged+=(_,_)=>Refresh();
         _list.SelectionChanged+=(_,_)=>ShowSelection();
+        _tint.TextChanged+=(_,_)=>ShowSelection();_scale.TextChanged+=(_,_)=>RefreshConfiguration();
         _place.Click+=(_,_)=>Confirm(true);_import.Click+=(_,_)=>Confirm(false);
         _list.DoubleTapped+=(_,_)=>Confirm(true);
         cancel.Click+=(_,_)=>Close();
         Opened+=(_,_)=>_search.Focus();
-        Closed+=(_,_)=>{_preview.Source=null;_list.ItemsSource=null;foreach(var entry in _entries)entry.Image.Dispose();};
+        Closed+=(_,_)=>{_preview.Source=null;_list.ItemsSource=null;_coloredPreview?.Dispose();_coloredPreview=null;foreach(var entry in _entries)entry.Image.Dispose();};
         Refresh();
     }
 
@@ -117,13 +133,44 @@ internal sealed class PrototypeSpriteGalleryWindow : Window
     /// <summary>Display the exact 64-pixel PNG used for both placement and standalone resource import.</summary>
     private void ShowSelection()
     {
-        var selected=_list.SelectedItem as Entry;_preview.Source=selected?.Image;
-        _title.Text=selected?.Title??T("PrototypeGalleryNoResults");_place.IsEnabled=_import.IsEnabled=selected is not null;
+        var selected=_list.SelectedItem as Entry;
+        _preview.Source=null;_coloredPreview?.Dispose();_coloredPreview=null;
+        if(selected is not null)
+        {
+            if(SceneSpritePresentation.TryParseTint(_tint.Text,out int rgb)&&rgb!=0xFFFFFF)
+            {
+                using var png=PrototypeShapeAsset.Encode(selected.Shape,rgb);
+                using var stream=new MemoryStream(png.ToArray());_coloredPreview=new Bitmap(stream);
+            }
+            _preview.Source=_coloredPreview??selected.Image;
+        }
+        _title.Text=selected?.Title??T("PrototypeGalleryNoResults");RefreshConfiguration();
+    }
+
+    /// <summary>Only valid authored color and relative size can be applied to an object; PNG-only import remains neutral.</summary>
+    private bool ReadConfiguration(out int tint,out int scale)
+    {
+        bool colorValid=SceneSpritePresentation.TryParseTint(_tint.Text,out tint);
+        bool scaleValid=int.TryParse(_scale.Text?.Trim(),System.Globalization.NumberStyles.None,
+            System.Globalization.CultureInfo.InvariantCulture,out scale)&&scale is >=10 and <=1000;
+        return colorValid&&scaleValid;
+    }
+
+    /// <summary>Expose validation immediately without touching the asset or project.</summary>
+    private void RefreshConfiguration()
+    {
+        bool available=_list.SelectedItem is Entry;
+        bool valid=ReadConfiguration(out _,out _);
+        _place.IsEnabled=available&&valid;_import.IsEnabled=available;
+        _configStatus.Text=T(valid?"PrototypeGalleryConfigHelp":"PrototypeGalleryConfigInvalid");
+        _configStatus.Foreground=valid?Brush.Parse("#B8C3D0"):Brush.Parse("#FFA08C");
     }
 
     /// <summary>Re-evaluate live filters before closing, without writing any files or scene data.</summary>
     private void Confirm(bool place)
     {
-        if(_list.SelectedItem is Entry selected&&CurrentRows().Any(e=>e.Shape==selected.Shape))Close(new Result(selected.Shape,place));
+        if(_list.SelectedItem is not Entry selected||!CurrentRows().Any(e=>e.Shape==selected.Shape))return;
+        if(!place){Close(new Result(selected.Shape,false));return;}
+        if(ReadConfiguration(out int tint,out int scale))Close(new Result(selected.Shape,true,tint,scale));
     }
 }

@@ -989,10 +989,13 @@ public partial class MainWindow
                 Find<TextBlock>(mechanicWindow,"MechanicPreview").Text!.Contains("#456789"),"Color pair preview unavailable.");
             if(!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke))throw new Exception("Color preview changed graph.");
             Find<TextBox>(mechanicWindow,"MechanicSearch").Text=EditorLocalization.Get("MechanicHoldGhost");
-            await Until(()=>mechanicList.Items.Count==1,"Hold mechanic search failed.");
+            await Until(()=>mechanicList.Items.Count==1&&mechanicList.SelectedItem is GraphMechanicRecipeCatalog.Mechanic{Id:"HoldGhost"}&&
+                Find<TextBox>(mechanicWindow,"MechanicX").Text=="40"&&Find<TextBox>(mechanicWindow,"MechanicY").Text=="100","Hold mechanic search/defaults failed.");
             Find<TextBox>(mechanicWindow,"MechanicX").Text="55";
+            Find<TextBox>(mechanicWindow,"MechanicY").Text="70";
             var createMechanic=Find<Button>(mechanicWindow,"MechanicCreate");
-            await Until(()=>createMechanic.IsEnabled&&Find<TextBlock>(mechanicWindow,"MechanicPreview").Text!.Contains("55"),"Mechanic preview unavailable.");
+            await Until(()=>createMechanic.IsEnabled&&Find<TextBlock>(mechanicWindow,"MechanicPreview").Text!.Contains("55")&&
+                Find<TextBlock>(mechanicWindow,"MechanicPreview").Text!.Contains("70"),"Mechanic preview unavailable: "+Find<TextBlock>(mechanicWindow,"MechanicPreview").Text);
             if(!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke))throw new Exception("Mechanic preview edited graph.");
             Click(createMechanic);
             await Until(()=>!objects.IsVisible&&!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Mechanic creation did not finish.");
@@ -1004,7 +1007,7 @@ public partial class MainWindow
                 throw new Exception("Paired mechanic key not shared.");
             var mechanicWorld=new SceneGraphDraft(mechanicGraph,[],sceneEntities:[a.Id,b.Id,body.Id]).Compile().Instantiate();mechanicWorld.Start();
             if(mechanicWorld.KeyChanged(heldKey,true,GraphCompiler.MaxNodes).Commands.Single() is not {Kind:GraphGameCommandKind.SetOpacity,Value:55}||
-                mechanicWorld.KeyChanged(heldKey,false,GraphCompiler.MaxNodes).Commands.Single() is not {Kind:GraphGameCommandKind.SetOpacity,Value:100})
+                mechanicWorld.KeyChanged(heldKey,false,GraphCompiler.MaxNodes).Commands.Single() is not {Kind:GraphGameCommandKind.SetOpacity,Value:70})
                 throw new Exception("Configured mechanic dispatch differs.");
             Click(editor.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
             await Until(()=>ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Paired mechanic was not one Undo.");
@@ -1429,7 +1432,7 @@ public partial class MainWindow
             GraphRuleRecipeCatalog.Compatible(graph,plain).Any(r=>r.Id is not ("DelayedHide" or "DelayedShow" or "KeyReveal" or "KeyHide" or "KeyGhost" or "ReleaseOpaque" or "KeyMirror" or "KeyFocus")))
             throw new Exception("Recipe compatibility catalogue differs.");
         var allMechanics=GraphMechanicRecipeCatalog.All();
-        if(allMechanics.Length!=16||allMechanics.Select(m=>m.Id).Distinct().Count()!=16||
+        if(allMechanics.Length!=25||allMechanics.Select(m=>m.Id).Distinct().Count()!=25||
             allMechanics.Any(m=>Enum.GetValues<GraphRuleRecipeCatalog.EventCategory>().Skip(1).Count(c=>GraphMechanicRecipeCatalog.Matches(m,c))!=1))
             throw new Exception("Mechanic categories or catalogue differ.");
         foreach(var mechanic in GraphMechanicRecipeCatalog.Compatible(graph,a))
@@ -1456,6 +1459,9 @@ public partial class MainWindow
             if(first.Length!=steps.First.Length||second.Length!=steps.Second.Length||first.Concat(second).Any(c=>c.EntityId!=a)||
                 (mechanic.Values==GraphMechanicRecipeCatalog.Settings.Tint&&
                 (first.Single().Kind!=GraphGameCommandKind.SetTint||second.Single().Kind!=GraphGameCommandKind.SetTint||
+                 first.Single().Value!=mechanic.DefaultX||second.Single().Value!=mechanic.DefaultY))||
+                (mechanic.Values==GraphMechanicRecipeCatalog.Settings.Opacity&&
+                (first.Single().Kind!=GraphGameCommandKind.SetOpacity||second.Single().Kind!=GraphGameCommandKind.SetOpacity||
                  first.Single().Value!=mechanic.DefaultX||second.Single().Value!=mechanic.DefaultY)))
                 throw new Exception("Paired mechanic dispatch differs: "+mechanic.Id);
             var portable=graph.ExportObjectScript(prepared.First,a,mechanic.Title,[prepared.Second]);
@@ -2092,7 +2098,7 @@ public partial class MainWindow
             graph.ObjectPairTargets(a,GraphNodeTypes.ContactEnter).Any(p=>p.Other==wall))
             throw new Exception("Undo failed to restore only the new sensor event.");
         var mechGraph=SceneGraphDraft.Create("Paired contacts",[sensor],sceneEntities:[a,b,wall,sensor,plain],
-            dynamicBodies:[a,b],solidBodies:[a,b,wall],sceneLights:[a,sensor]);
+            dynamicBodies:[a,b],solidBodies:[a,b,wall],sceneLights:[a,sensor],sceneAnimations:[a]);
         var baseGraph=mechGraph.Document;
         foreach(var mechanic in GraphMechanicRecipeCatalog.Compatible(mechGraph,a).Where(m=>SceneGraphDraft.IsContactEvent(m.First)))
         {
@@ -2109,6 +2115,9 @@ public partial class MainWindow
                 firstCommands.Concat(secondCommands).Any(c=>c.EntityId!=a)||
                 (mechanic.Values==GraphMechanicRecipeCatalog.Settings.Tint&&
                 (firstCommands.Single().Kind!=GraphGameCommandKind.SetTint||secondCommands.Single().Kind!=GraphGameCommandKind.SetTint||
+                 firstCommands.Single().Value!=mechanic.DefaultX||secondCommands.Single().Value!=mechanic.DefaultY))||
+                (mechanic.Values==GraphMechanicRecipeCatalog.Settings.Opacity&&
+                (firstCommands.Single().Kind!=GraphGameCommandKind.SetOpacity||secondCommands.Single().Kind!=GraphGameCommandKind.SetOpacity||
                  firstCommands.Single().Value!=mechanic.DefaultX||secondCommands.Single().Value!=mechanic.DefaultY))||
                 GraphMechanicRecipeCatalog.FreePairs(mechGraph,a,mechanic).Contains(other))
                 throw new Exception("Paired contact mechanic failed: "+mechanic.Id);
