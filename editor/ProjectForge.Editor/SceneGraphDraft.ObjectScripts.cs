@@ -15,12 +15,18 @@ internal sealed partial class SceneGraphDraft
     internal sealed record RuleAction(string Type,int Amount=0,bool Visible=true,Guid? Destination=null,
         Guid? Operand=null,bool Toggle=false,Guid? Function=null,GraphFunctionPackage? Ready=null,ReadyFunctionBindings? Bindings=null,string? Text=null,int SecondaryAmount=0,Guid? SecondaryOperand=null);
     internal const int MaxRuleActions=8;
+    /// <summary>A comparison of two pre-event values, or a value and a literal.</summary>
+    internal sealed record RuleCondition(Guid Variable,string Comparison,int Value=0,Guid? Operand=null);
+    internal const int MaxRuleConditions=8;
+
 
     /// <summary>Visual actions applicable to the exact selected object; no implicit component creation.</summary>
     internal string[] ObjectRuleVisualActions(Guid owner)
     {
         if(!_sceneEntities.Contains(owner))return [];
-        var actions=new List<string>{GraphNodeTypes.SetVisible,GraphNodeTypes.SetOpacity,GraphNodeTypes.SetTint,GraphNodeTypes.FollowCamera,GraphNodeTypes.SetMirror};
+        var actions=new List<string>{GraphNodeTypes.SetVisible,GraphNodeTypes.SetOpacity,GraphNodeTypes.SetTint,GraphNodeTypes.FollowCamera,GraphNodeTypes.SetMirror,GraphNodeTypes.PlayMaterialAudio};
+        if(_dynamicBodies.Contains(owner))actions.AddRange([GraphNodeTypes.SetVelocity2D,GraphNodeTypes.ApplyImpulse2D]);
+        if(_angularBodies.Contains(owner))actions.AddRange([GraphNodeTypes.SetAngularVelocity2D,GraphNodeTypes.ApplyAngularImpulse2D]);
         if(_transformTargets.Contains(owner))actions.AddRange([GraphNodeTypes.SetPosition2D,GraphNodeTypes.Translate2D,GraphNodeTypes.SetRotation2D,GraphNodeTypes.Rotate2D,GraphNodeTypes.SetScale2D]);
         if(_sceneAnimations.Contains(owner))actions.Add(GraphNodeTypes.ControlAnimation);
         if(_sceneEmitters.Contains(owner))actions.Add(GraphNodeTypes.ParticleBurst);
@@ -57,21 +63,36 @@ internal sealed partial class SceneGraphDraft
     internal Guid CreateObjectRule(Guid owner,string title,string trigger,string key,
         IReadOnlyList<RuleAction> actions,IReadOnlyList<RuleAction> otherwise,Guid? variable,string comparison,int threshold,
         string? parameterName=null,int initialValue=0,string? parameterOwnerName=null,Guid? watchVariable=null,
-        int watchDirection=0,int? watchThreshold=null,int timerTicks=60,bool timerRepeat=true)
+        int watchDirection=0,int? watchThreshold=null,int timerTicks=60,bool timerRepeat=true,
+        Guid? conditionOperand=null,IReadOnlyList<RuleCondition>? extraConditions=null,bool anyCondition=false)
     {
         var owners=ParameterOwners(Document);
+        extraConditions??=[];
+        bool hasCondition=variable.HasValue||parameterName is not null;
         bool allowed=watchVariable is Guid watched
             ? trigger==GraphNodeTypes.Timer && _sceneEntities.Contains(owner) &&
               owners.TryGetValue(watched,out var binding) && binding.Entity==owner &&
               watchDirection is >= -3 and <= 3
             : ObjectEventAvailable(owner,trigger);
         if(!allowed || string.IsNullOrWhiteSpace(title) || actions.Count is < 1 or > MaxRuleActions ||
-            otherwise.Count>MaxRuleActions || otherwise.Count>0 && !variable.HasValue && parameterName is null)
+            otherwise.Count>MaxRuleActions || otherwise.Count>0&&!hasCondition ||
+            extraConditions.Count>=MaxRuleConditions||!hasCondition&&(extraConditions.Count>0||conditionOperand.HasValue||anyCondition))
             throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"));
         if(trigger==GraphNodeTypes.Timer&&!watchVariable.HasValue&&timerTicks is <1 or >GraphCompiler.MaxTimerTicks)
             throw new InvalidOperationException(EditorLocalization.Get("GraphTimerInvalid"));
-        if(variable is Guid conditionId && owners.TryGetValue(conditionId,out var conditionOwner) && conditionOwner.Entity!=owner)
-            throw new InvalidOperationException(EditorLocalization.Get("GraphVariableInvalid"));
+        // Every condition is evaluated before actions; only already declared graph variables or this object's
+        // parameters are eligible. No result from a later action may leak into the condition.
+        var existingConditionVariables=Document.Variables.Select(v=>v.Id).ToHashSet();
+        bool AllowedConditionVariable(Guid id)=>existingConditionVariables.Contains(id)&&
+            (!owners.TryGetValue(id,out var declared)||declared.Entity==owner);
+        void ValidateCondition(Guid? lhs,string op,Guid? rhs)
+        {
+            if(!GraphNodeTypes.IsBranch(op)||lhs is Guid left&&!AllowedConditionVariable(left)||
+                rhs is Guid right&&!AllowedConditionVariable(right))
+                throw new InvalidOperationException(EditorLocalization.Get("GraphVariableInvalid"));
+        }
+        if(hasCondition)ValidateCondition(variable,comparison,conditionOperand);
+        foreach(var condition in extraConditions)ValidateCondition(condition.Variable,condition.Comparison,condition.Operand);
         var visualActions=ObjectRuleVisualActions(owner).ToHashSet();
         foreach(var step in actions.Concat(otherwise))
         {
@@ -80,9 +101,12 @@ internal sealed partial class SceneGraphDraft
                 throw new InvalidOperationException(EditorLocalization.Get("GraphVariableInvalid"));
             if(step.SecondaryOperand is Guid rhs2&&owners.TryGetValue(rhs2,out var input2)&&input2.Entity!=owner)
                 throw new InvalidOperationException(EditorLocalization.Get("GraphVariableInvalid"));
-            bool transform=GraphNodeTypes.IsTransformCommand(step.Type),pair=GraphNodeTypes.IsPairTransformCommand(step.Type);
+            bool transform=GraphNodeTypes.IsTransformCommand(step.Type),physics=GraphNodeTypes.IsPhysics2DCommand(step.Type);
+            bool pair=GraphNodeTypes.IsPairTransformCommand(step.Type)||GraphNodeTypes.IsPairPhysics2DCommand(step.Type);
             if(!pair&&(step.SecondaryOperand.HasValue||step.SecondaryAmount!=0)||
                 transform&&!GraphNodeTypes.ValidTransformConstants(step.Type,step.Operand.HasValue?null:step.Amount,
+                    !pair||step.SecondaryOperand.HasValue?null:step.SecondaryAmount)||
+                physics&&!GraphNodeTypes.ValidPhysics2DConstants(step.Type,step.Operand.HasValue?null:step.Amount,
                     !pair||step.SecondaryOperand.HasValue?null:step.SecondaryAmount))
                 throw new InvalidOperationException(EditorLocalization.Get("ObjInvalid"));
             if(step.Type!=GraphNodeTypes.ControlAnimation&&step.Text is not null)
@@ -96,7 +120,7 @@ internal sealed partial class SceneGraphDraft
                 if(watchVariable==step.Destination)
                     throw new InvalidOperationException(EditorLocalization.Get("RuleSelfWrite"));
             }
-            else if(step.Toggle || step.Destination.HasValue || step.Operand.HasValue&&!RuleVisualNumber(step.Type)&&!transform ||
+            else if(step.Toggle || step.Destination.HasValue || step.Operand.HasValue&&!RuleVisualNumber(step.Type)&&!transform&&!physics ||
                 !visualActions.Contains(step.Type)&&step.Type!=GraphNodeTypes.CallFunction)
                 throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"));
             if(step.Type==GraphNodeTypes.ControlAnimation&&!GraphNodeTypes.TryAnimationAction(step.Text,out _))
@@ -202,9 +226,9 @@ internal sealed partial class SceneGraphDraft
             watchVariable:watchVariable,watchDirection:watchDirection,watchThreshold:watchThreshold);
         next.SetNodeNote(entry, title.Trim());
         // Converging toggle arms both join the next step, so actions never execute twice.
-        void Path(Guid root,string port,IReadOnlyList<RuleAction> steps)
+        void Path(IReadOnlyList<(Guid Id,string Port)> roots,IReadOnlyList<RuleAction> steps)
         {
-            var tails=new List<(Guid Id,string Port)> { (root,port) };
+            var tails=roots.ToList();
             foreach(var step in steps)
             {
                 var function=step.Type==GraphNodeTypes.CallFunction?FunctionFor(step):null;
@@ -231,20 +255,29 @@ internal sealed partial class SceneGraphDraft
             var end=Append(GraphNodeTypes.End);
             foreach(var tail in tails)next.Connect(tail.Id,tail.Port,end);
         }
-        if (variable is Guid test)
+        if(variable is Guid test)
         {
-            if (comparison is not (GraphNodeTypes.BranchIntGe or GraphNodeTypes.BranchIntEq or GraphNodeTypes.BranchIntLt or
-                GraphNodeTypes.BranchIntGt or GraphNodeTypes.BranchIntLe or GraphNodeTypes.BranchIntNe))
-                throw new InvalidOperationException(EditorLocalization.Get("GraphVariableInvalid"));
-            var branch = Append(comparison);
-            next.SetProperties(branch, "", test, threshold);
-            next.Connect(entry, "out", branch);
+            // Short-circuit conjunction/disjunction with a single shared action sequence for each outcome.
+            // A rule with eight conditions still emits at most one copy of each action and function call.
+            var conditions=new[]{new RuleCondition(test,comparison,threshold,conditionOperand)}.Concat(extraConditions).ToArray();
+            var pass=new List<(Guid Id,string Port)>();var fail=new List<(Guid Id,string Port)>();
+            Guid cursor=entry;string port="out";
+            for(int i=0;i<conditions.Length;i++)
+            {
+                var condition=conditions[i];
+                Guid branch=Append(condition.Comparison);
+                next.SetProperties(branch,"",condition.Variable,condition.Value,operandVariable:condition.Operand);
+                next.Connect(cursor,port,branch);
+                if(i==conditions.Length-1||anyCondition)pass.Add((branch,"true"));
+                if(i==conditions.Length-1||!anyCondition)fail.Add((branch,"false"));
+                cursor=branch;port=anyCondition?"false":"true";
+            }
             double branchX=x;
-            Path(branch,"true",actions);
-            x=branchX; y+=680;
-            Path(branch,"false",otherwise);
+            Path(pass,actions);
+            x=branchX;y+=680;
+            Path(fail,otherwise);
         }
-        else Path(entry,"out",actions);
+        else Path([(entry,"out")],actions);
         CompileDocument(next.Document);
         Change(next.Document);
         return entry;

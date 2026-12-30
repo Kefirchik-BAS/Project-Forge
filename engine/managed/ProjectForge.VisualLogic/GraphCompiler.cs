@@ -136,6 +136,23 @@ public static class GraphNodeTypes
         value is >= -1000 and <= 1000 && (type == SetAngularVelocity2D || type == ApplyAngularImpulse2D && value != 0);
     public const int MaxVelocityTenths = 1000;
     public const int MaxImpulseTenths = 1000;
+    /// <summary>Linear commands use two axes; angular commands use one signed value.</summary>
+    public static bool IsPairPhysics2DCommand(string type)=>type is ApplyImpulse2D or SetVelocity2D;
+    public static bool IsPhysics2DCommand(string type)=>IsPairPhysics2DCommand(type)||type is SetAngularVelocity2D or ApplyAngularImpulse2D;
+
+    /// <summary>Null denotes a variable; known constants follow the unchanged physical command range.</summary>
+    public static bool ValidPhysics2DConstants(string type,int? first,int? second)
+    {
+        static bool InRange(int? value)=>value is null or >=-1000 and <=1000;
+        return InRange(first)&&InRange(second)&&(type switch
+        {
+            ApplyImpulse2D=>!(first==0&&second==0),
+            SetVelocity2D=>true,
+            SetAngularVelocity2D=>second is null,
+            ApplyAngularImpulse2D=>second is null&&first!=0,
+            _=>false
+        });
+    }
     public const string Win = "forge.game.win";
     public const string Lose = "forge.game.lose";
     public const string ChangeScene = "forge.game.change_scene";
@@ -1061,31 +1078,37 @@ public static class GraphCompiler
                 if (sceneEntities is not null && !sceneEntities.Contains(target))
                     throw Error("GRAPH_REFERENCE", node.Id, "Camera target is not an enabled scene entity.");
             }
-            else if (op is Op.ApplyImpulse2D or Op.SetVelocity2D)
+            else if (GraphNodeTypes.IsPhysics2DCommand(node.NodeTypeId))
             {
-                Exact(node, "entity_id", "x_tenths", "y_tenths");
-                target = Identity(node, "entity_id");
-                if ((sceneEntities is not null && !sceneEntities.Contains(target)) ||
-                    (dynamicBodies is not null && !dynamicBodies.Contains(target)))
-                    throw Error("GRAPH_REFERENCE", node.Id, "Physics command target must be an enabled dynamic 2D body.");
-                value = IntValue(node, "x_tenths");
-                secondaryValue = IntValue(node, "y_tenths");
-                if (op == Op.ApplyImpulse2D && !GraphNodeTypes.ValidImpulse(value, secondaryValue))
-                    throw Error("GRAPH_TYPE", node.Id, "Impulse axes must be between -1000 and 1000 tenths of N*s, not both zero.");
-                if (op == Op.SetVelocity2D && !GraphNodeTypes.ValidVelocity(value, secondaryValue))
-                    throw Error("GRAPH_TYPE", node.Id, "Velocity axes must be between -1000 and 1000 tenths of m/s.");
-            }
-            else if (op is Op.SetAngularVelocity2D or Op.ApplyAngularImpulse2D)
-            {
-                Exact(node, "entity_id", "angular_units");
-                target = Identity(node, "entity_id");
-                if ((sceneEntities is not null && !sceneEntities.Contains(target)) ||
-                    (dynamicBodies is not null && !dynamicBodies.Contains(target)) ||
-                    (angularBodies is not null && !angularBodies.Contains(target)))
-                    throw Error("GRAPH_REFERENCE", node.Id, "Angular command requires an unlocked dynamic 2D body.");
-                value = IntValue(node,"angular_units");
-                if (!GraphNodeTypes.ValidAngularValue(node.NodeTypeId,value))
-                    throw Error("GRAPH_TYPE",node.Id,"Angular value out of range; angular impulse must not be zero.");
+                bool pair=GraphNodeTypes.IsPairPhysics2DCommand(node.NodeTypeId);
+                bool firstVariable=node.Properties.ContainsKey("operand_variable_id");
+                bool secondVariable=pair&&node.Properties.ContainsKey("secondary_operand_variable_id");
+                string firstKey=firstVariable?"operand_variable_id":pair?"x_tenths":"angular_units";
+                string secondKey=secondVariable?"secondary_operand_variable_id":"y_tenths";
+                if(pair)Exact(node,"entity_id",firstKey,secondKey);
+                else Exact(node,"entity_id",firstKey);
+                target=Identity(node,"entity_id");
+                if((sceneEntities is not null&&!sceneEntities.Contains(target))||
+                    (dynamicBodies is not null&&!dynamicBodies.Contains(target))||
+                    (!pair&&angularBodies is not null&&!angularBodies.Contains(target)))
+                    throw Error("GRAPH_REFERENCE",node.Id,pair?"Physics command target must be an enabled dynamic 2D body.":"Angular command requires an unlocked dynamic 2D body.");
+                if(firstVariable)
+                {
+                    if(!slots.TryGetValue(Identity(node,firstKey),out operandSlot))
+                        throw Error("GRAPH_REFERENCE",node.Id,"Physics operand variable does not exist.");
+                }
+                else value=IntValue(node,firstKey);
+                if(pair)
+                {
+                    if(secondVariable)
+                    {
+                        if(!slots.TryGetValue(Identity(node,secondKey),out secondaryOperandSlot))
+                            throw Error("GRAPH_REFERENCE",node.Id,"Physics second operand variable does not exist.");
+                    }
+                    else secondaryValue=IntValue(node,secondKey);
+                }
+                if(!GraphNodeTypes.ValidPhysics2DConstants(node.NodeTypeId,firstVariable?null:value,!pair||secondVariable?null:secondaryValue))
+                    throw Error("GRAPH_TYPE",node.Id,"Physics constants must be between -1000 and 1000; a literal impulse must not be zero.");
             }
             else if (op == Op.PlayerSpeed)
             {

@@ -84,7 +84,9 @@ internal sealed partial class SceneGraphDraft
         var missing=components&~((_sceneAnimations.Contains(target)?GraphObjectScriptPackageFile.Components.Animation:0)|
             (_sceneEmitters.Contains(target)?GraphObjectScriptPackageFile.Components.Particles:0)|
             (_sceneLights.Contains(target)?GraphObjectScriptPackageFile.Components.Light:0)|
-            (_transformTargets.Contains(target)?GraphObjectScriptPackageFile.Components.FreeTransform:0));
+            (_transformTargets.Contains(target)?GraphObjectScriptPackageFile.Components.FreeTransform:0)|
+            (_dynamicBodies.Contains(target)?GraphObjectScriptPackageFile.Components.DynamicBody:0)|
+            (_angularBodies.Contains(target)?GraphObjectScriptPackageFile.Components.AngularBody:0));
         if(missing!=GraphObjectScriptPackageFile.Components.None)
             throw new InvalidOperationException(EditorLocalization.Format("ObjScriptMissingComponents",GraphObjectScriptPackageFile.ComponentNames(missing)));
         var evt=package.Events[0];

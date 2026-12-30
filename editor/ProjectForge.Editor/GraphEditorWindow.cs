@@ -1668,10 +1668,10 @@ internal sealed partial class GraphEditorWindow : Window
         }
         if (node.NodeTypeId is GraphNodeTypes.ApplyImpulse2D or GraphNodeTypes.SetVelocity2D)
             return (SummaryEntity(node, "entity_id")?.Name ?? T("GraphMissing")) +
-                $" · ({SceneGraphDraft.ReadValue(node, "x_tenths")}, {SceneGraphDraft.ReadValue(node, "y_tenths")})";
+                $" · ({TransformOperandLabel(node,"x_tenths","operand_variable_id")}, {TransformOperandLabel(node,"y_tenths","secondary_operand_variable_id")})";
         if(node.NodeTypeId is GraphNodeTypes.SetAngularVelocity2D or GraphNodeTypes.ApplyAngularImpulse2D)
             return (SummaryEntity(node, "entity_id")?.Name ?? T("GraphMissing"))
-                + " · " + SceneGraphDraft.ReadValue(node,"angular_units");
+                + " · " + TransformOperandLabel(node,"angular_units","operand_variable_id");
         if (GraphNodeTypes.IsTransformCommand(node.NodeTypeId))
             return (SummaryEntity(node, "entity_id")?.Name ?? T("GraphMissing")) +
                 (GraphNodeTypes.IsPairTransformCommand(node.NodeTypeId)
@@ -2804,37 +2804,43 @@ internal sealed partial class GraphEditorWindow : Window
             (secondaryNumber,secondaryOperandChoice)=Axis("Y",scale?"y_percent":"y_tenths","secondary_operand_variable_id");
             (tertiaryNumber,tertiaryOperandChoice)=Axis("Z",scale?"z_percent":"z_tenths","tertiary_operand_variable_id");
         }
-        else if (node.NodeTypeId is GraphNodeTypes.ApplyImpulse2D or GraphNodeTypes.SetVelocity2D)
+        else if(GraphNodeTypes.IsPhysics2DCommand(node.NodeTypeId))
         {
-            bool velocity = node.NodeTypeId == GraphNodeTypes.SetVelocity2D;
-            var ids = ProjectService.GraphDynamicBodies(_scene);
-            var choices = _scene.Entities.Where(e => ids.Contains(e.Id)).Select(e => new Choice(e.Id, e.Name)).ToArray();
-            var active = SceneGraphDraft.ReadId(node, "entity_id");
-            reference = new ComboBox { Name = velocity ? "VelocityTargetInput" : "ImpulseTargetInput", ItemsSource = choices, SelectedIndex = Array.FindIndex(choices, c => c.Id == active),
-                HorizontalAlignment = HorizontalAlignment.Stretch };
-            _inspector.Children.Add(Label(T("GraphImpulseTarget")));
-            _inspector.Children.Add(reference);
-            _inspector.Children.Add(Label(T(velocity ? "GraphVelocityHelp" : "GraphImpulseHelp")));
-            _inspector.Children.Add(Label(T(velocity ? "GraphVelocityX" : "GraphImpulseX")));
-            number = new TextBox { Name = velocity ? "VelocityXInput" : "ImpulseXInput", Text = SceneGraphDraft.ReadValue(node, "x_tenths") };
-            _inspector.Children.Add(number);
-            _inspector.Children.Add(Label(T(velocity ? "GraphVelocityY" : "GraphImpulseY")));
-            secondaryNumber = new TextBox { Name = velocity ? "VelocityYInput" : "ImpulseYInput", Text = SceneGraphDraft.ReadValue(node, "y_tenths") };
-            _inspector.Children.Add(secondaryNumber);
-        }
-        else if(node.NodeTypeId is GraphNodeTypes.SetAngularVelocity2D or GraphNodeTypes.ApplyAngularImpulse2D)
-        {
+            bool pair=GraphNodeTypes.IsPairPhysics2DCommand(node.NodeTypeId);
+            bool velocity=node.NodeTypeId==GraphNodeTypes.SetVelocity2D;
             bool rate=node.NodeTypeId==GraphNodeTypes.SetAngularVelocity2D;
-            var ids=ProjectService.GraphAngularBodies(_scene);
+            var ids=pair?ProjectService.GraphDynamicBodies(_scene):ProjectService.GraphAngularBodies(_scene);
             var choices=_scene.Entities.Where(e=>ids.Contains(e.Id)).Select(e=>new Choice(e.Id,e.Name)).ToArray();
             var active=SceneGraphDraft.ReadId(node,"entity_id");
-            reference=new ComboBox { Name="AngularTargetInput",ItemsSource=choices,SelectedIndex=Array.FindIndex(choices,c=>c.Id==active),
-                HorizontalAlignment=HorizontalAlignment.Stretch };
-            _inspector.Children.Add(Label(T("GraphAngularTargetInvalid")));
+            reference=new ComboBox {Name=pair?(velocity?"VelocityTargetInput":"ImpulseTargetInput"):"AngularTargetInput",
+                ItemsSource=choices,SelectedIndex=Array.FindIndex(choices,c=>c.Id==active),HorizontalAlignment=HorizontalAlignment.Stretch};
+            _inspector.Children.Add(Label(T(pair?"GraphImpulseTarget":"GraphAngularTargetInvalid")));
             _inspector.Children.Add(reference);
-            _inspector.Children.Add(Label(T(rate?"GraphAngularVelocityHelp":"GraphAngularImpulseHelp")));
-            number=new TextBox { Name="AngularUnitsInput",Text=SceneGraphDraft.ReadValue(node,"angular_units") };
-            _inspector.Children.Add(number);
+            _inspector.Children.Add(Label(T(pair?(velocity?"GraphVelocityHelp":"GraphImpulseHelp"):(rate?"GraphAngularVelocityHelp":"GraphAngularImpulseHelp"))));
+            var variables=_draft.VariablesForNode(node.Id);
+            if(variables.Length>0)_inspector.Children.Add(Label(T("GraphPhysicsVariableHelp")));
+            (TextBox Input,ComboBox? Source) Axis(string label,string valueKey,string variableKey,string inputName,string sourceName,string fallback)
+            {
+                _inspector.Children.Add(Label(label));
+                string raw=SceneGraphDraft.ReadValue(node,valueKey);
+                var input=new TextBox{Name=inputName,Text=raw.Length==0?fallback:raw,MaxLength=6};
+                Guid selected=SceneGraphDraft.ReadId(node,variableKey)??Guid.Empty;
+                ComboBox? source=null;
+                if(variables.Length>0||selected!=Guid.Empty)
+                {
+                    var operands=new[]{new Choice(Guid.Empty,T("GraphOperandConstant"))}.Concat(variables.Select(v=>new Choice(v.Id,v.Name))).ToArray();
+                    source=new ComboBox{Name=sourceName,ItemsSource=operands,SelectedIndex=Array.FindIndex(operands,c=>c.Id==selected),HorizontalAlignment=HorizontalAlignment.Stretch};
+                    input.IsEnabled=source.SelectedItem is Choice{Id:var current}&&current==Guid.Empty;
+                    source.SelectionChanged+=(sender,_)=>input.IsEnabled=(sender as ComboBox)?.SelectedItem is Choice{Id:var chosen}&&chosen==Guid.Empty;
+                    _inspector.Children.Add(source);
+                }
+                _inspector.Children.Add(input);return(input,source);
+            }
+            (number,operandChoice)=Axis(T(pair?(velocity?"GraphVelocityX":"GraphImpulseX"):"RuleAngularValue"),
+                pair?"x_tenths":"angular_units","operand_variable_id",pair?(velocity?"VelocityXInput":"ImpulseXInput"):"AngularUnitsInput",
+                "PhysicsOperandInput",velocity||rate?"0":"10");
+            if(pair)(secondaryNumber,secondaryOperandChoice)=Axis(T(velocity?"GraphVelocityY":"GraphImpulseY"),"y_tenths",
+                "secondary_operand_variable_id",velocity?"VelocityYInput":"ImpulseYInput","PhysicsYOperandInput","0");
         }
         else if (GraphNodeTypes.IsTransformCommand(node.NodeTypeId))
         {

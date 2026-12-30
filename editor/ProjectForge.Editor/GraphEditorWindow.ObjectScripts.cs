@@ -226,14 +226,28 @@ internal sealed partial class GraphEditorWindow
         bool CreatingParameter()=>variable.SelectedIndex==variables.Length+1;
         var related=new WrapPanel();
         right.Children.Add(related);
-        var condition = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, IsVisible = false };
-        var compare = new ComboBox { ItemsSource = new[] { "≥", "=", "<", ">", "≤", "≠" }, SelectedIndex = 0 };
-        var threshold = new TextBox { Text = "0", Width = 144, MaxLength = 11 };
-        condition.Children.Add(compare); condition.Children.Add(threshold); right.Children.Add(condition);
+        string[] compareLabels=["≥","=","<",">","≤","≠"];
+        string[] comparisons=[GraphNodeTypes.BranchIntGe,GraphNodeTypes.BranchIntEq,GraphNodeTypes.BranchIntLt,
+            GraphNodeTypes.BranchIntGt,GraphNodeTypes.BranchIntLe,GraphNodeTypes.BranchIntNe];
+        var condition=new StackPanel{Spacing=5,IsVisible=false};
+        var compare=new ComboBox{Name="RuleComparison",ItemsSource=compareLabels,SelectedIndex=0,HorizontalAlignment=HorizontalAlignment.Stretch};
+        var conditionOperand=new ComboBox{Name="RuleConditionOperand",HorizontalAlignment=HorizontalAlignment.Stretch};
+        var threshold=new TextBox{Name="RuleConditionThreshold",Text="0",MaxLength=11};
+        condition.Children.Add(compare);condition.Children.Add(conditionOperand);condition.Children.Add(threshold);right.Children.Add(condition);
+        var extraPanel=new StackPanel{Spacing=5};
+        var conditionRows=new List<RuleConditionCard>();
+        var join=new ComboBox{Name="RuleConditionJoin",ItemsSource=new[]{T("RuleConditionsAll"),T("RuleConditionsAny")},SelectedIndex=0,
+            HorizontalAlignment=HorizontalAlignment.Stretch,IsVisible=false};
+        var addCondition=MakeButton("RuleConditionAdd",()=>{});addCondition.Name="RuleAddCondition";
+        right.Children.Add(join);right.Children.Add(extraPanel);right.Children.Add(addCondition);
+        Choice[] ConditionVariables()=>variables.Select(v=>new Choice(v.Id,v.Name+" ["+v.Id.ToString("N")[..8]+"]")).ToArray();
+        Choice[] ConditionOperands()=>new[]{new Choice(Guid.Empty,T("RuleLiteral"))}.Concat(ConditionVariables()).ToArray();
+        bool LiteralCondition()=>conditionOperand.SelectedItem is Choice{Id:var id}&&id==Guid.Empty;
         variable.SelectionChanged += (_,_) => {
-            condition.IsVisible = variable.SelectedIndex > 0;
+            condition.IsVisible=variable.SelectedIndex>0;
             draftFields.IsVisible=CreatingParameter();
         };
+        conditionOperand.SelectionChanged+=(_,_)=>threshold.IsVisible=LiteralCondition();
         // A branch is an ordered list of independent, editable cards; both lists share the
         // existing typed effect picker and compile into the same graph.
         var thenActions=new StackPanel {Spacing=6};
@@ -259,8 +273,13 @@ internal sealed partial class GraphEditorWindow
         {
             if(objects.SelectedItem is not Choice target || events.SelectedIndex<0) {sentence.Text="";return;}
             var subject=_scene.Entities.First(e=>e.Id==target.Id).Name;
-            string test=variable.SelectedIndex>0 ? " · "+T("ObjRuleIf")+" "+
-                (CreatingParameter()?parameterName.Text:variable.SelectedItem?.ToString())+" "+compare.SelectedItem+" "+threshold.Text : "";
+            string first=(CreatingParameter()?parameterName.Text:variable.SelectedItem?.ToString())+" "+compare.SelectedItem+" "+
+                (LiteralCondition()?threshold.Text:conditionOperand.SelectedItem?.ToString());
+            string test=variable.SelectedIndex>0?" · "+T("ObjRuleIf")+" "+first:
+                conditionRows.Count>0?" · "+T("RuleConditionsNeedFirst"):"";
+            if(conditionRows.Count>0&&variable.SelectedIndex>0)
+                test+=" "+T(join.SelectedIndex==1?"RuleConditionOr":"RuleConditionAnd")+" "+
+                    string.Join(" "+T(join.SelectedIndex==1?"RuleConditionOr":"RuleConditionAnd")+" ",conditionRows.Select(r=>r.Describe()));
             string Chain(IEnumerable<RuleActionCard> rows)=>string.Join(" → ",rows.Select(row=>{row.RefreshContext();return row.Describe();}));
             sentence.Text=subject+" · "+events.SelectedItem+(keys.IsVisible?" "+keys.SelectedItem:"")+
                 (boundaryInput.IsVisible?" "+boundaryInput.Text:"")+(timerFields.IsVisible?" · "+EditorLocalization.Format("GraphTimerSummary",timerTicks.Text??"",T(timerRepeat.IsChecked==true?"GraphTimerRepeat":"GraphTimerOnce")):"")+test+
@@ -268,7 +287,19 @@ internal sealed partial class GraphEditorWindow
                 (elseRows.Count>0?"\n"+T("RuleElse")+": "+Chain(elseRows):"");
             elseSection.IsVisible=variable.SelectedIndex>0 || elseRows.Count>0;
             addElse.IsEnabled=variable.SelectedIndex>0 && elseRows.Count<SceneGraphDraft.MaxRuleActions;
+            addCondition.IsEnabled=variable.SelectedIndex>0&&variables.Length>0&&conditionRows.Count+1<SceneGraphDraft.MaxRuleConditions;
+            join.IsVisible=conditionRows.Count>0;
+            addCondition.IsVisible=variable.SelectedIndex>0||conditionRows.Count>0;
         }
+        void AddCondition()
+        {
+            if(conditionRows.Count+1>=SceneGraphDraft.MaxRuleConditions||variables.Length==0||variable.SelectedIndex<=0)return;
+            var row=MakeRuleConditionCard(ConditionVariables(),ConditionOperands(),compareLabels,comparisons,DescribeRule);
+            conditionRows.Add(row);extraPanel.Children.Add(row.View);
+            row.Remove.Click+=(_,_)=>{conditionRows.Remove(row);extraPanel.Children.Remove(row.View);DescribeRule();};
+            DescribeRule();
+        }
+        addCondition.Click+=(_,_)=>AddCondition();
 
         void RenderSteps(List<RuleActionCard> rows)
         {
@@ -315,7 +346,7 @@ internal sealed partial class GraphEditorWindow
 
         addThen.Click+=(_,_)=>AddStep(thenRows);
         addElse.Click+=(_,_)=>AddStep(elseRows);
-        foreach(var picker in new[]{events,keys,variable,compare})
+        foreach(var picker in new[]{events,keys,variable,compare,conditionOperand,join})
             picker.SelectionChanged+=(_,_)=>DescribeRule();
         foreach(var fieldBox in new[]{threshold,parameterName,boundaryInput,timerTicks})
             fieldBox.TextChanged+=(_,_)=>DescribeRule();
@@ -325,8 +356,6 @@ internal sealed partial class GraphEditorWindow
         string[] available = [];
         var watches=new Dictionary<int,(Guid Variable,int Direction)>();
         string[] freeKeys = [];
-        string[] comparisons = [GraphNodeTypes.BranchIntGe, GraphNodeTypes.BranchIntEq, GraphNodeTypes.BranchIntLt,
-            GraphNodeTypes.BranchIntGt,GraphNodeTypes.BranchIntLe,GraphNodeTypes.BranchIntNe];
         var create = MakeButton("ObjCreate", () =>
         {
             if (objects.SelectedItem is not Choice owner || events.SelectedIndex < 0 ||
@@ -352,15 +381,23 @@ internal sealed partial class GraphEditorWindow
                 }
                 int limit=0;
                 if(string.IsNullOrWhiteSpace(title.Text) ||
-                    variable.SelectedIndex>0 && !int.TryParse(threshold.Text,out limit) ||
-                    variable.SelectedIndex<=0 && elseRows.Count>0)
-                {status.Text=T(variable.SelectedIndex<=0 && elseRows.Count>0?"RuleElseNeedsCondition":"ObjInvalid");return;}
+                    variable.SelectedIndex>0&&LiteralCondition()&&!int.TryParse(threshold.Text,out limit) ||
+                    variable.SelectedIndex<=0&&(elseRows.Count>0||conditionRows.Count>0))
+                {status.Text=T(variable.SelectedIndex<=0&&conditionRows.Count>0?"RuleConditionsNeedFirst":
+                    variable.SelectedIndex<=0&&elseRows.Count>0?"RuleElseNeedsCondition":"ObjInvalid");return;}
+                Guid? rightId=null;
+                if(variable.SelectedIndex>0)
+                {
+                    if(conditionOperand.SelectedItem is not Choice selectedOperand)throw new InvalidOperationException(T("GraphVariableInvalid"));
+                    if(selectedOperand.Id!=Guid.Empty)rightId=selectedOperand.Id;
+                }
                 var entry=_draft.CreateObjectRule(owner.Id,title.Text!.Trim(),type,
                     SceneGraphDraft.IsKeyEvent(type)?freeKeys[keys.SelectedIndex]:"",
                     thenRows.Select(row=>row.Read()).ToArray(),elseRows.Select(row=>row.Read()).ToArray(),
                     variable.SelectedIndex>0&&!CreatingParameter()?variables[variable.SelectedIndex-1].Id:null,
                     comparisons[compare.SelectedIndex],limit,qualified,starting,
-                    _scene.Entities.First(e=>e.Id==owner.Id).Name,watchedId,watch.Direction,boundary,ticks,timerRepeat.IsChecked==true);
+                    _scene.Entities.First(e=>e.Id==owner.Id).Name,watchedId,watch.Direction,boundary,ticks,timerRepeat.IsChecked==true,rightId,
+                    conditionRows.Select(row=>row.Read()).ToArray(),conditionRows.Count>0&&join.SelectedIndex==1);
                 dialog.Close(entry);
             }
             catch (GraphDiagnosticException error) { status.Text = DiagnosticText(error); }
@@ -426,9 +463,11 @@ internal sealed partial class GraphEditorWindow
             variables=_draft.Document.Variables.Where(v=>!ownership.TryGetValue(v.Id,out var binding)||binding.Entity==owner.Id).ToArray();
             writable=variables.Where(v=>ownership.ContainsKey(v.Id)).Select(v=>new Choice(v.Id,ownership[v.Id].Label)).ToArray();
             thenRows.Clear();elseRows.Clear();thenActions.Children.Clear();elseActions.Children.Clear();
-            AddStep(thenRows);RenderSteps(elseRows);
+            conditionRows.Clear();extraPanel.Children.Clear();join.SelectedIndex=0;
+            conditionOperand.ItemsSource=ConditionOperands();conditionOperand.SelectedIndex=0;threshold.Text="0";
             variable.ItemsSource=new[]{T("ObjAlways")}.Concat(variables.Select(v=>v.Name)).Append(T("ObjInlineNew")).ToArray();
             variable.SelectedIndex=0;
+            AddStep(thenRows);RenderSteps(elseRows);
             ownedPanel.Children.Add(Label(T("OwnParameters")+" · "+entity.Name,true));
             foreach(var item in variables.Where(v=>ownership.ContainsKey(v.Id)))
             {
@@ -514,6 +553,7 @@ internal sealed partial class GraphEditorWindow
             if (!nodes.ContainsKey(selected)) Refresh();
             FocusNode(selected);
             if (!nodes.ContainsKey(selected)) SelectConnectedGroup(selected, true);
+            else ShowGraphSidebar(GraphSidebarSection.Properties);
         }
     }
 
