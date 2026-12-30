@@ -299,6 +299,17 @@ public partial class MainWindow
             var dialog=editor.OwnedWindows.Single(w=>w.IsVisible&&w.Name=="GraphDependenciesWindow");
             var list=Find<ListBox>(dialog,"GraphDependencyRows");var cross=Find<CheckBox>(dialog,"GraphDependencyCross");
             var search=Find<TextBox>(dialog,"GraphDependencySearch");var warnings=Find<CheckBox>(dialog,"GraphDependencyWarnings");
+            var fromBox=Find<ComboBox>(dialog,"GraphDependencyFrom");
+            var toBox=Find<ComboBox>(dialog,"GraphDependencyTo");
+            fromBox.SelectedItem=fromBox.Items.OfType<string>().Single(x=>x.EndsWith("["+a.Id.ToString("N")[..8]+"]"));
+            toBox.SelectedItem=toBox.Items.OfType<string>().Single(x=>x.EndsWith("["+b.Id.ToString("N")[..8]+"]"));
+            await Until(()=>list.Items.Count==1,"Forward dependency missing");
+            var reverse=Find<Button>(dialog,"GraphDependencyReverse");
+            Click(reverse);
+            await Until(()=>list.Items.Count==0,"Reverse dependency was invented");
+            Click(reverse);
+            await Until(()=>list.Items.Count==1,"Route reversal lost target");
+            fromBox.SelectedIndex=toBox.SelectedIndex=0;
             cross.IsChecked=true;search.Text=b.Id.ToString();
             await Until(()=>list.Items.Count==1&&Find<Button>(dialog,"GraphDependencyOpen").IsEnabled,"Cross-object exact UUID search failed.");
             warnings.IsChecked=true;
