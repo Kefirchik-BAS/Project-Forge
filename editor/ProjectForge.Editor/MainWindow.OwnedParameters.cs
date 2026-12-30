@@ -37,6 +37,8 @@ public partial class MainWindow
                 string display=variable.DefaultValue?.ToString()??"0";
                 if(binding.Toggle && display is "0" or "1")
                     display=EditorLocalization.Get(display=="1"?"OwnEnabled":"OwnDisabled");
+                else if(SceneGraphDraft.IsColorParameter(source.Document,variable.Id,binding)&&int.TryParse(display,out int rgb))
+                    display="#"+rgb.ToString("X6");
                 else if(!binding.Toggle && binding.Minimum is int low && binding.Maximum is int high)
                     display+="   ["+low+" … "+high+"]";
                 var row=new Button {HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Left,

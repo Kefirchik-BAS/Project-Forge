@@ -199,10 +199,14 @@ internal sealed partial class GraphEditorWindow
         bool builtIn=libraryEntry?.IsBuiltIn==true;
         var track = new CheckBox { Name="ObjectScriptTrack", Content=Label(T("ObjTrack")), IsChecked=!builtIn,IsVisible=!builtIn };
         body.Children.Add(track);
-        if(builtIn)body.Children.Add(Label(T("ObjScriptBuiltInCopy")));
+        if(builtIn)
+        {
+            body.Children.Add(Label(ReadyObjectScriptGuide.Description(libraryEntry!)));
+            body.Children.Add(Label(T("ObjScriptBuiltInCopy")));
+        }
         var pairSlots=GraphObjectScriptPairBindings.Read(package);
         if(pairSlots.Length>0)body.Children.Add(Label(T("ObjPairTrackingHelp")));
-        var fields = new List<TextBox>();
+        var fields = new List<(Func<int?> Read,Action Reset,Action<Action> Subscribe,string Error)>();
         var parameterTemplates=GraphObjectScriptPackageFile.PortableParameters(package);
         if (package.Variables.Length > 0)
         {
@@ -211,22 +215,47 @@ internal sealed partial class GraphEditorWindow
             {
                 var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,145"), ColumnSpacing = 8 };
                 string caption=variable.Name;
-                if(parameterTemplates.TryGetValue(variable.Id,out var template))
-                    caption+=" · "+(template.Toggle?T("OwnToggle"):template.Minimum is int minimum?
-                        minimum+"–"+template.Maximum:T("RuleLiteral"));
+                string name="ObjectScriptValue"+fields.Count;
+                string defaultText=variable.DefaultValue?.ToString()??"0";
+                parameterTemplates.TryGetValue(variable.Id,out var template);
+                // Recognize a color only from exact typed operand references, not from captions or UUID coincidences.
+                bool color=SceneGraphDraft.IsColorParameter(package,variable.Id,template);
+                if(template is not null)caption+=" · "+(template.Toggle?T("OwnToggle"):color?T("ObjScriptColorValue"):
+                    template.Minimum is int minimum?minimum+"–"+template.Maximum:T("RuleLiteral"));
                 row.Children.Add(Label(caption));
-                var field = new TextBox { Name = "ObjectScriptValue" + fields.Count,
-                    Text = variable.DefaultValue?.ToString() ?? "0", MaxLength = 32 };
-                Avalonia.Automation.AutomationProperties.SetName(field, variable.Name);
-                Grid.SetColumn(field,1);
-                row.Children.Add(field);
-                fields.Add(field);
-                body.Children.Add(row);
+                Control input;
+                if(template?.Toggle==true)
+                {
+                    bool initial=defaultText=="1";
+                    var toggle=new CheckBox{Name=name,Content=T("ObjScriptToggleOn"),IsChecked=initial};
+                    Avalonia.Automation.AutomationProperties.SetName(toggle,variable.Name);
+                    input=toggle;
+                    fields.Add((()=>toggle.IsChecked==true?1:0,()=>toggle.IsChecked=initial,
+                        callback=>toggle.IsCheckedChanged+=(_,_)=>callback(),EditorLocalization.Format("ObjScriptInvalidValue",variable.Name)));
+                }
+                else
+                {
+                    string initial=color&&int.TryParse(defaultText,System.Globalization.NumberStyles.Integer,
+                        System.Globalization.CultureInfo.InvariantCulture,out int rgb)?"#"+rgb.ToString("X6"):defaultText;
+                    var field=new TextBox{Name=name,Text=initial,MaxLength=32};
+                    Avalonia.Automation.AutomationProperties.SetName(field,variable.Name);
+                    int? Read()
+                    {
+                        string text=field.Text?.Trim()??"";
+                        if(color&&text.StartsWith('#'))return SceneSpritePresentation.TryParseTint(text,out int tint)?tint:null;
+                        return int.TryParse(text,System.Globalization.NumberStyles.Integer,
+                            System.Globalization.CultureInfo.InvariantCulture,out int number)?number:null;
+                    }
+                    fields.Add((Read,()=>field.Text=initial,callback=>field.TextChanged+=(_,_)=>callback(),
+                        EditorLocalization.Format(color?"ObjScriptInvalidColor":"ObjScriptInvalidValue",variable.Name)));
+                    input=field;
+                    if(color)input=ParameterColorPanel(field,Read,name+"Preview");
+                }
+                Grid.SetColumn(input,1);row.Children.Add(input);body.Children.Add(row);
             }
-            body.Children.Add(MakeButton("ObjScriptDefaults", () =>
+            body.Children.Add(MakeButton("ObjScriptDefaults",()=>
             {
-                for (int i = 0; i < fields.Count; i++)
-                    fields[i].Text = package.Variables[i].DefaultValue?.ToString() ?? "0";
+                foreach(var field in fields)field.Reset();
             }));
         }
         var animationSlots=GraphObjectScriptAnimationBindings.Read(package);
@@ -319,11 +348,10 @@ internal sealed partial class GraphEditorWindow
                 var values = package.Variables.ToArray();
                 for (int i = 0; i < fields.Count; i++)
                 {
-                    if (!int.TryParse(fields[i].Text, System.Globalization.NumberStyles.Integer,
-                            System.Globalization.CultureInfo.InvariantCulture, out int number))
-                        throw new InvalidOperationException(EditorLocalization.Format("ObjScriptInvalidValue", values[i].Name));
+                    if (fields[i].Read() is not int number)
+                        throw new InvalidOperationException(fields[i].Error);
                     if(parameterTemplates.TryGetValue(values[i].Id,out var template)&&(number<template.Minimum||number>template.Maximum))
-                        throw new InvalidOperationException(EditorLocalization.Format("ObjScriptInvalidValue", values[i].Name));
+                        throw new InvalidOperationException(fields[i].Error);
                     values[i] = values[i] with { DefaultValue = System.Text.Json.JsonSerializer.SerializeToElement(number) };
                 }
                 var assigned = new HashSet<(string Type,string Key)>();
@@ -354,7 +382,7 @@ internal sealed partial class GraphEditorWindow
             catch(Exception error){status.Text=ReviewError(error);return false;}
         }
         animationChanged=()=>confirm.IsEnabled=Validate();
-        foreach (var field in fields) field.TextChanged += (_,_) => confirm.IsEnabled = Validate();
+        foreach (var field in fields) field.Subscribe(()=>confirm.IsEnabled=Validate());
         foreach (var keys in bindings.Values) keys.SelectionChanged+=(_,_)=>confirm.IsEnabled=Validate();
         if(group is not null)group.SelectionChanged+=(_,_)=>confirm.IsEnabled=Validate();
         confirm.Click+=(_,_)=>
