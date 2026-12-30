@@ -13,7 +13,7 @@ internal sealed partial class GraphEditorWindow
     /// <summary>One editable card in a new rule, with typed read and live caption.</summary>
     private sealed record RuleActionCard(Control View,TextBlock Number,Button Up,Button Down,Button Remove,
         Func<SceneGraphDraft.RuleAction> Read,Func<string> Describe,Func<IEnumerable<string>> ResultNames,
-        Func<IEnumerable<PendingRuleResult>> Results,Action RefreshContext);
+        Func<IEnumerable<PendingRuleResult>> Results,Action RefreshContext,Action<SceneGraphDraft.RuleAction> FillLiteral);
 
     /// <summary>Build a parameter-aware action form shared by the true and false paths.</summary>
     private RuleActionCard MakeRuleActionCard(Choice[] writable,
@@ -380,6 +380,24 @@ internal sealed partial class GraphEditorWindow
             return function.IsVisible&&reviewed?.NewOutputIds is { } ids
                 ?reviewed.NewOutputs.Select(p=>new PendingRuleResult(ids[p.Key],p.Value)):Array.Empty<PendingRuleResult>();
         }
-        return new(border,number,up,down,remove,Read,Describe,()=>Results().Select(r=>r.Name),Results,RefreshContext);
+        // Recipes populate ordinary fields only. Keep the existing read/validation path authoritative.
+        void FillLiteral(SceneGraphDraft.RuleAction step)
+        {
+            int index=step.Type==GraphNodeTypes.SetVisible?(step.Visible?0:1):options.FindIndex(o=>o.Type==step.Type);
+            if(index<0||!_draft.ObjectRuleVisualActions(owner).Contains(step.Type)||step.Operand.HasValue||
+                step.SecondaryOperand.HasValue||step.Destination.HasValue||step.Function.HasValue||step.Ready is not null||
+                step.Bindings is not null||step.Toggle||step.NewResultName is not null||SceneGraphDraft.RuleSnapshotRead(step.Type))
+                throw new InvalidOperationException(T("GraphNodeUnavailable"));
+            action.SelectedIndex=index;
+            operand.SelectedIndex=0;
+            secondaryOperand.SelectedIndex=0;
+            if(Mirror())effectMode.SelectedIndex=step.Amount;
+            else if(Animation())effectMode.SelectedIndex=Array.IndexOf(animationActions,step.Text);
+            else if(NumericEffect()||Axes())value.Text=HexEffect()?"#"+step.Amount.ToString("X6"):
+                step.Amount.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            if(Pair())secondaryValue.Text=step.SecondaryAmount.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            changed();
+        }
+        return new(border,number,up,down,remove,Read,Describe,()=>Results().Select(r=>r.Name),Results,RefreshContext,FillLiteral);
     }
 }

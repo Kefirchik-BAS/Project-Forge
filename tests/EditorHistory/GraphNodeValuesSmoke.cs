@@ -543,7 +543,50 @@ public partial class MainWindow
             if(refs.Items.Count!=0)throw new Exception("Graph-only variable UUID was incorrectly shown as a 2D object reference.");
             if(Find<ComboBox>(objects,"RuleAction").Items.Cast<object>().Any(o=>o.ToString()==EditorLocalization.Get("GraphSetLightIntensity")))
                 throw new Exception("Light action offered for a plain object.");
-            Select(objects,a.Id);
+            // Ready rules are filtered for the exact object, search/cancel never writes the graph,
+            // and filling replaces only the form. The normal Create/Undo path still owns the edit.
+            Find<TextBox>(objects,"RuleTitle").Text="Keep unfinished";
+            async Task<Window> OpenRecipes()
+            {
+                Click(Find<Button>(objects,"RuleRecipesButton"));
+                await Until(()=>objects.OwnedWindows.Any(w=>w.IsVisible&&w.Name=="RuleRecipesWindow"),"Ready rule catalogue unavailable.");
+                return objects.OwnedWindows.Single(w=>w.IsVisible&&w.Name=="RuleRecipesWindow");
+            }
+            var recipes=await OpenRecipes();
+            var recipeList=Find<ListBox>(recipes,"RuleRecipeList");
+            if(recipeList.Items.Cast<GraphRuleRecipeCatalog.Recipe>().Any(r=>r.Id=="Dim"||r.Id=="Burst"||r.Id=="Impulse"))
+                throw new Exception("Incompatible recipe offered to plain object.");
+            Find<TextBox>(recipes,"RuleRecipeSearch").Text=EditorLocalization.Get("RuleRecipeDim");
+            await Until(()=>recipeList.Items.Count==0&&!Find<Button>(recipes,"RuleRecipeFill").IsEnabled,"Unavailable light recipe shown by search.");
+            recipes.Close();
+            await Until(()=>!recipes.IsVisible&&Find<Button>(objects,"RuleRecipesButton").IsEnabled,"Recipe cancellation did not return.");
+            if(Find<TextBox>(objects,"RuleTitle").Text!="Keep unfinished"||!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke))
+                throw new Exception("Cancel changed form or graph.");
+            recipes=await OpenRecipes();recipeList=Find<ListBox>(recipes,"RuleRecipeList");
+            Find<TextBox>(recipes,"RuleRecipeSearch").Text=EditorLocalization.Get("RuleRecipeDelayedShow");
+            await Until(()=>recipeList.Items.Count==1&&Find<Button>(recipes,"RuleRecipeFill").IsEnabled,"Delayed show recipe not found.");
+            Click(Find<Button>(recipes,"RuleRecipeFill"));
+            await Until(()=>!recipes.IsVisible&&objects.GetVisualDescendants().OfType<ComboBox>().Count(c=>c.Name=="RuleAction")==2,
+                "Two editable actions not populated.");
+            if(!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke)||Find<TextBox>(objects,"RuleTimerTicks").Text!="60"||
+                Find<CheckBox>(objects,"RuleTimerRepeat").IsChecked!=false)
+                throw new Exception("Recipe fill mutated graph or lost timer settings.");
+            Find<TextBox>(objects,"RuleTimerTicks").Text="2";
+            objects.GetVisualDescendants().OfType<TextBox>().Where(c=>c.Name=="RuleValue").Last().Text="42";
+            Click(Find<Button>(objects,"RuleCreate"));
+            await Until(()=>!objects.IsVisible&&!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Filled recipe was not created.");
+            var recipeGraph=editor.ObjectScriptDocumentForSmoke;
+            var recipeWorld=new SceneGraphDraft(recipeGraph,[],sceneEntities:[a.Id,b.Id,body.Id]).Compile().Instantiate();
+            recipeWorld.Start();
+            if(recipeWorld.AdvanceTimerTick().Length!=0)throw new Exception("Edited recipe interval ignored.");
+            var recipeCommands=recipeWorld.AdvanceTimerTick().SelectMany(id=>recipeWorld.FireTimer(id,GraphCompiler.MaxNodes).Commands).ToArray();
+            if(recipeCommands.Length!=2||recipeCommands[0] is not {Kind:GraphGameCommandKind.SetVisible,Visible:true}||
+                recipeCommands[1] is not {Kind:GraphGameCommandKind.SetOpacity,Value:42}||recipeCommands.Any(c=>c.EntityId!=b.Id))
+                throw new Exception("Recipe settings, order or target lost.");
+            Click(editor.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
+            await Until(()=>ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Filled recipe was not one Undo.");
+            objects=await OpenObjects();Select(objects,a.Id);
+            refs=Find<ListBox>(objects,"ObjectScriptsReferences");
             await Until(()=>refs.Items.Count==4,"Expected both actions and their events.");
             refs.SelectedItem=refs.Items.Cast<object>().Single(o=>o.ToString()!.Contains(entry.ToString("N")[..8],StringComparison.Ordinal));
             var save=Find<Button>(objects,"ObjectScriptSaveFile");
@@ -854,9 +897,57 @@ public partial class MainWindow
         VerifyCompoundObjectConditions();
         VerifyObjectSnapshotRules();
         VerifyMovementRuleEvents();
+        VerifyObjectRuleRecipes();
     }
 
     /// <summary>Movement is one global player event per scene; a portable copy uses the destination scene's player.</summary>
+    /// <summary>Each catalogue recipe compiles into an ordinary rule and dispatches to the exact selected object.</summary>
+    private static void VerifyObjectRuleRecipes()
+    {
+        Guid a=Guid.NewGuid(),plain=Guid.NewGuid();
+        var graph=SceneGraphDraft.Create("Recipes",[a],sceneEntities:[a,plain],sceneAnimations:[a],
+            sceneLights:[a],sceneEmitters:[a],dynamicBodies:[a],transformTargets:[a]);
+        var before=graph.Document;
+        var catalogue=GraphRuleRecipeCatalog.All();
+        if(catalogue.Count!=14||catalogue.Select(r=>r.Id).Distinct().Count()!=catalogue.Count||
+            GraphRuleRecipeCatalog.Compatible(graph,a).Length!=catalogue.Count||
+            GraphRuleRecipeCatalog.Compatible(graph,plain).Any(r=>r.Id is not ("DelayedHide" or "DelayedShow" or "KeyReveal")))
+            throw new Exception("Recipe compatibility catalogue differs.");
+        foreach(var recipe in catalogue)
+        {
+            var entry=graph.CreateObjectRule(a,recipe.Title,recipe.Event,"K",recipe.Actions,[],null,"",0,
+                timerTicks:recipe.Ticks,timerRepeat:recipe.Repeat);
+            var instance=graph.Compile().Instantiate();instance.Start();
+            GraphGameCommand[] commands=[];
+            switch(recipe.Event)
+            {
+                case GraphNodeTypes.TriggerEnter:commands=instance.Enter(a).Commands;break;
+                case GraphNodeTypes.TriggerExit:commands=instance.Exit(a).Commands;break;
+                case GraphNodeTypes.KeyDown:commands=instance.KeyChanged("K",true,GraphCompiler.MaxNodes).Commands;break;
+                case GraphNodeTypes.MovementStart:commands=instance.MovementChanged(true,GraphCompiler.MaxNodes).Commands;break;
+                case GraphNodeTypes.MovementStop:commands=instance.MovementChanged(false,GraphCompiler.MaxNodes).Commands;break;
+                case GraphNodeTypes.Timer:
+                    for(int i=1;i<=recipe.Ticks;i++)
+                    {
+                        commands=instance.AdvanceTimerTick().SelectMany(id=>instance.FireTimer(id,GraphCompiler.MaxNodes).Commands).ToArray();
+                        if(i<recipe.Ticks&&commands.Length!=0)throw new Exception("Premature recipe timer.");
+                    }
+                    break;
+            }
+            if(commands.Length!=recipe.Actions.Count||commands.Any(c=>c.EntityId!=a))
+                throw new Exception("Recipe dispatch differs for "+recipe.Id);
+            var actual=GraphRuleProjection.Read(graph.Document,entry).Select(r=>graph.Find(r.Node)!.NodeTypeId).ToArray();
+            if(!recipe.Actions.Select(a=>a.Type).SequenceEqual(actual.Where(t=>recipe.Actions.Any(a=>a.Type==t))))
+                throw new Exception("Recipe action order differs for "+recipe.Id);
+            if(recipe.Event is GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit or GraphNodeTypes.MovementStart or GraphNodeTypes.MovementStop)
+            {
+                if(GraphRuleRecipeCatalog.Compatible(graph,a).Any(r=>r.Event==recipe.Event))
+                    throw new Exception("Already used event exposed in recipes.");
+            }
+            graph.Undo(false);if(!ReferenceEquals(before,graph.Document))throw new Exception("Recipe not one Undo.");
+        }
+    }
+
     private static void VerifyMovementRuleEvents()
     {
         Guid a=Guid.NewGuid(),b=Guid.NewGuid();

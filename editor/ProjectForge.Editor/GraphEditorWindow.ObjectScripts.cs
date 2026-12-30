@@ -192,6 +192,8 @@ internal sealed partial class GraphEditorWindow
         right.Children.Add(saveFile);right.Children.Add(attachFile);right.Children.Add(updateFile);right.Children.Add(sync);right.Children.Add(fileStatus);
         right.Children.Add(Label(T("ObjScriptIndependent")));
         right.Children.Add(Label(T("ObjNew"),true));
+        var recipes=new Button{Name="RuleRecipesButton",Content=T("RuleRecipes"),HorizontalAlignment=HorizontalAlignment.Stretch,IsEnabled=false};
+        right.Children.Add(recipes);
         var title = new TextBox { Name="RuleTitle",PlaceholderText = T("ObjName"), MaxLength = 72 };
         right.Children.Add(title);
         ComboBox Pick(string label, string[] values,string? name=null)
@@ -320,7 +322,7 @@ internal sealed partial class GraphEditorWindow
             DescribeRule();
         }
 
-        void AddStep(List<RuleActionCard> rows)
+        void AddStep(List<RuleActionCard> rows,SceneGraphDraft.RuleAction? preset=null)
         {
             if(rows.Count>=SceneGraphDraft.MaxRuleActions)return;
             if(objects.SelectedItem is not Choice owner)return;
@@ -342,6 +344,7 @@ internal sealed partial class GraphEditorWindow
                 if(i<0||j<0||j>=rows.Count)return;
                 (rows[i],rows[j])=(rows[j],rows[i]);RenderSteps(rows);
             }
+            if(preset is not null)card.FillLiteral(preset);
             RenderSteps(rows);
         }
 
@@ -458,7 +461,7 @@ internal sealed partial class GraphEditorWindow
             {
                 refs.ItemsSource = null;
                 events.ItemsSource = null;
-                jump.IsEnabled = create.IsEnabled = addThen.IsEnabled = addElse.IsEnabled = false;
+                jump.IsEnabled = create.IsEnabled = addThen.IsEnabled = addElse.IsEnabled = recipes.IsEnabled = false;
                 return;
             }
             var entity = _scene.Entities.First(e => e.Id == owner.Id);
@@ -532,9 +535,36 @@ internal sealed partial class GraphEditorWindow
             events.ItemsSource=eventNames.ToArray();
             events.SelectedIndex = available.Length == 0 ? -1 : 0;
             status.Text = T(available.Length == 0 ? "ObjUnavailable" : "ObjHint");
+            recipes.IsEnabled=GraphRuleRecipeCatalog.Compatible(_draft,owner.Id).Length>0;
             ShowKeys();
             DescribeRule();
         }
+        recipes.Click+=async(_,_)=>{
+            if(objects.SelectedItem is not Choice target||!recipes.IsEnabled)return;
+            var original=_draft.Document;
+            recipes.IsEnabled=false;
+            try
+            {
+                var entity=_scene.Entities.Single(e=>e.Id==target.Id);
+                var recipe=await ChooseRuleRecipeAsync(dialog,entity);
+                if(recipe is null||!dialog.IsVisible||!ReferenceEquals(original,_draft.Document)||
+                    objects.SelectedItem is not Choice current||current.Id!=target.Id)return;
+                int index=Array.FindIndex(available,type=>type==recipe.Event);
+                if(index<0||watches.ContainsKey(index)||!GraphRuleRecipeCatalog.Compatible(_draft,target.Id).Any(r=>r.Id==recipe.Id))return;
+                // The explicit fill button replaces only the unsaved form, never the source graph.
+                thenRows.Clear();elseRows.Clear();thenActions.Children.Clear();elseActions.Children.Clear();
+                conditionRows.Clear();extraPanel.Children.Clear();join.SelectedIndex=0;
+                variable.SelectedIndex=0;compare.SelectedIndex=0;conditionOperand.SelectedIndex=0;threshold.Text="0";
+                parameterName.Text="";parameterInitial.Text="0";boundaryInput.Text="0";
+                title.Text=recipe.Title;events.SelectedIndex=index;
+                timerTicks.Text=recipe.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                timerRepeat.IsChecked=recipe.Repeat;
+                foreach(var step in recipe.Actions)AddStep(thenRows,step);
+                RenderSteps(elseRows);status.Text=T("RuleRecipeFilled");DescribeRule();
+            }
+            catch(Exception error){status.Text=error.Message;}
+            finally{recipes.IsEnabled=objects.SelectedItem is Choice selected&&GraphRuleRecipeCatalog.Compatible(_draft,selected.Id).Length>0;}
+        };
         void Filter()
         {
             Guid? keep = (objects.SelectedItem as Choice)?.Id ?? initial;
