@@ -104,16 +104,32 @@ internal sealed class ResourceBrowserView : UserControl
         Grid.SetColumn(_sceneOnly, 3); filters.Children.Add(_sceneOnly);
         Grid.SetColumn(_refresh, 4); filters.Children.Add(_refresh);
         root.Children.Add(filters); Grid.SetRow(_count, 1); root.Children.Add(_count);
-        var body = new Grid { ColumnDefinitions = new(compact ? "*,306" : "*,245"), ColumnSpacing = 10 };
+        var body = new Grid { ColumnDefinitions = new(compact ? "*,6,306" : "*,6,245"), ColumnSpacing = 2 };
+        // Keep both the file list and preview reachable while dragging the divider.
+        body.ColumnDefinitions[0].MinWidth = 120;
+        body.ColumnDefinitions[2].MinWidth = 170;
+        var divider = new GridSplitter { Name = "ResourcePreviewDivider",
+            ResizeDirection = GridResizeDirection.Columns, ResizeBehavior = GridResizeBehavior.PreviousAndNext,
+            HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch };
+        Describe(divider, T("StudioPreviewResize"));
+        Grid.SetColumn(divider, 1);
+        body.Children.Add(divider);
         _list.ItemTemplate = new FuncDataTemplate<ProjectResourceEntry>((entry, _) =>
         {
             if (entry is null) return new TextBlock();
-            var label = (_favorites.Contains(entry) ? "★  " : "") + Label(entry.Kind) + "  ·  " + entry.Name;
+            var label = (_favorites.Contains(entry) ? "★  " : "") + entry.Name;
             SceneResourceUse used=default;
             bool counted=_sceneOnly.IsChecked==true&&_usage.TryGetValue(entry.RelativePath,out used);
             if(counted)label="×"+used.Total+"   "+label;
             var row = new StackPanel { Spacing = 2 };
-            row.Children.Add(new TextBlock { Text = label, TextTrimming = TextTrimming.CharacterEllipsis });
+            var header = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 5 };
+            header.Children.Add(new TextBlock { Text = label, TextTrimming = TextTrimming.CharacterEllipsis });
+            var kind = new TextBlock { Text = Label(entry.Kind), FontSize = 11, MaxWidth = 86,
+                TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center,
+                Foreground = Brush.Parse("#FFC070") };
+            Grid.SetColumn(kind, 1);
+            header.Children.Add(kind);
+            row.Children.Add(header);
             if (!compact) row.Children.Add(new TextBlock { Text = entry.RelativePath, FontSize = 11,
                 Opacity = 0.72, TextTrimming = TextTrimming.CharacterEllipsis });
             ToolTip.SetTip(row,entry.RelativePath+(counted?"\n"+SceneResourceUsageIndex.Describe(entry.Kind,used):""));
@@ -158,7 +174,7 @@ internal sealed class ResourceBrowserView : UserControl
         }
         Grid.SetRow(actions, 1);
         side.Children.Add(actions);
-        Grid.SetColumn(side, 1); body.Children.Add(side);
+        Grid.SetColumn(side, 2); body.Children.Add(side);
         Grid.SetRow(body, 2); root.Children.Add(body);
         if (!compact)
         {

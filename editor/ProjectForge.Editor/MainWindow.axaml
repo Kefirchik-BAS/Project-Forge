@@ -210,21 +210,21 @@
           </Grid>
           <Button x:Name="PrototypeShapeButton" IsVisible="False" Content="{DynamicResource PrototypeShapeShort}"
             ContentTemplate="{StaticResource SidebarCaption}" HorizontalAlignment="Stretch" Click="OnPrototypeShapeMenuClick" ToolTip.Tip="{DynamicResource PrototypeShapeHelp}"/>
+          <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="5">
+            <TextBox x:Name="SceneHierarchySearch" PlaceholderText="{DynamicResource HierarchySearch}" AutomationProperties.Name="{DynamicResource HierarchySearch}" ToolTip.Tip="{DynamicResource HierarchySearchHelp}" />
+            <Button Grid.Column="1" Content="×" ToolTip.Tip="{DynamicResource ClearHierarchySearch}" Click="OnClearHierarchySearch" />
+            <Button Grid.Column="2" x:Name="SceneObjectFindButton" Padding="5,4" Click="OnSceneObjectFinderClick" ToolTip.Tip="{DynamicResource SceneObjectFindMenu}" AutomationProperties.Name="{DynamicResource SceneObjectFindTitle}">
+              <Path Width="13" Height="13" Stretch="Uniform" Stroke="{StaticResource ForgeAccent}" StrokeThickness="1.6" Data="M15,9 A6,6 0 1 1 3,9 A6,6 0 1 1 15,9 M13,13 L20,20"/>
+            </Button>
+          </Grid>
+          <ToggleButton x:Name="HierarchyFocusToolsToggle" IsVisible="False" IsChecked="False" Content="{DynamicResource LeftRailHierarchyTools}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="4,3" MinHeight="26" FontSize="12" ToolTip.Tip="{DynamicResource LeftRailHierarchyToolsHelp}"/>
           <StackPanel x:Name="HierarchyOptionalTop" Spacing="6">
           <Grid ColumnDefinitions="*,*" ColumnSpacing="5">
             <Button x:Name="RaiseLayer" Content="{DynamicResource LayerUp}" ContentTemplate="{StaticResource SidebarCaption}" IsEnabled="False" HorizontalAlignment="Stretch" Padding="5,4" Click="OnLayerClick"/>
             <Button x:Name="LowerLayer" Grid.Column="1" Content="{DynamicResource LayerDown}" ContentTemplate="{StaticResource SidebarCaption}" IsEnabled="False" HorizontalAlignment="Stretch" Padding="5,4" Click="OnLayerClick"/>
           </Grid>
           </StackPanel>
-          <TextBlock Text="{DynamicResource HierarchySearch}" FontSize="10" Foreground="#B3BAC9" />
-          <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="5">
-            <TextBox x:Name="SceneHierarchySearch" AutomationProperties.Name="{DynamicResource HierarchySearch}" ToolTip.Tip="{DynamicResource HierarchySearchHelp}" />
-            <Button Grid.Column="1" Content="×" ToolTip.Tip="{DynamicResource ClearHierarchySearch}" Click="OnClearHierarchySearch" />
-            <Button Grid.Column="2" x:Name="SceneObjectFindButton" Padding="5,4" Click="OnSceneObjectFinderClick" ToolTip.Tip="{DynamicResource SceneObjectFindMenu}" AutomationProperties.Name="{DynamicResource SceneObjectFindTitle}">
-              <PathIcon Width="12" Height="12" Data="M6,2 A4,4 0 1 1 6,10 A4,4 0 1 1 6,2 M9,9 L13,13"/>
-            </Button>
-          </Grid>
-          <ToggleButton x:Name="HierarchyFocusToolsToggle" IsVisible="False" IsChecked="False" Content="{DynamicResource LeftRailHierarchyTools}" HorizontalAlignment="Stretch" ToolTip.Tip="{DynamicResource LeftRailHierarchyToolsHelp}"/>
+
           <StackPanel x:Name="HierarchyOptionalMiddle" Spacing="6">
           <Grid ColumnDefinitions="*,*" ColumnSpacing="5">
             <Button x:Name="VisibilityButton" Content="{DynamicResource HideObjects}" ContentTemplate="{StaticResource SidebarCaption}" IsEnabled="False" Padding="4" HorizontalAlignment="Stretch" Click="OnViewStateClick"/>
@@ -583,13 +583,11 @@
             <Button x:Name="InspectorLogicAdd" Grid.Column="1" Content="{DynamicResource InspectorLogicAddLabel}" FontSize="11" Padding="5,3"
                     IsVisible="False" IsEnabled="False" ToolTip.Tip="{DynamicResource InspectorLogicAddHelp}" Click="OnInspectorLogicAddClick"/>
           </Grid>
-          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4">
+          <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="3">
             <TextBox x:Name="InspectorSearch" PlaceholderText="{DynamicResource InspectorSearchLabel}" AutomationProperties.Name="{DynamicResource InspectorSearchLabel}" ToolTip.Tip="{DynamicResource InspectorSearchHint}" MaxLength="120" IsEnabled="False"/>
-            <Button x:Name="ClearInspectorSearch" Grid.Column="1" Padding="8,4" IsEnabled="False" Click="OnClearInspectorSearch" ToolTip.Tip="{DynamicResource InspectorSearchClear}" AutomationProperties.Name="{DynamicResource InspectorSearchClear}"><PathIcon Width="12" Height="12" Data="M3,3 L13,13 M13,3 L3,13"/></Button>
-          </Grid>
-          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4">
-            <ToggleButton x:Name="InspectorFavoritesOnly" HorizontalAlignment="Stretch" Content="{DynamicResource InspectorFavoritesOnlyLabel}" ToolTip.Tip="{DynamicResource InspectorFavoritesHint}" AutomationProperties.Name="{DynamicResource InspectorFavoritesOnlyLabel}" IsEnabled="False" Click="OnInspectorFavoritesOnlyClick"/>
-            <Button x:Name="InspectorFavoritesConfigure" Grid.Column="1" Content="⋯" Padding="8,4" ToolTip.Tip="{DynamicResource InspectorFavoritesConfigure}" AutomationProperties.Name="{DynamicResource InspectorFavoritesConfigure}" IsEnabled="False" Click="OnInspectorFavoritesConfigureClick"/>
+            <Button x:Name="ClearInspectorSearch" Grid.Column="1" Padding="8,4" IsEnabled="False" Click="OnClearInspectorSearch" ToolTip.Tip="{DynamicResource InspectorSearchClear}" AutomationProperties.Name="{DynamicResource InspectorSearchClear}"><Path Width="11" Height="11" Stretch="Uniform" Stroke="#CFD9E7" StrokeThickness="1.5" Data="M3,3 L13,13 M13,3 L3,13"/></Button>
+            <ToggleButton x:Name="InspectorFavoritesOnly" HorizontalAlignment="Stretch" Grid.Column="2" Content="★" Padding="6,3" MinWidth="26" HorizontalContentAlignment="Center" ToolTip.Tip="{DynamicResource InspectorFavoritesHint}" AutomationProperties.Name="{DynamicResource InspectorFavoritesOnlyLabel}" IsEnabled="False" Click="OnInspectorFavoritesOnlyClick"/>
+            <Button x:Name="InspectorFavoritesConfigure" Grid.Column="3" Content="⋯" Padding="5,3" ToolTip.Tip="{DynamicResource InspectorFavoritesConfigure}" AutomationProperties.Name="{DynamicResource InspectorFavoritesConfigure}" IsEnabled="False" Click="OnInspectorFavoritesConfigureClick"/>
           </Grid>
           <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="3" Margin="0,0,4,5">
             <Button Content="{DynamicResource ForgeJumpSection}" HorizontalAlignment="Stretch" Click="OnSectionJump" Tag="Right" ToolTip.Tip="{DynamicResource ForgeJumpTip}"/>

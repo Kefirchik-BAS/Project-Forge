@@ -401,6 +401,7 @@ internal static class EditorLocalization
             ["LeftRailHierarchy"] = ("Иерархия целиком", "Full hierarchy"),
             ["LeftRailProject"] = ("Проект и сцены", "Project and scenes"),
             ["LeftRailAssets"] = ("Ресурсы и шаблоны", "Assets and prefabs"),
+            ["StudioPreviewResize"] = ("Перетащите границу, чтобы изменить ширину предпросмотра", "Drag to resize the preview pane"),
             ["LeftRailHierarchyTools"] = ("Инструменты", "Hierarchy tools"),
             ["LeftRailHierarchyToolsHelp"] = ("Показать дополнительные команды: слои, скрытие, закрепление, историю выбора и ветви.", "Show additional commands: layers, hide, lock, selection history and branches."),
             ["GroupAnimationTitle"] = ("Копировать анимацию…", "Copy animation…"),
