@@ -6,7 +6,7 @@ namespace ProjectForge.Editor;
 /// <summary>Editable, parameter-only starter functions. They are ordinary graph declarations, not special engine operations.</summary>
 internal static class GraphFunctionRecipeCatalog
 {
-    private enum Group { Basic, Resources, States, Motion, Progression, Interface, Character, Commerce }
+    private enum Group { Basic, Resources, States, Motion, Progression, Interface, Character, Commerce, Decisions }
     /// <summary>Build a verified catalog graph; each function is imported through the same portable closure path as a saved scene.</summary>
     internal static GraphDocument Create()=>CreateCore(Group.Basic);
 
@@ -30,6 +30,9 @@ internal static class GraphFunctionRecipeCatalog
 
     /// <summary>Shop and inventory arithmetic with checked integer bounds and editable outputs.</summary>
     internal static GraphDocument CreateCommerce()=>CreateCore(Group.Commerce);
+
+    /// <summary>Reusable multicondition decisions and state flags, with no scene dependencies.</summary>
+    internal static GraphDocument CreateDecisions()=>CreateCore(Group.Decisions);
 
     private static GraphDocument CreateCore(Group group)
     {
@@ -899,9 +902,78 @@ internal static class GraphFunctionRecipeCatalog
             }
         }
 
+        else if(group==Group.Decisions)
+        {
+            // Shared authoring helper: every nonzero signal contributes exactly one to an independent result.
+            GraphNode CountFlags(GraphNode entry,GraphFunctionParameter[] flags,GraphFunctionParameter result,double y)
+            {
+                GraphNode previous=entry;
+                for(int i=0;i<flags.Length;i++)
+                {
+                    var branch=CompareValue(GraphNodeTypes.BranchIntNe,flags[i].Id,0,i*3+1,y);
+                    var add=ArithmeticValue(GraphNodeTypes.AddInt,result.Id,1,i*3+2,y);
+                    var join=Node(GraphNodeTypes.AddInt,40+(i*3+3)*330,y+250,("variable_id",result.Id),("value",0));
+                    Link(previous,branch);Link(branch,add,"true");Link(branch,join,"false");Link(add,join);
+                    previous=join;
+                }
+                return previous;
+            }
+            {
+                double y=400;
+                var a=Param("GraphRecipeFirst");var b=Param("GraphRecipeSecond");var c=Param("GraphRecipeThird");var count=Param("GraphRecipeCount");
+                var entry=Node(GraphNodeTypes.FunctionEntry,40,y);Declare("GraphRecipeFlagCount","GraphRecipeFlagCountHelp",entry,[a,b,c],[count]);
+                Link(CountFlags(entry,[a,b,c],count,y),Node(GraphNodeTypes.ReturnFunction,3340,y+250));
+            }
+            {
+                double y=1300;
+                var a=Param("GraphRecipeFirst");var b=Param("GraphRecipeSecond");var c=Param("GraphRecipeThird");
+                var required=Param("GraphRecipeRequiredCount",2);var count=Param("GraphRecipeCount");var result=Param("GraphRecipeResult");
+                var entry=Node(GraphNodeTypes.FunctionEntry,40,y);Declare("GraphRecipeQuorum","GraphRecipeQuorumHelp",entry,[a,b,c,required],[count,result]);
+                var branch=Compare(GraphNodeTypes.BranchIntGe,count.Id,required.Id,10,y);
+                var yes=Value(result.Id,1,11,y);var exit=Node(GraphNodeTypes.ReturnFunction,4000,y+250);
+                Link(CountFlags(entry,[a,b,c],count,y),branch);Link(branch,yes,"true");Link(yes,exit);Link(branch,exit,"false");
+            }
+            {
+                double y=2200;
+                var a=Param("GraphRecipeFirst");var b=Param("GraphRecipeSecond");var c=Param("GraphRecipeThird");var result=Param("GraphRecipeResult");
+                var entry=Node(GraphNodeTypes.FunctionEntry,40,y);Declare("GraphRecipePriorityFlag","GraphRecipePriorityFlagHelp",entry,[a,b,c],[result]);
+                var first=CompareValue(GraphNodeTypes.BranchIntNe,a.Id,0,1,y);var second=CompareValue(GraphNodeTypes.BranchIntNe,b.Id,0,2,y+250);
+                var third=CompareValue(GraphNodeTypes.BranchIntNe,c.Id,0,3,y+500);var one=Value(result.Id,1,2,y);
+                var two=Value(result.Id,2,3,y+250);var three=Value(result.Id,3,4,y+500);var exit=Node(GraphNodeTypes.ReturnFunction,1690,y+250);
+                Link(entry,first);Link(first,one,"true");Link(first,second,"false");Link(second,two,"true");Link(second,third,"false");
+                Link(third,three,"true");Link(third,exit,"false");Link(one,exit);Link(two,exit);Link(three,exit);
+            }
+            {
+                double y=3100;
+                var previous=Param("GraphRecipePrevious");var set=Param("GraphRecipeSetSignal");var reset=Param("GraphRecipeResetSignal");var result=Param("GraphRecipeResult");
+                var entry=Node(GraphNodeTypes.FunctionEntry,40,y);Declare("GraphRecipeLatchFlag","GraphRecipeLatchFlagHelp",entry,[previous,set,reset],[result]);
+                var off=CompareValue(GraphNodeTypes.BranchIntNe,reset.Id,0,1,y);var on=CompareValue(GraphNodeTypes.BranchIntNe,set.Id,0,2,y);
+                var held=CompareValue(GraphNodeTypes.BranchIntNe,previous.Id,0,3,y+250);var yes=Value(result.Id,1,4,y);var exit=Node(GraphNodeTypes.ReturnFunction,1690,y+500);
+                Link(entry,off);Link(off,exit,"true");Link(off,on,"false");Link(on,yes,"true");Link(on,held,"false");Link(held,yes,"true");Link(held,exit,"false");Link(yes,exit);
+            }
+            {
+                double y=4000;
+                var a=Param("GraphRecipeFirst");var b=Param("GraphRecipeSecond");var blocked=Param("GraphRecipeBlockSignal");var result=Param("GraphRecipeResult");
+                var entry=Node(GraphNodeTypes.FunctionEntry,40,y);Declare("GraphRecipeVetoGate","GraphRecipeVetoGateHelp",entry,[a,b,blocked],[result]);
+                var guard=CompareValue(GraphNodeTypes.BranchIntEq,blocked.Id,0,1,y);var first=CompareValue(GraphNodeTypes.BranchIntNe,a.Id,0,2,y);
+                var second=CompareValue(GraphNodeTypes.BranchIntNe,b.Id,0,3,y);var yes=Value(result.Id,1,4,y);var exit=Node(GraphNodeTypes.ReturnFunction,1690,y+250);
+                Link(entry,guard);Link(guard,first,"true");Link(first,second,"true");Link(second,yes,"true");Link(yes,exit);
+                foreach(var branch in new[]{guard,first,second})Link(branch,exit,"false");
+            }
+            {
+                double y=4900;
+                var a=Param("GraphRecipeFirst");var b=Param("GraphRecipeSecond");var result=Param("GraphRecipeResult");
+                var entry=Node(GraphNodeTypes.FunctionEntry,40,y);Declare("GraphRecipeExclusiveFlag","GraphRecipeExclusiveFlagHelp",entry,[a,b],[result]);
+                var first=CompareValue(GraphNodeTypes.BranchIntNe,a.Id,0,1,y);var onlyA=CompareValue(GraphNodeTypes.BranchIntEq,b.Id,0,2,y);
+                var onlyB=CompareValue(GraphNodeTypes.BranchIntNe,b.Id,0,2,y+300);var yes=Value(result.Id,1,3,y);var exit=Node(GraphNodeTypes.ReturnFunction,1360,y+250);
+                Link(entry,first);Link(first,onlyA,"true");Link(first,onlyB,"false");
+                Link(onlyA,yes,"true");Link(onlyB,yes,"true");Link(onlyA,exit,"false");Link(onlyB,exit,"false");Link(yes,exit);
+            }
+        }
+
         // Catalog functions are not called until the user imports and wires one into a scene.
         var start=Node(GraphNodeTypes.Start,40,40);var end=Node(GraphNodeTypes.End,370,40);Link(start,end);
-        var graph=new GraphDocument{Format="forge-graph",SchemaVersion=1,GraphId=Guid.NewGuid(),Name=T(group switch{Group.Resources=>"GraphFunctionLibraryGameplay",Group.States=>"GraphFunctionLibraryStates",Group.Motion=>"GraphFunctionLibraryMotion",Group.Progression=>"GraphFunctionLibraryProgression",Group.Interface=>"GraphFunctionLibraryInterface",Group.Character=>"GraphFunctionLibraryCharacter",Group.Commerce=>"GraphFunctionLibraryCommerce",_=>"GraphFunctionLibraryBuiltIn"}),
+        var graph=new GraphDocument{Format="forge-graph",SchemaVersion=1,GraphId=Guid.NewGuid(),Name=T(group switch{Group.Resources=>"GraphFunctionLibraryGameplay",Group.States=>"GraphFunctionLibraryStates",Group.Motion=>"GraphFunctionLibraryMotion",Group.Progression=>"GraphFunctionLibraryProgression",Group.Interface=>"GraphFunctionLibraryInterface",Group.Character=>"GraphFunctionLibraryCharacter",Group.Commerce=>"GraphFunctionLibraryCommerce",Group.Decisions=>"GraphFunctionLibraryDecisions",_=>"GraphFunctionLibraryBuiltIn"}),
             Variables=[],Functions=functions.Select(f=>f.Write()).ToArray(),Events=[new GraphEvent{Id=Guid.NewGuid(),
                 EntryNodeId=start.Id,EventTypeId=GraphNodeTypes.Start,Name="Start",PayloadParameters=[]}],
             Nodes=nodes.ToArray(),Connections=edges.ToArray(),ExposedParameters=[]};
