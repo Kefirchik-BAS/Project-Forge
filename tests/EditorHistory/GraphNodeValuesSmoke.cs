@@ -975,8 +975,8 @@ public partial class MainWindow
             var mechanicList=Find<ListBox>(mechanicWindow,"MechanicList");
             if(mechanicList.Items.Cast<GraphMechanicRecipeCatalog.Mechanic>().Any(m=>m.Id is "HoldDrive" or "AreaLight" or "MovementAnimation"))
                 throw new Exception("Incompatible mechanic offered.");
-            var eventFilter=Find<ComboBox>(mechanicWindow,"MechanicEventCategory");
-            eventFilter.SelectedIndex=1;
+            var mechanicEventFilter=Find<ComboBox>(mechanicWindow,"MechanicEventCategory");
+            mechanicEventFilter.SelectedIndex=1;
             await Until(()=>mechanicList.Items.Cast<GraphMechanicRecipeCatalog.Mechanic>().All(m=>SceneGraphDraft.IsKeyEvent(m.First)),"Keyboard mechanic filter incorrect.");
             Find<TextBox>(mechanicWindow,"MechanicSearch").Text=EditorLocalization.Get("MechanicHoldTint");
             await Until(()=>mechanicList.Items.Count==1,"Color mechanic missing.");
