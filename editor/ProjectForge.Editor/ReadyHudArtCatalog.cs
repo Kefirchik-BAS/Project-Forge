@@ -24,7 +24,11 @@ internal static class ReadyHudArtCatalog
         new("Copper","HudArtCopper",null,0x39271F,0xA56947,0xF3AB77),
         new("Violet","HudArtViolet",null,0x2C2341,0x73569B,0xDFC0FF,true),
         new("Neon","HudArtNeon",null,0x17252B,0x148C82,0x6CFFE0),
-        new("Parchment","HudArtParchment",null,0xE2C99F,0xA78257,0xFFF0CB,true)
+        new("Parchment","HudArtParchment",null,0xE2C99F,0xA78257,0xFFF0CB,true),
+        new("Graphite","HudArtGraphite",null,0x25282D,0x545B64,0xDCE2E8,true),
+        new("Ocean","HudArtOcean",null,0x16323C,0x258593,0x9FE5DA),
+        new("Rose","HudArtRose",null,0x38252F,0xA34C73,0xFFD1DD,true),
+        new("Ivory","HudArtIvory",null,0xF5EFE1,0xB7ABA0,0xFFFFFF)
     }.Concat(Enum.GetValues<PrototypeShape>().Where(s=>!PrototypeShapeAsset.IsTerrain(s)).Select(s=>
         new Entry(s.ToString(),PrototypeShapeAsset.NameKey(s),s))).ToArray();
 

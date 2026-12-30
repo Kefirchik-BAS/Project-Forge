@@ -80,18 +80,20 @@ public partial class MainWindow
     /// <summary>Actual F5 world starts with authored gates and later accepts ordinary graph changes.</summary>
     private static void VerifyHudInitialWorld(string directory)
     {
-        Guid open=Guid.NewGuid(),hidden=Guid.NewGuid(),disabled=Guid.NewGuid();
+        Guid open=Guid.NewGuid(),hidden=Guid.NewGuid(),disabled=Guid.NewGuid(),close=Guid.NewGuid();
         var primary=new HudButton{Id=open,Text="Open",Anchor=HudAnchor.TopLeft,OffsetX=10,OffsetY=10,Width=100,Height=40,FontSize=18,Color="#FFFFFF",Background="#345678"};
         var hud=HudDocument.Empty with {Buttons=[primary,primary with {Id=hidden,Text="Hidden",OffsetY=60,HiddenAtStart=true},
-            primary with {Id=disabled,Text="Disabled",OffsetY=110,DisabledAtStart=true}]};
-        var draft=SceneGraphDraft.Create("Initial HUD",[],sceneButtons:[open,hidden,disabled],hudElements:[open,hidden,disabled]);
+            primary with {Id=disabled,Text="Disabled",OffsetY=110,DisabledAtStart=true},primary with {Id=close,Text="Close",OffsetY=160}]};
+        var draft=SceneGraphDraft.Create("Initial HUD",[],sceneButtons:[open,hidden,disabled,close],hudElements:[open,hidden,disabled,close]);
         var entry=draft.CreateHudButtonEvent(open,40,400,900,HudButtonAction.ShowElement,hidden,"",300);
         var branch=draft.Document.Connections.Single(e=>e.FromNodeId==entry).ToNodeId;
         var end=draft.Document.Connections.Single(e=>e.FromNodeId==branch).ToNodeId;
         var enable=draft.AddNode(GraphNodeTypes.SetHudButtonEnabled,600,400);
         draft.SetProperties(enable,"",disabled,0,visible:true);
         draft.Connect(branch,"out",enable);draft.Connect(enable,"out",end);
-        draft.CreateHudButtonEvent(hidden,40,700,400);draft.CreateHudButtonEvent(disabled,40,900,400);
+        draft.CreateHudButtonEvent(hidden,40,700,700,HudButtonAction.ShowElement,hidden,"",350);
+        draft.CreateHudButtonEvent(disabled,40,900,400);
+        draft.CreateHudButtonEvent(close,40,1100,700,HudButtonAction.HideElement,hidden,"",350);
         using var world=EngineRuntimeService.StartScene(directory,[],null,1,SceneMovementKeys.Default,graph:draft.Compile(),hud:hud);
         world.SetPreviewFocus(true);world.SetPaused(true);
         if(world.IsHudVisible(hidden)||world.IsHudButtonEnabled(disabled)||!world.IsHudVisible(disabled)||
@@ -101,6 +103,10 @@ public partial class MainWindow
         if(!world.IsHudVisible(hidden)||!world.IsHudButtonEnabled(disabled)||!world.QueueHudClick(hidden)||!world.QueueHudClick(disabled)||
             !hud.Buttons[1].HiddenAtStart||!hud.Buttons[2].DisabledAtStart)
             throw new Exception("Ordinary graph actions failed to open HUD gates without changing authored defaults");
+        world.Step();
+        if(!world.QueueHudClick(close)||!world.QueueHudClick(hidden))throw new Exception("Visible HUD input was not queued");
+        world.Step();
+        if(world.IsHudVisible(hidden)||world.QueueHudClick(hidden))throw new Exception("A queued button fired after a preceding event hid it.");
     }
 
     /// <summary>Capture actual integer writes/comparisons, verify the bound and read live and retained events through F5 controls.</summary>
@@ -118,6 +124,7 @@ public partial class MainWindow
             VerifyCharacterFunctionRecipes();
             VerifyCommerceFunctionRecipes();
             VerifyDecisionsFunctionRecipes();
+            VerifySpatialFunctionRecipes();
             VerifyBuiltInObjectScriptCatalog();
         }
         await VerifyObjectScriptPackageUiAsync(root);
@@ -3622,6 +3629,37 @@ public partial class MainWindow
     }
 
     /// <summary>Exercise the new decision functions through ordinary import and exact runtime results.</summary>
+    private static void VerifySpatialFunctionRecipes()
+    {
+        var catalog=GraphFunctionRecipeCatalog.CreateSpatial();
+        var functions=new SceneGraphDraft(catalog,[]).LocalFunctions();
+        if(functions.Length!=6||catalog.Variables.Length!=0)throw new Exception("Spatial catalog scope.");
+        void Check(string key,int[] args,int[] expected)
+        {
+            var function=functions.Single(f=>f.Name==EditorLocalization.Get(key));var package=GraphFunctionPackage.Capture(catalog,function.Id);
+            var draft=SceneGraphDraft.Create("Spatial helper",[]);var start=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
+            var inputs=function.Inputs.Select((p,i)=>(p.Id,Value:System.Text.Json.JsonSerializer.SerializeToElement(args[i]))).ToDictionary(p=>p.Id,p=>p.Value);
+            var outputs=function.Outputs.Select((p,i)=>(p.Id,Name:"Result "+i)).ToDictionary(p=>p.Id,p=>p.Name);
+            draft.InsertReadyFunction(package,start,"out",new(){X=500,Y=800},new(){X=500,Y=100},new(inputs,new Dictionary<Guid,Guid>(),outputs));
+            var instance=draft.Compile().Instantiate();instance.Start();
+            var actual=expected.Select((_,i)=>instance.ReadInt(draft.Document.Variables.Single(v=>v.Name=="Result "+i).Id)).ToArray();
+            if(!actual.SequenceEqual(expected))throw new Exception(key+" ["+string.Join(",",args)+"] -> "+string.Join(",",actual));
+        }
+        Check("GraphRecipePointInRect",[10,0,0,0,10,10],[1]);Check("GraphRecipePointInRect",[11,1,0,0,10,10],[0]);
+        Check("GraphRecipePointInRect",[0,0,1,0,-1,1],[0]);Check("GraphRecipePointInRect",[int.MinValue,int.MaxValue,int.MinValue,0,0,int.MaxValue],[1]);
+        Check("GraphRecipeRectOverlap",[0,0,10,10,9,9,20,20],[1]);Check("GraphRecipeRectOverlap",[0,0,10,10,10,0,20,10],[0]);
+        Check("GraphRecipeRectOverlap",[1,0,1,10,0,0,10,10],[0]);
+        Check("GraphRecipeCellAt",[-1,32],[-1,31,1]);Check("GraphRecipeCellAt",[64,32],[2,0,1]);
+        Check("GraphRecipeCellAt",[int.MinValue,3],[-715827883,1,1]);Check("GraphRecipeCellAt",[10,0],[0,0,0]);
+        Check("GraphRecipeCellOrigin",[-3,32],[-96,1]);Check("GraphRecipeCellOrigin",[int.MinValue,1],[int.MinValue,1]);
+        Check("GraphRecipeCellOrigin",[-1073741824,2],[int.MinValue,1]);Check("GraphRecipeCellOrigin",[int.MaxValue,2],[0,0]);
+        Check("GraphRecipeGridNeighbor",[2,3,5,6,-1,1],[1,4,1]);Check("GraphRecipeGridNeighbor",[0,0,5,6,-1,0],[0,0,0]);
+        Check("GraphRecipeGridNeighbor",[int.MaxValue-2,0,int.MaxValue,1,1,0],[int.MaxValue-1,0,1]);
+        Check("GraphRecipeRectIntersection",[0,0,10,10,5,-2,20,6],[5,0,10,6,1]);
+        Check("GraphRecipeRectIntersection",[0,0,10,10,10,2,20,8],[0,0,0,0,0]);
+        Check("GraphRecipeRectIntersection",[int.MinValue,int.MinValue,int.MaxValue,int.MaxValue,-1,-1,1,1],[-1,-1,1,1,1]);
+    }
+
     private static void VerifyDecisionsFunctionRecipes()
     {
         var catalog=GraphFunctionRecipeCatalog.CreateDecisions();
@@ -3706,7 +3744,7 @@ public partial class MainWindow
     private static void VerifyBuiltInObjectScriptCatalog()
     {
         var entries=BuiltInObjectScriptCatalog.Create();
-        if(entries.Length!=100||entries.Select(e=>e.File).Distinct(StringComparer.Ordinal).Count()!=100||
+        if(entries.Length!=110||entries.Select(e=>e.File).Distinct(StringComparer.Ordinal).Count()!=110||
             entries.Any(e=>!e.IsBuiltIn||e.Package is null||e.Digest is null||ReadyObjectScriptGuide.Find(e) is null))
             throw new Exception("Built-in object script catalogue is incomplete.");
         // Exercise the real bounded local preference format without touching the actual user's settings.
@@ -3786,7 +3824,7 @@ public partial class MainWindow
                 }
                 else if(enter.Length==0||enter.Any(c=>c.EntityId!=target))throw new Exception("Ready pair script did not target Self: "+entry.File);
                 var exit=bound.ContactChanged(pair,false,GraphCompiler.MaxNodes).Commands;
-                if(entry.File is "contact-tint" or "contact-opacity" or "sensor-visitor-opacity" or "sensor-visitor-tint" or "contact-radius" or "sensor-zone-light")
+                if(entry.File is "contact-tint" or "contact-opacity" or "sensor-visitor-opacity" or "sensor-visitor-tint" or "contact-radius" or "sensor-zone-light" or "contact-visibility" or "sensor-zone-opacity")
                     if(exit.Length!=1||exit[0].EntityId!=target)throw new Exception("Ready pair exit did not restore Self.");
                 if(entry.File=="sensor-zone-sound-once"&&bound.ContactChanged(pair,true,GraphCompiler.MaxNodes).Commands.Length!=0)
                     throw new Exception("Ready zone one-shot fired again.");

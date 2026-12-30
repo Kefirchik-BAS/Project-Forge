@@ -10,8 +10,10 @@ internal enum PrototypeShape { Square, Circle, Diamond, Triangle, Hexagon, Ring,
     TerrainMetal, TerrainCobble, TerrainAsphalt, TerrainChecker,
     CraftPotion, CraftHerb, CraftMushroom, CraftLog, CraftOre, CraftIngot, CraftCrystal, CraftFabric, CraftRope, CraftScroll, CraftBook, CraftBread, CraftApple, CraftWaterFlask, CraftLantern, CraftCompass,
     ControlPlay, ControlPause, ControlStop, ControlRestart, ControlHome, ControlBack, ControlForward, ControlSave, ControlFolder, ControlSlider,
-    ControlSpeaker, ControlMute, ControlInfo, ControlWarning, ControlKeyboard, ControlMouse }
-internal enum PrototypeSpriteCategory { Shapes, Navigation, Items, Interface, World, Characters, Interactive, Widgets, Terrain, Crafting, Controls }
+    ControlSpeaker, ControlMute, ControlInfo, ControlWarning, ControlKeyboard, ControlMouse,
+    StatusEnergy, StatusWater, StatusFire, StatusFrost, StatusRegenerate, StatusPoison, StatusEye, StatusStealth,
+    StatusSpeed, StatusSlow, StatusBuff, StatusDebuff, StatusSleep, StatusAlert, StatusDuration, StatusFocus }
+internal enum PrototypeSpriteCategory { Shapes, Navigation, Items, Interface, World, Characters, Interactive, Widgets, Terrain, Crafting, Controls, Status }
 
 /// <summary>Original tintable silhouettes and terrain tiles, immediately usable as ordinary Sprite2D images.</summary>
 internal static class PrototypeShapeAsset
@@ -36,6 +38,10 @@ internal static class PrototypeShapeAsset
         PrototypeShape.ControlPlay or PrototypeShape.ControlPause or PrototypeShape.ControlStop or PrototypeShape.ControlRestart or PrototypeShape.ControlHome or PrototypeShape.ControlBack or PrototypeShape.ControlForward or
             PrototypeShape.ControlSave or PrototypeShape.ControlFolder or PrototypeShape.ControlSlider or PrototypeShape.ControlSpeaker or PrototypeShape.ControlMute or PrototypeShape.ControlInfo or PrototypeShape.ControlWarning or
             PrototypeShape.ControlKeyboard or PrototypeShape.ControlMouse=>PrototypeSpriteCategory.Controls,
+        PrototypeShape.StatusEnergy or PrototypeShape.StatusWater or PrototypeShape.StatusFire or PrototypeShape.StatusFrost or
+            PrototypeShape.StatusRegenerate or PrototypeShape.StatusPoison or PrototypeShape.StatusEye or PrototypeShape.StatusStealth or
+            PrototypeShape.StatusSpeed or PrototypeShape.StatusSlow or PrototypeShape.StatusBuff or PrototypeShape.StatusDebuff or
+            PrototypeShape.StatusSleep or PrototypeShape.StatusAlert or PrototypeShape.StatusDuration or PrototypeShape.StatusFocus=>PrototypeSpriteCategory.Status,
         _ when IsTerrain(shape)=>PrototypeSpriteCategory.Terrain,
         _=>throw new ArgumentOutOfRangeException(nameof(shape))
     };
@@ -353,6 +359,88 @@ internal static class PrototypeShapeAsset
             case PrototypeShape.ControlMouse:
                 canvas.DrawRoundRect(new SKRect(15,5,49,59),17,17,paint);
                 HoleRect(30,8,34,28);HoleRect(17,27,47,30);break;
+            // Status icons are legible at small HUD sizes, and their color is chosen by each game.
+            case PrototypeShape.StatusEnergy:
+                Polygon(35,4,10,37,29,37,24,60,55,26,36,26,42,4);break;
+            case PrototypeShape.StatusWater:
+                using(var drop=new SKPath())
+                {
+                    drop.MoveTo(32,5);drop.CubicTo(25,18,11,30,11,41);drop.CubicTo(11,54,20,60,32,60);
+                    drop.CubicTo(44,60,53,54,53,41);drop.CubicTo(53,30,39,18,32,5);drop.Close();canvas.DrawPath(drop,paint);
+                }
+                HoleOval(18,36,26,50);break;
+            case PrototypeShape.StatusFire:
+                using(var flame=new SKPath())
+                {
+                    flame.MoveTo(34,5);flame.CubicTo(51,17,45,24,52,29);flame.CubicTo(65,49,47,59,32,59);
+                    flame.CubicTo(11,59,4,45,13,28);flame.CubicTo(11,41,27,31,24,23);flame.CubicTo(22,16,30,12,34,5);
+                    flame.Close();canvas.DrawPath(flame,paint);
+                }
+                HolePolygon(32,31,21,47,27,55,37,55,43,47);break;
+            case PrototypeShape.StatusFrost:
+                ThinStroke(5,32,5,32,59);ThinStroke(5,8,18,56,46);ThinStroke(5,8,46,56,18);
+                ThinStroke(4,23,11,32,20,41,11);ThinStroke(4,23,53,32,44,41,53);
+                ThinStroke(4,8,29,20,25,18,12);ThinStroke(4,56,35,44,39,46,52);
+                ThinStroke(4,8,35,20,39,18,52);ThinStroke(4,56,29,44,25,46,12);break;
+            case PrototypeShape.StatusRegenerate:
+                using(var leaf=new SKPath())
+                {
+                    leaf.MoveTo(50,7);leaf.CubicTo(15,9,7,24,16,40);
+                    leaf.CubicTo(29,55,53,48,50,7);leaf.Close();canvas.DrawPath(leaf,paint);
+                }
+                ThinStroke(5,9,56,32,32,46,14);HolePolygon(21,29,31,31,36,21,37,27,32,37);break;
+            case PrototypeShape.StatusPoison:
+                canvas.DrawRoundRect(new SKRect(10,8,54,45),18,18,paint);
+                canvas.DrawRoundRect(new SKRect(19,35,45,56),5,5,paint);
+                HoleCircle(22,27,7);HoleCircle(42,27,7);HolePolygon(32,33,27,42,37,42);
+                HoleRect(26,47,29,56);HoleRect(35,47,38,56);break;
+            case PrototypeShape.StatusEye:
+            case PrototypeShape.StatusStealth:
+                using(var eye=new SKPath())
+                {
+                    eye.MoveTo(4,32);eye.CubicTo(19,12,45,12,60,32);eye.CubicTo(45,52,19,52,4,32);eye.Close();canvas.DrawPath(eye,paint);
+                }
+                HoleCircle(32,32,13);canvas.DrawCircle(32,32,7,paint);
+                if(shape==PrototypeShape.StatusStealth)
+                {
+                    HolePolygon(5,13,13,5,59,51,51,59);
+                    ThinStroke(5,8,8,56,56);
+                }
+                break;
+            case PrototypeShape.StatusSpeed:
+                ThinStroke(6,7,20,36,20,45,12);ThinStroke(6,12,32,53,32);
+                ThinStroke(6,7,44,36,44,45,52);Polygon(48,22,60,32,48,42);break;
+            case PrototypeShape.StatusSlow:
+                canvas.DrawRoundRect(new SKRect(7,11,36,38),12,12,paint);
+                HoleRoundRect(13,17,30,32,6);
+                canvas.DrawRoundRect(new SKRect(28,26,57,53),12,12,paint);
+                HoleRoundRect(34,32,51,47,6);ThinStroke(6,22,28,42,38);break;
+            case PrototypeShape.StatusBuff:
+                Polygon(7,29,32,5,57,29,47,29,32,15,17,29);
+                Polygon(7,50,32,26,57,50,47,50,32,36,17,50);break;
+            case PrototypeShape.StatusDebuff:
+                Polygon(7,14,17,14,32,28,47,14,57,14,32,38);
+                Polygon(7,35,17,35,32,49,47,35,57,35,32,59);break;
+            case PrototypeShape.StatusSleep:
+                canvas.DrawCircle(28,33,25,paint);HoleCircle(39,23,23);
+                ThinStroke(3,43,9,59,9,46,22,59,22);break;
+            case PrototypeShape.StatusAlert:
+                using(var bell=new SKPath())
+                {
+                    bell.MoveTo(10,48);bell.LineTo(16,39);bell.LineTo(16,25);bell.CubicTo(16,16,24,11,32,11);
+                    bell.CubicTo(40,11,48,16,48,25);bell.LineTo(48,39);bell.LineTo(54,48);bell.Close();canvas.DrawPath(bell,paint);
+                }
+                canvas.DrawCircle(32,8,4,paint);canvas.DrawCircle(32,53,6,paint);HoleRect(23,45,41,48);break;
+            case PrototypeShape.StatusDuration:
+                canvas.DrawRoundRect(new SKRect(12,5,52,11),2,2,paint);
+                canvas.DrawRoundRect(new SKRect(12,53,52,59),2,2,paint);
+                Polygon(16,10,48,10,46,21,36,32,46,43,48,54,16,54,18,43,28,32,18,21);
+                HolePolygon(22,14,42,14,38,21,32,27,26,21);HolePolygon(22,50,42,50,32,37);break;
+            case PrototypeShape.StatusFocus:
+                canvas.DrawCircle(32,32,24,paint);HoleCircle(32,32,19);
+                canvas.DrawCircle(32,32,9,paint);HoleCircle(32,32,4);
+                ThinStroke(5,32,5,32,17);ThinStroke(5,32,47,32,59);
+                ThinStroke(5,5,32,17,32);ThinStroke(5,47,32,59,32);break;
         }
         // Shared path and knockout helpers leave genuinely transparent pixels, including holes.
         void Polygon(params float[] points)=>DrawPolygon(paint,points);
