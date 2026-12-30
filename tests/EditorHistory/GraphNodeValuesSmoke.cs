@@ -1156,17 +1156,17 @@ public partial class MainWindow
             await Until(()=>libraryList.Items.Count==3,"Library catalogue incomplete.");
             var sourceFilter=Find<ComboBox>(library,"ObjectScriptLibrarySource");
             sourceFilter.SelectedIndex=1;
-            await Until(()=>libraryList.Items.Count==44,"Ready built-in script source unavailable.");
+            await Until(()=>libraryList.Items.Count==54,"Ready built-in script source unavailable.");
             var purpose=Find<ComboBox>(library,"ObjectScriptLibraryPurpose");
             purpose.SelectedIndex=Array.IndexOf(Enum.GetValues<ReadyObjectScriptGuide.Purpose>(),ReadyObjectScriptGuide.Purpose.Animation);
-            await Until(()=>libraryList.Items.Count==5,"Animation purpose did not include combined scripts.");
+            await Until(()=>libraryList.Items.Count==10,"Animation purpose did not include combined scripts.");
             if(libraryList.Items.Cast<ProjectObjectScriptLibrary.Entry>().Any(e=>!ReadyObjectScriptGuide.Matches(e,ReadyObjectScriptGuide.Purpose.Animation)))
                 throw new Exception("Wrong ready script purpose.");
             var guide=(ProjectObjectScriptLibrary.Entry)libraryList.SelectedItem!;
             if(!Find<TextBlock>(library,"ObjectScriptLibraryPreview").Text!.Contains(ReadyObjectScriptGuide.Description(guide)))
                 throw new Exception("Ready script guide missing from preview.");
             purpose.SelectedIndex=0;
-            await Until(()=>libraryList.Items.Count==44,"Purpose reset lost ready scripts.");
+            await Until(()=>libraryList.Items.Count==54,"Purpose reset lost ready scripts.");
             Find<TextBox>(library,"ObjectScriptLibrarySearch").Text=EditorLocalization.Get("BuiltinScriptVisibilityToggle");
             await Until(()=>libraryList.Items.Count==1&&libraryConfirm.IsEnabled,"Ready built-in script not selectable.");
             var selectedBuiltIn=(ProjectObjectScriptLibrary.Entry)libraryList.SelectedItem!;
@@ -3416,28 +3416,81 @@ public partial class MainWindow
     private static void VerifyBuiltInObjectScriptCatalog()
     {
         var entries=BuiltInObjectScriptCatalog.Create();
-        if(entries.Length!=44||entries.Select(e=>e.File).Distinct(StringComparer.Ordinal).Count()!=44||
+        if(entries.Length!=54||entries.Select(e=>e.File).Distinct(StringComparer.Ordinal).Count()!=54||
             entries.Any(e=>!e.IsBuiltIn||e.Package is null||e.Digest is null||ReadyObjectScriptGuide.Find(e) is null))
             throw new Exception("Built-in object script catalogue is incomplete.");
         foreach(var entry in entries)
         {
             var package=GraphObjectScriptPackageFile.Parse(GraphObjectScriptPackageFile.Serialize(entry.Package!));
             var required=GraphObjectScriptPackageFile.RequiredComponents(package);
-            Guid target=Guid.NewGuid();
+            Guid target=Guid.NewGuid(),other=Guid.NewGuid(),clip=Guid.NewGuid(),marker=Guid.NewGuid();
             HashSet<Guid> If(GraphObjectScriptPackageFile.Components flag)=>required.HasFlag(flag) ? [target] : [];
-            var graph=SceneGraphDraft.Create("Built-in",package.Events.Any(e=>SceneGraphDraft.IsTrigger(e.EventTypeId)) ? [target] : [],
-                sceneEntities:[target],sceneTargets:[target],sceneAnimations:If(GraphObjectScriptPackageFile.Components.Animation),
-                dynamicBodies:required.HasFlag(GraphObjectScriptPackageFile.Components.AngularBody)?[target]:If(GraphObjectScriptPackageFile.Components.DynamicBody),angularBodies:If(GraphObjectScriptPackageFile.Components.AngularBody),
+            var pairSlots=GraphObjectScriptPairBindings.Read(package);
+            var animationSlots=GraphObjectScriptAnimationBindings.Read(package);
+            bool sensor=pairSlots.Any(slot=>slot.Uses.Any(use=>GraphNodeTypes.IsSensorEvent(use.Type)));
+            bool ownerFirst=pairSlots.Any(slot=>slot.Uses.Any(use=>use.OwnerFirst));
+            HashSet<Guid> triggers=package.Events.Any(e=>SceneGraphDraft.IsTrigger(e.EventTypeId))?[target]:[];
+            var dynamicBodies=If(GraphObjectScriptPackageFile.Components.DynamicBody);
+            if(required.HasFlag(GraphObjectScriptPackageFile.Components.AngularBody))dynamicBodies.Add(target);
+            if(pairSlots.Length>0)
+            {
+                if(sensor){triggers.Add(ownerFirst?target:other);dynamicBodies.Add(ownerFirst?other:target);}
+                else dynamicBodies.Add(other);
+            }
+            var solid=dynamicBodies.ToHashSet();if(pairSlots.Length>0&&!sensor)solid.Add(target);
+            var clips=new Dictionary<Guid,IReadOnlySet<Guid>>{{target,new HashSet<Guid>{clip}}};
+            var markers=new Dictionary<Guid,IReadOnlySet<Guid>>{{target,new HashSet<Guid>{marker}}};
+            var graph=SceneGraphDraft.Create("Built-in",triggers,
+                sceneEntities:pairSlots.Length>0?[target,other]:[target],sceneTargets:[target],sceneAnimations:If(GraphObjectScriptPackageFile.Components.Animation),
+                dynamicBodies:dynamicBodies,solidBodies:pairSlots.Length>0?solid:null,angularBodies:If(GraphObjectScriptPackageFile.Components.AngularBody),
                 transformTargets:If(GraphObjectScriptPackageFile.Components.FreeTransform),sceneLights:If(GraphObjectScriptPackageFile.Components.Light),
-                sceneEmitters:If(GraphObjectScriptPackageFile.Components.Particles));
+                sceneEmitters:If(GraphObjectScriptPackageFile.Components.Particles),
+                animationClips:animationSlots.Any(slot=>slot.Key.Field=="clip_id")?clips:null,
+                animationMarkers:animationSlots.Any(slot=>slot.Key.Field=="marker_id")?markers:null);
             var before=graph.Document;
             if(graph.ObjectScriptAvailability(package,target) is not null)throw new Exception("Built-in unavailable: "+entry.File);
-            graph.AttachObjectScript(package,target);
+            var pairs=pairSlots.ToDictionary(slot=>slot.Source,slot=>other);
+            var animations=animationSlots.ToDictionary(slot=>slot.Key,slot=>slot.Key.Field=="clip_id"?clip:marker);
+            if(pairSlots.Length+animationSlots.Length>0)
+            {
+                bool rejected=false;
+                try{graph.AttachObjectScript(package,target);}catch(InvalidOperationException){rejected=true;}catch(InvalidDataException){rejected=true;}
+                if(!rejected||!ReferenceEquals(before,graph.Document))throw new Exception("Ready script accepted an unresolved symbol: "+entry.File);
+            }
+            graph.AttachObjectScript(package,target,animationBindings:animations,pairBindings:pairs);
             var authored=graph.Document;
             if(authored.Events.Length!=before.Events.Length+package.Events.Length||
                 SceneGraphDraft.ObjectRuleOwners(authored).Values.Any(owner=>owner!=target))
                 throw new Exception("Built-in attachment lost exact owner: "+entry.File);
-            graph.Compile();graph.Undo(false);
+            var compiled=graph.Compile();
+            if(pairSlots.Length>0)
+            {
+                var bound=compiled.Instantiate();bound.Start();
+                var unrelated=GraphContactPair.Create(target,Guid.NewGuid(),sensor);
+                if(bound.ContactChanged(unrelated,true,GraphCompiler.MaxNodes).Commands.Length!=0)
+                    throw new Exception("Ready pair script listened to unrelated counterpart: "+entry.File);
+                var pair=GraphContactPair.Create(sensor&&ownerFirst?target:other,sensor&&ownerFirst?other:target,sensor);
+                var enter=bound.ContactChanged(pair,true,GraphCompiler.MaxNodes).Commands;
+                if(enter.Length==0||enter.Any(c=>c.EntityId!=target))throw new Exception("Ready pair script did not target Self: "+entry.File);
+                var exit=bound.ContactChanged(pair,false,GraphCompiler.MaxNodes).Commands;
+                if(entry.File is "contact-tint" or "contact-opacity" or "sensor-visitor-opacity")
+                    if(exit.Length!=1||exit[0].EntityId!=target)throw new Exception("Ready pair exit did not restore Self.");
+                if(entry.File=="sensor-zone-sound-once"&&bound.ContactChanged(pair,true,GraphCompiler.MaxNodes).Commands.Length!=0)
+                    throw new Exception("Ready zone one-shot fired again.");
+            }
+            if(animationSlots.Length>0)
+            {
+                var bound=compiled.Instantiate();bound.Start();
+                var wrong=animationSlots[0].Key.Field=="clip_id"
+                    ?bound.AnimationCompleted(target,Guid.NewGuid(),GraphCompiler.MaxNodes).Commands
+                    :bound.AnimationMarker(target,Guid.NewGuid(),GraphCompiler.MaxNodes).Commands;
+                var right=animationSlots[0].Key.Field=="clip_id"
+                    ?bound.AnimationCompleted(target,clip,GraphCompiler.MaxNodes).Commands
+                    :bound.AnimationMarker(target,marker,GraphCompiler.MaxNodes).Commands;
+                if(wrong.Length!=0||right.Length!=1||right[0].EntityId!=target)
+                    throw new Exception("Ready animation slot did not bind exact authored identity: "+entry.File);
+            }
+            graph.Undo(false);
             if(!ReferenceEquals(before,graph.Document))throw new Exception("Built-in attachment was not one Undo.");
         }
         // A ready package attaches to several exact objects without sharing private state.
