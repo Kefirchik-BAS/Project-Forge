@@ -90,6 +90,37 @@ public partial class MainWindow
         SceneBox2D? Box(Guid id) => SceneBox2D.Read(Entity(id));
         try
         {
+            // Ready motion profiles use the real inspector draft, retain geometry/filtering and use ordinary history.
+            RefreshHierarchy(dynamic.Id);
+            var prior=Box(dynamic.Id)!.Value;
+            async Task<BodyMotionPresetWindow> OpenProfile()
+            {
+                Click(ReadyBodyProfileButton);
+                await Until(()=>OwnedWindows.OfType<BodyMotionPresetWindow>().Any(w=>w.IsVisible),"Body profile window did not open.");
+                return OwnedWindows.OfType<BodyMotionPresetWindow>().Single(w=>w.IsVisible);
+            }
+            var profile=await OpenProfile();
+            var profileList=Find<ListBox>(profile,"BodyProfileList");
+            if(profileList.Items.Count!=12)throw new Exception("Ready body profile catalog is incomplete.");
+            var choice=BodyMotionPresets.All.Single(e=>e.Id=="topdown-player");
+            profileList.SelectedItem=choice;
+            await Until(()=>Find<TextBlock>(profile,"BodyProfileDetails").Text?.Contains(choice.Description)==true,"Body profile details did not update.");
+            Click(Find<Button>(profile,"BodyProfileCancel"));
+            await Until(()=>!profile.IsVisible&&IsEnabled,"Body profile cancel did not close.");
+            if(BodyGravityInput.Text!="1"||BodyLockInput.IsChecked==true)throw new Exception("Cancel changed body draft.");
+            Unchanged();
+            profile=await OpenProfile();Find<ListBox>(profile,"BodyProfileList").SelectedItem=choice;
+            Click(Find<Button>(profile,"BodyProfileChoose"));
+            await Until(()=>!profile.IsVisible&&BodyGravityInput.Text=="0"&&BodyLockInput.IsChecked==true,"Body profile did not fill draft.");
+            Unchanged();NoWrites();
+            Click(ColliderApply);
+            await Until(()=>!ReferenceEquals(before,_currentScene),"Body profile ordinary apply did not commit.");
+            var expected=prior with { Density=choice.Density,Friction=choice.Friction,Bounce=choice.Bounce,Gravity=choice.Gravity,
+                LinearDamping=choice.LinearDamping,AngularDamping=choice.AngularDamping,FixedRotation=choice.FixedRotation,
+                Platformer=choice.Platformer,JumpSpeed=choice.JumpSpeed,InitialVelocityX=0,InitialVelocityY=0,InitialAngularVelocity=0 };
+            if(Box(dynamic.Id)!=expected)throw new Exception("Ready body profile altered geometry or lost settings.");
+            MoveHistory(false);Unchanged();NoWrites();
+
             RefreshHierarchy(selectionIds: [whole.Id, locked.Id]);
             if (GroupColliderButton.IsEnabled || GroupColliderMenu.IsEnabled)
                 throw new Exception("Group collider action ignored locked selection.");

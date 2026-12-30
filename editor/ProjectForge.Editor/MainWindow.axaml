@@ -946,6 +946,7 @@
                   <TextBox Grid.Column="1" x:Name="BodyJumpInput" Text="6" ToolTip.Tip="0.1 … 30"/>
                 </Grid>
                 <CheckBox x:Name="BodyLockInput" Content="{DynamicResource BodyLock}"/>
+                <Button x:Name="ReadyBodyProfileButton" Content="{DynamicResource BodyProfileTitle}" Click="OnBodyMotionPreset" HorizontalAlignment="Stretch" ToolTip.Tip="{DynamicResource BodyProfilePrompt}"/>
                 <WrapPanel>
                   <Button Content="{DynamicResource PresetWood}" Tag="wood" Click="OnBodyPreset" Margin="2"/>
                   <Button Content="{DynamicResource PresetRubber}" Tag="rubber" Click="OnBodyPreset" Margin="2"/>
@@ -1063,6 +1064,7 @@
                 <TextBlock Text="{DynamicResource LightConeLabel}" FontSize="11" TextWrapping="Wrap" VerticalAlignment="Center"/>
                 <TextBox x:Name="LightConeInput" Grid.Column="1" Text="360" MaxLength="3" IsEnabled="False"/>
               </Grid>
+              <Button x:Name="ReadyPointLightButton" Content="{DynamicResource LightPresetTitle}" Click="OnPointLightPresetClick" IsEnabled="False"/>
               <TextBlock x:Name="LightStatus" Text="{DynamicResource LightNone}" FontSize="11" TextWrapping="Wrap"/>
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
                 <Button x:Name="ApplyPointLight" Content="{DynamicResource LightApply}" Click="OnPointLightClick" IsEnabled="False"/>

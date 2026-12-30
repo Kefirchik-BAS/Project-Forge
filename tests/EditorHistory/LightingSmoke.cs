@@ -11,6 +11,47 @@ namespace ProjectForge.Editor;
 public partial class MainWindow
 {
     /// <summary>Compare every RGBA byte with the original uncropped raster, including rotated blockers and off-screen sources.</summary>
+    /// <summary>Actual ready-light dialog and one reversible application, with the same mask on a neutral surface.</summary>
+    private async Task VerifyReadyLightPresetsAsync(DirectoryInfo root)
+    {
+        static void Click(Avalonia.Controls.Button button)=>button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
+        static T Find<T>(Avalonia.Controls.Window window,string name) where T:Avalonia.Controls.Control=>
+            window.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+        static async Task Until(Func<bool> done,string error)
+        {for(int i=0;i<250&&!done();i++)await Task.Delay(20);if(!done())throw new Exception(error);}
+        if(PointLightPresets.All.Count!=12||PointLightPresets.All.Any(p=>!p.Settings.IsValid)||
+            PointLightPresets.All.Select(p=>p.Id).Distinct().Count()!=12||PointLightPresets.All.Select(p=>p.Settings).Distinct().Count()!=12)
+            throw new Exception("Invalid ready light catalog.");
+        var selected=PointLightPresets.All.Single(p=>p.Id=="flashlight");
+        var project=await _projectService.CreateAsync(root.FullName,"Ready light preset");
+        await ShowProjectAsync(project);
+        var scene=_currentScene??throw new Exception("Missing ready light scene");
+        var entity=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Ready light fixture"},new ForgeTransform2D(0,0,45,1,1));
+        _currentScene=scene with{Entities=[entity]};
+        RefreshHierarchy(entity.Id);
+        var before=_currentScene;
+        await Until(()=>ReadyPointLightButton.IsEnabled,"Ready light inspector unavailable.");
+        Click(ReadyPointLightButton);
+        await Until(()=>OwnedWindows.Any(w=>w.IsVisible&&w.Name=="LightPresetWindow"),"Light preset picker missing.");
+        var picker=OwnedWindows.Single(w=>w.IsVisible&&w.Name=="LightPresetWindow");
+        var list=Find<Avalonia.Controls.ListBox>(picker,"LightPresetList");
+        list.SelectedItem=selected;
+        await Until(()=>Find<Avalonia.Controls.Image>(picker,"LightPresetPreview").Source is not null&&
+            Find<Avalonia.Controls.TextBlock>(picker,"LightPresetDetails").Text!.Contains("38"),"Exact cone preview missing.");
+        Click(Find<Avalonia.Controls.Button>(picker,"LightPresetCancel"));
+        await Until(()=>!picker.IsVisible,"Light preset cancellation failed.");
+        if(!ReferenceEquals(before,_currentScene))throw new Exception("Cancelled ready light changed the scene.");
+        Click(ReadyPointLightButton);
+        await Until(()=>OwnedWindows.Any(w=>w.IsVisible&&w.Name=="LightPresetWindow"),"Light preset picker did not reopen.");
+        picker=OwnedWindows.Single(w=>w.IsVisible&&w.Name=="LightPresetWindow");
+        Find<Avalonia.Controls.ListBox>(picker,"LightPresetList").SelectedItem=selected;
+        Click(Find<Avalonia.Controls.Button>(picker,"LightPresetApply"));
+        await Until(()=>!picker.IsVisible&&SceneLighting2D.Read(_currentScene!.Entities.Single())==selected.Settings,"Ready light did not apply exact component.");
+        if(ForgeSceneTransform2D.Read(_currentScene!.Entities.Single())!=ForgeSceneTransform2D.Read(entity))throw new Exception("Ready light changed object pose.");
+        MoveHistory(false);
+        if(!ReferenceEquals(before,_currentScene))throw new Exception("Ready light was not one Undo.");
+    }
+
     private static void VerifyLightingRasterOptimization()
     {
         var map = new LightMap2D();

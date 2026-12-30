@@ -25,6 +25,25 @@ public partial class MainWindow
         BodyBounceInput.Text = bounce.ToString("G", CultureInfo.CurrentCulture);
     }
 
+    /// <summary>Choose a ready motion profile for the current dynamic draft, leaving shape and scene history untouched.</summary>
+    private async void OnBodyMotionPreset(object? sender,RoutedEventArgs args)
+    {
+        if(_currentScene is not {} scene||_dragEntityId.HasValue||_switching||_saving||_confirming||
+            _groupSelection.Length>1||ProtectedSelection()||ColliderDynamic.IsChecked!=true||
+            scene.Entities.FirstOrDefault(e=>e.Id==_selectedEntityId) is not {} entity)return;
+        var selected=await new BodyMotionPresetWindow(entity.Name).ShowDialog<BodyMotionPresets.Entry?>(this);
+        if(selected is not {} p||!ReferenceEquals(scene,_currentScene)||_selectedEntityId!=entity.Id||
+            _dragEntityId.HasValue||_switching||_saving||_confirming||_groupSelection.Length>1||
+            ProtectedSelection()||ColliderDynamic.IsChecked!=true)return;
+        static string Number(double value)=>value.ToString("G",CultureInfo.CurrentCulture);
+        BodyDensityInput.Text=Number(p.Density);BodyFrictionInput.Text=Number(p.Friction);
+        BodyBounceInput.Text=Number(p.Bounce);BodyGravityInput.Text=Number(p.Gravity);
+        BodyLinearDampingInput.Text=Number(p.LinearDamping);BodyAngularDampingInput.Text=Number(p.AngularDamping);
+        BodyPlatformInput.IsChecked=p.Platformer;BodyLockInput.IsChecked=p.FixedRotation;BodyJumpInput.Text=Number(p.JumpSpeed);
+        BodyInitialVelocityXInput.Text=BodyInitialVelocityYInput.Text=BodyInitialAngularVelocityInput.Text="0";
+        SetStatus(EditorLocalization.Get("BodyProfileDraftReady"));
+    }
+
     /// <summary>Returns the eight layer toggles in bit order.</summary>
     private CheckBox[] CollisionFilters() =>
         [ColliderFilter1, ColliderFilter2, ColliderFilter3, ColliderFilter4,
