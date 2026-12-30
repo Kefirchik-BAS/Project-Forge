@@ -72,11 +72,10 @@ internal sealed partial class GraphEditorWindow
         void Selection()
         {
             var selected=list.SelectedItem as ProjectObjectScriptLibrary.Entry;
-            bool pairUpdate=entity is null&&selected?.Package is {} package&&GraphObjectScriptPairBindings.Read(package).Length>0;
-            attach.IsEnabled=!busy&&selected?.Package is not null&&!pairUpdate&&!unavailable.ContainsKey(selected);
+            attach.IsEnabled=!busy&&selected?.Package is not null&&!unavailable.ContainsKey(selected);
             preview.Text=selected is null?T("ObjScriptLibrarySelect"):
                 selected.Package is null?T("ObjScriptLibraryInvalid"):
-                T(entity is null?"ObjScriptLibraryUpdateTarget":"ObjScriptLibraryReview")+"\n"+selected.File+"\n"+summaries.GetValueOrDefault(selected,"")+(pairUpdate?"\n"+T("ObjPairTrackingUnavailable"):"")+(entity is null?"":"\n"+(unavailable.GetValueOrDefault(selected)??T("ObjScriptLibraryAvailable")));
+                T(entity is null?"ObjScriptLibraryUpdateTarget":"ObjScriptLibraryReview")+"\n"+selected.File+"\n"+summaries.GetValueOrDefault(selected,"")+(entity is null?"":"\n"+(unavailable.GetValueOrDefault(selected)??T("ObjScriptLibraryAvailable")));
         }
         void Filter()
         {

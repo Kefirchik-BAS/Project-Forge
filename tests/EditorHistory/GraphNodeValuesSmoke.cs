@@ -598,8 +598,9 @@ public partial class MainWindow
             var attach=objects.OwnedWindows.Single(w=>w.IsVisible&&w.Name=="ObjectScriptAttachReview");
             var assign=Find<ComboBox>(attach,"ObjectScriptPair0");
             var attachConfirm=Find<Button>(attach,"ObjectScriptAttachConfirm");
-            if(Find<CheckBox>(attach,"ObjectScriptTrack").IsEnabled||assign.Items.Count!=1||attachConfirm.IsEnabled)
-                throw new Exception("Pair attachment must explicitly bind free counterpart, without tracking.");
+            if(!Find<CheckBox>(attach,"ObjectScriptTrack").IsEnabled||Find<CheckBox>(attach,"ObjectScriptTrack").IsChecked!=true||
+                assign.Items.Count!=1||attachConfirm.IsEnabled)
+                throw new Exception("Tracked pair attachment must explicitly bind a free counterpart.");
             if(!assign.Items.Cast<object>().Single().ToString()!.Contains(b.Id.ToString("N")[..8],StringComparison.Ordinal))
                 throw new Exception("An occupied or foreign sensor participant was offered.");
             assign.SelectedIndex=0;
@@ -611,6 +612,37 @@ public partial class MainWindow
             if(world.ContactChanged(GraphContactPair.Create(sensor.Id,b.Id,true),true,GraphCompiler.MaxNodes).Commands.Single() is not
                 {Kind:GraphGameCommandKind.SetVisible,EntityId:var target,Visible:true}||target!=sensor.Id)
                 throw new Exception("Attached pair routed incorrectly.");
+            var oldPairPackage=await GraphObjectScriptPackageFile.ReadAsync(file);
+            var pairRevision=oldPairPackage with{Name="Updated sensor instance",Nodes=oldPairPackage.Nodes.Select(n=>
+                n.NodeTypeId==GraphNodeTypes.SetVisible&&n.Properties["visible"].GetBoolean()?
+                    n with{Properties=new(n.Properties){["visible"]=System.Text.Json.JsonSerializer.SerializeToElement(false)}}:n).ToArray()};
+            var pairRevisionFile=await ProjectObjectScriptLibrary.SaveNewAsync(project,pairRevision);
+            objects=await OpenObjects(sensor.Id);
+            Click(Find<Button>(objects,"ObjectScriptLibraryUpdate"));
+            await Until(()=>objects.OwnedWindows.Any(w=>w.IsVisible&&w.Name=="ObjectScriptLibraryWindow"),"Pair update library unavailable.");
+            var pairLibrary=objects.OwnedWindows.Single(w=>w.IsVisible&&w.Name=="ObjectScriptLibraryWindow");
+            Find<TextBox>(pairLibrary,"ObjectScriptLibrarySearch").Text="Updated sensor instance";
+            var pairLibraryConfirm=Find<Button>(pairLibrary,"ObjectScriptLibraryConfirm");
+            await Until(()=>pairLibraryConfirm.IsEnabled&&Find<ListBox>(pairLibrary,"ObjectScriptLibraryList").Items.Count==1,"Pair revision disabled.");
+            Click(pairLibraryConfirm);
+            await Until(()=>objects.OwnedWindows.Any(w=>w.IsVisible&&w.Name=="ObjectScriptUpdateReview"),"Pair update review unavailable.");
+            var pairUpdate=objects.OwnedWindows.Single(w=>w.IsVisible&&w.Name=="ObjectScriptUpdateReview");
+            if(!pairUpdate.GetVisualDescendants().OfType<TextBlock>().Any(x=>x.Text?.Contains(b.Id.ToString("N")[..8])==true&&
+                x.Text.Contains(EditorLocalization.Get("ObjPairTrackingParticipants"))))
+                throw new Exception("Tracked update did not display exact instance counterpart.");
+            Click(pairUpdate.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("ObjSafeOnly"))));
+            var applyPair=pairUpdate.GetVisualDescendants().OfType<Button>().Single(c=>c.Content?.ToString()?.StartsWith(EditorLocalization.Get("ObjSyncApply"),StringComparison.Ordinal)==true);
+            await Until(()=>applyPair.IsEnabled,"Pair update not selectable.");Click(applyPair);
+            await Until(()=>!objects.IsVisible&&!ReferenceEquals(attached,editor.ObjectScriptDocumentForSmoke),"Pair update not applied.");
+            var respected=editor.ObjectScriptDocumentForSmoke;
+            world=new SceneGraphDraft(respected,[sensor.Id],sceneEntities:[a.Id,b.Id,wall.Id,sensor.Id],
+                dynamicBodies:[a.Id,b.Id],solidBodies:[a.Id,b.Id,wall.Id]).Compile().Instantiate();world.Start();
+            if(world.ContactChanged(GraphContactPair.Create(sensor.Id,b.Id,true),true,GraphCompiler.MaxNodes).Commands.Single().Visible||
+                !world.ContactChanged(GraphContactPair.Create(sensor.Id,a.Id,true),true,GraphCompiler.MaxNodes).Commands.Single().Visible)
+                throw new Exception("Tracked pair revision changed another participant.");
+            Click(editor.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
+            await Until(()=>ReferenceEquals(attached,editor.ObjectScriptDocumentForSmoke),"Pair revision not one Undo.");
+            File.Delete(Path.Combine(Path.GetDirectoryName(project.ProjectFilePath)!,pairRevisionFile));
             Click(editor.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
             await Until(()=>ReferenceEquals(updated,editor.ObjectScriptDocumentForSmoke),"Pair attachment not one Undo.");
             Click(editor.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
@@ -889,7 +921,7 @@ public partial class MainWindow
             if(libraryEntry.Package?.Name!="Independent library toggle"||libraryEntry.Package.Events.Length!=2)
                 throw new Exception("Wrong library closure.");
             var duplicate=await ProjectObjectScriptLibrary.SaveNewAsync(project,package);
-            var corruptPath=Path.Combine(libraryFolder,"bad"+GraphObjectScriptPackageFile.Extension);
+            var corruptPath=Path.Combine(libraryFolder,"broken-package-invalid-fixture"+GraphObjectScriptPackageFile.Extension);
             await File.WriteAllTextAsync(corruptPath,"not JSON");
             var catalog=await ProjectObjectScriptLibrary.ReadCatalogAsync(project);
             if(catalog.Incomplete||catalog.Entries.Length!=3||catalog.Entries.Count(e=>e.Package is null)!=1||
@@ -913,7 +945,7 @@ public partial class MainWindow
             eventFilter.SelectedIndex=0;
             compatibleOnly.IsChecked=false;
             await Until(()=>libraryList.Items.Count==3,"Reset lost invalid catalog row.");
-            Find<TextBox>(library,"ObjectScriptLibrarySearch").Text="bad";
+            Find<TextBox>(library,"ObjectScriptLibrarySearch").Text=Path.GetFileName(corruptPath);
             await Until(()=>libraryList.Items.Count==1&&!libraryConfirm.IsEnabled,"Corrupt source selectable.");
             Find<TextBox>(library,"ObjectScriptLibrarySearch").Text="Independent library toggle";
             await Until(()=>libraryList.Items.Count==1&&libraryConfirm.IsEnabled,"Library search did not return selected script.");
@@ -2068,10 +2100,9 @@ public partial class MainWindow
         RejectAttach(null);RejectAttach(new Dictionary<Guid,Guid>{{sensor,wall2},{wall,sensor2}});
         RejectAttach(new Dictionary<Guid,Guid>{{sensor,sensor2},{wall,sensor2}});
         RejectAttach(new Dictionary<Guid,Guid>{{sensor,sensor2},{wall,b}});
-        RejectAttach(exact,true);
         receiver.ValidateObjectScriptAttachment(package,b,animationBindings:animations,pairBindings:exact);
         if(!ReferenceEquals(baseline,receiver.Document)||!ReferenceEquals(original,source.Document))throw new Exception("Pair review altered graph.");
-        var copy=receiver.AttachObjectScript(package,b,animationBindings:animations,pairBindings:exact);
+        var copy=receiver.AttachObjectScript(package,b,track:true,animationBindings:animations,pairBindings:exact);
         var executor=receiver.Compile().Instantiate();executor.Start();
         var sensorPair=GraphContactPair.Create(sensor2,b,true);
         if(executor.ContactChanged(sensorPair,true,GraphCompiler.MaxNodes).Commands.Single() is not
@@ -2101,6 +2132,60 @@ public partial class MainWindow
             throw new Exception("Symmetric contact copy lost actual owner/physical role.");
         copyDraft.Undo(false);
         if(!ReferenceEquals(beforeCopy,copyDraft.Document))throw new Exception("Symmetric copy not one Undo.");
+
+        // One file revision can extend both exact copies without assigning any new external identity.
+        var initial=source.ExportObjectScript(first,a,"Tracked pair",[contact,animation]);
+        Guid c=Guid.NewGuid(),wall3=Guid.NewGuid(),sensor3=Guid.NewGuid(),clip3=Guid.NewGuid();
+        var tracked=SceneGraphDraft.Create("Tracked pairs",[sensor2,sensor3],sceneEntities:[b,c,wall2,wall3,sensor2,sensor3],
+            dynamicBodies:[b,c],solidBodies:[b,c,wall2,wall3],sceneAnimations:[b,c],
+            animationClips:new Dictionary<Guid,IReadOnlySet<Guid>>{{b,new HashSet<Guid>{clip2}},{c,new HashSet<Guid>{clip3}}});
+        tracked.AttachObjectScript(initial,b,track:true,animationBindings:animations,pairBindings:exact);
+        var exactC=new Dictionary<Guid,Guid>{{sensor,sensor3},{wall,wall3}};
+        tracked.AttachObjectScript(initial,c,track:true,animationBindings:new Dictionary<GraphObjectScriptAnimationBindings.Key,Guid>{{new("clip_id",clip),clip3}},pairBindings:exactC);
+        var beforeUpdate=tracked.Document;
+        var tone=package.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.SetOpacity&&n.Properties["percent"].GetInt32()==44);
+        var revision=package with{Nodes=package.Nodes.Select(n=>n.Id==tone.Id?
+            n with{Properties=new(n.Properties){["percent"]=System.Text.Json.JsonSerializer.SerializeToElement(62)}}:n).ToArray()};
+        var reviewed=tracked.CompareScriptFile(revision);
+        if(reviewed.Matched!=2||reviewed.Skipped!=0||reviewed.Edits.Count!=4||
+            !ReferenceEquals(beforeUpdate,tracked.Document)||
+            reviewed.Edits.Single(e=>e.Owner==b&&e.IsWiring).EventPairs![second].Other!=sensor2||
+            reviewed.Edits.Single(e=>e.Owner==c&&e.IsWiring).EventPairs![second].Other!=sensor3)
+            throw new Exception("Shared pair event extension lost instance-specific participant.");
+        var selected=reviewed.Edits.Where(e=>e.Owner==b).ToArray();
+        tracked.ApplyScriptFile(reviewed,selected);
+        var afterB=tracked.Document;
+        var runtime=tracked.Compile().Instantiate();runtime.Start();
+        if(runtime.ContactChanged(GraphContactPair.Create(sensor2,b,true),false,GraphCompiler.MaxNodes).Commands.Single().Visible||
+            runtime.ContactChanged(GraphContactPair.Create(sensor3,c,true),false,GraphCompiler.MaxNodes).Commands.Length!=0||
+            runtime.ContactChanged(GraphContactPair.Create(b,wall2),true,GraphCompiler.MaxNodes).Commands.Single().Value!=62||
+            runtime.ContactChanged(GraphContactPair.Create(c,wall3),true,GraphCompiler.MaxNodes).Commands.Single().Value!=44||
+            runtime.AnimationCompleted(b,clip2,GraphCompiler.MaxNodes).Commands.Single().Value!=77||
+            tracked.CompareScriptFile(revision).Edits.Count!=2)
+            throw new Exception("Pair update overwrote local bindings, clip, or unselected copy.");
+        tracked.Undo(false);
+        if(!ReferenceEquals(beforeUpdate,tracked.Document))throw new Exception("Tracked pair update not one Undo.");
+        tracked.Undo(true);
+        if(!ReferenceEquals(afterB,tracked.Document))throw new Exception("Tracked pair update Redo lost identity.");
+        var occupiedExit=tracked.CreateObjectRule(c,"Local exit",GraphNodeTypes.SensorExit,"",
+            [new(GraphNodeTypes.SetVisible,Visible:true)],[],null,"",0,pairOther:sensor3);
+        if(tracked.CompareScriptFile(revision) is not {Matched:1,Skipped:1,Edits.Count:0}||tracked.Find(occupiedExit) is null)
+            throw new Exception("Tracked revision displaced occupied local pair event.");
+        tracked.Undo(false);
+        var rest=tracked.CompareScriptFile(revision);tracked.ApplyScriptFile(rest,rest.Edits);
+        var persisted=GraphJson.Parse(GraphJson.Serialize(tracked.Document));
+        tracked=new SceneGraphDraft(persisted,[sensor2,sensor3],sceneEntities:[b,c,wall2,wall3,sensor2,sensor3],
+            dynamicBodies:[b,c],solidBodies:[b,c,wall2,wall3],sceneAnimations:[b,c],
+            animationClips:new Dictionary<Guid,IReadOnlySet<Guid>>{{b,new HashSet<Guid>{clip2}},{c,new HashSet<Guid>{clip3}}});
+        if(tracked.CompareScriptFile(revision) is not {Matched:2,Skipped:0,Edits.Count:0})
+            throw new Exception("Tracked pair anchors were not persisted.");
+        Guid changedSymbol=Guid.NewGuid();
+        var changedPair=revision with{Nodes=revision.Nodes.Select(n=>n.NodeTypeId==GraphNodeTypes.ContactEnter?
+            n with{Properties=new(n.Properties){["other_entity_id"]=System.Text.Json.JsonSerializer.SerializeToElement(changedSymbol)}}:n).ToArray()};
+        changedPair=GraphObjectScriptPairBindings.Write(changedPair,GraphObjectScriptPairBindings.Slots(changedPair.Nodes));
+        if(tracked.CompareScriptFile(changedPair) is not {Matched:0,Skipped:2,Edits.Count:0})
+            throw new Exception("Incoming source counterpart silently remapped.");
+        if(!ReferenceEquals(original,source.Document))throw new Exception("Tracked updates mutated source package graph.");
     }
 
     /// <summary>V5 slots are explicit, grouped and never interpreted as an asset with the same name.</summary>
