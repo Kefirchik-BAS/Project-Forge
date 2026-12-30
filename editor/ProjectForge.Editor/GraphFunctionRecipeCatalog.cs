@@ -6,7 +6,7 @@ namespace ProjectForge.Editor;
 /// <summary>Editable, parameter-only starter functions. They are ordinary graph declarations, not special engine operations.</summary>
 internal static class GraphFunctionRecipeCatalog
 {
-    private enum Group { Basic, Resources, States, Motion, Progression, Interface }
+    private enum Group { Basic, Resources, States, Motion, Progression, Interface, Character }
     /// <summary>Build a verified catalog graph; each function is imported through the same portable closure path as a saved scene.</summary>
     internal static GraphDocument Create()=>CreateCore(Group.Basic);
 
@@ -24,6 +24,9 @@ internal static class GraphFunctionRecipeCatalog
 
     /// <summary>List, inventory grid and page navigation as reusable ordinary graph functions.</summary>
     internal static GraphDocument CreateInterface()=>CreateCore(Group.Interface);
+
+    /// <summary>Reusable integer character status and temporary-effect helpers.</summary>
+    internal static GraphDocument CreateCharacter()=>CreateCore(Group.Character);
 
     private static GraphDocument CreateCore(Group group)
     {
@@ -677,9 +680,103 @@ internal static class GraphFunctionRecipeCatalog
             }
         }
 
+
+        else if(group==Group.Character)
+        {
+            // Damage first consumes shield; invalid negatives leave the authored state unchanged.
+            {
+                double y=400;
+                var hp=Param("GraphRecipeHealth",100);var shield=Param("GraphRecipeShield",25);var damage=Param("GraphRecipeDamage",10);
+                var hpLeft=Param("GraphRecipeHealthLeft");var shieldLeft=Param("GraphRecipeShieldLeft");var defeated=Param("GraphRecipeDefeated");
+                var entry=Node(GraphNodeTypes.FunctionEntry,40,y);Declare("GraphRecipeShieldDamage","GraphRecipeShieldDamageHelp",entry,[hp,shield,damage],[hpLeft,shieldLeft,defeated]);
+                var copyHp=Set(hpLeft.Id,hp.Id,1,y);var copyShield=Set(shieldLeft.Id,shield.Id,2,y);
+                var hpOk=CompareValue(GraphNodeTypes.BranchIntGe,hp.Id,0,3,y);var shieldOk=CompareValue(GraphNodeTypes.BranchIntGe,shield.Id,0,4,y);var damageOk=CompareValue(GraphNodeTypes.BranchIntGe,damage.Id,0,5,y);
+                var alive=CompareValue(GraphNodeTypes.BranchIntGt,hp.Id,0,6,y);var covered=Compare(GraphNodeTypes.BranchIntGe,shield.Id,damage.Id,7,y);
+                var spendShield=Arithmetic(GraphNodeTypes.SubtractInt,shieldLeft.Id,damage.Id,8,y);
+                var uncovered=Arithmetic(GraphNodeTypes.SubtractInt,damage.Id,shield.Id,8,y+250);var clearShield=Value(shieldLeft.Id,0,9,y+250);
+                var lethal=Compare(GraphNodeTypes.BranchIntGe,damage.Id,hp.Id,10,y+250);var clearHp=Value(hpLeft.Id,0,11,y+250);
+                var spendHp=Arithmetic(GraphNodeTypes.SubtractInt,hpLeft.Id,damage.Id,11,y+500);var dead=Value(defeated.Id,1,12,y+250);
+                var exit=Node(GraphNodeTypes.ReturnFunction,4330,y+500);
+                Chain(entry,copyHp,copyShield,hpOk);Link(hpOk,shieldOk,"true");Link(hpOk,exit,"false");Link(shieldOk,damageOk,"true");Link(shieldOk,exit,"false");
+                Link(damageOk,alive,"true");Link(damageOk,exit,"false");Link(alive,covered,"true");Link(alive,dead,"false");
+                Link(covered,spendShield,"true");Link(spendShield,exit);Link(covered,uncovered,"false");Chain(uncovered,clearShield,lethal);
+                Link(lethal,clearHp,"true");Chain(clearHp,dead,exit);Link(lethal,spendHp,"false");Link(spendHp,exit);
+            }
+            // Regeneration never revives or exceeds capacity; return the actual applied gain.
+            {
+                double y=1500;
+                var hp=Param("GraphRecipeHealth",75);var cap=Param("GraphRecipeMaximum",100);var amount=Param("GraphRecipeAmount",5);var enabled=Param("GraphRecipeEnabled",1);
+                var result=Param("GraphRecipeHealthLeft");var gained=Param("GraphRecipeGained");
+                var entry=Node(GraphNodeTypes.FunctionEntry,40,y);Declare("GraphRecipeRegenerateHealth","GraphRecipeRegenerateHealthHelp",entry,[hp,cap,amount,enabled],[result,gained]);
+                var copy=Set(result.Id,hp.Id,1,y);var live=CompareValue(GraphNodeTypes.BranchIntGt,hp.Id,0,2,y);var capacity=Compare(GraphNodeTypes.BranchIntLe,hp.Id,cap.Id,3,y);
+                var positive=CompareValue(GraphNodeTypes.BranchIntGe,amount.Id,0,4,y);var on=CompareValue(GraphNodeTypes.BranchIntNe,enabled.Id,0,5,y);
+                var room=Arithmetic(GraphNodeTypes.SubtractInt,cap.Id,hp.Id,6,y);var fits=Compare(GraphNodeTypes.BranchIntLe,amount.Id,cap.Id,7,y);
+                var full=Set(gained.Id,amount.Id,8,y);var limited=Set(gained.Id,cap.Id,8,y+250);var add=Arithmetic(GraphNodeTypes.AddInt,result.Id,gained.Id,9,y);
+                var exit=Node(GraphNodeTypes.ReturnFunction,3340,y+250);
+                Chain(entry,copy,live);Link(live,capacity,"true");Link(live,exit,"false");Link(capacity,positive,"true");Link(capacity,exit,"false");
+                Link(positive,on,"true");Link(positive,exit,"false");Link(on,room,"true");Link(on,exit,"false");Chain(room,fits);
+                Link(fits,full,"true");Link(fits,limited,"false");Link(full,add);Link(limited,add);Link(add,exit);
+            }
+            // Gate a held action on both the request and a separate allow flag; no negative cost can refill stamina.
+            {
+                double y=2500;
+                var stamina=Param("GraphRecipeStamina",100);var cost=Param("GraphRecipeCost",1);var requested=Param("GraphRecipeRequested",1);var allowed=Param("GraphRecipeEnabled",1);
+                var remaining=Param("GraphRecipeRemaining");var active=Param("GraphRecipeActive");
+                var entry=Node(GraphNodeTypes.FunctionEntry,40,y);Declare("GraphRecipeStaminaGate","GraphRecipeStaminaGateHelp",entry,[stamina,cost,requested,allowed],[remaining,active]);
+                var copy=Set(remaining.Id,stamina.Id,1,y);var request=CompareValue(GraphNodeTypes.BranchIntNe,requested.Id,0,2,y);var permit=CompareValue(GraphNodeTypes.BranchIntNe,allowed.Id,0,3,y);
+                var positive=CompareValue(GraphNodeTypes.BranchIntGe,cost.Id,0,4,y);var enough=Compare(GraphNodeTypes.BranchIntGe,stamina.Id,cost.Id,5,y);
+                var spend=Arithmetic(GraphNodeTypes.SubtractInt,remaining.Id,cost.Id,6,y);var activate=Value(active.Id,1,7,y);var exit=Node(GraphNodeTypes.ReturnFunction,2680,y+250);
+                Chain(entry,copy,request);Link(request,permit,"true");Link(request,exit,"false");Link(permit,positive,"true");Link(permit,exit,"false");
+                Link(positive,enough,"true");Link(positive,exit,"false");Link(enough,spend,"true");Link(enough,exit,"false");Chain(spend,activate,exit);
+            }
+            // The ending flag fires only on a real positive-to-zero duration transition.
+            {
+                double y=3400;
+                var duration=Param("GraphRecipeDuration",60);var elapsed=Param("GraphRecipeElapsed",1);
+                var left=Param("GraphRecipeRemaining");var active=Param("GraphRecipeActive");var ended=Param("GraphRecipeEnded");
+                var entry=Node(GraphNodeTypes.FunctionEntry,40,y);Declare("GraphRecipeEffectTick","GraphRecipeEffectTickHelp",entry,[duration,elapsed],[left,active,ended]);
+                var copy=Set(left.Id,duration.Id,1,y);var present=CompareValue(GraphNodeTypes.BranchIntGt,duration.Id,0,2,y);
+                var enabled=Value(active.Id,1,3,y);var forward=CompareValue(GraphNodeTypes.BranchIntGe,elapsed.Id,0,4,y);
+                var expires=Compare(GraphNodeTypes.BranchIntGe,elapsed.Id,duration.Id,5,y);var zero=Value(left.Id,0,6,y);
+                var disable=Value(active.Id,0,7,y);var finish=Value(ended.Id,1,8,y);var spend=Arithmetic(GraphNodeTypes.SubtractInt,left.Id,elapsed.Id,6,y+250);
+                var exit=Node(GraphNodeTypes.ReturnFunction,3010,y+250);
+                Chain(entry,copy,present);Link(present,enabled,"true");Link(present,exit,"false");Chain(enabled,forward);Link(forward,expires,"true");Link(forward,exit,"false");
+                Link(expires,zero,"true");Chain(zero,disable,finish,exit);Link(expires,spend,"false");Link(spend,exit);
+            }
+            // Add one status stack to a bounded count and retain the longer of old/refreshed durations.
+            {
+                double y=4300;
+                var current=Param("GraphRecipeStacks");var cap=Param("GraphRecipeMaximum",3);var time=Param("GraphRecipeDuration");var refresh=Param("GraphRecipeRefreshDuration",60);
+                var stacks=Param("GraphRecipeStacksAfter");var duration=Param("GraphRecipeRemaining");var valid=Param("GraphRecipeValid");
+                var entry=Node(GraphNodeTypes.FunctionEntry,40,y);Declare("GraphRecipeEffectStack","GraphRecipeEffectStackHelp",entry,[current,cap,time,refresh],[stacks,duration,valid]);
+                var init=Set(stacks.Id,current.Id,1,y);var initTime=Set(duration.Id,time.Id,2,y);
+                var nonnegative=CompareValue(GraphNodeTypes.BranchIntGe,current.Id,0,3,y);var positive=CompareValue(GraphNodeTypes.BranchIntGt,cap.Id,0,4,y);
+                var countOk=Compare(GraphNodeTypes.BranchIntLe,current.Id,cap.Id,5,y);var timeOk=CompareValue(GraphNodeTypes.BranchIntGe,time.Id,0,6,y);var refreshOk=CompareValue(GraphNodeTypes.BranchIntGt,refresh.Id,0,7,y);
+                var room=Compare(GraphNodeTypes.BranchIntLt,current.Id,cap.Id,8,y);var add=ArithmeticValue(GraphNodeTypes.AddInt,stacks.Id,1,9,y);
+                var longer=Compare(GraphNodeTypes.BranchIntGt,refresh.Id,time.Id,10,y);var extend=Set(duration.Id,refresh.Id,11,y);
+                var ok=Value(valid.Id,1,12,y);var exit=Node(GraphNodeTypes.ReturnFunction,4330,y+250);
+                Chain(entry,init,initTime,nonnegative);Link(nonnegative,positive,"true");Link(nonnegative,exit,"false");Link(positive,countOk,"true");Link(positive,exit,"false");
+                Link(countOk,timeOk,"true");Link(countOk,exit,"false");Link(timeOk,refreshOk,"true");Link(timeOk,exit,"false");Link(refreshOk,room,"true");Link(refreshOk,exit,"false");
+                Link(room,add,"true");Link(room,longer,"false");Link(add,longer);Link(longer,extend,"true");Link(longer,ok,"false");Chain(extend,ok,exit);
+            }
+            // Revive only exactly zero health, positive capacity and an explicit allow flag.
+            {
+                double y=5300;
+                var health=Param("GraphRecipeHealth");var cap=Param("GraphRecipeMaximum",100);var restore=Param("GraphRecipeAmount",25);var permit=Param("GraphRecipeEnabled",1);
+                var result=Param("GraphRecipeHealthLeft");var revived=Param("GraphRecipeRevived");
+                var entry=Node(GraphNodeTypes.FunctionEntry,40,y);Declare("GraphRecipeRevive","GraphRecipeReviveHelp",entry,[health,cap,restore,permit],[result,revived]);
+                var copy=Set(result.Id,health.Id,1,y);var dead=CompareValue(GraphNodeTypes.BranchIntEq,health.Id,0,2,y);var maxOk=CompareValue(GraphNodeTypes.BranchIntGt,cap.Id,0,3,y);
+                var amountOk=CompareValue(GraphNodeTypes.BranchIntGt,restore.Id,0,4,y);var allowed=CompareValue(GraphNodeTypes.BranchIntNe,permit.Id,0,5,y);
+                var fits=Compare(GraphNodeTypes.BranchIntLe,restore.Id,cap.Id,6,y);var normal=Set(result.Id,restore.Id,7,y);var limited=Set(result.Id,cap.Id,7,y+250);
+                var ok=Value(revived.Id,1,8,y);var exit=Node(GraphNodeTypes.ReturnFunction,3010,y+250);
+                Chain(entry,copy,dead);Link(dead,maxOk,"true");Link(dead,exit,"false");Link(maxOk,amountOk,"true");Link(maxOk,exit,"false");Link(amountOk,allowed,"true");Link(amountOk,exit,"false");
+                Link(allowed,fits,"true");Link(allowed,exit,"false");Link(fits,normal,"true");Link(fits,limited,"false");Link(normal,ok);Link(limited,ok);Link(ok,exit);
+            }
+        }
+
         // Catalog functions are not called until the user imports and wires one into a scene.
         var start=Node(GraphNodeTypes.Start,40,40);var end=Node(GraphNodeTypes.End,370,40);Link(start,end);
-        var graph=new GraphDocument{Format="forge-graph",SchemaVersion=1,GraphId=Guid.NewGuid(),Name=T(group switch{Group.Resources=>"GraphFunctionLibraryGameplay",Group.States=>"GraphFunctionLibraryStates",Group.Motion=>"GraphFunctionLibraryMotion",Group.Progression=>"GraphFunctionLibraryProgression",Group.Interface=>"GraphFunctionLibraryInterface",_=>"GraphFunctionLibraryBuiltIn"}),
+        var graph=new GraphDocument{Format="forge-graph",SchemaVersion=1,GraphId=Guid.NewGuid(),Name=T(group switch{Group.Resources=>"GraphFunctionLibraryGameplay",Group.States=>"GraphFunctionLibraryStates",Group.Motion=>"GraphFunctionLibraryMotion",Group.Progression=>"GraphFunctionLibraryProgression",Group.Interface=>"GraphFunctionLibraryInterface",Group.Character=>"GraphFunctionLibraryCharacter",_=>"GraphFunctionLibraryBuiltIn"}),
             Variables=[],Functions=functions.Select(f=>f.Write()).ToArray(),Events=[new GraphEvent{Id=Guid.NewGuid(),
                 EntryNodeId=start.Id,EventTypeId=GraphNodeTypes.Start,Name="Start",PayloadParameters=[]}],
             Nodes=nodes.ToArray(),Connections=edges.ToArray(),ExposedParameters=[]};

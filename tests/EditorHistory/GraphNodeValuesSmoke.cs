@@ -17,7 +17,11 @@ public partial class MainWindow
         VerifyRuleProjection();
         VerifyObjectBranchUpdates();
         VerifyTrackedScriptUpdates();
-        if(Environment.GetEnvironmentVariable("FORGE_TEST_BACKEND_PROFILE")!="1")VerifyInterfaceFunctionRecipes();
+        if(Environment.GetEnvironmentVariable("FORGE_TEST_BACKEND_PROFILE")!="1")
+        {
+            VerifyInterfaceFunctionRecipes();
+            VerifyCharacterFunctionRecipes();
+        }
         await VerifyObjectScriptPackageUiAsync(root);
         await VerifyObjectPairRuleUiAsync(root);
         await VerifyParameterRuleRecipeUiAsync(root);
@@ -544,6 +548,10 @@ public partial class MainWindow
             await Until(()=>P<ListBox>("GraphQuickAddResults").Items.Count==6,"Interface group did not expose six functions.");
             P<TextBox>("GraphQuickAddSearch").Text=EditorLocalization.Get("GraphRecipePageRange");
             await Until(()=>P<ListBox>("GraphQuickAddResults").Items.Count==1&&P<Button>("GraphQuickAddConfirm").IsEnabled,"Page range function not found.");
+            P<TextBox>("GraphQuickAddSearch").Text=EditorLocalization.Get("GraphFunctionLibraryCharacter");
+            await Until(()=>P<ListBox>("GraphQuickAddResults").Items.Count==6,"Character group did not expose six functions.");
+            P<TextBox>("GraphQuickAddSearch").Text=EditorLocalization.Get("GraphRecipeShieldDamage");
+            await Until(()=>P<ListBox>("GraphQuickAddResults").Items.Count==1&&P<Button>("GraphQuickAddConfirm").IsEnabled,"Shield damage function not found.");
             Click(P<Button>("GraphQuickAddCancel"));await Until(()=>!palette!.IsVisible,"Gameplay palette cancel failed.");
             if(!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke))throw new Exception("Gameplay browsing changed draft.");
             await Task.Delay(50);
@@ -590,6 +598,12 @@ public partial class MainWindow
             L<TextBox>("GraphFunctionLibrarySearch").Text=EditorLocalization.Get("GraphRecipePageRange");
             await Until(()=>L<ComboBox>("GraphFunctionLibraryPicker").Items.Count==1&&
                 L<TextBlock>("GraphFunctionLibraryInfo").Text!.Contains(EditorLocalization.Get("GraphRecipeEndIndex")),"Interface function preview missing.");
+            L<TextBox>("GraphFunctionLibrarySearch").Text="";
+            SelectLibrary("GraphFunctionLibraryCharacter");
+            await Until(()=>L<ComboBox>("GraphFunctionLibraryPicker").Items.Count==6,"Character library selection missing.");
+            L<TextBox>("GraphFunctionLibrarySearch").Text=EditorLocalization.Get("GraphRecipeShieldDamage");
+            await Until(()=>L<ComboBox>("GraphFunctionLibraryPicker").Items.Count==1&&
+                L<TextBlock>("GraphFunctionLibraryInfo").Text!.Contains(EditorLocalization.Get("GraphRecipeShieldLeft")),"Character status function preview missing.");
             library!.Close();await Until(()=>!library.IsVisible,"Library did not close.");
             if(!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke))throw new Exception("Gameplay library browsing changed graph.");
             Click(Find<ToggleButton>("GraphSidebarNavigationTab"));
@@ -3102,6 +3116,46 @@ public partial class MainWindow
         Check("GraphRecipeGridCell",[int.MaxValue-1,1,int.MaxValue],[int.MaxValue-1,0,1]);
         Check("GraphRecipeGridCell",[int.MaxValue-1,int.MaxValue,int.MaxValue],[0,int.MaxValue-1,1]);
         Check("GraphRecipeGridCell",[-1,4,10],[-1,-1,0]);
+    }
+
+    /// <summary>Import and call the character helpers through the normal portable graph path, including Int32 boundaries.</summary>
+    private static void VerifyCharacterFunctionRecipes()
+    {
+        var catalog=GraphFunctionRecipeCatalog.CreateCharacter();
+        var functions=new SceneGraphDraft(catalog,[]).LocalFunctions();
+        if(functions.Length!=6||catalog.Variables.Length!=0)throw new Exception("Character catalog scope.");
+        void Check(string key,int[] args,int[] expected)
+        {
+            var function=functions.Single(f=>f.Name==EditorLocalization.Get(key));var package=GraphFunctionPackage.Capture(catalog,function.Id);
+            var draft=SceneGraphDraft.Create("Character helper",[]);var start=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
+            var inputs=function.Inputs.Select((p,i)=>(p.Id,Value:System.Text.Json.JsonSerializer.SerializeToElement(args[i]))).ToDictionary(p=>p.Id,p=>p.Value);
+            var outputs=function.Outputs.Select((p,i)=>(p.Id,Name:"Result "+i)).ToDictionary(p=>p.Id,p=>p.Name);
+            draft.InsertReadyFunction(package,start,"out",new(){X=500,Y=800},new(){X=500,Y=100},new(inputs,new Dictionary<Guid,Guid>(),outputs));
+            var instance=draft.Compile().Instantiate();instance.Start();
+            var actual=expected.Select((_,i)=>instance.ReadInt(draft.Document.Variables.Single(v=>v.Name=="Result "+i).Id)).ToArray();
+            if(!actual.SequenceEqual(expected))throw new Exception(key+" ["+string.Join(",",args)+"] -> "+string.Join(",",actual));
+        }
+        Check("GraphRecipeShieldDamage",[100,20,10],[100,10,0]);Check("GraphRecipeShieldDamage",[100,20,35],[85,0,0]);
+        Check("GraphRecipeShieldDamage",[15,20,35],[0,0,1]);Check("GraphRecipeShieldDamage",[0,20,35],[0,20,1]);
+        Check("GraphRecipeShieldDamage",[int.MaxValue,0,int.MaxValue],[0,0,1]);Check("GraphRecipeShieldDamage",[1,int.MaxValue,int.MaxValue],[1,0,0]);
+        Check("GraphRecipeShieldDamage",[25,3,-1],[25,3,0]);
+        Check("GraphRecipeRegenerateHealth",[75,100,10,1],[85,10]);Check("GraphRecipeRegenerateHealth",[95,100,10,1],[100,5]);
+        Check("GraphRecipeRegenerateHealth",[0,100,25,1],[0,0]);Check("GraphRecipeRegenerateHealth",[95,100,10,0],[95,0]);
+        Check("GraphRecipeRegenerateHealth",[int.MaxValue-1,int.MaxValue,int.MaxValue,1],[int.MaxValue,1]);
+        Check("GraphRecipeRegenerateHealth",[10,9,10,1],[10,0]);Check("GraphRecipeRegenerateHealth",[10,100,-1,1],[10,0]);
+        Check("GraphRecipeStaminaGate",[10,5,1,1],[5,1]);Check("GraphRecipeStaminaGate",[4,5,1,1],[4,0]);
+        Check("GraphRecipeStaminaGate",[10,5,0,1],[10,0]);Check("GraphRecipeStaminaGate",[10,5,1,0],[10,0]);
+        Check("GraphRecipeStaminaGate",[int.MaxValue,int.MaxValue,1,1],[0,1]);Check("GraphRecipeStaminaGate",[1,-10,1,1],[1,0]);
+        Check("GraphRecipeEffectTick",[60,1],[59,1,0]);Check("GraphRecipeEffectTick",[1,1],[0,0,1]);
+        Check("GraphRecipeEffectTick",[0,1],[0,0,0]);Check("GraphRecipeEffectTick",[10,-1],[10,1,0]);
+        Check("GraphRecipeEffectTick",[int.MaxValue,int.MaxValue],[0,0,1]);Check("GraphRecipeEffectTick",[int.MinValue,1],[int.MinValue,0,0]);
+        Check("GraphRecipeEffectStack",[1,3,30,60],[2,60,1]);Check("GraphRecipeEffectStack",[3,3,90,60],[3,90,1]);
+        Check("GraphRecipeEffectStack",[int.MaxValue,int.MaxValue,0,int.MaxValue],[int.MaxValue,int.MaxValue,1]);
+        Check("GraphRecipeEffectStack",[0,0,0,60],[0,0,0]);Check("GraphRecipeEffectStack",[3,2,90,60],[3,90,0]);
+        Check("GraphRecipeRevive",[0,100,25,1],[25,1]);Check("GraphRecipeRevive",[0,100,125,1],[100,1]);
+        Check("GraphRecipeRevive",[1,100,25,1],[1,0]);Check("GraphRecipeRevive",[0,100,25,0],[0,0]);
+        Check("GraphRecipeRevive",[0,int.MaxValue,int.MaxValue,1],[int.MaxValue,1]);
+        Check("GraphRecipeRevive",[0,0,25,1],[0,0]);Check("GraphRecipeRevive",[-1,100,25,1],[-1,0]);
     }
 
     /// <summary>Transfer selected literals across independent branches and retain per-object state.</summary>
