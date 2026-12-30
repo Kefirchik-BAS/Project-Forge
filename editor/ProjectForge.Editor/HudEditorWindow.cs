@@ -125,6 +125,20 @@ internal sealed partial class HudEditorWindow : Window
         var findRow=new Grid {ColumnDefinitions=new("*,Auto"),ColumnSpacing=3};
         findRow.Children.Add(find);Grid.SetColumn(next,1);findRow.Children.Add(next);
         listPanel.Children.Add(findRow);
+        // Keep string items and indices stable. Only ambiguous captions need an identity line.
+        _list.ItemTemplate=new Avalonia.Controls.Templates.FuncDataTemplate<string>((caption,_)=>{
+            if(caption is null)return new Border();
+            var parts=caption.Split('\n');
+            var row=new StackPanel {Spacing=2};
+            row.Children.Add(new TextBlock {Text=parts[0],TextTrimming=TextTrimming.CharacterEllipsis});
+            if(parts.Length==2)
+            {
+                row.Children.Add(new TextBlock {Text="#"+parts[1][..8],FontSize=11,Foreground=Brush.Parse("#FFC070")});
+                ToolTip.SetTip(row,parts[0]+" · "+parts[1]);
+            }
+            else ToolTip.SetTip(row,parts[0]);
+            return row;
+        });
         Grid.SetRow(_list,1);listPanel.Children.Add(_list);
         // Keep original indices intact for drag, resize and multi-selection. Commit only on navigation.
         void FindElement(int direction)
@@ -347,9 +361,14 @@ internal sealed partial class HudEditorWindow : Window
     private void Refresh(int index)
     {
         _refreshing = true;
-        _list.ItemsSource = Items.Select(t => (t is HudButton ? "▣ " : t is HudMeter ? "▰ " : t is HudImage ? "▧ " : "") +
-            t.Text.Replace('\n', ' ')[..Math.Min(40,t.Text.Length)]+(t.HiddenAtStart?" · "+T("HudStartHiddenShort"):"")+
+        var elements=Items;
+        var captions = elements.Select(t => (t is HudButton ? "▣ " : t is HudMeter ? "▰ " : t is HudImage ? "▧ " : "") +
+            t.Text.Replace('\n', ' ').Replace('\r', ' ')[..Math.Min(40,t.Text.Length)]+(t.HiddenAtStart?" · "+T("HudStartHiddenShort"):"")+
             (t is HudButton{DisabledAtStart:true}?" · "+T("HudStartDisabledShort"):"")).ToArray();
+        var duplicates=captions.GroupBy(x=>x,StringComparer.OrdinalIgnoreCase).Where(g=>g.Count()>1)
+            .Select(g=>g.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        _list.ItemsSource=captions.Select((caption,i)=>duplicates.Contains(caption)
+            ?caption+"\n"+elements[i].Id.ToString("D"):caption).ToArray();
         _list.SelectedIndex = Items.Length == 0 ? -1 : Math.Clamp(index, 0, Items.Length - 1);
         _refreshing = false;
         LoadSelection();

@@ -5110,6 +5110,8 @@ public partial class MainWindow
             if(hud is null)throw new Exception("HUD diagnostic did not open HUD editor");
             var list=hud.GetVisualDescendants().OfType<ListBox>().Single(x=>x.Name=="HudElementList");
             if(list.SelectedIndex!=1)throw new Exception("HUD editor did not select diagnosed second image");
+            if(list.Items.OfType<string>().Distinct().Count()!=list.ItemCount)
+                throw new Exception("HUD duplicate captions are indistinguishable");
             CaptureTestWindow(hud,"inspection-hud-selected");
             hud.Close();await task;
             if(!ReferenceEquals(active,_currentScene)||_selectedEntityId.HasValue||_history.CanUndo||
