@@ -10,9 +10,51 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>A duplicate caption cannot route an event to the wrong HUD button; creation is one reversible edit.</summary>
+    private static void VerifyHudButtonEventTools()
+    {
+        Guid a=Guid.Parse("00000000-0000-0000-0000-000000000001"),b=Guid.Parse("00000000-0000-0000-0000-000000000002");
+        var draft=SceneGraphDraft.Create("HUD events",[],sceneButtons:[a,b]);
+        var before=draft.Document;
+        if(!draft.CanCreateHudButtonEvent(a)||!draft.CanCreateHudButtonEvent(b)||draft.CanCreateHudButtonEvent(Guid.NewGuid()))
+            throw new Exception("HUD button availability differs from saved identities");
+        var entry=draft.CreateHudButtonEvent(b,40,400,300);
+        var added=draft.Document;
+        if(draft.HudButtonEvent(b)!=entry||draft.HudButtonEvent(a)!=null||draft.CanCreateHudButtonEvent(b)||
+            added.Nodes.Length!=before.Nodes.Length+2||added.Connections.Length!=before.Connections.Length+1||
+            !before.Nodes.All(n=>added.Nodes.Contains(n))||!before.Connections.All(c=>added.Connections.Contains(c)))
+            throw new Exception("HUD event creation changed unrelated nodes or targeted wrong button");
+        draft.Compile();
+        draft.Undo(false);
+        if(!ReferenceEquals(draft.Document,before)||draft.CanUndo)throw new Exception("HUD event requires more than one Undo");
+        draft.Undo(true);
+        if(!ReferenceEquals(draft.Document,added))throw new Exception("HUD event redo changed authored identities");
+        foreach(var action in Enum.GetValues<HudButtonAction>().Where(v=>v!=HudButtonAction.Empty))
+        {
+            var scene=Guid.NewGuid();var element=Guid.NewGuid();
+            var recipe=SceneGraphDraft.Create("HUD recipe",[],sceneTargets:[scene],sceneButtons:[a,b],hudElements:[a,b,element]);
+            var baseline=recipe.Document;
+            Guid? target=action switch
+            {
+                HudButtonAction.ShowElement or HudButtonAction.HideElement=>element,
+                HudButtonAction.EnableButton or HudButtonAction.DisableButton=>a,
+                HudButtonAction.ChangeScene=>scene,
+                _=>null
+            };
+            var id=recipe.CreateHudButtonEvent(b,40,400,700,action,target,"Message",350);
+            var node=recipe.Document.Nodes.Single(n=>!baseline.Nodes.Contains(n)&&n.Id!=id&&n.NodeTypeId!=GraphNodeTypes.End);
+            if(node.NodeTypeId!=SceneGraphDraft.HudButtonActionNode(action)||recipe.HudButtonEvent(a)!=null||
+                recipe.Document.Connections.Length!=baseline.Connections.Length+2)
+                throw new Exception("HUD ready action did not create an exact ordinary event branch");
+            recipe.Compile();recipe.Undo(false);
+            if(!ReferenceEquals(recipe.Document,baseline)||recipe.CanUndo)throw new Exception("HUD ready action did not undo atomically");
+        }
+    }
+
     /// <summary>Capture actual integer writes/comparisons, verify the bound and read live and retained events through F5 controls.</summary>
     private async Task VerifyGraphNodeValuesAsync(DirectoryInfo root)
     {
+        VerifyHudButtonEventTools();
         VerifyObjectEventBranches();
         VerifyRuleProjection();
         VerifyObjectBranchUpdates();
