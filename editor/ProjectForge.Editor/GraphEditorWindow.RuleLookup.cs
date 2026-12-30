@@ -9,7 +9,7 @@ namespace ProjectForge.Editor;
 
 internal sealed partial class GraphEditorWindow
 {
-    private sealed record RuleHit(Guid Root,Guid Node,string Path,string Caption,string Search,int Kind);
+    private sealed record RuleHit(Guid Root,Guid Node,string Path,string Caption,string Search,int Kind,Guid[] Objects);
     private string _lastRuleSearch="";
 
     /// <summary>Build a temporary index from the open draft, including unsaved edits and typed object links.</summary>
@@ -53,7 +53,7 @@ internal sealed partial class GraphEditorWindow
                 int kind=step.Kind switch {GraphRuleProjection.StepKind.Entry=>1,GraphRuleProjection.StepKind.Condition=>2,_=>3};
                 string search=path+" "+caption+" "+root.Id+" "+node.Id+" "+node.Id.ToString("N")+" "+
                     string.Join(" ",ids)+" "+string.Join(" ",fields)+" "+_draft.NodeNote(node.Id);
-                result.Add(new(root.Id,node.Id,path,caption,search,kind));
+                result.Add(new(root.Id,node.Id,path,caption,search,kind,ids.ToArray()));
             }
         }
         return result;
@@ -71,7 +71,19 @@ internal sealed partial class GraphEditorWindow
             Text=string.IsNullOrWhiteSpace(_ruleFilter.Text)?_lastRuleSearch:_ruleFilter.Text};
         var kinds=new ComboBox {Name="RuleLookupKind",ItemsSource=new[]{T("RuleLookupAll"),T("RuleLookupEntries"),T("RuleLookupTests"),T("RuleLookupSteps")},SelectedIndex=0};
         var top=new DockPanel();DockPanel.SetDock(kinds,Dock.Right);top.Children.Add(kinds);top.Children.Add(filter);
-        grid.Children.Add(top);
+        // Match typed links by identity even when several objects share a name.
+        var names=_scene.Entities.ToDictionary(e=>e.Id,e=>e.Name);
+        var targets=index.SelectMany(h=>h.Objects).Distinct()
+            .OrderBy(id=>names.GetValueOrDefault(id),StringComparer.CurrentCultureIgnoreCase).ThenBy(id=>id).ToArray();
+        var scope=new ComboBox {Name="RuleLookupObject",HorizontalAlignment=HorizontalAlignment.Stretch,
+            ItemsSource=targets.Select(id=>(names.GetValueOrDefault(id)??T("GraphMissing"))+" ["+id.ToString("N")[..8]+"]")
+                .Prepend(T("RuleLookupObjects")).ToArray(),SelectedIndex=0,IsEnabled=targets.Length>0};
+        var current=(_ruleRoot.SelectedItem as Choice)?.Id;
+        var local=new CheckBox {Name="RuleLookupLocal",Content=T("RuleLookupCurrent"),IsEnabled=current.HasValue,
+            Margin=new Thickness(10,0,0,0)};
+        var scopes=new DockPanel();DockPanel.SetDock(local,Dock.Right);
+        scopes.Children.Add(local);scopes.Children.Add(scope);
+        grid.Children.Add(new StackPanel {Spacing=6,Children={top,scopes}});
         var results=new ListBox {Name="RuleLookupResults"};
         Grid.SetRow(results,1);grid.Children.Add(results);
         var bottom=new WrapPanel();
@@ -102,13 +114,18 @@ internal sealed partial class GraphEditorWindow
         {
             var words=(filter.Text??"").Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries);
             bool exact=Guid.TryParse(filter.Text?.Trim(),out var nodeId) && index.Any(h=>h.Node==nodeId);
-            var hits=index.Where(h=>(kinds.SelectedIndex<=0||h.Kind==kinds.SelectedIndex)&&
+            var targetIndex=scope.SelectedIndex-1;
+            var hits=index.Where(h=>(local.IsChecked!=true||h.Root==current)&&
+                (targetIndex<0||h.Objects.Contains(targets[targetIndex]))&&
+                (kinds.SelectedIndex<=0||h.Kind==kinds.SelectedIndex)&&
                 (exact?h.Node==nodeId:words.All(w=>h.Search.Contains(w,StringComparison.OrdinalIgnoreCase)))).ToArray();
             results.ItemsSource=hits;
             results.SelectedIndex=hits.Length==0?-1:0;
             open.IsEnabled=canvasButton.IsEnabled=hits.Length>0;
             count.Text=hits.Length==0?T("RuleNone"):T("RuleLookupCount")+" "+hits.Length;
         }
+        scope.SelectionChanged+=(_,_)=>Search();
+        local.IsCheckedChanged+=(_,_)=>Search();
         filter.TextChanged+=(_,_)=>Search();
         kinds.SelectionChanged+=(_,_)=>Search();
         results.DoubleTapped+=(_,_)=>Choose(false);
