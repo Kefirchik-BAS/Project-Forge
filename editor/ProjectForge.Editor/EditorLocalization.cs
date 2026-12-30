@@ -3173,7 +3173,7 @@ internal static class EditorLocalization
             ["StudioPalette"] = ("Узлы", "Nodes"),
             ["StudioCreation"] = ("Создание", "Create"),
             ["StudioPaletteHint"] = ("Каталог и поиск узлов", "Node catalogue and search"),
-            ["StudioCreationHint"] = ("Функции, диалоги, HUD, комментарии и помощник", "Functions, dialogue, HUD, comments and assistant"),
+            ["StudioCreationHint"] = ("Функции, HUD, комментарии и помощник", "Functions, HUD, comments and assistant"),
             ["GraphMoreToolsHint"] = ("Выделение, связи, расположение и масштаб", "Selection, connections, layout and zoom"),
             ["GraphWorkspaceSettings"] = ("Настроить палитру и порты", "Configure palette and ports"),
             ["GraphVisibleCategories"] = ("Видимые категории", "Visible categories"),

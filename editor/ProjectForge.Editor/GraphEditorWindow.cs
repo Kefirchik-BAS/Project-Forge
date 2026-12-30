@@ -413,7 +413,8 @@ internal sealed partial class GraphEditorWindow : Window
                 _armed = null; Refresh(); if (_selected is Guid id) FocusNode(id);
             });
         }));
-        AddDialogueTextButton(creation);
+        // Existing mechanics expose contextual editors even with the creation shelf closed.
+        AddDialogueTextButton(toolbar);
         var addFunction=MakeButton("GraphAddFunction",()=>TryEdit(()=>AddLocalFunction()));
         addFunction.Name="GraphAddFunction"; creation.Children.Add(addFunction);
         var library=MakeButton("GraphFunctionLibrary",async ()=>await ImportProjectFunctionAsync());

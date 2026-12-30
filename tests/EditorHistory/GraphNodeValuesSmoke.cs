@@ -501,6 +501,14 @@ public partial class MainWindow
             await Task.Delay(120);
             var baseline=editor.ObjectScriptDocumentForSmoke;
             // The alternate workspace must navigate the exact same draft, not create a second graph.
+            var savedLook=new GraphWorkspacePreferences.NodeAppearance(340,210,"rounded");
+            var prefs=new GraphWorkspacePreferences();
+            prefs.NodeOverrides[first]=savedLook;
+            prefs.NodeStyles[GraphNodeTypes.KeyDown]=savedLook;
+            var revised=prefs.WithPalette(false,true,true,[],[],new());
+            if(revised.NodeOverrides[first]!=savedLook||revised.NodeStyles[GraphNodeTypes.KeyDown]!=savedLook||
+                revised.ShowPaletteBar||!revised.ShowCreationBar||!revised.ShowCanvasBar||!prefs.ShowPaletteBar)
+                throw new Exception("Palette settings lost the node appearance or mutated defaults");
             foreach(var pair in new[]{("StudioPaletteToggle","StudioPaletteBar"),("StudioCreationToggle","StudioCreationBar"),("GraphMoreToolsToggle","StudioCanvasBar")})
             {
                 var toggle=Find<ToggleButton>(pair.Item1);

@@ -110,14 +110,10 @@ internal sealed partial class GraphEditorWindow
         save.Click += (_, _) =>
         {
             // Keep node styles and per-node overrides when changing palette settings.
-            dialog.Close(_workspace with
-            {
-                ShowPaletteBar=paletteBar.IsChecked==true,
-                ShowCreationBar=creationBar.IsChecked==true,
-                ShowCanvasBar=canvasBar.IsChecked==true,
-                HiddenCategories = Enumerable.Range(1, categories.Length).Where(i => categories[i - 1].IsChecked != true).ToArray(),
-                Favorites = favorites.OrderBy(x => x, StringComparer.Ordinal).ToArray(), PortLayouts = layouts
-            });
+            dialog.Close(_workspace.WithPalette(paletteBar.IsChecked==true, creationBar.IsChecked==true,
+                canvasBar.IsChecked==true,
+                Enumerable.Range(1, categories.Length).Where(i => categories[i - 1].IsChecked != true).ToArray(),
+                favorites.OrderBy(x => x, StringComparer.Ordinal).ToArray(), layouts));
         };
         body.Children.Add(save);
         typePicker.SelectedIndex = Math.Max(0, Array.FindIndex(types, t => t.Type == (_selected is Guid id ? _draft.Find(id)?.NodeTypeId : null)));
