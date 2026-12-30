@@ -108,6 +108,10 @@ public partial class MainWindow
         {
             var choice=await new PrototypeSpriteGalleryWindow().ShowDialog<PrototypeSpriteGalleryWindow.Result?>(this);
             if(choice is null||!CanCreatePrototypeShape()||!ReferenceEquals(project,_currentProject)||!ReferenceEquals(scene,_currentScene))return;
+            if(choice.Batch is {} batch)
+            {
+                ImportPrototypeSpriteSet(project,scene,batch);return;
+            }
             if(choice.Place)
             {
                 var placement=fixedPose??PlacementTransform(new Point(SceneCanvas.Bounds.Width/2,SceneCanvas.Bounds.Height/2),_snapAlways);
@@ -125,6 +129,37 @@ public partial class MainWindow
             SetStatus(EditorLocalization.Format("PrototypeGalleryImported",path));
         }
         catch(Exception error){ReportError(EditorLocalization.Get("PrototypeGalleryTitle"),error);}
+    }
+
+    /// <summary>Publish only the reviewed visible set, preserving each independent asset and never editing the scene.</summary>
+    private void ImportPrototypeSpriteSet(ForgeProjectManifest project,ForgeSceneManifest scene,PrototypeShape[] shapes)
+    {
+        if(!CanCreatePrototypeShape()||!ReferenceEquals(project,_currentProject)||!ReferenceEquals(scene,_currentScene)||
+            shapes.Length<2||shapes.Length>Enum.GetValues<PrototypeShape>().Length||
+            shapes.Distinct().Count()!=shapes.Length||shapes.Any(shape=>!Enum.IsDefined(shape)))return;
+        int imported=0;string? last=null;
+        try
+        {
+            string root=Path.GetDirectoryName(project.ProjectFilePath)!;
+            foreach(var shape in shapes)
+            {
+                if(!ReferenceEquals(project,_currentProject)||!ReferenceEquals(scene,_currentScene))break;
+                last=PrototypeShapeAsset.Create(root,shape);imported++;
+            }
+        }
+        catch(Exception error){ReportError(EditorLocalization.Get("PrototypeGalleryTitle"),error);}
+        finally
+        {
+            // Generated assets are deliberately not undone or deleted on a partial failure.
+            if(last is not null&&ReferenceEquals(project,_currentProject))
+            {
+                RefreshSpriteAssets(last,revealSelection:false);
+                if(_resourceDock is {} dock)_=dock.RefreshAsync();
+                if(_floatingResourceBrowser?.Browser is {} browser)_=browser.RefreshAsync();
+            }
+            SetStatus(EditorLocalization.Format(imported==shapes.Length?"PrototypeGallerySetImported":"PrototypeGallerySetPartial",imported,shapes.Length),
+                warning:imported!=shapes.Length);
+        }
     }
 
     /// <summary>The hierarchy and File menu retain the existing center-of-view placement.</summary>

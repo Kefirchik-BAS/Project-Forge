@@ -10,7 +10,7 @@ namespace ProjectForge.Editor;
 /// <summary>Choose an original built-in sprite visually; until confirmation all images exist only in memory.</summary>
 internal sealed class PrototypeSpriteGalleryWindow : Window
 {
-    internal sealed record Result(PrototypeShape Shape,bool Place,int TintRgb=0xFFFFFF,int ScalePercent=100);
+    internal sealed record Result(PrototypeShape Shape,bool Place,int TintRgb=0xFFFFFF,int ScalePercent=100,PrototypeShape[]? Batch=null);
     private sealed record Entry(PrototypeShape Shape,PrototypeSpriteCategory Category,string Title,Bitmap Image);
     private sealed record CategoryOption(PrototypeSpriteCategory? Category,string Title)
     {
@@ -27,7 +27,8 @@ internal sealed class PrototypeSpriteGalleryWindow : Window
     private readonly TextBox _scale=new(){Name="PrototypeGalleryScale",Text="100",MaxLength=4,MinWidth=100};
     private readonly TextBlock _configStatus=new(){Name="PrototypeGalleryConfigStatus",TextWrapping=TextWrapping.Wrap,FontSize=12};
     private Bitmap? _coloredPreview;
-    private readonly Button _import=new(){Name="PrototypeGalleryImport",MinWidth=125,IsEnabled=false};
+    private readonly Button _import=new(){Name="PrototypeGalleryImport",MinWidth=105,IsEnabled=false};
+    private readonly Button _importSet=new(){Name="PrototypeGalleryImportSet",MinWidth=140,IsEnabled=false};
     private readonly Button _place=new(){Name="PrototypeGalleryPlace",MinWidth=140,IsEnabled=false,IsDefault=true};
     private static string T(string key)=>EditorLocalization.Get(key);
 
@@ -97,7 +98,7 @@ internal sealed class PrototypeSpriteGalleryWindow : Window
             }}}};
         var body=new Grid{ColumnDefinitions=new("1*,1*"),ColumnSpacing=12};body.Children.Add(_list);
         Grid.SetColumn(details,1);body.Children.Add(details);
-        var footer=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Spacing=8,Children={cancel,_import,_place}};
+        var footer=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Spacing=8,Children={cancel,_import,_importSet,_place}};
         var root=new Grid{RowDefinitions=new("Auto,*,Auto"),RowSpacing=12,Margin=new Thickness(16)};
         root.Children.Add(header);Grid.SetRow(body,1);root.Children.Add(body);Grid.SetRow(footer,2);root.Children.Add(footer);Content=root;
         _category.SelectionChanged+=(_,_)=>Refresh();
@@ -105,6 +106,7 @@ internal sealed class PrototypeSpriteGalleryWindow : Window
         _list.SelectionChanged+=(_,_)=>ShowSelection();
         _tint.TextChanged+=(_,_)=>ShowSelection();_scale.TextChanged+=(_,_)=>RefreshConfiguration();
         _place.Click+=(_,_)=>Confirm(true);_import.Click+=(_,_)=>Confirm(false);
+        _importSet.Click+=(_,_)=>ConfirmSet();ToolTip.SetTip(_importSet,T("PrototypeGalleryImportSetHelp"));
         _list.DoubleTapped+=(_,_)=>Confirm(true);
         cancel.Click+=(_,_)=>Close();
         Opened+=(_,_)=>_search.Focus();
@@ -127,6 +129,7 @@ internal sealed class PrototypeSpriteGalleryWindow : Window
         var selected=(_list.SelectedItem as Entry)?.Shape;
         var rows=CurrentRows();_list.ItemsSource=rows;_list.SelectedItem=rows.FirstOrDefault(e=>e.Shape==selected)??rows.FirstOrDefault();
         _count.Text=EditorLocalization.Format("PrototypeGalleryCount",rows.Length,_entries.Length);
+        _importSet.Content=EditorLocalization.Format("PrototypeGalleryImportSet",rows.Length);_importSet.IsEnabled=rows.Length>1;
         ShowSelection();
     }
 
@@ -164,6 +167,13 @@ internal sealed class PrototypeSpriteGalleryWindow : Window
         _place.IsEnabled=available&&valid;_import.IsEnabled=available;
         _configStatus.Text=T(valid?"PrototypeGalleryConfigHelp":"PrototypeGalleryConfigInvalid");
         _configStatus.Foreground=valid?Brush.Parse("#B8C3D0"):Brush.Parse("#FFA08C");
+    }
+
+    /// <summary>Import the exact visible filtered set, independent of placement color or scale.</summary>
+    private void ConfirmSet()
+    {
+        var rows=CurrentRows();if(rows.Length<2)return;
+        Close(new Result(rows[0].Shape,false,Batch:rows.Select(row=>row.Shape).ToArray()));
     }
 
     /// <summary>Re-evaluate live filters before closing, without writing any files or scene data.</summary>

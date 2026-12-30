@@ -6,7 +6,7 @@ namespace ProjectForge.Editor;
 /// <summary>Editable, parameter-only starter functions. They are ordinary graph declarations, not special engine operations.</summary>
 internal static class GraphFunctionRecipeCatalog
 {
-    private enum Group { Basic, Resources, States, Motion, Progression }
+    private enum Group { Basic, Resources, States, Motion, Progression, Interface }
     /// <summary>Build a verified catalog graph; each function is imported through the same portable closure path as a saved scene.</summary>
     internal static GraphDocument Create()=>CreateCore(Group.Basic);
 
@@ -21,6 +21,9 @@ internal static class GraphFunctionRecipeCatalog
 
     /// <summary>Progression, claim flags, rewards, crafting and inventory arithmetic as independent editable functions.</summary>
     internal static GraphDocument CreateProgression()=>CreateCore(Group.Progression);
+
+    /// <summary>List, inventory grid and page navigation as reusable ordinary graph functions.</summary>
+    internal static GraphDocument CreateInterface()=>CreateCore(Group.Interface);
 
     private static GraphDocument CreateCore(Group group)
     {
@@ -570,9 +573,113 @@ internal static class GraphFunctionRecipeCatalog
             }
         }
 
+        else if(group==Group.Interface)
+        {
+            // ceil(count / pageSize) without overflowing the usual count + pageSize - 1 formula.
+            {
+                double y=400;
+                var count=Param("GraphRecipeCount",12);var size=Param("GraphRecipePageSize",5);
+                var pages=Param("GraphRecipePages");var valid=Param("GraphRecipeValid");
+                var entry=Node(GraphNodeTypes.FunctionEntry,40,y);Declare("GraphRecipePageCount","GraphRecipePageCountHelp",entry,[count,size],[pages,valid]);
+                var countOk=CompareValue(GraphNodeTypes.BranchIntGe,count.Id,0,1,y);var sizeOk=CompareValue(GraphNodeTypes.BranchIntGt,size.Id,0,2,y);
+                var ok=Value(valid.Id,1,3,y);var nonempty=CompareValue(GraphNodeTypes.BranchIntGt,count.Id,0,4,y);
+                var copy=Set(pages.Id,count.Id,5,y);var less=ArithmeticValue(GraphNodeTypes.SubtractInt,pages.Id,1,6,y);
+                var divide=Arithmetic(GraphNodeTypes.DivideInt,pages.Id,size.Id,7,y);var plus=ArithmeticValue(GraphNodeTypes.AddInt,pages.Id,1,8,y);
+                var exit=Node(GraphNodeTypes.ReturnFunction,3010,y+250);
+                Link(entry,countOk);Link(countOk,sizeOk,"true");Link(countOk,exit,"false");Link(sizeOk,ok,"true");Link(sizeOk,exit,"false");
+                Chain(ok,nonempty);Link(nonempty,copy,"true");Link(nonempty,exit,"false");Chain(copy,less,divide,plus,exit);
+            }
+            // Clamp the requested page, return a valid half-open item range even for the final partial page.
+            {
+                double y=1300;
+                var count=Param("GraphRecipeCount",12);var size=Param("GraphRecipePageSize",5);var requested=Param("GraphRecipeRequestedPage");
+                var page=Param("GraphRecipePage");var first=Param("GraphRecipeFirstIndex");var end=Param("GraphRecipeEndIndex");var valid=Param("GraphRecipeValid");
+                var entry=Node(GraphNodeTypes.FunctionEntry,40,y);Declare("GraphRecipePageRange","GraphRecipePageRangeHelp",entry,[count,size,requested],[page,first,end,valid]);
+                var countOk=CompareValue(GraphNodeTypes.BranchIntGe,count.Id,0,1,y);var sizeOk=CompareValue(GraphNodeTypes.BranchIntGt,size.Id,0,2,y);
+                var ok=Value(valid.Id,1,3,y);var nonempty=CompareValue(GraphNodeTypes.BranchIntGt,count.Id,0,4,y);
+                var maxPage=Set(page.Id,count.Id,5,y);var last=ArithmeticValue(GraphNodeTypes.SubtractInt,page.Id,1,6,y);
+                var divide=Arithmetic(GraphNodeTypes.DivideInt,page.Id,size.Id,7,y);
+                var negative=CompareValue(GraphNodeTypes.BranchIntLt,requested.Id,0,8,y);var zero=Value(page.Id,0,9,y+250);
+                var over=Compare(GraphNodeTypes.BranchIntGt,requested.Id,page.Id,9,y);var choose=Set(page.Id,requested.Id,10,y+500);
+                var start=Set(first.Id,page.Id,11,y);var multiply=Arithmetic(GraphNodeTypes.MultiplyInt,first.Id,size.Id,12,y);
+                var remaining=Set(end.Id,count.Id,13,y);var subtract=Arithmetic(GraphNodeTypes.SubtractInt,end.Id,first.Id,14,y);
+                var tooMany=Compare(GraphNodeTypes.BranchIntGt,end.Id,size.Id,15,y);var shorten=Set(end.Id,size.Id,16,y+250);
+                var add=Arithmetic(GraphNodeTypes.AddInt,end.Id,first.Id,17,y);var exit=Node(GraphNodeTypes.ReturnFunction,5980,y+250);
+                Link(entry,countOk);Link(countOk,sizeOk,"true");Link(countOk,exit,"false");Link(sizeOk,ok,"true");Link(sizeOk,exit,"false");
+                Chain(ok,nonempty);Link(nonempty,maxPage,"true");Link(nonempty,exit,"false");Chain(maxPage,last,divide,negative);
+                Link(negative,zero,"true");Chain(zero,start);Link(negative,over,"false");Link(over,start,"true");Link(over,choose,"false");Chain(choose,start);
+                Chain(start,multiply,remaining,subtract,tooMany);Link(tooMany,shorten,"true");Link(tooMany,add,"false");Chain(shorten,add,exit);
+            }
+            // Clicking an already selected valid item clears selection; invalid clicks never alter the previous index.
+            {
+                double y=2600;
+                var current=Param("GraphRecipeCurrentIndex",-1);var candidate=Param("GraphRecipeCandidateIndex");var count=Param("GraphRecipeCount",12);
+                var result=Param("GraphRecipeSelectedIndex",-1);var changed=Param("GraphRecipeChanged");
+                var entry=Node(GraphNodeTypes.FunctionEntry,40,y);Declare("GraphRecipeSelectItem","GraphRecipeSelectItemHelp",entry,[current,candidate,count],[result,changed]);
+                var copy=Set(result.Id,current.Id,1,y);var nonnegative=CompareValue(GraphNodeTypes.BranchIntGe,candidate.Id,0,2,y);
+                var inRange=Compare(GraphNodeTypes.BranchIntLt,candidate.Id,count.Id,3,y);var same=Compare(GraphNodeTypes.BranchIntEq,current.Id,candidate.Id,4,y);
+                var clear=Value(result.Id,-1,5,y);var select=Set(result.Id,candidate.Id,5,y+250);
+                var ok=Value(changed.Id,1,6,y);var exit=Node(GraphNodeTypes.ReturnFunction,2350,y+250);
+                Chain(entry,copy,nonnegative);Link(nonnegative,inRange,"true");Link(nonnegative,exit,"false");
+                Link(inRange,same,"true");Link(inRange,exit,"false");Link(same,clear,"true");Link(same,select,"false");Chain(clear,ok,exit);Link(select,ok);
+            }
+            // Move a normalized list index by any signed delta, clamping before arithmetic can overflow.
+            {
+                double y=3500;
+                var current=Param("GraphRecipeCurrentIndex");var count=Param("GraphRecipeCount",12);var delta=Param("GraphRecipeIndexDelta",1);
+                var result=Param("GraphRecipeSelectedIndex",-1);
+                var entry=Node(GraphNodeTypes.FunctionEntry,40,y);Declare("GraphRecipeListMove","GraphRecipeListMoveHelp",entry,[current,count,delta],[result]);
+                var nonempty=CompareValue(GraphNodeTypes.BranchIntGt,count.Id,0,1,y);var last=ArithmeticValue(GraphNodeTypes.SubtractInt,count.Id,1,2,y);
+                var below=CompareValue(GraphNodeTypes.BranchIntLt,current.Id,0,3,y);var zero=Value(result.Id,0,4,y+250);
+                var above=Compare(GraphNodeTypes.BranchIntGt,current.Id,count.Id,4,y);var maximum=Set(result.Id,count.Id,5,y);var copy=Set(result.Id,current.Id,5,y+500);
+                var positive=CompareValue(GraphNodeTypes.BranchIntGe,delta.Id,0,6,y);
+                var room=Set(current.Id,count.Id,7,y);var remaining=Arithmetic(GraphNodeTypes.SubtractInt,current.Id,result.Id,8,y);
+                var tooFar=Compare(GraphNodeTypes.BranchIntGt,delta.Id,current.Id,9,y);var high=Set(result.Id,count.Id,10,y);
+                var zeroTemp=Value(current.Id,0,7,y+500);var lower=Arithmetic(GraphNodeTypes.SubtractInt,current.Id,result.Id,8,y+500);
+                var tooLow=Compare(GraphNodeTypes.BranchIntLt,delta.Id,current.Id,9,y+500);var low=Value(result.Id,0,10,y+500);
+                var add=Arithmetic(GraphNodeTypes.AddInt,result.Id,delta.Id,11,y+250);var exit=Node(GraphNodeTypes.ReturnFunction,4000,y+250);
+                Link(entry,nonempty);Link(nonempty,last,"true");Link(nonempty,exit,"false");Link(last,below);
+                Link(below,zero,"true");Link(below,above,"false");Link(above,maximum,"true");Link(above,copy,"false");
+                Link(zero,positive);Link(maximum,positive);Link(copy,positive);
+                Link(positive,room,"true");Chain(room,remaining,tooFar);Link(tooFar,high,"true");Link(tooFar,add,"false");Link(high,exit);
+                Link(positive,zeroTemp,"false");Chain(zeroTemp,lower,tooLow);Link(tooLow,low,"true");Link(tooLow,add,"false");Link(low,exit);Link(add,exit);
+            }
+            // Convert an authored row and column into a zero-based inventory slot. Validate multiplication before executing it.
+            {
+                double y=4800;
+                var row=Param("GraphRecipeRow");var column=Param("GraphRecipeColumn");var columns=Param("GraphRecipeColumns",4);var count=Param("GraphRecipeCount",12);
+                var index=Param("GraphRecipeIndex",-1);var valid=Param("GraphRecipeValid");
+                var entry=Node(GraphNodeTypes.FunctionEntry,40,y);Declare("GraphRecipeGridIndex","GraphRecipeGridIndexHelp",entry,[row,column,columns,count],[index,valid]);
+                var rowOk=CompareValue(GraphNodeTypes.BranchIntGe,row.Id,0,1,y);var columnOk=CompareValue(GraphNodeTypes.BranchIntGe,column.Id,0,2,y);
+                var widthOk=Compare(GraphNodeTypes.BranchIntLt,column.Id,columns.Id,3,y);var countOk=Compare(GraphNodeTypes.BranchIntLt,column.Id,count.Id,4,y);
+                var last=ArithmeticValue(GraphNodeTypes.SubtractInt,count.Id,1,5,y);var space=Arithmetic(GraphNodeTypes.SubtractInt,count.Id,column.Id,6,y);
+                var maxRow=Arithmetic(GraphNodeTypes.DivideInt,count.Id,columns.Id,7,y);var rowFits=Compare(GraphNodeTypes.BranchIntLe,row.Id,count.Id,8,y);
+                var copy=Set(index.Id,row.Id,9,y);var multiply=Arithmetic(GraphNodeTypes.MultiplyInt,index.Id,columns.Id,10,y);
+                var add=Arithmetic(GraphNodeTypes.AddInt,index.Id,column.Id,11,y);var ok=Value(valid.Id,1,12,y);
+                var exit=Node(GraphNodeTypes.ReturnFunction,4330,y+250);
+                Chain(entry,rowOk);Link(rowOk,columnOk,"true");Link(rowOk,exit,"false");Link(columnOk,widthOk,"true");Link(columnOk,exit,"false");
+                Link(widthOk,countOk,"true");Link(widthOk,exit,"false");Link(countOk,last,"true");Link(countOk,exit,"false");
+                Chain(last,space,maxRow,rowFits);Link(rowFits,copy,"true");Link(rowFits,exit,"false");Chain(copy,multiply,add,ok,exit);
+            }
+            // Inverse mapping: the last partial row never exposes a nonexistent selectable cell.
+            {
+                double y=5900;
+                var index=Param("GraphRecipeIndex");var columns=Param("GraphRecipeColumns",4);var count=Param("GraphRecipeCount",12);
+                var row=Param("GraphRecipeRow",-1);var column=Param("GraphRecipeColumn",-1);var valid=Param("GraphRecipeValid");
+                var entry=Node(GraphNodeTypes.FunctionEntry,40,y);Declare("GraphRecipeGridCell","GraphRecipeGridCellHelp",entry,[index,columns,count],[row,column,valid]);
+                var nonnegative=CompareValue(GraphNodeTypes.BranchIntGe,index.Id,0,1,y);var width=CompareValue(GraphNodeTypes.BranchIntGt,columns.Id,0,2,y);
+                var inRange=Compare(GraphNodeTypes.BranchIntLt,index.Id,count.Id,3,y);var copyRow=Set(row.Id,index.Id,4,y);
+                var div=Arithmetic(GraphNodeTypes.DivideInt,row.Id,columns.Id,5,y);var copyCol=Set(column.Id,index.Id,6,y);
+                var mod=Arithmetic(GraphNodeTypes.ModuloInt,column.Id,columns.Id,7,y);var ok=Value(valid.Id,1,8,y);
+                var exit=Node(GraphNodeTypes.ReturnFunction,3010,y+250);
+                Link(entry,nonnegative);Link(nonnegative,width,"true");Link(nonnegative,exit,"false");Link(width,inRange,"true");Link(width,exit,"false");
+                Link(inRange,copyRow,"true");Link(inRange,exit,"false");Chain(copyRow,div,copyCol,mod,ok,exit);
+            }
+        }
+
         // Catalog functions are not called until the user imports and wires one into a scene.
         var start=Node(GraphNodeTypes.Start,40,40);var end=Node(GraphNodeTypes.End,370,40);Link(start,end);
-        var graph=new GraphDocument{Format="forge-graph",SchemaVersion=1,GraphId=Guid.NewGuid(),Name=T(group switch{Group.Resources=>"GraphFunctionLibraryGameplay",Group.States=>"GraphFunctionLibraryStates",Group.Motion=>"GraphFunctionLibraryMotion",Group.Progression=>"GraphFunctionLibraryProgression",_=>"GraphFunctionLibraryBuiltIn"}),
+        var graph=new GraphDocument{Format="forge-graph",SchemaVersion=1,GraphId=Guid.NewGuid(),Name=T(group switch{Group.Resources=>"GraphFunctionLibraryGameplay",Group.States=>"GraphFunctionLibraryStates",Group.Motion=>"GraphFunctionLibraryMotion",Group.Progression=>"GraphFunctionLibraryProgression",Group.Interface=>"GraphFunctionLibraryInterface",_=>"GraphFunctionLibraryBuiltIn"}),
             Variables=[],Functions=functions.Select(f=>f.Write()).ToArray(),Events=[new GraphEvent{Id=Guid.NewGuid(),
                 EntryNodeId=start.Id,EventTypeId=GraphNodeTypes.Start,Name="Start",PayloadParameters=[]}],
             Nodes=nodes.ToArray(),Connections=edges.ToArray(),ExposedParameters=[]};
