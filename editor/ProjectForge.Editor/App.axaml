@@ -106,5 +106,21 @@
     <Style Selector="Button:focus /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="BorderBrush" Value="{StaticResource ForgeAccent}"/>
     </Style>
+    <Style Selector="ToggleButton.studio-mode">
+      <Setter Property="Background" Value="#191F29"/>
+      <Setter Property="Foreground" Value="#E3E8F0"/>
+      <Setter Property="BorderBrush" Value="#414D5E"/>
+      <Setter Property="CornerRadius" Value="5"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="HorizontalContentAlignment" Value="Center"/>
+    </Style>
+    <Style Selector="ToggleButton.studio-mode:checked /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#56402D"/>
+      <Setter Property="Foreground" Value="#FFD196"/>
+      <Setter Property="BorderBrush" Value="{StaticResource ForgeAccent}"/>
+    </Style>
+    <Style Selector="ToggleButton.studio-mode:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="BorderBrush" Value="{StaticResource ForgeAccent}"/>
+    </Style>
   </Application.Styles>
 </Application>

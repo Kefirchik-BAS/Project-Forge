@@ -10,6 +10,7 @@ namespace ProjectForge.Editor;
 internal sealed partial class GraphEditorWindow
 {
     private readonly ToggleButton _rulesToggle = new() { Name = "GraphRulesToggle" };
+    private readonly ToggleButton _graphToggle = new() { Name = "GraphStudioGraphToggle" };
     private sealed record RuleOwnerOption(Guid? Owner,bool Unowned,string Title)
     {
         public override string ToString()=>Title;
@@ -39,14 +40,15 @@ internal sealed partial class GraphEditorWindow
     {
         var host = new Grid();
         host.Children.Add(_scroll);
-        _rulesToggle.Content = T("RuleView");
-        ToolTip.SetTip(_rulesToggle, T("RuleViewHelp"));
-        _rulesToggle.Click += (_, _) => ShowRules(_rulesToggle.IsChecked == true);
         _ruleFilter.PlaceholderText = T("RuleFind");
         var ownerContext=new Grid{ColumnDefinitions=new("Auto,*"),ColumnSpacing=6};
         ownerContext.Children.Add(_ruleOwnerPreview);Grid.SetColumn(_ruleContext,1);ownerContext.Children.Add(_ruleContext);
-        var header = new StackPanel { Spacing = 6, Children =
-            { Label(T("RuleViewHelp")), _ruleOwnerFilter, _ruleRoot, ownerContext, _ruleFilter } };
+        var selectors = new Grid { ColumnDefinitions = new("*,*"), ColumnSpacing = 6 };
+        var ownerField = new StackPanel { Spacing = 3, Children = { Label(T("GraphDependencyKindOwner"), true), _ruleOwnerFilter } };
+        var eventField = new StackPanel { Spacing = 3, Children = { Label(T("GraphStudioEntry"), true), _ruleRoot } };
+        selectors.Children.Add(ownerField); Grid.SetColumn(eventField, 1); selectors.Children.Add(eventField);
+        var header = new StackPanel { Spacing = 5, Children = { selectors, ownerContext, _ruleFilter } };
+        ToolTip.SetTip(selectors, T("RuleViewHelp"));
         ToolTip.SetTip(_ruleOwnerFilter,T("RuleOwnerFilterHelp"));
         var actions = new WrapPanel();
         var openGraph = MakeButton("RuleOpenGraph", () => ShowRules(false));
@@ -81,7 +83,7 @@ internal sealed partial class GraphEditorWindow
         header.Children.Add(_ruleActions);
         _rulesPanel = new Grid { Name = "GraphRulesPanel", IsVisible = false,
             RowDefinitions = new RowDefinitions("Auto,*"), RowSpacing = 8, Margin = new Thickness(6) };
-        _rulesPanel.Children.Add(header);
+        _rulesPanel.Children.Add(StudioSurface(header));
         Grid.SetRow(_ruleRows, 1); _rulesPanel.Children.Add(_ruleRows);
         host.Children.Add(_rulesPanel);
         _ruleOwnerFilter.SelectionChanged += (_, _) => RefreshRules();
@@ -105,7 +107,10 @@ internal sealed partial class GraphEditorWindow
     private void ShowRules(bool visible)
     {
         if (_rulesPanel is null) return;
+        bool changed = _rulesPanel.IsVisible != visible;
         _rulesToggle.IsChecked = visible;
+        _graphToggle.IsChecked = !visible;
+        if (!changed) return;
         _rulesPanel.IsVisible = visible;
         _scroll.IsVisible = !visible;
         if (visible)
@@ -308,11 +313,20 @@ internal sealed partial class GraphEditorWindow
                         (entities.TryGetValue(id, out var entity) ? entity.Name : T("GraphMissing")) + " [" + id.ToString("N")[..8] + "]"));
                     string identities = step.Node.ToString("D") + " " + string.Join(" ", targets.Select(id => id.ToString("D")));
                     if (!words.All(w => (caption + " " + identities).Contains(w, StringComparison.OrdinalIgnoreCase))) continue;
-                    var text = Label(caption, step.Kind is GraphRuleProjection.StepKind.Entry or GraphRuleProjection.StepKind.Condition);
-                    text.Margin = new Thickness(Math.Min(6, step.Depth) * 18, 5, 6, 5);
-                    if (step.Kind is GraphRuleProjection.StepKind.Entry or GraphRuleProjection.StepKind.Condition)
-                        text.Foreground = Brush.Parse("#FFC070");
-                    var row = new ListBoxItem { Content = text, Tag = step, IsEnabled = node is not null };
+                    var heading = route + T(kind);
+                    var tone = step.Kind is GraphRuleProjection.StepKind.Entry or GraphRuleProjection.StepKind.Condition ? "#FFC070" :
+                        step.Port == "false" ? "#E3A7AD" : step.Port == "true" ? "#A2D8C6" : "#BAC5D6";
+                    var headingText = Label(heading, true);
+                    headingText.FontSize = 11; headingText.Foreground = Brush.Parse(tone);
+                    var detail = Label(caption.Length > heading.Length ? caption[(heading.Length + 3)..] : "");
+                    detail.IsVisible = detail.Text?.Length > 0;
+                    var content = new StackPanel { Spacing = 3, Children = { headingText, detail } };
+                    var card = new Border { Child = content, Background = Brush.Parse("#232A35"),
+                        BorderBrush = Brush.Parse(tone), BorderThickness = new Thickness(2,0,0,0),
+                        CornerRadius = new CornerRadius(4), Padding = new Thickness(8,5),
+                        Margin = new Thickness(Math.Min(6, step.Depth) * 14, 2, 4, 2) };
+                    var row = new ListBoxItem { Content = card, Tag = step, IsEnabled = node is not null,
+                        HorizontalContentAlignment = HorizontalAlignment.Stretch };
                     ToolTip.SetTip(row, caption + "\n" + identities);
                     rows.Add(row);
                 }

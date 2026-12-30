@@ -501,11 +501,27 @@ public partial class MainWindow
             await Task.Delay(120);
             var baseline=editor.ObjectScriptDocumentForSmoke;
             // The alternate workspace must navigate the exact same draft, not create a second graph.
+            var graphMode=Find<ToggleButton>("GraphStudioGraphToggle");
             var rules=Find<ToggleButton>("GraphRulesToggle");
+            var graphScroll=Find<ScrollViewer>("GraphCanvasScroll");
+            var divider=Find<GridSplitter>("GraphStudioInspectorDivider");
+            if(graphMode.IsChecked!=true||rules.IsChecked==true||!graphScroll.IsEffectivelyVisible||
+                !divider.IsEffectivelyVisible||!graphMode.IsEffectivelyVisible||!rules.IsEffectivelyVisible)
+                throw new Exception("Studio view selector or resizable inspector is missing.");
             rules.IsChecked=true;Click(rules);
             await Until(()=>{editor.UpdateLayout();return editor.GetVisualDescendants().OfType<ListBox>()
                 .Any(c=>c.Name=="GraphRuleRows"&&c.IsEffectivelyVisible&&c.Items.Count==5);},"Rule workspace did not show the selected event.");
             var ruleRows=Find<ListBox>("GraphRuleRows");
+            if(graphMode.IsChecked==true||rules.IsChecked!=true||graphScroll.IsEffectivelyVisible||
+                ruleRows.Items.OfType<ListBoxItem>().Any(item=>item.Tag is GraphRuleProjection.Step&&item.Content is not Border))
+                throw new Exception("Studio rule cards or shared view state are incorrect.");
+            Click(graphMode);
+            await Until(()=>graphScroll.IsEffectivelyVisible&&graphMode.IsChecked==true&&rules.IsChecked!=true,
+                "Graph mode failed to return from rules.");
+            if(!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke))
+                throw new Exception("Switching Studio views changed the draft.");
+            rules.IsChecked=true;Click(rules);
+            await Until(()=>ruleRows.IsEffectivelyVisible&&ruleRows.Items.Count==5,"Rules did not restore the event.");
             var ruleFilter=Find<TextBox>("GraphRuleFilter");
             var condition=baseline.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.BranchIntGe);
             async Task NavigateRule(Guid targetNode)

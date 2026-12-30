@@ -36,6 +36,7 @@ internal sealed partial class GraphEditorWindow
             var tab = new ToggleButton { Name = key + "Tab", Content = T(key),
                 Padding = new Thickness(4, 7), FontSize = 12,
                 HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center };
+            tab.Classes.Add("studio-mode");
             ToolTip.SetTip(tab, T(key + "Help"));
             tab.Click += (_, _) => ShowGraphSidebar(section);
             Grid.SetColumn(tab, i); tabs.Children.Add(tab); _sidebarTabs[i] = tab;
