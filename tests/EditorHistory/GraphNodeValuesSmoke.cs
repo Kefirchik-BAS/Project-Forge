@@ -745,10 +745,20 @@ public partial class MainWindow
                 var picker=L<ComboBox>("GraphFunctionLibrarySource");
                 picker.SelectedItem=picker.Items.Cast<object>().Single(o=>o.ToString()==EditorLocalization.Get(key));
             }
+            SelectLibrary("GraphFunctionLibraryAllReady");
+            await Until(()=>L<ListBox>("GraphFunctionLibraryPicker").Items.Count==66,"Combined ready function catalog missing.");
+            L<TextBox>("GraphFunctionLibrarySearch").Text=EditorLocalization.Get("GraphRecipeCellAt");
+            await Until(()=>L<ListBox>("GraphFunctionLibraryPicker").Items.Count==1&&
+                L<TextBlock>("GraphFunctionLibraryInfo").Text!.Contains(EditorLocalization.Get("GraphRecipeCellOffset"))&&
+                L<Button>("GraphFunctionLibraryImport").IsEnabled,"Combined library spatial function preview missing.");
+            L<TextBox>("GraphFunctionLibrarySearch").Text="unmatched-ready-fixture-573";
+            await Until(()=>L<ListBox>("GraphFunctionLibraryPicker").Items.Count==0&&
+                !L<Button>("GraphFunctionLibraryImport").IsEnabled,"Combined library retained a stale selection.");
+            L<TextBox>("GraphFunctionLibrarySearch").Text="";
             SelectLibrary("GraphFunctionLibraryGameplay");
-            await Until(()=>L<ComboBox>("GraphFunctionLibraryPicker").Items.Count==6,"Gameplay library selection missing.");
+            await Until(()=>L<ListBox>("GraphFunctionLibraryPicker").Items.Count==6,"Gameplay library selection missing.");
             L<TextBox>("GraphFunctionLibrarySearch").Text=EditorLocalization.Get("GraphRecipeExchange");
-            await Until(()=>L<ComboBox>("GraphFunctionLibraryPicker").Items.Count==1&&
+            await Until(()=>L<ListBox>("GraphFunctionLibraryPicker").Items.Count==1&&
                 L<TextBlock>("GraphFunctionLibraryInfo").Text!.Contains(EditorLocalization.Get("GraphRecipeCapacity")),"Gameplay library preview missing.");
             var functionFlow=L<StackPanel>("GraphFunctionLibraryFlow");
             var functionRows=functionFlow.Children.OfType<Border>().SelectMany(card=>((StackPanel)card.Child!).Children.OfType<TextBlock>()).Select(c=>c.Text??"").ToArray();
@@ -758,46 +768,46 @@ public partial class MainWindow
                 throw new Exception("Function library preview lost actual branches or parameter names.");
             L<TextBox>("GraphFunctionLibrarySearch").Text="";
             SelectLibrary("GraphFunctionLibraryStates");
-            await Until(()=>L<ComboBox>("GraphFunctionLibraryPicker").Items.Count==6,"State library selection missing.");
+            await Until(()=>L<ListBox>("GraphFunctionLibraryPicker").Items.Count==6,"State library selection missing.");
             L<TextBox>("GraphFunctionLibrarySearch").Text=EditorLocalization.Get("GraphRecipeCooldown");
-            await Until(()=>L<ComboBox>("GraphFunctionLibraryPicker").Items.Count==1&&
+            await Until(()=>L<ListBox>("GraphFunctionLibraryPicker").Items.Count==1&&
                 L<TextBlock>("GraphFunctionLibraryInfo").Text!.Contains(EditorLocalization.Get("GraphRecipeElapsed")),"State library preview missing.");
             L<TextBox>("GraphFunctionLibrarySearch").Text="";
             SelectLibrary("GraphFunctionLibraryMotion");
-            await Until(()=>L<ComboBox>("GraphFunctionLibraryPicker").Items.Count==6,"Motion library selection missing.");
+            await Until(()=>L<ListBox>("GraphFunctionLibraryPicker").Items.Count==6,"Motion library selection missing.");
             L<TextBox>("GraphFunctionLibrarySearch").Text=EditorLocalization.Get("GraphRecipePingPong");
-            await Until(()=>L<ComboBox>("GraphFunctionLibraryPicker").Items.Count==1&&
+            await Until(()=>L<ListBox>("GraphFunctionLibraryPicker").Items.Count==1&&
                 L<TextBlock>("GraphFunctionLibraryInfo").Text!.Contains(EditorLocalization.Get("GraphRecipeNextDirection")),"Motion library preview missing.");
             L<TextBox>("GraphFunctionLibrarySearch").Text="";
             SelectLibrary("GraphFunctionLibraryProgression");
-            await Until(()=>L<ComboBox>("GraphFunctionLibraryPicker").Items.Count==6,"Progression library selection missing.");
+            await Until(()=>L<ListBox>("GraphFunctionLibraryPicker").Items.Count==6,"Progression library selection missing.");
             L<TextBox>("GraphFunctionLibrarySearch").Text=EditorLocalization.Get("GraphRecipePriceDiscount");
-            await Until(()=>L<ComboBox>("GraphFunctionLibraryPicker").Items.Count==1&&
+            await Until(()=>L<ListBox>("GraphFunctionLibraryPicker").Items.Count==1&&
                 L<TextBlock>("GraphFunctionLibraryInfo").Text!.Contains(EditorLocalization.Get("GraphRecipeFinalPrice")),"Progression library preview missing.");
             L<TextBox>("GraphFunctionLibrarySearch").Text="";
             SelectLibrary("GraphFunctionLibraryInterface");
-            await Until(()=>L<ComboBox>("GraphFunctionLibraryPicker").Items.Count==6,"Interface library selection missing.");
+            await Until(()=>L<ListBox>("GraphFunctionLibraryPicker").Items.Count==6,"Interface library selection missing.");
             L<TextBox>("GraphFunctionLibrarySearch").Text=EditorLocalization.Get("GraphRecipePageRange");
-            await Until(()=>L<ComboBox>("GraphFunctionLibraryPicker").Items.Count==1&&
+            await Until(()=>L<ListBox>("GraphFunctionLibraryPicker").Items.Count==1&&
                 L<TextBlock>("GraphFunctionLibraryInfo").Text!.Contains(EditorLocalization.Get("GraphRecipeEndIndex")),"Interface function preview missing.");
             L<TextBox>("GraphFunctionLibrarySearch").Text="";
             SelectLibrary("GraphFunctionLibraryCharacter");
-            await Until(()=>L<ComboBox>("GraphFunctionLibraryPicker").Items.Count==6,"Character library selection missing.");
+            await Until(()=>L<ListBox>("GraphFunctionLibraryPicker").Items.Count==6,"Character library selection missing.");
             L<TextBox>("GraphFunctionLibrarySearch").Text=EditorLocalization.Get("GraphRecipeShieldDamage");
-            await Until(()=>L<ComboBox>("GraphFunctionLibraryPicker").Items.Count==1&&
+            await Until(()=>L<ListBox>("GraphFunctionLibraryPicker").Items.Count==1&&
                 L<TextBlock>("GraphFunctionLibraryInfo").Text!.Contains(EditorLocalization.Get("GraphRecipeShieldLeft")),"Character status function preview missing.");
             L<TextBox>("GraphFunctionLibrarySearch").Text="";
             SelectLibrary("GraphFunctionLibraryCommerce");
-            await Until(()=>L<ComboBox>("GraphFunctionLibraryPicker").Items.Count==6,"Commerce library selection missing.");
+            await Until(()=>L<ListBox>("GraphFunctionLibraryPicker").Items.Count==6,"Commerce library selection missing.");
             L<TextBox>("GraphFunctionLibrarySearch").Text=EditorLocalization.Get("GraphRecipePurchase");
-            await Until(()=>L<ComboBox>("GraphFunctionLibraryPicker").Items.Count==1&&
+            await Until(()=>L<ListBox>("GraphFunctionLibraryPicker").Items.Count==1&&
                 L<TextBlock>("GraphFunctionLibraryInfo").Text!.Contains(EditorLocalization.Get("GraphRecipeWalletAfter"))&&
                 L<TextBlock>("GraphFunctionLibraryInfo").Text!.Contains(EditorLocalization.Get("GraphRecipeCharged")),"Commerce function preview missing.");
             L<TextBox>("GraphFunctionLibrarySearch").Text="";
             SelectLibrary("GraphFunctionLibraryDecisions");
-            await Until(()=>L<ComboBox>("GraphFunctionLibraryPicker").Items.Count==6,"Decision library selection missing.");
+            await Until(()=>L<ListBox>("GraphFunctionLibraryPicker").Items.Count==6,"Decision library selection missing.");
             L<TextBox>("GraphFunctionLibrarySearch").Text=EditorLocalization.Get("GraphRecipeQuorum");
-            await Until(()=>L<ComboBox>("GraphFunctionLibraryPicker").Items.Count==1&&
+            await Until(()=>L<ListBox>("GraphFunctionLibraryPicker").Items.Count==1&&
                 L<TextBlock>("GraphFunctionLibraryInfo").Text!.Contains(EditorLocalization.Get("GraphRecipeRequiredCount")),"Decision function preview missing.");
             library!.Close();await Until(()=>!library.IsVisible,"Library did not close.");
             if(!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke))throw new Exception("Gameplay library browsing changed graph.");

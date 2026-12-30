@@ -184,7 +184,7 @@ public partial class MainWindow
         async Task Until(Func<bool> done,string error)
         {for(int i=0;i<250&&!done();i++)await Task.Delay(20);if(!done())throw new Exception(error);}
 
-        if(ReadyAnimationCatalog.Entries.Count!=24||ReadyAnimationCatalog.Entries.Select(ReadyAnimationCatalog.CategoryOf).Distinct().Count()!=4)throw new Exception("Ready animation catalog count");
+        if(ReadyAnimationCatalog.Entries.Count!=36||ReadyAnimationCatalog.Entries.Select(ReadyAnimationCatalog.CategoryOf).Distinct().Count()!=6)throw new Exception("Ready animation catalog count");
         var hashes=new HashSet<string>();
         foreach(var entry in ReadyAnimationCatalog.Entries)
         {
@@ -243,10 +243,23 @@ public partial class MainWindow
             if(ReadyAnimationClipButton.IsEnabled)throw new Exception("Ready animation ignored locked object.");
             _fixedObjects.Remove(entity.Id);RefreshHierarchy(entity.Id);
             var dlg=await Open();
-            await Until(()=>Find<ListBox>(dlg,"ReadyAnimationList").Items.Count==24,"Ready animation catalog not visible.");
+            await Until(()=>Find<ListBox>(dlg,"ReadyAnimationList").Items.Count==36,"Ready animation catalog not visible.");
             var category=Find<ComboBox>(dlg,"ReadyAnimationCategory");
             category.SelectedItem=category.Items.Cast<object>().Single(o=>o.ToString()==EditorLocalization.Get("ReadyAnimationCategoryMechanisms"));
             await Until(()=>Find<ListBox>(dlg,"ReadyAnimationList").Items.Count==5,"Ready animation category did not filter.");
+            category.SelectedItem=category.Items.Cast<object>().Single(o=>o.ToString()==EditorLocalization.Get("ReadyAnimationCategoryStatus"));
+            await Until(()=>Find<ListBox>(dlg,"ReadyAnimationList").Items.Count==6,"Ready status category did not filter.");
+            var mode=Find<ComboBox>(dlg,"ReadyAnimationModeFilter");
+            mode.SelectedIndex=2;
+            await Until(()=>Find<ListBox>(dlg,"ReadyAnimationList").Items.Count==0&&!Find<Button>(dlg,"ReadyAnimationApply").IsEnabled,"Ready once filter accepted looping status clips.");
+            mode.SelectedIndex=1;
+            await Until(()=>Find<ListBox>(dlg,"ReadyAnimationList").Items.Count==6,"Ready looping status filter.");
+            mode.SelectedIndex=0;
+            Find<TextBox>(dlg,"ReadyAnimationSearch").Text="FrostGlint";
+            await Until(()=>Find<ListBox>(dlg,"ReadyAnimationList").Items.Count==1&&Find<Button>(dlg,"ReadyAnimationApply").IsEnabled,"Ready status animation missing.");
+            Find<TextBox>(dlg,"ReadyAnimationFps").Text="16";
+            await Until(()=>Find<TextBlock>(dlg,"ReadyAnimationDuration").Text==EditorLocalization.Format("ReadyAnimationDuration",(.5).ToString("0.##",System.Globalization.CultureInfo.CurrentCulture)),"Ready animation duration did not update.");
+            category.SelectedItem=category.Items.Cast<object>().Single(o=>o.ToString()==EditorLocalization.Get("ReadyAnimationCategoryMechanisms"));
             Find<TextBox>(dlg,"ReadyAnimationSearch").Text="SnowDrift";
             await Until(()=>Find<ListBox>(dlg,"ReadyAnimationList").Items.Count==0&&!Find<Button>(dlg,"ReadyAnimationApply").IsEnabled,
                 "Ready animation combined filters allowed a stale choice.");

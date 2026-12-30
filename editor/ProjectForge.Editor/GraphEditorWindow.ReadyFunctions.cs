@@ -10,14 +10,29 @@ namespace ProjectForge.Editor;
 
 internal sealed partial class GraphEditorWindow
 {
+    /// <summary>One catalog definition for both the standalone library and connected function palettes.</summary>
+    private static IEnumerable<(GraphDocument Document,string LabelKey)> BuiltInFunctionGroups()
+    {
+        yield return (GraphFunctionRecipeCatalog.Create(),"GraphFunctionLibraryBuiltIn");
+        yield return (GraphFunctionRecipeCatalog.CreateGameplay(),"GraphFunctionLibraryGameplay");
+        yield return (GraphFunctionRecipeCatalog.CreateStates(),"GraphFunctionLibraryStates");
+        yield return (GraphFunctionRecipeCatalog.CreateMotion(),"GraphFunctionLibraryMotion");
+        yield return (GraphFunctionRecipeCatalog.CreateProgression(),"GraphFunctionLibraryProgression");
+        yield return (GraphFunctionRecipeCatalog.CreateInterface(),"GraphFunctionLibraryInterface");
+        yield return (GraphFunctionRecipeCatalog.CreateCharacter(),"GraphFunctionLibraryCharacter");
+        yield return (GraphFunctionRecipeCatalog.CreateCommerce(),"GraphFunctionLibraryCommerce");
+        yield return (GraphFunctionRecipeCatalog.CreateDecisions(),"GraphFunctionLibraryDecisions");
+        yield return (GraphFunctionRecipeCatalog.CreateSpatial(),"GraphFunctionLibrarySpatial");
+    }
+
     /// <summary>Capture one library snapshot for each authoring palette; reuse the same package identity across rule cards.</summary>
     private PaletteChoice[] BuiltInFunctionChoices()
     {
         if(_workspace.HiddenCategories.Contains(PaletteCategory(GraphNodeTypes.CallFunction)))return [];
-        IEnumerable<PaletteChoice> Group(GraphDocument catalog,string? label=null)=>
-            new SceneGraphDraft(catalog,[]).LocalFunctions().Select(f=>GraphFunctionPackage.Capture(catalog,f.Id))
-                .Select(package=>new PaletteChoice(GraphNodeTypes.CallFunction,label is null?package.Root.Name:label+" · "+package.Root.Name,package.Root,package));
-        return Group(GraphFunctionRecipeCatalog.Create()).Concat(Group(GraphFunctionRecipeCatalog.CreateGameplay(),T("GraphFunctionLibraryGameplay"))).Concat(Group(GraphFunctionRecipeCatalog.CreateStates(),T("GraphFunctionLibraryStates"))).Concat(Group(GraphFunctionRecipeCatalog.CreateMotion(),T("GraphFunctionLibraryMotion"))).Concat(Group(GraphFunctionRecipeCatalog.CreateProgression(),T("GraphFunctionLibraryProgression"))).Concat(Group(GraphFunctionRecipeCatalog.CreateInterface(),T("GraphFunctionLibraryInterface"))).Concat(Group(GraphFunctionRecipeCatalog.CreateCharacter(),T("GraphFunctionLibraryCharacter"))).Concat(Group(GraphFunctionRecipeCatalog.CreateCommerce(),T("GraphFunctionLibraryCommerce"))).Concat(Group(GraphFunctionRecipeCatalog.CreateDecisions(),T("GraphFunctionLibraryDecisions"))).Concat(Group(GraphFunctionRecipeCatalog.CreateSpatial(),T("GraphFunctionLibrarySpatial"))).ToArray();
+        return BuiltInFunctionGroups().SelectMany(group=>
+            new SceneGraphDraft(group.Document,[]).LocalFunctions().Select(f=>GraphFunctionPackage.Capture(group.Document,f.Id))
+                .Select(package=>new PaletteChoice(GraphNodeTypes.CallFunction,group.LabelKey=="GraphFunctionLibraryBuiltIn"?
+                    package.Root.Name:T(group.LabelKey)+" · "+package.Root.Name,package.Root,package))).ToArray();
     }
 
     /// <summary>Show only packages that fit the selected route.</summary>
