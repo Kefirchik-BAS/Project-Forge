@@ -17923,6 +17923,27 @@ public partial class MainWindow
     private async Task VerifyViewportToolsAsync(ForgeSceneEntity a, ForgeSceneEntity b, ForgeTransform2D ta, ForgeTransform2D tb)
     {
         var before = _currentScene!;
+        // Studio controls must not mutate authored coordinates, history or project identity.
+        var viewZoom=_cameraZoom;
+        var viewOffset=_cameraOffset;
+        var initialSnap=_snapAlways;
+        StudioSnap.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(_snapAlways==initialSnap)throw new Exception("Studio snap did not toggle");
+        StudioSnap.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        StudioZoom.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        StudioZoomIn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(Math.Abs(_cameraZoom-1.25)>1e-6||Math.Abs(_cameraOffset.X/_cameraZoom-viewOffset.X/viewZoom)>1e-6||
+            Math.Abs(_cameraOffset.Y/_cameraZoom-viewOffset.Y/viewZoom)>1e-6)
+            throw new Exception("Studio zoom moved the centre");
+        StudioZoomOut.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(Math.Abs(_cameraZoom-1)>1e-6||_snapAlways!=initialSnap)throw new Exception("Studio view reset failed");
+        _cameraZoom=viewZoom;_cameraOffset=viewOffset;RenderScene();
+        var overlapPicker=BuildOverlapMenu([a,b]);
+        var pickBehind=overlapPicker.Items.OfType<MenuItem>().Last();
+        if(!Equals(pickBehind.Tag,b.Id))throw new Exception("Overlap order changed");
+        RefreshHierarchy(a.Id);
+        pickBehind.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        if(_selectedEntityId!=b.Id||!ReferenceEquals(before,_currentScene))throw new Exception("Overlap selection changed the scene");
         var pa = ScreenCenter(ta);
         var pb = ScreenCenter(tb);
         var pad = new Vector(8, 8);

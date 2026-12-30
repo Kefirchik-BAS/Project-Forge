@@ -21,6 +21,11 @@ public partial class MainWindow
     /// <summary>Keep the current step and both toggles visible in the menu.</summary>
     private void RefreshGridMenu()
     {
+        StudioGridStep.Text = _gridStep.ToString();
+        StudioGrid.Classes.Set("primary", _showGrid);
+        StudioSnap.Classes.Set("primary", _snapAlways);
+        ToolTip.SetTip(StudioGrid,EditorLocalization.Get("StudioGridHint"));
+        ToolTip.SetTip(StudioSnap,EditorLocalization.Get(_snapAlways ? "ManualSnap" : "AlwaysSnap"));
         GridMenu.Header = EditorLocalization.Format("GridTitle", _gridStep);
         GridVisibility.Header = EditorLocalization.Get(_showGrid ? "HideLines" : "ShowLines");
         GridLock.Header = EditorLocalization.Get(_snapAlways ? "ManualSnap" : "AlwaysSnap");
@@ -39,6 +44,40 @@ public partial class MainWindow
         }
         RefreshGridMenu();
         RenderSceneGrid();
+    }
+
+    /// <summary>Reuse the main grid settings, including cancellation of an incompatible placement brush.</summary>
+    private void OnStudioGrid(object? sender, RoutedEventArgs args)
+    {
+        var menu=new ContextMenu();
+        var visibility=new MenuItem {Header=GridVisibility.Header};
+        visibility.Click+=(_,_)=>OnGridOption(GridVisibility,args);
+        menu.Items.Add(visibility);
+        menu.Items.Add(new Separator());
+        foreach(int size in new[]{4,8,16,32,64})
+        {
+            var step=new MenuItem {Tag=size.ToString(),Header=(size==_gridStep?"✓  ":"")+size+" × "+size};
+            step.Click+=OnGridOption;
+            menu.Items.Add(step);
+        }
+        menu.Open(StudioGrid);
+    }
+
+    /// <summary>Apply the same snapping preference as the main menu.</summary>
+    private void OnStudioSnap(object? sender,RoutedEventArgs args)=>OnGridOption(GridLock,args);
+
+    /// <summary>Change only the editor view, preserving the world point at the centre.</summary>
+    private void OnStudioZoom(object? sender,RoutedEventArgs args)
+    {
+        if(_currentScene is null||_dragEntityId.HasValue||_isPanning||_marquee is not null||
+            _brushStroke is not null||_eraseOperation is not null)return;
+        double requested=sender==StudioZoom?1:sender==StudioZoomIn?_cameraZoom*1.25:_cameraZoom/1.25;
+        double next=Math.Clamp(requested,SceneTileMap.Read(_currentScene).Cells.Count>0?0.01:0.15,4);
+        if(next==_cameraZoom)return;
+        double ratio=next/_cameraZoom;
+        _cameraOffset=new Point(_cameraOffset.X*ratio,_cameraOffset.Y*ratio);
+        _cameraZoom=next;
+        RenderScene();
     }
 
     /// <summary>Starts an overlay only, leaving the previous selection intact until release.</summary>

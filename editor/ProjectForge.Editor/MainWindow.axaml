@@ -583,7 +583,7 @@
         </Border>
 
         <Border x:Name="ProjectWorkspace" IsVisible="False" Background="{StaticResource ForgePaper}" Padding="12,10">
-          <Grid RowDefinitions="Auto,*">
+          <Grid RowDefinitions="Auto,*,Auto">
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10" Margin="0,0,0,12">
               <Button x:Name="SceneTitleButton" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="5,2"
                   Click="OnViewportScenePickerClick" ToolTip.Tip="{DynamicResource SceneQuickHelp}" AutomationProperties.Name="{DynamicResource SceneQuickTitle}">
@@ -605,9 +605,6 @@
                 <Canvas x:Name="CameraGuideCanvas" IsHitTestVisible="False" ClipToBounds="True"/>
                 <Canvas x:Name="SceneCanvas" Focusable="True" PointerExited="OnPlacementExited" PointerCaptureLost="OnViewportCaptureLost" Background="Transparent" ClipToBounds="True" SizeChanged="OnSceneCanvasSizeChanged" PointerPressed="OnSceneCanvasPointerPressed" PointerMoved="OnSceneCanvasPointerMoved" PointerReleased="OnSceneCanvasPointerReleased" PointerWheelChanged="OnSceneCanvasPointerWheelChanged" />
                 <Canvas x:Name="PrefabPlacementCanvas" IsHitTestVisible="False" ClipToBounds="True"/>
-                <Border IsHitTestVisible="False" HorizontalAlignment="Left" VerticalAlignment="Bottom" Background="#E01B2130" Padding="8,4" CornerRadius="4" Margin="8">
-                  <TextBlock Text="{DynamicResource TransformHelp}" FontSize="11" Foreground="#C5D1DE" TextWrapping="Wrap"/>
-                </Border>
                 <Border x:Name="SpritePlacementHint" IsVisible="False" IsHitTestVisible="False" HorizontalAlignment="Center" VerticalAlignment="Top" Background="#E01B2130" BorderBrush="#FFC070" BorderThickness="1" Padding="8,4" CornerRadius="4" Margin="8">
                   <TextBlock x:Name="SpritePlacementMessage" Text="{DynamicResource SpritePlacementHint}" FontSize="11" Foreground="#FFC070" TextWrapping="Wrap"/>
                 </Border>
@@ -629,6 +626,22 @@
                 </StackPanel>
               </Grid>
             </Border>
+            <!-- Keep camera controls outside the canvas so even corner handles remain reachable. -->
+            <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="6" Margin="0,5,0,0">
+              <TextBlock Text="{DynamicResource TransformHelp}" ToolTip.Tip="{DynamicResource TransformHelp}" TextTrimming="CharacterEllipsis" FontSize="11" Foreground="#C5D1DE" VerticalAlignment="Center"/>
+              <WrapPanel Grid.Column="1">
+                <Button x:Name="StudioGrid" Padding="6,3" Click="OnStudioGrid" Margin="0,0,3,0">
+                  <StackPanel Orientation="Horizontal" Spacing="4">
+                    <Path Width="13" Height="13" Stretch="Uniform" Stroke="{Binding Foreground, ElementName=StudioGrid}" StrokeThickness="1.5" Data="M3,3 H21 V21 H3 Z M9,3 V21 M15,3 V21 M3,9 H21 M3,15 H21"/>
+                    <TextBlock x:Name="StudioGridStep" FontSize="12"/>
+                  </StackPanel>
+                </Button>
+                <Button x:Name="StudioSnap" Click="OnStudioSnap" Content="{DynamicResource StudioSnapLabel}" FontSize="12" Padding="6,3" Margin="0,0,6,0"/>
+                <Button x:Name="StudioZoomOut" Content="−" Click="OnStudioZoom" Padding="7,3" ToolTip.Tip="{DynamicResource StudioZoomOutHint}" AutomationProperties.Name="{DynamicResource StudioZoomOutHint}"/>
+                <Button x:Name="StudioZoom" Content="100%" Click="OnStudioZoom" MinWidth="52" Padding="4,3" FontSize="12" ToolTip.Tip="{DynamicResource StudioZoomResetHint}"/>
+                <Button x:Name="StudioZoomIn" Content="+" Click="OnStudioZoom" Padding="7,3" ToolTip.Tip="{DynamicResource StudioZoomInHint}" AutomationProperties.Name="{DynamicResource StudioZoomInHint}"/>
+              </WrapPanel>
+            </Grid>
           </Grid>
         </Border>
       </Grid>

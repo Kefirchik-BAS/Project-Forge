@@ -91,8 +91,9 @@ public partial class MainWindow
     {
         if (_currentScene is null) return null;
         var hitFrame = CreateHitTestFrame(_currentScene.Entities.Length);
-        var hit = SceneSpritePresentation.DrawOrder(_currentScene.Entities, SceneDepthSort.Read(_currentScene)).LastOrDefault(item =>
-            !_hiddenObjects.Contains(item.Id) && IsPointInsideEntityMarker(item, point, hitFrame));
+        var hits = SceneSpritePresentation.DrawOrder(_currentScene.Entities, SceneDepthSort.Read(_currentScene)).Where(item =>
+            !_hiddenObjects.Contains(item.Id) && IsPointInsideEntityMarker(item, point, hitFrame)).Reverse().ToArray();
+        var hit = hits.FirstOrDefault();
         if (hit is not null && !IsSelected(hit.Id)) RefreshHierarchy(hit.Id);
         var menu = new ContextMenu();
         // Keep the existing object context menu untouched. Only an empty viewport location offers creation.
@@ -105,6 +106,7 @@ public partial class MainWindow
                 menu.Items.Add(goalHere);
             menu.Items.Add(new Separator());
         }
+        if(hits.Length>1)menu.Items.Add(BuildOverlapMenu(hits));
         var selected = SelectedIds().Length > 0;
         // Bind to the same commands as the keyboard and main menu.
         void Add(string key, Action action, bool enabled = true)
@@ -168,5 +170,27 @@ public partial class MainWindow
         Add("UnlockAll", () => OnViewStateClick(UnlockAll, new RoutedEventArgs()));
         menu.Open(SceneCanvas);
         return menu;
+    }
+
+    /// <summary>Pick by ID in front-to-back order. Locked objects remain inspectable and hidden ones stay excluded.</summary>
+    private MenuItem BuildOverlapMenu(ForgeSceneEntity[] hits)
+    {
+        var scene=_currentScene;
+        var picker=new MenuItem {Name="StudioOverlap",Header=EditorLocalization.Get("StudioUnderPointer")+" ("+hits.Length+")"};
+        foreach(var entity in hits)
+        {
+            var id=entity.Id;
+            var option=new MenuItem {Tag=id,Header=(IsSelected(id)?"✓  ":"")+entity.Name+"  ["+id.ToString("N")[..8]+"]"};
+            ToolTip.SetTip(option,id.ToString("D"));
+            option.Click+=(_,_)=>
+            {
+                if(scene is null||!ReferenceEquals(scene,_currentScene)||_hiddenObjects.Contains(id)||
+                    _switching||_saving||_dragEntityId.HasValue)return;
+                RefreshHierarchy(id);
+                SceneCanvas.Focus();
+            };
+            picker.Items.Add(option);
+        }
+        return picker;
     }
 }
