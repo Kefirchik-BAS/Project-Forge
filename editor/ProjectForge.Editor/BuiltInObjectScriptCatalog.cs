@@ -17,7 +17,8 @@ internal static class BuiltInObjectScriptCatalog
             HashSet<Guid> If(GraphObjectScriptPackageFile.Components flag)=>components.HasFlag(flag) ? [Owner] : [];
             Draft=SceneGraphDraft.Create(title,trigger ? [Owner] : [],sceneEntities:[Owner],sceneTargets:[Owner],
                 sceneAnimations:If(GraphObjectScriptPackageFile.Components.Animation),
-                dynamicBodies:If(GraphObjectScriptPackageFile.Components.DynamicBody),angularBodies:If(GraphObjectScriptPackageFile.Components.AngularBody),
+                dynamicBodies:components.HasFlag(GraphObjectScriptPackageFile.Components.AngularBody)?[Owner]:If(GraphObjectScriptPackageFile.Components.DynamicBody),
+                angularBodies:If(GraphObjectScriptPackageFile.Components.AngularBody),
                 transformTargets:If(GraphObjectScriptPackageFile.Components.FreeTransform),sceneLights:If(GraphObjectScriptPackageFile.Components.Light),
                 sceneEmitters:If(GraphObjectScriptPackageFile.Components.Particles));
         }
@@ -289,6 +290,79 @@ internal static class BuiltInObjectScriptCatalog
             var count=b.Number("BuiltinScriptResource",0,0,100);var step=b.Number("BuiltinScriptResourceStep",1,1,100);
             return [b.Rule("BuiltinScriptEnter",GraphNodeTypes.TriggerEnter,[ResourceStep(count,step,true)])];
         },trigger:true);
+        // Four independent held flags allow simultaneous axes and opposite directions without overwriting velocity.
+        Add("free-wasd","BuiltinScriptFreeWasd",b=>
+        {
+            var events=new List<Guid>();
+            foreach(var direction in new[]{("W","Up",0,-4),("S","Down",0,4),("A","Left",-4,0),("D","Right",4,0)})
+            {
+                var held=b.Toggle("BuiltinScriptHeld"+direction.Item2,false);
+                var delta=b.Number("BuiltinScriptStep"+direction.Item2,direction.Item3==0?direction.Item4:direction.Item3,-100,100);
+                events.Add(b.Rule("BuiltinScriptPress"+direction.Item2,GraphNodeTypes.KeyDown,[new(GraphNodeTypes.SetInt,1,Destination:held)],inputKey:direction.Item1));
+                events.Add(b.Rule("BuiltinScriptRelease"+direction.Item2,GraphNodeTypes.KeyUp,[new(GraphNodeTypes.SetInt,0,Destination:held)],inputKey:direction.Item1));
+                var move=direction.Item3==0?new SceneGraphDraft.RuleAction(GraphNodeTypes.Translate2D,SecondaryOperand:delta)
+                    :new SceneGraphDraft.RuleAction(GraphNodeTypes.Translate2D,Operand:delta);
+                events.Add(b.Rule("BuiltinScriptTick"+direction.Item2,GraphNodeTypes.Timer,[move],condition:held,compare:GraphNodeTypes.BranchIntEq,threshold:1,ticks:1));
+            }
+            return events.ToArray();
+        },GraphObjectScriptPackageFile.Components.FreeTransform);
+        Add("toggle-movement","BuiltinScriptToggleMovement",b=>
+        {
+            var moving=b.Toggle("BuiltinScriptMoving",false);var dx=b.Number("BuiltinScriptDeltaX",4,-100,100);var dy=b.Number("BuiltinScriptDeltaY",0,-100,100);
+            return [b.Rule("BuiltinScriptToggle",GraphNodeTypes.KeyDown,[new(GraphNodeTypes.SetInt,1,Destination:moving)],
+                [new(GraphNodeTypes.SetInt,0,Destination:moving)],moving,GraphNodeTypes.BranchIntEq,0),
+                b.Rule("BuiltinScriptTick",GraphNodeTypes.Timer,[new(GraphNodeTypes.Translate2D,Operand:dx,SecondaryOperand:dy)],
+                    condition:moving,compare:GraphNodeTypes.BranchIntEq,threshold:1,ticks:1)];
+        },GraphObjectScriptPackageFile.Components.FreeTransform);
+        Add("held-rotation","BuiltinScriptHeldRotation",b=>
+        {
+            var held=b.Toggle("BuiltinScriptHeld",false);var step=b.Number("BuiltinScriptRotationStep",3,-360,360);
+            return [b.Rule("BuiltinScriptPress",GraphNodeTypes.KeyDown,[new(GraphNodeTypes.SetInt,1,Destination:held)]),
+                b.Rule("BuiltinScriptRelease",GraphNodeTypes.KeyUp,[new(GraphNodeTypes.SetInt,0,Destination:held)]),
+                b.Rule("BuiltinScriptTick",GraphNodeTypes.Timer,[new(GraphNodeTypes.Rotate2D,Operand:step)],
+                    condition:held,compare:GraphNodeTypes.BranchIntEq,threshold:1,ticks:1)];
+        },GraphObjectScriptPackageFile.Components.FreeTransform);
+        Add("key-impulse","BuiltinScriptKeyImpulse",b=>
+        {
+            var x=b.Number("BuiltinScriptImpulseX",0,-1000,1000);var y=b.Number("BuiltinScriptImpulseY",-80,-1000,1000);
+            return [b.Rule("BuiltinScriptPress",GraphNodeTypes.KeyDown,[new(GraphNodeTypes.ApplyImpulse2D,Operand:x,SecondaryOperand:y)])];
+        },GraphObjectScriptPackageFile.Components.DynamicBody);
+        Add("held-spin","BuiltinScriptHeldSpin",b=>
+        {
+            var speed=b.Number("BuiltinScriptAngularSpeed",60,-1000,1000);
+            return [b.Rule("BuiltinScriptPress",GraphNodeTypes.KeyDown,[new(GraphNodeTypes.SetAngularVelocity2D,Operand:speed)]),
+                b.Rule("BuiltinScriptRelease",GraphNodeTypes.KeyUp,[new(GraphNodeTypes.SetAngularVelocity2D,0)])];
+        },GraphObjectScriptPackageFile.Components.AngularBody);
+        Add("angular-impulse","BuiltinScriptAngularImpulse",b=>
+        {
+            var impulse=b.Number("BuiltinScriptAngularImpulseAmount",40,-1000,1000);
+            return [b.Rule("BuiltinScriptPress",GraphNodeTypes.KeyDown,[new(GraphNodeTypes.ApplyAngularImpulse2D,Operand:impulse)])];
+        },GraphObjectScriptPackageFile.Components.AngularBody);
+        Add("key-brake","BuiltinScriptKeyBrake",b=>
+            [b.Rule("BuiltinScriptPress",GraphNodeTypes.KeyDown,[new(GraphNodeTypes.SetVelocity2D,0,SecondaryAmount:0),new(GraphNodeTypes.SetAngularVelocity2D,0)])],
+            GraphObjectScriptPackageFile.Components.DynamicBody|GraphObjectScriptPackageFile.Components.AngularBody);
+        Add("key-position","BuiltinScriptKeyPosition",b=>
+        {
+            var x=b.Number("BuiltinScriptPositionX",0,-10000,10000);var y=b.Number("BuiltinScriptPositionY",0,-10000,10000);
+            return [b.Rule("BuiltinScriptPress",GraphNodeTypes.KeyDown,[new(GraphNodeTypes.SetPosition2D,Operand:x,SecondaryOperand:y)])];
+        },GraphObjectScriptPackageFile.Components.FreeTransform);
+        Add("toggle-particles","BuiltinScriptToggleParticles",b=>
+        {
+            var enabled=b.Toggle("BuiltinScriptParticleState",false);var count=b.Number("BuiltinScriptBurstCount",Math.Min(8,GraphNodeTypes.MaxParticleBurst),1,GraphNodeTypes.MaxParticleBurst);
+            return [b.Rule("BuiltinScriptToggle",GraphNodeTypes.KeyDown,[new(GraphNodeTypes.SetInt,1,Destination:enabled)],
+                [new(GraphNodeTypes.SetInt,0,Destination:enabled)],enabled,GraphNodeTypes.BranchIntEq,0),
+                b.Rule("BuiltinScriptTick",GraphNodeTypes.Timer,[new(GraphNodeTypes.ParticleBurst,Operand:count)],
+                    condition:enabled,compare:GraphNodeTypes.BranchIntEq,threshold:1,ticks:15)];
+        },GraphObjectScriptPackageFile.Components.Particles);
+        Add("cooldown-sound","BuiltinScriptCooldownSound",b=>
+        {
+            var remaining=b.Number("BuiltinScriptRemaining",0,0,3600);var duration=b.Number("BuiltinScriptDuration",1,1,3600);
+            return [b.Rule("BuiltinScriptPress",GraphNodeTypes.KeyDown,
+                [new(GraphNodeTypes.SetInt,Destination:remaining,Operand:duration),new(GraphNodeTypes.PlayMaterialAudio)],
+                condition:remaining,compare:GraphNodeTypes.BranchIntEq,threshold:0),
+                b.Rule("BuiltinScriptTick",GraphNodeTypes.Timer,[new(GraphNodeTypes.SubtractInt,1,Destination:remaining)],
+                    condition:remaining,compare:GraphNodeTypes.BranchIntGt,threshold:0)];
+        });
         return entries.ToArray();
     }
 }
