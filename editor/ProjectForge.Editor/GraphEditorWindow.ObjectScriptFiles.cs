@@ -56,7 +56,8 @@ internal sealed partial class GraphEditorWindow
             .Concat(components)
             .Concat(package.Functions.Select(raw=>GraphFunction.TryRead(raw,out var function)?function!.Name:""))
             .Concat(package.Variables.Select(v=>v.Name+" = "+(v.DefaultValue?.ToString()??"0")))
-            .Concat(package.Nodes.Select(n=>NodeLabel(n.NodeTypeId)+" · "+n.Id.ToString("D"))));
+            .Concat(package.Nodes.Select(n=>NodeLabel(n.NodeTypeId)+" · "+n.Id.ToString("D")+(n.NodeTypeId==GraphNodeTypes.Timer?
+                " · "+EditorLocalization.Format("GraphTimerSummary",SceneGraphDraft.ReadValue(n,"interval_ticks"),T(n.Properties["repeat"].GetBoolean()?"GraphTimerRepeat":"GraphTimerOnce")):""))));
     }
 
     private static Window ObjectScriptReviewWindow(string name,string title,out StackPanel body,out WrapPanel actions)
@@ -86,7 +87,7 @@ internal sealed partial class GraphEditorWindow
         // Keep the initiating event fixed and make every extra branch an explicit choice.
         var extras = new Dictionary<Guid, CheckBox>();
         var eventList = new StackPanel { Spacing = 3 };
-        foreach (var ev in source.Events.Where(e => GraphObjectScriptPackageFile.EventType(e.EventTypeId)))
+        foreach (var ev in source.Events.Where(e => GraphObjectScriptPackageFile.PortableEvent(source.Nodes.Single(n=>n.Id==e.EntryNodeId))))
         {
             var reachable = GraphObjectScriptPackageFile.Reachable(source, ev.EntryNodeId);
             if (ev.EntryNodeId != entry && !source.Nodes.Any(n => reachable.Contains(n.Id) &&
@@ -198,6 +199,8 @@ internal sealed partial class GraphEditorWindow
             var node = package.Nodes.Single(n => n.Id == ev.EntryNodeId);
             body.Children.Add(Label(NodeLabel(ev.EventTypeId) + " · " +
                 (GraphNodeNotes.Read(package)?.GetValueOrDefault(node.Id) ?? node.Id.ToString("N")[..8]), true));
+            if(ev.EventTypeId==GraphNodeTypes.Timer)body.Children.Add(Label(EditorLocalization.Format("GraphTimerSummary",
+                SceneGraphDraft.ReadValue(node,"interval_ticks"),T(node.Properties["repeat"].GetBoolean()?"GraphTimerRepeat":"GraphTimerOnce"))));
             if (!SceneGraphDraft.IsKeyEvent(ev.EventTypeId)) continue;
             var original = SceneGraphDraft.ReadValue(node,"key") ?? "";
             var used = source.Nodes.Where(n => n.NodeTypeId == ev.EventTypeId)

@@ -687,6 +687,22 @@ public partial class MainWindow
                 throw new Exception("Contextual effects lost exact target, result or mode.");
             Click(editor.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
             await Until(()=>ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Configured rule import, calls and results were not one undo.");
+            objects=await OpenObjects();Select(objects,a.Id);Find<TextBox>(objects,"RuleTitle").Text="Delayed visibility";
+            var timer=Find<ComboBox>(objects,"RuleEvent");
+            timer.SelectedItem=timer.Items.Cast<object>().Single(o=>o.ToString()==EditorLocalization.Get("GraphTimer"));
+            var ticks=Find<TextBox>(objects,"RuleTimerTicks");var repeat=Find<CheckBox>(objects,"RuleTimerRepeat");
+            await Until(()=>ticks.IsEffectivelyVisible&&repeat.IsEffectivelyVisible,"Timer fields unavailable.");
+            ticks.Text="0";Click(Find<Button>(objects,"RuleCreate"));
+            if(!objects.IsVisible||!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke))throw new Exception("Invalid UI timer changed graph.");
+            ticks.Text="120";repeat.IsChecked=false;Click(Find<Button>(objects,"RuleCreate"));
+            await Until(()=>!objects.IsVisible&&!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Timer rule not created.");
+            var timerDoc=editor.ObjectScriptDocumentForSmoke;
+            var timerNode=timerDoc.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Timer);
+            if(timerNode.Properties["interval_ticks"].GetInt32()!=120||timerNode.Properties["repeat"].GetBoolean())
+                throw new Exception("Timer form lost interval or mode.");
+            Click(editor.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
+            await Until(()=>ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Timer rule not one Undo.");
+
 
         }
         finally{editor.Close(false);await opened;}
@@ -718,6 +734,37 @@ public partial class MainWindow
         graph.Undo(true);
         graph.Compile();
         VerifyObjectVisualRuleActions();
+        VerifyObjectTimerRules();
+    }
+
+    /// <summary>Independent repeating and one-shot timers preserve their interval and exact portable object target.</summary>
+    private static void VerifyObjectTimerRules()
+    {
+        Guid a=Guid.NewGuid(),b=Guid.NewGuid();
+        var graph=SceneGraphDraft.Create("Timed rules",[],sceneEntities:[a,b]);
+        var before=graph.Document;
+        try{graph.CreateObjectRule(a,"Invalid",GraphNodeTypes.Timer,"",[new(GraphNodeTypes.SetVisible)],[],null,"",0,timerTicks:0);throw new Exception("Invalid timer accepted.");}
+        catch(InvalidOperationException){}
+        if(!ReferenceEquals(before,graph.Document))throw new Exception("Invalid timer changed graph.");
+        var repeating=graph.CreateObjectRule(a,"Pulse",GraphNodeTypes.Timer,"",[new(GraphNodeTypes.SetVisible,Visible:true)],[],null,"",0,timerTicks:2);
+        var once=graph.CreateObjectRule(a,"Delay",GraphNodeTypes.Timer,"",[new(GraphNodeTypes.SetVisible,Visible:false)],[],null,"",0,timerTicks:3,timerRepeat:false);
+        var authored=graph.Document;
+        var pkg=GraphObjectScriptPackageFile.Parse(GraphObjectScriptPackageFile.Serialize(graph.ExportObjectScript(repeating,a,"Timed script",[once])));
+        graph.AttachObjectScript(pkg,b);
+        var instance=graph.Compile().Instantiate();instance.Start();
+        for(int tick=1;tick<=6;tick++)
+        {
+            var commands=instance.AdvanceTimerTick().SelectMany(id=>instance.FireTimer(id,GraphCompiler.MaxNodes).Commands).ToArray();
+            int count=tick%2==0||tick==3?2:0;
+            if(commands.Length!=count||commands.Any(c=>c.Kind!=GraphGameCommandKind.SetVisible||c.Visible!=(tick!=3))||
+                count>0&&!commands.Select(c=>c.EntityId).ToHashSet().SetEquals([a,b]))
+                throw new Exception("Independent timer schedule or exact target mismatch.");
+        }
+        graph.Undo(false);if(!ReferenceEquals(graph.Document,authored))throw new Exception("Timer attachment not one undo.");
+        graph.CopyObjectBranch(repeating,a,b,"","Copy pulse");
+        if(graph.Document.Events.Count(e=>e.EventTypeId==GraphNodeTypes.Timer)!=3)
+            throw new Exception("Timer copy lost event.");
+        graph.Undo(false);if(!ReferenceEquals(graph.Document,authored))throw new Exception("Timer copy not one undo.");
     }
 
     /// <summary>Contextual visual effects use precise owner identities, existing runtime operations and one history edit.</summary>

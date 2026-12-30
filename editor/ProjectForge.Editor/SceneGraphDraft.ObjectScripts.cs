@@ -8,7 +8,7 @@ internal sealed partial class SceneGraphDraft
     internal bool ObjectEventAvailable(Guid id, string type) =>
         _sceneEntities.Contains(id) && (IsKeyEvent(type)
             ? GraphInputKeys.All.Any(key => !Document.Nodes.Any(n => n.NodeTypeId == type && ReadValue(n, "key") == key))
-            : IsTrigger(type) && _triggers.Contains(id) &&
+            : type==GraphNodeTypes.Timer || IsTrigger(type) && _triggers.Contains(id) &&
               !Document.Nodes.Any(n => n.NodeTypeId == type && ReadId(n, "entity_id") == id));
 
     /// <summary>A single ordered effect; values and references belong to the exact selected object.</summary>
@@ -57,7 +57,7 @@ internal sealed partial class SceneGraphDraft
     internal Guid CreateObjectRule(Guid owner,string title,string trigger,string key,
         IReadOnlyList<RuleAction> actions,IReadOnlyList<RuleAction> otherwise,Guid? variable,string comparison,int threshold,
         string? parameterName=null,int initialValue=0,string? parameterOwnerName=null,Guid? watchVariable=null,
-        int watchDirection=0,int? watchThreshold=null)
+        int watchDirection=0,int? watchThreshold=null,int timerTicks=60,bool timerRepeat=true)
     {
         var owners=ParameterOwners(Document);
         bool allowed=watchVariable is Guid watched
@@ -68,6 +68,8 @@ internal sealed partial class SceneGraphDraft
         if(!allowed || string.IsNullOrWhiteSpace(title) || actions.Count is < 1 or > MaxRuleActions ||
             otherwise.Count>MaxRuleActions || otherwise.Count>0 && !variable.HasValue && parameterName is null)
             throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"));
+        if(trigger==GraphNodeTypes.Timer&&!watchVariable.HasValue&&timerTicks is <1 or >GraphCompiler.MaxTimerTicks)
+            throw new InvalidOperationException(EditorLocalization.Get("GraphTimerInvalid"));
         if(variable is Guid conditionId && owners.TryGetValue(conditionId,out var conditionOwner) && conditionOwner.Entity!=owner)
             throw new InvalidOperationException(EditorLocalization.Get("GraphVariableInvalid"));
         var visualActions=ObjectRuleVisualActions(owner).ToHashSet();
@@ -196,7 +198,7 @@ internal sealed partial class SceneGraphDraft
             variable=next.SaveObjectParameter(owner,parameterOwnerName??"",parameterName,initialValue);
         }
         var entry = Append(trigger);
-        next.SetProperties(entry, key, IsTrigger(trigger) ? owner : null, watchVariable.HasValue?1:0,
+        next.SetProperties(entry, key, IsTrigger(trigger) ? owner : null, watchVariable.HasValue?1:trigger==GraphNodeTypes.Timer?timerTicks:0,repeat:watchVariable.HasValue||timerRepeat,
             watchVariable:watchVariable,watchDirection:watchDirection,watchThreshold:watchThreshold);
         next.SetNodeNote(entry, title.Trim());
         // Converging toggle arms both join the next step, so actions never execute twice.

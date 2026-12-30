@@ -10,7 +10,10 @@ internal static class GraphObjectScriptPackageFile
     internal const string Extension=".forgeObjectScript";
     internal const string VersionKey="forge_object_script_version";
     internal static readonly Guid Self=new("ffffffff-ffff-4fff-8fff-ffffffffffff");
-    internal static bool EventType(string type)=>type is GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit or GraphNodeTypes.KeyDown or GraphNodeTypes.KeyUp;
+    internal static bool EventType(string type)=>type is GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit or GraphNodeTypes.KeyDown or GraphNodeTypes.KeyUp or GraphNodeTypes.Timer;
+    /// <summary>Ordinary timers are portable; parameter watchers retain their scene-specific ownership contract.</summary>
+    internal static bool PortableEvent(GraphNode node)=>EventType(node.NodeTypeId)&&
+        (node.NodeTypeId!=GraphNodeTypes.Timer||!node.Properties.ContainsKey("variable_id"));
     internal static bool VariableProperty(string name)=>name is "variable_id" or "operand_variable_id" or "secondary_operand_variable_id" or "tertiary_operand_variable_id";
     internal static bool Allowed(string type)=>EventType(type)||type is GraphNodeTypes.End or GraphNodeTypes.Message or GraphNodeTypes.MessageInt or GraphNodeTypes.ClearMessage
         or GraphNodeTypes.SetInt or GraphNodeTypes.AddInt or GraphNodeTypes.SubtractInt or GraphNodeTypes.MultiplyInt or GraphNodeTypes.DivideInt or GraphNodeTypes.ModuloInt
@@ -66,6 +69,7 @@ internal static class GraphObjectScriptPackageFile
         var reached=new HashSet<Guid>();
         foreach(var evt in graph.Events)
         {
+            if(!PortableEvent(graph.Nodes.Single(n=>n.Id==evt.EntryNodeId)))throw Invalid();
             var branch=Reachable(graph,evt.EntryNodeId);
             if(!graph.Nodes.Any(n=>branch.Contains(n.Id)&&SceneGraphDraft.ReadId(n,"entity_id")==Self))
                 throw Invalid();

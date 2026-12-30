@@ -17,7 +17,7 @@ internal sealed partial class SceneGraphDraft
         var ids = new HashSet<Guid>();
         foreach (var evt in events)
         {
-            if (!GraphObjectScriptPackageFile.EventType(evt.EventTypeId)) throw GraphObjectScriptPackageFile.Invalid();
+            if (!GraphObjectScriptPackageFile.PortableEvent(Document.Nodes.Single(n=>n.Id==evt.EntryNodeId))) throw GraphObjectScriptPackageFile.Invalid();
             ids.UnionWith(GraphObjectScriptPackageFile.Reachable(Document, evt.EntryNodeId));
         }
         if(Document.Events.Any(e=>!requested.Contains(e.EntryNodeId)&&ids.Contains(e.EntryNodeId))||
@@ -160,7 +160,7 @@ internal sealed partial class SceneGraphDraft
     {
         var result = new BranchReview(Document, entry, new());
         var nodes = Document.Nodes.ToDictionary(n => n.Id);
-        if (!nodes.TryGetValue(entry,out var root) || !GraphObjectScriptPackageFile.EventType(root.NodeTypeId) ||
+        if (!nodes.TryGetValue(entry,out var root) || !GraphObjectScriptPackageFile.PortableEvent(root) ||
             !Document.Events.Any(e => e.EntryNodeId == entry)) return result;
         var outgoing = Document.Connections.ToLookup(e => e.FromNodeId);
         var incoming = Document.Connections.ToLookup(e => e.ToNodeId);
