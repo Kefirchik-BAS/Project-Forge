@@ -111,17 +111,57 @@ internal sealed partial class SceneGraphDraft
         Change(next);return entry;
     }
 
-    /// <summary>Read-only component preflight shared by the library preview and full attachment.</summary>
-    internal GraphObjectScriptPackageFile.Components MissingObjectScriptComponents(GraphDocument package,Guid target)
+    internal const int MaxObjectScriptGroup = 8;
+
+    /// <summary>Identifies the exact target which prevented a cumulative group edit.</summary>
+    internal sealed class ObjectScriptGroupTargetException(Guid target,Exception error):InvalidOperationException(error.Message,error)
     {
-        var components=GraphObjectScriptPackageFile.RequiredComponents(package);
-        return components&~((_sceneAnimations.Contains(target)?GraphObjectScriptPackageFile.Components.Animation:0)|
+        internal Guid Target { get; }=target;
+    }
+
+    /// <summary>Validate independent copies as a single cumulative edit, including all graph limits.</summary>
+    internal void ValidateObjectScriptGroup(GraphDocument package,IReadOnlyList<Guid> targets)
+        =>_ = PrepareObjectScriptGroup(package,targets,false,null);
+
+    /// <summary>Attach one reviewed portable package to exact distinct objects with one Undo and independent state.</summary>
+    internal Guid[] AttachObjectScriptGroup(GraphDocument package,IReadOnlyList<Guid> targets,bool track=false,GraphDocument? sourceFile=null)
+    {
+        var (next,entries)=PrepareObjectScriptGroup(package,targets,track,sourceFile);
+        Change(next);
+        return entries;
+    }
+
+    private (GraphDocument Document,Guid[] Entries) PrepareObjectScriptGroup(GraphDocument package,IReadOnlyList<Guid> targets,
+        bool track,GraphDocument? sourceFile)
+    {
+        GraphObjectScriptPackageFile.Validate(package);
+        // Resource and contact bindings require a separate exact review for each target.
+        if(targets.Count is < 2 or > MaxObjectScriptGroup||targets.Distinct().Count()!=targets.Count||
+            targets.Any(target=>!_sceneEntities.Contains(target))||
+            GraphObjectScriptPairBindings.Read(package).Length!=0||GraphObjectScriptAnimationBindings.Read(package).Length!=0)
+            throw GraphObjectScriptPackageFile.Invalid();
+        var staged=CreateIsolatedDraft();
+        var entries=new Guid[targets.Count];
+        for(int i=0;i<targets.Count;i++)
+        {
+            try{entries[i]=staged.AttachObjectScript(package,targets[i],track:track,sourceFile:sourceFile);}
+            catch(Exception error) when(error is GraphDiagnosticException||error is InvalidDataException||error is InvalidOperationException)
+            {throw new ObjectScriptGroupTargetException(targets[i],error);}
+        }
+        return(staged.Document,entries);
+    }
+
+    /// <summary>Read-only component preflight shared by the library preview and full attachment.</summary>
+    internal GraphObjectScriptPackageFile.Components MissingObjectScriptComponents(GraphDocument package,Guid target)=>
+        MissingObjectScriptComponents(GraphObjectScriptPackageFile.RequiredComponents(package),target);
+
+    internal GraphObjectScriptPackageFile.Components MissingObjectScriptComponents(GraphObjectScriptPackageFile.Components components,Guid target)=>
+        components&~((_sceneAnimations.Contains(target)?GraphObjectScriptPackageFile.Components.Animation:0)|
             (_sceneEmitters.Contains(target)?GraphObjectScriptPackageFile.Components.Particles:0)|
             (_sceneLights.Contains(target)?GraphObjectScriptPackageFile.Components.Light:0)|
             (_transformTargets.Contains(target)?GraphObjectScriptPackageFile.Components.FreeTransform:0)|
             (_dynamicBodies.Contains(target)?GraphObjectScriptPackageFile.Components.DynamicBody:0)|
             (_angularBodies.Contains(target)?GraphObjectScriptPackageFile.Components.AngularBody:0));
-    }
 
     /// <summary>Report immediate incompatibilities only; exact slot/value choices still require full validation.</summary>
     internal string? ObjectScriptAvailability(GraphDocument package,Guid target)

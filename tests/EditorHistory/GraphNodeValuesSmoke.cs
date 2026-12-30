@@ -2655,6 +2655,32 @@ public partial class MainWindow
             .SequenceEqual(new Guid?[]{sceneIds[a],sceneIds[b]}))
             throw new Exception("Scene copy dispatched to original objects.");
         graph.Undo(false);if(!ReferenceEquals(original,graph.Document))throw new Exception("Shared input attachment not one Undo.");
+        graph.ValidateObjectScriptGroup(package,[b,c]);
+        if(!ReferenceEquals(original,graph.Document))throw new Exception("Group preview changed the original draft.");
+        // The last target conflicts; earlier compatible targets must not be partially applied.
+        bool rejected=false;
+        try{graph.AttachObjectScriptGroup(package,[b,a],track:true);}
+        catch(SceneGraphDraft.ObjectScriptGroupTargetException error){rejected=error.Target==a;}
+        if(!rejected||!ReferenceEquals(original,graph.Document))
+            throw new Exception("Rejected group attachment committed an earlier target or accepted a conflict.");
+        var groupEntries=graph.AttachObjectScriptGroup(package,[b,c],track:true);
+        var grouped=graph.Document;
+        var groupedOwners=SceneGraphDraft.ObjectRuleOwners(grouped);
+        if(groupEntries.Length!=2||groupedOwners[groupEntries[0]]!=b||groupedOwners[groupEntries[1]]!=c||
+            graph.CompareScriptFile(package).Matched!=2)
+            throw new Exception("Group attachment lost exact identity or tracking.");
+        var groupParameters=SceneGraphDraft.ParameterOwners(grouped);
+        var bParameter=groupParameters.Single(p=>p.Value.Entity==b).Key;
+        var cParameter=groupParameters.Single(p=>p.Value.Entity==c).Key;
+        var groupWorld=new SceneGraphDraft(GraphJson.Parse(GraphJson.Serialize(grouped)),[],sceneEntities:[a,b,c]).Compile().Instantiate();
+        groupWorld.Start();
+        if(!groupWorld.KeyChanged("K",true,GraphCompiler.MaxNodes).Commands.Select(command=>command.EntityId)
+            .SequenceEqual(new Guid?[]{a,b,c})||groupWorld.ReadInt(points)!=5||groupWorld.ReadInt(bParameter)!=5||groupWorld.ReadInt(cParameter)!=5)
+            throw new Exception("Group attachment did not dispatch to every independent copy.");
+        graph.Undo(false);
+        if(!ReferenceEquals(original,graph.Document))throw new Exception("Group attachment did not undo as one edit.");
+        graph.Undo(true);
+        if(!ReferenceEquals(grouped,graph.Document))throw new Exception("Group attachment did not redo as one edit.");
     }
 
     /// <summary>Read samples only for the two exact objects; copies must query their own live state.</summary>
