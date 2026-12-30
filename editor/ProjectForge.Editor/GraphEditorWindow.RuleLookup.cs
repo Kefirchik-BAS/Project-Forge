@@ -91,6 +91,8 @@ internal sealed partial class GraphEditorWindow
         window.Content=grid;
         results.ItemTemplate=new Avalonia.Controls.Templates.FuncDataTemplate<RuleHit>((hit,_)=>
         {
+            // Avalonia detaches the old content when the query replaces the item collection.
+            if(hit is null)return new Border();
             var path=Label(hit.Path);path.Foreground=Brush.Parse("#FFC070");
             var row=new StackPanel {Spacing=3,Children={path,Label(hit.Caption+"  ["+hit.Node.ToString("N")[..8]+"]")}};
             ToolTip.SetTip(row,hit.Node.ToString());
