@@ -31,6 +31,8 @@ public partial class MainWindow
         {
             if (!_saving && !_switching && !_confirming)
                 yield return Bound("MenuSave", "Ctrl+S", "сохранить сцена проект save scene project", OnSaveProjectClick);
+            if (!_saving && !_switching && !_confirming)
+                yield return Tool("StudioProject","настройки проекта project settings",OnStudioProjectClick);
             if (RunPreviewButton.IsEnabled) yield return Bound("PaletteRunScene", "F5", "проверить запустить игра предпросмотр run play preview test", OnRunClick);
             if (PauseRuntimeButton.IsEnabled)
                 yield return Bound(_runtimePaused ? "ButtonResume" : "ButtonPause", "F7", "пауза продолжить игра pause resume runtime", OnPauseRuntimeClick);

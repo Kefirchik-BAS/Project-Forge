@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.Input;
 using Avalonia.Media;
 using ProjectForge.GameUI;
 using ProjectForge.VisualLogic;
@@ -105,14 +106,52 @@ internal sealed partial class HudEditorWindow : Window
         _binding.ItemsSource = _bindings;
         _preview.ReadValue = binding => binding.Source == HudValueSource.SessionInt ? 0 : _bindings.FirstOrDefault(choice => choice.Binding == binding)?.Sample;
         Title = T("HudEditor");
-        Width = 1000; Height = 670; MinWidth = 780; MinHeight = 490;
+        Width = 1120; Height = 740; MinWidth = 780; MinHeight = 490;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        var grid = new Grid { Margin = new Thickness(14), ColumnDefinitions = new ColumnDefinitions("190,*,245"),
-            RowDefinitions = new RowDefinitions("Auto,*,Auto"), ColumnSpacing = 12, RowSpacing = 8 };
+        var grid = new Grid { Margin = new Thickness(10), ColumnDefinitions = new ColumnDefinitions("222,6,*,6,262"),
+            RowDefinitions = new RowDefinitions("Auto,*,Auto"), ColumnSpacing = 3, RowSpacing = 8 };
         var help = new TextBlock { Text = T("HudHelp"), TextWrapping = TextWrapping.Wrap };
-        Grid.SetColumnSpan(help, 3); grid.Children.Add(help);
-        var listPanel = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 6 };
-        listPanel.Children.Add(_list);
+        grid.ColumnDefinitions[0].MinWidth=175;
+        grid.ColumnDefinitions[2].MinWidth=235;
+        grid.ColumnDefinitions[4].MinWidth=210;
+        StudioDialog.Divider(grid,1,1,"HudListDivider");
+        StudioDialog.Divider(grid,3,1,"HudInspectorDivider");
+        Grid.SetColumnSpan(help, 5); grid.Children.Add(help);
+        var listPanel = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 6 };
+        var find=new TextBox {Name="HudStudioFind",PlaceholderText=T("HudStudioSearch"),MaxLength=120};
+        ToolTip.SetTip(find,T("HudStudioSearchHelp"));
+        var next=new Button {Name="HudStudioNext",Content="↓",Padding=new Thickness(7,3),IsEnabled=false};
+        ToolTip.SetTip(next,T("HudStudioSearchHelp"));
+        var findRow=new Grid {ColumnDefinitions=new("*,Auto"),ColumnSpacing=3};
+        findRow.Children.Add(find);Grid.SetColumn(next,1);findRow.Children.Add(next);
+        listPanel.Children.Add(findRow);
+        Grid.SetRow(_list,1);listPanel.Children.Add(_list);
+        // Keep original indices intact for drag, resize and multi-selection. Commit only on navigation.
+        void FindElement(int direction)
+        {
+            string query=find.Text?.Trim()??"";
+            if(query.Length==0||!Apply())return;
+            var elements=Items;
+            int start=_list.SelectedIndex;
+            for(int step=1;step<=elements.Length;step++)
+            {
+                int i=(start+direction*step+elements.Length)%elements.Length;
+                var item=elements[i];
+                if(!item.Text.Contains(query,StringComparison.OrdinalIgnoreCase)&&
+                   !item.Id.ToString("D").Contains(query,StringComparison.OrdinalIgnoreCase)&&
+                   !item.Id.ToString("N").Contains(query,StringComparison.OrdinalIgnoreCase))continue;
+                _list.SelectedIndex=i;_list.ScrollIntoView(i);
+                return;
+            }
+            _status.Text=T("RuleNone");
+        }
+        next.Click+=(_,_)=>FindElement(1);
+        find.TextChanged+=(_,_)=>next.IsEnabled=!string.IsNullOrWhiteSpace(find.Text);
+        find.KeyDown+=(_,e)=>{
+            if(e.Key==Key.Enter){e.Handled=true;FindElement(e.KeyModifiers.HasFlag(KeyModifiers.Shift)?-1:1);}
+            else if(e.Key==Key.Escape&&!string.IsNullOrEmpty(find.Text)){find.Text="";e.Handled=true;}
+        };
+        KeyDown+=(_,e)=>{if(e.Key==Key.F&&e.KeyModifiers==KeyModifiers.Control){find.Focus();find.SelectAll();e.Handled=true;}};
         var listButtons = new WrapPanel();
         listButtons.Children.Add(Button("GenreTemplates", PickGenre));
         AddHudReuseTools(listButtons);
@@ -141,8 +180,10 @@ internal sealed partial class HudEditorWindow : Window
         listButtons.Children.Add(frameButton);
         AddInventoryCounterTools(listButtons);
         _remove = Button("HudRemove", Remove);
-        listButtons.Children.Add(_remove); Grid.SetRow(listButtons, 1); listPanel.Children.Add(listButtons);
-        Grid.SetRow(listPanel, 1); grid.Children.Add(listPanel);
+        listButtons.Children.Add(_remove); var commands=new ScrollViewer {Content=listButtons,MaxHeight=215,HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled};
+        Grid.SetRow(commands,2);listPanel.Children.Add(commands);
+        var elementsPane=StudioDialog.Section(T("HudStudioElements"),listPanel);
+        Grid.SetRow(elementsPane,1);grid.Children.Add(elementsPane);
         var fields = new StackPanel { Spacing = 5 };
         void Field(string key, Control control)
         {
@@ -189,7 +230,8 @@ internal sealed partial class HudEditorWindow : Window
         _apply = Button("GraphApply", () => { Apply(); });
         fields.Children.Add(_apply);
         var scroll = new ScrollViewer { Content = fields, VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto };
-        Grid.SetColumn(scroll, 2); Grid.SetRow(scroll, 1); grid.Children.Add(scroll);
+        var propertiesPane=StudioDialog.Section(T("HeadingInspector"),scroll);
+        Grid.SetColumn(propertiesPane,4); Grid.SetRow(propertiesPane,1);grid.Children.Add(propertiesPane);
         var previewStack = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*"), RowSpacing = 4 };
         var snap = new CheckBox { Content = T("HudSnap"), IsChecked = false };
         ToolTip.SetTip(snap, T("HudSnapHelp"));
@@ -204,7 +246,7 @@ internal sealed partial class HudEditorWindow : Window
         ConfigureHudAspect(previewHost, viewport);
         Grid.SetRow(previewHost, 2); previewStack.Children.Add(previewHost);
         var sample = new Border { Background = new SolidColorBrush(Color.Parse("#202635")), ClipToBounds = true, Child = previewStack };
-        Grid.SetColumn(sample, 1); Grid.SetRow(sample, 1); grid.Children.Add(sample);
+        Grid.SetColumn(sample, 2); Grid.SetRow(sample, 1); grid.Children.Add(sample);
         _manipulation.Document = () => _draft;
         _manipulation.Selected = () => _list.SelectedIndex >= 0 ? Items[_list.SelectedIndex].Id : null;
         _manipulation.Select = id =>
@@ -230,10 +272,11 @@ internal sealed partial class HudEditorWindow : Window
         var footer = new StackPanel { Spacing = 5 };
         footer.Children.Add(_status);
         var actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
-        actions.Children.Add(Button("SaveNow", () => { if (Apply()) Close(_draft); }));
+        var saveHud=Button("SaveNow", () => { if (Apply()) Close(_draft); });
+        saveHud.Classes.Add("primary");actions.Children.Add(saveHud);
         actions.Children.Add(Button("Cancel", () => Close(null)));
         footer.Children.Add(actions);
-        Grid.SetRow(footer, 2); Grid.SetColumnSpan(footer, 3); grid.Children.Add(footer);
+        Grid.SetRow(footer, 2); Grid.SetColumnSpan(footer, 5); grid.Children.Add(footer);
         Content = grid;
         _list.SelectionChanged += (_, _) => { if (!_refreshing) LoadSelection(); };
         int initialIndex = initialSelection.HasValue ? Array.FindIndex(Items, item => item.Id == initialSelection.Value) : 0;
