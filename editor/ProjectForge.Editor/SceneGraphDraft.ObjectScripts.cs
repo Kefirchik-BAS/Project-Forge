@@ -12,6 +12,18 @@ internal sealed partial class SceneGraphDraft
               IsTrigger(type) && _triggers.Contains(id) &&
               !Document.Nodes.Any(n => n.NodeTypeId == type && ReadId(n, "entity_id") == id));
 
+    /// <summary>Exact free animation subscriptions; clip/marker identities are never matched by name.</summary>
+    internal Guid[] ObjectAnimationEvents(Guid owner,string type)
+    {
+        if(!_sceneEntities.Contains(owner)||!_sceneAnimations.Contains(owner))return [];
+        return type switch
+        {
+            GraphNodeTypes.AnimationCompleted=>_animationClips.GetValueOrDefault(owner)?.Where(id=>!AnimationCompletionUsed(owner,id)).Order().ToArray()??[],
+            GraphNodeTypes.AnimationMarker=>_animationMarkers.GetValueOrDefault(owner)?.Where(id=>!AnimationMarkerUsed(owner,id)).Order().ToArray()??[],
+            _=>[]
+        };
+    }
+
     /// <summary>A single ordered effect; values and references belong to the exact selected object.</summary>
     internal sealed record RuleAction(string Type,int Amount=0,bool Visible=true,Guid? Destination=null,
         Guid? Operand=null,bool Toggle=false,Guid? Function=null,GraphFunctionPackage? Ready=null,ReadyFunctionBindings? Bindings=null,string? Text=null,int SecondaryAmount=0,Guid? SecondaryOperand=null,string? NewResultName=null);
@@ -70,16 +82,18 @@ internal sealed partial class SceneGraphDraft
         IReadOnlyList<RuleAction> actions,IReadOnlyList<RuleAction> otherwise,Guid? variable,string comparison,int threshold,
         string? parameterName=null,int initialValue=0,string? parameterOwnerName=null,Guid? watchVariable=null,
         int watchDirection=0,int? watchThreshold=null,int timerTicks=60,bool timerRepeat=true,
-        Guid? conditionOperand=null,IReadOnlyList<RuleCondition>? extraConditions=null,bool anyCondition=false)
+        Guid? conditionOperand=null,IReadOnlyList<RuleCondition>? extraConditions=null,bool anyCondition=false,Guid? animationEventId=null)
     {
         var owners=ParameterOwners(Document);
         extraConditions??=[];
         bool hasCondition=variable.HasValue||parameterName is not null;
-        bool allowed=watchVariable is Guid watched
+        bool animationEvent=trigger is GraphNodeTypes.AnimationCompleted or GraphNodeTypes.AnimationMarker;
+        bool allowed=animationEvent?watchVariable is null&&animationEventId is Guid animationId&&ObjectAnimationEvents(owner,trigger).Contains(animationId):
+            animationEventId is null && (watchVariable is Guid watched
             ? trigger==GraphNodeTypes.Timer && _sceneEntities.Contains(owner) &&
               owners.TryGetValue(watched,out var binding) && binding.Entity==owner &&
               watchDirection is >= -3 and <= 3
-            : ObjectEventAvailable(owner,trigger);
+            : ObjectEventAvailable(owner,trigger));
         if(!allowed || string.IsNullOrWhiteSpace(title) || actions.Count is < 1 or > MaxRuleActions ||
             otherwise.Count>MaxRuleActions || otherwise.Count>0&&!hasCondition ||
             extraConditions.Count>=MaxRuleConditions||!hasCondition&&(extraConditions.Count>0||conditionOperand.HasValue||anyCondition))
@@ -251,8 +265,10 @@ internal sealed partial class SceneGraphDraft
             variable=next.SaveObjectParameter(owner,parameterOwnerName??"",parameterName,initialValue);
         }
         var entry = Append(trigger);
-        next.SetProperties(entry, key, IsTrigger(trigger) ? owner : null, watchVariable.HasValue?1:trigger==GraphNodeTypes.Timer?timerTicks:0,repeat:watchVariable.HasValue||timerRepeat,
-            watchVariable:watchVariable,watchDirection:watchDirection,watchThreshold:watchThreshold);
+        next.SetProperties(entry, key, IsTrigger(trigger)||animationEvent ? owner : null, watchVariable.HasValue?1:trigger==GraphNodeTypes.Timer?timerTicks:0,repeat:watchVariable.HasValue||timerRepeat,
+            watchVariable:watchVariable,watchDirection:watchDirection,watchThreshold:watchThreshold,
+            animationClipId:trigger==GraphNodeTypes.AnimationCompleted?animationEventId:null,
+            animationMarkerId:trigger==GraphNodeTypes.AnimationMarker?animationEventId:null);
         next.SetNodeNote(entry, title.Trim());
         // Converging toggle arms both join the next step, so actions never execute twice.
         void Path(IReadOnlyList<(Guid Id,string Port)> roots,IReadOnlyList<RuleAction> steps)

@@ -898,6 +898,7 @@ public partial class MainWindow
         VerifyCompoundObjectConditions();
         VerifyObjectSnapshotRules();
         VerifyMovementRuleEvents();
+        VerifyObjectAnimationRuleEvents();
         VerifyObjectRuleRecipes();
         VerifyParameterRuleRecipes();
         VerifyExplicitObjectRuleOwnership();
@@ -1028,6 +1029,23 @@ public partial class MainWindow
         var scene=await _projectService.LoadMainSceneAsync(project);
         var a=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Same"},new ForgeTransform2D(0,0,0,1,1));
         var b=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Same"},new ForgeTransform2D(32,0,0,1,1));
+        Guid finishClip=Guid.NewGuid(),loopClip=Guid.NewGuid(),otherClip=Guid.NewGuid();
+        var marker=new AnimationFrameMarker(Guid.NewGuid(),"Pulse");
+        var otherMarker=new AnimationFrameMarker(Guid.NewGuid(),"Pulse");
+        const string framePath="Assets/Sprites/rule-animation.png";
+        var imagePath=Path.Combine(Path.GetDirectoryName(project.ProjectFilePath)!,framePath);
+        Directory.CreateDirectory(Path.GetDirectoryName(imagePath)!);
+        using(var bitmap=new SkiaSharp.SKBitmap(8,8))
+        {
+            bitmap.Erase(SkiaSharp.SKColors.Blue);
+            using var image=SkiaSharp.SKImage.FromBitmap(bitmap);
+            using var bytes=image.Encode(SkiaSharp.SKEncodedImageFormat.Png,100);
+            File.WriteAllBytes(imagePath,bytes.ToArray());
+        }
+        a=new SceneAnimationLibrary(finishClip,[new(finishClip,"Pulse",new([framePath],8,false,Markers:[marker])),
+            new(loopClip,"Loop",new([framePath],8,true))]).Write(ForgeSceneSprite2D.Write(a,framePath));
+        b=new SceneAnimationLibrary(otherClip,[new(otherClip,"Pulse",new([framePath],8,false,Markers:[otherMarker]))])
+            .Write(ForgeSceneSprite2D.Write(b,framePath));
         scene=scene with{Entities=[a,b]};await _projectService.SaveSceneAsync(project,scene);
         scene=await _projectService.LoadMainSceneAsync(project);
         var graph=SceneGraphDraft.Create(scene.Name,[],sceneEntities:[a.Id,b.Id]);
@@ -1193,6 +1211,23 @@ public partial class MainWindow
             await Until(()=>ReferenceEquals(recharge,editor.ObjectScriptDocumentForSmoke),"Pure UI attachment not one Undo.");
             Click(editor.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
             await Until(()=>ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Pure UI creation not one Undo.");
+            objects=await OpenObjects();Select(objects,a.Id);
+            var events=Find<ComboBox>(objects,"RuleEvent");
+            var eventNames=events.Items.Cast<object>().Select(o=>o.ToString()!).ToArray();
+            if(!eventNames.Any(n=>n.Contains(finishClip.ToString("N")[..8]))||
+                eventNames.Any(n=>n.Contains(loopClip.ToString("N")[..8])||n.Contains(otherClip.ToString("N")[..8])||n.Contains(otherMarker.Id.ToString("N")[..8])))
+                throw new Exception("Animation event picker is not scoped to exact non-loop clip.");
+            events.SelectedItem=events.Items.Cast<object>().Single(o=>o.ToString()!.Contains(marker.Id.ToString("N")[..8]));
+            Find<TextBox>(objects,"RuleTitle").Text="Pulse marker";
+            Click(Find<Button>(objects,"RuleCreate"));
+            await Until(()=>!objects.IsVisible&&!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Animation rule UI creation failed.");
+            var markerRule=editor.ObjectScriptDocumentForSmoke.Events.Single(e=>!baseline.Events.Any(old=>old.Id==e.Id));
+            var markerNode=editor.ObjectScriptDocumentForSmoke.Nodes.Single(n=>n.Id==markerRule.EntryNodeId);
+            if(markerRule.EventTypeId!=GraphNodeTypes.AnimationMarker||SceneGraphDraft.ReadId(markerNode,"marker_id")!=marker.Id||
+                SceneGraphDraft.ReadId(markerNode,"entity_id")!=a.Id)
+                throw new Exception("Animation picker used name instead of exact marker identity.");
+            Click(editor.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
+            await Until(()=>ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Animation UI rule not one Undo.");
 
         }
         finally{editor.Close(false);await opened;}
@@ -1359,6 +1394,40 @@ public partial class MainWindow
             SceneGraphDraft.ObjectRuleBranchOwner(source.Document,copy)!=b)
             throw new Exception("Copied watcher didn't adopt its target parameter range.");
         source.Undo(false);if(!ReferenceEquals(authored,source.Document))throw new Exception("Watcher copy not one Undo.");
+    }
+
+    /// <summary>Animation rule event identity is scoped to the selected object's exact clip or marker.</summary>
+    private static void VerifyObjectAnimationRuleEvents()
+    {
+        Guid a=Guid.NewGuid(),b=Guid.NewGuid(),clip=Guid.NewGuid(),otherClip=Guid.NewGuid(),marker=Guid.NewGuid(),otherMarker=Guid.NewGuid();
+        var graph=SceneGraphDraft.Create("Animation rules",[],sceneEntities:[a,b],sceneAnimations:[a,b],
+            animationClips:new Dictionary<Guid,IReadOnlySet<Guid>>{{a,new HashSet<Guid>{clip}},{b,new HashSet<Guid>{otherClip}}},
+            animationMarkers:new Dictionary<Guid,IReadOnlySet<Guid>>{{a,new HashSet<Guid>{marker}},{b,new HashSet<Guid>{otherMarker}}});
+        var initial=graph.Document;
+        try
+        {
+            graph.CreateObjectRule(a,"Foreign clip",GraphNodeTypes.AnimationCompleted,"",
+                [new(GraphNodeTypes.SetVisible,Visible:false)],[],null,"",0,animationEventId:otherClip);
+            throw new Exception("Foreign clip accepted.");
+        }
+        catch(InvalidOperationException){}
+        if(!ReferenceEquals(initial,graph.Document)||!graph.ObjectAnimationEvents(a,GraphNodeTypes.AnimationCompleted).SequenceEqual([clip]))
+            throw new Exception("Animation event availability differs.");
+        Guid finish=graph.CreateObjectRule(a,"Finish",GraphNodeTypes.AnimationCompleted,"",
+            [new(GraphNodeTypes.SetVisible,Visible:false)],[],null,"",0,animationEventId:clip);
+        Guid frame=graph.CreateObjectRule(a,"Marker",GraphNodeTypes.AnimationMarker,"",
+            [new(GraphNodeTypes.SetOpacity,37)],[],null,"",0,animationEventId:marker);
+        if(SceneGraphDraft.ObjectRuleBranchOwner(graph.Document,finish)!=a||SceneGraphDraft.ObjectRuleBranchOwner(graph.Document,frame)!=a||
+            graph.ObjectAnimationEvents(a,GraphNodeTypes.AnimationCompleted).Length!=0||graph.ObjectAnimationEvents(a,GraphNodeTypes.AnimationMarker).Length!=0||
+            !graph.ObjectAnimationEvents(b,GraphNodeTypes.AnimationMarker).SequenceEqual([otherMarker]))
+            throw new Exception("Animation events did not preserve ownership/unique identities.");
+        var world=graph.Compile().Instantiate();world.Start();
+        if(world.AnimationCompleted(b,otherClip,GraphCompiler.MaxNodes).Commands.Length!=0||
+            world.AnimationCompleted(a,clip,GraphCompiler.MaxNodes).Commands.Single() is not {Kind:GraphGameCommandKind.SetVisible,EntityId:var hidden,Visible:false}||hidden!=a||
+            world.AnimationMarker(a,marker,GraphCompiler.MaxNodes).Commands.Single() is not {Kind:GraphGameCommandKind.SetOpacity,EntityId:var dim,Value:37}||dim!=a)
+            throw new Exception("Animation rule dispatch selected wrong object.");
+        graph.Undo(false);if(!graph.ObjectAnimationEvents(a,GraphNodeTypes.AnimationMarker).SequenceEqual([marker]))
+            throw new Exception("Marker rule Undo did not restore availability.");
     }
 
     private static void VerifyMovementRuleEvents()

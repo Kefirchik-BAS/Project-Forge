@@ -360,6 +360,7 @@ internal sealed partial class GraphEditorWindow
         right.Children.Add(status);
         string[] available = [];
         var watches=new Dictionary<int,(Guid Variable,int Direction)>();
+        var animationEvents=new Dictionary<int,Guid>();
         string[] freeKeys = [];
         var create = MakeButton("ObjCreate", () =>
         {
@@ -402,7 +403,8 @@ internal sealed partial class GraphEditorWindow
                     variable.SelectedIndex>0&&!CreatingParameter()?variables[variable.SelectedIndex-1].Id:null,
                     comparisons[compare.SelectedIndex],limit,qualified,starting,
                     _scene.Entities.First(e=>e.Id==owner.Id).Name,watchedId,watch.Direction,boundary,ticks,timerRepeat.IsChecked==true,rightId,
-                    conditionRows.Select(row=>row.Read()).ToArray(),conditionRows.Count>0&&join.SelectedIndex==1);
+                    conditionRows.Select(row=>row.Read()).ToArray(),conditionRows.Count>0&&join.SelectedIndex==1,
+                    animationEvents.TryGetValue(events.SelectedIndex,out var animationId)?animationId:null);
                 dialog.Close(entry);
             }
             catch (GraphDiagnosticException error) { status.Text = DiagnosticText(error); }
@@ -420,7 +422,9 @@ internal sealed partial class GraphEditorWindow
             timerFields.IsVisible=type==GraphNodeTypes.Timer&&!watch;
             movementHelp.IsVisible=SceneGraphDraft.IsMovementEvent(type);
             ToolTip.SetTip(events,type==GraphNodeTypes.Timer?T(watch?"ParamTick":"GraphTimerTicks"):
-                SceneGraphDraft.IsMovementEvent(type)?T("RulePlayerMovementHelp"):T("ObjEvent"));
+                SceneGraphDraft.IsMovementEvent(type)?T("RulePlayerMovementHelp"):
+                type==GraphNodeTypes.AnimationCompleted?T("GraphAnimationCompletedHelp"):
+                type==GraphNodeTypes.AnimationMarker?T("GraphAnimationMarkerHelp"):T("ObjEvent"));
             boundaryInput.IsVisible=watches.TryGetValue(events.SelectedIndex,out var choice) && choice.Direction is 3 or -3;
             keys.IsVisible = SceneGraphDraft.IsKeyEvent(type);
             right.Children[right.Children.IndexOf(keys) - 1].IsVisible = keys.IsVisible;
@@ -533,6 +537,26 @@ internal sealed partial class GraphEditorWindow
                 if(!info.Toggle){AddEvent(3,"ParamAbove");AddEvent(-3,"ParamBelow");}
             }
             available=available.Concat(Enumerable.Repeat(GraphNodeTypes.Timer,watches.Count)).ToArray();
+            animationEvents.Clear();
+            if(SceneAnimationLibrary.Read(_scene.Entities.Single(e=>e.Id==owner.Id)) is {} animation)
+            {
+                var completions=_draft.ObjectAnimationEvents(owner.Id,GraphNodeTypes.AnimationCompleted).ToHashSet();
+                var markers=_draft.ObjectAnimationEvents(owner.Id,GraphNodeTypes.AnimationMarker).ToHashSet();
+                var eventTypes=available.ToList();
+                void AnimationChoice(string type,Guid id,string caption)
+                {
+                    animationEvents[eventNames.Count]=id;
+                    eventNames.Add(NodeLabel(type)+" · "+caption+" ["+id.ToString("N")[..8]+"]");
+                    eventTypes.Add(type);
+                }
+                foreach(var clip in animation.Clips)
+                {
+                    if(!clip.Clip.Loop&&completions.Contains(clip.Id))AnimationChoice(GraphNodeTypes.AnimationCompleted,clip.Id,clip.Name);
+                    foreach(var marker in clip.Clip.MarkerValues().OfType<AnimationFrameMarker>())
+                        if(markers.Contains(marker.Id))AnimationChoice(GraphNodeTypes.AnimationMarker,marker.Id,clip.Name+" · "+marker.Name);
+                }
+                available=eventTypes.ToArray();
+            }
             events.ItemsSource=eventNames.ToArray();
             events.SelectedIndex = available.Length == 0 ? -1 : 0;
             status.Text = T(available.Length == 0 ? "ObjUnavailable" : "ObjHint");
