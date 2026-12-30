@@ -27,9 +27,10 @@ internal sealed class GraphWire(IBrush stroke) : Control
     private void UpdateArrow(Point a, Point b, Point c, Point d)
     {
         Arrow=null;
-        if ((d-a).Length<36) return;
-        var tangent=(d-a)+(c-b);
-        double length=tangent.Length;
+        Vector chord=d-a;
+        if (chord.X*chord.X+chord.Y*chord.Y<36*36) return;
+        Vector tangent=(d-a)+(c-b);
+        double length=Math.Sqrt(tangent.X*tangent.X+tangent.Y*tangent.Y);
         if(length<1)return;
         var direction=tangent*(1/length);
         var normal=new Vector(-direction.Y,direction.X);
