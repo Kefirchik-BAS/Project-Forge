@@ -404,11 +404,12 @@ public partial class MainWindow : Window
         ProjectWorkspace.IsVisible = open;
         MenuBarBorder.IsVisible = open;
         ToolbarBorder.IsVisible = open;
+        StudioToolsToggle.IsChecked = false;
         ProjectHierarchyPanel.IsVisible = open;
         ForgeInspectorDock.IsVisible = open;
         OutputPanelBorder.IsVisible = open;
         StatusBarBorder.IsVisible = open;
-        ResetLeftRail();
+        ResetLeftRail(studio: open);
         ConfigurePanels(open);
     }
     /// <summary>Reloads the persisted recent-project list.</summary>

@@ -303,6 +303,8 @@ public partial class MainWindow
             .Where(path => path != project.ProjectFilePath).ToDictionary(path => path, File.ReadAllBytes);
         var originalMainFile = Path.GetFileName(main.SceneFilePath);
         var storageFile = Path.GetFileName(storage.SceneFilePath);
+        if (!SetLeftRailMode(LeftRailMode.Project)) throw new Exception("Could not open project/scenes rail.");
+        await Until(() => ProjectScenesList.IsEffectivelyVisible, "Scene browser did not become visible.");
         ProjectScenesList.SelectedItem = ProjectScenesList.Items.OfType<SceneChoice>().Single(row => row.File == storageFile);
         SetProjectStartSceneButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await Until(() => !_switching && _currentProject?.DefaultScene == storage.SceneId, "Persist alternate project start");
@@ -332,6 +334,8 @@ public partial class MainWindow
         // Reopening now starts Storage; F5 still uses the active scene even when it is different from the chosen startup.
         _currentScene = _savedScene; ResetHistory();
         await ShowProjectAsync(updated);
+        if (!SetLeftRailMode(LeftRailMode.Project)) throw new Exception("Could not reopen project/scenes rail.");
+        await Until(() => ProjectScenesList.IsEffectivelyVisible, "Reopened scene browser did not become visible.");
         if (_currentScene?.SceneId != storage.SceneId || HasChanges)
             throw new Exception("Reopen did not use startup UUID");
         if (!await SwitchSceneAsync(() => _projectService.LoadSceneAsync(updated, originalMainFile)))
@@ -390,7 +394,7 @@ public partial class MainWindow
             !ProjectScenesList.Items.OfType<SceneChoice>().Single(row => row.File == originalMainFile).Label.Contains(renamed))
             throw new Exception("Scene browser labels after reload");
         await Until(() => ProjectScenesList.GetVisualDescendants().OfType<TextBlock>()
-            .Any(block => block.IsVisible && block.Text?.Contains(renamed) == true), "Scene browser selected name is rendered");
+            .Any(block => block.IsEffectivelyVisible && block.Text?.Contains(renamed) == true), "Scene browser selected name is rendered");
         CaptureEditorView("adventure-scene-rename");
 
         // A connection overview includes both direct portal directions, unsaved disabled state, and graph source nodes.

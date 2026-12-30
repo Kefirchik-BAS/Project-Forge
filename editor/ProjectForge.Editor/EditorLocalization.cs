@@ -20,6 +20,9 @@ internal static class EditorLocalization
     private static string _language = "ru";
     private static readonly Dictionary<string, (string Ru, string En)> Dialogs = new()
     {
+            ["StudioMainMenu"] = ("Меню", "Menu"),
+            ["StudioTools"] = ("Инструменты", "Tools"),
+            ["StudioToolsHint"] = ("Показать или скрыть дополнительные инструменты", "Show or hide secondary tools"),
             ["ReadySoundTitle"] = ("Готовые звуки", "Ready-made sounds"),
             ["ReadySoundSearch"] = ("Поиск звуков…", "Search sounds…"),
             ["ReadySoundHelp"] = ("Встроенные оригинальные звуковые эффекты. Прослушайте и добавьте выбранный звук в проект; при просмотре файлы не создаются.", "Original built-in sound effects. Listen and add the selected sound to your project; browsing creates no files."),

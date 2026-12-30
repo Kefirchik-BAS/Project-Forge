@@ -161,6 +161,13 @@ public partial class MainWindow
     }
 
     /// <summary>Routes Edit menu commands to the same actions as keyboard shortcuts.</summary>
+    private void OnStudioHistoryClick(object? sender, RoutedEventArgs e)
+    {
+        // Forward the same authored history operation and guards as the menu and keyboard.
+        if (sender == StudioUndo && UndoMenu.IsEnabled) MoveHistory(false);
+        else if (sender == StudioRedo && RedoMenu.IsEnabled) MoveHistory(true);
+    }
+
     private void OnEditClick(object? sender, RoutedEventArgs e)
     {
         if (sender == UndoMenu) MoveHistory(false);

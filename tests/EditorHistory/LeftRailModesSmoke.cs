@@ -40,6 +40,16 @@ public partial class MainWindow
         items[3]=items[3] with{ParentId=items[0].Id};
         await _projectService.SaveSceneAsync(project,scene with{Entities=items});
         await ShowProjectAsync(project);
+        if (_leftRailMode != LeftRailMode.Hierarchy || StudioToolsToggle.IsChecked == true || WorkspaceTools.IsEffectivelyVisible)
+            throw new Exception("Studio did not open with a clean hierarchy and secondary tools hidden.");
+        await Until(() => MenuBarBorder.Bounds.Height > 0 && Math.Abs(MenuBarBorder.Bounds.Height - ToolbarBorder.Bounds.Height) < 1 &&
+            StudioSceneTools.IsEffectivelyVisible && SceneCanvas.Bounds.Height > 0, "Compact Studio header or viewport did not settle.");
+        CaptureTestWindow(this,"studio-reference-layout");
+        StudioToolsToggle.IsChecked = true;
+        await Until(() => WorkspaceTools.IsEffectivelyVisible, "Studio secondary tools could not be revealed.");
+        StudioToolsToggle.IsChecked = false;
+        LeftRailModeCombo.SelectedIndex=0;
+        await Until(() => _leftRailMode == LeftRailMode.All && LeftProjectSection.IsEffectivelyVisible, "Full rail unavailable.");
         var baseline=_currentScene!;
         var profiles=_workspaceProfiles.Items.ToArray();
         var layout=CapturePanels() with{Hierarchy=true,Inspector=true,Output=false,ResourceTab=false,SwapSides=false,OutputAcrossWidth=false,Left=285};
@@ -68,12 +78,19 @@ public partial class MainWindow
             SelectedIds().SequenceEqual(selection),"Collapsing tools changed selection.");
         LeftProjectSection.IsExpanded=false;
         LeftSpritesSection.IsExpanded=true;
-        // Scroll the ordinary rail away from the top; returning must restore this independently of focus.
-        ForgeLeftScroll.Offset=new Vector(0,Math.Min(120,ForgeLeftScroll.Extent.Height-ForgeLeftScroll.Viewport.Height));
-        await Task.Delay(100);
-        var allOffset=ForgeLeftScroll.Offset;
-        if(allOffset.Y<20 || _leftRailMode!=LeftRailMode.All || SceneHierarchyList.Height!=DefaultHierarchyHeight)
-            throw new Exception("Ordinary left rail did not have independently scrollable sections.");
+        // The compact header gives the rail more vertical space. Explicitly expand the other
+        // real sections to guarantee a scrollable fixture, and wait for native layout before scrolling.
+        LeftScenesSection.IsExpanded = true;
+        LeftPrefabsSection.IsExpanded = true;
+        LeftFilesSection.IsExpanded = true;
+        LeftSettingsSection.IsExpanded = true;
+        await Until(() => _leftRailMode == LeftRailMode.All && SceneHierarchyList.Height == DefaultHierarchyHeight &&
+            ForgeLeftScroll.Extent.Height - ForgeLeftScroll.Viewport.Height >= 20,
+            "Ordinary left rail did not have independently scrollable sections.");
+        await Task.Delay(120); // allow selection reveal and asynchronous expander layout to settle
+        ForgeLeftScroll.Offset = new Vector(0, Math.Min(120, ForgeLeftScroll.Extent.Height - ForgeLeftScroll.Viewport.Height));
+        await Until(() => ForgeLeftScroll.Offset.Y >= 20, "Ordinary left rail could not scroll away from its header.");
+        var allOffset = ForgeLeftScroll.Offset;
         void Unchanged()
         {
             if(!ReferenceEquals(baseline,_currentScene)||!SelectedIds().SequenceEqual(selection)||HasChanges||UndoMenu.IsEnabled||
