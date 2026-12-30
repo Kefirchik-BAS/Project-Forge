@@ -32,7 +32,16 @@ internal sealed partial class GraphEditorWindow
         var layout=new Grid{Margin=new Thickness(12),RowDefinitions=new RowDefinitions("Auto,*,Auto,Auto"),
             ColumnDefinitions=new ColumnDefinitions("2*,3*"),ColumnSpacing=12,RowSpacing=8};
         var search=new TextBox{Name="RuleRecipeSearch",PlaceholderText=T("RuleRecipeSearch"),MaxLength=128};
-        layout.Children.Add(search);
+        var filters=new StackPanel{Spacing=5};
+        filters.Children.Add(search);
+        var categories=Enum.GetValues<GraphRuleRecipeCatalog.Category>();
+        var eventCategories=Enum.GetValues<GraphRuleRecipeCatalog.EventCategory>();
+        var categoryFilter=new ComboBox{Name="RuleRecipeCategory",HorizontalAlignment=HorizontalAlignment.Stretch,
+            ItemsSource=categories.Select(c=>GraphRuleRecipeCatalog.CategoryLabel(c)+" ("+available.Count(r=>GraphRuleRecipeCatalog.Matches(r,c))+")").ToArray(),SelectedIndex=0};
+        var eventFilter=new ComboBox{Name="RuleRecipeEventCategory",HorizontalAlignment=HorizontalAlignment.Stretch,
+            ItemsSource=eventCategories.Select(c=>GraphRuleRecipeCatalog.EventCategoryLabel(c)+" ("+available.Count(r=>GraphRuleRecipeCatalog.Matches(r,c))+")").ToArray(),SelectedIndex=0};
+        filters.Children.Add(categoryFilter);filters.Children.Add(eventFilter);
+        layout.Children.Add(filters);
         var list=new ListBox{Name="RuleRecipeList"};
         Grid.SetRow(list,1);layout.Children.Add(list);
         var right=new StackPanel{Spacing=8};
@@ -142,7 +151,10 @@ internal sealed partial class GraphEditorWindow
             var selected=(list.SelectedItem as GraphRuleRecipeCatalog.Recipe)?.Id;
             var parameter=Selected(binding);var animEvent=Selected(eventBinding);var animClip=Selected(clipBinding);
             var words=(search.Text??"").Split(' ',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries);
+            var category=categories[Math.Max(0,categoryFilter.SelectedIndex)];
+            var eventCategory=eventCategories[Math.Max(0,eventFilter.SelectedIndex)];
             var results=available.Where(r=>{
+                if(!GraphRuleRecipeCatalog.Matches(r,category)||!GraphRuleRecipeCatalog.Matches(r,eventCategory))return false;
                 var haystack=r.Title+" "+r.Description+" "+(GraphRuleRecipeCatalog.IsWatch(r)?T("ParamChanged"):NodeLabel(r.Event))+" "+string.Join(" ",r.Actions.Select(StepCaption));
                 return words.All(word=>haystack.Contains(word,StringComparison.OrdinalIgnoreCase));
             }).ToArray();
@@ -158,6 +170,8 @@ internal sealed partial class GraphEditorWindow
             Selection(same?parameter:null,same?animEvent:null,same?animClip:null);
         }
         search.TextChanged+=(_,_)=>Filter();
+        categoryFilter.SelectionChanged+=(_,_)=>Filter();
+        eventFilter.SelectionChanged+=(_,_)=>Filter();
         list.SelectionChanged+=(_,_)=>{if(!changing)Selection(Selected(binding));};
         binding.SelectionChanged+=(_,_)=>{if(!changing)ShowDetails();};
         clipBinding.SelectionChanged+=(_,_)=>{if(!changing)ShowDetails();};

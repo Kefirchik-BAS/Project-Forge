@@ -121,10 +121,14 @@ internal sealed partial class GraphEditorWindow
         saveFile.Name="ObjectScriptSaveFile";
         var attachFile=MakeButton("ObjScriptAttach",()=>{});
         attachFile.Name="ObjectScriptAttachFile";
+        var attachLibrary=MakeButton("ObjScriptLibraryAttach",()=>{});
+        attachLibrary.Name="ObjectScriptLibraryAttach";
         var sync = MakeButton("ObjSync",()=>{});
         sync.Name = "ObjectScriptCompare";
         var updateFile = MakeButton("ObjUpdateFile",()=>{});
         updateFile.Name = "ObjectScriptUpdateFile";
+        var updateLibrary=MakeButton("ObjScriptLibraryUpdate",()=>{});
+        updateLibrary.Name="ObjectScriptLibraryUpdate";
         sync.Click += async (_,_) =>
         {
             if (fileBusy || objects.SelectedItem is not Choice owner || refs.SelectedItem is not Choice branch) return;
@@ -156,13 +160,30 @@ internal sealed partial class GraphEditorWindow
             catch(Exception error) { fileStatus.Text=error.Message; }
             finally { fileBusy=false;UpdateFileActions(); }
         };
+        updateLibrary.Click+=async(_,_)=>
+        {
+            if(fileBusy)return;
+            var source=_draft.Document;
+            fileBusy=true;UpdateFileActions();
+            try
+            {
+                var package=await PickObjectScriptLibraryAsync(dialog,null);
+                if(package is not null&&dialog.IsVisible&&ReferenceEquals(source,_draft.Document)&&
+                    await ReviewScriptFileAsync(dialog,package))
+                {
+                    _armed=null;Refresh();dialog.Close(null);
+                }
+            }
+            catch(Exception error){fileStatus.Text=error.Message;}
+            finally{fileBusy=false;UpdateFileActions();}
+        };
         void UpdateFileActions()
         {
             saveFile.IsEnabled=!fileBusy&&objects.SelectedItem is Choice&&refs.SelectedItem is Choice row&&
                 nodes.TryGetValue(row.Id,out var node)&&GraphObjectScriptPackageFile.PortableEvent(node);
             sync.IsEnabled=saveFile.IsEnabled;
-            updateFile.IsEnabled=!fileBusy;
-            attachFile.IsEnabled=!fileBusy&&objects.SelectedItem is Choice;
+            updateLibrary.IsEnabled=updateFile.IsEnabled=!fileBusy;
+            attachLibrary.IsEnabled=attachFile.IsEnabled=!fileBusy&&objects.SelectedItem is Choice;
         }
         refs.SelectionChanged+=(_,_)=>UpdateFileActions();
         objects.SelectionChanged+=(_,_)=>UpdateFileActions();
@@ -190,7 +211,24 @@ internal sealed partial class GraphEditorWindow
             catch(Exception error){fileStatus.Text=error.Message;}
             finally{fileBusy=false;UpdateFileActions();}
         };
-        right.Children.Add(saveFile);right.Children.Add(attachFile);right.Children.Add(updateFile);right.Children.Add(sync);right.Children.Add(fileStatus);
+        attachLibrary.Click+=async(_,_)=>
+        {
+            if(fileBusy||!attachLibrary.IsEnabled||objects.SelectedItem is not Choice target)return;
+            var source=_draft.Document;
+            fileBusy=true;UpdateFileActions();
+            try
+            {
+                var entity=_scene.Entities.Single(e=>e.Id==target.Id);
+                var package=await PickObjectScriptLibraryAsync(dialog,entity);
+                if(package is not null&&dialog.IsVisible&&ReferenceEquals(source,_draft.Document)&&
+                    objects.SelectedItem is Choice selected&&selected.Id==target.Id&&
+                    await AttachObjectScriptFileAsync(dialog,entity,package) is Guid entry)
+                    dialog.Close(entry);
+            }
+            catch(Exception error){fileStatus.Text=error.Message;}
+            finally{fileBusy=false;UpdateFileActions();}
+        };
+        right.Children.Add(saveFile);right.Children.Add(attachLibrary);right.Children.Add(attachFile);right.Children.Add(updateLibrary);right.Children.Add(updateFile);right.Children.Add(sync);right.Children.Add(fileStatus);
         right.Children.Add(Label(T("ObjScriptIndependent")));
         right.Children.Add(Label(T("ObjNew"),true));
         var recipes=new Button{Name="RuleRecipesButton",Content=T("RuleRecipes"),HorizontalAlignment=HorizontalAlignment.Stretch,IsEnabled=false};

@@ -564,6 +564,16 @@ public partial class MainWindow
             if(Find<TextBox>(objects,"RuleTitle").Text!="Keep unfinished"||!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke))
                 throw new Exception("Cancel changed form or graph.");
             recipes=await OpenRecipes();recipeList=Find<ListBox>(recipes,"RuleRecipeList");
+            var category=Find<ComboBox>(recipes,"RuleRecipeCategory");
+            var eventCategory=Find<ComboBox>(recipes,"RuleRecipeEventCategory");
+            category.SelectedIndex=(int)GraphRuleRecipeCatalog.Category.Appearance;
+            eventCategory.SelectedIndex=(int)GraphRuleRecipeCatalog.EventCategory.Timer;
+            await Until(()=>recipeList.Items.Count==2&&recipeList.Items.Cast<GraphRuleRecipeCatalog.Recipe>()
+                .All(r=>r.Id is "DelayedHide" or "DelayedShow"),"Combined category/event filters incorrect.");
+            eventCategory.SelectedIndex=(int)GraphRuleRecipeCatalog.EventCategory.Parameter;
+            await Until(()=>recipeList.Items.Count==0&&!Find<Button>(recipes,"RuleRecipeFill").IsEnabled,
+                "Empty category/event intersection not reflected.");
+            eventCategory.SelectedIndex=(int)GraphRuleRecipeCatalog.EventCategory.Timer;
             Find<TextBox>(recipes,"RuleRecipeSearch").Text=EditorLocalization.Get("RuleRecipeDelayedShow");
             await Until(()=>recipeList.Items.Count==1&&Find<Button>(recipes,"RuleRecipeFill").IsEnabled,"Delayed show recipe not found.");
             Click(Find<Button>(recipes,"RuleRecipeFill"));
@@ -606,9 +616,45 @@ public partial class MainWindow
             var bytes=File.ReadAllBytes(file);
             var package=await GraphObjectScriptPackageFile.ReadAsync(file);
             if(package.Events.Length!=2||package.Variables.Length!=1||package.Name!="Independent toggle")throw new Exception("Exported name differs.");
+            // Export the same reviewed closure into the project library. A read of an absent
+            // catalog must not create it, and two explicit saves never overwrite one another.
+            string libraryFolder=Path.Combine(Path.GetDirectoryName(project.ProjectFilePath)!,"Scripts","ObjectLibrary");
+            var empty=await ProjectObjectScriptLibrary.ReadCatalogAsync(project);
+            if(empty.Entries.Length!=0||Directory.Exists(libraryFolder))throw new Exception("Browsing created the library.");
+            Click(save);
+            await Until(()=>objects.OwnedWindows.Any(w=>w.IsVisible&&w.Name=="ObjectScriptExportReview"),"Library export review unavailable.");
+            review=objects.OwnedWindows.Single(w=>w.IsVisible&&w.Name=="ObjectScriptExportReview");
+            Find<TextBox>(review,"ObjectScriptExportName").Text="Independent library toggle";
+            Find<CheckBox>(review,"ExportEvent"+release.ToString("N")).IsChecked=true;
+            var librarySave=Find<Button>(review,"ObjectScriptLibrarySave");
+            await Until(()=>librarySave.IsEnabled,"Library save unavailable.");Click(librarySave);
+            await Until(()=>!review.IsVisible&&Directory.Exists(libraryFolder),"Library file not created.");
+            var savedLibrary=await ProjectObjectScriptLibrary.ReadCatalogAsync(project);
+            var libraryEntry=savedLibrary.Entries.Single();
+            if(libraryEntry.Package?.Name!="Independent library toggle"||libraryEntry.Package.Events.Length!=2)
+                throw new Exception("Wrong library closure.");
+            var duplicate=await ProjectObjectScriptLibrary.SaveNewAsync(project,package);
+            var corruptPath=Path.Combine(libraryFolder,"bad"+GraphObjectScriptPackageFile.Extension);
+            await File.WriteAllTextAsync(corruptPath,"not JSON");
+            var catalog=await ProjectObjectScriptLibrary.ReadCatalogAsync(project);
+            if(catalog.Incomplete||catalog.Entries.Length!=3||catalog.Entries.Count(e=>e.Package is null)!=1||
+                (await ProjectObjectScriptLibrary.ReadSelectedAsync(project,libraryEntry)).Name!="Independent library toggle")
+                throw new Exception("Invalid catalog projection, duplicate or exact package read.");
             Select(objects,b.Id);
-            var attach=Find<Button>(objects,"ObjectScriptAttachFile");
-            await Until(()=>attach.IsEnabled,"Attach unavailable.");Click(attach);
+            var attach=Find<Button>(objects,"ObjectScriptLibraryAttach");
+            await Until(()=>attach.IsEnabled,"Library attach unavailable.");Click(attach);
+            await Until(()=>objects.OwnedWindows.Any(w=>w.IsVisible&&w.Name=="ObjectScriptLibraryWindow"),"Library picker unavailable.");
+            var library=objects.OwnedWindows.Single(w=>w.IsVisible&&w.Name=="ObjectScriptLibraryWindow");
+            var libraryList=Find<ListBox>(library,"ObjectScriptLibraryList");
+            var libraryConfirm=Find<Button>(library,"ObjectScriptLibraryConfirm");
+            await Until(()=>libraryList.Items.Count==3,"Library catalogue incomplete.");
+            Find<TextBox>(library,"ObjectScriptLibrarySearch").Text="bad";
+            await Until(()=>libraryList.Items.Count==1&&!libraryConfirm.IsEnabled,"Corrupt source selectable.");
+            Find<TextBox>(library,"ObjectScriptLibrarySearch").Text="Independent library toggle";
+            await Until(()=>libraryList.Items.Count==1&&libraryConfirm.IsEnabled,"Library search did not return selected script.");
+            if(!Find<TextBlock>(library,"ObjectScriptLibraryPreview").Text!.Contains("LocalScore")||
+                !ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke))throw new Exception("Preview lost parameter or changed graph.");
+            Click(libraryConfirm);
             await Until(()=>objects.OwnedWindows.Any(w=>w.IsVisible&&w.Name=="ObjectScriptAttachReview"),"Attach review unavailable.");
             var attachReview=objects.OwnedWindows.Single(w=>w.IsVisible&&w.Name=="ObjectScriptAttachReview");
             if(!attachReview.GetVisualDescendants().OfType<TextBlock>().Any(x=>x.Text?.Contains(b.Id.ToString("D"))==true))
@@ -636,8 +682,46 @@ public partial class MainWindow
             if(after.Events.Length!=baseline.Events.Length+2||!after.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.SetVisible&&
                 SceneGraphDraft.ReadId(n,"entity_id")==b.Id)||!File.ReadAllBytes(file).SequenceEqual(bytes))
                 throw new Exception("Attachment wrong object or changed independent file.");
+            // Select a revised library file containing the same exact source UUIDs and review
+            // tracked copies, keeping per-instance values and the original source intact.
+            var oldPackage=libraryEntry.Package!;
+            var hiddenNode=oldPackage.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.SetVisible&&!n.Properties["visible"].GetBoolean());
+            var revision=oldPackage with{Name="Updated library toggle",Nodes=oldPackage.Nodes.Select(n=>n.Id==hiddenNode.Id?
+                n with{Properties=new(n.Properties){["visible"]=System.Text.Json.JsonSerializer.SerializeToElement(true)}}:n).ToArray()};
+            await ProjectObjectScriptLibrary.SaveNewAsync(project,revision);
+            objects=await OpenObjects();Select(objects,b.Id);
+            Click(Find<Button>(objects,"ObjectScriptLibraryUpdate"));
+            await Until(()=>objects.OwnedWindows.Any(w=>w.IsVisible&&w.Name=="ObjectScriptLibraryWindow"),"Update library unavailable.");
+            library=objects.OwnedWindows.Single(w=>w.IsVisible&&w.Name=="ObjectScriptLibraryWindow");
+            libraryList=Find<ListBox>(library,"ObjectScriptLibraryList");
+            libraryConfirm=Find<Button>(library,"ObjectScriptLibraryConfirm");
+            await Until(()=>libraryList.Items.Count==4,"Updated source missing from library.");
+            Find<TextBox>(library,"ObjectScriptLibrarySearch").Text="Updated library toggle";
+            await Until(()=>libraryList.Items.Count==1&&libraryConfirm.IsEnabled,"Updated source not selectable.");
+            Click(libraryConfirm);
+            await Until(()=>objects.OwnedWindows.Any(w=>w.IsVisible&&w.Name=="ObjectScriptUpdateReview"),"Tracked library update review unavailable.");
+            var updateReview=objects.OwnedWindows.Single(w=>w.IsVisible&&w.Name=="ObjectScriptUpdateReview");
+            Click(updateReview.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("ObjSafeOnly"))));
+            var applyUpdate=updateReview.GetVisualDescendants().OfType<Button>().Single(c=>c.Content?.ToString()?.StartsWith(EditorLocalization.Get("ObjSyncApply"),StringComparison.Ordinal)==true);
+            await Until(()=>applyUpdate.IsEnabled,"Exact tracked change not selectable.");
+            Click(applyUpdate);
+            await Until(()=>!objects.IsVisible&&!ReferenceEquals(after,editor.ObjectScriptDocumentForSmoke),"Tracked update not applied.");
+            var updated=editor.ObjectScriptDocumentForSmoke;
+            if(updated.Nodes.Count(n=>n.NodeTypeId==GraphNodeTypes.SetVisible&&SceneGraphDraft.ReadId(n,"entity_id")==b.Id&&n.Properties["visible"].GetBoolean())!=2||
+                updated.Variables.Single(v=>v.Id==localCopy.Id).DefaultValue?.GetInt32()!=23||
+                !updated.Nodes.Any(n=>SceneGraphDraft.ReadId(n,"entity_id")==a.Id&&n.NodeTypeId==GraphNodeTypes.SetVisible&&!n.Properties["visible"].GetBoolean()))
+                throw new Exception("Tracked library update changed original or instance value.");
+            Click(editor.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
+            await Until(()=>ReferenceEquals(after,editor.ObjectScriptDocumentForSmoke),"Library update not one Undo.");
             Click(editor.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
             await Until(()=>ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Attachment was not one Undo.");
+            var libraryPath=Path.Combine(libraryFolder,libraryEntry.File);
+            await File.AppendAllTextAsync(libraryPath," ");
+            bool stale=false;
+            try{await ProjectObjectScriptLibrary.ReadSelectedAsync(project,libraryEntry);}
+            catch(InvalidDataException){stale=true;}
+            if(!stale||!File.Exists(Path.Combine(Path.GetDirectoryName(project.ProjectFilePath)!,duplicate)))
+                throw new Exception("Changed source accepted or duplicate overwritten.");
             objects=await OpenObjects();Select(objects,a.Id);
             Find<TextBox>(objects,"RuleTitle").Text="Ordered rule";
             Find<ComboBox>(objects,"RuleCondition").SelectedIndex=1;
@@ -916,12 +1000,15 @@ public partial class MainWindow
             sceneLights:[a],sceneEmitters:[a],dynamicBodies:[a],transformTargets:[a]);
         var before=graph.Document;
         var catalogue=GraphRuleRecipeCatalog.All().Where(r=>r.Parameter==GraphRuleRecipeCatalog.ParameterUse.None&&r.Animation==GraphRuleRecipeCatalog.AnimationUse.None).ToArray();
-        if(catalogue.Length!=14||catalogue.Select(r=>r.Id).Distinct().Count()!=catalogue.Length||
+        if(catalogue.Length!=26||catalogue.Select(r=>r.Id).Distinct().Count()!=catalogue.Length||
             GraphRuleRecipeCatalog.Compatible(graph,a).Length!=catalogue.Length||
-            GraphRuleRecipeCatalog.Compatible(graph,plain).Any(r=>r.Id is not ("DelayedHide" or "DelayedShow" or "KeyReveal")))
+            GraphRuleRecipeCatalog.Compatible(graph,plain).Any(r=>r.Id is not ("DelayedHide" or "DelayedShow" or "KeyReveal" or "KeyHide" or "KeyGhost" or "ReleaseOpaque" or "KeyMirror" or "KeyFocus")))
             throw new Exception("Recipe compatibility catalogue differs.");
         foreach(var recipe in catalogue)
         {
+            if(!Enum.GetValues<GraphRuleRecipeCatalog.Category>().Skip(1).Any(c=>GraphRuleRecipeCatalog.Matches(recipe,c))||
+                Enum.GetValues<GraphRuleRecipeCatalog.EventCategory>().Skip(1).Count(c=>GraphRuleRecipeCatalog.Matches(recipe,c))!=1)
+                throw new Exception("Recipe missing category or exact event classification: "+recipe.Id);
             var entry=graph.CreateObjectRule(a,recipe.Title,recipe.Event,"K",recipe.Actions,[],null,"",0,
                 timerTicks:recipe.Ticks,timerRepeat:recipe.Repeat);
             var instance=graph.Compile().Instantiate();instance.Start();
@@ -931,6 +1018,7 @@ public partial class MainWindow
                 case GraphNodeTypes.TriggerEnter:commands=instance.Enter(a).Commands;break;
                 case GraphNodeTypes.TriggerExit:commands=instance.Exit(a).Commands;break;
                 case GraphNodeTypes.KeyDown:commands=instance.KeyChanged("K",true,GraphCompiler.MaxNodes).Commands;break;
+                case GraphNodeTypes.KeyUp:instance.KeyChanged("K",true,GraphCompiler.MaxNodes);commands=instance.KeyChanged("K",false,GraphCompiler.MaxNodes).Commands;break;
                 case GraphNodeTypes.MovementStart:commands=instance.MovementChanged(true,GraphCompiler.MaxNodes).Commands;break;
                 case GraphNodeTypes.MovementStop:commands=instance.MovementChanged(false,GraphCompiler.MaxNodes).Commands;break;
                 case GraphNodeTypes.Timer:
