@@ -8,14 +8,17 @@ namespace ProjectForge.Editor;
 
 internal sealed partial class GraphEditorWindow
 {
+    private sealed record PendingRuleResult(Guid Id,string Name);
+
     /// <summary>One editable card in a new rule, with typed read and live caption.</summary>
     private sealed record RuleActionCard(Control View,TextBlock Number,Button Up,Button Down,Button Remove,
-        Func<SceneGraphDraft.RuleAction> Read,Func<string> Describe,Func<IEnumerable<string>> ResultNames);
+        Func<SceneGraphDraft.RuleAction> Read,Func<string> Describe,Func<IEnumerable<string>> ResultNames,
+        Func<IEnumerable<PendingRuleResult>> Results,Action RefreshContext);
 
     /// <summary>Build a parameter-aware action form shared by the true and false paths.</summary>
     private RuleActionCard MakeRuleActionCard(Choice[] writable,
         IReadOnlyDictionary<Guid,SceneGraphDraft.ParameterOwner> ownership,Action changed,Window dialogOwner,Guid owner,
-        GraphDocument original,PaletteChoice[] catalog,Func<string[]> otherNames)
+        GraphDocument original,PaletteChoice[] catalog,Func<string[]> otherNames,Func<Choice[]> earlierResults)
     {
         var functions=_draft.LocalFunctions().Select(f=>new PaletteChoice(GraphNodeTypes.CallFunction,EditorLocalization.Format("GraphNamedCall",f.Name),f))
             .Concat(catalog.Where(c=>c.Ready is { } p&&original.Functions.Length+p.Functions.Length<=GraphFunction.MaxFunctions&&
@@ -64,14 +67,41 @@ internal sealed partial class GraphEditorWindow
                 new[]{T("RuleAssign"),T("RuleAdd"),T("RuleSubtract"),T("RuleMultiply")};
             operation.SelectedIndex=0;
         }
+        bool ContextValid()=>reviewed is null||reviewed.References().All(id=>
+            original.Variables.Any(v=>v.Id==id)||earlierResults().Any(c=>c.Id==id));
+        string DescribeBinding(Guid id)=>original.Variables.FirstOrDefault(v=>v.Id==id)?.Name??
+            earlierResults().FirstOrDefault(c=>c.Id==id)?.Label??T("RulePendingUnavailable");
+        void RefreshContext()
+        {
+            if(reviewed is null)
+            {
+                configuration.Text=function.SelectedIndex>=0&&functions[function.SelectedIndex].Ready is not null
+                    ?T("GraphRuleFunctionConfigureRequired"):T("GraphRuleFunctionDefaults");
+                return;
+            }
+            if(!ContextValid())
+            {
+                configuration.Text=T("RulePendingUnavailable");
+                return;
+            }
+            if(function.SelectedIndex<0||functions[function.SelectedIndex].Function is not { } definition)return;
+            string Input(GraphFunctionParameter p)
+            {
+                if(!reviewed.Inputs.TryGetValue(p.Id,out var value))return p.DefaultValue.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                return value.ValueKind==System.Text.Json.JsonValueKind.String&&value.TryGetGuid(out var id)?DescribeBinding(id):value.GetRawText();
+            }
+            string Output(GraphFunctionParameter p)=>reviewed.NewOutputs.TryGetValue(p.Id,out var name)?name:
+                reviewed.Outputs.TryGetValue(p.Id,out var id)?DescribeBinding(id):T("GraphFunctionDiscard");
+            configuration.Text=T("GraphFunctionLibraryInputs")+": "+string.Join("; ",definition.Inputs.Select(p=>p.Name+" = "+Input(p)))+
+                "\n"+T("GraphFunctionLibraryResults")+": "+string.Join("; ",definition.Outputs.Select(p=>p.Name+" → "+Output(p)));
+        }
         void Visibility()
         {
             destination.IsVisible=operation.IsVisible=Write();
             operand.IsVisible=Write()&&!Flag();
             function.IsVisible=configure.IsVisible=configuration.IsVisible=Type()==GraphNodeTypes.CallFunction;
             configure.IsEnabled=!configuring&&function.SelectedIndex>=0;
-            configuration.Text=reviewed is not null?T("GraphRuleFunctionReviewed"):
-                function.SelectedIndex>=0&&functions[function.SelectedIndex].Ready is not null?T("GraphRuleFunctionConfigureRequired"):T("GraphRuleFunctionDefaults");
+            RefreshContext();
             value.IsVisible=Type() is GraphNodeTypes.SetOpacity or GraphNodeTypes.SetTint ||
                 Write()&&!Flag()&&operand.SelectedIndex==0;
             changed();
@@ -96,7 +126,7 @@ internal sealed partial class GraphEditorWindow
             {
                 bool Current()=>dialogOwner.IsVisible&&ReferenceEquals(original,_draft.Document)&&function.IsVisible&&function.SelectedIndex==selected;
                 var bindings=await ConfigureFunctionAsync(definition,Guid.Empty,original,Current,choice.Ready is not null,
-                    dialogOwner:dialogOwner,ownerFilter:owner,pending:reviewed,reservedNames:otherNames());
+                    dialogOwner:dialogOwner,ownerFilter:owner,pending:reviewed,reservedNames:otherNames(),earlierResults:earlierResults());
                 if(bindings is not null&&Current())reviewed=bindings;
             }
             catch(Exception error){problem=error.Message;}
@@ -108,7 +138,7 @@ internal sealed partial class GraphEditorWindow
         {
             if(Write())return destination.SelectedItem+" · "+operation.SelectedItem+
                 (operand.IsVisible&&operand.SelectedIndex>0?" "+operand.SelectedItem:"")+(value.IsVisible?" "+value.Text:"");
-            if(function.IsVisible)return T("ObjCall")+": "+function.SelectedItem+(reviewed is null?"":" · "+T("GraphRuleFunctionReviewed"));
+            if(function.IsVisible)return T("ObjCall")+": "+function.SelectedItem+(reviewed is null?"":" · "+T(ContextValid()?"GraphRuleFunctionReviewed":"RulePendingUnavailable"));
             return action.SelectedItem+(value.IsVisible?" "+value.Text:"");
         }
         SceneGraphDraft.RuleAction Read()
@@ -125,6 +155,7 @@ internal sealed partial class GraphEditorWindow
                 if(function.SelectedIndex<0)throw new InvalidOperationException(T("GraphFunctionMissing"));
                 var chosen=functions[function.SelectedIndex];
                 if(chosen.Ready is not null&&reviewed is null)throw new InvalidOperationException(T("GraphRuleFunctionConfigureRequired"));
+                if(!ContextValid())throw new InvalidOperationException(T("RulePendingUnavailable"));
                 return new(type,Function:chosen.Ready is null?chosen.Function?.Id:null,Ready:chosen.Ready,Bindings:reviewed);
             }
             if(!Write())return new(type,amount,action.SelectedIndex==0);
@@ -140,6 +171,8 @@ internal sealed partial class GraphEditorWindow
         }
         var border=new Border {Padding=new Thickness(8),CornerRadius=new CornerRadius(5),
             BorderBrush=Brush.Parse("#54606F"),BorderThickness=new Thickness(1),Child=panel};
-        return new(border,number,up,down,remove,Read,Describe,()=>function.IsVisible&&reviewed is not null?reviewed.NewOutputs.Values:Array.Empty<string>());
+        IEnumerable<PendingRuleResult> Results()=>function.IsVisible&&reviewed?.NewOutputIds is { } ids
+            ?reviewed.NewOutputs.Select(p=>new PendingRuleResult(ids[p.Key],p.Value)):Array.Empty<PendingRuleResult>();
+        return new(border,number,up,down,remove,Read,Describe,()=>function.IsVisible&&reviewed is not null?reviewed.NewOutputs.Values:Array.Empty<string>(),Results,RefreshContext);
     }
 }

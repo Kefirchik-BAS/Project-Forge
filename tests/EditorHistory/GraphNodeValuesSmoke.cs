@@ -618,12 +618,31 @@ public partial class MainWindow
                 Window? settings=null;
                 await Until(()=>{settings=objects.OwnedWindows.SingleOrDefault(w=>w.IsVisible&&w.Name=="GraphReadyFunctionWindow");return settings is not null;},"Rule function setup missing.");
                 Find<TextBox>(settings!,"GraphReadyInputValue0").Text="9";Find<TextBox>(settings!,"GraphReadyInputValue1").Text=(i+1).ToString();
+                if(i==1)
+                {
+                    var mode=Find<ComboBox>(settings!,"GraphReadyInputMode0");
+                    mode.SelectedItem=mode.Items.Cast<object>().Single(o=>o.ToString()!.Contains("Rule result 0",StringComparison.Ordinal));
+                }
                 Find<ComboBox>(settings!,"GraphReadyOutputMode0").SelectedIndex=1;
                 Find<TextBox>(settings!,"GraphReadyOutputName0").Text="Rule result "+i;
                 await Until(()=>Find<Button>(settings!,"GraphReadyApply").IsEnabled,"Configured rule function unavailable.");Click(Find<Button>(settings!,"GraphReadyApply"));
                 await Until(()=>!settings!.IsVisible,"Rule function setup did not close.");await Task.Delay(50);
                 if(!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke))throw new Exception("Rule setup modified graph before confirmation.");
             }
+            // Rename the producer's result without changing its identity or the dependent card.
+            Click(objects.GetVisualDescendants().OfType<Button>().First(b=>b.Name=="RuleConfigureFunction"));
+            Window? rename=null;
+            await Until(()=>{rename=objects.OwnedWindows.SingleOrDefault(w=>w.IsVisible&&w.Name=="GraphReadyFunctionWindow");return rename is not null;},"Producer settings missing.");
+            Find<TextBox>(rename!,"GraphReadyOutputName0").Text="Rule result renamed";
+            Click(Find<Button>(rename!,"GraphReadyApply"));await Until(()=>!rename!.IsVisible,"Producer rename did not close.");
+            await Until(()=>objects.GetVisualDescendants().OfType<TextBlock>().Count(c=>c.Name=="RuleFunctionConfiguration"&&c.Text!.Contains("Rule result renamed"))==2,"Dependent preview did not follow rename.");
+            // A reordered dependency is explicitly invalid; it cannot bind to a different variable or publish a partial rule.
+            Click(objects.GetVisualDescendants().OfType<Button>().Where(b=>b.Name=="RuleStepUp").ElementAt(1));
+            await Until(()=>objects.GetVisualDescendants().OfType<TextBlock>().Any(c=>c.Name=="RuleFunctionConfiguration"&&c.Text==EditorLocalization.Get("RulePendingUnavailable")),"Invalid order not visible.");
+            Click(Find<Button>(objects,"RuleCreate"));
+            if(!objects.IsVisible||!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke))throw new Exception("Invalid order changed rule.");
+            Click(objects.GetVisualDescendants().OfType<Button>().First(b=>b.Name=="RuleStepDown"));
+            await Until(()=>objects.GetVisualDescendants().OfType<TextBlock>().Count(c=>c.Name=="RuleFunctionConfiguration"&&c.Text!.Contains("Rule result renamed"))==2,"Restored order did not restore preview.");
             Click(Find<Button>(objects,"RuleCreate"));
             await Until(()=>!objects.IsVisible&&!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Configured function rule was not created.");
             var callRule=editor.ObjectScriptDocumentForSmoke;
@@ -632,7 +651,8 @@ public partial class MainWindow
             if(callRule.Functions.Length!=baseline.Functions.Length+1||calls.Length!=2||
                 !calls.Select(n=>SceneGraphDraft.ReadCallBinding(n,"inputs",definition.Inputs[1].Id).GetInt32()).SequenceEqual(new[]{1,2})||
                 !calls.Select(n=>SceneGraphDraft.ReadCallBinding(n,"outputs",definition.Outputs[0].Id).GetGuid()).SequenceEqual(
-                    callRule.Variables.Where(v=>v.Name.StartsWith("Rule result ",StringComparison.Ordinal)).Select(v=>v.Id)))
+                    callRule.Variables.Where(v=>v.Name.StartsWith("Rule result ",StringComparison.Ordinal)).Select(v=>v.Id))||
+                SceneGraphDraft.ReadCallBinding(calls[1],"inputs",definition.Inputs[0].Id).GetGuid()!=callRule.Variables.Single(v=>v.Name=="Rule result renamed").Id)
                 throw new Exception("Rule function definition reuse or exact bindings failed.");
             Click(editor.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
             await Until(()=>ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Configured rule import, calls and results were not one undo.");
@@ -992,6 +1012,24 @@ public partial class MainWindow
             callInstance.KeyChanged("P",true,GraphCompiler.MaxNodes);if(callInstance.ReadInt(stockA)!=5||callInstance.ReadInt(stockB)!=0)throw new Exception("Original function rule lost its owner.");
             calls.Undo(false);if(!ReferenceEquals(authored,calls.Document))throw new Exception("Copied function rule not one undo.");
             calls.Undo(false);if(!ReferenceEquals(beforeCallRule,calls.Document))throw new Exception("Function rule import not one undo.");
+            // A planned output is usable only after its producer, in its own path.
+            Guid planned=Guid.NewGuid();
+            var produce=callReview with{Outputs=new Dictionary<Guid,Guid>(),NewOutputs=new Dictionary<Guid,string>{[fn.Outputs[0].Id]="Intermediate"},NewOutputIds=new Dictionary<Guid,Guid>{[fn.Outputs[0].Id]=planned}};
+            var consume=callReview with{Inputs=new Dictionary<Guid,System.Text.Json.JsonElement>{[fn.Inputs[0].Id]=System.Text.Json.JsonSerializer.SerializeToElement(planned),[fn.Inputs[1].Id]=System.Text.Json.JsonSerializer.SerializeToElement(costA)}};
+            var firstStep=new SceneGraphDraft.RuleAction(GraphNodeTypes.CallFunction,Ready:rulePackage,Bindings:produce);
+            var secondStep=new SceneGraphDraft.RuleAction(GraphNodeTypes.CallFunction,Ready:rulePackage,Bindings:consume);
+            void Reject(IReadOnlyList<SceneGraphDraft.RuleAction> first,IReadOnlyList<SceneGraphDraft.RuleAction> other)
+            {
+                try{calls.CreateObjectRule(a,"Invalid sequence",GraphNodeTypes.KeyDown,"P",first,other,stockA,GraphNodeTypes.BranchIntGe,0);throw new Exception("Invalid planned result accepted.");}
+                catch(InvalidOperationException){}
+                if(!ReferenceEquals(beforeCallRule,calls.Document))throw new Exception("Rejected sequence changed graph.");
+            }
+            Reject([secondStep,firstStep],[]);Reject([firstStep],[secondStep]);Reject([firstStep,firstStep],[]);Reject([secondStep],[]);
+            calls.CreateObjectRule(a,"Chained spend",GraphNodeTypes.KeyDown,"P",[firstStep,secondStep],[],null,"",0);
+            if(calls.Document.Variables.Single(v=>v.Name=="Intermediate").Id!=planned)throw new Exception("Planned identity lost.");
+            var chain=calls.Compile().Instantiate();chain.Start();chain.KeyChanged("P",true,GraphCompiler.MaxNodes);
+            if(chain.ReadInt(planned)!=7||chain.ReadInt(stockA)!=5)throw new Exception("Chained result runtime mismatch.");
+            calls.Undo(false);if(!ReferenceEquals(beforeCallRule,calls.Document))throw new Exception("Chained rule not one Undo.");
         }
         var beforeSequence=writes.Document;
         writes.CreateObjectRule(a,"Sequence",GraphNodeTypes.KeyDown,"Q",

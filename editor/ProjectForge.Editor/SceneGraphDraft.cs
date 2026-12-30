@@ -222,13 +222,16 @@ internal sealed partial class SceneGraphDraft
     private CompiledGraph CompileDocument(GraphDocument source) => GraphCompiler.Compile(source, _triggers, _sceneTargets, _sceneEntities, _sceneButtons, _hudElements, _sceneAnimations, _animationClips, _dynamicBodies, _solidBodies, _angularBodies, _transformTargets, _sceneLights, _sceneEmitters, _sceneObjects3D, _dynamicBodies3D, _physicalBodies3D, _positionTargets3D, _animationMarkers, _hudTexts, behaviourKinds:_behaviourKinds);
 
     /// <summary>Creates a bounded local Int32 declaration with a stable identity.</summary>
-    internal Guid AddVariable(string name, int value)
+    internal Guid AddVariable(string name, int value) => AddVariableWithIdentity(name,value,Guid.NewGuid());
+
+    /// <summary>Declare a reviewed rule result with its exact provisional identity.</summary>
+    private Guid AddVariableWithIdentity(string name,int value,Guid id)
     {
         name = name.Trim();
         if (name.Length is < 1 or > 80 || Document.Variables.Length >= 32 ||
-            Document.Variables.Any(v => string.Equals(v.Name, name, StringComparison.OrdinalIgnoreCase)))
+            id==Guid.Empty || Document.Variables.Any(v => v.Id==id || string.Equals(v.Name, name, StringComparison.OrdinalIgnoreCase)))
             throw new InvalidOperationException(EditorLocalization.Get("GraphVariableInvalid"));
-        var variable = new GraphVariable { Id = Guid.NewGuid(), Name = name, DataType = "Int32", DefaultValue = JsonSerializer.SerializeToElement(value) };
+        var variable = new GraphVariable { Id = id, Name = name, DataType = "Int32", DefaultValue = JsonSerializer.SerializeToElement(value) };
         Change(Document with { Variables = Document.Variables.Append(variable).ToArray() });
         return variable.Id;
     }
