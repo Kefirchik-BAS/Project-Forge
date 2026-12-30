@@ -55,10 +55,11 @@ internal static class GraphObjectScriptPackageFile
     internal static void Validate(GraphDocument graph)
     {
         if(graph.Metadata is not {ValueKind:JsonValueKind.Object} meta||!meta.TryGetProperty(VersionKey,out var version)||
-            version.ValueKind!=JsonValueKind.Number||!version.TryGetInt32(out int v)||v is not (1 or 2 or 3)||
-            meta.EnumerateObject().Any(p=>p.Name is not (VersionKey or GraphNodeNotes.Key))||
+            version.ValueKind!=JsonValueKind.Number||!version.TryGetInt32(out int v)||v is not (1 or 2 or 3 or 4)||
+            meta.EnumerateObject().Any(p=>p.Name is not (VersionKey or GraphNodeNotes.Key)&&
+                (v!=4||p.Name!=SceneGraphDraft.ObjectRuleOwnersKey))||
             graph.Events is not {Length:>=1 and <=32}||graph.Events.Any(e=>e is null||!EventType(e.EventTypeId)||e.Id==Self)||
-            (v==3 ? graph.Events.Length<2 : graph.Events.Length!=1)||graph.Functions is null||
+            (v==3 ? graph.Events.Length<2 : v!=4&&graph.Events.Length!=1)||graph.Functions is null||
             (v==1&&graph.Functions.Length!=0)||(v==2&&graph.Functions.Length==0)||graph.Functions.Length>GraphFunction.MaxFunctions||
             graph.ExposedParameters is not {Length:0}||graph.Nodes is not {Length:>=2 and <=64}||
             graph.Variables is not {Length:<=16}||graph.Connections is null||
@@ -67,6 +68,10 @@ internal static class GraphObjectScriptPackageFile
             graph.Connections.Any(e=>e is null||e.Id==Self)||
             graph.Name is not {Length:>0 and <=72}||!GraphNodeNotes.Valid(graph.Name))
             throw Invalid();
+        // v4 is explicit, never inferred from arbitrary file UUIDs. The older formats retain their exact constraints.
+        if(v==4&&(!SceneGraphDraft.TryReadObjectRuleOwners(graph,out var owners)||
+            owners.Count!=graph.Events.Length||owners.Values.Any(owner=>owner!=Self)||
+            !owners.Keys.ToHashSet().SetEquals(graph.Events.Select(e=>e.EntryNodeId))))throw Invalid();
         // The entire candidate is compiled before following calls; no unknown properties or malformed argument maps survive.
         var onlySelf=new HashSet<Guid>{Self};
         _=GraphCompiler.Compile(graph,sceneTriggers:onlySelf,sceneEntities:onlySelf,transformTargets:onlySelf,dynamicBodies:onlySelf,angularBodies:onlySelf,sceneAnimations:onlySelf,sceneLights:onlySelf,sceneEmitters:onlySelf);
@@ -75,7 +80,7 @@ internal static class GraphObjectScriptPackageFile
         {
             if(!PortableEvent(graph.Nodes.Single(n=>n.Id==evt.EntryNodeId)))throw Invalid();
             var branch=Reachable(graph,evt.EntryNodeId);
-            if(!graph.Nodes.Any(n=>branch.Contains(n.Id)&&SceneGraphDraft.ReadId(n,"entity_id")==Self))
+            if(v!=4&&!graph.Nodes.Any(n=>branch.Contains(n.Id)&&SceneGraphDraft.ReadId(n,"entity_id")==Self))
                 throw Invalid();
             reached.UnionWith(branch);
         }
@@ -106,7 +111,7 @@ internal static class GraphObjectScriptPackageFile
                         if(binding.Value.ValueKind==JsonValueKind.String&&binding.Value.TryGetGuid(out var id))
                         {if(!variables.Contains(id))throw Invalid();used.Add(id);}
             }
-        if(!self||!variables.SetEquals(used)||GraphNodeNotes.Read(graph) is not {} notes||
+        if(v!=4&&!self||!variables.SetEquals(used)||GraphNodeNotes.Read(graph) is not {} notes||
             notes.Keys.Any(id=>!graph.Nodes.Any(n=>n.Id==id)))throw Invalid();
     }
 

@@ -89,9 +89,7 @@ internal sealed partial class GraphEditorWindow
         var eventList = new StackPanel { Spacing = 3 };
         foreach (var ev in source.Events.Where(e => GraphObjectScriptPackageFile.PortableEvent(source.Nodes.Single(n=>n.Id==e.EntryNodeId))))
         {
-            var reachable = GraphObjectScriptPackageFile.Reachable(source, ev.EntryNodeId);
-            if (ev.EntryNodeId != entry && !source.Nodes.Any(n => reachable.Contains(n.Id) &&
-                SceneGraphDraft.ReadId(n,"entity_id") == entity.Id)) continue;
+            if (ev.EntryNodeId != entry && SceneGraphDraft.ObjectRuleBranchOwner(source,ev.EntryNodeId)!=entity.Id) continue;
             var node = source.Nodes.Single(n => n.Id == ev.EntryNodeId);
             var caption = NodeLabel(ev.EventTypeId) + " " + SceneGraphDraft.ReadValue(node,"key") +
                 " · " + (_draft.NodeNote(node.Id) ?? node.Id.ToString("N")[..8]);

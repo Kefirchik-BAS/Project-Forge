@@ -311,8 +311,9 @@ internal sealed partial class SceneGraphDraft
             Path(fail,otherwise);
         }
         else Path([(entry,"out")],actions);
-        CompileDocument(next.Document);
-        Change(next.Document);
+        var owned=WithObjectRuleOwners(next.Document,[new(entry,owner)]);
+        CompileDocument(owned);
+        Change(owned);
         return entry;
     }
 
@@ -320,7 +321,9 @@ internal sealed partial class SceneGraphDraft
     internal Guid CopyObjectBranch(Guid entry, Guid source, Guid target, string key, string title)
     {
         var evt = Document.Events.Single(e => e.EntryNodeId == entry);
-        if (source == target || !ObjectEventAvailable(target, evt.EventTypeId) ||
+        var ruleOwners=ObjectRuleOwners(Document);
+        bool hasOwner=ruleOwners.TryGetValue(entry,out var declaredOwner);
+        if (hasOwner&&declaredOwner!=source||source == target || !ObjectEventAvailable(target, evt.EventTypeId) ||
             string.IsNullOrWhiteSpace(title) || !GraphNodeNotes.Valid(title) || Notes() is not { } oldNotes ||
             (IsKeyEvent(evt.EventTypeId) && !GraphInputKeys.IsSupported(key)) ||
             (IsTrigger(evt.EventTypeId) && ReadId(Find(entry)!, "entity_id") != source))
@@ -346,7 +349,7 @@ internal sealed partial class SceneGraphDraft
             if(matches.Length!=1)throw new InvalidOperationException(EditorLocalization.Get("RuleMissingTarget")+" "+local.Label);
             remap.Add(reference,matches[0].Key);
         }
-        if (branch.Length != ids.Count || remap.Count==0 && !branch.Any(n => ReadId(n, "entity_id") == source) ||
+        if (branch.Length != ids.Count || remap.Count==0 && !hasOwner && !branch.Any(n => ReadId(n, "entity_id") == source) ||
             Document.Nodes.Length + branch.Length > GraphCompiler.MaxNodes ||
             Document.Events.Length >= 64 || Document.Connections.Any(c => ids.ContainsKey(c.ToNodeId) && !ids.ContainsKey(c.FromNodeId)))
             throw new InvalidOperationException(EditorLocalization.Get("ObjCopyInvalid"));
@@ -388,6 +391,7 @@ internal sealed partial class SceneGraphDraft
             Connections = Document.Connections.Concat(wires).ToArray(),
             Events = Document.Events.Append(evt with { Id = Guid.NewGuid(), EntryNodeId = ids[entry] }).ToArray()
         }, notes);
+        next=WithObjectRuleOwners(next,[new(ids[entry],target)]);
         CompileDocument(next);
         Change(next);
         return ids[entry];

@@ -15,10 +15,14 @@ internal sealed partial class SceneGraphDraft
         var events = requested.Select(id => Document.Events.SingleOrDefault(e => e.EntryNodeId == id)
             ?? throw GraphObjectScriptPackageFile.Invalid()).ToArray();
         var ids = new HashSet<Guid>();
+        bool explicitOwnerFormat=false;
         foreach (var evt in events)
         {
-            if (!GraphObjectScriptPackageFile.PortableEvent(Document.Nodes.Single(n=>n.Id==evt.EntryNodeId))) throw GraphObjectScriptPackageFile.Invalid();
-            ids.UnionWith(GraphObjectScriptPackageFile.Reachable(Document, evt.EntryNodeId));
+            if (!GraphObjectScriptPackageFile.PortableEvent(Document.Nodes.Single(n=>n.Id==evt.EntryNodeId))||
+                ObjectRuleBranchOwner(Document,evt.EntryNodeId)!=owner) throw GraphObjectScriptPackageFile.Invalid();
+            var reachable=GraphObjectScriptPackageFile.Reachable(Document, evt.EntryNodeId);
+            explicitOwnerFormat|=!Document.Nodes.Any(n=>reachable.Contains(n.Id)&&ReadId(n,"entity_id")==owner);
+            ids.UnionWith(reachable);
         }
         if(Document.Events.Any(e=>!requested.Contains(e.EntryNodeId)&&ids.Contains(e.EntryNodeId))||
             Document.Connections.Any(e=>ids.Contains(e.ToNodeId)&&!ids.Contains(e.FromNodeId)))
@@ -57,8 +61,9 @@ internal sealed partial class SceneGraphDraft
             Format="forge-graph",SchemaVersion=1,GraphId=Guid.NewGuid(),Name=name.Trim(),
             Nodes=nodes.Concat(Document.Nodes.Where(n=>bodyIds.Contains(n.Id))).ToArray(),Events=events,Variables=Document.Variables.Where(v=>used.Contains(v.Id)).ToArray(),
             Connections=Document.Connections.Where(e=>ids.Contains(e.FromNodeId)).ToArray(),Functions=functions.Select(f=>f.Write()).ToArray(),ExposedParameters=[],
-            Metadata=JsonSerializer.SerializeToElement(new Dictionary<string,int>{{GraphObjectScriptPackageFile.VersionKey,events.Length>1?3:functions.Length==0?1:2}})
+            Metadata=JsonSerializer.SerializeToElement(new Dictionary<string,int>{{GraphObjectScriptPackageFile.VersionKey,explicitOwnerFormat?4:events.Length>1?3:functions.Length==0?1:2}})
         },notes.Where(p=>ids.Contains(p.Key)).ToDictionary());
+        if(explicitOwnerFormat)graph=WithObjectRuleOwners(graph,events.Select(e=>new KeyValuePair<Guid,Guid>(e.EntryNodeId,GraphObjectScriptPackageFile.Self)));
         GraphObjectScriptPackageFile.Validate(graph);
         // Detach caller-editable dictionaries/arrays from the scene graph.
         return GraphObjectScriptPackageFile.Parse(GraphObjectScriptPackageFile.Serialize(graph));
@@ -149,6 +154,7 @@ internal sealed partial class SceneGraphDraft
             Variables=Document.Variables.Concat(package.Variables.Select(v=>v with{Id=variables[v.Id],Name=NewName(v.Name)})).ToArray(),
             Connections=Document.Connections.Concat(package.Connections.Select(e=>e with{Id=Guid.NewGuid(),FromNodeId=ids[e.FromNodeId],ToNodeId=ids[e.ToNodeId]})).ToArray()
         },notes);
+        next=WithObjectRuleOwners(next,package.Events.Select(e=>new KeyValuePair<Guid,Guid>(ids[e.EntryNodeId],target)));
         _=CompileDocument(next);
         return(next,ids[evt.EntryNodeId]);
     }
@@ -181,13 +187,13 @@ internal sealed partial class SceneGraphDraft
             return ids;
         }
         var original = ClosedBranch(entry);
-        if (original is null || !original.Any(id => ReadId(nodes[id],"entity_id") == owner)) return result;
+        if (original is null || ObjectRuleBranchOwner(Document,entry)!=owner) return result;
         foreach (var other in Document.Events.Where(e => e.EntryNodeId != entry && e.EventTypeId == root.NodeTypeId))
         {
             var target = ClosedBranch(other.EntryNodeId);
             if (target is null || target.Count != original.Count || target.Overlaps(original)) continue;
-            var owners = target.Select(id => ReadId(nodes[id],"entity_id")).OfType<Guid>().Distinct().ToArray();
-            if (owners.Length != 1 || owners[0] == owner || !_sceneEntities.Contains(owners[0])) continue;
+            if(ObjectRuleBranchOwner(Document,other.EntryNodeId) is not Guid targetOwner||targetOwner==owner||!_sceneEntities.Contains(targetOwner))continue;
+            Guid[] owners=[targetOwner];
             var mapping = new Dictionary<Guid,Guid>();
             var variables = new Dictionary<Guid,Guid>();
             var changes = new List<BranchEdit>();
@@ -601,6 +607,8 @@ internal sealed partial class SceneGraphDraft
                     Nodes=next.Nodes.Where(n=>!removed.Contains(n.Id)).Concat(actions).ToArray(),
                     Events=next.Events.Concat(edit.AddedEvents?.Values.AsEnumerable() ?? Enumerable.Empty<GraphEvent>()).ToArray()
                 },notes);
+                if(edit.AddedEvents is {} addedEvents)
+                    next=WithObjectRuleOwners(next,addedEvents.Values.Select(e=>new KeyValuePair<Guid,Guid>(e.EntryNodeId,link.Owner)));
                 if (next.Nodes.Length>GraphCompiler.MaxNodes) throw GraphObjectScriptPackageFile.Invalid();
             }
             var retained=next.Connections.Where(c=>!members.Contains(c.FromNodeId)).ToArray();

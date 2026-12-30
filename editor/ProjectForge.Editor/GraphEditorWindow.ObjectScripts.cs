@@ -69,7 +69,8 @@ internal sealed partial class GraphEditorWindow
         dialog.Content = body;
         var nodes = _draft.Document.Nodes.ToDictionary(n => n.Id);
         var ownership=SceneGraphDraft.ParameterOwners(_draft.Document);
-        var links = nodes.Values.SelectMany(n => LinkedEntities(n).Concat(SceneGraphDraft.VariableReferences(n)
+        var eventOwners=SceneGraphDraft.ObjectRuleOwners(_draft.Document);
+        var links = nodes.Values.SelectMany(n => LinkedEntities(n).Concat(eventOwners.TryGetValue(n.Id,out var ownerId)?new[]{ownerId}:Array.Empty<Guid>()).Concat(SceneGraphDraft.VariableReferences(n)
             .Where(p=>ownership.ContainsKey(p.Id)).Select(p=>ownership[p.Id].Entity)).Distinct().Select(id => (id,n))).ToLookup(x => x.id,x => x.n);
         var children = _draft.Document.Connections.ToLookup(e => e.FromNodeId, e => e.ToNodeId);
         var roots = new Dictionary<Guid,List<Guid>>();

@@ -3081,7 +3081,7 @@ internal static class EditorLocalization
             ["RuleRecipeKeyRevealHelp"] = ("По выбранной свободной клавише показывает объект и задаёт непрозрачность.", "Shows the object and sets opacity on the chosen unused key."),
             ["RuleRecipeParameter"] = ("Параметр выбранного объекта", "Parameter of selected object"),
             ["RuleRecipeWatchHelp"] = ("Реакция на изменение параметра этой сцены; начальное значение не запускает событие. Перенос в отдельный файл пока недоступен.", "Reacts to changes in this scene’s parameter; the initial value does not fire the event. Portable file export is not yet available."),
-            ["RuleRecipeLocalParameterHelp"] = ("Правило меняет только параметр объекта. Для отдельного файла пока требуется также действие над самим объектом.", "This rule only changes an object parameter. Portable file export currently also requires an action on the object itself."),
+            ["ObjScriptOwnerInvalid"] = ("Некорректная привязка события к объекту.", "Invalid event-to-object association."),
             ["RuleRecipeRecharge"] = ("Пополнение ресурса до предела", "Recharge resource up to limit"),
             ["RuleRecipeRechargeHelp"] = ("Один раз за интервал прибавляет единицу, пока число меньше выбранной границы.", "Adds one each interval while the number is below the chosen limit."),
             ["RuleRecipeCountdown"] = ("Отсчёт до нижней границы", "Countdown to lower limit"),
