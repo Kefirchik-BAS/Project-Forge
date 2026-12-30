@@ -110,8 +110,11 @@ public partial class MainWindow
             if(choice is null||!CanCreatePrototypeShape()||!ReferenceEquals(project,_currentProject)||!ReferenceEquals(scene,_currentScene))return;
             if(choice.Place)
             {
-                if(fixedPose is {} pose)CreatePrototypeShape(choice.Shape,project,scene,pose);
-                else CreatePrototypeShape(choice.Shape,project,scene);
+                var placement=fixedPose??PlacementTransform(new Point(SceneCanvas.Bounds.Width/2,SceneCanvas.Bounds.Height/2),_snapAlways);
+                if(placement is not {} pose)return;
+                if(choice.ScalePercent!=100)pose=pose with{ScaleX=pose.ScaleX*(choice.ScalePercent/100.0),ScaleY=pose.ScaleY*(choice.ScalePercent/100.0)};
+                if(!InspectorTransformRules.IsValid(pose)){SetStatus(EditorLocalization.Get("PrototypeGalleryConfigInvalid"),warning:true);return;}
+                CreatePrototypeShape(choice.Shape,project,scene,pose,galleryTint:choice.TintRgb);
                 return;
             }
             // Importing alone does not create an object, change a scene or take an Undo snapshot.
@@ -133,10 +136,11 @@ public partial class MainWindow
 
     /// <summary>Publish one new original PNG only on explicit creation, then add one ordinary Sprite2D at the reviewed pose.</summary>
     private void CreatePrototypeShape(PrototypeShape shape,ForgeProjectManifest project,ForgeSceneManifest scene,ForgeTransform2D pose,
-        bool firstPlayer=false, PrototypeObstaclePreset? obstacle=null, PrototypeGoalPreset? goal=null)
+        bool firstPlayer=false, PrototypeObstaclePreset? obstacle=null, PrototypeGoalPreset? goal=null,int galleryTint=0xFFFFFF)
     {
         if(!CanCreatePrototypeShape()||!ReferenceEquals(project,_currentProject)||!ReferenceEquals(scene,_currentScene)||
-            !Enum.IsDefined(shape)||!InspectorTransformRules.IsValid(pose)||
+            !Enum.IsDefined(shape)||!InspectorTransformRules.IsValid(pose)||galleryTint is <0 or >0xFFFFFF||
+            (galleryTint!=0xFFFFFF&&(firstPlayer||obstacle.HasValue||goal.HasValue))||
             (firstPlayer&&(!FirstPlayerCandidate(scene)||SceneTileMap.Read(scene).Cells.Count!=0||shape!=PrototypeShape.Circle||obstacle.HasValue||goal.HasValue))||
             (obstacle is {} obstacleKind&&(!Enum.IsDefined(obstacleKind)||shape!=PrototypeShape.Square||goal.HasValue))||
             (goal is {} goalKind&&(!Enum.IsDefined(goalKind)||shape!=PrototypeGoalShape(goalKind)||!CanCreatePrototypeGoal(scene))))return;
@@ -157,6 +161,8 @@ public partial class MainWindow
                     EditorLocalization.Get("PrototypeGoalName"+goalPreset),scene.Entities.Length+1):
                 EditorLocalization.Format("PrototypeObjectName",EditorLocalization.Get(PrototypeShapeAsset.NameKey(shape)),scene.Entities.Length+1);
             var entity=ForgeSceneTransform2D.Write(WithLibrarySprite(CreateSceneEntity(name),path,null),pose);
+            // Gallery color is an ordinary editable presentation component; the reusable PNG always stays neutral.
+            if(galleryTint!=0xFFFFFF)entity=(SceneSpritePresentation.Default with{TintRgb=galleryTint}).Write(entity);
             if(firstPlayer||obstacle.HasValue||goal.HasValue)
             {
                 // All explicit playable presets share the same exact rectangle geometry. Preset world

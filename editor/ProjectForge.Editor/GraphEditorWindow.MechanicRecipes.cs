@@ -121,9 +121,9 @@ internal sealed partial class GraphEditorWindow
                     .Select(e=>new Choice(e.Id,e.Name+" ["+e.Id.ToString("N")+"]")).ToArray();
                 pair.ItemsSource=others;pair.SelectedIndex=others.Length==1?0:-1;
                 xLabel.IsVisible=x.IsVisible=mechanic is not null&&mechanic.Values!=GraphMechanicRecipeCatalog.Settings.None;
-                yLabel.IsVisible=y.IsVisible=mechanic?.Values is GraphMechanicRecipeCatalog.Settings.Light or GraphMechanicRecipeCatalog.Settings.Velocity or GraphMechanicRecipeCatalog.Settings.Tint;
-                xLabel.Text=T(mechanic?.Values switch{GraphMechanicRecipeCatalog.Settings.Light=>"MechanicRadius",GraphMechanicRecipeCatalog.Settings.Velocity=>"MechanicVelocityX",GraphMechanicRecipeCatalog.Settings.Tint=>"MechanicTintStart",_=>"MechanicOpacity"});
-                yLabel.Text=T(mechanic?.Values switch{GraphMechanicRecipeCatalog.Settings.Light=>"MechanicIntensity",GraphMechanicRecipeCatalog.Settings.Tint=>"MechanicTintEnd",_=>"MechanicVelocityY"});
+                yLabel.IsVisible=y.IsVisible=mechanic?.Values is GraphMechanicRecipeCatalog.Settings.Light or GraphMechanicRecipeCatalog.Settings.Velocity or GraphMechanicRecipeCatalog.Settings.Tint or GraphMechanicRecipeCatalog.Settings.Opacity;
+                xLabel.Text=T(mechanic?.Values switch{GraphMechanicRecipeCatalog.Settings.Light=>"MechanicRadius",GraphMechanicRecipeCatalog.Settings.Velocity=>"MechanicVelocityX",GraphMechanicRecipeCatalog.Settings.Tint=>"MechanicTintStart",GraphMechanicRecipeCatalog.Settings.Opacity=>"MechanicOpacityStart",_=>"MechanicOpacity"});
+                yLabel.Text=T(mechanic?.Values switch{GraphMechanicRecipeCatalog.Settings.Light=>"MechanicIntensity",GraphMechanicRecipeCatalog.Settings.Tint=>"MechanicTintEnd",GraphMechanicRecipeCatalog.Settings.Opacity=>"MechanicOpacityEnd",_=>"MechanicVelocityY"});
                 bool tint=mechanic?.Values==GraphMechanicRecipeCatalog.Settings.Tint;
                 xSwatch.IsVisible=ySwatch.IsVisible=tint;
                 x.Text=tint?$"#{mechanic!.DefaultX:X6}":(mechanic?.DefaultX??0).ToString();

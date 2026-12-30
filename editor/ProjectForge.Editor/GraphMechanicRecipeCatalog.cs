@@ -15,30 +15,39 @@ internal static class GraphMechanicRecipeCatalog
     internal static Mechanic[] All()=>
     [
         new("HoldVisible",GraphNodeTypes.KeyDown,GraphNodeTypes.KeyUp,Settings.None),
-        new("HoldGhost",GraphNodeTypes.KeyDown,GraphNodeTypes.KeyUp,Settings.Opacity,40),
+        new("HoldGhost",GraphNodeTypes.KeyDown,GraphNodeTypes.KeyUp,Settings.Opacity,40,100),
+        new("HoldAnimation",GraphNodeTypes.KeyDown,GraphNodeTypes.KeyUp,Settings.None),
         new("HoldLight",GraphNodeTypes.KeyDown,GraphNodeTypes.KeyUp,Settings.Light,160,100),
         new("HoldTint",GraphNodeTypes.KeyDown,GraphNodeTypes.KeyUp,Settings.Tint,0xffc070,0xffffff),
         new("HoldDrive",GraphNodeTypes.KeyDown,GraphNodeTypes.KeyUp,Settings.Velocity,20,0),
         new("AreaVisible",GraphNodeTypes.TriggerEnter,GraphNodeTypes.TriggerExit,Settings.None),
         new("AreaLight",GraphNodeTypes.TriggerEnter,GraphNodeTypes.TriggerExit,Settings.Light,160,100),
         new("AreaTint",GraphNodeTypes.TriggerEnter,GraphNodeTypes.TriggerExit,Settings.Tint,0x80e0ff,0xffffff),
+        new("AreaGhost",GraphNodeTypes.TriggerEnter,GraphNodeTypes.TriggerExit,Settings.Opacity,40,100),
+        new("AreaAnimation",GraphNodeTypes.TriggerEnter,GraphNodeTypes.TriggerExit,Settings.None),
         new("MovementTint",GraphNodeTypes.MovementStart,GraphNodeTypes.MovementStop,Settings.Tint,0x80ff80,0xffffff),
         new("MovementAnimation",GraphNodeTypes.MovementStart,GraphNodeTypes.MovementStop,Settings.None),
-        new("ContactGhost",GraphNodeTypes.ContactEnter,GraphNodeTypes.ContactExit,Settings.Opacity,55),
+        new("MovementVisible",GraphNodeTypes.MovementStart,GraphNodeTypes.MovementStop,Settings.None),
+        new("MovementGhost",GraphNodeTypes.MovementStart,GraphNodeTypes.MovementStop,Settings.Opacity,100,50),
+        new("ContactGhost",GraphNodeTypes.ContactEnter,GraphNodeTypes.ContactExit,Settings.Opacity,55,100),
+        new("ContactVisible",GraphNodeTypes.ContactEnter,GraphNodeTypes.ContactExit,Settings.None),
+        new("ContactAnimation",GraphNodeTypes.ContactEnter,GraphNodeTypes.ContactExit,Settings.None),
         new("ContactTint",GraphNodeTypes.ContactEnter,GraphNodeTypes.ContactExit,Settings.Tint,0xffc070,0xffffff),
         new("ContactLight",GraphNodeTypes.ContactEnter,GraphNodeTypes.ContactExit,Settings.Light,160,100),
         new("SensorVisible",GraphNodeTypes.SensorEnter,GraphNodeTypes.SensorExit,Settings.None),
         new("SensorTint",GraphNodeTypes.SensorEnter,GraphNodeTypes.SensorExit,Settings.Tint,0x80e0ff,0xffffff),
-        new("SensorLight",GraphNodeTypes.SensorEnter,GraphNodeTypes.SensorExit,Settings.Light,160,100)
+        new("SensorLight",GraphNodeTypes.SensorEnter,GraphNodeTypes.SensorExit,Settings.Light,160,100),
+        new("SensorGhost",GraphNodeTypes.SensorEnter,GraphNodeTypes.SensorExit,Settings.Opacity,40,100),
+        new("SensorAnimation",GraphNodeTypes.SensorEnter,GraphNodeTypes.SensorExit,Settings.None)
     ];
     internal static (SceneGraphDraft.RuleAction[] First,SceneGraphDraft.RuleAction[] Second) Actions(Mechanic mechanic,int x,int y)=>mechanic.Id switch
     {
-        "HoldVisible" or "AreaVisible" or "SensorVisible"=>([new(GraphNodeTypes.SetVisible,Visible:true)],[new(GraphNodeTypes.SetVisible,Visible:false)]),
-        "HoldGhost" or "ContactGhost"=>([new(GraphNodeTypes.SetOpacity,x)],[new(GraphNodeTypes.SetOpacity,100)]),
+        "HoldVisible" or "AreaVisible" or "MovementVisible" or "ContactVisible" or "SensorVisible"=>([new(GraphNodeTypes.SetVisible,Visible:true)],[new(GraphNodeTypes.SetVisible,Visible:false)]),
+        "HoldGhost" or "AreaGhost" or "MovementGhost" or "ContactGhost" or "SensorGhost"=>([new(GraphNodeTypes.SetOpacity,x)],[new(GraphNodeTypes.SetOpacity,y)]),
         "HoldDrive"=>([new(GraphNodeTypes.SetVelocity2D,x,SecondaryAmount:y)],[new(GraphNodeTypes.SetVelocity2D,0,SecondaryAmount:0)]),
         "HoldLight" or "AreaLight" or "ContactLight" or "SensorLight"=>([new(GraphNodeTypes.SetLightRadius,x),new(GraphNodeTypes.SetLightIntensity,y)],[new(GraphNodeTypes.SetLightIntensity,0)]),
         "HoldTint" or "AreaTint" or "MovementTint" or "ContactTint" or "SensorTint"=>([new(GraphNodeTypes.SetTint,x)],[new(GraphNodeTypes.SetTint,y)]),
-        "MovementAnimation"=>([new(GraphNodeTypes.ControlAnimation,Text:"resume")],[new(GraphNodeTypes.ControlAnimation,Text:"pause")]),
+        "HoldAnimation" or "AreaAnimation" or "MovementAnimation" or "ContactAnimation" or "SensorAnimation"=>([new(GraphNodeTypes.ControlAnimation,Text:"resume")],[new(GraphNodeTypes.ControlAnimation,Text:"pause")]),
         _=>throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"))
     };
     /// <summary>Filter by the actual paired event type, not its localized caption.</summary>

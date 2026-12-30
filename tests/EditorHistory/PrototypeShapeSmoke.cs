@@ -28,6 +28,12 @@ public partial class MainWindow
                 !hashes.Add(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(png.ToArray()))))
                 throw new Exception("Gallery image is not distinct, transparent and neutral: "+shape);
         }
+        if(hashes.Count!=33||Enum.GetValues<PrototypeShape>().Count(s=>PrototypeShapeAsset.Category(s)==PrototypeSpriteCategory.World)!=8||
+            Enum.GetValues<PrototypeShape>().Count(s=>PrototypeShapeAsset.Category(s)==PrototypeSpriteCategory.Characters)!=6)
+            throw new Exception("Expanded asset catalogue category counts differ.");
+        using(var pn=PrototypeShapeAsset.Encode(PrototypeShape.Tree,0x21CD85))
+        using(var coloredImage=SKBitmap.Decode(pn))if(coloredImage.GetPixel(32,23)!=new SKColor(0x21,0xCD,0x85)||coloredImage.GetPixel(0,0).Alpha!=0)
+            throw new Exception("Tint preview did not preserve exact color and transparency.");
         using(var png=PrototypeShapeAsset.Encode(PrototypeShape.Ring))
         using(var image=SKBitmap.Decode(png))if(image.GetPixel(32,32).Alpha!=0||image.GetPixel(32,10)!=SKColors.White)
             throw new Exception("Ring has no genuine transparent hole.");
@@ -52,6 +58,10 @@ public partial class MainWindow
         var search=Find<TextBox>(gallery,"PrototypeGallerySearch");
         var group=Find<ComboBox>(gallery,"PrototypeGalleryCategory");
         await Until(()=>list.Items.Count==hashes.Count&&Find<Image>(gallery,"PrototypeGalleryPreview").Source is not null,"Gallery initial previews missing.");
+        group.SelectedItem=group.Items.Cast<object>().Single(o=>o.ToString()==EditorLocalization.Get("PrototypeGalleryCategoryWorld"));
+        await Until(()=>list.Items.Count==8,"World category incorrect.");
+        group.SelectedItem=group.Items.Cast<object>().Single(o=>o.ToString()==EditorLocalization.Get("PrototypeGalleryCategoryCharacters"));
+        await Until(()=>list.Items.Count==6,"Characters category incorrect.");
         group.SelectedItem=group.Items.Cast<object>().Single(o=>o.ToString()==EditorLocalization.Get("PrototypeGalleryCategoryItems"));
         await Until(()=>list.Items.Count==6,"Items category incorrect.");
         search.Text="unmatched-fixture";
@@ -71,8 +81,20 @@ public partial class MainWindow
         using(var png=PrototypeShapeAsset.Encode(PrototypeShape.Coin))
             if(!File.ReadAllBytes(coin).SequenceEqual(png.ToArray())||!ReferenceEquals(scene,_currentScene)||UndoMenu.IsEnabled)
                 throw new Exception("Asset-only import changed scene or emitted a different image.");
+        var basePose=PlacementTransform(new Point(SceneCanvas.Bounds.Width/2,SceneCanvas.Bounds.Height/2),_snapAlways)
+            ??throw new Exception("Gallery placement has no valid centre.");
         gallery=await Open();Find<TextBox>(gallery,"PrototypeGallerySearch").Text="shield";
         await Until(()=>Find<ListBox>(gallery,"PrototypeGalleryList").Items.Count==1&&Find<Image>(gallery,"PrototypeGalleryPreview").Source is not null,"Shield preview missing.");
+        var neutral=Find<Image>(gallery,"PrototypeGalleryPreview").Source;
+        var tint=Find<TextBox>(gallery,"PrototypeGalleryTint");var scale=Find<TextBox>(gallery,"PrototypeGalleryScale");
+        tint.Text="#BAD";
+        await Until(()=>!Find<Button>(gallery,"PrototypeGalleryPlace").IsEnabled&&Find<Button>(gallery,"PrototypeGalleryImport").IsEnabled,"Invalid color did not block only placement.");
+        tint.Text="#21CD85";scale.Text="9";
+        await Until(()=>!Find<Button>(gallery,"PrototypeGalleryPlace").IsEnabled,"Invalid scale accepted.");
+        scale.Text="150";
+        await Until(()=>Find<Button>(gallery,"PrototypeGalleryPlace").IsEnabled&&Find<Image>(gallery,"PrototypeGalleryPreview").Source is not null&&
+            !ReferenceEquals(neutral,Find<Image>(gallery,"PrototypeGalleryPreview").Source),"Configured preview missing.");
+        if(!ReferenceEquals(scene,_currentScene)||Images().Length!=original.Length+1||UndoMenu.IsEnabled)throw new Exception("Configuration wrote scene or resources before confirmation.");
         Click(Find<Button>(gallery,"PrototypeGalleryPlace"));
         await Until(()=>!gallery.IsVisible&&_currentScene!.Entities.Length==1&&UndoMenu.IsEnabled,"Gallery placement failed.");
         var entity=_currentScene!.Entities.Single();
@@ -80,6 +102,8 @@ public partial class MainWindow
         string saved=Path.Combine(directory,asset);
         using(var png=PrototypeShapeAsset.Encode(PrototypeShape.Shield))
             if(!File.ReadAllBytes(saved).SequenceEqual(png.ToArray())||SceneBox2D.Read(entity) is not null||_selectedEntityId!=entity.Id||
+                SceneSpritePresentation.Read(entity)!=(SceneSpritePresentation.Default with{TintRgb=0x21CD85})||
+                ForgeSceneTransform2D.Read(entity)!=(basePose with{ScaleX=basePose.ScaleX*1.5,ScaleY=basePose.ScaleY*1.5})||
                 !File.ReadAllBytes(scene.SceneFilePath).SequenceEqual(originalScene)||!File.ReadAllBytes(project.ProjectFilePath).SequenceEqual(originalProject))
                 throw new Exception("Gallery placement changed saved records or unexpectedly created mechanics.");
         MoveHistory(false);
