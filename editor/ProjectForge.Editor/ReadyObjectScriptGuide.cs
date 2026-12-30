@@ -42,6 +42,16 @@ internal static class ReadyObjectScriptGuide
         ["held-particles"]=new(Purpose.Particles,"ReadyScriptGuide-held-particles"),
         ["timed-light"]=new(Purpose.Lighting|Purpose.State,"ReadyScriptGuide-timed-light"),
         ["area-count"]=new(Purpose.State,"ReadyScriptGuide-area-count"),
+        ["free-wasd"]=new(Purpose.Movement,"ReadyScriptGuide-free-wasd"),
+        ["toggle-movement"]=new(Purpose.Movement,"ReadyScriptGuide-toggle-movement"),
+        ["held-rotation"]=new(Purpose.Movement,"ReadyScriptGuide-held-rotation"),
+        ["key-impulse"]=new(Purpose.Movement,"ReadyScriptGuide-key-impulse"),
+        ["held-spin"]=new(Purpose.Movement,"ReadyScriptGuide-held-spin"),
+        ["angular-impulse"]=new(Purpose.Movement,"ReadyScriptGuide-angular-impulse"),
+        ["key-brake"]=new(Purpose.Movement,"ReadyScriptGuide-key-brake"),
+        ["key-position"]=new(Purpose.Movement,"ReadyScriptGuide-key-position"),
+        ["toggle-particles"]=new(Purpose.Particles,"ReadyScriptGuide-toggle-particles"),
+        ["cooldown-sound"]=new(Purpose.Sound|Purpose.State,"ReadyScriptGuide-cooldown-sound"),
     };
 
     internal static Guide? Find(ProjectObjectScriptLibrary.Entry entry)=>entry.IsBuiltIn?Guides.GetValueOrDefault(entry.File):null;

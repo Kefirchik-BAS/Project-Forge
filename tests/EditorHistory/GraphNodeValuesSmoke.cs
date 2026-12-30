@@ -1156,7 +1156,7 @@ public partial class MainWindow
             await Until(()=>libraryList.Items.Count==3,"Library catalogue incomplete.");
             var sourceFilter=Find<ComboBox>(library,"ObjectScriptLibrarySource");
             sourceFilter.SelectedIndex=1;
-            await Until(()=>libraryList.Items.Count==34,"Ready built-in script source unavailable.");
+            await Until(()=>libraryList.Items.Count==44,"Ready built-in script source unavailable.");
             var purpose=Find<ComboBox>(library,"ObjectScriptLibraryPurpose");
             purpose.SelectedIndex=Array.IndexOf(Enum.GetValues<ReadyObjectScriptGuide.Purpose>(),ReadyObjectScriptGuide.Purpose.Animation);
             await Until(()=>libraryList.Items.Count==5,"Animation purpose did not include combined scripts.");
@@ -1166,7 +1166,7 @@ public partial class MainWindow
             if(!Find<TextBlock>(library,"ObjectScriptLibraryPreview").Text!.Contains(ReadyObjectScriptGuide.Description(guide)))
                 throw new Exception("Ready script guide missing from preview.");
             purpose.SelectedIndex=0;
-            await Until(()=>libraryList.Items.Count==34,"Purpose reset lost ready scripts.");
+            await Until(()=>libraryList.Items.Count==44,"Purpose reset lost ready scripts.");
             Find<TextBox>(library,"ObjectScriptLibrarySearch").Text=EditorLocalization.Get("BuiltinScriptVisibilityToggle");
             await Until(()=>libraryList.Items.Count==1&&libraryConfirm.IsEnabled,"Ready built-in script not selectable.");
             var selectedBuiltIn=(ProjectObjectScriptLibrary.Entry)libraryList.SelectedItem!;
@@ -3416,8 +3416,8 @@ public partial class MainWindow
     private static void VerifyBuiltInObjectScriptCatalog()
     {
         var entries=BuiltInObjectScriptCatalog.Create();
-        if(entries.Length!=34||entries.Select(e=>e.File).Distinct(StringComparer.Ordinal).Count()!=34||
-            entries.Any(e=>!e.IsBuiltIn||e.Package is null||e.Digest is null))
+        if(entries.Length!=44||entries.Select(e=>e.File).Distinct(StringComparer.Ordinal).Count()!=44||
+            entries.Any(e=>!e.IsBuiltIn||e.Package is null||e.Digest is null||ReadyObjectScriptGuide.Find(e) is null))
             throw new Exception("Built-in object script catalogue is incomplete.");
         foreach(var entry in entries)
         {
@@ -3541,6 +3541,34 @@ public partial class MainWindow
         Guid countId=SceneGraphDraft.ParameterOwners(counterGraph.Document).Single(p=>p.Value.Label==EditorLocalization.Get("BuiltinScriptResource")).Key;
         for(int i=0;i<105;i++){counter.Enter(a);counter.Exit(a);}
         if(counter.ReadInt(countId)!=100)throw new Exception("Bounded area entry counter exceeded its authored cap.");
+        // Independent direction flags allow diagonals, opposite cancellation and key-specific release.
+        var wasd=Instance("free-wasd",out _);
+        if(Ticks(wasd,1).Count!=0)throw new Exception("Free WASD moved before input.");
+        wasd.KeyChanged("W",true,GraphCompiler.MaxNodes);wasd.KeyChanged("D",true,GraphCompiler.MaxNodes);
+        var diagonal=Ticks(wasd,1);
+        if(diagonal.Count!=2||diagonal.Any(c=>c.Kind!=GraphGameCommandKind.Translate2D||c.EntityId!=a)||
+            diagonal.Sum(c=>c.Value)!=4||diagonal.Sum(c=>c.SecondaryValue)!=-4)
+            throw new Exception("Free WASD simultaneous axes.");
+        wasd.KeyChanged("S",true,GraphCompiler.MaxNodes);
+        if(Ticks(wasd,1).Sum(c=>c.SecondaryValue)!=0)throw new Exception("Opposite directions did not cancel.");
+        foreach(string key in new[]{"W","S","D"})wasd.KeyChanged(key,false,GraphCompiler.MaxNodes);
+        if(Ticks(wasd,1).Count!=0)throw new Exception("Released WASD movement continued.");
+        var impulse=Instance("key-impulse",out _);
+        if(impulse.KeyChanged("K",true,GraphCompiler.MaxNodes).Commands.Single() is not {Kind:GraphGameCommandKind.ApplyImpulse2D,Value:0,SecondaryValue:-80})
+            throw new Exception("Ready impulse vector.");
+        var spin=Instance("held-spin",out _);
+        if(spin.KeyChanged("K",true,GraphCompiler.MaxNodes).Commands.Single() is not {Kind:GraphGameCommandKind.SetAngularVelocity2D,Value:60}||
+            spin.KeyChanged("K",false,GraphCompiler.MaxNodes).Commands.Single() is not {Kind:GraphGameCommandKind.SetAngularVelocity2D,Value:0})
+            throw new Exception("Ready angular motion.");
+        var sound=Instance("cooldown-sound",out _);
+        if(sound.KeyChanged("K",true,GraphCompiler.MaxNodes).Commands.Single().Kind!=GraphGameCommandKind.PlayMaterialAudio)
+            throw new Exception("Ready cooldown sound missing.");
+        sound.KeyChanged("K",false,GraphCompiler.MaxNodes);
+        if(sound.KeyChanged("K",true,GraphCompiler.MaxNodes).Commands.Length!=0)throw new Exception("Ready sound ignored cooldown.");
+        sound.KeyChanged("K",false,GraphCompiler.MaxNodes);Ticks(sound,60);
+        if(sound.KeyChanged("K",true,GraphCompiler.MaxNodes).Commands.Single().Kind!=GraphGameCommandKind.PlayMaterialAudio)
+            throw new Exception("Ready cooldown sound did not rearm.");
+
     }
 
     /// <summary>Transfer selected literals across independent branches and retain per-object state.</summary>
