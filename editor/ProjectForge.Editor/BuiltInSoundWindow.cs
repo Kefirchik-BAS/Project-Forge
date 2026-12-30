@@ -52,7 +52,7 @@ internal sealed class BuiltInSoundWindow : Window
             new WrapPanel{Children={_play,_stop}},_status}}};
         var body=new Grid{ColumnDefinitions=new("1*,1*"),ColumnSpacing=12};
         body.Children.Add(_list);Grid.SetColumn(details,1);body.Children.Add(details);
-        var cancel=new Button{Content=T("Cancel"),IsCancel=true};
+        var cancel=new Button{Name="ReadySoundCancel",Content=T("Cancel"),IsCancel=true};
         var footer=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,
             Spacing=8,Children={cancel,_import}};
         var root=new Grid{RowDefinitions=new("Auto,*,Auto"),RowSpacing=12,Margin=new Thickness(16)};
