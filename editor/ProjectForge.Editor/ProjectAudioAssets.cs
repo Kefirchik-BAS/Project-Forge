@@ -64,6 +64,19 @@ internal static class ProjectAudioAssets
     {
         if (!IsWave(sourcePath)) throw new InvalidDataException("Choose a WAV file.");
         using var source = OpenRegular(sourcePath);
+        return await ImportStreamAsync(projectDirectory,source,Path.GetFileNameWithoutExtension(sourcePath));
+    }
+
+    /// <summary>Import an explicitly selected original effect through the same bounded atomic publication path.</summary>
+    internal static async Task<ProjectAudioAsset> ImportReadyAsync(string projectDirectory,BuiltInSoundCatalog.Entry entry)
+    {
+        using var source=new MemoryStream(BuiltInSoundCatalog.Encode(entry),writable:false);
+        return await ImportStreamAsync(projectDirectory,source,"forge-"+entry.Id.ToLowerInvariant());
+    }
+
+    /// <summary>Preserves the original WAV checks, staged copy and unique filename for either source.</summary>
+    private static async Task<ProjectAudioAsset> ImportStreamAsync(string projectDirectory,Stream source,string sourceStem)
+    {
         _ = WaveClip.Read(source);
         var directory = AudioDirectory(projectDirectory, true)!;
         long bytes = 0;
@@ -77,7 +90,7 @@ internal static class ProjectAudioAssets
                 throw new InvalidDataException("Audio library contains redirected or oversized assets.");
         }
         if (source.Length > MaxLibraryBytes - bytes) throw new InvalidDataException("Audio library size limit exceeded.");
-        string safe = new string(Path.GetFileNameWithoutExtension(sourcePath).Take(80)
+        string safe = new string(sourceStem.Take(80)
             .Select(c => char.IsLetterOrDigit(c) || c is '-' or '_' or ' ' ? c : '_').ToArray()).Trim();
         if (safe.Length == 0) safe = "audio";
         string stem = "clip-" + safe;

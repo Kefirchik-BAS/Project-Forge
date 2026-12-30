@@ -55,6 +55,34 @@ internal static class AudioAssetSmoke
             try { await ProjectAudioAssets.ImportAsync(project, source); throw new Exception("Invalid audio imported"); }
             catch (InvalidDataException) { }
             if (ProjectAudioAssets.List(project).Length != 2) throw new Exception("Invalid import changed catalog");
+
+            // Every ready effect is original deterministic PCM with identical preview/export payload.
+            if(BuiltInSoundCatalog.Entries.Count!=16||BuiltInSoundCatalog.Entries.Select(e=>e.Id).Distinct().Count()!=16)
+                throw new Exception("Ready sound catalogue");
+            var hashes=new HashSet<string>();
+            foreach(var entry in BuiltInSoundCatalog.Entries)
+            {
+                var clip=BuiltInSoundCatalog.Create(entry);var wave=BuiltInSoundCatalog.Encode(entry);
+                var metadata=WaveClip.Read(new MemoryStream(wave));
+                if(metadata.Channels!=1||metadata.SampleRate!=BuiltInSoundCatalog.SampleRate||
+                    metadata.Frames!=clip.Samples.Length||clip.Samples[0]!=0||clip.Samples[^1]!=0||
+                    !clip.Samples.Any(sample=>Math.Abs((int)sample)>1000)||
+                    !wave.SequenceEqual(BuiltInSoundCatalog.Encode(entry))||
+                    !hashes.Add(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(wave))))
+                    throw new Exception("Ready sound PCM: "+entry.Id);
+                for(int sample=0;sample<clip.Samples.Length;sample++)
+                    if(BinaryPrimitives.ReadInt16LittleEndian(wave.AsSpan(44+sample*2))!=clip.Samples[sample])
+                        throw new Exception("Ready preview differs from WAV.");
+            }
+            if(ProjectAudioAssets.List(project).Length!=2)throw new Exception("Ready browsing wrote assets.");
+            var effect=BuiltInSoundCatalog.Entries[0];
+            var ready=await ProjectAudioAssets.ImportReadyAsync(project,effect);
+            var duplicate=await ProjectAudioAssets.ImportReadyAsync(project,effect);
+            var imported=ProjectAudioAssets.ReadForPlayback(project,ready.RelativePath);
+            if(ready.RelativePath==duplicate.RelativePath||ProjectAudioAssets.List(project).Length!=4||
+                !imported.Samples.SequenceEqual(BuiltInSoundCatalog.Create(effect).Samples)||
+                !File.ReadAllBytes(Path.Combine(project,ready.RelativePath)).SequenceEqual(BuiltInSoundCatalog.Encode(effect)))
+                throw new Exception("Ready sound import did not preserve bytes or existing files.");
         }
         finally { Directory.Delete(temp, true); }
     }
