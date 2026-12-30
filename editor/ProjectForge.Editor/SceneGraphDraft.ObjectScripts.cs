@@ -9,6 +9,7 @@ internal sealed partial class SceneGraphDraft
         _sceneEntities.Contains(id) && (IsKeyEvent(type)
             ? GraphInputKeys.All.Any(key => !Document.Nodes.Any(n => n.NodeTypeId == type && ReadValue(n, "key") == key))
             : type==GraphNodeTypes.Timer || (type is GraphNodeTypes.AnimationCompleted or GraphNodeTypes.AnimationMarker)&&ObjectAnimationEvents(id,type).Length>0 || IsMovementEvent(type)&&!Document.Nodes.Any(n=>n.NodeTypeId==type) ||
+              IsContactEvent(type)&&ObjectPairTargets(id,type).Length>0 ||
               IsTrigger(type) && _triggers.Contains(id) &&
               !Document.Nodes.Any(n => n.NodeTypeId == type && ReadId(n, "entity_id") == id));
 
@@ -87,18 +88,20 @@ internal sealed partial class SceneGraphDraft
         IReadOnlyList<RuleAction> actions,IReadOnlyList<RuleAction> otherwise,Guid? variable,string comparison,int threshold,
         string? parameterName=null,int initialValue=0,string? parameterOwnerName=null,Guid? watchVariable=null,
         int watchDirection=0,int? watchThreshold=null,int timerTicks=60,bool timerRepeat=true,
-        Guid? conditionOperand=null,IReadOnlyList<RuleCondition>? extraConditions=null,bool anyCondition=false,Guid? animationEventId=null)
+        Guid? conditionOperand=null,IReadOnlyList<RuleCondition>? extraConditions=null,bool anyCondition=false,Guid? animationEventId=null,Guid? pairOther=null)
     {
         var owners=ParameterOwners(Document);
         extraConditions??=[];
         bool hasCondition=variable.HasValue||parameterName is not null;
         bool animationEvent=trigger is GraphNodeTypes.AnimationCompleted or GraphNodeTypes.AnimationMarker;
-        bool allowed=animationEvent?watchVariable is null&&animationEventId is Guid animationId&&ObjectAnimationEvents(owner,trigger).Contains(animationId):
+        bool pairEvent=IsContactEvent(trigger);
+        var pairBinding=pairEvent&&pairOther is Guid other?ObjectPairTargets(owner,trigger).SingleOrDefault(p=>p.Other==other):null;
+        bool allowed=pairEvent?pairBinding is not null&&watchVariable is null&&animationEventId is null:!pairOther.HasValue&&(animationEvent?watchVariable is null&&animationEventId is Guid animationId&&ObjectAnimationEvents(owner,trigger).Contains(animationId):
             animationEventId is null && (watchVariable is Guid watched
             ? trigger==GraphNodeTypes.Timer && _sceneEntities.Contains(owner) &&
               owners.TryGetValue(watched,out var binding) && binding.Entity==owner &&
               watchDirection is >= -3 and <= 3
-            : ObjectEventAvailable(owner,trigger));
+            : ObjectEventAvailable(owner,trigger)));
         if(!allowed || string.IsNullOrWhiteSpace(title) || actions.Count is < 1 or > MaxRuleActions ||
             otherwise.Count>MaxRuleActions || otherwise.Count>0&&!hasCondition ||
             extraConditions.Count>=MaxRuleConditions||!hasCondition&&(extraConditions.Count>0||conditionOperand.HasValue||anyCondition))
@@ -274,8 +277,8 @@ internal sealed partial class SceneGraphDraft
             variable=next.SaveObjectParameter(owner,parameterOwnerName??"",parameterName,initialValue);
         }
         var entry = Append(trigger);
-        next.SetProperties(entry, key, IsTrigger(trigger)||animationEvent ? owner : null, watchVariable.HasValue?1:trigger==GraphNodeTypes.Timer?timerTicks:0,repeat:watchVariable.HasValue||timerRepeat,
-            watchVariable:watchVariable,watchDirection:watchDirection,watchThreshold:watchThreshold,
+        next.SetProperties(entry, key, pairBinding?.First??(IsTrigger(trigger)||animationEvent ? owner : null), watchVariable.HasValue?1:trigger==GraphNodeTypes.Timer?timerTicks:0,repeat:watchVariable.HasValue||timerRepeat,
+            otherEntity:pairBinding?.Second,watchVariable:watchVariable,watchDirection:watchDirection,watchThreshold:watchThreshold,
             animationClipId:trigger==GraphNodeTypes.AnimationCompleted?animationEventId:null,
             animationMarkerId:trigger==GraphNodeTypes.AnimationMarker?animationEventId:null);
         next.SetNodeNote(entry, title.Trim());
@@ -344,9 +347,15 @@ internal sealed partial class SceneGraphDraft
 
     /// <summary>Copy a complete event branch and retarget direct references to its owner only.</summary>
     internal Guid CopyObjectBranch(Guid entry, Guid source, Guid target, string key, string title,
-        IReadOnlyDictionary<GraphObjectScriptAnimationBindings.Key,Guid>? animationBindings=null)
+        IReadOnlyDictionary<GraphObjectScriptAnimationBindings.Key,Guid>? animationBindings=null,IReadOnlyDictionary<Guid,Guid>? pairBindings=null)
     {
         var evt = Document.Events.Single(e => e.EntryNodeId == entry);
+        if(IsContactEvent(evt.EventTypeId))
+        {
+            if(source==target||!string.IsNullOrEmpty(key))throw GraphObjectScriptPackageFile.Invalid();
+            return AttachObjectScript(ExportObjectScript(entry,source,title),target,animationBindings:animationBindings,pairBindings:pairBindings);
+        }
+        if(pairBindings is {Count:>0})throw GraphObjectScriptPackageFile.Invalid();
         var ruleOwners=ObjectRuleOwners(Document);
         bool hasOwner=ruleOwners.TryGetValue(entry,out var declaredOwner);
         if (hasOwner&&declaredOwner!=source||source == target || !ObjectEventAvailable(target, evt.EventTypeId) ||

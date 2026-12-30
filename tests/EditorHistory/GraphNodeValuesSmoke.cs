@@ -18,6 +18,7 @@ public partial class MainWindow
         VerifyObjectBranchUpdates();
         VerifyTrackedScriptUpdates();
         await VerifyObjectScriptPackageUiAsync(root);
+        await VerifyObjectPairRuleUiAsync(root);
         await VerifyParameterRuleRecipeUiAsync(root);
         var dense = SceneGraphDraft.Create("Bounded node values", []);
         var variable = dense.AddVariable("Accumulated", 0);
@@ -485,6 +486,132 @@ public partial class MainWindow
     }
 
     /// <summary>Actual object-scripts UI, explicit file review and one independent attachment; native picking only is substituted.</summary>
+    private async Task VerifyObjectPairRuleUiAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateAsync(root.FullName,"Pair rule UI");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        ForgeSceneEntity Make(string name,SceneBox2D box,int x)=>SceneBox2D.Write(ForgeSceneTransform2D.Write(
+            new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name},new ForgeTransform2D(x,0,0,1,1)),box);
+        var a=Make("Same body",new SceneBox2D(16,16,Dynamic:true),0);
+        var b=Make("Same body",new SceneBox2D(16,16,Dynamic:true),64);
+        var wall=Make("Wall",new SceneBox2D(16,16),128);
+        var sensor=Make("Sensor",new SceneBox2D(32,32,IsTrigger:true),192);
+        scene=scene with{Entities=[a,b,wall,sensor]};await _projectService.SaveSceneAsync(project,scene);
+        scene=await _projectService.LoadMainSceneAsync(project);
+        var draft=SceneGraphDraft.Create(scene.Name,[sensor.Id],sceneEntities:[a.Id,b.Id,wall.Id,sensor.Id],
+            dynamicBodies:[a.Id,b.Id],solidBodies:[a.Id,b.Id,wall.Id]);
+        await ProjectService.SaveSceneGraphAsync(project,scene,draft.Document,null);
+        var source=await ProjectService.ReadSceneGraphSourceAsync(project,scene);
+        var editor=new GraphEditorWindow(project,scene,source);
+        var opened=editor.ShowDialog<bool>(this);
+        static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static T Find<T>(Window w,string name) where T:Control=>w.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+        async Task Until(Func<bool> done,string error)
+        {for(int i=0;i<250;i++){if(done())return;await Task.Delay(20);}throw new Exception(error);}
+        async Task<Window> OpenObjects(Guid id)
+        {
+            var button=Find<Button>(editor,"GraphScriptsButton");Click(button);
+            await Until(()=>button.ContextMenu is {IsOpen:true},"Scripts menu unavailable.");
+            button.ContextMenu!.Items.OfType<MenuItem>().Single(i=>i.Name=="GraphObjectScriptsMenu")
+                .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            await Until(()=>editor.OwnedWindows.Any(w=>w.IsVisible&&w.Name=="ObjectScriptsWindow"),"Object scripts unavailable.");
+            var objects=editor.OwnedWindows.Single(w=>w.IsVisible&&w.Name=="ObjectScriptsWindow");
+            var list=Find<ListBox>(objects,"ObjectScriptsObjects");
+            list.SelectedItem=list.Items.Cast<object>().Single(o=>o.ToString()!.Contains(id.ToString("N")[..8],StringComparison.Ordinal));
+            return objects;
+        }
+        try
+        {
+            await Task.Delay(100);
+            var baseline=editor.ObjectScriptDocumentForSmoke;
+            var objects=await OpenObjects(wall.Id);
+            var events=Find<ComboBox>(objects,"RuleEvent");
+            events.SelectedItem=events.Items.Cast<object>().Single(o=>o.ToString()==EditorLocalization.Get("GraphContactEnter"));
+            var pair=Find<ComboBox>(objects,"RulePairOther");
+            var create=Find<Button>(objects,"RuleCreate");
+            Find<TextBox>(objects,"RuleTitle").Text="Wall contact";
+            await Until(()=>pair.IsEffectivelyVisible&&pair.Items.Count==2&&!create.IsEnabled,"Ambiguous contact must not silently select a body.");
+            Find<TextBox>(objects,"RulePairSearch").Text=b.Id.ToString();
+            await Until(()=>pair.Items.Count==1&&!create.IsEnabled,"Exact UUID search did not preserve explicit selection.");
+            pair.SelectedIndex=0;
+            await Until(()=>create.IsEnabled,"Reviewed contact unavailable.");
+            if(!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke))throw new Exception("Contact preview changed graph.");
+            Click(create);
+            await Until(()=>!objects.IsVisible&&!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Contact rule not created.");
+            var created=editor.ObjectScriptDocumentForSmoke;
+            var entry=created.Events.Single(e=>!baseline.Events.Any(old=>old.Id==e.Id));
+            var eventNode=created.Nodes.Single(n=>n.Id==entry.EntryNodeId);
+            if(SceneGraphDraft.ReadId(eventNode,"entity_id")!=b.Id||SceneGraphDraft.ReadId(eventNode,"other_entity_id")!=wall.Id||
+                SceneGraphDraft.ObjectRuleOwners(created).GetValueOrDefault(entry.EntryNodeId)!=wall.Id)
+                throw new Exception("Contact selected wrong duplicate-name body or owner.");
+            Click(editor.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
+            await Until(()=>ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Contact not one Undo.");
+            objects=await OpenObjects(sensor.Id);
+            Click(Find<Button>(objects,"MechanicRecipesButton"));
+            await Until(()=>objects.OwnedWindows.Any(w=>w.IsVisible&&w.Name=="MechanicRecipesWindow"),"Mechanic picker unavailable.");
+            var mechanics=objects.OwnedWindows.Single(w=>w.IsVisible&&w.Name=="MechanicRecipesWindow");
+            Find<TextBox>(mechanics,"MechanicSearch").Text=EditorLocalization.Get("MechanicSensorVisible");
+            var other=Find<ComboBox>(mechanics,"MechanicPair");
+            var install=Find<Button>(mechanics,"MechanicCreate");
+            await Until(()=>other.IsEffectivelyVisible&&other.Items.Count==2&&!install.IsEnabled,"Sensor mechanic must require exact participant.");
+            other.SelectedItem=other.Items.Cast<object>().Single(o=>o.ToString()!.Contains(a.Id.ToString("N")[..8],StringComparison.Ordinal));
+            await Until(()=>install.IsEnabled,"Sensor mechanic review unavailable.");Click(install);
+            await Until(()=>!objects.IsVisible&&!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Sensor mechanic not created.");
+            var updated=editor.ObjectScriptDocumentForSmoke;
+            var world=new SceneGraphDraft(updated,[sensor.Id],sceneEntities:[a.Id,b.Id,wall.Id,sensor.Id],
+                dynamicBodies:[a.Id,b.Id],solidBodies:[a.Id,b.Id,wall.Id]).Compile().Instantiate();world.Start();
+            if(world.ContactChanged(GraphContactPair.Create(sensor.Id,b.Id,true),true,GraphCompiler.MaxNodes).Commands.Length!=0||
+                world.ContactChanged(GraphContactPair.Create(sensor.Id,a.Id,true),true,GraphCompiler.MaxNodes).Commands.Single() is not
+                    {Kind:GraphGameCommandKind.SetVisible,EntityId:var show,Visible:true}||show!=sensor.Id||
+                world.ContactChanged(GraphContactPair.Create(sensor.Id,a.Id,true),false,GraphCompiler.MaxNodes).Commands.Single() is not
+                    {Kind:GraphGameCommandKind.SetVisible,EntityId:var hide,Visible:false}||hide!=sensor.Id)
+                throw new Exception("Sensor mechanic routed the wrong pair.");
+            // Export both events of the exact sensor mechanic, attach an independent copy to another participant.
+            var entries=updated.Events.Where(e=>!baseline.Events.Any(old=>old.Id==e.Id)).ToArray();
+            var file=Path.Combine(root.FullName,Guid.NewGuid()+GraphObjectScriptPackageFile.Extension);
+            editor.ObjectScriptPackagePathForSmoke=file;
+            objects=await OpenObjects(sensor.Id);
+            var refs=Find<ListBox>(objects,"ObjectScriptsReferences");
+            refs.SelectedItem=refs.Items.Cast<object>().Single(o=>o.ToString()!.Contains(entries[0].EntryNodeId.ToString("N")[..8],StringComparison.Ordinal));
+            var save=Find<Button>(objects,"ObjectScriptSaveFile");
+            await Until(()=>save.IsEnabled,"Pair export unavailable.");Click(save);
+            await Until(()=>objects.OwnedWindows.Any(w=>w.IsVisible&&w.Name=="ObjectScriptExportReview"),"Pair export review unavailable.");
+            var export=objects.OwnedWindows.Single(w=>w.IsVisible&&w.Name=="ObjectScriptExportReview");
+            Find<CheckBox>(export,"ExportEvent"+entries[1].EntryNodeId.ToString("N")).IsChecked=true;
+            var confirm=Find<Button>(export,"ObjectScriptExportConfirm");
+            await Until(()=>confirm.IsEnabled&&Find<TextBlock>(export,"ObjectScriptExportSummary").Text!.Contains("Same body"),"Pair slot caption unavailable.");
+            Click(confirm);await Until(()=>!export.IsVisible&&File.Exists(file),"Pair script not saved.");
+            var attachButton=Find<Button>(objects,"ObjectScriptAttachFile");
+            await Until(()=>attachButton.IsEnabled,"Pair attachment button remains busy.");Click(attachButton);
+            await Until(()=>objects.OwnedWindows.Any(w=>w.IsVisible&&w.Name=="ObjectScriptAttachReview"),"Pair attach review unavailable.");
+            var attach=objects.OwnedWindows.Single(w=>w.IsVisible&&w.Name=="ObjectScriptAttachReview");
+            var assign=Find<ComboBox>(attach,"ObjectScriptPair0");
+            var attachConfirm=Find<Button>(attach,"ObjectScriptAttachConfirm");
+            if(Find<CheckBox>(attach,"ObjectScriptTrack").IsEnabled||assign.Items.Count!=1||attachConfirm.IsEnabled)
+                throw new Exception("Pair attachment must explicitly bind free counterpart, without tracking.");
+            if(!assign.Items.Cast<object>().Single().ToString()!.Contains(b.Id.ToString("N")[..8],StringComparison.Ordinal))
+                throw new Exception("An occupied or foreign sensor participant was offered.");
+            assign.SelectedIndex=0;
+            await Until(()=>attachConfirm.IsEnabled,"Exact free pair cannot be attached.");Click(attachConfirm);
+            await Until(()=>!objects.IsVisible&&!ReferenceEquals(updated,editor.ObjectScriptDocumentForSmoke),"Pair attachment not created.");
+            var attached=editor.ObjectScriptDocumentForSmoke;
+            world=new SceneGraphDraft(attached,[sensor.Id],sceneEntities:[a.Id,b.Id,wall.Id,sensor.Id],
+                dynamicBodies:[a.Id,b.Id],solidBodies:[a.Id,b.Id,wall.Id]).Compile().Instantiate();world.Start();
+            if(world.ContactChanged(GraphContactPair.Create(sensor.Id,b.Id,true),true,GraphCompiler.MaxNodes).Commands.Single() is not
+                {Kind:GraphGameCommandKind.SetVisible,EntityId:var target,Visible:true}||target!=sensor.Id)
+                throw new Exception("Attached pair routed incorrectly.");
+            Click(editor.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
+            await Until(()=>ReferenceEquals(updated,editor.ObjectScriptDocumentForSmoke),"Pair attachment not one Undo.");
+            Click(editor.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
+            await Until(()=>ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Sensor mechanic not one Undo.");
+        }
+        finally
+        {
+            foreach(var owned in editor.OwnedWindows.ToArray())owned.Close();
+            editor.Close(false);await opened;
+        }
+    }
+
     private async Task VerifyObjectScriptPackageUiAsync(DirectoryInfo root)
     {
         var project=await _projectService.CreateAsync(root.FullName,"Object script package UI");
@@ -1042,6 +1169,8 @@ public partial class MainWindow
         VerifyObjectSnapshotRules();
         VerifyMovementRuleEvents();
         VerifyObjectAnimationRuleEvents();
+        VerifyObjectPairRuleEvents();
+        VerifyPortablePairBindings();
         VerifyPortableAnimationBindings();
         VerifyObjectRuleRecipes();
         VerifyAnimationRuleRecipes();
@@ -1674,6 +1803,80 @@ public partial class MainWindow
         source.Undo(false);if(!ReferenceEquals(authored,source.Document))throw new Exception("Watcher copy not one Undo.");
     }
 
+    /// <summary>Pair events preserve physical role order, independent rule ownership and exact participant identities.</summary>
+    private static void VerifyObjectPairRuleEvents()
+    {
+        Guid a=Guid.NewGuid(),b=Guid.NewGuid(),wall=Guid.NewGuid(),sensor=Guid.NewGuid(),plain=Guid.NewGuid();
+        var graph=SceneGraphDraft.Create("Pair rules",[sensor],sceneEntities:[a,b,wall,sensor,plain],
+            dynamicBodies:[a,b],solidBodies:[a,b,wall]);
+        var initial=graph.Document;
+        if(!graph.ObjectPairTargets(wall,GraphNodeTypes.ContactEnter).Select(p=>p.Other).ToHashSet().SetEquals([a,b])||
+            graph.ObjectPairTargets(a,GraphNodeTypes.SensorEnter).Single() is not {First:var first,Second:var second}||
+            first!=sensor||second!=a||graph.ObjectPairTargets(plain,GraphNodeTypes.ContactEnter).Length!=0)
+            throw new Exception("Invalid exact contact candidates.");
+        void Reject(Guid owner,string type,Guid? other)
+        {
+            var before=graph.Document;
+            try{graph.CreateObjectRule(owner,"Invalid",type,"",[new(GraphNodeTypes.SetVisible)],[],null,"",0,pairOther:other);}
+            catch(InvalidOperationException){if(ReferenceEquals(before,graph.Document))return;}
+            throw new Exception("Invalid or occupied pair accepted.");
+        }
+        Reject(wall,GraphNodeTypes.ContactEnter,null);
+        Reject(wall,GraphNodeTypes.ContactEnter,sensor);
+        Reject(a,GraphNodeTypes.Timer,wall);
+        if(!ReferenceEquals(initial,graph.Document))throw new Exception("Rejected rule changed draft.");
+        var contact=graph.CreateObjectRule(wall,"Contact",GraphNodeTypes.ContactEnter,"",
+            [new(GraphNodeTypes.SetVisible,Visible:false)],[],null,"",0,pairOther:a);
+        var node=graph.Document.Nodes.Single(n=>n.Id==contact);
+        if(SceneGraphDraft.ReadId(node,"entity_id")!=a||SceneGraphDraft.ReadId(node,"other_entity_id")!=wall||
+            SceneGraphDraft.ObjectRuleOwners(graph.Document).GetValueOrDefault(contact)!=wall||
+            graph.ObjectPairTargets(a,GraphNodeTypes.ContactEnter).Any(p=>p.Other==wall)||
+            !GraphObjectScriptPackageFile.PortableEvent(node)||SceneGraphDraft.ObjectRuleBranchOwner(graph.Document,contact)!=wall)
+            throw new Exception("Pair binding or explicit ownership lost.");
+        Reject(a,GraphNodeTypes.ContactEnter,wall);
+        var visitor=graph.CreateObjectRule(a,"Sensor",GraphNodeTypes.SensorEnter,"",
+            [new(GraphNodeTypes.SetOpacity,37)],[],null,"",0,pairOther:sensor);
+        var world=graph.Compile().Instantiate();world.Start();
+        if(world.ContactChanged(GraphContactPair.Create(a,wall),true,GraphCompiler.MaxNodes).Commands.Single() is not
+                {Kind:GraphGameCommandKind.SetVisible,EntityId:var hidden,Visible:false}||hidden!=wall||
+            world.ContactChanged(GraphContactPair.Create(sensor,a,true),true,GraphCompiler.MaxNodes).Commands.Single() is not
+                {Kind:GraphGameCommandKind.SetOpacity,EntityId:var dim,Value:37}||dim!=a||
+            world.ContactChanged(GraphContactPair.Create(sensor,b,true),true,GraphCompiler.MaxNodes).Commands.Length!=0||
+            SceneGraphDraft.ObjectRuleOwners(graph.Document).GetValueOrDefault(visitor)!=a)
+            throw new Exception("Pair event dispatched to an unrelated object.");
+        graph.Undo(false);
+        if(graph.ObjectPairTargets(a,GraphNodeTypes.SensorEnter).Single().Other!=sensor||
+            graph.ObjectPairTargets(a,GraphNodeTypes.ContactEnter).Any(p=>p.Other==wall))
+            throw new Exception("Undo failed to restore only the new sensor event.");
+        var mechGraph=SceneGraphDraft.Create("Paired contacts",[sensor],sceneEntities:[a,b,wall,sensor,plain],
+            dynamicBodies:[a,b],solidBodies:[a,b,wall],sceneLights:[a,sensor]);
+        var baseGraph=mechGraph.Document;
+        foreach(var mechanic in GraphMechanicRecipeCatalog.Compatible(mechGraph,a).Where(m=>SceneGraphDraft.IsContactEvent(m.First)))
+        {
+            var other=GraphNodeTypes.IsSensorEvent(mechanic.First)?sensor:wall;
+            var prepared=mechGraph.PrepareMechanic(a,mechanic.Id,"",mechanic.DefaultX,mechanic.DefaultY,other);
+            if(!ReferenceEquals(baseGraph,mechGraph.Document))throw new Exception("Pair preview changed source.");
+            mechGraph.ApplyMechanic(prepared);
+            var executor=mechGraph.Compile().Instantiate();executor.Start();
+            var physical=GraphNodeTypes.IsSensorEvent(mechanic.First)?GraphContactPair.Create(sensor,a,true):GraphContactPair.Create(a,wall);
+            var firstCommands=executor.ContactChanged(physical,true,GraphCompiler.MaxNodes).Commands;
+            var secondCommands=executor.ContactChanged(physical,false,GraphCompiler.MaxNodes).Commands;
+            var effects=GraphMechanicRecipeCatalog.Actions(mechanic,mechanic.DefaultX,mechanic.DefaultY);
+            if(firstCommands.Length!=effects.First.Length||secondCommands.Length!=effects.Second.Length||
+                firstCommands.Concat(secondCommands).Any(c=>c.EntityId!=a)||
+                GraphMechanicRecipeCatalog.FreePairs(mechGraph,a,mechanic).Contains(other))
+                throw new Exception("Paired contact mechanic failed: "+mechanic.Id);
+            mechGraph.Undo(false);
+            if(!ReferenceEquals(baseGraph,mechGraph.Document))throw new Exception("Pair mechanic not one Undo.");
+        }
+        var across=mechGraph.CreateObjectRule(a,"Occupied start",GraphNodeTypes.ContactEnter,"",
+            [new(GraphNodeTypes.SetVisible)],[],null,"",0,pairOther:wall);
+        mechGraph.CreateObjectRule(a,"Occupied end",GraphNodeTypes.ContactExit,"",
+            [new(GraphNodeTypes.SetVisible)],[],null,"",0,pairOther:b);
+        if(GraphMechanicRecipeCatalog.Compatible(mechGraph,a).Any(m=>m.First==GraphNodeTypes.ContactEnter))
+            throw new Exception("Two individually free events do not imply a common free pair.");
+    }
+
     /// <summary>Animation rule event identity is scoped to the selected object's exact clip or marker.</summary>
     private static void VerifyObjectAnimationRuleEvents()
     {
@@ -1706,6 +1909,94 @@ public partial class MainWindow
             throw new Exception("Animation rule dispatch selected wrong object.");
         graph.Undo(false);if(!graph.ObjectAnimationEvents(a,GraphNodeTypes.AnimationMarker).SequenceEqual([marker]))
             throw new Exception("Marker rule Undo did not restore availability.");
+    }
+
+    /// <summary>V6 binds external pair slots explicitly, with shared participants and optional animation slots.</summary>
+    private static void VerifyPortablePairBindings()
+    {
+        Guid a=Guid.NewGuid(),wall=Guid.NewGuid(),sensor=Guid.NewGuid(),clip=Guid.NewGuid();
+        var source=SceneGraphDraft.Create("Pair package",[sensor],sceneEntities:[a,wall,sensor],dynamicBodies:[a],solidBodies:[a,wall],
+            sceneAnimations:[a],animationClips:new Dictionary<Guid,IReadOnlySet<Guid>>{{a,new HashSet<Guid>{clip}}});
+        var first=source.CreateObjectRule(a,"Sensor visible",GraphNodeTypes.SensorEnter,"",
+            [new(GraphNodeTypes.SetVisible,Visible:true)],[],null,"",0,pairOther:sensor);
+        var second=source.CreateObjectRule(a,"Sensor hidden",GraphNodeTypes.SensorExit,"",
+            [new(GraphNodeTypes.SetVisible,Visible:false)],[],null,"",0,pairOther:sensor);
+        var contact=source.CreateObjectRule(a,"Contact",GraphNodeTypes.ContactEnter,"",
+            [new(GraphNodeTypes.SetOpacity,44)],[],null,"",0,pairOther:wall);
+        var animation=source.CreateObjectRule(a,"Animation",GraphNodeTypes.AnimationCompleted,"",
+            [new(GraphNodeTypes.SetOpacity,77)],[],null,"",0,animationEventId:clip);
+        var original=source.Document;
+        var package=GraphObjectScriptPackageFile.Parse(GraphObjectScriptPackageFile.Serialize(
+            source.ExportObjectScript(first,a,"Reusable", [second,contact,animation],pairCaptions:new Dictionary<Guid,string>{{wall,"Same"},{sensor,"Same"}})));
+        var slots=GraphObjectScriptPairBindings.Read(package);
+        if(package.Metadata?.GetProperty(GraphObjectScriptPackageFile.VersionKey).GetInt32()!=6||slots.Length!=2||
+            slots.Single(p=>p.Source==sensor).Uses.Length!=2||slots.Single(p=>p.Source==wall).Uses.Length!=1||
+            GraphObjectScriptAnimationBindings.Read(package).Length!=1||slots.Any(p=>p.Caption!="Same"))
+            throw new Exception("Pair+animation slot identities or event groups lost.");
+        var metadata=package.Metadata!.Value.EnumerateObject().ToDictionary(p=>p.Name,p=>p.Value);
+        void RejectPackage(GraphDocument bad)
+        {
+            try{GraphObjectScriptPackageFile.Validate(bad);}
+            catch(Exception e) when(e is InvalidDataException or GraphDiagnosticException){return;}
+            throw new Exception("Malformed external slot package accepted.");
+        }
+        var legacy=new Dictionary<string,System.Text.Json.JsonElement>(metadata)
+            {[GraphObjectScriptPackageFile.VersionKey]=System.Text.Json.JsonSerializer.SerializeToElement(5)};
+        RejectPackage(package with{Metadata=System.Text.Json.JsonSerializer.SerializeToElement(legacy)});
+        var omitted=new Dictionary<string,System.Text.Json.JsonElement>(metadata);omitted.Remove(GraphObjectScriptPairBindings.MetadataKey);
+        RejectPackage(package with{Metadata=System.Text.Json.JsonSerializer.SerializeToElement(omitted)});
+        var corrupted=package.Nodes.Select(n=>n.Id==first?n with{Properties=new(n.Properties)
+            {["entity_id"]=System.Text.Json.JsonSerializer.SerializeToElement(Guid.NewGuid())}}:n).ToArray();
+        RejectPackage(package with{Nodes=corrupted});
+        Guid b=Guid.NewGuid(),wall2=Guid.NewGuid(),sensor2=Guid.NewGuid(),clip2=Guid.NewGuid(),unrelated=Guid.NewGuid();
+        var receiver=SceneGraphDraft.Create("Receiving pair",[sensor2],sceneEntities:[b,wall2,sensor2,unrelated],dynamicBodies:[b],solidBodies:[b,wall2],
+            sceneAnimations:[b],animationClips:new Dictionary<Guid,IReadOnlySet<Guid>>{{b,new HashSet<Guid>{clip2}}});
+        var baseline=receiver.Document;
+        var animations=new Dictionary<GraphObjectScriptAnimationBindings.Key,Guid>{{new("clip_id",clip),clip2}};
+        var exact=new Dictionary<Guid,Guid>{{sensor,sensor2},{wall,wall2}};
+        void RejectAttach(IReadOnlyDictionary<Guid,Guid>? mapping,bool track=false)
+        {
+            try{receiver.AttachObjectScript(package,b,track:track,animationBindings:animations,pairBindings:mapping);}
+            catch(Exception e) when(e is InvalidDataException or InvalidOperationException or GraphDiagnosticException)
+            {if(ReferenceEquals(baseline,receiver.Document))return;}
+            throw new Exception("Invalid or tracked pair attachment changed receiving scene.");
+        }
+        RejectAttach(null);RejectAttach(new Dictionary<Guid,Guid>{{sensor,wall2},{wall,sensor2}});
+        RejectAttach(new Dictionary<Guid,Guid>{{sensor,sensor2},{wall,sensor2}});
+        RejectAttach(new Dictionary<Guid,Guid>{{sensor,sensor2},{wall,b}});
+        RejectAttach(exact,true);
+        receiver.ValidateObjectScriptAttachment(package,b,animationBindings:animations,pairBindings:exact);
+        if(!ReferenceEquals(baseline,receiver.Document)||!ReferenceEquals(original,source.Document))throw new Exception("Pair review altered graph.");
+        var copy=receiver.AttachObjectScript(package,b,animationBindings:animations,pairBindings:exact);
+        var executor=receiver.Compile().Instantiate();executor.Start();
+        var sensorPair=GraphContactPair.Create(sensor2,b,true);
+        if(executor.ContactChanged(sensorPair,true,GraphCompiler.MaxNodes).Commands.Single() is not
+                {Kind:GraphGameCommandKind.SetVisible,EntityId:var show,Visible:true}||show!=b||
+            executor.ContactChanged(sensorPair,false,GraphCompiler.MaxNodes).Commands.Single() is not
+                {Kind:GraphGameCommandKind.SetVisible,EntityId:var hide,Visible:false}||hide!=b||
+            executor.ContactChanged(GraphContactPair.Create(b,wall2),true,GraphCompiler.MaxNodes).Commands.Single() is not
+                {Kind:GraphGameCommandKind.SetOpacity,EntityId:var opacity,Value:44}||opacity!=b||
+            executor.AnimationCompleted(b,clip2,GraphCompiler.MaxNodes).Commands.Single() is not
+                {Kind:GraphGameCommandKind.SetOpacity,EntityId:var frame,Value:77}||frame!=b||
+            SceneGraphDraft.ObjectRuleBranchOwner(receiver.Document,copy)!=b)
+            throw new Exception("V6 remapping dispatched incorrectly.");
+        try{receiver.AttachObjectScript(package,b,animationBindings:animations,pairBindings:exact);throw new Exception("Pair subscriptions were duplicated.");}
+        catch(InvalidOperationException){}
+        receiver.Undo(false);if(!ReferenceEquals(baseline,receiver.Document))throw new Exception("Pair attachment not one Undo.");
+        // Copy a dynamic owner's contact onto a static owner, selecting a different dynamic participant.
+        Guid d=Guid.NewGuid(),fixedBody=Guid.NewGuid(),otherDynamic=Guid.NewGuid();
+        var copyDraft=SceneGraphDraft.Create("Symmetric copy",[],sceneEntities:[a,wall,d,fixedBody,otherDynamic],
+            dynamicBodies:[a,d,otherDynamic],solidBodies:[a,wall,d,fixedBody,otherDynamic]);
+        var oldEntry=copyDraft.CreateObjectRule(a,"Hit",GraphNodeTypes.ContactEnter,"",
+            [new(GraphNodeTypes.SetVisible,Visible:false)],[],null,"",0,pairOther:wall);
+        var beforeCopy=copyDraft.Document;
+        Guid newEntry=copyDraft.CopyObjectBranch(oldEntry,a,fixedBody,"","Static copy",pairBindings:new Dictionary<Guid,Guid>{{wall,otherDynamic}});
+        var newNode=copyDraft.Document.Nodes.Single(n=>n.Id==newEntry);
+        if(SceneGraphDraft.ReadId(newNode,"entity_id")!=otherDynamic||SceneGraphDraft.ReadId(newNode,"other_entity_id")!=fixedBody||
+            SceneGraphDraft.ObjectRuleBranchOwner(copyDraft.Document,newEntry)!=fixedBody)
+            throw new Exception("Symmetric contact copy lost actual owner/physical role.");
+        copyDraft.Undo(false);
+        if(!ReferenceEquals(beforeCopy,copyDraft.Document))throw new Exception("Symmetric copy not one Undo.");
     }
 
     /// <summary>V5 slots are explicit, grouped and never interpreted as an asset with the same name.</summary>

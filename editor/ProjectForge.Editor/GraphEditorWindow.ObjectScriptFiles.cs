@@ -65,12 +65,15 @@ internal sealed partial class GraphEditorWindow
     private static string ObjectScriptSummary(GraphDocument package)
     {
         var animationCaptions=GraphObjectScriptAnimationBindings.Read(package).ToDictionary(s=>s.Key,s=>s.Caption);
+        var pairSlots=GraphObjectScriptPairBindings.Read(package);
         var required=GraphObjectScriptPackageFile.RequiredComponents(package);
         var components=required==GraphObjectScriptPackageFile.Components.None?Array.Empty<string>():
             new[]{EditorLocalization.Format("ObjScriptRequiredComponents",GraphObjectScriptPackageFile.ComponentNames(required))};
         return string.Join("\n",new[]{package.Name,string.Join(" · ", package.Events.Select(e=>NodeLabel(e.EventTypeId))),
             EditorLocalization.Format("ObjScriptCounts",package.Nodes.Length,package.Connections.Length,package.Variables.Length,package.Functions.Length)}
             .Concat(components)
+            .Concat(pairSlots.Select(slot=>T("RulePairOther")+": "+slot.Caption+" ["+slot.Source.ToString("N")[..8]+"] · "+
+                string.Join(" / ",slot.Uses.Select(u=>NodeLabel(u.Type)))))
             .Concat(package.Functions.Select(raw=>GraphFunction.TryRead(raw,out var function)?function!.Name:""))
             .Concat(package.Variables.Select(v=>v.Name+" = "+(v.DefaultValue?.ToString()??"0")))
             .Concat(package.Nodes.Select(n=>ScriptEventCaption(package,n,animationCaptions)+" · "+n.Id.ToString("D"))));
@@ -94,6 +97,7 @@ internal sealed partial class GraphEditorWindow
     {
         var source=_draft.Document;
         var animationCaptions=ScriptAnimationCaptions(entity);
+        var pairCaptions=ScriptPairCaptions();
         var dialog=ObjectScriptReviewWindow("ObjectScriptExportReview",T("ObjScriptSave"),out var body,out var actions);
         body.Children.Add(Label(entity.Name+" · "+entity.Id.ToString("D"),true));
         body.Children.Add(ObjectCard(entity));
@@ -135,7 +139,7 @@ internal sealed partial class GraphEditorWindow
             try
             {
                 var value=(name.Text??"").Trim();
-                reviewed=_draft.ExportObjectScript(entry,entity.Id,value, extras.Where(p=>p.Value.IsChecked==true).Select(p=>p.Key).ToArray(),animationCaptions);
+                reviewed=_draft.ExportObjectScript(entry,entity.Id,value, extras.Where(p=>p.Value.IsChecked==true).Select(p=>p.Key).ToArray(),animationCaptions,pairCaptions);
                 reviewedName=value;details.Text=ObjectScriptSummary(reviewed);
                 status.Text=T("ObjScriptExportReview");confirm.IsEnabled=libraryConfirm.IsEnabled=true;
             }
@@ -193,6 +197,8 @@ internal sealed partial class GraphEditorWindow
         var summary=Label(ObjectScriptSummary(package));summary.Name="ObjectScriptAttachSummary";
         var track = new CheckBox { Name="ObjectScriptTrack", Content=Label(T("ObjTrack")), IsChecked=true };
         body.Children.Add(track);
+        var pairSlots=GraphObjectScriptPairBindings.Read(package);
+        if(pairSlots.Length>0){track.IsChecked=false;track.IsEnabled=false;body.Children.Add(Label(T("ObjPairTrackingUnavailable")));}
         var fields = new List<TextBox>();
         var parameterTemplates=GraphObjectScriptPackageFile.PortableParameters(package);
         if (package.Variables.Length > 0)
@@ -226,6 +232,8 @@ internal sealed partial class GraphEditorWindow
         Action? animationChanged=null;
         var animationFields=AnimationBindingRows(body,animationSlots,entity,()=>animationChanged?.Invoke());
         var reviewedAnimation=new Dictionary<GraphObjectScriptAnimationBindings.Key,Guid>();
+        var pairFields=PairBindingRows(body,pairSlots,entity,()=>animationChanged?.Invoke());
+        var reviewedPairs=new Dictionary<Guid,Guid>();
         body.Children.Add(new Expander { Header = T("ObjScriptContents"), Content = summary,
             HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch });
         // Allocate available keys per event type, keeping press/release pairs together when possible.
@@ -290,7 +298,8 @@ internal sealed partial class GraphEditorWindow
                 if(!ReferenceEquals(source,_draft.Document)||!owner.IsVisible)
                     throw new InvalidOperationException(T("ObjUnavailable"));
                 reviewedAnimation=ReadAnimationBindingRows(animationFields);
-                _draft.ValidateObjectScriptAttachment(reviewed,entity.Id,animationBindings:reviewedAnimation);
+                reviewedPairs=ReadPairBindingRows(pairFields);
+                _draft.ValidateObjectScriptAttachment(reviewed,entity.Id,animationBindings:reviewedAnimation,pairBindings:reviewedPairs);
                 status.Text=T("ObjScriptAttachReview");return true;
             }
             catch(Exception error){status.Text=error is GraphDiagnosticException diagnostic?DiagnosticText(diagnostic):error.Message;return false;}
@@ -301,7 +310,7 @@ internal sealed partial class GraphEditorWindow
         confirm.Click+=(_,_)=>
         {
             if(!confirm.IsEnabled||!Validate())return;
-            try{dialog.Close(_draft.AttachObjectScript(reviewed,entity.Id,track:track.IsChecked==true,sourceFile:package,animationBindings:reviewedAnimation));}
+            try{dialog.Close(_draft.AttachObjectScript(reviewed,entity.Id,track:track.IsChecked==true,sourceFile:package,animationBindings:reviewedAnimation,pairBindings:reviewedPairs));}
             catch(Exception error){status.Text=error is GraphDiagnosticException diagnostic?DiagnosticText(diagnostic):error.Message;}
         };
         confirm.IsEnabled=Validate();
