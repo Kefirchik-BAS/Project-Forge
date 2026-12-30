@@ -76,6 +76,10 @@ internal sealed partial class EngineRuntimeService
         HudLayout.Validate(next);
         _hiddenHud.Clear();
         _disabledHudButtons.Clear();
+        foreach(var element in next.Texts.Concat(next.Images).Concat(next.Meters).Concat(next.Buttons))
+            if(element.HiddenAtStart)_hiddenHud.Add(element.Id);
+        foreach(var button in next.Buttons)
+            if(button.DisabledAtStart)_disabledHudButtons.Add(button.Id);
         Hud = next with { Texts = next.Texts.ToArray(), Buttons = next.Buttons.ToArray(), Meters = next.Meters.ToArray(), Images = next.Images.ToArray() };
     }
 }

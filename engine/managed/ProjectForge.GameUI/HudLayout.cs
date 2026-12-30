@@ -32,6 +32,8 @@ public record HudText
     [JsonPropertyName("color")] public required string Color { get; init; }
     [JsonPropertyName("rotation")] [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public double Rotation { get; init; }
+    [JsonPropertyName("hidden_at_start")] [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool HiddenAtStart { get; init; }
     [JsonPropertyName("binding")] [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public HudBinding? Binding { get; init; }
 }
@@ -40,6 +42,8 @@ public record HudText
 public sealed record HudButton : HudText
 {
     [JsonPropertyName("background")] public required string Background { get; init; }
+    [JsonPropertyName("disabled_at_start")] [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool DisabledAtStart { get; init; }
 }
 
 /// <summary>Read-only integer meter with a literal label, finite range and opaque colors.</summary>

@@ -28,6 +28,9 @@ internal sealed partial class HudEditorWindow : Window
     private readonly TextBox _background = new() { MaxLength = 7 };
     private readonly ComboBox _asset = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly CheckBox _stretch = new();
+    private readonly CheckBox _initialHidden=new(){Name="HudInitiallyHidden"};
+    private readonly CheckBox _initialDisabled=new(){Name="HudInitiallyDisabled"};
+    private readonly CheckBox _initialPreview=new(){Name="HudInitialPreview"};
     private readonly CheckBox _slice=new(){Name="HudNineSlice"};
     private readonly WrapPanel _marginFields=new();
     private readonly TextBox[] _margins=Enumerable.Range(0,4).Select(i=>new TextBox{Name="HudNineSliceMargin"+i,Width=52,MaxLength=4,Text="8"}).ToArray();
@@ -159,6 +162,12 @@ internal sealed partial class HudEditorWindow : Window
         Field("HudColor", _color);
         Field("HudBackground", _background);
         fields.Children.Add(_readyButtonGuide);
+        _initialHidden.Content=T("HudInitiallyHidden");_initialDisabled.Content=T("HudInitiallyDisabled");
+        ToolTip.SetTip(_initialHidden,T("HudInitialStateHelp"));ToolTip.SetTip(_initialDisabled,T("HudInitialStateHelp"));
+        fields.Children.Add(_initialHidden);fields.Children.Add(_initialDisabled);
+        _initialPreview.Content=T("HudInitialPreview");ToolTip.SetTip(_initialPreview,T("HudInitialPreviewHelp"));
+        _initialPreview.IsCheckedChanged+=(_,_)=>UpdateHudInitialPreview();
+        fields.Children.Add(_initialPreview);
         Field("HudMeterFill", _fill);
         Field("HudMinimum", _minimum);
         Field("HudMaximum", _maximum);
@@ -295,7 +304,9 @@ internal sealed partial class HudEditorWindow : Window
     private void Refresh(int index)
     {
         _refreshing = true;
-        _list.ItemsSource = Items.Select(t => (t is HudButton ? "▣ " : t is HudMeter ? "▰ " : t is HudImage ? "▧ " : "") + t.Text.Replace('\n', ' ')[..Math.Min(40, t.Text.Length)]).ToArray();
+        _list.ItemsSource = Items.Select(t => (t is HudButton ? "▣ " : t is HudMeter ? "▰ " : t is HudImage ? "▧ " : "") +
+            t.Text.Replace('\n', ' ')[..Math.Min(40,t.Text.Length)]+(t.HiddenAtStart?" · "+T("HudStartHiddenShort"):"")+
+            (t is HudButton{DisabledAtStart:true}?" · "+T("HudStartDisabledShort"):"")).ToArray();
         _list.SelectedIndex = Items.Length == 0 ? -1 : Math.Clamp(index, 0, Items.Length - 1);
         _refreshing = false;
         LoadSelection();
@@ -313,12 +324,14 @@ internal sealed partial class HudEditorWindow : Window
         RefreshInventoryCounterTools();
         _text.IsEnabled = _anchor.IsEnabled = _color.IsEnabled = _remove.IsEnabled = _apply.IsEnabled = selected;
         foreach (var field in _numbers) field.IsEnabled = selected;
+        _initialHidden.IsEnabled=selected;_initialDisabled.IsVisible=selected&&Items[index] is HudButton;
         _background.IsEnabled = selected && (Items[index] is HudButton or HudMeter);
         _fill.IsEnabled = _minimum.IsEnabled = _maximum.IsEnabled = selected && Items[index] is HudMeter;
         _binding.IsEnabled = selected && Items[index] is not HudButton and not HudImage;
         _asset.IsEnabled = _slice.IsEnabled = selected && Items[index] is HudImage;
         if (!selected)
         {
+            _initialHidden.IsChecked=false;_initialDisabled.IsChecked=false;
             _rotation.Text = "0";
             _text.Text = _color.Text = _background.Text = _fill.Text = _minimum.Text = _maximum.Text = "";
             _anchor.SelectedIndex = -1;
@@ -330,6 +343,7 @@ internal sealed partial class HudEditorWindow : Window
             return;
         }
         var item = Items[index];
+        _initialHidden.IsChecked=item.HiddenAtStart;_initialDisabled.IsChecked=item is HudButton{DisabledAtStart:true};
         _binding.SelectedIndex = Array.FindIndex(_bindings, choice => item.Binding?.Source == HudValueSource.SessionInt
             ? choice.Binding?.Source == HudValueSource.SessionInt : choice.Binding == item.Binding);
         _sessionKey.Text = item.Binding?.SessionKey ?? "Счёт";
@@ -388,8 +402,8 @@ internal sealed partial class HudEditorWindow : Window
         if (binding?.Source == HudValueSource.SessionInt)
             binding = binding with { SessionKey = _sessionKey.Text };
         elements[index] = elements[index] with { Text = _text.Text ?? "", Anchor = (HudAnchor)_anchor.SelectedIndex,
-            OffsetX = values[0], OffsetY = values[1], Width = values[2], Height = values[3], FontSize = values[4], Rotation = rotation, Color = _color.Text ?? "", Binding = binding };
-        if (elements[index] is HudButton button) elements[index] = button with { Background = _background.Text ?? "" };
+            OffsetX = values[0], OffsetY = values[1], Width = values[2], Height = values[3], FontSize = values[4], Rotation = rotation, Color = _color.Text ?? "", Binding = binding, HiddenAtStart=_initialHidden.IsChecked==true };
+        if (elements[index] is HudButton button) elements[index] = button with { Background = _background.Text ?? "", DisabledAtStart=_initialDisabled.IsChecked==true };
         if (elements[index] is HudMeter meter)
         {
             if (!int.TryParse(_minimum.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int minimum) ||
