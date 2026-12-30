@@ -93,10 +93,53 @@ internal sealed partial class SceneGraphDraft
         IReadOnlyDictionary<GraphObjectScriptAnimationBindings.Key,Guid>? animationBindings=null,IReadOnlyDictionary<Guid,Guid>? pairBindings=null)
     {
         var (next,entry)=PrepareObjectScriptAttachment(package,target,key,animationBindings,pairBindings);
-        if(track&&(GraphObjectScriptPairBindings.Read(package).Length>0||sourceFile is not null&&GraphObjectScriptPairBindings.Read(sourceFile).Length>0))
-            throw new InvalidOperationException(EditorLocalization.Get("ObjPairTrackingUnavailable"));
-        if (track) next = TrackAttachment(next,sourceFile ?? package,target);
+        if (track)
+        {
+            var baseline=sourceFile??package;
+            // A reviewed file may change local defaults/keys, but never its source pair anchors or node order.
+            if (GraphObjectScriptPairBindings.Read(package).Length>0||GraphObjectScriptPairBindings.Read(baseline).Length>0)
+            {
+                GraphObjectScriptPackageFile.Validate(baseline);
+                if(!baseline.Nodes.Select(n=>(n.Id,n.NodeTypeId)).SequenceEqual(package.Nodes.Select(n=>(n.Id,n.NodeTypeId)))||
+                    baseline.Nodes.Zip(package.Nodes).Any(p=>IsContactEvent(p.First.NodeTypeId)&&
+                        (!JsonElement.DeepEquals(p.First.Properties["entity_id"],p.Second.Properties["entity_id"])||
+                         !JsonElement.DeepEquals(p.First.Properties["other_entity_id"],p.Second.Properties["other_entity_id"]))))
+                    throw GraphObjectScriptPackageFile.Invalid();
+            }
+            next=TrackAttachment(next,baseline,target);
+        }
         Change(next);return entry;
+    }
+
+    /// <summary>Read-only component preflight shared by the library preview and full attachment.</summary>
+    internal GraphObjectScriptPackageFile.Components MissingObjectScriptComponents(GraphDocument package,Guid target)
+    {
+        var components=GraphObjectScriptPackageFile.RequiredComponents(package);
+        return components&~((_sceneAnimations.Contains(target)?GraphObjectScriptPackageFile.Components.Animation:0)|
+            (_sceneEmitters.Contains(target)?GraphObjectScriptPackageFile.Components.Particles:0)|
+            (_sceneLights.Contains(target)?GraphObjectScriptPackageFile.Components.Light:0)|
+            (_transformTargets.Contains(target)?GraphObjectScriptPackageFile.Components.FreeTransform:0)|
+            (_dynamicBodies.Contains(target)?GraphObjectScriptPackageFile.Components.DynamicBody:0)|
+            (_angularBodies.Contains(target)?GraphObjectScriptPackageFile.Components.AngularBody:0));
+    }
+
+    /// <summary>Report immediate incompatibilities only; exact slot/value choices still require full validation.</summary>
+    internal string? ObjectScriptAvailability(GraphDocument package,Guid target)
+    {
+        var missing=MissingObjectScriptComponents(package,target);
+        if(missing!=GraphObjectScriptPackageFile.Components.None)
+            return EditorLocalization.Format("ObjScriptMissingComponents",GraphObjectScriptPackageFile.ComponentNames(missing));
+        if(package.Events.Any(e=>!ObjectEventAvailable(target,e.EventTypeId))||
+            Document.Events.Length+package.Events.Length>64||Document.Nodes.Length+package.Nodes.Length>GraphCompiler.MaxNodes)
+            return EditorLocalization.Get("ObjScriptLibraryEventsUnavailable");
+        if(GraphObjectScriptPairBindings.Read(package).Any(slot=>ObjectPairBindingChoices(target,slot).Length==0))
+            return EditorLocalization.Get("ObjPairBindingInvalid");
+        if(GraphObjectScriptAnimationBindings.Read(package).Any(slot=>ObjectAnimationBindingChoices(target,slot).Length==0))
+            return EditorLocalization.Get("ObjAnimationBindingInvalid");
+        foreach(var group in package.Events.Where(e=>IsKeyEvent(e.EventTypeId)).GroupBy(e=>e.EventTypeId))
+            if(group.Count()>GraphInputKeys.All.Count(key=>!Document.Nodes.Any(n=>n.NodeTypeId==group.Key&&ReadValue(n,"key")==key)))
+                return EditorLocalization.Get("GraphKeyInvalid");
+        return null;
     }
 
     private (GraphDocument Document,Guid Entry) PrepareObjectScriptAttachment(GraphDocument package,Guid target,string? key,
@@ -105,13 +148,7 @@ internal sealed partial class SceneGraphDraft
         GraphObjectScriptPackageFile.Validate(package);
         ValidatePairBindings(target,GraphObjectScriptPairBindings.Read(package),pairBindings);
         ValidateAnimationBindings(target,GraphObjectScriptAnimationBindings.Read(package),animationBindings);
-        var components=GraphObjectScriptPackageFile.RequiredComponents(package);
-        var missing=components&~((_sceneAnimations.Contains(target)?GraphObjectScriptPackageFile.Components.Animation:0)|
-            (_sceneEmitters.Contains(target)?GraphObjectScriptPackageFile.Components.Particles:0)|
-            (_sceneLights.Contains(target)?GraphObjectScriptPackageFile.Components.Light:0)|
-            (_transformTargets.Contains(target)?GraphObjectScriptPackageFile.Components.FreeTransform:0)|
-            (_dynamicBodies.Contains(target)?GraphObjectScriptPackageFile.Components.DynamicBody:0)|
-            (_angularBodies.Contains(target)?GraphObjectScriptPackageFile.Components.AngularBody:0));
+        var missing=MissingObjectScriptComponents(package,target);
         if(missing!=GraphObjectScriptPackageFile.Components.None)
             throw new InvalidOperationException(EditorLocalization.Format("ObjScriptMissingComponents",GraphObjectScriptPackageFile.ComponentNames(missing)));
         var evt=package.Events[0];
@@ -330,7 +367,7 @@ internal sealed partial class SceneGraphDraft
         JsonElement Baseline, JsonElement Local, JsonElement Incoming, bool IsVariable=false,bool IsWiring=false,
         Dictionary<Guid,Guid>? Added=null,Guid[]? Removed=null,bool LocalRemoval=false,Dictionary<Guid,Guid>? Bindings=null,
         Dictionary<Guid,GraphVariable>? AddedVariables=null,Dictionary<Guid,GraphEvent>? AddedEvents=null,
-        Dictionary<Guid,string>? EventKeys=null)
+        Dictionary<Guid,string>? EventKeys=null,Dictionary<Guid,ObjectPairBinding>? EventPairs=null,Guid[]? PairParticipants=null)
     {
         internal bool Conflict => LocalRemoval || !JsonElement.DeepEquals(Baseline,Local) && !JsonElement.DeepEquals(Local,Incoming);
     }
@@ -347,6 +384,48 @@ internal sealed partial class SceneGraphDraft
         GraphNodeTypes.MultiplyInt or GraphNodeTypes.DivideInt or GraphNodeTypes.ModuloInt or
         GraphNodeTypes.BranchIntGe or GraphNodeTypes.BranchIntGt or GraphNodeTypes.BranchIntLe or
         GraphNodeTypes.BranchIntLt or GraphNodeTypes.BranchIntEq or GraphNodeTypes.BranchIntNe;
+
+    /// <summary>Pair participants are source anchors, not synchronizable literals.</summary>
+    private static bool TrackedPairField(GraphNode node,string field)=>
+        IsContactEvent(node.NodeTypeId)&&(field is "entity_id" or "other_entity_id");
+
+    /// <summary>Read the counterpart of an exact pair and record whether the supplied owner is first.</summary>
+    private static bool TryPairParticipant(GraphNode node,Guid owner,out Guid other,out bool ownerFirst)
+    {
+        other=Guid.Empty;ownerFirst=false;
+        if(!IsContactEvent(node.NodeTypeId)||ReadId(node,"entity_id") is not Guid first||
+            ReadId(node,"other_entity_id") is not Guid second||first==second||first==Guid.Empty||second==Guid.Empty||
+            first!=owner&&second!=owner)return false;
+        ownerFirst=first==owner;other=ownerFirst?second:first;return true;
+    }
+
+    /// <summary>Recover the current per-instance mapping; local participant edits are never overwritten.
+    /// All previously grouped subscriptions must still agree; unknown/new anchors require explicit attachment.</summary>
+    private bool ReadTrackedPairBindings(Link link,IReadOnlyDictionary<Guid,GraphNode> source,
+        IReadOnlyDictionary<Guid,GraphNode> nodes,out Dictionary<Guid,Guid> mapping)
+    {
+        mapping=new();
+        foreach(var (original,local) in link.Nodes)
+        {
+            if(!nodes.TryGetValue(local,out var current)||!IsContactEvent(current.NodeTypeId))continue;
+            if(!source.TryGetValue(original,out var incoming)||incoming.NodeTypeId!=current.NodeTypeId||
+                !link.Values.TryGetValue(original,out var baseline)||
+                !baseline.TryGetValue("entity_id",out var first)||!baseline.TryGetValue("other_entity_id",out var second)||
+                !JsonElement.DeepEquals(first,incoming.Properties["entity_id"])||!JsonElement.DeepEquals(second,incoming.Properties["other_entity_id"])||
+                !TryPairParticipant(incoming,GraphObjectScriptPackageFile.Self,out var symbolic,out bool sourceFirst)||
+                !TryPairParticipant(current,link.Owner,out var counterpart,out bool localFirst)||
+                ObjectRuleBranchOwner(Document,local)!=link.Owner||!_sceneEntities.Contains(counterpart))return false;
+            bool sensor=GraphNodeTypes.IsSensorEvent(current.NodeTypeId);
+            var physicalFirst=ReadId(current,"entity_id")!.Value;var physicalSecond=ReadId(current,"other_entity_id")!.Value;
+            if(sensor?(sourceFirst!=localFirst||!_triggers.Contains(physicalFirst)||
+                !_dynamicBodies.Contains(physicalSecond)||!_solidBodies.Contains(physicalSecond)):
+                (!_dynamicBodies.Contains(physicalFirst)||!_solidBodies.Contains(physicalFirst)||!_solidBodies.Contains(physicalSecond)))return false;
+            if(mapping.TryGetValue(symbolic,out var previous)){if(previous!=counterpart)return false;}
+            else if(mapping.ContainsValue(counterpart))return false;
+            else mapping.Add(symbolic,counterpart);
+        }
+        return true;
+    }
 
     private static bool TrackedField(string key)=>SyncLiteral(key)||GraphObjectScriptPackageFile.VariableProperty(key);
 
@@ -384,7 +463,7 @@ internal sealed partial class SceneGraphDraft
         links.RemoveAll(link => !link.Nodes.Values.Any(live.Contains));
         var ids = package.Nodes.Select((n,i) => (n.Id, Copy:next.Nodes[Document.Nodes.Length+i].Id))
             .ToDictionary(p => p.Id,p => p.Copy);
-        var values = package.Nodes.ToDictionary(n=>n.Id,n=>n.Properties.Where(p=>SyncLiteral(p.Key)||GraphObjectScriptAnimationBindings.IsReference(p.Key))
+        var values = package.Nodes.ToDictionary(n=>n.Id,n=>n.Properties.Where(p=>SyncLiteral(p.Key)||GraphObjectScriptAnimationBindings.IsReference(p.Key)||TrackedPairField(n,p.Key))
             .ToDictionary(p=>p.Key,p=>p.Value));
         // Keep the file baseline even if the user overrides a default during attachment.
         var defaults = package.Variables.Select((v,i)=>(v.Id,
@@ -402,7 +481,6 @@ internal sealed partial class SceneGraphDraft
     internal FileReview CompareScriptFile(GraphDocument package)
     {
         GraphObjectScriptPackageFile.Validate(package);
-        if(GraphObjectScriptPairBindings.Read(package).Length>0)throw new InvalidOperationException(EditorLocalization.Get("ObjPairTrackingUnavailable"));
         var nodes = Document.Nodes.ToDictionary(n=>n.Id);
         var source = package.Nodes.ToDictionary(n=>n.Id);
         var roots = Document.Events.Select(e=>e.EntryNodeId).ToHashSet();
@@ -416,12 +494,17 @@ internal sealed partial class SceneGraphDraft
             .Select(n=>(n.NodeTypeId,ReadValue(n,"key") ?? "")).ToHashSet();
         var reservedTriggers = Document.Nodes.Where(n=>IsTrigger(n.NodeTypeId)||IsMovementEvent(n.NodeTypeId))
             .Select(n=>(n.NodeTypeId,ReadId(n,"entity_id") ?? Guid.Empty)).ToHashSet();
+        var reservedPairs=Document.Nodes.Where(n=>IsContactEvent(n.NodeTypeId))
+            .Select(n=>(n.NodeTypeId,GraphContactPair.Create(ReadId(n,"entity_id")!.Value,ReadId(n,"other_entity_id")!.Value,
+                GraphNodeTypes.IsSensorEvent(n.NodeTypeId)))).ToHashSet();
         int matched = 0, skipped = 0;
         foreach (var link in ReadLinks(Document))
         {
             if (!package.Events.Any(e=>link.Nodes.ContainsKey(e.EntryNodeId))) continue;
             var ids = new Dictionary<Guid,Guid>(link.Nodes);
             var members = ids.Values.ToHashSet();
+            if(!ReadTrackedPairBindings(link,source,nodes,out var pairBindings)){skipped++;continue;}
+            var pairParticipants=pairBindings.Values.Order().ToArray();
             bool Compatible()
             {
                 if (link.Defaults is {} map &&
@@ -450,6 +533,8 @@ internal sealed partial class SceneGraphDraft
                 var candidateKeys=new HashSet<(string,string)>(reservedKeys);
                 var candidateTriggers=new HashSet<(string,Guid)>(reservedTriggers);
                 var chosenKeys=new Dictionary<Guid,string>();
+                var candidatePairs=new HashSet<(string,GraphContactPair)>(reservedPairs);
+                var chosenPairs=new Dictionary<Guid,ObjectPairBinding>();
                 var preferred=new Dictionary<string,string>();
                 foreach (var ev in existingEvents.Where(e=>IsKeyEvent(e.EventTypeId)))
                     if (ReadValue(source[ev.EntryNodeId],"key") is {} original &&
@@ -469,6 +554,17 @@ internal sealed partial class SceneGraphDraft
                         candidateKeys.Add((ev.EventTypeId,key));
                         chosenKeys.Add(ev.EntryNodeId,key);
                         preferred.TryAdd(original,key);
+                    }
+                    else if(IsContactEvent(ev.EventTypeId))
+                    {
+                        var incoming=source[ev.EntryNodeId];
+                        if(!TryPairParticipant(incoming,GraphObjectScriptPackageFile.Self,out var symbolic,out bool sourceFirst)||
+                            !pairBindings.TryGetValue(symbolic,out var localParticipant))return false;
+                        bool sensor=GraphNodeTypes.IsSensorEvent(ev.EventTypeId);
+                        var binding=ObjectPairTargets(link.Owner,ev.EventTypeId).SingleOrDefault(p=>p.Other==localParticipant&&
+                            (!sensor||(p.First==link.Owner)==sourceFirst));
+                        if(binding is null||!candidatePairs.Add((ev.EventTypeId,GraphContactPair.Create(binding.First,binding.Second,sensor))))return false;
+                        chosenPairs.Add(ev.EntryNodeId,binding);
                     }
                     else if ((IsTrigger(ev.EventTypeId)||IsMovementEvent(ev.EventTypeId))&&
                         !candidateTriggers.Add((ev.EventTypeId,IsMovementEvent(ev.EventTypeId)?Guid.Empty:link.Owner))) return false;
@@ -491,7 +587,8 @@ internal sealed partial class SceneGraphDraft
                         if ((!newHandler && incomingNotes.ContainsKey(id)) ||
                             (!newHandler && !action.Properties.ContainsKey("entity_id") && !ScriptIntegerNode(action.NodeTypeId)) ||
                             action.Properties.Keys.Any(k=>k!="entity_id" && !TrackedField(k) &&
-                                !(newHandler && IsKeyEvent(action.NodeTypeId) && k=="key"))) return false;
+                                !(newHandler && IsKeyEvent(action.NodeTypeId) && k=="key")&&
+                                !(newHandler&&chosenPairs.ContainsKey(id)&&k=="other_entity_id"))) return false;
                         foreach (var key in action.Properties.Keys.Where(GraphObjectScriptPackageFile.VariableProperty))
                             if (ReadId(action,key) is not Guid variable || (link.Defaults?.ContainsKey(variable)!=true && !newIds.Contains(variable)))
                                 return false;
@@ -514,7 +611,7 @@ internal sealed partial class SceneGraphDraft
                     if (!nodes.TryGetValue(local,out var n) || !source.TryGetValue(original,out var incoming) ||
                         n.NodeTypeId != incoming.NodeTypeId || n.NodeVersion != incoming.NodeVersion ||
                         !n.Properties.Keys.ToHashSet().SetEquals(incoming.Properties.Keys) ||
-                        incoming.Properties.ContainsKey("entity_id") && ReadId(n,"entity_id") != link.Owner) return false;
+                        incoming.Properties.ContainsKey("entity_id") && !IsContactEvent(incoming.NodeTypeId)&&ReadId(n,"entity_id") != link.Owner) return false;
                     if(GraphObjectScriptAnimationBindings.Reference(incoming) is {} slot&&
                         (!link.Values.TryGetValue(original,out var recorded)||!recorded.TryGetValue(slot.Field,out var baselineSlot)||
                         !JsonElement.DeepEquals(baselineSlot,incoming.Properties[slot.Field])))return false;
@@ -541,11 +638,13 @@ internal sealed partial class SceneGraphDraft
                     }
                     reservedKeys=candidateKeys;
                     reservedTriggers=candidateTriggers;
+                    reservedPairs=candidatePairs;
                     var events=newEvents.ToDictionary(e=>e.EntryNodeId,e=>e with
                     { Id=Guid.NewGuid(),EntryNodeId=ids[e.EntryNodeId],Name=package.Name });
                     edits.Add(new(link.Owner,ids[anchor],"","wiring",baseline,current,proposed,IsWiring:true,
                         Added:added,Removed:removed.Select(id=>ids[id]).ToArray(),LocalRemoval:localRemoval,
-                        Bindings:bindings,AddedVariables:declarations,AddedEvents:events,EventKeys:chosenKeys));
+                        Bindings:bindings,AddedVariables:declarations,AddedEvents:events,EventKeys:chosenKeys,
+                        EventPairs:chosenPairs,PairParticipants:pairParticipants));
                 }
                 else if (newIds.Count>0) return false;
                 return true;
@@ -559,7 +658,7 @@ internal sealed partial class SceneGraphDraft
                 var value = incomingVars[id].DefaultValue ?? JsonSerializer.SerializeToElement(0);
                 if (JsonElement.DeepEquals(binding.Baseline,value)) continue;
                 edits.Add(new(link.Owner,variable.Id,variable.Name,"default",binding.Baseline,
-                    variable.DefaultValue ?? JsonSerializer.SerializeToElement(0),value,true));
+                    variable.DefaultValue ?? JsonSerializer.SerializeToElement(0),value,true,PairParticipants:pairParticipants));
             }
             foreach (var (original,values) in link.Values)
             foreach (var (field,baseline) in values)
@@ -568,7 +667,7 @@ internal sealed partial class SceneGraphDraft
                 var node = nodes[ids[original]];
                 if (!SyncLiteral(field) || !source[original].Properties.TryGetValue(field,out var incoming) ||
                     JsonElement.DeepEquals(incoming,baseline)) continue;
-                edits.Add(new(link.Owner,node.Id,node.NodeTypeId,field,baseline,node.Properties[field],incoming));
+                edits.Add(new(link.Owner,node.Id,node.NodeTypeId,field,baseline,node.Properties[field],incoming,PairParticipants:pairParticipants));
             }
         }
         return new FileReview(Document,package,edits,matched,skipped);
@@ -639,10 +738,17 @@ internal sealed partial class SceneGraphDraft
                     if (properties.ContainsKey("entity_id")) properties["entity_id"]=JsonSerializer.SerializeToElement(link.Owner);
                     if (edit.EventKeys?.TryGetValue(n.Id,out var eventKey)==true)
                         properties["key"]=JsonSerializer.SerializeToElement(eventKey);
+                    if(edit.EventPairs?.TryGetValue(n.Id,out var pair)==true)
+                    {
+                        properties["entity_id"]=JsonSerializer.SerializeToElement(pair.First);
+                        properties["other_entity_id"]=JsonSerializer.SerializeToElement(pair.Second);
+                    }
                     if (incomingNotes.TryGetValue(n.Id,out var note)) notes[added[n.Id]]=note;
                     foreach (var key in n.Properties.Keys.Where(GraphObjectScriptPackageFile.VariableProperty))
                         properties[key]=JsonSerializer.SerializeToElement(link.Defaults![ReadId(n,key)!.Value].Local);
-                    link.Values.Add(n.Id,properties.Where(p=>TrackedField(p.Key)).ToDictionary(p=>p.Key,p=>p.Value));
+                    var anchors=properties.Where(p=>TrackedField(p.Key)).ToDictionary(p=>p.Key,p=>p.Value);
+                    foreach(var reference in n.Properties.Where(p=>TrackedPairField(n,p.Key)))anchors[reference.Key]=reference.Value;
+                    link.Values.Add(n.Id,anchors);
                     return n with { Id=added[n.Id],Properties=properties,Position=n.Position with {
                         X=anchor.X+(n.Position.X-origin.X),Y=anchor.Y+(n.Position.Y-origin.Y) } };
                 }).ToArray();

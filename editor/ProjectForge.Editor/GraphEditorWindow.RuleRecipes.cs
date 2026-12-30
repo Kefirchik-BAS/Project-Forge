@@ -72,21 +72,33 @@ internal sealed partial class GraphEditorWindow
         newFields.Children.Add(Label(T("ObjInlineName")));newFields.Children.Add(newName);
         newFields.Children.Add(Label(T("ObjInlineInitial")));newFields.Children.Add(initial);
         newFields.Children.Add(bounds);newFields.Children.Add(keyFields);newFields.Children.Add(timerFields);
+        var libraryName=new TextBox{Name="RuleRecipeLibraryName",MaxLength=72,PlaceholderText=T("ObjName")};
+        var libraryStatus=Label("");libraryStatus.Name="RuleRecipeLibraryStatus";
+        newFields.Children.Add(Label(T("RecipeLibraryName")));newFields.Children.Add(libraryName);newFields.Children.Add(libraryStatus);
         right.Children.Add(newFields);
-        right.Children.Add(eventLabel);right.Children.Add(eventBinding);right.Children.Add(clipLabel);right.Children.Add(clipBinding);right.Children.Add(details);
+        right.Children.Add(eventLabel);right.Children.Add(eventBinding);right.Children.Add(clipLabel);right.Children.Add(clipBinding);
+        var pairPanel=new StackPanel{Spacing=5,IsVisible=false};
+        var pairSearch=new TextBox{Name="RuleRecipePairSearch",PlaceholderText=T("RulePairSearch"),MaxLength=100};
+        var pairBinding=new ComboBox{Name="RuleRecipePair",HorizontalAlignment=HorizontalAlignment.Stretch,PlaceholderText=T("RulePairChoose")};
+        var pairPreview=new StackPanel{Spacing=3};
+        pairPanel.Children.Add(Label(T("RulePairOther"),true));pairPanel.Children.Add(pairSearch);pairPanel.Children.Add(pairBinding);pairPanel.Children.Add(pairPreview);
+        right.Children.Add(pairPanel);right.Children.Add(details);
         var scroll=new ScrollViewer{Content=right};
         Grid.SetRow(scroll,0);Grid.SetColumn(scroll,1);Grid.SetRowSpan(scroll,2);layout.Children.Add(scroll);
         var count=Label("");count.Name="RuleRecipeCount";
         Grid.SetRow(count,2);layout.Children.Add(count);
         var note=Label(T("RuleRecipeReplace"));Grid.SetColumn(note,1);Grid.SetRow(note,2);layout.Children.Add(note);
-        var buttons=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Spacing=8};
+        var buttons=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right};
         var fill=new Button{Name="RuleRecipeFill",Content=T("RuleRecipeFill")};
         var cancel=MakeButton("GraphTraceClose",()=>dialog.Close());
-        buttons.Children.Add(cancel);buttons.Children.Add(fill);
+        var save=MakeButton("ObjScriptLibrarySave",()=>{});save.Name="RuleRecipeLibrarySave";save.IsVisible=false;
+        buttons.Children.Add(cancel);buttons.Children.Add(save);buttons.Children.Add(fill);
         Grid.SetRow(buttons,3);Grid.SetColumnSpan(buttons,2);layout.Children.Add(buttons);
         dialog.Content=layout;
         GraphRuleRecipeCatalog.Filled? filled=null;
-        bool changing=false;
+        bool changing=false,busy=false;
+        void EnableSave()=>save.IsEnabled=!busy&&filled?.Prepared is not null&&ReferenceEquals(snapshot,_draft.Document)&&
+            !string.IsNullOrWhiteSpace(libraryName.Text)&&GraphNodeNotes.Valid(libraryName.Text.Trim());
         string? configuredRecipe=null;
         string VariableName(Guid id)=>(filled?.Prepared?.Candidate??snapshot).Variables.Single(v=>v.Id==id).Name+" ["+id.ToString("N")[..8]+"]";
         string StepCaption(SceneGraphDraft.RuleAction step)
@@ -106,13 +118,22 @@ internal sealed partial class GraphEditorWindow
         }
         void ShowDetails()
         {
-            details.Children.Clear();filled=null;fill.IsEnabled=false;newFields.IsVisible=false;
+            details.Children.Clear();pairPreview.Children.Clear();filled=null;fill.IsEnabled=save.IsEnabled=false;newFields.IsVisible=save.IsVisible=false;
+            if(busy)return;
             fill.Content=T("RuleRecipeFill");note.Text=T("RuleRecipeReplace");
             if(list.SelectedItem is not GraphRuleRecipeCatalog.Recipe recipe||!ReferenceEquals(snapshot,_draft.Document))return;
             details.Children.Add(Label(recipe.Title,true));details.Children.Add(Label(recipe.Description));
             Guid? parameter=(binding.SelectedItem as Choice)?.Id;
+            Guid? pairOther=(pairBinding.SelectedItem as Choice)?.Id;
+            if(SceneGraphDraft.IsContactEvent(recipe.Event))
+            {
+                if(pairOther is not Guid other){details.Children.Add(Label(T("RulePairChoose")));return;}
+                pairPreview.Children.Add(ObjectCard(_scene.Entities.Single(e=>e.Id==other)));
+                details.Children.Add(Label(T(GraphNodeTypes.IsSensorEvent(recipe.Event)?"RulePairSensorHelp":"RulePairContactHelp")));
+            }
+            else pairOther=null;
             bool automatic=recipe.Parameter!=GraphRuleRecipeCatalog.ParameterUse.None&&parameter==Guid.Empty;
-            newFields.IsVisible=automatic;
+            newFields.IsVisible=save.IsVisible=automatic;
             bounds.IsVisible=recipe.Parameter==GraphRuleRecipeCatalog.ParameterUse.Number;
             keyFields.IsVisible=SceneGraphDraft.IsKeyEvent(recipe.Event);
             timerFields.IsVisible=recipe.Event==GraphNodeTypes.Timer&&!GraphRuleRecipeCatalog.IsWatch(recipe);
@@ -141,7 +162,7 @@ internal sealed partial class GraphEditorWindow
                 recipe.Animation.HasFlag(GraphRuleRecipeCatalog.AnimationUse.Clip)&&!animationClip.HasValue)return;
             if(!automatic)
             {
-                try{filled=GraphRuleRecipeCatalog.Bind(_draft,entity.Id,recipe,parameter,animationEvent,animationClip);}
+                try{filled=GraphRuleRecipeCatalog.Bind(_draft,entity.Id,recipe,parameter,animationEvent,animationClip,pairOther);}
                 catch(InvalidOperationException error){details.Children.Add(Label(error.Message));return;}
             }
             if(filled is null)return;
@@ -152,7 +173,7 @@ internal sealed partial class GraphEditorWindow
             }
             else
             {
-                details.Children.Add(Label(T("ObjEvent")+": "+NodeLabel(recipe.Event)+(filled.AnimationEvent.HasValue?" · "+eventBinding.SelectedItem:""),true));
+                details.Children.Add(Label(T("ObjEvent")+": "+NodeLabel(recipe.Event)+(filled.AnimationEvent.HasValue?" · "+eventBinding.SelectedItem:"")+(filled.PairOther.HasValue?" · "+pairBinding.SelectedItem:""),true));
                 if(recipe.Event==GraphNodeTypes.Timer)details.Children.Add(Label(EditorLocalization.Format("GraphTimerSummary",
                     automatic?int.Parse(ticks.Text!):recipe.Ticks,T((automatic?repeat.IsChecked==true:recipe.Repeat)?"GraphTimerRepeat":"GraphTimerOnce"))));
                 if(automatic&&SceneGraphDraft.IsKeyEvent(recipe.Event))details.Children.Add(Label(T("ObjKey")+": "+newKey.SelectedItem,true));
@@ -171,7 +192,7 @@ internal sealed partial class GraphEditorWindow
                 for(int i=0;i<steps.Count;i++)details.Children.Add(Label((i+1)+". "+StepCaption(steps[i])));
             }
             Path("RuleThen",filled.Actions);Path("RuleElse",filled.Otherwise);
-            fill.IsEnabled=true;
+            fill.IsEnabled=true;EnableSave();
         }
         static Guid? Selected(ComboBox box)=>(box.SelectedItem as Choice)?.Id;
         static void SetChoices(ComboBox box,Choice[] choices,Guid? keep,bool defaultFirst)
@@ -179,7 +200,16 @@ internal sealed partial class GraphEditorWindow
             box.ItemsSource=choices;
             box.SelectedItem=choices.FirstOrDefault(c=>c.Id==keep)??(defaultFirst||choices.Length==1?choices.FirstOrDefault():null);
         }
-        void Selection(Guid? keepParameter=null,Guid? keepEvent=null,Guid? keepClip=null)
+        Choice[] PairChoices(GraphRuleRecipeCatalog.Recipe? recipe)
+        {
+            string query=(pairSearch.Text??"").Trim();
+            return recipe is not null&&SceneGraphDraft.IsContactEvent(recipe.Event)
+                ?_draft.ObjectPairTargets(entity.Id,recipe.Event).Select(p=>_scene.Entities.Single(e=>e.Id==p.Other))
+                    .Where(e=>e.Name.Contains(query,StringComparison.OrdinalIgnoreCase)||e.Id.ToString().Contains(query,StringComparison.OrdinalIgnoreCase))
+                    .OrderBy(e=>e.Name,StringComparer.CurrentCultureIgnoreCase).ThenBy(e=>e.Id)
+                    .Select(e=>new Choice(e.Id,e.Name+" ["+e.Id.ToString("N")[..8]+"]")).ToArray():[];
+        }
+        void Selection(Guid? keepParameter=null,Guid? keepEvent=null,Guid? keepClip=null,Guid? keepPair=null)
         {
             var recipe=list.SelectedItem as GraphRuleRecipeCatalog.Recipe;
             Choice[] parameters=recipe is null?[]:GraphRuleRecipeCatalog.Parameters(_draft,entity.Id,recipe)
@@ -191,7 +221,8 @@ internal sealed partial class GraphEditorWindow
             {
                 if(recipe?.Id!=configuredRecipe)
                 {
-                    configuredRecipe=recipe?.Id;
+                    configuredRecipe=recipe?.Id;pairSearch.Text="";
+                    libraryName.Text=GraphNodeNotes.Preview(recipe?.Title??"",72);libraryStatus.Text="";
                     bool toggle=recipe?.Parameter==GraphRuleRecipeCatalog.ParameterUse.Toggle;
                     newName.Text=T(toggle?"RuleRecipeNewToggleName":recipe?.Id=="TriggerCount"?"RuleRecipeNewCounterName":
                         recipe?.Id is "ParameterOpacity" or "ParameterLight"?"RuleRecipeNewValueName":"RuleRecipeNewResourceName");
@@ -208,6 +239,8 @@ internal sealed partial class GraphEditorWindow
                 SetChoices(eventBinding,recipe is null?[]:EventChoices(recipe),keepEvent,false);
                 clipLabel.IsVisible=clipBinding.IsVisible=recipe?.Animation.HasFlag(GraphRuleRecipeCatalog.AnimationUse.Clip)==true;
                 SetChoices(clipBinding,recipe is null?[]:ClipChoices(recipe,Selected(eventBinding)),keepClip,false);
+                pairPanel.IsVisible=recipe is not null&&SceneGraphDraft.IsContactEvent(recipe.Event);
+                SetChoices(pairBinding,PairChoices(recipe),keepPair,false);
             }
             finally{changing=false;}
             ShowDetails();
@@ -215,7 +248,7 @@ internal sealed partial class GraphEditorWindow
         void Filter()
         {
             var selected=(list.SelectedItem as GraphRuleRecipeCatalog.Recipe)?.Id;
-            var parameter=Selected(binding);var animEvent=Selected(eventBinding);var animClip=Selected(clipBinding);
+            var parameter=Selected(binding);var animEvent=Selected(eventBinding);var animClip=Selected(clipBinding);var pair=Selected(pairBinding);
             var words=(search.Text??"").Split(' ',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries);
             var category=categories[Math.Max(0,categoryFilter.SelectedIndex)];
             var eventCategory=eventCategories[Math.Max(0,eventFilter.SelectedIndex)];
@@ -233,16 +266,28 @@ internal sealed partial class GraphEditorWindow
             finally{changing=false;}
             count.Text=EditorLocalization.Format("RuleRecipeCount",results.Length);
             bool same=(list.SelectedItem as GraphRuleRecipeCatalog.Recipe)?.Id==selected;
-            Selection(same?parameter:null,same?animEvent:null,same?animClip:null);
+            Selection(same?parameter:null,same?animEvent:null,same?animClip:null,same?pair:null);
         }
         search.TextChanged+=(_,_)=>Filter();
         categoryFilter.SelectionChanged+=(_,_)=>Filter();
         eventFilter.SelectionChanged+=(_,_)=>Filter();
         list.SelectionChanged+=(_,_)=>{if(!changing)Selection(Selected(binding));};
         binding.SelectionChanged+=(_,_)=>{if(!changing)ShowDetails();};
-        foreach(var field in new[]{newName,initial,minimum,maximum,ticks})field.TextChanged+=(_,_)=>{if(!changing&&newFields.IsVisible)ShowDetails();};
-        newKey.SelectionChanged+=(_,_)=>{if(!changing&&newFields.IsVisible)ShowDetails();};
-        repeat.IsCheckedChanged+=(_,_)=>{if(!changing&&newFields.IsVisible)ShowDetails();};
+        foreach(var field in new[]{newName,initial,minimum,maximum,ticks})field.TextChanged+=(_,_)=>{if(!changing&&newFields.IsVisible){libraryStatus.Text="";ShowDetails();}};
+        newKey.SelectionChanged+=(_,_)=>{if(!changing&&newFields.IsVisible){libraryStatus.Text="";ShowDetails();}};
+        repeat.IsCheckedChanged+=(_,_)=>{if(!changing&&newFields.IsVisible){libraryStatus.Text="";ShowDetails();}};
+        pairBinding.SelectionChanged+=(_,_)=>{if(!changing)ShowDetails();};
+        pairSearch.TextChanged+=(_,_)=>{
+            if(changing)return;
+            var keep=Selected(pairBinding);changing=true;
+            try
+            {
+                var choices=PairChoices(list.SelectedItem as GraphRuleRecipeCatalog.Recipe);
+                pairBinding.ItemsSource=choices;pairBinding.SelectedItem=choices.FirstOrDefault(c=>c.Id==keep);
+            }
+            finally{changing=false;}
+            ShowDetails();
+        };
         clipBinding.SelectionChanged+=(_,_)=>{if(!changing)ShowDetails();};
         eventBinding.SelectionChanged+=(_,_)=>{
             if(changing)return;
@@ -255,9 +300,26 @@ internal sealed partial class GraphEditorWindow
             finally{changing=false;}
             ShowDetails();
         };
+        libraryName.TextChanged+=(_,_)=>{if(!busy)libraryStatus.Text="";EnableSave();};
+        save.Click+=async(_,_)=>{
+            if(busy||!ReferenceEquals(snapshot,_draft.Document))return;
+            ShowDetails();
+            if(!save.IsEnabled||filled?.Prepared is not {} reviewed)return;
+            busy=true;filters.IsEnabled=list.IsEnabled=right.IsEnabled=fill.IsEnabled=save.IsEnabled=cancel.IsEnabled=false;
+            try
+            {
+                var package=_draft.ExportPreparedParameterRecipe(reviewed,(libraryName.Text??"").Trim());
+                string file=await ProjectObjectScriptLibrary.SaveNewAsync(_project,package);
+                libraryStatus.Text=EditorLocalization.Format("ObjScriptSaved",file)+" · "+T("RecipeLibraryNoChange");
+            }
+            catch(Exception error){libraryStatus.Text=error is GraphDiagnosticException diagnostic?DiagnosticText(diagnostic):error.Message;}
+            finally{busy=false;filters.IsEnabled=list.IsEnabled=right.IsEnabled=cancel.IsEnabled=true;ShowDetails();}
+        };
+        dialog.Closing+=(_,args)=>{if(busy)args.Cancel=true;};
         fill.Click+=(_,_)=>{
-            if(ReferenceEquals(snapshot,_draft.Document)&&filled is not null)dialog.Close(filled);
-            else fill.IsEnabled=false;
+            if(busy||!ReferenceEquals(snapshot,_draft.Document)){fill.IsEnabled=false;return;}
+            ShowDetails();
+            if(fill.IsEnabled&&filled is not null)dialog.Close(filled);
         };
         Filter();
         return await dialog.ShowDialog<GraphRuleRecipeCatalog.Filled?>(owner);

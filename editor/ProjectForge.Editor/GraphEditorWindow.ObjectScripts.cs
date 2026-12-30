@@ -689,6 +689,11 @@ internal sealed partial class GraphEditorWindow
                 variable.SelectedIndex=0;compare.SelectedIndex=0;conditionOperand.SelectedIndex=0;threshold.Text="0";
                 parameterName.Text="";parameterInitial.Text="0";boundaryInput.Text="0";
                 title.Text=recipe.Title;events.SelectedIndex=index;
+                if(filled.PairOther is Guid other)
+                {
+                    pairSearch.Text="";RefreshPairChoices(false);
+                    pairPick.SelectedItem=pairPick.Items.Cast<Choice>().Single(c=>c.Id==other);
+                }
                 timerTicks.Text=recipe.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture);
                 timerRepeat.IsChecked=recipe.Repeat;
                 if(filled.Condition is {} predicate)

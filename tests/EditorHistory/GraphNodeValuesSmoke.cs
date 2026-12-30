@@ -393,6 +393,10 @@ public partial class MainWindow
             await Until(()=>P<ListBox>("GraphQuickAddResults").Items.Count==6,"Motion group did not expose six functions.");
             P<TextBox>("GraphQuickAddSearch").Text=EditorLocalization.Get("GraphRecipeApproach");
             await Until(()=>P<ListBox>("GraphQuickAddResults").Items.Count==1&&P<Button>("GraphQuickAddConfirm").IsEnabled,"Approach step not found.");
+            P<TextBox>("GraphQuickAddSearch").Text=EditorLocalization.Get("GraphFunctionLibraryProgression");
+            await Until(()=>P<ListBox>("GraphQuickAddResults").Items.Count==6,"Progression group did not expose six functions.");
+            P<TextBox>("GraphQuickAddSearch").Text=EditorLocalization.Get("GraphRecipeBatchCraft");
+            await Until(()=>P<ListBox>("GraphQuickAddResults").Items.Count==1&&P<Button>("GraphQuickAddConfirm").IsEnabled,"Batch crafting not found.");
             Click(P<Button>("GraphQuickAddCancel"));await Until(()=>!palette!.IsVisible,"Gameplay palette cancel failed.");
             if(!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke))throw new Exception("Gameplay browsing changed draft.");
             await Task.Delay(50);
@@ -405,23 +409,34 @@ public partial class MainWindow
             Window? library=null;
             await Until(()=>{library=editor.OwnedWindows.SingleOrDefault(w=>w.Name=="GraphFunctionLibraryDialog"&&w.IsVisible);return library is not null;},"Function library missing.");
             T L<T>(string name) where T:Control=>library!.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
-            L<ComboBox>("GraphFunctionLibrarySource").SelectedIndex=L<ComboBox>("GraphFunctionLibrarySource").Items.Count-3;
+            void SelectLibrary(string key)
+            {
+                var picker=L<ComboBox>("GraphFunctionLibrarySource");
+                picker.SelectedItem=picker.Items.Cast<object>().Single(o=>o.ToString()==EditorLocalization.Get(key));
+            }
+            SelectLibrary("GraphFunctionLibraryGameplay");
             await Until(()=>L<ComboBox>("GraphFunctionLibraryPicker").Items.Count==6,"Gameplay library selection missing.");
             L<TextBox>("GraphFunctionLibrarySearch").Text=EditorLocalization.Get("GraphRecipeExchange");
             await Until(()=>L<ComboBox>("GraphFunctionLibraryPicker").Items.Count==1&&
                 L<TextBlock>("GraphFunctionLibraryInfo").Text!.Contains(EditorLocalization.Get("GraphRecipeCapacity")),"Gameplay library preview missing.");
             L<TextBox>("GraphFunctionLibrarySearch").Text="";
-            L<ComboBox>("GraphFunctionLibrarySource").SelectedIndex=L<ComboBox>("GraphFunctionLibrarySource").Items.Count-2;
+            SelectLibrary("GraphFunctionLibraryStates");
             await Until(()=>L<ComboBox>("GraphFunctionLibraryPicker").Items.Count==6,"State library selection missing.");
             L<TextBox>("GraphFunctionLibrarySearch").Text=EditorLocalization.Get("GraphRecipeCooldown");
             await Until(()=>L<ComboBox>("GraphFunctionLibraryPicker").Items.Count==1&&
                 L<TextBlock>("GraphFunctionLibraryInfo").Text!.Contains(EditorLocalization.Get("GraphRecipeElapsed")),"State library preview missing.");
             L<TextBox>("GraphFunctionLibrarySearch").Text="";
-            L<ComboBox>("GraphFunctionLibrarySource").SelectedIndex=L<ComboBox>("GraphFunctionLibrarySource").Items.Count-1;
+            SelectLibrary("GraphFunctionLibraryMotion");
             await Until(()=>L<ComboBox>("GraphFunctionLibraryPicker").Items.Count==6,"Motion library selection missing.");
             L<TextBox>("GraphFunctionLibrarySearch").Text=EditorLocalization.Get("GraphRecipePingPong");
             await Until(()=>L<ComboBox>("GraphFunctionLibraryPicker").Items.Count==1&&
                 L<TextBlock>("GraphFunctionLibraryInfo").Text!.Contains(EditorLocalization.Get("GraphRecipeNextDirection")),"Motion library preview missing.");
+            L<TextBox>("GraphFunctionLibrarySearch").Text="";
+            SelectLibrary("GraphFunctionLibraryProgression");
+            await Until(()=>L<ComboBox>("GraphFunctionLibraryPicker").Items.Count==6,"Progression library selection missing.");
+            L<TextBox>("GraphFunctionLibrarySearch").Text=EditorLocalization.Get("GraphRecipePriceDiscount");
+            await Until(()=>L<ComboBox>("GraphFunctionLibraryPicker").Items.Count==1&&
+                L<TextBlock>("GraphFunctionLibraryInfo").Text!.Contains(EditorLocalization.Get("GraphRecipeFinalPrice")),"Progression library preview missing.");
             library!.Close();await Until(()=>!library.IsVisible,"Library did not close.");
             if(!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke))throw new Exception("Gameplay library browsing changed graph.");
             Click(Find<ToggleButton>("GraphSidebarNavigationTab"));
@@ -555,7 +570,18 @@ public partial class MainWindow
             var install=Find<Button>(mechanics,"MechanicCreate");
             await Until(()=>other.IsEffectivelyVisible&&other.Items.Count==2&&!install.IsEnabled,"Sensor mechanic must require exact participant.");
             other.SelectedItem=other.Items.Cast<object>().Single(o=>o.ToString()!.Contains(a.Id.ToString("N")[..8],StringComparison.Ordinal));
-            await Until(()=>install.IsEnabled,"Sensor mechanic review unavailable.");Click(install);
+            await Until(()=>install.IsEnabled,"Sensor mechanic review unavailable.");
+            Find<TextBox>(mechanics,"MechanicLibraryName").Text="Prepared sensor without scene edits";
+            var savePrepared=Find<Button>(mechanics,"MechanicLibrarySave");
+            await Until(()=>savePrepared.IsEnabled,"Prepared mechanic save unavailable.");Click(savePrepared);
+            await Until(()=>Find<TextBlock>(mechanics,"MechanicLibraryStatus").Text!.Contains(EditorLocalization.Get("RecipeLibraryNoChange"))&&install.IsEnabled,
+                "Prepared mechanic library save failed.");
+            var saved=await ProjectObjectScriptLibrary.ReadCatalogAsync(project);
+            var preparedPackage=saved.Entries.Single().Package!;
+            if(preparedPackage.Name!="Prepared sensor without scene edits"||preparedPackage.Events.Length!=2||
+                GraphObjectScriptPairBindings.Read(preparedPackage).Single().Source!=a.Id||!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke))
+                throw new Exception("Prepared v6 library save did not preserve the reviewed pair or source scene.");
+            Click(install);
             await Until(()=>!objects.IsVisible&&!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Sensor mechanic not created.");
             var updated=editor.ObjectScriptDocumentForSmoke;
             var world=new SceneGraphDraft(updated,[sensor.Id],sceneEntities:[a.Id,b.Id,wall.Id,sensor.Id],
@@ -587,8 +613,9 @@ public partial class MainWindow
             var attach=objects.OwnedWindows.Single(w=>w.IsVisible&&w.Name=="ObjectScriptAttachReview");
             var assign=Find<ComboBox>(attach,"ObjectScriptPair0");
             var attachConfirm=Find<Button>(attach,"ObjectScriptAttachConfirm");
-            if(Find<CheckBox>(attach,"ObjectScriptTrack").IsEnabled||assign.Items.Count!=1||attachConfirm.IsEnabled)
-                throw new Exception("Pair attachment must explicitly bind free counterpart, without tracking.");
+            if(!Find<CheckBox>(attach,"ObjectScriptTrack").IsEnabled||Find<CheckBox>(attach,"ObjectScriptTrack").IsChecked!=true||
+                assign.Items.Count!=1||attachConfirm.IsEnabled)
+                throw new Exception("Tracked pair attachment must explicitly bind a free counterpart.");
             if(!assign.Items.Cast<object>().Single().ToString()!.Contains(b.Id.ToString("N")[..8],StringComparison.Ordinal))
                 throw new Exception("An occupied or foreign sensor participant was offered.");
             assign.SelectedIndex=0;
@@ -600,10 +627,99 @@ public partial class MainWindow
             if(world.ContactChanged(GraphContactPair.Create(sensor.Id,b.Id,true),true,GraphCompiler.MaxNodes).Commands.Single() is not
                 {Kind:GraphGameCommandKind.SetVisible,EntityId:var target,Visible:true}||target!=sensor.Id)
                 throw new Exception("Attached pair routed incorrectly.");
+            var oldPairPackage=await GraphObjectScriptPackageFile.ReadAsync(file);
+            var pairRevision=oldPairPackage with{Name="Updated sensor instance",Nodes=oldPairPackage.Nodes.Select(n=>
+                n.NodeTypeId==GraphNodeTypes.SetVisible&&n.Properties["visible"].GetBoolean()?
+                    n with{Properties=new(n.Properties){["visible"]=System.Text.Json.JsonSerializer.SerializeToElement(false)}}:n).ToArray()};
+            var pairRevisionFile=await ProjectObjectScriptLibrary.SaveNewAsync(project,pairRevision);
+            objects=await OpenObjects(sensor.Id);
+            Click(Find<Button>(objects,"ObjectScriptLibraryUpdate"));
+            await Until(()=>objects.OwnedWindows.Any(w=>w.IsVisible&&w.Name=="ObjectScriptLibraryWindow"),"Pair update library unavailable.");
+            var pairLibrary=objects.OwnedWindows.Single(w=>w.IsVisible&&w.Name=="ObjectScriptLibraryWindow");
+            Find<TextBox>(pairLibrary,"ObjectScriptLibrarySearch").Text="Updated sensor instance";
+            var pairLibraryConfirm=Find<Button>(pairLibrary,"ObjectScriptLibraryConfirm");
+            await Until(()=>pairLibraryConfirm.IsEnabled&&Find<ListBox>(pairLibrary,"ObjectScriptLibraryList").Items.Count==1,"Pair revision disabled.");
+            Click(pairLibraryConfirm);
+            await Until(()=>objects.OwnedWindows.Any(w=>w.IsVisible&&w.Name=="ObjectScriptUpdateReview"),"Pair update review unavailable.");
+            var pairUpdate=objects.OwnedWindows.Single(w=>w.IsVisible&&w.Name=="ObjectScriptUpdateReview");
+            if(!pairUpdate.GetVisualDescendants().OfType<TextBlock>().Any(x=>x.Text?.Contains(b.Id.ToString("N")[..8])==true&&
+                x.Text.Contains(EditorLocalization.Get("ObjPairTrackingParticipants"))))
+                throw new Exception("Tracked update did not display exact instance counterpart.");
+            Click(pairUpdate.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("ObjSafeOnly"))));
+            var applyPair=pairUpdate.GetVisualDescendants().OfType<Button>().Single(c=>c.Content?.ToString()?.StartsWith(EditorLocalization.Get("ObjSyncApply"),StringComparison.Ordinal)==true);
+            await Until(()=>applyPair.IsEnabled,"Pair update not selectable.");Click(applyPair);
+            await Until(()=>!objects.IsVisible&&!ReferenceEquals(attached,editor.ObjectScriptDocumentForSmoke),"Pair update not applied.");
+            var respected=editor.ObjectScriptDocumentForSmoke;
+            world=new SceneGraphDraft(respected,[sensor.Id],sceneEntities:[a.Id,b.Id,wall.Id,sensor.Id],
+                dynamicBodies:[a.Id,b.Id],solidBodies:[a.Id,b.Id,wall.Id]).Compile().Instantiate();world.Start();
+            if(world.ContactChanged(GraphContactPair.Create(sensor.Id,b.Id,true),true,GraphCompiler.MaxNodes).Commands.Single().Visible||
+                !world.ContactChanged(GraphContactPair.Create(sensor.Id,a.Id,true),true,GraphCompiler.MaxNodes).Commands.Single().Visible)
+                throw new Exception("Tracked pair revision changed another participant.");
+            Click(editor.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
+            await Until(()=>ReferenceEquals(attached,editor.ObjectScriptDocumentForSmoke),"Pair revision not one Undo.");
+            File.Delete(Path.Combine(Path.GetDirectoryName(project.ProjectFilePath)!,pairRevisionFile));
             Click(editor.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
             await Until(()=>ReferenceEquals(updated,editor.ObjectScriptDocumentForSmoke),"Pair attachment not one Undo.");
             Click(editor.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
             await Until(()=>ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Sensor mechanic not one Undo.");
+            objects=await OpenObjects(wall.Id);
+            Click(Find<Button>(objects,"RuleRecipesButton"));
+            await Until(()=>objects.OwnedWindows.Any(w=>w.IsVisible&&w.Name=="RuleRecipesWindow"),"Ready parameter catalogue unavailable.");
+            var recipes=objects.OwnedWindows.Single(w=>w.IsVisible&&w.Name=="RuleRecipesWindow");
+            Find<TextBox>(recipes,"RuleRecipeSearch").Text=EditorLocalization.Get("RuleRecipeRecharge");
+            await Until(()=>Find<ListBox>(recipes,"RuleRecipeList").Items.Count==1&&Find<TextBox>(recipes,"RuleRecipeNewName").IsEffectivelyVisible&&
+                Equals(Find<Button>(recipes,"RuleRecipeFill").Content,EditorLocalization.Get("RuleRecipeCreateParameter")),"New parameter recipe unavailable.");
+            await Task.Delay(60);
+            Find<TextBox>(recipes,"RuleRecipeNewName").Text="Saved energy";
+            Find<TextBox>(recipes,"RuleRecipeNewMinimum").Text="2";
+            Find<TextBox>(recipes,"RuleRecipeNewMaximum").Text="5";
+            Find<TextBox>(recipes,"RuleRecipeNewInitial").Text="3";
+            Find<TextBox>(recipes,"RuleRecipeNewTicks").Text="1";
+            Find<TextBox>(recipes,"RuleRecipeLibraryName").Text="Prepared parameter without scene edits";
+            var saveParameter=Find<Button>(recipes,"RuleRecipeLibrarySave");
+            await Until(()=>saveParameter.IsEnabled&&recipes.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text?.Contains("Saved energy = 3 [2–5]")==true),
+                "Prepared parameter preview unavailable.");Click(saveParameter);
+            await Until(()=>Find<TextBlock>(recipes,"RuleRecipeLibraryStatus").Text!.Contains(EditorLocalization.Get("RecipeLibraryNoChange"))&&saveParameter.IsEnabled,
+                "Prepared parameter library save failed.");
+            var catalog=await ProjectObjectScriptLibrary.ReadCatalogAsync(project);
+            var parameterPackage=catalog.Entries.Single(e=>e.Package?.Name=="Prepared parameter without scene edits").Package!;
+            var declaration=GraphObjectScriptPackageFile.PortableParameters(parameterPackage).Single();
+            if(declaration.Value.Label!="Saved energy"||declaration.Value.Minimum!=2||declaration.Value.Maximum!=5||
+                parameterPackage.Variables.Single().DefaultValue?.GetInt32()!=3||
+                catalog.Entries.Length!=2||!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke))
+                throw new Exception("Library save changed source or lost prepared parameter settings.");
+            var receiving=SceneGraphDraft.Create("Saved parameter receiver",[],sceneEntities:[wall.Id]);
+            receiving.AttachObjectScript(parameterPackage,wall.Id);
+            var imported=SceneGraphDraft.ParameterOwners(receiving.Document).Single();
+            var instance=receiving.Compile().Instantiate();instance.Start();
+            foreach(var timer in instance.AdvanceTimerTick())instance.FireTimer(timer,GraphCompiler.MaxNodes);
+            if(instance.ReadInt(imported.Key)!=4)throw new Exception("Prepared library parameter did not execute configured timer.");
+            recipes.Close();
+            var recipesButton=Find<Button>(objects,"RuleRecipesButton");
+            await Until(()=>recipesButton.IsEnabled,"Recipe picker still busy.");Click(recipesButton);
+            await Until(()=>objects.OwnedWindows.Any(w=>w.IsVisible&&w.Name=="RuleRecipesWindow"),"Pair recipe catalogue unavailable.");
+            recipes=objects.OwnedWindows.Single(w=>w.IsVisible&&w.Name=="RuleRecipesWindow");
+            Find<TextBox>(recipes,"RuleRecipeSearch").Text=EditorLocalization.Get("RuleRecipeContactTint");
+            var recipePair=Find<ComboBox>(recipes,"RuleRecipePair");
+            var fillPair=Find<Button>(recipes,"RuleRecipeFill");
+            await Until(()=>Find<ListBox>(recipes,"RuleRecipeList").Items.Count==1&&recipePair.Items.Count==2&&!fillPair.IsEnabled,
+                "Pair recipe requires explicit body selection.");
+            Find<TextBox>(recipes,"RuleRecipePairSearch").Text=b.Id.ToString();
+            await Until(()=>recipePair.Items.Count==1&&!fillPair.IsEnabled,"Pair recipe UUID search not exact.");
+            recipePair.SelectedIndex=0;
+            await Until(()=>fillPair.IsEnabled,"Reviewed body recipe unavailable.");Click(fillPair);
+            var formPair=Find<ComboBox>(objects,"RulePairOther");
+            await Until(()=>!recipes.IsVisible&&formPair.SelectedItem?.ToString()?.Contains(b.Id.ToString("N")[..8],StringComparison.Ordinal)==true,
+                "Recipe did not carry exact participant into editable form.");
+            if(!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke))throw new Exception("Pair recipe fill changed source.");
+            Click(Find<Button>(objects,"RuleCreate"));
+            await Until(()=>!objects.IsVisible&&!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Ready contact rule creation failed.");
+            var ruleGraph=editor.ObjectScriptDocumentForSmoke;
+            var ruleNode=ruleGraph.Nodes.Single(n=>n.Id==ruleGraph.Events.Single(e=>!baseline.Events.Any(old=>old.Id==e.Id)).EntryNodeId);
+            if(SceneGraphDraft.ReadId(ruleNode,"entity_id")!=b.Id||SceneGraphDraft.ReadId(ruleNode,"other_entity_id")!=wall.Id)
+                throw new Exception("Ready contact rule bound wrong object.");
+            Click(editor.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
+            await Until(()=>ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Ready contact rule not one Undo.");
         }
         finally
         {
@@ -820,7 +936,7 @@ public partial class MainWindow
             if(libraryEntry.Package?.Name!="Independent library toggle"||libraryEntry.Package.Events.Length!=2)
                 throw new Exception("Wrong library closure.");
             var duplicate=await ProjectObjectScriptLibrary.SaveNewAsync(project,package);
-            var corruptPath=Path.Combine(libraryFolder,"bad"+GraphObjectScriptPackageFile.Extension);
+            var corruptPath=Path.Combine(libraryFolder,"broken-package-invalid-fixture"+GraphObjectScriptPackageFile.Extension);
             await File.WriteAllTextAsync(corruptPath,"not JSON");
             var catalog=await ProjectObjectScriptLibrary.ReadCatalogAsync(project);
             if(catalog.Incomplete||catalog.Entries.Length!=3||catalog.Entries.Count(e=>e.Package is null)!=1||
@@ -834,7 +950,17 @@ public partial class MainWindow
             var libraryList=Find<ListBox>(library,"ObjectScriptLibraryList");
             var libraryConfirm=Find<Button>(library,"ObjectScriptLibraryConfirm");
             await Until(()=>libraryList.Items.Count==3,"Library catalogue incomplete.");
-            Find<TextBox>(library,"ObjectScriptLibrarySearch").Text="bad";
+            var eventFilter=Find<ComboBox>(library,"ObjectScriptLibraryEvent");
+            var compatibleOnly=Find<CheckBox>(library,"ObjectScriptLibraryCompatible");
+            eventFilter.SelectedIndex=(int)GraphRuleRecipeCatalog.EventCategory.Animation;
+            await Until(()=>libraryList.Items.Count==0&&!libraryConfirm.IsEnabled,"Animation filter accepted keyboard packages.");
+            eventFilter.SelectedIndex=(int)GraphRuleRecipeCatalog.EventCategory.Keyboard;
+            compatibleOnly.IsChecked=true;
+            await Until(()=>libraryList.Items.Count==2&&libraryConfirm.IsEnabled,"Keyboard availability filter lost valid packages.");
+            eventFilter.SelectedIndex=0;
+            compatibleOnly.IsChecked=false;
+            await Until(()=>libraryList.Items.Count==3,"Reset lost invalid catalog row.");
+            Find<TextBox>(library,"ObjectScriptLibrarySearch").Text=Path.GetFileName(corruptPath);
             await Until(()=>libraryList.Items.Count==1&&!libraryConfirm.IsEnabled,"Corrupt source selectable.");
             Find<TextBox>(library,"ObjectScriptLibrarySearch").Text="Independent library toggle";
             await Until(()=>libraryList.Items.Count==1&&libraryConfirm.IsEnabled,"Library search did not return selected script.");
@@ -1187,7 +1313,7 @@ public partial class MainWindow
         var graph=SceneGraphDraft.Create("Recipes",[a],sceneEntities:[a,plain],sceneAnimations:[a],
             sceneLights:[a],sceneEmitters:[a],dynamicBodies:[a],transformTargets:[a]);
         var before=graph.Document;
-        var catalogue=GraphRuleRecipeCatalog.All().Where(r=>r.Parameter==GraphRuleRecipeCatalog.ParameterUse.None&&r.Animation==GraphRuleRecipeCatalog.AnimationUse.None).ToArray();
+        var catalogue=GraphRuleRecipeCatalog.All().Where(r=>r.Parameter==GraphRuleRecipeCatalog.ParameterUse.None&&r.Animation==GraphRuleRecipeCatalog.AnimationUse.None&&!SceneGraphDraft.IsContactEvent(r.Event)).ToArray();
         if(catalogue.Length!=26||catalogue.Select(r=>r.Id).Distinct().Count()!=catalogue.Length||
             GraphRuleRecipeCatalog.Compatible(graph,a).Length!=catalogue.Length||
             GraphRuleRecipeCatalog.Compatible(graph,plain).Any(r=>r.Id is not ("DelayedHide" or "DelayedShow" or "KeyReveal" or "KeyHide" or "KeyGhost" or "ReleaseOpaque" or "KeyMirror" or "KeyFocus")))
@@ -1875,6 +2001,31 @@ public partial class MainWindow
             [new(GraphNodeTypes.SetVisible)],[],null,"",0,pairOther:b);
         if(GraphMechanicRecipeCatalog.Compatible(mechGraph,a).Any(m=>m.First==GraphNodeTypes.ContactEnter))
             throw new Exception("Two individually free events do not imply a common free pair.");
+        var recipes=SceneGraphDraft.Create("Pair recipes",[sensor],sceneEntities:[a,b,wall,sensor,plain],
+            dynamicBodies:[a,b],solidBodies:[a,b,wall],sceneLights:[a],sceneEmitters:[a]);
+        var recipeSource=recipes.Document;
+        var available=GraphRuleRecipeCatalog.Compatible(recipes,a).Where(r=>SceneGraphDraft.IsContactEvent(r.Event)).ToArray();
+        if(available.Length!=8||GraphRuleRecipeCatalog.Compatible(recipes,plain).Any(r=>SceneGraphDraft.IsContactEvent(r.Event)))
+            throw new Exception("Ready pair recipe catalogue or compatibility differs.");
+        foreach(var recipe in available)
+        {
+            var other=GraphNodeTypes.IsSensorEvent(recipe.Event)?sensor:wall;
+            try{GraphRuleRecipeCatalog.Bind(recipes,a,recipe,null,pairOther:plain);throw new Exception("Invalid pair accepted.");}
+            catch(InvalidOperationException){}
+            var filled=GraphRuleRecipeCatalog.Bind(recipes,a,recipe,null,pairOther:other);
+            if(filled.PairOther!=other||!ReferenceEquals(recipeSource,recipes.Document)||
+                Enum.GetValues<GraphRuleRecipeCatalog.EventCategory>().Skip(1).Count(c=>GraphRuleRecipeCatalog.Matches(recipe,c))!=1)
+                throw new Exception("Pair recipe preview or category differs.");
+            var id=recipes.CreateObjectRule(a,recipe.Title,recipe.Event,"",filled.Actions,filled.Otherwise,null,"",0,pairOther:filled.PairOther);
+            var run=recipes.Compile().Instantiate();run.Start();
+            var physical=GraphNodeTypes.IsSensorEvent(recipe.Event)?GraphContactPair.Create(sensor,a,true):GraphContactPair.Create(a,wall);
+            bool enter=recipe.Event is GraphNodeTypes.ContactEnter or GraphNodeTypes.SensorEnter;
+            var commands=run.ContactChanged(physical,enter,GraphCompiler.MaxNodes).Commands;
+            if(commands.Length!=filled.Actions.Count||commands.Any(c=>c.EntityId!=a)||
+                GraphObjectScriptPairBindings.Read(recipes.ExportObjectScript(id,a,recipe.Title)).Single().Source!=other)
+                throw new Exception("Ready pair rule dispatch or portable binding differs: "+recipe.Id);
+            recipes.Undo(false);if(!ReferenceEquals(recipeSource,recipes.Document))throw new Exception("Pair recipe not one Undo.");
+        }
     }
 
     /// <summary>Animation rule event identity is scoped to the selected object's exact clip or marker.</summary>
@@ -1964,10 +2115,9 @@ public partial class MainWindow
         RejectAttach(null);RejectAttach(new Dictionary<Guid,Guid>{{sensor,wall2},{wall,sensor2}});
         RejectAttach(new Dictionary<Guid,Guid>{{sensor,sensor2},{wall,sensor2}});
         RejectAttach(new Dictionary<Guid,Guid>{{sensor,sensor2},{wall,b}});
-        RejectAttach(exact,true);
         receiver.ValidateObjectScriptAttachment(package,b,animationBindings:animations,pairBindings:exact);
         if(!ReferenceEquals(baseline,receiver.Document)||!ReferenceEquals(original,source.Document))throw new Exception("Pair review altered graph.");
-        var copy=receiver.AttachObjectScript(package,b,animationBindings:animations,pairBindings:exact);
+        var copy=receiver.AttachObjectScript(package,b,track:true,animationBindings:animations,pairBindings:exact);
         var executor=receiver.Compile().Instantiate();executor.Start();
         var sensorPair=GraphContactPair.Create(sensor2,b,true);
         if(executor.ContactChanged(sensorPair,true,GraphCompiler.MaxNodes).Commands.Single() is not
@@ -1997,6 +2147,60 @@ public partial class MainWindow
             throw new Exception("Symmetric contact copy lost actual owner/physical role.");
         copyDraft.Undo(false);
         if(!ReferenceEquals(beforeCopy,copyDraft.Document))throw new Exception("Symmetric copy not one Undo.");
+
+        // One file revision can extend both exact copies without assigning any new external identity.
+        var initial=source.ExportObjectScript(first,a,"Tracked pair",[contact,animation]);
+        Guid c=Guid.NewGuid(),wall3=Guid.NewGuid(),sensor3=Guid.NewGuid(),clip3=Guid.NewGuid();
+        var tracked=SceneGraphDraft.Create("Tracked pairs",[sensor2,sensor3],sceneEntities:[b,c,wall2,wall3,sensor2,sensor3],
+            dynamicBodies:[b,c],solidBodies:[b,c,wall2,wall3],sceneAnimations:[b,c],
+            animationClips:new Dictionary<Guid,IReadOnlySet<Guid>>{{b,new HashSet<Guid>{clip2}},{c,new HashSet<Guid>{clip3}}});
+        tracked.AttachObjectScript(initial,b,track:true,animationBindings:animations,pairBindings:exact);
+        var exactC=new Dictionary<Guid,Guid>{{sensor,sensor3},{wall,wall3}};
+        tracked.AttachObjectScript(initial,c,track:true,animationBindings:new Dictionary<GraphObjectScriptAnimationBindings.Key,Guid>{{new("clip_id",clip),clip3}},pairBindings:exactC);
+        var beforeUpdate=tracked.Document;
+        var tone=package.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.SetOpacity&&n.Properties["percent"].GetInt32()==44);
+        var revision=package with{Nodes=package.Nodes.Select(n=>n.Id==tone.Id?
+            n with{Properties=new(n.Properties){["percent"]=System.Text.Json.JsonSerializer.SerializeToElement(62)}}:n).ToArray()};
+        var reviewed=tracked.CompareScriptFile(revision);
+        if(reviewed.Matched!=2||reviewed.Skipped!=0||reviewed.Edits.Count!=4||
+            !ReferenceEquals(beforeUpdate,tracked.Document)||
+            reviewed.Edits.Single(e=>e.Owner==b&&e.IsWiring).EventPairs![second].Other!=sensor2||
+            reviewed.Edits.Single(e=>e.Owner==c&&e.IsWiring).EventPairs![second].Other!=sensor3)
+            throw new Exception("Shared pair event extension lost instance-specific participant.");
+        var selected=reviewed.Edits.Where(e=>e.Owner==b).ToArray();
+        tracked.ApplyScriptFile(reviewed,selected);
+        var afterB=tracked.Document;
+        var runtime=tracked.Compile().Instantiate();runtime.Start();
+        if(runtime.ContactChanged(GraphContactPair.Create(sensor2,b,true),false,GraphCompiler.MaxNodes).Commands.Single().Visible||
+            runtime.ContactChanged(GraphContactPair.Create(sensor3,c,true),false,GraphCompiler.MaxNodes).Commands.Length!=0||
+            runtime.ContactChanged(GraphContactPair.Create(b,wall2),true,GraphCompiler.MaxNodes).Commands.Single().Value!=62||
+            runtime.ContactChanged(GraphContactPair.Create(c,wall3),true,GraphCompiler.MaxNodes).Commands.Single().Value!=44||
+            runtime.AnimationCompleted(b,clip2,GraphCompiler.MaxNodes).Commands.Single().Value!=77||
+            tracked.CompareScriptFile(revision).Edits.Count!=2)
+            throw new Exception("Pair update overwrote local bindings, clip, or unselected copy.");
+        tracked.Undo(false);
+        if(!ReferenceEquals(beforeUpdate,tracked.Document))throw new Exception("Tracked pair update not one Undo.");
+        tracked.Undo(true);
+        if(!ReferenceEquals(afterB,tracked.Document))throw new Exception("Tracked pair update Redo lost identity.");
+        var occupiedExit=tracked.CreateObjectRule(c,"Local exit",GraphNodeTypes.SensorExit,"",
+            [new(GraphNodeTypes.SetVisible,Visible:true)],[],null,"",0,pairOther:sensor3);
+        if(tracked.CompareScriptFile(revision) is not {Matched:1,Skipped:1,Edits.Count:0}||tracked.Find(occupiedExit) is null)
+            throw new Exception("Tracked revision displaced occupied local pair event.");
+        tracked.Undo(false);
+        var rest=tracked.CompareScriptFile(revision);tracked.ApplyScriptFile(rest,rest.Edits);
+        var persisted=GraphJson.Parse(GraphJson.Serialize(tracked.Document));
+        tracked=new SceneGraphDraft(persisted,[sensor2,sensor3],sceneEntities:[b,c,wall2,wall3,sensor2,sensor3],
+            dynamicBodies:[b,c],solidBodies:[b,c,wall2,wall3],sceneAnimations:[b,c],
+            animationClips:new Dictionary<Guid,IReadOnlySet<Guid>>{{b,new HashSet<Guid>{clip2}},{c,new HashSet<Guid>{clip3}}});
+        if(tracked.CompareScriptFile(revision) is not {Matched:2,Skipped:0,Edits.Count:0})
+            throw new Exception("Tracked pair anchors were not persisted.");
+        Guid changedSymbol=Guid.NewGuid();
+        var changedPair=revision with{Nodes=revision.Nodes.Select(n=>n.NodeTypeId==GraphNodeTypes.ContactEnter?
+            n with{Properties=new(n.Properties){["other_entity_id"]=System.Text.Json.JsonSerializer.SerializeToElement(changedSymbol)}}:n).ToArray()};
+        changedPair=GraphObjectScriptPairBindings.Write(changedPair,GraphObjectScriptPairBindings.Slots(changedPair.Nodes));
+        if(tracked.CompareScriptFile(changedPair) is not {Matched:0,Skipped:2,Edits.Count:0})
+            throw new Exception("Incoming source counterpart silently remapped.");
+        if(!ReferenceEquals(original,source.Document))throw new Exception("Tracked updates mutated source package graph.");
     }
 
     /// <summary>V5 slots are explicit, grouped and never interpreted as an asset with the same name.</summary>
@@ -2522,6 +2726,7 @@ public partial class MainWindow
         VerifyGameplayFunctionRecipes();
         VerifyStateFunctionRecipes();
         VerifyMotionFunctionRecipes();
+        VerifyProgressionFunctionRecipes();
     }
 
     /// <summary>Exercise each independent gameplay package through the actual import, call and runtime boundary values.</summary>
@@ -2623,6 +2828,46 @@ public partial class MainWindow
         Check("GraphRecipeNear",[2,5,2],[0]);Check("GraphRecipeNear",[8,5,2],[0]);Check("GraphRecipeNear",[5,5,-1],[0]);
         Check("GraphRecipeNear",[int.MaxValue,int.MinValue,int.MaxValue],[0]);Check("GraphRecipeNear",[int.MinValue,int.MaxValue,int.MaxValue],[0]);
         Check("GraphRecipeNear",[int.MaxValue,int.MaxValue-1,2],[1]);Check("GraphRecipeNear",[int.MinValue,int.MinValue+1,2],[1]);
+    }
+
+    /// <summary>Exercise each new economy package through its actual import, isolated call, and boundary values.</summary>
+    private static void VerifyProgressionFunctionRecipes()
+    {
+        var catalog=GraphFunctionRecipeCatalog.CreateProgression();
+        var functions=new SceneGraphDraft(catalog,[]).LocalFunctions();
+        if(functions.Length!=6||catalog.Variables.Length!=0)throw new Exception("Progression catalog scope.");
+        void Check(string key,int[] args,int[] expected)
+        {
+            var function=functions.Single(f=>f.Name==EditorLocalization.Get(key));var package=GraphFunctionPackage.Capture(catalog,function.Id);
+            var draft=SceneGraphDraft.Create("Progression function",[]);var start=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
+            var inputs=function.Inputs.Select((p,i)=>(p.Id,Value:System.Text.Json.JsonSerializer.SerializeToElement(args[i]))).ToDictionary(p=>p.Id,p=>p.Value);
+            var outputs=function.Outputs.Select((p,i)=>(p.Id,Name:"Result "+i)).ToDictionary(p=>p.Id,p=>p.Name);
+            draft.InsertReadyFunction(package,start,"out",new(){X=500,Y=800},new(){X=500,Y=100},new(inputs,new Dictionary<Guid,Guid>(),outputs));
+            var instance=draft.Compile().Instantiate();instance.Start();
+            var actual=expected.Select((_,i)=>instance.ReadInt(draft.Document.Variables.Single(v=>v.Name=="Result "+i).Id)).ToArray();
+            if(!actual.SequenceEqual(expected))throw new Exception(key+" ["+string.Join(",",args)+"] -> "+string.Join(",",actual));
+        }
+        Check("GraphRecipeExperienceLevels",[250,100],[2,50,1]);Check("GraphRecipeExperienceLevels",[10,100],[0,10,1]);
+        Check("GraphRecipeExperienceLevels",[int.MaxValue,1],[int.MaxValue,0,1]);Check("GraphRecipeExperienceLevels",[25,0],[0,25,0]);
+        Check("GraphRecipeExperienceLevels",[int.MinValue,1],[0,int.MinValue,0]);
+        Check("GraphRecipeClaimOnce",[1,0],[1,1]);Check("GraphRecipeClaimOnce",[1,1],[0,1]);Check("GraphRecipeClaimOnce",[0,0],[0,0]);
+        Check("GraphRecipeClaimOnce",[0,-1],[0,1]);Check("GraphRecipeClaimOnce",[-1,0],[1,1]);
+        Check("GraphRecipeRewardMultiplier",[5,4,50],[20,1]);Check("GraphRecipeRewardMultiplier",[5,4,12],[12,1]);
+        Check("GraphRecipeRewardMultiplier",[int.MaxValue,int.MaxValue,int.MaxValue],[int.MaxValue,1]);
+        Check("GraphRecipeRewardMultiplier",[int.MaxValue,0,100],[0,1]);Check("GraphRecipeRewardMultiplier",[-1,2,100],[0,0]);
+        Check("GraphRecipeRewardMultiplier",[5,-1,100],[0,0]);Check("GraphRecipeRewardMultiplier",[5,2,-1],[0,0]);
+        Check("GraphRecipeBatchCraft",[14,3,7],[4,2,1]);Check("GraphRecipeBatchCraft",[14,3,2],[2,8,1]);
+        Check("GraphRecipeBatchCraft",[int.MaxValue,int.MaxValue,int.MaxValue],[1,0,1]);Check("GraphRecipeBatchCraft",[int.MaxValue,1,int.MaxValue],[int.MaxValue,0,1]);
+        Check("GraphRecipeBatchCraft",[7,0,2],[0,7,0]);Check("GraphRecipeBatchCraft",[7,1,-1],[0,7,0]);
+        Check("GraphRecipeBatchCraft",[7,1,0],[0,7,1]);Check("GraphRecipeBatchCraft",[-1,2,3],[0,-1,0]);
+        Check("GraphRecipePriceDiscount",[99,10],[90,9,1]);Check("GraphRecipePriceDiscount",[101,33],[68,33,1]);
+        Check("GraphRecipePriceDiscount",[int.MaxValue,100],[0,int.MaxValue,1]);Check("GraphRecipePriceDiscount",[int.MaxValue,99],[21474837,2126008810,1]);
+        Check("GraphRecipePriceDiscount",[int.MaxValue,0],[int.MaxValue,0,1]);Check("GraphRecipePriceDiscount",[12,101],[12,0,0]);
+        Check("GraphRecipePriceDiscount",[12,-1],[12,0,0]);Check("GraphRecipePriceDiscount",[-1,10],[-1,0,0]);
+        Check("GraphRecipeStackTransfer",[8,7,10,5],[5,10,3]);Check("GraphRecipeStackTransfer",[2,0,10,5],[0,2,2]);
+        Check("GraphRecipeStackTransfer",[int.MaxValue,0,int.MaxValue,int.MaxValue],[0,int.MaxValue,int.MaxValue]);
+        Check("GraphRecipeStackTransfer",[int.MaxValue,int.MaxValue-1,int.MaxValue,int.MaxValue],[int.MaxValue-1,int.MaxValue,1]);
+        Check("GraphRecipeStackTransfer",[8,12,10,5],[8,12,0]);Check("GraphRecipeStackTransfer",[8,0,10,-1],[8,0,0]);
     }
 
     /// <summary>Transfer selected literals across independent branches and retain per-object state.</summary>

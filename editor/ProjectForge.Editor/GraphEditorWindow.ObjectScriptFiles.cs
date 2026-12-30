@@ -198,7 +198,7 @@ internal sealed partial class GraphEditorWindow
         var track = new CheckBox { Name="ObjectScriptTrack", Content=Label(T("ObjTrack")), IsChecked=true };
         body.Children.Add(track);
         var pairSlots=GraphObjectScriptPairBindings.Read(package);
-        if(pairSlots.Length>0){track.IsChecked=false;track.IsEnabled=false;body.Children.Add(Label(T("ObjPairTrackingUnavailable")));}
+        if(pairSlots.Length>0)body.Children.Add(Label(T("ObjPairTrackingHelp")));
         var fields = new List<TextBox>();
         var parameterTemplates=GraphObjectScriptPackageFile.PortableParameters(package);
         if (package.Variables.Length > 0)
@@ -378,6 +378,8 @@ internal sealed partial class GraphEditorWindow
                 }
                 if (SceneGraphDraft.ReadValue(node,"value") is {} literal) names.Add(literal);
                 if (added && edit.EventKeys?.TryGetValue(node.Id,out var eventKey)==true) names.Add(KeyLabel(eventKey));
+                if(added&&edit.EventPairs?.TryGetValue(node.Id,out var pair)==true)
+                    names.Add(T("RulePairOther")+": "+_scene.Entities.Single(e=>e.Id==pair.Other).Name+" ["+pair.Other.ToString("N")[..8]+"]");
                 if (added && edit.AddedEvents?.ContainsKey(node.Id)==true &&
                     GraphNodeNotes.Read(review.Package)?.GetValueOrDefault(node.Id) is {} note) names.Add(note);
                 return Name(id)+(names.Count==0 ? "" : " · "+string.Join(" · ",names));
@@ -400,7 +402,9 @@ internal sealed partial class GraphEditorWindow
             foreach(var change in group)
             {
                 var caption=change.IsWiring ? T("ObjWiring") : change.IsVariable ? T("ObjVariableDefault")+" · "+change.Type : NodeLabel(change.Type)+" · "+change.Field+" ["+change.Node.ToString("N")[..8]+"]";
-                var label=Label((change.Conflict ? "⚠ "+T("ObjLocalEdit")+" · " : "")+caption+"\n"+
+                string participants=change.PairParticipants is {Length:>0} peers?"\n"+T("ObjPairTrackingParticipants")+": "+
+                    string.Join(", ",peers.Select(id=>_scene.Entities.Single(e=>e.Id==id).Name+" ["+id.ToString("N")[..8]+"]")):"";
+                var label=Label((change.Conflict ? "⚠ "+T("ObjLocalEdit")+" · " : "")+caption+participants+"\n"+
                     (change.IsWiring ? WiringDiff(change) : EditorLocalization.Format("ObjFileValues",Value(change.Field,change.Baseline),
                         Value(change.Field,change.Local),Value(change.Field,change.Incoming))));
                 if(change.Conflict) label.Foreground=Brushes.Orange;
