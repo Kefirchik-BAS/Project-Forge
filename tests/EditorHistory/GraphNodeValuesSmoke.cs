@@ -898,7 +898,10 @@ public partial class MainWindow
         VerifyCompoundObjectConditions();
         VerifyObjectSnapshotRules();
         VerifyMovementRuleEvents();
+        VerifyObjectAnimationRuleEvents();
+        VerifyPortableAnimationBindings();
         VerifyObjectRuleRecipes();
+        VerifyAnimationRuleRecipes();
         VerifyParameterRuleRecipes();
         VerifyExplicitObjectRuleOwnership();
         VerifyPortableParameterWatchers();
@@ -912,7 +915,7 @@ public partial class MainWindow
         var graph=SceneGraphDraft.Create("Recipes",[a],sceneEntities:[a,plain],sceneAnimations:[a],
             sceneLights:[a],sceneEmitters:[a],dynamicBodies:[a],transformTargets:[a]);
         var before=graph.Document;
-        var catalogue=GraphRuleRecipeCatalog.All().Where(r=>r.Parameter==GraphRuleRecipeCatalog.ParameterUse.None).ToArray();
+        var catalogue=GraphRuleRecipeCatalog.All().Where(r=>r.Parameter==GraphRuleRecipeCatalog.ParameterUse.None&&r.Animation==GraphRuleRecipeCatalog.AnimationUse.None).ToArray();
         if(catalogue.Length!=14||catalogue.Select(r=>r.Id).Distinct().Count()!=catalogue.Length||
             GraphRuleRecipeCatalog.Compatible(graph,a).Length!=catalogue.Length||
             GraphRuleRecipeCatalog.Compatible(graph,plain).Any(r=>r.Id is not ("DelayedHide" or "DelayedShow" or "KeyReveal")))
@@ -949,6 +952,55 @@ public partial class MainWindow
                     throw new Exception("Already used event exposed in recipes.");
             }
             graph.Undo(false);if(!ReferenceEquals(before,graph.Document))throw new Exception("Recipe not one Undo.");
+        }
+    }
+
+    /// <summary>Ready animated rules bind exact event and action slots and create ordinary executable nodes.</summary>
+    private static void VerifyAnimationRuleRecipes()
+    {
+        Guid a=Guid.NewGuid(),b=Guid.NewGuid(),clip=Guid.NewGuid(),nextClip=Guid.NewGuid(),foreignClip=Guid.NewGuid(),marker=Guid.NewGuid();
+        var graph=SceneGraphDraft.Create("Animated recipes",[a],sceneEntities:[a,b],sceneAnimations:[a,b],
+            sceneEmitters:[a],sceneLights:[a],animationClips:new Dictionary<Guid,IReadOnlySet<Guid>>
+            {{a,new HashSet<Guid>{clip,nextClip}},{b,new HashSet<Guid>{foreignClip}}},
+            animationMarkers:new Dictionary<Guid,IReadOnlySet<Guid>>{{a,new HashSet<Guid>{marker}}});
+        var before=graph.Document;
+        var recipes=GraphRuleRecipeCatalog.All().Where(r=>r.Animation!=GraphRuleRecipeCatalog.AnimationUse.None).ToArray();
+        if(recipes.Length!=9||recipes.Any(r=>!GraphRuleRecipeCatalog.Compatible(graph,a).Any(x=>x.Id==r.Id))||
+            GraphRuleRecipeCatalog.Compatible(graph,b).Any(r=>r.Id is "FinishNext" or "MarkerSound" or "MarkerBurst" or "MarkerLight" or "TriggerClip"))
+            throw new Exception("Animation recipe compatibility differs.");
+        foreach(var recipe in recipes)
+        {
+            Guid? eventId=recipe.Animation.HasFlag(GraphRuleRecipeCatalog.AnimationUse.Event)?
+                recipe.Event==GraphNodeTypes.AnimationCompleted?clip:marker:null;
+            Guid? actionClip=recipe.Animation.HasFlag(GraphRuleRecipeCatalog.AnimationUse.Clip)?nextClip:null;
+            try
+            {
+                GraphRuleRecipeCatalog.Bind(graph,a,recipe,null,eventId.HasValue?foreignClip:null,actionClip.HasValue?foreignClip:null);
+                throw new Exception("Foreign animation recipe slot accepted.");
+            }
+            catch(InvalidOperationException){}
+            var filled=GraphRuleRecipeCatalog.Bind(graph,a,recipe,null,eventId,actionClip);
+            if(filled.AnimationEvent!=eventId)throw new Exception("Animation event slot lost.");
+            var entry=graph.CreateObjectRule(a,recipe.Title,recipe.Event,"K",filled.Actions,filled.Otherwise,null,"",0,
+                timerTicks:recipe.Ticks,timerRepeat:recipe.Repeat,animationEventId:filled.AnimationEvent);
+            var world=graph.Compile().Instantiate();world.Start();
+            var commands=recipe.Event switch
+            {
+                GraphNodeTypes.TriggerEnter=>world.Enter(a).Commands,
+                GraphNodeTypes.KeyDown=>world.KeyChanged("K",true,GraphCompiler.MaxNodes).Commands,
+                GraphNodeTypes.MovementStart=>world.MovementChanged(true,GraphCompiler.MaxNodes).Commands,
+                GraphNodeTypes.MovementStop=>world.MovementChanged(false,GraphCompiler.MaxNodes).Commands,
+                GraphNodeTypes.AnimationCompleted=>world.AnimationCompleted(a,clip,GraphCompiler.MaxNodes).Commands,
+                GraphNodeTypes.AnimationMarker=>world.AnimationMarker(a,marker,GraphCompiler.MaxNodes).Commands,
+                _=>throw new Exception("Unexpected animation recipe event.")
+            };
+            if(commands.Length!=1||commands[0].EntityId!=a||actionClip.HasValue&&
+                (commands[0].Kind!=GraphGameCommandKind.SelectAnimation||commands[0].AnimationClipId!=actionClip))
+                throw new Exception("Animation recipe dispatch differs for "+recipe.Id);
+            var package=graph.ExportObjectScript(entry,a,recipe.Title);
+            if(package.Metadata?.GetProperty(GraphObjectScriptPackageFile.VersionKey).GetInt32()!=5)
+                throw new Exception("Animation recipe not portable.");
+            graph.Undo(false);if(!ReferenceEquals(before,graph.Document))throw new Exception("Animation recipe not one Undo.");
         }
     }
 
@@ -1028,6 +1080,23 @@ public partial class MainWindow
         var scene=await _projectService.LoadMainSceneAsync(project);
         var a=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Same"},new ForgeTransform2D(0,0,0,1,1));
         var b=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Same"},new ForgeTransform2D(32,0,0,1,1));
+        Guid finishClip=Guid.NewGuid(),loopClip=Guid.NewGuid(),otherClip=Guid.NewGuid();
+        var marker=new AnimationFrameMarker(Guid.NewGuid(),"Pulse");
+        var otherMarker=new AnimationFrameMarker(Guid.NewGuid(),"Pulse");
+        const string framePath="Assets/Sprites/rule-animation.png";
+        var imagePath=Path.Combine(Path.GetDirectoryName(project.ProjectFilePath)!,framePath);
+        Directory.CreateDirectory(Path.GetDirectoryName(imagePath)!);
+        using(var bitmap=new SkiaSharp.SKBitmap(8,8))
+        {
+            bitmap.Erase(SkiaSharp.SKColors.Blue);
+            using var image=SkiaSharp.SKImage.FromBitmap(bitmap);
+            using var bytes=image.Encode(SkiaSharp.SKEncodedImageFormat.Png,100);
+            File.WriteAllBytes(imagePath,bytes.ToArray());
+        }
+        a=new SceneAnimationLibrary(finishClip,[new(finishClip,"Pulse",new([framePath],8,false,Markers:[marker])),
+            new(loopClip,"Loop",new([framePath],8,true))]).Write(ForgeSceneSprite2D.Write(a,framePath));
+        b=new SceneAnimationLibrary(otherClip,[new(otherClip,"Pulse",new([framePath],8,false,Markers:[otherMarker]))])
+            .Write(ForgeSceneSprite2D.Write(b,framePath));
         scene=scene with{Entities=[a,b]};await _projectService.SaveSceneAsync(project,scene);
         scene=await _projectService.LoadMainSceneAsync(project);
         var graph=SceneGraphDraft.Create(scene.Name,[],sceneEntities:[a.Id,b.Id]);
@@ -1193,6 +1262,76 @@ public partial class MainWindow
             await Until(()=>ReferenceEquals(recharge,editor.ObjectScriptDocumentForSmoke),"Pure UI attachment not one Undo.");
             Click(editor.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
             await Until(()=>ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Pure UI creation not one Undo.");
+            objects=await OpenObjects();Select(objects,a.Id);
+            var events=Find<ComboBox>(objects,"RuleEvent");
+            var eventNames=events.Items.Cast<object>().Select(o=>o.ToString()!).ToArray();
+            if(!eventNames.Any(n=>n.Contains(finishClip.ToString("N")[..8]))||
+                eventNames.Any(n=>n.Contains(loopClip.ToString("N")[..8])||n.Contains(otherClip.ToString("N")[..8])||n.Contains(otherMarker.Id.ToString("N")[..8])))
+                throw new Exception("Animation event picker is not scoped to exact non-loop clip.");
+            events.SelectedItem=events.Items.Cast<object>().Single(o=>o.ToString()!.Contains(marker.Id.ToString("N")[..8]));
+            Find<TextBox>(objects,"RuleTitle").Text="Pulse marker";
+            Click(Find<Button>(objects,"RuleCreate"));
+            await Until(()=>!objects.IsVisible&&!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Animation rule UI creation failed.");
+            var markerRule=editor.ObjectScriptDocumentForSmoke.Events.Single(e=>!baseline.Events.Any(old=>old.Id==e.Id));
+            var markerNode=editor.ObjectScriptDocumentForSmoke.Nodes.Single(n=>n.Id==markerRule.EntryNodeId);
+            if(markerRule.EventTypeId!=GraphNodeTypes.AnimationMarker||SceneGraphDraft.ReadId(markerNode,"marker_id")!=marker.Id||
+                SceneGraphDraft.ReadId(markerNode,"entity_id")!=a.Id)
+                throw new Exception("Animation picker used name instead of exact marker identity.");
+            var markerGraph=editor.ObjectScriptDocumentForSmoke;
+            editor.ObjectScriptPackagePathForSmoke=Path.Combine(root.FullName,Guid.NewGuid()+"-animation"+GraphObjectScriptPackageFile.Extension);
+            objects=await OpenObjects();Select(objects,a.Id);
+            refs=Find<ListBox>(objects,"ObjectScriptsReferences");
+            refs.SelectedItem=refs.Items.Cast<object>().Single(o=>o.ToString()!.Contains(markerNode.Id.ToString("N")[..8]));
+            var exportMarker=Find<Button>(objects,"ObjectScriptSaveFile");
+            await Until(()=>exportMarker.IsEnabled,"Animation script export unavailable.");Click(exportMarker);
+            await Until(()=>objects.OwnedWindows.Any(w=>w.IsVisible&&w.Name=="ObjectScriptExportReview"),"Animation export review unavailable.");
+            export=objects.OwnedWindows.Single(w=>w.IsVisible&&w.Name=="ObjectScriptExportReview");
+            var exportConfirmation=Find<Button>(export,"ObjectScriptExportConfirm");
+            await Until(()=>exportConfirmation.IsEnabled&&Find<TextBlock>(export,"ObjectScriptExportSummary").Text!.Contains("Pulse"),"Animation slot caption missing.");
+            Click(exportConfirmation);
+            await Until(()=>!export.IsVisible&&File.Exists(editor.ObjectScriptPackagePathForSmoke),"Animation package not saved.");
+            Select(objects,b.Id);
+            var attachAnimation=Find<Button>(objects,"ObjectScriptAttachFile");
+            await Until(()=>attachAnimation.IsEnabled,"Animation attach action unavailable.");Click(attachAnimation);
+            await Until(()=>objects.OwnedWindows.Any(w=>w.IsVisible&&w.Name=="ObjectScriptAttachReview"),"Animation attach review unavailable.");
+            attach=objects.OwnedWindows.Single(w=>w.IsVisible&&w.Name=="ObjectScriptAttachReview");
+            var animationField=Find<ComboBox>(attach,"ObjectScriptAnimationBinding0");
+            var animationConfirm=Find<Button>(attach,"ObjectScriptAttachConfirm");
+            if(animationField.SelectedIndex!=-1||animationConfirm.IsEnabled||animationField.Items.Count!=1||
+                !animationField.Items.Cast<object>().Single().ToString()!.Contains(otherMarker.Id.ToString("N")[..8]))
+                throw new Exception("Animation binding was inferred or exposed a foreign slot.");
+            animationField.SelectedIndex=0;
+            await Until(()=>animationConfirm.IsEnabled,"Exact animation binding rejected.");Click(animationConfirm);
+            await Until(()=>!objects.IsVisible&&!ReferenceEquals(markerGraph,editor.ObjectScriptDocumentForSmoke),"Animation attachment not published.");
+            var attachedMarker=editor.ObjectScriptDocumentForSmoke.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.AnimationMarker&&
+                SceneGraphDraft.ReadId(n,"entity_id")==b.Id);
+            if(SceneGraphDraft.ReadId(attachedMarker,"marker_id")!=otherMarker.Id)
+                throw new Exception("Attached marker identity differs.");
+            Click(editor.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
+            await Until(()=>ReferenceEquals(markerGraph,editor.ObjectScriptDocumentForSmoke),"Animation attachment not one Undo.");
+            Click(editor.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
+            await Until(()=>ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Animation UI rule not one Undo.");
+            (objects,recipes)=await Open("FinishNext");
+            var eventChoice=Find<ComboBox>(recipes,"RuleRecipeAnimationEvent");
+            var clipChoice=Find<ComboBox>(recipes,"RuleRecipeAnimationClip");
+            if(eventChoice.Items.Count!=1||clipChoice.Items.Count!=1||
+                !eventChoice.SelectedItem!.ToString()!.Contains(finishClip.ToString("N")[..8])||
+                !clipChoice.SelectedItem!.ToString()!.Contains(loopClip.ToString("N")[..8]))
+                throw new Exception("Completion recipe offered loop source, repeated clip or foreign animation.");
+            Click(Find<Button>(recipes,"RuleRecipeFill"));
+            await Until(()=>!recipes.IsVisible&&Find<TextBox>(objects,"RuleTitle").Text==EditorLocalization.Get("RuleRecipeFinishNext")&&
+                Find<ComboBox>(objects,"RuleEvent").SelectedItem?.ToString()?.Contains(finishClip.ToString("N")[..8])==true,
+                "Animation recipe failed to fill exact event.");
+            if(!Find<ComboBox>(objects,"RuleAnimationClip").SelectedItem!.ToString()!.Contains(loopClip.ToString("N")[..8]))
+                throw new Exception("Animation action card lost clip binding.");
+            Click(Find<Button>(objects,"RuleCreate"));
+            await Until(()=>!objects.IsVisible&&!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Animation recipe creation failed.");
+            var recipeGraph=editor.ObjectScriptDocumentForSmoke;
+            var selectedClip=recipeGraph.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.SelectAnimation);
+            if(SceneGraphDraft.ReadId(selectedClip,"clip_id")!=loopClip||SceneGraphDraft.ReadId(selectedClip,"entity_id")!=a.Id)
+                throw new Exception("Animation action selected foreign or wrong clip.");
+            Click(editor.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
+            await Until(()=>ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Animation recipe not one Undo.");
 
         }
         finally{editor.Close(false);await opened;}
@@ -1359,6 +1498,120 @@ public partial class MainWindow
             SceneGraphDraft.ObjectRuleBranchOwner(source.Document,copy)!=b)
             throw new Exception("Copied watcher didn't adopt its target parameter range.");
         source.Undo(false);if(!ReferenceEquals(authored,source.Document))throw new Exception("Watcher copy not one Undo.");
+    }
+
+    /// <summary>Animation rule event identity is scoped to the selected object's exact clip or marker.</summary>
+    private static void VerifyObjectAnimationRuleEvents()
+    {
+        Guid a=Guid.NewGuid(),b=Guid.NewGuid(),clip=Guid.NewGuid(),otherClip=Guid.NewGuid(),marker=Guid.NewGuid(),otherMarker=Guid.NewGuid();
+        var graph=SceneGraphDraft.Create("Animation rules",[],sceneEntities:[a,b],sceneAnimations:[a,b],
+            animationClips:new Dictionary<Guid,IReadOnlySet<Guid>>{{a,new HashSet<Guid>{clip}},{b,new HashSet<Guid>{otherClip}}},
+            animationMarkers:new Dictionary<Guid,IReadOnlySet<Guid>>{{a,new HashSet<Guid>{marker}},{b,new HashSet<Guid>{otherMarker}}});
+        var initial=graph.Document;
+        try
+        {
+            graph.CreateObjectRule(a,"Foreign clip",GraphNodeTypes.AnimationCompleted,"",
+                [new(GraphNodeTypes.SetVisible,Visible:false)],[],null,"",0,animationEventId:otherClip);
+            throw new Exception("Foreign clip accepted.");
+        }
+        catch(InvalidOperationException){}
+        if(!ReferenceEquals(initial,graph.Document)||!graph.ObjectAnimationEvents(a,GraphNodeTypes.AnimationCompleted).SequenceEqual([clip]))
+            throw new Exception("Animation event availability differs.");
+        Guid finish=graph.CreateObjectRule(a,"Finish",GraphNodeTypes.AnimationCompleted,"",
+            [new(GraphNodeTypes.SetVisible,Visible:false)],[],null,"",0,animationEventId:clip);
+        Guid frame=graph.CreateObjectRule(a,"Marker",GraphNodeTypes.AnimationMarker,"",
+            [new(GraphNodeTypes.SetOpacity,37)],[],null,"",0,animationEventId:marker);
+        if(SceneGraphDraft.ObjectRuleBranchOwner(graph.Document,finish)!=a||SceneGraphDraft.ObjectRuleBranchOwner(graph.Document,frame)!=a||
+            graph.ObjectAnimationEvents(a,GraphNodeTypes.AnimationCompleted).Length!=0||graph.ObjectAnimationEvents(a,GraphNodeTypes.AnimationMarker).Length!=0||
+            !graph.ObjectAnimationEvents(b,GraphNodeTypes.AnimationMarker).SequenceEqual([otherMarker]))
+            throw new Exception("Animation events did not preserve ownership/unique identities.");
+        var world=graph.Compile().Instantiate();world.Start();
+        if(world.AnimationCompleted(b,otherClip,GraphCompiler.MaxNodes).Commands.Length!=0||
+            world.AnimationCompleted(a,clip,GraphCompiler.MaxNodes).Commands.Single() is not {Kind:GraphGameCommandKind.SetVisible,EntityId:var hidden,Visible:false}||hidden!=a||
+            world.AnimationMarker(a,marker,GraphCompiler.MaxNodes).Commands.Single() is not {Kind:GraphGameCommandKind.SetOpacity,EntityId:var dim,Value:37}||dim!=a)
+            throw new Exception("Animation rule dispatch selected wrong object.");
+        graph.Undo(false);if(!graph.ObjectAnimationEvents(a,GraphNodeTypes.AnimationMarker).SequenceEqual([marker]))
+            throw new Exception("Marker rule Undo did not restore availability.");
+    }
+
+    /// <summary>V5 slots are explicit, grouped and never interpreted as an asset with the same name.</summary>
+    private static void VerifyPortableAnimationBindings()
+    {
+        Guid a=Guid.NewGuid(),b=Guid.NewGuid(),c=Guid.NewGuid(),clip=Guid.NewGuid(),otherClip=Guid.NewGuid(),secondClip=Guid.NewGuid(),marker=Guid.NewGuid(),otherMarker=Guid.NewGuid();
+        var graph=SceneGraphDraft.Create("Animation bindings",[],sceneEntities:[a,b,c],sceneAnimations:[a,b],
+            animationClips:new Dictionary<Guid,IReadOnlySet<Guid>>{{a,new HashSet<Guid>{clip}},{b,new HashSet<Guid>{otherClip,secondClip}}},
+            animationMarkers:new Dictionary<Guid,IReadOnlySet<Guid>>{{a,new HashSet<Guid>{marker}},{b,new HashSet<Guid>{otherMarker}}});
+        var finish=graph.CreateObjectRule(a,"Finish",GraphNodeTypes.AnimationCompleted,"",
+            [new(GraphNodeTypes.SetVisible,Visible:false)],[],null,"",0,animationEventId:clip);
+        var frame=graph.CreateObjectRule(a,"Marker",GraphNodeTypes.AnimationMarker,"",
+            [new(GraphNodeTypes.SetOpacity,37)],[],null,"",0,animationEventId:marker);
+        var select=graph.AddNode(GraphNodeTypes.SelectAnimation,900,60);
+        graph.SetProperties(select,"",a,0,animationClipId:clip);
+        var visible=graph.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.SetVisible).Id;
+        var end=graph.Document.Connections.Single(e=>e.FromNodeId==visible&&e.FromPortId=="out").ToNodeId;
+        graph.Connect(visible,"out",select);graph.Connect(select,"out",end);
+        var original=graph.Document;
+        var clipKey=new GraphObjectScriptAnimationBindings.Key("clip_id",clip);
+        var markerKey=new GraphObjectScriptAnimationBindings.Key("marker_id",marker);
+        var captions=new Dictionary<GraphObjectScriptAnimationBindings.Key,string>{{clipKey,"Pulse"},{markerKey,"Pulse"}};
+        var package=GraphObjectScriptPackageFile.Parse(GraphObjectScriptPackageFile.Serialize(graph.ExportObjectScript(finish,a,"Animation", [frame],captions)));
+        var slots=GraphObjectScriptAnimationBindings.Read(package);
+        if(package.Metadata?.GetProperty(GraphObjectScriptPackageFile.VersionKey).GetInt32()!=5||slots.Length!=2||
+            slots.Single(s=>s.Key==clipKey) is not {Completion:true,Event:true,Caption:"Pulse"}||
+            slots.Single(s=>s.Key==markerKey) is not {Completion:false,Event:true,Caption:"Pulse"})
+            throw new Exception("Animation slot grouping or captions lost.");
+        var metadata=package.Metadata!.Value.EnumerateObject().ToDictionary(p=>p.Name,p=>p.Value);
+        void RejectPackage(Dictionary<string,System.Text.Json.JsonElement> changed)
+        {
+            try{GraphObjectScriptPackageFile.Validate(package with{Metadata=System.Text.Json.JsonSerializer.SerializeToElement(changed)});}
+            catch(InvalidDataException){return;}
+            throw new Exception("Malformed animation package accepted.");
+        }
+        var missing=new Dictionary<string,System.Text.Json.JsonElement>(metadata);missing.Remove(GraphObjectScriptAnimationBindings.MetadataKey);RejectPackage(missing);
+        RejectPackage(new(metadata){[GraphObjectScriptPackageFile.VersionKey]=System.Text.Json.JsonSerializer.SerializeToElement(4)});
+        RejectPackage(new(metadata){[GraphObjectScriptAnimationBindings.MetadataKey]=System.Text.Json.JsonSerializer.SerializeToElement(new Dictionary<string,string>{{clipKey.Code,"Pulse"}})});
+        void RejectAttach(Guid target,IReadOnlyDictionary<GraphObjectScriptAnimationBindings.Key,Guid>? mapping)
+        {
+            try{graph.AttachObjectScript(package,target,animationBindings:mapping);}
+            catch(Exception e) when(e is InvalidOperationException or InvalidDataException)
+            {if(!ReferenceEquals(original,graph.Document))throw new Exception("Failed mapping published state.");return;}
+            throw new Exception("Invalid animation mapping accepted.");
+        }
+        RejectAttach(b,null);RejectAttach(b,new Dictionary<GraphObjectScriptAnimationBindings.Key,Guid>{{clipKey,clip},{markerKey,otherMarker}});
+        var mapping=new Dictionary<GraphObjectScriptAnimationBindings.Key,Guid>{{clipKey,otherClip},{markerKey,otherMarker}};
+        RejectAttach(c,mapping);
+        graph.CopyObjectBranch(frame,a,b,"","Marker copy",new Dictionary<GraphObjectScriptAnimationBindings.Key,Guid>{{markerKey,otherMarker}});
+        var copyWorld=graph.Compile().Instantiate();copyWorld.Start();
+        if(copyWorld.AnimationMarker(b,otherMarker,GraphCompiler.MaxNodes).Commands.Single() is not {Kind:GraphGameCommandKind.SetOpacity,EntityId:var copyTarget,Value:37}||copyTarget!=b)
+            throw new Exception("Same-scene marker copy lost binding.");
+        graph.Undo(false);if(!ReferenceEquals(original,graph.Document))throw new Exception("Animation copy not one Undo.");
+        var entry=graph.AttachObjectScript(package,b,track:true,animationBindings:mapping);
+        var attached=graph.Document;
+        if(SceneGraphDraft.ObjectRuleBranchOwner(attached,entry)!=b)throw new Exception("Attachment lost owner.");
+        var world=graph.Compile().Instantiate();world.Start();
+        var commands=world.AnimationCompleted(b,otherClip,GraphCompiler.MaxNodes).Commands;
+        if(commands.Length!=2||commands[0] is not {Kind:GraphGameCommandKind.SetVisible,EntityId:var hide,Visible:false}||hide!=b||
+            commands[1] is not {Kind:GraphGameCommandKind.SelectAnimation,EntityId:var animationTarget,AnimationClipId:var animationClip}||animationTarget!=b||animationClip!=otherClip||
+            world.AnimationCompleted(b,secondClip,GraphCompiler.MaxNodes).Commands.Length!=0||
+            world.AnimationMarker(b,otherMarker,GraphCompiler.MaxNodes).Commands.Single() is not {Kind:GraphGameCommandKind.SetOpacity,EntityId:var opacityTarget,Value:37}||opacityTarget!=b)
+            throw new Exception("Attached animation event/action mapped inconsistently.");
+        var revision=package with{Nodes=package.Nodes.Select(n=>n.NodeTypeId==GraphNodeTypes.SetOpacity?n with
+        {Properties=new(n.Properties){["percent"]=System.Text.Json.JsonSerializer.SerializeToElement(50)}}:n).ToArray()};
+        var review=graph.CompareScriptFile(revision);
+        if(review.Matched!=1||review.Edits.Count!=1)throw new Exception("Tracked animation instance did not preserve baseline.");
+        graph.ApplyScriptFile(review,review.Edits);
+        world=graph.Compile().Instantiate();world.Start();
+        if(world.AnimationMarker(b,otherMarker,GraphCompiler.MaxNodes).Commands.Single().Value!=50||
+            world.AnimationMarker(a,marker,GraphCompiler.MaxNodes).Commands.Single().Value!=37)
+            throw new Exception("Tracked animation update changed wrong instance or binding.");
+        graph.Undo(false);if(!ReferenceEquals(attached,graph.Document))throw new Exception("Tracked animation update not one Undo.");
+        Guid changedClip=Guid.NewGuid();
+        var changed=package with{Nodes=package.Nodes.Select(n=>GraphObjectScriptAnimationBindings.Reference(n)==clipKey?n with
+        {Properties=new(n.Properties){["clip_id"]=System.Text.Json.JsonSerializer.SerializeToElement(changedClip)}}:n).ToArray()};
+        changed=GraphObjectScriptAnimationBindings.Write(changed,GraphObjectScriptAnimationBindings.Slots(changed.Nodes));
+        review=graph.CompareScriptFile(changed);
+        if(review.Skipped!=1||review.Edits.Count!=0)throw new Exception("Changed animation slot inferred a target without review.");
+        graph.Undo(false);if(!ReferenceEquals(original,graph.Document))throw new Exception("Animation attachment not one Undo.");
     }
 
     private static void VerifyMovementRuleEvents()

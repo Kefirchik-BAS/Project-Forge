@@ -10,7 +10,7 @@ internal static class GraphObjectScriptPackageFile
     internal const string Extension=".forgeObjectScript";
     internal const string VersionKey="forge_object_script_version";
     internal static readonly Guid Self=new("ffffffff-ffff-4fff-8fff-ffffffffffff");
-    internal static bool EventType(string type)=>type is GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit or GraphNodeTypes.KeyDown or GraphNodeTypes.KeyUp or GraphNodeTypes.Timer or GraphNodeTypes.MovementStart or GraphNodeTypes.MovementStop;
+    internal static bool EventType(string type)=>type is GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit or GraphNodeTypes.KeyDown or GraphNodeTypes.KeyUp or GraphNodeTypes.Timer or GraphNodeTypes.MovementStart or GraphNodeTypes.MovementStop or GraphNodeTypes.AnimationCompleted or GraphNodeTypes.AnimationMarker;
     /// <summary>Parameter watchers use v4 with detached parameter declarations; legacy files still forbid them.</summary>
     internal static bool IsParameterWatch(GraphNode node)=>node.NodeTypeId==GraphNodeTypes.Timer&&node.Properties.ContainsKey("variable_id");
     internal static bool PortableEvent(GraphNode node)=>EventType(node.NodeTypeId);
@@ -19,7 +19,7 @@ internal static class GraphObjectScriptPackageFile
         or GraphNodeTypes.SetInt or GraphNodeTypes.AddInt or GraphNodeTypes.SubtractInt or GraphNodeTypes.MultiplyInt or GraphNodeTypes.DivideInt or GraphNodeTypes.ModuloInt
         or GraphNodeTypes.BranchIntGe or GraphNodeTypes.BranchIntGt or GraphNodeTypes.BranchIntLe or GraphNodeTypes.BranchIntLt or GraphNodeTypes.BranchIntEq or GraphNodeTypes.BranchIntNe
         or GraphNodeTypes.SetVisible or GraphNodeTypes.SetOpacity or GraphNodeTypes.SetTint or GraphNodeTypes.SetMirror or GraphNodeTypes.FollowCamera
-        or GraphNodeTypes.PlayMaterialAudio or GraphNodeTypes.ReadAnimationState or GraphNodeTypes.ControlAnimation or GraphNodeTypes.ParticleBurst or GraphNodeTypes.SetLightIntensity or GraphNodeTypes.SetLightCone
+        or GraphNodeTypes.PlayMaterialAudio or GraphNodeTypes.ReadAnimationState or GraphNodeTypes.ControlAnimation or GraphNodeTypes.SelectAnimation or GraphNodeTypes.BranchAnimationClip or GraphNodeTypes.ParticleBurst or GraphNodeTypes.SetLightIntensity or GraphNodeTypes.SetLightCone
         or GraphNodeTypes.SetLightRadius or GraphNodeTypes.SetLightColor or GraphNodeTypes.SetLightTint
         or GraphNodeTypes.SetVelocity2D or GraphNodeTypes.ApplyImpulse2D or GraphNodeTypes.SetAngularVelocity2D or GraphNodeTypes.ApplyAngularImpulse2D
         or GraphNodeTypes.SetPosition2D or GraphNodeTypes.Translate2D or GraphNodeTypes.SetRotation2D or GraphNodeTypes.Rotate2D or GraphNodeTypes.SetScale2D or GraphNodeTypes.ReadTransform2D;
@@ -32,7 +32,7 @@ internal static class GraphObjectScriptPackageFile
         foreach(var node in graph.Nodes)
             result|=node.NodeTypeId switch
             {
-                GraphNodeTypes.ControlAnimation or GraphNodeTypes.ReadAnimationState=>Components.Animation,
+                GraphNodeTypes.ControlAnimation or GraphNodeTypes.ReadAnimationState or GraphNodeTypes.SelectAnimation or GraphNodeTypes.BranchAnimationClip or GraphNodeTypes.AnimationCompleted or GraphNodeTypes.AnimationMarker=>Components.Animation,
                 GraphNodeTypes.ParticleBurst=>Components.Particles,
                 GraphNodeTypes.SetLightIntensity or GraphNodeTypes.SetLightCone or GraphNodeTypes.SetLightRadius or GraphNodeTypes.SetLightColor or GraphNodeTypes.SetLightTint=>Components.Light,
                 _ when GraphNodeTypes.IsTransformCommand(node.NodeTypeId)=>Components.FreeTransform,
@@ -82,11 +82,12 @@ internal static class GraphObjectScriptPackageFile
     internal static void Validate(GraphDocument graph)
     {
         if(graph.Metadata is not {ValueKind:JsonValueKind.Object} meta||!meta.TryGetProperty(VersionKey,out var version)||
-            version.ValueKind!=JsonValueKind.Number||!version.TryGetInt32(out int v)||v is not (1 or 2 or 3 or 4)||
+            version.ValueKind!=JsonValueKind.Number||!version.TryGetInt32(out int v)||v is not (1 or 2 or 3 or 4 or 5)||
             meta.EnumerateObject().Any(p=>p.Name is not (VersionKey or GraphNodeNotes.Key)&&
-                (v!=4||p.Name is not (SceneGraphDraft.ObjectRuleOwnersKey or SceneGraphDraft.ParameterOwnersKey)))||
+                (v<4||p.Name is not (SceneGraphDraft.ObjectRuleOwnersKey or SceneGraphDraft.ParameterOwnersKey))&&
+                (v!=5||p.Name!=GraphObjectScriptAnimationBindings.MetadataKey))||
             graph.Events is not {Length:>=1 and <=32}||graph.Events.Any(e=>e is null||!EventType(e.EventTypeId)||e.Id==Self)||
-            (v==3 ? graph.Events.Length<2 : v!=4&&graph.Events.Length!=1)||graph.Functions is null||
+            (v==3 ? graph.Events.Length<2 : v<4&&graph.Events.Length!=1)||graph.Functions is null||
             (v==1&&graph.Functions.Length!=0)||(v==2&&graph.Functions.Length==0)||graph.Functions.Length>GraphFunction.MaxFunctions||
             graph.ExposedParameters is not {Length:0}||graph.Nodes is not {Length:>=2 and <=64}||
             graph.Variables is not {Length:<=16}||graph.Connections is null||
@@ -95,14 +96,18 @@ internal static class GraphObjectScriptPackageFile
             graph.Connections.Any(e=>e is null||e.Id==Self)||
             graph.Name is not {Length:>0 and <=72}||!GraphNodeNotes.Valid(graph.Name))
             throw Invalid();
-        // v4 is explicit, never inferred from arbitrary file UUIDs. The older formats retain their exact constraints.
-        if(v==4&&(!SceneGraphDraft.TryReadObjectRuleOwners(graph,out var owners)||
+        // v4/v5 are explicit, never inferred from arbitrary file UUIDs. The older formats retain their exact constraints.
+        if(v>=4&&(!SceneGraphDraft.TryReadObjectRuleOwners(graph,out var owners)||
             owners.Count!=graph.Events.Length||owners.Values.Any(owner=>owner!=Self)||
             !owners.Keys.ToHashSet().SetEquals(graph.Events.Select(e=>e.EntryNodeId))))throw Invalid();
-        var portableParameters=v==4?PortableParameters(graph):new Dictionary<Guid,SceneGraphDraft.ParameterOwner>();
+        var portableParameters=v>=4?PortableParameters(graph):new Dictionary<Guid,SceneGraphDraft.ParameterOwner>();
         // The entire candidate is compiled before following calls; no unknown properties or malformed argument maps survive.
         var onlySelf=new HashSet<Guid>{Self};
-        _=GraphCompiler.Compile(graph,sceneTriggers:onlySelf,sceneEntities:onlySelf,transformTargets:onlySelf,dynamicBodies:onlySelf,angularBodies:onlySelf,sceneAnimations:onlySelf,sceneLights:onlySelf,sceneEmitters:onlySelf);
+        var animationSlots=GraphObjectScriptAnimationBindings.Read(graph);
+        if((v==5)!=(animationSlots.Length>0))throw Invalid();
+        var clips=new Dictionary<Guid,IReadOnlySet<Guid>>{{Self,animationSlots.Where(s=>s.Key.Field=="clip_id").Select(s=>s.Key.Source).ToHashSet()}};
+        var markers=new Dictionary<Guid,IReadOnlySet<Guid>>{{Self,animationSlots.Where(s=>s.Key.Field=="marker_id").Select(s=>s.Key.Source).ToHashSet()}};
+        _=GraphCompiler.Compile(graph,sceneTriggers:onlySelf,sceneEntities:onlySelf,transformTargets:onlySelf,dynamicBodies:onlySelf,angularBodies:onlySelf,sceneAnimations:onlySelf,sceneLights:onlySelf,sceneEmitters:onlySelf,animationClips:clips,animationMarkers:markers);
         var reached=new HashSet<Guid>();
         foreach(var evt in graph.Events)
         {
@@ -110,14 +115,14 @@ internal static class GraphObjectScriptPackageFile
             if(!PortableEvent(eventNode))throw Invalid();
             if(IsParameterWatch(eventNode))
             {
-                if(v!=4||SceneGraphDraft.ReadId(eventNode,"variable_id") is not Guid watched||
+                if(v<4||SceneGraphDraft.ReadId(eventNode,"variable_id") is not Guid watched||
                     !portableParameters.TryGetValue(watched,out var parameter))throw Invalid();
                 int direction=eventNode.Properties["change_direction"].GetInt32();
                 int? bound=direction==2?parameter.Maximum:direction==-2?parameter.Minimum:null;
                 if(direction is 2 or -2&&(bound is null||eventNode.Properties["watch_threshold"].GetInt32()!=bound))throw Invalid();
             }
             var branch=Reachable(graph,evt.EntryNodeId);
-            if(v!=4&&!graph.Nodes.Any(n=>branch.Contains(n.Id)&&SceneGraphDraft.ReadId(n,"entity_id")==Self))
+            if(v<4&&!graph.Nodes.Any(n=>branch.Contains(n.Id)&&SceneGraphDraft.ReadId(n,"entity_id")==Self))
                 throw Invalid();
             reached.UnionWith(branch);
         }
@@ -148,7 +153,7 @@ internal static class GraphObjectScriptPackageFile
                         if(binding.Value.ValueKind==JsonValueKind.String&&binding.Value.TryGetGuid(out var id))
                         {if(!variables.Contains(id))throw Invalid();used.Add(id);}
             }
-        if(v!=4&&!self||!variables.SetEquals(used)||GraphNodeNotes.Read(graph) is not {} notes||
+        if(v<4&&!self||!variables.SetEquals(used)||GraphNodeNotes.Read(graph) is not {} notes||
             notes.Keys.Any(id=>!graph.Nodes.Any(n=>n.Id==id)))throw Invalid();
     }
 

@@ -6,8 +6,9 @@ namespace ProjectForge.Editor;
 internal static class GraphRuleRecipeCatalog
 {
     internal enum ParameterUse { None, Number, Toggle }
+    [Flags] internal enum AnimationUse { None=0, Event=1, Clip=2 }
     internal sealed record Recipe(string Id,string Event,int Ticks,bool Repeat,
-        IReadOnlyList<SceneGraphDraft.RuleAction> Actions,ParameterUse Parameter=ParameterUse.None)
+        IReadOnlyList<SceneGraphDraft.RuleAction> Actions,ParameterUse Parameter=ParameterUse.None,AnimationUse Animation=AnimationUse.None)
     {
         internal string Title=>EditorLocalization.Get("RuleRecipe"+Id);
         internal string Description=>EditorLocalization.Get("RuleRecipe"+Id+"Help");
@@ -15,7 +16,7 @@ internal static class GraphRuleRecipeCatalog
     }
     internal sealed record Filled(Recipe Recipe,IReadOnlyList<SceneGraphDraft.RuleAction> Actions,
         IReadOnlyList<SceneGraphDraft.RuleAction> Otherwise,SceneGraphDraft.RuleCondition? Condition=null,
-        Guid? WatchVariable=null,int WatchDirection=0);
+        Guid? WatchVariable=null,int WatchDirection=0,Guid? AnimationEvent=null);
 
     /// <summary>Return a fresh catalogue; numbers are only initial, editable settings.</summary>
     internal static IReadOnlyList<Recipe> All()=>
@@ -41,7 +42,16 @@ internal static class GraphRuleRecipeCatalog
         new("SwitchVisibility",GraphNodeTypes.KeyDown,60,false,[new(GraphNodeTypes.SetInt,1),new(GraphNodeTypes.SetVisible)],ParameterUse.Toggle),
         new("ParameterOpacity",GraphNodeTypes.Timer,1,true,[new(GraphNodeTypes.SetOpacity)],ParameterUse.Number),
         new("ParameterLight",GraphNodeTypes.Timer,1,true,[new(GraphNodeTypes.SetLightIntensity)],ParameterUse.Number),
-        new("ParameterVisibility",GraphNodeTypes.Timer,1,true,[new(GraphNodeTypes.SetVisible)],ParameterUse.Toggle)
+        new("ParameterVisibility",GraphNodeTypes.Timer,1,true,[new(GraphNodeTypes.SetVisible)],ParameterUse.Toggle),
+        new("KeyClip",GraphNodeTypes.KeyDown,60,false,[new(GraphNodeTypes.SelectAnimation)],Animation:AnimationUse.Clip),
+        new("TriggerClip",GraphNodeTypes.TriggerEnter,60,false,[new(GraphNodeTypes.SelectAnimation)],Animation:AnimationUse.Clip),
+        new("MoveClip",GraphNodeTypes.MovementStart,60,false,[new(GraphNodeTypes.SelectAnimation)],Animation:AnimationUse.Clip),
+        new("StopClip",GraphNodeTypes.MovementStop,60,false,[new(GraphNodeTypes.SelectAnimation)],Animation:AnimationUse.Clip),
+        new("FinishHide",GraphNodeTypes.AnimationCompleted,60,false,[new(GraphNodeTypes.SetVisible,Visible:false)],Animation:AnimationUse.Event),
+        new("FinishNext",GraphNodeTypes.AnimationCompleted,60,false,[new(GraphNodeTypes.SelectAnimation)],Animation:AnimationUse.Event|AnimationUse.Clip),
+        new("MarkerSound",GraphNodeTypes.AnimationMarker,60,false,[new(GraphNodeTypes.PlayMaterialAudio)],Animation:AnimationUse.Event),
+        new("MarkerBurst",GraphNodeTypes.AnimationMarker,60,false,[new(GraphNodeTypes.ParticleBurst,16)],Animation:AnimationUse.Event),
+        new("MarkerLight",GraphNodeTypes.AnimationMarker,60,false,[new(GraphNodeTypes.SetLightIntensity,100)],Animation:AnimationUse.Event)
     ];
 
     /// <summary>Only the exact selected object's existing compatible parameters are eligible.</summary>
@@ -53,19 +63,40 @@ internal static class GraphRuleRecipeCatalog
     /// <summary>Watch recipes are regular scene-local parameter change events, not elapsed timers.</summary>
     internal static bool IsWatch(Recipe recipe)=>recipe.Id is "ParameterOpacity" or "ParameterLight" or "ParameterVisibility";
 
+    /// <summary>Animation recipe slots have exact scene-local candidates, separately for event and selected action clip.</summary>
+    internal static Guid[] AnimationEvents(SceneGraphDraft draft,Guid owner,Recipe recipe)=>
+        recipe.Animation.HasFlag(AnimationUse.Event)?draft.ObjectAnimationEvents(owner,recipe.Event):[];
+    internal static Guid[] AnimationClips(SceneGraphDraft draft,Guid owner,Recipe recipe,Guid? animationEvent=null)=>
+        recipe.Animation.HasFlag(AnimationUse.Clip)?draft.ObjectAnimationClips(owner)
+            .Where(id=>recipe.Event!=GraphNodeTypes.AnimationCompleted||id!=animationEvent).ToArray():[];
+
     /// <summary>Filter by the exact target, components, available event and existing parameter types.</summary>
     internal static Recipe[] Compatible(SceneGraphDraft draft,Guid owner)
     {
         var actions=draft.ObjectRuleVisualActions(owner).ToHashSet();
         return All().Where(r=>draft.ObjectEventAvailable(owner,r.Event)&&
             r.Actions.All(a=>actions.Contains(a.Type)||r.Parameter!=ParameterUse.None&&GraphNodeTypes.IsInteger(a.Type)&&!GraphNodeTypes.IsBranch(a.Type))&&
-            (r.Parameter==ParameterUse.None||Parameters(draft,owner,r).Length>0)).ToArray();
+            (r.Parameter==ParameterUse.None||Parameters(draft,owner,r).Length>0)&&
+            (!r.Animation.HasFlag(AnimationUse.Event)||AnimationEvents(draft,owner,r).Length>0)&&
+            (!r.Animation.HasFlag(AnimationUse.Clip)||(r.Animation.HasFlag(AnimationUse.Event)
+                ?AnimationEvents(draft,owner,r).Any(id=>AnimationClips(draft,owner,r,id).Length>0)
+                :AnimationClips(draft,owner,r).Length>0))).ToArray();
     }
 
     /// <summary>Resolve the user's explicit parameter choice; preview and form use the very same typed bindings.</summary>
-    internal static Filled Bind(SceneGraphDraft draft,Guid owner,Recipe recipe,Guid? parameter)
+    internal static Filled Bind(SceneGraphDraft draft,Guid owner,Recipe recipe,Guid? parameter,Guid? animationEvent=null,Guid? animationClip=null)
     {
         var current=Compatible(draft,owner).SingleOrDefault(r=>r.Id==recipe.Id)??throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"));
+        if(current.Animation.HasFlag(AnimationUse.Event)?animationEvent is not Guid evt||!AnimationEvents(draft,owner,current).Contains(evt):animationEvent.HasValue)
+            throw new InvalidOperationException(EditorLocalization.Get("GraphAnimationClipInvalid"));
+        if(current.Animation.HasFlag(AnimationUse.Clip)?animationClip is not Guid clip||!AnimationClips(draft,owner,current,animationEvent).Contains(clip):animationClip.HasValue)
+            throw new InvalidOperationException(EditorLocalization.Get("GraphAnimationClipInvalid"));
+        if(current.Animation!=AnimationUse.None)
+        {
+            if(parameter.HasValue)throw new InvalidOperationException(EditorLocalization.Get("GraphVariableInvalid"));
+            return new(current,current.Actions.Select(a=>a.Type==GraphNodeTypes.SelectAnimation?a with{Clip=animationClip}:a).ToArray(),[],
+                AnimationEvent:animationEvent);
+        }
         if(current.Parameter==ParameterUse.None)
         {
             if(parameter.HasValue)throw new InvalidOperationException(EditorLocalization.Get("GraphVariableInvalid"));
