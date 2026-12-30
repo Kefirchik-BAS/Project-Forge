@@ -109,6 +109,11 @@ public partial class MainWindow
                 throw new Exception("Prototype silhouette pixels are not neutral/transparent/bounded.");
         }
         await ShowProjectAsync(project);project=_currentProject!;var before=_currentScene!;
+        // Gallery browsing/placement can retain the user's previous dock and scroll state.
+        // Deliberately open the hierarchy, as a user would, before testing its actual pointer hit.
+        ApplyPanelProfile(CapturePanels() with{Hierarchy=true,ResourceTab=false});
+        LeftRailModeCombo.SelectedIndex=1;LeftHierarchySection.IsExpanded=true;
+        ForgeLeftScroll.Offset=default;UpdateLayout();PrototypeShapeButton.BringIntoView();
         bool ShapeButtonHittable()
         {
             var bounds=PrototypeShapeButton.Bounds;
