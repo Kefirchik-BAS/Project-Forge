@@ -11,6 +11,60 @@ internal sealed partial class GraphEditorWindow
 {
     private ReadyObjectScriptFavorites? _readyScriptFavorites;
 
+    /// <summary>Draw the exact authored event traversal, preserving true/false branches without executing the package.</summary>
+    private static void BuildObjectScriptFlowPreview(StackPanel host,GraphDocument package)
+    {
+        const int maxRows=96;
+        int shown=0;
+        var nodes=package.Nodes.ToDictionary(n=>n.Id);
+        var names=package.Variables.ToDictionary(v=>v.Id,v=>v.Name);
+        foreach(var parameter in SceneGraphDraft.ParameterOwners(package))
+            if(names.ContainsKey(parameter.Key))names[parameter.Key]=parameter.Value.Label;
+        var animationCaptions=GraphObjectScriptAnimationBindings.Read(package).ToDictionary(s=>s.Key,s=>s.Caption);
+        host.Children.Add(Label(T("ObjScriptPreviewFlow"),true));
+        foreach(var ev in package.Events)
+        {
+            if(shown>=maxRows)break;
+            if(!nodes.TryGetValue(ev.EntryNodeId,out var entry))continue;
+            var caption=ScriptEventCaption(package,entry,animationCaptions);
+            if(SceneGraphDraft.IsKeyEvent(entry.NodeTypeId))caption+=" · "+SceneGraphDraft.ReadValue(entry,"key");
+            var rows=new StackPanel{Spacing=5};
+            rows.Children.Add(new TextBlock{Text=caption,FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap,Foreground=Brush.Parse("#EEC27B")});
+            foreach(var step in GraphRuleProjection.Read(package,entry.Id).Skip(1))
+            {
+                if(shown>=maxRows)break;
+                shown++;
+                string prefix=step.Port switch{"true"=>T("RuleThen")+" → ","false"=>T("RuleElse")+" → ",_=>"→ "};
+                string text=step.Kind switch
+                {
+                    GraphRuleProjection.StepKind.Reference=>T("RuleReference"),
+                    GraphRuleProjection.StepKind.Missing=>T("RuleMissing"),
+                    _=>nodes.TryGetValue(step.Node,out var node)?NodeLabel(node.NodeTypeId):T("RuleMissing")
+                };
+                if((step.Kind is GraphRuleProjection.StepKind.Action or GraphRuleProjection.StepKind.Condition)&&nodes.TryGetValue(step.Node,out var detail))
+                {
+                    // Show only typed variable references, not arbitrary strings that happen to look like UUIDs.
+                    var parameters=new[]{"variable_id","operand_variable_id","secondary_operand_variable_id","tertiary_operand_variable_id"}
+                        .Select(field=>SceneGraphDraft.ReadId(detail,field)).OfType<Guid>().Distinct()
+                        .Select(id=>names.GetValueOrDefault(id)).OfType<string>().ToArray();
+                    if(parameters.Length>0)text+=" · "+string.Join(" / ",parameters);
+                    if(!detail.Properties.ContainsKey("operand_variable_id")&&detail.Properties.TryGetValue("value",out var value)&&
+                        value.ValueKind==System.Text.Json.JsonValueKind.Number)text+=" · "+value.GetRawText();
+                    if(detail.Properties.TryGetValue("visible",out var visible)&&visible.ValueKind is System.Text.Json.JsonValueKind.True or System.Text.Json.JsonValueKind.False)
+                        text+=" · "+T(visible.GetBoolean()?"ObjScriptPreviewShow":"ObjScriptPreviewHide");
+                    if(detail.NodeTypeId==GraphNodeTypes.CallFunction&&SceneGraphDraft.ReadId(detail,"function_id") is Guid functionId)
+                        foreach(var raw in package.Functions)
+                            if(GraphFunction.TryRead(raw,out var f)&&f!.Id==functionId){text+=" · "+f.Name;break;}
+                }
+                rows.Children.Add(new TextBlock{Text=prefix+text,Margin=new Thickness(Math.Min(4,step.Depth)*12,0,0,0),
+                    FontSize=12,TextWrapping=TextWrapping.Wrap});
+            }
+            host.Children.Add(new Border{Padding=new Thickness(9),BorderThickness=new Thickness(1),
+                BorderBrush=Brush.Parse("#48454D"),CornerRadius=new CornerRadius(5),Child=rows});
+        }
+        if(shown>=maxRows)host.Children.Add(Label(T("ObjScriptPreviewOverflow")));
+    }
+
     /// <summary>Browse reusable local packages without mutating the scene; attachment retains its existing review.</summary>
     private async Task<ProjectObjectScriptLibrary.Entry?> PickObjectScriptLibraryAsync(Window owner,ForgeSceneEntity? entity,bool readyOnly=false)
     {
@@ -60,6 +114,11 @@ internal sealed partial class GraphEditorWindow
         favorite.IsVisible=false;favorite.HorizontalAlignment=HorizontalAlignment.Left;
         ToolTip.SetTip(favorite,T("ObjScriptFavoritesHelp"));panel.Children.Add(favorite);
         var preview=Label("");preview.Name="ObjectScriptLibraryPreview";panel.Children.Add(preview);
+        var flow=new StackPanel{Name="ObjectScriptLibraryFlow",Spacing=6,IsVisible=false};panel.Children.Add(flow);
+        var technicalText=Label("");
+        var technical=new Expander{Name="ObjectScriptLibraryTechnical",Header=T("ObjScriptPreviewTechnical"),Content=technicalText,IsVisible=false};
+        panel.Children.Add(technical);
+        ProjectObjectScriptLibrary.Entry? previewed=null;
         var scroll=new ScrollViewer{Content=panel,HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled};
         Grid.SetColumn(scroll,1);columns.Children.Add(scroll);
         var actions=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right};
@@ -116,7 +175,20 @@ internal sealed partial class GraphEditorWindow
                 selected.Package is null?T("ObjScriptLibraryInvalid"):
                 T(entity is null?"ObjScriptLibraryUpdateTarget":"ObjScriptLibraryReview")+"\n"+(selected.IsBuiltIn
                     ?ReadyObjectScriptGuide.Categories(selected)+"\n"+ReadyObjectScriptGuide.Description(selected)+"\n"+T("ObjScriptBuiltInCopy"):selected.File)
-                    +"\n"+summaries.GetValueOrDefault(selected,"")+(entity is null?"":"\n"+(unavailable.GetValueOrDefault(selected)??T("ObjScriptLibraryAvailable")));
+                    +"\n"+EditorLocalization.Format("ObjScriptCounts",selected.Package.Nodes.Length,selected.Package.Connections.Length,selected.Package.Variables.Length,selected.Package.Functions.Length)
+                    +(selected.Package.Variables.Length==0?"":"\n"+EditorLocalization.Format("ObjScriptPreviewVariables",
+                        string.Join(", ",selected.Package.Variables.Take(16).Select(v=>v.Name))+
+                        (selected.Package.Variables.Length>16?" …":"")))
+                    +(entity is null?"":"\n"+(unavailable.GetValueOrDefault(selected)??T("ObjScriptLibraryAvailable")));
+            if(!ReferenceEquals(previewed,selected))
+            {
+                previewed=selected;
+                technical.IsExpanded=false;
+                technical.IsVisible=flow.IsVisible=selected?.Package is not null;
+                technicalText.Text=selected is null?"":summaries.GetValueOrDefault(selected,"");
+                flow.Children.Clear();
+                if(selected?.Package is {} package)BuildObjectScriptFlowPreview(flow,package);
+            }
         }
         ProjectObjectScriptLibrary.Entry[] CurrentMatches()
         {
