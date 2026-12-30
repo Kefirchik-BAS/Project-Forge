@@ -5,7 +5,7 @@ namespace ProjectForge.Editor;
 
 internal sealed partial class SceneGraphDraft
 {
-    private const string ParameterOwnersKey="forge_parameter_owners_v1";
+    internal const string ParameterOwnersKey="forge_parameter_owners_v1";
     internal sealed record ParameterOwner(Guid Entity,string Label,int? Minimum=null,int? Maximum=null,bool Toggle=false);
 
     /// <summary>Ownership is authored by ID. Old, unbound graph variables remain shared.</summary>
@@ -32,13 +32,24 @@ internal sealed partial class SceneGraphDraft
     }
 
     /// <summary>Each imported declaration already has its own graph ID. Associate it with the receiving object.</summary>
-    private static GraphDocument BindImportedParameters(GraphDocument graph,Guid owner,IEnumerable<GraphVariable> added)
+    private static GraphDocument BindImportedParameters(GraphDocument graph,Guid owner,IEnumerable<GraphVariable> added,
+        IReadOnlyDictionary<Guid,ParameterOwner>? templates=null)
     {
         var owners=ParameterOwners(graph);
         bool changed=false;
+        var labels=owners.Values.Where(p=>p.Entity==owner).Select(p=>p.Label).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach(var variable in added)
         {
-            owners[variable.Id]=new(owner,variable.Name);
+            var template=templates?.GetValueOrDefault(variable.Id)??new ParameterOwner(owner,variable.Name);
+            string basis=template.Label,label=basis;
+            for(int i=2;!labels.Add(label);i++)
+            {
+                string suffix=" ("+i+")";
+                int length=Math.Min(basis.Length,80-suffix.Length);
+                if(char.IsHighSurrogate(basis[length-1]))length--;
+                label=basis[..length].TrimEnd()+suffix;
+            }
+            owners[variable.Id]=template with{Entity=owner,Label=label};
             changed=true;
         }
         return changed ? WriteOwners(graph,owners) : graph;

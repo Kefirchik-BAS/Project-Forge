@@ -21,7 +21,8 @@ internal sealed partial class SceneGraphDraft
             if (!GraphObjectScriptPackageFile.PortableEvent(Document.Nodes.Single(n=>n.Id==evt.EntryNodeId))||
                 ObjectRuleBranchOwner(Document,evt.EntryNodeId)!=owner) throw GraphObjectScriptPackageFile.Invalid();
             var reachable=GraphObjectScriptPackageFile.Reachable(Document, evt.EntryNodeId);
-            explicitOwnerFormat|=!Document.Nodes.Any(n=>reachable.Contains(n.Id)&&ReadId(n,"entity_id")==owner);
+            explicitOwnerFormat|=GraphObjectScriptPackageFile.IsParameterWatch(Document.Nodes.Single(n=>n.Id==evt.EntryNodeId))||
+                !Document.Nodes.Any(n=>reachable.Contains(n.Id)&&ReadId(n,"entity_id")==owner);
             ids.UnionWith(reachable);
         }
         if(Document.Events.Any(e=>!requested.Contains(e.EntryNodeId)&&ids.Contains(e.EntryNodeId))||
@@ -56,6 +57,8 @@ internal sealed partial class SceneGraphDraft
         if(bodyIds.Overlaps(ids))throw GraphObjectScriptPackageFile.Invalid();
         ids.UnionWith(bodyIds);
         var notes=GraphNodeNotes.Read(Document)??throw GraphObjectScriptPackageFile.Invalid();
+        var parameterTemplates=ParameterOwners(Document).Where(p=>used.Contains(p.Key)).ToDictionary(p=>p.Key,p=>p.Value with{Entity=GraphObjectScriptPackageFile.Self});
+        explicitOwnerFormat|=parameterTemplates.Count>0;
         var graph=GraphNodeNotes.Write(new GraphDocument
         {
             Format="forge-graph",SchemaVersion=1,GraphId=Guid.NewGuid(),Name=name.Trim(),
@@ -64,6 +67,7 @@ internal sealed partial class SceneGraphDraft
             Metadata=JsonSerializer.SerializeToElement(new Dictionary<string,int>{{GraphObjectScriptPackageFile.VersionKey,explicitOwnerFormat?4:events.Length>1?3:functions.Length==0?1:2}})
         },notes.Where(p=>ids.Contains(p.Key)).ToDictionary());
         if(explicitOwnerFormat)graph=WithObjectRuleOwners(graph,events.Select(e=>new KeyValuePair<Guid,Guid>(e.EntryNodeId,GraphObjectScriptPackageFile.Self)));
+        if(parameterTemplates.Count>0)graph=WriteOwners(graph,parameterTemplates);
         GraphObjectScriptPackageFile.Validate(graph);
         // Detach caller-editable dictionaries/arrays from the scene graph.
         return GraphObjectScriptPackageFile.Parse(GraphObjectScriptPackageFile.Serialize(graph));
@@ -77,7 +81,6 @@ internal sealed partial class SceneGraphDraft
     internal Guid AttachObjectScript(GraphDocument package,Guid target,string? key=null,bool track=false,GraphDocument? sourceFile=null)
     {
         var (next,entry)=PrepareObjectScriptAttachment(package,target,key);
-        next=BindImportedParameters(next,target,next.Variables.Skip(Document.Variables.Length));
         if (track) next = TrackAttachment(next,sourceFile ?? package,target);
         Change(next);return entry;
     }
@@ -155,6 +158,8 @@ internal sealed partial class SceneGraphDraft
             Connections=Document.Connections.Concat(package.Connections.Select(e=>e with{Id=Guid.NewGuid(),FromNodeId=ids[e.FromNodeId],ToNodeId=ids[e.ToNodeId]})).ToArray()
         },notes);
         next=WithObjectRuleOwners(next,package.Events.Select(e=>new KeyValuePair<Guid,Guid>(ids[e.EntryNodeId],target)));
+        var templates=GraphObjectScriptPackageFile.PortableParameters(package).ToDictionary(p=>variables[p.Key],p=>p.Value);
+        next=BindImportedParameters(next,target,next.Variables.Skip(Document.Variables.Length),templates);
         _=CompileDocument(next);
         return(next,ids[evt.EntryNodeId]);
     }
@@ -307,7 +312,8 @@ internal sealed partial class SceneGraphDraft
 
     /// <summary>Track only known editable literals. References, bindings and keyboard assignments remain local.</summary>
     private static bool SyncLiteral(string field) => field is "value" or "text" or "visible" or "percent" or "rgb"
-        or "x_percent" or "y_percent" or "x_tenths" or "y_tenths" or "degrees" or "x" or "y" or "mode";
+        or "x_percent" or "y_percent" or "x_tenths" or "y_tenths" or "degrees" or "x" or "y" or "mode"
+        or "interval_ticks" or "repeat" or "change_direction" or "watch_threshold";
 
     /// <summary>Allow integer actions and comparisons whose operands can be mapped to this instance.</summary>
     private static bool ScriptIntegerNode(string type)=>type is
@@ -376,6 +382,8 @@ internal sealed partial class SceneGraphDraft
         var edits = new List<FileEdit>();
         var locals = Document.Variables.ToDictionary(v=>v.Id);
         var incomingVars = package.Variables.ToDictionary(v=>v.Id);
+        var incomingParameters=GraphObjectScriptPackageFile.PortableParameters(package);
+        var localParameters=ParameterOwners(Document);
         var reservedNames = Document.Variables.Select(v=>v.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var reservedKeys = Document.Nodes.Where(n=>IsKeyEvent(n.NodeTypeId))
             .Select(n=>(n.NodeTypeId,ReadValue(n,"key") ?? "")).ToHashSet();
@@ -390,7 +398,10 @@ internal sealed partial class SceneGraphDraft
             bool Compatible()
             {
                 if (link.Defaults is {} map &&
-                    map.Any(p=>!incomingVars.ContainsKey(p.Key) || !locals.ContainsKey(p.Value.Local))) return false;
+                    map.Any(p=>!incomingVars.ContainsKey(p.Key) || !locals.ContainsKey(p.Value.Local)||
+                        incomingParameters.TryGetValue(p.Key,out var template)&&
+                        (!localParameters.TryGetValue(p.Value.Local,out var local)||local.Entity!=link.Owner||
+                            local.Minimum!=template.Minimum||local.Maximum!=template.Maximum||local.Toggle!=template.Toggle))) return false;
                 var newVariables = link.Defaults is null ? Array.Empty<Guid>() :
                     incomingVars.Keys.Where(id=>!link.Defaults.ContainsKey(id)).ToArray();
                 if (newVariables.Length>0 && (package.Functions.Length!=0 ||
@@ -577,7 +588,9 @@ internal sealed partial class SceneGraphDraft
                         link.Defaults!.Add(original,new LinkedVariable(variable.Id,
                             variable.DefaultValue ?? JsonSerializer.SerializeToElement(0)));
                     next=next with { Variables=next.Variables.Concat(declarations.Values).ToArray() };
-                    next=BindImportedParameters(next,edit.Owner,declarations.Values);
+                    var sourceParameters=GraphObjectScriptPackageFile.PortableParameters(review.Package);
+                    var templates=declarations.Where(p=>sourceParameters.ContainsKey(p.Key)).ToDictionary(p=>p.Value.Id,p=>sourceParameters[p.Key]);
+                    next=BindImportedParameters(next,edit.Owner,declarations.Values,templates);
                 }
                 var anchor=next.Nodes.Single(n=>n.Id==edit.Node).Position;
                 var originId=link.Nodes.Single(p=>p.Value==edit.Node).Key;

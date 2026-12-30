@@ -374,6 +374,14 @@ internal sealed partial class SceneGraphDraft
             }
             if (ReadId(node,"entity_id") == source)
                 properties["entity_id"] = System.Text.Json.JsonSerializer.SerializeToElement(target);
+            if(node.Id==entry&&GraphObjectScriptPackageFile.IsParameterWatch(node)&&ReadValue(node,"change_direction") is "2" or "-2")
+            {
+                if(ReadId(node,"variable_id") is not Guid watched||!remap.TryGetValue(watched,out var replacement))
+                    throw new InvalidOperationException(EditorLocalization.Get("RuleMissingTarget"));
+                int? bound=ReadValue(node,"change_direction")=="2"?owners[replacement].Maximum:owners[replacement].Minimum;
+                if(!bound.HasValue)throw new InvalidOperationException(EditorLocalization.Get("RuleMissingTarget"));
+                properties["watch_threshold"]=System.Text.Json.JsonSerializer.SerializeToElement(bound.Value);
+            }
             if (node.Id == entry && IsKeyEvent(evt.EventTypeId))
                 properties["key"] = System.Text.Json.JsonSerializer.SerializeToElement(key);
             var id = ids[node.Id];

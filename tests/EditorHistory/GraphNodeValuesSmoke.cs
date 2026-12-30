@@ -901,6 +901,7 @@ public partial class MainWindow
         VerifyObjectRuleRecipes();
         VerifyParameterRuleRecipes();
         VerifyExplicitObjectRuleOwnership();
+        VerifyPortableParameterWatchers();
     }
 
     /// <summary>Movement is one global player event per scene; a portable copy uses the destination scene's player.</summary>
@@ -1112,6 +1113,45 @@ public partial class MainWindow
             if(world.AdvanceTimerTick().SelectMany(id=>world.FireTimer(id,GraphCompiler.MaxNodes).Commands).Single() is not
                 {Kind:GraphGameCommandKind.SetOpacity,EntityId:var target,Value:37}||target!=a.Id)
                 throw new Exception("Watch recipe did not bind selected numerical value.");
+            var watchGraph=editor.ObjectScriptDocumentForSmoke;
+            Guid watchId=watchGraph.Events.Single(e=>!baseline.Events.Any(old=>old.Id==e.Id)).EntryNodeId;
+            Guid writerId=baseline.Events.Single(e=>e.EventTypeId==GraphNodeTypes.KeyDown).EntryNodeId;
+            var watchFile=Path.Combine(root.FullName,Guid.NewGuid()+"-watch"+GraphObjectScriptPackageFile.Extension);
+            editor.ObjectScriptPackagePathForSmoke=watchFile;
+            objects=await OpenObjects();Select(objects,a.Id);
+            var watchedRefs=Find<ListBox>(objects,"ObjectScriptsReferences");
+            watchedRefs.SelectedItem=watchedRefs.Items.Cast<object>().Single(o=>o.ToString()!.Contains(watchId.ToString("N")[..8]));
+            var exportWatch=Find<Button>(objects,"ObjectScriptSaveFile");
+            await Until(()=>exportWatch.IsEnabled,"Watcher export action unavailable.");Click(exportWatch);
+            await Until(()=>objects.OwnedWindows.Any(w=>w.IsVisible&&w.Name=="ObjectScriptExportReview"),"Watcher export review unavailable.");
+            var watchReview=objects.OwnedWindows.Single(w=>w.IsVisible&&w.Name=="ObjectScriptExportReview");
+            var watchConfirm=Find<Button>(watchReview,"ObjectScriptExportConfirm");
+            if(watchConfirm.IsEnabled)throw new Exception("Watcher with shared writer was detached partially.");
+            Find<CheckBox>(watchReview,"ExportEvent"+writerId.ToString("N")).IsChecked=true;
+            await Until(()=>watchConfirm.IsEnabled&&Find<TextBlock>(watchReview,"ObjectScriptExportSummary").Text!.Contains(EditorLocalization.Get("ParamChanged")),
+                "Watcher preview did not identify change event.");
+            Click(watchConfirm);
+            await Until(()=>!watchReview.IsVisible&&File.Exists(watchFile),"Watcher file not saved.");
+            Select(objects,b.Id);
+            var attachWatcher=Find<Button>(objects,"ObjectScriptAttachFile");
+            await Until(()=>attachWatcher.IsEnabled,"Watcher attach action unavailable.");Click(attachWatcher);
+            await Until(()=>objects.OwnedWindows.Any(w=>w.IsVisible&&w.Name=="ObjectScriptAttachReview"),"Watcher attach review unavailable.");
+            var watchAttach=objects.OwnedWindows.Single(w=>w.IsVisible&&w.Name=="ObjectScriptAttachReview");
+            Click(Find<Button>(watchAttach,"ObjectScriptAttachConfirm"));
+            await Until(()=>!objects.IsVisible&&!ReferenceEquals(watchGraph,editor.ObjectScriptDocumentForSmoke),"Watcher attachment failed.");
+            var watchCopy=editor.ObjectScriptDocumentForSmoke;
+            var copiedEvents=watchCopy.Events.Where(e=>!watchGraph.Events.Any(old=>old.Id==e.Id)).ToArray();
+            if(copiedEvents.Length!=2||copiedEvents.Any(e=>SceneGraphDraft.ObjectRuleBranchOwner(watchCopy,e.EntryNodeId)!=b.Id))
+                throw new Exception("Watcher copied event ownership differs.");
+            var copyKey=SceneGraphDraft.ReadValue(watchCopy.Nodes.Single(n=>n.Id==copiedEvents.Single(e=>e.EventTypeId==GraphNodeTypes.KeyDown).EntryNodeId),"key");
+            world=new SceneGraphDraft(watchCopy,[],sceneEntities:[a.Id,b.Id]).Compile().Instantiate();world.Start();
+            world.KeyChanged(copyKey,true,GraphCompiler.MaxNodes);
+            if(world.AdvanceTimerTick().SelectMany(id=>world.FireTimer(id,GraphCompiler.MaxNodes).Commands).Single() is not
+                {Kind:GraphGameCommandKind.SetOpacity,EntityId:var copyTarget,Value:37}||copyTarget!=b.Id)
+                throw new Exception("Attached watcher did not react to its own writer.");
+            Click(editor.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
+            await Until(()=>ReferenceEquals(watchGraph,editor.ObjectScriptDocumentForSmoke),"Watcher attachment not one Undo.");
+            editor.ObjectScriptPackagePathForSmoke=file;
             Click(editor.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
             await Until(()=>ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Watcher recipe not one Undo.");
             (objects,recipes)=await Open("Recharge");
@@ -1240,6 +1280,85 @@ public partial class MainWindow
         var evaluated=target.Compile().Instantiate();evaluated.Start();evaluated.KeyChanged("J",true,GraphCompiler.MaxNodes);
         if(SceneGraphDraft.ObjectRuleOwners(target.Document).Values.Single()!=c||target.LocalFunctions().Single().Id==function)
             throw new Exception("Pure function attach lost independent owner or function identity.");
+    }
+
+    /// <summary>Portable v4 retains parameter types/ranges and exact watcher semantics, including bounded defaults and independent updates.</summary>
+    private static void VerifyPortableParameterWatchers()
+    {
+        Guid a=Guid.NewGuid(),b=Guid.NewGuid();
+        var source=SceneGraphDraft.Create("Portable parameter watchers",[],sceneEntities:[a,b]);
+        var charge=source.SaveObjectParameter(a,"A","Charge",1,minimum:0,maximum:10);
+        var flag=source.SaveObjectParameter(a,"A","Active",0,toggle:true);
+        var foreign=source.SaveObjectParameter(b,"B","Charge",2,minimum:0,maximum:20);
+        Guid writer=source.CreateObjectRule(a,"Fill",GraphNodeTypes.KeyDown,"K",
+            [new(GraphNodeTypes.SetInt,10,Destination:charge),new(GraphNodeTypes.SetInt,1,Destination:flag)],[],null,"",0);
+        Guid high=source.CreateObjectRule(a,"Full",GraphNodeTypes.Timer,"",[new(GraphNodeTypes.SetOpacity,100)],[],null,"",0,watchVariable:charge,watchDirection:2);
+        Guid visible=source.CreateObjectRule(a,"Active",GraphNodeTypes.Timer,"",[new(GraphNodeTypes.SetVisible,Visible:true)],
+            [new(GraphNodeTypes.SetVisible,Visible:false)],flag,GraphNodeTypes.BranchIntEq,1,watchVariable:flag);
+        var authored=source.Document;
+        var package=GraphObjectScriptPackageFile.Parse(GraphObjectScriptPackageFile.Serialize(source.ExportObjectScript(writer,a,"Charge and active",[high,visible])));
+        var templates=GraphObjectScriptPackageFile.PortableParameters(package);
+        if(templates.Count!=2||templates[charge] is not {Entity:var self,Minimum:0,Maximum:10,Toggle:false}||self!=GraphObjectScriptPackageFile.Self||
+            templates[flag] is not {Toggle:true,Minimum:0,Maximum:1}||
+            package.Metadata?.GetProperty(GraphObjectScriptPackageFile.VersionKey).GetInt32()!=4)
+            throw new Exception("Portable parameter settings not preserved in v4.");
+        var metadata=package.Metadata!.Value.EnumerateObject().ToDictionary(p=>p.Name,p=>p.Value);
+        void Reject(GraphDocument candidate)
+        {try{GraphObjectScriptPackageFile.Validate(candidate);}catch(InvalidDataException){return;}throw new Exception("Malformed portable watcher accepted.");}
+        Reject(package with{Metadata=System.Text.Json.JsonSerializer.SerializeToElement(metadata.Where(p=>p.Key!=SceneGraphDraft.ParameterOwnersKey).ToDictionary(p=>p.Key,p=>p.Value))});
+        Reject(package with{Metadata=System.Text.Json.JsonSerializer.SerializeToElement(new Dictionary<string,System.Text.Json.JsonElement>(metadata)
+        {[SceneGraphDraft.ParameterOwnersKey]=System.Text.Json.JsonSerializer.SerializeToElement(new Dictionary<Guid,SceneGraphDraft.ParameterOwner>(templates)
+            {[charge]=templates[charge] with{Maximum=20}})})});
+        Reject(package with{Variables=package.Variables.Select(v=>v.Id==flag?v with{DefaultValue=System.Text.Json.JsonSerializer.SerializeToElement(2)}:v).ToArray()});
+        var receiving=SceneGraphDraft.Create("Receiving",[],sceneEntities:[b]);
+        var existing=receiving.SaveObjectParameter(b,"B","Charge",3,minimum:0,maximum:40);
+        var before=receiving.Document;
+        receiving.ValidateObjectScriptAttachment(package,b);
+        if(!ReferenceEquals(before,receiving.Document))throw new Exception("Watch attachment preview mutated scene.");
+        receiving.AttachObjectScript(package,b,track:true);
+        var attached=receiving.Document;
+        var remap=SceneGraphDraft.ParameterOwners(attached);
+        var numeric=remap.Single(p=>p.Key!=existing&&!p.Value.Toggle);
+        var toggle=remap.Single(p=>p.Value.Toggle);
+        if(numeric.Value is not {Entity:var target,Minimum:0,Maximum:10}||target!=b||numeric.Value.Label=="Charge"||
+            toggle.Value is not {Toggle:true,Minimum:0,Maximum:1}||toggle.Value.Entity!=b||
+            numeric.Key==charge||toggle.Key==flag||remap[existing].Maximum!=40)
+            throw new Exception("Independent attachment lost type/range or collided with an existing label.");
+        var world=receiving.Compile().Instantiate();world.Start();
+        GraphGameCommand[] Tick()=>world.AdvanceTimerTick().SelectMany(id=>world.FireTimer(id,GraphCompiler.MaxNodes).Commands).ToArray();
+        if(Tick().Length!=0)throw new Exception("Imported watcher incorrectly fired at initial value.");
+        world.KeyChanged("K",true,GraphCompiler.MaxNodes);
+        var commands=Tick();
+        if(commands.Length!=2||commands.Any(c=>c.EntityId!=b)||
+            !commands.Any(c=>c.Kind==GraphGameCommandKind.SetOpacity&&c.Value==100)||!commands.Any(c=>c.Kind==GraphGameCommandKind.SetVisible&&c.Visible)||
+            world.ReadInt(numeric.Key)!=10||world.ReadInt(toggle.Key)!=1||world.ReadInt(existing)!=3||Tick().Length!=0)
+            throw new Exception("Imported watcher dispatch or independent state differs.");
+        // Updating the source's ordinary values remains explicit. A locally changed range is incompatible.
+        var numberWrite=source.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.SetInt&&SceneGraphDraft.ReadId(n,"variable_id")==charge);
+        source.SetProperties(numberWrite.Id,"",charge,9);
+        var changed=source.ExportObjectScript(writer,a,"Charge and active",[high,visible]);
+        var reviewed=receiving.CompareScriptFile(changed);
+        if(reviewed.Matched!=1||reviewed.Edits.Count!=1)throw new Exception("Portable watcher file-update mapping lost.");
+        receiving.SaveObjectParameter(b,"B",numeric.Value.Label,1,numeric.Key,0,20);
+        if(receiving.CompareScriptFile(changed) is not {Matched:0,Skipped:1}||
+            receiving.Document.Nodes.Single(n=>GraphObjectScriptPackageFile.IsParameterWatch(n)&&SceneGraphDraft.ReadId(n,"variable_id")==numeric.Key)
+                .Properties["watch_threshold"].GetInt32()!=20)
+            throw new Exception("Edited local range was overwritten or dropped.");
+        receiving.Undo(false);if(!ReferenceEquals(attached,receiving.Document))throw new Exception("Range change not one Undo.");
+        receiving.ApplyScriptFile(reviewed,reviewed.Edits);
+        world=receiving.Compile().Instantiate();world.Start();world.KeyChanged("K",true,GraphCompiler.MaxNodes);
+        if(Tick().Single() is not {Kind:GraphGameCommandKind.SetVisible,Visible:true}||world.ReadInt(numeric.Key)!=9)
+            throw new Exception("Updated numeric writer fired a false threshold.");
+        receiving.Undo(false);receiving.Undo(false);
+        if(!ReferenceEquals(before,receiving.Document))throw new Exception("Watch attachment and update Undo failed.");
+        source.Undo(false);
+        if(!ReferenceEquals(authored,source.Document))throw new Exception("Source edit Undo failed.");
+        var copy=source.CopyObjectBranch(high,a,b,"","B threshold");
+        var node=source.Find(copy)!;
+        if(SceneGraphDraft.ReadId(node,"variable_id")!=foreign||node.Properties["watch_threshold"].GetInt32()!=20||
+            SceneGraphDraft.ObjectRuleBranchOwner(source.Document,copy)!=b)
+            throw new Exception("Copied watcher didn't adopt its target parameter range.");
+        source.Undo(false);if(!ReferenceEquals(authored,source.Document))throw new Exception("Watcher copy not one Undo.");
     }
 
     private static void VerifyMovementRuleEvents()

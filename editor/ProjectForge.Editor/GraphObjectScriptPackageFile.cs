@@ -11,9 +11,9 @@ internal static class GraphObjectScriptPackageFile
     internal const string VersionKey="forge_object_script_version";
     internal static readonly Guid Self=new("ffffffff-ffff-4fff-8fff-ffffffffffff");
     internal static bool EventType(string type)=>type is GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit or GraphNodeTypes.KeyDown or GraphNodeTypes.KeyUp or GraphNodeTypes.Timer or GraphNodeTypes.MovementStart or GraphNodeTypes.MovementStop;
-    /// <summary>Ordinary timers are portable; parameter watchers retain their scene-specific ownership contract.</summary>
-    internal static bool PortableEvent(GraphNode node)=>EventType(node.NodeTypeId)&&
-        (node.NodeTypeId!=GraphNodeTypes.Timer||!node.Properties.ContainsKey("variable_id"));
+    /// <summary>Parameter watchers use v4 with detached parameter declarations; legacy files still forbid them.</summary>
+    internal static bool IsParameterWatch(GraphNode node)=>node.NodeTypeId==GraphNodeTypes.Timer&&node.Properties.ContainsKey("variable_id");
+    internal static bool PortableEvent(GraphNode node)=>EventType(node.NodeTypeId);
     internal static bool VariableProperty(string name)=>name is "variable_id" or "operand_variable_id" or "secondary_operand_variable_id" or "tertiary_operand_variable_id";
     internal static bool Allowed(string type)=>EventType(type)||type is GraphNodeTypes.End or GraphNodeTypes.Message or GraphNodeTypes.MessageInt or GraphNodeTypes.ClearMessage
         or GraphNodeTypes.SetInt or GraphNodeTypes.AddInt or GraphNodeTypes.SubtractInt or GraphNodeTypes.MultiplyInt or GraphNodeTypes.DivideInt or GraphNodeTypes.ModuloInt
@@ -51,13 +51,40 @@ internal static class GraphObjectScriptPackageFile
 
     internal static InvalidDataException Invalid()=>new(EditorLocalization.Get("ObjectScriptFileInvalid"));
 
+    /// <summary>Read strict v4 parameter settings. Labels are local to Self; every UUID is a declared variable.</summary>
+    internal static Dictionary<Guid,SceneGraphDraft.ParameterOwner> PortableParameters(GraphDocument graph)
+    {
+        var result=new Dictionary<Guid,SceneGraphDraft.ParameterOwner>();
+        if(graph.Metadata is not {ValueKind:JsonValueKind.Object} meta||!meta.TryGetProperty(SceneGraphDraft.ParameterOwnersKey,out var raw))
+            return result;
+        if(raw.ValueKind!=JsonValueKind.Object)throw Invalid();
+        var variables=graph.Variables.ToDictionary(v=>v.Id);
+        var labels=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach(var pair in raw.EnumerateObject())
+        {
+            if(result.Count>=16||!Guid.TryParse(pair.Name,out var id)||!variables.TryGetValue(id,out var variable)||
+                pair.Value.ValueKind!=JsonValueKind.Object)throw Invalid();
+            var fields=pair.Value.EnumerateObject().Select(p=>p.Name).ToArray();
+            if(fields.Length!=5||!fields.ToHashSet(StringComparer.Ordinal).SetEquals(["Entity","Label","Minimum","Maximum","Toggle"]))throw Invalid();
+            SceneGraphDraft.ParameterOwner? info;
+            try{info=pair.Value.Deserialize<SceneGraphDraft.ParameterOwner>();}catch(JsonException){throw Invalid();}
+            if(info is null||info.Entity!=Self||info.Label is not {Length:>=1 and <=80}||string.IsNullOrWhiteSpace(info.Label)||
+                !labels.Add(info.Label)||info.Minimum.HasValue!=info.Maximum.HasValue||info.Minimum>=info.Maximum||
+                info.Toggle&&(info.Minimum!=0||info.Maximum!=1)||!result.TryAdd(id,info))throw Invalid();
+            int number=0;
+            if(variable.DefaultValue is {} value&&(value.ValueKind!=JsonValueKind.Number||!value.TryGetInt32(out number)))throw Invalid();
+            if(number<info.Minimum||number>info.Maximum)throw Invalid();
+        }
+        return result;
+    }
+
     /// <summary>Only a detached, complete closure is permitted: every object reference is Self; every variable is local.</summary>
     internal static void Validate(GraphDocument graph)
     {
         if(graph.Metadata is not {ValueKind:JsonValueKind.Object} meta||!meta.TryGetProperty(VersionKey,out var version)||
             version.ValueKind!=JsonValueKind.Number||!version.TryGetInt32(out int v)||v is not (1 or 2 or 3 or 4)||
             meta.EnumerateObject().Any(p=>p.Name is not (VersionKey or GraphNodeNotes.Key)&&
-                (v!=4||p.Name!=SceneGraphDraft.ObjectRuleOwnersKey))||
+                (v!=4||p.Name is not (SceneGraphDraft.ObjectRuleOwnersKey or SceneGraphDraft.ParameterOwnersKey)))||
             graph.Events is not {Length:>=1 and <=32}||graph.Events.Any(e=>e is null||!EventType(e.EventTypeId)||e.Id==Self)||
             (v==3 ? graph.Events.Length<2 : v!=4&&graph.Events.Length!=1)||graph.Functions is null||
             (v==1&&graph.Functions.Length!=0)||(v==2&&graph.Functions.Length==0)||graph.Functions.Length>GraphFunction.MaxFunctions||
@@ -72,13 +99,23 @@ internal static class GraphObjectScriptPackageFile
         if(v==4&&(!SceneGraphDraft.TryReadObjectRuleOwners(graph,out var owners)||
             owners.Count!=graph.Events.Length||owners.Values.Any(owner=>owner!=Self)||
             !owners.Keys.ToHashSet().SetEquals(graph.Events.Select(e=>e.EntryNodeId))))throw Invalid();
+        var portableParameters=v==4?PortableParameters(graph):new Dictionary<Guid,SceneGraphDraft.ParameterOwner>();
         // The entire candidate is compiled before following calls; no unknown properties or malformed argument maps survive.
         var onlySelf=new HashSet<Guid>{Self};
         _=GraphCompiler.Compile(graph,sceneTriggers:onlySelf,sceneEntities:onlySelf,transformTargets:onlySelf,dynamicBodies:onlySelf,angularBodies:onlySelf,sceneAnimations:onlySelf,sceneLights:onlySelf,sceneEmitters:onlySelf);
         var reached=new HashSet<Guid>();
         foreach(var evt in graph.Events)
         {
-            if(!PortableEvent(graph.Nodes.Single(n=>n.Id==evt.EntryNodeId)))throw Invalid();
+            var eventNode=graph.Nodes.Single(n=>n.Id==evt.EntryNodeId);
+            if(!PortableEvent(eventNode))throw Invalid();
+            if(IsParameterWatch(eventNode))
+            {
+                if(v!=4||SceneGraphDraft.ReadId(eventNode,"variable_id") is not Guid watched||
+                    !portableParameters.TryGetValue(watched,out var parameter))throw Invalid();
+                int direction=eventNode.Properties["change_direction"].GetInt32();
+                int? bound=direction==2?parameter.Maximum:direction==-2?parameter.Minimum:null;
+                if(direction is 2 or -2&&(bound is null||eventNode.Properties["watch_threshold"].GetInt32()!=bound))throw Invalid();
+            }
             var branch=Reachable(graph,evt.EntryNodeId);
             if(v!=4&&!graph.Nodes.Any(n=>branch.Contains(n.Id)&&SceneGraphDraft.ReadId(n,"entity_id")==Self))
                 throw Invalid();
