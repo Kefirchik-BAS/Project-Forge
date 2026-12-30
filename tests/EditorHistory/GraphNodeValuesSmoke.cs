@@ -208,6 +208,9 @@ public partial class MainWindow
         var scene=await _projectService.LoadMainSceneAsync(project);
         var a=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Same object"},new ForgeTransform2D(0,0,0,1,1));
         var b=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Same object"},new ForgeTransform2D(100,0,0,1,1));
+        var directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        a=ForgeSceneSprite2D.Write(a,PrototypeShapeAsset.Create(directory,PrototypeShape.Circle));
+        b=ForgeSceneSprite2D.Write(b,PrototypeShapeAsset.Create(directory,PrototypeShape.Diamond));
         scene=scene with{Entities=[a,b]};await _projectService.SaveSceneAsync(project,scene);
         scene=await _projectService.LoadMainSceneAsync(project);
         var draft=SceneGraphDraft.Create(scene.Name,[],sceneEntities:[a.Id,b.Id]);
@@ -243,6 +246,29 @@ public partial class MainWindow
             var original=editor.ObjectScriptDocumentForSmoke;
             var toggle=Find<ToggleButton>(editor,"GraphRulesToggle");toggle.IsChecked=true;Click(toggle);
             await Until(()=>Find<Button>(editor,"OpenGraphDependencies").IsEffectivelyVisible,"Dependencies button unavailable.");
+            var filterOwner=Find<ComboBox>(editor,"GraphRuleOwnerFilter");var rootPicker=Find<ComboBox>(editor,"GraphRuleRoot");
+            var ownerContext=Find<TextBlock>(editor,"GraphRuleOwnerContext");var ownerPreview=Find<Image>(editor,"GraphRuleOwnerPreview");
+            object Owner(Guid id)=>filterOwner.Items.Cast<object>().Single(o=>o.ToString()!.Contains(id.ToString("D"),StringComparison.Ordinal));
+            filterOwner.SelectedItem=Owner(b.Id);
+            await Until(()=>rootPicker.Items.Count==0&&ownerContext.Text!.Contains(b.Id.ToString("D"))&&ownerPreview.Source is not null&&ownerPreview.IsEffectivelyVisible,
+                "Empty owned-rule scope did not distinguish duplicate names or preview the object.");
+            var emptyOwnerImage=ownerPreview.Source;
+            Click(Find<Button>(editor,"OpenRuleObjectScripts"));
+            await Until(()=>editor.OwnedWindows.Any(w=>w.IsVisible&&w.Name=="ObjectScriptsWindow"),"Object scripts shortcut unavailable.");
+            var objectScripts=editor.OwnedWindows.Single(w=>w.IsVisible&&w.Name=="ObjectScriptsWindow");
+            await Until(()=>Find<ListBox>(objectScripts,"ObjectScriptsObjects").SelectedItem?.ToString()?.Contains(b.Id.ToString("N")[..8],StringComparison.Ordinal)==true,
+                "Empty owner scope did not open the exact selected object.");
+            objectScripts.Close();await Until(()=>!objectScripts.IsVisible,"Object scripts shortcut did not close.");
+            filterOwner.SelectedItem=Owner(a.Id);
+            await Until(()=>rootPicker.Items.Count==1&&rootPicker.SelectedItem?.ToString()?.Contains(entry.ToString("N")[..8],StringComparison.Ordinal)==true&&
+                ownerContext.Text!.Contains(a.Id.ToString("D"))&&ownerPreview.Source is not null&&!ReferenceEquals(ownerPreview.Source,emptyOwnerImage),
+                "Exact owner filter did not reveal its one authored event and preview.");
+            filterOwner.SelectedIndex=1;
+            await Until(()=>rootPicker.Items.Count>=2&&!ownerPreview.IsVisible&&ownerPreview.Source is null&&!rootPicker.Items.Cast<object>().Any(o=>o.ToString()!.Contains(entry.ToString("N")[..8],StringComparison.Ordinal)),
+                "Unowned scope included an object-owned rule.");
+            filterOwner.SelectedIndex=0;
+            await Until(()=>rootPicker.Items.Cast<object>().Any(o=>o.ToString()!.Contains(entry.ToString("N")[..8],StringComparison.Ordinal)),"All-owner scope did not restore event.");
+            if(!ReferenceEquals(original,editor.ObjectScriptDocumentForSmoke))throw new Exception("Owner scope changed graph.");
             Click(Find<Button>(editor,"OpenGraphDependencies"));
             await Until(()=>editor.OwnedWindows.Any(w=>w.IsVisible&&w.Name=="GraphDependenciesWindow"),"Dependency map unavailable.");
             var dialog=editor.OwnedWindows.Single(w=>w.IsVisible&&w.Name=="GraphDependenciesWindow");

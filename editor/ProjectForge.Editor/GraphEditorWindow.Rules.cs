@@ -10,6 +10,14 @@ namespace ProjectForge.Editor;
 internal sealed partial class GraphEditorWindow
 {
     private readonly ToggleButton _rulesToggle = new() { Name = "GraphRulesToggle" };
+    private sealed record RuleOwnerOption(Guid? Owner,bool Unowned,string Title)
+    {
+        public override string ToString()=>Title;
+    }
+    private readonly ComboBox _ruleOwnerFilter=new(){Name="GraphRuleOwnerFilter",HorizontalAlignment=HorizontalAlignment.Stretch};
+    private readonly TextBlock _ruleContext=new(){Name="GraphRuleOwnerContext",TextWrapping=TextWrapping.Wrap,Opacity=.85,VerticalAlignment=VerticalAlignment.Center};
+    private readonly Image _ruleOwnerPreview=new(){Name="GraphRuleOwnerPreview",Width=44,Height=44,Stretch=Stretch.Uniform,IsVisible=false};
+    private Guid? _rulePreviewOwner;
     private readonly ComboBox _ruleRoot = new() { Name = "GraphRuleRoot", HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly TextBox _ruleFilter = new() { Name = "GraphRuleFilter", MaxLength = 120 };
     private readonly ListBox _ruleRows = new() { Name = "GraphRuleRows" };
@@ -17,6 +25,8 @@ internal sealed partial class GraphEditorWindow
     private Grid? _rulesPanel;
     private GraphDocument? _ruleDocument;
     private Guid _ruleEntry;
+    private Guid? _ruleOwnerId;
+    private bool _ruleUnowned;
     private string? _ruleQuery;
     private bool _refreshingRules;
 
@@ -29,8 +39,11 @@ internal sealed partial class GraphEditorWindow
         ToolTip.SetTip(_rulesToggle, T("RuleViewHelp"));
         _rulesToggle.Click += (_, _) => ShowRules(_rulesToggle.IsChecked == true);
         _ruleFilter.PlaceholderText = T("RuleFind");
+        var ownerContext=new Grid{ColumnDefinitions=new("Auto,*"),ColumnSpacing=6};
+        ownerContext.Children.Add(_ruleOwnerPreview);Grid.SetColumn(_ruleContext,1);ownerContext.Children.Add(_ruleContext);
         var header = new StackPanel { Spacing = 6, Children =
-            { Label(T("RuleViewHelp")), _ruleRoot, _ruleFilter } };
+            { Label(T("RuleViewHelp")), _ruleOwnerFilter, _ruleRoot, ownerContext, _ruleFilter } };
+        ToolTip.SetTip(_ruleOwnerFilter,T("RuleOwnerFilterHelp"));
         var actions = new WrapPanel();
         var openGraph = MakeButton("RuleOpenGraph", () => ShowRules(false));
         actions.Children.Add(openGraph);
@@ -46,11 +59,19 @@ internal sealed partial class GraphEditorWindow
             catch(Exception error){_status.Text=error.Message;}
         });
         dependencies.Name="OpenGraphDependencies";actions.Children.Add(dependencies);
-        actions.Children.Add(MakeButton("ObjScripts", async () =>
+        var scripts=MakeButton("ObjScripts",async()=>
         {
-            try { await ObjectScriptsAsync(null); }
-            catch (Exception error) { _status.Text = error.Message; }
-        }));
+            try
+            {
+                // The selected root's explicit owner takes precedence; an empty object filter still opens that object.
+                var owners=SceneGraphDraft.ObjectRuleOwners(_draft.Document);
+                Guid? owner=(_ruleRoot.SelectedItem is Choice root&&owners.TryGetValue(root.Id,out var id))?id:
+                    (_ruleOwnerFilter.SelectedItem as RuleOwnerOption)?.Owner;
+                await ObjectScriptsAsync(owner is Guid exact&&_scene.Entities.Any(e=>e.Id==exact)?exact:null);
+            }
+            catch(Exception error){_status.Text=error.Message;}
+        });
+        scripts.Name="OpenRuleObjectScripts";actions.Children.Add(scripts);
         header.Children.Add(actions);
         header.Children.Add(_ruleActions);
         _rulesPanel = new Grid { Name = "GraphRulesPanel", IsVisible = false,
@@ -58,6 +79,7 @@ internal sealed partial class GraphEditorWindow
         _rulesPanel.Children.Add(header);
         Grid.SetRow(_ruleRows, 1); _rulesPanel.Children.Add(_ruleRows);
         host.Children.Add(_rulesPanel);
+        _ruleOwnerFilter.SelectionChanged += (_, _) => RefreshRules();
         _ruleRoot.SelectionChanged += (_, _) => RefreshRules();
         _ruleFilter.TextChanged += (_, _) => RefreshRules();
         _ruleRows.SelectionChanged += (_, _) =>
@@ -101,6 +123,13 @@ internal sealed partial class GraphEditorWindow
         {
             var match = _ruleRoot.Items.OfType<Choice>().FirstOrDefault(c =>
                 GraphRuleProjection.Read(_draft.Document, c.Id).Any(s => s.Node == id));
+            if(match is null&&_ruleOwnerFilter.SelectedItem is RuleOwnerOption scope&&(scope.Owner.HasValue||scope.Unowned)&&
+                OutlineEntries().Any(e=>GraphRuleProjection.Read(_draft.Document,e.EntryNodeId).Any(s=>s.Node==id)))
+            {
+                // A global lookup or dependency jump is explicit: reveal the exact node even outside the current owner filter.
+                _ruleOwnerFilter.SelectedIndex=0;RefreshRules();
+                match=_ruleRoot.Items.OfType<Choice>().FirstOrDefault(c=>GraphRuleProjection.Read(_draft.Document,c.Id).Any(s=>s.Node==id));
+            }
             if (match is null) return;
             _ruleRoot.SelectedItem = match;
         }
@@ -142,22 +171,59 @@ internal sealed partial class GraphEditorWindow
             label + (summary.Length == 0 ? "" : " · " + summary);
     }
 
+    /// <summary>Show the exact owner's authored sprite (or atlas frame) without creating temporary assets.</summary>
+    private void RefreshRuleOwnerPreview(Guid? owner)
+    {
+        if(owner==_rulePreviewOwner)return;
+        _rulePreviewOwner=owner;_ruleOwnerPreview.Source=null;_ruleOwnerPreview.IsVisible=false;
+        if(owner is not Guid id||_scene.Entities.FirstOrDefault(e=>e.Id==id) is not {} entity||
+            ForgeSceneSprite2D.ReadAssetPath(entity) is not string path)return;
+        try
+        {
+            _objectImages??=new ProjectBitmapCache(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(_project.ProjectFilePath))!,33554432);
+            if(_objectImages.Get(path) is not {} bitmap)return;
+            var region=SceneSpriteRegion.Displayed(entity);
+            if(SceneSpriteRegion.Pixels(bitmap,region) is null)return;
+            _ruleOwnerPreview.Source=SceneSpriteRegion.Image(bitmap,region);_ruleOwnerPreview.IsVisible=true;
+        }
+        catch(Exception error){ToolTip.SetTip(_ruleOwnerPreview,error.Message);}
+    }
+
     private void RefreshRules()
     {
         if (_rulesPanel?.IsVisible != true || _refreshingRules) return;
         var document = _draft.Document;
         string query = _ruleFilter.Text?.Trim() ?? "";
         var selectedRoot = (_ruleRoot.SelectedItem as Choice)?.Id ?? Guid.Empty;
-        if (ReferenceEquals(document, _ruleDocument) && selectedRoot == _ruleEntry && query == _ruleQuery) return;
+        var scope=_ruleOwnerFilter.SelectedItem as RuleOwnerOption;
+        Guid? selectedOwner=scope?.Owner;bool unowned=scope?.Unowned==true;
+        bool changedDocument=!ReferenceEquals(document,_ruleDocument);
+        if(!changedDocument&&selectedRoot==_ruleEntry&&query==_ruleQuery&&selectedOwner==_ruleOwnerId&&unowned==_ruleUnowned)return;
         _refreshingRules = true;
         try
         {
             var animationReads = new Dictionary<ForgeSceneEntity, SceneAnimationLibrary?>();
-            if (!ReferenceEquals(document, _ruleDocument))
+            var ruleOwners=SceneGraphDraft.ObjectRuleOwners(document);
+            var entities=_scene.Entities.ToDictionary(e=>e.Id);
+            string OwnerName(Guid id,bool full)=> (entities.TryGetValue(id,out var entity)?entity.Name:T("GraphMissing"))+
+                " ["+(full?id.ToString("D"):id.ToString("N")[..8])+"]"+
+                (entities.TryGetValue(id,out var present)&&!present.Enabled?" · "+T("GraphDependencyStatusDisabled"):"");
+            if(changedDocument)
             {
-                var roots = OutlineEntries().Where(e => _draft.Find(e.EntryNodeId) is not null)
-                    .Select(e => new Choice(e.EntryNodeId, RuleCaption(_draft.Find(e.EntryNodeId)!, animationReads) +
-                        " [" + e.EntryNodeId.ToString("N")[..8] + "]")).ToArray();
+                var ownerCounts=ruleOwners.Values.GroupBy(id=>id).ToDictionary(group=>group.Key,group=>group.Count());
+                var choices=new[]{new RuleOwnerOption(null,false,T("RuleOwnerAll")),new RuleOwnerOption(null,true,T("RuleOwnerUnowned"))}
+                    .Concat(entities.Keys.Concat(ruleOwners.Values).Distinct().OrderBy(id=>entities.GetValueOrDefault(id)?.Name??"",StringComparer.CurrentCultureIgnoreCase).ThenBy(id=>id)
+                    .Select(id=>new RuleOwnerOption(id,false,OwnerName(id,true)+" · "+ownerCounts.GetValueOrDefault(id)))).ToArray();
+                _ruleOwnerFilter.ItemsSource=choices;
+                _ruleOwnerFilter.SelectedItem=choices.FirstOrDefault(c=>c.Owner==selectedOwner&&c.Unowned==unowned)??choices[0];
+                scope=_ruleOwnerFilter.SelectedItem as RuleOwnerOption;selectedOwner=scope?.Owner;unowned=scope?.Unowned==true;
+            }
+            if(changedDocument||selectedOwner!=_ruleOwnerId||unowned!=_ruleUnowned)
+            {
+                var roots=OutlineEntries().Where(e=>_draft.Find(e.EntryNodeId) is not null&&
+                    (unowned?!ruleOwners.ContainsKey(e.EntryNodeId):selectedOwner is not Guid owner||ruleOwners.TryGetValue(e.EntryNodeId,out var own)&&own==owner))
+                    .Select(e=>new Choice(e.EntryNodeId,(ruleOwners.TryGetValue(e.EntryNodeId,out var rootOwner)?OwnerName(rootOwner,false)+" · ":"")+
+                        RuleCaption(_draft.Find(e.EntryNodeId)!,animationReads)+" ["+e.EntryNodeId.ToString("N")[..8]+"]")).ToArray();
                 _ruleRoot.ItemsSource = roots;
                 int previous = Array.FindIndex(roots, r => r.Id == selectedRoot);
                 if (previous < 0 && _selected is Guid id)
@@ -168,8 +234,11 @@ internal sealed partial class GraphEditorWindow
             var words = query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
             var rows = new List<ListBoxItem>();
             var owners = SceneGraphDraft.ParameterOwners(document);
-            var ruleOwners=SceneGraphDraft.ObjectRuleOwners(document);
-            var entities = _scene.Entities.ToDictionary(e => e.Id);
+            Guid? contextOwner=selectedRoot!=Guid.Empty&&ruleOwners.TryGetValue(selectedRoot,out var explicitOwner)?explicitOwner:null;
+            _ruleContext.Text=contextOwner is Guid ownerId?T("GraphDependencyKindOwner")+": "+OwnerName(ownerId,true)
+                :selectedOwner is Guid selectedId?T("RuleOwnerNoRules")+": "+OwnerName(selectedId,true)
+                :selectedRoot!=Guid.Empty?T("RuleOwnerUnowned"):T("RuleNone");
+            RefreshRuleOwnerPreview(contextOwner??selectedOwner);
             if (selectedRoot != Guid.Empty)
                 foreach (var step in GraphRuleProjection.Read(document, selectedRoot))
                 {
@@ -202,6 +271,7 @@ internal sealed partial class GraphEditorWindow
                 }
             if (rows.Count == 0) rows.Add(new ListBoxItem { Content = Label(T("RuleNone")), IsEnabled = false });
             _ruleDocument = document; _ruleEntry = selectedRoot; _ruleQuery = query;
+            _ruleOwnerId=selectedOwner;_ruleUnowned=unowned;
             _ruleRows.ItemsSource = rows;
             _ruleRows.SelectedItem = rows.FirstOrDefault(r => r.Tag is GraphRuleProjection.Step s && s.Node == _selected);
         }
