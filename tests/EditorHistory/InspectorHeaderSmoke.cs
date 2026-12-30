@@ -16,6 +16,7 @@ public partial class MainWindow
             new ForgeTransform2D(-70, 20, 0, 1, 1));
         var b = ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Object B", Enabled = false },
             new ForgeTransform2D(80, 20, 0, 1, 1));
+        a=ForgeSceneSprite2D.Write(a,PrototypeShapeAsset.Create(Path.GetDirectoryName(project.ProjectFilePath)!,PrototypeShape.Circle));
         await _projectService.SaveSceneAsync(project, scene with { Entities = [a, b] });
         await ShowProjectAsync(project);
         project = _currentProject!;
@@ -41,7 +42,9 @@ public partial class MainWindow
                 ObjectEnabledInput.IsChecked != true || !InspectorHeaderVisibility.IsEnabled || !InspectorHeaderLock.IsEnabled ||
                 InspectorHeaderActions.Bounds.Width <= 0 || InspectorHeaderEnabled.Bounds.Width <= 0 ||
                 InspectorHeaderVisibility.Bounds.Right > InspectorHeaderActions.Bounds.Width + 1 ||
-                InspectorHeaderLock.Bounds.Right > InspectorHeaderActions.Bounds.Width + 1)
+                InspectorHeaderLock.Bounds.Right > InspectorHeaderActions.Bounds.Width + 1 ||
+                !InspectorLogicAdd.IsVisible || !InspectorLogicAdd.IsEnabled || InspectorLogicActions.Bounds.Width<=0 ||
+                InspectorLogicAdd.Bounds.Right>InspectorLogicActions.Bounds.Width+1)
                 throw new Exception("Inspector header selection controls or responsive dock layout.");
             // The object action uses the ordinary graph session and selects B, not the first row A.
             RefreshHierarchy(b.Id);
@@ -71,6 +74,56 @@ public partial class MainWindow
                 }
             }
             Unchanged(); RefreshHierarchy(a.Id);
+            async Task Until(Func<bool> done,string error)
+            {for(int i=0;i<200;i++){if(done())return;await Task.Delay(25);}throw new Exception(error);}
+            async Task<ContextMenu> OpenLogicMenu()
+            {
+                Click(InspectorLogicAdd);
+                await Until(()=>InspectorLogicAdd.ContextMenu is {IsOpen:true},"Inspector logic menu did not open.");
+                return InspectorLogicAdd.ContextMenu!;
+            }
+            static MenuItem LogicItem(ContextMenu menu,string name)=>menu.Items.OfType<MenuItem>().Single(i=>i.Name==name);
+            var stale=await OpenLogicMenu();var staleItem=LogicItem(stale,"InspectorLogicReadyRules");
+            RefreshHierarchy(b.Id);stale.Close();staleItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            await Task.Delay(50);
+            if(_confirming||OwnedWindows.OfType<GraphEditorWindow>().Any(w=>w.IsVisible))
+                throw new Exception("Stale logic menu opened another object's graph.");
+            RefreshHierarchy(a.Id);
+            async Task CheckDirect(string itemName,string? childName)
+            {
+                var menu=await OpenLogicMenu();var item=LogicItem(menu,itemName);menu.Close();
+                item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                await Until(()=>OwnedWindows.OfType<GraphEditorWindow>().Any(w=>w.IsVisible&&w.OwnedWindows.Any(d=>d.IsVisible&&d.Name=="ObjectScriptsWindow")),
+                    "Inspector direct logic session did not open: "+itemName);
+                var graph=OwnedWindows.OfType<GraphEditorWindow>().Single(w=>w.IsVisible);
+                var form=graph.OwnedWindows.Single(w=>w.IsVisible&&w.Name=="ObjectScriptsWindow");
+                try
+                {
+                    if(!(form.GetLogicalDescendants().OfType<ListBox>().Single(x=>x.Name=="ObjectScriptsObjects").SelectedItem?.ToString()??"").Contains(a.Id.ToString("N")[..8],StringComparison.Ordinal))
+                        throw new Exception("Inspector menu selected the wrong object.");
+                    if(childName is not null)
+                    {
+                        await Until(()=>form.OwnedWindows.Any(w=>w.IsVisible&&w.Name==childName),"Direct catalogue did not open: "+childName);
+                        form.OwnedWindows.Single(w=>w.IsVisible&&w.Name==childName).Close(null);
+                    }
+                    else
+                    {
+                        var title=form.GetLogicalDescendants().OfType<TextBox>().Single(x=>x.Name=="RuleTitle");
+                        await Until(()=>title.IsFocused,"Create rule shortcut did not focus the editable title.");
+                    }
+                }
+                finally
+                {
+                    foreach(var nested in form.OwnedWindows.Where(w=>w.IsVisible).ToArray())nested.Close(null);
+                    form.Close(null);graph.Close(false);
+                }
+                await Until(()=>!_confirming,"Inspector direct logic session did not finish.");
+                Unchanged();
+            }
+            await CheckDirect("InspectorLogicCreate",null);
+            await CheckDirect("InspectorLogicReadyRules","RuleRecipesWindow");
+            await CheckDirect("InspectorLogicMechanics","MechanicRecipesWindow");
+            await CheckDirect("InspectorLogicLibrary","ObjectScriptLibraryWindow");
             // The sticky label identifies the current object, not a partially typed unpublished rename.
             SelectedObjectNameInput.Text = "Unapplied name";
             if (InspectorHeaderName.Text != a.Name) throw new Exception("Header showed unpublished name.");
@@ -116,13 +169,13 @@ public partial class MainWindow
                 throw new Exception("Original activity control failed to synchronize.");
 
             RefreshHierarchy(selectionIds: [a.Id, b.Id]);
-            if (InspectorHeaderActions.IsVisible || InspectorObjectScripts.IsVisible || InspectorHeaderName.Text != EditorLocalization.Format("InspectorHeaderGroupCount", 2))
+            if (InspectorHeaderActions.IsVisible || InspectorObjectScripts.IsVisible || InspectorLogicAdd.IsVisible || InspectorLogicActions.IsVisible || InspectorHeaderName.Text != EditorLocalization.Format("InspectorHeaderGroupCount", 2))
                 throw new Exception("Group selection header incorrect.");
             var groupBefore = _currentScene;
             InspectorHeaderEnabled.IsChecked = false; Click(InspectorHeaderEnabled);
             if (!ReferenceEquals(groupBefore, _currentScene)) throw new Exception("Hidden single-object header edited group.");
             RefreshHierarchy();
-            if (InspectorHeaderActions.IsVisible || InspectorObjectScripts.IsVisible || !string.IsNullOrEmpty(InspectorHeaderName.Text))
+            if (InspectorHeaderActions.IsVisible || InspectorObjectScripts.IsVisible || InspectorLogicAdd.IsVisible || InspectorLogicActions.IsVisible || !string.IsNullOrEmpty(InspectorHeaderName.Text))
                 throw new Exception("Empty selection exposed stale header state.");
             if (!File.ReadAllBytes(baseline.SceneFilePath).SequenceEqual(saved) || !File.ReadAllBytes(project.ProjectFilePath).SequenceEqual(manifest))
                 throw new Exception("Inspector activity wrote files before explicit save.");

@@ -16,6 +16,7 @@ public partial class MainWindow
             InspectorHeaderActions.IsVisible = false;
             RefreshObjectResourceSourceAction(null);
             InspectorObjectScripts.IsVisible = InspectorObjectScripts.IsEnabled = false;
+            InspectorLogicActions.IsVisible = InspectorLogicAdd.IsVisible = InspectorLogicAdd.IsEnabled = false;
             InspectorHeaderEnabled.IsEnabled = InspectorHeaderVisibility.IsEnabled = InspectorHeaderLock.IsEnabled = false;
             return;
         }
@@ -26,6 +27,7 @@ public partial class MainWindow
         InspectorHeaderActions.IsVisible = true;
         RefreshObjectResourceSourceAction(entity);
         InspectorObjectScripts.IsVisible = InspectorObjectScripts.IsEnabled = true;
+        InspectorLogicActions.IsVisible = InspectorLogicAdd.IsVisible = InspectorLogicAdd.IsEnabled = true;
         RefreshSingleRuntimeControls(entity);
         bool hidden = _hiddenObjects.Contains(entity.Id), locked = _fixedObjects.Contains(entity.Id);
         InspectorHeaderVisibility.Content = EditorLocalization.Get(hidden ? "RevealObjects" : "HideObjects");
@@ -60,6 +62,30 @@ public partial class MainWindow
     {
         if (_hierarchyDrag is not null || !TryInspectorHeaderTarget(out _, out var entity)) return;
         await ShowSceneGraphAsync(initialObject: entity.Id);
+    }
+
+    /// <summary>Discover rule creation and reusable catalogues directly on a single selected object.</summary>
+    private void OnInspectorLogicAddClick(object? sender, RoutedEventArgs args)
+    {
+        if (_hierarchyDrag is not null || !TryInspectorHeaderTarget(out var scene, out var entity)) return;
+        var menu=new ContextMenu();
+        void Add(string name,string label,GraphEditorWindow.ObjectScriptStart start)
+        {
+            var item=new MenuItem{Name=name,Header=EditorLocalization.Get(label)};
+            item.Click+=async(_,_)=>
+            {
+                // A stale menu must not bind a template to a different object or unsaved scene.
+                if(_hierarchyDrag is not null||!TryInspectorHeaderTarget(out var actualScene,out var actual)||
+                    !ReferenceEquals(scene,actualScene)||actual.Id!=entity.Id)return;
+                await ShowSceneGraphAsync(initialObject:entity.Id,initialObjectStart:start);
+            };
+            menu.Items.Add(item);
+        }
+        Add("InspectorLogicCreate","InspectorLogicCreate",GraphEditorWindow.ObjectScriptStart.Rule);
+        Add("InspectorLogicReadyRules","InspectorLogicReadyRules",GraphEditorWindow.ObjectScriptStart.Recipes);
+        Add("InspectorLogicMechanics","InspectorLogicMechanics",GraphEditorWindow.ObjectScriptStart.Mechanics);
+        Add("InspectorLogicLibrary","InspectorLogicLibrary",GraphEditorWindow.ObjectScriptStart.Library);
+        InspectorLogicAdd.ContextMenu=menu;menu.Open(InspectorLogicAdd);
     }
 
     /// <summary>Use the same guarded authoring command for the sticky and original activity checkboxes.</summary>

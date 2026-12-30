@@ -103,7 +103,8 @@ internal sealed partial class GraphEditorWindow
 
     /// <summary>Keep exactly one modal owner alive across tab changes; do not throw away a failed target's draft.</summary>
     internal static async Task<bool> RunSessionAsync(Window owner, ForgeProjectManifest project,
-        ForgeSceneManifest scene, SceneGraphSource? source, ForgeSceneManifest[] catalog, Guid? initial, Guid? initialObject = null,Guid? initialParameter=null)
+        ForgeSceneManifest scene, SceneGraphSource? source, ForgeSceneManifest[] catalog, Guid? initial, Guid? initialObject = null,Guid? initialParameter=null,
+        ObjectScriptStart initialObjectStart=ObjectScriptStart.Browse)
     {
         var session = new GraphSession();
         var all = catalog.Where(c => c.SceneId != scene.SceneId).Prepend(scene).ToArray();
@@ -131,7 +132,7 @@ internal sealed partial class GraphEditorWindow
                             if(await first.EditOwnedIntegerAsync(first,scene.Entities.Single(e=>e.Id==target),id) is not null)
                                 first.Refresh();
                         }
-                        else await first.ObjectScriptsAsync(target);
+                        else await first.ObjectScriptsAsync(target,initialObjectStart);
                     }
                     catch (Exception error) { first._status.Text = error.Message; }
                 }, DispatcherPriority.Loaded);
