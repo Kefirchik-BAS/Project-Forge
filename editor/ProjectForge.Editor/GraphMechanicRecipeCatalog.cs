@@ -38,14 +38,19 @@ internal static class GraphMechanicRecipeCatalog
         new("SensorTint",GraphNodeTypes.SensorEnter,GraphNodeTypes.SensorExit,Settings.Tint,0x80e0ff,0xffffff),
         new("SensorLight",GraphNodeTypes.SensorEnter,GraphNodeTypes.SensorExit,Settings.Light,160,100),
         new("SensorGhost",GraphNodeTypes.SensorEnter,GraphNodeTypes.SensorExit,Settings.Opacity,40,100),
-        new("SensorAnimation",GraphNodeTypes.SensorEnter,GraphNodeTypes.SensorExit,Settings.None)
+        new("SensorAnimation",GraphNodeTypes.SensorEnter,GraphNodeTypes.SensorExit,Settings.None),
+        new("MovementLight",GraphNodeTypes.MovementStart,GraphNodeTypes.MovementStop,Settings.Light,160,100),
+        new("AreaDrive",GraphNodeTypes.TriggerEnter,GraphNodeTypes.TriggerExit,Settings.Velocity,20,0),
+        new("MovementDrive",GraphNodeTypes.MovementStart,GraphNodeTypes.MovementStop,Settings.Velocity,20,0),
+        new("ContactDrive",GraphNodeTypes.ContactEnter,GraphNodeTypes.ContactExit,Settings.Velocity,20,0),
+        new("SensorDrive",GraphNodeTypes.SensorEnter,GraphNodeTypes.SensorExit,Settings.Velocity,20,0)
     ];
     internal static (SceneGraphDraft.RuleAction[] First,SceneGraphDraft.RuleAction[] Second) Actions(Mechanic mechanic,int x,int y)=>mechanic.Id switch
     {
         "HoldVisible" or "AreaVisible" or "MovementVisible" or "ContactVisible" or "SensorVisible"=>([new(GraphNodeTypes.SetVisible,Visible:true)],[new(GraphNodeTypes.SetVisible,Visible:false)]),
         "HoldGhost" or "AreaGhost" or "MovementGhost" or "ContactGhost" or "SensorGhost"=>([new(GraphNodeTypes.SetOpacity,x)],[new(GraphNodeTypes.SetOpacity,y)]),
-        "HoldDrive"=>([new(GraphNodeTypes.SetVelocity2D,x,SecondaryAmount:y)],[new(GraphNodeTypes.SetVelocity2D,0,SecondaryAmount:0)]),
-        "HoldLight" or "AreaLight" or "ContactLight" or "SensorLight"=>([new(GraphNodeTypes.SetLightRadius,x),new(GraphNodeTypes.SetLightIntensity,y)],[new(GraphNodeTypes.SetLightIntensity,0)]),
+        "HoldDrive" or "AreaDrive" or "MovementDrive" or "ContactDrive" or "SensorDrive"=>([new(GraphNodeTypes.SetVelocity2D,x,SecondaryAmount:y)],[new(GraphNodeTypes.SetVelocity2D,0,SecondaryAmount:0)]),
+        "HoldLight" or "AreaLight" or "MovementLight" or "ContactLight" or "SensorLight"=>([new(GraphNodeTypes.SetLightRadius,x),new(GraphNodeTypes.SetLightIntensity,y)],[new(GraphNodeTypes.SetLightIntensity,0)]),
         "HoldTint" or "AreaTint" or "MovementTint" or "ContactTint" or "SensorTint"=>([new(GraphNodeTypes.SetTint,x)],[new(GraphNodeTypes.SetTint,y)]),
         "HoldAnimation" or "AreaAnimation" or "MovementAnimation" or "ContactAnimation" or "SensorAnimation"=>([new(GraphNodeTypes.ControlAnimation,Text:"resume")],[new(GraphNodeTypes.ControlAnimation,Text:"pause")]),
         _=>throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"))

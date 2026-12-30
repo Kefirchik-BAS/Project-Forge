@@ -95,6 +95,18 @@ internal static class GraphRuleRecipeCatalog
         new("KeyShift",GraphNodeTypes.KeyDown,60,false,[new(GraphNodeTypes.Translate2D,16,SecondaryAmount:0)]),
         new("ReleaseBrake",GraphNodeTypes.KeyUp,60,false,[new(GraphNodeTypes.SetVelocity2D,0,SecondaryAmount:0)]),
         new("KeyImpulse",GraphNodeTypes.KeyDown,60,false,[new(GraphNodeTypes.ApplyImpulse2D,0,SecondaryAmount:-20)]),
+        new("KeyTint",GraphNodeTypes.KeyDown,60,false,[new(GraphNodeTypes.SetTint,0xffc070)]),
+        new("ReleaseTint",GraphNodeTypes.KeyUp,60,false,[new(GraphNodeTypes.SetTint,0xffffff)]),
+        new("KeyLightOn",GraphNodeTypes.KeyDown,60,false,[new(GraphNodeTypes.SetLightRadius,160),new(GraphNodeTypes.SetLightIntensity,100)]),
+        new("KeyLightOff",GraphNodeTypes.KeyDown,60,false,[new(GraphNodeTypes.SetLightIntensity,0)]),
+        new("KeyParticles",GraphNodeTypes.KeyDown,60,false,[new(GraphNodeTypes.ParticleBurst,16)]),
+        new("KeyRestart",GraphNodeTypes.KeyDown,60,false,[new(GraphNodeTypes.ControlAnimation,Text:"restart")]),
+        new("KeyTurn",GraphNodeTypes.KeyDown,60,false,[new(GraphNodeTypes.Rotate2D,90)]),
+        new("KeyScale",GraphNodeTypes.KeyDown,60,false,[new(GraphNodeTypes.SetScale2D,125,SecondaryAmount:125)]),
+        new("KeyPosition",GraphNodeTypes.KeyDown,60,false,[new(GraphNodeTypes.SetPosition2D,0,SecondaryAmount:0)]),
+        new("MoveCamera",GraphNodeTypes.MovementStart,60,false,[new(GraphNodeTypes.FollowCamera)]),
+        new("MoveBurst",GraphNodeTypes.MovementStart,60,false,[new(GraphNodeTypes.ParticleBurst,16)]),
+        new("StopBrake",GraphNodeTypes.MovementStop,60,false,[new(GraphNodeTypes.SetVelocity2D,0,SecondaryAmount:0)]),
         new("ContactMaterial",GraphNodeTypes.ContactEnter,60,false,[new(GraphNodeTypes.PlayMaterialAudio)]),
         new("ContactBurst",GraphNodeTypes.ContactEnter,60,false,[new(GraphNodeTypes.ParticleBurst,16)]),
         new("ContactTint",GraphNodeTypes.ContactEnter,60,false,[new(GraphNodeTypes.SetTint,0xffc070)]),
@@ -102,7 +114,11 @@ internal static class GraphRuleRecipeCatalog
         new("SensorBoost",GraphNodeTypes.SensorEnter,60,false,[new(GraphNodeTypes.ApplyImpulse2D,0,SecondaryAmount:-20)]),
         new("SensorBrake",GraphNodeTypes.SensorExit,60,false,[new(GraphNodeTypes.SetVelocity2D,0,SecondaryAmount:0)]),
         new("SensorBurst",GraphNodeTypes.SensorEnter,60,false,[new(GraphNodeTypes.ParticleBurst,16)]),
-        new("SensorRevealSound",GraphNodeTypes.SensorEnter,60,false,[new(GraphNodeTypes.SetVisible,Visible:true),new(GraphNodeTypes.PlayMaterialAudio)])
+        new("SensorRevealSound",GraphNodeTypes.SensorEnter,60,false,[new(GraphNodeTypes.SetVisible,Visible:true),new(GraphNodeTypes.PlayMaterialAudio)]),
+        new("ContactBrake",GraphNodeTypes.ContactEnter,60,false,[new(GraphNodeTypes.SetVelocity2D,0,SecondaryAmount:0)]),
+        new("ContactImpulse",GraphNodeTypes.ContactEnter,60,false,[new(GraphNodeTypes.ApplyImpulse2D,0,SecondaryAmount:-20)]),
+        new("SensorLightOn",GraphNodeTypes.SensorEnter,60,false,[new(GraphNodeTypes.SetLightRadius,160),new(GraphNodeTypes.SetLightIntensity,100)]),
+        new("SensorLightOff",GraphNodeTypes.SensorExit,60,false,[new(GraphNodeTypes.SetLightIntensity,0)])
     ];
 
     /// <summary>Only the exact selected object's existing compatible parameters are eligible.</summary>

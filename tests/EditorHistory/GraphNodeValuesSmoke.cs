@@ -1483,18 +1483,19 @@ public partial class MainWindow
             sceneLights:[a],sceneEmitters:[a],dynamicBodies:[a],transformTargets:[a]);
         var before=graph.Document;
         var catalogue=GraphRuleRecipeCatalog.All().Where(r=>r.Parameter==GraphRuleRecipeCatalog.ParameterUse.None&&r.Animation==GraphRuleRecipeCatalog.AnimationUse.None&&!SceneGraphDraft.IsContactEvent(r.Event)).ToArray();
-        if(catalogue.Length!=26||catalogue.Select(r=>r.Id).Distinct().Count()!=catalogue.Length||
+        if(catalogue.Length!=38||GraphRuleRecipeCatalog.All().Count!=67||catalogue.Select(r=>r.Id).Distinct().Count()!=catalogue.Length||
             GraphRuleRecipeCatalog.Compatible(graph,a).Length!=catalogue.Length||
-            GraphRuleRecipeCatalog.Compatible(graph,plain).Any(r=>r.Id is not ("DelayedHide" or "DelayedShow" or "KeyReveal" or "KeyHide" or "KeyGhost" or "ReleaseOpaque" or "KeyMirror" or "KeyFocus")))
+            GraphRuleRecipeCatalog.Compatible(graph,plain).Any(r=>r.Id is not ("DelayedHide" or "DelayedShow" or "KeyReveal" or "KeyHide" or "KeyGhost" or "ReleaseOpaque" or "KeyMirror" or "KeyFocus" or "KeyTint" or "ReleaseTint" or "MoveCamera")))
             throw new Exception("Recipe compatibility catalogue differs.");
         var allMechanics=GraphMechanicRecipeCatalog.All();
-        if(allMechanics.Length!=25||allMechanics.Select(m=>m.Id).Distinct().Count()!=25||
+        if(allMechanics.Length!=30||allMechanics.Select(m=>m.Id).Distinct().Count()!=30||
             allMechanics.Any(m=>Enum.GetValues<GraphRuleRecipeCatalog.EventCategory>().Skip(1).Count(c=>GraphMechanicRecipeCatalog.Matches(m,c))!=1))
             throw new Exception("Mechanic categories or catalogue differ.");
         foreach(var mechanic in GraphMechanicRecipeCatalog.Compatible(graph,a))
         {
             string key=GraphMechanicRecipeCatalog.FreeKeys(graph,mechanic).FirstOrDefault()??"";
-            var prepared=graph.PrepareMechanic(a,mechanic.Id,key,mechanic.DefaultX,mechanic.DefaultY);
+            int velocityY=mechanic.Values==GraphMechanicRecipeCatalog.Settings.Velocity?-7:mechanic.DefaultY;
+            var prepared=graph.PrepareMechanic(a,mechanic.Id,key,mechanic.DefaultX,velocityY);
             if(!ReferenceEquals(before,graph.Document)||prepared.Candidate.Events.Length!=before.Events.Length+2)
                 throw new Exception("Mechanic preview changed graph or missed an event.");
             graph.ApplyMechanic(prepared);
@@ -1511,14 +1512,18 @@ public partial class MainWindow
                 GraphNodeTypes.TriggerExit=>pair.Exit(a).Commands,
                 _=>pair.MovementChanged(false,GraphCompiler.MaxNodes).Commands
             };
-            var steps=GraphMechanicRecipeCatalog.Actions(mechanic,mechanic.DefaultX,mechanic.DefaultY);
+            var steps=GraphMechanicRecipeCatalog.Actions(mechanic,mechanic.DefaultX,velocityY);
             if(first.Length!=steps.First.Length||second.Length!=steps.Second.Length||first.Concat(second).Any(c=>c.EntityId!=a)||
                 (mechanic.Values==GraphMechanicRecipeCatalog.Settings.Tint&&
                 (first.Single().Kind!=GraphGameCommandKind.SetTint||second.Single().Kind!=GraphGameCommandKind.SetTint||
                  first.Single().Value!=mechanic.DefaultX||second.Single().Value!=mechanic.DefaultY))||
                 (mechanic.Values==GraphMechanicRecipeCatalog.Settings.Opacity&&
                 (first.Single().Kind!=GraphGameCommandKind.SetOpacity||second.Single().Kind!=GraphGameCommandKind.SetOpacity||
-                 first.Single().Value!=mechanic.DefaultX||second.Single().Value!=mechanic.DefaultY)))
+                 first.Single().Value!=mechanic.DefaultX||second.Single().Value!=mechanic.DefaultY))||
+                (mechanic.Values==GraphMechanicRecipeCatalog.Settings.Velocity&&
+                (first.Single().Kind!=GraphGameCommandKind.SetVelocity2D||second.Single().Kind!=GraphGameCommandKind.SetVelocity2D||
+                 first.Single().Value!=mechanic.DefaultX||first.Single().SecondaryValue!=velocityY||
+                 second.Single().Value!=0||second.Single().SecondaryValue!=0)))
                 throw new Exception("Paired mechanic dispatch differs: "+mechanic.Id);
             var portable=graph.ExportObjectScript(prepared.First,a,mechanic.Title,[prepared.Second]);
             if(portable.Events.Length!=2)throw new Exception("Mechanic not reusable as a two-event script.");
@@ -2159,14 +2164,15 @@ public partial class MainWindow
         foreach(var mechanic in GraphMechanicRecipeCatalog.Compatible(mechGraph,a).Where(m=>SceneGraphDraft.IsContactEvent(m.First)))
         {
             var other=GraphNodeTypes.IsSensorEvent(mechanic.First)?sensor:wall;
-            var prepared=mechGraph.PrepareMechanic(a,mechanic.Id,"",mechanic.DefaultX,mechanic.DefaultY,other);
+            int velocityY=mechanic.Values==GraphMechanicRecipeCatalog.Settings.Velocity?-7:mechanic.DefaultY;
+            var prepared=mechGraph.PrepareMechanic(a,mechanic.Id,"",mechanic.DefaultX,velocityY,other);
             if(!ReferenceEquals(baseGraph,mechGraph.Document))throw new Exception("Pair preview changed source.");
             mechGraph.ApplyMechanic(prepared);
             var executor=mechGraph.Compile().Instantiate();executor.Start();
             var physical=GraphNodeTypes.IsSensorEvent(mechanic.First)?GraphContactPair.Create(sensor,a,true):GraphContactPair.Create(a,wall);
             var firstCommands=executor.ContactChanged(physical,true,GraphCompiler.MaxNodes).Commands;
             var secondCommands=executor.ContactChanged(physical,false,GraphCompiler.MaxNodes).Commands;
-            var effects=GraphMechanicRecipeCatalog.Actions(mechanic,mechanic.DefaultX,mechanic.DefaultY);
+            var effects=GraphMechanicRecipeCatalog.Actions(mechanic,mechanic.DefaultX,velocityY);
             if(firstCommands.Length!=effects.First.Length||secondCommands.Length!=effects.Second.Length||
                 firstCommands.Concat(secondCommands).Any(c=>c.EntityId!=a)||
                 (mechanic.Values==GraphMechanicRecipeCatalog.Settings.Tint&&
@@ -2175,6 +2181,10 @@ public partial class MainWindow
                 (mechanic.Values==GraphMechanicRecipeCatalog.Settings.Opacity&&
                 (firstCommands.Single().Kind!=GraphGameCommandKind.SetOpacity||secondCommands.Single().Kind!=GraphGameCommandKind.SetOpacity||
                  firstCommands.Single().Value!=mechanic.DefaultX||secondCommands.Single().Value!=mechanic.DefaultY))||
+                (mechanic.Values==GraphMechanicRecipeCatalog.Settings.Velocity&&
+                (firstCommands.Single().Kind!=GraphGameCommandKind.SetVelocity2D||secondCommands.Single().Kind!=GraphGameCommandKind.SetVelocity2D||
+                 firstCommands.Single().Value!=mechanic.DefaultX||firstCommands.Single().SecondaryValue!=velocityY||
+                 secondCommands.Single().Value!=0||secondCommands.Single().SecondaryValue!=0))||
                 GraphMechanicRecipeCatalog.FreePairs(mechGraph,a,mechanic).Contains(other))
                 throw new Exception("Paired contact mechanic failed: "+mechanic.Id);
             mechGraph.Undo(false);
@@ -2190,7 +2200,7 @@ public partial class MainWindow
             dynamicBodies:[a,b],solidBodies:[a,b,wall],sceneLights:[a],sceneEmitters:[a]);
         var recipeSource=recipes.Document;
         var available=GraphRuleRecipeCatalog.Compatible(recipes,a).Where(r=>SceneGraphDraft.IsContactEvent(r.Event)).ToArray();
-        if(available.Length!=8||GraphRuleRecipeCatalog.Compatible(recipes,plain).Any(r=>SceneGraphDraft.IsContactEvent(r.Event)))
+        if(available.Length!=12||GraphRuleRecipeCatalog.Compatible(recipes,plain).Any(r=>SceneGraphDraft.IsContactEvent(r.Event)))
             throw new Exception("Ready pair recipe catalogue or compatibility differs.");
         foreach(var recipe in available)
         {
