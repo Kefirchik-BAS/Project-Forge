@@ -18,7 +18,15 @@ internal static class BuiltInSoundCatalog
         new("StepSoft",Category.Movement,180,41,8),new("StepHard",Category.Movement,150,43,9),
         new("Jump",Category.Movement,200,47,10),new("Land",Category.Movement,250,53,11),
         new("Water",Category.Environment,420,59,12),new("Wind",Category.Environment,900,61,13),
-        new("Metal",Category.Environment,510,67,14),new("Wood",Category.Environment,210,71,15)
+        new("Metal",Category.Environment,510,67,14),new("Wood",Category.Environment,210,71,15),
+        new("Focus",Category.Interface,65,73,16),new("Notice",Category.Interface,310,79,17),
+        new("MenuOpen",Category.Interface,225,83,18),new("MenuClose",Category.Interface,200,89,19),
+        new("Drop",Category.Interaction,300,97,20),new("Latch",Category.Interaction,240,101,21),
+        new("Chest",Category.Interaction,540,103,22),new("Equip",Category.Interaction,290,107,23),
+        new("GrassFoot",Category.Movement,240,109,24),new("GravelFoot",Category.Movement,260,113,25),
+        new("Cloth",Category.Movement,340,127,26),new("Swish",Category.Movement,280,131,27),
+        new("StoneImpact",Category.Environment,390,137,28),new("GlassImpact",Category.Environment,470,139,29),
+        new("Rain",Category.Environment,1100,149,30),new("Thunder",Category.Environment,1500,151,31)
     });
     internal static string NameKey(Entry entry)=>"ReadySound"+entry.Id;
     internal static string CategoryKey(Category value)=>"ReadySoundCategory"+value;
@@ -39,7 +47,11 @@ internal static class BuiltInSoundCatalog
                 0=>1050-500*p,1=>480+530*p,2=>560-320*p,3=>130+30*Math.Sin(p*12),
                 4=>650+950*p,5=>230-140*p,6=>125-65*p,7=>730-300*p,
                 8=>90-30*p,9=>145-65*p,10=>180+460*p,11=>95-60*p,
-                12=>220+130*Math.Sin(p*20),13=>65,14=>840-40*p,_=>190-90*p
+                12=>220+130*Math.Sin(p*20),13=>65,14=>840-40*p,15=>190-90*p,
+                16=>1500-600*p,17=>850-300*p,18=>280+650*p,19=>700-480*p,
+                20=>210-125*p,21=>480-170*p,22=>145+90*p,23=>420-280*p,
+                24=>110-45*p,25=>195-105*p,26=>115+95*p,27=>200+180*Math.Sin(Math.PI*p),
+                28=>130-60*p,29=>1650-220*p,30=>90,31=>55-20*p,_=>190-90*p
             };
             phase+=2*Math.PI*frequency/SampleRate;
             double tone=Math.Sin(phase),edge=noise-low;
@@ -60,6 +72,24 @@ internal static class BuiltInSoundCatalog
                 12=>(.6*low+.2*edge+.22*tone)*Math.Exp(-p*2.2)*(.6+.4*Math.Sin(p*29)),
                 13=>(.85*slower+.36*low)*Math.Sin(Math.PI*p),
                 14=>(.37*tone+.20*Math.Sin(phase*1.49)+.13*Math.Sin(phase*2.19)+.13*edge)*Math.Exp(-p*4.2),
+                15=>(.42*tone+.52*low+.26*edge)*Math.Exp(-p*7),
+                // Short UI gestures, mechanical transients, textured steps and weather; no melodic material.
+                16=>(.36*tone+.20*edge)*Math.Exp(-p*8),
+                17=>(.24*tone+.27*edge+.23*low)*Math.Exp(-p*2.9)*(0.55+.45*Math.Cos(p*31)),
+                18=>(.29*tone+.31*edge)*Math.Sin(Math.PI*p)*Math.Exp(-p*1.6),
+                19=>(.34*tone+.35*low)*Math.Sin(Math.PI*p)*Math.Exp(-p*2),
+                20=>(.56*low+.21*tone+.28*edge)*(Math.Exp(-p*11)+.34*Math.Exp(-Math.Abs(p-.42)*30)),
+                21=>(.4*edge+.24*low+.25*tone)*(Math.Exp(-p*16)+.45*Math.Exp(-Math.Abs(p-.57)*38)),
+                22=>(.43*slower+.27*edge+.23*Math.Sin(phase*1.13))*Math.Sin(Math.PI*p)+.19*edge*Math.Exp(-Math.Abs(p-.79)*36),
+                23=>(.45*low+.41*edge+.12*tone)*Math.Sin(Math.PI*p)*(.5+.5*Math.Cos(p*21)),
+                24=>(.42*low+.37*edge+.18*slower)*Math.Sin(Math.PI*p)*(.65+.35*Math.Sin(p*44)),
+                25=>(.53*edge+.29*low+.18*tone)*Math.Exp(-p*4)*(.4+.6*Math.Abs(Math.Sin(p*38))),
+                26=>(.43*low+.36*edge)*Math.Sin(Math.PI*p)*Math.Sin(Math.PI*p),
+                27=>(.63*edge+.34*low+.08*tone)*Math.Pow(Math.Sin(Math.PI*p),2),
+                28=>(.39*tone+.42*low+.25*edge)*Math.Exp(-p*5.8),
+                29=>(.27*tone+.21*Math.Sin(phase*1.37)+.15*Math.Sin(phase*2.03)+.26*edge)*Math.Exp(-p*4.8),
+                30=>(.48*edge+.34*low)*(.55+.45*Math.Abs(Math.Sin(p*89)))*Math.Sin(Math.PI*p),
+                31=>(.79*slower+.40*low+.09*tone)*Math.Sin(Math.PI*p)*(.65+.35*Math.Cos(p*16)),
                 _=>(.42*tone+.52*low+.26*edge)*Math.Exp(-p*7)
             };
             // Fade from and to exact zero, avoiding discontinuities and keeping ample headroom.

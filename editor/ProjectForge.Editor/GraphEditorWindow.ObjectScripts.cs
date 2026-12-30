@@ -48,7 +48,7 @@ internal sealed partial class GraphEditorWindow
                 pair.Value.TryGetGuid(out var id)) yield return id;
     }
 
-    internal enum ObjectScriptStart { Browse, Recipes, Mechanics, Rule, Library }
+    internal enum ObjectScriptStart { Browse, Recipes, Mechanics, Rule, Library, ReadyLibrary }
 
     /// <summary>Browse direct references and owning events, including unsaved edits, or enter a catalogue directly.</summary>
     private async Task ObjectScriptsAsync(Guid? initial,ObjectScriptStart start=ObjectScriptStart.Browse)
@@ -128,6 +128,8 @@ internal sealed partial class GraphEditorWindow
         attachFile.Name="ObjectScriptAttachFile";
         var attachLibrary=MakeButton("ObjScriptLibraryAttach",()=>{});
         attachLibrary.Name="ObjectScriptLibraryAttach";
+        var attachReady=MakeButton("ObjScriptReadyDirect",()=>{});
+        attachReady.Name="ObjectScriptReadyAttach";
         var sync = MakeButton("ObjSync",()=>{});
         sync.Name = "ObjectScriptCompare";
         var updateFile = MakeButton("ObjUpdateFile",()=>{});
@@ -189,7 +191,7 @@ internal sealed partial class GraphEditorWindow
                 (!SceneGraphDraft.IsContactEvent(node.NodeTypeId)||SceneGraphDraft.ObjectRuleBranchOwner(_draft.Document,node.Id)==selectedOwner.Id);
             sync.IsEnabled=saveFile.IsEnabled&&refs.SelectedItem is Choice syncRow&&nodes.TryGetValue(syncRow.Id,out var syncNode)&&!SceneGraphDraft.IsContactEvent(syncNode.NodeTypeId);
             updateLibrary.IsEnabled=updateFile.IsEnabled=!fileBusy;
-            attachLibrary.IsEnabled=attachFile.IsEnabled=!fileBusy&&objects.SelectedItem is Choice;
+            attachReady.IsEnabled=attachLibrary.IsEnabled=attachFile.IsEnabled=!fileBusy&&objects.SelectedItem is Choice;
         }
         refs.SelectionChanged+=(_,_)=>UpdateFileActions();
         objects.SelectionChanged+=(_,_)=>UpdateFileActions();
@@ -217,15 +219,15 @@ internal sealed partial class GraphEditorWindow
             catch(Exception error){fileStatus.Text=error.Message;}
             finally{fileBusy=false;UpdateFileActions();}
         };
-        async Task AttachLibraryAsync()
+        async Task AttachLibraryAsync(bool readyOnly=false)
         {
-            if(fileBusy||!attachLibrary.IsEnabled||objects.SelectedItem is not Choice target)return;
+            if(fileBusy||!(readyOnly?attachReady:attachLibrary).IsEnabled||objects.SelectedItem is not Choice target)return;
             var source=_draft.Document;
             fileBusy=true;UpdateFileActions();
             try
             {
                 var entity=_scene.Entities.Single(e=>e.Id==target.Id);
-                var package=await PickObjectScriptLibraryAsync(dialog,entity);
+                var package=await PickObjectScriptLibraryAsync(dialog,entity,readyOnly);
                 if(package is not null&&dialog.IsVisible&&ReferenceEquals(source,_draft.Document)&&
                     objects.SelectedItem is Choice selected&&selected.Id==target.Id&&
                     await AttachObjectScriptFileAsync(dialog,entity,package) is Guid entry)
@@ -235,7 +237,8 @@ internal sealed partial class GraphEditorWindow
             finally{fileBusy=false;UpdateFileActions();}
         }
         attachLibrary.Click+=async(_,_)=>await AttachLibraryAsync();
-        right.Children.Add(saveFile);right.Children.Add(attachLibrary);right.Children.Add(attachFile);right.Children.Add(updateLibrary);right.Children.Add(updateFile);right.Children.Add(sync);right.Children.Add(fileStatus);
+        attachReady.Click+=async(_,_)=>await AttachLibraryAsync(true);
+        right.Children.Add(saveFile);right.Children.Add(attachReady);right.Children.Add(attachLibrary);right.Children.Add(attachFile);right.Children.Add(updateLibrary);right.Children.Add(updateFile);right.Children.Add(sync);right.Children.Add(fileStatus);
         right.Children.Add(Label(T("ObjScriptIndependent")));
         right.Children.Add(Label(T("ObjNew"),true));
         var recipes=new Button{Name="RuleRecipesButton",Content=T("RuleRecipes"),HorizontalAlignment=HorizontalAlignment.Stretch,IsEnabled=false};
@@ -755,6 +758,7 @@ internal sealed partial class GraphEditorWindow
                     case ObjectScriptStart.Recipes:await OpenRecipesAsync();break;
                     case ObjectScriptStart.Mechanics:await OpenMechanicsAsync();break;
                     case ObjectScriptStart.Library:await AttachLibraryAsync();break;
+                    case ObjectScriptStart.ReadyLibrary:await AttachLibraryAsync(true);break;
                     case ObjectScriptStart.Rule:
                         // Bring the existing editable form into view, not a second rule authoring implementation.
                         Avalonia.Threading.Dispatcher.UIThread.Post(()=>

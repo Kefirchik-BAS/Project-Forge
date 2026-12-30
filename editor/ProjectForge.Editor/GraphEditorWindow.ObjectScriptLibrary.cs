@@ -10,14 +10,15 @@ namespace ProjectForge.Editor;
 internal sealed partial class GraphEditorWindow
 {
     /// <summary>Browse reusable local packages without mutating the scene; attachment retains its existing review.</summary>
-    private async Task<ProjectObjectScriptLibrary.Entry?> PickObjectScriptLibraryAsync(Window owner,ForgeSceneEntity? entity)
+    private async Task<ProjectObjectScriptLibrary.Entry?> PickObjectScriptLibraryAsync(Window owner,ForgeSceneEntity? entity,bool readyOnly=false)
     {
-        var dialog=new Window {Name="ObjectScriptLibraryWindow",Title=T("ObjScriptLibrary"),
+        readyOnly=readyOnly&&entity is not null;
+        var dialog=new Window {Name="ObjectScriptLibraryWindow",Title=T(readyOnly?"ObjScriptLibraryBuiltIn":"ObjScriptLibrary"),
             Width=850,Height=580,MinWidth=560,MinHeight=360,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var layout=new Grid {Margin=new Thickness(14),RowDefinitions=new RowDefinitions("Auto,*,Auto"),RowSpacing=8};
         var heading=new StackPanel{Spacing=5};
-        heading.Children.Add(Label(T(entity is null?"ObjScriptLibraryUpdateHelp":"ObjScriptLibraryHelp"),true));
-        var sourceLabel=Label(ProjectObjectScriptLibrary.RelativeFolder);
+        heading.Children.Add(Label(T(readyOnly?"ObjScriptReadyDirectHelp":entity is null?"ObjScriptLibraryUpdateHelp":"ObjScriptLibraryHelp"),true));
+        var sourceLabel=Label(readyOnly?T("ObjScriptBuiltInCopy"):ProjectObjectScriptLibrary.RelativeFolder);
         heading.Children.Add(sourceLabel);
         layout.Children.Add(heading);
         var columns=new Grid{ColumnDefinitions=new ColumnDefinitions("2*,3*"),ColumnSpacing=12};
@@ -26,8 +27,8 @@ internal sealed partial class GraphEditorWindow
         columns.Children.Add(left);
         var search=new TextBox{Name="ObjectScriptLibrarySearch",PlaceholderText=T("ObjScriptLibrarySearch")};
         left.Children.Add(search);
-        var sourceFilter=new ComboBox{Name="ObjectScriptLibrarySource",HorizontalAlignment=HorizontalAlignment.Stretch,IsVisible=entity is not null,
-            ItemsSource=new[]{T("ObjScriptLibraryLocal"),T("ObjScriptLibraryBuiltIn")},SelectedIndex=0};
+        var sourceFilter=new ComboBox{Name="ObjectScriptLibrarySource",HorizontalAlignment=HorizontalAlignment.Stretch,IsVisible=entity is not null&&!readyOnly,
+            ItemsSource=new[]{T("ObjScriptLibraryLocal"),T("ObjScriptLibraryBuiltIn")},SelectedIndex=readyOnly?1:0};
         Grid.SetRow(sourceFilter,1);left.Children.Add(sourceFilter);
         var categories=Enum.GetValues<GraphRuleRecipeCatalog.EventCategory>();
         var eventFilter=new ComboBox{Name="ObjectScriptLibraryEvent",HorizontalAlignment=HorizontalAlignment.Stretch,
@@ -142,8 +143,11 @@ internal sealed partial class GraphEditorWindow
             {
                 // Enumeration and parsing can be substantial even though the catalog is bounded.
                 localError=builtInError=null;
-                try{localListing=await Task.Run(()=>ProjectObjectScriptLibrary.ReadCatalogAsync(_project));}
-                catch(Exception error){localListing=new([],false);localError=error.Message;}
+                if(!readyOnly)
+                {
+                    try{localListing=await Task.Run(()=>ProjectObjectScriptLibrary.ReadCatalogAsync(_project));}
+                    catch(Exception error){localListing=new([],false);localError=error.Message;}
+                }
                 if(!dialog.IsVisible)return;
                 if(entity is not null)
                 {
@@ -152,7 +156,7 @@ internal sealed partial class GraphEditorWindow
                 }
                 if(!dialog.IsVisible)return;
                 summaries.Clear();unavailable.Clear();
-                if(firstLoad&&entity is not null&&localListing.Entries.Length==0)sourceFilter.SelectedIndex=1;
+                if(firstLoad&&!readyOnly&&entity is not null&&localListing.Entries.Length==0)sourceFilter.SelectedIndex=1;
                 firstLoad=false;
                 foreach(var entry in localListing.Entries.Concat(builtInListing.Entries))
                     if(entry.Package is {} package)

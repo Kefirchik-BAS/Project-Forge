@@ -104,7 +104,19 @@ public partial class MainWindow
                     if(childName is not null)
                     {
                         await Until(()=>form.OwnedWindows.Any(w=>w.IsVisible&&w.Name==childName),"Direct catalogue did not open: "+childName);
-                        form.OwnedWindows.Single(w=>w.IsVisible&&w.Name==childName).Close(null);
+                        var nested=form.OwnedWindows.Single(w=>w.IsVisible&&w.Name==childName);
+                        if(itemName=="InspectorLogicReadyScripts")
+                        {
+                            var source=nested.GetLogicalDescendants().OfType<ComboBox>().Single(x=>x.Name=="ObjectScriptLibrarySource");
+                            var purposes=nested.GetLogicalDescendants().OfType<ComboBox>().Single(x=>x.Name=="ObjectScriptLibraryPurpose");
+                            var rows=nested.GetLogicalDescendants().OfType<ListBox>().Single(x=>x.Name=="ObjectScriptLibraryList");
+                            await Until(()=>rows.Items.Count>0&&purposes.IsVisible,
+                                "Direct ready script catalogue did not load.");
+                            if(source.IsVisible||source.SelectedIndex!=1||rows.Items.Cast<ProjectObjectScriptLibrary.Entry>().Any(e=>!e.IsBuiltIn)||
+                                !rows.Items.Cast<ProjectObjectScriptLibrary.Entry>().Any(e=>e.File=="visibility-toggle"))
+                                throw new Exception("Direct ready catalogue offered local scripts or lost purpose filter.");
+                        }
+                        nested.Close(null);
                     }
                     else
                     {
@@ -124,6 +136,7 @@ public partial class MainWindow
             await CheckDirect("InspectorLogicReadyRules","RuleRecipesWindow");
             await CheckDirect("InspectorLogicMechanics","MechanicRecipesWindow");
             await CheckDirect("InspectorLogicLibrary","ObjectScriptLibraryWindow");
+            await CheckDirect("InspectorLogicReadyScripts","ObjectScriptLibraryWindow");
             // The sticky label identifies the current object, not a partially typed unpublished rename.
             SelectedObjectNameInput.Text = "Unapplied name";
             if (InspectorHeaderName.Text != a.Name) throw new Exception("Header showed unpublished name.");

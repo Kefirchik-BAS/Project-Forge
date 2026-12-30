@@ -84,6 +84,7 @@ public partial class MainWindow
         Add("InspectorLogicCreate","InspectorLogicCreate",GraphEditorWindow.ObjectScriptStart.Rule);
         Add("InspectorLogicReadyRules","InspectorLogicReadyRules",GraphEditorWindow.ObjectScriptStart.Recipes);
         Add("InspectorLogicMechanics","InspectorLogicMechanics",GraphEditorWindow.ObjectScriptStart.Mechanics);
+        Add("InspectorLogicReadyScripts","ObjScriptReadyDirect",GraphEditorWindow.ObjectScriptStart.ReadyLibrary);
         Add("InspectorLogicLibrary","InspectorLogicLibrary",GraphEditorWindow.ObjectScriptStart.Library);
         InspectorLogicAdd.ContextMenu=menu;menu.Open(InspectorLogicAdd);
     }
