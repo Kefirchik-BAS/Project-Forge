@@ -86,6 +86,18 @@ internal static class ReadyObjectScriptGuide
         ["movement-burst"]=new(Purpose.Movement|Purpose.Particles,"ReadyScriptGuide-movement-burst"),
         ["contact-light"]=new(Purpose.Lighting,"ReadyScriptGuide-contact-light"),
         ["clip-light-off"]=new(Purpose.Animation|Purpose.Lighting,"ReadyScriptGuide-clip-light-off"),
+        ["area-color"]=new(Purpose.Appearance,"ReadyScriptGuide-area-color"),
+        ["area-mirror"]=new(Purpose.Appearance,"ReadyScriptGuide-area-mirror"),
+        ["area-key-opacity"]=new(Purpose.Appearance,"ReadyScriptGuide-area-key-opacity"),
+        ["area-loop-particles"]=new(Purpose.Particles,"ReadyScriptGuide-area-loop-particles"),
+        ["key-position-pair"]=new(Purpose.Movement,"ReadyScriptGuide-key-position-pair"),
+        ["key-turn-step"]=new(Purpose.Movement,"ReadyScriptGuide-key-turn-step"),
+        ["key-light-color"]=new(Purpose.Lighting,"ReadyScriptGuide-key-light-color"),
+        ["key-light-radius"]=new(Purpose.Lighting,"ReadyScriptGuide-key-light-radius"),
+        ["sensor-visitor-tint"]=new(Purpose.Appearance,"ReadyScriptGuide-sensor-visitor-tint"),
+        ["contact-radius"]=new(Purpose.Lighting,"ReadyScriptGuide-contact-radius"),
+        ["clip-show"]=new(Purpose.Animation|Purpose.Appearance,"ReadyScriptGuide-clip-show"),
+        ["marker-opacity"]=new(Purpose.Animation|Purpose.Appearance,"ReadyScriptGuide-marker-opacity"),
     };
 
     /// <summary>Stable built-in identity, independent of translated names.</summary>
