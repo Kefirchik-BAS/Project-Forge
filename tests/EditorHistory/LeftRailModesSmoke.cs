@@ -50,6 +50,15 @@ public partial class MainWindow
         SceneHierarchySearch.Text="Panel object";
         await Until(()=>SceneHierarchyList.ItemCount==36 && SelectedIds().SequenceEqual(selection) &&
             SceneHierarchyList.Bounds.Height>=175,"Left rail hierarchy fixture did not settle.");
+        // Studio keeps secondary commands optional in the ordinary rail too.
+        await Until(()=>HierarchyFocusToolsToggle.IsEffectivelyVisible && !HierarchyOptionalMiddle.IsVisible,
+            "Ordinary hierarchy did not start compact.");
+        HierarchyFocusToolsToggle.IsChecked=true;
+        await Until(()=>HierarchyOptionalTop.IsVisible && HierarchyOptionalMiddle.IsVisible && HierarchyOptionalBottom.IsVisible,
+            "Studio hierarchy tools are inaccessible.");
+        HierarchyFocusToolsToggle.IsChecked=false;
+        await Until(()=>!HierarchyOptionalTop.IsVisible && SceneHierarchyList.ItemCount==36 &&
+            SelectedIds().SequenceEqual(selection),"Collapsing tools changed selection.");
         LeftProjectSection.IsExpanded=false;
         LeftSpritesSection.IsExpanded=true;
         // Scroll the ordinary rail away from the top; returning must restore this independently of focus.

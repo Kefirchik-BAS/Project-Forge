@@ -133,9 +133,9 @@ public partial class MainWindow
     /// <summary>In full-list mode keep search, add/delete, tree mode and branch collapse visible; secondary tools remain one click away.</summary>
     private void UpdateHierarchyFocusTools()
     {
-        bool focused = _leftRailMode == LeftRailMode.Hierarchy;
-        HierarchyFocusToolsToggle.IsVisible = focused;
-        bool tools = !focused || HierarchyFocusToolsToggle.IsChecked == true;
+        // Both views expose the same commands without reserving rows for inactive tools.
+        HierarchyFocusToolsToggle.IsVisible = _leftRailMode is LeftRailMode.All or LeftRailMode.Hierarchy;
+        bool tools = HierarchyFocusToolsToggle.IsChecked == true;
         HierarchyOptionalTop.IsVisible = HierarchyOptionalMiddle.IsVisible = HierarchyOptionalBottom.IsVisible = tools;
     }
 
