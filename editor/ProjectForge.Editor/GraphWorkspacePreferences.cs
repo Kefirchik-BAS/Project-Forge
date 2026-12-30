@@ -10,6 +10,10 @@ internal sealed record GraphWorkspacePreferences
     private static readonly string SettingsPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ProjectForge", "graph-workspace.json");
 
+    public bool ShowPaletteBar { get; init; } = true;
+    public bool ShowCreationBar { get; init; }
+    public bool ShowCanvasBar { get; init; }
+
     public Dictionary<Guid, NodeAppearance> NodeOverrides { get; init; } = new();
     public Dictionary<string, NodeAppearance> NodeStyles { get; init; } = new();
 

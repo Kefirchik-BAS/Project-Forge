@@ -8,12 +8,18 @@ namespace ProjectForge.Editor;
 internal sealed partial class GraphEditorWindow
 {
     /// <summary>Open a compact workspace settings dialog without modifying the graph.</summary>
-    private async Task<GraphWorkspacePreferences?> EditWorkspaceAsync()
+    private async Task<GraphWorkspacePreferences?> EditWorkspaceAsync(bool paletteVisible,bool creationVisible,bool canvasVisible)
     {
         var dialog = new Window { Title = T("GraphWorkspaceSettings"), Width = 480, Height = 610,
             MinHeight = 430, WindowStartupLocation = WindowStartupLocation.CenterOwner };
         var body = new StackPanel { Spacing = 8, Margin = new Thickness(14) };
         dialog.Content = new ScrollViewer { Content = body };
+        body.Children.Add(Label(T("StudioDefaultBars"),true));
+        var paletteBar=new CheckBox { Content=T("StudioPalette"), IsChecked=paletteVisible };
+        var creationBar=new CheckBox { Content=T("StudioCreation"), IsChecked=creationVisible };
+        var canvasBar=new CheckBox { Content=T("GraphMoreTools"), IsChecked=canvasVisible };
+        var bars=new WrapPanel { Children={paletteBar,creationBar,canvasBar} };
+        body.Children.Add(bars);
         var categories = new CheckBox[PaletteCategories.Length - 2];
         body.Children.Add(Label(T("GraphVisibleCategories"), true));
         for (int i = 0; i < categories.Length; i++)
@@ -103,8 +109,12 @@ internal sealed partial class GraphEditorWindow
         var save = new Button { Content = T("ButtonSave"), HorizontalAlignment = HorizontalAlignment.Right };
         save.Click += (_, _) =>
         {
-            dialog.Close(new GraphWorkspacePreferences
+            // Keep node styles and per-node overrides when changing palette settings.
+            dialog.Close(_workspace with
             {
+                ShowPaletteBar=paletteBar.IsChecked==true,
+                ShowCreationBar=creationBar.IsChecked==true,
+                ShowCanvasBar=canvasBar.IsChecked==true,
                 HiddenCategories = Enumerable.Range(1, categories.Length).Where(i => categories[i - 1].IsChecked != true).ToArray(),
                 Favorites = favorites.OrderBy(x => x, StringComparer.Ordinal).ToArray(), PortLayouts = layouts
             });

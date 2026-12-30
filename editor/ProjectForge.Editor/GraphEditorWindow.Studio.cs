@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Controls.Primitives;
 using Avalonia.Media;
 
 namespace ProjectForge.Editor;
@@ -14,8 +15,19 @@ internal sealed partial class GraphEditorWindow
         BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(5), Padding = new Thickness(6,4)
     };
 
+    /// <summary>Show a tool group for this window. Only the settings dialog saves defaults.</summary>
+    private ToggleButton StudioBarToggle(string key, Control group)
+    {
+        var toggle=new ToggleButton {Name=key+"Toggle",Content=T(key),IsChecked=group.IsVisible,
+            Margin=new Thickness(0,0,4,0),Padding=new Thickness(7,4),FontSize=12};
+        toggle.Classes.Add("studio-mode");
+        ToolTip.SetTip(toggle,T(key+"Hint"));
+        toggle.IsCheckedChanged+=(_,_)=>group.IsVisible=toggle.IsChecked==true;
+        return toggle;
+    }
+
     /// <summary>The two views are always visible in a single mode selector; they share the same authored draft.</summary>
-    private Control BuildStudioModeBar()
+    private Control BuildStudioModeBar(WrapPanel commands)
     {
         _graphToggle.Content = T("GraphStudioGraph");
         _rulesToggle.Content = T("RuleView");
@@ -36,8 +48,17 @@ internal sealed partial class GraphEditorWindow
         scene.VerticalAlignment = VerticalAlignment.Center;
         scene.TextTrimming = TextTrimming.CharacterEllipsis;
         scene.TextWrapping = TextWrapping.NoWrap;
-        var bar = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 8 };
-        bar.Children.Add(scene); Grid.SetColumn(modes, 1); bar.Children.Add(modes);
+        foreach(var button in commands.Children.OfType<Button>())
+        {
+            button.FontSize=12;
+            button.Padding=new Thickness(7,4);
+            button.Margin=new Thickness(0,1,4,1);
+        }
+        var bar = new Grid { ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = 6 };
+        scene.MaxWidth=110;
+        ToolTip.SetTip(scene,_scene.Name);
+        Grid.SetColumn(commands,1); bar.Children.Add(commands);
+        bar.Children.Add(scene); Grid.SetColumn(modes, 2); bar.Children.Add(modes);
         return StudioSurface(bar);
     }
 }
