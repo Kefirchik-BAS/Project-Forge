@@ -4713,16 +4713,22 @@ public partial class MainWindow
             for(int i=0;i<150&&!direct.GetVisualDescendants().OfType<Button>().Any(b=>b.Name=="GraphReadySound");i++)
                 await Task.Delay(20);
             var baselineGraph=direct.ObjectScriptDocumentForSmoke;
+            byte[] baselineBytes=GraphJson.Serialize(baselineGraph);
             var directReady=Find<Button>(direct,"GraphReadySound");
             var gallery=await Ready(direct,directReady);
             await SelectReady(gallery,"Switch");
-            for(int i=0;i<150&&!directReady.IsEnabled;i++)await Task.Delay(20);
             const string readySwitch="Assets/Audio/clip-forge-switch.wav";
-            if(!directReady.IsEnabled||!ReferenceEquals(baselineGraph,direct.ObjectScriptDocumentForSmoke)||
-                Find<ComboBox>(direct,"GraphAudioClipInput").SelectedItem?.ToString()!="clip-forge-switch.wav"||
-                !File.ReadAllBytes(Path.Combine(directory,readySwitch)).SequenceEqual(
-                    BuiltInSoundCatalog.Encode(BuiltInSoundCatalog.Entries.Single(e=>e.Id=="Switch"))))
-                throw new Exception("Ready graph sound changed a node before Apply.");
+            for(int i=0;i<150&&(!Find<Button>(direct,"GraphReadySound").IsEnabled||
+                Find<ComboBox>(direct,"GraphAudioClipInput").SelectedItem?.ToString()!="clip-forge-switch.wav");i++)
+                await Task.Delay(20);
+            var selectedClip=Find<ComboBox>(direct,"GraphAudioClipInput").SelectedItem?.ToString();
+            var graphBytes=GraphJson.Serialize(direct.ObjectScriptDocumentForSmoke);
+            var filePath=Path.Combine(directory,readySwitch);
+            bool sameDraft=baselineBytes.SequenceEqual(graphBytes);
+            bool samePcm=File.Exists(filePath)&&File.ReadAllBytes(filePath).SequenceEqual(
+                BuiltInSoundCatalog.Encode(BuiltInSoundCatalog.Entries.Single(e=>e.Id=="Switch")));
+            if(!Find<Button>(direct,"GraphReadySound").IsEnabled||!sameDraft||selectedClip!="clip-forge-switch.wav"||!samePcm)
+                throw new Exception($"Ready graph sound changed a node before Apply: sameDraft={sameDraft}, selected={selectedClip}, pcm={samePcm}, files={string.Join(",",ProjectAudioAssets.List(directory).Select(a=>a.RelativePath))}.");
             direct.GetVisualDescendants().OfType<Button>().Single(b=>Equals(b.Content,EditorLocalization.Get("GraphApply")))
                 .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if(SceneGraphDraft.ReadValue(direct.ObjectScriptDocumentForSmoke.Nodes.Single(n=>n.Id==directNode),"asset_path")!=readySwitch)
