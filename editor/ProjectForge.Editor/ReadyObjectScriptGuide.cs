@@ -98,6 +98,16 @@ internal static class ReadyObjectScriptGuide
         ["contact-radius"]=new(Purpose.Lighting,"ReadyScriptGuide-contact-radius"),
         ["clip-show"]=new(Purpose.Animation|Purpose.Appearance,"ReadyScriptGuide-clip-show"),
         ["marker-opacity"]=new(Purpose.Animation|Purpose.Appearance,"ReadyScriptGuide-marker-opacity"),
+        ["parameter-visibility"]=new(Purpose.State|Purpose.Appearance,"ReadyScriptGuide-parameter-visibility"),
+        ["parameter-opacity"]=new(Purpose.State|Purpose.Appearance,"ReadyScriptGuide-parameter-opacity"),
+        ["parameter-color"]=new(Purpose.State|Purpose.Appearance,"ReadyScriptGuide-parameter-color"),
+        ["parameter-light"]=new(Purpose.State|Purpose.Lighting,"ReadyScriptGuide-parameter-light"),
+        ["counter-color"]=new(Purpose.State|Purpose.Appearance,"ReadyScriptGuide-counter-color"),
+        ["resource-empty-sound"]=new(Purpose.State|Purpose.Sound,"ReadyScriptGuide-resource-empty-sound"),
+        ["contact-counter"]=new(Purpose.State,"ReadyScriptGuide-contact-counter"),
+        ["area-resource-drain"]=new(Purpose.State,"ReadyScriptGuide-area-resource-drain"),
+        ["movement-opacity"]=new(Purpose.Movement|Purpose.Appearance,"ReadyScriptGuide-movement-opacity"),
+        ["sensor-zone-light"]=new(Purpose.Lighting,"ReadyScriptGuide-sensor-zone-light"),
     };
 
     /// <summary>Stable built-in identity, independent of translated names.</summary>

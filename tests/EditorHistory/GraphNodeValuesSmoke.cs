@@ -1235,7 +1235,7 @@ public partial class MainWindow
             await Until(()=>libraryList.Items.Count==3,"Library catalogue incomplete.");
             var sourceFilter=Find<ComboBox>(library,"ObjectScriptLibrarySource");
             sourceFilter.SelectedIndex=1;
-            await Until(()=>libraryList.Items.Count==90,"Ready built-in script source unavailable.");
+            await Until(()=>libraryList.Items.Count==100,"Ready built-in script source unavailable.");
             var purpose=Find<ComboBox>(library,"ObjectScriptLibraryPurpose");
             purpose.SelectedIndex=Array.IndexOf(Enum.GetValues<ReadyObjectScriptGuide.Purpose>(),ReadyObjectScriptGuide.Purpose.Animation);
             await Until(()=>libraryList.Items.Count==16,"Animation purpose did not include combined scripts.");
@@ -1245,7 +1245,7 @@ public partial class MainWindow
             if(!Find<TextBlock>(library,"ObjectScriptLibraryPreview").Text!.Contains(ReadyObjectScriptGuide.Description(guide)))
                 throw new Exception("Ready script guide missing from preview.");
             purpose.SelectedIndex=0;
-            await Until(()=>libraryList.Items.Count==90,"Purpose reset lost ready scripts.");
+            await Until(()=>libraryList.Items.Count==100,"Purpose reset lost ready scripts.");
             Find<TextBox>(library,"ObjectScriptLibrarySearch").Text=EditorLocalization.Get("BuiltinScriptVisibilityToggle");
             await Until(()=>libraryList.Items.Count==1&&libraryConfirm.IsEnabled,"Ready built-in script not selectable.");
             var selectedBuiltIn=(ProjectObjectScriptLibrary.Entry)libraryList.SelectedItem!;
@@ -1266,6 +1266,12 @@ public partial class MainWindow
                     !flowSteps.Any(row=>row.Contains(EditorLocalization.Get("ObjScriptPreviewShow")))||
                     !flowSteps.Any(row=>row.Contains(EditorLocalization.Get("ObjScriptPreviewHide"))))
                     throw new Exception("Read-only rule preview lost its actual branches or visibility values.");
+                var settings=Find<StackPanel>(library,"ObjectScriptLibrarySettings");
+                var settingLabels=settings.GetVisualDescendants().OfType<TextBlock>().Select(t=>t.Text??"").ToArray();
+                if(!settings.IsVisible||!settingLabels.Contains(EditorLocalization.Get("ObjScriptPreviewSettings"))||
+                    !settingLabels.Contains(EditorLocalization.Get("ObjScriptToggleOn"))||
+                    !settingLabels.Any(t=>t.Contains(EditorLocalization.Get("BuiltinScriptVisibleState"))))
+                    throw new Exception("Read-only script configuration lost its exact default.");
                 var favorite=Find<Button>(library,"ObjectScriptLibraryFavorite");
                 var favoritesOnly=Find<CheckBox>(library,"ObjectScriptLibraryFavoritesOnly");
                 if(!favorite.IsEnabled||!Equals(favorite.Content,EditorLocalization.Get("ObjScriptFavoriteAdd")))
@@ -3604,7 +3610,7 @@ public partial class MainWindow
     private static void VerifyBuiltInObjectScriptCatalog()
     {
         var entries=BuiltInObjectScriptCatalog.Create();
-        if(entries.Length!=90||entries.Select(e=>e.File).Distinct(StringComparer.Ordinal).Count()!=90||
+        if(entries.Length!=100||entries.Select(e=>e.File).Distinct(StringComparer.Ordinal).Count()!=100||
             entries.Any(e=>!e.IsBuiltIn||e.Package is null||e.Digest is null||ReadyObjectScriptGuide.Find(e) is null))
             throw new Exception("Built-in object script catalogue is incomplete.");
         // Exercise the real bounded local preference format without touching the actual user's settings.
@@ -3677,9 +3683,14 @@ public partial class MainWindow
                     throw new Exception("Ready pair script listened to unrelated counterpart: "+entry.File);
                 var pair=GraphContactPair.Create(sensor&&ownerFirst?target:other,sensor&&ownerFirst?other:target,sensor);
                 var enter=bound.ContactChanged(pair,true,GraphCompiler.MaxNodes).Commands;
-                if(enter.Length==0||enter.Any(c=>c.EntityId!=target))throw new Exception("Ready pair script did not target Self: "+entry.File);
+                if(entry.File=="contact-counter")
+                {
+                    var counter=SceneGraphDraft.ParameterOwners(authored).Single(p=>p.Value.Label==EditorLocalization.Get("BuiltinScriptCounterValue")).Key;
+                    if(enter.Length!=0||bound.ReadInt(counter)!=1)throw new Exception("Ready contact count did not follow exact counterpart.");
+                }
+                else if(enter.Length==0||enter.Any(c=>c.EntityId!=target))throw new Exception("Ready pair script did not target Self: "+entry.File);
                 var exit=bound.ContactChanged(pair,false,GraphCompiler.MaxNodes).Commands;
-                if(entry.File is "contact-tint" or "contact-opacity" or "sensor-visitor-opacity" or "sensor-visitor-tint" or "contact-radius")
+                if(entry.File is "contact-tint" or "contact-opacity" or "sensor-visitor-opacity" or "sensor-visitor-tint" or "contact-radius" or "sensor-zone-light")
                     if(exit.Length!=1||exit[0].EntityId!=target)throw new Exception("Ready pair exit did not restore Self.");
                 if(entry.File=="sensor-zone-sound-once"&&bound.ContactChanged(pair,true,GraphCompiler.MaxNodes).Commands.Length!=0)
                     throw new Exception("Ready zone one-shot fired again.");
@@ -3750,6 +3761,19 @@ public partial class MainWindow
         if(thresholdRuntime.ReadInt(counterId)!=4||under.Length!=1||above.Length!=1||below.Length!=1||under[0].Visible||!above[0].Visible||below[0].Visible||
             under.Concat(above).Concat(below).Any(c=>c.EntityId!=counterOwner||c.Kind!=GraphGameCommandKind.SetVisible))
             throw new Exception("Ready threshold feedback did not follow bounded private counter.");
+        // A parameter adapter reads the exact exposed variable from another rule, without executing on attachment.
+        var adapterOwner=Guid.NewGuid();
+        var adapterGraph=SceneGraphDraft.Create("Parameter adapter",[],sceneEntities:[adapterOwner]);
+        adapterGraph.AttachObjectScript(entries.Single(e=>e.File=="parameter-color").Package!,adapterOwner);
+        var adapterParameter=SceneGraphDraft.ParameterOwners(adapterGraph.Document).Single().Key;
+        adapterGraph.CreateObjectRule(adapterOwner,"Change color",GraphNodeTypes.KeyDown,"K",
+            [new(GraphNodeTypes.SetInt,0x123456,Destination:adapterParameter)],[],null,"",0);
+        var adapterRuntime=adapterGraph.Compile().Instantiate();
+        if(adapterRuntime.Start().Commands.Length!=0)throw new Exception("Ready parameter adapter ran on attachment.");
+        adapterRuntime.KeyChanged("K",true,GraphCompiler.MaxNodes);
+        var adapterCommands=adapterRuntime.AdvanceTimerTick().SelectMany(due=>adapterRuntime.FireTimer(due,GraphCompiler.MaxNodes).Commands).ToArray();
+        if(adapterCommands.Single() is not {Kind:GraphGameCommandKind.SetTint,EntityId:var actualAdapter,Value:0x123456}||actualAdapter!=adapterOwner)
+            throw new Exception("Ready parameter adapter lost exact setting and owner.");
         // A ready package attaches to several exact objects without sharing private state.
         Guid a=Guid.NewGuid(),b=Guid.NewGuid();
         var group=SceneGraphDraft.Create("Built-in copies",[],sceneEntities:[a,b]);
