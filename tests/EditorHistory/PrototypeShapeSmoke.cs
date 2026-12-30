@@ -173,7 +173,8 @@ public partial class MainWindow
             Images().Length!=original.Length+2||!File.ReadAllBytes(scene.SceneFilePath).SequenceEqual(originalScene))
             throw new Exception("Ready sprite assignment changed unrelated state or duplicated asset.");
         assign=await OpenAssignment();Find<TextBox>(assign,"PrototypeGallerySearch").Text="coin";
-        await Until(()=>Find<Button>(assign,"PrototypeGalleryImport").IsEnabled,"Ready sprite reuse unavailable.");
+        await Until(()=>Find<ListBox>(assign,"PrototypeGalleryList").Items.Count==1&&
+            Find<Button>(assign,"PrototypeGalleryImport").IsEnabled,"Ready sprite reuse unavailable.");
         Click(Find<Button>(assign,"PrototypeGalleryImport"));
         await Until(()=>!assign.IsVisible,"Ready sprite identical assignment did not close.");
         if(!ReferenceEquals(assigned,_currentScene)||Images().Length!=original.Length+2)throw new Exception("Identical assignment took new history or duplicated image.");
