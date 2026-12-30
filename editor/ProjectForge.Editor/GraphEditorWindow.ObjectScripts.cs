@@ -508,7 +508,7 @@ internal sealed partial class GraphEditorWindow
         pairSearch.TextChanged+=(_,_)=>{RefreshPairChoices(true);ReviewPairChoice();};
         pairPick.SelectionChanged+=(_,_)=>ReviewPairChoice();
 
-        // Offer unoccupied keyboard bindings only. Trigger events do not need a key.
+        // Offer keys free for this owner; other explicit owners may share them. Trigger events do not need a key.
         void ShowKeys()
         {
             var type = events.SelectedIndex >= 0 && events.SelectedIndex < available.Length ? available[events.SelectedIndex] : "";
@@ -522,8 +522,7 @@ internal sealed partial class GraphEditorWindow
             boundaryInput.IsVisible=watches.TryGetValue(events.SelectedIndex,out var choice) && choice.Direction is 3 or -3;
             keys.IsVisible = SceneGraphDraft.IsKeyEvent(type);
             right.Children[right.Children.IndexOf(keys) - 1].IsVisible = keys.IsVisible;
-            var used = nodes.Values.Where(n => n.NodeTypeId == type).Select(n => SceneGraphDraft.ReadValue(n,"key")).ToHashSet();
-            freeKeys = GraphInputKeys.All.Where(k => !used.Contains(k)).ToArray();
+            freeKeys = objects.SelectedItem is Choice selectedOwner?_draft.FreeInputKeys(selectedOwner.Id,type):[];
             keys.ItemsSource = freeKeys.Select(k => KeyLabel(k)).ToArray();
             keys.SelectedIndex = freeKeys.Length == 0 ? -1 : 0;
             pairFields.IsVisible=SceneGraphDraft.IsContactEvent(type);
@@ -776,7 +775,7 @@ internal sealed partial class GraphEditorWindow
         }
     }
 
-    /// <summary>Assign a new target and, for keyboard events, an unused scene key.</summary>
+    /// <summary>Assign a new target; retain the source key when the receiving object can share it.</summary>
     private async Task<Guid?> CopyScriptDialogAsync(Window owner, GraphNode entry, Guid source)
     {
         var dialog = new Window { Title = T("ObjCopy"), Width = 480, Height = 470,
@@ -804,10 +803,15 @@ internal sealed partial class GraphEditorWindow
         var pairPanel=new StackPanel{Spacing=5};body.Children.Add(pairPanel);
         Dictionary<Guid,ComboBox> pairFields=[];
         if(pairSlots.Length>0)body.Children.Add(Label(T("ObjScriptIndependent")));
+        string[] free=[];
+        var keys = new ComboBox { IsVisible = SceneGraphDraft.IsKeyEvent(entry.NodeTypeId) };
+        if (keys.IsVisible) body.Children.Add(Label(T("ObjKey")));
+        body.Children.Add(keys);
         Button? confirmButton=null;
         void BindingChanged()
         {
-            if(confirmButton is not null)confirmButton.IsEnabled=pick.SelectedIndex>=0&&animationFields.Values.All(f=>f.SelectedItem is Choice)&&pairFields.Values.All(f=>f.SelectedItem is Choice);
+            if(confirmButton is not null)confirmButton.IsEnabled=pick.SelectedIndex>=0&&(!keys.IsVisible||keys.SelectedIndex>=0)&&
+                animationFields.Values.All(f=>f.SelectedItem is Choice)&&pairFields.Values.All(f=>f.SelectedItem is Choice);
         }
         void ChangeTarget()
         {
@@ -815,6 +819,10 @@ internal sealed partial class GraphEditorWindow
             if (pick.SelectedIndex >= 0)
             {
                 var target=targets[pick.SelectedIndex];
+                free=_draft.FreeInputKeys(target.Id,entry.NodeTypeId);
+                keys.ItemsSource=free.Select(KeyLabel).ToArray();
+                var original=Array.IndexOf(free,SceneGraphDraft.ReadValue(entry,"key"));
+                keys.SelectedIndex=original>=0?original:free.Length>0?0:-1;
                 preview.Children.Add(ObjectCard(target));
                 animationFields=AnimationBindingRows(animationPanel,slots,target,BindingChanged);
                 pairFields=PairBindingRows(pairPanel,pairSlots,target,BindingChanged);
@@ -822,16 +830,10 @@ internal sealed partial class GraphEditorWindow
             BindingChanged();
         }
         pick.SelectionChanged += (_,_) => ChangeTarget();
+        keys.SelectionChanged+=(_,_)=>BindingChanged();
         var name = new TextBox { MaxLength = 72, PlaceholderText = T("ObjName"),
             Text = GraphNodeNotes.Preview(_draft.NodeNote(entry.Id) ?? NodeLabel(entry.NodeTypeId), 60) };
         body.Children.Add(name);
-        var used = _draft.Document.Nodes.Where(n => n.NodeTypeId == entry.NodeTypeId)
-            .Select(n => SceneGraphDraft.ReadValue(n,"key")).ToHashSet();
-        var free = GraphInputKeys.All.Where(k => !used.Contains(k)).ToArray();
-        var keys = new ComboBox { ItemsSource = free.Select(k => KeyLabel(k)).ToArray(),
-            SelectedIndex = free.Length > 0 ? 0 : -1, IsVisible = SceneGraphDraft.IsKeyEvent(entry.NodeTypeId) };
-        if (keys.IsVisible) body.Children.Add(Label(T("ObjKey")));
-        body.Children.Add(keys);
         var status = Label(T(targets.Length == 0 ? "ObjUnavailable" : "ObjCopyHint"));
         body.Children.Add(status);
         var confirm = MakeButton("ObjCopy", () =>

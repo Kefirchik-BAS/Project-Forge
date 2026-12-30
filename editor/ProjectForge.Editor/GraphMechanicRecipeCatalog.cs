@@ -67,8 +67,8 @@ internal static class GraphMechanicRecipeCatalog
             GraphRuleRecipeCatalog.EventCategory.Sensor=>GraphNodeTypes.IsSensorEvent(mechanic.First),
             _=>false
         };
-    internal static string[] FreeKeys(SceneGraphDraft draft,Mechanic mechanic)=>SceneGraphDraft.IsKeyEvent(mechanic.First)
-        ?GraphInputKeys.All.Where(k=>!draft.Document.Nodes.Any(n=>(n.NodeTypeId==mechanic.First||n.NodeTypeId==mechanic.Second)&&SceneGraphDraft.ReadValue(n,"key")==k)).ToArray():[];
+    internal static string[] FreeKeys(SceneGraphDraft draft,Guid owner,Mechanic mechanic)=>SceneGraphDraft.IsKeyEvent(mechanic.First)
+        ?draft.FreeInputKeys(owner,mechanic.First).Intersect(draft.FreeInputKeys(owner,mechanic.Second),StringComparer.Ordinal).ToArray():[];
     /// <summary>The same exact counterpart must be free for both subscriptions.</summary>
     internal static Guid[] FreePairs(SceneGraphDraft draft,Guid owner,Mechanic mechanic)
     {
@@ -83,7 +83,7 @@ internal static class GraphMechanicRecipeCatalog
         return All().Where(m=>{
             var steps=Actions(m,m.DefaultX,m.DefaultY);
             return draft.ObjectEventAvailable(owner,m.First)&&draft.ObjectEventAvailable(owner,m.Second)&&
-                (!SceneGraphDraft.IsKeyEvent(m.First)||FreeKeys(draft,m).Length>0)&&
+                (!SceneGraphDraft.IsKeyEvent(m.First)||FreeKeys(draft,owner,m).Length>0)&&
                 (!SceneGraphDraft.IsContactEvent(m.First)||FreePairs(draft,owner,m).Length>0)&&steps.First.Concat(steps.Second).All(a=>actions.Contains(a.Type));
         }).ToArray();
     }
@@ -97,7 +97,7 @@ internal sealed partial class SceneGraphDraft
     {
         var mechanic=GraphMechanicRecipeCatalog.Compatible(this,owner).SingleOrDefault(m=>m.Id==mechanicId)
             ??throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"));
-        if(IsKeyEvent(mechanic.First)&&!GraphMechanicRecipeCatalog.FreeKeys(this,mechanic).Contains(key))
+        if(IsKeyEvent(mechanic.First)&&!GraphMechanicRecipeCatalog.FreeKeys(this,owner,mechanic).Contains(key))
             throw new InvalidOperationException(EditorLocalization.Get("GraphKeyInvalid"));
         if(IsContactEvent(mechanic.First)?pairOther is not Guid other||!GraphMechanicRecipeCatalog.FreePairs(this,owner,mechanic).Contains(other):pairOther.HasValue)
             throw new InvalidOperationException(EditorLocalization.Get("RulePairChoose"));

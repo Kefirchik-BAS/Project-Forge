@@ -9,10 +9,10 @@ using ProjectForge.VisualLogic;
 namespace ProjectForge.Editor;
 
 /// <summary>One declared keyboard or HUD event; flags describe authored input only, never runtime reachability.</summary>
-internal sealed record SceneControlRow(Guid? NodeId, string Kind, string Input, Guid? ButtonId, string[] Warnings, bool CanOpen)
+internal sealed record SceneControlRow(Guid? NodeId, string Kind, string Input, Guid? ButtonId, string[] Warnings, bool CanOpen,string? Owner=null)
 {
     internal string Label => Kind + " · " + Input + (ButtonId is Guid button ? "\nHUD: "+button.ToString("D") : "") +
-        (NodeId is Guid node ? "\n"+node.ToString("D") : "");
+        (Owner is not null?"\n"+Owner:"")+(NodeId is Guid node ? "\n"+node.ToString("D") : "");
     public override string ToString() => Label + (Warnings.Length==0 ? "" : "\n"+string.Join(" · ",Warnings.Select(EditorLocalization.Get)));
 }
 internal sealed record SceneControlMapChoice(Guid? NodeId=null,bool EditLabels=false);
@@ -37,6 +37,8 @@ internal static class SceneControlMap
         bool playerPresent=player is Guid id&&scene.Entities.Any(e=>e.Id==id&&e.Enabled);
         var buttons=SceneHud.Read(scene).Buttons.ToDictionary(b=>b.Id);
         var graph=source?.Document;
+        Dictionary<Guid,Guid> owners=[];
+        if(graph is not null&&!GraphEventOwnership.TryRead(graph,out owners))owners.Clear();
         bool partial=unreadable||graph is not null&&(graph.Format!="forge-graph"||graph.SchemaVersion!=1||
             graph.Nodes is null||graph.Nodes.Length>GraphCompiler.MaxNodes||graph.Events is null||graph.Events.Length>64);
         var allNodes=graph?.Nodes??[];
@@ -77,10 +79,14 @@ internal static class SceneControlMap
                 else
                 {
                     if(pressedMovement.Contains(key))warnings.Add("ControlMapOverlap");
-                    if(nodes.Count(n=>n.NodeTypeId==node.NodeTypeId&&Key(n)==key)>1)warnings.Add("ControlMapDuplicate");
+                    Guid? owner=owners.TryGetValue(node.Id,out var authoredOwner)?authoredOwner:null;
+                    if(nodes.Any(n=>n.Id!=node.Id&&n.NodeTypeId==node.NodeTypeId&&Key(n)==key&&
+                        GraphEventOwnership.Conflicts(owners,owner,n.Id)))warnings.Add("ControlMapDuplicate");
                 }
             }
-            rows.Add(new(node.Id,EditorLocalization.Get(kind),input,button,warnings.ToArray(),unique&&!partial));
+            string? ownerLabel=owners.TryGetValue(node.Id,out var ownerId)?
+                (scene.Entities.FirstOrDefault(e=>e.Id==ownerId)?.Name??EditorLocalization.Get("ObjUnavailable"))+" ["+ownerId.ToString("D")+"]":null;
+            rows.Add(new(node.Id,EditorLocalization.Get(kind),input,button,warnings.ToArray(),unique&&!partial,ownerLabel));
         }
         foreach(var button in buttons.Values.Where(b=>!clicked.Contains(b.Id)))
             rows.Add(new(null,EditorLocalization.Get("ControlMapHudOnly"),Short(button.Text),button.Id,

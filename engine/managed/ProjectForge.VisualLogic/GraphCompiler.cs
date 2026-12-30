@@ -404,7 +404,7 @@ public sealed class CompiledGraph
     public bool HasTimers => Timers.Length != 0;
     public bool HasKeyBindings => KeyDownEntries.Count != 0 || KeyUpEntries.Count != 0;
     public bool HasUiBindings => UiClickEntries.Count != 0;
-    public bool HasMovementBindings => MovementStart >= 0 || MovementStop >= 0;
+    public bool HasMovementBindings => MovementStart.Length != 0 || MovementStop.Length != 0;
     public bool HasAnimationCompletionBindings => AnimationCompletionEntries.Count != 0;
     public bool HasAnimationMarkerBindings => AnimationMarkerEntries.Count != 0;
     /// <summary>Unique authored contact pairs in deterministic order, copied for the host.</summary>
@@ -427,8 +427,8 @@ public sealed class CompiledGraph
     internal Dictionary<Guid, string> NodeTypes { get; }
     internal int[] InitialValues { get; }
     internal int Start { get; }
-    internal int MovementStart { get; }
-    internal int MovementStop { get; }
+    internal int[] MovementStart { get; }
+    internal int[] MovementStop { get; }
     internal Dictionary<(Guid Entity, Guid Clip), int> AnimationCompletionEntries { get; }
     internal Dictionary<(Guid Entity, Guid Marker), int> AnimationMarkerEntries { get; }
     internal Dictionary<(Guid Source,string Name),int> BehaviourEventEntries {get;}
@@ -439,8 +439,8 @@ public sealed class CompiledGraph
     internal Dictionary<GraphContactPair, int> ContactEntries3D { get; }
     internal Dictionary<GraphContactPair, int> ContactExits3D { get; }
     internal TimerEntry[] Timers { get; }
-    internal Dictionary<string, int> KeyDownEntries { get; }
-    internal Dictionary<string, int> KeyUpEntries { get; }
+    internal Dictionary<string, int[]> KeyDownEntries { get; }
+    internal Dictionary<string, int[]> KeyUpEntries { get; }
     internal Dictionary<Guid, int> UiClickEntries { get; }
 
     internal CompiledGraph(Guid graphId, Instruction[] instructions, Dictionary<Guid, int> slots, int[] values,
@@ -448,7 +448,7 @@ public sealed class CompiledGraph
         Dictionary<GraphContactPair, int> contactEntries, Dictionary<GraphContactPair, int> contactExits,
         Dictionary<GraphContactPair, int> contactEntries3D, Dictionary<GraphContactPair, int> contactExits3D,
         Dictionary<Guid, string> variableNames, Dictionary<int, (Guid Id, string Name)> debugSlots, Dictionary<Guid, string> nodeTypes, TimerEntry[] timers,
-        Dictionary<string, int> keyDowns, Dictionary<string, int> keyUps, Dictionary<Guid, int> uiClicks, int movementStart, int movementStop, Dictionary<(Guid Entity, Guid Clip), int> animationCompletions, Dictionary<(Guid Entity, Guid Marker), int> animationMarkers,Dictionary<(Guid Source,string Name),int> behaviourEvents)
+        Dictionary<string, int[]> keyDowns, Dictionary<string, int[]> keyUps, Dictionary<Guid, int> uiClicks, int[] movementStart, int[] movementStop, Dictionary<(Guid Entity, Guid Clip), int> animationCompletions, Dictionary<(Guid Entity, Guid Marker), int> animationMarkers,Dictionary<(Guid Source,string Name),int> behaviourEvents)
     {
         GraphId = graphId; Instructions = instructions; VariableSlots = slots; InitialValues = values;
         Start = start; TriggerEntries = triggers; TriggerExits = exits;
@@ -1417,7 +1417,9 @@ public static class GraphCompiler
             .Select(i => i.Message!).Distinct(StringComparer.Ordinal).ToArray();
         if (audio.Length > MaxAudioClips || audio.Distinct(StringComparer.OrdinalIgnoreCase).Count() != audio.Length)
             throw Error("GRAPH_REFERENCE", null, "Audio clip limit or ambiguous filename.");
-        int start = -1, movementStart = -1, movementStop = -1;
+        int start = -1;
+        var movementStart = new List<int>();
+        var movementStop = new List<int>();
         var triggers = new Dictionary<Guid, int>();
         var exits = new Dictionary<Guid, int>();
         var contactEntries = new Dictionary<GraphContactPair, int>();
@@ -1425,8 +1427,26 @@ public static class GraphCompiler
         var contactEntries3D = new Dictionary<GraphContactPair, int>();
         var contactExits3D = new Dictionary<GraphContactPair, int>();
         var timers = new List<TimerEntry>();
-        var keyDowns = new Dictionary<string, int>(StringComparer.Ordinal);
-        var keyUps = new Dictionary<string, int>(StringComparer.Ordinal);
+        var keyDowns = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+        var keyUps = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+        // Legacy unowned handlers retain their global reservation. An explicit distinct owner can
+        // share an existing owned binding; event order is the authored GraphDocument.Events order.
+        if(!GraphEventOwnership.TryRead(graph,out var inputOwners))inputOwners.Clear();
+        bool AddInput(List<int> listeners,int index)
+        {
+            Guid? owner=inputOwners.TryGetValue(graph.Nodes[index].Id,out var id)?id:null;
+            if(listeners.Any(previous=>GraphEventOwnership.Conflicts(inputOwners,owner,graph.Nodes[previous].Id)))
+                return false;
+            listeners.Add(index);
+            return true;
+        }
+        bool AddKey(Dictionary<string,List<int>> listeners,string key,int index)
+        {
+            if(!listeners.TryGetValue(key,out var listenersForKey))listeners.Add(key,listenersForKey=[]);
+            return AddInput(listenersForKey,index);
+        }
+        Dictionary<string,int[]> FreezeKeys(Dictionary<string,List<int>> listeners)=>
+            listeners.ToDictionary(pair=>pair.Key,pair=>pair.Value.ToArray(),StringComparer.Ordinal);
         var uiClicks = new Dictionary<Guid, int>();
         var animationCompletions = new Dictionary<(Guid Entity, Guid Clip), int>();
         var behaviourEntries=new Dictionary<(Guid Source,string Name),int>();
@@ -1439,8 +1459,8 @@ public static class GraphCompiler
                 !entries.Add(index) || graph.Nodes[index].NodeTypeId != entry.EventTypeId)
                 throw Error("GRAPH_EVENT", entry?.EntryNodeId, "Invalid or duplicate event entry.");
             if (entry.EventTypeId == GraphNodeTypes.Start && start == -1) start = index;
-            else if (entry.EventTypeId == GraphNodeTypes.MovementStart && movementStart == -1) movementStart = index;
-            else if (entry.EventTypeId == GraphNodeTypes.MovementStop && movementStop == -1) movementStop = index;
+            else if (entry.EventTypeId == GraphNodeTypes.MovementStart && AddInput(movementStart,index)) { }
+            else if (entry.EventTypeId == GraphNodeTypes.MovementStop && AddInput(movementStop,index)) { }
             else if (entry.EventTypeId == GraphNodeTypes.AnimationCompleted && animationCompletions.TryAdd(
                 (Identity(graph.Nodes[index], "entity_id"), Identity(graph.Nodes[index], "clip_id")), index)) { }
             else if(entry.EventTypeId==GraphNodeTypes.BehaviourIntEvent&&behaviourEntries.TryAdd((instructions[index].Target,instructions[index].Message!),index)){}
@@ -1462,8 +1482,8 @@ public static class GraphCompiler
                     graph.Nodes[index].Properties["repeat"].GetBoolean(),instructions[index].Slot,
                     instructions[index].Slot<0?0:IntValue(graph.Nodes[index],"change_direction"),
                     graph.Nodes[index].Properties.ContainsKey("watch_threshold")?IntValue(graph.Nodes[index],"watch_threshold"):0));
-            else if (entry.EventTypeId == GraphNodeTypes.KeyDown && keyDowns.TryAdd(instructions[index].Message!, index)) { }
-            else if (entry.EventTypeId == GraphNodeTypes.KeyUp && keyUps.TryAdd(instructions[index].Message!, index)) { }
+            else if (entry.EventTypeId == GraphNodeTypes.KeyDown && AddKey(keyDowns,instructions[index].Message!,index)) { }
+            else if (entry.EventTypeId == GraphNodeTypes.KeyUp && AddKey(keyUps,instructions[index].Message!,index)) { }
             else if (entry.EventTypeId == GraphNodeTypes.UiClick && uiClicks.TryAdd(instructions[index].Target, index)) { }
             else throw Error("GRAPH_EVENT", entry.EntryNodeId, "Unsupported or duplicate event type/target.");
         }
@@ -1521,6 +1541,6 @@ public static class GraphCompiler
             functions.Values.SelectMany(function => function.Inputs.Concat(function.Outputs)).Select(p => (p.Id, p.Name)))
             .ToDictionary(v => slots[v.Id], v => v);
         return new(graph.GraphId, instructions, graph.Variables.ToDictionary(v=>v.Id,v=>slots[v.Id]), values.ToArray(), start, triggers, exits, contactEntries, contactExits, contactEntries3D, contactExits3D,
-            graph.Variables.ToDictionary(v => v.Id, v => v.Name), debugSlots, graph.Nodes.ToDictionary(n => n.Id, n => n.NodeTypeId), timers.ToArray(), keyDowns, keyUps, uiClicks, movementStart, movementStop, animationCompletions, markerEntries,behaviourEntries);
+            graph.Variables.ToDictionary(v => v.Id, v => v.Name), debugSlots, graph.Nodes.ToDictionary(n => n.Id, n => n.NodeTypeId), timers.ToArray(), FreezeKeys(keyDowns), FreezeKeys(keyUps), uiClicks, movementStart.ToArray(), movementStop.ToArray(), animationCompletions, markerEntries,behaviourEntries);
     }
 }

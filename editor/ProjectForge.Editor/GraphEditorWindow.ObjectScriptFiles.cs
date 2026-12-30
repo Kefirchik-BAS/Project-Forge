@@ -247,9 +247,7 @@ internal sealed partial class GraphEditorWindow
                 (GraphNodeNotes.Read(package)?.GetValueOrDefault(node.Id) ?? node.Id.ToString("N")[..8]), true));
             if (!SceneGraphDraft.IsKeyEvent(ev.EventTypeId)) continue;
             var original = SceneGraphDraft.ReadValue(node,"key") ?? "";
-            var used = source.Nodes.Where(n => n.NodeTypeId == ev.EventTypeId)
-                .Select(n => SceneGraphDraft.ReadValue(n,"key")).ToHashSet();
-            var free = GraphInputKeys.All.Where(k => !used.Contains(k)).ToArray();
+            var free = _draft.FreeInputKeys(entity.Id,ev.EventTypeId);
             string wanted = preferred.GetValueOrDefault(original, original);
             bool Available(string k) => !claimed.Contains((ev.EventTypeId,k));
             var selected = free.FirstOrDefault(k => k == wanted && Available(k)) ??

@@ -228,7 +228,7 @@ internal sealed partial class GraphEditorWindow
                     minimum.Text=defaults.Minimum.ToString();maximum.Text=defaults.Maximum.ToString();
                     initial.Text=defaults.Initial.ToString();
                     ticks.Text=(recipe?.Ticks??60).ToString();repeat.IsChecked=recipe?.Repeat??true;
-                    var free=recipe is null?Array.Empty<string>():GraphInputKeys.All.Where(k=>!snapshot.Nodes.Any(n=>n.NodeTypeId==recipe.Event&&SceneGraphDraft.ReadValue(n,"key")==k)).ToArray();
+                    var free=recipe is null?Array.Empty<string>():_draft.FreeInputKeys(entity.Id,recipe.Event);
                     newKey.ItemsSource=free.Select(k=>new ChoiceKey(k,KeyLabel(k))).ToArray();newKey.SelectedIndex=free.Length>0?0:-1;
                 }
                 bindingLabel.IsVisible=binding.IsVisible=recipe?.Parameter!=GraphRuleRecipeCatalog.ParameterUse.None&&recipe is not null;

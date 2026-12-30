@@ -34,9 +34,11 @@ internal static class GameInputLabels
             string key=SceneGraphDraft.ReadValue(nodes[0],"key");
             if(GraphInputKeys.IsSupported(key))candidates.Add(new(entry.Id,entry.EntryNodeId,entry.EventTypeId,key));
         }
-        // Match the exact keyboard palette order also used by live and prelaunch help.
+        // Distinct exact owners can contribute separate labels to a common physical input.
+        if(!GraphEventOwnership.TryRead(graph,out var owners))owners.Clear();
         var keyOrder=GraphInputKeys.All.ToArray();
-        return candidates.Where(binding=>candidates.Count(other=>other.Kind==binding.Kind&&other.Key==binding.Key)==1)
+        return candidates.Where(binding=>!candidates.Any(other=>other.EntryId!=binding.EntryId&&other.Kind==binding.Kind&&other.Key==binding.Key&&
+            GraphEventOwnership.Conflicts(owners,owners.TryGetValue(binding.EntryId,out var owner)?owner:null,other.EntryId)))
             .OrderByDescending(binding=>binding.Pressed).ThenBy(binding=>Array.IndexOf(keyOrder,binding.Key)).ToArray();
     }
 
@@ -64,8 +66,7 @@ internal static class GameInputLabels
         }
         catch(InvalidOperationException){return [];}
         return labels.Select(label=>label.EventId).Distinct().Count()==labels.Count&&
-            labels.Select(label=>label.EntryId).Distinct().Count()==labels.Count&&
-            labels.Select(label=>(label.Kind,label.Key)).Distinct().Count()==labels.Count?labels.ToArray():[];
+            labels.Select(label=>label.EntryId).Distinct().Count()==labels.Count?labels.ToArray():[];
     }
 
     internal static GameInputLabel[] Resolve(ForgeSceneManifest scene,GraphDocument? graph)
@@ -75,7 +76,8 @@ internal static class GameInputLabels
     }
 
     internal static IReadOnlyDictionary<(string Key,bool Pressed),string> ForHelp(ForgeSceneManifest scene,GraphDocument? graph)=>
-        Resolve(scene,graph).ToDictionary(label=>(label.Key,label.Binding.Pressed),label=>label.Text);
+        Resolve(scene,graph).GroupBy(label=>(label.Key,label.Binding.Pressed))
+            .ToDictionary(group=>group.Key,group=>string.Join(" · ",group.Select(label=>label.Text).Distinct(StringComparer.Ordinal)));
 
     /// <summary>Write a complete explicitly reviewed label set; no graph or other scene setting is changed.</summary>
     internal static ForgeSceneManifest Write(ForgeSceneManifest scene,GraphDocument graph,GameInputLabel[] labels)

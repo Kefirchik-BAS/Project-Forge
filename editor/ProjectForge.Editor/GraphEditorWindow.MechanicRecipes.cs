@@ -116,7 +116,7 @@ internal sealed partial class GraphEditorWindow
                     configured=mechanic?.Id;libraryName.Text=GraphNodeNotes.Preview(mechanic?.Title??"",72);libraryStatus.Text="";
                 }
                 keyLabel.IsVisible=keys.IsVisible=mechanic is not null&&SceneGraphDraft.IsKeyEvent(mechanic.First);
-                var free=mechanic is null?[]:GraphMechanicRecipeCatalog.FreeKeys(_draft,mechanic);
+                var free=mechanic is null?[]:GraphMechanicRecipeCatalog.FreeKeys(_draft,entity.Id,mechanic);
                 keys.ItemsSource=free.Select(k=>new ChoiceKey(k,KeyLabel(k))).ToArray();keys.SelectedIndex=free.Length>0?0:-1;
                 pairLabel.IsVisible=pair.IsVisible=pairPreview.IsVisible=mechanic is not null&&SceneGraphDraft.IsContactEvent(mechanic.First);
                 var otherIds=mechanic is null?[]:GraphMechanicRecipeCatalog.FreePairs(_draft,entity.Id,mechanic);

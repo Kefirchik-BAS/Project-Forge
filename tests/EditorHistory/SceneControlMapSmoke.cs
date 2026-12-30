@@ -256,6 +256,25 @@ public partial class MainWindow
             throw new Exception("Stale control map opened graph node.");
         NoWrites();
 
+        // Two separate object-owned reactions share a key without making control help ambiguous.
+        var secondOwner=player with{Id=Guid.NewGuid(),Name="Second object"};
+        var sharedScene=baseline with{Entities=[player,secondOwner]};
+        var sharedDraft=SceneGraphDraft.Create("Shared controls",[],sceneEntities:[player.Id,secondOwner.Id]);
+        var firstInput=sharedDraft.CreateObjectRule(player.Id,"First use",GraphNodeTypes.KeyDown,"E",
+            [new(GraphNodeTypes.SetVisible,Visible:true)],[],null,"",0);
+        var secondInput=sharedDraft.CreateObjectRule(secondOwner.Id,"Second use",GraphNodeTypes.KeyDown,"E",
+            [new(GraphNodeTypes.SetVisible,Visible:false)],[],null,"",0);
+        var sharedBindings=GameInputLabels.Bindings(sharedDraft.Document);
+        var sharedReport=SceneControlMap.Build(sharedScene,new SceneGraphSource(sharedDraft.Document,[]));
+        if(sharedBindings.Length!=2||sharedReport.Rows.Where(r=>r.NodeId==firstInput||r.NodeId==secondInput)
+            .Any(r=>r.Warnings.Contains("ControlMapDuplicate")||r.Owner is null)||
+            sharedReport.Rows.Single(r=>r.NodeId==secondInput).Owner?.Contains(secondOwner.Id.ToString("D"))!=true)
+            throw new Exception("Shared physical input was not mapped to each exact object.");
+        var sharedLabels=sharedBindings.Select((binding,i)=>new GameInputLabel(binding.EventId,binding.EntryId,binding.Kind,binding.Key,i==0?"Open":"Light")).ToArray();
+        sharedScene=GameInputLabels.Write(sharedScene,sharedDraft.Document,sharedLabels);
+        if(GameInputLabels.Resolve(sharedScene,sharedDraft.Document).Length!=2||
+            GameInputLabels.ForHelp(sharedScene,sharedDraft.Document)[("E",true)]!="Open · Light")
+            throw new Exception("Shared control labels lost an independent action.");
         // Malformed-but-readable authored declarations must remain inspectable, not executable.
         var duplicate=draft.Document.Nodes.Single(n=>n.Id==pressed) with{Id=Guid.NewGuid()};
         var unsupported=duplicate with{Id=Guid.NewGuid(),Properties=new(){["key"]=JsonSerializer.SerializeToElement("F12")}};

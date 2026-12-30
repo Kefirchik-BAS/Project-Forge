@@ -137,7 +137,7 @@ internal sealed partial class SceneGraphDraft
         if(GraphObjectScriptAnimationBindings.Read(package).Any(slot=>ObjectAnimationBindingChoices(target,slot).Length==0))
             return EditorLocalization.Get("ObjAnimationBindingInvalid");
         foreach(var group in package.Events.Where(e=>IsKeyEvent(e.EventTypeId)).GroupBy(e=>e.EventTypeId))
-            if(group.Count()>GraphInputKeys.All.Count(key=>!Document.Nodes.Any(n=>n.NodeTypeId==group.Key&&ReadValue(n,"key")==key)))
+            if(group.Count()>FreeInputKeys(target,group.Key).Length)
                 return EditorLocalization.Get("GraphKeyInvalid");
         return null;
     }
@@ -158,7 +158,7 @@ internal sealed partial class SceneGraphDraft
         if(IsKeyEvent(evt.EventTypeId))
         {
             key??=ReadValue(package.Nodes.Single(n=>n.Id==evt.EntryNodeId),"key");
-            if(!GraphInputKeys.IsSupported(key)||Document.Nodes.Any(n=>n.NodeTypeId==evt.EventTypeId&&ReadValue(n,"key")==key))
+            if(!InputEventAvailable(target,evt.EventTypeId,key))
                 throw GraphObjectScriptPackageFile.Invalid();
         }
         else if(key is not null)throw GraphObjectScriptPackageFile.Invalid();
@@ -490,10 +490,11 @@ internal sealed partial class SceneGraphDraft
         var incomingParameters=GraphObjectScriptPackageFile.PortableParameters(package);
         var localParameters=ParameterOwners(Document);
         var reservedNames = Document.Variables.Select(v=>v.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var eventOwners=ObjectRuleOwners(Document);
         var reservedKeys = Document.Nodes.Where(n=>IsKeyEvent(n.NodeTypeId))
-            .Select(n=>(n.NodeTypeId,ReadValue(n,"key") ?? "")).ToHashSet();
+            .Select(n=>(Type:n.NodeTypeId,Key:ReadValue(n,"key") ?? "",Owner:eventOwners.GetValueOrDefault(n.Id))).ToHashSet();
         var reservedTriggers = Document.Nodes.Where(n=>IsTrigger(n.NodeTypeId)||IsMovementEvent(n.NodeTypeId))
-            .Select(n=>(n.NodeTypeId,ReadId(n,"entity_id") ?? Guid.Empty)).ToHashSet();
+            .Select(n=>(n.NodeTypeId,IsMovementEvent(n.NodeTypeId)?eventOwners.GetValueOrDefault(n.Id):ReadId(n,"entity_id")??Guid.Empty)).ToHashSet();
         var reservedPairs=Document.Nodes.Where(n=>IsContactEvent(n.NodeTypeId))
             .Select(n=>(n.NodeTypeId,GraphContactPair.Create(ReadId(n,"entity_id")!.Value,ReadId(n,"other_entity_id")!.Value,
                 GraphNodeTypes.IsSensorEvent(n.NodeTypeId)))).ToHashSet();
@@ -530,7 +531,7 @@ internal sealed partial class SceneGraphDraft
                 // Only complete independent new handlers can be appended; no shared old branch is reassigned.
                 if (eventNodes.Any(id=>!added.ContainsKey(id)) ||
                     existingEvents.Any(e=>GraphObjectScriptPackageFile.Reachable(package,e.EntryNodeId).Overlaps(eventNodes))) return false;
-                var candidateKeys=new HashSet<(string,string)>(reservedKeys);
+                var candidateKeys=new HashSet<(string Type,string Key,Guid Owner)>(reservedKeys);
                 var candidateTriggers=new HashSet<(string,Guid)>(reservedTriggers);
                 var chosenKeys=new Dictionary<Guid,string>();
                 var candidatePairs=new HashSet<(string,GraphContactPair)>(reservedPairs);
@@ -547,11 +548,11 @@ internal sealed partial class SceneGraphDraft
                     {
                         string original=ReadValue(source[ev.EntryNodeId],"key") ?? "";
                         string want=preferred.GetValueOrDefault(original,original);
-                        bool Free(string key)=>!candidateKeys.Contains((ev.EventTypeId,key));
+                        bool Free(string key)=>!candidateKeys.Any(k=>k.Type==ev.EventTypeId&&k.Key==key&&(k.Owner==Guid.Empty||k.Owner==link.Owner));
                         var key=GraphInputKeys.All.FirstOrDefault(k=>k==want && Free(k)) ??
                             GraphInputKeys.All.FirstOrDefault(Free);
                         if (key is null) return false;
-                        candidateKeys.Add((ev.EventTypeId,key));
+                        candidateKeys.Add((ev.EventTypeId,key,link.Owner));
                         chosenKeys.Add(ev.EntryNodeId,key);
                         preferred.TryAdd(original,key);
                     }
@@ -567,7 +568,7 @@ internal sealed partial class SceneGraphDraft
                         chosenPairs.Add(ev.EntryNodeId,binding);
                     }
                     else if ((IsTrigger(ev.EventTypeId)||IsMovementEvent(ev.EventTypeId))&&
-                        !candidateTriggers.Add((ev.EventTypeId,IsMovementEvent(ev.EventTypeId)?Guid.Empty:link.Owner))) return false;
+                        !candidateTriggers.Add((ev.EventTypeId,link.Owner))) return false;
                 }
                 var newIds = newVariables.ToHashSet();
                 // New declarations can enter only together with the new nodes that use them.

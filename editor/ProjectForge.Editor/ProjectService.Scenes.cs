@@ -352,6 +352,7 @@ public sealed partial class ProjectService
                         }
                     } : node).Select(node => CollectibleScriptSettings.RemapFlagNode(node, ids)).ToArray()
             };
+            graphCopy=SceneGraphDraft.RemapSceneObjectMetadata(graphCopy,ids);
             duplicate = CollectibleScriptSettings.RemapFlagBindings(duplicate, ids);
         }
         return await CreateSceneFileAsync(project, sceneName, duplicate, graphCopy, verifySource);
