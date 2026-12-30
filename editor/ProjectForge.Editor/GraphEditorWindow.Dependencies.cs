@@ -48,9 +48,24 @@ internal sealed partial class GraphEditorWindow
             .Prepend(T("RuleLookupAll")).ToArray(),SelectedIndex=0,HorizontalAlignment=HorizontalAlignment.Stretch};
         var broken=new CheckBox{Name="GraphDependencyWarnings",Content=T("GraphDependencyWarnings")};
         var cross=new CheckBox{Name="GraphDependencyCross",Content=T("GraphDependencyCross")};
+        // Use the same ID list on both sides so reversing a route also works for missing objects.
+        static Guid? Target2D(GraphDependencyIndex.Row row)=>row.ParameterOwner??
+            (row.Kind==GraphDependencyIndex.TargetKind.Object2D?row.Target:null);
+        var endpoints=dependencyRows.SelectMany(row=>new Guid?[]{row.Owner,Target2D(row)})
+            .OfType<Guid>().Distinct().OrderBy(ObjectName,StringComparer.CurrentCultureIgnoreCase).ThenBy(id=>id).ToArray();
+        ComboBox Endpoint(string key)
+        {
+            var labels=endpoints.Select(id=>ObjectName(id)+" ["+id.ToString("N")[..8]+"]").Prepend(T(key)).ToArray();
+            var box=new ComboBox{Name=key,ItemsSource=labels,SelectedIndex=0,HorizontalAlignment=HorizontalAlignment.Stretch};
+            ToolTip.SetTip(box,T(key));
+            return box;
+        }
+        var fromBox=Endpoint("GraphDependencyFrom");
+        var toBox=Endpoint("GraphDependencyTo");
+        bool swapping=false;
         var count=Label("");count.Name="GraphDependencyCount";
         var filters=new WrapPanel{Children={broken,cross}};
-        grid.Children.Add(new StackPanel{Spacing=6,Children={Label(T("GraphDependencyHelp")),search,category,filters,count}});
+
         var list=new ListBox{Name="GraphDependencyRows"};
         list.ItemTemplate=new FuncDataTemplate<DependencyDisplay>((row,_)=>{
             if(row is null)return new Border();
@@ -65,6 +80,20 @@ internal sealed partial class GraphEditorWindow
         open.Name="GraphDependencyOpen";
         var cancel=MakeButton("Cancel",()=>window.Close());
         var bottom=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right,Children={open,cancel}};Grid.SetRow(bottom,2);grid.Children.Add(bottom);
+        var reverse=MakeButton("GraphDependencyReverse",SwapEndpoints);
+        void SwapEndpoints()
+        {
+            swapping=true;
+            try { (fromBox.SelectedIndex,toBox.SelectedIndex)=(toBox.SelectedIndex,fromBox.SelectedIndex); }
+            finally { swapping=false; }
+            Refresh();
+        }
+
+        reverse.Name="GraphDependencyReverse";
+        var routeBar=new Grid{ColumnDefinitions=new("*,Auto,*"),ColumnSpacing=6,IsVisible=endpoints.Length>0};
+        Grid.SetColumn(reverse,1);Grid.SetColumn(toBox,2);
+        routeBar.Children.Add(fromBox);routeBar.Children.Add(reverse);routeBar.Children.Add(toBox);
+        grid.Children.Add(new StackPanel{Spacing=6,Children={Label(T("GraphDependencyHelp")),search,category,routeBar,filters,count}});
         window.Content=grid;
         void Selection()
         {
@@ -85,7 +114,10 @@ internal sealed partial class GraphEditorWindow
             var selected=(list.SelectedItem as DependencyDisplay)?.Link;
             string query=search.Text?.Trim()??"";bool exact=Guid.TryParse(query,out var id);
             var words=query.Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries);
-            var matches=rows.Where(r=>(category.SelectedIndex<=0||r.Link.Kind==kinds[category.SelectedIndex-1])&&
+            if(swapping)return;
+            var matches=rows.Where(r=>(fromBox.SelectedIndex<=0||r.Link.Owner==endpoints[fromBox.SelectedIndex-1])&&
+                (toBox.SelectedIndex<=0||Target2D(r.Link)==endpoints[toBox.SelectedIndex-1])&&
+                (category.SelectedIndex<=0||r.Link.Kind==kinds[category.SelectedIndex-1])&&
                 (broken.IsChecked!=true||Warning(r.Link))&&(cross.IsChecked!=true||CrossObject(r.Link))&&
                 (exact?r.Link.Root==id||r.Link.Node==id||r.Link.Owner==id||r.Link.Target==id||r.Link.ParameterOwner==id:
                  words.All(w=>r.Search.Contains(w,StringComparison.OrdinalIgnoreCase)))).ToArray();
@@ -93,6 +125,9 @@ internal sealed partial class GraphEditorWindow
             count.Text=EditorLocalization.Format("GraphDependencyCount",matches.Length,rows.Length,rows.Count(r=>Warning(r.Link)));
             Selection();
         }
+        void RouteChanged() { reverse.IsEnabled=fromBox.SelectedIndex!=toBox.SelectedIndex; Refresh(); }
+        reverse.IsEnabled=false;
+        fromBox.SelectionChanged+=(_,_)=>RouteChanged();toBox.SelectionChanged+=(_,_)=>RouteChanged();
         search.TextChanged+=(_,_)=>Refresh();category.SelectionChanged+=(_,_)=>Refresh();
         broken.IsCheckedChanged+=(_,_)=>Refresh();cross.IsCheckedChanged+=(_,_)=>Refresh();
         list.SelectionChanged+=(_,_)=>Selection();
