@@ -22,6 +22,7 @@ public partial class MainWindow
             VerifyInterfaceFunctionRecipes();
             VerifyCharacterFunctionRecipes();
             VerifyCommerceFunctionRecipes();
+            VerifyDecisionsFunctionRecipes();
             VerifyBuiltInObjectScriptCatalog();
         }
         await VerifyObjectScriptPackageUiAsync(root);
@@ -464,8 +465,10 @@ public partial class MainWindow
                 P<TextBlock>("GraphQuickAddDetails").Text?.Contains(GraphNodePurposeCatalog.Describe(GraphNodeTypes.Message))==true&&
                 P<TextBlock>("GraphQuickAddDetails").Text?.Contains(EditorLocalization.Get("GraphPassportOutput"))==true,
                 "Plain-language node search or exact flow preview unavailable.");
+            var oldResults=P<ListBox>("GraphQuickAddResults").ItemsSource;
             P<TextBox>("GraphQuickAddSearch").Text=GraphNodeTypes.Message;
-            await Until(()=>P<ListBox>("GraphQuickAddResults").Items.Count is >0 and <=3&&P<Button>("GraphQuickAddConfirm").IsEnabled,"Rule action search unavailable.");
+            await Until(()=>!ReferenceEquals(oldResults,P<ListBox>("GraphQuickAddResults").ItemsSource)&&
+                P<ListBox>("GraphQuickAddResults").Items.Count is >0 and <=3&&P<Button>("GraphQuickAddConfirm").IsEnabled,"Rule action search unavailable.");
             // Select exact Message (not MessageInt or ClearMessage) by the catalogue's detail/type.
             var results=P<ListBox>("GraphQuickAddResults");
             foreach(var item in results.Items){results.SelectedItem=item;if(P<TextBlock>("GraphQuickAddDetails").Text?.EndsWith(" · "+GraphNodeTypes.Message,StringComparison.Ordinal)==true)break;}
@@ -644,6 +647,12 @@ public partial class MainWindow
             L<TextBox>("GraphFunctionLibrarySearch").Text=EditorLocalization.Get("GraphRecipeExchange");
             await Until(()=>L<ComboBox>("GraphFunctionLibraryPicker").Items.Count==1&&
                 L<TextBlock>("GraphFunctionLibraryInfo").Text!.Contains(EditorLocalization.Get("GraphRecipeCapacity")),"Gameplay library preview missing.");
+            var functionFlow=L<StackPanel>("GraphFunctionLibraryFlow");
+            var functionRows=functionFlow.Children.OfType<Border>().SelectMany(card=>((StackPanel)card.Child!).Children.OfType<TextBlock>()).Select(c=>c.Text??"").ToArray();
+            if(!functionFlow.IsVisible||!functionRows.Any(x=>x.StartsWith(EditorLocalization.Get("RuleThen")) )||
+                !functionRows.Any(x=>x.StartsWith(EditorLocalization.Get("RuleElse")) )||
+                !functionRows.Any(x=>x.Contains(EditorLocalization.Get("GraphRecipeCapacity"))))
+                throw new Exception("Function library preview lost actual branches or parameter names.");
             L<TextBox>("GraphFunctionLibrarySearch").Text="";
             SelectLibrary("GraphFunctionLibraryStates");
             await Until(()=>L<ComboBox>("GraphFunctionLibraryPicker").Items.Count==6,"State library selection missing.");
@@ -681,6 +690,12 @@ public partial class MainWindow
             await Until(()=>L<ComboBox>("GraphFunctionLibraryPicker").Items.Count==1&&
                 L<TextBlock>("GraphFunctionLibraryInfo").Text!.Contains(EditorLocalization.Get("GraphRecipeWalletAfter"))&&
                 L<TextBlock>("GraphFunctionLibraryInfo").Text!.Contains(EditorLocalization.Get("GraphRecipeCharged")),"Commerce function preview missing.");
+            L<TextBox>("GraphFunctionLibrarySearch").Text="";
+            SelectLibrary("GraphFunctionLibraryDecisions");
+            await Until(()=>L<ComboBox>("GraphFunctionLibraryPicker").Items.Count==6,"Decision library selection missing.");
+            L<TextBox>("GraphFunctionLibrarySearch").Text=EditorLocalization.Get("GraphRecipeQuorum");
+            await Until(()=>L<ComboBox>("GraphFunctionLibraryPicker").Items.Count==1&&
+                L<TextBlock>("GraphFunctionLibraryInfo").Text!.Contains(EditorLocalization.Get("GraphRecipeRequiredCount")),"Decision function preview missing.");
             library!.Close();await Until(()=>!library.IsVisible,"Library did not close.");
             if(!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke))throw new Exception("Gameplay library browsing changed graph.");
             Click(Find<ToggleButton>("GraphSidebarNavigationTab"));
@@ -3502,6 +3517,35 @@ public partial class MainWindow
         Check("GraphRecipeRevive",[1,100,25,1],[1,0]);Check("GraphRecipeRevive",[0,100,25,0],[0,0]);
         Check("GraphRecipeRevive",[0,int.MaxValue,int.MaxValue,1],[int.MaxValue,1]);
         Check("GraphRecipeRevive",[0,0,25,1],[0,0]);Check("GraphRecipeRevive",[-1,100,25,1],[-1,0]);
+    }
+
+    /// <summary>Exercise the new decision functions through ordinary import and exact runtime results.</summary>
+    private static void VerifyDecisionsFunctionRecipes()
+    {
+        var catalog=GraphFunctionRecipeCatalog.CreateDecisions();
+        var functions=new SceneGraphDraft(catalog,[]).LocalFunctions();
+        if(functions.Length!=6||catalog.Variables.Length!=0)throw new Exception("Decisions catalog scope.");
+        void Check(string key,int[] args,int[] expected)
+        {
+            var function=functions.Single(f=>f.Name==EditorLocalization.Get(key));var package=GraphFunctionPackage.Capture(catalog,function.Id);
+            var draft=SceneGraphDraft.Create("Decisions helper",[]);var start=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
+            var inputs=function.Inputs.Select((p,i)=>(p.Id,Value:System.Text.Json.JsonSerializer.SerializeToElement(args[i]))).ToDictionary(p=>p.Id,p=>p.Value);
+            var outputs=function.Outputs.Select((p,i)=>(p.Id,Name:"Result "+i)).ToDictionary(p=>p.Id,p=>p.Name);
+            draft.InsertReadyFunction(package,start,"out",new(){X=500,Y=800},new(){X=500,Y=100},new(inputs,new Dictionary<Guid,Guid>(),outputs));
+            var instance=draft.Compile().Instantiate();instance.Start();
+            var actual=expected.Select((_,i)=>instance.ReadInt(draft.Document.Variables.Single(v=>v.Name=="Result "+i).Id)).ToArray();
+            if(!actual.SequenceEqual(expected))throw new Exception(key+" ["+string.Join(",",args)+"] -> "+string.Join(",",actual));
+        }
+        Check("GraphRecipeFlagCount",[0,-1,int.MaxValue],[2]);Check("GraphRecipeFlagCount",[0,0,0],[0]);
+        Check("GraphRecipeQuorum",[1,0,-1,2],[2,1]);Check("GraphRecipeQuorum",[1,0,0,2],[1,0]);
+        Check("GraphRecipeQuorum",[0,0,0,0],[0,1]);Check("GraphRecipeQuorum",[1,1,1,4],[3,0]);
+        Check("GraphRecipePriorityFlag",[1,2,3],[1]);Check("GraphRecipePriorityFlag",[0,-2,3],[2]);
+        Check("GraphRecipePriorityFlag",[0,0,int.MinValue],[3]);Check("GraphRecipePriorityFlag",[0,0,0],[0]);
+        Check("GraphRecipeLatchFlag",[0,1,0],[1]);Check("GraphRecipeLatchFlag",[1,1,-1],[0]);
+        Check("GraphRecipeLatchFlag",[-1,0,0],[1]);Check("GraphRecipeLatchFlag",[0,0,0],[0]);
+        Check("GraphRecipeVetoGate",[1,-1,0],[1]);Check("GraphRecipeVetoGate",[1,1,1],[0]);Check("GraphRecipeVetoGate",[0,1,0],[0]);
+        Check("GraphRecipeExclusiveFlag",[1,0],[1]);Check("GraphRecipeExclusiveFlag",[0,-1],[1]);
+        Check("GraphRecipeExclusiveFlag",[1,2],[0]);Check("GraphRecipeExclusiveFlag",[0,0],[0]);
     }
 
     /// <summary>Use the actual portable function import and runtime for all commerce helpers, including integer limits.</summary>
