@@ -43,11 +43,42 @@ public partial class MainWindow
         if (_leftRailMode != LeftRailMode.Hierarchy || StudioToolsToggle.IsChecked == true || WorkspaceTools.IsEffectivelyVisible)
             throw new Exception("Studio did not open with a clean hierarchy and secondary tools hidden.");
         await Until(() => MenuBarBorder.Bounds.Height > 0 && Math.Abs(MenuBarBorder.Bounds.Height - ToolbarBorder.Bounds.Height) < 1 &&
-            StudioSceneTools.IsEffectivelyVisible && SceneCanvas.Bounds.Height > 0, "Compact Studio header or viewport did not settle.");
+            StudioSceneTools.IsEffectivelyVisible && SceneCanvas.Bounds.Height > 0 &&
+            SceneHierarchyList.Items.OfType<ForgeSceneEntity>().FirstOrDefault(row => row.Id == items[0].Id) is { } first &&
+            SceneHierarchyList.ContainerFromItem(first) is { Bounds.Height: > 0 }, "Compact Studio header or viewport did not settle.");
+        if (!_bottomPanelCollapsed || OutputPanelBorder.IsVisible || LeftRailSectionCommands.IsEffectivelyVisible)
+            throw new Exception("Clean Studio must open with the console and broad hierarchy commands collapsed.");
+        RefreshHierarchy(items[0].Id);
+        await Until(() => InspectorHeaderName.Text == items[0].Name && SceneHierarchyList.SelectedItem is ForgeSceneEntity selected &&
+            selected.Id == items[0].Id, "A selected object did not reach the Studio inspector.");
+        await Task.Delay(150);
         CaptureTestWindow(this,"studio-reference-layout");
+
+        // Direct footer tabs use the same real dock; no synthetic lists, scene or selection changes.
+        var initialScene = _currentScene;
+        foreach (var (tab, kind) in new (Button, ProjectResourceKind?)[] {
+            (StudioAssetsTab, null), (StudioSpritesTab, ProjectResourceKind.Sprite),
+            (StudioObjectsTab, ProjectResourceKind.Prefab), (StudioAudioTab, ProjectResourceKind.Audio) })
+        {
+            if (!tab.IsEffectivelyVisible) throw new Exception("Studio footer category is inaccessible.");
+            tab.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(() => OutputPanelBorder.IsEffectivelyVisible && _resourceDock is { } dock &&
+                dock.State.Kind == kind && tab.Classes.Contains("active"), "Studio footer did not open its real category.");
+        }
+        StudioConsoleTab.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Until(() => OutputPanelBorder.IsEffectivelyVisible && _resourceDock is null &&
+            StudioConsoleTab.Classes.Contains("active"), "Studio footer console did not open.");
+        BottomPanelToggleButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (!_bottomPanelCollapsed || OutputPanelBorder.IsVisible || !ReferenceEquals(initialScene, _currentScene) || HasChanges)
+            throw new Exception("Footer navigation or collapse changed scene data.");
+        CaptureTestWindow(this,"studio-reference-collapsed");
+
         StudioToolsToggle.IsChecked = true;
         await Until(() => WorkspaceTools.IsEffectivelyVisible, "Studio secondary tools could not be revealed.");
         StudioToolsToggle.IsChecked = false;
+        HierarchyFocusToolsToggle.IsChecked = true;
+        await Until(() => LeftRailSectionCommands.IsEffectivelyVisible, "Broad hierarchy commands were not accessible.");
+        HierarchyFocusToolsToggle.IsChecked = false;
         LeftRailModeCombo.SelectedIndex=0;
         await Until(() => _leftRailMode == LeftRailMode.All && LeftProjectSection.IsEffectivelyVisible, "Full rail unavailable.");
         var baseline=_currentScene!;

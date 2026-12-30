@@ -136,6 +136,7 @@ public partial class MainWindow
         // Both views expose the same commands without reserving rows for inactive tools.
         HierarchyFocusToolsToggle.IsVisible = _leftRailMode is LeftRailMode.All or LeftRailMode.Hierarchy;
         bool tools = HierarchyFocusToolsToggle.IsChecked == true;
+        LeftRailSectionCommands.IsVisible = _leftRailMode != LeftRailMode.Hierarchy || tools;
         HierarchyOptionalTop.IsVisible = HierarchyOptionalMiddle.IsVisible = HierarchyOptionalBottom.IsVisible = tools;
     }
 
