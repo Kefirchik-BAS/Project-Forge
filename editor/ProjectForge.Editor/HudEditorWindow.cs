@@ -125,6 +125,8 @@ internal sealed partial class HudEditorWindow : Window
         }
         listButtons.Children.Add(Button("HudAdd", Add));
         listButtons.Children.Add(Button("HudAddButton", AddButton));
+        var readyControls=Button("HudReadyControls",async()=>await AddReadyControlsAsync());readyControls.Name="HudAddReadyControls";
+        ToolTip.SetTip(readyControls,T("HudReadyControlsHelp"));listButtons.Children.Add(readyControls);
         listButtons.Children.Add(Button("HudAddMeter", AddMeter));
         listButtons.Children.Add(Button("HudAddImage", AddImage));
         var readyArt=Button("HudArtTitle",async ()=>await AddReadyArtAsync());readyArt.Name="HudAddReadyArt";
@@ -156,6 +158,7 @@ internal sealed partial class HudEditorWindow : Window
         Field("HudRotation", _rotation);
         Field("HudColor", _color);
         Field("HudBackground", _background);
+        fields.Children.Add(_readyButtonGuide);
         Field("HudMeterFill", _fill);
         Field("HudMinimum", _minimum);
         Field("HudMaximum", _maximum);
@@ -305,6 +308,7 @@ internal sealed partial class HudEditorWindow : Window
     {
         int index = _list.SelectedIndex;
         bool selected = index >= 0 && index < Items.Length;
+        RefreshReadyButtonGuide(selected?Items[index] as HudButton:null);
         RefreshGroupLayoutTools();
         RefreshInventoryCounterTools();
         _text.IsEnabled = _anchor.IsEnabled = _color.IsEnabled = _remove.IsEnabled = _apply.IsEnabled = selected;
