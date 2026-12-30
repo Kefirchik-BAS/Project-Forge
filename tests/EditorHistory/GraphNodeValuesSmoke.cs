@@ -21,6 +21,7 @@ public partial class MainWindow
         {
             VerifyInterfaceFunctionRecipes();
             VerifyCharacterFunctionRecipes();
+            VerifyCommerceFunctionRecipes();
         }
         await VerifyObjectScriptPackageUiAsync(root);
         await VerifyObjectPairRuleUiAsync(root);
@@ -552,6 +553,10 @@ public partial class MainWindow
             await Until(()=>P<ListBox>("GraphQuickAddResults").Items.Count==6,"Character group did not expose six functions.");
             P<TextBox>("GraphQuickAddSearch").Text=EditorLocalization.Get("GraphRecipeShieldDamage");
             await Until(()=>P<ListBox>("GraphQuickAddResults").Items.Count==1&&P<Button>("GraphQuickAddConfirm").IsEnabled,"Shield damage function not found.");
+            P<TextBox>("GraphQuickAddSearch").Text=EditorLocalization.Get("GraphFunctionLibraryCommerce");
+            await Until(()=>P<ListBox>("GraphQuickAddResults").Items.Count==6,"Commerce group did not expose six functions.");
+            P<TextBox>("GraphQuickAddSearch").Text=EditorLocalization.Get("GraphRecipePurchase");
+            await Until(()=>P<ListBox>("GraphQuickAddResults").Items.Count==1&&P<Button>("GraphQuickAddConfirm").IsEnabled,"Purchase function not found.");
             Click(P<Button>("GraphQuickAddCancel"));await Until(()=>!palette!.IsVisible,"Gameplay palette cancel failed.");
             if(!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke))throw new Exception("Gameplay browsing changed draft.");
             await Task.Delay(50);
@@ -604,6 +609,13 @@ public partial class MainWindow
             L<TextBox>("GraphFunctionLibrarySearch").Text=EditorLocalization.Get("GraphRecipeShieldDamage");
             await Until(()=>L<ComboBox>("GraphFunctionLibraryPicker").Items.Count==1&&
                 L<TextBlock>("GraphFunctionLibraryInfo").Text!.Contains(EditorLocalization.Get("GraphRecipeShieldLeft")),"Character status function preview missing.");
+            L<TextBox>("GraphFunctionLibrarySearch").Text="";
+            SelectLibrary("GraphFunctionLibraryCommerce");
+            await Until(()=>L<ComboBox>("GraphFunctionLibraryPicker").Items.Count==6,"Commerce library selection missing.");
+            L<TextBox>("GraphFunctionLibrarySearch").Text=EditorLocalization.Get("GraphRecipePurchase");
+            await Until(()=>L<ComboBox>("GraphFunctionLibraryPicker").Items.Count==1&&
+                L<TextBlock>("GraphFunctionLibraryInfo").Text!.Contains(EditorLocalization.Get("GraphRecipeWalletAfter"))&&
+                L<TextBlock>("GraphFunctionLibraryInfo").Text!.Contains(EditorLocalization.Get("GraphRecipeCharged")),"Commerce function preview missing.");
             library!.Close();await Until(()=>!library.IsVisible,"Library did not close.");
             if(!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke))throw new Exception("Gameplay library browsing changed graph.");
             Click(Find<ToggleButton>("GraphSidebarNavigationTab"));
@@ -846,8 +858,12 @@ public partial class MainWindow
             var saveParameter=Find<Button>(recipes,"RuleRecipeLibrarySave");
             await Until(()=>saveParameter.IsEnabled&&recipes.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text?.Contains("Saved energy = 3 [2–5]")==true),
                 "Prepared parameter preview unavailable.");Click(saveParameter);
-            await Until(()=>Find<TextBlock>(recipes,"RuleRecipeLibraryStatus").Text!.Contains(EditorLocalization.Get("RecipeLibraryNoChange"))&&saveParameter.IsEnabled,
-                "Prepared parameter library save failed.");
+            var savedStatus=Find<TextBlock>(recipes,"RuleRecipeLibraryStatus");
+            // Disk publication flushes an independent local file; runner I/O can be slow.
+            // Stop as soon as the operation settles, and preserve the actual error rather than polling blindly.
+            for(int i=0;i<750&&(!saveParameter.IsEnabled||string.IsNullOrWhiteSpace(savedStatus.Text));i++)await Task.Delay(20);
+            if(!saveParameter.IsEnabled||savedStatus.Text?.Contains(EditorLocalization.Get("RecipeLibraryNoChange"))!=true)
+                throw new Exception("Prepared parameter library save failed: "+savedStatus.Text);
             var catalog=await ProjectObjectScriptLibrary.ReadCatalogAsync(project);
             var parameterPackage=catalog.Entries.Single(e=>e.Package?.Name=="Prepared parameter without scene edits").Package!;
             var declaration=GraphObjectScriptPackageFile.PortableParameters(parameterPackage).Single();
@@ -1159,6 +1175,20 @@ public partial class MainWindow
             await Until(()=>key.SelectedIndex>=0&&attachConfirm.IsEnabled,"Free key/attachment unavailable.");
             var secondKey=Find<ComboBox>(attachReview,"ObjectScriptAttachKey1");
             if(secondKey.SelectedItem?.ToString()!=key.SelectedItem?.ToString())throw new Exception("Key pair split.");
+            var groupToggle=attachReview.GetVisualDescendants().OfType<Expander>()
+                .Single(c=>Equals(c.Header,EditorLocalization.Get("ObjScriptGroup")));
+            groupToggle.IsExpanded=true;
+            await Until(()=>attachReview.GetVisualDescendants().OfType<ListBox>().Any(c=>c.Name=="ObjectScriptAttachGroup"),"Group target selection unavailable.");
+            var groupTargets=Find<ListBox>(attachReview,"ObjectScriptAttachGroup");
+            object TargetRow(Guid id)=>groupTargets.Items.Cast<object>().Single(row=>row.ToString()!.Contains(id.ToString("D"),StringComparison.Ordinal));
+            groupTargets.SelectedItems!.Add(TargetRow(a.Id));
+            await Until(()=>!attachConfirm.IsEnabled,"Group review accepted the original owner's occupied key.");
+            groupTargets.SelectedItems!.Clear();groupTargets.SelectedItems.Add(TargetRow(body.Id));
+            await Until(()=>attachConfirm.IsEnabled,"Compatible group target was not selectable.");
+            if(!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke))throw new Exception("Group preview changed the original graph.");
+            groupTargets.SelectedItems!.Clear();
+            groupToggle.IsExpanded=false;
+            await Until(()=>attachConfirm.IsEnabled,"Canceling additional targets lost single-object review.");
             var field=Find<TextBox>(attachReview,"ObjectScriptValue0");
             field.Text="2147483648";
             await Until(()=>!attachConfirm.IsEnabled,"Overflow accepted.");
@@ -3299,6 +3329,58 @@ public partial class MainWindow
         Check("GraphRecipeRevive",[1,100,25,1],[1,0]);Check("GraphRecipeRevive",[0,100,25,0],[0,0]);
         Check("GraphRecipeRevive",[0,int.MaxValue,int.MaxValue,1],[int.MaxValue,1]);
         Check("GraphRecipeRevive",[0,0,25,1],[0,0]);Check("GraphRecipeRevive",[-1,100,25,1],[-1,0]);
+    }
+
+    /// <summary>Use the actual portable function import and runtime for all commerce helpers, including integer limits.</summary>
+    private static void VerifyCommerceFunctionRecipes()
+    {
+        var catalog=GraphFunctionRecipeCatalog.CreateCommerce();
+        var functions=new SceneGraphDraft(catalog,[]).LocalFunctions();
+        if(functions.Length!=6||catalog.Variables.Length!=0)throw new Exception("Commerce catalog scope.");
+        void Check(string key,int[] args,int[] expected)
+        {
+            var function=functions.Single(f=>f.Name==EditorLocalization.Get(key));var package=GraphFunctionPackage.Capture(catalog,function.Id);
+            var draft=SceneGraphDraft.Create("Commerce helper",[]);var start=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
+            var inputs=function.Inputs.Select((p,i)=>(p.Id,Value:System.Text.Json.JsonSerializer.SerializeToElement(args[i]))).ToDictionary(p=>p.Id,p=>p.Value);
+            var outputs=function.Outputs.Select((p,i)=>(p.Id,Name:"Result "+i)).ToDictionary(p=>p.Id,p=>p.Name);
+            draft.InsertReadyFunction(package,start,"out",new(){X=500,Y=800},new(){X=500,Y=100},new(inputs,new Dictionary<Guid,Guid>(),outputs));
+            var instance=draft.Compile().Instantiate();instance.Start();
+            var actual=expected.Select((_,i)=>instance.ReadInt(draft.Document.Variables.Single(v=>v.Name=="Result "+i).Id)).ToArray();
+            if(!actual.SequenceEqual(expected))throw new Exception(key+" ["+string.Join(",",args)+"] -> "+string.Join(",",actual));
+        }
+        Check("GraphRecipePurchaseLimit",[100,12,20,10],[8,1]);Check("GraphRecipePurchaseLimit",[0,0,20,4],[4,1]);
+        Check("GraphRecipePurchaseLimit",[100,1,3,7],[3,1]);Check("GraphRecipePurchaseLimit",[1,2,20,10],[0,1]);
+        Check("GraphRecipePurchaseLimit",[int.MaxValue,1,int.MaxValue,int.MaxValue],[int.MaxValue,1]);
+        Check("GraphRecipePurchaseLimit",[100,-1,20,10],[0,0]);Check("GraphRecipePurchaseLimit",[0,0,-1,4],[0,0]);
+        Check("GraphRecipePurchase",[100,12,3,20,10],[64,17,7,36,1]);
+        Check("GraphRecipePurchase",[5,4,2,20,10],[5,20,10,0,0]);
+        Check("GraphRecipePurchase",[100,1,4,3,10],[100,3,10,0,0]);Check("GraphRecipePurchase",[100,1,4,20,3],[100,20,3,0,0]);
+        Check("GraphRecipePurchase",[0,0,3,20,10],[0,17,7,0,1]);
+        Check("GraphRecipePurchase",[int.MaxValue,int.MaxValue,1,1,1],[0,0,0,int.MaxValue,1]);
+        Check("GraphRecipePurchase",[int.MaxValue,int.MaxValue,2,4,4],[int.MaxValue,4,4,0,0]);
+        Check("GraphRecipePurchase",[100,1,-1,20,10],[100,20,10,0,0]);Check("GraphRecipePurchase",[-1,0,2,5,5],[-1,5,5,0,0]);
+        Check("GraphRecipeSale",[10,12,3,20],[46,17,36,1]);Check("GraphRecipeSale",[10,0,3,20],[10,17,0,1]);
+        Check("GraphRecipeSale",[10,12,21,20],[10,20,0,0]);Check("GraphRecipeSale",[10,-1,3,20],[10,20,0,0]);
+        Check("GraphRecipeSale",[0,int.MaxValue,1,int.MaxValue],[int.MaxValue,int.MaxValue-1,int.MaxValue,1]);
+        Check("GraphRecipeSale",[int.MaxValue-1,1,1,1],[int.MaxValue,0,1,1]);
+        Check("GraphRecipeSale",[int.MaxValue-1,1,2,2],[int.MaxValue-1,2,0,0]);
+        Check("GraphRecipeSale",[int.MaxValue,0,1,2],[int.MaxValue,1,0,1]);
+        Check("GraphRecipeStackLayout",[25,10],[2,5,3,1]);Check("GraphRecipeStackLayout",[20,10],[2,0,2,1]);
+        Check("GraphRecipeStackLayout",[0,10],[0,0,0,1]);Check("GraphRecipeStackLayout",[10,0],[0,0,0,0]);
+        Check("GraphRecipeStackLayout",[int.MaxValue,1],[int.MaxValue,0,int.MaxValue,1]);
+        Check("GraphRecipeStackLayout",[int.MaxValue,int.MaxValue-1],[1,1,2,1]);
+        Check("GraphRecipeStackSpace",[3,10,25],[5,1]);Check("GraphRecipeStackSpace",[3,10,30],[0,1]);
+        Check("GraphRecipeStackSpace",[3,10,31],[0,0]);Check("GraphRecipeStackSpace",[2,10,30],[0,0]);
+        Check("GraphRecipeStackSpace",[0,10,0],[0,1]);Check("GraphRecipeStackSpace",[1,0,0],[0,0]);
+        Check("GraphRecipeStackSpace",[1,int.MaxValue,int.MaxValue-1],[1,1]);
+        Check("GraphRecipeStackSpace",[2,int.MaxValue,int.MaxValue],[int.MaxValue,1]);
+        Check("GraphRecipeStackSpace",[2,int.MaxValue,int.MaxValue-1],[int.MaxValue,1]);
+        Check("GraphRecipeStackSpace",[int.MaxValue,1,int.MaxValue-1],[1,1]);
+        Check("GraphRecipeStackSpace",[int.MaxValue,int.MaxValue,int.MaxValue],[int.MaxValue,1]);
+        Check("GraphRecipeRestock",[5,10,3,20],[8,3,1]);Check("GraphRecipeRestock",[9,10,100,20],[20,11,1]);
+        Check("GraphRecipeRestock",[10,10,3,20],[10,0,0]);Check("GraphRecipeRestock",[0,10,0,20],[0,0,0]);
+        Check("GraphRecipeRestock",[5,30,3,20],[5,0,0]);Check("GraphRecipeRestock",[25,10,3,20],[25,0,0]);
+        Check("GraphRecipeRestock",[int.MaxValue-1,int.MaxValue,int.MaxValue,int.MaxValue],[int.MaxValue,1,1]);
     }
 
     /// <summary>Transfer selected literals across independent branches and retain per-object state.</summary>
