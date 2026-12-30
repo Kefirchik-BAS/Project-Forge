@@ -899,6 +899,7 @@ public partial class MainWindow
         VerifyObjectSnapshotRules();
         VerifyMovementRuleEvents();
         VerifyObjectAnimationRuleEvents();
+        VerifyPortableAnimationBindings();
         VerifyObjectRuleRecipes();
         VerifyParameterRuleRecipes();
         VerifyExplicitObjectRuleOwnership();
@@ -1226,6 +1227,38 @@ public partial class MainWindow
             if(markerRule.EventTypeId!=GraphNodeTypes.AnimationMarker||SceneGraphDraft.ReadId(markerNode,"marker_id")!=marker.Id||
                 SceneGraphDraft.ReadId(markerNode,"entity_id")!=a.Id)
                 throw new Exception("Animation picker used name instead of exact marker identity.");
+            var markerGraph=editor.ObjectScriptDocumentForSmoke;
+            editor.ObjectScriptPackagePathForSmoke=Path.Combine(root.FullName,Guid.NewGuid()+"-animation"+GraphObjectScriptPackageFile.Extension);
+            objects=await OpenObjects();Select(objects,a.Id);
+            refs=Find<ListBox>(objects,"ObjectScriptsReferences");
+            refs.SelectedItem=refs.Items.Cast<object>().Single(o=>o.ToString()!.Contains(markerNode.Id.ToString("N")[..8]));
+            var exportMarker=Find<Button>(objects,"ObjectScriptSaveFile");
+            await Until(()=>exportMarker.IsEnabled,"Animation script export unavailable.");Click(exportMarker);
+            await Until(()=>objects.OwnedWindows.Any(w=>w.IsVisible&&w.Name=="ObjectScriptExportReview"),"Animation export review unavailable.");
+            export=objects.OwnedWindows.Single(w=>w.IsVisible&&w.Name=="ObjectScriptExportReview");
+            var exportConfirmation=Find<Button>(export,"ObjectScriptExportConfirm");
+            await Until(()=>exportConfirmation.IsEnabled&&Find<TextBlock>(export,"ObjectScriptExportSummary").Text!.Contains("Pulse"),"Animation slot caption missing.");
+            Click(exportConfirmation);
+            await Until(()=>!export.IsVisible&&File.Exists(editor.ObjectScriptPackagePathForSmoke),"Animation package not saved.");
+            Select(objects,b.Id);
+            var attachAnimation=Find<Button>(objects,"ObjectScriptAttachFile");
+            await Until(()=>attachAnimation.IsEnabled,"Animation attach action unavailable.");Click(attachAnimation);
+            await Until(()=>objects.OwnedWindows.Any(w=>w.IsVisible&&w.Name=="ObjectScriptAttachReview"),"Animation attach review unavailable.");
+            attach=objects.OwnedWindows.Single(w=>w.IsVisible&&w.Name=="ObjectScriptAttachReview");
+            var animationField=Find<ComboBox>(attach,"ObjectScriptAnimationBinding0");
+            var animationConfirm=Find<Button>(attach,"ObjectScriptAttachConfirm");
+            if(animationField.SelectedIndex!=-1||animationConfirm.IsEnabled||animationField.Items.Count!=1||
+                !animationField.Items.Cast<object>().Single().ToString()!.Contains(otherMarker.Id.ToString("N")[..8]))
+                throw new Exception("Animation binding was inferred or exposed a foreign slot.");
+            animationField.SelectedIndex=0;
+            await Until(()=>animationConfirm.IsEnabled,"Exact animation binding rejected.");Click(animationConfirm);
+            await Until(()=>!objects.IsVisible&&!ReferenceEquals(markerGraph,editor.ObjectScriptDocumentForSmoke),"Animation attachment not published.");
+            var attachedMarker=editor.ObjectScriptDocumentForSmoke.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.AnimationMarker&&
+                SceneGraphDraft.ReadId(n,"entity_id")==b.Id);
+            if(SceneGraphDraft.ReadId(attachedMarker,"marker_id")!=otherMarker.Id)
+                throw new Exception("Attached marker identity differs.");
+            Click(editor.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
+            await Until(()=>ReferenceEquals(markerGraph,editor.ObjectScriptDocumentForSmoke),"Animation attachment not one Undo.");
             Click(editor.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
             await Until(()=>ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Animation UI rule not one Undo.");
 
@@ -1428,6 +1461,86 @@ public partial class MainWindow
             throw new Exception("Animation rule dispatch selected wrong object.");
         graph.Undo(false);if(!graph.ObjectAnimationEvents(a,GraphNodeTypes.AnimationMarker).SequenceEqual([marker]))
             throw new Exception("Marker rule Undo did not restore availability.");
+    }
+
+    /// <summary>V5 slots are explicit, grouped and never interpreted as an asset with the same name.</summary>
+    private static void VerifyPortableAnimationBindings()
+    {
+        Guid a=Guid.NewGuid(),b=Guid.NewGuid(),c=Guid.NewGuid(),clip=Guid.NewGuid(),otherClip=Guid.NewGuid(),secondClip=Guid.NewGuid(),marker=Guid.NewGuid(),otherMarker=Guid.NewGuid();
+        var graph=SceneGraphDraft.Create("Animation bindings",[],sceneEntities:[a,b,c],sceneAnimations:[a,b],
+            animationClips:new Dictionary<Guid,IReadOnlySet<Guid>>{{a,new HashSet<Guid>{clip}},{b,new HashSet<Guid>{otherClip,secondClip}}},
+            animationMarkers:new Dictionary<Guid,IReadOnlySet<Guid>>{{a,new HashSet<Guid>{marker}},{b,new HashSet<Guid>{otherMarker}}});
+        var finish=graph.CreateObjectRule(a,"Finish",GraphNodeTypes.AnimationCompleted,"",
+            [new(GraphNodeTypes.SetVisible,Visible:false)],[],null,"",0,animationEventId:clip);
+        var frame=graph.CreateObjectRule(a,"Marker",GraphNodeTypes.AnimationMarker,"",
+            [new(GraphNodeTypes.SetOpacity,37)],[],null,"",0,animationEventId:marker);
+        var select=graph.AddNode(GraphNodeTypes.SelectAnimation,900,60);
+        graph.SetProperties(select,"",a,0,animationClipId:clip);
+        var visible=graph.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.SetVisible).Id;
+        var end=graph.Document.Connections.Single(e=>e.FromNodeId==visible&&e.FromPortId=="out").ToNodeId;
+        graph.Connect(visible,"out",select);graph.Connect(select,"out",end);
+        var original=graph.Document;
+        var clipKey=new GraphObjectScriptAnimationBindings.Key("clip_id",clip);
+        var markerKey=new GraphObjectScriptAnimationBindings.Key("marker_id",marker);
+        var captions=new Dictionary<GraphObjectScriptAnimationBindings.Key,string>{{clipKey,"Pulse"},{markerKey,"Pulse"}};
+        var package=GraphObjectScriptPackageFile.Parse(GraphObjectScriptPackageFile.Serialize(graph.ExportObjectScript(finish,a,"Animation", [frame],captions)));
+        var slots=GraphObjectScriptAnimationBindings.Read(package);
+        if(package.Metadata?.GetProperty(GraphObjectScriptPackageFile.VersionKey).GetInt32()!=5||slots.Length!=2||
+            slots.Single(s=>s.Key==clipKey) is not {Completion:true,Event:true,Caption:"Pulse"}||
+            slots.Single(s=>s.Key==markerKey) is not {Completion:false,Event:true,Caption:"Pulse"})
+            throw new Exception("Animation slot grouping or captions lost.");
+        var metadata=package.Metadata!.Value.EnumerateObject().ToDictionary(p=>p.Name,p=>p.Value);
+        void RejectPackage(Dictionary<string,System.Text.Json.JsonElement> changed)
+        {
+            try{GraphObjectScriptPackageFile.Validate(package with{Metadata=System.Text.Json.JsonSerializer.SerializeToElement(changed)});}
+            catch(InvalidDataException){return;}
+            throw new Exception("Malformed animation package accepted.");
+        }
+        var missing=new Dictionary<string,System.Text.Json.JsonElement>(metadata);missing.Remove(GraphObjectScriptAnimationBindings.MetadataKey);RejectPackage(missing);
+        RejectPackage(new(metadata){[GraphObjectScriptPackageFile.VersionKey]=System.Text.Json.JsonSerializer.SerializeToElement(4)});
+        RejectPackage(new(metadata){[GraphObjectScriptAnimationBindings.MetadataKey]=System.Text.Json.JsonSerializer.SerializeToElement(new Dictionary<string,string>{{clipKey.Code,"Pulse"}})});
+        void RejectAttach(Guid target,IReadOnlyDictionary<GraphObjectScriptAnimationBindings.Key,Guid>? mapping)
+        {
+            try{graph.AttachObjectScript(package,target,animationBindings:mapping);}
+            catch(Exception e) when(e is InvalidOperationException or InvalidDataException)
+            {if(!ReferenceEquals(original,graph.Document))throw new Exception("Failed mapping published state.");return;}
+            throw new Exception("Invalid animation mapping accepted.");
+        }
+        RejectAttach(b,null);RejectAttach(b,new Dictionary<GraphObjectScriptAnimationBindings.Key,Guid>{{clipKey,clip},{markerKey,otherMarker}});
+        var mapping=new Dictionary<GraphObjectScriptAnimationBindings.Key,Guid>{{clipKey,otherClip},{markerKey,otherMarker}};
+        RejectAttach(c,mapping);
+        graph.CopyObjectBranch(frame,a,b,"","Marker copy",new Dictionary<GraphObjectScriptAnimationBindings.Key,Guid>{{markerKey,otherMarker}});
+        var copyWorld=graph.Compile().Instantiate();copyWorld.Start();
+        if(copyWorld.AnimationMarker(b,otherMarker,GraphCompiler.MaxNodes).Commands.Single() is not {Kind:GraphGameCommandKind.SetOpacity,EntityId:var copyTarget,Value:37}||copyTarget!=b)
+            throw new Exception("Same-scene marker copy lost binding.");
+        graph.Undo(false);if(!ReferenceEquals(original,graph.Document))throw new Exception("Animation copy not one Undo.");
+        var entry=graph.AttachObjectScript(package,b,track:true,animationBindings:mapping);
+        var attached=graph.Document;
+        if(SceneGraphDraft.ObjectRuleBranchOwner(attached,entry)!=b)throw new Exception("Attachment lost owner.");
+        var world=graph.Compile().Instantiate();world.Start();
+        var commands=world.AnimationCompleted(b,otherClip,GraphCompiler.MaxNodes).Commands;
+        if(commands.Length!=2||commands[0] is not {Kind:GraphGameCommandKind.SetVisible,EntityId:var hide,Visible:false}||hide!=b||
+            commands[1] is not {Kind:GraphGameCommandKind.SelectAnimation,EntityId:var animationTarget,AnimationClipId:var animationClip}||animationTarget!=b||animationClip!=otherClip||
+            world.AnimationCompleted(b,secondClip,GraphCompiler.MaxNodes).Commands.Length!=0||
+            world.AnimationMarker(b,otherMarker,GraphCompiler.MaxNodes).Commands.Single() is not {Kind:GraphGameCommandKind.SetOpacity,EntityId:var opacityTarget,Value:37}||opacityTarget!=b)
+            throw new Exception("Attached animation event/action mapped inconsistently.");
+        var revision=package with{Nodes=package.Nodes.Select(n=>n.NodeTypeId==GraphNodeTypes.SetOpacity?n with
+        {Properties=new(n.Properties){["percent"]=System.Text.Json.JsonSerializer.SerializeToElement(50)}}:n).ToArray()};
+        var review=graph.CompareScriptFile(revision);
+        if(review.Matched!=1||review.Edits.Count!=1)throw new Exception("Tracked animation instance did not preserve baseline.");
+        graph.ApplyScriptFile(review,review.Edits);
+        world=graph.Compile().Instantiate();world.Start();
+        if(world.AnimationMarker(b,otherMarker,GraphCompiler.MaxNodes).Commands.Single().Value!=50||
+            world.AnimationMarker(a,marker,GraphCompiler.MaxNodes).Commands.Single().Value!=37)
+            throw new Exception("Tracked animation update changed wrong instance or binding.");
+        graph.Undo(false);if(!ReferenceEquals(attached,graph.Document))throw new Exception("Tracked animation update not one Undo.");
+        Guid changedClip=Guid.NewGuid();
+        var changed=package with{Nodes=package.Nodes.Select(n=>GraphObjectScriptAnimationBindings.Reference(n)==clipKey?n with
+        {Properties=new(n.Properties){["clip_id"]=System.Text.Json.JsonSerializer.SerializeToElement(changedClip)}}:n).ToArray()};
+        changed=GraphObjectScriptAnimationBindings.Write(changed,GraphObjectScriptAnimationBindings.Slots(changed.Nodes));
+        review=graph.CompareScriptFile(changed);
+        if(review.Skipped!=1||review.Edits.Count!=0)throw new Exception("Changed animation slot inferred a target without review.");
+        graph.Undo(false);if(!ReferenceEquals(original,graph.Document))throw new Exception("Animation attachment not one Undo.");
     }
 
     private static void VerifyMovementRuleEvents()

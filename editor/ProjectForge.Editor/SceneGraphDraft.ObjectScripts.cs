@@ -8,7 +8,7 @@ internal sealed partial class SceneGraphDraft
     internal bool ObjectEventAvailable(Guid id, string type) =>
         _sceneEntities.Contains(id) && (IsKeyEvent(type)
             ? GraphInputKeys.All.Any(key => !Document.Nodes.Any(n => n.NodeTypeId == type && ReadValue(n, "key") == key))
-            : type==GraphNodeTypes.Timer || IsMovementEvent(type)&&!Document.Nodes.Any(n=>n.NodeTypeId==type) ||
+            : type==GraphNodeTypes.Timer || (type is GraphNodeTypes.AnimationCompleted or GraphNodeTypes.AnimationMarker)&&ObjectAnimationEvents(id,type).Length>0 || IsMovementEvent(type)&&!Document.Nodes.Any(n=>n.NodeTypeId==type) ||
               IsTrigger(type) && _triggers.Contains(id) &&
               !Document.Nodes.Any(n => n.NodeTypeId == type && ReadId(n, "entity_id") == id));
 
@@ -334,7 +334,8 @@ internal sealed partial class SceneGraphDraft
     }
 
     /// <summary>Copy a complete event branch and retarget direct references to its owner only.</summary>
-    internal Guid CopyObjectBranch(Guid entry, Guid source, Guid target, string key, string title)
+    internal Guid CopyObjectBranch(Guid entry, Guid source, Guid target, string key, string title,
+        IReadOnlyDictionary<GraphObjectScriptAnimationBindings.Key,Guid>? animationBindings=null)
     {
         var evt = Document.Events.Single(e => e.EntryNodeId == entry);
         var ruleOwners=ObjectRuleOwners(Document);
@@ -354,6 +355,10 @@ internal sealed partial class SceneGraphDraft
             foreach (var child in children[current]) pending.Enqueue(child);
         }
         var branch = Document.Nodes.Where(n => ids.ContainsKey(n.Id)).ToArray();
+        var slots=GraphObjectScriptAnimationBindings.Slots(branch);
+        if(branch.Any(n=>GraphObjectScriptAnimationBindings.Reference(n).HasValue&&ReadId(n,"entity_id")!=source))
+            throw GraphObjectScriptPackageFile.Invalid();
+        ValidateAnimationBindings(target,slots,animationBindings);
         // Resolve local declarations by owner and unique label. Never silently write back to the source.
         var owners=ParameterOwners(Document);
         var remap=new Dictionary<Guid,Guid>();
@@ -398,6 +403,8 @@ internal sealed partial class SceneGraphDraft
                 if(!bound.HasValue)throw new InvalidOperationException(EditorLocalization.Get("RuleMissingTarget"));
                 properties["watch_threshold"]=System.Text.Json.JsonSerializer.SerializeToElement(bound.Value);
             }
+            if(GraphObjectScriptAnimationBindings.Reference(node) is {} slot)
+                properties[slot.Field]=System.Text.Json.JsonSerializer.SerializeToElement(animationBindings![slot]);
             if (node.Id == entry && IsKeyEvent(evt.EventTypeId))
                 properties["key"] = System.Text.Json.JsonSerializer.SerializeToElement(key);
             var id = ids[node.Id];

@@ -632,7 +632,11 @@ internal sealed partial class GraphEditorWindow
             MinHeight = 340, MinWidth = 360, WindowStartupLocation = WindowStartupLocation.CenterOwner };
         var body = new StackPanel { Margin = new Thickness(14), Spacing = 8 };
         dialog.Content = new ScrollViewer { Content = body };
-        var targets = _scene.Entities.Where(e => e.Id != source && _draft.ObjectEventAvailable(e.Id, entry.NodeTypeId)).ToArray();
+        var branch=GraphObjectScriptPackageFile.Reachable(_draft.Document,entry.Id);
+        var sourceCaptions=ScriptAnimationCaptions(_scene.Entities.Single(e=>e.Id==source));
+        var slots=GraphObjectScriptAnimationBindings.Slots(_draft.Document.Nodes.Where(n=>branch.Contains(n.Id)),sourceCaptions);
+        var targets = _scene.Entities.Where(e => e.Id != source && _draft.ObjectEventAvailable(e.Id, entry.NodeTypeId)&&
+            slots.All(slot=>_draft.ObjectAnimationBindingChoices(e.Id,slot).Length>0)).ToArray();
         var pick = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch,
             ItemsSource = targets.Select(e => e.Name + " · " + e.Id.ToString("N")[..8]).ToArray(),
             SelectedIndex = targets.Length > 0 ? 0 : -1 };
@@ -640,13 +644,25 @@ internal sealed partial class GraphEditorWindow
         body.Children.Add(pick);
         var preview = new StackPanel();
         body.Children.Add(preview);
+        var animationPanel=new StackPanel{Spacing=5};body.Children.Add(animationPanel);
+        Dictionary<GraphObjectScriptAnimationBindings.Key,ComboBox> animationFields=[];
+        Button? confirmButton=null;
+        void BindingChanged()
+        {
+            if(confirmButton is not null)confirmButton.IsEnabled=pick.SelectedIndex>=0&&animationFields.Values.All(f=>f.SelectedItem is Choice);
+        }
         void ChangeTarget()
         {
-            preview.Children.Clear();
-            if (pick.SelectedIndex >= 0) preview.Children.Add(ObjectCard(targets[pick.SelectedIndex]));
+            preview.Children.Clear();animationPanel.Children.Clear();animationFields=[];
+            if (pick.SelectedIndex >= 0)
+            {
+                var target=targets[pick.SelectedIndex];
+                preview.Children.Add(ObjectCard(target));
+                animationFields=AnimationBindingRows(animationPanel,slots,target,BindingChanged);
+            }
+            BindingChanged();
         }
         pick.SelectionChanged += (_,_) => ChangeTarget();
-        ChangeTarget();
         var name = new TextBox { MaxLength = 72, PlaceholderText = T("ObjName"),
             Text = GraphNodeNotes.Preview(_draft.NodeNote(entry.Id) ?? NodeLabel(entry.NodeTypeId), 60) };
         body.Children.Add(name);
@@ -665,13 +681,12 @@ internal sealed partial class GraphEditorWindow
             try
             {
                 dialog.Close(_draft.CopyObjectBranch(entry.Id, source, targets[pick.SelectedIndex].Id,
-                    keys.IsVisible ? free[keys.SelectedIndex] : "", name.Text ?? ""));
+                    keys.IsVisible ? free[keys.SelectedIndex] : "", name.Text ?? "",ReadAnimationBindingRows(animationFields)));
             }
             catch (GraphDiagnosticException error) { status.Text = DiagnosticText(error); }
             catch (Exception error) { status.Text = error.Message; }
         });
-        confirm.IsEnabled = targets.Length > 0;
-        body.Children.Add(confirm);
+        confirmButton=confirm;body.Children.Add(confirm);ChangeTarget();
         return await dialog.ShowDialog<Guid?>(owner);
     }
 
