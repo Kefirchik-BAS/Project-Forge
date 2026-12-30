@@ -10,10 +10,10 @@ internal static class ProjectObjectScriptLibrary
     private const int MaxEntries=512, MaxPackages=128;
     private const long MaxCatalogBytes=16L*1024*1024;
 
-    internal sealed record Entry(string File,string? Digest,GraphDocument? Package)
+    internal sealed record Entry(string File,string? Digest,GraphDocument? Package,bool IsBuiltIn=false)
     {
         public override string ToString()=>Package is {} package
-            ? package.Name+" · "+File
+            ? IsBuiltIn?package.Name:package.Name+" · "+File
             : File+" · "+EditorLocalization.Get("ObjScriptLibraryInvalid");
     }
     internal sealed record Listing(Entry[] Entries,bool Incomplete);
@@ -105,6 +105,13 @@ internal static class ProjectObjectScriptLibrary
         if(entry.Digest is null||entry.Package is null)throw Stale();
         try
         {
+            if(entry.IsBuiltIn)
+            {
+                // A built-in selection is an immutable reviewed in-memory revision, never a project path.
+                byte[] source=GraphObjectScriptPackageFile.Serialize(entry.Package);
+                if(Convert.ToHexString(SHA256.HashData(source))!=entry.Digest)throw Stale();
+                return GraphObjectScriptPackageFile.Parse(source);
+            }
             string folder=Folder(project,false)??throw Stale();
             var (bytes,package)=await ReadAsync(FilePath(folder,entry.File),GraphJson.MaxBytes).ConfigureAwait(false);
             if(Convert.ToHexString(SHA256.HashData(bytes))!=entry.Digest)throw Stale();

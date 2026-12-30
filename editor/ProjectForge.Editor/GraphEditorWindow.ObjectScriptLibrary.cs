@@ -15,23 +15,27 @@ internal sealed partial class GraphEditorWindow
         var layout=new Grid {Margin=new Thickness(14),RowDefinitions=new RowDefinitions("Auto,*,Auto"),RowSpacing=8};
         var heading=new StackPanel{Spacing=5};
         heading.Children.Add(Label(T(entity is null?"ObjScriptLibraryUpdateHelp":"ObjScriptLibraryHelp"),true));
-        heading.Children.Add(Label(ProjectObjectScriptLibrary.RelativeFolder));
+        var sourceLabel=Label(ProjectObjectScriptLibrary.RelativeFolder);
+        heading.Children.Add(sourceLabel);
         layout.Children.Add(heading);
         var columns=new Grid{ColumnDefinitions=new ColumnDefinitions("2*,3*"),ColumnSpacing=12};
         Grid.SetRow(columns,1);layout.Children.Add(columns);
-        var left=new Grid{RowDefinitions=new RowDefinitions("Auto,Auto,Auto,*,Auto"),RowSpacing=6};
+        var left=new Grid{RowDefinitions=new RowDefinitions("Auto,Auto,Auto,Auto,*,Auto"),RowSpacing=6};
         columns.Children.Add(left);
         var search=new TextBox{Name="ObjectScriptLibrarySearch",PlaceholderText=T("ObjScriptLibrarySearch")};
         left.Children.Add(search);
+        var sourceFilter=new ComboBox{Name="ObjectScriptLibrarySource",HorizontalAlignment=HorizontalAlignment.Stretch,IsVisible=entity is not null,
+            ItemsSource=new[]{T("ObjScriptLibraryLocal"),T("ObjScriptLibraryBuiltIn")},SelectedIndex=0};
+        Grid.SetRow(sourceFilter,1);left.Children.Add(sourceFilter);
         var categories=Enum.GetValues<GraphRuleRecipeCatalog.EventCategory>();
         var eventFilter=new ComboBox{Name="ObjectScriptLibraryEvent",HorizontalAlignment=HorizontalAlignment.Stretch,
             ItemsSource=categories.Select(GraphRuleRecipeCatalog.EventCategoryLabel).ToArray(),SelectedIndex=0};
-        Grid.SetRow(eventFilter,1);left.Children.Add(eventFilter);
+        Grid.SetRow(eventFilter,2);left.Children.Add(eventFilter);
         var compatible=new CheckBox{Name="ObjectScriptLibraryCompatible",Content=Label(T("ObjScriptLibraryCompatible")),IsVisible=entity is not null};
-        Grid.SetRow(compatible,2);left.Children.Add(compatible);
+        Grid.SetRow(compatible,3);left.Children.Add(compatible);
         var list=new ListBox{Name="ObjectScriptLibraryList"};
-        Grid.SetRow(list,3);left.Children.Add(list);
-        var status=Label("");Grid.SetRow(status,4);left.Children.Add(status);
+        Grid.SetRow(list,4);left.Children.Add(list);
+        var status=Label("");Grid.SetRow(status,5);left.Children.Add(status);
         var panel=new StackPanel{Spacing=7};
         if(entity is not null)
         {
@@ -48,8 +52,10 @@ internal sealed partial class GraphEditorWindow
         var attach=MakeButton(entity is null?"ObjScriptLibraryCompare":"ObjScriptLibraryConfigure",()=>{});attach.Name="ObjectScriptLibraryConfirm";attach.IsEnabled=false;actions.Children.Add(attach);
         actions.Children.Add(MakeButton("Cancel",()=>dialog.Close(null)));
         dialog.Content=layout;
-        ProjectObjectScriptLibrary.Listing listing=new([],false);
-        bool busy=false;
+        ProjectObjectScriptLibrary.Listing localListing=new([],false),builtInListing=new([],false);
+        ProjectObjectScriptLibrary.Listing CurrentListing()=>sourceFilter.SelectedIndex==1?builtInListing:localListing;
+        bool busy=false,firstLoad=true;
+        string? localError=null,builtInError=null;
         // The searchable projection is produced once per explicit catalog load.
         var summaries=new Dictionary<ProjectObjectScriptLibrary.Entry,string>();
         var unavailable=new Dictionary<ProjectObjectScriptLibrary.Entry,string>();
@@ -75,13 +81,15 @@ internal sealed partial class GraphEditorWindow
             attach.IsEnabled=!busy&&selected?.Package is not null&&!unavailable.ContainsKey(selected);
             preview.Text=selected is null?T("ObjScriptLibrarySelect"):
                 selected.Package is null?T("ObjScriptLibraryInvalid"):
-                T(entity is null?"ObjScriptLibraryUpdateTarget":"ObjScriptLibraryReview")+"\n"+selected.File+"\n"+summaries.GetValueOrDefault(selected,"")+(entity is null?"":"\n"+(unavailable.GetValueOrDefault(selected)??T("ObjScriptLibraryAvailable")));
+                T(entity is null?"ObjScriptLibraryUpdateTarget":"ObjScriptLibraryReview")+"\n"+(selected.IsBuiltIn?T("ObjScriptBuiltInCopy"):selected.File)+"\n"+summaries.GetValueOrDefault(selected,"")+(entity is null?"":"\n"+(unavailable.GetValueOrDefault(selected)??T("ObjScriptLibraryAvailable")));
         }
         void Filter()
         {
             var selected=list.SelectedItem as ProjectObjectScriptLibrary.Entry;
             var words=(search.Text??"").Split(' ',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries);
             var category=categories[Math.Max(0,eventFilter.SelectedIndex)];
+            var listing=CurrentListing();
+            sourceLabel.Text=sourceFilter.SelectedIndex==1?T("ObjScriptBuiltInCopy"):ProjectObjectScriptLibrary.RelativeFolder;
             var matches=listing.Entries.Where(entry=>MatchEvent(entry.Package,category)&&
                 (compatible.IsChecked!=true||entry.Package is not null&&!unavailable.ContainsKey(entry))&&words.All(word=>
                 entry.File.Contains(word,StringComparison.OrdinalIgnoreCase)||
@@ -92,20 +100,31 @@ internal sealed partial class GraphEditorWindow
             status.Text=matches.Length==0?T("ObjScriptLibraryEmpty"):
                 EditorLocalization.Format("ObjScriptLibraryCount",matches.Length);
             if(listing.Incomplete)status.Text+="\n"+T("ObjScriptLibraryIncomplete");
+            if((sourceFilter.SelectedIndex==1?builtInError:localError) is {} sourceError)status.Text+="\n"+sourceError;
             Selection();
         }
         async Task Load()
         {
             if(busy)return;
-            busy=true;reload.IsEnabled=false;list.IsEnabled=false;search.IsEnabled=false;attach.IsEnabled=false;
+            busy=true;reload.IsEnabled=false;list.IsEnabled=false;search.IsEnabled=false;sourceFilter.IsEnabled=false;attach.IsEnabled=false;
             status.Text=T("ObjScriptLibraryLoading");
             try
             {
                 // Enumeration and parsing can be substantial even though the catalog is bounded.
-                var loaded=await Task.Run(()=>ProjectObjectScriptLibrary.ReadCatalogAsync(_project));
+                localError=builtInError=null;
+                try{localListing=await Task.Run(()=>ProjectObjectScriptLibrary.ReadCatalogAsync(_project));}
+                catch(Exception error){localListing=new([],false);localError=error.Message;}
                 if(!dialog.IsVisible)return;
-                listing=loaded;summaries.Clear();unavailable.Clear();
-                foreach(var entry in listing.Entries)
+                if(entity is not null)
+                {
+                    try{builtInListing=new(await Task.Run(BuiltInObjectScriptCatalog.Create),false);}
+                    catch(Exception error){builtInListing=new([],false);builtInError=error.Message;}
+                }
+                if(!dialog.IsVisible)return;
+                summaries.Clear();unavailable.Clear();
+                if(firstLoad&&entity is not null&&localListing.Entries.Length==0)sourceFilter.SelectedIndex=1;
+                firstLoad=false;
+                foreach(var entry in localListing.Entries.Concat(builtInListing.Entries))
                     if(entry.Package is {} package)
                     {
                         summaries.Add(entry,ObjectScriptSummary(package));
@@ -116,16 +135,17 @@ internal sealed partial class GraphEditorWindow
             catch(Exception error)
             {
                 if(!dialog.IsVisible)return;
-                listing=new([],false);summaries.Clear();unavailable.Clear();list.ItemsSource=Array.Empty<ProjectObjectScriptLibrary.Entry>();
+                localListing=new([],false);builtInListing=new([],false);summaries.Clear();unavailable.Clear();list.ItemsSource=Array.Empty<ProjectObjectScriptLibrary.Entry>();
                 status.Text=error.Message;Selection();
             }
             finally
             {
                 busy=false;
-                if(dialog.IsVisible){reload.IsEnabled=list.IsEnabled=search.IsEnabled=true;Selection();}
+                if(dialog.IsVisible){reload.IsEnabled=list.IsEnabled=search.IsEnabled=sourceFilter.IsEnabled=true;Selection();}
             }
         }
         search.TextChanged+=(_,_)=>{if(!busy)Filter();};
+        sourceFilter.SelectionChanged+=(_,_)=>{if(!busy)Filter();};
         eventFilter.SelectionChanged+=(_,_)=>{if(!busy)Filter();};
         compatible.IsCheckedChanged+=(_,_)=>{if(!busy)Filter();};
         list.SelectionChanged+=(_,_)=>Selection();
