@@ -156,6 +156,7 @@ internal sealed partial class GraphEditorWindow
             var words = query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
             var rows = new List<ListBoxItem>();
             var owners = SceneGraphDraft.ParameterOwners(document);
+            var ruleOwners=SceneGraphDraft.ObjectRuleOwners(document);
             var entities = _scene.Entities.ToDictionary(e => e.Id);
             if (selectedRoot != Guid.Empty)
                 foreach (var step in GraphRuleProjection.Read(document, selectedRoot))
@@ -173,7 +174,7 @@ internal sealed partial class GraphEditorWindow
                         "" or "out" => "", _ => PortLabel(step.Port) + " · " };
                     string caption = route + T(kind) + (node is null ? "" : " · " + RuleCaption(node, animationReads));
                     // A variable UUID by itself is not an entity reference. Explicit parameter owners are.
-                    Guid[] targets = node is null ? [] : LinkedEntities(node).Concat(SceneGraphDraft.VariableReferences(node)
+                    Guid[] targets = node is null ? [] : LinkedEntities(node).Concat(ruleOwners.TryGetValue(node.Id,out var ownerId)?new[]{ownerId}:Array.Empty<Guid>()).Concat(SceneGraphDraft.VariableReferences(node)
                         .Where(v => owners.ContainsKey(v.Id)).Select(v => owners[v.Id].Entity)).Distinct().ToArray();
                     if (targets.Length != 0) caption += " · " + string.Join(", ", targets.Select(id =>
                         (entities.TryGetValue(id, out var entity) ? entity.Name : T("GraphMissing")) + " [" + id.ToString("N")[..8] + "]"));

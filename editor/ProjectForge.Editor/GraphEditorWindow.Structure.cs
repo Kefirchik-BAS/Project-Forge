@@ -77,8 +77,10 @@ internal sealed partial class GraphEditorWindow
         var variableUses=document.Nodes.SelectMany(n=>SceneGraphDraft.VariableReferences(n).Select(v=>(v.Id,Node:n)))
             .ToLookup(x=>x.Id,x=>x.Node);
         // Only known object-reference fields; a variable, function, marker or HUD UUID is not an object link.
+        var ruleOwners=SceneGraphDraft.ObjectRuleOwners(document);
         var objectUses=document.Nodes.SelectMany(n=>new[]{"entity_id","other_entity_id"}
-            .Select(key=>SceneGraphDraft.ReadId(n,key)).OfType<Guid>().Distinct().Select(id=>(Id:id,Node:n)))
+            .Select(key=>SceneGraphDraft.ReadId(n,key)).OfType<Guid>()
+            .Concat(ruleOwners.TryGetValue(n.Id,out var ownerId)?new[]{ownerId}:Array.Empty<Guid>()).Distinct().Select(id=>(Id:id,Node:n)))
             .ToLookup(x=>x.Id,x=>x.Node);
         var entities=_scene.Entities.ToDictionary(e=>e.Id);
         var objects3D=ScenePrimitives3D.Read(_scene).ToDictionary(e=>e.Id);

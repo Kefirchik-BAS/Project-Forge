@@ -67,7 +67,6 @@ internal sealed partial class GraphEditorWindow
             }
             else
             {
-                if(recipe.Id is "Recharge" or "Countdown" or "Spend")details.Children.Add(Label(T("RuleRecipeLocalParameterHelp")));
                 details.Children.Add(Label(T("ObjEvent")+": "+NodeLabel(recipe.Event),true));
                 if(recipe.Event==GraphNodeTypes.Timer)details.Children.Add(Label(EditorLocalization.Format("GraphTimerSummary",recipe.Ticks,
                     T(recipe.Repeat?"GraphTimerRepeat":"GraphTimerOnce"))));
