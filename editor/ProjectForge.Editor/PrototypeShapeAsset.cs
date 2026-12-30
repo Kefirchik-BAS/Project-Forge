@@ -5,10 +5,12 @@ namespace ProjectForge.Editor;
 internal enum PrototypeShape { Square, Circle, Diamond, Triangle, Hexagon, Ring, Arrow, Flag, Marker, Heart, Star, Shield, Key, Coin, Gem, Plus, Lock, Check, Cross,
     Tree, Bush, Rock, Crate, Barrel, Door, Fence, Bridge, Person, Robot, Creature, Cat, Car, Spaceship,
     PushButton, Lever, PressurePlate, Chest, Portal, Lamp, Battery, Gear, Clock, Terminal, Lift, Ladder,
-    Panel, InventorySlot, ProgressTrack, ProgressFill, ToggleOn, ToggleOff, Pointer, SpeechBubble }
-internal enum PrototypeSpriteCategory { Shapes, Navigation, Items, Interface, World, Characters, Interactive, Widgets }
+    Panel, InventorySlot, ProgressTrack, ProgressFill, ToggleOn, ToggleOff, Pointer, SpeechBubble,
+    TerrainGrass, TerrainDirt, TerrainSand, TerrainSnow, TerrainWater, TerrainStone, TerrainBrick, TerrainWood,
+    TerrainMetal, TerrainCobble, TerrainAsphalt, TerrainChecker }
+internal enum PrototypeSpriteCategory { Shapes, Navigation, Items, Interface, World, Characters, Interactive, Widgets, Terrain }
 
-/// <summary>Original neutral prototype silhouettes, immediately usable as ordinary tintable Sprite2D images.</summary>
+/// <summary>Original tintable silhouettes and terrain tiles, immediately usable as ordinary Sprite2D images.</summary>
 internal static class PrototypeShapeAsset
 {
     internal const int Size=64;
@@ -26,17 +28,20 @@ internal static class PrototypeShapeAsset
             PrototypeShape.Battery or PrototypeShape.Gear or PrototypeShape.Clock or PrototypeShape.Terminal or PrototypeShape.Lift or PrototypeShape.Ladder=>PrototypeSpriteCategory.Interactive,
         PrototypeShape.Panel or PrototypeShape.InventorySlot or PrototypeShape.ProgressTrack or PrototypeShape.ProgressFill or PrototypeShape.ToggleOn or PrototypeShape.ToggleOff or
             PrototypeShape.Pointer or PrototypeShape.SpeechBubble=>PrototypeSpriteCategory.Widgets,
+        _ when IsTerrain(shape)=>PrototypeSpriteCategory.Terrain,
         _=>throw new ArgumentOutOfRangeException(nameof(shape))
     };
+    internal static bool IsTerrain(PrototypeShape shape)=>(int)shape>=(int)PrototypeShape.TerrainGrass&&(int)shape<=(int)PrototypeShape.TerrainChecker;
     internal static string CategoryKey(PrototypeSpriteCategory category)=>"PrototypeGalleryCategory"+category;
     internal static string NameKey(PrototypeShape shape)=>"PrototypeName"+shape;
     internal static string ActionKey(PrototypeShape shape)=>"PrototypeAdd"+shape;
 
-    /// <summary>Render a transparent PNG with a small transparent gutter. A tint is used only for in-memory previews; stored assets remain white.</summary>
+    /// <summary>Render a transparent silhouette or an opaque colored terrain tile. Tint is for in-memory previews only.</summary>
     internal static SKData Encode(PrototypeShape shape,int tint=0xFFFFFF)
     {
         if(!Enum.IsDefined(shape))throw new ArgumentOutOfRangeException(nameof(shape));
         if(tint is <0 or >0xFFFFFF)throw new ArgumentOutOfRangeException(nameof(tint));
+        if(IsTerrain(shape))return PrototypeTerrainAsset.Encode(shape,tint);
         var color=new SKColor((byte)(tint>>16),(byte)((tint>>8)&255),(byte)(tint&255));
         using var bitmap=new SKBitmap(Size,Size,SKColorType.Rgba8888,SKAlphaType.Premul);
         using var canvas=new SKCanvas(bitmap);

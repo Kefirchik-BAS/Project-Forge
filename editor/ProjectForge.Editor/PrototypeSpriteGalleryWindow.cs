@@ -10,7 +10,7 @@ namespace ProjectForge.Editor;
 /// <summary>Choose an original built-in sprite visually; until confirmation all images exist only in memory.</summary>
 internal sealed class PrototypeSpriteGalleryWindow : Window
 {
-    internal sealed record Result(PrototypeShape Shape,bool Place,int TintRgb=0xFFFFFF,int ScalePercent=100,PrototypeShape[]? Batch=null);
+    internal sealed record Result(PrototypeShape Shape,bool Place,int TintRgb=0xFFFFFF,int ScalePercent=100,PrototypeShape[]? Batch=null,bool TerrainAtlas=false);
     private sealed record Entry(PrototypeShape Shape,PrototypeSpriteCategory Category,string Title,Bitmap Image);
     private sealed record CategoryOption(PrototypeSpriteCategory? Category,string Title)
     {
@@ -23,9 +23,11 @@ internal sealed class PrototypeSpriteGalleryWindow : Window
     private readonly Image _preview=new(){Name="PrototypeGalleryPreview",Width=180,Height=180,Stretch=Stretch.Uniform};
     private readonly TextBlock _title=new(){Name="PrototypeGallerySelected",FontSize=21,FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap};
     private readonly TextBlock _count=new(){Name="PrototypeGalleryCount",Opacity=.8};
+    private readonly TextBlock _description=new(){TextWrapping=TextWrapping.Wrap,Opacity=.85};
     private readonly TextBox _tint=new(){Name="PrototypeGalleryTint",Text="#FFFFFF",MaxLength=7,MinWidth=120};
     private readonly TextBox _scale=new(){Name="PrototypeGalleryScale",Text="100",MaxLength=4,MinWidth=100};
     private readonly TextBlock _configStatus=new(){Name="PrototypeGalleryConfigStatus",TextWrapping=TextWrapping.Wrap,FontSize=12};
+    private readonly Button _terrainAtlas=new(){Name="PrototypeGalleryTerrainAtlas",IsVisible=false};
     private Bitmap? _coloredPreview;
     private readonly Button _import=new(){Name="PrototypeGalleryImport",MinWidth=105,IsEnabled=false};
     private readonly Button _importSet=new(){Name="PrototypeGalleryImportSet",MinWidth=140,IsEnabled=false};
@@ -58,6 +60,7 @@ internal sealed class PrototypeSpriteGalleryWindow : Window
         _category.SelectedIndex=0;
         _search.PlaceholderText=T("PrototypeGallerySearch");
         _import.Content=T("PrototypeGalleryImport");_place.Content=T("PrototypeGalleryPlace");
+        _terrainAtlas.Content=T("PrototypeGalleryTerrainAtlas");ToolTip.SetTip(_terrainAtlas,T("PrototypeGalleryTerrainAtlasHelp"));
         var cancel=new Button{Name="PrototypeGalleryCancel",Content=T("Cancel"),IsCancel=true,MinWidth=80};
         _list.ItemTemplate=new FuncDataTemplate<Entry>((entry,_)=>entry is null?null:new StackPanel
         {
@@ -94,7 +97,7 @@ internal sealed class PrototypeSpriteGalleryWindow : Window
         var details=new Border{Background=new SolidColorBrush(Color.Parse("#252C3B")),CornerRadius=new CornerRadius(8),Padding=new Thickness(14),
             Child=new ScrollViewer{Content=new StackPanel{Spacing=10,HorizontalAlignment=HorizontalAlignment.Stretch,Children=
             {
-                _title,_preview,config,colors,_configStatus,new TextBlock{Text=T("PrototypeGalleryDetails"),TextWrapping=TextWrapping.Wrap,Opacity=.85}
+                _title,_preview,config,colors,_configStatus,_description,_terrainAtlas
             }}}};
         var body=new Grid{ColumnDefinitions=new("1*,1*"),ColumnSpacing=12};body.Children.Add(_list);
         Grid.SetColumn(details,1);body.Children.Add(details);
@@ -106,6 +109,8 @@ internal sealed class PrototypeSpriteGalleryWindow : Window
         _list.SelectionChanged+=(_,_)=>ShowSelection();
         _tint.TextChanged+=(_,_)=>ShowSelection();_scale.TextChanged+=(_,_)=>RefreshConfiguration();
         _place.Click+=(_,_)=>Confirm(true);_import.Click+=(_,_)=>Confirm(false);
+        _terrainAtlas.Click+=(_,_)=>{if(_list.SelectedItem is Entry row&&PrototypeShapeAsset.IsTerrain(row.Shape))
+            Close(new Result(row.Shape,false,TerrainAtlas:true));};
         _importSet.Click+=(_,_)=>ConfirmSet();ToolTip.SetTip(_importSet,T("PrototypeGalleryImportSetHelp"));
         _list.DoubleTapped+=(_,_)=>Confirm(true);
         cancel.Click+=(_,_)=>Close();
@@ -147,7 +152,10 @@ internal sealed class PrototypeSpriteGalleryWindow : Window
             }
             _preview.Source=_coloredPreview??selected.Image;
         }
-        _title.Text=selected?.Title??T("PrototypeGalleryNoResults");RefreshConfiguration();
+        _title.Text=selected?.Title??T("PrototypeGalleryNoResults");
+        _terrainAtlas.IsVisible=selected is not null&&PrototypeShapeAsset.IsTerrain(selected.Shape);
+        _description.Text=T(_terrainAtlas.IsVisible?"PrototypeGalleryTerrainDetails":"PrototypeGalleryDetails");
+        RefreshConfiguration();
     }
 
     /// <summary>Only valid authored color and relative size can be applied to an object; PNG-only import remains neutral.</summary>

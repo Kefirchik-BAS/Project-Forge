@@ -122,7 +122,8 @@ public partial class MainWindow
                 return;
             }
             // Importing alone does not create an object, change a scene or take an Undo snapshot.
-            string path=PrototypeShapeAsset.Create(Path.GetDirectoryName(project.ProjectFilePath)!,choice.Shape);
+            string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+            string path=choice.TerrainAtlas?PrototypeTerrainAsset.CreateAtlas(directory):PrototypeShapeAsset.Create(directory,choice.Shape);
             RefreshSpriteAssets(path,revealSelection:false);
             if(_resourceDock is {} dock)_=dock.RefreshAsync();
             if(_floatingResourceBrowser?.Browser is {} browser)_=browser.RefreshAsync();

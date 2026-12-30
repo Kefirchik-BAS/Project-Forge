@@ -4,6 +4,10 @@ namespace ProjectForge.Editor;
 
 internal sealed partial class GraphEditorWindow
 {
+    /// <summary>Resolve the live picker for exactly the selected node, even after an inspector rebuild.</summary>
+    private ComboBox? CurrentReadySoundPicker(Guid nodeId)=>_selected==nodeId
+        ?_inspector.Children.OfType<ComboBox>().SingleOrDefault(c=>c.Name=="GraphAudioClipInput"):null;
+
     /// <summary>Import an explicitly chosen ready clip and update only the still-current inspector draft.</summary>
     private async Task ImportReadyGraphSoundAsync(Guid nodeId,string directory,ComboBox picker,Button button)
     {
@@ -12,15 +16,15 @@ internal sealed partial class GraphEditorWindow
         try
         {
             var selection=await new BuiltInSoundWindow().ShowDialog<BuiltInSoundCatalog.Entry?>(this);
-            if(selection is null||!IsVisible||_selected!=nodeId||!_inspector.Children.Contains(picker))return;
+            if(selection is null||!IsVisible||_selected!=nodeId||CurrentReadySoundPicker(nodeId) is null)return;
             var asset=await Task.Run(()=>ProjectAudioAssets.ImportReadyAsync(directory,selection));
             if(!IsVisible)return;
             var row=new KeyOption(asset.RelativePath,Path.GetFileName(asset.RelativePath));
             _audioOptions=(_audioOptions??[]).Where(option=>option.Key!=row.Key).Append(row)
                 .OrderBy(option=>option.Key,StringComparer.OrdinalIgnoreCase).ToArray();
-            if(_selected==nodeId&&_inspector.Children.Contains(picker))
+            if(CurrentReadySoundPicker(nodeId) is {} currentPicker)
             {
-                picker.ItemsSource=_audioOptions;picker.SelectedItem=row;
+                currentPicker.ItemsSource=_audioOptions;currentPicker.SelectedItem=row;
                 _status.Text=T("ReadySoundGraphImported");
             }
         }

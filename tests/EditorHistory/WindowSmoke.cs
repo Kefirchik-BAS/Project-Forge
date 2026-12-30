@@ -4612,6 +4612,17 @@ public partial class MainWindow
             }
             throw new Exception("Ready sound gallery did not open.");
         }
+        async Task SelectReady(Window gallery,string id)
+        {
+            Find<TextBox>(gallery,"ReadySoundSearch").Text=id;
+            var list=Find<ListBox>(gallery,"ReadySoundList");
+            var import=Find<Button>(gallery,"ReadySoundImport");
+            for(int i=0;i<150&&(list.Items.Count!=1||list.SelectedItem?.ToString()!=EditorLocalization.Get("ReadySound"+id)||!import.IsEnabled);i++)
+                await Task.Delay(20);
+            if(list.Items.Count!=1||list.SelectedItem?.ToString()!=EditorLocalization.Get("ReadySound"+id)||!import.IsEnabled)
+                throw new Exception("Ready sound filter did not select the exact "+id+" entry.");
+            import.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        }
         var readyButton=Find<Button>(window,"MaterialLibraryReadySound");
         var readyGallery=await Ready(window,readyButton);
         Find<Button>(readyGallery,"ReadySoundCancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -4619,15 +4630,14 @@ public partial class MainWindow
         if(!readyButton.IsEnabled||ProjectAudioAssets.List(directory).Length!=3||choice.SelectedIndex!=0)
             throw new Exception("Ready sound cancellation mutated the draft or resources.");
         readyGallery=await Ready(window,readyButton);
-        Find<TextBox>(readyGallery,"ReadySoundSearch").Text="Wood";
-        Find<Button>(readyGallery,"ReadySoundImport").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await SelectReady(readyGallery,"Wood");
         for(int i=0;i<150&&!readyButton.IsEnabled;i++)await Task.Delay(20);
         const string readyWood="Assets/Audio/clip-forge-wood.wav";
         if(!readyButton.IsEnabled||choice.SelectedItem?.ToString()!="clip-forge-wood.wav"||
             _currentProject!.Materials.Single(m=>m.Id==wood.Id).Sound is not null||
             !File.ReadAllBytes(Path.Combine(directory,readyWood)).SequenceEqual(
                 BuiltInSoundCatalog.Encode(BuiltInSoundCatalog.Entries.Single(e=>e.Id=="Wood"))))
-            throw new Exception("Ready material sound import lost the exact draft or PCM.");
+            throw new Exception($"Ready material sound import lost the exact draft or PCM: selected={choice.SelectedItem}, status={previewStatus.Text}, files={string.Join(",",ProjectAudioAssets.List(directory).Select(a=>a.RelativePath))}.");
         choice.SelectedItem = choice.Items.Cast<object>().Single(x => x.ToString() == "wood.wav");
         var gain = Find<NumericUpDown>(window, "MaterialLibrarySoundVolume");
         if (!gain.IsEnabled) throw new Exception("Sound volume unavailable");
@@ -4703,17 +4713,22 @@ public partial class MainWindow
             for(int i=0;i<150&&!direct.GetVisualDescendants().OfType<Button>().Any(b=>b.Name=="GraphReadySound");i++)
                 await Task.Delay(20);
             var baselineGraph=direct.ObjectScriptDocumentForSmoke;
+            byte[] baselineBytes=GraphJson.Serialize(baselineGraph);
             var directReady=Find<Button>(direct,"GraphReadySound");
             var gallery=await Ready(direct,directReady);
-            Find<TextBox>(gallery,"ReadySoundSearch").Text="Switch";
-            Find<Button>(gallery,"ReadySoundImport").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            for(int i=0;i<150&&!directReady.IsEnabled;i++)await Task.Delay(20);
+            await SelectReady(gallery,"Switch");
             const string readySwitch="Assets/Audio/clip-forge-switch.wav";
-            if(!directReady.IsEnabled||!ReferenceEquals(baselineGraph,direct.ObjectScriptDocumentForSmoke)||
-                Find<ComboBox>(direct,"GraphAudioClipInput").SelectedItem?.ToString()!="clip-forge-switch.wav"||
-                !File.ReadAllBytes(Path.Combine(directory,readySwitch)).SequenceEqual(
-                    BuiltInSoundCatalog.Encode(BuiltInSoundCatalog.Entries.Single(e=>e.Id=="Switch"))))
-                throw new Exception("Ready graph sound changed a node before Apply.");
+            for(int i=0;i<150&&(!Find<Button>(direct,"GraphReadySound").IsEnabled||
+                Find<ComboBox>(direct,"GraphAudioClipInput").SelectedItem?.ToString()!="clip-forge-switch.wav");i++)
+                await Task.Delay(20);
+            var selectedClip=Find<ComboBox>(direct,"GraphAudioClipInput").SelectedItem?.ToString();
+            var graphBytes=GraphJson.Serialize(direct.ObjectScriptDocumentForSmoke);
+            var filePath=Path.Combine(directory,readySwitch);
+            bool sameDraft=baselineBytes.SequenceEqual(graphBytes);
+            bool samePcm=File.Exists(filePath)&&File.ReadAllBytes(filePath).SequenceEqual(
+                BuiltInSoundCatalog.Encode(BuiltInSoundCatalog.Entries.Single(e=>e.Id=="Switch")));
+            if(!Find<Button>(direct,"GraphReadySound").IsEnabled||!sameDraft||selectedClip!="clip-forge-switch.wav"||!samePcm)
+                throw new Exception($"Ready graph sound changed a node before Apply: sameDraft={sameDraft}, selected={selectedClip}, pcm={samePcm}, files={string.Join(",",ProjectAudioAssets.List(directory).Select(a=>a.RelativePath))}.");
             direct.GetVisualDescendants().OfType<Button>().Single(b=>Equals(b.Content,EditorLocalization.Get("GraphApply")))
                 .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if(SceneGraphDraft.ReadValue(direct.ObjectScriptDocumentForSmoke.Nodes.Single(n=>n.Id==directNode),"asset_path")!=readySwitch)
@@ -25529,6 +25544,7 @@ public partial class MainWindow
                 {
                     await TraceSmokeStageAsync(nameof(VerifyGraphNodeValuesAsync), () => VerifyGraphNodeValuesAsync(root));
                     await TraceSmokeStageAsync(nameof(VerifyGraphDependenciesAsync), () => VerifyGraphDependenciesAsync(root));
+                    await TraceSmokeStageAsync(nameof(VerifyMaterialSurfaceAudioAsync), () => VerifyMaterialSurfaceAudioAsync(root));
                 }
                 SmokeStageMarker("Быстрая проверка PR завершена. Полный набор сценариев запускается после слияния.");
             }
