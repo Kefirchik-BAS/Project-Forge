@@ -8,7 +8,8 @@ internal sealed partial class SceneGraphDraft
     internal bool ObjectEventAvailable(Guid id, string type) =>
         _sceneEntities.Contains(id) && (IsKeyEvent(type)
             ? GraphInputKeys.All.Any(key => !Document.Nodes.Any(n => n.NodeTypeId == type && ReadValue(n, "key") == key))
-            : type==GraphNodeTypes.Timer || IsTrigger(type) && _triggers.Contains(id) &&
+            : type==GraphNodeTypes.Timer || IsMovementEvent(type)&&!Document.Nodes.Any(n=>n.NodeTypeId==type) ||
+              IsTrigger(type) && _triggers.Contains(id) &&
               !Document.Nodes.Any(n => n.NodeTypeId == type && ReadId(n, "entity_id") == id));
 
     /// <summary>A single ordered effect; values and references belong to the exact selected object.</summary>
@@ -101,7 +102,7 @@ internal sealed partial class SceneGraphDraft
         var visualActions=ObjectRuleVisualActions(owner).ToHashSet();
         foreach(var step in actions.Concat(otherwise))
         {
-            bool arithmetic=step.Type is GraphNodeTypes.SetInt or GraphNodeTypes.AddInt or GraphNodeTypes.SubtractInt or GraphNodeTypes.MultiplyInt;
+            bool arithmetic=GraphNodeTypes.IsInteger(step.Type)&&!GraphNodeTypes.IsBranch(step.Type);
             if(step.Operand is Guid rhs&&owners.TryGetValue(rhs,out var input)&&input.Entity!=owner)
                 throw new InvalidOperationException(EditorLocalization.Get("GraphVariableInvalid"));
             if(step.SecondaryOperand is Guid rhs2&&owners.TryGetValue(rhs2,out var input2)&&input2.Entity!=owner)
@@ -138,6 +139,8 @@ internal sealed partial class SceneGraphDraft
                     step.Toggle && !property.Toggle ||
                     property.Toggle && (step.Type!=GraphNodeTypes.SetInt || step.Operand.HasValue || step.Amount is not (0 or 1)))
                     throw new InvalidOperationException(EditorLocalization.Get("GraphVariableInvalid"));
+                if(GraphNodeTypes.RequiresNonZero(step.Type)&&!step.Operand.HasValue&&step.Amount==0)
+                    throw new InvalidOperationException(EditorLocalization.Get("GraphDivisorInvalid"));
                 if(watchVariable==step.Destination)
                     throw new InvalidOperationException(EditorLocalization.Get("RuleSelfWrite"));
             }

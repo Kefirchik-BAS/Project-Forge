@@ -373,7 +373,7 @@ internal sealed partial class SceneGraphDraft
         var reservedNames = Document.Variables.Select(v=>v.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var reservedKeys = Document.Nodes.Where(n=>IsKeyEvent(n.NodeTypeId))
             .Select(n=>(n.NodeTypeId,ReadValue(n,"key") ?? "")).ToHashSet();
-        var reservedTriggers = Document.Nodes.Where(n=>IsTrigger(n.NodeTypeId))
+        var reservedTriggers = Document.Nodes.Where(n=>IsTrigger(n.NodeTypeId)||IsMovementEvent(n.NodeTypeId))
             .Select(n=>(n.NodeTypeId,ReadId(n,"entity_id") ?? Guid.Empty)).ToHashSet();
         int matched = 0, skipped = 0;
         foreach (var link in ReadLinks(Document))
@@ -426,7 +426,8 @@ internal sealed partial class SceneGraphDraft
                         chosenKeys.Add(ev.EntryNodeId,key);
                         preferred.TryAdd(original,key);
                     }
-                    else if (!candidateTriggers.Add((ev.EventTypeId,link.Owner))) return false;
+                    else if ((IsTrigger(ev.EventTypeId)||IsMovementEvent(ev.EventTypeId))&&
+                        !candidateTriggers.Add((ev.EventTypeId,IsMovementEvent(ev.EventTypeId)?Guid.Empty:link.Owner))) return false;
                 }
                 var newIds = newVariables.ToHashSet();
                 // New declarations can enter only together with the new nodes that use them.
