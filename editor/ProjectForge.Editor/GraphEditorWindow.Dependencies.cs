@@ -11,7 +11,13 @@ internal sealed partial class GraphEditorWindow
 {
     private sealed record DependencyDisplay(GraphDependencyIndex.Row Link,string Route,string Caption,string Search);
 
-    /// <summary>Open a read-only dependency map from the current draft and return to the exact selected node.</summary>
+    private sealed record DependencyDecision(Guid Node,GraphDependencyIndex.Row? Repair=null,Guid? Replacement=null);
+    private sealed record DependencyCandidate(Guid Id,string Label)
+    {
+        public override string ToString()=>Label;
+    }
+
+    /// <summary>Open the dependency map and navigate or explicitly repair one exact 2D target.</summary>
     private async Task ShowGraphDependenciesAsync()
     {
         if(_saving)return;
@@ -76,10 +82,11 @@ internal sealed partial class GraphEditorWindow
         var body=new Grid{ColumnDefinitions=new("3*,2*"),ColumnSpacing=12};
         body.Children.Add(list);var scroll=new ScrollViewer{Content=preview};Grid.SetColumn(scroll,1);body.Children.Add(scroll);
         Grid.SetRow(body,1);grid.Children.Add(body);
-        var open=MakeButton("RuleOpenGraph",()=>{if(list.SelectedItem is DependencyDisplay row)window.Close(row.Link.Node);});
+        var open=MakeButton("RuleOpenGraph",()=>{if(list.SelectedItem is DependencyDisplay row)window.Close(new DependencyDecision(row.Link.Node));});
         open.Name="GraphDependencyOpen";
+        var repair=MakeButton("GraphDependencyRepair",()=>{});repair.Name="GraphDependencyRepair";repair.IsEnabled=false;
         var cancel=MakeButton("Cancel",()=>window.Close());
-        var bottom=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right,Children={open,cancel}};Grid.SetRow(bottom,2);grid.Children.Add(bottom);
+        var bottom=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right,Children={open,repair,cancel}};Grid.SetRow(bottom,2);grid.Children.Add(bottom);
         var reverse=MakeButton("GraphDependencyReverse",SwapEndpoints);
         void SwapEndpoints()
         {
@@ -97,7 +104,7 @@ internal sealed partial class GraphEditorWindow
         window.Content=grid;
         void Selection()
         {
-            preview.Children.Clear();open.IsEnabled=false;
+            preview.Children.Clear();open.IsEnabled=repair.IsEnabled=false;repair.Tag=null;
             if(list.SelectedItem is not DependencyDisplay selected)return;
             var r=selected.Link;open.IsEnabled=_draft.Find(r.Node) is not null;
             preview.Children.Add(Label(selected.Route,true));preview.Children.Add(Label(selected.Caption));
@@ -108,6 +115,41 @@ internal sealed partial class GraphEditorWindow
             if(target is Guid id&&id!=r.Owner&&entities.TryGetValue(id,out var entity))
             {preview.Children.Add(Label(T("GraphDependencyTarget"),true));preview.Children.Add(ObjectCard(entity));}
             if(Warning(r))preview.Children.Add(Label(T("GraphDependencyWarningHelp")));
+            // Only a missing or disabled direct 2D target is offered for replacement. An owner, clip, parameter and 3D field remain read-only.
+            if(r.Kind!=GraphDependencyIndex.TargetKind.Object2D||r.Status==GraphDependencyIndex.LinkStatus.Present||
+                r.OwnerStatus!=GraphDependencyIndex.LinkStatus.Present||r.Owner==r.Target||_draft.Find(r.Node) is not {} expected)return;
+            var choices=entities.Values.Where(e=>e.Enabled&&_draft.CanRepairDependencyTarget(expected,r.Role,r.Target,e.Id))
+                .OrderBy(e=>e.Name,StringComparer.CurrentCultureIgnoreCase).ThenBy(e=>e.Id)
+                .Select(e=>new DependencyCandidate(e.Id,e.Name+FullId(e.Id))).ToArray();
+            if(choices.Length==0){preview.Children.Add(Label(T("GraphDependencyRepairUnavailable")));return;}
+            preview.Children.Add(Label(T("GraphDependencyRepairTitle"),true));
+            preview.Children.Add(Label(T("GraphDependencyRepairHelp")));
+            var find=new TextBox{Name="GraphDependencyRepairSearch",PlaceholderText=T("GraphDependencyRepairSearch"),MaxLength=150};
+            var targets=new ListBox{Name="GraphDependencyRepairTargets",MaxHeight=145};
+            var proposed=new StackPanel{Spacing=4};
+            preview.Children.Add(find);preview.Children.Add(targets);preview.Children.Add(proposed);
+            void CandidateSelection()
+            {
+                proposed.Children.Clear();
+                repair.IsEnabled=targets.SelectedItem is DependencyCandidate candidate&&ReferenceEquals(source,_draft.Document)&&
+                    _draft.CanRepairDependencyTarget(expected,r.Role,r.Target,candidate.Id);
+                if(repair.IsEnabled&&targets.SelectedItem is DependencyCandidate chosen&&entities.TryGetValue(chosen.Id,out var replacement))
+                    proposed.Children.Add(ObjectCard(replacement));
+            }
+            void CandidateFilter()
+            {
+                string query=find.Text?.Trim()??"";
+                var old=targets.SelectedItem as DependencyCandidate;
+                var matches=choices.Where(c=>Guid.TryParse(query,out var id)?c.Id==id:
+                    query.Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries).All(word=>c.Label.Contains(word,StringComparison.OrdinalIgnoreCase))).ToArray();
+                targets.ItemsSource=matches;
+                targets.SelectedItem=old is not null&&matches.Contains(old)?old:null;
+                CandidateSelection();
+            }
+            find.TextChanged+=(_,_)=>CandidateFilter();targets.SelectionChanged+=(_,_)=>CandidateSelection();
+            repair.Tag=new Func<DependencyDecision?>(()=>repair.IsEnabled&&targets.SelectedItem is DependencyCandidate choice
+                ?new DependencyDecision(r.Node,r,choice.Id):null);
+            CandidateFilter();
         }
         void Refresh()
         {
@@ -131,10 +173,18 @@ internal sealed partial class GraphEditorWindow
         search.TextChanged+=(_,_)=>Refresh();category.SelectionChanged+=(_,_)=>Refresh();
         broken.IsCheckedChanged+=(_,_)=>Refresh();cross.IsCheckedChanged+=(_,_)=>Refresh();
         list.SelectionChanged+=(_,_)=>Selection();
-        list.DoubleTapped+=(_,_)=>{if(open.IsEnabled&&list.SelectedItem is DependencyDisplay row)window.Close(row.Link.Node);};
+        list.DoubleTapped+=(_,_)=>{if(open.IsEnabled&&list.SelectedItem is DependencyDisplay row)window.Close(new DependencyDecision(row.Link.Node));};
+        repair.Click+=(_,_)=>{if(repair.Tag is Func<DependencyDecision?> choose&&choose() is {} decision)window.Close(decision);};
         Refresh();
-        var chosenNode=await window.ShowDialog<Guid?>(this);
-        if(chosenNode is not Guid node||!ReferenceEquals(source,_draft.Document)||_draft.Find(node) is null)return;
-        _armed=null;ShowRules(false);FocusNode(node);ShowGraphSidebar(GraphSidebarSection.Properties);
+        var decision=await window.ShowDialog<DependencyDecision?>(this);
+        if(decision is null||!ReferenceEquals(source,_draft.Document)||_draft.Find(decision.Node) is not {} node)return;
+        if(decision.Repair is {} link&&decision.Replacement is Guid replacement)
+        {
+            // Modal selection is only a proposal; verify the exact revision and active object before recording one edit.
+            if(!entities.TryGetValue(replacement,out var active)||!active.Enabled||!_draft.CanRepairDependencyTarget(node,link.Role,link.Target,replacement))
+            {_status.Text=T("GraphDependencyRepairInvalid");return;}
+            TryEdit(()=>{_draft.RepairDependencyTarget(node,link.Role,link.Target,replacement);Refresh();});
+        }
+        _armed=null;ShowRules(false);FocusNode(node.Id);ShowGraphSidebar(GraphSidebarSection.Properties);
     }
 }

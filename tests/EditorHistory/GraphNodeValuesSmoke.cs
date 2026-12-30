@@ -239,6 +239,23 @@ public partial class MainWindow
         if(missing.Single(r=>r.Node==action.Id).Status!=GraphDependencyIndex.LinkStatus.Missing||
             disabled.Single(r=>r.Node==action.Id).Status!=GraphDependencyIndex.LinkStatus.Disabled||
             !ReferenceEquals(draft.Document,baseline))throw new Exception("Dependency diagnostics missed missing or disabled object.");
+        // A missing direct reference can be repaired even while the source graph is not yet compilable.
+        var repairDraft=new SceneGraphDraft(baseline,[],sceneEntities:[a.Id]);
+        var oldAction=repairDraft.Find(action.Id)!;
+        if(!repairDraft.CanRepairDependencyTarget(oldAction,"entity_id",b.Id,a.Id)||
+            repairDraft.CanRepairDependencyTarget(oldAction,"variable_id",b.Id,a.Id)||
+            repairDraft.CanRepairDependencyTarget(oldAction,"entity_id",b.Id,Guid.NewGuid()))
+            throw new Exception("Dependency repair candidate validation failed.");
+        repairDraft.RepairDependencyTarget(oldAction,"entity_id",b.Id,a.Id);
+        if(SceneGraphDraft.ReadId(repairDraft.Find(action.Id)!,"entity_id")!=a.Id||
+            !ReferenceEquals(repairDraft.Document.Connections,baseline.Connections)||
+            !ReferenceEquals(repairDraft.Document.Variables,baseline.Variables)||
+            repairDraft.Find(action.Id)!.Properties["visible"].GetBoolean()!=oldAction.Properties["visible"].GetBoolean()||
+            repairDraft.CanRepairDependencyTarget(oldAction,"entity_id",b.Id,a.Id))
+            throw new Exception("Dependency repair changed other data or accepted a stale source.");
+        repairDraft.Compile();
+        repairDraft.Undo(false);
+        if(!ReferenceEquals(repairDraft.Document,baseline))throw new Exception("Dependency repair was not one Undo.");
         var asset=await ProjectService.SaveSceneGraphAsync(project,scene,baseline,null);
         var source=await ProjectService.ReadSceneGraphSourceAsync(project,scene);
         var editor=new GraphEditorWindow(project,scene,source,initialNode:entry);
@@ -321,6 +338,33 @@ public partial class MainWindow
             if(!ReferenceEquals(original,editor.ObjectScriptDocumentForSmoke))throw new Exception("Dependency navigation changed graph.");
         }
         finally{editor.Close();await opened;}
+        var disabledEditor=new GraphEditorWindow(project,scene with{Entities=[a,b with{Enabled=false}]},source,initialNode:entry);
+        var disabledOpened=disabledEditor.ShowDialog<bool>(this);
+        try
+        {
+            var beforeRepair=disabledEditor.ObjectScriptDocumentForSmoke;
+            var toggle=Find<ToggleButton>(disabledEditor,"GraphRulesToggle");toggle.IsChecked=true;Click(toggle);
+            await Until(()=>Find<Button>(disabledEditor,"OpenGraphDependencies").IsEffectivelyVisible,"Repair map button unavailable.");
+            Click(Find<Button>(disabledEditor,"OpenGraphDependencies"));
+            await Until(()=>disabledEditor.OwnedWindows.Any(w=>w.IsVisible&&w.Name=="GraphDependenciesWindow"),"Repair map missing.");
+            var dialog=disabledEditor.OwnedWindows.Single(w=>w.IsVisible&&w.Name=="GraphDependenciesWindow");
+            Find<CheckBox>(dialog,"GraphDependencyWarnings").IsChecked=true;
+            Find<TextBox>(dialog,"GraphDependencySearch").Text=b.Id.ToString("D");
+            await Until(()=>dialog.GetVisualDescendants().OfType<ListBox>().Any(list=>list.Name=="GraphDependencyRepairTargets"&&list.Items.Count==1),
+                "Disabled reference did not offer just the active compatible target.");
+            var targets=Find<ListBox>(dialog,"GraphDependencyRepairTargets");var repair=Find<Button>(dialog,"GraphDependencyRepair");
+            if(repair.IsEnabled||!ReferenceEquals(beforeRepair,disabledEditor.ObjectScriptDocumentForSmoke))
+                throw new Exception("Repair selected a replacement without explicit consent.");
+            targets.SelectedItem=targets.Items.Cast<object>().Single(item=>item.ToString()!.Contains(a.Id.ToString("D"),StringComparison.Ordinal));
+            await Until(()=>repair.IsEnabled,"Compatible exact repair unavailable.");
+            Click(repair);
+            await Until(()=>!dialog.IsVisible&&!ReferenceEquals(beforeRepair,disabledEditor.ObjectScriptDocumentForSmoke),"Repair did not update draft.");
+            if(SceneGraphDraft.ReadId(disabledEditor.ObjectScriptDocumentForSmoke.Nodes.Single(n=>n.Id==action.Id),"entity_id")!=a.Id)
+                throw new Exception("Repair selected wrong duplicate-name target.");
+            Click(disabledEditor.GetVisualDescendants().OfType<Button>().Single(btn=>Equals(btn.Content,EditorLocalization.Get("GraphUndo"))));
+            await Until(()=>ReferenceEquals(beforeRepair,disabledEditor.ObjectScriptDocumentForSmoke),"Repair did not undo in one step.");
+        }
+        finally{disabledEditor.Close();await disabledOpened;}
         if((await ProjectService.ReadSceneGraphSourceAsync(project,scene))?.Digest!=asset.Digest)
             throw new Exception("Dependency map changed saved graph.");
     }
