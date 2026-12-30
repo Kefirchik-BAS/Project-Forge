@@ -6,17 +6,12 @@
     <SolidColorBrush x:Key="ForgeAccent" Color="#FFC070"/>
     <SolidColorBrush x:Key="ForgeCard" Color="#232A35"/>
     <SolidColorBrush x:Key="ForgeLine" Color="#353F4E"/>
-    <SolidColorBrush x:Key="ForgePaper" Color="#191F29"/>
+    <SolidColorBrush x:Key="ForgePaper" Color="#111620"/>
     <LinearGradientBrush x:Key="ForgeRail" StartPoint="0%,0%" EndPoint="100%,100%">
-      <GradientStop Color="#1B222D" Offset="0"/>
-      <GradientStop Color="#191F29" Offset="1"/>
+      <GradientStop Color="#1D2330" Offset="0"/>
+      <GradientStop Color="#1D2330" Offset="1"/>
     </LinearGradientBrush>
-    <LinearGradientBrush x:Key="ForgeTop" StartPoint="0%,50%" EndPoint="100%,50%">
-      <GradientStop Color="#111620" Offset="0"/>
-      <GradientStop Color="#141922" Offset="0.58"/>
-      <GradientStop Color="#171C25" Offset="0.84"/>
-      <GradientStop Color="#141922" Offset="1"/>
-    </LinearGradientBrush>
+    <SolidColorBrush x:Key="ForgeTop" Color="#1D2330"/>
   </Application.Resources>
   <Application.Styles>
     <FluentTheme />

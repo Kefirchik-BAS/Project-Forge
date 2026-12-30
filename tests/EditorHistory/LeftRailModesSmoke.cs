@@ -40,6 +40,16 @@ public partial class MainWindow
         items[3]=items[3] with{ParentId=items[0].Id};
         await _projectService.SaveSceneAsync(project,scene with{Entities=items});
         await ShowProjectAsync(project);
+        if (_leftRailMode != LeftRailMode.Hierarchy || StudioToolsToggle.IsChecked == true || WorkspaceTools.IsEffectivelyVisible)
+            throw new Exception("Studio did not open with a clean hierarchy and secondary tools hidden.");
+        await Until(() => MenuBarBorder.Bounds.Height > 0 && Math.Abs(MenuBarBorder.Bounds.Height - ToolbarBorder.Bounds.Height) < 1 &&
+            StudioSceneTools.IsEffectivelyVisible && SceneCanvas.Bounds.Height > 0, "Compact Studio header or viewport did not settle.");
+        CaptureTestWindow(this,"studio-reference-layout");
+        StudioToolsToggle.IsChecked = true;
+        await Until(() => WorkspaceTools.IsEffectivelyVisible, "Studio secondary tools could not be revealed.");
+        StudioToolsToggle.IsChecked = false;
+        LeftRailModeCombo.SelectedIndex=0;
+        await Until(() => _leftRailMode == LeftRailMode.All && LeftProjectSection.IsEffectivelyVisible, "Full rail unavailable.");
         var baseline=_currentScene!;
         var profiles=_workspaceProfiles.Items.ToArray();
         var layout=CapturePanels() with{Hierarchy=true,Inspector=true,Output=false,ResourceTab=false,SwapSides=false,OutputAcrossWidth=false,Left=285};

@@ -150,8 +150,8 @@ public partial class MainWindow
         if (Math.Abs(SceneHierarchyList.Height - height) >= 1) SceneHierarchyList.Height = height;
     }
 
-    /// <summary>Restore the ordinary all-sections rail across project boundaries; no transient mode enters saved panel profiles.</summary>
-    private void ResetLeftRail()
+    /// <summary>Open the clean Studio hierarchy; the full rail remains a selectable independent view.</summary>
+    private void ResetLeftRail(bool studio = false)
     {
         ++_leftRailRequest;
         if (_leftRailMode != LeftRailMode.All && _leftRailStates[(int)LeftRailMode.All] is { } state)
@@ -159,7 +159,8 @@ public partial class MainWindow
             var sections = LeftRailSections();
             for (int i = 0; i < sections.Length; i++) sections[i].IsExpanded = state.Expanded[i];
         }
-        _leftRailMode = LeftRailMode.All;
+        _leftRailMode = studio ? LeftRailMode.Hierarchy : LeftRailMode.All;
+        if (studio) LeftHierarchySection.IsExpanded = true;
         Array.Clear(_leftRailStates);
         HierarchyFocusToolsToggle.IsChecked = false;
         ApplyLeftRailVisibility(); SyncLeftRailSelector();
