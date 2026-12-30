@@ -9,10 +9,13 @@ namespace ProjectForge.Editor;
 
 internal sealed partial class GraphEditorWindow
 {
+    private ReadyObjectScriptFavorites? _readyScriptFavorites;
+
     /// <summary>Browse reusable local packages without mutating the scene; attachment retains its existing review.</summary>
     private async Task<ProjectObjectScriptLibrary.Entry?> PickObjectScriptLibraryAsync(Window owner,ForgeSceneEntity? entity,bool readyOnly=false)
     {
         readyOnly=readyOnly&&entity is not null;
+        var favorites=_readyScriptFavorites??=ReadyObjectScriptFavorites.LoadDefault();
         var dialog=new Window {Name="ObjectScriptLibraryWindow",Title=T(readyOnly?"ObjScriptLibraryBuiltIn":"ObjScriptLibrary"),
             Width=850,Height=580,MinWidth=560,MinHeight=360,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var layout=new Grid {Margin=new Thickness(14),RowDefinitions=new RowDefinitions("Auto,*,Auto"),RowSpacing=8};
@@ -39,7 +42,10 @@ internal sealed partial class GraphEditorWindow
             ItemsSource=purposes.Select(ReadyObjectScriptGuide.Label).ToArray(),SelectedIndex=0};
         Grid.SetRow(purposeFilter,3);left.Children.Add(purposeFilter);
         var compatible=new CheckBox{Name="ObjectScriptLibraryCompatible",Content=Label(T("ObjScriptLibraryCompatible")),IsVisible=entity is not null};
-        Grid.SetRow(compatible,4);left.Children.Add(compatible);
+        var favoriteOnly=new CheckBox{Name="ObjectScriptLibraryFavoritesOnly",Content=Label(T("ObjScriptFavoritesOnly")),IsVisible=false};
+        ToolTip.SetTip(favoriteOnly,T("ObjScriptFavoritesHelp"));
+        var switches=new WrapPanel{Children={compatible,favoriteOnly}};
+        Grid.SetRow(switches,4);left.Children.Add(switches);
         var list=new ListBox{Name="ObjectScriptLibraryList"};
         Grid.SetRow(list,5);left.Children.Add(list);
         var status=Label("");Grid.SetRow(status,6);left.Children.Add(status);
@@ -50,6 +56,9 @@ internal sealed partial class GraphEditorWindow
             panel.Children.Add(ObjectCard(entity));
         }
         else panel.Children.Add(Label(T("ObjScriptLibraryUpdateTarget"),true));
+        var favorite=MakeButton("ObjScriptFavoriteAdd",()=>{});favorite.Name="ObjectScriptLibraryFavorite";
+        favorite.IsVisible=false;favorite.HorizontalAlignment=HorizontalAlignment.Left;
+        ToolTip.SetTip(favorite,T("ObjScriptFavoritesHelp"));panel.Children.Add(favorite);
         var preview=Label("");preview.Name="ObjectScriptLibraryPreview";panel.Children.Add(preview);
         var scroll=new ScrollViewer{Content=panel,HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled};
         Grid.SetColumn(scroll,1);columns.Children.Add(scroll);
@@ -61,7 +70,7 @@ internal sealed partial class GraphEditorWindow
         dialog.Content=layout;
         ProjectObjectScriptLibrary.Listing localListing=new([],false),builtInListing=new([],false);
         ProjectObjectScriptLibrary.Listing CurrentListing()=>sourceFilter.SelectedIndex==1?builtInListing:localListing;
-        bool busy=false,firstLoad=true;
+        bool busy=false,firstLoad=true,favoriteSaveFailed=false;
         string? localError=null,builtInError=null;
         // The searchable projection is produced once per explicit catalog load.
         var summaries=new Dictionary<ProjectObjectScriptLibrary.Entry,string>();
@@ -72,7 +81,7 @@ internal sealed partial class GraphEditorWindow
             Spacing=3,Margin=new Thickness(3),
             Children=
             {
-                new TextBlock{Text=entry.ToString(),FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap},
+                new TextBlock{Text=(favorites.Contains(entry)?"★ ":"")+entry.ToString(),FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap},
                 new TextBlock{Text=entry.IsBuiltIn?ReadyObjectScriptGuide.Categories(entry):"",
                     FontSize=11,Opacity=.8,IsVisible=entry.IsBuiltIn,TextWrapping=TextWrapping.Wrap},
                 new TextBlock{Text=entry.Package is null?T("ReadyScriptInvalid"):unavailable.ContainsKey(entry)?T("ReadyScriptUnavailable"):T("ReadyScriptCompatible"),
@@ -100,6 +109,9 @@ internal sealed partial class GraphEditorWindow
         {
             var selected=list.SelectedItem as ProjectObjectScriptLibrary.Entry;
             attach.IsEnabled=!busy&&selected?.Package is not null&&!unavailable.ContainsKey(selected);
+            favorite.IsVisible=sourceFilter.SelectedIndex==1;
+            favorite.IsEnabled=!busy&&selected is {IsBuiltIn:true,Package:not null}&&ReadyObjectScriptGuide.IsKnownId(selected.File);
+            favorite.Content=T(selected is not null&&favorites.Contains(selected)?"ObjScriptFavoriteRemove":"ObjScriptFavoriteAdd");
             preview.Text=selected is null?T("ObjScriptLibrarySelect"):
                 selected.Package is null?T("ObjScriptLibraryInvalid"):
                 T(entity is null?"ObjScriptLibraryUpdateTarget":"ObjScriptLibraryReview")+"\n"+(selected.IsBuiltIn
@@ -111,25 +123,32 @@ internal sealed partial class GraphEditorWindow
             var words=(search.Text??"").Split(' ',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries);
             var category=categories[Math.Max(0,eventFilter.SelectedIndex)];
             var purpose=sourceFilter.SelectedIndex==1?purposes[Math.Max(0,purposeFilter.SelectedIndex)]:ReadyObjectScriptGuide.Purpose.All;
-            return CurrentListing().Entries.Where(entry=>MatchEvent(entry.Package,category)&&ReadyObjectScriptGuide.Matches(entry,purpose)&&
+            bool onlyFavorites=sourceFilter.SelectedIndex==1&&favoriteOnly.IsChecked==true;
+            return CurrentListing().Entries.Where(entry=>(!onlyFavorites||favorites.Contains(entry))&&MatchEvent(entry.Package,category)&&ReadyObjectScriptGuide.Matches(entry,purpose)&&
                 (compatible.IsChecked!=true||entry.Package is not null&&!unavailable.ContainsKey(entry))&&words.All(word=>
                 entry.File.Contains(word,StringComparison.OrdinalIgnoreCase)||
                 summaries.GetValueOrDefault(entry,"").Contains(word,StringComparison.OrdinalIgnoreCase)||
                 ReadyObjectScriptGuide.Description(entry).Contains(word,StringComparison.OrdinalIgnoreCase)||
-                ReadyObjectScriptGuide.Categories(entry).Contains(word,StringComparison.OrdinalIgnoreCase))).ToArray();
+                ReadyObjectScriptGuide.Categories(entry).Contains(word,StringComparison.OrdinalIgnoreCase)))
+                .OrderByDescending(entry=>favorites.Contains(entry)).ToArray();
         }
         void Filter()
         {
             var selected=list.SelectedItem as ProjectObjectScriptLibrary.Entry;
             var listing=CurrentListing();
             sourceLabel.Text=sourceFilter.SelectedIndex==1?T("ObjScriptBuiltInCopy"):ProjectObjectScriptLibrary.RelativeFolder;
-            purposeFilter.IsVisible=sourceFilter.SelectedIndex==1;
+            purposeFilter.IsVisible=favoriteOnly.IsVisible=sourceFilter.SelectedIndex==1;
             var matches=CurrentMatches();
             list.ItemsSource=matches;
             if(selected is not null&&matches.Contains(selected))list.SelectedItem=selected;
             else if(matches.Length>0)list.SelectedIndex=0;
             status.Text=matches.Length==0?T("ObjScriptLibraryEmpty"):
                 EditorLocalization.Format("ObjScriptLibraryCount",matches.Length);
+            if(sourceFilter.SelectedIndex==1)
+            {
+                if(favoriteOnly.IsChecked==true&&favorites.Count==0)status.Text=T("ObjScriptFavoritesEmpty");
+                if(favoriteSaveFailed)status.Text+="\n"+T("ObjScriptFavoritesSession");
+            }
             if(listing.Incomplete)status.Text+="\n"+T("ObjScriptLibraryIncomplete");
             if((sourceFilter.SelectedIndex==1?builtInError:localError) is {} sourceError)status.Text+="\n"+sourceError;
             Selection();
@@ -183,6 +202,12 @@ internal sealed partial class GraphEditorWindow
         eventFilter.SelectionChanged+=(_,_)=>{if(!busy)Filter();};
         compatible.IsCheckedChanged+=(_,_)=>{if(!busy)Filter();};
         purposeFilter.SelectionChanged+=(_,_)=>{if(!busy)Filter();};
+        favoriteOnly.IsCheckedChanged+=(_,_)=>{if(!busy)Filter();};
+        favorite.Click+=(_,_)=>
+        {
+            if(!busy&&list.SelectedItem is ProjectObjectScriptLibrary.Entry entry&&favorites.Toggle(entry))
+            {favoriteSaveFailed=!favorites.TrySave();Filter();}
+        };
         list.SelectionChanged+=(_,_)=>Selection();
         reload.Click+=async(_,_)=>await Load();
         attach.Click+=(_,_)=>{if(attach.IsEnabled&&!busy&&list.SelectedItem is ProjectObjectScriptLibrary.Entry {Package:not null} entry&&CurrentMatches().Contains(entry))dialog.Close(entry);};

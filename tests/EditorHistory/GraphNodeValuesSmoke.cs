@@ -1178,6 +1178,16 @@ public partial class MainWindow
             // Exercise the new field controls once in the canonical package gate, not on every native backend.
             if(Environment.GetEnvironmentVariable("FORGE_TEST_BACKEND_PROFILE")!="1")
             {
+                var favorite=Find<Button>(library,"ObjectScriptLibraryFavorite");
+                var favoritesOnly=Find<CheckBox>(library,"ObjectScriptLibraryFavoritesOnly");
+                if(!favorite.IsEnabled||!Equals(favorite.Content,EditorLocalization.Get("ObjScriptFavoriteAdd")))
+                    throw new Exception("Ready favorite unavailable.");
+                Click(favorite);favoritesOnly.IsChecked=true;
+                Find<TextBox>(library,"ObjectScriptLibrarySearch").Text="";
+                await Until(()=>libraryList.Items.Count==1&&libraryList.SelectedItem is ProjectObjectScriptLibrary.Entry chosen&&chosen.File==selectedBuiltIn.File,
+                    "Favorite filter did not retain the exact ready script.");
+                if(!Equals(favorite.Content,EditorLocalization.Get("ObjScriptFavoriteRemove"))||
+                    !ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke))throw new Exception("Favorite changed graph or lost state.");
                 async Task<Window> ReviewReady(Window picker)
                 {
                     Click(Find<Button>(picker,"ObjectScriptLibraryConfirm"));
@@ -1199,6 +1209,15 @@ public partial class MainWindow
                 Click(readyButton);
                 await Until(()=>objects.OwnedWindows.Any(w=>w.IsVisible&&w.Name=="ObjectScriptLibraryWindow"),"Direct ready script shortcut did not reopen.");
                 var direct=objects.OwnedWindows.Single(w=>w.IsVisible&&w.Name=="ObjectScriptLibraryWindow");
+                var directFavorites=Find<CheckBox>(direct,"ObjectScriptLibraryFavoritesOnly");
+                var directList=Find<ListBox>(direct,"ObjectScriptLibraryList");
+                directFavorites.IsChecked=true;
+                await Until(()=>directList.Items.Count==1&&directList.SelectedItem is ProjectObjectScriptLibrary.Entry chosen&&chosen.File==selectedBuiltIn.File,
+                    "Favorite did not survive reopening direct catalog.");
+                Click(Find<Button>(direct,"ObjectScriptLibraryFavorite"));
+                await Until(()=>directList.Items.Count==0&&!Find<Button>(direct,"ObjectScriptLibraryConfirm").IsEnabled,
+                    "Removing favorite did not refresh list.");
+                directFavorites.IsChecked=false;
                 Find<TextBox>(direct,"ObjectScriptLibrarySearch").Text="movement-color";
                 await Until(()=>Find<ListBox>(direct,"ObjectScriptLibraryList").Items.Count==1&&
                     Find<Button>(direct,"ObjectScriptLibraryConfirm").IsEnabled,"Ready color script unavailable.");
@@ -3471,6 +3490,24 @@ public partial class MainWindow
         if(entries.Length!=66||entries.Select(e=>e.File).Distinct(StringComparer.Ordinal).Count()!=66||
             entries.Any(e=>!e.IsBuiltIn||e.Package is null||e.Digest is null||ReadyObjectScriptGuide.Find(e) is null))
             throw new Exception("Built-in object script catalogue is incomplete.");
+        // Exercise the real bounded local preference format without touching the actual user's settings.
+        if(Environment.GetEnvironmentVariable("FORGE_TEST_BACKEND_PROFILE")!="1")
+        {
+            string favoritesFolder=Path.Combine(Path.GetTempPath(),"forge-ready-favorites-"+Guid.NewGuid().ToString("N"));
+            string favoritesPath=Path.Combine(favoritesFolder,"favorites.json");
+            try
+            {
+                var ready=entries[0];var local=ready with{IsBuiltIn=false};
+                var profile=new ReadyObjectScriptFavorites(favoritesPath);
+                if(profile.Toggle(local)||!profile.Toggle(ready)||!profile.TrySave())throw new Exception("Ready favorite save failed.");
+                var reopened=new ReadyObjectScriptFavorites(favoritesPath);
+                if(reopened.Count!=1||!reopened.Contains(ready)||reopened.Contains(local)||!reopened.Toggle(ready)||!reopened.TrySave()||
+                    new ReadyObjectScriptFavorites(favoritesPath).Count!=0)throw new Exception("Ready favorite identity or persistence failed.");
+                File.WriteAllText(favoritesPath,"[\"../../invalid\",null]");
+                if(new ReadyObjectScriptFavorites(favoritesPath).Count!=0)throw new Exception("Unknown ready favorite was accepted.");
+            }
+            finally{if(Directory.Exists(favoritesFolder))Directory.Delete(favoritesFolder,true);}
+        }
         foreach(var entry in entries)
         {
             var package=GraphObjectScriptPackageFile.Parse(GraphObjectScriptPackageFile.Serialize(entry.Package!));
