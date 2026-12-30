@@ -21,6 +21,22 @@ internal sealed class GraphWire(IBrush stroke) : Control
     internal Point SecondHandle { get; private set; }
     internal bool Curved { get; private set; }
     private bool _ready;
+    internal (Point Tip, Point Left, Point Right)? Arrow { get; private set; }
+
+    /// <summary>Cache the chevron at t=1/2 using the cubic tangent. Short links and cusps stay clear.</summary>
+    private void UpdateArrow(Point a, Point b, Point c, Point d)
+    {
+        Arrow=null;
+        if ((d-a).Length<36) return;
+        var tangent=(d-a)+(c-b);
+        double length=tangent.Length;
+        if(length<1)return;
+        var direction=tangent*(1/length);
+        var normal=new Vector(-direction.Y,direction.X);
+        var center=new Point((a.X+3*b.X+3*c.X+d.X)/8,(a.Y+3*b.Y+3*c.Y+d.Y)/8);
+        var tail=center-direction*5;
+        Arrow=(center+direction*5,tail+normal*5,tail-normal*5);
+    }
     private StreamGeometry? _geometry;
     private Point _localStart, _localEnd;
 
@@ -40,7 +56,7 @@ internal sealed class GraphWire(IBrush stroke) : Control
         if (_ready && StartPoint == start && EndPoint == end && FirstHandle == first && SecondHandle == second && Curved == curved) return;
         _ready = true; StartPoint = start; EndPoint = end; FirstHandle = first; SecondHandle = second; Curved = curved;
         // Bounding rectangle includes the Bezier control polygon and selected-wire stroke allowance.
-        const double padding = 4;
+        const double padding = 10;
         double left = Math.Min(Math.Min(start.X, end.X), Math.Min(first.X, second.X)) - padding;
         double top = Math.Min(Math.Min(start.Y, end.Y), Math.Min(first.Y, second.Y)) - padding;
         double right = Math.Max(Math.Max(start.X, end.X), Math.Max(first.X, second.X)) + padding;
@@ -48,6 +64,7 @@ internal sealed class GraphWire(IBrush stroke) : Control
         Canvas.SetLeft(this, left); Canvas.SetTop(this, top); Width = right - left; Height = bottom - top;
         var origin = new Vector(left, top);
         _localStart = start - origin; _localEnd = end - origin;
+        UpdateArrow(_localStart,first-origin,second-origin,_localEnd);
         _geometry = null;
         if (curved)
         {
@@ -85,5 +102,10 @@ internal sealed class GraphWire(IBrush stroke) : Control
         if (!_ready) return;
         if (_geometry is not null) context.DrawGeometry(null, _pen, _geometry);
         else context.DrawLine(_pen, _localStart, _localEnd);
+        if(Arrow is { } mark)
+        {
+            context.DrawLine(_pen,mark.Left,mark.Tip);
+            context.DrawLine(_pen,mark.Right,mark.Tip);
+        }
     }
 }

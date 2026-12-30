@@ -2,6 +2,7 @@ using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Input;
 using Avalonia.Media;
 using ProjectForge.Gameplay;
 
@@ -417,8 +418,13 @@ internal sealed class MechanicsWindow : Window
     {
         Title = T("MechanicsTitle"); Width = 830; Height = 610; MinWidth = 640; MinHeight = 480;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        var grid = new Grid { Margin = new Thickness(16), ColumnDefinitions = new ColumnDefinitions("245,*"), ColumnSpacing = 16,
+        var grid = new Grid { Margin = new Thickness(16), ColumnDefinitions = new ColumnDefinitions("275,6,*"), ColumnSpacing = 5,
             RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 12 };
+        grid.ColumnDefinitions[0].MinWidth=215;
+        grid.ColumnDefinitions[2].MinWidth=285;
+        var divider=new GridSplitter { Name="MechanicDivider", ResizeDirection=GridResizeDirection.Columns,
+            ResizeBehavior=GridResizeBehavior.PreviousAndNext, HorizontalAlignment=HorizontalAlignment.Stretch, VerticalAlignment=VerticalAlignment.Stretch };
+        Grid.SetColumn(divider,1);grid.Children.Add(divider);
         var left = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,Auto,Auto,*"), RowSpacing = 8 };
         var profilePath=MechanicProfile.Location(projectPath);
         var profile=MechanicProfile.Load(profilePath);
@@ -431,7 +437,14 @@ internal sealed class MechanicsWindow : Window
         var categories = new ComboBox { Name = "MechanicCategories", ItemsSource = categoryKeys.Select(x => T("Preset" + x)).ToArray(),
             SelectedIndex = suggested.Count>0 ? categoryKeys.Length-1 : 0, HorizontalAlignment = HorizontalAlignment.Stretch };
         var search = new TextBox { Name = "MechanicSearch", PlaceholderText = T("PresetSearch"), MaxLength = 100 };
-        ToolTip.SetTip(search, T("PresetSearchHelp"));
+        ToolTip.SetTip(search, T("PresetSearchHelp")+" · Ctrl+F");
+        KeyDown+=(_,e)=>{
+            if(e.Key==Key.F&&e.KeyModifiers==KeyModifiers.Control)
+            {search.Focus();search.SelectAll();e.Handled=true;}
+        };
+        search.KeyDown+=(_,e)=>{
+            if(e.Key==Key.Escape&&!string.IsNullOrEmpty(search.Text)){search.Text="";e.Handled=true;}
+        };
         // The modal captures immutable authored state; evaluate compatibility lazily once, independently of numeric drafts.
         bool canFilter = scene is not null && entity is not null && !locked && !multiple;
         HashSet<string>? compatibleIds = null;
@@ -453,7 +466,20 @@ internal sealed class MechanicsWindow : Window
         ToolTip.SetTip(overview, T("PresetOverviewHelp"));
         var list = new ListBox { Name = "MechanicList" };
         list.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<MechanicPreset>((preset, _) =>
-            new TextBlock { Text = preset is null ? "" : (favorites.Contains(preset.Id) ? "★ " : "") + preset.Title, TextWrapping = TextWrapping.Wrap });
+        {
+            if(preset is null)return new Border();
+            var card=new StackPanel {Spacing=2};
+            var heading=new TextBlock {Text=(favorites.Contains(preset.Id)?"★ ":"")+preset.Title,
+                FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap};
+            card.Children.Add(heading);
+            // Reuse the exact same compatibility check as the filter. A missing selection is neutral.
+            bool ready=canFilter&&CompatibleIds().Contains(preset.Id);
+            var categoryLabel=new TextBlock {Text=T("Preset"+preset.Category)+(ready?"   ✓ "+T("StudioPresetReady"):""),
+                FontSize=11,TextWrapping=TextWrapping.Wrap,Foreground=Brush.Parse(ready?"#9BE2CA":"#B4C1D3")};
+            if(ready)ToolTip.SetTip(categoryLabel,T("PresetCompatibleHelp"));
+            card.Children.Add(categoryLabel);
+            return card;
+        });
         left.Children.Add(categories); Grid.SetRow(search, 1); left.Children.Add(search);
         Grid.SetRow(compatibility, 2); left.Children.Add(compatibility); Grid.SetRow(count, 3); left.Children.Add(count);
         Grid.SetRow(overview, 4); left.Children.Add(overview); Grid.SetRow(list, 6); left.Children.Add(list); grid.Children.Add(left);
@@ -484,10 +510,20 @@ internal sealed class MechanicsWindow : Window
         var apply = new Button { Name = "MechanicApply", Content = T("PresetApply"), IsEnabled = false };
         var cancel = new Button { Content = T("Cancel") };
         var footer = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 10 };
-        footer.Children.Add(apply); footer.Children.Add(cancel); Grid.SetRow(footer, 1); Grid.SetColumnSpan(footer, 2); grid.Children.Add(footer);
-        right.Children.Add(title); right.Children.Add(favorite); right.Children.Add(favoriteStatus); right.Children.Add(description); right.Children.Add(origin); right.Children.Add(valueLabel); right.Children.Add(value);
+        footer.Children.Add(apply); footer.Children.Add(cancel); Grid.SetRow(footer, 1); Grid.SetColumnSpan(footer, 3); grid.Children.Add(footer);
+        apply.Classes.Add("primary");
+        var summaryPanel=new StackPanel {Spacing=7};
+        if(!multiple&&entity is not null)
+            summaryPanel.Children.Add(new TextBlock {Name="MechanicStudioTarget",
+                Text=entity.Name+"  ["+entity.Id.ToString("N")[..8]+"]",Foreground=Brush.Parse("#FFC070"),
+                TextWrapping=TextWrapping.Wrap});
+        summaryPanel.Children.Add(title);summaryPanel.Children.Add(description);
+        summaryPanel.Children.Add(favorite);summaryPanel.Children.Add(favoriteStatus);
+        right.Children.Add(new Border {Background=Brush.Parse("#232A35"),CornerRadius=new CornerRadius(6),
+            BorderBrush=Brush.Parse("#414D5E"),BorderThickness=new Thickness(1),Padding=new Thickness(12),Child=summaryPanel});
+        right.Children.Add(origin); right.Children.Add(valueLabel); right.Children.Add(value);
         right.Children.Add(extraLabel); right.Children.Add(extra); right.Children.Add(defaultsButtons); right.Children.Add(warning); right.Children.Add(confirm); right.Children.Add(status);
-        var scroll = new ScrollViewer { Content = right }; Grid.SetColumn(scroll, 1); grid.Children.Add(scroll);
+        var scroll = new ScrollViewer { Content = right }; Grid.SetColumn(scroll, 2); grid.Children.Add(scroll);
         MechanicPreset? current = null;
         bool updating = false;
         var authoredEntity = multiple ? null : entity;

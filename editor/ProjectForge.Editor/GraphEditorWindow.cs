@@ -172,6 +172,7 @@ internal sealed partial class GraphEditorWindow : Window
     }
     private readonly Button _undo, _redo, _delete, _duplicate, _disconnect, _save;
     private readonly Dictionary<Guid, Border> _cards = new();
+    private static readonly IBrush StudioSelection = Brush.Parse("#FFC070");
     private readonly List<GraphWire> _lines = new();
     private bool _curvedWires = true;
     private bool _readySoundImportBusy;
@@ -1273,14 +1274,23 @@ internal sealed partial class GraphEditorWindow : Window
         var card = new Border
         {
             Tag = node.Id, Width = width, Height = height, CornerRadius = new CornerRadius(style.Shape == "rounded" ? 8 : 0), BorderThickness = new Thickness(2),
-            Background = new SolidColorBrush(Color.Parse("#2D3445")), ClipToBounds = true
+            Background = new SolidColorBrush(Color.Parse("#232A35")), ClipToBounds = true
         };
         var content = new Canvas { Width = width - 4, Height = height - 4 };
         card.Child = content;
+        // Use the actual port contract for branches, including newly registered conditions.
+        var cardPorts=GraphNodeTypes.Ports(node.NodeTypeId);
+        var colors=node.NodeTypeId switch
+        {
+            GraphNodeTypes.FunctionEntry or GraphNodeTypes.CallFunction or GraphNodeTypes.ReturnFunction => ("#403557","#E1CCFF"),
+            _ when SceneGraphDraft.IsEvent(node.NodeTypeId) => ("#503A23","#FFD599"),
+            _ when cardPorts.Any(p=>p.Id=="false") => ("#1E4444","#A6F1DF"),
+            _ => ("#283D54","#C6E2FF")
+        };
         var header = new Border
         {
-            Background = new SolidColorBrush(Color.Parse(SceneGraphDraft.IsEvent(node.NodeTypeId) ? "#715441" : "#374D69")),
-            Child = new TextBlock { Text = CardTitle(node), Margin = new Thickness(4),
+            Background = Brush.Parse(colors.Item1),
+            Child = new TextBlock { Text = CardTitle(node), Foreground=Brush.Parse(colors.Item2), Margin = new Thickness(4),
                 FontSize = 14, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap },
         };
         PlaceControl(header, layout.Title);
@@ -1300,7 +1310,7 @@ internal sealed partial class GraphEditorWindow : Window
         if(cardTip is not null)ToolTip.SetTip(card,cardTip);
         PlaceControl(summary, layout.Summary);
         content.Children.Add(summary);
-        foreach (var port in GraphNodeTypes.Ports(node.NodeTypeId))
+        foreach (var port in cardPorts)
         {
             bool outgoing = port.Direction == "output";
             var button = new Button
@@ -1310,8 +1320,9 @@ internal sealed partial class GraphEditorWindow : Window
                     TextAlignment = TextAlignment.Center },
                 Padding = new Thickness(3), MinWidth = 0, MinHeight = 0,
                 HorizontalContentAlignment = HorizontalAlignment.Center,
-                Background = port.Id == "false" ? new SolidColorBrush(Color.Parse("#7E454D")) :
-                    new SolidColorBrush(Color.Parse("#3D655E"))
+                Background = Brush.Parse(port.Id switch { "false"=>"#592F3A", "true"=>"#20483E", _=>outgoing?"#253F48":"#303947" }),
+                BorderBrush = port.Id switch { "false"=>Brushes.Salmon, "true"=>Brushes.MediumAquamarine,
+                    _=>outgoing?Brushes.LightSteelBlue:Brushes.SlateGray }
             };
             PlaceControl(button, layout.Ports[port.Id]);
             ToolTip.SetTip(button, PortLabel(port.Id) + " · " + T(outgoing ? "GraphPortDragHelp" : "GraphPortReverseDragHelp"));
@@ -1926,7 +1937,7 @@ internal sealed partial class GraphEditorWindow : Window
         foreach (var edge in _draft.Document.Connections)
         {
             if (!TryGetEdgePoints(edge, document, nodeIds, out var a, out var b)) continue;
-            var line = new GraphWire(edge.FromPortId == "false" ? Brushes.Salmon : Brushes.MediumAquamarine)
+            var line = new GraphWire(edge.FromPortId switch { "false"=>Brushes.Salmon, "true"=>Brushes.MediumAquamarine, _=>Brushes.LightSteelBlue })
                 { IsHitTestVisible = false, Tag = edge };
             UpdateWire(line, edge, a, b);
             _canvas.Children.Insert(0, line); _lines.Add(line);
@@ -1956,7 +1967,7 @@ internal sealed partial class GraphEditorWindow : Window
         _miniMap?.InvalidateVisual();
         Guid? scope=_selected is Guid chosen?_draft.FunctionScope(chosen)?.Id:null;
         foreach (var (id, card) in _cards)
-            card.BorderBrush = _armed?.Id == id ? Brushes.MediumAquamarine : (_selected == id || _groupNodes.Contains(id)) ? Brushes.Gold :
+            card.BorderBrush = _armed?.Id == id ? Brushes.MediumAquamarine : (_selected == id || _groupNodes.Contains(id)) ? StudioSelection :
                 scope is Guid owner&&_draft.FunctionScope(id)?.Id==owner?Brushes.MediumPurple:Brushes.SlateGray;
         bool group = _groupNodes.Count > 1;
         _delete.Content = T(group ? "GraphGroupDeleteTitle" : "GraphDeleteNode");
