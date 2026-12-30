@@ -16,7 +16,7 @@ internal static class GraphRuleRecipeCatalog
     }
     internal sealed record Filled(Recipe Recipe,IReadOnlyList<SceneGraphDraft.RuleAction> Actions,
         IReadOnlyList<SceneGraphDraft.RuleAction> Otherwise,SceneGraphDraft.RuleCondition? Condition=null,
-        Guid? WatchVariable=null,int WatchDirection=0,Guid? AnimationEvent=null);
+        Guid? WatchVariable=null,int WatchDirection=0,Guid? AnimationEvent=null,SceneGraphDraft.PreparedParameterRule? Prepared=null);
 
     // A recipe can appear in several useful categories, e.g. a light reaction to a parameter.
     internal enum Category { All, Appearance, Motion, Physics, Animation, Effects, Parameters }
@@ -112,12 +112,12 @@ internal static class GraphRuleRecipeCatalog
             .Where(id=>recipe.Event!=GraphNodeTypes.AnimationCompleted||id!=animationEvent).ToArray():[];
 
     /// <summary>Filter by the exact target, components, available event and existing parameter types.</summary>
-    internal static Recipe[] Compatible(SceneGraphDraft draft,Guid owner)
+    internal static Recipe[] Compatible(SceneGraphDraft draft,Guid owner,bool allowNewParameter=false)
     {
         var actions=draft.ObjectRuleVisualActions(owner).ToHashSet();
         return All().Where(r=>draft.ObjectEventAvailable(owner,r.Event)&&
             r.Actions.All(a=>actions.Contains(a.Type)||r.Parameter!=ParameterUse.None&&GraphNodeTypes.IsInteger(a.Type)&&!GraphNodeTypes.IsBranch(a.Type))&&
-            (r.Parameter==ParameterUse.None||Parameters(draft,owner,r).Length>0)&&
+            (r.Parameter==ParameterUse.None||Parameters(draft,owner,r).Length>0||allowNewParameter&&draft.Document.Variables.Length<32)&&
             (!r.Animation.HasFlag(AnimationUse.Event)||AnimationEvents(draft,owner,r).Length>0)&&
             (!r.Animation.HasFlag(AnimationUse.Clip)||(r.Animation.HasFlag(AnimationUse.Event)
                 ?AnimationEvents(draft,owner,r).Any(id=>AnimationClips(draft,owner,r,id).Length>0)
