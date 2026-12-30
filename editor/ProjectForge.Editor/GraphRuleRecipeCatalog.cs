@@ -5,15 +5,19 @@ namespace ProjectForge.Editor;
 /// <summary>Local, editable event/action recipes. They are data, not a second runtime or a graph mutation.</summary>
 internal static class GraphRuleRecipeCatalog
 {
+    internal enum ParameterUse { None, Number, Toggle }
     internal sealed record Recipe(string Id,string Event,int Ticks,bool Repeat,
-        IReadOnlyList<SceneGraphDraft.RuleAction> Actions)
+        IReadOnlyList<SceneGraphDraft.RuleAction> Actions,ParameterUse Parameter=ParameterUse.None)
     {
         internal string Title=>EditorLocalization.Get("RuleRecipe"+Id);
         internal string Description=>EditorLocalization.Get("RuleRecipe"+Id+"Help");
         public override string ToString()=>Title;
     }
+    internal sealed record Filled(Recipe Recipe,IReadOnlyList<SceneGraphDraft.RuleAction> Actions,
+        IReadOnlyList<SceneGraphDraft.RuleAction> Otherwise,SceneGraphDraft.RuleCondition? Condition=null,
+        Guid? WatchVariable=null,int WatchDirection=0);
 
-    /// <summary>Return a fresh immutable-view catalogue; numbers are only initial, editable settings.</summary>
+    /// <summary>Return a fresh catalogue; numbers are only initial, editable settings.</summary>
     internal static IReadOnlyList<Recipe> All()=>
     [
         new("DelayedHide",GraphNodeTypes.Timer,180,false,[new(GraphNodeTypes.SetVisible,Visible:false)]),
@@ -29,13 +33,61 @@ internal static class GraphRuleRecipeCatalog
         new("Moving",GraphNodeTypes.MovementStart,60,false,[new(GraphNodeTypes.ControlAnimation,Text:"resume")]),
         new("Stopped",GraphNodeTypes.MovementStop,60,false,[new(GraphNodeTypes.ControlAnimation,Text:"pause")]),
         new("Material",GraphNodeTypes.TriggerEnter,60,false,[new(GraphNodeTypes.PlayMaterialAudio)]),
-        new("KeyReveal",GraphNodeTypes.KeyDown,60,false,[new(GraphNodeTypes.SetVisible,Visible:true),new(GraphNodeTypes.SetOpacity,100)])
+        new("KeyReveal",GraphNodeTypes.KeyDown,60,false,[new(GraphNodeTypes.SetVisible,Visible:true),new(GraphNodeTypes.SetOpacity,100)]),
+        new("Recharge",GraphNodeTypes.Timer,60,true,[new(GraphNodeTypes.AddInt,1)],ParameterUse.Number),
+        new("Countdown",GraphNodeTypes.Timer,60,true,[new(GraphNodeTypes.SubtractInt,1)],ParameterUse.Number),
+        new("Spend",GraphNodeTypes.KeyDown,60,false,[new(GraphNodeTypes.SubtractInt,1)],ParameterUse.Number),
+        new("TriggerCount",GraphNodeTypes.TriggerEnter,60,false,[new(GraphNodeTypes.AddInt,1)],ParameterUse.Number),
+        new("SwitchVisibility",GraphNodeTypes.KeyDown,60,false,[new(GraphNodeTypes.SetInt,1),new(GraphNodeTypes.SetVisible)],ParameterUse.Toggle),
+        new("ParameterOpacity",GraphNodeTypes.Timer,1,true,[new(GraphNodeTypes.SetOpacity)],ParameterUse.Number),
+        new("ParameterLight",GraphNodeTypes.Timer,1,true,[new(GraphNodeTypes.SetLightIntensity)],ParameterUse.Number),
+        new("ParameterVisibility",GraphNodeTypes.Timer,1,true,[new(GraphNodeTypes.SetVisible)],ParameterUse.Toggle)
     ];
 
-    /// <summary>Filter by the exact target and current event availability, with no implicit component creation.</summary>
+    /// <summary>Only the exact selected object's existing compatible parameters are eligible.</summary>
+    internal static KeyValuePair<Guid,SceneGraphDraft.ParameterOwner>[] Parameters(SceneGraphDraft draft,Guid owner,Recipe recipe)=>
+        recipe.Parameter==ParameterUse.None?[]:SceneGraphDraft.ParameterOwners(draft.Document)
+            .Where(p=>p.Value.Entity==owner&&p.Value.Toggle==(recipe.Parameter==ParameterUse.Toggle))
+            .OrderBy(p=>p.Value.Label,StringComparer.CurrentCultureIgnoreCase).ThenBy(p=>p.Key).ToArray();
+
+    /// <summary>Watch recipes are regular scene-local parameter change events, not elapsed timers.</summary>
+    internal static bool IsWatch(Recipe recipe)=>recipe.Id is "ParameterOpacity" or "ParameterLight" or "ParameterVisibility";
+
+    /// <summary>Filter by the exact target, components, available event and existing parameter types.</summary>
     internal static Recipe[] Compatible(SceneGraphDraft draft,Guid owner)
     {
         var actions=draft.ObjectRuleVisualActions(owner).ToHashSet();
-        return All().Where(r=>draft.ObjectEventAvailable(owner,r.Event)&&r.Actions.All(a=>actions.Contains(a.Type))).ToArray();
+        return All().Where(r=>draft.ObjectEventAvailable(owner,r.Event)&&
+            r.Actions.All(a=>actions.Contains(a.Type)||r.Parameter!=ParameterUse.None&&GraphNodeTypes.IsInteger(a.Type)&&!GraphNodeTypes.IsBranch(a.Type))&&
+            (r.Parameter==ParameterUse.None||Parameters(draft,owner,r).Length>0)).ToArray();
+    }
+
+    /// <summary>Resolve the user's explicit parameter choice; preview and form use the very same typed bindings.</summary>
+    internal static Filled Bind(SceneGraphDraft draft,Guid owner,Recipe recipe,Guid? parameter)
+    {
+        var current=Compatible(draft,owner).SingleOrDefault(r=>r.Id==recipe.Id)??throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"));
+        if(current.Parameter==ParameterUse.None)
+        {
+            if(parameter.HasValue)throw new InvalidOperationException(EditorLocalization.Get("GraphVariableInvalid"));
+            return new(current,current.Actions,[]);
+        }
+        var binding=Parameters(draft,owner,current).SingleOrDefault(p=>p.Key==parameter);
+        if(binding.Key==Guid.Empty||binding.Value is null)throw new InvalidOperationException(EditorLocalization.Get("GraphVariableInvalid"));
+        Guid id=binding.Key;
+        var info=binding.Value;
+        int lower=info.Minimum??0,upper=info.Maximum??100;
+        return current.Id switch
+        {
+            "Recharge" or "TriggerCount"=>new(current,[new(GraphNodeTypes.AddInt,1,Destination:id)],[],
+                new(id,GraphNodeTypes.BranchIntLt,upper)),
+            "Countdown" or "Spend"=>new(current,[new(GraphNodeTypes.SubtractInt,1,Destination:id)],[],
+                new(id,GraphNodeTypes.BranchIntGt,lower)),
+            "SwitchVisibility"=>new(current,[new(GraphNodeTypes.SetInt,1,Destination:id),new(GraphNodeTypes.SetVisible,Visible:true)],
+                [new(GraphNodeTypes.SetInt,0,Destination:id),new(GraphNodeTypes.SetVisible,Visible:false)],new(id,GraphNodeTypes.BranchIntEq,0)),
+            "ParameterOpacity" or "ParameterLight"=>new(current,[new(current.Actions[0].Type,Operand:id)],[],WatchVariable:id),
+            "ParameterVisibility"=>new(current,[new(GraphNodeTypes.SetVisible,Visible:true)],
+                [new(GraphNodeTypes.SetVisible,Visible:false)],new(id,GraphNodeTypes.BranchIntEq,1),WatchVariable:id),
+            _=>throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"))
+        };
     }
 }

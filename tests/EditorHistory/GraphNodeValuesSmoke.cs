@@ -18,6 +18,7 @@ public partial class MainWindow
         VerifyObjectBranchUpdates();
         VerifyTrackedScriptUpdates();
         await VerifyObjectScriptPackageUiAsync(root);
+        await VerifyParameterRuleRecipeUiAsync(root);
         var dense = SceneGraphDraft.Create("Bounded node values", []);
         var variable = dense.AddVariable("Accumulated", 0);
         var previous = dense.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Start).Id;
@@ -898,6 +899,7 @@ public partial class MainWindow
         VerifyObjectSnapshotRules();
         VerifyMovementRuleEvents();
         VerifyObjectRuleRecipes();
+        VerifyParameterRuleRecipes();
     }
 
     /// <summary>Movement is one global player event per scene; a portable copy uses the destination scene's player.</summary>
@@ -908,9 +910,9 @@ public partial class MainWindow
         var graph=SceneGraphDraft.Create("Recipes",[a],sceneEntities:[a,plain],sceneAnimations:[a],
             sceneLights:[a],sceneEmitters:[a],dynamicBodies:[a],transformTargets:[a]);
         var before=graph.Document;
-        var catalogue=GraphRuleRecipeCatalog.All();
-        if(catalogue.Count!=14||catalogue.Select(r=>r.Id).Distinct().Count()!=catalogue.Count||
-            GraphRuleRecipeCatalog.Compatible(graph,a).Length!=catalogue.Count||
+        var catalogue=GraphRuleRecipeCatalog.All().Where(r=>r.Parameter==GraphRuleRecipeCatalog.ParameterUse.None).ToArray();
+        if(catalogue.Length!=14||catalogue.Select(r=>r.Id).Distinct().Count()!=catalogue.Length||
+            GraphRuleRecipeCatalog.Compatible(graph,a).Length!=catalogue.Length||
             GraphRuleRecipeCatalog.Compatible(graph,plain).Any(r=>r.Id is not ("DelayedHide" or "DelayedShow" or "KeyReveal")))
             throw new Exception("Recipe compatibility catalogue differs.");
         foreach(var recipe in catalogue)
@@ -946,6 +948,162 @@ public partial class MainWindow
             }
             graph.Undo(false);if(!ReferenceEquals(before,graph.Document))throw new Exception("Recipe not one Undo.");
         }
+    }
+
+    /// <summary>Ready parameter recipes bind an exact owned declaration, respect boundaries and fire real watcher branches.</summary>
+    private static void VerifyParameterRuleRecipes()
+    {
+        Guid a=Guid.NewGuid(),b=Guid.NewGuid();
+        var recipes=GraphRuleRecipeCatalog.All().Where(r=>r.Parameter!=GraphRuleRecipeCatalog.ParameterUse.None).ToArray();
+        if(recipes.Length!=8)throw new Exception("Parameter recipe catalogue size.");
+        foreach(var recipe in recipes)
+        {
+            var graph=SceneGraphDraft.Create("Parameter recipes",[a],sceneEntities:[a,b],sceneLights:[a]);
+            var num=graph.SaveObjectParameter(a,"A","Charge",3,minimum:2,maximum:4);
+            var flag=graph.SaveObjectParameter(a,"A","Active",0,toggle:true);
+            var other=graph.SaveObjectParameter(b,"B","Charge",3,minimum:2,maximum:4);
+            var shared=graph.AddVariable("Global",5);
+            Guid chosen=recipe.Parameter==GraphRuleRecipeCatalog.ParameterUse.Toggle?flag:num;
+            var before=graph.Document;
+            if(!GraphRuleRecipeCatalog.Compatible(graph,a).Any(r=>r.Id==recipe.Id)||
+                GraphRuleRecipeCatalog.Parameters(graph,a,recipe).Single().Key!=chosen||
+                GraphRuleRecipeCatalog.Compatible(graph,b).Any(r=>r.Id is "ParameterLight" or "SwitchVisibility"))
+                throw new Exception("Exact parameter compatibility broken for "+recipe.Id);
+            foreach(var bad in new[]{other,shared})
+            {
+                try{GraphRuleRecipeCatalog.Bind(graph,a,recipe,bad);throw new Exception("Foreign recipe parameter accepted.");}
+                catch(InvalidOperationException){}
+            }
+            var filled=GraphRuleRecipeCatalog.Bind(graph,a,recipe,chosen);
+            if(!ReferenceEquals(before,graph.Document))throw new Exception("Recipe preview mutated graph.");
+            var entry=graph.CreateObjectRule(a,recipe.Title,recipe.Event,"K",filled.Actions,filled.Otherwise,
+                filled.Condition?.Variable,filled.Condition?.Comparison??"",filled.Condition?.Value??0,
+                watchVariable:filled.WatchVariable,watchDirection:filled.WatchDirection,timerTicks:recipe.Ticks,timerRepeat:recipe.Repeat);
+            var authored=graph.Document;
+            if(filled.WatchVariable.HasValue)
+                graph.CreateObjectRule(a,"Change watched parameter",GraphNodeTypes.KeyDown,"J",
+                    [new(GraphNodeTypes.SetInt,chosen==flag?1:4,Destination:chosen)],[],null,"",0);
+            var instance=graph.Compile().Instantiate();instance.Start();
+            GraphGameCommand[] Tick()=>instance.AdvanceTimerTick().SelectMany(id=>instance.FireTimer(id,GraphCompiler.MaxNodes).Commands).ToArray();
+            if(filled.WatchVariable.HasValue)
+            {
+                if(Tick().Length!=0)throw new Exception("Initial watcher value incorrectly fired.");
+                instance.KeyChanged("J",true,GraphCompiler.MaxNodes);
+                var command=Tick().Single();
+                var expected=recipe.Id switch {"ParameterOpacity"=>GraphGameCommandKind.SetOpacity,
+                    "ParameterLight"=>GraphGameCommandKind.SetLightIntensity,_=>GraphGameCommandKind.SetVisible};
+                if(command.Kind!=expected||command.EntityId!=a||
+                    (expected==GraphGameCommandKind.SetVisible?!command.Visible:command.Value!=4)||
+                    Tick().Length!=0)throw new Exception("Parameter watcher did not dispatch once to exact owner.");
+                graph.Undo(false);if(!ReferenceEquals(authored,graph.Document))throw new Exception("Fixture watcher writer undo.");
+            }
+            else if(recipe.Id=="SwitchVisibility")
+            {
+                if(instance.KeyChanged("K",true,GraphCompiler.MaxNodes).Commands.Single() is not {Kind:GraphGameCommandKind.SetVisible,EntityId:var e,Visible:true}||e!=a||instance.ReadInt(flag)!=1||
+                    instance.KeyChanged("K",true,GraphCompiler.MaxNodes).Commands.Single() is not {Kind:GraphGameCommandKind.SetVisible,EntityId:var f,Visible:false}||f!=a||instance.ReadInt(flag)!=0)
+                    throw new Exception("Switch preset lost either branch.");
+            }
+            else
+            {
+                int expected=recipe.Id is "Recharge" or "TriggerCount"?4:2;
+                for(int attempt=0;attempt<2;attempt++)
+                {
+                    if(recipe.Event==GraphNodeTypes.TriggerEnter)instance.Enter(a);
+                    else if(recipe.Event==GraphNodeTypes.KeyDown)instance.KeyChanged("K",true,GraphCompiler.MaxNodes);
+                    else for(int t=0;t<recipe.Ticks;t++)Tick();
+                    if(instance.ReadInt(num)!=expected||instance.ReadInt(other)!=3||instance.ReadInt(shared)!=5)
+                        throw new Exception("Wrong resource threshold or foreign parameter changed.");
+                }
+            }
+            graph.Undo(false);if(!ReferenceEquals(before,graph.Document))throw new Exception("Parameter recipe not one Undo.");
+        }
+    }
+
+    /// <summary>Real catalogue selects a particular parameter, fills both editable branches, then creates one undoable rule.</summary>
+    private async Task VerifyParameterRuleRecipeUiAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateAsync(root.FullName,"Parameter recipe UI");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        var a=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Same"},new ForgeTransform2D(0,0,0,1,1));
+        var b=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Same"},new ForgeTransform2D(32,0,0,1,1));
+        scene=scene with{Entities=[a,b]};await _projectService.SaveSceneAsync(project,scene);
+        scene=await _projectService.LoadMainSceneAsync(project);
+        var graph=SceneGraphDraft.Create(scene.Name,[],sceneEntities:[a.Id,b.Id]);
+        var first=graph.SaveObjectParameter(a.Id,"Same","A flag",0,toggle:true);
+        var second=graph.SaveObjectParameter(a.Id,"Same","B flag",0,toggle:true);
+        var foreign=graph.SaveObjectParameter(b.Id,"Same","B flag",0,toggle:true);
+        var opacity=graph.SaveObjectParameter(a.Id,"Same","Opacity",5);
+        graph.CreateObjectRule(a.Id,"Opacity writer",GraphNodeTypes.KeyDown,"J",[new(GraphNodeTypes.SetInt,37,Destination:opacity)],[],null,"",0);
+        await ProjectService.SaveSceneGraphAsync(project,scene,graph.Document,null);
+        var source=await ProjectService.ReadSceneGraphSourceAsync(project,scene);
+        var editor=new GraphEditorWindow(project,scene,source);
+        var opened=editor.ShowDialog<bool>(this);
+        static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static T Find<T>(Window w,string name) where T:Control=>w.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+        async Task Until(Func<bool> done,string error)
+        {for(int i=0;i<250;i++){if(done())return;await Task.Delay(20);}throw new Exception(error);}
+        async Task<(Window Objects,Window Recipes)> Open(string recipe)
+        {
+            var button=Find<Button>(editor,"GraphScriptsButton");Click(button);
+            await Until(()=>button.ContextMenu is {IsOpen:true},"Scripts menu unavailable.");
+            button.ContextMenu!.Items.OfType<MenuItem>().Single(i=>i.Name=="GraphObjectScriptsMenu")
+                .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            await Until(()=>editor.OwnedWindows.Any(w=>w.IsVisible&&w.Name=="ObjectScriptsWindow"),"Object scripts unavailable.");
+            var objects=editor.OwnedWindows.Single(w=>w.IsVisible&&w.Name=="ObjectScriptsWindow");
+            var list=Find<ListBox>(objects,"ObjectScriptsObjects");
+            list.SelectedItem=list.Items.Cast<object>().Single(o=>o.ToString()!.Contains(a.Id.ToString("N")[..8],StringComparison.Ordinal));
+            Click(Find<Button>(objects,"RuleRecipesButton"));
+            await Until(()=>objects.OwnedWindows.Any(w=>w.IsVisible&&w.Name=="RuleRecipesWindow"),"Parameter recipe catalogue unavailable.");
+            var recipes=objects.OwnedWindows.Single(w=>w.IsVisible&&w.Name=="RuleRecipesWindow");
+            Find<TextBox>(recipes,"RuleRecipeSearch").Text=EditorLocalization.Get("RuleRecipe"+recipe);
+            await Until(()=>Find<ListBox>(recipes,"RuleRecipeList").Items.Count==1,"Parameter recipe search did not match exactly.");
+            return(objects,recipes);
+        }
+        try
+        {
+            await Task.Delay(100);
+            var baseline=editor.ObjectScriptDocumentForSmoke;
+            var (objects,recipes)=await Open("SwitchVisibility");
+            var parameter=Find<ComboBox>(recipes,"RuleRecipeParameter");
+            if(parameter.Items.Count!=2||parameter.Items.Cast<object>().Any(o=>o.ToString()!.Contains(foreign.ToString("N")[..8])))
+                throw new Exception("Recipe picker exposed non-owner or incompatible parameter.");
+            parameter.SelectedItem=parameter.Items.Cast<object>().Single(o=>o.ToString()!.Contains(second.ToString("N")[..8]));
+            Find<TextBox>(recipes,"RuleRecipeSearch").Text=EditorLocalization.Get("RuleRecipeSwitchVisibility")+" ";
+            await Until(()=>parameter.SelectedItem?.ToString()?.Contains(second.ToString("N")[..8])==true,
+                "Search changed the reviewed parameter selection.");
+            Click(Find<Button>(recipes,"RuleRecipeFill"));
+            await Until(()=>!recipes.IsVisible&&objects.GetVisualDescendants().OfType<ComboBox>().Count(c=>c.Name=="RuleAction")==4,
+                "Switch recipe did not fill two branches.");
+            if(!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke))throw new Exception("Parameter fill mutated graph.");
+            Click(Find<Button>(objects,"RuleCreate"));
+            await Until(()=>!objects.IsVisible&&!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Switch recipe creation failed.");
+            var after=editor.ObjectScriptDocumentForSmoke;
+            var entry=after.Events.Single(e=>!baseline.Events.Any(old=>old.Id==e.Id));
+            var eventKey=SceneGraphDraft.ReadValue(after.Nodes.Single(n=>n.Id==entry.EntryNodeId),"key");
+            var world=new SceneGraphDraft(after,[],sceneEntities:[a.Id,b.Id]).Compile().Instantiate();world.Start();
+            if(world.KeyChanged(eventKey,true,GraphCompiler.MaxNodes).Commands.Single() is not {Kind:GraphGameCommandKind.SetVisible,Visible:true,EntityId:var shown}||shown!=a.Id||
+                world.ReadInt(second)!=1||world.ReadInt(first)!=0||world.ReadInt(foreign)!=0||
+                world.KeyChanged(eventKey,true,GraphCompiler.MaxNodes).Commands.Single() is not {Kind:GraphGameCommandKind.SetVisible,Visible:false}||world.ReadInt(second)!=0)
+                throw new Exception("Switch recipe selected wrong parameter or lost Else.");
+            Click(editor.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
+            await Until(()=>ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Switch recipe not one Undo.");
+            (objects,recipes)=await Open("ParameterOpacity");
+            if(Find<ComboBox>(recipes,"RuleRecipeParameter").Items.Count!=1)throw new Exception("Numeric parameter filter differs.");
+            Click(Find<Button>(recipes,"RuleRecipeFill"));
+            await Until(()=>!recipes.IsVisible&&Find<ComboBox>(objects,"RuleEvent").SelectedItem?.ToString()?.Contains(EditorLocalization.Get("ParamChanged"))==true,
+                "Watcher recipe selected an ordinary timer.");
+            Click(Find<Button>(objects,"RuleCreate"));
+            await Until(()=>!objects.IsVisible&&!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Watcher recipe creation failed.");
+            world=new SceneGraphDraft(editor.ObjectScriptDocumentForSmoke,[],sceneEntities:[a.Id,b.Id]).Compile().Instantiate();world.Start();
+            if(world.AdvanceTimerTick().Length!=0)throw new Exception("Initial watch fired.");
+            world.KeyChanged("J",true,GraphCompiler.MaxNodes);
+            if(world.AdvanceTimerTick().SelectMany(id=>world.FireTimer(id,GraphCompiler.MaxNodes).Commands).Single() is not
+                {Kind:GraphGameCommandKind.SetOpacity,EntityId:var target,Value:37}||target!=a.Id)
+                throw new Exception("Watch recipe did not bind selected numerical value.");
+            Click(editor.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
+            await Until(()=>ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Watcher recipe not one Undo.");
+        }
+        finally{editor.Close(false);await opened;}
     }
 
     private static void VerifyMovementRuleEvents()

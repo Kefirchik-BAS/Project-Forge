@@ -344,7 +344,7 @@ internal sealed partial class GraphEditorWindow
                 if(i<0||j<0||j>=rows.Count)return;
                 (rows[i],rows[j])=(rows[j],rows[i]);RenderSteps(rows);
             }
-            if(preset is not null)card.FillLiteral(preset);
+            if(preset is not null)card.FillPreset(preset);
             RenderSteps(rows);
         }
 
@@ -546,11 +546,15 @@ internal sealed partial class GraphEditorWindow
             try
             {
                 var entity=_scene.Entities.Single(e=>e.Id==target.Id);
-                var recipe=await ChooseRuleRecipeAsync(dialog,entity);
-                if(recipe is null||!dialog.IsVisible||!ReferenceEquals(original,_draft.Document)||
+                var filled=await ChooseRuleRecipeAsync(dialog,entity);
+                if(filled is null||!dialog.IsVisible||!ReferenceEquals(original,_draft.Document)||
                     objects.SelectedItem is not Choice current||current.Id!=target.Id)return;
-                int index=Array.FindIndex(available,type=>type==recipe.Event);
-                if(index<0||watches.ContainsKey(index)||!GraphRuleRecipeCatalog.Compatible(_draft,target.Id).Any(r=>r.Id==recipe.Id))return;
+                var recipe=filled.Recipe;
+                int index=filled.WatchVariable is Guid watched
+                    ?watches.Where(p=>p.Value.Variable==watched&&p.Value.Direction==filled.WatchDirection).Select(p=>p.Key).DefaultIfEmpty(-1).First()
+                    :Array.FindIndex(available,type=>type==recipe.Event);
+                if(index<0||filled.WatchVariable is null&&watches.ContainsKey(index)||
+                    !GraphRuleRecipeCatalog.Compatible(_draft,target.Id).Any(r=>r.Id==recipe.Id))return;
                 // The explicit fill button replaces only the unsaved form, never the source graph.
                 thenRows.Clear();elseRows.Clear();thenActions.Children.Clear();elseActions.Children.Clear();
                 conditionRows.Clear();extraPanel.Children.Clear();join.SelectedIndex=0;
@@ -559,7 +563,13 @@ internal sealed partial class GraphEditorWindow
                 title.Text=recipe.Title;events.SelectedIndex=index;
                 timerTicks.Text=recipe.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture);
                 timerRepeat.IsChecked=recipe.Repeat;
-                foreach(var step in recipe.Actions)AddStep(thenRows,step);
+                if(filled.Condition is {} predicate)
+                {
+                    variable.SelectedIndex=Array.FindIndex(variables,v=>v.Id==predicate.Variable)+1;
+                    compare.SelectedIndex=Array.IndexOf(comparisons,predicate.Comparison);threshold.Text=predicate.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                }
+                foreach(var step in filled.Actions)AddStep(thenRows,step);
+                foreach(var step in filled.Otherwise)AddStep(elseRows,step);
                 RenderSteps(elseRows);status.Text=T("RuleRecipeFilled");DescribeRule();
             }
             catch(Exception error){status.Text=error.Message;}

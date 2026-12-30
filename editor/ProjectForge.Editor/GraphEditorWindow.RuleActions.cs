@@ -13,7 +13,7 @@ internal sealed partial class GraphEditorWindow
     /// <summary>One editable card in a new rule, with typed read and live caption.</summary>
     private sealed record RuleActionCard(Control View,TextBlock Number,Button Up,Button Down,Button Remove,
         Func<SceneGraphDraft.RuleAction> Read,Func<string> Describe,Func<IEnumerable<string>> ResultNames,
-        Func<IEnumerable<PendingRuleResult>> Results,Action RefreshContext,Action<SceneGraphDraft.RuleAction> FillLiteral);
+        Func<IEnumerable<PendingRuleResult>> Results,Action RefreshContext,Action<SceneGraphDraft.RuleAction> FillPreset);
 
     /// <summary>Build a parameter-aware action form shared by the true and false paths.</summary>
     private RuleActionCard MakeRuleActionCard(Choice[] writable,
@@ -381,23 +381,32 @@ internal sealed partial class GraphEditorWindow
                 ?reviewed.NewOutputs.Select(p=>new PendingRuleResult(ids[p.Key],p.Value)):Array.Empty<PendingRuleResult>();
         }
         // Recipes populate ordinary fields only. Keep the existing read/validation path authoritative.
-        void FillLiteral(SceneGraphDraft.RuleAction step)
+        void FillPreset(SceneGraphDraft.RuleAction step)
         {
-            int index=step.Type==GraphNodeTypes.SetVisible?(step.Visible?0:1):options.FindIndex(o=>o.Type==step.Type);
-            if(index<0||!_draft.ObjectRuleVisualActions(owner).Contains(step.Type)||step.Operand.HasValue||
-                step.SecondaryOperand.HasValue||step.Destination.HasValue||step.Function.HasValue||step.Ready is not null||
+            bool write=GraphNodeTypes.IsInteger(step.Type)&&!GraphNodeTypes.IsBranch(step.Type);
+            int index=step.Type==GraphNodeTypes.SetVisible?(step.Visible?0:1):options.FindIndex(o=>o.Type==(write?GraphNodeTypes.SetInt:step.Type));
+            if(index<0||!write&&!_draft.ObjectRuleVisualActions(owner).Contains(step.Type)||
+                step.SecondaryOperand.HasValue||step.Function.HasValue||step.Ready is not null||
                 step.Bindings is not null||step.Toggle||step.NewResultName is not null||SceneGraphDraft.RuleSnapshotRead(step.Type))
                 throw new InvalidOperationException(T("GraphNodeUnavailable"));
             action.SelectedIndex=index;
-            operand.SelectedIndex=0;
+            if(write)
+            {
+                destination.SelectedItem=writable.SingleOrDefault(p=>p.Id==step.Destination)??throw new InvalidOperationException(T("GraphVariableInvalid"));
+                operation.SelectedIndex=Flag()?(step.Amount==1?0:1):step.Type switch
+                {GraphNodeTypes.AddInt=>1,GraphNodeTypes.SubtractInt=>2,GraphNodeTypes.MultiplyInt=>3,
+                 GraphNodeTypes.DivideInt=>4,GraphNodeTypes.ModuloInt=>5,_=>0};
+            }
+            else if(step.Destination.HasValue)throw new InvalidOperationException(T("GraphVariableInvalid"));
+            operand.SelectedItem=readable.SingleOrDefault(p=>p.Id==(step.Operand??Guid.Empty))??throw new InvalidOperationException(T("GraphVariableInvalid"));
             secondaryOperand.SelectedIndex=0;
             if(Mirror())effectMode.SelectedIndex=step.Amount;
             else if(Animation())effectMode.SelectedIndex=Array.IndexOf(animationActions,step.Text);
-            else if(NumericEffect()||Axes())value.Text=HexEffect()?"#"+step.Amount.ToString("X6"):
+            else if(NumericEffect()||Axes()||write&&!Flag())value.Text=HexEffect()?"#"+step.Amount.ToString("X6"):
                 step.Amount.ToString(System.Globalization.CultureInfo.InvariantCulture);
             if(Pair())secondaryValue.Text=step.SecondaryAmount.ToString(System.Globalization.CultureInfo.InvariantCulture);
             changed();
         }
-        return new(border,number,up,down,remove,Read,Describe,()=>Results().Select(r=>r.Name),Results,RefreshContext,FillLiteral);
+        return new(border,number,up,down,remove,Read,Describe,()=>Results().Select(r=>r.Name),Results,RefreshContext,FillPreset);
     }
 }
