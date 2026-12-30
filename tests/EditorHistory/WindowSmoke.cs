@@ -25538,6 +25538,8 @@ public partial class MainWindow
                 {
                     await TraceSmokeStageAsync(nameof(VerifyGraphNodeValuesAsync), () => VerifyGraphNodeValuesAsync(root));
                     await TraceSmokeStageAsync(nameof(VerifyGraphDependenciesAsync), () => VerifyGraphDependenciesAsync(root));
+                    await TraceSmokeStageAsync(nameof(VerifyMaterialSurfaceAudioAsync), () => VerifyMaterialSurfaceAudioAsync(root));
+                    await TraceSmokeStageAsync(nameof(VerifyPrototypeGalleryAsync), () => VerifyPrototypeGalleryAsync(root));
                 }
                 SmokeStageMarker("Быстрая проверка PR завершена. Полный набор сценариев запускается после слияния.");
             }
