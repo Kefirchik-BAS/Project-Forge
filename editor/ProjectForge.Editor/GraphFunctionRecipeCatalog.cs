@@ -6,7 +6,7 @@ namespace ProjectForge.Editor;
 /// <summary>Editable, parameter-only starter functions. They are ordinary graph declarations, not special engine operations.</summary>
 internal static class GraphFunctionRecipeCatalog
 {
-    private enum Group { Basic, Resources, States, Motion, Progression, Interface, Character }
+    private enum Group { Basic, Resources, States, Motion, Progression, Interface, Character, Commerce }
     /// <summary>Build a verified catalog graph; each function is imported through the same portable closure path as a saved scene.</summary>
     internal static GraphDocument Create()=>CreateCore(Group.Basic);
 
@@ -27,6 +27,9 @@ internal static class GraphFunctionRecipeCatalog
 
     /// <summary>Reusable integer character status and temporary-effect helpers.</summary>
     internal static GraphDocument CreateCharacter()=>CreateCore(Group.Character);
+
+    /// <summary>Shop and inventory arithmetic with checked integer bounds and editable outputs.</summary>
+    internal static GraphDocument CreateCommerce()=>CreateCore(Group.Commerce);
 
     private static GraphDocument CreateCore(Group group)
     {
@@ -774,9 +777,131 @@ internal static class GraphFunctionRecipeCatalog
             }
         }
 
+        else if(group==Group.Commerce)
+        {
+            // Validate nonnegative quantities and cap the purchasable amount by all three independent constraints.
+            {
+                double y=400;
+                var wallet=Param("GraphRecipeWallet",100);var price=Param("GraphRecipeUnitPrice",10);var stock=Param("GraphRecipeStock",20);var space=Param("GraphRecipeFreeSpace",10);
+                var quantity=Param("GraphRecipeMaxPurchase");var valid=Param("GraphRecipeValid");
+                var entry=Node(GraphNodeTypes.FunctionEntry,40,y);Declare("GraphRecipePurchaseLimit","GraphRecipePurchaseLimitHelp",entry,[wallet,price,stock,space],[quantity,valid]);
+                var walletOk=CompareValue(GraphNodeTypes.BranchIntGe,wallet.Id,0,1,y);var priceOk=CompareValue(GraphNodeTypes.BranchIntGe,price.Id,0,2,y);
+                var stockOk=CompareValue(GraphNodeTypes.BranchIntGe,stock.Id,0,3,y);var spaceOk=CompareValue(GraphNodeTypes.BranchIntGe,space.Id,0,4,y);
+                var copy=Set(quantity.Id,stock.Id,5,y);var lessSpace=Compare(GraphNodeTypes.BranchIntLt,space.Id,quantity.Id,6,y);
+                var capSpace=Set(quantity.Id,space.Id,7,y);var free=CompareValue(GraphNodeTypes.BranchIntEq,price.Id,0,8,y);
+                var affordable=Arithmetic(GraphNodeTypes.DivideInt,wallet.Id,price.Id,9,y+250);var lessMoney=Compare(GraphNodeTypes.BranchIntLt,wallet.Id,quantity.Id,10,y+250);
+                var capWallet=Set(quantity.Id,wallet.Id,11,y+250);var ok=Value(valid.Id,1,12,y);var exit=Node(GraphNodeTypes.ReturnFunction,4330,y+500);
+                Link(entry,walletOk);Link(walletOk,priceOk,"true");Link(walletOk,exit,"false");Link(priceOk,stockOk,"true");Link(priceOk,exit,"false");
+                Link(stockOk,spaceOk,"true");Link(stockOk,exit,"false");Link(spaceOk,copy,"true");Link(spaceOk,exit,"false");Link(copy,lessSpace);
+                Link(lessSpace,capSpace,"true");Link(capSpace,free);Link(lessSpace,free,"false");
+                Link(free,ok,"true");Link(free,affordable,"false");Link(affordable,lessMoney);
+                Link(lessMoney,capWallet,"true");Link(capWallet,ok);Link(lessMoney,ok,"false");Link(ok,exit);
+            }
+            // Exact all-or-nothing purchase; compare with the affordable quotient before multiplying.
+            {
+                double y=1400;
+                var wallet=Param("GraphRecipeWallet",100);var price=Param("GraphRecipeUnitPrice",10);var count=Param("GraphRecipeCount",1);var stock=Param("GraphRecipeStock",20);var space=Param("GraphRecipeFreeSpace",10);
+                var balance=Param("GraphRecipeWalletAfter");var remaining=Param("GraphRecipeStockAfter");var freeSpace=Param("GraphRecipeSpaceAfter");var charged=Param("GraphRecipeCharged");var success=Param("GraphRecipePaid");
+                var entry=Node(GraphNodeTypes.FunctionEntry,40,y);Declare("GraphRecipePurchase","GraphRecipePurchaseHelp",entry,[wallet,price,count,stock,space],[balance,remaining,freeSpace,charged,success]);
+                var copyWallet=Set(balance.Id,wallet.Id,1,y);var copyStock=Set(remaining.Id,stock.Id,2,y);var copySpace=Set(freeSpace.Id,space.Id,3,y);
+                var walletOk=CompareValue(GraphNodeTypes.BranchIntGe,wallet.Id,0,4,y);var priceOk=CompareValue(GraphNodeTypes.BranchIntGe,price.Id,0,5,y);
+                var countOk=CompareValue(GraphNodeTypes.BranchIntGt,count.Id,0,6,y);var stockOk=Compare(GraphNodeTypes.BranchIntGe,stock.Id,count.Id,7,y);
+                var spaceOk=Compare(GraphNodeTypes.BranchIntGe,space.Id,count.Id,8,y);var zero=CompareValue(GraphNodeTypes.BranchIntEq,price.Id,0,9,y);
+                var affordable=Arithmetic(GraphNodeTypes.DivideInt,wallet.Id,price.Id,10,y+250);var enough=Compare(GraphNodeTypes.BranchIntGe,wallet.Id,count.Id,11,y+250);
+                var charge=Set(charged.Id,price.Id,12,y+250);var total=Arithmetic(GraphNodeTypes.MultiplyInt,charged.Id,count.Id,13,y+250);
+                var pay=Arithmetic(GraphNodeTypes.SubtractInt,balance.Id,charged.Id,14,y+250);
+                var take=Arithmetic(GraphNodeTypes.SubtractInt,remaining.Id,count.Id,15,y);var occupy=Arithmetic(GraphNodeTypes.SubtractInt,freeSpace.Id,count.Id,16,y);
+                var ok=Value(success.Id,1,17,y);var exit=Node(GraphNodeTypes.ReturnFunction,5980,y+500);
+                Chain(entry,copyWallet,copyStock,copySpace,walletOk);Link(walletOk,priceOk,"true");Link(walletOk,exit,"false");
+                Link(priceOk,countOk,"true");Link(priceOk,exit,"false");Link(countOk,stockOk,"true");Link(countOk,exit,"false");
+                Link(stockOk,spaceOk,"true");Link(stockOk,exit,"false");Link(spaceOk,zero,"true");Link(spaceOk,exit,"false");
+                Link(zero,take,"true");Link(zero,affordable,"false");Link(affordable,enough);Link(enough,charge,"true");Link(enough,exit,"false");
+                Chain(charge,total,pay,take,occupy,ok,exit);
+            }
+            // Exact sale only if the entire revenue fits into the balance; zero price is an explicit free transfer.
+            {
+                double y=2400;
+                var wallet=Param("GraphRecipeWallet",100);var price=Param("GraphRecipeUnitPrice",10);var count=Param("GraphRecipeCount",1);var stock=Param("GraphRecipeStock",20);
+                var balance=Param("GraphRecipeWalletAfter");var remaining=Param("GraphRecipeStockAfter");var gained=Param("GraphRecipeRevenue");var success=Param("GraphRecipePaid");
+                var entry=Node(GraphNodeTypes.FunctionEntry,40,y);Declare("GraphRecipeSale","GraphRecipeSaleHelp",entry,[wallet,price,count,stock],[balance,remaining,gained,success]);
+                var copyWallet=Set(balance.Id,wallet.Id,1,y);var copyStock=Set(remaining.Id,stock.Id,2,y);
+                var walletOk=CompareValue(GraphNodeTypes.BranchIntGe,wallet.Id,0,3,y);var priceOk=CompareValue(GraphNodeTypes.BranchIntGe,price.Id,0,4,y);
+                var countOk=CompareValue(GraphNodeTypes.BranchIntGt,count.Id,0,5,y);var stockOk=Compare(GraphNodeTypes.BranchIntGe,stock.Id,count.Id,6,y);
+                var zero=CompareValue(GraphNodeTypes.BranchIntEq,price.Id,0,7,y);var room=Value(wallet.Id,int.MaxValue,8,y+250);
+                var subtract=Arithmetic(GraphNodeTypes.SubtractInt,wallet.Id,balance.Id,9,y+250);var divide=Arithmetic(GraphNodeTypes.DivideInt,wallet.Id,price.Id,10,y+250);
+                var fits=Compare(GraphNodeTypes.BranchIntGe,wallet.Id,count.Id,11,y+250);var earn=Set(gained.Id,price.Id,12,y+250);
+                var total=Arithmetic(GraphNodeTypes.MultiplyInt,gained.Id,count.Id,13,y+250);var pay=Arithmetic(GraphNodeTypes.AddInt,balance.Id,gained.Id,14,y+250);
+                var take=Arithmetic(GraphNodeTypes.SubtractInt,remaining.Id,count.Id,15,y);var ok=Value(success.Id,1,16,y);
+                var exit=Node(GraphNodeTypes.ReturnFunction,5650,y+500);
+                Chain(entry,copyWallet,copyStock,walletOk);Link(walletOk,priceOk,"true");Link(walletOk,exit,"false");
+                Link(priceOk,countOk,"true");Link(priceOk,exit,"false");Link(countOk,stockOk,"true");Link(countOk,exit,"false");
+                Link(stockOk,zero,"true");Link(stockOk,exit,"false");Link(zero,take,"true");Link(zero,room,"false");
+                Chain(room,subtract,divide,fits);Link(fits,earn,"true");Link(fits,exit,"false");Chain(earn,total,pay,take,ok,exit);
+            }
+            // Packed slots: quotient and remainder avoid the overflowing (count + size - 1) formula.
+            {
+                double y=3400;
+                var count=Param("GraphRecipeCount",25);var size=Param("GraphRecipeStackSize",10);
+                var full=Param("GraphRecipeFullStacks");var tail=Param("GraphRecipeTail");var slots=Param("GraphRecipeOccupiedSlots");var valid=Param("GraphRecipeValid");
+                var entry=Node(GraphNodeTypes.FunctionEntry,40,y);Declare("GraphRecipeStackLayout","GraphRecipeStackLayoutHelp",entry,[count,size],[full,tail,slots,valid]);
+                var countOk=CompareValue(GraphNodeTypes.BranchIntGe,count.Id,0,1,y);var sizeOk=CompareValue(GraphNodeTypes.BranchIntGt,size.Id,0,2,y);
+                var assign=Set(full.Id,count.Id,3,y);var divide=Arithmetic(GraphNodeTypes.DivideInt,full.Id,size.Id,4,y);
+                var assignTail=Set(tail.Id,count.Id,5,y);var modulo=Arithmetic(GraphNodeTypes.ModuloInt,tail.Id,size.Id,6,y);
+                var used=Set(slots.Id,full.Id,7,y);var partial=CompareValue(GraphNodeTypes.BranchIntGt,tail.Id,0,8,y);
+                var next=ArithmeticValue(GraphNodeTypes.AddInt,slots.Id,1,9,y+250);var ok=Value(valid.Id,1,10,y);
+                var exit=Node(GraphNodeTypes.ReturnFunction,3670,y+500);
+                Link(entry,countOk);Link(countOk,sizeOk,"true");Link(countOk,exit,"false");Link(sizeOk,assign,"true");Link(sizeOk,exit,"false");
+                Chain(assign,divide,assignTail,modulo,used,partial);Link(partial,next,"true");Link(next,ok);Link(partial,ok,"false");Link(ok,exit);
+            }
+            // Calculate remaining packed inventory capacity without ever multiplying beyond Int32.
+            // A true capacity larger than Int32.MaxValue saturates only after subtracting the existing stock.
+            {
+                double y=4400;
+                var slots=Param("GraphRecipeSlots",10);var size=Param("GraphRecipeStackSize",10);var stock=Param("GraphRecipeStock",25);
+                var available=Param("GraphRecipeFreeSpace");var valid=Param("GraphRecipeValid");
+                var entry=Node(GraphNodeTypes.FunctionEntry,40,y);Declare("GraphRecipeStackSpace","GraphRecipeStackSpaceHelp",entry,[slots,size,stock],[available,valid]);
+                var slotsOk=CompareValue(GraphNodeTypes.BranchIntGe,slots.Id,0,1,y);var sizeOk=CompareValue(GraphNodeTypes.BranchIntGt,size.Id,0,2,y);
+                var stockOk=CompareValue(GraphNodeTypes.BranchIntGe,stock.Id,0,3,y);
+                var copy=Set(available.Id,stock.Id,4,y);var divide=Arithmetic(GraphNodeTypes.DivideInt,available.Id,size.Id,5,y);
+                var mod=Arithmetic(GraphNodeTypes.ModuloInt,stock.Id,size.Id,6,y);var fits=Compare(GraphNodeTypes.BranchIntGe,slots.Id,available.Id,7,y);
+                var subtract=Arithmetic(GraphNodeTypes.SubtractInt,slots.Id,available.Id,8,y);var reset=Value(available.Id,0,9,y);
+                var tail=CompareValue(GraphNodeTypes.BranchIntGt,stock.Id,0,10,y);var room=CompareValue(GraphNodeTypes.BranchIntGt,slots.Id,0,11,y+250);
+                var useSlot=ArithmeticValue(GraphNodeTypes.SubtractInt,slots.Id,1,12,y+250);var partial=Set(available.Id,size.Id,13,y+250);
+                var subtractTail=Arithmetic(GraphNodeTypes.SubtractInt,available.Id,stock.Id,14,y+250);
+                var max=Value(stock.Id,int.MaxValue,15,y);var capacity=Arithmetic(GraphNodeTypes.SubtractInt,stock.Id,available.Id,16,y);
+                var limit=Arithmetic(GraphNodeTypes.DivideInt,stock.Id,size.Id,17,y);var overflow=Compare(GraphNodeTypes.BranchIntGt,slots.Id,stock.Id,18,y);
+                var saturate=Value(available.Id,int.MaxValue,19,y);var multiply=Arithmetic(GraphNodeTypes.MultiplyInt,slots.Id,size.Id,19,y+250);
+                var add=Arithmetic(GraphNodeTypes.AddInt,available.Id,slots.Id,20,y+250);var ok=Value(valid.Id,1,21,y);
+                var clear=Value(available.Id,0,8,y+500);var exit=Node(GraphNodeTypes.ReturnFunction,7300,y+500);
+                Link(entry,slotsOk);Link(slotsOk,sizeOk,"true");Link(slotsOk,exit,"false");Link(sizeOk,stockOk,"true");Link(sizeOk,exit,"false");
+                Link(stockOk,copy,"true");Link(stockOk,exit,"false");Chain(copy,divide,mod,fits);
+                Link(fits,subtract,"true");Link(fits,clear,"false");Link(clear,exit);Chain(subtract,reset,tail);
+                Link(tail,room,"true");Link(tail,max,"false");Link(room,useSlot,"true");Link(room,exit,"false");Chain(useSlot,partial,subtractTail,max,capacity,limit,overflow);
+                Link(overflow,saturate,"true");Link(saturate,ok);Link(overflow,multiply,"false");Chain(multiply,add,ok,exit);
+            }
+            // Restock a bounded shop or container only while stock falls below a configured threshold.
+            {
+                double y=5400;
+                var stock=Param("GraphRecipeStock",5);var threshold=Param("GraphRecipeRestockThreshold",10);var batch=Param("GraphRecipeRestockBatch",3);var capacity=Param("GraphRecipeCapacity",30);
+                var after=Param("GraphRecipeStockAfter");var added=Param("GraphRecipeRestocked");var active=Param("GraphRecipeActive");
+                var entry=Node(GraphNodeTypes.FunctionEntry,40,y);Declare("GraphRecipeRestock","GraphRecipeRestockHelp",entry,[stock,threshold,batch,capacity],[after,added,active]);
+                var copy=Set(after.Id,stock.Id,1,y);var stockOk=CompareValue(GraphNodeTypes.BranchIntGe,stock.Id,0,2,y);
+                var thresholdOk=CompareValue(GraphNodeTypes.BranchIntGe,threshold.Id,0,3,y);var capacityOk=Compare(GraphNodeTypes.BranchIntGe,capacity.Id,stock.Id,4,y);
+                var thresholdFits=Compare(GraphNodeTypes.BranchIntGe,capacity.Id,threshold.Id,5,y);var positive=CompareValue(GraphNodeTypes.BranchIntGt,batch.Id,0,6,y);
+                var below=Compare(GraphNodeTypes.BranchIntLt,stock.Id,threshold.Id,7,y);var room=Arithmetic(GraphNodeTypes.SubtractInt,capacity.Id,stock.Id,8,y);
+                var fits=Compare(GraphNodeTypes.BranchIntLe,batch.Id,capacity.Id,9,y);var full=Set(added.Id,batch.Id,10,y);
+                var limited=Set(added.Id,capacity.Id,10,y+250);var add=Arithmetic(GraphNodeTypes.AddInt,after.Id,added.Id,11,y);
+                var ok=Value(active.Id,1,12,y);var exit=Node(GraphNodeTypes.ReturnFunction,4330,y+500);
+                Chain(entry,copy,stockOk);Link(stockOk,thresholdOk,"true");Link(stockOk,exit,"false");Link(thresholdOk,capacityOk,"true");Link(thresholdOk,exit,"false");
+                Link(capacityOk,thresholdFits,"true");Link(capacityOk,exit,"false");Link(thresholdFits,positive,"true");Link(thresholdFits,exit,"false");
+                Link(positive,below,"true");Link(positive,exit,"false");Link(below,room,"true");Link(below,exit,"false");Link(room,fits);
+                Link(fits,full,"true");Link(fits,limited,"false");Link(full,add);Link(limited,add);Chain(add,ok,exit);
+            }
+        }
+
         // Catalog functions are not called until the user imports and wires one into a scene.
         var start=Node(GraphNodeTypes.Start,40,40);var end=Node(GraphNodeTypes.End,370,40);Link(start,end);
-        var graph=new GraphDocument{Format="forge-graph",SchemaVersion=1,GraphId=Guid.NewGuid(),Name=T(group switch{Group.Resources=>"GraphFunctionLibraryGameplay",Group.States=>"GraphFunctionLibraryStates",Group.Motion=>"GraphFunctionLibraryMotion",Group.Progression=>"GraphFunctionLibraryProgression",Group.Interface=>"GraphFunctionLibraryInterface",Group.Character=>"GraphFunctionLibraryCharacter",_=>"GraphFunctionLibraryBuiltIn"}),
+        var graph=new GraphDocument{Format="forge-graph",SchemaVersion=1,GraphId=Guid.NewGuid(),Name=T(group switch{Group.Resources=>"GraphFunctionLibraryGameplay",Group.States=>"GraphFunctionLibraryStates",Group.Motion=>"GraphFunctionLibraryMotion",Group.Progression=>"GraphFunctionLibraryProgression",Group.Interface=>"GraphFunctionLibraryInterface",Group.Character=>"GraphFunctionLibraryCharacter",Group.Commerce=>"GraphFunctionLibraryCommerce",_=>"GraphFunctionLibraryBuiltIn"}),
             Variables=[],Functions=functions.Select(f=>f.Write()).ToArray(),Events=[new GraphEvent{Id=Guid.NewGuid(),
                 EntryNodeId=start.Id,EventTypeId=GraphNodeTypes.Start,Name="Start",PayloadParameters=[]}],
             Nodes=nodes.ToArray(),Connections=edges.ToArray(),ExposedParameters=[]};
